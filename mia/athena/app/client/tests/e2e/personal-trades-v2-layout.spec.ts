@@ -60,8 +60,8 @@ async function mockBackends(page: Page) {
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, one_r: 6000, daily_limit_r: 3, daily_budget: 18000, realised_net: 2930.5, open_risk: 1357.2, used: null, used_pct: null, legs: []})));
 }
 
-for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
-  test(`personal trades v2 at ${width}x${height}: list, key cards and ladder above the fold, nothing clipped`, async ({page}, info) => {
+for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
+  test(`personal trades v2 at ${width}x${height}: one screen, list, key cards and ladder visible`, async ({page}, info) => {
     await page.setViewportSize({width, height});
     await mockBackends(page);
     await page.goto('/personal-trades?pt=v2');
@@ -97,10 +97,19 @@ for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
       // elements that actually scroll vertically; none may sit inside another (the audit found .root around .list)
       const scrollers = [root, ...root.querySelectorAll('*')].filter(el => /(auto|scroll)/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1);
       const nested = scrollers.filter(el => scrollers.some(o => o !== el && o.contains(el))).map(el => String((el as HTMLElement).className).slice(0, 40));
-      return {hScroll: document.documentElement.scrollWidth > innerWidth + 1, rootH: root.scrollWidth > root.clientWidth + 1, clipped, nested};
+      return {
+        hScroll: document.documentElement.scrollWidth > innerWidth + 1,
+        rootH: root.scrollWidth > root.clientWidth + 1,
+        documentOverflow: document.documentElement.scrollHeight > innerHeight + 1,
+        rootOverflow: root.scrollHeight > root.clientHeight + 1,
+        clipped,
+        nested,
+      };
     });
     expect(layout.hScroll, 'no horizontal page scroll').toBe(false);
     expect(layout.rootH, 'no horizontal scroll inside the page').toBe(false);
+    expect(layout.documentOverflow, 'the page fits in the shell viewport').toBe(false);
+    expect(layout.rootOverflow, 'the page root does not grow past its assigned viewport').toBe(false);
     expect(layout.clipped, 'no clipped figures').toEqual([]);
     expect(layout.nested, 'no scroller inside another scroller').toEqual([]);
     const shot = await page.screenshot();
