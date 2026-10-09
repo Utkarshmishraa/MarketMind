@@ -196,6 +196,40 @@ def resolve_derivative_token(symbol: str, exchange_hint: str, api_key: str, acce
     return None, f"the Kite {'/'.join(unreadable)} instrument list could not be read"
 
 
+def resolve_equity_token(symbol: str, exchange_hint: str, api_key: str, access_token: str, *,
+                         loader: Callable[[str, str, str], dict[int, dict]] | None = None) -> tuple[int | None, str]:
+    """(token, exchange) for an NSE/BSE cash symbol from TODAY's Kite instrument dump; (None, reason) otherwise.
+
+    T-542 (user 9 Oct 2026: "Chart unavailable: No Kite instrument token for 'ANANDRATHI'"): the equity resolver
+    (holdings snapshot + local NSE/BSE EQ cache) misses symbols the local cache does not hold, although Kite lists
+    them. Same primary source and loader as resolve_derivative_token (GET /instruments/:exchange, cached per IST day).
+    Raises KiteHistoryError 503 when the Kite session is not valid."""
+    loader = loader or _load_instruments
+    s = symbol.strip().upper()
+    hint = exchange_hint.strip().upper()
+    exchanges = [hint] if hint in ("NSE", "BSE") else []
+    exchanges += [e for e in ("NSE", "BSE") if e not in exchanges]
+    unreadable: list[str] = []
+    tried: list[str] = []
+    for exchange in exchanges:
+        try:
+            rows = loader(exchange, api_key, access_token)
+        except Exception as exc:
+            if type(exc).__name__ == "KiteSessionInvalid":
+                raise KiteHistoryError("Zerodha session expired. Reconnect Kite in Settings.", 503) from exc
+            rows = {}
+        if not rows:
+            unreadable.append(exchange)
+            continue
+        tried.append(exchange)
+        token = _symbol_index(exchange, rows).get(s)
+        if token:
+            return int(token), exchange
+    if tried:
+        return None, f"not in today's Kite {'/'.join(tried)} instrument list (unknown or delisted symbol)"
+    return None, f"the Kite {'/'.join(unreadable)} instrument list could not be read"
+
+
 def _credentials() -> tuple[str, str]:
     from src.services.kite_auth_service import _read_env
     return _read_env("ZERODHA_API_KEY"), _read_env("ZERODHA_ACCESS_TOKEN")
@@ -382,6 +416,9 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                                                    loader=instruments_loader)
             elif tok is None:
                 tok = resolve_token(symbol, exchange_hint=exchange if exchange in ("NSE", "BSE") else "")
+                if tok is None:   # T-542: not in the local EQ cache -> today's Kite NSE/BSE instrument dump
+                    tok, why = await asyncio.to_thread(resolve_equity_token, symbol, exchange or "", api_key, access_token,
+                                                       loader=instruments_loader)
             if tok is None:
                 message = f"No Kite instrument token for '{symbol}'" + (f": {why}." if why else ".")
                 if not cached:

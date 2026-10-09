@@ -458,3 +458,22 @@ def test_http_endpoint_accepts_an_fo_exchange(monkeypatch, tmp_path):
         r = client.get("/zerodha/candles/history", params={"symbol": "NIFTY26SEP25000CE", "interval": "5minute", "exchange": "NFO"})
         assert r.status_code == 404 and "expired or unknown contract" in r.json()["detail"]
         assert client.get("/zerodha/candles/history", params={"symbol": "X", "exchange": "MCX"}).status_code == 422
+
+
+def test_t542_equity_missing_from_the_local_cache_resolves_from_the_kite_nse_dump(tmp_path, monkeypatch):
+    """User 9 Oct: 'Chart unavailable: No Kite instrument token for ANANDRATHI' although Kite lists it."""
+    monkeypatch.setattr(svc, "resolve_token", lambda s, exchange_hint="": svc.INDEX_TOKENS.get(s))   # local cache misses
+    now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
+    nse = {7001: {"tradingsymbol": "ANANDRATHI", "segment": "NSE", "instrument_type": "EQ"}}
+    fake, dump = FakeKite(5), FakeDump({"NSE": nse})
+    _run(svc.get_candles("ANANDRATHI", "5minute", now - timedelta(days=1), now, **_deps(fake, tmp_path), instruments_loader=dump))
+    assert dump.calls == ["NSE"] and "/historical/7001/" in fake.calls[0]["url"]
+
+
+def test_t542_unknown_equity_is_an_honest_404_naming_the_lists_checked(tmp_path, monkeypatch):
+    monkeypatch.setattr(svc, "resolve_token", lambda s, exchange_hint="": svc.INDEX_TOKENS.get(s))
+    now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
+    fake, dump = FakeKite(5), FakeDump({"NSE": {1: {"tradingsymbol": "OTHER"}}, "BSE": {2: {"tradingsymbol": "OTHER"}}})
+    with pytest.raises(svc.KiteHistoryError) as exc:
+        _run(svc.get_candles("NOSUCHCO", "5minute", now - timedelta(days=1), now, **_deps(fake, tmp_path), instruments_loader=dump))
+    assert exc.value.status == 404 and fake.calls == [] and "NSE/BSE instrument list" in str(exc.value)

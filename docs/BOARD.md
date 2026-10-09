@@ -24,18 +24,18 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 12:29 IST (after `dffbe4a`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 12:31 IST (after `94354a6`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 5 | 63 | 3 | 32 |  |
+| Claude | 5 | 64 | 3 | 32 |  |
 | Codex |  | 6 |  | 29 |  |
 | User |  |  |  | 3 |  |
-| **All (141)** | **5** | **69** | **3** | **64** | **0** |
+| **All (142)** | **5** | **70** | **3** | **64** | **0** |
 
 **In Progress:** T-509 (Claude), T-511 (Claude), T-531 (Claude), T-532 (Claude), T-541 (Claude)
 
-**In Review:** T-416 (Codex), T-417 (Claude), T-418 (Claude), T-425 (Claude), T-427 (Claude), T-428 (Claude), T-431 (Claude), T-432 (Claude), T-433 (Claude), T-434 (Claude), T-435 (Claude), T-436 (Claude), T-437 (Claude), T-438 (Claude), T-439 (Claude), T-440 (Claude), T-441 (Claude), T-443 (Claude), T-444 (Claude), T-445 (Claude), T-446 (Claude), T-448 (Claude), T-449 (Claude), T-450 (Codex), T-451 (Claude), T-453 (Claude), T-454 (Claude), T-455 (Claude), T-456 (Claude), T-457 (Claude), T-458 (Claude), T-459 (Claude), T-460 (Claude), T-461 (Claude), T-462 (Codex), T-463 (Claude), T-464 (Claude), T-465 (Claude), T-466 (Claude), T-467 (Claude), T-468 (Codex), T-469 (Claude), T-470 (Claude), T-471 (Claude), T-472 (Claude), T-473 (Claude), T-476 (Claude), T-477 (Claude), T-478 (Claude), T-480 (Claude), T-481 (Claude), T-482 (Claude), T-483 (Claude), T-484 (Claude), T-508 (Claude), T-512 (Claude), T-513 (Claude), T-515 (Claude), T-519 (Claude), T-520 (Claude), T-521 (Claude), T-522 (Codex), T-525 (Claude), T-526 (Claude), T-527 (Claude), T-529 (Claude), T-533 (Codex), T-538 (Claude), T-228 (Claude)
+**In Review:** T-416 (Codex), T-417 (Claude), T-418 (Claude), T-425 (Claude), T-427 (Claude), T-428 (Claude), T-431 (Claude), T-432 (Claude), T-433 (Claude), T-434 (Claude), T-435 (Claude), T-436 (Claude), T-437 (Claude), T-438 (Claude), T-439 (Claude), T-440 (Claude), T-441 (Claude), T-443 (Claude), T-444 (Claude), T-445 (Claude), T-446 (Claude), T-448 (Claude), T-449 (Claude), T-450 (Codex), T-451 (Claude), T-453 (Claude), T-454 (Claude), T-455 (Claude), T-456 (Claude), T-457 (Claude), T-458 (Claude), T-459 (Claude), T-460 (Claude), T-461 (Claude), T-462 (Codex), T-463 (Claude), T-464 (Claude), T-465 (Claude), T-466 (Claude), T-467 (Claude), T-468 (Codex), T-469 (Claude), T-470 (Claude), T-471 (Claude), T-472 (Claude), T-473 (Claude), T-476 (Claude), T-477 (Claude), T-478 (Claude), T-480 (Claude), T-481 (Claude), T-482 (Claude), T-483 (Claude), T-484 (Claude), T-508 (Claude), T-512 (Claude), T-513 (Claude), T-515 (Claude), T-519 (Claude), T-520 (Claude), T-521 (Claude), T-522 (Codex), T-525 (Claude), T-526 (Claude), T-527 (Claude), T-529 (Claude), T-533 (Codex), T-538 (Claude), T-542 (Claude), T-228 (Claude)
 
 **Blocked:** T-294 (Claude), T-298 (Claude), T-211 (Claude)
 <!-- status:end -->
@@ -193,6 +193,7 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-539 | Closed trade values do not match (user 9 Oct ~12:30). Evidence: NIFTY26O1322200CE was opened 8 Oct (1 lot carried overnight; its buy fill is not in the fill list: today's fills buy 585 / sell 650), tracker P&L ₹26,435.50 is since entry (avg 241.44 incl. the carried lot at ~₹167.55) and is counted in TODAY's realised ₹24,531; Kite's day view values an overnight lot from the previous close (M2M), so the two differ by 65 x (8 Oct close - 167.55). The other 4 legs match fill-by-fill. Fix: per leg show since-entry P&L and today's P&L (carried qty marked from the previous close) with the basis named; day totals use today's P&L; verify the Kite P&L vs M2M definitions from Zerodha docs with URL + date (D-004) first; also check the carried lot's fill is fetched | Claude | Claude review agent | TODO (9 Oct, HIGH, correctness; logic after 15:45 unless the user overrides) | Test: a leg carried overnight gives day P&L = today's sells - (carried qty x prev close + today's buys); since-entry stays FIFO; totals match Kite day P&L on the 9 Oct fills |
 | T-540 | F&O view says why there is no index idea (T-538 decision D-A, user 9 Oct: NIFTY only): a line such as 'No index idea today: NIFTY inside yesterday's range (high 22,531 vs trigger 22,599; low 22,302 vs 22,187)' from the range-breakout rule's own levels | Claude | Claude review agent | TODO (9 Oct, after T-531) | Test: an inside day renders the line with both levels; a breakout day does not |
 | T-541 | Closed trades collapsible (user 9 Oct ~12:50): closed trades fold into one 'Closed today (n) · net ₹x' row, collapsed by default once any trade is open, expanded state remembered per browser; on the desk My trades lane (T-531), Personal trades v2 (T-532) and v1 (Codex T-535) | Claude | Claude UX review agent | IN PROGRESS (9 Oct, added to T-531/T-532 scope) | e2e: closed group collapsed by default with count + net, toggles open, state survives reload |
+| T-542 | Chart unavailable for a listed stock (user 9 Oct ~12:55: "No Kite instrument token for 'ANANDRATHI'"): the equity resolver only reads the holdings snapshot + local NSE/BSE EQ cache; fall back to today's Kite NSE/BSE instrument dump (same loader/primary source as the F&O contracts) | Claude | Claude review | IN REVIEW (9 Oct, HIGH: resolve_equity_token in chart_history_service.py; 2 tests, the dump fallback fails on the old code; athena 143 passed) | ANANDRATHI chart loads on the live machine |
 
 ## User decisions pending (D-01..D-29; question, options, recommendation and consequence of not deciding are in docs/reviews/PRODUCT-REVIEW-2026-10.md section 6)
 
