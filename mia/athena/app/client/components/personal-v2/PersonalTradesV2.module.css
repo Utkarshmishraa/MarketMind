@@ -99,7 +99,7 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 @media (min-width: 780px) {
   /* T-595: keep the page inside the shell viewport; list and trade file own their scrolling. */
   .root[data-view='trades'] { overflow: hidden; min-height: 0; padding: 6px 10px 8px; gap: 6px; }
-  .root[data-view='trades'] > .strip { padding: 4px 10px; }
+  .root[data-view='trades'] > .strip { padding: 3px 10px; }
   .root[data-view='trades'] > .strip .kpiRow { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px 8px; }
   /* T-621: grid cells may shrink; long money and account-R values wrap within their cell instead of pushing into a neighbor. */
   .root[data-view='trades'] > .strip .k { min-width: 0; }
