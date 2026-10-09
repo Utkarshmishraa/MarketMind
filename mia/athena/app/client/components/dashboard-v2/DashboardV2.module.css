@@ -46,6 +46,7 @@
 .kpi[data-kpi='needs'] { order: 6; }
 .kpi[data-kpi='vix'] { order: 2; } .kpi[data-kpi='breadth'] { order: 3; } .kpi[data-kpi='sectors'] { order: 4; } .kpi[data-kpi='day'] { order: 5; }
 .kpi b { display: block; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.kpi[data-kpi='sectors'] b, .kpi[data-kpi='needs'] b { font-family: 'IBM Plex Sans', system-ui, sans-serif; }
 .kpi small { display: block; font-size: 12px; color: var(--mu); overflow-wrap: anywhere; }
 .kpi[data-stale] b { color: var(--dim); }
 .kpiHead { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); letter-spacing: .04em; }
@@ -74,7 +75,8 @@
 .empty { color: var(--mu); font-size: 13.5px; padding: 8px 0; }
 .scrollX { overflow-x: auto; }
 .table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-.table th, .table td { padding: 5px 8px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; height: 30px; }
+.table th, .table td { padding: 5px 8px; border-top: 1px solid var(--line); text-align: left; vertical-align: middle; height: 30px; }
+.table th[scope='row'] { white-space: nowrap; }
 .table thead th { font-size: 12px; color: var(--dim); font-weight: 600; letter-spacing: .04em; border-top: 0; background: var(--s2); }
 .table td.n, .table th.n { text-align: right; white-space: nowrap; }
 .table tr[data-active] th, .table tr[data-active] td { background: var(--s3); }
@@ -90,9 +92,9 @@
 .markPrev { position: absolute; top: -2px; width: 2px; height: 14px; background: var(--dim); transform: translateX(-50%); }
 .markOpen { position: absolute; top: 0; width: 8px; height: 10px; border: 2px solid var(--dec); transform: translateX(-50%); border-radius: 2px; }
 
-.band { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 10px; }
-.heat { display: flex; flex-direction: column; }
-.heatScroll { height: 28vh; min-height: 160px; overflow-y: auto; }
+.band { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 10px; align-items: stretch; }
+.heat { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.heatScroll { flex: 1; min-height: 0; overflow-y: auto; }
 .heatScroll[data-frozen] { filter: grayscale(.85); }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; flex-wrap: wrap; }
 .seg button { background: var(--s2); color: var(--mu); border: 0; padding: 4px 10px; cursor: pointer; font-size: 13px; min-height: 28px; }
@@ -105,7 +107,7 @@
 .tile { height: 44px; border: 1px solid var(--line); border-radius: 4px; background: var(--s2); cursor: pointer; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 2px 6px; text-align: left; color: var(--tx); }
 .tile[data-stale] { color: var(--mu); border-style: dashed; }
 .tile[data-missing] { color: var(--dim); border-style: dotted; }
-.tileSym { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.tileSym { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .tilePct { font-family: 'IBM Plex Mono', monospace; font-size: 12px; }
 
 .lower { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr); gap: 10px; align-items: start; }
@@ -126,6 +128,14 @@
   .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .lower { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .band { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 1440px) {
+  .fromOpenCol { display: none; }
+}
+
+@media (min-width: 1181px) and (max-width: 1440px) {
+  .band { grid-template-columns: minmax(560px, 1fr) minmax(0, 1.2fr); }
 }
 
 /* Phone (T-395.7): read-only; KPIs 2 x 2 (Needs you in the top four: a CRITICAL on a held trade outranks breadth),

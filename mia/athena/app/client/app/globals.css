@@ -47,7 +47,8 @@
 .metric-help-popover { position:fixed; z-index:1000; top:12vh; right:24px; width:min(380px,calc(100vw - 32px)); background:#172b3c; color:#eff6fe; padding:18px; border:1px solid #91bfd7; border-radius:12px; box-shadow:0 15px 50px #0009; display:grid; gap:10px; font-size:14px; line-height:1.5; }
 .metric-help-popover>span { overflow-wrap:anywhere; }
 .card-guide { display:flex; justify-content:flex-end; margin-top:6px; }
-.page-learning-help { position:fixed; right:18px; bottom:12px; z-index:80; }
+.page-learning-help { position:fixed; right:16px; bottom:16px; z-index:80; }
+.viewport-layout:has(.page-learning-help) .content-wrap > main { padding-bottom:56px; }
 .viewport-layout .content-wrap { overflow:hidden; }
 .viewport-layout .content-wrap>main,.viewport-layout .content-wrap>div { height:100%; min-height:0; overflow:auto; }   /* 8 Oct: pages without their own scroll area (v2 pages) scroll here; pages that fill 100% keep their inner scroll */
 .viewport-layout .framed-workspace { display:flex; flex-direction:column; overflow:hidden; }

@@ -130,7 +130,7 @@ export function IndicesCard({rows, vix, phase, fresh, selected, selectable, onSe
         <div className={styles.scrollX}>
           <table className={styles.table} data-stale={fresh.stale || Boolean(frozen) || undefined}>
             <thead><tr><th scope="col">Index</th><th scope="col" className={styles.n}>Last</th><th scope="col" className={styles.n}>Chg</th>
-              <th scope="col" className={styles.n}>Chg %</th><th scope="col" className={`${styles.n} ${styles.optCol}`}>From open</th>
+              <th scope="col" className={styles.n}>Chg %</th><th scope="col" className={`${styles.n} ${styles.fromOpenCol}`}>From open</th>
               <th scope="col" className={styles.optCol}>Day range</th></tr></thead>
             <tbody>
               {rows.map(row => {
@@ -144,7 +144,7 @@ export function IndicesCard({rows, vix, phase, fresh, selected, selectable, onSe
                     <td className={styles.n}>{price(row.last)}<small className={styles.phoneAge}>{rowAge(row)}</small></td>
                     <td className={styles.n} data-dir={dir(row.change)}>{signedPts(row.change)}</td>
                     <td className={styles.n} data-dir={dir(row.percent_change)}>{signedPct(row.percent_change)}</td>
-                    <td className={`${styles.n} ${styles.optCol}`} data-dir={fo ? dir(fo.pts) : undefined}>{fo ? `${signedPts(fo.pts)} (${signedPct(fo.pct)})` : '—'}</td>
+                    <td className={`${styles.n} ${styles.fromOpenCol}`} data-dir={fo ? dir(fo.pts) : undefined}>{fo ? `${signedPts(fo.pts)} (${signedPct(fo.pct)})` : '—'}</td>
                     <td className={styles.optCol}><RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} open={row.open} /></td>
                   </tr>
                 );
