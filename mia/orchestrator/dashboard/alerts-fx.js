@@ -304,8 +304,27 @@
   // did or did not chime then). '' when there is nothing to say. Pure.
   const ideaEventMs = item => { const t = Date.parse((item && (item.event_at || item.received_at)) || ''); return Number.isNaN(t) ? null : t; };
   function ideaSoundNote(item, policy, nowMs) {
+    const id = String((item && item.event_id) || '');
+    if (id && ideaChimeNotes.has(id)) return ideaChimeNotes.get(id);
     const at = ideaEventMs(item);
     return newIdeaSound(item, policy, at === null ? nowMs : at).note;
+  }
+  // Keep the actual runtime outcome beside the existing policy note shown on each pending idea row.
+  const ideaChimeNotes = new Map();
+  function rememberIdeaChime(ids, note) {
+    for (const id of ids) ideaChimeNotes.set(String(id), note);
+    while (ideaChimeNotes.size > 200) ideaChimeNotes.delete(ideaChimeNotes.keys().next().value);
+  }
+  function chimeSuppressionReason({muted, quiet, flood, audioReady, owner, rateAllowed, coalesced, played}) {
+    if (muted) return 'no chime: sound is muted';
+    if (quiet) return 'no chime: opening quiet window';
+    if (flood) return 'no chime: flood mode';
+    if (audioReady === false) return 'no chime: enable browser sound';
+    if (owner !== true) return 'no chime: another tab owns sound';
+    if (rateAllowed === false) return 'no chime: sound rate limit';
+    if (coalesced === false) return 'no chime: merged into the current sound batch';
+    if (played === false) return 'no chime: browser audio could not play';
+    return '';
   }
   // Banner tone (2026-10-07 desk review item 3): CRITICAL is URGENT; any warn item (STALE PRICE: stop and target not watched)
   // is red DANGER, never a green NOTE; green only when every item is good news (target reached). Pure.
@@ -455,7 +474,7 @@
     return rec;
   }
   const api = {approachingIds, armRepeats, outputBus, toneLength, soundTimes, soundTestPlan, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
-    SOUND_PRIORITY, COALESCE_MS, SOUND_TEST, coalesce, newIdeaIds, chimeAllowed, istHHMM, ideaSubject, rankOf, newIdeaSound, ideaSoundNote,
+    SOUND_PRIORITY, COALESCE_MS, SOUND_TEST, coalesce, newIdeaIds, chimeAllowed, istHHMM, ideaSubject, rankOf, newIdeaSound, ideaSoundNote, chimeSuppressionReason,
     OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, OWNER_GRACE_MS, DESK_STALE_MS, electSoundOwner, deskMayPlay, createSoundOwner, synth};
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
   if (typeof document === 'undefined') return;
@@ -542,11 +561,21 @@
     if (!fresh.length) return false;
     const byId = new Map(items.map(i => [String(i && i.event_id), i])), now = Date.now();
     const loud = fresh.filter(id => newIdeaSound(byId.get(id), dayPolicy, now).sound);
-    if (!loud.length || !chimeAllowed(context()) || !soundReady()) return false;
-    if (soundOwner() !== true) return false;   // T-394.3: another tab or frame plays (a pending chime is dropped: chimes never repeat)
-    if (!soundBudget(budget, Date.now(), 'warn', null)) return false;
-    if (!coalesce(coalesceState, Date.now(), 'chime', coalesceMs())) return false;
-    return play('chime');
+    if (!loud.length) return false;
+    const ctx = context(), owner = soundOwner();
+    const initialReason = chimeSuppressionReason({muted: ctx.muted, quiet: ctx.quiet, flood: ctx.flood, audioReady: soundReady(), owner});
+    if (initialReason) { rememberIdeaChime(loud, initialReason); return false; }
+    if (!soundBudget(budget, Date.now(), 'warn', null)) {
+      rememberIdeaChime(loud, chimeSuppressionReason({rateAllowed: false}));
+      return false;
+    }
+    if (!coalesce(coalesceState, Date.now(), 'chime', coalesceMs())) {
+      rememberIdeaChime(loud, chimeSuppressionReason({coalesced: false}));
+      return false;
+    }
+    const played = play('chime');
+    if (!played) rememberIdeaChime(loud, chimeSuppressionReason({played: false}));
+    return played;
   }
   const coalesceMs = () => (Number.isFinite(Number(CONFIG.sound.coalesce_ms)) ? Number(CONFIG.sound.coalesce_ms) : COALESCE_MS);
   function maybePlay(eff, repeat = false) {
