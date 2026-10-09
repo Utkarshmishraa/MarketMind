@@ -19,6 +19,11 @@ in the same commit, then take the next item here.
   - Desk v2 (T-525/T-529, Claude): `mia/orchestrator/dashboard/desk-*.js|css`, `mia/orchestrator/desk_watch*.py`,
     `tests/e2e/desk-v2-ui.cjs`
 
+## WEEKEND RELAXATION (user 10 Oct ~00:00, until Sunday 11 Oct's deep check): do NOT run the full precheck.sh before each push.
+Run only the targeted tests for what you changed (e.g. `npx vitest run tests/<your file>` and the one Playwright spec you touched)
+plus your new test that fails on the old code, then push to develop. Claude batches one release gate for everyone. Sunday: full
+checks for all. Safety rules and commit-by-path stay.
+
 ## LANES (user 9 Oct ~22:00): Codex owns ALL Next.js UI (mia/athena/app/client: every page, shell, components) + AIAD web (aiad/apps/web)
 + the UI test suites and visual baselines; every batch passes precheck.sh and Claude reviews it before release. Claude owns the services
 (Orchestrator, Athena API, Tracker, signal engine, insight_data, security, data correctness), the release gate/deploys, and the
