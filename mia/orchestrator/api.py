@@ -1265,7 +1265,8 @@ def create_app(
         )
 
         decision = await asyncio.to_thread(engine.create_decision, results, analysis)   # sync SQLite: off the loop
-        config_snapshot.check()   # T-289: baseline at the session's first cycle; CONFIG_CHANGED_MID_SESSION later
+        # T-564: config hash + SQLite write (config_snapshots, provenance) in a thread, never on the event loop
+        await asyncio.to_thread(config_snapshot.check)   # T-289: baseline at the first cycle; CHANGED later
         handoff_ready.set()
         notification_ready.set()
         decision_events.publish(decision)

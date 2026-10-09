@@ -32,10 +32,17 @@ def hold_exclusive(path, seconds: float = HOLD_SECONDS) -> threading.Thread:
     """Another connection takes an EXCLUSIVE lock (locking_mode EXCLUSIVE: no reader or writer gets in) for ``seconds``."""
     ready = threading.Event()
 
+    failure: list[BaseException] = []
+
     def run():
-        conn = sqlite3.connect(str(path), timeout=30)
-        conn.execute("PRAGMA locking_mode = EXCLUSIVE")
-        conn.execute("BEGIN EXCLUSIVE")
+        try:
+            conn = sqlite3.connect(str(path), timeout=30)
+            conn.execute("PRAGMA locking_mode = EXCLUSIVE")
+            conn.execute("BEGIN EXCLUSIVE")
+        except BaseException as exc:  # surfaced by the assert below
+            failure.append(exc)
+            ready.set()
+            return
         ready.set()
         time.sleep(seconds)
         conn.rollback()
@@ -43,7 +50,7 @@ def hold_exclusive(path, seconds: float = HOLD_SECONDS) -> threading.Thread:
 
     thread = threading.Thread(target=run, name="t564-lock-holder", daemon=True)
     thread.start()
-    assert ready.wait(5)
+    assert ready.wait(35) and not failure, f"could not take the exclusive lock: {failure}"
     return thread
 
 
@@ -308,3 +315,26 @@ def test_approve_never_freezes_the_loop(tmp_path, monkeypatch):
         _post(client, f"/api/orchestrator/inbox/{event_id}/approve?mode=live", body), store.database_path))
     assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s in approve"
     assert response.status_code in (200, 409), response.text
+
+
+def test_commit_backtest_gate_settings_never_read_sqlite_on_the_loop(tmp_path, monkeypatch):
+    """_commit -> backtest_gate.enforce_mode -> load_settings -> resolve_drawdown_limit -> capital_snapshot._get: a
+    SQLite read (500 ms busy wait, executescript) on the loop for every pass that found something."""
+    from orchestrator import capital_snapshot
+    from orchestrator.storage import Repository
+    from orchestrator.tests.test_monitor_links import at, make_idea
+    service, _, _, _ = _service(tmp_path, monkeypatch, symbols=2, watch=1)
+    repo = Repository(service.store.database_path)
+    # (capital_snapshot._get creates its own table)
+    capital_snapshot.bind(repo)
+    capital_snapshot.reset_memory()
+    monkeypatch.setattr(service.store, "ideas", lambda *a, **k: [])   # the lock is still held at enforce_mode
+    try:
+        gap, created = asyncio.run(max_loop_gap(
+            lambda: service._commit([], [make_idea("c", "X26OCT100CE", 1)], at("10:05"), service.params(), {}, None),
+            service.store.database_path))
+    finally:
+        capital_snapshot.bind(None)
+        capital_snapshot.reset_memory()
+    assert gap < 0.3, f"event loop stalled {gap:.2f} s in _commit (backtest gate settings / capital snapshot)"
+    assert created >= 1

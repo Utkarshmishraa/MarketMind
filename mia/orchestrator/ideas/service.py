@@ -492,7 +492,8 @@ class IdeasService:
             held_events = {e.event_id for g in ghosts for e in g.events if "backtest_hold" in e.detail}
             held_ideas = {g.idea_id for g in ghosts if any("backtest_hold" in e.detail for e in g.events)}
             universe_slow, universe_staged = ghost_slow + fresh_slow, ghost_staged + fresh_staged
-            if not backtest_gate.enforce_mode():
+            # T-564: risk.yaml + the capital snapshot read (SQLite, drawdown limit) in a thread, never on the loop
+            if not await asyncio.to_thread(backtest_gate.enforce_mode):
                 # off / shadow (the committed config): exactly the Batch 2 path; save_ideas stores shadow verdicts.
                 apply_notification_budget(universe_slow, params)
                 apply_staged_budget(universe_staged, params, sectors)
@@ -953,7 +954,7 @@ class IdeasService:
         plan = index_levels("NIFTY", prev, opening, params["staged"], contracts, today)
         at = datetime.combine(today, datetime.strptime("09:30", "%H:%M").time(), IST)
         event_id = f"INDEX_PLAN:NIFTY:{today}"
-        if backtest_gate.index_plan_policy() is None:   # off / shadow: exactly as before
+        if await asyncio.to_thread(backtest_gate.index_plan_policy) is None:   # off / shadow: exactly as before
             await asyncio.to_thread(lambda: self.store.inbox.accept(event_id=event_id, source="IDEAS", category="INDEX_PLAN",
                                     title="INTRADAY LEVELS · NIFTY", message=render_index_levels(plan, at),
                                     payload={**plan, "session": today.isoformat()}, symbol="NIFTY",
