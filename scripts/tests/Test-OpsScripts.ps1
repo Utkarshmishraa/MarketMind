@@ -13,6 +13,8 @@ foreach ($f in 'Update-MarketMind', 'Repair-MarketMind', 'Start-MarketMind', 'Ma
 }
 $watchdogInstaller = Get-Content (Join-Path $root 'scripts\Install-WslWatchdog.ps1') -Raw
 Check (($watchdogInstaller -match '-AllowStartIfOnBatteries') -and ($watchdogInstaller -match '-DontStopIfGoingOnBatteries')) 'T-571 watchdog task starts and continues on battery'
+$watchdog = Get-Content (Join-Path $root 'scripts\watchdog.sh') -Raw
+Check (($watchdog -notmatch 'x-aiad-token:\s*\$token') -and ($watchdog -match 'aiad-header') -and ($watchdog -match '\|@\$\{header_file\}"')) 'T-579 curl receives the AIAD header from a protected file, not token argv'
 Check ((Get-Content (Join-Path $root 'Morning-Check.cmd') -Raw) -match 'marketmind go-no-go') 'Morning-Check.cmd calls marketmind go-no-go'
 foreach ($c in 'Status-MarketMind', 'Build-MarketMind-Data', 'Load-FNO-Ban-List', 'Signal-Engine-Mode', 'Run-Fault-Drills') {   # 5 Oct: every operational step is one icon
   $raw = [IO.File]::ReadAllText((Join-Path $root "$c.cmd"))

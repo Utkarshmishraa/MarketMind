@@ -84,12 +84,17 @@ heal() { # unit reason
 
 # unit|health URL|optional header|optional readiness URL (T-261: probed first; 404 on an older build -> health URL)
 token="$(aiad_token)"
+header_file="$(mktemp /run/marketmind-watchdog-aiad-header.XXXXXX)" || exit 1
+chmod 600 "$header_file" || { rm -f -- "$header_file"; exit 1; }
+printf 'x-aiad-token: %s\n' "$token" > "$header_file" || { rm -f -- "$header_file"; exit 1; }
+unset token
+trap 'rm -f -- "$header_file"' EXIT
 CHECKS=(
   "mia-athena|http://127.0.0.1:8000/health|"
   "mia-orchestrator|http://127.0.0.1:8001/health||http://127.0.0.1:8001/health/ready"
   "mia-tracker|http://127.0.0.1:8002/api/tracker/status||http://127.0.0.1:8002/health/ready"
   "mia-client|http://127.0.0.1:3000/dashboard|"
-  "aiad-api|http://127.0.0.1:8766/v1/health|x-aiad-token: $token"
+  "aiad-api|http://127.0.0.1:8766/v1/health|@${header_file}"
   "aiad-web|http://127.0.0.1:3100/|"
   "mia-insight|http://127.0.0.1:4173/|"
   "mia-insight-data|http://127.0.0.1:8004/health|"
