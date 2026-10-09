@@ -660,6 +660,56 @@ export function KiteHoldingsTable({rows = [], showRupees = false}) {
   );
 }
 
+const ALLOCATION_COLORS = ['#4da3ff', '#8a74c9', '#39b980', '#f2b544', '#f0883e', '#57c7c2'];
+export function KiteHoldingsVisual({rows = [], broker = null, showRupees = false, className = ''}) {
+  const valued = rows.map(row => {
+    const qty = holdingValue(row.quantity), ltp = holdingValue(row.ltp);
+    return {...row, marketValue: qty !== null && ltp !== null && qty > 0 && ltp > 0 ? qty * ltp : null};
+  });
+  const allocation = valued.filter(row => row.marketValue !== null);
+  const total = allocation.reduce((sum, row) => sum + row.marketValue, 0);
+  let cursor = 0;
+  const slices = allocation.map((row, i) => {
+    const start = cursor, pct = total > 0 ? row.marketValue / total * 100 : 0;
+    cursor += pct;
+    return {row, pct, color: ALLOCATION_COLORS[i % ALLOCATION_COLORS.length], start, end: cursor};
+  });
+  const largestPnl = Math.max(0, ...valued.map(row => Math.abs(holdingValue(row.pnl) ?? 0)));
+  const gradient = slices.map(x => `${x.color} ${x.start}% ${x.end}%`).join(', ');
+  return (
+    <aside className={`${styles.kiteVisual} ${className}`} aria-label="Kite holdings overview">
+      <div className={styles.kiteVisualHead}><h3>Kite holdings</h3><span>from Kite · read-only</span></div>
+      {broker && <div className={styles.kiteBroker} role="status" data-state={broker.state}><b>{broker.title}</b><span>{broker.detail}</span></div>}
+      {valued.length ? <>
+        <div className={styles.kiteCards} data-testid="kite-holding-tiles">
+          {valued.map((row, i) => {
+            const pnl = holdingValue(row.pnl), qty = holdingValue(row.quantity);
+            const pnlPct = pnl !== null && qty && holdingValue(row.avgPrice) ? pnl / (qty * holdingValue(row.avgPrice)) * 100 : null;
+            const day = holdingValue(row.dayChangePct);
+            return <article className={styles.kiteTile} key={`${row.symbol || row.tradingsymbol || 'holding'}-${i}`}>
+              <b>{row.symbol || row.tradingsymbol || 'UNKNOWN'}</b>
+              <strong>{showRupees && row.marketValue !== null ? holdingRupees(row.marketValue) : `${holdingNumber(row.quantity)} shares`}</strong>
+              <span data-dir={day === null ? undefined : day >= 0 ? 'up' : 'down'}>Day {day === null ? '—' : `${day >= 0 ? '+' : ''}${fmt(day)}%`}</span>
+              <span className={styles.pnlTrack} aria-label={pnlPct === null ? 'P&L unavailable' : `P&L ${pnlPct >= 0 ? 'up' : 'down'} ${Math.abs(pnlPct).toFixed(2)} percent`}>
+                {pnlPct !== null && <i data-dir={pnlPct >= 0 ? 'up' : 'down'} style={{width: `${largestPnl ? Math.max(2, Math.abs(pnl) / largestPnl * 100) : 2}%`}} />}
+              </span>
+              {showRupees && pnl !== null && <small>{pnl >= 0 ? '+' : ''}{holdingRupees(pnl)}</small>}
+            </article>;
+          })}
+        </div>
+        <div className={styles.allocation}>
+          {total > 0 ? <div className={styles.donut} role="img" aria-label={`Allocation of ${allocation.length} Kite holdings with reported market values`} style={{background: `conic-gradient(${gradient})`}}><span>{allocation.length}<small>quoted</small></span></div>
+            : <div className={styles.donutUnavailable} role="status">Allocation UNAVAILABLE · no quoted market values</div>}
+          <div className={styles.allocationLegend}>
+            {slices.slice(0, 6).map(x => <div key={x.row.symbol || x.row.tradingsymbol}><i style={{background: x.color}} /><span>{x.row.symbol || x.row.tradingsymbol}</span><b>{x.pct.toFixed(1)}%</b></div>)}
+            {rows.length > allocation.length && <small>{rows.length - allocation.length} holding(s) excluded: value unavailable</small>}
+          </div>
+        </div>
+      </> : <p className={styles.kiteUnavailable}>Kite holdings are unavailable or empty. No substitute values are shown.</p>}
+    </aside>
+  );
+}
+
 const EMPTY_ROW = { instrument: '', qty: '', avgCost: '', ltp: '', dayChg: '' };
 
 function AddRowForm({ onAdd }) {
@@ -1048,9 +1098,11 @@ export default function PortfolioPage() {
       purpose="Your holdings and how they are doing. Check the summary figures first; per-stock detail follows."
       lastUpdated={lastUpdated}
       onRefresh={() => refreshLivePrices(rows)}
+      initialSection="Holdings"
+      className={styles.oneScreen}
     >
 
-      <section className={styles.section} aria-label="Holdings">
+      <section className={`${styles.section} ${styles.oneScreenSection}`} aria-label="Holdings">
         <h2 className={styles.heading}>Holdings</h2>
       {/* ── Summary ──────────────────────────────── */}
       {rows.length > 0 && <HoldingsSummary summary={summary} showRupees={showRupees} />}
@@ -1153,18 +1205,9 @@ export default function PortfolioPage() {
         )}
       </div>
 
-      {broker && (
-        <div role="status" data-state={broker.state} style={{
-          marginBottom: 14, padding: '9px 12px', borderRadius: 8, fontSize: 12,
-          ...(broker.tone === 'good' ? { background: 'rgba(84,209,138,0.08)', color: '#9ee2b6', border: '1px solid rgba(84,209,138,0.25)' }
-            : broker.tone === 'warn' ? { background: 'rgba(232,202,106,0.08)', color: '#e8ca6a', border: '1px solid rgba(232,202,106,0.25)' }
-              : { background: 'rgba(100,130,170,0.08)', color: '#8aabcf', border: '1px solid rgba(100,130,170,0.20)' }),
-        }}>
-          <strong>{broker.title}.</strong> {broker.detail}
-        </div>
-      )}
-
-      <KiteHoldingsTable rows={kiteRows} showRupees={showRupees} />
+      <div className={styles.portfolioContent}>
+      <KiteHoldingsVisual rows={kiteRows} broker={broker} showRupees={showRupees} />
+      <div className={styles.importedPanel}>
 
       {csvErr && (
         <div style={{
@@ -1206,25 +1249,10 @@ export default function PortfolioPage() {
       )}
 
       {/* ── CSV format hint ──────────────────────── */}
-      {rows.length === 0 && !showAddForm && (
-        <div style={{
-          border: '1px dashed var(--border)', borderRadius: 12, padding: '32px 24px',
-          textAlign: 'center', color: 'var(--muted)', marginBottom: 20,
-        }}>
-          <div style={{ marginBottom: 10, display: 'flex', justifyContent: 'center' }}><Icon name="bars" size={30} /></div>
-          <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>
-            No holdings in this tracker yet
-          </div>
-          <div style={{ fontSize: 12, lineHeight: 1.7, maxWidth: 480, margin: '0 auto' }}>
-            This table lists only holdings you import or add here (kept in this browser); the Kite status is shown above.<br />Upload a CSV export from your broker or add stocks manually.<br />
-            Supported columns:{' '}
-            <code style={{ background: 'rgba(255,255,255,0.07)', padding: '1px 5px', borderRadius: 4, fontSize: 12 }}>
-              CSV or Excel (.xlsx) — Zerodha, Groww, Upstox, Paytm, Smallcase supported.
-              Columns: Instrument, Qty., Avg. cost, LTP, Invested, Cur. val, P&amp;L, Net chg., Day chg.
-            </code>
-          </div>
-        </div>
-      )}
+      {rows.length === 0 && !showAddForm && <div className={styles.emptyLine}>
+        <span>No imported holdings yet. Kite holdings stay separate.</span>
+        <button type="button" onClick={() => fileRef.current?.click()}>Upload CSV / Excel</button>
+      </div>}
 
       {/* ── Add row form ─────────────────────────── */}
       {showAddForm && (
@@ -1252,9 +1280,11 @@ export default function PortfolioPage() {
           onDelete={handleDelete}
         />
       )}
+      </div>
+      </div>
 
       {/* ── Footer note ─────────────────────────── */}
-      <div style={{ marginTop: 20, fontSize: 12, color: 'var(--muted)', lineHeight: 1.6 }}>
+      <div className={styles.portfolioFooterNote} style={{ marginTop: 20, fontSize: 12, color: 'var(--muted)', lineHeight: 1.6 }}>
         Data is stored locally in your browser. Use <strong style={{ color: 'var(--tone-positive)' }}>↻ Refresh Live Prices</strong> to pull live LTP/day-change from Kite for your tracked symbols.
         If a symbol has no live feed match, the last saved CSV value is retained.
       </div>
