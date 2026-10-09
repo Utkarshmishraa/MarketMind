@@ -1023,7 +1023,7 @@
           ...(num(a.price) ? [kv('Price', price(a.price))] : []), ...(isAcked(newest) ? [kv('Status', 'ACKNOWLEDGED')] : isSnoozed(newest.id) ? [kv('Status', 'SNOOZED')] : [])]});
     } else if (kind === 'idea') steps.push({n: 1, id: 'alert', title: 'Alert', state: row.approvable ? 'dec' : 'done', chip: {text: row.chip.text, tone: row.chip.tone}, lines: [kv('Event', `${words(row.src.payload?.event_type || 'new idea')} · ${stamp(itemTimeIso(row.src))}`)], notes: [row.approvable ? 'New idea to approve (needs decision; no sound).' : 'Information.'], actions: [],
       headline: [kv('Event', words(row.src.payload?.event_type || 'new idea')), kv('Detected', hhmm(itemTimeIso(row.src))),
-        kv('Tier', row.approvable ? 'DECIDE · highlight, no siren' : row.chip.text, row.approvable ? '' : row.chip.tone === 'crit' ? 'crit' : row.chip.tone === 'act' ? 'act' : ''),
+        kv('Tier', row.approvable ? 'DECIDE (no siren)' : row.chip.text, row.approvable ? '' : row.chip.tone === 'crit' ? 'crit' : row.chip.tone === 'act' ? 'act' : ''),
         ...(row.soundNote ? [kv('Sound', row.soundNote)] : [])]});
     else steps.push({n: 1, id: 'alert', title: 'Alert', state: 'done', chip: {text: 'NONE', tone: 'mute'}, lines: [], notes: [kind === 'pick' || kind === 'observed' || kind === 'watch' || kind === 'plan' || kind === 'approaching' ? 'Information only; no acknowledgement needed.' : 'No alert on this row.'], actions: [],
       headline: [], chipText: 'Alert · none'});
@@ -1047,7 +1047,7 @@
         actions: [], message: messageOf(row.src, idea),
         headline: ideaHeadline({entry, stop, targets, facts, unit: c ? 'premium' : 'price', side: it?.pay?.side === 'SELL' ? 'SELL' : 'BUY', horizon: horizonOf(row.src, idea, c)}),
         ladder: {unit: c ? 'premium' : 'price', entry: num(entry) ? entry : null, stop: num(stop) ? stop : null, targets: (targets || []).filter(num).slice(0, 3),
-          ltp: kind === 'position' && num(row.src.ltp) ? row.src.ltp : null, ltpLabel: kind === 'position' ? 'LTP' : null}});
+          ltp: null, ltpLabel: null}});
     } else if (kind === 'position') steps.push(NA(2, 'idea', 'Idea', `Personal trade; no MIA idea linked${row.src.hint ? ` · ${row.src.hint.note || 'matches an MIA idea'} (not approved)` : ''}.`, 'personal trade, no MIA idea'));
     else if (watchKind) steps.push({n: 2, id: 'idea', title: 'Idea', state: 'done', chip: {text: 'INFORMATION ONLY', tone: 'info'}, lines: watchLines(row), notes: ['Information only: nothing to approve.'], actions: [],
       headline: watchLines(row).slice(0, 4)});
@@ -1185,6 +1185,8 @@
           Array.isArray(r.early_exit?.active) && r.early_exit.active.length ? `Early-exit warning: ${r.early_exit.active[0].reason}. Review the position; this is not a stop.` : '',
           r.link ? `Linked to MIA idea ${r.idea?.name || r.link.idea_id}.` : ''].filter(Boolean),
         actions: [], bar: {stop, entry: r.avg_price, ltp: r.ltp, t1: t[0]},
+        ladder: {unit: instrumentOf(row).kind === 'EQUITY' ? 'price' : 'premium', entry: num(r.avg_price) ? r.avg_price : null, stop: num(stop) ? stop : null, targets: t.filter(num).slice(0, 3),
+          ltp: num(r.ltp) ? r.ltp : null, ltpLabel: stale ? 'LTP (STALE)' : 'LTP'},
         headline: [kv('Fills', `${r.side || ''} ${r.quantity ?? '—'}${num(r.lots) ? ` (${r.lots} lot)` : ''} @ ${price(r.avg_price)}`.trim()),
           kv('LTP', `${price(r.ltp)}${row.marketClosed ? ' · market closed' : stale ? ` · STALE as of ${asOfText}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)} old` : ' · age UNKNOWN'}`, stale ? 'stale' : ''),
           kv('Stop', num(stop) ? `${price(stop)}${r.stop_trailed ? ' (trailed)' : ''}` : 'NO STOP', num(stop) ? 'crit' : 'act'),
@@ -1232,7 +1234,7 @@
     return [kv('Entry', num(entry) ? `${unit} ${side === 'SELL' ? 'below' : 'above'} ${price(entry)}` : 'UNKNOWN', num(entry) ? '' : 'act'),
       kv('Stop', num(stop) ? `${price(stop)}${num(sl.perLot) ? ` · ${signedMoney(sl.perLot)}/lot` : ''}${num(sl.r) ? ` (${rText(sl.r)})` : ''}` : 'UNKNOWN', num(stop) ? 'crit' : 'act'),
       kv('Targets', tg.length ? tg.map((t, i) => `T${i + 1} ${price(t)}`).join(' · ') : 'UNKNOWN', tg.length ? 'up' : 'act'),
-      kv('Horizon', horizon || 'UNKNOWN')];
+      kv('Horizon', horizon === CARRY_NEUTRAL ? 'OPTION (may be carried)' : horizon || 'UNKNOWN')];
   }
   // ── 8 Oct 2026 (live, PETRONET CONVERTED): a lifecycle update of an earlier idea is not a new entry ───────────────────
   const LIFECYCLE_UPDATE = /^(CONVERTED|TARGET(_\d+)?_HIT|STOP_TRAILED|STOP_HIT|TRAILING_STOP_HIT|IDEA_WITHDRAWN|IDEA_CANCELLED)$/;

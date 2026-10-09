@@ -523,12 +523,92 @@ body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-r
 #desk-v2.dv-3col .dv-rlanes .dv-lanehead > .num { margin-left: auto; }
 #desk-v2.dv-3col .dv-rlanes .dv-lanehead > .dv-mineall:not([hidden]) + .num { margin-left: 6px; }
 #desk-v2.dv-3col .dv-lane[data-folded="1"] > :not(.dv-lanehead) { display: none; }
-/* T-619 / T-611.3: the narrower right column is a size container; up to 460 px its header row is three fixed lines (CLS 0):
-   NIFTY context, bias chip, sound controls (the "Alert sound" label is the row's aria-label), so nothing overlaps */
+/* T-619 / T-611.3 / T-622: the narrower right column is a size container; up to 460 px its header row is fixed (CLS 0):
+   NIFTY context (2 lines), bias chip, sound controls (2 lines) (the "Alert sound" label is the row's aria-label), so nothing overlaps */
 #desk-v2.dv-3col > .dv-right { container-type: inline-size; container-name: dvright; }
 @container dvright (max-width: 460px) {
-  #desk-v2.dv-3col > .dv-right .dv-hdrrow { grid-template-columns: minmax(0, 1fr); grid-template-rows: 42px 26px 26px; height: 102px; min-height: 102px; }
+  #desk-v2.dv-3col > .dv-right .dv-hdrrow { grid-template-columns: minmax(0, 1fr); grid-template-rows: 42px 26px 60px; height: 136px; min-height: 136px; }
   #desk-v2.dv-3col > .dv-right .dv-hdrrow .dw-slot { grid-column: 1; grid-row: 2; max-width: 100%; }
-  #desk-v2.dv-3col > .dv-right .dv-hdrrow .dv-soundbar { grid-column: 1; grid-row: 3; justify-content: flex-start; justify-self: start; max-width: 100%; }
+  /* the sound controls get two fixed lines (Enable sound + mute, then volume + Sound test): every label readable, none cut */
+  #desk-v2.dv-3col > .dv-right .dv-hdrrow .dv-soundbar { grid-column: 1; grid-row: 3; justify-content: flex-start; justify-self: stretch; max-width: 100%; height: 60px; min-height: 60px; align-items: flex-start; }
+  #desk-v2.dv-3col > .dv-right .dv-hdrrow .dv-soundbar { flex-wrap: wrap; row-gap: 4px; column-gap: 6px; align-content: flex-start; overflow: hidden; }
+  #desk-v2.dv-3col > .dv-right .dv-hdrrow .dv-fxslot, #desk-v2.dv-3col > .dv-right .dv-hdrrow .dv-fxslot .fx-ctl { display: contents; }
   #desk-v2.dv-3col > .dv-right .dv-soundlabel { display: none; }
+  /* the taller header row is paid back by the URGENT banner stack (it scrolls inside itself; nothing is dropped) */
+  #desk-v2.dv-3col > .dv-right > .dv-top > .dv-fxbanners { max-height: 21vh; }
 }
+/* T-611 (user 9 Oct ~19:30: "space utilisation is high and information visible is low"; Q5: the UX designer decides the
+   layout, from the expert's box grid in docs/reviews/2026-10/postsession-2026-10-09/T-612-desk-ia.md section 3).
+   Header in two lines with Approve / Reject at its right (T-611.4). The seven steps as boxes in a grid: 2 columns while the
+   case column is under 700 px wide (1366 x 768), 3 at 700 px and wider (1673 x 908): a container query on .dv-flow, so the
+   grid follows the column, not the window. A box = number, title, chip and 2-4 facts (label | value, tabular numbers,
+   toned; a value wraps, never "…"). A step with nothing to show is a chip in one chip row. The full step opens in a
+   full-width detail row under the row of the box clicked (.dv-boxdetail, placed with CSS order from --dv-o2 / --dv-o3). */
+.dv-casehead { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 4px; padding: 6px 12px; }
+.dv-chl1, .dv-chl2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+.dv-chl1 h2 { font-size: 17px; line-height: 22px; }
+.dv-chl1 .dv-kind { font-size: 13px; }
+.dv-chl2 .dv-acts { margin-left: 0; }
+.dv-casehead .dv-why { width: auto; }
+.dv-casehead .dv-whytext { margin: 0; font-size: 13.5px; color: var(--dv-mu); }
+.dv-hdec { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dv-hdec-label { font-size: 12px; color: var(--dv-dec); }
+.dv-hdec .dv-btn { min-height: 28px; padding: 2px 12px; font-size: 13.5px; font-weight: 600; }
+.dv-hdec .dv-state { font-size: 12.5px; color: var(--dv-tx); }
+.dv-hdec .dv-state:empty { display: none; }
+.dv-flow { display: block; container-type: inline-size; container-name: dvflow; }
+.dv-boxes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; align-items: stretch; }
+@container dvflow (max-width: 699px) {
+  .dv-box[data-span2="1"] { grid-column: 1 / -1; }
+  .dv-boxdetail { order: var(--dv-o2, 9500); }
+}
+@container dvflow (min-width: 700px) {
+  .dv-boxes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dv-box[data-span3="2"] { grid-column: span 2; }
+  .dv-box[data-span3="3"] { grid-column: 1 / -1; }
+  .dv-boxdetail { order: var(--dv-o3, 9500); }
+}
+@container dvflow (max-width: 420px) { .dv-boxes { grid-template-columns: minmax(0, 1fr); } }
+.dv-box { background: var(--dv-s2); border: 1px solid var(--dv-line); border-radius: 8px; padding: 3px 8px 6px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.dv-box[data-state="now"] { border-color: var(--dv-crit); background: var(--dv-crit-bg); }
+.dv-box[data-state="warn"] { border-color: var(--dv-act-l); }
+.dv-box[data-state="dec"] { border-color: var(--dv-dec-l); box-shadow: inset 3px 0 0 var(--dv-dec); }
+.dv-box[data-open="1"] { border-color: var(--dv-sel); }
+.dv-boxhead { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; width: 100%; background: none; border: 0; color: inherit; padding: 2px 0; cursor: pointer; text-align: left; min-height: 24px; font: inherit; }
+.dv-boxhead h3 { margin: 0; font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.dv-boxhead .dv-tag { margin-left: auto; white-space: nowrap; letter-spacing: 0; }
+.dv-boxhead .dv-stn { width: 18px; height: 18px; font-size: 12px; }
+.dv-boxcaret { color: var(--dv-dim); font-size: 12px; width: 12px; flex: none; transition: transform .12s; }
+.dv-box[data-open="1"] .dv-boxcaret { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .dv-boxcaret { transition: none; } }
+.dv-boxhead:focus-visible, .dv-boxchip:focus-visible { outline: 2px solid var(--dv-focus); outline-offset: 1px; border-radius: 4px; }
+.dv-facts { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 1px 10px; font-size: 13px; line-height: 18px; cursor: pointer; }
+.dv-facts dt { color: var(--dv-dim); font-size: 12px; max-width: 110px; }
+.dv-facts dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; color: var(--dv-tx); }
+.dv-facts dd[data-tone="crit"] { color: var(--dv-crit); } .dv-facts dd[data-tone="act"] { color: var(--dv-act); }
+.dv-facts dd[data-tone="up"] { color: var(--dv-up); } .dv-facts dd[data-tone="down"] { color: var(--dv-down); }
+.dv-facts dd[data-tone="dec"] { color: var(--dv-dec); font-weight: 600; } .dv-facts dd[data-tone="stale"] { color: var(--dv-dim); }
+.dv-faceacts { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin-top: 2px; }
+.dv-faceacts .dv-state { font-size: 12px; color: var(--dv-mu); }
+.dv-faceacts .dv-state:empty { display: none; }
+.dv-boxstore[hidden] { display: none; }
+.dv-mladder { margin-top: 1px; }
+.dv-mltrack { position: relative; height: 6px; border-radius: 3px; background: var(--dv-s3); margin: 6px 5px 0; }
+.dv-mlmark { position: absolute; top: -4px; width: 2px; height: 14px; margin-left: -1px; background: var(--dv-mu); }
+.dv-mlmark[data-kind="stop"] { background: var(--dv-crit); }
+.dv-mlmark[data-kind="target"] { background: var(--dv-up); }
+.dv-mlmark[data-kind="entry"] { background: var(--dv-tx); }
+.dv-mlltp { position: absolute; top: -5px; width: 8px; height: 16px; margin-left: -4px; border-radius: 2px; background: var(--dv-tx); border: 2px solid var(--dv-bg); }
+.dv-mllbl { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; line-height: 16px; color: var(--dv-mu); margin-top: 3px; }
+.dv-boxdetail { grid-column: 1 / -1; background: var(--dv-s2); border: 1px solid var(--dv-sel); border-radius: 8px; min-width: 0; }
+.dv-boxdetail[hidden] { display: none; }
+.dv-boxdetail > .dv-step { border: 0; background: transparent; }
+.dv-chiprow { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.dv-boxchip { border: 1px dashed var(--dv-line2); background: transparent; color: var(--dv-mu); border-radius: 999px; font: inherit; font-size: 12.5px; padding: 2px 10px; min-height: 26px; cursor: pointer; }
+.dv-boxchip:hover { color: var(--dv-tx); }
+.dv-boxchip[aria-expanded="true"] { border-style: solid; border-color: var(--dv-sel); color: var(--dv-tx); }
+.dv-chipn { font-size: 13px; }
+.dv-chiprow .dv-naline { max-width: none; padding: 3px 10px; font-size: 13px; }
+/* the case column is a size container: its header follows its own width, not the window's */
+#desk-v2 .dv-case { container-type: inline-size; container-name: dvcase; }
+@container dvcase (max-width: 699px) { .dv-hdec-label { display: none; } }

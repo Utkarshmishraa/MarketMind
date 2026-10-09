@@ -379,7 +379,7 @@
   }
   function buildPop() {
     const keys = el('div', 'dv-keys');
-    [['j / ↓, k / ↑', 'next / previous row'], ['Enter', 'into the case file'], ['Esc', 'back to the list · clear the filter · close the chart'],
+    [['j / ↓, k / ↑', 'next / previous row'], ['Enter', 'into the case file'], ['1 … 7', 'open / close that step of the case file'], ['Esc', 'close the open step · back to the list · clear the filter · close the chart'],
       ['a', 'acknowledge the selected row\'s alert'], ['Shift+A', 'acknowledge all ACTION alerts (never CRITICAL)'], ['s', 'snooze the selected ACTION alert 15 min (never CRITICAL)'],
       ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['t', 'cycle the tier filter'], ['[ / ]', 'previous / next desk tab'], ['g then 1-5', 'jump to a lane (left column first, then the right column)'], ['?', 'this sheet']]
       .forEach(([k, v]) => keys.append(el('kbd', null, k), el('span', null, v)));
@@ -959,23 +959,27 @@
     if (!force && sig === ui.caseSig) return;
     if (typing && ui.caseSig && JSON.parse(ui.caseSig)[0] === row.key) return;   // never rebuild under a half-typed reason
     ui.caseSig = sig;
+    // T-611.4: the case header in two lines. Line 1: name, kind, tags. Line 2: symbol + Copy, Kite, chart, why? and, at
+    // the right, Approve / Reject (they CLICK the step-5 buttons: one handler, one in-flight guard, T-520).
     const head = el('div', 'dv-casehead');
-    if (isPhone()) head.appendChild(btn('‹ Back', 'dv-btn-small', () => { document.body.classList.remove('dv-case-open'); }));
-    head.appendChild(el('h2', null, row.name));
-    head.appendChild(el('span', 'dv-kind', `${row.kindLabel || {position: row.src.link ? 'My trade · linked to an MIA idea' : 'My trade · personal', waiting: 'Approved idea · waiting for your entry', idea: 'Idea to approve', pick: "Today's pick", observed: 'Observed signal', plan: "Today's plan", watch: 'Index watch', approaching: 'Paper idea (approaching)', closed: 'Closed today', decided: 'Decided today'}[row.kind] || row.kind}${gone ? ' · this row has left the list' : ''}`));
+    const l1 = el('div', 'dv-chl1'), l2 = el('div', 'dv-chl2');
+    if (isPhone()) l1.appendChild(btn('‹ Back', 'dv-btn-small', () => { document.body.classList.remove('dv-case-open'); }));
+    l1.appendChild(el('h2', null, row.name));
+    l1.appendChild(el('span', 'dv-kind', `${row.kindLabel || {position: row.src.link ? 'My trade · linked to an MIA idea' : 'My trade · personal', waiting: 'Approved idea · waiting for your entry', idea: 'Idea to approve', pick: "Today's pick", observed: 'Observed signal', plan: "Today's plan", watch: 'Index watch', approaching: 'Paper idea (approaching)', closed: 'Closed today', decided: 'Decided today'}[row.kind] || row.kind}${gone ? ' · this row has left the list' : ''}`));
     const tags = el('span', 'dv-tags');
     const c = row.kind === 'idea' ? M.levelsOfItem(row.src, row.idea).c : row.kind === 'waiting' ? row.src.idea?.contract : null;
     if (row.kind === 'position' && row.product) tags.appendChild(tag(row.product, row.product.startsWith('MIS') ? 'info' : 'act'));   // 8 Oct: NRML · carried overnight
     // 8 Oct 2026 (user: overnight carry allowed): an option idea is never labelled intraday-only (carry is allowed)
     else if (row.kind === 'position') tags.appendChild(tag('PRODUCT UNKNOWN', 'info'));
-    else if (row.kind === 'idea' || row.kind === 'waiting') tags.appendChild(tag(c ? 'MAY BE CARRIED · see the overnight risk' : 'INTRADAY', 'info'));
+    else if (row.kind === 'idea' || row.kind === 'waiting') { const t = tag(c ? 'MAY BE CARRIED' : 'INTRADAY', 'info'); if (c) t.title = 'May be carried overnight: see the overnight risk (a gap can open beyond the stop).'; tags.appendChild(t); }
     if (row.kind === 'idea') tags.appendChild(tag('RULE-MATCH UNPROVEN', 'act'));
     if (row.kind === 'position' && row.src.source === 'PERSONAL') tags.appendChild(tag('PERSONAL', 'mute'));
     const exp = row.expiry || (c?.expiry ? M.expiryFacts(c.expiry, deskModel.phase, now) : null);
     if (exp) tags.appendChild(tag(exp.text, exp.today ? 'act' : 'mute'));
     (row.flags || []).forEach(f => tags.appendChild(tag(f, 'act')));
     if (row.test) tags.appendChild(tag('TEST', 'test'));
-    head.appendChild(tags);
+    l1.appendChild(tags);
+    head.append(l1, l2);
     // 8 Oct 2026: a carried option idea (opened in an earlier session, still open): gap, weekend / holiday, trading days to expiry
     const carryIdea = row.kind === 'approaching' ? row.src : (row.ideaId ? (data.ideas || []).find(i => i.idea_id === row.ideaId) : null);
     const carry = carryIdea ? M.carryFacts(carryIdea, data.dayPolicy?.calendar || null, now) : null;
@@ -989,39 +993,34 @@
     const acts = el('span', 'dv-acts');
     acts.append(...symbolBits(row.symbol, row.exchange));
     if (row.symbol && (row.kind === 'position' || row.kind === 'idea' || row.kind === 'waiting')) {
-      const k = el('a', 'dv-btn dv-btn-small', 'Open Kite (you place the order)'); k.href = 'https://kite.zerodha.com/'; k.target = '_blank'; k.rel = 'noopener noreferrer';
-      k.title = 'Opens Kite in a new tab. Nothing is pre-filled; MarketMind places no orders.';
+      const k = el('a', 'dv-btn dv-btn-small', 'Open Kite'); k.href = 'https://kite.zerodha.com/'; k.target = '_blank'; k.rel = 'noopener noreferrer';
+      k.title = 'Opens Kite in a new tab, where YOU place the order. Nothing is pre-filled; MarketMind places no orders.';
+      k.setAttribute('aria-label', 'Open Kite (you place the order)');
       acts.appendChild(k);
     }
-    if (chartSource(row)) acts.appendChild(btn('Open chart (F)', 'dv-btn-small', () => openChart(), 'Reference only: opens the chart over the case file; Esc closes it'));
-    head.appendChild(acts);
+    if (chartSource(row)) acts.appendChild(btn('Chart', 'dv-btn-small', () => openChart(), 'Chart (key F), reference only: opens over the case file; Esc closes it'));
+    l2.appendChild(acts);
     const why = M.whyLine(row);
+    let whyText = null;
     if (why.text) {   // Teaching pattern 1: one sentence from the rule behind the state, with its source key; opens on click
-      const w = el('div', 'dv-why');
-      const wb = el('button', 'dv-whybtn', 'why?'); wb.type = 'button'; wb.setAttribute('aria-expanded', 'false');
+      const w = el('span', 'dv-why');
+      const label = `Why am I seeing this: ${row.chip ? row.chip.text : words(row.kind)}`;
+      const wb = el('button', 'dv-whybtn', 'why?'); wb.type = 'button'; wb.setAttribute('aria-expanded', 'false'); wb.title = label; wb.setAttribute('aria-label', label);
       const wt = el('p', 'dv-whytext'); wt.hidden = true;
-      wt.append(document.createTextNode(`${why.text}${why.source ? ` Source: ${why.source}.` : ''} `));
+      wt.append(document.createTextNode(`${label}. ${why.text}${why.source ? ` Source: ${why.source}.` : ''} `));
       if (why.term) { const more = el('button', 'dv-link', `Glossary: ${why.term}`); more.type = 'button'; more.addEventListener('click', () => togglePop(true, why.term)); wt.appendChild(more); }
       wb.addEventListener('click', () => { wt.hidden = !wt.hidden; wb.setAttribute('aria-expanded', String(!wt.hidden)); });
-      w.append(el('span', null, `Why am I seeing this: ${row.chip ? row.chip.text : words(row.kind)}`), wb);
-      head.append(w, wt);
+      w.append(wb);
+      l1.insertBefore(w, tags);   // line 1, after the kind (before the tags): line 2 keeps the symbol, Kite, chart and the decision on one line at 1366
+      whyText = wt;
     }
     const body = el('div', 'dv-casebody');
     const flow = el('div', 'dv-flow');
-    // 9 Oct 2026 (user, INOXWIND pick): on a watch-only row the steps that do not apply collapse into ONE muted line
-    // (their notes stay in its tooltip) instead of a column of N/A cards. Other rows keep every step in place.
-    const watchOnly = ['pick', 'observed', 'plan', 'watch', 'approaching'].includes(row.kind);
-    for (let i = 0; i < steps.length; i += 1) {
-      const st = steps[i];
-      if (watchOnly && st.na) {
-        const run = [st];
-        while (i + 1 < steps.length && steps[i + 1].na) run.push(steps[++i]);
-        const line = el('p', 'dv-naline', F.naLine(run, row.kind)); line.dataset.testid = 'na-line';
-        line.dataset.steps = run.map(x => x.id).join(' ');
-        line.title = run.map(x => `${x.title}: ${x.notes.join(' ')}`).join('\n');
-        flow.appendChild(line);
-      } else flow.appendChild(stepNode(st, row));
-    }
+    const grid = boxGrid(steps, row);
+    flow.appendChild(grid);
+    const dec = headerDecision(grid);
+    if (dec) l2.appendChild(dec);
+    if (whyText) head.appendChild(whyText);
     const side = el('div', 'dv-side');
     side.append(eventsCard(row), contextCard(row));
     body.append(flow, side);
@@ -1031,8 +1030,183 @@
     const kept = keepCaseView(row.key);   // captures the offsets first: moving the panel out of the old body would clamp them
     const aiPanel = caseCol.querySelector(':scope > .dv-casebody > .dv-side > .dai');
     if (aiPanel) side.prepend(aiPanel);
-    caseCol.replaceChildren(...[head, decisionBar(flow), body].filter(Boolean));
+    caseCol.replaceChildren(head, body);
     kept();
+  }
+  // ── T-611.2: the seven steps as boxes ──────────────────────────────────────────────────────────────────────────────
+  // A box (.dv-box) = number, title, status chip, 2-4 headline facts (label | value, never prose) and, on the alert and
+  // My-trade boxes, their action buttons. A step with nothing to show (N/A, no alert, an open trade's outcome) is a chip in
+  // ONE chip row after the boxes. A click, Enter or the keys 1-7 open a step: its full content (plain sentence, key figures,
+  // ladder, every line and note, the action buttons: the .dv-step node) opens in a full-width DETAIL ROW directly under the
+  // row of boxes it belongs to, so no box moves and no grid cell is left empty (UX choice over "expand in place", see the
+  // T-611 commit). Esc closes it. The open step is remembered per row kind on this browser and survives every poll rebuild.
+  const BOX_PREF = 'mia-dv-box';
+  const boxOpen = (() => { try { const v = JSON.parse(localStorage.getItem(BOX_PREF) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } })();
+  const saveBoxOpen = () => { try { localStorage.setItem(BOX_PREF, JSON.stringify(boxOpen)); } catch { /* preference only */ } };
+  let boxCtx = null;   // the case file on screen: {grid, row, faces, openId, setOpen}
+  const CHIP_NUM = ['①', '②', '③', '④', '⑤', '⑥', '⑦'];
+  function boxGrid(steps, row) {
+    const grid = el('div', 'dv-boxes'); grid.setAttribute('role', 'group'); grid.setAttribute('aria-label', 'Case file: seven steps');
+    const watchOnly = ['pick', 'observed', 'plan', 'watch', 'approaching'].includes(row.kind);
+    const bodies = new Map(), faces = new Map(), boxes = [];
+    const detail = el('div', 'dv-boxdetail'); detail.hidden = true; detail.id = 'dv-boxdetail';
+    const chipRow = el('div', 'dv-chiprow'); chipRow.dataset.testid = 'chip-row';
+    const stored = st => { const b = stepNode(st, row); b.id = `dv-step-${st.id}`; bodies.set(st.id, b); const keep = el('div', 'dv-boxstore'); keep.hidden = true; keep.appendChild(b); return keep; };
+    for (let i = 0; i < steps.length; i += 1) {
+      const st = steps[i];
+      if (st.chipOnly) {
+        // 9 Oct 2026 (user, INOXWIND pick): on a watch-only row a run of steps that do not apply reads as ONE plain sentence
+        if (watchOnly && st.na) {
+          const run = [st];
+          while (i + 1 < steps.length && steps[i + 1].na) run.push(steps[++i]);
+          const line = el('p', 'dv-naline', F.naLine(run, row.kind)); line.dataset.testid = 'na-line';
+          line.dataset.steps = run.map(x => x.id).join(' ');
+          line.title = run.map(x => `${x.title}: ${x.notes.join(' ')}`).join('\n');
+          chipRow.appendChild(line);
+          run.forEach(x => chipRow.appendChild(stored(x)));
+          continue;
+        }
+        const chip = el('button', 'dv-boxchip'); chip.type = 'button'; chip.dataset.step = st.id; chip.dataset.state = st.state;
+        chip.setAttribute('aria-expanded', 'false'); chip.setAttribute('aria-controls', detail.id);
+        chip.title = `${st.title}: ${(st.notes || []).join(' ') || st.chipText} (key ${st.n})`;
+        chip.append(el('span', 'dv-chipn', CHIP_NUM[st.n - 1] || String(st.n)), document.createTextNode(` ${st.chipText}`));
+        chip.addEventListener('click', () => toggleBox(st.id));
+        const store = stored(st);
+        chipRow.append(chip, store);
+        faces.set(st.id, {face: chip, store});
+        continue;
+      }
+      const store = stored(st), bodyNode = bodies.get(st.id);
+      const box = el('section', 'dv-box'); box.dataset.step = st.id; box.dataset.state = st.state; box.dataset.open = '0';
+      const hb = el('button', 'dv-boxhead'); hb.type = 'button'; hb.setAttribute('aria-expanded', 'false'); hb.setAttribute('aria-controls', detail.id);
+      hb.title = `Step ${st.n} ${st.title}: open the full step (key ${st.n}); Esc closes`;
+      hb.append(el('span', 'dv-stn', String(st.n)), el('h3', null, st.title), el('span', 'dv-boxcaret', '▸'), tag(st.chip.text, st.chip.tone));   // the caret stays with the title when a long chip wraps
+      hb.addEventListener('click', () => toggleBox(st.id));
+      box.appendChild(hb);
+      if (st.headline.length) {
+        const dl = el('dl', 'dv-facts');
+        for (const h of st.headline) { const dd = el('dd', 'num', h.v); dd.dataset.tone = h.tone || ''; dl.append(el('dt', null, h.k), dd); }
+        dl.addEventListener('click', () => toggleBox(st.id));
+        box.appendChild(dl);
+      }
+      if (st.ladder) { const lad = miniLadder(st.ladder); if (lad) box.appendChild(lad); }
+      // action mirrors on the face (acknowledge / snooze on box 1, I took this / Skip on box 6): each CLICKS the step's own
+      // button, so handlers and guards are the same; one that opens an input (the "I took this" chooser) opens the step
+      if (st.id !== 'decision' && st.actions.length) {
+        const srcs = [...bodyNode.querySelectorAll(':scope > .dv-stacts > button')];
+        if (srcs.length) {
+          const fa = el('div', 'dv-faceacts');
+          srcs.forEach(s0 => {
+            const b = btn(s0.textContent, `${s0.className.split(/\s+/).filter(x => x && x !== 'dv-btn' && x !== 'dv-btn-small').join(' ')} dv-btn-small`.trim(), ev => {
+              ev.stopPropagation();
+              if (s0.disabled) return;
+              s0.click();
+              if (bodyNode.querySelector('.dv-stacts select, .dv-stacts input')) openBox(st.id);
+            }, s0.title);
+            b.disabled = s0.disabled; b.dataset.mirror = st.id;
+            fa.appendChild(b);
+          });
+          const stt = bodyNode.querySelector(':scope > .dv-stacts > .dv-state'), out = el('span', 'dv-state');
+          if (stt) new MutationObserver(() => { out.textContent = stt.textContent; }).observe(stt, {childList: true, characterData: true, subtree: true});
+          fa.appendChild(out);
+          box.appendChild(fa);
+        }
+      }
+      box.appendChild(store);
+      grid.appendChild(box);
+      faces.set(st.id, {face: box, head: hb, store, index: boxes.length});
+      boxes.push(st);
+    }
+    // an orphan box (the last of an odd count) spans the rest of its row: data-span2 (2 columns), data-span3 (3 columns)
+    const n = boxes.length;
+    if (n) {
+      const last = faces.get(boxes[n - 1].id).face;
+      if (n % 2 === 1) last.dataset.span2 = '1';
+      if (n % 3) last.dataset.span3 = String(4 - (n % 3));
+    }
+    boxes.forEach((st, i) => { faces.get(st.id).face.style.order = String(i * 10); });
+    chipRow.style.order = '9000';
+    grid.append(detail);
+    if (chipRow.childNodes.length) grid.appendChild(chipRow);
+    let openId = null;
+    function place(id) {   // the detail row's CSS order: after the last box of the opened box's row (2 and 3 columns), or after the chip row
+      const f = faces.get(id);
+      if (f && f.index !== undefined) {
+        const rowEnd = cols => Math.min(n - 1, Math.floor(f.index / cols) * cols + cols - 1) * 10 + 5;
+        detail.style.setProperty('--dv-o2', String(rowEnd(2))); detail.style.setProperty('--dv-o3', String(rowEnd(3)));
+      } else { detail.style.setProperty('--dv-o2', '9500'); detail.style.setProperty('--dv-o3', '9500'); }
+    }
+    function setOpen(id) {
+      if (openId) {   // the open step goes back into its own box (hidden)
+        const f = faces.get(openId);
+        if (f) { f.store.appendChild(bodies.get(openId)); f.face.dataset.open = '0'; (f.head || f.face).setAttribute('aria-expanded', 'false'); }
+      }
+      openId = id && faces.has(id) ? id : null;
+      if (openId) {
+        const f = faces.get(openId);
+        place(openId);
+        detail.dataset.step = openId;
+        detail.replaceChildren(bodies.get(openId));
+        f.face.dataset.open = '1'; (f.head || f.face).setAttribute('aria-expanded', 'true');
+        detail.hidden = false;
+      } else { detail.hidden = true; detail.replaceChildren(); delete detail.dataset.step; }
+      grid.dataset.open = openId || '';
+    }
+    boxCtx = {grid, row, faces, get openId() { return openId; }, setOpen};
+    const want = boxOpen[row.kind];
+    if (want && faces.has(want)) setOpen(want);
+    return grid;
+  }
+  function toggleBox(id) { if (boxCtx) openBox(boxCtx.openId === id ? null : id); }
+  function openBox(id) {
+    if (!boxCtx) return;
+    boxCtx.setOpen(id);
+    if (id && boxCtx.openId) boxOpen[boxCtx.row.kind] = id; else delete boxOpen[boxCtx.row.kind];
+    saveBoxOpen();
+    ui.caseOpenStep = boxCtx.openId;
+    if (boxCtx.openId) { const d = boxCtx.grid.querySelector('.dv-boxdetail'); if (d && !d.hidden && d.scrollIntoView) d.scrollIntoView({block: 'nearest'}); }
+  }
+  // Box 2's mini ladder: stop, entry and targets on one axis (and a linked trade's LTP), named with its unit
+  function miniLadder(l) {
+    const pts = [['SL', l.stop, 'stop'], ['E', l.entry, 'entry'], ...(l.targets || []).map((t, i) => [`T${i + 1}`, t, 'target'])].filter(([, v]) => num(v));
+    if (pts.length < 2) return null;
+    const vals = pts.map(p => p[1]).concat(num(l.ltp) ? [l.ltp] : []);
+    const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1;
+    const box = el('div', 'dv-mladder'); box.setAttribute('role', 'img');
+    box.setAttribute('aria-label', `Levels (${l.unit}): ${pts.map(([k, v]) => `${k} ${price(v)}`).join(', ')}${num(l.ltp) ? `, ${l.ltpLabel || 'LTP'} ${price(l.ltp)}` : ''}`);
+    const track = el('div', 'dv-mltrack');
+    for (const [k, v, kind] of pts) { const m = el('span', 'dv-mlmark'); m.dataset.kind = kind; m.style.left = `${(v - lo) / span * 100}%`; m.title = `${k} ${price(v)} (${l.unit})`; track.appendChild(m); }
+    if (num(l.ltp)) { const m = el('span', 'dv-mlltp'); m.style.left = `${Math.max(0, Math.min(100, (l.ltp - lo) / span * 100))}%`; m.title = `${l.ltpLabel || 'LTP'} ${price(l.ltp)}`; track.appendChild(m); }
+    const lastT = pts[pts.length - 1];
+    const lbl = el('div', 'dv-mllbl num');
+    lbl.append(el('span', null, `SL ${price(l.stop)}`), el('span', null, num(l.ltp) ? `${l.ltpLabel || 'LTP'} ${price(l.ltp)}` : `E ${price(l.entry)}`), el('span', null, `${lastT[0]} ${price(lastT[1])}`));
+    box.append(track, lbl);
+    return box;
+  }
+  // T-611.4 (supersedes the T-520 decision bar): Approve / Reject in the case header. Each header button CLICKS the step-5
+  // button itself (inside box 5, also while box 5 is closed), so the handler, the disabled and override rules, the
+  // confirmation and decide()'s in-flight guard are the same: one submission. The override reason box opens in box 5,
+  // which then opens. The step's result text is mirrored next to the buttons.
+  function headerDecision(grid) {
+    const acts = grid.querySelector('.dv-step[data-step="decision"] .dv-stacts');
+    const srcs = acts ? [...acts.querySelectorAll(':scope > button')] : [];
+    if (!srcs.length) return null;
+    const bar = el('span', 'dv-hdec'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Your decision (recorded only; nothing is ordered)');
+    bar.appendChild(el('span', 'dv-hdec-label', 'recorded only'));
+    for (const s of srcs) {
+      const b = btn(s.textContent, s.className.split(/\s+/).filter(x => x && x !== 'dv-btn').join(' '), () => {
+        if (s.disabled) return;
+        s.click();
+        const inp = acts.querySelector('input');   // the override reason box opens in step 5: open box 5 and focus it
+        if (inp) { openBox('decision'); inp.scrollIntoView({block: 'nearest'}); inp.focus(); }
+      }, s.title);
+      b.disabled = s.disabled; b.dataset.mirror = 'decision';
+      bar.appendChild(b);
+    }
+    const st = acts.querySelector('.dv-state'), out = el('span', 'dv-state');
+    if (st) { out.textContent = st.textContent; new MutationObserver(() => { out.textContent = st.textContent; }).observe(st, {childList: true, characterData: true, subtree: true}); }
+    bar.appendChild(out);
+    return bar;
   }
   // T-527 (user 9 Oct 11:25, live: "on scrolling in Why am I seeing this the screen pulls back to the top"): a case-file
   // rebuild (a poll that changed its inputs, or a forced render) replaced every node, so each scroll container restarted at
@@ -1055,30 +1229,6 @@
       if (focus) { const n = find(focus.sig); if (n && n.textContent === focus.text && typeof n.focus === 'function') n.focus({preventScroll: true}); }
       if (window.scrollX !== page[0] || window.scrollY !== page[1]) window.scrollTo(page[0], page[1]);
     };
-  }
-  // T-520 (user 9 Oct, live: "not getting any button to approve"): step 5's Approve / Reject sat below steps 1-4, off screen
-  // at 1673x908. A pinned bar under the case header mirrors them. Each bar button CLICKS the step-5 button itself, so the
-  // handler, the disabled and override rules, the confirmation and decide()'s in-flight guard are the same: one submission.
-  function decisionBar(flow) {
-    const acts = flow.querySelector('.dv-step[data-step="decision"] .dv-stacts');
-    const srcs = acts ? [...acts.querySelectorAll(':scope > button')] : [];
-    if (!srcs.length) return null;
-    const bar = el('div', 'dv-decbar'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Your decision (recorded only; nothing is ordered)');
-    bar.appendChild(el('span', 'dv-decbar-label', 'Your decision · recorded only, nothing is ordered'));
-    for (const s of srcs) {
-      const b = btn(s.textContent, s.className.split(/\s+/).filter(c => c && c !== 'dv-btn').join(' '), () => {
-        if (s.disabled) return;
-        s.click();
-        const inp = acts.querySelector('input');   // the override reason box opens in step 5: bring it into view
-        if (inp) { inp.scrollIntoView({block: 'nearest'}); inp.focus(); }
-      }, s.title);
-      b.disabled = s.disabled; b.dataset.mirror = 'decision';
-      bar.appendChild(b);
-    }
-    const st = acts.querySelector('.dv-state'), out = el('span', 'dv-state');
-    if (st) { out.textContent = st.textContent; new MutationObserver(() => { out.textContent = st.textContent; }).observe(st, {childList: true, characterData: true, subtree: true}); }
-    bar.appendChild(out);
-    return bar;
   }
   // 9 Oct 2026 clarity pass (user: "numbers floating everywhere; an inexperienced trader should understand by looking"):
   // the plain layer of a step: ONE sentence, a few labelled key figures, a price ladder and one-line word meanings, built
@@ -1492,8 +1642,8 @@
         if (!s || s.disabled) return;
         closeCardModal();
         s.click();
-        const inp = caseCol.querySelector('.dv-step[data-step="decision"] .dv-stacts input');   // the override reason box opens in step 5
-        if (inp) { inp.scrollIntoView({block: 'nearest'}); inp.focus(); }
+        const inp = caseCol.querySelector('.dv-step[data-step="decision"] .dv-stacts input');   // the override reason box opens in step 5 (T-611: box 5 opens)
+        if (inp) { openBox('decision'); inp.scrollIntoView({block: 'nearest'}); inp.focus(); }
       }, s0.title);
       b.disabled = s0.disabled; b.dataset.mirror = 'decision';
       bar.appendChild(b);
@@ -1579,6 +1729,7 @@
     if (k === 'Escape') {
       if (!overlay.hidden) { closeChart(); ev.preventDefault(); return; }
       if (!pop.hidden) { togglePop(false); return; }
+      if (boxCtx && boxCtx.openId && caseCol.contains(boxCtx.grid)) { const id = boxCtx.openId; openBox(null); boxCtx.faces.get(id)?.head?.focus({preventScroll: true}); ev.preventDefault(); return; }   // T-611: Esc closes the open step first
       if (document.body.classList.contains('dv-case-open')) { document.body.classList.remove('dv-case-open'); return; }
       if (caseCol.contains(document.activeElement)) { list.focus(); return; }
       if (ui.filter !== 'all') { ui.filter = 'all'; render(true); }
@@ -1593,11 +1744,16 @@
       ev.preventDefault(); return;
     }
     ui.gPending = false;
+    if (/^[1-7]$/.test(k) && boxCtx && caseCol.contains(boxCtx.grid)) {   // T-611.2: keys 1-7 open / close that step of the case file
+      const st = boxCtx.faces.has(['alert', 'idea', 'evidence', 'risk', 'decision', 'trade', 'outcome'][Number(k) - 1]) ? ['alert', 'idea', 'evidence', 'risk', 'decision', 'trade', 'outcome'][Number(k) - 1] : null;
+      if (st) { toggleBox(st); ev.preventDefault(); }
+      return;
+    }
     const row = ui.selected ? deskModel.byKey.get(ui.selected) : null;
     const handled = () => ev.preventDefault();
     if (k === 'j' || k === 'ArrowDown') { if (document.activeElement === list || !caseCol.contains(document.activeElement)) { select(M.neighbour(deskModel, ui.selected, 1, navOrder()), {scroll: true}); handled(); } }
     else if (k === 'k' || k === 'ArrowUp') { if (document.activeElement === list || !caseCol.contains(document.activeElement)) { select(M.neighbour(deskModel, ui.selected, -1, navOrder()), {scroll: true}); handled(); } }
-    else if (k === 'Enter' && (document.activeElement === list || document.activeElement === document.body)) { caseCol.querySelector('.dv-step')?.focus(); handled(); }
+    else if (k === 'Enter' && (document.activeElement === list || document.activeElement === document.body)) { caseCol.querySelector('.dv-boxhead, .dv-boxchip')?.focus(); handled(); }
     else if (k === 'a' && row) { const g = row.alerts.find(x => !isAcked(x) && (x.tier === 'critical' || x.tier === 'action')); if (g) doAck(g, row); handled(); }
     else if (k === 'A') { deskModel.rows.forEach(r => r.alerts.filter(g => g.tier === 'action' && !isAcked(g)).forEach(g => doAck(g, r))); handled(); }   // never CRITICAL
     else if (k === 's' && row) { const g = row.alerts.find(x => !isAcked(x) && x.tier === 'action'); if (g) doSnooze(g, 15, row); handled(); }

@@ -186,7 +186,7 @@
   const CSS = `
 .dai { flex: none; border-bottom: 1px solid var(--dv-line, #2b3340); background: var(--dv-s2, #1b212a); padding: 6px 12px; font-size: 13px; color: var(--dv-tx, #e7eaef); }
 .dai-top { display: flex; align-items: center; gap: 8px; min-height: 24px; }
-.dai-top b { font-size: 11px; font-weight: 600; letter-spacing: .07em; color: var(--dv-dim, #8f99a8); text-transform: uppercase; }
+.dai-top b { font-size: 12px; font-weight: 600; letter-spacing: .05em; color: var(--dv-dim, #8f99a8); text-transform: uppercase; }
 .dai-top .dai-sp { flex: 1; }
 /* rehearsal 9 Oct: about 8 lines of the answer show (was 118 px, about 3 lines); still a FIXED height, so no layout shift */
 .dai-out { height: 11.2em; overflow: auto; margin-top: 4px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }

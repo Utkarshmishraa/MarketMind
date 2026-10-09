@@ -410,7 +410,7 @@ test('8 Oct carry: not carried when opened today, closed, not entered or a stock
 test('8 Oct: option ideas never say "INTRADAY: no overnight carry" in desk v2 / v1 code', () => {
   const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8'), model = fs.readFileSync(path.join(dash, 'desk-model.js'), 'utf8');
   assert.doesNotMatch(model, /OPTION: 'INTRADAY'/); assert.match(model, /may be carried; see the overnight risk/);
-  assert.match(v2, /MAY BE CARRIED · see the overnight risk/);
+  assert.match(v2, /tag\(c \? 'MAY BE CARRIED' : 'INTRADAY'/); assert.match(v2, /see the overnight risk/);   // T-611.4: the pointer moved to the tag's title
   for (const f of ['desk-v2.js', 'desk-model.js', 'ideas-view.js', 'desk-review.js']) assert.doesNotMatch(fs.readFileSync(path.join(dash, f), 'utf8'), /no overnight carry/i);
 });
 

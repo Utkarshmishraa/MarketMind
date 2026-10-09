@@ -329,7 +329,7 @@ const server = http.createServer((req, res) => {
           const parentIs = c => ['.dv-alertline', '.dv-noticeline'].every(s => document.querySelector(s)?.parentNode?.classList.contains(c));
           const right = document.querySelector('.dv-right');
           return {three: document.getElementById('desk-v2').classList.contains('dv-3col'), list: R('.dv-listcol'), strip: R('.dv-strip'), watch: R('#dv-watchpanel'), rail: R('.dv-rail'),
-            kase: R('.dv-case'), right: R('.dv-right'), head: R('.dv-case .dv-casehead'), why: R('.dv-case .dv-why'), decbar: R('.dv-case .dv-decbar'), flow: R('.dv-case .dv-flow'),
+            kase: R('.dv-case'), right: R('.dv-right'), head: R('.dv-case .dv-casehead'), why: R('.dv-case .dv-why'), decbar: R('.dv-case .dv-hdec'), flow: R('.dv-case .dv-flow'),
             ih: innerHeight, iw: innerWidth, ov: document.documentElement.scrollWidth - innerWidth, docH: document.documentElement.scrollHeight,
             cardCols: new Set(cards.map(c => Math.round(c.left))).size, cardH: cards.length ? Math.round(cards[0].height) : 0,
             inRight: ['#dv-watchpanel', '.dv-rail', '.dv-hdrrow', '.dv-fxbanners', '.dv-banners'].every(s => right.contains(document.querySelector(s))),
@@ -372,8 +372,8 @@ const server = http.createServer((req, res) => {
             if (c.why) assert.ok(c.why.b <= c.ih && c.why.t >= c.kase.t, `${tag}: ${what}: "Why am I seeing this" visible ${JSON.stringify(c.why)}`);
             assert.ok(c.flow.t < c.ih - 60, `${tag}: ${what}: steps start on screen (${c.flow.t})`);
             if (approve) {
-              const ap = page.locator('.dv-decbar button', {hasText: /^Approve$/}), rj = page.locator('.dv-decbar button', {hasText: /^Reject/});
-              assert.equal(await ap.count(), 1, `${tag}: ${what}: one Approve in the decision bar`);
+              const ap = page.locator('.dv-case .dv-hdec button', {hasText: /^Approve$/}), rj = page.locator('.dv-case .dv-hdec button', {hasText: /^Reject/});
+              assert.equal(await ap.count(), 1, `${tag}: ${what}: one Approve in the case header (T-611.4)`);
               const [a, r] = [await ap.boundingBox(), await rj.first().boundingBox()];
               assert.ok(a && r && [a, r].every(b => b.y >= c.kase.t && b.y + b.height <= c.ih && b.x >= c.kase.l && b.x + b.width <= c.kase.r), `${tag}: ${what}: Approve / Reject inside the viewport ${JSON.stringify({a, r})}`);
               assert.equal(await page.locator('.dv-step[data-step="decision"] button', {hasText: /^Approve$/}).count(), 1, `${tag}: step 5 keeps its Approve`);
@@ -398,7 +398,7 @@ const server = http.createServer((req, res) => {
           const after = await geo();
           assert.ok(after.head.t === before.t && after.docH <= after.ih + 2, `${tag}: three URGENT banners do not push the centre down or grow the page (${before.t} -> ${after.head.t}, doc ${after.docH})`);
           assert.ok(!(await page.locator('#dv-watchpanel').evaluate(n => n.hidden || n.classList.contains('is-collapsed'))), `${tag}: T-524 the watchlist is open`);
-          const ap524 = await page.locator('.dv-case .dv-decbar button', {hasText: /^Approve$/}).boundingBox(), rj524 = await page.locator('.dv-case .dv-decbar button', {hasText: /^Reject/}).first().boundingBox();
+          const ap524 = await page.locator('.dv-case .dv-hdec button', {hasText: /^Approve$/}).boundingBox(), rj524 = await page.locator('.dv-case .dv-hdec button', {hasText: /^Reject/}).first().boundingBox();
           assert.ok(ap524 && rj524 && [ap524, rj524].every(b => b.y >= after.kase.t && b.y + b.height <= after.ih), `${tag}: T-524 Approve / Reject visible with three banners ${JSON.stringify({ap524, rj524})}`);
           await page.evaluate(() => document.querySelectorAll('.t546-urgent').forEach(n => n.remove()));
           // CLS 0 across polls (ages, P&L, alert lines and the card order change on every poll)
@@ -423,6 +423,106 @@ const server = http.createServer((req, res) => {
       }
       await fetchFixture('/__fixture/watchrows?n=0');
       console.log('[ok] T-546 three-column layout (supersedes T-520 regions)');
+    }
+    {   // T-611 (user 9 Oct ~19:30 "space utilisation is high and information visible is low"; Q5/Q6 9 Oct ~20:05): the case file
+      // as seven steps in boxes. At 1366x768, 1536x730 and 1673x908: every step (box or chip) and Approve / Reject are on screen
+      // without scrolling; 2 box columns under 700 px of case width, 3 from 700 px; the centre gets >= 560 px at 1366 (right
+      // column clamp); a box opens its full step in a detail row (click, key 3), Esc closes it, the open step survives a poll
+      // rebuild; one POST per header Approve click (it clicks step 5's own button, T-520); CLS 0.
+      for (const vp of [{width: 1366, height: 768}, {width: 1536, height: 730}, {width: 1673, height: 908}]) {
+        const tag = `T-611 ${vp.width}x${vp.height}`;
+        const ctx = await frozenContext({viewport: vp, timezoneId: 'Asia/Kolkata'});
+        const page = await ctx.newPage();
+        page.on('pageerror', e => errors.push(`${tag}: ${e}`));
+        await page.addInitScript(() => { window.__cls3 = 0; try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls3 += e.value; }).observe({type: 'layout-shift'}); } catch { /* no API */ } });
+        await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+        await page.waitForSelector('#desk-v2 .dv-row[data-key^="pos:"]');
+        for (const key of ['q:25100', 'pos:p3', 'wait:w1']) {
+          await page.evaluate(k => window.MIA_DESK_V2.select(k), key);
+          await page.waitForFunction(k => window.MIA_DESK_V2.state.selected === k && document.querySelector('.dv-case .dv-boxes'), key);
+          await sleep(200);
+          const m = await page.evaluate(() => {
+            const R = n => { const r = n.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height}; };
+            const kase = R(document.querySelector('.dv-case')), head = R(document.querySelector('.dv-case .dv-casehead'));
+            const faces = [...document.querySelectorAll('.dv-case .dv-box, .dv-case .dv-boxchip, .dv-case .dv-naline')];
+            const steps = new Set();
+            faces.forEach(n => (n.dataset.step ? [n.dataset.step] : (n.dataset.steps || '').split(' ')).forEach(s => s && steps.add(s)));
+            return {kase, head, ih: innerHeight, steps: [...steps].sort(), off: faces.filter(n => { const r = R(n); return r.b > innerHeight + 0.5 || r.r > kase.r + 0.5 || r.l < kase.l - 0.5; }).map(n => n.dataset.step || 'na-line'),
+              cols: getComputedStyle(document.querySelector('.dv-case .dv-boxes')).gridTemplateColumns.split(' ').length, caseW: kase.w,
+              dec: [...document.querySelectorAll('.dv-case .dv-hdec button')].map(b => ({label: b.textContent, ...R(b)})),
+              factsCut: [...document.querySelectorAll('.dv-case .dv-facts dd, .dv-case .dv-facts dt')].filter(n => n.scrollWidth > n.clientWidth + 1).length,
+              small: [...document.querySelectorAll('.dv-case .dv-box *, .dv-case .dv-boxchip, .dv-case .dv-casehead *')].filter(n => n.offsetParent && n.childNodes.length && [...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim()) && parseFloat(getComputedStyle(n).fontSize) < 12).map(n => `${n.className}:${getComputedStyle(n).fontSize}`)};
+          });
+          assert.deepEqual(m.steps, ['alert', 'decision', 'evidence', 'idea', 'outcome', 'risk', 'trade'], `${tag} ${key}: every step has a box or a chip`);
+          assert.deepEqual(m.off, [], `${tag} ${key}: every box and chip is on screen without scrolling ${JSON.stringify(m)}`);
+          assert.equal(m.cols, m.caseW >= 700 ? 3 : 2, `${tag} ${key}: ${m.cols} box columns at a ${Math.round(m.caseW)} px case column`);
+          assert.equal(m.factsCut, 0, `${tag} ${key}: no headline fact is cut (values wrap)`);
+          assert.deepEqual(m.small, [], `${tag} ${key}: T-622 no case-file text below 12 px`);
+          if (key === 'q:25100') {
+            assert.deepEqual(m.dec.map(d => d.label), ['Approve', 'Reject'], `${tag}: Approve / Reject in the case header`);
+            assert.ok(m.dec.every(d => d.b <= m.head.b && d.t >= m.kase.t && d.r <= m.kase.r), `${tag}: the decision buttons sit inside the header ${JSON.stringify(m.dec)}`);
+            assert.ok(m.head.h <= 92, `${tag}: header ${Math.round(m.head.h)} px (three short lines at most)`);
+          } else assert.equal(m.dec.length, 0, `${tag} ${key}: no decision buttons on a ${key} row`);
+          if (vp.width === 1366) assert.ok(m.caseW >= 560, `${tag}: the centre is ${Math.round(m.caseW)} px wide (right column clamp)`);
+          if ([1366, 1673].includes(vp.width) && key !== 'wait:w1') await page.screenshot({path: path.join(SHOTS, `t611-${vp.width}-${key.replace(/[^a-z0-9]/gi, '_')}.png`)});
+        }
+        // T-622 on a fresh page (no gesture yet, so "Enable sound" shows): every sound control sits inside the sound row and the
+        // right column, none overlaps the bias chip, the row never scrolls or clips; no desk text below 12 px
+        const snd = await page.evaluate(() => {
+          const right = document.querySelector('.dv-right').getBoundingClientRect(), sb = document.querySelector('.dv-soundbar'), sr = sb.getBoundingClientRect();
+          const chip = document.querySelector('.dv-hdrrow .dw-slot').getBoundingClientRect();
+          const ctl = [...sb.querySelectorAll('#fx-ctl > *, .sound-btn')].filter(n => n.offsetParent !== null && getComputedStyle(n).display !== 'none').map(n => [n.className, n.getBoundingClientRect()]);
+          return {enable: Boolean([...sb.querySelectorAll('.fx-enable')].find(n => n.offsetParent)), bad: ctl.filter(([, r]) => r.right > sr.right + 0.5 || r.bottom > sr.bottom + 0.5 || r.right > right.right + 0.5 || (r.top < chip.bottom - 1 && r.bottom > chip.top + 1)).map(([c]) => c),
+            cut: sb.scrollWidth > sb.clientWidth + 1 || sb.scrollHeight > sb.clientHeight + 1,
+            small: [...document.querySelectorAll('#desk-v2 *')].filter(n => n.offsetParent && [...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim()) && parseFloat(getComputedStyle(n).fontSize) < 12).map(n => `${n.tagName}.${n.className}:${getComputedStyle(n).fontSize}`).slice(0, 8)};
+        });
+        assert.deepEqual({bad: snd.bad, cut: snd.cut}, {bad: [], cut: false}, `${tag}: T-622 sound controls fit (Enable sound shown: ${snd.enable}) ${JSON.stringify(snd)}`);
+        measures[`${tag} T-622 text < 12 px`] = snd.small;
+        // a box opens its full step in the detail row under its row of boxes; key 3 opens Evidence; Esc closes; one open at a time
+        await page.evaluate(() => window.MIA_DESK_V2.select('q:25100'));
+        await page.waitForSelector('.dv-case .dv-box[data-step="idea"]');
+        await page.locator('.dv-box[data-step="idea"] .dv-boxhead').click();
+        await page.waitForSelector('.dv-boxdetail:not([hidden]) .dv-step[data-step="idea"]');
+        const d = await page.evaluate(() => { const box = document.querySelector('.dv-box[data-step="idea"]').getBoundingClientRect(), det = document.querySelector('.dv-boxdetail').getBoundingClientRect(), grid = document.querySelector('.dv-boxes').getBoundingClientRect();
+          const sameRow = [...document.querySelectorAll('.dv-box')].filter(n => Math.abs(n.getBoundingClientRect().top - box.top) < 2);
+          return {below: det.top >= Math.max(...sameRow.map(n => n.getBoundingClientRect().bottom)) - 1, full: Math.abs(det.width - grid.width) < 2, open: document.querySelector('.dv-box[data-step="idea"]').dataset.open,
+            text: document.querySelector('.dv-boxdetail').textContent};
+        });
+        assert.ok(d.below && d.full && d.open === '1', `${tag}: the Idea step opens full width under its row ${JSON.stringify(d)}`);
+        assert.match(d.text, /SL 80\.00 \(−20\.00 = −₹1,300\/lot, −0\.22 R\)/, `${tag}: the open step carries every line`);
+        await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'));
+        await sleep(400);
+        await page.evaluate(() => window.MIA_DESK_V2.render(true));
+        assert.equal(await page.locator('.dv-boxdetail:not([hidden]) .dv-step[data-step="idea"]').count(), 1, `${tag}: the open step survives a poll rebuild`);
+        await page.mouse.click(5, vp.height - 5);   // focus out of the case file onto the page
+        await page.keyboard.press('3');
+        await page.waitForSelector('.dv-boxdetail:not([hidden]) .dv-step[data-step="evidence"]');
+        assert.equal(await page.locator('.dv-box[data-open="1"]').count(), 1, `${tag}: one step open at a time`);
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('.dv-boxdetail', {state: 'hidden'});
+        // the header Approve clicks step 5's own button: one POST per click (T-520 in-flight guard)
+        if (vp.width === 1366) {
+          const n0 = posts.filter(p => /\/inbox\/25100\/approve$/.test(p.path)).length;
+          await page.locator('.dv-case .dv-hdec button', {hasText: /^Approve$/}).click();
+          await sleep(400);
+          assert.equal(posts.filter(p => /\/inbox\/25100\/approve$/.test(p.path)).length - n0, 1, `${tag}: one decision POST per header click`);
+          assert.match(await page.locator('.dv-case .dv-hdec .dv-state').textContent(), /recorded only, nothing is ordered/, `${tag}: the result shows next to the header buttons`);
+        }
+        // CLS 0 with polls while a step is open
+        await page.evaluate(() => window.MIA_DESK_V2.select('pos:p3'));
+        await page.keyboard.press('6');
+        await page.mouse.move(vp.width - 5, vp.height - 5);
+        await page.evaluate(() => { window.__cls3 = 0; });
+        for (let i = 0; i < 10; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
+        await sleep(300);
+        const cls3 = await page.evaluate(() => window.__cls3);
+        assert.ok(cls3 < 0.001, `${tag}: CLS ${cls3} across polls with a step open`);
+        measures[`${tag} CLS`] = cls3;
+        if ([1366, 1673].includes(vp.width)) await page.screenshot({path: path.join(SHOTS, `t611-${vp.width}-pos-open6.png`)});
+        await page.keyboard.press('Escape');
+        await ctx.close();
+      }
+      console.log('[ok] T-611 case file as boxes (1366, 1536, 1673)');
     }
     {   // T-603 (user 9 Oct ~18:40 "options buying ideas and equity buying ideas are getting mixed up"; ~18:50 a third tab
       // for option selling): desk tabs from a registry. Option buying (default) lists only option rows, Equity only cash
@@ -773,7 +873,7 @@ const server = http.createServer((req, res) => {
       await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
       await page.waitForSelector('#desk-v2 .dv-row');
       await page.locator('.dv-row[data-key="q:25100"]').click();
-      await page.waitForSelector('.dv-case .dv-step');
+      await page.waitForSelector('.dv-case .dv-box');
       const scroller = await page.evaluate(() => { const b = document.querySelector('.dv-case .dv-casebody'); return b && b.scrollHeight > b.clientHeight + 20 ? '.dv-case .dv-casebody' : '.dv-case'; });
       const before = await page.evaluate(s => { const b = document.querySelector(s); b.scrollTop = b.scrollHeight; return b.scrollTop; }, scroller);
       assert.ok(before > 50, `T-527: the case file scrolls (${scroller} scrollTop ${before})`);
@@ -783,7 +883,7 @@ const server = http.createServer((req, res) => {
         await page.evaluate(() => window.MIA_DESK_V2.render(true));   // a forced rebuild of the case file, as a poll that changed its inputs
         await sleep(100);
       }
-      const after = await page.evaluate(s => { const b = document.querySelector(s); const steps = [...document.querySelectorAll('.dv-case .dv-flow > *')]; const last = steps.at(-1).getBoundingClientRect(), box = b.getBoundingClientRect();
+      const after = await page.evaluate(s => { const b = document.querySelector(s); const steps = [...document.querySelectorAll('.dv-case .dv-boxes > :not([hidden]):not(.dv-boxdetail)')]; const last = steps.at(-1).getBoundingClientRect(), box = b.getBoundingClientRect();
         return {top: b.scrollTop, lastInView: last.bottom > box.top && last.top < Math.min(box.bottom, innerHeight)}; }, scroller);
       assert.ok(Math.abs(after.top - before) <= 2, `T-527: case file scrollTop kept across polls (${before} -> ${after.top})`);
       assert.ok(after.lastInView, 'T-527: the last step stays in view');
@@ -1080,9 +1180,9 @@ const server = http.createServer((req, res) => {
         chip: document.querySelector('.dw-chip').textContent, panel: document.querySelector('#dv-watchpanel').hidden ? null : Math.round(document.querySelector('#dv-watchpanel').getBoundingClientRect().height)}));
       // T-531 D7: on the desk the header row is two fixed 26 px lines (context; bias chip + sound), one line on the phone
       // T-546: in the three-column right column the context line is two lines, so the row is a fixed 72 px (42 + 4 + 26)
-      // T-619 / T-622: in the narrower right column (clamp 340-450 px) the row is three fixed lines (102 px): context, bias chip,
-      // sound controls; no control overlaps another and none is cut or sticks out of the column
-      assert.ok(dw0.row <= (phone ? 26 : vp.width >= 1200 ? 102 : 56), `${tag}: header row height fixed ${JSON.stringify(dw0)}`);
+      // T-619 / T-622: in the narrower right column (clamp 340-450 px) the row is fixed (136 px): context, bias chip,
+      // sound controls on two lines; no control overlaps another and none is cut or sticks out of the column
+      assert.ok(dw0.row <= (phone ? 26 : vp.width >= 1200 ? 136 : 56), `${tag}: header row height fixed ${JSON.stringify(dw0)}`);
       if (!phone) {
         const ov = await page.evaluate(() => {
           const right = (document.querySelector('#desk-v2.dv-3col > .dv-right') || document.getElementById('desk-v2')).getBoundingClientRect();
@@ -1094,7 +1194,7 @@ const server = http.createServer((req, res) => {
             if (a.width && b.width && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1 && !kids[i].n.includes('fx-ctl') && !kids[j].n.includes('fx-ctl')) hit.push(`${kids[i].n} x ${kids[j].n}`);
           }
           const out = kids.filter(k => k.r.width && (k.r.right > right.right + 1 || k.r.left < right.left - 1)).map(k => k.n);
-          const sb = document.querySelector('.dv-soundbar'), sbCut = sb && !sb.hidden ? sb.scrollWidth > sb.clientWidth + 1 : false;
+          const sb = document.querySelector('.dv-soundbar'), sbCut = sb && !sb.hidden ? sb.scrollWidth > sb.clientWidth + 1 || sb.scrollHeight > sb.clientHeight + 1 : false;
           return {hit, out, sbCut};
         });
         assert.deepEqual(ov, {hit: [], out: [], sbCut: false}, `${tag}: T-622 header row controls never overlap or overflow ${JSON.stringify(ov)}`);
@@ -1132,8 +1232,11 @@ const server = http.createServer((req, res) => {
         await page.locator('.dv-banner.is-crit button', {hasText: 'Show'}).click();
         assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), 'pos:p3');
         // seven steps, N/A held in place on a personal trade
-        const steps = await page.locator('.dv-step').evaluateAll(ns => ns.map(n => `${n.dataset.step}:${n.dataset.state}`));
-        assert.deepEqual(steps.map(s => s.split(':')[0]), ['alert', 'idea', 'evidence', 'risk', 'decision', 'trade', 'outcome']);
+        const steps = await page.locator('.dv-case .dv-step').evaluateAll(ns => ns.map(n => `${n.dataset.step}:${n.dataset.state}`));
+        assert.deepEqual(steps.map(s => s.split(':')[0]).sort(), ['alert', 'decision', 'evidence', 'idea', 'outcome', 'risk', 'trade'], 'all seven steps are in the case file');
+        // T-611.2: steps with content are boxes in reading order; the ones that do not apply are chips in one row
+        assert.deepEqual(await page.locator('.dv-case .dv-box').evaluateAll(ns => ns.map(n => n.dataset.step)), ['alert', 'risk', 'trade'], 'personal trade: boxes 1, 4, 6');
+        assert.deepEqual(await page.locator('.dv-case .dv-boxchip').evaluateAll(ns => ns.map(n => n.dataset.step)), ['idea', 'evidence', 'decision', 'outcome'], 'personal trade: chips 2, 3, 5, 7');
         assert.ok(steps.includes('idea:na') && steps.includes('evidence:na'), steps.join());
         assert.match(await page.locator('.dv-casehead .dv-sym').textContent(), /^NIFTY26O1325150CE$/, 'Kite symbol printed beside Copy');
         assert.equal(await page.locator('.dv-step[data-step="alert"] button', {hasText: /snooze/i}).count(), 0, 'CRITICAL is never snoozable');
@@ -1155,6 +1258,9 @@ const server = http.createServer((req, res) => {
         // 9 Oct 2026 clarity pass: one plain sentence + key figures + price ladder first; the full lines closed under
         // Details, whose open state survives the rebuild on each poll
         const trade = page.locator('.dv-step[data-step="trade"]');
+        // T-611.2: box 6 opens its full step in the detail row (a click on the box head)
+        await page.locator('.dv-box[data-step="trade"] .dv-boxhead').click();
+        await page.waitForSelector('.dv-boxdetail:not([hidden]) .dv-step[data-step="trade"]');
         assert.match(await trade.locator('.dv-lead').textContent(), /^You bought 1 lot \(65 qty\) at ₹100\.00 \(average\)\. It is now ₹11\d\.00 — open profit ₹\d+ before charges \(\+[\d.]+ trade R\)\.$/);
         assert.deepEqual(await trade.locator('.dv-cardk dt').allTextContents(), ['Entry ₹', 'Now ₹', 'Stop ₹', 'Target ₹', 'P&L now', 'Trade R now']);
         assert.deepEqual(await trade.locator('.dv-ladder li').evaluateAll(ns => ns.map(n => n.dataset.kind)), ['target', 'now', 'entry', 'stop']);
@@ -1170,7 +1276,10 @@ const server = http.createServer((req, res) => {
         assert.equal(await page.locator('.dv-step[data-step="trade"] details.dv-details').evaluate(d => d.open), true, 'an opened Details stays open across a poll');
         await page.screenshot({path: path.join(SHOTS, `v2-${tag}-position-details-open.png`)});
         await page.locator('.dv-step[data-step="trade"] details.dv-details > summary').click();
+        await page.locator('.dv-box[data-step="risk"] .dv-boxhead').click();   // T-611.2: one step open at a time
+        await page.waitForSelector('.dv-boxdetail:not([hidden]) .dv-step[data-step="risk"]');
         const leadW = await page.locator('.dv-step[data-step="risk"] .dv-lead').evaluate(n => n.getBoundingClientRect().width);
+        await page.keyboard.press('Escape');
         assert.ok(leadW <= 760, `${tag}: a plain sentence is at most ~72 characters wide (${leadW}px)`);
         // an unchanged poll writes nothing in the list except age labels (the second line of a row carries the quote age)
         const writes = await page.evaluate(async () => {
@@ -1243,7 +1352,7 @@ const server = http.createServer((req, res) => {
         await page.locator('.dv-row[data-key="pick:1"]').click();
         assert.match(await page.locator('.dv-step[data-step="idea"] .dv-lead').textContent(), /^Watch only: if SIMSTK1 rises above ₹101\.00 \(its 20-day high\), the rule would BUY with a stop at ₹95\.00 \(₹6\.00 below, risk per share\) and a first target at ₹110\.00\. Nothing to approve now\.$/);
         assert.deepEqual(await page.locator('.dv-step[data-step="idea"] .dv-cards dt').allTextContents(), ['Trigger ₹', 'Stop ₹', 'Target ₹', 'Distance now', 'Score']);
-        assert.equal(await page.locator('.dv-step[data-state="na"]').count(), 0, 'no N/A cards on a pick');
+        assert.equal(await page.locator('.dv-step[data-state="na"]:visible, .dv-box[data-state="na"], .dv-boxchip[data-state="na"]').count(), 0, 'no N/A cards on a pick (T-611: their step bodies stay closed inside the case file)');
         assert.match(await page.locator('.dv-naline').textContent(), /^Steps 3–6 · Evidence, risk, decision and your trade don't apply to a watch-only pick\.$/);
         await page.waitForSelector('#desk-ai [data-testid="ai-own"]', {timeout: 3000});
         assert.equal(await page.locator('#desk-ai.is-empty').count(), 0, 'AI panel not collapsed on a pick');
@@ -1325,7 +1434,7 @@ const server = http.createServer((req, res) => {
         assert.match(await page.locator('.dv-step[data-step="outcome"] .dv-lead').textContent(), /could not be checked \(UNAVAILABLE\)|broken/);
         assert.match(await page.locator('.dv-step[data-step="trade"] .dv-lead').textContent(), /^This trade went in at ₹120\.00 and out at ₹101\.50 — loss ₹1,200 before charges \(charges UNKNOWN; trade R UNKNOWN: the stop at entry is not in the closed-trade data\)\.$/);
         assert.equal(await page.locator('.dv-step[data-step="outcome"] details.dv-details').evaluate(d => d.open), false);
-        await page.locator('.dv-step[data-step="trade"]').scrollIntoViewIfNeeded();
+        await page.locator('.dv-box[data-step="trade"]').scrollIntoViewIfNeeded();
         await page.screenshot({path: path.join(SHOTS, `v2-${tag}-closed-review.png`)});
         // tour: never starts by itself in session (a strip chip waits); the ? menu replays it; non-modal, Skip ends it
         assert.equal(await page.locator('.dv-tour:not([hidden])').count(), 0, 'no tour during the session');

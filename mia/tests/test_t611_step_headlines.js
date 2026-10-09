@@ -111,7 +111,8 @@ test('open positions: the stop alert, risk at the current stop, fills / LTP age 
   assert.equal(by(p, 'outcome').chipOnly, true, 'an open trade has no outcome yet: a chip, not an empty box');
   const l = steps('pos:25500');
   assert.equal(by(l, 'idea').chip.text, 'AS APPROVED');
-  assert.equal(by(l, 'idea').ladder.ltp, 110, 'the linked trade draws its LTP on the idea ladder');
+  assert.equal(by(l, 'idea').ladder.ltp, null, 'box 2 shows the plan as approved');
+  assert.deepEqual(by(l, 'trade').ladder, {unit: 'premium', entry: 100, stop: 90, targets: [130, 150], ltp: 110, ltpLabel: 'LTP'}, 'box 6 draws the trade with its LTP');
   assert.equal(fact(by(l, 'decision'), 'Approved · entered'), '11:02');
 });
 
