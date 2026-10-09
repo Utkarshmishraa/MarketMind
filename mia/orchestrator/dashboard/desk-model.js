@@ -451,6 +451,119 @@
     : filter === 'decide' ? row.tier === 'decide' : filter === 'info' ? (row.tier === 'info' || row.tier === 'acked' || row.tier == null) : row.tier === filter;
   const inSegment = (row, seg) => !seg || seg === 'ALL' || row.lane === 'mine' || row.lane === 'watching' || row.segment === seg;
 
+  // ── T-603 desk tabs (user 9 Oct ~18:40: "options buying ideas and equity buying ideas are getting mixed up"; ~18:50: a
+  // third tab for option selling, "we will add more to the list later"). A small REGISTRY: each tab has an id, a label, an
+  // order and a classifier over the row's instrument (instrumentOf). A new tab is ONE entry here. A row no tab claims goes
+  // to "Other" (always shown with its count, never hidden); "All" shows every row. Classification reads only the fields
+  // the payloads already carry: inbox / monitor rows `category` + `segment` (inbox.segment_of) + payload.kind / contract,
+  // positions `exchange` / `kind` / `quantity`, ideas `kind`, watch cards `contract` / `side` / `underlying.kind`.
+  // Option SELLING is claimed only on an explicit marker (a short option position, quantity < 0; an idea with category
+  // OPTION_SELL_IDEA, payload.kind OPTION_SELL or payload.position SHORT). The ideas engine posts long options only (T-049:
+  // a "SELL" side on an option idea is a bearish long PE, never a short option), so the side field is never read as selling.
+  const OPTION_SYM = /\d(CE|PE)$/, FUTURE_SYM = /FUT$/;
+  const sellMarked = (item) => {
+    const p = (item && item.payload) || item || {};
+    return Boolean(item && (item.category === 'OPTION_SELL_IDEA' || String(p.kind || '').toUpperCase() === 'OPTION_SELL' || String(p.position || '').toUpperCase() === 'SHORT'));
+  };
+  function cardInstrument(card) {   // a desk/watch watchlist card (desk_watch.py row)
+    const c = card || {};
+    if (c.segment === 'STOCK' || String(c.instrument_kind || '').toUpperCase() === 'EQUITY') return {kind: 'EQUITY', short: false};
+    if (c.contract || /^(CE|PE)$/.test(String(c.side || ''))) return {kind: 'OPTION', short: sellMarked(c)};
+    if (c.stage === 'PLAN') return {kind: 'INDEX', short: false};
+    if (c.underlying && c.underlying.kind === 'stock') return {kind: 'EQUITY', short: false};
+    return {kind: null, short: false};
+  }
+  function heldInstrument(r) {   // a /monitor position or a closed-today leg
+    const ts = String(r.tradingsymbol || ''), ex = String(r.exchange || '').toUpperCase(), k = String(r.kind || '').toUpperCase();
+    const short = (num(r.quantity) && r.quantity < 0) || String(r.side || '').toUpperCase() === 'SELL';
+    if (k === 'EQUITY' || ex === 'NSE' || ex === 'BSE') return {kind: 'EQUITY', short: false};
+    if (k === 'OPTION' || OPTION_SYM.test(ts)) return {kind: 'OPTION', short: Boolean(short)};
+    if (k === 'FUTURE' || FUTURE_SYM.test(ts)) return {kind: 'FUTURE', short: Boolean(short)};
+    return {kind: null, short: false};
+  }
+  function itemInstrument(item) {   // an inbox / queue row (idea to approve, decided today)
+    const p = item.payload || {}, c = p.contract || {};
+    if (sellMarked(item)) return {kind: 'OPTION', short: true};
+    if (item.category === 'STOCK_IDEA' || item.segment === 'STOCK' || String(p.kind || '').toUpperCase() === 'EQUITY') return {kind: 'EQUITY', short: false};
+    if (/^(CE|PE)$/.test(String(c.option_type || '')) || String(p.kind || '').toUpperCase() === 'OPTION' || item.category === 'OPTION_IDEA' || item.segment === 'FNO') return {kind: 'OPTION', short: false};
+    return {kind: null, short: false};
+  }
+  function instrumentOf(row) {
+    const s = (row && row.src) || {};
+    switch (row && row.kind) {
+      case 'position': case 'closed': return heldInstrument(s);
+      case 'waiting': {
+        const k = String(s.idea?.kind || '').toUpperCase();
+        if (k === 'EQUITY') return {kind: 'EQUITY', short: false};
+        return k === 'OPTION' || s.idea?.contract || OPTION_SYM.test(String(s.tradingsymbol || '')) ? {kind: 'OPTION', short: false} : {kind: null, short: false};
+      }
+      case 'idea': case 'decided': return itemInstrument(s);
+      case 'watch': return s.watch_card ? cardInstrument(s.watch_card) : {kind: 'INDEX', short: false};   // index levels feed index options
+      case 'plan': return {kind: 'INDEX', short: false};
+      case 'pick': return {kind: String(s.kind || '').toUpperCase() === 'OPTION' ? 'OPTION' : 'EQUITY', short: false};
+      case 'observed': return s.option_type || s.contract || /^(CE|PE)$/.test(String(s.side || '')) ? {kind: 'OPTION', short: false} : {kind: 'EQUITY', short: false};
+      case 'approaching': {
+        const k = String(s.kind || '').toUpperCase();
+        return k === 'OPTION' || (!k && s.contract) ? {kind: 'OPTION', short: false} : k === 'EQUITY' || !s.contract ? {kind: 'EQUITY', short: false} : {kind: null, short: false};
+      }
+      default: return {kind: null, short: false};
+    }
+  }
+  const DESK_TABS = Object.freeze([
+    Object.freeze({id: 'optbuy', label: 'Option buying', order: 1, segment: 'FNO', unit: 'premium', title: 'Index and stock options you buy (CE / PE): premium figures, the underlying labelled',
+      claims: i => (i.kind === 'OPTION' && !i.short) || i.kind === 'INDEX'}),
+    Object.freeze({id: 'optsell', label: 'Option selling', order: 2, segment: 'FNO', unit: 'premium', title: 'Short options (your own short option positions; option-selling ideas when an engine posts them)',
+      claims: i => i.kind === 'OPTION' && i.short, emptyApprove: 'No option-selling ideas yet: the ideas engine posts long options only (T-049). Your own short option positions show in My trades on this tab.'}),
+    Object.freeze({id: 'equity', label: 'Equity', order: 3, segment: 'STOCK', unit: 'price', title: 'Cash stock ideas, BUY and SELL: stock prices',
+      claims: i => i.kind === 'EQUITY'}),
+  ]);
+  const OTHER_TAB = Object.freeze({id: 'other', label: 'Other', order: 98, segment: 'ALL', title: 'Rows no tab claims (for example futures or an unknown instrument): never hidden'});
+  const ALL_TAB = Object.freeze({id: 'all', label: 'All', order: 99, segment: 'ALL', title: 'Every row of every tab'});
+  const TAB_IDS = Object.freeze([...DESK_TABS.slice().sort((a, b) => a.order - b.order).map(t => t.id), OTHER_TAB.id, ALL_TAB.id]);
+  const DEFAULT_TAB = 'optbuy';
+  const tabDef = id => DESK_TABS.find(t => t.id === id) || (id === OTHER_TAB.id ? OTHER_TAB : id === ALL_TAB.id ? ALL_TAB : null);
+  function tabOf(row) {
+    const i = instrumentOf(row);
+    const t = DESK_TABS.slice().sort((a, b) => a.order - b.order).find(d => d.claims(i, row));
+    return t ? t.id : OTHER_TAB.id;
+  }
+  const tabOfCard = card => tabOf({kind: 'watch', src: {watch_card: card}});
+  // T-603: the unit of a row's figures, named on its levels line (title): premium for options, price for stocks
+  const UNIT_WORDS = {OPTION: 'option premium ₹', EQUITY: 'stock price ₹', INDEX: 'index points', FUTURE: 'futures price ₹'};
+  const unitOf = row => UNIT_WORDS[instrumentOf(row).kind] || 'unit unknown';
+  // Badge: the rows of a tab that need you: every row in its To approve lane (pending, blocked or held) plus every row
+  // with an unacknowledged CRITICAL / ACTION alert. keys feed the one-time pulse of a hidden tab (desk-v2.js).
+  function tabBadges(rows, isAcked) {
+    const ack = typeof isAcked === 'function' ? isAcked : () => false;
+    const out = {};
+    for (const id of TAB_IDS) out[id] = {id, label: tabDef(id).label, count: 0, approve: 0, alerts: 0, total: 0, keys: []};
+    for (const r of rows) {
+      if (r.kind === 'closedGroup') continue;
+      const id = r.tab || tabOf(r);
+      const approve = r.lane === 'approve' && !r.test;
+      const alert = r.lane !== 'done' && (r.alerts || []).some(g => !ack(g) && (g.tier === 'critical' || g.tier === 'action'));
+      for (const b of [out[id], out.all]) {
+        b.total += 1;
+        if (approve) b.approve += 1;
+        if (alert) b.alerts += 1;
+        if (approve || alert) { b.count += 1; b.keys.push(r.key); }
+      }
+    }
+    return out;
+  }
+  // The tab a browser remembers (localStorage, desk-v2.js): an unknown or missing value is the default tab.
+  function parseTabPrefs(raw) {
+    let v = null;
+    try { v = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch { v = null; }
+    const o = v && typeof v === 'object' ? v : {};
+    const per = {};
+    for (const id of TAB_IDS) {
+      const p = o.per && typeof o.per === 'object' ? o.per[id] : null;
+      per[id] = {sel: p && typeof p.sel === 'string' ? p.sel : null, scroll: p && num(p.scroll) && p.scroll >= 0 ? p.scroll : 0};
+    }
+    return {tab: TAB_IDS.includes(o.tab) ? o.tab : DEFAULT_TAB, per, mineAll: o.mineAll === true};
+  }
+
   // src = {monitor, testQueue, picks, observed, plan, ideas, history, budget, session, limits}; opts = {now, filter, segment,
   // test, isAcked(group), isSnoozed(groupId)}
   function buildDesk(src, opts) {
@@ -493,16 +606,22 @@
         if (rv.broken.length) row.chip = {text: 'RULES BROKEN', tone: 'act'};
       }
     }
+    rows.forEach(r => { r.tab = tabOf(r); });   // T-603
+    const tab = o.tab && o.tab !== 'all' && TAB_IDS.includes(o.tab) ? o.tab : null;
+    const inTab = r => !tab || r.tab === tab || (r.lane === 'mine' && o.mineAll === true);
     const lanes = LANES.map(def => {
-      const all = orderLane(def.id, rows.filter(r => r.lane === def.id && inSegment(r, o.segment)));
-      // T-459 (alert-flow D10): rows the segment chip hides are counted, never silently dropped
-      const segHidden = o.segment && o.segment !== 'ALL' ? rows.filter(r => r.lane === def.id && !inSegment(r, o.segment)).length : 0;
-      const segOther = o.segment === 'FNO' ? 'Stocks' : o.segment === 'STOCK' ? 'F&O' : null;
+      const segAll = orderLane(def.id, rows.filter(r => r.lane === def.id && inSegment(r, o.segment)));
+      const all = segAll.filter(inTab);
+      // T-459 (alert-flow D10): rows the segment chip hides are counted, never silently dropped; T-603: so are the rows of the other tabs
+      const segHidden = tab ? segAll.length - all.length : o.segment && o.segment !== 'ALL' ? rows.filter(r => r.lane === def.id && !inSegment(r, o.segment)).length : 0;
+      const segOther = tab ? 'other tabs' : o.segment === 'FNO' ? 'Stocks' : o.segment === 'STOCK' ? 'F&O' : null;
       const shown = all.filter(r => passesFilter(r, o.filter));
       let more = 0, visible = shown, capped = [];
       if (def.id === 'approve' && !o.test) {   // R-101 daily cap: today's new ideas past the cap fold into one line
-        const f = capFold(shown, o.alertCap, now);
-        visible = f.visible; capped = f.capped;
+        // T-603: the cap counts today's ideas across every tab (one daily cap), then each tab shows its own part
+        const f = capFold(segAll.filter(r => passesFilter(r, o.filter)), o.alertCap, now);
+        const over = new Set(f.capped.map(r => r.key));
+        visible = shown.filter(r => !over.has(r.key)); capped = shown.filter(r => over.has(r.key));
       }
       const cap = Number(m.alerts_policy?.queue_visible_max);
       if (def.id === 'approve' && m.alerts_policy?.enabled && cap > 0 && visible.length > cap && !o.showAll) { more = visible.length - cap; visible = visible.slice(0, cap); }
@@ -534,6 +653,7 @@
         }
       }
       let empty = def.empty;
+      if (def.id === 'approve' && tab && tabDef(tab).emptyApprove) empty = tabDef(tab).emptyApprove;
       if (def.id === 'mine' && trackerDown) empty = `Positions UNKNOWN: Trade Tracker unavailable (${m.active_reason || 'no reason given'}). Never read this as "no positions".`;
       if (def.id === 'approve' && phase.id === 'pre') empty = 'Ideas start after the opening window.';
       if (def.id === 'approve' && !src.monitor) empty = 'Approval queue unavailable. No approval status is inferred.';
@@ -558,8 +678,9 @@
         segHidden, segOther, historyCapped,
         cappedEvents: capped.map(r => r.src?.event_id).filter(Boolean)};
     });
-    const counts = {all: rows.length, critical: 0, action: 0, decide: 0, info: 0};
-    rows.forEach(r => { if (r.tier && counts[r.tier] !== undefined) counts[r.tier] += 1; else counts.info += 1; });
+    const tabRows = rows.filter(inTab);   // T-603: the filter chips count the shown tab; banners and criticalRows stay desk-wide
+    const counts = {all: tabRows.length, critical: 0, action: 0, decide: 0, info: 0};
+    tabRows.forEach(r => { if (r.tier && counts[r.tier] !== undefined) counts[r.tier] += 1; else counts.info += 1; });
     const criticalRows = rows.filter(r => r.alerts.some(g => g.tier === 'critical' && !isAcked(g)) && r.lane === 'mine');
     const flood = floodOn ? {threshold: m.alert_stats?.flood_threshold ?? m.alerts_policy?.flood_threshold ?? null,
       windowMinutes: m.alert_stats?.window_minutes ?? m.alerts_policy?.window_minutes ?? null, current: m.alert_stats?.current_window ?? null,
@@ -569,7 +690,8 @@
     // (on rows or not) so the desk can say how many there are and point to Review -> Alert history.
     const infoGroups = groups.filter(g => g.tier === 'info');
     const infoAlerts = {groups: infoGroups.length, events: infoGroups.reduce((n, g) => n + g.count, 0), loose: loose.filter(g => g.tier === 'info').length};
-    return {lanes, rows, byKey: new Map(rows.map(r => [r.key, r])), counts, phase, loose, looseOpen, criticalRows, trackerDown, flood, infoAlerts, now};
+    return {lanes, rows, byKey: new Map(rows.map(r => [r.key, r])), counts, phase, loose, looseOpen, criticalRows, trackerDown, flood, infoAlerts, now,
+      tab: tab || 'all', tabs: tabBadges(rows, isAcked)};
   }
   // R-101 (user 6 Oct) per-user daily cap, GET /api/orchestrator/ui-prefs/alert-cap: the first `cap` new ideas of today
   // (earliest first) stay rows; later ones fold into "+N more today (cap reached)" at the bottom of To approve. TEST rows
@@ -602,7 +724,8 @@
   // On load: first unacknowledged CRITICAL row, else the first open trade, else (pre-open) Today's plan, else the first row.
   function defaultSelection(desk) {
     const flat = desk.lanes.flatMap(l => l.rows).filter(r => r.kind !== 'closedGroup');
-    return (desk.criticalRows[0] || flat.find(r => r.lane === 'mine' && !r.closing && r.kind !== 'closed') || (desk.phase.id === 'pre' && flat.find(r => r.kind === 'plan')) || flat[0] || null)?.key || null;
+    const shown = new Set(flat.map(r => r.key));   // T-603: a CRITICAL row on another tab is not selected here (its banner shows on every tab)
+    return (desk.criticalRows.find(r => shown.has(r.key)) || flat.find(r => r.lane === 'mine' && !r.closing && r.kind !== 'closed') || (desk.phase.id === 'pre' && flat.find(r => r.kind === 'plan')) || flat[0] || null)?.key || null;
   }
   // j / k across lanes in display order; never wraps.
   function neighbour(desk, key, step) {
@@ -930,7 +1053,8 @@
         lines.push(kv('Volume / OI', `${num(liq.volumeLots) ? liq.volumeLots.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—'} lots (limit ≥ ${liq.limits.min_volume_lots ?? '—'} lots) · OI ${num(liq.oiLots) ? liq.oiLots.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—'} lots (limit ≥ ${liq.limits.min_oi_lots ?? '—'} lots)`));
       }
       const p = row.premium;
-      if (p) lines.push(kv('Premium now', `${p.text}${p.basis ? ` (${p.basis})` : ''}${num(p.limit) ? ` · chase limit ${p.limit}%` : ' · chase limit not in this payload'}`, p.chase ? 'act' : ''));
+      // T-603 (units stay honest): a cash stock idea has no option premium, so its evidence never shows a premium line
+      if (p && instrumentOf(row).kind !== 'EQUITY') lines.push(kv('Premium now', `${p.text}${p.basis ? ` (${p.basis})` : ''}${num(p.limit) ? ` · chase limit ${p.limit}%` : ' · chase limit not in this payload'}`, p.chase ? 'act' : ''));
       steps.push({n: 3, id: 'evidence', title: 'Evidence', state: row.chip.text === 'BLOCKED' ? 'now' : ['HELD', 'UNAVAILABLE', 'GATE BLOCK'].includes(row.chip.text) ? 'warn' : 'done',
         chip: {text: row.chip.text === 'DECIDE' ? 'RULE-MATCH UNPROVEN' : row.chip.text, tone: row.chip.tone === 'dec' ? 'info' : row.chip.tone}, lines, notes: [], actions: []});
     } else if (kind === 'position' && row.src.idea) steps.push({n: 3, id: 'evidence', title: 'Evidence', state: 'done', chip: {text: 'AS AT APPROVAL', tone: 'info'}, lines: [], notes: ['The checks ran when you approved the idea; see the idea in Review → Session outcomes.'], actions: []});
@@ -1526,6 +1650,7 @@
   }
 
   const api = Object.freeze({SETTINGS, LANES, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, sizingFacts, premiumFacts, liquidityFacts,
+    DESK_TABS, OTHER_TAB, ALL_TAB, TAB_IDS, DEFAULT_TAB, tabDef, tabOf, tabOfCard, unitOf, instrumentOf, cardInstrument, tabBadges, parseTabPrefs,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,
     carryFacts, tradingDaysBetween, nextTradingDay, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,

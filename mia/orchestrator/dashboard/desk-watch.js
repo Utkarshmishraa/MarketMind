@@ -72,6 +72,10 @@
   // T-525 (user 9 Oct 11:20, MAZDOCK 1980 PE shown with the stock's ₹1,995.60): every price says which instrument it is
   // for. The underlying is "SYMBOL (stock|index)", the contract's premium is "<contract> premium", and the premium is NEVER
   // filled from the underlying (no quote = "premium: no live quote yet"). Stop / Target 1 say premium, index or stock.
+  // T-603: a cash-equity card (no contract, no CE / PE side, a stock underlying, or the server says STOCK / EQUITY) shows
+  // the STOCK PRICE and price levels, never a premium.
+  const isEquityCard = r => Boolean(r) && (r.segment === 'STOCK' || str(r.instrument_kind).toUpperCase() === 'EQUITY'
+    || (!r.contract && !/^(CE|PE)$/.test(str(r.side)) && r.stage !== 'PLAN' && (!r.underlying || r.underlying.kind === 'stock') && !INDEX.test(str(r.symbol))));
   const shortContract = (label, sym) => { const l = str(label); return sym && l.toUpperCase().startsWith(`${sym.toUpperCase()} `) ? l.slice(sym.length + 1) : l; };
   function valuesView(r) {
     const p = (r && r.price) || {}, lv = (r && r.levels) || {}, sym = str(r && r.symbol);
@@ -80,21 +84,22 @@
     const fu = kind === 'index' ? pts : money;
     // underlying: the server's own block, or (older answer) the distance price when its basis is the underlying / spot
     const u = r && r.underlying ? r.underlying : /underlying|spot/i.test(basis) ? {value: p.value, age_seconds: p.age_seconds, reason: p.reason} : null;
-    const uName = `${str(u && u.symbol) || sym || 'Underlying'} (${kind})`;
+    const equity = isEquityCard(r);
+    const uName = equity ? `${str(u && u.symbol) || sym || 'Stock'} stock price` : `${str(u && u.symbol) || sym || 'Underlying'} (${kind})`;
     const und = !u ? null : fin(u.value) ? `${uName} ${fu(u.value)} · ${ageText(u.age_seconds)}` : `${uName}: no live price${u.reason ? ` (${u.reason})` : ''}`;
     // premium: the server's block, or (older answer) the distance price only when its basis IS the option premium
     const contract = str(r && r.contract);
-    const pr = r && r.premium !== undefined ? r.premium : /premium/i.test(basis) ? {label: contract, value: p.value, age_seconds: p.age_seconds, reason: p.reason} : (contract ? {label: contract, value: null, reason: 'no live quote yet'} : null);
+    const pr = equity ? null : r && r.premium !== undefined ? r.premium : /premium/i.test(basis) ? {label: contract, value: p.value, age_seconds: p.age_seconds, reason: p.reason} : (contract ? {label: contract, value: null, reason: 'no live quote yet'} : null);
     const pName = pr ? `${shortContract(pr.label || contract, sym) || 'contract'} premium` : '';
     const prem = !pr ? null : fin(pr.value) ? `${pName} ${money(pr.value)} · ${ageText(pr.age_seconds)}` : `${pName}: no live quote yet${pr.reason && pr.reason !== 'no live quote yet' ? ` (${pr.reason})` : ''}`;
-    const lvUnit = lv.unit === 'points' ? 'index' : 'premium';
+    const lvUnit = lv.unit === 'points' ? 'index' : equity ? 'price' : 'premium';
     const fl = lv.unit === 'points' ? pts : money;
     const live = u ? fin(u.value) : fin(p.value);
     const split = (txt, name) => (txt ? [name, txt.slice(name.length)] : null);   // name part may ellipsize, the value part never
     return {und, undTone: u && fin(u.value) ? '' : 'mute', prem, premTone: pr && fin(pr.value) ? '' : 'mute', undParts: split(und, uName), premParts: split(prem, pName.replace(/ premium$/, '')),
       current: und || prem || `UNAVAILABLE${p.reason ? ` (${p.reason})` : ''}`, currentTone: live ? '' : 'mute',
       stop: fin(lv.stop) ? fl(lv.stop) : '—', t1: fin(lv.target1) ? fl(lv.target1) : '—', levelUnit: lvUnit,
-      stopLabel: `SL ${lvUnit === 'index' ? 'index' : 'prem'}`, t1Label: `T1 ${lvUnit === 'index' ? 'index' : 'prem'}`,
+      stopLabel: `SL ${lvUnit === 'index' ? 'index' : lvUnit === 'price' ? 'price' : 'prem'}`, t1Label: `T1 ${lvUnit === 'index' ? 'index' : lvUnit === 'price' ? 'price' : 'prem'}`, equity,
       note: (!fin(lv.stop) || !fin(lv.target1)) ? str(lv.reason) || (r && r.levels ? '' : 'levels not in this answer') : '',
       levels: levelsView(r, kind), trig: trigView(r, kind)};
   }
@@ -117,7 +122,8 @@
     const cell = (k, label, value, tone, unitWord) => fin(value)
       ? {k, label, value: fl(value), tone, reason: '', title: `${label} (${unitWord}): ${fl(value)}`}
       : {k, label, value: '—', tone: 'mute', reason: shortReason(missing(k)), title: `${label} (${unitWord}): not set: ${missing(k)}`};
-    const unitWord = index ? 'index level' : 'option premium';
+    const equity = isEquityCard(r);
+    const unitWord = index ? 'index level' : equity ? 'stock price' : 'option premium';
     const rows = [cell('stop', 'Stop', lv.stop, 'stop', unitWord), cell('target1', 'T1', lv.target1, 'target', unitWord),
       cell('target2', 'T2', lv.target2, 'target', unitWord), cell('target3', 'T3', lv.target3, 'target', unitWord)];
     const invKind = lv.invalidation_unit || kind || 'index';
@@ -127,7 +133,7 @@
     if (fin(lv.invalidation)) rows.push({k: 'invalidation', label: 'Invalid.', value: `${breakWord === 'above' ? '▲' : '▼'} ${fi(lv.invalidation)}`, tone: 'inv', reason: '',
       title: `Invalidation (${sym} ${invKind} level): the idea is wrong if ${sym} trades ${breakWord} ${fi(lv.invalidation)}`});
     else rows.push({k: 'invalidation', label: 'Invalid.', value: '—', tone: 'mute', reason: shortReason(missing('invalidation')), title: `Invalidation (${sym} ${invKind} level): not set: ${missing('invalidation')}`});
-    return {head: index ? 'Levels · index pts' : 'Levels · premium ₹', unit: index ? 'index' : 'premium', rows};
+    return {head: index ? 'Levels · index pts' : equity ? 'Levels · price ₹' : 'Levels · premium ₹', unit: index ? 'index' : equity ? 'price' : 'premium', rows};
   }
   // T-531 D3: the trigger as one short labelled value ("above ₹120.00") instead of the run-on server sentence (the full
   // sentence stays in the card title, the modal and the case file). A premium trigger is ₹, an underlying one index pts / ₹.
@@ -211,7 +217,7 @@
   }
   // T-531 D7: the chip shows the checks without the failed names (they stay in the title and the details popover)
   const chipChecksText = s => str(s).replace(/ failed \([^)]*\)/, ' failed');
-  const api = {view, indexNoneView, biasView, contractView, insightView, checksLine, rowView, watchView, valuesView, levelsView, trigView, cardCheck, chipChecksText, orderRows, deskKeyFor, caseRow};
+  const api = {isEquityCard, view, indexNoneView, biasView, contractView, insightView, checksLine, rowView, watchView, valuesView, levelsView, trigView, cardCheck, chipChecksText, orderRows, deskKeyFor, caseRow};
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
   if (typeof document === 'undefined') return;
 
@@ -295,14 +301,14 @@
     const toggle = el('button', 'dw-collapse', collapsed ? '▸' : '▾'); toggle.type = 'button'; toggle.setAttribute('aria-expanded', String(!collapsed));
     toggle.title = collapsed ? 'Show the watchlist' : 'Hide the watchlist rows';
     toggle.addEventListener('click', () => { collapsed = !collapsed; try { root.localStorage.setItem(PREF, collapsed ? '1' : '0'); } catch { /* preference only */ } sig = ''; paint(); });
-    head.append(toggle, el('strong', null, w.title), el('span', 'dw-count num', `${w.rows.length}`), el('span', 'dw-note', w.note));
+    head.append(toggle, el('strong', null, w.title), el('span', 'dw-count num', `${w.rows.length}${w.otherTabs ? ` · +${w.otherTabs} other tabs` : ''}`), el('span', 'dw-note', w.note));
     panel.append(head);
     if (w.indexNone) { const n = el('p', 'dw-indexnone', w.indexNone.text); n.title = w.indexNone.title; panel.append(n); }
     panel.classList.toggle('is-collapsed', collapsed);
     if (collapsed) { holdHeight(); return; }
     const list = el('div', 'dw-rows'); list.setAttribute('role', 'list');
-    if (!w.rows.length) list.append(el('p', 'dw-empty', w.empty || 'No staged watchlist rows yet today.'));
     const D = desk(), deskSel = D && D.state ? D.state.selected : null;
+    if (!w.rows.length) list.append(el('p', 'dw-empty', w.tabEmpty || w.empty || 'No staged watchlist rows yet today.'));
     for (const r of w.rows) {
       const row = el('div', 'dw-row'); row.setAttribute('role', 'listitem'); row.dataset.key = r.key; if (r.idea) row.dataset.idea = r.idea; if (r.tone) row.dataset.tone = r.tone;
       const isT = tracked.has(r.key);
@@ -331,8 +337,8 @@
       top.append(el('span', 'dw-stage', r.stage), name, charts, tr);
       const prices = el('div', 'dw-vals dw-prices num');
       for (const [k, val, tone] of [['Underlying', v.und, v.undTone], ['Premium', v.prem, v.premTone]]) {
-        if (!val) {   // keep the row (alignment): the index plan names no contract
-          if (k === 'Premium') { const c = el('span', 'dw-val dw-none', 'Premium: no contract on this card'); c.dataset.tone = 'mute'; prices.append(c); }
+        if (!val) {   // keep the row (alignment): the index plan names no contract; a cash stock card has no premium (T-603)
+          if (k === 'Premium') { const c = el('span', 'dw-val dw-none', v.equity ? 'Cash stock: no option premium' : 'Premium: no contract on this card'); c.dataset.tone = 'mute'; prices.append(c); }
           continue;
         }
         const parts = k === 'Underlying' ? v.undParts : v.premParts;
@@ -380,6 +386,16 @@
       : view(payload);
     if (v.watch && v.watch.rows) v.watch.rows = orderRows(v.watch.rows, orderState, tracked);
     const D = desk();
+    // T-603: the shown desk tab's cards only (desk-model.js tabOfCard); the other tabs' cards stay counted in the head
+    const tab = D && D.state ? D.state.tab : null, M = root.MIA_DESK_MODEL;
+    if (tab && tab !== 'all' && M && M.tabOfCard && v.watch && v.watch.rows) {
+      const all = v.watch.rows;
+      v.watch.rows = all.filter(r => M.tabOfCard(r.raw) === tab);
+      const other = all.length - v.watch.rows.length;
+      v.watch.tab = tab;
+      v.watch.tabEmpty = `No ${(M.tabDef(tab) || {label: tab}).label} watchlist cards today${other ? ` (${other} on other tabs)` : ''}.`;
+      v.watch.otherTabs = other;
+    }
     if (D && D.putRow && v.watch && v.watch.rows) for (const r of v.watch.rows) D.putRow(caseRow(r.raw));   // card-built case files stay current
     const s = JSON.stringify([v, openPop, collapsed, [...tracked], selCard, D && D.state ? D.state.selected === selDeskKey : false]);
     if (D && D.updateCardModal && v.watch && v.watch.rows) for (const r of v.watch.rows) D.updateCardModal({card: r.raw, view: r});
@@ -407,6 +423,7 @@
     paint();
     return true;
   }
+  if (root.addEventListener) root.addEventListener('mia-desk-tab', () => { highWater = 0; sig = ''; paint(); });   // T-603
   root.MIA_DESK_WATCH = {view, payload: () => payload, refresh: () => root.MIA_DESK_POLL && root.MIA_DESK_POLL.refreshNow(URL_WATCH)};
   if (!start()) { let tries = 0; const t = setInterval(() => { if (start() || ++tries > 40) clearInterval(t); }, 250); }
 })(typeof window !== 'undefined' ? window : globalThis);

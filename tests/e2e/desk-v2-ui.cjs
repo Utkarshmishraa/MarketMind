@@ -43,6 +43,12 @@ const iso = minAgo => new Date(T0 - minAgo * 60000).toISOString();
 const posts = [], requests = [];
 let slowMonitor = false, riskDayMode = 'ok';
 let tick = 0, acks = new Map(), extra = false, capValue = null, flood = false, sessionMode = 'LIVE';
+// T-603 (desk tabs): /__fixture/t603?on=1 adds cash-equity rows (two stock ideas BUY / SELL, an NSE position, a stock watch
+// card) and a short option position; ?more=1 adds a third stock idea (the hidden-tab badge pulse). SIMULATED.
+let t603 = false, t603More = false;
+const stockIdea = (id, minAgo, side) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'STOCK_IDEA', segment: 'STOCK', title: `SIMULATED ${id}`, event_at: iso(minAgo), message: `SIMULATED stock idea ${id}`,
+  payload: {symbol: `SIM${id}`, event_type: 'NEW_IDEA', side, kind: 'EQUITY', price: 1500, entry: 1500, idea_id: `i-${id}`, detail: {stop: side === 'BUY' ? 1480 : 1520, targets: [side === 'BUY' ? 1540 : 1460], reasons: ['SIMULATED reason']}},
+  risk_gate: {verdict: 'PASS', checks: []}, sizing, risk_day: riskDay});
 // T-409 / U1: the NIFTY market-context card (shape of GET /api/orchestrator/nifty-context, nifty_context.assemble), SIMULATED
 let niftyCtx = 'ok';
 const niftyContext = () => ({kind: 'NIFTY_MARKET_CONTEXT', as_of: iso(0.3), information_only: true, entry_alerts: false,
@@ -65,7 +71,10 @@ const deskWatch = n => ({as_of: iso(0), information_only: true, entry_alerts: fa
     risk: {available: true, lot_size: 75, risk_per_lot: 2100, stop: 90, r: 0.35},
     insight: {label: 'Kite-derived (not independent)', items: [{name: 'PCR', status: 'DISAGREES', value: 'PCR 0.67 call-heavy', why: 'disagrees with calls side'}]}},
   watchlist: {available: true, shown: true, title: 'Watchlist', window: {earliest: '09:45', latest_watch: '14:30', idea_expiry: '15:00'},
-    rows: Array.from({length: watchRows || 1 + (n % 3)}, (_, i) => watchRow(i, n))
+    rows: [...Array.from({length: watchRows || 1 + (n % 3)}, (_, i) => watchRow(i, n)), ...(t603 ? [{key: 'wl:simtcs', idea_id: null, stage: 'WATCHLIST', contract: null, symbol: 'SIMTCS', side: 'BUY',
+      trigger: 4020, trigger_text: 'SIMTCS above ₹4,020.00 (20-day high)', distance: {rupees: 7.5, pct: 0.19, reached: false}, price: {value: 4012.5, age_seconds: 2, basis: 'underlying (live)'},
+      window: {state: 'OPEN', earliest: '09:45', closes: '15:00'}, instruction: 'Check: SIMTCS is 0.19% from the level.', underlying: {symbol: 'SIMTCS', kind: 'stock', value: 4012.5, age_seconds: 2, reason: null},
+      levels: {stop: 3980, target1: 4080, target2: null, target3: null, unit: 'price', invalidation: 3950, invalidation_unit: 'stock', reasons: {target2: 'the rule sets 1 target', target3: 'the rule sets 1 target'}}}] : [])]
       // T-525: the server sorts by distance, which changes every poll; the desk must keep its own stable order
       .sort((a, b) => a.distance.pct - b.distance.pct)}});
 // T-525 (7-row fixture): every card kind. Row 0 is the idea q:25100 (approvable), 1 an APPROACHING idea with no desk row,
@@ -108,9 +117,13 @@ function monitor() {
   const active = Array.from({length: 12}, (_, i) => pos(i, 200 - i * 10));
   if (extra) active.push(pos(20, 0));
   active.forEach(r => { r.ltp = 110 + (tick % 5); r.pnl = (r.ltp - r.avg_price) * 65; r.r_multiple_now = Math.round((r.ltp - r.avg_price) / 10 * 100) / 100; /* the Tracker's trade R (SIMULATED) */ r.quote_age_seconds = 2 + (tick % 4); });   // every poll changes figures
+  if (t603) active.push(   // after the figure churn: the cash leg keeps its own price scale
+    pos(30, 50, {key: 'pINFY', position_id: 'pINFY', name: 'SIMULATED INFY (cash)', tradingsymbol: 'INFY', exchange: 'NSE', kind: 'EQUITY', quantity: 10, lots: null, avg_price: 1500, ltp: 1512, pnl: 120, stop: 1480, current_stop: 1480, targets: [1540]}),
+    pos(31, 40, {key: 'pSHORT', position_id: 'pSHORT', name: 'SIMULATED NIFTY 13th w OCT 25600 CE (short)', tradingsymbol: 'NIFTY26O1325600CE', quantity: -65, side: 'SELL', avg_price: 40, ltp: 36, pnl: 260, stop: 60, current_stop: 60, targets: [20]}));
   return {version: `v${tick}`, as_of: iso(0), config: {poll_seconds: 15, quote_stale_seconds: 120, closed_linger_seconds: 0},
     active, waiting: [{key: 'w1', link_id: 'L1', idea_id: 'i-w1', tradingsymbol: 'NIFTY26OCT25300CE', approved_at: iso(20), lapse_at: iso(-30), idea: {name: 'SIMULATED NIFTY OCT 25300 CE', entry: 90, stop: 70, targets: [110]}}],
-    queue: {items: [qItem('25100', 5), qItem('25150', 15, {liquidity: {verdict: 'OK', bid: 111, ask: 112, as_of: iso(0.05), lot_size: 65}})],
+    queue: {items: [qItem('25100', 5), qItem('25150', 15, {liquidity: {verdict: 'OK', bid: 111, ask: 112, as_of: iso(0.05), lot_size: 65}}),
+      ...(t603 ? [stockIdea('S1', 6, 'BUY'), stockIdea('S2', 8, 'SELL')] : []), ...(t603 && t603More ? [stockIdea('S3', 0.5, 'BUY')] : [])],
       blocked: [qItem('25200', 10, {blocked_by: ['LIQUIDITY_THIN'], liquidity: {verdict: 'THIN', bid: 99, ask: 104, reasons: ['spread 5% above the 2.5% limit'], lot_size: 65}})],
       held: [qItem('25250', 12, {payload: {...qItem('25250', 12).payload, backtest_hold: {code: 'NEG_EXPECTANCY', reason: 'SIMULATED negative expectancy'}}})],
       watch: [{event_id: 'W1', category: 'INDEX_PLAN', status: 'PENDING_APPROVAL', event_at: iso(200), payload: {symbol: 'NIFTY', event_type: 'WATCHLIST', bullish_above: 25300, bearish_below: 25000}}],
@@ -141,6 +154,7 @@ const server = http.createServer((req, res) => {
   // a stand-in for the Athena page (localhost:3000/orchestrator framing 127.0.0.1:8001): a cross-site parent with a fixed-size frame
   if (p === '/__frame') { res.writeHead(200, {'content-type': 'text/html'}); return res.end(`<!doctype html><html><body style="margin:0;background:#222"><h1 style="color:#ccc;font:16px sans-serif;margin:8px">Athena (SIMULATED parent)</h1><iframe id="f" src="${u.searchParams.get('src')}" style="width:1200px;height:640px;border:0" loading="lazy" allow="autoplay"></iframe></body></html>`); }
   if (p === '/__fixture/slowmon') { slowMonitor = u.searchParams.get('on') === '1'; return json(res, {slowMonitor}); }
+  if (p === '/__fixture/t603') { t603 = u.searchParams.get('on') === '1'; t603More = u.searchParams.get('more') === '1'; return json(res, {t603, t603More}); }
   if (p === '/__fixture/extra') { extra = u.searchParams.get('on') === '1'; return json(res, {extra}); }
   if (p === '/api/orchestrator/monitor') { tick += 1; if (slowMonitor) return setTimeout(() => json(res, monitor()), 2500); return json(res, monitor()); }
   if (p === '/api/orchestrator/picks') return json(res, {picks: [1, 2, 3, 4, 5].map(s => ({slot: s, symbol: `SIMSTK${s}`, side: 'BUY', status: 'WATCHING', trigger: {kind: '20D_HIGH', level: 100 + s}, levels: {entry: 101 + s, stop: 95, targets: [110]}, distance_pct: 0.4 * s}))});
@@ -409,6 +423,163 @@ const server = http.createServer((req, res) => {
       }
       await fetchFixture('/__fixture/watchrows?n=0');
       console.log('[ok] T-546 three-column layout (supersedes T-520 regions)');
+    }
+    {   // T-603 (user 9 Oct ~18:40 "options buying ideas and equity buying ideas are getting mixed up"; ~18:50 a third tab
+      // for option selling): desk tabs from a registry. Option buying (default) lists only option rows, Equity only cash
+      // rows, Option selling only short options; every tab badge counts that tab; switching keeps each tab's selection
+      // and list scroll (remembered per browser, and the page renders without storage); alerts show on every tab; the
+      // watch cards follow the tab with honest units; [ / ] switch tabs; the T-546 three columns hold; CLS 0.
+      await fetchFixture('/__fixture/t603?on=1');
+      await fetchFixture('/__fixture/watchrows?n=7');
+      await fetchFixture('/__fixture/flood?on=1');
+      const SHOT603 = process.env.SHOTS_T603 || SHOTS;
+      fs.mkdirSync(SHOT603, {recursive: true});
+      for (const vp of [{width: 1366, height: 768}, {width: 1673, height: 908}]) {
+        const tag = `T-603 ${vp.width}x${vp.height}`;
+        const ctx = await frozenContext({viewport: vp, timezoneId: 'Asia/Kolkata'});
+        const page = await ctx.newPage();
+        page.on('pageerror', e => errors.push(`${tag}: ${e}`));
+        await page.addInitScript(() => {
+          try { localStorage.setItem('mia-dw-collapsed', '0'); } catch { /* preference only */ }
+          window.__cls3 = 0;
+          try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls3 += e.value; }).observe({type: 'layout-shift'}); } catch { /* no API */ }
+        });
+        await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+        await page.waitForSelector('#desk-v2 .dv-row[data-key="q:25100"]');
+        await page.waitForFunction(() => document.querySelectorAll('#dv-watchpanel .dw-row').length === 7);
+        await sleep(400);
+        const tabNow = () => page.evaluate(() => document.querySelector('.dv-dtab[aria-selected="true"]')?.dataset.tab);
+        assert.equal(await tabNow(), 'optbuy', `${tag}: Option buying is the default tab`);
+        assert.deepEqual(await page.locator('.dv-dtab').evaluateAll(ns => ns.map(n => n.querySelector('.dv-dlabel').textContent)), ['Option buying', 'Option selling', 'Equity', 'Other', 'All']);
+        assert.equal(await page.locator('#desk-v2 .dv-seg button', {hasText: /^(F&O|Stocks)$/}).count(), 0, `${tag}: the F&O / Stocks chips are replaced by the tabs`);
+        const listed = () => page.evaluate(() => [...document.querySelectorAll('.dv-lane .dv-row:not(.dv-closedgrp):not(.is-gone)')].map(n => [n.dataset.key, window.MIA_DESK_V2.model().byKey.get(n.dataset.key)?.tab]));
+        const cards = () => page.locator('#dv-watchpanel .dw-row').evaluateAll(ns => ns.map(n => n.dataset.key));
+        // Option buying: option rows only (positions, waiting, option ideas, index plan / watch, observed)
+        const opt = await listed();
+        assert.ok(opt.length > 10 && opt.every(([, t]) => t === 'optbuy'), `${tag}: Option buying lists only option rows ${JSON.stringify(opt.filter(([, t]) => t !== 'optbuy'))}`);
+        assert.ok(!opt.some(([k]) => /^(q:S\d|pos:pINFY|pos:pSHORT|pick:)/.test(k)), `${tag}: no cash or short-option row on Option buying`);
+        assert.ok((await cards()).every(k => k !== 'wl:simtcs') && (await cards()).length === 7, `${tag}: option watch cards only`);
+        // badges: each tab's count equals its rows that need you (To approve + open alerts) and is shown on the tab
+        const badges = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.dv-dtab')].map(n => [n.dataset.tab, n.querySelector('.dv-dbadge').textContent])));
+        const want = await page.evaluate(() => Object.fromEntries(Object.entries(window.MIA_DESK_V2.model().tabs).map(([k, v]) => [k, String(v.count)])));
+        const got = await badges();
+        assert.deepEqual(got, want, `${tag}: badges = model counts`);
+        assert.equal(got.equity, '2', `${tag}: Equity badge counts its two stock ideas`);
+        assert.equal(got.optsell, '0', `${tag}: no option-selling idea or alert`);
+        assert.equal(Number(got.all), Number(got.optbuy) + Number(got.optsell) + Number(got.equity) + Number(got.other), `${tag}: All = the sum`);
+        // alerts on this tab
+        assert.equal(await page.locator('.dv-banner.is-crit').count() > 0 && await page.locator('.dv-alertline:not([hidden])').count(), 1, `${tag}: CRITICAL banner + alert line on Option buying`);
+        // selection + scroll of Option buying
+        await page.locator('.dv-row[data-key="pos:p0"]').click();
+        await page.evaluate(() => { document.querySelector('.dv-list').scrollTop = 180; });
+        await sleep(400);
+        const optScroll = await page.evaluate(() => document.querySelector('.dv-list').scrollTop);
+        assert.ok(optScroll > 100, `${tag}: the Option buying list scrolls (${optScroll})`);
+        await page.screenshot({path: path.join(SHOT603, `t603-options-${vp.width}.png`)});
+        // Equity: cash rows only (BUY and SELL ideas, the NSE position, the stock picks), the stock watch card with its price
+        await page.locator('.dv-dtab[data-tab="equity"]').click();
+        await page.waitForFunction(() => document.querySelector('.dv-dtab[aria-selected="true"]')?.dataset.tab === 'equity');
+        const eq = await listed();
+        assert.ok(eq.length && eq.every(([, t]) => t === 'equity'), `${tag}: Equity lists only cash rows ${JSON.stringify(eq)}`);
+        for (const k of ['q:S1', 'q:S2', 'pos:pINFY', 'pick:1']) assert.ok(eq.some(([x]) => x === k), `${tag}: Equity shows ${k}`);
+        assert.deepEqual(await page.locator('.dv-lane[data-lane="approve"] .dv-row').evaluateAll(ns => ns.map(n => n.dataset.key).sort()), ['q:S1', 'q:S2'], `${tag}: Equity To approve`);
+        assert.deepEqual(await cards(), ['wl:simtcs'], `${tag}: Equity watch cards`);
+        const card = await page.locator('#dv-watchpanel .dw-row[data-key="wl:simtcs"]').textContent();
+        assert.match(card, /SIMTCS stock price ₹4,012\.50/); assert.match(card, /Levels · price ₹/); assert.doesNotMatch(card, /premium ₹/, `${tag}: a cash card shows no premium`);
+        assert.equal(await page.locator('.dv-banner.is-crit').count() > 0 && await page.locator('.dv-alertline:not([hidden])').count(), 1, `${tag}: CRITICAL banner + alert line on Equity too`);
+        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected === 'pos:p0'), false, `${tag}: the Option buying selection is not carried to Equity`);
+        await page.locator('.dv-row[data-key="q:S2"]').click();
+        await page.waitForSelector('.dv-case .dv-casehead');
+        await sleep(200);
+        await page.screenshot({path: path.join(SHOT603, `t603-equity-${vp.width}.png`)});
+        // My trades: the tab's instruments, "show all" for every open trade
+        assert.deepEqual(await page.locator('.dv-lane[data-lane="mine"] .dv-row:not(.dv-closedgrp)').evaluateAll(ns => ns.map(n => n.dataset.key)), ['pos:pINFY']);
+        await page.locator('.dv-mineall').click();
+        assert.ok(await page.locator('.dv-lane[data-lane="mine"] .dv-row[data-key="pos:p0"]').count(), `${tag}: "show all" lists the option trades too`);
+        await page.locator('.dv-mineall').click();
+        // back to Option buying: its selection and scroll are where they were
+        await page.locator('.dv-dtab[data-tab="optbuy"]').click();
+        await sleep(200);
+        const back = await page.evaluate(() => ({sel: window.MIA_DESK_V2.state.selected, top: document.querySelector('.dv-list').scrollTop}));
+        assert.equal(back.sel, 'pos:p0', `${tag}: Option buying selection kept`);
+        assert.ok(Math.abs(back.top - optScroll) <= 2, `${tag}: Option buying scroll kept (${back.top} vs ${optScroll})`);
+        await page.locator('.dv-dtab[data-tab="equity"]').click();
+        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), 'q:S2', `${tag}: Equity selection kept`);
+        // Option selling: the short option position only; the honest empty state for ideas
+        await page.locator('.dv-dtab[data-tab="optsell"]').click();
+        assert.deepEqual((await listed()).map(([k]) => k), ['pos:pSHORT'], `${tag}: Option selling lists the short option only`);
+        assert.match(await page.locator('.dv-lane[data-lane="approve"] .dv-lane-empty').textContent(), /^No option-selling ideas yet/);
+        if (vp.width === 1673) await page.screenshot({path: path.join(SHOT603, `t603-option-selling-${vp.width}.png`)});
+        // keyboard: ] / [ switch tabs; j still moves the selection
+        await page.locator('.dv-list').focus();
+        await page.keyboard.press(']');
+        assert.equal(await tabNow(), 'equity', `${tag}: ] goes to the next tab`);
+        await page.keyboard.press('['); await page.keyboard.press('[');
+        assert.equal(await tabNow(), 'optbuy', `${tag}: [ goes back`);
+        await page.locator('.dv-list').focus();
+        await page.keyboard.press('j');
+        assert.notEqual(await page.evaluate(() => window.MIA_DESK_V2.state.selected), 'pos:p0', `${tag}: j still moves the selection`);
+        await page.locator('.dv-row[data-key="pos:p0"]').click();
+        // a banner Show for a row of another tab moves the desk to that tab (simulated: select a cash row from Option buying)
+        await page.evaluate(() => window.MIA_DESK_V2.select('pos:pINFY', {scroll: true}));
+        assert.equal(await tabNow(), 'equity', `${tag}: selecting a row of another tab switches to it`);
+        await page.locator('.dv-dtab[data-tab="optbuy"]').click();
+        // a NEW item on the hidden Equity tab: its badge goes up and pulses once
+        const pulses0 = await page.evaluate(() => window.MIA_DESK_V2.stats.tabPulses || 0);
+        await fetchFixture('/__fixture/t603?on=1&more=1');
+        await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'));
+        await page.waitForFunction(() => document.querySelector('.dv-dtab[data-tab="equity"] .dv-dbadge').textContent === '3');
+        assert.equal(await page.evaluate(() => (window.MIA_DESK_V2.stats.tabPulses || 0)), pulses0 + 1, `${tag}: one pulse for the new hidden-tab item`);
+        assert.equal(await page.evaluate(() => document.querySelector('.dv-dtab[data-tab="equity"]').classList.contains('is-pulse')), true, `${tag}: the Equity tab pulses`);
+        assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.dv-dtab[data-tab="equity"] .dv-dbadge')).animationIterationCount), '1', `${tag}: once`);
+        await fetchFixture('/__fixture/t603?on=1');
+        // T-546 three columns still hold with the tab row (columns start under the strip, no page scroll)
+        const g = await page.evaluate(() => { const R = s => document.querySelector(s).getBoundingClientRect(); return {strip: R('.dv-strip').bottom, list: R('.dv-listcol').top, kase: R('.dv-case').top, right: R('.dv-right').top, tabs: R('.dv-desktabs'), docH: document.documentElement.scrollHeight, ih: innerHeight, ov: document.documentElement.scrollWidth - innerWidth}; });
+        assert.ok([g.list, g.kase, g.right].every(t => t >= g.strip && t <= g.strip + 12) && g.docH <= g.ih + 2 && g.ov <= 1, `${tag}: three columns intact ${JSON.stringify(g)}`);
+        assert.ok(Math.round(g.tabs.height) === 62, `${tag}: the fixed tab block (38 px tabs + 20 px Other / All) (${g.tabs.height})`);
+        const fonts = await page.locator('.dv-dtab .dv-dlabel, .dv-dtab .dv-dbadge').evaluateAll(ns => Math.min(...ns.map(n => parseFloat(getComputedStyle(n).fontSize))));
+        assert.ok(fonts >= 12, `${tag}: tab fonts >= 12 px (T-509) (${fonts})`);
+        const clip = await page.locator('.dv-dtab .dv-dlabel').evaluateAll(ns => ns.filter(n => n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1).map(n => n.textContent));
+        assert.deepEqual(clip, [], `${tag}: no tab label is cut`);
+        // CLS 0 across polls on each tab (badges, ages and P&L change every poll)
+        for (const t of ['optbuy', 'equity']) {
+          await page.locator(`.dv-dtab[data-tab="${t}"]`).click();
+          await page.mouse.move(vp.width - 5, vp.height - 5);
+          await sleep(200);
+          await page.evaluate(() => { window.__cls3 = 0; });
+          for (let i = 0; i < 8; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
+          await sleep(300);
+          const c = await page.evaluate(() => window.__cls3);
+          measures[`${tag} CLS ${t}`] = c;
+          assert.ok(c < 0.001, `${tag}: CLS ${c} across polls on ${t}`);
+        }
+        // remembered per browser: a reload opens the last tab with its selection
+        await page.locator('.dv-dtab[data-tab="equity"]').click();
+        await page.locator('.dv-row[data-key="q:S1"]').click();
+        await page.mouse.move(vp.width - 5, vp.height - 5);   // the hover freeze holds new rows while the pointer is over the list
+        await page.reload({waitUntil: 'domcontentloaded'});
+        await page.waitForSelector('#desk-v2 .dv-row[data-key="q:S1"]', {timeout: 15000}).catch(async e => { throw new Error(`${e.message} errs=${JSON.stringify(errors.slice(-3))} state=${await page.evaluate(() => JSON.stringify({tab: window.MIA_DESK_V2?.state.tab, sel: window.MIA_DESK_V2?.state.selected, ls: (() => { try { return localStorage.getItem('mia-dv-tabs'); } catch { return 'x'; } })(), rows: [...document.querySelectorAll(".dv-row")].map(n => n.dataset.key).slice(0, 30), mon: Boolean(window.MIA_DESK_V2?.api.data().monitor), empt: [...document.querySelectorAll(".dv-lane-empty")].map(n => n.textContent), hasV2: Boolean(document.getElementById("desk-v2")), poll: window.MIA_DESK_POLL?.stats?.()}))} reqs=${JSON.stringify(requests.slice(-8))}`); });
+        await sleep(300);
+        assert.equal(await tabNow(), 'equity', `${tag}: the tab is remembered`);
+        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), 'q:S1', `${tag}: its selection is remembered`);
+        await ctx.close();
+      }
+      {   // without storage (blocked site data): the desk still renders, on the default tab, and switching works
+        const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+        const page = await ctx.newPage();
+        page.on('pageerror', e => errors.push(`T-603 no storage: ${e}`));
+        await page.addInitScript(() => { const boom = () => { throw new Error('SIMULATED: storage blocked'); }; Storage.prototype.getItem = boom; Storage.prototype.setItem = boom; });
+        await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+        await page.waitForSelector('#desk-v2 .dv-row[data-key="q:25100"]');
+        assert.equal(await page.evaluate(() => document.querySelector('.dv-dtab[aria-selected="true"]').dataset.tab), 'optbuy');
+        await page.locator('.dv-dtab[data-tab="equity"]').click();
+        await page.waitForSelector('.dv-row[data-key="q:S1"]');
+        await ctx.close();
+      }
+      await fetchFixture('/__fixture/t603?on=0');
+      await fetchFixture('/__fixture/watchrows?n=0');
+      await fetchFixture('/__fixture/flood?on=0');
+      console.log('[ok] T-603 desk tabs (Option buying / Option selling / Equity / Other / All)');
     }
     {   // T-527 (user 9 Oct 11:25): the case file keeps its scroll position across polls and forced re-renders (1366x768)
       const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
@@ -851,12 +1022,15 @@ const server = http.createServer((req, res) => {
         await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
         assert.equal(darkBg, 'rgb(14, 17, 22)', 'dark bg token');
         for (const key of ['q:25200', 'q:25250', 'watch:W1', 'pick:1', 'obs:o1', 'plan:today']) {
+          // T-603: a stock pick lives on the Equity tab; the option / index rows on Option buying
+          await page.locator(`.dv-dtab[data-tab="${key === 'pick:1' ? 'equity' : 'optbuy'}"]`).click();
           await page.locator(`.dv-row[data-key="${key}"]`).click();
           assert.equal(await approveCount(), 0, `${key}: no Approve`);
           assert.equal(await page.locator('.dv-case button', {hasText: /anyway/i}).count(), 0, `${key}: no Approve anyway`);
         }
         // 9 Oct (user, INOXWIND pick): plain sentence + key cards, ONE muted line for the steps that do not apply,
         // the market-context card never an empty header, the AI panel open with the pick's own figures
+        await page.locator('.dv-dtab[data-tab="equity"]').click();
         await page.locator('.dv-row[data-key="pick:1"]').click();
         assert.match(await page.locator('.dv-step[data-step="idea"] .dv-lead').textContent(), /^Watch only: if SIMSTK1 rises above ₹101\.00 \(its 20-day high\), the rule would BUY with a stop at ₹95\.00 \(₹6\.00 below, risk per share\) and a first target at ₹110\.00\. Nothing to approve now\.$/);
         assert.deepEqual(await page.locator('.dv-step[data-step="idea"] .dv-cards dt').allTextContents(), ['Trigger ₹', 'Stop ₹', 'Target ₹', 'Distance now', 'Score']);
@@ -871,6 +1045,7 @@ const server = http.createServer((req, res) => {
           return Boolean(document.querySelector('.dv-side .ctx-block:not([hidden])')) || Boolean(m && !m.hidden && /^Market context unavailable: .+/.test(m.textContent));
         }, null, {timeout: 9000});
         // typing in an input never fires a desk key
+        await page.locator('.dv-dtab[data-tab="optbuy"]').click();
         await page.locator('.dv-row[data-key="q:25100"]').click();
         await page.evaluate(() => { const i = document.createElement('input'); i.id = 'probe'; document.querySelector('.dv-case').appendChild(i); });
         await page.locator('#probe').focus();

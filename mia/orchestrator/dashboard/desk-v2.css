@@ -466,3 +466,28 @@ body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-r
    ancestor, so it was laid out against the page at its place deep in the scrolled case body and stretched the document.
    The scrolling regions are now its positioning boxes: it stays inside their own scroll. */
 .dv-casebody, .dv-rpane { position: relative; }
+/* T-603 (user 9 Oct ~18:40 / ~18:50): desk tabs at the top of the list column. Fixed height from the first paint (CLS 0):
+   the three main tabs in equal columns (label up to two lines, badge pinned top-right) and a small second line with
+   "Other" and "All". Fonts: labels 13 px, badges and the small tabs 12 px (T-509 floor). */
+.dv-desktabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 38px 20px; gap: 4px; padding: 6px 8px 4px;
+  height: 62px; box-sizing: content-box; border-bottom: 1px solid var(--dv-line); flex: none; }
+.dv-dtab { position: relative; display: flex; align-items: center; justify-content: flex-start; text-align: left; min-width: 0;
+  border: 1px solid var(--dv-line); background: var(--dv-s2); color: var(--dv-mu); border-radius: 6px; padding: 1px 24px 1px 7px; cursor: pointer;
+  font: 600 13px/16px var(--dv-font); overflow: hidden; }
+.dv-dtab .dv-dlabel { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.dv-dtab[aria-selected="true"] { background: var(--dv-s3); color: var(--dv-tx); border-color: var(--dv-line2); box-shadow: inset 0 -3px 0 var(--dv-pri-l); }
+.dv-dtab:hover { color: var(--dv-tx); }
+.dv-dtab .dv-dbadge { position: absolute; top: 3px; right: 3px; min-width: 18px; height: 18px; line-height: 16px; border-radius: 9px; padding: 0 4px; box-sizing: border-box;
+  text-align: center; font-size: 12px; font-weight: 700; background: var(--dv-dec-bg); color: var(--dv-dec); border: 1px solid var(--dv-dec-l); }
+.dv-dtab .dv-dbadge[data-zero="1"] { background: transparent; color: var(--dv-dim); border-color: var(--dv-line); font-weight: 500; }
+.dv-dtabs-small { grid-column: 1 / -1; grid-row: 2; display: flex; justify-content: flex-end; gap: 4px; min-width: 0; }
+.dv-dtab.is-small { font-size: 12px; line-height: 16px; padding: 0 24px 0 7px; font-weight: 500; border-radius: 999px; }
+.dv-dtab.is-small .dv-dbadge { top: 0; right: 1px; height: 18px; }
+.dv-dtab.is-pulse .dv-dbadge { animation: dv-tabpulse 1.2s ease-out 0s 1; }
+@keyframes dv-tabpulse { 0% { box-shadow: 0 0 0 0 var(--dv-dec); } 60% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .dv-dtab.is-pulse .dv-dbadge { animation: none; } }
+/* My trades: "this tab · show all" toggle in the lane head (text-sized: the sticky head keeps its height) */
+.dv-mineall { margin-left: auto; margin-right: 8px; white-space: nowrap; background: none; border: 0; padding: 0; color: var(--dv-dec); font: inherit; font-size: 12px; letter-spacing: 0;
+  text-transform: none; cursor: pointer; line-height: inherit; }
+.dv-mineall:hover { text-decoration: underline; }
+.dv-lanehead > .num { white-space: nowrap; flex: none; margin-left: 6px; }   /* T-603: "2 +4" stays on one line */

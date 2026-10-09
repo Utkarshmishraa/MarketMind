@@ -33,7 +33,8 @@ test('Done lane flags the 200-row history limit', () => {
 
 test('desk-v2.js shows both notes in the lane head count', () => {
   const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.match(v2, /lane\.segHidden \? ` · \+\$\{lane\.segHidden\} in \$\{lane\.segOther\}`/);
+  assert.match(v2, /` · \+\$\{lane\.segHidden\} in \$\{lane\.segOther\}`/);
+  assert.match(v2, /lane\.segOther === 'other tabs' \? ` \+\$\{lane\.segHidden\}`/);   // T-603: the other tabs' rows of a lane, counted compactly (full text in the title)
   assert.match(v2, /lane\.historyCapped \? ' · newest 200 shown'/);
 });
 

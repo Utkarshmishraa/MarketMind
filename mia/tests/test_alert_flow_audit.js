@@ -95,5 +95,5 @@ test('entries kept out of the inbox are listed one by one with their rule, per s
   assert.deepEqual(M.keptForReview(silenced, 'FNO').rows.map(r => r.key), ['e2']);
   assert.deepEqual(M.keptForReview(null, 'ALL'), {rows: [], more: 0});
   const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.match(v2, /M\.keptForReview\(data\.monitor\?\.silenced, ui\.segment\)/);
+  assert.match(v2, /M\.keptForReview\(data\.monitor\?\.silenced, tabSegment\(\)\)/);   // T-603: the segment of the shown desk tab
 });

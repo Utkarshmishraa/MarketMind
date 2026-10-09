@@ -90,7 +90,12 @@
   // T-541: the user's own fold choice for "Closed today" (this browser only; null = the default: folded while a trade is open)
   const CLOSED_PREF = 'mia-dv-closed-open';
   const savedClosedOpen = (() => { try { const v = localStorage.getItem(CLOSED_PREF); return v === null ? null : v === '1'; } catch { return null; } })();
-  const ui = {closedOpen: savedClosedOpen, selected: null, filter: 'all', segment: 'ALL', test: false, hover: false, phoneTab: 'mine', doneOpen: false, showAll: false,
+  // T-603 (user 9 Oct): the desk tab (Option buying / Option selling / Equity / Other / All) and each tab's selection and
+  // list scroll, remembered on this browser only (UI preference; the page renders the default tab without storage)
+  const TAB_PREF = 'mia-dv-tabs';
+  const tabPrefs = M.parseTabPrefs((() => { try { return localStorage.getItem(TAB_PREF); } catch { return null; } })());
+  const ui = {closedOpen: savedClosedOpen, selected: tabPrefs.per[tabPrefs.tab].sel, filter: 'all', segment: 'ALL', test: false,
+    tab: tabPrefs.tab, tabState: tabPrefs.per, mineAll: tabPrefs.mineAll, scrollRestored: false, badgeSeen: null, hover: false, phoneTab: 'mine', doneOpen: false, showAll: false,
     keysOn: false, gPending: false, caseSig: null, chart: null, lastMonitorVersion: null, firstRender: true, view: 'desk', capOpen: false,
     ctxOpen: false, ctxSig: null};
   const alertCap = () => { const v = window.MIA_ALERT_CAP?.value; return Number.isInteger(v) && v > 0 ? v : null; };
@@ -230,12 +235,23 @@
     c.addEventListener('click', () => { ui.filter = id; render(true); });
     filterChips[id] = c; listHead.appendChild(c);
   }
-  const segSel = el('span', 'dv-seg'); segSel.setAttribute('role', 'group'); segSel.setAttribute('aria-label', 'Segment');
-  const segBtns = {};
-  for (const [id, label] of [['FNO', 'F&O'], ['STOCK', 'Stocks'], ['ALL', 'All']]) {
-    const b = el('button', null, label); b.type = 'button'; b.addEventListener('click', () => { ui.segment = id; render(true); }); segBtns[id] = b; segSel.appendChild(b);
+  // T-603: the F&O / Stocks / All chips are replaced by the desk tabs (registry in desk-model.js DESK_TABS); one fixed-height
+  // row at the top of the list column. Each tab: label + badge (To approve rows + open CRITICAL / ACTION alerts in it).
+  const deskTabs = el('div', 'dv-desktabs'); deskTabs.setAttribute('role', 'tablist'); deskTabs.setAttribute('aria-label', 'Desk tabs');
+  deskTabs.title = 'Desk tabs: [ and ] switch tabs. Alerts and CRITICAL banners show on every tab.';
+  const tabBtns = {};
+  const smallTabs = el('div', 'dv-dtabs-small');   // "Other" and "All": a small second line under the main tabs
+  for (const id of M.TAB_IDS) {
+    const d = M.tabDef(id);
+    const b = el('button', `dv-dtab${id === 'all' || id === 'other' ? ' is-small' : ''}`); b.type = 'button'; b.dataset.tab = id;
+    b.setAttribute('role', 'tab'); b.id = `dv-dtab-${id}`; b.setAttribute('aria-controls', 'dv-list');
+    const badge = el('span', 'dv-dbadge num', '0');
+    b.append(el('span', 'dv-dlabel', d.label), badge);
+    b.addEventListener('click', () => switchTab(id));
+    b.addEventListener('animationend', () => b.classList.remove('is-pulse'));
+    tabBtns[id] = {b, badge}; (id === 'all' || id === 'other' ? smallTabs : deskTabs).appendChild(b);
   }
-  listHead.appendChild(segSel);
+  deskTabs.appendChild(smallTabs);
   const tabs = el('div', 'dv-tabs'); tabs.setAttribute('role', 'tablist');
   const phoneTabs = {};
   for (const [id, label] of [['mine', 'My trades'], ['ideas', 'Ideas'], ['watch', 'Watch']]) {
@@ -243,11 +259,15 @@
   }
   const newPill = el('button', 'dv-newpill'); newPill.type = 'button'; newPill.hidden = true;
   newPill.addEventListener('click', () => { ui.hover = false; render(true); });
-  const list = el('div', 'dv-list'); list.tabIndex = 0; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Trades and ideas');
+  const list = el('div', 'dv-list'); list.id = 'dv-list'; list.tabIndex = 0; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Trades and ideas');
   const laneEls = new Map();
   for (const def of M.LANES) {
     const lane = el('section', 'dv-lane'); lane.dataset.lane = def.id;
     const head = el('div', 'dv-lanehead'); const ht = el('span', null, def.title), hn = el('span', 'num', '0'); head.append(ht, hn);
+    if (def.id === 'mine') {   // T-603: My trades shows the tab's instruments; "all" shows every open trade on this tab too
+      const t = el('button', 'dv-mineall'); t.type = 'button'; t.addEventListener('click', () => { ui.mineAll = !ui.mineAll; saveTabPrefs(); render(true); });
+      head.insertBefore(t, hn);
+    }
     const rows = el('div', 'dv-lanerows'); const empty = el('p', 'dv-lane-empty', def.empty); const more = el('button', 'dv-more'); more.type = 'button'; more.hidden = true;
     more.addEventListener('click', () => { if (def.id === 'done') ui.doneOpen = !ui.doneOpen; else ui.showAll = !ui.showAll; render(true); });
     // R-101 daily cap line (To approve only): "+N more today (cap reached)"; a click shows the capped rows, nothing else moves
@@ -264,7 +284,7 @@
   listFoot.append(...['j', 'k'].map(k => el('kbd', null, k)), document.createTextNode(' move · '), el('kbd', null, 'Enter'), document.createTextNode(' open · '),
     el('kbd', null, 'a'), document.createTextNode(' ack · '), el('kbd', null, 's'), document.createTextNode(' snooze · '), el('kbd', null, 'c'), document.createTextNode(' copy · '),
     el('kbd', null, 'f'), document.createTextNode(' chart · '), el('kbd', null, 't'), document.createTextNode(' filter · '), el('kbd', null, '?'), document.createTextNode(' keys · Approve is click-only'));
-  listCol.append(listHead, tabs, alertLine, noticeLine, newPill, list, listFoot);
+  listCol.append(deskTabs, listHead, tabs, alertLine, noticeLine, newPill, list, listFoot);
   // D case file
   const caseCol = el('section', 'dv-case'); caseCol.setAttribute('aria-label', 'Case file'); caseCol.tabIndex = -1;
   desk.append(listCol, caseCol);
@@ -314,7 +334,7 @@
     const keys = el('div', 'dv-keys');
     [['j / ↓, k / ↑', 'next / previous row'], ['Enter', 'into the case file'], ['Esc', 'back to the list · clear the filter · close the chart'],
       ['a', 'acknowledge the selected row\'s alert'], ['Shift+A', 'acknowledge all ACTION alerts (never CRITICAL)'], ['s', 'snooze the selected ACTION alert 15 min (never CRITICAL)'],
-      ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['t', 'cycle the tier filter'], ['g then 1-5', 'jump to a lane'], ['?', 'this sheet']]
+      ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['t', 'cycle the tier filter'], ['[ / ]', 'previous / next desk tab'], ['g then 1-5', 'jump to a lane'], ['?', 'this sheet']]
       .forEach(([k, v]) => keys.append(el('kbd', null, k), el('span', null, v)));
     const settings = el('div');
     const tools = document.querySelector('.topbar-tools');
@@ -397,9 +417,11 @@
     const wide = !phone && window.innerWidth >= 1600;
     if (wide && liveSeg.parentNode !== listHead) listHead.appendChild(liveSeg);
     else if (!wide && liveSeg.parentNode !== strip) strip.insertBefore(liveSeg, refreshBtn);
-    deskModel = M.buildDesk(srcBundle(), {now, filter: ui.filter, segment: ui.segment, test: ui.test, isAcked, isSnoozed, showAll: ui.showAll,
+    deskModel = M.buildDesk(srcBundle(), {now, filter: ui.filter, segment: ui.segment, tab: ui.tab, mineAll: ui.mineAll, test: ui.test, isAcked, isSnoozed, showAll: ui.showAll,
       alertCap: alertCap(), capOpen: ui.capOpen, closedOpen: ui.closedOpen, loading: !data.monitor && !data.monitorError,
       testLoading: Boolean(ui.test && !data.testQueue && !data.testQueueError), testError: ui.test ? data.testQueueError || null : null});
+    // T-603: a remembered selection that now belongs to another tab (or is not listed on this one) gives way to the default
+    if (ui.selected && deskModel.byKey.has(ui.selected) && !shownOnTab(ui.selected)) ui.selected = null;
     if (!ui.selected || (!deskModel.byKey.has(ui.selected) && !lastRows.has(ui.selected) && !extraRows.has(ui.selected))) {
       // the load-time choice waits for /monitor (or its failure), so a faster source never pre-empts the CRITICAL row
       if (!phone && (data.monitor || data.monitorError)) ui.selected = M.defaultSelection(deskModel);
@@ -412,6 +434,11 @@
     renderList(phone, force);
     const t3 = performance.now();
     renderCase(now, force);
+    if (!ui.scrollRestored && data.monitor && deskModel.rows.length) {   // T-603: the remembered list scroll of this tab, once after the first rows
+      ui.scrollRestored = true;
+      const want = ui.tabState[ui.tab]?.scroll || 0;
+      if (want) list.scrollTop = want;
+    }
     stats.parts = {model: t1 - t0, strip: t2 - t1, list: t3 - t2, case: performance.now() - t3};
     // session outcomes: after the close, or on demand while a closed trade is selected (its linked idea's excursion)
     const selKind = ui.selected ? rowOf(ui.selected)?.kind : null;
@@ -425,6 +452,32 @@
   // T-525 (user 9 Oct): case files built from a watchlist card that has no desk row (desk-watch.js caseRow, key 'dw:...')
   const extraRows = new Map();
   const rowOf = key => (key ? deskModel.byKey.get(key) || extraRows.get(key) || lastRows.get(key) || null : null);
+  // T-603: is this key listed on the shown tab? Watchlist-card case files (dw:) come from the shown tab's own cards.
+  const shownOnTab = key => {
+    if (/^dw:/.test(String(key)) || ui.tab === 'all') return true;
+    const r = deskModel.byKey.get(key);
+    return !r || r.tab === ui.tab || (r.lane === 'mine' && ui.mineAll);
+  };
+  function saveTabPrefs() {
+    try { localStorage.setItem(TAB_PREF, JSON.stringify({tab: ui.tab, per: ui.tabState, mineAll: ui.mineAll})); } catch { /* preference only */ }
+  }
+  function keepTabState() { ui.tabState[ui.tab] = {sel: ui.selected, scroll: Math.max(0, Math.round(list.scrollTop))}; }
+  function switchTab(id, opts) {
+    if (!M.TAB_IDS.includes(id)) return;
+    const o = opts || {};
+    if (id !== ui.tab) {
+      keepTabState();
+      ui.tab = id;
+      ui.selected = o.select || ui.tabState[id]?.sel || null;
+      ui.caseSig = null; contextSpec = null; ui.showAll = false; ui.capOpen = false;
+      render(true);
+      if (!o.select) list.scrollTop = ui.tabState[id]?.scroll || 0;
+      try { window.dispatchEvent(new CustomEvent('mia-desk-tab', {detail: {tab: id}})); } catch { /* desk-watch also reads state.tab */ }
+    }
+    keepTabState(); saveTabPrefs();
+  }
+  let scrollSaveT = 0;
+  list.addEventListener('scroll', () => { clearTimeout(scrollSaveT); scrollSaveT = setTimeout(() => { if (ui.scrollRestored) { keepTabState(); saveTabPrefs(); } }, 250); }, {passive: true});
 
   function mirror(q) {   // NIFTY / BANKNIFTY from the existing header (dashboard.js keeps polling it; no second poll)
     const [pid, cid] = q.dataset.src.split('|');
@@ -610,7 +663,7 @@
     setAttr(entry.g, 'title', row.tier === 'acked' ? 'alert acknowledged' : row.tier ? `${row.tier} tier` : 'no alert');
     setText(entry.name, row.name); setAttr(entry.name, 'title', row.name);
     setText(entry.subl, row.sub); setAttr(entry.subl, 'title', row.sub);
-    setText(entry.lvl, row.lvl || ''); setAttr(entry.lvl, 'title', row.lvl || '');
+    setText(entry.lvl, row.lvl || ''); setAttr(entry.lvl, 'title', row.lvl ? `${row.lvl} (${M.unitOf(row)})` : '');   // T-603: the unit is named
     setText(entry.metric, row.metric); setAttr(entry.metric, 'data-tone', row.metricTone || '');
     const chips = [...(row.flags || []).map(f => [f, f === 'CHASE' || /EXIT|EXPIRES/.test(f) ? 'act' : 'info']), ...(row.chip ? [[row.chip.text, row.chip.tone]] : []),
       ...(row.snoozed ? [['SNOOZED', 'mute']] : []), ...(row.capped ? [['CAPPED', 'mute']] : [])].slice(0, 2);
@@ -628,7 +681,7 @@
   function renderList(phone, force) {
     const counts = deskModel.counts;
     for (const [id, c] of Object.entries(filterChips)) { setText(c.lastChild, String(id === 'all' ? deskModel.rows.length : counts[id] || 0)); setAttr(c, 'aria-pressed', String(ui.filter === id)); }
-    for (const [id, b] of Object.entries(segBtns)) setAttr(b, 'aria-pressed', String(ui.segment === id));
+    renderTabs();
     const laneCount = {mine: 0, ideas: 0, watch: 0};
     let deferred = 0;
     const frozen = ui.hover && !force && !ui.firstRender;
@@ -640,7 +693,8 @@
       if (lane.id === 'done' && !ui.doneOpen && rows.length > SETTINGS.DONE_COLLAPSED_AFTER) rows = rows.slice(0, SETTINGS.DONE_COLLAPSED_AFTER);
       setText(L.head.firstChild, lane.title || '');   // TEST: the replay day shown (rehearsal 9 Oct)
       setText(L.hn, (lane.hidden ? `${lane.rows.length} of ${lane.total}` : String(lane.total))
-        + (lane.segHidden ? ` · +${lane.segHidden} in ${lane.segOther}` : '') + (lane.historyCapped ? ' · newest 200 shown' : ''));   // T-459
+        + (lane.segHidden ? (ui.tab && lane.segOther === 'other tabs' ? ` +${lane.segHidden}` : ` · +${lane.segHidden} in ${lane.segOther}`) : '') + (lane.historyCapped ? ' · newest 200 shown' : ''));   // T-459
+      setAttr(L.hn, 'title', lane.segHidden && lane.segOther === 'other tabs' ? `${lane.total} on this tab, +${lane.segHidden} more of this lane on other tabs (their tab badges count what needs you)` : '');   // T-603
       hide(L.empty, lane.closedGroup ? lane.total > 0 : lane.rows.length > 0);   // T-541: "No open trades." stays above the closed fold
       setText(L.empty, lane.hidden && !lane.rows.length ? `${lane.hidden} row(s) hidden by the filter.` : lane.empty);
       setAttr(L.empty, 'data-tone', lane.id === 'mine' && deskModel.trackerDown ? 'bad' : '');
@@ -659,11 +713,44 @@
     renderAlertLine();
     renderNoticeLine();
   }
+  // T-603: tab badges (rows that need you in each tab) and a one-time pulse when a HIDDEN tab gets a new one (desk-v2.css:
+  // one animation; none under prefers-reduced-motion). The first /monitor answer only records what is already there.
+  function renderTabs() {
+    const badges = deskModel.tabs || {};
+    if (data.monitor && !ui.badgeSeen) { ui.badgeSeen = {}; for (const id of M.TAB_IDS) ui.badgeSeen[id] = new Set(badges[id]?.keys || []); }
+    for (const id of M.TAB_IDS) {
+      const {b, badge} = tabBtns[id], bd = badges[id] || {count: 0, approve: 0, alerts: 0, total: 0, keys: []};
+      const on = ui.tab === id;
+      setAttr(b, 'aria-selected', String(on));
+      if (b.tabIndex !== (on ? 0 : -1)) b.tabIndex = on ? 0 : -1;
+      setText(badge, String(bd.count));
+      setAttr(badge, 'data-zero', bd.count ? '0' : '1');
+      setAttr(b, 'title', `${M.tabDef(id).title}. ${bd.approve} in To approve · ${bd.alerts} with an open alert · ${bd.total} rows in all`);
+      setAttr(b, 'aria-label', `${M.tabDef(id).label}: ${bd.count} need you (${bd.approve} to approve, ${bd.alerts} open alerts)`);
+      if (!ui.badgeSeen) continue;
+      const seenSet = ui.badgeSeen[id];
+      const fresh = (bd.keys || []).filter(k => !seenSet.has(k));
+      (bd.keys || []).forEach(k => seenSet.add(k));
+      if (fresh.length && !on && id !== 'all') {
+        b.classList.remove('is-pulse'); void b.offsetWidth; b.classList.add('is-pulse');
+        stats.tabPulses = (stats.tabPulses || 0) + 1;
+        setTimeout(() => b.classList.remove('is-pulse'), 1600);
+      }
+    }
+    const mine = laneEls.get('mine'), t = mine && mine.head.querySelector('.dv-mineall');
+    if (t) {
+      hide(t, ui.tab === 'all');
+      setText(t, ui.mineAll ? 'tab only' : 'show all');
+      setAttr(t, 'aria-pressed', String(ui.mineAll));
+      setAttr(t, 'title', ui.mineAll ? "My trades shows every open trade; click to show only this tab's instruments" : `My trades shows ${M.tabDef(ui.tab)?.label || 'this tab'} trades only; click to show every open trade`);
+    }
+  }
+  const tabSegment = () => M.tabDef(ui.tab)?.segment || 'ALL';
   // 8 Oct (live): "F&O today: N alerted, M failed a gate (kept for review), D duplicates" with a why?, and the INFO alert count with a link to
   // Review -> Alert history. Read-only: GET /monitor `silenced` and the alerts already polled.
   let noticeWhy = false;
   function renderNoticeLine() {
-    const lines = M.silencedLine(data.monitor?.silenced, ui.segment, data.monitor?.queue) || [], info = M.infoAlertLine(deskModel);
+    const lines = M.silencedLine(data.monitor?.silenced, tabSegment(), data.monitor?.queue) || [], info = M.infoAlertLine(deskModel);
     const sig = JSON.stringify([lines.map(l => l.text), info, noticeWhy, (data.monitor?.silenced?.items || []).length]);
     if (noticeLine.dataset.sig === sig) return;
     noticeLine.dataset.sig = sig;
@@ -673,7 +760,7 @@
       kids.push(btn(noticeWhy ? 'hide why' : 'why?', 'dv-btn-small', () => { noticeWhy = !noticeWhy; renderNoticeLine(); }, 'Why some ideas were not sent to you'));
       if (noticeWhy) kids.push(el('p', 'dv-notice-why', lines[0].why));
       // audit 9 Oct: every entry kept out of the inbox is listed with its rule ("kept for review"), not only counted
-      const kept = M.keptForReview(data.monitor?.silenced, ui.segment);
+      const kept = M.keptForReview(data.monitor?.silenced, tabSegment());
       if (noticeWhy && kept.rows.length) {
         const box = el('div', 'dv-notice-why dv-kept');
         box.appendChild(el('div', 'dv-kept-head', `Kept for review (not sent to you): ${kept.rows.length}${kept.more ? ` newest of ${kept.rows.length + kept.more}` : ''}`));
@@ -779,9 +866,13 @@
   function select(key, opts) {
     const o = opts || {};
     if (!key) return;
+    // T-603: a banner Show / flood group / card can name a row of another tab: the desk moves to that tab first
+    const target = deskModel && deskModel.byKey.get(key);
+    if (target && !shownOnTab(key)) switchTab(target.tab, {select: key});
     const changed = ui.selected !== key;
     ui.selected = key;
     if (changed) { ui.caseSig = null; contextSpec = null; }
+    if (ui.tabState[ui.tab]) { ui.tabState[ui.tab].sel = key; saveTabPrefs(); }
     if (isPhone()) document.body.classList.add('dv-case-open');
     render(true);
     if (o.scroll) laneNodeOf(key)?.n.scrollIntoView({block: 'nearest'});
@@ -1448,6 +1539,10 @@
     else if (k === 'c' && row?.symbol) { copyText(row.symbol, () => {}); handled(); }
     else if ((k === 'f' || k === 'F') && row) { openChart(); handled(); }
     else if (k === 't') { const i = M.FILTERS.indexOf(ui.filter); ui.filter = M.FILTERS[(i + 1) % M.FILTERS.length]; render(true); handled(); }
+    else if (k === '[' || k === ']') {   // T-603: previous / next desk tab (j/k/Enter/a/s/c/f/t/g/? keep their meaning)
+      const i = M.TAB_IDS.indexOf(ui.tab), n = M.TAB_IDS.length;
+      switchTab(M.TAB_IDS[(i + (k === ']' ? 1 : n - 1)) % n]); tabBtns[ui.tab].b.focus({preventScroll: true}); handled();
+    }
     else if (k === 'g') { ui.gPending = true; setTimeout(() => { ui.gPending = false; }, 1500); }
     else if (k === '?') { togglePop(); handled(); }
   });
@@ -1458,8 +1553,8 @@
   // The API desk-review.js and desk-tour.js use (read-only views of the state; every write stays a click on this page).
   const deskApi = {API, POLL, F, M, readOnly, copyText, symbolBits, setTest, showView, openChart, select: (key, o) => { showView('desk'); select(key, o || {scroll: true}); },
     data: () => data, src: () => srcBundle(), model: () => deskModel, alertCap, closedRows: () => (deskModel ? deskModel.rows.filter(r => r.kind === 'closed') : []),
-    tourSlot, strip, helpBtn, viewSeg, listCol, caseCol};
+    tourSlot, strip, helpBtn, viewSeg, listCol, caseCol, switchTab};
   const putRow = row => { if (!row || !/^dw:/.test(String(row.key))) return; const had = extraRows.get(row.key); extraRows.set(row.key, row); if (had && ui.selected === row.key && JSON.stringify(had.src) !== JSON.stringify(row.src)) schedule(); };
-  window.MIA_DESK_V2 = {stats, state: ui, select, putRow, openCardModal, updateCardModal, closeCardModal, openChart, closeChart, render: (force = true) => render(force), model: () => deskModel, poller: () => POLL.stats(), api: deskApi, showView};
+  window.MIA_DESK_V2 = {stats, state: ui, select, switchTab, putRow, openCardModal, updateCardModal, closeCardModal, openChart, closeChart, render: (force = true) => render(force), model: () => deskModel, poller: () => POLL.stats(), api: deskApi, showView};
   render(true);
 })();
