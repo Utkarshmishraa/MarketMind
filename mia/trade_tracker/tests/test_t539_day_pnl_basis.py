@@ -125,3 +125,65 @@ def test_today_figures_on_the_9_oct_shape():
     short = fills_basis.today_figures("SELL", "CLOSED", 1000.0, 0.0, True,
                                       {"quantity": 50, "carry_price": 20.0, "prev_close": 18.0, "closed_quantity": 50})
     assert short["pnl_today"] == 900.0          # short carried at 20, marked 18 today: today's gain is 100 smaller
+
+
+# ── user decision 9 Oct ~15:05: the advisory daily budget (D-006) is on TODAY's basis too ──
+def _carried_then_sold(tracker, upstream, prev_close, sell_price, carry=100.0):
+    """Carried long 350 bought earlier at `carry`; sold today at `sell_price`. 1R 1,000 x 2 = budget 2,000."""
+    upstream.budget = {"one_r": 1000.0, "daily_limit_r": 2, "equity": 100000.0}
+    t = [NOW + timedelta(minutes=m) for m in (0, 5, 6)]
+    scenario(upstream, [kite_row(350, carry, carry, overnight=350, close=prev_close)], [])
+    run(sync(upstream, tracker, t[0]))
+    since = round((sell_price - carry) * 350, 2)
+    flat = kite_row(0, 0.0, sell_price, overnight=350, realised=0.0, pnl=since, close=prev_close)
+    scenario(upstream, [flat], [fill("SELL", 350, sell_price, t[1], "s")])
+    run(sync(upstream, tracker, t[1]))
+    run(sync(upstream, tracker, t[2]))
+    return t[2], since
+
+
+def _used(upstream):
+    return [e for e in upstream.inbox if e["event_type"] == "DAILY_BUDGET_USED"]
+
+
+def test_budget_realised_marks_the_carried_lot_from_the_previous_close_and_counts_only_todays_charges(setup):
+    tracker, upstream, _ = setup
+    at, since = _carried_then_sold(tracker, upstream, prev_close=105.0, sell_price=99.0)
+    today_gross = round((99.0 - 105.0) * 350, 2)                       # -2,100 today; -350 since entry
+    sell_only = fills_basis.charges("OPTION", "NRML", 0.0, 350 * 99.0, [350 * 99.0], tracker._costs())["total"]
+    body = tracker.positions(at, "all")
+    inputs = body["items"][0]["risk_inputs"]
+    assert inputs["realised_gross"] == today_gross and inputs["realised_gross_since_entry"] == since == -350.0
+    # the carried lot's buy order was charged in the earlier session: only today's sell order counts
+    assert inputs["charges"] == sell_only and inputs["charges_scope"] == fills_basis.CHARGES_TODAY_ONLY
+    budget = body["day"]["budget"]
+    assert budget["realised_net"] == round(today_gross - sell_only, 2)
+    assert budget["remaining"] == round(2000.0 - (sell_only - today_gross), 2)
+    assert "previous session close" in budget["realised_basis"] and "today's orders only" in budget["charges_scope"]
+    assert body["day"]["peak_realised_net"] is not None and body["day"]["realised_net_closed"] == budget["realised_net"]
+
+
+def test_daily_budget_used_fires_on_todays_basis(setup):
+    """Since entry the loss is only 350; today (from the previous close 105) it is 2,100 + charges >= 2,000."""
+    tracker, upstream, _ = setup
+    _carried_then_sold(tracker, upstream, prev_close=105.0, sell_price=99.0)
+    alerts = _used(upstream)
+    assert len(alerts) == 1 and "has used your daily budget" in alerts[0]["message"]
+
+
+def test_daily_budget_used_does_not_fire_when_today_is_a_gain(setup):
+    """Since entry a 2,450 loss (old code alerted); from the previous close 90 today is a 1,050 gain: no alert."""
+    tracker, upstream, _ = setup
+    at, since = _carried_then_sold(tracker, upstream, prev_close=90.0, sell_price=93.0)
+    assert since == -2450.0 and _used(upstream) == []
+    assert tracker.positions(at, "all")["day"]["budget"]["realised_net"] > 0
+
+
+def test_unknown_previous_close_gives_no_budget_figure_and_no_alert(setup):
+    tracker, upstream, _ = setup
+    at, since = _carried_then_sold(tracker, upstream, prev_close=None, sell_price=90.0)
+    assert since == -3500.0 and _used(upstream) == []                  # old code: since entry -3,500 alerted
+    budget = tracker.positions(at, "all")["day"]["budget"]
+    assert budget["realised_net"] is None and budget["remaining"] is None
+    assert "close_price missing" in budget["unavailable"]["used"]
+    assert not [e for e in upstream.inbox if e["event_type"] == "DAILY_BUDGET_LOW"]

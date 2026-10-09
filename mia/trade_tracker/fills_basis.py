@@ -392,6 +392,38 @@ def leg_charges(pos: dict, cfg: dict | None) -> dict:
                    exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"))
 
 
+CHARGES_TODAY_ONLY = "TODAY_ORDERS_ONLY"
+CHARGES_OPENED_TODAY = "WHOLE_LEG_OPENED_TODAY"
+CHARGES_INCL_CARRY = "INCLUDES_CARRIED_LOT_EARLIER_ORDER"
+
+
+def today_leg_charges(pos: dict, cfg: dict | None, carried: bool) -> dict:
+    """T-539 (user 9 Oct: the daily budget is on TODAY's basis): charges of a CLOSED leg paid TODAY. A leg opened
+    today: its whole charges (`leg_charges`). A carried leg: only the orders in today's fill list (the carried lot's
+    buy/sell order was placed, and charged, in an earlier session). When today's fills are not stored the whole-leg
+    charges are kept and `scope` says they include the carried lot's earlier order."""
+    if not carried:
+        return {**leg_charges(pos, cfg), "scope": CHARGES_OPENED_TODAY}
+    rows = pos.get("fill_list")
+    if pos.get("realised") is None or not isinstance(rows, list) or not rows:
+        return {**leg_charges(pos, cfg), "scope": CHARGES_INCL_CARRY,
+                "scope_reason": "today's fills are not stored for this leg: charges include the carried lot's "
+                                "earlier-session order"}
+    orders: dict[str, float] = {}
+    buy = sell = 0.0
+    for f in rows:
+        value = float(f["qty"]) * float(f["price"])
+        key = str(f.get("order_id") or f"fill:{f.get('trade_id')}")
+        orders[key] = orders.get(key, 0.0) + value
+        if f.get("side") == "BUY":
+            buy += value
+        else:
+            sell += value
+    ch = charges(pos.get("kind"), pos.get("product"), buy, sell, [round(v, 2) for v in orders.values()], cfg,
+                 "FILLS_ORDER_IDS_TODAY", exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"))
+    return {**ch, "scope": CHARGES_TODAY_ONLY}
+
+
 def day_summary(items: list[dict], day: str, entries_limit: int | None = None) -> dict:
     """The one set of day numbers, computed from per-leg records (each carries status, realised, unrealised,
     carried, costs). trades = completed legs; entries_today = legs opened today (carried excluded) and is

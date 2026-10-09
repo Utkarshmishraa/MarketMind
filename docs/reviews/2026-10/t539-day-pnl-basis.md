@@ -66,12 +66,33 @@ The Tracker's day block is "today", so it must use the second basis. Both figure
       `pnl_day_reason`.
   - A carried leg closed before this change gets its `carry_day` from the matching fills leg on the next sync.
 
+## Daily budget on today's basis (user decision, 9 Oct ~15:05)
+
+The budget is still advisory (D-006) and never a gate.
+
+- **`risk_inputs`.** The per-leg `risk_inputs` in the Tracker positions view are now on TODAY's basis. They feed both the
+  Tracker's `day.budget` and the Orchestrator's `/risk-day`:
+  - `realised_gross` = today's realised. A carried quantity counts from the previous close.
+  - `avg_entry` of an open carried leg prices its still-open carried lots at the previous close.
+  - `charges` of a closed carried leg = only the orders in today's fill list (`fills_basis.today_leg_charges`).
+  - If today's fills are not stored, the charges are kept whole-leg and `charges_scope` says they include the carried
+    lot's earlier order.
+  - New fields: `realised_gross_since_entry`, `realised_basis`, `realised_reason`, `charges_scope`.
+- **Day block.** The `costs` and `closed_net` of the day block use the same today-only charges. So do `peak_realised_net`
+  and `given_back_from_peak`.
+- **Unknown previous close.** `realised_net`, `used` and `remaining` are null. `unavailable.used` names the leg and the
+  reason, and neither DAILY_BUDGET_USED nor DAILY_BUDGET_LOW fires.
+- **Unchanged.** `risk_now` (the position's own risk and R) and the stop-loss alert text stay since entry.
+
 ## Not changed / follow-ups (new tickets, not done here)
 
-- **Risk-day budget.** It still uses since-entry realised (`orchestrator.daily_budget` via `_risk_inputs`). Should it
-  follow the day basis? This is a decision for the user and the lead.
-- **Charges on a carried leg.** These still include the carried quantity's earlier-session buy order (stamp duty and
-  the other buy-side charges were paid on 8 Oct).
+- **Review card charges.** The desk review card (`orchestrator/dashboard/desk-review.js`) shows net = the leg's
+  since-entry `realised` − `risk_inputs.charges`.
+  - For a carried closed leg, `charges` is now today's orders only, so that card understates the charges by the carried
+    lot's earlier buy charges.
+  - Fix needed in the UI: use the closed-trades `net_pnl`, or a since-entry charges field. Needs a UI ticket.
+- **Orchestrator reason text.** `daily_budget.compute` words a null `realised_gross` as "(no fills)". On `/risk-day`, an
+  unknown previous close is therefore labelled "no fills". The Tracker's own `day.budget` names the real reason.
 - **Kite `close_price` after 15:30.** Not verified yet: does it roll to the same day's close in the evening? The Tracker
   keeps the first value it read in the session. Check on the live machine after deploy.
 - **Repaired records.** Records rebuilt by the T-407 audited repair (`carry_repair.py`) have no `carry_day`. Their

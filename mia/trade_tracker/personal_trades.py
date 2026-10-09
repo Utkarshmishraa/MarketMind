@@ -1231,28 +1231,60 @@ class PersonalTracker(LivePriceMixin):
     def _costs(self):
         return self._costs_cfg()
 
-    def _risk_inputs(self, pos: dict, costs_cfg) -> dict:
-        """The per-leg inputs of the daily budget (orchestrator/daily_budget.py, review M1)."""
+    def _risk_inputs(self, pos: dict, costs_cfg, day_basis: bool = False, today: str | None = None) -> dict:
+        """The per-leg inputs of the daily budget (orchestrator/daily_budget.py, review M1).
+        T-539 (user 9 Oct): `day_basis` = TODAY's basis, as the day totals: a carried quantity counts from the previous
+        session close (realised, and the open leg's average entry to the stop), and a carried leg's charges are only
+        today's orders. Unknown previous close -> realised_gross / avg_entry None with `realised_reason` (the budget
+        is then UNAVAILABLE and never alerts). Without `day_basis` (stop-loss text, risk_now): since entry."""
         name = pos.get("display_name") or pos.get("tradingsymbol")
+        realised = _num(pos.get("realised"))
+        extra: dict = {}
+        if day_basis:
+            carried = self._carried_on(pos, today) if today else bool(pos.get("carried"))
+            tf = self._today(pos, today)
+            extra = {"realised_gross_since_entry": realised, "realised_basis": tf["pnl_today_basis"],
+                     # only a TODAY-basis gap (close / carry price); no fills keeps the budget's own "no fills" reason
+                     "realised_reason": tf["pnl_today_reason"]
+                     if tf["realised_today"] is None and realised is not None else None}
+            realised = tf["realised_today"]
         if pos.get("status") == "CLOSED":
-            ch = fills_basis.leg_charges(pos, costs_cfg)
+            ch = fills_basis.today_leg_charges(pos, costs_cfg, carried) if day_basis \
+                else fills_basis.leg_charges(pos, costs_cfg)
+            if day_basis:
+                extra.update(charges_scope=ch.get("scope"), charges_scope_reason=ch.get("scope_reason"))
             return {"status": "CLOSED", "name": name, "side": pos.get("side"), "kind": pos.get("kind"),
-                    "realised_gross": _num(pos.get("realised")), "charges": ch.get("total"),
+                    "realised_gross": realised, "charges": ch.get("total"),
                     # additive (8 Oct): where the charges figure comes from, for the Review card's label
                     "charges_basis": ch.get("orders_basis"), "charges_reason": ch.get("reason"),
                     "charges_source": "MIA estimate: config/costs.yaml rates (zerodha.com/charges) on the leg's "
-                                      "order values; not the broker contract note"}
+                                      "order values; not the broker contract note", **extra}
         stop, source = stop_for_risk(pos)
         paid = fills_basis.open_leg_charges(pos.get("kind"), pos.get("product"), pos.get("side"),
                                             _num(pos.get("entry_value_today")), pos.get("entry_order_values"),
                                             _num(pos.get("exit_value")), pos.get("exit_order_values"), costs_cfg,
                                             exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"))
+        open_qty = abs(pos.get("quantity") or 0) or None
+        avg = _num(pos.get("avg_price"))
+        if day_basis and carried:
+            avg = self._open_avg_today(pos, avg, open_qty)
         return {"status": "OPEN", "name": name, "side": pos.get("side"), "kind": pos.get("kind"),
                 "exchange": pos.get("exchange"), "tradingsymbol": pos.get("tradingsymbol"),
-                "product": pos.get("product"), "realised_gross": _num(pos.get("realised")),
+                "product": pos.get("product"), "realised_gross": realised,
                 "entry_charges": paid["entry"], "partial_exit_charges": paid["partial_exit"],
-                "avg_entry": _num(pos.get("avg_price")), "open_quantity": abs(pos.get("quantity") or 0) or None,
-                "current_stop": stop, "stop_source": source}
+                "avg_entry": avg, "open_quantity": open_qty,
+                "current_stop": stop, "stop_source": source, **extra}
+
+    @staticmethod
+    def _open_avg_today(pos: dict, avg: float | None, open_qty: int | None) -> float | None:
+        """T-539: average of the open lots with the carried lots still open priced at the previous close instead of the
+        carry price (FIFO: the carried lot is the oldest). None when the close or carry price is unknown."""
+        cd = pos.get("carry_day") or {}
+        price, close = _num(cd.get("carry_price")), _num(cd.get("prev_close"))
+        if avg is None or not open_qty or price is None or close is None:
+            return None
+        carry_open = max(0, int(cd.get("quantity") or 0) - int(cd.get("closed_quantity") or 0))
+        return round(avg - min(carry_open, open_qty) * (price - close) / open_qty, 4)
 
     def _loss_text(self, pos: dict, stop: float | None) -> str:
         """' Loss if the stop fills now: Rs x (y R).' from the average entry with all charges (review M1); '' when unknown."""
@@ -1267,15 +1299,29 @@ class PersonalTracker(LivePriceMixin):
         word = "Loss" if loss >= 0 else "Result"
         return f" {word} if the stop fills now: {_fmt_rupees(abs(loss), signed=False)}{r} net of charges and slippage."
 
-    def _day_budget(self, records: list[dict]) -> dict:
+    def _day_budget(self, records: list[dict], today: str | None = None) -> dict:
+        """The advisory daily budget (D-006, never a gate) on TODAY's basis (T-539, user 9 Oct): a carried quantity
+        counts from the previous session close and a carried leg's charges are today's orders only. An unknown
+        previous close leaves realised_net / used / remaining None with the reason (no alert can fire)."""
         from orchestrator import daily_budget
         costs_cfg = self._costs()
         budget = self.state.get("budget") or {}
-        legs = [self._risk_inputs(r, costs_cfg) for r in records]
+        legs = [self._risk_inputs(r, costs_cfg, day_basis=True, today=today) for r in records]
         out = daily_budget.compute(budget.get("one_r"), budget.get("daily_limit_r"), legs, costs_cfg,
                                    None, budget.get("equity"))
         if not budget:
             out["unavailable"]["daily_budget"] = self.state.get("budget_reason") or "risk budget not read yet"
+        day_reasons = [f"{leg.get('name')}: {leg['realised_reason']}" for leg in legs if leg.get("realised_reason")]
+        if day_reasons and out["unavailable"].get("used"):
+            out["unavailable"]["used"] = "today's P&L unknown on " + "; ".join(day_reasons[:3])
+        scopes = {leg.get("charges_scope") for leg in legs if leg.get("charges_scope")}
+        out["realised_basis"] = ("TODAY: legs opened today since entry; a carried quantity from the previous session "
+                                 "close (Kite close_price), net of charges")
+        out["charges_scope"] = (
+            "today's orders only (a carried lot's earlier-session order is not counted)"
+            if fills_basis.CHARGES_INCL_CARRY not in scopes else
+            "today's orders, except a carried leg without stored fills: its charges include the carried lot's "
+            "earlier-session order")
         return out
 
     def _daily_budget_check(self, now: datetime, today: str) -> None:
@@ -1287,7 +1333,7 @@ class PersonalTracker(LivePriceMixin):
             return
         with self.repo.connect() as conn:
             records = self._records_today(conn, today)
-        day = self._day_budget(records)
+        day = self._day_budget(records, today)
         budget, one_r = day.get("daily_budget"), _num(day.get("one_r"))
         if budget is None or one_r is None:
             return
@@ -1577,7 +1623,9 @@ class PersonalTracker(LivePriceMixin):
         costs_cfg = self._costs_cfg()
         items, since_entry = [], []
         for r in records:
-            ch = fills_basis.leg_charges(r, costs_cfg) if r.get("status") == "CLOSED" else None
+            # T-539: the day block is TODAY's: a carried leg's charges are today's orders only
+            ch = (fills_basis.today_leg_charges(r, costs_cfg, self._carried_on(r, today))
+                  if r.get("status") == "CLOSED" else None)
             # a leg carried into today is not an entry of today (T-405), whatever its own session recorded
             # T-539: day figures are TODAY's (carried quantity marked from the previous close, Kite's day view)
             tf = self._today(r, today)
@@ -1591,7 +1639,7 @@ class PersonalTracker(LivePriceMixin):
         out.update(pnl_day_basis="TODAY: legs opened today since entry; carried quantity from the previous session "
                                  "close (Kite close_price), as Kite's day / M2M view",
                    pnl_day_reason="; ".join(reasons) or None)
-        out["budget"] = self._day_budget(records)
+        out["budget"] = self._day_budget(records, today)
         losses = [_parse(r.get("closed_at")) for r in records if r.get("status") == "CLOSED"
                   and _num(r.get("realised")) is not None and r["realised"] < 0 and r.get("closed_at")]
         last = max(losses) if losses else None
@@ -1732,8 +1780,10 @@ class PersonalTracker(LivePriceMixin):
             if broken and view["verdict"]["reason"] == "WITHIN_RULES":
                 view["verdict"]["reason"] = "RULES_BROKEN_ADVISORY"
         costs_cfg = self._costs()
-        view["risk_inputs"] = self._risk_inputs(pos, costs_cfg)
-        view["risk_now"] = self._risk_now(pos, view["risk_inputs"], costs_cfg) if is_open else None
+        # T-539: risk_inputs feed the daily budget (Tracker day block and Orchestrator /risk-day): TODAY's basis.
+        # risk_now (the position's own risk and R) stays on the since-entry basis.
+        view["risk_inputs"] = self._risk_inputs(pos, costs_cfg, day_basis=True)
+        view["risk_now"] = self._risk_now(pos, self._risk_inputs(pos, costs_cfg), costs_cfg) if is_open else None
         view["time_facts"] = self._time_facts(pos, datetime.now(timezone.utc)) if is_open else None
         view.update(self._fills_view(pos))
         view.update(self._pnl_bases(pos))
