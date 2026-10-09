@@ -1,4 +1,16 @@
-# Current state — 9 Oct 2026, ~03:25 IST (update this file at the end of every working session)
+# Current state — 9 Oct 2026, ~06:40 IST (update this file at the end of every working session)
+
+## HAND-OFF 9 Oct 2026 ~06:40 IST (supersedes the 03:25 block below)
+
+- **Live = e0bd300** (full gate passed, deployed 06:37). Demo check: only FAIL is the Kite login (user, after 06:00).
+- **Being promoted ~06:40:** develop with T-418, T-428, T-449, T-480, T-417, T-461, T-471, T-438, T-465 (all reviewed).
+  If that gate fails, main stays e0bd300; do not deploy inside 08:15-15:45 except through the hotfix lane.
+- **Outage 04:05-05:11 (T-507):** WSL powered off after Repair because the owner's logon keep-alive task
+  `MarketInteliAssist-WSL` is missing. A keep-alive was started at 05:19 (WMI). The user runs `Move-MarketMind-Owner.cmd`
+  as administrator after 15:45. If pages stop answering: double-click `Launch-MarketMind.cmd`.
+- Deferred on purpose: T-442 (AIAD reads GET /decision), T-463 (Kite holdings field semantics to verify), T-426 (with T-370).
+- Board: 0 IN PROGRESS; many IN REVIEW (Claude reviews / user accepts). Codex tickets left: see docs/BOARD.md.
+
 
 ## HAND-OFF 9 Oct 2026 ~03:25 IST (supersedes the 01:20 block below)
 
