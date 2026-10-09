@@ -155,8 +155,9 @@ def test_user_stop_only_while_open_and_used_for_r(tracker):
     with pytest.raises(ValueError):
         tracker.set_plan("o", 90.0)               # closed: never after the outcome is known
     row = tracker.closed_trades(date(2026, 10, 6), date(2026, 10, 6))["items"][0]
-    # R = (exit avg 102.5 - anchor 100) / (100 - 90) = 0.25
-    assert row["stop_source"] == "USER_AT_ENTRY" and row["r_multiple"] == 0.25 and row["outcome"] == "NEITHER"
+    # T-512: R from the leg's AVERAGE entry (75 @ 100 + 75 @ 101 = 100.5), not the first fill (anchor 100):
+    # (exit avg 102.5 - 100.5) / (100.5 - 90) = 0.1905 -> 0.19
+    assert row["stop_source"] == "USER_AT_ENTRY" and row["r_multiple"] == 0.19 and row["outcome"] == "NEITHER"
 
 
 def test_r_uses_the_user_stop_recorded_first_and_a_move_is_an_event(tracker):
@@ -175,8 +176,9 @@ def test_r_uses_the_user_stop_recorded_first_and_a_move_is_an_event(tracker):
     closed = _closed_pos("m", user_plan=moved, anchor_entry=100.0)
     _store(tracker, closed)
     row = tracker.closed_trades(date(2026, 10, 6), date(2026, 10, 6))["items"][0]
-    # R = (exit avg 102.5 - 100) / (100 - 90) = 0.25 from the FIRST stop (the latest, 95, would give 0.5)
-    assert row["stop"] == 90.0 and row["r_multiple"] == 0.25 and row["user_stop_moves"][0]["to"] == 95.0
+    # R = (exit avg 102.5 - average entry 100.5) / (100.5 - 90) = 0.19 from the FIRST stop (the latest, 95, would
+    # give 0.36); T-512: the average entry, not the first fill
+    assert row["stop"] == 90.0 and row["r_multiple"] == 0.19 and row["user_stop_moves"][0]["to"] == 95.0
     assert "not 1R" in row["r_basis"]
 
 

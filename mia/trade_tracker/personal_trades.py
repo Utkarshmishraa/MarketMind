@@ -1683,7 +1683,12 @@ class PersonalTracker(LivePriceMixin):
         from orchestrator import daily_budget
         at = daily_budget.leg_at_stop(inputs, costs_cfg)
         one_r = self._one_r()
-        entry, ltp = _num(pos.get("anchor_entry")), _num(pos.get("ltp"))
+        # T-512 (re-review D-01): trade R is measured from the AVERAGE entry of the quantity held (the same FIFO
+        # average the P&L uses), against the stop recorded at entry (T-391 MF2). The first lot's price (anchor_entry)
+        # overstated R after lots were added and could give R the opposite sign to the rupee result.
+        entry, ltp = _num(pos.get("avg_price")), _num(pos.get("ltp"))
+        if entry is None:
+            entry = _num(pos.get("anchor_entry"))
         initial = _num(((pos.get("levels_at_entry") or {}).get("stop")))
         if initial is None:
             initial = _num((pos.get("user_plan") or {}).get("initial_stop") or (pos.get("user_plan") or {}).get("stop"))
@@ -1695,7 +1700,7 @@ class PersonalTracker(LivePriceMixin):
                 "entry_charges": at["entry_charges"],
                 "r_multiple_now": (round(side * (ltp - entry) / abs(entry - initial), 2)
                                    if None not in (ltp, entry, initial) and entry != initial else None),
-                "r_multiple_basis": "the trade's own risk from the stop recorded at entry",
+                "r_multiple_basis": "the trade's own risk: average entry of the quantity held to the stop recorded at entry",
                 "reason": at["reason"] if risk is None else None,
                 "text": ("UNKNOWN: no stop set" if inputs.get("current_stop") is None else None)}
 
@@ -1812,7 +1817,9 @@ class PersonalTracker(LivePriceMixin):
             initial_user = _num(user_plan.get("stop"))
         if stop is None and initial_user is not None:   # the user's own stop as FIRST recorded (trader review, T-400)
             stop, stop_source = initial_user, "USER_AT_ENTRY"
-        anchor = pos.get("anchor_entry") or entry
+        # T-512 (re-review D-01): the leg's own average entry (FIFO entry average of the leg), never the first lot's
+        # price, so the sign of R always matches the rupee result.
+        anchor = _num(entry) if _num(entry) is not None else _num(pos.get("anchor_entry"))
         r_multiple = (round(sign * (exit_ - anchor) / abs(anchor - stop), 2)
                       if None not in (anchor, exit_, stop) and anchor != stop else None)
         trade_risk = (abs(anchor - stop) * quantity) if None not in (anchor, stop, quantity) and anchor != stop else None
@@ -1851,7 +1858,7 @@ class PersonalTracker(LivePriceMixin):
                 "quantity": quantity, "lot_size": lot, "gross_pnl": gross, "costs": costs, "net_pnl": net,
                 "net_pnl_reason": net_reason, "pnl_basis": pos.get("pnl_basis"),
                 "r_multiple": r_multiple, "r_gross": r_multiple, "r_net": r_net,
-                "r_basis": "R-multiple of the trade's own risk |entry - stop recorded at entry| (not 1R)",
+                "r_basis": "R-multiple of the trade's own risk |average entry - stop recorded at entry| (not 1R)",
                 "exit_slip": slip, "user_stop_moves": (user_plan.get("moves") or []) if user_plan else [],
                 "hold_minutes": round((closed - opened).total_seconds() / 60, 1) if opened and closed else None,
                 "outcome": outcome, "no_stop_reason": no_stop_reason, "stop": stop, "stop_source": stop_source,
