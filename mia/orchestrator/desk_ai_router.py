@@ -118,7 +118,7 @@ def _slim_idea(i: dict[str, Any]) -> dict[str, Any]:
 def build_router(repo, live_store, tracker_url: str | None = None, *,
                  answer_fn: Callable[..., Awaitable[dict]] | None = None,
                  explain_fn: Callable[[dict], Awaitable[dict]] | None = None,
-                 personal_fn: Callable[[], Awaitable[dict]] | None = None,
+                 personal_fn: Callable[[str | None], Awaitable[dict]] | None = None,
                  replay_store_fn: Callable[[], Any] | None = None,
                  clock: Callable[[], float] = time.monotonic) -> APIRouter:
     router = APIRouter()
@@ -275,9 +275,13 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
             lock.release()
         return finish(out.get("answer", ""), out, {"question": body.question, "focus": bool(focus)})
 
-    async def _personal() -> dict:
+    async def _personal(day: str | None = None) -> dict:
         if personal_fn is not None:
-            return await personal_fn()
+            return await personal_fn(day)
+        if day and day != _today_ist():
+            from orchestrator.personal_summary_router import fetch_past_day, summarise_past_day
+            raw, reason = await fetch_past_day(tracker_url, day)
+            return summarise_past_day(raw, day) if raw is not None else {"available": False, "date": day, "reason": reason}
         try:
             from orchestrator.personal_closed_router import fetch_tracker
             from orchestrator.personal_summary_router import _risk_block, summarise
@@ -289,9 +293,9 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         block, risk_reason = await _risk_block(raw)
         return summarise(raw, block, risk_reason)
 
-    async def personal_safe() -> dict:
+    async def personal_safe(day: str | None = None) -> dict:
         try:
-            return await _personal()
+            return await _personal(day)
         except Exception as exc:   # noqa: BLE001 - the answer still runs; the gap is stated in the evidence
             return {"available": False, "reason": f"Trade Tracker read failed ({type(exc).__name__})"}
 
@@ -311,9 +315,9 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         for i in ideas:
             status_counts[str(i.get("status"))] = status_counts.get(str(i.get("status")), 0) + 1
         try:
-            personal = await _personal()
+            personal = await _personal(day)
         except Exception as exc:   # noqa: BLE001 - the debrief still runs; the gap is stated in the evidence
-            personal = {"available": False, "reason": f"Trade Tracker read failed ({type(exc).__name__})"}
+            personal = {"available": False, "date": day, "reason": f"Trade Tracker read failed ({type(exc).__name__})"}
         evidence = fit({"note": "One session of MIA (SHADOW: MIA's ideas are not traded by the system) plus the "
                                 "user's own trades from the Trade Tracker (advisory, read-only).",
                         "session": day, "ideas_by_status": status_counts, "ideas": [_slim_idea(i) for i in ideas[:15]],

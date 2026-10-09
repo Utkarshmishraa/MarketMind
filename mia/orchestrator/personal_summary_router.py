@@ -104,6 +104,46 @@ def summarise(body: Any, risk: dict | None, risk_reason: str | None = None) -> d
     return out
 
 
+async def fetch_past_day(tracker_url: str | None, day: str) -> tuple[dict | None, str | None]:
+    """Read that session's closed trades; today's positions endpoint is deliberately not reused for a past date."""
+    from orchestrator.personal_closed_router import _loopback
+    if not tracker_url:
+        return None, "Trade Tracker URL not configured"
+    if not _loopback(tracker_url):
+        return None, "Trade Tracker URL is not a loopback address"
+    try:
+        import httpx
+        async with httpx.AsyncClient(timeout=5) as client:
+            response = await client.get(f"{tracker_url.rstrip('/')}/api/tracker/personal/trades",
+                                        params={"from": day, "to": day})
+        response.raise_for_status()
+        return response.json(), None
+    except Exception as exc:  # noqa: BLE001 - unknown historical data is stated, never substituted with today's
+        return None, f"Trade Tracker historical read failed ({type(exc).__name__})"
+
+
+def summarise_past_day(body: Any, day: str) -> dict:
+    """Compact historical closed-trade summary from the Tracker's date-filtered fills endpoint."""
+    if not isinstance(body, dict) or not isinstance(body.get("items"), list):
+        return {"available": False, "date": day, "reason": "unexpected Trade Tracker historical response"}
+    items = [item for item in body["items"] if isinstance(item, dict)]
+    gross = [_num(item.get("gross_pnl")) for item in items]
+    net = [_num(item.get("net_pnl")) for item in items]
+    known_net = [value for value in net if value is not None]
+    return {"available": True, "date": day, "source": "Trade Tracker date-filtered closed trades (fills basis)",
+            "day_totals": {"completed_trades": len(items), "wins": sum(value > 0 for value in known_net),
+                           "losses": sum(value < 0 for value in known_net),
+                           "unknown_net": sum(value is None for value in net),
+                           "closed_realised_gross": round(sum(gross), 2) if all(v is not None for v in gross) else None,
+                           "closed_realised_net": round(sum(net), 2) if all(v is not None for v in net) else None},
+            "closed_legs_latest": [{"name": _text(item.get("name") or item.get("tradingsymbol"), 60),
+                                    "kind": item.get("kind"), "position": _position(item.get("side")),
+                                    "closed_at": item.get("exit_at"), "realised_gross": _num(item.get("gross_pnl")),
+                                    "realised_net": _num(item.get("net_pnl")), "r_multiple": _num(item.get("r_multiple"))}
+                                   for item in items[-CLOSED_SAMPLE_MAX:]],
+            "note": "Historical closed trades only; open legs and current risk-day budget are not included."}
+
+
 async def _risk_block(body: Any) -> tuple[dict | None, str | None]:
     """Today's 1R and daily budget, computed exactly like GET /api/orchestrator/risk-day."""
     try:

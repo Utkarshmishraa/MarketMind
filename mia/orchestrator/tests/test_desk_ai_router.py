@@ -52,7 +52,7 @@ def client(answer_text="Why it fired: SIMULATED breakout at 100.", fail=None, ca
         return {"analysis": {"summary": "SIMULATED: CE setup armed.", "risk_flags": ["spread wide"], "missing_information": []},
                 "provider": {"label": "qwen via AIAD (local model)"}, "data_quality": {"label": "LIVE_FRESH"}}
 
-    async def personal_fn():
+    async def personal_fn(day=None):
         return personal or {"available": True, "closed_count": 2}
 
     app = FastAPI()
@@ -123,6 +123,27 @@ def test_debrief_includes_personal_trades_and_safe_side_words():
     assert evidence["ideas_by_status"] == {"ACTIVE": 1}
 
 
+def test_past_date_debrief_reads_the_trackers_matching_date():
+    dates = []
+
+    async def historical_personal(day=None):
+        dates.append(day)
+        return {"available": True, "date": day, "day_totals": {"completed_trades": 1}}
+
+    calls = []
+
+    async def answer_fn(question, evidence, purpose):
+        calls.append(evidence)
+        return {"answer": "Session: one idea. Your trades: one closed trade.", "provider": {"label": "x"}}
+
+    app = FastAPI()
+    app.include_router(desk_ai_router.build_router(Repo(), Store(), answer_fn=answer_fn, personal_fn=historical_personal))
+    response = TestClient(app).get("/api/orchestrator/desk/ai/debrief?date=2026-10-08").json()
+
+    assert response["available"] and dates == ["2026-10-08"]
+    assert calls[0]["your_trades"]["date"] == "2026-10-08"
+
+
 def test_no_order_or_decision_write_paths():
     src = desk_ai_router.__file__
     text = open(src, encoding="utf-8").read()
@@ -168,7 +189,7 @@ def test_ask_and_explain_carry_the_users_own_trades_from_the_tracker_summary():
 
 
 def test_a_failed_tracker_read_is_stated_not_hidden():
-    async def broken():
+    async def broken(day=None):
         raise RuntimeError("down")
     calls = []
 

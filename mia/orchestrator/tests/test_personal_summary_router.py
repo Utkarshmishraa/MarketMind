@@ -8,7 +8,7 @@ import json
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from orchestrator.personal_summary_router import build_router, summarise
+from orchestrator.personal_summary_router import build_router, summarise, summarise_past_day
 
 BODY = {"as_of": "2026-10-08T06:00:00+00:00",
         "day": {"date": "2026-10-08", "trades": 2, "open_legs": 1, "entries_today": 3, "entries_limit": 10, "wins": 1,
@@ -48,6 +48,21 @@ def test_summary_has_counts_money_open_legs_rules_exit_sources_and_the_advisory_
     text = json.dumps(s)
     for leaked in ("SIM-never-passed-on", "api_key", "order_id", "trade_id", "SIM-ORDER-1", "instrument_token", "HOLD"):
         assert leaked not in text
+
+
+def test_past_day_summary_uses_date_filtered_closed_trade_figures():
+    day = "2026-10-07"
+    past = summarise_past_day({"from": day, "to": day, "items": [
+        {"id": "hidden", "name": "SIM NIFTY CE", "kind": "OPTION", "side": "BUY", "exit_at": f"{day}T10:00:00+05:30",
+         "gross_pnl": 150.0, "net_pnl": 120.0, "r_multiple": 0.5},
+        {"id": "hidden-2", "name": "SIM NIFTY PE", "kind": "OPTION", "side": "BUY", "exit_at": f"{day}T11:00:00+05:30",
+         "gross_pnl": -50.0, "net_pnl": -80.0, "r_multiple": -0.2}]}, day)
+
+    assert past["date"] == day and past["day_totals"] == {
+        "completed_trades": 2, "wins": 1, "losses": 1, "unknown_net": 0,
+        "closed_realised_gross": 100.0, "closed_realised_net": 40.0}
+    text = json.dumps(past)
+    assert "hidden" not in text and "SIM NIFTY" in text and "current risk-day budget" in past["note"]
 
 
 def _client(body, reason=None, risk=(RISK, None)):
