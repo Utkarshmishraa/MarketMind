@@ -380,3 +380,18 @@ test('T-541 label basis: "net" only from the Tracker day block (closed_net, rows
   assert.equal(mine({closed_gross: -2000, closed_net: -2200, costs: 200}).rows.find(r => r.kind === 'closedGroup').name, 'Closed today (2) · gross −₹940');
   assert.equal(mine({closed_gross: -940}).rows.find(r => r.kind === 'closedGroup').name, 'Closed today (2) · gross −₹940');
 });
+
+// ── T-540 (T-538 D-A, user 9 Oct): the desk says why there is no index idea today ───────────────────────────────────
+test('T-540 an inside day renders the "No index idea today" line with both levels; a breakout, an idea or unknown renders nothing', () => {
+  const inside = {state: 'INSIDE', text: "No index idea today: NIFTY inside yesterday's range (high 22,531 vs trigger 22,599; low 22,302 vs 22,187)",
+    trigger_high: 22599.05, trigger_low: 22187.05, session_high: 22531.3, session_low: 22302, prev_session: '2026-10-08', as_of: '2026-10-09T12:15:00+05:30', rule: 'staged previous-day breakout'};
+  const wl = {available: true, shown: true, title: 'Watchlist', rows: [], window: {earliest: '09:45', latest_watch: '14:30', idea_expiry: '15:00'}};
+  const v = dw.view({index_why_none: inside, watchlist: wl});
+  assert.equal(v.watch.indexNone.text, inside.text);
+  assert.match(v.watch.indexNone.text, /high 22,531 vs trigger 22,599; low 22,302 vs 22,187/);
+  assert.match(v.watch.indexNone.title, /to 12:15 IST/);
+  for (const state of ['BROKEN', 'IDEA', 'UNAVAILABLE']) assert.equal(dw.view({index_why_none: {...inside, state, text: state === 'BROKEN' ? null : inside.text}, watchlist: wl}).watch.indexNone, null, state);
+  assert.equal(dw.view({watchlist: wl}).watch.indexNone, null, 'an older payload without the field renders nothing');
+  const src = fs.readFileSync(path.join(dashboard, 'desk-watch.js'), 'utf8');
+  assert.match(src, /if \(w\.indexNone\) \{ const n = el\('p', 'dw-indexnone', w\.indexNone\.text\)/);
+});

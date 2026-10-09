@@ -373,3 +373,99 @@ def test_route_answers_unavailable_without_data_and_names_no_contract():
     assert body["bias"]["state"] == dw.UNAVAILABLE
     assert body["rule_contract"]["available"] is False
     assert "watchlist" in body
+
+
+# ── T-540: why there is no index idea today (the staged rule's own previous-day levels) ──────────────────────────────
+
+def _prev(high=22599.05, low=22187.05):
+    from types import SimpleNamespace
+    return SimpleNamespace(high=high, low=low, session=date(2026, 10, 8))
+
+
+def _bars(*hlc, start=datetime(2026, 10, 9, 9, 15, tzinfo=IST)):
+    from orchestrator.ideas.series import Bar
+    return [Bar(start + timedelta(minutes=i), c, h, l, c, 0.0) for i, (h, l, c) in enumerate(hlc)]
+
+
+NOW_1215 = datetime(2026, 10, 9, 12, 15, tzinfo=IST)
+
+
+def test_t540_inside_day_names_both_levels():
+    # 9 Oct (T-538): session 22,302-22,531 against PDH 22,599.05 / PDL 22,187.05 -> inside day
+    out = dw.index_why_none(_prev(), _bars((22400, 22302, 22350), (22531.3, 22450, 22500)), NOW_1215)
+    assert out["state"] == "INSIDE"
+    assert out["text"] == ("No index idea today: NIFTY inside yesterday's range "
+                           "(high 22,531 vs trigger 22,599; low 22,302 vs 22,187)")
+    assert out["trigger_high"] == 22599.05 and out["trigger_low"] == 22187.05
+
+
+def test_t540_breakout_day_or_existing_index_idea_renders_nothing():
+    broke = dw.index_why_none(_prev(), _bars((22500, 22400, 22450), (22660, 22580, 22640)), NOW_1215)
+    assert broke["state"] == "BROKEN" and broke["text"] is None
+    down = dw.index_why_none(_prev(), _bars((22300, 22150, 22160)), NOW_1215)
+    assert down["state"] == "BROKEN" and down["text"] is None
+    idea = dw.index_why_none(_prev(), _bars((22400, 22302, 22350)), NOW_1215, index_ideas=1)
+    assert idea["state"] == "IDEA" and idea["text"] is None
+
+
+def test_t540_wick_beyond_without_a_close_says_so_and_unknowns_say_nothing():
+    wick = dw.index_why_none(_prev(), _bars((22620, 22400, 22550)), NOW_1215)
+    assert wick["state"] == "NO_CLOSE_BEYOND"
+    assert wick["text"].startswith("No index idea today: NIFTY no 1-minute close beyond yesterday's range (high 22,620")
+    assert dw.index_why_none(None, _bars((22400, 22302, 22350)), NOW_1215)["text"] is None
+    assert dw.index_why_none(_prev(), [], NOW_1215)["state"] == dw.UNAVAILABLE
+    # a forming bar (opened at 12:15, not closed at 12:15) is not read
+    forming = _bars((22700, 22500, 22650), start=datetime(2026, 10, 9, 12, 15, tzinfo=IST))
+    assert dw.index_why_none(_prev(), forming, NOW_1215)["state"] == dw.UNAVAILABLE
+
+
+def test_t540_route_adds_index_why_none_from_the_rule_levels():
+    from orchestrator.desk_watch_router import build_router
+
+    class Repo:
+        def latest_decision(self):
+            return None
+
+    class Insight:
+        async def get(self, symbol):
+            return {"available": False, "reason": "INSIGHT_UNREACHABLE"}
+
+    class Settings:
+        freshness_seconds = 60
+
+    class Inbox:
+        def get(self, key):
+            return None
+
+    class Store:
+        inbox = Inbox()
+
+        def __init__(self, ideas):
+            self._ideas = ideas
+
+        def ideas(self, *a):
+            return self._ideas
+
+    class Cache:
+        def bars(self, token, interval, start):
+            assert token == dw.NIFTY_TOKEN and interval == "1m"
+            now = datetime.now(timezone.utc)
+            return _bars((22400, 22302, 22350), start=now - timedelta(minutes=5))
+
+    class Service:
+        cache = Cache()
+        watch_market = None
+
+        def _prev_context(self, symbol, today):
+            assert symbol == "NIFTY 50"
+            return _prev()
+
+    def body(ideas):
+        app = FastAPI()
+        app.include_router(build_router(Repo(), Store(ideas), Settings(), Service(), Insight()))
+        return TestClient(app).get("/api/orchestrator/desk/watch").json()["index_why_none"]
+
+    inside = body([])
+    assert inside["state"] == "INSIDE" and "high 22,400 vs trigger 22,599; low 22,302 vs 22,187" in inside["text"]
+    assert body([{"symbol": "NIFTY", "status": "WATCH"}])["text"] is None
+    assert body([{"symbol": "NIFTY", "status": "WITHDRAWN"}])["state"] == "INSIDE"

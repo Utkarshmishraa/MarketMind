@@ -590,3 +590,55 @@ def watch_rows(ideas: Iterable[dict], prices: dict[str, dict], now: datetime, st
     rows.sort(key=lambda r: (r["window"]["state"] == "CLOSED", abs(r["distance"]["pct"])
                              if r["distance"]["pct"] is not None else 99.0))
     return rows[:max_rows]
+
+
+# ── T-540 (T-538 decision D-A, user 9 Oct): why there is no index idea today ─────────────────────────────────────────
+NIFTY_TOKEN = 256265
+INDEX_RULE = ("staged previous-day breakout (config/ideas.yaml staged): a NIFTY idea needs a 1-minute close beyond the "
+              "previous-day high (calls) or low (puts), held watch_hold_minutes, between earliest and latest_watch")
+
+
+def _pair(a: float, b: float) -> tuple[str, str]:
+    """Whole points like the T-538 report; two decimals only when whole points would read as equal."""
+    whole = (f"{a:,.0f}", f"{b:,.0f}")
+    return whole if whole[0] != whole[1] else (f"{a:,.2f}", f"{b:,.2f}")
+
+
+def index_why_none(prev: Any, bars: Iterable[Any] | None, now: datetime, gap_level: str = "prev_day",
+                   index_ideas: int = 0) -> dict:
+    """The staged rule's own NIFTY levels against today's closed 1-minute bars (read-only, never a signal).
+
+    ``prev`` is the rule's previous-day context (IdeasService._prev_context: .high / .low / .session); ``bars`` today's
+    NIFTY 1-minute bars (bar open times). The trigger levels follow ideas/staged.find_watch: the previous-day high / low,
+    or the opening-range extreme on a gap when gap_level is 'opening_range'. ``text`` is set only when no 1-minute close
+    went beyond either trigger and no NIFTY idea exists today; a breakout day or an existing idea gives text None."""
+    base: dict[str, Any] = {"symbol": "NIFTY", "information_only": True, "rule": INDEX_RULE, "text": None}
+    if index_ideas:
+        return {**base, "state": "IDEA", "reason": f"{index_ideas} NIFTY idea(s) today: nothing to explain"}
+    if prev is None or not _real(getattr(prev, "high", None)) or not _real(getattr(prev, "low", None)):
+        return {**base, "state": UNAVAILABLE, "reason": "the rule's previous-day NIFTY levels are not loaded"}
+    today = now.astimezone(IST).date()
+    closed = sorted((b for b in (bars or []) if b.ts.astimezone(IST).date() == today
+                     and b.ts + timedelta(minutes=1) <= now), key=lambda b: b.ts)
+    if not closed:
+        return {**base, "state": UNAVAILABLE, "reason": "no closed NIFTY 1-minute bar today yet"}
+    hi_trig, lo_trig = float(prev.high), float(prev.low)
+    if gap_level == "opening_range":
+        opening = [b for b in closed if b.ts.astimezone(IST).time() < time(9, 45)]
+        if opening and closed[0].open > hi_trig:
+            hi_trig = max(b.high for b in opening)
+        if opening and closed[0].open < lo_trig:
+            lo_trig = min(b.low for b in opening)
+    hi, lo = max(b.high for b in closed), min(b.low for b in closed)
+    out = {**base, "trigger_high": round(hi_trig, 2), "trigger_low": round(lo_trig, 2), "session_high": round(hi, 2),
+           "session_low": round(lo, 2), "prev_session": str(getattr(prev, "session", "") or "") or None,
+           "as_of": (closed[-1].ts + timedelta(minutes=1)).isoformat(), "gap_level": gap_level}
+    if any(b.close > hi_trig or b.close < lo_trig for b in closed):
+        return {**out, "state": "BROKEN", "reason": "a 1-minute close went beyond the previous-day range: the staged "
+                                                    "rule decides (hold, window, contract)"}
+    h, ht = _pair(hi, hi_trig)
+    low, lt = _pair(lo, lo_trig)
+    inside = hi <= hi_trig and lo >= lo_trig
+    where = "inside yesterday's range" if inside else "no 1-minute close beyond yesterday's range"
+    return {**out, "state": "INSIDE" if inside else "NO_CLOSE_BEYOND",
+            "text": f"No index idea today: NIFTY {where} (high {h} vs trigger {ht}; low {low} vs {lt})"}

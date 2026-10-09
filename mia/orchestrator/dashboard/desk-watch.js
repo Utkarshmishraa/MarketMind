@@ -195,14 +195,23 @@
     return {shown: true, title: str(wl.title) || 'Morning watchlist', rows: (wl.rows || []).map(rowView), empty: str(wl.empty),
       note: `Entry window ${w.earliest}–${w.latest_watch} (ideas expire ${w.idea_expiry}) from ideas.yaml staged. Check the price yourself before acting; the staged engine posts the alert.`};
   }
+  // T-540 (T-538 D-A, user 9 Oct): why there is no index idea today, from the staged rule's own previous-day levels
+  // (GET /desk/watch index_why_none). Only an inside day / no close beyond renders; a breakout, an idea or unknown says nothing.
+  function indexNoneView(x) {
+    if (!x || typeof x !== 'object' || !['INSIDE', 'NO_CLOSE_BEYOND'].includes(x.state) || !str(x.text)) return null;
+    const t = Date.parse(str(x.as_of)), asOf = Number.isFinite(t) ? ` (to ${new Date(t).toLocaleTimeString('en-GB', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false})} IST)` : '';
+    return {text: str(x.text), title: `${str(x.rule)}. Read from today's closed NIFTY 1-minute bars${asOf}; previous day ${str(x.prev_session) || 'unknown'}. Information only.`};
+  }
   function view(payload) {
     const p = payload && typeof payload === 'object' ? payload : {};
     const cv = contractView(p.rule_contract);
-    return {bias: biasView(p.bias), contract: cv, checks: checksLine(cv), watch: watchView(p.watchlist)};
+    const watch = watchView(p.watchlist);
+    watch.indexNone = indexNoneView(p.index_why_none);
+    return {bias: biasView(p.bias), contract: cv, checks: checksLine(cv), watch};
   }
   // T-531 D7: the chip shows the checks without the failed names (they stay in the title and the details popover)
   const chipChecksText = s => str(s).replace(/ failed \([^)]*\)/, ' failed');
-  const api = {view, biasView, contractView, insightView, checksLine, rowView, watchView, valuesView, levelsView, trigView, cardCheck, chipChecksText, orderRows, deskKeyFor, caseRow};
+  const api = {view, indexNoneView, biasView, contractView, insightView, checksLine, rowView, watchView, valuesView, levelsView, trigView, cardCheck, chipChecksText, orderRows, deskKeyFor, caseRow};
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
   if (typeof document === 'undefined') return;
 
@@ -288,6 +297,7 @@
     toggle.addEventListener('click', () => { collapsed = !collapsed; try { root.localStorage.setItem(PREF, collapsed ? '1' : '0'); } catch { /* preference only */ } sig = ''; paint(); });
     head.append(toggle, el('strong', null, w.title), el('span', 'dw-count num', `${w.rows.length}`), el('span', 'dw-note', w.note));
     panel.append(head);
+    if (w.indexNone) { const n = el('p', 'dw-indexnone', w.indexNone.text); n.title = w.indexNone.title; panel.append(n); }
     panel.classList.toggle('is-collapsed', collapsed);
     if (collapsed) { holdHeight(); return; }
     const list = el('div', 'dw-rows'); list.setAttribute('role', 'list');

@@ -35,6 +35,9 @@
 .dw-count { color: var(--dv-mu, #a9b2bf); } .dw-note { color: var(--dv-dim, #8f99a8); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .dw-rows { flex: 1 1 auto; overflow-y: auto; min-height: 0; }
 .dw-empty { margin: 8px 10px; color: var(--dv-dim, #8f99a8); }
+/* T-540: why there is no index idea today (one line, information only) */
+.dw-panel.is-collapsed .dw-indexnone { display: none; }
+.dw-indexnone { flex: none; margin: 2px 10px 6px; color: var(--dv-mu, #a9b2bf); font-size: 12px; line-height: 16px; }
 .dw-row { height: 58px; box-sizing: border-box; padding: 4px 10px; border-top: 1px solid var(--dv-line, #2b3340); overflow: hidden; contain: layout paint; }
 .dw-row:first-child { border-top: 0; }
 .dw-row[data-tone="act"] { box-shadow: inset 3px 0 0 var(--dv-act, #f2b544); }
