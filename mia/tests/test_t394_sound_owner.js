@@ -100,7 +100,11 @@ test('wiring: every desk sound path asks soundOwner(); the frame says hello to i
   const maybe = src.slice(src.indexOf('function maybePlay('), src.indexOf('function maybePlay(') + 400);
   assert.match(maybe, /if \(soundOwner\(\) !== true\) return false;/);
   const chime = src.slice(src.indexOf('function ideaChime('), src.indexOf('function ideaChime(') + 900);
-  assert.match(chime, /if \(soundOwner\(\) !== true\) return false;/);
+  // T-459 moved the owner check into chimeSuppressionReason({owner: soundOwner()}); a non-owner still never chimes.
+  assert.match(chime, /owner = soundOwner\(\)/);
+  assert.match(chime, /chimeSuppressionReason\(\{[^}]*owner\}\)/);
+  assert.match(chime, /if \(initialReason\) \{ rememberIdeaChime\(loud, initialReason\); return false; \}/);
+  assert.match(src, /if \(owner !== true\) return 'no chime: another tab owns sound';/);
   assert.match(src, /mm: 'desk-hello'/);
   assert.match(src, /d\.mm !== 'sound-owner'/);
   assert.match(src, /ev\.source !== root\.parent/);
