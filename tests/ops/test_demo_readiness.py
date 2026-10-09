@@ -155,3 +155,14 @@ def test_ai_unavailable_with_reason_is_warn_and_401_is_fail(tmp_path):
     assert "WARN  desk AI explain unavailable: AIAD offline" in out
     assert "FAIL  Athena /ai/status HTTP 401 (auth)" in out
     assert "FAIL  Ollama q only 60% GPU" in out
+
+
+def test_live_shapes_of_9_oct_pass(tmp_path):
+    # 9 Oct 2026 (live): /health reports the stream at the top level and the NIFTY card has no 'available' field
+    f = live_day()
+    f[f"{S}/health"] = (200, {"status": "READY", "ws": {"state": "connected"}, "last_tick_age_s": 0.2,
+                              "symbols": {"subscribed": 215, "ticking": 217}})
+    f[f"{O}/api/orchestrator/nifty-context"] = (200, {"age_seconds": 15.7, "stale": False, "information_only": True})
+    rc, out, _ = run(tmp_path, f)
+    assert rc == 0 and not lines(out, "FAIL"), out
+    assert "PASS  signal engine live stream: ws connected" in out and "PASS  NIFTY context present (age 15.7s" in out

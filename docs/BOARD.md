@@ -24,18 +24,18 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 09:24 IST (after `6e02d4e`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 09:26 IST (after `d4a67ea`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 5 | 52 | 3 | 25 |  |
+| Claude | 5 | 53 | 3 | 25 |  |
 | Codex |  | 1 |  | 30 |  |
 | User |  |  |  | 3 |  |
-| **All (119)** | **5** | **53** | **3** | **58** | **0** |
+| **All (120)** | **5** | **54** | **3** | **58** | **0** |
 
 **In Progress:** T-509 (Claude), T-511 (Claude), T-512 (Claude), T-513 (Claude), T-515 (Claude)
 
-**In Review:** T-416 (Codex), T-417 (Claude), T-418 (Claude), T-425 (Claude), T-427 (Claude), T-428 (Claude), T-431 (Claude), T-432 (Claude), T-433 (Claude), T-434 (Claude), T-435 (Claude), T-436 (Claude), T-437 (Claude), T-438 (Claude), T-439 (Claude), T-440 (Claude), T-441 (Claude), T-443 (Claude), T-444 (Claude), T-445 (Claude), T-446 (Claude), T-448 (Claude), T-449 (Claude), T-451 (Claude), T-453 (Claude), T-454 (Claude), T-455 (Claude), T-456 (Claude), T-457 (Claude), T-458 (Claude), T-459 (Claude), T-460 (Claude), T-461 (Claude), T-463 (Claude), T-464 (Claude), T-465 (Claude), T-466 (Claude), T-467 (Claude), T-469 (Claude), T-470 (Claude), T-471 (Claude), T-472 (Claude), T-473 (Claude), T-476 (Claude), T-477 (Claude), T-478 (Claude), T-480 (Claude), T-481 (Claude), T-482 (Claude), T-483 (Claude), T-484 (Claude), T-508 (Claude), T-228 (Claude)
+**In Review:** T-416 (Codex), T-417 (Claude), T-418 (Claude), T-425 (Claude), T-427 (Claude), T-428 (Claude), T-431 (Claude), T-432 (Claude), T-433 (Claude), T-434 (Claude), T-435 (Claude), T-436 (Claude), T-437 (Claude), T-438 (Claude), T-439 (Claude), T-440 (Claude), T-441 (Claude), T-443 (Claude), T-444 (Claude), T-445 (Claude), T-446 (Claude), T-448 (Claude), T-449 (Claude), T-451 (Claude), T-453 (Claude), T-454 (Claude), T-455 (Claude), T-456 (Claude), T-457 (Claude), T-458 (Claude), T-459 (Claude), T-460 (Claude), T-461 (Claude), T-463 (Claude), T-464 (Claude), T-465 (Claude), T-466 (Claude), T-467 (Claude), T-469 (Claude), T-470 (Claude), T-471 (Claude), T-472 (Claude), T-473 (Claude), T-476 (Claude), T-477 (Claude), T-478 (Claude), T-480 (Claude), T-481 (Claude), T-482 (Claude), T-483 (Claude), T-484 (Claude), T-508 (Claude), T-519 (Claude), T-228 (Claude)
 
 **Blocked:** T-294 (Claude), T-298 (Claude), T-211 (Claude)
 <!-- status:end -->
@@ -171,6 +171,7 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-516 | AIAD grounding checks numbers with letters attached (re-review E-02, E-03, E-04, E-05): 24500CE, Rs900, 3R, 10k, 37pts; the month rule must not hide '72 may'; small integers for cheap options; more date forms | Claude | Claude review agent | TODO (9 Oct, HIGH; careful: changes which answers pass) | Each case has a test; live answers re-checked on recent evidence before release |
 | T-517 | Root timers must not run scripts the service user can rewrite (re-review F-01): watchdog, preopen-check, session-bundle, disk-guard run /opt/marketmind/scripts owned by mia; root-owned copies or chown root, ProtectSystem on units | Claude | Claude review agent | TODO (9 Oct, HIGH, after the session) | Every root-run script and /usr/local/bin/marketmind root-owned and not group-writable; test |
 | T-518 | One Ollama (re-review F-05): a Windows ollama.exe holds 127.0.0.1:11434, the WSL ollama.service crash-loops (3361 restarts, 7493 address-in-use); health only checks the port. Decide which runtime serves (WSL, installed and watched by the stack) and make health check the service | Claude | User | TODO (9 Oct; user stops the Windows Ollama after 15:45 if WSL is chosen) | Exactly one runtime; health FAILs when the WSL service is not the one serving |
+| T-519 | demo-check false FAILs in session (9 Oct 09:25): it read `collector.watch` (absent in this build's signal-engine /health, which reports ws.state + last_tick_age_s at the top level) and `nifty-context.available` (no such field; the card has age_seconds + stale) | Claude | Claude review agent | IN REVIEW (9 Oct, this commit: both checks read the real shapes; live run 0 FAIL 0 WARN at 09:27) | tests/ops/test_demo_readiness.py covers the 9 Oct shapes |
 
 ## User decisions pending (D-01..D-29; question, options, recommendation and consequence of not deciding are in docs/reviews/PRODUCT-REVIEW-2026-10.md section 6)
 

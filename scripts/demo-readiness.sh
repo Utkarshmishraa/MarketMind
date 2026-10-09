@@ -189,8 +189,12 @@ if [ "$P_CODE" = 200 ]; then
 fi
 get "$SIG/health" 5
 if [ "$CODE" != 200 ]; then fail "signal engine /health HTTP $CODE"
-elif [ "$(jqb '(.collector // {}) | has("watch")')" != true ]; then soft "signal engine has no live price stream yet (collector.watch: the Kite stream connects at the session start)"
-else pass "signal engine watch leases: $(jqb '.collector.watch | "\(.subscribed)/\(.cap) refused \(.refused)"') ws=$(jqb '.collector.ws.state')"; fi
+elif [ "$(jqb '(.collector // {}) | has("watch")')" = true ]; then
+  pass "signal engine watch leases: $(jqb '.collector.watch | "\(.subscribed)/\(.cap) refused \(.refused)"') ws=$(jqb '.collector.ws.state')"
+# 9 Oct 2026 (live): this build's /health reports the stream at the top level (ws.state, last_tick_age_s), not collector.watch
+elif [ "$(jqb '.ws.state // ""')" = connected ] && [ "$(jqb '(.last_tick_age_s // 999) < 30')" = true ]; then
+  pass "signal engine live stream: ws connected, last tick $(jqb '.last_tick_age_s')s, ticking $(jqb '.symbols.ticking // "-"')"
+else soft "signal engine has no live price stream yet (ws=$(jqb '.ws.state // .collector.ws.state // "unknown"'), last tick $(jqb '.last_tick_age_s // "-"')s): the Kite stream connects at the session start"; fi
 get "$ATH/broker/kite/status" 8
 if [ "$CODE" = 200 ] && [ "$(jqb '.tokenValid')" = true ]; then pass "Kite token valid"
 else fail "Kite token not valid (HTTP $CODE tokenValid=$(jqb '.tokenValid')): user logs in on the live machine"; fi
@@ -206,7 +210,8 @@ case "$CODE:$chk" in
 esac
 get "$ORCH/api/orchestrator/nifty-context" 8
 if [ "$CODE" != 200 ]; then fail "nifty-context HTTP $CODE"
-elif [ "$(jqb '.available')" = true ]; then pass "NIFTY context present (age $(jqb '.age_seconds')s stale=$(jqb '.stale'))"
+elif [ "$(jqb '.available')" = true ] || { [ "$(jqb '.stale')" = false ] && [ "$(jqb '.age_seconds | type')" = number ]; }; then
+  pass "NIFTY context present (age $(jqb '.age_seconds')s stale=$(jqb '.stale'))"   # 9 Oct: the card has no 'available' field
 else soft "NIFTY context not available: $(jqb '.reason')"; fi
 
 # ── 7. Alert sound policy ────────────────────────────────────────────────────────────────────────────────────────────
