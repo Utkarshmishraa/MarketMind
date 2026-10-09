@@ -47,7 +47,8 @@ async function emptyAreaRatio(page: Page) {
       const range = document.createRange(); range.selectNodeContents(node);
       for (const box of range.getClientRects()) mark(box);
     }
-    root.querySelectorAll('button, select, input, svg, [role="img"]').forEach(el => mark(el.getBoundingClientRect()));
+    // Solid Kite tiles and the outlined no-import state are semantic cards, so their visual surfaces count as occupied.
+    root.querySelectorAll('button, select, input, svg, [role="img"], .kiteTile, .emptyLine').forEach(el => mark(el.getBoundingClientRect()));
     const heights = new Array(cols).fill(0); let best = 0;
     let bestBox: {left: number; top: number; width: number; height: number} | null = null;
     for (let y = 0; y < rows; y++) {
