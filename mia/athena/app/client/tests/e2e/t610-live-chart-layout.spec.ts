@@ -79,7 +79,8 @@ async function layout(page: Page) {
     const box = (el: Element | null) => { const r = (el as HTMLElement).getBoundingClientRect(); return {top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height}; };
     const root = document.querySelector('[data-testid="chart-v2"]') as HTMLElement;
     const main = root.querySelector('section[aria-label="Chart"]') as HTMLElement;
-    const toolbar = main.querySelector('h1')!.parentElement as HTMLElement;
+    const toolbar = root.querySelector('[data-testid="chart-v2-toolbar"]') as HTMLElement;
+    const status = root.querySelector('[data-testid="chart-v2-status"]') as HTMLElement | null;
     const frame = root.querySelector('[data-panes]') as HTMLElement;
     const grid = (root.querySelector('nav[aria-label="Symbols"]') as HTMLElement).parentElement as HTMLElement;
     const texts: Record<string, number> = {};
@@ -106,7 +107,7 @@ async function layout(page: Page) {
       if (fs < 12) small.push(`${el.tagName} ${fs}px ${n.textContent.trim().slice(0, 30)}`);
     }
     return {rail: box(root.querySelector('nav[aria-label="Symbols"]')), context: box(root.querySelector('aside[aria-label="Context"]')),
-      grid: box(grid), toolbar: box(toolbar), frame: box(frame), root: box(root), texts, scrollers, wide, minFont, small,
+      grid: box(grid), toolbar: box(toolbar), status: status ? box(status) : null, frame: box(frame), root: box(root), texts, scrollers, wide, minFont, small,
       docWide: document.documentElement.scrollWidth > innerWidth + 1, vw: innerWidth};
   });
 }
@@ -147,6 +148,11 @@ for (const [width, height] of [[1536, 730], [1673, 908], [1280, 720], [1920, 108
     }
     expect(f.frame.width, 'chart width').toBeGreaterThanOrEqual(600);
     expect(f.frame.height, 'chart height').toBeGreaterThanOrEqual(height >= 900 ? 480 : 280);
+    if (width === 1536 && height === 730) {
+      expect(f.toolbar.height, 'all chart controls share one compact row').toBeLessThanOrEqual(40);
+      expect(f.status?.height, 'chart status remains on one row').toBeLessThanOrEqual(40);
+      expect(f.frame.height, 'laptop chart canvas is at least 470 px high').toBeGreaterThanOrEqual(470);
+    }
     expect(f.frame.bottom, 'chart fits the screen').toBeLessThanOrEqual(height + 1);
     // every explanatory text block sits below the chart
     for (const id of ['chart-v2-legend', 'chart-v2-readout', 'tf-reason', 'disclaimer']) {

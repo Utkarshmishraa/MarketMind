@@ -64,7 +64,7 @@ function Seg({ label, children }) {
 function Toolbar({ view, basis, onBasis, range, onRange, timeframe, onTimeframe, loading, onRefresh, show = SHOW_DEFAULT, onToggleShow }) {
   const tfs = timeframeButtons(range);
   return (
-    <div className={styles.toolbar}>
+    <div className={styles.toolbar} data-testid="chart-v2-toolbar">
       <h1 className={styles.symbol}>{view.title}</h1>
       {view.option && (
         <Seg label="Price">
@@ -232,7 +232,7 @@ export function ChartV2View(p) {
   const panes = show.indicators ? PANE_IDS.filter(id => p.indOn[id] && d.rules.other.ok).length : 0;
   return (
     <div className={styles.root} data-testid="chart-v2">
-      <div className={styles.strip}>
+      <div className={styles.strip} data-testid="chart-v2-status">
         <strong>Live chart</strong>
         <span className={styles.pill} data-tone={phaseTone(d.phase.id)}>{phaseLabel(d.phase)}</span>
         <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone}>Last {d.lastPrice === null ? '—' : fmtPrice(d.lastPrice)} · {d.age.text}</span>
@@ -240,15 +240,15 @@ export function ChartV2View(p) {
         <span className={styles.grow} />
         <a className={styles.dim} href="?chart=v1" title="Return to the current chart page (remembered in this browser)">Back to the current chart</a>
       </div>
+      <Toolbar view={view} basis={p.basis} onBasis={p.onBasis} range={p.range} onRange={p.onRange} timeframe={p.timeframe}
+        onTimeframe={p.onTimeframe} loading={p.loading} onRefresh={p.onRefresh} show={show} onToggleShow={p.onToggleShow} />
       <div className={styles.grid}>
         <Rail sections={p.sections} selectedKey={p.selectedKey} onSelect={p.onSelect} stockValue={p.stockValue}
           onStockChange={p.onStockChange} onStockSubmit={p.onStockSubmit} stockRef={p.stockRef} />
         <section className={styles.main} aria-label="Chart">
-          {/* T-610 (user 9 Oct): the chart starts right under its compact toolbar; an honest empty state replaces the
-              chart content, so it is the only line allowed between them. Every other note sits below the chart. */}
+          {/* T-610/T-641: controls live in one full-width row above the grid; only an honest empty state may precede
+              the chart. Every other note sits below the chart. */}
           <div className={styles.stage} data-testid="chart-v2-stage">
-            <Toolbar view={view} basis={p.basis} onBasis={p.onBasis} range={p.range} onRange={p.onRange} timeframe={p.timeframe}
-              onTimeframe={p.onTimeframe} loading={p.loading} onRefresh={p.onRefresh} show={show} onToggleShow={p.onToggleShow} />
             {d.empty && <div className={`${styles.banner} ${styles.slim}`} data-kind={d.empty.kind} data-testid="chart-v2-empty" role={d.empty.kind === 'kite' || d.empty.kind === 'error' ? 'alert' : 'status'}>
               {d.empty.text}{d.empty.reconnect && <> <a href="/settings">Open Settings</a></>}
             </div>}
