@@ -40,7 +40,7 @@ const MONITOR = {as_of: AT, counts: {queue: 3, active: 1, waiting: 2},
   active: [{display_name: 'NIFTY 25200 CE (fixture)', stop: 80, current_stop: 85, closing: false}],
   closed_today: {day: {trades: 2, closed_net: -331.96, unrealised: 356.75, open_legs: 1}}};
 
-export async function mockBackends(page: Page) {
+export async function mockBackends(page: Page, monitor = MONITOR) {
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/*', async route => {   // refuse everything not mocked below (registered first, so specific routes win)
     const u = new URL(route.request().url());
@@ -58,13 +58,44 @@ export async function mockBackends(page: Page) {
     })}));
   });
   await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill(json(INDICES)));
-  await page.route('**/mia-backend/orchestrator/api/orchestrator/monitor*', route => route.fulfill(json(MONITOR)));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/monitor*', route => route.fulfill(json(monitor)));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/alerts/acks*', route => route.fulfill(json({acks: []})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-budget*', route => route.fulfill(json({daily_budget_rupees: 18000, one_r: 6000, confirmed: true})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({daily_budget: 18000, one_r: 6000, used: 2210.4, used_pct: 12.3})));
   await page.route('**/mia-backend/athena/session/today*', route => route.fulfill(json({checks: [
     {name: 'Zerodha session', status: 'PASS'}, {name: 'Services', status: 'PASS'}, {name: 'Market data', status: 'PASS'},
     {name: 'Orchestrator', status: 'PASS'}, {name: 'Tracker sync', status: 'PASS'}, {name: 'Alerts', status: 'WARN'}]})));
+}
+
+// T-621: exercise dense, realistic money values and long sector labels against the same mocked sources at each audited width.
+for (const [width, height] of [[1280, 720], [1366, 768], [1536, 730], [1673, 908]] as const) {
+  test(`T-621 dashboard money and sector labels fit at ${width}x${height}`, async ({page}) => {
+    await page.setViewportSize({width, height});
+    await page.clock.setFixedTime(new Date(AT));
+    const longValues = {...MONITOR, closed_today: {day: {trades: 278, closed_net: -123456789.12, unrealised: 98765432.1, open_legs: 45}}};
+    await mockBackends(page, longValues);
+    await page.goto('/dashboard?dash=v2');
+    const desk = page.getByTestId('your-day-tiles');
+    await expect(desk).toBeVisible({timeout: 30_000});
+    const facts = await page.evaluate(() => {
+      const root = document.querySelector('main[data-phase]') as HTMLElement;
+      const money = [...root.querySelectorAll<HTMLElement>('[data-testid="your-day-tiles"] b')];
+      const clippedMoney = money.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent);
+      const sectors = [...root.querySelectorAll<HTMLElement>('[data-testid="sector-bars"] li')];
+      const overlappingSectorNames = sectors.flatMap(row => {
+        const name = row.querySelector<HTMLElement>('span:first-child');
+        if (!name) return [];
+        const rowBox = row.getBoundingClientRect(), nameBox = name.getBoundingClientRect();
+        return nameBox.bottom > rowBox.bottom + 1 ? [name.textContent] : [];
+      });
+      const movers = [...root.querySelectorAll<HTMLElement>('.barList')];
+      const overflowingMovers = movers.filter(el => el.scrollWidth > el.clientWidth + 1).length;
+      return {clippedMoney, overlappingSectorNames, overflowingMovers};
+    });
+    expect(facts.clippedMoney, 'all Dashboard money values are visible in full').toEqual([]);
+    expect(facts.overlappingSectorNames, 'sector labels remain inside their own rows').toEqual([]);
+    expect(facts.overflowingMovers, 'mover values fit without sideways scrolling').toBe(0);
+  });
 }
 
 test('dashboard v2 changes the heatmap index using the mocked Kite catalogue', async ({page}) => {

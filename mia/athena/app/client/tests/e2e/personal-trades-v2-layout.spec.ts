@@ -46,7 +46,7 @@ const POSITIONS = {
 };
 const TRADES = {items: [closed(0, today), ...Array.from({length: 9}, (_, i) => closed(i + 1, daysAgo(i + 1)))], totals: null};
 
-async function mockBackends(page: Page) {
+async function mockBackends(page: Page, positions = POSITIONS) {
   const json = (body: unknown) => ({contentType: 'application/json', body: JSON.stringify(body)});
   // refuse everything not mocked below (registered first, so the specific routes win)
   await page.route('**/*', async route => {
@@ -55,10 +55,34 @@ async function mockBackends(page: Page) {
     if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && (!u.pathname.startsWith('/api/') || u.pathname === '/api/shell/context')) return route.continue();
     return route.fulfill({status: 503, ...json({detail: 'e2e fixture: not mocked'})});
   });
-  await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json(POSITIONS)));
+  await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json(positions)));
   await page.route('**/mia-backend/tracker/api/tracker/personal/trades*', route => route.fulfill(json(TRADES)));
   await page.route('**/mia-backend/tracker/api/tracker/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'LIVE', label: 'live (simulated)'}})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, one_r: 6000, daily_limit_r: 3, daily_budget: 18000, realised_net: 2930.5, open_risk: 1357.2, used: null, used_pct: null, legs: []})));
+}
+
+// T-621: long but valid money/R strings must remain readable across the widths in the UI quality baseline.
+for (const [width, height] of [[1280, 720], [1366, 768], [1536, 730], [1673, 908]] as const) {
+  test(`T-621 personal trades summary figures do not collide at ${width}x${height}`, async ({page}) => {
+    await page.setViewportSize({width, height});
+    const longDay = {...POSITIONS, day: {...POSITIONS.day, costs: 123456789.12}};
+    await mockBackends(page, longDay);
+    await page.goto('/personal-trades?pt=v2');
+    await expect(page.getByTestId('strip-realised')).toBeVisible({timeout: 30_000});
+    const facts = await page.evaluate(() => {
+      const row = document.querySelector('[data-testid="pt-v2"] #pt-band') as HTMLElement;
+      const cells = [...row.children] as HTMLElement[];
+      const valueOverflows = cells.flatMap(cell => [...cell.querySelectorAll<HTMLElement>('b')]
+        .filter(value => value.scrollWidth > value.clientWidth + 1)
+        .map(value => value.textContent));
+      const boxes = cells.map(el => { const r = el.getBoundingClientRect(); return {left: r.left, right: r.right, top: r.top, bottom: r.bottom}; });
+      const overlaps = boxes.slice(1).some((box, i) => box.left < boxes[i].right - 1 && box.top < boxes[i].bottom - 1 && boxes[i].top < box.bottom - 1);
+      return {rowOverflow: row.scrollWidth > row.clientWidth + 1, valueOverflows, overlaps};
+    });
+    expect(facts.rowOverflow, 'the KPI band fits within its available width').toBe(false);
+    expect(facts.valueOverflows, 'every rupee/R figure remains fully readable').toEqual([]);
+    expect(facts.overlaps, 'adjacent summary KPIs do not overlap').toBe(false);
+  });
 }
 
 for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
