@@ -325,7 +325,8 @@ class Inbox:
 
 
 def trade_event_text(event: dict) -> tuple[str, str]:
-    """Title and message for Orchestrator / Tracker trade events, reusing the notifier's formatter."""
-    from telegram_bot.api import _format_message
+    """Title and message for Orchestrator / Tracker trade events, with the formatter the notifier also uses (T-453:
+    market_contracts.notify_format, so the Orchestrator never imports the notifier service)."""
+    from market_contracts.notify_format import format_message
     token = event.get("event_type") or event.get("decision") or "EVENT"
-    return f"{token} · {event.get('underlying') or event.get('instrument') or 'NIFTY'}", _format_message(event)
+    return f"{token} · {event.get('underlying') or event.get('instrument') or 'NIFTY'}", format_message(event)

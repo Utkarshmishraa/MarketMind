@@ -134,3 +134,46 @@ def test_t457_ctx_uses_wal_and_busy_timeout(tmp_path):
     with _Ctx(tmp_path / "x.sqlite3") as c:
         assert c.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
         assert c.execute("PRAGMA busy_timeout").fetchone()[0] == 30000
+
+
+# ---- T-453 (01 §4.7, P2-8): the Telegram formatter lives in market_contracts, not in the notifier ----
+def test_t453_orchestrator_never_imports_telegram_bot():
+    bad = sorted({f"{p.relative_to(MIA)}: {m}" for p, m in _imports(MIA / "orchestrator") if m == "telegram_bot"})
+    assert not bad, bad
+
+
+def test_t453_notify_format_is_pure_and_shared():
+    from market_contracts import notify_format
+    from telegram_bot import api as telegram_api
+    assert telegram_api._format_message is notify_format.format_message
+    mods = {m for _, m in _imports(MIA / "market_contracts")}
+    assert not mods & {"orchestrator", "telegram_bot", "httpx", "src", "trade_tracker"}, mods
+
+
+T453_GOLDEN = [   # captured from telegram_bot.api._format_message before the move (message text unchanged)
+    ({"message": "Prebuilt text"}, "Prebuilt text"),
+    ({"decision": "ALERT_CE", "underlying": "NIFTY", "mode": "SHADOW",
+      "setup": {"watch_level": 22400, "entry_trigger": 22450, "invalidation": 22350, "entry": 100.5, "stop": 80,
+                "target_1": 130, "target_2": 160, "underlying_invalidation": 22300},
+      "trade_id": "T1", "premium": 101.2, "provider_symbol": "NIFTY26O0622450CE", "event_timestamp": "2026-10-05T05:30:00Z"},
+     "Market Inteli Assist — [ALERT CE]\nInstrument: NIFTY\nMode: SHADOW\nWatch level: 22400\nEntry trigger: 22450\n"
+     "Invalidation: 22350\nTrade ID: T1\nOption premium: 101.2\nContract: NIFTY26O0622450CE\nPremium entry: 100.5\n"
+     "Premium stop: 80\nTarget 1: 130\nTarget 2: 160\nUnderlying invalidation: 22300\nTime: 2026-10-05 11:00:00 IST\n"
+     "(SHADOW mode — observation only, no real position)"),
+    ({"event_type": "TRADE_CLOSED", "instrument": "BANKNIFTY", "mode": "PAPER", "created_at": "2026-10-05T10:00:00+05:30"},
+     "Market Inteli Assist — [TRADE_CLOSED]\nInstrument: BANKNIFTY\nMode: PAPER\nTime: 2026-10-05 10:00:00 IST\n"
+     "(PAPER trade — simulated, not real capital)"),
+    ({"decision": "NO_TRADE", "mode": "LIVE", "event_timestamp": "not a time"},
+     "Market Inteli Assist — [NO TRADE]\nInstrument: UNKNOWN\nMode: LIVE\nTime: Unavailable"),
+    ({}, "Market Inteli Assist — [UNKNOWN]\nInstrument: UNKNOWN\nMode: SHADOW\nTime: Unavailable\n"
+         "(SHADOW mode — observation only, no real position)"),
+]
+
+
+def test_t453_message_text_unchanged_golden():
+    from market_contracts.notify_format import format_message
+    from orchestrator.inbox import trade_event_text
+    for event, expected in T453_GOLDEN:
+        assert format_message(dict(event)) == expected
+    title, message = trade_event_text(dict(T453_GOLDEN[1][0]))
+    assert title == "ALERT_CE · NIFTY" and message == T453_GOLDEN[1][1]

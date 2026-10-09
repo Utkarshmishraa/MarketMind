@@ -13,69 +13,14 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import FastAPI, HTTPException
+from market_contracts.notify_format import format_message
 from telegram_bot.storage import NotificationRepository
 
 _log = logging.getLogger(__name__)
 
 _TELEGRAM_API = "https://api.telegram.org"
 _ALERT_TOKENS = frozenset({"ALERT_CE", "ALERT_PE", "ARMED_CE", "ARMED_PE"})
-_DECISION_EMOJI = {
-    "ALERT_CE": "[ALERT CE]",
-    "ALERT_PE": "[ALERT PE]",
-    "ARMED_CE": "[ARMED CE]",
-    "ARMED_PE": "[ARMED PE]",
-    "WATCH_CE": "[WATCH CE]",
-    "WATCH_PE": "[WATCH PE]",
-    "NO_TRADE":  "[NO TRADE]",
-}
-
-
-def _format_message(alert: dict[str, Any]) -> str:
-    if isinstance(alert.get("message"), str) and alert["message"].strip():
-        return alert["message"]
-    token = alert.get("event_type") or alert.get("decision", "UNKNOWN")
-    label = _DECISION_EMOJI.get(token, f"[{token}]")
-    instrument = alert.get("underlying") or alert.get("instrument", "UNKNOWN")
-    mode = alert.get("mode", "SHADOW")
-    setup = alert.get("setup") or {}
-    entry = setup.get("entry_trigger")
-    watch = setup.get("watch_level")
-    inv = setup.get("invalidation")
-    lines = [
-        f"Market Inteli Assist — {label}",
-        f"Instrument: {instrument}",
-        # T-363 / D-005: no confidence or certainty line and no trend/range regime line: nothing validates them.
-        f"Mode: {mode}",
-    ]
-    if watch:
-        lines.append(f"Watch level: {watch}")
-    if entry:
-        lines.append(f"Entry trigger: {entry}")
-    if inv:
-        lines.append(f"Invalidation: {inv}")
-    if alert.get("trade_id"):
-        lines.append(f"Trade ID: {alert['trade_id']}")
-    if alert.get("premium") is not None:
-        lines.append(f"Option premium: {alert['premium']}")
-    if alert.get("provider_symbol"):
-        lines.append(f"Contract: {alert['provider_symbol']}")
-    for key, title in (("entry", "Premium entry"), ("stop", "Premium stop"),
-                       ("target_1", "Target 1"), ("target_2", "Target 2"),
-                       ("underlying_invalidation", "Underlying invalidation")):
-        if setup.get(key) is not None:
-            lines.append(f"{title}: {setup[key]}")
-    timestamp = alert.get("event_timestamp") or alert.get("created_at")
-    try:
-        source_time = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
-        ts = source_time.astimezone(ZoneInfo("Asia/Kolkata")).strftime("%Y-%m-%d %H:%M:%S IST") if source_time.tzinfo else "Unavailable"
-    except (AttributeError, ValueError, TypeError):
-        ts = "Unavailable"
-    lines.append(f"Time: {ts}")
-    if mode == "SHADOW":
-        lines.append("(SHADOW mode — observation only, no real position)")
-    elif mode == "PAPER":
-        lines.append("(PAPER trade — simulated, not real capital)")
-    return "\n".join(lines)
+_format_message = format_message   # T-453: the formatter lives in market_contracts.notify_format
 
 
 async def send_telegram_message(text: str, bot_token: str, chat_id: str) -> bool:
