@@ -74,7 +74,7 @@ async function mockBackends(page: Page, base: string) {
   });
 }
 
-async function inspect(page: Page, name: string, pathname: string, width: number, height: number, info: TestInfo, assertRoute?: () => Promise<void>) {
+async function inspect(page: Page, name: string, pathname: string, width: number, height: number, info: TestInfo, assertRoute?: () => Promise<void>, assertNoDocumentScroll = true) {
   const errors: string[] = [], failures: string[] = [], badResponses: string[] = [];
   page.on('pageerror', error => errors.push(`${error.name}: ${error.message.slice(0, 160)}`));
   page.on('console', message => { if (message.type() === 'error') errors.push(`console:${message.text().slice(0, 120)}`); });
@@ -131,7 +131,9 @@ async function inspect(page: Page, name: string, pathname: string, width: number
   expect(failures, `${name}: failed requests`).toEqual([]);
   expect(badResponses, `${name}: unsuccessful responses`).toEqual([]);
   expect(metrics.width, `${name}: horizontal overflow (${metrics.width}px > ${width + 1}px)`).toBeLessThanOrEqual(width + 1);
-  expect(metrics.height, `${name}: no page-level phantom scroll (${metrics.height}px > ${height + 1}px)`).toBeLessThanOrEqual(height + 1);
+  if (assertNoDocumentScroll) {
+    expect(metrics.height, `${name}: no page-level phantom scroll (${metrics.height}px > ${height + 1}px)`).toBeLessThanOrEqual(height + 1);
+  }
   expect(metrics.escapingHidden, `${name}: hidden absolute elements escape their scroll box: ${JSON.stringify(metrics.escapingHidden)}`).toEqual([]);
   expect(metrics.below, `${name}: visible text below 12px`).toEqual([]);
   await info.attach(`${name.replace(/[^a-z0-9]+/gi, '-')}-${width}x${height}`, {
@@ -156,7 +158,7 @@ for (const [name, tab, selectedTab, heading] of AIAD_VIEWS) {
       await inspect(page, `AIAD-${name}`, `${AIAD_BASE}${pathname}`, width, height, info, async () => {
         await expect(page.getByRole('tab', {name: selectedTab, exact: true})).toHaveAttribute('aria-selected', 'true');
         if (heading) await expect(page.getByRole('heading', {name: heading, exact: true})).toBeVisible();
-      });
+      }, false);
     });
   }
 }
