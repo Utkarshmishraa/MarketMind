@@ -3,7 +3,7 @@
 // (KPI line, indices), what is moving (heatmap band, movers, sectors), what needs me (a desk summary with a link).
 // Decides nothing: no Approve/Reject, no buy/sell words, no chart until the user asks for one (Live chart page).
 import {useCallback, useEffect, useMemo, useState} from 'react';
-import {useIndexCatalogue, useIndexUniverse, useInsightIndices} from '../dashboard/useDashboardData';
+import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightIndices} from '../dashboard/useDashboardData';
 import styles from './DashboardV2.module.css';
 import {
   breadthView, closeWording, dailyBudgetView, deskSummary, eventsView, freezeNote, freshness, gapFor, indexName,
@@ -93,7 +93,8 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
   const events = eventsView(plan?.data, plan?.error);
 
   return {
-    phase, phaseText: phaseLabel(phase), phaseTone: phaseTone(phase.id), kiteAge: indexFresh, indexRows, indexFresh, indexFrozen,
+    phase, phaseText: phaseLabel(phase), phaseTone: phaseTone(phase.id), kiteAge: indexFresh, indexRows, indexFresh,
+    indexLoading: !insight?.data && !insight?.error, indexFrozen,
     vix, kpis, groups, choices, more, selectable, heatFresh, frozen, sectors, breadth, desk, yourDay, budget, readiness,
     gaps, prevRanges, events, showPre: PRE_PHASES.has(phase.id),
     moverLists: movers(items, ui.moversBasis),
@@ -112,7 +113,7 @@ export function DashboardView({view, ui, set, universe, now}) {
       <TourBar step={ui.tour} onNext={() => set.tour(ui.tour >= TOUR.length ? 0 : ui.tour + 1)} onSkip={() => set.tour(0)} />
       {ui.glossary && <GlossaryPanel onClose={() => set.glossary(false)} />}
       <div data-tour="1" className={ui.tour === 1 || ui.tour === 2 ? styles.tourFocus : undefined}>
-        <MarketLine rows={view.indexRows} kpis={view.kpis} breadth={view.breadth} phase={phase} fresh={view.indexFresh} frozen={view.indexFrozen}
+        <MarketLine rows={view.indexRows} loading={view.indexLoading} kpis={view.kpis} breadth={view.breadth} phase={phase} fresh={view.indexFresh} frozen={view.indexFrozen}
           selected={ui.selected} selectable={view.selectable} onSelect={set.selected} rowAge={view.rowAge} why={ui.why} onWhy={set.why} />
       </div>
       {view.showPre && <PreOpenCard phaseId={phase.id} gaps={view.gaps} vix={view.vix} events={view.events} prevRanges={view.prevRanges} learn={ui.learn} />}
@@ -162,14 +163,15 @@ export default function DashboardV2({config}) {
     return () => mq?.removeEventListener?.('change', sync);
   }, []);
 
-  const insight = useInsightIndices();
+  const phaseId = phaseAt(config, now).id;
+  const intervals = dashboardPollIntervals(phaseId);
+  const insight = useInsightIndices(intervals.indices);
   const catalogue = useIndexCatalogue();
-  const universe = useIndexUniverse(selected);
+  const universe = useIndexUniverse(selected, intervals.companies);
   const monitor = useMonitor();
   const risk = useRiskBudget();
   const riskDay = useRiskDay();
   const today = useSessionToday();
-  const phaseId = phaseAt(config, now).id;
   const plan = usePremarketPlan(PRE_PHASES.has(phaseId));
   const criticalKeys = useMemo(() => (monitor.data?.alerts || []).filter(a => String(a.tier || '').toLowerCase() === 'critical').map(a => a.event_id), [monitor.data]);
   const acks = useAcks(criticalKeys);

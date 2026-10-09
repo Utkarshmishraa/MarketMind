@@ -4,6 +4,7 @@
 // mover bars, KPI tiles and count chips). Every visual is drawn from data already on the page; none is invented.
 import Link from 'next/link';
 import styles from './DashboardV2.module.css';
+import LiveValue from './LiveValue';
 import {
   LOADING, UNAVAILABLE, dir, fromOpen, indexName, isNum, price, rupees, signedPct, signedPts,
 } from './model';
@@ -122,8 +123,8 @@ export function IndexTile({row, phase, selected, can, onSelect, stale, rowAge}) 
   const body = (
     <>
       <span className={styles.idxName} title={name}>{name}</span>
-      <b className={`${styles.idxLast} ${styles.num}`}>{price(row.last)}</b>
-      <span className={`${styles.idxChg} ${styles.num}`} data-dir={dir(row.percent_change)}>{signedPts(row.change)} · {signedPct(row.percent_change)}</span>
+      <LiveValue className={`${styles.idxLast} ${styles.num}`} value={row.last}>{price(row.last)}</LiveValue>
+      <LiveValue className={`${styles.idxChg} ${styles.num}`} value={row.change} direction={dir(row.percent_change)}>{signedPts(row.change)} · {signedPct(row.percent_change)}</LiveValue>
       <RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} open={row.open} />
       <span className={`${styles.idxRange} ${styles.num}`} title="Today's low and high"><span>L {price(row.low)}</span><span>H {price(row.high)}</span></span>
       {fo && <span className={`${styles.idxOpen} ${styles.num}`} data-dir={dir(fo.pts)} title="Last vs today's open">from open {signedPts(fo.pts)} ({signedPct(fo.pct)})</span>}
@@ -159,7 +160,7 @@ export function BreadthBar({breadth}) {
  * The market in one line: a tile per index (click loads its companies), India VIX and breadth. On the phone the
  * "Needs you" and "Your day" tiles join the line (in the top four); on the PC they sit in the desk panel.
  */
-export function MarketLine({rows, kpis, breadth, phase, fresh, frozen, selected, selectable, onSelect, rowAge, why, onWhy}) {
+export function MarketLine({rows, loading, kpis, breadth, phase, fresh, frozen, selected, selectable, onSelect, rowAge, why, onWhy}) {
   const k = Object.fromEntries(kpis.map(x => [x.id, x]));
   const stale = fresh.stale || Boolean(frozen);
   const kpiTile = (id, extra = null) => {
@@ -169,7 +170,7 @@ export function MarketLine({rows, kpis, breadth, phase, fresh, frozen, selected,
       <div key={id} className={styles.kpi} data-kpi={id} data-stale={x.stale || undefined}>
         <span className={styles.kpiHead}>{x.href ? <Link href={x.href}>{x.label}</Link> : x.label}
           <Why id={x.id} label={x.label} text={x.why} open={why === x.id} onToggle={onWhy} /></span>
-        <b className={styles.num} data-dir={x.tone} data-unavailable={String(x.main).startsWith(UNAVAILABLE) || undefined} data-loading={x.main === LOADING || undefined}>{x.main}</b>
+        <LiveValue as="b" className={styles.num} value={x.main} direction={x.tone} data-unavailable={String(x.main).startsWith(UNAVAILABLE) || undefined} data-loading={x.main === LOADING || undefined}>{x.main}</LiveValue>
         {extra}
         <small>{x.sub}</small>
       </div>
@@ -178,7 +179,9 @@ export function MarketLine({rows, kpis, breadth, phase, fresh, frozen, selected,
   return (
     <div className={styles.marketLine} role="group" aria-label="The market in one line">
       <div className={styles.idxGroup} data-region="idx" aria-label={`Indices · ${frozen || fresh.text}`}>
-        {!rows.length ? <div className={`${styles.kpi} ${styles.idxEmpty}`} data-kpi="nifty"><span className={styles.kpiHead}>Indices
+        {!rows.length && loading ? <div className={`${styles.idxTileSkeletonGroup} ${styles.idxEmpty}`} role="status" aria-label="Loading indices">
+          <span className={styles.srOnly}>Loading indices…</span>{Array.from({length: 4}, (_, i) => <i key={i} className={styles.idxTileSkeleton} />)}
+        </div> : !rows.length ? <div className={`${styles.kpi} ${styles.idxEmpty}`} data-kpi="nifty"><span className={styles.kpiHead}>Indices
           <Why id="nifty" label="NIFTY 50" text={k.nifty?.why} open={why === 'nifty'} onToggle={onWhy} /></span>
           <b data-unavailable>{UNAVAILABLE}</b><small>{fresh.error || 'Loading index levels…'}</small></div>
           : rows.map(row => {
@@ -222,9 +225,11 @@ export function HeatBand({universe, groups, mode, onMode, choices, more, selecte
       </div>
       {universe.error && <p className={styles.notice} role="status">{universe.error}</p>}
       <div className={`${styles.heatScroll} ${styles.fillBody}`} data-frozen={Boolean(frozen) || undefined} data-testid="heatmap">
-        {!universe.items.length && <p className={styles.empty}>{universe.status === 'LOADING' ? 'Loading companies…'
-          : universe.status === 'DEGRADED' ? 'Kite quotes are not available. Reconnect the broker session in Settings. No substitute list is shown.'
-            : 'No verified company list for this index. No substitute list is shown.'}</p>}
+        {!universe.items.length && (universe.status === 'LOADING' ? <div className={styles.heatSkeleton} role="status" aria-label="Loading companies">
+          <span className={styles.srOnly}>Loading companies…</span>{Array.from({length: 18}, (_, i) => <i key={i} className={styles.heatSkeletonTile} />)}
+        </div> : <p className={styles.empty}>{universe.status === 'DEGRADED'
+          ? 'Kite quotes are not available. Reconnect the broker session in Settings. No substitute list is shown.'
+          : 'No verified company list for this index. No substitute list is shown.'}</p>)}
         {groups.map(g => (
           <div key={g.name || 'all'} className={styles.sector} data-sector={g.name || undefined}>
             {g.name && <div className={styles.sectorHead} title={`${g.name}: ${g.items.length} ${g.items.length === 1 ? 'company' : 'companies'}${isNum(g.avg) ? `, equal-weighted ${signedPct(g.avg)}` : ''}`}>
@@ -238,7 +243,7 @@ export function HeatBand({universe, groups, mode, onMode, choices, more, selecte
                   title={`${item.symbol} · ${item.sector}`}
                   aria-label={`${item.symbol} ${has ? signedPct(item.dayChangePct) : 'no quote'}, ${item.sector}${frozen ? ', frozen in the closing auction' : ''}. Open research.`}>
                   <span className={styles.tileSym}>{item.symbol}</span>
-                  <span className={styles.tilePct}>{has ? signedPct(item.dayChangePct) : 'no quote'}</span>
+                  <LiveValue className={styles.tilePct} value={has ? item.dayChangePct : null} direction={dir(item.dayChangePct)}>{has ? signedPct(item.dayChangePct) : 'no quote'}</LiveValue>
                 </button>
               );
             })}

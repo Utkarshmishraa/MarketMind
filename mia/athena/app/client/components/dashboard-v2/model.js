@@ -68,7 +68,7 @@ export function freshness(stamp, now, staleSeconds, phase) {
   if (s === null) return {stale: true, text: 'as of UNAVAILABLE (no quote timestamp)', age: null};
   const closeLabel = closeWording(phase);
   if (closeLabel && (isAfterClose(phase?.id) || isBeforeOpen(phase?.id))) {
-    return {stale: false, closed: true, text: `${closeLabel} · as of ${clock}`, age: s};
+    return {stale: false, closed: true, text: `closed · ${closeLabel} · as of ${clock}`, age: s};
   }
   const limitKnown = isNum(staleSeconds) && n(staleSeconds) > 0;
   const stale = !limitKnown || s > n(staleSeconds);

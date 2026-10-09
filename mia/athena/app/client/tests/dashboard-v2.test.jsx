@@ -15,6 +15,9 @@ import { POLL_PATHS } from '../components/dashboard-v2/useDashV2.js';
 import { buildView, DashboardView } from '../components/dashboard-v2/DashboardV2.jsx';
 import DashSwitch from '../components/dashboard-v2/DashSwitch.jsx';
 import { DrawerBody, liveChartHref } from '../components/dashboard-v2/ResearchDrawer.jsx';
+import LiveValue, {nextTick} from '../components/dashboard-v2/LiveValue.jsx';
+import {dashboardPollIntervals} from '../components/dashboard/useDashboardData.js';
+import {HeatBand, MarketLine} from '../components/dashboard-v2/parts.jsx';
 
 // T-395 Dashboard v2. Config fixtures are MIA's REAL config files (schedule, calendar, risk.yaml, ideas.yaml), so a
 // schedule change moves these phases with it. Market payloads below are SIMULATED.
@@ -58,6 +61,32 @@ describe('schedule and config are read, not hard-coded', () => {
       expect(src, file).not.toMatch(/['"`](09:0[08]|09:15|09:30|14:45|15:1[05]|15:2[05]|15:3[05]|15:40)['"`]/);
       expect(src, file).not.toMatch(/\b(555|930|915|945)\b(?![-\w])/);
     }
+  });
+});
+
+describe('Dashboard live feel', () => {
+  it('flashes only numeric changes and rate-limits each cell to one cue per second', () => {
+    expect(nextTick(100, 101, 1000, null)).toEqual({direction: 'up', at: 1000});
+    expect(nextTick(101, 99, 1500, 1000)).toBeNull();
+    expect(nextTick(101, 99, 2000, 1000)).toEqual({direction: 'down', at: 2000});
+    expect(nextTick('UNAVAILABLE', 2, 3000, null)).toBeNull();
+    const markup = renderToStaticMarkup(<LiveValue value={101} direction="down">101.00</LiveValue>);
+    expect(markup).toContain('data-dir="down"');
+  });
+  it('refreshes dashboard indices and company quotes faster only during market hours', () => {
+    expect(dashboardPollIntervals('SESSION')).toEqual({indices: 5000, companies: 15000});
+    expect(dashboardPollIntervals('CLOSED')).toEqual({indices: 60000, companies: 60000});
+  });
+  it('keeps the final panel shape while the first index and company responses load', () => {
+    const market = renderToStaticMarkup(<MarketLine rows={[]} loading kpis={[]} breadth={{}} phase={{}} fresh={{text: ''}} frozen=""
+      selected="" selectable={new Set()} onSelect={noop} rowAge={() => ''} why="" onWhy={noop} />);
+    const heat = renderToStaticMarkup(<HeatBand universe={{name: 'NIFTY 50', items: [], status: 'LOADING'}} groups={[]}
+      mode="sector" onMode={noop} choices={[]} more={[]} selected="NSE:NIFTY 50" onSelect={noop} onOpen={noop}
+      frozen="" fresh={{text: ''}} learn={false} />);
+    expect(market).toContain('aria-label="Loading indices"');
+    expect((market.match(/idxTileSkeleton/g) || []).length).toBeGreaterThan(1);
+    expect(heat).toContain('aria-label="Loading companies"');
+    expect((heat.match(/heatSkeletonTile/g) || []).length).toBe(18);
   });
 });
 
@@ -207,7 +236,7 @@ describe('data age (must-fix 6)', () => {
   it('after the close values are the session close, not "stale"', () => {
     const f = freshness(`${D}T15:35:00+05:30`, ist(D, '18:00:00'), 120, at('18:00:00'));
     expect(f.stale).toBe(false);
-    expect(f.text).toBe('index close 15:35 · F&O 15:40 · as of 15:35:00');
+    expect(f.text).toBe('closed · index close 15:35 · F&O 15:40 · as of 15:35:00');
   });
 });
 

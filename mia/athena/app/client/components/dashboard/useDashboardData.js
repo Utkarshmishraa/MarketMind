@@ -25,6 +25,13 @@ function usePolling(load, ms) {
   }, [load, ms]);
 }
 
+/** Dashboard quote cadence follows the market phase: fast during the session, quiet when closed. */
+export function dashboardPollIntervals(phaseId) {
+  return ['OPENING', 'SESSION', 'AUCTION'].includes(phaseId)
+    ? {indices: 5_000, companies: 15_000}
+    : {indices: 60_000, companies: 60_000};
+}
+
 export function useOrchestratorIdeas() {
   const [state, setState] = useState({data: null, error: ''});
   const busy = useRef(false);
@@ -41,7 +48,7 @@ export function useOrchestratorIdeas() {
 // T-213: index levels, India VIX and breadth from MIA's Kite-built Insight data service (:8004), relayed by the
 // Orchestrator with its verdict (status, source timestamp). Not the remote reference feed. A failed refresh keeps
 // the last values and its reason (e.g. "Kite session expired"); the strip then marks every tile stale.
-export function useInsightIndices() {
+export function useInsightIndices(ms = 60_000) {
   const [state, setState] = useState({data: null, error: ''});
   const load = useCallback(async () => {
     try {
@@ -55,7 +62,7 @@ export function useInsightIndices() {
       setState(previous => ({...previous, error: reason}));
     }
   }, []);
-  usePolling(load, 60_000);
+  usePolling(load, ms);
   return state;
 }
 
@@ -101,7 +108,7 @@ export function useIndexCatalogue() {
 }
 
 // Index membership with Kite quotes in 50-symbol batches; membership survives a failed quote session.
-export function useIndexUniverse(providerSymbol) {
+export function useIndexUniverse(providerSymbol, interval = 60_000) {
   const [state, setState] = useState({name: '', items: [], indexQuote: null, status: 'LOADING', source: '', error: ''});
   useEffect(() => {
     if (!providerSymbol) return;
@@ -146,8 +153,8 @@ export function useIndexUniverse(providerSymbol) {
       } finally { busy = false; }
     }
     load();
-    const timer = setInterval(() => { if (!document.hidden) load(); }, 60_000);
+    const timer = setInterval(() => { if (!document.hidden) load(); }, interval);
     return () => { active = false; clearInterval(timer); };
-  }, [providerSymbol]);
+  }, [providerSymbol, interval]);
   return state;
 }

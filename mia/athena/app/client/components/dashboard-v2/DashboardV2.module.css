@@ -72,11 +72,18 @@ button.idxTile:hover { background: var(--s2); }
 .idxGroup > :nth-last-child(2) .idxName { padding-right: 44px; }   /* room for the why? at the group's top right */
 .idxTile[aria-pressed='true'] .idxName { color: var(--dec); }
 .idxLast { font-size: 20px; font-weight: 600; line-height: 1.15; }
+.root [data-tick='up'], .root [data-tick='down'] { border-radius: 2px; animation: dash-tick-up .4s ease-out; }
+.root [data-tick='down'] { animation-name: dash-tick-down; }
+@keyframes dash-tick-up { from { background-color: color-mix(in srgb, var(--up) 24%, transparent); } to { background-color: transparent; } }
+@keyframes dash-tick-down { from { background-color: color-mix(in srgb, var(--down) 24%, transparent); } to { background-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .root [data-tick='up'] { box-shadow: inset 0 -1px var(--up); } .root [data-tick='down'] { box-shadow: inset 0 -1px var(--down); } }
 .idxChg { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .idxRange { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; }
 .idxOpen { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-height: 860px) { .idxOpen { display: none; } }   /* short screens: the open marker on the bar carries it */
 .idxEmpty { grid-column: 1 / -1; }
+.idxTileSkeletonGroup { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; min-width: 0; }
+.idxTileSkeleton { min-height: 84px; border: 1px solid var(--line); border-top: 3px solid var(--line); border-radius: 8px; background: linear-gradient(100deg, var(--s1) 30%, var(--s2) 45%, var(--s1) 60%); background-size: 220% 100%; animation: dash-shimmer 1.2s ease-in-out infinite; }
 .kpi { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px 6px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .kpi b { display: block; font-size: 20px; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
 .kpi[data-kpi='needs'] b { font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 16px; }
@@ -137,6 +144,9 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 .heatScroll { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); grid-auto-rows: minmax(30px, 1fr); gap: 3px; align-content: stretch; }
 .heatScroll[data-frozen] { filter: grayscale(.85); }
 .heatScroll > .empty { grid-column: 1 / -1; }
+.heatSkeleton { display: contents; }
+.heatSkeletonTile { min-height: 30px; border: 1px solid var(--line); border-radius: 4px; background: linear-gradient(100deg, var(--s1) 30%, var(--s2) 45%, var(--s1) 60%); background-size: 220% 100%; animation: dash-shimmer 1.2s ease-in-out infinite; }
+@keyframes dash-shimmer { to { background-position-x: -220%; } }
 .sector { display: contents; }
 .sectorHead { display: flex; flex-direction: column; justify-content: center; gap: 0; font-size: 12px; line-height: 1.2; color: var(--mu); min-width: 0;
   border-left: 3px solid var(--line2); padding: 1px 4px 1px 6px; overflow: hidden; }
