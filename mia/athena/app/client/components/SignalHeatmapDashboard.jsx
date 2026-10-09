@@ -1,6 +1,6 @@
 'use client';
 
-import {useCallback, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useState} from 'react';
 import {getTickerScanStatus, triggerTickerScan} from '@/lib/api-client';
 import MarketResearchPanel from './MarketResearchPanel';
 import PageHeader, {StatusPill} from './ui/PageHeader';
@@ -51,10 +51,13 @@ function summarise(items) {
 
 export default function SignalHeatmapDashboard() {
   const [selected, setSelected] = useState('NSE:NIFTY 50');
+  const [hydrated, setHydrated] = useState(false);
   const [researchSymbol, setResearchSymbol] = useState('');
   const [startingScan, setStartingScan] = useState(false);
   const [scanError, setScanError] = useState('');
   const hover = useHoverCard();
+
+  useEffect(() => { setHydrated(true); }, []);
 
   const catalogue = useIndexCatalogue();
   const universe = useIndexUniverse(selected);
@@ -88,7 +91,7 @@ export default function SignalHeatmapDashboard() {
   }, [scan, ideas]);
 
   const testMode = ideas.data?.test_mode;
-  const session = sessionLabel();
+  const session = hydrated ? sessionLabel() : null;
   const quote = universe.indexQuote;
   const staleQuotes = universe.items.filter(item => isNum(item.dayChangePct) && item.quoteStatus !== 'VALID').length
     + (quote && quote.status !== 'VALID' ? 1 : 0);
@@ -110,7 +113,7 @@ export default function SignalHeatmapDashboard() {
           {universe.status === 'DEGRADED' && <StatusPill tone="bad" title="Kite quote requests are failing — refresh the broker session from Settings">Quotes offline</StatusPill>}
           {universe.status !== 'DEGRADED' && closeDay && <StatusPill tone="neutral" title="The session has ended: prices are the last session close, not live. Live quotes resume at the next open.">{`Last close · ${closeDay} IST`}</StatusPill>}
           {universe.status !== 'DEGRADED' && !closeDay && (staleQuotes > 0 || indexStale) && <StatusPill tone="warn" title={`${staleQuotes} company/index prices${indexStale ? ' and the index strip' : ''} are not live (last received values). Check the source before relying on any price or move.`}>Quotes stale</StatusPill>}
-          <StatusPill tone={session.tone} title="Weekday clock in IST; exchange holidays are not checked here">{session.text}</StatusPill>
+          {session && <StatusPill tone={session.tone} title="Weekday clock in IST; exchange holidays are not checked here">{session.text}</StatusPill>}
         </>}
         actions={<>
           <IconButton icon="scan" label={scanning ? `Scanning ${scan.data?.symbolsProcessed || 0}/${scan.data?.symbolsTotal || 50}` : 'Run research scan'} busy={scanning || startingScan} onClick={runScan} />
