@@ -1,0 +1,39 @@
+import {test, expect, type Page} from './support/test';
+import {BASE_URL} from './support/env';
+import * as F from '../market-insight-fixtures.js';
+
+async function mockInsight(page: Page, marketOpen: boolean) {
+  const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
+  const base = new URL(BASE_URL);
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin === base.origin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
+    if (route.request().method() !== 'GET') return route.abort();
+    return route.fulfill(json({detail: 'T-628 fixture: endpoint not mocked'}, 503));
+  });
+  await page.route('**/api/market-insight/context*', route => route.fulfill(json(F.CONTEXT_CONFIG)));
+  await page.route('**/api/market-insight/market/session*', route => route.fulfill(json(marketOpen ? F.OPEN : F.CLOSED)));
+  await page.route('**/api/market-insight/market/indices*', route => route.fulfill(json({
+    ...F.INDICES, source: marketOpen ? 'KITE_LIVE' : 'KITE_CLOSED',
+  })));
+  await page.route('**/api/market-insight/fyers/status*', route => route.fulfill(json(F.PROVIDER)));
+  await page.route('**/api/market-insight/oi/analytics/NIFTY*', route => route.fulfill(json(F.OI)));
+  await page.route('**/api/market-insight/signals/atm-signals*', route => route.fulfill(json(F.ATM)));
+  await page.route('**/api/market-insight/signals/smart-money/NIFTY*', route => route.fulfill(json(F.SMART_MONEY)));
+}
+
+for (const state of [
+  {name: 'open', marketOpen: true, source: 'KITE ACTIVE · LIVE DATA'},
+  {name: 'closed', marketOpen: false, source: 'KITE ACTIVE · RECORDED DATA'},
+]) {
+  test(`T-628 Market insight has one Kite status for ${state.name} data`, async ({page}) => {
+    await page.setViewportSize({width: 1366, height: 768});
+    await page.clock.setFixedTime(new Date(F.NOW));
+    await mockInsight(page, state.marketOpen);
+    await page.goto('/market-insight?mi=v2');
+    const status = page.getByTestId('market-insight-kite-status');
+    await expect(status).toBeVisible();
+    await expect(status).toContainText(state.source);
+    await expect(page.getByText('KITE_CLOSED', {exact: true})).toHaveCount(0);
+  });
+}

@@ -10,6 +10,7 @@ export default function InsightHeader({ pair, onPair, session, provider, dataSou
   const [brokerLabel, connected] = providerSessionLabel(provider);
   const open = Boolean(session?.is_market_open);
   const src = dataSource || 'source not reported';
+  const sourceLabel = src === 'KITE_CLOSED' ? 'RECORDED DATA' : src === 'KITE_LIVE' ? 'LIVE DATA' : String(src).toUpperCase();
   return (
     <div className={s.header}>
       <div className={s.headerGroup}>
@@ -21,9 +22,8 @@ export default function InsightHeader({ pair, onPair, session, provider, dataSou
           {session?.session_state || 'SESSION UNKNOWN'}{session?.current_time_ist ? ` · ${session.current_time_ist} IST` : ''}
         </Pill>
         {session?.index_frozen ? <Pill tone="watch">INDEX FROZEN</Pill> : null}
-        <Pill tone={src === 'KITE_LIVE' ? 'live' : 'watch'} title={PROVIDER_NOTE}>● {src}</Pill>
-        <Link className={s.linkBtn} href="/settings" title="Kite login is managed in Settings; Insight never takes credentials">
-          <span aria-hidden="true">{connected ? '● ' : '○ '}</span>{brokerLabel}
+        <Link className={s.linkBtn} href="/settings" title={`${PROVIDER_NOTE} Kite login is managed in Settings; Insight never takes credentials`} data-testid="market-insight-kite-status">
+          <span aria-hidden="true">{connected ? '● ' : '○ '}</span>{brokerLabel} · {sourceLabel}
         </Link>
         <button type="button" className={s.btn} onClick={onRefresh} disabled={refreshing} title="Force refresh">
           {refreshing ? 'Refreshing…' : 'Refresh'}
