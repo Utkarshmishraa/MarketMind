@@ -62,6 +62,39 @@ def _candles(bars: list[Bar], minutes: int, interval: str) -> list[Candle]:
     return out
 
 
+
+def chart_levels(idea: dict, use_contract: bool) -> dict:
+    """Levels drawn on an idea chart, in the chart's own unit.
+
+    Contract chart: the idea's premium levels (entry, stop at entry, trailing stop, targets).
+    Underlying chart of an OPTION idea (T-545, user 9 Oct 2026: 'Underlying chart UNAVAILABLE: Service returned HTTP 500'):
+    only underlying-price levels (underlying invalidation, underlying price at entry); premium levels are never drawn on a
+    stock/index price axis. Equity idea: entry / stop / first target. A level that is not set yet (watch stage, no targets)
+    is left out instead of raising IndexError."""
+    events = idea.get("events") or []
+    opened = (events[0].get("detail") or {}) if events else {}
+    targets = list(idea.get("targets") or [])
+    if idea.get("kind") == "OPTION" and not use_contract:
+        levels = {}
+        if idea.get("underlying_invalidation") is not None:
+            levels["underlying_invalidation"] = idea["underlying_invalidation"]
+        entry_px = (idea.get("evidence") or {}).get("underlying_price") or idea.get("underlying_price")
+        if entry_px is not None:
+            levels["underlying_at_entry"] = entry_px
+        return levels
+    initial_stop = opened.get("stop", idea.get("stop"))
+    levels = {k: v for k, v in (("entry", idea.get("entry")), ("stop", initial_stop)) if v is not None}
+    if idea.get("stop") is not None and idea.get("stop") != initial_stop:
+        levels["trailing_stop" if use_contract else "current_stop"] = idea["stop"]
+    if use_contract:
+        levels.update({f"target_{n}": t for n, t in enumerate(targets, 1)})
+    elif targets:
+        levels["target"] = targets[0]
+        first = (opened.get("targets") or [None])[0]
+        if first is not None and first != targets[0]:
+            levels["initial_target"] = first
+    return levels
+
 def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     # T-262: /monitor single-flight state. A write request through this router (approve, reject, link enter / skip /
     # unlink, events, levels, scans) starts a new generation before and after it runs, so a /monitor read that follows
@@ -301,19 +334,11 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         candles = _candles(bars[-400:], minutes, timeframe)
         if not candles:
             raise HTTPException(503, "No closed candles available")
-        opened = idea["events"][0]["detail"] if idea["events"] else {}
-        initial_stop = opened.get("stop", idea["stop"])
-        levels = {"entry": idea["entry"], "stop": initial_stop}
-        if idea["stop"] != initial_stop:
-            levels["trailing_stop" if use_contract else "current_stop"] = idea["stop"]
+        levels = chart_levels(idea, use_contract)
         if use_contract:
-            levels.update({f"target_{n}": t for n, t in enumerate(idea["targets"], 1)})
-            identity.update(entry=idea["entry"], option_stop=initial_stop,
+            opened = idea["events"][0]["detail"] if idea["events"] else {}
+            identity.update(entry=idea["entry"], option_stop=opened.get("stop", idea["stop"]),
                             underlying_invalidation=idea.get("underlying_invalidation"))
-        else:
-            levels["target"] = idea["targets"][0]
-            if opened.get("targets") and opened["targets"][0] != idea["targets"][0]:
-                levels["initial_target"] = opened["targets"][0]
         projection = await asyncio.to_thread(chart_projection, candles, identity, timeframe)
         projection["premium_levels" if use_contract else "price_levels"] = levels
         projection["price_axis"] = "OPTION_PREMIUM" if use_contract else "UNDERLYING_PRICE"
