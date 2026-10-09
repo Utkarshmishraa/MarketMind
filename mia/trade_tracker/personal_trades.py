@@ -643,24 +643,41 @@ class PersonalTracker(LivePriceMixin):
         value = _num((self.state.get("budget") or {}).get("one_r"))
         return value if value is not None and value > 0 else None
 
-    async def _underlying(self, client: httpx.AsyncClient, symbol: str | None, now: datetime) -> dict | None:
-        """Underlying LTP and ATR(14) per timeframe from the signal engine (loopback). None when unknown or stale."""
+    async def _underlying(self, client: httpx.AsyncClient, symbol: str | None, now: datetime) -> dict:
+        """Underlying LTP and ATR(14) per timeframe from the signal engine (loopback).
+
+        Unknown or stale quotes carry a reason and no price/as-of/source, so callers cannot mistake an old spot for
+        a current one.
+        """
+        def unavailable(reason: str) -> dict:
+            return {"ltp": None, "as_of": None, "source": None, "reason": reason, "atr": {}}
+
         if not symbol:
-            return None
+            return unavailable("underlying symbol is unavailable")
         try:
             _local(self.cfg.signal_engine_base)
             response = await client.get(f"{self.cfg.signal_engine_base}/indicators/{symbol}")
-            body = response.json() if response.status_code == 200 else None
-        except (httpx.HTTPError, ValueError):
-            return None
+        except (httpx.HTTPError, ValueError) as exc:
+            return unavailable(f"Signal Engine request failed ({type(exc).__name__})")
+        if response.status_code != 200:
+            return unavailable(f"Signal Engine returned HTTP {response.status_code}")
+        try:
+            body = response.json()
+        except ValueError:
+            return unavailable("Signal Engine returned invalid JSON")
         if not isinstance(body, dict):
-            return None
+            return unavailable("Signal Engine response is not an object")
         as_of = _parse(body.get("as_of")) if isinstance(body.get("as_of"), str) else None
-        if as_of is None or abs((now - as_of).total_seconds()) > self.cfg.quote_max_age_seconds:
-            return None
+        if as_of is None:
+            return unavailable("Signal Engine quote timestamp is unavailable")
+        age = abs((now - as_of).total_seconds())
+        if age > self.cfg.quote_max_age_seconds:
+            return unavailable(f"Signal Engine quote is stale ({age:.1f}s old)")
         ltp = _num((body.get("price") or {}).get("ltp"))
+        if ltp is None or ltp <= 0:
+            return unavailable("Signal Engine underlying LTP is missing or not positive")
         tfs = body.get("tf") if isinstance(body.get("tf"), dict) else {}
-        return {"ltp": ltp, "as_of": body.get("as_of"),
+        return {"ltp": ltp, "as_of": body.get("as_of"), "source": "SIGNAL_ENGINE", "reason": None,
                 "atr": {tf: _num((v or {}).get("atr14")) for tf, v in tfs.items() if isinstance(v, dict)}}
 
     async def _levels(self, client: httpx.AsyncClient, pos: dict, trail_state: dict | None = None) -> dict:
@@ -1020,6 +1037,8 @@ class PersonalTracker(LivePriceMixin):
                 self._overlay_leg(pos, leg, fresh["ltp"])
                 self._position_added(pos, old_qty, old_avg, now)
             await self._ensure_levels(client, pos, now)
+            if pos.get("kind") == "OPTION":
+                pos["underlying_quote"] = await self._underlying(client, pos.get("underlying"), now)
             if price_alerts and self._quote_ok(quote_at, now):
                 await self._check(client, pos, now)
                 self._time_check(pos, now)
@@ -1151,7 +1170,9 @@ class PersonalTracker(LivePriceMixin):
         from orchestrator import stop_check
         if not timeframe or stop_check.index_frozen(pos.get("underlying"), now):
             return None
-        data = await self._underlying(client, pos.get("underlying"), now)
+        data = pos.get("underlying_quote")
+        if data is None:   # older stored rows / direct callers; keep the same read-only quote source
+            data = await self._underlying(client, pos.get("underlying"), now)
         if not data or data.get("ltp") is None:
             return None
         atr = (data.get("atr") or {}).get(str(timeframe))
@@ -1627,6 +1648,12 @@ class PersonalTracker(LivePriceMixin):
         view["price_source"], view["price_at"] = pos.get("price_source"), pos.get("price_at")   # live tick vs REST
         view["first_seen"] = pos.get("first_seen")
         view["anchor_entry"] = pos.get("anchor_entry")
+        if pos.get("kind") == "OPTION":
+            quote = pos.get("underlying_quote") or {}
+            view.update(underlying_ltp=quote.get("ltp"), underlying_as_of=quote.get("as_of"),
+                        underlying_source=quote.get("source"),
+                        underlying_reason=quote.get("reason") or
+                        (None if quote.get("ltp") is not None else "Signal Engine quote has not been captured"))
         # R-083: ONE verdict (HOLD / BOOK / EXIT) from the technical stop, trail and targets only; the clients
         # render it. Sizing (budget vs risk at the rule stop) is separate information, never a stop.
         view["verdict"] = verdict_for({**view, "levels": view["levels"]}) if is_open else None

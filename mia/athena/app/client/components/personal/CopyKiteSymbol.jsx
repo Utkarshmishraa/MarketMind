@@ -14,7 +14,7 @@ import styles from './PersonalTrades.module.css';
 // navigator.clipboard does not exist (lib/clipboard.js: textarea + execCommand fallback). Button labels are plain
 // ASCII words ("Copy", "Copied", "Copy failed - select and copy").
 // T-386 follow-up: bidi marks, soft hyphens and the like are removed before the symbol check too (cleanCopyText).
-const CODE = { fontFamily: 'Consolas, "Courier New", monospace', fontSize: '11px', userSelect: 'all' };
+const CODE = { fontFamily: 'Consolas, "Courier New", monospace', fontSize: '13px', userSelect: 'all' };
 const HIDDEN = { ...CODE, position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' };
 export const COPY_LABEL = { idle: 'Copy', done: 'Copied', manual: 'Copy failed - select and copy' };
 

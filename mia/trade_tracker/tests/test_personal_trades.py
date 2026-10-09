@@ -119,11 +119,16 @@ def types(tracker):
 
 def test_open_levels_once_events_deduped_and_delivered(setup):
     tracker, upstream, repo = setup
+    upstream.underlying = {"ltp": 2144.25, "atr": {"5m": 10.0}}
     run(sync(upstream, tracker, NOW))
     run(sync(upstream, tracker, NOW + timedelta(minutes=1)))
     view = tracker.positions(NOW)["items"][0]
     assert view["source"] == "PERSONAL" and view["status"] == "OPEN" and view["lots"] == 2
     assert view["levels"]["stop"] == 42.0 and view["levels"]["targets"] == [60.0, 65.0, 72.0]
+    assert view["underlying_ltp"] == 2144.25
+    assert view["underlying_as_of"] == (NOW + timedelta(minutes=1)).isoformat()
+    assert view["underlying_source"] == "SIGNAL_ENGINE"
+    assert view["underlying_reason"] is None
     assert view["levels"]["label"] == "MIA rule levels — decision support, not advice"
     assert view["risk"]["rupees_to_stop"] == 6300.0 and view["risk"]["one_r"] == 7000.0
     assert "within_limit" not in view["risk"] and "per_trade_limit" not in view["risk"]
@@ -137,6 +142,16 @@ def test_open_levels_once_events_deduped_and_delivered(setup):
     # Personal trades never enter MIA's own risk-day state.
     day = repo.risk_day(NOW.date().isoformat())
     assert day["trades_taken"] == 0 and day["daily_loss_rupees"] == 0
+
+
+def test_option_payload_explains_unknown_underlying_quote(setup):
+    tracker, upstream, _ = setup
+    run(sync(upstream, tracker, NOW))  # the mocked Signal Engine returns 404
+    view = tracker.positions(NOW)["items"][0]
+    assert view["underlying_ltp"] is None
+    assert view["underlying_as_of"] is None
+    assert view["underlying_source"] is None
+    assert view["underlying_reason"] == "Signal Engine returned HTTP 404"
 
 
 def test_stop_near_then_stop_hit_once_each(setup):
