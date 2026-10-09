@@ -176,26 +176,7 @@ async function mockAthenaApi(page) {
   });
 }
 
-test.fixme('dashboard shows actionable buy and sell signals and removes retired navigation', async ({ page }) => {
-  await mockAthenaApi(page);
-  await page.goto('/dashboard');
-
-  await expect(page.getByRole('heading', { name: 'NIFTY 50 heatmap' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Top 5 Buy' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Top 5 Sell' })).toBeVisible();
-  await expect(page.getByText('OMNI', { exact: true })).toBeVisible();
-  await expect(page.getByText(/APPROACHING · 0.88% away/)).toBeVisible();
-  await expect(page.getByText('APLAPOLLO 27 OCT 2140 PE · lot 350')).toBeVisible();
-  await expect(page.getByText('▼ BUY PE · intraday breakdown')).toBeVisible();
-  await expect(page.getByText('RELIANCE', { exact: true })).toBeVisible();
-  await expect(page.getByText('TCS', { exact: true })).toBeVisible();
-  await expect(page.getByText('INFY', { exact: true })).toBeVisible();
-  await expect(page.getByText('VERIFY LIQUIDITY')).toBeVisible();
-
-  for (const retired of ['Holdings', 'Technical Analysis', 'Tickers', 'F&O', 'Watchlist', 'Alerts', 'Signals']) {
-    await expect(page.getByRole('link', { name: retired, exact: true })).toHaveCount(0);
-  }
-});
+// The previous dashboard assertion duplicated v1 headings and is retired: t552 is the canonical mocked Dashboard v2 suite.
 
 test.fixme('news feed is unfiltered and supports pagination', async ({ page }) => {
   await mockAthenaApi(page);
