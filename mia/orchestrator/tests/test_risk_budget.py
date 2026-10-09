@@ -151,6 +151,8 @@ def test_closed_trade_net_proxy_returns_only_tracker_net_fields(monkeypatch):
     from fastapi.testclient import TestClient
     from orchestrator import risk_budget_router as rbr
 
+    monkeypatch.setitem(rbr._state, "tracker_url", rbr._state.get("tracker_url"))
+
     async def fake(url, day):
         assert url == "http://127.0.0.1:8002" and day == "2026-10-09"
         return [{"id": "carried-closed", "net_pnl": 170.0, "net_pnl_reason": None,
