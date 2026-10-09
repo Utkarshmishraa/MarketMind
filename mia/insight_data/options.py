@@ -91,7 +91,7 @@ def buildup(price_change, oi_change, price_pct=None, oi_pct=None, min_price_pct=
     return "SHORT_COVERING" if price_change > 0 else "LONG_UNWINDING"
 
 
-def option_side(quote: dict | None, *, strike: float, expiry: date, spot, now: datetime, call: bool, prev_oi=None) -> dict:
+def option_side(quote: dict | None, *, strike: float, expiry: date, spot, now: datetime | None, call: bool, prev_oi=None) -> dict:
     """One CE or PE entry in the Insight option-chain shape, built from one Kite quote."""
     q = quote or {}
     ltp = _num(q.get("last_price"))
@@ -100,7 +100,7 @@ def option_side(quote: dict | None, *, strike: float, expiry: date, spot, now: d
     oi = _num(q.get("oi"))
     oi_change = int(oi - prev_oi) if oi is not None and _num(prev_oi) is not None else None
     bid, ask = best((q.get("depth") or {}).get("buy")), best((q.get("depth") or {}).get("sell"))
-    iv = implied_volatility(ltp, spot, strike, years_to_expiry(expiry, now), call) if ltp and spot else None
+    iv = implied_volatility(ltp, spot, strike, years_to_expiry(expiry, now), call) if ltp and spot and now is not None else None
     return {
         "strikePrice": strike, "expiryDate": expiry.isoformat(),
         "lastPrice": ltp, "change": change,

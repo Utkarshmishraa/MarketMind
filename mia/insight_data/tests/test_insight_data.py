@@ -52,6 +52,7 @@ def test_kite_timestamps_and_session():
     assert kite_time("2026-10-01T09:15:00+0530").isoformat() == "2026-10-01T09:15:00+05:30"
     assert kite_time("2026-10-01 15:29:59").isoformat() == "2026-10-01T15:29:59+05:30"
     assert kite_time("garbage") is None
+    assert kite_time(datetime(1970, 1, 1, 5, 30, tzinfo=IST)) is None  # epoch 0 is a missing Kite timestamp
     assert market_session(datetime(2026, 10, 4, 12, 0, tzinfo=IST))["session_state"] == "WEEKEND CLOSED"
     assert market_session(datetime(2026, 10, 5, 10, 0, tzinfo=IST))["is_market_open"] is True
     assert market_session(datetime(2026, 10, 2, 10, 0, tzinfo=IST))["session_state"] == "HOLIDAY CLOSED"
@@ -60,6 +61,7 @@ def test_kite_timestamps_and_session():
 class FakeKite:
     """SIMULATED Kite: two NIFTY strikes, one expiry."""
     last_error = None
+    timestamp = "2026-10-05 10:59:59"
 
     async def instruments(self, exchange="NFO"):
         return [{"name": "NIFTY", "instrument_type": t, "segment": "NFO-OPT", "expiry": "2026-10-06", "strike": str(k),
@@ -73,7 +75,7 @@ class FakeKite:
                 out[n] = {"last_price": 22421.95, "timestamp": "2026-10-05 10:59:58"}
             elif n.startswith("NFO:"):
                 out[n] = {"last_price": 100.0, "ohlc": {"close": 90.0, "open": 95.0}, "oi": 5000, "volume": 10,
-                          "timestamp": "2026-10-05 10:59:59", "depth": {"buy": [{"price": 99.5, "quantity": 65}],
+                          "timestamp": self.timestamp, "depth": {"buy": [{"price": 99.5, "quantity": 65}],
                                                                          "sell": [{"price": 100.5, "quantity": 65}]}}
         return out
 
@@ -99,6 +101,18 @@ def test_chain_from_simulated_kite(monkeypatch):
     assert atm["CE"]["bidprice"] == 99.5 and second["provider"] == "KITE"
     with pytest.raises(KiteError):
         asyncio.run(data.option_chain("NOPE"))
+
+
+def test_epoch_zero_option_timestamps_leave_as_of_and_iv_unknown(monkeypatch):
+    monkeypatch.setattr(chain_mod, "datetime", type("D", (datetime,), {"now": staticmethod(lambda tz=None: NOW)}))
+    kite = FakeKite()
+    kite.timestamp = datetime(1970, 1, 1, 5, 30, tzinfo=IST)
+    data = InsightData(kite, ttl=0)
+
+    chain = asyncio.run(data.option_chain("NIFTY"))
+
+    assert chain["timestamp"] is None
+    assert all(side["impliedVolatility"] is None for row in chain["strikes"] for side in (row["CE"], row["PE"]))
 
 
 def test_instrument_facts_come_from_kite_and_report_config_drift(monkeypatch):

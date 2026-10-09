@@ -80,7 +80,8 @@ def kite_time(value) -> datetime | None:
         stamp = datetime.fromisoformat(text)
     except ValueError:
         return None
-    return stamp if stamp.tzinfo else stamp.replace(tzinfo=IST)
+    stamp = stamp if stamp.tzinfo else stamp.replace(tzinfo=IST)
+    return None if stamp.timestamp() <= 0 else stamp
 
 
 def oi_analytics_from_chain(chain: dict) -> dict:
@@ -267,9 +268,9 @@ class InsightData:
         quotes = await self.kite.quote(names)
         stamps = [kite_time(q.get("timestamp") or q.get("last_trade_time")) for q in quotes.values()]
         stamps = [s for s in stamps if s]
-        as_of = max(stamps) if stamps else datetime.now(IST)
-        session_day = as_of.date().isoformat()
-        self._ensure_prev_oi(session_day, [r["instrument_token"] for r in by_key.values()], as_of.date())
+        as_of = max(stamps) if stamps else None
+        session_day = (as_of or datetime.now(IST)).date().isoformat()
+        self._ensure_prev_oi(session_day, [r["instrument_token"] for r in by_key.values()], date.fromisoformat(session_day))
         prev_ready = all((session_day, r["instrument_token"]) in self._prev_oi for r in by_key.values())
         chain_rows = []
         for strike in window:
@@ -289,7 +290,7 @@ class InsightData:
                 "pcr": stats["pcr"], "pcr_atm_5": stats["pcr_atm_5"], "max_pain": stats["max_pain"],
                 "total_ce_oi": stats["total_ce_oi"], "total_pe_oi": stats["total_pe_oi"],
                 "strikes": chain_rows, "source": self._source(stamps), "provider": "KITE",
-                "timestamp": as_of.isoformat(),
+                "timestamp": as_of.isoformat() if as_of else None,
                 "oi_change_status": "READY" if prev_ready else "LOADING (previous-session OI is being fetched)",
                 "_analytics": stats}
 
