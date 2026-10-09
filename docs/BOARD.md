@@ -24,16 +24,16 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 15:05 IST (after `a7ea804`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 15:40 IST (after `1cb7f5b`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 2 | 74 | 3 | 27 |  |
+| Claude | 3 | 74 | 3 | 27 |  |
 | Codex |  | 10 |  | 31 |  |
 | User |  |  |  | 3 |  |
-| **All (150)** | **2** | **84** | **3** | **61** | **0** |
+| **All (151)** | **3** | **84** | **3** | **61** | **0** |
 
-**In Progress:** T-509 (Claude), T-511 (Claude)
+**In Progress:** T-509 (Claude), T-511 (Claude), T-551 (Claude)
 
 **In Review:** T-416 (Codex), T-417 (Claude), T-418 (Claude), T-425 (Claude), T-427 (Claude), T-428 (Claude), T-431 (Claude), T-432 (Claude), T-433 (Claude), T-434 (Claude), T-435 (Claude), T-436 (Claude), T-437 (Claude), T-438 (Claude), T-439 (Claude), T-440 (Claude), T-441 (Claude), T-443 (Claude), T-444 (Claude), T-445 (Claude), T-446 (Claude), T-448 (Claude), T-449 (Claude), T-450 (Codex), T-451 (Claude), T-453 (Claude), T-454 (Claude), T-455 (Claude), T-456 (Claude), T-457 (Claude), T-458 (Claude), T-459 (Claude), T-460 (Claude), T-461 (Claude), T-462 (Codex), T-463 (Claude), T-464 (Claude), T-465 (Claude), T-466 (Claude), T-467 (Claude), T-468 (Codex), T-469 (Claude), T-470 (Claude), T-471 (Claude), T-472 (Claude), T-473 (Claude), T-476 (Claude), T-477 (Claude), T-478 (Claude), T-480 (Claude), T-481 (Claude), T-482 (Claude), T-483 (Claude), T-484 (Claude), T-508 (Claude), T-512 (Claude), T-513 (Claude), T-515 (Claude), T-519 (Claude), T-520 (Claude), T-521 (Claude), T-522 (Codex), T-524 (Claude), T-525 (Claude), T-526 (Claude), T-527 (Claude), T-529 (Claude), T-530 (Claude), T-531 (Claude), T-532 (Claude), T-533 (Codex), T-534 (Codex), T-535 (Codex), T-538 (Claude), T-539 (Claude), T-540 (Claude), T-541 (Claude), T-542 (Claude), T-543 (Codex), T-544 (Codex), T-545 (Claude), T-546 (Claude), T-548 (Claude), T-228 (Claude)
 
@@ -202,6 +202,7 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-548 | Open stock-option positions priced 16-20 s old (demo check 13:45: AUROPHARMA26OCT1700CE 20.1 s, OIL26OCT440PE 16.1 s, KOTAKBANK26OCT450CE 5.1 s, ANANDRATHI26OCT2040PE 20 s at 13:21) while index legs are live: check whether the signal-engine Kite stream subscribes newly opened stock-option positions or the Tracker falls back to REST polling; keep held positions on the live stream | Claude | Claude review | IN REVIEW (9 Oct, no code: every open position already rides the Kite WebSocket, price_source=KITE_WS_TICK; Tracker leases its held tokens on :8005 every second; AUROPHARMA/OIL packets ~21 s apart with an unchanged price = Kite sends nothing new for quiet illiquid contracts, age is honest; extra staleness at 13:21/13:45 = restarts. Acceptance changed by the lead: subscribed + age from the Kite exchange time + delayed label after 30 s; '<5 s' cannot be met honestly. trade_tracker+signal_engine 939 passed) | Every open position is subscribed (KITE_WS_TICK), its age is shown from the exchange time, delayed label after 30 s |
 | T-549 | WSL instance restarted ~26 times 13:52-14:41 and was shut down 14:38-14:41 in market hours: the manual keep-alive (wsl.exe ... sleep infinity) died around the 13:45 deploy, so Ubuntu terminated whenever no wsl client was attached (vmIdleTimeout=-1 only keeps the VM). Find what killed the keep-alive (deploy / install-suite / session cleanup), make the keep-alive survive deploys, alert when the instance restarts in the session; permanent owner task is T-507 | Claude | Claude review | TODO (9 Oct, HIGH; keep-alive restored 14:41:52) | A deploy in the session leaves the keep-alive running; an instance restart raises an incident |
 | T-550 | Quiet contracts look broken (T-548): next to a position's price show 'last exchange update N s ago · stream live' (stream connected, no new packet) vs 'delayed' (stream down / REST), never claiming the price is live | Codex | Claude review | TODO (9 Oct) | vitest: stream live + old packet renders 'last exchange update N s ago · stream live'; stream down renders 'delayed' |
+| T-551 | Post-session review 9 Oct (user, client feedback: 'none of the targets were better suggestion or idea', 'too laggy', 'UI is not dynamic, lots of refinement', 'no single NIFTY CE buy while the market went up, then sideways'): A signals + idea quality (quant, primary/expert sources, outcomes of today's ideas), B lag/performance, C UI dynamism + refinement, D fixed vs pending status; findings become tickets split Claude (heavy) / Codex [CODEX-OK] small | Claude | Claude specialist agents | IN PROGRESS (9 Oct 15:40, 4 review agents, docs/reviews/2026-10/postsession-2026-10-09/) | 4 area files + SUMMARY.md with ranked tickets on the board before the 10 Oct open |
 
 ## User decisions pending (D-01..D-29; question, options, recommendation and consequence of not deciding are in docs/reviews/PRODUCT-REVIEW-2026-10.md section 6)
 

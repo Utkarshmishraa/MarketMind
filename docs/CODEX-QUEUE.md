@@ -19,24 +19,17 @@ in the same commit, then take the next item here.
   - Desk v2 (T-525/T-529, Claude): `mia/orchestrator/dashboard/desk-*.js|css`, `mia/orchestrator/desk_watch*.py`,
     `tests/e2e/desk-v2-ui.cjs`
 
-## Now (in this order) — updated 9 Oct 13:25 IST
-Done by Codex and reviewed: T-533, T-534, T-535 (gate test updated for /fno/:path*), T-543 (no builder bug: trailing stops), T-544.
-Commit rule (shared checkout): `git commit -m "..." -- <paths>` (new files: `git add -N <file>` first); never leave files staged.
-1. **T-536** Open P&L disagrees on one screen (Personal trades v2: header 'Open P&L +₹578.50' vs trade file 'open profit ₹143.00'
-   for the only open trade, 9 Oct ~12:05). Find the two code paths (header summary vs trade file in
-   `mia/athena/app/client/components/personal-v2/*` and the Tracker fields they read: `pnl`, `unrealised`, `leg_pnl`, `day.unrealised`),
-   name the basis difference (realised legs / fills vs avg / stale price) and make both show the same number with its basis named.
-   Test: header open P&L == sum of open trade files for the same payload (fixture with a partly closed leg). T-532 is done, the files are free.
-2. **T-537** Portfolio header contradicts every other page (T-529 F1/F2): 'UNVERIFIED', quote age UNAVAILABLE, 'mode not reported'
-   while the shell shows in session / live / SHADOW; 'Kite holdings available (1)' but the table is empty. Make the Portfolio status
-   read the same sources as the shell (find them in `components/shell-v2/*`) and render the Kite holding row. Files:
-   `mia/athena/app/client/components/portfolio/*` (+ tests). Logic change: commit to develop, Claude ships it.
-3. **T-547** Dashboard v2 'Your day' / 'Needs you' timeout (row on the board): `components/dashboard-v2/useDashV2.js` + tests.
-4. **14:00 IST, read-only:** T-523 re-measure stock idea alert latency (bar close -> inbox `received_at`) for ideas after 13:45;
-   write the numbers into the T-523 row (no code).
-5. **After 15:45 only:** T-429 / T-430 / T-485 read-only evidence checks (see their rows).
-Not yours today: desk files (T-546 in progress, BLOCKER), `mia/orchestrator/` DB/scheduler files (T-530 in progress),
-`ideas/router.py`, T-539 (Claude), held T-370 files.
+## Now (in this order) — updated 9 Oct 15:45 IST (market closed; commits to develop are open, Claude ships)
+Latest live: 9d448d9 (see RELEASE DONE). Commit rule: `git commit -m "..." -- <paths>` (new files: `git add -N` first); never leave files staged.
+Your tickets keep each one small; if a test runner cannot start, say so in the row (Claude runs the full gate).
+1. **T-536** Open P&L disagrees on one screen (Personal trades v2 header vs trade file) — see the row; files `components/personal-v2/*`.
+2. **T-537** Portfolio header status + Kite holding row — `components/portfolio/*`.
+3. **T-547** Dashboard v2 'loading…' instead of timeout UNAVAILABLE — `components/dashboard-v2/useDashV2.js`.
+4. **T-550** Quiet contracts: 'last exchange update N s ago · stream live' vs 'delayed' next to a position price
+   (Personal trades v2 trade file + list card; the Tracker row has price_source / price_at; stream state from the payload) + vitest.
+5. **T-429 / T-430 / T-485** read-only evidence checks for 9 Oct (see their rows), results into the rows.
+New [CODEX-OK] tickets from the post-session review (T-551) will be added here tonight.
+Not yours: desk files, `mia/orchestrator/*`, `mia/trade_tracker/*` (T-539 in progress), `mia/insight_data/*`, held T-370 files.
 
 ## Next (after "RELEASE DONE", small tickets, in this order)
 1. **T-473 leftover** — the ACTIONABLE docstring in `mia/orchestrator/aiad_validation.py` (docs-only change in that file).
