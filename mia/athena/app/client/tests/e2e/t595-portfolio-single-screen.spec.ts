@@ -1,3 +1,5 @@
+import {mkdir} from 'node:fs/promises';
+import path from 'node:path';
 import {test, expect, type Page} from './support/test';
 import {VISUAL, VISUAL_SIZES, expectScreen, linuxOnly} from './support/visual';
 import {BASE_URL} from './support/env';
@@ -91,7 +93,9 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await expect(page.getByTestId('kite-holding-tiles')).toBeVisible({timeout: 30_000});
     await expect(page.getByRole('img', {name: /Allocation of 2 Kite holdings/})).toBeVisible();
     await expect(page.getByText('No imported holdings yet. Kite holdings stay separate.')).toBeVisible();
-    const shot = await page.screenshot();
+    const debugDir = process.env.T625_SCREENSHOT_DIR;
+    if (debugDir) await mkdir(debugDir, {recursive: true});
+    const shot = await page.screenshot({path: debugDir ? path.join(debugDir, `portfolio-${width}.png`) : undefined});
     await info.attach(`portfolio-${width}`, {body: shot, contentType: 'image/png'});
     const facts = await page.evaluate(() => ({
       pageScroll: document.documentElement.scrollHeight > innerHeight + 1 || document.documentElement.scrollWidth > innerWidth + 1,
