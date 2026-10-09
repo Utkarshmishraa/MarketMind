@@ -651,10 +651,14 @@ def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: dat
         d_ce = d_pe = None
     pressure = balance(d_pe, d_ce)
     flows = {"bullish_inr": 0.0, "bearish_inr": 0.0, "pe_writing_inr": 0.0, "ce_writing_inr": 0.0, "by_class": {}, "classified": 0,
-             "fresh_inr": 0.0, "closing_inr": 0.0}
+             "fresh_inr": 0.0, "closing_inr": 0.0, "contracts": 0, "below_materiality": 0}
     for k in near:
         for side in ("CE", "PE"):
             c = ch[k][side]
+            flows["contracts"] += 1
+            # T-538: a contract whose price AND OI both moved but got no class was filtered by the materiality thresholds
+            if not c["buildup"] and c["price_chg"] and c["oi_chg"] and c["ltp"]:
+                flows["below_materiality"] += 1
             if c["buildup"] and c["oi_chg"] is not None and c["ltp"]:
                 direction = READING[(side, c["buildup"])][0]
                 inr = abs(c["oi_chg"]) * c["ltp"]
@@ -669,6 +673,17 @@ def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: dat
                     flows["pe_writing_inr" if side == "PE" else "ce_writing_inr"] += inr
     flow_total = flows["bullish_inr"] + flows["bearish_inr"]
     flow_dom = (flows["bullish_inr"] - flows["bearish_inr"]) / flow_total if has_hist and flow_total else None
+    # T-538: say WHY there is no fresh build-up. "no fresh build-up" was shown while put OI rose by crores, because every
+    # contract that moved was under the materiality thresholds (both axes required).
+    if flows["classified"] == 0 and flows["below_materiality"]:
+        # kept short: the smart-money label is cut at 200 characters
+        why_flow = (f"{flows['below_materiality']} of {flows['contracts']} ATM+-{n} contracts under build-up materiality "
+                    f"(price >= {mat.get('min_price_change_pct')}% AND OI >= {mat.get('min_oi_change_pct')}% since "
+                    f"{(first.at if first else last.at):%H:%M})")
+    elif flows["classified"]:
+        why_flow = f"no fresh build-up: all {flows['classified']} classified contracts are closing positions (unwinding / covering)"
+    else:
+        why_flow = "no contract with both a price and an OI change"
 
     wl = walls(last.rows, cfg["walls"]["weak_margin_pct"])
     mp = max_pain_strike(last.rows)
@@ -708,7 +723,7 @@ def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: dat
               f"fresh OI-increasing flow: bullish Rs {flows['bullish_inr'] / 1e7:.2f} Cr vs bearish Rs {flows['bearish_inr'] / 1e7:.2f} Cr; "
               f"closing positions Rs {flows['closing_inr'] / 1e7:.2f} Cr; {flows['classified']} contracts; not in the directional score "
               "(its direction is the premium's sign)",
-              reason=None if flow_dom is not None else (why_hist if not has_hist else "no fresh build-up"), directional=False),
+              reason=None if flow_dom is not None else (why_hist if not has_hist else why_flow), directional=False),
         _comp("underlying_alphatrend", "price_action", "Underlying AlphaTrend", u_at.get("state"),
               {"BULLISH": 1, "BEARISH": -1, "NEUTRAL": 0}.get(u_at.get("state")),
               f"{u_at.get('position', 'n/a')} the line; {u_at['bars']} x {bar_min}m bars",

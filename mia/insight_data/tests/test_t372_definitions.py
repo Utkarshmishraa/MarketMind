@@ -243,3 +243,29 @@ def test_alias_fields_carry_a_meaning(tmp_path):
     import inspect
     src = inspect.getsource(sg.compute) + inspect.getsource(atm_api._signal)
     assert "certainty" not in src.replace("buyer_min_certainty_pct", "").replace("not a certainty", "")
+
+
+# ── T-538: an empty build-up flow must say it was the materiality filter, not "no fresh build-up" ────────────────
+def test_t538_flow_reason_names_the_materiality_filter_when_every_contract_is_under_it(tmp_path):
+    """Live 9 Oct 12:19: put OI +7.25 Cr in ATM+-5, yet the panel said 'no fresh build-up' because the thresholds
+    (price >= 60.04 %, OI >= 78.4 %, both required) filtered all 22 contracts. SIMULATED fixture: prior sessions with
+    300 % moves on both axes make the thresholds unreachable for the fixture's intraday moves."""
+    store = build_store(tmp_path, 150)
+    for d in (1, 2, 3):
+        _add_session(store, datetime(2026, 10, d, 9, 15, tzinfo=IST), 4.0, 4.0)
+    cfg = {**CFG, "buildup_materiality": {"mode": "median_abs_change", "lookback_sessions": 5, "min_price_change_pct": 0.0,
+                                          "min_oi_change_pct": 0.0}}
+    m = sg.compute(store, "NIFTY", cfg, now=datetime(2026, 10, 5, 23, 0, tzinfo=IST), lot_size=65, lot_source="test")
+    assert m["buildup_materiality"]["min_price_change_pct"] == 300.0 and m["buildup_materiality"]["min_oi_change_pct"] == 300.0
+    assert m["flows"]["classified"] == 0 and m["flows"]["below_materiality"] > 0
+    comp = next(c for c in m["components"] if c["id"] == "buildup_flow")
+    assert comp["vote"] is None
+    assert "materiality" in comp["reason"] and "300.0%" in comp["reason"] and comp["reason"] != "no fresh build-up"
+    assert f"of {m['flows']['contracts']} ATM+-" in comp["reason"]
+    from insight_data import signals_api
+    label = signals_api.smart_money_payload(m, cfg)["label"]          # cut at 200 characters: the thresholds must survive
+    assert "materiality (price >= 300.0% AND OI >= 300.0%" in label
+    # the same fixture with the sign-only rule (the published Varsity table, floors 0) classifies contracts
+    signed = sg.compute(store, "NIFTY", {**cfg, "buildup_materiality": FIXED}, now=datetime(2026, 10, 5, 23, 0, tzinfo=IST),
+                        lot_size=65, lot_source="test")
+    assert signed["flows"]["classified"] > 0 and signed["flows"]["below_materiality"] == 0
