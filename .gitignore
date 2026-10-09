@@ -33,3 +33,5 @@ docs/audit/2026-10/tools/*/*.jsonl
 
 # T-529 audit screenshots show personal P&L: never commit
 docs/designs/screens/2026-10-09-t529-audit/
+# post-session review screenshots show personal P&L: never commit
+docs/designs/screens/2026-10-09-postsession/
