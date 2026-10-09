@@ -47,6 +47,7 @@ async function emptyAreaRatio(page: Page) {
     }
     root.querySelectorAll('button, select, input, svg, [role="img"]').forEach(el => mark(el.getBoundingClientRect()));
     const heights = new Array(cols).fill(0); let best = 0;
+    let bestBox: {left: number; top: number; width: number; height: number} | null = null;
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) heights[x] = grid[y][x] ? 0 : heights[x] + 1;
       const stack: number[] = [];
@@ -54,12 +55,17 @@ async function emptyAreaRatio(page: Page) {
         const cur = x === cols ? 0 : heights[x];
         while (stack.length && heights[stack[stack.length - 1]] >= cur) {
           const top = stack.pop() as number, left = stack.length ? stack[stack.length - 1] + 1 : 0;
-          best = Math.max(best, heights[top] * (x - left));
+          const area = heights[top] * (x - left);
+          if (area > best) {
+            best = area;
+            bestBox = {left: left * step, top: (y - heights[top] + 1) * step,
+              width: (x - left) * step, height: heights[top] * step};
+          }
         }
         stack.push(x);
       }
     }
-    return best * step * step / (innerWidth * innerHeight);
+    return {ratio: best * step * step / (innerWidth * innerHeight), box: bestBox};
   });
 }
 
@@ -93,7 +99,8 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     }));
     expect(facts.pageScroll, 'the page itself must remain on one screen').toBe(false);
     expect(facts.root && facts.root.bottom).toBeLessThanOrEqual(height + 1);
-    expect(await emptyAreaRatio(page), 'no empty rectangle exceeds 10% of the viewport').toBeLessThanOrEqual(0.10);
+    const emptyArea = await emptyAreaRatio(page);
+    expect(emptyArea.ratio, `no empty rectangle exceeds 10% of the viewport; largest is ${JSON.stringify(emptyArea.box)}`).toBeLessThanOrEqual(0.10);
   });
 }
 
