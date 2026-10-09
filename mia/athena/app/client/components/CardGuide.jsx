@@ -1,7 +1,8 @@
 'use client';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import MetricHelp from './MetricHelp';
 import {cardTooltip} from '../lib/card-guide';
+import {orchestratorDashboardUrl} from '../lib/backend-transport';
 
 const PAGE = {
   '/development':['This local board shows recorded requirements, task ownership and review status. A passing test is not financial validation.','The project board kept on this machine (read-only view).'],
@@ -11,10 +12,13 @@ const PAGE = {
   '/backtesting':['Historical tests describe how a strategy behaved under its stated assumptions. Fees, fills, period and sample size affect the result.','Deterministic backtest calculations run by Athena.'],
   '/settings':['Settings control connections and service behaviour. Connected credentials do not guarantee fresh market data.','Athena broker connection and service configuration.'],
   '/dashboard':['Research conditions help you decide what to investigate. They are separate from approved trades and your actual broker fills.','Athena quotes and scanner plus Orchestrator read-only data.'],
+  '/orchestrator':['Where trade ideas are checked by the rules and you decide. Look at Active trades first, then the approval queue. Nothing is placed for you.','The read-only Orchestrator dashboard embedded from this PC.'],
 };
 
 export default function CardGuide({pathname}){
+  const [standaloneUrl,setStandaloneUrl]=useState('');
   const [meaning,owner]=PAGE[pathname] || ['Check the source, time and units before interpreting this information.','The service that supplies this page (see System for its status).'];
+  useEffect(()=>{if(pathname==='/orchestrator')setStandaloneUrl(orchestratorDashboardUrl(window.location));},[pathname]);
   useEffect(()=>{
     if(pathname==='/orchestrator')return;
     let timer;const original=new WeakMap();
@@ -37,5 +41,5 @@ export default function CardGuide({pathname}){
     observer.observe(root,{childList:true,subtree:true});
     return()=>{observer.disconnect();clearTimeout(timer);};
   },[pathname,meaning,owner]);
-  return pathname==='/orchestrator'?null:<div className="page-learning-help"><MetricHelp meaning={meaning} owner={owner}/></div>;
+  return <div className="page-learning-help"><MetricHelp meaning={meaning} owner={owner} action={pathname==='/orchestrator' && standaloneUrl ? <a href={standaloneUrl} target="_blank" rel="noreferrer">Open Orchestrator standalone</a> : null}/></div>;
 }

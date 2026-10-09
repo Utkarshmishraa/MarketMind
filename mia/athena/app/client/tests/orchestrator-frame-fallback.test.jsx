@@ -19,9 +19,12 @@ describe('Orchestrator frame fallback', () => {
 
   it('the page swaps the frame for the notice and keeps the standalone link', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'orchestrator', 'page.jsx'), 'utf8');
+    const guide = fs.readFileSync(path.join(__dirname, '..', 'components', 'CardGuide.jsx'), 'utf8');
     expect(src).toMatch(/downSince \? \(/);
     expect(src).toMatch(/role="alert"/);
-    expect(src).toMatch(/Open Orchestrator standalone/);
+    expect(src).toMatch(/className="insight-embed-page orchestrator-full-bleed"/);
+    expect(src).toMatch(/<PageHeader title="Orchestrator" \/>/);
+    expect(guide).toMatch(/Open Orchestrator standalone/);
     expect(src).toMatch(/setInterval\(probe, PROBE_MS\)/);
     expect(src).toMatch(/fails >= 2 \? firstFail : null/);   // one slow probe never swaps the live frame
   });

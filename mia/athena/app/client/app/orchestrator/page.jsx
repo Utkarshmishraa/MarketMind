@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react';
 import PageHeader from '@/components/ui/PageHeader';
-import IconButton from '@/components/ui/IconButton';
 import { orchestratorDashboardUrl } from '@/lib/backend-transport';
 import { PROBE_MS, probeOrchestrator, unreachableText } from '@/lib/orchestrator-frame';
 
@@ -30,12 +29,8 @@ export default function OrchestratorPage() {
   }, []);
 
   return (
-    <main className="insight-embed-page">
-      <PageHeader
-        title="Orchestrator"
-        purpose="Where trade ideas are checked by the rules and you decide. Look at Active trades first, then the approval queue. Nothing is placed for you."
-        actions={url ? <IconButton icon="external" label="Open Orchestrator standalone" href={url} /> : null}
-      />
+    <main className="insight-embed-page orchestrator-full-bleed" data-testid="orchestrator-frame-page">
+      <PageHeader title="Orchestrator" />
       {downSince ? (
         <p className="insight-embed-down" role="alert">
           {unreachableText(downSince)}.{' '}
