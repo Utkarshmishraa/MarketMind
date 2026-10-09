@@ -106,7 +106,13 @@ def _normalize_holdings(raw: list, broker: str) -> list[dict]:
         )
         # T-154 (Codex finding, closed 5 Oct): a missing or invalid number stays unknown (None) instead of
         # becoming 0 or the average price, so totals can say PARTIAL rather than understate silently.
-        quantity = _known(item.get("quantity"))
+        # T-463 (T-401 MF1, Kite Connect v3 portfolio docs, read 9 Oct 2026, https://kite.trade/docs/connect/v3/portfolio/):
+        # `quantity` is "Realised Quantity(T+2)" and `t1_quantity` the shares bought but not yet delivered, so the
+        # holding is quantity + t1_quantity; `collateral_quantity` (pledged) is reported, never subtracted.
+        settled = _known(item.get("quantity"))
+        t1 = _known(item.get("t1_quantity"))
+        pledged = _known(_first(item, "collateral_quantity", "pledged_quantity"))
+        quantity = settled + (t1 or 0) if settled is not None else None
         avg_price = _known(_first(item, "average_price", "avgPrice"))
         ltp = _known(_first(item, "last_price", "ltp"))
         pnl = _known(item.get("pnl"))
@@ -114,11 +120,8 @@ def _normalize_holdings(raw: list, broker: str) -> list[dict]:
             pnl = (ltp - avg_price) * quantity
         missing = [name for name, value in (("quantity", quantity), ("avgPrice", avg_price), ("ltp", ltp),
                                             ("pnl", pnl)) if value is None]
-        day_change_pct = float(
-            item.get("day_change_percentage")
-            or item.get("dayChangePct")
-            or 0
-        )
+        # T-463 (T-401 MF2): a day change Kite did not send is unknown (None), never 0 %.
+        day_change_pct = _known(_first(item, "day_change_percentage", "dayChangePct"))
         out.append({
             "symbol": symbol,
             "quantity": quantity,
@@ -126,6 +129,9 @@ def _normalize_holdings(raw: list, broker: str) -> list[dict]:
             "ltp": ltp,
             "pnl": pnl,
             "dayChangePct": day_change_pct,
+            "settledQuantity": settled,
+            "t1Quantity": t1,
+            "pledgedQuantity": pledged,
             "sector": str(item.get("sector") or "Unknown"),
             "exchange": str(item.get("exchange") or "NSE"),
             "isin": str(item.get("isin") or ""),
