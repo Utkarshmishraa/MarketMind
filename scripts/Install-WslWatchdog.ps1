@@ -22,7 +22,8 @@ $minutes = [int](Get-MmConf $root).WIN_WATCHDOG_INTERVAL_MINUTES
 $script = Join-Path $root 'scripts\Watch-MarketMindWsl.ps1'
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -WorkingDirectory $root -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`""
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes $minutes)
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -MultipleInstances IgnoreNew
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+  -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -MultipleInstances IgnoreNew
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
 Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force `
   -Description 'Starts WSL and the MarketMind services if they are down in market hours. Never shuts WSL down (T-255).' | Out-Null

@@ -11,6 +11,8 @@ foreach ($f in 'Update-MarketMind', 'Repair-MarketMind', 'Start-MarketMind', 'Ma
   [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root "scripts\$f.ps1"), [ref]$null, [ref]$errors)
   Check ($errors.Count -eq 0) "parses: $f.ps1 $($errors | ForEach-Object { $_.Message } | Select-Object -First 2)"
 }
+$watchdogInstaller = Get-Content (Join-Path $root 'scripts\Install-WslWatchdog.ps1') -Raw
+Check (($watchdogInstaller -match '-AllowStartIfOnBatteries') -and ($watchdogInstaller -match '-DontStopIfGoingOnBatteries')) 'T-571 watchdog task starts and continues on battery'
 Check ((Get-Content (Join-Path $root 'Morning-Check.cmd') -Raw) -match 'marketmind go-no-go') 'Morning-Check.cmd calls marketmind go-no-go'
 foreach ($c in 'Status-MarketMind', 'Build-MarketMind-Data', 'Load-FNO-Ban-List', 'Signal-Engine-Mode', 'Run-Fault-Drills') {   # 5 Oct: every operational step is one icon
   $raw = [IO.File]::ReadAllText((Join-Path $root "$c.cmd"))
