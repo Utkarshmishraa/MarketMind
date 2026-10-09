@@ -71,7 +71,7 @@
 .k { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 1px; align-content: start; min-width: 0; }
 .k > span { grid-column: 1 / -1; font-size: 12px; color: var(--dim); letter-spacing: .04em; white-space: nowrap; }
 .k b { font-size: 15px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; min-width: 0; }
-.k small { font-size: 12px; color: var(--mu); white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+.k small { font-size: 12px; color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 13px; color: var(--mu); background: var(--s2); white-space: nowrap; min-height: 32px; cursor: default; }
 button.pill { cursor: pointer; }
 button.pill:hover { color: var(--tx); background: var(--s3); }
@@ -100,7 +100,7 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
   /* T-595: keep the page inside the shell viewport; list and trade file own their scrolling. */
   .root[data-view='trades'] { overflow: hidden; min-height: 0; padding: 6px 10px 8px; gap: 6px; }
   .root[data-view='trades'] > .strip { padding: 4px 10px; }
-  .root[data-view='trades'] > .strip .kpiRow { gap: 4px 10px; }
+  .root[data-view='trades'] > .strip .kpiRow { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px 8px; }
   /* T-621: grid cells may shrink; long money and account-R values wrap within their cell instead of pushing into a neighbor. */
   .root[data-view='trades'] > .strip .k { min-width: 0; }
   .root[data-view='trades'] > .views { gap: 4px; min-height: 32px; min-width: 0; }
