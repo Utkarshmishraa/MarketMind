@@ -9,7 +9,8 @@ ROOT = Path(__file__).resolve().parents[2]
 UNITS = ROOT / "mia/deploy/systemd"
 
 LONG_RUNNING = ("mia-orchestrator", "mia-tracker", "mia-athena", "mia-client", "mia-collector", "mia-insight-data",
-                "mia-insight", "mia-insight-reference", "mia-lan-gateway")
+                "mia-insight", "mia-lan-gateway")
+RETIRED = ("mia-insight-reference", "mia-insight-compare")   # T-594 (D-34)
 
 
 def _unit(name: str) -> str:
@@ -24,6 +25,13 @@ def test_long_running_units_restart_always_with_bounded_back_off():
         assert re.search(r"^RestartSec=\d+$", unit, flags=re.M), name
         assert re.search(r"^StartLimitBurst=\d+$", unit, flags=re.M), name
         assert re.search(r"^StartLimitIntervalSec=\d+$", unit, flags=re.M), name
+
+
+def test_retired_insight_units_are_gone_and_not_probed():
+    for name in RETIRED:
+        assert not (UNITS / f"{name}.service.in").exists(), name
+    script = (ROOT / "scripts/watchdog.sh").read_text(encoding="utf-8")
+    assert "4174" not in script and not any(name in script for name in RETIRED)
 
 
 def test_recorder_keeps_on_failure_because_it_stops_cleanly_at_15_35():

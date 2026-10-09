@@ -108,5 +108,6 @@ def test_holiday_gated_timers_have_exec_conditions():
         txt = _t(rel)
         assert "ExecCondition=/usr/bin/python3 @SUITE_DIR@/scripts/launch_tasks.py tradingday" in txt
         assert txt.index("ExecCondition=") < txt.index("ExecStart=")
-    cmp = _t("mia/deploy/systemd/mia-insight-compare.service.in")
-    assert "ExecCondition=" in cmp and "is_market_open_today()" in cmp and cmp.index("ExecCondition=") < cmp.index("ExecStart=")
+    # T-594 (D-34): the holiday-gated mia-insight-compare job is retired; its unit must not come back.
+    assert not (ROOT / "mia/deploy/systemd/mia-insight-compare.service.in").exists()
+    assert not (ROOT / "mia/deploy/systemd/mia-insight-compare.timer").exists()

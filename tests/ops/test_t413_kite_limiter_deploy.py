@@ -10,7 +10,8 @@ SHARED = "/run/mia/kite-limiter"
 # Python services that call Kite directly or through kite_limiter (Athena, Orchestrator, Tracker, Insight data, the
 # signal engine, after-close batches, recorder) plus the Python jobs started from the same tree.
 PYTHON_UNITS = ["mia-athena", "mia-orchestrator", "mia-tracker", "mia-insight-data", "mia-collector", "mia-batches",
-                "mia-recorder", "mia-ban-list", "mia-insight-compare"]
+                "mia-recorder", "mia-ban-list"]
+RETIRED = ["mia-insight-compare", "mia-insight-reference"]   # T-594 (D-34): retired, must not be reinstalled
 
 
 def _unit(name: str) -> str:
@@ -26,6 +27,7 @@ def test_every_python_unit_in_the_tree_is_covered():
     found = sorted(p.name.removesuffix(".service.in") for p in UNITS.glob("*.service.in")
                    if "/.venv/bin/" in p.read_text(encoding="utf-8"))
     assert found == sorted(PYTHON_UNITS)
+    assert not [u for u in RETIRED if (UNITS / f"{u}.service.in").exists()]
 
 
 def test_no_unit_hides_run_from_the_limiter():

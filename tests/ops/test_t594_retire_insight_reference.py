@@ -65,3 +65,20 @@ def test_current_operator_docs_describe_only_the_kite_insight_service():
         assert "mia-insight-reference" not in source, path
         assert "mia-insight-compare" not in source, path
     assert "Insight reference copy" not in read("docs/OPERATIONS.md")
+
+
+def test_installer_retirement_is_idempotent_and_logged():
+    for installer in ("scripts/install-suite.sh", "mia/scripts/bootstrap-wsl.sh"):
+        source = read(installer)
+        block = source[source.index("# T-594 (D-34)"):]
+        block = block[: block.index("\nfi\n") + 4]
+        # Only installed units are touched; nothing fails when they are already gone.
+        assert 'if [ -e "/etc/systemd/system/$unit" ]' in block, installer
+        assert 'systemctl disable --now "$unit" >>"$LOG" 2>&1 || true' in block, installer
+        assert 'rm -rf "/etc/systemd/system/$unit.d"' in block, installer
+        # Every unit is named, the timer goes before its service, and the outcome is logged either way.
+        assert block.index("mia-insight-compare.timer") < block.index("mia-insight-compare.service")
+        assert "mia-insight-reference.service" in block
+        assert 'info "Retired Insight comparison units removed (D-34):' in block, installer
+        assert "already absent" in block and '>>"$LOG"' in block, installer
+        assert source.index("# T-594 (D-34)") < source.rindex("systemctl daemon-reload"), installer

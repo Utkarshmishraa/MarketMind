@@ -272,11 +272,21 @@ if [ -d "$APP_DIR/Project insight" ]; then
   done
   pass "Insight :4173 (Kite data)"
 fi
-# T-594 (D-34): stop and remove the retired comparison units on upgrades; no live command is run by this change.
-for unit in mia-insight-reference.service mia-insight-compare.service mia-insight-compare.timer; do
-  systemctl disable --now "$unit" >/dev/null 2>&1 || true
-  rm -f "/etc/systemd/system/$unit"
+# T-594 (D-34): retire the old remote-backed Insight comparison service and timer on upgrades. Idempotent: units that
+# are not installed are skipped; each removal is logged.
+RETIRED_REMOVED=""
+for unit in mia-insight-compare.timer mia-insight-compare.service mia-insight-reference.service; do
+  if [ -e "/etc/systemd/system/$unit" ] || [ -d "/etc/systemd/system/$unit.d" ] || systemctl cat "$unit" >/dev/null 2>&1; then
+    systemctl disable --now "$unit" >>"$LOG" 2>&1 || true
+    rm -f "/etc/systemd/system/$unit"
+    rm -rf "/etc/systemd/system/$unit.d"
+    systemctl reset-failed "$unit" >/dev/null 2>&1 || true
+    RETIRED_REMOVED="$RETIRED_REMOVED $unit"
+  fi
 done
+if [ -n "$RETIRED_REMOVED" ]; then info "Retired Insight comparison units removed (D-34):$RETIRED_REMOVED"
+else printf 'T-594: retired Insight comparison units already absent
+' >>"$LOG"; fi
 # Live-session recorder: every weekday 08:50-15:35 IST (exchange holidays just record an empty session).
 render "$APP_DIR/deploy/systemd/mia-recorder.service.in" > /etc/systemd/system/mia-recorder.service
 install -m 0644 "$APP_DIR/deploy/systemd/mia-recorder.timer" /etc/systemd/system/mia-recorder.timer

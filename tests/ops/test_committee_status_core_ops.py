@@ -19,7 +19,9 @@ def test_restart_sets_the_maintenance_flag_and_clears_it():       # F-01-06
 
 def test_status_and_health_cover_the_insight_services():          # F-01-10
     text = _read("scripts/marketmind.sh")
-    assert "mia-insight mia-insight-reference" in text and "127.0.0.1:8004/health" in text and "127.0.0.1:4173/" in text
+    assert '"${UNITS[@]}" mia-insight ' in text and "127.0.0.1:8004/health" in text and "127.0.0.1:4173/" in text
+    # T-594 (D-34): the second Insight copy (:4174) and its compare timer are retired.
+    assert "mia-insight-reference" not in text and "mia-insight-compare" not in text and "4174" not in text
 
 
 def test_installed_check_uses_systemctl_cat_not_list_unit_files():  # F-01-07
