@@ -19,25 +19,37 @@ in the same commit, then take the next item here.
   - Desk v2 (T-525/T-529, Claude): `mia/orchestrator/dashboard/desk-*.js|css`, `mia/orchestrator/desk_watch*.py`,
     `tests/e2e/desk-v2-ui.cjs`
 
-## Now (in this order) — updated 9 Oct 16:10 IST (market closed; Claude ships to main after each gate)
-Reviewed and accepted: T-536, T-537, T-550, T-429/T-430/T-485 evidence. T-547 moved to Claude (dashboard rebuild owns those files).
-Commit rule: `git commit -m "..." -- <paths>` (new files: `git add -N` first); never leave files staged.
-1. **T-556 P0 (before the Monday 12 Oct open): signal engine stale previous close.** `mia/signal_engine/service.py` ~line 646:
-   the first tick's `prev_close` wins (`rt.pdc_from_tick`), but on 9 Oct the first ticks came at 08:46 IST, before Kite rolled
-   the close, so 203/215 symbols got 7 Oct's close (NIFTY 22,603 instead of 22,232). Fix: only accept `t.prev_close` from a tick
-   whose exchange/recv time is at or after 09:15 IST (keep the stored session close `rt.scan.levels['close']` before that);
-   when `check_pdc` reports a mismatch, log it at WARNING (it is INFO today) with stored vs tick values. Tests in
-   `mia/signal_engine/tests/`: a 08:46 tick with a different close leaves the stored close; a 09:15+ tick within the warn
-   limit is accepted; a mismatch logs WARNING. Must fail on the old code. Run `signal_engine/tests` in the WSL venv
-   (`cd /mnt/c/DONOTDELETE/MarketMind/mia && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider signal_engine/tests`).
-   Evidence: `docs/reviews/2026-10/postsession-2026-10-09/A-signals-and-ideas.md` (finding 1).
-2. **T-559 approaching alert for indices:** `mia/orchestrator/ideas/staged.py` `find_approaching` (~line 339) needs bar volume;
-   index bars have none, so NIFTY (within 0.25 ATR of its trigger for 64 min on 9 Oct) never got APPROACHING. For index
-   symbols (NIFTY, BANKNIFTY, FINNIFTY, SENSEX, MIDCPNIFTY) skip the volume condition; stocks unchanged. Tests in
-   `mia/orchestrator/tests/` (find the existing approaching tests: grep find_approaching). Orchestrator tests in the WSL venv.
-3. **T-562 docs:** correct `docs/reviews/2026-10/t538-fno-diagnosis.md` per review A (session high 22,580.75 at 14:18;
-   previous-day low 22,179.90; the index plan's bearish level is the opening-range low), with a dated correction note.
-Not yours: desk files, `components/dashboard-v2/*` (T-552/T-547), `mia/trade_tracker/*`, `ideas/router.py`, held T-370 files.
+## Now (in this order) — updated 9 Oct 16:20 IST: about 6 hours of work. Market closed; Claude ships to main after each gate.
+Rules: one ticket per commit; test that fails on the old code; `git commit -m "..." -- <paths>` (new files `git add -N` first),
+never leave files staged; board row IN REVIEW + SHA + `python scripts/board_summary.py` in the same commit; push develop only.
+Details for T-571..T-583 are in `docs/reviews/2026-10/postsession-2026-10-09/D-status.md` (the # number in each board row).
+Python tests run in the WSL venv: `cd /mnt/c/DONOTDELETE/MarketMind/mia && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider <path>`.
+If a runner cannot start, say so in the row (Claude runs the full gate).
+
+P0 first (signal quality for Monday):
+1. **T-556** stale previous close in `mia/signal_engine/service.py` (spec in its board row and the 16:10 notes below). ~45 min
+2. **T-559** approaching alert for indices in `mia/orchestrator/ideas/staged.py` `find_approaching`. ~30 min
+3. **T-562** doc corrections in `docs/reviews/2026-10/t538-fno-diagnosis.md`. ~15 min
+Then, in order:
+4. **T-569** context cards: cache Insight answers, serve the last good value with its age instead of 'unavailable' (find the
+   market-context / nifty-context / premarket-plan routers in mia/orchestrator; re-read files before editing, other agents are in
+   mia/orchestrator/ideas/*). ~45 min
+5. **T-571** watchdog battery settings (`scripts/Install-WslWatchdog.ps1`). ~20 min
+6. **T-572** pre-market plan VIX null (`vix_block`). ~30 min
+7. **T-573** epoch-0 Kite timestamps (`kite_time` + IV guard). ~30 min
+8. **T-574** WATCHLIST event price 0.0 -> null. ~20 min
+9. **T-575** `nice_premium` rounding away from entry. ~30 min
+10. **T-576** ideas.yaml:47 comment. ~5 min
+11. **T-577** desk AI timeout alignment (`mia/orchestrator/dashboard/desk-ai.js` + its route). ~30 min
+12. **T-578** past-date debrief reads that date. ~30 min
+13. **T-579** watchdog token never on the curl command line (`scripts/watchdog.sh`). ~20 min
+14. **T-580** one journald drop-in. ~15 min
+15. **T-581** promote writes `/opt/marketmind/.deployed`. ~30 min
+16. **T-582** CLAUDE.md / docs/PROCESS.md match dev-gate.sh. ~15 min
+17. **T-583** read-only font-floor re-measure with the T-511 harness. ~30 min
+NOT yours (other agents are editing): `mia/orchestrator/ideas/service.py|store.py|monitor.py|router.py|lifecycle.py`,
+`mia/orchestrator/loop_watchdog.py`, `components/dashboard-v2/*`, `components/personal-v2/*`, desk layout files
+(desk-v2.js, desk-model.js, desk-watch.*), `mia/trade_tracker/*`, held T-370 files (config.py, engine.py, dashboard.js).
 
 ## Next (after "RELEASE DONE", small tickets, in this order)
 1. **T-473 leftover** — the ACTIONABLE docstring in `mia/orchestrator/aiad_validation.py` (docs-only change in that file).

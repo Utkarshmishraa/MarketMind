@@ -24,14 +24,14 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 16:00 IST (after `d29e879`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 16:02 IST (after `6d2e5d6`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
 | Claude | 3 | 77 | 3 | 39 |  |
-| Codex |  | 16 |  | 29 |  |
+| Codex |  | 16 |  | 42 |  |
 | User |  | 1 |  | 2 |  |
-| **All (170)** | **3** | **94** | **3** | **70** | **0** |
+| **All (183)** | **3** | **94** | **3** | **83** | **0** |
 
 **In Progress:** T-511 (Claude), T-551 (Claude), T-552 (Claude)
 
@@ -222,6 +222,19 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-568 | Equity idea detection latency p50 459 s / p90 1,055 s vs the 90 s target (T-523): the slow pass needs 339 s for 678 symbols at 2 history requests/s but runs every 150 s; fast lane for the hot list; the Kite historical rate limit must be confirmed from Kite docs (D-004) | Claude | Claude review | TODO (HIGH) | Replayed session: p50 detection < 90 s for the hot list |
 | T-569 | Context cards wait 3 s and show 'unavailable' (market-context, nifty-context, premarket-plan, desk/watch): Insight data answers 4.7-6.5 s p50 vs a 3 s timeout; cache Insight answers and serve the last good value with its age | Codex | Claude review | TODO | Test: a slow Insight call returns the cached value with age instead of unavailable |
 | T-570 | Desk polling load (T-551 B): ~51 req/min idle, ~107 with an open position (5.5-12 MB/min); the case file rebuilds every second while a position is open because live P&L is in its signature; first paint waits on /monitor. Cached first paint, P&L patched in place, slower polls for static parts | Claude | Claude review | TODO (HIGH, after T-566) | Desk requests/min and bytes/min halved; no full case rebuild on a P&L-only change (e2e) |
+| T-571 | Windows WSL watchdog task stops on battery (platform F-02, HIGH): add -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries in scripts/Install-WslWatchdog.ps1 (from docs/reviews/2026-10/postsession-2026-10-09/D-status.md #1) | Codex | Claude review | TODO (9 Oct, [CODEX-OK]) | ops test asserts both settings in the script (fails on the old script) |
+| T-572 | Pre-market plan India VIX always null (data D-04): vix_block must read vix.current from the Insight payload (from docs/reviews/2026-10/postsession-2026-10-09/D-status.md #10) | Codex | Claude review | TODO (9 Oct, [CODEX-OK]) | unit test with the real Insight payload shape returns the VIX value |
+| T-573 | Epoch-0 Kite F&O timestamps before the open give as_of 1970 and IV from 1970 (data D-06): treat ts<=0 as missing in kite_time + IV guard (from docs/reviews/2026-10/postsession-2026-10-09/D-status.md #12) | Codex | Claude review | TODO (9 Oct, [CODEX-OK]) | unit test: ts 0 -> as_of None, IV not computed |
+| T-574 | WATCHLIST event sends price 0.0 for an unknown price (AI E-09): send null (from docs/reviews/2026-10/postsession-2026-10-09/D-status.md #19) | Codex | Claude review | TODO (9 Oct, [CODEX-OK]) | event builder test: unknown price -> null |
+| T-575 | nice_premium rounds the stop toward entry and breaks the 12% min_risk floor (trading C-12): round away from entry (from docs/reviews/2026-10/postsession-2026-10-09/D-status.md #25) | Codex | Claude review | TODO (9 Oct, [CODEX-OK]) | nice_premium test: stop never closer than the min_risk floor after rounding |
+| T-576 | ideas.yaml:47 comment says option cards are intraday, contradicting D-001 carry (trading C-15): fix the comment only (from docs/reviews/2026-10/postsession-2026-10-09/D-status.md #27) | Codex | Claude review | TODO (9 Oct, [CODEX-OK]) | comment matches D-001 |
+| T-577 | Desk AI timeouts mismatch (AI E-14): browser aborts at 140 s, server waits 150 s + 15 s, so the next Ask says 'busy'; align desk-ai.js and the route (from docs/reviews/2026-10/postsession-2026-10-09/D-status.md #35) | Codex | Claude review | TODO (9 Oct, [CODEX-OK]) | node test: client timeout > server budget, or the server cancels on client abort |
+| T-578 | Past-date debrief mixes in today's Tracker summary (AI E-15): the debrief route passes the date to the Tracker read (from docs/reviews/2026-10/postsession-2026-10-09/D-status.md #36) | Codex | Claude review | TODO (9 Oct, [CODEX-OK]) | test: a past-date debrief reads that date's summary |
+| T-579 | Watchdog passes the AIAD token as a curl argument, visible in /proc cmdline (platform F-13): read it via -H @file / stdin in scripts/watchdog.sh; never print the token (from docs/reviews/2026-10/postsession-2026-10-09/D-status.md #38) | Codex | Claude review | TODO (9 Oct, [CODEX-OK]) | ops test: no token variable on the curl command line |
+| T-580 | Conflicting journald drop-ins (500M/30d vs 20G/120d) (platform F-14): remove the dead one in the deploy journald conf (from docs/reviews/2026-10/postsession-2026-10-09/D-status.md #39) | Codex | Claude review | TODO (9 Oct, [CODEX-OK]) | one journald drop-in remains; test or doc note |
+| T-581 | Promote writes /opt/marketmind/.deployed (SHA, time, gate result) (status audit #45): scripts/promote-main.sh / deploy (from docs/reviews/2026-10/postsession-2026-10-09/D-status.md #45) | Codex | Claude review | TODO (9 Oct, [CODEX-OK]) | test or dry-run shows the file contents; marketmind status reads it |
+| T-582 | CLAUDE.md says develop runs only syntax checks but dev-gate.sh runs changed-area suites (platform F-08): align CLAUDE.md + docs/PROCESS.md with the real hook (from docs/reviews/2026-10/postsession-2026-10-09/D-status.md #4) | Codex | Claude review | TODO (9 Oct, [CODEX-OK]) | docs match scripts/dev-gate.sh |
+| T-583 | Re-measure the 12 px font floor on the live build with the T-511 harness (13 routes x 3 widths), read-only, results into the T-509 row (Codex UI-C01) (from docs/reviews/2026-10/postsession-2026-10-09/D-status.md #20) | Codex | Claude review | TODO (9 Oct, [CODEX-OK]) | table of routes x widths with min font px |
 
 ## User decisions pending (D-01..D-29; question, options, recommendation and consequence of not deciding are in docs/reviews/PRODUCT-REVIEW-2026-10.md section 6)
 
