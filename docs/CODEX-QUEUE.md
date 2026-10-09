@@ -19,30 +19,25 @@ in the same commit, then take the next item here.
   - Desk v2 (T-525/T-529, Claude): `mia/orchestrator/dashboard/desk-*.js|css`, `mia/orchestrator/desk_watch*.py`,
     `tests/e2e/desk-v2-ui.cjs`
 
-## Now (in this order) — updated 9 Oct 19:20 IST. Market closed; Claude ships to main after each full gate.
-Done and reviewed tonight: T-556 T-559 T-562 T-569 T-571..T-584 T-593 T-594 T-595 T-516 T-517 T-504p1 (Claude fixed some gate
-breaks in your tests/CSS: read commits 8e85049, 95f3aad, 9c7075a, c6cbae8 to see why).
-**Before every push run the pre-check (elevated WSL works, as you found):**
-`wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/c/DONOTDELETE/MarketMind/scripts/precheck.sh client` (UI work), `... python` (Python
-work), `... ops` (deploy/scripts work), or `... all`. It tests a clean copy of HEAD exactly like the release gate (commit first,
-then pre-check, then push). Push only on "PRECHECK PASSED". Never `ln -s` into the live node_modules yourself.
-Rules unchanged (one ticket per commit, test fails on the old code, commit by path, board row + board_summary, develop only).
-1. **T-553** you ARE allowed these two files: `mia/orchestrator/dashboard/desk-review.js` (+ node test) and
-   `mia/orchestrator/risk_budget_router.py` (+ pytest). Spec in the row. ~1 h
-2. **T-598** stock-option E-4 rule (T-597 landed: use `mia/market_schedule.py trading_sessions_to_expiry`): no new stock-option
-   ideas at < 5 trading sessions to expiry; align `exit_days_before_expiry` (ideas.yaml) with E-4; a carry notice; cite NSE
-   Clearing circular 109/2018 (try the NSE archive URL; else say so) in a code comment + the row. Files: `mia/orchestrator/ideas/staged.py`
-   (stock contract chooser only), `ideas.yaml`, `settings_registry.yaml`, tests. ~2 h
-3. **T-449** docs: RULES-VERIFICATION.md R-14 no longer OUTDATED (verify + cite), remove 'source R-8' in
-   `docs/designs/T-400-risk-and-sizing-tickets.md:206` per the row. ~30 min
-4. **T-459** write the missing test `mia/tests/test_t426_no_dead_demo.js` the row names (or correct the row to the real test) so
-   the acceptance can be checked. ~30 min
-5. **T-441** batch state hardening: `recovery_sessions: 20` + a log per job per session as the acceptance says (files per the row;
-   batch scheduler, not ideas/*). ~2 h
-6. **T-447** AIAD timers (`aiad/` deploy units only) per the row. ~1 h
-7. **T-367** security part: local API token for mutating Orchestrator/Athena routes per the row (design note first in the row,
-   then code; Claude reviews before deploy). ~3 h
-NOT yours: desk layout files (T-603 agent), `mia/orchestrator/ideas/router.py|service.py`, `replay_lab/*` (T-557), held T-370 files.
+## Now (in this order) — updated 9 Oct 19:40 IST. Market closed; Claude ships to main after each full gate.
+Reviewed tonight: T-598 T-441 T-447 T-449 T-553 T-459 (all IN REVIEW). T-367 in progress (yours, continue after the items below).
+Before every push: commit, then `wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/c/DONOTDELETE/MarketMind/scripts/precheck.sh <client|python|ops|all>`;
+push only on "PRECHECK PASSED". LF line endings only. One ticket per commit, a test that fails on the old code, commit by path,
+board row IN REVIEW + SHA + `python scripts/board_summary.py`, develop only.
+1. **T-614** remove the AIAD 'Trade desk' tab (user decided): `aiad/apps/web` page/nav entry + its now-unused component
+   (`components/TradeDesk.tsx`) and tests; KEEP the AIAD API routes the MIA desk AI calls (grep the MIA side: mia/orchestrator
+   aiad_text.py / desk-ai.js for the endpoints it uses). Checks: aiad-web typecheck + aiad tests (`precheck.sh all` covers the
+   release gate's aiad run? if not: `cd aiad && /opt/aiad/.venv/bin/python -m pytest -q` in WSL, and the web typecheck as the gate does). ~1 h
+2. **T-615** Portfolio single-screen e2e (`tests/e2e/t595-portfolio-single-screen.spec.ts`) cannot find the holdings chart since the
+   one-row header (T-607, 854dcb8): run it on 854dcb8~1 first (does it pass there?), then fix the page or the test. ~1 h
+3. **T-599** chain recorder also stores the SECOND nearest expiry per index (`mia/insight_data/` recorder; snapshots.db rows for the
+   2 nearest expiries) + test. ~1.5 h
+4. **T-601** backtest engine bug: `mia/replay_lab/backtest/engine.py` `modelled_contracts` gives every weekly in a month the same
+   name and looks contracts up by name (later weeklies priced on the nearer one). Give each weekly its own modelled identity priced
+   on its own expiry + a test with two weeklies in one month. Do not re-run the long backtests; say in the row a re-run is needed. ~2 h
+5. **T-367** continue (local API token for mutating routes; design note first; Claude reviews before deploy).
+NOT yours (other agents now): desk files (T-611/T-612/T-613), `mia/orchestrator/ideas/*`, components/personal-v2, market-insight,
+chart-v2, shell-v2/AppShell (T-607 just landed), held T-370 files.
 
 ## Next (after "RELEASE DONE", small tickets, in this order)
 1. **T-473 leftover** — the ACTIONABLE docstring in `mia/orchestrator/aiad_validation.py` (docs-only change in that file).
