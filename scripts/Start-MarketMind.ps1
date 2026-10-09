@@ -64,8 +64,10 @@ try {
   }
 
   Step "WSL ($Distro)"
-  $task = Get-ScheduledTask -TaskName 'MarketInteliAssist-WSL' -ErrorAction SilentlyContinue
-  if ($task) { if ($task.State -ne 'Running') { Start-ScheduledTask -TaskName 'MarketInteliAssist-WSL' }; Ok 'kept alive (logon task)' }
+  # T-507/T-549 (user 9 Oct 2026): the owner's keep-alive may be 'MarketMind-WSL-KeepAlive' when the old machine-wide name
+  # 'MarketInteliAssist-WSL' is still held by a former owner's task; either one keeps WSL up.
+  $task = @('MarketMind-WSL-KeepAlive', 'MarketInteliAssist-WSL' | ForEach-Object { Get-ScheduledTask -TaskName $_ -ErrorAction SilentlyContinue } | Where-Object { $_ })[0]
+  if ($task) { if ($task.State -ne 'Running') { Start-ScheduledTask -TaskName $task.TaskName }; Ok "kept alive (logon task $($task.TaskName))" }
   else { Start-Process wsl.exe -ArgumentList @('-d', $Distro, '-u', 'root', '--', 'sh', '-c', 'exec sleep infinity') -WindowStyle Hidden; Note 'kept alive for this session only' }
 
   Step 'Windows copies of the stack (MarketMind runs only inside WSL)'
