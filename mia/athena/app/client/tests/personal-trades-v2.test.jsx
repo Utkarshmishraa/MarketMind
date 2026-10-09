@@ -10,6 +10,7 @@ import {
 import { pickPtMode, PT_KEY, queryChoice } from '../components/personal-v2/switch.js';
 import { LEARN_KEY, readLearn, writeLearn } from '../components/personal-v2/teaching.js';
 import TradeFile from '../components/personal-v2/TradeFile.jsx';
+import { positionPriceStatus } from '../components/personal-v2/live-prices.js';
 import { closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor, underlyingLine } from '../components/personal-v2/plain.js';
 import PerformanceV2 from '../components/personal-v2/PerformanceV2.jsx';
 import PersonalTradesSwitch from '../components/personal-v2/PersonalTradesSwitch.jsx';
@@ -365,6 +366,24 @@ describe('the page: phone read-only, strip, lanes', () => {
   });
 });
 
+describe('T-550 position price source', () => {
+  it('a last stream packet names its age while the stream remains connected', () => {
+    expect(positionPriceStatus({price_source: 'KITE_WS_TICK_LAST', price_at: at('11:44:50')},
+      {stream: {connected: true}}, NOW)).toEqual({text: 'last exchange update 10 s ago · stream live', delayed: false});
+  });
+
+  it('REST or a down stream is labelled delayed', () => {
+    expect(positionPriceStatus({price_source: 'KITE_REST_POSITIONS', price_at: at('11:44:50')},
+      {stream: {connected: false}}, NOW)).toEqual({text: 'delayed', delayed: true});
+  });
+
+  it('shows the position price source beside LTP in the trade file', () => {
+    const p = {...T2, price_source: 'KITE_WS_TICK_LAST', price_at: at('11:44:50')};
+    const html = text(renderToStaticMarkup(<TradeFile row={{id: p.id, kind: 'open', p}} ctx={ctxFor({priceQuote: {stream: {connected: true}}})} />));
+    expect(html).toContain('LTP (premium) 131.60 · last exchange update 10 s ago · stream live');
+  });
+});
+
 // T-391.BE1 / BE3: the Tracker's per-fill list and exit source (SIMULATED payloads in the Tracker's shape).
 describe('Kite fills table and exit source from the Tracker (T-391.BE1, T-391.BE3)', () => {
   const FILLS = [
@@ -500,13 +519,14 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     expect(openRowLevels(E1).map((l) => [l.label, l.value])).toEqual([['Avg', '210.00'], ['Stop', '196.00'], ['T1', '238.00'], ['R', '−0.36']]);
     expect(openRowLevels(T3).find((l) => l.key === 'stop')).toMatchObject({ value: 'none', tone: 'act' });
     expect(openRowLevels(T2).find((l) => l.key === 't1')).toMatchObject({ value: '—', title: 'MIA rule levels UNAVAILABLE' });
-    const lanes = buildLanes({ positions: { items: [T2, E1] }, trades: { items: [C1, C2] }, now: NOW });
+    const streamedT2 = {...T2, price_source: 'KITE_WS_TICK_LAST', price_at: at('11:44:50')};
+    const lanes = buildLanes({ positions: { items: [streamedT2, E1] }, trades: { items: [C1, C2] }, now: NOW });
     const strip = stripFigures({ day: DAY, riskDay: RISK_DAY_NO_STOP, sync: {}, phone: false, now: NOW });
-    const html = renderToStaticMarkup(<PersonalTradesView lanes={lanes} range={{ from: '2026-09-08', to: D }} selectedId="E1" view="trades" viewed={new Set()} errors={{}} strip={strip} phone={false} ctx={ctxFor({ strip })} />);
+    const html = renderToStaticMarkup(<PersonalTradesView lanes={lanes} range={{ from: '2026-09-08', to: D }} selectedId="E1" view="trades" viewed={new Set()} errors={{}} strip={strip} phone={false} ctx={ctxFor({ strip, priceQuote: {stream: {connected: true}} })} />);
     expect((html.match(/data-testid="row-levels"/g) || []).length).toBe(2);
     expect((html.match(/data-testid="trade-row"/g) || []).length).toBe(2);   // closed trades folded (T-541)
     const row = (/data-testid="trade-row" data-levels="true"[\s\S]*?<\/button>/.exec(html) || [])[0];
-    expect(text(row)).toMatch(/NIFTY 13th w OCT 25200 CE BUY · 1 lot · Premium 131\.60 .*Avg 118\.20 Stop 104\.00 T1 — R \+1\.31/);
+    expect(text(row)).toMatch(/NIFTY 13th w OCT 25200 CE BUY · 1 lot · Premium 131\.60 · last exchange update 10 s ago · stream live .*Avg 118\.20 Stop 104\.00 T1 — R \+1\.31/);
     // the date range sits behind one chip; the status pills share the view row
     expect(text(html)).toMatch(/Range 08\/09 – 08\/10/);
     expect(html).toMatch(/aria-label="Status and page controls"/);

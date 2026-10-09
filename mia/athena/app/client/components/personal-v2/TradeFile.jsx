@@ -16,6 +16,7 @@ import {
 } from './model';
 import {closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor} from './plain';
 import {LEARN, WHY} from './teaching';
+import {positionPriceStatus} from './live-prices';
 import styles from './PersonalTradesV2.module.css';
 
 const IN = v => Number(v).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -101,6 +102,7 @@ function OpenTrade({p, ctx}) {
   const t = Array.isArray(lv.targets) ? lv.targets : [];
   const verdict = verdictOf(p);
   const stale = ctx.strip?.stale;
+  const priceStatus = positionPriceStatus(p, ctx.priceQuote, ctx.now);
   const urgentTime = ts && (ts.tier === 'critical' || ts.tier === 'action');
   const timeLine = ts ? <p className={ts.tier === 'critical' ? styles.crit : ts.tier === 'action' ? styles.warn : styles.note} data-testid="time-state">
     {ts.word ? <b>{ts.word} · </b> : null}{ts.line}{ts.squareOffCharge ? ` · ${ts.squareOffCharge}` : ''}
@@ -115,7 +117,7 @@ function OpenTrade({p, ctx}) {
     <KV items={[
       ['Side · qty', `${p.side || DASH} ${qty != null ? fmtInt(qty) : DASH}${qty != null && lot ? ` (${fmtInt(qty / lot)} × ${fmtInt(lot)})` : ''}`],
       ['Average entry', `${fmtPrice(p.avg_price)}`, undefined, `Basis ${p.avg_basis || DASH}`],
-      [isOption(p) ? 'LTP (premium)' : 'LTP', `${fmtPrice(p.ltp)}${stale ? ' (STALE)' : ''}`, undefined, ctx.strip?.lastSync ? `Kite read ${istHM(ctx.strip.lastSync)}` : undefined],
+      [isOption(p) ? 'LTP (premium)' : 'LTP', `${fmtPrice(p.ltp)}${stale ? ' (STALE)' : ''} · ${priceStatus.text}`, undefined, ctx.strip?.lastSync ? `Kite read ${istHM(ctx.strip.lastSync)}` : undefined],
       ['Open P&L (fills, gross)', `${fmtRupees(isNum(p.unrealised) ? p.unrealised : p.pnl)} · ${fmtPct(p.pnl_pct)}`, stale ? undefined : tone(isNum(p.unrealised) ? p.unrealised : p.pnl)],
       ['Now', isNum(p.risk_now?.r_multiple_now) ? fmtTradeR(p.risk_now.r_multiple_now) : `trade R ${UNKNOWN} (no stop recorded at entry)`],
       ['Current stop', isNum(p.risk_now?.stop) ? `${fmtPrice(p.risk_now.stop)} · ${stopSourceWord(p.risk_now.stop_source)}` : `${UNKNOWN}: no stop set`],

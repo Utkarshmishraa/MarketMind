@@ -19,6 +19,18 @@ export function hasOpenPosition(body) {
   return (body?.items || []).some(p => p && String(p.status || 'OPEN').toUpperCase() === 'OPEN' && Number(p.quantity));
 }
 
+/** A position price is live only when the payload identifies its Kite stream tick and the stream is connected. */
+export function positionPriceStatus(position, quote, now = Date.now()) {
+  const source = position?.price_source;
+  const tickSource = source === 'KITE_WS_TICK' || source === 'KITE_WS_TICK_LAST';
+  const at = Date.parse(position?.price_at || '');
+  if (quote?.stream?.connected === true && tickSource && Number.isFinite(at)) {
+    const age = Number.isFinite(now) ? Math.max(0, Math.floor((now - at) / 1000)) : null;
+    if (age !== null) return {text: `last exchange update ${age} s ago · stream live`, delayed: false};
+  }
+  return {text: 'delayed', delayed: true};
+}
+
 /** The positions body with each OPEN row's ltp / P&L replaced by the live price (only when the live body is newer). */
 export function mergeLivePrices(body, live) {
   if (!body || !live || !Array.isArray(live.items) || !live.items.length) return body;

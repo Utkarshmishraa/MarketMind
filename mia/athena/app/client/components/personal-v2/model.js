@@ -7,6 +7,7 @@
 import {
   DASH, displayNameOf, fmtInt, fmtPrice, fmtRMultiple, fmtRupees, isNum, kiteSymbol,
 } from '@/lib/personal-trades';
+import {positionPriceStatus} from './live-prices';
 
 const num = v => (isNum(v) ? Number(v) : null);
 const openPnlOf = p => num(p?.unrealised) ?? num(p?.pnl);
@@ -416,8 +417,9 @@ export function rowView(row, ctx = {}) {
   if (row.kind === 'open') {
     const qty = num(p.quantity), lot = num(p.lot_size);
     const lots = qty != null && lot ? `${fmtInt(Math.abs(qty) / lot)} lot${Math.abs(qty) / lot === 1 ? '' : 's'}` : qty != null ? `qty ${fmtInt(Math.abs(qty))}` : DASH;
+    const priceStatus = positionPriceStatus(p, ctx.priceQuote, ctx.now);
     return {name, product, chip, metric: fmtRupees(openPnlOf(p)), metricValue: openPnlOf(p),
-      sub: [p.side, lots, `${isOption(p) ? 'Premium' : 'LTP'} ${fmtPrice(p.ltp)}`].filter(Boolean).join(' · '),
+      sub: [p.side, lots, `${isOption(p) ? 'Premium' : 'LTP'} ${fmtPrice(p.ltp)} · ${priceStatus.text}`].filter(Boolean).join(' · '),
       levels: openRowLevels(p)};
   }
   // net trade R (T-400); a Tracker without r_net still sends the gross multiple, labelled as gross

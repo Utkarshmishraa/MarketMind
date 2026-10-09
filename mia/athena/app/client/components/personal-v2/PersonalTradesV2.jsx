@@ -258,7 +258,7 @@ export default function PersonalTradesV2({config}) {
   const strip = stripFigures({day: posData?.day, positions: posData?.items, riskDay: phone ? null : riskDay.data, riskDayError: riskDay.error, sync: posData?.sync,
     asOf: posData?.as_of, phone, now, staleSeconds: config?.staleSeconds});
   strip.livePrices = demoView.show ? livePriceLine(live.data, now) : null;   // 8 Oct: live vs delayed, age counting up
-  const ctx = {config, oneR, now, phone, day: posData?.day, learn, strip, onStopSaved: () => positions.reload()};
+  const ctx = {config, oneR, now, phone, day: posData?.day, priceQuote: posData?.quote, learn, strip, onStopSaved: () => positions.reload()};
 
   // T-532 (T-529 V3): until the user picks a row, the first OPEN trade is selected (else the first row). The closed-trades
   // read often answers before the positions read, so an automatic pick moves to the open trade when it arrives; a row
