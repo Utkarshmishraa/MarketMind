@@ -4,7 +4,7 @@ import {test, expect, type Page, type TestInfo} from './support/test';
 
 const ATHENA_BASE = process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:3000';
 const AIAD_BASE = process.env.AIAD_WEB_BASE_URL || 'http://127.0.0.1:3101';
-const VIEWPORTS = [[1366, 768], [1673, 908]] as const;
+const VIEWPORTS = [[1280, 720], [1366, 768], [1536, 730], [1673, 908]] as const;
 const ATHENA_ROUTES = [
   '/', '/dashboard', '/personal-trades', '/market-insight', '/chart', '/news', '/portfolio', '/session',
   '/settings', '/system', '/batches', '/development', '/ux-designs', '/insight', '/chat', '/audit',
@@ -104,8 +104,25 @@ async function inspect(page: Page, name: string, pathname: string, width: number
       const px = Number.parseFloat(style.fontSize);
       if (px < 12) below.push({text: node.textContent.trim().slice(0, 36), px, tag: parent.tagName, className: String(parent.className)});
     }
+    const escapingHidden: {element: string; scrollBox: string; offsetParent: string}[] = [];
+    for (const el of [...document.querySelectorAll<HTMLElement>('*')]) {
+      const style = getComputedStyle(el);
+      const rect = el.getBoundingClientRect();
+      if (style.position !== 'absolute' || rect.width === 0 || rect.height === 0) continue;
+      const hidden = rect.width <= 1 || rect.height <= 1 || style.clip !== 'auto' || style.clipPath !== 'none' || style.visibility === 'hidden';
+      if (!hidden) continue;
+      let box = el.parentElement;
+      while (box && !/(auto|scroll|hidden|clip)/.test(`${getComputedStyle(box).overflowX} ${getComputedStyle(box).overflowY}`)) box = box.parentElement;
+      if (!box) continue;
+      const offsetParent = el.offsetParent as HTMLElement | null;
+      if (!offsetParent || !box.contains(offsetParent)) {
+        escapingHidden.push({element: `${el.tagName}.${String(el.className).slice(0, 48)}`,
+          scrollBox: `${box.tagName}.${String(box.className).slice(0, 48)}`,
+          offsetParent: offsetParent ? `${offsetParent.tagName}.${String(offsetParent.className).slice(0, 48)}` : 'none'});
+      }
+    }
     return {width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight,
-      viewportWidth: innerWidth, viewportHeight: innerHeight, below};
+      viewportWidth: innerWidth, viewportHeight: innerHeight, below, escapingHidden};
   });
   const dir = path.join(process.env.T617_SCREENSHOT_DIR || 'test-results/t617', `${name.replace(/[^a-z0-9]+/gi, '-')}-${width}x${height}`);
   await mkdir(path.dirname(dir), {recursive: true});
@@ -114,6 +131,8 @@ async function inspect(page: Page, name: string, pathname: string, width: number
   expect(failures, `${name}: failed requests`).toEqual([]);
   expect(badResponses, `${name}: unsuccessful responses`).toEqual([]);
   expect(metrics.width, `${name}: horizontal overflow`).toBeLessThanOrEqual(width + 1);
+  expect(metrics.height, `${name}: no page-level phantom scroll`).toBeLessThanOrEqual(height + 1);
+  expect(metrics.escapingHidden, `${name}: hidden absolute elements stay inside their scroll box`).toEqual([]);
   expect(metrics.below, `${name}: visible text below 12px`).toEqual([]);
   await info.attach(`${name.replace(/[^a-z0-9]+/gi, '-')}-${width}x${height}`, {
     body: await page.screenshot(), contentType: 'image/png',
