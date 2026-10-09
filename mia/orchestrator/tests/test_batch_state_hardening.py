@@ -56,3 +56,11 @@ def test_signal_outcomes_is_scheduled_after_the_close_and_planned():
     assert names.index("signal_outcomes") < names.index("minute_history")
     code, _, planned = runner(shipped, Exec(), at(date(2026, 10, 9), "17:00")).run(dry_run=True)
     assert ("signal_outcomes", "2026-10-09") in planned
+
+
+def test_read_only_status_does_not_move_a_corrupt_state(tmp_path):
+    s = settings_for(tmp_path, [job(catch_up="each")])
+    (tmp_path / "state.json").write_text("{broken", encoding="utf-8")
+    runner(s, Exec(), at(date(2026, 10, 5))).status()
+    assert (tmp_path / "state.json").read_text(encoding="utf-8") == "{broken"
+    assert not list(tmp_path.glob("state.json.corrupt-*"))

@@ -10,6 +10,10 @@ const columns=['TODO','IN PROGRESS','IN REVIEW','READY TO DEPLOY','BLOCKED','DON
 const labels={TODO:'To do','IN PROGRESS':'In progress','IN REVIEW':'In review','READY TO DEPLOY':'Ready to deploy',BLOCKED:'Blocked',DONE:'Reported done',UNKNOWN:'Unclassified'};
 function savedTime(value){const date=value?new Date(value):null;return date&&Number.isFinite(date.getTime())?`${istDateTime(date,true)} IST`:'Unavailable';}
 function stageOf(row){return columns.includes(row.state)?row.state:['RULE','SUPERSEDED'].includes(row.state)?row.state:'UNKNOWN';}
+// T-467 (T-403 MF6): the repository, branch and freeze window named in the copied handoff (CLAUDE.md, deploy/ops.conf).
+export const HANDOFF_WHERE = 'Work in C:\\DONOTDELETE\\MarketMind on branch product-review-2026-10 (pushed to develop and main).';
+export const HANDOFF_FREEZE = '08:15-15:45';
+
 export default function DevelopmentBoard(){
   const [data,setData]=useState(null),[error,setError]=useState(''),[owner,setOwner]=useState('All'),[query,setQuery]=useState(''),[category,setCategory]=useState('Tasks'),[selected,setSelected]=useState(null),[copied,setCopied]=useState(false);
   const [stage,setStage]=useState('All'),[refreshing,setRefreshing]=useState(true),[fetchedAt,setFetchedAt]=useState('');
@@ -34,7 +38,7 @@ export default function DevelopmentBoard(){
   const counts=useMemo(()=>Object.fromEntries(columns.map(state=>[state,rows.filter(row=>stageOf(row)===state).length])),[rows]);
   const visibleColumns=columns.filter(state=>stage==='All'?state!=='UNKNOWN'||counts.UNKNOWN>0:state===stage);
   const referenceRows=rows.filter(row=>['RULE','SUPERSEDED'].includes(stageOf(row)));
-  async function copyHandoff(){if(!selectedRow)return;const r=selectedRow;try{await navigator.clipboard.writeText(`Work in D:\\Projects\\MarketMind on branch develop. Read CLAUDE.md, AGENTS.md, SKILL.md and docs/BOARD.md (Sprint section first).\nTask ${r.id}: ${r.title}\nOwner: ${r.owner}; reviewer: ${r.reviewer}.\nScope/acceptance: ${r.scope}\nCurrent status: ${r.reported_status}\nSet the ticket IN PROGRESS before editing; commit only your files (git commit -- paths); run the tests; pushes run the release gate (never --no-verify); record tests and limitations in the ticket and set IN REVIEW. No worktrees, no broker orders, no deploys 09:00-15:35 IST.`);setCopied(true);}catch{setCopied(false);}}
+  async function copyHandoff(){if(!selectedRow)return;const r=selectedRow;try{await navigator.clipboard.writeText(`${HANDOFF_WHERE} Read CLAUDE.md, docs/CODEX-ONBOARDING.md and docs/BOARD.md (status block, then your ticket row).\nTask ${r.id}: ${r.title}\nOwner: ${r.owner}; reviewer: ${r.reviewer}.\nScope/acceptance: ${r.scope}\nCurrent status: ${r.reported_status}\nTicket first: set it IN PROGRESS before editing; commit only your files (git commit -- paths); run the tests; never --no-verify; set IN REVIEW with the commit. No worktrees, no broker orders, no deploys ${HANDOFF_FREEZE} IST on trading days.`);setCopied(true);}catch{setCopied(false);}}
   return <main className={styles.page}>
     <PageHeader title="Development board" purpose="Progress of the build tasks (read-only). Open items are listed first." meta={data?`${data.done_count}/${data.task_count} tasks/reviews reported done · read-only tracker`:error?'Unavailable':'Loading…'}
       actions={<IconButton icon="refresh" label={refreshing?'Refreshing…':'Refresh board'} busy={refreshing} onClick={()=>refresh.current()} />} />

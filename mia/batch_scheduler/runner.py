@@ -92,7 +92,7 @@ class StateStore:
     def __init__(self, path: Path):
         self.path = Path(path)
 
-    def load(self) -> dict:
+    def load(self, quarantine: bool = True) -> dict:
         # T-441 (01 F11): a missing file is a fresh start; an unreadable one is KEPT as `<name>.corrupt-<ts>` with a
         # WARNING event, never silently replaced by an empty state (that would re-run every recovered session).
         try:
@@ -109,6 +109,13 @@ class StateStore:
                 if not isinstance(data, dict):
                     raise ValueError("state is not a JSON object")
             except ValueError as exc:
+                if not quarantine:   # read-only callers (status) never move the file; the next locked run keeps it
+                    _log_event("batch_state_corrupt", path=str(self.path), kept_as=None,
+                               reason=f"invalid JSON (read-only, not moved): {exc}"[:200])
+                    data = {}
+                    data.setdefault("version", 1)
+                    data.setdefault("jobs", {})
+                    return data
                 kept = self.path.with_name(f"{self.path.name}.corrupt-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}")
                 try:
                     self.path.replace(kept)
@@ -340,7 +347,7 @@ class Runner:
         return (EXIT_FAILED if failed else EXIT_OK), outcomes, pairs
 
     def status(self) -> dict:
-        state = self.state.load()
+        state = self.state.load(quarantine=False)   # T-441 review: a read-only status never renames the state file
         today = self.clock().astimezone(IST).date()
         rows = {}
         for job in self.settings.jobs:
