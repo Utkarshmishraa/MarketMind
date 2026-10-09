@@ -8,7 +8,7 @@
   --learn: #bfe9d8; --learnBg: #132620; --learnL: #23463b;
   background: var(--bg); color: var(--tx); font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 1.42;
   max-width: 1880px; margin: 0 auto; padding: 10px 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0;
-  height: 100%; overflow: auto;
+  height: 100%; min-height: 0; overflow: hidden;
 }
 :global([data-theme='light']) .root {
   --bg: #f6f7f9; --s1: #ffffff; --s2: #f0f2f5; --s3: #e6e9ee; --line: #d5dae1; --line2: #7d8795; --tx: #161b22; --mu: #4a5462;
@@ -36,7 +36,8 @@
 .btn[aria-pressed='true'] { background: var(--learnBg); border-color: var(--learnL); color: var(--learn); }
 .tour { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; background: var(--decBg); border: 1px solid var(--decL); border-radius: 8px; padding: 8px 12px; }
 
-.split { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 12px; align-items: start; }
+.split { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 12px; align-items: stretch; flex: 1 1 0; min-height: 0; overflow: hidden; }
+.split > .card, .stack { min-height: 0; overflow: auto; }
 .stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .card { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
 .h { margin: 0 0 8px; font-size: 12px; letter-spacing: .07em; color: var(--dim); text-transform: uppercase; font-weight: 600; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -79,6 +80,8 @@
 .note { margin: 6px 0 0; font-size: 13px; color: var(--dim); }
 .drawer { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 6px; font-size: 13.5px; }
 .drawer summary { cursor: pointer; color: var(--mu); }
+.controlsDrawer { min-height: 0; overflow: auto; }
+.controlsDrawer > summary { cursor: pointer; color: var(--mu); background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
 
 .wrapx { overflow-x: auto; }
 .tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }

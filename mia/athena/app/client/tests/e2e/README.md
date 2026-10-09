@@ -66,3 +66,9 @@ data-source meaning into one status control. The chart, question rail, and conte
 
 - `market-insight-v2-1366x768-linux.png` — the separate `KITE_LIVE` badge and `KITE ACTIVE` link become `KITE ACTIVE · LIVE DATA`.
 - `market-insight-v2-1673x908-linux.png` — the same single status control at the wider viewport.
+
+T-629 refreshes the Session fixture screenshot because the page now uses the available shell height for its readiness
+summary and primary panels; the read-only Controls table is collapsed until requested. The same mocked, fixed-time test
+checks the page at 1366×768, 1536×730, and 1673×908.
+
+- `session-v2-one-screen-1366x768-linux.png` — Session readiness and both primary panels fit within one shell viewport.

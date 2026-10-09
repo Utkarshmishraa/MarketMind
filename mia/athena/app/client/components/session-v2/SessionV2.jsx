@@ -306,8 +306,8 @@ export function SessionView({routine, machine, checks, ready, readMark: readAt, 
       </div>
     </div>
 
-    <section className={styles.card} aria-label="Controls" data-block="controls">
-      <h2 className={styles.h}>Controls <span className={styles.from}>every row says what it affects and how it changes; engine, forwarding and trading mode never change from a browser</span></h2>
+    <details className={styles.controlsDrawer} aria-label="Controls" data-block="controls">
+      <summary>Controls · read-only settings and change paths</summary>
       <div className={styles.wrapx}><table className={styles.tbl}>
         <thead><tr><th>Setting</th><th>Now</th><th>What it affects · how it changes</th><th>Who can change it</th></tr></thead>
         <tbody>{controls.map(c => <tr key={c.id} data-control={c.id} data-writable={c.writable ? 'true' : undefined}>
@@ -321,7 +321,7 @@ export function SessionView({routine, machine, checks, ready, readMark: readAt, 
           <td><span className={styles.tag} data-tone={c.writable ? 'decide' : 'mute'}>{c.how}</span></td>
         </tr>)}</tbody>
       </table></div>
-    </section>
+    </details>
     <footer className={styles.note}>Session and checks never changes a mode, an approval or Telegram, and never places, modifies or cancels an order.</footer>
   </main>;
 }
