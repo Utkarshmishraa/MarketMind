@@ -53,10 +53,8 @@ const QUESTIONS = ['q1', 'q2', 'q3', 'q4', 'q5', 'ref'];
 
 for (const [width, height] of SIZES) {
   test(`T-608 Market insight at ${width}x${height}: all questions visible, no sideways scroll, OI 30 / questions 70`, async ({page}) => {
-    // T-618 quarantine (9 Oct), repair ticket T-619: on Linux Chromium (the gate) the q4 table wrapper scrolls sideways by 8 px at 1366 and 1280 wide
-    // (MarketInsightV2_tblWrap 883>875). Segoe UI / IBM Plex Mono are not installed there, so the fallback fonts are wider;
-    // the layout has no slack for that. Windows Edge (the live machine) is unaffected; the 1536 and 1673 sizes pass.
-    test.fixme(process.platform === 'linux' && width <= 1366, 'T-618 quarantine: q4 table scrolls sideways by 8 px with Linux fallback fonts (repair ticket T-619)');
+    // RECURRING (T-608/T-618/T-627): Linux gate fonts are wider than the live-machine Segoe UI / IBM Plex Mono; wrapping
+    // q4's long headings now gives the table intrinsic slack without shrinking numeric cells or hiding overflow.
     await page.setViewportSize({width, height});
     await page.clock.setFixedTime(new Date(F.NOW));
     await mockInsight(page);

@@ -308,7 +308,7 @@ export function Q4View({ ctx }) {
     <>
       <Answer id="q4" ctx={ctx} lead={answerQ4(entry, d)} />
       <Card title="Rule readings · ATM ±2" from={OLD_TAB['atm-signals']}>
-        <div className={s.tblWrap}>
+        <div className={`${s.tblWrap} ${s.ruleTable}`}>
           <table className={s.tbl}>
             <thead><tr><th>Strike</th><th>Reading</th><th className={s.n}>Score (uncalibrated)</th><th>Band</th><th>Why</th></tr></thead>
             <tbody>

@@ -27,9 +27,9 @@ const AUDIO_STUB = `(() => {
   window.AudioContext = Ctx; window.webkitAudioContext = Ctx;
 })();`;
 
-// T-618 quarantine (9 Oct), repair ticket T-619: the critical banner now renders the alert text twice (a screen-reader live region and the
-// visible line), so getByText('rule stop 184.00 reached') is ambiguous (strict mode) and the test stops before counting beeps.
-test.fixme('two tabs + the :8001 desk frame: one STOP_HIT sounds exactly once', async ({ context }) => {
+// RECURRING (T-618/T-627): the screen-reader alert and visible banner intentionally expose the same words; scope the assertion
+// to the visible banner so the duplicate accessible text cannot make Playwright strict-mode selection ambiguous.
+test('two tabs + the :8001 desk frame: one STOP_HIT sounds exactly once', async ({ context }) => {
   await context.addInitScript(AUDIO_STUB);
   await context.route('**/api/orchestrator/monitor**', (route) => route.fulfill(json(MONITOR)));
   await context.route('**/api/orchestrator/alerts/acks**', (route) => route.fulfill(json({ acks: [] })));
@@ -47,7 +47,7 @@ test.fixme('two tabs + the :8001 desk frame: one STOP_HIT sounds exactly once', 
   await desk.goto('/orchestrator');
   await desk.bringToFront();
   // the frame says hello, gets its verdict, polls; the news tab is not the owner (a desk tab is open)
-  await expect(news.getByText('rule stop 184.00 reached')).toBeVisible({ timeout: 20000 });
+  await expect(news.locator('[data-global-alert]').getByText('rule stop 184.00 reached')).toBeVisible({ timeout: 20000 });
   await desk.waitForTimeout(6000);
 
   const frame = desk.frames().find((f) => f.url().startsWith('http://127.0.0.1:8001'));

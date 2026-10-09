@@ -1,7 +1,7 @@
 import { expect, test } from './support/test';
 
-// T-618 quarantine (9 Oct), repair ticket T-619: the dashboard, news and backtesting tests below expect pre-redesign headings ('NIFTY 50 heatmap', the news
-// card heading, 'Recent run') that the current pages no longer render; they are test.fixme until repaired or retired.
+// T-627 repairs stale page contracts: dashboard v1 headings were retired in favour of the canonical t552 v2 suite;
+// news stories are article headings, and backtests require the symbol/date inputs before a run can be submitted.
 async function mockAthenaApi(page) {
   await page.route('**/api/**', async (route) => {
     const request = route.request();
@@ -178,7 +178,7 @@ async function mockAthenaApi(page) {
 
 // The previous dashboard assertion duplicated v1 headings and is retired: t552 is the canonical mocked Dashboard v2 suite.
 
-test.fixme('news feed is unfiltered and supports pagination', async ({ page }) => {
+test('news feed is unfiltered and supports pagination', async ({ page }) => {
   await mockAthenaApi(page);
   await page.goto('/news');
 
@@ -196,16 +196,20 @@ test.fixme('news feed is unfiltered and supports pagination', async ({ page }) =
   expect(params.get('min_sources')).toBe('1');
 });
 
-test.fixme('backtesting flow can run a strategy and show results', async ({ page }) => {
+test('backtesting flow can run a strategy and show results', async ({ page }) => {
   await mockAthenaApi(page);
   await page.goto('/backtesting');
 
+  await expect(page.getByRole('heading', { name: 'Research lab' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Backtesting' })).toBeVisible();
+  await page.getByLabel('Backtest symbol').fill('RELIANCE');
+  await page.getByLabel('Start date').fill('2026-01-01');
+  await page.getByLabel('End date').fill('2026-10-01');
   await expect(page.getByText('Recent run')).toBeVisible();
 
   await page.getByRole('button', { name: 'Run backtest' }).click();
   await expect(page.getByText('Latest run')).toBeVisible();
-  await expect(page.getByText('1.58')).toBeVisible();
+  await expect(page.getByRole('region', {name: 'Backtest result'})).toContainText('1.58');
 });
 
 test('old /chat links go to AIAD Knowledge (evidence search moved out of MIA)', async ({ page }) => {
