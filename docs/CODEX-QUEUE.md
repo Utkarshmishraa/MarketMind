@@ -80,6 +80,16 @@ by path, board row IN REVIEW + SHA + board_summary, develop only. NOT yours: des
 - **T-429 / T-430 / T-485** — the daily read-only evidence checks listed in their rows.
 
 ## RELEASE DONE
+- **ea51472 deployed 01:14 IST 10 Oct** (full gate, parallel T-642, 6m44s; all post-deploy checks passed). Ships: T-567, T-620, T-586 (server),
+  T-643 (OFF), T-645, T-652 desk BUY PE labels, T-653/T-654 deploy fixes, T-656, and Codex T-628/T-629/T-630/T-631/T-632/T-639/T-641 and earlier.
+  Gate note: 2 client e2e tests fail (advisory until Mon 00:00, one toBeInViewport, one toHaveText); the lead is identifying them and will
+  ticket them for Codex FIRST. release-gate.sh is now the parallel gate (~7 min). Push from Windows git, never WSL git.
+- **FIRST for Codex (01:20 10 Oct):** (1) T-646 (6a5b0bd/a053606) breaks 9 vitest tests on HEAD: personal-blotter (2: '−₹2,187.25',
+  '+₹1,300.00'), t552-dashboard-one-screen (2: 'Realised net −₹331.96'), personal-analytics (2: 'Net today −₹611.76', '₹107.11'),
+  charges-in-r (3: null instead of 600 / 'R unknown (1R not read)' / 'R: PC only'). Decide per test: fixture still in the old P&L
+  shape (update the fixture to TRACKER_PNL_CONTRACT_V1) or a real regression (fix the code). No weakened assertions. T-646 stays out of
+  main until `bash scripts/precheck.sh client` passes. (2) On ea51472 the gate's client e2e has 2 failing tests (one
+  `toBeInViewport`, one `toHaveText`): run `bash scripts/precheck.sh client`, name them in a new board row with the root cause, fix.
 - **a3a54c3 to main 16:0x IST 9 Oct** (full gate passed; deploy after the freeze): T-539 carried-leg day P&L + loss budget on today's basis, T-540, T-541, T-524. Next push: keep-alive T-507/T-549, T-555, Codex T-536/T-537/T-550.
 - **9d448d9 deployed 13:45 IST 9 Oct** (hotfix lane, guard OK, 0 loop stalls): T-546 desk 3 columns, T-530 stall fix + watchdog, T-531, T-532+T-541, T-545, T-538, T-542, T-544, Codex T-533/T-534/T-535 (b3771f2 deployed 13:21 was auto-rolled back by the guard during a T-530 stall).
 - **41af2e2 deployed 12:40 IST 9 Oct** (hotfix lane, full gate, guard OK: 0 quote failures): T-526 load-safe stock option quotes + Codex T-450, T-416, T-468, T-459 (gate test updated for chimeSuppressionReason), T-522. Next hotfix in the gate: T-532, T-538, T-542, Codex T-533/T-534/T-535.
