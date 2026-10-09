@@ -8,6 +8,7 @@ import { randomId } from '@/lib/uuid';
 import styles from './portfolio.module.css';
 import { getPortfolioInsights, getLivePrices, getKiteConnection, getKiteHoldingsResult, subscribeLivePricesStream } from '@/lib/api-client';
 import { brokerHoldingsState } from '@/lib/portfolio-broker';
+import { useOnThisPc } from '@/lib/lan-links';
 import {
   holdingDecisionMissingLayers,
   holdingDecisionReadiness,
@@ -28,6 +29,14 @@ function fmtCur(v) {
   if (abs >= 1e5) return `₹${(n(v) / 1e5).toFixed(2)}L`;
   if (abs >= 1e3) return `₹${(n(v) / 1e3).toFixed(1)}K`;
   return `₹${fmt(v)}`;
+}
+// D-31 (user 9 Oct 2026): over home Wi-Fi (LAN/phone) the portfolio shows % and quantity only until HTTPS; rupee
+// values (avg cost, LTP, invested, current value, P&L, day gain, price levels) are shown on the desk PC only.
+export const LAN_RUPEE_NOTE = 'Rupee values are shown on the desk PC only (home Wi-Fi is not encrypted)';
+const HIDDEN = '—';
+/** The currency formatter for this browser: fmtCur on this PC, a dash elsewhere (and before mount). */
+export function rupeeFormatter(showRupees) {
+  return showRupees ? fmtCur : () => HIDDEN;
 }
 function pnlColor(v) { return n(v) >= 0 ? 'var(--tone-positive)' : 'var(--tone-negative)'; }
 function isIndiaMarketOpen() {
@@ -349,7 +358,8 @@ function SignalBadge({ value }) {
   );
 }
 
-function PortfolioDecisionCard({ decision, onOpen }) {
+function PortfolioDecisionCard({ decision, onOpen, showRupees = false }) {
+  const cur = rupeeFormatter(showRupees);
   if (decision.status !== 'available') {
     return (
       <div style={{ padding: 12, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface-soft)' }}>
@@ -410,9 +420,9 @@ function PortfolioDecisionCard({ decision, onOpen }) {
         </div>
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 9 }}>
-          {decision.actionLevel != null && <span style={{ fontSize: 12, color: '#ef9f9f' }}>Action near {fmtCur(decision.actionLevel)}</span>}
-          {addZone && <span style={{ fontSize: 12, color: '#8ce3ba' }}>Add zone {fmtCur(addZone.low)}-{fmtCur(addZone.high)}</span>}
-          {decision.exitLevel != null && <span style={{ fontSize: 12, color: '#efc09f' }}>Protect below {fmtCur(decision.exitLevel)}</span>}
+          {showRupees && decision.actionLevel != null && <span style={{ fontSize: 12, color: '#ef9f9f' }}>Action near {cur(decision.actionLevel)}</span>}
+          {showRupees && addZone && <span style={{ fontSize: 12, color: '#8ce3ba' }}>Add zone {cur(addZone.low)}-{cur(addZone.high)}</span>}
+          {showRupees && decision.exitLevel != null && <span style={{ fontSize: 12, color: '#efc09f' }}>Protect below {cur(decision.exitLevel)}</span>}
         </div>
 
         {Object.entries(decision.evidenceContexts || {}).some(([, context]) => context) && (
@@ -438,6 +448,179 @@ function PortfolioDecisionCard({ decision, onOpen }) {
         )}
       </div>
     </button>
+  );
+}
+
+// D-31: the summary cards. On the LAN the rupee cards (invested, current value) are left out and P&L / day gain are %.
+export function HoldingsSummary({ summary, showRupees = false }) {
+  const dayBase = summary.totalCurVal - summary.dayGain;
+  const dayGainPct = dayBase > 0 ? (summary.dayGain / dayBase) * 100 : 0;
+  return (
+    <div className={styles.metrics}>
+      {!showRupees && <p role="note" style={{ flexBasis: '100%', margin: 0, fontSize: 12, color: 'var(--muted)' }}>{LAN_RUPEE_NOTE}</p>}
+      {showRupees && <SummaryCard label="INVESTED" value={fmtCur(summary.totalInvested)} tone="muted" />}
+      {showRupees && <SummaryCard
+        label="CURRENT VALUE"
+        value={fmtCur(summary.totalCurVal)}
+        tone={summary.totalPnl >= 0 ? 'green' : 'red'}
+      />}
+      <SummaryCard
+        label="TOTAL P&L"
+        value={showRupees
+          ? `${summary.totalPnl >= 0 ? '+' : ''}${fmtCur(summary.totalPnl)}`
+          : `${summary.totalPnlPct >= 0 ? '+' : ''}${fmt(summary.totalPnlPct)}%`}
+        sub={showRupees ? `${summary.totalPnlPct >= 0 ? '+' : ''}${fmt(summary.totalPnlPct)}% overall` : 'overall'}
+        tone={summary.totalPnl >= 0 ? 'green' : 'red'}
+      />
+      <SummaryCard
+        label="DAY GAIN"
+        value={showRupees
+          ? `${summary.dayGain >= 0 ? '+' : ''}${fmtCur(summary.dayGain)}`
+          : `${dayGainPct >= 0 ? '+' : ''}${fmt(dayGainPct)}%`}
+        tone={summary.dayGain >= 0 ? 'green' : 'red'}
+      />
+      <SummaryCard
+        label="WINNERS / LOSERS"
+        value={`${summary.winners} ↑  ${summary.losers} ↓`}
+        tone={summary.winners >= summary.losers ? 'green' : 'red'}
+      />
+    </div>
+  );
+}
+
+// D-31: the holdings table. On the LAN the rupee columns (avg cost, LTP, invested, current value, P&L) are left out;
+// quantity, net change % and day change % stay.
+export function HoldingsTable({ rows: sorted, showRupees = false, sortBy, sortDir, onSort, decisionsBySymbol = new Map(), onAnalyse, onDelete }) {
+  const thStyle = (col) => ({
+    padding: '9px 10px', textAlign: 'right', fontSize: 12, color: 'var(--muted)',
+    fontFamily: "'IBM Plex Mono',monospace", cursor: 'pointer', whiteSpace: 'nowrap',
+    background: sortBy === col ? 'rgba(84,209,138,0.06)' : 'transparent',
+    userSelect: 'none',
+  });
+  const thLeft   = (col) => ({ ...thStyle(col), textAlign: 'left' });
+  const thCenter  = (col) => ({ ...thStyle(col), textAlign: 'center' });
+  const sortArrow = (col) => sortBy === col ? (sortDir === 'asc' ? ' ↑' : ' ↓') : '';
+  return (
+    <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Holdings table; scroll to see all columns">
+      <table className={styles.holdingsTable}>
+        <thead>
+          <tr style={{ borderBottom: '1px solid var(--border)', background: 'var(--surface)' }}>
+            <th onClick={() => onSort('instrument')} style={{ ...thLeft('instrument'), paddingLeft: 14 }}>
+              INSTRUMENT{sortArrow('instrument')}
+            </th>
+            <th onClick={() => onSort('qty')} style={thStyle('qty')}>QTY{sortArrow('qty')}</th>
+            {showRupees && <th onClick={() => onSort('avgCost')} style={thStyle('avgCost')}>AVG COST{sortArrow('avgCost')}</th>}
+            {showRupees && <th onClick={() => onSort('ltp')} style={thStyle('ltp')}>LTP{sortArrow('ltp')}</th>}
+            {showRupees && <th onClick={() => onSort('invested')} style={thStyle('invested')}>INVESTED{sortArrow('invested')}</th>}
+            {showRupees && <th onClick={() => onSort('curVal')} style={thStyle('curVal')}>CUR. VAL{sortArrow('curVal')}</th>}
+            {showRupees && <th onClick={() => onSort('pnl')} style={thStyle('pnl')}>P&amp;L{sortArrow('pnl')}</th>}
+            <th onClick={() => onSort('netChg')} style={thStyle('netChg')}>NET CHG%{sortArrow('netChg')}</th>
+            <th onClick={() => onSort('dayChg')} style={thStyle('dayChg')}>DAY CHG%{sortArrow('dayChg')}</th>
+            <th style={{ ...thCenter('_'), cursor: 'default' }}>POSITION ACTION</th>
+            <th style={{ ...thStyle('_'), cursor: 'default' }}></th>
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.map((row, i) => {
+            const isLast = i === sorted.length - 1;
+            const rowBorder = isLast ? 'none' : '1px solid rgba(35,59,51,0.6)';
+            const rowBg = i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.015)';
+            const td = {
+              padding: '10px 10px', borderBottom: rowBorder, textAlign: 'right',
+              background: rowBg, fontFamily: "'IBM Plex Mono',monospace",
+            };
+            const tdL = { ...td, textAlign: 'left', paddingLeft: 14 };
+            return (
+              <tr key={row.id} style={{ transition: 'background 0.15s' }}
+                onMouseEnter={e => e.currentTarget.style.background = 'rgba(84,209,138,0.04)'}
+                onMouseLeave={e => e.currentTarget.style.background = ''}
+              >
+                <td style={tdL}>
+                  <div style={{ fontWeight: 700, color: 'var(--text)', letterSpacing: '0.03em' }}>
+                    {row.instrument}
+                  </div>
+                  {row.name && (
+                    <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                      title={row.name}>
+                      {row.name}
+                    </div>
+                  )}
+                </td>
+                <td style={td}>{fmt(row.qty, 0)}</td>
+                {showRupees && <td style={td}>₹{fmt(row.avgCost)}</td>}
+                {showRupees && <td style={{ ...td, color: row.ltp >= row.avgCost ? 'var(--tone-positive)' : 'var(--tone-negative)', fontWeight: 600 }}>
+                  ₹{fmt(row.ltp)}
+                </td>}
+                {showRupees && <td style={td}>{fmtCur(row.invested)}</td>}
+                {showRupees && <td style={{ ...td, color: row.curVal >= row.invested ? 'var(--tone-positive)' : 'var(--tone-negative)' }}>
+                  {fmtCur(row.curVal)}
+                </td>}
+                {showRupees && <td style={{ ...td, color: pnlColor(row.pnl), fontWeight: 700 }}>
+                  {row.pnl >= 0 ? '+' : ''}{fmtCur(row.pnl)}
+                </td>}
+                <td style={{ ...td, paddingRight: 8 }}>
+                  <SignalBadge value={row.netChg} />
+                </td>
+                <td style={{ ...td, paddingRight: 8 }}>
+                  <SignalBadge value={row.dayChg} />
+                </td>
+                <td style={{ ...td, textAlign: 'center', paddingRight: 4 }}>
+                  {(() => {
+                    const decision = decisionsBySymbol.get(row.instrument);
+                    if (!decision || decision.status !== 'available') {
+                      return (
+                        <span style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", whiteSpace: 'nowrap' }}>
+                          NOT ANALYZED
+                        </span>
+                      );
+                    }
+                    const health = decision.healthScores?.overall;
+                    const readiness = decision.investmentReadiness?.value;
+                    return (
+                      <div title={(decision.reasons || []).join(' · ')} style={{ lineHeight: 1.35 }}>
+                        <div style={{
+                          fontSize: 12, fontWeight: 800,
+                          color: decision.recommendationColor || '#ffd700',
+                          fontFamily: "'IBM Plex Mono',monospace", whiteSpace: 'nowrap',
+                        }}>
+                          {decision.recommendationLabel || decision.recommendation}
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", whiteSpace: 'nowrap' }}>
+                          {health == null ? 'Health —' : `Health ${Math.round(health)}`} · {readiness == null ? 'Readiness —' : `${Math.round(readiness)}% ready`}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </td>
+                <td style={{ ...td, paddingRight: 8, textAlign: 'center' }}>
+                  <div style={{ display: 'flex', gap: 5, justifyContent: 'center' }}>
+                    <button
+                      onClick={() => onAnalyse(row)}
+                      title={`Open detailed analysis for ${row.instrument}`}
+                      aria-label={`Analyze ${row.instrument}`}
+                      style={{
+                        padding: '3px 9px', borderRadius: 5, cursor: 'pointer', fontSize: 12, fontWeight: 700,
+                        background: 'rgba(84,209,138,0.12)', color: 'var(--tone-positive)',
+                        border: '1px solid rgba(84,209,138,0.3)',
+                      }}
+                    >⚡ AI</button>
+                    <button
+                      onClick={() => onDelete(row.id)}
+                      title={`Remove ${row.instrument} from this tracker`}
+                      aria-label={`Remove ${row.instrument} from this tracker`}
+                      style={{
+                        background: 'none', border: 'none', cursor: 'pointer',
+                        color: 'var(--muted)', fontSize: 13, padding: '1px 4px',
+                      }}
+                    >✕</button>
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -527,6 +710,9 @@ export default function PortfolioPage() {
   const [liveSyncMsg, setLiveSyncMsg] = useState('');
   const [liveSyncMsgType, setLiveSyncMsgType] = useState('info'); // 'success' | 'info' | 'warn'
   const [broker, setBroker] = useState(null); // T-256: true Kite state, shown above the table
+  // null until mounted, then true only on this PC: rupee values stay hidden until the browser is known to be local.
+  const showRupees = useOnThisPc() === true;
+  const cur = rupeeFormatter(showRupees);
   const fileRef = useRef(null);
   const rowsRef = useRef([]);
   const decisionsBySymbol = useMemo(
@@ -815,17 +1001,6 @@ export default function PortfolioPage() {
     };
   }, [rows.length, refreshLivePrices]);
 
-  const thStyle = (col) => ({
-    padding: '9px 10px', textAlign: 'right', fontSize: 12, color: 'var(--muted)',
-    fontFamily: "'IBM Plex Mono',monospace", cursor: 'pointer', whiteSpace: 'nowrap',
-    background: sortBy === col ? 'rgba(84,209,138,0.06)' : 'transparent',
-    userSelect: 'none',
-  });
-  const thLeft   = (col) => ({ ...thStyle(col), textAlign: 'left' });
-  const thCenter  = (col) => ({ ...thStyle(col), textAlign: 'center' });
-
-  const sortArrow = (col) => sortBy === col ? (sortDir === 'asc' ? ' ↑' : ' ↓') : '';
-
   return (
     <PageFrame
       title="Portfolio"
@@ -837,32 +1012,7 @@ export default function PortfolioPage() {
       <section className={styles.section} aria-label="Holdings">
         <h2 className={styles.heading}>Holdings</h2>
       {/* ── Summary ──────────────────────────────── */}
-      {rows.length > 0 && (
-        <div className={styles.metrics}>
-          <SummaryCard label="INVESTED" value={fmtCur(summary.totalInvested)} tone="muted" />
-          <SummaryCard
-            label="CURRENT VALUE"
-            value={fmtCur(summary.totalCurVal)}
-            tone={summary.totalPnl >= 0 ? 'green' : 'red'}
-          />
-          <SummaryCard
-            label="TOTAL P&L"
-            value={`${summary.totalPnl >= 0 ? '+' : ''}${fmtCur(summary.totalPnl)}`}
-            sub={`${summary.totalPnlPct >= 0 ? '+' : ''}${fmt(summary.totalPnlPct)}% overall`}
-            tone={summary.totalPnl >= 0 ? 'green' : 'red'}
-          />
-          <SummaryCard
-            label="DAY GAIN"
-            value={`${summary.dayGain >= 0 ? '+' : ''}${fmtCur(summary.dayGain)}`}
-            tone={summary.dayGain >= 0 ? 'green' : 'red'}
-          />
-          <SummaryCard
-            label="WINNERS / LOSERS"
-            value={`${summary.winners} ↑  ${summary.losers} ↓`}
-            tone={summary.winners >= summary.losers ? 'green' : 'red'}
-          />
-        </div>
-      )}
+      {rows.length > 0 && <HoldingsSummary summary={summary} showRupees={showRupees} />}
 
       {/* ── Toolbar ──────────────────────────────── */}
       <div className={styles.toolbar}>
@@ -1048,126 +1198,16 @@ export default function PortfolioPage() {
 
       {/* ── Holdings table ───────────────────────── */}
       {sorted.length > 0 && (
-        <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Holdings table; scroll to see all columns">
-          <table className={styles.holdingsTable}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--border)', background: 'var(--surface)' }}>
-                <th onClick={() => toggleSort('instrument')} style={{ ...thLeft('instrument'), paddingLeft: 14 }}>
-                  INSTRUMENT{sortArrow('instrument')}
-                </th>
-                <th onClick={() => toggleSort('qty')} style={thStyle('qty')}>QTY{sortArrow('qty')}</th>
-                <th onClick={() => toggleSort('avgCost')} style={thStyle('avgCost')}>AVG COST{sortArrow('avgCost')}</th>
-                <th onClick={() => toggleSort('ltp')} style={thStyle('ltp')}>LTP{sortArrow('ltp')}</th>
-                <th onClick={() => toggleSort('invested')} style={thStyle('invested')}>INVESTED{sortArrow('invested')}</th>
-                <th onClick={() => toggleSort('curVal')} style={thStyle('curVal')}>CUR. VAL{sortArrow('curVal')}</th>
-                <th onClick={() => toggleSort('pnl')} style={thStyle('pnl')}>P&amp;L{sortArrow('pnl')}</th>
-                <th onClick={() => toggleSort('netChg')} style={thStyle('netChg')}>NET CHG%{sortArrow('netChg')}</th>
-                <th onClick={() => toggleSort('dayChg')} style={thStyle('dayChg')}>DAY CHG%{sortArrow('dayChg')}</th>
-                <th style={{ ...thCenter('_'), cursor: 'default' }}>POSITION ACTION</th>
-                <th style={{ ...thStyle('_'), cursor: 'default' }}></th>
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.map((row, i) => {
-                const isLast = i === sorted.length - 1;
-                const rowBorder = isLast ? 'none' : '1px solid rgba(35,59,51,0.6)';
-                const rowBg = i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.015)';
-                const td = {
-                  padding: '10px 10px', borderBottom: rowBorder, textAlign: 'right',
-                  background: rowBg, fontFamily: "'IBM Plex Mono',monospace",
-                };
-                const tdL = { ...td, textAlign: 'left', paddingLeft: 14 };
-                return (
-                  <tr key={row.id} style={{ transition: 'background 0.15s' }}
-                    onMouseEnter={e => e.currentTarget.style.background = 'rgba(84,209,138,0.04)'}
-                    onMouseLeave={e => e.currentTarget.style.background = ''}
-                  >
-                    <td style={tdL}>
-                      <div style={{ fontWeight: 700, color: 'var(--text)', letterSpacing: '0.03em' }}>
-                        {row.instrument}
-                      </div>
-                      {row.name && (
-                        <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                          title={row.name}>
-                          {row.name}
-                        </div>
-                      )}
-                    </td>
-                    <td style={td}>{fmt(row.qty, 0)}</td>
-                    <td style={td}>₹{fmt(row.avgCost)}</td>
-                    <td style={{ ...td, color: row.ltp >= row.avgCost ? 'var(--tone-positive)' : 'var(--tone-negative)', fontWeight: 600 }}>
-                      ₹{fmt(row.ltp)}
-                    </td>
-                    <td style={td}>{fmtCur(row.invested)}</td>
-                    <td style={{ ...td, color: row.curVal >= row.invested ? 'var(--tone-positive)' : 'var(--tone-negative)' }}>
-                      {fmtCur(row.curVal)}
-                    </td>
-                    <td style={{ ...td, color: pnlColor(row.pnl), fontWeight: 700 }}>
-                      {row.pnl >= 0 ? '+' : ''}{fmtCur(row.pnl)}
-                    </td>
-                    <td style={{ ...td, paddingRight: 8 }}>
-                      <SignalBadge value={row.netChg} />
-                    </td>
-                    <td style={{ ...td, paddingRight: 8 }}>
-                      <SignalBadge value={row.dayChg} />
-                    </td>
-                    <td style={{ ...td, textAlign: 'center', paddingRight: 4 }}>
-                      {(() => {
-                        const decision = decisionsBySymbol.get(row.instrument);
-                        if (!decision || decision.status !== 'available') {
-                          return (
-                            <span style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", whiteSpace: 'nowrap' }}>
-                              NOT ANALYZED
-                            </span>
-                          );
-                        }
-                        const health = decision.healthScores?.overall;
-                        const readiness = decision.investmentReadiness?.value;
-                        return (
-                          <div title={(decision.reasons || []).join(' · ')} style={{ lineHeight: 1.35 }}>
-                            <div style={{
-                              fontSize: 12, fontWeight: 800,
-                              color: decision.recommendationColor || '#ffd700',
-                              fontFamily: "'IBM Plex Mono',monospace", whiteSpace: 'nowrap',
-                            }}>
-                              {decision.recommendationLabel || decision.recommendation}
-                            </div>
-                            <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace", whiteSpace: 'nowrap' }}>
-                              {health == null ? 'Health —' : `Health ${Math.round(health)}`} · {readiness == null ? 'Readiness —' : `${Math.round(readiness)}% ready`}
-                            </div>
-                          </div>
-                        );
-                      })()}
-                    </td>
-                    <td style={{ ...td, paddingRight: 8, textAlign: 'center' }}>
-                      <div style={{ display: 'flex', gap: 5, justifyContent: 'center' }}>
-                        <button
-                          onClick={() => openAnalysis(row)}
-                          title={`Open detailed analysis for ${row.instrument}`}
-                          aria-label={`Analyze ${row.instrument}`}
-                          style={{
-                            padding: '3px 9px', borderRadius: 5, cursor: 'pointer', fontSize: 12, fontWeight: 700,
-                            background: 'rgba(84,209,138,0.12)', color: 'var(--tone-positive)',
-                            border: '1px solid rgba(84,209,138,0.3)',
-                          }}
-                        >⚡ AI</button>
-                        <button
-                          onClick={() => handleDelete(row.id)}
-                          title={`Remove ${row.instrument} from this tracker`}
-                          aria-label={`Remove ${row.instrument} from this tracker`}
-                          style={{
-                            background: 'none', border: 'none', cursor: 'pointer',
-                            color: 'var(--muted)', fontSize: 13, padding: '1px 4px',
-                          }}
-                        >✕</button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <HoldingsTable
+          rows={sorted}
+          showRupees={showRupees}
+          sortBy={sortBy}
+          sortDir={sortDir}
+          onSort={toggleSort}
+          decisionsBySymbol={decisionsBySymbol}
+          onAnalyse={openAnalysis}
+          onDelete={handleDelete}
+        />
       )}
 
       {/* ── Footer note ─────────────────────────── */}
@@ -1307,6 +1347,7 @@ export default function PortfolioPage() {
                           key={decision.symbol}
                           decision={decision}
                           onOpen={row ? () => openAnalysis(row) : undefined}
+                          showRupees={showRupees}
                         />
                       );
                     })}
@@ -1352,7 +1393,7 @@ export default function PortfolioPage() {
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
                     <thead>
                       <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                        {['Stock', 'Beta', 'PE', 'Target ₹', 'Forecast', 'Drawdown', 'Analyst', 'Weight'].map(h => (
+                        {['Stock', 'Beta', 'PE', showRupees ? 'Target ₹' : 'Target', 'Forecast', 'Drawdown', 'Analyst', 'Weight'].map(h => (
                           <th key={h} style={{ padding: '6px 10px', textAlign: 'left', fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{h}</th>
                         ))}
                       </tr>
@@ -1363,7 +1404,7 @@ export default function PortfolioPage() {
                           <td style={{ padding: '7px 10px', fontWeight: 700, color: 'var(--text)', fontFamily: "'IBM Plex Mono',monospace" }}>{s.symbol}</td>
                           <td style={{ padding: '7px 10px', color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{s.beta ?? '—'}</td>
                           <td style={{ padding: '7px 10px', color: s.pe > 50 ? 'var(--tone-negative)' : '#9ab5a7', fontFamily: "'IBM Plex Mono',monospace" }}>{s.pe ?? '—'}</td>
-                          <td style={{ padding: '7px 10px', color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{s.targetPrice ? `₹${s.targetPrice}` : '—'}</td>
+                          <td style={{ padding: '7px 10px', color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{s.targetPrice && showRupees ? `₹${s.targetPrice}` : '—'}</td>
                           <td style={{ padding: '7px 10px', color: s.forecastPct > 0 ? 'var(--tone-positive)' : 'var(--tone-negative)', fontWeight: 600, fontFamily: "'IBM Plex Mono',monospace" }}>
                             {s.forecastPct ? `${s.forecastPct > 0 ? '+' : ''}${s.forecastPct}%` : '—'}
                           </td>
@@ -1404,7 +1445,7 @@ export default function PortfolioPage() {
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text)' }}>{best.instrument}</div>
                 <div style={{ fontSize: 12, color: 'var(--tone-positive)', marginTop: 2 }}>
-                  +{fmt(best.netChg)}% return · P&L {fmtCur(best.pnl)}
+                  +{fmt(best.netChg)}% return · P&L {cur(best.pnl)}
                 </div>
               </div>
             );
@@ -1423,7 +1464,7 @@ export default function PortfolioPage() {
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text)' }}>{worst.instrument}</div>
                 <div style={{ fontSize: 12, color: 'var(--tone-negative)', marginTop: 2 }}>
-                  {fmt(worst.netChg)}% return · P&L {fmtCur(worst.pnl)}
+                  {fmt(worst.netChg)}% return · P&L {cur(worst.pnl)}
                 </div>
               </div>
             );
@@ -1481,7 +1522,7 @@ export default function PortfolioPage() {
           symbol={analysisTarget.symbol}
           exchange={analysisTarget.row.exchange || ''}
           companyName={analysisTarget.row.companyName || analysisTarget.symbol}
-          holdingRow={analysisTarget.row}
+          holdingRow={showRupees ? analysisTarget.row : null}
           onClose={() => setAnalysisTarget(null)}
           onSymbolUpdate={(correctedSymbol) => {
             // Save the corrected NSE symbol back into this row's instrument field
