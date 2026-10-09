@@ -4950,12 +4950,12 @@ settings:
     file: mia/config/insight_signals.yaml
     path: buildup_materiality
   default:
-    mode: median_abs_change
+    mode: fixed
     lookback_sessions: 5
     min_price_change_pct: 0.0
     min_oi_change_pct: 0.0
   label: Build-up materiality (Insight)
-  meaning: 'A window change in price or OI smaller than the threshold gets no build-up class. No primary source publishes a threshold, so mode median_abs_change uses the median absolute session change of the last lookback_sessions recorded sessions (data-driven, labelled in every payload); min_*_change_pct is a floor under it (0 = none).'
+  meaning: 'User decision 9 Oct 2026 (T-538): mode fixed with 0 floors = the plain published sign rule (Zerodha Varsity open-interest table). A window change in price or OI smaller than the threshold gets no build-up class. No primary source publishes a threshold, so mode median_abs_change uses the median absolute session change of the last lookback_sessions recorded sessions (data-driven, labelled in every payload); min_*_change_pct is a floor under it (0 = none).'
   unit: percent
   range: '>= 0'
   risk_class: DISPLAY

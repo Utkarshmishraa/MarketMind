@@ -155,7 +155,8 @@ def test_materiality_falls_back_to_the_fixed_floors_and_says_so(tmp_path):
 
 def test_yaml_declares_the_materiality_mode_and_its_source():
     m = CFG["buildup_materiality"]
-    assert m["mode"] == "median_abs_change" and int(m["lookback_sessions"]) >= 1
+    # T-538 user decision (9 Oct 2026): the published sign rule, i.e. mode fixed with 0 floors.
+    assert m["mode"] == "fixed" and float(m["min_price_change_pct"]) == 0.0 and float(m["min_oi_change_pct"]) == 0.0
     text = sg.CONFIG_PATH.read_text(encoding="utf-8")
     assert "zerodha.com/varsity/chapter/open-interest" in text and "median" in text
 

@@ -81,6 +81,9 @@ buyer:
 # contracts over the last `lookback_sessions` recorded prior sessions, median across sessions, applied to BOTH axes (price % and OI %).
 # A change under the threshold on either axis gives no class. min_*_change_pct is a floor under the median (and the value used
 # in mode "fixed" or when no prior session is recorded; 0 = plain sign rule). The thresholds used are returned in every payload.
-buildup_materiality: {mode: median_abs_change, lookback_sessions: 5, min_price_change_pct: 0.0, min_oi_change_pct: 0.0}
+# T-538 user decision 9 Oct 2026 (D-B): use the plain published sign rule (mode fixed, floors 0). The median mode required
+# >= 60% price AND >= 78% OI on 9 Oct (full-session medians incl. expiry and trend days) and classified 0 of 22 contracts all
+# day; evidence docs/reviews/2026-10/t538-fno-diagnosis.md. median_abs_change stays available as a mode.
+buildup_materiality: {mode: fixed, lookback_sessions: 5, min_price_change_pct: 0.0, min_oi_change_pct: 0.0}
 # OI walls: a wall whose OI leads the runner-up strike by less than this percent is marked WEAK (its identity flips on small changes).
 walls: {weak_margin_pct: 15.0}
