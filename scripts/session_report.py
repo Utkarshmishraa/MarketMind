@@ -989,6 +989,7 @@ def render(s: dict) -> str:
     else:
         L.append("- Provenance: not recorded in this study (database predates T-365)")
     L += [""]
+    L += render_leading(s.get("leading_metrics"))
     if s.get("labels_missing"):
         L[2:2] = ["> **OUTCOME LABELS MISSING.** The scoreboard has not (fully) labelled this session's ideas yet "
                   "(after-close minute bars or scoreboard not finished here). Accuracy and rupee figures below are "
@@ -1253,6 +1254,113 @@ def render(s: dict) -> str:
 
 
 # ── main ─────────────────────────────────────────────────────────────────────
+# ── leading metrics (PMO L1-L12, T-484) ───────────────────────────────────────
+# Targets are the PMO review's proposals (docs/reviews/2026-10/07-product-pmo.md); the user has not accepted them yet
+# (D-13), so every target is printed as "proposed (D-13 pending)". A metric that this study cannot measure says so.
+TARGET_NOTE = "proposed (D-13 pending)"
+IDEA_CATEGORIES = {"OPTION_IDEA", "STOCK_IDEA", "INDEX_PLAN", "TRADE"}
+ASGI_ERROR = "Exception in ASGI application"
+SESSION_MINUTES = 375                       # 09:15-15:29 IST, one snapshot per minute
+
+
+def _snapshot_minutes(study: Path, day: str) -> dict:
+    dbs = sorted((study / "db").glob("snapshots*.db")) if (study / "db").is_dir() else []
+    if os.getenv("SESSION_SNAPSHOTS_DB"):
+        dbs.append(Path(os.environ["SESSION_SNAPSHOTS_DB"]))
+    for db in dbs:
+        conn = ro(db)
+        if conn is None or "chain_snapshots" not in tables(conn):
+            if conn is not None:
+                conn.close()
+            continue
+        try:
+            minutes = {str(r[0])[11:16] for r in conn.execute(
+                "SELECT DISTINCT substr(captured_at, 1, 16) FROM chain_snapshots WHERE captured_at LIKE ?", (day + "%",))}
+        finally:
+            conn.close()
+        inside = sum(1 for hm in minutes if "09:15" <= hm <= "15:29")
+        return {"value": inside, "of": SESSION_MINUTES, "source": db.name}
+    return {"value": None, "note": "not measured: no option-chain snapshot database in the study"}
+
+
+def leading_section(s: dict, study: Path, day: str) -> dict:
+    """L2, L3, L4, L5, L6, L8 from the study (counts only). Each entry: value, target, met (True/False/None)."""
+    out: dict = {"targets": TARGET_NOTE}
+    incidents = (s.get("files") or {}).get("incident_files") or []
+    forced = sum(1 for i in incidents if "-freeze-force-" in str(i.get("file")))
+    out["L2_deploys_in_freeze"] = {"value": forced, "target": "0", "met": forced == 0,
+                                   "source": "freeze-force incident files (mm_policy.record_forced)"}
+    journal = study / "logs" / "journal.txt"
+    if journal.is_file():
+        n = 0
+        with open(journal, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if ASGI_ERROR in line:
+                    n += 1
+        out["L3_unhandled_exceptions"] = {"value": n, "target": "0 (alarm at > 5)", "met": n == 0,
+                                          "alarm": n > 5, "source": "journal"}
+    else:
+        out["L3_unhandled_exceptions"] = {"value": None, "target": "0 (alarm at > 5)", "met": None,
+                                          "note": "not measured: no journal in the study"}
+    snap = _snapshot_minutes(study, day)
+    out["L4_snapshot_minutes"] = {**snap, "target": f">= 371 of {SESSION_MINUTES}",
+                                  "met": None if snap.get("value") is None else snap["value"] >= 371}
+    jobs = (s.get("files") or {}).get("batch_jobs") or {}
+    if jobs:
+        ok = sum(1 for j in jobs.values() if j.get("session") == day and str(j.get("status")).upper() == "SUCCESS")
+        out["L5_batch_same_session"] = {"value": ok, "of": len(jobs), "target": "all jobs SUCCESS for this session",
+                                        "met": ok == len(jobs)}
+    else:
+        out["L5_batch_same_session"] = {"value": None, "target": "all jobs SUCCESS for this session", "met": None,
+                                        "note": "not measured: no batch state in the study"}
+    sb = s.get("scoreboard") or {}
+    row = next((r for r in sb.get("rows") or [] if r.get("system") == "MIA all"), None)
+    if sb.get("ran") and row and row.get("entered"):
+        pct = round(100.0 * (row.get("labelled") or 0) / row["entered"], 1)
+        out["L6_ideas_labelled"] = {"value": row.get("labelled") or 0, "of": row["entered"], "percent": pct,
+                                    "target": ">= 95 %", "met": pct >= 95}
+    else:
+        out["L6_ideas_labelled"] = {"value": None, "target": ">= 95 %", "met": None,
+                                    "note": "not measured: " + (sb.get("reason") or "no entered ideas or no scoreboard")}
+    inbox = s.get("inbox") or {}
+    if inbox.get("available"):
+        today = inbox.get("by_category_status_today") or {}
+        non_idea = {c: sum(v.values()) if isinstance(v, dict) else int(v or 0)
+                    for c, v in today.items() if c not in IDEA_CATEGORIES}
+        n = sum(non_idea.values())
+        out["L8_non_idea_queue_rows"] = {"value": n, "by_category": non_idea, "target": "0", "met": n == 0}
+    else:
+        out["L8_non_idea_queue_rows"] = {"value": None, "target": "0", "met": None,
+                                         "note": "not measured: no approval inbox in the study"}
+    return out
+
+
+def render_leading(lm: dict | None) -> list[str]:
+    if not lm:
+        return []
+    names = {"L2_deploys_in_freeze": "L2 Deploys inside the freeze window",
+             "L3_unhandled_exceptions": "L3 Unhandled server errors (Exception in ASGI application)",
+             "L4_snapshot_minutes": "L4 Option-chain snapshot minutes recorded",
+             "L5_batch_same_session": "L5 After-close batch jobs SUCCESS for this session",
+             "L6_ideas_labelled": "L6 Entered ideas with an outcome label",
+             "L8_non_idea_queue_rows": "L8 Non-idea rows in the approval queue"}
+    rows = []
+    for key, title in names.items():
+        m = lm.get(key) or {}
+        if m.get("value") is None:
+            value = m.get("note") or "not measured"
+        else:
+            value = str(m["value"]) + (f" of {m['of']}" if m.get("of") is not None else "") \
+                + (f" ({m['percent']} %)" if m.get("percent") is not None else "")
+        met = {True: "met", False: "MISSED", None: "-"}[m.get("met")]
+        if m.get("alarm"):
+            met = "MISSED (ALARM)"
+        rows.append([title, value, f"{m.get('target', '?')} — {TARGET_NOTE}", met])
+    return ["## Leading metrics (PMO L1-L12, T-484)", "",
+            f"Targets are {TARGET_NOTE}: proposals from the PMO review, not accepted yet.", ""] \
+        + table(["Metric", "This session", "Target", "Result"], rows) + [""]
+
+
 def labels_missing(sb: dict) -> bool:
     """T-251: True while outcome labels (scoreboard) are absent or unmeasured, so the published report cannot be
     mistaken for a measured one. The 08:00 rerun of the study task republishes when this is true."""
@@ -1292,6 +1400,7 @@ def build(study: Path, live: bool, scoreboard: bool) -> dict:
     summary["scoreboard"] = scoreboard_section(study, day) if scoreboard else {"ran": False, "reason": "--no-scoreboard"}
     summary["live"] = live_section(scrub) if live else None
     summary["labels_missing"] = labels_missing(summary["scoreboard"])
+    summary["leading_metrics"] = leading_section(summary, study, day)
     return summary
 
 
