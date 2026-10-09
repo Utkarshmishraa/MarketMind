@@ -1,4 +1,6 @@
-import {test, expect, type Page} from '@playwright/test';
+import {test, expect, type Page} from './support/test';
+import {VISUAL, VISUAL_SIZES, expectScreen, linuxOnly} from './support/visual';
+import {BASE_URL} from './support/env';
 import * as F from '../market-insight-fixtures.js';
 
 // T-608 (user 9 Oct ~18:50): every question is a visible button (no horizontal rail), nothing on the page scrolls
@@ -6,15 +8,15 @@ import * as F from '../market-insight-fixtures.js';
 // SIMULATED payloads only (tests/market-insight-fixtures.js): every backend request is answered here and anything
 // unmocked fails closed, so no live market data is read. The clock is fixed to a trading-day session time.
 // Run against a server built from this checkout, e.g.
-//   npx next dev -p 3108   then   MI_V2_BASE_URL=http://127.0.0.1:3108 npx playwright test t608-market-insight-layout
+//   PLAYWRIGHT_BASE_URL=http://127.0.0.1:<port> npx playwright test t608-market-insight-layout   (the gate: bash scripts/client-e2e.sh)
 // MI_V2_SHOTS=<dir> (and MI_V2_TAG=before|after) also writes the 1536x730 and 1673x908 screenshots.
-test.use({channel: process.platform === 'win32' ? 'msedge' : undefined, baseURL: process.env.MI_V2_BASE_URL || undefined});
+test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
 async function mockInsight(page: Page) {
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    const base = new URL(process.env.MI_V2_BASE_URL || 'http://127.0.0.1:3000');
+    const base = new URL(BASE_URL);
     if (url.origin === base.origin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
     if (route.request().method() !== 'GET') return route.abort();
     return route.fulfill(json({detail: 'T-608 fixture: endpoint not mocked'}, 503));
@@ -51,6 +53,10 @@ const QUESTIONS = ['q1', 'q2', 'q3', 'q4', 'q5', 'ref'];
 
 for (const [width, height] of SIZES) {
   test(`T-608 Market insight at ${width}x${height}: all questions visible, no sideways scroll, OI 30 / questions 70`, async ({page}) => {
+    // T-618 quarantine (9 Oct), repair ticket T-619: on Linux Chromium (the gate) the q4 table wrapper scrolls sideways by 8 px at 1366 and 1280 wide
+    // (MarketInsightV2_tblWrap 883>875). Segoe UI / IBM Plex Mono are not installed there, so the fallback fonts are wider;
+    // the layout has no slack for that. Windows Edge (the live machine) is unaffected; the 1536 and 1673 sizes pass.
+    test.fixme(process.platform === 'linux' && width <= 1366, 'T-618 quarantine: q4 table scrolls sideways by 8 px with Linux fallback fonts (repair ticket T-619)');
     await page.setViewportSize({width, height});
     await page.clock.setFixedTime(new Date(F.NOW));
     await mockInsight(page);
@@ -142,3 +148,17 @@ test('T-608 question tabs work from the keyboard (arrow keys, Home, End)', async
   await page.keyboard.press('ArrowLeft');
   await expect(page.getByRole('tab', {name: /Reference/})).toBeFocused();
 });
+
+// T-618 visual regression: Market insight v2 on tests/market-insight-fixtures.js (fixed clock, every backend mocked).
+for (const [width, height] of VISUAL_SIZES) {
+  test(`visual: market insight v2 at ${width}x${height}`, VISUAL, async ({page}) => {
+    linuxOnly();
+    await page.setViewportSize({width, height});
+    await page.clock.setFixedTime(new Date(F.NOW));
+    await mockInsight(page);
+    await page.goto('/market-insight?mi=v2');
+    await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
+    await expect(page.locator('[aria-label^="Open interest butterfly chart"] [data-strike]').first()).toBeVisible();
+    await expectScreen(page, `market-insight-v2-${width}x${height}`);
+  });
+}

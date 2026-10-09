@@ -1,5 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 
+// T-618 quarantine (9 Oct), repair ticket T-619: the dashboard, news and backtesting tests below expect pre-redesign headings ('NIFTY 50 heatmap', the news
+// card heading, 'Recent run') that the current pages no longer render; they are test.fixme until repaired or retired.
 async function mockAthenaApi(page) {
   await page.route('**/api/**', async (route) => {
     const request = route.request();
@@ -174,7 +176,7 @@ async function mockAthenaApi(page) {
   });
 }
 
-test('dashboard shows actionable buy and sell signals and removes retired navigation', async ({ page }) => {
+test.fixme('dashboard shows actionable buy and sell signals and removes retired navigation', async ({ page }) => {
   await mockAthenaApi(page);
   await page.goto('/dashboard');
 
@@ -195,7 +197,7 @@ test('dashboard shows actionable buy and sell signals and removes retired naviga
   }
 });
 
-test('news feed is unfiltered and supports pagination', async ({ page }) => {
+test.fixme('news feed is unfiltered and supports pagination', async ({ page }) => {
   await mockAthenaApi(page);
   await page.goto('/news');
 
@@ -213,7 +215,7 @@ test('news feed is unfiltered and supports pagination', async ({ page }) => {
   expect(params.get('min_sources')).toBe('1');
 });
 
-test('backtesting flow can run a strategy and show results', async ({ page }) => {
+test.fixme('backtesting flow can run a strategy and show results', async ({ page }) => {
   await mockAthenaApi(page);
   await page.goto('/backtesting');
 

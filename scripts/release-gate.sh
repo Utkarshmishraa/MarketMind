@@ -60,8 +60,22 @@ if [ -x "$CLIENT_NM/.bin/vitest" ]; then
   run "mia-client vitest" "$WORK/mia/athena/app/client" timeout 600 ./node_modules/.bin/vitest run
   # 8 Oct 2026: a route file exporting a helper passed vitest but failed `next build` at deploy. The production build
   # (type and route-export checks) runs here so a deploy can never be the first place it fails.
-  [ -x "$CLIENT_NM/.bin/next" ] && run "mia-client production build" "$WORK/mia/athena/app/client" env NEXT_TELEMETRY_DISABLED=1 timeout 900 ./node_modules/.bin/next build
-else echo "[SKIP] mia-client vitest — no node_modules at $CLIENT_NM"; fi
+  # T-618: built with dead backend ports (port 9): the rewrites are fixed at build time and the client e2e below serves
+  # this build, so no request from it can reach a live service on this machine.
+  [ -x "$CLIENT_NM/.bin/next" ] && run "mia-client production build" "$WORK/mia/athena/app/client" env NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 900 ./node_modules/.bin/next build
+  # T-618: the client Playwright specs (tests/e2e/*.spec.ts) and the visual baselines, on that build: `next start` on a
+  # free port, every backend call mocked, PLAYWRIGHT_BASE_URL set; prints "[PASS|FAIL|SKIP] client e2e" and
+  # "... visual regression". Uses the commit's own runner, like every other suite here.
+  if [ -f "$WORK/scripts/client-e2e.sh" ]; then
+    ce_out="$WORK/client-e2e.out"
+    CLIENT_E2E_LOGDIR="$WORK/client-e2e-logs" bash "$WORK/scripts/client-e2e.sh" "$WORK/mia/athena/app/client" >"$ce_out" 2>&1
+    ce_rc=$?
+    cat "$ce_out"
+    grep -q '^\[FAIL\] client e2e' "$ce_out" && failed+=("client-e2e")
+    grep -q '^\[FAIL\] visual regression' "$ce_out" && failed+=("visual-regression")
+    if [ "$ce_rc" = 1 ] && ! grep -q '^\[FAIL\]' "$ce_out"; then echo "[FAIL] client e2e — runner exited 1 without a result"; failed+=("client-e2e"); fi
+  else echo "[FAIL] client e2e — scripts/client-e2e.sh missing from this commit"; failed+=("client-e2e"); fi
+else echo "[SKIP] mia-client vitest — no node_modules at $CLIENT_NM"; echo "[SKIP] client e2e — no node_modules at $CLIENT_NM"; fi
 if [ -x "$AIAD_WEB_NM/.bin/tsc" ]; then
   link_modules "$AIAD_WEB_NM" "$WORK/aiad/apps/web/node_modules"
   run "aiad-web typecheck" "$WORK/aiad/apps/web" timeout 600 ./node_modules/.bin/tsc --noEmit

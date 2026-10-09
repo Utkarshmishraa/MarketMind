@@ -1,10 +1,11 @@
-import {test, expect, type Page} from '@playwright/test';
+import {test, expect, type Page} from './support/test';
+import {BASE_URL} from './support/env';
 
 // T-532 (T-529 audit V1/V2/V3): Personal trades v2 at 1366x768 and 1920x1080 with SIMULATED Tracker payloads only.
 // Every backend request is answered here (a catch-all refuses anything unmocked), so no live personal P&L is read or
 // captured. Run against a server built from this checkout, e.g.
-//   npx next dev -p 3217   then   PT_V2_BASE_URL=http://127.0.0.1:3217 npx playwright test personal-trades-v2-layout
-test.use({channel: process.platform === 'win32' ? 'msedge' : undefined, baseURL: process.env.PT_V2_BASE_URL || undefined});
+//   PLAYWRIGHT_BASE_URL=http://127.0.0.1:<port> npx playwright test personal-trades-v2-layout   (the gate: bash scripts/client-e2e.sh)
+test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
 const istDay = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 const now = new Date();
@@ -50,8 +51,8 @@ async function mockBackends(page: Page) {
   // refuse everything not mocked below (registered first, so the specific routes win)
   await page.route('**/*', async route => {
     const u = new URL(route.request().url());
-    const base = new URL(page.url() === 'about:blank' ? (process.env.PT_V2_BASE_URL || 'http://127.0.0.1:3000') : page.url());
-    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/')) return route.continue();
+    const base = new URL(page.url() === 'about:blank' ? BASE_URL : page.url());
+    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && (!u.pathname.startsWith('/api/') || u.pathname === '/api/shell/context')) return route.continue();
     return route.fulfill({status: 503, ...json({detail: 'e2e fixture: not mocked'})});
   });
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json(POSITIONS)));

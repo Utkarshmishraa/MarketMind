@@ -1,4 +1,6 @@
-import {test, expect, type Page} from '@playwright/test';
+import {test, expect, type Page} from './support/test';
+import {VISUAL, VISUAL_SIZES, expectScreen, linuxOnly} from './support/visual';
+import {BASE_URL} from './support/env';
 
 // T-607 (user 9 Oct ~18:45, live: "width/height cut at the bottom and a horizontal scroll visible"). Personal trades v2 at
 // the live laptop's 125%-scaled viewport (1536x730), 1366x768, 1673x908 and 1280x720: the trade list and the trade file
@@ -6,9 +8,9 @@ import {test, expect, type Page} from '@playwright/test';
 // the shared shell header is ONE row from 1280 px (on every page). SIMULATED payloads only: every backend request is
 // answered here (a catch-all refuses anything unmocked), so no live market data and no live personal P&L is read or
 // captured. The clock is fixed to a trading-day session time. Run against a server built from this checkout, e.g.
-//   NEXT_DIST_DIR=.next-dev npx next dev -p 3217   then   PT_V2_BASE_URL=http://127.0.0.1:3217 npx playwright test t607
+//   PLAYWRIGHT_BASE_URL=http://127.0.0.1:<port> npx playwright test t607   (the gate: bash scripts/client-e2e.sh)
 // T607_SHOTS=<dir> (and T607_TAG=before|after) also writes the screenshots.
-test.use({channel: process.platform === 'win32' ? 'msedge' : undefined, baseURL: process.env.PT_V2_BASE_URL || undefined});
+test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
 const AT = '2026-10-08T11:41:58+05:30';   // Thursday 8 Oct 2026, mid-session
 const NOW = new Date(AT);
@@ -54,7 +56,7 @@ const TRADES = {items: [closed(0, today), ...Array.from({length: 9}, (_, i) => c
 type Status = 'calm' | 'warnings';
 async function mockBackends(page: Page, status: Status = 'calm') {
   const json = (body: unknown, code = 200) => ({status: code, contentType: 'application/json', body: JSON.stringify(body)});
-  const base = new URL(process.env.PT_V2_BASE_URL || 'http://127.0.0.1:3000');
+  const base = new URL(BASE_URL);
   await page.route('**/*', async route => {   // refuse everything not mocked below (registered first, so specific routes win)
     const u = new URL(route.request().url());
     if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && (!u.pathname.startsWith('/api/') || u.pathname === '/api/shell/context')) return route.continue();
@@ -228,3 +230,15 @@ test('T-607 the header is one flat bar: logo is the only Dashboard link, no dupl
   await expect(page.locator('#shell-more')).toContainText('Batch jobs');
   expect((await facts(page)).header).toBeLessThanOrEqual(64);
 });
+
+// T-618 visual regression: Personal trades v2 on this fixture (fixed clock, every backend mocked, calm shell status).
+for (const [width, height] of VISUAL_SIZES) {
+  test(`visual: personal trades v2 at ${width}x${height}`, VISUAL, async ({page}) => {
+    linuxOnly();
+    await open(page, width, height);
+    await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('71500 PE', {timeout: 60_000});
+    await expect(page.locator('[data-chip="mode"]')).toContainText('SHADOW', {timeout: 30_000});
+    await expect(page.getByTestId('trade-file')).toContainText('stream live');
+    await expectScreen(page, `personal-trades-v2-${width}x${height}`);
+  });
+}

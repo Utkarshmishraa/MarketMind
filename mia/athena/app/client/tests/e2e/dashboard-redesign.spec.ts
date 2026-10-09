@@ -1,4 +1,6 @@
-import {test, expect, type Page} from '@playwright/test';
+import {test, expect, type Page} from './support/test';
+
+test.fixme(true, 'T-618 quarantine (9 Oct), repair ticket T-619: written for the v1 dashboard before ?dash=v2 became the default (components/dashboard-v2/switch.js) and before v1 read indices from the Orchestrator; it passed only while unmocked calls reached real backends, which the e2e safety net now refuses');
 
 // SIMULATED fixture data for layout verification only — never shown to users.
 const SECTORS: Record<string, string[]> = {

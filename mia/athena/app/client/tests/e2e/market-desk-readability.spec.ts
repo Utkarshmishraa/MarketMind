@@ -1,7 +1,8 @@
-import {test,expect} from '@playwright/test';
+import {test,expect} from './support/test';
 test.use({channel:process.platform==='win32'?'msedge':undefined});
+// T-618 quarantine (9 Oct), repair ticket T-619: written for the v1 dashboard before ?dash=v2 became the default (components/dashboard-v2/switch.js) and before v1 read indices from the Orchestrator; it passed only while unmocked calls reached real backends, which the e2e safety net now refuses (first test only).
 
-test('every company tile, exact favourite mapping, research freshness and evidence assistance',async({page},info)=>{
+test.fixme('every company tile, exact favourite mapping, research freshness and evidence assistance',async({page},info)=>{
   await page.route('**/broker/kite/dashboard/**',async route=>{
     const url=new URL(route.request().url());let body:any;
     if(url.pathname.endsWith('/indices'))body={indices:['NIFTY 50','NIFTY BANK','NIFTY NEXT 50','NIFTY 100'].map((symbol,i)=>({symbol,display_name:symbol,provider_symbol:`NSE:${symbol}`,instrument_token:i+1}))};

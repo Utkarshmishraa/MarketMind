@@ -1,7 +1,7 @@
 // T-394.3 (ux review must-fix 3): two Athena tabs plus the desk frame from :8001, one SIMULATED STOP_HIT: exactly one beep.
 // The desk frame is the real alerts-fx.js served from the repository on a mocked :8001 origin; WebAudio is replaced by a
 // counter in every frame (no sound is played). Run against a dev server with this change (npm run test:e2e).
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -27,7 +27,9 @@ const AUDIO_STUB = `(() => {
   window.AudioContext = Ctx; window.webkitAudioContext = Ctx;
 })();`;
 
-test('two tabs + the :8001 desk frame: one STOP_HIT sounds exactly once', async ({ context }) => {
+// T-618 quarantine (9 Oct), repair ticket T-619: the critical banner now renders the alert text twice (a screen-reader live region and the
+// visible line), so getByText('rule stop 184.00 reached') is ambiguous (strict mode) and the test stops before counting beeps.
+test.fixme('two tabs + the :8001 desk frame: one STOP_HIT sounds exactly once', async ({ context }) => {
   await context.addInitScript(AUDIO_STUB);
   await context.route('**/api/orchestrator/monitor**', (route) => route.fulfill(json(MONITOR)));
   await context.route('**/api/orchestrator/alerts/acks**', (route) => route.fulfill(json({ acks: [] })));

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 
 test('home session text is rendered after hydration without React mismatch errors', async ({ page }) => {
   const reactErrors = [];

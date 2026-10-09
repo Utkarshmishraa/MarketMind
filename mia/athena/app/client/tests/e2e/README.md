@@ -1,0 +1,42 @@
+# Client end-to-end and visual regression tests (T-618)
+
+Every `*.spec.ts` here runs in the release gate (`scripts/release-gate.sh`, step "client e2e" and "visual
+regression") and in `scripts/precheck.sh client`, through `scripts/client-e2e.sh`: the production build is served
+with `next start` on a free port, with dead backend ports, and `PLAYWRIGHT_BASE_URL` points the specs at it.
+
+- **One base URL.** Specs use relative `page.goto('/dashboard')` paths; `playwright.config.ts` reads
+  `PLAYWRIGHT_BASE_URL` (default `http://127.0.0.1:3000`, a dev server it starts). `support/env.ts` exports it.
+- **No live data.** Import `test` from `./support/test`: it answers every unmocked backend request with a 503, so a
+  spec cannot read live market data or live personal P&L. Mock what the page needs with `page.route`, and fix the clock
+  with `page.clock.setFixedTime`.
+- **Run it (WSL):** `bash scripts/precheck.sh client` runs exactly the gate's step on a clean copy of HEAD. Against a
+  server you already run: `PLAYWRIGHT_BASE_URL=http://127.0.0.1:3105 npx playwright test t552`. Without
+  `PLAYWRIGHT_BASE_URL`, Playwright starts (or reuses) the dev server on :3000.
+- **Live audits** (`all-pages-verification.spec.ts`) call real backends and run only with
+  `playwright.verification.config.ts` against an already running build; the gate ignores them.
+- **Quarantine.** A test that fails on a known, ticketed defect is marked `test.fixme(..., 'T-618 quarantine ...
+  repair ticket T-nnn')` with its root cause in a comment. The gate counts it as skipped and prints the count; it is
+  never deleted, retried or weakened to go green. Removing the `fixme` is part of the repair ticket.
+
+## Visual baselines
+
+Tests tagged `@visual` compare the viewport with a PNG in `__screenshots__/<spec>/<name>-linux.png` (Dashboard v2,
+Market insight v2, Personal trades v2, Live chart, Portfolio at 1366x768 and 1673x908). They contain fixture data
+only (names end in "(fixture)" or are simulated), never live P&L. Tolerance: `maxDiffPixelRatio` 0.002, justified in
+`playwright.config.ts`.
+
+A failing comparison writes `expected`, `actual` and `diff` PNGs to `test-results/`. Look at the diff first.
+
+**Updating a baseline** is allowed only when the layout change is intended (a ticket asked for it):
+
+1. Commit the layout change (precheck tests a clean copy of HEAD), then regenerate on Linux Chromium in WSL:
+   `wsl.exe -d Ubuntu-22.04 -u root -- env UPDATE_SNAPSHOTS=1 bash /mnt/c/DONOTDELETE/MarketMind/scripts/precheck.sh client`
+   It rewrites only the baselines whose comparison failed (`--update-snapshots=changed`), copies them into this
+   folder and lists them (`git status`).
+2. Open each new PNG next to the old one (and the `*-diff.png` of the failed run) and check that only the intended
+   region changed and that only fixture data is shown. Revert any baseline your change was not meant to touch.
+3. Commit the PNGs with the ticket in the message and one line per baseline saying why it changed (for example
+   "T-552 dashboard-v2-1366x768: Your day tiles moved under the breadth bar"). The lead reviews it before release.
+
+Never refresh a baseline to make a red gate green, never raise the tolerance to hide a diff, and never update
+baselines for a page your change did not touch (CLAUDE.md, UI testing and root-cause closure).

@@ -1,5 +1,6 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './support/test';
 test.use({channel:process.platform==='win32'?'msedge':undefined});
+test.fixme(true, 'T-618 quarantine (9 Oct), repair ticket T-619: written for the v1 dashboard before ?dash=v2 became the default (components/dashboard-v2/switch.js) and before v1 read indices from the Orchestrator; it passed only while unmocked calls reached real backends, which the e2e safety net now refuses');
 
 test('dashboard changes index companies through Athena without Orchestrator catalogue', async ({page}) => {
   const requests:string[]=[];

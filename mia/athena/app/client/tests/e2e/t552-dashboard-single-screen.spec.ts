@@ -1,12 +1,14 @@
-import {test, expect, type Page} from '@playwright/test';
+import {test, expect, type Page} from './support/test';
+import {VISUAL, VISUAL_SIZES, expectScreen, linuxOnly} from './support/visual';
+import {BASE_URL} from './support/env';
 
 // T-552 (user/client 9 Oct 15:45): Dashboard v2 fits one screen with no wasted space at 1366x768 and 1673x908 (the live
 // machine), and still at 1920x1080. SIMULATED payloads only: every backend request is answered here (a catch-all refuses
 // anything unmocked), so no live market data and no live personal P&L is read or captured. The clock is fixed to a
 // trading-day session time so the run is deterministic. Run against a server built from this checkout, e.g.
-//   npx next dev -p 3105   then   DASH_V2_BASE_URL=http://127.0.0.1:3105 npx playwright test t552-dashboard-single-screen
+//   PLAYWRIGHT_BASE_URL=http://127.0.0.1:<port> npx playwright test t552-dashboard-single-screen   (the gate: bash scripts/client-e2e.sh)
 // DASH_V2_SHOTS=<dir> (and DASH_V2_TAG=before|after) also writes the screenshots.
-test.use({channel: process.platform === 'win32' ? 'msedge' : undefined, baseURL: process.env.DASH_V2_BASE_URL || undefined});
+test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
 const AT = '2026-10-08T11:41:58+05:30';   // Thursday 8 Oct 2026, a CAS-era trading day, mid-session
 const SECTORS: Record<string, string[]> = {
@@ -42,7 +44,7 @@ async function mockBackends(page: Page) {
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/*', async route => {   // refuse everything not mocked below (registered first, so specific routes win)
     const u = new URL(route.request().url());
-    const base = new URL(process.env.DASH_V2_BASE_URL || 'http://127.0.0.1:3000');
+    const base = new URL(BASE_URL);
     if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && !u.pathname.startsWith('/api/')) return route.continue();
     return route.fulfill(json({detail: 'e2e fixture: not mocked'}, 503));
   });
@@ -136,5 +138,19 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
     for (let i = 0; i < 4; i++) await expect(ranges.nth(i)).toBeInViewport({ratio: 1});
     // the new visuals are on the first screen
     for (const id of ['breadth-bar', 'sector-bars', 'your-day-tiles', 'needs-chips']) await expect(page.getByTestId(id)).toBeInViewport();
+  });
+}
+
+// T-618 visual regression: Dashboard v2 on this fixture (fixed clock, every backend mocked).
+for (const [width, height] of VISUAL_SIZES) {
+  test(`visual: dashboard v2 at ${width}x${height}`, VISUAL, async ({page}) => {
+    linuxOnly();
+    await page.setViewportSize({width, height});
+    await page.clock.setFixedTime(new Date(AT));
+    await mockBackends(page);
+    await page.goto('/dashboard?dash=v2');
+    await expect(page.getByRole('button', {name: /^HDFCBANK/})).toBeVisible({timeout: 30_000});
+    await expect(page.getByText('31 ▲ · 18 ▼').first()).toBeVisible();
+    await expectScreen(page, `dashboard-v2-${width}x${height}`);
   });
 }

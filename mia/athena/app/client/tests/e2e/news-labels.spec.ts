@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 
 test('news cards identify the feed and explain that labels are keyword matches', async ({ page }) => {
   await page.route('**/news?**', (route) => route.fulfill({

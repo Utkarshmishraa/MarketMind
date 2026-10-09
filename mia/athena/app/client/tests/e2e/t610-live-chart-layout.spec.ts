@@ -1,4 +1,6 @@
-import {test, expect, type Page} from '@playwright/test';
+import {test, expect, type Page} from './support/test';
+import {VISUAL, VISUAL_SIZES, expectScreen, linuxOnly} from './support/visual';
+import {BASE_URL} from './support/env';
 
 // T-610 (user 9 Oct ~19:05): on the Live chart (chart v2) the left and right side panels are wider, the chart a little
 // smaller, and the text that sat above the chart (timeframe reasons, legend, freeze line, notes) is below it, so the
@@ -6,7 +8,7 @@ import {test, expect, type Page} from '@playwright/test';
 // SIMULATED payloads only: every backend request is answered here and anything unmocked fails closed (503), so no live
 // market data and no live personal trade is read or captured. The clock is fixed to a trading-day session time.
 // Run against a server built from this checkout, e.g.
-//   npx next dev -p 3107   then   CHART_V2_BASE_URL=http://127.0.0.1:3107 npx playwright test t610-live-chart-layout
+//   PLAYWRIGHT_BASE_URL=http://127.0.0.1:<port> npx playwright test t610-live-chart-layout   (the gate: bash scripts/client-e2e.sh)
 // CHART_V2_SHOTS=<dir> (and CHART_V2_TAG=before|after) also writes the screenshots.
 //
 // Measured on this fixture (shell header of 9 Oct, comfort density), BEFORE (b16448c) -> AFTER:
@@ -16,7 +18,7 @@ import {test, expect, type Page} from '@playwright/test';
 //   1280x720: rail 240 -> 278, context 280 -> 280, chart 642 -> 604; 1920x1080: 240/280 -> 425/425, chart 1282 -> 952
 // The live page before the change (9 Oct 19:17, read-only): rail 240, context 280, and 96 px of text between the
 // toolbar controls and the chart (timeframe reasons, legend, freeze line); its chart root scrolled 8369 > 569 px.
-test.use({channel: process.platform === 'win32' ? 'msedge' : undefined, baseURL: process.env.CHART_V2_BASE_URL || undefined});
+test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
 const AT = '2026-10-08T11:41:58+05:30';   // Thursday 8 Oct 2026, a CAS-era trading day, mid-session
 const D = '2026-10-08';
@@ -56,7 +58,7 @@ async function mockBackends(page: Page) {
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/*', async route => {   // refuse everything not mocked below (registered first, so specific routes win)
     const u = new URL(route.request().url());
-    const base = new URL(process.env.CHART_V2_BASE_URL || 'http://127.0.0.1:3000');
+    const base = new URL(BASE_URL);
     if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && !u.pathname.startsWith('/api/')) return route.continue();
     if (route.request().method() !== 'GET') return route.abort();
     return route.fulfill(json({detail: 'T-610 fixture: not mocked'}, 503));
@@ -157,5 +159,19 @@ for (const [width, height] of [[1536, 730], [1673, 908], [1280, 720], [1920, 108
     expect(f.wide, 'sideways scrollers').toEqual([]);
     expect(f.root.right).toBeLessThanOrEqual(f.vw + 1);
     expect(f.small, 'text below 12 px').toEqual([]);
+  });
+}
+
+// T-618 visual regression: Live chart (chart v2) on this fixture (fixed clock, every backend mocked).
+for (const [width, height] of VISUAL_SIZES) {
+  test(`visual: live chart at ${width}x${height}`, VISUAL, async ({page}) => {
+    linuxOnly();
+    await page.setViewportSize({width, height});
+    await page.clock.setFixedTime(new Date(AT));
+    await mockBackends(page);
+    await page.goto('/chart?chart=v2');
+    await expect(page.getByRole('heading', {level: 1, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 60_000});
+    await expect(page.getByTestId('chart-v2-legend')).toContainText('closed', {timeout: 30_000});
+    await expectScreen(page, `live-chart-${width}x${height}`);
   });
 }

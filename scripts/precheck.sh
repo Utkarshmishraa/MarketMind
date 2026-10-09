@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Pre-push check for agents (Codex/Claude): the client and Python checks the release gate runs, on a clean copy of HEAD.
 # Run inside WSL as root:  wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/c/DONOTDELETE/MarketMind/scripts/precheck.sh [client|python|ops|all]
+# `client` = vitest, next build, client e2e and visual regression (scripts/client-e2e.sh), exactly as the release gate.
 # Never links into the live node_modules (9 Oct 2026: a doubled `ln -s` wrote @scope/@scope links inside it).
 set -uo pipefail
 WHAT="${1:-all}"
@@ -15,7 +16,13 @@ if [ "$WHAT" = client ] || [ "$WHAT" = all ]; then
   mkdir -p "$C/node_modules"
   for e in "$NM"/* "$NM"/.bin; do b="$(basename "$e")"; [ -e "$C/node_modules/$b" ] || [ -L "$C/node_modules/$b" ] || ln -sn "$e" "$C/node_modules/$b"; done
   (cd "$C" && timeout 600 ./node_modules/.bin/vitest run) || { echo "PRECHECK FAIL: vitest"; fail=1; }
-  (cd "$C" && timeout 600 ./node_modules/.bin/next build >/tmp/precheck-build.log 2>&1) || { echo "PRECHECK FAIL: next build (see /tmp/precheck-build.log)"; grep -iE "error|failed" /tmp/precheck-build.log | head -10; fail=1; }
+  # Same as the release gate: dead backend ports in the build, then client e2e + visual regression on it (T-618).
+  (cd "$C" && NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 600 ./node_modules/.bin/next build >/tmp/precheck-build.log 2>&1) || { echo "PRECHECK FAIL: next build (see /tmp/precheck-build.log)"; grep -iE "error|failed" /tmp/precheck-build.log | head -10; fail=1; }
+  CLIENT_E2E_LOGDIR="$W/client-e2e-logs" bash "$W/scripts/client-e2e.sh" "$C" | tee "$W/client-e2e.out"
+  grep -q '^\[PASS\] client e2e' "$W/client-e2e.out" || { echo "PRECHECK FAIL: client e2e"; fail=1; }
+  grep -q '^\[PASS\] visual regression' "$W/client-e2e.out" || { echo "PRECHECK FAIL: visual regression"; fail=1; }
+  # UPDATE_SNAPSHOTS=1: copy the regenerated baselines back into the checkout for review (tests/e2e/README.md).
+  if [ "${UPDATE_SNAPSHOTS:-0}" = 1 ]; then cp -r "$C/tests/e2e/__screenshots__/." "$REPO/mia/athena/app/client/tests/e2e/__screenshots__/" && git -C "$REPO" status --short -- mia/athena/app/client/tests/e2e/__screenshots__; fi
 fi
 if [ "$WHAT" = python ] || [ "$WHAT" = all ]; then
   PY=/opt/marketmind/mia/.venv/bin/python

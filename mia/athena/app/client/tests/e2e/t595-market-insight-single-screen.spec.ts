@@ -1,15 +1,16 @@
-import {test, expect, type Page} from '@playwright/test';
+import {test, expect, type Page} from './support/test';
+import {BASE_URL} from './support/env';
 import * as F from '../market-insight-fixtures.js';
 
 // T-595: mocked market payloads only; every unmocked backend request fails closed.
-test.use({channel: process.platform === 'win32' ? 'msedge' : undefined, baseURL: process.env.MI_V2_BASE_URL || undefined});
+test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
 async function mockInsight(page: Page) {
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    const base = new URL(process.env.MI_V2_BASE_URL || 'http://127.0.0.1:3000');
-    if (url.origin === base.origin && !url.pathname.startsWith('/api/')) return route.continue();
+    const base = new URL(BASE_URL);
+    if (url.origin === base.origin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
     if (route.request().method() !== 'GET') return route.abort();
     return route.fulfill(json({detail: 'T-595 fixture: endpoint not mocked'}, 503));
   });
