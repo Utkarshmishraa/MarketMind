@@ -14,9 +14,9 @@ const ATHENA_ROUTES = [
 const AIAD_VIEWS = [
   ['Overview', 'overview', 'Overview', ''], ['Chat', 'chat', 'Chat', ''], ['History', 'history', 'History', ''],
   ['Knowledge', 'knowledge', 'Knowledge', ''], ['Market', 'market', 'Market', ''],
-  ['Registry', 'overview', 'Overview', 'Applications'], ['Repository', 'repo', 'Repository', ''],
-  ['Requests', 'requests', 'Requests', ''], ['Storage', 'overview', 'Overview', 'Storage and retention'],
-  ['Admission', 'overview', 'Overview', 'Model admission'],
+  ['Registry', 'registry', 'Registry', 'Applications'], ['Repository', 'repo', 'Repository', ''],
+  ['Requests', 'requests', 'Requests', ''], ['Storage', 'storage', 'Storage', 'Storage and retention'],
+  ['Admission', 'admission', 'Admission', 'Model admission'],
 ] as const;
 
 test.use({baseURL: ATHENA_BASE, serviceWorkers: 'block'});

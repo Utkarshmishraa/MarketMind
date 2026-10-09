@@ -8,18 +8,24 @@ import Market from "@/components/Market";
 import Overview from "@/components/Overview";
 import Repository from "@/components/Repository";
 import Requests from "@/components/Requests";
+import Registry from "@/components/Registry";
+import Storage from "@/components/Storage";
+import Admission from "@/components/Admission";
 import type { Status, TrustRow } from "@/lib/types";
 import { Badge, getJSON, gb } from "@/lib/ui";
 
-type Tab = "chat" | "repo" | "market" | "knowledge" | "requests" | "history" | "overview";
+type Tab = "overview" | "chat" | "history" | "knowledge" | "market" | "registry" | "repo" | "requests" | "storage" | "admission";
 const TABS: { id: Tab; label: string }[] = [
-  { id: "chat", label: "Chat" },
-  { id: "repo", label: "Repository" },
-  { id: "market", label: "Market" },
-  { id: "knowledge", label: "Knowledge" },
-  { id: "requests", label: "Requests" },
-  { id: "history", label: "History" },
   { id: "overview", label: "Overview" },
+  { id: "chat", label: "Chat" },
+  { id: "history", label: "History" },
+  { id: "knowledge", label: "Knowledge" },
+  { id: "market", label: "Market" },
+  { id: "registry", label: "Registry" },
+  { id: "repo", label: "Repository" },
+  { id: "requests", label: "Requests" },
+  { id: "storage", label: "Storage" },
+  { id: "admission", label: "Admission" },
 ];
 
 export default function Workspace() {
@@ -42,7 +48,7 @@ export default function Workspace() {
     }
     try {
       const saved = window.localStorage.getItem("aiad-tab");
-      if (saved === "chat" || saved === "repo" || saved === "market" || saved === "knowledge" || saved === "requests" || saved === "history" || saved === "overview") setTab(saved);
+      if (TABS.some((t) => t.id === saved)) setTab(saved as Tab);
     } catch {
       /* storage may be unavailable; the default tab is fine */
     }
@@ -124,6 +130,8 @@ export default function Workspace() {
           <button
             key={t.id}
             role="tab"
+            id={`tab-${t.id}`}
+            aria-controls="workspace-panel"
             aria-selected={tab === t.id}
             className={tab === t.id ? "tab active" : "tab"}
             onClick={() => choose(t.id)}
@@ -133,24 +141,29 @@ export default function Workspace() {
         ))}
       </nav>
 
-      {status && status.warnings.length > 0 && tab === "overview" && (
-        <div className="notice warn" role="status">
-          <strong>Warnings</strong>
-          <ul>
-            {status.warnings.map((w) => (
-              <li key={w}>{w}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <div id="workspace-panel" className={`tab-view tab-view-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0}>
+        {status && status.warnings.length > 0 && tab === "overview" && (
+          <div className="notice warn" role="status">
+            <strong>Warnings</strong>
+            <ul>
+              {status.warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          </div>
+        )}
 
-      {tab === "chat" && <Chat />}
-      {tab === "repo" && <Repository />}
-      {tab === "market" && <Market />}
-      {tab === "knowledge" && <Knowledge initialSymbol={seedSymbol} />}
-      {tab === "requests" && <Requests />}
-      {tab === "history" && <History />}
-      {tab === "overview" && <Overview status={status} trust={trust} />}
+        {tab === "chat" && <Chat />}
+        {tab === "repo" && <Repository />}
+        {tab === "market" && <Market />}
+        {tab === "knowledge" && <Knowledge initialSymbol={seedSymbol} />}
+        {tab === "registry" && <Registry />}
+        {tab === "requests" && <Requests />}
+        {tab === "history" && <History />}
+        {tab === "overview" && <Overview status={status} trust={trust} />}
+        {tab === "storage" && <Storage />}
+        {tab === "admission" && <Admission />}
+      </div>
 
       <footer>
         This page only displays what the backend decides. Routing, hardware admission, privacy and credentials live in the
