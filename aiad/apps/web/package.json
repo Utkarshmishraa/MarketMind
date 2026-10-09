@@ -4,9 +4,9 @@
   "private": true,
   "description": "AIAD local workspace UI. A client of the AIAD backend; it makes no routing or security decisions.",
   "scripts": {
-    "dev": "next dev -H 127.0.0.1 -p 3000",
+    "dev": "next dev -H 127.0.0.1 -p 3100",
     "build": "next build",
-    "start": "next start -H 127.0.0.1 -p 3000",
+    "start": "next start -H 127.0.0.1 -p 3100",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

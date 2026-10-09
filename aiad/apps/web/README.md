@@ -11,7 +11,7 @@ It makes **no** routing, admission, privacy or credential decisions: those live 
 ## How it is wired
 
 ```
-Browser  ->  Next.js server (127.0.0.1:3000)  ->  AIAD backend (127.0.0.1:8766)
+Browser  ->  Next.js server (127.0.0.1:3100)  ->  AIAD backend (127.0.0.1:8766)
               /api/aiad/<endpoint> proxy            X-AIAD-Token required
               reads the token from a file
 ```
@@ -32,7 +32,7 @@ UI:
 cd apps/web && npm install --ignore-scripts && npm run dev
 ```
 
-Open http://127.0.0.1:3000.
+Open http://127.0.0.1:3100.
 
 If the backend uses a non-default data directory (`AIAD_DATA_DIR`), point the UI at its token file, and use `AIAD_API_URL` for a non-default backend port:
 

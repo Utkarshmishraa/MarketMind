@@ -99,7 +99,7 @@ export default function History() {
         </div>
       </div>
       <p className="muted small">
-        Every local run is recorded with its model, speed and result, but never your prompts or the replies. Only validated runs
+        Every local run is recorded with its model, speed and result, but never your prompts or the replies. Only format-checked runs
         (pass or fail) count as capability evidence; chat and other unvalidated runs, and infrastructure errors, never do.
       </p>
 

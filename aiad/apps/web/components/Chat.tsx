@@ -27,6 +27,9 @@ export default function Chat() {
   const [routeInfo, setRouteInfo] = useState<string | null>(null);
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [model, setModel] = useState<string>("auto");
+  // One polite announcement per reply (complete, stopped or failed); the conversation itself is not a live region, so a
+  // screen reader is not made to read every streamed token.
+  const [announcement, setAnnouncement] = useState("");
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement | null>(null);
 
@@ -66,6 +69,20 @@ export default function Chat() {
     bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [turns]);
 
+  function stop() {
+    abort.current?.abort();
+  }
+
+  // Esc ends a running stream (the composer is disabled while streaming, so listen on the window).
+  useEffect(() => {
+    if (!sending) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") stop();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sending]);
+
   function patchLast(update: (t: Turn) => Turn) {
     setTurns((prev) => prev.map((t, i) => (i === prev.length - 1 ? update(t) : t)));
   }
@@ -78,6 +95,8 @@ export default function Chat() {
     setInput("");
     setSending(true);
     setRouteInfo(null);
+    setAnnouncement("");
+    let outcome = "Reply complete.";
     const controller = new AbortController();
     abort.current = controller;
     try {
@@ -112,17 +131,21 @@ export default function Chat() {
           patchLast((t) => ({ ...t, meta: bits.join(" · ") }));
         } else if (ev.type === "error") {
           patchLast((t) => ({ ...t, error: String(ev.message ?? "The request failed.") }));
+          outcome = "The reply failed.";
         }
       }
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") {
         patchLast((t) => ({ ...t, stopped: true }));
+        outcome = "Reply stopped.";
       } else {
         patchLast((t) => ({ ...t, error: e instanceof Error ? e.message : "The request failed." }));
+        outcome = "The reply failed.";
       }
     } finally {
       setSending(false);
       abort.current = null;
+      setAnnouncement(outcome);
     }
   }
 
@@ -154,7 +177,7 @@ export default function Chat() {
         cloud provider, and your messages are not stored.
       </p>
 
-      <div className="messages" role="log" aria-live="polite" aria-label="Conversation">
+      <div className="messages" role="region" aria-label="Conversation">
         {turns.length === 0 && (
           <div className="empty">
             <p>Ask anything. For example:</p>
@@ -168,7 +191,7 @@ export default function Chat() {
           </div>
         )}
         {turns.map((t, i) => (
-          <div key={i} className={`bubble ${t.role}`}>
+          <div key={i} className={`bubble ${t.role}`} aria-busy={sending && t.role === "assistant" && i === turns.length - 1}>
             <div className="who">{t.role === "user" ? "You" : <>Local model {t.content && <AiChip />}</>}</div>
             <div className="text">
               {t.content || (t.role === "assistant" && !t.error && !t.stopped ? <span className="dots" aria-label="thinking" /> : null)}
@@ -180,6 +203,9 @@ export default function Chat() {
           </div>
         ))}
         <div ref={bottom} />
+      </div>
+      <div className="sr-only" role="status" aria-live="polite">
+        {announcement}
       </div>
 
       <form
@@ -205,7 +231,7 @@ export default function Chat() {
           disabled={sending}
         />
         {sending ? (
-          <button type="button" className="stop" onClick={() => abort.current?.abort()}>
+          <button type="button" className="stop" onClick={stop} title="Stop (Esc)">
             Stop
           </button>
         ) : (

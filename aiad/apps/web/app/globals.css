@@ -222,3 +222,5 @@ tr.dim td { color: var(--muted); }
 
 .table-wrap { overflow-x: auto; }
 pre.code { max-height: 420px; }
+/* T-466: text for screen readers only (the chat's one completion announcement). */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

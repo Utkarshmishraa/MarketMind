@@ -36,7 +36,7 @@ cd apps/web && npm install --ignore-scripts && cd ../..
 powershell -File scripts/start-aiad.ps1
 ```
 
-This starts the backend and the web UI and opens http://127.0.0.1:3000. Stop everything with `powershell -File scripts/stop-aiad.ps1`.
+This starts the backend and the web UI and opens http://127.0.0.1:3100. Stop everything with `powershell -File scripts/stop-aiad.ps1`.
 
 - **Chat**: talk to a local model (Qwen3 8B is preselected; Auto lets the router choose). Streams as it generates; Stop works. Local only, messages are not stored.
 - **Repository**: attach a repo with `ai-router attach PATH`, describe a bug, review the proposed diff, and optionally Apply it (hash-checked, never committed).

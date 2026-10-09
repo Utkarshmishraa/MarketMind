@@ -4,14 +4,14 @@
 
 .DESCRIPTION
   Starts `ai-router serve` (loopback only) and the Next.js UI, waits until both answer, and opens
-  http://127.0.0.1:3000. Both run in the background; stop them with scripts\stop-aiad.ps1.
+  http://127.0.0.1:3100. Both run in the background; stop them with scripts\stop-aiad.ps1.
   It never starts Ollama (start Ollama yourself) and never installs anything.
 
   Run from anywhere:  powershell -File scripts\start-aiad.ps1
 #>
 param(
     [int]$ApiPort = 8766,
-    [int]$UiPort = 3000,
+    [int]$UiPort = 3100,
     [switch]$NoBrowser
 )
 $ErrorActionPreference = "Stop"
