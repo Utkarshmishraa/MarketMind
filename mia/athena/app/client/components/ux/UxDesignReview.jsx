@@ -60,7 +60,7 @@ function ShapeGlyph({ shape }) {
 
 export function HowItWorks() {
   return (
-    <details className={styles.teach} open>
+    <details className={styles.teach}>
       <summary>How design review works</summary>
       <ol>
         <li>Claude&apos;s designer proposes a design on a canvas (a clickable picture of the page, with demo data).</li>
@@ -242,7 +242,7 @@ export default function UxDesignReview({ initialDesigns = null, initialLocal = n
   };
 
   return (
-    <div className={styles.page}>
+    <div className={styles.page} data-ux-designs>
       <PageHeader title="UX designs" meta={designs ? `${designs.length} design${designs.length === 1 ? '' : 's'} · main pages first` : 'Loading…'}
         purpose="Every UI/UX design is approved on this page before Claude builds it. Approvals and comments are saved on this PC." />
       <HowItWorks />
