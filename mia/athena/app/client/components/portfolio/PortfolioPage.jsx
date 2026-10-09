@@ -686,7 +686,7 @@ export function KiteHoldingsVisual({rows = [], broker = null, showRupees = false
             const pnl = holdingValue(row.pnl), qty = holdingValue(row.quantity);
             const pnlPct = pnl !== null && qty && holdingValue(row.avgPrice) ? pnl / (qty * holdingValue(row.avgPrice)) * 100 : null;
             const day = holdingValue(row.dayChangePct);
-            return <article className={styles.kiteTile} key={`${row.symbol || row.tradingsymbol || 'holding'}-${i}`}>
+            return <article className={styles.kiteTile} data-testid="kite-holding-tile" key={`${row.symbol || row.tradingsymbol || 'holding'}-${i}`}>
               <b>{row.symbol || row.tradingsymbol || 'UNKNOWN'}</b>
               <strong>{showRupees && row.marketValue !== null ? holdingRupees(row.marketValue) : `${holdingNumber(row.quantity)} shares`}</strong>
               <span data-dir={day === null ? undefined : day >= 0 ? 'up' : 'down'}>Day {day === null ? '—' : `${day >= 0 ? '+' : ''}${fmt(day)}%`}</span>
@@ -1249,7 +1249,7 @@ export default function PortfolioPage() {
       )}
 
       {/* ── CSV format hint ──────────────────────── */}
-      {rows.length === 0 && !showAddForm && <div className={styles.emptyLine}>
+      {rows.length === 0 && !showAddForm && <div className={styles.emptyLine} data-testid="portfolio-empty-import">
         <span>No imported holdings yet. Kite holdings stay separate.</span>
         <button type="button" onClick={() => fileRef.current?.click()}>Upload CSV / Excel</button>
       </div>}
