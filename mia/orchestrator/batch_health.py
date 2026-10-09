@@ -89,8 +89,9 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
     if trading and not loaded:
         ban["manual_load"] = {"method": "POST", "path": route,
                               "body": {"symbols": ["SYMBOL", "..."], "as_of": today.isoformat(), "source": "MANUAL"}}
-        # user 9 Oct 2026: today's list missing -> the gates use the previous trading day's list (ideas/ban_gate.py,
-        # last 3 trading days); that is a WARNING with its label, not an incident. Nothing usable stays an INCIDENT.
+        # D-35 (user 9 Oct 2026): today's list missing -> the previous trading day's list (ideas/ban_gate.py, last 3
+        # trading days) is shown for information and stock F&O ideas are blocked; a WARNING with its label, not an
+        # incident. Nothing usable stays an INCIDENT.
         try:
             ban["fallback"] = ban_fallback(today) if ban_fallback else None
         except Exception:  # noqa: BLE001 - unreadable: no fallback (fail closed)
@@ -100,8 +101,10 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
         alerts.append({"severity": WARNING, "kind": "FO_BAN_LIST_PREVIOUS_DAY", "job": events_jobs[0] if events_jobs else None,
                        "session": today.isoformat(), "at": observed_at.isoformat(), "attempts": None,
                        "reason": fb["label"],
-                       "message": f"Today's ({today.isoformat()}) F&O ban list is not loaded yet: the gates use the "
-                                  f"{fb['label']}. The retry timer keeps trying; today's list replaces it as soon as it loads."})
+                       "message": f"Today's ({today.isoformat()}) F&O ban list is not loaded yet: the {fb['label']} is "
+                                  f"shown for information only, and stock F&O ideas are blocked until today's list loads "
+                                  f"(index ideas unaffected). The retry timer keeps trying; today's list applies as soon as "
+                                  f"it loads."})
     elif trading and not loaded:
         alerts.append({"severity": INCIDENT, "kind": "FO_BAN_LIST_NOT_LOADED", "job": events_jobs[0] if events_jobs else None,
                        "session": today.isoformat(), "at": observed_at.isoformat(), "attempts": None,
@@ -130,7 +133,8 @@ def ban_list_loaded(ban_store, day: date) -> bool:
 
 
 def ban_fallback(ban_store, day: date) -> dict | None:
-    """User 9 Oct 2026: the previous trading day's list the gates use while today's is missing, or None."""
+    """D-35 (user 9 Oct 2026): the previous trading day's list shown for information while today's is missing, or
+    None. The gates never use it: stock F&O ideas are blocked until today's list loads."""
     from orchestrator.ideas import ban_gate
     prev = ban_gate.fallback_day(ban_store, day)
     return {"as_of_date": prev.isoformat(), "label": ban_gate.previous_day_label(prev)} if prev else None

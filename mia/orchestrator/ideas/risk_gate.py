@@ -483,17 +483,22 @@ def _fo_ban(subject, context, config, gate):
         return _check("fo_ban", "UNAVAILABLE", reason="underlying symbol unknown")
     if symbol in {str(s).upper() for s in gate.get("ban_exempt_underlyings") or []}:
         return _check("fo_ban", "PASS", symbol, None, "", f"{symbol} is an index; indices are never in the ban list")
+    if ban and ban.get("basis") == "PREVIOUS_DAY":
+        # D-35 (user 9 Oct 2026 ~09:20, re-review C-02): yesterday's list cannot hold a stock that enters the ban
+        # today, so it is information only and this non-overridable check FAILS (closed) until today's list loads.
+        from orchestrator.ideas import ban_gate
+        on_old = symbol in ban.get("symbols", set())
+        out = _check("fo_ban", "FAIL", symbol, None, "", ban_gate.PREVIOUS_DAY_BLOCK_REASON
+                     + (f" ({symbol} is on the {ban.get('basis_date')} list)" if on_old else ""))
+        out.update(basis="PREVIOUS_DAY", basis_date=ban.get("basis_date"), basis_label=ban.get("label"))
+        return out
     if not ban or not ban.get("loaded"):
         return _check("fo_ban", "UNAVAILABLE", symbol, None, "",
                       f"F&O ban list for {ban.get('date') if ban else 'this day'} not loaded — ban status unknown")
     banned = symbol in ban.get("symbols", set())
-    label = ban.get("label") if ban.get("basis") == "PREVIOUS_DAY" else None
-    out = _check("fo_ban", "FAIL" if banned else "PASS", symbol, None, "",
-                 (f"{symbol} is in the F&O ban period (no new positions)" + (f" — {label}" if label else "")) if banned
-                 else (f"{symbol} not in the {label}" if label else f"{symbol} not in the {ban.get('date')} ban list"))
-    if label:   # user 9 Oct 2026: today's list missing, the previous trading day's list was used (shown amber)
-        out.update(basis="PREVIOUS_DAY", basis_date=ban.get("basis_date"), basis_label=label)
-    return out
+    return _check("fo_ban", "FAIL" if banned else "PASS", symbol, None, "",
+                  f"{symbol} is in the F&O ban period (no new positions)" if banned
+                  else f"{symbol} not in the {ban.get('date')} ban list")
 
 
 CHECKS = {"risk_reward": _risk_reward, "fo_ban": _fo_ban, "last_entry_time": _last_entry_time,

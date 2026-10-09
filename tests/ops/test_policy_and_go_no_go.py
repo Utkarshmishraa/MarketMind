@@ -204,13 +204,15 @@ def test_ban_list_not_loaded_says_load_it(capsys):
 
 
 def test_ban_list_previous_day_fallback_is_warn_and_none_in_three_days_is_no_go(capsys):
-    """User 9 Oct 2026: today's list missing -> the previous trading day's list is used (WARN, with its label);
-    no list from the last 3 trading days -> NO-GO (the gates fail closed for stock F&O)."""
+    """D-35 (user 9 Oct 2026 ~09:20): today's list missing -> the previous trading day's list is shown for information
+    (WARN, with its label) and stock F&O ideas are blocked until today's loads; no list from the last 3 trading days ->
+    NO-GO (the gates fail closed for stock F&O)."""
     label = "previous day's ban list (08 Oct) — today's not loaded yet"
     fb = dict(GOOD_BATCH, ban_list={"trading_day": True, "loaded": False, "session": "2026-10-09",
                                      "fallback": {"as_of_date": "2026-10-08", "label": label}})
     code, out = verdict(FakeEnv({"batch-health": (200, fb)}), capsys)
     assert code == 0 and label in out and "NO-GO" not in out
+    assert "for information" in out and "stock F&O ideas blocked" in out and "the gates use it" not in out
     none = dict(GOOD_BATCH, ban_list={"trading_day": True, "loaded": False, "session": "2026-10-09", "fallback": None})
     code, out = verdict(FakeEnv({"batch-health": (200, none)}), capsys)
     assert code == 1 and "no list from the last 3 trading days" in out and "LOAD IT" in out

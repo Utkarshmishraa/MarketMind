@@ -208,9 +208,11 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
         elif ban.get("loaded") is True:
             add("Today's F&O ban list", PASS, f"loaded for {ban.get('session')}")
         elif isinstance(ban.get("fallback"), dict):
-            # user 9 Oct 2026: "in case today's is missing, use the previous day's list" -> WARN, not NO-GO
+            # D-35 (user 9 Oct 2026 ~09:20): the previous day's list is shown for information only; stock F&O ideas
+            # are blocked until today's list loads (index ideas unaffected) -> WARN, not NO-GO
             label = ban["fallback"].get("label") or "previous day's ban list"
-            add("Today's F&O ban list", WARN, f"{label} - the gates use it",
+            add("Today's F&O ban list", WARN, f"{label} - shown for information; stock F&O ideas blocked until "
+                "today's list loads (index ideas unaffected)",
                 "the retry timer keeps trying; or double-click Load F&O Ban List")
         elif "fallback" in ban:
             # user 9 Oct 2026: no list from the last 3 trading days -> NO-GO (the gates fail closed for stock F&O)

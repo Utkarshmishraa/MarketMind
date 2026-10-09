@@ -2,8 +2,9 @@
 
 GET  /api/orchestrator/ban-list/state     today's list (source, the file's trade date, fetched_at, count, names), the
                                           attempts that concern it (each with its error) and the check: PASS / WARN /
-                                          FAIL / N/A. WARN (user 9 Oct 2026): today's list missing, the previous
-                                          trading day's list is used (basis PREVIOUS_DAY + label). FAIL (closed): no
+                                          FAIL / N/A. WARN (D-35, user 9 Oct 2026): today's list missing, the
+                                          previous trading day's list is shown for information (basis PREVIOUS_DAY
+                                          + label) and stock F&O ideas are blocked until today's loads. FAIL (closed): no
                                           list from the last 3 trading days on a (possibly) trading day.
 POST /api/orchestrator/ban-list/fetch     one polite fetch of NSE fo_secban.csv now (one request, slot timeout),
                                           refused within `retry_min_gap_seconds` of the last attempt and while one runs.
