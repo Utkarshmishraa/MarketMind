@@ -267,7 +267,7 @@ class IdeasService:
             response.raise_for_status()
             members = parse_members(response.text)
         except (httpx.HTTPError, ValueError, KeyError):
-            cached = self.store.latest_scan()
+            cached = await asyncio.to_thread(self.store.latest_scan)   # T-564: SQLite off the event loop
             if cached and cached.get("members"):
                 return cached["members"]
             raise
@@ -347,7 +347,7 @@ class IdeasService:
         self.state.update(phase="DAILY_BARS", done=0, total=len(symbols))
         end = session_close_at(target)          # T-360: schedule-driven (official close known)
         for symbol in symbols:
-            last = self.store.last_daily_session(symbol)
+            last = await asyncio.to_thread(self.store.last_daily_session, symbol)   # T-564: off the loop
             if not last or last < target:
                 start_day = last + timedelta(days=1) if last else target - timedelta(days=450)
                 start = datetime.combine(start_day, datetime.strptime("09:15", "%H:%M").time(), IST)
@@ -356,7 +356,7 @@ class IdeasService:
                 except KiteHistoryError as exc:   # E-008: keep the stored daily bars; retried on the next scan
                     _log.warning("idea_daily_history_failed symbol=%s error=%s", symbol, exc)
                     bars = []
-                self.store.upsert_daily_bars(symbol, [b for b in bars if b.session <= target])
+                await asyncio.to_thread(self.store.upsert_daily_bars, symbol, [b for b in bars if b.session <= target])
             self.state["done"] += 1
 
     async def scan(self) -> dict:
@@ -370,11 +370,7 @@ class IdeasService:
                 symbols = sorted(s for s in members if s in tokens)
                 await self.refresh_daily(symbols + ["NIFTY_50"], {**tokens, "NIFTY_50": 256265}, target)
                 self.state.update(phase="RANKING")
-                contexts = {}
-                for symbol in symbols:
-                    bars = self.store.daily_bars(symbol)
-                    if bars and bars[-1].session == target:
-                        contexts[symbol] = daily_contexts(symbol, bars)[-1]
+                contexts = await asyncio.to_thread(self._scan_contexts, symbols, target)   # T-564: off the loop
                 ranked = await asyncio.to_thread(rank_universe, contexts, members, params,
                                                  lambda s: contracts.get(s, []))
                 scan = {"scan_id": uuid4().hex, "created_at": datetime.now(timezone.utc).isoformat(),
@@ -383,13 +379,26 @@ class IdeasService:
                         "universe": {"name": "NIFTY TOTAL MARKET", "source": UNIVERSE_SOURCE, "members": len(members),
                                      "with_current_bars": len(contexts), "missing_tokens": len(members) - len(symbols)},
                         "members": members, **ranked}
-                self.store.save_scan(scan)
+                await asyncio.to_thread(self.store.save_scan, scan)
                 self.state.update(state="IDLE", phase=None, finished_at=datetime.now(timezone.utc).isoformat())
                 return scan
             except Exception as exc:
                 self.state.update(state="FAILED", phase=None, error=f"{type(exc).__name__}: {exc}"[:300],
                                   finished_at=datetime.now(timezone.utc).isoformat())
                 raise
+
+    def _scan_contexts(self, symbols: list[str], target: date) -> dict:
+        contexts = {}
+        for symbol in symbols:
+            bars = self.store.daily_bars(symbol)
+            if bars and bars[-1].session == target:
+                contexts[symbol] = daily_contexts(symbol, bars)[-1]
+        return contexts
+
+    def _daily_many(self, symbols) -> dict[str, list[Bar]]:
+        """T-564: {symbol: stored daily bars} in ONE worker-thread call (was one synchronous read per symbol on the
+        event loop; with another writer holding the lock each read could freeze the loop for the 30 s busy wait)."""
+        return {symbol: self.store.daily_bars(symbol) for symbol in symbols}
 
     # ── live passes (T-252 / WS-C) ───────────────────────────────────────────────────────────────────────────
     # Why a pass took ~14 minutes (06-trade-analysis 3.7, 03-performance F17): every pass downloaded 15m / 5m / 1m
@@ -424,14 +433,28 @@ class IdeasService:
                 self.state["ban_list"].update(basis=ban["basis"], basis_date=ban["basis_date"], label=ban["label"])
         return ban
 
+    def _load_prev(self, symbol: str, today: date):
+        daily = self.store.daily_bars("NIFTY_50" if symbol == "NIFTY 50" else symbol)
+        # T-369: only contexts with a warmed-up ATR (14 sessions) can size anything; earlier ones are unusable
+        prev = [c for c in daily_contexts(symbol, daily) if c.session < today and c.atr is not None] if daily else []
+        return prev[-1] if prev else None
+
     def _prev_context(self, symbol: str, today: date):
         key = (symbol, today)
         if key not in self._prev:
-            daily = self.store.daily_bars("NIFTY_50" if symbol == "NIFTY 50" else symbol)
-            # T-369: only contexts with a warmed-up ATR (14 sessions) can size anything; earlier ones are unusable
-            prev = [c for c in daily_contexts(symbol, daily) if c.session < today and c.atr is not None] if daily else []
-            self._prev[key] = prev[-1] if prev else None
+            self._prev[key] = self._load_prev(symbol, today)
         return self._prev[key]
+
+    async def _warm_prev(self, symbols, today: date) -> None:
+        """T-564: load the missing previous-session contexts in ONE worker-thread call. 9 Oct 14:04 the watchdog named
+        _hot_symbols -> _prev_context -> store.daily_bars: a synchronous read per symbol on the event loop, re-run
+        after every restart (the cache is per day, in memory). _prev_context then answers from the cache."""
+        missing = [s for s in dict.fromkeys(symbols) if (s, today) not in self._prev]
+        if not missing:
+            return
+        loaded = await asyncio.to_thread(lambda: {s: self._load_prev(s, today) for s in missing})
+        for symbol, prev in loaded.items():
+            self._prev.setdefault((symbol, today), prev)
 
     async def _commit(self, fresh_slow: list[Idea], fresh_staged: list[Idea], now: datetime, params: dict,
                       sectors: dict[str, str], bars_for) -> int:
@@ -580,7 +603,7 @@ class IdeasService:
         now = now or self.clock()
         if not self._live(now):
             return 0
-        scan = self.store.latest_scan()
+        scan = await asyncio.to_thread(self.store.latest_scan)   # T-564: off the loop
         if not scan:
             return 0
         began = time.monotonic()
@@ -603,6 +626,7 @@ class IdeasService:
         by_age = lambda s: (0 if s in active else 1 if s in triggered else 2, seen.get(s, 0.0), s)  # noqa: E731
         watch = sorted(watch_set, key=by_age)
         done = await self._prefetch([(tokens[s], "15m", start) for s in watch], now, False, deadline)
+        daily_of = await asyncio.to_thread(self._daily_many, [s for s, ok in zip(watch, done) if ok])   # T-564
         collected: list[Idea] = []
         for symbol, ok in zip(watch, done):
             if not ok:
@@ -610,16 +634,17 @@ class IdeasService:
             seen[symbol] = time.monotonic()
             intraday = self.cache.bars(tokens[symbol], "15m", start)
             sessions = sorted({b.session for b in intraday})[-15:]
-            collected += simulate_equity(symbol, self.store.daily_bars(symbol), intraday, 15, sessions, params)
+            collected += simulate_equity(symbol, daily_of[symbol], intraday, 15, sessions, params)
         sectors = {s: m.get("industry", s) for s, m in (scan.get("members") or {}).items()}
         # T-267: the equity entries are saved (and stamped) now, not after the intraday-option sweep below
         created = await self._commit(collected, [], now, params, sectors, None)
         collected = []
-        ban = self._ban_today(today)
+        ban = await asyncio.to_thread(self._ban_today, today)   # T-564: ban_list reads off the loop
         indices = ban_gate.index_underlyings()
         candidates = []
+        option_daily = await asyncio.to_thread(self._daily_many, [s for s in contracts if s in tokens])   # T-564
         for symbol in contracts:
-            daily = self.store.daily_bars(symbol)
+            daily = option_daily.get(symbol)
             if symbol not in tokens or not daily:
                 continue
             if symbol not in active_options and ban_gate.new_entry_block(ban, symbol, indices):
@@ -674,7 +699,7 @@ class IdeasService:
         now = now or self.clock()
         if not self._live(now):
             return 0
-        scan = self.store.latest_scan()
+        scan = await asyncio.to_thread(self.store.latest_scan)   # T-564: off the loop
         if not scan:
             return 0
         began = time.monotonic()
@@ -746,6 +771,7 @@ class IdeasService:
                 prices = {r["symbol"]: r["last_price"] for r in rows if r.get("last_price")} or None
             except Exception as exc:
                 _log.warning("idea_quote_screen_failed error=%s", type(exc).__name__)
+        await self._warm_prev([s for s, _, _ in targets], today)   # T-564: the staged lanes read the same cache
         for symbol, _, _ in targets:
             prev = self._prev_context(symbol, today)
             price = (prices or {}).get(symbol)
@@ -800,7 +826,7 @@ class IdeasService:
         today = now.astimezone(IST).date()
         session_start = datetime.combine(today, datetime.strptime("09:15", "%H:%M").time(), IST)
         members = scan.get("members") or {}
-        ban = self._ban_today(today)
+        ban = await asyncio.to_thread(self._ban_today, today)   # T-564: ban_list reads off the loop
         indices = ban_gate.index_underlyings()
         ideas_today = await asyncio.to_thread(self.store.ideas, None, 5000, today.isoformat(), False, 0, "none")
         # NIFTY 50 (index) is never in the F&O ban list — only individual stocks are. A stock is left out when banned
@@ -928,22 +954,22 @@ class IdeasService:
         at = datetime.combine(today, datetime.strptime("09:30", "%H:%M").time(), IST)
         event_id = f"INDEX_PLAN:NIFTY:{today}"
         if backtest_gate.index_plan_policy() is None:   # off / shadow: exactly as before
-            self.store.inbox.accept(event_id=event_id, source="IDEAS", category="INDEX_PLAN",
+            await asyncio.to_thread(lambda: self.store.inbox.accept(event_id=event_id, source="IDEAS", category="INDEX_PLAN",
                                     title="INTRADAY LEVELS · NIFTY", message=render_index_levels(plan, at),
                                     payload={**plan, "session": today.isoformat()}, symbol="NIFTY",
-                                    event_at=at.isoformat())
+                                    event_at=at.isoformat()))   # T-564: inbox write off the loop
             return
         # T-225 Batch 3 enforce, backtest_gate.index_plan: info_only (D4): the plan stays category INDEX_PLAN but is
         # INFO_ONLY (never pending, not approvable). A plan already recorded today (e.g. before a mode switch) is
         # left as it is rather than re-accepted with different content.
-        if self.store.inbox.get(event_id) is not None:
+        if await asyncio.to_thread(self.store.inbox.get, event_id) is not None:
             return
-        self.store.inbox.accept(event_id=event_id, source="IDEAS", category="INDEX_PLAN",
+        await asyncio.to_thread(lambda: self.store.inbox.accept(event_id=event_id, source="IDEAS", category="INDEX_PLAN",
                                 title="INTRADAY LEVELS · NIFTY (information only)",
                                 message=render_index_levels(plan, at),
                                 payload={**plan, "session": today.isoformat(), "approval": "INFO_ONLY",
                                          "backtest_gate": backtest_gate.index_plan_marker()},
-                                symbol="NIFTY", event_at=at.isoformat(), status="INFO_ONLY")
+                                symbol="NIFTY", event_at=at.isoformat(), status="INFO_ONLY"))
 
     def _credentials_ready(self) -> bool:
         key, access = self.manager.zerodha_credentials()
@@ -980,7 +1006,7 @@ class IdeasService:
                     await wait(CREDENTIAL_RETRY_S)
                     continue
                 try:
-                    latest = self.store.latest_scan()
+                    latest = await asyncio.to_thread(self.store.latest_scan)   # T-564: off the loop
                     if not latest or latest.get("as_of") != self.last_completed_session(self.clock()).isoformat():
                         await self.scan()
                         beat()
