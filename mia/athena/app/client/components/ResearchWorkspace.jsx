@@ -33,7 +33,7 @@ function Metrics({ run }) {
 export const ENGINE_LABEL = 'Daily engine · gross % per trade · no costs, no lots · NO EDGE CLAIM POSSIBLE · data: cached Kite daily candles, else Yahoo Finance (yfinance); this run does not report which';
 
 export default function ResearchWorkspace() {
-  const [symbol, setSymbol] = useState('RELIANCE');
+  const [symbol, setSymbol] = useState('');   // T-427: no prefilled symbol (dummy-data audit item 16)
   const [strategy, setStrategy] = useState('default');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -70,10 +70,11 @@ export default function ResearchWorkspace() {
 
   useEffect(() => {
     setRuns([]);
+    if (!symbol.trim()) { setHistoryLoading(false); setHistoryError(''); return undefined; }   // T-427: nothing to ask for yet
     setHistoryLoading(true);
     const timer = setTimeout(loadHistory, 250);
     return () => { clearTimeout(timer); historyRequest.current += 1; };
-  }, [loadHistory]);
+  }, [loadHistory, symbol]);
 
   async function handleRun(event) {
     event.preventDefault();
@@ -134,7 +135,7 @@ export default function ResearchWorkspace() {
           <form aria-label="Run a backtest" onSubmit={handleRun} className={styles.block}>
             <fieldset disabled={running || opening !== null}>
               <div className={styles.fields}>
-                <label>Backtest symbol<input required maxLength={40} value={symbol} onChange={event => setSymbol(event.target.value)} /></label>
+                <label>Backtest symbol<input required maxLength={40} value={symbol} placeholder="e.g. RELIANCE" onChange={event => setSymbol(event.target.value)} /></label>
                 <label>Strategy label<input value={strategy} onChange={event => setStrategy(event.target.value)} /></label>
                 <label>Start date<input required type="date" value={startDate} onChange={event => setStartDate(event.target.value)} /></label>
                 <label>End date<input required type="date" min={startDate || undefined} value={endDate} onChange={event => setEndDate(event.target.value)} /></label>
@@ -162,7 +163,8 @@ export default function ResearchWorkspace() {
             <label className={styles.limit}>History limit<input type="number" min="1" max="100" value={limit} disabled={running} onChange={event => setLimit(Math.min(100, Math.max(1, Number(event.target.value) || 10)))} /></label>
             {historyLoading && <p role="status" className={styles.hint}>Loading saved runs…</p>}
             {historyError && <p role="alert" className={styles.error}>{historyError}</p>}
-            {!historyLoading && !historyError && runs.length === 0 && <p className={styles.hint}>No backtest runs returned yet.</p>}
+            {!symbol.trim() && <p className={styles.hint}>Type a symbol to see its runs.</p>}
+            {symbol.trim() && !historyLoading && !historyError && runs.length === 0 && <p className={styles.hint}>No backtest runs returned yet.</p>}
             {runs.map((run, index) => <article className={styles.savedRun} key={run.id ?? index}>
               <div className={styles.row}><strong>{run.symbol || 'Symbol unavailable'}</strong><span>{run.strategyName || run.strategy || 'Strategy unavailable'}</span></div>
               <small>{run.startDate || 'Start unavailable'} → {run.endDate || 'End unavailable'} · Saved {istStamp(run.runTime) || run.runTime || 'time unavailable'}</small>

@@ -3,7 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 
-vi.mock('@/lib/api-client', () => new Proxy({}, { get: () => async () => ({}) }));
+// An explicit mock: a Proxy would also answer `then` and make the module look like a promise (the import never ends).
+vi.mock('@/lib/api-client', () => ({
+  backendFetch: async () => new Response('{}'), getBacktestRuns: async () => ({ runs: [] }), runBacktest: async () => ({}),
+  syncKnowledge: async () => ({}), getKnowledgeSyncStatus: async () => ({}),
+}));
 const { ENGINE_LABEL } = await import('../components/ResearchWorkspace.jsx');
 
 describe('Research lab engine label', () => {

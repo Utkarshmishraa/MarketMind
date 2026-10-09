@@ -1,6 +1,12 @@
 import { NextResponse } from 'next/server';
 const AI = () => `http://127.0.0.1:${process.env.AI_PORT || '8000'}`;
 
+// T-425 (dummy-data audit item 18): Athena offline is UNAVAILABLE with the reason and null counts, never zero counts.
+function unavailable(reason) {
+  return NextResponse.json({ status: 'UNAVAILABLE', reason, offline: true, totalSymbolsOnDisk: null, sampleSize: null,
+    averageQuality: null, lowQualityCount: null, staleCount: null, symbols: [] }, { status: 200 });
+}
+
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const sample = searchParams.get('sample') || '20';
@@ -10,17 +16,9 @@ export async function GET(request) {
       cache: 'no-store',
       signal: AbortSignal.timeout(30000),
     });
-    if (!res.ok) {
-      return NextResponse.json(
-        { totalSymbolsOnDisk: 0, sampleSize: 0, averageQuality: 0, lowQualityCount: 0, staleCount: 0, symbols: [], offline: true },
-        { status: 200 },
-      );
-    }
+    if (!res.ok) return unavailable(`HTTP ${res.status} from Athena`);
     return NextResponse.json(await res.json(), { status: 200 });
   } catch {
-    return NextResponse.json(
-      { totalSymbolsOnDisk: 0, sampleSize: 0, averageQuality: 0, lowQualityCount: 0, staleCount: 0, symbols: [], offline: true },
-      { status: 200 },
-    );
+    return unavailable('Athena unreachable');
   }
 }
