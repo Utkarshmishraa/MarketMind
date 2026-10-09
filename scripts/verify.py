@@ -26,14 +26,13 @@ SERVICES = [  # unit, health URL
     ("mia-client", "http://127.0.0.1:3000/dashboard"),
     ("mia-insight-data", "http://127.0.0.1:8004/health"),
     ("mia-insight", "http://127.0.0.1:4173/"),
-    ("mia-insight-reference", "http://127.0.0.1:4174/"),
     ("aiad-api", "http://127.0.0.1:3100/api/aiad/health"),
     ("aiad-web", "http://127.0.0.1:3100/"),
 ]
 API_PORTS = {8000: "mia-athena", 8001: "mia-orchestrator", 8002: "mia-tracker", 8004: "mia-insight-data"}
 SKIP = ("refresh", "stream", "events", "sse", "callback", "login", "/ws")
 PAGES = ["/dashboard", "/news", "/session", "/system", "/insight", "/settings", "/orchestrator", "/chart"]
-ADVISORY = {"aiad-api", "aiad-web", "mia-insight-reference", "mia-collector"}   # T-255: never fail or roll back a release
+ADVISORY = {"aiad-api", "aiad-web", "mia-collector"}   # T-255: never fail or roll back a release
 NEWS = "/news?window_hours={h}&region=ALL&large_only=false&include_us_macro=true&min_sources=1&offset=0&limit=18&refresh=false"
 ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 

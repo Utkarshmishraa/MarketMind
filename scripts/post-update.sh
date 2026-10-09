@@ -6,7 +6,7 @@
 #   1. runtime data permissions       (marketmind perms fix)
 #   2. journald limits                (marketmind logs journald-conf --install)
 #   3. timers enabled and running     (F&O ban-list retry, nightly session bundle, WSL watchdog, Insight archive,
-#                                      after-close batches, recorder, Insight compare, AIAD warm/cool/intake)
+#                                      after-close batches, recorder, AIAD warm/cool/intake)
 #   4. signal engine optional packages (best effort, never fatal; skipped when already installed)
 #   5. nightly study/bundle: confirmed timer-driven and idempotent (reported, nothing to do)
 # Ends with ONE line:  POST-UPDATE: OK (N done, M already fine)   or   POST-UPDATE: ATTENTION (K problem(s)) ...
@@ -38,7 +38,7 @@ elif python3 "$SUITE_DIR/scripts/mm_logs.py" journald-conf --install >/dev/null 
 else bad "journald limits could not be applied"; fi
 
 # 3. timers: enable and start the ones that exist; a missing unit is reported (the installer owns installing units)
-timer_units="mia-ban-list.timer marketmind-preopen-check.timer marketmind-disk-guard.timer marketmind-session-bundle.timer marketmind-watchdog.timer mia-insight-archive.timer mia-batches.timer mia-recorder.timer mia-insight-compare.timer aiad-knowledge-intake.timer aiad-reference-daily.timer aiad-warm.timer aiad-cool.timer"
+timer_units="mia-ban-list.timer marketmind-preopen-check.timer marketmind-disk-guard.timer marketmind-session-bundle.timer marketmind-watchdog.timer mia-insight-archive.timer mia-batches.timer mia-recorder.timer aiad-knowledge-intake.timer aiad-reference-daily.timer aiad-warm.timer aiad-cool.timer"
 for t in $timer_units; do
   if ! systemctl list-unit-files "$t" 2>/dev/null | grep -q "$t"; then
     case "$t" in aiad-*) ok "$t not part of this build (skipped)" ;; *) bad "$t is not installed (run Update again; if it stays, send this window to the developers)" ;; esac

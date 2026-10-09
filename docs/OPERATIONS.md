@@ -132,7 +132,6 @@ Restoring throws away everything written after the backup, so do it only outside
 | `mia-client` | 3000 | MIA dashboard (Session control, System links, News, Settings) |
 | `mia-insight-data` | 8004 | Option chain / OI analytics / instruments from Kite; minute snapshots |
 | `mia-insight` | 4173 | Insight dashboard (Kite data) |
-| `mia-insight-reference` | 4174 | Original Insight (remote server), comparison only |
 | `aiad-api` / `aiad-web` | 8766 / 3100 | AI app (advisory only) |
 | Ollama (Windows app) | 11434 | Local AI models |
 
@@ -143,7 +142,6 @@ Restoring throws away everything written after the backup, so do it only outside
 | Training-data archive (snapshots + 1-minute bars per session, T-183) | `/var/lib/mia/insight-data/archive/YYYY-MM-DD/` |
 | 1-minute bars (`fetch_minute_history`) | `/opt/mia/replay_lab/data/minute_history/` |
 | Session notes and screenshots | MIA Session control (`/opt/mia/athena/app/ai/data/session/`) |
-| Remote-vs-Kite comparisons | `/opt/marketmind/evidence/insight-reference/compare-*/report.md` |
 | Watchdog incidents | `/var/log/marketmind/incidents` |
 | Deploy history | `/var/log/mia-deploy.log`, `/var/log/marketmind-install.log` |
 
@@ -440,7 +438,7 @@ task and the Windows WSL watchdog only arm on live machines.
 
 **Self-healing.** `watchdog.sh` (every minute) restarts a required service when its readiness fails (`/health` says
 `ready: false`, or no 200) for `READY_FAIL_LIMIT` minutes, with back-off (`RESTART_BACKOFF_SECONDS`) and at most
-`RESTART_BUDGET` restarts an hour, then files a needs-human incident. AIAD, the Insight reference copy and mia-collector
+`RESTART_BUDGET` restarts an hour, then files a needs-human incident. AIAD and mia-collector
 are healed and reported but never make `platform` degraded in `/var/lib/marketmind/status.json`. The Windows task
 **MarketMind WSL Watchdog** (live machines, every 2 minutes, installed by Update) starts WSL and the services if they
 are down during market hours, logs `%LOCALAPPDATA%\MarketMind\wsl-watchdog.log` and shows a notification; it never
@@ -803,7 +801,7 @@ Every new switch below defaults to the old behaviour. Config: `mia/config/signal
 ## Cold-start drill: does everything start and schedule itself after a launch? (T-332, R-097)
 
 `marketmind drill coldstart` (root, WSL; nobody needs a browser) prints PASS / FAIL / WARN / SKIP per check and exits 1 on any FAIL. It checks
-that every systemd service (athena, orchestrator, tracker, client, insight-data, insight, insight-reference, collector if enabled, aiad-api,
+that every systemd service (athena, orchestrator, tracker, client, insight-data, insight, collector if enabled, aiad-api,
 aiad-web) and both targets are active, every timer is armed with its next run on the documented minute (recorder 08:50, ban list 08:05/08:40/17:30,
 pre-open check 08:35, nightly bundle 19:20 + 08:00, batches, insight archive, aiad warm/cool/reference, watchdog), the watchdog ran in the last
 3 minutes and is not paused, every health endpoint answers, the signal engine `/health` is READY, and the Orchestrator `/health` reports

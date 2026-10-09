@@ -23,7 +23,6 @@ Everything runs inside WSL `Ubuntu-22.04` under systemd. The code in this checko
 | `mia-client` | 3000 | MIA web client | `curl -sI localhost:3000/dashboard` |
 | `mia-insight-data` | 8004 | option chain / OI / minute snapshots from Kite | `curl -s localhost:8004/health` |
 | `mia-insight` | 4173 | Insight dashboard (Kite data) | open `http://localhost:4173/` |
-| `mia-insight-reference` | 4174 | original Insight, comparison only | open `http://localhost:4174/` |
 | `mia-collector` | 8005 | signal engine collector, observe-only (optional) | `curl -s localhost:8005/health` |
 | `mia-lan-gateway` | 3001 | home Wi-Fi gateway to :3000, read-only (optional) | `curl -sI localhost:3001/dashboard` |
 | `aiad-api` | 8766 | AI app API (advisory only) | `marketmind health` |
@@ -41,7 +40,6 @@ Everything runs inside WSL `Ubuntu-22.04` under systemd. The code in this checko
 | `mia-ban-list` (.service + .timer) | Mon-Fri 07:30-21:30 | NSE F&O ban list into the Orchestrator |
 | `mia-batches` (.service + .timer) | Mon-Fri 16:00-20:00 | after-close batch jobs |
 | `mia-recorder` (.service + .timer) | Mon-Fri 08:50 | live-session recorder |
-| `mia-insight-compare` (.service + .timer) | Mon-Fri 09:20, 09:45, then 10:15-15:15 hourly | remote Insight vs Kite comparison |
 | `aiad-warm` (.service + .timer) | Mon-Fri 08:55 | load the local model |
 | `aiad-cool` (.service + .timer) | Mon-Fri 16:00 | unload the local model |
 | `aiad-knowledge-intake` (.service + .timer) | every 2 min | Orchestrator evidence into AIAD knowledge |

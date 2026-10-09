@@ -55,7 +55,6 @@ SYSTEM_LINKS = [
     ("MIA", "Orchestrator", "http://127.0.0.1:8001/", "http://127.0.0.1:8001/health", "Decisions, ideas, approval inbox, charts, replay"),
     ("MIA", "Live chart", "http://127.0.0.1:3000/chart", "http://127.0.0.1:3000/chart", "NIFTY / Bank NIFTY / FINNIFTY candles"),
     ("MIA", "Project Insight", "http://127.0.0.1:4173/", "http://127.0.0.1:4173/", "Insight dashboard — market data from Kite (T-143)"),
-    ("MIA", "Insight original (compare)", "http://127.0.0.1:4174/", "http://127.0.0.1:4174/", "Original Insight on the remote server, kept for comparison"),
     ("MIA APIs", "Insight data API (Kite)", "http://127.0.0.1:8004/docs", "http://127.0.0.1:8004/health", "Option chain, OI analytics, indices built from Kite"),
     ("MIA", "Batch jobs", "http://127.0.0.1:3000/batches", "http://127.0.0.1:3000/batches", "MIA and AIAD scheduled jobs"),
     ("MIA", "Development board", "http://127.0.0.1:3000/development", "http://127.0.0.1:3000/development", "docs/BOARD.md: tickets and owners"),

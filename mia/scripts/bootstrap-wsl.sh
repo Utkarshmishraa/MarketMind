@@ -260,12 +260,9 @@ for unit in "${UNITS[@]}"; do
   fi
   render "$APP_DIR/deploy/systemd/$unit.service.in" > "$dest.tmp" && mv "$dest.tmp" "$dest"
 done
-# Project Insight (T-143). :4173 (embedded by MIA's /insight page) serves the repository copy, which reads market
-# data from Kite through mia-insight-data (:8004). :4174 serves mia/insight-reference, the frozen original that
-# still talks to the remote Insight server, kept for side-by-side comparison. A hand-made unit that served
-# another folder is backed up and replaced (that folder's content is the same original as insight-reference).
+# Project Insight (T-143). The :4173 repository copy reads market data from Kite through mia-insight-data (:8004).
 if [ -d "$APP_DIR/Project insight" ]; then
-  for pair in "mia-insight|mia-insight.service.in" "mia-insight-reference|mia-insight-reference.service.in"; do
+  for pair in "mia-insight|mia-insight.service.in"; do
     unit="${pair%%|*}"; dest="/etc/systemd/system/$unit.service"
     [ -f "$APP_DIR/deploy/systemd/${pair#*|}" ] || continue
     render "$APP_DIR/deploy/systemd/${pair#*|}" > "$dest.tmp"
@@ -273,13 +270,16 @@ if [ -d "$APP_DIR/Project insight" ]; then
     mv "$dest.tmp" "$dest"
     UNITS+=("$unit")
   done
-  pass "Insight :4173 (Kite data) and :4174 (original, for comparison)"
+  pass "Insight :4173 (Kite data)"
 fi
+# T-594 (D-34): stop and remove the retired comparison units on upgrades; no live command is run by this change.
+for unit in mia-insight-reference.service mia-insight-compare.service mia-insight-compare.timer; do
+  systemctl disable --now "$unit" >/dev/null 2>&1 || true
+  rm -f "/etc/systemd/system/$unit"
+done
 # Live-session recorder: every weekday 08:50-15:35 IST (exchange holidays just record an empty session).
 render "$APP_DIR/deploy/systemd/mia-recorder.service.in" > /etc/systemd/system/mia-recorder.service
 install -m 0644 "$APP_DIR/deploy/systemd/mia-recorder.timer" /etc/systemd/system/mia-recorder.timer
-render "$APP_DIR/deploy/systemd/mia-insight-compare.service.in" > /etc/systemd/system/mia-insight-compare.service
-install -m 0644 "$APP_DIR/deploy/systemd/mia-insight-compare.timer" /etc/systemd/system/mia-insight-compare.timer
 render "$APP_DIR/deploy/systemd/mia-batches.service.in" > /etc/systemd/system/mia-batches.service
 install -m 0644 "$APP_DIR/deploy/systemd/mia-batches.timer" /etc/systemd/system/mia-batches.timer
 # T-183: archive each completed session's option-chain snapshots and 1-minute bars (Kite ends ~4 Nov 2026).
@@ -331,9 +331,9 @@ install -d /etc/tmpfiles.d
     && systemd-tmpfiles --create /etc/tmpfiles.d/mia.conf >>"$LOG" 2>&1; } \
   || warn "Shared Kite rate-limit directory /run/mia/kite-limiter could not be created; each service keeps its own budget."
 systemctl daemon-reload
-systemctl enable mia.target "${UNITS[@]/%/.service}" mia-recorder.timer mia-insight-compare.timer mia-insight-archive.timer mia-batches.timer >>"$LOG" 2>&1
+systemctl enable mia.target "${UNITS[@]/%/.service}" mia-recorder.timer mia-insight-archive.timer mia-batches.timer >>"$LOG" 2>&1
 # Enabling does not start a timer while mia.target is already active (it only fires at the next boot).
-systemctl start mia-recorder.timer mia-insight-compare.timer mia-insight-archive.timer mia-batches.timer >>"$LOG" 2>&1
+systemctl start mia-recorder.timer mia-insight-archive.timer mia-batches.timer >>"$LOG" 2>&1
 # T-216 F&O ban-list retry timer (08:05, 08:40, 17:30 IST): any problem is a warning, never a failed install.
 { render "$APP_DIR/deploy/systemd/mia-ban-list.service.in" > /etc/systemd/system/mia-ban-list.service \
     && install -m 0644 "$APP_DIR/deploy/systemd/mia-ban-list.timer" /etc/systemd/system/mia-ban-list.timer \

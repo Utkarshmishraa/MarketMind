@@ -58,7 +58,7 @@ health() {
 
 cmd="${1:-status}"; shift || true
 case "$cmd" in
-  status)   systemctl --no-pager --lines=0 status "${UNITS[@]}" mia-insight mia-insight-reference marketmind-watchdog.timer 2>/dev/null | grep -E '●|Active:'
+  status)   systemctl --no-pager --lines=0 status "${UNITS[@]}" mia-insight marketmind-watchdog.timer 2>/dev/null | grep -E '●|Active:'
             echo 'Deployment marker:'; read_deployed_marker
             # ADR-12: which kind of machine this is, and whether a change would be refused right now.
             echo "Machine role: $(python3 "$SUITE_DIR/scripts/mm_policy.py" role 2>/dev/null || echo unknown)  ·  $(python3 "$SUITE_DIR/scripts/mm_policy.py" state 2>/dev/null || echo 'freeze state unknown')" ;;

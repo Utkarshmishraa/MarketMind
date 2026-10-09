@@ -126,6 +126,11 @@ install -m 0644 "$SUITE_DIR/deploy/systemd/marketmind-watchdog.timer" "$SUITE_DI
   "$SUITE_DIR/deploy/systemd/aiad-warm.timer" "$SUITE_DIR/deploy/systemd/aiad-cool.timer" "$SUITE_DIR/deploy/systemd/marketmind-preopen-check.timer" /etc/systemd/system/
 install -d /etc/systemd/system/mia.target.d
 printf '[Unit]\nPartOf=marketmind.target\n' > /etc/systemd/system/mia.target.d/marketmind.conf
+# T-594 (D-34): retire the old remote-backed Insight comparison service and timer on upgrades.
+for unit in mia-insight-reference.service mia-insight-compare.service mia-insight-compare.timer; do
+  systemctl disable --now "$unit" >/dev/null 2>&1 || true
+  rm -f "/etc/systemd/system/$unit"
+done
 # AI CPU guard (specialist decision 8 Oct, docs/reviews/2026-10/ai-resource-panel-2026-10-08.md): the AI units get a
 # low cgroup v2 CPU weight (20 vs the default 100 of the MIA units) and nice 10. Work-conserving: idle CPU is still
 # used, but under contention the trading services win. No hard CPUQuota (it throttles even when the CPU is idle).

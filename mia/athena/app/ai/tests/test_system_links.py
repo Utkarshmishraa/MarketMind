@@ -26,3 +26,5 @@ def test_links_cover_mia_aiad_and_local_ai_with_status(monkeypatch):
     assert by_name["Requests"]["url"].endswith("/?tab=requests") and by_name["Requests"]["status"] == "UP"
     assert by_name["AIAD API"]["status"] == "UP"  # 401 = running, needs a token
     assert by_name["Ollama"]["status"] == "DOWN"
+    assert "Insight original (compare)" not in by_name
+    assert all(":4174" not in item["url"] for item in items)

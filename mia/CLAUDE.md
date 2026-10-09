@@ -13,7 +13,7 @@ Read `docs/PROJECT_TRACKER.md` and `docs/COLLABORATION.md` before each batch. Re
 - **No credential exposure** — secrets stay in `.env.local` / env vars; never in code, logs, or committed config files
 - **Orchestrator approval first** — live alerts only flow after Orchestrator marks a setup as approved
 - **No Telegram notifications yet** — the forwarding switch stays OFF until Orchestrator approval is wired
-- **Project Insight** — user decision 4 Oct (R-065, T-143): MIA's copy (`mia/Project insight`) reads market data from Kite via `mia/insight_data` (:8004) and may be enhanced; the original UI is frozen in `mia/insight-reference` (:4174) for comparison and `D:\Projects\Project insight` stays untouched. Kite-derived data never counts as independent confirmation of Kite
+- **Project Insight** — user decision 4 Oct (R-065, T-143): MIA's copy (`mia/Project insight`) reads market data from Kite via `mia/insight_data` (:8004). The retired original UI source is not served; `D:\Projects\Project insight` stays untouched. Kite-derived data never counts as independent confirmation of Kite
 - **Logging via market_observability** — no new per-service file loggers; route through the shared telemetry client
 - **WAL + busy_timeout on SQLite** — all connections must use `connect_db()` or `Repository.connect()` which set these pragmas
 - **Demo data clearly marked** — DEMO/MOCK/SIMULATED data must never look like live recommendations
@@ -30,7 +30,6 @@ Read `docs/PROJECT_TRACKER.md` and `docs/COLLABORATION.md` before each batch. Re
 | Athena Client | 3000 | Codex | Call broker APIs directly from JS; store sensitive data in localStorage |
 | Project Insight | 4173 | Claude | Call broker APIs from the browser; take credentials |
 | Insight data (Kite) | 8004 | Claude | Place orders; count as independent of Kite |
-| Insight original | 4174 | Frozen | Be developed (reference only) |
 
 ## Communication topology
 ```

@@ -27,7 +27,7 @@ Services listen on 127.0.0.1 only. The LAN path is the separate read-only gatewa
 | `mia-orchestrator` | 8001 | decision scheduler, NIFTY pipeline, idea engine (`orchestrator/ideas/`), risk + alert-quality gates (`ideas/risk_gate.py`, `risk.py`), approval inbox, alert budget/history/acks, early exit, picks, observed signals, provenance (`provenance.py`), desk dashboard (`orchestrator/dashboard/`) | place orders; read Athena's DB; import Athena packages |
 | `mia-tracker` | 8002 | trade lifecycle, personal trades from fills (`personal_trades.py`, `fills_basis.py`), personal stops (`/api/tracker/personal/positions/{id}/plan`), analytics (`/api/tracker/analytics`), risk-day | trade; approve signals |
 | `mia-insight-data` | 8004 | option chain, OI analytics, PCR per window, walls, max pain, buildup (`insight_data/`), minute snapshots | count as independent confirmation of Kite |
-| `mia-insight` / `-reference` | 4173 / 4174 | Insight UI (Kite) / frozen original UI for comparison | modify the reference |
+| `mia-insight` | 4173 | Insight UI (Kite-built data) | treat Kite-built data as independent of Kite |
 | `mia-collector` | 8005 | signal engine (`signal_engine/`), observe-only | forward alerts |
 | `mia-lan-gateway` | 127.0.0.1:3001 + LAN IP:3010 | passcode login, read-only enforcement for remote sessions, traffic log (`athena/app/client/scripts/lan-gateway.mjs`) | allow writes from remote sessions |
 | `aiad-api` / `aiad-web` | 8766 / 3100 | AI runtime, routing, chat, knowledge; consumes MIA's public HTTP API only | approve or execute trades |

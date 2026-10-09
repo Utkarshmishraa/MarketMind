@@ -71,7 +71,7 @@ try {
   else { Start-Process wsl.exe -ArgumentList @('-d', $Distro, '-u', 'root', '--', 'sh', '-c', 'exec sleep infinity') -WindowStyle Hidden; Note 'kept alive for this session only' }
 
   Step 'Windows copies of the stack (MarketMind runs only inside WSL)'
-  $ports = 3000, 3100, 4173, 4174, 8000, 8001, 8002, 8003, 8004, 8766
+  $ports = 3000, 3100, 4173, 8000, 8001, 8002, 8003, 8004, 8766
   # T-231: Enable Phone Access's port proxy (<LAN IP>:3000 -> 127.0.0.1:3001) is intended, not a stray copy.
   $phoneProxy = @((& netsh.exe interface portproxy show v4tov4 2>$null) | ForEach-Object { if ($_ -match '^\s*(\S+)\s+3000\s+127\.0\.0\.1\s+3001\s*$') { $Matches[1] } })
   $stray = Get-NetTCPConnection -LocalPort $ports -State Listen -ErrorAction SilentlyContinue | ForEach-Object {

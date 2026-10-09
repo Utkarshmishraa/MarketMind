@@ -28,7 +28,7 @@ Before touching any cross-service code, load and apply the constraints below.
 1. **No order execution** — never call `place_order`, `modify_order`, or `cancel_order` on any broker
 2. **No credential exposure** — secrets stay in `.env.local` / env vars; never in code, logs, or config files
 3. **Orchestrator approval gate** — live alerts only flow after Orchestrator approval; no side-channel approvals
-4. **Project Insight** (R-065, T-143) — MIA's copy uses Kite data via `insight_data` (:8004); original frozen in `insight-reference` (:4174); Kite-derived data is never independent of Kite
+4. **Project Insight** (R-065, T-143) — MIA's copy uses Kite data via `insight_data` (:8004); the comparison copy is retired; Kite-derived data is never independent of Kite
 5. **Logging via market_observability** — do not introduce a new logging backend or per-service file logger
 6. **WAL + busy_timeout on all SQLite** — use `connect_db()` / `Repository.connect()` which set these pragmas
 

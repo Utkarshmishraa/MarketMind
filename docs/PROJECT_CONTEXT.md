@@ -29,8 +29,7 @@ Everything runs inside WSL Ubuntu-22.04 on a Windows PC, as systemd services fro
   `/dashboard`.
 - **The Trade Tracker** (`:8002`) holds trade lifecycles, the user's personal trades from fills, personal stops
   and analytics.
-- **Insight data** (`:8004`) builds option-chain and OI analytics from Kite. The Insight UI runs at `:4173`, and a
-  frozen original runs at `:4174` for comparison.
+- **Insight data** (`:8004`) builds option-chain and OI analytics from Kite. Its Insight UI runs at `:4173`.
 - **The signal engine** (`mia-collector :8005`) is a 44/200-EMA pullback collector in observe-only mode.
 - **Batch jobs** (16:00–20:00 IST) build history, the backtest, the scoreboard and the session bundle.
 - **AIAD** (`:8766` API, `:3100` web) is the AI app, with local Qwen via Ollama. It explains, and never decides.
