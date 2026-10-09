@@ -53,3 +53,10 @@ import empty state now share the screen, and allocation is placed closer to the 
 
 - `portfolio-1366x768-linux.png` — the empty import state moves beside Kite; the allocation chart sits below the tiles.
 - `portfolio-1673x908-linux.png` — same two-panel layout; the taller view enlarges and places the allocation chart beside its legend.
+
+T-621 refreshed the Dashboard and Personal Trades fixture screenshots after making large money values wrap within their
+cards and giving multi-line sector names rows tall enough to remain separate. The new mocked browser cases exercise both
+surfaces at 1280x720, 1366x768, 1536x730 and 1673x908; existing visual snapshots cover 1366x768 and 1673x908.
+
+- `dashboard-v2-1366x768-linux.png` and `dashboard-v2-1673x908-linux.png` — Dashboard values no longer truncate; sector names stay inside their rows.
+- `personal-trades-v2-1366x768-linux.png` and `personal-trades-v2-1673x908-linux.png` — the KPI band remains compact while long figures stay readable.
