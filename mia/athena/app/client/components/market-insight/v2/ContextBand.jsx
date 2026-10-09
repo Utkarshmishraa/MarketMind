@@ -4,6 +4,7 @@ import { Term } from './parts';
 import { BAND_WHY } from './teach';
 import { ageText, buildupCounts, cardState, countsShort, countsWords, lotsText, pcrWindows } from './model';
 import { DASH, fixed, isNum, lakhs, price, signed, strike as fmtStrike } from '../lib/format';
+import TickValue from './TickValue';
 
 // T-392.2 context band: "what is the market doing near the money right now", six cards, each with its window, its age
 // against the ONE shared stale limit, and a "why?" overlay (one at a time, never pushes the layout).
@@ -15,17 +16,28 @@ function stepOf(rows) {
   return step;
 }
 
-function BandCard({ id, head, value, valueCls, sub, st, why, open, onWhy, term, onTerm }) {
+export function bandAgeLabel(st, closeTime) {
+  if (!st) return DASH;
+  const age = isNum(st.age) ? ` · ${ageText(st)}` : '';
+  if (st.kind === 'CLOSED') return `closed · ${closeTime || '15:30'}${age}`;
+  return `${st.kind === 'LIVE' ? 'LIVE' : st.label}${age || (st.kind === 'LIVE' ? ` · ${ageText(st)}` : '')}`;
+}
+
+function BandCard({ id, symbol, head, value, tickValue = value, valueCls, sub, st, closeTime, why, open, onWhy, term, onTerm }) {
   const stale = st && ['STALE', 'UNAVAILABLE', 'UNCHECKED'].includes(st.kind);
+  const loading = st?.kind === 'LOADING';
   return (
     <div className={s.bandCard} data-stale={stale ? 'true' : 'false'} data-card={id}>
       <div className={s.bandHead}>
         <span>{head}</span>
         <button type="button" className={s.whyBtn} aria-expanded={open} aria-label={`Why: ${head}`} onClick={() => onWhy(open ? '' : id)}>why?</button>
       </div>
-      <div className={`${s.bandValue} ${valueCls ? s[valueCls] : ''}`}>{value}</div>
-      <div className={s.bandSub}>{sub}</div>
-      <div className={s.bandAge}>{st ? (st.kind === 'LIVE' ? `LIVE · ${ageText(st)}` : `${st.label}${isNum(st.age) && !['STALE', 'UNCHECKED'].includes(st.kind) ? ` · ${ageText(st)}` : ''}`) : DASH}</div>
+      <div className={`${s.bandValue} ${valueCls ? s[valueCls] : ''}`}>
+        {loading ? <span className={s.bandSkeleton} data-skeleton="value" aria-hidden="true"><span className={s.sr}>Loading</span></span>
+          : <TickValue identity={`${symbol}:${id}`} value={tickValue}>{value}</TickValue>}
+      </div>
+      <div className={s.bandSub}>{loading ? <span className={`${s.bandSkeleton} ${s.bandSkeletonSub}`} data-skeleton="sub" aria-hidden="true"><span className={s.sr}>Loading</span></span> : sub}</div>
+      <div className={s.bandAge}>{loading ? <span className={`${s.bandSkeleton} ${s.bandSkeletonAge}`} data-skeleton="age" aria-hidden="true"><span className={s.sr}>Loading</span></span> : bandAgeLabel(st, closeTime)}</div>
       {open ? (
         <div className={s.popover} role="dialog" aria-label={`Why: ${head}`}>
           <div>{why}</div>
@@ -57,12 +69,12 @@ export default function ContextBand({ ctx, open, onWhy, onTerm, tour }) {
     return `${name} ${d}${w.weak ? ` (WEAK, margin ${w.margin}%)` : ''}${w.near ? ' · near' : ''}`;
   };
   const cards = [
-    { id: 'spot', head: 'Spot · ATM', term: frozen.frozen ? 'frozen' : 'atm', st: stOf(data.indices),
+    { id: 'spot', symbol, head: 'Spot · ATM', term: frozen.frozen ? 'frozen' : 'atm', st: stOf(data.indices), tickValue: spot,
       value: frozen.frozen ? `FROZEN ${price(spot)}` : price(spot), valueCls: frozen.frozen ? 'act' : up === null ? undefined : up ? 'up' : 'down',
       sub: frozen.frozen ? `since ${frozen.since || '15:15'} · ${symbol} FUT UNAVAILABLE (not in the Insight feed)`
         : `${up === null ? DASH : `${up ? '▲' : '▼'} ${signed(row.change)} (${signed(row.percent_change, 2, '%')})`} vs previous close · ATM ${fmtStrike(atmStrike)}${step ? ` · step ${step}` : ''}`,
       why: BAND_WHY.spot },
-    { id: 'expiry', head: 'Expiry', term: 'atm', st: stOf(data.oi),
+    { id: 'expiry', symbol, head: 'Expiry', term: 'atm', st: stOf(data.oi),
       value: expiry.known ? expiry.label : 'UNAVAILABLE',
       sub: !expiry.known ? expiry.reason : [
         expiry.isExpiryDay ? 'expiry day · settles on the index close' : expiry.sessionsLeft !== null ? `${expiry.sessionsLeft} trading sessions incl. today` : `sessions left n/a (${expiry.holidaysReason})`,
@@ -70,24 +82,24 @@ export default function ContextBand({ ctx, open, onWhy, onTerm, tour }) {
         expiry.next ? `next series ${expiry.next.label}` : null,
       ].filter(Boolean).join(' · '),
       why: `${BAND_WHY.expiry}${expiry.shift ? ` This series expires on ${expiry.label} because ${expiry.shift.label} is an exchange holiday (${config?.holiday_source || 'market_calendar.json'}).` : ''}` },
-    { id: 'pcr', head: 'PCR by window', term: 'pcr', st: stOf(data.atm),
+    { id: 'pcr', symbol, head: 'PCR by window', term: 'pcr', st: stOf(data.atm),
       value: `${fixed(pcr.corridor, 2)} · ${fixed(pcr.recorded, 2)}`, sub: `${pcr.corridorWindow} · ${pcr.recordedWindow}`,
       why: `${fixed(pcr.corridor, 2)} puts per call over the ${pcr.corridorWindow}; ${fixed(pcr.recorded, 2)} over the ${pcr.recordedWindow}. ${BAND_WHY.pcr}` },
-    { id: 'walls', head: 'Largest OI', term: 'wall', st: stOf(data.oi),
+    { id: 'walls', symbol, head: 'Largest OI', term: 'wall', st: stOf(data.oi),
       value: walls ? `${fmtStrike(walls.put?.strike)} / ${fmtStrike(walls.call?.strike)}` : 'UNAVAILABLE',
       sub: walls ? `${wallSide(walls.put, 'put')} · ${wallSide(walls.call, 'call')}` : 'not in the OI payload',
       why: walls ? `${BAND_WHY.walls} Put ${fmtStrike(walls.put?.strike)}: ${lakhs(walls.put?.oi)} units (${lotsText(walls.put?.oi, lotSize)}), runner-up ${fmtStrike(walls.put?.runnerUp)}, margin ${walls.put?.margin ?? DASH}%. Call ${fmtStrike(walls.call?.strike)}: ${lakhs(walls.call?.oi)} units (${lotsText(walls.call?.oi, lotSize)}), runner-up ${fmtStrike(walls.call?.runnerUp)}, margin ${walls.call?.margin ?? DASH}%.${isNum(config?.near_wall_pct) ? ` "near" = within ${config.near_wall_pct}% of spot (market_context.yaml).` : ''}` : BAND_WHY.walls },
-    { id: 'buildup', head: 'Build-up ATM ±2', term: 'buildup', st: stOf(data.atm),
+    { id: 'buildup', symbol, head: 'Build-up ATM ±2', term: 'buildup', st: stOf(data.atm),
       value: counts.strikes ? `C ${countsShort(counts.ce)} | P ${countsShort(counts.pe)}` : 'UNAVAILABLE', sub: counts.strikes ? `calls | puts · ${baselineText}` : 'no ATM ±2 rows',
       why: counts.strikes ? `${BAND_WHY.buildup} Calls: ${countsWords(counts.ce)}. Puts: ${countsWords(counts.pe)}.` : BAND_WHY.buildup },
-    { id: 'data', head: 'Flow agreement · data', term: 'flow', st: stOf(data.smartMoney),
+    { id: 'data', symbol, head: 'Flow agreement · data', term: 'flow', st: stOf(data.smartMoney), tickValue: flow,
       value: flow === null ? DASH : `${Math.round(flow)} / 100`,
       sub: `flow index, not a probability · VIX ${fixed(vix?.current, 2)} context only · ${data.oi?.data?.source || 'source n/a'} · ${staleAfter === null ? 'stale limit not loaded' : `stale limit ${staleAfter} s`} · Kite-derived`,
       why: `${BAND_WHY.data} Stale limit: ${staleAfter === null ? 'not loaded (ages shown, nothing called LIVE)' : `${staleAfter} s from ${config?.stale_source || 'market_context.yaml'}`}.` },
   ];
   return (
     <section className={`${s.band} ${tour ? s.tourTarget : ''}`} data-tour="band" aria-label={`Market context: ${symbol}`}>
-      {cards.map(c => <BandCard key={c.id} {...c} open={open === c.id} onWhy={onWhy} onTerm={onTerm} />)}
+      {cards.map(c => <BandCard key={c.id} {...c} closeTime={config?.schedule?.expiry_instant} open={open === c.id} onWhy={onWhy} onTerm={onTerm} />)}
     </section>
   );
 }

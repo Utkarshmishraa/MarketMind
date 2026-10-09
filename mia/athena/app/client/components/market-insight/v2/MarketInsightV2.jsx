@@ -59,7 +59,7 @@ export default function MarketInsightV2({ initial = {}, renderers = DEFAULT_REND
   const [chartRequest, setChartRequest] = useState(null);
   const [ui, setUi] = useState({ bandWhy: '', aWhy: false, term: '', tour: 0, learn: false });
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 10000); return () => clearInterval(id); }, []);
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
   useEffect(() => { if (readLearn()) setUi(u => ({ ...u, learn: true })); }, []);
 
   const pair = pairOf(symbol);

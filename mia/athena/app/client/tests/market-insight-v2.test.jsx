@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
 import MarketInsightSwitch, { LAYOUT_KEY, chooseLayout, layoutFromQuery, readStoredLayout, writeStoredLayout } from '../components/market-insight/MarketInsightSwitch.jsx';
 import { MarketInsightV2View, drawerBody } from '../components/market-insight/v2/MarketInsightV2.jsx';
+import { bandAgeLabel } from '../components/market-insight/v2/ContextBand.jsx';
+import TickValue, { tickFlash } from '../components/market-insight/v2/TickValue.jsx';
 import { ChartDrawer } from '../components/market-insight/v2/parts.jsx';
 import {
   CHART_ENDPOINTS, DRAWERS, QUESTION_IDS, expiryInfo, liquidity, parseDeepLink, pickerContracts, previousTradingDay, requestPlan,
@@ -36,6 +38,26 @@ function view(over = {}) {
     ui={{ ...UI, ...ui }} data={{ ...V2_DATA, ...data }} />);
 }
 const T = over => text(view(over));
+
+describe('T-584 Market insight live feel', () => {
+  it('flashes only a changed value in the same cell, no more than once a second', () => {
+    expect(tickFlash(100, 101, 0, 2000)).toBe('up');
+    expect(tickFlash(100, 99, 0, 2000)).toBe('down');
+    expect(tickFlash('100', '101', 0, 2000)).toBe('change');
+    expect(tickFlash(100, 100, 0, 2000)).toBeNull();
+    expect(tickFlash(100, 101, 1500, 1999)).toBeNull();
+    expect(tickFlash(100, 101, 0, 2000, false)).toBeNull(); // a symbol switch is not a price tick
+    expect(renderToStaticMarkup(<TickValue identity="NIFTY:spot" value={100}>100</TickValue>)).not.toContain('data-tick-flash');
+  });
+
+  it('shows closed time and age, and keeps final-size skeletons before the first context response', () => {
+    expect(bandAgeLabel({ kind: 'CLOSED', age: 300 }, '15:30')).toBe('closed · 15:30 · 5 min');
+    const loading = T({ data: { indices: { data: null, loading: true } } });
+    expect(loading).toContain('data-skeleton="value"');
+    expect(loading).toContain('data-skeleton="sub"');
+    expect(loading).toContain('data-skeleton="age"');
+  });
+});
 
 describe('layout switch (?mi=v1/v2 or a remembered toggle; v2 is the default since D-30, 9 Oct)', () => {
   it('query wins for the visit, then the stored toggle, then v2 (the default)', () => {
