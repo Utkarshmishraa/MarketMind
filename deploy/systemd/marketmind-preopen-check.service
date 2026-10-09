@@ -4,9 +4,14 @@ After=network-online.target mia-orchestrator.service
 
 [Service]
 Type=oneshot
+User=root
 # Live machine + trading day + 08:30-15:30 IST only; otherwise a one-line no-op. Always exits 0; the verdict is in
 # /var/log/marketmind/verify/go-no-go-*.md (and an incident file on NO-GO).
 ExecStart=/usr/bin/python3 @SUITE_DIR@/scripts/launch_tasks.py preopen
 TimeoutStartSec=6min
 Nice=5
 SyslogIdentifier=marketmind-preopen-check
+ProtectSystem=strict
+ReadWritePaths=/var/log/marketmind/verify /var/log/marketmind/incidents /var/lib/marketmind
+PrivateTmp=true
+NoNewPrivileges=true

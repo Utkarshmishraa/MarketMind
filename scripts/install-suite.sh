@@ -113,14 +113,34 @@ pass "AIAD web build ($(cat "$AIAD_DIR/apps/web/.next/BUILD_ID"))"
 
 STEP="suite units"
 install -d -o "$MIA_USER" -g "$MIA_USER" -m 2750 "$DATA_HOME"   # D-11: setgid, group-readable by the operator
-install -d -m 0755 /var/lib/marketmind /var/log/marketmind /var/log/marketmind/incidents
+install -d -m 0755 /var/lib/marketmind /var/lib/marketmind/watchdog /var/log/marketmind \
+  /var/log/marketmind/incidents /var/log/marketmind/verify
 # Services run the suite's scripts from the WSL clone (/opt/marketmind) in the single-repository layout:
 # no spaces from a Windows path such as /mnt/c/Users/First Last, and moving the Windows folder breaks nothing.
 RUN_DIR="${MONO_DIR:-$SUITE_DIR}"
 render() { sed -e "s#@AIAD_DIR@#$AIAD_DIR#g" -e "s#@USER@#$MIA_USER#g" -e "s#@NODE@#/usr/bin/node#g" -e "s#@DATA_HOME@#$DATA_HOME#g" -e "s#@SUITE_DIR@#$RUN_DIR#g" "$1"; }
+ROOT_TIMER_DIR=/usr/local/lib/marketmind
+ROOT_TIMER_SCRIPTS=(watchdog.sh watchdog-lib.sh ai-diagnose.sh launch_tasks.py go_no_go.py disk_guard.py mm_policy.py session_bundle.py session_transfer.py)
+ROOT_TIMER_MODULES=(__init__.py settings.py archive.py)
+# Root timers must never execute code out of the mia-writable checkout. Keep their entrypoints and
+# directly imported/source'd helper scripts in a root-owned snapshot; the timer units point here.
+install -d -o root -g root -m 0755 "$ROOT_TIMER_DIR/scripts" "$ROOT_TIMER_DIR/deploy" \
+  "$ROOT_TIMER_DIR/mia/config" "$ROOT_TIMER_DIR/mia/market_observability"
+for script in "${ROOT_TIMER_SCRIPTS[@]}"; do
+  install -o root -g root -m 0755 "$SUITE_DIR/scripts/$script" "$ROOT_TIMER_DIR/scripts/$script"
+done
+for module in "${ROOT_TIMER_MODULES[@]}"; do
+  install -o root -g root -m 0644 "$SUITE_DIR/mia/market_observability/$module" \
+    "$ROOT_TIMER_DIR/mia/market_observability/$module"
+done
+install -o root -g root -m 0644 "$SUITE_DIR/deploy/ops.conf" "$ROOT_TIMER_DIR/deploy/ops.conf"
+install -o root -g root -m 0644 "$SUITE_DIR/mia/config/logging.yaml" "$ROOT_TIMER_DIR/mia/config/logging.yaml"
+render_root_timer() {
+  sed -e "s#@SUITE_DIR@#$ROOT_TIMER_DIR#g" "$1"
+}
 for unit in aiad-api aiad-web aiad-knowledge-intake aiad-reference-daily aiad-warm aiad-cool; do render "$SUITE_DIR/deploy/systemd/$unit.service.in" > "/etc/systemd/system/$unit.service"; done
-render "$SUITE_DIR/deploy/systemd/marketmind-watchdog.service" > /etc/systemd/system/marketmind-watchdog.service
-render "$SUITE_DIR/deploy/systemd/marketmind-preopen-check.service" > /etc/systemd/system/marketmind-preopen-check.service   # R-095
+render_root_timer "$SUITE_DIR/deploy/systemd/marketmind-watchdog.service" > /etc/systemd/system/marketmind-watchdog.service
+render_root_timer "$SUITE_DIR/deploy/systemd/marketmind-preopen-check.service" > /etc/systemd/system/marketmind-preopen-check.service   # R-095
 install -m 0644 "$SUITE_DIR/deploy/systemd/marketmind-watchdog.timer" "$SUITE_DIR/deploy/systemd/marketmind.target" \
   "$SUITE_DIR/deploy/systemd/aiad-knowledge-intake.timer" "$SUITE_DIR/deploy/systemd/aiad-reference-daily.timer" \
   "$SUITE_DIR/deploy/systemd/aiad-warm.timer" "$SUITE_DIR/deploy/systemd/aiad-cool.timer" "$SUITE_DIR/deploy/systemd/marketmind-preopen-check.timer" /etc/systemd/system/
@@ -143,7 +163,12 @@ for unit in aiad-api aiad-web; do
 done
 # Executable bits come from git; never chmod inside the /opt clone (a mode change makes it "dirty").
 if [ "$RUN_DIR" = "$SUITE_DIR" ]; then chmod 0755 "$SUITE_DIR"/scripts/*.sh 2>/dev/null || true; fi
-ln -sfn "$RUN_DIR/scripts/marketmind.sh" /usr/local/bin/marketmind
+cat > /usr/local/bin/marketmind <<'MARKETMIND'
+#!/usr/bin/env bash
+exec env MARKETMIND_SUITE_DIR=/opt/marketmind bash /opt/marketmind/scripts/marketmind.sh "$@"
+MARKETMIND
+chown root:root /usr/local/bin/marketmind
+chmod 0755 /usr/local/bin/marketmind
 systemctl daemon-reload
 systemctl enable marketmind.target aiad-api.service aiad-web.service marketmind-watchdog.timer \
   aiad-knowledge-intake.timer aiad-reference-daily.timer aiad-warm.timer aiad-cool.timer marketmind-preopen-check.timer >>"$LOG" 2>&1
@@ -159,9 +184,9 @@ from market_observability import settings; print(settings.get("archive", "root")
 PY
 )"
 install -d -o "$MIA_USER" -g "$MIA_USER" -m 2750 "${ARCHIVE_ROOT:-/var/lib/mia/archive}"   # D-11: setgid
-render "$SUITE_DIR/deploy/systemd/marketmind-session-bundle.service" > /etc/systemd/system/marketmind-session-bundle.service
+render_root_timer "$SUITE_DIR/deploy/systemd/marketmind-session-bundle.service" > /etc/systemd/system/marketmind-session-bundle.service
 install -m 0644 "$SUITE_DIR/deploy/systemd/marketmind-session-bundle.timer" /etc/systemd/system/
-render "$SUITE_DIR/deploy/systemd/marketmind-disk-guard.service" > /etc/systemd/system/marketmind-disk-guard.service   # R-095: daily disk-growth sample
+render_root_timer "$SUITE_DIR/deploy/systemd/marketmind-disk-guard.service" > /etc/systemd/system/marketmind-disk-guard.service   # R-095: daily disk-growth sample
 install -m 0644 "$SUITE_DIR/deploy/systemd/marketmind-disk-guard.timer" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now marketmind-session-bundle.timer >>"$LOG" 2>&1 || warn_ "Session bundle timer not enabled (see $LOG)"

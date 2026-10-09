@@ -4,9 +4,14 @@ After=network-online.target mia-batches.service
 
 [Service]
 Type=oneshot
+User=root
 ExecStart=/usr/bin/python3 @SUITE_DIR@/scripts/session_bundle.py run
 # waits up to bundle.wait_minutes (config/logging.yaml) for the after-close batches, then writes the bundle
 TimeoutStartSec=7200
 Nice=10
 IOSchedulingClass=idle
 SyslogIdentifier=marketmind-session-bundle
+ProtectSystem=strict
+ReadWritePaths=-/var/lib/mia/archive -/mnt/c/Users
+PrivateTmp=true
+NoNewPrivileges=true
