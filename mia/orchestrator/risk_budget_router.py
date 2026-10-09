@@ -8,6 +8,7 @@ unknown is UNAVAILABLE with a reason; nothing is invented.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timezone
 from typing import Any
@@ -56,7 +57,9 @@ async def current_budget(now: datetime | None = None) -> tuple[dict, dict]:
     cfg = rb.load_config()
     now = now or datetime.now(timezone.utc)
     margins, reason = await fetch_margins(cfg)
-    cap = capital_snapshot.capital(cfg, margins, reason, now)
+    # T-530 (9 Oct stalls): capital() writes the day's snapshot row; on the event loop that write waited the 30 s
+    # busy_timeout whenever another writer held the lock and froze every route. It runs in a worker thread now.
+    cap = await asyncio.to_thread(capital_snapshot.capital, cfg, margins, reason, now)
     return cfg, rb.build_budget(cfg, cap, reason)
 
 

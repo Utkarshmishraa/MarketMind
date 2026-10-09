@@ -685,7 +685,8 @@ class ProviderManager:
                     "event_id": f"{instrument}|{observed_at.isoformat()}|{last_price}",
                 }
             )
-            self.repository.record_observation(snapshot)
+            # T-530: a sync SQLite write on the event loop froze every route for the 30 s busy_timeout (9 Oct).
+            await asyncio.to_thread(self.repository.record_observation, snapshot)
         return quotes
 
     async def _fetch_fyers(self) -> CanonicalMarketSnapshot:
@@ -756,7 +757,10 @@ class ProviderManager:
                 snapshot,
                 metadata=replace(snapshot.metadata, latency_ms=latency_ms),
             )
-        self.repository.set_provider_health(
+        # T-530 (9 Oct stalls): these writes ran on the event-loop thread; while another writer held the lock each one
+        # waited the 30 s busy_timeout and froze every route, /health included. They run in a worker thread now.
+        await asyncio.to_thread(
+            self.repository.set_provider_health,
             source,
             configured=self._configured[source],
             status=status,
@@ -768,7 +772,7 @@ class ProviderManager:
             upstream_source=(snapshot.metadata.upstream_source if snapshot else None),
         )
         if snapshot:
-            self.repository.record_observation(snapshot)
+            await asyncio.to_thread(self.repository.record_observation, snapshot)
         return {
             "source": source.value,
             "status": status.value,

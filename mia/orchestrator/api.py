@@ -297,6 +297,12 @@ def create_app(
         sv.spawn("lapse_sweeper", lapse_sweeper, max_silence=300)
         # T-250 ADR-1: the NIFTY decision cycle runs here, not in a browser.
         sv.spawn("decision_scheduler", decision_scheduler.loop, max_silence=300)
+        # T-530: stall watchdog. A loop lag > 2 s is logged as event_loop_lag (event_loop_lag_ms); the sentinel thread
+        # logs event_loop_blocked with the loop thread's stack while a stall is still going on. Observers only.
+        from orchestrator import loop_watchdog
+        sentinel = loop_watchdog.StallSentinel()
+        sentinel.start()
+        sv.spawn("loop_watchdog", lambda: loop_watchdog.lag_monitor(sentinel=sentinel), required=False)
         if os.getenv("IDEAS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
             # T-261: the fast loop beats per pass and every 30 s while it waits; 900 s covers a stale-day scan (~235
             # symbols at 2 requests/s) plus one fast pass, so only a hung loop turns stale.
@@ -318,6 +324,7 @@ def create_app(
             yield
         finally:
             restore_signals()
+            sentinel.stop()
             decision_events.close()
             from orchestrator import aiad_validation
             aiad_validation.shutdown()
