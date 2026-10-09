@@ -39,7 +39,9 @@ class Decision(BaseModel):
 
 
 class LinkEnter(BaseModel):
-    position_id: str = Field(min_length=1, max_length=64)
+    # T-437 (02 FT-52): optional in the model so the live-only mode check answers first (409 for replay); a live
+    # request without a position is refused with 422 inside the handler.
+    position_id: str | None = Field(default=None, min_length=1, max_length=64)
     note: str = Field(default="", max_length=300)
 
 
@@ -944,6 +946,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         from orchestrator.ideas import monitor
         if mode != "live":
             raise HTTPException(409, "Links are live-only; replay positions are never linked")
+        if not body.position_id:
+            raise HTTPException(422, "position_id is required: pick the open Tracker position you took")
         link = link_or_404(link_id)
         if link["state"] != "WAITING_ENTRY":
             raise HTTPException(409, f"Link is {link['state']}")

@@ -190,6 +190,23 @@ def wrong_side_invalidation(signal: SignalIn) -> str | None:
     return None
 
 
+def failed_data_quality(signal: SignalIn) -> str | None:
+    """T-432 (ML Q-005): the engine's own data-quality report (state.py: gap_open, warm, prefilter) is checked, not just
+    carried. A payload that REPORTS a failed check is blocked with the reason; keys the engine did not send are not
+    guessed (an older engine without the field is judged by the other gateway checks)."""
+    dq = signal.data_quality or {}
+    failed = []
+    # Fail closed on odd values: only an explicit False gap / True warm / True passed counts as clean.
+    if "gap_open" in dq and dq["gap_open"] not in (False, None):
+        failed.append("data gap open on the underlying")
+    if "warm" in dq and dq["warm"] is not True:
+        failed.append("indicators not warm")
+    pf = dq.get("prefilter")
+    if isinstance(pf, dict) and pf.get("enabled") not in (False, None) and pf.get("passed") is not True:
+        failed.append("prefilter not passed")
+    return f"DATA_QUALITY_FAILED: {'; '.join(failed)}" if failed else None
+
+
 def build_reasons(signal: SignalIn, root: str) -> list[str]:
     side_word = "below" if signal.side == "CE" else "above"
     return ([UNPROVEN_LINE] + condition_lines(signal)
@@ -290,7 +307,7 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
     async def evaluate(signal: SignalIn, cfg: dict, at_now: datetime):
         """-> (status, reason, idea_or_None). status is 'accepted' (an idea is ready to save) or 'blocked'."""
         root = root_for(signal.symbol, signal.underlying_label)
-        wrong = wrong_side_invalidation(signal)
+        wrong = wrong_side_invalidation(signal) or failed_data_quality(signal)
         if wrong:
             return "blocked", wrong, None
         bar_close = signal.trigger_bar.ts_open.astimezone(IST) + timedelta(minutes=5)

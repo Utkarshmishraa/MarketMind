@@ -37,3 +37,36 @@ def test_right_side_signals_pass_the_check():
     assert wrong_side_invalidation(SignalIn.model_validate(payload())) is None                       # CE below
     assert wrong_side_invalidation(SignalIn.model_validate(
         payload(side="PE", trigger_close=24557.3, invalidation=24600.0))) is None                    # PE above
+
+
+# T-432 (ML Q-005, second part): the engine's own data-quality report is checked by the gateway.
+from orchestrator.signal_router import failed_data_quality  # noqa: E402
+
+
+@pytest.mark.parametrize("dq,why", [
+    ({"gap_open": True, "warm": True}, "data gap open"),
+    ({"gap_open": False, "warm": False}, "not warm"),
+    ({"gap_open": False, "warm": True, "prefilter": {"enabled": True, "passed": False}}, "prefilter not passed"),
+])
+def test_failed_data_quality_is_blocked_and_recorded(tmp_path, cfg_file, no_gate_block, dq, why):
+    h = Harness(tmp_path, cfg_file("submit"))
+    body = h.post(payload(data_quality=dq)).json()
+    assert body["status"] == "blocked" and body["reason"].startswith("DATA_QUALITY_FAILED") and why in body["reason"]
+    assert h.inbox() == [] and h.premium_calls == 0
+    with h.live.connect() as conn:
+        assert conn.execute("SELECT status FROM engine_signals").fetchone()["status"] == "blocked"
+
+
+def test_clean_or_absent_data_quality_passes_the_check():
+    clean = {"gap_open": False, "warm": True, "bar_sources": {"5m": "TICKS"},
+             "prefilter": {"enabled": True, "passed": True}, "invalidation_quality": "OK"}
+    assert failed_data_quality(SignalIn.model_validate(payload(data_quality=clean))) is None
+    assert failed_data_quality(SignalIn.model_validate(payload(data_quality={}))) is None
+    assert failed_data_quality(SignalIn.model_validate(
+        payload(data_quality={"prefilter": {"enabled": False, "passed": False}}))) is None
+
+
+@pytest.mark.parametrize("dq", [{"gap_open": "true"}, {"gap_open": 1}, {"warm": "false"}, {"warm": 0},
+                                {"prefilter": {"enabled": True, "passed": None}}])
+def test_odd_data_quality_values_fail_closed(dq):
+    assert failed_data_quality(SignalIn.model_validate(payload(data_quality=dq))).startswith("DATA_QUALITY_FAILED")
