@@ -35,7 +35,10 @@ board row IN REVIEW + SHA + `python scripts/board_summary.py`, develop only.
 4. **T-601** backtest engine bug: `mia/replay_lab/backtest/engine.py` `modelled_contracts` gives every weekly in a month the same
    name and looks contracts up by name (later weeklies priced on the nearer one). Give each weekly its own modelled identity priced
    on its own expiry + a test with two weeklies in one month. Do not re-run the long backtests; say in the row a re-run is needed. ~2 h
-5. **T-367** continue (local API token for mutating routes; design note first; Claude reviews before deploy).
+5. **T-617** (UI quality mission T-616, read `docs/missions/2026-10-ui-quality-mission.md` first): route-coverage Playwright
+   suite on mocked data for every Athena client route + the AIAD web routes (spec in the row). Failures you find become NEW board
+   rows with repro + severity; do not fix them silently inside T-617. ~4 h
+6. **T-367** continue (local API token for mutating routes; design note first; Claude reviews before deploy).
 NOT yours (other agents now): desk files (T-611/T-612/T-613), `mia/orchestrator/ideas/*`, components/personal-v2, market-insight,
 chart-v2, shell-v2/AppShell (T-607 just landed), held T-370 files.
 
