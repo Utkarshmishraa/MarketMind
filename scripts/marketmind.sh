@@ -11,6 +11,7 @@
 set -uo pipefail
 PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '^/mnt/' | paste -sd:)"; export PATH
 SUITE_DIR="${MARKETMIND_SUITE_DIR:-$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)}"
+source "$SUITE_DIR/scripts/deployed-marker.sh"
 INC=/var/log/marketmind/incidents
 MAINT=/var/lib/marketmind/maintenance
 UNITS=(mia-athena mia-orchestrator mia-tracker mia-client mia-insight-data aiad-api aiad-web)
@@ -58,6 +59,7 @@ health() {
 cmd="${1:-status}"; shift || true
 case "$cmd" in
   status)   systemctl --no-pager --lines=0 status "${UNITS[@]}" mia-insight mia-insight-reference marketmind-watchdog.timer 2>/dev/null | grep -E '●|Active:'
+            echo 'Deployment marker:'; read_deployed_marker
             # ADR-12: which kind of machine this is, and whether a change would be refused right now.
             echo "Machine role: $(python3 "$SUITE_DIR/scripts/mm_policy.py" role 2>/dev/null || echo unknown)  ·  $(python3 "$SUITE_DIR/scripts/mm_policy.py" state 2>/dev/null || echo 'freeze state unknown')" ;;
   health)   health ;;

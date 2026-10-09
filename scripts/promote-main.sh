@@ -16,3 +16,6 @@ git push origin "$sha:refs/heads/main" "$sha:refs/heads/product-review-2026-10"
 if [ "${1:-}" = "--no-deploy" ]; then echo "Promoted ${sha:0:7} to main (not deployed)."; exit 0; fi
 if [ -n "${WSL_DISTRO_NAME:-}" ]; then sudo marketmind update "$sha"
 else MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-22.04 -u root -- marketmind update "$sha"; fi
+source "$(dirname "$0")/deployed-marker.sh"
+write_deployed_marker "$sha" PASS
+echo "Recorded deployed SHA ${sha:0:7} in /opt/marketmind/.deployed."
