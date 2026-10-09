@@ -155,7 +155,8 @@ try {
   Ok 'one window: MIA + AIAD, terminals: MIA servers | AIAD servers'
   Note "First time only: if VS Code asks 'Do you trust the authors?', tick the parent-folder option and click Yes."
 
-  if (-not $NoBrowser) { Start-Process 'http://127.0.0.1:3000/dashboard'; Start-Process 'http://127.0.0.1:3100/' }
+  # User 9 Oct 2026: open only the MIA dashboard; AIAD (:3100) is linked from the dashboard and no longer opens at launch.
+  if (-not $NoBrowser) { Start-Process 'http://127.0.0.1:3000/dashboard' }
   Write-Host "`n  Ready. Servers run 24x7 and heal themselves (watchdog); everything else (Morning Check, Status, Study session ...) is in the MarketMind Tools icon`n" -ForegroundColor Green
   Start-Sleep 6
 } catch { Stop-WithError $_.Exception.Message }

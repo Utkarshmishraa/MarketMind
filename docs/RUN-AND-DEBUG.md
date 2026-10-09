@@ -43,6 +43,7 @@ Everything runs inside WSL `Ubuntu-22.04` under systemd. The code in this checko
 | `aiad-warm` (.service + .timer) | Mon-Fri 08:55 | load the local model |
 | `aiad-cool` (.service + .timer) | Mon-Fri 16:00 | unload the local model |
 | `aiad-knowledge-intake` (.service + .timer) | every 2 min | Orchestrator evidence into AIAD knowledge |
+| `aiad-knowledge-intake-offhours.timer` | every 30 min outside Mon-Fri 08:45-15:45 (T-447) | same service, slower cadence off hours |
 | `aiad-reference-daily` (.service + .timer) | Mon-Fri 16:30 | daily reference comparison |
 | `mia.target`, `marketmind.target` | - | group units: start/stop the whole stack |
 

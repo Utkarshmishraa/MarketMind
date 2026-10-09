@@ -172,8 +172,9 @@ function Invoke-MmGuestOpen([switch]$NoBrowser) {
   $up = $false
   try { $null = Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:3000/dashboard' -TimeoutSec 8; $up = $true } catch { }
   if ($up) {
-    if (-not $NoBrowser) { Start-Process 'http://127.0.0.1:3000/dashboard'; Start-Process 'http://127.0.0.1:3100/' }
-    Write-Host '  [OK] opened the dashboards (MIA :3000, AIAD :3100).' -ForegroundColor Green
+    # User 9 Oct 2026: only the MIA dashboard opens; AIAD (:3100) is linked from it.
+    if (-not $NoBrowser) { Start-Process 'http://127.0.0.1:3000/dashboard' }
+    Write-Host '  [OK] opened the MIA dashboard (AIAD :3100 is linked from it).' -ForegroundColor Green
   } else {
     Write-Host "  [!] It is not answering: '$($o.Name)' must be signed in with MarketMind started." -ForegroundColor Yellow
     Write-Host "      Switch user to '$($o.Name)' (do not sign out), click MarketMind there, then switch back and click it again." -ForegroundColor Yellow
