@@ -62,7 +62,7 @@ doctor() {
   else fail "Python venv missing at $APP_DIR/.venv"; fi
 
   for f in /etc/mia/athena.env /etc/mia/orchestrator.env; do
-    if [ -f "$f" ]; then perm="$(stat -c %a "$f")"; [ "$perm" -le 640 ] && pass "$f (mode $perm)" || warn "$f mode $perm; expected 640"
+    if [ -f "$f" ]; then perm="$(stat -c %a "$f")"; [ "$perm" = 600 ] && pass "$f (mode $perm)" || warn "$f mode $perm; expected 600 root:root (D-11; marketmind perms fix)"
     else fail "$f missing"; fi
   done
   creds="$APP_DIR/athena/app/ai/.env.local"

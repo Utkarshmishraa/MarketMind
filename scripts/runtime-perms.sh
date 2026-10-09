@@ -11,14 +11,17 @@
 #   --cred PATH=MODE:OWNER:GROUP   credential file to check/fix (repeatable; replaces the default list)
 #   --quiet            fix: print only the summary line
 #
-# Target state: owner <user>:<user>; directories u=rwx,g=rx,o= (0750; setgid kept); files lose group write and
+# Target state: owner <user>:<user>; directories u=rwx,g=rx,o= plus setgid (2750, T-228 / D-11: the operator is in
+# the service group and reads data without sudo; new files inherit the group); files lose group write and
 # every "other" bit (0640 from 0644/0777, 0600 stays 0600). The execute bit is removed only from files that were
 # world-writable (the blanket 777 left by the Windows/NTFS migration); a real 0755 executable becomes 0750.
 # Symlinks are never followed. Credential files are only stat'ed, chown'ed and chmod'ed: never read or printed.
+# Credentials are never group-readable (D-11 puts the operator in the service group): .env.local 600 <user>:<user>,
+# /etc/mia/*.env and /etc/aiad/aiad.env 600 root:root (systemd reads EnvironmentFile= as root).
 #
 # Safe while services run: every MIA/AIAD unit runs as the service user, which keeps read/write on every file,
 # its -wal/-shm and the directory. Only processes of OTHER users (e.g. a replay started as the operator) lose
-# write access, which is the point; run such jobs as the service user (sudo -u mia ...).
+# write access, which is the point; run such jobs as the service user (sudo -u mia ...). Reading needs no sudo.
 set -uo pipefail
 PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '^/mnt/' | paste -sd:)"; export PATH
 
@@ -49,8 +52,8 @@ if [ ${#ROOTS[@]} -eq 0 ]; then
 fi
 if [ ${#CREDS[@]} -eq 0 ]; then
   CREDS=("$APP_DIR/athena/app/ai/.env.local=600:$MIA_USER:$MIA_USER"
-         "/etc/mia/athena.env=640:root:$MIA_USER" "/etc/mia/orchestrator.env=640:root:$MIA_USER"
-         "/etc/aiad/aiad.env=640:root:$MIA_USER")   # F-7: may hold a provider key one day; systemd (root) still reads it
+         "/etc/mia/athena.env=600:root:root" "/etc/mia/orchestrator.env=600:root:root"   # D-11: hold AIAD_CLIENT_TOKEN
+         "/etc/aiad/aiad.env=600:root:root")   # F-7: may hold a provider key one day; systemd (root) still reads it
 fi
 
 id "$MIA_USER" >/dev/null 2>&1 || { echo "perms: service user '$MIA_USER' does not exist"; exit 2; }
@@ -84,13 +87,14 @@ for root in "${ROOTS[@]}"; do
     ww="$(find "$real" \( -type f -o -type d \) -perm -0002 2>/dev/null | wc -l)"
     oth="$(find "$real" ! -type l -perm /0007 2>/dev/null | wc -l)"
     foreign="$(find "$real" ! -type l \( ! -user "$MIA_USER" -o ! -group "$GROUP" \) 2>/dev/null | wc -l)"
+    nosgid="$(find "$real" -type d ! -perm -2000 2>/dev/null | wc -l)"
     unreadable="$(find "$real" -type d ! -readable -print -quit 2>/dev/null)"
-    if [ "$ww" -eq 0 ] && [ "$foreign" -eq 0 ] && [ "$oth" -eq 0 ]; then
+    if [ "$ww" -eq 0 ] && [ "$foreign" -eq 0 ] && [ "$oth" -eq 0 ] && [ "$nosgid" -eq 0 ]; then
       printf "${G}[PASS]${N} %s\n" "$real"
     else
       problems=$((problems+1))
-      printf "${R}[FAIL]${N} %s: %s world-writable, %s other-accessible, %s not owned by %s:%s\n" \
-        "$real" "$ww" "$oth" "$foreign" "$MIA_USER" "$GROUP"
+      printf "${R}[FAIL]${N} %s: %s world-writable, %s other-accessible, %s not owned by %s:%s, %s directories without setgid\n" \
+        "$real" "$ww" "$oth" "$foreign" "$MIA_USER" "$GROUP" "$nosgid"
       find "$real" \( -type f -o -type d \) -perm -0002 2>/dev/null | head -5 | sed 's/^/         world-writable: /'
       find "$real" ! -type l \( ! -user "$MIA_USER" -o ! -group "$GROUP" \) -printf '         owner %u:%g: %p\n' 2>/dev/null | head -5
     fi
@@ -106,7 +110,7 @@ for root in "${ROOTS[@]}"; do
   # World-writable regular files: the NTFS blanket mode; no real executable is 0777, so drop x as well.
   c="$(find "$real" -type f -perm -0002 -print -exec chmod u=rw,g=r,o= {} + 2>/dev/null | wc -l)"; n=$((n+c))
   c="$(find "$real" ! -type l ! -type d \( -perm /0027 -o ! -perm -0600 \) -print -exec chmod u+rw,g-w,o-rwx {} + 2>/dev/null | wc -l)"; n=$((n+c))
-  c="$(find "$real" -type d \( -perm /0027 -o ! -perm -0750 \) -print -exec chmod u+rwx,g+rx,g-w,o-rwx {} + 2>/dev/null | wc -l)"; n=$((n+c))
+  c="$(find "$real" -type d \( -perm /0027 -o ! -perm -2750 \) -print -exec chmod u+rwx,g+rxs,g-w,o-rwx {} + 2>/dev/null | wc -l)"; n=$((n+c))
   changed=$((changed+n))
   if [ "$n" -gt 0 ]; then say "${Y}[FIX]${N}  %s: %s change(s)\n" "$real" "$n"; else say "${G}[OK]${N}   %s\n" "$real"; fi
 done
@@ -132,5 +136,5 @@ if [ "$cmd" = check ]; then
   if [ "$problems" -eq 0 ]; then echo "perms: runtime data is owned by $MIA_USER and not world-accessible"; exit 0; fi
   echo "perms: $problems problem(s). Update MarketMind (or Repair MarketMind) fixes them in place; safe while services run"; exit 1
 fi
-echo "perms: $changed change(s) applied (owner $MIA_USER:$GROUP, directories 0750, files 0640, credentials 600/640)"
+echo "perms: $changed change(s) applied (owner $MIA_USER:$GROUP, directories 2750, files 0640, credentials 600)"
 [ "$problems" -eq 0 ]

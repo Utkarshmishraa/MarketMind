@@ -209,7 +209,7 @@ for name in athena orchestrator; do
   if [ ! -f "/etc/mia/$name.env" ]; then
     render "$APP_DIR/deploy/env/$name.env.example" > "/etc/mia/$name.env"; info "Created /etc/mia/$name.env"
   fi
-  chown root:"$MIA_USER" "/etc/mia/$name.env"; chmod 0640 "/etc/mia/$name.env"
+  chown root:root "/etc/mia/$name.env"; chmod 0600 "/etc/mia/$name.env"   # D-11: operator is in group mia; systemd reads as root
 done
 # T-143: existing machines get the Kite-backed option source once (a value set by hand is kept).
 if ! grep -q '^INSIGHT_OPTION_BASE_URL=' /etc/mia/orchestrator.env; then
@@ -350,7 +350,7 @@ fi
 install -m 0755 "$APP_DIR/scripts/app.sh" /usr/local/bin/mia
 printf 'APP_DIR=%s\nMIA_USER=%s\nREF=%s\n' "$APP_DIR" "$MIA_USER" "$REF" > /etc/mia/mia.conf
 # Operators run `mia doctor` without root: the directory is traversable and mia.conf (no secrets) readable;
-# the env files stay 640.
+# the env files stay 600 root:root (D-11).
 chmod 0751 /etc/mia; chmod 0644 /etc/mia/mia.conf
 pass "systemd units installed and enabled (command: mia status|health|logs|doctor)"
 

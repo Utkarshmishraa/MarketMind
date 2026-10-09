@@ -125,9 +125,14 @@ Do not update during market hours unless something is already broken.
 | Deploy history | `/var/log/mia-deploy.log`, `/var/log/marketmind-install.log` |
 
 **Who may touch runtime data (T-215).** Every database (with its `-wal`/`-shm`), log, replay folder and cache above
-belongs to the service user `mia`: directories `0750`, files `0640`, nothing world-writable. Credentials:
-`/opt/mia/athena/app/ai/.env.local` is `600 mia:mia`, `/etc/mia/athena.env` and `/etc/mia/orchestrator.env` are
-`640 root:mia`. Every MIA/AIAD service runs with `UMask=0027`, so new files start that way.
+belongs to the service user `mia`: directories `2750` (setgid), files `0640`, nothing world-writable. Credentials
+are never group-readable: `/opt/mia/athena/app/ai/.env.local` is `600 mia:mia`; `/etc/mia/athena.env`,
+`/etc/mia/orchestrator.env` and `/etc/aiad/aiad.env` are `600 root:root` (systemd reads them as root). Every
+MIA/AIAD service runs with `UMask=0027`, so new files start that way.
+**Operator read access (T-228 / D-11, user 9 Oct 2026):** the installer adds your WSL login user (`SUDO_USER`, else
+the first uid >= 1000 login account; never root or `mia`) to group `mia` (`scripts/operator-group.sh`), so you can
+read databases and logs without sudo after the next WSL login (`wsl --shutdown`, then reopen). Writing still needs
+`sudo -u mia`.
 
 - `wsl -u root -- marketmind perms check` lists world-writable paths, paths owned by anyone other than `mia`
   (for example a `replay.sqlite3-wal` left by a replay run as your own user) and wrong credential modes. It never

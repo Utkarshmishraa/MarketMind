@@ -112,7 +112,7 @@ cd /
 pass "AIAD web build ($(cat "$AIAD_DIR/apps/web/.next/BUILD_ID"))"
 
 STEP="suite units"
-install -d -o "$MIA_USER" -g "$MIA_USER" -m 0750 "$DATA_HOME"
+install -d -o "$MIA_USER" -g "$MIA_USER" -m 2750 "$DATA_HOME"   # D-11: setgid, group-readable by the operator
 install -d -m 0755 /var/lib/marketmind /var/log/marketmind /var/log/marketmind/incidents
 # Services run the suite's scripts from the WSL clone (/opt/marketmind) in the single-repository layout:
 # no spaces from a Windows path such as /mnt/c/Users/First Last, and moving the Windows folder breaks nothing.
@@ -153,7 +153,7 @@ import sys; sys.path.insert(0, sys.argv[1] + "/mia")
 from market_observability import settings; print(settings.get("archive", "root"))
 PY
 )"
-install -d -o "$MIA_USER" -g "$MIA_USER" -m 0750 "${ARCHIVE_ROOT:-/var/lib/mia/archive}"
+install -d -o "$MIA_USER" -g "$MIA_USER" -m 2750 "${ARCHIVE_ROOT:-/var/lib/mia/archive}"   # D-11: setgid
 render "$SUITE_DIR/deploy/systemd/marketmind-session-bundle.service" > /etc/systemd/system/marketmind-session-bundle.service
 install -m 0644 "$SUITE_DIR/deploy/systemd/marketmind-session-bundle.timer" /etc/systemd/system/
 render "$SUITE_DIR/deploy/systemd/marketmind-disk-guard.service" > /etc/systemd/system/marketmind-disk-guard.service   # R-095: daily disk-growth sample
@@ -262,7 +262,7 @@ fi
 STEP="AI machine settings"
 # /etc/aiad/aiad.env holds this machine's AI choices; existing values are kept unless an option sets them.
 install -d -m 0755 /etc/aiad
-ENVA=/etc/aiad/aiad.env; touch "$ENVA"; chown "root:$MIA_USER" "$ENVA"; chmod 0640 "$ENVA"   # F-7: not world-readable
+ENVA=/etc/aiad/aiad.env; touch "$ENVA"; chown root:root "$ENVA"; chmod 0600 "$ENVA"   # F-7 + D-11: not group-readable (operator is in group mia)
 setenv_a() { grep -q "^$1=" "$ENVA" && sed -i "s|^$1=.*|$1=$2|" "$ENVA" || echo "$1=$2" >> "$ENVA"; }
 # auto: AIAD picks the largest installed instruct Qwen that fits this GPU fully; a tag pins one. On a 10 GB+ GPU
 # the session model is pinned to qwen3.5:9b-q8_0 (user, 8 Oct) when the setting is unset or still "auto"; a tag
@@ -297,9 +297,16 @@ fi
 pass "AI settings: $(grep -E '^AIAD_(PREFERRED_LOCAL_MODEL|KEEP_ALIVE|NUM_THREAD|ANALYSIS_PROVIDERS|LOCAL_SHADOW|REQUEST_DETAIL_DAYS)=' "$ENVA" | tr '\n' ' ')"
 
 STEP="runtime data permissions"
-# T-215: runtime data (databases + -wal/-shm, logs, replay data) owned by the service user, directories 0750,
-# files 0640, credentials 600/640; data migrated from NTFS arrived as 0777. In place and idempotent: every unit
+# T-215: runtime data (databases + -wal/-shm, logs, replay data) owned by the service user, directories 2750 (setgid),
+# files 0640, credentials 600; data migrated from NTFS arrived as 0777. In place and idempotent: every unit
 # runs as $MIA_USER, which keeps read/write, so this is safe while services run. Never fails the install.
+# T-228 / D-11 (user 9 Oct 2026): the operator (SUDO_USER, else the first uid >= 1000 login account; never root or
+# $MIA_USER) joins group $MIA_USER and reads runtime DBs/logs without sudo. Credentials stay 600 (never group-readable).
+if op_out="$(bash "$SUITE_DIR/scripts/operator-group.sh" apply --group "$(id -gn "$MIA_USER")" --service-user "$MIA_USER" 2>&1)"; then
+  echo "$op_out" >>"$LOG"; pass "Operator access: ${op_out#operator-group: }"
+else
+  echo "$op_out" >>"$LOG"; warn_ "Operator not added to group $MIA_USER (see $LOG); reads need sudo -u $MIA_USER"
+fi
 if bash "$SUITE_DIR/scripts/runtime-perms.sh" fix --user "$MIA_USER" --quiet >>"$LOG" 2>&1; then
   pass "Runtime data permissions ($(tail -1 "$LOG" | sed 's/^perms: //'))"
 else

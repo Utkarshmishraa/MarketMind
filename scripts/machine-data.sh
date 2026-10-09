@@ -34,7 +34,9 @@ case "$cmd" in
     from=$(TZ=Asia/Kolkata date -d "-${days} days" +%F); to=$(TZ=Asia/Kolkata date -d "-1 day" +%F)
     echo "Fetching 1-minute history $from .. $to (about 30 sessions) ..."
     u=$(systemctl show mia-batches -p User --value); u=${u:-mia}
-    sudo -u "$u" bash -c "set -a; [ -r /etc/mia/orchestrator.env ] && . /etc/mia/orchestrator.env; set +a; cd /opt/mia && .venv/bin/python -m replay_lab.tools.fetch_minute_history --from $from --to $to"       || { echo "1-minute history fill FAILED (see above); the nightly batch keeps adding sessions."; rc=1; }
+    # D-11: orchestrator.env is 600 root:root, so root loads it and runuser (no login shell) keeps the environment.
+    R=""; [ "$(id -u)" -eq 0 ] || R=sudo
+    $R bash -c "set -a; [ -r /etc/mia/orchestrator.env ] && . /etc/mia/orchestrator.env; set +a; cd /opt/mia && exec runuser -u $u -- .venv/bin/python -m replay_lab.tools.fetch_minute_history --from $from --to $to"       || { echo "1-minute history fill FAILED (see above); the nightly batch keeps adding sessions."; rc=1; }
     "$0" status; exit $rc ;;
   export)
     out="${1:?usage: marketmind data export <file.tgz>}"
