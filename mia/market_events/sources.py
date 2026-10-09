@@ -31,6 +31,7 @@ def _expiry_hhmm(day: str) -> str:
     return t.strftime("%H:%M") if t else ""
 
 RETRY_STATUS = {401, 403, 429, 500, 502, 503, 504}
+MAX_DOWNLOAD_BYTES = 5 * 1024 * 1024
 
 # T-396 follow-up (8 Oct 2026, measured from the live machine's WSL): NSE's archive host (Akamai) never answers a
 # request whose User-Agent carries our "MarketMind-MIA/1.0 (personal research tool ...)" tokens. Over HTTP/1.1 it
@@ -57,6 +58,10 @@ def is_nse_host(host: str) -> bool:
 
 class SourceUnavailable(RuntimeError):
     """The source could not be fetched/parsed; the caller keeps the last good file."""
+
+
+class _PayloadTooLarge(SourceUnavailable):
+    """A source exceeded the per-download memory and cache bound; do not retry it."""
 
 
 class PoliteHttp:
@@ -103,15 +108,27 @@ class PoliteHttp:
                 self.sleep(gap)
         self._last[host] = self.monotonic()
 
-    def _request(self, url: str, headers: dict | None = None, timeout: float | None = None) -> httpx.Response:
+    def _request(self, url: str, headers: dict | None = None, timeout: float | None = None,
+                 max_bytes: int | None = None) -> httpx.Response:
         host = urlsplit(url).netloc
         self._wait(host)
         headers = dict(headers or {})
         if is_nse_host(host):   # T-411: NSE's edge resets requests carrying the identifying UA
             headers.setdefault("User-Agent", self.static_headers["User-Agent"])
-        if timeout is None:
-            return self.client.get(url, headers=headers)
-        return self.client.get(url, headers=headers, timeout=timeout)
+        if max_bytes is None:
+            if timeout is None:
+                return self.client.get(url, headers=headers)
+            return self.client.get(url, headers=headers, timeout=timeout)
+        body = bytearray()
+        with self.client.stream("GET", url, headers=headers,
+                                timeout=timeout if timeout is not None else self.request_timeout) as response:
+            if response.status_code == 200:
+                for chunk in response.iter_bytes(chunk_size=64 * 1024):
+                    if len(body) + len(chunk) > max_bytes:
+                        raise _PayloadTooLarge(f"download exceeds {max_bytes // (1024 * 1024)} MiB limit")
+                    body.extend(chunk)
+            return httpx.Response(response.status_code, headers=response.headers, content=bytes(body),
+                                  request=response.request)
 
     def _handshake(self, handshake_url: str | None, force: bool = False) -> None:
         """Cookie handshake: GET the site's home page (what a browser does first) so the API accepts us."""
@@ -139,7 +156,8 @@ class PoliteHttp:
             use_cache: bool = True) -> tuple[bytes, datetime]:
         """Body and the time it was fetched (the cached fetch time when served from cache)."""
         paths = self._cache_paths(url)
-        if use_cache and paths and self.cache_ttl > 0 and paths[0].exists() and paths[1].exists():
+        if (use_cache and paths and self.cache_ttl > 0 and paths[0].exists() and paths[1].exists()
+                and paths[0].stat().st_size <= MAX_DOWNLOAD_BYTES):
             meta = json.loads(paths[1].read_text(encoding="utf-8"))
             fetched = datetime.fromisoformat(meta["fetched_at"])
             if (self.now() - fetched).total_seconds() < self.cache_ttl:
@@ -153,7 +171,9 @@ class PoliteHttp:
                 self._handshake(handshake_url, force=attempt > 0)
                 headers = {"Referer": referer, "Origin": "https://" + urlsplit(url).netloc} if referer else {}
                 headers["Sec-Fetch-Site"] = "same-origin"
-                response = self._request(url, headers, self.request_timeout)
+                response = self._request(url, headers, self.request_timeout, max_bytes=MAX_DOWNLOAD_BYTES)
+            except _PayloadTooLarge as exc:
+                raise SourceUnavailable(str(exc)) from exc
             except SourceUnavailable as exc:
                 error = str(exc)
             except httpx.HTTPError as exc:
@@ -192,7 +212,8 @@ class PoliteHttp:
                 self.sleep(float(retry_gap_seconds))
             used = attempt + 1
             try:
-                response = self._request(url, self.static_headers, timeout=float(timeout_seconds))
+                response = self._request(url, self.static_headers, timeout=float(timeout_seconds),
+                                         max_bytes=MAX_DOWNLOAD_BYTES)
             except httpx.HTTPError as exc:
                 error = type(exc).__name__
                 continue

@@ -283,6 +283,58 @@ def test_retry_budget_caps_total_time_and_names_reason(tmp_path):
         long_wait.get("https://a.example/x")   # a 10 minute Retry-After is not waited for
 
 
+def test_polite_download_caps_streamed_body_and_does_not_cache_oversize(tmp_path):
+    limit = 5 * 1024 * 1024
+    calls = []
+
+    def response_for(size):
+        def handler(request):
+            calls.append(request.url.path)
+            return httpx.Response(200, content=b"x" * size, headers={"content-length": "1"})
+        return handler
+
+    exact = src.PoliteHttp({"min_interval_seconds": 0, "retries": 0}, tmp_path / "exact-cache", 60,
+                           transport=httpx.MockTransport(response_for(limit)), now=lambda: FETCHED)
+    body, _ = exact.get("https://a.example/exact")
+    assert len(body) == limit
+    assert len(next((tmp_path / "exact-cache").glob("*.body")).read_bytes()) == limit
+    exact.close()
+
+    normal = src.PoliteHttp({"min_interval_seconds": 0, "retries": 0}, tmp_path / "normal-cache", 60,
+                            transport=httpx.MockTransport(response_for(100_000)), now=lambda: FETCHED)
+    body, _ = normal.get("https://a.example/normal")
+    assert len(body) == 100_000
+    assert len(next((tmp_path / "normal-cache").glob("*.body")).read_bytes()) == 100_000
+    normal.close()
+
+    paths = tmp_path / "large-cache"
+    large = src.PoliteHttp({"min_interval_seconds": 0, "retries": 3}, paths, 60,
+                           transport=httpx.MockTransport(response_for(limit + 1)), now=lambda: FETCHED)
+    with pytest.raises(src.SourceUnavailable, match="5 MiB"):
+        large.get("https://a.example/large")
+    assert calls.count("/large") == 1  # an oversized response is not retried
+    assert not list(paths.glob("*.body"))
+    assert not list(paths.glob("*.meta.json"))
+    large.close()
+
+
+def test_static_download_also_obeys_five_mib_limit():
+    limit = 5 * 1024 * 1024
+    http = src.PoliteHttp({"min_interval_seconds": 0, "retries": 0}, None, 0,
+                          transport=httpx.MockTransport(lambda r: httpx.Response(200, content=b"x" * limit)),
+                          now=lambda: FETCHED)
+    body, _ = http.get_static("https://a.example/exact")
+    assert len(body) == limit
+    http.close()
+
+    large = src.PoliteHttp({"min_interval_seconds": 0, "retries": 0}, None, 0,
+                           transport=httpx.MockTransport(lambda r: httpx.Response(200, content=b"x" * (limit + 1))),
+                           now=lambda: FETCHED)
+    with pytest.raises(src.SourceUnavailable, match="5 MiB"):
+        large.get_static("https://a.example/large")
+    large.close()
+
+
 def test_timeout_and_failed_handshake_are_retried_and_reported(tmp_path):
     calls = []
 

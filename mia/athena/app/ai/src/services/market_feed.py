@@ -10,7 +10,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from typing import Callable
 
@@ -262,6 +262,15 @@ def _newest_first_key(item: dict) -> tuple:
 _ensure_db_done = False
 _ensure_db_lock = threading.Lock()
 
+
+def _news_history_retention_days() -> int:
+    """Positive NEWS_HISTORY_DAYS prunes old snapshots; unset, invalid or non-positive keeps them all."""
+    try:
+        days = int(os.environ.get("NEWS_HISTORY_DAYS", "0"))
+    except (TypeError, ValueError):
+        return 0
+    return days if days > 0 else 0
+
 def _ensure_db() -> None:
     global _ensure_db_done
     if _ensure_db_done:
@@ -356,6 +365,11 @@ def _persist_snapshot(items: list[dict], stats: list[dict], errors: list[dict]) 
                                 json.dumps(item, ensure_ascii=True),
                             ),
                         )
+
+                    retention_days = _news_history_retention_days()
+                    if retention_days > 0:
+                        cutoff = (datetime.now(timezone.utc) - timedelta(days=retention_days)).isoformat()
+                        conn.execute("DELETE FROM news_history WHERE captured_at < ?", (cutoff,))
 
                     conn.execute(
                         """
