@@ -19,6 +19,14 @@ export function istDate(value) {
   return valid(date) ? fmt(date, {day: 'numeric', month: 'short'}) : '';
 }
 
+// "Wed 9 Sep" (IST calendar date with an explicit weekday for date ranges).
+export function istDateWeekday(value) {
+  if (value === null || value === undefined || value === '') return '';
+  const date = toDate(value);
+  if (!valid(date)) return '';
+  return fmt(date, {weekday: 'short', day: 'numeric', month: 'short'}).replace(',', '').replace(/\bSept\b/, 'Sep');
+}
+
 // "5 Oct, 15:25" without the year (cards, lists)
 export function istDateTime(value, seconds = false) {
   const day = istDate(value), clock = istClock(value, seconds);

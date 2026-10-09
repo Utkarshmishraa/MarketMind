@@ -90,6 +90,12 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await page.setViewportSize({width, height});
     await mockBackends(page);
     await page.goto('/personal-trades?pt=v2');
+    const rangeChip = page.getByTestId('range');
+    const rangeDates = await rangeChip.locator('input[type="date"]').evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value));
+    const readableDate = (value: string) => new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short',
+    }).format(new Date(`${value}T12:00:00+05:30`)).replace(',', '').replace('Sept', 'Sep');
+    await expect(rangeChip.locator('summary')).toHaveText(`Range ${readableDate(rangeDates[0])} – ${readableDate(rangeDates[1])}`);
     const file = page.getByTestId('trade-file');
     await expect(file).toBeVisible({timeout: 30_000});
     // the first OPEN trade is selected by default (V3), and its file shows the key cards and the ladder

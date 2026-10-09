@@ -545,7 +545,7 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     const row = (/data-testid="trade-row" data-levels="true"[\s\S]*?<\/button>/.exec(html) || [])[0];
     expect(text(row)).toMatch(/NIFTY 13th w OCT 25200 CE BUY · 1 lot · Premium 131\.60 · last exchange update 10 s ago · stream live .*Avg 118\.20 Stop 104\.00 T1 — R \+1\.31/);
     // the date range sits behind one chip; T-607: the page buttons share the toolbar row, the status pills head the list
-    expect(text(html)).toMatch(/Range 08\/09 – 08\/10/);
+    expect(text(html)).toMatch(/Range Tue 8 Sep – Thu 8 Oct/);
     expect(html).toMatch(/aria-label="Page controls"/);
     expect(html).toMatch(/aria-label="Status" data-testid="pt-status"/);
   });

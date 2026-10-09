@@ -10,6 +10,7 @@ import {isLoopbackHostname, orchestratorBaseUrl, trackerBaseUrl} from '@/lib/bac
 import {defaultRange, fmtInt, fmtRupees, getPersonalAnalytics, getPersonalTrades, isNum, PERSONAL_POLL_ACTIVE_MS, personalPollMs, syncPersonal} from '@/lib/personal-trades';
 import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
 import {demoPolicy} from '@/lib/test-mode';
+import {istDateWeekday} from '@/lib/ist-format';
 import {useTestMode} from '@/hooks/useTestMode';
 import {useNow, usePoll} from '../dashboard-v2/useDashV2';
 import CopyKiteSymbol from '../personal/CopyKiteSymbol';
@@ -27,7 +28,7 @@ import styles from './PersonalTradesV2.module.css';
 // T-607: [key, label, short label for the one-row toolbar below 1600 px (the full label stays the button's name)]
 const VIEWS = [['trades', 'Trades'], ['performance', 'Performance'], ['journal', 'Journal, import and reconcile', 'Journal']];
 const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
-const shortDay = d => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '—');
+const rangeDay = d => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? istDateWeekday(`${d}T12:00:00+05:30`) : '—');
 
 // A value gets a brief cue only when this cell changes; the cell keeps its stable day-direction tone.
 export function tickFlash(previous, next, lastFlashAt, now, sameCell = true) {
@@ -210,7 +211,7 @@ export function PersonalTradesView(props) {
         {FILTERS.map(([k, label]) => <button key={k} type="button" className={styles.chip} aria-pressed={filter === k} onClick={() => onFilter?.(k)}>{filter === k ? '✓ ' : ''}{label} {counts[k]}</button>)}
         {/* T-532 (T-529 V1): the date range sits behind one chip; it only changes the "Earlier" lane */}
         <details className={styles.rangeBox} data-testid="range">
-          <summary className={styles.chip} title="Earlier trades in this range">Range {shortDay(range?.from)} – {shortDay(range?.to)}</summary>
+          <summary className={styles.chip} title="Earlier trades in this range">Range {rangeDay(range?.from)} – {rangeDay(range?.to)}</summary>
           <div className={styles.range}>
             <label>From<input type="date" value={range?.from || ''} max={range?.to || undefined} onChange={e => onRange?.({...range, from: e.target.value})} /></label>
             <label>To<input type="date" value={range?.to || ''} min={range?.from || undefined} onChange={e => onRange?.({...range, to: e.target.value})} /></label>
