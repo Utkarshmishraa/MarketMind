@@ -203,6 +203,7 @@ Screens: `personal-trades-v2-1366.png`, `personal-trades-v2-1673.png`.
 | PT5 | A glossary block (Trade R / Stop at entry / Charges / MAE-MFE definitions, about 150 px) shows with Learn mode OFF. | |
 | PT6 | "Range 09/09 – 09/10" (DD/MM, `PersonalTradesV2.jsx:29`) reads as US dates to many users. | "9 Sep – 9 Oct". |
 | PT7 | Post-close "STALE · fills synced 15:39:58 (6 min)" in amber. | Tone, as DK8. |
+| PT8 | The Tracker payload carried `underlying_ltp`, `underlying_as_of` and `underlying_source`, but option rows still omitted the spot and the trade file had no spot age. | T-639 adds a source-backed spot age to the trade file and a compact spot/age line beneath the premium in each option row; missing quotes or timestamps remain unavailable with the Tracker reason. Mocked browser checks cover both states at 1366×768 and 1673×908. |
 
 One-screen layout proposal:
 - **Top row, 56 px.** 6 value tiles: realised net with a day sparkline, gross, charges, open P&L, given-back (a bar from
