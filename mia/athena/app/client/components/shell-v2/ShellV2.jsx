@@ -9,6 +9,7 @@ import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {createContext, useCallback, useContext, useEffect, useRef, useState} from 'react';
 import {requestRefresh, MIA_REFRESHED_EVENT} from '@/lib/mia-refresh';
+import {MARKETMIND_VERSION} from '@/lib/version';
 import {useShellStatus} from '@/lib/use-shell-status';
 import CardGuide from '../CardGuide';
 import styles from './ShellV2.module.css';
@@ -121,7 +122,9 @@ export default function ShellV2({children, pathname, local = null, density = 'co
         <a href="#shell-content" className={styles.skip}>Skip to content</a>
         <header className={styles.bar}>
           <div className={styles.row}>
-            <Link className={styles.brand} href="/dashboard" aria-label={`${BRAND}: dashboard`}>{BRAND}</Link>
+            <Link className={styles.brand} href="/dashboard" aria-label={`${BRAND}: dashboard`}>
+              <span>{BRAND}</span><span className={styles.version} aria-label={`Version ${MARKETMIND_VERSION}`} data-testid="marketmind-version">{MARKETMIND_VERSION}</span>
+            </Link>
             <nav className={styles.nav} aria-label="Primary">
               {PRIMARY.map((group) => (
                 <div key={group.id} className={styles.group} role="group" aria-label={group.label}>

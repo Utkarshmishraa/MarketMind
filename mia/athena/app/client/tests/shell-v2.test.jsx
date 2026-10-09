@@ -64,6 +64,8 @@ describe('shell v2 switch (?shell=v1/v2, remembered as mia.shell; v2 is the defa
     const html = renderToStaticMarkup(<AppShell initialShell="v2">content</AppShell>);
     expect(html).toContain('data-shell="v2"');
     expect(html).toContain('>MarketMind<');
+    expect(html).toContain('data-testid="marketmind-version"');
+    expect(html).toContain('aria-label="Version development"');
     expect(html).not.toContain('class="topbar"');
     expect(html).toContain('aria-label="Trade"');
     expect(html).toContain('aria-label="Market"');
