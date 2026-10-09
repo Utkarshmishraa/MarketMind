@@ -18,7 +18,7 @@ import importlib.util
 import json
 import os
 import sys
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time as dtime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -138,7 +138,16 @@ def demo_data_allowed(now: datetime | None = None) -> tuple[bool, str]:
     """8 Oct 2026 (live-demo rule): fixed example / demo values may be served only OUTSIDE market hours (weekend,
     holiday, before the open, after the F&O close). An open or unverified session refuses them (fails closed)."""
     state = get_market_state(now)
-    if state["isOpen"] or state["session"] == "unverified":
+    # 9 Oct 2026 (live): the exchange pre-open (09:00-09:15 IST) is part of the session for this rule, as the
+    # Orchestrator's TEST-mode switch already treats it; demo values were served at 09:07 on the demo day.
+    pre_open = False
+    if state["session"] == "pre_market":
+        try:
+            t = datetime.fromisoformat(state["istTime"]).time()
+            pre_open = t >= dtime(9, 0)
+        except (TypeError, ValueError):
+            pre_open = True   # unreadable clock: fail closed
+    if state["isOpen"] or state["session"] == "unverified" or pre_open:
         return False, (f"No live data: demo / example values are off during market hours "
                        f"(session {state['session']}: {state['reason']}).")
     return True, f"outside market hours ({state['session']})"

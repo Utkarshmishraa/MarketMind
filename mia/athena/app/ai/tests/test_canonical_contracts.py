@@ -543,10 +543,12 @@ def test_fno_unusual_activity_and_oi_migration_contracts():
     assert migration.current_strike > migration.previous_strike
 
 
-def test_demo_fno_endpoints_never_claim_live_data():
+def test_demo_fno_endpoints_never_claim_live_data(monkeypatch):
     """T-176: the fixed example F&O values were served as LIVE; over HTTP they are UNAVAILABLE and labelled DEMO,
-    and the risk gate blocks them on freshness."""
+    and the risk gate blocks them on freshness. Pinned outside market hours (inside them the endpoint is 503)."""
     from fastapi.testclient import TestClient
+    from src.services import market_state_service
+    monkeypatch.setattr(market_state_service, "demo_data_allowed", lambda now=None: (True, "outside market hours (test)"))
 
     from src.app_factory import create_app
     client = TestClient(create_app())

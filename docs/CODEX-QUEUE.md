@@ -7,8 +7,7 @@ as "held"). When a ticket is built: set its row IN REVIEW with the commit SHA an
 in the same commit, then take the next item here.
 
 ## Status — updated 9 Oct 2026 08:35 IST
-- A combined release (develop 13801fe) is in the release gate now. **Do not commit or push until the lead posts
-  "RELEASE DONE" below**; until then work read-only (the T-511 re-review).
+- The combined release is DONE (see below). Commit to develop is open again; main/deploy stay with the lead today.
 - LAN / phone access is PARKED by the user: skip any LAN/phone/Tailscale work.
 - Held files (do not edit): `mia/orchestrator/config.py`, `mia/orchestrator/engine.py`, `mia/orchestrator/dashboard/dashboard.js`
   and the `archive/` moves — that is the uncommitted T-370 dead-code work, committed after today's session.
@@ -34,4 +33,5 @@ in the same commit, then take the next item here.
 - **T-429 / T-430 / T-485** — the daily read-only evidence checks listed in their rows.
 
 ## RELEASE DONE
-(the lead writes the deployed SHA and time here)
+- **12348f9 deployed 09:08 IST 9 Oct** (hotfix lane, full gate passed, all post-deploy checks passed). Codex may now
+  commit its own tickets to develop (no main / no deploy during 08:15-15:45; the lead ships the evening release).
