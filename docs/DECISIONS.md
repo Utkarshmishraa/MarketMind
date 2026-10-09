@@ -36,7 +36,7 @@ Requirements are recorded as R-xxx in `docs/BOARD.md`. This file collects the de
 | One repo (MarketMind); the original MIA/AIAD folders and repos are frozen | single project from 4 Oct |
 | One live machine (5070 Ti), dev machine never on Kite | one Kite session per API key |
 | WSL + systemd only; Windows only runs launch/ops scripts; everything on the live machine is a one-click script | reliability; the live-machine agent cannot run root WSL commands |
-| Release gate on every push to develop/main; change freeze 08:30–15:45 IST | stable live sessions |
+| Release: develop gets instant syntax checks, main gets the full release gate (user, 8 Oct); change freeze 08:15–15:45 IST on trading days, releases any other time (user, 8 Oct); removed code is moved to `archive/removed-code/<date>/` after a call-graph check, never deleted outright (PMO, D-007) | stable live sessions |
 | No paid services (6 Oct): Tailscale for off-network, no Cloudflare domain, no paid data vendors | user cost decision |
 | Remote access read-only until HTTPS; never a public IP; LAN on port 3010 in mirrored mode | security design T-381; mirrored-mode finding 7 Oct |
 | Shared data for both Windows users in `C:\ProgramData\MarketMind` | T-382 |

@@ -6,7 +6,15 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def _in_git_work_tree() -> bool:
+    if shutil.which("git") is None:
+        return False
+    return subprocess.run(["git", "-c", "safe.directory=*", "-C", str(ROOT), "rev-parse", "--is-inside-work-tree"],
+                          capture_output=True, text=True).stdout.strip() == "true"
+
+
+# The release gate tests an exported copy (git archive) that is not a repository; check-ignore needs one.
+pytestmark = pytest.mark.skipif(not _in_git_work_tree(), reason="needs a git work tree")
 
 
 def ignored(path: str) -> bool:

@@ -61,10 +61,11 @@ per service, then it writes an incident and waits for you).
 | A `marketmind health` line says **FAIL** | Wait 2 minutes (the watchdog may be fixing it), run health again. Still FAIL: `wsl -u root -- systemctl reset-failed <service>` then `wsl -u root -- systemctl restart <service>` |
 | `AIAD API … FAIL` right after an update or restart | Same as above for `aiad-api`. MIA keeps working without AIAD (AI is advisory only) |
 | Dashboard (localhost:3000) does not open | `wsl -- marketmind health`; if WSL itself is not running, click **MarketMind** |
-| "Kite session expired" / prices stale / Insight empty | MIA → Settings → Connect Zerodha again. Then `wsl -u root -- systemctl restart mia-insight-data` |
+| "Kite session expired" / prices stale / Insight empty | MIA → Settings → Connect Zerodha again. No restart needed: Insight data reads the new token on its next request (`insight_data/kite.py` `credentials()`) |
+| Desk AI says unavailable; `curl -s localhost:8000/ai/status` shows `"error": "AIAD HTTP 401"` | AIAD rejects MIA's client token (revoked or stale). After 15:45: `marketmind update $(git -C /opt/mia rev-parse HEAD)` re-registers the MIA client; never print the token. The desk keeps working without AI |
 | News page shows "Failed to fetch" | `wsl -u root -- marketmind verify` — the "news from …" lines say whether the API answers and whether the browser is allowed (CORS); the report has Athena's error lines. Quick try: `wsl -u root -- systemctl restart mia-athena`, wait 1 min, reload |
 | Insight (:4173) panels empty during the session | Check Kite (above); `curl.exe -s http://localhost:8004/health` must say `"kite_logged_in": true` |
-| Snapshots not recording after 09:15 | `curl.exe -s http://localhost:8004/api/snapshots/status` → read `last_error`; usually Kite login; then `wsl -u root -- systemctl restart mia-insight-data` |
+| Snapshots not recording after 09:15 | `curl.exe -s http://localhost:8004/api/snapshots/status` → read `last_error`; usually Kite login (log in again; the next snapshot picks the token up by itself) |
 | Every decision says NO_TRADE | Normal. Read the reasons in the Orchestrator. `DAILY_RISK_STATE_UNAVAILABLE` → `wsl -u root -- systemctl restart mia-tracker`; `OPTION_*_UNAVAILABLE` → Kite login / before 09:15 |
 | DAILY_BUDGET_USED "Realised net loss today ₹… has used your daily budget ₹… (3 R)" | Information only (D-006, T-400): nothing is blocked and no order is placed. The daily budget is `daily_limit_r` x 1R, and 1R is your `risk_pct` x Kite start-of-day cash (GET /api/orchestrator/risk-day). You decide whether to trade on |
 | The PC rebooted | Click **MarketMind**, then Connect Zerodha, then health |
@@ -944,3 +945,11 @@ It never prompts, never reads or changes the passcode, never asks for administra
 - **Layer f** (this PC opens its own LAN address) can fail only because a PC often cannot reach its own LAN IP through a port proxy. When
   layers a-e pass, f is reported as `cannot be judged from this PC: test from another device`, not FAIL (also in Enable LAN Access).
 - Decisions are the pure function `Get-MmWebAccessPlan`; fake-input tests are in `scripts/tests/Test-OpsScripts.ps1`.
+
+## Targets: the shadow study vs the paper ideas (T-448)
+
+- `signal_engine.outcomes` scores the signal engine's OBSERVED signals on the underlying at fixed `TARGETS_R = (1.0, 1.5)`
+  (the first two of `ideas.yaml options.targets_r: [1.0, 1.5, 2.33]`), with no premium and no costs (shadow evidence).
+- Paper ideas and picks show their own T1-T3 from `ideas.yaml` / `picks.yaml`; the two are not the same measurement.
+- Expected alert load: the alert budget in `alerts.yaml` (tiers, dedupe 300 s) was measured at most 5 interrupting alerts an
+  hour on 8 Oct; new-idea sounds are top-ranked only (indices + scan top 6) until 14:45; exits always sound.

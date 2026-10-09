@@ -26,6 +26,10 @@ the freeze. If a rule here and a tool disagree, the tool is a bug: open a findin
 
 ## 3. Change freeze and release window
 
+**GPU and local AI during the freeze (AI resource panels, 8 Oct):** no manual `ollama run`, `ollama pull` or model
+benchmarks, and no GPU-heavy apps (games, video editors, browser hardware acceleration experiments) between 08:15 and
+15:45; keep at least 1 GiB of VRAM free so the warmed model stays fully on the GPU (the morning check warns when it does not).
+
 | Window (IST) on an NSE trading day | Rule |
 |---|---|
 | 08:15 - 15:45 | **Frozen.** No deploy, restart, repair or config change. `Update MarketMind`, `Repair MarketMind` and `marketmind update` **refuse**. |

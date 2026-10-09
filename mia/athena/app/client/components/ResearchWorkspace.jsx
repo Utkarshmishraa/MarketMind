@@ -27,6 +27,11 @@ function Metrics({ run }) {
   </dl>;
 }
 
+// T-470 (T-399 MF1, MF3): what this engine can and cannot say, on every result. The daily engine works on daily candles
+// (cached Kite candles, else Yahoo Finance via yfinance; the run does not report which), gross % per trade, no costs
+// and no lot sizes, so no edge can be claimed from it. The certified option evidence lives in the Orchestrator.
+export const ENGINE_LABEL = 'Daily engine · gross % per trade · no costs, no lots · NO EDGE CLAIM POSSIBLE · data: cached Kite daily candles, else Yahoo Finance (yfinance); this run does not report which';
+
 export default function ResearchWorkspace() {
   const [symbol, setSymbol] = useState('RELIANCE');
   const [strategy, setStrategy] = useState('default');
@@ -148,7 +153,7 @@ export default function ResearchWorkspace() {
             <div className={styles.row}><h3>{result.title}</h3><span>{result.data.symbol || result.request?.symbol || 'Symbol unavailable'}</span></div>
             <p className={styles.hint}>{result.request ? `${result.request.start_date} → ${result.request.end_date} · ${result.request.config.strategy_name}` : `${result.data.startDate || 'Start unavailable'} → ${result.data.endDate || 'End unavailable'}`}</p>
             <Metrics run={result.data} />
-            <p className={styles.hint}>Reported simulation metrics; cost coverage and financial accuracy are not verified here.</p>
+            <p className={styles.hint} data-testid="engine-label">{ENGINE_LABEL}</p>
             <details className={styles.details}><summary>Full result & trades</summary><pre>{JSON.stringify(result.data, null, 2)}</pre></details>
             <details className={styles.details}><summary>Run settings</summary><pre>{JSON.stringify(result.request || result.data.config || {}, null, 2)}</pre></details>
           </section>}

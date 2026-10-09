@@ -35,5 +35,8 @@ def test_health_lists_required_optional_deferred_and_version(monkeypatch, tmp_pa
     assert health["required"] == ["orchestrator", "athena", "tracker"]
     assert health["deferred"] == ["notifier", "telegram"]
     all_required_up = all(health[name] == "healthy" for name in health["required"])
-    assert health["platform"] == ("healthy" if all_required_up else "degraded")
+    # T-212: an expired Kite session also degrades the platform. The test machine's real session decides that part,
+    # so the expectation follows the same rule instead of assuming a logged-in machine (it failed every morning).
+    kite_expired = health.get("zerodha") == "expired"
+    assert health["platform"] == ("healthy" if all_required_up and not kite_expired else "degraded")
     assert version["service"] == "orchestrator" and version["commit"]
