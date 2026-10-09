@@ -76,8 +76,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
   });
 
   test(`Portfolio at ${width}x${height}: Kite visuals and empty import state fit one screen`, async ({page}, info) => {
-    // T-625 quarantine: the corrected fixture renders both Kite tiles, but leaves a 22-29% empty region below them.
-    test.fixme(true, 'T-625: Portfolio leaves a 22-29% empty region under the two Kite tiles');
+    // T-625: the empty import state must not force the Kite card to consume nearly all available height.
     await page.setViewportSize({width, height});
     await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
     await mockPortfolio(page);
