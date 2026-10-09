@@ -333,27 +333,27 @@
     const hardFail = failed.filter(n => nonOverridable.has(n));
     const test = Boolean(ctx.test || item.test);
     let chip, approval;
-    if (test) { chip = {text: 'TEST', tone: 'test'}; approval = {mode: 'none', reason: 'TEST data: never approvable.'}; }
+    if (test) { chip = {text: 'TEST', tone: 'test'}; approval = {mode: 'none', reason: 'TEST data: never approvable.', short: 'TEST data, never approvable'}; }
     else if (noticeOnly(item, ctx)) {   // audit 9 Oct: an APPROACHING notice is never approvable (risk.yaml not_approvable_events; server 409)
       const ev = String(item.payload?.event_type || 'NOTICE');
       chip = {text: ev === 'APPROACHING' ? 'APPROACHING' : 'NOTICE', tone: 'info'};
-      approval = {mode: 'none', reason: `${words(ev)} is a notice before the break, not an entry: nothing to approve. The entry alert (IDEA / ACTIVATED) follows only if the setup confirms.`};
+      approval = {mode: 'none', reason: `${words(ev)} is a notice before the break, not an entry: nothing to approve. The entry alert (IDEA / ACTIVATED) follows only if the setup confirms.`, short: 'a notice, not an entry'};
     }
     else if (item.already_approved) {   // 9 Oct (demo review): IDEA approved, then its ACTIVATED arrives = the same idea, not a second trade
       const a = item.already_approved;
       chip = {text: 'APPROVED', tone: 'info'};
-      approval = {mode: 'none', reason: `Same idea already approved by you at ${hhmm(a.approved_at)} (${a.state === 'ENTERED' ? 'linked to your Kite trade' : 'waiting for your entry in Approved, waiting'}). This row is its ${words(item.payload?.event_type || 'update').toLowerCase()} update, not a second trade: nothing to approve.`};
+      approval = {mode: 'none', reason: `Same idea already approved by you at ${hhmm(a.approved_at)} (${a.state === 'ENTERED' ? 'linked to your Kite trade' : 'waiting for your entry in Approved, waiting'}). This row is its ${words(item.payload?.event_type || 'update').toLowerCase()} update, not a second trade: nothing to approve.`, short: `approved earlier ${hhmm(a.approved_at)}; this is its update`};
     }
-    else if (blockWhy || hardFail.length) { chip = {text: 'BLOCKED', tone: 'crit'}; approval = {mode: 'none', reason: `Cannot be approved: ${blockWhy || hardFail.map(words).join(', ').toLowerCase()}. No override.`}; }
+    else if (blockWhy || hardFail.length) { chip = {text: 'BLOCKED', tone: 'crit'}; approval = {mode: 'none', reason: `Cannot be approved: ${blockWhy || hardFail.map(words).join(', ').toLowerCase()}. No override.`, short: `${blockWhy || hardFail.map(words).join(', ').toLowerCase()} · no override`}; }
     else if (kind === 'held') {   // trader review 8: a backtest-HELD idea is NEVER offered "Approve anyway"
       const hold = item.payload?.backtest_hold || {};
-      chip = {text: 'HELD', tone: 'act'}; approval = {mode: 'none', reason: `Held by the backtest gate: ${hold.reason || hold.code || 'no reason recorded'}. Not approvable (backtest gate allow_override is off).`};
-    } else if (item.status !== 'PENDING_APPROVAL') { chip = {text: words(item.status), tone: 'mute'}; approval = {mode: 'none', reason: `Status ${words(item.status).toLowerCase()}: nothing to approve.`}; }
+      chip = {text: 'HELD', tone: 'act'}; approval = {mode: 'none', reason: `Held by the backtest gate: ${hold.reason || hold.code || 'no reason recorded'}. Not approvable (backtest gate allow_override is off).`, short: `backtest gate: ${hold.reason || hold.code || 'no reason recorded'}`};
+    } else if (item.status !== 'PENDING_APPROVAL') { chip = {text: words(item.status), tone: 'mute'}; approval = {mode: 'none', reason: `Status ${words(item.status).toLowerCase()}: nothing to approve.`, short: `status ${words(item.status).toLowerCase()}`}; }
     else if (kind === 'blocked' || item.risk_gate?.verdict === 'BLOCK') {
       chip = {text: 'GATE BLOCK', tone: 'act'};
-      approval = ctx.limits?.idea_gate?.mode === 'enforce' ? {mode: 'override', reason: `Risk gate BLOCK: ${(item.risk_gate?.reasons || []).join('; ') || 'see step 3'}. Approving needs a written reason (at least ${ctx.limits?.idea_gate?.min_override_chars ?? '?'} characters; the server checks it).`}
-        : {mode: 'approve', reason: 'Risk gate BLOCK shown only (gate not enforced).'};
-    } else if (gate && gate.text === 'UNAVAILABLE') { chip = {text: 'UNAVAILABLE', tone: 'act'}; approval = {mode: 'approve', reason: `${gate.unavailable} risk check(s) could not run; the verdict is not PASS.`}; }
+      approval = ctx.limits?.idea_gate?.mode === 'enforce' ? {mode: 'override', reason: `Risk gate BLOCK: ${(item.risk_gate?.reasons || []).join('; ') || 'see step 3'}. Approving needs a written reason (at least ${ctx.limits?.idea_gate?.min_override_chars ?? '?'} characters; the server checks it).`, short: 'risk gate BLOCK'}
+        : {mode: 'approve', reason: 'Risk gate BLOCK shown only (gate not enforced).', short: 'risk gate BLOCK (not enforced)'};
+    } else if (gate && gate.text === 'UNAVAILABLE') { chip = {text: 'UNAVAILABLE', tone: 'act'}; approval = {mode: 'approve', reason: `${gate.unavailable} risk check(s) could not run; the verdict is not PASS.`, short: `${gate.unavailable} check(s) could not run: not PASS`}; }
     else { chip = {text: 'DECIDE', tone: 'dec'}; approval = {mode: 'approve', reason: ''}; }
     const prem = premiumFacts(item, ctx.now);
     const flags = [];
@@ -991,7 +991,10 @@
   }
 
   // ── case file: 7 steps, same order every time; a step that does not apply says N/A ─────────────────────────────────
-  const NA =(n, id, title, text) => ({n, id, title, state: 'na', na: true, chip: {text: 'N/A', tone: 'mute'}, lines: [], notes: [text], actions: []});
+  // T-611.1: a step that does not apply carries no headline and a short chip text (`short`, the words after the step name in
+  // the case file's chip row, e.g. "My trade · not entered"); its full reason stays in notes (tooltip and expanded chip).
+  const NA = (n, id, title, text, short) => ({n, id, title, state: 'na', na: true, chip: {text: 'N/A', tone: 'mute'}, lines: [], notes: [text], actions: [],
+    headline: [], chipText: `${title} · ${short || 'N/A'}`});
   const kv = (k, v, tone) => ({k, v, tone: tone || ''});
   function caseSteps(row, src, opts) {
     const o = opts || {};
@@ -1015,9 +1018,15 @@
         lines: [kv('Event', `${words(a.event_type)}${newest.count > 1 ? ` ×${newest.count}` : ''}`, crit ? 'crit' : ''), kv('Time', stamp(a.event_at)), ...(num(a.price) ? [kv('Price', price(a.price))] : [])],
         notes: [crit ? 'Rule stop reached. Your decision; MarketMind places no orders.' + (readOnly ? '' : ' A CRITICAL alert can be acknowledged, never snoozed.') : '',
           isSnoozed(newest.id) ? 'Snoozed: quiet until the snooze ends.' : '', row.alerts.length > 1 ? `${row.alerts.length} alert groups on this row; all are in "this row's events".` : ''].filter(Boolean),
-        actions: acts, group: newest});
-    } else if (kind === 'idea') steps.push({n: 1, id: 'alert', title: 'Alert', state: row.approvable ? 'dec' : 'done', chip: {text: row.chip.text, tone: row.chip.tone}, lines: [kv('Event', `${words(row.src.payload?.event_type || 'new idea')} · ${stamp(itemTimeIso(row.src))}`)], notes: [row.approvable ? 'New idea to approve (needs decision; no sound).' : 'Information.'], actions: []});
-    else steps.push({n: 1, id: 'alert', title: 'Alert', state: 'done', chip: {text: 'NONE', tone: 'mute'}, lines: [], notes: [kind === 'pick' || kind === 'observed' || kind === 'watch' || kind === 'plan' || kind === 'approaching' ? 'Information only; no acknowledgement needed.' : 'No alert on this row.'], actions: []});
+        actions: acts, group: newest,
+        headline: [kv('Event', `${words(a.event_type)}${newest.count > 1 ? ` ×${newest.count}` : ''}`, crit ? 'crit' : newest.tier === 'action' ? 'act' : ''), kv('Time', hhmm(a.event_at)),
+          ...(num(a.price) ? [kv('Price', price(a.price))] : []), ...(isAcked(newest) ? [kv('Status', 'ACKNOWLEDGED')] : isSnoozed(newest.id) ? [kv('Status', 'SNOOZED')] : [])]});
+    } else if (kind === 'idea') steps.push({n: 1, id: 'alert', title: 'Alert', state: row.approvable ? 'dec' : 'done', chip: {text: row.chip.text, tone: row.chip.tone}, lines: [kv('Event', `${words(row.src.payload?.event_type || 'new idea')} · ${stamp(itemTimeIso(row.src))}`)], notes: [row.approvable ? 'New idea to approve (needs decision; no sound).' : 'Information.'], actions: [],
+      headline: [kv('Event', words(row.src.payload?.event_type || 'new idea')), kv('Detected', hhmm(itemTimeIso(row.src))),
+        kv('Tier', row.approvable ? 'DECIDE · highlight, no siren' : row.chip.text, row.approvable ? '' : row.chip.tone === 'crit' ? 'crit' : row.chip.tone === 'act' ? 'act' : ''),
+        ...(row.soundNote ? [kv('Sound', row.soundNote)] : [])]});
+    else steps.push({n: 1, id: 'alert', title: 'Alert', state: 'done', chip: {text: 'NONE', tone: 'mute'}, lines: [], notes: [kind === 'pick' || kind === 'observed' || kind === 'watch' || kind === 'plan' || kind === 'approaching' ? 'Information only; no acknowledgement needed.' : 'No alert on this row.'], actions: [],
+      headline: [], chipText: 'Alert · none'});
     const watchKind = ['watch', 'pick', 'observed', 'plan', 'approaching'].includes(kind);
     // 2 Idea
     if (kind === 'idea' || kind === 'waiting' || (kind === 'position' && row.src.idea) || kind === 'decided') {
@@ -1035,47 +1044,60 @@
           ...(num(idea?.underlying_invalidation) ? [kv('Invalid if', `${idea.symbol || c?.underlying || 'underlying'} crosses ${price(idea.underlying_invalidation)} (points)${row.flags.includes('INDEX FROZEN') ? ' · UNAVAILABLE while the index is frozen' : ''}`)] : []),
           kv('Horizon', horizonOf(row.src, idea, c))],
         notes: [...reasons.map(r => `why: ${r}`), num(budget.one_r) ? `R is relative to ${money(budget.one_r)} (1R from the risk budget).` : 'R unknown: 1R is not available from the risk budget.'],
-        actions: [], message: messageOf(row.src, idea)});
-    } else if (kind === 'position') steps.push(NA(2, 'idea', 'Idea', `Personal trade; no MIA idea linked${row.src.hint ? ` · ${row.src.hint.note || 'matches an MIA idea'} (not approved)` : ''}.`));
-    else if (watchKind) steps.push({n: 2, id: 'idea', title: 'Idea', state: 'done', chip: {text: 'INFORMATION ONLY', tone: 'info'}, lines: watchLines(row), notes: ['Information only: nothing to approve.'], actions: []});
-    else steps.push(NA(2, 'idea', 'Idea', 'No idea for this row.'));
+        actions: [], message: messageOf(row.src, idea),
+        headline: ideaHeadline({entry, stop, targets, facts, unit: c ? 'premium' : 'price', side: it?.pay?.side === 'SELL' ? 'SELL' : 'BUY', horizon: horizonOf(row.src, idea, c)}),
+        ladder: {unit: c ? 'premium' : 'price', entry: num(entry) ? entry : null, stop: num(stop) ? stop : null, targets: (targets || []).filter(num).slice(0, 3),
+          ltp: kind === 'position' && num(row.src.ltp) ? row.src.ltp : null, ltpLabel: kind === 'position' ? 'LTP' : null}});
+    } else if (kind === 'position') steps.push(NA(2, 'idea', 'Idea', `Personal trade; no MIA idea linked${row.src.hint ? ` · ${row.src.hint.note || 'matches an MIA idea'} (not approved)` : ''}.`, 'personal trade, no MIA idea'));
+    else if (watchKind) steps.push({n: 2, id: 'idea', title: 'Idea', state: 'done', chip: {text: 'INFORMATION ONLY', tone: 'info'}, lines: watchLines(row), notes: ['Information only: nothing to approve.'], actions: [],
+      headline: watchLines(row).slice(0, 4)});
+    else steps.push(NA(2, 'idea', 'Idea', 'No idea for this row.', 'none'));
     // 3 Evidence
     if (kind === 'idea') {
       const item = row.src, g = item.risk_gate;
-      const lines = [];
+      const lines = [], hl = [];   // T-611.1: hl = the box's 2-4 headline facts, picked from the same values as the lines
       if (g && g.verdict !== 'N/A') {
         const v = gateVerdict(g);
+        hl.push(kv('Checks', `${v.text} ${v.ran}/${v.total}${v.unavailable ? ` (${v.unavailable} UNAVAILABLE)` : ''}`, v.cls === 'block' ? 'crit' : v.cls === 'pass' ? '' : 'act'));
         lines.push(kv('Quality checks', `${v.text} · ${v.ran} of ${v.total} evaluated${v.unavailable ? ` · ${v.unavailable} UNAVAILABLE (INCOMPLETE)` : ''} · edge NONE SHOWN`, v.cls === 'block' ? 'crit' : v.cls === 'pass' ? '' : 'act'));
         // user 9 Oct 2026: a PASS against the previous trading day's ban list is shown too, amber, with its label
         for (const c of (g.checks || []).filter(x => x.basis === 'PREVIOUS_DAY' && x.status === 'PASS')) lines.push(kv(c.label || words(c.name), `PASS · ${c.basis_label || "previous day's ban list"}`, 'act'));
         for (const c of (g.checks || []).filter(x => x.status === 'FAIL' || x.status === 'UNAVAILABLE')) lines.push(kv(c.label || words(c.name), `${c.status}${c.value != null ? ` · ${gateValue(c.value, c.unit)} vs limit ${gateValue(c.limit, c.unit)}` : ''} · ${c.reason || ''}`, c.status === 'FAIL' ? 'crit' : 'act'));
-      } else lines.push(kv('Quality checks', 'not run for this item'));
+      } else { lines.push(kv('Quality checks', 'not run for this item')); hl.push(kv('Checks', 'not run for this item', 'act')); }
       const bt = item.backtest;
       if (bt) {
         const key = bt.primary || Object.keys(bt.layers || {})[0];
         const dev = key ? bt.layers?.[key]?.symbol?.development : null;
         lines.push(kv('Backtest', dev?.n ? `n ${dev.n} · ${money(dev.expectancy_rupees)}/lot after costs · ${key && key.startsWith('REAL_OPTION') ? 'real option prices' : 'modelled option prices'} · UNPROVEN${dev.expectancy_rupees < 0 ? ' · LOSES MONEY in this backtest' : ''}` : (bt.reason || 'unavailable'), dev?.n && dev.expectancy_rupees < 0 ? 'crit' : ''));
-      }
+        hl.push(kv('Backtest', dev?.n ? `n ${dev.n} · ${signedMoney(dev.expectancy_rupees)}/lot · UNPROVEN` : `UNAVAILABLE${bt.reason ? `: ${bt.reason}` : ''}`, dev?.n && dev.expectancy_rupees < 0 ? 'crit' : dev?.n ? '' : 'act'));
+      } else hl.push(kv('Backtest', 'UNAVAILABLE: not in this payload', 'act'));
       const bg = item.payload?.backtest_gate;
       if (bg && bg.verdict !== 'N/A') lines.push(kv('Backtest gate', `${bg.verdict} · ${bg.reason || bg.code || ''} · mode ${bg.mode || '?'}${row.queueKind === 'held' ? ' · HELD: not approvable' : ''}`, row.queueKind === 'held' ? 'act' : ''));
       else if (row.queueKind === 'held') {
         const hold = item.payload?.backtest_hold || {};
         lines.push(kv('Backtest gate', `HELD · ${hold.reason || hold.code || 'no reason recorded'} · HELD: not approvable`, 'act'));
       }
+      if (row.queueKind === 'held') hl.push(kv('Backtest gate', 'HELD · not approvable', 'act'));
       const liq = liquidityFacts(item);
       if (liq) {
         lines.push(kv('Quote', `${liq.verdict} · bid ${price(liq.bid)} / ask ${price(liq.ask)}${liq.asOf ? ` · as of ${stamp(liq.asOf)}` : ''}`, liq.verdict === 'OK' ? '' : 'act'));
         lines.push(kv('Spread', num(liq.spread) ? `${price(liq.spread)} = ${money(liq.perLot)}/lot${num(liq.pctOfRisk) ? ` (${liq.pctOfRisk.toFixed(1)}% of the 1-lot risk)` : ''}${num(liq.spreadPct) ? ` · ${liq.spreadPct.toFixed(2)}%${num(liq.limits.max_spread_pct) ? ` (limit ≤ ${liq.limits.max_spread_pct}%)` : ''}` : ''}` : 'no two-sided quote'));
+        if (hl.length < 4) hl.push(liq.verdict !== 'OK' ? kv('Quote', liq.verdict, 'act')
+          : kv('Spread', num(liq.pctOfRisk) ? `${liq.pctOfRisk.toFixed(1)} % of 1-lot risk · OK` : num(liq.spread) ? `${price(liq.spread)} · OK` : 'no two-sided quote', num(liq.spread) ? '' : 'act'));
         lines.push(kv('Volume / OI', `${num(liq.volumeLots) ? liq.volumeLots.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—'} lots (limit ≥ ${liq.limits.min_volume_lots ?? '—'} lots) · OI ${num(liq.oiLots) ? liq.oiLots.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—'} lots (limit ≥ ${liq.limits.min_oi_lots ?? '—'} lots)`));
       }
       const p = row.premium;
       // T-603 (units stay honest): a cash stock idea has no option premium, so its evidence never shows a premium line
-      if (p && instrumentOf(row).kind !== 'EQUITY') lines.push(kv('Premium now', `${p.text}${p.basis ? ` (${p.basis})` : ''}${num(p.limit) ? ` · chase limit ${p.limit}%` : ' · chase limit not in this payload'}`, p.chase ? 'act' : ''));
+      if (p && instrumentOf(row).kind !== 'EQUITY') {
+        lines.push(kv('Premium now', `${p.text}${p.basis ? ` (${p.basis})` : ''}${num(p.limit) ? ` · chase limit ${p.limit}%` : ' · chase limit not in this payload'}`, p.chase ? 'act' : ''));
+        if (hl.length < 4) hl.push(kv('Premium', num(p.vsEntry) ? `${p.vsEntry > 0 ? '+' : p.vsEntry < 0 ? '−' : ''}${Math.abs(p.vsEntry).toFixed(1)} % vs entry${num(p.limit) ? ` (chase ${p.limit} %)` : ''}${p.chase ? ' · CHASE' : ''}` : p.text, p.chase ? 'act' : ''));
+      }
       steps.push({n: 3, id: 'evidence', title: 'Evidence', state: row.chip.text === 'BLOCKED' ? 'now' : ['HELD', 'UNAVAILABLE', 'GATE BLOCK'].includes(row.chip.text) ? 'warn' : 'done',
-        chip: {text: row.chip.text === 'DECIDE' ? 'RULE-MATCH UNPROVEN' : row.chip.text, tone: row.chip.tone === 'dec' ? 'info' : row.chip.tone}, lines, notes: [], actions: []});
-    } else if (kind === 'position' && row.src.idea) steps.push({n: 3, id: 'evidence', title: 'Evidence', state: 'done', chip: {text: 'AS AT APPROVAL', tone: 'info'}, lines: [], notes: ['The checks ran when you approved the idea; see the idea in Review → Session outcomes.'], actions: []});
-    else if (kind === 'position') steps.push(NA(3, 'evidence', 'Evidence', 'No gate ran: you took this trade yourself.'));
-    else if (kind === 'pick' || kind === 'observed' || kind === 'approaching') steps.push(NA(3, 'evidence', 'Evidence', 'Selection rule UNPROVEN; no gate runs on watch rows.'));
+        chip: {text: row.chip.text === 'DECIDE' ? 'RULE-MATCH UNPROVEN' : row.chip.text, tone: row.chip.tone === 'dec' ? 'info' : row.chip.tone}, lines, notes: [], actions: [], headline: hl.slice(0, 4)});
+    } else if (kind === 'position' && row.src.idea) steps.push({n: 3, id: 'evidence', title: 'Evidence', state: 'done', chip: {text: 'AS AT APPROVAL', tone: 'info'}, lines: [], notes: ['The checks ran when you approved the idea; see the idea in Review → Session outcomes.'], actions: [],
+      headline: [], chipText: 'Evidence · as at approval'});
+    else if (kind === 'position') steps.push(NA(3, 'evidence', 'Evidence', 'No gate ran: you took this trade yourself.', 'no gate (your own trade)'));
+    else if (kind === 'pick' || kind === 'observed' || kind === 'approaching') steps.push(NA(3, 'evidence', 'Evidence', 'Selection rule UNPROVEN; no gate runs on watch rows.', 'UNPROVEN, no gate'));
     else steps.push(NA(3, 'evidence', 'Evidence', 'Not applicable to this row.'));
     // 4 Risk and size
     if (kind === 'idea' || kind === 'waiting') {
@@ -1100,7 +1122,12 @@
           ...cardFactLines(row.src),
           kv('Capital', `1 lot ${money(sz.notional)} · ${sz.capText}`)],
         notes: [`Source: ${sz.source}; daily budget GET /api/orchestrator/risk-day. Information only: personal limits are advisory (D-006); nothing is enforced or ordered. The stop is never tightened to fit.`,
-          ...(sz.notes || []), ...disc], actions: []});
+          ...(sz.notes || []), ...disc], actions: [],
+        headline: [
+          kv('1 lot loses', num(sz.lossPerLot) ? `${money(sz.lossPerLot)}${num(sz.lossR) ? ` = ${sz.lossR.toFixed(2)} R` : ''} all-in` : num(sz.lossAtStop) ? `${money(sz.lossAtStop)} to stop · charges UNAVAILABLE` : 'UNAVAILABLE', num(sz.lossPerLot) ? '' : 'act'),
+          kv('Lots that fit', sz.fit === 'DOES_NOT_FIT' ? '0 (less than one lot)' : num(sz.fits) ? `${sz.fits}${sz.binding ? ` · ${sz.binding}` : ''}` : `UNAVAILABLE${sz.atMost ? ` · at most ${sz.atMost.lots}` : ''}`, num(sz.fits) && sz.fit !== 'DOES_NOT_FIT' ? '' : 'act'),
+          kv('Day budget', num(rd.usedPct) ? `${rd.usedPct} % used` : rd.ok ? 'used · % UNAVAILABLE' : 'UNAVAILABLE', rd.ok ? (num(rd.usedPct) && rd.usedPct >= 100 ? 'crit' : '') : 'act'),
+          kv('Worst case', num(sz.worstCase) ? `${money(sz.worstCase)}/lot (${it.c ? 'premium' : 'price'} to 0)` : 'UNAVAILABLE', num(sz.worstCase) ? '' : 'act')]});
     } else if (kind === 'position') {
       // T-400 review M1: risk at the current stop is measured from the AVERAGE ENTRY (with charges, from /risk-day when it
       // has this leg), never from the LTP; a missing stop is UNKNOWN, never zero.
@@ -1114,7 +1141,11 @@
       const tradeRNow = num(r.r_multiple_now) ? r.r_multiple_now : null;   // the Tracker's risk_now.r_multiple_now: one trade R everywhere (9 Oct)
       steps.push({n: 4, id: 'risk', title: 'Risk and size', state: num(stop) ? 'done' : 'warn', chip: {text: num(stop) ? 'AT CURRENT STOP' : 'UNKNOWN', tone: num(stop) ? 'info' : 'act'},
         lines: [kv('P&L at current stop', atStop, num(stop) ? '' : 'act'), kv('Trade R now', num(tradeRNow) ? `${rText(tradeRNow).replace(' R', '')} (LTP ${price(r.ltp)})` : 'R unknown (no stop at entry)')],
-        notes: [heldSizing(r, budget) || 'Entry sizing: not in this record (1R or the stop unknown).', ...disciplineFacts(row, src, now)], actions: []});
+        notes: [heldSizing(r, budget) || 'Entry sizing: not in this record (1R or the stop unknown).', ...disciplineFacts(row, src, now)], actions: [],
+        headline: [
+          kv('At current stop', leg && num(leg.pnl_at_stop) ? `${signedMoney(leg.pnl_at_stop)}${oneR ? ` = ${rText(leg.pnl_at_stop / oneR)}` : ''} (with charges)` : num(gross) ? `${signedMoney(gross)}${oneR ? ` = ${rText(gross / oneR)}` : ''} (gross)` : 'UNKNOWN: no stop set', num(stop) ? '' : 'act'),
+          kv('Trade R now', num(tradeRNow) ? rText(tradeRNow) : 'UNKNOWN (no stop at entry)', num(tradeRNow) ? (tradeRNow > 0 ? 'up' : tradeRNow < 0 ? 'down' : '') : 'act'),
+          kv('Stop', num(stop) ? `${price(stop)}${r.stop_trailed ? ' (trailed)' : ''}` : 'NO STOP', num(stop) ? 'crit' : 'act')]});
     } else steps.push(NA(4, 'risk', 'Risk and size', 'Not applicable to this row.'));
     // 5 Decision
     if (kind === 'idea') {
@@ -1123,13 +1154,20 @@
       if (!readOnly && row.approval.mode === 'override') acts.push({id: 'override', label: 'Approve anyway (write a reason)', title: 'Recorded only; nothing is ordered. The server checks the reason.', item: row.src, minChars: src.limits?.idea_gate?.min_override_chars ?? 1});
       if (!readOnly && row.approval.mode !== 'none') acts.push({id: 'reject', label: 'Reject', item: row.src});
       steps.push({n: 5, id: 'decision', title: 'Decision', state: row.approval.mode !== 'none' ? 'dec' : 'done', chip: {text: row.approval.mode !== 'none' ? 'YOUR DECISION' : 'NOT APPROVABLE', tone: row.approval.mode !== 'none' ? 'dec' : 'mute'},
-        lines: [], notes: [row.approval.reason, readOnly && row.approval.mode !== 'none' ? 'Read-only here: approve or reject on the desk PC (remote writes are refused).' : '', 'Approve records your decision only; nothing is ordered.'].filter(Boolean), actions: acts});
+        lines: [], notes: [row.approval.reason, readOnly && row.approval.mode !== 'none' ? 'Read-only here: approve or reject on the desk PC (remote writes are refused).' : '', 'Approve records your decision only; nothing is ordered.'].filter(Boolean), actions: acts,
+        headline: row.approval.mode !== 'none'
+          ? [kv('Status', readOnly ? 'YOUR DECISION · on the desk PC' : 'YOUR DECISION', 'dec'),
+            ...(row.approval.mode === 'override' ? [kv('Needs', `a written reason (≥ ${src.limits?.idea_gate?.min_override_chars ?? '?'} characters)`, 'act')] : []),
+            ...(row.approval.short ? [kv('Note', row.approval.short, 'act')] : []), kv('Records', 'your decision only · nothing is ordered')]
+          : [kv('Status', row.chip.text, row.chip.tone === 'crit' ? 'crit' : row.chip.tone === 'act' ? 'act' : ''), kv('Why', row.approval.short || row.approval.reason)]});
     } else if (kind === 'waiting' || (kind === 'position' && row.src.link)) {
       const at = kind === 'waiting' ? row.src.approved_at : row.src.link?.entered_at;
-      steps.push({n: 5, id: 'decision', title: 'Decision', state: 'done', chip: {text: 'APPROVED', tone: 'info'}, lines: [], notes: [`Approved by you${at ? ` (${stamp(at)})` : ''} · recorded only.`], actions: []});
-    } else if (kind === 'decided') steps.push({n: 5, id: 'decision', title: 'Decision', state: 'done', chip: {text: words(row.src.status), tone: 'mute'}, lines: [], notes: [decisionNote(row.src)], actions: []});
-    else if (watchKind) steps.push(NA(5, 'decision', 'Decision', 'No Approve / Reject: information only, observe-only.'));
-    else steps.push(NA(5, 'decision', 'Decision', 'Nothing to approve.'));
+      steps.push({n: 5, id: 'decision', title: 'Decision', state: 'done', chip: {text: 'APPROVED', tone: 'info'}, lines: [], notes: [`Approved by you${at ? ` (${stamp(at)})` : ''} · recorded only.`], actions: [],
+        headline: [kv(kind === 'waiting' ? 'Approved' : 'Approved · entered', at ? hhmm(at) : 'time UNKNOWN'), kv('Records', 'your decision only · nothing is ordered')]});
+    } else if (kind === 'decided') steps.push({n: 5, id: 'decision', title: 'Decision', state: 'done', chip: {text: words(row.src.status), tone: 'mute'}, lines: [], notes: [decisionNote(row.src)], actions: [],
+      headline: [kv('Status', `${words(row.src.status)}${row.src.decided_at ? ` ${hhmm(row.src.decided_at)}` : ''}`), ...(row.src.decision_note ? [kv('Reason', decisionNote(row.src).replace(/^[a-z ]+:\s*/, ''))] : [])]});
+    else if (watchKind) steps.push(NA(5, 'decision', 'Decision', 'No Approve / Reject: information only, observe-only.', 'information only'));
+    else steps.push(NA(5, 'decision', 'Decision', 'Nothing to approve.', 'nothing to approve'));
     // 6 My trade
     if (kind === 'position') {
       const r = row.src, t = r.targets || [], stop = r.current_stop ?? r.stop;
@@ -1146,25 +1184,55 @@
         notes: [row.marketClosed ? `Market closed · last price ${price(r.ltp)} at the close; alerts resume at the next open.` : '', stale ? `Prices ${num(r.quote_age_seconds) ? Math.round(r.quote_age_seconds) : '?'} s old (limit ${src.monitor?.config?.quote_stale_seconds ?? '?'} s): stop/target alerts paused (the Tracker raises no price alert from a stale quote).` : '',
           Array.isArray(r.early_exit?.active) && r.early_exit.active.length ? `Early-exit warning: ${r.early_exit.active[0].reason}. Review the position; this is not a stop.` : '',
           r.link ? `Linked to MIA idea ${r.idea?.name || r.link.idea_id}.` : ''].filter(Boolean),
-        actions: [], bar: {stop, entry: r.avg_price, ltp: r.ltp, t1: t[0]}});
+        actions: [], bar: {stop, entry: r.avg_price, ltp: r.ltp, t1: t[0]},
+        headline: [kv('Fills', `${r.side || ''} ${r.quantity ?? '—'}${num(r.lots) ? ` (${r.lots} lot)` : ''} @ ${price(r.avg_price)}`.trim()),
+          kv('LTP', `${price(r.ltp)}${row.marketClosed ? ' · market closed' : stale ? ` · STALE as of ${asOfText}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)} old` : ' · age UNKNOWN'}`, stale ? 'stale' : ''),
+          kv('Stop', num(stop) ? `${price(stop)}${r.stop_trailed ? ' (trailed)' : ''}` : 'NO STOP', num(stop) ? 'crit' : 'act'),
+          exits.length ? kv('Exit rule', `${words(exits[0].latest.event_type)} ${hhmm(exits[0].latest.event_at)}`, 'act') : kv('Targets', t.map(price).join(' / ') || 'none set', t.length ? 'up' : 'act')]});
     } else if (kind === 'waiting') {
       const acts = readOnly ? [] : [{id: 'took', label: 'I took this', link: row.src.link_id}, {id: 'skip', label: 'Skip', link: row.src.link_id}];
       steps.push({n: 6, id: 'trade', title: 'My trade', state: 'dec', chip: {text: 'NOT ENTERED', tone: 'info'}, lines: [kv('Lapses', F.leftText(row.src.lapse_at))],
-        notes: ['Buy in Kite (you place the order); an exact-symbol buy links automatically, otherwise use "I took this". Bookkeeping only.'], actions: acts});
-    } else if (kind === 'closed') steps.push({n: 6, id: 'trade', title: 'My trade', state: 'done', chip: {text: 'CLOSED', tone: 'mute'}, lines: [kv('Fills', `${price(row.src.avg_price)} → ${price(row.src.exit_price)}`), kv('P&L', `${signedMoney(row.src.pnl)} (gross)`)], notes: [], actions: []});
-    else steps.push(NA(6, 'trade', 'My trade', kind === 'idea' ? 'Not entered.' : 'No trade of yours on this row.'));
+        notes: ['Buy in Kite (you place the order); an exact-symbol buy links automatically, otherwise use "I took this". Bookkeeping only.'], actions: acts,
+        headline: [kv('Status', 'NOT ENTERED'), kv('Lapses', F.leftText(row.src.lapse_at), 'act')]});
+    } else if (kind === 'closed') steps.push({n: 6, id: 'trade', title: 'My trade', state: 'done', chip: {text: 'CLOSED', tone: 'mute'}, lines: [kv('Fills', `${price(row.src.avg_price)} → ${price(row.src.exit_price)}`), kv('P&L', `${signedMoney(row.src.pnl)} (gross)`)], notes: [], actions: [],
+      headline: [kv('Closed', hhmm(row.src.closed_at)), kv('Exit', `${price(row.src.avg_price)} → ${price(row.src.exit_price)}`)]});
+    else steps.push(NA(6, 'trade', 'My trade', kind === 'idea' ? 'Not entered.' : 'No trade of yours on this row.', kind === 'idea' ? 'not entered' : 'none'));
     // 7 Outcome
     const oc = row.ideaId && src.outcomes ? (src.outcomes.items || []).find(x => x.idea_id === row.ideaId) : null;
-    if (oc) steps.push({n: 7, id: 'outcome', title: 'Outcome', state: 'done', chip: {text: words(oc.outcome || oc.status || 'RECORDED'), tone: 'info'}, lines: Object.entries(oc).filter(([k, v]) => ['outcome', 'r_multiple', 'net_rupees_1_lot', 'reason'].includes(k) && v != null).map(([k, v]) => kv(words(k), String(v))), notes: ['From your own rules and fills, not advice.'], actions: []});
-    else if (kind === 'position') steps.push({n: 7, id: 'outcome', title: 'Outcome', state: 'open', chip: {text: 'OPEN', tone: 'mute'}, lines: [], notes: ['Written after the trade closes.'], actions: []});
+    if (oc) steps.push({n: 7, id: 'outcome', title: 'Outcome', state: 'done', chip: {text: words(oc.outcome || oc.status || 'RECORDED'), tone: 'info'}, lines: Object.entries(oc).filter(([k, v]) => ['outcome', 'r_multiple', 'net_rupees_1_lot', 'reason'].includes(k) && v != null).map(([k, v]) => kv(words(k), String(v))), notes: ['From your own rules and fills, not advice.'], actions: [],
+      headline: Object.entries(oc).filter(([k, v]) => ['outcome', 'r_multiple', 'net_rupees_1_lot', 'reason'].includes(k) && v != null).slice(0, 4).map(([k, v]) => kv({outcome: 'Outcome', r_multiple: 'Trade R', net_rupees_1_lot: 'Net, 1 lot', reason: 'Reason'}[k], k === 'net_rupees_1_lot' && num(v) ? `${signedMoney(v)} (after costs)` : k === 'r_multiple' && num(v) ? rText(v) : words(String(v))))});
+    else if (kind === 'position') steps.push({n: 7, id: 'outcome', title: 'Outcome', state: 'open', chip: {text: 'OPEN', tone: 'mute'}, lines: [], notes: ['Written after the trade closes.'], actions: [],
+      headline: [], chipText: 'Outcome · open (written after it closes)'});
     else if (kind === 'closed') {
       const rv = closedReview(row, src, {now});
-      steps.push({n: 7, id: 'outcome', title: 'Outcome and what to learn', state: rv.broken.length ? 'warn' : 'done', chip: rv.badge, lines: rv.lines, notes: [rv.note], actions: []});
+      steps.push({n: 7, id: 'outcome', title: 'Outcome and what to learn', state: rv.broken.length ? 'warn' : 'done', chip: rv.badge, lines: rv.lines, notes: [rv.note], actions: [],
+        headline: [kv('Review', rv.badge.text, rv.broken.length ? 'act' : '')]});
     }
-    else if (kind === 'pick' || kind === 'observed') steps.push({n: 7, id: 'outcome', title: 'Outcome', state: 'open', chip: {text: words(row.src.outcome || row.src.state || row.src.status || 'RUNNING'), tone: 'mute'}, lines: [], notes: ['Folded into the evening session outcomes.'], actions: []});
-    else steps.push(NA(7, 'outcome', 'Outcome', 'Written at the close (Review → Session outcomes).'));
+    else if (kind === 'pick' || kind === 'observed') steps.push({n: 7, id: 'outcome', title: 'Outcome', state: 'open', chip: {text: words(row.src.outcome || row.src.state || row.src.status || 'RUNNING'), tone: 'mute'}, lines: [], notes: ['Folded into the evening session outcomes.'], actions: [],
+      headline: [], chipText: `Outcome · ${words(row.src.outcome || row.src.state || row.src.status || 'running').toLowerCase()}`});
+    else steps.push(NA(7, 'outcome', 'Outcome', 'Written at the close (Review → Session outcomes).', 'written at the close'));
     if ((kind === 'idea' || kind === 'decided') && LIFECYCLE_UPDATE.test(String(row.src?.payload?.event_type || ''))) lifecycleSteps(steps, row, src);
-    return steps;
+    return steps.map(boxFacts);
+  }
+  // T-611.1 (case file as boxes): every step carries `headline` = at most 4 {k, v, tone} picked from what the step already
+  // shows (no new number is computed), and `chipText` for a step shown as a chip (N/A, or nothing to show yet). A missing
+  // value reads UNKNOWN, never 0 or blank. The full lines and notes stay for the expanded box.
+  const HEADLINE_MAX = 4;
+  function boxFacts(st) {
+    const hl = (Array.isArray(st.headline) ? st.headline : []).filter(h => h && h.k).slice(0, HEADLINE_MAX)
+      .map(h => ({k: String(h.k), v: h.v == null || String(h.v).trim() === '' || String(h.v) === '—' ? 'UNKNOWN' : String(h.v), tone: h.tone || (h.v == null || String(h.v).trim() === '' ? 'act' : '')}));
+    const chipOnly = Boolean(st.na) || (!hl.length && !(st.actions || []).length);
+    return {...st, headline: hl, chipOnly, chipText: st.chipText || `${st.title} · ${st.na ? 'N/A' : String(st.chip?.text || '').toLowerCase()}`};
+  }
+  // Box 2 headline of an idea / waiting / linked row: entry condition with its unit, stop with the one-lot loss and R, the
+  // targets and the horizon. Labels never dropped (premium vs price).
+  function ideaHeadline({entry, stop, targets, facts, unit, side, horizon}) {
+    const sl = (facts || []).find(f => f.label === 'SL') || {};
+    const tg = (targets || []).filter(num).slice(0, 3);
+    return [kv('Entry', num(entry) ? `${unit} ${side === 'SELL' ? 'below' : 'above'} ${price(entry)}` : 'UNKNOWN', num(entry) ? '' : 'act'),
+      kv('Stop', num(stop) ? `${price(stop)}${num(sl.perLot) ? ` · ${signedMoney(sl.perLot)}/lot` : ''}${num(sl.r) ? ` (${rText(sl.r)})` : ''}` : 'UNKNOWN', num(stop) ? 'crit' : 'act'),
+      kv('Targets', tg.length ? tg.map((t, i) => `T${i + 1} ${price(t)}`).join(' · ') : 'UNKNOWN', tg.length ? 'up' : 'act'),
+      kv('Horizon', horizon || 'UNKNOWN')];
   }
   // ── 8 Oct 2026 (live, PETRONET CONVERTED): a lifecycle update of an earlier idea is not a new entry ───────────────────
   const LIFECYCLE_UPDATE = /^(CONVERTED|TARGET(_\d+)?_HIT|STOP_TRAILED|STOP_HIT|TRAILING_STOP_HIT|IDEA_WITHDRAWN|IDEA_CANCELLED)$/;
@@ -1214,12 +1282,12 @@
     lines.push(kv('Horizon', horizonOf(item, idea, c)));
     const original = idea ? {id: 'open-idea', label: 'Open the original idea', ideaId: idea.idea_id} : null;
     const at = s => steps.findIndex(x => x.n === s);
-    steps[at(2)] = {n: 2, id: 'idea', title: 'Idea update', state: 'done', chip: {text: words(type).toUpperCase(), tone: 'info'}, lines,
+    steps[at(2)] = {n: 2, id: 'idea', title: 'Idea update', state: 'done', chip: {text: words(type).toUpperCase(), tone: 'info'}, lines, headline: lines.slice(0, 4),
       notes: [`Update to an earlier ${c ? 'option' : 'stock'} idea${ideaId ? ` (${ideaId})` : ''}: not a new entry. Levels above are what changed; MarketMind places no orders.`],
       actions: original ? [original] : [], message: messageOf(item, idea)};
     const why = `Update to an earlier idea: evidence and size are on the original idea${idea ? '' : ideaId ? ' (not in today\'s ideas list)' : ''}.`;
-    steps[at(3)] = {...NA(3, 'evidence', 'Evidence', why), actions: original ? [original] : []};
-    steps[at(4)] = {...NA(4, 'risk', 'Risk and size', why), actions: []};
+    steps[at(3)] = {...NA(3, 'evidence', 'Evidence', why, 'on the original idea'), actions: original ? [original] : []};
+    steps[at(4)] = {...NA(4, 'risk', 'Risk and size', why, 'on the original idea'), actions: []};
   }
   function watchLines(row) {
     const s = row.src;
