@@ -146,7 +146,7 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
 
   return (
     <main className={s.root} data-layout="market-insight-v2">
-      <PageHeader title="Market insight" meta={`Context first, then questions (v2 preview) · ${PROVIDER_NOTE}`}
+      <PageHeader title="Market insight" meta={`Context first, then questions · ${PROVIDER_NOTE}`}
         purpose={`What the market is doing near the money, then one question at a time. Open interest (OI) is reported by Kite in units and shown in lots too; every PCR names its strike window. ${DECISION_SUPPORT}`} />
       <div className={s.strip} data-tour="strip">
         <InsightHeader pair={pair} onPair={actions.setPair} session={sess} provider={data.provider?.data} dataSource={source}
@@ -155,8 +155,8 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
         <Term id="kite" onOpen={actions.openTerm}>Kite-derived: not independent confirmation</Term>
         <span className={s.grow} />
         {demoView.label ? <Pill tone="demo">{demoView.label}</Pill> : null}
-        <button type="button" className={s.btn} aria-pressed={ui.learn} onClick={actions.toggleLearn}>Learn {ui.learn ? 'ON' : 'OFF'}</button>
-        <button type="button" className={s.btn} onClick={actions.startTour}>Tour</button>
+        <button type="button" className={`${s.btn} ${s.controlLearn}`} aria-pressed={ui.learn} onClick={actions.toggleLearn}>Learn {ui.learn ? 'ON' : 'OFF'}</button>
+        <button type="button" className={`${s.btn} ${s.controlTour}`} onClick={actions.startTour}>Tour</button>
       </div>
       <TourBanner step={ui.tour} onNext={actions.tourNext} onSkip={actions.tourSkip} />
       {cfg === null && data.config && !data.config.loading ? <div className={s.banner} data-tone="warn"><strong>STALE LIMIT NOT LOADED</strong><span>{data.config.error || 'The config route answered nothing'}: ages are shown, nothing is called LIVE.</span></div> : null}

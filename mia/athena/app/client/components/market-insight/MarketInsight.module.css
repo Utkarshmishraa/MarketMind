@@ -13,6 +13,8 @@
   padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .headerGroup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .notice { font-size: 13px; color: var(--muted); padding: 6px 10px; border: 1px dashed var(--border-strong); border-radius: 8px; }
+.noticeCompact { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px; border: 0; }
+.noticeLink { border: 0; background: transparent; color: var(--accent, #75b7f0); padding: 0; font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 
 .btnGroup { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 2px; border-radius: 8px; background: var(--surface-soft); }
 .btn { border: 1px solid var(--chip-border); background: var(--chip-bg); color: var(--text); border-radius: 6px;

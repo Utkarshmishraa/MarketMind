@@ -7,8 +7,8 @@ import { parseDeepLink } from './v2/model';
 
 // T-392: the v2 layout ("context first, then questions") sits behind a switch until the user accepts it on the live
 // machine. ?mi=v2 / ?mi=v1 choose for this visit; the toggle button remembers the choice in this browser
-// (localStorage, wrapped: a private window or blocked storage just falls back to the current page). Default: the
-// current native page (T-387). The stored value is a layout name only, nothing sensitive.
+// (localStorage, wrapped: a private window or blocked storage falls back to v2). Default: v2 since D-30 (9 Oct).
+// The stored value is a layout name only, nothing sensitive.
 
 export const LAYOUT_KEY = 'marketmind.market-insight.layout';
 
@@ -43,12 +43,12 @@ export function chooseLayout(query, stored) {
 
 export function LayoutToggle({ layout, onChange }) {
   return (
-    <div className={s.notice} role="region" aria-label="Page layout">
+    <div className={`${s.notice} ${layout === 'v2' ? s.noticeCompact : ''}`} role="region" aria-label="Page layout">
       {layout === 'v2'
-        ? <>New layout (context first, then questions), the default since 9 Oct. </>
+        ? <>v2 · </>
         : <>A new layout of this page is in preview: context first, then five questions, charts on request. </>}
-      <button type="button" className={s.btn} onClick={() => onChange(layout === 'v2' ? 'v1' : 'v2')}>
-        {layout === 'v2' ? 'Back to the old page' : 'Use the new layout (v2)'}
+      <button type="button" className={layout === 'v2' ? s.noticeLink : s.btn} onClick={() => onChange(layout === 'v2' ? 'v1' : 'v2')}>
+        {layout === 'v2' ? 'Back to old page' : 'Use the new layout (v2)'}
       </button>
     </div>
   );
@@ -74,7 +74,7 @@ export default function MarketInsightSwitch({ searchParams = {} }) {
   return (
     <div data-market-insight-layout={layout}>
       <LayoutToggle layout={layout} onChange={change} />
-      <div style={{ height: 10 }} aria-hidden="true" />
+      {layout === 'v1' ? <div style={{ height: 10 }} aria-hidden="true" /> : null}
       {layout === 'v2' ? <MarketInsightV2 initial={parseDeepLink(searchParams)} /> : <MarketInsight />}
     </div>
   );

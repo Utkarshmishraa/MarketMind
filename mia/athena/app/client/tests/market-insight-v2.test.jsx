@@ -8,7 +8,7 @@ import { MarketInsightV2View, drawerBody } from '../components/market-insight/v2
 import { ChartDrawer } from '../components/market-insight/v2/parts.jsx';
 import {
   CHART_ENDPOINTS, DRAWERS, QUESTION_IDS, expiryInfo, liquidity, parseDeepLink, pickerContracts, previousTradingDay, requestPlan,
-  toLots, tradingSessions, wallsSummary, buildupCounts, countsShort, fmtAge,
+  toLots, tradingSessions, wallsSummary, buildupCounts, countsShort, fmtAge, ageText,
 } from '../components/market-insight/v2/model.js';
 import { GLOSSARY, TEACH, TOUR } from '../components/market-insight/v2/teach.js';
 import { buildContextConfig, parseMarketContext, parseOptionQuality, parseSchedule } from '../components/market-insight/lib/context-config.js';
@@ -16,6 +16,7 @@ import { GET as configGET } from '../app/api/market-insight/context/route.js';
 import { configDir } from '../components/market-insight/lib/context-dir.js';
 import { DataStateBar, StaleAfterContext } from '../components/market-insight/ui.jsx';
 import { insightRelayPath } from '../components/market-insight/lib/relay-paths.js';
+import { formatOiLakh } from '../components/market-insight/v2/oi-format.js';
 import { FIXTURE_RENDERERS, V2_DATA } from './market-insight-v2-fixtures.jsx';
 import * as F from './market-insight-fixtures.js';
 
@@ -64,8 +65,10 @@ describe('layout switch (?mi=v1/v2 or a remembered toggle; v2 is the default sin
   it('?mi=v2 renders the v2 layout, ?mi=v1 the old page, no query waits for the stored choice', () => {
     const v2 = renderToStaticMarkup(<MarketInsightSwitch searchParams={{ mi: 'v2' }} />);
     expect(v2).toContain('data-layout="market-insight-v2"');
-    expect(text(v2)).toContain('the default since 9 Oct');
-    expect(text(v2)).toContain('Back to the old page');
+    expect(text(v2)).toContain('v2 · Back to old page');
+    expect(text(v2)).not.toContain('New layout (context first, then questions)');
+    expect(readFileSync(path.resolve(HERE, '../components/market-insight/v2/MarketInsightV2.module.css'), 'utf8'))
+      .toMatch(/@media \(min-width: 1200px\) and \(max-width: 1440px\)[\s\S]*?\.strip\s*\{\s*flex-wrap:\s*nowrap;\s*\}[\s\S]*?\.controlLearn, \.controlTour\s*\{\s*display:\s*none;/);
     const v1 = text(renderToStaticMarkup(<MarketInsightSwitch searchParams={{ mi: 'v1' }} />));
     expect(v1).toContain('Live ATM ± 2 signals & matrix');                      // the twelve-tab page
     expect(v1).toContain('Use the new layout (v2)');
@@ -79,6 +82,25 @@ describe('layout switch (?mi=v1/v2 or a remembered toggle; v2 is the default sin
     expect(picks.filter(c => !c.linked).map(c => `${c.strike}${c.type}`)).toEqual(['24900CE', '24950CE', '25000CE', '25050CE', '25100CE', '24900PE', '24950PE', '25000PE', '25050PE', '25100PE']);
     expect(picks.at(-1)).toMatchObject({ strike: 24800, type: 'PE', linked: true });
     expect(T({ q: 'q3', strike: { strike: 24800, type: 'PE' } })).toContain('24800 PE · deep link');
+  });
+});
+
+describe('T-534 audit readability fixes', () => {
+  it('formats every OI magnitude in lakh units, including values above one crore', () => {
+    expect(formatOiLakh(17_500_000)).toBe('175.00');
+    expect(formatOiLakh(6_630_000)).toBe('66.30');
+    expect(formatOiLakh(-17_500_000, { sign: true })).toBe('-175.00');
+    expect(formatOiLakh(17_500_000, { sign: true })).toBe('+175.00');
+    expect(formatOiLakh(null)).toBe('—');
+    const table = readFileSync(path.resolve(HERE, '../components/market-insight/v2/Questions.jsx'), 'utf8');
+    expect(table).toContain('CE ΔOI (L)');
+    expect(table).toContain('PE ΔOI (L)');
+    expect(table).toMatch(/formatOiLakh\(r\.ce_oi\)/);
+    expect(table).toMatch(/formatOiLakh\(r\.pe_oi\)/);
+  });
+
+  it('explains that a LIVE source omitted its time stamp', () => {
+    expect(ageText({ kind: 'LIVE', age: null })).toBe('time not reported by source');
   });
 });
 

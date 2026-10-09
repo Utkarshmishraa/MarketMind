@@ -130,6 +130,10 @@
 .footer { font-size: 13px; color: var(--dim); border-top: 1px solid var(--line); padding-top: 8px; }
 
 @media (max-width: 1365px) { .band { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1200px) and (max-width: 1440px) {
+  .strip { flex-wrap: nowrap; }
+  .controlLearn, .controlTour { display: none; }
+}
 @media (max-width: 779px) {
   .band { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .main { grid-template-columns: minmax(0, 1fr); }

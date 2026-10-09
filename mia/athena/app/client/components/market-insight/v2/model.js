@@ -140,11 +140,11 @@ export function cardState(q, { session, now, staleAfter }) {
   return dataState({ data: q?.data, error: q?.error, loading: q?.loading, session, now, staleAfter: staleAfter ?? null });
 }
 
-/** The age beside a state pill: "30 s", or "no data stamp" for a live payload without one; '' otherwise. */
+/** The age beside a state pill: "30 s", or a clear source-time note for an unstamped live payload. */
 export function ageText(st) {
   if (!st) return '';
   if (isNum(st.age)) return fmtAge(st.age);
-  return st.kind === 'LIVE' ? 'no data stamp' : '';
+  return st.kind === 'LIVE' ? 'time not reported by source' : '';
 }
 
 /** 42 -> "42 s", 600 -> "10 min", 30734 -> "8 h 32 min". */

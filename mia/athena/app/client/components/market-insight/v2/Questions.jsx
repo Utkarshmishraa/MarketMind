@@ -16,6 +16,7 @@ import { SignalBlock } from '../SignalRadarTab';
 import { visibleStrikes } from '../OiAnalyticsTab';
 import { BuildupPill } from '../ui';
 import { DASH, enumLabel, fixed, isNum, lakhs, price, rupees, signed, strike as fmtStrike } from '../lib/format';
+import { formatOiLakh } from './oi-format';
 import { AGREEMENT_NOTE, RULE_MATCH, SCORE_NOTE } from '../lib/labels';
 
 // T-392.3 / T-392.4: five questions plus Reference. Each opens with a factual answer card, then the detail panels taken
@@ -61,16 +62,16 @@ export function Q1View({ ctx }) {
         {oi.oi_change_status && oi.oi_change_status !== 'READY' ? <Pill tone="act">OI change: {oi.oi_change_status}</Pill> : null}
         <div className={s.tblWrap}>
           <table className={s.tbl}>
-            <thead><tr><th className={s.n}>CE ΔOI</th><th className={s.n}>CE OI (lots)</th><th className={s.n}>CE OI (L)</th><th className={s.k}>Strike</th>
-              <th className={s.n}>PE OI (L)</th><th className={s.n}>PE OI (lots)</th><th className={s.n}>PE ΔOI</th></tr></thead>
+            <thead><tr><th className={s.n}>CE ΔOI (L)</th><th className={s.n}>CE OI (lots)</th><th className={s.n}>CE OI (L)</th><th className={s.k}>Strike</th>
+              <th className={s.n}>PE OI (L)</th><th className={s.n}>PE OI (lots)</th><th className={s.n}>PE ΔOI (L)</th></tr></thead>
             <tbody>
               {rows.length ? rows.map(r => (
                 <tr key={r.strike} data-atm={r.is_atm ? 'true' : 'false'}>
-                  <td className={s.n}>{lakhs(r.ce_oi_chg, { sign: true })}</td><td className={s.n}>{toLots(r.ce_oi, lotSize)?.toLocaleString('en-IN') ?? 'n/a'}</td>
-                  <td className={`${s.n} ${s.shadeCe}`} style={w(r.ce_oi)}>{lakhs(r.ce_oi)}</td>
+                  <td className={s.n}>{formatOiLakh(r.ce_oi_chg, { sign: true })}</td><td className={s.n}>{toLots(r.ce_oi, lotSize)?.toLocaleString('en-IN') ?? 'n/a'}</td>
+                  <td className={`${s.n} ${s.shadeCe}`} style={w(r.ce_oi)}>{formatOiLakh(r.ce_oi)}</td>
                   <td className={s.k}>{fmtStrike(r.strike)}{r.is_atm ? ' ATM' : ''}{r.is_max_pain ? ' · max pain' : ''}</td>
-                  <td className={`${s.n} ${s.shadePe}`} style={w(r.pe_oi)}>{lakhs(r.pe_oi)}</td><td className={s.n}>{toLots(r.pe_oi, lotSize)?.toLocaleString('en-IN') ?? 'n/a'}</td>
-                  <td className={s.n}>{lakhs(r.pe_oi_chg, { sign: true })}</td>
+                  <td className={`${s.n} ${s.shadePe}`} style={w(r.pe_oi)}>{formatOiLakh(r.pe_oi)}</td><td className={s.n}>{toLots(r.pe_oi, lotSize)?.toLocaleString('en-IN') ?? 'n/a'}</td>
+                  <td className={s.n}>{formatOiLakh(r.pe_oi_chg, { sign: true })}</td>
                 </tr>
               )) : <tr><td colSpan={7} className={s.mu}>No strike OI in the OI payload yet.</td></tr>}
             </tbody>
