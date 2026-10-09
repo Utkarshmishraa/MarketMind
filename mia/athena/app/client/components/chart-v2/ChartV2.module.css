@@ -37,7 +37,7 @@
 .btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: 6px; padding: 5px 11px; cursor: pointer; font-size: 14px; min-height: 32px; }
 .btn:hover { background: var(--s3); }
 
-.grid { display: grid; grid-template-columns: 240px minmax(0, 1fr) 280px; gap: 10px; align-items: start; }
+.grid { display: grid; grid-template-columns: minmax(250px, 23%) minmax(0, 1fr) minmax(280px, 23%); gap: 10px; align-items: start; }   /* T-610: side panels 23% each (were 240 / 280 px) */
 .rail, .context { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .rail { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
 .railHead { margin: 0 0 4px; font-size: 12px; letter-spacing: .07em; color: var(--dim); text-transform: uppercase; font-weight: 600; display: flex; gap: 6px; align-items: center; }
@@ -49,22 +49,25 @@
 .railLabel { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
 .stockForm { display: flex; flex-direction: column; gap: 4px; }
 
-.main { min-width: 0; display: flex; flex-direction: column; gap: 8px; background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
-.toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
-.symbol { margin: 0; font-size: 17px; font-weight: 700; flex: 1 1 100%; overflow-wrap: anywhere; }
-.segWrap { display: flex; flex-direction: column; gap: 2px; }
+.main { min-width: 0; display: flex; flex-direction: column; gap: 8px; background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.symbol { margin: 0; font-size: 17px; font-weight: 700; flex: 0 1 auto; overflow-wrap: anywhere; }
+.segWrap { display: flex; align-items: center; gap: 6px; }   /* T-610: label beside the group, one row tall */
 .segLabel { font-size: 12px; color: var(--dim); letter-spacing: .04em; }
 .seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
-.seg button { background: var(--s2); color: var(--mu); border: 0; border-right: 1px solid var(--line); padding: 5px 10px; cursor: pointer; font-size: 13.5px; min-height: 32px; }
+.seg button { background: var(--s2); color: var(--mu); border: 0; border-right: 1px solid var(--line); padding: 4px 8px; cursor: pointer; font-size: 13.5px; min-height: 32px; }
 .seg button:last-child { border-right: 0; }
 .seg button[aria-pressed='true'] { background: var(--s3); color: var(--tx); font-weight: 600; box-shadow: inset 0 -2px 0 var(--dec); }
 .seg button[data-off] { color: var(--dim); text-decoration: line-through; cursor: not-allowed; background: var(--bg); }
-.tfWhy { flex: 1 1 100%; display: flex; flex-direction: column; gap: 1px; font-size: 12px; color: var(--dim); }
+.tfWhy { display: flex; flex-direction: column; gap: 1px; font-size: 12px; color: var(--dim); }
 
 .banner { border-radius: 6px; padding: 7px 10px; font-size: 14px; border: 1px solid var(--line2); background: var(--s2); color: var(--mu); }
 .banner[data-kind='kite'], .banner[data-kind='error'] { background: var(--critBg); border-color: var(--critL); color: var(--crit); }
 .banner[data-kind='holiday'], .banner[data-kind='weekend'], .banner[data-kind='early'], .banner[data-kind='info'] { background: var(--infoBg); color: var(--info); border-style: dashed; }
 .banner[data-kind='frozen'] { background: var(--actBg); border-color: var(--actL); color: var(--act); }
+.slim { padding: 3px 10px; }
+.stage { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.below { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .legend { margin: 0; font-size: 13px; color: var(--mu); overflow-wrap: anywhere; }
 .freeze { margin: 0; font-size: 13px; color: var(--act); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .hatch { display: inline-block; width: 22px; height: 12px; border: 1px solid var(--act); background: repeating-linear-gradient(135deg, var(--actBg) 0 4px, transparent 4px 8px); }
@@ -106,6 +109,17 @@
 .table td.num { text-align: right; }
 .disclaimer { margin: 0; font-size: 13px; color: var(--dim); }
 
+/* T-610 (user 9 Oct): from 1181 px the page fits the shell's content area with no page scroll at any header height.
+   Toolbar + chart fill the chart column's visible height; the notes under the chart, the symbol rail and the context
+   panel scroll inside their own columns. */
+@media (min-width: 1181px) {
+  .root { height: 100%; min-height: 0; overflow: hidden; }
+  .grid { flex: 1 1 auto; min-height: 0; align-items: stretch; }
+  .side, .main { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+  .stage { flex: none; height: 100%; min-height: 340px; }
+  .frame { flex: 1 1 auto; height: auto; min-height: 260px; }
+  .disclaimer { padding-bottom: 4px; }
+}
 /* below 1180 px the context panel moves under the chart */
 @media (max-width: 1180px) {
   .grid { grid-template-columns: 220px minmax(0, 1fr); }

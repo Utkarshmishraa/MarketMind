@@ -379,3 +379,52 @@ describe('chart-v2 rail: option idea contract label (live 8 Oct: "[object Object
     expect(rows.some(r => r.sub.includes('[object'))).toBe(false);
   });
 });
+
+describe('T-610 layout (user 9 Oct ~19:05): wider side panels, the chart directly under its toolbar, every note below it', () => {
+  const at = (html, needle) => { const i = html.indexOf(needle); expect(i, needle).toBeGreaterThan(-1); return i; };
+  it('renders the timeframe reasons, legend, freeze line, notes, readout and disclaimer after the chart container', () => {
+    const view = resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []);
+    const d = deriveChart({ payload: payloadOf(candles5m('15:30:00')), timeframe: '5minute', nowSec: sec('15:41:00'), config, view, groupsOn });
+    expect(d.zones.length).toBeGreaterThan(0);
+    const html = renderToStaticMarkup(<ChartV2View {...viewProps(d, view, { note: 'Reached the oldest candles Kite has for this symbol.', chartSlot: <div data-testid="slot" /> })} />);
+    const frame = at(html, 'data-testid="chart-v2-frame"');
+    expect(at(html, 'aria-label="Timeframe"')).toBeLessThan(frame);   // the compact toolbar stays above
+    for (const needle of ['data-testid="chart-v2-below"', 'data-testid="chart-v2-tf-why"', 'data-tf-reason=', 'data-testid="chart-v2-legend"',
+      'data-testid="chart-v2-freeze"', 'data-testid="chart-v2-readout"', 'Reached the oldest candles', 'data-testid="chart-v2-disclaimer"',
+      'Research and monitoring only', 'Wheel scrolls the page', 'Levels and last 20 candles']) {
+      expect(at(html, needle), `${needle} after the chart`).toBeGreaterThan(frame);
+    }
+    // nothing but the toolbar sits between the stage start and the chart
+    const stage = html.slice(at(html, 'data-testid="chart-v2-stage"'), frame);
+    expect(stage).not.toMatch(/chart-v2-legend|chart-v2-freeze|data-tf-reason|role="status"|Research and monitoring/);
+    // aria-describedby on a disabled timeframe still points at its (now lower) reason
+    expect(html).toMatch(/aria-describedby="tf-why-day"/);
+    expect(html).toMatch(/id="tf-why-day"/);
+  });
+  it('an honest empty state replaces the chart content, so it is the one line allowed above the chart', () => {
+    const view = resolveView({ kind: 'index', symbol: 'NIFTY' }, []);
+    const d = deriveChart({ payload: payloadOf([]), timeframe: '5minute', nowSec: sec('11:00:00', '2026-10-02'), config, view, groupsOn });
+    const html = renderToStaticMarkup(<ChartV2View {...viewProps(d, view)} />);
+    const empty = at(html, 'data-testid="chart-v2-empty"');
+    expect(empty).toBeGreaterThan(at(html, 'data-testid="chart-v2-stage"'));
+    expect(empty).toBeLessThan(at(html, 'data-testid="chart-v2-frame"'));
+    expect(text(html)).toMatch(/NSE trading holiday/);
+  });
+  it('marks the rail and context as the wide side panels; the CSS gives each 23% and fits the shell from 1181 px', () => {
+    const view = resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []);
+    const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
+    const html = renderToStaticMarkup(<ChartV2View {...viewProps(d, view)} />);
+    expect(html).toMatch(/<nav class="[^"]*side[^"]*"[^>]*aria-label="Symbols"[^>]*data-side="rail"/);
+    expect(html).toMatch(/<aside class="[^"]*side[^"]*"[^>]*aria-label="Context"[^>]*data-side="context"/);
+    const css = readFileSync(path.resolve(here, '../components/chart-v2/ChartV2.module.css'), 'utf8');
+    expect(css).toMatch(/\.grid \{[^}]*grid-template-columns: minmax\(250px, 23%\) minmax\(0, 1fr\) minmax\(280px, 23%\)/);
+    expect(css).not.toMatch(/grid-template-columns: 240px minmax\(0, 1fr\) 280px/);
+    const fit = css.slice(css.indexOf('@media (min-width: 1181px)'));
+    expect(fit).toMatch(/\.root \{ height: 100%;/);
+    expect(fit).toMatch(/\.stage \{[^}]*height: 100%/);
+    expect(fit).toMatch(/\.frame \{ flex: 1 1 auto; height: auto;/);
+    expect(fit).toMatch(/\.side, \.main \{[^}]*overflow-y: auto/);
+    // T-509 floor: no font size under 12 px in the module
+    for (const [, px] of css.matchAll(/font-size: ([\d.]+)px/g)) expect(Number(px)).toBeGreaterThanOrEqual(12);
+  });
+});

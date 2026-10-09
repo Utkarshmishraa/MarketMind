@@ -1,0 +1,159 @@
+import {test, expect, type Page} from '@playwright/test';
+
+// T-610 (user 9 Oct ~19:05): on the Live chart (chart v2) the left and right side panels are wider, the chart a little
+// smaller, and the text that sat above the chart (timeframe reasons, legend, freeze line, notes) is below it, so the
+// chart starts directly under its compact toolbar. No page-level scroll and no sideways scroll at 1280-1920.
+// SIMULATED payloads only: every backend request is answered here and anything unmocked fails closed (503), so no live
+// market data and no live personal trade is read or captured. The clock is fixed to a trading-day session time.
+// Run against a server built from this checkout, e.g.
+//   npx next dev -p 3107   then   CHART_V2_BASE_URL=http://127.0.0.1:3107 npx playwright test t610-live-chart-layout
+// CHART_V2_SHOTS=<dir> (and CHART_V2_TAG=before|after) also writes the screenshots.
+//
+// Measured on this fixture (shell header of 9 Oct, comfort density), BEFORE (b16448c) -> AFTER:
+//   1536x730: rail 240 -> 337 px, context 280 -> 337 px, chart 898 -> 744 px wide, toolbar->chart gap 96 -> 8 px,
+//             page (chart root) scrolled 8369 > 569 px -> no page scroll
+//   1673x908: rail 240 -> 368 px, context 280 -> 368 px, chart 1035 -> 819 px wide, toolbar->chart gap 96 -> 8 px
+// (the live page measured the same widths and gaps before the change: rail 240, context 280, gap 96 px.)
+test.use({channel: process.platform === 'win32' ? 'msedge' : undefined, baseURL: process.env.CHART_V2_BASE_URL || undefined});
+
+const AT = '2026-10-08T11:41:58+05:30';   // Thursday 8 Oct 2026, a CAS-era trading day, mid-session
+const D = '2026-10-08';
+const sec = (hms: string) => Math.floor(Date.parse(`${D}T${hms}+05:30`) / 1000);
+const iso = (hms: string) => new Date(sec(hms) * 1000).toISOString();
+const BEFORE = {rail: 240, context: 280};   // px at every width >= 1181 before T-610 (fixed grid columns)
+
+function candles(base: number, step: number) {   // 5-minute candles 09:15 -> 11:40, a gentle zig-zag (SIMULATED)
+  const out = [];
+  for (let t = sec('09:15:00'), i = 0; t <= sec('11:40:00'); t += 300, i += 1) {
+    const c = base + i * step * 0.4 + (i % 3 === 0 ? -step : step) * 0.8;
+    out.push({time: t, open: +(c - step * 0.5).toFixed(2), high: +(c + step).toFixed(2), low: +(c - step).toFixed(2), close: +c.toFixed(2), volume: 1000 + i * 37});
+  }
+  return out;
+}
+const leg = (id: string, name: string, ts: string, qty: number, status: 'OPEN' | 'CLOSED', opened: string, pnl: number) => ({
+  id, tradingsymbol: ts, display_name: `${name} (fixture)`, underlying: 'NIFTY', kind: 'OPTION', option_type: name.endsWith('CE') ? 'CE' : 'PE',
+  expiry: '2026-10-13', exchange: 'NFO', product: 'MIS', side: 'BUY', quantity: qty, status, avg_price: 118.6, avg_basis: 'FILLS_FIFO_V1',
+  anchor_entry: 118.2, opened_at: iso(opened), opened_at_basis: 'FIRST_FILL', pnl, realised: status === 'CLOSED' ? pnl : 0, ltp: 121.4,
+  entry_price: 118.6, exit_price: status === 'CLOSED' ? 121 : null, closed_at: status === 'CLOSED' ? iso('11:30:00') : null,
+  levels: {status: 'AVAILABLE', stop: 108, current_stop: 112, targets: [131.6, 140], underlying_invalidation: 25110},
+});
+const POSITIONS = [
+  leg('P1', 'NIFTY 13th w OCT 25200 CE', 'NIFTY26O1325200CE', 130, 'OPEN', '11:12:04', 360),
+  leg('P2', 'NIFTY 13th w OCT 25100 PE', 'NIFTY26O1325100PE', 65, 'CLOSED', '10:05:00', -210),
+  leg('P3', 'NIFTY 13th w OCT 25300 CE', 'NIFTY26O1325300CE', 65, 'CLOSED', '09:41:00', 145),
+  leg('P4', 'NIFTY 13th w OCT 25000 PE', 'NIFTY26O1325000PE', 130, 'CLOSED', '09:30:00', -95),
+];
+const JOURNAL = {status: 'AVAILABLE', as_of: iso('11:41:00'), items: [
+  {trade_id: 't1', order_id: 'o1', symbol: 'NIFTY26O1325200CE', exchange: 'NFO', product: 'MIS', side: 'BUY', quantity: 65, price: 118.2, at: iso('11:12:04')},
+  {trade_id: 't2', order_id: 'o2', symbol: 'NIFTY26O1325200CE', exchange: 'NFO', product: 'MIS', side: 'BUY', quantity: 65, price: 119.0, at: iso('11:31:40')},
+]};
+const IDEAS = [{id: 'I1', symbol: 'HDFCBANK', kind: 'EQUITY', status: 'PENDING'}, {id: 'I2', symbol: 'NIFTY', underlying: 'NIFTY', kind: 'OPTION', status: 'ACTIVE',
+  contract: {display_name: 'NIFTY 13th w OCT 25200 CE (fixture)'}, underlying_invalidation: 25110}];
+
+async function mockBackends(page: Page) {
+  const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
+  await page.route('**/*', async route => {   // refuse everything not mocked below (registered first, so specific routes win)
+    const u = new URL(route.request().url());
+    const base = new URL(process.env.CHART_V2_BASE_URL || 'http://127.0.0.1:3000');
+    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && !u.pathname.startsWith('/api/')) return route.continue();
+    if (route.request().method() !== 'GET') return route.abort();
+    return route.fulfill(json({detail: 'T-610 fixture: not mocked'}, 503));
+  });
+  await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json({items: POSITIONS})));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/ideas*', route => route.fulfill(json({ideas: IDEAS})));
+  await page.route('**/mia-backend/athena/broker/kite/trade-journal*', route => route.fulfill(json(JOURNAL)));
+  await page.route('**/mia-backend/athena/zerodha/candles/history*', route => {
+    const symbol = new URL(route.request().url()).searchParams.get('symbol') || 'NIFTY';
+    const option = /\d(CE|PE)$/.test(symbol);
+    return route.fulfill(json({symbol, source: 'fixture', is_index: !option && symbol.includes('NIFTY'),
+      candles: option ? candles(112, 1.2) : candles(25080, 9), levels: option ? {} : {pdh: 25201, pdl: 25061}}));
+  });
+}
+
+async function layout(page: Page) {
+  return page.evaluate(() => {
+    const box = (el: Element | null) => { const r = (el as HTMLElement).getBoundingClientRect(); return {top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height}; };
+    const root = document.querySelector('[data-testid="chart-v2"]') as HTMLElement;
+    const main = root.querySelector('section[aria-label="Chart"]') as HTMLElement;
+    const toolbar = main.querySelector('h1')!.parentElement as HTMLElement;
+    const frame = root.querySelector('[data-panes]') as HTMLElement;
+    const grid = (root.querySelector('nav[aria-label="Symbols"]') as HTMLElement).parentElement as HTMLElement;
+    const texts: Record<string, number> = {};
+    for (const id of ['chart-v2-legend', 'chart-v2-readout', 'chart-v2-tf-why']) {
+      const el = root.querySelector(`[data-testid="${id}"]`); if (el) texts[id] = box(el).top;
+    }
+    const tfReason = root.querySelector('[data-tf-reason]'); if (tfReason) texts['tf-reason'] = box(tfReason).top;
+    const disclaimer = [...root.querySelectorAll('p')].find(p => /Research and monitoring only/.test(p.textContent || ''));
+    if (disclaimer) texts.disclaimer = box(disclaimer).top;
+    const scrollers = [document.documentElement, document.body, root, root.parentElement as HTMLElement]
+      .filter(el => el.scrollHeight > el.clientHeight + 1).map(el => `${el.tagName}.${String(el.className).slice(0, 30)} ${el.scrollHeight}>${el.clientHeight}`);
+    const wide: string[] = [];
+    document.querySelectorAll('body *').forEach(el => {
+      const e = el as HTMLElement, ox = getComputedStyle(e).overflowX;
+      if ((ox === 'auto' || ox === 'scroll') && e.scrollWidth > e.clientWidth + 2 && e.clientWidth > 0) wide.push(`${e.tagName}.${String(e.className).slice(0, 40)} ${e.scrollWidth}>${e.clientWidth}`);
+    });
+    let minFont = 99; const small: string[] = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const el = n.parentElement as HTMLElement;
+      if (!n.textContent?.trim() || !el || el.closest('[data-panes]')) continue;
+      const fs = parseFloat(getComputedStyle(el).fontSize);
+      if (fs < minFont) minFont = fs;
+      if (fs < 12) small.push(`${el.tagName} ${fs}px ${n.textContent.trim().slice(0, 30)}`);
+    }
+    return {rail: box(root.querySelector('nav[aria-label="Symbols"]')), context: box(root.querySelector('aside[aria-label="Context"]')),
+      grid: box(grid), toolbar: box(toolbar), frame: box(frame), root: box(root), texts, scrollers, wide, minFont, small,
+      docWide: document.documentElement.scrollWidth > innerWidth + 1, vw: innerWidth};
+  });
+}
+
+for (const [width, height] of [[1536, 730], [1673, 908], [1280, 720], [1920, 1080]] as const) {
+  test(`T-610 Live chart at ${width}x${height}: wider side panels, chart under the toolbar, text below the chart, no scroll`, async ({page}, info) => {
+    await page.setViewportSize({width, height});
+    await page.clock.setFixedTime(new Date(AT));
+    await mockBackends(page);
+    await page.goto('/chart?chart=v2');
+    await expect(page.getByTestId('chart-v2')).toBeVisible({timeout: 60_000});
+    await expect(page.getByRole('heading', {level: 1, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 30_000});
+    await expect(page.getByTestId('chart-v2-legend')).toContainText('closed', {timeout: 30_000});
+    await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});   // dev-only error overlay
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(600);
+    const shot = await page.screenshot();
+    await info.attach(`chart-v2-${width}`, {body: shot, contentType: 'image/png'});
+    if (process.env.CHART_V2_SHOTS) {
+      const fs = await import('node:fs');
+      fs.mkdirSync(process.env.CHART_V2_SHOTS, {recursive: true});
+      fs.writeFileSync(`${process.env.CHART_V2_SHOTS}/${process.env.CHART_V2_TAG || 'after'}-${width}x${height}.png`, shot);
+    }
+    const f = await layout(page);
+    console.log(`T-610 ${width}x${height}`, JSON.stringify({rail: Math.round(f.rail.width), context: Math.round(f.context.width), chart: Math.round(f.frame.width),
+      chartH: Math.round(f.frame.height), gap: Math.round(f.frame.top - f.toolbar.bottom), grid: Math.round(f.grid.width), scrollers: f.scrollers, minFont: f.minFont}));
+
+    // the chart starts directly under its compact toolbar
+    expect(f.frame.top - f.toolbar.bottom, 'toolbar bottom -> chart top (brief: ~60 px; the old layout had 52-96 px of text here)').toBeLessThanOrEqual(30);
+    // side panels wider than before, each 22-26% of the content width; the chart keeps a legible size
+    expect(f.rail.width).toBeGreaterThan(BEFORE.rail + 20);
+    expect(f.context.width).toBeGreaterThanOrEqual(BEFORE.context);
+    if (width >= 1536) {
+      for (const side of [f.rail, f.context]) {
+        expect(side.width / f.grid.width).toBeGreaterThanOrEqual(0.22);
+        expect(side.width / f.grid.width).toBeLessThanOrEqual(0.26);
+      }
+    }
+    expect(f.frame.width, 'chart width').toBeGreaterThanOrEqual(600);
+    expect(f.frame.height, 'chart height').toBeGreaterThanOrEqual(height >= 900 ? 480 : 280);
+    expect(f.frame.bottom, 'chart fits the screen').toBeLessThanOrEqual(height + 1);
+    // every explanatory text block sits below the chart
+    for (const id of ['chart-v2-legend', 'chart-v2-readout', 'tf-reason', 'disclaimer']) {
+      expect(f.texts[id], `${id} rendered`).toBeDefined();
+      expect(f.texts[id], `${id} below the chart`).toBeGreaterThanOrEqual(f.frame.bottom - 1);
+    }
+    // no page-level scroll, nothing wider than the viewport, fonts >= 12 px
+    expect(f.scrollers, 'no page-level vertical scroll').toEqual([]);
+    expect(f.docWide, 'document wider than the viewport').toBe(false);
+    expect(f.wide, 'sideways scrollers').toEqual([]);
+    expect(f.root.right).toBeLessThanOrEqual(f.vw + 1);
+    expect(f.small, 'text below 12 px').toEqual([]);
+  });
+}

@@ -28,7 +28,7 @@ export function Why({ text, label }) {
 
 function Rail({ sections, selectedKey, onSelect, stockValue, onStockChange, onStockSubmit, stockRef }) {
   return (
-    <nav className={styles.rail} aria-label="Symbols">
+    <nav className={`${styles.rail} ${styles.side}`} aria-label="Symbols" data-side="rail">
       {sections.map(sec => (
         <section key={sec.id} className={styles.railSection} data-rail={sec.id}>
           <h2 className={styles.railHead}>{sec.title}</h2>
@@ -63,7 +63,6 @@ function Seg({ label, children }) {
 
 function Toolbar({ view, basis, onBasis, range, onRange, timeframe, onTimeframe, loading, onRefresh, show = SHOW_DEFAULT, onToggleShow }) {
   const tfs = timeframeButtons(range);
-  const off = tfs.filter(t => !t.ok);
   return (
     <div className={styles.toolbar}>
       <h1 className={styles.symbol}>{view.title}</h1>
@@ -89,10 +88,17 @@ function Toolbar({ view, basis, onBasis, range, onRange, timeframe, onTimeframe,
         </Seg>
       )}
       <button type="button" className={styles.btn} onClick={onRefresh} aria-busy={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
-      <div className={styles.tfWhy}>
-        {off.map(t => <span key={t.id} id={`tf-why-${t.id}`} data-tf-reason={t.id}>{t.reason}</span>)}
-        <span>{TIMEFRAME_FOOTNOTE}</span>
-      </div>
+    </div>
+  );
+}
+
+// T-610: the timeframe reasons are prose, so they sit under the chart (aria-describedby still points at them).
+function TimeframeWhy({ range }) {
+  const off = timeframeButtons(range).filter(t => !t.ok);
+  return (
+    <div className={styles.tfWhy} data-testid="chart-v2-tf-why">
+      {off.map(t => <span key={t.id} id={`tf-why-${t.id}`} data-tf-reason={t.id}>{t.reason}</span>)}
+      <span>{TIMEFRAME_FOOTNOTE}</span>
     </div>
   );
 }
@@ -238,43 +244,50 @@ export function ChartV2View(p) {
         <Rail sections={p.sections} selectedKey={p.selectedKey} onSelect={p.onSelect} stockValue={p.stockValue}
           onStockChange={p.onStockChange} onStockSubmit={p.onStockSubmit} stockRef={p.stockRef} />
         <section className={styles.main} aria-label="Chart">
-          <Toolbar view={view} basis={p.basis} onBasis={p.onBasis} range={p.range} onRange={p.onRange} timeframe={p.timeframe}
-            onTimeframe={p.onTimeframe} loading={p.loading} onRefresh={p.onRefresh} show={show} onToggleShow={p.onToggleShow} />
-          {d.empty && <div className={styles.banner} data-kind={d.empty.kind} role={d.empty.kind === 'kite' || d.empty.kind === 'error' ? 'alert' : 'status'}>
-            {d.empty.text}{d.empty.reconnect && <> <a href="/settings">Open Settings</a></>}
-          </div>}
-          {d.closedNote && <div className={styles.banner} data-kind="info" role="status">{d.closedNote}</div>}
-          {p.note && <div className={styles.banner} data-kind="info" role="status">{p.note}</div>}
-          {d.underlyingNote && <div className={styles.banner} data-kind="frozen" role="status">{d.underlyingNote} <Why label="frozen zone" text={why.frozen} /></div>}
-          <p className={styles.legend} data-testid="chart-v2-legend">
-            <span className={styles.num}>{view.chartSymbol} · {timeframeLabel(p.timeframe)} · {d.legend}</span> <Why label="forming candle" text={why.forming} />
-            {d.weekly && <> · <span>indicators on 1D only</span> <Why label="1W built from daily" text={why.weekly} /></>}
-          </p>
-          {z && (
-            <p className={styles.freeze} data-testid="chart-v2-freeze">
-              <span className={styles.hatch} aria-hidden="true" />
-              {z.endsAtNow ? `FROZEN ${z.startText}–now (closing auction${view.freezeKind === 'cas' ? ', CM_CAS stock' : ', index'}): candles from ${z.startText} are hatched, not closed prices`
-                : `official close ${z.endText} · last continuous ${z.startText} (candles ${z.startText}–${z.endText} hatched: closing auction${view.freezeKind === 'cas' ? ', CM_CAS stock' : ', index'})`}
-              {' '}<Why label="frozen zone" text={why.frozen} />
+          {/* T-610 (user 9 Oct): the chart starts right under its compact toolbar; an honest empty state replaces the
+              chart content, so it is the only line allowed between them. Every other note sits below the chart. */}
+          <div className={styles.stage} data-testid="chart-v2-stage">
+            <Toolbar view={view} basis={p.basis} onBasis={p.onBasis} range={p.range} onRange={p.onRange} timeframe={p.timeframe}
+              onTimeframe={p.onTimeframe} loading={p.loading} onRefresh={p.onRefresh} show={show} onToggleShow={p.onToggleShow} />
+            {d.empty && <div className={`${styles.banner} ${styles.slim}`} data-kind={d.empty.kind} data-testid="chart-v2-empty" role={d.empty.kind === 'kite' || d.empty.kind === 'error' ? 'alert' : 'status'}>
+              {d.empty.text}{d.empty.reconnect && <> <a href="/settings">Open Settings</a></>}
+            </div>}
+            <div className={styles.frame} data-panes={panes} data-testid="chart-v2-frame">{p.chartSlot}</div>
+          </div>
+          <div className={styles.below} data-testid="chart-v2-below">
+            <p className={styles.readout} aria-live="polite" data-testid="chart-v2-readout">{p.readout || 'Focus the chart (click or Tab) and use ← → to step one candle, Home/End for the first/last.'}</p>
+            {d.underlyingNote && <div className={styles.banner} data-kind="frozen" role="status">{d.underlyingNote} <Why label="frozen zone" text={why.frozen} /></div>}
+            {p.note && <div className={styles.banner} data-kind="info" role="status">{p.note}</div>}
+            {d.closedNote && <div className={styles.banner} data-kind="info" role="status">{d.closedNote}</div>}
+            <p className={styles.legend} data-testid="chart-v2-legend">
+              <span className={styles.num}>{view.chartSymbol} · {timeframeLabel(p.timeframe)} · {d.legend}</span> <Why label="forming candle" text={why.forming} />
+              {d.weekly && <> · <span>indicators on 1D only</span> <Why label="1W built from daily" text={why.weekly} /></>}
             </p>
-          )}
-          <div className={styles.frame} data-panes={panes}>{p.chartSlot}</div>
-          <p className={styles.readout} aria-live="polite" data-testid="chart-v2-readout">{p.readout || 'Focus the chart (click or Tab) and use ← → to step one candle, Home/End for the first/last.'}</p>
-          <p className={styles.keys}>Wheel scrolls the page · Ctrl + wheel zooms · click to focus, Esc releases · drag right for older candles · touch: two fingers pan, long-press shows the crosshair</p>
-          <button type="button" className={styles.btn} aria-expanded={p.showTable} onClick={p.onToggleTable}>Levels and last 20 candles</button>
-          {p.showTable && <CandleTable closed={d.closed} lines={shownLines} timeframe={p.timeframe} indexSeries={d.indexSeries} />}
+            {z && (
+              <p className={styles.freeze} data-testid="chart-v2-freeze">
+                <span className={styles.hatch} aria-hidden="true" />
+                {z.endsAtNow ? `FROZEN ${z.startText}–now (closing auction${view.freezeKind === 'cas' ? ', CM_CAS stock' : ', index'}): candles from ${z.startText} are hatched, not closed prices`
+                  : `official close ${z.endText} · last continuous ${z.startText} (candles ${z.startText}–${z.endText} hatched: closing auction${view.freezeKind === 'cas' ? ', CM_CAS stock' : ', index'})`}
+                {' '}<Why label="frozen zone" text={why.frozen} />
+              </p>
+            )}
+            <TimeframeWhy range={p.range} />
+            <p className={styles.keys}>Wheel scrolls the page · Ctrl + wheel zooms · click to focus, Esc releases · drag right for older candles · touch: two fingers pan, long-press shows the crosshair</p>
+            <div><button type="button" className={styles.btn} aria-expanded={p.showTable} onClick={p.onToggleTable}>Levels and last 20 candles</button></div>
+            {p.showTable && <CandleTable closed={d.closed} lines={shownLines} timeframe={p.timeframe} indexSeries={d.indexSeries} />}
+            <p className={styles.disclaimer} data-testid="chart-v2-disclaimer">
+              Research and monitoring only; not a buy or sell signal. Candles come from Zerodha Kite through Athena; the forming
+              candle is not drawn and indicators use closed candles only. Levels, idea lines and your trade lines are read-only
+              display aids. Personal trades from the Trade Tracker (fills, FILLS_FIFO_V1); P&amp;L is gross, before charges.
+            </p>
+          </div>
         </section>
-        <aside className={styles.context} aria-label="Context">
+        <aside className={`${styles.context} ${styles.side}`} aria-label="Context" data-side="context">
           <IndicatorsCard indOn={p.indOn} onToggle={p.onToggleInd} onAllOff={p.onAllOff} rules={d.rules} why={why} />
           <LevelsCard groupsOn={p.groupsOn} onToggle={p.onToggleGroup} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
           <OnSymbolCard view={view} fills={d.fills} fillsAsOfText={d.fillsAsOf} symbolIdeas={p.symbolIdeas || []} lastPrice={d.lastPrice} />
         </aside>
       </div>
-      <p className={styles.disclaimer}>
-        Research and monitoring only; not a buy or sell signal. Candles come from Zerodha Kite through Athena; the forming
-        candle is not drawn and indicators use closed candles only. Levels, idea lines and your trade lines are read-only
-        display aids. Personal trades from the Trade Tracker (fills, FILLS_FIFO_V1); P&amp;L is gross, before charges.
-      </p>
     </div>
   );
 }
