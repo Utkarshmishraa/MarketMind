@@ -126,8 +126,12 @@
     const openedMs = tsOf(c.opened_at), closedMs = tsOf(c.closed_at);
     const gross = isNum(c.realised) ? c.realised : null;
     const ri = c.risk_inputs || {};
-    const charges = isNum(ri.charges) ? ri.charges : null;
-    const net = isNum(gross) && isNum(charges) ? gross - charges : null;
+    const closedTrade = o.closedTrade && typeof o.closedTrade === 'object' ? o.closedTrade : {};
+    const closedNet = isNum(closedTrade.net_pnl) ? closedTrade.net_pnl : isNum(c.net_pnl) ? c.net_pnl : null;
+    const sinceEntryCharges = isNum(ri.charges_since_entry) ? ri.charges_since_entry
+      : (!c.carried && ri.charges_scope !== 'TODAY_ONLY' && isNum(ri.charges) ? ri.charges : null);
+    const charges = isNum(gross) && isNum(closedNet) ? gross - closedNet : sinceEntryCharges;
+    const net = isNum(closedNet) ? closedNet : isNum(gross) && isNum(charges) ? gross - charges : null;
     const lines = [], broken = [], kept = [], unchecked = [];
     const kv = (k, v, tone) => lines.push({k, v, tone: tone || ''});
     const rule = (name, label, status, text) => {
@@ -138,12 +142,16 @@
     const lotsText = isNum(qty) && lot ? (Number.isInteger(qty / lot) ? ` = ${qty / lot} lot${qty / lot === 1 ? '' : 's'} of ${lot}` : ` (lot ${lot}; not a whole number of lots)`) : '';
     kv('Contract', `${name} · ${c.side || '—'} ${isNum(qty) ? qty : '—'} qty${lotsText} · tradingsymbol ${c.tradingsymbol || '—'}`);
     // what happened: gross, charges, net
-    const chargesLabel = ri.charges_basis === 'ASSUMED_ONE_ORDER_PER_SIDE'
+    const chargesLabel = isNum(closedNet) ? 'charges derived from the Tracker closed-trades net (fills basis)'
+      : isNum(ri.charges_since_entry) ? 'charges from the Tracker since-entry figure'
+      : ri.charges_basis === 'ASSUMED_ONE_ORDER_PER_SIDE'
       ? 'charges estimated by MIA (config/costs.yaml rates, assuming one order per side; not the contract note)'
       : 'charges estimated by MIA (config/costs.yaml rates on your order values; not the contract note)';
     kv('Result', `${isNum(gross) ? sRupees(gross) : U('the Tracker has no fills-based P&L for this leg')} gross (your fills, FIFO)`
       + (isNum(net) ? ` − ${rupees(charges)} charges = ${sRupees(net)} net · ${chargesLabel}`
-        : ` · net ${U(isNum(gross) ? (ri.charges_reason || 'charges are not in the Tracker record (risk_inputs.charges)') : 'no gross P&L')}`),
+        : ` · net ${U(isNum(gross) ? (closedTrade.net_pnl_reason || o.closedTradeReason || (c.carried && !isNum(ri.charges_since_entry)
+          ? 'since-entry charges are not available for this carried leg'
+          : ri.charges_reason || 'charges are not in the Tracker record (risk_inputs.charges)')) : 'no gross P&L')}`),
     isNum(gross) ? (gross >= 0 ? 'up' : 'down') : '');
     // trade R (T-400 5.5): risk per unit from the entry the stop was set from
     const base = isNum(ownStop) ? (isNum(plan.entry_at_set) ? plan.entry_at_set : first ?? avg) : first ?? avg;
@@ -474,7 +482,7 @@
     const list = el('div', 'dv-rlist'), status = el('p', 'dv-note'); status.setAttribute('role', 'status');
     box.appendChild(el('p', 'dv-note', 'Only checks MarketMind can measure from your own Kite fills, the Tracker record and your rules. A check whose input is missing says UNAVAILABLE with the reason. No generic tips, no advice.'));
     box.append(status, list);
-    let sig = '', closed = null, closedErr = null;
+    let sig = '', closed = null, closedErr = null, closedTrades = null, closedTradesErr = null, closedTradesDate = null, stopClosedTrades = null;
     const candles = new Map();   // trade id -> {bars, reason, at, busy}
     const opened = new Set();
     const candleReason = (r, d) => (r.status === 404 ? `the chart route does not know this contract (${typeof d?.detail === 'string' ? d.detail : 'HTTP 404'}); Kite keeps no candles for an expired contract`
@@ -554,7 +562,9 @@
       const built = items.map(it => {
         if (it.rec) {
           const cd = candles.get(String(it.rec.id));
-          const rv = closedTrackerReview(it.rec, {plan: closed?.plan_exit, candles: cd && !cd.busy ? cd.bars : cd?.bars || null,
+          const tradeById = new Map((closedTrades?.items || []).map(t => [String(t.id), t]));
+          const rv = closedTrackerReview(it.rec, {plan: closed?.plan_exit, closedTrade: tradeById.get(String(it.rec.id)),
+            closedTradeReason: closedTradesErr || (!closedTrades?.available ? closedTrades?.reason : null), candles: cd && !cd.busy ? cd.bars : cd?.bars || null,
             candlesReason: cd ? (cd.busy && !cd.bars ? 'reading 1-minute candles…' : cd.reason) : 'reading 1-minute candles…', rules, seen: seenOf(it.rec.id), now});
           const rec = it.rec;
           return {it, rv, sig: [it.key, rv.lines], make: () => card(it.key, rv.name, `closed ${hmOf(rec.closed_at)} · ${px(rec.avg_price)} → ${px(rec.exit_price)}`,
@@ -575,12 +585,20 @@
       }
       built.forEach(b => { if (b.it.rec) loadCandles(b.it.rec); });
     }
+    function subscribeClosedTrades(date) {
+      if (!date || date === closedTradesDate) return;
+      if (stopClosedTrades) stopClosedTrades();
+      closedTradesDate = date; closedTrades = null; closedTradesErr = null;
+      stopClosedTrades = a.POLL.subscribe(`${a.API}/personal/closed-trades?date=${encodeURIComponent(date)}`, 30000,
+        d => { closedTrades = d; closedTradesErr = null; paint(); },
+        e => { closedTrades = null; closedTradesErr = `closed-trades net unavailable (${e?.message || 'network'})`; paint(); });
+    }
     const hmOf = iso => { const t = Date.parse(iso || ''); return Number.isNaN(t) ? '—' : new Date(t).toLocaleTimeString('en-GB', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false}); };
-    const stopClosed = a.POLL.subscribe(`${a.API}/personal/closed`, 30000, d => { closed = d; closedErr = null; paint(); },
+    const stopClosed = a.POLL.subscribe(`${a.API}/personal/closed`, 30000, d => { closed = d; closedErr = null; subscribeClosedTrades(d?.date); paint(); },
       e => { closedErr = /404/.test(String(e?.message)) ? 'this Orchestrator build has no /personal/closed route yet' : `the Orchestrator did not answer /personal/closed (${e?.message || 'network'})`; paint(); });
     paint();
     const t = setInterval(() => { if (!document.hidden) paint(); }, 5000);
-    return () => { clearInterval(t); stopClosed(); };
+    return () => { clearInterval(t); stopClosed(); if (stopClosedTrades) stopClosedTrades(); };
   };
 
   // ── Alert history (alert-acks.js endpoint and CSV; the same source key, so no second poll) ─────────────────────────────

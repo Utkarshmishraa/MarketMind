@@ -135,6 +135,35 @@ def test_router_endpoints(monkeypatch):
     capital_snapshot.reset_memory()
 
 
+def test_risk_day_uses_tracker_previous_close_reason_instead_of_no_fills():
+    from orchestrator import risk_budget_router as rbr
+    budget = {"one_r": 1000.0, "daily_limit_r": 3.0, "equity": 100000.0}
+    legs = [{"status": "CLOSED", "name": "CARRIED CE", "realised_gross": None, "charges": None,
+             "realised_reason": "previous close unavailable for carried quantity"}]
+    body = rbr.day_block(budget, legs, None, rb.load_costs())
+    used = body["unavailable"]["used"]
+    assert "previous close unavailable for carried quantity" in used
+    assert "(no fills)" not in used
+
+
+def test_closed_trade_net_proxy_returns_only_tracker_net_fields(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from orchestrator import risk_budget_router as rbr
+
+    async def fake(url, day):
+        assert url == "http://127.0.0.1:8002" and day == "2026-10-09"
+        return [{"id": "carried-closed", "net_pnl": 170.0, "net_pnl_reason": None,
+                 "account": "must not be returned"}], None
+
+    monkeypatch.setattr(rbr, "fetch_closed_trade_nets", fake)
+    app = FastAPI()
+    app.include_router(rbr.build_router(tracker_url="http://127.0.0.1:8002"))
+    body = TestClient(app).get("/api/orchestrator/personal/closed-trades?date=2026-10-09").json()
+    assert body["available"] is True and body["date"] == "2026-10-09"
+    assert body["items"] == [{"id": "carried-closed", "net_pnl": 170.0, "net_pnl_reason": None}]
+
+
 def test_router_kite_unavailable_gives_unavailable_never_a_typed_number(monkeypatch):
     c = _router_client(monkeypatch, None)
     body = c.get("/api/orchestrator/risk-budget").json()

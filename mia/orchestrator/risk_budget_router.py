@@ -13,7 +13,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Body, Query
 
 from orchestrator import capital_snapshot, daily_budget, risk_budget as rb
 
@@ -92,9 +92,43 @@ async def fetch_legs(tracker_url: str | None) -> tuple[list[dict] | None, str | 
         return None, f"Trade Tracker unreachable ({type(exc).__name__})"
 
 
+async def fetch_closed_trade_nets(tracker_url: str | None, day: str) -> tuple[list[dict] | None, str | None]:
+    """Read the Tracker's exact closed-trade net for one session; never estimate a carried leg's old charges."""
+    if not tracker_url:
+        return None, "Trade Tracker not configured"
+    if not _loopback(tracker_url):
+        return None, "Trade Tracker URL is not a loopback address"
+    try:
+        import httpx
+        async with httpx.AsyncClient(timeout=5) as client:
+            response = await client.get(f"{tracker_url.rstrip('/')}/api/tracker/personal/trades",
+                                        params={"from": day, "to": day})
+        response.raise_for_status()
+        body = response.json()
+        if not isinstance(body, dict) or not isinstance(body.get("items"), list):
+            return None, "unexpected Trade Tracker closed-trades response"
+        return [{key: item.get(key) for key in ("id", "net_pnl", "net_pnl_reason")}
+                for item in body["items"] if isinstance(item, dict)], None
+    except Exception as exc:  # noqa: BLE001 - unknown net is never replaced with today's charges
+        return None, f"Trade Tracker closed-trades read failed ({type(exc).__name__})"
+
+
 def day_block(budget: dict, legs: list[dict] | None, reason: str | None, costs: dict | None = None) -> dict:
     out = daily_budget.compute(budget.get("one_r"), budget.get("daily_limit_r"), legs,
                                costs if costs is not None else rb.load_costs(), reason, budget.get("equity"))
+    used_reason = out.get("unavailable", {}).get("used")
+    if used_reason and legs:
+        for leg in legs:
+            if not isinstance(leg, dict) or rb._num(leg.get("realised_gross")) is not None:
+                continue
+            detail = leg.get("realised_reason")
+            if not isinstance(detail, str) or not detail.strip():
+                continue
+            label = leg.get("name") or ("a closed leg" if leg.get("status") == "CLOSED" else "an open leg")
+            generic = f"realised P&L unknown on {label} (no fills)"
+            if generic in used_reason:
+                used_reason = used_reason.replace(generic, f"realised P&L unknown on {label} ({detail.strip()})")
+        out["unavailable"]["used"] = used_reason
     out["as_of"] = datetime.now(timezone.utc).isoformat()
     out["sources"] = {"one_r": "risk budget (Kite start-of-day cash x your risk_pct)",
                       "legs": "Trade Tracker personal positions (fills basis, today IST)",
@@ -117,6 +151,16 @@ def build_router(repository=None, tracker_url: str | None = None) -> APIRouter:
         _, budget = await current_budget()
         legs, reason = await fetch_legs(_state["tracker_url"])
         return day_block(budget, legs, reason)
+
+    @router.get("/api/orchestrator/personal/closed-trades")
+    async def closed_trade_nets(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):
+        items, reason = await fetch_closed_trade_nets(_state["tracker_url"], date)
+        if items is None:
+            log.warning("risk_day_closed_trades_unavailable reason=%s", reason)
+        safe_items = [{key: item.get(key) for key in ("id", "net_pnl", "net_pnl_reason")}
+                      for item in (items or []) if isinstance(item, dict)]
+        return {"available": items is not None, "date": date, "items": safe_items, "reason": reason,
+                "source": "Trade Tracker date-filtered closed trades (fills basis); read-only"}
 
     @router.post("/api/orchestrator/risk-budget/size")
     async def size(body: dict = Body(...)):
