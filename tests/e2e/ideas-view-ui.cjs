@@ -88,14 +88,14 @@ const server = http.createServer((req, res) => {
       assert.match(await byIdLot(page, 'q-ok'), /Lot 65/);
       // T-331: the early-exit line on the row, in the detail and in the dock
       const verdict = await page.locator('tr.mon-row .verdict-text').textContent();
-      assert.match(verdict, /Early-exit warning \(uncalibrated[^)]*\): momentum faded 3 bars in a row/);
+      assert.match(verdict, /Early-exit warning: review the position \(not a stop; uncalibrated\): momentum faded 3 bars in a row/);
       await page.locator('tr.mon-row .mon-expand').click();
-      assert.match(await page.locator('tr.mon-detail .early-exit-line').textContent(), /Early-exit warning \(uncalibrated[^)]*\): momentum faded/);
+      assert.match(await page.locator('tr.mon-detail .early-exit-line').textContent(), /Early-exit warning: review the position \(not a stop; uncalibrated\): momentum faded/);
       assert.match(await page.locator('tr.mon-detail .mon-facts').first().textContent(), /Initial stop 80\.00/);
       await page.locator('tr.mon-row .mon-name').click();
       await sleep(300);
       const dock = await page.locator('.dock-detail, .mon-dock').evaluateAll(ns => ns.map(n => n.textContent).join(' | '));
-      assert.match(dock, /Early-exit warning \(uncalibrated[^)]*\): momentum faded/, 'dock panel shows the early-exit line');
+      assert.match(dock, /Early-exit warning: review the position \(not a stop; uncalibrated\): momentum faded/, 'dock panel shows the early-exit line');
       assert.match(dock, /Lots*65/, 'dock shows the lot size');
       assert.match(dock, /Current stop/); assert.match(dock, /Initial stop/);
       // T-278 / T-318: quote line, disabled Approve with the reason

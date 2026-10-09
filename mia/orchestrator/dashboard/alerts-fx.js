@@ -44,7 +44,7 @@
       // still plays at once (a siren is never delayed). This limits noise, never an alert: every visual stays.
       STOP_HIT:           {severity: 'critical', sound: 'siren',    repeat: {every_s: 20, times: 3}, banner: true,  hold: true,  stopRelated: true, label: 'Stop level reached: your plan says exit'},
       STOP_APPROACHING:   {severity: 'warn',     sound: 'siren',    banner: false, hold: false, stopRelated: true, label: 'Stop approaching'},
-      EARLY_EXIT_WARNING: {severity: 'warn',     sound: 'siren',    banner: false, hold: true,  stopRelated: true, label: "Early-exit warning (uncalibrated; acting on every warning lost R in MIA's study)"},
+      EARLY_EXIT_WARNING: {severity: 'warn',     sound: 'siren',    banner: false, hold: true,  stopRelated: true, label: "Early-exit warning: review the position (not a stop; uncalibrated)"},
       TARGET_APPROACHING: {severity: 'good',     sound: 'rise',     banner: false, hold: false, label: 'Target approaching'},
       TARGET_HIT:         {severity: 'good',     sound: 'coins',    banner: true,  hold: true,  label: 'Target reached: time for the exit you planned (take profit or trail)'},
       DAILY_LIMIT_NEAR:   {severity: 'critical', sound: 'siren',    banner: true,  hold: true,  stopRelated: true, label: 'Daily loss limit near (MIA-tracked cards only; your own P&L today is not tracked here)'},

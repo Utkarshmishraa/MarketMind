@@ -271,7 +271,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
         problems.append(f"system year {now.year}")
     ref = env.http_date(conf["CLOCK_REFERENCE_URL"])
     if ref is None:
-        add("Clock and timezone", WARN, f"IST now {now.astimezone(ist):%H:%M:%S}; could not compare with an external clock",
+        add("Clock and timezone", WARN, f"IST now {now.astimezone(ist):%H:%M:%S}; offset UNAVAILABLE (could not compare with an external clock)",
             "") if not problems else add("Clock and timezone", FAIL, "; ".join(problems), "fix the Windows clock (sync time) and restart WSL after the close")
     else:
         offset = abs((now - ref.astimezone(timezone.utc)).total_seconds())
@@ -286,6 +286,32 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
         add("Local AI model (advisory)", PASS, "model loaded")
     else:
         add("Local AI model (advisory)", WARN, "AIAD not answering or no model loaded - never required for the session", "")
+
+    # 10b. T-444 (data review S1c): MIA's own link to AIAD. A revoked or stale client token shows as "AIAD HTTP 401"
+    # in Athena /ai/status: the desk AI panel then says unavailable all day. WARN only (R-069: AI is advisory).
+    code, ai = env.http("http://127.0.0.1:8000/ai/status", 8)
+    detail = " ".join(str(_get(ai, k, default="") or "") for k in ("detail", "reason", "error", "message"))
+    if code == 401 or "AIAD HTTP 401" in detail:   # ai_gateway.status() answers 200 with error "AIAD HTTP 401"
+        add("MIA -> AIAD link (advisory)", WARN, "AIAD rejects MIA's client token (AIAD HTTP 401): the desk AI panel is unavailable",
+            "after the close: marketmind update $(git -C /opt/mia rev-parse HEAD) re-registers the MIA client")
+    elif code == 200 and _get(ai, "available", default=False):
+        add("MIA -> AIAD link (advisory)", PASS, "Athena reaches AIAD")
+    else:
+        add("MIA -> AIAD link (advisory)", WARN, f"Athena /ai/status HTTP {code or 'no answer'}" + (f": {detail.strip()[:80]}" if detail.strip() else ""), "")
+
+    # 10c. T-444 (AI resource panel): a model only partly in GPU memory runs several times slower on the CPU.
+    code, ps = env.http("http://127.0.0.1:11434/api/ps", 8)
+    models = _get(ps, "models", default=None)
+    if code == 200 and isinstance(models, list) and models:
+        split = [m for m in models if isinstance(m, dict) and isinstance(m.get("size"), (int, float))
+                 and isinstance(m.get("size_vram"), (int, float)) and m["size"] > 0 and m["size_vram"] < m["size"]]
+        if split:
+            m = split[0]
+            add("AI model on the GPU (advisory)", WARN,
+                f"{m.get('name', 'model')} partly on CPU ({100 * m['size_vram'] / m['size']:.0f}% in GPU memory): answers are slower",
+                "close other GPU apps (browser hardware acceleration, games), then reload the model after the close")
+        else:
+            add("AI model on the GPU (advisory)", PASS, "loaded fully in GPU memory")
 
     # 11. Orchestrator in Live mode
     code, tm = env.http(f"{ORCH}/api/orchestrator/test-mode", 8)

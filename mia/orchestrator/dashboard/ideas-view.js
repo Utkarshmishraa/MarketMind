@@ -484,7 +484,7 @@
   // T-331 (R-096): the server's early-exit warning (config/early_exit.yaml), shown as text only; the rule stop is unchanged.
   const earlyExitText = r => {
     const w = !r.closing && r.early_exit && Array.isArray(r.early_exit.active) ? r.early_exit.active[0] : null;
-    return w ? `Early-exit warning (uncalibrated; acting on every warning lost R in MIA's study): ${w.reason}${r.early_exit.active.length > 1 ? ` (+${r.early_exit.active.length - 1} more)` : ''}` : '';
+    return w ? `Early-exit warning: review the position (not a stop; uncalibrated): ${w.reason}${r.early_exit.active.length > 1 ? ` (+${r.early_exit.active.length - 1} more)` : ''}` : '';
   };
   // T-335: the idea / position `stop` is the CURRENT stop (it trails to cost and to the previous target); the stop at entry is
   // `initial_stop`. A trailed stop at or above entry is protection, not an error. Text only; no rule is changed here.

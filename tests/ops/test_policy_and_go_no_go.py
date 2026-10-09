@@ -121,6 +121,8 @@ class FakeEnv(go_no_go.Env):
             "contract-facts": (200, {"symbols": {"NIFTY": {"state": "FRESH"}}}),
             "batch-health": (200, GOOD_BATCH),
             "aiad/admission": (200, {"loaded": [{"name": "m"}]}),
+            "8000/ai/status": (200, {"available": True, "provider": "AIAD"}),
+            "11434/api/ps": (200, {"models": [{"name": "qwen3.5:9b-q8_0", "size": 100, "size_vram": 100}]}),
             "test-mode": (200, {"active": False}), "orchestrator/status": (200, {"mode": "SHADOW"}),
             "/version": (200, {"commit": deployed[:8]}),
         }
@@ -287,3 +289,25 @@ def test_deployed_commit_is_compared_with_the_checkout_branch_not_main(capsys):
     env.branch = "product-review-2026-10"
     code, out = verdict(env, capsys)
     assert code == 0 and "origin/product-review-2026-10" in out
+
+
+def test_aiad_401_and_gpu_split_are_named_warnings_never_no_go(capsys):
+    # T-444: the two AI faults of 8 Oct (revoked MIA client -> "AIAD HTTP 401"; model partly on the CPU) are named.
+    env = FakeEnv({"8000/ai/status": (200, {"available": False, "error": "AIAD HTTP 401"}),   # the real shape
+                   "11434/api/ps": (200, {"models": [{"name": "qwen3.5:9b-q8_0", "size": 100, "size_vram": 60}]})})
+    code, out = verdict(env, capsys)
+    assert code == 0 and "[FAIL]" not in out
+    assert "AIAD HTTP 401" in out and "re-registers the MIA client" in out
+    assert "partly on CPU (60% in GPU memory)" in out
+
+
+def test_aiad_link_and_full_gpu_pass(capsys):
+    code, out = verdict(FakeEnv(), capsys)
+    assert "Athena reaches AIAD" in out and "loaded fully in GPU memory" in out
+
+
+def test_unknown_clock_offset_says_unavailable(capsys, monkeypatch):
+    env = FakeEnv()
+    monkeypatch.setattr(env, "http_date", lambda url, timeout=8: None)
+    code, out = verdict(env, capsys)
+    assert code == 0 and "offset UNAVAILABLE" in out

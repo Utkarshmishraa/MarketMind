@@ -25,8 +25,10 @@ function At([string]$istText) {   # IST wall time -> UTC datetime
 }
 $cases = @(
   @('2026-10-06 10:00', 'FROZEN'), @('2026-10-06 08:30', 'FROZEN'), @('2026-10-06 15:45', 'FROZEN'), @('2026-10-06 15:46', 'RELEASE'),
-  @('2026-10-06 07:00', 'WARN'), @('2026-10-06 20:30', 'WARN'), @('2026-10-10 11:00', 'OPEN'), @('2026-10-02 11:00', 'OPEN'),
-  @('2026-10-20 11:00', 'OPEN'), @('2026-10-09 21:00', 'OPEN'))
+  # user 8 Oct 2026 (OUTSIDE_FREEZE_WARN=false, FREEZE_START 08:15): outside the freeze a trading day is simply RELEASE
+  @('2026-10-06 07:00', 'RELEASE'), @('2026-10-06 08:14', 'RELEASE'), @('2026-10-06 08:15', 'FROZEN'),
+  @('2026-10-06 20:30', 'RELEASE'), @('2026-10-10 11:00', 'OPEN'), @('2026-10-02 11:00', 'OPEN'),
+  @('2026-10-20 11:00', 'OPEN'), @('2026-10-09 21:00', 'RELEASE'))
 foreach ($c in $cases) { Check ((Get-MmFreeze $root (At $c[0])).State -eq $c[1]) "freeze state $($c[0]) IST -> $($c[1])" }
 
 # Refusal and forced override (typed reason, logged)
@@ -215,4 +217,10 @@ Check (($ensure -notmatch 'Read-Host|set-passcode|-Verb RunAs|Get-Credential') -
 $wp = $null; [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'scripts\Set-PhoneAccess.ps1'), [ref]$null, [ref]$wp)
 Check ($wp.Count -eq 0) 'T-383 parses: Set-PhoneAccess.ps1'
 Check ((Get-Content (Join-Path $root 'docs\OPERATIONS.md') -Raw) -match 'Web access survives restarts') 'T-383 OPERATIONS.md documents the re-apply'
+foreach ($f in 'Set-PhoneAccess.ps1', 'Set-RemoteAccess.ps1') {
+  $src = Get-Content (Join-Path $root "scripts\$f") -Raw
+  Check (($src -notmatch "'09:00'|'15:35'") -and ($src -match 'Get-MmFreeze')) "T-454 $f restart prompt reads the freeze window (Get-MmFreeze), no fixed 09:00/15:35"
+  $pe = $null; [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root "scripts\$f"), [ref]$null, [ref]$pe)
+  Check ($pe.Count -eq 0) "T-454 parses: $f"
+}
 if ($fail) { Write-Host "$fail FAILED"; exit 1 } else { Write-Host 'ALL PASSED' }

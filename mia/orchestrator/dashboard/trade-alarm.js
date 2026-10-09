@@ -4,8 +4,15 @@
   const panel=document.createElement('aside');panel.className='trade-alarm panel';panel.setAttribute('role','alert');panel.hidden=true;
   const message=document.createElement('strong');
   const enable=document.createElement('button');enable.className='icon-btn sound-btn';enable.type='button';
-  const speaker=on=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10v4h3l4 4V6L8 10H5Z"/>${on?'<path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a7.5 7.5 0 0 1 0 11"/>':'<path d="m16 10 4 4M20 10l-4 4"/>'}</svg>`;
-  enable.innerHTML=speaker(false);enable.title='Enable trade sound (browser audio is off)';enable.setAttribute('aria-label',enable.title);
+  // T-455 (13c): the icon is built from DOM nodes, never from an HTML string.
+  const SVG='http://www.w3.org/2000/svg';
+  const speaker=on=>{
+    const svg=document.createElementNS(SVG,'svg');
+    for(const [k,v] of Object.entries({viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))svg.setAttribute(k,v);
+    for(const d of ['M5 10v4h3l4 4V6L8 10H5Z',...(on?['M16 9a4 4 0 0 1 0 6','M18.5 6.5a7.5 7.5 0 0 1 0 11']:['m16 10 4 4M20 10l-4 4'])]){const p=document.createElementNS(SVG,'path');p.setAttribute('d',d);svg.appendChild(p);}
+    return svg;
+  };
+  enable.replaceChildren(speaker(false));enable.title='Enable trade sound (browser audio is off)';enable.setAttribute('aria-label',enable.title);
   const acknowledge=document.createElement('button');acknowledge.className='btn';acknowledge.textContent='Acknowledge / stop sound';
   panel.append(message,acknowledge);
   document.getElementById('app').querySelector('.topbar')?.after(panel);
@@ -35,7 +42,7 @@
   }
   enable.addEventListener('click',async()=>{
     audio=audio||new (window.AudioContext||window.webkitAudioContext)();await audio.resume();enabled=true;
-    enable.innerHTML=speaker(true);enable.title='Trade sound on · waiting for approved entries';enable.setAttribute('aria-label',enable.title);enable.setAttribute('aria-pressed','true');render();
+    enable.replaceChildren(speaker(true));enable.title='Trade sound on · waiting for approved entries';enable.setAttribute('aria-label',enable.title);enable.setAttribute('aria-pressed','true');render();
   });
   acknowledge.addEventListener('click',()=>{
     pending.forEach((_,id)=>acknowledged.add(id));pending.clear();

@@ -411,8 +411,10 @@ if ($ListDevices -or $AllowDevice -or $RevokeDevice -or $ManageDevices) {
 }
 
 function Confirm-RestartDuringMarket {
-  $ist = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'India Standard Time')
-  $market = $ist.DayOfWeek -notin 'Saturday', 'Sunday' -and $ist.TimeOfDay -ge [TimeSpan]'09:00' -and $ist.TimeOfDay -le [TimeSpan]'15:35'
+  # T-454: the freeze window and trading calendar come from deploy/ops.conf (Get-MmFreeze), not fixed times.
+  . (Join-Path $PSScriptRoot 'MarketMind-Policy.ps1')
+  try { $market = (Get-MmFreeze (Resolve-Path (Join-Path $PSScriptRoot '..')).Path).State -eq 'FROZEN' }
+  catch { $market = $true }   # unreadable freeze config: ask before restarting, as in market hours
   if ($market) {
     Note 'Market hours: the MIA web page on this PC restarts for about 30 seconds (the other services keep running).'
     if ((Read-Host '    Continue? (y/N)') -notmatch '^[yY]') { Write-Host '  Nothing changed.'; Start-Sleep 3; exit 0 }
