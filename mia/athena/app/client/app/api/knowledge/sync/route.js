@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { withLocalApiToken } from '@/lib/server-api-token.js';
 
 const AI = () => `http://127.0.0.1:${process.env.AI_PORT || '8000'}`;
 
@@ -17,12 +18,12 @@ function traceHeaders(request) {
 
 export async function POST(request) {
   try {
-    const res = await fetch(`${AI()}/knowledge/sync`, {
+    const res = await fetch(`${AI()}/knowledge/sync`, withLocalApiToken({
       method: 'POST',
       cache: 'no-store',
       signal: AbortSignal.timeout(20000),
       headers: traceHeaders(request),
-    });
+    }));
     const data = await res.json().catch(() => ({}));
     return NextResponse.json(data, { status: res.status });
   } catch {

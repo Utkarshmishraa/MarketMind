@@ -7,10 +7,11 @@ export async function POST(request) {
   const lan = lanRouteRefusal(request, LAN_REFUSAL.KITE);   // T-397: desk PC only, HTTP and HTTPS alike
   if (lan) return lan;
   try {
-    const res = await fetch(`${AI_BASE}/broker/kite/disconnect`, { method: 'POST' });
+    const res = await fetch(`${AI_BASE}/broker/kite/disconnect`, withLocalApiToken({ method: 'POST' }));
     const data = await res.json();
     return NextResponse.json(data, { status: res.status });
   } catch {
     return NextResponse.json({ error: 'Disconnect failed' }, { status: 503 });
   }
 }
+import { withLocalApiToken } from '@/lib/server-api-token.js';

@@ -45,8 +45,11 @@ def _manual_ban_action(cfg: dict) -> str:
 
 def push_ban_list(url: str, trade_date, symbols: list[str], transport: httpx.BaseTransport | None = None) -> None:
     """Reuse the Orchestrator ban-list store (orchestrator/ban_list.py) through its API; no second store."""
+    token = os.getenv("MARKETMIND_API_TOKEN", "").strip()
+    headers = {"X-MarketMind-API-Token": token} if token else {}
     with httpx.Client(timeout=10, transport=transport) as client:
-        response = client.post(url, json={"symbols": symbols, "as_of": trade_date.isoformat(), "source": "NSE"})
+        response = client.post(url, json={"symbols": symbols, "as_of": trade_date.isoformat(), "source": "NSE"},
+                               headers=headers)
         response.raise_for_status()
 
 
@@ -59,8 +62,10 @@ def report_ban_attempt(push_url: str, body: dict, transport: httpx.BaseTransport
     """T-396: record this attempt (OK or FAILED with its error) in the Orchestrator so the Session page lists it.
     Best effort: an Orchestrator that is down is already an incident of its own; the events store keeps the last try."""
     try:
+        token = os.getenv("MARKETMIND_API_TOKEN", "").strip()
+        headers = {"X-MarketMind-API-Token": token} if token else {}
         with httpx.Client(timeout=10, transport=transport) as client:
-            client.post(attempts_url(push_url), json=body).raise_for_status()
+            client.post(attempts_url(push_url), json=body, headers=headers).raise_for_status()
         return True
     except httpx.HTTPError as exc:
         _event("market_events_ban_attempt_not_recorded", source="nse_fo_ban", error=type(exc).__name__)

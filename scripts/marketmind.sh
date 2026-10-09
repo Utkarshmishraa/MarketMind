@@ -57,6 +57,11 @@ health() {
 }
 
 cmd="${1:-status}"; shift || true
+load_local_api_token() {
+  local token
+  token="$(sed -n 's/^MARKETMIND_API_TOKEN=//p' /etc/mia/orchestrator.env 2>/dev/null | tail -1)"
+  [ -z "$token" ] || export MARKETMIND_API_TOKEN="$token"
+}
 case "$cmd" in
   status)   systemctl --no-pager --lines=0 status "${UNITS[@]}" mia-insight marketmind-watchdog.timer 2>/dev/null | grep -E '●|Active:'
             echo 'Deployment marker:'; read_deployed_marker
@@ -75,6 +80,7 @@ case "$cmd" in
   archive)  need_root archive; [ "${1:-ensure}" = ensure ] || { echo "Usage: marketmind archive ensure"; exit 2; }; exec bash "$SUITE_DIR/scripts/ensure-archive.sh" ;;
   ban-list) # fetch (one NSE attempt) | load [--file F|--symbols "A B"|--none] | status   ("Load F&O Ban List" icon)
             [ "${1:-status}" = status ] || need_root ban-list
+            load_local_api_token
             exec python3 "$SUITE_DIR/scripts/ban_list_cli.py" "${@:-status}" ;;
   engine)   # engine mode observe|submit|status   ("Signal Engine Mode" icon)
             [ "${1:-mode}" = mode ] || { echo "Usage: marketmind engine mode [observe|submit|status]"; exit 2; }; shift || true
@@ -137,6 +143,7 @@ case "$cmd" in
             bash "$SUITE_DIR/scripts/install-suite.sh" --update; rc=$?; rm -f "$MAINT"
             # T-172: a release is only kept when every service, route, page and the news path pass.
             echo; echo "Verifying the new release (services, routes, pages, news) ..."
+            load_local_api_token
             if python3 "$SUITE_DIR/scripts/verify.py" && [ "$rc" -eq 0 ]; then exit 0; fi
             if [ -n "$prev" ] && [ "$prev" != "$(git -C /opt/mia rev-parse HEAD)" ] && [ "${MARKETMIND_NO_ROLLBACK:-0}" != 1 ]; then
               echo; echo "Release check FAILED — rolling back to $(git -C /opt/mia rev-parse --short "$prev") (report above)."
@@ -147,11 +154,12 @@ case "$cmd" in
                 exit 1
               fi
               rm -f "$MAINT"
+              load_local_api_token
               if python3 "$SUITE_DIR/scripts/verify.py"; then echo "Rolled back; the previous release passes. Send the FAIL report to the developers."
               else echo "ROLLED BACK, BUT THE PREVIOUS RELEASE ALSO FAILS VERIFY — see docs/OPERATIONS.md and send this window."; fi
             fi
             exit 1 ;;
-  verify)   need_root verify; exec python3 "$SUITE_DIR/scripts/verify.py" ;;
+  verify)   need_root verify; load_local_api_token; exec python3 "$SUITE_DIR/scripts/verify.py" ;;
   perms)    need_root perms   # T-215: check|fix ownership/modes of runtime data; safe while services run
             sub="${1:-check}"; shift || true
             case "$sub" in check|fix) ;; *) echo "Usage: marketmind perms {check|fix}"; exit 2 ;; esac

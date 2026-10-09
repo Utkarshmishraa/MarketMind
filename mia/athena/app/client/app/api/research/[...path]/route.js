@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { withLocalApiToken } from '@/lib/server-api-token.js';
 
 const AI = () => `http://127.0.0.1:${process.env.AI_PORT || '8000'}`;
 
@@ -22,7 +23,7 @@ async function proxyRequest(request, params, method) {
     init.headers['content-type'] = 'application/json';
     init.body = JSON.stringify(payload);
   }
-  const upstream = await fetch(target, init);
+  const upstream = await fetch(target, method === 'GET' ? init : withLocalApiToken(init));
   const text = await upstream.text();
   let body;
   try {

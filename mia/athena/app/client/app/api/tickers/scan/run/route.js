@@ -4,9 +4,12 @@ import { NextResponse } from 'next/server';
 const AI_PORT = () => parseInt(process.env.AI_PORT || '8000', 10);
 
 function aiPost(path, timeoutMs = 6000) {
+  const headers = process.env.MARKETMIND_API_TOKEN
+    ? { 'x-marketmind-api-token': process.env.MARKETMIND_API_TOKEN }
+    : {};
   return new Promise((resolve, reject) => {
     const req = http.request(
-      { hostname: '127.0.0.1', port: AI_PORT(), path, method: 'POST' },
+      { hostname: '127.0.0.1', port: AI_PORT(), path, method: 'POST', headers },
       (res) => {
         const parts = [];
         res.on('data', (chunk) => parts.push(chunk));

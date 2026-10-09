@@ -18,6 +18,7 @@ TestClient's default `testserver`.
 from __future__ import annotations
 
 import os
+import hmac
 from typing import Iterable
 from urllib.parse import urlsplit
 
@@ -83,6 +84,22 @@ def host_guard_enabled() -> bool:
     return os.getenv("MIA_HOST_GUARD", "off").strip().lower() in {"1", "on", "true", "yes"}
 
 
+def local_api_token_refusal(headers) -> tuple[int, str] | None:
+    """Require the server-only capability token for mutations when configured (T-367).
+
+    Production Orchestrator and Athena apps opt in explicitly. A missing secret fails closed on those apps;
+    services that do not opt in retain their existing behavior.
+    """
+    expected = os.getenv("MARKETMIND_API_TOKEN", "")
+    required = os.getenv("MARKETMIND_API_TOKEN_REQUIRED", "").strip().lower() in {"1", "true", "yes", "on"}
+    if not expected:
+        return (503, "Local API token is not configured") if required else None
+    supplied = headers.get("x-marketmind-api-token", "")
+    if not hmac.compare_digest(supplied, expected):
+        return 401, "Local API token required"
+    return None
+
+
 def _app_origins(app) -> frozenset[str]:
     state = getattr(app, "state", None)
     return getattr(state, "web_guard_origins", None) or allowed_origins()
@@ -109,7 +126,7 @@ async def refuse_cross_site_websocket(ws, extra_origins: Iterable[str] = ()) -> 
     return True
 
 
-def install_cross_site_guard(app, extra_origins: Iterable[str] = ()) -> None:
+def install_cross_site_guard(app, extra_origins: Iterable[str] = (), *, require_api_token: bool = False) -> None:
     allowed = allowed_origins(extra_origins)
     hosts = allowed_hosts(allowed)
     app.state.web_guard_origins = allowed  # read by websocket routes (refuse_cross_site_websocket)
@@ -122,4 +139,9 @@ def install_cross_site_guard(app, extra_origins: Iterable[str] = ()) -> None:
             return JSONResponse(status_code=403, content={"detail": "Host not allowed"})
         if is_cross_site(request.method, request.headers, allowed):
             return JSONResponse(status_code=403, content={"detail": "Cross-site request refused"})
+        if require_api_token and request.method.upper() not in SAFE_METHODS:
+            refusal = local_api_token_refusal(request.headers)
+            if refusal:
+                status, detail = refusal
+                return JSONResponse(status_code=status, content={"detail": detail})
         return await call_next(request)

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { withLocalApiToken } from '@/lib/server-api-token.js';
 
 // T-192: same-origin relay to MIA's Insight data service (:8004) data-source selector (T-150 phase 1).
 // Only `/api/sources` is exposed here; the browser never addresses :8004 or a broker. POSTs are already refused
@@ -42,9 +43,9 @@ export async function POST(request) {
   if (typeof dataType !== 'string' || !DATA_TYPE.test(dataType) || typeof provider !== 'string' || !PROVIDER.test(provider)) {
     return NextResponse.json({ detail: 'Body must be {data_type, provider}' }, { status: 400 });
   }
-  return relay({
+  return relay(withLocalApiToken({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ data_type: dataType, provider }),
-  });
+  }));
 }

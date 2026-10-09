@@ -16,6 +16,9 @@ WorkingDirectory=@AIAD_DIR@/apps/web
 Environment=NODE_ENV=production
 Environment=NEXT_TELEMETRY_DISABLED=1
 Environment=AIAD_API_URL=http://127.0.0.1:8766
+# T-367: Next reads the server-only local API token; it is never exposed to browser code.
+EnvironmentFile=-/etc/aiad/aiad.env
+Environment=MARKETMIND_API_TOKEN_REQUIRED=1
 # The server-side proxy reads the API session token from @DATA_HOME@/AIAD/session_token.
 Environment=XDG_DATA_HOME=@DATA_HOME@
 ExecStart=@NODE@ node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3100

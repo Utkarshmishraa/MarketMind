@@ -353,7 +353,7 @@ def create_app(
         allow_headers=['Content-Type', 'X-Request-Id', 'X-Correlation-Id', 'X-Client-Page', 'X-Client-Action'])
     app.add_middleware(RequestTelemetry, client=telemetry)
     from market_observability.web_guard import install_cross_site_guard
-    install_cross_site_guard(app)  # T-089: foreign sites cannot POST to approve, toggle or refresh
+    install_cross_site_guard(app, require_api_token=True)  # T-367: writes need the local server capability token
     from orchestrator.security_guards import install_security_headers
     install_security_headers(app)  # T-290 FT-36: frame-ancestors / X-Frame-Options
     from market_observability.version import build_info, install_version_route

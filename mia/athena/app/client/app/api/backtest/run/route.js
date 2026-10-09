@@ -19,13 +19,13 @@ export async function POST(request) {
         strategy: body?.strategy || body?.config?.strategy || 'default',
       },
     };
-    const response = await fetch(`${AI()}/wealth/backtest/run`, {
+    const response = await fetch(`${AI()}/wealth/backtest/run`, withLocalApiToken({
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(payload),
       cache: 'no-store',
       signal: AbortSignal.timeout(45000),
-    });
+    }));
     const data = await response.json().catch(() => ({}));
     return NextResponse.json(data, { status: response.status });
   } catch (error) {
@@ -38,3 +38,4 @@ export async function POST(request) {
     );
   }
 }
+import { withLocalApiToken } from '@/lib/server-api-token.js';
