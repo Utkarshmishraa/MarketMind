@@ -95,6 +95,7 @@ CHECKS=(
   "mia-insight-data|http://127.0.0.1:8004/health|"
   "mia-insight-reference|http://127.0.0.1:4174/|"
   "mia-collector|http://127.0.0.1:8005/health|"     # OPTIONAL signal collector: healed/reported only if installed and enabled
+  "mia-lan-gateway|http://127.0.0.1:3001/dashboard|" # OPTIONAL home Wi-Fi gateway (T-231/T-445): only if installed and enabled
 )
 
 summary=(); required_bad=()
@@ -157,8 +158,36 @@ if [ "$(systemctl is-failed mia-batches.service 2>/dev/null)" = failed ]; then
   advise batch-failed 21600 mia-batches "After-close batch run failed. ${batch_detail:-See the Batch page (/batches) and journalctl -u mia-batches.}"
 fi
 
+# T-445 (01 F19): a timer that has not fired for longer than its period + 5 minutes is reported (advisory, never a
+# restart). Weekday-only timers use 4 days so a weekend plus one holiday stays quiet. timer|period seconds
+TIMERS=(
+  "aiad-knowledge-intake|120"
+  "marketmind-disk-guard|86400"
+  "marketmind-preopen-check|345600"
+  "marketmind-session-bundle|345600"
+  "mia-ban-list|345600"
+  "mia-batches|345600"
+  "mia-recorder|345600"
+)
+# timer_overdue LAST_TRIGGER_EPOCH PERIOD_SECONDS NOW_EPOCH - 0 when the last trigger is older than period + 300 s.
+# An unknown last trigger (0 / empty: never fired since boot) is not judged.
+timer_overdue() {
+  local last="${1:-0}" period="$2" at="$3"
+  [ "${last:-0}" -gt 0 ] 2>/dev/null || return 1
+  [ $(( at - last )) -gt $(( period + 300 )) ]
+}
+for t in "${TIMERS[@]}"; do
+  IFS='|' read -r tname tperiod <<<"$t"
+  systemctl cat "$tname.timer" >/dev/null 2>&1 || continue
+  [ "$(systemctl is-enabled "$tname.timer" 2>/dev/null)" = enabled ] || continue
+  last_s="$(systemctl show "$tname.timer" -p LastTriggerUSec --value --timestamp=unix 2>/dev/null | tr -dc 0-9)"
+  if timer_overdue "${last_s:-0}" "$tperiod" "$now"; then
+    advise "timer-$tname" 21600 "$tname.service" "Timer $tname.timer last fired $(( (now - last_s) / 60 )) minutes ago (period $(( tperiod / 60 )) min + 5 min): check 'systemctl list-timers $tname.timer'."
+  fi
+done
+
 # "platform" reflects REQUIRED services only: AIAD / Insight copies / the optional collector never degrade it.
-printf '{"checked_at":"%s","results":"%s","platform":"%s","required_failing":"%s"}\n' "$(date -Is)" "${summary[*]}" \
+printf '{"checked_at":"%s","written_at":"%s","results":"%s","platform":"%s","required_failing":"%s"}\n' "$(date -Is)" "$(date -Is)" "${summary[*]}" \
   "$([ "${#required_bad[@]}" -eq 0 ] && echo ok || echo degraded)" "${required_bad[*]:-}" > /var/lib/marketmind/status.json
 # Quiet when healthy: one line per run is enough for the log terminal.
 log "check: ${summary[*]}"
