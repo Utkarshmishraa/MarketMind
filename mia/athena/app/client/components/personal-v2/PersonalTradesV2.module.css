@@ -264,6 +264,7 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
   .sumGrid > .ladder { grid-area: ladder; }
   .sumGrid > .terms { grid-area: terms; align-self: start; }
 }
+@media (min-width: 1300px) { .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (min-width: 1600px) { .sumGrid { grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); } }
 .side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .card { background: var(--s2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }

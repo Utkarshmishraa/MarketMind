@@ -11,7 +11,7 @@ import CopyKiteSymbol from '../personal/CopyKiteSymbol';
 import SetStopForm from '../personal/SetStopForm';
 import {
   acctR, closedReview, entryStopOf, eventsOf, exitAfterStop, exitSourceOf, fillsTable, fmtAcctR, fmtTradeR, istDay, istHM, partialExit,
-  physicalSettlementNote, rowChip, ruleLevels, squareOffFact, stopMoves, stopReached, stopReachedText, stopSourceWord,
+  physicalSettlementNote, rowChip, ruleLevels, shortIstDay, squareOffFact, stopMoves, stopReached, stopReachedText, stopSourceWord,
   isOption, timeState, unavailableText, UNAVAILABLE, UNKNOWN,
 } from './model';
 import {closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor} from './plain';
@@ -135,8 +135,8 @@ function OpenTrade({p, ctx}) {
 function ClosedTrade({p}) {
   return <Details>
     <KV items={[
-      ['Entry', `${istDay(p.entry_at)?.slice(5) || DASH} ${istHM(p.entry_at) || DASH} @ ${fmtPrice(p.entry_price)}`, undefined, p.entry_at_basis || undefined],
-      ['Exit', `${istDay(p.exit_at)?.slice(5) || DASH} ${istHM(p.exit_at) || DASH} @ ${fmtPrice(p.exit_price)}`, undefined, p.exit_price_basis || undefined],
+      ['Entry', `${shortIstDay(p.entry_at) || DASH} ${istHM(p.entry_at) || DASH} @ ${fmtPrice(p.entry_price)}`, undefined, p.entry_at_basis || undefined],
+      ['Exit', `${shortIstDay(p.exit_at) || DASH} ${istHM(p.exit_at) || DASH} @ ${fmtPrice(p.exit_price)}`, undefined, p.exit_price_basis || undefined],
       ['Qty', `${fmtInt(p.quantity)}${isNum(p.lots) ? ` (${fmtInt(p.lots)} lot${Number(p.lots) === 1 ? '' : 's'})` : ''}`],
       ['Hold', fmtHold(p.hold_minutes)],
       ['P&L (fills, gross)', fmtRupees(p.gross_pnl), tone(p.gross_pnl), p.pnl_basis || undefined],
@@ -271,7 +271,7 @@ export default function TradeFile({row, ctx}) {
       <div>
         <h2 title={name}>{name}</h2>
         <div className={styles.kind}>
-          {open ? (p.carried ? 'Open · carried from an earlier session' : 'Open now') : istDay(p.exit_at) === istDay(ctx.now) ? 'Closed today' : `Closed ${istDay(p.exit_at) || DASH}`}
+          {open ? (p.carried ? 'Open · carried from an earlier session' : 'Open now') : istDay(p.exit_at) === istDay(ctx.now) ? 'Closed today' : `Closed ${shortIstDay(p.exit_at) || DASH}`}
           {product ? <> · <Tag tier="info">{product}</Tag></> : <> · product {UNKNOWN}</>}
           {expiry ? ` · expiry ${expiry}` : ''} · not linked to an MIA idea
         </div>

@@ -93,6 +93,42 @@ test('T-637 a closed trade appears without reload after the in-session 30 s poll
   await expect(page.locator('[data-testid="closed-group"]')).toContainText('FEDERALBNK OCT 200 CE');
 });
 
+for (const width of [1366, 1673]) {
+  test(`T-638 personal trade key figures stay in a 3x2 grid at ${width}px`, async ({page}) => {
+    await page.setViewportSize({width, height: 908});
+    await mockBackends(page);
+    await page.goto('/personal-trades?pt=v2');
+    await expect(page.getByLabel('Key figures')).toBeVisible({timeout: 30_000});
+    const grid = await page.getByLabel('Key figures').evaluate(el => ({
+      columns: getComputedStyle(el).gridTemplateColumns.split(' ').length,
+      cards: el.children.length,
+    }));
+    expect(grid).toEqual({columns: 3, cards: 6});
+  });
+}
+
+test('T-638 glossary follows Learn mode and closed trade dates read 9 Sep', async ({page}) => {
+  const date = '2026-09-09';
+  const fixture = {...closed(0, date), entry_at: at('10:02:00', date), exit_at: at('10:40:00', date)};
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.install({time: new Date('2026-10-10T11:00:00+05:30')});
+  await mockBackends(page, POSITIONS, {items: [fixture], totals: null});
+  await page.goto('/personal-trades?pt=v2');
+  await expect(page.getByRole('dialog', {name: 'Glossary'})).toHaveCount(0);
+  const learn = page.getByRole('button', {name: /Learn mode/});
+  await learn.click();
+  await page.getByRole('button', {name: 'Glossary'}).click();
+  await expect(page.getByRole('dialog', {name: 'Glossary'})).toBeVisible();
+  await learn.click();
+  await expect(page.getByRole('dialog', {name: 'Glossary'})).toHaveCount(0);
+  const closedToggle = page.getByTestId('closed-toggle');
+  await closedToggle.click();
+  await page.getByTestId('trade-row').filter({hasText: 'FEDERALBNK OCT 200 CE'}).click();
+  const file = page.getByTestId('trade-file');
+  await expect(file).toContainText('9 Sep');
+  await expect(file).not.toContainText('09-09');
+});
+
 // T-621: long but valid money/R strings must remain readable across the widths in the UI quality baseline.
 for (const [width, height] of [[1280, 720], [1366, 768], [1536, 730], [1673, 908]] as const) {
   test(`T-621 personal trades summary figures do not collide at ${width}x${height}`, async ({page}) => {

@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { loadPtConfig } from '../components/personal-v2/server-config.js';
 import {
   BACKEND_TICKETS, BAND_OPEN_KEY, bandLine, buildLanes, budgetLine, CLOSED_OPEN_KEY, readBandOpen, writeBandOpen, closedSummary, defaultRow, openRowLevels, readClosedOpen, writeClosedOpen, closedReview, entryStopOf, exitSourceOf, fillsTable, fmtAcctR, fmtTradeR, levelMeasure, partialExit, READ_PATHS,
-  readPlan, rBuckets, ruleAdherence, rowChip, ruleLevels, squareOffFact, stopReached, stopReachedText, stopRisk, stripFigures, timeState, tradingMonth,
+  readPlan, rBuckets, ruleAdherence, rowChip, ruleLevels, shortIstDay, squareOffFact, stopReached, stopReachedText, stopRisk, stripFigures, timeState, tradingMonth,
 } from '../components/personal-v2/model.js';
 import { pickPtMode, PT_KEY, queryChoice } from '../components/personal-v2/switch.js';
 import { LEARN_KEY, readLearn, writeLearn } from '../components/personal-v2/teaching.js';
@@ -445,6 +445,10 @@ describe('Kite fills table and exit source from the Tracker (T-391.BE1, T-391.BE
 // bases, formulas, sources and UNAVAILABLE reasons closed under "Details" (still in the page, never dropped).
 describe('trade file reads in one look (plain sentence, key figures, Details closed)', () => {
   const sumOf = html => text((/data-testid="trade-summary"[^>]*>([\s\S]*?)<\/section>/.exec(html) || [])[1] || '');
+  it('formats dates in the short day-month form without a leading zero', () => {
+    expect(shortIstDay('2026-09-09T10:02:00+05:30')).toBe('9 Sep');
+    expect(shortIstDay(null)).toBeNull();
+  });
   it('closed trade: one sentence with net after charges and trade R; six labelled key figures; the ladder', () => {
     expect(closedSentence(C2)).toBe('You bought 1 lot (65 qty) of NIFTY 13th w OCT 25150 CE at ₹92.60 and sold at ₹71.80 — loss ₹1,410.87 after charges (−1.36 trade R).');
     const html = renderToStaticMarkup(<TradeFile row={{ id: 'C2', kind: 'closed', p: C2 }} ctx={ctxFor()} />);

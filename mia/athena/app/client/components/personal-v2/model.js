@@ -39,6 +39,12 @@ export function istDay(v) {
   const t = typeof v === 'number' ? v : Date.parse(v);
   return Number.isFinite(t) ? new Date(t + IST_MS).toISOString().slice(0, 10) : null;
 }
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export function shortIstDay(v) {
+  const day = istDay(v);
+  if (!day) return null;
+  return `${Number(day.slice(8, 10))} ${SHORT_MONTHS[Number(day.slice(5, 7)) - 1]}`;
+}
 export function istHM(v) {
   const t = typeof v === 'number' ? v : Date.parse(v);
   return Number.isFinite(t) ? new Date(t + IST_MS).toISOString().slice(11, 16) : null;

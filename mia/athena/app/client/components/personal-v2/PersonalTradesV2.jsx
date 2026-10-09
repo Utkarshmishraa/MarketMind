@@ -178,6 +178,7 @@ export function PersonalTradesView(props) {
   const {strip, budget, lanes, filter = 'all', onFilter, range, onRange, selectedId, onSelect, view = 'trades', onView, phone, learn,
     onLearn, tourStep = null, onTour, onTourNext, onTourSkip, ctx, performance, onImported, errors = {}, demo, viewed, onSync, syncing, syncMsg, loading = false, now = ctx?.now ?? Date.now()} = props;
   const [glossary, setGlossary] = useState(false);
+  useEffect(() => { if (!learn) setGlossary(false); }, [learn]);
   const rows = allRows(lanes);
   const selected = rows.find(r => r.id === selectedId) || null;
   const pick = list => list.filter(r => matchesFilter(r, filter, ctx));
@@ -225,7 +226,7 @@ export function PersonalTradesView(props) {
       <a className={styles.link} href="?pt=v1" title="Back to the current Personal trades page (remembered in this browser)">Current page</a>
     </nav>
     {view === 'trades' ? null : <StatusPills strip={strip} phone={phone} demo={demo} positionsError={errors.positions} now={now} />}
-    {glossary ? <Glossary onClose={() => setGlossary(false)} /> : null}
+    {learn && glossary ? <Glossary onClose={() => setGlossary(false)} /> : null}
     {errors.positions ? <p className={styles.crit} role="alert">Trade Tracker positions: {UNAVAILABLE} ({errors.positions}). Showing the last rows read, if any.</p> : null}
     {view === 'trades' ? <div className={styles.grid} data-testid="pt-grid">
       <section className={styles.listCol} aria-label="Your trades">
