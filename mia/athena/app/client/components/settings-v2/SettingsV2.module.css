@@ -9,7 +9,7 @@
   --learn: #bfe9d8; --learnBg: #132620; --learnL: #23463b;
   background: var(--bg); color: var(--tx); font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 1.42;
   max-width: 1880px; margin: 0 auto; padding: 10px 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0;
-  height: 100%; overflow: auto; overflow-wrap: anywhere;
+  height: 100%; min-height: 0; overflow: hidden; overflow-wrap: anywhere;
 }
 :global([data-theme='light']) .root {
   --bg: #f6f7f9; --s1: #ffffff; --s2: #f0f2f5; --s3: #e6e9ee; --line: #d5dae1; --line2: #7d8795; --tx: #161b22; --mu: #4a5462;
@@ -30,12 +30,12 @@
 .chip { border: 1px solid var(--line); background: var(--s2); color: var(--mu); border-radius: 999px; padding: 3px 10px; font-size: 13px; cursor: pointer; text-decoration: none; min-height: 30px; display: inline-flex; align-items: center; }
 .chip[aria-pressed='true'], .chip[aria-expanded='true'] { background: var(--s3); color: var(--tx); border-color: var(--line2); font-weight: 600; }
 
-.split { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: 12px; align-items: start; }
+.split { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: 12px; align-items: stretch; flex: 1 1 0; min-height: 0; overflow: hidden; }
 .snav { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 6px; display: flex; flex-direction: column; gap: 2px; position: sticky; top: 0; }
 .lbl { font-size: 12px; letter-spacing: .07em; color: var(--dim); text-transform: uppercase; padding: 8px 8px 2px; font-weight: 600; }
 .snav button { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; text-align: left; background: transparent; border: 0; color: var(--tx); padding: 7px 10px; border-radius: 6px; cursor: pointer; font-size: 14.5px; min-height: 36px; }
 .snav button[aria-current='true'] { background: var(--s3); font-weight: 600; }
-.stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 
 .card { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .h2 { margin: 0; font-size: 15px; font-weight: 600; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
