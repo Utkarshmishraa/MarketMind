@@ -40,7 +40,7 @@ def test_strategy_library_has_evidence_status_and_maps_every_engine_family():
     assert set(CONFIG["engine"]["families"]) <= set(families)
     assert families["STAGED_BREAKOUT"]["status"] == families["STAGED_BREAKDOWN"]["status"] == "UNPROVEN"  # D2
     assert families["INDEX_LEVELS"]["status"] == "UNPROVEN"                                              # D4
-    assert library["classes"]["S6_INTRADAY_MOMENTUM"]["status"] == "DISABLED"                             # D5
+    assert "S6_INTRADAY_MOMENTUM" not in library["classes"]                                                 # D-17 (user, 9 Oct 2026): removed
     assert families["INTRADAY_BREAKOUT"]["class"] == "S5_ORB"
 
 

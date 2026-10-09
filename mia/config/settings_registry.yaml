@@ -1270,20 +1270,6 @@ settings:
       - TREND_UP|HIGH_VOL
       - TREND_DOWN|NORMAL_VOL
       - TREND_DOWN|HIGH_VOL
-    S6_INTRADAY_MOMENTUM:
-      name: Market intraday momentum (first half-hour predicts last half-hour)
-      kind: strategy
-      status: DISABLED
-      evidence:
-      - Gao, Han, Li & Zhou (2018), Market Intraday Momentum, Journal of Financial Economics 129(2); https://www3.nd.edu/~zda/intramom.pdf
-      citation_verified: false
-      params:
-        signal_window: prev_close-09:45
-        position_window: 15:00-15:30
-      eligible_regimes:
-      - TREND_UP|HIGH_VOL
-      - TREND_DOWN|HIGH_VOL
-      - RANGE|HIGH_VOL
     R1_VOL_REGIME:
       name: Volatility regime filter (tool, not a strategy)
       kind: tool

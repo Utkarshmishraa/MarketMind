@@ -94,15 +94,6 @@ classes:
     params: {or_minutes: [5, 30], min_rel_volume: 1.0, top_n_rel_volume: 20, stop_atr: 0.1, atr_sessions: 14,
              exit: session_close}
     eligible_regimes: [TREND_UP|NORMAL_VOL, TREND_UP|HIGH_VOL, TREND_DOWN|NORMAL_VOL, TREND_DOWN|HIGH_VOL]
-  S6_INTRADAY_MOMENTUM:
-    name: Market intraday momentum (first half-hour predicts last half-hour)
-    kind: strategy
-    status: DISABLED                 # D5: needs entries at 15:00, after ideas.yaml entry.last_new_entry_time_ist
-    evidence:
-      - "Gao, Han, Li & Zhou (2018), Market Intraday Momentum, Journal of Financial Economics 129(2); https://www3.nd.edu/~zda/intramom.pdf"
-    citation_verified: false
-    params: {signal_window: "prev_close-09:45", position_window: "15:00-15:30"}
-    eligible_regimes: [TREND_UP|HIGH_VOL, TREND_DOWN|HIGH_VOL, RANGE|HIGH_VOL]
   R1_VOL_REGIME:
     name: Volatility regime filter (tool, not a strategy)
     kind: tool
