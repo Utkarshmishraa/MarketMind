@@ -324,14 +324,20 @@ describe('the page: phone read-only, strip, lanes', () => {
     expect(lanes.open.map(r => r.id)).toEqual(['T2', 'T3']);
     expect(lanes.closedToday.map(r => r.id)).toEqual(['C1', 'C2']);
   });
+  it('open P&L header uses the same open-leg snapshot as the trade file, not the stale day aggregate', () => {
+    const onlyOpen = {...T2, pnl: 143, unrealised: 143};
+    const strip = stripFigures({day: {...DAY, unrealised: 578.5, open_legs: 1}, positions: [onlyOpen], phone: false, now: NOW});
+    expect(strip.open.value).toBe(143);
+    expect(strip.open.count).toBe(1);
+  });
   it('PC: strip UNAVAILABLE with the named position, Sync now and Set my stop render', () => {
-    const strip = stripFigures({ day: DAY, riskDay: RISK_DAY_NO_STOP, sync: positions.sync, phone: false, now: NOW, staleSeconds: 30 });
+    const strip = stripFigures({ day: DAY, positions: positions.items, riskDay: RISK_DAY_NO_STOP, sync: positions.sync, phone: false, now: NOW, staleSeconds: 30 });
     const html = renderToStaticMarkup(<PersonalTradesView {...base} strip={strip} phone={false} ctx={ctxFor({ strip })} />);
     const t = text(html);
     expect(html).toMatch(/data-testid="strip-risk" data-state="unavailable"/);
     expect(t).toMatch(/no stop set on NIFTY 13th w OCT 25100 PE · at least ₹1,695\.00 from entry/);
     expect(t).toMatch(/Daily budget ADVISORY ₹18,000\.00: used UNAVAILABLE/);
-    expect(t).toMatch(/Open P&L \+₹356\.75 3 open · gross · Kite 4 s/);
+    expect(t).toMatch(/Open P&L \+₹1,049\.75 2 open · gross · open trade rows · Kite 4 s/);
     expect(t).toMatch(/Trades today 5 legs opened today · no advisory limit read/);
     expect(t).toMatch(/Reconcile: UNAVAILABLE/);
     expect(t).toMatch(/Sync now/);

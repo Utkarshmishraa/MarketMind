@@ -9,6 +9,12 @@ import {
 } from '@/lib/personal-trades';
 
 const num = v => (isNum(v) ? Number(v) : null);
+const openPnlOf = p => num(p?.unrealised) ?? num(p?.pnl);
+const openPnlSnapshot = positions => {
+  const open = positions.filter(p => p?.status === 'OPEN');
+  const values = open.map(openPnlOf);
+  return {value: values.every(v => v !== null) ? values.reduce((sum, v) => sum + v, 0) : null, count: open.length};
+};
 const IN = (v, digits = 2) => Number(v).toLocaleString('en-IN', {minimumFractionDigits: digits, maximumFractionDigits: digits});
 export const UNAVAILABLE = 'UNAVAILABLE';
 export const UNKNOWN = 'UNKNOWN';
@@ -216,7 +222,7 @@ export function physicalSettlementNote(p = {}, config = {}) {
 
 // ── Strip ──────────────────────────────────────────────────────────────────────────────────────────────────────
 /** The day's figures. PC: risk-day (T-400) for realised net and the loss if every stop fills; phone: the Tracker day. */
-export function stripFigures({day, riskDay, riskDayError, sync, asOf, phone, now = Date.now(), staleSeconds} = {}) {
+export function stripFigures({day, positions, riskDay, riskDayError, sync, asOf, phone, now = Date.now(), staleSeconds} = {}) {
   // the last SUCCESSFUL Kite read (a failed read also stamps last_sync_at, which would hide the real age)
   // last_sync_at is only a fallback for an older Tracker that does not send last_ok_sync_at at all; when the key is
   // present but null (no successful read since a restart) there is no age to show.
@@ -235,7 +241,10 @@ export function stripFigures({day, riskDay, riskDayError, sync, asOf, phone, now
   out.charges = {value: day?.costs ?? null, r: chargesR,
     rText: chargesR != null ? `= ${fmtAcctR(chargesR)}` : (!isNum(day?.costs) ? null : phone ? 'R: PC only' : 'R unknown (1R not read)'),
     sub: 'costs.yaml · per executed order'};
-  out.open = {value: day?.unrealised ?? null, count: day?.open_legs ?? null, sub: 'gross'};
+  const openSnapshot = Array.isArray(positions) ? openPnlSnapshot(positions) : null;
+  out.open = openSnapshot
+    ? {...openSnapshot, sub: 'gross · open trade rows'}
+    : {value: day?.unrealised ?? null, count: day?.open_legs ?? null, sub: 'gross · Tracker day'};
   out.trades = {value: day?.entries_today ?? null, sub: 'count only'};
   out.discipline = dayDiscipline(day);
   out.risk = stopRisk({riskDay, riskDayError, phone});
@@ -407,7 +416,7 @@ export function rowView(row, ctx = {}) {
   if (row.kind === 'open') {
     const qty = num(p.quantity), lot = num(p.lot_size);
     const lots = qty != null && lot ? `${fmtInt(Math.abs(qty) / lot)} lot${Math.abs(qty) / lot === 1 ? '' : 's'}` : qty != null ? `qty ${fmtInt(Math.abs(qty))}` : DASH;
-    return {name, product, chip, metric: fmtRupees(num(p.unrealised) ?? num(p.pnl)), metricValue: num(p.unrealised) ?? num(p.pnl),
+    return {name, product, chip, metric: fmtRupees(openPnlOf(p)), metricValue: openPnlOf(p),
       sub: [p.side, lots, `${isOption(p) ? 'Premium' : 'LTP'} ${fmtPrice(p.ltp)}`].filter(Boolean).join(' · '),
       levels: openRowLevels(p)};
   }

@@ -50,7 +50,7 @@ function Strip({strip, budget, syncMsg}) {
       {k(strip.realised.label, fmtRupees(strip.realised.value), strip.realised.sub, tone(strip.realised.value), 'strip-realised')}
       {k('Gross today', fmtRupees(strip.gross.value), strip.gross.sub, tone(strip.gross.value))}
       {k('Charges today', `${fmtRupees(strip.charges.value, {signed: false})}${strip.charges.rText ? ` ${strip.charges.rText}` : ''}`, strip.charges.sub)}
-      {k('Open P&L', fmtRupees(strip.open.value), `${isNum(strip.open.count) ? `${fmtInt(strip.open.count)} open · ` : ''}gross · Kite ${strip.lastSync ? ageText(strip.age) : UNAVAILABLE}`, strip.stale ? undefined : tone(strip.open.value), 'strip-open')}
+      {k('Open P&L', fmtRupees(strip.open.value), `${isNum(strip.open.count) ? `${fmtInt(strip.open.count)} open · ` : ''}${strip.open.sub} · Kite ${strip.lastSync ? ageText(strip.age) : UNAVAILABLE}`, strip.stale ? undefined : tone(strip.open.value), 'strip-open')}
       <div className={styles.k} data-testid="strip-risk" data-state={r.state}><span>Loss if every stop fills</span>
         <b className={styles.num} data-tone={r.state === 'unavailable' ? 'act' : undefined}>{r.state === 'ok' ? r.text : r.state === 'pc-only' ? 'PC only' : UNAVAILABLE}</b>
         <small title={riskSub}>{riskSub}</small></div>
@@ -255,7 +255,7 @@ export default function PersonalTradesV2({config}) {
   const lanes = useMemo(() => buildLanes({positions: posData, trades, now}), [posData, trades, today]);
   const oneR = isNum(riskDay.data?.one_r) ? Number(riskDay.data.one_r)
     : (posData?.items || []).map(p => p?.sizing?.budget).find(isNum) ?? null;
-  const strip = stripFigures({day: posData?.day, riskDay: phone ? null : riskDay.data, riskDayError: riskDay.error, sync: posData?.sync,
+  const strip = stripFigures({day: posData?.day, positions: posData?.items, riskDay: phone ? null : riskDay.data, riskDayError: riskDay.error, sync: posData?.sync,
     asOf: posData?.as_of, phone, now, staleSeconds: config?.staleSeconds});
   strip.livePrices = demoView.show ? livePriceLine(live.data, now) : null;   // 8 Oct: live vs delayed, age counting up
   const ctx = {config, oneR, now, phone, day: posData?.day, learn, strip, onStopSaved: () => positions.reload()};
