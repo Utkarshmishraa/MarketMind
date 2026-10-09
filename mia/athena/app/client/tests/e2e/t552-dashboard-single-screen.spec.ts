@@ -1,0 +1,140 @@
+import {test, expect, type Page} from '@playwright/test';
+
+// T-552 (user/client 9 Oct 15:45): Dashboard v2 fits one screen with no wasted space at 1366x768 and 1673x908 (the live
+// machine), and still at 1920x1080. SIMULATED payloads only: every backend request is answered here (a catch-all refuses
+// anything unmocked), so no live market data and no live personal P&L is read or captured. The clock is fixed to a
+// trading-day session time so the run is deterministic. Run against a server built from this checkout, e.g.
+//   npx next dev -p 3105   then   DASH_V2_BASE_URL=http://127.0.0.1:3105 npx playwright test t552-dashboard-single-screen
+// DASH_V2_SHOTS=<dir> (and DASH_V2_TAG=before|after) also writes the screenshots.
+test.use({channel: process.platform === 'win32' ? 'msedge' : undefined, baseURL: process.env.DASH_V2_BASE_URL || undefined});
+
+const AT = '2026-10-08T11:41:58+05:30';   // Thursday 8 Oct 2026, a CAS-era trading day, mid-session
+const SECTORS: Record<string, string[]> = {
+  'Financial Services': ['HDFCBANK', 'ICICIBANK', 'SBIN', 'KOTAKBANK', 'AXISBANK', 'BAJFINANCE', 'BAJAJFINSV', 'SHRIRAMFIN', 'HDFCLIFE', 'SBILIFE', 'INDUSINDBK', 'JIOFIN'],
+  'Information Technology': ['TCS', 'INFY', 'HCLTECH', 'WIPRO', 'TECHM', 'LTIM'],
+  'Oil Gas & Consumable Fuels': ['RELIANCE', 'ONGC', 'BPCL', 'COALINDIA'],
+  'Fast Moving Consumer Goods': ['HINDUNILVR', 'ITC', 'NESTLEIND', 'BRITANNIA', 'TATACONSUM'],
+  'Automobile and Auto Components': ['MARUTI', 'TATAMOTORS', 'M&M', 'BAJAJ-AUTO', 'EICHERMOT', 'HEROMOTOCO'],
+  'Healthcare': ['SUNPHARMA', 'CIPLA', 'DRREDDY', 'APOLLOHOSP'],
+  'Metals & Mining': ['TATASTEEL', 'JSWSTEEL', 'HINDALCO', 'ADANIENT'],
+  'Construction': ['LT'], 'Power': ['NTPC', 'POWERGRID'], 'Telecommunication': ['BHARTIARTL'],
+  'Consumer Durables': ['TITAN', 'ASIANPAINT'], 'Construction Materials': ['ULTRACEMCO', 'GRASIM'], 'Services': ['ADANIPORTS'],
+};
+const MEMBERS = Object.entries(SECTORS).flatMap(([sector, symbols]) => symbols.map(symbol => ({symbol, name: `${symbol} Ltd. (fixture)`, sector, provider_symbol: `NSE:${symbol}`})));
+const change = (symbol: string) => { let h = 0; for (const c of symbol) h = (h * 31 + c.charCodeAt(0)) % 997; return Number(((h / 997) * 6 - 3.1).toFixed(2)); };
+const idx = (symbol: string, last: number, chg: number, pct: number, open: number, high: number, low: number, prev: number) =>
+  ({symbol, name: symbol, last, change: chg, percent_change: pct, open, high, low, previous_close: prev, timestamp: AT});
+const INDICES = {source: 'KITE_LIVE', orchestrator: {status: 'VALID', observed_at: AT}, indices: [
+  idx('NIFTY', 25184.3, 104.7, 0.42, 25090, 25201, 25061, 25079.6),
+  idx('BANKNIFTY', 56412.1, -101.6, -0.18, 56450, 56598.4, 56301.2, 56513.7),
+  idx('FINNIFTY', 26655.4, 36.2, 0.14, 26610, 26702.9, 26590.1, 26619.2),
+  idx('MIDCPNIFTY', 13562.75, -168.45, -1.23, 13707.35, 13754.8, 13527.75, 13731.2),
+], vix: {current: 13.12, change: -0.28, percent_change: -2.09}, breadth: {advances: 31, declines: 18, ratio: 1.72, constituents_quoted: 49}};
+const option = (id: string, price: number, ask: number) => ({event_id: id, segment: 'FNO', payload: {price, contract: {display_name: `${id} 1420 CE (fixture)`}},
+  liquidity: {ask, as_of: AT}, risk_gate: {checks: [{name: 'premium_chase', limit: 10, status: 'PASS'}]}});
+const MONITOR = {as_of: AT, counts: {queue: 3, active: 1, waiting: 2},
+  queue: {items: [option('RELIANCE', 31.2, 30.1), option('HDFCBANK', 10, 11.28), option('SBIN', 5, 5)]},
+  alerts: [{event_id: 'a1', tier: 'critical', name: 'BANKNIFTY 56500 PE (fixture)'}, {event_id: 'a3', tier: 'info'}],
+  active: [{display_name: 'NIFTY 25200 CE (fixture)', stop: 80, current_stop: 85, closing: false}],
+  closed_today: {day: {trades: 2, closed_net: -331.96, unrealised: 356.75, open_legs: 1}}};
+
+async function mockBackends(page: Page) {
+  const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
+  await page.route('**/*', async route => {   // refuse everything not mocked below (registered first, so specific routes win)
+    const u = new URL(route.request().url());
+    const base = new URL(process.env.DASH_V2_BASE_URL || 'http://127.0.0.1:3000');
+    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/') && !u.pathname.startsWith('/api/')) return route.continue();
+    return route.fulfill(json({detail: 'e2e fixture: not mocked'}, 503));
+  });
+  await page.route('**/mia-backend/athena/broker/kite/dashboard/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/indices')) return route.fulfill(json({indices: ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'].map(s => ({symbol: s, provider_symbol: `NSE:${s}`, has_members: true}))}));
+    if (url.pathname.endsWith('/members')) return route.fulfill(json({status: 'AVAILABLE', source: 'fixture', members: MEMBERS}));
+    return route.fulfill(json({quotes: url.searchParams.getAll('symbols').map(instrument => {
+      const symbol = instrument.replace('NSE:', '');
+      return {instrument, last_price: 1000 + symbol.length * 137, change_pct: change(symbol), status: symbol === 'WIPRO' ? 'STALE' : 'VALID', timestamp: AT};
+    })}));
+  });
+  await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill(json(INDICES)));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/monitor*', route => route.fulfill(json(MONITOR)));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/alerts/acks*', route => route.fulfill(json({acks: []})));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-budget*', route => route.fulfill(json({daily_budget_rupees: 18000, one_r: 6000, confirmed: true})));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({daily_budget: 18000, one_r: 6000, used: 2210.4, used_pct: 12.3})));
+  await page.route('**/mia-backend/athena/session/today*', route => route.fulfill(json({checks: [
+    {name: 'Zerodha session', status: 'PASS'}, {name: 'Services', status: 'PASS'}, {name: 'Market data', status: 'PASS'},
+    {name: 'Orchestrator', status: 'PASS'}, {name: 'Tracker sync', status: 'PASS'}, {name: 'Alerts', status: 'WARN'}]})));
+}
+
+/** Largest axis-aligned rectangle inside the dashboard with no content (text, controls, visuals), in px². */
+async function layoutFacts(page: Page) {
+  return page.evaluate(() => {
+    const root = document.querySelector('main[data-phase]') as HTMLElement;
+    const r = root.getBoundingClientRect();
+    const box = {x0: Math.max(0, r.left), y0: Math.max(0, r.top), x1: Math.min(innerWidth, r.right), y1: Math.min(innerHeight, r.bottom)};
+    const cell = 8, cols = Math.ceil((box.x1 - box.x0) / cell), rows = Math.ceil((box.y1 - box.y0) / cell);
+    const grid = Array.from({length: rows}, () => new Uint8Array(cols));
+    const mark = (q: DOMRect) => {
+      if (q.width < 1 || q.height < 1) return;
+      const c0 = Math.max(0, Math.floor((q.left - box.x0) / cell)), c1 = Math.min(cols - 1, Math.floor((q.right - box.x0) / cell));
+      const r0 = Math.max(0, Math.floor((q.top - box.y0) / cell)), r1 = Math.min(rows - 1, Math.floor((q.bottom - box.y0) / cell));
+      for (let y = r0; y <= r1; y++) for (let x = c0; x <= c1; x++) grid[y][x] = 1;
+    };
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!n.textContent || !n.textContent.trim()) continue;
+      const range = document.createRange(); range.selectNodeContents(n);
+      for (const q of range.getClientRects()) mark(q);
+    }
+    root.querySelectorAll('button, select, input, svg, [role="img"], [data-viz]').forEach(el => mark(el.getBoundingClientRect()));
+    // maximal empty rectangle (histogram method)
+    const h = new Array(cols).fill(0); let best = 0;
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) h[x] = grid[y][x] ? 0 : h[x] + 1;
+      const stack: number[] = [];
+      for (let x = 0; x <= cols; x++) {
+        const cur = x === cols ? 0 : h[x];
+        while (stack.length && h[stack[stack.length - 1]] >= cur) {
+          const top = stack.pop() as number; const left = stack.length ? stack[stack.length - 1] + 1 : 0;
+          best = Math.max(best, h[top] * (x - left));
+        }
+        stack.push(x);
+      }
+    }
+    const scrollers = [document.documentElement, root, root.parentElement as HTMLElement]
+      .filter(el => el.scrollHeight > el.clientHeight + 1).map(el => el.tagName + '.' + String(el.className).slice(0, 30));
+    return {emptyPx: best * cell * cell, viewportPx: innerWidth * innerHeight, rootBottom: r.bottom, scrollers,
+      hScroll: document.documentElement.scrollWidth > innerWidth + 1 || root.scrollWidth > root.clientWidth + 1};
+  });
+}
+
+for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const) {
+  test(`dashboard v2 at ${width}x${height}: one screen, no wasted space, nothing clipped`, async ({page}, info) => {
+    await page.setViewportSize({width, height});
+    await page.clock.setFixedTime(new Date(AT));
+    await mockBackends(page);
+    await page.goto('/dashboard?dash=v2');
+    await expect(page.locator('main[data-phase]')).toBeVisible({timeout: 60_000});
+    await expect(page.getByRole('button', {name: /^HDFCBANK/})).toBeVisible({timeout: 30_000});
+    await expect(page.getByText('31 ▲ · 18 ▼').first()).toBeVisible();
+    await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});   // dev-only error overlay
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    const shot = await page.screenshot();
+    await info.attach(`dash-v2-${width}`, {body: shot, contentType: 'image/png'});
+    if (process.env.DASH_V2_SHOTS) {
+      const fs = await import('node:fs');
+      fs.mkdirSync(process.env.DASH_V2_SHOTS, {recursive: true});
+      fs.writeFileSync(`${process.env.DASH_V2_SHOTS}/${process.env.DASH_V2_TAG || 'after'}-${width}x${height}.png`, shot);
+    }
+    const facts = await layoutFacts(page);
+    expect(facts.scrollers, 'no page-level vertical scroll').toEqual([]);
+    expect(facts.hScroll, 'no horizontal scroll').toBe(false);
+    expect(facts.emptyPx / facts.viewportPx, `largest empty region ${facts.emptyPx} px²`).toBeLessThanOrEqual(0.10);
+    // B1: every index shows its day range, fully on screen (nothing clipped behind a horizontal scroller)
+    const ranges = page.getByTestId('index-range');
+    await expect(ranges).toHaveCount(4);
+    for (let i = 0; i < 4; i++) await expect(ranges.nth(i)).toBeInViewport({ratio: 1});
+    // the new visuals are on the first screen
+    for (const id of ['breadth-bar', 'sector-bars', 'your-day-tiles', 'needs-chips']) await expect(page.getByTestId(id)).toBeInViewport();
+  });
+}

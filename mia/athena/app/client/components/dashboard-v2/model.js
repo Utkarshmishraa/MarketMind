@@ -4,6 +4,10 @@ import {istClock} from '@/lib/ist-format';
 import {dayLabel, hmText, istNow, isAfterClose, isBeforeOpen} from './schedule';
 
 export const UNAVAILABLE = 'UNAVAILABLE';
+/** T-547: shown until a source's first answer arrives (a slow first call is not an error). */
+export const LOADING = 'loading…';
+/** True while a polled source has neither data nor an error yet. */
+export const isLoading = source => Boolean(source) && !source.data && !source.error;
 export const isNum = v => v !== null && v !== undefined && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v));
 const n = v => Number(v);
 
@@ -176,7 +180,7 @@ export function breadthView(insight) {
   if (!b || !isNum(b.advances) || !isNum(b.declines)) return {main: UNAVAILABLE, sub: 'breadth not in the index feed'};
   const quoted = isNum(b.constituents_quoted) ? `${b.constituents_quoted} quoted` : 'quoted count not supplied';
   return {main: `${b.advances} ▲ · ${b.declines} ▼`, sub: `NIFTY 50 · ${quoted}${isNum(b.ratio) ? ` · A/D ${n(b.ratio).toFixed(2)}` : ''}`,
-    advances: n(b.advances), declines: n(b.declines)};
+    advances: n(b.advances), declines: n(b.declines), quoted: isNum(b.constituents_quoted) ? n(b.constituents_quoted) : null};
 }
 
 /** Auction freeze (review must-fix 4): from the CM_CAS auction start every CAS stock's continuous LTP stops. */
@@ -269,7 +273,10 @@ export function yourDayView(monitor, monitorError = '') {
   const net = isNum(day.closed_net) ? signedRupees(day.closed_net)
     : day.trades ? `${UNAVAILABLE} (charges unknown)` : '₹0.00';
   const open = isNum(day.unrealised) ? `open ${signedRupees(day.unrealised)} gross` : day.open_legs ? `open ${UNAVAILABLE}` : 'no open trades';
-  return {main: net, sub: `realised net · ${open}`, tone: dir(day.closed_net)};
+  // T-552: the same figures split for the KPI tiles (nothing recomputed)
+  const openText = isNum(day.unrealised) ? signedRupees(day.unrealised) : day.open_legs ? UNAVAILABLE : 'none open';
+  return {main: net, sub: `realised net · ${open}`, tone: dir(day.closed_net),
+    open: isNum(day.unrealised) ? n(day.unrealised) : null, openText, trades: isNum(day.trades) ? n(day.trades) : null};
 }
 
 /** The desk summary card: counts that need you and the top ideas to approve (top 2 of N). */

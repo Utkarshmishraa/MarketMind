@@ -8,17 +8,17 @@ const parts = read('../components/dashboard-v2/parts.jsx');
 const globalCss = read('../app/globals.css');
 
 describe('T-533 Dashboard v2 readability at 1366 and 1920', () => {
-  it('keeps Day range visible and index names on one line at 1366', () => {
-    expect(parts).toContain('fromOpenCol');
-    expect(dashboard).toMatch(/\.table th\[scope='row'\]\s*\{[^}]*white-space:\s*nowrap/);
-    expect(dashboard).toMatch(/@media\s*\(max-width:\s*1440px\)[\s\S]*?\.fromOpenCol\s*\{\s*display:\s*none;?\s*\}/);
-    expect(dashboard).toMatch(/@media\s*\(min-width:\s*1181px\)\s*and\s*\(max-width:\s*1440px\)[\s\S]*?\.band\s*\{[^}]*minmax\(560px,\s*1fr\)/);
+  // T-552 replaced the Indices table with one tile per index, so the T-533 column rules became tile rules.
+  it('keeps the day range visible for every index and index names on one line at 1366 (T-552 tiles)', () => {
+    expect(parts).toMatch(/data-testid="index-range"/);
+    expect(dashboard).toMatch(/\.idxName\s*\{[^}]*white-space:\s*nowrap/);
+    expect(dashboard).not.toMatch(/\.scrollX\s*\{/);   // no horizontal scroller to hide a column behind
   });
 
-  it('stretches the heatmap to match the Indices card instead of a 28vh scroll box', () => {
-    expect(dashboard).toMatch(/\.band\s*\{[^}]*align-items:\s*stretch/);
-    expect(dashboard).toMatch(/\.heat\s*\{[^}]*flex:\s*1/);
-    expect(dashboard).toMatch(/\.heatScroll\s*\{[^}]*flex:\s*1[^}]*min-height:\s*0/);
+  it('stretches the heatmap to its cell instead of a 28vh scroll box (T-552 board grid)', () => {
+    expect(dashboard).toMatch(/\.board\s*\{[^}]*align-items:\s*stretch/);
+    expect(dashboard).toMatch(/\.fillBody\s*\{[^}]*flex:\s*1 1 0[^}]*min-height:\s*0/);
+    expect(parts).toMatch(/styles\.heatScroll\}\s*\$\{styles\.fillBody\}/);
     expect(dashboard).not.toMatch(/\.heatScroll\s*\{[^}]*height:\s*28vh/);
   });
 

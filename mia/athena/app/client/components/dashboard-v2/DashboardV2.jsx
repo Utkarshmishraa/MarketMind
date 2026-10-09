@@ -8,13 +8,13 @@ import styles from './DashboardV2.module.css';
 import {
   breadthView, closeWording, dailyBudgetView, deskSummary, eventsView, freezeNote, freshness, gapFor, indexName,
   movers, newestStamp, prevDayRange, price, PROVIDER, readinessLine, sectorStats, signedPct, signedPts, UNAVAILABLE,
-  vixView, yourDayView, ageSeconds, ageText,
+  vixView, yourDayView, ageSeconds, ageText, isLoading, LOADING,
 } from './model';
 import {hmText, phaseAt, phaseLabel, phaseTone} from './schedule';
 import {readLearn, TOUR, WHY, writeLearn} from './teaching';
 import {useAcks, useMonitor, useNow, usePremarketPlan, useRiskBudget, useRiskDay, useSessionToday} from './useDashV2';
 import {
-  DeskCard, GlossaryPanel, HeatBand, IndicesCard, KpiLine, MoversCard, PreOpenCard, SectorsCard, TopBar, TourBar,
+  DeskCard, GlossaryPanel, HeatBand, MarketLine, MoversCard, PreOpenCard, SectorsCard, TopBar, TourBar,
 } from './parts';
 import ResearchDrawer from './ResearchDrawer';
 
@@ -62,10 +62,15 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
   const vix = vixView(insight?.data?.vix, phase);
   const breadth = breadthView(insight);
   const best = sectors[0], worst = sectors.length > 1 ? sectors[sectors.length - 1] : null;
-  const desk = deskSummary(monitor?.data, acks?.data, now, {monitorError: monitor?.error, acksError: acks?.error});
-  const yourDay = yourDayView(monitor?.data, monitor?.error);
-  const budget = dailyBudgetView(risk?.data, monitor?.data, {riskError: risk?.error, monitorError: monitor?.error,
-    riskDay: riskDay?.data, riskDayError: riskDay?.error});
+  // T-547: until the desk monitor (or /risk-day) first answers, these read "loading…", never UNAVAILABLE
+  const monitorLoading = isLoading(monitor);
+  const desk = monitorLoading ? {available: false, loading: true, reason: 'waiting for the desk monitor'}
+    : deskSummary(monitor?.data, acks?.data, now, {monitorError: monitor?.error, acksError: acks?.error});
+  const yourDay = monitorLoading ? {main: LOADING, sub: 'waiting for the Trade Tracker day summary', loading: true}
+    : yourDayView(monitor?.data, monitor?.error);
+  const budget = monitorLoading || isLoading(riskDay)
+    ? {...dailyBudgetView(risk?.data, null, {riskDay: {}}), used: null, pct: null, main: LOADING, loading: true, reason: 'waiting for /api/orchestrator/risk-day'}
+    : dailyBudgetView(risk?.data, monitor?.data, {riskError: risk?.error, monitorError: monitor?.error, riskDay: riskDay?.data, riskDayError: riskDay?.error});
   const readiness = readinessLine(today?.data, today?.error);
   const closeLabel = closeWording(phase);
 
@@ -73,7 +78,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
     {id: 'nifty', label: 'NIFTY 50', main: nifty ? price(nifty.last) : UNAVAILABLE, tone: nifty ? (Number(nifty.change) > 0 ? 'up' : Number(nifty.change) < 0 ? 'down' : 'flat') : undefined,
       sub: nifty ? `${signedPts(nifty.change)} · ${signedPct(nifty.percent_change)} · ${indexFrozen || indexFresh.text}` : (insight?.error || 'index feed loading'),
       stale: indexFresh.stale || Boolean(indexFrozen), why: WHY.nifty},
-    {id: 'needs', label: 'Needs you', href: '/orchestrator', main: desk.available ? `${desk.critical} critical · ${desk.toDecide} to decide` : UNAVAILABLE,
+    {id: 'needs', label: 'Needs you', href: '/orchestrator', main: desk.available ? `${desk.critical} critical · ${desk.toDecide} to decide` : desk.loading ? LOADING : UNAVAILABLE,
       tone: desk.available && desk.critical ? 'critical' : undefined, sub: desk.available ? 'on the desk' : desk.reason, why: WHY.needs},
     {id: 'vix', label: 'India VIX', main: vix.main, sub: vix.sub, tone: vix.preopen ? undefined : (Number(vix.change) > 0 ? 'up' : Number(vix.change) < 0 ? 'down' : 'flat'),
       stale: indexFresh.stale, why: WHY.vix},
@@ -98,37 +103,34 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
 
 export function DashboardView({view, ui, set, universe, now}) {
   const {phase} = view;
+  // T-552: one screen. The root is a full-height column (strip, market line, board, footer); the board is a CSS grid
+  // that takes the rest of the height, every panel stretches to its cell and scrolls inside only when it overflows.
   return (
-    <main className={styles.root} data-phase={phase.id} data-tab={ui.phoneTab}>
+    <main className={`${styles.root} ${styles.screen}`} data-phase={phase.id} data-tab={ui.phoneTab} data-layout="one-screen">
       <TopBar phaseText={view.phaseText} phaseTone={view.phaseTone} kiteAge={view.kiteAge} learn={ui.learn}
         onLearn={set.toggleLearn} onTour={() => set.tour(1)} onGlossary={() => set.glossary(!ui.glossary)} readiness={view.readiness} phoneReadOnly />
       <TourBar step={ui.tour} onNext={() => set.tour(ui.tour >= TOUR.length ? 0 : ui.tour + 1)} onSkip={() => set.tour(0)} />
       {ui.glossary && <GlossaryPanel onClose={() => set.glossary(false)} />}
-      <div data-tour="1" className={ui.tour === 1 ? styles.tourFocus : undefined}>
-        <KpiLine kpis={view.kpis} why={ui.why} onWhy={set.why} />
+      <div data-tour="1" className={ui.tour === 1 || ui.tour === 2 ? styles.tourFocus : undefined}>
+        <MarketLine rows={view.indexRows} kpis={view.kpis} breadth={view.breadth} phase={phase} fresh={view.indexFresh} frozen={view.indexFrozen}
+          selected={ui.selected} selectable={view.selectable} onSelect={set.selected} rowAge={view.rowAge} why={ui.why} onWhy={set.why} />
       </div>
       {view.showPre && <PreOpenCard phaseId={phase.id} gaps={view.gaps} vix={view.vix} events={view.events} prevRanges={view.prevRanges} learn={ui.learn} />}
       <nav className={styles.phoneTabs} aria-label="Dashboard sections">
         {[['idx', 'Indices'], ['mov', 'Movers'], ['desk', 'Desk']].map(([id, label]) => (
           <button key={id} type="button" aria-pressed={ui.phoneTab === id} onClick={() => set.phoneTab(id)}>{label}</button>))}
       </nav>
-      <div className={styles.band}>
-        <div className={ui.tour === 2 ? styles.tourFocus : undefined}>
-          <IndicesCard rows={view.indexRows} vix={view.vix} phase={phase} fresh={view.indexFresh} selected={ui.selected} selectable={view.selectable}
-            onSelect={set.selected} frozen={view.indexFrozen} learn={ui.learn} rowAge={view.rowAge} />
-        </div>
+      <div className={styles.board} data-testid="dash-board">
         <HeatBand universe={universe} groups={view.groups} mode={ui.heatMode} onMode={set.heatMode} choices={view.choices} more={view.more}
           selected={ui.selected} onSelect={set.selected} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} learn={ui.learn} />
-      </div>
-      <div className={styles.lower}>
-        <div className={ui.tour === 3 ? styles.tourFocus : undefined}>
-          <MoversCard lists={view.moverLists} basis={ui.moversBasis} onBasis={set.moversBasis} side={ui.moversSide} onSide={set.moversSide}
+        <SectorsCard sectors={view.sectors} frozen={view.frozen} universeName={universe.name} learn={ui.learn} why={ui.why} onWhy={set.why} whyText={WHY.sectors} />
+        <div className={`${styles.cell} ${ui.tour === 3 ? styles.tourFocus : ''}`}>
+          <MoversCard lists={view.moverLists} basis={ui.moversBasis} onBasis={set.moversBasis}
             onOpen={set.research} frozen={view.frozen} universeName={universe.name} learn={ui.learn} />
         </div>
-        <div className={ui.tour === 4 ? styles.tourFocus : undefined}>
+        <div className={`${styles.cell} ${ui.tour === 4 ? styles.tourFocus : ''}`}>
           <DeskCard desk={view.desk} yourDay={view.yourDay} budget={view.budget} learn={ui.learn} why={ui.why} onWhy={set.why} />
         </div>
-        <SectorsCard breadth={view.breadth} sectors={view.sectors} frozen={view.frozen} universeName={universe.name} learn={ui.learn} />
       </div>
       {ui.research && <ResearchDrawer symbol={ui.research} item={universe.items.find(i => i.symbol === ui.research)} indexName={universe.name}
         now={now} onClose={() => set.research('')} />}

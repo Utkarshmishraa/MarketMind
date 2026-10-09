@@ -1,9 +1,11 @@
 'use client';
 // T-395 Dashboard v2 presentational parts. Props in, markup out: no fetching, no clock (tested with static rendering).
+// T-552: one screen, visuals over text (index tiles with a day-range bar, breadth bar, treemap-like heatmap, sector and
+// mover bars, KPI tiles and count chips). Every visual is drawn from data already on the page; none is invented.
 import Link from 'next/link';
 import styles from './DashboardV2.module.css';
 import {
-  UNAVAILABLE, dir, fromOpen, indexName, isNum, price, rupees, signedPct, signedPts,
+  LOADING, UNAVAILABLE, dir, fromOpen, indexName, isNum, price, rupees, signedPct, signedPts,
 } from './model';
 import {GLOSSARY, TOUR} from './teaching';
 
@@ -46,7 +48,7 @@ export function TourBar({step, onNext, onSkip}) {
 export function TopBar({phaseText, phaseTone, kiteAge, learn, onLearn, onTour, onGlossary, readiness, phoneReadOnly}) {
   return (
     <header className={styles.top}>
-      <h1 className={styles.title}>Dashboard</h1>
+      <h1 className={styles.srOnly}>Dashboard</h1>
       <span className={styles.pill} data-tone={phaseTone} data-testid="phase-pill">{phaseText}</span>
       <span className={styles.pill} data-tone={kiteAge.stale ? 'action' : kiteAge.closed ? 'info' : 'ok'} data-testid="kite-age">
         Kite indices · {kiteAge.text}</span>
@@ -56,7 +58,7 @@ export function TopBar({phaseText, phaseTone, kiteAge, learn, onLearn, onTour, o
       <button type="button" className={styles.btn} aria-pressed={learn} onClick={onLearn}>Learn {learn ? 'ON' : 'OFF'}</button>
       <button type="button" className={styles.btn} onClick={onGlossary}>Glossary</button>
       <button type="button" className={`${styles.btn} ${styles.desktopOnly}`} onClick={onTour}>Tour</button>
-      <a className={`${styles.btn} ${styles.ghost}`} href="?dash=v1" title="Return to the current dashboard (remembered in this browser)">Current dashboard</a>
+      <a className={`${styles.btn} ${styles.ghost}`} href="?dash=v1" aria-label="Current dashboard (v1 layout)" title="Return to the current dashboard (remembered in this browser)">v1 layout</a>
     </header>
   );
 }
@@ -69,21 +71,6 @@ export function ReadinessLine({line}) {
   );
 }
 
-// ── KPI line ────────────────────────────────────────────────────────────────────────────────────────────────────
-export function KpiLine({kpis, why, onWhy}) {
-  return (
-    <div className={styles.kpis} role="group" aria-label="The market in one line">
-      {kpis.map(k => (
-        <div key={k.id} className={styles.kpi} data-kpi={k.id} data-stale={k.stale || undefined}>
-          <span className={styles.kpiHead}>{k.href ? <Link href={k.href}>{k.label}</Link> : k.label}
-            <Why id={k.id} label={k.label} text={k.why} open={why === k.id} onToggle={onWhy} /></span>
-          <b className={styles.num} data-dir={k.tone} data-unavailable={String(k.main).startsWith(UNAVAILABLE) || undefined}>{k.main}</b>
-          <small>{k.sub}</small>
-        </div>
-      ))}
-    </div>
-  );
-}
 
 // ── pre-open card: market facts only (gap, VIX, events); readiness is one line owned by Session control ─────────
 export function PreOpenCard({phaseId, gaps, vix, events, prevRanges, learn}) {
@@ -105,14 +92,15 @@ export function PreOpenCard({phaseId, gaps, vix, events, prevRanges, learn}) {
   );
 }
 
-// ── indices ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+// ── indices: one tile per index (T-552: visuals, not a table) ─────────────────────────────────────────────────────
 export function RangeBar({low, high, last, previous, open}) {
   const ok = [low, high, last].every(isNum) && Number(high) > Number(low);
-  if (!ok) return <span className={styles.range} aria-label="Day range unavailable" />;
+  if (!ok) return <span className={styles.range} aria-label="Day range unavailable" data-testid="index-range" data-viz />;
   const pos = v => `${Math.min(100, Math.max(0, ((Number(v) - Number(low)) / (Number(high) - Number(low))) * 100))}%`;
   const inside = v => isNum(v) && Number(v) >= Number(low) && Number(v) <= Number(high);
   return (
-    <span className={styles.range} role="img"
+    <span className={styles.range} role="img" data-testid="index-range" data-viz
       aria-label={`Day range ${price(low)} to ${price(high)}, last ${price(last)}${isNum(open) ? `, open ${price(open)}` : ''}${isNum(previous) ? `, previous close ${price(previous)}` : ''}`}>
       {inside(previous) && <i className={styles.markPrev} style={{left: pos(previous)}} />}
       {inside(open) && <i className={styles.markOpen} style={{left: pos(open)}} data-testid="open-marker" />}
@@ -121,120 +109,168 @@ export function RangeBar({low, high, last, previous, open}) {
   );
 }
 
-export function IndicesCard({rows, vix, phase, fresh, selected, selectable, onSelect, frozen, learn, rowAge}) {
+/** Tile tint from the move: the up/down token mixed into the surface, stronger for a bigger move (2 % = full). */
+export function moveTint(move, stale = false, base = 'var(--s2)') {
+  if (!isNum(move)) return undefined;
+  const strength = Math.round((12 + Math.min(1, Math.abs(Number(move)) / 2) * 48) * (stale ? 0.45 : 1));
+  return `color-mix(in srgb, ${Number(move) >= 0 ? 'var(--up)' : 'var(--down)'} ${strength}%, ${base})`;
+}
+
+export function IndexTile({row, phase, selected, can, onSelect, stale, rowAge}) {
+  const fo = fromOpen(row, phase);
+  const name = indexName(row);
+  const body = (
+    <>
+      <span className={styles.idxName} title={name}>{name}</span>
+      <b className={`${styles.idxLast} ${styles.num}`}>{price(row.last)}</b>
+      <span className={`${styles.idxChg} ${styles.num}`} data-dir={dir(row.percent_change)}>{signedPts(row.change)} · {signedPct(row.percent_change)}</span>
+      <RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} open={row.open} />
+      <span className={`${styles.idxRange} ${styles.num}`} title="Today's low and high"><span>L {price(row.low)}</span><span>H {price(row.high)}</span></span>
+      {fo && <span className={`${styles.idxOpen} ${styles.num}`} data-dir={dir(fo.pts)} title="Last vs today's open">from open {signedPts(fo.pts)} ({signedPct(fo.pct)})</span>}
+      <small className={styles.phoneAge}>{rowAge(row)}</small>
+    </>
+  );
+  const common = {className: styles.idxTile, 'data-dir': dir(row.percent_change), 'data-stale': stale || undefined,
+    style: stale ? undefined : {borderTopColor: Number(row.percent_change) > 0 ? 'var(--up)' : Number(row.percent_change) < 0 ? 'var(--down)' : 'var(--line2)'}};
+  return can
+    ? <button type="button" {...common} aria-pressed={selected} onClick={() => onSelect(row.provider)}
+      title={`Load the ${name} companies in the heatmap`}>{body}</button>
+    : <div {...common}>{body}</div>;
+}
+
+/** Breadth as one stacked bar: advancing, unchanged (only when the quoted count is supplied), declining. */
+export function BreadthBar({breadth}) {
+  if (!isNum(breadth.advances) || !isNum(breadth.declines)) return null;
+  const quoted = isNum(breadth.quoted) && breadth.quoted >= breadth.advances + breadth.declines ? breadth.quoted : breadth.advances + breadth.declines;
+  if (!quoted) return null;
+  const flat = quoted - breadth.advances - breadth.declines;
+  const w = v => `${(v / quoted) * 100}%`;
   return (
-    <section className={styles.card} aria-label="Indices" data-region="idx" data-tour="2">
-      <div className={styles.cardHead}><h2>Indices</h2>
-        <span className={styles.from} data-stale={fresh.stale || undefined}>{frozen ? `${frozen} · ` : ''}{fresh.text}</span></div>
-      {!rows.length ? <p className={styles.empty}>{fresh.error || 'Loading index levels…'}</p> : (
-        <div className={styles.scrollX}>
-          <table className={styles.table} data-stale={fresh.stale || Boolean(frozen) || undefined}>
-            <thead><tr><th scope="col">Index</th><th scope="col" className={styles.n}>Last</th><th scope="col" className={styles.n}>Chg</th>
-              <th scope="col" className={styles.n}>Chg %</th><th scope="col" className={`${styles.n} ${styles.fromOpenCol}`}>From open</th>
-              <th scope="col" className={styles.optCol}>Day range</th></tr></thead>
-            <tbody>
-              {rows.map(row => {
-                const can = Boolean(row.provider) && selectable.has(row.provider);
-                const fo = fromOpen(row, phase);
-                return (
-                  <tr key={row.symbol} data-active={(can && row.provider === selected) || undefined}>
-                    <th scope="row">{can
-                      ? <button type="button" className={styles.linkBtn} aria-pressed={row.provider === selected} onClick={() => onSelect(row.provider)}>{indexName(row)}</button>
-                      : <span>{indexName(row)}</span>}</th>
-                    <td className={styles.n}>{price(row.last)}<small className={styles.phoneAge}>{rowAge(row)}</small></td>
-                    <td className={styles.n} data-dir={dir(row.change)}>{signedPts(row.change)}</td>
-                    <td className={styles.n} data-dir={dir(row.percent_change)}>{signedPct(row.percent_change)}</td>
-                    <td className={`${styles.n} ${styles.fromOpenCol}`} data-dir={fo ? dir(fo.pts) : undefined}>{fo ? `${signedPts(fo.pts)} (${signedPct(fo.pct)})` : '—'}</td>
-                    <td className={styles.optCol}><RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} open={row.open} /></td>
-                  </tr>
-                );
-              })}
-              <tr>
-                <th scope="row"><span>INDIA VIX</span></th>
-                <td className={styles.n}>{vix.main}</td>
-                <td className={styles.n} colSpan={2}>{vix.preopen ? 'previous close' : signedPct(vix.change)}</td>
-                <td className={styles.optCol} colSpan={2}><small>context only (D-005)</small></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      )}
-      <LearnNote on={learn}>Click an index to load its companies in the heatmap. The bar marks the previous close (grey), the open (outline) and the last price (solid) inside today&apos;s low-high.</LearnNote>
-    </section>
+    <span className={styles.breadthBar} role="img" data-testid="breadth-bar" data-viz
+      aria-label={`${breadth.advances} advancing, ${breadth.declines} declining${flat ? `, ${flat} unchanged` : ''} of ${quoted} quoted`}>
+      <i data-dir="up" style={{width: w(breadth.advances)}} />
+      {flat > 0 && <i data-flat style={{width: w(flat)}} />}
+      <i data-dir="down" style={{width: w(breadth.declines)}} />
+    </span>
   );
 }
 
-// ── heatmap band (a ranked tile table, not a chart) ────────────────────────────────────────────────────────────
-function tileStyle(move, stale) {
-  if (!isNum(move)) return undefined;
-  const a = Math.min(1, Math.abs(Number(move)) / 2);
-  const alpha = ((0.15 + a * 0.55) * (stale ? 0.45 : 1)).toFixed(2);
-  return {background: Number(move) >= 0 ? `rgba(121,184,255,${alpha})` : `rgba(240,136,62,${alpha})`};
+/**
+ * The market in one line: a tile per index (click loads its companies), India VIX and breadth. On the phone the
+ * "Needs you" and "Your day" tiles join the line (in the top four); on the PC they sit in the desk panel.
+ */
+export function MarketLine({rows, kpis, breadth, phase, fresh, frozen, selected, selectable, onSelect, rowAge, why, onWhy}) {
+  const k = Object.fromEntries(kpis.map(x => [x.id, x]));
+  const stale = fresh.stale || Boolean(frozen);
+  const kpiTile = (id, extra = null) => {
+    const x = k[id];
+    if (!x) return null;
+    return (
+      <div key={id} className={styles.kpi} data-kpi={id} data-stale={x.stale || undefined}>
+        <span className={styles.kpiHead}>{x.href ? <Link href={x.href}>{x.label}</Link> : x.label}
+          <Why id={x.id} label={x.label} text={x.why} open={why === x.id} onToggle={onWhy} /></span>
+        <b className={styles.num} data-dir={x.tone} data-unavailable={String(x.main).startsWith(UNAVAILABLE) || undefined} data-loading={x.main === LOADING || undefined}>{x.main}</b>
+        {extra}
+        <small>{x.sub}</small>
+      </div>
+    );
+  };
+  return (
+    <div className={styles.marketLine} role="group" aria-label="The market in one line">
+      <div className={styles.idxGroup} data-region="idx" aria-label={`Indices · ${frozen || fresh.text}`}>
+        {!rows.length ? <div className={`${styles.kpi} ${styles.idxEmpty}`} data-kpi="nifty"><span className={styles.kpiHead}>Indices
+          <Why id="nifty" label="NIFTY 50" text={k.nifty?.why} open={why === 'nifty'} onToggle={onWhy} /></span>
+          <b data-unavailable>{UNAVAILABLE}</b><small>{fresh.error || 'Loading index levels…'}</small></div>
+          : rows.map(row => {
+            const can = Boolean(row.provider) && selectable.has(row.provider);
+            return <IndexTile key={row.symbol} row={row} phase={phase} can={can} selected={can && row.provider === selected} onSelect={onSelect} stale={stale} rowAge={rowAge} />;
+          })}
+        {rows.length > 0 && <span className={styles.idxWhy}><Why id="nifty" label="NIFTY 50" text={k.nifty?.why} open={why === 'nifty'} onToggle={onWhy} /></span>}
+      </div>
+      {kpiTile('vix')}
+      {kpiTile('breadth', <BreadthBar breadth={breadth} />)}
+      {kpiTile('needs')}
+      {kpiTile('day')}
+    </div>
+  );
 }
+
+// ── heatmap: sector blocks that share the panel like a treemap and fill it ───────────────────────────────────────
 const pricedItem = i => isNum(i.dayChangePct) && i.quoteStatus !== 'MISSING';
 
 export function HeatBand({universe, groups, mode, onMode, choices, more, selected, onSelect, onOpen, frozen, fresh, learn}) {
   const greyAll = Boolean(frozen) || fresh.stale;
   return (
-    <section className={`${styles.card} ${styles.heat}`} aria-label={`${universe.name || 'Index'} companies, price move only`} data-region="heat" data-tour="2">
+    <section className={`${styles.card} ${styles.panel} ${styles.heat}`} aria-label={`${universe.name || 'Index'} companies, price move only`} data-region="heat" data-tour="2">
       <div className={styles.cardHead}>
-        <h2>{universe.name || 'Index'} companies · price move only, not a recommendation</h2>
+        <h2>{universe.name || 'Index'} companies</h2>
+        <span className={styles.from}>price move only, not a recommendation</span>
+      </div>
+      <div className={styles.cardHead}>
+        <label className={styles.from}>Index{' '}
+          <select className={styles.select} aria-label="Heatmap index" value={selected} onChange={e => e.target.value && onSelect(e.target.value)}>
+            {!choices.some(c => c.value === selected) && !more.some(r => r.provider_symbol === selected) && <option value={selected}>{selected.replace(/^NSE:/, '')}</option>}
+            {choices.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+            {more.length > 0 && <optgroup label="More indices">{more.map(r => <option key={r.provider_symbol} value={r.provider_symbol}>{r.symbol}</option>)}</optgroup>}
+          </select></label>
+        <span className={styles.from} data-stale={greyAll || undefined} data-testid="heat-age">{frozen || fresh.text}</span>
         <span className={styles.grow} />
-        <nav className={styles.seg} aria-label="Heatmap index">
-          {choices.map(c => <button key={c.value} type="button" aria-pressed={c.value === selected} onClick={() => onSelect(c.value)}>{c.label}</button>)}
-        </nav>
-        {more.length > 0 && (
-          <select className={styles.select} aria-label="Choose another index" value={choices.some(c => c.value === selected) ? '' : selected}
-            onChange={e => e.target.value && onSelect(e.target.value)}>
-            <option value="">More indices</option>
-            {more.map(r => <option key={r.provider_symbol} value={r.provider_symbol}>{r.symbol}</option>)}
-          </select>
-        )}
         <nav className={styles.seg} aria-label="Heatmap order">
           <button type="button" aria-pressed={mode === 'sector'} onClick={() => onMode('sector')}>By sector</button>
           <button type="button" aria-pressed={mode === 'move'} onClick={() => onMode('move')}>By move</button>
         </nav>
       </div>
-      <p className={styles.from} data-stale={greyAll || undefined} data-testid="heat-age">{frozen || fresh.text}</p>
       {universe.error && <p className={styles.notice} role="status">{universe.error}</p>}
-      <div className={styles.heatScroll} data-frozen={Boolean(frozen) || undefined}>
+      <div className={`${styles.heatScroll} ${styles.fillBody}`} data-frozen={Boolean(frozen) || undefined} data-testid="heatmap">
         {!universe.items.length && <p className={styles.empty}>{universe.status === 'LOADING' ? 'Loading companies…'
           : universe.status === 'DEGRADED' ? 'Kite quotes are not available. Reconnect the broker session in Settings. No substitute list is shown.'
             : 'No verified company list for this index. No substitute list is shown.'}</p>}
         {groups.map(g => (
-          <div key={g.name || 'all'} className={styles.sector}>
-            {g.name && <div className={styles.sectorHead}><span>{g.name}</span><small>{g.items.length}</small>
-              {isNum(g.avg) && <em data-dir={dir(g.avg)}>{signedPct(g.avg)}</em>}</div>}
-            <div className={styles.tiles}>{g.items.map(item => {
+          <div key={g.name || 'all'} className={styles.sector} data-sector={g.name || undefined}>
+            {g.name && <div className={styles.sectorHead} title={`${g.name}: ${g.items.length} ${g.items.length === 1 ? 'company' : 'companies'}${isNum(g.avg) ? `, equal-weighted ${signedPct(g.avg)}` : ''}`}>
+              <span>{g.name}</span>{isNum(g.avg) && <em data-dir={dir(g.avg)}>{signedPct(g.avg)}</em>}</div>}
+            {g.items.map(item => {
               const has = pricedItem(item);
               const stale = greyAll || item.quoteStatus !== 'VALID';
               return (
                 <button key={item.symbol} type="button" className={styles.tile} data-stale={(has && stale) || undefined} data-missing={!has || undefined}
-                  style={has ? tileStyle(item.dayChangePct, stale) : undefined} onClick={() => onOpen(item.symbol)}
+                  style={has ? {background: moveTint(item.dayChangePct, stale)} : undefined} onClick={() => onOpen(item.symbol)}
+                  title={`${item.symbol} · ${item.sector}`}
                   aria-label={`${item.symbol} ${has ? signedPct(item.dayChangePct) : 'no quote'}, ${item.sector}${frozen ? ', frozen in the closing auction' : ''}. Open research.`}>
                   <span className={styles.tileSym}>{item.symbol}</span>
                   <span className={styles.tilePct}>{has ? signedPct(item.dayChangePct) : 'no quote'}</span>
                 </button>
               );
-            })}</div>
+            })}
           </div>
         ))}
       </div>
-      <LearnNote on={learn}>A colour is a move, not a signal: blue up, orange down, and the sign is printed. The band is 28% of the screen and scrolls inside.</LearnNote>
+      <LearnNote on={learn}>A colour is a move, not a signal: blue up, orange down, and the sign is printed. Each sector starts with its name and equal-weighted move; the map fills its panel and scrolls inside only when an index has more companies than fit.</LearnNote>
     </section>
   );
 }
 
-// ── movers ──────────────────────────────────────────────────────────────────────────────────────────────────────
-export function MoversCard({lists, basis, onBasis, side, onSide, onOpen, frozen, universeName, learn}) {
-  const rows = side === 'up' ? lists.rising : lists.falling;
+// ── movers: rising and falling side by side as bars ───────────────────────────────────────────────────────────────
+function MoverRows({rows, side, scale, onOpen}) {
+  if (!rows.length) return <p className={styles.empty}>No priced companies {side === 'up' ? 'rising' : 'falling'}.</p>;
   return (
-    <section className={styles.card} aria-label="Movers" data-region="mov" data-tour="3">
+    <ol className={styles.barList}>
+      {rows.map(r => (
+        <li key={r.symbol}>
+          <button type="button" className={styles.linkBtn} onClick={() => onOpen(r.symbol)} title={`${r.symbol} · ${r.sector}. Open research.`}>{r.symbol}</button>
+          <span className={styles.barTrack} data-viz><i data-dir={dir(r.move)} style={{width: `${scale ? Math.min(100, (Math.abs(r.move) / scale) * 100) : 0}%`}} /></span>
+          <span className={styles.num} data-dir={dir(r.move)}>{signedPct(r.move)}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function MoversCard({lists, basis, onBasis, onOpen, frozen, universeName, learn}) {
+  const scale = Math.max(0, ...[...lists.rising, ...lists.falling].map(r => Math.abs(r.move)));
+  return (
+    <section className={`${styles.card} ${styles.panel}`} aria-label="Movers" data-region="mov" data-tour="3">
       <div className={styles.cardHead}><h2>Movers · {universeName || '—'}</h2><span className={styles.grow} />
-        <nav className={styles.seg} aria-label="Movers side">
-          <button type="button" aria-pressed={side === 'up'} onClick={() => onSide('up')}>Rising</button>
-          <button type="button" aria-pressed={side === 'down'} onClick={() => onSide('down')}>Falling</button>
-        </nav>
         <nav className={styles.seg} aria-label="Movers basis">
           <button type="button" aria-pressed={basis === 'prev'} onClick={() => onBasis('prev')}>vs prev close</button>
           <button type="button" aria-pressed={basis === 'open'} onClick={() => onBasis('open')}>vs open</button>
@@ -242,71 +278,100 @@ export function MoversCard({lists, basis, onBasis, side, onSide, onOpen, frozen,
       </div>
       {frozen && <p className={styles.from} data-stale>{frozen}</p>}
       {lists.unavailable ? <p className={styles.unavailable} data-testid="movers-unavailable">{lists.unavailable}</p> : (
-        <table className={styles.table} data-stale={Boolean(frozen) || undefined}>
-          <thead><tr><th scope="col">Symbol</th><th scope="col" className={styles.n}>{basis === 'open' ? 'vs open' : 'Chg %'}</th><th scope="col">Sector</th></tr></thead>
-          <tbody>{rows.length ? rows.map(r => (
-            <tr key={r.symbol}><th scope="row"><button type="button" className={styles.linkBtn} onClick={() => onOpen(r.symbol)}>{r.symbol}</button></th>
-              <td className={styles.n} data-dir={dir(r.move)}>{signedPct(r.move)}</td><td>{r.sector}</td></tr>
-          )) : <tr><td colSpan={3} className={styles.empty}>No priced companies {side === 'up' ? 'rising' : 'falling'}.</td></tr>}</tbody>
-        </table>
+        <div className={`${styles.movers} ${styles.fillBody}`} data-stale={Boolean(frozen) || undefined} data-testid="movers-bars">
+          <div><h3 className={styles.h3}>Rising</h3><MoverRows rows={lists.rising} side="up" scale={scale} onOpen={onOpen} /></div>
+          <div><h3 className={styles.h3}>Falling</h3><MoverRows rows={lists.falling} side="down" scale={scale} onOpen={onOpen} /></div>
+        </div>
       )}
-      <LearnNote on={learn}>A ranking of moves, not a signal. &quot;vs open&quot; shows the move since the open, which matters on a gap day.</LearnNote>
+      <LearnNote on={learn}>A ranking of moves, not a signal. Bars share one scale (the biggest move shown). &quot;vs open&quot; shows the move since the open, which matters on a gap day.</LearnNote>
     </section>
   );
 }
 
-// ── from the desk ───────────────────────────────────────────────────────────────────────────────────────────────
+// ── from the desk: your day as KPI tiles, needs you as count chips ───────────────────────────────────────────────
 export function DeskCard({desk, yourDay, budget, learn, why, onWhy}) {
+  const unavailable = v => String(v).startsWith(UNAVAILABLE) || undefined;
+  const budgetPct = isNum(budget.pct) ? Number(budget.pct) : null;
   return (
-    <section className={styles.card} aria-label="From the desk" data-region="desk" data-tour="4">
+    <section className={`${styles.card} ${styles.panel}`} aria-label="From the desk" data-region="desk" data-tour="4">
       <div className={styles.cardHead}><h2>From the desk</h2><span className={styles.from}>summary; decisions happen on the desk</span></div>
-      <dl className={styles.kv}>
-        <div><dt>Your day <Why id="day2" label="Your day" text="From your Trade Tracker (Kite fills). Realised net is after charges; open is gross." open={why === 'day2'} onToggle={onWhy} /></dt>
-          <dd data-dir={yourDay.tone} data-unavailable={String(yourDay.main).startsWith(UNAVAILABLE) || undefined}>{yourDay.main} <small>{yourDay.sub}</small></dd></div>
-        <div className={styles.wide}><dt>Daily budget used <Why id="budget" label="Daily budget used" text="Realised net loss + the loss if every stop fills, measured from entry, charges included (T-400). ADVISORY (D-006): nothing is blocked. UNAVAILABLE while any open position has no stop." open={why === 'budget'} onToggle={onWhy} /></dt>
-          <dd data-unavailable={budget.main === UNAVAILABLE || undefined} data-testid="daily-budget">
-            {budget.main === UNAVAILABLE ? `${UNAVAILABLE} · ${budget.reason}` : <>{budget.main} <small>{budget.sub}</small></>}
-            <small> · daily budget {budget.limitText}{isNum(budget.oneR) ? ` · 1 account R = ${rupees(budget.oneR)}` : ''}{budget.confirmed === false ? ' · risk percent not confirmed' : ''} · {budget.advisory}</small></dd></div>
-        <div className={styles.wide}><dt>Needs you</dt>
-          {desk.available ? <dd>
-            <span data-tone={desk.critical ? 'critical' : undefined}>{desk.critical} critical{desk.criticalNames.length ? ` (${desk.criticalNames.slice(0, 2).join(', ')})` : ''}</span>
-            {' · '}{desk.toDecide} to decide{desk.acksNote ? <small> · {desk.acksNote}</small> : null}</dd>
-            : <dd data-unavailable>{UNAVAILABLE} · {desk.reason}</dd>}</div>
-      </dl>
-      {desk.available && desk.top.length > 0 && (
-        <table className={styles.table}>
-          <caption className={styles.caption}>To approve · {desk.topLabel}</caption>
-          <thead><tr><th scope="col">Idea</th><th scope="col">Premium now vs entry</th><th scope="col">State</th></tr></thead>
-          <tbody>{desk.top.map(t => (
-            <tr key={t.key}><th scope="row">{t.name}</th><td className={styles.n}>{t.facts.text}</td>
-              <td>{t.facts.chase ? <span className={styles.tag} data-tone="action" title={`Ask above entry by more than the risk gate's limit${isNum(t.facts.limit) ? ` (${t.facts.limit}%)` : ''}`}>CHASE</span>
-                : <span className={styles.tag} data-tone="decide">DECIDE</span>}</td></tr>
-          ))}</tbody>
-        </table>
-      )}
+      <div className={styles.fillBody}>
+        <h3 className={styles.h3}>Your day <Why id="day2" label="Your day" text="From your Trade Tracker (Kite fills). Realised net is after charges; open is gross." open={why === 'day2'} onToggle={onWhy} />
+          {isNum(yourDay.trades) && <span className={styles.h3Note}>{yourDay.trades} closed {yourDay.trades === 1 ? 'trade' : 'trades'}</span>}</h3>
+        <div className={styles.statTiles} data-testid="your-day-tiles">
+          <div className={styles.stat}><small>Realised net</small>
+            <b className={styles.num} data-dir={yourDay.tone} data-unavailable={unavailable(yourDay.main)} data-loading={yourDay.loading || undefined} title={yourDay.main}>{yourDay.main}</b></div>
+          <div className={styles.stat}><small>Open (gross)</small>
+            <b className={styles.num} data-dir={dir(yourDay.open)} data-unavailable={yourDay.openText === UNAVAILABLE || undefined} data-loading={yourDay.loading || undefined}>{yourDay.loading ? LOADING : yourDay.openText ?? '—'}</b></div>
+        </div>
+        {(yourDay.loading || String(yourDay.main).startsWith(UNAVAILABLE)) && <p className={styles.reason}>{yourDay.sub}</p>}
+        <div className={styles.budget}>
+          <span className={styles.kpiHead}>Daily budget used <Why id="budget" label="Daily budget used" text="Realised net loss + the loss if every stop fills, measured from entry, charges included (T-400). ADVISORY (D-006): nothing is blocked. UNAVAILABLE while any open position has no stop." open={why === 'budget'} onToggle={onWhy} /></span>
+          {budgetPct !== null && <span className={styles.meter} role="img" data-viz aria-label={`${budgetPct.toFixed(1)} % of the daily budget used`}
+            data-over={budgetPct > 100 || undefined}><i style={{width: `${Math.min(100, Math.max(0, budgetPct))}%`}} /></span>}
+          <p className={styles.budgetText} data-unavailable={budget.main === UNAVAILABLE || undefined} data-loading={budget.loading || undefined} data-testid="daily-budget">
+            {budget.main === UNAVAILABLE || budget.loading ? `${budget.main} · ${budget.reason}` : budget.main}
+            <small> · {budget.main === UNAVAILABLE ? `daily budget ${budget.limitText} · ` : ''}{isNum(budget.oneR) ? `1 account R = ${rupees(budget.oneR)} · ` : ''}{budget.confirmed === false ? 'risk percent not confirmed · ' : ''}{budget.advisory}</small></p>
+        </div>
+        <h3 className={styles.h3}>Needs you</h3>
+        {desk.available ? (
+          <>
+            <div className={styles.chips} data-testid="needs-chips">
+              <a className={styles.chip} href="/orchestrator" data-tone={desk.critical ? 'critical' : undefined}><b className={styles.num}>{desk.critical}</b> critical</a>
+              <a className={styles.chip} href="/orchestrator" data-tone={desk.toDecide ? 'decide' : undefined}><b className={styles.num}>{desk.toDecide}</b> to decide</a>
+              {isNum(desk.active) && <span className={styles.chip}><b className={styles.num}>{desk.active}</b> active</span>}
+              {isNum(desk.waiting) && <span className={styles.chip}><b className={styles.num}>{desk.waiting}</b> waiting</span>}
+            </div>
+            {(desk.criticalNames.length > 0 || desk.acksNote) && <p className={styles.reason}>
+              {desk.criticalNames.length ? <span data-tone="critical">{desk.criticalNames.slice(0, 2).join(', ')}</span> : null}
+              {desk.acksNote ? <small> · {desk.acksNote}</small> : null}</p>}
+          </>
+        ) : desk.loading ? <p className={styles.loading} data-testid="needs-chips" role="status">{LOADING} · {desk.reason}</p>
+          : <p className={styles.unavailable} data-testid="needs-chips">{UNAVAILABLE} · {desk.reason}</p>}
+        {desk.available && desk.top.length > 0 && (
+          <table className={styles.table}>
+            <caption className={styles.caption}>To approve · {desk.topLabel}</caption>
+            <thead><tr><th scope="col">Idea</th><th scope="col">Premium now vs entry</th><th scope="col">State</th></tr></thead>
+            <tbody>{desk.top.map(t => (
+              <tr key={t.key}><th scope="row" className={styles.wrapCell}>{t.name}</th><td className={styles.wrapCell}>{t.facts.text}</td>
+                <td>{t.facts.chase ? <span className={styles.tag} data-tone="action" title={`Ask above entry by more than the risk gate's limit${isNum(t.facts.limit) ? ` (${t.facts.limit}%)` : ''}`}>CHASE</span>
+                  : <span className={styles.tag} data-tone="decide">DECIDE</span>}</td></tr>
+            ))}</tbody>
+          </table>
+        )}
+      </div>
       <a className={`${styles.btn} ${styles.primary}`} href="/orchestrator">Open the desk</a>
       <LearnNote on={learn}>Approve and Reject live only on the desk. CHASE means the live premium is further above the entry than risk.yaml allows.</LearnNote>
     </section>
   );
 }
 
-// ── sectors and breadth ─────────────────────────────────────────────────────────────────────────────────────────
-export function SectorsCard({breadth, sectors, frozen, universeName, learn}) {
+// ── sectors: a diverging bar per sector (equal-weighted average move of its priced companies) ────────────────────
+export function SectorsCard({sectors, frozen, universeName, learn, why, onWhy, whyText}) {
+  const scale = Math.max(0, ...sectors.map(s => Math.abs(s.avg)));
   const best = sectors[0], worst = sectors.length > 1 ? sectors[sectors.length - 1] : null;
   return (
-    <section className={styles.card} aria-label="Sectors and breadth" data-region="sec">
-      <div className={styles.cardHead}><h2>Sectors · breadth</h2></div>
+    <section className={`${styles.card} ${styles.panel}`} aria-label="Sectors" data-region="sec">
+      <div className={styles.cardHead}><h2>Sectors · {universeName || 'Index'}</h2>
+        <Why id="sectors" label="Sectors" text={whyText} open={why === 'sectors'} onToggle={onWhy} />
+        <span className={styles.from} title="Equal-weighted average move of the priced companies in each sector; n = companies priced">avg % · n</span></div>
       {frozen && <p className={styles.from} data-stale>{frozen}</p>}
-      <dl className={styles.kv} data-stale={Boolean(frozen) || undefined}>
-        <div><dt>Breadth ({breadth.sub})</dt><dd data-unavailable={breadth.main === UNAVAILABLE || undefined}>{breadth.main}</dd></div>
-        <div><dt>Best sector</dt><dd data-dir={best ? dir(best.avg) : undefined}>{best ? `${best.name} ${signedPct(best.avg)}` : '—'}</dd></div>
-        <div><dt>Worst sector</dt><dd data-dir={worst ? dir(worst.avg) : undefined}>{worst ? `${worst.name} ${signedPct(worst.avg)}` : '—'}</dd></div>
-      </dl>
-      <table className={styles.table} data-stale={Boolean(frozen) || undefined}>
-        <caption className={styles.caption}>{universeName || 'Index'} · equal-weighted average of priced companies</caption>
-        <thead><tr><th scope="col">Sector</th><th scope="col" className={styles.n}>Avg %</th><th scope="col" className={styles.n}>n</th></tr></thead>
-        <tbody>{sectors.map(s => <tr key={s.name}><th scope="row">{s.name}</th><td className={styles.n} data-dir={dir(s.avg)}>{signedPct(s.avg)}</td><td className={styles.n}>{s.count}</td></tr>)}</tbody>
-      </table>
+      {!sectors.length ? <p className={styles.empty}>Needs company quotes.</p> : (
+        <ol className={`${styles.sectorBars} ${styles.fillBody}`} data-stale={Boolean(frozen) || undefined} data-testid="sector-bars"
+          aria-label={`Best ${best.name} ${signedPct(best.avg)}${worst ? `, worst ${worst.name} ${signedPct(worst.avg)}` : ''}`}>
+          {sectors.map(s => {
+            const w = scale ? Math.min(50, (Math.abs(s.avg) / scale) * 50) : 0;
+            return (
+              <li key={s.name} title={`${s.name}: ${signedPct(s.avg)} across ${s.count} priced ${s.count === 1 ? 'company' : 'companies'}`}>
+                <span className={styles.secName}>{s.name}</span>
+                <span className={styles.divTrack} data-viz><i data-dir={dir(s.avg)} style={s.avg >= 0 ? {left: '50%', width: `${w}%`} : {right: '50%', width: `${w}%`}} /></span>
+                <span className={styles.num} data-dir={dir(s.avg)}>{signedPct(s.avg)}</span>
+                <small className={styles.num}>{s.count}</small>
+              </li>
+            );
+          })}
+        </ol>
+      )}
       <LearnNote on={learn}>One breadth figure for the whole app, always with how many companies were quoted. &quot;By index points contributed&quot; needs free-float weights, which no source provides today.</LearnNote>
     </section>
   );
