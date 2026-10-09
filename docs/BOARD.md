@@ -24,14 +24,14 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 08:29 IST (after `13801fe`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 09:23 IST (after `ea558d0`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 2 | 52 | 3 | 21 |  |
+| Claude | 2 | 52 | 3 | 28 |  |
 | Codex |  | 1 |  | 30 |  |
 | User |  |  |  | 3 |  |
-| **All (112)** | **2** | **53** | **3** | **54** | **0** |
+| **All (119)** | **2** | **53** | **3** | **61** | **0** |
 
 **In Progress:** T-509 (Claude), T-511 (Claude)
 
@@ -164,6 +164,13 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-509 | UI text too small on every page (user 9 Oct: "screen has ample space but the font seems condensed and too small, the user has to stare to read it", http://localhost:3000/personal-trades and all pages). Raise the base type scale of the Athena client and the desk (min 13-14 px body, tables 13 px, captions 12 px), keep layouts from breaking at 1366 and on the phone | Claude | Claude review agent | IN PROGRESS (9 Oct, user report; hotfix lane approved by the user) | Body text >= 14 px, table text >= 13 px, no text under 12 px on the v1/v2 pages and the desk; desk strip still one row at 1920, no horizontal scroll at 1366/390; screenshots before/after |
 | T-510 | Personal trades v2 trade file uses the screen (user 9 Oct 07:45 screenshot: "half of the page is empty, the user has to scroll and read; even the centre card is half filled"): at 1366-1920 the key cards fill the card width in one row, the sentence spans the card, the numbered steps sit in two columns beside/below instead of one long column, the right column (events, charges) fills its height; no horizontal scroll at 1366 and 390 | Claude | Claude review agent | TODO (9 Oct, after T-509 fonts land; hotfix lane approved by the user) | Screenshots 1366/1920 before/after: no empty right half, first screen shows the sentence, key cards and the first steps without scrolling; personal-trades-v2 tests and e2e green |
 | T-511 | Full application re-review with Codex (user 9 Oct: "collaborate and re-review all the app like last time"): split and rules in `docs/reviews/2026-10/rereview-2026-10-09/BRIEF.md` (Codex: live UI click-through + functional acceptance; Claude agents: trading/risk, data integrity, AI/AIAD, platform/security), read-only during the session; lead merges into SUMMARY.md and files tickets after 15:45 | Claude | Codex + Claude review agents | IN PROGRESS (9 Oct) | Six area files with evidence and severity; SUMMARY.md; every new finding is a board ticket or marked covered |
+| T-512 | Trade R from the AVERAGE entry when lots are added (re-review D-01): `trade_tracker/personal_trades.py` anchor_entry (~1686-1697, ~1815-1819) uses the first lot's price; open NIFTY 22200 CE (6 lots, avg 234.50) showed +1.48 R while the loss at the trailed stop is Rs 8,563 (~5.3 account R); 28 of 51 closed legs wrong, 4 with the wrong sign | Claude | Claude review agent | TODO (9 Oct, HIGH) | R uses average entry and the stop recorded for the position; closed-leg history recomputed; test with an add-on lot fails on today's code |
+| T-513 | One risk-at-stop and a working daily-budget meter (re-review D-02, D-03): Dashboard v2 reads `daily` that /api/orchestrator/risk-budget never sends; the desk and Personal trades read different 'risk at stop' fields (Rs 3,155.75 stale single lot vs Rs 45,045 vs Rs 8,563.48) | Claude | Claude review agent | TODO (9 Oct, HIGH) | One documented field used by every page; Dashboard v2 shows the same % as the desk |
+| T-514 | Stock SELL (cash short) ideas are intraday only (re-review C-01, SEBI circular 5 Jan 2024: retail cash shorts square off the same day; verify the PDF): SELL equity ideas must not be labelled POSITIONAL or stay ACTIVE overnight; a carried short needs a futures route or closes at the session end | Claude | Claude review agent | TODO (9 Oct, HIGH; primary source to fetch first, D-004) | No SELL equity idea ACTIVE after the session; card says intraday; test |
+| T-515 | Desk AI: one validation failure is not 'AIAD down' (re-review E-01): `desk-ai.js:124-129` pauses every row 120 s and retries the same row; show 'answer withheld: <rule>' for that row only, move on | Claude | Claude review agent | TODO (9 Oct, HIGH) | Other rows still explain after one refusal; the raw validator text is never shown |
+| T-516 | AIAD grounding checks numbers with letters attached (re-review E-02, E-03, E-04, E-05): 24500CE, Rs900, 3R, 10k, 37pts; the month rule must not hide '72 may'; small integers for cheap options; more date forms | Claude | Claude review agent | TODO (9 Oct, HIGH; careful: changes which answers pass) | Each case has a test; live answers re-checked on recent evidence before release |
+| T-517 | Root timers must not run scripts the service user can rewrite (re-review F-01): watchdog, preopen-check, session-bundle, disk-guard run /opt/marketmind/scripts owned by mia; root-owned copies or chown root, ProtectSystem on units | Claude | Claude review agent | TODO (9 Oct, HIGH, after the session) | Every root-run script and /usr/local/bin/marketmind root-owned and not group-writable; test |
+| T-518 | One Ollama (re-review F-05): a Windows ollama.exe holds 127.0.0.1:11434, the WSL ollama.service crash-loops (3361 restarts, 7493 address-in-use); health only checks the port. Decide which runtime serves (WSL, installed and watched by the stack) and make health check the service | Claude | User | TODO (9 Oct; user stops the Windows Ollama after 15:45 if WSL is chosen) | Exactly one runtime; health FAILs when the WSL service is not the one serving |
 
 ## User decisions pending (D-01..D-29; question, options, recommendation and consequence of not deciding are in docs/reviews/PRODUCT-REVIEW-2026-10.md section 6)
 
@@ -205,6 +212,7 @@ Not tickets: they are not counted in the status block. Already decided and not r
 | D-32 | Personal guardrails: turn `guardrails.enabled` on for the cooldown note, and confirm that the daily budget 3R at 2 % risk is 6 % of base (risk second opinion; both advisory per D-006) | User | DECIDED (user 9 Oct 2026 ~08:00: keep 3R daily budget, guardrails.enabled true for the cooldown and trades-per-day notes; advisory only) | next release |
 | D-33 | AI options: keep greedy decoding (panel D5, recommended), browser on the integrated GPU (D6), AI value proposals (saved debrief, code-computed personal rule checks, usefulness scorecard), optional evening Qwen3.5-35B-A3B experiment | User | PENDING | after D-12 |
 | D-34 | Housekeeping decisions: version scheme (CalVer) for T-504, Docker (declined for now), retire the second Insight copy and its compare timer, retire vasun's WSL copy (T-506), keep the hotfix lane after 15 Oct | User | PENDING | 15 Oct |
+| D-35 | Ban list fallback (re-review C-02): the previous-day list lets the non-overridable fo_ban check PASS although a stock entering the ban today cannot be in it (SAIL left the list on 9 Oct; others enter). Options: keep the fallback; fallback only shows a WARN chip but stock F&O ideas BLOCK until today's list loads; or fallback plus a live NSE 'near MWPL' check | User | PENDING (needed today) | today |
 
 ## P0 — Monday 5 Oct live session (SHADOW observation)
 
