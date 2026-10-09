@@ -375,13 +375,18 @@ const server = http.createServer((req, res) => {
           assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), 'q:25100', `${tag}: Charts also selects its case`);
           await page.keyboard.press('Escape');
           await page.waitForSelector('.dw-modal', {state: 'hidden'});
-          // an URGENT-style banner lands in the right column and never moves the centre
+          // an URGENT-style banner lands in the right column and never moves the centre.
+          // T-524 (T-520 review edge case): THREE stacked URGENT/CRITICAL banners with the watchlist open (7 cards) on the
+          // shortest desk screen: the case header and the Approve / Reject bar stay inside the viewport and the page never grows.
           const before = (await geo()).head;
-          await page.evaluate(() => { const b = document.createElement('div'); b.className = 'dv-banner is-crit'; b.id = 't546-urgent'; b.textContent = 'URGENT (SIMULATED test banner)'; document.getElementById('dv-fxbanners').appendChild(b); });
+          await page.evaluate(() => { for (let i = 0; i < 3; i += 1) { const b = document.createElement('div'); b.className = 'dv-banner is-crit t546-urgent'; b.textContent = `URGENT ${i + 1} (SIMULATED test banner: stop hit on a SIMULATED position, check your broker app)`; document.getElementById('dv-fxbanners').appendChild(b); } });
           await sleep(100);
           const after = await geo();
-          assert.ok(after.head.t === before.t && after.docH <= after.ih + 2, `${tag}: an URGENT banner does not push the centre down (${before.t} -> ${after.head.t})`);
-          await page.evaluate(() => document.getElementById('t546-urgent').remove());
+          assert.ok(after.head.t === before.t && after.docH <= after.ih + 2, `${tag}: three URGENT banners do not push the centre down or grow the page (${before.t} -> ${after.head.t}, doc ${after.docH})`);
+          assert.ok(!(await page.locator('#dv-watchpanel').evaluate(n => n.hidden || n.classList.contains('is-collapsed'))), `${tag}: T-524 the watchlist is open`);
+          const ap524 = await page.locator('.dv-case .dv-decbar button', {hasText: /^Approve$/}).boundingBox(), rj524 = await page.locator('.dv-case .dv-decbar button', {hasText: /^Reject/}).first().boundingBox();
+          assert.ok(ap524 && rj524 && [ap524, rj524].every(b => b.y >= after.kase.t && b.y + b.height <= after.ih), `${tag}: T-524 Approve / Reject visible with three banners ${JSON.stringify({ap524, rj524})}`);
+          await page.evaluate(() => document.querySelectorAll('.t546-urgent').forEach(n => n.remove()));
           // CLS 0 across polls (ages, P&L, alert lines and the card order change on every poll)
           await page.mouse.move(vp.width - 5, vp.height - 5);
           await page.evaluate(() => { window.__cls2 = 0; });
