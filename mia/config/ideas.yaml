@@ -44,7 +44,7 @@ equity:
                                # (own id, entry at the stop bar's close / the time-limit session close, own stop/target,
                                # follows_idea_id link, every gate and approval again). Off until the user enables it.
 
-options:                      # option cards are labelled INTRADAY: exit the same session, no overnight carry (labels only)
+options:                      # D-001: carry is allowed; cards show overnight/weekend gap risk and the 15:15 notice
   opening_range_minutes: 30
   min_bar_volume_ratio: 3.0   # trigger 5m bar volume / mean of earlier bars in the session
   min_days_to_expiry: 7
