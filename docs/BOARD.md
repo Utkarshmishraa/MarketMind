@@ -24,7 +24,7 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 16:38 IST (after `ce9664a`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 16:40 IST (after `4a0e995`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
@@ -263,7 +263,7 @@ Not tickets: they are not counted in the status block. Already decided and not r
 | D-10 | Stock (cash) ideas (PMO D11): paper record only, stay in the queue, or stop. Recommend paper record only until F&O is proven | User | DECIDED (R-100: NIFTY first; user 9 Oct fbead9b: stock ideas stay in the lane, no count cap, min score 60) | next release |
 | D-11 | Operator access to runtime data (T-228, PMO D12 vs architecture P2-11): keep sudo -u mia, or put the operator in group mia with setgid directories. Recommend the group (architect final), PMO accepts either | User | DECIDED (user 9 Oct 2026 ~08:02: add the operator to group mia with setgid runtime folders; T-228 builds it) | next release |
 | D-12 | AIAD freeze (PMO D13): advisory only, crash-loop fix only, not required for a session. Recommend freeze until the robust core exits | User | SUPERSEDED (AIAD freeze overtaken by the AI work the user asked for: T-420, e5a9227, 1bafde2; crash loop fixed T-291) | DECIDED (user 9 Oct ~17:05: keep building AI features, advisory only per CLAUDE.md)
-| D-13 | Success metrics L1-L12 and G1-G6 and who holds the PMO and Architect roles per release (PMO D14). Recommend accept | User | PENDING (user 9 Oct ~17:05: show the L1-L12 / G1-G6 metrics first) | next release |
+| D-13 | Success metrics L1-L12 and G1-G6 and who holds the PMO and Architect roles per release (PMO D14). Recommend accept | User | DECIDED (user 9 Oct ~17:30: accept L1-L12 (every session, evening report) and G1-G6 (only after 20 labelled sessions, Liquide comparison kept) as listed in docs/reviews/2026-10/07-product-pmo.md; roles: Claude lead/architect, Codex small tickets, user product owner + acceptance) | next release |
 | D-14 | Holdout recency (T-225 D6): may live per-symbol statistics include the 25 percent holdout without tuning? Recommend yes | User | DECIDED (user 9 Oct ~17:00 no preference; lead applied the recommendation: live per-symbol stats include the holdout for reporting only, never for tuning) | before gate enforce |
 | D-15 | Backtest data volume (T-225 D7): 5-minute for all symbols, 1-minute for 2 years, disk check. Recommend as proposed | User | DECIDED (user 9 Oct ~17:00: as proposed: 5-minute all symbols, 1-minute 2 years, disk check first) | before 4 Nov |
 | D-16 | Certification thresholds (T-225 D8 plus trading domain section 10): starting values 30 trades versus 200 trades / 40 sessions / t of 3, trial ledger, PROVEN renamed. Recommend the stricter minimums | User | DECIDED (user 8 Oct ~22:05, DECISION-LEDGER: PROVEN needs >= 200 trades over >= 40 sessions, t >= 3, trial ledger, embargo, point-in-time universe; build = T-297) | before gate enforce |
