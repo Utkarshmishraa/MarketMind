@@ -38,11 +38,18 @@ describe('compact KPI strip', () => {
     expect(t).toContain('needs n ≥ 20 (have 4)');
     expect(t).toContain('Max drawdown −₹500.00');
     expect(t).not.toContain('refreshes every');
+    // T-417: the two counts say what they count (same basis as the desk day block)
+    expect(t).toContain('2 completed legs (incl. carried)');
+    expect(t).toContain('Entries today 3');
+    expect(t).toContain('opened today, carried excluded · limit 2 (info)');
+    expect(t).not.toContain('Trades today');
+    expect(html).toContain('Counting basis (T-417)');
   });
 
   it('keeps unknown figures as a dash', () => {
     const t = text(renderToStaticMarkup(<KpiStrip day={null} analytics={null} />));
     expect(t).toContain('Net today —');
+    expect(t).toContain('Entries today —');
     expect(t).not.toMatch(/₹0\.00/);
   });
 });

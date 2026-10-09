@@ -30,10 +30,12 @@ export default function KpiStrip({ day, analytics, periodLabel = 'period' }) {
   const grossClosed = d?.closed_gross;
   // user 8 Oct 2026 (second risk opinion): give-back from today's peak + entries vs the advisory limit; facts (D-006)
   const disc = dayDiscipline(d);
+  const entryLimit = isNum(disc.entries.limit) ? disc.entries.limit : (isNum(d?.entries_limit) ? d.entries_limit : null);
   return <div className={styles.kpis} role="group" aria-label="Key figures">
     <Kpi label="Net today" testid="kpi-net" value={fmtRupees(d?.closed_net)} tone={toneOf(d?.closed_net)}
-      note={d ? `${fmtInt(d.trades)} closed` : 'no data'}
-      title={isNum(d?.closed_net) ? `Closed legs today: gross ${fmtRupees(grossClosed)} − charges ${fmtRupees(d.costs, { signed: false })}` : 'Net unknown: a closed leg has no fills or no charges model'} />
+      note={d ? `${fmtInt(d.trades)} completed legs (incl. carried)` : 'no data'}
+      title={(isNum(d?.closed_net) ? `Closed legs today: gross ${fmtRupees(grossClosed)} − charges ${fmtRupees(d.costs, { signed: false })}. ` : 'Net unknown: a closed leg has no fills or no charges model. ')
+        + 'Counting basis (T-417): a trade is a COMPLETED leg, carried legs included, FIFO from fills.'} />
     <Kpi label="Gross today" testid="kpi-gross" value={fmtRupees(grossClosed)} tone={toneOf(grossClosed)} note="closed, FIFO fills"
       title="Gross realised of today's closed legs (FIFO from fills), before charges" />
     <Kpi label="Charges" testid="kpi-charges" value={fmtRupees(d?.costs, { signed: false })} note="hover: breakdown" title={chargesTitle(breakdown)} />
@@ -43,9 +45,9 @@ export default function KpiStrip({ day, analytics, periodLabel = 'period' }) {
       title="Realised (all legs, incl. partial exits) + open P&L, before charges" />
     <Kpi label="Given back from peak" testid="kpi-giveback" value={disc.giveBack.text} note={disc.giveBack.sub}
       title={`Given back from today's peak: a fact, no threshold, nothing blocked (D-006). Basis: ${disc.giveBack.basis}.`} />
-    <Kpi label="Trades today" testid="kpi-entries" value={fmtInt(d?.entries_today)}
-      note={disc.entries.reached ? `${disc.entries.sub} · reached (advisory)` : disc.entries.sub}
-      title={[disc.entries.flag, `Counting basis: ${disc.entries.basis}.`,
+    <Kpi label="Entries today" testid="kpi-entries" value={fmtInt(d?.entries_today)}
+      note={`opened today, carried excluded${entryLimit !== null ? ` · limit ${fmtInt(entryLimit)} (info)` : ''}${disc.entries.reached ? ' · reached (advisory)' : ''}`}
+      title={[disc.entries.flag, 'Counting basis (T-417): an entry is a leg opened today; carried legs are not entries.', `Counting basis: ${disc.entries.basis}.`,
         disc.entries.source ? `Advisory limit: ${disc.entries.source}; information only, nothing is blocked (D-006).` : null,
         disc.entries.history ? `History: ${disc.entries.history}.` : null].filter(Boolean).join(' ')} />
     {disc.entries.flag ? <p className={styles.kpiPeriod} data-testid="kpi-entries-flag" role="note">{disc.entries.flag}</p> : null}

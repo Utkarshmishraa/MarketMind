@@ -178,7 +178,7 @@ Full Monday procedure: [`MONDAY_RUNBOOK.md`](MONDAY_RUNBOOK.md). Tickets and own
 
 | Piece | Check | If it is wrong |
 |---|---|---|
-| Release gate (every push) | `wsl -d Ubuntu-22.04 -- bash /mnt/d/Projects/MarketMind/scripts/release-gate.sh HEAD` ends with RELEASE GATE PASSED | Do not push; the FAIL lines name the suite and test |
+| Release gate (every push) | `wsl -d Ubuntu-22.04 -- bash /mnt/c/DONOTDELETE/MarketMind/scripts/release-gate.sh HEAD` ends with RELEASE GATE PASSED | Do not push; the FAIL lines name the suite and test |
 | Risk gate on approval cards (T-181) | Each pending card shows PASS / BLOCK / UNAVAILABLE with reasons; reward:risk 1.5 comes from `mia/config/risk.yaml`; the per-trade and daily rupee checks are removed from the gate (T-400: size is shown against 1R = your `risk_pct` x Kite start-of-day cash, advisory) | UNAVAILABLE "needs a live quote" is normal in phase 1; BLOCK means a limit is broken — the card is still shown |
 | Trailing-stop notices | STOP_TRAILED cards give the new stop, current premium and next/final target (`exits.trailing` in `mia/config/ideas.yaml`) | Set `mode: "off"` there and deploy to stop them |
 | Kite contract facts (T-189) | `curl -s localhost:8001/api/orchestrator/contract-facts` — NIFTY FRESH after 08:35 IST | CONTRACT_FACTS_MISSING/EARLY blocks NIFTY decisions on purpose: check Insight data :8004 is up |
@@ -462,7 +462,7 @@ breakdown (a closed 5m bar beyond PDH/PDL when `confirm_on_close`), opening-rang
   `scanner.prefilter.enabled: false` (restart the engine). The previous close now follows the design: the tick's value wins, a >0.3%
   difference to the stored close is logged as `pdc_mismatch`.
 - Replay comparison (off / on / on + require_tag on the same cached history, descriptive only, nothing tuned):
-  `cd /mnt/d/Projects/MarketMind/mia && /opt/marketmind/mia/.venv/bin/python -m signal_engine.replay_report --prefilter-compare --out docs/reviews/2026-10/10-prefilter-replay.md [--sessions N] [--symbols A B]`
+  `cd /mnt/c/DONOTDELETE/MarketMind/mia && /opt/marketmind/mia/.venv/bin/python -m signal_engine.replay_report --prefilter-compare --out docs/reviews/2026-10/10-prefilter-replay.md [--sessions N] [--symbols A B]`
   (about 5 s per symbol; keep the process attached to the WSL session or it is killed). Report: `docs/reviews/2026-10/10-prefilter-replay.md`.
 
 ## Insight computed analytics: option confluence, signal radar / trade guide, smart money (R-065)

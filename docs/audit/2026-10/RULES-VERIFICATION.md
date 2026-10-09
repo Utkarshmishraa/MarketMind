@@ -28,15 +28,15 @@ Status: VERIFIED (matches an opened primary source) / VERIFIED-S (matches search
 ## B. Sessions, holidays, special sessions
 | ID | Rule | file:line | Value | Primary source says | Status | Effective |
 |---|---|---|---|---|---|---|
-| R-20 | Continuous session end (engine) | signal_engine/bars.py:26-27,50; collector.py:284,319 | 09:15-15:30 all symbols | CAS stocks CTS to 15:15; non-F&O to 15:30; FO to 15:40 (P1, P2) | OUTDATED | 3 Aug 2026 |
-| R-21 | Session minutes | signal_engine/scanner.py:28; orchestrator/ideas/equity.py:164; orchestrator/candles.py:35; orchestrator/replay.py:25; ideas/router.py:215,222; selection.yaml:62; backtest.yaml:65 | 375 | CAS stocks 360 continuous minutes; FO 385; non-F&O 375 (P1, P2) | OUTDATED | 3 Aug 2026 |
-| R-22 | Ideas session close / lapse | ideas.yaml:142; ideas/simulate.py:19; ideas/service.py:185,270; ideas/levels.py:253; orchestrator/replay.py:106 | 15:30 | as R-20; daily bar final only after CAS (15:35) + post-close | OUTDATED | 3 Aug 2026 |
-| R-23 | Picks session end | picks.yaml:24 | 15:30 | CAS stocks stop continuous trading at 15:15 | OUTDATED | 3 Aug 2026 |
-| R-24 | Orchestrator session phases | orchestrator/session.py:31-37 | PRE 09:00, OPENING 09:15, ACTIVE 09:30, LATE 15:00, CLOSING 15:20, POST 15:30 | CAS 15:15-15:35; FO to 15:40 | OUTDATED | 3 Aug 2026 |
-| R-25 | Insight market_session | insight_data/chain.py:37-48; archive.py:112 | PRE-OPEN 09:00-09:15, OPEN 09:15-15:30 | FO open to 15:40 (P1); recorder misses 15:30-15:40 (E-014) | OUTDATED | 3 Aug 2026 |
-| R-26 | Athena market state | athena/app/ai/src/services/market_state_service.py:22-23,35 | 09:15-15:30, weekday only, no holidays | P1, P2, P5 | WRONG (no holidays) + OUTDATED | |
-| R-27 | Trade tracker manual/personal trade window | trade_tracker/manual_trades.py:21-22,52; personal_trades.py:91-92 | 09:15-15:30 | FO fills valid to 15:40 (P1): a 15:35 NIFTY option fill is rejected | OUTDATED | 3 Aug 2026 |
-| R-28 | Batch market close / live window | batch_scheduler/jobs.py:64-69; batches.yaml:14,23-24 | 15:30 | FO 15:40, trade modification to 16:15 (P1); Kite-heavy jobs at 15:30-15:40 would run while FO trades | OUTDATED | 3 Aug 2026 |
+| R-20 | Continuous session end (engine) | signal_engine/bars.py:26-27,50; collector.py:284,319 | 09:15-15:30 all symbols | CAS stocks CTS to 15:15; non-F&O to 15:30; FO to 15:40 (P1, P2) | FIXED 9 Oct (T-360, bc562e9: bars.py reads config/session_schedule.yaml) | 3 Aug 2026 |
+| R-21 | Session minutes | signal_engine/scanner.py:28; orchestrator/ideas/equity.py:164; orchestrator/candles.py:35; orchestrator/replay.py:25; ideas/router.py:215,222; selection.yaml:62; backtest.yaml:65 | 375 | CAS stocks 360 continuous minutes; FO 385; non-F&O 375 (P1, P2) | PARTLY 9 Oct: engine reads the schedule; literals remain in selection.yaml:62, backtest.yaml:65, equity.py (T-492) | 3 Aug 2026 |
+| R-22 | Ideas session close / lapse | ideas.yaml:142; ideas/simulate.py:19; ideas/service.py:185,270; ideas/levels.py:253; orchestrator/replay.py:106 | 15:30 | as R-20; daily bar final only after CAS (15:35) + post-close | PARTLY 9 Oct: ideas.yaml session_close literal remains (T-492) | 3 Aug 2026 |
+| R-23 | Picks session end | picks.yaml:24 | 15:30 | CAS stocks stop continuous trading at 15:15 | PARTLY 9 Oct: picks.yaml session_end_ist literal remains (T-492) | 3 Aug 2026 |
+| R-24 | Orchestrator session phases | orchestrator/session.py:31-37 | PRE 09:00, OPENING 09:15, ACTIVE 09:30, LATE 15:00, CLOSING 15:20, POST 15:30 | CAS 15:15-15:35; FO to 15:40 | FIXED 9 Oct (T-360, bc562e9: session.py phases from the schedule) | 3 Aug 2026 |
+| R-25 | Insight market_session | insight_data/chain.py:37-48; archive.py:112 | PRE-OPEN 09:00-09:15, OPEN 09:15-15:30 | FO open to 15:40 (P1); recorder misses 15:30-15:40 (E-014) | FIXED 9 Oct (T-360, bc562e9: chain.py session and archive.py:114 F&O close from the schedule) | 3 Aug 2026 |
+| R-26 | Athena market state | athena/app/ai/src/services/market_state_service.py:22-23,35 | 09:15-15:30, weekday only, no holidays | P1, P2, P5 | FIXED 9 Oct (T-360 / RV-011: market_state_service.py:64-104 reads the holiday calendar and schedule) | |
+| R-27 | Trade tracker manual/personal trade window | trade_tracker/manual_trades.py:21-22,52; personal_trades.py:91-92 | 09:15-15:30 | FO fills valid to 15:40 (P1): a 15:35 NIFTY option fill is rejected | FIXED 9 Oct (T-360: manual_trades.py:27-62 and personal_trades.py accept 15:30-15:40 F&O fills) | 3 Aug 2026 |
+| R-28 | Batch market close / live window | batch_scheduler/jobs.py:64-69; batches.yaml:14,23-24 | 15:30 | FO 15:40, trade modification to 16:15 (P1); Kite-heavy jobs at 15:30-15:40 would run while FO trades | FIXED 9 Oct (T-360: batch_scheduler/jobs.py and batches.yaml live window end FO.close) | 3 Aug 2026 |
 | R-29 | Pre-open | risk.yaml:69 market_open 09:15; session.py:32 09:00 | 09:00-09:15 | 09:00-09:15 (P1, P2); internal split changed 7 Sep 2026 (S3) | VERIFIED (window) | |
 | R-30 | Signal engine idle / watch | signal_engine.yaml:30-31 | 08:45 / 15:40 | 15:40 FO close (P1) | VERIFIED | |
 | R-31 | Change-freeze / backtest blackout | deploy/ops.conf:8-9; backtest.yaml:37 | 08:30-15:45 / 08:45-15:45 | FO trade modification ends 16:15, CAS post-close to 16:00 (P1, P2) | UNVERIFIED as policy (not an exchange rule); recommend end >= 16:15 | |
@@ -47,7 +47,7 @@ Status: VERIFIED (matches an opened primary source) / VERIFIED-S (matches search
 | R-36 | Expiry-day caution | risk.yaml:53; session.py:41 | until 11:00 | not an exchange rule (practice) | UNVERIFIED (policy) | |
 | R-37 | Last new entry | risk.yaml:28; ideas/options.py:84 (14:30 default); signal_engine.yaml:83; observed_signals.py:32 | 14:45 / 14:30 | policy; consistent with CAS (>= 30 min before 15:15) | OK (policy, consistent) | |
 | R-38 | Intraday last exit | early_exit.yaml:44 | 15:15 | broker MIS square-off FO 15:26 (P9); CAS start 15:15 (P2) | OK (policy, consistent) | |
-| R-39 | Index bars 15:15-15:35 | not handled anywhere | treated as live | index uses CTS LTP of CAS stocks during CAS (P3 6.5.2) = frozen | WRONG (spot-derived values after 15:15 are stale) | 3 Aug 2026 |
+| R-39 | Index bars 15:15-15:35 | not handled anywhere | treated as live | index uses CTS LTP of CAS stocks during CAS (P3 6.5.2) = frozen | PARTLY 9 Oct: index_frozen flag in chain.py:64 + UI pill + stop_check.py:87; spot-derived IV/delta flagged, not yet UNAVAILABLE (T-492) | 3 Aug 2026 |
 
 ## C. Costs and taxes (broker Zerodha; P8 opened 6 Oct 2026)
 | ID | Rule | file:line | Value | P8 says | Status |
@@ -114,3 +114,11 @@ RV-012 | OBS | No 2027 holiday data (R-33); fail-closed behaviour differs per se
 
 Counts: rows 66; VERIFIED/VERIFIED-S 33; OK-DESIGN/policy 13; WRONG 8 (R-12, R-15, R-26, R-39, R-49, R-71, R-73, R-70 also outdated); OUTDATED 11; UNVERIFIED 10.
 UNVERIFIED overall: lot-size and expiry circulars read via broker relays only; ban CSV not opened; currency segment hours; Muhurat 2026 times (not yet notified); non-CAS post-close timing; pre-open internal split (S3).
+
+## Status update 9 Oct 2026 (T-449, after T-360 / bc562e9)
+
+R-20, R-24, R-25, R-26, R-27 and R-28 are FIXED: every service reads the effective-dated `config/session_schedule.yaml`
+through `market_schedule.py` (forensic status check 9 Oct, `docs/reviews/2026-10/stakeholder-findings-status-2026-10-09.md`).
+R-21, R-22, R-23 and R-39 are PARTLY fixed; the leftover literals and the frozen-index spot values are T-492.
+R-14 stays as designed (X-deriv XD-007: keep 15:30 as the pricing instant). R-73 (unadjusted corporate actions in replay
+history) is still open (T-498). Rows not named here are unchanged.

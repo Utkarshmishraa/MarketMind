@@ -396,6 +396,19 @@ Returns closed personal trades whose IST close date is in the range:
 Forces one read now, even outside market hours, and returns the `sync` state. The cross-site guard applies, and
 calls closer together than `PERSONAL_SYNC_MIN_SECONDS` get 429.
 
+## Live prices from the Kite stream (T-421)
+
+Open positions take their price from the signal engine's Kite WebSocket (the Tracker leases the position tokens from
+`mia-collector`, renewed every few seconds, dropped 30 s after the last renewal). When a token has not ticked within
+the quote age limit, or the stream is switched off, the REST snapshot stays the price and the row is labelled
+**delayed**. Stops and targets are checked on every tick that arrives.
+
+| Variable | Default | Unit | What it does | Set by |
+|---|---|---|---|---|
+| `PERSONAL_LIVE_TICKS` | `true` | on/off | Use the Kite stream for open positions; off = REST snapshot only, labelled delayed (`mia/trade_tracker/live_ticks.py`) | not set in any unit file (code default) |
+| `PERSONAL_TICK_EVAL_MIN_SECONDS` | `0.25` | seconds | A position is re-checked at most this often from ticks; coalesced, the newest tick is always the one checked (a load control, not a market number) | not set in any unit file (code default) |
+| `SIGNAL_ENGINE_WATCH_MAX` | `50` | tokens | Most position tokens the collector will watch for readers; more are refused (counted in `/health` `collector.watch.refused`) (`mia/signal_engine/collector.py`) | not set in any unit file (code default) |
+
 ## Configuration (environment; defaults in brackets)
 
 | Variable | Service | Meaning |

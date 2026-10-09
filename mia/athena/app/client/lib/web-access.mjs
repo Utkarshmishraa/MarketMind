@@ -114,7 +114,8 @@ export function clearedSessionCookie({ secure } = {}) {
 
 // ---- request classification for the gate ----
 // Paths a LAN client may open without a session: the login page and its API, and Next's static assets.
-const PUBLIC_PATHS = [/^\/login\/?$/, /^\/api\/web-access\/(login|logout)$/, /^\/_next\/static\//, /^\/favicon\.ico$/];
+// T-480: the home-screen manifest and its icon hold nothing private; the login screen needs them to install.
+const PUBLIC_PATHS = [/^\/icon\.svg$/, /^\/manifest\.webmanifest$/, /^\/login\/?$/, /^\/api\/web-access\/(login|logout)$/, /^\/_next\/static\//, /^\/favicon\.ico$/];
 // Paths that answer data (401 JSON) rather than a page (redirect to /login).
 const DATA_PATHS = /^\/(api|mia-backend|_next\/data|documentation)(\/|$)|\.(js|css|json|map|md)$/;
 // Paths Next proxies to an internal service (next.config.js rewrites): their Origin is rewritten for the backend.

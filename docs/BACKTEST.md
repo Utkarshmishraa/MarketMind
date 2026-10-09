@@ -65,7 +65,7 @@ the holdout appears in the tooltip and must never be used to tune rules (T-052, 
 ## How to run (WSL, deployed venv)
 
 ```bash
-cd /opt/marketmind/mia           # or /mnt/d/Projects/MarketMind/mia (data root then resolves to /opt/...)
+cd /opt/marketmind/mia           # or /mnt/c/DONOTDELETE/MarketMind/mia (data root then resolves to /opt/...)
 .venv/bin/python -m replay_lab.backtest.cli fetch                  # incremental, resumable, Kite read-only
 .venv/bin/python -m replay_lab.backtest.cli fetch --only day 5minute --symbols RELIANCE NIFTY
 .venv/bin/python -m replay_lab.backtest.cli run                    # all underlyings, both layers (no Kite calls)

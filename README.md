@@ -89,7 +89,7 @@ Developing: edit in the VS Code window, commit on `develop`, run the release gat
 `develop` and `main` only when it passes, then `marketmind update` deploys it (verify + automatic rollback):
 
 ```powershell
-wsl -d Ubuntu-22.04 -- bash /mnt/d/Projects/MarketMind/scripts/release-gate.sh HEAD   # every test suite on the commit
+wsl -d Ubuntu-22.04 -- bash /mnt/c/DONOTDELETE/MarketMind/scripts/release-gate.sh HEAD   # every test suite on the commit
 git push origin develop; git push origin develop:main
 wsl -u root -- marketmind update develop
 ```

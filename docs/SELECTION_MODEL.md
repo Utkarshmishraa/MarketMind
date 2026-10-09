@@ -83,7 +83,7 @@ set there too.
 ## How to run (WSL, deployed venv; no Kite calls)
 
 ```bash
-cd /mnt/d/Projects/MarketMind/mia
+cd /mnt/c/DONOTDELETE/MarketMind/mia
 /opt/marketmind/mia/.venv/bin/python -m replay_lab.selection.cli build                 # all sessions in replay.sqlite3
 /opt/marketmind/mia/.venv/bin/python -m replay_lab.selection.cli build --sessions 2026-09-30 2026-10-01
 /opt/marketmind/mia/.venv/bin/python -m replay_lab.selection.cli train                 # validated settings

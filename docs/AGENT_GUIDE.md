@@ -31,18 +31,22 @@ other agent is unavailable, take it over and note the reassignment on the board.
 - **Status:** passing tests alone do not establish financial accuracy or permission for live alerts. Report
   failures honestly.
 
-## Commands (dev machine; WSL commands run from PowerShell, Git Bash mangles `/mnt` paths and `$`)
+## Commands (WSL commands run from PowerShell; Git Bash mangles `/mnt` paths and `$`)
+`<repo>` is `/mnt/c/DONOTDELETE/MarketMind` on the live laptop LAPTOP-33V4IGM1 (the WSL path of your checkout elsewhere);
+the venv is `/opt/mia/.venv` (= `/opt/marketmind/mia/.venv`).
 ```powershell
 # Python suites (the gate's venv)
-wsl.exe -d Ubuntu-22.04 -- bash -c "cd /mnt/d/Projects/MarketMind/mia && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider orchestrator/tests trade_tracker/tests insight_data/tests signal_engine/tests"
+wsl.exe -d Ubuntu-22.04 -- bash -c "cd <repo>/mia && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider orchestrator/tests trade_tracker/tests insight_data/tests signal_engine/tests"
 # Athena (run from its folder inside WSL)
-wsl.exe -d Ubuntu-22.04 -- bash -c "cd /mnt/d/Projects/MarketMind/mia/athena/app/ai && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests"
+wsl.exe -d Ubuntu-22.04 -- bash -c "cd <repo>/mia/athena/app/ai && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests"
 # Dashboard JS
 node --test mia/tests/*.js
+# Client vitest (WSL copy of vitest; Windows node_modules lacks next). One file or omit for all.
+wsl.exe -d Ubuntu-22.04 -- bash -c "cd <repo>/mia/athena/app/client && /opt/mia/athena/app/client/node_modules/.bin/vitest run tests/web-access.test.js"
 # Ops / PowerShell policy
-wsl.exe -d Ubuntu-22.04 -- bash -c "cd /mnt/d/Projects/MarketMind && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops"
+wsl.exe -d Ubuntu-22.04 -- bash -c "cd <repo> && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops"
 # Everything, on an exact commit (what the pre-push hook runs; ~10-20 min)
-wsl -d Ubuntu-22.04 -- bash /mnt/d/Projects/MarketMind/scripts/release-gate.sh HEAD
+wsl -d Ubuntu-22.04 -- bash <repo>/scripts/release-gate.sh HEAD
 # Board summary after board edits
 py -3 scripts/board_summary.py
 ```

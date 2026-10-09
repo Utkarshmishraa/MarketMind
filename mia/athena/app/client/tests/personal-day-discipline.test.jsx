@@ -60,7 +60,7 @@ describe('v1 KPI strip', () => {
     const html = renderToStaticMarkup(<KpiStrip day={DAY} analytics={null} />);
     const t = text(html);
     expect(t).toContain('Given back from peak ₹4,000.00 · 2.00 R (acct)');
-    expect(t).toContain('Trades today 10 of 10 advisory · legs opened today · reached (advisory)');
+    expect(t).toContain('Entries today 10 opened today, carried excluded · limit 10 (info) · reached (advisory)');   // T-417
     expect(html).toContain('data-testid="kpi-entries-flag"');
     expect(t).toContain(FLAG);
     expect(html).toMatch(/Counting basis: entry = a leg opened today/);
