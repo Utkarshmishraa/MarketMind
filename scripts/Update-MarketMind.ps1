@@ -75,6 +75,15 @@ if ($behind -eq 0) { Write-Host '  Already up to date with GitHub.' }
 else {
   cmd /c "git -C `"$root`" pull --ff-only --quiet origin $branch >nul 2>&1"
   if ($LASTEXITCODE -ne 0) {
+    # F-06 (re-review 9 Oct 2026): on the live laptop this folder is also the agents' shared checkout. With uncommitted
+    # tracked changes, never stash or hard-reset here: refuse, so nobody's work in progress is moved out from under them.
+    $dirty = @(& git -C $root status --porcelain --untracked-files=no 2>$null | Where-Object { $_ })
+    if ($dirty.Count) {
+      Write-Host "  git pull failed and this checkout has $($dirty.Count) uncommitted change(s) (work in progress)." -ForegroundColor Red
+      Write-Host '  Update did not stash or reset anything and deployed nothing. Commit or park the work, or deploy a pushed' -ForegroundColor Red
+      Write-Host '  main SHA from WSL: marketmind update <sha> (docs/OPERATIONS.md section 4).' -ForegroundColor Red
+      Done 1
+    }
     # Machines that only run MarketMind never edit code here, so align with GitHub — but keep everything first:
     # local edits go to a stash and the old commit to a backup branch (nothing is deleted).
     $stamp = Get-Date -Format 'yyyyMMdd-HHmm'
