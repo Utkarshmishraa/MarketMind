@@ -6,15 +6,26 @@ Rules: `docs/CODEX-ONBOARDING.md` (ticket first, one ticket per commit, tests th
 as "held"). When a ticket is built: set its row IN REVIEW with the commit SHA and run `python scripts/board_summary.py`
 in the same commit, then take the next item here.
 
-## Status — updated 9 Oct 2026 08:35 IST
-- The combined release is DONE (see below). Commit to develop is open again; main/deploy stay with the lead today.
+## Status — updated 9 Oct 2026 12:15 IST (user: Codex works in parallel NOW, unblocked)
+- Codex may commit its own tickets to develop now (commit by explicit path, never `--no-verify`, never `add -A`).
+  Main / deploy stay with the lead today (hotfix lane in market hours).
+- Live: ae6c65c is being gated + deployed by the lead (T-527 case scroll, T-525 desk cards). T-526 (stock option quotes)
+  was rolled back at 11:40 and is being rebuilt by a Claude agent.
 - LAN / phone access is PARKED by the user: skip any LAN/phone/Tailscale work.
-- Held files (do not edit): `mia/orchestrator/config.py`, `mia/orchestrator/engine.py`, `mia/orchestrator/dashboard/dashboard.js`
-  and the `archive/` moves — that is the uncommitted T-370 dead-code work, committed after today's session.
+- Held files (do not edit, other agents are in them today):
+  - T-370 dead-code work: `mia/orchestrator/config.py`, `mia/orchestrator/engine.py`, `mia/orchestrator/dashboard/dashboard.js`, `archive/`
+  - T-526 rebuild: `mia/insight_data/*`, `mia/orchestrator/ideas/liquidity.py`, `mia/orchestrator/ideas/router.py`,
+    `mia/orchestrator/tests/conftest.py`, `mia/orchestrator/tests/test_liquidity_quote.py`
+  - Desk v2 (T-525/T-529, Claude): `mia/orchestrator/dashboard/desk-*.js|css`, `mia/orchestrator/desk_watch*.py`,
+    `tests/e2e/desk-v2-ui.cjs`
 
-## Now (during the session, read-only)
-1. **T-511 re-review, areas A and B** — `docs/reviews/2026-10/rereview-2026-10-09/BRIEF.md`: live UI click-through
-   (`ui-live-codex.md`) and functional acceptance (`functional-codex.md`). Findings only, with evidence and severity.
+## Now (in this order)
+1. **T-511 re-review, areas A and B** — if not finished: `docs/reviews/2026-10/rereview-2026-10-09/BRIEF.md`
+   (`ui-live-codex.md`, `functional-codex.md`). Findings only, with evidence and severity. Read-only on the live app:
+   never click Approve/Reject or anything that writes.
+2. Then work the "Next" list below, one ticket per commit, board row IN REVIEW + SHA + `python scripts/board_summary.py`.
+3. When `docs/reviews/2026-10/t529-live-ui-audit.md` appears (Claude's UX audit), the lead adds the Next.js page fixes
+   (personal trades, portfolio, dashboard v2, market insight v2) here as small CSS tickets for Codex.
 
 ## Next (after "RELEASE DONE", small tickets, in this order)
 1. **T-473 leftover** — the ACTIONABLE docstring in `mia/orchestrator/aiad_validation.py` (docs-only change in that file).
