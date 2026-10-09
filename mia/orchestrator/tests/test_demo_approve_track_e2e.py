@@ -311,7 +311,7 @@ const M = require(path.join(process.argv[1], 'desk-model.js'));
 let raw = ''; process.stdin.on('data', d => raw += d); process.stdin.on('end', () => {
   const {monitor, now} = JSON.parse(raw);
   const desk = M.buildDesk({monitor, ideas: [], history: []}, {now});
-  const mine = desk.lanes.find(l => l.id === 'mine').rows;
+  const mine = desk.lanes.find(l => l.id === 'active').rows;   // T-612: the 'mine' lane is now 'active' (open positions)
   const out = mine.map(r => ({key: r.key, ideaId: r.ideaId, kind: r.kind, sub: r.sub, chip: r.chip,
     alerts: r.alerts.map(g => ({type: g.latest.event_type, at: g.latest.event_at, tier: g.tier}))}));
   const approve = desk.lanes.find(l => l.id === 'approve').rows.filter(r => r.approvable).map(r => r.key);
