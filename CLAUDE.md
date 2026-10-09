@@ -60,8 +60,9 @@ extra code: stay on the board, no unrequested development.
 1. Read the board and `git status`, then claim the ticket in `docs/BOARD.md`.
 2. Change code with tests that fail on the old behaviour, and run the affected suites. Commands are in
    `docs/AGENT_GUIDE.md`.
-3. Commit by explicit path. Pushing to `develop` runs only instant syntax checks (user 8 Oct); pushing to
-   `main` runs the full release gate. `git push origin product-review-2026-10:develop` used to run the release gate
+3. Commit by explicit path. A push to `develop` runs `scripts/dev-gate.sh`: by default it runs syntax checks only;
+   `DEV_GATE_TESTS=1` opts into the changed-area suites. A push to `main` runs the full release gate. Pushing to
+   `develop` never substitutes for that release gate. `git push origin product-review-2026-10:develop` used to run it
    (`.githooks/pre-push` → `scripts/release-gate.sh`); never use `--no-verify`. Once per clone, run
    `git config core.hooksPath .githooks`.
 4. To release, push the same SHA to `:main` (full gate) and `:product-review-2026-10`. **Update MarketMind** deploys

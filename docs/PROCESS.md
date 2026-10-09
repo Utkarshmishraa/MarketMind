@@ -43,6 +43,9 @@ benchmarks, and no GPU-heavy apps (games, video editors, browser hardware accele
   incident (`/var/log/marketmind/incidents/*freeze-force*` and `%LOCALAPPDATA%\MarketMind\incidents`). `-Yes` never
   bypasses the freeze.
 - Agents may commit to a branch at any time. They never deploy to the live machine outside the release window.
+- A push to `develop` runs `scripts/dev-gate.sh` on the exact commit. The default mode performs syntax checks only;
+  setting `DEV_GATE_TESTS=1` runs suites for changed areas. A push to `main` runs the full release gate. The develop
+  gate is a fast development check and does not replace the main release gate.
 - **One release per trading day at most.** While R1 is open: Tuesday and Thursday evenings.
 - Sequence: release gate -> deploy to the dev machine -> replay soak -> deploy to the live machine -> `marketmind verify` ->
   tag `known-good-<date>` only after the next session passes the morning go/no-go and ends without incident.
