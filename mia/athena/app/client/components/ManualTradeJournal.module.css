@@ -1,23 +1,23 @@
 /* T-166 manual trade journal — compact panel matching SessionControl's design language */
 .panel { display: grid; gap: 8px; padding: 8px 10px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); min-width: 0; }
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.title { margin: 0; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.title { margin: 0; font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .session { margin-left: 4px; color: var(--pill-text); letter-spacing: 0; text-transform: none; font-weight: 500; font-variant-numeric: tabular-nums; }
-.badge { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600; letter-spacing: .03em;
+.badge { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; letter-spacing: .03em;
   color: var(--hold-text); background: var(--hold-bg); }
-.total { margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.total { margin-left: auto; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .total b { color: var(--text); }
 .total b[data-tone='up'], .table td[data-tone='up'] { color: var(--buy-text); }
 .total b[data-tone='down'], .table td[data-tone='down'] { color: var(--sell-text); }
 
 /* Form: 6-column grid; two short rows on a laptop */
 .form { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px 8px; align-items: end; }
-.form label { display: grid; gap: 3px; font-size: 11px; color: var(--muted); min-width: 0; white-space: nowrap; }
+.form label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); min-width: 0; white-space: nowrap; }
 .span2 { grid-column: span 2; }
 .span3 { grid-column: span 3; }
 .span4 { grid-column: span 4; }
 .form input, .form select, .exitForm input { height: 28px; min-width: 0; width: 100%; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border);
-  background: var(--surface-soft); color: var(--text); font: inherit; font-size: 12.5px; color-scheme: dark; }
+  background: var(--surface-soft); color: var(--text); font: inherit; font-size: 13.5px; color-scheme: dark; }
 .form select:disabled { color: var(--muted); }
 .form input:focus-visible, .form select:focus-visible, .exitForm input:focus-visible,
 .primary:focus-visible, .small:focus-visible, .ghost:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -26,28 +26,28 @@
 .submit .warned, .submit .primary { width: 100%; }
 
 .primary { height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink);
-  font: inherit; font-size: 12.5px; font-weight: 650; cursor: pointer; white-space: nowrap; }
+  font: inherit; font-size: 13.5px; font-weight: 650; cursor: pointer; white-space: nowrap; }
 .primary:disabled { opacity: .6; cursor: progress; }
-.small, .ghost { height: 24px; padding: 0 9px; border-radius: 6px; font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.small, .ghost { height: 24px; padding: 0 9px; border-radius: 6px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .small { border: 1px solid var(--border-strong); background: var(--surface-soft); color: var(--text); }
 .small:hover { border-color: var(--accent); }
 .ghost { border: 1px solid transparent; background: transparent; color: var(--muted); }
 
 .warned { position: relative; display: inline-flex; }
 .tooltip { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 30; width: min(300px, 80vw); padding: 7px 9px; border-radius: 8px;
-  background: var(--surface-soft); border: 1px solid var(--watch-text); color: var(--text); font-size: 11.5px; line-height: 1.4; text-align: left;
+  background: var(--surface-soft); border: 1px solid var(--watch-text); color: var(--text); font-size: 12px; line-height: 1.4; text-align: left;
   box-shadow: 0 8px 24px rgba(0, 0, 0, .45); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .12s, visibility .12s; }
 .tooltip::before { content: '⚠ '; color: var(--watch-text); }
 .warned:hover .tooltip, .warned:focus-within .tooltip { opacity: 1; visibility: visible; }
 
-.error { margin: 0; color: var(--danger); font-size: 12px; }
-.message { margin: 0; color: var(--accent); font-size: 12px; }
-.empty { margin: 0; padding: 6px 0; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); }
+.error { margin: 0; color: var(--danger); font-size: 13px; }
+.message { margin: 0; color: var(--accent); font-size: 13px; }
+.empty { margin: 0; padding: 6px 0; font-size: 13px; color: var(--muted); border-top: 1px solid var(--border); }
 
 /* Today's entries: bounded height, scrolls inside the panel */
 .tableWrap { max-height: 260px; overflow: auto; border-top: 1px solid var(--border); scrollbar-width: thin; }
-.table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
-.table th { position: sticky; top: 0; z-index: 1; background: var(--surface); text-align: left; font-size: 10.5px; font-weight: 600; text-transform: uppercase;
+.table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.table th { position: sticky; top: 0; z-index: 1; background: var(--surface); text-align: left; font-size: 12px; font-weight: 600; text-transform: uppercase;
   letter-spacing: .05em; color: var(--muted); padding: 5px 6px; border-bottom: 1px solid var(--border); }
 .table td { padding: 5px 6px; border-bottom: 1px solid var(--border); vertical-align: middle; color: var(--text); }
 .table tr:last-child td { border-bottom: 0; }
@@ -55,15 +55,15 @@
 .time { white-space: nowrap; color: var(--pill-text); }
 .open { color: var(--watch-text); font-weight: 600; }
 .contract { max-width: 220px; }
-.contract small { display: block; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.link { margin-left: 6px; padding: 0 5px; border-radius: 4px; font-size: 9.5px; font-weight: 700; color: var(--hold-text); background: var(--hold-bg); vertical-align: 1px; }
+.contract small { display: block; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.link { margin-left: 6px; padding: 0 5px; border-radius: 4px; font-size: 12px; font-weight: 700; color: var(--hold-text); background: var(--hold-bg); vertical-align: 1px; }
 .actions { text-align: right; white-space: nowrap; }
 .exitRow td { background: var(--surface-soft); }
 .exitForm { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; align-items: center; }
-.exitForm span { margin-right: auto; font-size: 11.5px; color: var(--muted); }
+.exitForm span { margin-right: auto; font-size: 12px; color: var(--muted); }
 .exitForm input { width: 96px; }
-.exitForm input { height: 24px; padding: 0 5px; font-size: 12px; }
-.foot { margin: 0; font-size: 11px; color: var(--muted); }
+.exitForm input { height: 24px; padding: 0 5px; font-size: 13px; }
+.foot { margin: 0; font-size: 12px; color: var(--muted); }
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 @media (max-width: 640px) {
@@ -80,19 +80,19 @@
 .totals .total { margin-left: 0; }
 .kite { display: grid; gap: 6px; min-width: 0; }
 .subhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.subtitle { margin: 0; font-size: 12px; font-weight: 650; color: var(--text); }
-.meta { font-size: 11px; color: var(--muted); }
+.subtitle { margin: 0; font-size: 13px; font-weight: 650; color: var(--text); }
+.meta { font-size: 12px; color: var(--muted); }
 .subhead .small { margin-left: auto; }
 .small:disabled { opacity: .6; cursor: progress; }
 .kite .contract { max-width: none; }
 .name { font-weight: 600; margin-right: 6px; }
-.stateOpen, .stateClosed { margin-right: 6px; font-size: 10.5px; font-weight: 600; }
+.stateOpen, .stateClosed { margin-right: 6px; font-size: 12px; font-weight: 600; }
 .stateOpen { color: var(--watch-text); }
 .stateClosed { color: var(--muted); }
-.markLabel { display: block; font-size: 10px; color: var(--muted); }
+.markLabel { display: block; font-size: 12px; color: var(--muted); }
 .manual { border-top: 1px solid var(--border); padding-top: 6px; }
 .manual[open] { display: grid; gap: 8px; }
-.manualSummary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--text);
+.manualSummary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text);
   border-radius: 6px; padding: 2px 0; }
 .manualSummary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .manualSummary::before { content: '▸'; color: var(--muted); }
@@ -103,5 +103,5 @@
 
 /* T-256: closed rows live in a collapsed fold, never under "open" */
 .closedFold { border-top: 1px solid var(--border); padding-top: 4px; }
-.closedSummary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--muted); padding: 3px 0; }
+.closedSummary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); padding: 3px 0; }
 .closedFold[open] .closedSummary { color: var(--text); }

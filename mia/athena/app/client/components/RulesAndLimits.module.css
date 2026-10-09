@@ -7,7 +7,7 @@
   border-radius: 12px;
   background: var(--surface);
   color: var(--text);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -21,7 +21,7 @@
   border-radius: 8px;
   background: var(--chip-bg);
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .glance {
@@ -39,9 +39,9 @@
   border-bottom: 1px solid var(--border);
 }
 
-.cellLabel { color: var(--muted); font-size: 11px; }
+.cellLabel { color: var(--muted); font-size: 12px; }
 .cellValue { font-size: 15px; font-weight: 700; }
-.cellMeaning { color: var(--muted); font-size: 11px; line-height: 1.4; }
+.cellMeaning { color: var(--muted); font-size: 12px; line-height: 1.4; }
 
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .toolbar input {
@@ -65,12 +65,12 @@
   background: var(--chip-bg);
   color: var(--text);
   cursor: pointer;
-  font-size: 12px;
+  font-size: 13px;
 }
 .tab[aria-pressed='true'] { border-color: var(--text); color: var(--text); font-weight: 650; }
 
-.groupTitle { font-size: 13px; font-weight: 700; margin: 8px 0 2px; }
-.groupBlurb { color: var(--muted); font-size: 12px; margin: 0 0 4px; }
+.groupTitle { font-size: 14px; font-weight: 700; margin: 8px 0 2px; }
+.groupBlurb { color: var(--muted); font-size: 13px; margin: 0 0 4px; }
 
 /* T-385: one card per setting (label / value rows), two cards side by side on wide screens. */
 .rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -79,8 +79,8 @@
 .name { font-weight: 650; overflow-wrap: anywhere; }
 .chips { display: inline-flex; flex-wrap: wrap; gap: 0; min-width: 0; }
 .value { font-weight: 650; }
-.meaning { color: var(--muted); font-size: 12px; font-weight: 400; }
-.small { color: var(--muted); font-size: 11px; line-height: 1.4; }
+.meaning { color: var(--muted); font-size: 13px; font-weight: 400; }
+.small { color: var(--muted); font-size: 12px; line-height: 1.4; }
 .where { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 
 .chip {
@@ -91,7 +91,7 @@
   border-radius: 999px;
   background: var(--chip-bg);
   color: var(--pill-text);
-  font-size: 11px;
+  font-size: 12px;
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;

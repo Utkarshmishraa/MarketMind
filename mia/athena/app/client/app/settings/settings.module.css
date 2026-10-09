@@ -5,7 +5,7 @@
   border-radius: 12px;
   background: var(--surface);
   color: var(--text);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -18,7 +18,7 @@
 
 .section :global(.panel-sub) {
   max-width: 80ch;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.6;
   color: var(--muted);
 }
@@ -61,7 +61,7 @@
   flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 10px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -89,5 +89,5 @@
 :global(html[data-density='comfort']) .section :global(.panel-sub) { font-size: 14.5px; }
 :global(html[data-density='comfort']) .section :is(th, td) { padding: 10px 12px; }
 :global(html[data-density='comfort']) .section :is(button, summary) { min-height: 38px; font-size: 14px; }
-:global(html[data-density='comfort']) .refreshBar { font-size: 13.5px; }
+:global(html[data-density='comfort']) .refreshBar { font-size: 14.5px; }
 :global(html[data-density='comfort']) .refreshBar button { padding: 9px 16px; font-size: 14px; }

@@ -17,11 +17,11 @@
 
 .progress { height: 2px; margin-top: -9px; background: var(--border); border-radius: 2px; overflow: hidden; flex-shrink: 0; }
 .progress span { display: block; height: 100%; background: var(--accent); transition: width .3s; }
-.alert { margin: 0; padding: 6px 10px; border-radius: 8px; font-size: 12px; color: var(--sell-text); background: var(--sell-bg); flex-shrink: 0; }
+.alert { margin: 0; padding: 6px 10px; border-radius: 8px; font-size: 13px; color: var(--sell-text); background: var(--sell-bg); flex-shrink: 0; }
 
 /* Index strip */
 .indexStrip { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; flex-shrink: 0; }
-.stripEmpty { grid-column: 1 / -1; padding: 10px 12px; font-size: 12px; color: var(--muted); border: 1px dashed var(--border); border-radius: 10px; }
+.stripEmpty { grid-column: 1 / -1; padding: 10px 12px; font-size: 13px; color: var(--muted); border: 1px dashed var(--border); border-radius: 10px; }
 .indexTile {
   display: grid; grid-template-columns: 1fr auto; grid-template-areas: 'label change' 'value value' 'bar bar';
   align-items: baseline; row-gap: 2px; column-gap: 8px;
@@ -31,15 +31,15 @@
 }
 div.indexTile { cursor: default; }
 .indexTile[data-stale] .tileValue, .indexTile[data-stale] .tileChange { opacity: .6; }
-.indexTile[data-stale] .tileValue::after { content: ' •'; font-size: 12px; color: var(--watch-text); }
+.indexTile[data-stale] .tileValue::after { content: ' •'; font-size: 13px; color: var(--watch-text); }
 .indexTile:hover { border-color: var(--border-strong); background: var(--surface-soft); }
 .indexTile[aria-pressed='true'] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
 .indexTile:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .indexTile[aria-pressed='true'] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
-.tileLabel { grid-area: label; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tileChange { grid-area: change; font-size: 11.5px; font-weight: 600; color: var(--dir, var(--muted)); }
+.tileLabel { grid-area: label; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tileChange { grid-area: change; font-size: 12px; font-weight: 600; color: var(--dir, var(--muted)); }
 .tileValue { grid-area: value; font-size: 17px; font-weight: 650; letter-spacing: -0.01em; color: var(--text); }
-.tileValue em { font-style: normal; font-size: 11px; margin-left: 1px; color: var(--muted); }
+.tileValue em { font-style: normal; font-size: 12px; margin-left: 1px; color: var(--muted); }
 .range { grid-area: bar; position: relative; height: 3px; margin-top: 5px; border-radius: 2px; background: var(--border); }
 .range b { position: absolute; top: -3px; width: 3px; height: 9px; margin-left: -1.5px; border-radius: 2px; background: var(--dir, var(--text)); }
 .rangePrev { position: absolute; top: -2px; width: 1px; height: 7px; background: var(--muted); }
@@ -63,10 +63,10 @@ a.stat, button.stat { cursor: pointer; }
 .stat[data-wide] { flex: 1 1 120px; min-width: 0; max-width: 320px; }
 .stat[data-tone='warn'] .statValue { color: var(--watch-text); }
 .stat[data-tone='bad'] .statValue { color: var(--sell-text); }
-.statLabel { font-size: 10px; font-weight: 500; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); line-height: 1.2; }
-.statValue { font-size: 13px; font-weight: 650; line-height: 1.35; white-space: nowrap; }
-.statValue em { font-style: normal; font-size: 11.5px; font-weight: 650; }
-.statHeadline { display: block; font-size: 12px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.statLabel { font-size: 12px; font-weight: 500; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); line-height: 1.2; }
+.statValue { font-size: 14px; font-weight: 650; line-height: 1.35; white-space: nowrap; }
+.statValue em { font-style: normal; font-size: 12px; font-weight: 650; }
+.statHeadline { display: block; font-size: 13px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dots { display: flex; gap: 5px; height: 17px; align-items: center; }
 .dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); opacity: .45; }
 .dots i[data-state='ok'] { background: var(--up); opacity: 1; }
@@ -78,26 +78,26 @@ a.stat, button.stat { cursor: pointer; }
 .rail { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; min-height: 0; }
 .panel { display: flex; flex-direction: column; min-height: 0; min-width: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; }
 .panelHead { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 11px; border-bottom: 1px solid var(--border); flex-shrink: 0; flex-wrap: wrap; }
-.panelHead h2 { margin: 0; font-size: 13px; font-weight: 650; color: var(--text); }
+.panelHead h2 { margin: 0; font-size: 14px; font-weight: 650; color: var(--text); }
 .panelTools { display: flex; align-items: center; gap: 2px; margin-left: auto; }
-.panelNotice { margin: 0; padding: 6px 11px; font-size: 11.5px; color: var(--watch-text); background: var(--watch-bg); flex-shrink: 0; }
-.note { font-size: 11px; color: var(--muted); margin-right: 4px; white-space: nowrap; }
+.panelNotice { margin: 0; padding: 6px 11px; font-size: 12px; color: var(--watch-text); background: var(--watch-bg); flex-shrink: 0; }
+.note { font-size: 12px; color: var(--muted); margin-right: 4px; white-space: nowrap; }
 .panelHead > .note:last-child { margin-left: auto; }
 
 .segmented { display: inline-flex; padding: 2px; gap: 2px; border-radius: 8px; background: var(--page-bg); border: 1px solid var(--border); }
-.segmented button { height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 550; cursor: pointer; white-space: nowrap; }
+.segmented button { height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 550; cursor: pointer; white-space: nowrap; }
 .segmented button:hover:not(:disabled) { color: var(--text); }
 .segmented button[aria-pressed='true'] { background: var(--surface-soft); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-strong); }
 .segmented button:disabled { opacity: .4; cursor: not-allowed; }
-.compactSelect { height: 28px; max-width: 150px; padding: 0 6px; border-radius: 7px; border: 1px solid var(--border); background: var(--page-bg); color: var(--text); font-size: 11.5px; }
+.compactSelect { height: 28px; max-width: 150px; padding: 0 6px; border-radius: 7px; border: 1px solid var(--border); background: var(--page-bg); color: var(--text); font-size: 12px; }
 
 /* Heatmap */
 /* Sectors pack side by side (small sectors share a row) — a treemap-like flow without fixed geometry. */
 .heatScroll { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px 10px; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 10px 14px; scrollbar-width: thin; }
 .sectorBlock { display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; min-width: 108px; max-width: 100%; }
 .heatScroll[data-mode='ranked'] .sectorBlock { flex-basis: 100%; }
-.sectorHead { display: flex; align-items: baseline; gap: 6px; font-size: 11px; color: var(--muted); white-space: nowrap; }
-.sectorHead span { font-weight: 600; color: var(--text); text-transform: uppercase; letter-spacing: .04em; font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; }
+.sectorHead { display: flex; align-items: baseline; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.sectorHead span { font-weight: 600; color: var(--text); text-transform: uppercase; letter-spacing: .04em; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 .sectorHead em { font-style: normal; font-weight: 600; color: var(--dir); margin-left: auto; padding-left: 6px; }
 .tiles { display: flex; flex-wrap: wrap; gap: 4px; }
 .tile {
@@ -109,16 +109,16 @@ a.stat, button.stat { cursor: pointer; }
 .tile:hover, .tile:focus-visible { border-color: rgba(255, 255, 255, .55); outline: none; }
 .tile[data-missing] { color: var(--muted); background: repeating-linear-gradient(135deg, var(--surface-soft) 0 6px, var(--surface) 6px 12px); }
 .tile[data-stale] .tilePct::after { content: ' •'; opacity: .7; }
-.tileSym { font-size: 11.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tilePct { font-size: 11px; font-weight: 550; opacity: .92; }
-.empty { padding: 28px 12px; text-align: center; font-size: 12.5px; color: var(--muted); }
-.emptySmall { margin: 4px 0 8px; font-size: 11.5px; color: var(--muted); }
+.tileSym { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tilePct { font-size: 12px; font-weight: 550; opacity: .92; }
+.empty { padding: 28px 12px; text-align: center; font-size: 13.5px; color: var(--muted); }
+.emptySmall { margin: 4px 0 8px; font-size: 12px; color: var(--muted); }
 
 /* Movers */
 .movers { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
 .moverCol { padding: 6px 8px 8px; min-width: 0; }
 .moverCol + .moverCol { border-left: 1px solid var(--border); }
-.moverCol h3 { margin: 0 0 4px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+.moverCol h3 { margin: 0 0 4px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
 .moverCol[data-side='up'] h3 { color: var(--up); }
 .moverCol[data-side='down'] h3 { color: var(--down); }
 .moverCol ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -130,24 +130,24 @@ a.stat, button.stat { cursor: pointer; }
 .moverBar { position: absolute; left: 0; top: 3px; bottom: 3px; border-radius: 4px; opacity: .22; }
 .moverCol[data-side='up'] .moverBar { background: var(--up); }
 .moverCol[data-side='down'] .moverBar { background: var(--down); }
-.moverSym { position: relative; font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.moverSym { position: relative; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .moverSym sup { color: var(--watch-text); }
-.moverPct { position: relative; font-size: 11.5px; font-weight: 600; }
+.moverPct { position: relative; font-size: 12px; font-weight: 600; }
 .moverCol[data-side='up'] .moverPct { color: var(--up); }
 .moverCol[data-side='down'] .moverPct { color: var(--down); }
 
 /* Research rail */
 .setups { flex: 1; min-height: 0; overflow: auto; padding: 6px 8px 8px; display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; }
-.setups h3 { display: flex; align-items: baseline; gap: 6px; margin: 0 0 3px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+.setups h3 { display: flex; align-items: baseline; gap: 6px; margin: 0 0 3px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
 .setups h3[data-side='buy'] { color: var(--up); }
 .setups h3[data-side='sell'] { color: var(--down); }
 .setups h3 small { color: var(--muted); font-weight: 500; }
 .setups ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.setup { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; min-height: 26px; padding: 2px 6px; border-radius: 5px; font-size: 11.5px; cursor: default; }
+.setup { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; min-height: 26px; padding: 2px 6px; border-radius: 5px; font-size: 12px; cursor: default; }
 .setup:hover, .setup:focus-visible { background: var(--surface-soft); }
 .setup:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .setupSym { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.setupState { font-size: 10.5px; color: var(--text); line-height: 1.2; max-width: 140px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.setupState { font-size: 12px; color: var(--text); line-height: 1.2; max-width: 140px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .setupState[data-stale] { color: var(--muted); }
 .setupPrice { color: var(--muted); }
 
@@ -157,12 +157,12 @@ a.stat, button.stat { cursor: pointer; }
   display: flex; flex-direction: column; gap: 5px; padding: 10px 12px;
   border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface-soft);
   box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
-  font-size: 12px; line-height: 1.4; color: var(--text); font-variant-numeric: tabular-nums;
+  font-size: 13px; line-height: 1.4; color: var(--text); font-variant-numeric: tabular-nums;
 }
-.hoverCard > strong { font-size: 13px; }
-.hoverCard small { color: var(--muted); font-size: 11px; }
-.hoverSub { color: var(--muted); font-size: 11.5px; margin-top: -3px; }
-.hoverText { margin: 0; color: var(--muted); font-size: 11.5px; }
+.hoverCard > strong { font-size: 14px; }
+.hoverCard small { color: var(--muted); font-size: 12px; }
+.hoverSub { color: var(--muted); font-size: 12px; margin-top: -3px; }
+.hoverText { margin: 0; color: var(--muted); font-size: 12px; }
 .hoverRows { display: grid; gap: 2px; margin: 2px 0; }
 .hoverRows div { display: flex; justify-content: space-between; gap: 12px; }
 .hoverRows dt { color: var(--muted); }
@@ -178,8 +178,8 @@ a.stat, button.stat { cursor: pointer; }
   .heatScroll { gap: 6px 10px; padding: 6px 8px 8px; }
   .tiles { gap: 3px; }
   .tile { flex: 1 0 88px; height: 34px; padding: 0 6px; gap: 0; }
-  .tileSym { font-size: 11px; }
-  .tilePct { font-size: 10.5px; }
+  .tileSym { font-size: 12px; }
+  .tilePct { font-size: 12px; }
   .sectorBlock { gap: 3px; min-width: 92px; }
 }
 @media (max-width: 1100px) {
@@ -206,7 +206,7 @@ a.stat, button.stat { cursor: pointer; }
 .indexStrip { gap: 6px; }
 .indexTile { grid-template-areas: 'label label' 'value change' 'bar bar'; align-items: baseline; row-gap: 1px; padding: 6px 9px 7px; }
 .tileValue { font-size: 16px; }
-.tileChange { font-size: 12px; justify-self: end; }
+.tileChange { font-size: 13px; justify-self: end; }
 .range { margin-top: 3px; }
 .tile { height: 40px; }
 .panelHead { padding: 5px 8px 5px 10px; gap: 6px; }
@@ -259,12 +259,12 @@ a.stat, button.stat { cursor: pointer; }
 
 /* KPI strip: one small line, scrolls sideways on a phone instead of wrapping */
 .kpiStrip { display: flex; align-items: center; gap: 0; min-width: 0; overflow-x: auto; scrollbar-width: none; white-space: nowrap; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
-.kpi { display: inline-flex; align-items: baseline; gap: 5px; flex-shrink: 0; padding: 4px 10px; border-left: 1px solid var(--border); color: var(--text); text-decoration: none; font-size: 12px; line-height: 1.4; }
+.kpi { display: inline-flex; align-items: baseline; gap: 5px; flex-shrink: 0; padding: 4px 10px; border-left: 1px solid var(--border); color: var(--text); text-decoration: none; font-size: 13px; line-height: 1.4; }
 .kpi:first-child { border-left: 0; }
 a.kpi:hover, .kpi:hover, .kpi:focus-visible { background: var(--surface-soft); outline: none; }
 .kpi:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
-.kpiLabel { font-size: 10.5px; color: var(--muted); }
-.kpiValue { font-weight: 650; font-size: 12px; }
+.kpiLabel { font-size: 12px; color: var(--muted); }
+.kpiValue { font-weight: 650; font-size: 13px; }
 .kpiValue em { font-style: normal; font-weight: 650; color: var(--muted); }
 .kpiValue em[data-dir='up'] { color: var(--up); }
 .kpiValue em[data-dir='down'] { color: var(--down); }
@@ -275,10 +275,10 @@ a.kpi:hover, .kpi:hover, .kpi:focus-visible { background: var(--surface-soft); o
 
 /* Dense tables: index levels and movers */
 .tableScroll { overflow: auto; min-height: 0; scrollbar-width: thin; }
-.dense { width: 100%; border-collapse: collapse; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.dense { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
 .dense th, .dense td { padding: 3px 8px; text-align: left; white-space: nowrap; font-weight: 500; border-bottom: 1px solid var(--border); }
 .dense tbody tr:last-child > * { border-bottom: 0; }
-.dense thead th { position: sticky; top: 0; background: var(--surface); font-size: 10.5px; color: var(--muted); font-weight: 600; z-index: 1; }
+.dense thead th { position: sticky; top: 0; background: var(--surface); font-size: 12px; color: var(--muted); font-weight: 600; z-index: 1; }
 .dense thead th button { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .dense thead th button:hover { color: var(--text); }
 .dense th[scope='row'] { font-weight: 650; color: var(--text); }
@@ -302,26 +302,26 @@ a.kpi:hover, .kpi:hover, .kpi:focus-visible { background: var(--surface-soft); o
 
 :global(html[data-density='comfort']) .dash { gap: 12px; font-size: 15px; }
 :global(html[data-density='comfort']) .indexTile { padding: 14px 16px; row-gap: 4px; }
-:global(html[data-density='comfort']) .tileLabel { font-size: 13.5px; }
+:global(html[data-density='comfort']) .tileLabel { font-size: 14.5px; }
 :global(html[data-density='comfort']) .tileValue { font-size: 24px; }
 :global(html[data-density='comfort']) .tileChange { font-size: 15px; }
-:global(html[data-density='comfort']) .tileValue em { font-size: 13px; }
+:global(html[data-density='comfort']) .tileValue em { font-size: 14px; }
 :global(html[data-density='comfort']) .range { margin-top: 6px; }
 :global(html[data-density='comfort']) .stat { min-height: 44px; padding: 0 12px; }
-:global(html[data-density='comfort']) .statLabel { font-size: 12px; }
+:global(html[data-density='comfort']) .statLabel { font-size: 13px; }
 :global(html[data-density='comfort']) .statValue { font-size: 15.5px; }
 :global(html[data-density='comfort']) .statValue em { font-size: 14px; }
 :global(html[data-density='comfort']) .statHeadline { font-size: 14px; }
 :global(html[data-density='comfort']) .panelHead { padding: 11px 14px; gap: 8px; }
 :global(html[data-density='comfort']) .panelHead h2 { font-size: 16px; }
-:global(html[data-density='comfort']) .note { font-size: 13px; }
-:global(html[data-density='comfort']) .panelNotice { font-size: 13.5px; padding: 8px 14px; }
+:global(html[data-density='comfort']) .note { font-size: 14px; }
+:global(html[data-density='comfort']) .panelNotice { font-size: 14.5px; padding: 8px 14px; }
 :global(html[data-density='comfort']) .alert { font-size: 14px; padding: 9px 12px; }
-:global(html[data-density='comfort']) .segmented button { height: 32px; padding: 0 12px; font-size: 13.5px; }
+:global(html[data-density='comfort']) .segmented button { height: 32px; padding: 0 12px; font-size: 14.5px; }
 :global(html[data-density='comfort']) .compactSelect { height: 36px; font-size: 14px; max-width: 190px; }
 :global(html[data-density='comfort']) .heatScroll { padding: 12px 14px 14px; gap: 14px 18px; }
-:global(html[data-density='comfort']) .sectorHead { font-size: 13px; }
-:global(html[data-density='comfort']) .sectorHead span { font-size: 12.5px; }
+:global(html[data-density='comfort']) .sectorHead { font-size: 14px; }
+:global(html[data-density='comfort']) .sectorHead span { font-size: 13.5px; }
 :global(html[data-density='comfort']) .sectorBlock { min-width: 140px; gap: 6px; }
 :global(html[data-density='comfort']) .tiles { gap: 6px; }
 :global(html[data-density='comfort']) .tile { flex: 1 0 128px; max-width: 200px; height: 58px; padding: 0 10px; }
@@ -330,15 +330,15 @@ a.kpi:hover, .kpi:hover, .kpi:focus-visible { background: var(--surface-soft); o
 :global(html[data-density='comfort']) .empty { font-size: 14.5px; padding: 32px 14px; }
 :global(html[data-density='comfort']) .emptySmall { font-size: 14px; }
 :global(html[data-density='comfort']) .moverCol { padding: 10px 12px 12px; }
-:global(html[data-density='comfort']) .moverCol h3, :global(html[data-density='comfort']) .setups h3 { font-size: 12.5px; margin-bottom: 6px; }
+:global(html[data-density='comfort']) .moverCol h3, :global(html[data-density='comfort']) .setups h3 { font-size: 13.5px; margin-bottom: 6px; }
 :global(html[data-density='comfort']) .moverCol li button { height: 36px; padding: 0 8px; }
 :global(html[data-density='comfort']) .moverSym, :global(html[data-density='comfort']) .moverPct { font-size: 14.5px; }
 :global(html[data-density='comfort']) .setups { padding: 10px 12px 12px; gap: 12px; }
 :global(html[data-density='comfort']) .setup { min-height: 40px; padding: 4px 8px; font-size: 14.5px; gap: 10px; }
-:global(html[data-density='comfort']) .setupState { font-size: 12.5px; max-width: 180px; }
+:global(html[data-density='comfort']) .setupState { font-size: 13.5px; max-width: 180px; }
 :global(html[data-density='comfort']) .hoverCard { font-size: 14px; padding: 12px 14px; }
 :global(html[data-density='comfort']) .hoverCard > strong { font-size: 15px; }
-:global(html[data-density='comfort']) .hoverCard small, :global(html[data-density='comfort']) .hoverSub, :global(html[data-density='comfort']) .hoverText { font-size: 13px; }
+:global(html[data-density='comfort']) .hoverCard small, :global(html[data-density='comfort']) .hoverSub, :global(html[data-density='comfort']) .hoverText { font-size: 14px; }
 /* The short-laptop density (F6-07) is the Compact mode's job now; Comfort scrolls the page instead. */
 @media (min-width: 1101px) and (max-height: 800px) {
   :global(html[data-density='comfort']) .heatScroll { gap: 14px 18px; padding: 12px 14px 14px; }
@@ -349,11 +349,11 @@ a.kpi:hover, .kpi:hover, .kpi:focus-visible { background: var(--surface-soft); o
 }
 
 :global(html[data-density='comfort']) .kpi { font-size: 14.5px; padding: 8px 14px; }
-:global(html[data-density='comfort']) .kpiLabel { font-size: 12.5px; }
+:global(html[data-density='comfort']) .kpiLabel { font-size: 13.5px; }
 :global(html[data-density='comfort']) .kpiValue { font-size: 14.5px; }
 :global(html[data-density='comfort']) .dense { font-size: 14px; }
 :global(html[data-density='comfort']) .dense th, :global(html[data-density='comfort']) .dense td { padding: 5px 9px; }
-:global(html[data-density='comfort']) .dense thead th { font-size: 12.5px; }
+:global(html[data-density='comfort']) .dense thead th { font-size: 13.5px; }
 
 /* ===== T-385 (user 7 Oct): compact heatmap, 25-30% of the viewport height (it took ~75%) =====
    The heatmap is one full-width band at the top (28vh, its tiles scroll inside it, nothing is dropped); the index

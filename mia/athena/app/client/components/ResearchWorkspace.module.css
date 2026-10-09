@@ -7,13 +7,13 @@
   gap: 12px;
   overflow: hidden;
   color: var(--text);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
 }
 .heading, .paneHeading, .row, .actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .heading { flex-shrink: 0; }
 .heading h1 { margin: 0; font-size: 22px; line-height: 1.25; }
-.heading p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+.heading p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
 .switcher { display: flex; gap: 6px; }
 .workspace button { border: 1px solid var(--border-strong, var(--border)); border-radius: 7px; padding: 7px 10px; background: var(--surface-soft); color: var(--text); font: inherit; cursor: pointer; }
 .workspace button:disabled { opacity: .55; cursor: default; }
@@ -25,30 +25,30 @@
 .pane[data-active='true'] { border-color: var(--border-strong); }
 .paneHeading { padding: 10px 14px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
 .paneHeading h2 { font-size: 15px; margin: 0; }
-.paneHeading span { color: var(--muted); font-size: 11px; }
+.paneHeading span { color: var(--muted); font-size: 12px; }
 .scroll { flex: 1; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 12px; scroll-padding: 12px; }
 .block { padding: 0 0 14px; margin: 0 0 14px; border-bottom: 1px solid var(--border); min-width: 0; }
 .block:last-child { margin-bottom: 0; border-bottom: 0; }
-.block h3 { font-size: 13px; margin: 0 0 8px; }
-.block h4 { margin: 0; font-size: 13px; }
+.block h3 { font-size: 14px; margin: 0 0 8px; }
+.block h4 { margin: 0; font-size: 14px; }
 .workspace fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.workspace label { display: grid; min-width: 0; gap: 4px; font-size: 12px; margin-bottom: 10px; }
+.workspace label { display: grid; min-width: 0; gap: 4px; font-size: 13px; margin-bottom: 10px; }
 .workspace input, .workspace textarea { width: 100%; min-width: 0; box-sizing: border-box; background: var(--surface-soft); color: var(--text); border: 1px solid var(--border-strong, var(--border)); border-radius: 6px; padding: 8px; font: inherit; }
 .workspace input { min-height: 35px; color-scheme: dark; }
 .workspace textarea { resize: vertical; min-height: 64px; max-height: 220px; }
 .workspace .limit { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .limit input { width: 75px; }
 .actions { justify-content: flex-start; margin-top: 10px; }
-.hint, .workspace small { color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.hint, .workspace small { color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .hint { margin: 8px 0 0; }
 .workspace small { display: block; }
 .details { margin-top: 10px; }
 .details summary { cursor: pointer; color: var(--text); padding: 4px 0; }
-.details pre { font-size: 11px; margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
+.details pre { font-size: 12px; margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
 .error { color: var(--danger, #f18074); overflow-wrap: anywhere; }
 .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
-.metrics dt { font-size: 11px; color: var(--muted); }
+.metrics dt { font-size: 12px; color: var(--muted); }
 .metrics dd { margin: 2px 0 0; font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
 .savedRun, .evidence { padding: 12px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .savedRun:first-of-type, .evidence:first-of-type { margin-top: 10px; }
@@ -58,7 +58,7 @@
 .fact { margin: 10px 0; overflow-wrap: anywhere; }
 .citation { margin-top: 10px; padding-left: 10px; border-left: 2px solid var(--border-strong); }
 .citation p { white-space: pre-wrap; }
-.citation a { color: var(--focus); font-size: 12px; display: inline-block; margin-top: 4px; }
+.citation a { color: var(--focus); font-size: 13px; display: inline-block; margin-top: 4px; }
 @media (max-width: 900px) {
   .workspace { gap: 8px; }
   .heading { gap: 8px; }
