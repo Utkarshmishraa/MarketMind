@@ -268,6 +268,30 @@ def test_answers_are_cached_for_the_configured_seconds_and_age_keeps_moving():
     assert len(seen) > before
 
 
+def test_slow_insight_falls_back_to_last_good_value_with_its_age():
+    mode = {"down": False}
+    good_handler = insight()
+
+    def handler(request):
+        if mode["down"]:
+            return httpx.Response(503)
+        return good_handler(request)
+
+    cfg = copy.deepcopy(CFG)
+    cfg["cache_seconds"] = 0
+    svc = service(handler, cfg)
+    good = client(svc).get("/api/orchestrator/market-context?symbol=NIFTY").json()
+    assert good["available"] is True
+
+    mode["down"] = True
+    fallback = client(svc).get("/api/orchestrator/market-context?symbol=NIFTY").json()
+
+    assert fallback["available"] is True
+    assert fallback["pcr"] == good["pcr"]
+    assert fallback["cached"] is True and fallback["cache_age_seconds"] >= 0
+    assert isinstance(fallback.get("age_seconds"), int)
+
+
 def test_config_file_loads_and_missing_file_falls_back_to_defaults(tmp_path):
     cfg = mc.load_config()
     assert cfg["pcr"] == {"bullish_above": 1.2, "bearish_below": 0.7} and cfg["walls"]["near_wall_pct"] == 0.3

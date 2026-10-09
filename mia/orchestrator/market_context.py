@@ -342,6 +342,7 @@ class MarketContext:
         self.cfg = cfg or load_config()
         self._factory = client_factory
         self._cache: dict[str, tuple[float, dict]] = {}
+        self._last_good: dict[str, tuple[float, dict]] = {}
         self._locks: dict[str, asyncio.Lock] = {}
 
     def _base(self, key: str, env: str, default: str) -> str:
@@ -395,7 +396,19 @@ class MarketContext:
                 data = hit[1]
             else:
                 data = await self._fetch(symbol)
-                self._cache[symbol] = (time.monotonic(), data)
+                fetched_at = time.monotonic()
+                if data.get("available") is True:
+                    self._cache[symbol] = (fetched_at, data)
+                    self._last_good[symbol] = (fetched_at, data)
+                else:
+                    last_good = self._last_good.get(symbol)
+                    if last_good is not None:
+                        fetched_at, cached_data = last_good
+                        data = dict(cached_data)
+                        data["cached"] = True
+                        data["cache_age_seconds"] = max(0, int(time.monotonic() - fetched_at))
+                    else:
+                        self._cache[symbol] = (fetched_at, data)
         data = dict(data)
         stamp = _parse_time(data.get("as_of"))
         if stamp:   # the age keeps moving while the answer is cached
