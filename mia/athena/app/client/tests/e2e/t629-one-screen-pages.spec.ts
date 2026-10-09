@@ -6,7 +6,7 @@ async function mockReadOnlyBackends(page: import('@playwright/test').Page) {
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) return route.abort();
-    if (url.origin === app.origin && (['/session', '/settings', '/ux-designs', '/system'].includes(url.pathname) || url.pathname.startsWith('/_next/') || url.pathname === '/favicon.ico')) {
+    if (url.origin === app.origin && (['/session', '/settings', '/ux-designs', '/system', '/development'].includes(url.pathname) || url.pathname.startsWith('/_next/') || url.pathname === '/favicon.ico')) {
       return route.continue();
     }
     if (url.pathname.endsWith('/system/links')) {
@@ -15,6 +15,14 @@ async function mockReadOnlyBackends(page: import('@playwright/test').Page) {
         group: groups[Math.floor(index / 6)], status: index % 4 === 0 ? 'DEGRADED' : 'UP', ms: 18 + index,
         description: `Fixture health detail for service ${index + 1}.`, url: 'http://127.0.0.1:8000/health'}));
       return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({items})});
+    }
+    if (url.pathname.endsWith('/development/board')) {
+      const states = ['TODO', 'IN PROGRESS', 'IN REVIEW', 'READY TO DEPLOY', 'BLOCKED', 'DONE', 'UNKNOWN'];
+      const items = states.flatMap(state => Array.from({length: 6}, (_, index) => ({id: `${state.replaceAll(' ', '-')}-${index + 1}`,
+        title: `${state} task ${index + 1}`, owner: 'Claude', reviewer: 'Codex', priority: 'P2', state,
+        category: 'TASK', reported_status: 'Fixture status. Review pending.', scope: 'Mock board row for containment.'})));
+      return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({items, task_count: items.length,
+        done_count: 6, source: 'fixture', updated_at: '2026-10-08T06:11:00Z', completion_basis: 'fixture'})});
     }
     if (url.origin === app.origin && url.pathname === '/api/ux-designs') {
       return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({designs: [
@@ -93,6 +101,34 @@ test('T-629 System keeps service health visible on one screen at 1366x768 @visua
   expect(bounds.scrollHeight, 'System root does not contain a hidden second page').toBeLessThanOrEqual(bounds.clientHeight + 2);
   await expect(page).toHaveScreenshot('system-links-one-screen-1366x768.png', {fullPage: false});
   await info.attach('system-links-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
+});
+
+test('T-629 Development keeps board counts visible and long columns collapsed at 1366x768 @visual', async ({page}, info) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
+  await mockReadOnlyBackends(page);
+  await page.goto('/development');
+  const root = page.getByRole('heading', {name: 'Development board'}).locator('xpath=ancestor::main[1]');
+  await expect(root).toBeVisible();
+  await expect(root.getByText('42 matching tasks/reviews')).toBeVisible();
+  const todo = root.getByRole('region', {name: 'TODO'});
+  await expect(todo.locator(':scope > button')).toHaveCount(2);
+  const more = todo.locator('details');
+  await expect(more).toContainText('Show 4 more');
+  await expect(more).not.toHaveAttribute('open', '');
+  await more.locator('summary').click();
+  await expect(more.locator('button')).toHaveCount(4);
+  const bounds = await page.evaluate(() => {
+    const heading = Array.from(document.querySelectorAll('h1')).find(item => item.textContent?.includes('Development board'));
+    const root = heading?.closest('main') as HTMLElement;
+    return {documentHeight: document.documentElement.scrollHeight, bottom: root.getBoundingClientRect().bottom};
+  });
+  expect(bounds.documentHeight, 'Development has no page-level scroll').toBeLessThanOrEqual(769);
+  expect(bounds.bottom, 'Development root fits below the shell').toBeLessThanOrEqual(769);
+  await more.locator('summary').click();
+  await todo.evaluate(element => { element.scrollTop = 0; });
+  await expect(page).toHaveScreenshot('development-board-one-screen-1366x768.png', {fullPage: false});
+  await info.attach('development-board-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
 });
 
 for (const [width, height] of [[1366, 768], [1536, 730], [1673, 908]] as const) {
