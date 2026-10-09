@@ -1,7 +1,7 @@
 'use client';
 
 import {
-  DASH, LEVELS_LABEL, PERSONAL_LABEL, chargesTitle, closedRMultiple, computeTotals, outcomeLabel, displayNameOf, fmtDateTime, fmtHold, fmtInt, fmtPct, fmtPrice, fmtRMultiple, fmtRupees, isNum, toneOf,
+  DASH, LEVELS_LABEL, PERSONAL_LABEL, closedRMultiple, computeTotals, outcomeLabel, displayNameOf, fmtDateTime, fmtHold, fmtInt, fmtPct, fmtPrice, fmtRMultiple, fmtRupees, isNum, toneOf,
 } from '@/lib/personal-trades';
 import CopyKiteSymbol from './CopyKiteSymbol';
 import styles from './PersonalTrades.module.css';
@@ -43,9 +43,9 @@ export default function ClosedTradesTable({ items }) {
           <td>{fmtDateTime(t.exit_at)}</td>
           <td className={styles.num}>{fmtPrice(t.exit_price)}</td>
           <td className={styles.num}>{fmtInt(t.quantity)}</td>
-          <td className={styles.num} data-tone={toneOf(t.gross_pnl)}>{fmtRupees(t.gross_pnl)}</td>
-          <td className={styles.num} title={chargesTitle(t.costs)}>{fmtRupees(t.costs?.total ?? null, { signed: false })}</td>
-          <td className={styles.num} data-tone={toneOf(t.net_pnl)} title={isNum(t.net_pnl) ? `Net = gross ${fmtRupees(t.gross_pnl)} − charges ${fmtRupees(t.costs?.total, { signed: false })}` : (t.net_pnl_reason || undefined)}>{fmtRupees(t.net_pnl)}</td>
+          <td className={styles.num} data-contract-field="gross_since_entry" data-tone={toneOf(t.gross_since_entry)} title={t.gross_since_entry_basis || t.gross_since_entry_reason || undefined}>{fmtRupees(t.gross_since_entry)}</td>
+          <td className={styles.num} data-contract-field="charges_since_entry" title={t.charges_since_entry_basis || t.charges_since_entry_reason || undefined}>{fmtRupees(t.charges_since_entry, { signed: false })}</td>
+          <td className={styles.num} data-contract-field="net_since_entry" data-tone={toneOf(t.net_since_entry)} title={t.net_since_entry_basis || t.net_since_entry_reason || undefined}>{fmtRupees(t.net_since_entry)}</td>
           {(() => { const r = closedRMultiple(t); return <td className={styles.num} data-tone={toneOf(r.net)}
             title={r.basis ? `R-multiple of ${r.basis}` : undefined}>{r.text}
             {t.exit_slip?.text ? <small data-testid="exit-slip" title={t.exit_slip.text}>{t.exit_slip.text}</small> : null}</td>; })()}

@@ -1,6 +1,6 @@
 'use client';
 
-import { DASH, chargesTitle, fmtInt, fmtRMultiple, fmtRate, fmtRupees, isNum, metricText, toneOf } from '@/lib/personal-trades';
+import { DASH, aggregatePnlContract, fmtInt, fmtRMultiple, fmtRate, fmtRupees, isNum, metricText, toneOf } from '@/lib/personal-trades';
 import { dayDiscipline } from '../personal-v2/model';
 import styles from './PersonalTrades.module.css';
 
@@ -15,10 +15,20 @@ function Kpi({ label, value, note, tone, title, testid }) {
   </div>;
 }
 
-export default function KpiStrip({ day, analytics, periodLabel = 'period' }) {
+export default function KpiStrip({ day, positions = [], trades = [], now = Date.now(), analytics, periodLabel = 'period' }) {
   const d = day || null;
+  const legs = Array.isArray(positions) ? positions : [];
+  const tradeRows = Array.isArray(trades) ? trades : [];
+  const today = new Date(Number(now) + 330 * 60_000).toISOString().slice(0, 10);
+  const closed = tradeRows.filter(leg => {
+    const at = Date.parse(leg?.exit_at);
+    return Number.isFinite(at) && new Date(at + 330 * 60_000).toISOString().slice(0, 10) === today;
+  });
+  const dayGross = aggregatePnlContract(closed, 'pnl_today');
+  const dayCharges = aggregatePnlContract(closed, 'charges_today');
+  const dayNet = aggregatePnlContract(closed, 'net_today');
+  const openGross = aggregatePnlContract(legs.filter(leg => leg?.status === 'OPEN'), 'gross_since_entry');
   const o = analytics?.overview || null;
-  const breakdown = d?.charges_breakdown ? { ...d.charges_breakdown, total: d.costs } : (isNum(d?.costs) ? { total: d.costs } : null);
   const win = o?.win_rate;
   const winText = !win ? { value: DASH, note: 'no data' }
     : !win.n ? { value: DASH, note: 'n=0' }
@@ -27,7 +37,13 @@ export default function KpiStrip({ day, analytics, periodLabel = 'period' }) {
   const expR = metricText(o?.expectancy_r, v => fmtRMultiple(v));
   const dd = o?.max_drawdown;
   const ddText = metricText(dd, v => fmtRupees(v));
-  const grossClosed = d?.closed_gross;
+  const grossClosed = dayGross.value ?? (closed.length === 0 && d?.trades === 0 ? 0 : null);
+  const charges = dayCharges.value ?? (closed.length === 0 && d?.trades === 0 ? 0 : null);
+  const net = dayNet.value ?? (closed.length === 0 && d?.trades === 0 ? 0 : null);
+  const contractTitle = field => {
+    const value = field === 'net_today' ? dayNet : field === 'charges_today' ? dayCharges : dayGross;
+    return value.value == null ? value.reason : value.basis || undefined;
+  };
   // user 8 Oct 2026 (second risk opinion): give-back from today's peak + entries vs the advisory limit; facts (D-006)
   const disc = dayDiscipline(d);
   const entryLimit = isNum(disc.entries.limit) ? disc.entries.limit : (isNum(d?.entries_limit) ? d.entries_limit : null);
@@ -36,17 +52,15 @@ export default function KpiStrip({ day, analytics, periodLabel = 'period' }) {
     <section className={styles.kpiGroup} aria-label="Today">
       <h3 className={styles.kpiGroupTitle}>Today</h3>
       <div className={styles.kpis}>
-    <Kpi label="Net today" testid="kpi-net" value={fmtRupees(d?.closed_net)} tone={toneOf(d?.closed_net)}
-      note={d ? `${fmtInt(d.trades)} completed legs (incl. carried)` : 'no data'}
-      title={(isNum(d?.closed_net) ? `Closed legs today: gross ${fmtRupees(grossClosed)} − charges ${fmtRupees(d.costs, { signed: false })}. ` : 'Net unknown: a closed leg has no fills or no charges model. ')
-        + 'Counting basis (T-417): a trade is a COMPLETED leg, carried legs included, FIFO from fills.'} />
-    <Kpi label="Gross today" testid="kpi-gross" value={fmtRupees(grossClosed)} tone={toneOf(grossClosed)} note="closed, FIFO fills"
-      title="Gross realised of today's closed legs (FIFO from fills), before charges" />
-    <Kpi label="Charges" testid="kpi-charges" value={fmtRupees(d?.costs, { signed: false })} note="hover: breakdown" title={chargesTitle(breakdown)} />
-    <Kpi label="Open P&L" value={fmtRupees(d?.unrealised)} tone={toneOf(d?.unrealised)} note={d ? `${fmtInt(d.open_legs)} open` : undefined}
-      title="Open legs at the last price, gross" />
-    <Kpi label="Day (gross)" value={fmtRupees(d?.total)} tone={toneOf(d?.total)} note="realised + open"
-      title="Realised (all legs, incl. partial exits) + open P&L, before charges" />
+    <Kpi label="Net today" testid="kpi-net" value={fmtRupees(net)} tone={toneOf(net)}
+      note={closed.length ? `${fmtInt(closed.length)} closed Tracker legs` : 'no closed Tracker legs'} title={contractTitle('net_today')} />
+    <Kpi label="Gross today" testid="kpi-gross" value={fmtRupees(grossClosed)} tone={toneOf(grossClosed)} note="Tracker pnl_today contract"
+      title={contractTitle('pnl_today')} />
+    <Kpi label="Charges" testid="kpi-charges" value={fmtRupees(charges, { signed: false })} note="Tracker charges_today contract" title={contractTitle('charges_today')} />
+    <Kpi label="Open P&L" value={fmtRupees(openGross.value)} tone={toneOf(openGross.value)} note="open · gross since entry"
+      title={openGross.value == null ? openGross.reason : openGross.basis || undefined} />
+    <Kpi label="Day (gross)" value={fmtRupees(dayGross.value)} tone={toneOf(dayGross.value)} note="Tracker pnl_today contract"
+      title={dayGross.value == null ? dayGross.reason : dayGross.basis || undefined} />
     <Kpi label="Given back from peak" testid="kpi-giveback" value={disc.giveBack.text} note={disc.giveBack.sub}
       title={`Given back from today's peak: a fact, no threshold, nothing blocked (D-006). Basis: ${disc.giveBack.basis}.`} />
     <Kpi label="Entries today" testid="kpi-entries" value={fmtInt(d?.entries_today)}

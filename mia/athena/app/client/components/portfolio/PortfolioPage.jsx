@@ -6,7 +6,9 @@ import PageFrame from '@/components/sections/PageFrame';
 import Icon from '@/components/ui/Icon';
 import { randomId } from '@/lib/uuid';
 import styles from '@/app/portfolio/portfolio.module.css';
-import { getPortfolioInsights, getLivePrices, getKiteConnection, getKiteHoldingsResult, subscribeLivePricesStream } from '@/lib/api-client';
+import { backendFetch, getPortfolioInsights, getLivePrices, getKiteConnection, getKiteHoldingsResult, subscribeLivePricesStream } from '@/lib/api-client';
+import {defaultRange, getPersonalTrades} from '@/lib/personal-trades';
+import PnlContractFigures from '@/components/personal/PnlContractFigures';
 import { brokerHoldingsState } from '@/lib/portfolio-broker';
 import { useOnThisPc } from '@/lib/lan-links';
 import {
@@ -790,6 +792,8 @@ export default function PortfolioPage() {
   const [insights, setInsights]             = useState(null);
   const [insightsLoading, setInsightsLoading] = useState(false);
   const [insightsErr, setInsightsErr]         = useState('');
+  const [personalTrades, setPersonalTrades] = useState([]);
+  const [personalTradesError, setPersonalTradesError] = useState('');
   const [lastUpdated, setLastUpdated] = useState(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [liveSyncing, setLiveSyncing] = useState(false);
@@ -806,6 +810,14 @@ export default function PortfolioPage() {
     () => new Map((insights?.holdingDecisions || []).map(decision => [decision.symbol, decision])),
     [insights],
   );
+
+  useEffect(() => {
+    let active = true;
+    getPersonalTrades(defaultRange(), backendFetch)
+      .then(body => { if (active) { setPersonalTrades(Array.isArray(body?.items) ? body.items : []); setPersonalTradesError(''); } })
+      .catch(error => { if (active) setPersonalTradesError(error?.message || 'Tracker trades unavailable'); });
+    return () => { active = false; };
+  }, []);
 
   // Persist to localStorage
   useEffect(() => {
@@ -1104,6 +1116,15 @@ export default function PortfolioPage() {
 
       <section className={`${styles.section} ${styles.oneScreenSection}`} aria-label="Holdings">
         <h2 className={styles.heading}>Holdings</h2>
+      <details data-testid="portfolio-pnl-contract">
+        <summary>Personal trade P&amp;L · Trade Tracker contract</summary>
+        {personalTradesError ? <p role="status">Trade Tracker: UNAVAILABLE · {personalTradesError}</p> : null}
+        {personalTrades.length ? personalTrades.map((trade, index) => <div key={trade.id || index}>
+          <b>{trade.display_name || trade.tradingsymbol || 'Personal trade'}</b>
+          <PnlContractFigures items={trade} testid="pnl-contract" />
+          <PnlContractFigures items={trade} scope="today" testid="pnl-contract-today" />
+        </div>) : !personalTradesError ? <p>Loading Trade Tracker P&amp;L contract…</p> : null}
+      </details>
       {/* ── Summary ──────────────────────────────── */}
       {rows.length > 0 && <HoldingsSummary summary={summary} showRupees={showRupees} />}
 

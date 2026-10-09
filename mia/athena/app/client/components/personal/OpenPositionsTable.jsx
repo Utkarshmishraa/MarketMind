@@ -37,7 +37,7 @@ function Row({ p, k, open, onToggle, onSync, syncing }) {
       </td>
       <td className={`${styles.num} ${styles.cAvg}`}>{fmtPrice(p.avg_price)}</td>
       <td className={`${styles.num} ${styles.cLtp}`}>{fmtPrice(p.ltp)}</td>
-      <td className={`${styles.num} ${styles.cPnl}`} data-tone={toneOf(p.pnl)}>{fmtRupees(p.pnl)}</td>
+      <td className={`${styles.num} ${styles.cPnl}`} data-contract-field="gross_since_entry" data-tone={toneOf(p.gross_since_entry)} title={p.gross_since_entry_basis || p.gross_since_entry_reason || undefined}>{fmtRupees(p.gross_since_entry)}</td>
       <td className={`${styles.num} ${styles.cPct}`} data-tone={toneOf(p.pnl_pct)}>{fmtPct(p.pnl_pct)}</td>
       <td className={`${styles.num} ${styles.cSl}`} title={`${LEVELS_LABEL}: stop / trailing stop`}>{fmtPrice(lv.stop)} / {fmtPrice(lv.trail)}</td>
       <td className={`${styles.num} ${styles.cT1}`} title={LEVELS_LABEL}>{fmtPrice(lv.t1)}</td>

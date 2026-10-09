@@ -4,10 +4,11 @@
 // (PC only), which records a stop for R and the outcome and places no order.
 import {useState} from 'react';
 import {
-  DASH, LEVELS_LABEL, chargesTitle, displayNameOf, eventLabel, fmtHold, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum,
+  DASH, LEVELS_LABEL, displayNameOf, eventLabel, fmtHold, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum,
   kiteExpiryLabel, outcomeLabel, riskNowLine, sizingOf, sortedEvents, verdictOf,
 } from '@/lib/personal-trades';
 import CopyKiteSymbol from '../personal/CopyKiteSymbol';
+import PnlContractFigures from '../personal/PnlContractFigures';
 import SetStopForm from '../personal/SetStopForm';
 import {
   acctR, closedReview, entryStopOf, eventsOf, exitAfterStop, exitSourceOf, fillsTable, fmtAcctR, fmtTradeR, istDay, istHM, partialExit,
@@ -118,7 +119,7 @@ function OpenTrade({p, ctx}) {
       ['Side · qty', `${p.side || DASH} ${qty != null ? fmtInt(qty) : DASH}${qty != null && lot ? ` (${fmtInt(qty / lot)} × ${fmtInt(lot)})` : ''}`],
       ['Average entry', `${fmtPrice(p.avg_price)}`, undefined, `Basis ${p.avg_basis || DASH}`],
       [isOption(p) ? 'LTP (premium)' : 'LTP', `${fmtPrice(p.ltp)}${stale ? ' (STALE)' : ''} · ${priceStatus.text}`, undefined, ctx.strip?.lastSync ? `Kite read ${istHM(ctx.strip.lastSync)}` : undefined],
-      ['Open P&L (fills, gross)', `${fmtRupees(isNum(p.unrealised) ? p.unrealised : p.pnl)} · ${fmtPct(p.pnl_pct)}`, stale ? undefined : tone(isNum(p.unrealised) ? p.unrealised : p.pnl)],
+      ['Open P&L (Tracker gross since entry)', `${fmtRupees(p.gross_since_entry)} · ${fmtPct(p.pnl_pct)}`, stale ? undefined : tone(p.gross_since_entry), p.gross_since_entry_basis || p.gross_since_entry_reason],
       ['Now', isNum(p.risk_now?.r_multiple_now) ? fmtTradeR(p.risk_now.r_multiple_now) : `trade R ${UNKNOWN} (no stop recorded at entry)`],
       ['Current stop', isNum(p.risk_now?.stop) ? `${fmtPrice(p.risk_now.stop)} · ${stopSourceWord(p.risk_now.stop_source)}` : `${UNKNOWN}: no stop set`],
       t[0] != null ? ['T1', `${fmtPrice(t[0])}${qty != null && isNum(p.avg_price) ? ` · ${fmtRupees((Number(t[0]) - Number(p.avg_price)) * qty * (p.side === 'SELL' ? -1 : 1))}` : ''}`] : null,
@@ -139,7 +140,7 @@ function ClosedTrade({p}) {
       ['Exit', `${shortIstDay(p.exit_at) || DASH} ${istHM(p.exit_at) || DASH} @ ${fmtPrice(p.exit_price)}`, undefined, p.exit_price_basis || undefined],
       ['Qty', `${fmtInt(p.quantity)}${isNum(p.lots) ? ` (${fmtInt(p.lots)} lot${Number(p.lots) === 1 ? '' : 's'})` : ''}`],
       ['Hold', fmtHold(p.hold_minutes)],
-      ['P&L (fills, gross)', fmtRupees(p.gross_pnl), tone(p.gross_pnl), p.pnl_basis || undefined],
+      ['P&L (Tracker gross since entry)', fmtRupees(p.gross_since_entry), tone(p.gross_since_entry), p.gross_since_entry_basis || p.gross_since_entry_reason || undefined],
       exitSourceOf(p) ? ['Exit source', exitSourceOf(p).text, undefined, p.exit_source_basis || undefined] : null,
     ]} />
     {stopMoves(p).length ? <ul className={styles.facts}>{stopMoves(p).map(m => <li key={`${m.at}-${m.to}`}>Stop moved{m.from != null ? ` ${fmtPrice(m.from)} →` : ' to'} {fmtPrice(m.to)} at {istHM(m.at) || DASH} ({m.who}); trade R stays measured from the stop recorded at entry</li>)}</ul> : null}
@@ -150,8 +151,8 @@ function ClosedTrade({p}) {
 function Review({p, ctx}) {
   const review = closedReview(p, ctx);
   const out = outcomeLabel(p);
-  const c = p.costs && typeof p.costs === 'object' ? p.costs : null;
-  const netAcct = review.today ? acctR(p.net_pnl, ctx.oneR) : null;
+  const netAcct = review.today ? acctR(p.net_today, ctx.oneR) : null;
+  const chargesAcct = review.today ? acctR(p.charges_today, ctx.oneR) : null;
   const after = exitAfterStop(p);
   const sq = squareOffFact(p, ctx.config);
   return <>
@@ -161,16 +162,20 @@ function Review({p, ctx}) {
     <p className={styles.learnBox} data-testid="to-learn"><b>To learn:</b> {review.learn} <span className={styles.dim}>From your own rules and fills, not advice.</span></p>
     <Details label="Details: money, rule checks and sources">
     <KV items={[
-      ['Gross', fmtRupees(p.gross_pnl), tone(p.gross_pnl)],
-      ['Charges', c ? fmtRupees(c.total, {signed: false}) : `${UNKNOWN}${p.net_pnl_reason ? ` (${p.net_pnl_reason})` : ''}`, undefined, chargesTitle(c || {reason: p.net_pnl_reason})],
-      ['Net after charges', isNum(p.net_pnl) ? fmtRupees(p.net_pnl) : `${UNKNOWN}${p.net_pnl_reason ? ` (${p.net_pnl_reason})` : ''}`, tone(p.net_pnl)],
+      ['Gross since entry', fmtRupees(p.gross_since_entry), tone(p.gross_since_entry), p.gross_since_entry_basis || p.gross_since_entry_reason || undefined],
+      ['Charges since entry', fmtRupees(p.charges_since_entry, {signed: false}), undefined, p.charges_since_entry_basis || p.charges_since_entry_reason || undefined],
+      ['Net since entry', fmtRupees(p.net_since_entry), tone(p.net_since_entry), p.net_since_entry_basis || p.net_since_entry_reason || undefined],
+      ['P&L today', fmtRupees(p.pnl_today), tone(p.pnl_today), p.pnl_today_basis || p.pnl_today_reason || undefined],
+      ['Charges today', fmtRupees(p.charges_today, {signed: false}), undefined, p.charges_today_basis || p.charges_today_reason || undefined],
+      ['Net today', fmtRupees(p.net_today), tone(p.net_today), p.net_today_basis || p.net_today_reason || undefined],
       ['trade R gross / net', `${isNum(p.r_gross) ? fmtTradeR(p.r_gross) : `trade R ${UNKNOWN}`} / ${isNum(p.r_net) ? fmtTradeR(p.r_net) : `trade R ${UNKNOWN}`}`, undefined, p.r_basis || undefined],
       ['Net in R (acct)', review.today ? (isNum(netAcct) ? fmtAcctR(netAcct, {signed: true}) : `R (acct) ${UNKNOWN} (1R or net unknown)`) : unavailableText('the 1R of that day is not stored', 'T-391.BE5')],
+      ['Charges in R (acct)', review.today ? (isNum(chargesAcct) ? `= ${fmtAcctR(chargesAcct)}` : `R (acct) ${UNKNOWN} (1R or charges unknown)`) : unavailableText('the 1R of that day is not stored', 'T-391.BE5')],
       ['Outcome', `${out.label}`, undefined, out.title],
       ['MAE / MFE', unavailableText('not recorded', 'T-391.BE4')],
       ['After the exit', unavailableText('price after the exit not recorded', 'T-391.BE4')],
     ]} />
-    {c ? <p className={styles.dim} data-testid="charges-breakdown">{chargesTitle(c).split('\n').slice(0, -1).join(' · ')}{isNum(c.total) && isNum(ctx.oneR) && review.today ? ` · = ${fmtAcctR(acctR(c.total, ctx.oneR))}` : ''}</p> : null}
+    <p className={styles.dim} data-testid="pnl-contract-basis">Tracker P&amp;L contract · since entry and today; basis and unknown reasons are attached to each figure.</p>
     {after ? <p className={styles.note}>{after}</p> : null}
     <table className={styles.table} aria-label="Rule checks">
       <thead><tr><th scope="col">Rule</th><th scope="col">Result</th><th scope="col">From</th></tr></thead>
@@ -242,6 +247,10 @@ function Summary({p, ctx, open}) {
         {terms.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
       </dl>
     </div>
+    <Details label="P&L contract bases">
+      <PnlContractFigures items={p} testid="pnl-contract" />
+      <PnlContractFigures items={p} scope="today" testid="pnl-contract-today" />
+    </Details>
   </section>;
 }
 
@@ -318,9 +327,9 @@ export default function TradeFile({row, ctx}) {
             : Array.isArray(p.events) && p.events.length ? <><ul className={styles.tl}>{p.events.map((e, i) => <li key={`${e}-${i}`}><span className={styles.num}>{DASH}</span><span>{eventLabel({type: e})}</span></li>)}</ul><p className={styles.dim}>Event times are kept for today&apos;s legs only.</p></>
               : <p className={styles.dim}>No events recorded.</p>}
         </div>
-        {!open && p.costs && typeof p.costs === 'object' ? <div className={styles.card}>
+        {!open ? <div className={styles.card}>
           <h3>Charges</h3>
-          <pre className={styles.pre}>{chargesTitle(p.costs)}</pre>
+          <pre className={styles.pre}>{fmtRupees(p.charges_since_entry, {signed: false})} · {p.charges_since_entry_basis || `UNAVAILABLE: ${p.charges_since_entry_reason || 'Tracker did not send charges_since_entry'}`}</pre>
         </div> : null}
       </aside>
     </div>

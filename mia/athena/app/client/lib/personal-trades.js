@@ -255,24 +255,38 @@ export function sortedEvents(events) {
 // Totals for the closed-trades table; computed client-side from items so every number traces to rows shown.
 export function computeTotals(items) {
   const rows = Array.isArray(items) ? items : [];
-  const pnl = rows.filter(t => isNum(t.net_pnl));
+  const pnl = rows.filter(t => isNum(t.net_since_entry));
   const rOf = t => (isNum(t.r_net) ? Number(t.r_net) : num(t.r_multiple));   // net R-multiple (T-400), else the older field
   const rs = rows.filter(t => rOf(t) != null);
-  const wins = pnl.filter(t => Number(t.net_pnl) > 0).length;
-  const worst = pnl.reduce((w, t) => (w == null || Number(t.net_pnl) < Number(w.net_pnl) ? t : w), null);
-  const gross = rows.filter(t => isNum(t.gross_pnl));
-  const charged = rows.filter(t => isNum(t.costs?.total ?? t.costs));
+  const wins = pnl.filter(t => Number(t.net_since_entry) > 0).length;
+  const worst = pnl.reduce((w, t) => (w == null || Number(t.net_since_entry) < Number(w.net_since_entry) ? t : w), null);
+  const gross = rows.filter(t => isNum(t.gross_since_entry));
+  const charged = rows.filter(t => isNum(t.charges_since_entry));
   return {
     count: rows.length,
     priced: pnl.length,
     // gross and charges over the rows that have them; net = Σ net of rows with known charges (counts shown)
-    gross: gross.length ? gross.reduce((s, t) => s + Number(t.gross_pnl), 0) : null,
+    gross: gross.length ? gross.reduce((s, t) => s + Number(t.gross_since_entry), 0) : null,
     grossCount: gross.length,
-    charges: charged.length ? charged.reduce((s, t) => s + Number(t.costs?.total ?? t.costs), 0) : null,
+    charges: charged.length ? charged.reduce((s, t) => s + Number(t.charges_since_entry), 0) : null,
     winRate: pnl.length ? (wins / pnl.length) * 100 : null,
-    net: pnl.length ? pnl.reduce((s, t) => s + Number(t.net_pnl), 0) : null,
+    net: pnl.length ? pnl.reduce((s, t) => s + Number(t.net_since_entry), 0) : null,
     avgR: rs.length ? rs.reduce((s, t) => s + rOf(t), 0) / rs.length : null,
-    worst: worst ? { id: worst.id, tradingsymbol: worst.tradingsymbol, net_pnl: Number(worst.net_pnl) } : null,
+    worst: worst ? { id: worst.id, tradingsymbol: worst.tradingsymbol, net_pnl: Number(worst.net_since_entry) } : null,
+  };
+}
+
+/** Sum only contract values that Tracker has supplied; an unknown leg makes the aggregate unknown with its reason. */
+export function aggregatePnlContract(items, field) {
+  const rows = Array.isArray(items) ? items : [];
+  if (!rows.length) return {value: null, reason: 'no Tracker contract rows', basis: null, count: 0};
+  const known = rows.filter(row => isNum(row?.[field]));
+  const missing = rows.find(row => !isNum(row?.[field]));
+  return {
+    value: known.length === rows.length ? Math.round((known.reduce((sum, row) => sum + Number(row[field]), 0) + Number.EPSILON) * 100) / 100 : null,
+    reason: missing ? (missing[`${field}_reason`] || `Tracker did not send ${field}`) : null,
+    basis: [...new Set(rows.map(row => row?.[`${field}_basis`]).filter(Boolean))].join('; ') || null,
+    count: rows.length,
   };
 }
 

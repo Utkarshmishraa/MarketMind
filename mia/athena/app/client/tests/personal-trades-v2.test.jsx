@@ -31,9 +31,9 @@ const ctxFor = (extra = {}) => ({ config, oneR: ONE_R, now: NOW, phone: false, d
 
 // C1: NIFTY 25050 PE, closed today, MIA rule stop at entry, kept every rule (review must-fix 1 figures).
 const C1 = {
-  id: 'C1', tradingsymbol: 'NIFTY26O1325050PE', display_name: 'NIFTY 13th w OCT 25050 PE', underlying: 'NIFTY', option_type: 'PE', kind: 'OPTION',
+  id: 'C1', status: 'CLOSED', tradingsymbol: 'NIFTY26O1325050PE', display_name: 'NIFTY 13th w OCT 25050 PE', underlying: 'NIFTY', option_type: 'PE', kind: 'OPTION',
   exchange: 'NFO', product: 'MIS', side: 'BUY', entry_at: at('10:02:00'), exit_at: at('10:40:00'), entry_price: 80.75, exit_price: 98.30,
-  quantity: 65, lots: 1, lot_size: 65, gross_pnl: 1140.75, net_pnl: 1078.91, r_gross: 2.01, r_net: 1.90, r_multiple: 2.01,
+  quantity: 65, lots: 1, lot_size: 65, gross_pnl: 1140.75, net_pnl: 1078.91, gross_since_entry: 1140.75, gross_since_entry_basis: 'FIFO fills', charges_since_entry: 61.84, charges_since_entry_basis: 'broker charges incl. square-off', net_since_entry: 1078.91, net_since_entry_basis: 'gross − charges', pnl_today: 1140.75, pnl_today_basis: 'FIFO fills', charges_today: 61.84, charges_today_basis: 'broker charges incl. square-off', net_today: 1078.91, net_today_basis: 'gross − charges', r_gross: 2.01, r_net: 1.90, r_multiple: 2.01,
   r_basis: "R-multiple of the trade's own risk |entry - stop recorded at entry| (not 1R)",
   costs: { brokerage: 40, stt: 9.58, exchange: 4.14, sebi: 0.01, stamp_duty: 0.16, gst: 7.95, total: 61.84, orders: 2 },
   stop: 72.00, stop_source: 'MIA_RULE', outcome: 'T1_BEFORE_STOP', exit_slip: null, user_stop_moves: [], events: ['TARGET_1_HIT'], hold_minutes: 38,
@@ -42,7 +42,7 @@ const C1 = {
 // C2: NIFTY 25150 CE, chased, stop reached, exit 4.80 past the stop, after... (review must-fix 6/7).
 const C2 = {
   ...C1, id: 'C2', tradingsymbol: 'NIFTY26O1325150CE', display_name: 'NIFTY 13th w OCT 25150 CE', option_type: 'CE',
-  entry_at: at('09:44:00'), exit_at: at('09:52:00'), entry_price: 92.60, exit_price: 71.80, gross_pnl: -1352, net_pnl: -1410.87, r_gross: -1.30, r_net: -1.36,
+  entry_at: at('09:44:00'), exit_at: at('09:52:00'), entry_price: 92.60, exit_price: 71.80, gross_pnl: -1352, net_pnl: -1410.87, gross_since_entry: -1352, charges_since_entry: 58.87, charges_since_entry_basis: 'broker charges incl. square-off', net_since_entry: -1410.87, net_since_entry_basis: 'gross − charges', pnl_today: -1352, charges_today: 58.87, net_today: -1410.87, r_gross: -1.30, r_net: -1.36,
   costs: { brokerage: 40, stt: 7.00, exchange: 3.80, sebi: 0.01, stamp_duty: 0.18, gst: 7.88, total: 58.87, orders: 2 }, stop: 76.60, outcome: 'STOP_FIRST',
   exit_slip: { points: 4.80, rupees: 312, stop: 76.60, of_trade_risk: 0.30, r: 0.052, text: 'Exit 71.8 was 4.80 beyond the stop 76.6: ₹312.00 slip (0.30 of the trade\'s risk)' },
   events: ['STOP_HIT'],
@@ -51,7 +51,7 @@ const C2 = {
 const T2 = {
   id: 'T2', status: 'OPEN', tradingsymbol: 'NIFTY26O1325200CE', display_name: 'NIFTY 13th w OCT 25200 CE', underlying: 'NIFTY', option_type: 'CE',
   kind: 'OPTION', exchange: 'NFO', product: 'NRML', side: 'BUY', quantity: 65, lots: 1, lot_size: 65, max_quantity: 65, avg_price: 118.20, anchor_entry: 118.20,
-  ltp: 131.60, pnl: 871, unrealised: 871, realised: 0, pnl_pct: 11.34, opened_at: at('11:05:00'),
+  ltp: 131.60, pnl: 871, unrealised: 871, gross_since_entry: 871, gross_since_entry_basis: 'Kite mark × quantity', gross_since_entry_reason: null, charges_since_entry: null, charges_since_entry_reason: 'final charges are known after exit', net_since_entry: null, net_since_entry_reason: 'final charges are known after exit', pnl_today: 871, pnl_today_basis: 'Kite mark × quantity', charges_today: null, charges_today_reason: 'final charges are known after exit', net_today: null, net_today_reason: 'final charges are known after exit', realised: 0, pnl_pct: 11.34, opened_at: at('11:05:00'),
   levels: { status: 'UNAVAILABLE', stop: null, targets: [], reasons: ['Orchestrator levels unreachable (ConnectError)'] },
   user_plan: { stop: 104.00, initial_stop: 108.00, initial_set_at: at('11:13:00'), set_at: at('11:30:00'), source: 'USER', moves: [{ from: 108.00, to: 104.00, at: at('11:30:00') }] },
   risk_inputs: { status: 'OPEN', entry_charges: 20.5, partial_exit_charges: 0, current_stop: 104.00, stop_source: 'USER' },
@@ -63,7 +63,7 @@ const T2 = {
 // T3: open, no stop at all (NO STOP).
 const T3 = {
   ...T2, id: 'T3', tradingsymbol: 'NIFTY26O1325100PE', display_name: 'NIFTY 13th w OCT 25100 PE', option_type: 'PE', product: 'MIS', avg_price: 71.35, anchor_entry: 71.35, ltp: 74.10,
-  pnl: 178.75, unrealised: 178.75, user_plan: null, events: [],
+  pnl: 178.75, unrealised: 178.75, gross_since_entry: 178.75, pnl_today: 178.75, user_plan: null, events: [],
   risk_inputs: { status: 'OPEN', entry_charges: 20.1, partial_exit_charges: 0, current_stop: null, stop_source: null },
   risk_now: { stop: null, stop_source: null, risk_at_stop: null, risk_at_stop_r: null, r_multiple_now: null, text: 'UNKNOWN: no stop set' },
   time_facts: { ...T2.time_facts, mis_applies: true, mis_note: null },
@@ -71,7 +71,7 @@ const T3 = {
 // E1: partial exit (BANKNIFTY, lot 30): bought 60 @ 210.00, sold 30 @ 224.00, 30 still open.
 const E1 = {
   ...T2, id: 'E1', tradingsymbol: 'BANKNIFTY26OCT56500PE', display_name: 'BANKNIFTY OCT 56500 PE', underlying: 'BANKNIFTY', lot_size: 30, quantity: 30, lots: 1,
-  max_quantity: 60, avg_price: 210, anchor_entry: 210, ltp: 205, realised: 420, unrealised: -150, pnl: -150, user_plan: null, events: [],
+  max_quantity: 60, avg_price: 210, anchor_entry: 210, ltp: 205, realised: 420, unrealised: -150, pnl: -150, gross_since_entry: 270, gross_since_entry_basis: 'realised + open gross', charges_since_entry: null, charges_since_entry_reason: 'final charges are known after exit', net_since_entry: null, net_since_entry_reason: 'final charges are known after exit', pnl_today: -150, charges_today: null, charges_today_reason: 'final charges are known after exit', net_today: null, net_today_reason: 'final charges are known after exit', user_plan: null, events: [],
   levels: { status: 'AVAILABLE', stop: 196, targets: [238, 252] }, risk_now: { stop: 196, stop_source: 'MIA_RULE', risk_at_stop: 512, risk_at_stop_r: 0.09, r_multiple_now: -0.36 },
   risk_inputs: { status: 'OPEN', entry_charges: 40.2, partial_exit_charges: 39.95, current_stop: 196, stop_source: 'MIA_RULE' },
 };
@@ -160,9 +160,9 @@ describe('partial exits', () => {
     expect(pe.realisedNet).toBeNull();
     expect(pe.text).toMatch(/realised \+₹420\.00 gross \(exit charges UNKNOWN\)/);
   });
-  it('the strip realised figure includes partial exits (risk-day realised_net)', () => {
-    const s = stripFigures({ day: DAY, riskDay: RISK_DAY_OK, phone: false, now: NOW });
-    expect(s.realised).toMatchObject({ value: -331.96, sub: 'net · incl. partial exits · risk-day' });
+  it('the strip realised figure reads Tracker net_today, including partial exits', () => {
+    const s = stripFigures({ day: DAY, positions: [C1, C2], riskDay: RISK_DAY_OK, phone: false, now: NOW });
+    expect(s.realised).toMatchObject({ value: -331.96, sub: 'gross − charges' });
   });
 });
 
@@ -326,7 +326,7 @@ describe('the page: phone read-only, strip, lanes', () => {
     expect(lanes.closedToday.map(r => r.id)).toEqual(['C1', 'C2']);
   });
   it('open P&L header uses the same open-leg snapshot as the trade file, not the stale day aggregate', () => {
-    const onlyOpen = {...T2, pnl: 143, unrealised: 143};
+    const onlyOpen = {...T2, pnl: 143, unrealised: 143, gross_since_entry: 143};
     const strip = stripFigures({day: {...DAY, unrealised: 578.5, open_legs: 1}, positions: [onlyOpen], phone: false, now: NOW});
     expect(strip.open.value).toBe(143);
     expect(strip.open.count).toBe(1);
@@ -348,7 +348,7 @@ describe('the page: phone read-only, strip, lanes', () => {
     expect(t).not.toMatch(/limit 5|Per-trade budget/);
   });
   it('phone: read-only, no write control, Copy allowed, no chart link', () => {
-    const strip = stripFigures({ day: DAY, riskDay: null, sync: positions.sync, phone: true, now: NOW });
+    const strip = stripFigures({ day: DAY, positions: [C1, C2], riskDay: null, sync: positions.sync, phone: true, now: NOW });
     const html = renderToStaticMarkup(<PersonalTradesView {...base} budget={budgetLine(null, { phone: true })} strip={strip} phone ctx={ctxFor({ phone: true, strip })} />);
     const t = text(html);
     expect(html).toMatch(/data-phone="true"/);
@@ -359,7 +359,7 @@ describe('the page: phone read-only, strip, lanes', () => {
     expect(html).toMatch(/aria-label="Copy Kite symbol NIFTY26O1325100PE"/);
     expect(html).not.toMatch(/\/chart\?symbol=/);
     expect(t).toMatch(/Loss if every stop fills PC only/);
-    expect(t).toMatch(/Realised today −₹211\.25 gross · incl\. partial exits · Tracker day/);
+    expect(t).toMatch(/Realised today −₹331\.96/);
   });
   it('every backend gap is listed with a ticket', () => {
     expect(BACKEND_TICKETS.map(t => t.id)).toEqual(['T-391.3', 'T-391.BE1', 'T-391.BE2', 'T-391.BE3', 'T-391.BE4', 'T-391.BE5', 'T-391.BE6']);
@@ -450,18 +450,18 @@ describe('trade file reads in one look (plain sentence, key figures, Details clo
     expect(shortIstDay(null)).toBeNull();
   });
   it('closed trade: one sentence with net after charges and trade R; six labelled key figures; the ladder', () => {
-    expect(closedSentence(C2)).toBe('You bought 1 lot (65 qty) of NIFTY 13th w OCT 25150 CE at ₹92.60 and sold at ₹71.80 — loss ₹1,410.87 after charges (−1.36 trade R).');
+    expect(closedSentence(C2)).toBe('You bought 1 lot (65 qty) of NIFTY 13th w OCT 25150 CE at ₹92.60 and sold at ₹71.80 — loss ₹1,410.87 after charges (₹58.87 charges (broker charges incl. square-off); −1.36 trade R).');
     const html = renderToStaticMarkup(<TradeFile row={{ id: 'C2', kind: 'closed', p: C2 }} ctx={ctxFor()} />);
     expect(sumOf(html)).toMatch(/^ You bought 1 lot \(65 qty\)/);
     expect(keyCards(C2, { open: false }).map((c) => c.label)).toEqual(['Entry premium ₹', 'Exit premium ₹', 'Stop at entry ₹', 'Target ₹', 'P&L', 'Trade R']);
-    expect(keyCards(C2, { open: false }).find((c) => c.key === 'pnl')).toMatchObject({ value: '−₹1,410.87', sub: 'after ₹58.87 charges', tone: 'down' });
+    expect(keyCards(C2, { open: false }).find((c) => c.key === 'pnl')).toMatchObject({ value: '−₹1,410.87', sub: 'net after ₹58.87 charges', tone: 'down' });
     expect(priceLadder(C2, { open: false }).map((r) => r.label)).toEqual(['Target 3', 'Target 2', 'Target 1', 'Entry', 'Stop at entry', 'Exit', 'Invalidation']);
     expect(text(html)).toMatch(/You kept \d+ rules? and broke 1 \(exit at or before the stop\)/);
     expect(html).not.toMatch(/<svg|<img|<canvas/);
   });
   it('without charges or a stop: UNKNOWN with its reason, never zero', () => {
-    const bare = { ...C1, net_pnl: null, r_net: null, r_gross: null, costs: null, stop: null };
-    expect(closedSentence(bare)).toBe('You bought 1 lot (65 qty) of NIFTY 13th w OCT 25050 PE at ₹80.75 and sold at ₹98.30 — profit ₹1,140.75 before charges (charges UNKNOWN; trade R UNKNOWN: no stop recorded at entry).');
+    const bare = { ...C1, charges_since_entry: null, charges_since_entry_reason: 'not sent', net_since_entry: null, net_since_entry_reason: 'charges unavailable', r_net: null, r_gross: null, costs: null, stop: null };
+    expect(closedSentence(bare)).toBe('You bought 1 lot (65 qty) of NIFTY 13th w OCT 25050 PE at ₹80.75 and sold at ₹98.30 — profit ₹1,140.75 before charges · FIFO fills (charges UNAVAILABLE: not sent; trade R UNKNOWN: no stop recorded at entry).');
     expect(keyCards(bare, { open: false }).find((c) => c.key === 'stop')).toMatchObject({ value: 'UNKNOWN', unknown: true });
   });
   it('open trade: price now, open P&L before charges, and the loss at the stop in plain words', () => {
@@ -595,7 +595,7 @@ describe('T-541 closed trades fold into one group', () => {
     expect((html.match(/data-testid="trade-row"/g) || []).length).toBe(2);
   });
   it('a trade without a net is counted and named, never added as zero', () => {
-    const rows = [{ p: C1 }, { p: { ...C2, net_pnl: null } }];
+    const rows = [{ p: C1 }, { p: { ...C2, net_since_entry: null, net_since_entry_reason: 'charges unknown' } }];
     expect(closedSummary(rows)).toMatchObject({ count: 2, net: 1078.91, unknown: 1, text: 'net +₹1,078.91 · 1 net UNKNOWN' });
     expect(closedSummary([]).text).toBe('none');
   });
@@ -630,14 +630,14 @@ describe('T-607 collapsible summary band', () => {
     expect(() => writeBandOpen(false, blocked)).not.toThrow();
   });
   it('the folded line keeps the four figures and every warning word', () => {
-    const strip = stripFigures({ day: DAY, positions: [T2, T3], riskDay: RISK_DAY_NO_STOP, sync: { last_sync_at: at('11:40:00') }, phone: false, now: NOW, staleSeconds: 30 });
+    const strip = stripFigures({ day: DAY, positions: [T2, T3, C1], riskDay: RISK_DAY_NO_STOP, sync: { last_sync_at: at('11:40:00') }, phone: false, now: NOW, staleSeconds: 30 });
     const line = bandLine(strip, { budget: budgetLine(RISK_DAY_NO_STOP) });
     expect(line.parts.map(p => p.label)).toEqual(['Realised today', 'Open P&L', 'Loss if every stop fills', 'Trades today', 'Daily budget']);
     expect(line.parts.find(p => p.key === 'risk').value).toBe('UNAVAILABLE');
     expect(line.parts.find(p => p.key === 'open').value).toMatch(/fills STALE$/);
     expect(line.parts.find(p => p.key === 'budget').value).toBe('UNAVAILABLE');
     expect(line.warn).toBe(true);
-    expect(line.title).toMatch(/^Realised today −₹211\.25 · Open P&L /);
+    expect(line.title).toMatch(/^Realised today \+₹1,078\.91 · Open P&L /);
     // after the close a sync age is not stale, and a known budget adds no part
     const calm = bandLine(strip, { budget: null, afterClose: true });
     expect(calm.parts.find(p => p.key === 'open').value).not.toMatch(/STALE/);

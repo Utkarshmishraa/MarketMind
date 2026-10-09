@@ -9,6 +9,10 @@
 .empty { margin: 0; padding: 8px 0; font-size: 13.5px; color: var(--muted); }
 .empty a { color: var(--focus); }
 .source { font-size: 12px; color: var(--muted); }
+.pnlContract { display: grid; gap: 2px; min-width: 0; }
+.pnlFigures { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; }
+.pnlFigures b { color: var(--muted); font-weight: 600; }
+.pnlContract > small { color: var(--muted); font-size: 12px; line-height: 15px; }
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .panel { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); min-width: 0; }

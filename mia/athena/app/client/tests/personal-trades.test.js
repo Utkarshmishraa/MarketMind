@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
-  DASH, computeTotals, contractParts, defaultRange, directionOf, displayNameOf, distance, fmtHold, fmtPrice, fmtRupees,
+  DASH, aggregatePnlContract, computeTotals, contractParts, defaultRange, directionOf, displayNameOf, distance, fmtHold, fmtPrice, fmtRupees,
   formatStrike, getPersonalPositions, getPersonalTrades, importTradebook, kiteDisplayName, kiteExpiryLabel, ladder, levelRows,
   ordinal, parseTradingsymbol, sortedEvents, statusTone, syncPersonal, verdictOf, sizingOf, entriesLine, dayLine, eventLabel,
   closedRMultiple, dayBudgetLine, disciplineLine, fmtInR, fmtRMultiple, oneRLine, rMultipleNowLine, riskNowLine, sizingChip, timeFactsLines,
@@ -90,15 +90,28 @@ describe('status and events', () => {
 describe('totals', () => {
   it('computes count, win rate, net, avg R and worst from rows', () => {
     const t = computeTotals([
-      { id: 1, tradingsymbol: 'A', net_pnl: 1000, r_multiple: 2 },
-      { id: 2, tradingsymbol: 'B', net_pnl: -500, r_multiple: -1 },
-      { id: 3, tradingsymbol: 'C', net_pnl: null },
+      { id: 1, tradingsymbol: 'A', gross_since_entry: 1100, charges_since_entry: 100, net_since_entry: 1000, r_multiple: 2 },
+      { id: 2, tradingsymbol: 'B', gross_since_entry: -400, charges_since_entry: 100, net_since_entry: -500, r_multiple: -1 },
+      { id: 3, tradingsymbol: 'C', gross_since_entry: 200, charges_since_entry: null, charges_since_entry_reason: 'broker fee missing', net_since_entry: null },
     ]);
     expect(t).toMatchObject({ count: 3, priced: 2, winRate: 50, net: 500, avgR: 0.5 });
     expect(t.worst).toEqual({ id: 2, tradingsymbol: 'B', net_pnl: -500 });
+    expect(t).toMatchObject({gross: 900, charges: 200});
   });
   it('keeps unknown totals null on empty input', () => {
     expect(computeTotals([])).toMatchObject({ count: 0, winRate: null, net: null, avgR: null, worst: null });
+  });
+});
+
+describe('T-620 P&L contract aggregation', () => {
+  it('keeps square-off charges and returns the source reason when any contract field is unknown', () => {
+    const rows = [
+      {gross_since_entry: 1500, charges_since_entry: 220, net_since_entry: 1280, net_since_entry_basis: 'gross − charges'},
+      {gross_since_entry: 100, charges_since_entry: null, charges_since_entry_reason: 'costs config unavailable', net_since_entry: null, net_since_entry_reason: 'charges unknown'},
+    ];
+    expect(aggregatePnlContract(rows, 'gross_since_entry')).toMatchObject({value: 1600, count: 2});
+    expect(aggregatePnlContract(rows, 'charges_since_entry')).toMatchObject({value: null, reason: 'costs config unavailable'});
+    expect(aggregatePnlContract(rows, 'net_since_entry')).toMatchObject({value: null, reason: 'charges unknown'});
   });
 });
 

@@ -162,7 +162,7 @@ const monitor = {
   queue: { items: [option('RELIANCE', 31.2, 30.1), option('HDFCBANK', 10, 11.28), option('SBIN', 5, 5)] },
   alerts: [{ event_id: 'a1', tier: 'critical', name: 'BANKNIFTY 56500 PE' }, { event_id: 'a2', tier: 'critical', name: 'NIFTY 25200 CE' }, { event_id: 'a3', tier: 'info' }],
   active: [{ display_name: 'NIFTY 25200 CE', stop: 80, current_stop: 85, closing: false }],
-  closed_today: { day: { trades: 2, closed_net: -331.96, unrealised: 356.75, open_legs: 1 } },
+  closed_today: { day: { trades: 2, closed_net: -331.96, unrealised: 356.75, open_legs: 1 }, items: [{net_today: -331.96, net_today_basis: 'gross − charges'}] },
 };
 const ui = { selected: 'NSE:NIFTY 50', heatMode: 'sector', moversBasis: 'prev', moversSide: 'up', learn: false, why: '', tour: 0, glossary: false, phoneTab: 'idx', research: '' };
 const noop = () => {};
@@ -292,7 +292,7 @@ describe('UNAVAILABLE paths', () => {
   it('your day, readiness, breadth and events read UNAVAILABLE when their source is missing', () => {
     expect(yourDayView(null, 'timed out')).toEqual({ main: 'UNAVAILABLE', sub: 'timed out' });
     expect(yourDayView(monitor)).toMatchObject({ main: '−₹331.96', sub: 'realised net · open +₹356.75 gross' });
-    expect(yourDayView({ closed_today: { day: { trades: 1, closed_net: null } } }).main).toBe('UNAVAILABLE (charges unknown)');
+    expect(yourDayView({ closed_today: { day: { trades: 1, closed_net: -1 } } }).main).toBe('UNAVAILABLE: no Tracker contract rows');
     expect(readinessLine(null, 'HTTP 502').text).toBe('Checks UNAVAILABLE · HTTP 502');
     expect(breadthView({ data: {} }).main).toBe('UNAVAILABLE');
     expect(eventsView(null, 'timed out').text).toBe('UNAVAILABLE · timed out');

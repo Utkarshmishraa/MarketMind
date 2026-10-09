@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { backendFetch } from '@/lib/api-client';
 import {
-  DASH, PERSONAL_LABEL, dayBudgetLine, defaultRange, disciplineLine, fmtInt, fmtRupees, fmtTime, getPersonalAnalytics, getPersonalPositions, getPersonalTrades,
+  DASH, PERSONAL_LABEL, aggregatePnlContract, dayBudgetLine, defaultRange, disciplineLine, fmtInt, fmtRupees, fmtTime, getPersonalAnalytics, getPersonalPositions, getPersonalTrades,
   kiteReadAge, personalPollMs, syncPersonal,
 } from '@/lib/personal-trades';
 import { defaultClosedOpen, readClosedOpen, writeClosedOpen } from './closed-preference';
@@ -109,6 +109,9 @@ export default function PersonalTrades() {
   }
 
   const items = positions?.items || [];
+  const todayKey = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  const todayClosed = (trades?.items || []).filter(t => t?.status === 'CLOSED' && String(t.exit_at || t.closed_at || '').slice(0, 10) === todayKey);
+  const todayNet = aggregatePnlContract(todayClosed, 'net_today');
   useEffect(() => {
     setClosedOpen(defaultClosedOpen(readClosedOpen(), items.length > 0, Boolean(positions)));
   }, [items.length, positions]);
@@ -129,7 +132,7 @@ export default function PersonalTrades() {
     <div className={styles.strip}>
       <div data-testid="day-summary"
         title="Today's figures from the Trade Tracker (fills basis, FIFO; charges per executed order from costs.yaml). A trade is a completed leg; entries vs the limit is information only.">
-        <KpiStrip day={positions?.day} analytics={analytics}
+        <KpiStrip day={positions?.day} positions={positions?.items} trades={trades?.items} now={nowMs} analytics={analytics}
           periodLabel={(PERIODS.find(([k]) => k === period) || [])[1]?.toLowerCase() || period} />
       </div>
       <DayBudget day={positions?.day} />
@@ -157,7 +160,7 @@ export default function PersonalTrades() {
       <summary className={styles.closedSummary}>
         <span className={styles.closedSummaryLine}>
           <span className={styles.panelTitle}>Closed today ({positions?.day ? fmtInt(positions.day.trades) : DASH})</span>
-          <span className={styles.closedNet} data-tone={positions?.day?.closed_net > 0 ? 'up' : positions?.day?.closed_net < 0 ? 'down' : undefined}>net {fmtRupees(positions?.day?.closed_net)}</span>
+          <span className={styles.closedNet} data-tone={todayNet.value > 0 ? 'up' : todayNet.value < 0 ? 'down' : undefined} title={todayNet.value == null ? todayNet.reason : todayNet.basis}>net {todayNet.value == null ? `UNAVAILABLE · ${todayNet.reason}` : fmtRupees(todayNet.value)}</span>
         </span>
         <span className={styles.source}>per-leg P&amp;L · closed table shows the selected range</span>
       </summary>

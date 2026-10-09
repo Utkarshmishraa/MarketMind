@@ -1,6 +1,7 @@
 // T-395 Dashboard v2: pure read models. Every figure comes from an existing endpoint; a missing input reads
 // UNAVAILABLE with its reason, never 0 and never an assumed number. No risk is computed here (T-400 is server-side).
 import {istClock} from '@/lib/ist-format';
+import {aggregatePnlContract} from '@/lib/personal-trades';
 import {dayLabel, hmText, istNow, isAfterClose, isBeforeOpen} from './schedule';
 
 export const UNAVAILABLE = 'UNAVAILABLE';
@@ -268,15 +269,18 @@ export function dailyBudgetView(riskBudget, monitor, {riskError = '', monitorErr
 /** Your day from the Tracker's own day summary (fills basis); nothing is recomputed. */
 export function yourDayView(monitor, monitorError = '') {
   const day = monitor?.closed_today?.day;
+  const contractItems = Array.isArray(monitor?.closed_today?.items) ? monitor.closed_today.items : [];
   if (!monitor) return {main: UNAVAILABLE, sub: monitorError || 'desk monitor unreadable'};
   if (!day) return {main: UNAVAILABLE, sub: monitor.active_reason || 'Trade Tracker day summary not available'};
-  const net = isNum(day.closed_net) ? signedRupees(day.closed_net)
-    : day.trades ? `${UNAVAILABLE} (charges unknown)` : '₹0.00';
+  const contractNet = aggregatePnlContract(contractItems, 'net_today');
+  const net = contractNet.value != null ? signedRupees(contractNet.value)
+    : day.trades ? `${UNAVAILABLE}: ${contractNet.reason}` : '₹0.00';
   const open = isNum(day.unrealised) ? `open ${signedRupees(day.unrealised)} gross` : day.open_legs ? `open ${UNAVAILABLE}` : 'no open trades';
   // T-552: the same figures split for the KPI tiles (nothing recomputed)
   const openText = isNum(day.unrealised) ? signedRupees(day.unrealised) : day.open_legs ? UNAVAILABLE : 'none open';
-  return {main: net, sub: `realised net · ${open}`, tone: dir(day.closed_net),
-    open: isNum(day.unrealised) ? n(day.unrealised) : null, openText, trades: isNum(day.trades) ? n(day.trades) : null};
+  return {main: net, sub: `realised net · ${open}`, tone: dir(contractNet.value),
+    open: isNum(day.unrealised) ? n(day.unrealised) : null, openText, trades: isNum(day.trades) ? n(day.trades) : null,
+    contractItems, contractBasis: contractNet.basis, contractReason: contractNet.reason};
 }
 
 /** The desk summary card: counts that need you and the top ideas to approve (top 2 of N). */

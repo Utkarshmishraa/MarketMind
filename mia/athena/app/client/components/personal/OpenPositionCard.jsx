@@ -40,7 +40,7 @@ export default function PositionDetail({ position: p, onSync, syncing }) {
     <dl className={styles.inline} title="Source: Kite positions (avg price) and Kite LTP, via the Trade Tracker">
       <div><dt>Avg price</dt><dd>{fmtPrice(p.avg_price)}</dd></div>
       <div><dt>LTP</dt><dd>{fmtPrice(p.ltp)}</dd></div>
-      <div><dt>Open P&amp;L ₹</dt><dd data-tone={toneOf(p.pnl)}>{fmtRupees(p.pnl)}</dd></div>
+      <div><dt>Open P&amp;L ₹</dt><dd data-contract-field="gross_since_entry" data-tone={toneOf(p.gross_since_entry)} title={p.gross_since_entry_basis || p.gross_since_entry_reason || undefined}>{fmtRupees(p.gross_since_entry)}</dd></div>
       <div><dt>P&amp;L %</dt><dd data-tone={toneOf(p.pnl_pct)}>{fmtPct(p.pnl_pct)}</dd></div>
     </dl>
 

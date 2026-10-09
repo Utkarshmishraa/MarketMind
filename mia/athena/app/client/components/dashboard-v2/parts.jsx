@@ -4,6 +4,7 @@
 // mover bars, KPI tiles and count chips). Every visual is drawn from data already on the page; none is invented.
 import Link from 'next/link';
 import styles from './DashboardV2.module.css';
+import PnlContractFigures from '../personal/PnlContractFigures';
 import LiveValue from './LiveValue';
 import {
   LOADING, UNAVAILABLE, dir, fromOpen, indexName, isNum, price, rupees, signedPct, signedPts,
@@ -310,6 +311,10 @@ export function DeskCard({desk, yourDay, budget, learn, why, onWhy}) {
             <b className={styles.num} data-dir={dir(yourDay.open)} data-unavailable={yourDay.openText === UNAVAILABLE || undefined} data-loading={yourDay.loading || undefined}>{yourDay.loading ? LOADING : yourDay.openText ?? '—'}</b></div>
         </div>
         {(yourDay.loading || String(yourDay.main).startsWith(UNAVAILABLE)) && <p className={styles.reason}>{yourDay.sub}</p>}
+        {yourDay.contractItems?.length ? <details className={styles.contractDetails} data-testid="dashboard-pnl-contract">
+          <summary>Closed-leg P&amp;L details ({yourDay.contractItems.length})</summary>
+          {yourDay.contractItems.map((item, index) => <PnlContractFigures key={item.id || index} items={item} testid="pnl-contract" />)}
+        </details> : null}
         <div className={styles.budget}>
           <span className={styles.kpiHead}>Daily budget used <Why id="budget" label="Daily budget used" text="Realised net loss + the loss if every stop fills, measured from entry, charges included (T-400). ADVISORY (D-006): nothing is blocked. UNAVAILABLE while any open position has no stop." open={why === 'budget'} onToggle={onWhy} /></span>
           {budgetPct !== null && <span className={styles.meter} role="img" data-viz aria-label={`${budgetPct.toFixed(1)} % of the daily budget used`}

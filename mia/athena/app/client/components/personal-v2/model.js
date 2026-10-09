@@ -5,12 +5,12 @@
 // arithmetic on those numbers, each labelled with its basis. A missing input is UNAVAILABLE or UNKNOWN, never 0.
 // Decision support only: nothing here places, modifies or cancels an order.
 import {
-  DASH, displayNameOf, fmtInt, fmtPrice, fmtRMultiple, fmtRupees, isNum, kiteSymbol,
+  DASH, aggregatePnlContract, displayNameOf, fmtInt, fmtPrice, fmtRMultiple, fmtRupees, isNum, kiteSymbol,
 } from '@/lib/personal-trades';
 import {positionPriceStatus} from './live-prices';
 
 const num = v => (isNum(v) ? Number(v) : null);
-const openPnlOf = p => num(p?.unrealised) ?? num(p?.pnl);
+const openPnlOf = p => num(p?.gross_since_entry);
 const openPnlSnapshot = positions => {
   const open = positions.filter(p => p?.status === 'OPEN');
   const values = open.map(openPnlOf);
@@ -237,17 +237,22 @@ export function stripFigures({day, positions, riskDay, riskDayError, sync, asOf,
   const age = lastSync ? (now - Date.parse(lastSync)) / 1000 : null;
   const stale = isNum(age) && isNum(staleSeconds) && age > Number(staleSeconds);
   const out = {lastSync, age, stale, asOf};
-  if (!phone && riskDay && isNum(riskDay.realised_net)) {
-    out.realised = {value: riskDay.realised_net, label: 'Realised today', sub: 'net · incl. partial exits · risk-day'};
-  } else {
-    out.realised = {value: day?.realised ?? null, label: 'Realised today', sub: `gross · incl. partial exits · Tracker day${!phone && riskDay ? ` (net ${UNAVAILABLE}: ${riskDay.unavailable?.used || 'risk-day'})` : ''}`};
-  }
-  out.gross = {value: day?.closed_gross ?? null, sub: 'closed legs · FIFO fills'};
+  const dayKey = new Date(Number(now) + 330 * 60_000).toISOString().slice(0, 10);
+  const closedToday = (Array.isArray(positions) ? positions : []).filter(p => {
+    if (p?.status !== 'CLOSED') return false;
+    const at = Date.parse(p.exit_at || p.closed_at);
+    return Number.isFinite(at) && new Date(at + 330 * 60_000).toISOString().slice(0, 10) === dayKey;
+  });
+  const todayGross = aggregatePnlContract(closedToday, 'pnl_today');
+  const todayCharges = aggregatePnlContract(closedToday, 'charges_today');
+  const todayNet = aggregatePnlContract(closedToday, 'net_today');
+  out.realised = {value: todayNet.value, label: 'Realised today', sub: todayNet.value == null ? `net ${UNAVAILABLE}: ${todayNet.reason}` : todayNet.basis || 'Tracker net_today contract'};
+  out.gross = {value: todayGross.value, sub: todayGross.value == null ? `${UNAVAILABLE}: ${todayGross.reason}` : todayGross.basis || 'Tracker pnl_today contract'};
   // T-461 (risk second opinion): today's charges also in R when 1R is known (riskDay.one_r), never guessed otherwise.
-  const chargesR = acctR(day?.costs, riskDay?.one_r);
-  out.charges = {value: day?.costs ?? null, r: chargesR,
-    rText: chargesR != null ? `= ${fmtAcctR(chargesR)}` : (!isNum(day?.costs) ? null : phone ? 'R: PC only' : 'R unknown (1R not read)'),
-    sub: 'costs.yaml · per executed order'};
+  const chargesR = acctR(todayCharges.value, riskDay?.one_r);
+  out.charges = {value: todayCharges.value, r: chargesR,
+    rText: chargesR != null ? `= ${fmtAcctR(chargesR)}` : (todayCharges.value == null ? null : phone ? 'R: PC only' : 'R unknown (1R not read)'),
+    sub: todayCharges.value == null ? `${UNAVAILABLE}: ${todayCharges.reason}` : todayCharges.basis || 'Tracker charges_today contract'};
   const openSnapshot = Array.isArray(positions) ? openPnlSnapshot(positions) : null;
   out.open = openSnapshot
     ? {...openSnapshot, sub: 'gross · open trade rows'}
@@ -349,12 +354,12 @@ export const allRows = lanes => [...lanes.carried, ...lanes.open, ...lanes.close
  * are counted and named, never added as zero.
  */
 export function closedSummary(rows = []) {
-  const nets = rows.map(r => r?.p?.net_pnl).filter(isNum).map(Number);
+  const nets = rows.map(r => r?.p?.net_since_entry).filter(isNum).map(Number);
   const unknown = rows.length - nets.length;
   const net = nets.length ? nets.reduce((a, b) => a + b, 0) : null;
   const text = rows.length === 0 ? 'none' : net == null ? `net ${UNKNOWN}` : `net ${fmtRupees(net)}${unknown ? ` · ${fmtInt(unknown)} net ${UNKNOWN}` : ''}`;
   return {count: rows.length, net, unknown, text,
-    title: unknown ? `${fmtInt(unknown)} closed trade(s) have no net after charges yet; they are not added as zero` : 'Sum of net after charges of the closed trades listed'};
+    title: unknown ? `${fmtInt(unknown)} closed trade(s) have no net after charges yet; they are not added as zero` : 'Sum of Tracker net_since_entry contract values for the listed closed trades'};
 }
 export const CLOSED_OPEN_KEY = 'mia.personalTradesV2.closedOpen';
 /** The remembered expanded state of the closed group: true / false, or null when the user never chose (try/catch: storage may be blocked). */
@@ -483,8 +488,8 @@ export function rowView(row, ctx = {}) {
   const r = isNum(p.r_net) ? `${fmtTradeR(p.r_net)} net` : isNum(p.r_multiple) ? `${fmtTradeR(p.r_multiple)} gross` : `trade R ${UNKNOWN}`;
   const entryDay = istDay(p.entry_at), exitDay = istDay(p.exit_at);
   const when = `${exitDay === istDay(ctx.now ?? Date.now()) ? '' : `${exitDay?.slice(5) || ''} `}${entryDay && entryDay !== exitDay ? `${entryDay.slice(5)} ` : ''}${istHM(p.entry_at) || DASH}→${istHM(p.exit_at) || DASH}`;
-  return {name, product, chip, metric: isNum(p.net_pnl) ? fmtRupees(p.net_pnl) : fmtRupees(p.gross_pnl), metricValue: num(p.net_pnl) ?? num(p.gross_pnl),
-    sub: [when, r, isNum(p.net_pnl) ? 'net' : 'gross (net UNKNOWN)'].join(' · ')};
+  return {name, product, chip, metric: isNum(p.net_since_entry) ? fmtRupees(p.net_since_entry) : isNum(p.gross_since_entry) ? fmtRupees(p.gross_since_entry) : unavailableText(p.gross_since_entry_reason || 'Tracker did not send gross_since_entry'), metricValue: num(p.net_since_entry) ?? num(p.gross_since_entry),
+    sub: [when, r, isNum(p.net_since_entry) ? 'net' : `gross · charges ${p.charges_since_entry_reason || UNKNOWN}`].join(' · ')};
 }
 
 // ── Closed-trade review: rule checks from fills and config only ───────────────────────────────────────────────
