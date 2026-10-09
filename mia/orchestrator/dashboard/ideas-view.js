@@ -1027,7 +1027,7 @@
       `Layer: ${v.layer || '—'}`,
       `Cell: ${v.symbol || '?'} ${v.family || '?'} ${v.side || '?'} · ${r.regime_key || '—'}${cell.source ? ` · ${cell.source === 'PEER' ? cell.peer_source : 'own trades'}` : ''}`,
       `n ${v.n ?? '—'} · expectancy ${fmt(v.expectancy)}/lot · CI${v.ci_level ? ` ${Math.round(v.ci_level * 100)}%` : ''} [${fmt(v.ci_low)}, ${fmt(v.ci_high)}]`
-        + ` · stressed ${fmt(v.stressed_expectancy)} · max DD ${fmt(v.max_dd)} · T1 ${typeof v.t1_rate === 'number' ? `${Math.round(v.t1_rate * 100)}%` : '—'}`
+        + ` · stressed ${fmt(v.stressed_expectancy)} · max DD ${fmt(v.max_dd)} · T1 ${typeof v.t1_rate !== 'number' ? '—' : (v.n ?? 0) < 20 ? `too few to judge (n=${v.n ?? 0})` : `${Math.round(v.t1_rate * 100)}%`}`   // FT-42: no rate from a handful of trades
         + ` · wf+ ${v.wf_positive_share ?? '—'}`,
       `Certification: ${v.certification?.verdict || 'none'} · regime as of ${r.as_of_previous_close || '—'}`,
       `Config version ${v.config_version || '—'} (cache ${v.cache_config_version || '—'}, covers to ${v.cache_covered_through || '—'})`,
