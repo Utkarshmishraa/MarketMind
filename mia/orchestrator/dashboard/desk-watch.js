@@ -200,7 +200,7 @@
   function indexNoneView(x) {
     if (!x || typeof x !== 'object' || !['INSIDE', 'NO_CLOSE_BEYOND'].includes(x.state) || !str(x.text)) return null;
     const t = Date.parse(str(x.as_of)), asOf = Number.isFinite(t) ? ` (to ${new Date(t).toLocaleTimeString('en-GB', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false})} IST)` : '';
-    return {text: str(x.text), title: `${str(x.rule)}. Read from today's closed NIFTY 1-minute bars${asOf}; previous day ${str(x.prev_session) || 'unknown'}. Information only.`};
+    return {text: str(x.text), title: `${str(x.rule)}. Read from today's closed index 1-minute bars (staged.index_targets)${asOf}; previous day ${str(x.prev_session) || 'unknown'}. Information only.`};
   }
   function view(payload) {
     const p = payload && typeof payload === 'object' ? payload : {};

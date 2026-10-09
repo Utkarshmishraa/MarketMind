@@ -158,17 +158,22 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
         except Exception as exc:  # noqa: BLE001 - unknown ideas: say nothing rather than a wrong "no idea" line
             log.warning("desk_watch_index_ideas_failed error=%s", type(exc).__name__)
             return {"state": dw.UNAVAILABLE, "text": None, "reason": "today's ideas could not be read"}
-        n = sum(1 for i in ideas if str(i.get("symbol") or "").upper() in ("NIFTY", "NIFTY 50")
-                and i.get("status") != "WITHDRAWN")
-        prev, bars = None, []
-        if ideas_service is not None:
-            start = datetime.combine(today, datetime.strptime("09:15", "%H:%M").time(), dw.IST)
-            try:   # the daily-bar read behind _prev_context is SQLite: off the event loop (T-530)
-                prev = await asyncio.to_thread(ideas_service._prev_context, "NIFTY 50", today)
-                bars = ideas_service.cache.bars(dw.NIFTY_TOKEN, "1m", start)
-            except Exception as exc:  # noqa: BLE001
-                log.warning("desk_watch_index_levels_failed error=%s", type(exc).__name__)
-        return dw.index_why_none(prev, bars, now, str((staged or {}).get("gap_level") or "prev_day"), n)
+        from orchestrator.ideas.index_targets import index_targets
+        gap = str((staged or {}).get("gap_level") or "prev_day")
+        results = []
+        for target in index_targets(staged)[0]:   # T-591: every staged index target (NIFTY 50, BANKNIFTY)
+            names = {target.root, "NIFTY 50"} if target.root == "NIFTY" else {target.root}
+            n = sum(1 for i in ideas if str(i.get("symbol") or "").upper() in names and i.get("status") != "WITHDRAWN")
+            prev, bars = None, []
+            if ideas_service is not None:
+                start = datetime.combine(today, datetime.strptime("09:15", "%H:%M").time(), dw.IST)
+                try:   # the daily-bar read behind _prev_context is SQLite: off the event loop (T-530)
+                    prev = await asyncio.to_thread(ideas_service._prev_context, target.symbol, today)
+                    bars = ideas_service.cache.bars(target.token, "1m", start)
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("desk_watch_index_levels_failed symbol=%s error=%s", target.root, type(exc).__name__)
+            results.append(dw.index_why_none(prev, bars, now, gap, n, symbol=target.root))
+        return dw.combine_index_why_none(results)
 
     async def _rule_contract(side, bias, readings, cfg, staged, today, now, spot_val, spot_age, spot_src, fresh_s,
                              quote_stale, insight) -> dict:

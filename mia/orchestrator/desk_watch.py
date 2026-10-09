@@ -594,8 +594,8 @@ def watch_rows(ideas: Iterable[dict], prices: dict[str, dict], now: datetime, st
 
 # ── T-540 (T-538 decision D-A, user 9 Oct): why there is no index idea today ─────────────────────────────────────────
 NIFTY_TOKEN = 256265
-INDEX_RULE = ("staged previous-day breakout (config/ideas.yaml staged): a NIFTY idea needs a 1-minute close beyond the "
-              "previous-day high (calls) or low (puts), held watch_hold_minutes, between earliest and latest_watch")
+INDEX_RULE = ("staged previous-day breakout (config/ideas.yaml staged): an index idea (staged.index_targets: NIFTY, "
+              "BANKNIFTY) needs a 1-minute close beyond the previous-day high (calls) or low (puts), held watch_hold_minutes, between earliest and latest_watch")
 
 
 def _pair(a: float, b: float) -> tuple[str, str]:
@@ -605,23 +605,24 @@ def _pair(a: float, b: float) -> tuple[str, str]:
 
 
 def index_why_none(prev: Any, bars: Iterable[Any] | None, now: datetime, gap_level: str = "prev_day",
-                   index_ideas: int = 0) -> dict:
+                   index_ideas: int = 0, symbol: str = "NIFTY") -> dict:
     """The staged rule's own NIFTY levels against today's closed 1-minute bars (read-only, never a signal).
 
     ``prev`` is the rule's previous-day context (IdeasService._prev_context: .high / .low / .session); ``bars`` today's
     NIFTY 1-minute bars (bar open times). The trigger levels follow ideas/staged.find_watch: the previous-day high / low,
     or the opening-range extreme on a gap when gap_level is 'opening_range'. ``text`` is set only when no 1-minute close
-    went beyond either trigger and no NIFTY idea exists today; a breakout day or an existing idea gives text None."""
-    base: dict[str, Any] = {"symbol": "NIFTY", "information_only": True, "rule": INDEX_RULE, "text": None}
+    went beyond either trigger and no NIFTY idea exists today; a breakout day or an existing idea gives text None.
+    ``symbol`` (T-591): the index the levels belong to (NIFTY, BANKNIFTY); only the wording changes."""
+    base: dict[str, Any] = {"symbol": symbol, "information_only": True, "rule": INDEX_RULE, "text": None}
     if index_ideas:
-        return {**base, "state": "IDEA", "reason": f"{index_ideas} NIFTY idea(s) today: nothing to explain"}
+        return {**base, "state": "IDEA", "reason": f"{index_ideas} {symbol} idea(s) today: nothing to explain"}
     if prev is None or not _real(getattr(prev, "high", None)) or not _real(getattr(prev, "low", None)):
-        return {**base, "state": UNAVAILABLE, "reason": "the rule's previous-day NIFTY levels are not loaded"}
+        return {**base, "state": UNAVAILABLE, "reason": f"the rule's previous-day {symbol} levels are not loaded"}
     today = now.astimezone(IST).date()
     closed = sorted((b for b in (bars or []) if b.ts.astimezone(IST).date() == today
                      and b.ts + timedelta(minutes=1) <= now), key=lambda b: b.ts)
     if not closed:
-        return {**base, "state": UNAVAILABLE, "reason": "no closed NIFTY 1-minute bar today yet"}
+        return {**base, "state": UNAVAILABLE, "reason": f"no closed {symbol} 1-minute bar today yet"}
     hi_trig, lo_trig = float(prev.high), float(prev.low)
     if gap_level == "opening_range":
         opening = [b for b in closed if b.ts.astimezone(IST).time() < time(9, 45)]
@@ -641,4 +642,33 @@ def index_why_none(prev: Any, bars: Iterable[Any] | None, now: datetime, gap_lev
     inside = hi <= hi_trig and lo >= lo_trig
     where = "inside yesterday's range" if inside else "no 1-minute close beyond yesterday's range"
     return {**out, "state": "INSIDE" if inside else "NO_CLOSE_BEYOND",
-            "text": f"No index idea today: NIFTY {where} (high {h} vs trigger {ht}; low {low} vs {lt})"}
+            "text": f"No index idea today: {symbol} {where} (high {h} vs trigger {ht}; low {low} vs {lt})"}
+
+
+def combine_index_why_none(results: list[dict]) -> dict:
+    """T-591: one desk line for every staged index target (NIFTY, BANKNIFTY), from ``index_why_none`` per index.
+
+    "No index idea today" is said only when it is true for all of them: an index with an idea today or a 1-minute close
+    beyond its range gives no text (the staged rule decides). An index whose levels are UNAVAILABLE has no idea today
+    (ideas are counted first), so it does not suppress the line; it is only left out of it. ``indices`` keeps each
+    result. With one result the output is that result (the NIFTY-only payload exactly)."""
+    results = [r for r in results if isinstance(r, dict)]
+    if not results:
+        return {"state": UNAVAILABLE, "text": None, "information_only": True, "rule": INDEX_RULE,
+                "reason": "no index target configured", "indices": []}
+    if len(results) == 1:
+        return {**results[0], "indices": results}
+    first = results[0]
+    blocking = next((r for r in results if r.get("state") in ("IDEA", "BROKEN")), None)
+    if blocking is not None:
+        return {**first, "state": blocking["state"], "text": None, "symbol": blocking.get("symbol"),
+                "reason": f"{blocking.get('symbol')}: {blocking.get('reason')}", "indices": results}
+    explained = [r for r in results if r.get("text")]
+    if not explained:
+        return {**first, "text": None, "indices": results}
+    lead = explained[0]
+    parts = [str(r["text"]).replace("No index idea today: ", "", 1) for r in explained]
+    state = "INSIDE" if all(r.get("state") == "INSIDE" for r in explained) else "NO_CLOSE_BEYOND"
+    return {**lead, "state": state, "symbol": ", ".join(str(r.get("symbol")) for r in explained),
+            "text": "No index idea today: " + "; ".join(parts),
+            "as_of": min(str(r.get("as_of")) for r in explained), "indices": results}

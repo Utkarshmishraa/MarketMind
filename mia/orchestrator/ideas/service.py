@@ -24,6 +24,7 @@ from orchestrator.ideas import backtest_gate, ban_gate
 from orchestrator.ideas.barcache import BarCache
 from orchestrator.ideas.equity import daily_contexts, find_setups
 from orchestrator.ideas.evidence import compute_outcome, entry_event
+from orchestrator.ideas.index_targets import index_targets
 from orchestrator.ideas.lifecycle import Idea, IdeaEvent
 from orchestrator.ideas.options import Contract, option_bias
 from orchestrator.ideas.messages import render_index_levels
@@ -368,7 +369,10 @@ class IdeasService:
                 tokens, contracts = await self.catalogue()
                 target = self.last_completed_session()
                 symbols = sorted(s for s in members if s in tokens)
-                await self.refresh_daily(symbols + ["NIFTY_50"], {**tokens, "NIFTY_50": 256265}, target)
+                # T-591: daily bars of every staged index target (NIFTY as NIFTY_50, others under their option root)
+                index_daily = {t.daily_key: t.token for t in index_targets(params.get("staged"))[0]}
+                index_daily.setdefault("NIFTY_50", 256265)   # NIFTY daily also feeds the regime / backtest gate
+                await self.refresh_daily(symbols + list(index_daily), {**tokens, **index_daily}, target)
                 self.state.update(phase="RANKING")
                 contexts = await asyncio.to_thread(self._scan_contexts, symbols, target)   # T-564: off the loop
                 ranked = await asyncio.to_thread(rank_universe, contexts, members, params,
@@ -759,17 +763,22 @@ class IdeasService:
         levels = await asyncio.to_thread(lambda: {s: self._equity_setup_levels(s, today) for s in priced})
         return equity_triggered(levels, prices, self.tuning.hot_atr)
 
-    async def _hot_symbols(self, today: date, targets: list[tuple[str, int, str]]) -> dict[str, float | None]:
+    async def _hot_symbols(self, today: date, targets: list[tuple[str, int, str]],
+                           quotes: dict[str, str] | None = None) -> dict[str, float | None]:
         """{symbol: distance in ATR to the nearest trigger level (0 = beyond it)}; None when unknown. One batch
-        quote for the whole universe. An unavailable quote makes every symbol hot (the old behaviour, within budget)."""
+        quote for the whole universe. An unavailable quote makes every symbol hot (the old behaviour, within budget).
+        ``quotes`` (T-591): Kite quote names of symbols that are not NSE cash names (e.g. BANKNIFTY -> NSE:NIFTY BANK)."""
         distances: dict[str, float | None] = {}
         prices = None
         if self.tuning.quote_screen:
             key, access = self.manager.zerodha_credentials()
+            names = {s: (quotes or {}).get(s) or f"NSE:{s}" for s, _, _ in targets}
             try:
                 rows = await fetch_zerodha_batch_quotes(self.manager.client, self.settings.zerodha_api_base_url, key,
-                                                        access, [f"NSE:{s}" for s, _, _ in targets])
-                prices = {r["symbol"]: r["last_price"] for r in rows if r.get("last_price")} or None
+                                                        access, list(names.values()))
+                quoted = {r["symbol"]: r["last_price"] for r in rows if r.get("last_price")}
+                prices = {s: quoted[n.split(":", 1)[-1]] for s, n in names.items()
+                          if n.split(":", 1)[-1] in quoted} or None
             except Exception as exc:
                 _log.warning("idea_quote_screen_failed error=%s", type(exc).__name__)
         await self._warm_prev([s for s, _, _ in targets], today)   # T-564: the staged lanes read the same cache
@@ -785,10 +794,11 @@ class IdeasService:
 
     def _fast_lanes(self, targets: list[tuple[str, int, str]], ideas_today: list[dict],
                     distance: dict[str, float | None], screened: bool,
-                    watch_open: bool = True) -> tuple[list, list]:
+                    watch_open: bool = True, index_symbols: frozenset[str] = frozenset({"NIFTY 50"})) -> tuple[list, list]:
         """(armed lane, screen lane) of (symbol, token, root), each in processing order. T-267: the old single order
         (rank, distance, symbol) skipped the same alphabetical tail of armed symbols every time a pass ran out of
-        budget (8 Oct: P..S underlyings 300-484 s late); now the least recently checked symbol goes first."""
+        budget (8 Oct: P..S underlyings 300-484 s late); now the least recently checked symbol goes first.
+        ``index_symbols`` (T-591): the staged index targets, always in the armed lane like NIFTY 50."""
         entry_pending = ENTRY_PENDING_STATUSES if watch_open else ENTRY_PENDING_STATUSES - {"WATCH_ONLY"}
         armed: dict[str, int] = {}
         for item in ideas_today:
@@ -803,8 +813,8 @@ class IdeasService:
             symbol = target[0]
             near = distance.get(symbol)
             seen = self._staged_seen.get(symbol, 0.0)
-            if symbol == "NIFTY 50" or symbol in armed:
-                lane_armed.append(((0 if symbol == "NIFTY 50" else armed[symbol], seen, symbol), target))
+            if symbol in index_symbols or symbol in armed:
+                lane_armed.append(((0 if symbol in index_symbols else armed[symbol], seen, symbol), target))
                 continue
             close = near is not None and near <= self.tuning.hot_atr
             if not screened or near is None or close \
@@ -839,17 +849,26 @@ class IdeasService:
         stored_today = {i["idea_id"] for i in ideas_today if i.get("status") != WITHDRAWN}
         monitored = {("NIFTY 50" if i["symbol"] == "NIFTY" else i["symbol"]) for i in ideas_today
                      if i.get("status") == "ACTIVE" and i.get("family") in STAGED_FAMILIES}
-        targets = [("NIFTY 50", 256265, "NIFTY")] + [(s, tokens[s], s) for s in sorted(contracts)
-                                                       if s in tokens and s in members
-                                                       and (s not in ban_blocked or s in monitored)]
-        distance = await self._hot_symbols(today, targets)
+        # T-591: index targets from ideas.yaml staged.index_targets (NIFTY 50, BANKNIFTY); index underlyings are
+        # ban-exempt (ban_gate.index_underlyings) and their contracts (lot size, strikes, expiries) are the Kite NFO list
+        index_list, index_skipped = index_targets(params.get("staged"))
+        if index_skipped and self.state.get("index_targets_skipped") != index_skipped:
+            _log.warning("idea_index_targets_skipped %s", "; ".join(index_skipped))
+        self.state["index_targets_skipped"] = index_skipped
+        # an index other than NIFTY needs NFO series in today's catalogue (nothing to quote otherwise; NIFTY as before)
+        index_list = [t for t in index_list if t.root == "NIFTY" or contracts.get(t.root)]
+        index_syms = frozenset(t.symbol for t in index_list)
+        targets = [(t.symbol, t.token, t.root) for t in index_list] + [
+            (s, tokens[s], s) for s in sorted(contracts)
+            if s in tokens and s in members and s not in index_syms and (s not in ban_blocked or s in monitored)]
+        distance = await self._hot_symbols(today, targets, {t.symbol: t.quote for t in index_list})
         screened = any(d is not None for d in distance.values())
         try:   # a WATCH_ONLY idea can post its IDEA only until staged.idea_expiry (config, read here, never changed)
             cutoff = datetime.combine(today, datetime.strptime(params["staged"]["idea_expiry"], "%H:%M").time(), IST)
         except (KeyError, TypeError, ValueError):
             cutoff = None
         lane_armed, lane_screen = self._fast_lanes(targets, ideas_today, distance, screened,
-                                                   watch_open=cutoff is None or now < cutoff)
+                                                   watch_open=cutoff is None or now < cutoff, index_symbols=index_syms)
         began = time.monotonic()
         deadline = began + self.tuning.fast_budget_s
         counts = {"processed": 0, "skipped": 0}
@@ -876,7 +895,7 @@ class IdeasService:
                         continue
                     self._staged_seen[symbol] = time.monotonic()
                     picks = []
-                    if symbol == "NIFTY 50":
+                    if symbol == "NIFTY 50":   # the 09:30 INDEX_PLAN card stays NIFTY-only (T-591 adds ideas, not plans)
                         await self._post_index_plan(prev, bars, today, params, contracts.get(root, []))
                     for side in ("CE", "PE"):
                         # T-361: the same causal, closed-bucket first stage as simulate_staged (never a forming bucket)
@@ -885,7 +904,7 @@ class IdeasService:
                         if spot is None:
                             continue
                         pick = choose_staged_contract(contracts.get(root, []), spot, side, today, prev.atr,
-                                                      params["staged"], symbol == "NIFTY 50")
+                                                      params["staged"], symbol in index_syms)
                         if pick:
                             picks.append(pick)
                     plans.append((symbol, root, prev, bars, picks))

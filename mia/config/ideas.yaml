@@ -84,6 +84,12 @@ staged:
   strike_atr: 0.6
   min_days_to_expiry: 6
   index_min_days_to_expiry: 2
+  # T-591 (user 9 Oct 2026): index underlyings the staged rule scans (option roots; spot token from instruments.yaml
+  # INDEX rows; lot size / strikes / expiries from the Kite NFO list). BANKNIFTY has monthly expiries only (SEBI
+  # circular SEBI/HO/MRD/TPD-1/P/CIR/2024/132, NSE/FAOP/64506; last Tuesday, NSE/FAOP/68747), so the same
+  # nearest-expiry rule above picks its monthly contract. Backtest: UNPROVEN
+  # (docs/reviews/2026-10/postsession-2026-10-09/T-591-banknifty.md).
+  index_targets: [NIFTY, BANKNIFTY]
   target_atr: [0.28, 0.52, 0.76]   # underlying moves priced with entry IV; fitted, leave-one-out error 5.9 %
   stop_atr: 0.44
   min_risk_pct: 12.0
