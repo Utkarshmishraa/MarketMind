@@ -6,9 +6,13 @@ secrets read.
 
 ## Summary
 
+**Correction (9 Oct 2026):** The first draft used an incomplete spot snapshot. The verified signal-engine bars show a 9 Oct
+high of **22,580.75 at 14:18**, a previous-day low of **22,179.90**, and an INDEX_PLAN bearish level at the
+**opening-range low, 22,294.75**. The corrected setup evidence below replaces the earlier 22,531 / 22,187 / 22,295 figures.
+
 | Question | Cause | Bug? |
 |---|---|---|
-| (a) No NIFTY / BANKNIFTY / FINNIFTY / SENSEX idea | NIFTY traded **inside the previous day's range** all morning (22,302-22,531 against PDH 22,599.05 / PDL ~22,187). The only engine that makes index ideas (staged PDH/PDL breakout) had no setup. The other indices are **not scanned by any idea family** (by design). | No. The design gap is a user decision (D-A below). |
+| (a) No NIFTY / BANKNIFTY / FINNIFTY / SENSEX idea | NIFTY traded **inside the previous day's range** (22,294.75-22,580.75 against PDH 22,599.05 / PDL 22,179.90). The only engine that makes index ideas (staged PDH/PDL breakout) had no setup. The other indices are **not scanned by any idea family** (by design). | No. The design gap is a user decision (D-A below). |
 | (b) Flow panel INSUFFICIENT DATA | The data-driven materiality is **price ≥ 60.04 % AND OI ≥ 78.4 %**. It filtered **all 22** ATM±5 contracts. The data is fine: no rows missing oi/ltp, the expiry matches, and first ≠ last. The panel's reason "no fresh build-up" was false: put OI rose +7.25 Cr in the window. | Reason text: **yes, fixed**. Threshold method: **user decision** (D-B below), because no primary source sets a threshold. |
 
 ## (a) Why no index idea fired
@@ -36,11 +40,11 @@ secrets read.
 
 | Setup (ideas.yaml `staged`) | Condition | Today | Result |
 |---|---|---|---|
-| INDEX_PLAN (09:30 levels) | ≥15 one-minute bars before 09:30 | Posted: `INDEX_PLAN:NIFTY:2026-10-09`, "bullish above 22,599; bearish below 22,295", PENDING_APPROVAL in the live inbox | **Fired.** It is category INDEX_PLAN, not OPTION_IDEA, so it does not count as an "idea" in the client's view. |
-| STAGED_BREAKOUT (CE) | 1-minute close **above PDH 22,599.05**, held `watch_hold_minutes: 15`, between 09:45 and 14:30 | Session high ~22,531 (recorded spot max 22,531.30 at 11:20) | **No setup.** 68 points short. |
-| STAGED_BREAKDOWN (PE) | 1-minute close **below PDL** (8 Oct low; recorded spot min 22,187.05 at 15:10) | Session low ~22,302 (09:26) | **No setup.** ~115 points above. |
+| INDEX_PLAN (09:30 levels) | ≥15 one-minute bars before 09:30 | Posted: `INDEX_PLAN:NIFTY:2026-10-09`, "bullish above 22,599; bearish below 22,294.75" (opening-range low), PENDING_APPROVAL in the live inbox | **Fired.** It is category INDEX_PLAN, not OPTION_IDEA, so it does not count as an "idea" in the client's view. |
+| STAGED_BREAKOUT (CE) | 1-minute close **above PDH 22,599.05**, held `watch_hold_minutes: 15`, between 09:45 and 14:30 | Session high **22,580.75 at 14:18** | **No setup.** 18.30 points short. |
+| STAGED_BREAKDOWN (PE) | 1-minute close **below PDL 22,179.90** (8 Oct low) | Session low **22,294.75 at 09:25** | **No setup.** 114.85 points above. |
 | Immediate "at" entry | — | Indices have no immediate path (no volume; `first_stage`) | n/a |
-| Gap rule | `gap_level: prev_day`; open beyond PDH/PDL | Open 22,319.75, inside 22,187-22,599 | n/a |
+| Gap rule | `gap_level: prev_day`; open beyond PDH/PDL | Open 22,314.95, inside 22,179.90-22,599.05 | n/a |
 
 The spot path (recorder, 1-minute) went 09:15 22,320 → 09:51 22,459 → 11:21 22,527 → 12:17 22,476: a rally from
 a lower open that stayed inside the previous day's range.
