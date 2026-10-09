@@ -118,7 +118,8 @@ describe('formatting and labels', () => {
     expect(dataState({ data: OI, session: OPEN, now: Date.parse(OI.timestamp) + 30000 }).kind).toBe('LIVE');
     expect(dataState({ data: OI, session: OPEN, now: Date.parse(OI.timestamp) + 600000 }).kind).toBe('STALE');
     expect(dataState({ data: { ...OI, source: 'KITE_CLOSED' }, session: OPEN, now: NOW }).kind).toBe('STALE');
-    expect(dataState({ data: OI, session: CLOSED, now: NOW }).kind).toBe('CLOSED');
+    expect(dataState({ data: OI, session: CLOSED, now: NOW })).toMatchObject({ kind: 'CLOSED', tone: 'neutral', label: 'closed · last 15:30' });
+    expect(dataState({ data: OI, error: 'refresh failed after close', session: CLOSED, now: NOW })).toMatchObject({ kind: 'CLOSED', tone: 'neutral', label: 'closed · last 15:30' });
     expect(dataState({ data: OI, error: 'HTTP 502', session: OPEN, now: NOW }).label).toMatch(/refresh failed/);
     expect(dataState({ data: { status: 'INSUFFICIENT_DATA', reason: 'needs >= 2 snapshots' } }).detail).toBe('needs >= 2 snapshots');
     expect(dataState({ data: { status: 'NOT_APPLICABLE', reason: 'no bot' } }).kind).toBe('NOT_APPLICABLE');

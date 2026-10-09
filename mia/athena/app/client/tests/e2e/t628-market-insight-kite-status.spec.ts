@@ -20,6 +20,7 @@ async function mockInsight(page: Page, marketOpen: boolean) {
   await page.route('**/api/market-insight/oi/analytics/NIFTY*', route => route.fulfill(json(F.OI)));
   await page.route('**/api/market-insight/signals/atm-signals*', route => route.fulfill(json(F.ATM)));
   await page.route('**/api/market-insight/signals/smart-money/NIFTY*', route => route.fulfill(json(F.SMART_MONEY)));
+  await page.route('**/api/market-insight/market/option-chain/NIFTY*', route => route.fulfill(json(F.CHAIN)));
 }
 
 for (const state of [
@@ -35,5 +36,14 @@ for (const state of [
     await expect(status).toBeVisible();
     await expect(status).toContainText(state.source);
     await expect(page.getByText('KITE_CLOSED', {exact: true})).toHaveCount(0);
+    if (!state.marketOpen) {
+      await page.locator('[aria-label="Questions"] [data-q="q3"]').click();
+      await page.locator('[data-drawer-launcher="chain"] button').click();
+      const closed = page.locator('[data-drawer="chain"] [data-kind="CLOSED"]').first();
+      await expect(closed).toBeVisible();
+      await expect(closed.getByText('closed · last 15:30', {exact: true})).toBeVisible();
+      await expect(closed.locator('[data-tone="neutral"]')).toBeVisible();
+      await expect(closed.locator('[data-tone="watch"], [data-tone="action"]')).toHaveCount(0);
+    }
   });
 }

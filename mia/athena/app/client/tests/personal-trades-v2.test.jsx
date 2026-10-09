@@ -378,7 +378,7 @@ describe('the page: phone read-only, strip, lanes', () => {
     const html = renderToStaticMarkup(<PersonalTradesView {...base} strip={strip} loading now={closed} phone={false} ctx={ctxFor({strip, now: closed})} />);
     expect(html).toMatch(/data-testid="personal-kpi-skeleton"/);
     expect(html).toMatch(/data-testid="personal-list-skeleton"/);
-    expect(text(html)).toMatch(/closed · 15:30 · fills synced 15:39:56/);
+    expect(text(html)).toMatch(/closed · last 15:30 · fills synced 15:39:56/);
     expect(text(html)).not.toMatch(/STALE · fills synced/);
   });
 });

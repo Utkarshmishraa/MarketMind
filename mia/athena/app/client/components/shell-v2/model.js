@@ -151,6 +151,9 @@ export function kiteView({kite, machine, phase, stamps, staleSeconds, now}) {
     const oldest = oldestStamp(stamps);
     const age = oldest ? ageSeconds(oldest, now) : null;
     const pid = phase?.id;
+    if (phase?.afterClose || pid === 'CLOSED' || pid === 'POST_MARKET') {
+      return {text: 'Kite logged in · closed · last 15:30', short: 'closed · 15:30', tone: 'info', kind: 'closed', age};
+    }
     if (age === null) return {text: 'Kite logged in · quote age UNAVAILABLE', short: 'Kite · age UNAVAILABLE', tone: 'info', kind: 'ok'};
     if (pid === 'AUCTION') return {text: 'Kite logged in · quotes frozen (auction)', short: 'Kite · frozen', tone: 'info', kind: 'frozen', age};
     if (AFTER.has(pid)) {

@@ -272,6 +272,12 @@ describe('Kite, quote age, data source and mode (review must-fix 2)', () => {
     expect(v.text).not.toContain('STALE');
   });
 
+  it('after close shows a muted fixed close marker, never an amber stale age', () => {
+    const v = kiteView({ kite, machine: 'live', phase: { id: 'CLOSED', afterClose: true }, stamps: [old], staleSeconds: 120, now });
+    expect(v).toMatchObject({ text: 'Kite logged in · closed · last 15:30', short: 'closed · 15:30', tone: 'info', kind: 'closed' });
+    expect(v.text).not.toContain('STALE');
+  });
+
   it('in session the OLDEST quote decides, and over the limit is STALE', () => {
     expect(kiteView({ kite, machine: 'live', phase: { id: 'SESSION' }, stamps: [fresh, old], staleSeconds: 120, now }).text)
       .toBe('Kite logged in · quotes 5 min 00 s · STALE (over 120 s)');

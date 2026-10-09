@@ -79,8 +79,8 @@ export function dataState({ data, error, loading, session, now = Date.now(), sta
   if (status === 'INSUFFICIENT_DATA') return { kind: 'INSUFFICIENT', tone: 'watch', label: 'Insufficient data', detail: data.reason || 'Not enough recorded snapshots' };
   const stamp = data.snapshot_last || data.timestamp || null;
   const age = ageSeconds(stamp, now);
+  if (!open) return { kind: 'CLOSED', tone: 'neutral', label: 'closed · last 15:30', detail: stamp ? `Last recorded ${stamp}` : 'Last recorded values', age };
   if (error) return { kind: 'STALE', tone: 'watch', label: 'Stale (refresh failed)', detail: `Showing the last values. ${error}`, age };
-  if (!open) return { kind: 'CLOSED', tone: 'neutral', label: 'Market closed', detail: stamp ? `Last recorded ${stamp}` : 'Last recorded values', age };
   if (data.source === 'KITE_CLOSED') return { kind: 'STALE', tone: 'watch', label: 'Not live', detail: `Market is open but this panel is built from recorded snapshots${stamp ? ` (last ${stamp})` : ''}`, age };
   // T-392: staleAfter null = the shared limit could not be read from config: never call the data LIVE without it.
   if (staleAfter === null) return { kind: 'UNCHECKED', tone: 'watch', label: age === null ? 'Freshness unknown' : `Age ${age} s (stale limit not loaded)`, detail: stamp ? `Data stamp ${stamp}` : '', age };

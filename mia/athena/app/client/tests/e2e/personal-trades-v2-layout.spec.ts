@@ -63,6 +63,17 @@ async function mockBackends(page: Page, positions = POSITIONS) {
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, one_r: 6000, daily_limit_r: 3, daily_budget: 18000, realised_net: 2930.5, open_risk: 1357.2, used: null, used_pct: null, legs: []})));
 }
 
+test('T-636 Personal trades post-close freshness is muted and names the 15:30 close', async ({page}) => {
+  const closedAt = new Date('2026-10-08T15:45:00+05:30');
+  const closedPositions = {...POSITIONS, as_of: new Date('2026-10-08T15:39:56+05:30').toISOString(),
+    sync: {...POSITIONS.sync, last_ok_sync_at: new Date('2026-10-08T15:39:56+05:30').toISOString(), market: 'CLOSED'}};
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(closedAt);
+  await mockBackends(page, closedPositions);
+  await page.goto('/personal-trades?pt=v2');
+  await expect(page.getByText('closed · last 15:30 · fills synced 15:39:56', {exact: true})).toBeVisible({timeout: 30_000});
+});
+
 // T-621: long but valid money/R strings must remain readable across the widths in the UI quality baseline.
 for (const [width, height] of [[1280, 720], [1366, 768], [1536, 730], [1673, 908]] as const) {
   test(`T-621 personal trades summary figures do not collide at ${width}x${height}`, async ({page}) => {
