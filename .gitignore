@@ -30,3 +30,6 @@ docs/audit/2026-10/tools/*/*.jsonl
 !.env.*.in
 !*.env.example
 !.env.example
+
+# T-529 audit screenshots show personal P&L: never commit
+docs/designs/screens/2026-10-09-t529-audit/

@@ -24,8 +24,12 @@ in the same commit, then take the next item here.
    (`ui-live-codex.md`, `functional-codex.md`). Findings only, with evidence and severity. Read-only on the live app:
    never click Approve/Reject or anything that writes.
 2. Then work the "Next" list below, one ticket per commit, board row IN REVIEW + SHA + `python scripts/board_summary.py`.
-3. When `docs/reviews/2026-10/t529-live-ui-audit.md` appears (Claude's UX audit), the lead adds the Next.js page fixes
-   (personal trades, portfolio, dashboard v2, market insight v2) here as small CSS tickets for Codex.
+3. **T-529 audit fixes for Codex** (audit: `docs/reviews/2026-10/t529-live-ui-audit.md`, finding IDs in brackets), in order:
+   - **T-533** Dashboard v2 CSS [B1, B3, B5, B6, M4] — `components/dashboard-v2/*.module.css` (+ the fixed help button CSS)
+   - **T-534** Market insight v2 [M1, M2, M3] — `components/market-insight/v2/*`, OI unit formatter with a unit test
+   - **T-535** Personal trades v1 [P1, P2, P4] + /fno/analytics redirect [A1] — `app/personal-trades/*`, `next.config.*`
+   Not yours (Claude, in progress): desk v2 files (T-531) and `components/personal-v2/*` (T-532).
+   The audit screenshots folder is gitignored (personal P&L): never commit screenshots of live P&L.
 
 ## Next (after "RELEASE DONE", small tickets, in this order)
 1. **T-473 leftover** — the ACTIONABLE docstring in `mia/orchestrator/aiad_validation.py` (docs-only change in that file).
