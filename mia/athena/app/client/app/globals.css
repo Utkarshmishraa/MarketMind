@@ -2828,3 +2828,10 @@ html[data-density='comfort'] .viewport-layout .section-tabs button { padding: 4p
 html[data-density='comfort'] .viewport-layout .content-wrap { padding: 10px 20px; }
 @media (max-width: 760px) { html[data-density='comfort'] .viewport-layout .content-wrap { padding: 8px 12px; } }
 .section-tabs-aside details > p.page-purpose { left: auto; right: 0; }
+
+/* T-595 (moved from MarketInsightV2.module.css: CSS modules require a local class, so `next build` failed on these):
+   under the shared shell the Market insight v2 wrapper fills the content height. */
+@media (min-width: 1181px) {
+  [data-market-insight-layout='v2'] { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .viewport-layout .content-wrap > [data-market-insight-layout='v2'] { height: 100%; min-height: 0; }
+}

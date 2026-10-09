@@ -71,8 +71,10 @@ class Idea:
     exit_state: dict = field(default_factory=dict)  # option exit management: initial stop, peak, trailing notices
     follows_idea_id: str | None = None  # a positional follow-up: the closed Flash idea it follows (a link, not a merge)
 
-    def emit(self, type_: str, at: datetime, price: float, **detail) -> IdeaEvent:
-        event = IdeaEvent(stable_id(self.idea_id, type_, len(self.events)), self.idea_id, type_, at, round(price, 2),
+    def emit(self, type_: str, at: datetime, price: float | None, **detail) -> IdeaEvent:
+        # T-574: an unknown price (e.g. a WATCHLIST event with no option quote) stays None instead of crashing round()
+        event = IdeaEvent(stable_id(self.idea_id, type_, len(self.events)), self.idea_id, type_, at,
+                          None if price is None else round(price, 2),
                           detail)
         self.events.append(event)
         return event
