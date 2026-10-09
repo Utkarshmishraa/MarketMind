@@ -49,6 +49,9 @@ CREATE TABLE IF NOT EXISTS idea_annotations (
   annotation_id INTEGER PRIMARY KEY AUTOINCREMENT, idea_id TEXT NOT NULL, kind TEXT NOT NULL, note TEXT,
   created_at TEXT NOT NULL, UNIQUE (idea_id, kind));
 """
+# T-558 (review 9 Oct F5): how the idea actually ended, and the COUNTERFACTUAL "all out at T1" R (never a live result)
+OUTCOME_EXIT_COLUMNS = (("exit_type", "TEXT"), ("exit_at", "TEXT"), ("exit_price", "REAL"), ("realised_r", "REAL"),
+                        ("exit_reason", "TEXT"), ("counterfactual_t1_exit_r", "REAL"))
 DOUBLE_LIFECYCLE = "DOUBLE_LIFECYCLE"
 ENTRY_STAGE_TYPES = {"WATCHLIST", "IDEA", "NEW_IDEA", "ACTIVATED", "APPROACHING"}
 IDEA_TERMINAL_STATUS = {"CLOSED", "EXPIRED"}   # one idea = one lifecycle (ADR-10 / FT-08): terminal ideas are frozen
@@ -199,6 +202,10 @@ class IdeaStore:
                 if name not in columns:
                     conn.execute(f"ALTER TABLE idea_events ADD COLUMN {name} TEXT")
             conn.executescript(_EVIDENCE_SCHEMA)
+            have = {row["name"] for row in conn.execute("PRAGMA table_info(idea_outcomes)")}
+            for name, kind in OUTCOME_EXIT_COLUMNS:   # T-558: actual exit + labelled T1-exit counterfactual
+                if name not in have:
+                    conn.execute(f"ALTER TABLE idea_outcomes ADD COLUMN {name} {kind}")
             conn.executescript(_QUARANTINE_SCHEMA)
             conn.executescript(_NOTIFY_LOG_SCHEMA)
             self._void_premature_expiries(conn)
@@ -1069,14 +1076,17 @@ class IdeaStore:
                     " entry_bar_time, entry_detected_at, entry_latency_s, entry_price, initial_stop, target_1,"
                     " risk_points, risk_per_lot, reward_risk_t1, underlying_price, regime_json, gates_json,"
                     " first_outcome, first_outcome_bar_time, minutes_to_outcome, mfe_r, mae_r, bars_used, closed,"
-                    " updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    " updated_at, exit_type, exit_at, exit_price, realised_r, exit_reason, counterfactual_t1_exit_r)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (row["idea_id"], self.mode, row.get("session"), row.get("family"), row.get("symbol"),
                      row.get("tradingsymbol"), row.get("entry_bar_time"), row.get("entry_detected_at"),
                      row.get("entry_latency_s"), row.get("entry_price"), row.get("initial_stop"), row.get("target_1"),
                      row.get("risk_points"), row.get("risk_per_lot"), row.get("reward_risk_t1"),
                      row.get("underlying_price"), _json(row.get("regime")), _json(row.get("gates")),
                      row.get("first_outcome"), row.get("first_outcome_bar_time"), row.get("minutes_to_outcome"),
-                     row.get("mfe_r"), row.get("mae_r"), row.get("bars_used"), 1 if row.get("closed") else 0, now))
+                     row.get("mfe_r"), row.get("mae_r"), row.get("bars_used"), 1 if row.get("closed") else 0, now,
+                     row.get("exit_type"), row.get("exit_at"), row.get("exit_price"), row.get("realised_r"),
+                     row.get("exit_reason"), row.get("counterfactual_t1_exit_r")))
                 written += 1
         return written
 

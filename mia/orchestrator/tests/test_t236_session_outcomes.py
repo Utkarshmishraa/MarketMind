@@ -59,9 +59,11 @@ def test_outcomes_labels_r_rupees_and_reasons(tmp_path):
                   make("NOENT", [WATCH], "PENDING")])
     report = so.build(s, DAY, load_costs())
     rows = by_id(report)
-    assert rows["WIN"]["outcome"] == "T1_BEFORE_STOP" and rows["WIN"]["r_multiple"] == 1.0
-    assert rows["WIN"]["gross_rupees_1_lot"] == 90.0 and rows["WIN"]["net_rupees_1_lot"] < 90.0
-    assert rows["WIN"]["costs_rupees_1_lot"] > 0 and rows["WIN"]["lot_size"] == 100.0
+    # T-558: WIN touched T1 and is still open (stop at cost): no actual result yet; booking at T1 is a counterfactual
+    assert rows["WIN"]["outcome"] == "T1_BEFORE_STOP" and rows["WIN"]["r_multiple"] is None
+    assert rows["WIN"]["net_rupees_1_lot"] is None and rows["WIN"]["exit_reason"] is None
+    assert rows["WIN"]["counterfactual_t1_exit_r"] == 1.0 and rows["WIN"]["counterfactual_t1_exit_net_rupees_1_lot"] < 90.0
+    assert rows["WIN"]["lot_size"] == 100.0
     assert rows["LOSS"]["outcome"] == "STOP_FIRST" and rows["LOSS"]["r_multiple"] == -1.0
     assert rows["LOSS"]["net_rupees_1_lot"] < -90.0
     assert rows["LOSS"]["failure_code"] == "STOP_HIT" and "min after the entry alert" in rows["LOSS"]["failure_reason"]
@@ -101,10 +103,43 @@ def test_rupees_are_null_not_faked_without_evidence(tmp_path):
     rows = by_id(so.build(Edited, DAY, load_costs()))
     for key in ("NOLOT", "EQ"):
         assert rows[key]["net_rupees_1_lot"] is None and rows[key]["gross_rupees_1_lot"] is None
-    assert rows["EQ"]["r_multiple"] == 1.0                       # R needs no lot size
+        assert rows[key]["counterfactual_t1_exit_net_rupees_1_lot"] is None
+    assert rows["EQ"]["counterfactual_t1_exit_r"] == 1.0          # R needs no lot size
     assert by_id(so.build(s, DAY, None))["W"]["net_rupees_1_lot"] is None   # no cost model: no rupee figure
     report = so.build(s, DAY, None)
     assert report["summary"]["net_rupees_1_lot"] is None and "unavailable" in report["costs_basis"]
+
+
+TRAIL_AT_COST = ("TRAILING_STOP_HIT", "11:10", 5.1, dict(targets_hit=1, return_pct=0.0))
+
+
+def test_t558_t1_then_trailed_at_cost_is_0r_with_reason_and_a_labelled_t1_counterfactual(tmp_path):
+    """Review 9 Oct F5: T1 moves the stop to cost and books nothing, so 'T1 hit' then a trail-out at entry paid 0 R.
+    The old model reported +1 R and +₹ (the T1 print) as if booked."""
+    s = store(tmp_path)
+    s.save_ideas([make("TRAIL", [ACT, T1, TRAIL_AT_COST], "CLOSED"), make("LOSS", [ACT, STOP], "CLOSED"),
+                  make("T3", [ACT, T1, ("TARGET_2_HIT", "10:50", 6.5, dict(final=False, new_stop=6.0, return_pct=27.0)),
+                              ("TARGET_3_HIT", "11:00", 7.2, dict(final=True, return_pct=41.0))], "CLOSED")])
+    report = so.build(s, DAY, load_costs())
+    rows = by_id(report)
+    trail = rows["TRAIL"]
+    assert trail["outcome"] == "T1_BEFORE_STOP"                       # the first outcome is still a fact
+    assert trail["r_multiple"] == 0.0 and trail["exit_type"] == "TRAILING_STOP_HIT" and trail["exit_price"] == 5.1
+    assert trail["exit_reason"] == "trailed at cost after T1"
+    assert trail["gross_rupees_1_lot"] == 0.0 and trail["net_rupees_1_lot"] < 0      # costs make it a small loss
+    assert trail["counterfactual_t1_exit_r"] == 1.0 and trail["counterfactual_t1_exit_net_rupees_1_lot"] > 0
+    assert "COUNTERFACTUAL" in trail["counterfactual_label"]
+    assert rows["LOSS"]["r_multiple"] == -1.0 and rows["LOSS"]["counterfactual_t1_exit_r"] == -1.0
+    assert rows["LOSS"]["exit_reason"] == "stop"
+    assert rows["T3"]["r_multiple"] == round((7.2 - 5.1) / 0.9, 3) and rows["T3"]["exit_reason"] == "final target 3"
+    assert rows["T3"]["counterfactual_t1_exit_r"] == 1.0
+    summary = report["summary"]
+    assert summary["realised_r"] == {"sum": round(0.0 - 1.0 + (7.2 - 5.1) / 0.9, 3), "n": 3}
+    cf = summary["counterfactual_t1_exit"]
+    assert cf["r_sum"] == 1.0 and cf["n"] == 3 and cf["label"].startswith("COUNTERFACTUAL")
+    assert summary["t1_then_trailed_at_cost"] == 1
+    # the actual net total is never mixed with the counterfactual one
+    assert summary["net_rupees_1_lot"] == round(sum(r["net_rupees_1_lot"] for r in report["items"]), 2)
 
 
 def test_non_live_rows_are_marked_and_not_in_live_totals(tmp_path):

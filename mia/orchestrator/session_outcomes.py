@@ -4,9 +4,11 @@ Read only. Built from the stored idea events and the WS-C ``idea_outcomes`` rows
 never approves, alerts or orders anything, and never invents a number: anything that cannot be computed from the stored
 evidence is ``None`` (rupees without a lot size or an exit price, R without a stop, and so on).
 
-Exit policy for R and rupees matches the replay labeller (``replay_lab.outcomes``): the whole position leaves at the first
-of target 1 / stop. R is measured on the idea's own traded price (option premium for option ideas, share price for equity
-ideas), signed by side. Rupees after costs are computed for option ideas only (``config/costs.yaml`` is a long-premium
+T-558 (review 9 Oct, F5): R and rupees are the ACTUAL result, from the idea's own closing event (a T1 touch moves the
+stop to cost and books nothing, so "T1 then trailed at cost" is about 0 R, said in ``exit_reason``). The replay labeller's
+policy (``replay_lab.outcomes``: the whole position leaves at the first of target 1 / stop) is reported beside it as
+``counterfactual_t1_exit_*``, labelled COUNTERFACTUAL and never added to a live total. R is measured on the idea's own
+traded price (option premium for option ideas, share price for equity ideas), signed by side. Rupees after costs are computed for option ideas only (``config/costs.yaml`` is a long-premium
 option cost model) with the fallback slippage, because no quote spread is stored per idea.
 
 Rows whose provenance is not LIVE (REPLAY / SIMULATED / DEMO) are listed, marked, and excluded from every live total.
@@ -17,7 +19,8 @@ import json
 import logging
 from datetime import date, datetime
 
-from orchestrator.ideas.evidence import OTHER_EXIT_TYPES, STOP_TYPES, compute_outcome, entry_event
+from orchestrator.ideas.evidence import (COUNTERFACTUAL_T1_LABEL, OTHER_EXIT_TYPES, STOP_TYPES, compute_outcome,
+                                         entry_event, exit_reason)
 from orchestrator.ideas.level_check import levels_issue
 from orchestrator.ideas.series import IST
 
@@ -25,8 +28,10 @@ _log = logging.getLogger(__name__)
 SCHEMA = "session_outcomes/1"
 LIVE = "LIVE"
 OUTCOMES = ("T1_BEFORE_STOP", "STOP_FIRST", "EXPIRED", "OPEN", "NOT_ENTERED")
-NOTE = ("Decision support, not orders. Outcome = first of target 1 / stop after the entry alert; R is on the traded price; "
-        "rupees are for 1 lot after costs (option ideas only, fallback slippage) and null where the evidence is missing.")
+NOTE = ("Decision support, not orders. Outcome = first of target 1 / stop after the entry alert. R and rupees are the ACTUAL "
+        "result at the idea's own exit (a T1 touch moves the stop to cost and books nothing), on the traded price; rupees "
+        "are for 1 lot after costs (option ideas only, fallback slippage) and null where the evidence is missing. "
+        "'If booked at T1' figures are COUNTERFACTUAL and never part of a total of what happened.")
 _FLAG_KEYS = ("simulated", "demo", "mock", "replay", "test")
 _NO_MONEY = {"gross_rupees_1_lot": None, "costs_rupees_1_lot": None, "net_rupees_1_lot": None}
 
@@ -97,6 +102,13 @@ def _exit_event(events: list[dict], first_outcome: str, entry_at) -> dict | None
     return next((e for e in events if wanted(e["type"]) and e["at"] >= entry_at), None)
 
 
+def _closing_event(events: list[dict], entry_at) -> dict | None:
+    """The event that closed the position (stop, trailing stop, time / expiry exit, final target)."""
+    return next((e for e in events if e["at"] >= entry_at and (
+        e["type"] in STOP_TYPES | OTHER_EXIT_TYPES | {"TARGET_HIT"}
+        or (e["type"].startswith("TARGET_") and (e.get("detail") or {}).get("final")))), None)
+
+
 def _fail_reason(label: str, exit_event: dict | None, events: list[dict], outcome: dict) -> tuple[str | None, str | None]:
     """(code, plain text) for a failed or expired idea; None for a win, an open idea or one never entered."""
     if label not in ("STOP_FIRST", "EXPIRED"):
@@ -154,16 +166,27 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
     # T-335: R and rupees are never computed from incoherent initial levels (stored rows stay as evidence)
     issue = levels_issue(side, entry, stop, targets) if entered else None
     risk = abs(entry - stop) if entry is not None and stop is not None and issue is None else None
-    exit_ev = _exit_event(events, first, entry_ev["at"]) if entered else None
-    exit_price = _num(exit_ev["price"]) if exit_ev else None
+    first_ev = _exit_event(events, first, entry_ev["at"]) if entered else None   # first of T1 / stop / other exit
+    close_ev = _closing_event(events, entry_ev["at"]) if entered else None       # how the idea actually ended
+    exit_price = _num(close_ev["price"]) if close_ev else None
+    first_price = _num(first_ev["price"]) if first_ev else None
     settled = entered and label != "OPEN"
-    r_multiple = None
-    if settled and exit_price is not None and entry is not None and risk:
-        r_multiple = round((1 if side == "BUY" else -1) * (exit_price - entry) / risk, 3)
+    sign = 1 if side == "BUY" else -1
+
+    def r_at(price):
+        return round(sign * (price - entry) / risk, 3) if price is not None and entry is not None and risk else None
+
+    r_multiple = r_at(exit_price) if settled else None
+    # COUNTERFACTUAL (replay labeller policy): out at T1 if T1 traded first, otherwise the recorded exit
+    cf_price = first_price if first == "T1" else exit_price
+    cf_r = r_at(cf_price) if settled else None
     contract = idea.get("contract") or {}
     lot_size = contract.get("lot_size") or _first_detail(events, "lot_size")
     money = (_rupees(idea.get("kind"), entry, exit_price, side, lot_size, costs_cfg)
              if settled and issue is None else dict(_NO_MONEY))
+    cf_money = (_rupees(idea.get("kind"), entry, cf_price, side, lot_size, costs_cfg)
+                if settled and issue is None and cf_r is not None else dict(_NO_MONEY))
+    exit_ev = first_ev
     merged = {**(computed or {}), **{k: v for k, v in stored.items() if v is not None}}
     code, why = _fail_reason(label, exit_ev, events, merged)
     gates = _json(stored.get("gates_json")) or {}
@@ -178,10 +201,17 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
         "triggered_at": idea.get("entry_at"), "entry_at": entry_ev["at"] if entry_ev else None,
         "entry": entry, "stop": stop, "targets": targets, "lot_size": _num(lot_size),
         "levels_valid": issue is None, "levels_issue": issue,
-        "outcome": label, "outcome_at": exit_ev["at"] if exit_ev else None, "exit_price": exit_price,
+        "outcome": label, "outcome_at": exit_ev["at"] if exit_ev else None,
         "minutes_to_outcome": _num(merged.get("minutes_to_outcome")),
+        # T-558: what actually happened (the idea's own exit) ...
+        "exit_type": close_ev["type"] if close_ev else None, "exit_at": close_ev["at"] if close_ev else None,
+        "exit_price": exit_price, "exit_reason": exit_reason(close_ev, r_multiple) if close_ev else None,
         "r_multiple": r_multiple, "mfe_r": _num(stored.get("mfe_r")), "mae_r": _num(stored.get("mae_r")),
         **money,
+        # ... and, separately labelled, what booking the whole position at T1 would have paid
+        "counterfactual_t1_exit_r": cf_r,
+        "counterfactual_t1_exit_net_rupees_1_lot": cf_money["net_rupees_1_lot"],
+        "counterfactual_label": COUNTERFACTUAL_T1_LABEL if cf_r is not None else None,
         "regime": regime, "regime_label": regime.get("market_regime") if regime else None,
         "gates": {"backtest": backtest, "risk": risk_gate if isinstance(risk_gate, dict) else None},
         "failure_code": code, "failure_reason": why,
@@ -230,6 +260,20 @@ def comparisons(live: list[dict]) -> dict:
     return out
 
 
+def _total(rows: list[dict], key: str) -> dict:
+    values = [r[key] for r in rows if _num(r.get(key)) is not None]
+    return {"sum": round(sum(values), 3) if values else None, "n": len(values)}
+
+
+def counterfactual_total(live: list[dict]) -> dict:
+    """T-558: the policy "whole position out at T1 when T1 traded first, otherwise the recorded exit", over the live
+    ideas whose counterfactual is known. COUNTERFACTUAL: shown beside the actual result, never added to it."""
+    r = _total(live, "counterfactual_t1_exit_r")
+    money = _total(live, "counterfactual_t1_exit_net_rupees_1_lot")
+    return {"label": COUNTERFACTUAL_T1_LABEL, "r_sum": r["sum"], "n": r["n"],
+            "net_rupees_1_lot": round(money["sum"], 2) if money["sum"] is not None else None, "rupees_known": money["n"]}
+
+
 def summarise(rows: list[dict]) -> dict:
     live = [r for r in rows if r["provenance"] == LIVE]
     excluded: dict[str, int] = {}
@@ -255,7 +299,10 @@ def summarise(rows: list[dict]) -> dict:
         if row["failure_code"]:
             reasons[row["failure_code"]] = reasons.get(row["failure_code"], 0) + 1
     decided = counts["T1_BEFORE_STOP"] + counts["STOP_FIRST"] + counts["EXPIRED"]
-    return {"counts": {**{k.lower(): v for k, v in counts.items()}, "triggered": len(live),
+    return {"realised_r": _total(live, "r_multiple"), "counterfactual_t1_exit": counterfactual_total(live),
+            "t1_then_trailed_at_cost": sum(1 for r in live if r["outcome"] == "T1_BEFORE_STOP"
+                                           and str(r.get("exit_reason") or "").startswith("trailed at cost")),
+            "counts": {**{k.lower(): v for k, v in counts.items()}, "triggered": len(live),
                        "entered": len(live) - counts["NOT_ENTERED"]},
             "decided": decided, "win_rate": round(counts["T1_BEFORE_STOP"] / decided, 4) if decided else None,
             "net_rupees_1_lot": round(net, 2) if known else None, "rupees_known": known,

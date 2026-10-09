@@ -248,7 +248,27 @@
     return {name, tradingsymbol: c.tradingsymbol || null, lines, broken, kept, unchecked, toLearn, badge, slip, tradeR, rNet, net, charges, mae, mfe, stop0: isNum(stop0) ? stop0 : null,
       note: 'From your own fills, the Tracker record and your rules; not advice.'};
   }
-  if (typeof module !== 'undefined' && module.exports) { module.exports = {SECTIONS, MAP, contractName, closedTrackerReview}; return; }
+  // T-558 (review 9 Oct F5): the row's R / ₹ are the ACTUAL result at the idea's own exit; "if booked at T1" is a separate,
+  // labelled COUNTERFACTUAL line, never mixed into what happened. Pure (tested in tests/test_t558_outcomes_honest.js).
+  const fin = v => typeof v === 'number' && Number.isFinite(v);
+  const sgn = (v, d, u) => (fin(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('en-IN', {minimumFractionDigits: d, maximumFractionDigits: d})}${u || ''}` : '—');
+  const outcomeExitLines = r => {
+    const out = [];
+    if (r.exit_reason) out.push({k: 'Exit (actual)', v: `${r.exit_reason} · ${sgn(r.r_multiple, 2, ' R')}${fin(r.net_rupees_1_lot) ? ` · ₹ ${sgn(r.net_rupees_1_lot, 0)} after costs` : ''}`});
+    else if (r.outcome === 'T1_BEFORE_STOP') out.push({k: 'Exit (actual)', v: 'still open after T1 (stop at cost, nothing booked yet)'});
+    if (r.outcome === 'T1_BEFORE_STOP' && fin(r.counterfactual_t1_exit_r)) {
+      out.push({k: 'If booked at T1 (counterfactual)', v: `${sgn(r.counterfactual_t1_exit_r, 2, ' R')}${fin(r.counterfactual_t1_exit_net_rupees_1_lot) ? ` · ₹ ${sgn(r.counterfactual_t1_exit_net_rupees_1_lot, 0)} after costs` : ''} · COUNTERFACTUAL, not what the idea did`, tone: 'act'});
+    }
+    return out;
+  };
+  const counterfactualSummary = s => {
+    const cf = s?.counterfactual_t1_exit || {}, act = s?.realised_r || {};
+    const lines = [{k: 'Actual R (sum)', v: fin(act.sum) ? `${sgn(act.sum, 2, ' R')} over ${act.n} closed` : '—'}];
+    if (fin(cf.r_sum)) lines.push({k: 'If every T1 had been booked (counterfactual)', v: `${sgn(cf.r_sum, 2, ' R')} over ${cf.n}${fin(cf.net_rupees_1_lot) ? ` · ₹ ${sgn(cf.net_rupees_1_lot, 0)} 1 lot after costs` : ''} · COUNTERFACTUAL, not part of the totals above`, tone: 'act'});
+    if (s?.t1_then_trailed_at_cost) lines.push({k: 'T1 then trailed at cost', v: `${s.t1_then_trailed_at_cost} idea(s) touched T1 and closed at about entry: nothing is booked at T1`});
+    return lines;
+  };
+  if (typeof module !== 'undefined' && module.exports) { module.exports = {SECTIONS, MAP, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary}; return; }
   if (!root) return;
 
   const KEY = 'mia.desk.review';   // last opened section: a per-viewer convenience only
@@ -393,7 +413,8 @@
       kids.push(kvList([{k: 'Triggered', v: String(k.triggered || 0)}, {k: 'T1 before stop', v: String(k.t1_before_stop || 0)}, {k: 'Stop first', v: String(k.stop_first || 0)},
         {k: 'Expired', v: String(k.expired || 0)}, {k: 'Open', v: String(k.open || 0)}, {k: 'Not entered', v: String(k.not_entered || 0)},
         {k: 'Win rate', v: num(s.win_rate) ? `${Math.round(s.win_rate * 100)}%` : '—'},
-        {k: 'Net ₹ 1 lot (after costs)', v: num(s.net_rupees_1_lot) ? `${signed(s.net_rupees_1_lot, 0)} (known for ${s.rupees_known ?? '?'} of ${k.entered ?? '?'})` : '—'}]));
+        {k: 'Net ₹ 1 lot (after costs)', v: num(s.net_rupees_1_lot) ? `${signed(s.net_rupees_1_lot, 0)} (known for ${s.rupees_known ?? '?'} of ${k.entered ?? '?'})` : '—'},
+        ...counterfactualSummary(s)]));
       const fam = Object.entries(s.by_family || {}), why = Object.entries(s.by_reason || {});
       kids.push(kvList([{k: 'By family', v: fam.length ? fam.map(([f, b]) => `${F.words(f)}: ${b.t1} T1 · ${b.stop_first} stop · ${b.expired} expired · ${b.open} open`).join(' | ') : 'none yet'},
         {k: 'Failures by reason', v: why.length ? why.map(([c, n]) => `${F.words(c)}: ${n}`).join(' · ') : 'none'}]));
@@ -406,6 +427,7 @@
         sum.append(el('span', 'num', F.hhmm(r.entry_at || r.triggered_at)), el('strong', null, r.tradingsymbol || r.symbol || '—'), el('span', null, F.words(r.family) || '—'),
           el('span', 'num', `${F.price(r.entry)} / ${F.price(r.stop)} / ${F.price((r.targets || [])[0])}`), tag(out[0], out[1]), el('span', 'num', signed(r.r_multiple, 2, ' R')),
           el('span', 'num', num(r.net_rupees_1_lot) ? `₹ ${signed(r.net_rupees_1_lot, 0)}` : '₹ —'));
+        if (r.exit_reason && r.outcome === 'T1_BEFORE_STOP') sum.appendChild(tag(r.exit_reason, 'mute'));
         if (r.provenance && r.provenance !== 'LIVE') sum.appendChild(tag(r.provenance, 'test'));
         det.appendChild(sum);
         const g = r.gates || {};
@@ -414,6 +436,7 @@
           {k: 'Risk gate at entry', v: g.risk ? [g.risk.verdict, (g.risk.failed || []).length ? `failed ${g.risk.failed.join(', ')}` : null].filter(Boolean).join(' · ') : 'not recorded'},
           {k: 'Targets · lot', v: `${(r.targets || []).map(F.price).join(' / ') || '—'} · lot ${num(r.lot_size) ? r.lot_size : '—'}`},
           {k: 'Excursion (paper)', v: `best ${signed(r.mfe_r, 2, ' R')} · worst ${signed(r.mae_r, 2, ' R')}`},
+          ...outcomeExitLines(r),
           ...(r.failure_code ? [{k: 'Why it failed', v: `${F.words(r.failure_code)}: ${r.failure_reason || ''}`, tone: 'act'}] : []),
           {k: 'Rupees, 1 lot', v: num(r.net_rupees_1_lot) ? `gross ${signed(r.gross_rupees_1_lot, 2)} − costs ${F.price(r.costs_rupees_1_lot)} = ${signed(r.net_rupees_1_lot, 2)}` : 'not computable from the stored evidence'}]));
         list.appendChild(det);
@@ -845,5 +868,5 @@
     return null;
   };
 
-  root.MIA_DESK_REVIEW = {show, hide, open: id => open(id), SECTIONS, MAP, contractName, closedTrackerReview};
+  root.MIA_DESK_REVIEW = {show, hide, open: id => open(id), SECTIONS, MAP, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary};
 })(typeof window !== 'undefined' ? window : null);

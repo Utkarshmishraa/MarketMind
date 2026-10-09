@@ -205,6 +205,34 @@ def test_outcome_first_t1_minutes_and_mae_mfe_from_stored_bars():
     assert compute_outcome(idea, [], bars, 1) is None
 
 
+def test_t558_outcome_records_the_actual_exit_reason_and_the_t1_counterfactual(tmp_path, monkeypatch):
+    idea = {"idea_id": "H", "targets": [6.0, 6.5, 7.2], "status": "CLOSED", "leg_entry": 5.1, "entry": 5.1,
+            "exit_state": {"initial_stop": 4.2}, "kind": "OPTION", "side": "BUY"}
+    events = [{"type": "ACTIVATED", "at": at("10:20").isoformat(), "price": 5.1, "detail": {"stop": 4.2}},
+              {"type": "TARGET_1_HIT", "at": at("10:30").isoformat(), "price": 6.0, "detail": {"final": False}},
+              {"type": "TRAILING_STOP_HIT", "at": at("11:00").isoformat(), "price": 5.1, "detail": {"targets_hit": 1}}]
+    row = compute_outcome(idea, events, [], 1)
+    assert row["first_outcome"] == "T1" and row["closed"] is True
+    assert row["realised_r"] == 0.0 and row["exit_type"] == "TRAILING_STOP_HIT"
+    assert row["exit_reason"] == "trailed at cost after T1" and row["counterfactual_t1_exit_r"] == 1.0
+    gap = compute_outcome(idea, events[:2] + [{**events[2], "price": 4.9}], [], 1)
+    assert gap["realised_r"] == round(-0.2 / 0.9, 3) and "below cost after T1" in gap["exit_reason"]
+    stop = compute_outcome(idea, [events[0], {"type": "STOP_HIT", "at": at("10:40").isoformat(), "price": 4.2,
+                                              "detail": {}}], [], 1)
+    assert stop["realised_r"] == -1.0 and stop["counterfactual_t1_exit_r"] == -1.0 and stop["exit_reason"] == "stop"
+    # the store keeps the new fields (migrated columns)
+    from orchestrator.tests.fake_kite import build_service
+    service, _, _ = build_service(tmp_path, symbols=3, watch=1, monkeypatch=monkeypatch)
+    act = ("ACTIVATED", "10:20", 5.1, dict(LEVELS))
+    closed = make("I", [WATCH, IDEA, act, T1, ("TRAILING_STOP_HIT", "11:00", 5.1, dict(targets_hit=1, return_pct=0.0))],
+                  "CLOSED")
+    service.store.save_ideas([closed])
+    service._record_outcomes([closed], lambda _i: ([], 1))
+    stored = service.store.outcomes()[0]
+    assert stored["realised_r"] == 0.0 and stored["exit_reason"] == "trailed at cost after T1"
+    assert stored["counterfactual_t1_exit_r"] == 1.0 and stored["exit_type"] == "TRAILING_STOP_HIT"
+
+
 def test_outcome_rows_are_recorded_from_the_stored_idea_and_a_closed_row_never_changes(tmp_path, monkeypatch):
     from orchestrator.tests.fake_kite import build_service
     service, _, _ = build_service(tmp_path, symbols=3, watch=1, monkeypatch=monkeypatch)
