@@ -22,6 +22,10 @@ in the same commit, then take the next item here.
 ## Now (in this order) — updated 9 Oct 17:35 IST (about 5 hours). Market closed; Claude ships to main after each full gate.
 Done and pushed by Codex (16:10-16:33): T-556, T-559, T-562, T-569, T-571..T-583. The full release gate on main runs every
 Python suite on them (your environment has no WSL venv; say so in the row as you did).
+**Python tests DO run here** (QA sweep 9 Oct: both venvs exist and have pytest). Use exactly:
+`wsl.exe -d Ubuntu-22.04 -u root -- bash -c "cd /mnt/c/DONOTDELETE/MarketMind/mia && /opt/mia/.venv/bin/python -m pytest -q -p no:cacheprovider <path>"`
+(from a sandboxed Windows account WSL may not be reachable; then say so, but try this first). Re-run your T-556, T-559, T-569,
+T-572..T-575, T-578, T-580 tests this way and note the result in each row.
 Rules unchanged: one ticket per commit, a test that fails on the old code, `git commit -m "..." -- <paths>`, board row IN REVIEW
 + SHA + `python scripts/board_summary.py` in the same commit, push develop only, live app read-only.
 1. **T-584** live feel on the Next.js pages, one page per commit: Market insight v2, then Personal trades v2. Spec:
