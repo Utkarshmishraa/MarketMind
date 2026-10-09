@@ -24,18 +24,18 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 08:11 IST (after `b1231a5`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 08:11 IST (after `27e016b`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 2 | 47 | 3 | 21 |  |
+| Claude | 2 | 48 | 3 | 21 |  |
 | Codex | 1 |  |  | 34 |  |
-| User |  |  |  | 4 |  |
-| **All (112)** | **3** | **47** | **3** | **59** | **0** |
+| User |  |  |  | 3 |  |
+| **All (112)** | **3** | **48** | **3** | **58** | **0** |
 
 **In Progress:** T-416 (Codex), T-509 (Claude), T-511 (Claude)
 
-**In Review:** T-417 (Claude), T-418 (Claude), T-425 (Claude), T-427 (Claude), T-428 (Claude), T-431 (Claude), T-432 (Claude), T-433 (Claude), T-434 (Claude), T-435 (Claude), T-436 (Claude), T-437 (Claude), T-438 (Claude), T-439 (Claude), T-441 (Claude), T-443 (Claude), T-444 (Claude), T-445 (Claude), T-448 (Claude), T-449 (Claude), T-454 (Claude), T-455 (Claude), T-456 (Claude), T-457 (Claude), T-458 (Claude), T-459 (Claude), T-460 (Claude), T-461 (Claude), T-463 (Claude), T-464 (Claude), T-465 (Claude), T-466 (Claude), T-467 (Claude), T-469 (Claude), T-470 (Claude), T-471 (Claude), T-472 (Claude), T-473 (Claude), T-476 (Claude), T-477 (Claude), T-478 (Claude), T-480 (Claude), T-481 (Claude), T-482 (Claude), T-483 (Claude), T-484 (Claude), T-508 (Claude)
+**In Review:** T-417 (Claude), T-418 (Claude), T-425 (Claude), T-427 (Claude), T-428 (Claude), T-431 (Claude), T-432 (Claude), T-433 (Claude), T-434 (Claude), T-435 (Claude), T-436 (Claude), T-437 (Claude), T-438 (Claude), T-439 (Claude), T-441 (Claude), T-443 (Claude), T-444 (Claude), T-445 (Claude), T-448 (Claude), T-449 (Claude), T-454 (Claude), T-455 (Claude), T-456 (Claude), T-457 (Claude), T-458 (Claude), T-459 (Claude), T-460 (Claude), T-461 (Claude), T-463 (Claude), T-464 (Claude), T-465 (Claude), T-466 (Claude), T-467 (Claude), T-469 (Claude), T-470 (Claude), T-471 (Claude), T-472 (Claude), T-473 (Claude), T-476 (Claude), T-477 (Claude), T-478 (Claude), T-480 (Claude), T-481 (Claude), T-482 (Claude), T-483 (Claude), T-484 (Claude), T-508 (Claude), T-228 (Claude)
 
 **Blocked:** T-294 (Claude), T-298 (Claude), T-211 (Claude)
 <!-- status:end -->
@@ -210,7 +210,7 @@ Not tickets: they are not counted in the status block. Already decided and not r
 
 | ID | Task | Owner | Reviewer | Status | Scope / acceptance |
 | T-211 | **Validate the strategy research on enough data** (consolidates the validation part of T-184 selection model, T-185 timing, T-186 exits, T-188 regime gate, T-014 news features): run walk-forward + the once-only holdout when >= 20 labelled sessions exist (nightly batch + T-190 backtest history + daily recorder); promotion only through T-187 with user approval | Claude | User | BLOCKED (waiting for >= 20 labelled sessions; data accrues nightly) | Promotion report per feature: PROMOTE_CANDIDATE / REJECT with numbers |
-| T-228 | After T-215 the non-root operator (not in group `mia`) cannot read runtime DBs/logs directly; replays as the operator need `sudo -u mia`. Decide: add the operator to group `mia` in the installer (setgid 2750 dirs) or keep sudo -u mia | User | Claude | TODO (decision D-11) | Decision recorded; installer follows it |
+| T-228 | After T-215 the non-root operator (not in group `mia`) cannot read runtime DBs/logs directly; replays as the operator need `sudo -u mia`. Decide: add the operator to group `mia` in the installer (setgid 2750 dirs) or keep sudo -u mia | Claude | Claude | IN REVIEW (9 Oct, D-11 decided by the user; b1231a5: operator-group.sh adds the operator to group mia, runtime dirs 2750 setgid, and /etc/mia/athena.env, orchestrator.env, /etc/aiad/aiad.env become 600 root:root (they were 640 root:mia and hold the AIAD client token); takes effect at the next update + a new WSL login; test-runtime-perms 48/48) | Decision recorded; installer follows it |
 |---|---|---|---|---|---|
 
 ## P1 — This week (stabilise and finish the MIA/AIAD split)
