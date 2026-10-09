@@ -13,6 +13,7 @@ import json
 import os
 import re
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -87,19 +88,43 @@ def _recorder_check(now_ist: datetime, recorder_age: float | None) -> dict:
     return _check("Session recorder", recorder_age < 600, f"Last write {int(recorder_age)} s ago")
 
 
-@router.get("/session/today")
-def session_today() -> dict:
-    """Everything the operator must confirm before and during the session, measured now."""
+CACHE_SECONDS = 15.0
+_cache: dict = {"at": None, "inputs": None}
+_cache_lock = threading.Lock()
+
+
+def _session_inputs() -> dict:
+    """T-451 (02 FT-51, 03 V14): the five slow reads (Kite status, Orchestrator status / inbox / health, AIAD) run
+    concurrently, so the page waits for the slowest one rather than their sum, and the result is reused for
+    CACHE_SECONDS. Confirmations, notes and the recorder file are cheap and stay read on every call."""
+    from concurrent.futures import ThreadPoolExecutor
+
     from src.controllers import news_controller
     from src.services import ai_gateway
 
+    with _cache_lock:
+        at = _cache["at"]
+        if at is not None and time.monotonic() - at < CACHE_SECONDS and _cache["inputs"] is not None:
+            return _cache["inputs"]
+        jobs = {"kite": news_controller.kite_auth_service.get_status,
+                "status": lambda: _orchestrator("/api/orchestrator/status") or {},
+                "inbox": lambda: _orchestrator("/api/orchestrator/inbox") or {},
+                "health": lambda: _orchestrator("/health") or {},
+                "aiad": ai_gateway.status}
+        with ThreadPoolExecutor(max_workers=len(jobs), thread_name_prefix="session-today") as pool:
+            futures = {name: pool.submit(fn) for name, fn in jobs.items()}
+            inputs = {name: future.result() for name, future in futures.items()}
+        _cache.update(at=time.monotonic(), inputs=inputs)
+        return inputs
+
+
+@router.get("/session/today")
+def session_today() -> dict:
+    """Everything the operator must confirm before and during the session, measured within the last 15 s."""
     day = _today()
     folder = _day_dir(day)
-    kite = news_controller.kite_auth_service.get_status()
-    status = _orchestrator("/api/orchestrator/status") or {}
-    inbox = _orchestrator("/api/orchestrator/inbox") or {}
-    health = _orchestrator("/health") or {}
-    aiad = ai_gateway.status()
+    inputs = _session_inputs()
+    kite, status, inbox, health, aiad = (inputs[k] for k in ("kite", "status", "inbox", "health", "aiad"))
     recorder = MIA_ROOT / "replay_lab" / "data" / "live_sessions" / day / "session_log.jsonl"
     recorder_age = (datetime.now(timezone.utc).timestamp() - recorder.stat().st_mtime) if recorder.exists() else None
     mode = str(status.get("mode") or status.get("trading_mode") or "").upper() or None
