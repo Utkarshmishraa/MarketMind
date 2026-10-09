@@ -493,6 +493,16 @@ check NO-GO. Refuses in market hours. Report: `/var/log/marketmind/drills/drill-
 a **browser smoke**: Orchestrator and Tracker from the archived commit on spare ports, temp databases, SIMULATED
 fixtures, no Kite (`tests/e2e/`). No Chromium means the gate FAILS; `GATE_ALLOW_NO_BROWSER=1` skips it knowingly.
 
+**Parallel release gate (T-642).** `scripts/release-gate-parallel.sh [commit]` runs the same suites as
+`scripts/release-gate.sh` on bounded workers (`GATE_JOBS`, default 4; a next build, the client e2e and the mutation floor
+count 2) and prints the same `[PASS]/[FAIL]/[SKIP]` lines, the same final line and exit codes, plus wall time per suite.
+Python suites run on one export of the commit, the web clients on a second one; test files that assert on wall-clock time
+(its `TIMING` list) run afterwards one pytest process per file with nothing else running. Measured 9-10 Oct on this
+laptop: about 7 min against 15 min serial, same verdicts. `GATE_KEEP=1` keeps the per-suite logs. Swap it in only when
+`pgrep -af release-gate` is empty (bash reads a running script from disk): `cp scripts/release-gate-parallel.sh
+scripts/.release-gate.new && mv scripts/.release-gate.new scripts/release-gate.sh` (same-directory rename, never an
+in-place edit), LF line endings.
+
 **Runtime state inside the checkout (ADR-5): design only, nothing moved.** Databases, tokens and data still live under
 `/opt/marketmind`, so a re-clone is not yet a safe repair. Target: `/var/lib/mia/{orchestrator,tracker,athena,replay,
 batch,ops}` and `/var/lib/mia/secrets/kite.env` (600, service user), set through the existing environment variables
