@@ -46,7 +46,7 @@ test('T-400 step 4: design 9.1 lines from item.sizing, risk_day, stop_check, tim
   const step = M.caseSteps(row, s, {now: NOW})[3];
   const v = k => (step.lines.find(l => l.k === k) || {}).v;
   assert.match(v('1R'), /^₹6,000 = your setting 2 % of Kite start-of-day cash ₹3,00,000 \(09:02\)$/);
-  assert.match(v('Daily budget'), /^₹18,000 \(3 R\) · used ₹3,135\.15 \(realised net −₹1,411 \+ open risk ₹1,724\.28\) · left ₹14,864\.85$/);
+  assert.match(v('Daily budget'), /^₹18,000 \(3 R\) · used ₹3,135\.15 \(today's realised result \+ open risk at the stops ₹1,724\.28\) · left ₹14,864\.85$/);
   assert.equal(v('1 lot'), 'risk to stop ₹1,300 + charges ₹62.7 + slippage ₹70.2 = ₹1,432.9 (0.24 R)');
   assert.equal(v('Lots that fit'), 'Lots that fit: 1 (by risk 7 · by cash 43 · by capital 1). Binding: capital.');
   assert.match(v('Worst case'), /₹6,512\.4 per lot \(1\.09 R\) if the premium goes to zero/);
@@ -74,7 +74,7 @@ test('T-400 step 4: design 9.1 lines from item.sizing, risk_day, stop_check, tim
 
 test('T-400 strip and open trade: realised net · open risk · daily budget used from /risk-day; risk from the entry (review M1)', () => {
   const f = M.riskDayFacts(riskDay);
-  assert.equal(f.strip, 'Net −₹1,411 · risk 0.29 R · budget used 17.4 %');
+  assert.equal(f.strip, 'Day budget used 17.4 % · open risk 0.29 R');   // T-612.7 (Q3): no P&L figure on the desk strip
   assert.equal(f.ok, true);
   const missing = M.riskDayFacts({daily_budget: 18000, unavailable: {used: 'no stop set on SIM NIFTY 25000 PE'}});
   assert.equal(missing.strip, 'Daily budget used UNAVAILABLE: no stop set on SIM NIFTY 25000 PE');   // the position is named, no number
@@ -104,7 +104,7 @@ test('cap line: today\'s new ideas past the daily cap fold at the bottom of To a
   assert.deepEqual(lane(open).rows.map(r => [r.key, Boolean(r.capped)]), [['q:B', false], ['q:C', false], ['q:A', true]]);
   assert.equal(M.buildDesk(s, {now: NOW, alertCap: null}).lanes.find(l => l.id === 'approve').capped, 0);
   assert.equal(M.buildDesk({...s, testQueue: s.monitor.queue}, {now: NOW, test: true, alertCap: 1}).lanes.find(l => l.id === 'approve').capped, 0);
-  assert.equal(M.buildDesk(s, {now: NOW, alertCap: 1}).lanes.find(l => l.id === 'mine').rows.length, 1);   // own trades untouched
+  assert.equal(M.buildDesk(s, {now: NOW, alertCap: 1}).lanes.find(l => l.id === 'active').rows.length, 1);   // own trades untouched
 });
 
 test('flood mode: ACTION alerts grouped by type all day; CRITICAL never grouped; alerts on no row are listed', () => {
@@ -130,7 +130,9 @@ test('after the close: rules kept / broken from fills and rules; missing inputs 
   const s = src({monitor: monitor({active: [], closed_today: {items: [closed]}, alerts: [{event_id: 'x', event_type: 'STOP_HIT', tier: 'critical', tradingsymbol: 'NIFTY26O1325100CE', event_at: iso(103)}]}), seen, ideas,
     outcomes: {items: [{idea_id: 'i-1', mae_r: -1.4, mfe_r: 0.3}]}});
   const desk = M.buildDesk(s, {now: NOW});
-  const row = desk.rows.find(r => r.kind === 'closed');   // T-541: closed trades live in My trades (folded), not Done
+  assert.equal(desk.rows.some(r => r.kind === 'closed'), false, 'T-612 (Q4): no closed trade on the desk');
+  assert.ok(desk.critical.some(c => c.closed && c.group.latest.event_id === 'x'), 'T-612.3: the stop alert of the closed leg still counts as CRITICAL until acknowledged');
+  const row = desk.closedRows.find(r => r.kind === 'closed');   // kept for Review › Your closed trades
   assert.equal(row.chip.text, 'RULES BROKEN');
   const rv = M.closedReview(row, s, {now: NOW});
   assert.deepEqual(rv.broken, ['chase limit', 'stop']);

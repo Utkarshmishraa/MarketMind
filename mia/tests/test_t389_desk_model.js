@@ -41,13 +41,14 @@ const laneKeys = desk => Object.fromEntries(desk.lanes.map(l => [l.id, l.rows.ma
 
 test('lane membership: one row per subject in five fixed lanes', () => {
   const desk = M.buildDesk(src(), {now: NOW});
-  assert.deepEqual(desk.lanes.map(l => l.id), ['mine', 'waiting', 'approve', 'watching', 'done']);
+  assert.deepEqual(desk.lanes.map(l => l.id), ['active', 'waiting', 'approve', 'watching', 'ended']);   // T-612
   const k = laneKeys(desk);
-  assert.deepEqual(k.mine, ['pos:25200', 'pos:25100', 'grp:closed']);   // newest entry first; T-541: closed trades folded under one row
+  assert.deepEqual(k.active, ['pos:25200', 'pos:25100']);   // newest entry first; T-612 (Q4): no closed fold, no closed row on the desk
   assert.deepEqual(k.waiting, ['wait:w1']);
   assert.deepEqual(k.approve, ['q:A', 'q:C', 'q:H', 'q:B']);          // by idea time, newest first; BLOCKED / HELD are rows too
   assert.deepEqual(k.watching, ['plan:today', 'watch:W1', 'pick:1', 'pick:2', 'obs:o1']);   // fixed sub-group order, picks by slot
-  assert.deepEqual(k.done, []);                                       // T-541: closed trades moved to My trades (folded while a trade is open)
+  assert.deepEqual(k.ended, []);                                      // nothing decided in this fixture
+  assert.deepEqual(desk.closedRows.map(r => r.key), ['closed:x1|' + iso(7)], 'the closed leg is kept for Review only');
   assert.equal(new Set(desk.rows.map(r => r.key)).size, desk.rows.length, 'one row per subject');
   // alerts are on their rows, not a separate list
   assert.equal(desk.byKey.get('pos:25100').chip.text, 'STOP REACHED');
@@ -301,8 +302,8 @@ test('8 Oct (live, PETRONET CONVERTED): a lifecycle update says what changed, in
       detail: {reason: 'FLASH_STOP_BREACHED', flash_stop: 288.8, flash_leg_return_pct: -3.15, new_stop: 278.25, new_target: 302.75, ema50: 286.11, trend_level: 278.25}}};
   const s = src({history: [item]});
   const d = M.buildDesk(s, {now: NOW});
-  const row = d.byKey.get('hist:fb0669b05b9c9be2');
-  assert.ok(row, 'the update is a Done-today row');
+  const row = d.byKey.get('end:idea-petronet');
+  assert.ok(row, 'the update is an Ended-today row (T-612.4: keyed by its idea)');
   const steps = M.caseSteps(row, s, {now: NOW});
   assert.deepEqual(steps.map(x => x.n), [1, 2, 3, 4, 5, 6, 7]);
   const st2 = steps[1], text = st2.lines.map(l => `${l.k}: ${l.v}`).join('\n');
@@ -320,7 +321,7 @@ test('8 Oct (live, PETRONET CONVERTED): a lifecycle update says what changed, in
   assert.equal(M.decisionNote({status: 'REJECTED', decision_note: 'too late'}), 'rejected: too late');
   // with the idea resolvable, step 2 offers the link to it
   const s2 = src({history: [item], ideas: [{idea_id: 'idea-petronet', symbol: 'PETRONET', horizon: 'FLASH', entry: 298.2, stop: 288.8}]});
-  const row2 = M.buildDesk(s2, {now: NOW}).byKey.get('hist:fb0669b05b9c9be2');
+  const row2 = M.buildDesk(s2, {now: NOW}).byKey.get('end:idea-petronet');
   assert.deepEqual(M.caseSteps(row2, s2, {now: NOW})[1].actions.map(a => [a.id, a.ideaId]), [['open-idea', 'idea-petronet']]);
   assert.match(fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8'), /act\.id === 'open-idea'/);
 });

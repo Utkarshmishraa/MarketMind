@@ -36,13 +36,13 @@
     ['Stale-price banner', 'desk', 'banner slot, amber; step 6 "as of"'],
     ['Trade monitor heading, segment F&O / Stocks', 'desk', 'list header segment F&O | Stocks | All'],
     ['Live / Test data toggle', 'desk', 'strip Live | TEST data'],
-    ['Active trades table (name, side, qty, LTP, P&L, stop, T1, verdict, last alert)', 'desk', 'lane My trades + case file step 6'],
-    ['Closed today', 'desk', 'lane Done today; step 7 and Review › Your closed trades'],
+    ['Active trades table (name, side, qty, LTP, P&L, stop, T1, verdict, last alert)', 'desk', 'lane Active (open positions; no P&L on the desk, T-612) + case file box 6'],
+    ['Closed today', 'desk', 'Review › Your closed trades (closed trades left the desk, T-612)'],
     ['Approved, waiting (I took this / Skip)', 'desk', 'lane Approved · waiting; step 6'],
     ['Approval queue rows, chips, Blocked, Held, show more', 'desk', 'lane To approve (chips; "+N more (older)")'],
     ['Approval card (quote, sizing, gate, backtest, Insight, reasons, invalidation, notification text, override)', 'desk', 'case header and steps 2-5; side card market context'],
     ['TEST backlog in the queue', 'desk', 'TEST data mode (hatched rows, never approvable)'],
-    ['Queue history (decided today)', 'desk', 'lane Done today'],
+    ['Queue history (decided today)', 'desk', 'lane Ended today (time order, label, time and reason; T-612.4)'],
     ['Early-exit warning text', 'desk', 'steps 1 and 6'],
     ['Alerts feed rows, info summary, Ack, snooze menu', 'desk', 'row marks, "this row\'s events", Info filter; Acknowledge / Snooze in step 1; a, s keys'],
     ['Acknowledge all', 'desk', 'Shift+A (ACTION only; CRITICAL one by one)'],
@@ -540,7 +540,7 @@
       } else det.append(kvList(rv.lines), el('p', 'dv-note', rv.note));
       const tools = el('div', 'dv-rtools');
       if (sym) { const cp = btn('Copy tradingsymbol', 'dv-btn-small', () => a.copyText(sym, label => { cp.textContent = label; setTimeout(() => { cp.textContent = 'Copy tradingsymbol'; }, 1500); }), `Copies ${sym} (the Kite tradingsymbol)`); tools.appendChild(cp); }
-      if (selectKey) tools.appendChild(btn('Open on the desk', 'dv-btn-small', () => a.select(selectKey), 'Select this trade in Done today (its case file has the same review in step 7)'));
+      if (selectKey && a.model()?.byKey?.has(selectKey)) tools.appendChild(btn('Open on the desk', 'dv-btn-small', () => a.select(selectKey), 'Select this row on the desk'));   // T-612: a closed trade is no longer a desk row
       det.appendChild(tools);
       det.addEventListener('toggle', () => { if (det.open) opened.add(key); else opened.delete(key); });
       return det;

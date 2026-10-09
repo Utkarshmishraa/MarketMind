@@ -1,4 +1,4 @@
-// T-606 (user 9 Oct ~18:35): "closed trades and today's plan should also move to right, and the list place remains
+// T-606 (user 9 Oct ~18:35), superseded in part by T-612 (user 9 Oct ~20:05, Q1-Q8): "closed trades and today's plan should also move to right, and the list place remains
 // dedicated to Approval and Pending ideas". SIMULATED fixtures only: never market, account or approval evidence.
 // Pure model tests (no DOM) plus source checks of desk-v2.js / desk-v2.css; the browser layout is in tests/e2e/desk-v2-ui.cjs.
 const assert = require('node:assert/strict');
@@ -26,17 +26,18 @@ const desk = () => M.buildDesk({session: {mode: 'LIVE', calendar_verified: true,
   plan: {as_of: iso(120), status: 'READY', plan: {}},
   observed: {signals: [{signal_id: 'o1', symbol: 'NIFTY', side: 'CE', state: 'RUNNING', triggered_at: iso(40)}]}}, {now: NOW});
 
-test("columns: LEFT holds only To approve and Approved · waiting; RIGHT holds My trades and Watching (Today's plan); Done today under the cards", () => {
-  assert.deepEqual([...M.COLUMNS.left], ['approve', 'waiting']);
-  assert.deepEqual([...M.COLUMNS.right], ['mine', 'watching']);
-  assert.deepEqual([...M.COLUMNS.rightEnd], ['done']);
-  assert.deepEqual([...M.FOLDABLE_LANES], ['mine', 'watching', 'done'], 'every right-column section folds; the left lanes never do');
+test("T-612 columns (supersede T-606): LEFT = the idea lifecycle (To approve, Approved · waiting, Active, Ended today); RIGHT = Watching", () => {
+  assert.deepEqual([...M.COLUMNS.left], ['approve', 'waiting', 'active', 'ended']);
+  assert.deepEqual([...M.COLUMNS.right], ['watching']);
+  assert.deepEqual([...M.COLUMNS.rightEnd], []);
+  assert.deepEqual([...M.FOLDABLE_LANES], ['watching', 'ended'], 'Watching and Ended today fold');
+  assert.deepEqual([...M.FOLDED_BY_DEFAULT], ['ended'], 'Ended today starts folded (expert 2.2)');
   const all = [...M.COLUMNS.left, ...M.COLUMNS.right, ...M.COLUMNS.rightEnd].sort();
   assert.deepEqual(all, M.LANES.map(l => l.id).sort(), 'every lane has exactly one place');
 });
 
-test('laneOrder: three columns -> left lanes then the right column; stacked / phone -> LANES order (unchanged)', () => {
-  assert.deepEqual(M.laneOrder(true), ['approve', 'waiting', 'mine', 'watching', 'done']);
+test('laneOrder: three columns -> left lanes then the right column; stacked / phone -> LANES order', () => {
+  assert.deepEqual(M.laneOrder(true), ['approve', 'waiting', 'active', 'ended', 'watching']);
   assert.deepEqual(M.laneOrder(false), M.LANES.map(l => l.id));
 });
 
@@ -45,34 +46,29 @@ test('parseTabPrefs keeps the right column scroll per tab (My trades moved there
   assert.equal(p.per.equity.rscroll, 240); assert.equal(p.per.optbuy.rscroll, 0); assert.equal(p.per.all.rscroll, 0);
 });
 
-test('j / k follow the display order: left lane rows first, then the right-column rows; never the fold row; never wraps', () => {
+test('j / k follow the display order: the left lifecycle lanes, then the right column; never wraps', () => {
   const d = desk();
   const order = M.laneOrder(true);
-  const flat = M.lanesInOrder(d, order).flatMap(l => l.rows).filter(r => r.kind !== 'closedGroup').map(r => r.key);
-  assert.ok(flat.indexOf('q:25000') < flat.indexOf('wait:w1') && flat.indexOf('wait:w1') < flat.indexOf('pos:25100'), `left before right ${flat}`);
-  assert.ok(flat.indexOf('pos:25150') < flat.indexOf('plan:today'), `My trades before Today's plan ${flat}`);
-  assert.ok(!flat.includes('grp:closed'));
-  const walk = [flat[0]];   // walk the whole desk with j: every row once, in that order
+  const flat = M.lanesInOrder(d, order).flatMap(l => l.rows).map(r => r.key);
+  assert.ok(flat.indexOf('q:25000') < flat.indexOf('wait:w1') && flat.indexOf('wait:w1') < flat.indexOf('pos:25100'), `approve, then waiting, then Active ${flat}`);
+  assert.ok(flat.indexOf('pos:25150') < flat.indexOf('plan:today'), `Active before Today's plan ${flat}`);
+  assert.ok(!flat.some(k => /^closed:|^grp:/.test(k)), 'no closed row, no fold row');
+  const walk = [flat[0]];
   for (let i = 1; i < flat.length + 2; i += 1) walk.push(M.neighbour(d, walk[walk.length - 1], 1, order));
   assert.deepEqual(walk.slice(0, flat.length), flat);
   assert.equal(walk[walk.length - 1], flat[flat.length - 1], 'never wraps at the end');
   assert.equal(M.neighbour(d, flat[0], -1, order), flat[0], 'never wraps at the start');
-  const lastLeft = M.lanesInOrder(d, M.COLUMNS.left).flatMap(l => l.rows).pop().key;
-  assert.equal(M.neighbour(d, lastLeft, 1, order), 'pos:25100', 'the last left row steps into My trades');
-  assert.equal(M.neighbour(d, 'pos:25150', 1), 'wait:w1', 'without an order the old LANES order stands (stacked layout, phone, older callers)');
 });
 
-test('source: desk-v2.js places the lanes by column, folds the right sections with a remembered state, and keys use the display order', () => {
-  assert.match(v2, /rightCol\.append\(topBox, rail, rightLanes, watchPanel, rightEnd\)/, 'right column top to bottom: context + banners, alert lines, lanes, watchlist, Done today');
+test('source: desk-v2.js places the lanes by column, folds with a remembered state (Ended today folded by default), keys use the display order', () => {
+  assert.match(v2, /rightCol\.append\(topBox, rail, rightLanes, watchPanel, rightEnd\)/, 'right column top to bottom: context + banners, alert lines, Watching, watchlist cards last');
   assert.match(v2, /\[\[list, M\.COLUMNS\.left\], \[rightLanes, M\.COLUMNS\.right\], \[rightEnd, M\.COLUMNS\.rightEnd\]\]/);
   assert.match(v2, /try \{ localStorage\.setItem\(FOLD_PREF, JSON\.stringify\(ui\.folds\)\); \} catch/);
-  assert.match(v2, /try \{ const v = JSON\.parse\(localStorage\.getItem\(FOLD_PREF\)/, 'the read is wrapped too');
+  assert.match(v2, /M\.FOLDED_BY_DEFAULT\.includes\(id\)/);
   assert.match(v2, /M\.neighbour\(deskModel, ui\.selected, 1, navOrder\(\)\)/);
-  assert.match(v2, /M\.neighbour\(deskModel, ui\.selected, -1, navOrder\(\)\)/);
   assert.match(v2, /M\.lanesInOrder\(deskModel, navOrder\(\)\)\[Number\(k\) - 1\]/);
-  assert.match(css, /#desk-v2\.dv-3col > \.dv-right > \.dv-rlanes:not\(\.dv-rend\) \{ order: 2; \}/);
   assert.match(css, /#desk-v2\.dv-3col > \.dv-right > \.dw-panel \{ order: 3;/);
-  assert.match(css, /#desk-v2\.dv-3col > \.dv-right > \.dv-rend \{ order: 4; \}/);
+  assert.match(css, /#desk-v2\.dv-3col > \.dv-right > \.dv-rlanes:not\(\.dv-rend\) \{ order: 2; \}/);
   assert.match(css, /#desk-v2\.dv-3col \.dv-lane\[data-folded="1"\] > :not\(\.dv-lanehead\) \{ display: none; \}/);
 });
 

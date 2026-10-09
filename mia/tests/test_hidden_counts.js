@@ -24,11 +24,11 @@ test('approve lane counts the rows the F&O / Stocks chip hides', () => {
   assert.equal(all.segHidden, 0);
 });
 
-test('Done lane flags the 200-row history limit', () => {
+test('Ended today (T-612.4, was Done today) flags the 200-row history limit', () => {
   const history = Array.from({length: 200}, (_, i) => ({event_id: `h${i}`, status: 'REJECTED', event_at: new Date(NOW - i * 1000).toISOString()}));
-  const done = M.buildDesk(src({history}), {now: NOW}).lanes.find(l => l.id === 'done');
+  const done = M.buildDesk(src({history}), {now: NOW}).lanes.find(l => l.id === 'ended');
   assert.equal(done.historyCapped, true);
-  assert.equal(M.buildDesk(src(), {now: NOW}).lanes.find(l => l.id === 'done').historyCapped, false);
+  assert.equal(M.buildDesk(src(), {now: NOW}).lanes.find(l => l.id === 'ended').historyCapped, false);
 });
 
 test('desk-v2.js shows both notes in the lane head count', () => {

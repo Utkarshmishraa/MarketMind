@@ -212,7 +212,9 @@
     });
   }
   /** An open position of yours (the desk row's /monitor record). leg = the risk-day leg (charges included) when present. */
-  function plainPosition(r, {oneR, leg, stale, asOf, marketClosed} = {}) {
+  // T-612.7 (user Q3, 9 Oct): noPnl = the desk's version: no open P&L figure (sentence, card, the ladder's Now rung); Personal
+  // trades keeps them. Risk at the stop stays (an input to the decision).
+  function plainPosition(r, {oneR, leg, stale, asOf, marketClosed, noPnl} = {}) {
     const o = r || {};
     const sell = String(o.side || '').toUpperCase() === 'SELL';
     const stop = num(o.current_stop) ? o.current_stop : num(o.stop) ? o.stop : null;
@@ -227,7 +229,7 @@
     const pnlKnown = num(o.pnl);
     const size = lotWords(o.quantity, o.lot_size, o.lots);
     const nowWords = !num(o.ltp) ? `The price now is ${UNK}.`
-      : `${stale ? `The last price was ${rs(o.ltp)} (STALE${asOf ? ` as of ${asOf}` : ''})` : marketClosed ? `The last price at the close was ${rs(o.ltp)}` : `It is now ${rs(o.ltp)}`} — open ${pnlWords(o.pnl, 'before charges')}${num(tradeR) ? ` (${signR(tradeR)} trade R)` : ''}.`;
+      : `${stale ? `The last price was ${rs(o.ltp)} (STALE${asOf ? ` as of ${asOf}` : ''})` : marketClosed ? `The last price at the close was ${rs(o.ltp)}` : `It is now ${rs(o.ltp)}`}${noPnl ? '' : ` — open ${pnlWords(o.pnl, 'before charges')}`}${num(tradeR) ? ` (${signR(tradeR)} trade R)` : ''}.`;
     const sentence = `You ${sell ? 'sold' : 'bought'} ${size ? `${size} ` : ''}at ${rs(o.avg_price)} (average). ${nowWords}`;
     const move = sell ? 'rises' : 'falls';
     let risk;
@@ -246,7 +248,7 @@
       keyCard('Now ₹', num(o.ltp) ? price(o.ltp) : UNK, stale ? `STALE${asOf ? ` · ${asOf}` : ''}` : marketClosed ? 'last price at the close' : 'Kite price', stale ? 'stale' : ''),
       keyCard('Stop ₹', num(stop) ? price(stop) : UNK, num(stop) ? (o.stop_trailed && num(o.initial_stop) ? `trailed · at entry ${price(o.initial_stop)}` : 'current stop') : 'no stop set', num(stop) ? '' : 'act'),
       keyCard('Target ₹', t.length ? price(t[0]) : '—', t.length ? `T1${t[1] != null ? ` · T2 ${price(t[1])}` : ''}` : 'no target'),
-      keyCard('P&L now', num(o.pnl) ? signedMoney(o.pnl) : UNK, 'before charges', stale ? 'stale' : toneOf(o.pnl)),
+      ...(noPnl ? [] : [keyCard('P&L now', num(o.pnl) ? signedMoney(o.pnl) : UNK, 'before charges', stale ? 'stale' : toneOf(o.pnl))]),
       keyCard('Trade R now', num(tradeR) ? signR(tradeR) : UNK, num(tradeR) ? 'from the stop at entry' : 'Tracker: no stop at entry', num(tradeR) ? '' : 'act'),
     ];
     const pts = [
@@ -256,7 +258,9 @@
       {key: 'stop', label: 'Stop', price: stop, kind: 'stop', note: o.stop_trailed ? 'trailed' : 'current'},
       ...(num(stop0) && stop0 !== stop ? [{key: 'stop0', label: 'Stop at entry', price: stop0, kind: 'stop', note: '−1 trade R here'}] : []),
     ];
-    return {sentence, risk, cards, ladder: priceLadder(pts, {entry: o.avg_price, qty: pnlKnown ? o.quantity : null, side: sell ? 'SELL' : 'BUY'})};
+    const ladder = priceLadder(pts, {entry: o.avg_price, qty: pnlKnown ? o.quantity : null, side: sell ? 'SELL' : 'BUY'});
+    if (noPnl && ladder) ladder.forEach(r => { if (r.kind === 'now') { r.rupees = ''; r.tone = ''; } });
+    return {sentence, risk, cards, ladder};
   }
   /** An idea's levels (entry trigger, stop, targets) for a beginner; per-lot rupees when the lot size is known. */
   function plainIdea({entry, stop, targets, lot, side, option} = {}) {

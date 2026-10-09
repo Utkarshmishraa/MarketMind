@@ -48,6 +48,10 @@ test('stripFacts carries the facts from GET /monitor closed_today.day; desk v2 r
   const sf = M.stripFacts({monitor: {closed_today: {day: DAY}, active: []}, budget: {one_r: 2000}}, Date.now());
   assert.equal(sf.discipline.entries.reached, true);
   const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
-  assert.match(v2, /pMode, pDay, pRisk, pDisc, pLoad/);
-  assert.match(v2, /setText\(pDisc, `\$\{disc\.giveBack\.text\} · \$\{disc\.entries\.text\}`\)/);
+  // T-612.7 (user Q3, 9 Oct ~20:05: no P&L or trade bookkeeping on the desk): no P&L pill; the discipline pill keeps the
+  // advisory entries count (a decision input) and drops the give-back from the peak (a P&L figure)
+  assert.match(v2, /pMode, pRisk, pDisc, pLoad/);
+  assert.doesNotMatch(v2, /pDay/);
+  assert.match(v2, /setText\(pDisc, disc\.entries\.text\)/);
+  assert.doesNotMatch(v2, /giveBack/);
 });

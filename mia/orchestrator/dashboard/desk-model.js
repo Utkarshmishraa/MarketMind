@@ -14,7 +14,7 @@
   const SETTINGS = Object.freeze({
     ROW_HEIGHT_PX: 64,                 // fixed three-line rows: name, sub, levels (T-531 D6; layout shift 0)
     VIRTUALISE_ABOVE: 60,              // a lane above this many rows renders a window only (spec section 12)
-    DONE_COLLAPSED_AFTER: 3,           // Done today shows 3 rows until expanded
+    DONE_COLLAPSED_AFTER: 3,           // (unused since T-612: Ended today is a fold)
     LAST_WINDOW_MINUTES: 30,           // "last 30 min" phase, counted back from the session close the schedule API gives
     CHART_OVERLAY: Object.freeze({width: 1100, height: 560}),   // user 7 Oct: charts are an overlay only, opened on demand
     CRITICAL_FROM_SERVER_ONLY: true,   // Q3: the CRITICAL set stays exactly as alerts.yaml stamps it (no new trading rule)
@@ -22,12 +22,17 @@
     WATCHING_HOLDS_STOCKS_AND_OBSERVED: true,   // Q5: stock paper ideas and observed signals stay in Watching
     PHONE_MAX_WIDTH: 700,              // read-only phone layout at or below this width
   });
+  // T-612 (user 9 Oct ~20:05, Q1-Q4, Q7, Q8; expert review docs/reviews/2026-10/postsession-2026-10-09/T-612-desk-ia.md): the
+  // desk shows ideas and alerts at every stage, no P&L bookkeeping. Active = your OPEN positions (idea-linked ones are that
+  // idea's Active stage; personal ones are tracked live with their alerts); a closed trade leaves the desk (Personal
+  // trades). Ended today = the ideas that fired today and ended (lapsed, rejected, skipped, expired, stopped, target,
+  // paper results), in the time order they first fired (D-05 / T-592). Stacked / phone order mirrors the old one.
   const LANES = Object.freeze([
-    {id: 'mine', title: 'My trades · open', empty: 'No open trades.'},
+    {id: 'active', title: 'Active · your open positions', empty: 'No open positions.'},
     {id: 'waiting', title: 'Approved · waiting for entry', empty: 'No approved idea is waiting for your entry.'},
     {id: 'approve', title: 'To approve · one row per idea', empty: 'Nothing to approve.'},
     {id: 'watching', title: 'Watching · plan, picks, observed', empty: 'Nothing on watch.'},
-    {id: 'done', title: 'Done today', empty: 'Nothing closed or decided today.'},
+    {id: 'ended', title: 'Ended today', empty: 'No idea has ended today.'},
   ]);
   // T-606 (user 9 Oct ~18:35: "closed trades and today's plan should also move to right, and the list place remains
   // dedicated to Approval and Pending ideas"): which lanes sit in which column of the wide (three-column) desk. LEFT holds
@@ -35,12 +40,25 @@
   // observed) under the alerts and above the watchlist cards; Done today (not named by the user, up to 200 rows) sits
   // UNDER the watchlist cards (rightEnd), so it never pushes the cards down. Below 1200 px and on the phone the lanes stay
   // in LANES order.
-  const COLUMNS = Object.freeze({left: Object.freeze(['approve', 'waiting']), right: Object.freeze(['mine', 'watching']), rightEnd: Object.freeze(['done'])});
-  const FOLDABLE_LANES = Object.freeze([...COLUMNS.right, ...COLUMNS.rightEnd]);
+  // T-612: LEFT = the idea lifecycle in order (To approve, Approved · waiting, Active, Ended today); RIGHT = the watch
+  // stage (Today's plan, picks, observed) under the alerts and the watchlist cards (Q7). Ended today folds (collapsed by
+  // default); Watching folds as before.
+  const COLUMNS = Object.freeze({left: Object.freeze(['approve', 'waiting', 'active', 'ended']), right: Object.freeze(['watching']), rightEnd: Object.freeze([])});
+  const FOLDABLE_LANES = Object.freeze(['watching', 'ended']);
+  const FOLDED_BY_DEFAULT = Object.freeze(['ended']);
   // The display order of the lanes, which is also the j / k order and the "g then 1-5" numbering: on the three-column desk
   // the left lanes first (To approve, then Approved · waiting), then the right column top to bottom (My trades, Watching,
   // Done today; the watchlist cards between them are cards, not rows); otherwise LANES order (stacked column and phone).
   const laneOrder = threeCol => (threeCol ? [...COLUMNS.left, ...COLUMNS.right, ...COLUMNS.rightEnd] : LANES.map(l => l.id));
+  // T-612.1 / T-612.2: the eight desk stages (expert table 2.1) folded into the six the desk shows; column = where it lives
+  const STAGES = Object.freeze([
+    Object.freeze({id: 'watch', label: 'Watch', order: 1, column: 'right'}),
+    Object.freeze({id: 'trigger', label: 'Trigger', order: 2, column: 'right'}),
+    Object.freeze({id: 'approve', label: 'Decide', order: 3, column: 'left', lane: 'approve'}),   // never 'Approve': a count button must not read as an action
+    Object.freeze({id: 'waiting', label: 'Waiting', order: 4, column: 'left', lane: 'waiting'}),
+    Object.freeze({id: 'active', label: 'Active', order: 5, column: 'left', lane: 'active'}),
+    Object.freeze({id: 'ended', label: 'Ended', order: 6, column: 'left', lane: 'ended'}),
+  ]);
   const TIER_RANK = {critical: 4, action: 3, decide: 2, info: 1};
   const FILTERS = Object.freeze(['all', 'critical', 'action', 'decide', 'info']);
 
@@ -146,11 +164,11 @@
     const usedKnown = num(rd.used);
     const budgetText = num(rd.daily_budget) ? `${money(rd.daily_budget)}${num(rd.daily_limit_r) ? ` (${rd.daily_limit_r} R)` : ''}` : `UNAVAILABLE (${un.daily_budget || 'unknown'})`;
     const text = usedKnown
-      ? `${budgetText} · used ${money(rd.used)} (realised net ${signedMoney(rd.realised_net)} + open risk ${money(rd.open_risk)})${num(rd.remaining) ? ` · left ${money(rd.remaining)}` : ''}`
+      ? `${budgetText} · used ${money(rd.used)} (today's realised result + open risk at the stops ${money(rd.open_risk)})${num(rd.remaining) ? ` · left ${money(rd.remaining)}` : ''}`
       : `${budgetText} · used UNAVAILABLE: ${un.used || 'unknown'}`;
     const openR = num(rd.open_risk) && num(rd.one_r) && rd.one_r > 0 ? rd.open_risk / rd.one_r : null;
     const strip = usedKnown
-      ? `Net ${signedMoney(rd.realised_net)} · risk ${num(openR) ? `${openR.toFixed(2)} R` : money(rd.open_risk)} · budget used ${num(rd.used_pct) ? `${rd.used_pct} %` : `${money(rd.used)} (budget UNAVAILABLE)`}`
+      ? `Day budget used ${num(rd.used_pct) ? `${rd.used_pct} %` : `${money(rd.used)} (budget UNAVAILABLE)`} · open risk ${num(openR) ? `${openR.toFixed(2)} R` : money(rd.open_risk)}`
       : `Daily budget used UNAVAILABLE: ${un.used || 'unknown'}`;
     return {ok: usedKnown, text, strip, openR, reason: usedKnown ? null : (un.used || 'unknown'), usedPct: num(rd.used_pct) ? rd.used_pct : null};
   }
@@ -299,12 +317,14 @@
     const asOf = num(r.quote_age_seconds) ? new Date(now - r.quote_age_seconds * 1000).toISOString() : null;
     const carried = r.opened_at_basis === 'CARRIED_FROM_EARLIER_SESSION' || !r.opened_at;
     const stopNow = r.current_stop ?? r.stop;
-    return baseRow({key: `pos:${r.key}`, lane: 'mine', kind: 'position', src: r, positionId: String(r.position_id || r.key), symbol: r.tradingsymbol,
+    const rNow = num(r.r_multiple_now) ? r.r_multiple_now : null;
+    return baseRow({key: `pos:${r.key}`, lane: 'active', kind: 'position', src: r, positionId: String(r.position_id || r.key), symbol: r.tradingsymbol,
       exchange: r.exchange || 'NFO', token: r.instrument_token, ideaId: r.link?.idea_id || null, segment: r.exchange === 'NSE' ? 'STOCK' : 'FNO',
       sortAt: tsOf(r.opened_at || r.first_seen), carried, group: carried ? 'carried' : null, name: r.name || r.tradingsymbol || '—',
-      sub: `${num(r.lots) ? `${r.lots} lot` : num(r.quantity) ? `${r.quantity} qty` : ''}${r.opened_at ? ` · opened ${hhmm(r.opened_at)}` : ' · carried'} · LTP ${price(r.ltp)}${closed ? ' · market closed' : stale ? ` · STALE as of ${asOf ? new Date(asOf).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false}) : '?'}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)}` : ''}${r.price_delayed ? ' · delayed (Kite snapshot)' : r.price_live ? ' · live' : ''}`,
+      sub: `${r.link ? 'MIA idea' : 'personal'} · ${num(r.lots) ? `${r.lots} lot` : num(r.quantity) ? `${r.quantity} qty` : ''}${r.opened_at ? ` · opened ${hhmm(r.opened_at)}` : ' · carried'} · LTP ${price(r.ltp)}${closed ? ' · market closed' : stale ? ` · STALE as of ${asOf ? new Date(asOf).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false}) : '?'}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)}` : ''}${r.price_delayed ? ' · delayed (Kite snapshot)' : r.price_live ? ' · live' : ''}`,
       lvl: levelsLine([`avg ${price(r.avg_price)}`, num(stopNow) ? `SL ${price(stopNow)}` : 'NO STOP', `T1 ${num((r.targets || [])[0]) ? price(r.targets[0]) : '—'}`]),
-      metric: signedMoney(r.pnl), metricTone: stale ? 'stale' : num(r.pnl) ? (r.pnl > 0 ? 'up' : r.pnl < 0 ? 'down' : '') : '',
+      // T-612 (Q3): no P&L figure on the desk; the row shows the Tracker's trade R now (how far towards target or stop)
+      metric: num(rNow) ? rText(rNow) : 'R —', metricTone: stale ? 'stale' : num(rNow) ? (rNow > 0 ? 'up' : rNow < 0 ? 'down' : '') : '',
       stale, marketClosed: closed, asOf, dim: Boolean(r.closing), closing: Boolean(r.closing), stopNow, product: productTag(r, now),
       noStop: !num(stopNow)});
   }
@@ -410,23 +430,144 @@
     }
     return out;
   }
-  function doneRows(src) {
-    const out = [];
-    for (const c of (Array.isArray(src.monitor?.closed_today?.items) ? src.monitor.closed_today.items : [])) {
-      // T-541 (user 9 Oct: "close trades should be collapsable"): closed trades sit in My trades, folded under one row
-      out.push(baseRow({key: `closed:${c.key || c.position_id || c.tradingsymbol}|${c.closed_at}`, lane: 'mine', kind: 'closed', src: c, symbol: c.tradingsymbol,
-        sortAt: tsOf(c.closed_at), name: c.name || c.tradingsymbol || '—', sub: `closed ${hhmm(c.closed_at)} · ${price(c.avg_price)} → ${price(c.exit_price)}`,
-        metric: signedMoney(c.pnl), metricTone: num(c.pnl) ? (c.pnl > 0 ? 'up' : c.pnl < 0 ? 'down' : '') : '', chip: {text: 'CLOSED', tone: 'mute'}, tier: 'info', dim: true}));
+  // ── T-612.1: one stage per idea, from the three records that carry its state (expert review table 2.1) ──────────────
+  // idea = a GET /ideas item (status, compact events, approval {inbox_status, approved, link_state}); o.inbox / o.link
+  // override the approval fields (a decided inbox row, a desk row). Returns {stage, sub, label, at, reason, paper,
+  // approved}: stage is one of STAGES (watch, trigger, approve, waiting, active, ended). Precedence: your position (link
+  // ENTERED, also a revived LAPSED -> ENTERED link) > a closed / lapsed / skipped link > waiting for entry > the inbox
+  // decision > the idea's own status. An idea you did not approve is NEVER active (Q8): its result is a paper outcome.
+  // An unknown state maps to the nearest earlier stage with sub 'UNKNOWN STATE', so nothing is hidden.
+  const ENTRY_EVENT = /^(IDEA|ACTIVATED|NEW_IDEA)$/;
+  const EXIT_LABEL = [[/^TARGET_(\d)_HIT$/, m => `T${m[1]} ✓`], [/^TARGET_HIT$/, () => 'TARGET ✓'], [/^TRAILING_STOP_HIT$/, () => 'TRAIL STOP'], [/^STOP_HIT$/, () => 'STOPPED'],
+    [/^TIME_EXIT$/, () => 'TIME EXIT'], [/^EXPIRY_EXIT$/, () => 'EXPIRY EXIT'], [/^PLAN_EXIT$/, () => 'PLAN EXIT'], [/^CONVERTED$/, () => 'CONVERTED'], [/^IDEA_EXPIRED$/, () => 'EXPIRED'],
+    [/^(IDEA_CANCELLED|CANCELLED)$/, () => 'CANCELLED'], [/^IDEA_WITHDRAWN$/, () => 'WITHDRAWN'], [/^UNDERLYING_INVALIDATION$/, () => 'INVALIDATED']];
+  const exitOf = events => {
+    for (const e of (Array.isArray(events) ? events : []).slice().reverse()) {
+      const t = String(e && e.type || '').toUpperCase();
+      for (const [re, f] of EXIT_LABEL) { const m = re.exec(t); if (m) return {label: f(m), at: e.at || null, type: t}; }
     }
-    for (const i of (src.history || [])) {
-      const at = i.decided_at || itemTimeIso(i);
-      out.push(baseRow({key: `hist:${i.event_id}`, lane: 'done', kind: 'decided', src: i, symbol: i.payload?.contract?.tradingsymbol || null, ideaId: i.payload?.idea_id || null,
-        sortAt: tsOf(at), name: displayName(i.payload?.contract, i.title || i.symbol), sub: `${words(i.status).toLowerCase()} ${hhmm(at)}${i.decision_note ? ` · ${i.decision_note}` : ''}`,
-        metric: '—', chip: {text: words(i.status), tone: 'mute'}, tier: 'info', dim: true, segment: i.segment || 'FNO'}));
+    return null;
+  };
+  const STOPPED_LABELS = new Set(['STOPPED', 'TRAIL STOP', 'CONVERTED']);
+  const ENDED_STATUS = {EXPIRED: 'EXPIRED', CANCELLED: 'CANCELLED', WITHDRAWN: 'WITHDRAWN', UNDERLYING_INVALIDATION: 'INVALIDATED', INVALID: 'INVALID', NOT_LISTED: 'NOT LISTED', INVALID_CONTRACT: 'INVALID CONTRACT'};
+  function ideaStage(idea, o = {}) {
+    const i = idea || {}, ap = i.approval || {};
+    const st = String(i.status || '').toUpperCase();
+    const inbox = String(o.inbox ?? ap.inbox_status ?? '').toUpperCase();
+    const link = String(o.link ?? ap.link_state ?? '').toUpperCase();
+    const exit = exitOf(i.events);
+    const approved = Boolean(ap.approved) || ['WAITING_ENTRY', 'ENTERED', 'CLOSED', 'LAPSED', 'SKIPPED'].includes(link) || inbox === 'APPROVED';
+    const out = (stage, label, extra) => ({stage, sub: null, label, at: null, reason: null, paper: false, paperText: '', approved, ...(extra || {})});
+    const hits = (Array.isArray(i.events) ? i.events : []).filter(e => /^TARGET(_\d+)?_HIT$|^STOP_TO_COST$|^STOP_TRAILED$/.test(String(e && e.type || '').toUpperCase())).map(e => String(e.type).toUpperCase());
+    if (link === 'ENTERED') return out('active', 'ACTIVE', {sub: hits.length ? hits.map(t => (/TARGET_(\d)/.exec(t) ? `T${/TARGET_(\d)/.exec(t)[1]} ✓` : t === 'STOP_TO_COST' ? 'stop at cost' : t === 'STOP_TRAILED' ? 'stop trailed' : 'target ✓')).join(' · ') : null});
+    if (link === 'CLOSED') return out('ended', exit ? exit.label : 'CLOSED', {sub: exit && STOPPED_LABELS.has(exit.label) ? 'stopped' : 'win/exit', at: exit ? exit.at : null});
+    if (link === 'WAITING_ENTRY') return out('waiting', 'WAITING');
+    if (link === 'LAPSED' || link === 'SKIPPED') return out('ended', link, {sub: 'did not happen'});
+    if (inbox === 'PENDING_APPROVAL' || inbox === 'HELD_BACKTEST') return out('approve', 'TO APPROVE');
+    // not approved: whatever the engine tracked afterwards is a PAPER result (Q8), shown with the decision, never as Active
+    const paperOf = () => {
+      if (approved) return {};
+      if (exit && st !== 'ACTIVE') return {paper: true, paperText: `paper: ${exit.label}${exit.at ? ` ${hhmm(exit.at)}` : ''}`};
+      if (st === 'ACTIVE') return {paper: true, paperText: 'paper: running (not your trade)'};
+      return {};
+    };
+    if (inbox === 'LAPSED' || inbox === 'REJECTED') return out('ended', inbox, {sub: 'did not happen', ...paperOf()});
+    if (inbox === 'APPROVED') return out('waiting', 'APPROVED', {sub: link ? null : 'link state UNKNOWN'});
+    if (['WATCH', 'WATCH_ONLY', 'APPROACHING', 'WATCHLIST'].includes(st)) return out('watch', st === 'APPROACHING' ? 'APPROACHING' : 'WATCH');
+    if (st === 'PENDING') return out('trigger', 'TRIGGER SET');
+    if (st === 'ACTIVE') return out('watch', 'RUNNING (paper)', {sub: 'not approved: information only', paper: true, paperText: 'paper: running (not your trade)'});
+    if (st === 'CLOSED' || st === 'CONVERTED') {
+      const label = exit ? exit.label : st === 'CONVERTED' ? 'CONVERTED' : 'CLOSED';
+      return out('ended', label, {sub: STOPPED_LABELS.has(label) ? 'stopped' : 'win/exit', at: exit ? exit.at : null, ...(approved ? {} : {paper: true, paperText: `paper: ${label}${exit && exit.at ? ` ${hhmm(exit.at)}` : ''}`})});
     }
-    return out;
+    if (ENDED_STATUS[st]) return out('ended', ENDED_STATUS[st], {sub: 'did not happen', at: exit ? exit.at : null});
+    if (inbox) return out('approve', inbox || 'UNKNOWN', {sub: 'UNKNOWN STATE'});
+    return out('watch', st || 'UNKNOWN', {sub: 'UNKNOWN STATE'});
   }
-
+  const firstFiredAt = idea => {
+    const ev = (Array.isArray(idea?.events) ? idea.events : []).filter(e => ENTRY_EVENT.test(String(e && e.type || '').toUpperCase()));
+    const act = ev.find(e => String(e.type).toUpperCase() !== 'IDEA') || ev[0];
+    return act ? tsOf(act.at) : 0;
+  };
+  const ENDED_TONE = l => (STOPPED_LABELS.has(l) ? 'act' : /✓/.test(l) ? 'info' : 'mute');
+  // T-612.4 (= T-592, user D-05): the ideas that fired today and ended, one row per idea (keyed by idea_id), in the time
+  // order they FIRST fired; label + time + reason ("LAPSED 11:55 · approval window passed"); a paper result rides along
+  // ("paper: T1 ✓ 13:40"). Sources: today's decided inbox rows (GET /inbox history) and today's ideas (GET /ideas, with
+  // their approval / link state). An idea still to approve, waiting or open is never here. No P&L figure (Q3).
+  function endedRows(src, now) {
+    const m = src.monitor || {};
+    const today = istDay(new Date(num(now) ? now : Date.now()).toISOString());
+    const live = new Set((src.rows || []).filter(r => r.ideaId && ['approve', 'waiting', 'active'].includes(r.lane)).map(r => r.ideaId));
+    const ideas = Array.isArray(src.ideas) ? src.ideas : [];
+    const byIdea = new Map(ideas.map(i => [i.idea_id, i]));
+    const closedBySym = new Map((Array.isArray(m.closed_today?.items) ? m.closed_today.items : []).map(c => [c.tradingsymbol, c]));
+    const out = new Map();
+    const put = (key, rec) => {
+      const had = out.get(key);
+      if (!had) { out.set(key, rec); return; }
+      had.sortAt = Math.min(had.sortAt || Infinity, rec.sortAt || Infinity);
+      if (tsOf(rec.decidedAt) >= tsOf(had.decidedAt)) Object.assign(had, {...rec, sortAt: had.sortAt});
+    };
+    for (const h of (Array.isArray(src.history) ? src.history : [])) {
+      const ideaId = h.payload?.idea_id || null;
+      if (ideaId && live.has(ideaId)) continue;
+      const idea = ideaId ? byIdea.get(ideaId) || null : null;
+      let stage = ideaStage(idea || {}, {inbox: h.status, link: idea?.approval?.link_state ?? undefined});
+      if (stage.stage !== 'ended') stage = {...stage, stage: 'ended', label: words(h.status || 'DECIDED').toUpperCase(), sub: stage.stage === 'waiting' ? 'approved; not waiting or open now' : stage.sub};
+      const note = decisionNote(h).replace(/^[a-z ]+:\s*/, '');
+      put(`end:${ideaId || h.event_id}`, {item: h, idea, ideaId, stage: {...stage, at: stage.at || h.decided_at || null, reason: stage.reason || (h.decision_note ? note : null)},
+        sortAt: Math.min(tsOf(itemTimeIso(h)) || Infinity, firstFiredAt(idea) || Infinity), decidedAt: h.decided_at || itemTimeIso(h)});
+    }
+    for (const idea of ideas) {
+      if (!idea || !idea.idea_id || live.has(idea.idea_id) || out.has(`end:${idea.idea_id}`)) continue;
+      const fired = firstFiredAt(idea);
+      if (!fired || istDay(new Date(fired).toISOString()) !== today || !idea.approval?.inbox_status) continue;   // fired today, reached you
+      const stage = ideaStage(idea);
+      if (stage.stage !== 'ended') continue;
+      const c = closedBySym.get(idea.contract?.tradingsymbol);
+      if (String(idea.approval?.link_state || '').toUpperCase() === 'CLOSED' && c) Object.assign(stage, {at: c.closed_at || stage.at, reason: `closed ${hhmm(c.closed_at)} · exit ${price(c.exit_price)} (your trade; its result is on Personal trades)`});
+      const item = {event_id: `idea:${idea.idea_id}`, status: stage.label, category: idea.kind === 'EQUITY' ? 'STOCK_IDEA' : 'OPTION_IDEA', segment: idea.segment || (idea.contract ? 'FNO' : 'STOCK'),
+        title: idea.symbol, event_at: new Date(fired).toISOString(), decided_at: stage.at, decision_note: stage.reason,
+        payload: {idea_id: idea.idea_id, symbol: idea.symbol, event_type: 'IDEA', price: idea.entry, contract: idea.contract || null, kind: idea.kind, detail: {stop: idea.stop, targets: idea.targets || []}}};
+      put(`end:${idea.idea_id}`, {item, idea, ideaId: idea.idea_id, stage, sortAt: fired, decidedAt: stage.at});
+    }
+    return [...out.entries()].map(([key, r]) => {
+      const s = r.stage, lv = levelsOfItem(r.item, r.idea);
+      return baseRow({key, lane: 'ended', kind: 'ended', src: r.item, idea: r.idea, ideaId: r.ideaId, symbol: lv.c?.tradingsymbol || null, segment: r.item.segment || 'FNO',
+        sortAt: Number.isFinite(r.sortAt) ? r.sortAt : 0, name: displayName(lv.c, r.item.title || r.item.symbol || r.ideaId),
+        sub: `${s.label}${s.at ? ` ${hhmm(s.at)}` : ''}${s.reason ? ` · ${s.reason}` : ''}${s.paperText ? ` · ${s.paperText}` : ''}`,
+        lvl: [num(lv.entry) && `E ${price(lv.entry)}`, num(lv.stop) && `SL ${price(lv.stop)}`, num(lv.targets[0]) && `T1 ${price(lv.targets[0])}`].filter(Boolean).join(' · ') || 'levels —',
+        metric: '', chip: {text: s.label, tone: ENDED_TONE(s.label)}, tier: 'info', dim: true, stage: s, flags: s.paper ? ['PAPER'] : []});
+    });
+  }
+  // the fold header of Ended today: counts by label, every row of the lane on this tab
+  const COUNT_WORD = l => (l === 'LAPSED' ? 'lapsed' : l === 'REJECTED' ? 'rejected' : l === 'SKIPPED' ? 'skipped' : STOPPED_LABELS.has(l) ? 'stopped' : /✓/.test(l) ? 'target'
+    : ['EXPIRED', 'CANCELLED', 'WITHDRAWN', 'INVALIDATED', 'INVALID', 'NOT LISTED', 'INVALID CONTRACT'].includes(l) ? 'expired' : ['TIME EXIT', 'EXPIRY EXIT', 'PLAN EXIT', 'CLOSED'].includes(l) ? 'closed' : 'other');
+  function endedCounts(rows) {
+    const by = {};
+    for (const r of rows || []) if (r.lane === 'ended') { const w = COUNT_WORD(r.stage?.label || r.chip?.text || ''); by[w] = (by[w] || 0) + 1; }
+    const order = ['lapsed', 'rejected', 'skipped', 'expired', 'stopped', 'target', 'closed', 'other'];
+    return {by, text: order.filter(k => by[k]).map(k => `${by[k]} ${k}`).join(' · ')};
+  }
+  // Review › Your closed trades (desk-review.js) reads today's closed legs; since T-612 (Q4) they are never desk rows
+  function closedRows(m) {
+    return (Array.isArray(m?.closed_today?.items) ? m.closed_today.items : []).map(c => baseRow({key: `closed:${c.key || c.position_id || c.tradingsymbol}|${c.closed_at}`, lane: null, kind: 'closed', src: c, symbol: c.tradingsymbol,
+      sortAt: tsOf(c.closed_at), name: c.name || c.tradingsymbol || '—', sub: `closed ${hhmm(c.closed_at)} · ${price(c.avg_price)} → ${price(c.exit_price)}`,
+      metric: signedMoney(c.pnl), metricTone: num(c.pnl) ? (c.pnl > 0 ? 'up' : c.pnl < 0 ? 'down' : '') : '', chip: {text: 'CLOSED', tone: 'mute'}, tier: 'info', dim: true}));
+  }
+  // T-612.2: the stage strip counts for the shown tab. Left stages = their lane totals; Watch = the Watching lane plus the
+  // watchlist cards of this tab in a watch stage (one count per idea); Trigger = the cards whose trigger is set (PENDING).
+  function stageCounts(desk, cards, tab) {
+    const lane = id => (desk && desk.lanes ? desk.lanes.find(l => l.id === id) : null);
+    const t = tab && tab !== 'all' ? tab : null;
+    const mine = (Array.isArray(cards) ? cards : []).filter(c => c && (!t || tabOfCard(c) === t));
+    const watchRows = lane('watching') ? lane('watching').rows : [];
+    const seen = new Set(watchRows.map(r => r.ideaId || r.key));
+    const watchCards = mine.filter(c => ['WATCHLIST', 'APPROACHING', 'PLAN'].includes(String(c.stage)) && !seen.has(c.idea_id || `card:${c.key}`));
+    const n = {watch: (lane('watching') ? lane('watching').total : 0) + watchCards.length, trigger: mine.filter(c => String(c.stage) === 'PENDING').length,
+      approve: lane('approve') ? lane('approve').total : 0, waiting: lane('waiting') ? lane('waiting').total : 0, active: lane('active') ? lane('active').total : 0, ended: lane('ended') ? lane('ended').total : 0};
+    return STAGES.map(s => ({...s, count: n[s.id] || 0}));
+  }
   // Row state chip + tier for My trades (after alerts are attached). Time / expiry exits are prominent on the row, but
   // their tier stays what the server stamps (Q3: the CRITICAL set is unchanged until the user decides).
   function positionState(row, isAcked) {
@@ -452,7 +593,9 @@
   // Order: an immutable key, newest first; My trades: dated entries first, then carried (by first_seen).
   const byNewest = (a, b) => (b.sortAt - a.sortAt) || String(a.key).localeCompare(String(b.key));
   function orderLane(id, rows) {
-    if (id === 'mine') return rows.slice().sort((a, b) => (a.carried ? 1 : 0) - (b.carried ? 1 : 0) || byNewest(a, b));
+    if (id === 'active') return rows.slice().sort((a, b) => (a.carried ? 1 : 0) - (b.carried ? 1 : 0) || byNewest(a, b));
+    // D-05 / T-592: ended ideas in the time order they first fired, oldest first, stable across polls (immutable key last)
+    if (id === 'ended') return rows.slice().sort((a, b) => (a.sortAt - b.sortAt) || String(a.key).localeCompare(String(b.key)));
     if (id === 'watching') {
       const G = ['plan', 'index', 'picks', 'observed', 'approaching'];
       return rows.slice().sort((a, b) => G.indexOf(a.group) - G.indexOf(b.group) || byNewest(a, b));
@@ -461,7 +604,7 @@
   }
   const passesFilter = (row, filter) => filter === 'all' || !filter ? true
     : filter === 'decide' ? row.tier === 'decide' : filter === 'info' ? (row.tier === 'info' || row.tier === 'acked' || row.tier == null) : row.tier === filter;
-  const inSegment = (row, seg) => !seg || seg === 'ALL' || row.lane === 'mine' || row.lane === 'watching' || row.segment === seg;
+  const inSegment = (row, seg) => !seg || seg === 'ALL' || row.lane === 'active' || row.lane === 'watching' || row.segment === seg;
 
   // ── T-603 desk tabs (user 9 Oct ~18:40: "options buying ideas and equity buying ideas are getting mixed up"; ~18:50: a
   // third tab for option selling, "we will add more to the list later"). A small REGISTRY: each tab has an id, a label, an
@@ -504,6 +647,7 @@
     const s = (row && row.src) || {};
     switch (row && row.kind) {
       case 'position': case 'closed': return heldInstrument(s);
+      case 'ended': return itemInstrument(s);
       case 'waiting': {
         const k = String(s.idea?.kind || '').toUpperCase();
         if (k === 'EQUITY') return {kind: 'EQUITY', short: false};
@@ -525,7 +669,7 @@
     Object.freeze({id: 'optbuy', label: 'Option buying', order: 1, segment: 'FNO', unit: 'premium', title: 'Index and stock options you buy (CE / PE): premium figures, the underlying labelled',
       claims: i => (i.kind === 'OPTION' && !i.short) || i.kind === 'INDEX'}),
     Object.freeze({id: 'optsell', label: 'Option selling', order: 2, segment: 'FNO', unit: 'premium', title: 'Short options (your own short option positions; option-selling ideas when an engine posts them)',
-      claims: i => i.kind === 'OPTION' && i.short, emptyApprove: 'No option-selling ideas yet: the ideas engine posts long options only (T-049). Your own short option positions show in My trades on this tab.'}),
+      claims: i => i.kind === 'OPTION' && i.short, emptyApprove: 'No option-selling ideas yet: the ideas engine posts long options only (T-049). Your own short option positions show in Active on this tab.'}),
     Object.freeze({id: 'equity', label: 'Equity', order: 3, segment: 'STOCK', unit: 'price', title: 'Cash stock ideas, BUY and SELL: stock prices',
       claims: i => i.kind === 'EQUITY'}),
   ]);
@@ -553,7 +697,7 @@
       if (r.kind === 'closedGroup') continue;
       const id = r.tab || tabOf(r);
       const approve = r.lane === 'approve' && !r.test;
-      const alert = r.lane !== 'done' && (r.alerts || []).some(g => !ack(g) && (g.tier === 'critical' || g.tier === 'action'));
+      const alert = r.lane !== 'ended' && (r.alerts || []).some(g => !ack(g) && (g.tier === 'critical' || g.tier === 'action'));
       for (const b of [out[id], out.all]) {
         b.total += 1;
         if (approve) b.approve += 1;
@@ -590,7 +734,8 @@
     const ctx = {now, phase, ideasById, limits: src.limits || {}, test: false, soundNote: typeof src.soundNote === 'function' ? src.soundNote : null};
     const rows = [];
     const trackerDown = m.active == null && Boolean(src.monitor);
-    (m.active || []).forEach(r => rows.push(positionRow(r, m.config || {}, now, phase)));
+    // T-612 (Q2 / Q4): open positions only; a closed (or closing) leg leaves the desk for Personal trades
+    (m.active || []).filter(r => !r.closing).forEach(r => rows.push(positionRow(r, m.config || {}, now, phase)));
     (m.waiting || []).forEach(w => rows.push(waitingRow(w)));
     const q = o.test ? src.testQueue : m.queue;
     const tctx = {...ctx, test: Boolean(o.test)};
@@ -603,25 +748,27 @@
       }
     }
     rows.push(...watchRows({plan: src.plan, queueWatch: q?.watch, picks: src.picks, observed: src.observed, ideas: src.ideas}, tctx));
-    rows.push(...doneRows({monitor: m, history: src.history}));
+    rows.push(...endedRows({monitor: m, history: src.history, ideas: src.ideas, rows}, now));
+    // Review › Your closed trades still reads the closed legs (desk-v2 closedRows); they are never desk rows (T-612 Q4)
+    const closedLegs = closedRows(m);
     const floodOn = Boolean(m.alerts_policy?.enabled && m.alert_stats?.flood);
     const groups = groupAlerts(m.alerts || [], m.alerts_policy?.group_window_seconds || m.config?.dedupe_seconds, {flood: floodOn});
-    const loose = attachAlerts(rows, groups);
+    const loose = attachAlerts([...rows, ...closedLegs], groups);
     for (const row of rows) {
       if (row.kind === 'position') positionState(row, isAcked);
-      else if (row.alerts.some(g => !isAcked(g) && (g.tier === 'critical' || g.tier === 'action')) && row.lane !== 'done') {
+      else if (row.alerts.some(g => !isAcked(g) && (g.tier === 'critical' || g.tier === 'action')) && row.lane !== 'ended') {
         row.tier = row.alerts.filter(g => !isAcked(g)).reduce((t, g) => (TIER_RANK[g.tier] > TIER_RANK[t] ? g.tier : t), row.tier || 'info');
       }
       row.snoozed = row.alerts.some(g => g.tier === 'action' && isSnoozed(g.id));
-      if (row.kind === 'closed') {   // Teaching pattern 5: a closed trade with a broken rule says so on its row (step 7 has the review)
-        const rv = closedReview(row, src, {now});
-        row.review = {broken: rv.broken.length, unchecked: rv.unchecked.length};
-        if (rv.broken.length) row.chip = {text: 'RULES BROKEN', tone: 'act'};
-      }
+    }
+    for (const row of closedLegs) {   // Teaching pattern 5 (Review › Your closed trades): a closed trade with a broken rule says so
+      const rv = closedReview(row, src, {now});
+      row.review = {broken: rv.broken.length, unchecked: rv.unchecked.length};
+      if (rv.broken.length) row.chip = {text: 'RULES BROKEN', tone: 'act'};
     }
     rows.forEach(r => { r.tab = tabOf(r); });   // T-603
     const tab = o.tab && o.tab !== 'all' && TAB_IDS.includes(o.tab) ? o.tab : null;
-    const inTab = r => !tab || r.tab === tab || (r.lane === 'mine' && o.mineAll === true);
+    const inTab = r => !tab || r.tab === tab || (r.lane === 'active' && o.mineAll === true);
     const lanes = LANES.map(def => {
       const segAll = orderLane(def.id, rows.filter(r => r.lane === def.id && inSegment(r, o.segment)));
       const all = segAll.filter(inTab);
@@ -639,42 +786,19 @@
       const cap = Number(m.alerts_policy?.queue_visible_max);
       if (def.id === 'approve' && m.alerts_policy?.enabled && cap > 0 && visible.length > cap && !o.showAll) { more = visible.length - cap; visible = visible.slice(0, cap); }
       if (capped.length) { capped.forEach(r => { r.capped = true; }); if (o.capOpen) visible = visible.concat(capped); }
-      // T-541: closed trades fold into one "Closed today (n)" row under the open ones. Collapsed by default while any
-      // trade is open, expanded when none is; o.closedOpen (the user's own choice, remembered per browser) wins when set.
-      // The figure names its basis: the rows' P&L is gross from fills (before charges). It reads "net" only when the Tracker
-      // day block gives closed_net AND every closed trade is shown AND the rows sum to the block's closed_gross (same basis);
-      // the charges then go on the second line. Otherwise it says "gross".
-      let openCount = null, closedGroup = null;
-      if (def.id === 'mine') {
-        const closed = visible.filter(r => r.kind === 'closed'), openRows = visible.filter(r => r.kind !== 'closed');
-        openCount = all.filter(r => r.kind !== 'closed').length;
-        if (closed.length) {
-          const expanded = typeof o.closedOpen === 'boolean' ? o.closedOpen : openCount === 0;
-          const pnl = closed.map(r => r.src?.pnl).filter(num), gross = Math.round(pnl.reduce((a, b) => a + b, 0) * 100) / 100;
-          const dayB = m.closed_today?.day || null;
-          const useNet = Boolean(pnl.length === closed.length && dayB && num(dayB.closed_net) && num(dayB.closed_gross)
-            && closed.length === all.filter(r => r.kind === 'closed').length && Math.abs(dayB.closed_gross - gross) <= 1);
-          const value = !pnl.length ? null : useNet ? dayB.closed_net : gross, basis = useNet ? 'net' : 'gross';
-          const charges = useNet ? (num(dayB.costs) ? dayB.costs : Math.round((dayB.closed_gross - dayB.closed_net) * 100) / 100) : null;
-          closedGroup = {count: closed.length, net: value, basis, expanded};
-          const toggle = `${expanded ? 'Hide' : 'Show'} the closed trades`;
-          const g = baseRow({key: 'grp:closed', lane: 'mine', kind: 'closedGroup', expanded, name: `Closed today (${closed.length}) · ${basis} ${value !== null ? signedMoney(value) : '—'}`,
-            sub: useNet ? `${toggle} · net after charges ${money(charges)} (gross ${signedMoney(dayB.closed_gross)}; Trade Tracker day block, FIFO from fills)`
-              : `${toggle} · P&L summed from fills, gross (charges not included)`, chip: {text: expanded ? 'HIDE' : 'SHOW', tone: 'mute'},
-            metric: value !== null ? signedMoney(value) : '—', metricTone: value !== null ? (value > 0 ? 'up' : value < 0 ? 'down' : '') : ''});
-          visible = [...openRows, g, ...(expanded ? closed : [])];
-        }
-      }
-      let empty = def.empty;
+      const openCount = null, closedGroup = null;   // T-612 (Q4): no closed fold on the desk
+      // T-612.4: the Ended today header counts by label ("5 lapsed · 3 rejected · 2 stopped"), every row of the lane
+      const labelCounts = def.id === 'ended' ? endedCounts(all) : null;
+      let empty = def.empty, title = def.title;
       if (def.id === 'approve' && tab && tabDef(tab).emptyApprove) empty = tabDef(tab).emptyApprove;
-      if (def.id === 'mine' && trackerDown) empty = `Positions UNKNOWN: Trade Tracker unavailable (${m.active_reason || 'no reason given'}). Never read this as "no positions".`;
+      if (def.id === 'active' && trackerDown) empty = `Positions UNKNOWN: Trade Tracker unavailable (${m.active_reason || 'no reason given'}). Never read this as "no positions".`;
       if (def.id === 'approve' && phase.id === 'pre') empty = 'Ideas start after the opening window.';
       if (def.id === 'approve' && !src.monitor) empty = 'Approval queue unavailable. No approval status is inferred.';
       if (def.id === 'approve' && capped.length && !visible.length) empty = 'Every idea today is past your daily cap: see the line below.';
       // before the first /monitor answer nothing is known: "Loading…", never "No open trades" (8 Oct, framed desk)
       if (o.loading && !src.monitor && def.id !== 'watching') empty = 'Loading… (waiting for the first Orchestrator answer; nothing is inferred)';
+      if (def.id === 'ended' && labelCounts && labelCounts.text) title = `${def.title} · ${labelCounts.text}`;
       // rehearsal 9 Oct: TEST data is a 4.5 MB replay queue (15-20 s); the lane says so instead of "Nothing to approve"
-      let title = def.title;
       if (def.id === 'approve' && o.test) {
         if (o.testLoading) empty = 'Loading test data… (the recorded replay queue is large; about 15-20 s)';
         else if (o.testError) empty = `TEST data unavailable: ${o.testError}. Nothing is inferred.`;
@@ -685,16 +809,23 @@
       }
       // T-459 (alert-flow D11): the Done lane reads the newest 200 inbox rows; say so when that limit is reached
       const histRows = Array.isArray(src.history) ? src.history : (Array.isArray(src.history?.items) ? src.history.items : []);
-      const historyCapped = def.id === 'done' && histRows.length >= 200;
-      if (def.id === 'mine' && closedGroup && !openCount) empty = 'No open trades.';
-      return {...def, title, rows: visible, total: openCount ?? all.length, hidden: all.length - shown.length, more, empty, capped: capped.length, closedGroup,
+      const historyCapped = def.id === 'ended' && histRows.length >= 200;
+      return {...def, title, rows: visible, total: openCount ?? all.length, hidden: all.length - shown.length, more, empty, capped: capped.length, closedGroup, labelCounts,
         segHidden, segOther, historyCapped,
         cappedEvents: capped.map(r => r.src?.event_id).filter(Boolean)};
     });
     const tabRows = rows.filter(inTab);   // T-603: the filter chips count the shown tab; banners and criticalRows stay desk-wide
     const counts = {all: tabRows.length, critical: 0, action: 0, decide: 0, info: 0};
     tabRows.forEach(r => { if (r.tier && counts[r.tier] !== undefined) counts[r.tier] += 1; else counts.info += 1; });
-    const criticalRows = rows.filter(r => r.alerts.some(g => g.tier === 'critical' && !isAcked(g)) && r.lane === 'mine');
+    // T-612.3 SAFETY (expert review 1.3): the CRITICAL set is built from the alert groups themselves, never from a lane. One
+    // entry per row carrying an unacknowledged CRITICAL group (any lane: an Active idea-linked or personal position) plus one
+    // per CRITICAL group that sits on no desk row (its position closed or is not tracked): fails closed, so a stop alert on
+    // a position you hold (or held) still raises the banner, the tab-title count and stays until acknowledged.
+    const critical = [];
+    for (const r of rows) { const g = r.alerts.find(x => x.tier === 'critical' && !isAcked(x)); if (g) critical.push({key: r.key, row: r, group: g}); }
+    for (const r of closedLegs) { const g = r.alerts.find(x => x.tier === 'critical' && !isAcked(x)); if (g) critical.push({key: `crit:${g.id}`, row: null, group: g, closed: r}); }
+    for (const g of loose) if (g.tier === 'critical' && !isAcked(g)) critical.push({key: `crit:${g.id}`, row: null, group: g});
+    const criticalRows = critical.filter(c => c.row).map(c => c.row);
     const flood = floodOn ? {threshold: m.alert_stats?.flood_threshold ?? m.alerts_policy?.flood_threshold ?? null,
       windowMinutes: m.alert_stats?.window_minutes ?? m.alerts_policy?.window_minutes ?? null, current: m.alert_stats?.current_window ?? null,
       groups: floodGroups(rows, loose, isAcked)} : null;
@@ -703,12 +834,12 @@
     // (on rows or not) so the desk can say how many there are and point to Review -> Alert history.
     const infoGroups = groups.filter(g => g.tier === 'info');
     const infoAlerts = {groups: infoGroups.length, events: infoGroups.reduce((n, g) => n + g.count, 0), loose: loose.filter(g => g.tier === 'info').length};
-    return {lanes, rows, byKey: new Map(rows.map(r => [r.key, r])), counts, phase, loose, looseOpen, criticalRows, trackerDown, flood, infoAlerts, now,
+    return {lanes, rows, byKey: new Map(rows.map(r => [r.key, r])), counts, phase, loose, looseOpen, criticalRows, critical, closedRows: closedLegs, trackerDown, flood, infoAlerts, now,
       tab: tab || 'all', tabs: tabBadges(rows, isAcked)};
   }
   // R-101 (user 6 Oct) per-user daily cap, GET /api/orchestrator/ui-prefs/alert-cap: the first `cap` new ideas of today
   // (earliest first) stay rows; later ones fold into "+N more today (cap reached)" at the bottom of To approve. TEST rows
-  // never count. Own-trade alerts are never capped: they live on My trades rows, never in this lane. No cap = no fold.
+  // never count. Own-trade alerts are never capped: they live on Active rows, never in this lane. No cap = no fold.
   function capFold(rows, cap, now) {
     const n = Number(cap);
     if (!Number.isInteger(n) || n <= 0) return {visible: rows, capped: []};
@@ -738,7 +869,7 @@
   function defaultSelection(desk) {
     const flat = desk.lanes.flatMap(l => l.rows).filter(r => r.kind !== 'closedGroup');
     const shown = new Set(flat.map(r => r.key));   // T-603: a CRITICAL row on another tab is not selected here (its banner shows on every tab)
-    return (desk.criticalRows.find(r => shown.has(r.key)) || flat.find(r => r.lane === 'mine' && !r.closing && r.kind !== 'closed') || (desk.phase.id === 'pre' && flat.find(r => r.kind === 'plan')) || flat[0] || null)?.key || null;
+    return (desk.criticalRows.find(r => shown.has(r.key)) || flat.find(r => r.lane === 'active') || (desk.phase.id === 'pre' && flat.find(r => r.kind === 'plan')) || flat[0] || null)?.key || null;
   }
   // j / k across lanes in display order; never wraps. `order` (T-606) is the lane-id display order (laneOrder()); without
   // it the model's LANES order is used.
@@ -1025,13 +1156,16 @@
       headline: [kv('Event', words(row.src.payload?.event_type || 'new idea')), kv('Detected', hhmm(itemTimeIso(row.src))),
         kv('Tier', row.approvable ? 'DECIDE (no siren)' : row.chip.text, row.approvable ? '' : row.chip.tone === 'crit' ? 'crit' : row.chip.tone === 'act' ? 'act' : ''),
         ...(row.soundNote ? [kv('Sound', row.soundNote)] : [])]});
+    else if (row.lane === 'ended' && row.stage) steps.push({n: 1, id: 'alert', title: 'Ended', state: 'done', chip: {text: row.stage.label, tone: row.chip.tone}, lines: [kv('Ended', `${row.stage.label}${row.stage.at ? ` ${hhmm(row.stage.at)}` : ''}`), ...(row.stage.reason ? [kv('Reason', row.stage.reason)] : []), ...(row.stage.paperText ? [kv('Paper', row.stage.paperText)] : [])],
+      notes: ['Ended today: read-only. It stays listed in the time order it first fired (D-05).', row.stage.paper ? 'Paper: the engine kept tracking an idea you did not approve; its result is information only and never sounds.' : ''].filter(Boolean), actions: [],
+      headline: [kv('Ended', `${row.stage.label}${row.stage.at ? ` ${hhmm(row.stage.at)}` : ''}`, row.chip.tone === 'crit' ? 'crit' : ''), ...(row.stage.reason ? [kv('Reason', row.stage.reason)] : []), ...(row.stage.paperText ? [kv('Paper', row.stage.paperText)] : []), kv('First fired', row.sortAt > 0 ? hhmm(new Date(row.sortAt).toISOString()) : 'UNKNOWN')]});
     else steps.push({n: 1, id: 'alert', title: 'Alert', state: 'done', chip: {text: 'NONE', tone: 'mute'}, lines: [], notes: [kind === 'pick' || kind === 'observed' || kind === 'watch' || kind === 'plan' || kind === 'approaching' ? 'Information only; no acknowledgement needed.' : 'No alert on this row.'], actions: [],
       headline: [], chipText: 'Alert · none'});
     const watchKind = ['watch', 'pick', 'observed', 'plan', 'approaching'].includes(kind);
     // 2 Idea
-    if (kind === 'idea' || kind === 'waiting' || (kind === 'position' && row.src.idea) || kind === 'decided') {
-      const it = kind === 'idea' || kind === 'decided' ? levelsOfItem(row.src, row.idea) : null;
-      const idea = kind === 'idea' ? row.idea : row.src.idea || {};
+    if (kind === 'idea' || kind === 'waiting' || (kind === 'position' && row.src.idea) || kind === 'decided' || kind === 'ended') {
+      const it = kind === 'idea' || kind === 'decided' || kind === 'ended' ? levelsOfItem(row.src, row.idea) : null;
+      const idea = kind === 'idea' || kind === 'ended' ? row.idea || {} : row.src.idea || {};
       const entry = it ? it.entry : idea.entry, stop = it ? it.stop : idea.stop, targets = it ? it.targets : idea.targets || [];
       const c = it ? it.c : idea.contract;
       const lot = lotOf(c?.lot_size, row.src.liquidity?.lot_size, row.src.lot_size);
@@ -1140,7 +1274,7 @@
         : num(gross) ? `${signedMoney(gross)} if the stop ${price(stop)} fills (from entry ${price(r.avg_price)}, gross: charges not included${leg?.reason ? `: ${leg.reason}` : ''}${oneR ? `; ${rText(gross / oneR)}` : ''})` : 'UNKNOWN: no stop set';
       const tradeRNow = num(r.r_multiple_now) ? r.r_multiple_now : null;   // the Tracker's risk_now.r_multiple_now: one trade R everywhere (9 Oct)
       steps.push({n: 4, id: 'risk', title: 'Risk and size', state: num(stop) ? 'done' : 'warn', chip: {text: num(stop) ? 'AT CURRENT STOP' : 'UNKNOWN', tone: num(stop) ? 'info' : 'act'},
-        lines: [kv('P&L at current stop', atStop, num(stop) ? '' : 'act'), kv('Trade R now', num(tradeRNow) ? `${rText(tradeRNow).replace(' R', '')} (LTP ${price(r.ltp)})` : 'R unknown (no stop at entry)')],
+        lines: [kv('At current stop', atStop, num(stop) ? '' : 'act'), kv('Trade R now', num(tradeRNow) ? `${rText(tradeRNow).replace(' R', '')} (LTP ${price(r.ltp)})` : 'R unknown (no stop at entry)')],
         notes: [heldSizing(r, budget) || 'Entry sizing: not in this record (1R or the stop unknown).', ...disciplineFacts(row, src, now)], actions: [],
         headline: [
           kv('At current stop', leg && num(leg.pnl_at_stop) ? `${signedMoney(leg.pnl_at_stop)}${oneR ? ` = ${rText(leg.pnl_at_stop / oneR)}` : ''} (with charges)` : num(gross) ? `${signedMoney(gross)}${oneR ? ` = ${rText(gross / oneR)}` : ''} (gross)` : 'UNKNOWN: no stop set', num(stop) ? '' : 'act'),
@@ -1164,8 +1298,9 @@
       const at = kind === 'waiting' ? row.src.approved_at : row.src.link?.entered_at;
       steps.push({n: 5, id: 'decision', title: 'Decision', state: 'done', chip: {text: 'APPROVED', tone: 'info'}, lines: [], notes: [`Approved by you${at ? ` (${stamp(at)})` : ''} · recorded only.`], actions: [],
         headline: [kv(kind === 'waiting' ? 'Approved' : 'Approved · entered', at ? hhmm(at) : 'time UNKNOWN'), kv('Records', 'your decision only · nothing is ordered')]});
-    } else if (kind === 'decided') steps.push({n: 5, id: 'decision', title: 'Decision', state: 'done', chip: {text: words(row.src.status), tone: 'mute'}, lines: [], notes: [decisionNote(row.src)], actions: [],
-      headline: [kv('Status', `${words(row.src.status)}${row.src.decided_at ? ` ${hhmm(row.src.decided_at)}` : ''}`), ...(row.src.decision_note ? [kv('Reason', decisionNote(row.src).replace(/^[a-z ]+:\s*/, ''))] : [])]});
+    } else if (kind === 'decided' || kind === 'ended') steps.push({n: 5, id: 'decision', title: 'Decision', state: 'done', chip: {text: words(row.src.status), tone: 'mute'}, lines: [], notes: [decisionNote(row.src)], actions: [],
+      headline: [kv('Status', `${words(row.src.status)}${row.src.decided_at ? ` ${hhmm(row.src.decided_at)}` : ''}`), ...(row.src.decision_note ? [kv('Reason', decisionNote(row.src).replace(/^[a-z ]+:\s*/, ''))] : []),
+        ...(kind === 'ended' && row.stage?.approved != null ? [kv('Approved', row.stage.approved ? 'yes' : 'no (paper)')] : [])]});
     else if (watchKind) steps.push(NA(5, 'decision', 'Decision', 'No Approve / Reject: information only, observe-only.', 'information only'));
     else steps.push(NA(5, 'decision', 'Decision', 'Nothing to approve.', 'nothing to approve'));
     // 6 My trade
@@ -1177,7 +1312,6 @@
       steps.push({n: 6, id: 'trade', title: 'My trade', state: stale ? 'warn' : row.chip.tone === 'crit' ? 'now' : 'done', chip: {text: row.chip.text, tone: row.chip.tone},
         lines: [kv('Fills', `${r.side || ''} ${r.quantity ?? '—'}${num(r.lots) ? ` (${r.lots} lot × ${lotOf(r.lot_size) ?? '?'})` : ''} @ ${price(r.avg_price)}${r.opened_at ? ` · ${stamp(r.opened_at)}` : ' · carried'}`),
           kv('LTP', `${price(r.ltp)}${row.marketClosed ? ' · market closed (last price at the close)' : stale ? ` · STALE as of ${asOfText}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)} old` : ''}`, stale ? 'stale' : ''),
-          kv('P&L', `${signedMoney(r.pnl)} (${r.pnl_basis === 'FILLS_FIFO_V1' ? 'fills, gross' : 'gross'})${stale ? ` · as of ${asOfText}` : ''}`, stale ? 'stale' : num(r.pnl) ? (r.pnl >= 0 ? 'up' : 'down') : ''),
           kv('Current stop', `${price(stop)}${r.stop_trailed && num(r.initial_stop) ? ` (initial ${price(r.initial_stop)}, trailed)` : ''}`),
           kv('Targets', t.map(price).join(' / ') || '—'),
           ...(exits.length ? [kv('Exit rule', `${words(exits[0].latest.event_type)} at ${stamp(exits[0].latest.event_at)} · your decision`, 'act')] : [])],
@@ -1213,7 +1347,7 @@
     else if (kind === 'pick' || kind === 'observed') steps.push({n: 7, id: 'outcome', title: 'Outcome', state: 'open', chip: {text: words(row.src.outcome || row.src.state || row.src.status || 'RUNNING'), tone: 'mute'}, lines: [], notes: ['Folded into the evening session outcomes.'], actions: [],
       headline: [], chipText: `Outcome · ${words(row.src.outcome || row.src.state || row.src.status || 'running').toLowerCase()}`});
     else steps.push(NA(7, 'outcome', 'Outcome', 'Written at the close (Review → Session outcomes).', 'written at the close'));
-    if ((kind === 'idea' || kind === 'decided') && LIFECYCLE_UPDATE.test(String(row.src?.payload?.event_type || ''))) lifecycleSteps(steps, row, src);
+    if ((kind === 'idea' || kind === 'decided' || kind === 'ended') && LIFECYCLE_UPDATE.test(String(row.src?.payload?.event_type || ''))) lifecycleSteps(steps, row, src);
     return steps.map(boxFacts);
   }
   // T-611.1 (case file as boxes): every step carries `headline` = at most 4 {k, v, tone} picked from what the step already
@@ -1358,7 +1492,7 @@
     evidence: 'Gates check alert quality (ban list, time, spread, volume). A check that cannot run is UNAVAILABLE and never counts as PASS. Look at the backtest n and the after-cost result first.',
     risk: 'Lots that fit = the smaller of "by risk" and "by capital". The stop is never tightened to fit a budget.',
     decision: 'Approve records your decision only. There is no key for it, on purpose.',
-    trade: 'P&L states its basis (fills, gross). A stale price pauses stop and target alerts.',
+    trade: 'Fills, the live price with its age, the current stop and the targets. A stale price pauses stop and target alerts. Profit and loss is on Personal trades (T-612).',
     outcome: 'Written from your own rules and fills after the close; it is not advice.',
   };
   function whyLine(row) {
@@ -1735,7 +1869,7 @@
       detail: none ? 'No NIFTY context recorded yet.' : ''};
   }
 
-  const api = Object.freeze({SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, sizingFacts, premiumFacts, liquidityFacts,
+  const api = Object.freeze({SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, sizingFacts, premiumFacts, liquidityFacts,
     DESK_TABS, OTHER_TAB, ALL_TAB, TAB_IDS, DEFAULT_TAB, tabDef, tabOf, tabOfCard, unitOf, instrumentOf, cardInstrument, tabBadges, parseTabPrefs,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,

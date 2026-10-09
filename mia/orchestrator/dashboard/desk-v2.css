@@ -37,9 +37,9 @@ body.desk-v2-on #app, body.desk-v2-on .lm-tour, body.desk-v2-on .coach-toggle.is
 .dv-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; background: var(--dv-s1); border: 1px solid var(--dv-line);
   border-radius: 8px; padding: 6px 10px; flex: none; }
 .dv-phase { font-weight: 700; letter-spacing: .03em; white-space: nowrap; }
-.dv-phase small { font-weight: 500; color: var(--dv-mu); margin-left: 6px; letter-spacing: 0; }
+.dv-phase small { font-weight: 500; color: var(--dv-mu); margin-left: 6px; letter-spacing: 0; font-size: 12px; }   /* T-622: a bare <small> is 0.83 em (10.83 px at 13 px) */
 .dv-q { display: inline-flex; gap: 5px; align-items: baseline; white-space: nowrap; }
-.dv-q b { font-size: 11.5px; color: var(--dv-mu); font-weight: 600; letter-spacing: .04em; }
+.dv-q b { font-size: 12px; color: var(--dv-mu); font-weight: 600; letter-spacing: .04em; }
 .dv-q[data-frozen="1"] .num { color: var(--dv-dim); }
 .dv-pill { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--dv-line); border-radius: 999px; padding: 1px 9px;
   font-size: 12px; color: var(--dv-mu); background: var(--dv-s2); white-space: nowrap; min-height: 24px; }
@@ -271,10 +271,10 @@ body.desk-v2-phone .dv-pill, body.desk-v2-phone .dv-q { white-space: normal; max
 /* status strip: one row at 1600 px and wider (T-389.4) */
 @media (min-width: 1600px) {
   .dv-strip { gap: 4px 5px; padding: 5px 8px; }   /* still wraps (never clips) when a long state text does not fit */
-  .dv-strip .dv-pill { padding: 1px 5px; font-size: 11.5px; gap: 4px; }
+  .dv-strip .dv-pill { padding: 1px 5px; font-size: 12px; gap: 4px; }   /* T-622: the 12 px floor holds in the strip too */
   .dv-strip > * { flex-shrink: 0; }
   .dv-strip .dv-refreshed { display: none; }   /* the time is in the ↻ button's title */
-  .dv-strip .dv-q b { font-size: 11px; }
+  .dv-strip .dv-q b { font-size: 12px; letter-spacing: 0; }
   .dv-strip .dv-phase { font-size: 13px; }
   .dv-strip .dv-seg button { padding: 3px 7px; }
   .dv-strip .dv-q .num { font-size: 13px; }
@@ -425,7 +425,7 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
 #desk-v2.dv-3col > .dv-right > .dv-rail { display: flex; flex-direction: column; gap: 6px; order: 1; }
 #desk-v2.dv-3col > .dv-right > .dv-rail > .dv-alertline, #desk-v2.dv-3col > .dv-right > .dv-rail > .dv-noticeline { margin: 0; flex: none; }
 #desk-v2.dv-3col > .dv-right > .dv-rail:not(:has(> :not([hidden]))) { display: none; }
-#desk-v2.dv-3col > .dv-right > .dw-panel { order: 3; margin: 0; }   /* T-606: under My trades / Today's plan (.dv-rlanes, order 2) */
+#desk-v2.dv-3col > .dv-right > .dw-panel { order: 3; margin: 0; }   /* T-612.5: the watchlist cards last (their list grows and shrinks) */
 /* the header row in the narrower right column: the NIFTY context gets two fixed lines (never cut to a few letters), the bias
    chip + sound controls one; heights fixed from the first paint (CLS 0) */
 #desk-v2.dv-3col > .dv-right .dv-hdrrow { grid-template-rows: 42px 26px; height: 72px; min-height: 72px; }
@@ -612,3 +612,19 @@ body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-r
 /* the case column is a size container: its header follows its own width, not the window's */
 #desk-v2 .dv-case { container-type: inline-size; container-name: dvcase; }
 @container dvcase (max-width: 699px) { .dv-hdec-label { display: none; } }
+/* T-612.2: the stage strip (one 28 px line under the desk tabs; counts are buttons; chevron separators drawn, not typed) */
+.dv-stagestrip { display: flex; align-items: stretch; height: 28px; margin: 0 0 4px; border-top: 1px solid var(--dv-line); border-bottom: 1px solid var(--dv-line); overflow: hidden; flex: none; background: var(--dv-s2); }
+.dv-stagebtn { flex: 1 1 auto; min-width: max-content; display: inline-flex; align-items: center; justify-content: center; gap: 2px; border: 0; background: transparent; color: var(--dv-mu); letter-spacing: -0.01em;
+  font: inherit; font-size: 12px; padding: 0 1px; cursor: pointer; position: relative; white-space: nowrap; }
+.dv-stagebtn + .dv-stagebtn { box-shadow: inset 1px 0 0 var(--dv-line); }
+.dv-stagebtn:hover { background: var(--dv-s3); color: var(--dv-tx); }
+.dv-stagebtn .dv-stagen { font-family: var(--dv-font); font-variant-numeric: tabular-nums; font-weight: 700; color: var(--dv-tx); font-size: 12px; }
+.dv-stagebtn[data-zero="1"] .dv-stagen { color: var(--dv-dim); font-weight: 500; }
+.dv-stagebtn[data-stage="approve"]:not([data-zero="1"]) .dv-stagen { color: var(--dv-dec); }
+.dv-stagebtn[data-stage="active"]:not([data-zero="1"]) .dv-stagen { color: var(--dv-up); }
+.dv-stagebtn.is-pulse { animation: dv-stagepulse .8s ease-in-out 1; }
+@keyframes dv-stagepulse { 50% { background: var(--dv-dec-bg); } }
+.is-flash { animation: dv-flash 1.2s ease-out 1; }
+@keyframes dv-flash { 0%, 40% { box-shadow: inset 0 0 0 2px var(--dv-dec); } 100% { box-shadow: none; } }
+@media (prefers-reduced-motion: reduce) { .dv-stagebtn.is-pulse, .is-flash { animation: none; } .is-flash { box-shadow: inset 0 0 0 2px var(--dv-dec); } }
+body.desk-v2-phone .dv-stagestrip { margin: 0 0 6px; }

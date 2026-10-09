@@ -72,16 +72,16 @@ test('each tab lists only its rows; My trades follows the tab unless "all"; hidd
   assert.ok(eq.lanes.flatMap(l => l.rows).every(r => r.kind === 'closedGroup' || r.tab === 'equity'), 'Equity: cash rows only');
   assert.deepEqual(eq.lanes.find(l => l.id === 'approve').rows.map(r => r.key).sort(), ['q:S1', 'q:S2']);
   assert.deepEqual(buy.lanes.find(l => l.id === 'approve').rows.map(r => r.key), ['q:25000']);
-  assert.deepEqual(sell.lanes.find(l => l.id === 'mine').rows.map(r => r.key), ['pos:SHORT1']);
+  assert.deepEqual(sell.lanes.find(l => l.id === 'active').rows.map(r => r.key), ['pos:SHORT1']);
   assert.match(sell.lanes.find(l => l.id === 'approve').empty, /^No option-selling ideas yet/);
-  assert.deepEqual(other.lanes.find(l => l.id === 'mine').rows.map(r => r.key), ['pos:FUT1']);
+  assert.deepEqual(other.lanes.find(l => l.id === 'active').rows.map(r => r.key), ['pos:FUT1']);
   // every row is on exactly one tab: the tabs together are the whole desk (nothing hidden)
   const union = [buy, sell, eq, other].flatMap(keysOf).sort();
   assert.deepEqual(union, keysOf(d0)); assert.deepEqual(keysOf(all), keysOf(d0));
   assert.equal(buy.lanes.find(l => l.id === 'approve').segHidden, 2);
   assert.equal(buy.lanes.find(l => l.id === 'approve').segOther, 'other tabs');
   const mineAll = M.buildDesk(src(), {now: NOW, tab: 'equity', mineAll: true});
-  assert.equal(mineAll.lanes.find(l => l.id === 'mine').rows.length, 4, 'My trades "all": every open trade on the Equity tab');
+  assert.equal(mineAll.lanes.find(l => l.id === 'active').rows.length, 4, 'My trades "all": every open trade on the Equity tab');
   assert.deepEqual(mineAll.lanes.find(l => l.id === 'approve').rows.map(r => r.key).sort(), ['q:S1', 'q:S2'], '"all" is My trades only');
 });
 

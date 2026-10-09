@@ -219,7 +219,7 @@ test('T-525 stable order: identical across 5 polls whose distances (and server o
 test('T-525 a card maps to its desk row: approvable idea first, then trade / waiting / paper idea; plan -> index watch; pick by symbol', () => {
   const rows = [{key: 'appr:i-1', kind: 'approaching', ideaId: 'i-1', lane: 'watching'}, {key: 'q:77', kind: 'idea', ideaId: 'i-1', approvable: true, lane: 'approve'},
     {key: 'q:78', kind: 'idea', ideaId: 'i-2', approvable: false, lane: 'watching'}, {key: 'appr:i-2', kind: 'approaching', ideaId: 'i-2', lane: 'watching'},
-    {key: 'watch:5', kind: 'watch', lane: 'watching'}, {key: 'pick:1', kind: 'pick', symbol: 'INOXWIND', lane: 'watching'}, {key: 'hist:9', kind: 'decided', ideaId: 'i-4', lane: 'done'}];
+    {key: 'watch:5', kind: 'watch', lane: 'watching'}, {key: 'pick:1', kind: 'pick', symbol: 'INOXWIND', lane: 'watching'}, {key: 'end:i-4', kind: 'ended', ideaId: 'i-4', lane: 'ended'}];
   assert.equal(dw.deskKeyFor(card(1), rows), 'q:77');
   assert.equal(dw.deskKeyFor(card(2, {stage: 'APPROACHING'}), rows), 'appr:i-2');
   assert.equal(dw.deskKeyFor({key: 'plan:CE', idea_id: null, stage: 'PLAN', symbol: 'NIFTY'}, rows), 'watch:5');
@@ -338,47 +338,23 @@ test('T-531 D6 lane rows carry a levels line: avg / SL / T1 for a trade, E / SL 
   assert.match(v2, /setText\(entry\.lvl, row\.lvl \|\| ''\)/);
 });
 
-// ── T-541 (user 9 Oct: "close trades should be collapsable") ────────────────────────────────────────────────────────────
-test('T-541 closed trades fold into one "Closed today (n) · gross ₹x" row in My trades: folded while a trade is open, open when none is', () => {
+// ── T-541 superseded by T-612 (user 9 Oct ~20:05, Q4: "closed trades removed from the desk") ───────────────────────────
+test('T-612 (Q4, supersedes T-541): closed trades are never desk rows, folded or not; no P&L fold; Review still gets them', () => {
   const now = Date.parse('2026-10-09T11:30:00+05:30');
   const closed = [{key: 'x1', name: 'SIM A', tradingsymbol: 'A', closed_at: '2026-10-09T10:40:00+05:30', avg_price: 120, exit_price: 101.5, pnl: -1200},
     {key: 'x2', name: 'SIM B', tradingsymbol: 'B', closed_at: '2026-10-09T11:00:00+05:30', avg_price: 100, exit_price: 104, pnl: 260}];
   const q = {items: [], blocked: [], held: [], watch: []};
   const open = {key: 'p1', position_id: 'p1', name: 'SIM OPEN', tradingsymbol: 'O', avg_price: 10, ltp: 11, stop: 9, targets: [12], opened_at: '2026-10-09T10:00:00+05:30'};
-  const mine = (active, o) => M.buildDesk({monitor: {active, queue: q, closed_today: {items: closed}}}, {now, ...o}).lanes.find(l => l.id === 'mine');
-  const a = mine([open]);
-  assert.deepEqual(a.rows.map(r => r.key), ['pos:p1', 'grp:closed'], 'collapsed by default while a trade is open');
-  const g = a.rows[1];
-  assert.equal(g.name, 'Closed today (2) · gross −₹940', 'the rows sum gross fill P&L: the label says gross, never net');
-  assert.match(g.sub, /gross \(charges not included\)/);
-  assert.equal(g.expanded, false);
-  assert.deepEqual(a.closedGroup, {count: 2, net: -940, basis: 'gross', expanded: false});
-  assert.equal(a.total, 1, 'the lane count is the open trades');
-  const b = mine([]);
-  assert.equal(b.closedGroup.expanded, true, 'expanded when nothing is open');
-  assert.equal(b.rows.filter(r => r.kind === 'closed').length, 2);
-  assert.equal(mine([open], {closedOpen: true}).rows.length, 4, "the user's remembered choice wins");
-  assert.equal(mine([], {closedOpen: false}).rows.length, 1);
-  const d = M.buildDesk({monitor: {active: [open], queue: q, closed_today: {items: closed}}}, {now});
-  assert.notEqual(M.neighbour(d, 'pos:p1', 1), 'grp:closed', 'j / k never selects the fold row');
+  const lingering = {...open, key: 'p2', position_id: 'p2', name: 'SIM JUST CLOSED', tradingsymbol: 'J', closing: true};
+  for (const o of [{}, {closedOpen: true}, {closedOpen: false}]) {
+    const d = M.buildDesk({monitor: {active: [open, lingering], queue: q, closed_today: {items: closed}}}, {now, ...o});
+    assert.deepEqual(d.lanes.find(l => l.id === 'active').rows.map(r => r.key), ['pos:p1'], 'only the open position; a closing (lingering) leg leaves too');
+    assert.equal(d.rows.some(r => r.kind === 'closed' || r.kind === 'closedGroup'), false);
+    assert.equal(d.lanes.some(l => l.closedGroup), false);
+    assert.deepEqual(d.closedRows.map(r => r.name), ['SIM A', 'SIM B'], 'Review › Your closed trades still reads them');
+  }
   const v2 = fs.readFileSync(path.join(dashboard, 'desk-v2.js'), 'utf8');
-  assert.match(v2, /setAttr\(entry\.n, 'aria-expanded', String\(Boolean\(row\.expanded\)\)\)/);
-  assert.match(v2, /try \{ localStorage\.setItem\(CLOSED_PREF, ui\.closedOpen \? '1' : '0'\); \} catch/);
-});
-
-test('T-541 label basis: "net" only from the Tracker day block (closed_net, rows sum to closed_gross), charges on the second line', () => {
-  const now = Date.parse('2026-10-09T11:30:00+05:30');
-  const closed = [{key: 'x1', name: 'SIM A', tradingsymbol: 'A', closed_at: '2026-10-09T10:40:00+05:30', avg_price: 120, exit_price: 101.5, pnl: -1200},
-    {key: 'x2', name: 'SIM B', tradingsymbol: 'B', closed_at: '2026-10-09T11:00:00+05:30', avg_price: 100, exit_price: 104, pnl: 260}];
-  const q = {items: [], blocked: [], held: [], watch: []};
-  const mine = day => M.buildDesk({monitor: {active: [], queue: q, closed_today: {items: closed, day}}}, {now}).lanes.find(l => l.id === 'mine');
-  const g = mine({closed_gross: -940, closed_net: -1105.4, costs: 165.4}).rows.find(r => r.kind === 'closedGroup');
-  assert.equal(g.name, 'Closed today (2) · net −₹1,105');
-  assert.match(g.sub, /net after charges ₹165.4 \(gross −₹940/);
-  assert.equal(g.metric, '−₹1,105');
-  // a day block on another basis (its gross does not match the rows) or without closed_net: gross, named as such
-  assert.equal(mine({closed_gross: -2000, closed_net: -2200, costs: 200}).rows.find(r => r.kind === 'closedGroup').name, 'Closed today (2) · gross −₹940');
-  assert.equal(mine({closed_gross: -940}).rows.find(r => r.kind === 'closedGroup').name, 'Closed today (2) · gross −₹940');
+  assert.doesNotMatch(v2, /CLOSED_PREF|toggleClosed|grp:closed/, 'the closed fold code is gone');
 });
 
 // ── T-540 (T-538 D-A, user 9 Oct): the desk says why there is no index idea today ───────────────────────────────────

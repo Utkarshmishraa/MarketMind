@@ -53,7 +53,8 @@
     const truth = !cv.checks.length ? '' : failed.length ? `Checks: ${failed.length} failed (${failed.map(c => c.name).join(', ')})` : `Checks: ${cv.checks.length}/${cv.checks.length} pass`;
     return [truth, cv.insight ? cv.insight.head : ''].filter(Boolean).join(' · ');
   }
-  const STAGE = {PENDING: 'IDEA', WATCHLIST: 'WATCHLIST', APPROACHING: 'APPROACHING', PLAN: 'PLAN'};
+  // T-612.5: a staged idea whose entry level is set but not yet triggered says TRIGGER SET (desk stage S2, desk-model ideaStage)
+  const STAGE = {PENDING: 'TRIGGER SET', WATCHLIST: 'WATCHLIST', APPROACHING: 'APPROACHING', PLAN: 'PLAN'};
   function rowView(r) {
     const d = r.distance || {}, p = r.price || {};
     const dist = fin(d.pct) ? (d.reached ? `beyond by ${Math.abs(d.pct).toFixed(2)}% (${money(Math.abs(d.rupees))})` : `${d.pct.toFixed(2)}% (${money(d.rupees)}) to go`) : 'distance —';
@@ -179,7 +180,7 @@
   // null = no desk row: the caller opens caseRow(card) instead (never a no-op).
   function deskKeyFor(card, rows) {
     if (!card) return null;
-    const live = (Array.isArray(rows) ? rows : []).filter(r => r && r.lane !== 'done' && !r.test);
+    const live = (Array.isArray(rows) ? rows : []).filter(r => r && r.lane !== 'done' && r.lane !== 'ended' && !r.test);   // T-612: an ended idea is not a live case
     const id = card.idea_id;
     if (id) {
       const mine = live.filter(r => r.ideaId === id || r.key === `appr:${id}`);
@@ -379,7 +380,9 @@
   // mark), so a poll that drops a row never pulls the case file up and down (CLS 0). Reset on collapse and on resize.
   let highWater = 0;
   function holdHeight() {
-    const wide = panel && panel.parentNode && panel.parentNode.classList && panel.parentNode.classList.contains('dv-3col');
+    // T-612: the panel lives in .dv-right since T-546, so the three-column test is on an ancestor (the parentNode test was
+    // always false there: the high-water mark never held and the panel shrank and grew with the rotating card count)
+    const wide = Boolean(panel && panel.closest && panel.closest('#desk-v2.dv-3col'));
     if (!wide || collapsed || panel.hidden) { highWater = 0; if (panel && panel.style.minHeight) panel.style.minHeight = ''; return; }
     panel.style.minHeight = '';
     highWater = Math.max(highWater, Math.ceil(panel.getBoundingClientRect().height));
@@ -416,7 +419,7 @@
     if (openPop) paintPop(v);
     paintPanel(v.watch);
   }
-  const onData = d => { payload = d && typeof d === 'object' ? d : null; error = null; paint(); };
+  const onData = d => { payload = d && typeof d === 'object' ? d : null; error = null; paint(); try { root.dispatchEvent(new CustomEvent('mia-desk-watch')); } catch { /* the strip recounts on the next render */ } };
   const onErr = e => { error = (e && e.message) || 'unavailable'; if (payload) payload = {...payload, bias: {...(payload.bias || {}), state: 'STALE', text: 'NIFTY bias: last answer (refresh failed)', reason: error}}; paint(); };
   function start() {
     if (!mount()) return false;
