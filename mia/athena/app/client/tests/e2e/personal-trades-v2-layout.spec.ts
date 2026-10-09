@@ -1,0 +1,139 @@
+import {test, expect, type Page} from '@playwright/test';
+
+// T-532 (T-529 audit V1/V2/V3): Personal trades v2 at 1366x768 and 1920x1080 with SIMULATED Tracker payloads only.
+// Every backend request is answered here (a catch-all refuses anything unmocked), so no live personal P&L is read or
+// captured. Run against a server built from this checkout, e.g.
+//   npx next dev -p 3217   then   PT_V2_BASE_URL=http://127.0.0.1:3217 npx playwright test personal-trades-v2-layout
+test.use({channel: process.platform === 'win32' ? 'msedge' : undefined, baseURL: process.env.PT_V2_BASE_URL || undefined});
+
+const istDay = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+const now = new Date();
+const today = istDay(now);
+const at = (hms: string, day = today) => new Date(`${day}T${hms}+05:30`).toISOString();
+const daysAgo = (n: number) => istDay(new Date(now.getTime() - n * 86_400_000));
+
+const OPEN_LEVELS = {
+  id: 'O1', status: 'OPEN', tradingsymbol: 'NIFTY26O1322550PE', display_name: 'NIFTY 13th w OCT 22550 PE', underlying: 'NIFTY', option_type: 'PE',
+  kind: 'OPTION', exchange: 'NFO', product: 'NRML', side: 'BUY', quantity: 65, lots: 1, lot_size: 65, max_quantity: 65, avg_price: 150.4,
+  ltp: 152.6, pnl: 143, unrealised: 143, realised: 0, pnl_pct: 1.46, opened_at: at('09:51:00'),
+  levels: {status: 'AVAILABLE', stop: 138.2, targets: [162.5, 171.0, 184.25], underlying_invalidation: 22710, method: 'atr', config_version: 'levels-v3'},
+  risk_now: {stop: 138.2, stop_source: 'MIA_RULE', risk_at_stop: 845.2, risk_at_stop_r: 0.14, r_multiple_now: 0.18},
+  risk_inputs: {status: 'OPEN', entry_charges: 20.5, partial_exit_charges: 0, current_stop: 138.2, stop_source: 'MIA_RULE'},
+  sizing: {budget: 6000, budget_label: '1R (simulated)', lots_that_fit: 2},
+  events: [{type: 'POSITION_OPENED', at: at('09:51:00'), price: 150.4}],
+};
+const OPEN_NO_LEVELS = {
+  ...OPEN_LEVELS, id: 'O2', tradingsymbol: 'BANKNIFTY26OCT56500CE', display_name: 'BANKNIFTY OCT 56500 CE', underlying: 'BANKNIFTY', option_type: 'CE',
+  lot_size: 30, quantity: 30, max_quantity: 30, avg_price: 210, ltp: 204.5, pnl: -165, unrealised: -165, opened_at: at('10:20:00'),
+  levels: {status: 'UNAVAILABLE', stop: null, targets: [], reasons: ['Orchestrator levels unreachable (simulated)']},
+  risk_now: {stop: 196, stop_source: 'USER', risk_at_stop: 512, risk_at_stop_r: 0.09, r_multiple_now: -0.39},
+  user_plan: {stop: 196, initial_stop: 196, initial_set_at: at('10:21:00'), set_at: at('10:21:00'), source: 'USER', moves: []},
+  events: [],
+};
+const closed = (i: number, day: string) => ({
+  id: `C${i}`, tradingsymbol: `FEDERALBNK26OCT${200 + i}CE`, display_name: `FEDERALBNK OCT ${200 + i} CE`, underlying: 'FEDERALBNK', option_type: 'CE', kind: 'OPTION',
+  exchange: 'NFO', product: 'MIS', side: 'BUY', entry_at: at('10:02:00', day), exit_at: at('10:40:00', day), entry_price: 4.5 + i / 10, exit_price: 5.1 + i / 10,
+  quantity: 5000, lots: 1, lot_size: 5000, gross_pnl: 3000, net_pnl: 2930.5, r_gross: 1.2, r_net: 1.17, r_multiple: 1.2,
+  costs: {brokerage: 40, stt: 18, exchange: 6, sebi: 0.01, stamp_duty: 0.2, gst: 5.29, total: 69.5, orders: 2},
+  stop: 4.0, stop_source: 'MIA_RULE', outcome: 'T1_BEFORE_STOP', events: ['TARGET_1_HIT'], hold_minutes: 38,
+  levels_at_entry: {stop: 4.0, targets: [5.1 + i / 10, 5.6 + i / 10], method: 'atr', config_version: 'levels-v3'},
+});
+const POSITIONS = {
+  as_of: now.toISOString(), items: [OPEN_LEVELS, OPEN_NO_LEVELS],
+  day: {realised: 2930.5, closed_gross: 3000, costs: 69.5, unrealised: -22, open_legs: 2, entries_today: 3},
+  sync: {last_ok_sync_at: now.toISOString(), last_sync_status: 'OK', market: 'OPEN'},
+};
+const TRADES = {items: [closed(0, today), ...Array.from({length: 9}, (_, i) => closed(i + 1, daysAgo(i + 1)))], totals: null};
+
+async function mockBackends(page: Page) {
+  const json = (body: unknown) => ({contentType: 'application/json', body: JSON.stringify(body)});
+  // refuse everything not mocked below (registered first, so the specific routes win)
+  await page.route('**/*', async route => {
+    const u = new URL(route.request().url());
+    const base = new URL(page.url() === 'about:blank' ? (process.env.PT_V2_BASE_URL || 'http://127.0.0.1:3000') : page.url());
+    if (u.origin === base.origin && !u.pathname.startsWith('/mia-backend/')) return route.continue();
+    return route.fulfill({status: 503, ...json({detail: 'e2e fixture: not mocked'})});
+  });
+  await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json(POSITIONS)));
+  await page.route('**/mia-backend/tracker/api/tracker/personal/trades*', route => route.fulfill(json(TRADES)));
+  await page.route('**/mia-backend/tracker/api/tracker/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'LIVE', label: 'live (simulated)'}})));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, one_r: 6000, daily_limit_r: 3, daily_budget: 18000, realised_net: 2930.5, open_risk: 1357.2, used: null, used_pct: null, legs: []})));
+}
+
+for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
+  test(`personal trades v2 at ${width}x${height}: list, key cards and ladder above the fold, nothing clipped`, async ({page}, info) => {
+    await page.setViewportSize({width, height});
+    await mockBackends(page);
+    await page.goto('/personal-trades?pt=v2');
+    const file = page.getByTestId('trade-file');
+    await expect(file).toBeVisible({timeout: 30_000});
+    // the first OPEN trade is selected by default (V3), and its file shows the key cards and the ladder
+    await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('22550 PE');
+    const rows = page.getByTestId('trade-row');
+    await expect(rows.first()).toBeInViewport({ratio: 1});
+    await expect(rows.nth(1)).toBeInViewport({ratio: 1});
+    // V3: open rows carry the levels column
+    await expect(rows.first().getByTestId('row-levels')).toContainText('Stop');
+    await expect(rows.first().getByTestId('row-levels')).toContainText('T1');
+    // V1: the key cards are fully on the first screen (not clipped by the file's own scroller either)
+    await expect(page.getByLabel('Key figures')).toBeInViewport({ratio: 1});
+    const ladder = page.getByTestId('price-ladder');
+    await expect(ladder).toBeInViewport();
+    await expect(ladder).toContainText('Target 3');
+    await expect(ladder).toContainText('Invalidation');
+    if (width >= 1280) {
+      // V2: the ladder sits to the RIGHT of the key cards (not below)
+      const c = await page.getByLabel('Key figures').boundingBox(), l = await ladder.boundingBox();
+      expect(c && l && l.x >= c.x + c.width - 1, 'ladder starts right of the key cards').toBeTruthy();
+      expect(c && l && l.y < c.y + c.height, 'ladder overlaps the key cards vertically').toBeTruthy();
+      expect(l && l.y + 120 <= height, 'ladder top rows visible at first paint').toBeTruthy();
+    }
+    // no horizontal page scroll and no clipped key text in the strip, list rows, key cards or ladder
+    const layout = await page.evaluate(() => {
+      const root = document.querySelector('[data-testid="pt-v2"]') as HTMLElement;
+      const clipped = [...document.querySelectorAll('[data-testid="pt-v2"] header b, [data-testid="row-levels"] *, [aria-label="Key figures"] dd, [data-testid="price-ladder"] li > span')]
+        .filter(el => (el as HTMLElement).scrollWidth > (el as HTMLElement).clientWidth + 1 && getComputedStyle(el).overflow !== 'visible')
+        .map(el => (el.textContent || '').slice(0, 40));
+      // elements that actually scroll vertically; none may sit inside another (the audit found .root around .list)
+      const scrollers = [root, ...root.querySelectorAll('*')].filter(el => /(auto|scroll)/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1);
+      const nested = scrollers.filter(el => scrollers.some(o => o !== el && o.contains(el))).map(el => String((el as HTMLElement).className).slice(0, 40));
+      return {hScroll: document.documentElement.scrollWidth > innerWidth + 1, rootH: root.scrollWidth > root.clientWidth + 1, clipped, nested};
+    });
+    expect(layout.hScroll, 'no horizontal page scroll').toBe(false);
+    expect(layout.rootH, 'no horizontal scroll inside the page').toBe(false);
+    expect(layout.clipped, 'no clipped figures').toEqual([]);
+    expect(layout.nested, 'no scroller inside another scroller').toEqual([]);
+    const shot = await page.screenshot();
+    await info.attach(`pt-v2-fixture-${width}`, {body: shot, contentType: 'image/png'});
+    if (process.env.PT_V2_SHOTS) {
+      const fs = await import('node:fs');
+      fs.mkdirSync(process.env.PT_V2_SHOTS, {recursive: true});
+      fs.writeFileSync(`${process.env.PT_V2_SHOTS}/personal-trades-v2-fixture-${width}.png`, shot);
+    }
+  });
+}
+
+// T-541: closed trades fold under one header (collapsed while a trade is open); click, Enter and Space toggle it, a closed
+// trade still opens its file, and the choice survives a reload (localStorage).
+test('personal trades v2: the closed group toggles and remembers its state', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await mockBackends(page);
+  await page.goto('/personal-trades?pt=v2');
+  const toggle = page.getByTestId('closed-toggle');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false', {timeout: 30_000});
+  await expect(toggle).toContainText('Closed (10)');
+  await expect(toggle).toContainText('net +₹29,305.00');
+  await expect(page.getByTestId('trade-row')).toHaveCount(2);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByTestId('trade-row')).toHaveCount(12);
+  await page.getByTestId('trade-row').filter({hasText: 'FEDERALBNK OCT 203 CE'}).click();
+  await expect(page.getByTestId('trade-file')).toContainText('FEDERALBNK OCT 203 CE');
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Space');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await page.reload();
+  await expect(page.getByTestId('closed-toggle')).toHaveAttribute('aria-expanded', 'true', {timeout: 30_000});
+});

@@ -12,7 +12,7 @@ import SetStopForm from '../personal/SetStopForm';
 import {
   acctR, closedReview, entryStopOf, eventsOf, exitAfterStop, exitSourceOf, fillsTable, fmtAcctR, fmtTradeR, istDay, istHM, partialExit,
   physicalSettlementNote, rowChip, ruleLevels, squareOffFact, stopMoves, stopReached, stopReachedText, stopSourceWord,
-  timeState, unavailableText, UNAVAILABLE, UNKNOWN,
+  isOption, timeState, unavailableText, UNAVAILABLE, UNKNOWN,
 } from './model';
 import {closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor} from './plain';
 import {LEARN, WHY} from './teaching';
@@ -115,7 +115,7 @@ function OpenTrade({p, ctx}) {
     <KV items={[
       ['Side · qty', `${p.side || DASH} ${qty != null ? fmtInt(qty) : DASH}${qty != null && lot ? ` (${fmtInt(qty / lot)} × ${fmtInt(lot)})` : ''}`],
       ['Average entry', `${fmtPrice(p.avg_price)}`, undefined, `Basis ${p.avg_basis || DASH}`],
-      ['LTP', `${fmtPrice(p.ltp)}${stale ? ' (STALE)' : ''}`, undefined, ctx.strip?.lastSync ? `Kite read ${istHM(ctx.strip.lastSync)}` : undefined],
+      [isOption(p) ? 'LTP (premium)' : 'LTP', `${fmtPrice(p.ltp)}${stale ? ' (STALE)' : ''}`, undefined, ctx.strip?.lastSync ? `Kite read ${istHM(ctx.strip.lastSync)}` : undefined],
       ['Open P&L (fills, gross)', `${fmtRupees(isNum(p.unrealised) ? p.unrealised : p.pnl)} · ${fmtPct(p.pnl_pct)}`, stale ? undefined : tone(isNum(p.unrealised) ? p.unrealised : p.pnl)],
       ['Now', isNum(p.risk_now?.r_multiple_now) ? fmtTradeR(p.risk_now.r_multiple_now) : `trade R ${UNKNOWN} (no stop recorded at entry)`],
       ['Current stop', isNum(p.risk_now?.stop) ? `${fmtPrice(p.risk_now.stop)} · ${stopSourceWord(p.risk_now.stop_source)}` : `${UNKNOWN}: no stop set`],
@@ -221,24 +221,25 @@ function Summary({p, ctx, open}) {
           <dt>{c.label}</dt>
           <dd className={styles.num} data-tone={c.tone}>{c.tone === 'up' ? <span className={styles.srOnly}>up </span> : c.tone === 'down' ? <span className={styles.srOnly}>down </span> : null}{c.value}</dd>
           <dd className={styles.cardSub}>{c.sub}</dd>
+          {c.spot ? <dd className={styles.cardSub} data-testid="underlying-spot" title={c.spot.title}>{c.spot.text}</dd> : null}
         </div>)}
       </dl>
       {ladder ? <div className={styles.ladder} aria-label="Price ladder, highest first" data-testid="price-ladder">
-        <div className={styles.ladderHead}><span>Price ladder</span><span>₹ / unit</span><span>Whole position</span></div>
+        <div className={styles.ladderHead}><span>Price ladder</span><span>{isOption(p) ? 'Premium ₹' : '₹ / unit'}</span><span title="The whole position, from your entry, before charges">Position ₹</span></div>
         <ol>
-          {ladder.map(r => <li key={r.key} data-kind={r.kind}>
+          {ladder.map(r => <li key={r.key} data-kind={r.kind} data-missing={r.missing ? 'true' : undefined} data-testid={`ladder-${r.key}`}>
             <span className={styles.rung} aria-hidden="true" />
-            <span className={styles.rLabel}>{r.label}<small>{r.note}</small></span>
+            <span className={styles.rLabel} title={r.note}>{r.label}<small>{r.note}</small></span>
             <span className={styles.num}>{r.value}</span>
             <span className={styles.num} data-tone={r.tone}>{r.rupees ?? ''}</span>
           </li>)}
         </ol>
-        <p className={styles.dim}>From your entry, before charges.</p>
+        <p className={styles.dim}>Position ₹: the whole position from your entry, before charges.{isOption(p) ? ' Prices are the option premium; invalidation is the underlying.' : ''}</p>
       </div> : null}
+      <dl className={styles.terms} aria-label="What these words mean">
+        {terms.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+      </dl>
     </div>
-    <dl className={styles.terms} aria-label="What these words mean">
-      {terms.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-    </dl>
   </section>;
 }
 
@@ -283,8 +284,8 @@ export default function TradeFile({row, ctx}) {
     </div>
     {why ? <p className={styles.whyText} role="note">{WHY[chip.why] || ''}</p> : null}
     <div className={styles.body}>
+      <Summary p={p} ctx={ctx} open={open} />
       <div className={styles.flow}>
-        <Summary p={p} ctx={ctx} open={open} />
         <Step n={1} title="The alert that led to it" state="na" tag={['N/A', 'info']} learn={learn.alert} lead="No MIA alert is linked to this trade: you took it yourself.">
           <Details><p className={styles.note}>No MIA alert link on this trade: {unavailableText('the Tracker sends no alert or idea link for personal legs', 'T-391.3')}. Alert time vs your fill, the premium move against the chase limit and the chased-fill cost ("idea entry / your fill", slippage in ₹/lot and R (acct), risk per lot before and after) show here once it exists.</p></Details>
         </Step>

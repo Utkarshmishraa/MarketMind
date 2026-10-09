@@ -156,7 +156,7 @@ export function stopReached(p = {}) {
   if (!hit && !through) return null;
   const pts = stop != null && ltp != null ? Math.max(0, sideSign(p) * (stop - ltp)) : null;
   return {pts, rupees: pts != null && qty != null ? pts * qty : null, tradeR: num(p.risk_now?.r_multiple_now), since: hit?.at || null, qty,
-    option: String(p.kind || '').toUpperCase() === 'OPTION' || ['CE', 'PE'].includes(String(p.option_type || '').toUpperCase())};
+    option: isOption(p)};
 }
 
 /** "Past the stop 1.60 pts · ₹48.00 · −1.07 trade R · since 11:41 · qty to exit 30 · exit is a limit order (no SL-M on options)". */
@@ -328,6 +328,28 @@ export function buildLanes({positions, trades, now = Date.now()} = {}) {
   };
 }
 export const allRows = lanes => [...lanes.carried, ...lanes.open, ...lanes.closedToday, ...lanes.earlier];
+/**
+ * T-541: the folded "Closed (n) · net ₹x" header. Net is the sum of the trades' net after charges; trades without a net
+ * are counted and named, never added as zero.
+ */
+export function closedSummary(rows = []) {
+  const nets = rows.map(r => r?.p?.net_pnl).filter(isNum).map(Number);
+  const unknown = rows.length - nets.length;
+  const net = nets.length ? nets.reduce((a, b) => a + b, 0) : null;
+  const text = rows.length === 0 ? 'none' : net == null ? `net ${UNKNOWN}` : `net ${fmtRupees(net)}${unknown ? ` · ${fmtInt(unknown)} net ${UNKNOWN}` : ''}`;
+  return {count: rows.length, net, unknown, text,
+    title: unknown ? `${fmtInt(unknown)} closed trade(s) have no net after charges yet; they are not added as zero` : 'Sum of net after charges of the closed trades listed'};
+}
+export const CLOSED_OPEN_KEY = 'mia.personalTradesV2.closedOpen';
+/** The remembered expanded state of the closed group: true / false, or null when the user never chose (try/catch: storage may be blocked). */
+export function readClosedOpen() {
+  try { const v = window.localStorage.getItem(CLOSED_OPEN_KEY); return v === 'true' ? true : v === 'false' ? false : null; } catch { return null; }
+}
+export function writeClosedOpen(v) {
+  try { window.localStorage.setItem(CLOSED_OPEN_KEY, v ? 'true' : 'false'); } catch { /* storage blocked: the choice lasts this visit */ }
+}
+/** The row selected before the user picks one: the first open trade (carried first, as listed), else the first row. */
+export const defaultRow = lanes => [...lanes.carried, ...lanes.open][0] || allRows(lanes)[0] || null;
 
 export const noStop = row => (row.kind === 'open' ? !isNum(row.p.risk_now?.stop) : !isNum(row.p.stop));
 export function matchesFilter(row, filter, ctx = {}) {
@@ -358,6 +380,25 @@ export function rowChip(row, ctx = {}) {
   return {word: 'KEPT RULES', tier: 'ok', why: 'keptRules'};
 }
 
+/** An option leg (CE / PE): its price is the PREMIUM, not the underlying (T-529 V5). */
+export const isOption = (p = {}) => String(p.kind || '').toUpperCase() === 'OPTION' || ['CE', 'PE'].includes(String(p.option_type || '').toUpperCase());
+
+/**
+ * T-532 (T-529 V3): the levels column of an open row, details left / levels right: average entry, current stop, T1 and
+ * trade R now. A missing value says why in its title, never a zero.
+ */
+export function openRowLevels(p = {}) {
+  const t1 = Array.isArray(p.levels?.targets) ? p.levels.targets.find(isNum) : null;
+  const stop = num(p.risk_now?.stop), r = num(p.risk_now?.r_multiple_now);
+  const lvWhy = p.levels?.status && p.levels.status !== 'AVAILABLE' ? `MIA rule levels ${UNAVAILABLE}` : 'no MIA rule target';
+  return [
+    {key: 'avg', label: 'Avg', value: isNum(p.avg_price) ? fmtPrice(p.avg_price) : DASH, title: isNum(p.avg_price) ? `Average entry${isOption(p) ? ' (premium)' : ''}` : `Average entry ${UNKNOWN}`},
+    {key: 'stop', label: 'Stop', value: stop != null ? fmtPrice(stop) : 'none', tone: stop != null ? undefined : 'act', title: stop != null ? `Current stop · ${stopSourceWord(p.risk_now?.stop_source)}` : 'No stop set: risk and trade R cannot be measured'},
+    {key: 't1', label: 'T1', value: t1 != null ? fmtPrice(t1) : DASH, title: t1 != null ? 'Target 1 (MIA rule)' : lvWhy},
+    {key: 'r', label: 'R', value: r != null ? fmtRMultiple(r) : DASH, tone: r == null || r === 0 ? undefined : r > 0 ? 'up' : 'down', title: r != null ? 'trade R now, from the stop recorded at entry' : 'trade R UNKNOWN: no stop recorded at entry'},
+  ];
+}
+
 export function rowView(row, ctx = {}) {
   const p = row.p;
   const name = displayNameOf(p);
@@ -367,7 +408,8 @@ export function rowView(row, ctx = {}) {
     const qty = num(p.quantity), lot = num(p.lot_size);
     const lots = qty != null && lot ? `${fmtInt(Math.abs(qty) / lot)} lot${Math.abs(qty) / lot === 1 ? '' : 's'}` : qty != null ? `qty ${fmtInt(Math.abs(qty))}` : DASH;
     return {name, product, chip, metric: fmtRupees(num(p.unrealised) ?? num(p.pnl)), metricValue: num(p.unrealised) ?? num(p.pnl),
-      sub: [p.side, lots, `LTP ${fmtPrice(p.ltp)}`, isNum(p.risk_now?.r_multiple_now) ? fmtTradeR(p.risk_now.r_multiple_now) : null].filter(Boolean).join(' · ')};
+      sub: [p.side, lots, `${isOption(p) ? 'Premium' : 'LTP'} ${fmtPrice(p.ltp)}`].filter(Boolean).join(' · '),
+      levels: openRowLevels(p)};
   }
   // net trade R (T-400); a Tracker without r_net still sends the gross multiple, labelled as gross
   const r = isNum(p.r_net) ? `${fmtTradeR(p.r_net)} net` : isNum(p.r_multiple) ? `${fmtTradeR(p.r_multiple)} gross` : `trade R ${UNKNOWN}`;

@@ -4,13 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { loadPtConfig } from '../components/personal-v2/server-config.js';
 import {
-  BACKEND_TICKETS, buildLanes, budgetLine, closedReview, entryStopOf, exitSourceOf, fillsTable, fmtAcctR, fmtTradeR, levelMeasure, partialExit, READ_PATHS,
+  BACKEND_TICKETS, buildLanes, budgetLine, CLOSED_OPEN_KEY, closedSummary, defaultRow, openRowLevels, readClosedOpen, writeClosedOpen, closedReview, entryStopOf, exitSourceOf, fillsTable, fmtAcctR, fmtTradeR, levelMeasure, partialExit, READ_PATHS,
   readPlan, rBuckets, ruleAdherence, rowChip, ruleLevels, squareOffFact, stopReached, stopReachedText, stopRisk, stripFigures, timeState, tradingMonth,
 } from '../components/personal-v2/model.js';
 import { pickPtMode, PT_KEY, queryChoice } from '../components/personal-v2/switch.js';
 import { LEARN_KEY, readLearn, writeLearn } from '../components/personal-v2/teaching.js';
 import TradeFile from '../components/personal-v2/TradeFile.jsx';
-import { closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor } from '../components/personal-v2/plain.js';
+import { closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor, underlyingLine } from '../components/personal-v2/plain.js';
 import PerformanceV2 from '../components/personal-v2/PerformanceV2.jsx';
 import PersonalTradesSwitch from '../components/personal-v2/PersonalTradesSwitch.jsx';
 import { loadPositionsAll, loadRiskDay, PersonalTradesView } from '../components/personal-v2/PersonalTradesV2.jsx';
@@ -407,9 +407,9 @@ describe('trade file reads in one look (plain sentence, key figures, Details clo
     expect(closedSentence(C2)).toBe('You bought 1 lot (65 qty) of NIFTY 13th w OCT 25150 CE at ₹92.60 and sold at ₹71.80 — loss ₹1,410.87 after charges (−1.36 trade R).');
     const html = renderToStaticMarkup(<TradeFile row={{ id: 'C2', kind: 'closed', p: C2 }} ctx={ctxFor()} />);
     expect(sumOf(html)).toMatch(/^ You bought 1 lot \(65 qty\)/);
-    expect(keyCards(C2, { open: false }).map((c) => c.label)).toEqual(['Entry ₹', 'Exit ₹', 'Stop at entry ₹', 'Target ₹', 'P&L', 'Trade R']);
+    expect(keyCards(C2, { open: false }).map((c) => c.label)).toEqual(['Entry premium ₹', 'Exit premium ₹', 'Stop at entry ₹', 'Target ₹', 'P&L', 'Trade R']);
     expect(keyCards(C2, { open: false }).find((c) => c.key === 'pnl')).toMatchObject({ value: '−₹1,410.87', sub: 'after ₹58.87 charges', tone: 'down' });
-    expect(priceLadder(C2, { open: false }).map((r) => r.label)).toEqual(['Target 2', 'Target 1', 'Entry', 'Stop at entry', 'Exit']);
+    expect(priceLadder(C2, { open: false }).map((r) => r.label)).toEqual(['Target 3', 'Target 2', 'Target 1', 'Entry', 'Stop at entry', 'Exit', 'Invalidation']);
     expect(text(html)).toMatch(/You kept \d+ rules? and broke 1 \(exit at or before the stop\)/);
     expect(html).not.toMatch(/<svg|<img|<canvas/);
   });
@@ -425,7 +425,7 @@ describe('trade file reads in one look (plain sentence, key figures, Details clo
     expect(openSentence(T2, { stale: true, lastSync: at('11:30:00') })).toMatch(/It was ₹131\.60 at 11:30 \(STALE\)/);
     const html = renderToStaticMarkup(<TradeFile row={{ id: 'T2', kind: 'open', p: T2 }} ctx={ctxFor()} />);
     expect(html).toMatch(/data-testid="risk-sentence"/);
-    expect(priceLadder(T2, { open: true }).map((r) => r.key)).toEqual(['now', 'entry', 'stop0', 'stop']);
+    expect(priceLadder(T2, { open: true }).map((r) => r.key)).toEqual(['t3', 't2', 't1', 'now', 'entry', 'stop0', 'stop', 'invalid']);
   });
   it('every step leads with one sentence; the long material is inside a closed Details', () => {
     const html = renderToStaticMarkup(<TradeFile row={{ id: 'T2', kind: 'open', p: T2 }} ctx={ctxFor()} />);
@@ -449,5 +449,107 @@ describe('trade file reads in one look (plain sentence, key figures, Details clo
     expect(words).not.toMatch(/\b(approve|you should|recommend|place an order)\b/i);
     expect(ruleTally([{ status: 'KEPT', label: 'A' }, { status: 'BROKEN', label: 'Exit at or before the stop' }, { status: 'UNAVAILABLE', label: 'C' }]))
       .toBe('You kept 1 rule and broke 1 (exit at or before the stop); 1 could not be checked (UNAVAILABLE).');
+  });
+});
+
+// T-532 (T-529 audit V2/V3/V5; user 9 Oct: "cards aligned, all the required details on one side and targets on the
+// other"): the ladder always has the T3 and invalidation slots, open list rows carry a levels column, option prices are
+// labelled as the premium and the underlying spot is a separate (here UNAVAILABLE) line.
+describe('T-532 ladder slots, list levels column, premium vs underlying', () => {
+  it('ladder: T3 and invalidation keep their slots with "—" and the reason when the rule did not set them', () => {
+    const lad = priceLadder(E1, { open: true });
+    expect(lad.map((r) => r.key)).toEqual(['t3', 't2', 't1', 'entry', 'now', 'stop', 'invalid']);
+    expect(lad.find((r) => r.key === 't3')).toMatchObject({ value: '—', missing: true, note: 'the MIA rule set no T3', rupees: null });
+    expect(lad.find((r) => r.key === 'invalid')).toMatchObject({ value: '—', missing: true, note: 'the MIA rule levels carry no invalidation' });
+    // levels UNAVAILABLE: every empty slot names the Tracker's reason
+    const t2 = priceLadder(T2, { open: true });
+    expect(t2.filter((r) => r.missing).map((r) => r.note)).toEqual(Array(4).fill('MIA rule levels UNAVAILABLE: Orchestrator levels unreachable (ConnectError)'));
+  });
+  it('ladder: T3 and the underlying invalidation shown when the levels have them; invalidation is spot, never in ₹ of the position', () => {
+    const full = { ...E1, levels: { ...E1.levels, targets: [238, 252, 266.5], underlying_invalidation: 56900 } };
+    const lad = priceLadder(full, { open: true });
+    expect(lad.map((r) => r.key)).toEqual(['t3', 't2', 't1', 'entry', 'now', 'stop', 'invalid']);
+    expect(lad[0]).toMatchObject({ label: 'Target 3', value: '266.50', rupees: '+₹1,695.00' });   // (266.50 − 210) × 30
+    expect(lad.at(-1)).toMatchObject({ label: 'Invalidation', value: '56,900.00', rupees: null, note: 'BANKNIFTY spot, not premium', missing: false });
+    // a sell is the mirror: targets below the entry, the empty slot below them
+    const sell = { ...E1, side: 'SELL', avg_price: 200, ltp: 198, levels: { status: 'AVAILABLE', stop: 220, targets: [190, 180] }, risk_now: { ...E1.risk_now, stop: 220 } };
+    expect(priceLadder(sell, { open: true }).map((r) => r.key)).toEqual(['stop', 'entry', 'now', 't1', 't2', 't3', 'invalid']);
+  });
+  it('trade file: the ladder renders every slot; option prices say premium; the underlying spot line says why it is empty', () => {
+    const html = renderToStaticMarkup(<TradeFile row={{ id: 'E1', kind: 'open', p: E1 }} ctx={ctxFor()} />);
+    for (const k of ['t3', 't2', 't1', 'now', 'entry', 'stop', 'invalid']) expect(html).toMatch(new RegExp(`data-testid="ladder-${k}"`));
+    expect(html).toMatch(/data-missing="true" data-testid="ladder-t3"/);
+    const t = text(html);
+    expect(t).toMatch(/Premium now ₹/);
+    expect(t).toMatch(/Premium ₹ Position ₹/);
+    expect(t).toMatch(/LTP \(premium\)/);
+    expect(underlyingLine(E1)).toEqual({ text: 'BANKNIFTY spot —', title: 'BANKNIFTY spot UNAVAILABLE: the Tracker sends no underlying price for this leg' });
+    expect(underlyingLine({ ...E1, underlying_ltp: 56712.4 }).text).toBe('BANKNIFTY spot ₹56,712.40');
+    expect(html).toMatch(/data-testid="underlying-spot" title="BANKNIFTY spot UNAVAILABLE/);
+    // a non-option keeps the plain labels
+    const fut = { ...E1, option_type: 'FUT', kind: 'FUTURE' };
+    expect(keyCards(fut, { open: true }).find((c) => c.key === 'now')).toMatchObject({ label: 'Now ₹', spot: null });
+  });
+  it('list: open rows carry Avg / Stop / T1 / R in a levels column; closed rows do not', () => {
+    expect(openRowLevels(E1).map((l) => [l.label, l.value])).toEqual([['Avg', '210.00'], ['Stop', '196.00'], ['T1', '238.00'], ['R', '−0.36']]);
+    expect(openRowLevels(T3).find((l) => l.key === 'stop')).toMatchObject({ value: 'none', tone: 'act' });
+    expect(openRowLevels(T2).find((l) => l.key === 't1')).toMatchObject({ value: '—', title: 'MIA rule levels UNAVAILABLE' });
+    const lanes = buildLanes({ positions: { items: [T2, E1] }, trades: { items: [C1, C2] }, now: NOW });
+    const strip = stripFigures({ day: DAY, riskDay: RISK_DAY_NO_STOP, sync: {}, phone: false, now: NOW });
+    const html = renderToStaticMarkup(<PersonalTradesView lanes={lanes} range={{ from: '2026-09-08', to: D }} selectedId="E1" view="trades" viewed={new Set()} errors={{}} strip={strip} phone={false} ctx={ctxFor({ strip })} />);
+    expect((html.match(/data-testid="row-levels"/g) || []).length).toBe(2);
+    expect((html.match(/data-testid="trade-row"/g) || []).length).toBe(2);   // closed trades folded (T-541)
+    const row = (/data-testid="trade-row" data-levels="true"[\s\S]*?<\/button>/.exec(html) || [])[0];
+    expect(text(row)).toMatch(/NIFTY 13th w OCT 25200 CE BUY · 1 lot · Premium 131\.60 .*Avg 118\.20 Stop 104\.00 T1 — R \+1\.31/);
+    // the date range sits behind one chip; the status pills share the view row
+    expect(text(html)).toMatch(/Range 08\/09 – 08\/10/);
+    expect(html).toMatch(/aria-label="Status and page controls"/);
+  });
+  it('default selection: the first open trade, else the first row', () => {
+    const lanes = buildLanes({ positions: { items: [T2] }, trades: { items: [C1, C2] }, now: NOW });
+    expect(defaultRow(lanes).id).toBe('T2');
+    expect(defaultRow(buildLanes({ positions: { items: [] }, trades: { items: [C1, C2] }, now: NOW })).id).toBe('C1');
+    expect(defaultRow(buildLanes({}))).toBe(null);
+  });
+});
+
+// T-541 (user 9 Oct: "close trades should be collapsable"): closed trades fold under "Closed (n) · net ₹x".
+describe('T-541 closed trades fold into one group', () => {
+  const view = (items) => {
+    const lanes = buildLanes({ positions: { items }, trades: { items: [C1, C2] }, now: NOW });
+    const strip = stripFigures({ day: DAY, riskDay: null, sync: {}, phone: false, now: NOW });
+    return renderToStaticMarkup(<PersonalTradesView lanes={lanes} range={{ from: '2026-09-08', to: D }} selectedId="C1" view="trades" viewed={new Set()} errors={{}} strip={strip} phone={false} ctx={ctxFor({ strip })} />);
+  };
+  it('with an open trade: collapsed, the header shows the count and the net; the selected closed trade keeps its file', () => {
+    const html = view([T2]);
+    expect(html).toMatch(/aria-expanded="false"[^>]*data-testid="closed-toggle"/);
+    expect(text(html)).toMatch(/Closed \(2\) net −₹331\.96/);   // 1,078.91 − 1,410.87
+    expect(html).not.toMatch(/data-testid="closed-group"/);
+    expect((html.match(/data-testid="trade-row"/g) || []).length).toBe(1);
+    expect(html).toMatch(/data-testid="trade-file"/);
+    expect(text(html)).toMatch(/NIFTY 13th w OCT 25050 PE/);
+  });
+  it('with nothing open: expanded by default', () => {
+    const html = view([]);
+    expect(html).toMatch(/aria-expanded="true"[^>]*data-testid="closed-toggle"/);
+    expect(html).toMatch(/data-testid="closed-group"/);
+    expect((html.match(/data-testid="trade-row"/g) || []).length).toBe(2);
+  });
+  it('a trade without a net is counted and named, never added as zero', () => {
+    const rows = [{ p: C1 }, { p: { ...C2, net_pnl: null } }];
+    expect(closedSummary(rows)).toMatchObject({ count: 2, net: 1078.91, unknown: 1, text: 'net +₹1,078.91 · 1 net UNKNOWN' });
+    expect(closedSummary([]).text).toBe('none');
+  });
+  it('the choice is remembered per browser; blocked storage never throws', () => {
+    const store = new Map();
+    vi.stubGlobal('window', { localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) } });
+    expect(readClosedOpen()).toBe(null);
+    writeClosedOpen(true);
+    expect(store.get(CLOSED_OPEN_KEY)).toBe('true');
+    expect(readClosedOpen()).toBe(true);
+    vi.stubGlobal('window', { get localStorage() { throw new Error('blocked'); } });
+    expect(readClosedOpen()).toBe(null);
+    expect(() => writeClosedOpen(false)).not.toThrow();
+    vi.unstubAllGlobals();
   });
 });

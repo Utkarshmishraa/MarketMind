@@ -3,7 +3,7 @@
 // a small set of key figures (label · value · short basis), a price ladder and one-line meanings of the words used.
 // Nothing new is computed that the file did not already show; unknown stays UNKNOWN with its reason, never zero.
 import {DASH, displayNameOf, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum} from '@/lib/personal-trades';
-import {entryStopOf, fmtAcctR, fmtTradeR, istHM, stopSourceWord, UNKNOWN} from './model';
+import {entryStopOf, fmtAcctR, fmtTradeR, isOption, istHM, stopSourceWord, UNAVAILABLE, UNKNOWN} from './model';
 
 const n = v => (isNum(v) ? Number(v) : null);
 const abs = v => fmtRupees(Math.abs(Number(v)), {signed: false});
@@ -56,17 +56,30 @@ export function riskSentence(p = {}) {
 
 const card = (key, label, value, sub, t, unknown) => ({key, label, value, sub, tone: t, unknown: Boolean(unknown)});
 
+/**
+ * T-529 V5: an option's price is its premium; the underlying spot is a different number. The Tracker personal payload
+ * sends no underlying price today, so the line says so instead of showing a number that is not there.
+ */
+export function underlyingLine(p = {}) {
+  const name = p.underlying || 'Underlying';
+  const spot = [p.underlying_ltp, p.underlying_price].find(isNum);
+  return spot != null ? {text: `${name} spot ₹${fmtPrice(spot)}`, title: `${name} spot: the underlying price, not the option premium`}
+    : {text: `${name} spot ${DASH}`, title: `${name} spot ${UNAVAILABLE}: the Tracker sends no underlying price for this leg`};
+}
+
 /** The key figures of the trade, in a fixed order: Entry · Now/Exit · Stop · Target · P&L · trade R. */
 export function keyCards(p = {}, {open, stale, lastSync} = {}) {
   const entryStop = entryStopOf(open ? p : {...p, exit_at: p.exit_at ?? null});
+  const opt = isOption(p);
   if (open) {
     const t = Array.isArray(p.levels?.targets) ? p.levels.targets : [];
     const pnl = isNum(p.unrealised) ? p.unrealised : p.pnl;
     const stop = p.risk_now?.stop;
     const moved = isNum(stop) && entryStop.stop != null && Number(stop) !== entryStop.stop;
     return [
-      card('entry', 'Entry ₹', isNum(p.avg_price) ? fmtPrice(p.avg_price) : UNKNOWN, 'your average price', undefined, !isNum(p.avg_price)),
-      card('now', 'Now ₹', isNum(p.ltp) ? fmtPrice(p.ltp) : UNKNOWN, stale ? `STALE · as of ${istHM(lastSync) || DASH}` : lastSync ? `Kite · ${istHM(lastSync)}` : 'Kite price', stale ? 'act' : undefined, !isNum(p.ltp)),
+      card('entry', 'Entry ₹', isNum(p.avg_price) ? fmtPrice(p.avg_price) : UNKNOWN, opt ? 'your average premium' : 'your average price', undefined, !isNum(p.avg_price)),
+      {...card('now', opt ? 'Premium now ₹' : 'Now ₹', isNum(p.ltp) ? fmtPrice(p.ltp) : UNKNOWN, stale ? `STALE · as of ${istHM(lastSync) || DASH}` : lastSync ? `Kite · ${istHM(lastSync)}` : 'Kite price', stale ? 'act' : undefined, !isNum(p.ltp)),
+        spot: opt ? underlyingLine(p) : null},
       card('stop', 'Stop ₹', isNum(stop) ? fmtPrice(stop) : UNKNOWN, isNum(stop) ? `${stopSourceWord(p.risk_now.stop_source)}${moved ? ` · at entry ${fmtPrice(entryStop.stop)}` : ''}` : 'no stop set', isNum(stop) ? undefined : 'act', !isNum(stop)),
       card('target', 'Target ₹', t[0] != null ? fmtPrice(t[0]) : DASH, t[0] != null ? `T1 (MIA rule)${t[1] != null ? ` · T2 ${fmtPrice(t[1])}` : ''}` : 'no MIA rule target'),
       card('pnl', 'P&L now', isNum(pnl) ? fmtRupees(pnl) : UNKNOWN, `before charges${isNum(p.pnl_pct) ? ` · ${fmtPct(p.pnl_pct)}` : ''}`, stale ? undefined : tone(pnl), !isNum(pnl)),
@@ -77,8 +90,8 @@ export function keyCards(p = {}, {open, stale, lastSync} = {}) {
   const t = Array.isArray(lv.targets) ? lv.targets : [];
   const net = isNum(p.net_pnl);
   return [
-    card('entry', 'Entry ₹', isNum(p.entry_price) ? fmtPrice(p.entry_price) : UNKNOWN, `${sideOf(p) === 'SELL' ? 'sold' : 'bought'}${istHM(p.entry_at) ? ` at ${istHM(p.entry_at)}` : ''}`, undefined, !isNum(p.entry_price)),
-    card('exit', 'Exit ₹', isNum(p.exit_price) ? fmtPrice(p.exit_price) : UNKNOWN, `${sideOf(p) === 'SELL' ? 'bought back' : 'sold'}${istHM(p.exit_at) ? ` at ${istHM(p.exit_at)}` : ''}`, undefined, !isNum(p.exit_price)),
+    card('entry', opt ? 'Entry premium ₹' : 'Entry ₹', isNum(p.entry_price) ? fmtPrice(p.entry_price) : UNKNOWN, `${sideOf(p) === 'SELL' ? 'sold' : 'bought'}${istHM(p.entry_at) ? ` at ${istHM(p.entry_at)}` : ''}`, undefined, !isNum(p.entry_price)),
+    card('exit', opt ? 'Exit premium ₹' : 'Exit ₹', isNum(p.exit_price) ? fmtPrice(p.exit_price) : UNKNOWN, `${sideOf(p) === 'SELL' ? 'bought back' : 'sold'}${istHM(p.exit_at) ? ` at ${istHM(p.exit_at)}` : ''}`, undefined, !isNum(p.exit_price)),
     card('stop', 'Stop at entry ₹', entryStop.stop != null ? fmtPrice(entryStop.stop) : UNKNOWN, entryStop.stop != null ? stopSourceWord(entryStop.source) : 'none recorded', entryStop.stop != null ? undefined : 'act', entryStop.stop == null),
     card('target', 'Target ₹', t[0] != null ? fmtPrice(t[0]) : DASH, t[0] != null ? `T1 (MIA rule)${t[1] != null ? ` · T2 ${fmtPrice(t[1])}` : ''}` : 'no MIA rule target recorded'),
     card('pnl', 'P&L', net ? fmtRupees(p.net_pnl) : isNum(p.gross_pnl) ? fmtRupees(p.gross_pnl) : UNKNOWN, net ? `after ${fmtRupees(p.costs?.total, {signed: false})} charges` : `before charges · charges ${UNKNOWN}`, tone(net ? p.net_pnl : p.gross_pnl), !net && !isNum(p.gross_pnl)),
@@ -87,8 +100,11 @@ export function keyCards(p = {}, {open, stale, lastSync} = {}) {
 }
 
 /**
- * The price ladder, highest first: targets, now/exit, entry, stop(s). Each rung says what it means for the whole position
- * in ₹ from the entry (gross, before charges). Returned only when at least three prices are known.
+ * The price ladder, highest first: T3, T2, T1, now/exit, entry, stop(s) (a sell is the mirror), then the underlying invalidation (T-532, T-529
+ * V2). Each priced rung says what it means for the whole position in ₹ from the entry (gross, before charges). Target
+ * slots the MIA rule did not set, and a missing invalidation, keep their place with "—" and the reason. Invalidation is
+ * an UNDERLYING level (spot), not a premium, so it sits apart at the bottom with no ₹ for the position. Returned only
+ * when at least three prices of the trade itself are known.
  */
 export function priceLadder(p = {}, {open} = {}) {
   const entry = n(open ? p.avg_price : p.entry_price);
@@ -96,9 +112,13 @@ export function priceLadder(p = {}, {open} = {}) {
   const sign = sideOf(p) === 'SELL' ? -1 : 1;
   const fromEntry = v => (entry == null || qty == null || !isNum(v) ? null : sign * (Number(v) - entry) * qty);
   const entryStop = entryStopOf(open ? p : {...p, exit_at: p.exit_at ?? null});
-  const targets = (open ? p.levels?.targets : p.levels_at_entry?.targets) || [];
+  const lv = (open ? p.levels : p.levels_at_entry) || null;
+  const lvOk = Boolean(lv) && (lv.status == null || lv.status === 'AVAILABLE');
+  const lvWhy = !lv ? (open ? 'no MIA rule levels for this leg' : 'no MIA rule levels recorded at entry')
+    : `MIA rule levels ${UNAVAILABLE}${(lv.reasons || []).filter(Boolean).length ? `: ${lv.reasons.filter(Boolean)[0]}` : ''}`;
+  const targets = Array.isArray(lv?.targets) ? lv.targets : [];
   const rungs = [];
-  targets.slice(0, 2).forEach((t, i) => { if (isNum(t)) rungs.push({key: `t${i + 1}`, label: `Target ${i + 1}`, price: Number(t), kind: 'target', note: 'if reached'}); });
+  targets.slice(0, 3).forEach((t, i) => { if (isNum(t)) rungs.push({key: `t${i + 1}`, label: `Target ${i + 1}`, price: Number(t), kind: 'target', note: 'if reached'}); });
   if (open && isNum(p.ltp)) rungs.push({key: 'now', label: 'Now', price: Number(p.ltp), kind: 'now', note: 'open now'});
   if (!open && isNum(p.exit_price)) rungs.push({key: 'exit', label: 'Exit', price: Number(p.exit_price), kind: 'now', note: 'you exited here'});
   if (entry != null) rungs.push({key: 'entry', label: 'Entry', price: entry, kind: 'entry', note: open ? 'your average price' : 'you entered here'});
@@ -107,11 +127,20 @@ export function priceLadder(p = {}, {open} = {}) {
   if (entryStop.stop != null && entryStop.stop !== cur) rungs.push({key: 'stop0', label: 'Stop at entry', price: entryStop.stop, kind: 'stop', note: '−1 trade R here'});
   if (rungs.length < 3) return null;
   rungs.sort((a, b) => b.price - a.price);
-  const hi = rungs[0].price, lo = rungs[rungs.length - 1].price;
-  return rungs.map(r => {
+  const priced = rungs.map(r => {
     const rupees = r.kind === 'entry' ? null : fromEntry(r.price);
-    return {...r, value: fmtPrice(r.price), rupees: rupees == null ? null : fmtRupees(rupees), tone: tone(rupees), pos: hi === lo ? 50 : Math.round((r.price - lo) / (hi - lo) * 100)};
+    return {...r, value: fmtPrice(r.price), rupees: rupees == null ? null : fmtRupees(rupees), tone: tone(rupees)};
   });
+  // the slots the rule did not fill sit beyond the targets it did (above them for a buy, below them for a sell, where
+  // targets are lower prices), so the order of the rungs never changes
+  const sell = sign < 0;
+  const missing = (sell ? [1, 2, 3] : [3, 2, 1]).filter(i => !isNum(targets[i - 1])).map(i => ({key: `t${i}`, label: `Target ${i}`, kind: 'target', missing: true,
+    value: DASH, rupees: null, note: lvOk ? `the MIA rule set no T${i}` : lvWhy}));
+  const inv = n(lv?.underlying_invalidation);
+  const und = p.underlying || 'underlying';
+  const invalid = {key: 'invalid', label: 'Invalidation', kind: 'invalid', missing: inv == null, value: inv != null ? fmtPrice(inv) : DASH, rupees: null,
+    note: inv != null ? `${und} spot, not premium` : lvOk ? 'the MIA rule levels carry no invalidation' : lvWhy};
+  return sell ? [...priced, ...missing, invalid] : [...missing, ...priced, invalid];
 }
 
 /** One line per word the file uses, in beginner wording (shown under the key figures). */

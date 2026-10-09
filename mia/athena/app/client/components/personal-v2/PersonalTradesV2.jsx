@@ -14,7 +14,7 @@ import {useTestMode} from '@/hooks/useTestMode';
 import {useNow, usePoll} from '../dashboard-v2/useDashV2';
 import CopyKiteSymbol from '../personal/CopyKiteSymbol';
 import {
-  ageText, allRows, budgetLine, buildLanes, FILTERS, istDay, istHMS, matchesFilter, readPlan, rowView, stripFigures,
+  ageText, allRows, budgetLine, buildLanes, closedSummary, defaultRow, FILTERS, readClosedOpen, writeClosedOpen, istDay, istHMS, matchesFilter, readPlan, rowView, stripFigures,
   unavailableText, UNAVAILABLE,
 } from './model';
 import {GLOSSARY, readLearn, TOUR, WHY, writeLearn} from './teaching';
@@ -26,6 +26,7 @@ import styles from './PersonalTradesV2.module.css';
 
 const VIEWS = [['trades', 'Trades'], ['performance', 'Performance'], ['journal', 'Journal, import and reconcile']];
 const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
+const shortDay = d => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '—');
 
 async function getJson(url) {
   let response;
@@ -37,22 +38,35 @@ async function getJson(url) {
 export const loadPositionsAll = () => getJson(`${trackerBaseUrl()}/api/tracker/personal/positions?status=all`);
 export const loadRiskDay = () => getJson(`${orchestratorBaseUrl()}/api/orchestrator/risk-day`);
 
-function Strip({strip, budget, phone, demo, learn, onLearn, onTour, onSync, syncing, syncMsg, positionsError}) {
-  const k = (label, value, sub, t, testid) => <div className={styles.k} data-testid={testid}><span>{label}</span><b className={styles.num} data-tone={t}>{value}</b><small>{sub}</small></div>;
+// T-532 (T-529 V1/V6): the strip is one row of KPI cells (label, value, one-line basis with the full text in its title);
+// the status pills and buttons sit right-aligned on the view row below, so the band has no gaps and no second chip line.
+function Strip({strip, budget, syncMsg}) {
+  const k = (label, value, sub, t, testid, extra = {}) => <div className={styles.k} data-testid={testid} {...extra}><span>{label}</span><b className={styles.num} data-tone={t}>{value}</b><small title={sub}>{sub}</small></div>;
   const r = strip.risk;
+  const g = strip.discipline?.giveBack, e = strip.discipline?.entries;
+  const riskSub = r.state === 'ok' ? r.sub : r.state === 'pc-only' ? r.text : [r.reason || r.text.replace(`${UNAVAILABLE}: `, ''), r.floorText, r.noAlert].filter(Boolean).join(' · ');
   return <header className={styles.strip} aria-label="Today" data-stale={strip.stale ? 'true' : undefined}>
-    {k(strip.realised.label, fmtRupees(strip.realised.value), strip.realised.sub, tone(strip.realised.value), 'strip-realised')}
-    {k('Gross today', fmtRupees(strip.gross.value), strip.gross.sub, tone(strip.gross.value))}
-    {k('Charges today', `${fmtRupees(strip.charges.value, {signed: false})}${strip.charges.rText ? ` ${strip.charges.rText}` : ''}`, strip.charges.sub)}
-    {k('Open P&L', fmtRupees(strip.open.value), `${isNum(strip.open.count) ? `${fmtInt(strip.open.count)} open · ` : ''}gross · Kite ${strip.lastSync ? ageText(strip.age) : UNAVAILABLE}`, strip.stale ? undefined : tone(strip.open.value), 'strip-open')}
-    <div className={styles.k} data-testid="strip-risk" data-state={r.state}><span>Loss if every stop fills</span>
-      <b className={styles.num} data-tone={r.state === 'unavailable' ? 'act' : undefined}>{r.state === 'ok' ? r.text : r.state === 'pc-only' ? 'PC only' : UNAVAILABLE}</b>
-      <small>{r.state === 'ok' ? r.sub : r.state === 'pc-only' ? r.text : [r.reason || r.text.replace(`${UNAVAILABLE}: `, ''), r.floorText, r.noAlert].filter(Boolean).join(' · ')}</small></div>
-    {(() => { const g = strip.discipline?.giveBack; return g ? <div className={styles.k} data-testid="strip-giveback" data-state={g.state} title={`Given back from today's peak: a fact, no threshold, nothing blocked (D-006). Basis: ${g.basis}.`}><span>Given back from peak</span>
-      <b className={styles.num}>{g.text}</b><small>{g.sub}</small></div> : null; })()}
-    {(() => { const e = strip.discipline?.entries; return <div className={styles.k} data-testid="strip-entries" data-reached={e?.reached ? 'true' : undefined} title={e ? `Counting basis: ${e.basis}.${e.source ? ` Advisory limit: ${e.source} (D-006: information only, nothing is blocked).` : ''}${e.history ? ` History: ${e.history}.` : ''}` : undefined}><span>Trades today</span>
-      <b className={styles.num} data-tone={e?.reached ? 'act' : undefined}>{fmtInt(strip.trades.value)}</b><small>{e ? e.sub : strip.trades.sub}</small></div>; })()}
-    <span className={styles.grow} />
+    <div className={styles.kpiRow}>
+      {k(strip.realised.label, fmtRupees(strip.realised.value), strip.realised.sub, tone(strip.realised.value), 'strip-realised')}
+      {k('Gross today', fmtRupees(strip.gross.value), strip.gross.sub, tone(strip.gross.value))}
+      {k('Charges today', `${fmtRupees(strip.charges.value, {signed: false})}${strip.charges.rText ? ` ${strip.charges.rText}` : ''}`, strip.charges.sub)}
+      {k('Open P&L', fmtRupees(strip.open.value), `${isNum(strip.open.count) ? `${fmtInt(strip.open.count)} open · ` : ''}gross · Kite ${strip.lastSync ? ageText(strip.age) : UNAVAILABLE}`, strip.stale ? undefined : tone(strip.open.value), 'strip-open')}
+      <div className={styles.k} data-testid="strip-risk" data-state={r.state}><span>Loss if every stop fills</span>
+        <b className={styles.num} data-tone={r.state === 'unavailable' ? 'act' : undefined}>{r.state === 'ok' ? r.text : r.state === 'pc-only' ? 'PC only' : UNAVAILABLE}</b>
+        <small title={riskSub}>{riskSub}</small></div>
+      {g ? k('Given back from peak', g.text, g.sub, undefined, 'strip-giveback', {'data-state': g.state, title: `Given back from today's peak: a fact, no threshold, nothing blocked (D-006). Basis: ${g.basis}.`}) : null}
+      <div className={styles.k} data-testid="strip-entries" data-reached={e?.reached ? 'true' : undefined} title={e ? `Counting basis: ${e.basis}.${e.source ? ` Advisory limit: ${e.source} (D-006: information only, nothing is blocked).` : ''}${e.history ? ` History: ${e.history}.` : ''}` : undefined}><span>Trades today</span>
+        <b className={styles.num} data-tone={e?.reached ? 'act' : undefined}>{fmtInt(strip.trades.value)}</b><small title={e ? e.sub : strip.trades.sub}>{e ? e.sub : strip.trades.sub}</small></div>
+    </div>
+    {strip.discipline?.entries?.flag ? <p className={styles.budget} data-testid="entries-advisory" role="note" title={strip.discipline.entries.flag}>{strip.discipline.entries.flag}</p> : null}
+    {budget ? <p className={styles.budget} data-testid="daily-budget" data-unavailable={/UNAVAILABLE/.test(budget) ? 'true' : undefined} title={budget}>{budget}</p> : null}
+    {syncMsg ? <p className={styles.budget} role="status">{syncMsg}</p> : null}
+  </header>;
+}
+
+/** The status pills and page buttons, right-aligned on the view row (T-529 V6). */
+function StatusActs({strip, phone, demo, learn, onLearn, onTour, onSync, syncing, positionsError}) {
+  return <div className={styles.statusActs} role="group" aria-label="Status and page controls">
     <span className={styles.pill} data-tone={strip.stale ? 'act' : undefined}>{strip.lastSync ? `${strip.stale ? 'STALE · ' : ''}fills synced ${istHMS(strip.lastSync)} (${ageText(strip.age)})` : `Kite fills: ${positionsError ? UNAVAILABLE : 'not synced yet'}`}</span>
     {strip.livePrices ? <span className={styles.pill} data-testid="live-prices" data-tone={strip.livePrices.delayed || strip.livePrices.stale ? 'act' : undefined}>{strip.livePrices.text}</span> : null}
     <span className={styles.pill} data-testid="reconcile-state" title="No reconcile endpoint exists yet (backend ticket T-391.BE2)">Reconcile: {UNAVAILABLE}</span>
@@ -61,10 +75,7 @@ function Strip({strip, budget, phone, demo, learn, onLearn, onTour, onSync, sync
     <button type="button" className={styles.pill} onClick={onTour}>Tour</button>
     {phone ? <span className={styles.pill} data-tone="decide" data-testid="read-only">Read-only (LAN)</span> : null}
     {demo ? <span className={styles.demo}>DEMO DATA</span> : null}
-    {strip.discipline?.entries?.flag ? <p className={styles.budget} data-testid="entries-advisory" role="note">{strip.discipline.entries.flag}</p> : null}
-    {budget ? <p className={styles.budget} data-testid="daily-budget" data-unavailable={/UNAVAILABLE/.test(budget) ? 'true' : undefined}>{budget}</p> : null}
-    {syncMsg ? <p className={styles.budget} role="status">{syncMsg}</p> : null}
-  </header>;
+  </div>;
 }
 
 function Lane({title, rows, ctx, selectedId, onSelect, viewed}) {
@@ -73,13 +84,16 @@ function Lane({title, rows, ctx, selectedId, onSelect, viewed}) {
     {rows.map(row => {
       const v = rowView(row, ctx);
       const ready = row.kind === 'closed' && istDay(row.p.exit_at) === istDay(ctx.now) && !viewed?.has(row.id);
-      return <button key={row.id} type="button" className={styles.row} aria-current={selectedId === row.id ? 'true' : undefined} onClick={() => onSelect(row.id)} data-testid="trade-row">
+      return <button key={row.id} type="button" className={styles.row} aria-current={selectedId === row.id ? 'true' : undefined} onClick={() => onSelect(row.id)} data-testid="trade-row" data-levels={v.levels ? 'true' : undefined}>
         <span className={styles.glyph} data-tier={v.chip.tier} aria-hidden="true" />
         <span className={styles.rMain}><span className={styles.rName}>{v.name}</span><span className={styles.rSub}>{v.sub}</span></span>
         <span className={styles.rSide}>
           <span className={styles.num} data-tone={tone(v.metricValue)}>{v.metric}</span>
           <span className={styles.rTags}>{v.product ? <Tag tier="info">{v.product}</Tag> : null}{ready ? <Tag tier="ok">REVIEW READY</Tag> : null}<Tag tier={v.chip.tier}>{v.chip.word}</Tag></span>
         </span>
+        {v.levels ? <span className={styles.rLevels} role="list" aria-label="Levels" data-testid="row-levels">
+          {v.levels.map(l => <span key={l.key} role="listitem" title={l.title}><span className={styles.lvK}>{l.label}</span><span className={styles.num} data-tone={l.tone}>{l.value}</span></span>)}
+        </span> : null}
       </button>;
     })}
   </div>;
@@ -102,13 +116,26 @@ export function PersonalTradesView(props) {
   const selected = rows.find(r => r.id === selectedId) || null;
   const pick = list => list.filter(r => matchesFilter(r, filter, ctx));
   const counts = Object.fromEntries(FILTERS.map(([k]) => [k, rows.filter(r => matchesFilter(r, k, ctx)).length]));
-  return <main className={styles.root} data-phone={phone ? 'true' : 'false'} data-testid="pt-v2">
-    <Strip strip={strip} budget={budget} phone={phone} demo={demo} learn={learn} onLearn={onLearn} onTour={onTour} onSync={onSync} syncing={syncing} syncMsg={syncMsg} positionsError={errors.positions} />
+  // T-541: collapsed by default while any trade is open (expanded when nothing is open); the user's choice is kept
+  const [closedPref, setClosedPref] = useState(null);
+  useEffect(() => setClosedPref(readClosedOpen()), []);
+  const closedOpen = closedPref ?? !(lanes.open.length || lanes.carried.length);
+  const toggleClosed = () => { const next = !closedOpen; setClosedPref(next); writeClosedOpen(next); };
+  const closedSum = closedSummary([...pick(lanes.closedToday), ...pick(lanes.earlier)]);
+  // T-532: in the Trades view the footer ends the trade list, so the list and the file are the only scrollers
+  const foot = <footer className={styles.foot}>
+    <span>Your own Kite trades via the Trade Tracker (fills basis, FIFO). MIA rule levels are decision support, not advice; MIA never places, modifies or cancels an order.</span>
+    <span>Personal limits are ADVISORY (D-006).</span>
+    {selected ? <span>Kite symbol <CopyKiteSymbol symbol={selected.p.tradingsymbol} exchange={selected.p.exchange} compact /></span> : null}
+  </footer>;
+  return <main className={styles.root} data-phone={phone ? 'true' : 'false'} data-view={view} data-testid="pt-v2">
+    <Strip strip={strip} budget={budget} syncMsg={syncMsg} />
     {tourStep != null ? <div className={styles.tour} role="dialog" aria-label="Page tour"><b>Tour {tourStep + 1} of {TOUR.length}: {TOUR[tourStep][0]}</b><span className={styles.grow}>{TOUR[tourStep][1]}</span>
       <button type="button" className={styles.btn} onClick={onTourNext}>{tourStep + 1 < TOUR.length ? 'Next' : 'Done'}</button><button type="button" className={styles.btn} onClick={onTourSkip}>Skip</button></div> : null}
     <nav className={styles.views} aria-label="View">
       {VIEWS.map(([k, label]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => onView?.(k)}>{view === k ? '✓ ' : ''}{label}</button>)}
       <span className={styles.grow} />
+      <StatusActs strip={strip} phone={phone} demo={demo} learn={learn} onLearn={onLearn} onTour={onTour} onSync={onSync} syncing={syncing} positionsError={errors.positions} />
       {learn ? <button type="button" className={styles.btn} onClick={() => setGlossary(g => !g)} aria-expanded={glossary}>Glossary</button> : null}
       <a className={styles.link} href="?pt=v1" title="Back to the current Personal trades page (remembered in this browser)">Current page</a>
     </nav>
@@ -119,11 +146,15 @@ export function PersonalTradesView(props) {
         <div className={styles.listHead}>
           <div className={styles.chips} role="group" aria-label="Filter">
             {FILTERS.map(([k, label]) => <button key={k} type="button" className={styles.chip} aria-pressed={filter === k} onClick={() => onFilter?.(k)}>{filter === k ? '✓ ' : ''}{label} {counts[k]}</button>)}
-          </div>
-          <div className={styles.range}>
-            <label>From<input type="date" value={range?.from || ''} max={range?.to || undefined} onChange={e => onRange?.({...range, from: e.target.value})} /></label>
-            <label>To<input type="date" value={range?.to || ''} min={range?.from || undefined} onChange={e => onRange?.({...range, to: e.target.value})} /></label>
-            <span className={styles.dim}>Earlier trades in this range</span>
+            {/* T-532 (T-529 V1): the date range sits behind one chip; it only changes the "Earlier" lane */}
+            <details className={styles.rangeBox} data-testid="range">
+              <summary className={styles.chip} title="Earlier trades in this range">Range {shortDay(range?.from)} – {shortDay(range?.to)}</summary>
+              <div className={styles.range}>
+                <label>From<input type="date" value={range?.from || ''} max={range?.to || undefined} onChange={e => onRange?.({...range, from: e.target.value})} /></label>
+                <label>To<input type="date" value={range?.to || ''} min={range?.from || undefined} onChange={e => onRange?.({...range, to: e.target.value})} /></label>
+                <span className={styles.dim}>Earlier trades in this range</span>
+              </div>
+            </details>
           </div>
           {errors.trades ? <p className={styles.crit} role="alert">Closed trades: {UNAVAILABLE} ({errors.trades})</p> : null}
         </div>
@@ -131,20 +162,25 @@ export function PersonalTradesView(props) {
           {lanes.carried.length ? <Lane title="Open · carried" rows={pick(lanes.carried)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} /> : null}
           <Lane title="Open now" rows={pick(lanes.open)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} />
           {!lanes.open.length && !lanes.carried.length && !errors.positions ? <p className={styles.empty}>No open positions. Nothing open right now, or Kite is not logged in on the live machine.</p> : null}
-          <Lane title="Closed today" rows={pick(lanes.closedToday)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} />
-          <Lane title="Earlier · range" rows={pick(lanes.earlier)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} />
-          {!lanes.earlier.length && !errors.trades ? <p className={styles.empty}>No earlier trades recorded in this range (an empty day is no trades recorded, not zero).</p> : null}
+          {/* T-541 (user 9 Oct: "close trades should be collapsable"): closed trades fold under one header */}
+          <button type="button" className={styles.groupHead} aria-expanded={closedOpen} aria-controls="pt-closed-group" onClick={toggleClosed} data-testid="closed-toggle">
+            <span aria-hidden="true">{closedOpen ? '▾' : '▸'}</span>
+            <span>Closed ({fmtInt(closedSum.count)})</span>
+            <span className={styles.num} data-tone={tone(closedSum.net)} title={closedSum.title}>{closedSum.text}</span>
+          </button>
+          {closedOpen ? <div id="pt-closed-group" data-testid="closed-group">
+            <Lane title="Closed today" rows={pick(lanes.closedToday)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} />
+            <Lane title="Earlier · range" rows={pick(lanes.earlier)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} />
+            {!lanes.earlier.length && !errors.trades ? <p className={styles.empty}>No earlier trades recorded in this range (an empty day is no trades recorded, not zero).</p> : null}
+          </div> : null}
+          {foot}
         </div>
       </section>
       <TradeFile key={selected?.id || 'none'} row={selected} ctx={ctx} />
     </div> : null}
     {view === 'performance' ? <PerformanceV2 {...performance} ctx={ctx} noCharts={phone} /> : null}
     {view === 'journal' ? <JournalView phone={phone} onImported={onImported} /> : null}
-    <footer className={styles.foot}>
-      <span>Your own Kite trades via the Trade Tracker (fills basis, FIFO). MIA rule levels are decision support, not advice; MIA never places, modifies or cancels an order.</span>
-      <span>Personal limits are ADVISORY (D-006).</span>
-      {selected ? <span>Kite symbol <CopyKiteSymbol symbol={selected.p.tradingsymbol} exchange={selected.p.exchange} compact /></span> : null}
-    </footer>
+    {view === 'trades' ? null : foot}
     {learn && selected ? <p className={styles.dim}>Why this chip: {WHY[rowView(selected, ctx).chip.why] || ''}</p> : null}
   </main>;
 }
@@ -158,6 +194,7 @@ export default function PersonalTradesV2({config}) {
   const [filter, setFilter] = useState('all');
   const [range, setRange] = useState(() => defaultRange());
   const [selectedId, setSelectedId] = useState(null);
+  const [picked, setPicked] = useState(false);   // true once the user (or a ?trade= link) chose a row
   const [viewed, setViewed] = useState(() => new Set());
   const [learn, setLearn] = useState(false);   // Learn mode default OFF (review should-fix); remembered only when turned on
   useEffect(() => setLearn(readLearn()), []);
@@ -195,7 +232,7 @@ export default function PersonalTradesV2({config}) {
 
   // deep link ?trade=<position_id> opens that trade's file (shared id with the Tracker)
   useEffect(() => {
-    try { const id = new URLSearchParams(window.location.search).get('trade'); if (id) setSelectedId(id); } catch { /* no URL */ }
+    try { const id = new URLSearchParams(window.location.search).get('trade'); if (id) { setSelectedId(id); setPicked(true); } } catch { /* no URL */ }
   }, []);
   // F opens the selected trade's chart (a link to the Live chart page; nothing is requested here before that)
   useEffect(() => {
@@ -223,13 +260,15 @@ export default function PersonalTradesV2({config}) {
   strip.livePrices = demoView.show ? livePriceLine(live.data, now) : null;   // 8 Oct: live vs delayed, age counting up
   const ctx = {config, oneR, now, phone, day: posData?.day, learn, strip, onStopSaved: () => positions.reload()};
 
-  // select the first row once data arrives (never steals an existing selection)
+  // T-532 (T-529 V3): until the user picks a row, the first OPEN trade is selected (else the first row). The closed-trades
+  // read often answers before the positions read, so an automatic pick moves to the open trade when it arrives; a row
+  // the user chose is never replaced.
   useEffect(() => {
-    if (selectedId) return;
-    const first = allRows(lanes)[0];
-    if (first) setSelectedId(first.id);
-  }, [lanes, selectedId]);
-  const select = id => { setSelectedId(id); setViewed(v => new Set(v).add(id)); };
+    if (picked) return;
+    const first = defaultRow(lanes);
+    if (first && first.id !== selectedId) setSelectedId(first.id);
+  }, [lanes, selectedId, picked]);
+  const select = id => { setSelectedId(id); setPicked(true); setViewed(v => new Set(v).add(id)); };
 
   async function sync() {
     if (phone) return;
