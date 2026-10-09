@@ -24,16 +24,16 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 19:03 IST (after `420c03c`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 19:06 IST (after `203eb4a`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 3 | 20 | 3 | 45 | 64 |
+| Claude | 4 | 20 | 3 | 45 | 64 |
 | Codex |  | 32 |  | 24 | 13 |
 | User |  | 1 |  | 2 |  |
-| **All (207)** | **3** | **53** | **3** | **71** | **77** |
+| **All (208)** | **4** | **53** | **3** | **71** | **77** |
 
-**In Progress:** T-511 (Claude), T-606 (Claude), T-607 (Claude)
+**In Progress:** T-511 (Claude), T-606 (Claude), T-607 (Claude), T-608 (Claude)
 
 **In Review:** T-429 (Codex), T-441 (Codex), T-449 (Codex), T-459 (Codex), T-485 (Codex), T-504 (Codex), T-507 (User), T-508 (Claude), T-516 (Codex), T-517 (Codex), T-520 (Claude), T-521 (Claude), T-526 (Claude), T-533 (Codex), T-547 (Claude), T-548 (Claude), T-551 (Claude), T-552 (Claude), T-553 (Codex), T-556 (Codex), T-557 (Claude), T-558 (Claude), T-559 (Codex), T-560 (Claude), T-562 (Codex), T-563 (Claude), T-564 (Claude), T-565 (Claude), T-566 (Claude), T-569 (Codex), T-571 (Codex), T-572 (Codex), T-573 (Codex), T-574 (Codex), T-575 (Codex), T-576 (Codex), T-577 (Codex), T-578 (Codex), T-579 (Codex), T-580 (Codex), T-581 (Codex), T-582 (Codex), T-583 (Codex), T-584 (Codex), T-591 (Claude), T-593 (Codex), T-594 (Codex), T-595 (Codex), T-596 (Claude), T-597 (Claude), T-598 (Codex), T-600 (Claude), T-603 (Claude)
 
@@ -259,6 +259,7 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-605 | Rebuild the entry signal (T-557 result, user 9 Oct ~18:30): on the underlying no family beats a random walk by 15:15 (stock CE 52.8% vs 56.6%, NIFTY 46.4% vs 51.9%, BANKNIFTY 45.9% vs 54.6%); research and replay new entry setups (T-561 opening-range breakout, VWAP/EMA continuation, others with published evidence) judged underlying-first (D-19) on held-out data net of costs before any goes live | Claude | Claude quant review + expert panel | TODO (FUTURE, user 9 Oct ~18:35: 'those are for future tasks, first focus on what exists and fix it properly'; parked) | Replay report per setup: underlying beats the time-limited random-walk baseline on held-out sessions, then premium net of costs |
 | T-606 | Desk columns by purpose (user 9 Oct ~18:35): LEFT column only ideas to act on (To approve + Pending / approved-waiting); RIGHT column My trades (open + the closed-today fold), Today's plan, alerts and the watchlist cards; CENTRE unchanged (case file from the top); applies on every desk tab (T-603) | Claude | Claude UX review agent | IN PROGRESS (9 Oct ~18:35) | e2e at 1366/1673: left column holds only approve/pending lanes; My trades, closed fold and Today's plan render in the right column on every tab; clicking any of them still loads the centre; CLS 0 |
 | T-607 | Personal trades cut at the bottom + horizontal scroll (user 9 Oct ~18:45): at a 125%-scaled laptop viewport (~1536x730) the shell's 2 header rows + summary band + tabs + chips take ~410 px, leaving the trade list and trade file ~250 px each; also the shared shell header is 2 rows on every page (~140 px, T-552 note). Fix: shell header one row on wide screens (all pages), Personal trades summary band compact/collapsible, list + trade file get >= 60% of the height, no horizontal scroll at any width >= 1280 | Claude | Claude UX review agent | IN PROGRESS (9 Oct ~18:45) | Mocked e2e at 1536x730, 1366x768, 1673x908: list and trade file each >= 60% of the viewport height, document never wider than the viewport, no page-level scroll; every page's shell header one row >= 1280 px |
+| T-608 | Market insight layout (user 9 Oct ~18:50): the right panel's question tabs sit in a horizontally scrolling rail (live 1536x730: 1,006 px of buttons in 568 px) so most are hidden, the OI table scrolls sideways (710 px in 540 px), and the OI concentration chart takes ~60% of the width. Fix: every question is a visible button (wrapping grid / two rows, no scroll), no horizontal scroll anywhere in the page at 1280-1920, OI concentration area ~30% and the question panel ~70% | Claude | Claude UX review agent | IN PROGRESS (9 Oct ~18:50) | Mocked e2e at 1536x730, 1366x768, 1673x908, 1280x720: all question buttons visible without scrolling, no element scrolls horizontally, OI chart width 28-32% of the content row; vitest + precheck client |
 
 ## User decisions pending (D-01..D-29; question, options, recommendation and consequence of not deciding are in docs/reviews/PRODUCT-REVIEW-2026-10.md section 6)
 
