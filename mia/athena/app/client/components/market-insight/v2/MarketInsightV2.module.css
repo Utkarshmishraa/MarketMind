@@ -66,6 +66,16 @@
 .bandValue { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
 .bandSub { font-size: 13px; color: var(--mu); overflow-wrap: anywhere; }
 .bandAge { font-size: 12px; color: var(--dim); }
+.microTrack, .microScale { position: relative; display: block; height: 5px; border-radius: 4px; background: var(--s3); margin: 1px 0; }
+.microMarker, .microScale i { position: absolute; top: -2px; width: 2px; height: 9px; background: var(--tx); transform: translateX(-50%); }
+.sessionDots, .countDots { display: flex; gap: 3px; height: 5px; margin: 1px 0; }
+.sessionDots i, .countDots i { display: block; flex: 1; border-radius: 3px; background: var(--dec); }
+.wallBars { display: flex; gap: 3px; height: 5px; margin: 1px 0; }
+.wallBars i { background: var(--up); border-radius: 3px; }
+.wallBars i + i { background: var(--down); }
+.countDots i:nth-child(1) { background: var(--up); } .countDots i:nth-child(2) { background: var(--down); }
+.countDots i:nth-child(3) { background: var(--dec); } .countDots i:nth-child(4) { background: var(--act); }
+.countDots i[data-empty] { opacity: .2; }
 .tickUp, .tickDown, .tickChange { display: inline-block; border-radius: 2px; }
 .tickUp { animation: tick-up 400ms ease-out; }
 .tickDown { animation: tick-down 400ms ease-out; }
@@ -143,6 +153,51 @@
 .details > summary { cursor: pointer; font-weight: 600; font-size: 14.5px; }
 .details[open] > summary { margin-bottom: 8px; }
 .footer { font-size: 13px; color: var(--dim); border-top: 1px solid var(--line); padding-top: 8px; }
+
+/* T-595: under the shared shell, keep the insight context and OI visual on one screen. */
+@media (min-width: 1181px) {
+  :global([data-market-insight-layout='v2']) { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  :global(.viewport-layout) :global(.content-wrap) > [data-market-insight-layout='v2'] { height: 100%; min-height: 0; }
+  .root.screen { flex: 1 1 0; height: 100%; min-height: 0; overflow: hidden; padding: 4px 4px 0; gap: 8px; }
+  .screen > header { display: none; }
+  .screen > .strip { flex-wrap: nowrap; flex: 0 0 auto; gap: 6px; min-height: 44px; padding: 4px 8px; }
+  .screen > .strip > :global(div:first-child) { min-width: 0; }
+  .band { flex: 0 0 auto; gap: 6px; }
+  .bandCard { padding: 6px 8px; }
+  .bandSub { display: block; max-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+  .main { flex: 1 1 0; min-height: 0; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 8px; align-items: stretch; }
+  .visualPanel, .questionPanel { min-width: 0; min-height: 0; overflow: hidden; background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 8px 10px; }
+  .visualPanel { display: flex; flex-direction: column; gap: 6px; }
+  .visualTitle { margin: 0; font-size: 12px; letter-spacing: .07em; color: var(--dim); text-transform: uppercase; }
+  .butterfly { display: flex; flex-direction: column; justify-content: center; gap: 4px; flex: 1 1 auto; min-height: 0; }
+  .butterflyHead, .butterflyRow { display: grid; grid-template-columns: minmax(0, 1fr) 84px minmax(0, 1fr); align-items: center; gap: 8px; }
+  .butterflyHead { color: var(--dim); font-size: 12px; letter-spacing: .05em; text-align: center; }
+  .butterflyRow { min-height: 24px; }
+  .butterflyRow > b { text-align: center; font: 600 12px/1.1 var(--mono); background: var(--s2); border-radius: 3px; padding: 3px 2px; }
+  .butterflyRow[data-atm] > b { color: var(--focus); outline: 1px solid var(--line2); }
+  .butterflyCe, .butterflyPe { display: flex; height: 14px; background: var(--s2); border-radius: 3px; overflow: hidden; }
+  .butterflyCe { justify-content: flex-end; }
+  .butterflyCe i { background: var(--down); border-radius: 3px 0 0 3px; }
+  .butterflyPe i { background: var(--up); border-radius: 0 3px 3px 0; }
+  .butterflyLegend { text-align: center; font-size: 12px; color: var(--dim); }
+  .questionPanel { display: flex; flex-direction: column; gap: 6px; }
+  .rail { position: static; flex: 0 0 auto; display: flex; overflow-x: auto; scrollbar-width: thin; }
+  .railHead { display: none; }
+  .qBtn { width: auto; min-width: 0; flex: 1 0 auto; min-height: 34px; padding: 5px 8px; border-top: 0; border-left: 1px solid var(--line); }
+  .qTitle { font-size: 12px; white-space: nowrap; }
+  .screen .qBtn { min-height: 34px !important; }
+  .qSub { display: none; }
+  .view { flex: 1 1 0; min-height: 0; overflow: auto; gap: 6px; scrollbar-width: thin; }
+  .view > :global(*) { flex-shrink: 0; }
+  .answer, .card { padding: 7px 9px; gap: 5px; }
+  .answerTitle { font-size: 14px; }
+  .lead, .caveat { font-size: 12px; }
+  .kv { gap: 4px 8px; }
+  .kv dd { font-size: 12px; }
+  .tableFold { border-top: 1px solid var(--line); padding-top: 6px; }
+  .tableFold > summary { cursor: pointer; color: var(--mu); font-size: 12px; }
+  .footer { display: none; }
+}
 
 @media (max-width: 1365px) { .band { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (min-width: 1200px) and (max-width: 1440px) {

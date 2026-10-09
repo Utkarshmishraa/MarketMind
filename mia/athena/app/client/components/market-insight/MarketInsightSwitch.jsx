@@ -73,9 +73,8 @@ export default function MarketInsightSwitch({ searchParams = {} }) {
   // One wrapper: the app shell gives each direct child of its content area the full height.
   return (
     <div data-market-insight-layout={layout}>
-      <LayoutToggle layout={layout} onChange={change} />
-      {layout === 'v1' ? <div style={{ height: 10 }} aria-hidden="true" /> : null}
-      {layout === 'v2' ? <MarketInsightV2 initial={parseDeepLink(searchParams)} /> : <MarketInsight />}
+      {layout === 'v2' ? <MarketInsightV2 initial={parseDeepLink(searchParams)} layoutToggle={<LayoutToggle layout={layout} onChange={change} />} />
+        : <><LayoutToggle layout={layout} onChange={change} /><div style={{ height: 10 }} aria-hidden="true" /><MarketInsight /></>}
     </div>
   );
 }

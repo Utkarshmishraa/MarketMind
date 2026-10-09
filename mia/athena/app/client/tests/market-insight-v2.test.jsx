@@ -8,6 +8,7 @@ import { MarketInsightV2View, drawerBody } from '../components/market-insight/v2
 import { bandAgeLabel } from '../components/market-insight/v2/ContextBand.jsx';
 import TickValue, { tickFlash } from '../components/market-insight/v2/TickValue.jsx';
 import { ChartDrawer } from '../components/market-insight/v2/parts.jsx';
+import { OiButterfly } from '../components/market-insight/v2/Questions.jsx';
 import {
   CHART_ENDPOINTS, DRAWERS, QUESTION_IDS, expiryInfo, liquidity, parseDeepLink, pickerContracts, previousTradingDay, requestPlan,
   toLots, tradingSessions, wallsSummary, buildupCounts, countsShort, fmtAge, ageText,
@@ -151,14 +152,26 @@ describe('charts only on demand: no chart instance or chart request until a draw
     expect(spies.smartOi).not.toHaveBeenCalled();
   });
 
-  it('no chart is drawn by default: Q1 is a numeric table, Q5 numbers; the OI SVGs live in the drawer', () => {
+  it('draws the OI concentration visually and leaves the raw table collapsed by default', () => {
     const q1 = view({ q: 'q1' });
-    expect(q1).not.toMatch(/<svg[^>]*role="img"/);
-    expect(text(q1)).toContain('Shading is proportional to OI; no chart is drawn');
+    expect(q1).toContain('Open interest butterfly chart: calls left, puts right, strike in the middle');
+    expect(q1).toContain('<details');
+    expect(text(q1)).toContain('Table · open interest by strike');
+    expect(renderToStaticMarkup(<OiButterfly ctx={{...V2_DATA, symbol: 'NIFTY', data: V2_DATA, baselineText: 'vs previous session'}} />))
+      .toContain('data-atm="true"');
     const q5 = view({ q: 'q5' });
     expect(q5).not.toMatch(/<svg[^>]*role="img"|aria-label="[^"]*candles"/i);
     expect(text(q5)).toContain('Open in Live chart');
     expect(view({ q: 'q1', drawer: 'oi' })).toMatch(/aria-label="NIFTY intraday OI timeline"/);
+  });
+
+  it('uses a full-height two-column screen with compact question tabs', () => {
+    const html = view();
+    expect(html).toContain('data-testid="market-insight-screen"');
+    expect(html).toContain('class="');
+    expect(html).toContain('aria-label="Questions"');
+    expect(html).toContain('data-q="q1"');
+    expect(html).toContain('OI concentration · NIFTY');
   });
 
   it('a closed drawer never calls its render function', () => {

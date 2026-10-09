@@ -45,6 +45,25 @@ function Launchers({ ctx, ids, extra }) {
 }
 
 // ── Q1 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+export function OiButterfly({ctx}) {
+  const oi = ctx.data.oi?.data || {};
+  const rows = visibleStrikes(oi.strike_comparison, oi.atm_strike, 4);
+  const max = Math.max(1, ...rows.flatMap(r => [r.ce_oi, r.pe_oi]).filter(isNum));
+  const width = value => isNum(value) ? `${Math.max(1, Number(value) / max * 100)}%` : '0%';
+  return (
+    <div className={s.butterfly} role="img" aria-label="Open interest butterfly chart: calls left, puts right, strike in the middle">
+      <div className={s.butterflyHead}><span>CALL OI</span><span>STRIKE</span><span>PUT OI</span></div>
+      {rows.map(row => <div className={s.butterflyRow} key={row.strike} data-atm={row.is_atm || undefined}>
+        <span className={s.butterflyCe}><i style={{width: width(row.ce_oi)}} /></span>
+        <b>{fmtStrike(row.strike)}{row.is_atm ? ' · ATM' : ''}</b>
+        <span className={s.butterflyPe}><i style={{width: width(row.pe_oi)}} /></span>
+      </div>)}
+      {!rows.length && <p className={s.caveat}>Open interest by strike is UNAVAILABLE in the current payload.</p>}
+      <small className={s.butterflyLegend}>CE ← OI units → PE · recorded ATM ±4 · {oi.change_basis || ctx.baselineText}</small>
+    </div>
+  );
+}
+
 export function Q1View({ ctx }) {
   const [range, setRange] = useState(4);
   const oi = ctx.data.oi?.data || {};
@@ -57,7 +76,9 @@ export function Q1View({ ctx }) {
   return (
     <>
       <Answer id="q1" ctx={ctx} lead={answerQ1(walls, oi)} />
-      <Card title="Open interest by strike · recorded ATM ±20 window · L units and lots" from={`${OLD_TAB['oi-analytics']}, ${OLD_TAB.chain}`}
+      <details className={s.tableFold}>
+        <summary>Table · open interest by strike (ATM ±{range})</summary>
+        <Card title="Open interest by strike · recorded ATM ±20 window · L units and lots" from={`${OLD_TAB['oi-analytics']}, ${OLD_TAB.chain}`}
         actions={<Seg label="Strike window" value={range} onChange={setRange} options={[[4, 'ATM ±4'], [10, '±10'], [20, '±20']]} />}>
         {oi.oi_change_status && oi.oi_change_status !== 'READY' ? <Pill tone="act">OI change: {oi.oi_change_status}</Pill> : null}
         <div className={s.tblWrap}>
@@ -78,7 +99,8 @@ export function Q1View({ ctx }) {
           </table>
         </div>
         <p className={s.caveat}>Shading is proportional to OI; no chart is drawn. ΔOI {change}. Lots = units ÷ {lotSize ?? 'lot size (not reported)'}.</p>
-      </Card>
+        </Card>
+      </details>
       <Card title="Largest OI per side" from={`${OLD_TAB['smart-money']}, ${OLD_TAB['oi-analytics']}`}>
         <Kv rows={[
           ['Largest put OI', side(walls?.put, 'put')], ['Largest call OI', side(walls?.call, 'call'), walls?.call?.weak ? 'act' : undefined],

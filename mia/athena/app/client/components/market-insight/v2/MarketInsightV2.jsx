@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import PageHeader from '@/components/ui/PageHeader';
 import s from './MarketInsightV2.module.css';
 import ContextBand from './ContextBand';
-import { QUESTION_VIEWS } from './Questions';
+import { OiButterfly, QUESTION_VIEWS } from './Questions';
 import { ChartDrawer, GlossaryCard, Pill, Seg, Term, TourBanner } from './parts';
 import { TOUR } from './teach';
 import {
@@ -51,7 +51,7 @@ function writeLearn(on) { try { window.localStorage.setItem(LEARN_KEY, on ? '1' 
 
 const off = () => Promise.resolve(null);
 
-export default function MarketInsightV2({ initial = {}, renderers = DEFAULT_RENDERERS }) {
+export default function MarketInsightV2({ initial = {}, renderers = DEFAULT_RENDERERS, layoutToggle = null }) {
   const [symbol, setSymbol] = useState(initial.index || 'NIFTY');
   const [q, setQ] = useState(initial.q || (initial.strike ? 'q3' : 'q1'));
   const [strike, setStrike] = useState(initial.strike || null);
@@ -111,14 +111,14 @@ export default function MarketInsightV2({ initial = {}, renderers = DEFAULT_REND
   [chartRequest, symbol, strikeKey]);
   return (
     <StaleAfterContext.Provider value={staleAfter}>
-      <MarketInsightV2View {...{ symbol, symbols, pair, q, strike, drawer, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter }}
+      <MarketInsightV2View {...{ symbol, symbols, pair, q, strike, drawer, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter, layoutToggle }}
         data={{ config, session, indices, provider, oi, atm, smartMoney, chain, decision }} testStatus={testStatus} />
     </StaleAfterContext.Provider>
   );
 }
 
 /** Pure render of the v2 page from the polled queries (the tests render this with fixtures). */
-export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, chartRequest = null, ui, now, actions, renderers = DEFAULT_RENDERERS, data, staleAfter = null, testStatus = null }) {
+export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, chartRequest = null, ui, now, actions, renderers = DEFAULT_RENDERERS, data, staleAfter = null, testStatus = null, layoutToggle = null }) {
   const sess = data.session?.data || null;
   const cfg = data.config?.data || null;
   const entry = atmEntry(data.atm?.data, symbol);
@@ -145,7 +145,7 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
   const View = QUESTION_VIEWS[q] || QUESTION_VIEWS.q1;
 
   return (
-    <main className={s.root} data-layout="market-insight-v2">
+    <main className={`${s.root} ${s.screen}`} data-layout="market-insight-v2" data-testid="market-insight-screen">
       <PageHeader title="Market insight" meta={`Context first, then questions · ${PROVIDER_NOTE}`}
         purpose={`What the market is doing near the money, then one question at a time. Open interest (OI) is reported by Kite in units and shown in lots too; every PCR names its strike window. ${DECISION_SUPPORT}`} />
       <div className={s.strip} data-tour="strip">
@@ -153,6 +153,7 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
           onRefresh={actions.refresh} refreshing={data.indices?.loading} />
         <Seg label="Context index" value={symbol} onChange={actions.setSymbol} options={symbols.map(x => [x, x])} />
         <Term id="kite" onOpen={actions.openTerm}>Kite-derived: not independent confirmation</Term>
+        {layoutToggle}
         <span className={s.grow} />
         {demoView.label ? <Pill tone="demo">{demoView.label}</Pill> : null}
         <button type="button" className={`${s.btn} ${s.controlLearn}`} aria-pressed={ui.learn} onClick={actions.toggleLearn}>Learn {ui.learn ? 'ON' : 'OFF'}</button>
@@ -175,17 +176,22 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
       <ContextBand ctx={ctx} open={ui.bandWhy} onWhy={actions.setBandWhy} onTerm={actions.openTerm} tour={tourTarget === 'band'} />
 
       <div className={s.main}>
-        <nav className={`${s.rail} ${tourTarget === 'questions' ? s.tourTarget : ''}`} aria-label="Questions" data-tour="questions">
-          <div className={s.railHead}>Ask a question</div>
-          {QUESTIONS.map(x => (
-            <button key={x.id} type="button" className={s.qBtn} aria-current={q === x.id ? 'true' : 'false'} onClick={() => actions.setQ(x.id)} data-q={x.id}>
-              <span className={s.qTitle}>{x.title}</span><span className={s.qSub}>{x.sub}</span>
-            </button>
-          ))}
-        </nav>
-        <section className={s.view} aria-live="polite" data-question={q}>
-          <View ctx={ctx} />
+        <section className={s.visualPanel} aria-label="Open interest by strike">
+          <h2 className={s.visualTitle}>OI concentration · {symbol}</h2>
+          <OiButterfly ctx={ctx} />
         </section>
+        <div className={s.questionPanel}>
+          <nav className={`${s.rail} ${tourTarget === 'questions' ? s.tourTarget : ''}`} aria-label="Questions" data-tour="questions">
+            {QUESTIONS.map(x => (
+              <button key={x.id} type="button" className={s.qBtn} aria-current={q === x.id ? 'true' : 'false'} onClick={() => actions.setQ(x.id)} data-q={x.id} title={x.sub}>
+                <span className={s.qTitle}>{x.title}</span>
+              </button>
+            ))}
+          </nav>
+          <section className={s.view} aria-live="polite" data-question={q}>
+            <View ctx={ctx} />
+          </section>
+        </div>
       </div>
 
       <p className={`${s.footer} ${tourTarget === 'desk' ? s.tourTarget : ''}`} data-tour="desk">
