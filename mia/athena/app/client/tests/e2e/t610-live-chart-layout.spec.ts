@@ -10,10 +10,12 @@ import {test, expect, type Page} from '@playwright/test';
 // CHART_V2_SHOTS=<dir> (and CHART_V2_TAG=before|after) also writes the screenshots.
 //
 // Measured on this fixture (shell header of 9 Oct, comfort density), BEFORE (b16448c) -> AFTER:
-//   1536x730: rail 240 -> 337 px, context 280 -> 337 px, chart 898 -> 744 px wide, toolbar->chart gap 96 -> 8 px,
-//             page (chart root) scrolled 8369 > 569 px -> no page scroll
-//   1673x908: rail 240 -> 368 px, context 280 -> 368 px, chart 1035 -> 819 px wide, toolbar->chart gap 96 -> 8 px
-// (the live page measured the same widths and gaps before the change: rail 240, context 280, gap 96 px.)
+//   1536x730: rail 240 -> 337 px, context 280 -> 337 px, chart 898 -> 745 px wide, toolbar->chart gap 52 -> 8 px,
+//             chart root scrolled 1618 > 569 px -> no page scroll (chart 337 px tall; 429 px with the T-607 header)
+//   1673x908: rail 240 -> 368 px, context 280 -> 368 px, chart 1035 -> 819 px wide, toolbar->chart gap 52 -> 8 px
+//   1280x720: rail 240 -> 278, context 280 -> 280, chart 642 -> 604; 1920x1080: 240/280 -> 425/425, chart 1282 -> 952
+// The live page before the change (9 Oct 19:17, read-only): rail 240, context 280, and 96 px of text between the
+// toolbar controls and the chart (timeframe reasons, legend, freeze line); its chart root scrolled 8369 > 569 px.
 test.use({channel: process.platform === 'win32' ? 'msedge' : undefined, baseURL: process.env.CHART_V2_BASE_URL || undefined});
 
 const AT = '2026-10-08T11:41:58+05:30';   // Thursday 8 Oct 2026, a CAS-era trading day, mid-session
