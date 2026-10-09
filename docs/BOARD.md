@@ -24,14 +24,14 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 12:17 IST (after `b4f7206`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 12:20 IST (after `49cf28f`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 5 | 62 | 3 | 30 |  |
+| Claude | 5 | 62 | 3 | 31 |  |
 | Codex |  | 4 |  | 31 |  |
 | User |  |  |  | 3 |  |
-| **All (138)** | **5** | **66** | **3** | **64** | **0** |
+| **All (139)** | **5** | **66** | **3** | **65** | **0** |
 
 **In Progress:** T-509 (Claude), T-511 (Claude), T-531 (Claude), T-532 (Claude), T-538 (Claude)
 
@@ -190,6 +190,7 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-536 | Open P&L disagrees on one screen (T-529 V4): Personal trades v2 header 'Open P&L +₹578.50' vs the trade file 'open profit ₹143.00' for the only open trade; find the basis difference (realised legs, fills vs avg, stale price) and show one number with its basis | Claude | Claude review agent | TODO (9 Oct, HIGH, correctness) | Test: header open P&L == sum of open trade files for the same snapshot |
 | T-537 | Portfolio header contradicts every other page (T-529 F1/F2): 'UNVERIFIED', quote age UNAVAILABLE, 'mode not reported' while others show in session / live / SHADOW; Kite holdings (1) reported but the table is empty | Claude | Claude review agent | TODO (9 Oct, HIGH, logic after 15:45) | Portfolio status reads the same sources as the shell; Kite holding row shown |
 | T-538 | No index F&O recommendations today + NIFTY 'OI-change premium flow' INSUFFICIENT DATA (user/client 9 Oct ~12:15): live inbox has 62 stock-option ideas pending and 0 NIFTY/BANKNIFTY ideas; the flow panel says '1 of 9 components unavailable: buildup_flow (no fresh build-up)' at 12:11 with KITE_LIVE data (window from 09:15), net premium flow '—'. Diagnose: (a) why no index ideas fired (setups, guardrails, NIFTY context, ban gate exemption, engine mode), (b) whether buildup materiality (median full-session change on both axes, insight_data/signals.py materiality_for) filters every ATM+-n contract mid-session so the flow is never computed. Fix only with primary-source backing (D-004) | Claude | Claude quant review agent | IN PROGRESS (9 Oct, HIGH: diagnosis first) | Evidence: per-setup reasons why no index idea fired today; flow test with mid-session changes classifies build-up (fails on the old code if the threshold is the cause) |
+| T-539 | Closed trade values do not match (user 9 Oct ~12:30). Evidence: NIFTY26O1322200CE was opened 8 Oct (1 lot carried overnight; its buy fill is not in the fill list: today's fills buy 585 / sell 650), tracker P&L ₹26,435.50 is since entry (avg 241.44 incl. the carried lot at ~₹167.55) and is counted in TODAY's realised ₹24,531; Kite's day view values an overnight lot from the previous close (M2M), so the two differ by 65 x (8 Oct close - 167.55). The other 4 legs match fill-by-fill. Fix: per leg show since-entry P&L and today's P&L (carried qty marked from the previous close) with the basis named; day totals use today's P&L; verify the Kite P&L vs M2M definitions from Zerodha docs with URL + date (D-004) first; also check the carried lot's fill is fetched | Claude | Claude review agent | TODO (9 Oct, HIGH, correctness; logic after 15:45 unless the user overrides) | Test: a leg carried overnight gives day P&L = today's sells - (carried qty x prev close + today's buys); since-entry stays FIFO; totals match Kite day P&L on the 9 Oct fills |
 
 ## User decisions pending (D-01..D-29; question, options, recommendation and consequence of not deciding are in docs/reviews/PRODUCT-REVIEW-2026-10.md section 6)
 
