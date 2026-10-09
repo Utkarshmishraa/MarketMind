@@ -46,12 +46,14 @@ test('two tabs + the :8001 desk frame: one STOP_HIT sounds exactly once', async 
   const desk = await context.newPage();
   await desk.goto('/orchestrator');
   await desk.bringToFront();
+// The browser needs a real user gesture before WebAudio can run. Unlock inside the desk frame, where the sound owner lives.
+  const frame = desk.frames().find((f) => f.url().startsWith('http://127.0.0.1:8001'));
+  expect(frame, 'desk frame loaded').toBeTruthy();
+  await frame!.locator('body').click({position: {x: 4, y: 4}});
   // the frame says hello, gets its verdict, polls; the news tab is not the owner (a desk tab is open)
   await expect(news.locator('[data-global-alert]').getByText('rule stop 184.00 reached')).toBeVisible({ timeout: 20000 });
   await desk.waitForTimeout(6000);
 
-  const frame = desk.frames().find((f) => f.url().startsWith('http://127.0.0.1:8001'));
-  expect(frame, 'desk frame loaded').toBeTruthy();
   const counts = {
     news: await news.evaluate(() => (window as any).__osc),
     deskShell: await desk.evaluate(() => (window as any).__osc),
@@ -59,5 +61,5 @@ test('two tabs + the :8001 desk frame: one STOP_HIT sounds exactly once', async 
   };
   const sounding = Object.entries(counts).filter(([, n]) => n > 0).map(([k]) => k);
   expect(sounding, JSON.stringify(counts)).toEqual(['deskFrame']);
-  expect(counts.deskFrame).toBe(4);   // one siren (4 tones), the 20 s repeat has not come yet
+  expect(counts.deskFrame).toBe(12);  // one CRITICAL siren (six sweeps, played twice), no 20 s repeat yet
 });

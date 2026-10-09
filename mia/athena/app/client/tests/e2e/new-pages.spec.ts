@@ -3,10 +3,14 @@ import { expect, test } from './support/test';
 // T-627 repairs stale page contracts: dashboard v1 headings were retired in favour of the canonical t552 v2 suite;
 // news stories are article headings, and backtests require the symbol/date inputs before a run can be submitted.
 async function mockAthenaApi(page) {
-  await page.route('**/api/**', async (route) => {
+  await page.route('**/mia-backend/athena/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    const { pathname, searchParams } = url;
+    const backendPath = url.pathname.replace(/^\/mia-backend\/athena/, '');
+    const pathname = backendPath.startsWith('/wealth/backtest/')
+      ? backendPath.replace('/wealth/backtest/', '/api/backtest/')
+      : `/api${backendPath}`;
+    const { searchParams } = url;
     const method = request.method();
 
     if (pathname === '/api/tickers/universe' && method === 'GET') {
@@ -169,9 +173,9 @@ async function mockAthenaApi(page) {
     }
 
     await route.fulfill({
-      status: 200,
+      status: 503,
       contentType: 'application/json',
-      body: JSON.stringify({ ok: true }),
+      body: JSON.stringify({ detail: `T-627 fixture: unexpected Athena request ${pathname}` }),
     });
   });
 }
@@ -187,7 +191,7 @@ test('news feed is unfiltered and supports pagination', async ({ page }) => {
   await page.getByRole('button', { name: 'Load more stories' }).click();
   await expect(page.getByRole('heading', { name: 'Banking stocks lead the afternoon session' })).toBeVisible();
 
-  const request = page.waitForRequest((candidate) => candidate.url().includes('/api/news?'));
+  const request = page.waitForRequest((candidate) => candidate.url().includes('/mia-backend/athena/news?'));
   await page.getByRole('button', { name: 'Refresh news' }).click();
   const newsRequest = await request;
   const params = new URL(newsRequest.url()).searchParams;
