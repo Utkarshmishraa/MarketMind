@@ -16,7 +16,10 @@ class RiskTodayTests(unittest.TestCase):
         # T-400: no guardrail rupee limit; the meter scale is the computed daily budget when passed, else null
         self.assertIsNone(block["daily_budget_rupees"])
         self.assertNotIn("daily_loss_limit_rupees", block)
-        self.assertIsNone(block["max_trades_per_day"])
+        # D-32 (user, 9 Oct 2026): guardrails on, so the advisory trades-per-day limit is shown (still never a gate)
+        from orchestrator import guardrails
+        cfg = guardrails.load()
+        self.assertEqual(block["max_trades_per_day"], cfg["trades_per_day"] if cfg["enabled"] else None)
         self.assertEqual(block["enforcement"], "ADVISORY")
 
     def test_reports_counters_and_percentage(self) -> None:

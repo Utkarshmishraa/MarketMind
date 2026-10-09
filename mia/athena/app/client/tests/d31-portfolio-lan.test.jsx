@@ -11,7 +11,7 @@ vi.mock('@/lib/api-client', () => ({
   getKiteHoldingsResult: async () => ({}), subscribeLivePricesStream: () => ({ close() {} }),
 }));
 vi.mock('next/dynamic', () => ({ default: () => () => null }));
-const { HoldingsSummary, HoldingsTable, LAN_RUPEE_NOTE, rupeeFormatter } = await import('../app/portfolio/page.jsx');
+const { HoldingsSummary, HoldingsTable, LAN_RUPEE_NOTE, rupeeFormatter } = await import('../components/portfolio/PortfolioPage.jsx');
 
 const ROWS = [
   { id: 'a', instrument: 'SIMA', qty: 12, avgCost: 1500, ltp: 1650, invested: 18000, curVal: 19800, pnl: 1800, netChg: 10, dayChg: 1.25 },
@@ -60,7 +60,7 @@ describe('D-31 portfolio over the LAN', () => {
   });
 
   it('the page decides by useOnThisPc, hides rupees until mounted, and gives the modal no holding row on the LAN', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'portfolio', 'page.jsx'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'portfolio', 'PortfolioPage.jsx'), 'utf8');
     expect(src).toContain('const showRupees = useOnThisPc() === true;');
     expect(src).toContain('holdingRow={showRupees ? analysisTarget.row : null}');
     expect(src).toContain('showRupees={showRupees}');
