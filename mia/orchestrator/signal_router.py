@@ -319,10 +319,11 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             return "blocked", f"WINDOW: bar close {bar_close:%H:%M} is outside {start:%H:%M}-{end:%H:%M} IST", None
         if signal.session != at_now.astimezone(IST).date().isoformat():
             return "blocked", "WINDOW: signal is not from today's session", None
-        if accepted_today(signal.session) >= cfg["max_ideas"]:
+        # T-564: every SQLite read here runs in a worker thread (POST /signals ran them on the event loop)
+        if await asyncio.to_thread(accepted_today, signal.session) >= cfg["max_ideas"]:
             return "blocked", f"BUDGET: {cfg['max_ideas']} engine ideas already accepted this session", None
         # F&O ban (stock derivatives only; indices have no MWPL, see ideas/ban_gate.py): fail closed when unknown.
-        ban = ban_gate.status(getattr(service, "ban_list", None), at_now.astimezone(IST).date())
+        ban = await asyncio.to_thread(ban_gate.status, getattr(service, "ban_list", None), at_now.astimezone(IST).date())
         if ban is not None and str(root).upper() not in ban_gate.index_underlyings():
             if root in ban["symbols"]:
                 return "blocked", f"BAN_LIST: {root} is in the F&O ban list" + (f" ({ban['label']})" if ban.get("label") else ""), None
@@ -359,7 +360,7 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
                                   "conditions": [c.model_dump() for c in signal.conditions]}
         # Static risk gate (T-181/T-198) before the inbox: a BLOCK is shown here with its reasons, no inbox row.
         from orchestrator.ideas import risk_gate
-        gate_config, _ = risk_gate.load_config()
+        gate_config, _ = await asyncio.to_thread(risk_gate.load_config)
         verdict = risk_gate.evaluate({"idea_id": idea.idea_id, "event_type": "NEW_IDEA", "kind": "OPTION",
                                       "entry": levels.entry, "stop": levels.stop, "targets": list(levels.targets),
                                       "contract": idea.contract, "at": bar_close.isoformat()}, {}, gate_config)

@@ -29,7 +29,11 @@ UTC = timezone.utc
 
 
 def hold_exclusive(path, seconds: float = HOLD_SECONDS) -> threading.Thread:
-    """Another connection takes an EXCLUSIVE lock (locking_mode EXCLUSIVE: no reader or writer gets in) for ``seconds``."""
+    """Another connection takes an EXCLUSIVE lock (locking_mode EXCLUSIVE: no reader or writer gets in) for ``seconds``.
+    T-565 keeps one pooled connection per thread open, and WAL cannot grant the exclusive lock while any other
+    connection is open: the pool is closed first (the code under test reopens its connections during the hold)."""
+    from market_observability import sqlite_pool
+    sqlite_pool.close_all()
     ready = threading.Event()
 
     failure: list[BaseException] = []
@@ -338,3 +342,118 @@ def test_commit_backtest_gate_settings_never_read_sqlite_on_the_loop(tmp_path, m
         capital_snapshot.reset_memory()
     assert gap < 0.3, f"event loop stalled {gap:.2f} s in _commit (backtest gate settings / capital snapshot)"
     assert created >= 1
+
+
+# ------------------------------------------------------------------------------------------- suite-level probe
+class LoopSqliteProbe:
+    """Records every sqlite3 connect / execute made on a thread that is running an event loop, from Orchestrator
+    code. TestClient runs the app's loop in its portal thread; sync (def) routes and asyncio.to_thread calls run in
+    worker threads, which have no running loop, so they are not recorded."""
+
+    def __init__(self, monkeypatch):
+        import traceback
+        self.hits: dict[str, str] = {}
+        real = sqlite3.connect
+        probe = self
+
+        def record():
+            if asyncio._get_running_loop() is None:
+                return
+            frames = [f for f in traceback.extract_stack()[:-2]
+                      if "/orchestrator/" in f.filename.replace("\\", "/")
+                      and "/orchestrator/tests/" not in f.filename.replace("\\", "/")]
+            if frames:
+                key = " < ".join(f"{f.filename.replace(chr(92), '/').split('/orchestrator/')[-1]}:{f.name}"
+                                 for f in reversed(frames[-4:]))
+                probe.hits.setdefault(key, "".join(traceback.format_list(frames[-12:])))
+
+        class Conn(sqlite3.Connection):
+            def execute(self, *a, **k):
+                record()
+                return super().execute(*a, **k)
+
+            def executemany(self, *a, **k):
+                record()
+                return super().executemany(*a, **k)
+
+            def executescript(self, *a, **k):
+                record()
+                return super().executescript(*a, **k)
+
+        def connect(*a, **k):
+            record()
+            k.setdefault("factory", Conn)
+            return real(*a, **k)
+
+        monkeypatch.setattr(sqlite3, "connect", connect)
+
+
+# Explicit exemptions: "path/module.py:function" of any Orchestrator frame in the chain, each with its reason.
+# Empty: none of the requests below is allowed to touch SQLite on the loop thread.
+LOOP_SQLITE_EXEMPT: dict[str, str] = {}
+
+
+def _unexpected(hits: dict[str, str]) -> dict[str, str]:
+    return {k: v for k, v in hits.items() if not any(part in LOOP_SQLITE_EXEMPT for part in k.split(" < "))}
+
+
+def test_no_sqlite_on_the_event_loop_during_inbox_monitor_and_decide_requests(tmp_path, monkeypatch):
+    """A representative desk session: /monitor, /inbox (live list and queue), an approve, a reject, a link skip, a
+    Tracker event and the decision cycle (POST /refresh). Fails when any of them runs SQLite on the loop thread."""
+    from fastapi.testclient import TestClient
+    from orchestrator.api import create_app
+    from orchestrator.ideas import monitor
+    from orchestrator.ideas.store import IdeaStore
+    from orchestrator.tests.test_monitor_links import Tracker, approve, at, make_idea, position
+    from orchestrator.tests.test_runtime import make_settings
+    monkeypatch.setattr(monitor, "clock", lambda: at("10:05"))
+    monkeypatch.setattr(monitor, "check_before_approval", lambda *a, **k: None)
+    settings = replace(make_settings(tmp_path / "o.sqlite3", insight=False), trade_tracker_url="http://tracker.test")
+    store = IdeaStore(settings.database_path, "LIVE")
+    store.initialize()
+    tracker = Tracker()
+    tracker.items = [position("p1", "X26OCT100CE", "10:02")]
+    monkeypatch.setattr(monitor, "tracker_positions", tracker)
+    link = approve(store, make_idea("w", "X26OCT100CE", 1), "10:05")
+    pending = []
+    for name in ("a", "r"):
+        created = store.save_ideas([make_idea(name, "X26OCT105CE", 2)])
+        pending.append([c for c in created if c["payload"]["event_type"] == "IDEA"][0]["event_id"])
+    with TestClient(create_app(settings)) as client:
+        probe = LoopSqliteProbe(monkeypatch)   # after start-up: the requests are what is measured
+        reasons = {"override_reason": "SIMULATED: checked the chart and the quote myself", "note": "SIMULATED"}
+        calls = [client.get("/api/orchestrator/monitor"),
+                 client.get("/api/orchestrator/inbox", params={"mode": "live", "limit": 200}),
+                 client.get("/api/orchestrator/inbox", params={"mode": "live", "view": "queue", "limit": 50}),
+                 client.post(f"/api/orchestrator/inbox/{pending[0]}/approve", json=reasons),
+                 client.post(f"/api/orchestrator/inbox/{pending[1]}/reject", json={"note": "SIMULATED"}),
+                 client.post(f"/api/orchestrator/links/{link['link_id']}/skip", json={"note": "SIMULATED"}),
+                 client.post("/api/orchestrator/inbox/events", json={
+                     "event_id": "t1", "event_type": "TARGET_HIT", "mode": "ALERT", "underlying": "X",
+                     "tradingsymbol": "X26OCT100CE", "event_timestamp": datetime.now(UTC).isoformat()}),
+                 client.post("/api/orchestrator/refresh")]
+        monkeypatch.undo()
+    statuses = [c.status_code for c in calls]
+    assert all(s < 500 for s in statuses), statuses
+    unexpected = _unexpected(probe.hits)
+    assert not unexpected, "SQLite on the event loop:\n" + "\n\n".join(f"{k}\n{v}" for k, v in unexpected.items())
+
+
+def test_signal_gateway_post_runs_no_sqlite_on_the_loop(tmp_path, monkeypatch):
+    """POST /api/orchestrator/signals (signal engine, every 5-minute bar): evaluate read the session budget
+    (accepted_today) and the F&O ban list synchronously on the loop. The probe catches it deterministically (a
+    lock-hold test cannot: the thread hops before it absorb the hold)."""
+    from orchestrator.tests.test_signal_router import Harness, payload
+    from orchestrator.ideas import risk_gate
+    import yaml
+    monkeypatch.setattr(risk_gate, "load_config", lambda path=None: ({}, None))
+    cfg = tmp_path / "signal_engine.yaml"
+    cfg.write_text(yaml.safe_dump({"gateway": {"mode": "submit", "max_ideas_per_session": 3, "max_signal_age_min": 5},
+                                   "rules": {"window": {"start": "09:30", "end": "14:30"}}}), encoding="utf-8")
+    harness = Harness(tmp_path, cfg)
+    probe = LoopSqliteProbe(monkeypatch)
+    reply = harness.post(payload())
+    monkeypatch.undo()
+    assert reply.status_code == 200 and reply.json()["status"] == "accepted", reply.text
+    unexpected = _unexpected(probe.hits)
+    assert not unexpected, "SQLite on the event loop:\n" + "\n\n".join(f"{k}\n{v}" for k, v in unexpected.items())
