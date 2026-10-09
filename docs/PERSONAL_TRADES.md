@@ -391,6 +391,30 @@ Returns closed personal trades whose IST close date is in the range:
 - `NEITHER`: levels were known but neither event happened.
 - `NO_LEVELS`: no levels were available at entry.
 
+### P&L contract (T-620): one builder for every per-leg figure
+
+Every item of `GET /api/tracker/personal/positions` (open and closed) and of `GET /api/tracker/personal/trades`
+carries the same contract, built once by `trade_tracker/fills_basis.py` `pnl_contract` (`pnl_contract:
+"TRACKER_PNL_CONTRACT_V1"`). Every other service and UI reads these fields; nobody recomputes them.
+
+| Field | Meaning | Basis / source field |
+|---|---|---|
+| `gross_since_entry` | realised (FIFO from fills, incl. a carried leg's earlier-session part) + open qty x (LTP - open average), before charges | `gross_since_entry_basis` |
+| `charges_since_entry` | closed leg: config/costs.yaml on every executed order of the leg + Zerodha's square-off charge on a broker exit | `charges_source`, `charges_since_entry_basis` (FILLS_ORDER_IDS / ASSUMED_ONE_ORDER_PER_SIDE), `charges_since_entry_parts` |
+| `net_since_entry` | `gross_since_entry - charges_since_entry` | `net_since_entry_basis` |
+| `pnl_today` | today's P&L: a carried quantity marked from the previous session close (Kite close_price), as Kite's day / M2M view; for a closed-trades item, its exit day | `pnl_today_basis` |
+| `charges_today` | closed leg: today's orders only (a carried lot's earlier order excluded) + square-off charge | `charges_today_scope`, `charges_today_parts` |
+| `net_today` | `pnl_today - charges_today` | `net_today_basis` |
+
+Every figure has `<field>_reason`: null when known, else why it is unknown (for example "costs config unavailable",
+"previous session close unknown"). Unknown is null, never 0. An OPEN leg has gross and today's P&L; its charges and
+nets are null with the reason that charges are final only at exit. Old names are aliases of the contract: closed
+trades `gross_pnl` = `gross_since_entry`, `net_pnl` / `net_pnl_reason` = `net_since_entry` / its reason; positions
+`pnl_since_entry` = `gross_since_entry`; `risk_inputs.realised_gross` / `charges` (closed leg, day basis) =
+`pnl_today` / `charges_today`; the day block `closed_gross` / `costs` / `closed_net` sum `pnl_today` /
+`charges_today` / `net_today`. The Orchestrator passes the same keys through on `/monitor` `closed_today.items`,
+`/personal/closed` items and `/personal/summary` closed legs (`orchestrator/pnl_contract.py`).
+
 ### `POST /api/tracker/personal/sync`
 
 Forces one read now, even outside market hours, and returns the `sync` state. The cross-site guard applies, and

@@ -442,7 +442,9 @@ def day_summary(items: list[dict], day: str, entries_limit: int | None = None) -
     closed_gross = None if any(p is None for p in closed_pnl) else round(sum(closed_pnl), 2)
     breakdown = None
     if costs is not None and all(isinstance(i.get("charges"), dict) for i in closed):
-        breakdown = {k: round(sum(i["charges"].get(k) or 0.0 for i in closed), 2) for k in CHARGE_PARTS}
+        # T-620: + "square_off" (Zerodha's charge on a broker exit), part of the contract's charges_today
+        breakdown = {k: round(sum(i["charges"].get(k) or 0.0 for i in closed), 2)
+                     for k in CHARGE_PARTS + ("square_off",)}
     return {"date": day, "basis": BASIS, "trades": len(closed), "open_legs": len(opened),
             "entries_today": len(entries), "entries_limit": entries_limit,
             "entries_label": (f"{len(entries)} entries today (limit {entries_limit})" if entries_limit else None),
@@ -562,3 +564,96 @@ def square_off_charge(source: dict, charge_cfg: dict | None) -> dict | None:
     tax = round(base * gst / 100.0, 2)
     return {"total": round(base + tax, 2), "charge": base, "gst": tax, "orders": len(orders),
             "rupees_per_order": per, "gst_pct": gst, "basis": "config/broker_rules.yaml (Zerodha support, 8 Oct 2026)"}
+
+
+# ── T-620 (G8, D-04): THE per-leg P&L contract ───────────────────────────────────────────────────────────────────
+# The same closed leg showed "loss Rs 1,036.75 before charges (charges UNKNOWN)" on the desk and "Rs 1,181.42 after
+# Rs 144.67 charges" on Personal trades: the Orchestrator's /monitor closed rows passed only the gross `realised`
+# while the Tracker's closed-trades read added charges, so two surfaces built one figure two ways. Every per-leg
+# gross / charges / net figure is built HERE, once, and every view (Tracker positions + closed trades + day block +
+# risk inputs, Orchestrator monitor / personal closed / personal summary / daily budget, Athena Personal trades)
+# reads these fields. Older field names (gross_pnl, net_pnl, costs, pnl_since_entry, risk_inputs.charges) are aliases
+# of these values, never a second calculation. Field list and meaning: docs/PERSONAL_TRADES.md "P&L contract (T-620)".
+PNL_CONTRACT_VERSION = "TRACKER_PNL_CONTRACT_V1"
+PNL_CONTRACT_FIELDS = ("gross_since_entry", "charges_since_entry", "net_since_entry", "pnl_today", "charges_today",
+                       "net_today")
+CHARGES_SOURCE = ("MIA_ESTIMATE_COSTS_YAML: config/costs.yaml rates (zerodha.com/charges) on the leg's executed order "
+                  "values, plus Zerodha's square-off charge for a broker exit (config/broker_rules.yaml); not the "
+                  "broker contract note")
+GROSS_SINCE_ENTRY_BASIS = ("SINCE_ENTRY_FILLS_FIFO_V1: realised (FIFO from fills, incl. a carried leg's earlier-session "
+                           "realised part) + open quantity x (LTP - open average); before charges")
+NET_SINCE_ENTRY_BASIS = "net_since_entry = gross_since_entry - charges_since_entry (closed leg)"
+NET_TODAY_BASIS = "net_today = pnl_today - charges_today (closed leg; a carried lot from the previous session close)"
+OPEN_CHARGES_REASON = ("leg still open: its charges are final only when it closes (charges paid so far: "
+                       "risk_inputs.entry_charges / partial_exit_charges)")
+
+
+def pnl_contract(pos: dict, cfg: dict | None, carried: bool, square_off_cfg: dict | None = None) -> dict:
+    """The explicit per-leg P&L contract of one stored leg record (pure). Six figures, each with a basis label and,
+    when unknown, None + `<field>_reason` (never 0):
+
+      gross_since_entry    realised (+ carry_in.realised_before) + unrealised, FIFO fills from the leg's entry
+      charges_since_entry  closed leg: leg_charges (costs.yaml, every executed order of the leg) + square-off charge
+      net_since_entry      gross_since_entry - charges_since_entry
+      pnl_today            today_figures: a carried quantity marked from the previous session close (Kite day / M2M)
+      charges_today        closed leg: today_leg_charges (a carried lot's earlier order excluded) + square-off charge
+      net_today            pnl_today - charges_today
+
+    `carried` = the leg was carried into the day being valued. Charges and nets of an OPEN leg are None with
+    OPEN_CHARGES_REASON (exit charges are not paid yet)."""
+    status = pos.get("status")
+    closed = status == "CLOSED"
+    realised = _num(pos.get("realised"))
+    unreal = 0.0 if closed else _num(pos.get("unrealised"))
+    carry_in = pos.get("carry_in") or None
+    before = carry_in.get("realised_before", 0.0) if carry_in else 0.0
+    gross_reason = ("no fills-based P&L for this leg (entry, exit or quantity unknown)" if realised is None
+                    else "open P&L unknown (no last price)" if unreal is None
+                    else "the realised part booked in an earlier session is unknown (carried leg)" if before is None
+                    else None)
+    gross = None if gross_reason else round(realised + (before or 0.0) + unreal, 2)
+    tf = today_figures(pos.get("side"), status, realised, unreal, carried, pos.get("carry_day"))
+    out = {"pnl_contract": PNL_CONTRACT_VERSION, "pnl_status": status,
+           "gross_since_entry": gross, "gross_since_entry_basis": GROSS_SINCE_ENTRY_BASIS,
+           "gross_since_entry_reason": gross_reason,
+           "pnl_today": tf["pnl_today"], "pnl_today_basis": tf["pnl_today_basis"],
+           "pnl_today_reason": tf["pnl_today_reason"],
+           "net_since_entry_basis": NET_SINCE_ENTRY_BASIS, "net_today_basis": NET_TODAY_BASIS,
+           "charges_source": CHARGES_SOURCE}
+    if not closed:
+        out.update(charges_since_entry=None, charges_since_entry_reason=OPEN_CHARGES_REASON,
+                   charges_since_entry_basis=None, charges_since_entry_parts=None,
+                   charges_today=None, charges_today_reason=OPEN_CHARGES_REASON, charges_today_scope=None,
+                   charges_today_parts=None, net_since_entry=None, net_since_entry_reason=OPEN_CHARGES_REASON,
+                   net_today=None, net_today_reason=OPEN_CHARGES_REASON, square_off_charge=None)
+        return out
+    rms = square_off_charge(exit_source(pos.get("fill_list"), pos.get("product")), square_off_cfg)
+    rms_total = None if rms is None else rms.get("total")
+    rms_reason = None if rms is None or rms_total is not None else rms.get("reason")
+
+    def with_rms(ch: dict) -> tuple[float | None, str | None]:
+        if ch.get("total") is None:
+            return None, ch.get("reason") or "charges unknown"
+        if rms_reason:
+            return None, rms_reason
+        return round(ch["total"] + (rms_total or 0.0), 2), None
+
+    entry_ch = leg_charges(pos, cfg)
+    today_ch = today_leg_charges(pos, cfg, carried)
+    ch_se, ch_se_reason = with_rms(entry_ch)
+    ch_t, ch_t_reason = with_rms(today_ch)
+    parts = lambda ch: None if ch.get("total") is None else {  # noqa: E731 - small local projection
+        **{k: ch.get(k) for k in CHARGE_PARTS}, "square_off": rms_total or 0.0}
+    net_se = None if gross is None or ch_se is None else round(gross - ch_se, 2)
+    net_t = None if tf["pnl_today"] is None or ch_t is None else round(tf["pnl_today"] - ch_t, 2)
+    out.update(charges_since_entry=ch_se, charges_since_entry_reason=ch_se_reason,
+               charges_since_entry_basis=entry_ch.get("orders_basis"), charges_since_entry_parts=parts(entry_ch),
+               charges_today=ch_t, charges_today_reason=ch_t_reason, charges_today_scope=today_ch.get("scope"),
+               charges_today_scope_reason=today_ch.get("scope_reason"), charges_today_parts=parts(today_ch),
+               net_since_entry=net_se,
+               net_since_entry_reason=None if net_se is not None else (gross_reason or ch_se_reason),
+               net_today=net_t,
+               net_today_reason=None if net_t is not None else (tf["pnl_today_reason"] or ch_t_reason),
+               square_off_charge=rms)
+    return out
+

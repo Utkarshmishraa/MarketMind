@@ -16,7 +16,7 @@ import threading
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
-from orchestrator import alert_budget
+from orchestrator import alert_budget, pnl_contract
 from orchestrator.ideas import early_exit
 from orchestrator.contract_validity import NOT_LIVE, UNVERIFIED, contract_check
 from orchestrator.ideas.series import IST
@@ -816,13 +816,19 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
         closed_today = {"count": closed_count, "gross_pnl": day.get("realised"),
                         "basis": "gross, FIFO from fills (a trade is a completed leg); costs not included",
                         "day": day or None}
-        # T-254: the closed rows themselves (newest close first) for the collapsed "Closed today" list. P&L is the
-        # Tracker's own realised figure for the row (None when it does not send one); nothing is recomputed here.
+        # T-254: the closed rows themselves (newest close first) for the collapsed "Closed today" list.
+        # T-620 (D-04): every P&L figure of a row is the Tracker's per-leg contract, copied through (gross, charges
+        # and net since entry and today, each with its basis or reason); `pnl` / `net_pnl` / `charges` are aliases of
+        # the contract's since-entry figures, so the desk and Personal trades show the same numbers. Nothing is
+        # recomputed here.
         closed_today["items"] = sorted(
             ({"key": p["id"], "name": p.get("display_name") or p.get("tradingsymbol"),
               "tradingsymbol": p.get("tradingsymbol"), "side": p.get("side"), "quantity": p.get("quantity"),
+              "lot_size": p.get("lot_size"),
               "avg_price": p.get("avg_price"), "exit_price": p.get("exit_price"), "closed_at": p.get("closed_at"),
-              "opened_at": p.get("opened_at"), "pnl": p.get("realised")}
+              "opened_at": p.get("opened_at"), **pnl_contract.contract_of(p), **pnl_contract.closed_aliases(p),
+              # an older Tracker without the contract: its own realised figure, as before (never recomputed)
+              "pnl": pnl_contract.contract_of(p)["gross_since_entry"] if p.get("pnl_contract") else p.get("realised")}
              for p in positions if p.get("status") == "CLOSED"),
             key=lambda c: (c["closed_at"] or "", c["key"]), reverse=True)
 

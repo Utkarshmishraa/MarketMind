@@ -3,9 +3,11 @@
 Read-only pass-through of the Trade Tracker's own closed-leg records (`/api/tracker/personal/positions?status=all`),
 limited to the fields the "what happened, what to learn" card needs: the MIA rule stop recorded at entry, the trail,
 targets, the first entry the levels are anchored to, the user's own plan, charges and their basis, events and fills.
-Nothing is recomputed here (the card computes R and net from these fields and states the formula), nothing is
-written, and no account body or credential is passed on. The plan exit time comes from config/early_exit.yaml
+Nothing is recomputed here, nothing is written, and no account body or credential is passed on. The plan exit time comes from config/early_exit.yaml
 time_stop.last_exit_ist, read through the early-exit loader. Every unknown is null with a reason.
+T-620 (D-04): each item carries the Tracker's per-leg P&L contract (gross / charges / net since entry and today, with
+basis or reason; orchestrator/pnl_contract.py) plus the aliases gross_pnl / net_pnl / net_pnl_reason / charges of
+its since-entry figures, so the Review card reads the one figure Personal trades shows instead of deriving charges.
 """
 from __future__ import annotations
 
@@ -15,6 +17,8 @@ from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Query
+
+from orchestrator import pnl_contract
 
 log = logging.getLogger(__name__)
 IST = ZoneInfo("Asia/Kolkata")
@@ -75,7 +79,8 @@ def closed_items(body: Any, day: str | None) -> tuple[list[dict] | None, str | N
                 continue
             if closed.astimezone(IST).date().isoformat() != day:
                 continue
-        out.append({k: item.get(k) for k in KEEP})
+        out.append({**{k: item.get(k) for k in KEEP}, **pnl_contract.contract_of(item),
+                    **pnl_contract.closed_aliases(item)})
     return out, None
 
 

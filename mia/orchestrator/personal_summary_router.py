@@ -16,6 +16,8 @@ from typing import Any, Awaitable, Callable
 
 from fastapi import APIRouter
 
+from orchestrator import pnl_contract
+
 log = logging.getLogger(__name__)
 
 LABEL = ("ADVISORY, read-only: your own trades today from the Trade Tracker (fills basis). MarketMind never places, "
@@ -62,9 +64,21 @@ def _open_leg(item: dict) -> dict:
 
 
 def _closed_leg(item: dict) -> dict:
+    """T-620: a closed leg's gross, charges and net are the Tracker's per-leg contract (since entry, the figure
+    Personal trades shows; today's alongside), never recomputed; unknown = None + reason."""
+    c = pnl_contract.contract_of(item)
     return {"name": _text(item.get("name") or item.get("tradingsymbol"), 60), "kind": item.get("kind"),
             "position": _position(item.get("side")), "closed_at": item.get("closed_at"),
-            "realised_gross": _num(item.get("realised")), "exit_source": _text(item.get("exit_source"), 40)}
+            # an older Tracker without the contract: its own realised figure, as before (never recomputed)
+            "realised_gross": _num(c["gross_since_entry"] if item.get("pnl_contract") else item.get("realised")),
+            "charges": _num(c["charges_since_entry"]),
+            "realised_net": _num(c["net_since_entry"]),
+            "net_reason": _text(c["net_since_entry_reason"]) if c["net_since_entry"] is None else None,
+            "pnl_today": _num(c["pnl_today"]), "charges_today": _num(c["charges_today"]),
+            "net_today": _num(c["net_today"]),
+            "basis": "Tracker P&L contract: gross / charges / net since entry (FIFO fills, config/costs.yaml); "
+                     "*_today = the exit day with a carried lot from the previous close",
+            "exit_source": _text(item.get("exit_source"), 40)}
 
 
 def tracker_has_budget(body: Any) -> bool:

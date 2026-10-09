@@ -166,6 +166,9 @@ def compute(one_r: float | None, daily_limit_r: float | None, legs: list[dict] |
                 problems.append(f"realised P&L unknown on {leg.get('name') or 'a closed leg'} (no fills)")
             elif charges is None:
                 problems.append(f"charges unknown on {leg.get('name') or 'a closed leg'}")
+            elif _num(leg.get("net_today")) is not None:
+                # T-620: the Tracker's per-leg contract net_today (= realised_gross - charges, one builder)
+                realised += _num(leg.get("net_today"))
             else:
                 realised += gross - charges
             continue
