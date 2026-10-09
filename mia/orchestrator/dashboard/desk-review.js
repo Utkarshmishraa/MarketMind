@@ -268,7 +268,20 @@
     if (s?.t1_then_trailed_at_cost) lines.push({k: 'T1 then trailed at cost', v: `${s.t1_then_trailed_at_cost} idea(s) touched T1 and closed at about entry: nothing is booked at T1`});
     return lines;
   };
-  if (typeof module !== 'undefined' && module.exports) { module.exports = {SECTIONS, MAP, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary}; return; }
+  // T-560 (review 9 Oct F9): "observed hit rate (n)" for the signal engine's OBSERVE-mode signals, from the bar outcomes the
+  // Orchestrator records after the time exit (GET /observed-signals observed_hit_rate). Always with n; UNPROVEN, no costs.
+  const pct = v => `${Math.round(v * 100)}%`;
+  const observedHitRateLines = view => {
+    const h = view?.observed_hit_rate;
+    if (!h) return [{k: 'Observed hit rate', v: 'not available in this build', tone: 'act'}];
+    const fmt = b => (b && b.n ? `${pct(b.rate)} (n=${b.n}: ${b.hit_1r} 1R first · ${b.stops} stop · ${b.time_exits} time exit${fin(b.mean_r_at_1r) ? ` · mean ${sgn(b.mean_r_at_1r, 2, ' R')}` : ''})${b.note ? ` · ${b.note}` : ''}` : 'no outcome recorded yet (n=0)');
+    const pending = (view.signals || []).filter(s => !s.outcome && s.outcome_reason).map(s => s.outcome_reason);
+    const why = [...new Set(pending)];
+    return [{k: 'Observed hit rate, all sessions', v: fmt(h.all_sessions)},
+      {k: `Observed hit rate, ${view.session || 'session'}`, v: `${fmt(h.session)}${why.length ? ` · ${pending.length} without an outcome yet (${why.join(', ').toLowerCase().replace(/_/g, ' ')})` : ''}`},
+      {k: 'Basis', v: `${h.basis || ''}`.trim() || 'UNPROVEN · observe-only', tone: 'act'}];
+  };
+  if (typeof module !== 'undefined' && module.exports) { module.exports = {SECTIONS, MAP, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines}; return; }
   if (!root) return;
 
   const KEY = 'mia.desk.review';   // last opened section: a per-viewer convenience only
@@ -803,8 +816,10 @@
   // ── Diagnostics: signal engine (engine-strip.js source), evidence cards and audit trail (dashboard.js keeps filling them) ─
   BUILDERS.diagnostics = (box, a) => {
     const {F} = a;
-    const eng = el('div'), cards = el('div', 'dv-rcopy');
-    box.append(el('h3', 'dv-rh3', 'Signal engine'), eng, el('h3', 'dv-rh3', 'Decision engine evidence and audit trail'), cards);
+    const eng = el('div'), obs = el('div'), cards = el('div', 'dv-rcopy');
+    box.append(el('h3', 'dv-rh3', 'Signal engine'), eng, obs, el('h3', 'dv-rh3', 'Decision engine evidence and audit trail'), cards);
+    const stopObs = a.POLL.subscribe(`${a.API}/observed-signals`, 30000, d => obs.replaceChildren(kvList(observedHitRateLines(d))),
+      () => obs.replaceChildren(kvList([{k: 'Observed hit rate', v: 'could not be read; the last value stays unknown', tone: 'act'}])));
     const paintEngine = d => {
       const h = d?.health || {}, s = h.signals_today || {}, sig = d?.signals || {};
       const observe = (h.mode || sig.mode) !== 'submit';
@@ -828,7 +843,7 @@
     };
     copy();
     const t = setInterval(() => { if (!document.hidden) copy(); }, 10000);
-    return () => { stopEng(); clearInterval(t); };
+    return () => { stopEng(); stopObs(); clearInterval(t); };
   };
 
   // ── Operations: release readiness, health, batches, performance (release-ui.js, dashboard.js, operations.js) ─────────────
@@ -868,5 +883,5 @@
     return null;
   };
 
-  root.MIA_DESK_REVIEW = {show, hide, open: id => open(id), SECTIONS, MAP, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary};
+  root.MIA_DESK_REVIEW = {show, hide, open: id => open(id), SECTIONS, MAP, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines};
 })(typeof window !== 'undefined' ? window : null);
