@@ -136,6 +136,32 @@ describe('middleware: home Wi-Fi requests (through the LAN gateway)', () => {
     expect(isNext(await middleware(req('/mia-backend/athena/broker/kite/margins-help', { lan: true, cookie: token })))).toBe(true);
     expect(isNext(await middleware(req('/mia-backend/athena/broker/kite/margins')))).toBe(true);
   });
+  it('T-464: compute and maintenance writes are refused from the LAN (http, https, phone writes allowed); reads pass', async () => {
+    setAccess(true);
+    const token = await signSession(SECRET, { seconds: 3600 });
+    const writes = ['/api/backtest/run', '/mia-backend/athena/wealth/backtest/run', '/api/knowledge/sync',
+      '/mia-backend/athena/knowledge/sync', '/mia-backend/orchestrator/api/orchestrator/ban-list',
+      '/mia-backend/orchestrator/api/orchestrator/ban-list/fetch', '/api/orchestrator/batch/daily',
+      '/mia-backend/orchestrator/api/operations/batch'];
+    for (const allow of [undefined, 'allow']) {
+      if (allow) process.env.MIA_WEB_PHONE_WRITES = allow; else delete process.env.MIA_WEB_PHONE_WRITES;
+      for (const proto of ['http', 'https']) {
+        for (const path of writes) {
+          const res = await middleware(req(path, { lan: true, method: 'POST', cookie: token, origin: `http://${LAN}:3000`,
+            headers: { 'x-forwarded-proto': proto } }));
+          expect(res.status, `${allow} ${proto} ${path}`).toBe(403);
+          // with phone writes allowed, this rule is what refuses it (otherwise the T-290 read-only rule may answer first)
+          if (allow) expect((await res.json()).detail).toBe(LAN_REFUSAL.COMPUTE);
+        }
+      }
+    }
+    delete process.env.MIA_WEB_PHONE_WRITES;
+    expect(lanDenialReason('/api/backtest/runs', 'GET')).toBeNull();
+    expect(lanDenialReason('/mia-backend/athena/knowledge/sync/status', 'GET')).toBeNull();
+    expect(lanDenialReason('/mia-backend/orchestrator/api/orchestrator/ban-list/state', 'GET')).toBeNull();
+    expect(lanDenialReason('/api/backtest/run', 'POST')).toBe(LAN_REFUSAL.COMPUTE);
+    expect(lanDenialReason('/mia-backend/athena/wealth/backtest/calibrate', 'POST')).toBe(LAN_REFUSAL.COMPUTE);
+  });
   it('a same-site write to a proxied service carries the loopback origin and no gateway mark', async () => {
     process.env.MIA_WEB_PHONE_WRITES = 'allow';   // T-290: phone writes are refused by default (tests/phone-readonly.test.js)
     setAccess(true);

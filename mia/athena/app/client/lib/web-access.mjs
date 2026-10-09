@@ -131,6 +131,7 @@ const PROXIED_PATHS = /^\/(mia-backend|orchestrator-ui|documentation)(\/|$)|^\/a
 const BALANCES = 'Account balances are available on this PC only';
 const KITE = 'Kite credentials, login and connection checks are available on this PC only';
 const ACCOUNTS = 'Broker accounts and holdings imports are changed on this PC only';
+const COMPUTE = 'Backtests, knowledge sync, ban-list loads and maintenance jobs run on this PC only';
 const LAN_DENIED_ROUTES = [
   // [path below the Athena prefix, which methods ('any' | 'write'), reason]
   [/^\/broker\/kite\/margins$/, 'any', BALANCES],
@@ -142,6 +143,18 @@ const LAN_DENIED_ROUTES = [
   // Holdings imports: manual import, MCP sync and the CSV import.
   [/^\/zerodha\/holdings\/(import|sync)$/, 'write', ACCOUNTS],
   [/^\/zerodha\/portfolio\/[^/]+\/import-csv$/, 'write', ACCOUNTS],
+  // T-464 (T-399 MF6, T-403 MF3): heavy compute and maintenance writes run from the desk PC only.
+  [/^\/(wealth\/)?backtest\/.+$/, 'write', COMPUTE],   // run, calibrate, profile activate / restore
+  [/^\/knowledge\/sync$/, 'write', COMPUTE],
+  [/^\/ledger-maintenance(\/.*)?$/, 'write', COMPUTE],
+];
+// T-464: the same rule for the Orchestrator's maintenance writes (ban-list load and fetch, the daily performance
+// batch, the operations batch probe), under the browser proxy spelling and the direct /api/... spelling.
+const ORCH_PREFIX = /^(?:\/mia-backend\/orchestrator)?(\/api\/(?:orchestrator|operations)\/.*)$/;
+const LAN_DENIED_ORCH_WRITES = [
+  /^\/api\/orchestrator\/ban-list(\/(fetch|attempts))?$/,
+  /^\/api\/orchestrator\/batch\/daily$/,
+  /^\/api\/operations\/batch$/,
 ];
 const ATHENA_PREFIX = /^\/(?:mia-backend\/athena|api)(\/.*)$/;
 // Pages that only make sense on the desk PC: the Kite callback consumes a request token.
@@ -165,6 +178,8 @@ export function lanDenialReason(pathname, method = 'GET') {
   const write = !SAFE.has(String(method || 'GET').toUpperCase());
   const page = LAN_DENIED_PAGES.find(([re]) => re.test(path));
   if (page) return page[1];
+  const orch = ORCH_PREFIX.exec(path)?.[1];
+  if (orch && write && LAN_DENIED_ORCH_WRITES.some(re => re.test(orch))) return COMPUTE;
   const inner = ATHENA_PREFIX.exec(path)?.[1];
   if (!inner) return null;
   const hit = LAN_DENIED_ROUTES.find(([re, methods]) => re.test(inner) && (methods === 'any' || write));
@@ -188,7 +203,7 @@ export function lanRouteRefusal(request, reason = KITE) {
     status: 403, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
   });
 }
-export const LAN_REFUSAL = { BALANCES, KITE, ACCOUNTS };
+export const LAN_REFUSAL = { BALANCES, KITE, ACCOUNTS, COMPUTE };
 
 export const isPublicPath = (pathname) => PUBLIC_PATHS.some(re => re.test(pathname));
 export const isDataPath = (pathname) => DATA_PATHS.test(pathname);
