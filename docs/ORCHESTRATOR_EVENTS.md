@@ -1,0 +1,109 @@
+# Orchestrator event stream: change events (T-586)
+
+Server side shipped 9 Oct 2026 (T-586). The desk and Next.js subscription comes after the desk rebuild. Polling stays
+the fallback and the source of the data: an event only says *what changed*, never *what it now is*.
+
+Code: `mia/orchestrator/events.py` (bus, store hooks), `mia/orchestrator/api.py` (`/api/orchestrator/events`),
+publish points in `mia/orchestrator/ideas/store.py`, `mia/orchestrator/inbox.py`, `mia/orchestrator/alert_acks.py`.
+Tests: `mia/orchestrator/tests/test_t586_change_events.py`.
+
+## Endpoint
+
+`GET /api/orchestrator/events` on the Orchestrator (:8001), `Content-Type: text/event-stream`, never gzipped
+(`http_perf.SelectiveGZip` bypasses it). CORS allows `http://127.0.0.1:3000` and `http://localhost:3000`.
+
+- Resume: the browser's `EventSource` sends `Last-Event-ID` on reconnect by itself. For a first connect that should
+  resume (for example after a page reload), pass `?last_event_id=<id>`. The header wins when both are present.
+- `GET /api/orchestrator/events/stats`: in-memory counters (`subscribers`, `peak_subscribers`, `connects`,
+  `disconnects`, `published`, `changes`, `drops`, `resync_slow_consumer`, `resync_gap`, `replayed`, `seq`, `epoch`,
+  `ring_size`, `ring_oldest`, `queue_size`, `heartbeat_seconds`). The same counters go to market_observability as
+  `sse_subscriber_connected`, `sse_subscriber_disconnected` and `sse_resync` (WARNING). These are throttled to one
+  per event name every 30 s.
+
+## Frames
+
+| Frame | Meaning |
+|---|---|
+| `: connected` | Comment, first frame of every connection. |
+| `: heartbeat` | Comment after 15 s without an event. It keeps proxies open and lets a client detect a dead stream (no frame for more than 30 s = reconnect). |
+| `event: decision` | Full persisted decision payload. Unchanged since T-223: `trade-alarm.js` listens for it. |
+| `event: change` | A small change hint (below). |
+| `event: resync` | The server could not deliver every event to this client. Re-read everything once. |
+
+Every `decision`, `change` and `resync` frame has an SSE `id: <epoch>-<seq>`:
+
+- `epoch` is a random 8-hex id per Orchestrator process.
+- `seq` is a process-wide counter that starts at 1 and increases by one per frame. It is the stream version.
+
+## `change` data
+
+```json
+{"type": "new_idea", "ids": ["IDEA-ID"], "seq": 42, "epoch": "1a2b3c4d", "at": "2026-10-09T10:15:00.123+00:00",
+ "schema": 1, "status": "ACTIVE"}
+```
+
+| Field | Always | Meaning |
+|---|---|---|
+| `type` | yes | One of the types below. |
+| `ids` | yes | Affected ids, de-duplicated, at most 50. With more than 50, `ids` is `[]`, `truncated: true` and `count` is set: re-read the whole list. |
+| `seq`, `epoch` | yes | Same values as the SSE id. |
+| `at` | yes | Server UTC time of publication (after COMMIT). |
+| `schema` | yes | `1`. A new field may be added without a bump. Removing or renaming a field bumps it. |
+| extras | no | Small scalars only, listed per type. They are omitted when one transaction mixes values. |
+
+| `type` | `ids` | Extras | Published when | Re-read |
+|---|---|---|---|---|
+| `new_idea` | idea ids | `status` | The live ideas pass stores an idea for the first time, including a T-361 successor | `/ideas`, `/monitor` |
+| `idea_state_changed` | idea ids | `status` or `link_state` | A stored idea's status changes or it gains new events (stage moves), a withdrawal, or an idea-position link is created or changes state | `/ideas`, `/monitor` |
+| `inbox_changed` | inbox `event_id`s | `status` | Any live inbox row is inserted, approved or rejected, lapsed, restored or migrated | `/inbox`, `/monitor` |
+| `alert_raised` | inbox `event_id`s | `category` | A new inbox row that belongs in the alerts feed: status `ALERT_ONLY`, or category `TRADE` / `PERSONAL_TRADE`. This may be a superset of what the feed shows; the feed's tiering stays server side. | `/monitor`, `/alerts/history` |
+| `alert_acked` | alert keys | `action` (`ACK` / `SNOOZE`) | `POST /alerts/ack` or `/alerts/snooze` committed | `/alerts/acks` |
+| `position_changed` | Tracker `position_id` (or `trade_id`, or the `event_id`) | `category` | A Trade Tracker event was accepted (`POST /inbox/events`, `/inbox/personal-events`) | `/monitor`, personal positions |
+| `decision_recorded` | `decision_id` | `decision`, `mode` | A decision cycle persisted a decision (the full payload follows as `event: decision`, just before) | `/history/latest` |
+| `quote_freshness_changed` | | | Reserved, not emitted yet. Quote age keeps coming from the 1 s price poll; T-551 E2 is the price-streaming follow-up. | |
+
+Replay (`mode=replay`) stores never publish. Replay data stays out of the live stream.
+
+## Ordering and delivery
+
+1. Hints are published only after the SQLite transaction commits (`IdeaStore.connect()` / `Inbox.connect()` flush on
+   COMMIT and drop on rollback). A client that re-reads on a hint always sees the change.
+2. All hints from one transaction are coalesced into one event per type.
+3. Every subscriber receives frames in `seq` order, without duplicates. `seq` can skip numbers for a client only through
+   a `resync`.
+4. Delivery is best effort and in memory. An Orchestrator restart loses the buffer: the new `epoch` turns any old
+   Last-Event-ID into a `resync`.
+5. Writers never wait for subscribers. Publishing takes a short thread lock (sequence, ring append, one
+   `call_soon_threadsafe` per subscriber) and does no I/O. SQLite writers stay in their worker threads.
+
+## Backpressure and resync
+
+- Each subscriber has a bounded queue of 256 frames. When it fills (a slow or stalled client), the queue is cleared
+  and replaced by one `resync`. Later frames are dropped until the client reads that `resync`, then delivery resumes.
+  Nothing is buffered without bound and no writer is slowed down.
+- Ring buffer: the last 256 frames. On reconnect with `Last-Event-ID`:
+  - same epoch and every missed frame still in the ring: those frames are replayed in order, then the live stream
+    continues;
+  - same epoch and the id is current: nothing is replayed;
+  - frames already left the ring: `resync` with `reason: "gap"`;
+  - a different epoch (restart): `resync` with `reason: "restarted"`;
+  - an unparsable id: `resync` with `reason: "bad_last_event_id"`.
+- `resync` data is `{"type": "resync", "reason": "slow_consumer" | "gap" | "restarted" | "bad_last_event_id",
+  "seq", "epoch", "at", "schema"}`. Its id is the current `seq`: everything up to it is covered by the client's
+  re-read.
+
+## Client rules (desk v2 after the rebuild, Next.js)
+
+```js
+const es = new EventSource('/api/orchestrator/events');          // one per tab
+es.addEventListener('change', e => { const c = JSON.parse(e.data); POLL.refreshNow(SOURCES[c.type]); });
+es.addEventListener('resync', () => POLL.refreshAll());
+es.onerror = () => { /* EventSource reconnects by itself with Last-Event-ID; keep the polls running */ };
+```
+
+- Map `type` to the endpoints in the table and debounce re-reads (for example 250 ms per endpoint). Never render from
+  the hint itself.
+- Keep the existing polls as the fallback. While the stream is healthy (a frame or heartbeat less than 30 s old), they
+  may slow down (B-performance: monitor 30 s). When it is not, they go back to the normal cadence.
+- Ignore unknown `type` values and unknown fields (forward compatible).
+- Fresh versus stale stays the page's job: the hint only shortens the time to the next re-read.

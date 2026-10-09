@@ -66,6 +66,8 @@ def _clean(value: Any, name: str, required: bool = False, default: str = "") -> 
 
 
 class AlertAcks:
+    change_bus = None   # T-586: orchestrator.events.DecisionEvents; an ack/snooze publishes alert_acked after COMMIT
+
     def __init__(self, repo, clock=None, critical_events=None):
         self.repo = repo
         self._clock = clock or (lambda: datetime.now(timezone.utc))
@@ -102,6 +104,8 @@ class AlertAcks:
         with self.repo.connect() as c:
             c.execute("INSERT INTO alert_acks (alert_key, symbol, kind, action, acked_at, snooze_until, by, source) "
                       "VALUES (:alert_key, :symbol, :kind, :action, :acked_at, :snooze_until, :by, :source)", row)
+        if self.change_bus is not None:
+            self.change_bus.change("alert_acked", [key], action=action)
         return row
 
     def ack(self, key, symbol="", kind="", by="", source="", tier=None) -> dict:

@@ -151,6 +151,9 @@ def idea_payload(idea: Idea) -> dict:
 
 
 class IdeaStore:
+    # T-586: the Orchestrator's SSE bus (orchestrator.events.attach); None = silent (replay stores, tests).
+    change_bus = None
+
     def __init__(self, database_path: Path, mode: str) -> None:
         self.database_path, self.mode = Path(database_path), mode
         self.inbox = Inbox(self.database_path, test=mode == "REPLAY")
@@ -167,11 +170,20 @@ class IdeaStore:
         connection.execute("PRAGMA busy_timeout = 30000")
         connection.execute("PRAGMA journal_mode = WAL")   # never rely on initialise order (T-229 adds concurrent writers)
         connection.row_factory = sqlite3.Row
+        from orchestrator import events as change_events
         try:
             with connection:
                 yield connection
+            change_events.flush(connection)   # T-586: announce only what committed
         finally:
+            change_events.discard(connection)
             connection.close()
+
+    def _note(self, conn: sqlite3.Connection, type_: str, ids, **extra) -> None:
+        """T-586: queue a change hint; published after this connection commits (never on rollback)."""
+        if self.change_bus is not None:
+            from orchestrator import events as change_events
+            change_events.note(conn, self.change_bus, type_, ids, **extra)
 
     def initialize(self) -> None:
         self.inbox.initialize()
@@ -514,6 +526,10 @@ class IdeaStore:
                                   idea.horizon, idea.status, idea.opened_session.isoformat(),
                                   idea.entry_at.isoformat(), now, payload_json))
                 known = set(prior["event_ids"]) if prior else set()
+                if prior is None:   # T-586 change hints (ids only; the desk re-reads /ideas, /monitor)
+                    self._note(conn, "new_idea", [idea.idea_id], status=idea.status)
+                elif prior["status"] != idea.status or any(e.event_id not in known for e in idea.events):
+                    self._note(conn, "idea_state_changed", [idea.idea_id], status=idea.status)
                 subject = idea.contract["label"] if idea.contract else idea.symbol
                 prefix = f"[{label}] " if test and label else ""
                 for event in idea.events:
@@ -708,6 +724,7 @@ class IdeaStore:
         payload["status"] = WITHDRAWN
         conn.execute("UPDATE ideas SET status=?, updated_at=?, payload_json=? WHERE idea_id=?",
                      (WITHDRAWN, stamp, _json(payload), idea_id))
+        self._note(conn, "idea_state_changed", [idea_id], status=WITHDRAWN)
         stored = [r["event_id"] for r in conn.execute("SELECT event_id FROM idea_events WHERE idea_id=? ORDER BY rowid",
                                                       (idea_id,))]
         event_id = stable_id(idea_id, WITHDRAWAL_EVENT, len(stored))
@@ -809,6 +826,7 @@ class IdeaStore:
                           int(token) if token is not None else None,
                           contract.get("underlying") or payload.get("symbol"), session, "WAITING_ENTRY", "approved",
                           None, None, approved_at, lapse_at, None, None, approved_at, _json(history)))
+            self._note(conn, "idea_state_changed", [idea_id], link_state="WAITING_ENTRY")
             return self._link(conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone())
 
     def link(self, link_id: str) -> dict | None:
@@ -878,6 +896,7 @@ class IdeaStore:
                 if now["state"] == row["state"] and position_id is not None:
                     raise ValueError("That position is already linked to another idea")
                 raise ValueError(f"Link is {now['state']} (changed while this request ran)")
+            self._note(conn, "idea_state_changed", [row["idea_id"]], link_state=to)
             return self._link(conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone())
 
     @staticmethod

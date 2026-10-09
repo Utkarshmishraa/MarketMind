@@ -49,12 +49,19 @@ def _json(value: Any) -> str:
     return json.dumps(value, separators=(",", ":"), sort_keys=True, allow_nan=False, default=str)
 
 
+ALERT_CATEGORIES = ("TRADE", "PERSONAL_TRADE")   # T-586: a new row here (or any ALERT_ONLY row) is an alert_raised
+
+
 class Inbox:
+    # T-586: the Orchestrator's SSE bus (orchestrator.events.attach); None = silent (replay stores, tests).
+    change_bus = None
+
     def __init__(self, database_path: Path, test: bool = False) -> None:
         self.database_path, self.test = Path(database_path), test
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
+        from orchestrator import events as change_events
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(self.database_path, timeout=10)
         connection.execute("PRAGMA busy_timeout = 30000")
@@ -63,8 +70,24 @@ class Inbox:
             connection.execute("PRAGMA journal_mode=WAL")
             with connection:
                 yield connection
+            change_events.flush(connection)   # T-586: announce only what committed
         finally:
+            change_events.discard(connection)
             connection.close()
+
+    def _note(self, conn: sqlite3.Connection, event_id: str, status: str, *, category: str | None = None,
+              source: str | None = None, payload: dict | None = None, new: bool = False) -> None:
+        """T-586: queue the change hints for this row; published after the owning connection commits."""
+        if self.change_bus is None:
+            return
+        from orchestrator import events as change_events
+        change_events.note(conn, self.change_bus, "inbox_changed", [event_id], status=status)
+        if new and (status == ALERT_ONLY or category in ALERT_CATEGORIES):
+            change_events.note(conn, self.change_bus, "alert_raised", [event_id], category=category)
+        if new and source == "TRACKER" and category in ALERT_CATEGORIES:
+            body = payload or {}
+            ref = body.get("position_id") or body.get("trade_id") or body.get("id") or event_id
+            change_events.note(conn, self.change_bus, "position_changed", [ref], category=category)
 
     def initialize(self) -> None:
         with self.connect() as conn:
@@ -107,8 +130,7 @@ class Inbox:
         with self.connect() as conn:
             return {r["name"]: r["rows"] for r in conn.execute("SELECT name, rows FROM inbox_migrations")}
 
-    @staticmethod
-    def _transition(conn: sqlite3.Connection, event_id: str, status: str, note: str, by: str,
+    def _transition(self, conn: sqlite3.Connection, event_id: str, status: str, note: str, by: str,
                     only_from: str = "PENDING_APPROVAL") -> bool:
         """Status change with a recorded reason (history_json keeps every transition). False when the row is no
         longer in ``only_from`` (another sweep or a person decided it first)."""
@@ -124,6 +146,8 @@ class Inbox:
                               (status, at if status != "PENDING_APPROVAL" else None,
                                note[:500] if status != "PENDING_APPROVAL" else None, forward, _json(history),
                                event_id, only_from))
+        if cursor.rowcount == 1:
+            self._note(conn, event_id, status)
         return cursor.rowcount == 1
 
     def lapse(self, event_id: str, reason: str, by: str = "lapse sweep",
@@ -169,6 +193,7 @@ class Inbox:
                      " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                      (event_id, _now(), event_at, source, category, symbol, int(self.test), title, message, body,
                       status, segment_of(category, payload), note, forward))
+        self._note(conn, event_id, status, category=category, source=source, payload=payload, new=True)
         return self._row(conn.execute("SELECT * FROM notification_inbox WHERE event_id=?", (event_id,)).fetchone())
 
     def conflict_record(self, event_id: str, payload: dict) -> dict:
@@ -291,6 +316,7 @@ class Inbox:
                 raise ValueError(f"Already {row['status']}")
             if extra is not None:
                 extra(conn)
+            self._note(conn, event_id, status)
         return self.get(event_id)
 
     def pending_forward(self) -> list[dict]:

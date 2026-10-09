@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from orchestrator.candles import CandleManager, fetch_zerodha_candles
@@ -133,6 +133,7 @@ def create_app(
         'NOTIFIER': f"{config.notification_service_url or 'http://127.0.0.1:8003'}/api/runtime",
     }, deferred={'NOTIFIER'} if os.getenv('NOTIFICATION_FORWARDING_ENABLED', 'false').strip().lower() not in {'1', 'true', 'yes'} else ())
     telemetry = configure('ORCHESTRATOR', operations.accept)
+    decision_events.telemetry = telemetry.emit   # T-586: SSE subscriber / resync counters (throttled, non-blocking)
     from orchestrator.operations import KiteTransitions
     kite_transitions = KiteTransitions()
     from orchestrator.config_snapshot import ConfigSnapshot
@@ -145,6 +146,8 @@ def create_app(
     from orchestrator.ideas.store import IdeaStore
     from orchestrator.inbox import forwarding_enabled, trade_event_text
     idea_store = IdeaStore(config.database_path, "LIVE")
+    from orchestrator.events import attach as attach_change_events
+    attach_change_events(idea_store, decision_events)   # T-586: committed idea / inbox writes -> SSE change hints
 
     def _idea_regime():
         """T-279: idea evidence carries the live regime in the backtest gate's vocabulary, dated (rename only)."""
@@ -350,7 +353,8 @@ def create_app(
     app.add_middleware(CORSMiddleware, allow_origins=['http://127.0.0.1:3000', 'http://localhost:3000'],
         allow_methods=['GET', 'POST'],
         # Athena's tracedFetch adds correlation headers; without them preflights fail with HTTP 400.
-        allow_headers=['Content-Type', 'X-Request-Id', 'X-Correlation-Id', 'X-Client-Page', 'X-Client-Action'])
+        allow_headers=['Content-Type', 'X-Request-Id', 'X-Correlation-Id', 'X-Client-Page', 'X-Client-Action',
+                       'Last-Event-ID'])   # T-586: EventSource resume from :3000
     app.add_middleware(RequestTelemetry, client=telemetry)
     from market_observability.web_guard import install_cross_site_guard
     install_cross_site_guard(app)  # T-089: foreign sites cannot POST to approve, toggle or refresh
@@ -382,11 +386,21 @@ def create_app(
     app.state.level_tracker = level_tracker
     app.state.trading_mode = config.trading_mode
 
+    app.state.decision_events = decision_events
+
     @app.get('/api/orchestrator/events')
-    async def decision_stream():
+    async def decision_stream(request: Request, last_event_id: str | None = Query(default=None, max_length=64)):
+        """T-586: decisions + small change hints. Resume with the Last-Event-ID header (EventSource sends it on
+        reconnect) or ?last_event_id= (first connect). Contract: docs/ORCHESTRATOR_EVENTS.md."""
         from fastapi.responses import StreamingResponse
-        return StreamingResponse(decision_events.stream(), media_type='text/event-stream',
+        resume = (request.headers.get('last-event-id') or last_event_id or '')[:64] or None
+        return StreamingResponse(decision_events.stream(resume), media_type='text/event-stream',
             headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+
+    @app.get('/api/orchestrator/events/stats')
+    async def decision_stream_stats():
+        """T-586: subscriber, drop and resync counters of the event stream (in memory; no SQLite)."""
+        return decision_events.stats()
 
     # Small ephemeral candle cache; never a historical warehouse.
     from collections import OrderedDict
@@ -465,7 +479,7 @@ def create_app(
     from orchestrator.ideas.picks import PicksService; from orchestrator.picks_router import build_router as build_picks_router; app.state.picks_service = PicksService(idea_store, ideas_service); app.include_router(build_picks_router(app.state.picks_service))   # R-093 picks board
     from orchestrator.premarket_plan_router import build_router as build_premarket_plan_router; app.include_router(build_premarket_plan_router(repo, idea_store, app.state.picks_service, ban_list_store, manager, config))   # T-337 game plan, read-only
     from orchestrator.session_outcomes_router import build_router as build_session_outcomes_router; app.include_router(build_session_outcomes_router(idea_store))   # T-236 (R-082) session outcomes
-    from orchestrator.alert_acks import AlertAcks; from orchestrator.alert_acks_router import build_router as build_alert_acks_router; app.include_router(build_alert_acks_router(AlertAcks(repo)))   # T-283 ack/snooze + session mode
+    from orchestrator.alert_acks import AlertAcks; from orchestrator.alert_acks_router import build_router as build_alert_acks_router; app.include_router(build_alert_acks_router(alert_acks := AlertAcks(repo))); alert_acks.change_bus = decision_events   # T-283 ack/snooze + session mode
     from orchestrator.alert_history import AlertHistory, default_source; from orchestrator.alert_history_router import build_router as build_alert_history_router; app.include_router(build_alert_history_router(AlertHistory(repo, default_source(idea_store))))   # R-101 alert history + daily alert cap
 
     @app.get('/api/orchestrator/ban-list')
