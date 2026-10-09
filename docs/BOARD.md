@@ -24,7 +24,7 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 09:37 IST (after `61db09d`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 09:37 IST (after `defc902`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
@@ -214,7 +214,7 @@ Not tickets: they are not counted in the status block. Already decided and not r
 | D-32 | Personal guardrails: turn `guardrails.enabled` on for the cooldown note, and confirm that the daily budget 3R at 2 % risk is 6 % of base (risk second opinion; both advisory per D-006) | User | DECIDED (user 9 Oct 2026 ~08:00: keep 3R daily budget, guardrails.enabled true for the cooldown and trades-per-day notes; advisory only) | next release |
 | D-33 | AI options: keep greedy decoding (panel D5, recommended), browser on the integrated GPU (D6), AI value proposals (saved debrief, code-computed personal rule checks, usefulness scorecard), optional evening Qwen3.5-35B-A3B experiment | User | PENDING | after D-12 |
 | D-34 | Housekeeping decisions: version scheme (CalVer) for T-504, Docker (declined for now), retire the second Insight copy and its compare timer, retire vasun's WSL copy (T-506), keep the hotfix lane after 15 Oct | User | PENDING | 15 Oct |
-| D-35 | Ban list fallback (re-review C-02): the previous-day list lets the non-overridable fo_ban check PASS although a stock entering the ban today cannot be in it (SAIL left the list on 9 Oct; others enter). Options: keep the fallback; fallback only shows a WARN chip but stock F&O ideas BLOCK until today's list loads; or fallback plus a live NSE 'near MWPL' check | User | DECIDED (user 9 Oct ~09:20: yesterday's list is information only; stock F&O ideas BLOCK until today's NSE list loads; index ideas unaffected; supersedes the 9 Oct morning fallback choice) | today |
+| D-35 | Ban list fallback (re-review C-02): the previous-day list lets the non-overridable fo_ban check PASS although a stock entering the ban today cannot be in it (SAIL left the list on 9 Oct; others enter). Options: keep the fallback; fallback only shows a WARN chip but stock F&O ideas BLOCK until today's list loads; or fallback plus a live NSE 'near MWPL' check | User | DECIDED (user 9 Oct ~09:20: yesterday's list is information only; stock F&O ideas BLOCK until today's NSE list loads; index ideas unaffected; supersedes the 9 Oct morning fallback choice) - built defc902 (fo_ban FAILs non-overridable on yesterday's list, index exempt; orchestrator 2667, ops 432). Follow-up: premarket plan / session page wording and dead PREVIOUS_DAY PASS branches in desk-model.js:866, ideas-view.js:1071 | today |
 
 ## P0 — Monday 5 Oct live session (SHADOW observation)
 
