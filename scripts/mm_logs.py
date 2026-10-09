@@ -4,7 +4,9 @@
     marketmind logs show [--service X] [--since 1h|DATE] [--until D] [--grep TEXT] [--level L] [-n 200] [--day D]
     marketmind logs coverage [--json]        what date range exists in journald, the Operations DB, the archive, bundles
     marketmind logs journald-conf [--install]  print / install the journald drop-in rendered from config/logging.yaml
-    marketmind logs archive-incidents        archive (verified) then delete incident files older than the window
+    marketmind logs archive-incidents        archive (verified) then delete incident files and verify reports older
+                                             than their windows (verify reports: T-450, retention.verify_reports_days)
+    marketmind logs archive-verify           only the verify reports (/var/log/marketmind/verify, MARKETMIND_VERIFY_DIR)
     marketmind logs archive-ops              archive (verified) then delete Operations rows older than the window
 
 `show --day D` reads the day's journal from the session bundle when journald no longer holds it.
@@ -223,7 +225,8 @@ def archive_range(root: Path) -> dict:
                 out.add(m.group(1))
         return sorted(out)
     result = {}
-    for key, prefix, ext in (("operations_events", "ops-events", ".jsonl.gz"), ("incidents", "incidents", ".tar.gz")):
+    for key, prefix, ext in (("operations_events", "ops-events", ".jsonl.gz"), ("incidents", "incidents", ".tar.gz"),
+                             ("verify_reports", "verify", ".tar.gz")):
         found = days(prefix, ext)
         bad = [p.name for p in root.glob(f"*/*/{prefix}-*{ext}") if not verify_file(p)]
         result[key] = {"days": len(found), "oldest": found[0] if found else None, "newest": found[-1] if found else None,
@@ -265,7 +268,8 @@ def coverage(args) -> int:
     if "note" in a:
         print(f"  archive         {a['note']}")
     else:
-        for key, label in (("operations_events", "archive: ops   "), ("incidents", "archive: incid.")):
+        for key, label in (("operations_events", "archive: ops   "), ("incidents", "archive: incid."),
+                           ("verify_reports", "archive: verify")):
             r = a[key]
             print(f"  {label}  {r['oldest'] or '-'}  ->  {r['newest'] or '-'}   {r['days']} day file(s)"
                   + (f"   CHECKSUM FAILURES: {', '.join(r['checksum_failures'])}" if r["checksum_failures"] else ""))
@@ -278,7 +282,7 @@ def coverage(args) -> int:
     if b["mirror_not_verified"]:
         problems.append(f"bundles without a verified mirror copy: {', '.join(b['mirror_not_verified'][-10:])}")
     if isinstance(a, dict) and "note" not in a:
-        for key in ("operations_events", "incidents"):
+        for key in ("operations_events", "incidents", "verify_reports"):
             if a[key]["checksum_failures"]:
                 problems.append(f"{key} archive files fail their checksum")
     free = rep["free_gb"]
@@ -290,13 +294,41 @@ def coverage(args) -> int:
 
 
 # ── archive-before-prune commands ────────────────────────────────────────────
-def archive_incidents(args) -> int:
-    folder = Path(os.getenv("SESSION_LOG_DIR", "/var/log/marketmind")) / "incidents"
-    result = archive_files(folder, "*.md", int(settings.get("retention", "incident_files_days")), sb.archive_root(), "incidents")
-    print(f"incidents: archived+pruned {result['pruned_files']} file(s) older than {result['cutoff_day']}")
+def _archive_folder(label: str, folder: Path, keep_days: int, prefix: str) -> int:
+    if not folder.is_dir():
+        print(f"{label}: {folder} does not exist (nothing to archive)")
+        return 0
+    result = archive_files(folder, "*.md", keep_days, sb.archive_root(), prefix)
+    print(f"{label}: archived+pruned {result['pruned_files']} file(s) older than {result['cutoff_day']}")
     for e in result["errors"]:
         print(f"  [WARN] {e} (nothing deleted for that day)", file=sys.stderr)
     return 1 if result["errors"] else 0
+
+
+def _days(key: str, default: int) -> int:
+    try:
+        return int(settings.get("retention", key))
+    except KeyError:            # a config file without the key (older copy): the documented default
+        return default
+
+
+def verify_dir() -> Path:
+    """Where verify.py / go_no_go.py write their reports (same override as go_no_go.py)."""
+    env = os.getenv("MARKETMIND_VERIFY_DIR")
+    return Path(env) if env else Path(os.getenv("SESSION_LOG_DIR", "/var/log/marketmind")) / "verify"
+
+
+def archive_verify(args) -> int:
+    """T-450 (01 P3): verify / go-no-go reports older than retention.verify_reports_days (400) go into a verified
+    tarball under the archive root; a file leaves the folder only after its tarball verifies."""
+    return _archive_folder("verify reports", verify_dir(), _days("verify_reports_days", 400), "verify")
+
+
+def archive_incidents(args) -> int:
+    folder = Path(os.getenv("SESSION_LOG_DIR", "/var/log/marketmind")) / "incidents"
+    rc = _archive_folder("incidents", folder, int(settings.get("retention", "incident_files_days")), "incidents")
+    # The watchdog runs this command once a day, so the verify reports ride along (T-450).
+    return max(rc, archive_verify(args))
 
 
 def archive_ops(args) -> int:
@@ -336,11 +368,13 @@ def main() -> None:
     c = sub.add_parser("coverage"); c.add_argument("--json", action="store_true")
     j = sub.add_parser("journald-conf"); j.add_argument("--install", action="store_true")
     sub.add_parser("archive-incidents")
+    sub.add_parser("archive-verify")
     sub.add_parser("archive-ops")
     args = ap.parse_args()
     try:
         sys.exit({"show": show, "coverage": coverage, "journald-conf": journald_conf,
-                  "archive-incidents": archive_incidents, "archive-ops": archive_ops}[args.cmd](args))
+                  "archive-incidents": archive_incidents, "archive-verify": archive_verify,
+                  "archive-ops": archive_ops}[args.cmd](args))
     except PermissionError as exc:
         sys.exit(f"logs: {exc.filename or exc}: permission denied. Run as root: wsl -u root -- marketmind logs {args.cmd}")
 

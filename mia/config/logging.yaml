@@ -40,6 +40,9 @@ retention:
   # Incident reports stay in /var/log/marketmind/incidents for 400 days (T-265, ADR-4), then go into the archive
   # (verified tarball, kept indefinitely); a file is removed from the folder only after its tarball verifies.
   incident_files_days: 400
+  # verify / go-no-go reports (/var/log/marketmind/verify) follow the same rule (T-450, 01 P3): verified tarball
+  # "verify-<day>.tar.gz" under the archive root after 400 days, kept indefinitely; `marketmind logs archive-verify`.
+  verify_reports_days: 400
   prune_interval_seconds: 3600
 
 archive:
