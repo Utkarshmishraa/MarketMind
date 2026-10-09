@@ -4,7 +4,7 @@
 // import and reconcile as separate views. Reads the Trade Tracker personal payloads and GET /api/orchestrator/risk-day
 // (T-400) only; computes no risk of its own. LAN phones are read-only (no write control renders until this browser is
 // confirmed to be the PC). Decision support only: nothing here places, modifies or cancels an order.
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {backendFetch} from '@/lib/api-client';
 import {isLoopbackHostname, orchestratorBaseUrl, trackerBaseUrl} from '@/lib/backend-transport';
 import {defaultRange, fmtInt, fmtRupees, getPersonalAnalytics, getPersonalTrades, isNum, PERSONAL_POLL_ACTIVE_MS, personalPollMs, syncPersonal} from '@/lib/personal-trades';
@@ -28,6 +28,36 @@ const VIEWS = [['trades', 'Trades'], ['performance', 'Performance'], ['journal',
 const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
 const shortDay = d => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '—');
 
+// A value gets a brief cue only when this cell changes; the cell keeps its stable day-direction tone.
+export function tickFlash(previous, next, lastFlashAt, now, sameCell = true) {
+  if (!sameCell || previous === undefined || previous === next || now - lastFlashAt < 1000) return null;
+  const a = Number(previous), b = Number(next);
+  return Number.isFinite(a) && Number.isFinite(b) ? (b > a ? 'up' : b < a ? 'down' : 'neutral') : 'neutral';
+}
+
+function LiveNumber({value, tone: dayTone, className}) {
+  const [flash, setFlash] = useState(null);
+  const previous = useRef(undefined);
+  const lastFlashAt = useRef(-Infinity);
+  useEffect(() => {
+    const next = String(value ?? '');
+    const cue = tickFlash(previous.current, next, lastFlashAt.current, Date.now());
+    previous.current = next;
+    if (!cue) return undefined;
+    lastFlashAt.current = Date.now();
+    setFlash(cue);
+    const timer = setTimeout(() => setFlash(null), 400);
+    return () => clearTimeout(timer);
+  }, [value]);
+  return <b className={`${className || ''} ${styles.tickValue}`} data-tone={dayTone} data-flash={flash || undefined}>{value}</b>;
+}
+
+function LoadingStrip() {
+  return <header className={`${styles.strip} ${styles.loadingStrip}`} aria-label="Today" aria-busy="true" data-testid="personal-kpi-skeleton">
+    <div className={styles.kpiRow}>{Array.from({length: 6}, (_, i) => <div className={styles.k} key={i}><span className={styles.skeletonLabel} /><b className={styles.skeletonValue} /><small className={styles.skeletonBasis} /></div>)}</div>
+  </header>;
+}
+
 async function getJson(url) {
   let response;
   try { response = await backendFetch(url, {cache: 'no-store'}); } catch { throw new Error('unreachable'); }
@@ -40,23 +70,24 @@ export const loadRiskDay = () => getJson(`${orchestratorBaseUrl()}/api/orchestra
 
 // T-532 (T-529 V1/V6): the strip is one row of KPI cells (label, value, one-line basis with the full text in its title);
 // the status pills and buttons sit right-aligned on the view row below, so the band has no gaps and no second chip line.
-function Strip({strip, budget, syncMsg}) {
-  const k = (label, value, sub, t, testid, extra = {}) => <div className={styles.k} data-testid={testid} {...extra}><span>{label}</span><b className={styles.num} data-tone={t}>{value}</b><small title={sub}>{sub}</small></div>;
+function Strip({strip, budget, syncMsg, now}) {
+  const afterClose = istHMS(now) >= '15:30:00';
+  const k = (label, value, sub, t, testid, extra = {}) => <div className={styles.k} data-testid={testid} {...extra}><span>{label}</span><LiveNumber className={styles.num} tone={t} value={value} /><small title={sub}>{sub}</small></div>;
   const r = strip.risk;
   const g = strip.discipline?.giveBack, e = strip.discipline?.entries;
   const riskSub = r.state === 'ok' ? r.sub : r.state === 'pc-only' ? r.text : [r.reason || r.text.replace(`${UNAVAILABLE}: `, ''), r.floorText, r.noAlert].filter(Boolean).join(' · ');
-  return <header className={styles.strip} aria-label="Today" data-stale={strip.stale ? 'true' : undefined}>
+  return <header className={styles.strip} aria-label="Today" data-stale={strip.stale && !afterClose ? 'true' : undefined}>
     <div className={styles.kpiRow}>
       {k(strip.realised.label, fmtRupees(strip.realised.value), strip.realised.sub, tone(strip.realised.value), 'strip-realised')}
       {k('Gross today', fmtRupees(strip.gross.value), strip.gross.sub, tone(strip.gross.value))}
       {k('Charges today', `${fmtRupees(strip.charges.value, {signed: false})}${strip.charges.rText ? ` ${strip.charges.rText}` : ''}`, strip.charges.sub)}
-      {k('Open P&L', fmtRupees(strip.open.value), `${isNum(strip.open.count) ? `${fmtInt(strip.open.count)} open · ` : ''}${strip.open.sub} · Kite ${strip.lastSync ? ageText(strip.age) : UNAVAILABLE}`, strip.stale ? undefined : tone(strip.open.value), 'strip-open')}
+      {k('Open P&L', fmtRupees(strip.open.value), `${isNum(strip.open.count) ? `${fmtInt(strip.open.count)} open · ` : ''}${strip.open.sub} · Kite ${strip.lastSync ? afterClose ? 'closed · 15:30' : ageText(strip.age) : UNAVAILABLE}`, strip.stale && !afterClose ? undefined : tone(strip.open.value), 'strip-open')}
       <div className={styles.k} data-testid="strip-risk" data-state={r.state}><span>Loss if every stop fills</span>
-        <b className={styles.num} data-tone={r.state === 'unavailable' ? 'act' : undefined}>{r.state === 'ok' ? r.text : r.state === 'pc-only' ? 'PC only' : UNAVAILABLE}</b>
+        <LiveNumber className={styles.num} tone={r.state === 'unavailable' ? 'act' : undefined} value={r.state === 'ok' ? r.text : r.state === 'pc-only' ? 'PC only' : UNAVAILABLE} />
         <small title={riskSub}>{riskSub}</small></div>
       {g ? k('Given back from peak', g.text, g.sub, undefined, 'strip-giveback', {'data-state': g.state, title: `Given back from today's peak: a fact, no threshold, nothing blocked (D-006). Basis: ${g.basis}.`}) : null}
       <div className={styles.k} data-testid="strip-entries" data-reached={e?.reached ? 'true' : undefined} title={e ? `Counting basis: ${e.basis}.${e.source ? ` Advisory limit: ${e.source} (D-006: information only, nothing is blocked).` : ''}${e.history ? ` History: ${e.history}.` : ''}` : undefined}><span>Trades today</span>
-        <b className={styles.num} data-tone={e?.reached ? 'act' : undefined}>{fmtInt(strip.trades.value)}</b><small title={e ? e.sub : strip.trades.sub}>{e ? e.sub : strip.trades.sub}</small></div>
+        <LiveNumber className={styles.num} tone={e?.reached ? 'act' : undefined} value={fmtInt(strip.trades.value)} /><small title={e ? e.sub : strip.trades.sub}>{e ? e.sub : strip.trades.sub}</small></div>
     </div>
     {strip.discipline?.entries?.flag ? <p className={styles.budget} data-testid="entries-advisory" role="note" title={strip.discipline.entries.flag}>{strip.discipline.entries.flag}</p> : null}
     {budget ? <p className={styles.budget} data-testid="daily-budget" data-unavailable={/UNAVAILABLE/.test(budget) ? 'true' : undefined} title={budget}>{budget}</p> : null}
@@ -65,10 +96,12 @@ function Strip({strip, budget, syncMsg}) {
 }
 
 /** The status pills and page buttons, right-aligned on the view row (T-529 V6). */
-function StatusActs({strip, phone, demo, learn, onLearn, onTour, onSync, syncing, positionsError}) {
+function StatusActs({strip, phone, demo, learn, onLearn, onTour, onSync, syncing, positionsError, now}) {
+  const afterClose = istHMS(now) >= '15:30:00';
+  const syncLabel = strip.lastSync ? `${afterClose ? 'closed · 15:30 · ' : strip.stale ? 'STALE · ' : ''}fills synced ${istHMS(strip.lastSync)}${afterClose ? '' : ` (${ageText(strip.age)})`}` : `Kite fills: ${positionsError ? UNAVAILABLE : 'not synced yet'}`;
   return <div className={styles.statusActs} role="group" aria-label="Status and page controls">
-    <span className={styles.pill} data-tone={strip.stale ? 'act' : undefined}>{strip.lastSync ? `${strip.stale ? 'STALE · ' : ''}fills synced ${istHMS(strip.lastSync)} (${ageText(strip.age)})` : `Kite fills: ${positionsError ? UNAVAILABLE : 'not synced yet'}`}</span>
-    {strip.livePrices ? <span className={styles.pill} data-testid="live-prices" data-tone={strip.livePrices.delayed || strip.livePrices.stale ? 'act' : undefined}>{strip.livePrices.text}</span> : null}
+    <span className={styles.pill} data-tone={strip.stale && !afterClose ? 'act' : undefined}>{syncLabel}</span>
+    {strip.livePrices ? <span className={styles.pill} data-testid="live-prices" data-tone={strip.livePrices.delayed || strip.livePrices.stale ? 'act' : undefined}>{afterClose ? 'closed · 15:30' : strip.livePrices.text}</span> : null}
     <span className={styles.pill} data-testid="reconcile-state" title="No reconcile endpoint exists yet (backend ticket T-391.BE2)">Reconcile: {UNAVAILABLE}</span>
     {!phone ? <button type="button" className={styles.pill} onClick={onSync} disabled={syncing}>{syncing ? 'Syncing…' : 'Sync now'}</button> : null}
     <button type="button" className={styles.pill} aria-pressed={learn} onClick={onLearn}>{learn ? '✓ ' : ''}Learn mode {learn ? 'on' : 'off'}</button>
@@ -87,12 +120,12 @@ function Lane({title, rows, ctx, selectedId, onSelect, viewed}) {
       return <button key={row.id} type="button" className={styles.row} aria-current={selectedId === row.id ? 'true' : undefined} onClick={() => onSelect(row.id)} data-testid="trade-row" data-levels={v.levels ? 'true' : undefined}>
         <span className={styles.glyph} data-tier={v.chip.tier} aria-hidden="true" />
         <span className={styles.rMain}><span className={styles.rName}>{v.name}</span><span className={styles.rSub}>{v.sub}</span></span>
-        <span className={styles.rSide}>
-          <span className={styles.num} data-tone={tone(v.metricValue)}>{v.metric}</span>
+      <span className={styles.rSide}>
+          <LiveNumber className={styles.num} tone={tone(v.metricValue)} value={v.metric} />
           <span className={styles.rTags}>{v.product ? <Tag tier="info">{v.product}</Tag> : null}{ready ? <Tag tier="ok">REVIEW READY</Tag> : null}<Tag tier={v.chip.tier}>{v.chip.word}</Tag></span>
         </span>
         {v.levels ? <span className={styles.rLevels} role="list" aria-label="Levels" data-testid="row-levels">
-          {v.levels.map(l => <span key={l.key} role="listitem" title={l.title}><span className={styles.lvK}>{l.label}</span><span className={styles.num} data-tone={l.tone}>{l.value}</span></span>)}
+          {v.levels.map(l => <span key={l.key} role="listitem" title={l.title}><span className={styles.lvK}>{l.label}</span><LiveNumber className={styles.num} tone={l.tone} value={l.value} /></span>)}
         </span> : null}
       </button>;
     })}
@@ -110,7 +143,7 @@ function Glossary({onClose}) {
 /** Pure render of the page (tests use it with simulated payloads). */
 export function PersonalTradesView(props) {
   const {strip, budget, lanes, filter = 'all', onFilter, range, onRange, selectedId, onSelect, view = 'trades', onView, phone, learn,
-    onLearn, tourStep = null, onTour, onTourNext, onTourSkip, ctx, performance, onImported, errors = {}, demo, viewed, onSync, syncing, syncMsg} = props;
+    onLearn, tourStep = null, onTour, onTourNext, onTourSkip, ctx, performance, onImported, errors = {}, demo, viewed, onSync, syncing, syncMsg, loading = false, now = ctx?.now ?? Date.now()} = props;
   const [glossary, setGlossary] = useState(false);
   const rows = allRows(lanes);
   const selected = rows.find(r => r.id === selectedId) || null;
@@ -129,13 +162,13 @@ export function PersonalTradesView(props) {
     {selected ? <span>Kite symbol <CopyKiteSymbol symbol={selected.p.tradingsymbol} exchange={selected.p.exchange} compact /></span> : null}
   </footer>;
   return <main className={styles.root} data-phone={phone ? 'true' : 'false'} data-view={view} data-testid="pt-v2">
-    <Strip strip={strip} budget={budget} syncMsg={syncMsg} />
+    {loading ? <LoadingStrip /> : <Strip strip={strip} budget={budget} syncMsg={syncMsg} now={now} />}
     {tourStep != null ? <div className={styles.tour} role="dialog" aria-label="Page tour"><b>Tour {tourStep + 1} of {TOUR.length}: {TOUR[tourStep][0]}</b><span className={styles.grow}>{TOUR[tourStep][1]}</span>
       <button type="button" className={styles.btn} onClick={onTourNext}>{tourStep + 1 < TOUR.length ? 'Next' : 'Done'}</button><button type="button" className={styles.btn} onClick={onTourSkip}>Skip</button></div> : null}
     <nav className={styles.views} aria-label="View">
       {VIEWS.map(([k, label]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => onView?.(k)}>{view === k ? '✓ ' : ''}{label}</button>)}
       <span className={styles.grow} />
-      <StatusActs strip={strip} phone={phone} demo={demo} learn={learn} onLearn={onLearn} onTour={onTour} onSync={onSync} syncing={syncing} positionsError={errors.positions} />
+      <StatusActs strip={strip} phone={phone} demo={demo} learn={learn} onLearn={onLearn} onTour={onTour} onSync={onSync} syncing={syncing} positionsError={errors.positions} now={now} />
       {learn ? <button type="button" className={styles.btn} onClick={() => setGlossary(g => !g)} aria-expanded={glossary}>Glossary</button> : null}
       <a className={styles.link} href="?pt=v1" title="Back to the current Personal trades page (remembered in this browser)">Current page</a>
     </nav>
@@ -160,8 +193,8 @@ export function PersonalTradesView(props) {
         </div>
         <div className={styles.list}>
           {lanes.carried.length ? <Lane title="Open · carried" rows={pick(lanes.carried)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} /> : null}
-          <Lane title="Open now" rows={pick(lanes.open)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} />
-          {!lanes.open.length && !lanes.carried.length && !errors.positions ? <p className={styles.empty}>No open positions. Nothing open right now, or Kite is not logged in on the live machine.</p> : null}
+          {loading ? <div className={styles.laneSkeleton} aria-label="Loading positions" data-testid="personal-list-skeleton">{Array.from({length: 3}, (_, i) => <i key={i} />)}</div> : <Lane title="Open now" rows={pick(lanes.open)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} />}
+          {!loading && !lanes.open.length && !lanes.carried.length && !errors.positions ? <p className={styles.empty}>No open positions. Nothing open right now, or Kite is not logged in on the live machine.</p> : null}
           {/* T-541 (user 9 Oct: "close trades should be collapsable"): closed trades fold under one header */}
           <button type="button" className={styles.groupHead} aria-expanded={closedOpen} aria-controls="pt-closed-group" onClick={toggleClosed} data-testid="closed-toggle">
             <span aria-hidden="true">{closedOpen ? '▾' : '▸'}</span>
@@ -279,7 +312,7 @@ export default function PersonalTradesV2({config}) {
   }
 
   return <PersonalTradesView
-    strip={strip} budget={budgetLine(riskDay.data, {phone}) || (riskDay.error && !phone ? `Daily budget ADVISORY: ${unavailableText(`risk-day ${riskDay.error}`)}` : null)}
+    strip={strip} now={now} loading={positions.loading} budget={budgetLine(riskDay.data, {phone}) || (riskDay.error && !phone ? `Daily budget ADVISORY: ${unavailableText(`risk-day ${riskDay.error}`)}` : null)}
     lanes={lanes} filter={filter} onFilter={setFilter} range={range} onRange={setRange} selectedId={selectedId} onSelect={select}
     view={view} onView={setView} phone={phone} learn={learn} onLearn={() => setLearn(v => { writeLearn(!v); return !v; })}
     tourStep={tourStep} onTour={() => setTourStep(0)} onTourNext={() => setTourStep(s => (s + 1 < TOUR.length ? s + 1 : null))} onTourSkip={() => setTourStep(null)}

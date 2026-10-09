@@ -14,7 +14,7 @@ import { positionPriceStatus } from '../components/personal-v2/live-prices.js';
 import { closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor, underlyingLine } from '../components/personal-v2/plain.js';
 import PerformanceV2 from '../components/personal-v2/PerformanceV2.jsx';
 import PersonalTradesSwitch from '../components/personal-v2/PersonalTradesSwitch.jsx';
-import { loadPositionsAll, loadRiskDay, PersonalTradesView } from '../components/personal-v2/PersonalTradesV2.jsx';
+import { loadPositionsAll, loadRiskDay, PersonalTradesView, tickFlash } from '../components/personal-v2/PersonalTradesV2.jsx';
 
 // T-391 Personal trades v2. Config comes from MIA's REAL files (market_calendar.json, early_exit.yaml, broker_rules.yaml,
 // risk.yaml). Every Tracker and risk-day body below is SIMULATED (the trader review's DEMO trades, in the API shape).
@@ -363,6 +363,23 @@ describe('the page: phone read-only, strip, lanes', () => {
   });
   it('every backend gap is listed with a ticket', () => {
     expect(BACKEND_TICKETS.map(t => t.id)).toEqual(['T-391.3', 'T-391.BE1', 'T-391.BE2', 'T-391.BE3', 'T-391.BE4', 'T-391.BE5', 'T-391.BE6']);
+  });
+  it('changed numbers cue once per second without changing the day-direction tone', () => {
+    expect(tickFlash('10', '11', 0, 1000)).toBe('up');
+    expect(tickFlash('11', '10', 0, 1000)).toBe('down');
+    expect(tickFlash('same', 'changed', 0, 1000)).toBe('neutral');
+    expect(tickFlash('10', '10', 0, 1000)).toBeNull();
+    expect(tickFlash('10', '11', 500, 1000)).toBeNull();
+    expect(tickFlash('10', '11', 0, 1000, false)).toBeNull();
+  });
+  it('initial positions use fixed-size skeletons and post-close sync says closed, not stale', () => {
+    const closed = Date.parse('2026-10-08T15:45:00+05:30');
+    const strip = stripFigures({day: DAY, positions: [], sync: {last_sync_at: at('15:39:56')}, phone: false, now: closed, staleSeconds: 30});
+    const html = renderToStaticMarkup(<PersonalTradesView {...base} strip={strip} loading now={closed} phone={false} ctx={ctxFor({strip, now: closed})} />);
+    expect(html).toMatch(/data-testid="personal-kpi-skeleton"/);
+    expect(html).toMatch(/data-testid="personal-list-skeleton"/);
+    expect(text(html)).toMatch(/closed · 15:30 · fills synced 15:39:56/);
+    expect(text(html)).not.toMatch(/STALE · fills synced/);
   });
 });
 
