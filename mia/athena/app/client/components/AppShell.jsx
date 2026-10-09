@@ -85,7 +85,7 @@ function NavLink({item, active, className, onNavigate}) {
 
 export default function AppShell({ children, initialShell = null }) {
   const pathname = usePathname();
-  const shellMode = useShellMode(initialShell);   // T-394: ?shell=v2 (remembered as mia.shell); 'v1' until mounted
+  const shellMode = useShellMode(initialShell);   // T-394 / D-30: v2 by default; ?shell=v1 (remembered as mia.shell) keeps the old shell
   const [local,setLocal]=useState(null);   // null until known: no Log out flash on this PC
   const [menuOpen, setMenuOpen] = useState(false);   // phone / narrow hamburger
   const [moreOpen, setMoreOpen] = useState(false);   // "More" dropdown on wide screens

@@ -10,6 +10,6 @@
 # per-trade figure is now the computed 1R and the daily figure the computed daily budget (config/risk_budget.yaml,
 # orchestrator/risk_budget.py, orchestrator/daily_budget.py). Only the trades-per-day and cooldown warnings stay here
 # (open question 4 of docs/designs/T-400-risk-and-sizing.md).
-enabled: false                     # default OFF (D-006); true = show the advisory warnings
+enabled: true                      # D-32 (user, 9 Oct 2026): ON for the cooldown and trades-per-day notes; advisory only (D-006)
 trades_per_day: 10                 # warn from this many positions opened today (user 8 Oct 2026, second risk opinion: trades 11+ lost Rs 29,908 in total; was 5)
 cooldown_after_loss_minutes: 30    # warn when the user's last losing trade closed less than this many minutes ago

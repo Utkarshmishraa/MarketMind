@@ -146,7 +146,7 @@ settings:
     kind: yaml
     file: mia/config/guardrails.yaml
     path: enabled
-  default: false
+  default: true
   label: Personal guardrails on (advisory)
   meaning: Shows ADVISORY warnings from your own tracked trades on entry cards (loss per trade, loss per day, trades per day, cooldown). Never blocks an alert or an approval. Off by default (D-006).
   unit: switch
@@ -157,7 +157,7 @@ settings:
   enforcement_evidence: 'ADVISORY by design (D-006, 6 Oct 2026): config/guardrails.yaml, read by orchestrator/guardrails.py only to warn on inbox cards when enabled (default off); computed from your own tracked trades; never blocks (T-362).'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: D-006 (user, 6 Oct 2026).
+  note: 'D-006 (user, 6 Oct 2026); D-32 (user, 9 Oct 2026): turned on for the cooldown and trades-per-day notes, still advisory.'
 - id: limits.no_trade_opening
   group: limits
   source:

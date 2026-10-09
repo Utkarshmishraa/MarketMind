@@ -59,7 +59,7 @@ def test_personal_daily_cap_is_an_advisory_guardrail_of_five_and_loss_values_are
     """T-362 / D-006: the user's values moved from risk.yaml trading.* to the ADVISORY guardrails (default off)."""
     risk = yaml.safe_load((CONFIG / "risk.yaml").read_text(encoding="utf-8"))
     guard = yaml.safe_load((CONFIG / "guardrails.yaml").read_text(encoding="utf-8"))
-    assert "trading" not in risk and guard["enabled"] is False
+    assert "trading" not in risk and guard["enabled"] is True   # D-32 (user, 9 Oct): advisory notes on
     assert guard["trades_per_day"] == 10   # user 8 Oct 2026 (second risk opinion): warn from the 10th trade
     # T-400 (8 Oct 2026): the per-trade and daily rupee test values are removed completely
     assert "daily_loss_rupees" not in guard and "per_trade_loss_rupees" not in guard

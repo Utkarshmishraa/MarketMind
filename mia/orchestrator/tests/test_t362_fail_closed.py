@@ -295,7 +295,7 @@ def test_guardrails_warn_from_the_users_own_trades_and_never_block():
     unknown = guardrails.evaluate(cfg, None, now, "Trade Tracker unreachable")
     assert {c["status"] for c in unknown["checks"]} == {"UNKNOWN"}
     assert guardrails.evaluate({"enabled": False}, positions, now)["checks"] == []
-    assert guardrails.load()["enabled"] is False      # D-006: committed default is OFF
+    assert guardrails.load()["enabled"] is True       # D-32 (user, 9 Oct 2026): on; still advisory (D-006)
 
 
 # ── pure gate cases ported from docs/audit/2026-10/tools/I/gate_fuzz.py (D-006: personal-limit cases dropped) ─────────────

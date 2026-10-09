@@ -1,6 +1,6 @@
-// T-394: the App shell v2 is opt-in, like the other v2 pages. ?shell=v2 turns it on, ?shell=v1 returns to the current
-// shell; the choice is remembered per browser (localStorage mia.shell, a UI preference only, wrapped in try/catch).
-// Default: the current shell (AppShell + HeaderStatus), unchanged.
+// T-394 / D-30 (user, 9 Oct 2026): the App shell v2 is the default, like the other v2 pages. ?shell=v1 returns to the old
+// shell (AppShell + HeaderStatus), ?shell=v2 back; the choice is remembered per browser (localStorage mia.shell, a UI
+// preference only, wrapped in try/catch).
 import {useEffect, useState} from 'react';
 
 export const SHELL_KEY = 'mia.shell';

@@ -39,7 +39,7 @@ def _files():
 def test_guardrails_file_has_no_rupee_keys():
     cfg = guardrails.load()
     assert "per_trade_loss_rupees" not in cfg and "daily_loss_rupees" not in cfg
-    assert cfg["enabled"] is False and cfg["trades_per_day"] == 10     # the advisory trade-count warning stays (10 since 8 Oct)
+    assert cfg["enabled"] is True and cfg["trades_per_day"] == 10     # the advisory trade-count warning stays (10 since 8 Oct)
 
 
 def test_build_budget_has_no_ceilings_and_option_guide_budget_is_one_r_available():
