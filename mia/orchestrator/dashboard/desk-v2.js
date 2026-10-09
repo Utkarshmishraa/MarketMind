@@ -688,6 +688,8 @@
     const shown = [], collapsed = [], capped = [];
     for (const lane of deskModel.lanes) {
       if (lane.id === 'approve') { capped.push(...lane.cappedEvents); lane.rows.filter(r => !r.capped && r.src?.event_id).forEach(r => shown.push(String(r.src.event_id))); }
+      // T-520 review: APPROACHING notices now sit in Watching; they are still shown, so report them as shown
+      if (lane.id === 'watching') lane.rows.filter(r => r.kind === 'idea' && r.src?.event_id).forEach(r => shown.push(String(r.src.event_id)));
     }
     for (const r of deskModel.rows) r.alerts.forEach(g => { if (g.tier === 'critical' || (g.tier === 'action' && !deskModel.flood)) shown.push(...g.ids.map(String)); else if (g.tier === 'action') collapsed.push(...g.ids.map(String)); });
     const sig = [shown.join(), collapsed.join(), capped.join()].join('|');
