@@ -24,14 +24,14 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 23:58 IST (after `7fdba5e`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 10 Oct 2026 00:01 IST (after `be0c05f`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 2 | 39 | 3 | 45 | 64 |
+| Claude | 2 | 39 | 3 | 46 | 64 |
 | Codex | 1 | 48 |  | 33 | 13 |
 | User |  | 1 |  | 2 |  |
-| **All (251)** | **3** | **88** | **3** | **80** | **77** |
+| **All (252)** | **3** | **88** | **3** | **81** | **77** |
 
 **In Progress:** T-286 (Codex), T-616 (Claude), T-642 (Claude)
 
@@ -301,6 +301,7 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-649 | Global alert banner shows its text twice (found by T-618 in global-alert-sound): render the alert text once, keep the screen-reader text without duplicating visible text | Codex | Claude review | TODO ([CODEX-OK], P2) | FUNCTIONAL: one visible copy of the alert text; the sound test finds the banner by role; UX: no duplicated words |
 | T-650 | Orchestrator frame page (/orchestrator on :3000) loses ~200 px to chrome: hide the in-frame 'About' bar (move into the '?' menu) and let the frame fill 100vh minus the one-row shell (C-ui backlog #13, T-529 D5 remainder); Next.js side only, the desk itself is the desk lane | Codex | Claude review | TODO ([CODEX-OK], P2) | FUNCTIONAL: the framed desk's first lane row starts within 60 px of the shell at 1366/1673; UX: no duplicated header |
 | T-651 | AIAD web after the Trade desk removal: one screen per AIAD tab (Overview, Chat, History, Knowledge, Market, Registry, Repository, Requests, Storage, Admission), no page-level scroll, visual baselines for Overview and Chat on fixture data | Codex | Claude review | TODO ([CODEX-OK], P3) | FUNCTIONAL: no page scroll at 1366/1673 per tab; aiad-web typecheck + aiad tests pass |
+| T-652 | Desk shows 'SELL' on bearish option ideas that are really long puts (user 10 Oct ~00:40: 'buy sell options are coming together'): the engine posts a PE idea with side SELL meaning buy PE (T-049); label option ideas as 'BUY CE · bullish' / 'BUY PE · bearish' everywhere on the desk (cards, lanes, case header, modal, AI context); 'SELL' only for real short option positions (Option selling tab) and cash shorts (Equity tab) | Claude | Claude review | TODO (P1, desk lane, after the 7da987d deploy) | FUNCTIONAL: no option-buying row shows 'SELL'; short positions and cash shorts still show SELL; node + desk e2e; UX: a trader never mistakes a put purchase for option writing |
 | T-624 | P2 Athena home route font-floor finding (T-617 mocked route sweep): at both 1366x768 and 1673x908, two visible `0` labels render in the ResearchRail headings at 11.25 px because the UA `<small>` reduction is not overridden at the comfort-density 13.5 px heading size; assign the count-only rule to 12 px and retain the T-617 font-floor regression | Codex | Claude review | IN REVIEW (fb75cb5; `ResearchRail.jsx` scopes the explicit 12 px rule to the two Buy/Sell counts; `precheck.sh client`: Vitest 84 files / 1,298 passed, Playwright 15 specs / 94 passed / 12 quarantined, visual regression 5 specs / 10 passed; PRECHECK PASSED) | FUNCTIONAL: all visible home text is at least 12 px at 1366x768 and 1673x908; UX: the two count labels remain clear without changing other text sizes |
 | T-625 | P2 Portfolio one-screen layout finding discovered while correcting T-615: with two mocked Kite holdings at 1366x768 / 1673x908, the largest empty rectangle was 22% / 29% of the viewport directly below the Kite tiles. Root cause: when imported holdings are empty, `.portfolioContent:has(.emptyLine)` assigned all flexible height to Kite and collapsed the import area to its intrinsic one-line height; empty space then accumulated below the tiles and beside the allocation legend. The empty state now gets a peer panel, Kite and import share the screen, and allocation moves up below the cards (with a wider chart on tall screens) | Codex | Claude UX review | IN REVIEW (695c1b2; removed T-625 quarantine; mocked Playwright: 2 viewport assertions pass with unchanged 10% bound and no page scroll; `precheck.sh client`: Vitest 84 files / 1,298 passed, Playwright 15 specs / 96 passed / 10 quarantined, visual regression 5 specs / 10 passed; PRECHECK PASSED) | FUNCTIONAL: Portfolio fits one screen and largest empty rectangle is at most 10% at 1366x768 and 1673x908; UX: Kite and imported holdings have distinct readable panels with allocation close to the data and a clear empty-state action |
 
