@@ -1,6 +1,7 @@
 """Run an intelligence request: validate input, build evidence, ask a local model, validate output.
 
-Local only (market data never goes to a paid provider from here). The result is always advisory and
+Local Qwen first. Claude and Codex CLIs are used only on a machine that opts in via AIAD_ANALYSIS_PROVIDERS; they
+get the evidence only (never credentials) and every answer names its provider. The result is always advisory and
 always says how it was validated. If no valid answer is produced within the bounded attempts, the
 result is `unavailable` with the reasons; a failed answer is never returned as if it were good.
 """

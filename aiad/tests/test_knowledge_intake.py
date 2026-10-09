@@ -8,7 +8,7 @@ from aiad.intelligence.connectors.mia import MiaConnector
 from aiad.knowledge import intake, store
 
 DECISION = {"decision_id": "d1", "created_at": "2026-10-05T04:00:00+00:00", "instrument": "NIFTY", "mode": "SHADOW",
-            "decision": "WATCH_CE", "reasons": ["Provider conflict"], "access_token": "MUST_NOT_INDEX"}
+            "decision": "WATCH_CE", "reasons": ["Provider conflict"], "debug_blob": "MUST_NOT_INDEX"}
 IDEA = {"idea_id": "i1", "events": [{"type": "OPENED", "at": "2026-10-05T04:00:00+00:00"},
                                     {"type": "TARGET_HIT", "at": "2026-10-05T05:00:00+00:00"}]}
 
@@ -22,7 +22,10 @@ def mia(monkeypatch, tmp_path):
         calls.append(request.url.path)
         path = request.url.path
         if path == "/api/orchestrator/history":
-            return httpx.Response(200, json={"items": [DECISION, {**DECISION, "decision_id": "sim", "mode": "SIMULATED"}]})
+            return httpx.Response(200, json={"items": [DECISION, {**DECISION, "decision_id": "sim", "mode": "SIMULATED"},
+                                                       {**DECISION, "decision_id": "rep", "mode": "REPLAY"},
+                                                       {**DECISION, "decision_id": "tst", "mode": "test"},
+                                                       {**DECISION, "decision_id": "leak", "access_token": "x" * 24}]})
         if path == "/api/orchestrator/batch/daily":
             return httpx.Response(200, json={"items": [{"date": "2026-10-05", "mode": "SHADOW", "total_decisions": 3}]})
         if path == "/api/orchestrator/ideas":
@@ -42,6 +45,9 @@ def test_intake_projects_fields_skips_simulated_and_is_idempotent(mia):
     docs = store.list_documents(limit=20)
     bodies = json.dumps(docs)
     assert "MUST_NOT_INDEX" not in bodies and "sim" not in json.dumps([d.get("metadata") for d in docs["items"]])
+    # T-473: REPLAY/TEST rows are not stored; a row with a secret-like key is dropped by the connector
+    ids = json.dumps([d.get("metadata") for d in docs["items"]])
+    assert '"rep"' not in ids and '"tst"' not in ids and '"leak"' not in ids and '"d1"' in ids
     kinds = {d["sourceType"] for d in docs["items"]}
     assert kinds == {"orchestrator_decision", "orchestrator_daily_report", "orchestrator_review"}
     assert intake.recent_runs()[0]["status"] == "OK"

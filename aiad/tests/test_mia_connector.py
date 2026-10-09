@@ -210,3 +210,14 @@ def test_target_and_stop_hits_count_as_closed_trades():
             {"trade_id": "e", "state": "EXPIRED"}]
     a = analyze_trades(rows)
     assert a.overall.n_closed == 3 and a.overall.total_points == 40.0 and a.excluded["not_closed"] == 2
+
+
+# ---- T-473 (review S9d): knowledge-intake rows pass check_context ----
+
+def test_raw_items_drop_credential_like_rows_and_keep_the_rest():
+    rows = [{"decision_id": "ok1", "mode": "SHADOW"},
+            {"decision_id": "leak", "mode": "SHADOW", "api_key": "abcdefghijklmnopqrstuvwx"},
+            {"decision_id": "ok2", "mode": "SHADOW", "opened_session": "2026-10-08"},
+            "not a row"]
+    out = connector(lambda r: ok({"items": rows})).raw_items("/api/orchestrator/history", {"limit": 5})
+    assert [r["decision_id"] for r in out] == ["ok1", "ok2"]

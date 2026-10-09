@@ -2,7 +2,7 @@
 
 AIAD pulls MIA's public, read-only Orchestrator endpoints (recent decisions, daily reports, reviews of
 closed live ideas), keeps an explicit field projection (credentials and account bodies never enter the
-store), skips SIMULATED/DEMO/MOCK records, and indexes each record once under an immutable identity.
+store), skips SIMULATED/DEMO/MOCK/REPLAY/TEST records, and indexes each record once under an immutable identity.
 Run by the `aiad-knowledge-intake` timer (`ai-router knowledge intake`).
 """
 from __future__ import annotations
@@ -23,7 +23,7 @@ REVIEW_FIELDS = ("idea_id", "instrument", "outcome", "result_pct", "entry", "ini
                  "initial_risk_pct", "max_favourable_excursion_pct", "max_adverse_excursion_pct", "minutes_in_trade",
                  "converted", "realised_legs", "bars_examined", "flags", "method", "mode")
 CLOSING = {"TARGET_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT"}
-NOT_LIVE = {"SIMULATED", "DEMO", "MOCK"}
+NOT_LIVE = {"SIMULATED", "DEMO", "MOCK", "REPLAY", "TEST"}   # T-473 (review S9f): replay and test rows are not live
 MAX_REVIEWS_PER_RUN = 5
 
 

@@ -240,15 +240,21 @@ class MiaConnector:
         return keep
 
     def raw_items(self, path: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-        """Evidence rows for knowledge intake (history, daily reports); credential-like rows dropped."""
+        """Evidence rows for knowledge intake (history, daily reports); credential-like or oversized rows are dropped
+        (each row passes ``check_context``, T-473 / review S9d), so one bad row never hides the rest."""
         data = self._get(path, params)
         items = data.get("items", data.get("summaries")) if isinstance(data, dict) else None
         if not isinstance(items, list):
             raise ConnectorError("MIA evidence has an unexpected shape")
         out = []
         for item in items:
-            if isinstance(item, dict):
-                out.append(item)
+            if not isinstance(item, dict):
+                continue
+            try:
+                check_context(item)
+            except ContextRejected:
+                continue
+            out.append(item)
         return out
 
     def idea_review(self, idea_id: str) -> dict[str, Any]:
