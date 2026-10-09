@@ -59,8 +59,10 @@
 .bandCard[data-stale='true'] { border-color: var(--actL); }
 .bandCard[data-stale='true'] .bandValue { color: var(--mu); }
 .bandHead { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
-.whyBtn { background: none; border: 1px solid var(--line); border-radius: 999px; color: var(--mu); font-size: 12px; padding: 0 7px; cursor: pointer; text-transform: none; letter-spacing: 0; min-height: 22px; }
+.whyBtn { background: none; border: 1px solid var(--line); border-radius: 999px; color: var(--mu); font-size: 12px; padding: 0 7px; cursor: pointer; text-transform: none; letter-spacing: 0; min-height: 24px; }
 .whyBtn[aria-expanded='true'] { color: var(--learn); border-color: var(--learnL); background: var(--learnBg); }
+
+@media (pointer: coarse) { .whyBtn { min-height: 44px; } }
 .bandValue { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
 .bandSub { font-size: 13px; color: var(--mu); overflow-wrap: anywhere; }
 .bandAge { font-size: 12px; color: var(--dim); }

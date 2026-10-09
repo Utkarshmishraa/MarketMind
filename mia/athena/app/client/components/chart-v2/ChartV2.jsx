@@ -129,8 +129,8 @@ export default function ChartV2({ config }) {
       if (disposed || !el) return;
       const { createChart, CandlestickSeries, HistogramSeries, LineSeries, createSeriesMarkers } = mod;
       const light = document.documentElement?.dataset?.theme === 'light';
-      const plot = light ? '#fbfcfd' : '#12161c', text = light ? '#4a5462' : '#a9b2bf', grid = light ? '#e6e9ee' : '#1b212a';
-      const up = light ? '#1f5f99' : '#79b8ff', down = light ? '#b0520f' : '#f0883e';
+      const plot = light ? '#fbfcfd' : '#12161c', text = light ? '#4a5462' : '#a9b2bf', grid = light ? '#d5dae1' : '#2b3340';
+      const up = light ? '#1f5f99' : '#79b8ff', down = light ? '#944308' : '#f0883e';
       const chart = createChart(el, chartInteractionOptions({
         layout: { background: { color: plot }, textColor: text, fontFamily: "'IBM Plex Mono', ui-monospace, monospace" },
         grid: { vertLines: { color: grid }, horzLines: { color: grid } },

@@ -1,17 +1,17 @@
 /* T-394 App shell v2. Colours from docs/designs/design-system/tokens.json v1.1 (T-393; dark default, light complete),
    prefixed --sh- so they never leak into the pages. Targets: strip buttons >= 24 px, phone targets >= 44 px. */
 .root {
-  --sh-bg: #0e1116; --sh-s1: #151a21; --sh-s2: #1b212a; --sh-s3: #232a35; --sh-line: #2b3340; --sh-line2: #3a4352;
+  --sh-bg: #0e1116; --sh-s1: #151a21; --sh-s2: #1b212a; --sh-s3: #232a35; --sh-line: #2b3340; --sh-line2: #6e7887;
   --sh-tx: #e7eaef; --sh-mu: #a9b2bf; --sh-dim: #8f99a8; --sh-focus: #f6f0a0; --sh-pri: #1f4f7a; --sh-priL: #2f6da3;
   --sh-crit: #ff8a80; --sh-critBg: #3b1c1e; --sh-critL: #7a3236; --sh-act: #f2b544; --sh-actBg: #33290f; --sh-actL: #5f4a1e;
-  --sh-dec: #86c5ff; --sh-decBg: #142738; --sh-decL: #2d4f70; --sh-info: #9aa9bd; --sh-infoBg: #1e2530;
+  --sh-dec: #c9b3ff; --sh-decBg: #241a3a; --sh-decL: #8a74c9; --sh-info: #9aa9bd; --sh-infoBg: #1e2530;
   --sh-ok: #7fd8b4; --sh-okBg: #13302a; --sh-learn: #bfe9d8; --sh-learnBg: #132620; --sh-learnL: #23463b;
 }
 :global([data-theme='light']) .root {
-  --sh-bg: #f6f7f9; --sh-s1: #ffffff; --sh-s2: #f0f2f5; --sh-s3: #e6e9ee; --sh-line: #d5dae1; --sh-line2: #b8c0cb;
-  --sh-tx: #161b22; --sh-mu: #4a5462; --sh-dim: #5f6977; --sh-focus: #1f5f99; --sh-pri: #1f5f99; --sh-priL: #174a78;
+  --sh-bg: #f6f7f9; --sh-s1: #ffffff; --sh-s2: #f0f2f5; --sh-s3: #e6e9ee; --sh-line: #d5dae1; --sh-line2: #7d8795;
+  --sh-tx: #161b22; --sh-mu: #4a5462; --sh-dim: #5f6977; --sh-focus: #161b22; --sh-pri: #1f5f99; --sh-priL: #174a78;
   --sh-crit: #b3261e; --sh-critBg: #fde8e6; --sh-critL: #e6a29c; --sh-act: #8a5a00; --sh-actBg: #fdf1d8; --sh-actL: #e3c27a;
-  --sh-dec: #1f5f99; --sh-decBg: #e3effa; --sh-decL: #9cc3e6; --sh-info: #4c5b70; --sh-infoBg: #eef1f5;
+  --sh-dec: #5b34a3; --sh-decBg: #ece6fa; --sh-decL: #8a74c9; --sh-info: #4c5b70; --sh-infoBg: #eef1f5;
   --sh-ok: #1d6b4f; --sh-okBg: #e0f3ea; --sh-learn: #17543f; --sh-learnBg: #e4f4ec; --sh-learnL: #a8d8c2;
 }
 
@@ -56,6 +56,8 @@
 .why { min-height: 24px; min-width: 24px; padding: 0 8px; border: 1px dashed var(--sh-line2); border-radius: 999px; background: transparent;
   color: var(--sh-mu); font: inherit; font-size: 12px; cursor: pointer; }
 .why:hover, .why[aria-expanded='true'] { color: var(--sh-tx); border-style: solid; }
+
+@media (pointer: coarse) { .why { min-height: 44px; } }
 .clock { margin-left: auto; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 14px; color: var(--sh-tx); white-space: nowrap; }
 .dim { color: var(--sh-dim); font-weight: 400; }
 .grow { flex: 1 1 auto; }
