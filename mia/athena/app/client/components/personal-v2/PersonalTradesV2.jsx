@@ -43,7 +43,7 @@ function Strip({strip, budget, phone, demo, learn, onLearn, onTour, onSync, sync
   return <header className={styles.strip} aria-label="Today" data-stale={strip.stale ? 'true' : undefined}>
     {k(strip.realised.label, fmtRupees(strip.realised.value), strip.realised.sub, tone(strip.realised.value), 'strip-realised')}
     {k('Gross today', fmtRupees(strip.gross.value), strip.gross.sub, tone(strip.gross.value))}
-    {k('Charges', fmtRupees(strip.charges.value, {signed: false}), strip.charges.sub)}
+    {k('Charges today', `${fmtRupees(strip.charges.value, {signed: false})}${strip.charges.rText ? ` ${strip.charges.rText}` : ''}`, strip.charges.sub)}
     {k('Open P&L', fmtRupees(strip.open.value), `${isNum(strip.open.count) ? `${fmtInt(strip.open.count)} open · ` : ''}gross · Kite ${strip.lastSync ? ageText(strip.age) : UNAVAILABLE}`, strip.stale ? undefined : tone(strip.open.value), 'strip-open')}
     <div className={styles.k} data-testid="strip-risk" data-state={r.state}><span>Loss if every stop fills</span>
       <b className={styles.num} data-tone={r.state === 'unavailable' ? 'act' : undefined}>{r.state === 'ok' ? r.text : r.state === 'pc-only' ? 'PC only' : UNAVAILABLE}</b>

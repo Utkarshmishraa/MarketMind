@@ -33,5 +33,11 @@
     }catch(error){target.textContent=error.message;}
   }
   button.addEventListener('click',async()=>{button.disabled=true;try{await fetch('/api/operations/batch',{method:'POST'});await refresh();}finally{button.disabled=false;}});
-  refresh();setInterval(()=>{if(!document.hidden)refresh();},15000);
+  // T-438 (03 V12): poll only while the Operations panel is on screen (Review > Operations, or the old desk's panel)
+  // and the tab is visible; opening it is picked up on the next 15 s tick.
+  // Desk v2 hides #app and Review > Operations shows a COPY of this panel (desk-review.js BUILDERS.operations,
+  // .dv-rcopy, re-copied every 5 s), so that copy being on screen also counts as shown.
+  const shown=()=>!document.hidden&&((section.isConnected&&section.offsetParent!==null)||Boolean(document.querySelector('.dv-rcopy')?.isConnected));
+  if(shown())refresh();
+  setInterval(()=>{if(shown())refresh();},15000);
 })();

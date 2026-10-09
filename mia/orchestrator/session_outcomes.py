@@ -192,6 +192,44 @@ def _bucket() -> dict:
     return {"entered": 0, "t1": 0, "stop_first": 0, "expired": 0, "open": 0, "net_rupees_1_lot": 0.0, "rupees_known": 0}
 
 
+MIN_JUDGE_N = 20   # T-471 (04 §8): below this many decided ideas a bucket says "too few to judge", never a rate
+
+
+def _hour_ist(at) -> str | None:
+    try:
+        moment = datetime.fromisoformat(str(at).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if moment.tzinfo is None:
+        return None
+    return f"{moment.astimezone(IST).hour:02d}:00"
+
+
+def comparisons(live: list[dict]) -> dict:
+    """T-471 (04 §8): entered live ideas compared by regime, backtest gate verdict and entry hour (IST). Each bucket
+    has n (decided), T1-first, stop-first and a win rate only from MIN_JUDGE_N decided ideas. "Taken vs not" needs the
+    user's own take/link per idea, which the session record does not hold yet (T-494): reported UNAVAILABLE."""
+    keys = {"by_regime": lambda r: r.get("regime_label") or "UNKNOWN",
+            "by_gate_verdict": lambda r: ((r.get("gates") or {}).get("backtest") or {}).get("verdict") or "NONE",
+            "by_hour": lambda r: _hour_ist(r.get("entry_at")) or "UNKNOWN"}
+    out: dict = {}
+    for name, key in keys.items():
+        buckets: dict[str, dict] = {}
+        for row in live:
+            if row["outcome"] in ("NOT_ENTERED", "OPEN"):
+                continue
+            b = buckets.setdefault(str(key(row)), {"n": 0, "t1": 0, "stop_first": 0, "expired": 0})
+            b["n"] += 1
+            b[{"T1_BEFORE_STOP": "t1", "STOP_FIRST": "stop_first", "EXPIRED": "expired"}[row["outcome"]]] += 1
+        for b in buckets.values():
+            b["win_rate"] = round(b["t1"] / b["n"], 4) if b["n"] >= MIN_JUDGE_N else None
+            b["note"] = None if b["n"] >= MIN_JUDGE_N else f"too few to judge (n={b['n']}, needs {MIN_JUDGE_N})"
+        out[name] = dict(sorted(buckets.items()))
+    out["taken_vs_not"] = {"status": "UNAVAILABLE",
+                           "reason": "the session record has no per-idea 'you took it' flag yet (T-494 journal fields)"}
+    return out
+
+
 def summarise(rows: list[dict]) -> dict:
     live = [r for r in rows if r["provenance"] == LIVE]
     excluded: dict[str, int] = {}
@@ -223,7 +261,8 @@ def summarise(rows: list[dict]) -> dict:
             "net_rupees_1_lot": round(net, 2) if known else None, "rupees_known": known,
             "by_family": dict(sorted(families.items())),
             "by_reason": dict(sorted(reasons.items(), key=lambda kv: (-kv[1], kv[0]))),
-            "excluded_from_live": excluded, "levels_invalid": invalid_levels}
+            "excluded_from_live": excluded, "levels_invalid": invalid_levels,
+            "comparisons": comparisons(live)}
 
 
 def build(store, session: date | None = None, costs_cfg: dict | None = None, limit: int = 500) -> dict:

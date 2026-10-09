@@ -230,7 +230,11 @@ export function stripFigures({day, riskDay, riskDayError, sync, asOf, phone, now
     out.realised = {value: day?.realised ?? null, label: 'Realised today', sub: `gross · incl. partial exits · Tracker day${!phone && riskDay ? ` (net ${UNAVAILABLE}: ${riskDay.unavailable?.used || 'risk-day'})` : ''}`};
   }
   out.gross = {value: day?.closed_gross ?? null, sub: 'closed legs · FIFO fills'};
-  out.charges = {value: day?.costs ?? null, sub: 'costs.yaml · per executed order'};
+  // T-461 (risk second opinion): today's charges also in R when 1R is known (riskDay.one_r), never guessed otherwise.
+  const chargesR = acctR(day?.costs, riskDay?.one_r);
+  out.charges = {value: day?.costs ?? null, r: chargesR,
+    rText: chargesR != null ? `= ${fmtAcctR(chargesR)}` : (!isNum(day?.costs) ? null : phone ? 'R: PC only' : 'R unknown (1R not read)'),
+    sub: 'costs.yaml · per executed order'};
   out.open = {value: day?.unrealised ?? null, count: day?.open_legs ?? null, sub: 'gross'};
   out.trades = {value: day?.entries_today ?? null, sub: 'count only'};
   out.discipline = dayDiscipline(day);

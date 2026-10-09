@@ -38,5 +38,6 @@
       status.textContent = 'Release status unavailable — sample disabled';
     }
   }
-  refresh(); setInterval(refresh, 15000);
+  // T-438 (03 V12): readiness changes slowly; every 60 s and never while the tab is hidden.
+  refresh(); setInterval(() => { if (!document.hidden) refresh(); }, 60000);
 })();
