@@ -56,6 +56,7 @@
 .inline dd[data-tone='up'], .openTable td[data-tone='up'] { color: var(--buy-text); }
 .inline dd[data-tone='down'], .openTable td[data-tone='down'] { color: var(--sell-text); }
 .openTable .chip { height: 18px; padding: 0 7px; font-size: 12px; }
+.openTable .cVerdict { padding-left: 16px; border-left: 1px solid var(--border); }
 .contract { font-size: 13px; color: var(--pill-text); }
 .bias[data-bias='bullish'] { color: var(--buy-text); }
 .bias[data-bias='bearish'] { color: var(--sell-text); }
@@ -91,6 +92,10 @@
 .closedSummary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; cursor: pointer; }
 .closedSummary::marker { color: var(--muted); }
 .closedSummary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.closedSummaryLine { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.closedNet { font-variant-numeric: tabular-nums; font-weight: 650; }
+.closedNet[data-tone='up'] { color: var(--buy-text); }
+.closedNet[data-tone='down'] { color: var(--sell-text); }
 
 .advice { display: flex; gap: 8px; align-items: baseline; padding: 6px 8px; border-radius: 7px; font-size: 13.5px; line-height: 1.35;
   color: var(--text); background: var(--chip-bg); border-left: 3px solid var(--pill-text); }
@@ -159,15 +164,17 @@
 .result { margin: 0; font-size: 13px; color: var(--text); }
 .result ul { margin: 2px 0 0; padding-left: 16px; color: var(--danger); font-size: 12px; max-height: 80px; overflow: auto; }
 
-/* 6 Oct feedback: one compact KPI strip (replaces the big day tiles on this page) */
-.kpis { display: flex; flex-wrap: wrap; align-items: stretch; gap: 4px; }
-.kpis > .kpi { flex: 1 1 112px; max-width: 170px; }
-.kpiSep { width: 1px; background: var(--border); margin: 0 2px; }
-.kpiPeriod { align-self: center; font-size: 12px; color: var(--muted); text-transform: capitalize; }
+/* T-535: aligned, labelled Today / selected-period groups; every tile shares its row height. */
+.kpiGroups { display: grid; gap: 6px; }
+.kpiGroup { display: grid; gap: 3px; min-width: 0; }
+.kpiGroupTitle { margin: 0; font-size: 12px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); align-items: stretch; gap: 4px; }
+.kpis > .kpi { max-width: none; height: 100%; }
+.kpiFlag { grid-column: 1 / -1; margin: 0; font-size: 12px; color: var(--muted); }
 .kpi { display: flex; flex-direction: column; gap: 0; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); min-width: 0; line-height: 1.25; }
-.kpiLabel { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpiLabel { font-size: 12px; color: var(--muted); white-space: normal; min-height: 2.5em; }
 .kpi b { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.kpi small { font-size: 12px; color: var(--muted); line-height: 1.2; }
+.kpi small { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 12px; color: var(--muted); line-height: 1.2; }
 .kpi [data-tone='up'], .fixes [data-tone='up'] { color: var(--buy-text); }
 .kpi [data-tone='down'], .fixes [data-tone='down'] { color: var(--sell-text); }
 .strip > [data-testid='day-summary'] { flex: 1 1 100%; min-width: 0; }

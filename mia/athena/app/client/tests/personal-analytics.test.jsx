@@ -33,7 +33,7 @@ describe('compact KPI strip', () => {
     expect(t).toContain('Gross today −₹450.00');
     expect(t).toContain('Charges ₹161.76');
     expect(html).toContain('Brokerage: ₹100.00');
-    expect(t).toContain('week: Win rate 50%');
+    expect(t).toContain('Week Win rate 50%');
     expect(t).toContain('n=4 · 15%–85% · small sample');
     expect(t).toContain('needs n ≥ 20 (have 4)');
     expect(t).toContain('Max drawdown −₹500.00');

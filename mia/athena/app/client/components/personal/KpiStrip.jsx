@@ -8,10 +8,10 @@ import styles from './PersonalTrades.module.css';
 // Tracker's day block (fills basis, charges per executed order); the rate metrics come from the analytics API for the
 // selected period, each with its n, and "needs n ≥ k" instead of a number below the minimum sample.
 function Kpi({ label, value, note, tone, title, testid }) {
-  return <div className={styles.kpi} title={title} data-testid={testid}>
+  return <div className={styles.kpi} title={[title, note].filter(Boolean).join(' ')} data-testid={testid}>
     <span className={styles.kpiLabel}>{label}</span>
     <b data-tone={tone}>{value}</b>
-    {note ? <small>{note}</small> : null}
+    {note ? <small title={note}>{note}</small> : null}
   </div>;
 }
 
@@ -31,7 +31,11 @@ export default function KpiStrip({ day, analytics, periodLabel = 'period' }) {
   // user 8 Oct 2026 (second risk opinion): give-back from today's peak + entries vs the advisory limit; facts (D-006)
   const disc = dayDiscipline(d);
   const entryLimit = isNum(disc.entries.limit) ? disc.entries.limit : (isNum(d?.entries_limit) ? d.entries_limit : null);
-  return <div className={styles.kpis} role="group" aria-label="Key figures">
+  const rangeTitle = periodLabel ? `${periodLabel[0].toUpperCase()}${periodLabel.slice(1)}` : 'This month';
+  return <div className={styles.kpiGroups} role="group" aria-label="Key figures">
+    <section className={styles.kpiGroup} aria-label="Today">
+      <h3 className={styles.kpiGroupTitle}>Today</h3>
+      <div className={styles.kpis}>
     <Kpi label="Net today" testid="kpi-net" value={fmtRupees(d?.closed_net)} tone={toneOf(d?.closed_net)}
       note={d ? `${fmtInt(d.trades)} completed legs (incl. carried)` : 'no data'}
       title={(isNum(d?.closed_net) ? `Closed legs today: gross ${fmtRupees(grossClosed)} − charges ${fmtRupees(d.costs, { signed: false })}. ` : 'Net unknown: a closed leg has no fills or no charges model. ')
@@ -50,9 +54,12 @@ export default function KpiStrip({ day, analytics, periodLabel = 'period' }) {
       title={[disc.entries.flag, 'Counting basis (T-417): an entry is a leg opened today; carried legs are not entries.', `Counting basis: ${disc.entries.basis}.`,
         disc.entries.source ? `Advisory limit: ${disc.entries.source}; information only, nothing is blocked (D-006).` : null,
         disc.entries.history ? `History: ${disc.entries.history}.` : null].filter(Boolean).join(' ')} />
-    {disc.entries.flag ? <p className={styles.kpiPeriod} data-testid="kpi-entries-flag" role="note">{disc.entries.flag}</p> : null}
-    <span className={styles.kpiSep} aria-hidden="true" />
-    <span className={styles.kpiPeriod}>{periodLabel}:</span>
+    {disc.entries.flag ? <p className={styles.kpiFlag} data-testid="kpi-entries-flag" role="note">{disc.entries.flag}</p> : null}
+      </div>
+    </section>
+    <section className={styles.kpiGroup} aria-label={rangeTitle}>
+      <h3 className={styles.kpiGroupTitle}>{rangeTitle}</h3>
+      <div className={styles.kpis}>
     <Kpi label="Win rate" testid="kpi-win" value={winText.value} note={winText.note}
       title="Winners / (winners + losers) on net P&L; Wilson 95% interval. Headline needs n ≥ 20." />
     <Kpi label="Expectancy" value={exp.value} tone={exp.low ? undefined : toneOf(o?.expectancy?.value)} note={exp.note}
@@ -61,5 +68,7 @@ export default function KpiStrip({ day, analytics, periodLabel = 'period' }) {
       title="Mean R-multiple (of each trade's own risk, not 1R) over trades with a recorded stop only; never imputed (needs n ≥ 20)" />
     <Kpi label="Max drawdown" value={ddText.value} tone={isNum(dd?.value) && dd.value < 0 ? 'down' : undefined} note={ddText.note}
       title="Largest fall of realised net equity from a running peak (exit order)" />
+      </div>
+    </section>
   </div>;
 }

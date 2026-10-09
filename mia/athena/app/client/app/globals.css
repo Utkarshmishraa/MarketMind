@@ -49,6 +49,9 @@
 .card-guide { display:flex; justify-content:flex-end; margin-top:6px; }
 .page-learning-help { position:fixed; right:16px; bottom:16px; z-index:80; }
 .viewport-layout:has(.page-learning-help) .content-wrap > main { padding-bottom:56px; }
+.viewport-layout .content-wrap > p:has(> a[href="?pt=v2"]) { width:fit-content; margin:6px 16px 0; padding:5px 12px; border:1px solid var(--border); border-radius:999px; background:var(--surface); line-height:1.2; }
+.viewport-layout .content-wrap > p:has(> a[href="?pt=v2"]) > a { color:var(--accent); font-size:13px !important; font-weight:600; text-decoration:none; }
+.viewport-layout .content-wrap > p:has(> a[href="?pt=v2"]) > a:hover { text-decoration:underline; text-underline-offset:2px; }
 .viewport-layout .content-wrap { overflow:hidden; }
 .viewport-layout .content-wrap>main,.viewport-layout .content-wrap>div { height:100%; min-height:0; overflow:auto; }   /* 8 Oct: pages without their own scroll area (v2 pages) scroll here; pages that fill 100% keep their inner scroll */
 .viewport-layout .framed-workspace { display:flex; flex-direction:column; overflow:hidden; }

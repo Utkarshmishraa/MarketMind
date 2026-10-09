@@ -28,7 +28,7 @@ const nextConfig = {
   },
   // User, 8 Oct: /fno, /signals and /analysis never had a page; old bookmarks land on the Dashboard.
   async redirects() {
-    return ['/fno', '/signals', '/analysis'].map(source => ({ source, destination: '/dashboard', permanent: false }));
+    return ['/fno', '/fno/:path*', '/signals', '/analysis'].map(source => ({ source, destination: '/dashboard', permanent: false }));
   },
   async rewrites() {
     return [

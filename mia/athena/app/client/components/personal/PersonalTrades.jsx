@@ -4,9 +4,10 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { backendFetch } from '@/lib/api-client';
 import {
-  DASH, PERSONAL_LABEL, dayBudgetLine, defaultRange, disciplineLine, fmtTime, getPersonalAnalytics, getPersonalPositions, getPersonalTrades,
+  DASH, PERSONAL_LABEL, dayBudgetLine, defaultRange, disciplineLine, fmtInt, fmtRupees, fmtTime, getPersonalAnalytics, getPersonalPositions, getPersonalTrades,
   kiteReadAge, personalPollMs, syncPersonal,
 } from '@/lib/personal-trades';
+import { defaultClosedOpen, readClosedOpen, writeClosedOpen } from './closed-preference';
 import { markRefreshed, useMiaRefresh } from '@/lib/mia-refresh';
 import PageHeader, {EmptyState} from '../ui/PageHeader';
 import KpiStrip from './KpiStrip';
@@ -51,6 +52,7 @@ export default function PersonalTrades() {
   const [trades, setTrades] = useState(null);
   const [tradeError, setTradeError] = useState('');
   const [period, setPeriod] = useState('month');
+  const [closedOpen, setClosedOpen] = useState(false);
   const [analytics, setAnalytics] = useState(null);
   const [anaError, setAnaError] = useState('');
 
@@ -107,6 +109,14 @@ export default function PersonalTrades() {
   }
 
   const items = positions?.items || [];
+  useEffect(() => {
+    setClosedOpen(defaultClosedOpen(readClosedOpen(), items.length > 0, Boolean(positions)));
+  }, [items.length, positions]);
+  const onClosedToggle = event => {
+    const next = event.currentTarget.open;
+    setClosedOpen(next);
+    writeClosedOpen(next);
+  };
   const age = kiteReadAge(positions?.sync, nowMs);
   const meta = positions
     ? `${items.length} open · Kite positions via Trade Tracker · ${age ? `Kite read ${fmtTime(age.at)} IST (${age.seconds} s ago)${age.degraded ? ' · last read failed' : ''}` : 'Kite not read yet'}`
@@ -143,10 +153,13 @@ export default function PersonalTrades() {
       <OpenPositionsTable items={items} onSync={sync} syncing={syncing} />
     </section>
 
-    <details className={styles.closedPanel}>
+    <details className={styles.closedPanel} open={closedOpen} onToggle={onClosedToggle}>
       <summary className={styles.closedSummary}>
-        <h2 id="pt-closed" className={styles.panelTitle}>Closed personal trades ({trades ? trades.items.length : DASH})</h2>
-        <span className={styles.source}>per-leg P&amp;L, collapsed by default · last 30 days unless you change the range</span>
+        <span className={styles.closedSummaryLine}>
+          <span className={styles.panelTitle}>Closed today ({positions?.day ? fmtInt(positions.day.trades) : DASH})</span>
+          <span className={styles.closedNet} data-tone={positions?.day?.closed_net > 0 ? 'up' : positions?.day?.closed_net < 0 ? 'down' : undefined}>net {fmtRupees(positions?.day?.closed_net)}</span>
+        </span>
+        <span className={styles.source}>per-leg P&amp;L · closed table shows the selected range</span>
       </summary>
       <div className={styles.panelHead}>
         <span className={styles.spacer} />
