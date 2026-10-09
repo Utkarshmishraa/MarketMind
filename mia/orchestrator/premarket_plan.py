@@ -96,7 +96,7 @@ def regime_block(snapshot: dict | None, captured_at: str | None) -> dict:
 
 def vix_block(indices: Any) -> dict:
     vix = (indices or {}).get("vix") if isinstance(indices, dict) else None
-    value = _num(vix) if not isinstance(vix, dict) else next((_num(vix.get(k)) for k in ("value", "ltp", "last", "price") if _num(vix.get(k)) is not None), None)
+    value = _num(vix.get("current")) if isinstance(vix, dict) else _num(vix)
     if value is None:
         return {"value": None, "reasons": {"value": "India VIX not available from the Insight data service"}}
     return {"value": value, "reasons": {}}

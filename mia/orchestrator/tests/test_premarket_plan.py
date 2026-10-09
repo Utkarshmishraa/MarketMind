@@ -48,7 +48,7 @@ def test_full_data_plan():
     risk = {"trading": {"max_risk_per_trade_rupees": 999, "max_daily_loss_rupees": 999, "max_trades_per_day": 5, "max_open_trades": 1, "max_consecutive_losses": 2},
             "session_rules": {"opening_session_no_trade_minutes": 15}, "idea_gate": {"market_open_ist": "09:15"}}
     plan = pp.build_plan({
-        "contexts": {"NIFTY": ctx}, "scanner": scanner, "picks": picks, "indices": {"vix": {"value": 13.4}},
+        "contexts": {"NIFTY": ctx}, "scanner": scanner, "picks": picks, "indices": {"vix": {"current": 13.4}},
         "regime": {"regime": "TRENDING_BULLISH", "confidence": 0.7}, "regime_at": "2026-10-05T10:00:00+05:30",
         "budget": {"equity": 500000, "one_r": 5000, "risk_pct": 1.0, "confirmed": True, "daily_limit_r": 3,
                    "daily_budget_rupees": 15000, "equity_source": "KITE_MARGINS"}, "risk": risk, "alerts": {},
