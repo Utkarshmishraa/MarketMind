@@ -46,7 +46,10 @@ test('two tabs + the :8001 desk frame: one STOP_HIT sounds exactly once', async 
   const desk = await context.newPage();
   await desk.goto('/orchestrator');
   await desk.bringToFront();
-// The browser needs a real user gesture before WebAudio can run. Unlock inside the desk frame, where the sound owner lives.
+  // The frame URL is assigned by OrchestratorPage's client effect; wait for that render before unlocking its audio.
+  await expect.poll(() => desk.frames().some((candidate) => candidate.url().startsWith('http://127.0.0.1:8001')), {timeout: 10000})
+    .toBe(true);
+  // The browser needs a real user gesture before WebAudio can run. Unlock inside the desk frame, where the sound owner lives.
   const frame = desk.frames().find((f) => f.url().startsWith('http://127.0.0.1:8001'));
   expect(frame, 'desk frame loaded').toBeTruthy();
   await frame!.locator('body').click({position: {x: 4, y: 4}});
