@@ -33,6 +33,27 @@ Rules unchanged: one ticket per commit, a test that fails on the old code, `git 
    units / install-suite / readiness lists / docs; grep for any :4174 consumer first. ~1 h
 4. **T-584 part 3:** Dashboard v2 live feel ONLY after `git log -1 -- mia/athena/app/client/components/dashboard-v2` shows T-552
    landed (76b92ef) and nobody else is editing it (check `git status`). ~1 h
+Then the BIG tickets (user 9 Oct 17:45: keep going until the deadline; about 10 more hours):
+5. **T-595** one screen per page for Market insight v2, Portfolio, Personal trades v2 (one page per commit). Pattern to copy:
+   Dashboard v2 (commit 76b92ef: full-height CSS grid under the shell header, panels stretch and scroll inside, visuals not
+   prose) and its test `tests/e2e/t552-dashboard-single-screen.spec.ts` (all backend calls mocked, clock fixed). Per-page grid
+   sketches and the text-to-visual list: `C-ui-dynamism.md`. Never invent data; keep honest UNAVAILABLE / DEMO labels; fonts
+   >= the T-509 sizes. ~4-5 h
+6. **T-516** AIAD grounding check (`aiad/` only): numbers with letters attached (24500CE, Rs900, 3R, 10k, 37pts) must be
+   checked, the month rule must not hide '72 may', small integers for cheap options, more date forms. One test per case from
+   the re-review E-02..E-05 (`docs/reviews/2026-10/rereview-2026-10-09/`). It changes which AI answers pass: list in the row
+   which of the stored recent answers flip. ~2 h
+7. **T-517** security: root-run timers (watchdog, preopen-check, session-bundle, disk-guard) must not execute scripts the
+   service user `mia` can rewrite: root-owned copies (or chown root:root, not group-writable) of every script a root unit runs,
+   `/usr/local/bin/marketmind` root-owned, ProtectSystem/ReadWritePaths on those units; in the deploy installer
+   (scripts/install-suite.sh and the unit files) + an ops test that inspects the unit files and installer. Do NOT run anything on
+   the live machine; Claude deploys. ~2 h
+8. **T-553** T-539 follow-ups: desk review card net incl. the carried order's charges (`mia/orchestrator/dashboard/desk-review.js`,
+   node test) and /risk-day passing the Tracker's reason instead of '(no fills)' (`mia/orchestrator/risk_budget_router.py` only;
+   re-read before editing). ~1 h
+9. **T-504 part 1** release tooling: CalVer version (e.g. 2026.10.09-1) tagged by scripts/promote-main.sh, version shown in the
+   app header (Next.js shell + desk strip), a release note per version generated from the commit log since the previous tag.
+   ~2 h
 NOT yours: `mia/orchestrator/*` (T-564/T-566/T-591 agents), desk files, `mia/trade_tracker/*`, `mia/signal_engine/*`
 (beyond T-556), `market_observability/sqlite_pool.py`, held T-370 files.
 
