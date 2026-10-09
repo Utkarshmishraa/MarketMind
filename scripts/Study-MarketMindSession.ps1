@@ -77,8 +77,15 @@ if ($rerun) {
 }
 
 # 1. The session file: today's newest export (timestamped names, T-382), or export today's session now.
+#    T-476: on a trading day after 15:50 IST an export written before 15:50 (a pre-session export) is superseded and a
+#    fresh one is made (Get-MmFreshSession, one cut-off). -File always wins.
 if (-not $File) {
-  $found = @(Get-MmNewestSession $folder $today)
+  $pick = Get-MmFreshSession $folder $today $ist '15:50'
+  foreach ($old in $pick.Stale) {
+    Write-Host "  $($old.Name) was written before $($pick.CutOff.ToString('yyyy-MM-dd HH:mm')) IST: superseded, exporting a fresh one." -ForegroundColor Yellow
+    Rename-Item -LiteralPath $old.FullName ($old.Name + '.superseded-' + (Get-Date -Format 'yyyyMMddHHmm'))
+  }
+  $found = @(if ($pick.File) { $pick.File })
   if ($found.Count -eq 0) {
     Write-Host "  No session file for $today yet: exporting today's session first." -ForegroundColor Cyan
     if ($ist.DayOfWeek -notin 'Saturday', 'Sunday' -and $ist.TimeOfDay -lt [TimeSpan]'15:50') {

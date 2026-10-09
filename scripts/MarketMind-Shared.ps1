@@ -186,3 +186,20 @@ function Get-MmNewestSession([string]$Folder, [string]$Date) {
   @(Get-ChildItem -LiteralPath $Folder -Filter "mia-*-$Date*.tgz" -File -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -notlike '*-latest.tgz' } | Sort-Object LastWriteTime -Descending)
 }
+
+# T-476 (PMO L7): the session file the evening study may use. On a trading day (weekday) once $CutOff IST (15:50, when
+# the session archives are written) has passed, an export written BEFORE the cut-off (e.g. a 02:03 pre-session export)
+# is stale: it is listed in .Stale (the caller renames it *.superseded-<stamp>) and .File stays empty so a new export is
+# made. Before the cut-off, and on weekends, the newest export is used as before. Times are compared in IST.
+function Get-MmFreshSession([string]$Folder, [string]$Date, [datetime]$NowIst, [string]$CutOff = '15:50') {
+  $all = @(Get-MmNewestSession $Folder $Date)
+  $day = [datetime]::ParseExact($Date, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+  $cut = $day.Add([TimeSpan]$CutOff)
+  $fresh = $all; $stale = @()
+  if ($day.DayOfWeek -notin 'Saturday', 'Sunday' -and $NowIst -ge $cut) {
+    $istOf = { param($f) [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId($f.LastWriteTimeUtc, 'India Standard Time') }
+    $fresh = @($all | Where-Object { (& $istOf $_) -ge $cut })
+    $stale = @($all | Where-Object { (& $istOf $_) -lt $cut })
+  }
+  [pscustomobject]@{ File = $(if ($fresh.Count -gt 0) { $fresh[0] } else { $null }); Stale = $stale; CutOff = $cut }
+}
