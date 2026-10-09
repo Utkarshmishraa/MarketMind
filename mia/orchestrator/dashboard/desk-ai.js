@@ -21,7 +21,7 @@
   const CRITICAL_RETRY_MS = 15000;       // a CRITICAL moment holds the queue; look again after this
   const QUEUE_MAX = 6;
   const PRIME_MS = 30000;               // rows that arrive in the first 30 s after load are not 'new'
-  const TIMEOUT_MS = 140000;             // AIAD waits up to ~110-150 s on a cold local model
+  const TIMEOUT_MS = 180000;             // exceeds the server's 150 s AIAD wait + 15 s transport timeout
   // Same second guard as the server (desk_ai_router.py): approve / sizing / execution wording is never shown.
   const GUARD = [
     /\b(approv(e|es|ing)|reject (it|this|the idea))\b/i,
