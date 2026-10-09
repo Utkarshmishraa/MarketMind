@@ -214,3 +214,97 @@ def test_universe_snapshot_never_freezes_the_loop(tmp_path):
     gap, snap = asyncio.run(max_loop_gap(universe.snapshot, repo.database_path))
     assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s in IndexUniverse.snapshot"
     assert snap["quality"] == "FRESH" and snap["version"] == "v1"
+
+
+# ------------------------------------------------------------------- ideas/router.py: accept / decide / link routes
+def _router_app(tmp_path, monkeypatch):
+    import httpx
+    from fastapi import FastAPI
+    from orchestrator.ideas import monitor
+    from orchestrator.ideas.router import build_router
+    from orchestrator.ideas.store import IdeaStore
+    from orchestrator.tests.test_monitor_links import Tracker, at
+    monkeypatch.setattr(monitor, "clock", lambda: at("10:05"))
+    store = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
+    store.initialize()
+    tracker = Tracker()
+    monkeypatch.setattr(monitor, "tracker_positions", tracker)
+
+    async def catalogue():
+        return {"X": 1}, {}
+    service = SimpleNamespace(state={}, ban_list=None, catalogue=catalogue,
+                              watch_market=SimpleNamespace(catalogue=lambda: []))
+    app = FastAPI()
+    app.include_router(build_router(SimpleNamespace(trade_tracker_url="http://tracker.test"), service, store))
+
+    def client():
+        return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+    return client, store, tracker
+
+
+def _post(client, path, json=None):
+    async def work():
+        async with client() as c:
+            return await c.post(path, json=json)
+    return work
+
+
+def test_link_routes_never_freeze_the_loop(tmp_path, monkeypatch):
+    """link enter / unlink / skip: link_or_404 (read) and link_transition (write) were sync helpers in async defs."""
+    from orchestrator.tests.test_monitor_links import approve, make_idea, position
+    client, store, tracker = _router_app(tmp_path, monkeypatch)
+    link = approve(store, make_idea("a", "X26OCT100CE", 1), "10:05")
+    tracker.items = [position("p1", "X26OCT100CE", "10:02")]
+    lid = link["link_id"]
+    steps = [(f"/api/orchestrator/links/{lid}/enter", {"position_id": "p1", "note": "SIMULATED"}, "ENTERED"),
+             (f"/api/orchestrator/links/{lid}/unlink", {"note": "SIMULATED wrong link"}, "WAITING_ENTRY"),
+             (f"/api/orchestrator/links/{lid}/skip", {"note": "SIMULATED not taking it"}, "SKIPPED")]
+    for path, body, state in steps:
+        gap, response = asyncio.run(max_loop_gap(_post(client, path, body), store.database_path))
+        assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s in {path}"
+        assert response.status_code == 200, response.text
+        assert response.json()["state"] == state
+
+
+def test_reject_never_freezes_the_loop(tmp_path, monkeypatch):
+    from orchestrator.tests.test_monitor_links import make_idea
+    client, store, _ = _router_app(tmp_path, monkeypatch)
+    created = store.save_ideas([make_idea("r", "X26OCT100CE", 1)])
+    event_id = [c for c in created if c["payload"]["event_type"] == "IDEA"][0]["event_id"]
+    gap, response = asyncio.run(max_loop_gap(
+        _post(client, f"/api/orchestrator/inbox/{event_id}/reject", {"note": "SIMULATED"}), store.database_path))
+    assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s in reject"
+    assert response.status_code == 200, response.text
+    assert store.inbox.get(event_id)["status"] == "REJECTED"
+
+
+def test_inbox_event_routes_never_freeze_the_loop(tmp_path, monkeypatch):
+    """POST /inbox/events (Trade Tracker) and /inbox/personal-events: inbox.accept writes."""
+    client, store, _ = _router_app(tmp_path, monkeypatch)
+    now = datetime.now(UTC).isoformat()
+    trade = {"event_id": "t1", "event_type": "TARGET_HIT", "mode": "ALERT", "underlying": "X",
+             "tradingsymbol": "X26OCT100CE", "event_timestamp": now}
+    personal = {"event_id": "p1", "category": "PERSONAL_TRADE", "source": "PERSONAL", "event_type": "STOP_NEAR",
+                "tradingsymbol": "X26OCT100CE", "underlying": "X", "message": "SIMULATED near the stop.",
+                "event_timestamp": now}
+    for path, body in (("/api/orchestrator/inbox/events", trade), ("/api/orchestrator/inbox/personal-events", personal)):
+        gap, response = asyncio.run(max_loop_gap(_post(client, path, body), store.database_path))
+        assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s in {path}"
+        assert response.status_code == 200 and response.json()["status"] == "accepted", response.text
+    assert store.inbox.get("t1") is not None and store.inbox.get("p1")["status"] == "ALERT_ONLY"
+
+
+def test_approve_never_freezes_the_loop(tmp_path, monkeypatch):
+    """approve: the inbox reads, risk.yaml and (stock ideas) the equity handoff's store.ideas read."""
+    from orchestrator.ideas import monitor
+    from orchestrator.tests.test_monitor_links import make_idea
+    client, store, _ = _router_app(tmp_path, monkeypatch)
+    # the lapse check already ran in a thread; skipped here so the lock is still held when approve reads the inbox
+    monkeypatch.setattr(monitor, "check_before_approval", lambda *a, **k: None)
+    created = store.save_ideas([make_idea("ap", "X26OCT100CE", 1)])
+    event_id = [c for c in created if c["payload"]["event_type"] == "IDEA"][0]["event_id"]
+    body = {"note": "SIMULATED", "override_reason": "SIMULATED: checked the chart and the quote myself"}
+    gap, response = asyncio.run(max_loop_gap(
+        _post(client, f"/api/orchestrator/inbox/{event_id}/approve?mode=live", body), store.database_path))
+    assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s in approve"
+    assert response.status_code in (200, 409), response.text

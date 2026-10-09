@@ -666,9 +666,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             return {"status": "skipped", "reason": "SHADOW mode events are not notifications"}
         title, message = trade_event_text(event)
         try:
-            item = live.inbox.accept(event_id=event_id, source="TRACKER", category="TRADE", title=title,
-                                     message=message, payload=event, symbol=event.get("underlying"),
-                                     event_at=event.get("event_timestamp"))
+            item = await asyncio.to_thread(lambda: live.inbox.accept(   # T-564: SQLite write off the loop
+                event_id=event_id, source="TRACKER", category="TRADE", title=title, message=message, payload=event,
+                symbol=event.get("underlying"), event_at=event.get("event_timestamp")))
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
         return {"status": "accepted", "event_id": item["event_id"], "inbox_status": item["status"]}
@@ -686,10 +686,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                          f"{exc}") from exc
             if lapsed:
                 raise HTTPException(409, f"Lapsed: {lapsed}. This item is no longer actionable.")
-        risk, risk_version = risk_gate.load_config()
+        risk, risk_version = await asyncio.to_thread(risk_gate.load_config)
         gate = risk.get("idea_gate") if isinstance(risk.get("idea_gate"), dict) else {}
         also_from = None
-        current = store_for(mode).inbox.get(event_id)
+        current = await asyncio.to_thread(store_for(mode).inbox.get, event_id)   # T-564: SQLite off the loop
         status = (current or {}).get("status")
         if status == INFO_ONLY:   # T-225 enforce, backtest_gate.index_plan: info_only
             raise HTTPException(409, "Information only (risk.yaml backtest_gate.index_plan: info_only): the NIFTY "
@@ -715,7 +715,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         # live price past the stop, a notice, risk.yaml unreadable) is never approvable; BLOCK or UNAVAILABLE needs a
         # written override reason, which is stored with the approval.
         store = store_for(mode)
-        item = store.inbox.get(event_id)
+        item = await asyncio.to_thread(store.inbox.get, event_id)   # T-564: SQLite off the loop
         annotated = None
         if item is not None:
             annotated = [dict(item)]
@@ -753,7 +753,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
 
     @router.post("/api/orchestrator/inbox/{event_id}/reject")
     async def reject(event_id: str, mode: str = "live", body: Decision | None = None):
-        return decide(event_id, mode, False, body)
+        return await asyncio.to_thread(decide, event_id, mode, False, body)   # T-564: SQLite write off the loop
 
     def decision_snapshot(item: dict, gate_mode: str | None, also_from: str | None) -> dict:
         """T-250 ADR-9: what the person saw when approving (risk-gate verdict + reasons + config version,
@@ -790,7 +790,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             idea_id = payload.get("idea_id")
             if not idea_id:
                 return
-            ideas = store.ideas(limit=2000)
+            ideas = await asyncio.to_thread(store.ideas, limit=2000)   # T-564: SQLite off the loop
             idea = next((i for i in ideas if i["idea_id"] == idea_id), None)
             if not idea:
                 return
@@ -921,9 +921,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         text = message if message.startswith(prefix) else f"{prefix}. {message}"
         title = f"{event.get('event_type') or 'EVENT'} · {event.get('tradingsymbol') or event.get('underlying') or ''} (personal)"
         try:
-            item = live.inbox.accept(event_id=event_id, source="TRACKER", category="PERSONAL_TRADE", title=title,
-                                     message=text, payload=event, symbol=event.get("underlying"),
-                                     event_at=event.get("event_timestamp"), status=ALERT_ONLY)
+            item = await asyncio.to_thread(lambda: live.inbox.accept(   # T-564: SQLite write off the loop
+                event_id=event_id, source="TRACKER", category="PERSONAL_TRADE", title=title, message=text,
+                payload=event, symbol=event.get("underlying"), event_at=event.get("event_timestamp"),
+                status=ALERT_ONLY))
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
         return {"status": "accepted", "event_id": item["event_id"], "inbox_status": item["status"]}
@@ -1002,7 +1003,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             raise HTTPException(409, "Links are live-only; replay positions are never linked")
         if not body.position_id:
             raise HTTPException(422, "position_id is required: pick the open Tracker position you took")
-        link = link_or_404(link_id)
+        link = await asyncio.to_thread(link_or_404, link_id)   # T-564: SQLite off the loop
         if link["state"] != "WAITING_ENTRY":
             raise HTTPException(409, f"Link is {link['state']}")
         try:
@@ -1016,15 +1017,16 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         if position is None or position.get("status") != "OPEN":
             raise HTTPException(409, "That position is not open in the Trade Tracker")
         note = f"I took this ({position.get('tradingsymbol')})" + (f": {body.note}" if body.note else "")
-        return link_transition(link_id, "ENTERED", ("WAITING_ENTRY",), note, basis="MANUAL",
-                               position_id=body.position_id)
+        return await asyncio.to_thread(lambda: link_transition(link_id, "ENTERED", ("WAITING_ENTRY",), note,
+                                                               basis="MANUAL", position_id=body.position_id))
 
     @router.post("/api/orchestrator/links/{link_id}/skip")
     async def link_skip(link_id: str, mode: str = "live", body: LinkNote | None = None):
         if mode != "live":
             raise HTTPException(409, "Links are live-only")
         note = (body or LinkNote()).note
-        return link_transition(link_id, "SKIPPED", ("WAITING_ENTRY",), "skipped by user" + (f": {note}" if note else ""))
+        return await asyncio.to_thread(link_transition, link_id, "SKIPPED", ("WAITING_ENTRY",),
+                                       "skipped by user" + (f": {note}" if note else ""))   # T-564: off the loop
 
     @router.post("/api/orchestrator/links/{link_id}/unlink")
     async def link_unlink(link_id: str, mode: str = "live", body: LinkNote | None = None):
@@ -1032,7 +1034,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         if mode != "live":
             raise HTTPException(409, "Links are live-only")
         note = (body or LinkNote()).note
-        return link_transition(link_id, "WAITING_ENTRY", ("ENTERED",),
-                               "unlinked by user" + (f": {note}" if note else ""), clear_position=True)
+        return await asyncio.to_thread(lambda: link_transition(   # T-564: SQLite write off the loop
+            link_id, "WAITING_ENTRY", ("ENTERED",), "unlinked by user" + (f": {note}" if note else ""),
+            clear_position=True))
 
     return router
