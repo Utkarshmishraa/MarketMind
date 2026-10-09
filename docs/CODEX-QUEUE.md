@@ -24,7 +24,8 @@ Latest live: 9d448d9 (see RELEASE DONE). Commit rule: `git commit -m "..." -- <p
 Your tickets keep each one small; if a test runner cannot start, say so in the row (Claude runs the full gate).
 1. **T-536** Open P&L disagrees on one screen (Personal trades v2 header vs trade file) — see the row; files `components/personal-v2/*`.
 2. **T-537** Portfolio header status + Kite holding row — `components/portfolio/*`.
-3. **T-547** Dashboard v2 'loading…' instead of timeout UNAVAILABLE — `components/dashboard-v2/useDashV2.js`.
+3. **T-547** Dashboard v2 'loading…' instead of timeout UNAVAILABLE — ONLY `components/dashboard-v2/useDashV2.js` (+ its test);
+   Claude is re-laying out the rest of Dashboard v2 (T-552) tonight, so do not edit DashboardV2.jsx / *.module.css.
 4. **T-550** Quiet contracts: 'last exchange update N s ago · stream live' vs 'delayed' next to a position price
    (Personal trades v2 trade file + list card; the Tracker row has price_source / price_at; stream state from the payload) + vitest.
 5. **T-429 / T-430 / T-485** read-only evidence checks for 9 Oct (see their rows), results into the rows.
