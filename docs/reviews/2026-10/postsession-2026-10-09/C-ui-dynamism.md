@@ -334,7 +334,7 @@ before work (ticket-first rule).
 | 12 | Desk | Strip 2 rows at 1673 (DK3) | Value tiles with short labels; the budget and back pills cap at 28ch with tooltips (T-529 D8) | S | CSS | [CODEX-OK] |
 | 13 | Frame | 200 px chrome in `/orchestrator` | Hide the "About" bar in the frame (move it into the "?" menu); the frame fills `100vh - shell` (T-529 D5 remainder) | S | CSS + JSX | [CODEX-OK] |
 | 14 | PT | Page scrolls (7,926 px), 43 % chrome at 1366 | One-screen layout (2c): fixed-height grid, tiles band, trade file scroller | M | CSS + JSX | no |
-| 15 | PT | Closed list loads once | Poll `getPersonalTrades` at 30 s in session (paused hidden), keyed by range. Acceptance: vitest fake timers, 30 s in session and none when hidden. File: `components/personal-v2/PersonalTradesV2.jsx`. | S | LOGIC | [CODEX-OK] |
+| 15 | PT | Closed list loads once | Resolved in T-637 (`9b995b1`): poll `getPersonalTrades` at 30 s in session (paused while hidden; refresh on return), keyed by range. Fake-timer Vitest covers cadence and hidden/closed states; mocked Playwright proves a newly closed trade appears without reload. | S | LOGIC | [CODEX-OK] |
 | 16 | PT | Orphan key card, glossary shown with Learn OFF, US-looking dates | `grid-template-columns: repeat(3, 1fr)` for the key cards (3x2); render the glossary only when `learn`; `shortDay` → "9 Sep". Files: `PersonalTradesV2.module.css`, `TradeFile.jsx`, `PersonalTradesV2.jsx:29`. | S | CSS + JSX | [CODEX-OK] |
 | 17 | MI | First answer at 64 % of the height | One header row; tiles with micro-visuals; OI butterfly chart above the fold (2d) | M | CSS + JSX | no |
 | 18 | Dashboard | DB1-DB6 | For T-552 (already in progress) | — | — | — |
