@@ -27,7 +27,7 @@ Rules unchanged: one ticket per commit, a test that fails on the old code, `git 
 1. **T-584** live feel on the Next.js pages, one page per commit: Market insight v2, then Personal trades v2. Spec:
    `docs/reviews/2026-10/postsession-2026-10-09/C-ui-dynamism.md` items A-C (tick flash once per change, max 1/s per cell,
    day-direction colour stable; age counters, 'closed · 15:30' after the close; skeletons at final size). ~2 h
-2. **T-593** font floor: Portfolio (one 11 px leaf) and the Development page (183 leaves at 11.67 px) up to the 12 px floor;
+2. **T-593** (note: Claude changed `components/DevelopmentBoard.module.css` for T-600 at ebe6974; pull and re-read it first, keep the new `@media(min-width:1200px)` block) font floor: Portfolio (one 11 px leaf) and the Development page (183 leaves at 11.67 px) up to the 12 px floor;
    re-run the T-511 harness and record. ~45 min
 3. **T-594** retire the second Insight copy (mia-insight-reference.service :4174 + mia-insight-compare.timer) in the deploy
    units / install-suite / readiness lists / docs; grep for any :4174 consumer first. ~1 h
