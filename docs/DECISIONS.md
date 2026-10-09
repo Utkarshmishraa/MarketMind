@@ -62,3 +62,7 @@ Requirements are recorded as R-xxx in `docs/BOARD.md`. This file collects the de
 - **Edge:** no family has a positive after-cost expectancy yet. Re-test as data grows: the recorder collects
   index option minute data.
 - **Live machine networking:** WSL mirrored mode, LAN IP `192.168.1.14`. Reserve it in the router.
+
+
+## 9 Oct 2026: SQLite synchronous=NORMAL (T-565, user decision)
+User approved `synchronous=NORMAL` with WAL for the MarketMind SQLite databases (faster commits; the last few seconds of writes can be lost on a power cut), on the condition that a full backup is taken first. Backup: `/var/lib/marketmind/db-backups/2026-10-09-t565/` (20 databases, MANIFEST.json with sha256 and row counts); restore steps in docs/OPERATIONS.md section 4. Implemented in `mia/market_observability/sqlite_pool.py` (b96a2cf).
