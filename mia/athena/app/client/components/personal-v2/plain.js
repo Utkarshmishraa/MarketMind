@@ -3,7 +3,7 @@
 // a small set of key figures (label · value · short basis), a price ladder and one-line meanings of the words used.
 // Nothing new is computed that the file did not already show; unknown stays UNKNOWN with its reason, never zero.
 import {DASH, displayNameOf, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum} from '@/lib/personal-trades';
-import {entryStopOf, fmtAcctR, fmtTradeR, isOption, istHM, stopSourceWord, UNAVAILABLE, UNKNOWN} from './model';
+import {entryStopOf, fmtAcctR, fmtTradeR, isOption, istHM, stopSourceWord, underlyingLine, UNAVAILABLE, UNKNOWN} from './model';
 
 const n = v => (isNum(v) ? Number(v) : null);
 const abs = v => fmtRupees(Math.abs(Number(v)), {signed: false});
@@ -60,15 +60,10 @@ const card = (key, label, value, sub, t, unknown) => ({key, label, value, sub, t
  * T-529 V5: an option's price is its premium; the underlying spot is a different number. The Tracker personal payload
  * sends no underlying price today, so the line says so instead of showing a number that is not there.
  */
-export function underlyingLine(p = {}) {
-  const name = p.underlying || 'Underlying';
-  const spot = [p.underlying_ltp, p.underlying_price].find(isNum);
-  return spot != null ? {text: `${name} spot ₹${fmtPrice(spot)}`, title: `${name} spot: the underlying price, not the option premium`}
-    : {text: `${name} spot ${DASH}`, title: `${name} spot ${UNAVAILABLE}: the Tracker sends no underlying price for this leg`};
-}
+export {underlyingLine};
 
 /** The key figures of the trade, in a fixed order: Entry · Now/Exit · Stop · Target · P&L · trade R. */
-export function keyCards(p = {}, {open, stale, lastSync} = {}) {
+export function keyCards(p = {}, {open, stale, lastSync, now = Date.now()} = {}) {
   const entryStop = entryStopOf(open ? p : {...p, exit_at: p.exit_at ?? null});
   const opt = isOption(p);
   if (open) {
@@ -79,7 +74,7 @@ export function keyCards(p = {}, {open, stale, lastSync} = {}) {
     return [
       card('entry', 'Entry ₹', isNum(p.avg_price) ? fmtPrice(p.avg_price) : UNKNOWN, opt ? 'your average premium' : 'your average price', undefined, !isNum(p.avg_price)),
       {...card('now', opt ? 'Premium now ₹' : 'Now ₹', isNum(p.ltp) ? fmtPrice(p.ltp) : UNKNOWN, stale ? `STALE · as of ${istHM(lastSync) || DASH}` : lastSync ? `Kite · ${istHM(lastSync)}` : 'Kite price', stale ? 'act' : undefined, !isNum(p.ltp)),
-        spot: opt ? underlyingLine(p) : null},
+        spot: opt ? underlyingLine(p, now) : null},
       card('stop', 'Stop ₹', isNum(stop) ? fmtPrice(stop) : UNKNOWN, isNum(stop) ? `${stopSourceWord(p.risk_now.stop_source)}${moved ? ` · at entry ${fmtPrice(entryStop.stop)}` : ''}` : 'no stop set', isNum(stop) ? undefined : 'act', !isNum(stop)),
       card('target', 'Target ₹', t[0] != null ? fmtPrice(t[0]) : DASH, t[0] != null ? `T1 (MIA rule)${t[1] != null ? ` · T2 ${fmtPrice(t[1])}` : ''}` : 'no MIA rule target'),
       card('pnl', 'P&L now', isNum(pnl) ? fmtRupees(pnl) : UNKNOWN, `before charges${isNum(p.pnl_pct) ? ` · ${fmtPct(p.pnl_pct)}` : ''}`, stale ? undefined : tone(pnl), !isNum(pnl)),

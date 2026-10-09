@@ -525,9 +525,17 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     expect(t).toMatch(/Premium now ₹/);
     expect(t).toMatch(/Premium ₹ Position ₹/);
     expect(t).toMatch(/LTP \(premium\)/);
-    expect(underlyingLine(E1)).toEqual({ text: 'BANKNIFTY spot —', title: 'BANKNIFTY spot UNAVAILABLE: the Tracker sends no underlying price for this leg' });
-    expect(underlyingLine({ ...E1, underlying_ltp: 56712.4 }).text).toBe('BANKNIFTY spot ₹56,712.40');
-    expect(html).toMatch(/data-testid="underlying-spot" title="BANKNIFTY spot UNAVAILABLE/);
+    expect(underlyingLine(E1, NOW)).toEqual({ text: 'BANKNIFTY spot UNAVAILABLE · Tracker did not return an underlying quote for this leg', listText: 'Spot UNAVAILABLE · quote missing', title: 'BANKNIFTY spot UNAVAILABLE: Tracker did not return an underlying quote for this leg' });
+    const spotE1 = {...E1, underlying_ltp: 56712.4, underlying_as_of: at('11:44:05'), underlying_source: 'SIGNAL_ENGINE'};
+    expect(underlyingLine(spotE1, NOW)).toMatchObject({
+      text: 'BANKNIFTY spot ₹56,712.40 · 55 s ago',
+      listText: 'Spot ₹56,712.40 · 55s',
+      title: expect.stringContaining('SIGNAL_ENGINE'),
+    });
+    expect(underlyingLine({...spotE1, underlying_as_of: null, underlying_reason: 'timestamp unavailable'}, NOW).text).toBe('BANKNIFTY spot ₹56,712.40 · age UNAVAILABLE');
+    const withSpotHtml = renderToStaticMarkup(<TradeFile row={{ id: 'E1', kind: 'open', p: spotE1 }} ctx={ctxFor()} />);
+    expect(withSpotHtml).toMatch(/data-testid="underlying-spot" title="BANKNIFTY spot: underlying price, not the option premium · SIGNAL_ENGINE/);
+    expect(text(withSpotHtml)).toMatch(/BANKNIFTY spot ₹56,712\.40 · 55 s ago/);
     // a non-option keeps the plain labels
     const fut = { ...E1, option_type: 'FUT', kind: 'FUTURE' };
     expect(keyCards(fut, { open: true }).find((c) => c.key === 'now')).toMatchObject({ label: 'Now ₹', spot: null });
@@ -537,7 +545,8 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     expect(openRowLevels(T3).find((l) => l.key === 'stop')).toMatchObject({ value: 'none', tone: 'act' });
     expect(openRowLevels(T2).find((l) => l.key === 't1')).toMatchObject({ value: '—', title: 'MIA rule levels UNAVAILABLE' });
     const streamedT2 = {...T2, price_source: 'KITE_WS_TICK_LAST', price_at: at('11:44:50')};
-    const lanes = buildLanes({ positions: { items: [streamedT2, E1] }, trades: { items: [C1, C2] }, now: NOW });
+    const spotE1 = {...E1, underlying_ltp: 56712.4, underlying_as_of: at('11:44:05'), underlying_source: 'SIGNAL_ENGINE'};
+    const lanes = buildLanes({ positions: { items: [streamedT2, spotE1] }, trades: { items: [C1, C2] }, now: NOW });
     const strip = stripFigures({ day: DAY, riskDay: RISK_DAY_NO_STOP, sync: {}, phone: false, now: NOW });
     const html = renderToStaticMarkup(<PersonalTradesView lanes={lanes} range={{ from: '2026-09-08', to: D }} selectedId="E1" view="trades" viewed={new Set()} errors={{}} strip={strip} phone={false} ctx={ctxFor({ strip, priceQuote: {stream: {connected: true}} })} />);
     expect((html.match(/data-testid="row-levels"/g) || []).length).toBe(2);
@@ -546,6 +555,8 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     expect(text(row)).toMatch(/NIFTY 13th w OCT 25200 CE BUY · 1 lot · Premium 131\.60 · last exchange update 10 s ago · stream live .*Avg 118\.20 Stop 104\.00 T1 — R \+1\.31/);
     // the date range sits behind one chip; T-607: the page buttons share the toolbar row, the status pills head the list
     expect(text(html)).toMatch(/Range Tue 8 Sep – Thu 8 Oct/);
+    expect(html).toMatch(/data-testid="row-underlying-spot" title="BANKNIFTY spot: underlying price, not the option premium · SIGNAL_ENGINE/);
+    expect(text(html)).toMatch(/BANKNIFTY spot ₹56,712\.40 · 55 s ago/);
     expect(html).toMatch(/aria-label="Page controls"/);
     expect(html).toMatch(/aria-label="Status" data-testid="pt-status"/);
   });

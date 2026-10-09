@@ -211,7 +211,7 @@ function Summary({p, ctx, open}) {
   const stale = ctx.strip?.stale, lastSync = ctx.strip?.lastSync;
   const sentence = open ? openSentence(p, {stale, lastSync}) : closedSentence(p);
   const risk = open ? riskSentence(p) : null;
-  const cards = keyCards(p, {open, stale, lastSync});
+  const cards = keyCards(p, {open, stale, lastSync, now: ctx.now});
   const ladder = priceLadder(p, {open});
   const terms = termsFor(p, {open, oneR: ctx.oneR});
   return <section className={styles.summary} aria-label="This trade in one look" data-testid="trade-summary">

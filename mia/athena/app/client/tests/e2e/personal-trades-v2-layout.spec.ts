@@ -17,6 +17,7 @@ const OPEN_LEVELS = {
   id: 'O1', status: 'OPEN', tradingsymbol: 'NIFTY26O1322550PE', display_name: 'NIFTY 13th w OCT 22550 PE', underlying: 'NIFTY', option_type: 'PE',
   kind: 'OPTION', exchange: 'NFO', product: 'NRML', side: 'BUY', quantity: 65, lots: 1, lot_size: 65, max_quantity: 65, avg_price: 150.4,
   ltp: 152.6, pnl: 143, unrealised: 143, realised: 0, pnl_pct: 1.46, opened_at: at('09:51:00'),
+  underlying_ltp: 22550.25, underlying_as_of: new Date(now.getTime() - 75_000).toISOString(), underlying_source: 'SIGNAL_ENGINE',
   levels: {status: 'AVAILABLE', stop: 138.2, targets: [162.5, 171.0, 184.25], underlying_invalidation: 22710, method: 'atr', config_version: 'levels-v3'},
   risk_now: {stop: 138.2, stop_source: 'MIA_RULE', risk_at_stop: 845.2, risk_at_stop_r: 0.14, r_multiple_now: 0.18},
   risk_inputs: {status: 'OPEN', entry_charges: 20.5, partial_exit_charges: 0, current_stop: 138.2, stop_source: 'MIA_RULE'},
@@ -25,6 +26,7 @@ const OPEN_LEVELS = {
 };
 const OPEN_NO_LEVELS = {
   ...OPEN_LEVELS, id: 'O2', tradingsymbol: 'BANKNIFTY26OCT56500CE', display_name: 'BANKNIFTY OCT 56500 CE', underlying: 'BANKNIFTY', option_type: 'CE',
+  underlying_ltp: null, underlying_as_of: null, underlying_source: null, underlying_reason: 'Signal Engine quote has not been captured',
   lot_size: 30, quantity: 30, max_quantity: 30, avg_price: 210, ltp: 204.5, pnl: -165, unrealised: -165, opened_at: at('10:20:00'),
   levels: {status: 'UNAVAILABLE', stop: null, targets: [], reasons: ['Orchestrator levels unreachable (simulated)']},
   risk_now: {stop: 196, stop_source: 'USER', risk_at_stop: 512, risk_at_stop_r: 0.09, r_multiple_now: -0.39},
@@ -98,6 +100,11 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await expect(rangeChip.locator('summary')).toHaveText(`Range ${readableDate(rangeDates[0])} – ${readableDate(rangeDates[1])}`);
     const file = page.getByTestId('trade-file');
     await expect(file).toBeVisible({timeout: 30_000});
+    await expect(file.getByTestId('underlying-spot')).toHaveText(/NIFTY spot ₹22,550\.25 · \d+ (?:s|min) ago/);
+    const selected = page.locator('[data-testid="trade-row"][aria-current="true"]');
+    await expect(selected.getByTestId('row-underlying-spot')).toHaveText(/Spot ₹22,550\.25 · \d+s/);
+    await expect(page.locator('[data-testid="trade-row"]').nth(1).getByTestId('row-underlying-spot')).toHaveText('Spot UNAVAILABLE · quote missing');
+    await expect(page.locator('[data-testid="trade-row"]').nth(1).getByTestId('row-underlying-spot')).toHaveAttribute('title', /Signal Engine quote has not been captured/);
     // the first OPEN trade is selected by default (V3), and its file shows the key cards and the ladder
     await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('22550 PE');
     const rows = page.getByTestId('trade-row');

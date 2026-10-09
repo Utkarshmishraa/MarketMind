@@ -148,6 +148,7 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .row > .glyph { grid-row: 1; align-self: start; margin-top: 4px; }
 .rName { font-weight: 600; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rSub { font-size: 13px; color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rSpot { font-size: 12px; color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* user 8 Oct: the name gets the full row width; P&L sits at its right and the chips go on their own line below,
    so long contract names ("SENSEX 8th w OCT 71500 PE") are no longer cut off by the chips. */
 .rSide { display: contents; }

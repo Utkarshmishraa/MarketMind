@@ -152,7 +152,7 @@ function Lane({title, rows, ctx, selectedId, onSelect, viewed}) {
       const ready = row.kind === 'closed' && istDay(row.p.exit_at) === istDay(ctx.now) && !viewed?.has(row.id);
       return <button key={row.id} type="button" className={styles.row} aria-current={selectedId === row.id ? 'true' : undefined} onClick={() => onSelect(row.id)} data-testid="trade-row" data-levels={v.levels ? 'true' : undefined}>
         <span className={styles.glyph} data-tier={v.chip.tier} aria-hidden="true" />
-        <span className={styles.rMain}><span className={styles.rName}>{v.name}</span><span className={styles.rSub}>{v.sub}</span></span>
+        <span className={styles.rMain}><span className={styles.rName}>{v.name}</span><span className={styles.rSub}>{v.sub}</span>{v.underlying ? <span className={styles.rSpot} data-testid="row-underlying-spot" title={v.underlying.title}>{v.underlying.listText}</span> : null}</span>
       <span className={styles.rSide}>
           <LiveNumber className={styles.num} tone={tone(v.metricValue)} value={v.metric} />
           <span className={styles.rTags}>{v.product ? <Tag tier="info">{v.product}</Tag> : null}{ready ? <Tag tier="ok">REVIEW READY</Tag> : null}<Tag tier={v.chip.tier}>{v.chip.word}</Tag></span>

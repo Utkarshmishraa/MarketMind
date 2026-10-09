@@ -424,6 +424,25 @@ export function rowChip(row, ctx = {}) {
 /** An option leg (CE / PE): its price is the PREMIUM, not the underlying (T-529 V5). */
 export const isOption = (p = {}) => String(p.kind || '').toUpperCase() === 'OPTION' || ['CE', 'PE'].includes(String(p.option_type || '').toUpperCase());
 
+/** Underlying quote for an option leg; its age and source come only from Tracker metadata. */
+export function underlyingLine(p = {}, now = Date.now()) {
+  const name = p.underlying || 'Underlying';
+  const spot = num(p.underlying_ltp);
+  if (spot == null) {
+    const reason = p.underlying_reason || 'Tracker did not return an underlying quote for this leg';
+    const shortReason = reason === 'Signal Engine quote has not been captured' ? 'quote not captured' : reason;
+    return {text: `${name} spot UNAVAILABLE · ${shortReason}`, listText: 'Spot UNAVAILABLE · quote missing', title: `${name} spot UNAVAILABLE: ${reason}`};
+  }
+  const stamp = p.underlying_as_of ? Date.parse(p.underlying_as_of) : NaN;
+  const seconds = Number.isFinite(stamp) ? Math.max(0, (Number(now) - stamp) / 1000) : null;
+  const age = seconds == null ? 'age UNAVAILABLE' : `${ageText(seconds)} ago`;
+  const shortAge = seconds == null ? 'age —' : `${Math.round(seconds) < 90 ? `${Math.round(seconds)}s` : Math.round(seconds) < 5400 ? `${Math.round(seconds / 60)}m` : `${Math.round(seconds / 3600)}h`}`;
+  const source = p.underlying_source || 'source UNAVAILABLE';
+  const timestamp = Number.isFinite(stamp) ? new Date(stamp).toISOString() : 'timestamp unavailable';
+  const ageReason = seconds == null ? ` · ${p.underlying_reason || 'Tracker supplied no underlying_as_of timestamp'}` : '';
+  return {text: `${name} spot ₹${fmtPrice(spot)} · ${age}`, listText: `Spot ₹${fmtPrice(spot)} · ${shortAge}`, title: `${name} spot: underlying price, not the option premium · ${source} · ${timestamp}${ageReason}`};
+}
+
 /**
  * T-532 (T-529 V3): the levels column of an open row, details left / levels right: average entry, current stop, T1 and
  * trade R now. A missing value says why in its title, never a zero.
@@ -451,6 +470,7 @@ export function rowView(row, ctx = {}) {
     const priceStatus = positionPriceStatus(p, ctx.priceQuote, ctx.now);
     return {name, product, chip, metric: fmtRupees(openPnlOf(p)), metricValue: openPnlOf(p),
       sub: [p.side, lots, `${isOption(p) ? 'Premium' : 'LTP'} ${fmtPrice(p.ltp)} · ${priceStatus.text}`].filter(Boolean).join(' · '),
+      underlying: isOption(p) ? underlyingLine(p, ctx.now) : null,
       levels: openRowLevels(p)};
   }
   // net trade R (T-400); a Tracker without r_net still sends the gross multiple, labelled as gross
