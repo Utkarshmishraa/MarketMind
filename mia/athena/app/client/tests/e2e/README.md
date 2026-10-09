@@ -60,3 +60,9 @@ surfaces at 1280x720, 1366x768, 1536x730 and 1673x908; existing visual snapshots
 
 - `dashboard-v2-1366x768-linux.png` and `dashboard-v2-1673x908-linux.png` — Dashboard values no longer truncate; sector names stay inside their rows.
 - `personal-trades-v2-1366x768-linux.png` and `personal-trades-v2-1673x908-linux.png` — the KPI band remains compact while long figures stay readable.
+
+T-628 refreshed only the two Market Insight v2 fixture screenshots because the header now combines broker session and
+data-source meaning into one status control. The chart, question rail, and content layout are unchanged.
+
+- `market-insight-v2-1366x768-linux.png` — the separate `KITE_LIVE` badge and `KITE ACTIVE` link become `KITE ACTIVE · LIVE DATA`.
+- `market-insight-v2-1673x908-linux.png` — the same single status control at the wider viewport.
