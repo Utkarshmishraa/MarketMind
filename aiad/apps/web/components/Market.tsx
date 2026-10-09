@@ -5,7 +5,6 @@ import type { Analytics, DataQuality, Explanation, MarketStatus, TradeStats } fr
 import { errorMessage, readEvents } from "@/lib/stream";
 import { AiChip } from "@/lib/ai";
 import { Badge, getJSON } from "@/lib/ui";
-import TradeDesk from "@/components/TradeDesk";
 
 const QUALITY_TONE = {
   LIVE_FRESH: "ok", DEGRADED: "warn", STALE: "warn", CONFLICT: "bad", NON_LIVE: "bad", UNKNOWN: "muted",
@@ -122,7 +121,6 @@ export default function Market() {
 
   return (
     <div className="stack-lg">
-      <TradeDesk />
       <section className="card" aria-labelledby="mia-h">
         <div className="chat-head">
           <h2 id="mia-h">Market Inteli Assist</h2>
