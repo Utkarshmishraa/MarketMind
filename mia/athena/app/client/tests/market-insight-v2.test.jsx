@@ -36,14 +36,17 @@ function view(over = {}) {
 }
 const T = over => text(view(over));
 
-describe('layout switch (?mi=v2 or a remembered toggle; the current page stays the default)', () => {
-  it('query wins for the visit, then the stored toggle, then the current page', () => {
+describe('layout switch (?mi=v1/v2 or a remembered toggle; v2 is the default since D-30, 9 Oct)', () => {
+  it('query wins for the visit, then the stored toggle, then v2 (the default)', () => {
     expect(layoutFromQuery('v2')).toBe('v2');
     expect(layoutFromQuery(['V1'])).toBe('v1');
     expect(layoutFromQuery('other')).toBeNull();
-    expect(chooseLayout(null, null)).toBe('v1');
+    expect(chooseLayout(null, null)).toBe('v2');
     expect(chooseLayout(null, 'v2')).toBe('v2');
+    expect(chooseLayout(null, 'v1')).toBe('v1');
+    expect(chooseLayout(null, 'junk')).toBe('v2');
     expect(chooseLayout('v1', 'v2')).toBe('v1');
+    expect(chooseLayout('v2', 'v1')).toBe('v2');
   });
 
   it('localStorage is wrapped: blocked storage falls back instead of throwing', () => {
@@ -58,13 +61,14 @@ describe('layout switch (?mi=v2 or a remembered toggle; the current page stays t
     expect(readStoredLayout(undefined)).toBeNull();     // no window in node: caught
   });
 
-  it('?mi=v2 renders the v2 layout, ?mi=v1 the current page, no query waits for the stored choice', () => {
+  it('?mi=v2 renders the v2 layout, ?mi=v1 the old page, no query waits for the stored choice', () => {
     const v2 = renderToStaticMarkup(<MarketInsightSwitch searchParams={{ mi: 'v2' }} />);
     expect(v2).toContain('data-layout="market-insight-v2"');
-    expect(text(v2)).toContain('Back to the current page');
+    expect(text(v2)).toContain('the default since 9 Oct');
+    expect(text(v2)).toContain('Back to the old page');
     const v1 = text(renderToStaticMarkup(<MarketInsightSwitch searchParams={{ mi: 'v1' }} />));
     expect(v1).toContain('Live ATM ± 2 signals & matrix');                      // the twelve-tab page
-    expect(v1).toContain('Try the new layout (v2)');
+    expect(v1).toContain('Use the new layout (v2)');
     expect(renderToStaticMarkup(<MarketInsightSwitch searchParams={{}} />)).toBe('');   // decided after mount
   });
 

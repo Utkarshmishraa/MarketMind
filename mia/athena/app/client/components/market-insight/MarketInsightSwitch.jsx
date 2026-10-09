@@ -38,17 +38,17 @@ export function writeStoredLayout(value, storage) {
 
 /** The layout to show: the query wins for this visit, then the remembered toggle, then the current page. */
 export function chooseLayout(query, stored) {
-  return layoutFromQuery(query) || layoutFromQuery(stored) || 'v1';
+  return layoutFromQuery(query) || layoutFromQuery(stored) || 'v2';   // D-30 (user, 9 Oct 2026): v2 is the default
 }
 
 export function LayoutToggle({ layout, onChange }) {
   return (
     <div className={s.notice} role="region" aria-label="Page layout">
       {layout === 'v2'
-        ? <>New layout (v2 preview: context first, then questions). The current page stays the default until it is accepted. </>
+        ? <>New layout (context first, then questions), the default since 9 Oct. </>
         : <>A new layout of this page is in preview: context first, then five questions, charts on request. </>}
       <button type="button" className={s.btn} onClick={() => onChange(layout === 'v2' ? 'v1' : 'v2')}>
-        {layout === 'v2' ? 'Back to the current page' : 'Try the new layout (v2)'}
+        {layout === 'v2' ? 'Back to the old page' : 'Use the new layout (v2)'}
       </button>
     </div>
   );

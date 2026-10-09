@@ -30,22 +30,30 @@ const ist = (date, hhmm) => Date.parse(`${date}T${hhmm}:00+05:30`);
 const server = (mode, session, extra = {}) => ({ mode, session, trading_day: true, calendar_verified: true, label: mode, ...extra });
 const store = () => { const m = new Map(); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) }; };
 
-describe('shell v2 switch (?shell=v2, remembered as mia.shell, current shell default)', () => {
-  it('turns on with ?shell=v2, stays on, turns off with ?shell=v1; storage failures fall back safely', () => {
+describe('shell v2 switch (?shell=v1/v2, remembered as mia.shell; v2 is the default since D-30, 9 Oct)', () => {
+  it('v2 by default and with ?shell=v2; ?shell=v1 returns to the old shell and is remembered; storage failures fall back to v2', () => {
     const s = store();
     expect(SHELL_KEY).toBe('mia.shell');
-    expect(pickShellMode(null, s)).toBe('v1');
+    expect(pickShellMode(null, s)).toBe('v2');
     expect(pickShellMode('v2', s)).toBe('v2');
     expect(pickShellMode(null, s)).toBe('v2');
     expect(pickShellMode('v1', s)).toBe('v1');
+    expect(s.getItem(SHELL_KEY)).toBe('v1');
     expect(pickShellMode(null, s)).toBe('v1');
-    expect(pickShellMode(null, { getItem: () => { throw new Error('blocked'); } })).toBe('v1');
+    expect(pickShellMode(null, { getItem: () => { throw new Error('blocked'); } })).toBe('v2');
+    expect(pickShellMode('v1', { setItem: () => { throw new Error('blocked'); } })).toBe('v1');
     expect(shellQuery('?shell=v2&x=1')).toBe('v2');
     expect(shellQuery('')).toBeNull();
   });
 
-  it('with the switch off AppShell renders the current shell (no v2 markup)', () => {
+  it('with no choice AppShell renders the v2 shell on the first render (the default, no flash of the old shell)', () => {
     const html = renderToStaticMarkup(<AppShell>content</AppShell>);
+    expect(html).toContain('data-shell="v2"');
+    expect(html).not.toContain('<header class="topbar"');
+  });
+
+  it('with ?shell=v1 (initialShell v1) AppShell renders the old shell (no v2 markup)', () => {
+    const html = renderToStaticMarkup(<AppShell initialShell="v1">content</AppShell>);
     expect(html).toContain('<header class="topbar"');
     expect(html).toContain('>Athena<');
     expect(html).not.toContain('data-shell="v2"');

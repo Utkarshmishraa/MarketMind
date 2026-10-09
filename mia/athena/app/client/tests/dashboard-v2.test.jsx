@@ -289,16 +289,18 @@ describe('no chart request before opening; research drawer on demand', () => {
   });
 });
 
-describe('the switch (?dash=v2, remembered, current dashboard default)', () => {
+describe('the switch (?dash=v1 or v2, remembered; v2 is the default since D-30, 9 Oct)', () => {
   const store = (initial = {}) => { const m = new Map(Object.entries(initial)); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), m }; };
-  it('query wins and is remembered; no query uses the remembered choice; default and storage failure are v1', () => {
+  it('query wins and is remembered; no query uses the remembered choice; default and storage failure are v2', () => {
     const s = store();
     expect(pickDashMode('v2', s)).toBe('v2');
     expect(s.m.get('mia.dash')).toBe('v2');
     expect(pickDashMode(null, s)).toBe('v2');
     expect(pickDashMode('v1', s)).toBe('v1');
-    expect(pickDashMode(null, store())).toBe('v1');
-    expect(pickDashMode(null, { getItem: () => { throw new Error('blocked'); } })).toBe('v1');
+    expect(s.m.get('mia.dash')).toBe('v1');
+    expect(pickDashMode(null, s)).toBe('v1');
+    expect(pickDashMode(null, store())).toBe('v2');
+    expect(pickDashMode(null, { getItem: () => { throw new Error('blocked'); } })).toBe('v2');
     expect(pickDashMode('v2', { setItem: () => { throw new Error('blocked'); } })).toBe('v2');
     expect(queryChoice(['v2'])).toBe('v2');
     expect(queryChoice('v3')).toBeNull();

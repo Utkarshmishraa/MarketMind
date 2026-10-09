@@ -15,7 +15,8 @@ export function pickSettingsMode(query, storage) {
     try { store?.setItem(SETTINGS_KEY, q); } catch { /* preference only */ }
     return q;
   }
-  try { return store?.getItem(SETTINGS_KEY) === 'v2' ? 'v2' : 'v1'; } catch { return 'v1'; }
+  // D-30 (user, 9 Oct 2026): v2 is the default; only a remembered ?x=v1 keeps the old page.
+  try { return store?.getItem(SETTINGS_KEY) === 'v1' ? 'v1' : 'v2'; } catch { return 'v2'; }
 }
 
 /** The ?settings= value of a search string. */

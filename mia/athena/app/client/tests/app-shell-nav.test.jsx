@@ -7,8 +7,10 @@ vi.mock('../components/CardGuide', () => ({ default: () => null }));
 import AppShell from '../components/AppShell.jsx';
 
 // 6 Oct: the left rail is gone; every link lives in a sticky top header (rare ones under "More", a menu on phones).
-describe('top header navigation', () => {
-  const html = renderToStaticMarkup(<AppShell>content</AppShell>);   // effects do not run: local is still unknown
+// This is the v1 shell; since D-30 (9 Oct) v2 is the default, so v1 is asked for explicitly (?shell=v1 = initialShell v1).
+// The v2 shell's navigation is covered in shell-v2.test.jsx.
+describe('top header navigation (shell v1)', () => {
+  const html = renderToStaticMarkup(<AppShell initialShell="v1">content</AppShell>);   // effects do not run: local is still unknown
 
   it('has no side rail and keeps every primary link in the header', () => {
     expect(html).not.toContain('class="sidebar"');

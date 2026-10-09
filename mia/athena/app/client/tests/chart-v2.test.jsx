@@ -62,13 +62,13 @@ const JOURNAL = {
   ],
 };
 
-describe('the switch: the current chart stays the default', () => {
+describe('the switch: v2 is the default (D-30, 9 Oct); ?chart=v1 returns to and remembers the old chart', () => {
   const store = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), m }; };
   it('?chart=v2 turns it on and is remembered in mia.chart; ?chart=v1 turns it off', () => {
     expect(queryChoice(['v2'])).toBe('v2');
     expect(queryChoice('x')).toBeNull();
     const s = store();
-    expect(pickChartMode(null, s)).toBe('v1');
+    expect(pickChartMode(null, s)).toBe('v2');
     expect(pickChartMode('v2', s)).toBe('v2');
     expect(CHART_KEY).toBe('mia.chart');
     expect(s.m.get('mia.chart')).toBe('v2');
@@ -76,7 +76,8 @@ describe('the switch: the current chart stays the default', () => {
     expect(pickChartMode('v1', s)).toBe('v1');
     expect(pickChartMode(null, s)).toBe('v1');
     const bad = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } };
-    expect(pickChartMode(null, bad)).toBe('v1');
+    expect(pickChartMode(null, bad)).toBe('v2');
+    expect(pickChartMode('v1', bad)).toBe('v1');
   });
   it('renders nothing until the choice is known, the current page for v1 and the v2 layout for v2', () => {
     const v1 = () => <div data-testid="chart-v1">current chart</div>;

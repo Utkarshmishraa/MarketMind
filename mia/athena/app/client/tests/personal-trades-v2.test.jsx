@@ -233,22 +233,24 @@ describe('calendar from market_calendar.json', () => {
   });
 });
 
-describe('the switch: the current page stays the default', () => {
+describe('the switch: v2 is the default (D-30, 9 Oct); ?pt=v1 returns to the old page', () => {
   const store = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), m }; };
   it('?pt=v2 turns it on and is remembered; ?pt=v1 returns; no query reads the remembered choice', () => {
     expect(queryChoice(['v2'])).toBe('v2');
     expect(queryChoice('x')).toBeNull();
     const s = store();
-    expect(pickPtMode(null, s)).toBe('v1');
+    expect(pickPtMode(null, s)).toBe('v2');
     expect(pickPtMode('v2', s)).toBe('v2');
     expect(s.m.get(PT_KEY)).toBe('v2');
     expect(pickPtMode(null, s)).toBe('v2');
     expect(pickPtMode('v1', s)).toBe('v1');
+    expect(s.m.get(PT_KEY)).toBe('v1');
     expect(pickPtMode(null, s)).toBe('v1');
   });
-  it('a throwing localStorage falls back to the current page', () => {
+  it('a throwing localStorage falls back to v2, the default', () => {
     const bad = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } };
-    expect(pickPtMode(null, bad)).toBe('v1');
+    expect(pickPtMode(null, bad)).toBe('v2');
+    expect(pickPtMode('v1', bad)).toBe('v1');
     expect(pickPtMode('v2', bad)).toBe('v2');
     expect(readLearn(bad)).toBe(false);
     expect(() => writeLearn(true, bad)).not.toThrow();

@@ -414,17 +414,20 @@ describe('the page', () => {
 
 describe('the switch', () => {
   const store = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; };
-  it('?session=v2 turns it on and is remembered; v1 is the default', () => {
+  it('?session=v2 is remembered; v2 is the default (D-30, 9 Oct); ?session=v1 returns and is remembered', () => {
     const s = store();
-    expect(pickSessionMode(null, s)).toBe('v1');
+    expect(pickSessionMode(null, s)).toBe('v2');
     expect(pickSessionMode('v2', s)).toBe('v2');
     expect(s.getItem(SESSION_KEY)).toBe('v2');
     expect(pickSessionMode(null, s)).toBe('v2');
     expect(pickSessionMode('v1', s)).toBe('v1');
+    expect(s.getItem(SESSION_KEY)).toBe('v1');
+    expect(pickSessionMode(null, s)).toBe('v1');
     expect(queryChoice(['v2'])).toBe('v2');
     expect(queryChoice('x')).toBe(null);
     const broken = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } };
-    expect(pickSessionMode(null, broken)).toBe('v1');
+    expect(pickSessionMode(null, broken)).toBe('v2');
+    expect(pickSessionMode('v1', broken)).toBe('v1');
     expect(pickSessionMode('v2', broken)).toBe('v2');
   });
   it('mounts the current page by default and v2 on request', () => {

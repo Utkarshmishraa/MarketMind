@@ -311,11 +311,11 @@ describe('T-397: the phone gets no credential UI', () => {
 });
 
 // ── 6. the switch ───────────────────────────────────────────────────────────────────────────────────────────────────
-describe('T-397: ?settings=v2 or the remembered toggle; the current page stays the default', () => {
+describe('T-397: ?settings=v2 or the remembered toggle; v2 is the default since D-30 (9 Oct)', () => {
   const store = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), m }; };
   it('picks and remembers', () => {
     const s = store();
-    expect(pickSettingsMode(null, s)).toBe('v1');
+    expect(pickSettingsMode(null, s)).toBe('v2');
     expect(pickSettingsMode('v2', s)).toBe('v2');
     expect(s.m.get(SETTINGS_KEY)).toBe('v2');
     expect(pickSettingsMode(null, s)).toBe('v2');
@@ -325,7 +325,8 @@ describe('T-397: ?settings=v2 or the remembered toggle; the current page stays t
     expect(queryChoice('v3')).toBeNull();
     expect(settingsQuery('?settings=v2&x=1')).toBe('v2');
     const broken = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
-    expect(pickSettingsMode(null, broken)).toBe('v1');
+    expect(pickSettingsMode(null, broken)).toBe('v2');
+    expect(pickSettingsMode('v1', broken)).toBe('v1');
     expect(pickSettingsMode('v2', broken)).toBe('v2');
   });
   it('renders nothing until the choice is known, then the current page or v2', () => {

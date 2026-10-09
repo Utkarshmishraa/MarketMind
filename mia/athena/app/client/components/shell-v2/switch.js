@@ -18,7 +18,8 @@ export function pickShellMode(query, storage) {
     try { store?.setItem(SHELL_KEY, q); } catch { /* preference only */ }
     return q;
   }
-  try { return store?.getItem(SHELL_KEY) === 'v2' ? 'v2' : 'v1'; } catch { return 'v1'; }
+  // D-30 (user, 9 Oct 2026): v2 is the default; only a remembered ?x=v1 keeps the old page.
+  try { return store?.getItem(SHELL_KEY) === 'v1' ? 'v1' : 'v2'; } catch { return 'v2'; }
 }
 
 /** The ?shell= value of a search string. */
@@ -27,11 +28,11 @@ export function shellQuery(search) {
 }
 
 /**
- * 'v1' on the server and on the first client render (so the current shell's markup is unchanged), then the choice
+ * 'v2' on the server and on the first client render (D-30, 9 Oct: the default, so no flash of the old shell), then the choice
  * from ?shell= or the remembered value after mount. `initial` is for tests only.
  */
 export function useShellMode(initial = null) {
-  const [mode, setMode] = useState(initial || 'v1');
+  const [mode, setMode] = useState(initial || 'v2');
   useEffect(() => {
     if (initial) return;
     setMode(pickShellMode(shellQuery(window.location.search)));

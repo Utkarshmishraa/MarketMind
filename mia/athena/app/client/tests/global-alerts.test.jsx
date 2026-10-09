@@ -77,24 +77,24 @@ describe('banner: on every page, both shells; Acknowledge not offered on a read-
   it.each(['/dashboard', '/personal-trades', '/news', '/settings', '/chart', '/market-insight'])('renders on %s in shell v1 and v2', (p) => {
     currentPath = p;
     hookState = { ...hookState, items: [item], readOnly: false };
-    for (const shell of [undefined, 'v2']) {
+    for (const shell of ['v1', 'v2', undefined]) {   // undefined = the default (v2 since D-30, 9 Oct)
       const html = renderToStaticMarkup(<AppShell initialShell={shell}>page</AppShell>);
       expect(html).toContain('data-global-alert="STOP_HIT"');
       expect(html).toContain('rule stop 184.00 reached');
       expect(html).toContain('Show on the desk');
       expect(html).toContain('>Acknowledge<');
     }
-    // v1 header unchanged apart from the banner below it
-    expect(renderToStaticMarkup(<AppShell>page</AppShell>)).toContain('<header class="topbar"');
+    // v1 header unchanged apart from the banner below it (?shell=v1)
+    expect(renderToStaticMarkup(<AppShell initialShell="v1">page</AppShell>)).toContain('<header class="topbar"');
   });
 
   it('no banner without a critical alert; no "Show on the desk" on the desk page itself', () => {
     currentPath = '/news';
     hookState = { ...hookState, items: [] };
-    expect(renderToStaticMarkup(<AppShell>page</AppShell>)).not.toContain('data-global-alert');
+    for (const shell of ['v1', 'v2']) expect(renderToStaticMarkup(<AppShell initialShell={shell}>page</AppShell>)).not.toContain('data-global-alert');
     currentPath = '/orchestrator';
     hookState = { ...hookState, items: [item] };
-    expect(renderToStaticMarkup(<AppShell>page</AppShell>)).not.toContain('Show on the desk');
+    for (const shell of ['v1', 'v2']) expect(renderToStaticMarkup(<AppShell initialShell={shell}>page</AppShell>)).not.toContain('Show on the desk');
   });
 
   it('read-only (and unknown) sessions get no Acknowledge control', () => {
