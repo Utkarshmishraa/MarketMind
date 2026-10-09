@@ -24,14 +24,14 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 09:43 IST (after `a68a0bb`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 09:44 IST (after `a34717e`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 4 | 56 | 3 | 25 |  |
+| Claude | 4 | 56 | 3 | 26 |  |
 | Codex |  | 1 |  | 31 |  |
 | User |  |  |  | 3 |  |
-| **All (123)** | **4** | **57** | **3** | **59** | **0** |
+| **All (124)** | **4** | **57** | **3** | **60** | **0** |
 
 **In Progress:** T-509 (Claude), T-511 (Claude), T-520 (Claude), T-521 (Claude)
 
@@ -175,6 +175,7 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-520 | Desk v2 layout (user 9 Oct 09:40, live screenshot 1673x908): the Morning watchlist box is too short (2 of 7 rows, scroll) and pushes the left column down ~290 px. Restructure: left column (filters, stock ideas summary, My trades, Waiting, To approve) starts directly below the header strip and uses the full height; the Morning watchlist moves to the right area above the case file as a compact multi-column card grid that shows every row without scrolling at 1366-1920; the NIFTY-context / alert-sound row shares the space with the About/why controls; user additions 09:45-09:50: alerts on the RIGHT side (ideas / watchlist / alerts separate), a pinned Approve/Reject bar at the top of the case file (today step 5 is off screen), APPROACHING rows out of the approve lane (they are never approvable) | Claude | Claude review agent | IN PROGRESS (9 Oct; hotfix lane approved by the user) | Screenshots 1366/1673/1920 before/after; left column top under the strip; all watchlist rows visible at 1673x908; strip one row at 1920, CLS 0, no horizontal scroll at 390; desk-v2-ui and desk-watch tests green |
 | T-521 | Live chart readability (user 9 Oct 09:50): charts too crowded with every marking (levels, trades, indicators) - add toggles to turn line groups off (remembered per browser), and fix chart text drawn twice (duplicate labels) on the live chart page (chart v2, now default) and the desk chart overlay | Claude | Claude review agent | IN PROGRESS (9 Oct; hotfix lane approved) | Toggles for levels / my trades / indicators / labels; no duplicated label at 1673; chart-v2 tests + e2e green; screenshots |
 | T-522 | Home page hydration warning (live check 9 Oct 09:40): React errors #418/#425 on / (shell v2 default) - server and client render different text (likely the clock or a time string); render that text after mount | Codex | Claude | TODO (9 Oct) | No #418/#425 page errors on / in a headless load; test |
+| T-523 | Stock idea alert latency (live 9 Oct 09:44): equity NEW_IDEA VIPIND on the 09:15-09:30 15m bar was detected at 09:37:38 (458.6 s after the bar close, target 90 s; within_target 0 %); the slow pass takes 156 s over 678 symbols. Measure through the session (warm-up vs steady state), then put equity triggers on the fast lane or arm likely symbols (as the option fast lane does) | Claude | Claude review agent | TODO (9 Oct; re-measure at 11:00 and 14:00) | p90 equity alert latency from bar close <= 90 s in steady state; timeliness panel shows it per kind |
 
 ## User decisions pending (D-01..D-29; question, options, recommendation and consequence of not deciding are in docs/reviews/PRODUCT-REVIEW-2026-10.md section 6)
 
