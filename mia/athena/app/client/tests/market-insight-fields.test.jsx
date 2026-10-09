@@ -61,7 +61,7 @@ export const CHECKLIST = {
     ['Tab: SMART MONEY & WALLS', 'Smart money & walls'],
   ],
   header: [['Pair: NIFTY & BANKNIFTY', 'NIFTY & BANKNIFTY'], ['Pair: FINNIFTY & MIDCAP', 'FINNIFTY & MIDCAP'], ['Session state', 'OPEN'],
-    ['Session time IST', '10:05:00 IST'], ['Data source badge', '● KITE_LIVE'], ['Broker session button (KITE …)', 'KITE ACTIVE'], ['Manual refresh', 'Refresh']],
+    ['Session time IST', '10:05:00 IST'], ['Kite status and data source', 'KITE ACTIVE · LIVE DATA'], ['Manual refresh', 'Refresh']],
   ticker: [['Index name', 'NIFTY 50'], ['% change badge', '▲ +0.24%'], ['Last price', '25,010.5'], ['Change', '+60.25'], ['Range bar Low / High', 'L 24940.0 · H 25040.0']],
   atm: [['Title CONTINUOUS LIVE ATM ± 2 SIGNALS & STRIKE MATRIX', 'Live ATM ± 2 signals & strike matrix'], ['LIVE UPDATING (N INDICES)', '2 indices'],
     ['INDEX pills', 'MIDCPNIFTY'], ['STRIKE MATRIX (5)', 'Strike matrix (5)'], ['BUY SIGNALS ONLY', 'Buy signals only'], ['SELL SIGNALS ONLY', 'Sell signals only'],
