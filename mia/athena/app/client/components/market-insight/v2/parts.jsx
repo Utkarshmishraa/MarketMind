@@ -69,13 +69,13 @@ export function StateLine({ st, extra }) {
 }
 
 /** The closed form of a chart drawer: a description and an "Open chart" button. Nothing is fetched here. */
-export function DrawerLauncher({ id, onOpen, label = 'Open chart', note }) {
+export function DrawerLauncher({ id, onOpen, label, note }) {
   const d = DRAWERS[id];
   return (
     <div className={s.launcher} data-drawer-launcher={id}>
       <strong>{d.title}</strong><span className={s.from}>from {d.from} · reference only</span>
       <p>{d.desc}{note ? ` ${note}` : ''}</p>
-      <button type="button" className={s.btn} onClick={() => onOpen(id)} aria-haspopup="dialog">{label}</button>
+      <button type="button" className={s.btn} onClick={() => onOpen(id)} aria-haspopup="dialog">{label || d.label || 'Open chart'}</button>
     </div>
   );
 }

@@ -174,7 +174,7 @@ export const LOCATIONS = {
   header: { q: 'q1', where: 'strip (on every question)' },
   ticker: { q: 'q5', where: 'Q5 How is the index moving? · All indices' },
   atm: { q: 'q4', drawer: 'matrix', where: 'Q4 What do the rules read? · Full ATM ±2 signals matrix drawer' },
-  confluence: { q: 'q4', where: 'Q4 What do the rules read? · Option confluence panel' },
+  confluence: { q: 'q4', drawer: 'confluence', where: 'Q4 What do the rules read? · Option confluence drawer (T-608)' },
   indexChart: { q: 'q5', drawer: 'indexChart', where: 'Q5 How is the index moving? · Index chart drawer' },
   optionChart: { q: 'q3', drawer: 'optionChart', where: 'Q3 Is this option liquid? · 5-minute option chart drawer' },
   radar: { q: 'ref', where: 'Reference · Seller view (collapsed)' },
@@ -183,7 +183,7 @@ export const LOCATIONS = {
   lab: { q: 'q2', drawer: 'lab', where: 'Q2 Who is building positions? · Strike build-up lab drawer' },
   pvo: { q: 'q3', drawer: 'pvo', where: 'Q3 Is this option liquid? · Price vs OI drawer' },
   smartOi: { q: 'q2', drawer: 'smartOi', where: 'Q2 Who is building positions? · Smart OI trends drawer' },
-  chain: { q: 'q3', where: 'Q3 Is this option liquid? · Full chain panel' },
+  chain: { q: 'q3', drawer: 'chain', where: 'Q3 Is this option liquid? · Full option chain drawer (T-608)' },
   smartMoney: { q: 'q2', where: 'Q2 Who is building positions? · OI-change premium flow panel' },
 };
 

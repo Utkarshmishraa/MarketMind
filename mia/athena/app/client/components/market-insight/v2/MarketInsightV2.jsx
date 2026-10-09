@@ -20,6 +20,7 @@ import OptionChartTab from '../OptionChartTab';
 import IndexChartTab from '../IndexChartTab';
 import OptionConfluenceTab from '../OptionConfluenceTab';
 import TradeTrackerTab from '../TradeTrackerTab';
+import { ChainView } from '../OptionChainTab';
 import { insightApi, insightGet } from '../lib/api';
 import { usePoll } from '../usePoll';
 import { StaleAfterContext } from '../ui';
@@ -175,20 +176,22 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
       {!demoView.show ? <div className={s.banner} data-tone="warn" role="status" data-testid="no-live-data"><strong>NO LIVE DATA</strong><span className={s.grow}>{demoView.empty}</span></div> : <>
       <ContextBand ctx={ctx} open={ui.bandWhy} onWhy={actions.setBandWhy} onTerm={actions.openTerm} tour={tourTarget === 'band'} />
 
-      <div className={s.main}>
-        <section className={s.visualPanel} aria-label="Open interest by strike">
+      <div className={s.main} data-testid="mi-content-row">
+        <section className={s.visualPanel} aria-label="Open interest by strike" data-testid="mi-oi-visual">
           <h2 className={s.visualTitle}>OI concentration · {symbol}</h2>
           <OiButterfly ctx={ctx} />
         </section>
         <div className={s.questionPanel}>
-          <nav className={`${s.rail} ${tourTarget === 'questions' ? s.tourTarget : ''}`} aria-label="Questions" data-tour="questions">
+          {/* T-608: every question is a visible tab (a wrapping grid, never a sideways rail); arrow keys, Home and End move between them */}
+          <div role="tablist" aria-label="Questions" className={`${s.rail} ${tourTarget === 'questions' ? s.tourTarget : ''}`} data-tour="questions" onKeyDown={e => onTabKey(e, actions.setQ)}>
             {QUESTIONS.map(x => (
-              <button key={x.id} type="button" className={s.qBtn} aria-current={q === x.id ? 'true' : 'false'} onClick={() => actions.setQ(x.id)} data-q={x.id} title={x.sub}>
-                <span className={s.qTitle}>{x.title}</span>
+              <button key={x.id} type="button" role="tab" id={`mi-tab-${x.id}`} aria-controls="mi-question-view" aria-selected={q === x.id} tabIndex={q === x.id ? 0 : -1}
+                className={s.qBtn} onClick={() => actions.setQ(x.id)} data-q={x.id} aria-label={x.short === x.title ? x.title : `${x.short}: ${x.title}`} title={`${x.title} · ${x.sub}`}>
+                <span className={s.qTitle}>{x.short}</span>
               </button>
             ))}
-          </nav>
-          <section className={s.view} aria-live="polite" data-question={q}>
+          </div>
+          <section className={s.view} id="mi-question-view" role="tabpanel" aria-labelledby={`mi-tab-${q}`} aria-live="polite" data-question={q}>
             <View ctx={ctx} />
           </section>
         </div>
@@ -210,6 +213,20 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
   );
 }
 
+/** T-608 tablist keys (WAI-ARIA tabs, automatic activation): Left/Up and Right/Down wrap, Home and End jump. */
+export function onTabKey(e, select) {
+  const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1, Home: 'first', End: 'last' };
+  if (!(e.key in keys)) return;
+  const tabs = [...e.currentTarget.querySelectorAll('[role="tab"]')];
+  const at = tabs.indexOf(e.target);
+  if (at < 0 || !tabs.length) return;
+  const k = keys[e.key];
+  const next = k === 'first' ? 0 : k === 'last' ? tabs.length - 1 : (at + k + tabs.length) % tabs.length;
+  e.preventDefault();
+  tabs[next].focus();
+  select(tabs[next].getAttribute('data-q'));
+}
+
 /** Drawer contents; called only while that drawer is open. */
 export function drawerBody(id, ctx, chartRequest) {
   const { symbol, symbols, session, now, data, renderers, actions, strike } = ctx;
@@ -223,5 +240,7 @@ export function drawerBody(id, ctx, chartRequest) {
     return renderers.optionChart({ request, atm: data.atm, session, now, onOpenChart: actions.openChart });
   }
   if (id === 'indexChart') return renderers.indexChart({ symbol, session, now });
+  if (id === 'chain') return <ChainView symbols={symbols} active={symbol} setActive={actions.setSymbol} chain={data.chain || {}} atm={data.atm} session={session} now={now} />;
+  if (id === 'confluence') return renderers.confluence({ symbol, session, now, onOpenChart: actions.openChart });
   return null;
 }

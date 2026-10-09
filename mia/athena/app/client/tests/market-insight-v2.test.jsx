@@ -4,13 +4,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
 import MarketInsightSwitch, { LAYOUT_KEY, chooseLayout, layoutFromQuery, readStoredLayout, writeStoredLayout } from '../components/market-insight/MarketInsightSwitch.jsx';
-import { MarketInsightV2View, drawerBody } from '../components/market-insight/v2/MarketInsightV2.jsx';
+import { MarketInsightV2View, drawerBody, onTabKey } from '../components/market-insight/v2/MarketInsightV2.jsx';
 import { bandAgeLabel } from '../components/market-insight/v2/ContextBand.jsx';
 import TickValue, { tickFlash } from '../components/market-insight/v2/TickValue.jsx';
 import { ChartDrawer } from '../components/market-insight/v2/parts.jsx';
-import { OiButterfly } from '../components/market-insight/v2/Questions.jsx';
+import { LiquidityVisual, OiButterfly } from '../components/market-insight/v2/Questions.jsx';
 import {
-  CHART_ENDPOINTS, DRAWERS, QUESTION_IDS, expiryInfo, liquidity, parseDeepLink, pickerContracts, previousTradingDay, requestPlan,
+  CHART_ENDPOINTS, DRAWERS, QUESTIONS, QUESTION_IDS, expiryInfo, liquidity, liquidityChecks, parseDeepLink, pickerContracts, previousTradingDay, requestPlan,
   toLots, tradingSessions, wallsSummary, buildupCounts, countsShort, fmtAge, ageText,
 } from '../components/market-insight/v2/model.js';
 import { GLOSSARY, TEACH, TOUR } from '../components/market-insight/v2/teach.js';
@@ -312,7 +312,7 @@ describe('context band and questions', () => {
 
   it('Q1: OI by strike in L units and lots, concentrations with runner-up and WEAK, the walls caveat', () => {
     const t = T({ q: 'q1' });
-    for (const part of ['Where is open interest concentrated?', 'CE OI (lots)', '1,05,333', '95.00 L', 'margin 6.1% over 25100: WEAK, it can flip',
+    for (const part of ['Where is open interest concentrated?', 'CE OI (L · lots)', '1,05,333 lots', '95.00 L', 'margin 6.1% over 25100: WEAK, it can flip',
       'runner-up 24800 · margin 22.5%', 'no evidence', 'Max pain 24950 (descriptive)', 'Movement through the day UNAVAILABLE', 'Lots = units ÷ 75']) expect(t).toContain(part);
     expect(toLots(7900000, 75)).toBe(105333);
     expect(toLots(7900000, null)).toBeNull();
@@ -327,9 +327,9 @@ describe('context band and questions', () => {
 
   it('Q3: bid/ask from depth, spread in ₹, ₹/lot and % against the config limit, lots, cost of 1 lot', () => {
     const t = T({ q: 'q3' });
-    for (const part of ['Is this option liquid, and what does it cost?', '120.4 / 120.6', '₹0.20 = ₹15.00/lot · 0.17% of premium (limit 2%, UNVALIDATED)',
-      '32.00 L units · 42,667 lots', '₹9,037.5 (premium × lot 75)', 'percentile n/a until 20 sessions (T-320)', 'call 25200 (WEAK) · 200 pts above the strike',
-      'volume ≥ 100 · OI ≥ 500', 'Delta / theta per lot (model) UNAVAILABLE']) expect(t).toContain(part);
+    for (const part of ['Is this option liquid, and what does it cost?', 'bid 120.4', 'ask 120.6', '₹0.20 · 0.17% of mid · ₹15.00/lot', 'limit ≤ 2%',
+      '42,667 lots · 32.00 L units', 'limit ≥ 100 lots', 'limit ≥ 500 lots', '₹9,037.5 (premium × lot 75)', 'percentile n/a until 20 sessions (T-320)',
+      'call 25200 (WEAK) · 200 pts above the strike', 'risk.yaml option_quality (UNVALIDATED)', 'Delta / theta per lot (model) UNAVAILABLE']) expect(t).toContain(part);
     expect(liquidity({ lastPrice: 10 }, { lotSize: 75, maxSpreadPct: 2 }).spread).toBeNull();
   });
 
@@ -407,5 +407,129 @@ describe('config parsers', () => {
     const sch = parseSchedule(sched);
     expect(sch.era).toBe('NSE-CAS-2026-08');
     expect(parseSchedule('eras:\n  - id: "X"\n    valid_to: "2020-01-01"\n').era).toBeNull();
+  });
+});
+
+// T-608 (user 9 Oct ~18:50): every question is a visible tab, OI 30 / questions 70, nothing scrolls sideways, and
+// Liquidity and cost as visuals. SIMULATED fixture payloads only.
+describe('T-608 question tabs, compact tables and liquidity visuals', () => {
+  const amp = x => x.replace('&', '&amp;');
+  it('renders every question as a tab with a short label, the full question in its name, and one selected', () => {
+    const html = view({ q: 'q3' });
+    expect(html).toMatch(/role="tablist" aria-label="Questions"/);
+    const tabs = [...html.matchAll(/<button[^>]*role="tab"[^>]*>[\s\S]*?<\/button>/g)].map(m => m[0]);
+    expect(tabs).toHaveLength(QUESTIONS.length);
+    for (const [i, x] of QUESTIONS.entries()) {
+      expect(tabs[i]).toContain(`data-q="${x.id}"`);
+      expect(tabs[i]).toContain(`>${amp(x.short)}</span>`);
+      expect(tabs[i]).toContain(x.short === x.title ? `aria-label="${x.title}"` : `aria-label="${amp(x.short)}: ${x.title}"`);
+      expect(tabs[i]).toContain(`aria-selected="${x.id === 'q3'}"`);
+      expect(tabs[i]).toContain(`tabindex="${x.id === 'q3' ? 0 : -1}"`);
+    }
+    expect(html).toMatch(/id="mi-question-view" role="tabpanel" aria-labelledby="mi-tab-q3"/);
+    expect(html).toContain('data-testid="mi-content-row"');
+    expect(html).toContain('data-testid="mi-oi-visual"');
+    expect(html).not.toContain('aria-current="true"');
+  });
+
+  it('arrow keys, Home and End move between the tabs and select (wrapping)', () => {
+    const tabs = QUESTIONS.map(x => ({ focus: vi.fn(), getAttribute: () => x.id }));
+    const press = (key, at) => {
+      const select = vi.fn(), preventDefault = vi.fn();
+      onTabKey({ key, target: tabs[at], preventDefault, currentTarget: { querySelectorAll: () => tabs } }, select);
+      return { picked: select.mock.calls[0]?.[0] ?? null, prevented: preventDefault.mock.calls.length === 1 };
+    };
+    expect(press('ArrowRight', 0)).toEqual({ picked: 'q2', prevented: true });
+    expect(press('ArrowDown', 5)).toEqual({ picked: 'q1', prevented: true });
+    expect(press('ArrowLeft', 0)).toEqual({ picked: 'ref', prevented: true });
+    expect(press('Home', 3)).toEqual({ picked: 'q1', prevented: true });
+    expect(press('End', 1)).toEqual({ picked: 'ref', prevented: true });
+    expect(press('Enter', 1)).toEqual({ picked: null, prevented: false });   // Enter and Space stay native button clicks
+    expect(tabs[1].focus).toHaveBeenCalled();
+  });
+
+  it('OI butterfly: strike labels, both sides tagged, values in the hover title (units and lots)', () => {
+    const html = view();
+    expect(html).toMatch(/data-strike="25000"/);
+    expect(html).toMatch(/data-side="CE" title="24900 CE OI [\d.]+ L units \([\d,]+ lots\) · Kite-derived"/);
+    expect(html).toMatch(/data-side="PE" title="24900 PE OI [\d.]+ L units \([\d,]+ lots\) · Kite-derived"/);
+    expect(text(html)).toContain('hover a bar for its value');
+  });
+
+  it('Q1 and Q2 tables fit: lots and ΔOI merged into fewer columns, units still named', () => {
+    const head = html => (html.match(/<thead>[\s\S]*?<\/thead>/)[0].match(/<th[ >]/g) || []).length;
+    const q1 = view({ q: 'q1' });
+    expect(head(q1)).toBe(5);
+    expect(text(q1)).toContain('CE ΔOI (L) CE OI (L · lots) Strike PE OI (L · lots) PE ΔOI (L)');
+    const q2 = view({ q: 'q2' });
+    expect(head(q2)).toBe(7);
+    expect(text(q2)).toContain('CE OI · ΔOI · lots CE LTP · class Strike PE LTP · class PE OI · ΔOI · lots Strike PCR Dominant writer');
+  });
+
+  it('the wide full chain and confluence tables open as drawers (no wide table inside the question panel)', () => {
+    expect(DRAWERS.chain.q).toBe('q3');
+    expect(DRAWERS.confluence.q).toBe('q4');
+    expect(view({ q: 'q3' })).toContain('data-drawer-launcher="chain"');
+    expect(view({ q: 'q4' })).toContain('data-drawer-launcher="confluence"');
+    expect(requestPlan({ q: 'q4' }).has('confluence')).toBe(false);
+    expect(requestPlan({ q: 'q4', drawer: 'confluence' }).has('confluence')).toBe(true);
+    expect(text(view({ q: 'q3', drawer: 'chain' }))).toContain('Full option chain');
+  });
+
+  it('liquidityChecks: spread % of mid and volume / OI in lots against the risk.yaml limits; misses FAIL, gaps UNAVAILABLE', () => {
+    const limits = F.CONTEXT_CONFIG.option_quality;
+    const leg = F.CHAIN.strikes[4].CE;
+    const ok = liquidityChecks(leg, { lotSize: 75, limits });
+    expect(ok.spread).toEqual({ status: 'PASS', value: 0.17, limit: 2 });
+    expect(ok.volume).toEqual({ status: 'PASS', value: 42666.67, limit: 100 });
+    expect(ok.oi).toEqual({ status: 'PASS', value: 105333.33, limit: 500 });
+    expect(ok.verdict).toBe('OK');
+    expect(ok.cost).toEqual({ atLtp: 9037.5, atAsk: 9045, askAbove: 7.5 });
+    const thin = liquidityChecks({ ...leg, bidprice: 10, askPrice: 11, totalTradedVolume: 75 * 99, openInterest: 75 * 500 }, { lotSize: 75, limits });
+    expect([thin.spread.status, thin.volume.status, thin.oi.status, thin.verdict]).toEqual(['FAIL', 'FAIL', 'PASS', 'THIN']);
+    const none = liquidityChecks({ lastPrice: 10 }, { lotSize: 75, limits });
+    expect(none.spread).toMatchObject({ status: 'UNAVAILABLE', reason: 'no bid/ask in this snapshot' });
+    expect(none.volume).toMatchObject({ status: 'UNAVAILABLE', reason: 'volume missing from this snapshot' });
+    expect(none.verdict).toBe('NO QUOTE');
+    expect(liquidityChecks({ ...leg, bidprice: 0 }, { lotSize: 75, limits }).spread.reason).toBe('no two-sided bid/ask in this snapshot');
+    const noLot = liquidityChecks(leg, { lotSize: null, limits });
+    expect(noLot.volume.reason).toBe('lot size not reported, so units cannot be converted to lots');
+    expect(noLot.cost.atLtp).toBeNull();
+    const noLimits = liquidityChecks(leg, { lotSize: 75, limits: null });
+    expect(noLimits.spread.reason).toBe('risk.yaml option_quality.max_bid_ask_spread_percent missing');
+    expect(noLimits.verdict).toBe('NO QUOTE');   // a missing limit never passes
+    expect(liquidityChecks(null, { lotSize: 75, limits })).toBeNull();
+  });
+
+  it('LiquidityVisual: bid/ask bar, a chip, meter and age per check, and the cost of one lot as a stacked bar', () => {
+    const st = { kind: 'LIVE', label: 'LIVE', age: 30 };
+    const limits = F.CONTEXT_CONFIG.option_quality;
+    const leg = F.CHAIN.strikes[4].CE;
+    const html = renderToStaticMarkup(<LiquidityVisual checks={liquidityChecks(leg, { lotSize: 75, limits })} chainSt={st} oiChange={150000} baselineText="vs previous session" />);
+    expect(html).toContain('data-viz="bid-ask"');
+    expect(html).toMatch(/aria-label="Bid 120.4, ask 120.6, last 120.5"/);
+    expect(html).toMatch(/<b style="left:50(\.\d+)?%" title="last 120.5"/);
+    for (const name of ['Spread', 'Volume today', 'Open interest']) expect(html).toMatch(new RegExp(`data-check="${name}" data-status="PASS"`));
+    expect(html.match(/role="img" aria-label="(Spread|Volume|Open interest)[^"]*against a (maximum|minimum)/g)).toHaveLength(3);
+    expect(html.match(/data-good="true"/g)).toHaveLength(3);
+    expect(html).toMatch(/data-seg="ltp" style="width:99\.\d+%"/);
+    expect(html).toMatch(/data-seg="ask" style="width:0\.\d+%"/);
+    const t = text(html);
+    for (const part of ['On this snapshot OK', 'chain LIVE 30 s · Kite-derived', '₹0.20 · 0.17% of mid · ₹15.00/lot', 'limit ≤ 2% · LIVE 30 s',
+      '1,05,333 lots · 79.00 L units · Δ +1.50 L vs previous session', '₹9,037.5 (premium × lot 75) · ₹9,045.0 at the ask (+₹7.5)',
+      'charges and slippage: UNAVAILABLE (not in the chain payload)']) expect(t).toContain(part);
+
+    const stale = { kind: 'STALE', label: 'STALE', age: 600 };
+    const thin = renderToStaticMarkup(<LiquidityVisual checks={liquidityChecks({ ...leg, bidprice: 10, askPrice: 11, totalTradedVolume: 75 * 99 }, { lotSize: 75, limits })} chainSt={stale} baselineText="" />);
+    expect(thin).toMatch(/data-check="Spread" data-status="FAIL"/);
+    expect(thin).toContain('the Orchestrator gate (risk_gate.py) counts it FAIL; the ideas liquidity card (liquidity.py) calls it THIN');
+    expect(text(thin)).toContain('On this snapshot THIN');
+    expect(text(thin)).toContain('STALE 10 min');
+    expect(text(thin)).toContain('last 120.5 (outside bid/ask)');
+
+    const gap = text(renderToStaticMarkup(<LiquidityVisual checks={liquidityChecks({ lastPrice: 10 }, { lotSize: 75, limits })} chainSt={st} baselineText="" />));
+    for (const part of ['On this snapshot NO QUOTE', 'Bid / ask UNAVAILABLE: no depth in this snapshot', 'UNAVAILABLE: no bid/ask in this snapshot',
+      'UNAVAILABLE: volume missing from this snapshot', '₹750.0 (premium × lot 75)']) expect(gap).toContain(part);
+    expect(text(renderToStaticMarkup(<LiquidityVisual checks={null} />))).toContain('Liquidity UNAVAILABLE: the contract is not in the loaded option chain.');
   });
 });

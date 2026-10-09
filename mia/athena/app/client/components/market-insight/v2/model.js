@@ -5,13 +5,15 @@ import { DASH, isNum, lakhs, price, signed, strike as fmtStrike } from '../lib/f
 import { BUILDUP_KEYS, OI_ANALYTICS_PCR_WINDOW, buildupLabel, dataState, pcrWindowLabel } from '../lib/labels';
 
 // ── structure ───────────────────────────────────────────────────────────────────────────────────────────────────────
+// T-608: `short` is the visible tab label (every question fits as a button, no sideways rail); the full question stays
+// in the accessible name and the tooltip.
 export const QUESTIONS = [
-  { id: 'q1', title: 'Where is open interest concentrated?', sub: 'largest OI per side, by strike' },
-  { id: 'q2', title: 'Who is building positions?', sub: 'build-up near the money, flow' },
-  { id: 'q3', title: 'Is this option liquid, and what does it cost?', sub: 'bid/ask, spread per lot, lots' },
-  { id: 'q4', title: 'What do the rules read?', sub: 'rule matches (unvalidated)' },
-  { id: 'q5', title: 'How is the index moving?', sub: 'numbers first; chart on request' },
-  { id: 'ref', title: 'Reference', sub: 'seller view · original paper bot' },
+  { id: 'q1', title: 'Where is open interest concentrated?', short: 'OI concentration', sub: 'largest OI per side, by strike' },
+  { id: 'q2', title: 'Who is building positions?', short: 'Who is building', sub: 'build-up near the money, flow' },
+  { id: 'q3', title: 'Is this option liquid, and what does it cost?', short: 'Liquidity & cost', sub: 'bid/ask, spread per lot, lots' },
+  { id: 'q4', title: 'What do the rules read?', short: 'Rule readings', sub: 'rule matches (unvalidated)' },
+  { id: 'q5', title: 'How is the index moving?', short: 'Index move', sub: 'numbers first; chart on request' },
+  { id: 'ref', title: 'Reference', short: 'Reference', sub: 'seller view · original paper bot' },
 ];
 export const QUESTION_IDS = QUESTIONS.map(q => q.id);
 
@@ -25,6 +27,11 @@ export const DRAWERS = {
   optionChart: { q: 'q3', title: '5-minute option chart', from: 'Option chart', desc: 'Option candles with OTT and ADX/DMI. Loaded only when opened.' },
   matrix: { q: 'q4', title: 'Full ATM ±2 signals matrix', from: 'Live ATM ± 2 signals & matrix', desc: 'Every strike, filters and the 5-minute chart buttons. Opened on request.' },
   indexChart: { q: 'q5', title: 'Index chart', from: 'Index chart', desc: 'Index candles at 1/3/5/15 minutes. Loaded only when opened.' },
+  // T-608: the two wide reference tables open as drawers, so the question panel never scrolls sideways
+  chain: { q: 'q3', title: 'Full option chain', from: 'Option chain matrix', label: 'Open table',
+    desc: 'Every strike of the loaded chain, calls and puts. Drawn from the chain payload already loaded; opened on request.' },
+  confluence: { q: 'q4', title: 'Option confluence (ATM ±2)', from: 'Option confluence (ATM ± 2)', label: 'Open table',
+    desc: 'Per-strike confluence matrix and the corridor summary (uncalibrated). Loaded only when opened.' },
 };
 
 /** Endpoints that draw a chart (candles or a time series): never requested before their drawer is open. */
@@ -32,7 +39,7 @@ export const CHART_ENDPOINTS = ['smart-oi/trend', 'smart-oi/dates', 'option-char
   'buildup-lab/strikes', 'buildup-lab/timeline', 'buildup-lab/dates', 'price-vs-oi/data', 'price-vs-oi/dates'];
 
 const BAND = ['market/session', 'market/indices', 'fyers/status', 'oi/analytics', 'signals/atm-signals', 'signals/smart-money', 'context-config'];
-const BY_QUESTION = { q1: [], q2: [], q3: ['market/option-chain'], q4: ['signals/decision', 'confluence'], q5: [], ref: ['signals/decision', 'tracker/dashboard', 'tracker/history'] };
+const BY_QUESTION = { q1: [], q2: [], q3: ['market/option-chain'], q4: ['signals/decision'], q5: [], ref: ['signals/decision', 'tracker/dashboard', 'tracker/history'] };
 const BY_DRAWER = {
   oi: [], matrix: [],
   lab: ['buildup-lab/dates', 'buildup-lab/strikes', 'buildup-lab/timeline'],
@@ -40,6 +47,8 @@ const BY_DRAWER = {
   pvo: ['price-vs-oi/dates', 'price-vs-oi/data'],
   optionChart: ['option-chart/active-strikes', 'option-chart/candles'],
   indexChart: ['smart-oi/trend'],
+  chain: ['market/option-chain'],
+  confluence: ['confluence'],
 };
 
 /** What the page polls for this question and drawer (the band always; question data only for the open question). */
@@ -265,6 +274,46 @@ export function liquidity(leg, { lotSize, maxSpreadPct }) {
   };
 }
 
+/**
+ * T-608 liquidity checks for one contract, from the loaded chain leg and risk.yaml option_quality. Same rules as the
+ * Orchestrator: spread % of the bid/ask mid <= max_bid_ask_spread_percent, and volume / OI converted to LOTS (units ÷ lot
+ * size) >= min_option_volume / min_option_oi (orchestrator/ideas/risk_gate.py PASS/FAIL; orchestrator/ideas/liquidity.py
+ * reads the same limits as lots and calls a miss THIN). A missing input or limit is UNAVAILABLE with its reason, never a
+ * pass. `verdict` mirrors liquidity.py on this snapshot: OK, THIN or NO QUOTE. Display only: nothing here gates.
+ */
+export function liquidityChecks(leg, { lotSize, limits } = {}) {
+  const lim = limits || {};
+  const maxSpread = isNum(lim.max_bid_ask_spread_percent) ? lim.max_bid_ask_spread_percent : null;
+  const minVol = isNum(lim.min_option_volume) ? lim.min_option_volume : null;
+  const minOi = isNum(lim.min_option_oi) ? lim.min_option_oi : null;
+  const lot = isNum(lotSize) && lotSize > 0 ? lotSize : null;
+  const liq = liquidity(leg, { lotSize: lot, maxSpreadPct: maxSpread });
+  if (!liq) return null;
+  const twoSided = liq.bid !== null && liq.ask !== null && liq.bid > 0 && liq.ask >= liq.bid;
+  const spreadPct = twoSided ? Math.round(((liq.ask - liq.bid) / ((liq.ask + liq.bid) / 2)) * 10000) / 100 : null;
+  const unavailable = reason => ({ status: 'UNAVAILABLE', reason });
+  const spread = maxSpread === null ? { ...unavailable('risk.yaml option_quality.max_bid_ask_spread_percent missing'), value: spreadPct, limit: null }
+    : !twoSided ? { ...unavailable(liq.bid === null || liq.ask === null ? 'no bid/ask in this snapshot' : 'no two-sided bid/ask in this snapshot'), value: null, limit: maxSpread }
+      : { status: spreadPct <= maxSpread ? 'PASS' : 'FAIL', value: spreadPct, limit: maxSpread };
+  const floor = (units, limit, key, word) => {
+    const lots = units !== null && lot ? Math.round((units / lot) * 100) / 100 : null;
+    if (limit === null) return { ...unavailable(`risk.yaml option_quality.${key} missing`), value: lots, limit: null };
+    if (units === null) return { ...unavailable(`${word} missing from this snapshot`), value: null, limit };
+    if (!lot) return { ...unavailable('lot size not reported, so units cannot be converted to lots'), value: null, limit };
+    return { status: lots >= limit ? 'PASS' : 'FAIL', value: lots, limit };
+  };
+  const volume = floor(liq.volume, minVol, 'min_option_volume', 'volume');
+  const oi = floor(liq.oi, minOi, 'min_option_oi', 'open interest');
+  const checks = [spread, volume, oi];
+  const verdict = checks.some(c => c.status === 'UNAVAILABLE') ? 'NO QUOTE' : checks.some(c => c.status === 'FAIL') ? 'THIN' : 'OK';
+  const atLtp = liq.ltp !== null && lot ? Math.round(liq.ltp * lot * 100) / 100 : null;
+  const atAsk = liq.ask !== null && lot ? Math.round(liq.ask * lot * 100) / 100 : null;
+  return {
+    liq, lotSize: lot, spread, volume, oi, verdict,
+    cost: { atLtp, atAsk, askAbove: atLtp !== null && atAsk !== null && atAsk > atLtp ? Math.round((atAsk - atLtp) * 100) / 100 : 0 },
+  };
+}
+
 /** The largest-OI strike in the trade's way: a call meets the call concentration above, a put the put one below. */
 export function wallInTheWay(walls, contract) {
   if (!walls || !contract) return null;
@@ -296,7 +345,7 @@ export function answerQ3(symbol, contract, liq) {
   if (!contract) return 'Pick a contract to read its quote.';
   const name = `${symbol} ${fmtStrike(contract.strike)} ${contract.type}`;
   if (!liq) return `${name}: not in the loaded option chain.`;
-  const spread = liq.spread === null ? 'spread UNAVAILABLE (no bid/ask in this snapshot)' : `spread ₹${liq.spread.toFixed(2)} (${liq.spreadPct}% of premium)`;
+  const spread = liq.spread === null ? 'spread UNAVAILABLE (no bid/ask in this snapshot)' : `spread ₹${liq.spread.toFixed(2)} (${liq.spreadPct}% of the bid/ask mid)`;
   return `${name}: premium ${liq.ltp === null ? DASH : `₹${price(liq.ltp)}`}, ${spread}, 1 lot ${liq.costLot === null ? 'cost n/a' : `₹${price(liq.costLot)}`}.`;
 }
 

@@ -1,0 +1,144 @@
+import {test, expect, type Page} from '@playwright/test';
+import * as F from '../market-insight-fixtures.js';
+
+// T-608 (user 9 Oct ~18:50): every question is a visible button (no horizontal rail), nothing on the page scrolls
+// sideways at 1280-1920, and the OI concentration visual takes ~30% of the content row with the questions ~70%.
+// SIMULATED payloads only (tests/market-insight-fixtures.js): every backend request is answered here and anything
+// unmocked fails closed, so no live market data is read. The clock is fixed to a trading-day session time.
+// Run against a server built from this checkout, e.g.
+//   npx next dev -p 3108   then   MI_V2_BASE_URL=http://127.0.0.1:3108 npx playwright test t608-market-insight-layout
+// MI_V2_SHOTS=<dir> (and MI_V2_TAG=before|after) also writes the 1536x730 and 1673x908 screenshots.
+test.use({channel: process.platform === 'win32' ? 'msedge' : undefined, baseURL: process.env.MI_V2_BASE_URL || undefined});
+
+async function mockInsight(page: Page) {
+  const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    const base = new URL(process.env.MI_V2_BASE_URL || 'http://127.0.0.1:3000');
+    if (url.origin === base.origin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
+    if (route.request().method() !== 'GET') return route.abort();
+    return route.fulfill(json({detail: 'T-608 fixture: endpoint not mocked'}, 503));
+  });
+  await page.route('**/api/market-insight/context*', route => route.fulfill(json(F.CONTEXT_CONFIG)));
+  await page.route('**/api/market-insight/market/session*', route => route.fulfill(json(F.OPEN)));
+  await page.route('**/api/market-insight/market/indices*', route => route.fulfill(json(F.INDICES)));
+  await page.route('**/api/market-insight/fyers/status*', route => route.fulfill(json(F.PROVIDER)));
+  await page.route('**/api/market-insight/oi/analytics/NIFTY*', route => route.fulfill(json(F.OI)));
+  await page.route('**/api/market-insight/signals/atm-signals*', route => route.fulfill(json(F.ATM)));
+  await page.route('**/api/market-insight/signals/smart-money/NIFTY*', route => route.fulfill(json(F.SMART_MONEY)));
+  await page.route('**/api/market-insight/signals/decision/NIFTY*', route => route.fulfill(json(F.DECISION)));
+  await page.route('**/api/market-insight/market/option-chain/NIFTY*', route => route.fulfill(json(F.CHAIN)));
+  await page.route('**/api/market-insight/confluence/NIFTY*', route => route.fulfill(json(F.CONFLUENCE)));
+}
+
+/** Elements that scroll sideways (overflow-x auto/scroll with hidden content), and whether the document is wider than the window. */
+async function sideways(page: Page) {
+  return page.evaluate(() => {
+    const out: string[] = [];
+    document.querySelectorAll('body *').forEach(el => {
+      const e = el as HTMLElement, ox = getComputedStyle(e).overflowX;
+      // closed <details> folds and closed drawers are not on screen (checkVisibility is false inside them)
+      if ((ox === 'auto' || ox === 'scroll') && e.scrollWidth > e.clientWidth + 2 && e.clientWidth > 0 && e.checkVisibility()) {
+        out.push(`${e.tagName.toLowerCase()}.${String(e.className).slice(0, 60)} ${e.scrollWidth}>${e.clientWidth}`);
+      }
+    });
+    return {out, docWide: document.documentElement.scrollWidth > innerWidth + 1, pageTall: document.documentElement.scrollHeight > innerHeight + 1};
+  });
+}
+
+const SIZES = [[1536, 730], [1366, 768], [1673, 908], [1280, 720]] as const;
+const QUESTIONS = ['q1', 'q2', 'q3', 'q4', 'q5', 'ref'];
+
+for (const [width, height] of SIZES) {
+  test(`T-608 Market insight at ${width}x${height}: all questions visible, no sideways scroll, OI 30 / questions 70`, async ({page}) => {
+    await page.setViewportSize({width, height});
+    await page.clock.setFixedTime(new Date(F.NOW));
+    await mockInsight(page);
+    await page.goto('/market-insight?mi=v2');
+    await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
+    await expect(page.getByRole('img', {name: /Open interest butterfly chart/})).toBeVisible();
+    await expect(page.locator('[aria-label^="Open interest butterfly chart"] [data-strike]').first()).toBeVisible();
+
+    const shots = process.env.MI_V2_SHOTS;
+    if (shots && ((width === 1536 && height === 730) || (width === 1673 && height === 908))) {
+      await page.waitForTimeout(500);
+      await page.screenshot({path: `${shots}/${process.env.MI_V2_TAG || 'after'}-${width}x${height}.png`});
+    }
+
+    // 1. Every question button lies fully inside the viewport and is not clipped by its container.
+    const tabs = await page.evaluate(() => {
+      const rail = document.querySelector('[aria-label="Questions"]') as HTMLElement;
+      const r = rail.getBoundingClientRect();
+      return {railScroll: rail.scrollWidth > rail.clientWidth + 2, items: [...rail.querySelectorAll('button')].map(b => {
+        const x = b.getBoundingClientRect();
+        return {q: b.getAttribute('data-q'), name: b.getAttribute('aria-label') || b.textContent, left: x.left, right: x.right, top: x.top, bottom: x.bottom,
+          inRail: x.left >= r.left - 1 && x.right <= r.right + 1 && x.top >= r.top - 1 && x.bottom <= r.bottom + 1,
+          textClipped: [...b.querySelectorAll('span')].some(s => (s as HTMLElement).scrollWidth > (s as HTMLElement).clientWidth + 1)};
+      })};
+    });
+    expect(tabs.railScroll, 'the question rail does not scroll sideways').toBe(false);
+    expect(tabs.items.map(t => t.q)).toEqual(QUESTIONS);
+    for (const t of tabs.items) {
+      expect(t.left >= 0 && t.right <= width && t.top >= 0 && t.bottom <= height, `${t.q} inside the viewport`).toBe(true);
+      expect(t.inRail, `${t.q} not clipped by the rail`).toBe(true);
+      expect(t.textClipped, `${t.q} label not truncated`).toBe(false);
+    }
+
+    // 2. The OI chart is 28-32% of the content row.
+    const ratio = await page.evaluate(() => {
+      const row = document.querySelector('[data-testid="mi-content-row"]')!.getBoundingClientRect();
+      const oi = document.querySelector('[data-testid="mi-oi-visual"]')!.getBoundingClientRect();
+      return oi.width / row.width;
+    });
+    expect(ratio).toBeGreaterThanOrEqual(0.28);
+    expect(ratio).toBeLessThanOrEqual(0.32);
+
+    // 3. The butterfly stays readable at 30%: strike labels not clipped, both bars drawn, values on hover.
+    const fly = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('[aria-label^="Open interest butterfly chart"] [data-strike]')] as HTMLElement[];
+      return rows.map(r => {
+        const label = r.querySelector('b') as HTMLElement;
+        const bars = [...r.querySelectorAll('[data-side]')] as HTMLElement[];
+        return {clipped: label.scrollWidth > label.clientWidth + 1, bars: bars.filter(b => b.getBoundingClientRect().width >= 40).length,
+          titles: bars.every(b => /OI .* L units/.test(b.title))};
+      });
+    });
+    expect(fly.length).toBeGreaterThan(0);
+    for (const r of fly) { expect(r.clipped).toBe(false); expect(r.bars).toBe(2); expect(r.titles).toBe(true); }
+
+    // 4. Every question view: no element scrolls sideways, the page stays one screen, the document is not wider.
+    for (const q of QUESTIONS) {
+      await page.locator(`[aria-label="Questions"] [data-q="${q}"]`).click();
+      await expect(page.locator(`[data-question="${q}"]`)).toBeVisible();
+      if (q === 'q1') await page.getByText('Table · open interest by strike', {exact: false}).click();
+      await page.waitForTimeout(300);
+      if (shots && q === 'q3' && width === 1536) {
+        await page.locator('[data-viz="liquidity"]').scrollIntoViewIfNeeded();
+        await page.screenshot({path: `${shots}/${process.env.MI_V2_TAG || 'after'}-${width}x${height}-liquidity.png`});
+      }
+      const s = await sideways(page);
+      expect(s.out, `${q}: elements scrolling sideways`).toEqual([]);
+      expect(s.docWide, `${q}: document wider than the viewport`).toBe(false);
+      expect(s.pageTall, `${q}: page-level vertical scroll`).toBe(false);
+    }
+  });
+}
+
+test('T-608 question tabs work from the keyboard (arrow keys, Home, End)', async ({page}) => {
+  await page.setViewportSize({width: 1536, height: 730});
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockInsight(page);
+  await page.goto('/market-insight?mi=v2');
+  const first = page.getByRole('tab', {name: 'Where is open interest concentrated?'});
+  await expect(first).toHaveAttribute('aria-selected', 'true');
+  await first.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('tab', {name: 'Who is building positions?'})).toBeFocused();
+  await expect(page.getByRole('tab', {name: 'Who is building positions?'})).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('End');
+  await expect(page.getByRole('tab', {name: /Reference/})).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('ArrowRight');
+  await expect(first).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('tab', {name: /Reference/})).toBeFocused();
+});

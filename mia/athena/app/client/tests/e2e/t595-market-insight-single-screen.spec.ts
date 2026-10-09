@@ -67,7 +67,8 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     const root = page.getByTestId('market-insight-screen');
     await expect(root).toBeVisible({timeout: 30_000});
     await expect(page.getByRole('img', {name: /Open interest butterfly chart/})).toBeVisible();
-    await expect(page.getByRole('button', {name: 'Where is open interest concentrated?'})).toBeVisible();
+    // T-608: the questions are tabs (short label + the full question in the accessible name)
+    await expect(page.getByRole('tab', {name: /Where is open interest concentrated\?/})).toBeVisible();
     await expect(page.getByText('Table · open interest by strike', {exact: false})).toBeVisible();
     const shot = await page.screenshot();
     await info.attach(`market-insight-v2-${width}`, {body: shot, contentType: 'image/png'});

@@ -25,7 +25,7 @@ export const GLOSSARY = {
   iv: { label: 'IV, delta, theta', plain: 'IV: the volatility that makes the model match the premium. Delta: premium change per index point. Theta: premium lost per day.',
     product: 'Model values at the recorded IV; unstable on expiry day (under 1 day to the 15:30 settlement instant). IV percentile reads n/a until 20 sessions are recorded.', source: 'options.py years_to_expiry; T-320' },
   spread: { label: 'Bid-ask spread', plain: 'Ask minus bid: what a round trip costs before any move.',
-    product: 'From Kite market depth in the chain snapshot, in ₹, ₹ per lot and % of premium, against the option-quality limit in risk.yaml (UNVALIDATED).', source: 'options.py best(); risk.yaml option_quality' },
+    product: 'From Kite market depth in the chain snapshot, in ₹, ₹ per lot and % of the bid/ask mid, against the option-quality limit in risk.yaml (UNVALIDATED).', source: 'options.py best(); risk.yaml option_quality' },
   vol: { label: 'Volatility context', plain: "India VIX: the market's 30-day implied volatility for NIFTY.",
     product: 'Context only: no decision value (D-005).', source: 'D-005' },
   frozen: { label: 'Spot frozen', plain: 'From 15:15 the published index stops moving until the closing auction ends; options keep trading.',

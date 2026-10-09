@@ -6,11 +6,10 @@ import { AnswerCard, Card, DrawerLauncher, Kv, Pill, Seg, StateLine, Term } from
 import { TEACH } from './teach';
 import {
   QUESTIONS, answerQ1, answerQ2, answerQ3, answerQ4, answerQ5, buildupCounts, cardState, chainLeg, countsWords,
-  liquidity, lotsText, pickerContracts, toLots, wallInTheWay,
+  ageText, liquidity, liquidityChecks, lotsText, pickerContracts, wallInTheWay,
 } from './model';
 import { TABS } from '../MarketInsight';
 import TickerBar from '../TickerBar';
-import { ChainView } from '../OptionChainTab';
 import { SmartMoneyBlock } from '../SmartMoneyTab';
 import { SignalBlock } from '../SignalRadarTab';
 import { visibleStrikes } from '../OiAnalyticsTab';
@@ -50,16 +49,18 @@ export function OiButterfly({ctx}) {
   const rows = visibleStrikes(oi.strike_comparison, oi.atm_strike, 4);
   const max = Math.max(1, ...rows.flatMap(r => [r.ce_oi, r.pe_oi]).filter(isNum));
   const width = value => isNum(value) ? `${Math.max(1, Number(value) / max * 100)}%` : '0%';
+  // T-608: at ~30% of the row the values no longer fit beside the bars, so each bar carries them on hover (title).
+  const tip = (side, value) => `${fmtStrike(value.strike)} ${side} OI ${formatOiLakh(value.oi)} L units (${lotsText(value.oi, ctx.lotSize)}) · Kite-derived`;
   return (
     <div className={s.butterfly} role="img" aria-label="Open interest butterfly chart: calls left, puts right, strike in the middle">
       <div className={s.butterflyHead}><span>CALL OI</span><span>STRIKE</span><span>PUT OI</span></div>
-      {rows.map(row => <div className={s.butterflyRow} key={row.strike} data-atm={row.is_atm || undefined}>
-        <span className={s.butterflyCe}><i style={{width: width(row.ce_oi)}} /></span>
-        <b>{fmtStrike(row.strike)}{row.is_atm ? ' · ATM' : ''}</b>
-        <span className={s.butterflyPe}><i style={{width: width(row.pe_oi)}} /></span>
+      {rows.map(row => <div className={s.butterflyRow} key={row.strike} data-atm={row.is_atm || undefined} data-strike={row.strike}>
+        <span className={s.butterflyCe} data-side="CE" title={tip('CE', { strike: row.strike, oi: row.ce_oi })}><i style={{width: width(row.ce_oi)}} /></span>
+        <b>{fmtStrike(row.strike)}{row.is_atm ? <small> ATM</small> : ''}</b>
+        <span className={s.butterflyPe} data-side="PE" title={tip('PE', { strike: row.strike, oi: row.pe_oi })}><i style={{width: width(row.pe_oi)}} /></span>
       </div>)}
       {!rows.length && <p className={s.caveat}>Open interest by strike is UNAVAILABLE in the current payload.</p>}
-      <small className={s.butterflyLegend}>CE ← OI units → PE · recorded ATM ±4 · {oi.change_basis || ctx.baselineText}</small>
+      <small className={s.butterflyLegend}>CE ← OI units → PE · recorded ATM ±4 · hover a bar for its value · {oi.change_basis || ctx.baselineText}</small>
     </div>
   );
 }
@@ -83,18 +84,19 @@ export function Q1View({ ctx }) {
         {oi.oi_change_status && oi.oi_change_status !== 'READY' ? <Pill tone="act">OI change: {oi.oi_change_status}</Pill> : null}
         <div className={s.tblWrap}>
           <table className={s.tbl}>
-            <thead><tr><th className={s.n}>CE ΔOI (L)</th><th className={s.n}>CE OI (lots)</th><th className={s.n}>CE OI (L)</th><th className={s.k}>Strike</th>
-              <th className={s.n}>PE OI (L)</th><th className={s.n}>PE OI (lots)</th><th className={s.n}>PE ΔOI (L)</th></tr></thead>
+            {/* T-608: lots sit under the L units in the same cell (5 columns instead of 7), so the table never scrolls sideways */}
+            <thead><tr><th className={s.n}>CE ΔOI (L)</th><th className={s.n}>CE OI (L · lots)</th><th className={s.k}>Strike</th>
+              <th className={s.n}>PE OI (L · lots)</th><th className={s.n}>PE ΔOI (L)</th></tr></thead>
             <tbody>
               {rows.length ? rows.map(r => (
                 <tr key={r.strike} data-atm={r.is_atm ? 'true' : 'false'}>
-                  <td className={s.n}>{formatOiLakh(r.ce_oi_chg, { sign: true })}</td><td className={s.n}>{toLots(r.ce_oi, lotSize)?.toLocaleString('en-IN') ?? 'n/a'}</td>
-                  <td className={`${s.n} ${s.shadeCe}`} style={w(r.ce_oi)}>{formatOiLakh(r.ce_oi)}</td>
-                  <td className={s.k}>{fmtStrike(r.strike)}{r.is_atm ? ' ATM' : ''}{r.is_max_pain ? ' · max pain' : ''}</td>
-                  <td className={`${s.n} ${s.shadePe}`} style={w(r.pe_oi)}>{formatOiLakh(r.pe_oi)}</td><td className={s.n}>{toLots(r.pe_oi, lotSize)?.toLocaleString('en-IN') ?? 'n/a'}</td>
+                  <td className={s.n}>{formatOiLakh(r.ce_oi_chg, { sign: true })}</td>
+                  <td className={`${s.n} ${s.shadeCe}`} style={w(r.ce_oi)}>{formatOiLakh(r.ce_oi)}<br /><span className={s.dim}>{lotsText(r.ce_oi, lotSize)}</span></td>
+                  <td className={s.k}>{fmtStrike(r.strike)}{r.is_atm ? ' ATM' : ''}{r.is_max_pain ? <><br /><span className={s.dim}>max pain</span></> : null}</td>
+                  <td className={`${s.n} ${s.shadePe}`} style={w(r.pe_oi)}>{formatOiLakh(r.pe_oi)}<br /><span className={s.dim}>{lotsText(r.pe_oi, lotSize)}</span></td>
                   <td className={s.n}>{formatOiLakh(r.pe_oi_chg, { sign: true })}</td>
                 </tr>
-              )) : <tr><td colSpan={7} className={s.mu}>No strike OI in the OI payload yet.</td></tr>}
+              )) : <tr><td colSpan={5} className={s.mu}>No strike OI in the OI payload yet.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -131,19 +133,20 @@ export function Q2View({ ctx }) {
       <Card title={`Build-up near the money · ATM ±2 · ${ctx.baselineText}`} from={`${OLD_TAB['atm-signals']}, ${OLD_TAB.chain}`}>
         <div className={s.tblWrap}>
           <table className={s.tbl}>
-            <thead><tr><th className={s.n}>CE OI</th><th className={s.n}>CE ΔOI</th><th className={s.n}>CE LTP</th><th>CE class</th><th className={s.k}>Strike</th>
-              <th>PE class</th><th className={s.n}>PE LTP</th><th className={s.n}>PE ΔOI</th><th className={s.n}>PE OI</th><th className={s.n}>Strike PCR</th><th>Dominant writer</th></tr></thead>
+            {/* T-608: OI with its Δ and lots in one cell, LTP with its class in one cell (7 columns instead of 11), so it never scrolls sideways */}
+            <thead><tr><th className={s.n}>CE OI · ΔOI · lots</th><th>CE LTP · class</th><th className={s.k}>Strike</th>
+              <th>PE LTP · class</th><th className={s.n}>PE OI · ΔOI · lots</th><th className={s.n}>Strike PCR</th><th className={s.wrapHead}>Dominant writer</th></tr></thead>
             <tbody>
               {rows.length ? rows.map(r => (
                 <tr key={r.strike} data-atm={r.strike === entry?.atm_strike ? 'true' : 'false'}>
-                  <td className={s.n}>{r.call?.oi_formatted || lakhs(r.call?.oi)}<br /><span className={s.dim}>{lotsText(r.call?.oi, lotSize)}</span></td>
-                  <td className={s.n}>{r.call?.oi_chg_formatted || DASH}</td><td className={s.n}>{rupees(r.call?.ltp, 1)}</td><td><BuildupPill value={r.call?.buildup} /></td>
+                  <td className={s.n}>{r.call?.oi_formatted || lakhs(r.call?.oi)} <span className={s.dim}>Δ {r.call?.oi_chg_formatted || DASH}</span><br /><span className={s.dim}>{lotsText(r.call?.oi, lotSize)}</span></td>
+                  <td><span className={s.num}>{rupees(r.call?.ltp, 1)}</span><br /><BuildupPill value={r.call?.buildup} /></td>
                   <td className={s.k}>{fmtStrike(r.strike)}{r.step_tag ? <><br /><span className={s.dim}>{r.step_tag}</span></> : null}</td>
-                  <td><BuildupPill value={r.put?.buildup} /></td><td className={s.n}>{rupees(r.put?.ltp, 1)}</td><td className={s.n}>{r.put?.oi_chg_formatted || DASH}</td>
-                  <td className={s.n}>{r.put?.oi_formatted || lakhs(r.put?.oi)}<br /><span className={s.dim}>{lotsText(r.put?.oi, lotSize)}</span></td>
-                  <td className={s.n}>{fixed(r.strike_pcr, 2)}</td><td>{r.dominant_writer || DASH}</td>
+                  <td><span className={s.num}>{rupees(r.put?.ltp, 1)}</span><br /><BuildupPill value={r.put?.buildup} /></td>
+                  <td className={s.n}>{r.put?.oi_formatted || lakhs(r.put?.oi)} <span className={s.dim}>Δ {r.put?.oi_chg_formatted || DASH}</span><br /><span className={s.dim}>{lotsText(r.put?.oi, lotSize)}</span></td>
+                  <td className={s.n}>{fixed(r.strike_pcr, 2)}</td><td className={s.wrapCell}>{r.dominant_writer || DASH}</td>
                 </tr>
-              )) : <tr><td colSpan={11} className={s.mu}>No ATM ±2 rows for {ctx.symbol} yet{entry?.reason ? `: ${entry.reason}` : ''}.</td></tr>}
+              )) : <tr><td colSpan={7} className={s.mu}>No ATM ±2 rows for {ctx.symbol} yet{entry?.reason ? `: ${entry.reason}` : ''}.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -175,12 +178,12 @@ export function Q3View({ ctx }) {
   const picks = pickerContracts(chain, ctx.strike);
   const contract = ctx.strike || picks.find(c => c.atm && c.type === 'CE') || picks[0] || null;
   const oq = config?.option_quality || {};
-  const liq = contract ? liquidity(chainLeg(chain, contract.strike, contract.type), { lotSize, maxSpreadPct: oq.max_bid_ask_spread_percent }) : null;
+  const leg = contract ? chainLeg(chain, contract.strike, contract.type) : null;
+  const liq = contract ? liquidity(leg, { lotSize, maxSpreadPct: oq.max_bid_ask_spread_percent }) : null;
+  const checks = contract ? liquidityChecks(leg, { lotSize, limits: config ? oq : null }) : null;
   const way = wallInTheWay(walls, contract);
   const chainSt = cardState(data.chain, ctx);
   const expiryNote = expiry.known ? `${expiry.label}${expiry.sessionsLeft !== null ? ` · ${expiry.sessionsLeft} trading sessions incl. today` : ''}${expiry.isExpiryDay ? ' · expiry day: IV and theta unstable (under 1 day to the settlement instant)' : ''}` : 'UNAVAILABLE';
-  const spreadText = !liq || liq.spread === null ? 'UNAVAILABLE (no bid/ask in this snapshot)'
-    : `₹${liq.spread.toFixed(2)} = ${liq.spreadLot === null ? '₹/lot n/a' : `₹${liq.spreadLot.toFixed(2)}/lot`} · ${liq.spreadPct}% of premium (limit ${oq.max_bid_ask_spread_percent ?? 'n/a'}%, UNVALIDATED)`;
   return (
     <>
       <Answer id="q3" ctx={ctx} lead={answerQ3(ctx.symbol, contract, liq)} />
@@ -194,29 +197,104 @@ export function Q3View({ ctx }) {
         </div>
       </Card>
       <Card title={`Liquidity and cost · ${contract ? `${fmtStrike(contract.strike)} ${contract.type}` : DASH}`} from={OLD_TAB.chain}>
+        <LiquidityVisual checks={checks} chainSt={chainSt} oiChange={liq?.oiChange} baselineText={ctx.baselineText} configLoaded={Boolean(config)} />
         <Kv rows={[
-          ['Premium (LTP)', liq ? `${rupees(liq.ltp)} · Kite ${chainSt ? (chainSt.kind === 'LIVE' ? `${chainSt.age ?? DASH} s` : chainSt.label) : DASH}` : DASH],
-          ['Bid / ask (Kite depth)', liq && liq.bid !== null && liq.ask !== null ? `${price(liq.bid)} / ${price(liq.ask)}` : 'UNAVAILABLE (no depth in this snapshot)'],
-          ['Spread', spreadText, liq?.spreadOk === false ? 'act' : liq?.spreadOk ? 'ok' : undefined],
-          ['Volume today', liq ? `${lakhs(liq.volume)} units · ${lotsText(liq.volume, lotSize)}` : DASH],
-          ['Open interest', liq ? `${lakhs(liq.oi)} units · ${lotsText(liq.oi, lotSize)} · Δ ${lakhs(liq.oiChange, { sign: true })} ${ctx.baselineText}` : DASH],
           ['IV', frozen.frozen ? 'UNAVAILABLE after the index freeze (spot frozen)' : liq && isNum(liq.iv) ? `${fixed(liq.iv, 1)}% · percentile n/a until 20 sessions (T-320)` : DASH, frozen.frozen ? 'act' : undefined],
           ['Delta / theta per lot (model)', 'UNAVAILABLE: the Insight feed carries no per-strike delta or theta'],
-          ['Cost of 1 lot', liq?.costLot !== null && liq ? `₹${price(liq.costLot)} (premium × lot ${lotSize ?? 'n/a'})` : DASH],
           ['Lots that fit your capital cap', 'UNAVAILABLE on this page (sizing lives on the desk, T-400)'],
           ['Largest OI in the way', !way ? DASH : way.ahead
             ? `${way.type === 'CE' ? 'call' : 'put'} ${fmtStrike(way.strike)}${way.weak ? ' (WEAK)' : ''} · ${Math.abs(way.pts)} pts ${way.type === 'CE' ? 'above' : 'below'} the strike`
             : `none ahead: the largest ${way.type === 'CE' ? 'call' : 'put'} OI (${fmtStrike(way.strike)}) is ${Math.abs(way.pts)} pts ${way.type === 'CE' ? 'below' : 'above'} the strike`],
           ['Expiry', expiryNote],
-          ['Gate floors (risk.yaml, UNVALIDATED)', `volume ≥ ${oq.min_option_volume ?? 'n/a'} · OI ≥ ${oq.min_option_oi ?? 'n/a'} (unit as the gate reads the live quote; to confirm)`],
         ]} />
-        <p className={s.caveat}>Bid and ask come from Kite market depth in the chain snapshot (options.py best bid/ask). The Orchestrator gate re-reads the live quote at approval. Decision support only.</p>
+        <p className={s.caveat}>Bid and ask come from Kite market depth in the chain snapshot (options.py best bid/ask). Limits: risk.yaml option_quality (UNVALIDATED), read in lots the way the Orchestrator gate reads them; the gate re-reads the live quote at approval. Decision support only.</p>
       </Card>
-      <Card title="Full chain" from={OLD_TAB.chain}>
-        <ChainView symbols={ctx.symbols} active={ctx.symbol} setActive={ctx.actions.setSymbol} chain={data.chain || {}} atm={data.atm} session={ctx.session} now={ctx.now} />
-      </Card>
-      <Launchers ctx={ctx} ids={['pvo', 'optionChart']} />
+      <Launchers ctx={ctx} ids={['chain', 'pvo', 'optionChart']} />
     </>
+  );
+}
+
+// T-608 Liquidity and cost as visuals: one row per check (chip, meter against its configured limit, value, age), the
+// bid/ask bar and the cost of one lot as a stacked bar. Built only from the loaded chain leg and the risk.yaml limits.
+const CHIP_TONE = { PASS: 'ok', FAIL: 'crit', UNAVAILABLE: 'act' };
+const VERDICT_TONE = { OK: 'ok', THIN: 'act', 'NO QUOTE': 'crit' };
+const FAIL_NOTE = 'Misses the risk.yaml limit: the Orchestrator gate (risk_gate.py) counts it FAIL; the ideas liquidity card (liquidity.py) calls it THIN';
+
+/** A 0..2×limit track with the limit at the middle; past 2×limit the fill stops at the end with a ›. */
+function LimitMeter({ value, limit, kind, label }) {
+  if (!isNum(value) || !isNum(limit) || limit <= 0) return <span className={s.meter} data-empty="true" aria-hidden="true" />;
+  const pct = Math.min(100, (value / (2 * limit)) * 100);
+  const good = kind === 'max' ? value <= limit : value >= limit;
+  return (
+    <span className={s.meter} role="img" aria-label={label}>
+      <span className={s.meterBand} data-kind={kind} />
+      <i className={s.meterFill} data-good={String(good)} style={{ width: `${Math.max(1, pct)}%` }} />
+      <b className={s.meterLimit} />
+      {value > 2 * limit ? <span className={s.meterMore}>›</span> : null}
+    </span>
+  );
+}
+
+function CheckRow({ name, check, unit, kind, value, age, meterLabel }) {
+  return (
+    <li className={s.check} data-check={name} data-status={check.status}>
+      <span className={s.checkName}>{name}</span>
+      <Pill tone={CHIP_TONE[check.status]} title={check.status === 'FAIL' ? FAIL_NOTE : check.reason || undefined}>{check.status}</Pill>
+      <LimitMeter value={check.value} limit={check.limit} kind={kind} label={meterLabel} />
+      <span className={s.checkValue}>{check.status === 'UNAVAILABLE' ? `UNAVAILABLE: ${check.reason}` : value}</span>
+      <span className={s.checkAge}>{isNum(check.limit) ? `limit ${kind === 'max' ? '≤' : '≥'} ${check.limit.toLocaleString('en-IN')}${unit === '%' ? '%' : ` ${unit}`}` : 'limit n/a'} · {age}</span>
+    </li>
+  );
+}
+
+export function LiquidityVisual({ checks, chainSt, oiChange, baselineText, configLoaded = true }) {
+  if (!checks) return <p className={s.caveat}>Liquidity UNAVAILABLE: the contract is not in the loaded option chain.</p>;
+  const { liq, lotSize, spread, volume, oi, verdict, cost } = checks;
+  const ago = ageText(chainSt);
+  const age = chainSt ? `${chainSt.kind === 'LIVE' ? 'LIVE' : chainSt.label}${ago ? ` ${ago}` : ''}` : 'age n/a';
+  const twoSided = liq.bid !== null && liq.ask !== null && liq.bid > 0 && liq.ask >= liq.bid;
+  const ltpAt = twoSided && liq.ltp !== null && liq.ask > liq.bid && liq.ltp >= liq.bid && liq.ltp <= liq.ask ? ((liq.ltp - liq.bid) / (liq.ask - liq.bid)) * 100 : null;
+  const total = cost.atAsk !== null && cost.atLtp !== null && cost.atAsk > cost.atLtp ? cost.atAsk : cost.atLtp;
+  return (
+    <div className={s.liq} data-viz="liquidity">
+      <p className={s.liqVerdict}>
+        <span>On this snapshot</span>
+        <Pill tone={VERDICT_TONE[verdict]} title="Computed here with the rules of orchestrator/ideas/liquidity.py (OK, THIN, NO QUOTE). Not a gate result.">{verdict}</Pill>
+        <span className={s.dim}>chain {age} · Kite-derived{configLoaded ? '' : ' · limits not loaded'}</span>
+      </p>
+      <div className={s.bidAsk} data-viz="bid-ask">
+        {twoSided ? <>
+          <span className={s.num}>bid {price(liq.bid)}</span>
+          <span className={s.bidAskBar} role="img" aria-label={`Bid ${price(liq.bid)}, ask ${price(liq.ask)}${liq.ltp !== null ? `, last ${price(liq.ltp)}` : ''}`}>
+            {ltpAt !== null ? <b style={{ left: `${ltpAt}%` }} title={`last ${price(liq.ltp)}`} /> : null}
+          </span>
+          <span className={s.num}>ask {price(liq.ask)}</span>
+          <span className={s.dim}>{liq.ltp !== null ? `last ${price(liq.ltp)}${ltpAt === null ? ' (outside bid/ask)' : ''}` : 'last n/a'}</span>
+        </> : <span className={s.act}>Bid / ask UNAVAILABLE: {liq.bid === null || liq.ask === null ? 'no depth in this snapshot' : 'no two-sided bid/ask in this snapshot'}</span>}
+      </div>
+      <ul className={s.checks}>
+        <CheckRow name="Spread" check={spread} unit="%" kind="max" age={age} meterLabel={`Spread ${spread.value}% of mid against a maximum of ${spread.limit}%`}
+          value={liq.spread === null ? DASH : `₹${liq.spread.toFixed(2)} · ${spread.value}% of mid · ${liq.spreadLot === null ? '₹/lot n/a' : `₹${liq.spreadLot.toFixed(2)}/lot`}`} />
+        <CheckRow name="Volume today" check={volume} unit="lots" kind="min" age={age} meterLabel={`Volume ${volume.value} lots against a minimum of ${volume.limit} lots`}
+          value={`${lotsText(liq.volume, lotSize)} · ${lakhs(liq.volume)} units`} />
+        <CheckRow name="Open interest" check={oi} unit="lots" kind="min" age={age} meterLabel={`Open interest ${oi.value} lots against a minimum of ${oi.limit} lots`}
+          value={`${lotsText(liq.oi, lotSize)} · ${lakhs(liq.oi)} units · Δ ${lakhs(oiChange, { sign: true })} ${baselineText}`} />
+      </ul>
+      <div className={s.cost} data-viz="cost">
+        <span className={s.checkName}>Cost of 1 lot</span>
+        {total ? (
+          <span className={s.costBar} role="img" aria-label={`1 lot at the last price ₹${price(cost.atLtp)}${cost.askAbove ? `, plus ₹${price(cost.askAbove)} to buy at the ask` : ''}; charges and slippage are not in the payload`}>
+            <i data-seg="ltp" style={{ width: `${(cost.atLtp / total) * 100}%` }} title={`premium × lot ${lotSize}: ₹${price(cost.atLtp)}`} />
+            {cost.askAbove ? <i data-seg="ask" style={{ width: `${(cost.askAbove / total) * 100}%` }} title={`(ask − last) × lot: ₹${price(cost.askAbove)}`} /> : null}
+          </span>
+        ) : <span className={s.costBar} data-empty="true" aria-hidden="true" />}
+        <span className={s.checkValue}>
+          {cost.atLtp === null ? `UNAVAILABLE: ${liq.ltp === null ? 'no last price' : 'lot size not reported'}` : `₹${price(cost.atLtp)} (premium × lot ${lotSize})`}
+          {cost.askAbove ? ` · ₹${price(cost.atAsk)} at the ask (+₹${price(cost.askAbove)})` : ''}
+        </span>
+        <span className={s.checkAge}>charges and slippage: UNAVAILABLE (not in the chain payload) · {age}</span>
+      </div>
+    </div>
   );
 }
 
@@ -259,10 +337,7 @@ export function Q4View({ ctx }) {
         ]} />
         <p className={s.caveat}>{d.agreement_note || AGREEMENT_NOTE} The rule agreement index is a different number from the flow agreement index in the band.</p>
       </Card>
-      <Card title="Option confluence" from={OLD_TAB['option-confluence']}>
-        {ctx.renderers.confluence({ symbol: ctx.symbol, session: ctx.session, now: ctx.now, onOpenChart: ctx.actions.openChart })}
-      </Card>
-      <Launchers ctx={ctx} ids={['matrix']} />
+      <Launchers ctx={ctx} ids={['matrix', 'confluence']} />
     </>
   );
 }
