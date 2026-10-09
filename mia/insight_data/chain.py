@@ -18,6 +18,7 @@ from insight_data.options import IST, analytics, atm_strike, option_side
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 STRIKES_EACH_SIDE = 20
 VIX = "NSE:INDIA VIX"
+_TRADINGSYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{1,39}$")
 
 
 def _instrument_config() -> tuple[dict[str, dict], list[str]]:
@@ -303,6 +304,40 @@ class InsightData:
                 self._prev_oi[(session_day, token)] = int(candles[-1][6]) if candles and len(candles[-1]) > 6 else None
             except KiteError:
                 return  # retried on the next chain request
+
+    # ── single-contract option quote (T-526) ───────────────────────────────
+    async def option_quote(self, tradingsymbol: str) -> dict:
+        """One NFO option contract quoted from Kite (one instrument per /quote call), cached for the chain TTL.
+        Stock underlyings have no configured chain, so the Orchestrator's approval-time liquidity check reads this.
+        The leg uses the SAME field names as an option-chain leg (option_side). Unknown or non-option symbols are
+        INVALID (400); nothing is invented for a contract Kite does not list."""
+        symbol = str(tradingsymbol or "").strip().upper()
+        if not _TRADINGSYMBOL.match(symbol):
+            raise KiteError(f"Unknown option tradingsymbol {tradingsymbol!r}", "INVALID")
+        return await self._cached(f"optquote:{symbol}", lambda: self._build_option_quote(symbol))
+
+    async def _build_option_quote(self, symbol: str) -> dict:
+        inst = next((r for r in await self.kite.instruments("NFO")
+                     if r.get("tradingsymbol") == symbol and r.get("segment") == "NFO-OPT"
+                     and r.get("instrument_type") in ("CE", "PE")), None)
+        if inst is None:
+            raise KiteError(f"{symbol} is not an option contract in the Kite NFO instrument list", "INVALID")
+        expiry = date.fromisoformat(inst["expiry"])
+        if expiry < datetime.now(IST).date():
+            raise KiteError(f"{symbol} expired on {expiry}", "INVALID")
+        name = f"NFO:{symbol}"
+        q = dict((await self.kite.quote([name])).get(name) or {})
+        if not q:
+            raise KiteError(f"No Kite quote for {name}", "MISSING")
+        stamp = kite_time(q.get("timestamp") or q.get("last_trade_time"))
+        q["_tradingsymbol"] = symbol
+        strike = float(inst["strike"])
+        leg = option_side(q, strike=strike, expiry=expiry, spot=None, now=stamp or datetime.now(IST),
+                          call=inst["instrument_type"] == "CE")
+        return {"source": self._source([stamp]), "provider": "KITE", "timestamp": stamp.isoformat() if stamp else None,
+                "tradingsymbol": symbol, "underlying": inst.get("name"), "strike": strike,
+                "option_type": inst["instrument_type"], "expiry": expiry.isoformat(),
+                "lot_size": int(inst["lot_size"]) if inst.get("lot_size") else None, "leg": leg}
 
     # ── OI analytics / active strikes / candles ────────────────────────────
     async def oi_analytics(self, symbol: str) -> dict:
