@@ -19,42 +19,22 @@ in the same commit, then take the next item here.
   - Desk v2 (T-525/T-529, Claude): `mia/orchestrator/dashboard/desk-*.js|css`, `mia/orchestrator/desk_watch*.py`,
     `tests/e2e/desk-v2-ui.cjs`
 
-## Now (in this order) — updated 9 Oct 16:20 IST: about 6 hours of work. Market closed; Claude ships to main after each gate.
-Rules: one ticket per commit; test that fails on the old code; `git commit -m "..." -- <paths>` (new files `git add -N` first),
-never leave files staged; board row IN REVIEW + SHA + `python scripts/board_summary.py` in the same commit; push develop only.
-Details for T-571..T-583 are in `docs/reviews/2026-10/postsession-2026-10-09/D-status.md` (the # number in each board row).
-Python tests run in the WSL venv: `cd /mnt/c/DONOTDELETE/MarketMind/mia && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider <path>`.
-If a runner cannot start, say so in the row (Claude runs the full gate).
-
-P0 first (signal quality for Monday):
-1. **T-556** stale previous close in `mia/signal_engine/service.py` (spec in its board row and the 16:10 notes below). ~45 min
-2. **T-559** approaching alert for indices in `mia/orchestrator/ideas/staged.py` `find_approaching`. ~30 min
-3. **T-562** doc corrections in `docs/reviews/2026-10/t538-fno-diagnosis.md`. ~15 min
-Then, in order:
-4. **T-569** context cards: cache Insight answers, serve the last good value with its age instead of 'unavailable' (find the
-   market-context / nifty-context / premarket-plan routers in mia/orchestrator; re-read files before editing, other agents are in
-   mia/orchestrator/ideas/*). ~45 min
-5. **T-571** watchdog battery settings (`scripts/Install-WslWatchdog.ps1`). ~20 min
-6. **T-572** pre-market plan VIX null (`vix_block`). ~30 min
-7. **T-573** epoch-0 Kite timestamps (`kite_time` + IV guard). ~30 min
-8. **T-574** WATCHLIST event price 0.0 -> null. ~20 min
-9. **T-575** `nice_premium` rounding away from entry. ~30 min
-10. **T-576** ideas.yaml:47 comment. ~5 min
-11. **T-577** desk AI timeout alignment (`mia/orchestrator/dashboard/desk-ai.js` + its route). ~30 min
-12. **T-578** past-date debrief reads that date. ~30 min
-13. **T-579** watchdog token never on the curl command line (`scripts/watchdog.sh`). ~20 min
-14. **T-580** one journald drop-in. ~15 min
-15. **T-581** promote writes `/opt/marketmind/.deployed`. ~30 min
-16. **T-582** CLAUDE.md / docs/PROCESS.md match dev-gate.sh. ~15 min
-17. **T-583** read-only font-floor re-measure with the T-511 harness. ~30 min
-18. **T-584** live feel on the Next.js pages, one page per commit: Market insight v2 first, then Personal trades v2
-    (`components/market-insight/v2/*`, then `components/personal-v2/*` once T-532 follow-ups are done; NOT dashboard-v2 until
-    T-552 lands): tick flash on the changed number only (max once a second per cell), age counters ('closed · 15:30' after the
-    close), skeletons at final size instead of 'Loading…'. Spec: `docs/reviews/2026-10/postsession-2026-10-09/C-ui-dynamism.md`
-    items A-C. ~1.5 h
-NOT yours (other agents are editing): `mia/orchestrator/ideas/service.py|store.py|monitor.py|router.py|lifecycle.py`,
-`mia/orchestrator/loop_watchdog.py`, `components/dashboard-v2/*`, `components/personal-v2/*`, desk layout files
-(desk-v2.js, desk-model.js, desk-watch.*), `mia/trade_tracker/*`, held T-370 files (config.py, engine.py, dashboard.js).
+## Now (in this order) — updated 9 Oct 17:35 IST (about 5 hours). Market closed; Claude ships to main after each full gate.
+Done and pushed by Codex (16:10-16:33): T-556, T-559, T-562, T-569, T-571..T-583. The full release gate on main runs every
+Python suite on them (your environment has no WSL venv; say so in the row as you did).
+Rules unchanged: one ticket per commit, a test that fails on the old code, `git commit -m "..." -- <paths>`, board row IN REVIEW
++ SHA + `python scripts/board_summary.py` in the same commit, push develop only, live app read-only.
+1. **T-584** live feel on the Next.js pages, one page per commit: Market insight v2, then Personal trades v2. Spec:
+   `docs/reviews/2026-10/postsession-2026-10-09/C-ui-dynamism.md` items A-C (tick flash once per change, max 1/s per cell,
+   day-direction colour stable; age counters, 'closed · 15:30' after the close; skeletons at final size). ~2 h
+2. **T-593** font floor: Portfolio (one 11 px leaf) and the Development page (183 leaves at 11.67 px) up to the 12 px floor;
+   re-run the T-511 harness and record. ~45 min
+3. **T-594** retire the second Insight copy (mia-insight-reference.service :4174 + mia-insight-compare.timer) in the deploy
+   units / install-suite / readiness lists / docs; grep for any :4174 consumer first. ~1 h
+4. **T-584 part 3:** Dashboard v2 live feel ONLY after `git log -1 -- mia/athena/app/client/components/dashboard-v2` shows T-552
+   landed (76b92ef) and nobody else is editing it (check `git status`). ~1 h
+NOT yours: `mia/orchestrator/*` (T-564/T-566/T-591 agents), desk files, `mia/trade_tracker/*`, `mia/signal_engine/*`
+(beyond T-556), `market_observability/sqlite_pool.py`, held T-370 files.
 
 ## Next (after "RELEASE DONE", small tickets, in this order)
 1. **T-473 leftover** — the ACTIONABLE docstring in `mia/orchestrator/aiad_validation.py` (docs-only change in that file).

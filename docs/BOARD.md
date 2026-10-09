@@ -24,14 +24,14 @@ history. MIA's **Development** page reads this file.
 **Board cleanup 9 Oct 2026:** DONE (user-accepted 8 Oct) and SUPERSEDED rows moved verbatim to `docs/board-archive/2026-10.md` under "9 Oct 2026 cleanup"; statuses re-checked against git; built rows marked IN REVIEW with their commits; Codex tickets T-425..T-430 added.
 
 <!-- status:start -->
-**Status at a glance** — generated 09 Oct 2026 16:40 IST (after `4a0e995`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 09 Oct 2026 16:41 IST (after `98c8b33`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
 | Claude | 2 | 83 | 3 | 43 |  |
-| Codex |  | 33 |  | 25 |  |
+| Codex |  | 33 |  | 27 |  |
 | User |  | 1 |  | 2 |  |
-| **All (192)** | **2** | **117** | **3** | **70** | **0** |
+| **All (194)** | **2** | **117** | **3** | **72** | **0** |
 
 **In Progress:** T-511 (Claude), T-591 (Claude)
 
@@ -244,6 +244,8 @@ Test command shorthands (copy exactly): **PYT** `wsl.exe -d Ubuntu-22.04 -- bash
 | T-590 | Instant feedback on desk clicks (T-551 C D): ack, snooze, Track and stop save update at once and roll back on error; NEVER for Approve/Reject | Claude | Claude review | TODO (MED) | e2e: ack shows at once; a server error rolls it back with a message; Approve stays server-confirmed |
 | T-591 | BANKNIFTY back in the idea engine (user decided 9 Oct ~16:40; T-551 A: BANKNIFTY broke its previous-day high at 09:32 and held all day, never scanned): add BANKNIFTY to the staged index rule with contract facts from primary sources (lot size / strike step / expiries from the Kite NFO instrument list, R-068; expiry schedule from the SEBI/NSE circulars with URL + date: verify whether BANKNIFTY has weekly or monthly options only), DTE/contract choice for its expiry, replay on recent sessions before enabling, desk/T-540 'why none' line covers it | Claude | Claude quant review | IN PROGRESS (9 Oct ~16:40) | Replay report for BANKNIFTY on recent sessions; contract facts cited; tests: BANKNIFTY ideas built with the verified lot size/expiry |
 | T-592 | Ideas as a time-ordered list (user D-05, 9 Oct ~17:05): once fired, an idea stays in the system in time order; a lapsed idea is not removed, its card says LAPSED with the time and reason; desk lists and Review keep them (collapsible like closed trades) | Claude | Claude review | TODO (HIGH, weekend) | Desk e2e: a lapsed idea stays in its time slot with a LAPSED label + time; order stable across polls |
+| T-593 | 12 px font floor still fails (T-583 re-measure 9 Oct): Portfolio has one 11 px text leaf; the Development page has 183 leaves at 11.67 px; raise both to the T-509 floor without changing other sizes | Codex | Claude review | TODO ([CODEX-OK]) | T-511 harness re-run: no leaf below 12 px on Portfolio and Development at 3 widths |
+| T-594 | Retire the second Insight copy (user D-34, 9 Oct): stop and disable mia-insight-reference.service (:4174, 'Insight ORIGINAL for comparison') and mia-insight-compare.timer in the deploy units/installer, remove them from health/readiness lists and docs; nothing else depends on :4174 (verify by grep) | Codex | Claude review | TODO ([CODEX-OK]) | install-suite / readiness no longer list the units; grep shows no :4174 consumer; ops test |
 
 ## User decisions pending (D-01..D-29; question, options, recommendation and consequence of not deciding are in docs/reviews/PRODUCT-REVIEW-2026-10.md section 6)
 
