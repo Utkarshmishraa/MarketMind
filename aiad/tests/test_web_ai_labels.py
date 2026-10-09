@@ -9,7 +9,7 @@ COMPONENTS = WEB / "components"
 
 # component -> the AI-written block the chip must sit with (a regex over the line that renders the chip)
 AI_SURFACES = {
-    "TradeDesk.tsx": r"answer\.result\?\.text && <AiChip />",          # grounded answer about trades/ideas/decisions
+    # T-614 (user, 9 Oct 2026): the Trade desk tab was removed; the MIA desk's AI assistant is the one place to ask.
     "Market.tsx": r"explanation\.result && <AiChip />",                # explanation of the latest decision
     "Chat.tsx": r"Local model \{t\.content && <AiChip />\}",           # assistant chat bubbles
     "Repository.tsx": r"result\.passed && <AiChip />",                 # model-proposed patch + explanation
@@ -39,7 +39,7 @@ def test_every_ai_surface_renders_the_shared_chip_next_to_the_ai_block():
 
 
 def test_ai_answer_heads_no_longer_print_the_model_name():
-    assert "m.model_id}{m.location" not in _src("TradeDesk.tsx")
+    assert not (COMPONENTS / "TradeDesk.tsx").exists()     # T-614: removed
     assert "explanation.model_path[0].model_id" not in _src("Market.tsx")
     assert "result.route.model_id && <span" not in _src("Repository.tsx")
 
@@ -50,5 +50,3 @@ def test_computed_values_never_carry_the_chip():
     market = _src("Market.tsx")
     analytics = market[market.index("Computed by code"):]
     assert "AiChip" not in analytics            # paper-trade statistics are computed, not written by a model
-    desk = _src("TradeDesk.tsx")
-    assert desk.count("<AiChip") == 1           # not on the ideas/decisions tables or the validation checks

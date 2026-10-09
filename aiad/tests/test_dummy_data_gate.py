@@ -68,11 +68,9 @@ def test_replay_allowed_outside_market_hours(tmp_path):
     assert r.status_code == 200 and r.json()["mode"] == "replay"
 
 
-def test_web_trade_desk_disables_replay_in_market_hours_and_labels_test():
-    src = (WEB / "components" / "TradeDesk.tsx").read_text(encoding="utf-8")
-    assert 'getJSON<TestGate>("/api/aiad/market/test-mode")' in src
-    assert '<option value="replay" disabled={!testGate.available}' in src
-    assert 'if (!testGate.available && mode === "replay") setMode("live");' in src
-    assert "<strong>TEST DATA</strong>" in src
+def test_web_trade_desk_removed_and_test_mode_route_kept():
+    # T-614 (user, 9 Oct 2026): the web Trade desk (the only UI with a replay switch) was removed; the API route and the
+    # server-side market-hours refusal (tested above) stay for the MIA desk's AI assistant.
+    assert not (WEB / "components" / "TradeDesk.tsx").exists()
     route = (WEB / "app" / "api" / "aiad" / "[...path]" / "route.ts").read_text(encoding="utf-8")
     assert '"market/test-mode"' in route
