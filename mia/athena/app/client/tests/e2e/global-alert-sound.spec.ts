@@ -27,8 +27,8 @@ const AUDIO_STUB = `(() => {
   window.AudioContext = Ctx; window.webkitAudioContext = Ctx;
 })();`;
 
-// RECURRING (T-618/T-627): the screen-reader alert and visible banner intentionally expose the same words; scope the assertion
-// to the visible banner so the duplicate accessible text cannot make Playwright strict-mode selection ambiguous.
+// RECURRING (T-618/T-627): the visible copy duplicated the assertive live-region text in the accessibility tree.
+// Keep it visible for sighted users and aria-hidden; the live region is the single announced copy.
 test('two tabs + the :8001 desk frame: one STOP_HIT sounds exactly once', async ({ context }) => {
   await context.addInitScript(AUDIO_STUB);
   await context.route('**/api/orchestrator/monitor**', (route) => route.fulfill(json(MONITOR)));
@@ -43,6 +43,10 @@ test('two tabs + the :8001 desk frame: one STOP_HIT sounds exactly once', async 
 
   const news = await context.newPage();
   await news.goto('/news');
+  const alertText = news.locator('[data-global-alert] [data-testid="global-alert-visible-text"]');
+  await expect(alertText).toBeVisible();
+  await expect(alertText).toHaveAttribute('aria-hidden', 'true');
+  await expect(news.getByRole('alert')).toContainText('Critical: NIFTY26OCT24500CE');
   const desk = await context.newPage();
   await desk.goto('/orchestrator');
   await desk.bringToFront();

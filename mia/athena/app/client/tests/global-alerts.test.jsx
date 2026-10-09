@@ -109,6 +109,13 @@ describe('banner: on every page, both shells; Acknowledge not offered on a read-
     expect(renderToStaticMarkup(<CriticalBanner items={[item, { ...item, id: 'x' }]} readOnly={false} soundBlocked />))
       .toMatch(/\+1 more[\s\S]*Enable sound[\s\S]*Acknowledge/);
   });
+
+  it('keeps one announced copy and hides the visual duplicate from assistive technology', () => {
+    const html = renderToStaticMarkup(<CriticalBanner items={[item]} readOnly={false} announce={`Critical: ${bannerLine(item)}`} />);
+    expect(html.match(/data-testid="global-alert-visible-text"/g)).toHaveLength(1);
+    expect(html).toMatch(/data-testid="global-alert-visible-text" aria-hidden="true"/);
+    expect(html).toContain(`role="alert" aria-live="assertive">Critical: ${bannerLine(item)}</div>`);
+  });
 });
 
 describe('sound ownership: exactly one tab or frame plays', () => {
