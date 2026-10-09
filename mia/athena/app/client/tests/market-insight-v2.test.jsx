@@ -53,7 +53,7 @@ describe('T-584 Market insight live feel', () => {
 
   it('shows closed time and age, and keeps final-size skeletons before the first context response', () => {
     expect(bandAgeLabel({ kind: 'CLOSED', age: 300 }, '15:30')).toBe('closed · 15:30 · 5 min');
-    const loading = T({ data: { indices: { data: null, loading: true } } });
+    const loading = view({ data: { indices: { data: null, loading: true } } });   // raw HTML: T() strips the data-skeleton attributes
     expect(loading).toContain('data-skeleton="value"');
     expect(loading).toContain('data-skeleton="sub"');
     expect(loading).toContain('data-skeleton="age"');

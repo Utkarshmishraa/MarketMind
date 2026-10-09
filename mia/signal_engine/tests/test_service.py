@@ -1,5 +1,6 @@
 """Service wiring with the FakeTicker: collector -> bars -> indicators -> state -> gateway. No Kite, no network."""
 import asyncio
+from types import SimpleNamespace
 import json
 from datetime import datetime, timedelta, timezone
 
@@ -195,6 +196,8 @@ def test_preopen_tick_does_not_latch_previous_close_but_open_tick_does(tmp_path,
     rt.scan.levels["close"] = 99.5
     eng.warmup["state"] = "done"
     rt.warm = True
+    if not hasattr(rt, 'builder'):   # warmup is skipped here; the bar builder is not under test (T-556 checks the close)
+        rt.builder = SimpleNamespace(on_tick=lambda _t: [])
 
     def tick(ts, prev_close):
         return Tick(token=11, symbol="AAA", ts_exchange=ts.astimezone(timezone.utc),
