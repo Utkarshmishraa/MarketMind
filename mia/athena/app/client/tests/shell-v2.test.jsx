@@ -16,6 +16,7 @@ import { readOnlyFor } from '../components/shell-v2/read-only.js';
 import { createStatusPoller, kiteBooleans, SHELL_POLL_MS } from '../lib/use-shell-status.js';
 import { parseYamlSubset } from '../components/dashboard-v2/schedule.js';
 import { AIAD_URL } from '../lib/aiad.js';
+import { MARKETMIND_VERSION } from '../lib/version.js';
 
 const CONFIG_DIR = path.resolve(__dirname, '../../../../config');
 const config = {
@@ -65,7 +66,7 @@ describe('shell v2 switch (?shell=v1/v2, remembered as mia.shell; v2 is the defa
     expect(html).toContain('data-shell="v2"');
     expect(html).toContain('>MarketMind<');
     expect(html).toContain('data-testid="marketmind-version"');
-    expect(html).toContain('aria-label="Version development"');
+    expect(html).toContain(`aria-label="Version ${MARKETMIND_VERSION}"`);
     expect(html).not.toContain('class="topbar"');
     // T-607 (user 9 Oct): no group labels (TRADE / MARKET) and no group wrappers
     expect(html).not.toContain('aria-label="Trade"');

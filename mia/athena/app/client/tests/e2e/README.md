@@ -81,3 +81,7 @@ bounded feed region so filters and the newest story stay in the viewport. The mo
 - `system-links-one-screen-1366x768-linux.png` — all four health groups and 21 fixture services fit within one shell viewport.
 - `development-board-one-screen-1366x768-linux.png` — stage counts and two preview tickets per column fit on screen; additional tickets remain accessible by expanding each stage.
 - `market-news-one-screen-1366x768-linux.png` — search filters, feed freshness, and the first fixture story remain visible in the shell viewport.
+
+T-630's mocked shell test verifies that a production build with the release SHA `abcdef123456` displays `abcdef12`
+instead of the old `development` fallback. This text-only correction does not change the shell geometry, so no visual
+baseline was refreshed.

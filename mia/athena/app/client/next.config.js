@@ -1,17 +1,8 @@
 // T-129 same-origin routing: the browser calls these prefixes on :3000 and Next proxies them to the
 // internal services, so no browser REST call goes to :8000/:8001 directly. Streams (SSE/WebSocket)
 // stay direct. Prefixes must match lib/backend-transport.js. Destinations are resolved at build time.
-const {execFileSync} = require('node:child_process');
 const { orchestratorRewrites } = require('./lib/orchestrator-routes.cjs');
-const CALVER = /^\d{4}\.\d{2}\.\d{2}-\d+$/;
-function marketMindVersion() {
-  if (process.env.NEXT_PUBLIC_MARKETMIND_VERSION) return process.env.NEXT_PUBLIC_MARKETMIND_VERSION;
-  try {
-    const tag = execFileSync('git', ['describe', '--exact-match', '--tags', 'HEAD'], {cwd: __dirname, encoding: 'utf8'}).trim();
-    if (CALVER.test(tag)) return tag;
-  } catch { /* an untagged checkout is a development build */ }
-  return 'development';
-}
+const {marketMindVersion} = require('./lib/version-source.cjs');
 const trimSlash = (url) => String(url).replace(/\/$/, '');
 const ATHENA_INTERNAL_URL = trimSlash(process.env.ATHENA_INTERNAL_URL || process.env.AI_BASE_URL
   || `http://127.0.0.1:${process.env.AI_PORT || '8000'}`);
