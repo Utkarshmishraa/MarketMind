@@ -19,47 +19,30 @@ in the same commit, then take the next item here.
   - Desk v2 (T-525/T-529, Claude): `mia/orchestrator/dashboard/desk-*.js|css`, `mia/orchestrator/desk_watch*.py`,
     `tests/e2e/desk-v2-ui.cjs`
 
-## Now (in this order) — updated 9 Oct 17:35 IST (about 5 hours). Market closed; Claude ships to main after each full gate.
-Done and pushed by Codex (16:10-16:33): T-556, T-559, T-562, T-569, T-571..T-583. The full release gate on main runs every
-Python suite on them (your environment has no WSL venv; say so in the row as you did).
-**Python tests DO run here** (QA sweep 9 Oct: both venvs exist and have pytest). Use exactly:
-`wsl.exe -d Ubuntu-22.04 -u root -- bash -c "cd /mnt/c/DONOTDELETE/MarketMind/mia && /opt/mia/.venv/bin/python -m pytest -q -p no:cacheprovider <path>"`
-(from a sandboxed Windows account WSL may not be reachable; then say so, but try this first). Re-run your T-556, T-559, T-569,
-T-572..T-575, T-578, T-580 tests this way and note the result in each row.
-Rules unchanged: one ticket per commit, a test that fails on the old code, `git commit -m "..." -- <paths>`, board row IN REVIEW
-+ SHA + `python scripts/board_summary.py` in the same commit, push develop only, live app read-only.
-1. **T-584** live feel on the Next.js pages, one page per commit: Market insight v2, then Personal trades v2. Spec:
-   `docs/reviews/2026-10/postsession-2026-10-09/C-ui-dynamism.md` items A-C (tick flash once per change, max 1/s per cell,
-   day-direction colour stable; age counters, 'closed · 15:30' after the close; skeletons at final size). ~2 h
-2. **T-593** (note: Claude changed `components/DevelopmentBoard.module.css` for T-600 at ebe6974; pull and re-read it first, keep the new `@media(min-width:1200px)` block) font floor: Portfolio (one 11 px leaf) and the Development page (183 leaves at 11.67 px) up to the 12 px floor;
-   re-run the T-511 harness and record. ~45 min
-3. **T-594** retire the second Insight copy (mia-insight-reference.service :4174 + mia-insight-compare.timer) in the deploy
-   units / install-suite / readiness lists / docs; grep for any :4174 consumer first. ~1 h
-4. **T-584 part 3:** Dashboard v2 live feel ONLY after `git log -1 -- mia/athena/app/client/components/dashboard-v2` shows T-552
-   landed (76b92ef) and nobody else is editing it (check `git status`). ~1 h
-Then the BIG tickets (user 9 Oct 17:45: keep going until the deadline; about 10 more hours):
-5. **T-595** one screen per page for Market insight v2, Portfolio, Personal trades v2 (one page per commit). Pattern to copy:
-   Dashboard v2 (commit 76b92ef: full-height CSS grid under the shell header, panels stretch and scroll inside, visuals not
-   prose) and its test `tests/e2e/t552-dashboard-single-screen.spec.ts` (all backend calls mocked, clock fixed). Per-page grid
-   sketches and the text-to-visual list: `C-ui-dynamism.md`. Never invent data; keep honest UNAVAILABLE / DEMO labels; fonts
-   >= the T-509 sizes. ~4-5 h
-6. **T-516** AIAD grounding check (`aiad/` only): numbers with letters attached (24500CE, Rs900, 3R, 10k, 37pts) must be
-   checked, the month rule must not hide '72 may', small integers for cheap options, more date forms. One test per case from
-   the re-review E-02..E-05 (`docs/reviews/2026-10/rereview-2026-10-09/`). It changes which AI answers pass: list in the row
-   which of the stored recent answers flip. ~2 h
-7. **T-517** security: root-run timers (watchdog, preopen-check, session-bundle, disk-guard) must not execute scripts the
-   service user `mia` can rewrite: root-owned copies (or chown root:root, not group-writable) of every script a root unit runs,
-   `/usr/local/bin/marketmind` root-owned, ProtectSystem/ReadWritePaths on those units; in the deploy installer
-   (scripts/install-suite.sh and the unit files) + an ops test that inspects the unit files and installer. Do NOT run anything on
-   the live machine; Claude deploys. ~2 h
-8. **T-553** T-539 follow-ups: desk review card net incl. the carried order's charges (`mia/orchestrator/dashboard/desk-review.js`,
-   node test) and /risk-day passing the Tracker's reason instead of '(no fills)' (`mia/orchestrator/risk_budget_router.py` only;
-   re-read before editing). ~1 h
-9. **T-504 part 1** release tooling: CalVer version (e.g. 2026.10.09-1) tagged by scripts/promote-main.sh, version shown in the
-   app header (Next.js shell + desk strip), a release note per version generated from the commit log since the previous tag.
-   ~2 h
-NOT yours: `mia/orchestrator/*` (T-564/T-566/T-591 agents), desk files, `mia/trade_tracker/*`, `mia/signal_engine/*`
-(beyond T-556), `market_observability/sqlite_pool.py`, held T-370 files.
+## Now (in this order) — updated 9 Oct 19:20 IST. Market closed; Claude ships to main after each full gate.
+Done and reviewed tonight: T-556 T-559 T-562 T-569 T-571..T-584 T-593 T-594 T-595 T-516 T-517 T-504p1 (Claude fixed some gate
+breaks in your tests/CSS: read commits 8e85049, 95f3aad, 9c7075a, c6cbae8 to see why).
+**Before every push, run BOTH (elevated WSL works, as you found):**
+- client: `wsl.exe -d Ubuntu-22.04 -u root -- bash -c "W=/tmp/cx; rm -rf $W; mkdir -p $W; cd /mnt/c/DONOTDELETE/MarketMind && git archive HEAD | tar -x -C $W; NM=/opt/marketmind/mia/athena/app/client/node_modules; C=$W/mia/athena/app/client; mkdir -p $C/node_modules; for e in $NM/* $NM/.bin; do [ -e $C/node_modules/\$(basename $e) ] || ln -sn $e $C/node_modules/\$(basename $e); done; cd $C && ./node_modules/.bin/vitest run && ./node_modules/.bin/next build"`
+  (never `ln -s` into an existing node_modules: it writes inside the live install)
+- python: the pytest command above for every suite you touched, plus `python -m pytest -q tests/ops` when you touch deploy/scripts.
+Rules unchanged (one ticket per commit, test fails on the old code, commit by path, board row + board_summary, develop only).
+1. **T-553** you ARE allowed these two files: `mia/orchestrator/dashboard/desk-review.js` (+ node test) and
+   `mia/orchestrator/risk_budget_router.py` (+ pytest). Spec in the row. ~1 h
+2. **T-598** stock-option E-4 rule (T-597 landed: use `mia/market_schedule.py trading_sessions_to_expiry`): no new stock-option
+   ideas at < 5 trading sessions to expiry; align `exit_days_before_expiry` (ideas.yaml) with E-4; a carry notice; cite NSE
+   Clearing circular 109/2018 (try the NSE archive URL; else say so) in a code comment + the row. Files: `mia/orchestrator/ideas/staged.py`
+   (stock contract chooser only), `ideas.yaml`, `settings_registry.yaml`, tests. ~2 h
+3. **T-449** docs: RULES-VERIFICATION.md R-14 no longer OUTDATED (verify + cite), remove 'source R-8' in
+   `docs/designs/T-400-risk-and-sizing-tickets.md:206` per the row. ~30 min
+4. **T-459** write the missing test `mia/tests/test_t426_no_dead_demo.js` the row names (or correct the row to the real test) so
+   the acceptance can be checked. ~30 min
+5. **T-441** batch state hardening: `recovery_sessions: 20` + a log per job per session as the acceptance says (files per the row;
+   batch scheduler, not ideas/*). ~2 h
+6. **T-447** AIAD timers (`aiad/` deploy units only) per the row. ~1 h
+7. **T-367** security part: local API token for mutating Orchestrator/Athena routes per the row (design note first in the row,
+   then code; Claude reviews before deploy). ~3 h
+NOT yours: desk layout files (T-603 agent), `mia/orchestrator/ideas/router.py|service.py`, `replay_lab/*` (T-557), held T-370 files.
 
 ## Next (after "RELEASE DONE", small tickets, in this order)
 1. **T-473 leftover** — the ACTIONABLE docstring in `mia/orchestrator/aiad_validation.py` (docs-only change in that file).
