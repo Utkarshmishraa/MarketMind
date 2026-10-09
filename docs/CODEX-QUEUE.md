@@ -27,11 +27,13 @@ in the same commit, then take the next item here.
    has held edits today).
 5. **T-416 / T-468** — tokens v1.1 colours for Dashboard v2, Market insight v2 and the remaining v2 modules (colours
    only; fonts were raised in T-509, do not change sizes).
-6. **T-462** — news labels (keyword rule, publisher + "via feed", feed counts) in `mia/athena/app/client/app/news/page.jsx`.
+6. **T-522** — home page hydration warning (React #418/#425 on /): render the clock/time text after mount; test with a headless load (see the board row).
+7. **T-462** — news labels (keyword rule, publisher + "via feed", feed counts) in `mia/athena/app/client/app/news/page.jsx`.
 
 ## After 15:45 only (read-only evidence)
 - **T-429 / T-430 / T-485** — the daily read-only evidence checks listed in their rows.
 
 ## RELEASE DONE
+- **a68a0bb deployed 09:52 IST 9 Oct** (hotfix: T-512 R from average entry, T-513 one risk-at-stop, T-515 desk AI refusal, D-35 ban list fails closed, T-519). Develop commits stay open; the lead ships.
 - **12348f9 deployed 09:08 IST 9 Oct** (hotfix lane, full gate passed, all post-deploy checks passed). Codex may now
   commit its own tickets to develop (no main / no deploy during 08:15-15:45; the lead ships the evening release).
