@@ -331,6 +331,32 @@ const server = http.createServer((req, res) => {
       await fetchFixture('/__fixture/watchrows?n=0');
       console.log('[ok] T-520 three-region layout');
     }
+    {   // T-527 (user 9 Oct 11:25): the case file keeps its scroll position across polls and forced re-renders (1366x768)
+      const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+      const page = await ctx.newPage();
+      page.on('pageerror', e => errors.push(`case scroll: ${e}`));
+      await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+      await page.waitForSelector('#desk-v2 .dv-row');
+      await page.locator('.dv-row[data-key="q:25100"]').click();
+      await page.waitForSelector('.dv-case .dv-step');
+      const scroller = await page.evaluate(() => { const b = document.querySelector('.dv-case .dv-casebody'); return b && b.scrollHeight > b.clientHeight + 20 ? '.dv-case .dv-casebody' : '.dv-case'; });
+      const before = await page.evaluate(s => { const b = document.querySelector(s); b.scrollTop = b.scrollHeight; return b.scrollTop; }, scroller);
+      assert.ok(before > 50, `T-527: the case file scrolls (${scroller} scrollTop ${before})`);
+      for (let i = 0; i < 3; i += 1) {
+        await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); });
+        await sleep(250);
+        await page.evaluate(() => window.MIA_DESK_V2.render(true));   // a forced rebuild of the case file, as a poll that changed its inputs
+        await sleep(100);
+      }
+      const after = await page.evaluate(s => { const b = document.querySelector(s); const steps = [...document.querySelectorAll('.dv-case .dv-flow > *')]; const last = steps.at(-1).getBoundingClientRect(), box = b.getBoundingClientRect();
+        return {top: b.scrollTop, lastInView: last.bottom > box.top && last.top < Math.min(box.bottom, innerHeight)}; }, scroller);
+      assert.ok(Math.abs(after.top - before) <= 2, `T-527: case file scrollTop kept across polls (${before} -> ${after.top})`);
+      assert.ok(after.lastInView, 'T-527: the last step stays in view');
+      await page.locator('.dv-row[data-key="q:25150"]').click();
+      assert.ok(await page.evaluate(s => document.querySelector(s).scrollTop, scroller) <= 2, 'T-527: another row opens at the top');
+      await ctx.close();
+      console.log('[ok] T-527 case file scroll kept');
+    }
     for (const vp of [{width: 1366, height: 768}, {width: 1920, height: 1080}, {width: 390, height: 844}]) {
       const tag = `${vp.width}x${vp.height}`, phone = vp.width <= 700;
       acks = new Map(); posts.length = 0;

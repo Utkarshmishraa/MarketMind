@@ -839,7 +839,31 @@
     const side = el('div', 'dv-side');
     side.append(eventsCard(row), contextCard(row));
     body.append(flow, side);
+    const kept = keepCaseView(row.key);
     caseCol.replaceChildren(...[head, decisionBar(flow), body].filter(Boolean));
+    kept();
+  }
+  // T-527 (user 9 Oct 11:25, live: "on scrolling in Why am I seeing this the screen pulls back to the top"): a case-file
+  // rebuild (a poll that changed its inputs, or a forced render) replaced every node, so each scroll container restarted at
+  // 0. For the SAME row the scroll offsets of every scrolled container (the case column, its body, its steps, the side
+  // column, inner lists), the page scroll and the focused control are put back after the rebuild. A different row starts
+  // at the top. Open "Details" already survive the rebuild (openDetails).
+  let caseViewKey = null;
+  function keepCaseView(key) {
+    const same = caseViewKey === key;
+    caseViewKey = key;
+    if (!same) return () => {};
+    const sigOf = n => { const c = typeof n.className === 'string' ? n.className : ''; const all = caseCol.querySelectorAll(c ? `${n.tagName}.${c.trim().split(/\s+/).map(x => CSS.escape(x)).join('.')}` : n.tagName); return [n.tagName, c, [...all].indexOf(n)]; };
+    const find = ([tag, c, i]) => { const all = caseCol.querySelectorAll(c ? `${tag}.${c.trim().split(/\s+/).map(x => CSS.escape(x)).join('.')}` : tag); return all[i] || null; };
+    const scrolled = [[null, caseCol.scrollTop, caseCol.scrollLeft], ...[...caseCol.querySelectorAll('*')].filter(n => n.scrollTop > 0 || n.scrollLeft > 0).map(n => [sigOf(n), n.scrollTop, n.scrollLeft])];
+    const act = document.activeElement && caseCol.contains(document.activeElement) && document.activeElement !== caseCol ? document.activeElement : null;
+    const focus = act ? {sig: sigOf(act), text: act.textContent} : null;
+    const page = [window.scrollX, window.scrollY];
+    return () => {
+      for (const [sig, top, left] of scrolled) { const n = sig ? find(sig) : caseCol; if (n) { n.scrollTop = top; n.scrollLeft = left; } }
+      if (focus) { const n = find(focus.sig); if (n && n.textContent === focus.text && typeof n.focus === 'function') n.focus({preventScroll: true}); }
+      if (window.scrollX !== page[0] || window.scrollY !== page[1]) window.scrollTo(page[0], page[1]);
+    };
   }
   // T-520 (user 9 Oct, live: "not getting any button to approve"): step 5's Approve / Reject sat below steps 1-4, off screen
   // at 1673x908. A pinned bar under the case header mirrors them. Each bar button CLICKS the step-5 button itself, so the
