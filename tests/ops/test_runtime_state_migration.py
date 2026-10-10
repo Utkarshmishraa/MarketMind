@@ -104,3 +104,27 @@ def test_athena_uses_configured_external_kite_file_for_load_and_writes():
     configured_path = r'os\.environ\.get\(\s*["\']ATHENA_KITE_ENV_FILE["\']'
     assert re.search(configured_path, factory)
     assert re.search(configured_path, auth)
+
+
+def test_migrated_athena_path_environment_keeps_all_persistent_stores_external(tmp_path, monkeypatch):
+    paths = _fixture_paths(tmp_path)
+    destinations = paths.destinations()
+    env_text = runtime_state._runtime_env(destinations).decode()
+    values = dict(line.split("=", 1) for line in env_text.splitlines())
+    for key, value in values.items():
+        monkeypatch.setenv(key, value)
+
+    import importlib.util
+
+    platform_path = ROOT / "mia" / "athena" / "app" / "ai" / "src" / "services" / "platform_service.py"
+    spec = importlib.util.spec_from_file_location("platform_service_t286", platform_path)
+    platform = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(platform)
+
+    resolved = (
+        platform.get_data_dir(), platform.get_db_path(), platform.get_chroma_dir(),
+        platform.get_uploads_dir(), platform.get_models_dir(), platform.get_logs_dir(),
+        platform.get_tickers_dir(), platform.get_zerodha_dir(),
+    )
+    assert all(path == destinations["athena_data"] or destinations["athena_data"] in path.parents
+               for path in resolved)
