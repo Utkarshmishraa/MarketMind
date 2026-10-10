@@ -43,7 +43,9 @@ async function mockBackends(page: Page) {
 test('T-646 Personal trades v1 consumes the Tracker contract, including square-off charges', async ({page}) => {
   await mockBackends(page);
   await page.goto('/personal-trades?pt=v1');
-  const row = page.getByRole('row').filter({hasText: 'NIFTY OCT 25000 CE'});
+  await page.getByText('Closed today (1)', {exact: true}).click();
+  const table = page.getByRole('table', {name: /Closed personal trades/});
+  const row = table.getByRole('row').filter({hasText: 'NIFTY OCT 25000 CE'}).first();
   await expect(row).toBeVisible({timeout: 30_000});
   await expect(row.locator('[data-contract-field="gross_since_entry"]')).toContainText('₹1,500.00');
   await expect(row.locator('[data-contract-field="charges_since_entry"]')).toContainText('₹220.00');
