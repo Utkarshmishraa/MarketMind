@@ -332,20 +332,22 @@ def test_provider_quote_reads_are_cached_and_coalesced(tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------------------------------------------ M-006 gateway
-def _router_harness(tmp_path, **kw):
+def _router_harness(tmp_path, monkeypatch, **kw):
     import yaml
     from orchestrator.ideas import risk_gate
     from orchestrator.tests.test_signal_router import Harness
     cfg = tmp_path / "signal_engine.yaml"
     cfg.write_text(yaml.safe_dump({"gateway": {"mode": "submit", "max_ideas_per_session": 3, "max_signal_age_min": 5},
                                    "rules": {"window": {"start": "09:30", "end": "14:30"}}}), encoding="utf-8")
-    risk_gate.load_config = lambda path=None: ({}, None)
+    # T-655: through monkeypatch, so it is undone at teardown. A bare assignment here leaked the empty risk config into
+    # every later test in the process (test_t566_inbox_diet saw no risk checks and no quote reads).
+    monkeypatch.setattr(risk_gate, "load_config", lambda path=None: ({}, None))
     return Harness(tmp_path, cfg, **kw)
 
 
-def test_crash_between_marker_and_idea_leaves_a_retryable_signal(tmp_path):
+def test_crash_between_marker_and_idea_leaves_a_retryable_signal(tmp_path, monkeypatch):
     from orchestrator.tests.test_signal_router import payload
-    h = _router_harness(tmp_path)
+    h = _router_harness(tmp_path, monkeypatch)
     real = h.live.save_ideas
 
     def boom(*a, **k):
@@ -362,13 +364,13 @@ def test_crash_between_marker_and_idea_leaves_a_retryable_signal(tmp_path):
     assert h.call("GET", "/api/orchestrator/signals").json()["counts"]["accepted"] == 1
 
 
-def test_transient_lookup_failure_is_not_a_permanent_block(tmp_path):
+def test_transient_lookup_failure_is_not_a_permanent_block(tmp_path, monkeypatch):
     from orchestrator.tests.test_signal_router import Harness, payload
-    h = _router_harness(tmp_path, premium=None)
+    h = _router_harness(tmp_path, monkeypatch, premium=None)
     first = h.post(payload(signal_id="aaaaaaaaaaaaaaaa")).json()
     assert first["status"] == "blocked" and first["reason"].startswith("NO_PREMIUM")
     (tmp_path / "again").mkdir()
-    h2 = _router_harness(tmp_path / "again")                  # same signal id with the premium available
+    h2 = _router_harness(tmp_path / "again", monkeypatch)                  # same signal id with the premium available
     assert h2.post(payload(signal_id="aaaaaaaaaaaaaaaa")).json()["status"] == "accepted"
 
 

@@ -68,3 +68,31 @@ def fresh_early_exit_bars_source():
     early_exit.set_bars_source(None)
     yield
     early_exit.set_bars_source(None)
+
+
+
+_RISK_GATE_LOAD_CONFIG = []
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_setup(item):
+    if not _RISK_GATE_LOAD_CONFIG:
+        from orchestrator.ideas import risk_gate
+        _RISK_GATE_LOAD_CONFIG.append(risk_gate.load_config)
+    yield
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_teardown(item, nextitem):
+    """T-655: test_t374_reliability once replaced risk_gate.load_config with a bare assignment, so every later test in the
+    process ran with an empty risk config (no checks, no quote reads) and test_t566_inbox_diet failed only when the
+    files shared one process. This runs after every fixture finalizer (monkeypatch undo included): a test that leaves
+    load_config replaced gets a teardown error here, at the source, and the next test starts from the real one."""
+    yield
+    from orchestrator.ideas import risk_gate
+    current = risk_gate.load_config                 # a reload (test_t400) gives a new but genuine function: not a leak
+    genuine = (getattr(current, "__module__", None) == risk_gate.__name__
+               and getattr(current, "__qualname__", None) == "load_config")
+    if _RISK_GATE_LOAD_CONFIG and not genuine:
+        risk_gate.load_config = _RISK_GATE_LOAD_CONFIG[0]
+        raise AssertionError(f"{item.nodeid} replaced risk_gate.load_config without restoring it; use monkeypatch.setattr")
