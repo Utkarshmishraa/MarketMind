@@ -1,5 +1,11 @@
 # Agent guide (Claude, Codex, subagents, local models)
 
+Current development workflow: `docs/COLLABORATION.md`. Claude Code and Codex are
+equal contributors using isolated worktrees and the durable task store. No third
+development AI participates. The owner alone provides mandatory review and
+production authority. The role restrictions below are historical where they
+conflict with this owner's two-agent mandate; product invariants remain binding.
+
 ## Roles
 | Agent | Owns | Never |
 |---|---|---|
