@@ -629,6 +629,12 @@ export function HoldingsTable({ rows: sorted, showRupees = false, sortBy, sortDi
 const holdingValue = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null;
 const holdingNumber = value => holdingValue(value) == null ? '—' : fmt(holdingValue(value), 0);
 const holdingRupees = value => holdingValue(value) == null ? '—' : `₹${fmt(holdingValue(value))}`;
+const holdingQuantity = row => {
+  const settled = holdingValue(row.settledQuantity);
+  const t1 = holdingValue(row.t1Quantity);
+  // The API's quantity is already settled + T1; use its parts when present, otherwise keep the API total.
+  return settled !== null ? settled + (t1 ?? 0) : holdingValue(row.quantity);
+};
 
 /** Kite's read-only holding snapshot; kept separate from the user's locally imported holdings list. */
 export function KiteHoldingsTable({rows = [], showRupees = false}) {
@@ -650,7 +656,11 @@ export function KiteHoldingsTable({rows = [], showRupees = false}) {
           </tr></thead>
           <tbody>{rows.map((row, i) => <tr key={`${row.symbol || row.tradingsymbol || 'holding'}-${i}`}>
             <td style={{ textAlign: 'left', padding: 9 }}>{row.symbol || row.tradingsymbol || 'UNKNOWN'}</td>
-            <td style={{ textAlign: 'right', padding: 9 }}>{holdingNumber(row.quantity)}</td>
+            <td style={{ textAlign: 'right', padding: 9 }}>
+              {holdingNumber(holdingQuantity(row))}
+              {holdingValue(row.t1Quantity) > 0 && <small style={{ display: 'block', color: 'var(--muted)' }}>T1 {holdingNumber(row.t1Quantity)}</small>}
+              {holdingValue(row.pledgedQuantity) > 0 && <small style={{ display: 'block', color: 'var(--muted)' }}>pledged {holdingNumber(row.pledgedQuantity)}</small>}
+            </td>
             {showRupees && <td style={{ textAlign: 'right', padding: 9 }}>{holdingRupees(row.avgPrice)}</td>}
             {showRupees && <td style={{ textAlign: 'right', padding: 9 }}>{holdingRupees(row.ltp)}</td>}
             {showRupees && <td style={{ textAlign: 'right', padding: 9 }}>{holdingValue(row.pnl) == null ? '—' : `${Number(row.pnl) >= 0 ? '+' : ''}${holdingRupees(row.pnl)}`}</td>}
@@ -665,7 +675,7 @@ export function KiteHoldingsTable({rows = [], showRupees = false}) {
 const ALLOCATION_COLORS = ['#4da3ff', '#8a74c9', '#39b980', '#f2b544', '#f0883e', '#57c7c2'];
 export function KiteHoldingsVisual({rows = [], broker = null, showRupees = false, className = ''}) {
   const valued = rows.map(row => {
-    const qty = holdingValue(row.quantity), ltp = holdingValue(row.ltp);
+    const qty = holdingQuantity(row), ltp = holdingValue(row.ltp);
     return {...row, marketValue: qty !== null && ltp !== null && qty > 0 && ltp > 0 ? qty * ltp : null};
   });
   const allocation = valued.filter(row => row.marketValue !== null);
@@ -685,12 +695,19 @@ export function KiteHoldingsVisual({rows = [], broker = null, showRupees = false
       {valued.length ? <>
         <div className={styles.kiteCards} data-testid="kite-holding-tiles">
           {valued.map((row, i) => {
-            const pnl = holdingValue(row.pnl), qty = holdingValue(row.quantity);
+            const pnl = holdingValue(row.pnl), qty = holdingQuantity(row);
             const pnlPct = pnl !== null && qty && holdingValue(row.avgPrice) ? pnl / (qty * holdingValue(row.avgPrice)) * 100 : null;
             const day = holdingValue(row.dayChangePct);
             return <article className={styles.kiteTile} data-testid="kite-holding-tile" key={`${row.symbol || row.tradingsymbol || 'holding'}-${i}`}>
               <b>{row.symbol || row.tradingsymbol || 'UNKNOWN'}</b>
-              <strong>{showRupees && row.marketValue !== null ? holdingRupees(row.marketValue) : `${holdingNumber(row.quantity)} shares`}</strong>
+              {showRupees && row.marketValue !== null ? <>
+                <strong>{holdingRupees(row.marketValue)}</strong>
+                <span>{holdingNumber(qty)} shares</span>
+              </> : <strong>{holdingNumber(qty)} shares</strong>}
+              {(holdingValue(row.t1Quantity) > 0 || holdingValue(row.pledgedQuantity) > 0) && <span className={styles.kiteQuantityTags}>
+                {holdingValue(row.t1Quantity) > 0 && <small>T1 {holdingNumber(row.t1Quantity)}</small>}
+                {holdingValue(row.pledgedQuantity) > 0 && <small>pledged {holdingNumber(row.pledgedQuantity)}</small>}
+              </span>}
               <span data-dir={day === null ? undefined : day >= 0 ? 'up' : 'down'}>Day {day === null ? '—' : `${day >= 0 ? '+' : ''}${fmt(day)}%`}</span>
               <span className={styles.pnlTrack} aria-label={pnlPct === null ? 'P&L unavailable' : `P&L ${pnlPct >= 0 ? 'up' : 'down'} ${Math.abs(pnlPct).toFixed(2)} percent`}>
                 {pnlPct !== null && <i data-dir={pnlPct >= 0 ? 'up' : 'down'} style={{width: `${largestPnl ? Math.max(2, Math.abs(pnl) / largestPnl * 100) : 2}%`}} />}
@@ -707,6 +724,7 @@ export function KiteHoldingsVisual({rows = [], broker = null, showRupees = false
             {rows.length > allocation.length && <small>{rows.length - allocation.length} holding(s) excluded: value unavailable</small>}
           </div>
         </div>
+        <p className={styles.kitePositionsNote}>Bought today (CNC) and F&amp;O positions: <a href="/personal-trades">Personal trades (T-391)</a>.</p>
       </> : <p className={styles.kiteUnavailable}>Kite holdings are unavailable or empty. No substitute values are shown.</p>}
     </aside>
   );

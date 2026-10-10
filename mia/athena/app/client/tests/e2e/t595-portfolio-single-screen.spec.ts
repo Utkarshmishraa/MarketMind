@@ -22,7 +22,7 @@ async function mockPortfolio(page: Page) {
   await page.route('**/zerodha/holdings?*', route => {
     calls.holdings++;
     return route.fulfill(json([
-      {symbol: 'RELIANCE', quantity: 2, avgPrice: 100, ltp: 125, pnl: 50, dayChangePct: 1.25},
+      {symbol: 'RELIANCE', quantity: 3, settledQuantity: 2, t1Quantity: 1, pledgedQuantity: 1, avgPrice: 100, ltp: 125, pnl: 50, dayChangePct: 1.25},
       {symbol: 'INFY', quantity: 1, avgPrice: 200, ltp: 180, pnl: -20, dayChangePct: -0.5},
     ]));
   });
@@ -80,6 +80,10 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await page.goto('/portfolio');
     await expect(page.getByTestId('kite-holding-tiles')).toBeVisible({timeout: 30_000});
     await expect(page.getByRole('img', {name: /Allocation of 2 Kite holdings/})).toBeVisible();
+    await expect(page.getByTestId('kite-holding-tile').filter({hasText: 'RELIANCE'})).toContainText('3 shares');
+    await expect(page.getByTestId('kite-holding-tile').filter({hasText: 'RELIANCE'})).toContainText('T1 1');
+    await expect(page.getByTestId('kite-holding-tile').filter({hasText: 'RELIANCE'})).toContainText('pledged 1');
+    await expect(page.getByRole('link', {name: 'Personal trades (T-391)'})).toBeVisible();
     expect(calls.status, 'Kite status uses the fixture route').toBeGreaterThan(0);
     expect(calls.holdings, 'holdings use the fixture route after backend transport').toBeGreaterThan(0);
   });

@@ -4,7 +4,7 @@ import {KiteHoldingsVisual} from '../components/portfolio/PortfolioPage.jsx';
 
 describe('T-595 Portfolio Kite visuals', () => {
   const rows = [
-    {symbol: 'RELIANCE', quantity: 2, avgPrice: 100, ltp: 125, pnl: 50, dayChangePct: 1.25},
+    {symbol: 'RELIANCE', quantity: 3, settledQuantity: 2, t1Quantity: 1, pledgedQuantity: 1, avgPrice: 100, ltp: 125, pnl: 50, dayChangePct: 1.25},
     {symbol: 'INFY', quantity: 1, avgPrice: 200, ltp: 180, pnl: -20, dayChangePct: -0.5},
     {symbol: 'UNKNOWN', quantity: 3, avgPrice: null, ltp: null, pnl: null, dayChangePct: null},
   ];
@@ -17,10 +17,19 @@ describe('T-595 Portfolio Kite visuals', () => {
     expect(html).toContain('data-dir="up"');
     expect(html).toContain('data-dir="down"');
   });
+  it('shows total shares, separate T1 and pledged quantities, and the Personal trades owner for new buys', () => {
+    const html = renderToStaticMarkup(<KiteHoldingsVisual rows={rows} showRupees={false} />);
+    expect(html).toContain('3 shares');
+    expect(html).toContain('T1 1');
+    expect(html).toContain('pledged 1');
+    expect(html).toContain('Bought today (CNC) and F&amp;O positions:');
+    expect(html).toContain('Personal trades (T-391)');
+    expect(html).not.toContain('₹');
+  });
   it('keeps rupee values hidden on the LAN while preserving sourced quantities and percentages', () => {
     const html = renderToStaticMarkup(<KiteHoldingsVisual rows={rows} showRupees={false} />);
     expect(html).not.toContain('₹');
-    expect(html).toContain('2 shares');
+    expect(html).toContain('3 shares');
     expect(html).toContain('Day +1.25%');
   });
   it('labels missing market values instead of treating them as zero allocation', () => {
