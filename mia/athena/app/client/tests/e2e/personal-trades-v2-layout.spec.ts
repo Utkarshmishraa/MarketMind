@@ -57,7 +57,8 @@ const POSITIONS = {
 };
 const TRADES = {items: [closed(0, today), ...Array.from({length: 9}, (_, i) => closed(i + 1, daysAgo(i + 1)))], totals: null};
 
-async function mockBackends(page: Page, positions = POSITIONS, trades: typeof TRADES | (() => typeof TRADES) = TRADES) {
+async function mockBackends(page: Page, positions = POSITIONS, trades: typeof TRADES | (() => typeof TRADES) = TRADES,
+  prices = {items: [], quote: {state: 'LIVE', label: 'live (simulated)'}}) {
   const json = (body: unknown) => ({contentType: 'application/json', body: JSON.stringify(body)});
   // refuse everything not mocked below (registered first, so the specific routes win)
   await page.route('**/*', async route => {
@@ -68,7 +69,7 @@ async function mockBackends(page: Page, positions = POSITIONS, trades: typeof TR
   });
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json(positions)));
   await page.route('**/mia-backend/tracker/api/tracker/personal/trades*', route => route.fulfill(json(typeof trades === 'function' ? trades() : trades)));
-  await page.route('**/mia-backend/tracker/api/tracker/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'LIVE', label: 'live (simulated)'}})));
+  await page.route('**/mia-backend/tracker/api/tracker/personal/prices*', route => route.fulfill(json(prices)));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, one_r: 6000, daily_limit_r: 3, daily_budget: 18000, realised_net: 2930.5, open_risk: 1357.2, used: null, used_pct: null, legs: []})));
 }
 
@@ -249,6 +250,29 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
       fs.mkdirSync(process.env.PT_V2_SHOTS, {recursive: true});
       fs.writeFileSync(`${process.env.PT_V2_SHOTS}/personal-trades-v2-fixture-${width}.png`, shot);
     }
+  });
+}
+
+for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
+  test(`T-529 trade-row price freshness wraps without clipping at ${width}x${height} @visual`, async ({page}) => {
+    // A future fixture timestamp clamps the age at zero regardless of the Next server's wall clock.
+    const livePosition = {...OPEN_LEVELS, price_source: 'KITE_WS_TICK', price_at: '2099-01-01T00:00:00.000Z'};
+    const positions = {...POSITIONS, items: [livePosition, OPEN_NO_LEVELS]};
+    const prices = {items: [{id: 'O1', ltp: 152.6, source: 'KITE_WS_TICK', price_at: now.toISOString()}],
+      quote: {state: 'LIVE', label: 'live (simulated)', stream: {connected: true}}};
+    await page.setViewportSize({width, height});
+    await mockBackends(page, positions, TRADES, prices);
+    await page.goto('/personal-trades?pt=v2');
+    const freshness = page.locator('[data-testid="trade-row"]').first().locator('[class*="rSub"]');
+    await expect(freshness).toContainText('last exchange update');
+    await expect(freshness).toContainText('stream live');
+    const geometry = await freshness.evaluate(el => ({
+      clientWidth: el.clientWidth, scrollWidth: el.scrollWidth,
+      whiteSpace: getComputedStyle(el).whiteSpace,
+    }));
+    expect(geometry.scrollWidth, 'the complete price/freshness line stays visible').toBeLessThanOrEqual(geometry.clientWidth + 1);
+    expect(geometry.whiteSpace, 'metadata wraps instead of ellipsizing').not.toBe('nowrap');
+    await expect(freshness).toHaveScreenshot(`t529-open-row-${width}.png`);
   });
 }
 

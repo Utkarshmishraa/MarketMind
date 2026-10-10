@@ -96,3 +96,11 @@ tolerance; each image below records the visible change that justified the refres
 - `portfolio-1673x908-linux.png` — the same contract disclosure and total-share allocation appear at the wider width, with the holdings and import panels remaining in their two-column layout.
 - `personal-trades-v2-1366x768-linux.png` — the KPI bases now name Tracker `pnl_today` / `charges_today`; the selected open leg's P&L is contract-backed (+₹88.00), and closed net remains +₹29,305.00.
 - `personal-trades-v2-1673x908-linux.png` — the same Tracker bases and contract-backed open P&L are visible in the taller layout; the closed list and trade file remain within the shell viewport.
+
+T-529 adds two fixture-only row snapshots after the live-data audit found that a long but valid Kite-stream freshness label
+was clipped by the single-line trade metadata rule. The row now wraps that status instead of hiding its end.
+
+- `t529-open-row-1366-linux.png` — the full “last exchange update … · stream live” detail wraps beneath the option premium at laptop width.
+- `t529-open-row-1920-linux.png` — the same complete freshness detail remains visible at wide-screen width.
+- `t607-personal-trades-fit.spec.ts/personal-trades-v2-1366x768-linux.png` — the selected option row grows to show the complete wrapped stream-freshness line; this replaces its clipped one-line state.
+- `t607-personal-trades-fit.spec.ts/personal-trades-v2-1673x908-linux.png` — the same row detail remains complete at the wider laptop viewport.
