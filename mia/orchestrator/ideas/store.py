@@ -86,6 +86,26 @@ CREATE TABLE IF NOT EXISTS contract_checks (
   tradingsymbol TEXT NOT NULL, instrument_token INTEGER NOT NULL, session TEXT NOT NULL, reason TEXT NOT NULL,
   checked_at TEXT NOT NULL, PRIMARY KEY (tradingsymbol, instrument_token, session));
 """
+# T-498 (audit K7): idea history is append-only in the database itself, not only by convention (as decision_evidence).
+# A stored event's facts never change and a LIVE event is never deleted (replay rows stay clearable, clear_replay);
+# INSERT OR REPLACE of a stored event is refused too (REPLACE deletes without firing delete triggers). The two
+# annotation columns may be set once, from NULL (T-229 void_reason, T-365 provenance), and never rewritten.
+IMMUTABLE_EVENT_COLUMNS = ("event_id", "idea_id", "mode", "type", "at", "price", "detail_json", "message", "bar_time",
+                           "detected_at", "code_commit", "config_id", "data_source")
+APPEND_ONLY_MESSAGE = "idea history is append-only (T-498)"
+_APPEND_ONLY_SCHEMA = f"""
+CREATE TRIGGER IF NOT EXISTS idea_events_no_update BEFORE UPDATE OF {", ".join(IMMUTABLE_EVENT_COLUMNS)} ON idea_events
+  BEGIN SELECT RAISE(ABORT, '{APPEND_ONLY_MESSAGE}'); END;
+CREATE TRIGGER IF NOT EXISTS idea_events_annotate_once BEFORE UPDATE OF void_reason, provenance ON idea_events
+  WHEN (OLD.void_reason IS NOT NULL AND NEW.void_reason IS NOT OLD.void_reason)
+    OR (OLD.provenance IS NOT NULL AND NEW.provenance IS NOT OLD.provenance)
+  BEGIN SELECT RAISE(ABORT, '{APPEND_ONLY_MESSAGE}'); END;
+CREATE TRIGGER IF NOT EXISTS idea_events_no_delete BEFORE DELETE ON idea_events WHEN OLD.mode = 'LIVE'
+  BEGIN SELECT RAISE(ABORT, '{APPEND_ONLY_MESSAGE}'); END;
+CREATE TRIGGER IF NOT EXISTS idea_events_no_replace BEFORE INSERT ON idea_events
+  WHEN EXISTS (SELECT 1 FROM idea_events WHERE event_id = NEW.event_id)
+  BEGIN SELECT RAISE(ABORT, '{APPEND_ONLY_MESSAGE}'); END;
+"""
 # Event-detail keys dropped from non-first events in the compact list view (the full record stays one call away).
 _COMPACT_DROP = {"backtest_gate", "backtest_hold", "evidence", "reasons"}
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
@@ -213,6 +233,7 @@ class IdeaStore:
             for name in PROVENANCE_COLUMNS:   # T-365: which code / config / data produced it; quarantine flag
                 if name not in columns:
                     conn.execute(f"ALTER TABLE idea_events ADD COLUMN {name} TEXT")
+            conn.executescript(_APPEND_ONLY_SCHEMA)   # T-498: after the additive columns above exist
             conn.executescript(_EVIDENCE_SCHEMA)
             have = {row["name"] for row in conn.execute("PRAGMA table_info(idea_outcomes)")}
             for name, kind in OUTCOME_EXIT_COLUMNS:   # T-558: actual exit + labelled T1-exit counterfactual

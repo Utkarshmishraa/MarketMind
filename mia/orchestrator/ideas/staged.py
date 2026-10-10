@@ -402,6 +402,47 @@ def find_approaching(prev: DailyContext, bars: list[Bar], side: str, rule: dict,
     return None
 
 
+LEVEL_INPUTS_VERSION = 1
+
+
+def staged_level_inputs(entry: float, spot: float, contract: Contract, at: datetime, atr: float,
+                        params: dict) -> dict | None:
+    """T-498 (audit K5): every input ``staged_levels`` prices with, resolved at ``at`` (entry, spot, ATR, strike,
+    the schedule's expiry instant and year fraction, the dated rate, the ATR multiples and the min-risk floor).
+    Stored on the IDEA / ACTIVATED events so the card's levels are reproducible from the database alone
+    (``levels_from_inputs``) after config, rates or the schedule change. None when the expiry has no schedule row."""
+    try:
+        expiry_at = market_schedule.option_expiry_at(contract.expiry)
+    except market_schedule.ScheduleError:
+        return None
+    rate = params.get("risk_free_rate")
+    rate = float(rate) if isinstance(rate, (int, float)) and not isinstance(rate, bool) else market_rates.risk_free_rate()
+    return {"version": LEVEL_INPUTS_VERSION, "entry": float(entry), "spot": float(spot), "atr": float(atr),
+            "strike": float(contract.strike), "option_type": contract.option_type,
+            "expiry": contract.expiry.isoformat(), "expiry_at": expiry_at.isoformat(), "at": at.isoformat(),
+            "years": (expiry_at - at).total_seconds() / (365 * 86400), "risk_free_rate": rate,
+            "stop_atr": float(params["stop_atr"]), "target_atr": [float(m) for m in params["target_atr"]],
+            "min_risk_pct": float(params["min_risk_pct"])}
+
+
+def levels_from_inputs(inputs: dict) -> tuple[float, tuple[float, float, float], float, float] | None:
+    """Pure pricing of the staged levels from ``staged_level_inputs`` (no schedule, rates file, config or clock):
+    targets/stop = ATR-multiple underlying moves priced with the entry's implied volatility."""
+    entry, spot, atr, strike = inputs["entry"], inputs["spot"], inputs["atr"], inputs["strike"]
+    years, rate, option_type = inputs["years"], inputs["risk_free_rate"], inputs["option_type"]
+    vol = implied_vol(entry, spot, strike, years, rate, option_type)
+    if vol is None:
+        return None
+    sign = 1 if option_type == "CE" else -1
+    targets = tuple(nice_premium(bs_price(spot + sign * m * atr, strike, years, vol, rate, option_type))
+                    for m in inputs["target_atr"])
+    stop_raw = bs_price(spot - sign * inputs["stop_atr"] * atr, strike, years, vol, rate, option_type)
+    stop = nice_premium(min(stop_raw, entry * (1 - inputs["min_risk_pct"] / 100)), round_down=True)
+    if not (stop < entry < targets[0] < targets[1] < targets[2]):
+        return None
+    return stop, targets, round(vol, 4), round(spot - sign * inputs["stop_atr"] * atr, 2)
+
+
 def staged_levels(entry: float, spot: float, contract: Contract, at: datetime, atr: float,
                   params: dict) -> tuple[float, tuple[float, float, float], float, float] | None:
     """Targets/stop = ATR-multiple underlying moves priced with the entry's implied volatility.
@@ -409,25 +450,10 @@ def staged_levels(entry: float, spot: float, contract: Contract, at: datetime, a
     T-409 (design section 3, B3): one pricing convention with premium_levels. The rate is the dated
     config/market_rates.yaml value (``params["risk_free_rate"]`` overrides, e.g. a replay pinned to its own rate) and
     the expiry instant comes from the session schedule (market_schedule.option_expiry_at, 15:30 today, XD-007), not the
-    old hard-coded 0.065 and time(15, 30). No schedule row for the expiry -> no levels (fail closed)."""
-    try:
-        expiry_at = market_schedule.option_expiry_at(contract.expiry)
-    except market_schedule.ScheduleError:
-        return None
-    rate = params.get("risk_free_rate")
-    rate = float(rate) if isinstance(rate, (int, float)) and not isinstance(rate, bool) else market_rates.risk_free_rate()
-    years = (expiry_at - at).total_seconds() / (365 * 86400)
-    vol = implied_vol(entry, spot, contract.strike, years, rate, contract.option_type)
-    if vol is None:
-        return None
-    sign = 1 if contract.option_type == "CE" else -1
-    targets = tuple(nice_premium(bs_price(spot + sign * m * atr, contract.strike, years, vol, rate,
-                                          contract.option_type)) for m in params["target_atr"])
-    stop_raw = bs_price(spot - sign * params["stop_atr"] * atr, contract.strike, years, vol, rate, contract.option_type)
-    stop = nice_premium(min(stop_raw, entry * (1 - params["min_risk_pct"] / 100)), round_down=True)
-    if not (stop < entry < targets[0] < targets[1] < targets[2]):
-        return None
-    return stop, targets, round(vol, 4), round(spot - sign * params["stop_atr"] * atr, 2)
+    old hard-coded 0.065 and time(15, 30). No schedule row for the expiry -> no levels (fail closed).
+    T-498: resolves the inputs (``staged_level_inputs``) and prices them (``levels_from_inputs``)."""
+    inputs = staged_level_inputs(entry, spot, contract, at, atr, params)
+    return None if inputs is None else levels_from_inputs(inputs)
 
 
 def spot_at(bars: list[Bar], at: datetime) -> float | None:
@@ -509,8 +535,10 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
             levels = None
             if plan is not None:
                 posted_at, entry, basis = plan
-                spot = spot_at(bars, posted_at) or setup.spot_at_watch
-                levels = staged_levels(entry, spot, contract, posted_at, prev.atr, params)
+                bar_spot = spot_at(bars, posted_at)
+                spot = bar_spot or setup.spot_at_watch
+                inputs = staged_level_inputs(entry, spot, contract, posted_at, prev.atr, params)
+                levels = levels_from_inputs(inputs) if inputs is not None else None
             if levels is None:
                 idea.status = "WATCH_ONLY"
                 if (cycle > 1 or not watched) and not idea.events:
@@ -518,12 +546,16 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
                 break
             at_market = immediate or on_retest
             stop, targets, iv, invalidation = levels
+            # T-498 (K5): the staged inputs behind these levels, stored on the events (replay: levels_from_inputs)
+            level_inputs = {**inputs, "iv": iv, "entry_basis": basis, "entry_rule": params.get("entry_rule"),
+                            "tick": params.get("tick"),
+                            "spot_source": "underlying close at posting" if bar_spot else "spot at watch (fallback)"}
             idea.entry, idea.stop, idea.targets, idea.underlying_invalidation = entry, stop, list(targets), invalidation
             idea.status = "PENDING"
             idea.reasons.append(f"entry {'at' if at_market else 'above'} the {basis} (IV {iv * 100:.0f}%)")
             idea.emit("IDEA", posted_at, entry, horizon="OPTION", stop=stop, targets=list(targets),
                       reasons=list(idea.reasons), underlying_invalidation=invalidation, score=None,
-                      condition="at" if at_market else "above", cycle=cycle,
+                      condition="at" if at_market else "above", cycle=cycle, level_inputs=level_inputs,
                       evidence=entry_evidence(entry=entry, stop=stop, targets=list(targets),
                                               lot_size=contract.lot_size, underlying_price=spot))
             if at_market:
@@ -550,7 +582,7 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
                 break
             activation_at = activated_at
             idea.status, idea.entry_at, idea.leg_entry = "ACTIVE", activation_at, entry
-            idea.emit("ACTIVATED", activation_at, entry, stop=stop, targets=list(targets),
+            idea.emit("ACTIVATED", activation_at, entry, stop=stop, targets=list(targets), level_inputs=level_inputs,
                       evidence=entry_evidence(entry=entry, stop=stop, targets=list(targets),
                                               lot_size=contract.lot_size,
                                               underlying_price=spot_at(bars, activation_at)))
