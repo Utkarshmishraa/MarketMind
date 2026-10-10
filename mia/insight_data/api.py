@@ -60,6 +60,9 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                        allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
     from market_observability.client import configure, RequestTelemetry
     telemetry = configure("INSIGHT_DATA")
+    data.kite.request_observer = lambda **fields: telemetry.emit(
+        "kite_market_request", endpoint_family=fields["family"], status=fields["status"],
+        duration_ms=fields["duration_ms"])
     app.add_middleware(RequestTelemetry, client=telemetry)
     # T-446: a session minute without a snapshot is recorded as snapshot_minute_missed {minute}
     recorder.on_event = lambda event, **fields: telemetry.emit(event, level="WARNING", **fields)

@@ -78,3 +78,19 @@ def test_historical_route_uses_shared_kite_client_and_rejects_invalid_range(tmp_
     assert client.get("/api/market/historical/123/orders", params={
         "from": "2026-10-09 09:15:00", "to": "2026-10-09 15:30:00"}).status_code == 400
     assert kite.historical_calls[0][0:2] == (123, "day")
+
+
+def test_app_wires_metadata_only_kite_usage_into_operations_telemetry(monkeypatch, tmp_path):
+    class Sink:
+        def __init__(self):
+            self.events = []
+        def emit(self, event, **fields):
+            self.events.append((event, fields))
+
+    sink = Sink()
+    monkeypatch.setattr('market_observability.client.configure', lambda _service: sink)
+    kite = GatewayKite()
+    create_app(data=InsightData(kite, ttl=0), store=SnapshotStore(tmp_path / 'snapshots.db'), record=False)
+    kite.request_observer(family='quote', status=200, duration_ms=1.5)
+    assert sink.events == [('kite_market_request', {
+        'endpoint_family': 'quote', 'status': 200, 'duration_ms': 1.5})]
