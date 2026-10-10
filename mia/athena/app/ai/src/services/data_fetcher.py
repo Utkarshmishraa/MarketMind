@@ -29,7 +29,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from src.services.market_data import (
@@ -631,14 +631,7 @@ def _resolve_kite_instrument_token(symbol: str, api_key: str, access_token: str)
     Resolve NSE/BSE instrument_token for *symbol*.
     Priority: holdings snapshot → Kite instruments/NSE CSV → Kite instruments/BSE CSV.
     """
-    import csv
-    import io
-    import httpx
-
-    auth_header = {
-        "Authorization": f"token {api_key}:{access_token}",
-        "X-Kite-Version": "3",
-    }
+    from src.services import insight_data_client
 
     # 1. Holdings snapshot (fastest — no network call)
     snapshot_path = _CANDLE_DIR / "holdings_snapshot.json"
@@ -657,22 +650,14 @@ def _resolve_kite_instrument_token(symbol: str, api_key: str, access_token: str)
     # 2. Kite instruments dump (NSE then BSE)
     for exchange in ("NSE", "BSE"):
         try:
-            resp = httpx.get(
-                f"https://api.kite.trade/instruments/{exchange}",
-                headers=auth_header,
-                timeout=8,
-            )
-            if resp.status_code != 200:
-                continue
-            reader = csv.DictReader(io.StringIO(resp.text))
-            for row in reader:
+            for row in insight_data_client.instruments(exchange):
                 if (
                     row.get("tradingsymbol", "").upper() == symbol
                     and row.get("instrument_type", "") == "EQ"
                 ):
                     return int(row["instrument_token"])
         except Exception as exc:
-            log.debug("data_fetcher: Kite instruments/%s lookup error: %s", exchange, exc)
+            log.debug("data_fetcher: Insight instruments/%s lookup error: %s", exchange, exc)
 
     return None
 
@@ -684,21 +669,15 @@ def _fetch_kite(
     instrument_token: int | None = None,
 ) -> list[dict]:
     """
-    Kite REST API historical endpoint (day interval).
-    Uses stored ZERODHA_API_KEY / ZERODHA_ACCESS_TOKEN credentials.
+    Shared Insight historical endpoint (day interval); the service owns credentials and rate limiting.
     Zerodha archives data for delisted instruments — useful when all public
     sources have no data for a stock that was previously held.
     """
     try:
         import httpx
-        from src.services.kite_auth_service import _read_env  # reads os.environ + .env.local
+        from src.services import insight_data_client
 
-        api_key = _read_env("ZERODHA_API_KEY")
-        access_token = _read_env("ZERODHA_ACCESS_TOKEN")
-        if not api_key or not access_token:
-            return []
-
-        token = int(instrument_token) if instrument_token else _resolve_kite_instrument_token(symbol, api_key, access_token)
+        token = int(instrument_token) if instrument_token else _resolve_kite_instrument_token(symbol, "", "")
         if not token:
             log.debug("data_fetcher: Kite — no instrument token found for %s", symbol)
             return []
@@ -706,32 +685,8 @@ def _fetch_kite(
         start_iso = (start or (date.today() - timedelta(days=_FETCH_PERIOD_DAYS))).isoformat()
         end_iso = (end or date.today()).isoformat()
 
-        _kite_wait("historical")   # T-374: shared per-key Kite budget
-        resp = httpx.get(
-            f"https://api.kite.trade/instruments/historical/{token}/day",
-            params={"from": f"{start_iso} 00:00:00", "to": f"{end_iso} 23:59:59"},
-            headers={
-                "Authorization": f"token {api_key}:{access_token}",
-                "X-Kite-Version": "3",
-            },
-            timeout=8,
-        )
-        if resp.status_code != 200:
-            if resp.status_code == 403:
-                log.warning(
-                    "data_fetcher: Kite historical API returned 403 for %s — "
-                    "access token may have expired, reconnect via Settings.",
-                    symbol,
-                )
-            else:
-                log.debug("data_fetcher: Kite historical API returned %d for %s", resp.status_code, symbol)
-            return []
-
-        body = resp.json()
-        if body.get("status") != "success":
-            return []
-
-        raw = body.get("data", {}).get("candles", [])
+        raw = insight_data_client.historical(token, "day", datetime.fromisoformat(f"{start_iso} 00:00:00"),
+                                             datetime.fromisoformat(f"{end_iso} 23:59:59"))
         candles = []
         for item in raw:
             if isinstance(item, list) and len(item) >= 6:

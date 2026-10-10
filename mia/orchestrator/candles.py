@@ -7,11 +7,15 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-import kite_limiter
 import market_schedule
 from orchestrator.kite_messages import KITE_LOGIN_MESSAGE
 
 _log = logging.getLogger(__name__)
+
+
+def _insight_data_base() -> str:
+    import os
+    return os.getenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004").rstrip("/")
 
 IST = ZoneInfo("Asia/Kolkata")
 UTC = ZoneInfo("UTC")
@@ -206,7 +210,7 @@ async def fetch_zerodha_batch_quotes(
     access_token: str,
     symbols: list[str],
 ) -> list[dict]:
-    """Fetch batch LTP quotes for a list of NSE:SYMBOL strings via Kite Connect.
+    """Fetch batch LTP quotes for NSE:SYMBOL strings through the shared Insight service.
 
     Returns a list of normalized dicts compatible with compute_breadth().
     Each dict has: symbol, last_price, close (prev), open, net_change, status.
@@ -214,35 +218,26 @@ async def fetch_zerodha_batch_quotes(
     if not symbols:
         return []
 
-    url = f"{api_base}/quote"
-    headers = {
-        "X-Kite-Version": "3",
-        "Authorization": f"token {api_key}:{access_token}",
-    }
-    params = [("i", sym) for sym in symbols]
-
-    try:
-        await kite_limiter.acquire("quote")       # T-374: shared per-key budget (1 req/s documented)
-        response = await client.get(url, headers=headers, params=params)
-        response.raise_for_status()
-        payload = response.json()
-        data: dict = payload.get("data") or {}
-    except (httpx.HTTPError, KeyError, ValueError):
-        return []
-
     result = []
-    for key, raw in data.items():
-        last_price = raw.get("last_price") or 0
-        ohlc = raw.get("ohlc") or {}
-        symbol = key.split(":", 1)[-1]  # "NSE:INFY" → "INFY"
-        result.append({
-            "symbol": symbol,
-            "last_price": float(last_price) if last_price else None,
-            "close": ohlc.get("close"),
-            "open": ohlc.get("open"),
-            "net_change": raw.get("net_change"),
-            "status": "VALID" if last_price and float(last_price) > 0 else "INVALID",
-        })
+    for offset in range(0, len(symbols), 50):
+        params = [("symbols", sym) for sym in symbols[offset:offset + 50]]
+        try:
+            response = await client.get(f"{_insight_data_base()}/api/market/quotes", params=params)
+            response.raise_for_status()
+            payload = response.json()
+            if payload.get("provider") != "KITE" or not isinstance(payload.get("quotes"), dict):
+                continue
+            data = payload["quotes"]
+        except (httpx.HTTPError, KeyError, ValueError, TypeError):
+            continue
+        for key, raw in data.items():
+            last_price = raw.get("last_price") or 0
+            ohlc = raw.get("ohlc") or {}
+            symbol = key.split(":", 1)[-1]
+            result.append({"symbol": symbol, "last_price": float(last_price) if last_price else None,
+                           "close": ohlc.get("close"), "open": ohlc.get("open"),
+                           "net_change": raw.get("net_change"),
+                           "status": "VALID" if last_price and float(last_price) > 0 else "INVALID"})
     return result
 
 
@@ -265,7 +260,7 @@ async def fetch_zerodha_candles(
     *,
     strict: bool = False,
 ) -> list[Candle]:
-    """Fetch and parse historical candles from the Kite Connect API.
+    """Fetch and parse historical candles through the shared Insight data service.
 
     A rejected token always raises PermissionError. Any other failure logs a warning and returns [] by default (chart
     and pipeline callers treat that as "no data"); with ``strict=True`` it raises KiteHistoryError instead (E-008)."""
@@ -276,23 +271,20 @@ async def fetch_zerodha_candles(
     from_str = from_dt.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S")
     to_str = to_dt.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S")
 
-    url = f"{api_base}/instruments/historical/{instrument_token}/{zerodha_interval}"
-    headers = {
-        "X-Kite-Version": "3",
-        "Authorization": f"token {api_key}:{access_token}",
-    }
     params: dict[str, str] = {"from": from_str, "to": to_str}
 
     try:
-        await kite_limiter.acquire("historical")  # T-374: shared per-key budget (3 req/s documented)
-        response = await client.get(url, headers=headers, params=params)
+        response = await client.get(f"{_insight_data_base()}/api/market/historical/{instrument_token}/{zerodha_interval}",
+                                    params=params)
         if response.status_code in (401, 403):
             raise PermissionError(
                 f"{KITE_LOGIN_MESSAGE} (Kite rejected the token, HTTP {response.status_code})"
             )
         response.raise_for_status()
         payload = response.json()
-        raw: list[list] = payload["data"]["candles"]
+        if payload.get("provider") != "KITE":
+            raise ValueError("Invalid shared historical response")
+        raw: list[list] = payload["candles"]
     except PermissionError:
         raise
     except httpx.HTTPStatusError as exc:

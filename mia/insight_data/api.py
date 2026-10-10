@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+import re
 from pathlib import Path
 
 from fastapi import Body, FastAPI, Query, WebSocket, WebSocketDisconnect
@@ -121,6 +122,39 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     @app.get("/api/market/indices")
     async def indices():
         return await sources.indices()
+
+    @app.get("/api/market/instruments/{exchange}")
+    async def market_instruments(exchange: str):
+        """Shared daily Kite instrument dump for downstream market-data consumers (T-287)."""
+        exchange = exchange.upper()
+        if exchange not in {"NSE", "NFO", "BSE", "BFO"}:
+            raise KiteError("Unsupported instrument exchange", "UNSUPPORTED")
+        return {"exchange": exchange, "instruments": await data.kite.instruments(exchange),
+                "provider": "KITE", "mode": "MONITOR_ONLY"}
+
+    @app.get("/api/market/quotes")
+    async def market_quotes(symbols: list[str] = Query(min_length=1, max_length=50)):
+        """Shared bounded NSE quote batch; account data and option quotes use their dedicated routes (T-287)."""
+        if len(symbols) > 50 or any(not re.fullmatch(r"NSE:[A-Z0-9 &._-]{1,60}", symbol) for symbol in symbols):
+            raise KiteError("Quotes accept at most 50 NSE instruments", "INVALID")
+        return {"quotes": await data.kite.quote(symbols), "provider": "KITE", "mode": "MONITOR_ONLY"}
+
+    @app.get("/api/market/historical/{instrument_token}/{interval}")
+    async def market_historical(instrument_token: int, interval: str,
+                                from_: str = Query(alias="from", min_length=19, max_length=19),
+                                to: str = Query(min_length=19, max_length=19), oi: bool = False):
+        """Bounded historical candles through the shared, rate-limited Kite client (T-287)."""
+        from datetime import datetime
+        if interval not in {"minute", "3minute", "5minute", "10minute", "15minute", "30minute", "60minute", "day"}:
+            raise KiteError("Unsupported historical interval", "INVALID")
+        try:
+            start, end = datetime.fromisoformat(from_), datetime.fromisoformat(to)
+        except ValueError as exc:
+            raise KiteError("Historical range must use YYYY-MM-DD HH:MM:SS", "INVALID") from exc
+        if start > end:
+            raise KiteError("Historical range start must not follow end", "INVALID")
+        candles = await data.kite.historical(instrument_token, interval, start, end, oi=oi)
+        return {"candles": candles, "provider": "KITE", "mode": "MONITOR_ONLY"}
 
     @app.get("/api/market/option-chain/{symbol}")
     async def option_chain(symbol: str, expiry: str | None = None):

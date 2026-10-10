@@ -53,7 +53,7 @@ except Exception:  # pragma: no cover
 _log = logging.getLogger(__name__)
 
 IST = timezone(timedelta(hours=5, minutes=30))
-KITE_API_BASE = "https://api.kite.trade"
+INSIGHT_DATA_BASE = os.getenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004").rstrip("/")
 CANDLE_DIR = Path(__file__).resolve().parents[4] / "data" / "zerodha"
 
 INTERVAL_MINUTES: dict[str, int] = {"minute": 1, "3minute": 3, "5minute": 5, "10minute": 10, "15minute": 15,
@@ -150,9 +150,8 @@ def _load_instruments(exchange: str, api_key: str, access_token: str) -> dict[in
     limiter). {} when Kite could not be read. KiteSessionInvalid propagates."""
     import httpx
     from src.services import broker_positions as bp
-    headers = {"X-Kite-Version": "3", "Authorization": f"token {api_key}:{access_token}"}
     with httpx.Client(timeout=bp._timeout()) as client:
-        return bp.instruments_for(client, exchange, headers)
+        return bp.instruments_for(client, exchange, {})
 
 
 def _symbol_index(exchange: str, rows: dict[int, dict]) -> dict[str, int]:
@@ -278,17 +277,12 @@ def parse_rows(raw: list, interval: str) -> list[dict]:
 
 
 async def fetch_kite_pages(client: Any, token: int, interval: str, from_dt: datetime, to_dt: datetime, *,
-                           api_key: str, access_token: str, limiter: RateLimiter | None = None,
-                           api_base: str = KITE_API_BASE) -> list[dict]:
-    """Page through Kite within its per-interval limits. ``client`` is an httpx.AsyncClient-like object
-    (``await client.get(url, headers=, params=)``); tests pass a fake."""
-    limiter = limiter or _limiter
-    headers = {"X-Kite-Version": "3", "Authorization": f"token {api_key}:{access_token}"}
+                           limiter: RateLimiter | None = None) -> list[dict]:
+    """Page historical candles through the shared Insight service; tests pass a fake async client."""
     rows: dict[int, dict] = {}
     for start, end in page_windows(interval, from_dt, to_dt):
-        await limiter.acquire()
         params = {"from": _ist(start).strftime("%Y-%m-%d %H:%M:%S"), "to": _ist(end).strftime("%Y-%m-%d %H:%M:%S")}
-        response = await client.get(f"{api_base}/instruments/historical/{token}/{interval}", headers=headers, params=params)
+        response = await client.get(f"{INSIGHT_DATA_BASE}/api/market/historical/{token}/{interval}", params=params)
         status = int(getattr(response, "status_code", 0))
         if status in (401, 403):
             raise KiteHistoryError("Zerodha session expired. Reconnect Kite in Settings.", 503)
@@ -298,7 +292,9 @@ async def fetch_kite_pages(client: Any, token: int, interval: str, from_dt: date
             raise KiteHistoryError(f"Zerodha historical API returned HTTP {status}", 502)
         try:
             payload = response.json()
-            raw = (payload.get("data") or {}).get("candles") or []
+            if payload.get("provider") != "KITE":
+                raise ValueError("Insight data returned an invalid historical response")
+            raw = payload.get("candles") or []
         except Exception as exc:
             raise KiteHistoryError(f"Unreadable Zerodha response: {exc}", 502) from exc
         page = parse_rows(raw, interval)
@@ -404,35 +400,28 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
     source = "cache"
     tok: int | None = None
     if windows:
-        api_key, access_token = credentials if credentials is not None else _credentials()
-        if not api_key or not access_token:
-            if not cached:
-                raise KiteHistoryError("Zerodha is not connected. Connect Kite in Settings to load candles.", 503)
-            error = "Zerodha not connected; showing cached candles only."
-        else:
-            tok, why = token, ""
-            if tok is None and symbol not in INDEX_TOKENS and (exchange in DERIVATIVE_EXCHANGES or looks_like_derivative(symbol)):
-                tok, why = await asyncio.to_thread(resolve_derivative_token, symbol, exchange, api_key, access_token,
+        tok, why = token, ""
+        if tok is None and symbol not in INDEX_TOKENS and (exchange in DERIVATIVE_EXCHANGES or looks_like_derivative(symbol)):
+            tok, why = await asyncio.to_thread(resolve_derivative_token, symbol, exchange, "", "",
+                                               loader=instruments_loader)
+        elif tok is None:
+            tok = resolve_token(symbol, exchange_hint=exchange if exchange in ("NSE", "BSE") else "")
+            if tok is None:   # T-542: not in the local EQ cache -> today's shared NSE/BSE instrument dump
+                tok, why = await asyncio.to_thread(resolve_equity_token, symbol, exchange or "", "", "",
                                                    loader=instruments_loader)
-            elif tok is None:
-                tok = resolve_token(symbol, exchange_hint=exchange if exchange in ("NSE", "BSE") else "")
-                if tok is None:   # T-542: not in the local EQ cache -> today's Kite NSE/BSE instrument dump
-                    tok, why = await asyncio.to_thread(resolve_equity_token, symbol, exchange or "", api_key, access_token,
-                                                       loader=instruments_loader)
-            if tok is None:
-                message = f"No Kite instrument token for '{symbol}'" + (f": {why}." if why else ".")
-                if not cached:
-                    raise KiteHistoryError(message, 404)
-                error = f"{message} Showing cached candles only."   # e.g. an expired contract charted before
-        if tok is not None:   # only set when credentials exist
+        if tok is None:
+            message = f"No Kite instrument token for '{symbol}'" + (f": {why}." if why else ".")
+            if not cached:
+                raise KiteHistoryError(message, 404)
+            error = f"{message} Showing cached candles only."
+        if tok is not None:
             try:
                 factory = client_factory or _default_client
                 client = factory()
                 try:
                     merged = {c["time"]: c for c in cached}
                     for start, end in windows:
-                        for c in await fetch_kite_pages(client, tok, interval, start, end, api_key=api_key,
-                                                        access_token=access_token, limiter=limiter):
+                        for c in await fetch_kite_pages(client, tok, interval, start, end):
                             merged[c["time"]] = c
                             fetched += 1
                 finally:

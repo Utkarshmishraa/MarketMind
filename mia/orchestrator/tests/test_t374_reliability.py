@@ -316,8 +316,9 @@ def test_provider_quote_reads_are_cached_and_coalesced(tmp_path, monkeypatch):
 
     def handler(request):
         calls.append(1)
-        return httpx.Response(200, json={"data": {"NSE:SIM": {"last_price": 10.0, "exchange_timestamp": "2026-10-06 10:30:00",
-                                                                  "ohlc": {"open": 9, "high": 11, "low": 8, "close": 9}}}})
+        return httpx.Response(200, json={"provider": "KITE", "mode": "MONITOR_ONLY", "quotes": {
+            "NSE:SIM": {"last_price": 10.0, "exchange_timestamp": "2026-10-06 10:30:00",
+                        "ohlc": {"open": 9, "high": 11, "low": 8, "close": 9}}}})
 
     async def main():
         repo = Repository(settings.database_path)

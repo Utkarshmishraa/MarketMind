@@ -47,8 +47,11 @@ def kite(status=200, calls=None, user="AB1234"):
             return httpx.Response(status, json={"status": "error", "message": "Incorrect api_key or access_token"})
         if request.url.path == "/portfolio/positions":
             return httpx.Response(200, json={"status": "success", "data": POSITIONS})
-        if request.url.path == "/instruments/NFO":
-            return httpx.Response(200, text=INSTRUMENTS)
+        if request.url.path == "/api/market/instruments/NFO":
+            return httpx.Response(200, json={"provider": "KITE", "exchange": "NFO", "mode": "MONITOR_ONLY",
+                "instruments": [{"instrument_token": "12345", "tradingsymbol": "RELIANCE26OCT1400CE",
+                    "name": "RELIANCE", "expiry": "2026-10-27", "strike": "1400",
+                    "lot_size": "500", "instrument_type": "CE", "segment": "NFO-OPT"}]})
         if request.url.path == "/user/profile":
             return httpx.Response(200, json={"status": "success", "data": {"user_id": user}})
         return httpx.Response(404)

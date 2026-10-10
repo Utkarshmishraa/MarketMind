@@ -31,8 +31,8 @@ from .types import Bar, MarketContext, Signal, SymbolState
 
 IST = timezone(timedelta(hours=5, minutes=30))
 CALENDAR_PATH = MIA_ROOT / "config" / "market_calendar.json"
-KITE_BASE_ENV = "MIA_KITE_API_BASE"          # historical REST base (same host the Orchestrator uses)
-KITE_BASE_DEFAULT = "https://api.kite.trade"
+INSIGHT_DATA_BASE_ENV = "INSIGHT_DATA_BASE_URL"
+INSIGHT_DATA_BASE_DEFAULT = "http://127.0.0.1:8004"
 INSIGHT_CACHE_ENV = "INSIGHT_DATA_CACHE"
 INDEX_JOIN_WAIT_S = 5.0                      # an index minute waits this long for its FUT volume, then goes without
 TICK_LOOP_S = 1.0
@@ -310,11 +310,14 @@ class Engine:
             await self.reconcile_sample(today)
 
     def _credential_ready(self) -> bool:
-        """True when REST history can be fetched: an injected fetch, or a Kite credential present in the session file."""
+        """True when shared Insight data reports an active Kite session."""
         if self.fetch is not None:
             return True
         try:
-            return self._auth() is not None
+            import httpx
+            base = os.environ.get(INSIGHT_DATA_BASE_ENV, INSIGHT_DATA_BASE_DEFAULT).rstrip("/")
+            response = httpx.get(f"{base}/health", timeout=3.0)
+            return response.status_code == 200 and bool(response.json().get("kite_logged_in"))
         except Exception:
             return False
 
@@ -564,21 +567,13 @@ class Engine:
             emit("bars_flush_failed", error=type(exc).__name__)
 
     # -- REST back-fill (startup and gaps) -------------------------------------------------------------------------
-    def _auth(self) -> str | None:
-        read = self.credentials or self._mods["collector"].read_credentials
-        key, token = read()
-        return f"token {key}:{token}" if key and token else None
-
     async def _fetch(self, token: int, symbol: str, start: datetime, end: datetime, limiter) -> list[Bar]:
         if self.fetch is not None:
             return await self.fetch(token, symbol, start, end)
         import httpx
-        auth = self._auth()
-        if auth is None:
-            raise self._mods["warmup"].HistoricalFetchError("no Kite session", 403)
-        base = os.environ.get(KITE_BASE_ENV, KITE_BASE_DEFAULT)
+        base = os.environ.get(INSIGHT_DATA_BASE_ENV, INSIGHT_DATA_BASE_DEFAULT)
         async with httpx.AsyncClient(timeout=15.0) as client:
-            return await self._mods["warmup"].fetch_today_minutes(client, base, auth, token, symbol, start, end, limiter)
+            return await self._mods["warmup"].fetch_today_minutes(client, base, "", token, symbol, start, end, None)
 
     async def _backfill(self, symbols: list[str], day: date, full_day: bool = False) -> None:
         """Merge Kite 1m candles of ``day`` into each symbol's series. A symbol stays gap_open (no signals) until its

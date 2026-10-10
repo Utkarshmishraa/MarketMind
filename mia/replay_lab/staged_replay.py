@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import os
 import time as clock
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -63,17 +64,16 @@ class OptionMinutes:
         return bars
 
     def _download(self, contract: Contract) -> list[Bar]:
-        from orchestrator.config import load_settings
-        settings = load_settings()
-        headers = {"X-Kite-Version": "3",
-                   "Authorization": f"token {settings.zerodha_api_key}:{settings.zerodha_access_token}"}
-        response = httpx.get(f"{settings.zerodha_api_base_url}/instruments/historical/{contract.instrument_token}/minute",
-                             headers=headers, timeout=60,
+        base = os.getenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004").rstrip("/")
+        response = httpx.get(f"{base}/api/market/historical/{contract.instrument_token}/minute", timeout=60,
                              params={"from": f"{self.start} 09:15:00", "to": f"{self.end} 15:30:00"})
         clock.sleep(0.4)
         if response.status_code != 200:
             return []
-        candles = response.json()["data"]["candles"]
+        payload = response.json()
+        if payload.get("provider") != "KITE" or not isinstance(payload.get("candles"), list):
+            return []
+        candles = payload["candles"]
         OPTION_MINUTES.mkdir(parents=True, exist_ok=True)
         (OPTION_MINUTES / f"{contract.tradingsymbol}.json").write_text(json.dumps(
             {"symbol": contract.tradingsymbol, "interval": "minute", "candles": candles}), encoding="utf-8")
