@@ -41,6 +41,10 @@ def _powershell() -> str | None:
 
 def _win(path: Path) -> str:
     s = str(path)
+    if shutil.which("wslpath"):
+        result = subprocess.run(["wslpath", "-w", s], capture_output=True, text=True, check=False)
+        if result.returncode == 0 and result.stdout.strip():
+            return result.stdout.strip()
     m = re.match(r"^/mnt/([a-z])/(.*)$", s)
     return f"{m.group(1).upper()}:\\{m.group(2).replace('/', chr(92))}" if m else s
 

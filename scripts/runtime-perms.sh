@@ -52,6 +52,7 @@ if [ ${#ROOTS[@]} -eq 0 ]; then
 fi
 if [ ${#CREDS[@]} -eq 0 ]; then
   CREDS=("/var/lib/mia/kite.env=600:$MIA_USER:$MIA_USER"
+         "$APP_DIR/athena/app/ai/.env.local=600:$MIA_USER:$MIA_USER"
          "/etc/mia/athena.env=600:root:root" "/etc/mia/orchestrator.env=600:root:root"   # D-11: hold AIAD_CLIENT_TOKEN
          "/etc/aiad/aiad.env=600:root:root")   # F-7: may hold a provider key one day; systemd (root) still reads it
 fi

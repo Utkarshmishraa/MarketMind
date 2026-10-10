@@ -70,18 +70,16 @@ function fixture(pathname: string): unknown {
 async function mockBackends(page: Page, base: string) {
   const origin = new URL(base).origin;
   const appOrigins = new Set([origin, new URL(AIAD_BASE).origin]);
-  const localAiadOrigin = new URL(origin);
-  localAiadOrigin.port = '3100';
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
-    // T-666: /chat redirects to the local AIAD web origin on :3100. Check the redirect, then
+    // T-666: /chat redirects to the local AIAD web origin. Check the redirect, then
     // render a local fixture so this Athena route sweep never navigates to the live AIAD app.
     if (url.origin === origin && url.pathname === '/chat' && request.resourceType() === 'document') {
       const response = await route.fetch({maxRedirects: 0});
       const location = response.headers()['location'] || '';
       const target = new URL(location);
       expect(response.status(), 'Athena /chat should redirect').toBe(307);
-      expect(target.origin, 'Athena /chat should target the local AIAD origin').toBe(localAiadOrigin.origin);
+      expect(target.origin, 'Athena /chat should target the local AIAD origin').toBe(new URL(AIAD_BASE).origin);
       expect(target.searchParams.get('tab'), 'Athena /chat should open AIAD Knowledge').toBe('knowledge');
       return route.fulfill({status: 200, contentType: 'text/html', body: '<!doctype html><html lang="en"><head><title>SIMULATED AIAD Knowledge</title></head><body><main><h1>Knowledge</h1><p>SIMULATED fixture</p></main></body></html>'});
     }
