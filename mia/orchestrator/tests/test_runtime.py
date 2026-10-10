@@ -523,6 +523,40 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.headers["access-control-allow-origin"], "http://localhost:3000")
         self.assertEqual(rejected.status_code, 400)
 
+    def test_orchestrator_options_reads_kite_chain_from_insight_data(self) -> None:
+        requested = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path.startswith("/api/market/option-chain/"):
+                requested.append((request.method, request.url.host, request.url.path))
+            return httpx.Response(200, json={
+                "symbol": "NIFTY",
+                "provider": "KITE",
+                "source": "KITE_LIVE",
+                "timestamp": "2026-10-10T10:00:00+05:30",
+                "expiry": "2026-10-15",
+                "strikes": [{"strikePrice": 25000, "expiryDate": "2026-10-15",
+                             "CE": {"lastPrice": 100}, "PE": {"lastPrice": 90}}],
+            })
+
+        with tempfile.TemporaryDirectory() as directory:
+            settings = replace(make_settings(Path(directory) / "options.sqlite3"),
+                               insight_option_base_url="http://127.0.0.1:8004")
+            repository = Repository(settings.database_path)
+            client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+            providers = ProviderManager(settings, repository, client)
+            app = create_app(settings, repository, providers)
+            with TestClient(app) as test_client:
+                response = test_client.get("/api/orchestrator/options?symbol=NIFTY")
+            asyncio.run(client.aclose())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(requested, [("GET", "127.0.0.1", "/api/market/option-chain/NIFTY")])
+        self.assertEqual(response.json()["provider"], "KITE")
+        self.assertEqual(response.json()["provider_label"], "KITE via MIA Insight data")
+        self.assertEqual(response.json()["source"], "KITE_LIVE")
+        self.assertEqual(response.json()["strikes"][0]["strikePrice"], 25000)
+
     def test_api_starts_with_explicit_no_trade_and_exposes_health(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             settings = make_settings(Path(directory) / "api.sqlite3", insight=False)

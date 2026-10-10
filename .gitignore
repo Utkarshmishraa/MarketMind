@@ -37,3 +37,8 @@ docs/designs/screens/2026-10-09-t529-audit/
 docs/designs/screens/2026-10-09-postsession/
 # T-616 baseline screenshots show live P&L: never commit
 docs/designs/screens/2026-10-09-ui-baseline/
+
+# Two-agent coordination state and native worktrees are local, not application data.
+/.collaboration/
+/.worktrees/
+.collaboration-result.json

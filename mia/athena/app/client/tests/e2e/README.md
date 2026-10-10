@@ -104,3 +104,9 @@ was clipped by the single-line trade metadata rule. The row now wraps that statu
 - `t529-open-row-1920-linux.png` — the same complete freshness detail remains visible at wide-screen width.
 - `t607-personal-trades-fit.spec.ts/personal-trades-v2-1366x768-linux.png` — the selected option row grows to show the complete wrapped stream-freshness line; this replaces its clipped one-line state.
 - `t607-personal-trades-fit.spec.ts/personal-trades-v2-1673x908-linux.png` — the same row detail remains complete at the wider laptop viewport.
+
+T-668 release-blocker repair (owner authorized 11 Oct): only this baseline changes;
+the other 17 visual images are retained. Warning text and the CLS threshold remain
+unchanged. The eight layout cases passed eight repetitions each (64 passes).
+
+- `t629-one-screen-pages.spec.ts/session-v2-one-screen-1366x768-linux.png` — the Session header now places machine/routine facts on the first row and the full readiness summary with controls on a stable second row. Two summary lines are reserved so loading-to-resolved failure text cannot move the controls or readiness panels; the previous 210px truncation is removed. The page still fits one screen with each panel owning its scrolling.

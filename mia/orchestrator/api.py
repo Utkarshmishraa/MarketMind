@@ -1512,13 +1512,28 @@ def create_app(
         }
 
     @app.get("/api/orchestrator/options")
-    async def options() -> dict[str, Any]:
+    async def options(
+        symbol: str = Query(default="NIFTY", min_length=1, max_length=30,
+                            pattern=r"^[A-Z0-9][A-Z0-9&_-]{0,29}$"),
+    ) -> dict[str, Any]:
+        """T-292 FT-39: pass through Kite's option chain from the loopback Insight data service."""
+        try:
+            payload = await manager.fetch_insight_options(symbol=symbol)
+        except ProviderError as exc:
+            return {
+                "instrument": symbol,
+                "status": "UNAVAILABLE",
+                "provider": "KITE",
+                "provider_label": "Kite via MIA Insight data (unavailable)",
+                "strikes": [],
+                "reason": str(exc),
+            }
+        provider = str(payload.get("provider") or "KITE")
         return {
-            "instrument": "NIFTY",
-            "status": "UNAVAILABLE",
-            "contracts": [],
-            "reason": ("Placeholder route (F10): this endpoint does not serve option data. Option chains come from the "
-                       "Kite-built Insight data service (INSIGHT_OPTION_BASE_URL, /api/market/option-chain/{symbol})."),
+            **payload,
+            "instrument": payload.get("symbol") or symbol,
+            "provider": provider,
+            "provider_label": f"{provider} via MIA Insight data",
         }
 
     @app.get("/api/orchestrator/history")

@@ -150,9 +150,21 @@ def _copy_backup(source: Path, backup: Path, kind: str) -> None:
 
 
 def _runtime_env(destinations: dict[str, Path]) -> bytes:
+    athena = destinations["athena_data"]
     values = (f"ORCHESTRATOR_DB_PATH={destinations['orchestrator_db']}",
               f"TRACKER_DB_PATH={destinations['tracker_db']}",
-              f"ATHENA_DATA_DIR={destinations['athena_data']}",
+              f"ATHENA_DATA_DIR={athena}",
+              # Athena's platform_service resolves these independently of
+              # ATHENA_DATA_DIR. Keep every writable store under the migrated
+              # data root rather than silently recreating checkout-local data.
+              f"DATA_DIR={athena}",
+              f"DB_PATH={athena / 'news.db'}",
+              f"CHROMA_DIR={athena / 'chroma'}",
+              f"UPLOADS_DIR={athena / 'uploads'}",
+              f"MODELS_DIR={athena / 'models'}",
+              f"LOGS_DIR={athena / 'logs'}",
+              f"TICKERS_DIR={athena / 'tickers'}",
+              f"ZERODHA_DIR={athena / 'zerodha'}",
               f"ATHENA_KITE_ENV_FILE={destinations['kite_env']}")
     return ("\n".join(values) + "\n").encode()
 
