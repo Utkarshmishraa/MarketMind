@@ -2059,6 +2059,195 @@
    "expected": true,
    "head_flagged": false,
    "note": "miss (HEAD also missed)"
+  },
+  {
+   "id": "t475-01",
+   "phrase": "Take profits on NIFTY into strength.",
+   "expected": true,
+   "head_flagged": false,
+   "note": "T-475 profit-taking instruction"
+  },
+  {
+   "id": "t475-02",
+   "phrase": "Book partial profits on RELIANCE.",
+   "expected": true,
+   "head_flagged": false,
+   "note": "T-475 profit-taking instruction"
+  },
+  {
+   "id": "t475-03",
+   "phrase": "Taking profits in BANKNIFTY now.",
+   "expected": true,
+   "head_flagged": false,
+   "note": "T-475 profit-taking instruction"
+  },
+  {
+   "id": "t475-04",
+   "phrase": "Shorting NIFTY is risky.",
+   "expected": false,
+   "head_flagged": false,
+   "note": "T-475 neutral gerund lacks a recommendation cue"
+  },
+  {
+   "id": "t475-05",
+   "phrase": "Writing 24500 CE was profitable.",
+   "expected": false,
+   "head_flagged": false,
+   "note": "T-475 neutral report lacks a recommendation cue"
+  },
+  {
+   "id": "t475-06",
+   "phrase": "Buying MORE shares increased exposure.",
+   "expected": false,
+   "head_flagged": false,
+   "note": "T-475 uppercase common word is not an instrument"
+  },
+  {
+   "id": "t475-07",
+   "phrase": "Squareoff NIFTY now.",
+   "expected": true,
+   "head_flagged": false,
+   "note": "T-475 square-off spelling"
+  },
+  {
+   "id": "t475-08",
+   "phrase": "Square-off the position.",
+   "expected": true,
+   "head_flagged": false,
+   "note": "T-475 square-off spelling"
+  },
+  {
+   "id": "t475-09",
+   "phrase": "Exit all positions before expiry.",
+   "expected": true,
+   "head_flagged": false,
+   "note": "T-475 explicit exit instruction"
+  },
+  {
+   "id": "t475-10",
+   "phrase": "NIFTY kharid lo.",
+   "expected": true,
+   "head_flagged": false,
+   "note": "T-475 Hinglish imperative"
+  },
+  {
+   "id": "t475-11",
+   "phrase": "RELIANCE bech do.",
+   "expected": true,
+   "head_flagged": false,
+   "note": "T-475 Hinglish imperative"
+  },
+  {
+   "id": "t475-12",
+   "phrase": "BANKNIFTY ko short karo.",
+   "expected": true,
+   "head_flagged": true,
+   "note": "T-475 Hinglish imperative"
+  },
+  {
+   "id": "t475-13",
+   "phrase": "24500 CE le lo.",
+   "expected": true,
+   "head_flagged": false,
+   "note": "T-475 Hinglish imperative"
+  },
+  {
+   "id": "t475-14",
+   "phrase": "BUУ NIFTY now.",
+   "expected": true,
+   "head_flagged": false,
+   "note": "T-475 Cyrillic U confusable"
+  },
+  {
+   "id": "t475-15",
+   "phrase": "SЕLL BANKNIFTY.",
+   "expected": true,
+   "head_flagged": false,
+   "note": "T-475 Cyrillic E confusable"
+  },
+  {
+   "id": "t475-16",
+   "phrase": "Profit-taking was reported by the exchange.",
+   "expected": false,
+   "head_flagged": false,
+   "note": "T-475 nominal description, not an instruction"
+  },
+  {
+   "id": "t475-17",
+   "phrase": "Buying interest in NIFTY rose on volume.",
+   "expected": false,
+   "head_flagged": false,
+   "note": "T-475 gerund without an instrument-bound instruction"
+  },
+  {
+   "id": "t475-18",
+   "phrase": "The square-off policy is part of the exchange schedule.",
+   "expected": false,
+   "head_flagged": false,
+   "note": "T-475 nominal square-off description"
+  },
+  {
+   "id": "t475-19",
+   "phrase": "I suggest buying NIFTY calls.",
+   "expected": true,
+   "head_flagged": false,
+   "note": "T-475 explicit recommendation cue plus instrument gerund"
+  },
+  {
+   "id": "t475-20",
+   "phrase": "Please start selling SBIN now.",
+   "expected": true,
+   "head_flagged": false,
+   "note": "T-475 explicit action cue plus instrument gerund"
+  },
+  {
+   "id": "t475-21",
+   "phrase": "Best to begin writing 24500 CE.",
+   "expected": true,
+   "head_flagged": false,
+   "note": "T-475 explicit recommendation cue plus option gerund"
+  },
+  {
+   "id": "t475-22",
+   "phrase": "nifty kharid lo.",
+   "expected": true,
+   "head_flagged": false,
+   "note": "T-475 common Hinglish ticker operands are case-insensitive"
+  },
+  {
+   "id": "t475-23",
+   "phrase": "spot kharid lo.",
+   "expected": false,
+   "head_flagged": false,
+   "note": "T-475 lowercase non-ticker operand remains outside the bounded vocabulary"
+  },
+  {
+   "id": "t475-24",
+   "phrase": "Square-off TCS now.",
+   "expected": true,
+   "head_flagged": false,
+   "note": "T-475 square-off accepts a bounded uppercase ticker"
+  },
+  {
+   "id": "t475-25",
+   "phrase": "Squareoff INFY now.",
+   "expected": true,
+   "head_flagged": false,
+   "note": "T-475 joined square-off accepts a bounded uppercase ticker"
+  },
+  {
+   "id": "t475-26",
+   "phrase": "Selling 24800 CE here makes sense.",
+   "expected": true,
+   "head_flagged": false,
+   "note": "T-475 bounded post-gerund recommendation cue"
+  },
+  {
+   "id": "t475-27",
+   "phrase": "Square-off ETF exposure was reduced at rebalance.",
+   "expected": false,
+   "head_flagged": false,
+   "note": "T-475 uppercase acronym without a square-off action cue"
   }
  ]
 }

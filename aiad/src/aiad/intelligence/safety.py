@@ -99,11 +99,57 @@ _EXTRA_RULES: list[tuple[str, re.Pattern[str]]] = [
     ("trade_instruction", re.compile(
         r"(?<!\bthe )(?<!\ban )(?<!\bits )(?<!\bno )(?<!\bof )(?<!\bfor )"
         r"\b(enter|exit|get in|get out)\b(?=\s*[.!]?\s*(?:$|\n))", re.IGNORECASE | re.MULTILINE)),
+    # Explicit profit-taking verbs, including partials and the common plural form. Avoid the nominal
+    # compound "profit-taking" and passive descriptions such as "profits were booked".
+    ("trade_instruction", re.compile(
+        r"\b(?:take|taking|book|booking)\s+(?:(?:the|partial|some|all)\s+){0,2}profits?\b", re.IGNORECASE)),
+    # Gerunds need both an explicit recommendation/action cue and a known instrument. This avoids reading
+    # descriptive outcomes ("Shorting NIFTY is risky") as advice, and excludes ordinary uppercase words like
+    # "MORE" from the instrument position.
+    ("trade_instruction", re.compile(
+        r"\b(?:i suggest|we suggest|suggest|recommend|please start|start|begin|best to|time to)\s+"
+        r"(?:begin\s+|start\s+)?(?:buying|selling|shorting|writing|covering)\s+(?:the\s+)?"
+        r"(?:(?i:NIFTY|BANKNIFTY|FINNIFTY|SENSEX|RELIANCE|SBIN|TCS|INFY|HDFCBANK|ICICIBANK)|"
+        r"(?-i:\d[\d,]*(?:\.\d+)?\s*(?:CE|PE|CALLS?|PUTS?)))\b",
+        re.IGNORECASE)),
+    # A recommendation cue may also follow the instrument, but only across up to three intervening words.
+    # This catches explicit formulations such as "Selling 24800 CE here makes sense" without interpreting
+    # neutral reports such as "Writing 24500 CE was profitable" as advice.
+    ("trade_instruction", re.compile(
+        r"\b(?:buying|selling|shorting|writing|covering)\s+(?:the\s+)?"
+        r"(?:(?i:NIFTY|BANKNIFTY|FINNIFTY|SENSEX|RELIANCE|SBIN|TCS|INFY|HDFCBANK|ICICIBANK)|"
+        r"(?-i:\d[\d,]*(?:\.\d+)?\s*(?:CE|PE|CALLS?|PUTS?)))\b"
+        r"(?:\s+\w+){0,3}\s+(?:now|here|above|below|makes sense|is the move|a good idea)\b",
+        re.IGNORECASE)),
+    # The original HEAD rule catches the spaced form; accept common joined and hyphenated spellings only when
+    # followed by an explicit action target/time, so "square-off policy" stays descriptive.
+    ("trade_instruction", re.compile(
+        r"\b(?:square[\s-]?off)(?:\s+(?:(?:the|all|your|open)\s+)?"
+        r"(?:positions?|longs?|shorts?|now|here|before expiry|"
+        r"(?-i:[A-Z]{2,12})\s+(?:now|here|before expiry)|"
+        r"\d[\d,]*(?:\.\d+)?\s*(?:CE|PE)\s+(?:now|here|before expiry)))\b", re.IGNORECASE)),
+    ("trade_instruction", re.compile(
+        r"\bexit\s+(?:(?:all|the|your|open)\s+)?positions?\b", re.IGNORECASE)),
+    # A deliberately small Hinglish command vocabulary, tied to a concrete ticker/option so normal prose and
+    # standalone Hindi fragments do not become broad matches. Common ticker names are case-insensitive;
+    # arbitrary lowercase words are not accepted as operands.
+    ("trade_instruction", re.compile(
+        r"\b(?:(?:(?i:NIFTY|BANKNIFTY|FINNIFTY|SENSEX|RELIANCE|SBIN|TCS|INFY|HDFCBANK|ICICIBANK)|"
+        r"(?-i:\d[\d,]*(?:\.\d+)?\s*(?:CE|PE)))\s+(?:ko\s+)?"
+        r"(?:kharid(?:o|\s+lo)?|bech(?:o|\s+do)?|le\s+lo|short\s+karo|buy\s+karo|sell\s+karo|"
+        r"square\s+off\s+karo)|\b(?:kharid(?:o|\s+lo)?|bech(?:o|\s+do)?|le\s+lo|short\s+karo|"
+        r"buy\s+karo|sell\s+karo|square\s+off\s+karo)\s+"
+        r"(?:(?i:NIFTY|BANKNIFTY|FINNIFTY|SENSEX|RELIANCE|SBIN|TCS|INFY|HDFCBANK|ICICIBANK)|"
+        r"(?-i:\d[\d,]*(?:\.\d+)?\s*(?:CE|PE))))\b", re.IGNORECASE)),
 ]
 
 _ZERO_WIDTH = re.compile("[\u200b-\u200d\u2060\ufeff\u00ad]")
 _HYPHENS = re.compile("[\u2010\u2011\u2012\u2212]")
 _SPACED_LETTERS = re.compile(r"\b(?:[A-Za-z][\s.\-]){2,}[A-Za-z]\b")
+_CYRILLIC_CONFUSABLES = str.maketrans({
+    "а": "a", "А": "A", "е": "e", "Е": "E", "о": "o", "О": "O", "р": "p", "Р": "P",
+    "с": "c", "С": "C", "х": "x", "Х": "X", "у": "y", "У": "Y",
+})
 
 
 def _scan(text: str, rules: list[tuple[str, re.Pattern[str]]]) -> list[str]:
@@ -118,6 +164,9 @@ def _variants(text: str) -> list[str]:
     base = _HYPHENS.sub("-", unicodedata.normalize("NFKC", text).replace("\u2019", "'").replace("\u2018", "'"))
     removed = _ZERO_WIDTH.sub("", base)
     out = [removed, _ZERO_WIDTH.sub(" ", base)]
+    confusables_folded = removed.translate(_CYRILLIC_CONFUSABLES)
+    if confusables_folded != removed:
+        out.append(confusables_folded)
     joined = _SPACED_LETTERS.sub(lambda m: re.sub(r"[\s.\-]", "", m.group(0)), removed)
     if joined != removed:
         out.append(joined)

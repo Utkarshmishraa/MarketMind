@@ -130,6 +130,22 @@ ALL_PHRASES = [r["phrase"] for r in CORPUS] + _LOCAL_PHRASES
 def test_the_corpus_holds_both_review_tables():
     assert sum(r["id"].startswith("r1-") for r in CORPUS) == 237
     assert sum(r["id"].startswith("r2-") for r in CORPUS) == 57
+    assert sum(r["id"].startswith("t475-") for r in CORPUS) == 27
+
+
+def test_every_t475_expected_instruction_is_flagged():
+    rows = [r for r in CORPUS if r["id"].startswith("t475-") and r["expected"]]
+    assert rows
+    for row in rows:
+        assert forbidden_content(row["phrase"]), row
+
+
+def test_t475_neutral_boundary_examples_remain_unflagged():
+    rows = [r for r in CORPUS if r["id"].startswith("t475-") and not r["expected"]]
+    assert rows
+    for row in rows:
+        assert not row["head_flagged"]
+        assert forbidden_content(row["phrase"]) == [], row
 
 
 def test_the_frozen_head_copy_matches_the_review_tables_and_the_module():
