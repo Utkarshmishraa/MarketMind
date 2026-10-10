@@ -52,6 +52,14 @@ def wsl_path(path):
     return run(["wsl.exe", "-d", "Ubuntu-22.04", "--exec", "wslpath", "-a", Path(path).as_posix()])
 
 
+def wsl_validation_command(bridge, objects, sha, script, *args):
+    # Arbitrary Windows environment values are not inherited without WSLENV.
+    # Pass the mandatory settings through Linux env, not shell interpolation.
+    return ["wsl.exe", "-d", "Ubuntu-22.04", "--exec", "env", "GATE_FULL=1", "GATE_JOBS=2",
+            "GATE_ALLOW_NO_BROWSER=0", "MUTATION_FLOOR_SKIP=0", "UPDATE_SNAPSHOTS=0",
+            "PYTHONDONTWRITEBYTECODE=1", "bash", bridge, objects, sha, script, *args]
+
+
 def clean(root):
     if git(root, "status", "--porcelain", "--untracked-files=all"):
         raise Refused(f"uncommitted work preserved in {root}")
@@ -533,7 +541,7 @@ class Coordinator:
             objects = wsl_path(self.root / ".git/objects")
             bridge = wsl_path(Path(__file__).with_name("collaboration-wsl-check.sh"))
             sha = git(tree, "rev-parse", "HEAD")
-            return ["wsl.exe", "-d", "Ubuntu-22.04", "--exec", "bash", bridge, objects, sha, script, *args]
+            return wsl_validation_command(bridge, objects, sha, script, *args)
         return ["bash", str(Path(tree) / "scripts" / script), *args]
 
     def validation(self, subject, tree, sha, level, commands):
@@ -580,7 +588,10 @@ class Coordinator:
         commands = [["git", "diff", "--check", task["base"], sha],
                     self.wsl(task["worktree"], "dev-gate.sh", sha, task["base"]), self.targeted(task, sha)] if level == "fast" else [
             self.wsl(task["worktree"], "precheck.sh", area) for area in task["areas"]]
-        with file_lock(self.state / "heavy.lock", wait=True):
+        # Serialize lightweight work separately so a background full gate cannot
+        # stall ordinary fast checks or ops-only tests. Builds stay serialized.
+        lock = "light.lock" if level == "fast" or set(task["areas"]) == {"ops"} else "heavy.lock"
+        with file_lock(self.state / lock, wait=True):
             result = self.validation(key, task["worktree"], sha, level, commands)
         clean(task["worktree"])
         if git(task["worktree"], "rev-parse", "HEAD") != sha:
@@ -694,6 +705,19 @@ class Coordinator:
                 db.execute("UPDATE releases SET data=? WHERE id=?", (json.dumps(release), cycle))
                 self.event(db, cycle, "FROZEN", {"sha": sha})
                 return release
+
+    def revise(self, cycle, reason):
+        if not reason.strip():
+            raise Refused("an explicit candidate-revision reason is required")
+        with file_lock(self.state / "integration.lock"), file_lock(self.state / "heavy.lock"), self.db() as db:
+            release = self.get(db, "releases", cycle)
+            if release["pr"] or release["status"] == "REJECTED" or not release["frozen"]:
+                raise Refused("only unpublished frozen candidates can be revised; preserve owner review")
+            release.setdefault("superseded", []).append(dict(sha=release["frozen"], reason=reason))
+            release.update(frozen=None, status="OPEN")
+            db.execute("UPDATE releases SET data=? WHERE id=?", (json.dumps(release), cycle))
+            self.event(db, cycle, "UNPUBLISHED_CANDIDATE_REVISED", {"reason": reason})
+            return release
 
     def validate_release(self, cycle):
         release = self.release(cycle)
@@ -1004,6 +1028,7 @@ def main(argv=None):
     p = sub.add_parser("supervise"); p.add_argument("cycle")
     p.add_argument("--rounds", type=int, default=1); p.add_argument("--interval", type=int, default=30)
     p = sub.add_parser("reject"); p.add_argument("cycle"); p.add_argument("--approval", required=True)
+    p = sub.add_parser("revise"); p.add_argument("cycle"); p.add_argument("--reason", required=True)
     sub.add_parser("status")
     args = parser.parse_args(argv)
     c = Coordinator(args.repo)
@@ -1031,6 +1056,7 @@ def main(argv=None):
                 raise Refused("supervision requires 1..2880 rounds and interval >=15 seconds")
             result = supervise(c, args.cycle, args.rounds, args.interval)
         elif cmd == "reject": result = c.reject(args.cycle, args.approval)
+        elif cmd == "revise": result = c.revise(args.cycle, args.reason)
         elif cmd == "validate-release" and args.background:
             log = c.state / f"background-{identifier(args.cycle)}.log"
             with log.open("a") as out:

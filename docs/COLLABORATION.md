@@ -142,6 +142,9 @@ developers may still commit independent tasks, which remain queued. Full checks
 run in a background process using the existing release gate, forcing full mode,
 bounded two-slot parallelism and rejecting skip/advisory verdicts. A separate
 heavy-validation lock prevents concurrent builds consuming this machine's memory.
+Fast checks and ops-only validation use a separate single-writer lightweight lock
+so full regression cannot stall them; affected client/Python builds remain behind
+the heavy lock. This adds at most one lightweight check alongside full regression.
 An identical successful SHA/level is reused; a changed SHA must be validated.
 
 `publish` creates/reuses **one draft PR to main**, never a task PR, force-push,
@@ -149,6 +152,12 @@ main merge or deployment. It refuses another open main PR. The report includes
 task/agent/source SHAs, validation timings, missing checks, risks and rollback
 steps. Draft publication is not approval; keep it draft until full validation is
 green. Only the owner approves the frozen SHA. Any ref movement invalidates review.
+Before a PR exists, `revise CYCLE --reason "..."` can reopen an idle candidate
+for validated corrections, preserving the superseded SHA and reason in the audit
+store. It refuses an active heavy validation, published PR or owner rejection.
+Once published, coordinate revisions explicitly with the owner; never silently
+rewrite a reviewed candidate. Windows validation settings are passed through
+Linux `env`, since arbitrary Windows environment variables do not reach WSL.
 After the owner merges, `rollover OLD NEXT` verifies the merged PR's exact frozen
 head and fetched main ancestry, then creates the next isolated release cycle.
 Production remains a separate explicit owner action via OPERATIONS section 4,
@@ -188,6 +197,12 @@ checks, including the locked-byte contention defect found only on Windows.
 Full release timing remains unmeasured until a frozen candidate is run; there is
 no honest before/after speedup claim yet. Missing runtime dependencies or failing
 existing release tests remain blockers, not waived gates.
+
+The real initial task's exact-SHA fast checks took 5.5 seconds and its ops
+precheck took 26.5 seconds (524 passed, 9 platform skips). Follow-up coverage has
+41 passing cases, including a regression demonstrated failing before the separate
+lightweight lane was implemented. Review reports retain measurements for each
+candidate; queue wait time is not included in a stage's execution time.
 
 References: [Codex noninteractive mode](https://learn.chatgpt.com/docs/non-interactive-mode),
 [Claude headless execution](https://code.claude.com/docs/en/headless),

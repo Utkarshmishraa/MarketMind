@@ -430,3 +430,49 @@ def test_wsl_paths_bypass_shell_reconstruction(monkeypatch):
     monkeypatch.setattr(m, "run", lambda argv: calls.append(argv) or "/mnt/c/fixture")
     assert m.wsl_path(Path("C:/fixture")) == "/mnt/c/fixture"
     assert calls[0][3:6] == ["--exec", "wslpath", "-a"]
+
+
+def test_wsl_validation_explicitly_enforces_full_checks_and_resource_budget():
+    argv = m.wsl_validation_command("bridge.sh", "objects", "a" * 40, "release-gate.sh")
+    assert argv[3:5] == ["--exec", "env"]
+    for flag in ("GATE_FULL=1", "GATE_JOBS=2", "GATE_ALLOW_NO_BROWSER=0", "MUTATION_FLOOR_SKIP=0", "UPDATE_SNAPSHOTS=0"):
+        assert flag in argv
+
+
+def test_explicit_unpublished_revision_preserves_frozen_history(c):
+    release = c.freeze("weekend")
+    revised = c.revise("weekend", "fix candidate validation configuration")
+    assert revised["frozen"] is None
+    assert revised["superseded"][0]["sha"] == release["frozen"]
+    assert m.git(release["worktree"], "rev-parse", "HEAD") == release["frozen"]
+
+
+def test_revision_refuses_active_validation_or_published_pr(c):
+    c.freeze("weekend")
+    with m.file_lock(c.state / "heavy.lock"):
+        with pytest.raises(m.Refused):
+            c.revise("weekend", "reason")
+    with c.db() as db:
+        release = c.get(db, "releases", "weekend")
+        release["pr"] = "https://example.invalid/pr/1"
+        db.execute("UPDATE releases SET data=? WHERE id=?", (json.dumps(release), "weekend"))
+    with pytest.raises(m.Refused, match="unpublished"):
+        c.revise("weekend", "reason")
+
+
+@pytest.mark.parametrize("level", ["fast", "service"])
+def test_fast_validation_does_not_wait_for_full_regression(c, monkeypatch, level):
+    add(c)
+    task = start(c)
+    commit(task)
+    command = [sys.executable, "-c", "print('fixture PASS')"]
+    monkeypatch.setattr(c, "wsl", lambda *a: command)
+    monkeypatch.setattr(c, "targeted", lambda *a: command)
+    with concurrent.futures.ThreadPoolExecutor(1) as pool:
+        with m.file_lock(c.state / "heavy.lock"):
+            future = pool.submit(c.validate, "T-1", task["lease"], level)
+            try:
+                result = future.result(timeout=2)
+            except concurrent.futures.TimeoutError:
+                pytest.fail("fast checks were unnecessarily blocked by full regression")
+            assert result["status"] == "PASS"
