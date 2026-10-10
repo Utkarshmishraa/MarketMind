@@ -430,3 +430,31 @@ def test_wsl_paths_bypass_shell_reconstruction(monkeypatch):
     monkeypatch.setattr(m, "run", lambda argv: calls.append(argv) or "/mnt/c/fixture")
     assert m.wsl_path(Path("C:/fixture")) == "/mnt/c/fixture"
     assert calls[0][3:6] == ["--exec", "wslpath", "-a"]
+
+
+def test_wsl_validation_explicitly_enforces_full_checks_and_resource_budget():
+    argv = m.wsl_validation_command("bridge.sh", "objects", "a" * 40, "release-gate.sh")
+    assert argv[3:5] == ["--exec", "env"]
+    for flag in ("GATE_FULL=1", "GATE_JOBS=2", "GATE_ALLOW_NO_BROWSER=0", "MUTATION_FLOOR_SKIP=0", "UPDATE_SNAPSHOTS=0"):
+        assert flag in argv
+
+
+def test_explicit_unpublished_revision_preserves_frozen_history(c):
+    release = c.freeze("weekend")
+    revised = c.revise("weekend", "fix candidate validation configuration")
+    assert revised["frozen"] is None
+    assert revised["superseded"][0]["sha"] == release["frozen"]
+    assert m.git(release["worktree"], "rev-parse", "HEAD") == release["frozen"]
+
+
+def test_revision_refuses_active_validation_or_published_pr(c):
+    c.freeze("weekend")
+    with m.file_lock(c.state / "heavy.lock"):
+        with pytest.raises(m.Refused):
+            c.revise("weekend", "reason")
+    with c.db() as db:
+        release = c.get(db, "releases", "weekend")
+        release["pr"] = "https://example.invalid/pr/1"
+        db.execute("UPDATE releases SET data=? WHERE id=?", (json.dumps(release), "weekend"))
+    with pytest.raises(m.Refused, match="unpublished"):
+        c.revise("weekend", "reason")

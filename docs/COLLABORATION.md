@@ -149,6 +149,12 @@ main merge or deployment. It refuses another open main PR. The report includes
 task/agent/source SHAs, validation timings, missing checks, risks and rollback
 steps. Draft publication is not approval; keep it draft until full validation is
 green. Only the owner approves the frozen SHA. Any ref movement invalidates review.
+Before a PR exists, `revise CYCLE --reason "..."` can reopen an idle candidate
+for validated corrections, preserving the superseded SHA and reason in the audit
+store. It refuses an active heavy validation, published PR or owner rejection.
+Once published, coordinate revisions explicitly with the owner; never silently
+rewrite a reviewed candidate. Windows validation settings are passed through
+Linux `env`, since arbitrary Windows environment variables do not reach WSL.
 After the owner merges, `rollover OLD NEXT` verifies the merged PR's exact frozen
 head and fetched main ancestry, then creates the next isolated release cycle.
 Production remains a separate explicit owner action via OPERATIONS section 4,
