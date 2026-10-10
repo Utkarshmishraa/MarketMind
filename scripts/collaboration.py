@@ -706,17 +706,30 @@ class Coordinator:
                 self.event(db, cycle, "FROZEN", {"sha": sha})
                 return release
 
-    def revise(self, cycle, reason):
+    def revise(self, cycle, reason, approval=None):
         if not reason.strip():
             raise Refused("an explicit candidate-revision reason is required")
         with file_lock(self.state / "integration.lock"), file_lock(self.state / "heavy.lock"), self.db() as db:
             release = self.get(db, "releases", cycle)
-            if release["pr"] or release["status"] == "REJECTED" or not release["frozen"]:
+            if release["status"] == "REJECTED" or not release["frozen"]:
                 raise Refused("only unpublished frozen candidates can be revised; preserve owner review")
-            release.setdefault("superseded", []).append(dict(sha=release["frozen"], reason=reason))
+            if release["pr"]:
+                if not approval or not approval.strip():
+                    raise Refused("only unpublished candidates can be revised without explicit owner approval")
+                remote = json.loads(run(["gh", "pr", "view", release["pr"], "--json",
+                                         "state,isDraft,headRefOid,headRefName,baseRefName"], self.repo))
+                if (remote.get("state") != "OPEN" or not remote.get("isDraft")
+                    or remote.get("headRefOid") != release["frozen"]
+                    or remote.get("headRefName") != release["branch"] or remote.get("baseRefName") != "main"):
+                    raise Refused("only the unchanged open draft PR may receive an owner-authorized revision")
+            clean(release["worktree"])
+            if git(release["worktree"], "rev-parse", "HEAD") != release["frozen"]:
+                raise Refused("candidate changed; preserve frozen history")
+            release.setdefault("superseded", []).append(dict(sha=release["frozen"], reason=reason, approval=approval))
             release.update(frozen=None, status="OPEN")
             db.execute("UPDATE releases SET data=? WHERE id=?", (json.dumps(release), cycle))
-            self.event(db, cycle, "UNPUBLISHED_CANDIDATE_REVISED", {"reason": reason})
+            self.event(db, cycle, "OWNER_AUTHORIZED_REVISION" if release["pr"] else "UNPUBLISHED_CANDIDATE_REVISED",
+                       {"reason": reason, "approval": approval, "pr": release["pr"]})
             return release
 
     def validate_release(self, cycle):
@@ -1029,6 +1042,7 @@ def main(argv=None):
     p.add_argument("--rounds", type=int, default=1); p.add_argument("--interval", type=int, default=30)
     p = sub.add_parser("reject"); p.add_argument("cycle"); p.add_argument("--approval", required=True)
     p = sub.add_parser("revise"); p.add_argument("cycle"); p.add_argument("--reason", required=True)
+    p.add_argument("--approval")
     sub.add_parser("status")
     args = parser.parse_args(argv)
     c = Coordinator(args.repo)
@@ -1056,7 +1070,7 @@ def main(argv=None):
                 raise Refused("supervision requires 1..2880 rounds and interval >=15 seconds")
             result = supervise(c, args.cycle, args.rounds, args.interval)
         elif cmd == "reject": result = c.reject(args.cycle, args.approval)
-        elif cmd == "revise": result = c.revise(args.cycle, args.reason)
+        elif cmd == "revise": result = c.revise(args.cycle, args.reason, args.approval)
         elif cmd == "validate-release" and args.background:
             log = c.state / f"background-{identifier(args.cycle)}.log"
             with log.open("a") as out:

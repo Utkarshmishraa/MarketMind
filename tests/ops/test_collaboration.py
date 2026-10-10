@@ -476,3 +476,40 @@ def test_fast_validation_does_not_wait_for_full_regression(c, monkeypatch, level
             except concurrent.futures.TimeoutError:
                 pytest.fail("fast checks were unnecessarily blocked by full regression")
             assert result["status"] == "PASS"
+
+
+def test_owner_authorized_draft_revision_preserves_same_pr(c, monkeypatch):
+    release = c.freeze("weekend")
+    url = "https://example.invalid/pr/1"
+    with c.db() as db:
+        release["pr"] = url
+        db.execute("UPDATE releases SET data=? WHERE id=?", (json.dumps(release), "weekend"))
+    original = m.run
+    remote = {"state": "OPEN", "isDraft": True, "headRefOid": release["frozen"],
+              "headRefName": release["branch"], "baseRefName": "main"}
+    monkeypatch.setattr(m, "run", lambda argv, *a, **kw:
+                        json.dumps(remote) if argv[0] == "gh" else original(argv, *a, **kw))
+    revised = c.revise("weekend", "repair strict gate", approval="owner approves repair scope")
+    assert revised["pr"] == url
+    assert revised["frozen"] is None
+    assert revised["superseded"][-1]["sha"] == release["frozen"]
+    assert revised["superseded"][-1]["approval"] == "owner approves repair scope"
+    assert m.git(release["worktree"], "rev-parse", "HEAD") == release["frozen"]
+
+
+@pytest.mark.parametrize("change", [
+    {"state": "CLOSED"}, {"state": "MERGED"}, {"isDraft": False},
+    {"headRefOid": "0" * 40}, {"headRefName": "other"}, {"baseRefName": "develop"},
+])
+def test_authorized_revision_refuses_changed_or_review_ready_pr(c, monkeypatch, change):
+    release = c.freeze("weekend")
+    with c.db() as db:
+        release["pr"] = "https://example.invalid/pr/1"
+        db.execute("UPDATE releases SET data=? WHERE id=?", (json.dumps(release), "weekend"))
+    remote = dict(state="OPEN", isDraft=True, headRefOid=release["frozen"],
+                  headRefName=release["branch"], baseRefName="main")
+    remote.update(change)
+    monkeypatch.setattr(m, "run", lambda *a, **kw: json.dumps(remote))
+    with pytest.raises(m.Refused, match="draft PR"):
+        c.revise("weekend", "reason", approval="owner authorizes revision")
+    assert c.release("weekend")["frozen"] == release["frozen"]
