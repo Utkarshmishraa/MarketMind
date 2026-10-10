@@ -11,7 +11,7 @@ export default function CriticalBanner({items = [], readOnly, onAck = () => {}, 
   return (
     <>
       {/* The live region changes only when a NEW critical alert arrives (never on a route change). */}
-      <div className={styles.sr} role="alert" aria-live="assertive">{announce}</div>
+      <div className={styles.sr} data-testid="global-alert-announcer" role="alert" aria-live="assertive">{announce}</div>
       {top ? (
         <aside className={styles.banner} data-global-alert={top.event} data-sev={top.severity} aria-label="Critical alert on a held trade">
           <strong className={styles.label}>{top.severity === 'critical' ? 'URGENT' : 'STOP NEAR'}</strong>

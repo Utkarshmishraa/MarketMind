@@ -35,6 +35,7 @@ test('two tabs + the :8001 desk frame: one STOP_HIT sounds exactly once', async 
   await context.route('**/api/orchestrator/alerts/acks**', (route) => route.fulfill(json({ acks: [] })));
   await context.route('**/api/orchestrator/desk/day-policy', (route) => route.fulfill(json({})));
   await context.route('**/api/shell/context', (route) => route.fulfill(json({ lan: false, readOnly: false })));
+  await context.route('**/api/news**', (route) => route.fulfill(json({items: [], total: 0, page: {nextOffset: 0, hasMore: false}})));
   // The desk on :8001: a minimal page that loads the real alerts-fx.js (its pure part + browser layer).
   await context.route('http://127.0.0.1:8001/', (route) => route.fulfill({ status: 200, contentType: 'text/html',
     body: '<!doctype html><html><body><div id="app"><div class="topbar"></div></div><script src="/alerts-fx.js"></script></body></html>' }));
@@ -46,7 +47,10 @@ test('two tabs + the :8001 desk frame: one STOP_HIT sounds exactly once', async 
   const alertText = news.locator('[data-global-alert] [data-testid="global-alert-visible-text"]');
   await expect(alertText).toBeVisible();
   await expect(alertText).toHaveAttribute('aria-hidden', 'true');
-  await expect(news.getByRole('alert')).toContainText('Critical: NIFTY26OCT24500CE');
+  const announcer = news.getByTestId('global-alert-announcer');
+  await expect(announcer).toHaveCount(1);
+  await expect(announcer).toHaveAttribute('aria-live', 'assertive');
+  await expect(announcer).toContainText('Critical: NIFTY26OCT24500CE');
   const desk = await context.newPage();
   await desk.goto('/orchestrator');
   await desk.bringToFront();
