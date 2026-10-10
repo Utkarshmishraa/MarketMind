@@ -85,3 +85,14 @@ bounded feed region so filters and the newest story stay in the viewport. The mo
 T-630's mocked shell test verifies that a production build with the release SHA `abcdef123456` displays `abcdef12`
 instead of the old `development` fallback. This text-only correction does not change the shell geometry, so no visual
 baseline was refreshed.
+
+T-646/T-649 review refresh: these six images were regenerated from the deterministic mocked release build after the
+Tracker P&L contract and accessible alert changes. The existing six-case visual suite passes at the committed
+tolerance; each image below records the visible change that justified the refresh.
+
+- `dashboard-v2-1366x768-linux.png` — the Dashboard now shows its collapsed `Closed-leg P&L details (2)` disclosure under the realised-net tile, exposing the T-620 contract basis on request.
+- `dashboard-v2-1673x908-linux.png` — the same collapsed closed-leg contract disclosure is present at the wider shell width; the daily net remains −₹331.96.
+- `portfolio-1366x768-linux.png` — Portfolio now includes the collapsed Trade Tracker P&L contract disclosure and Kite total quantity, T1, and pledged tags; allocation reflects settled + T1 shares.
+- `portfolio-1673x908-linux.png` — the same contract disclosure and total-share allocation appear at the wider width, with the holdings and import panels remaining in their two-column layout.
+- `personal-trades-v2-1366x768-linux.png` — the KPI bases now name Tracker `pnl_today` / `charges_today`; the selected open leg's P&L is contract-backed (+₹88.00), and closed net remains +₹29,305.00.
+- `personal-trades-v2-1673x908-linux.png` — the same Tracker bases and contract-backed open P&L are visible in the taller layout; the closed list and trade file remain within the shell viewport.
