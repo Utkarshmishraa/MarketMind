@@ -521,9 +521,15 @@ def scoreboard_section(study: Path, day: str) -> dict:
                "--sessions", day, "--ideas-db", str(copy), "--data-dir", str(data), "--out", str(work / "out")]
         if os.geteuid() == 0:
             owner = _owner()
-            for p in (work, copy, work / "out"):
-                shutil.chown(p, owner, owner)
-            cmd = ["runuser", "-u", owner, "--"] + cmd
+            # A clean release gate lives below a private mode-0700 /tmp parent, which the service user cannot
+            # traverse. Keep the normal service-user isolation when the checkout is reachable; run as root only for
+            # this root-owned ephemeral test copy when that parent blocks the service user.
+            can_read_checkout = subprocess.run(["runuser", "-u", owner, "--", "test", "-x", str(mia)],
+                                               check=False, capture_output=True).returncode == 0
+            if can_read_checkout:
+                for p in (work, copy, work / "out"):
+                    shutil.chown(p, owner, owner)
+                cmd = ["runuser", "-u", owner, "--"] + cmd
         res = subprocess.run(cmd, cwd=str(mia), capture_output=True, text=True, timeout=900)
         found = sorted((work / "out").glob("scoreboard_*.json"))
         if res.returncode != 0 or not found:

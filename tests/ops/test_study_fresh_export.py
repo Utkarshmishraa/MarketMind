@@ -80,6 +80,10 @@ def test_fresh_session_behaviour():
     ps = _powershell()
     if not ps:
         pytest.skip("powershell not reachable")
+    # Windows cannot traverse the release gate's mode-0700 /tmp checkout via \wsl$; the same behavior test runs
+    # from the mounted Windows checkout, while this clean-copy run retains the static assertions above.
+    if ps.lower().endswith("powershell.exe") and str(ROOT).startswith("/tmp/"):
+        pytest.skip("Windows PowerShell cannot access the private WSL /tmp release-gate checkout")
     script = PS.replace("__SHARED__", _win(ROOT / "scripts" / "MarketMind-Shared.ps1"))
     # WSL interop cannot launch Windows PowerShell with a Linux-only current directory (the clean release gate runs
     # from /tmp). Keep the fixture source in its original location but use a Windows-visible cwd for the process.
