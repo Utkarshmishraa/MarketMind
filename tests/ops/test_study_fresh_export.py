@@ -81,8 +81,11 @@ def test_fresh_session_behaviour():
     if not ps:
         pytest.skip("powershell not reachable")
     script = PS.replace("__SHARED__", _win(ROOT / "scripts" / "MarketMind-Shared.ps1"))
+    # WSL interop cannot launch Windows PowerShell with a Linux-only current directory (the clean release gate runs
+    # from /tmp). Keep the fixture source in its original location but use a Windows-visible cwd for the process.
+    cwd = "/mnt/c" if Path("/mnt/c").is_dir() else None
     res = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
-                         capture_output=True, text=True, timeout=120)
+                         capture_output=True, text=True, timeout=120, cwd=cwd)
     lines = {l.split("|")[0]: l.strip().split("|")[1:] for l in res.stdout.splitlines() if "|" in l}
     assert set(lines) == {"A", "B", "C", "D"}, (res.stdout, res.stderr)
     # A: trading day after 15:50, only a 02:03 export -> no file, it is stale (superseded, a new export is made)

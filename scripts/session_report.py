@@ -509,7 +509,9 @@ def scoreboard_section(study: Path, day: str) -> dict:
         return {"ran": False, "reason": "the study has no orchestrator database"}
     if not (mia / "replay_lab" / "tools" / "scoreboard.py").is_file() or not py.exists():
         return {"ran": False, "reason": f"scoreboard tool or Python not found on this machine ({mia}, {py})"}
-    work = Path(tempfile.mkdtemp(prefix="mm-scoreboard-"))
+    # When the release gate runs as root it gives its private TMPDIR to the service user for the scoreboard. That
+    # user cannot traverse the gate's mode-0700 parent, so put only this private, chowned scratch directory in /tmp.
+    work = Path(tempfile.mkdtemp(prefix="mm-scoreboard-", dir="/tmp" if os.geteuid() == 0 else None))
     try:
         os.chmod(work, 0o700)
         copy = work / "orchestrator.sqlite3"

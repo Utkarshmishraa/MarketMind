@@ -236,6 +236,7 @@ test('T-607 the header is one flat bar: logo is the only Dashboard link, no dupl
   for (const name of ['Portfolio', 'Research lab', 'Session and checks', 'Settings', 'System links', 'Batch jobs', 'Insight original (comparison)']) {
     await expect(header.getByRole('link', {name, exact: true})).toBeVisible();
   }
+  if (await wideMore.count()) await wideMore.click();
   // narrower: the bar stays one row and the pages that do not fit are one click away in "More (n)"
   await page.setViewportSize({width: 1280, height: 720});
   const more = page.locator('[data-shell-more]');
