@@ -26,7 +26,7 @@ describe('T-630 shell version source', () => {
 
   it('uses the current Git SHA for an untagged production checkout', () => {
     const runGit = args => args[0] === 'describe' ? (() => { throw new Error('untagged'); })() : '12345678abcd';
-    expect(marketMindVersion({NODE_ENV: 'production'}, runGit)).toBe('12345678');
+    expect(marketMindVersion({NODE_ENV: 'production'}, runGit, '')).toBe('12345678');
   });
 
   it('uses the git-archive substituted SHA when a release build has no .git directory', () => {
@@ -40,6 +40,6 @@ describe('T-630 shell version source', () => {
 
   it('uses a neutral label when a production export has no tag or build SHA', () => {
     const runGit = () => { throw new Error('no Git metadata'); };
-    expect(marketMindVersion({NODE_ENV: 'production'}, runGit)).toBe('unversioned');
+    expect(marketMindVersion({NODE_ENV: 'production'}, runGit, '')).toBe('unversioned');
   });
 });
