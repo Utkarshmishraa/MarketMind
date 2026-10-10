@@ -5,6 +5,16 @@ import time
 from pathlib import Path
 from contextlib import contextmanager
 
+from market_observability.sqlite_migrations import Migration, migrate
+
+# T-488 (ADR-16): numbered schema migrations tracked in PRAGMA user_version, backup first (see sqlite_migrations).
+# Version 1 is the original table; IF NOT EXISTS lets an existing version-0 database adopt it without a change.
+MIGRATIONS = (
+    Migration(1, "notifications table", sql=(
+        "CREATE TABLE IF NOT EXISTS notifications (event_id TEXT PRIMARY KEY, payload TEXT NOT NULL, "
+        "state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, due REAL NOT NULL DEFAULT 0)",)),
+)
+
 
 class NotificationRepository:
     def __init__(self, path: Path):
@@ -24,8 +34,8 @@ class NotificationRepository:
             conn.close()
 
     def initialize(self):
-        with self.connect() as conn:
-            conn.execute("CREATE TABLE IF NOT EXISTS notifications (event_id TEXT PRIMARY KEY, payload TEXT NOT NULL, state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, due REAL NOT NULL DEFAULT 0)")
+        """Run the numbered migrations (backup first; refuses a database newer than this code)."""
+        return migrate(self.path, MIGRATIONS)
 
     def accept(self, event_id, payload):
         encoded = json.dumps(payload, sort_keys=True, allow_nan=False)
