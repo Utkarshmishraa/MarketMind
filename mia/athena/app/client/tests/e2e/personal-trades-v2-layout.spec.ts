@@ -16,7 +16,8 @@ const daysAgo = (n: number) => istDay(new Date(now.getTime() - n * 86_400_000));
 const OPEN_LEVELS = {
   id: 'O1', status: 'OPEN', tradingsymbol: 'NIFTY26O1322550PE', display_name: 'NIFTY 13th w OCT 22550 PE', underlying: 'NIFTY', option_type: 'PE',
   kind: 'OPTION', exchange: 'NFO', product: 'NRML', side: 'BUY', quantity: 65, lots: 1, lot_size: 65, max_quantity: 65, avg_price: 150.4,
-  ltp: 152.6, pnl: 143, unrealised: 143, realised: 0, pnl_pct: 1.46, opened_at: at('09:51:00'),
+  ltp: 152.6, pnl: 143, unrealised: 143, gross_since_entry: 143, gross_since_entry_basis: 'Kite mark × quantity', gross_since_entry_reason: null,
+  realised: 0, pnl_pct: 1.46, opened_at: at('09:51:00'),
   underlying_ltp: 22550.25, underlying_as_of: new Date(now.getTime() - 75_000).toISOString(), underlying_source: 'SIGNAL_ENGINE',
   levels: {status: 'AVAILABLE', stop: 138.2, targets: [162.5, 171.0, 184.25], underlying_invalidation: 22710, method: 'atr', config_version: 'levels-v3'},
   risk_now: {stop: 138.2, stop_source: 'MIA_RULE', risk_at_stop: 845.2, risk_at_stop_r: 0.14, r_multiple_now: 0.18},
@@ -27,7 +28,8 @@ const OPEN_LEVELS = {
 const OPEN_NO_LEVELS = {
   ...OPEN_LEVELS, id: 'O2', tradingsymbol: 'BANKNIFTY26OCT56500CE', display_name: 'BANKNIFTY OCT 56500 CE', underlying: 'BANKNIFTY', option_type: 'CE',
   underlying_ltp: null, underlying_as_of: null, underlying_source: null, underlying_reason: 'Signal Engine quote has not been captured',
-  lot_size: 30, quantity: 30, max_quantity: 30, avg_price: 210, ltp: 204.5, pnl: -165, unrealised: -165, opened_at: at('10:20:00'),
+  lot_size: 30, quantity: 30, max_quantity: 30, avg_price: 210, ltp: 204.5, pnl: -165, unrealised: -165,
+  gross_since_entry: -165, gross_since_entry_basis: 'Kite mark × quantity', gross_since_entry_reason: null, opened_at: at('10:20:00'),
   levels: {status: 'UNAVAILABLE', stop: null, targets: [], reasons: ['Orchestrator levels unreachable (simulated)']},
   risk_now: {stop: 196, stop_source: 'USER', risk_at_stop: 512, risk_at_stop_r: 0.09, r_multiple_now: -0.39},
   user_plan: {stop: 196, initial_stop: 196, initial_set_at: at('10:21:00'), set_at: at('10:21:00'), source: 'USER', moves: []},

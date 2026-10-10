@@ -23,7 +23,8 @@ const daysAgo = (n: number) => istDay(new Date(NOW.getTime() - n * 86_400_000));
 const OPEN_LEVELS = {
   id: 'O1', status: 'OPEN', tradingsymbol: 'SENSEX2610871500PE', display_name: 'SENSEX 8th w OCT 71500 PE (fixture, long contract name)', underlying: 'SENSEX', option_type: 'PE',
   kind: 'OPTION', exchange: 'BFO', product: 'NRML', side: 'BUY', quantity: 40, lots: 2, lot_size: 20, max_quantity: 40, avg_price: 150.4,
-  ltp: 152.6, pnl: 88, unrealised: 88, realised: 0, pnl_pct: 1.46, opened_at: at('09:51:00'), price_source: 'KITE_WS_TICK_LAST', price_at: at('11:41:50'),
+  ltp: 152.6, pnl: 88, unrealised: 88, gross_since_entry: 88, gross_since_entry_basis: 'Kite mark × quantity', gross_since_entry_reason: null,
+  realised: 0, pnl_pct: 1.46, opened_at: at('09:51:00'), price_source: 'KITE_WS_TICK_LAST', price_at: at('11:41:50'),
   levels: {status: 'AVAILABLE', stop: 138.2, targets: [162.5, 171.0, 184.25], underlying_invalidation: 81710, method: 'atr', config_version: 'levels-v3'},
   risk_now: {stop: 138.2, stop_source: 'MIA_RULE', risk_at_stop: 488, risk_at_stop_r: 0.08, r_multiple_now: 0.18},
   risk_inputs: {status: 'OPEN', entry_charges: 20.5, partial_exit_charges: 0, current_stop: 138.2, stop_source: 'MIA_RULE'},
@@ -32,7 +33,8 @@ const OPEN_LEVELS = {
 };
 const OPEN_NO_LEVELS = {
   ...OPEN_LEVELS, id: 'O2', tradingsymbol: 'BANKNIFTY26OCT56500CE', display_name: 'BANKNIFTY OCT 56500 CE', underlying: 'BANKNIFTY', option_type: 'CE', exchange: 'NFO',
-  lot_size: 30, quantity: 30, max_quantity: 30, lots: 1, avg_price: 210, ltp: 204.5, pnl: -165, unrealised: -165, opened_at: at('10:20:00'),
+  lot_size: 30, quantity: 30, max_quantity: 30, lots: 1, avg_price: 210, ltp: 204.5, pnl: -165, unrealised: -165,
+  gross_since_entry: -165, gross_since_entry_basis: 'Kite mark × quantity', gross_since_entry_reason: null, opened_at: at('10:20:00'),
   levels: {status: 'UNAVAILABLE', stop: null, targets: [], reasons: ['Orchestrator levels unreachable (simulated)']},
   risk_now: {stop: 196, stop_source: 'USER', risk_at_stop: 512, risk_at_stop_r: 0.09, r_multiple_now: -0.39},
   user_plan: {stop: 196, initial_stop: 196, initial_set_at: at('10:21:00'), set_at: at('10:21:00'), source: 'USER', moves: []},
@@ -128,6 +130,7 @@ for (const [width, height] of SIZES) {
     await expect(page.getByTestId('closed-toggle')).toContainText('Closed (10)');
     await expect(page.getByTestId('closed-toggle')).toContainText('net +₹29,305.00');
     await expect(page.getByTestId('strip-realised')).toContainText('+₹2,930.50');
+    await expect(page.getByTestId('trade-file')).toContainText('+₹88.00');
     await page.mouse.move(0, 0);
     await page.waitForTimeout(400);
     const shot = await page.screenshot();
