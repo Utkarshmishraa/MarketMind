@@ -71,6 +71,17 @@ def session_open(now: datetime, calendar: dict) -> bool:
     return is_trading_day(t.date(), calendar) and in_session(t)
 
 
+def closer_active(now: datetime, calendar: dict) -> bool:
+    """T-644: the bar closer runs on a trading day from the session open on, NOT only inside the session. The last
+    minute (15:14 in the CAS era) closes at session end + grace, and no continuous-session tick can follow it (later
+    ticks are closing-auction ticks, out of session), so a closer gated on ``session_open`` never closed that minute or
+    the buckets ending at the session end. After the end the flushes are no-ops: builders hold session minutes only."""
+    from .bars import session_window
+    t = now.astimezone(IST)
+    w = session_window(t.date())
+    return w is not None and is_trading_day(t.date(), calendar) and t.timetz().replace(tzinfo=None) >= w[0]
+
+
 IDLE_RETRY_ENV = "MARKETMIND_COLLECTOR_IDLE_RETRY_S"
 IDLE_RETRY_DEFAULT_S = 900.0
 RETRY_WINDOW = ((8, 30), (15, 45))      # IST: pre-open .. just after close, trading days only
@@ -775,10 +786,9 @@ class Engine:
 
     async def _tick_loop(self) -> None:
         """Flush quiet minutes/buckets so a bar closes without waiting for the next tick (design 3.5)."""
-        m = self._mods["bars"]
         while True:
             now = self.now().astimezone(IST)
-            if session_open(now, self.calendar) and self.warmup["state"] in ("done", "backfilling today"):
+            if closer_active(now, self.calendar) and self.warmup["state"] in ("done", "backfilling today"):
                 for rt in self.runtimes.values():
                     if getattr(rt, "builder", None) is None:
                         continue
