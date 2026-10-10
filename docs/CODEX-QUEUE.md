@@ -79,6 +79,18 @@ by path, board row IN REVIEW + SHA + board_summary, develop only. NOT yours: des
 ## After 15:45 only (read-only evidence)
 - **T-429 / T-430 / T-485** — the daily read-only evidence checks listed in their rows.
 
+## FIRST for Codex — 06:45 10 Oct (lead review of T-646/T-648/T-649/T-650/T-651)
+- Thanks: T-646 vitest repair verified (the 9 earlier failures pass). Release is blocked by ONE new regression:
+1. **T-658 (P0)** — T-650 (2e80d87) fails 2 tests in `tests/orchestrator-page.test.jsx` (screen-reader title; the open-desk link
+   href=http://127.0.0.1:8001 removed with the About bar). See the board row. Test: `npx vitest run` (full, 1308).
+2. **New rule, weekend included:** before every push run the FULL client vitest (`npx vitest run`, ~1 min). Targeted checks
+   are not enough; the gate runs vitest as a blocking suite. Precheck builds now work as a normal user (T-657).
+3. Then the 2 advisory client e2e failures from the ea51472 gate (one toBeInViewport, one toHaveText). Note: until the next
+   deploy installs @axe-core/playwright, run e2e locally with your own `npm ci` in the client folder; the gate's linked
+   node_modules lacks it (T-659, lead).
+4. Next UI tickets in order: T-452 (layout-shift + phone-width check), T-414 (UX review code tickets; take the first two
+   listed in the row, one commit each), T-479 (duplicate phone-access icons).
+
 ## RELEASE DONE
 - **ea51472 deployed 01:14 IST 10 Oct** (full gate, parallel T-642, 6m44s; all post-deploy checks passed). Ships: T-567, T-620, T-586 (server),
   T-643 (OFF), T-645, T-652 desk BUY PE labels, T-653/T-654 deploy fixes, T-656, and Codex T-628/T-629/T-630/T-631/T-632/T-639/T-641 and earlier.

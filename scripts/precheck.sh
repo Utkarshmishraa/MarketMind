@@ -8,6 +8,9 @@ WHAT="${1:-all}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 W="$(mktemp -d /tmp/precheck.XXXXXX)"
 trap 'rm -rf "$W"' EXIT
+# T-657: logs live in a per-run folder that survives the run (fixed /tmp names left by a root run made every later
+# build "fail" with permission denied, and the e2e logs vanished with $W).
+LOGS="$(mktemp -d /tmp/precheck-logs.XXXXXX)"; echo "precheck logs: $LOGS"
 git -C "$REPO" archive HEAD | tar -x -C "$W"
 fail=0
 if [ "$WHAT" = client ] || [ "$WHAT" = all ]; then
@@ -21,11 +24,11 @@ if [ "$WHAT" = client ] || [ "$WHAT" = all ]; then
   for e in "$AIAD_NM"/* "$AIAD_NM"/.bin; do b="$(basename "$e")"; [ -e "$A/node_modules/$b" ] || [ -L "$A/node_modules/$b" ] || ln -sn "$e" "$A/node_modules/$b"; done
   (cd "$C" && timeout 600 ./node_modules/.bin/vitest run) || { echo "PRECHECK FAIL: vitest"; fail=1; }
   # Same as the release gate: dead backend ports in the build, then client e2e + visual regression on it (T-618).
-  (cd "$A" && NEXT_TELEMETRY_DISABLED=1 timeout 600 ./node_modules/.bin/next build --webpack >/tmp/precheck-aiad-build.log 2>&1) || { echo "PRECHECK FAIL: AIAD web build (see /tmp/precheck-aiad-build.log)"; grep -iE "error|failed" /tmp/precheck-aiad-build.log | head -10; fail=1; }
-  (cd "$C" && NEXT_PUBLIC_AIAD_URL=http://127.0.0.1:3110 NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 600 ./node_modules/.bin/next build >/tmp/precheck-build.log 2>&1) || { echo "PRECHECK FAIL: next build (see /tmp/precheck-build.log)"; grep -iE "error|failed" /tmp/precheck-build.log | head -10; fail=1; }
-  CLIENT_E2E_LOGDIR="$W/client-e2e-logs" bash "$W/scripts/client-e2e.sh" "$C" | tee "$W/client-e2e.out"
-  grep -q '^\[PASS\] client e2e' "$W/client-e2e.out" || { echo "PRECHECK FAIL: client e2e"; fail=1; }
-  grep -q '^\[PASS\] visual regression' "$W/client-e2e.out" || { echo "PRECHECK FAIL: visual regression"; fail=1; }
+  (cd "$A" && NEXT_TELEMETRY_DISABLED=1 timeout 600 ./node_modules/.bin/next build --webpack >$LOGS/aiad-build.log 2>&1) || { echo "PRECHECK FAIL: AIAD web build (see $LOGS/aiad-build.log)"; grep -iE "error|failed" $LOGS/aiad-build.log | head -10; fail=1; }
+  (cd "$C" && NEXT_PUBLIC_AIAD_URL=http://127.0.0.1:3110 NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 600 ./node_modules/.bin/next build >$LOGS/client-build.log 2>&1) || { echo "PRECHECK FAIL: next build (see $LOGS/client-build.log)"; grep -iE "error|failed" $LOGS/client-build.log | head -10; fail=1; }
+  CLIENT_E2E_LOGDIR="$LOGS/client-e2e-logs" bash "$W/scripts/client-e2e.sh" "$C" | tee "$LOGS/client-e2e.out"
+  grep -q '^\[PASS\] client e2e' "$LOGS/client-e2e.out" || { echo "PRECHECK FAIL: client e2e"; fail=1; }
+  grep -q '^\[PASS\] visual regression' "$LOGS/client-e2e.out" || { echo "PRECHECK FAIL: visual regression"; fail=1; }
   # UPDATE_SNAPSHOTS=1: copy the regenerated baselines back into the checkout for review (tests/e2e/README.md).
   if [ "${UPDATE_SNAPSHOTS:-0}" = 1 ]; then cp -r "$C/tests/e2e/__screenshots__/." "$REPO/mia/athena/app/client/tests/e2e/__screenshots__/" && git -C "$REPO" status --short -- mia/athena/app/client/tests/e2e/__screenshots__; fi
 fi
