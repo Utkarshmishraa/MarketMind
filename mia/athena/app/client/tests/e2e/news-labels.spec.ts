@@ -35,3 +35,18 @@ test('news cards identify the feed and explain that labels are keyword matches',
   await expect(page.getByText('MarketMind keyword rule · possible channel: Rates / currency / capital flows · not proven cause.', { exact: true }))
     .toBeVisible();
 });
+
+test('T-664 news stories sort by publication time, with undated stories last', async ({page}) => {
+  await page.route('**/news?**', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({items: [
+      {id: 'old', title: 'Older report', url: 'https://publisher.test/old', source: 'Wire | Publisher', publishedAt: '2026-10-08T09:00:00Z', verification: {sourceCount: 4}},
+      {id: 'middle', title: 'Middle report', url: 'https://publisher.test/middle', source: 'Wire | Publisher', publishedAt: '2026-10-09T10:00:00Z', verification: {sourceCount: 1}},
+      {id: 'new', title: 'New report', url: 'https://publisher.test/new', source: 'Wire | Publisher', publishedAt: '2026-10-09T14:00:00Z', indiaImpact: [{channel: 'rates', interpretation: 'fixture'}], verification: {sourceCount: 1}},
+      {id: 'newest', title: 'Newest report', url: 'https://publisher.test/newest', source: 'Wire | Publisher', publishedAt: '2026-10-09T15:00:00Z', indiaImpact: [{channel: 'rates', interpretation: 'fixture'}], verification: {sourceCount: 1}},
+      {id: 'undated', title: 'Undated report', url: 'https://publisher.test/undated', source: 'Wire | Publisher', verification: {sourceCount: 1}},
+    ], total: 5, page: {hasMore: false, nextOffset: null}, ingestion: {sourceCount: 1, activeSources: 1, sourcesCompleted: 1, refreshing: false}, fetchedAt: '2026-10-09T15:01:00Z'}),
+  }));
+  await page.goto('/news');
+  await expect(page.locator('article h2')).toHaveText(['Newest report', 'New report', 'Middle report', 'Older report', 'Undated report']);
+});

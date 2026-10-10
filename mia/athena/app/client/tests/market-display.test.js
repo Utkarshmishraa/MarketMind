@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {researchTiming,mergeStories,researchRows,researchCountText} from '../lib/market-display';
+import {researchTiming,mergeStories,researchRows,researchCountText,sortStoriesByPublication} from '../lib/market-display';
 describe('research presentation does not approve entries',()=>{
   const now=new Date('2026-10-02T06:00:00Z');
   it('never treats an old or untimed trigger as a buy-now',()=>{
@@ -23,6 +23,11 @@ describe('research presentation does not approve entries',()=>{
     expect(researchCountText({},'sell','fno')).toBe('0');
   });
   it('does not create missing candidates to fill six slots',()=>expect(researchRows({buy:[{symbol:'ONE'}]},'buy')).toHaveLength(1));
+  it('orders news by publication time and leaves undated items at the end in stable order',()=>{
+    const rows=[{id:'old',publishedAt:'2026-10-08T09:00:00Z'},{id:'unknown-a'},
+      {id:'new',publishedAt:'2026-10-09T09:00:00Z'},{id:'unknown-b',publishedAt:'not-a-date'}];
+    expect(sortStoriesByPublication(rows).map(row=>row.id)).toEqual(['new','old','unknown-a','unknown-b']);
+  });
   it('never relabels a fresh option watch or armed setup as an entry trigger',()=>{
     for (const status of ['WATCH_ONLY','WATCHLIST','WATCH_CE','WATCH_PE','WATCHING','ARMED','SETUP_FORMING','WAIT']) {
       const result=researchTiming({status,entry_at:'2026-10-02T05:59:00Z',segment:'FNO'},null,now);

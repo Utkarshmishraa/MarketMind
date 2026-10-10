@@ -3,7 +3,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getMarketNews } from '@/lib/api-client';
 import {
-  feedResponseText, indiaImpactLabel, mergeStories, newsAttribution, reportedOutletsText, storyKey, tickerMatchText,
+  feedResponseText, indiaImpactLabel, mergeStories, newsAttribution, reportedOutletsText, sortStoriesByPublication, storyKey, tickerMatchText,
 } from '@/lib/market-display';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -98,7 +98,7 @@ export default function NewsPage() {
   const filtered = useMemo(() => items.filter(item => (filter === 'All' || (item.region || 'Global') === filter) && `${item.title || ''} ${item.description || ''}`.toLowerCase().includes(search.toLowerCase())), [items, filter, search]);
   const pinned = useMemo(() => [...items].sort((a,b) => Number(Boolean(b.indiaImpact?.length))-Number(Boolean(a.indiaImpact?.length)) || (Date.parse(b.publishedAt)||0)-(Date.parse(a.publishedAt)||0)).slice(0,2), [items]);
   const pinnedKeys=useMemo(()=>new Set(pinned.map(storyKey)),[pinned]);
-  const feed=useMemo(()=>filtered.filter(item=>!pinnedKeys.has(storyKey(item))),[filtered,pinnedKeys]);
+  const feed=useMemo(()=>sortStoriesByPublication(filtered.filter(item=>!pinnedKeys.has(storyKey(item)))),[filtered,pinnedKeys]);
   const feedRefreshing = Boolean(ingestion?.refreshing);
 
   return (

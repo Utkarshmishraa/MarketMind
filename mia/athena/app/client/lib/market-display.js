@@ -83,3 +83,15 @@ export function mergeStories(previous, incoming) {
   incoming.forEach(item => rows.set(storyKey(item), item));
   return [...rows.values()];
 }
+
+/** Publication time is the story order; undated or invalid timestamps stay at the end in their prior order. */
+export function sortStoriesByPublication(items) {
+  return items.map((item, index) => ({item, index, time: Date.parse(item?.publishedAt || '')}))
+    .sort((a, b) => {
+      const aKnown = Number.isFinite(a.time), bKnown = Number.isFinite(b.time);
+      if (aKnown !== bKnown) return aKnown ? -1 : 1;
+      if (!aKnown) return a.index - b.index;
+      return b.time - a.time || a.index - b.index;
+    })
+    .map(row => row.item);
+}
