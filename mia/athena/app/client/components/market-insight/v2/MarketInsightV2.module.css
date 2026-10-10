@@ -24,6 +24,8 @@
 .root button, .root a, .root select { font: inherit; color: inherit; }
 .root button:focus-visible, .root a:focus-visible, .root [tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .butterflyLegend { text-align: center; font-size: 12px; color: var(--dim); }
+.butterflyRow > b { text-align: center; font: 600 12px/1.1 var(--mono); background: var(--s2); border-radius: 3px; padding: 3px 4px; white-space: nowrap; }
+.butterflyRow > b small { font-size: 12px; font-weight: 600; }
 .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .up { color: var(--up); } .down { color: var(--down); } .mu { color: var(--mu); } .dim { color: var(--dim); }
 .act { color: var(--act); } .crit { color: var(--crit); } .ok { color: var(--ok); }
@@ -202,8 +204,6 @@
   .butterflyHead, .butterflyRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(64px, max-content) minmax(0, 1fr); align-items: center; gap: 6px; }
   .butterflyHead { color: var(--dim); font-size: 12px; letter-spacing: .05em; text-align: center; }
   .butterflyRow { min-height: 24px; }
-  .butterflyRow > b { text-align: center; font: 600 12px/1.1 var(--mono); background: var(--s2); border-radius: 3px; padding: 3px 4px; white-space: nowrap; }
-  .butterflyRow > b small { font-size: 12px; font-weight: 600; }
   .butterflyCe, .butterflyPe { cursor: help; }
   .butterflyRow[data-atm] > b { color: var(--focus); outline: 1px solid var(--line2); }
   .butterflyCe, .butterflyPe { display: flex; height: 14px; background: var(--s2); border-radius: 3px; overflow: hidden; }

@@ -26,6 +26,10 @@ function json(body: unknown, status = 200) {
 }
 
 function fixture(pathname: string): unknown {
+  if (pathname.includes('/api/market-insight/oi/analytics/')) return {
+    atm_strike: 22000,
+    strike_comparison: [{strike: 22000, is_atm: true, ce_oi: 125000, pe_oi: 140000, ce_oi_chg: 1000, pe_oi_chg: 1500}],
+  };
   if (pathname.endsWith('/api/aiad/status')) return {
     healthy: true, ollama: {status: 'ok', version: 'fixture', error: null}, models: [], warnings: [],
     hardware: {environment: 'SIMULATED', cpu: {model: 'fixture', physical_cores: 8, logical_cores: 16, utilization_percent: 3},
@@ -178,4 +182,7 @@ test('Market insight keeps the OI butterfly legend at the 12 px floor on a phone
   const legend = page.locator('small[class*="butterflyLegend"]');
   await expect(legend).toBeVisible();
   await expect.poll(() => legend.evaluate(el => Number.parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(12);
+  const atm = page.locator('[data-strike="22000"] small');
+  await expect(atm).toHaveText('ATM');
+  await expect.poll(() => atm.evaluate(el => Number.parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(12);
 });
