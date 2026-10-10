@@ -73,5 +73,3 @@ def test_modelled_replay_records_emitted_staged_idea_rejected_as_not_activated(m
     engine.write_rejected_candidates(rejected, path)
     import json
     assert json.loads(path.read_text(encoding="utf-8")) == json.loads(json.dumps(row, default=str))
-
-
