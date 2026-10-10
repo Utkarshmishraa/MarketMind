@@ -223,7 +223,7 @@ export function PersonalTradesView(props) {
       <span className={styles.grow} />
       <PageActs phone={phone} learn={learn} onLearn={onLearn} onTour={onTour} onSync={onSync} syncing={syncing} />
       {learn ? <button type="button" className={styles.btn} onClick={() => setGlossary(g => !g)} aria-expanded={glossary}>Glossary</button> : null}
-      <a className={styles.link} href="?pt=v1" aria-label="Current page" title="Back to the current Personal trades page (remembered in this browser)">Current page</a>
+      <a className={styles.link} href="?pt=v1" aria-label="Current page" title="Back to the current Personal trades page (remembered in this browser)"></a>
     </nav>
     {view === 'trades' ? null : <StatusPills strip={strip} phone={phone} demo={demo} positionsError={errors.positions} now={now} />}
     {learn && glossary ? <Glossary onClose={() => setGlossary(false)} /> : null}

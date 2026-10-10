@@ -41,8 +41,9 @@
 .crit { margin: 8px 0 0; font-size: 13.5px; color: var(--crit); background: var(--critBg); border: 1px solid var(--critL); border-radius: 6px; padding: 5px 8px; }
 .empty { color: var(--mu); font-size: 13.5px; padding: 8px 12px; margin: 0; }
 .link { color: var(--up); font-size: 13px; align-self: center; }
+.link::after { content: 'Current page'; }
 @media (min-width: 780px) and (max-width: 1280px) {
-  .root[data-view='trades'] > .views > .link { font-size: 0; }
+  .root[data-view='trades'] > .views > .link { font-size: 13px; }
   .root[data-view='trades'] > .views > .link::after { content: 'V1'; font-size: 13px; }
 }
 .stack { display: flex; flex-direction: column; gap: 12px; }
