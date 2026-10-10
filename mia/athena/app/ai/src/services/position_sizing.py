@@ -1,7 +1,7 @@
 """
 Position Sizing — Phase 2.
 
-Deterministic helpers for Kelly Criterion and risk-based position sizing.
+Deterministic helpers for fixed-risk position sizing and ATR reference levels.
 No network calls; pure math.
 """
 
@@ -20,13 +20,15 @@ def calculate_position_size(
     """
     Risk-based position size (number of shares).
 
-    Risks `max_risk_fraction * account_value * signal_confidence` on the trade.
+    Risks `max_risk_fraction * account_value` on the trade.
+    `signal_confidence` is retained for caller compatibility but ignored: an
+    uncalibrated alert score is not a probability or a sizing input (D-008).
     Stop distance = entry_price - stop_loss (must be positive for a long).
     """
     stop_distance = entry_price - stop_loss
     if stop_distance <= 0 or entry_price <= 0:
         return 0.0
-    risk_amount = account_value * max_risk_fraction * max(0.1, min(1.0, signal_confidence))
+    risk_amount = account_value * max_risk_fraction
     return risk_amount / stop_distance
 
 
