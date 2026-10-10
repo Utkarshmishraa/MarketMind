@@ -169,3 +169,13 @@ for (const [name, tab, selectedTab, heading] of AIAD_VIEWS) {
     });
   }
 }
+
+test('Market insight keeps the OI butterfly legend at the 12 px floor on a phone', async ({page}) => {
+  await mockBackends(page, ATHENA_BASE);
+  await page.setViewportSize({width: 390, height: 844});
+  const response = await page.goto('/market-insight', {waitUntil: 'domcontentloaded'});
+  expect(response?.status(), 'Market insight document response').toBeLessThan(400);
+  const legend = page.locator('small[class*="butterflyLegend"]');
+  await expect(legend).toBeVisible();
+  await expect.poll(() => legend.evaluate(el => Number.parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(12);
+});

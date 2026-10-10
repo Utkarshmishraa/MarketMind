@@ -23,6 +23,7 @@
 .root * { box-sizing: border-box; }
 .root button, .root a, .root select { font: inherit; color: inherit; }
 .root button:focus-visible, .root a:focus-visible, .root [tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.butterflyLegend { text-align: center; font-size: 12px; color: var(--dim); }
 .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .up { color: var(--up); } .down { color: var(--down); } .mu { color: var(--mu); } .dim { color: var(--dim); }
 .act { color: var(--act); } .crit { color: var(--crit); } .ok { color: var(--ok); }
@@ -209,7 +210,6 @@
   .butterflyCe { justify-content: flex-end; }
   .butterflyCe i { background: var(--down); border-radius: 3px 0 0 3px; }
   .butterflyPe i { background: var(--up); border-radius: 0 3px 3px 0; }
-  .butterflyLegend { text-align: center; font-size: 12px; color: var(--dim); }
   .questionPanel { display: flex; flex-direction: column; gap: 6px; container-type: inline-size; }
   /* T-608: every question is a visible button: 3 x 2 grid, one row of 6 when the panel is wide enough; never a sideways rail */
   .rail { position: static; flex: 0 0 auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; overflow: visible; background: transparent; border: 0; border-radius: 0; }
