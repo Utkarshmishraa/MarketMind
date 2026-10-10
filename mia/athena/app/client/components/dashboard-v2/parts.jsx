@@ -54,7 +54,7 @@ export function TopBar({phaseText, phaseTone, kiteAge, learn, onLearn, onTour, o
       <span className={styles.pill} data-tone={phaseTone} data-testid="phase-pill">{phaseText}</span>
       <span className={styles.pill} data-tone={kiteAge.stale ? 'action' : kiteAge.closed ? 'info' : 'ok'} data-testid="kite-age">
         Kite indices · {kiteAge.text}</span>
-      {readiness && <ReadinessLine line={readiness} />}
+      {readiness ? <ReadinessLine line={readiness} /> : <span className={`${styles.pill} ${styles.readinessReserve}`} aria-hidden="true" />}
       {phoneReadOnly && <span className={`${styles.pill} ${styles.phoneOnly}`} data-tone="decide">Read-only (phone)</span>}
       <span className={styles.grow} />
       <button type="button" className={styles.btn} aria-pressed={learn} onClick={onLearn}>Learn {learn ? 'ON' : 'OFF'}</button>
@@ -67,7 +67,7 @@ export function TopBar({phaseText, phaseTone, kiteAge, learn, onLearn, onTour, o
 
 export function ReadinessLine({line}) {
   return (
-    <Link href="/session" className={styles.pill} data-tone={line.tone} data-testid="readiness">
+    <Link href="/session" className={`${styles.pill} ${styles.readiness}`} data-tone={line.tone} data-testid="readiness" title={line.text} aria-label={line.text}>
       {line.text} → Session and checks
     </Link>
   );

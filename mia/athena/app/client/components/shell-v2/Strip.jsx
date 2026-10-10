@@ -53,7 +53,7 @@ function Why({id, open, onToggle, label}) {
 function Pill({chip, tone, icon, short, full, children, ...rest}) {
   const shortened = Boolean(short) && short !== full;
   return (
-    <span className={styles.pill} data-tone={tone} data-chip={chip} title={full} {...rest}>
+    <span className={styles.pill} data-tone={tone} data-chip={chip} title={full} aria-label={full} {...rest}>
       <Icon name={icon} size={13} className={styles.pillIcon} />
       {shortened ? <span className={styles.pillShort} aria-hidden="true">{short}</span> : null}
       <span className={shortened ? styles.pillFull : undefined}>{children || full}</span>
@@ -87,10 +87,10 @@ export default function Strip({pageName, pageInNav = false, status, now, learn, 
         <div className={styles.stripLine}>
           {pageName ? <span className={pageInNav ? `${styles.page} ${styles.pageNav}` : styles.page} data-testid="shell-page-name">{pageName}</span> : null}
           <Pill chip="phase" tone={v.phase?.tone || 'info'} data-phase={v.phase?.id || 'LOADING'} icon="pulse"
-            short={v.loading ? null : phaseShort(v.phase)} full={phaseFull}>
+            short={phaseFull === 'Session …' ? phaseFull : phaseShort(v.phase)} full={phaseFull}>
             {v.loading ? 'Session …' : v.phase.label}{v.countdown ? <span className={styles.dim}> · {v.countdown.text}</span> : null}
           </Pill>
-          {v.phase ? <Why id="phase" open={why} onToggle={setWhy} label="session phase" /> : null}
+          {v.phase ? <Why id="phase" open={why} onToggle={setWhy} label="session phase" /> : <span className={styles.whyReserve} aria-hidden="true" />}
           {frozen ? <Why id="auction" open={why} onToggle={setWhy} label="auction freeze" /> : null}
           <time className={styles.clock} data-chip="clock" dateTime={Number.isFinite(now) ? new Date(now).toISOString() : undefined}
             title={clock.time ? `${clock.time} IST · ${clock.day}` : undefined}>
@@ -100,11 +100,15 @@ export default function Strip({pageName, pageInNav = false, status, now, learn, 
           <Pill chip="kite" tone={v.kite.tone} icon="bolt" short={v.kite.short} full={v.kite.text} />
           <Why id="kite" open={why} onToggle={setWhy} label="Kite and quote age" />
           {v.data ? <><Pill chip="data" tone={v.data.tone} icon="layers" short={v.data.short} full={v.data.text} />
-            <Why id="data" open={why} onToggle={setWhy} label="data source" /></> : null}
+            <Why id="data" open={why} onToggle={setWhy} label="data source" /></>
+            : <><span className={`${styles.pill} ${styles.pillReserve}`} data-chip="data" aria-hidden="true">Data source</span>
+              <span className={styles.whyReserve} aria-hidden="true" /></>}
           <Pill chip="mode" tone={v.mode.tone} icon="settings" short={v.mode.short} full={v.mode.text} />
           <Why id="mode" open={why} onToggle={setWhy} label="SHADOW mode" />
           {v.readOnly ? <><Pill chip="read-only" tone="decide" icon="info" short="Read-only" full="Read-only (LAN)" />
-            <Why id="readOnly" open={why} onToggle={setWhy} label="read-only" /></> : null}
+            <Why id="readOnly" open={why} onToggle={setWhy} label="read-only" /></>
+            : <><span className={`${styles.pill} ${styles.pillReserve}`} data-chip="read-only" aria-hidden="true">Read-only</span>
+              <span className={styles.whyReserve} aria-hidden="true" /></>}
           <span className={styles.grow} />
           <div className={styles.controls}>
             {/* T-607: between 1280 and 1439 px these controls show an icon (the name stays the label and the tooltip) */}

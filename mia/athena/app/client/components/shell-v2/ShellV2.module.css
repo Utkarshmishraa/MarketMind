@@ -55,6 +55,8 @@
 .page { font-size: 14px; font-weight: 650; color: var(--sh-tx); margin-right: 4px; }
 .pill { position: relative; display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 2px 10px; border: 1px solid var(--sh-line2); border-radius: 999px;
   font-size: 13px; color: var(--sh-mu); background: var(--sh-s2); white-space: nowrap; max-width: 100%; overflow-wrap: anywhere; }
+.pillReserve, .whyReserve { visibility: hidden; pointer-events: none; }
+.whyReserve { display: inline-block; flex: none; min-height: 24px; min-width: 24px; padding: 0 8px; }
 .pill[data-tone='ok'] { color: var(--sh-ok); background: var(--sh-okBg); }
 .pill[data-tone='action'] { color: var(--sh-act); background: var(--sh-actBg); border-color: var(--sh-actL); }
 .pill[data-tone='critical'] { color: var(--sh-crit); background: var(--sh-critBg); border-color: var(--sh-critL); font-weight: 600; }
@@ -91,9 +93,12 @@
    (each keeps its name as label and tooltip). Every status stays visible; a warning keeps its tone and its word. The
    pages take the room left and the rest go into "More (n)". Panels (why, Learn, Tour) open on a row below. */
 @media (min-width: 1280px) {
-  .bar { display: flex; flex-wrap: wrap; align-items: center; }
+  .bar { display: flex; flex-wrap: nowrap; align-items: center; }
   .row { flex: 1 1 0; min-width: 0; gap: 6px; padding: 4px 6px 4px 12px; }
   .strip { flex: none; border-top: 0; padding: 4px 12px 4px 4px; }
+  /* Status values hydrate after the page. Keep the shell/nav boundary fixed so a longer resolved label cannot move nav items. */
+  .bar > .strip { width: min(68vw, 987px); flex: 0 0 min(68vw, 987px); min-width: 0; }
+  .stripLine { min-width: 0; }
   .stripLine { flex-wrap: nowrap; gap: 4px; }
   .lineBreak, .strip .grow { display: none; }
   .clock { order: 2; padding-left: 4px; }
@@ -101,7 +106,9 @@
   .controls .btn, .seg button { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; padding: 3px 7px; }
   .refreshText, .ctlText, .whyWord { display: none; }
   .ctlIcon, .pillIcon { display: block; }
-  .pill { flex: none; padding: 2px 8px; }
+  .pill { flex: 0 1 auto; min-width: 24px; padding: 2px 8px; overflow: hidden; text-overflow: ellipsis; }
+  .pillReserve[data-chip='data'] { width: 106px; }
+  .pillReserve[data-chip='read-only'] { width: 96px; }
   .pillShort { display: inline; }
   .pillFull, .pageNav { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .why { flex: none; padding: 0; min-width: 24px; }
@@ -136,7 +143,18 @@
   .row { min-height: 44px; padding: 2px 12px; }
   .row .btn { min-height: 44px; margin-left: auto; }
   .strip { padding: 6px 12px; }
-  .pill { white-space: normal; }
+  .stripLine { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: repeat(4, 25px); grid-auto-rows: 25px;
+    gap: 4px 8px; min-height: 112px; align-items: center; }
+  .stripLine > [data-testid='shell-page-name'] { grid-column: 1 / -1; grid-row: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .stripLine > [data-chip='phase'] { grid-column: 1; grid-row: 2; }
+  .stripLine > [data-chip='clock'] { grid-column: 2; grid-row: 2; justify-self: end; }
+  .stripLine > [data-chip='kite'] { grid-column: 1; grid-row: 3; }
+  .stripLine > [data-chip='data'] { grid-column: 2; grid-row: 3; justify-self: end; }
+  .stripLine > [data-chip='mode'] { grid-column: 1; grid-row: 4; }
+  .stripLine > [data-chip='read-only'] { grid-column: 2; grid-row: 4; justify-self: end; }
+  .pill { min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pillReserve { display: inline-flex; }
+  .whyReserve { display: none; }
   /* The strip folds into two lines: page name, phase and clock; then Kite, mode, read-only. "why?" and the controls
      move into the More sheet (Learn, Refresh, density) so the strip stays short. */
   .strip .why, .strip .controls, .strip .grow { display: none; }
