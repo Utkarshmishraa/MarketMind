@@ -6,6 +6,11 @@ from src.dto.zerodha_dto import HoldingDTO, PortfolioAnalysisDTO
 
 router = APIRouter()
 
+# T-503: manual holdings store (replaces the browser's localStorage list); registered first so its fixed paths win.
+from src.controllers.manual_holdings_controller import router as _manual_holdings_router  # noqa: E402
+
+router.include_router(_manual_holdings_router)
+
 
 def _facade():
     from src.controllers import news_controller

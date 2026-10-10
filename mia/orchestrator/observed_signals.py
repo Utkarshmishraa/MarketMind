@@ -33,6 +33,8 @@ from datetime import date, datetime, time as dtime, timedelta, timezone
 from typing import Any, Awaitable, Callable, NamedTuple, Optional, Sequence
 from urllib.parse import quote
 
+import market_schedule
+
 IST = timezone(timedelta(hours=5, minutes=30), "IST")
 _log = logging.getLogger(__name__)
 ENGINE_URL_ENV = "SIGNAL_ENGINE_URL"
@@ -395,7 +397,7 @@ class ObservedSignals:
             return {r["row"]["signal_id"]: "SESSION_NOT_OVER" for r in todo}
         if self.bars_fetch is None:
             return {r["row"]["signal_id"]: "NO_BAR_SOURCE" for r in todo}
-        start = _hhmm_on(date.fromisoformat(session), dtime(9, 15))
+        start = market_schedule.fetch_start(date.fromisoformat(session))     # T-492: open from the schedule
         bars_by_token: dict[int, Sequence[Bar] | None] = {}
         stamp = now.astimezone(IST).replace(microsecond=0).isoformat()
         rows = []

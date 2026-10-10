@@ -17,6 +17,7 @@ from typing import Any, Iterable, Sequence
 import yaml
 
 VALIDATION_PATH = Path(__file__).resolve().parents[1] / "config" / "validation.yaml"
+SPLIT_RULE = "strict_chronological_embargo_v1"
 
 
 def load_validation(path: Path | None = None) -> dict[str, Any]:
@@ -68,22 +69,86 @@ def chronological_split(sessions: Sequence[Any], holdout_fraction: float | None 
     return dev, hold
 
 
+def embargo_sessions(validation: dict | None = None) -> int:
+    """Configured gap between a training window and any later evaluation window.
+
+    An explicit ``split.embargo_sessions`` wins. Otherwise use the full label horizon
+    (which counts the entry session as one) as a conservative buffer.
+    """
+    v = validation if validation is not None else load_validation()
+    value = (v.get("split") or {}).get("embargo_sessions")
+    if value is None:
+        value = (v.get("labelling") or {}).get("horizon_sessions", 0)
+    return max(0, int(value or 0))
+
+
+def embargoed_split(sessions: Sequence[Any], holdout_fraction: float | None = None,
+                    calibration: Iterable[Any] | None = None, embargo: int | None = None) -> dict[str, Any]:
+    """Split into chronological development, embargo, and uncontaminated holdout sets.
+
+    The holdout is the most recent ``ceil(n * holdout_fraction)`` available sessions
+    strictly after every calibration session. The configured gap immediately before
+    it belongs to neither set. Insufficient post-calibration history yields an empty
+    holdout instead of falling back to a contaminated window.
+    """
+    validation = None
+    if holdout_fraction is None or calibration is None or embargo is None:
+        validation = load_validation()
+    if holdout_fraction is None:
+        holdout_fraction = float(validation["split"]["holdout_fraction"])
+    if not 0.0 <= holdout_fraction < 1.0:
+        raise ValueError("holdout_fraction must be in [0, 1)")
+    if embargo is None:
+        embargo = embargo_sessions(validation)
+    embargo = max(0, int(embargo))
+    seen = sorted(_iso(s) for s in (calibration if calibration is not None else calibration_sessions(validation)))
+    ordered = _sorted_unique(sessions)
+    n = len(ordered)
+    result: dict[str, Any] = {"rule": SPLIT_RULE, "development": [], "embargo": [], "holdout": [],
+                              "calibration_sessions": seen, "embargo_sessions": embargo,
+                              "holdout_fraction": holdout_fraction}
+    if n < 2:
+        result["development"] = ordered
+        return result
+    k = min(max(math.ceil(n * holdout_fraction - 1e-9), 1), n - 1)
+    after_calibration = [s for s in ordered if not seen or _iso(s) > seen[-1]]
+    candidates = after_calibration[embargo:]
+    holdout = candidates[-k:] if candidates else []
+    if not holdout:
+        # Keep post-calibration sessions out of development when they are too few to
+        # support both an embargo and holdout. They remain unscored, rather than being
+        # silently reused as development data.
+        result["development"] = [s for s in ordered if s not in after_calibration]
+        result["embargo"] = after_calibration
+        return result
+    first_holdout = ordered.index(holdout[0])
+    gap = ordered[first_holdout - embargo:first_holdout] if embargo else []
+    result["development"] = ordered[:first_holdout - len(gap)]
+    result["embargo"] = gap
+    result["holdout"] = holdout
+    return result
+
+
 def walk_forward(sessions: Sequence[Any], min_train: int, step: int = 1,
                  holdout_fraction: float | None = None, exclude_holdout: bool = True,
-                 calibration: Iterable[Any] | None = None) -> list[tuple[list, list]]:
-    """Expanding-window folds ``[(train, test), ...]`` over development sessions only.
+                 calibration: Iterable[Any] | None = None, embargo: int | None = None) -> list[tuple[list, list]]:
+    """Expanding-window folds with a purged gap: ``[(train, test), ...]``.
 
-    ``sessions`` may be the full list: when ``exclude_holdout`` is true (default) the holdout is removed first
-    via :func:`chronological_split`, so no fold ever sees a holdout session. Pass ``exclude_holdout=False``
-    only when ``sessions`` already is the development set.
+    ``sessions`` may be the full list: when ``exclude_holdout`` is true (default),
+    :func:`embargoed_split` removes both the holdout and the gap before it. Each fold
+    then skips ``embargo`` sessions between its last train and first test session. The
+    default gap is the configured split gap, or the full label horizon when unset.
+    Pass ``exclude_holdout=False`` only when ``sessions`` already is the development set.
     """
     if min_train < 1 or step < 1:
         raise ValueError("min_train and step must be >= 1")
-    dev = (chronological_split(sessions, holdout_fraction, calibration)[0] if exclude_holdout
+    dev = (embargoed_split(sessions, holdout_fraction, calibration, embargo)["development"] if exclude_holdout
            else _sorted_unique(sessions))
+    gap = embargo_sessions() if embargo is None else max(0, int(embargo))
     folds: list[tuple[list, list]] = []
     start = min_train
-    while start < len(dev):
-        folds.append((dev[:start], dev[start:start + step]))
+    while start + gap < len(dev):
+        test_start = start + gap
+        folds.append((dev[:start], dev[test_start:test_start + step]))
         start += step
     return folds

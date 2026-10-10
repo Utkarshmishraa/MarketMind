@@ -448,7 +448,7 @@ class InsightData:
         if not inst:
             raise KiteError(f"No {symbol} {strike:g} {side} contract for {chain['expiry']}", "MISSING")
         as_of = datetime.fromisoformat(chain["timestamp"])
-        start = datetime.combine(as_of.date(), dtime(9, 15))
+        start = market_schedule.fetch_start(as_of.date()).replace(tzinfo=None)   # T-492: open from the schedule
         candles = await self.kite.historical(inst["instrument_token"], interval, start, as_of.replace(tzinfo=None), oi=True)
         out = []
         for c in candles:

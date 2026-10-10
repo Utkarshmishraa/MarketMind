@@ -73,35 +73,38 @@ if ($curBranch -and $curBranch.Trim() -ne 'main') {
 $behind = [int](& git -C $root rev-list --count "HEAD..origin/$branch")
 if ($behind -eq 0) { Write-Host '  Already up to date with GitHub.' }
 else {
+  $sharedCheckoutDirty = $false
   cmd /c "git -C `"$root`" pull --ff-only --quiet origin $branch >nul 2>&1"
   if ($LASTEXITCODE -ne 0) {
     # F-06 (re-review 9 Oct 2026): on the live laptop this folder is also the agents' shared checkout. With uncommitted
     # tracked changes, never stash or hard-reset here: refuse, so nobody's work in progress is moved out from under them.
     $dirty = @(& git -C $root status --porcelain --untracked-files=no 2>$null | Where-Object { $_ })
     if ($dirty.Count) {
-      Write-Host "  git pull failed and this checkout has $($dirty.Count) uncommitted change(s) (work in progress)." -ForegroundColor Red
-      Write-Host '  Update did not stash or reset anything and deployed nothing. Commit or park the work, or deploy a pushed' -ForegroundColor Red
-      Write-Host '  main SHA from WSL: marketmind update <sha> (docs/OPERATIONS.md section 4).' -ForegroundColor Red
-      Done 1
+      $sharedCheckoutDirty = $true
+      Write-Host "  Shared checkout has $($dirty.Count) uncommitted change(s); leaving all work in place." -ForegroundColor Yellow
+      Write-Host '  Continuing with the pushed GitHub main SHA for deployment.' -ForegroundColor Yellow
+    } else {
+      # Machines that only run MarketMind never edit code here, so align with GitHub — but keep everything first:
+      # local edits go to a stash and the old commit to a backup branch (nothing is deleted).
+      $stamp = Get-Date -Format 'yyyyMMdd-HHmm'
+      Write-Host "  git pull failed (local changes or a diverged branch). Backing up and aligning with GitHub..." -ForegroundColor Yellow
+      cmd /c "git -C `"$root`" stash push -u -m update-backup-$stamp >nul 2>&1"
+      cmd /c "git -C `"$root`" branch update-backup-$stamp >nul 2>&1"
+      cmd /c "git -C `"$root`" reset --hard --quiet origin/$branch >nul 2>&1"
+      if ($LASTEXITCODE -ne 0) { Write-Host '  Could not align with GitHub. Nothing was deployed. See docs/OPERATIONS.md section 4.' -ForegroundColor Red; Done 1 }
+      Write-Host "  Aligned with GitHub. Your previous state is kept as branch update-backup-$stamp (and 'git stash list')." -ForegroundColor Green
     }
-    # Machines that only run MarketMind never edit code here, so align with GitHub — but keep everything first:
-    # local edits go to a stash and the old commit to a backup branch (nothing is deleted).
-    $stamp = Get-Date -Format 'yyyyMMdd-HHmm'
-    Write-Host "  git pull failed (local changes or a diverged branch). Backing up and aligning with GitHub..." -ForegroundColor Yellow
-    cmd /c "git -C `"$root`" stash push -u -m update-backup-$stamp >nul 2>&1"
-    cmd /c "git -C `"$root`" branch update-backup-$stamp >nul 2>&1"
-    cmd /c "git -C `"$root`" reset --hard --quiet origin/$branch >nul 2>&1"
-    if ($LASTEXITCODE -ne 0) { Write-Host '  Could not align with GitHub. Nothing was deployed. See docs/OPERATIONS.md section 4.' -ForegroundColor Red; Done 1 }
-    Write-Host "  Aligned with GitHub. Your previous state is kept as branch update-backup-$stamp (and 'git stash list')." -ForegroundColor Green
   }
-  Write-Host "  Pulled $behind commit(s): now $((& git -C $root rev-parse --short HEAD).Trim())" -ForegroundColor Green
+  if (-not $sharedCheckoutDirty) {
+    Write-Host "  Pulled $behind commit(s): now $((& git -C $root rev-parse --short HEAD).Trim())" -ForegroundColor Green
   # PowerShell already loaded this file before the pull: if the pull changed it, run the new version instead so a
   # single click always uses the latest update logic (the pull inside it is then a no-op).
-  if (-not $env:MARKETMIND_UPDATE_REEXEC -and ((& git -C $root diff --name-only "HEAD@{1}" HEAD) -contains 'scripts/Update-MarketMind.ps1')) {
-    $reexecArgs = @{} + $PSBoundParameters; $reexecArgs.Remove('Reason')
-    $env:MARKETMIND_UPDATE_REEXEC = '1'; $env:MARKETMIND_FORCE_REASON_B64 = $gate.ReasonB64   # the new script re-reads the typed reason (spaces do not survive a native argument list)
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath @reexecArgs
-    exit $LASTEXITCODE
+    if (-not $env:MARKETMIND_UPDATE_REEXEC -and ((& git -C $root diff --name-only "HEAD@{1}" HEAD) -contains 'scripts/Update-MarketMind.ps1')) {
+      $reexecArgs = @{} + $PSBoundParameters; $reexecArgs.Remove('Reason')
+      $env:MARKETMIND_UPDATE_REEXEC = '1'; $env:MARKETMIND_FORCE_REASON_B64 = $gate.ReasonB64   # the new script re-reads the typed reason (spaces do not survive a native argument list)
+      & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath @reexecArgs
+      exit $LASTEXITCODE
+    }
   }
 }
 

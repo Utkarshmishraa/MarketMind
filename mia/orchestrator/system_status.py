@@ -1,0 +1,452 @@
+"""T-491 (01 ADR-13, P1-2): one cached platform-health read model, ``GET /api/system/status``.
+
+The Next.js shell's system strip (and later the watchdog) reads ONE cheap answer instead of fanning out to every
+service on each poll. Contract: ``docs/SYSTEM_STATUS.md`` (schema ``mm.system_status.v1``).
+
+Rules this module keeps:
+  * Computed at most once per ``SYSTEM_STATUS_CACHE_SECONDS`` (default 5, the architecture review's figure); concurrent
+    requests share one computation (single flight). While a refresh runs, callers that already have an answer get the
+    previous one, marked ``refreshing``.
+  * Never blocks the event loop: blocking sources (SQLite, files) run in a worker thread; every source has its own
+    timeout; a thread that is still stuck from an earlier refresh is not started again (the source reports why).
+  * Fails per source: an exception, a timeout or a malformed answer makes THAT source ``UNAVAILABLE`` with a reason.
+    Nothing is ever reported ``OK`` without evidence, and an UNAVAILABLE source keeps the overall state off ``OK``.
+  * Every source carries ``observed_at`` (the time of the underlying evidence) and ``age_seconds`` at serve time.
+  * Read-only. No broker call, no order, no secret: Kite state is the token's state only; texts are redacted.
+"""
+from __future__ import annotations
+
+import asyncio
+import inspect
+import json
+import logging
+import os
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+
+from fastapi import APIRouter
+
+from market_observability.redact import redact_text
+
+_log = logging.getLogger("orchestrator.system_status")
+
+SCHEMA = "mm.system_status.v1"
+OK, WARN, FAULT, UNAVAILABLE = "OK", "WARN", "FAULT", "UNAVAILABLE"
+STATUSES = (OK, WARN, FAULT, UNAVAILABLE)
+IST = timezone(timedelta(hours=5, minutes=30))
+# Services the platform needs (same set as /health "required"); the others are reported but only warn.
+REQUIRED_SERVICES = frozenset({"ORCHESTRATOR", "ATHENA", "TRACKER"})
+# marketmind-watchdog.timer fires every 60 s (deploy/systemd/marketmind-watchdog.timer, OnUnitActiveSec=60); three
+# missed runs mean the watchdog is not running.
+WATCHDOG_PERIOD_SECONDS = 60
+SourceFn = Callable[[], Any]
+
+
+def _env_float(name: str, default: float) -> float:
+    try:
+        value = float(os.getenv(name, "") or default)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def _parse(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _iso(value: datetime) -> str:
+    return value.astimezone(timezone.utc).isoformat()
+
+
+def _clean(text: Any, limit: int = 200) -> str | None:
+    return None if text is None else redact_text(str(text), limit)
+
+
+def unavailable(reason: str) -> dict[str, Any]:
+    return {"status": UNAVAILABLE, "observed_at": None, "reason": _clean(reason, 300)}
+
+
+class Source:
+    """One named evidence source. ``fn`` returns a dict with at least ``status`` (one of STATUSES) and
+    ``observed_at`` (ISO time of the evidence, or None). ``blocking=True`` runs it in a worker thread; an async
+    ``fn`` (or ``blocking=False``) runs on the loop and must not block."""
+
+    def __init__(self, name: str, fn: SourceFn, *, blocking: bool = True, timeout: float | None = None):
+        self.name, self.fn, self.blocking = name, fn, blocking
+        self.timeout = timeout
+        self._busy = threading.Event()      # a worker thread from an earlier refresh is still inside fn
+
+    async def read(self, default_timeout: float) -> dict[str, Any]:
+        timeout = self.timeout or default_timeout
+        if self.blocking and self._busy.is_set():
+            return unavailable(f"the previous read is still running (more than {timeout:g} s); not started again")
+        try:
+            if self.blocking:
+                result = await asyncio.wait_for(asyncio.to_thread(self._run_blocking), timeout)
+            else:
+                value = self.fn()
+                result = await asyncio.wait_for(value, timeout) if inspect.isawaitable(value) else value
+        except (TimeoutError, asyncio.TimeoutError):
+            _log.warning("system_status_source_timeout source=%s timeout_s=%s", self.name, timeout)
+            return unavailable(f"did not answer within {timeout:g} s")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - per-source isolation: any failure is reported, never hidden
+            _log.warning("system_status_source_failed source=%s error=%s", self.name, type(exc).__name__)
+            return unavailable(f"{type(exc).__name__}: {exc}")
+        if not isinstance(result, dict) or result.get("status") not in STATUSES:
+            return unavailable("the source returned no valid status")
+        return result
+
+    def _run_blocking(self) -> Any:
+        self._busy.set()
+        try:
+            return self.fn()
+        finally:
+            self._busy.clear()
+
+
+class SystemStatus:
+    def __init__(self, sources: list[Source], *, ttl: float | None = None, source_timeout: float | None = None,
+                 context: Callable[[datetime], dict[str, Any]] | None = None,
+                 monotonic: Callable[[], float] = time.monotonic,
+                 now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+        self.sources = sources
+        self.ttl = ttl if ttl is not None else _env_float("SYSTEM_STATUS_CACHE_SECONDS", 5.0)
+        self.source_timeout = source_timeout or _env_float("SYSTEM_STATUS_SOURCE_TIMEOUT_SECONDS", 2.0)
+        self.context = context
+        self._monotonic, self._now = monotonic, now
+        self._lock = asyncio.Lock()
+        self._cached: tuple[float, dict[str, Any]] | None = None
+        self.computations = 0
+
+    async def get(self) -> dict[str, Any]:
+        cached = self._cached
+        if cached and self._monotonic() - cached[0] < self.ttl:
+            return self._serve(cached, refreshing=False)
+        if self._lock.locked() and cached:
+            return self._serve(cached, refreshing=True)      # never queue behind a slow refresh
+        async with self._lock:
+            cached = self._cached
+            if cached and self._monotonic() - cached[0] < self.ttl:
+                return self._serve(cached, refreshing=False)
+            snapshot = await self._compute()
+            self._cached = (self._monotonic(), snapshot)
+            return self._serve(self._cached, refreshing=False)
+
+    async def _compute(self) -> dict[str, Any]:
+        self.computations += 1
+        computed_at = self._now()
+        results = await asyncio.gather(*(s.read(self.source_timeout) for s in self.sources))
+        sources = {s.name: r for s, r in zip(self.sources, results)}
+        context: dict[str, Any] = {}
+        if self.context:
+            try:
+                context = self.context(computed_at)
+            except Exception as exc:  # noqa: BLE001 - the session label is informative; its failure is shown
+                context = {"market_session": None, "market_open": None,
+                           "market_session_error": _clean(f"{type(exc).__name__}: {exc}")}
+        statuses = [r["status"] for r in sources.values()]
+        overall = FAULT if FAULT in statuses else ("DEGRADED" if (WARN in statuses or UNAVAILABLE in statuses)
+                                                   else OK)
+        alarms = [{"source": name, **alarm} for name, r in sources.items() for alarm in r.get("alarms") or []]
+        return {"schema": SCHEMA, "computed_at": _iso(computed_at), "overall": overall, **context,
+                "alarms": alarms, "unavailable_sources": [n for n, r in sources.items() if r["status"] == UNAVAILABLE],
+                "sources": sources, "read_only": True}
+
+    def _serve(self, cached: tuple[float, dict[str, Any]], *, refreshing: bool) -> dict[str, Any]:
+        mark, snapshot = cached
+        now = self._now()
+        sources = {}
+        for name, row in snapshot["sources"].items():
+            observed = _parse(row.get("observed_at"))
+            sources[name] = {**row, "age_seconds": (round(max(0.0, (now - observed).total_seconds()), 1)
+                                                    if observed else None)}
+        return {**snapshot, "served_at": _iso(now), "cache_ttl_seconds": self.ttl,
+                "cache_age_seconds": round(max(0.0, self._monotonic() - mark), 1), "refreshing": refreshing,
+                "sources": sources}
+
+
+# ── sources (each pure enough to test with fakes) ──────────────────────────────────────────────────────────────
+
+def workers_source(supervisor: Any, now: Callable[[], datetime]) -> SourceFn:
+    """In-process supervised loops (in memory, read on the loop: no thread may iterate the worker dict)."""
+    async def read() -> dict[str, Any]:
+        states = supervisor.states()
+        rows, required_bad, optional_bad = [], [], []
+        for name, s in sorted(states.items()):
+            bad = s["state"] in ("failed", "stale")
+            if bad:
+                (required_bad if s["required"] else optional_bad).append(name)
+            rows.append({"name": name, "state": s["state"], "required": s["required"], "restarts": s["restarts"],
+                         "seconds_since_heartbeat": s["seconds_since_heartbeat"], "max_silence": s["max_silence"],
+                         "last_error": _clean(s["last_error"]), "last_error_at": s["last_error_at"]})
+        if not states:
+            return {"status": UNAVAILABLE, "observed_at": None, "reason": "no supervised worker is registered yet",
+                    "workers": []}
+        restarting = [r["name"] for r in rows if r["state"] == "restarting"]
+        status = FAULT if required_bad else WARN if (optional_bad or restarting) else OK
+        out = {"status": status, "observed_at": _iso(now()), "workers": rows, "required_failing": required_bad,
+               "optional_failing": optional_bad, "restarting": restarting}
+        if required_bad:
+            out["reason"] = f"required loop(s) failed or stale: {', '.join(required_bad)}"
+            out["alarms"] = [{"code": "WORKER_NOT_READY", "message": out["reason"]}]
+        return out
+    return read
+
+
+def services_source(store: Any, now: Callable[[], datetime]) -> SourceFn:
+    """Reachability of every service from the Operations collector's latest 60 s probe report (no new fan-out)."""
+    def read() -> dict[str, Any]:
+        with store.connect() as conn:
+            row = conn.execute("SELECT payload FROM operational_reports ORDER BY captured_at DESC LIMIT 1").fetchone()
+        if row is None:
+            return unavailable("the Operations probe has not written a report yet")
+        report = json.loads(row["payload"])
+        captured = _parse(report.get("captured_at"))
+        if captured is None:
+            return unavailable("the latest probe report has no capture time")
+        interval = float(report.get("interval_seconds") or 60)
+        age = (now() - captured).total_seconds()
+        services = [{"service": s.get("service"), "status": s.get("status"), "http_status": s.get("http_status"),
+                     "probe_ms": s.get("probe_ms"), "error_type": s.get("error_type")} for s in report.get("services", [])]
+        down = [s["service"] for s in services if s["status"] in ("UNAVAILABLE", "DEGRADED")]
+        required_down = [s for s in down if s in REQUIRED_SERVICES]
+        out = {"observed_at": _iso(captured), "probe_interval_seconds": interval, "services": services,
+               "required": sorted(REQUIRED_SERVICES), "down": down}
+        if age > 3 * interval:
+            return {**out, "status": UNAVAILABLE,
+                    "reason": f"the latest probe report is {int(age)} s old (probe every {interval:g} s): not current"}
+        if required_down:
+            reason = f"required service(s) not answering: {', '.join(required_down)}"
+            return {**out, "status": FAULT, "reason": reason,
+                    "alarms": [{"code": "SERVICE_DOWN", "message": reason}]}
+        if down:
+            return {**out, "status": WARN, "reason": f"optional service(s) not answering: {', '.join(down)}"}
+        return {**out, "status": OK}
+    return read
+
+
+KITE_STATUS = {"connected": OK, "unverified": WARN, "unconfigured": WARN, "expired": FAULT}
+
+
+def kite_source(read_state: Callable[[], dict[str, Any]], witness: Callable[[], Awaitable[dict | None]] | None,
+                now: Callable[[], datetime]) -> SourceFn:
+    """Kite session STATE only (connected / expired / unverified / unconfigured), never a key or token.
+    ``read_state`` is blocking (credential file + provider_health); ``witness`` optionally asks the Insight data
+    service (the only Kite market-data client) when the Orchestrator's own last call cannot judge the token."""
+    async def read() -> dict[str, Any]:
+        kite = await asyncio.to_thread(read_state)
+        state, detail, checked = kite.get("state"), kite.get("detail"), kite.get("checked_at")
+        judged_by = "orchestrator"
+        if state == "unverified" and witness is not None:
+            seen = await witness()
+            if seen and seen.get("state") in ("VALID", "EXPIRED"):
+                state = "connected" if seen["state"] == "VALID" else "expired"
+                detail = f"{seen.get('detail') or seen['state']} (checked by the Insight data service)"
+                checked, judged_by = _iso(now()), "insight_data"
+        status = KITE_STATUS.get(state)
+        if status is None:
+            return unavailable(f"Kite state could not be determined ({state or 'no state'}): {detail or ''}")
+        out = {"status": status, "observed_at": checked, "state": state, "detail": _clean(detail, 300),
+               "judged_by": judged_by}
+        if state == "expired":
+            out["alarms"] = [{"code": "KITE_EXPIRED", "message": "Kite rejected the access token: log in again"}]
+        if checked is None:
+            out["reason"] = "no Kite call has checked the token yet"
+        return out
+    return read
+
+
+def data_source(provider_rows: Callable[[], list[dict]], latest_decision: Callable[[], dict | None],
+                freshness_seconds: float, trading_active: Callable[[datetime], bool],
+                now: Callable[[], datetime], canonical: frozenset = frozenset({"ZERODHA", "FYERS"})) -> SourceFn:
+    """Ages of the market data the Orchestrator holds: canonical provider last success + the latest decision.
+    Stale data only counts while the market trades (outside it, old quotes are expected and labelled so)."""
+    def read() -> dict[str, Any]:
+        at = now()
+        active = trading_active(at)
+        providers, stale = [], []
+        for row in provider_rows():
+            if row.get("source") not in canonical:
+                continue
+            last = _parse(row.get("last_success_at"))
+            age = round((at - last).total_seconds(), 1) if last else None
+            configured = row.get("status") != "UNCONFIGURED"
+            is_stale = bool(active and configured and (age is None or age > freshness_seconds))
+            if is_stale:
+                stale.append(row["source"])
+            providers.append({"source": row["source"], "provider_status": row.get("status"),
+                              "last_success_at": _iso(last) if last else None, "age_seconds": age,
+                              "budget_seconds": freshness_seconds, "stale": is_stale})
+        decision = latest_decision()
+        decided = _parse((decision or {}).get("created_at"))
+        newest = max((p for p in (_parse(p["last_success_at"]) for p in providers) if p), default=None)
+        out = {"observed_at": _iso(newest) if newest else None, "market_trading": active, "providers": providers,
+               "latest_decision_at": _iso(decided) if decided else None,
+               "latest_decision_age_seconds": round((at - decided).total_seconds(), 1) if decided else None}
+        if not providers:
+            return {**out, "status": UNAVAILABLE, "reason": "no market-data provider has a health row yet"}
+        if newest is None:
+            return {**out, "status": UNAVAILABLE, "reason": "no market-data provider has succeeded yet"}
+        if stale:
+            return {**out, "status": WARN,
+                    "reason": f"market is trading and {', '.join(stale)} data is older than {freshness_seconds:g} s"}
+        if not active:
+            return {**out, "status": OK, "reason": "market not trading: the last captured values are expected"}
+        return {**out, "status": OK}
+    return read
+
+
+def incidents_source(folder: Path, now: Callable[[], datetime], limit: int = 5, scan: int = 50) -> SourceFn:
+    """Watchdog incident reports written today (IST) in /var/log/marketmind/incidents. The files carry no
+    open/closed state, so "open" here means "recorded today"; ``needs-human`` reports raise an alarm."""
+    def read() -> dict[str, Any]:
+        if not folder.is_dir():
+            return unavailable(f"incident folder {folder} does not exist (watchdog not installed on this machine?)")
+        at = now()
+        start = datetime.combine(at.astimezone(IST).date(), datetime.min.time(), IST).timestamp()
+        today = []
+        for entry in os.scandir(folder):
+            if entry.is_file() and entry.name.endswith(".md"):
+                mtime = entry.stat().st_mtime
+                if mtime >= start:
+                    today.append((mtime, entry.name, entry.path))
+        today.sort(reverse=True)
+        latest = []
+        for mtime, name, path in today[:limit]:
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                title = handle.readline(300).strip().removeprefix("# Incident:").strip()
+            latest.append({"file": name, "title": _clean(title), "needs_human": "-needs-human" in name,
+                           "at": _iso(datetime.fromtimestamp(mtime, timezone.utc))})
+        needs_human = sum("-needs-human" in name for _, name, _ in today[:scan])
+        out = {"observed_at": _iso(at), "window": "today (IST)", "count_today": len(today),
+               "needs_human_today": needs_human, "latest": latest,
+               "newest_at": latest[0]["at"] if latest else None}
+        if needs_human:
+            reason = f"{needs_human} incident(s) today need a human (restart budget used up)"
+            return {**out, "status": FAULT, "reason": reason,
+                    "alarms": [{"code": "INCIDENT_NEEDS_HUMAN", "message": reason}]}
+        if today:
+            return {**out, "status": WARN, "reason": f"{len(today)} incident report(s) today"}
+        return {**out, "status": OK}
+    return read
+
+
+def watchdog_source(status_file: Path, now: Callable[[], datetime],
+                    stale_seconds: float = 3 * WATCHDOG_PERIOD_SECONDS) -> SourceFn:
+    """Age of the WSL watchdog's last check (/var/lib/marketmind/status.json, written every run)."""
+    def read() -> dict[str, Any]:
+        if not status_file.is_file():
+            return unavailable(f"{status_file} is missing: the watchdog has never run on this machine")
+        body = json.loads(status_file.read_text(encoding="utf-8"))
+        checked = _parse(body.get("checked_at"))
+        if checked is None:
+            return unavailable("the watchdog status file has no checked_at")
+        age = (now() - checked).total_seconds()
+        out = {"observed_at": _iso(checked), "platform": body.get("platform"),
+               "required_failing": [s for s in str(body.get("required_failing") or "").split() if s],
+               "stale_after_seconds": stale_seconds,
+               "maintenance": (status_file.parent / "maintenance").exists()}
+        if age > stale_seconds:
+            reason = f"the watchdog last checked {int(age)} s ago (runs every {WATCHDOG_PERIOD_SECONDS} s)"
+            return {**out, "status": FAULT, "reason": reason, "alarms": [{"code": "WATCHDOG_STALE", "message": reason}]}
+        if body.get("platform") != "ok":
+            return {**out, "status": WARN, "reason": f"watchdog sees the platform {body.get('platform')}"}
+        return {**out, "status": OK}
+    return read
+
+
+def http_errors_source(summary: Callable[[], dict], now: Callable[[], datetime]) -> SourceFn:
+    """5xx share per service over the last hour, from the Operations collector's http_request records."""
+    def read() -> dict[str, Any]:
+        body = summary()
+        metrics = body.get("request_metrics")
+        if not isinstance(metrics, dict):
+            return unavailable("the Operations summary has no request metrics")
+        services = []
+        for name, m in sorted(metrics.items()):
+            n, errors = int(m.get("sample_size") or 0), int(m.get("errors") or 0)
+            services.append({"service": name, "requests": n, "errors_5xx": errors,
+                             "rate_5xx": round(errors / n, 4) if n else None})
+        total = sum(s["requests"] for s in services)
+        errors = sum(s["errors_5xx"] for s in services)
+        out = {"observed_at": _iso(now()), "window": body.get("window"), "requests": total, "errors_5xx": errors,
+               "rate_5xx": round(errors / total, 4) if total else None, "services": services}
+        if total == 0:
+            return {**out, "status": UNAVAILABLE, "reason": "no HTTP request was recorded in the window"}
+        if errors:
+            return {**out, "status": WARN, "reason": f"{errors} HTTP 5xx answer(s) in the window"}
+        return {**out, "status": OK}
+    return read
+
+
+def build_router(system_status: SystemStatus) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/api/system/status")
+    async def get_system_status() -> dict[str, Any]:
+        """T-491: cached platform health for the shell strip. Contract: docs/SYSTEM_STATUS.md."""
+        return await system_status.get()
+
+    return router
+
+
+def wire(*, supervisor: Any, repo: Any, manager: Any, operations: Any, config: Any) -> SystemStatus:
+    """Build the production SystemStatus from the Orchestrator's existing objects (called from api.create_app)."""
+    from orchestrator.providers import INSIGHT_DATA_DEFAULT, ProviderError, kite_token_state
+    from orchestrator.session import MarketSessionEngine
+
+    clock = lambda: datetime.now(timezone.utc)   # noqa: E731
+    session_engine = MarketSessionEngine()
+
+    def kite_state() -> dict[str, Any]:
+        try:
+            key, token = manager.zerodha_credentials()
+            has_credentials = bool(key and token)
+            del key, token
+        except (ProviderError, OSError):
+            return {"state": None, "detail": "Kite credential file could not be read", "checked_at": None}
+        env_file = config.athena_kite_env_file
+        saved_at = (datetime.fromtimestamp(env_file.stat().st_mtime, timezone.utc) if env_file.is_file() else None)
+        row = next((r for r in repo.provider_health() if r["source"] == "ZERODHA"), None)
+        return kite_token_state(row, has_credentials=has_credentials, now=clock(), credentials_saved_at=saved_at)
+
+    insight_base = getattr(config, "insight_option_base_url", None) or INSIGHT_DATA_DEFAULT
+
+    async def insight_witness() -> dict | None:
+        try:
+            response = await manager.client.get(f"{insight_base}/health", timeout=1.5)
+            body = response.json() if response.status_code < 400 else None
+        except Exception:  # noqa: BLE001 - an absent witness leaves the Orchestrator's own (unverified) judgement
+            return None
+        return {"state": body.get("kite_token_state"), "detail": body.get("kite_token_detail")} \
+            if isinstance(body, dict) else None
+
+    log_dir = Path(os.getenv("SESSION_LOG_DIR", "/var/log/marketmind"))
+    state_dir = Path(os.getenv("MARKETMIND_STATE_DIR", "/var/lib/marketmind"))
+    sources = [
+        Source("workers", workers_source(supervisor, clock), blocking=False),
+        Source("services", services_source(operations.store, clock)),
+        Source("kite", kite_source(kite_state, insight_witness, clock), blocking=False),
+        Source("data", data_source(repo.provider_health, repo.latest_decision, float(config.freshness_seconds),
+                                   session_engine.is_trading_active, clock)),
+        Source("incidents", incidents_source(log_dir / "incidents", clock)),
+        Source("watchdog", watchdog_source(state_dir / "status.json", clock)),
+        Source("http_5xx", http_errors_source(operations.summary, clock)),
+    ]
+
+    def context(at: datetime) -> dict[str, Any]:
+        return {"market_session": session_engine.current_session(at).value,
+                "market_open": session_engine.is_trading_active(at)}
+
+    return SystemStatus(sources, context=context)

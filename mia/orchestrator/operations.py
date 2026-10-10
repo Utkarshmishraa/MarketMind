@@ -31,6 +31,44 @@ BATCH_MAX_BYTES, BATCH_MAX_EVENTS = 262144, 100
 BATCH_ALERT_EVENTS = ('batch_job_failed', 'market_events_source_unavailable', 'market_events_ban_push_failed')
 
 
+def _market_data_request_summary(rows, now=None):
+    """Summarize metadata-only Kite gateway calls for Operations; never include symbols or URL paths."""
+    import kite_limiter
+
+    now = now or datetime.now(timezone.utc)
+    cutoff = now.timestamp() - 60
+    minute_counts = collections.Counter()
+    family_minutes = collections.defaultdict(collections.Counter)
+    last_minute = collections.Counter()
+    for row in rows:
+        family = row['family']
+        if family not in kite_limiter.LIMITS:
+            continue
+        try:
+            stamp = datetime.fromisoformat(row['timestamp'].replace('Z', '+00:00')).astimezone(timezone.utc)
+        except (AttributeError, TypeError, ValueError):
+            continue
+        minute = stamp.replace(second=0, microsecond=0).isoformat(timespec='minutes')
+        minute_counts[minute] += 1
+        family_minutes[family][minute] += 1
+        if stamp.timestamp() >= cutoff:
+            last_minute[family] += 1
+
+    per_family = {}
+    for family in kite_limiter.LIMITS:
+        per_family[family] = {
+            'requests_last_minute': last_minute[family],
+            'peak_requests_per_minute_last_hour': max(family_minutes[family].values(), default=0),
+            'configured_target_per_minute': round(60 / kite_limiter.interval(family)),
+        }
+    return {
+        'window': 'last 60 seconds and peak UTC minute in the last hour',
+        'requests_last_minute': sum(last_minute.values()),
+        'peak_requests_per_minute_last_hour': max(minute_counts.values(), default=0),
+        'per_family': per_family,
+    }
+
+
 class KiteTransitions:
     """T-446 (01 F1): one ``kite_state_changed {from, to, host}`` event per Kite session state transition, never one
     per health read. The first state seen after a start is the baseline (no event)."""
@@ -248,6 +286,11 @@ class Operations:
                 " WHERE event='http_request' AND timestamp >= strftime('%Y-%m-%dT%H:%M:%S','now','-1 hour')"
                 " AND COALESCE(json_extract(payload,'$.data.streaming'),0)=0 ORDER BY timestamp DESC LIMIT 10000").fetchall()
             latest = conn.execute('SELECT payload FROM operational_reports ORDER BY captured_at DESC LIMIT 1').fetchone()
+            market_rows = conn.execute(
+                "SELECT timestamp, json_extract(payload,'$.data.endpoint_family') AS family "
+                "FROM operational_events WHERE event='kite_market_request' "
+                "AND timestamp >= strftime('%Y-%m-%dT%H:%M:%S','now','-1 hour') ORDER BY timestamp DESC LIMIT 10000"
+            ).fetchall()
         groups = {}
         for row in rows:
             groups.setdefault(row['service'], []).append({'duration_ms': row['duration_ms'], 'status': row['status'] if isinstance(row['status'], (int, float)) else 0})
@@ -258,7 +301,9 @@ class Operations:
             durations = [i['duration_ms'] for i in items if isinstance(i.get('duration_ms'), (int, float))]
             metrics[name] = {'sample_size': len(items), 'errors': sum(i.get('status', 0) >= 500 for i in items),
                 'p50_ms': percentile(durations, .50), 'p95_ms': percentile(durations, .95), 'p99_ms': percentile(durations, .99)}
+        market_data_requests = _market_data_request_summary(market_rows)
         result = {'window': 'last hour, at most 10000 events', 'request_metrics': metrics,
+                'market_data_requests': market_data_requests,
                 'latest_batch': json.loads(latest['payload']) if latest else None,
                 'telemetry_writer': self.writer.stats(),
                 'methodology': 'Observed application HTTP durations and separate reachability probes; neither measures strategy accuracy.'}
@@ -413,4 +458,21 @@ class Operations:
         @router.post('/batch')
         async def batch():
             return await self.probe()
-        return router
+        # T-491: the cached platform-health read model lives beside the collector it reads; it is mounted here because
+        # this router is already included by the Orchestrator app (no new include point in api.py).
+        outer = APIRouter()
+        outer.include_router(router)
+
+        @outer.get('/api/system/status')
+        async def system_status(request: Request):
+            """Cached platform health for the shell strip (contract: docs/SYSTEM_STATUS.md)."""
+            from orchestrator import system_status as status_module
+            state = request.app.state
+            model = getattr(state, 'system_status', None)
+            if model is None:
+                manager = state.providers
+                model = status_module.wire(supervisor=state.supervisor, repo=state.repository, manager=manager,
+                                           operations=self, config=manager.settings)
+                state.system_status = model
+            return await model.get()
+        return outer

@@ -1,8 +1,7 @@
 """Warm-up history (design 3.5): nightly minute-history files plus Kite REST for today's missing minutes.
 
-``load_minute_history`` costs zero API calls. ``fetch_today_minutes`` performs ONE Kite historical GET
-through a caller-supplied ``httpx.AsyncClient`` and rate limiter; credentials arrive as a ready ``auth``
-header value (``token <api_key>:<access_token>``) and are never logged or stored here.
+``load_minute_history`` costs zero API calls. ``fetch_today_minutes`` performs ONE read-only historical GET
+through the shared Insight data service; Kite credentials and the shared rate limiter stay inside that service.
 """
 from __future__ import annotations
 
@@ -166,21 +165,21 @@ def _fill_from_store(bars: List[Bar], store_root: Path, symbol: str, upto: date)
 
 async def fetch_today_minutes(client, base: str, auth: str, token: int, symbol: str, start: datetime,
                               end: datetime, limiter: Optional[Limiter]) -> List[Bar]:
-    """GET ``{base}/instruments/historical/{token}/minute`` for ``[start, end]`` (source ``HIST``).
+    """GET ``{base}/api/market/historical/{token}/minute`` for ``[start, end]`` (source ``HIST``).
     Raises ``HistoricalFetchError`` (status 403 means the session is invalid; never retried here)."""
-    if limiter is not None:
-        await limiter.acquire()
     fmt = "%Y-%m-%d %H:%M:%S"
     try:
-        resp = await client.get(f"{base.rstrip('/')}/instruments/historical/{int(token)}/minute",
-                                params={"from": to_ist(start).strftime(fmt), "to": to_ist(end).strftime(fmt)},
-                                headers={"Authorization": auth, "X-Kite-Version": "3"})
+        resp = await client.get(f"{base.rstrip('/')}/api/market/historical/{int(token)}/minute",
+                                params={"from": to_ist(start).strftime(fmt), "to": to_ist(end).strftime(fmt)})
     except Exception as exc:                          # httpx.HTTPError and transport problems
         raise HistoricalFetchError(f"{symbol}: {type(exc).__name__}") from None
     if resp.status_code != 200:
         raise HistoricalFetchError(f"{symbol}: HTTP {resp.status_code}", resp.status_code)
     try:
-        candles = resp.json()["data"]["candles"]
+        body = resp.json()
+        if body.get("provider") != "KITE":
+            raise ValueError("invalid provider")
+        candles = body["candles"]
     except (ValueError, KeyError, TypeError):
         raise HistoricalFetchError(f"{symbol}: malformed response", resp.status_code) from None
     _emit("warmup_rest_fetched", symbol=symbol, candles=len(candles))

@@ -77,26 +77,26 @@ def mock_client(handler):
     return httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
 
-def test_fetch_today_minutes_builds_the_request_and_parses_candles():
+def test_fetch_today_minutes_uses_shared_gateway_without_credentials_or_a_second_limiter():
     seen = {}
 
     def handler(request):
         seen["url"] = str(request.url)
         seen["auth"] = request.headers.get("authorization")
         seen["ver"] = request.headers.get("x-kite-version")
-        return httpx.Response(200, json={"status": "success", "data": {"candles": candles(date(2026, 10, 6), 3)}})
+        return httpx.Response(200, json={"provider": "KITE", "candles": candles(date(2026, 10, 6), 3)})
 
     async def go():
         async with mock_client(handler) as c:
-            return await fetch_today_minutes(c, "https://api.kite.trade", "token k:secret", 256265, "NIFTY 50",
+            return await fetch_today_minutes(c, "http://127.0.0.1:8004", "", 256265, "NIFTY 50",
                                              datetime(2026, 10, 6, 9, 15, tzinfo=IST),
                                              datetime(2026, 10, 6, 9, 18, tzinfo=IST), RateLimiter(1000))
 
     bars = asyncio.run(go())
     assert [b.ts_open.minute for b in bars] == [15, 16, 17] and all(b.source == "HIST" for b in bars)
-    assert "/instruments/historical/256265/minute" in seen["url"]
+    assert "/api/market/historical/256265/minute" in seen["url"]
     assert "from=2026-10-06+09%3A15%3A00" in seen["url"] or "from=2026-10-06%2009%3A15%3A00" in seen["url"]
-    assert seen["auth"] == "token k:secret" and seen["ver"] == "3"
+    assert seen["auth"] is None and seen["ver"] is None
 
 
 @pytest.mark.parametrize("status", [403, 429, 500])

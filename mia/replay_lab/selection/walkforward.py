@@ -21,7 +21,7 @@ import numpy as np
 
 from orchestrator.ideas.series import IST
 from replay_lab.selection.model import auc, brier, fit, log_loss, reliability, score_rows
-from replay_lab.splits import chronological_split, load_validation, walk_forward
+from replay_lab.splits import calibration_sessions, embargo_sessions, embargoed_split, load_validation, walk_forward
 
 
 def labelled(rows: list[dict]) -> list[dict]:
@@ -113,9 +113,13 @@ def run(rows: list[dict], config: dict, out_dir: Path, min_train: int | None = N
     bins = int(config["model"]["calibration_bins"])
     data = labelled(rows)
     sessions = _sessions(data)
-    dev_sessions, holdout_sessions = chronological_split(sessions, float(split_cfg["holdout_fraction"]))
-    dev = [r for r in data if r["session"] in set(dev_sessions)]
-    holdout = [r for r in data if r["session"] in set(holdout_sessions)]
+    split_result = embargoed_split(sessions, float(split_cfg["holdout_fraction"]),
+                                   calibration_sessions(validation), embargo_sessions(validation))
+    dev_sessions, embargoed_sessions, holdout_sessions = (split_result["development"], split_result["embargo"],
+                                                          split_result["holdout"])
+    dev_set, holdout_set = set(dev_sessions), set(holdout_sessions)
+    dev = [r for r in data if r["session"] in dev_set]
+    holdout = [r for r in data if r["session"] in holdout_set]
     status = []
     if len(sessions) < int(minimum["sessions"]):
         status.append(f"INSUFFICIENT_SAMPLE: {len(sessions)} labelled sessions < {minimum['sessions']} required "
@@ -126,7 +130,8 @@ def run(rows: list[dict], config: dict, out_dir: Path, min_train: int | None = N
         status.append(f"DIAGNOSTIC: walk-forward min_train {min_train} < validated {canonical_min_train}")
 
     folds, out_of_fold = [], []
-    for train_sessions, test_sessions in walk_forward(dev_sessions, min_train, step, exclude_holdout=False):
+    for train_sessions, test_sessions in walk_forward(dev_sessions, min_train, step, exclude_holdout=False,
+                                                       embargo=split_result["embargo_sessions"]):
         train = [r for r in dev if r["session"] in set(train_sessions)]
         test = [r for r in dev if r["session"] in set(test_sessions)]
         model, reason = _fit_or_reason(train, features, config)
@@ -145,8 +150,10 @@ def run(rows: list[dict], config: dict, out_dir: Path, min_train: int | None = N
     report = {"generated_at": datetime.now(IST).isoformat(), "mode": "SHADOW — report only, no live effect",
               "config_version": config["config_version"], "algorithm_version": config.get("algorithm_version"),
               "model_type": config["model"]["type"], "features": features, "status": status or ["OK"],
-              "split": {"holdout_fraction": split_cfg["holdout_fraction"], "development_sessions": dev_sessions,
-                        "holdout_sessions": holdout_sessions, "min_train": min_train, "step": step},
+              "split": {"rule": split_result["rule"], "holdout_fraction": split_cfg["holdout_fraction"],
+                        "development_sessions": dev_sessions, "embargo_sessions": embargoed_sessions,
+                        "holdout_sessions": holdout_sessions, "embargo_length": split_result["embargo_sessions"],
+                        "min_train": min_train, "step": step},
               "rows": {"labelled": len(data), "development": len(dev), "holdout": len(holdout),
                        "unlabelled": len(rows) - len(data)},
               "walk_forward": {"folds": folds, "out_of_fold": {**compare(out_of_fold, k),

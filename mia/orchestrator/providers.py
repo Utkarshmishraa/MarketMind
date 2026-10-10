@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import os
 import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
@@ -12,8 +13,6 @@ from urllib.parse import quote as _url_quote
 from zoneinfo import ZoneInfo
 
 import httpx
-
-import kite_limiter
 
 from orchestrator.adapters import (
     InsightAdapter,
@@ -422,21 +421,12 @@ class ProviderManager:
         }
 
     async def _fetch_zerodha(self) -> CanonicalMarketSnapshot:
-        api_key, access_token = self.zerodha_credentials()
-        if not api_key or not access_token:
-            raise ProviderError(
-                "Zerodha credentials are not configured", DataStatus.UNCONFIGURED
-            )
-        await kite_limiter.acquire("quote")   # T-374: shared per-key budget
+        self.zerodha_credentials()  # preserve provider configuration state for health reporting
         response = await self._get_json(
-            f"{self.settings.zerodha_api_base_url}/quote",
-            params=[("i", self.settings.zerodha_instrument)],
-            headers={
-                "X-Kite-Version": "3",
-                "Authorization": f"token {api_key}:{access_token}",
-            },
+            f"{os.getenv('INSIGHT_DATA_BASE_URL', 'http://127.0.0.1:8004').rstrip('/')}/api/market/quotes",
+            params=[("symbols", self.settings.zerodha_instrument)],
         )
-        data = response.get("data")
+        data = response.get("quotes")
         instrument = self.settings.zerodha_instrument
         if not isinstance(data, Mapping) or not isinstance(
             data.get(instrument), Mapping
@@ -506,21 +496,12 @@ class ProviderManager:
         self,
         instruments: list[str],
     ) -> list[dict[str, Any]]:
-        api_key, access_token = self.zerodha_credentials()
-        if not api_key or not access_token:
-            raise ProviderError(
-                "Zerodha credentials are not configured", DataStatus.UNCONFIGURED
-            )
-        await kite_limiter.acquire("quote")   # T-374: shared per-key budget
+        self.zerodha_credentials()  # preserve provider configuration state for health reporting
         response = await self._get_json(
-            f"{self.settings.zerodha_api_base_url}/quote",
-            params=[("i", instrument) for instrument in instruments],
-            headers={
-                "X-Kite-Version": "3",
-                "Authorization": f"token {api_key}:{access_token}",
-            },
+            f"{os.getenv('INSIGHT_DATA_BASE_URL', 'http://127.0.0.1:8004').rstrip('/')}/api/market/quotes",
+            params=[("symbols", instrument) for instrument in instruments],
         )
-        rows = response.get("data")
+        rows = response.get("quotes")
         if not isinstance(rows, Mapping):
             raise ProviderError(
                 "Zerodha response has no quote data object", DataStatus.INVALID

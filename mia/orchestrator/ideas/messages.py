@@ -67,6 +67,17 @@ def _stock_exit(idea: Idea, event: IdeaEvent) -> list[str] | None:
         return [f"🛑 {idea.symbol} hit stop loss on {_stamp(event)}",
                 f"{recco} · Stoploss {money(event.price)} · {returns}",
                 f"Exit at the stop {money(event.price)}; a gap through the stop can fill worse. Idea closed."]
+    if event.type == "TIME_EXIT" and d.get("reason") == "INTRADAY_SQUARE_OFF":   # T-514: a cash short squares off
+        if d.get("carried"):
+            why = ("CARRIED CASH SHORT: still open on a later session. A cash short is not carried overnight "
+                   "(delivery is due at settlement); closed at this session's first price.")
+        elif d.get("late"):
+            why = "Intraday square-off missed its bar; closed at the session close. A cash short is never carried overnight."
+        else:
+            at = (d.get("square_off_at") or "")[11:16]
+            why = f"Intraday square-off{f' (by {at} IST)' if at else ''}: a cash short is never carried overnight."
+        return [f"⌛ Square-off for {idea.symbol} on {_stamp(event)}",
+                f"{recco} · Exit {money(event.price)} · {returns}", f"{why} Idea closed."]
     if event.type == "TIME_EXIT":
         return [f"⌛ Time exit for {idea.symbol} on {_stamp(event)}",
                 f"{recco} · Exit {money(event.price)} · {returns}",
@@ -101,8 +112,12 @@ def _new_idea(idea: Idea, event: IdeaEvent) -> list[str]:
     head = [f"RULE-MATCH (unproven): {HORIZONS[horizon].split(' (')[0]} setup — Market Inteli Assist"]
     if d.get("follows_idea_id"):   # user 8 Oct 2026 (panel Q3): a separate new decision, never an update of the Flash idea
         head = _followup_head(idea, event)
-    return head + [where,
-            f"⏱ Horizon: {HORIZONS[horizon]}",
+    horizon_line = [f"⏱ Horizon: {HORIZONS[horizon]}"]
+    if horizon == "INTRADAY":   # T-514: a stock SELL is a cash short, squared off the same session
+        at = (d.get("square_off_at") or "")[11:16]
+        horizon_line.append(f"🕒 Square off by {at or 'the session square-off'} IST today; a cash short is never "
+                            "carried overnight (SEBI 5 Jan 2024: no naked short selling, delivery due at settlement)")
+    return head + [where, *horizon_line,
             f"🎯 Target: {money(targets[0])} ({pct(idea.move_pct(targets[0]))})",
             f"🛑 Stop loss: {money(stop)} ({pct(idea.move_pct(stop))})",
             f"{'📈' if idea.side == 'BUY' else '📉'} Why: {why}",

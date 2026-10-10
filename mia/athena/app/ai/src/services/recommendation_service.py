@@ -47,21 +47,6 @@ def _get_strategy_perf(signal_type: str) -> dict | None:
     return None
 
 
-def _current_price_and_atr(symbol: str) -> tuple[float, float]:
-    """Pull current price + ATR from the ticker_universe cache (no network call)."""
-    ensure_wealth_schema()
-    try:
-        with connect_db() as conn:
-            row = conn.execute(
-                "SELECT last_confidence FROM ticker_universe WHERE symbol = ?",
-                (symbol.upper(),),
-            ).fetchone()
-    except Exception:
-        row = None
-    # We don't store ATR in ticker_universe yet; fall back to live yfinance call
-    return _fetch_live_price_atr(symbol)
-
-
 def _fetch_live_price_atr(symbol: str) -> tuple[float, float]:
     try:
         from src.services.market_data import suppress_yf_output

@@ -48,10 +48,11 @@ case "$cmd" in check|fix) ;; *) echo "Usage: runtime-perms.sh {check|fix} [--use
 if [ ${#ROOTS[@]} -eq 0 ]; then
   for d in orchestrator/data trade_tracker/data telegram_bot/data athena/data athena/app/ai/data \
            replay_lab/data replay_lab/reports insight_data/.cache logs; do ROOTS+=("$APP_DIR/$d"); done
-  ROOTS+=(/var/lib/mia/insight-data /var/lib/aiad)
+  ROOTS+=(/var/lib/mia/insight-data /var/lib/mia/athena-data /var/lib/aiad)
 fi
 if [ ${#CREDS[@]} -eq 0 ]; then
-  CREDS=("$APP_DIR/athena/app/ai/.env.local=600:$MIA_USER:$MIA_USER"
+  CREDS=("/var/lib/mia/kite.env=600:$MIA_USER:$MIA_USER"
+         "$APP_DIR/athena/app/ai/.env.local=600:$MIA_USER:$MIA_USER"
          "/etc/mia/athena.env=600:root:root" "/etc/mia/orchestrator.env=600:root:root"   # D-11: hold AIAD_CLIENT_TOKEN
          "/etc/aiad/aiad.env=600:root:root")   # F-7: may hold a provider key one day; systemd (root) still reads it
 fi

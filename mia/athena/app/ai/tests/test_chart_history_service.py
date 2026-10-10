@@ -1,4 +1,4 @@
-"""Live-chart history service (6 Oct 2026 feedback): Kite paging within interval limits through the rate limiter,
+"""Live-chart history service (6 Oct 2026 feedback): shared Insight paging within interval limits,
 disk cache reuse, Wilder/EMA/Bollinger/VWAP indicators checked against the audit oracle, and key levels.
 No Kite call is ever made: every test injects a fake async client."""
 from __future__ import annotations
@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+import httpx
 
 AI_APP_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -58,7 +59,7 @@ class FakeKite:
         self.closed = False
 
     async def get(self, url, headers=None, params=None):
-        self.calls.append({"url": url, "params": dict(params or {}), "auth": headers.get("Authorization", "")})
+        self.calls.append({"url": url, "params": dict(params or {}), "auth": (headers or {}).get("Authorization", "")})
         if self.status != 200:
             return FakeResponse(self.status, {})
         start = datetime.strptime(params["from"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=IST)
@@ -72,7 +73,7 @@ class FakeKite:
                 rows.append([t.strftime("%Y-%m-%dT%H:%M:%S+0530"), p, p + 1, p - 1, p + 0.25, 1000 + i])
             t += timedelta(seconds=self.step)
             i += 1
-        return FakeResponse(200, {"status": "success", "data": {"candles": rows[-5000:]}})
+        return FakeResponse(200, {"provider": "KITE", "candles": rows[-5000:]})
 
     async def aclose(self):
         self.closed = True
@@ -102,13 +103,13 @@ def test_page_windows_respect_kite_limits_per_interval():
         assert wins[0][1] == to and wins[-1][0] == to - timedelta(days=cap * 3 + 1)   # newest first, oldest last
 
 
-def test_minute_year_is_paged_through_the_rate_limiter(tmp_path):
+def test_minute_year_is_paged_through_the_shared_gateway(tmp_path):
     fake, lim = FakeKite(1), NoSleepLimiter()
     now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
     out = _run(svc.get_candles("NIFTY", "minute", now - timedelta(days=200), now, **_deps(fake, tmp_path, lim), token=1))
-    assert len(fake.calls) == 4 and lim.calls == 4             # 200 days / 60-day cap -> 4 requests, all spaced
-    assert all(c["auth"] == "token test-key:test-token" for c in fake.calls)
-    assert "/instruments/historical/1/minute" in fake.calls[0]["url"]
+    assert len(fake.calls) == 4 and lim.calls == 0             # the shared Insight client owns Kite rate limiting
+    assert all(c["auth"] == "" for c in fake.calls)
+    assert "/api/market/historical/1/minute" in fake.calls[0]["url"]
     assert out["candles"] and out["source"] == "kite+cache" and fake.closed
 
 
@@ -127,11 +128,12 @@ def test_session_expiry_and_rate_limit_map_to_statuses(tmp_path):
         assert exc.value.status == expected
 
 
-def test_not_connected_without_cache_is_503(tmp_path):
+def test_shared_service_failure_without_cache_is_reported(tmp_path):
     now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
     with pytest.raises(svc.KiteHistoryError) as exc:
-        _run(svc.get_candles("NIFTY", "5minute", now - timedelta(days=1), now, client_factory=FakeKite, credentials=("", ""), cache_base=tmp_path))
-    assert exc.value.status == 503
+        _run(svc.get_candles("NIFTY", "5minute", now - timedelta(days=1), now,
+                             **_deps(FakeKite(status=503), tmp_path), token=1))
+    assert exc.value.status == 502
 
 
 # ----------------------------------------------------------------------------- cache
@@ -338,7 +340,7 @@ class FakeDump:
 
     def __call__(self, exchange, api_key, access_token):
         self.calls.append(exchange)
-        assert (api_key, access_token) == CREDS
+        assert (api_key, access_token) == ("", "")
         if self.raise_exc:
             raise self.raise_exc
         return self.dumps.get(exchange, {})
@@ -350,7 +352,7 @@ def test_nfo_option_resolves_from_the_instrument_dump(tmp_path):
     out = _run(svc.get_candles("nifty26o1325200ce", "5minute", now - timedelta(days=1), now, **_deps(fake, tmp_path),
                                exchange="NFO", instruments_loader=dump))
     assert dump.calls == ["NFO"]
-    assert "/instruments/historical/9001/5minute" in fake.calls[0]["url"]
+    assert "/api/market/historical/9001/5minute" in fake.calls[0]["url"]
     assert "oi" not in fake.calls[0]["params"] and "continuous" not in fake.calls[0]["params"]
     assert out["candles"] and out["symbol"] == "NIFTY26O1325200CE" and not out["is_index"]
     assert svc.cache_path("NIFTY26O1325200CE", "5minute", tmp_path).exists()   # cached by tradingsymbol, not token
@@ -415,27 +417,19 @@ def test_equity_and_index_never_load_the_fo_dump(tmp_path, monkeypatch):
 
 
 def test_default_loader_reuses_the_per_day_instrument_cache(monkeypatch):
-    """One GET /instruments/NFO per IST day for every chart request (broker_positions.instruments_for cache)."""
+    """The shared instrument catalogue is fetched once per exchange and IST day."""
     from src.services import broker_positions as bp
-    csv_text = ("instrument_token,exchange_token,tradingsymbol,name,last_price,expiry,strike,tick_size,lot_size,"
-                "instrument_type,segment,exchange\n"
-                "9001,35,NIFTY26O1325200CE,NIFTY,0,2026-10-13,25200,0.05,65,CE,NFO-OPT,NFO\n")
     gets: list[str] = []
-
-    class Resp:
-        text = csv_text
-
-    def fake_get(client, path, headers):
-        gets.append(path)
-        assert headers["Authorization"] == "token test-key:test-token"
-        return Resp()
-
-    monkeypatch.setattr(bp, "_get", fake_get)
+    def respond(request):
+        gets.append(request.url.path)
+        return httpx.Response(200, json={"provider": "KITE", "exchange": "NFO", "instruments": [
+            {"instrument_token": "9001", "tradingsymbol": "NIFTY26O1325200CE", "segment": "NFO-OPT"}]})
     bp._instrument_cache.clear()
     try:
-        for _ in range(3):
-            assert svc.resolve_derivative_token("NIFTY26O1325200CE", "NFO", *CREDS) == (9001, "NFO")
-        assert gets == ["/instruments/NFO"]
+        with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+            for _ in range(3):
+                assert bp.instruments_for(client, "NFO", {})[9001]["tradingsymbol"] == "NIFTY26O1325200CE"
+        assert gets == ["/api/market/instruments/NFO"]
     finally:
         bp._instrument_cache.clear()
 

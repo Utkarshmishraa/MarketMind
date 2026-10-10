@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 
 import numpy as np
 
+import market_schedule
 from orchestrator.ideas.equity import DailyContext
 from orchestrator.ideas.options import implied_vol
 from orchestrator.ideas.series import IST, Bar
@@ -49,8 +50,26 @@ def prev_context(contexts: list[DailyContext], session: date) -> DailyContext | 
     return earlier[-1] if earlier else None
 
 
+def _segment(config: dict) -> str:
+    """Schedule segment whose continuous session the features use (selection.yaml features.session_segment)."""
+    return str(config["features"].get("session_segment") or "CM_CAS")
+
+
 def _session_open(session: date, config: dict) -> datetime:
-    return datetime.combine(session, time.fromisoformat(config["features"]["session_open"]), IST)
+    """T-492: continuous-session open of ``session`` from config/session_schedule.yaml (was selection.yaml 09:15)."""
+    opened = market_schedule.session_open_at(session, _segment(config))
+    if opened is None:
+        raise market_schedule.ScheduleError(f"no session schedule row covers {session.isoformat()}")
+    return opened.astimezone(IST)
+
+
+def _session_minutes(session: date, config: dict) -> int:
+    """T-492: continuous-session length of ``session`` from the schedule (pre-CAS 375, CAS era from 3 Aug 2026 360
+    for CM_CAS; NSE/CMTR/74466). Was the fixed selection.yaml value 375 for every era."""
+    minutes = market_schedule.load().session_minutes(session, _segment(config))
+    if minutes is None:
+        raise market_schedule.ScheduleError(f"no session schedule row covers {session.isoformat()}")
+    return minutes
 
 
 def price_features(signal: Signal, prev: DailyContext | None, today_known: list[Bar], config: dict) -> dict:
@@ -69,8 +88,8 @@ def price_features(signal: Signal, prev: DailyContext | None, today_known: list[
         out["vwap_distance_atr"] = d * (last.close - pv / volume) / atr
     elapsed = (signal.at - _session_open(signal.session, config)).total_seconds() / 60
     if prev.avg_volume20 and elapsed > 0:
-        out["volume_pace"] = volume / (prev.avg_volume20 * min(elapsed, config["features"]["session_minutes"])
-                                       / config["features"]["session_minutes"])
+        session_minutes = _session_minutes(signal.session, config)
+        out["volume_pace"] = volume / (prev.avg_volume20 * min(elapsed, session_minutes) / session_minutes)
     n = config["features"]["recent_volume_minutes"]
     earlier = [b.volume for b in today_known[:-n]]
     if len(today_known) > n and earlier and sum(earlier) > 0:
@@ -94,7 +113,8 @@ def option_features(signal: Signal, option_known: list[Bar], spot: float | None,
     if option_known and spot:
         premium = option_known[-1].close
         out["premium"] = premium
-        years = (datetime.combine(expiry, time(15, 30), IST) - signal.at).total_seconds() / (365 * 86400)   # T-360: option expiry settles at 15:30, not the cash close
+        # T-360/T-492: option expiry instant from the session schedule (15:30 in both eras, XD-007), not the cash close
+        years = (market_schedule.option_expiry_at(expiry) - signal.at).total_seconds() / (365 * 86400)
         out["option_iv"] = implied_vol(premium, spot, strike, years, config["features"]["risk_free_rate"],
                                        contract.get("option_type") or ("CE" if signal.direction > 0 else "PE"))
     return out
@@ -119,7 +139,7 @@ class UniverseSession:
                  config: dict, bar_minutes: int = 1) -> None:
         self.session, self.config, self.bar_minutes = session, config, bar_minutes
         self.open_at = _session_open(session, config)
-        width = config["features"]["session_minutes"] // bar_minutes + 1
+        width = _session_minutes(session, config) // bar_minutes + 1
         self.symbols = sorted(s for s in minutes if s in prev_close and prev_close[s] > 0)
         self.close = np.full((len(self.symbols), width), np.nan)
         self.vwap = np.full((len(self.symbols), width), np.nan)

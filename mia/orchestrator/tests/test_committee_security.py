@@ -12,12 +12,13 @@ def test_oauth_callback_tokens_are_redacted_in_fields():
 import json
 from datetime import datetime, timezone
 
-from replay_lab.backtest import lookup
+from replay_lab.backtest import lookup, stats
 
 
 def _stats(path, version):
     path.write_text(json.dumps({
         "generated_at": datetime.now(timezone.utc).isoformat(), "config_version": version,
+        "evidence_fingerprint": stats.current_fingerprint(),
         "layers": {"MODELLED|5minute": {}},
         "symbols": {"AAA": {"STAGED_BREAKOUT|CE": {"MODELLED|5minute": {"development": {"n": 3}, "holdout": None}}}},
         "universe": {}}), encoding="utf-8")

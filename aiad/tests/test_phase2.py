@@ -93,6 +93,9 @@ def ollama(chat_handler, running=None):
             return httpx.Response(200, json={"models": running if running is not None else [
                 {"name": "qwen3:8b", "digest": "d1", "size": 100, "size_vram": 70,
                  "context_length": 4096}]})
+        if path == "/api/show":
+            # Generic fixtures have no GGUF metadata; keep optional probes out of chat handlers.
+            return httpx.Response(404, json={"error": "fixture has no model metadata"})
         return chat_handler(request)
     return httpx.MockTransport(handler)
 

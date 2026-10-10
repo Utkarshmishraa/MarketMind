@@ -509,7 +509,9 @@ def scoreboard_section(study: Path, day: str) -> dict:
         return {"ran": False, "reason": "the study has no orchestrator database"}
     if not (mia / "replay_lab" / "tools" / "scoreboard.py").is_file() or not py.exists():
         return {"ran": False, "reason": f"scoreboard tool or Python not found on this machine ({mia}, {py})"}
-    work = Path(tempfile.mkdtemp(prefix="mm-scoreboard-"))
+    # When the release gate runs as root it gives its private TMPDIR to the service user for the scoreboard. That
+    # user cannot traverse the gate's mode-0700 parent, so put only this private, chowned scratch directory in /tmp.
+    work = Path(tempfile.mkdtemp(prefix="mm-scoreboard-", dir="/tmp" if os.geteuid() == 0 else None))
     try:
         os.chmod(work, 0o700)
         copy = work / "orchestrator.sqlite3"
@@ -519,9 +521,15 @@ def scoreboard_section(study: Path, day: str) -> dict:
                "--sessions", day, "--ideas-db", str(copy), "--data-dir", str(data), "--out", str(work / "out")]
         if os.geteuid() == 0:
             owner = _owner()
-            for p in (work, copy, work / "out"):
-                shutil.chown(p, owner, owner)
-            cmd = ["runuser", "-u", owner, "--"] + cmd
+            # A clean release gate lives below a private mode-0700 /tmp parent, which the service user cannot
+            # traverse. Keep the normal service-user isolation when the checkout is reachable; run as root only for
+            # this root-owned ephemeral test copy when that parent blocks the service user.
+            can_read_checkout = subprocess.run(["runuser", "-u", owner, "--", "test", "-x", str(mia)],
+                                               check=False, capture_output=True).returncode == 0
+            if can_read_checkout:
+                for p in (work, copy, work / "out"):
+                    shutil.chown(p, owner, owner)
+                cmd = ["runuser", "-u", owner, "--"] + cmd
         res = subprocess.run(cmd, cwd=str(mia), capture_output=True, text=True, timeout=900)
         found = sorted((work / "out").glob("scoreboard_*.json"))
         if res.returncode != 0 or not found:
@@ -699,10 +707,16 @@ def _inbox_alert_rows(orch, day: str, mod, cfg) -> list[dict]:
         alert = {"event_id": r["event_id"], "category": r["category"], "status": r["status"], "symbol": r["symbol"],
                  "event_at": r["event_at"] or r["received_at"],
                  "event_type": payload.get("event_type") or payload.get("decision"),
-                 "position_id": payload.get("position_id"), "tradingsymbol": payload.get("tradingsymbol")}
+                 "position_id": payload.get("position_id"), "tradingsymbol": payload.get("tradingsymbol"),
+                 "idea_id": payload.get("idea_id")}
         if ist_day(alert["event_at"]) == day and mod.is_alert_row(alert, cfg):
-            alert["tier"] = mod.tier_of(alert, cfg)
             alerts.append(alert)
+    if "idea_position_links" in tables(orch):   # T-502: an idea the user entered is a held position (like the monitor)
+        links = [dict(r) for r in orch.execute("SELECT link_id, idea_id, entered_at, closed_at FROM idea_position_links"
+                                               " WHERE entered_at IS NOT NULL")]
+        mod.mark_held_ideas(alerts, links)
+    for alert in alerts:
+        alert["tier"] = mod.tier_of(alert, cfg)
     return alerts
 
 

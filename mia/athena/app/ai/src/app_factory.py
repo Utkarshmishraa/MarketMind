@@ -65,10 +65,10 @@ log = get_logger(
 def _preload_env_local() -> None:
     """Load .env.local without overriding shell/container variables."""
 
-    env_path = (
-        Path(__file__).resolve().parents[1]
-        / ".env.local"
-    )
+    env_path = Path(os.environ.get(
+        "ATHENA_KITE_ENV_FILE",
+        str(Path(__file__).resolve().parents[1] / ".env.local"),
+    )).expanduser()
 
     if not env_path.exists():
         return

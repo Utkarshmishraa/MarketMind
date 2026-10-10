@@ -558,39 +558,6 @@ def _save_universe_cache(rows: list[dict]) -> None:
         pass
 
 
-def _fetch_kite_equities() -> list[dict]:
-    """
-    Build the ticker universe from Zerodha's instrument list, but include
-    only normal equity stocks. ETFs, mutual funds, bonds, REITs, InvITs,
-    indices and other non-stock instruments are excluded.
-    """
-    from src.services import offline_data_store as _ods
-
-    rows: list[dict] = []
-
-    # Process BSE first, NSE second: for cross-listed alpha symbols (same tradingsymbol
-    # in both files), NSE wins the last-write and ticker_universe.exchange = 'NSE'.
-    for exch in ("BSE", "NSE"):
-        if not _ods.instruments_are_fresh(exch):
-            _ods.download_instruments(exch)
-
-        instruments = _ods.load_instruments(exch)
-
-        for inst in instruments:
-            symbol = str(inst.get("symbol", "")).strip().upper()
-            company = str(inst.get("companyName", "")).strip().upper()
-
-            if not symbol:
-                continue
-
-            if _is_excluded_non_equity_instrument(symbol, company):
-                continue
-
-            rows.append(inst)
-
-    return rows
-
-
 def sync_ticker_universe(force_refresh: bool = False) -> dict:
     _ensure_db()
     rows: list[dict] = []
@@ -1054,7 +1021,6 @@ def _evaluate_alert_gate(
     ]
     vol_ratio = raw_vol_ratio if raw_vol_ratio is not None else 0.0
     pct_change = raw_pct_change if raw_pct_change is not None else 0.0
-
 
     # Derive intraday range and liquidity for circuit-limit detection
     price_info = (tech or {}).get("price") or {}
@@ -2807,19 +2773,6 @@ def _alert_sort_key(item: dict) -> tuple:
         float(item.get("confidence", 0.0) or 0.0),
         int(item.get("id", 0) or 0),
     )
-
-
-def _build_live_alert_message(symbol: str, signal: str, confidence: float, snapshot: dict, gate_status: str) -> str:
-    if isinstance(snapshot, dict) and snapshot and not snapshot.get("error"):
-        try:
-            message = f"{symbol}: {_build_evidence_snippet(snapshot, signal, confidence)}"
-        except Exception:
-            message = f"{symbol}: {signal} ({confidence * 100:.0f}%)."
-    else:
-        message = f"{symbol}: {signal} ({confidence * 100:.0f}%)."
-    if gate_status == "downgraded":
-        message = f"{message} Partial gate: downgraded to watch for confirmation."
-    return message[:400]
 
 
 def _append_live_universe_alerts(

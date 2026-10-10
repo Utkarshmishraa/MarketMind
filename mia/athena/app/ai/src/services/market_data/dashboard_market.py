@@ -2,13 +2,13 @@
 import csv
 import io
 import math
+import os
 import re
 import threading
 import time
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 import httpx
-from src.services import kite_auth_service
 
 _cache={}; _lock=threading.Lock()
 MEMBERSHIP={
@@ -25,12 +25,8 @@ MEMBERSHIP={
 _KITE_SPELLINGS=(('SMLCAP','SMALLCAP'),('TOTALMKT','TOTALMARKET'))
 
 
-try:  # T-374: shared per-key Kite budget; absent in a standalone checkout = no extra spacing
-    import kite_limiter as _kite_limiter
-    _kite_wait = _kite_limiter.acquire_sync
-except ImportError:  # pragma: no cover
-    def _kite_wait(family):
-        return None
+def _marketdata_base_url():
+    return os.getenv('INSIGHT_DATA_BASE_URL', 'http://127.0.0.1:8004').rstrip('/')
 
 
 def membership_file(symbol):
@@ -40,24 +36,20 @@ def membership_file(symbol):
     return MEMBERSHIP.get(normalized)
 
 
-def headers():
-    key=kite_auth_service._read_env('ZERODHA_API_KEY') or kite_auth_service._read_env('KITE_API_KEY')
-    token=kite_auth_service._read_env('ZERODHA_ACCESS_TOKEN') or kite_auth_service._read_env('KITE_ACCESS_TOKEN')
-    if not key or not token: raise ValueError('Kite connection required')
-    return {'Authorization':f'token {key}:{token}','X-Kite-Version':'3'}
-
-
 def catalogue(client=None):
     with _lock:
         cached=_cache.get('catalogue')
         if cached and time.monotonic()-cached[0]<3600:return cached[1]
     owned=client is None; client=client or httpx.Client(timeout=10)
     try:
-        response=client.get('https://api.kite.trade/instruments/NSE',headers=headers());response.raise_for_status()
+        response=client.get(f'{_marketdata_base_url()}/api/market/instruments/NSE');response.raise_for_status()
+        payload=response.json()
+        if payload.get('provider')!='KITE' or payload.get('exchange')!='NSE' or not isinstance(payload.get('instruments'),list):
+            raise ValueError('Market data service returned an invalid NSE instrument catalogue')
         rows=[{'instrument_token':int(row['instrument_token']),'provider_symbol':f"NSE:{row['tradingsymbol']}",
             'symbol':row['tradingsymbol'],'display_name':row.get('name') or row['tradingsymbol'],
             'has_members':membership_file(row['tradingsymbol']) is not None}
-            for row in csv.DictReader(io.StringIO(response.text)) if row.get('segment')=='INDICES']
+            for row in payload['instruments'] if row.get('segment')=='INDICES']
         if not rows: raise ValueError('No provider index catalogue')
         result={'indices':rows,'as_of':datetime.now(timezone.utc).isoformat(),'source':'KITE_INSTRUMENTS','mode':'MONITOR_ONLY'}
         with _lock:_cache['catalogue']=(time.monotonic(),result)
@@ -92,13 +84,14 @@ def quotes(symbols,client=None):
         raise ValueError('Invalid quote selection')
     owned=client is None; client=client or httpx.Client(timeout=8)
     try:
-        _kite_wait('quote')   # T-374: shared per-key Kite budget
-        response=client.get('https://api.kite.trade/quote',headers=headers(),params=[('i',symbol) for symbol in symbols]);response.raise_for_status()
+        response=client.get(f'{_marketdata_base_url()}/api/market/quotes',
+                            params=[('symbols',symbol) for symbol in symbols]);response.raise_for_status()
         payload=response.json()
-        if payload.get('status')!='success':raise ValueError('Quote provider rejected read')
+        if payload.get('provider')!='KITE' or not isinstance(payload.get('quotes'),dict):
+            raise ValueError('Market data service returned an invalid quote payload')
         now=datetime.now(timezone.utc);rows=[]
         for symbol in symbols:
-            raw=payload.get('data',{}).get(symbol)
+            raw=payload['quotes'].get(symbol)
             if not raw:rows.append({'instrument':symbol,'status':'MISSING'});continue
             price=float(raw.get('last_price',0));stamp=raw.get('timestamp')
             observed=datetime.fromisoformat(str(stamp).replace('Z','+00:00')) if stamp else None

@@ -12,8 +12,6 @@ Data is stored under  data/tickers/  (separate from data/zerodha/ candle files).
 """
 from __future__ import annotations
 
-import csv
-import io
 import json
 import logging
 import re
@@ -27,7 +25,6 @@ _DATA_DIR   = Path(__file__).resolve().parents[4] / "data" / "tickers"
 _ISIN_MAP   = _DATA_DIR / "isin_to_symbol.json"
 _INST_NSE   = _DATA_DIR / "instruments_nse.json"
 _INST_BSE   = _DATA_DIR / "instruments_bse.json"
-_KITE_BASE  = "https://api.kite.trade"
 _INST_TTL   = 7   # refresh instrument cache every N days
 # Bump this when the download_instruments schema changes so old cached files
 # are automatically treated as stale and re-downloaded on the next run.
@@ -85,14 +82,6 @@ _lock = threading.Lock()
 def _dir() -> Path:
     _DATA_DIR.mkdir(parents=True, exist_ok=True)
     return _DATA_DIR
-
-
-def _creds() -> tuple[str, str]:
-    try:
-        from src.services.kite_auth_service import _read_env
-        return _read_env("ZERODHA_API_KEY"), _read_env("ZERODHA_ACCESS_TOKEN")
-    except Exception:
-        return "", ""
 
 
 # ---------------------------------------------------------------------------
@@ -255,26 +244,12 @@ def _inst_fresh(exchange: str) -> bool:
 
 def download_instruments(exchange: str = "NSE") -> bool:
     """
-    Download Kite's instrument CSV for *exchange* and cache locally.
+    Download the shared Kite instrument catalogue for *exchange* and cache locally.
     Returns True on success.
     """
-    api_key, access_token = _creds()
-    if not api_key or not access_token:
-        _log.debug("offline_data_store: no Kite credentials, skipping %s instrument download", exchange)
-        return False
-
     try:
-        import httpx
-        resp = httpx.get(
-            f"{_KITE_BASE}/instruments/{exchange}",
-            headers={"Authorization": f"token {api_key}:{access_token}", "X-Kite-Version": "3"},
-            timeout=30,
-        )
-        if resp.status_code != 200:
-            _log.warning("offline_data_store: Kite instruments/%s → HTTP %d", exchange, resp.status_code)
-            return False
-
-        reader = csv.DictReader(io.StringIO(resp.text))
+        from src.services import insight_data_client
+        reader = insight_data_client.instruments(exchange)
         instruments: list[dict] = []
         for row in reader:
             if row.get("instrument_type") != "EQ":

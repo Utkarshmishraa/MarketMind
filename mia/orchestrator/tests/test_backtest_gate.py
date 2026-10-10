@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from orchestrator.api import create_app
-from orchestrator.ideas import backtest_gate
+from orchestrator.ideas import backtest_gate, risk_gate
 from orchestrator.ideas.lifecycle import open_idea
 from orchestrator.ideas.risk_gate import load_config as risk_config
 from orchestrator.ideas.series import IST, Bar
@@ -24,9 +24,17 @@ from replay_lab.backtest.certify import benjamini_hochberg, certify, track_recor
 from replay_lab.splits import load_validation
 
 RISK, _ = risk_config()
+# T-497: a MODELLED deciding layer may only HOLD (backtest_gate.screen_only) and the committed OPTION layer is
+# MODELLED|5minute, so with the committed config no option idea can be ELIGIBLE. The ELIGIBLE paths below are
+# exercised with REAL evidence instead: the OPTION deciding layer is the real-option layer (tests only; the committed
+# config is checked in test_t497_modelled_screen.py). PROMOTING_RISK is what the live-path tests patch in.
+REAL_LAYER = RISK["backtest_gate"]["real_option_layer"]
+PROMOTING_RISK = copy.deepcopy(RISK)
+PROMOTING_RISK["backtest_gate"]["layers"] = {**RISK["backtest_gate"]["layers"], "OPTION": REAL_LAYER}
 # T-400 (review M5): the drawdown threshold is 3 x the COMPUTED daily budget, resolved when the gate runs. These pure
 # tests use design example 3's daily budget (9,000) -> 27,000.
-GATE = {**RISK["backtest_gate"], "max_drawdown_rupees": RISK["backtest_gate"]["max_drawdown_daily_budgets"] * 9000.0}
+GATE = {**PROMOTING_RISK["backtest_gate"],
+        "max_drawdown_rupees": RISK["backtest_gate"]["max_drawdown_daily_budgets"] * 9000.0}
 
 
 @pytest.fixture(autouse=True)
@@ -229,7 +237,9 @@ def test_s1_direction_filter_uses_the_library_params():
 @pytest.fixture
 def gate_root(tmp_path, monkeypatch):
     """A temporary data root with a COMPLETE gate run for the live config version, an eligible own cell and a
-    CERTIFIED family x regime cell; India VIX comes from a stub (no backtest candle cache needed)."""
+    CERTIFIED family x regime cell; India VIX comes from a stub (no backtest candle cache needed). risk.yaml is read
+    as PROMOTING_RISK (OPTION decides on the real-option layer, T-497); the gate config version is the file's."""
+    monkeypatch.setattr(risk_gate, "load_config", lambda *_a, **_k: (PROMOTING_RISK, "test"))
     root = tmp_path / "data"
     root.mkdir()
     monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(root))
@@ -355,10 +365,11 @@ def test_exit_events_get_no_verdict(tmp_path, gate_root):
 
 def trades(sessions: int = 80, per_session: int = 2) -> list[dict]:
     out = []
-    for n, day in enumerate(weekdays_before(date(2026, 4, 30), sessions)):
+    for n, day in enumerate(weekdays_before(date(2026, 12, 31), sessions)):
         for k in range(per_session):
             win = (n + k) % 4 != 0
-            out.append({"layer": "MODELLED", "interval": "5minute", "symbol": "X", "family": "INTRADAY_BREAKDOWN",
+            out.append({"layer": LAYER.split("|")[0], "interval": LAYER.split("|")[1], "symbol": "X",
+                        "family": "INTRADAY_BREAKDOWN",
                         "side": "PE", "session": day.isoformat(), "entry_at": f"{day.isoformat()}T10:{10 + k}:00+05:30",
                         "outcome": "T1_BEFORE_STOP" if win else "STOP_FIRST", "net_rupees": 900.0 if win else -600.0,
                         "slippage_rupees": 20.0, "risk_rupees": 1000.0, "reward_rupees": 1200.0, "cost_rupees": 60.0,

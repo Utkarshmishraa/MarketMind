@@ -6,17 +6,14 @@ listed in ``config/backtest.yaml`` ``data.existing``; nothing existing is ever d
 ``meta.json`` coverage record, written after every request chunk so a 10-year load resumes mid-symbol; a legacy
 ``<SYMBOL>.json`` file is still read and counts as coverage. ``plan()`` estimates a fetch without any request.
 
-Fetching respects a configurable blackout (no Kite request between 08:45 and 15:45 IST on weekdays, because the
-live scanner shares the key) and a configurable rate limit below Kite's 3 requests/second. Each file is written
-atomically after its symbol completes, so a stopped run resumes where it left off. Credentials come from
-``orchestrator.config.load_settings()`` (the same source as the other replay fetch tools) and are never printed.
+Fetching respects a configurable blackout (no request between 08:45 and 15:45 IST on weekdays) and local pacing.
+Market requests go through the Insight service's shared Kite client and limiter. Each file is written atomically
+after its symbol completes, so a stopped run resumes where it left off.
 """
 from __future__ import annotations
 
 import asyncio
-import csv
 import gzip
-import io
 import json
 import logging
 import math
@@ -28,10 +25,12 @@ from pathlib import Path
 from statistics import median
 from typing import Any, Callable
 
+from insight_data.gateway_client import base_url, instruments as gateway_instruments
+import market_schedule
 from orchestrator.ideas.options import Contract
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
 from replay_lab.backtest import data_root, file_name, load_config
-from replay_lab.kite_session import MESSAGE as KITE_SESSION_MESSAGE
+from replay_lab.tools.catalogue import _snapshot_as_of
 
 log = logging.getLogger("replay_lab.backtest")
 
@@ -88,7 +87,7 @@ class Cache:
         data = config.get("data") or {}
         self.own = self.root / data.get("cache_dir", "backtest")
         self.existing = data.get("existing") or {}
-        self._contracts: dict[str, list[Contract]] | None = None
+        self._contracts: dict[str, dict[str, list[Contract]]] = {}
 
     def _paths(self, kind: str, symbol: str) -> list[Path]:
         own = self.own / kind / f"{file_name(symbol)}.json"
@@ -131,20 +130,25 @@ class Cache:
         return self.bars("options_minute", tradingsymbol)
 
     # Kite NFO catalogue cached by replay_lab.tools.catalogue (read from the data root, not the module folder).
-    def contracts(self) -> dict[str, list[Contract]]:
-        if self._contracts is None:
+    def contracts(self, as_of: datetime | None = None) -> dict[str, list[Contract]]:
+        key = as_of.isoformat() if as_of is not None else "CURRENT"
+        if key not in self._contracts:
             grouped: dict[str, list[Contract]] = {}
-            path = self.root / "catalogue" / "nfo_options.json"
-            try:
-                rows = json.loads(path.read_text(encoding="utf-8")).get("rows") or []
-            except (OSError, ValueError):
-                rows = []
+            if as_of is not None:
+                payload = _snapshot_as_of(as_of, self.root / "catalogue") or {}
+                rows = payload.get("rows") or []
+            else:
+                path = self.root / "catalogue" / "nfo_options.json"
+                try:
+                    rows = json.loads(path.read_text(encoding="utf-8")).get("rows") or []
+                except (OSError, ValueError):
+                    rows = []
             for r in rows:
                 grouped.setdefault(r["name"], []).append(Contract(
                     r["tradingsymbol"], int(r["instrument_token"]), r["name"], date.fromisoformat(r["expiry"]),
                     float(r["strike"]), r["option_type"], int(r["lot_size"])))
-            self._contracts = grouped
-        return self._contracts
+            self._contracts[key] = grouped
+        return self._contracts[key]
 
     def underlyings(self) -> list[str]:
         return sorted(self.contracts())
@@ -238,8 +242,7 @@ class Pacer:
             await asyncio.sleep(self.next_at - current)
         self.next_at = max(current, self.next_at) + self.interval
         self.requests += 1
-        import kite_limiter     # T-374: shared per-key historical budget across processes
-        await kite_limiter.acquire("historical")
+        # The Insight market-data service owns the shared Kite limiter.
 
 
 # ── fetching ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -253,16 +256,17 @@ async def _historical(client, base: str, headers: dict, pacer: Pacer, token: int
         response = None
         for attempt in range(int(fetch.get("retries", 3)) + 1):
             await pacer.wait()
-            response = await client.get(f"{base}/instruments/historical/{token}/{interval}", headers=headers,
+            response = await client.get(f"{base_url()}/api/market/historical/{token}/{interval}",
                                         params={"from": cursor.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"),
                                                 "to": chunk_end.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S")})
-            if response.status_code in (401, 403):
-                raise SessionExpired(f"{KITE_SESSION_MESSAGE} (HTTP {response.status_code})")
             if response.status_code not in (429, 500, 502, 503, 504):
                 break
             await asyncio.sleep(float(fetch.get("retry_backoff_seconds", 2.0)) * (attempt + 1))
         response.raise_for_status()
-        rows.extend((response.json().get("data") or {}).get("candles") or [])
+        payload = response.json()
+        if payload.get("provider") != "KITE" or not isinstance(payload.get("candles"), list):
+            raise ValueError("Insight data returned an invalid historical response")
+        rows.extend(payload["candles"])
         cursor = chunk_end + timedelta(seconds=1)
     return merge_candles(rows)
 
@@ -300,13 +304,34 @@ def storage_format(config: dict) -> str:
     return str((config.get("data") or {}).get("storage") or "json")
 
 
-def total_market_symbols(root: Path, config: dict) -> list[str]:
-    """Members of fetch.total_market_catalogue (empty when the catalogue is not cached)."""
+def total_market_symbols(root: Path, config: dict, *, as_of: datetime | None = None,
+                         all_snapshots: bool = False) -> list[str]:
+    """Point-in-time members of the replay universe; absent snapshots are never replaced by future membership."""
     rel = (config.get("fetch") or {}).get("total_market_catalogue")
     if not rel:
         return []
+    root = Path(root)
+    catalogue_path = root / rel
+    if as_of is not None:
+        name = catalogue_path.stem
+        payload = _snapshot_as_of(as_of, catalogue_path.parent, name) or {}
+        rows = payload.get("rows") or []
+        return [str(r["symbol"]).strip() for r in rows if r.get("symbol")]
+    if all_snapshots:
+        rows = []
+        snapshot_dir = catalogue_path.parent / "snapshots"
+        for path in snapshot_dir.glob(f"{catalogue_path.stem}_*.json"):
+            try:
+                rows.extend(json.loads(path.read_text(encoding="utf-8")).get("rows") or [])
+            except (OSError, ValueError):
+                continue
+        try:
+            rows.extend(json.loads(catalogue_path.read_text(encoding="utf-8")).get("rows") or [])
+        except (OSError, ValueError):
+            pass
+        return sorted({str(r["symbol"]).strip() for r in rows if r.get("symbol")})
     try:
-        rows = json.loads((Path(root) / rel).read_text(encoding="utf-8")).get("rows") or []
+        rows = json.loads(catalogue_path.read_text(encoding="utf-8")).get("rows") or []
     except (OSError, ValueError):
         return []
     return [str(r["symbol"]).strip() for r in rows if r.get("symbol")]
@@ -449,6 +474,19 @@ async def _fetch_partitioned(client, base: str, headers: dict, pacer: Pacer, cac
 
 # ── plan (no network) ─────────────────────────────────────────────────────────────────────────────────────────
 
+def bars_per_session(kind: str, plan_cfg: dict, day: date) -> float:
+    """Bars of one session for the ``fetch --plan`` estimate. A number in backtest.yaml fetch.plan.bars_per_session
+    wins; intraday kinds without one come from the session schedule (T-492: CM_CAS continuous minutes, 375 before
+    3 Aug 2026 and 360 from then on, NSE/CMTR/74466), so the estimate follows the era of ``day``."""
+    configured = (plan_cfg.get("bars_per_session") or {}).get(kind)
+    if configured is not None:
+        return float(configured)
+    step = {"minute": 1, "3minute": 3, "5minute": 5, "10minute": 10, "15minute": 15, "30minute": 30,
+            "60minute": 60}.get(kind)
+    minutes = market_schedule.load().session_minutes(day, "CM_CAS") if step else None
+    return float(math.ceil(minutes / step)) if minutes else 1.0
+
+
 def plan(config: dict | None = None, root: Path | None = None, now: datetime | None = None,
          symbols: list[str] | None = None, only: list[str] | None = None) -> dict:
     """Estimate a fetch without making any request and without credentials: requests, Kite time at the configured
@@ -502,7 +540,7 @@ def plan(config: dict | None = None, root: Path | None = None, now: datetime | N
             for a, b in spans:
                 requests += len(chunks(a, b, int(spec["chunk_days"]), False))
                 missing_days += (b - a).total_seconds() / 86400
-        bars = missing_days / 365.25 * per_year * float((plan_cfg.get("bars_per_session") or {}).get(kind, 1))
+        bars = missing_days / 365.25 * per_year * bars_per_session(kind, plan_cfg, end.date())
         rows.append({"kind": kind, "symbols": len(pairs), "already_complete": complete, "requests": requests,
                      "days_back": int(spec["days"]), "chunk_days": int(spec["chunk_days"]), "bars": round(bars),
                      "bytes": round(bars * bytes_per_bar)})
@@ -562,14 +600,8 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
     clock_now = pacer.now()
     if in_blackout(clock_now, config):
         return {"status": "BLACKOUT", "detail": "inside the Kite fetch blackout window; nothing fetched", "requests": 0}
-    if settings is None:
-        from orchestrator.config import load_settings
-        settings = load_settings()
-    if not settings.zerodha_api_key or not settings.zerodha_access_token:
-        raise SystemExit("Kite credentials are not configured.")
-    headers = {"X-Kite-Version": "3",
-               "Authorization": f"token {settings.zerodha_api_key}:{settings.zerodha_access_token}"}
-    base = settings.zerodha_api_base_url
+    headers = {}
+    base = base_url()
     progress_path = root / (config.get("data") or {}).get("progress_file", "backtest/fetch_progress.json")
     started = datetime.now(timezone.utc)
     summary: dict[str, Any] = {"status": "COMPLETE", "started_at": started.isoformat(), "written": {}, "skipped": {},
@@ -587,12 +619,9 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
     try:
         async with factory() as client:
             await pacer.wait()
-            response = await client.get(f"{base}/instruments/NSE", headers=headers)
-            if response.status_code in (401, 403):
-                raise SessionExpired(f"{KITE_SESSION_MESSAGE} (HTTP {response.status_code})")
-            response.raise_for_status()
+            catalogue_rows = await gateway_instruments(client, "NSE")
             tokens: dict[str, int] = {}
-            for r in csv.DictReader(io.StringIO(response.text)):
+            for r in catalogue_rows:
                 if r.get("segment") in {"NSE", "INDICES"}:
                     tokens.setdefault(r["tradingsymbol"], int(r["instrument_token"]))
             for kind in order:

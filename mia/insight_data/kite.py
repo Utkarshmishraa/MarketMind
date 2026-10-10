@@ -60,6 +60,18 @@ class KiteClient:
         self.instruments_fetched_at: str | None = None
         self.last_error: str | None = None
         self.last_ok_at: float | None = None
+        # Optional, deliberately metadata-only observer installed by the service app.
+        self.request_observer = None
+
+    def _observe_request(self, family: str, status: int, duration_ms: float) -> None:
+        observer = self.request_observer
+        if observer is None:
+            return
+        try:
+            observer(family=family, status=status, duration_ms=round(duration_ms, 2))
+        except Exception:
+            # Telemetry must never make a read-only market-data request fail.
+            pass
 
     async def _get(self, path: str, params=None, *, raw: bool = False):
         api_key, token = credentials()
@@ -70,14 +82,18 @@ class KiteClient:
             if wait > 0:
                 await asyncio.sleep(wait)
             import kite_limiter     # T-374: shared per-key budget by endpoint family (quote 1/s, historical 3/s)
-            await kite_limiter.acquire(kite_limiter.family_for_path(path))
+            family = kite_limiter.family_for_path(path)
+            await kite_limiter.acquire(family)
             self._last_call = time.monotonic()
+            started = time.perf_counter()
             try:
                 r = await self.client.get(f"{KITE_BASE}{path}", params=params,
                                           headers={"X-Kite-Version": "3", "Authorization": f"token {api_key}:{token}"})
             except httpx.HTTPError as exc:
+                self._observe_request(family, 0, (time.perf_counter() - started) * 1000)
                 self.last_error = f"Kite request failed: {type(exc).__name__}"
                 raise KiteError(self.last_error, "DISCONNECTED") from exc
+            self._observe_request(family, r.status_code, (time.perf_counter() - started) * 1000)
         if r.status_code == 403:
             self.last_error = "Kite session expired: log in again from MIA Settings"
             raise KiteError(self.last_error, "TOKEN_EXPIRED")

@@ -18,7 +18,10 @@ _KITE_TOKEN_URL = "https://api.kite.trade/session/token"
 _KITE_PROFILE_URL = "https://api.kite.trade/user/profile"
 
 # Save to app/ai/.env.local (two levels up from src/services/)
-_ENV_LOCAL = Path(__file__).resolve().parents[2] / ".env.local"
+_ENV_LOCAL = Path(os.environ.get(
+    "ATHENA_KITE_ENV_FILE",
+    str(Path(__file__).resolve().parents[2] / ".env.local"),
+)).expanduser()
 
 # Token validity cache — avoid hammering the Kite API on every status call.
 # TTL of 5 minutes: fresh enough for the UI, cheap enough to not rate-limit.

@@ -53,7 +53,7 @@ sys.path.insert(0, os.getenv("SESSION_MIA_DIR") or str(HERE.parent / "mia"))
 
 import session_transfer as st  # noqa: E402
 from market_observability import settings  # noqa: E402
-from market_observability.archive import disk_free_gb, month_dir, sha256_file  # noqa: E402
+from market_observability.archive import disk_free_gb, month_dir, sha256_file, verify_bundle_folder  # noqa: E402
 
 IST = st.IST
 FORMAT = "marketmind-session-bundle/1"
@@ -274,20 +274,8 @@ def file_entries(stage: Path) -> list[dict]:
 
 
 def verify_folder(folder: Path) -> list[str]:
-    manifest = read_manifest(folder)
-    if manifest is None:
-        return ["manifest.json missing or unreadable"]
-    bad = []
-    listed = {f["path"]: f for f in manifest.get("files", [])}
-    present = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()}
-    present -= {"manifest.json", "mirror-status.json"}
-    bad += [f"missing {p}" for p in sorted(listed.keys() - present)]
-    bad += [f"unlisted {p}" for p in sorted(present - listed.keys())]
-    for rel, f in listed.items():
-        p = folder / rel
-        if p.is_file() and (p.stat().st_size != f["bytes"] or sha256_file(p) != f["sha256"]):
-            bad.append(f"checksum mismatch {rel}")
-    return bad
+    # T-489: one check shared with the Orchestrator's prune gate (raw Operations events wait for a verified bundle).
+    return verify_bundle_folder(folder)
 
 
 def chown_tree(path: Path, owner: str) -> None:

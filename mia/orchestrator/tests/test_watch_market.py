@@ -33,8 +33,14 @@ async def test_catalogue_cache_and_exact_resolution():
     calls=[]
     def respond(request):
         calls.append(request.url.path)
-        return httpx.Response(200, text=HEADER + ('10,NIFTY NEXT 50,NIFTY NEXT 50,,0,1,EQ,INDICES,NSE\n'
-            if request.url.path.endswith('NSE') else '11,RELIANCECE,RELIANCE,2099-10-27,2400,250,CE,NFO-OPT,NFO\n'))
+        exchange = 'NSE' if request.url.path.endswith('NSE') else 'NFO'
+        rows = ([{"instrument_token": "10", "tradingsymbol": "NIFTY NEXT 50", "name": "NIFTY NEXT 50",
+                  "expiry": "", "strike": "0", "lot_size": "1", "instrument_type": "EQ",
+                  "segment": "INDICES", "exchange": "NSE"}] if exchange == 'NSE' else
+                [{"instrument_token": "11", "tradingsymbol": "RELIANCECE", "name": "RELIANCE",
+                  "expiry": "2099-10-27", "strike": "2400", "lot_size": "250", "instrument_type": "CE",
+                  "segment": "NFO-OPT", "exchange": "NFO"}])
+        return httpx.Response(200, json={"provider": "KITE", "exchange": exchange, "instruments": rows})
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
         manager=SimpleNamespace(client=client, settings=SimpleNamespace(zerodha_api_base_url='http://kite.test'),
             zerodha_credentials=lambda:('key','token'))
@@ -42,6 +48,6 @@ async def test_catalogue_cache_and_exact_resolution():
         assert (await market.resolve(10))['option_type'] is None
         assert (await market.resolve(11))['underlying'] == 'RELIANCE'
         await market.catalogue()
-        assert calls == ['/instruments/NSE','/instruments/NFO']
+        assert calls == ['/api/market/instruments/NSE','/api/market/instruments/NFO']
         with pytest.raises(ValueError):
             await market.resolve(99)

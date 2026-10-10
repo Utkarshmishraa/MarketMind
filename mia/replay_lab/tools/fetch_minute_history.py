@@ -1,8 +1,7 @@
-"""Read-only Kite 1-minute (and daily) history for the F&O stock universe and NSE sector indices.
+"""Read-only shared-service 1-minute (and daily) history for the F&O stock universe and NSE sector indices.
 
 Feeds the sector-input test on past sessions (docs/PROJECT_TRACKER.md). Resumable: one file per symbol,
-skipped when it already covers the requested range. Credentials come from orchestrator.config and are
-never printed.
+skipped when it already covers the requested range. The Insight data service owns Kite credentials and rate limits.
 
     python -m replay_lab.tools.fetch_minute_history --from 2026-07-01 --to 2026-10-01
 """
@@ -10,8 +9,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import csv
-import io
 import json
 import sys
 from datetime import date, datetime, timedelta
@@ -19,10 +16,10 @@ from pathlib import Path
 
 import httpx
 
-from orchestrator.config import load_settings
 from replay_lab.kite_session import KiteSessionInvalid, exit_session_invalid, raise_if_session_invalid
 from replay_lab.tools.catalogue import option_underlyings
-from replay_lab.tools.fetch_universe import IST, RateLimiter
+from replay_lab.tools.fetch_universe import IST
+from insight_data.gateway_client import historical, instruments
 
 OUT = Path(__file__).resolve().parents[1] / "data" / "minute_history"
 CHUNK_DAYS = 55  # Kite serves at most 60 days of 1-minute candles per request
@@ -38,16 +35,12 @@ async def fetch(client, settings, headers, limiter, token: int, interval: str, s
     while cursor < end:
         chunk_end = min(cursor + step, end)
         for attempt in range(3):
-            await limiter.wait()
-            response = await client.get(f"{settings.zerodha_api_base_url}/instruments/historical/{token}/{interval}",
-                                        headers=headers, params={"from": cursor.strftime("%Y-%m-%d %H:%M:%S"),
-                                                                 "to": chunk_end.strftime("%Y-%m-%d %H:%M:%S")})
-            raise_if_session_invalid(response)  # first 401/403 stops the whole run (no per-symbol retries)
-            if response.status_code != 429:
-                break
-            await asyncio.sleep(2 * (attempt + 1))
-        response.raise_for_status()
-        rows.extend(response.json()["data"]["candles"])
+            try:
+                rows.extend(await historical(client, token, interval, cursor, chunk_end))
+            except httpx.HTTPStatusError as exc:
+                raise_if_session_invalid(exc.response)
+                raise
+            break
         cursor = chunk_end + timedelta(seconds=1)
     unique = {row[0]: row for row in rows}
     return [unique[key] for key in sorted(unique)]
@@ -63,20 +56,13 @@ def merge_candles(existing: list, fresh: list) -> list:
 async def main(first: date, last: date, daily_days: int, *, settings=None, client_factory=None,
                out: Path | None = None) -> dict:
     """Raises KiteSessionInvalid on the first HTTP 401/403. Returns {"written", "skipped", "failed", "symbols"}."""
-    settings = settings or load_settings()
+    settings = settings
     out = Path(out) if out else OUT
-    if not settings.zerodha_api_key or not settings.zerodha_access_token:
-        raise SystemExit("Kite credentials are not configured.")
-    headers = {"X-Kite-Version": "3", "Authorization": f"token {settings.zerodha_api_key}:{settings.zerodha_access_token}"}
     start = datetime.combine(first, datetime.min.time(), IST)
     end = datetime.combine(last, datetime.min.time(), IST) + timedelta(hours=16)
-    limiter = RateLimiter(2.5)
     factory = client_factory or (lambda: httpx.AsyncClient(timeout=90))
     async with factory() as client:
-        response = await client.get(f"{settings.zerodha_api_base_url}/instruments/NSE", headers=headers)
-        raise_if_session_invalid(response)
-        response.raise_for_status()
-        rows = list(csv.DictReader(io.StringIO(response.text)))
+        rows = await instruments(client, "NSE")
         stocks = {r["tradingsymbol"]: int(r["instrument_token"]) for r in rows if r["segment"] == "NSE"}
         indices = {r["tradingsymbol"]: int(r["instrument_token"]) for r in rows if r["segment"] == "INDICES"}
         jobs = [(s, stocks[s], "STOCK") for s in sorted(option_underlyings()) if s in stocks]
@@ -93,8 +79,8 @@ async def main(first: date, last: date, daily_days: int, *, settings=None, clien
                     skipped += 1
                     continue
             try:
-                minute = await fetch(client, settings, headers, limiter, token, "minute", start, end)
-                daily = (await fetch(client, settings, headers, limiter, token, "day", end - timedelta(days=daily_days), end)
+                minute = await fetch(client, settings, None, None, token, "minute", start, end)
+                daily = (await fetch(client, settings, None, None, token, "day", end - timedelta(days=daily_days), end)
                          if kind == "INDEX" else None)
             except (httpx.HTTPError, KeyError, ValueError) as exc:
                 failed += 1

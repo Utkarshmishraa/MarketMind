@@ -12,13 +12,20 @@ traded price (option premium for option ideas, share price for equity ideas), si
 option cost model) with the fallback slippage, because no quote spread is stored per idea.
 
 Rows whose provenance is not LIVE (REPLAY / SIMULATED / DEMO) are listed, marked, and excluded from every live total.
+
+T-494 (05 §11.3-5, §12, §14; 06 §6.4; panel Q1): each row also carries its journal (when the card was put up and first
+shown, the idea price and live bid / ask at that moment, when it was approved or rejected, an override and its reason,
+the user's own take from the idea-position link, the user's process notes) and its carry measurement: open at the plan
+exit (early_exit.yaml time_stop.last_exit_ist), carried overnight, the plan-exit result beside the horizon result, and
+the COUNTERFACTUAL carry (next open, next plan exit, gap through the stop). Recording and reporting only.
 """
 from __future__ import annotations
 
 import json
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, time
 
+from orchestrator.ideas import journal as idea_journal
 from orchestrator.ideas.evidence import (COUNTERFACTUAL_T1_LABEL, OTHER_EXIT_TYPES, STOP_TYPES, compute_outcome,
                                          entry_event, exit_reason)
 from orchestrator.ideas.level_check import levels_issue
@@ -34,6 +41,14 @@ NOTE = ("Decision support, not orders. Outcome = first of target 1 / stop after 
         "'If booked at T1' figures are COUNTERFACTUAL and never part of a total of what happened.")
 _FLAG_KEYS = ("simulated", "demo", "mock", "replay", "test")
 _NO_MONEY = {"gross_rupees_1_lot": None, "costs_rupees_1_lot": None, "net_rupees_1_lot": None}
+# T-494: the carry measurement covers ideas planned to exit the same session (D-001 OPTION, T-514 INTRADAY cash short);
+# FLASH / SHORT_TERM equity ideas are POSITIONAL by design (lifecycle.HORIZONS) and are not part of it.
+CARRY_SCOPE_HORIZONS = ("OPTION", "INTRADAY")
+CARRY_LABEL = ("COUNTERFACTUAL carry: the idea's own price at the next open / next plan exit, as if held overnight; "
+               "never a result that happened, never part of a live total")
+PLAN_EXIT_SOURCE = "config/early_exit.yaml time_stop.last_exit_ist"
+_END_TYPES = {"IDEA_EXPIRED", "IDEA_CANCELLED", "IDEA_WITHDRAWN"}
+_UNSET = object()
 
 
 def today_ist() -> date:
@@ -146,7 +161,91 @@ def _rupees(kind, entry, exit_price, side, lot_size, costs_cfg) -> dict:
             "net_rupees_1_lot": round(gross - cost, 2)}
 
 
-def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: dict | None) -> dict:
+def _at(value) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return moment if moment.tzinfo is not None else None
+
+
+def carry_state(events: list[dict], entry_ev: dict | None, close_ev: dict | None, plan_exit: time | None,
+                now: datetime) -> dict:
+    """T-494: for an entered idea, whether it ended by the plan exit, was still open at it, and was carried overnight
+    (None = not known yet, or not measurable)."""
+    out = {"closed_by_plan_exit": None, "open_at_plan_exit": None, "carried_overnight": None}
+    entry_at = _at(entry_ev["at"]) if entry_ev else None
+    if entry_at is None:
+        return out
+    day = entry_at.astimezone(IST).date()
+    today = now.astimezone(IST).date()
+    end = close_ev or next((e for e in events if e["type"] in _END_TYPES and e["at"] >= entry_ev["at"]), None)
+    end_at = _at(end["at"]) if end else None
+    out["carried_overnight"] = end_at.astimezone(IST).date() > day if end_at else (True if today > day else None)
+    if plan_exit is None:
+        return out
+    cutoff = datetime.combine(day, plan_exit, IST)
+    if entry_at >= cutoff:   # entered after the plan exit (a late entry): neither ended by it nor open at it
+        out["closed_by_plan_exit"] = out["open_at_plan_exit"] = False
+    elif end_at is not None:
+        out["closed_by_plan_exit"], out["open_at_plan_exit"] = end_at <= cutoff, end_at > cutoff
+    elif now >= cutoff:
+        out["closed_by_plan_exit"], out["open_at_plan_exit"] = False, True
+    return out
+
+
+def _carry(state: dict, marks: dict, plan_exit: time | None, entry_ev: dict | None, r_at, r_multiple, settled: bool,
+           valid: bool, stop, side: str, money_at) -> dict:
+    """T-494 (panel Q1): the plan-exit result beside the horizon result and the COUNTERFACTUAL carry from the
+    recorded marks (journal.idea_marks). Nothing is interpolated: a missing mark is a null with its reason."""
+    def price(kind):
+        return _num((marks.get(kind) or {}).get("price"))
+
+    plan_r = plan_basis = None
+    if valid and state["closed_by_plan_exit"] and settled:
+        plan_r, plan_basis = r_multiple, "ACTUAL_EXIT_BY_PLAN_EXIT"
+    elif valid and state["open_at_plan_exit"] and price("PLAN_EXIT") is not None:
+        plan_r, plan_basis = r_at(price("PLAN_EXIT")), "PLAN_EXIT_MARK"
+    held = bool(state["open_at_plan_exit"]) and valid       # the counterfactual: held past the plan exit
+    next_open, next_plan = price("NEXT_OPEN"), price("NEXT_PLAN_EXIT")
+    gap = None
+    if held and next_open is not None and stop is not None:
+        gap = next_open <= stop if side == "BUY" else next_open >= stop
+    night = None
+    next_session = (marks.get("NEXT_OPEN") or {}).get("session")
+    if held and next_session and entry_ev is not None:
+        days = (date.fromisoformat(next_session) - _at(entry_ev["at"]).astimezone(IST).date()).days
+        night = "WEEKNIGHT" if days == 1 else "PRE_WEEKEND_OR_HOLIDAY"
+    return {**state, "plan_exit_ist": plan_exit.strftime("%H:%M") if plan_exit else None,
+            "plan_exit_r": plan_r, "plan_exit_basis": plan_basis,
+            "plan_exit_missing_reason": ("no closed bar ending at the plan exit was recorded (idea_marks PLAN_EXIT)"
+                                         if held and plan_r is None else None),
+            "horizon_r": r_multiple,
+            "counterfactual_next_open_r": r_at(next_open) if held else None,
+            "counterfactual_next_plan_exit_r": r_at(next_plan) if held else None,
+            "counterfactual_next_plan_exit_net_rupees_1_lot": (money_at(next_plan)["net_rupees_1_lot"]
+                                                               if held and next_plan is not None else None),
+            "gap_through_stop": gap, "night": night, "label": CARRY_LABEL if held else None}
+
+
+def _record(journal: dict | None, entry_ev: dict | None) -> dict:
+    """T-494: the journal of one idea as a row field (entry card first; every card kept in ``cards``)."""
+    jr = journal or {}
+    cards = jr.get("cards") or []
+    card = next((c for c in cards if entry_ev is not None and c.get("event_id") == entry_ev.get("event_id")), None)
+    card = card or {}
+    return {"received_at": card.get("received_at"), "first_shown_at": card.get("first_shown_at"),
+            "shown_after_received_s": card.get("shown_after_received_s"), "at_alert": card.get("at_alert"),
+            "decision": card.get("status"), "acted_at": card.get("acted_at"), "minutes_to_act": card.get("minutes_to_act"),
+            "override": bool(jr.get("override")),
+            "override_reason": next((c["override_reason"] for c in cards if c.get("override")), None),
+            "link": jr.get("link"), "taken": idea_journal.taken(jr),
+            "process": (jr.get("process") or [None])[-1], "process_entries": len(jr.get("process") or []),
+            "cards": cards}
+
+
+def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: dict | None,
+              journal: dict | None = None, plan_exit: time | None = None, now: datetime | None = None) -> dict:
     events = [e for e in idea.get("events") or [] if not e.get("void_reason")]
     entry_ev = entry_event(events)
     computed = compute_outcome(idea, events, ()) if entry_ev else None
@@ -187,6 +286,13 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
     cf_money = (_rupees(idea.get("kind"), entry, cf_price, side, lot_size, costs_cfg)
                 if settled and issue is None and cf_r is not None else dict(_NO_MONEY))
     exit_ev = first_ev
+    # T-494 costs in R (05 §14.9): the 1-lot cost over the 1-lot risk
+    one_r = risk * _num(lot_size) if risk and _num(lot_size) else None
+    costs_r = round(money["costs_rupees_1_lot"] / one_r, 3) if money["costs_rupees_1_lot"] is not None and one_r else None
+    carry = _carry(carry_state(events, entry_ev, close_ev, plan_exit, now or datetime.now(IST)),
+                   (journal or {}).get("marks") or {}, plan_exit, entry_ev, r_at, r_multiple, settled,
+                   entered and issue is None, stop, side,
+                   lambda price: _rupees(idea.get("kind"), entry, price, side, lot_size, costs_cfg))
     merged = {**(computed or {}), **{k: v for k, v in stored.items() if v is not None}}
     code, why = _fail_reason(label, exit_ev, events, merged)
     gates = _json(stored.get("gates_json")) or {}
@@ -196,7 +302,7 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
     regime = regime if isinstance(regime, dict) else None
     return {
         "idea_id": idea.get("idea_id"), "symbol": idea.get("symbol"), "tradingsymbol": contract.get("tradingsymbol"),
-        "kind": idea.get("kind"), "side": side, "family": idea.get("family"),
+        "kind": idea.get("kind"), "side": side, "family": idea.get("family"), "horizon": idea.get("horizon"),
         "provenance": provenance(idea, store_mode, stored), "status": idea.get("status"),
         "triggered_at": idea.get("entry_at"), "entry_at": entry_ev["at"] if entry_ev else None,
         "entry": entry, "stop": stop, "targets": targets, "lot_size": _num(lot_size),
@@ -207,7 +313,7 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
         "exit_type": close_ev["type"] if close_ev else None, "exit_at": close_ev["at"] if close_ev else None,
         "exit_price": exit_price, "exit_reason": exit_reason(close_ev, r_multiple) if close_ev else None,
         "r_multiple": r_multiple, "mfe_r": _num(stored.get("mfe_r")), "mae_r": _num(stored.get("mae_r")),
-        **money,
+        **money, "costs_r_1_lot": costs_r,
         # ... and, separately labelled, what booking the whole position at T1 would have paid
         "counterfactual_t1_exit_r": cf_r,
         "counterfactual_t1_exit_net_rupees_1_lot": cf_money["net_rupees_1_lot"],
@@ -215,6 +321,7 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
         "regime": regime, "regime_label": regime.get("market_regime") if regime else None,
         "gates": {"backtest": backtest, "risk": risk_gate if isinstance(risk_gate, dict) else None},
         "failure_code": code, "failure_reason": why,
+        "carry": carry, "journal": _record(journal, entry_ev),
     }
 
 
@@ -252,12 +359,112 @@ def comparisons(live: list[dict]) -> dict:
             b["n"] += 1
             b[{"T1_BEFORE_STOP": "t1", "STOP_FIRST": "stop_first", "EXPIRED": "expired"}[row["outcome"]]] += 1
         for b in buckets.values():
-            b["win_rate"] = round(b["t1"] / b["n"], 4) if b["n"] >= MIN_JUDGE_N else None
-            b["note"] = None if b["n"] >= MIN_JUDGE_N else f"too few to judge (n={b['n']}, needs {MIN_JUDGE_N})"
+            _judge(b)
         out[name] = dict(sorted(buckets.items()))
-    out["taken_vs_not"] = {"status": "UNAVAILABLE",
-                           "reason": "the session record has no per-idea 'you took it' flag yet (T-494 journal fields)"}
+    out["taken_vs_not"] = taken_vs_not(live)
     return out
+
+
+def _judge(b: dict) -> dict:
+    b["win_rate"] = round(b["t1"] / b["n"], 4) if b["n"] >= MIN_JUDGE_N else None
+    b["note"] = None if b["n"] >= MIN_JUDGE_N else f"too few to judge (n={b['n']}, needs {MIN_JUDGE_N})"
+    return b
+
+
+_DECIDED_KEY = {"T1_BEFORE_STOP": "t1", "STOP_FIRST": "stop_first", "EXPIRED": "expired"}
+
+
+def _hits(rows: list[dict]) -> dict:
+    b = {"n": 0, "t1": 0, "stop_first": 0, "expired": 0}
+    for row in rows:
+        key = _DECIDED_KEY.get(row["outcome"])
+        if key:
+            b["n"] += 1
+            b[key] += 1
+    return _judge(b)
+
+
+def taken_vs_not(live: list[dict]) -> dict:
+    """T-494: decided live ideas split by the user's own take (idea-position link ENTERED / CLOSED against SKIPPED /
+    LAPSED). UNAVAILABLE while no decided idea has such a link."""
+    taken = [r for r in live if (r.get("journal") or {}).get("taken") is True]
+    skipped = [r for r in live if (r.get("journal") or {}).get("taken") is False]
+    if not any(r["outcome"] in _DECIDED_KEY for r in taken + skipped):
+        return {"status": "UNAVAILABLE",
+                "reason": "no decided idea of this session has an ENTERED / SKIPPED / LAPSED idea-position link"}
+    return {"status": "OK", "taken": _hits(taken), "not_taken": _hits(skipped),
+            "no_link": sum(1 for r in live if r["outcome"] in _DECIDED_KEY
+                           and (r.get("journal") or {}).get("taken") is None)}
+
+
+def carry_summary(live: list[dict]) -> dict:
+    """T-494 (panel Q1): intraday vs carried hit rates, the share carried, the plan-exit result beside the horizon
+    result, the gap-through-stop rate and the COUNTERFACTUAL carry by night type. Rates only from MIN_JUDGE_N."""
+    scope = [r for r in live if r.get("horizon") in CARRY_SCOPE_HORIZONS and r["outcome"] != "NOT_ENTERED"
+             and r.get("carry")]
+    intraday = [r for r in scope if r["carry"]["carried_overnight"] is False]
+    carried = [r for r in scope if r["carry"]["carried_overnight"] is True]
+    known = len(intraday) + len(carried)
+    gaps = [r for r in scope if r["carry"]["gap_through_stop"] is not None]
+    n_gap = sum(1 for r in gaps if r["carry"]["gap_through_stop"])
+    both = [r for r in scope if r["carry"]["plan_exit_r"] is not None and r["carry"]["horizon_r"] is not None]
+    nights: dict[str, dict] = {}
+    for row in scope:
+        c = row["carry"]
+        if c["night"] is None:
+            continue
+        b = nights.setdefault(c["night"], {"n": 0, "next_open_r": [], "next_plan_exit_r": [], "gap_through_stop": 0})
+        b["n"] += 1
+        for key in ("next_open_r", "next_plan_exit_r"):
+            if c[f"counterfactual_{key}"] is not None:
+                b[key].append(c[f"counterfactual_{key}"])
+        b["gap_through_stop"] += 1 if c["gap_through_stop"] else 0
+    for b in nights.values():
+        for key in ("next_open_r", "next_plan_exit_r"):
+            values = b.pop(key)
+            b[key] = {"sum": round(sum(values), 3) if values else None, "n": len(values)}
+    return {"scope": "entered live ideas with horizon " + " / ".join(CARRY_SCOPE_HORIZONS)
+                     + " (positional FLASH / SHORT_TERM equity ideas excluded)",
+            "entered": len(scope), "intraday": len(intraday), "carried_overnight": len(carried),
+            "unknown": len(scope) - known, "share_carried": round(len(carried) / known, 4) if known else None,
+            "intraday_hits": _hits(intraday), "carried_hits": _hits(carried),
+            "open_at_plan_exit": sum(1 for r in scope if r["carry"]["open_at_plan_exit"]),
+            "plan_exit_vs_horizon": {
+                "n": len(both),
+                "plan_exit_r_sum": round(sum(r["carry"]["plan_exit_r"] for r in both), 3) if both else None,
+                "horizon_r_sum": round(sum(r["carry"]["horizon_r"] for r in both), 3) if both else None},
+            "gap_through_stop": {"n": len(gaps), "gaps": n_gap,
+                                 "rate": round(n_gap / len(gaps), 4) if len(gaps) >= MIN_JUDGE_N else None,
+                                 "note": None if len(gaps) >= MIN_JUDGE_N
+                                 else f"too few to judge (n={len(gaps)}, needs {MIN_JUDGE_N})"},
+            "counterfactual_by_night": dict(sorted(nights.items())), "label": CARRY_LABEL}
+
+
+def journal_summary(live: list[dict]) -> dict:
+    """T-494 (05 §12, §14.14, §14.21, §11.3-4): overrides counted and listed with their outcomes, process notes and
+    failure reasons from the fixed vocabulary counted, cards shown with a live quote, median minutes to a decision."""
+    overrides = [r for r in live if (r.get("journal") or {}).get("override")]
+    notes = [r["journal"]["process"] for r in live if (r.get("journal") or {}).get("process")]
+    codes: dict[str, int] = {}
+    for note in notes:
+        if note.get("failure_code"):
+            codes[note["failure_code"]] = codes.get(note["failure_code"], 0) + 1
+    waits = sorted(r["journal"]["minutes_to_act"] for r in live
+                   if _num((r.get("journal") or {}).get("minutes_to_act")) is not None)
+    median = None
+    if waits:
+        mid = len(waits) // 2
+        median = waits[mid] if len(waits) % 2 else round((waits[mid - 1] + waits[mid]) / 2, 1)
+    return {"overrides": {"count": len(overrides),
+                          "items": [{"idea_id": r["idea_id"], "outcome": r["outcome"], "r_multiple": r["r_multiple"],
+                                     "reason": r["journal"]["override_reason"]} for r in overrides]},
+            "process": {"ideas_with_notes": len(notes),
+                        "followed_plan": sum(1 for n in notes if n.get("followed_plan") is True),
+                        "plan_not_followed": sum(1 for n in notes if n.get("followed_plan") is False),
+                        "by_failure_code": dict(sorted(codes.items(), key=lambda kv: (-kv[1], kv[0])))},
+            "shown_with_quote": sum(1 for r in live
+                                    if ((r.get("journal") or {}).get("at_alert") or {}).get("bid") is not None),
+            "median_minutes_to_act": median, "failure_vocabulary": list(idea_journal.FAILURE_CODES)}
 
 
 def _total(rows: list[dict], key: str) -> dict:
@@ -309,17 +516,41 @@ def summarise(rows: list[dict]) -> dict:
             "by_family": dict(sorted(families.items())),
             "by_reason": dict(sorted(reasons.items(), key=lambda kv: (-kv[1], kv[0]))),
             "excluded_from_live": excluded, "levels_invalid": invalid_levels,
-            "comparisons": comparisons(live)}
+            "comparisons": comparisons(live),
+            "costs_r": _total(live, "costs_r_1_lot"), "carry": carry_summary(live), "journal": journal_summary(live)}
 
 
-def build(store, session: date | None = None, costs_cfg: dict | None = None, limit: int = 500) -> dict:
+def plan_exit_time() -> tuple[time | None, str | None]:
+    """(plan exit, None) from early_exit.yaml, or (None, reason) when it cannot be read (carry then not measured)."""
+    try:
+        from orchestrator.ideas import early_exit
+        return early_exit.load_config()["time_stop"]["last_exit"], None
+    except Exception as exc:  # noqa: BLE001 - an unreadable policy file: the carry fields stay null, with the reason
+        _log.warning("session_outcomes_plan_exit_unavailable error=%s", type(exc).__name__)
+        return None, f"{PLAN_EXIT_SOURCE} not readable ({type(exc).__name__})"
+
+
+def build(store, session: date | None = None, costs_cfg: dict | None = None, limit: int = 500,
+          plan_exit=_UNSET, now: datetime | None = None) -> dict:
     session = session or today_ist()
     iso = session.isoformat()
     ideas = store.ideas(session=iso, limit=max(1, min(int(limit), 2000)), events="full")
     outcome_rows = {r["idea_id"]: r for r in store.outcomes(iso)}
-    rows = [build_row(idea, outcome_rows.get(idea.get("idea_id")), store.mode, costs_cfg) for idea in ideas]
+    plan_reason = None
+    if plan_exit is _UNSET:
+        plan_exit, plan_reason = plan_exit_time()
+    # T-494: the journal lives in the idea database; a source without one (a fixture) says so and invents nothing
+    has_journal = hasattr(store, "connect") and hasattr(store, "database_path")
+    journals = (idea_journal.load(store, [i.get("idea_id") for i in ideas],
+                                  [e.get("event_id") for i in ideas for e in i.get("events") or []])
+                if has_journal else {})
+    rows = [build_row(idea, outcome_rows.get(idea.get("idea_id")), store.mode, costs_cfg,
+                      journals.get(idea.get("idea_id")), plan_exit, now) for idea in ideas]
     rows.sort(key=lambda r: (str(r["entry_at"] or r["triggered_at"] or ""), str(r["idea_id"])))
     return {"schema": SCHEMA, "session": iso, "as_of": datetime.now(IST).isoformat(), "mode": str(store.mode).upper(),
             "summary": summarise(rows), "items": rows, "note": NOTE,
+            "journal_schema": idea_journal.SCHEMA if has_journal else None,
+            "carry_basis": {"plan_exit_ist": plan_exit.strftime("%H:%M") if plan_exit else None,
+                            "source": PLAN_EXIT_SOURCE, "reason": plan_reason},
             "costs_basis": "config/costs.yaml, fallback slippage" if costs_cfg is not None
             else "costs unavailable: no rupee figures"}

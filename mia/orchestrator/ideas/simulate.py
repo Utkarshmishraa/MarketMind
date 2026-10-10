@@ -9,10 +9,12 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
+from orchestrator.ideas import cash_short
 from orchestrator.ideas.equity import daily_contexts, find_setups, find_trigger, flash_levels
 from orchestrator.ideas.evidence import entry_evidence
-from orchestrator.ideas.lifecycle import (Idea, close_session_equity, expiry_exit, open_idea, positional_followup,
-                                          positional_followup_at_time_limit, stable_id, step_equity, step_option)
+from orchestrator.ideas.lifecycle import (Idea, close_session_equity, expiry_exit, intraday_square_off, open_idea,
+                                          positional_followup, positional_followup_at_time_limit, stable_id,
+                                          step_equity, step_option)
 from orchestrator.ideas.options import Contract, choose_contract, find_intraday_signal, premium_levels
 from orchestrator.ideas.series import IST, Bar
 
@@ -56,7 +58,7 @@ def active_at(idea: Idea, moment: datetime) -> bool:
 
 def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar], bar_minutes: int,
                     sessions: list[date], params: dict, notes: list[Note] | None = None,
-                    contexts=None) -> list[Idea]:
+                    contexts=None, eligible_sessions: set[date] | None = None) -> list[Idea]:
     notes = notes if notes is not None else []
     contexts = contexts if contexts is not None else daily_contexts(symbol, daily_bars)
     today_ctx = {c.session: c for c in contexts}
@@ -67,12 +69,14 @@ def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar]
         if not bars or prev is None:
             continue
         opened: dict[str, int] = {}
+        square_off: datetime | None = None   # T-514: today's cash-short square-off, resolved once when needed
 
         def short_term_free(idea: Idea) -> bool:
             return not any(o is not idea and o.status == "ACTIVE" and o.horizon == "SHORT_TERM" for o in ideas)
 
-        for setup in find_setups(prev, params):
-            if any(i.status == "ACTIVE" and i.horizon == "FLASH" for i in ideas):
+        if eligible_sessions is None or session in eligible_sessions:
+          for setup in find_setups(prev, params):
+            if any(i.status == "ACTIVE" and i.horizon in ("FLASH", cash_short.HORIZON) for i in ideas):
                 continue
             result = find_trigger(setup, bars, params, bar_minutes)
             if isinstance(result, str):
@@ -80,6 +84,16 @@ def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar]
                 continue
             if result is None:
                 continue
+            entry_at = result.bar.ts + timedelta(minutes=bar_minutes)
+            short = cash_short.is_cash_short("EQUITY", setup.side)
+            if short:
+                # T-514: a stock SELL is a cash short, INTRADAY only; no entry at or after its square-off bar
+                square_off = square_off or cash_short.square_off_at(session, params)
+                if entry_at + timedelta(minutes=bar_minutes) > square_off:   # no full bar left before the square-off
+                    notes.append(Note(symbol, session, "CASH_SHORT_PAST_SQUARE_OFF",
+                                      f"SELL {setup.family} entry {entry_at.isoformat()} leaves no full bar before "
+                                      f"the square-off {square_off.isoformat()}"))
+                    continue
             target, stop = flash_levels(setup.side, result.entry, prev, params)
             reasons = list(setup.reasons)
             if result.volume_pace is not None:
@@ -91,9 +105,16 @@ def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar]
                                f" moved {moved:+,.2f} ({moved / result.level * 100:+.2f}%,"
                                f" {moved / prev.atr if prev.atr else 0.0:+.2f} ATR) since the trigger")
             idea = open_idea(idea_id=stable_id("EQUITY", symbol, setup.side, setup.family, session), kind="EQUITY",
-                             symbol=symbol, side=setup.side, family=setup.family, horizon="FLASH",
-                             entry=result.entry, entry_at=result.bar.ts + timedelta(minutes=bar_minutes), stop=stop,
+                             symbol=symbol, side=setup.side, family=setup.family,
+                             horizon=cash_short.HORIZON if short else "FLASH",
+                             entry=result.entry, entry_at=entry_at, stop=stop,
                              targets=[target], reasons=reasons, opened_session=session, score=setup.score)
+            if short:
+                idea.reasons.append(f"intraday cash short: square off by {square_off.strftime('%H:%M')} IST the same "
+                                    "session; never carried overnight (SEBI 5 Jan 2024: no naked short selling, "
+                                    "delivery due at settlement)")
+                idea.events[0].detail.update(square_off_at=square_off.isoformat(), reasons=list(idea.reasons),
+                                             short_rule=dict(cash_short.SOURCE))
             idea.events[0].detail["evidence"] = entry_evidence(entry=result.entry, stop=stop, targets=[target],
                                                                lot_size=None, underlying_price=result.entry)
             if result.level is not None:
@@ -101,15 +122,30 @@ def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar]
             ideas.append(idea)
             opened[idea.idea_id] = bars.index(result.bar) + 1
         for idea in ideas:   # a follow-up appended below is stepped from the bar after it opened
+            is_short = idea.horizon == cash_short.HORIZON and idea.status == "ACTIVE"
+            if is_short and idea.opened_session < session:
+                # T-514: a cash short must never be carried; one still open from an earlier session (missing data) is
+                # flagged CARRIED_CASH_SHORT and closed at this session's first price
+                intraday_square_off(idea, bars[0].open, bars[0].ts, carried=True)
+                continue
+            if is_short:
+                square_off = square_off or cash_short.square_off_at(session, params)
             for bar in bars[opened.get(idea.idea_id, 0):]:
                 if idea.status != "ACTIVE":
                     break
+                if is_short and bar.ts + timedelta(minutes=bar_minutes) > square_off:
+                    break   # T-514: bars after the square-off never move a cash short
                 free = short_term_free(idea)
                 events = step_equity(idea, bar, bar_minutes, prev, params, can_convert=free)
                 if events and events[-1].type == "STOP_HIT" and free:
                     follow = positional_followup(idea, bar, bar_minutes, prev, params)
                     if _add_followup(ideas, follow):
                         opened[follow.idea_id] = bars.index(bar) + 1
+            if is_short and idea.status == "ACTIVE":
+                slot = _square_off_bar(bars, bar_minutes, square_off)
+                if slot is not None and slot.ts + timedelta(minutes=bar_minutes) >= idea.entry_at:
+                    intraday_square_off(idea, slot.close, slot.ts + timedelta(minutes=bar_minutes),
+                                        square_off_at=square_off)
         if session in today_ctx:
             for idea in list(ideas):   # a time-limit follow-up opens at this close and is stepped from the next session
                 free = short_term_free(idea)
@@ -119,6 +155,20 @@ def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar]
                     _add_followup(ideas, positional_followup_at_time_limit(
                         idea, today_ctx[session], session_close_at(session), params))
     return ideas
+
+
+def _square_off_bar(bars: list[Bar], minutes: int, square_off: datetime) -> Bar | None:
+    """T-514: the bar whose close is the cash-short square-off price: the last bar ending at or before the square-off
+    time, once it is known (its end is the final slot before the square-off, or a later bar already exists). None
+    while the session has not reached it (live pass mid-session)."""
+    step = timedelta(minutes=minutes)
+    eligible = [b for b in bars if b.ts + step <= square_off]
+    if not eligible:
+        return None
+    last = eligible[-1]
+    if last.ts + 2 * step > square_off or len(eligible) < len(bars):
+        return last
+    return None
 
 
 def _add_followup(ideas: list[Idea], follow: Idea | None) -> bool:
@@ -142,7 +192,7 @@ def contract_payload(contract: Contract) -> dict:
 
 
 def simulate_options(symbol: str, daily_bars: list[Bar], underlying_5m: list[Bar], sessions: list[date],
-                     contracts: list[Contract], option_bars: dict[int, list[Bar]], params: dict,
+                     contracts: list[Contract] | dict[date, list[Contract]], option_bars: dict[int, list[Bar]], params: dict,
                      notes: list[Note] | None = None, contexts=None) -> list[Idea]:
     notes = notes if notes is not None else []
     contexts = contexts if contexts is not None else daily_contexts(symbol, daily_bars)
@@ -169,6 +219,7 @@ def simulate_options(symbol: str, daily_bars: list[Bar], underlying_5m: list[Bar
         bars, prev = underlying.get(session) or [], prior_context(contexts, session)
         if not bars or prev is None:
             continue
+        session_contracts = contracts.get(session, []) if isinstance(contracts, dict) else contracts
         signal = find_intraday_signal(prev, bars, params)
         if signal is None:
             continue
@@ -176,7 +227,7 @@ def simulate_options(symbol: str, daily_bars: list[Bar], underlying_5m: list[Bar
         if any(active_at(i, at) for i in ideas):
             notes.append(Note(symbol, session, "ACTIVE_IDEA_EXISTS", f"{signal.side} signal at {at.isoformat()}"))
             continue
-        contract = choose_contract(contracts, signal.spot, signal.side, session, params)
+        contract = choose_contract(session_contracts, signal.spot, signal.side, session, params)
         if contract is None:
             notes.append(Note(symbol, session, "NO_ELIGIBLE_CONTRACT", f"{signal.side} spot {signal.spot}"))
             continue

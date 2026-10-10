@@ -21,7 +21,7 @@ import httpx
 
 from replay_lab.kite_session import KiteSessionInvalid, exit_session_invalid
 from replay_lab.tools.fetch_minute_history import fetch, merge_candles
-from replay_lab.tools.fetch_universe import IST, RateLimiter
+from replay_lab.tools.fetch_universe import IST
 
 MIA = Path(__file__).resolve().parents[2]
 OUT = Path(__file__).resolve().parents[1] / "data" / "universe" / "options_minute"
@@ -60,16 +60,8 @@ async def main(session: date, db: Path = LIVE_DB, *, settings=None, client_facto
     summary = {"contracts": len(contracts), "written": 0, "already": 0, "empty": 0, "failed": 0}
     if not contracts:
         return summary
-    if settings is None:
-        from orchestrator.config import load_settings
-        settings = load_settings()
-    if not settings.zerodha_api_key or not settings.zerodha_access_token:
-        raise SystemExit("Kite credentials are not configured.")
-    headers = {"X-Kite-Version": "3",
-               "Authorization": f"token {settings.zerodha_api_key}:{settings.zerodha_access_token}"}
     start = datetime.combine(session, datetime.min.time(), IST)
     end = start + timedelta(hours=16)
-    limiter = limiter or RateLimiter(2.5)
     factory = client_factory or (lambda: httpx.AsyncClient(timeout=90))
     out.mkdir(parents=True, exist_ok=True)
     async with factory() as client:
@@ -80,8 +72,10 @@ async def main(session: date, db: Path = LIVE_DB, *, settings=None, client_facto
                 summary["already"] += 1
                 continue
             try:
-                rows = await fetch(client, settings, headers, limiter, int(contract["instrument_token"]), "minute",
+                rows = await fetch(client, settings, None, limiter, int(contract["instrument_token"]), "minute",
                                    start, end)
+            except KiteSessionInvalid:
+                raise
             except (httpx.HTTPError, KeyError, ValueError) as exc:
                 summary["failed"] += 1
                 print(f"{name}: {type(exc).__name__}", flush=True)

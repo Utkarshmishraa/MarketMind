@@ -41,6 +41,21 @@ function Test-MmWslRunning([string]$Distro) {
   return ($running -contains $Distro)
 }
 
+# T-549 (9 Oct 13:52-14:41): the keep-alive this watchdog started with Start-Process was a child of the scheduled task
+# and died when the task ended, so Ubuntu terminated ~13 s after every start and the next run started it again (26
+# instance restarts in market hours). Start the owner's persistent keep-alive logon task instead (either name, T-507);
+# without a startable one, create the keep-alive through WMI so it is not part of this task's process tree.
+function Start-MmKeepAlive([string]$Distro) {
+  $task = @('MarketMind-WSL-KeepAlive', 'MarketInteliAssist-WSL' | ForEach-Object { Get-ScheduledTask -TaskName $_ -ErrorAction SilentlyContinue } | Where-Object { $_ })[0]
+  if ($task -and $task.State -ne 'Running') {
+    try { Start-ScheduledTask -TaskName $task.TaskName -ErrorAction Stop; return "started logon task $($task.TaskName)" } catch { }
+  }
+  $cmd = "wsl.exe -d $Distro -u root -- sh -c ""exec sleep infinity"""
+  $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd }
+  $why = if ($task) { "logon task $($task.TaskName) is $($task.State)" } else { 'no keep-alive logon task registered (T-507)' }
+  return "WMI keep-alive pid $($r.ProcessId) ($why)"
+}
+
 function Write-MmWatchLog([string]$Message) {
   $dir = Join-Path $env:LOCALAPPDATA 'MarketMind'
   New-Item -ItemType Directory -Force $dir | Out-Null
@@ -73,8 +88,8 @@ function Invoke-MmWatchdog {
   if ($DryRun) { Write-Host "decision: $action (dry run: nothing changed)"; return $action }
   $conf = Get-MmConf $root
   if ($action -eq 'start-wsl-and-services') {
-    # The launcher's keep-alive (root shell that sleeps) keeps the distro and systemd up.
-    Start-Process wsl.exe -ArgumentList @('-d', $Distro, '-u', 'root', '--', 'sh', '-c', 'exec sleep infinity') -WindowStyle Hidden
+    # T-549: never a child process of this task for the keep-alive (see Start-MmKeepAlive).
+    Write-MmWatchLog "keep-alive: $(Start-MmKeepAlive -Distro $Distro)"
     Start-Sleep 8
   }
   & wsl.exe -d $Distro -u root -- systemctl start marketmind.target mia-athena mia-orchestrator mia-tracker mia-client mia-insight-data marketmind-watchdog.timer 2>&1 | Out-Null

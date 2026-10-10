@@ -69,6 +69,7 @@ TEXT = {
     "INSUFFICIENT_TRADES": "too few regime-matched trades",
     "SYMBOL_CONTRADICTS": "symbol's own trades lose money in this regime",
     "REAL_OPTION_CONTRADICTS": "real-option trades lose money in this regime",
+    "MODELLED_SCREEN_ONLY": "deciding layer is MODELLED (Black-Scholes premiums): a screen that can only hold",
     "T1_RATE_BELOW_MIN": "T1-before-stop rate below the minimum",
     "NEGATIVE_EXPECTANCY": "expectancy below the minimum",
     "CI_BELOW_MIN": "expectancy confidence bound below the minimum",
@@ -121,6 +122,23 @@ THRESHOLDS = (("expectancy", "min_expectancy_rupees", "NEGATIVE_EXPECTANCY", Tru
               ("stressed_expectancy", "min_stressed_expectancy_rupees", "COST_STRESS_FAIL", True),
               ("max_dd", "max_drawdown_rupees", "DRAWDOWN_EXCEEDED", False),
               ("wf_positive_share", "min_walk_forward_positive_share", "WALK_FORWARD_FAIL", True))
+
+
+# T-497 (review 05 section 10, recommendation 6a): MODELLED evidence (option premiums priced by Black-Scholes from the
+# underlying at a realised-volatility proxy, no skew / event premium / spread widening) is a SCREEN. It may add HOLD
+# reasons; it never makes an idea ELIGIBLE and is never certified (replay_lab/backtest/certify.py). Only real
+# evidence (REAL_OPTION option candles, EQUITY bars) can promote.
+SCREEN_ONLY_LAYER_TYPES = ("MODELLED",)
+
+
+def layer_type(layer: str | None) -> str | None:
+    """Data type of a ``"TYPE|interval"`` layer key ("MODELLED|5minute" -> "MODELLED"); None when unknown."""
+    return str(layer).split("|", 1)[0] if layer else None
+
+
+def screen_only(layer: str | None) -> bool:
+    """True when the layer's evidence may only hold (MODELLED), never promote or certify."""
+    return layer_type(layer) in SCREEN_ONLY_LAYER_TYPES
 
 
 def threshold_reasons(stats: dict, gate: dict, min_trades: int,
@@ -184,6 +202,7 @@ def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, confi
         hold("THRESHOLD_MISSING", f"risk.yaml backtest_gate missing {', '.join(missing)}")
     layer = (gate.get("layers") or {}).get(who["kind"])
     out["layer"] = layer
+    out["evidence"] = layer_type(layer)          # honest-data label: MODELLED / REAL_OPTION / EQUITY
     if not layer:
         hold("UNKNOWN_KIND", f"backtest_gate.layers has no layer for {who['kind']}")
 
@@ -312,6 +331,11 @@ def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, confi
             elif int(real.get("n") or 0) >= int(veto_n) and (_num(real.get("expectancy")) or 0.0) < 0:
                 hold("REAL_OPTION_CONTRADICTS", f"real option n {real.get('n')}, expectancy {real.get('expectancy')} < 0")
 
+    # 5. a MODELLED deciding layer can only hold (T-497): listed after every other reason so the first code stays
+    #    the most specific one, and present whenever the deciding layer is modelled.
+    if screen_only(layer):
+        hold("MODELLED_SCREEN_ONLY", f"{layer} is modelled evidence; only real-option evidence can make an option "
+                                     "idea ELIGIBLE")
     verdict = HOLD if reasons else ELIGIBLE
     if verdict == ELIGIBLE and out.get("n") is None:   # never ELIGIBLE without an evaluated cell
         hold("NO_CELL")

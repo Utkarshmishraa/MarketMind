@@ -126,6 +126,8 @@ def test_request_sampling_keeps_errors_writes_and_slow_requests(monkeypatch):
 
 
 # ── archive-before-prune ─────────────────────────────────────────────────────
+# The direct archive_operations calls below test the archive/verify mechanics, so they pass events_gate=None; the
+# T-489 session-bundle gate (on by default) is tested in test_t489_ops_minutes_evidence.py.
 def _store(repo):
     """T-567: the Operations tables live in the observability file next to the trading database."""
     from orchestrator.side_stores import observability_store
@@ -155,7 +157,7 @@ def _count(repo, table='operational_events'):
 def test_old_rows_are_archived_verified_then_pruned_and_recent_rows_kept(tmp_path):
     repo = _ops_repo(tmp_path)
     root = tmp_path / 'archive'
-    result = arch.archive_operations(_store(repo), root, 14, 14)
+    result = arch.archive_operations(_store(repo), root, 14, 14, events_gate=None)
     assert result['errors'] == [] and result['events']['pruned_rows'] == 6 and result['reports']['pruned_rows'] == 2
     assert _count(repo) == 3 and _count(repo, 'operational_reports') == 1
     files = sorted(root.glob('*/*/ops-events-*.jsonl.gz'))
@@ -168,14 +170,14 @@ def test_old_rows_are_archived_verified_then_pruned_and_recent_rows_kept(tmp_pat
 def test_prune_is_idempotent_and_late_arrivals_get_a_second_file(tmp_path):
     repo = _ops_repo(tmp_path)
     root = tmp_path / 'archive'
-    arch.archive_operations(_store(repo), root, 14, 14)
-    again = arch.archive_operations(_store(repo), root, 14, 14)
+    arch.archive_operations(_store(repo), root, 14, 14, events_gate=None)
+    again = arch.archive_operations(_store(repo), root, 14, 14, events_gate=None)
     assert again['events']['archived_rows'] == 0 and again['events']['pruned_rows'] == 0
     old_day = (datetime.now(timezone.utc) - timedelta(days=20)).date().isoformat()
     with _store(repo).connect() as conn:
         conn.execute('INSERT INTO operational_events VALUES (?,?,?,?,?)',
                      ('late-1', old_day + 'T22:00:00+00:00', 'CLIENT', 'late', '{}'))
-    late = arch.archive_operations(_store(repo), root, 14, 14)
+    late = arch.archive_operations(_store(repo), root, 14, 14, events_gate=None)
     assert late['events']['archived_rows'] == 1 and late['events']['pruned_rows'] == 1
     assert len(list(root.glob(f'*/*/ops-events-{old_day}*.jsonl.gz'))) == 2
 
@@ -184,7 +186,7 @@ def test_nothing_is_pruned_when_the_archive_cannot_be_written(tmp_path, monkeypa
     repo = _ops_repo(tmp_path)
     blocker = tmp_path / 'not-a-folder'
     blocker.write_text('x')
-    result = arch.archive_operations(_store(repo), blocker / 'sub', 14, 14)
+    result = arch.archive_operations(_store(repo), blocker / 'sub', 14, 14, events_gate=None)
     assert result['errors'] and _count(repo) == 9
     monkeypatch.setenv('MIA_ARCHIVE_ROOT', str(blocker / 'sub'))
     settings.reload()
@@ -196,7 +198,7 @@ def test_nothing_is_pruned_when_the_archive_cannot_be_written(tmp_path, monkeypa
 def test_nothing_is_pruned_when_verification_fails(tmp_path, monkeypatch):
     repo = _ops_repo(tmp_path)
     monkeypatch.setattr(arch, '_read_keys', lambda *a, **k: None)      # the written file "does not verify"
-    result = arch.archive_operations(_store(repo), tmp_path / 'archive', 14, 14)
+    result = arch.archive_operations(_store(repo), tmp_path / 'archive', 14, 14, events_gate=None)
     assert result['errors'] and _count(repo) == 9
     assert not list((tmp_path / 'archive').glob('*/*/ops-events-*.jsonl.gz'))
 

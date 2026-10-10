@@ -80,6 +80,10 @@ file and are never printed or written here.
 
 ## Known replay limits
 
-- Contract selection uses today's NFO catalogue; contracts that already expired are missing for older dates.
+- Catalogue downloads retain immutable timestamped NFO and NIFTY Total Market snapshots under `data/catalogue/snapshots/`.
+  Historical runners select the newest snapshot fetched by the session open and fail closed when none exists; they never
+  silently use today's instrument list for an older session. Existing historical data has no backfilled daily snapshots,
+  so sessions before the first captured snapshot remain unavailable for an exact catalogue replay.
+- Kite keeps no candles for expired contracts, so REAL_OPTION coverage still ends where the cached option history ends.
 - Option entries use 5-minute bar closes — no bid/ask, slippage or costs. A bar touching both stop and target is resolved stop-first.
-- Universe membership is today's NIFTY Total Market list (survivorship bias for older dates).
+- Equity replay also uses the point-in-time NIFTY Total Market snapshot; older dates without a snapshot fail closed.

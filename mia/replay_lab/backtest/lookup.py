@@ -113,9 +113,21 @@ def backtest_for(symbol: str | None, family: str | None, side: str | None, kind:
         live_version, stats_version = config.get("config_version"), stats.get("config_version")
         version_mismatch = bool(live_version and stats_version and live_version != stats_version)
         stale = stale or version_mismatch
+        # T-368: config_version covers backtest.yaml, but not costs.yaml or the validation/split rules.
+        # The writer stores the fingerprint over all of those inputs. Missing fingerprints identify legacy
+        # statistics that cannot be verified against today's evidence contract.
+        from replay_lab.backtest import stats as stats_module
+        expected_fingerprint = stats_module.current_fingerprint()
+        recorded_fingerprint = stats.get("evidence_fingerprint")
+        fingerprint_mismatch = (not isinstance(recorded_fingerprint, str)
+                                or recorded_fingerprint != expected_fingerprint)
+        stale = stale or fingerprint_mismatch
         reason = None if primary else f"no backtested {symbol} trades for this family; universe numbers only"
         if version_mismatch:
             reason = "stats were produced with a different backtest.yaml than the one now in use; rerun backtest_run" + (f" ({reason})" if reason else "")
+        elif fingerprint_mismatch:
+            reason = ("stats are missing or have a different validation/split/cost fingerprint than the current "
+                      "configuration; rerun backtest_run" + (f" ({reason})" if reason else ""))
         return {"status": "STALE" if stale else "OK", "reason": reason,
                 "symbol": symbol, "family": family, "side": side, "primary": primary, "layers": layers,
                 "generated_at": generated, "config_version": stats.get("config_version"),

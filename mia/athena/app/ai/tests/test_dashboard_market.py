@@ -4,11 +4,15 @@ from src.services.market_data import dashboard_market as market
 
 
 def test_indices_and_members_do_not_use_orchestrator(monkeypatch):
-    market._cache.clear();monkeypatch.setattr(market,'headers',lambda:{})
+    market._cache.clear();monkeypatch.setattr(market,'_marketdata_base_url',lambda:'http://127.0.0.1:8004')
     def source(request):
-        assert request.url.host != '127.0.0.1'
-        if request.url.host=='api.kite.trade':
-            return httpx.Response(200,text='instrument_token,tradingsymbol,name,segment\n1,NIFTY NEXT 50,,INDICES\n2,NIFTY MIDCAP 150,,INDICES\n3,RELIANCE,Reliance,NSE\n')
+        if request.url.host=='127.0.0.1':
+            assert request.url.path=='/api/market/instruments/NSE'
+            assert 'authorization' not in request.headers
+            return httpx.Response(200,json={'exchange':'NSE','provider':'KITE','mode':'MONITOR_ONLY','instruments':[
+                {'instrument_token':'1','tradingsymbol':'NIFTY NEXT 50','name':'','segment':'INDICES'},
+                {'instrument_token':'2','tradingsymbol':'NIFTY MIDCAP 150','name':'','segment':'INDICES'},
+                {'instrument_token':'3','tradingsymbol':'RELIANCE','name':'Reliance','segment':'NSE'}]})
         assert request.url.path.endswith('ind_niftynext50list.csv')
         return httpx.Response(200,text='Company Name,Industry,Symbol\nExample,Finance,EXAMPLE\n')
     with httpx.Client(transport=httpx.MockTransport(source)) as client:
@@ -18,9 +22,11 @@ def test_indices_and_members_do_not_use_orchestrator(monkeypatch):
 
 
 def test_quote_timestamp_and_missing_are_not_fabricated(monkeypatch):
-    monkeypatch.setattr(market,'headers',lambda:{})
+    monkeypatch.setattr(market,'_marketdata_base_url',lambda:'http://127.0.0.1:8004')
     def source(request):
-        return httpx.Response(200,json={'status':'success','data':{'NSE:EXAMPLE':{'last_price':105,'ohlc':{'close':100},'timestamp':datetime.now(timezone.utc).isoformat()}}})
+        assert request.url.host=='127.0.0.1' and request.url.path=='/api/market/quotes'
+        assert 'authorization' not in request.headers
+        return httpx.Response(200,json={'provider':'KITE','mode':'MONITOR_ONLY','quotes':{'NSE:EXAMPLE':{'last_price':105,'ohlc':{'close':100},'timestamp':datetime.now(timezone.utc).isoformat()}}})
     with httpx.Client(transport=httpx.MockTransport(source)) as client:
         rows=market.quotes(['NSE:EXAMPLE','NSE:MISSING'],client)['quotes']
         assert rows[0]['status']=='VALID' and rows[0]['change_pct']==5
@@ -28,12 +34,15 @@ def test_quote_timestamp_and_missing_are_not_fabricated(monkeypatch):
 
 
 def test_kite_index_spellings_resolve_and_unverified_indices_are_flagged(monkeypatch):
-    market._cache.clear();monkeypatch.setattr(market,'headers',lambda:{})
+    market._cache.clear();monkeypatch.setattr(market,'_marketdata_base_url',lambda:'http://127.0.0.1:8004')
     assert market.membership_file('NIFTY SMLCAP 100')=='ind_niftysmallcap100list.csv'
     assert market.membership_file('NIFTY TOTAL MKT')=='ind_niftytotalmarket_list.csv'
     assert market.membership_file('NIFTY BANK')=='ind_niftybanklist.csv'
     assert market.membership_file('NIFTY MID SELECT') is None
-    rows='instrument_token,tradingsymbol,name,segment\n1,NIFTY BANK,,INDICES\n2,NIFTY MID SELECT,,INDICES\n3,INDIA VIX,,INDICES\n'
-    with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200,text=rows))) as client:
+    rows={'exchange':'NSE','provider':'KITE','instruments':[
+        {'instrument_token':'1','tradingsymbol':'NIFTY BANK','name':'','segment':'INDICES'},
+        {'instrument_token':'2','tradingsymbol':'NIFTY MID SELECT','name':'','segment':'INDICES'},
+        {'instrument_token':'3','tradingsymbol':'INDIA VIX','name':'','segment':'INDICES'}]}
+    with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200,json=rows))) as client:
         flags={r['symbol']:r['has_members'] for r in market.catalogue(client)['indices']}
     assert flags=={'NIFTY BANK':True,'NIFTY MID SELECT':False,'INDIA VIX':False}

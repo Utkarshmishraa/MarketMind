@@ -9,12 +9,14 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import os
 import time as clock
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 import httpx
 
+import market_schedule
 from orchestrator.ideas.equity import daily_contexts
 from orchestrator.ideas.messages import render
 from orchestrator.ideas.options import Contract
@@ -63,17 +65,17 @@ class OptionMinutes:
         return bars
 
     def _download(self, contract: Contract) -> list[Bar]:
-        from orchestrator.config import load_settings
-        settings = load_settings()
-        headers = {"X-Kite-Version": "3",
-                   "Authorization": f"token {settings.zerodha_api_key}:{settings.zerodha_access_token}"}
-        response = httpx.get(f"{settings.zerodha_api_base_url}/instruments/historical/{contract.instrument_token}/minute",
-                             headers=headers, timeout=60,
-                             params={"from": f"{self.start} 09:15:00", "to": f"{self.end} 15:30:00"})
+        base = os.getenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004").rstrip("/")
+        response = httpx.get(f"{base}/api/market/historical/{contract.instrument_token}/minute", timeout=60,
+                             params={"from": market_schedule.fetch_start(self.start).strftime("%Y-%m-%d %H:%M:%S"),
+                                     "to": market_schedule.fetch_end(self.end).strftime("%Y-%m-%d %H:%M:%S")})
         clock.sleep(0.4)
         if response.status_code != 200:
             return []
-        candles = response.json()["data"]["candles"]
+        payload = response.json()
+        if payload.get("provider") != "KITE" or not isinstance(payload.get("candles"), list):
+            return []
+        candles = payload["candles"]
         OPTION_MINUTES.mkdir(parents=True, exist_ok=True)
         (OPTION_MINUTES / f"{contract.tradingsymbol}.json").write_text(json.dumps(
             {"symbol": contract.tradingsymbol, "interval": "minute", "candles": candles}), encoding="utf-8")
@@ -88,12 +90,16 @@ def run(sessions: list[date], symbols: list[str], params: dict, options: OptionM
         if not daily or not minutes:
             continue
         contexts = daily_contexts(symbol, daily)
-        contracts = load_contracts("NIFTY" if symbol == "NIFTY 50" else symbol)
         for session in sessions:
             prev = [c for c in contexts if c.session < session]
             bars = [b for b in minutes if b.session == session]
             if not prev or not bars:
                 continue
+            cutoff = datetime.combine(session, time(9, 15), IST)
+            contracts = load_contracts("NIFTY" if symbol == "NIFTY 50" else symbol, as_of=cutoff)
+            if not contracts:
+                raise ValueError(f"No NFO catalogue snapshot for {symbol} was available by {cutoff.isoformat()}; "
+                                 "refusing a replay that would use a later catalogue")
             if symbol == "NIFTY 50":
                 opening = [b for b in bars if b.ts.astimezone(IST).time() < time(9, 30)]
                 levels.append({"session": session.isoformat(), **index_levels("NIFTY", prev[-1], opening, params, contracts, session)})

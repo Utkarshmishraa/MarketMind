@@ -213,10 +213,14 @@ def main(argv: list[str] | None = None) -> int:
         root = _root(config)
         started = clock.monotonic()
         regime_rows: list[dict] = []
+        rejected_candidates: list[dict] = []
         trades = engine.run(config, root, args.symbols, args.intervals, args.layers,
-                            progress=lambda line: print(line, flush=True), regime_rows=regime_rows)
+                            progress=lambda line: print(line, flush=True), regime_rows=regime_rows,
+                            rejected_candidates=rejected_candidates)
         data = config.get("data") or {}
         engine.write_trades(trades, root / data.get("trades_file", "backtest/trades.jsonl"))
+        engine.write_rejected_candidates(
+            rejected_candidates, root / data.get("rejected_candidates_file", "backtest/rejected_candidates.jsonl"))
         validation = load_validation()
         meta = {"costs_version": load_costs()["config_version"], "ideas_version": load_params()["config_version"],
                 "horizon_sessions": (validation.get("labelling") or {}).get("horizon_sessions"),

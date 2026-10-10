@@ -139,16 +139,27 @@ def parse_instruments(text: str) -> dict[int, dict]:
 
 
 def instruments_for(client: httpx.Client, exchange: str, headers: dict) -> dict[int, dict]:
-    """Kite instrument dump for one exchange, cached per IST day. Failure -> {} (fields then stay null)."""
+    """Shared Insight instrument dump for one exchange, cached per IST day. Failure -> {} (fields stay null)."""
     key = (exchange, datetime.now(IST).date().isoformat())
     with _instrument_lock:
         if key in _instrument_cache:
             return _instrument_cache[key]
     try:
-        rows = parse_instruments(_get(client, f"/instruments/{exchange}", headers).text)
+        response = client.get(f"{os.getenv('INSIGHT_DATA_BASE_URL', 'http://127.0.0.1:8004').rstrip('/')}/api/market/instruments/{exchange}",
+                              timeout=_timeout())
+        response.raise_for_status()
+        payload = response.json()
+        if payload.get("provider") != "KITE" or payload.get("exchange") != exchange:
+            raise KiteUnavailable("Insight data returned an invalid instrument catalogue")
+        rows = {token: {"tradingsymbol": row.get("tradingsymbol"), "name": row.get("name") or None,
+                        "expiry": row.get("expiry") or None, "strike": _known(row.get("strike")),
+                        "lot_size": _int_or_none(row.get("lot_size")),
+                        "instrument_type": row.get("instrument_type") or None, "segment": row.get("segment") or None}
+                for row in payload.get("instruments", [])
+                if (token := _int_or_none(row.get("instrument_token"))) is not None}
     except KiteSessionInvalid:
         raise
-    except KiteUnavailable as exc:
+    except (KiteUnavailable, httpx.HTTPError, ValueError, TypeError, AttributeError) as exc:
         log.warning("personal_positions_instruments_unavailable exchange=%s reason=%s", exchange, exc)
         return {}
     with _instrument_lock:

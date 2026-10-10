@@ -57,10 +57,8 @@ class ProviderRuntimeTests(unittest.IsolatedAsyncioTestCase):
                         ],
                     },
                 )
-            return httpx.Response(
-                200,
-                json={"data": {"NSE:NIFTY 50": {"last_price": 22420.0, "exchange_timestamp": now.isoformat(), "ohlc": {}}}},
-            )
+            return httpx.Response(200, json={"provider": "KITE", "quotes": {
+                "NSE:NIFTY 50": {"last_price": 22420.0, "exchange_timestamp": now.isoformat(), "ohlc": {}}}})
 
         with tempfile.TemporaryDirectory() as directory:
             settings = make_settings(Path(directory) / "nse.sqlite3")
@@ -150,7 +148,8 @@ class ProviderRuntimeTests(unittest.IsolatedAsyncioTestCase):
                 }
             else:
                 payload = {
-                    "data": {
+                    "provider": "KITE",
+                    "quotes": {
                         "NSE:NIFTY 50": {
                             "last_price": 25001,
                             "exchange_timestamp": iso_time,
@@ -209,9 +208,10 @@ class ProviderRuntimeTests(unittest.IsolatedAsyncioTestCase):
         iso_time = now.isoformat()
 
         def handler(request: httpx.Request) -> httpx.Response:
-            if request.url.host == "zerodha.test":
+            if request.url.path == "/api/market/quotes":
                 payload = {
-                    "data": {
+                    "provider": "KITE",
+                    "quotes": {
                         "NSE:NIFTY 50": {
                             "last_price": 25000,
                             "exchange_timestamp": iso_time,
@@ -279,18 +279,16 @@ class ApiTests(unittest.TestCase):
         observed_at = datetime.now(timezone.utc).isoformat()
 
         def handler(request: httpx.Request) -> httpx.Response:
+            self.assertNotIn("authorization", request.headers)
             self.assertEqual(
-                request.headers["Authorization"],
-                "token test-key:test-token",
-            )
-            self.assertEqual(
-                request.url.params.get_list("i"),
+                request.url.params.get_list("symbols"),
                 ["NSE:INFY", "NSE:SBIN"],
             )
             return httpx.Response(
                 200,
                 json={
-                    "data": {
+                    "provider": "KITE",
+                    "quotes": {
                         "NSE:INFY": {
                             "last_price": 1500.5,
                             "exchange_timestamp": observed_at,

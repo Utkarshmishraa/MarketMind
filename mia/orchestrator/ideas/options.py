@@ -10,7 +10,6 @@ from market_contracts.kite_names import kite_display_name
 from orchestrator.ideas.equity import DailyContext
 from orchestrator.ideas.series import IST, Bar, session_vwap
 
-SESSION_OPEN = time(9, 15)
 
 
 def _norm_cdf(x: float) -> float:
@@ -91,7 +90,9 @@ def find_intraday_signal(prev: DailyContext, bars: list[Bar], params: dict,
         return None
     opts = params["options"]
     session = bars[0].session
-    open_at = datetime.combine(session, SESSION_OPEN, IST)
+    open_at = market_schedule.session_open_at(session)        # T-492: open from the session schedule
+    if open_at is None:
+        return None                                            # no schedule row: no signal (fail closed)
     range_end = open_at + timedelta(minutes=opts["opening_range_minutes"])
     opening = [b for b in bars if b.ts < range_end]
     if not opening:

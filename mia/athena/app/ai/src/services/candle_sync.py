@@ -37,7 +37,6 @@ from src.core.numbers import finite_or
 
 _log = logging.getLogger(__name__)
 
-_KITE_API_BASE = "https://api.kite.trade"
 
 # ---------------------------------------------------------------------------
 # Config
@@ -59,14 +58,6 @@ _report_cache: dict[str, Any] = {"at": 0.0, "sampleLimit": None, "payload": None
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-try:  # T-374: shared per-key Kite budget; absent in a standalone checkout = no extra spacing
-    import kite_limiter as _kite_limiter
-    _kite_wait = _kite_limiter.acquire_sync
-except ImportError:  # pragma: no cover
-    def _kite_wait(family):
-        return None
 
 
 def _candle_path(symbol: str) -> Path:
@@ -123,53 +114,24 @@ def _fetch_via_kite_api(
     to_date: str,
 ) -> list[dict]:
     """
-    Fetch daily candles from the Kite REST API directly.
-    No SDK required — uses httpx with stored credentials.
+    Fetch daily candles from the shared Insight market-data service.
     Returns normalised list of {"date", "open", "high", "low", "close", "volume"}.
     """
     try:
-        import httpx
-        from src.services.kite_auth_service import _read_env
+        from datetime import datetime
+        from src.services import insight_data_client
     except ImportError:
-        return []
-
-    api_key = _read_env("ZERODHA_API_KEY")
-    access_token = _read_env("ZERODHA_ACCESS_TOKEN")
-    if not api_key or not access_token:
         return []
 
     # Kite requires YYYY-MM-DD HH:MM:SS format — add time suffix if only date provided
     def _add_time(d: str, suffix: str) -> str:
         return d if len(d) > 10 else f"{d} {suffix}"
 
-    url = (
-        f"{_KITE_API_BASE}/instruments/historical/{instrument_token}/day"
-        f"?from={_add_time(from_date, '00:00:00')}&to={_add_time(to_date, '23:59:59')}&continuous=0&oi=0"
-    )
     try:
-        _kite_wait("historical")   # T-374: shared per-key Kite budget
-        resp = httpx.get(
-            url,
-            headers={
-                "Authorization": f"token {api_key}:{access_token}",
-                "X-Kite-Version": "3",
-            },
-            timeout=20,
-        )
-        if resp.status_code != 200:
-            if resp.status_code == 403:
-                _log.warning(
-                    "candle_sync: Kite historical API returned 403 for token %d — "
-                    "access token may have expired, reconnect via Settings.",
-                    instrument_token,
-                )
-            else:
-                _log.debug("Kite historical API returned %d for token %d", resp.status_code, instrument_token)
-            return []
-        body = resp.json()
-        if body.get("status") != "success":
-            return []
-        raw = body.get("data", {}).get("candles", [])
+        raw = insight_data_client.historical(
+            instrument_token, "day",
+            datetime.fromisoformat(_add_time(from_date, "00:00:00")),
+            datetime.fromisoformat(_add_time(to_date, "23:59:59")), oi=False)
         candles: list[dict] = []
         for item in raw:
             # [timestamp, open, high, low, close, volume, oi]
@@ -185,7 +147,7 @@ def _fetch_via_kite_api(
                 })
         return [c for c in candles if c["date"] >= "2000-01-01"]
     except Exception as exc:
-        _log.debug("Kite historical API error for token %d: %s", instrument_token, exc)
+        _log.debug("Insight historical API error for token %d: %s", instrument_token, exc)
         return []
 
 

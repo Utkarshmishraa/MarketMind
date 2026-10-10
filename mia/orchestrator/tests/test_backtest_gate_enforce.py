@@ -25,8 +25,8 @@ from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.staged import simulate_staged, staged_defaults
 from orchestrator.inbox import forwarding_enabled
 from orchestrator.tests.test_backtest_gate import computed_daily_budget  # noqa: F401 (autouse, T-400)
-from orchestrator.tests.test_backtest_gate import (BT, GATE, LAYER, RISK, daily, gate_root, idea,  # noqa: F401
-                                                   live_store)
+from orchestrator.tests.test_backtest_gate import (BT, GATE, LAYER, PROMOTING_RISK, RISK,  # noqa: F401
+                                                   daily, gate_root, idea, live_store)
 from orchestrator.tests.test_ideas_engine import PARAMS
 from orchestrator.tests.test_runtime import make_settings
 from orchestrator.tests.test_staged_alerts import CONTRACTS, PREV, minute_bars
@@ -45,8 +45,9 @@ def scenario_ideas(i, held_stop: bool = True):
 
 
 def set_mode(monkeypatch, mode: str, **over):
-    """Patch risk.yaml as every reader sees it (risk_gate.load_config is looked up at call time everywhere)."""
-    risk = copy.deepcopy(RISK)
+    """Patch risk.yaml as every reader sees it (risk_gate.load_config is looked up at call time everywhere). Based on
+    PROMOTING_RISK: OPTION decides on the real-option layer, since a MODELLED layer can only hold (T-497)."""
+    risk = copy.deepcopy(PROMOTING_RISK)
     risk["backtest_gate"].update(mode=mode, **over)
     monkeypatch.setattr(risk_gate, "load_config", lambda *_a, **_k: (risk, "test"))
     return risk
@@ -121,7 +122,7 @@ def test_shadow_rows_equal_mode_off_byte_for_byte(tmp_path, gate_root, monkeypat
     """Committed shadow config vs mode off over eligible, held (UNPROVEN) and lifecycle events across two passes:
     every inbox and event row is identical except the stored verdict; every item stays PENDING_APPROVAL."""
     def run(name: str, patch_off: bool):
-        if patch_off:          # the shadow run goes first and reads the committed risk.yaml, unpatched
+        if patch_off:          # the shadow run goes first and reads gate_root's PROMOTING_RISK (shadow)
             set_mode(monkeypatch, "off")
         store = live_store(tmp_path / f"{name}.sqlite3")
         first = scenario_ideas(1, held_stop=False)
