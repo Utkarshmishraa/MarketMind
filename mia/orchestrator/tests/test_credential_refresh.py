@@ -59,8 +59,8 @@ async def test_provider_requests_refresh_without_restart(tmp_path):
     seen = []
 
     def handler(request):
-        seen.append(request.headers["Authorization"])
-        return httpx.Response(200, json={"data": {"NSE:INFY": {
+        seen.append((request.url.path, request.headers.get("Authorization")))
+        return httpx.Response(200, json={"quotes": {"NSE:INFY": {
             "last_price": 100, "exchange_timestamp": datetime.now(timezone.utc).isoformat(),
             "ohlc": {}}}})
 
@@ -73,7 +73,7 @@ async def test_provider_requests_refresh_without_restart(tmp_path):
         await manager.fetch_zerodha_quotes(["NSE:INFY"])
         settings.athena_kite_env_file.write_text("")
         assert manager.zerodha_credentials() == (None, None)
-    assert seen == ["token new-key:new-token", "token new-key:rotated-token"]
+    assert seen == [("/api/market/quotes", None), ("/api/market/quotes", None)]
 
 
 @pytest.mark.asyncio

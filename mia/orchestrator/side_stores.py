@@ -7,9 +7,12 @@ database write lock as the decision, idea, inbox and picks writers.
 
 Layout (same folder as the trading database, names derived from its file name, so the scripts find them too):
     orchestrator.sqlite3                  trading data only
-    orchestrator-observability.sqlite3    operational_events, operational_reports
+    orchestrator-observability.sqlite3    operational_events, operational_reports, operational_minutes (T-489:
+                                          one-minute aggregates, folded in when raw events are pruned; raw events
+                                          wait for a verified session bundle, market_observability.archive)
     orchestrator-evidence.sqlite3         decision_evidence (append-only; UPDATE and DELETE blocked by triggers,
-                                          except the archive-before-prune retention step)
+                                          except the archive-before-prune retention step; T-489: new payloads are
+                                          zlib-compressed BLOBs, see encode_evidence)
 Connections go through the shared pool (market_observability.sqlite_pool: WAL, synchronous=NORMAL, busy_timeout),
 exactly like Repository.connect().
 
@@ -20,6 +23,7 @@ left off (idempotent). Rows that do not match are kept and reported. An emptied 
 database file does not shrink by itself: VACUUM it in the offline step in docs/OPERATIONS.md (never while services run).
 
 Operator / install use (idempotent, stops nothing):  python -m orchestrator.side_stores migrate --db <orchestrator.sqlite3>
+Measure evidence size (read-only):                  python -m orchestrator.side_stores evidence-stats --db <orchestrator.sqlite3>
 """
 from __future__ import annotations
 
@@ -28,11 +32,13 @@ import json
 import logging
 import sqlite3
 import time
+import zlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from market_observability.ops_minutes import SCHEMA as OPS_MINUTES_SCHEMA
 from market_observability.sqlite_pool import pooled_connection
 
 _log = logging.getLogger('orchestrator.side_stores')
@@ -48,7 +54,7 @@ CREATE TABLE IF NOT EXISTS operational_reports (
     captured_at TEXT PRIMARY KEY, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS side_store_migrations (
     name TEXT PRIMARY KEY, applied_at TEXT NOT NULL, rows INTEGER NOT NULL, detail TEXT);
-'''
+''' + ''.join(s + ';\n' for s in OPS_MINUTES_SCHEMA)   # T-489: one-minute aggregates, folded in at prune time
 
 EVIDENCE_NO_DELETE = '''CREATE TRIGGER IF NOT EXISTS decision_evidence_no_delete
     BEFORE DELETE ON decision_evidence
@@ -111,6 +117,39 @@ def evidence_prune_connect(store: SideStore) -> Iterator[sqlite3.Connection]:
         conn.execute('DROP TRIGGER IF EXISTS decision_evidence_no_delete')
         yield conn
         conn.execute(EVIDENCE_NO_DELETE)
+
+
+# ── T-489: decision evidence stored compressed ───────────────────────────────
+# A decision's evidence is ~108 KB of JSON, almost all two 300-candle windows (docs/audit/2026-10/W2-P-observability.md).
+# New rows store zlib(UTF-8 JSON) as a BLOB in the same payload_json column: no schema change, the same three-column
+# INSERT, and each row stays self-contained (no delta chain, so archive-before-prune of any one day never breaks
+# another row). Rows written before T-489 stay plain TEXT: they are never rewritten, because rewriting needs an UPDATE
+# and decision_evidence_no_update stays in force. The triggers are unchanged. decode_evidence() reads both forms;
+# market_observability.archive writes the plain JSON text to the daily archive files, as before.
+EVIDENCE_ZLIB_LEVEL = 6
+
+
+def encode_evidence(text: str) -> bytes:
+    return zlib.compress(text.encode('utf-8'), EVIDENCE_ZLIB_LEVEL)
+
+
+def decode_evidence(value) -> str:
+    """payload_json as JSON text: a BLOB is zlib-compressed (T-489), TEXT is a row written before T-489."""
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return zlib.decompress(bytes(value)).decode('utf-8')
+    return value
+
+
+def evidence_stats(store: SideStore, since: 'str | None' = None) -> dict:
+    """Bytes per decision in the hot evidence file, split by encoding (T-489 acceptance: measured before / after)."""
+    out = {}
+    with store.connect() as conn:
+        for kind, count, stored in conn.execute(
+                "SELECT typeof(payload_json), COUNT(*), TOTAL(length(CAST(payload_json AS BLOB))) FROM decision_evidence"
+                " WHERE created_at >= ? GROUP BY 1", (since or '',)):
+            out['zlib' if kind == 'blob' else 'plain'] = {'rows': count, 'stored_bytes': int(stored),
+                                                          'bytes_per_decision': round(stored / count) if count else None}
+    return out
 
 
 # ── one-time migration out of the trading database ───────────────────────────
@@ -208,11 +247,17 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest='cmd', required=True)
     m = sub.add_parser('migrate', help='move legacy telemetry/evidence rows out of the trading database (idempotent)')
     m.add_argument('--db', required=True, help='path of orchestrator.sqlite3')
+    s = sub.add_parser('evidence-stats', help='bytes per decision in the evidence file, plain vs zlib (T-489)')
+    s.add_argument('--db', required=True, help='path of orchestrator.sqlite3')
+    s.add_argument('--since', help='only rows created at or after this ISO timestamp')
     args = ap.parse_args(argv)
     db = Path(args.db)
     if not db.is_file():
         print(f'{db} not found')
         return 2
+    if args.cmd == 'evidence-stats':
+        print(json.dumps(evidence_stats(evidence_store(db), args.since), indent=2))
+        return 0
 
     @contextmanager
     def trading_connect():

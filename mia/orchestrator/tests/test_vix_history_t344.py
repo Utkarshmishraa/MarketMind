@@ -10,7 +10,8 @@ import httpx
 from replay_lab.tools import vix_history as vh
 
 SETTINGS = SimpleNamespace(zerodha_api_key="dummy", zerodha_access_token="dummy", zerodha_api_base_url="https://kite.test")
-NSE_CSV = "instrument_token,tradingsymbol,segment\n264969,INDIA VIX,INDICES\n256265,NIFTY 50,INDICES\n"
+NSE_ROWS = [{"instrument_token": 264969, "tradingsymbol": "INDIA VIX", "segment": "INDICES"},
+            {"instrument_token": 256265, "tradingsymbol": "NIFTY 50", "segment": "INDICES"}]
 
 
 def day(d, v=15.0):
@@ -19,11 +20,13 @@ def day(d, v=15.0):
 
 def fake_factory(candles_by_interval, calls):
     def handler(request):
-        if request.url.path.startswith("/instruments/historical"):
+        if request.url.path.startswith("/api/market/historical/"):
             calls.append(request.url.path)
             interval = request.url.path.rsplit("/", 1)[1]
-            return httpx.Response(200, json={"data": {"candles": candles_by_interval[interval]}})
-        return httpx.Response(200, text=NSE_CSV)
+            return httpx.Response(200, json={"provider": "KITE", "candles": candles_by_interval[interval]})
+        if request.url.path == "/api/market/instruments/NSE":
+            return httpx.Response(200, json={"provider": "KITE", "exchange": "NSE", "instruments": NSE_ROWS})
+        return httpx.Response(404)
     return lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
 

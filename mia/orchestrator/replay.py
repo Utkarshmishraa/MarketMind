@@ -114,7 +114,7 @@ async def fetch_replay_session(client, settings, session_date: date):
     instrument = get_registry().get("NIFTY")
     if not instrument or not instrument.zerodha_token:
         raise ValueError("Canonical NIFTY token is unavailable")
-    start = datetime.combine(session_date-timedelta(days=14), time(9,15), IST)
+    start = market_schedule.fetch_start(session_date - timedelta(days=14))   # T-492: open from the schedule
     window = _index_minutes(session_date)
     if window is None:
         raise ValueError(f"No session schedule row covers {session_date.isoformat()}")

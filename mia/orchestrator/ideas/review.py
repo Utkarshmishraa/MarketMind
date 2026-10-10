@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import datetime
 from math import isfinite
 
+import market_schedule
 from orchestrator.ideas.series import IST, Bar
 
 CLOSING = {"TARGET_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT"}
@@ -86,8 +87,11 @@ def review_idea(idea: dict, bars: list[Bar], bar_minutes: int) -> dict:
             flags.append("GAVE_BACK_GAINS: reached at least 80% of the way to target before stopping out")
     if risk_pct < 1.0 and idea["kind"] == "EQUITY":
         flags.append(f"TIGHT_STOP: initial risk only {risk_pct:.2f}% of entry")
-    first_bar_minutes = (entry_at.astimezone(IST).hour * 60 + entry_at.astimezone(IST).minute) - (9 * 60 + 15)
-    if first_bar_minutes <= bar_minutes * 2:
+    local_entry = entry_at.astimezone(IST)
+    opened = market_schedule.session_open_at(local_entry.date())          # T-492: open from the session schedule
+    first_bar_minutes = ((local_entry.hour * 60 + local_entry.minute) - (opened.hour * 60 + opened.minute)
+                         if opened else None)
+    if first_bar_minutes is not None and first_bar_minutes <= bar_minutes * 2:
         flags.append("OPENING_ENTRY: triggered within the first two bars of the session (gap / noise risk)")
     if idea.get("ambiguous_bars"):
         flags.append(f"AMBIGUOUS_BARS: {idea['ambiguous_bars']} bar(s) touched stop and target; stop assumed first")

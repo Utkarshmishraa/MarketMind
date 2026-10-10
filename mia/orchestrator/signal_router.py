@@ -33,6 +33,8 @@ from fastapi import APIRouter, Body, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+import market_schedule
+
 from orchestrator.ideas import ban_gate
 from orchestrator.ideas.lifecycle import open_idea, stable_id
 from orchestrator.ideas.options import choose_contract, premium_levels
@@ -250,7 +252,7 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
 
     async def default_premium(contract, at: datetime):
         """Latest closed 1-minute option bar at or before ``at`` -> (price, bar_close_time) or None."""
-        start = datetime.combine(at.astimezone(IST).date(), dtime(9, 15), IST)
+        start = market_schedule.fetch_start(at.astimezone(IST).date())     # T-492: open from the schedule
         bars = await service._history(contract.instrument_token, "1m", start, at, True)
         closed = [b for b in bars if b.ts + timedelta(minutes=1) <= at]
         return (closed[-1].close, closed[-1].ts + timedelta(minutes=1)) if closed else None

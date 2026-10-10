@@ -94,6 +94,18 @@ class DecisionEvents:
         self._counts = {"published": 0, "changes": 0, "connects": 0, "disconnects": 0, "drops": 0,
                         "resync_slow_consumer": 0, "resync_gap": 0, "replayed": 0, "peak_subscribers": 0}
         self._last_emit: dict[str, float] = {}
+        self._listeners: list = []              # T-602: in-process cache invalidation (see add_listener)
+
+    @property
+    def seq(self) -> int:
+        """The last published sequence number (T-570: an unchanged seq means no committed change was announced)."""
+        return self._seq
+
+    def add_listener(self, fn) -> None:
+        """T-602: ``fn(body)`` runs in the writer's thread for every ``change`` hint, after it is published (the
+        server's own read caches drop what the change names). A failing listener is logged, never raised."""
+        with self._lock:
+            self._listeners.append(fn)
 
     # ---------------------------------------------------------------- producers (any thread)
     def _publish(self, name: str, build) -> int:
@@ -143,7 +155,14 @@ class DecisionEvents:
                 return body
             with self._lock:
                 self._counts["changes"] += 1
-            return self._publish("change", build)
+                listeners = tuple(self._listeners)
+            seq = self._publish("change", build)
+            for fn in listeners:
+                try:
+                    fn(body)
+                except Exception:  # noqa: BLE001 - a cache hook never fails the write
+                    _log.warning("change_listener_failed type=%s", type_, exc_info=True)
+            return seq
         except Exception:  # noqa: BLE001 - a UI hint must never fail the durable write that triggered it
             _log.warning("change_event_publish_failed type=%s", type_, exc_info=True)
             return None

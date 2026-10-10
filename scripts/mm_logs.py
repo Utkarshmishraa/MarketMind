@@ -360,6 +360,9 @@ def archive_ops(args) -> int:
     result = archive_operations(Repo(), sb.archive_root(), int(settings.get("retention", "operations_events_days")),
                                 int(settings.get("retention", "operations_reports_days")))
     print(f"operations: archived {result['events']['archived_rows']} event rows, pruned {result['events']['pruned_rows']}")
+    # T-489: raw events wait for a verified session bundle (market_observability.archive.bundle_prune_gate)
+    for day, reason in sorted(result.get("held", {}).items()):
+        print(f"  [HELD] {day}: {reason}; raw events kept")
     for e in result["errors"]:
         print(f"  [WARN] {e}", file=sys.stderr)
     return 1 if result["errors"] else 0

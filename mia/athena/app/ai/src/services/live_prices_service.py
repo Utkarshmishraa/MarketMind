@@ -107,23 +107,6 @@ def _orchestrator_quote(instruments: list[str]) -> tuple[dict[str, Any], list[st
     return results, errors
 
 
-def _build_instrument_keys(holdings: list[dict]) -> dict[str, str]:
-    """
-    Build exchange:symbol keys for each holding.
-    Returns {instrument_key: symbol} mapping.
-    """
-    keys: dict[str, str] = {}
-    for h in holdings:
-        sym = h.get("symbol", "").upper()
-        if not sym:
-            continue
-        exchange = h.get("exchange", "NSE").upper()
-        if exchange not in ("NSE", "BSE"):
-            exchange = "NSE"
-        keys[f"{exchange}:{sym}"] = sym
-    return keys
-
-
 def _normalize_symbol(raw: str) -> str:
     return str(raw or "").strip().upper()
 

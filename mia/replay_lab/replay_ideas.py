@@ -15,6 +15,7 @@ from collections import Counter
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
+import market_schedule
 from orchestrator.ideas.equity import daily_contexts, find_setups
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.policy import apply_notification_budget
@@ -66,7 +67,7 @@ async def fetch_option_history(names: list[str], start: date, end: date, contrac
     async with httpx.AsyncClient(timeout=60) as client:
         for name in names:
             candles = await historical(client, tokens[name], "5minute",
-                datetime.combine(start, time(9, 15), IST), datetime.combine(end, time(15, 30), IST), oi=True)
+                market_schedule.fetch_start(start), market_schedule.fetch_end(end), oi=True)
             (UNIVERSE / "options" / f"{name}.json").write_text(json.dumps(
                 {"symbol": name, "interval": "5minute", "instrument_token": tokens[name],
                  "candles": candles}), encoding="utf-8")

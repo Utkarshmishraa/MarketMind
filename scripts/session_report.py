@@ -699,10 +699,16 @@ def _inbox_alert_rows(orch, day: str, mod, cfg) -> list[dict]:
         alert = {"event_id": r["event_id"], "category": r["category"], "status": r["status"], "symbol": r["symbol"],
                  "event_at": r["event_at"] or r["received_at"],
                  "event_type": payload.get("event_type") or payload.get("decision"),
-                 "position_id": payload.get("position_id"), "tradingsymbol": payload.get("tradingsymbol")}
+                 "position_id": payload.get("position_id"), "tradingsymbol": payload.get("tradingsymbol"),
+                 "idea_id": payload.get("idea_id")}
         if ist_day(alert["event_at"]) == day and mod.is_alert_row(alert, cfg):
-            alert["tier"] = mod.tier_of(alert, cfg)
             alerts.append(alert)
+    if "idea_position_links" in tables(orch):   # T-502: an idea the user entered is a held position (like the monitor)
+        links = [dict(r) for r in orch.execute("SELECT link_id, idea_id, entered_at, closed_at FROM idea_position_links"
+                                               " WHERE entered_at IS NOT NULL")]
+        mod.mark_held_ideas(alerts, links)
+    for alert in alerts:
+        alert["tier"] = mod.tier_of(alert, cfg)
     return alerts
 
 

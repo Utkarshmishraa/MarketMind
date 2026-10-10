@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from market_observability.sqlite_pool import pooled_connection
-from orchestrator.side_stores import evidence_store
+from orchestrator.side_stores import decode_evidence, encode_evidence, evidence_store
 from orchestrator.contracts import CanonicalMarketSnapshot, DataStatus, Source
 
 
@@ -322,11 +322,12 @@ class Repository:
             # file. It is written LAST, inside the open trading transaction: if it fails, the decision rolls back
             # too (an entry handoff never exists without its evidence); only a failed final trading commit can leave
             # an orphan evidence row, which harms nothing.
+            # T-489: the payload is stored zlib-compressed (side_stores.encode_evidence; readers use decode_evidence).
             if evidence is not None:
                 with self.evidence.connect() as ev:
                     ev.execute(
                         "INSERT INTO decision_evidence (decision_id, created_at, payload_json) VALUES (?, ?, ?)",
-                        (decision["decision_id"], decision["created_at"], _json(evidence)),
+                        (decision["decision_id"], decision["created_at"], encode_evidence(_json(evidence))),
                     )
 
     def pending_tracker_handoffs(self):
@@ -369,7 +370,7 @@ class Repository:
                     row = connection.execute(
                         "SELECT payload_json FROM decision_evidence WHERE decision_id = ?", (decision_id,)
                     ).fetchone()
-        return json.loads(row["payload_json"]) if row else None
+        return json.loads(decode_evidence(row["payload_json"])) if row else None
 
     def latest_decision(self) -> dict[str, Any] | None:
         with self.connect(busy_ms=READ_BUSY_MS) as connection:

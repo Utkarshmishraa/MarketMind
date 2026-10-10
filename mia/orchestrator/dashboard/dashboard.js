@@ -414,14 +414,11 @@ function renderAudit(decisions) {
 }
 
 // ── Mode badge ────────────────────────────────────────────────────────────────
-function renderMode(mode, isDemo) {
+// T-370 (D-007, 9 Oct 2026): the DEMO branch (isDemo was always false, nothing set it) moved to
+// archive/removed-code/2026-10-09/mia/orchestrator/dashboard/dashboard.js. The #demo-banner element, its CSS and the
+// desk-v2 hook stay (hide/keep) so a future demo source can still be labelled (honest data rule).
+function renderMode(mode) {
   const badge = document.getElementById('mode-badge');
-  if (isDemo) {
-    badge.textContent = 'DEMO / SIMULATED';
-    badge.className = 'mode-badge mode-demo';
-    document.getElementById('demo-banner').classList.add('visible');
-    return;
-  }
   document.getElementById('demo-banner').classList.remove('visible');
   const m = (mode || 'SHADOW').toUpperCase();
   badge.textContent = m;
@@ -451,8 +448,6 @@ function renderProviders(providerResults) {
 // ── Main fetch ────────────────────────────────────────────────────────────────
 async function fetchAll() {
   let status = null;
-  let isDemo = false;
-  let analysis = null;
 
   const reads = await Promise.allSettled([
     safeFetch(`${API_BASE}/api/orchestrator/status`),
@@ -471,31 +466,24 @@ async function fetchAll() {
   if (status && signals?.technical) status.technical = signals.technical;
 
   const latest = decisions[0] ?? null;
-  renderMode(status?.mode, isDemo);
+  renderMode(status?.mode);
   try { window.MIA_POLISH?.risk(status?.risk_today); } catch { /* the meter is a convenience */ }
 
-  if (isDemo && analysis) {
-    renderTechnical(analysis.technical, analysis.nifty?.price, analysis.nifty);
-    renderRegime(analysis.regime);
-    renderDirection(analysis.direction);
-    renderSetup(analysis.setup, analysis.setup?.state);
-  } else {
-    // A stored LIVE observation from an earlier session is not a current price; require VALID and recent.
-    const quote = market?.observations?.find(observation => observation.mode === 'LIVE' && observation.status === 'VALID'
-      && Date.now() - Date.parse(observation.observed_at) < 120_000) || null;
-    renderTechnical(status?.technical ?? null, quote?.price ?? null, quote);
-    // Without a verified live observation the figure is a candle close, never a current price.
-    const priceEl = document.getElementById('nifty-price');
-    priceEl.dataset.stale = quote ? 'false' : 'true';
-    priceEl.title = quote ? 'Verified live quote' : 'No verified live quote — last candle close, not a current price';
+  // A stored LIVE observation from an earlier session is not a current price; require VALID and recent.
+  const quote = market?.observations?.find(observation => observation.mode === 'LIVE' && observation.status === 'VALID'
+    && Date.now() - Date.parse(observation.observed_at) < 120_000) || null;
+  renderTechnical(status?.technical ?? null, quote?.price ?? null, quote);
+  // Without a verified live observation the figure is a candle close, never a current price.
+  const priceEl = document.getElementById('nifty-price');
+  priceEl.dataset.stale = quote ? 'false' : 'true';
+  priceEl.title = quote ? 'Verified live quote' : 'No verified live quote — last candle close, not a current price';
   if (!quote && status?.technical?.close == null) {
     try { renderNiftyFromIndices(reads[4].status === 'fulfilled' ? reads[4].value : null); } catch { /* header convenience */ }
   }
-    renderRegime(latest?.regime);
-    renderBreadth(signals?.breadth);
-    renderDirection(latest?.direction);
-    renderSetup(latest?.setup, latest?.decision);
-  }
+  renderRegime(latest?.regime);
+  renderBreadth(signals?.breadth);
+  renderDirection(latest?.direction);
+  renderSetup(latest?.setup, latest?.decision);
 
   // A decision with no provider results (e.g. before the first market-hours run) falls back to provider health.
   renderProviders((latest?.provider_results?.length ? latest.provider_results : null) ?? status?.providers ?? []);

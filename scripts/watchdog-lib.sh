@@ -66,3 +66,15 @@ is_trading_day() {
   [ "$rc" -eq 1 ] && return 1      # jq exit 1 = the date is a listed holiday; any other failure = unreadable = trading day
   return 0
 }
+
+# instance_restarted MARKER PID1_AGE_SECONDS - 0 on the first watchdog run of a new WSL instance. T-549: MARKER lives in
+# /run, a tmpfs that belongs to the running instance, so it is gone after every distro restart (keep-alive lost,
+# wsl --terminate/--shutdown, reboot) even when the WSL VM and its kernel boot id stay. A missing marker alone is not
+# enough: systemd (PID 1) must also have started within the last 15 minutes, so the first run after this check was
+# deployed (marker never written, instance up for hours) is not reported as a restart. The marker is always written.
+instance_restarted() {
+  local marker="$1" age="${2:-}" was_missing=1
+  [ -f "$marker" ] && was_missing=0
+  if [ "$was_missing" = 1 ]; then mkdir -p "$(dirname "$marker")" 2>/dev/null && date -Is > "$marker" 2>/dev/null; fi
+  [ "$was_missing" = 1 ] && [ -n "$age" ] && [ "$age" -le 900 ] 2>/dev/null
+}

@@ -13,7 +13,10 @@ from orchestrator.ideas.series import Bar
 # whether the idea family is intraday or positional. The rules behind each horizon are unchanged.
 HORIZONS = {"FLASH": "Flash Trade (POSITIONAL 0-10 days, NOT intraday)",
             "SHORT_TERM": "Short Term (POSITIONAL 1-3 months, NOT intraday)",
-            "OPTION": "Options (may be carried overnight: gap and time-decay risk)"}   # user 8 Oct 2026: carry allowed (D-001 note)
+            "OPTION": "Options (may be carried overnight: gap and time-decay risk)",   # user 8 Oct 2026: carry allowed (D-001 note)
+            # T-514 (SEBI circular 5 Jan 2024, Annexure 3 cl. 3: no naked short selling, delivery due at settlement):
+            # a stock SELL is a cash short and is planned to square off the same session (ideas/cash_short.py).
+            "INTRADAY": "Intraday cash short (square off the same session, never carried overnight)"}
 INTRADAY_EXIT_LINE = "🕒 Plan exit at the plan exit time. Carrying overnight is allowed, but the stop does not protect against an opening gap."
 # Used only when a caller's params lack the key: the conservative rule the user chose (T-053, 5 Oct 2026).
 STOP_FIRST = "stop_first"
@@ -46,7 +49,7 @@ class Idea:
     symbol: str
     side: str                       # BUY | SELL
     family: str
-    horizon: str                    # FLASH | SHORT_TERM | OPTION
+    horizon: str                    # FLASH | SHORT_TERM | OPTION | INTRADAY (T-514: stock SELL)
     entry: float
     entry_at: datetime
     stop: float
@@ -187,6 +190,8 @@ def _followup(flash: Idea, entry: float, entry_at: datetime, session: date, prev
         return None
     if flash.horizon != "FLASH" or flash.status != "CLOSED":
         return None
+    if flash.kind == "EQUITY" and flash.side == "SELL":
+        return None   # T-514: a cash short is never followed by a positional (multi-session) short
     closed = flash.events[-1]
     levels = short_term_levels(flash.side, entry, prev_ctx, params)
     if levels is None:
@@ -221,6 +226,10 @@ def close_session_equity(idea: Idea, ctx: DailyContext, at: datetime, params: di
     in-place conversion runs only behind the legacy switch equity.convert_on_flash_stop (shipped false)."""
     if idea.status != "ACTIVE":
         return []
+    if idea.horizon == "INTRADAY":
+        # T-514: the square-off bar should already have closed it (simulate.simulate_equity); if it is still open at
+        # the session close (a missing square-off bar), it closes now and is marked late, never carried overnight.
+        return intraday_square_off(idea, ctx.close, at, late=True)
     idea.sessions_held += 1
     limit = params["equity"]["flash" if idea.horizon == "FLASH" else "short_term"]["max_sessions"]
     if idea.sessions_held < limit:
@@ -242,6 +251,24 @@ def close_session_equity(idea: Idea, ctx: DailyContext, at: datetime, params: di
                                "return_pct": idea.move_pct(ctx.close, idea.leg_entry)})
     reason = {"reason": "FLASH_TIME_LIMIT"} if idea.horizon == "FLASH" else {}
     return [idea.emit("TIME_EXIT", at, ctx.close, return_pct=idea.move_pct(ctx.close), horizon=idea.horizon, **reason)]
+
+
+def intraday_square_off(idea: Idea, price: float, at: datetime, late: bool = False,
+                        square_off_at: datetime | None = None, carried: bool = False) -> list[IdeaEvent]:
+    """T-514: close an INTRADAY cash short at its planned square-off (TIME_EXIT, reason INTRADAY_SQUARE_OFF). ``price``
+    is the close of the last bar ending at or before the square-off time; ``late`` marks a close at the session close
+    because no such bar was available; ``carried`` marks a short found still open on a later session (flagged
+    CARRIED_CASH_SHORT, closed at that session's first price)."""
+    if idea.status != "ACTIVE":
+        return []
+    idea.status = "CLOSED"
+    idea.realised_legs.append({"horizon": idea.horizon, "entry": idea.leg_entry, "exit": price,
+                               "return_pct": idea.move_pct(price, idea.leg_entry)})
+    extra = {"square_off_at": square_off_at.isoformat()} if square_off_at is not None else {}
+    if carried:
+        extra["flag"] = "CARRIED_CASH_SHORT"
+    return [idea.emit("TIME_EXIT", at, price, return_pct=idea.move_pct(price), horizon=idea.horizon,
+                      reason="INTRADAY_SQUARE_OFF", late=late or carried, carried=carried, **extra)]
 
 
 def step_option(idea: Idea, bar: Bar, minutes: int, params: dict, underlying: Bar | None = None) -> list[IdeaEvent]:

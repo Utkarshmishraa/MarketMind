@@ -149,7 +149,12 @@ async def _fetch(client, settings, headers, limiter, token, interval, start, end
     while cursor < end:
         chunk_end = min(cursor + step, end)
         for attempt in range(3):
-            rows.extend(await historical(client, token, interval, cursor, chunk_end))
+            try:
+                rows.extend(await historical(client, token, interval, cursor, chunk_end))
+            except httpx.HTTPStatusError as exc:
+                from replay_lab.kite_session import raise_if_session_invalid
+                raise_if_session_invalid(exc.response)
+                raise
             break
         cursor = chunk_end + timedelta(seconds=1)
     return rows

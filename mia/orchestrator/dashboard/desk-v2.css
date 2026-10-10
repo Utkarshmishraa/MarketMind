@@ -462,6 +462,10 @@ body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-r
 /* T-531 D8: at 1600+ the risk/budget pill is capped (a long "UNAVAILABLE: no stop set on <position>" no longer pushes Tour
    and ? to a second row); the whole text is in its title and in the case file's daily-budget line */
 @media (min-width: 1600px) { .dv-strip .dv-budget { max-width: 300px; overflow: hidden; text-overflow: ellipsis; display: inline-block; line-height: 22px; } }
+/* T-589 (T-551 C DK3): at 1600-1799 px (e.g. 1673) the in-session strip wrapped (the "?" dropped to row 2, and a STALE
+   Kite pill or the last-30-min phase made it worse). The two lowest-value items are not shown there: the "Tour after the
+   close" chip (the tour is in the ? menu) and VIX (the pre-market plan's morning value; it is in Today's plan). */
+@media (min-width: 1600px) and (max-width: 1799px) { .dv-strip > .dv-tourslot, .dv-strip > .dv-q.dv-wide { display: none; } }
 /* T-541 (user 9 Oct: "close trades should be collapsable"): the "Closed today (n) · net ₹x" fold row in My trades */
 .dv-row.dv-closedgrp { background: var(--dv-s2); }
 .dv-row.dv-closedgrp .dv-g { border: 1px solid var(--dv-line2); border-radius: 2px; }

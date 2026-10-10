@@ -16,6 +16,7 @@ from pathlib import Path
 
 import httpx
 
+import market_schedule
 from orchestrator.ideas.equity import daily_contexts
 from orchestrator.ideas.messages import render
 from orchestrator.ideas.options import Contract
@@ -66,7 +67,8 @@ class OptionMinutes:
     def _download(self, contract: Contract) -> list[Bar]:
         base = os.getenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004").rstrip("/")
         response = httpx.get(f"{base}/api/market/historical/{contract.instrument_token}/minute", timeout=60,
-                             params={"from": f"{self.start} 09:15:00", "to": f"{self.end} 15:30:00"})
+                             params={"from": market_schedule.fetch_start(self.start).strftime("%Y-%m-%d %H:%M:%S"),
+                                     "to": market_schedule.fetch_end(self.end).strftime("%Y-%m-%d %H:%M:%S")})
         clock.sleep(0.4)
         if response.status_code != 200:
             return []

@@ -50,8 +50,9 @@ def test_resolve_db_path_native_windows_no_wsl_conversion(monkeypatch):
 
     path = wealth_db.resolve_db_path(r"D:\athena-data\news.db")
 
-    # The critical guarantee: no WSL-mount conversion regardless of the underlying OS.
-    assert "/mnt/" not in path
+    # The critical guarantee: preserve the native Windows path without relying
+    # on the test runner itself to be Windows.
+    assert path == r"D:\athena-data\news.db"
 
 
 def test_resolve_db_path_keeps_relative_paths_under_project_root(monkeypatch):

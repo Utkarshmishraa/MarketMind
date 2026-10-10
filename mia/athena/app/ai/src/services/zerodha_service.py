@@ -52,13 +52,6 @@ def _snapshot_path() -> Path:
     return Path(__file__).resolve().parents[4] / "data" / "zerodha" / "holdings_snapshot.json"
 
 
-def _analysis_snapshot_path() -> Path:
-    configured = _env("ZERODHA_ANALYSIS_SNAPSHOT_PATH")
-    if configured:
-        return Path(configured)
-    return Path(__file__).resolve().parents[4] / "data" / "zerodha" / "portfolio_analysis_snapshot.json"
-
-
 def _mutual_funds_snapshot_path() -> Path:
     configured = _env("MUTUAL_FUNDS_SNAPSHOT_PATH")
     if configured:
@@ -164,19 +157,6 @@ def _load_snapshot_holdings() -> list[dict]:
             }
         )
     return out
-
-
-def _load_snapshot_analysis() -> dict | None:
-    path = _analysis_snapshot_path()
-    if not path.exists():
-        return None
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return None
-    if not isinstance(payload, dict):
-        return None
-    return payload
 
 
 def _normalize_holding(item: dict) -> dict:

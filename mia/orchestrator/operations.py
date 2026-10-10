@@ -458,4 +458,21 @@ class Operations:
         @router.post('/batch')
         async def batch():
             return await self.probe()
-        return router
+        # T-491: the cached platform-health read model lives beside the collector it reads; it is mounted here because
+        # this router is already included by the Orchestrator app (no new include point in api.py).
+        outer = APIRouter()
+        outer.include_router(router)
+
+        @outer.get('/api/system/status')
+        async def system_status(request: Request):
+            """Cached platform health for the shell strip (contract: docs/SYSTEM_STATUS.md)."""
+            from orchestrator import system_status as status_module
+            state = request.app.state
+            model = getattr(state, 'system_status', None)
+            if model is None:
+                manager = state.providers
+                model = status_module.wire(supervisor=state.supervisor, repo=state.repository, manager=manager,
+                                           operations=self, config=manager.settings)
+                state.system_status = model
+            return await model.get()
+        return outer

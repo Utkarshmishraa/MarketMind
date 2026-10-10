@@ -58,8 +58,8 @@ features:
     - daily_breadth_above_ema
     - news_count_short
     - news_count_long
-  session_open: "09:15"
-  session_minutes: 375
+  session_segment: "CM_CAS"     # T-492: open and session length come from config/session_schedule.yaml for this segment
+                                #   (CM_CAS: 09:15-15:30 = 375 min before 3 Aug 2026, 09:15-15:15 = 360 min from then on)
   recent_volume_minutes: 5        # recent_volume_ratio = mean of last N 1-minute volumes / earlier session mean
   sector_min_peers: 3             # sector relative strength needs at least this many peers with data
   breadth_min_symbols: 20         # intraday breadth needs this many symbols with data at the minute, else daily

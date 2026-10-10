@@ -63,7 +63,7 @@ fetch:
   # `fetch --plan` estimate only (no request is made): bars per session and stored bytes per bar by storage format.
   plan:
     sessions_per_year: 248
-    bars_per_session: {day: 1, 5minute: 75, minute: 375}
+    bars_per_session: {day: 1}   # T-492: minute / 5minute bars come from config/session_schedule.yaml (CM_CAS minutes of the era)
     bytes_per_bar: {gzip_yearly: 15, json: 60}
   # Order of work: every symbol's daily bars, then 5-minute, then 1-minute, then live option contracts.
   order: [day, 5minute, minute, options]

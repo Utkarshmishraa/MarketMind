@@ -5,19 +5,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
-def _read_env_value(path: Path, name: str) -> str:
-    if not path.is_file():
-        return ""
-    for line in path.read_text(encoding="utf-8").splitlines():
-        key, separator, value = line.partition("=")
-        if separator and key.strip().removeprefix("export ").strip() == name:
-            value = value.strip()
-            if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
-                value = value[1:-1]
-            return value
-    return ""
-
-
 def _kite_credentials(env_file: Path) -> tuple[str | None, str | None]:
     # Athena atomically replaces this file on reconnect/disconnect. Read both
     # values from one snapshot; never mix it with stale worker environment data.

@@ -45,7 +45,7 @@ def rank_universe(contexts: dict[str, DailyContext], members: dict[str, dict], p
                 "distance_atr": setup.distance_atr, "score": score, "relative_strength_pct": round(rs * 100),
                 "volume_ratio": round(ctx.volume_ratio, 2) if ctx.volume_ratio else None,
                 "rsi": round(ctx.rsi, 1) if ctx.rsi is not None else None,
-                "reasons": list(setup.reasons), "horizon": HORIZONS["FLASH"],
+                "reasons": list(setup.reasons), "horizon": HORIZONS["INTRADAY" if setup.side == "SELL" else "FLASH"],   # T-514
                 "levels_if_triggered": {"entry": setup.trigger, "target": target, "stop": stop},
                 "invalidation": stop, "fno": bool(contracts),
                 "contract_to_watch": contract_payload(contract) if contract else None,

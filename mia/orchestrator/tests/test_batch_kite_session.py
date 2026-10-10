@@ -22,8 +22,8 @@ from replay_lab.kite_session import EXIT_KITE_SESSION, KiteSessionInvalid
 from replay_lab.tools import fetch_minute_history, fetch_universe
 
 SETTINGS = SimpleNamespace(zerodha_api_key="dummy", zerodha_access_token="dummy", zerodha_api_base_url="https://kite.test")
-NSE_CSV = ("instrument_token,tradingsymbol,segment\n"
-           "101,AAA,NSE\n102,BBB,NSE\n103,CCC,NSE\n")
+NSE_ROWS = [{"instrument_token": token, "tradingsymbol": symbol, "segment": "NSE"}
+            for token, symbol in ((101, "AAA"), (102, "BBB"), (103, "CCC"))]
 
 
 class FakeKite:
@@ -33,13 +33,15 @@ class FakeKite:
         self.status, self.last_day, self.historical = status, last_day, 0
 
     def handler(self, request: httpx.Request) -> httpx.Response:
-        if request.url.path.startswith("/instruments/historical"):
+        if request.url.path.startswith("/api/market/historical/"):
             self.historical += 1
             if self.status != 200:
                 return httpx.Response(self.status, json={"status": "error", "error_type": "TokenException",
                                                          "message": "Incorrect `api_key` or `access_token`."})
-            return httpx.Response(200, json={"data": {"candles": [[f"{self.last_day}T09:15:00+0530", 1, 2, 1, 2, 10]]}})
-        return httpx.Response(200, text=NSE_CSV)
+            return httpx.Response(200, json={"provider": "KITE", "candles": [[f"{self.last_day}T09:15:00+0530", 1, 2, 1, 2, 10]]})
+        if request.url.path == "/api/market/instruments/NSE":
+            return httpx.Response(200, json={"provider": "KITE", "exchange": "NSE", "instruments": NSE_ROWS})
+        return httpx.Response(404)
 
     def factory(self):
         return lambda: httpx.AsyncClient(transport=httpx.MockTransport(self.handler))
@@ -52,9 +54,6 @@ def universe_data(tmp_path, monkeypatch):
     (tmp_path / "catalogue" / "nifty_total_market.json").write_text(json.dumps({"rows": rows}))
     monkeypatch.setattr(fetch_universe, "option_underlyings", lambda: {"AAA"})
 
-    async def no_wait(self):
-        return None
-    monkeypatch.setattr(fetch_universe.RateLimiter, "wait", no_wait)
     return tmp_path
 
 
@@ -95,9 +94,6 @@ def test_universe_refreshes_stale_files_and_skips_current_ones(universe_data):
 def test_minute_history_stops_at_first_403_and_fails_when_nothing_written(tmp_path, monkeypatch):
     monkeypatch.setattr(fetch_minute_history, "option_underlyings", lambda: {"AAA", "BBB"})
 
-    async def no_wait(self):
-        return None
-    monkeypatch.setattr(fetch_universe.RateLimiter, "wait", no_wait)
     kite = FakeKite(status=403)
     with pytest.raises(KiteSessionInvalid):
         asyncio.run(fetch_minute_history.main(date(2026, 10, 5), date(2026, 10, 5), 10, settings=SETTINGS,

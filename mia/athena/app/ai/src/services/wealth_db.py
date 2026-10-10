@@ -43,8 +43,16 @@ def resolve_db_path(configured: str | None = None) -> str:
     if not raw:
         return _platform_db_path().as_posix()
 
+    windows_absolute = re.match(r"^[A-Za-z]:[\\/]", raw)
+
+    # Keep a native Windows absolute path as a string. This also avoids
+    # asking pathlib to construct a WindowsPath when a platform is simulated
+    # in a POSIX test process.
+    if os.name == "nt" and windows_absolute:
+        return raw
+
     # On Linux/WSL: convert a Windows-style absolute path to its mount point.
-    if os.name != "nt" and re.match(r"^[A-Za-z]:[\\/]", raw):
+    if os.name != "nt" and windows_absolute:
         drive = raw[0].lower()
         remainder = raw[2:].replace("\\", "/").lstrip("/")
         return f"/mnt/{drive}/{remainder}"

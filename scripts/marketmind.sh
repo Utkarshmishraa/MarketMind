@@ -24,7 +24,6 @@ health() {
   for line in "MIA Athena|http://127.0.0.1:8000/health|" "MIA Orchestrator|http://127.0.0.1:8001/health|" \
       "MIA Tracker|http://127.0.0.1:8002/api/tracker/status|" "MIA Dashboard|http://127.0.0.1:3000/dashboard|" \
       "AIAD API (via web)|http://127.0.0.1:3100/api/aiad/health|" "AIAD Web|http://127.0.0.1:3100/|" \
-      "Ollama (local AI)|http://127.0.0.1:11434/api/version|" \
       "Insight data (Kite-built)|http://127.0.0.1:8004/health|" "Project Insight|http://127.0.0.1:4173/|"; do
     IFS='|' read -r name url hdr <<<"$line"; c="$(code "$url" "$hdr")"
     if [ "$c" = 200 ]; then printf '\033[32m[PASS]\033[0m %s\n' "$name"
@@ -32,6 +31,13 @@ health() {
     elif case "$name" in AIAD*|Ollama*|Insight*|Project\ Insight*) true ;; *) false ;; esac; then printf '\033[33m[WARN]\033[0m %s (HTTP %s) - advisory, not required\n' "$name" "$c"
     else printf '\033[31m[FAIL]\033[0m %s (HTTP %s)\n' "$name" "$c"; bad=1; fi
   done
+  # T-518 One Ollama: the port answering is not enough, the WSL ollama.service must be the one serving it. Local AI
+  # stays advisory (R-069/T-255): a wrong runtime is shown as FAIL but does not fail the platform health.
+  case "$(bash "$SUITE_DIR/scripts/ollama-port-guard.sh" owner 2>/dev/null)" in
+    WSL)     printf '\033[32m[PASS]\033[0m Ollama (local AI): served by the WSL ollama.service\n' ;;
+    FOREIGN) printf '\033[31m[FAIL]\033[0m Ollama (local AI): 127.0.0.1:11434 is served by a second Ollama outside ollama.service (Windows app?): quit it from the tray and its Startup entry, then systemctl reset-failed ollama; systemctl start ollama - advisory, platform health unaffected\n' ;;
+    *)       printf '\033[33m[WARN]\033[0m Ollama (local AI) not answering on 127.0.0.1:11434 - advisory, not required\n' ;;
+  esac
   # Real readiness of the Orchestrator (ADR-2): a failed worker or unwritable database is a FAIL even at HTTP 200.
   ready="$(curl -s -m 8 http://127.0.0.1:8001/health 2>/dev/null | jq -r 'if has("ready") then (.ready|tostring) else "n/a" end' 2>/dev/null)"
   case "$ready" in true) printf '\033[32m[PASS]\033[0m MIA Orchestrator ready (workers, database)\n' ;;

@@ -107,10 +107,18 @@ if ($r.code -eq 0) {
 
 # ── 4. Local AI runtime and models ───────────────────────────────────────────
 Step 'Local AI (Ollama)'
+# T-518 One Ollama (user decision 9 Oct: the WSL ollama.service serves). A Windows ollama.exe holds 127.0.0.1:11434
+# under mirrored networking and makes ollama.service fail to start. Report it; never stop the user's app from here.
+$winOllama = @(Get-Process -Name 'ollama', 'ollama app' -ErrorAction SilentlyContinue)
+if ($winOllama.Count) {
+  Todo ("A Windows Ollama is running (PID $(($winOllama | ForEach-Object { $_.Id }) -join ', ')). MarketMind uses only the WSL Ollama (T-518): " +
+        'quit Ollama from the Windows tray, remove it from Windows Startup, then run Repair MarketMind again.')
+}
 $o = InWsl 'curl -fsS -m 5 http://127.0.0.1:11434/api/tags | jq -r ".models[].name" 2>/dev/null | tr "\n" " "'
 if (-not $o.out -and -not $CheckOnly -and -not $marketHours) {
   # Repair restarts the local AI itself (never inside the market-hours freeze, never in -CheckOnly).
-  [void](InWsl 'systemctl restart ollama'); Start-Sleep 12
+  # reset-failed: after 5 refused starts (T-518 start limit) systemd rejects a plain restart.
+  [void](InWsl 'systemctl reset-failed ollama 2>/dev/null; systemctl restart ollama'); Start-Sleep 12
   $o = InWsl 'curl -fsS -m 5 http://127.0.0.1:11434/api/tags | jq -r ".models[].name" 2>/dev/null | tr "\n" " "'
   if ($o.out) { Fix 'restarted the local AI runtime (Ollama)' }
 }

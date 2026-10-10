@@ -16,6 +16,8 @@ from typing import Any
 
 from fastapi import APIRouter
 
+import market_schedule
+
 from orchestrator import desk_watch as dw
 
 log = logging.getLogger(__name__)
@@ -166,7 +168,7 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
             n = sum(1 for i in ideas if str(i.get("symbol") or "").upper() in names and i.get("status") != "WITHDRAWN")
             prev, bars = None, []
             if ideas_service is not None:
-                start = datetime.combine(today, datetime.strptime("09:15", "%H:%M").time(), dw.IST)
+                start = market_schedule.fetch_start(today)      # T-492: session open from the schedule
                 try:   # the daily-bar read behind _prev_context is SQLite: off the event loop (T-530)
                     prev = await asyncio.to_thread(ideas_service._prev_context, target.symbol, today)
                     bars = ideas_service.cache.bars(target.token, "1m", start)

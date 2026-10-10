@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import httpx
 
 from batch_scheduler import result as job_result
 from batch_scheduler.jobs import IST, load_settings, parse_config
@@ -158,13 +159,21 @@ def test_fetch_exit_codes_and_results(tmp_path, monkeypatch):
 
 class Resp:
     def __init__(self, status, candles=None):
-        self.status_code, self._candles = status, candles or []
+        self._response = httpx.Response(status, json={"provider": "KITE", "candles": candles or []},
+                                        request=httpx.Request("GET", "http://gateway.test"))
+
+    @property
+    def status_code(self):
+        return self._response.status_code
 
     def json(self):
-        return {"data": {"candles": self._candles}}
+        return self._response.json()
 
     def raise_for_status(self):
-        pass
+        self._response.raise_for_status()
+
+    def __getattr__(self, name):
+        return getattr(self._response, name)
 
 
 class Client:

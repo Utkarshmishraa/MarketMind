@@ -20,7 +20,7 @@ from uuid import uuid4
 import httpx
 
 from orchestrator.candles import KiteHistoryError, fetch_zerodha_batch_quotes, fetch_zerodha_candles
-from orchestrator.ideas import backtest_gate, ban_gate
+from orchestrator.ideas import backtest_gate, ban_gate, cash_short
 from orchestrator.ideas.barcache import BarCache
 from orchestrator.ideas.equity import daily_contexts, find_setups
 from orchestrator.ideas.evidence import compute_outcome, entry_event
@@ -51,6 +51,7 @@ ARMED_STATUSES = {"APPROACHING", "WATCH", "PENDING", "ACTIVE"}   # an idea that 
 # sorted by distance then name, so a budget-bound pass reached the P..S tail of watched contracts a minute or more late)
 ENTRY_PENDING_STATUSES = {"APPROACHING", "WATCH", "WATCH_ONLY", "PENDING"}
 IDEA_ENTRY_EVENTS = {"IDEA", "ACTIVATED", "NEW_IDEA"}
+EQUITY_COMMIT_CHUNK = 16   # T-568: equity symbols per save in the slow pass (~8 s of history requests at 2/s)
 
 
 class LimiterDeadline(Exception):
@@ -551,6 +552,14 @@ class IdeasService:
                     if seconds else None, last=self._latencies[-1] if self._latencies else None,
                     history_conflicts=view.get("history_conflicts", 0) + len(report.get("conflicts", [])),
                     frozen_terminal=view.get("frozen_terminal", 0) + report.get("terminal", 0))
+        # T-568 (T-523 acceptance): the same reading per kind, so equity (15m) and option entries are told apart
+        by_kind: dict[str, list[float]] = defaultdict(list)
+        for x in self._latencies:
+            by_kind[str(x.get("kind") or "UNKNOWN")].append(x["seconds"])
+        view["by_kind"] = {kind: {"events": len(values), "p50_seconds": percentile(values, 0.5),
+                                  "p90_seconds": percentile(values, 0.9), "max_seconds": max(values),
+                                  "within_target_pct": round(100 * sum(s <= target for s in values) / len(values), 1)}
+                           for kind, values in sorted(by_kind.items())}
 
     def _outcome_bars(self, idea_payload_: dict):
         contract = idea_payload_.get("contract") or {}
@@ -627,23 +636,24 @@ class IdeasService:
         # alert-flow audit 9 Oct 2026: symbols trading at / beyond a setup trigger go right after the active ones (live
         # 8 Oct: equity NEW_IDEA p50 2 h after its bar close, max 5.7 h, because the least recently seen symbol went
         # first in a budget-bound pass that the fast lane starves). Order only; every symbol is still visited.
-        triggered = await self._equity_triggered(today, sorted(watch_set - active), params)
-        by_age = lambda s: (0 if s in active else 1 if s in triggered else 2, seen.get(s, 0.0), s)  # noqa: E731
-        watch = sorted(watch_set, key=by_age)
-        done = await self._prefetch([(tokens[s], "15m", start) for s in watch], now, False, deadline)
-        daily_of = await asyncio.to_thread(self._daily_many, [s for s, ok in zip(watch, done) if ok])   # T-564
-        collected: list[Idea] = []
-        for symbol, ok in zip(watch, done):
-            if not ok:
-                continue
-            seen[symbol] = time.monotonic()
-            intraday = self.cache.bars(tokens[symbol], "15m", start)
-            sessions = sorted({b.session for b in intraday})[-15:]
-            collected += simulate_equity(symbol, daily_of[symbol], intraday, 15, sessions, params)
+        # T-568: ``quiet`` symbols provably cannot open an equity entry on the bar that just closed (no setup, every
+        # setup already opened today, or the live price is short of every trigger by more than hot_atr ATR); they
+        # are refreshed after the option sweep instead of ahead of the ones that can (live 9 Oct: 432 watchlist
+        # symbols at 2 history requests/s did not fit the 150 s pass, so an entry waited for a later pass).
+        # an ACTIVE equity idea needs every bar (its stop / target); a symbol held only through an option idea is
+        # screened like any watchlist symbol (its equity entries come from the same setups)
+        active_equity = {i["symbol"] for i in active_ideas if i["kind"] != "OPTION"} & watch_set
+        triggered, quiet = await self._equity_triggered(today, sorted(watch_set - active_equity), params)
+        # at / beyond the trigger first, then the nearest; then the least recently seen
+        by_age = lambda s: (0 if s in active_equity else 1 if s in triggered else 2,  # noqa: E731
+                            triggered.get(s, 0.0), seen.get(s, 0.0), s)
+        watch = sorted(watch_set - quiet, key=by_age)
+        background = sorted(watch_set & quiet, key=by_age)
         sectors = {s: m.get("industry", s) for s, m in (scan.get("members") or {}).items()}
-        # T-267: the equity entries are saved (and stamped) now, not after the intraday-option sweep below
-        created = await self._commit(collected, [], now, params, sectors, None)
-        collected = []
+        # T-267 / T-568: equity entries are saved (and stamped) chunk by chunk as their bars arrive, not after the
+        # whole equity sweep (live 9 Oct: every entry stamped ~150 s after the pass started, at its budget end)
+        created = await self._equity_sweep(watch, tokens, start, now, deadline, params, sectors)
+        collected: list[Idea] = []
         ban = await asyncio.to_thread(self._ban_today, today)   # T-564: ban_list reads off the loop
         indices = ban_gate.index_underlyings()
         candidates = []
@@ -685,9 +695,47 @@ class IdeasService:
                     break   # nothing came back (failed or deadline): do not loop on the same gap
             collected += ideas
         created += await self._commit(collected, [], now, params, sectors, None)
+        # T-568: the quiet equity symbols last, within the same budget (still visited; they cannot enter now)
+        created += await self._equity_sweep(background, tokens, start, now, deadline, params, sectors)
         self.state["last_intraday_pass"] = now.isoformat()
         self.state.setdefault("timeliness", {}).update(
-            last_slow_pass_seconds=round(time.monotonic() - began, 1), slow_symbols=len(watch) + len(candidates))
+            last_slow_pass_seconds=round(time.monotonic() - began, 1),
+            slow_symbols=len(watch) + len(background) + len(candidates),
+            slow_equity_urgent=len(watch), slow_equity_quiet=len(background), slow_equity_triggered=len(triggered))
+        return created
+
+    async def _equity_sweep(self, symbols: list[str], tokens: dict[str, int], start: datetime, now: datetime,
+                            deadline: float, params: dict, sectors: dict[str, str]) -> int:
+        """T-568: 15-minute bars of ``symbols`` (in this order) and their equity simulation, committed every
+        ``EQUITY_COMMIT_CHUNK`` symbols so an entry is stamped seconds after its bars arrive. The next chunk's
+        requests are already under way while a chunk is simulated and saved; the shared limiter still spaces every
+        request, so this changes when entries are saved, never how many requests are made or how fast."""
+        if not symbols:
+            return 0
+        chunks = [symbols[i:i + EQUITY_COMMIT_CHUNK] for i in range(0, len(symbols), EQUITY_COMMIT_CHUNK)]
+
+        def fetch(chunk: list[str]):
+            return asyncio.ensure_future(self._prefetch([(tokens[s], "15m", start) for s in chunk], now, False,
+                                                        deadline))
+        created, pending = 0, fetch(chunks[0])
+        try:
+            for index, chunk in enumerate(chunks):
+                done = await pending
+                pending = fetch(chunks[index + 1]) if index + 1 < len(chunks) else None
+                ready = [s for s, ok in zip(chunk, done) if ok]
+                if not ready:
+                    continue
+                daily_of = await asyncio.to_thread(self._daily_many, ready)   # T-564
+                collected: list[Idea] = []
+                for symbol in ready:
+                    self._slow_seen[symbol] = time.monotonic()
+                    intraday = self.cache.bars(tokens[symbol], "15m", start)
+                    sessions = sorted({b.session for b in intraday})[-15:]
+                    collected += simulate_equity(symbol, daily_of[symbol], intraday, 15, sessions, params)
+                created += await self._commit(collected, [], now, params, sectors, None)
+        finally:
+            if pending is not None and not pending.done():
+                pending.cancel()
         return created
 
     async def fast_pass(self, now: datetime | None = None) -> int:
@@ -725,29 +773,40 @@ class IdeasService:
             cache=self.cache.stats())
         return created
 
-    def _equity_setup_levels(self, symbol: str, today: date) -> list[tuple[str, float, float]]:
-        """(side, trigger, ATR) of the equity setups the previous session defined for ``symbol`` (find_setups, cached
-        for the day). Never raises: no data -> no setup."""
+    def _equity_setup_levels(self, symbol: str, today: date) -> list[tuple] | None:
+        """(side, trigger, ATR, family) of the equity setups the previous session defined for ``symbol`` (the same
+        find_setups on the same prior context simulate_equity uses; cached for the day). [] = no setup, so no equity
+        entry is possible today; None (T-568) = could not be decided, which never counts as "no setup"."""
         if symbol not in self._equity_triggers:
-            levels: list[tuple[str, float, float]] = []
+            levels: list[tuple] | None = []
             try:
                 daily = self.store.daily_bars(symbol)
                 prior = [c for c in daily_contexts(symbol, daily) if c.session < today] if daily else []
                 if prior:
-                    levels = [(s.side, s.trigger, prior[-1].atr) for s in find_setups(prior[-1], self.params())
-                              if prior[-1].atr]
-            except Exception:  # noqa: BLE001 - ordering aid only
-                levels = []
+                    setups = find_setups(prior[-1], self.params())
+                    if setups and not prior[-1].atr:
+                        levels = None
+                    else:
+                        levels = [(s.side, s.trigger, prior[-1].atr, s.family) for s in setups]
+            except Exception:  # noqa: BLE001 - unknown, never "no setup"
+                levels = None
             self._equity_triggers[symbol] = levels
         return self._equity_triggers[symbol]
 
-    async def _equity_triggered(self, today: date, symbols: list[str], params: dict) -> set[str]:
-        """Alert-flow audit 9 Oct 2026: watchlist symbols whose live price is at / beyond one of their setup triggers or
-        within ``hot_atr`` ATR of it (one batch quote per slow pass, at most 450 instruments per request; Kite allows
-        500). Presentation of the work order only: no level, trigger or threshold changes. An unavailable quote, or the
-        quote screen switched off (IDEAS_QUOTE_SCREEN), gives an empty set: the old order exactly."""
+    async def _equity_triggered(self, today: date, symbols: list[str],
+                                params: dict) -> tuple[dict[str, float], set[str]]:
+        """({triggered symbol: ATR short of its nearest open trigger, 0 = at / beyond}, quiet) among watchlist
+        ``symbols``. Alert-flow audit 9 Oct 2026: ``triggered`` = the live price
+        is at / beyond a setup trigger or within ``hot_atr`` ATR of it (one batch quote per slow pass, at most 450
+        instruments per request; Kite /quote allows 500, https://kite.trade/docs/connect/v3/market-quotes/ read 10 Oct
+        2026). T-568: ``quiet`` = no equity entry can be made on the bar that just closed: no setup today, every
+        setup already opened today (one idea per setup and session), or a known price short of every open trigger by
+        more than ``hot_atr`` ATR (an entry needs the trigger bar's CLOSE beyond the trigger, ideas/equity.py
+        find_trigger, and the quote is read ``bar_settle_s`` after that close). Work order only: no level, trigger or
+        threshold changes. A symbol without a quote or with undecidable setups is never quiet; an unavailable quote,
+        or the quote screen switched off (IDEAS_QUOTE_SCREEN), gives two empty sets: the old order exactly."""
         if not self.tuning.quote_screen or not symbols:
-            return set()
+            return {}, set()
         prices: dict[str, float] = {}
         try:
             key, access = self.manager.zerodha_credentials()
@@ -757,11 +816,27 @@ class IdeasService:
                 prices.update({r["symbol"]: r["last_price"] for r in rows if r.get("last_price")})
         except Exception as exc:  # noqa: BLE001 - ordering aid only
             _log.warning("idea_equity_quote_screen_failed error=%s", type(exc).__name__)
-            return set()
-        priced = [s for s in symbols if s in prices]
+            return {}, set()
+        if not prices:
+            return {}, set()
+        today_iso = today.isoformat()
+        stored = await asyncio.to_thread(self.store.ideas, None, 5000, today_iso, False, 0, "none")
+        opened: dict[str, set[tuple[str, str]]] = defaultdict(set)
+        for item in stored:
+            if item.get("kind") == "EQUITY" and item.get("opened_session") == today_iso and item.get("status") != WITHDRAWN:
+                opened[item["symbol"]].add((item.get("side"), item.get("family")))
         # daily indicator work for a few hundred symbols (first pass of the day, then cached): off the event loop
-        levels = await asyncio.to_thread(lambda: {s: self._equity_setup_levels(s, today) for s in priced})
-        return equity_triggered(levels, prices, self.tuning.hot_atr)
+        levels = await asyncio.to_thread(lambda: {s: self._equity_setup_levels(s, today) for s in symbols})
+        short = equity_shortfall({s: v for s, v in levels.items() if v and s in prices}, prices, opened)
+        triggered = {s: max(0.0, d) for s, d in short.items() if d <= self.tuning.hot_atr}
+        quiet = set()
+        for symbol, rows in levels.items():
+            if rows is None or symbol in triggered:
+                continue
+            open_rows = [r for r in rows if len(r) < 4 or (r[0], r[3]) not in opened.get(symbol, ())]
+            if not open_rows or symbol in short:     # no open setup, or priced and short of every open trigger
+                quiet.add(symbol)
+        return triggered, quiet
 
     async def _hot_symbols(self, today: date, targets: list[tuple[str, int, str]],
                            quotes: dict[str, str] | None = None) -> dict[str, float | None]:
@@ -1046,33 +1121,46 @@ class IdeasService:
             slow.cancel()
 
     async def _slow_loop(self) -> None:
+        minutes = max(1, round(self.tuning.slow_interval_s / 60))
         while True:
+            started = self.clock()
             if self._credentials_ready():
                 try:
                     await self.slow_pass()
                 except Exception as exc:
                     self.state.update(error=f"slow pass: {type(exc).__name__}: {exc}"[:300])
             # T-267: start on the bar-close grid (default every 5-minute close, which includes the 15-minute ones)
-            # instead of 300 s after the pass ended (a 150 s pass + 300 s pause = a 7.5-minute cycle, unaligned)
-            await asyncio.sleep(seconds_to_next_pass(self.clock(), max(1, round(self.tuning.slow_interval_s / 60)),
-                                                     self.tuning.bar_settle_s))
+            # instead of 300 s after the pass ended (a 150 s pass + 300 s pause = a 7.5-minute cycle, unaligned).
+            # T-568: the next pass is due on the first close after this pass STARTED (+ settle), as in the fast loop:
+            # a pass that overran a close starts again at once instead of skipping that close for a whole interval.
+            due = next_bar_close(started, minutes) + timedelta(seconds=self.tuning.bar_settle_s)
+            await asyncio.sleep(max(0.0, (due - self.clock()).total_seconds()))
 
 
 
-def equity_triggered(levels: dict[str, list[tuple[str, float, float]]], prices: dict[str, float],
-                     near_atr: float) -> set[str]:
+def equity_triggered(levels: dict[str, list[tuple]], prices: dict[str, float],
+                     near_atr: float, opened: dict[str, set[tuple[str, str]]] | None = None) -> set[str]:
     """Symbols whose price is at / beyond a setup trigger (BUY: at or above, SELL: at or below) or within ``near_atr``
-    ATR short of it. Pure (alert-flow audit 9 Oct 2026, slow-pass work order)."""
-    out: set[str] = set()
+    ATR short of it. Rows are (side, trigger, ATR[, family]); T-568: a row whose (side, family) is in ``opened``
+    (already opened today) can make no new entry and is ignored. Pure (alert-flow audit 9 Oct 2026, work order)."""
+    return {s for s, short in equity_shortfall(levels, prices, opened).items() if short <= near_atr}
+
+
+def equity_shortfall(levels: dict[str, list[tuple]], prices: dict[str, float],
+                     opened: dict[str, set[tuple[str, str]]] | None = None) -> dict[str, float]:
+    """T-568: {symbol: how far (in ATR) the price is short of its nearest open setup trigger}; <= 0 = at / beyond
+    it. Symbols without a price or without an open row (ATR > 0) are left out. Pure."""
+    out: dict[str, float] = {}
     for symbol, rows in levels.items():
         price = prices.get(symbol)
         if price is None:
             continue
-        for side, trigger, atr in rows:
-            short = (trigger - price) if side == "BUY" else (price - trigger)
-            if short <= near_atr * atr:
-                out.add(symbol)
-                break
+        done = (opened or {}).get(symbol, ())
+        for side, trigger, atr, *family in rows or ():
+            if (family and (side, family[0]) in done) or not atr or atr <= 0:
+                continue
+            short = ((trigger - price) if side == "BUY" else (price - trigger)) / atr
+            out[symbol] = min(out.get(symbol, short), short)
     return out
 
 
@@ -1081,12 +1169,16 @@ def idea_segment(idea: dict) -> str:
     return "FNO" if idea.get("kind") == "OPTION" else "STOCK"
 
 
-def top_view(scan: dict | None, live_ideas: list[dict], top_n: int) -> dict:
+def top_view(scan: dict | None, live_ideas: list[dict], top_n: int, today: date | None = None) -> dict:
     """Today's triggered live ideas plus approaching setups; triggered first, then by score.
 
     `stocks` (Buy / Sell) holds cash-equity ideas and approaching scan setups; `fno` (Calls / Puts) holds
     triggered option ideas. `buy` / `sell` keep the older merged lists for existing consumers.
+    T-514: a stock SELL row is an intraday cash short: it carries `intraday_only`, its `square_off_at`, and
+    `carried_cash_short` / `flag` CARRIED_CASH_SHORT when it is still ACTIVE on a later session than it opened
+    (``today``, IST; default the wall clock).
     """
+    today = today or datetime.now(IST).date()
     if not scan:
         return {"buy": [], "sell": [], "stocks": {"buy": [], "sell": []}, "fno": {"calls": [], "puts": []},
                 "as_of": None}
@@ -1116,6 +1208,14 @@ def top_view(scan: dict | None, live_ideas: list[dict], top_n: int) -> dict:
                                 "horizon": idea["horizon"], "idea_id": idea["idea_id"], "reasons": idea["reasons"],
                                 "entry_at": idea["entry_at"], "segment": idea_segment(idea),
                                 "long_option": idea["kind"] == "OPTION"})
+        if cash_short.is_cash_short(idea["kind"], idea["side"]):   # T-514
+            row = triggered[side][-1]
+            first = (idea.get("events") or [{}])[0]
+            row.update(intraday_only=True, square_off_at=(first.get("detail") or {}).get("square_off_at"))
+            if cash_short.carried(idea, today):
+                row.update(carried_cash_short=True, flag=cash_short.CARRIED_FLAG,
+                           warning="Cash short still open after its session: a cash short is not carried overnight "
+                                   "(delivery is due at settlement). Square off; a bearish carry needs another route.")
     out: dict = {"as_of": scan["as_of"], "stocks": {}, "fno": {}}
     for side in ("BUY", "SELL"):
         scanned = [dict(row, segment="STOCK") for row in scan[side.lower()]]

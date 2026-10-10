@@ -19,6 +19,8 @@ from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 from typing import Any, Iterable
 
+import market_schedule
+
 IST = timezone(timedelta(hours=5, minutes=30))
 METHODOLOGY = "pa-v1"
 CAPTION = "A pattern in your records, not a diagnosis. Correlation only; small samples mislead."
@@ -30,7 +32,7 @@ RULES: dict[str, Any] = {
     "revenge": {"window_minutes": 30, "lots_multiple": 1.5, "min_losing_exits_followed": 10},
     "disposition": {"min_each_side": 10},
     "overtrading": {"percentile": 90, "min_sessions": 20},
-    "opening": {"from": "09:15", "to": "09:20", "min_flagged": 10},
+    "opening": {"minutes": 5, "min_flagged": 10},        # T-492: first N minutes after the schedule open (09:15)
     "late_day": {"after": "14:45", "min_flagged": 10},
     "oversizing": {"lots_multiple": 2.0, "window": 60, "min_flagged": 5, "min_total": 30},
     "stop_discipline": {"worse_than_stop_r": 0.25, "min_with_stops": 10},
@@ -256,9 +258,12 @@ def _tod(t: dict) -> str | None:
     if e is None:
         return None
     minutes = e.hour * 60 + e.minute
-    start = 9 * 60 + 15
+    opened = market_schedule.session_open_at(e.date())      # T-492: open from config/session_schedule.yaml
+    if opened is None:
+        return None
+    start = opened.hour * 60 + opened.minute
     if minutes < start:
-        return "pre-09:15"
+        return f"pre-{opened:%H:%M}"
     b = start + (minutes - start) // 15 * 15
     return f"{b // 60:02d}:{b % 60:02d}"
 
@@ -463,8 +468,20 @@ def behaviour(trades: list[dict]) -> list[dict]:
 
     # Opening minutes / late-day entries.
     op = rules["opening"]
-    flagged = [t for t in trades if t["entry_at"] and _hhmm(op["from"]) <= t["entry_at"].time() < _hhmm(op["to"])]
-    rule = f"entries {op['from']}-{op['to']} IST"
+
+    def _opening_window(day: date) -> tuple[time, time] | None:
+        opened = market_schedule.session_open_at(day)      # T-492: the open comes from the session schedule
+        return (opened.time(), (opened + timedelta(minutes=op["minutes"])).time()) if opened else None
+
+    def _in_opening(t: dict) -> bool:
+        window = _opening_window(t["entry_at"].date())
+        return window is not None and window[0] <= t["entry_at"].time() < window[1]
+
+    flagged = [t for t in trades if t["entry_at"] and _in_opening(t)]
+    latest = max((t["entry_at"].date() for t in trades if t["entry_at"]), default=None)
+    shown = _opening_window(latest) if latest else None
+    rule = (f"entries {shown[0]:%H:%M}-{shown[1]:%H:%M} IST" if shown
+            else f"entries in the first {op['minutes']} minutes after the open")
     out.append(_finding("OPENING_MINUTES", "Entries in the first minutes", rule, flagged, trades)
                if len(flagged) >= op["min_flagged"] else
                _finding("OPENING_MINUTES", "Entries in the first minutes", rule, [], trades, "LOW_SAMPLE",

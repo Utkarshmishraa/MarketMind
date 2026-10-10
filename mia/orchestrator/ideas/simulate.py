@@ -9,10 +9,12 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
+from orchestrator.ideas import cash_short
 from orchestrator.ideas.equity import daily_contexts, find_setups, find_trigger, flash_levels
 from orchestrator.ideas.evidence import entry_evidence
-from orchestrator.ideas.lifecycle import (Idea, close_session_equity, expiry_exit, open_idea, positional_followup,
-                                          positional_followup_at_time_limit, stable_id, step_equity, step_option)
+from orchestrator.ideas.lifecycle import (Idea, close_session_equity, expiry_exit, intraday_square_off, open_idea,
+                                          positional_followup, positional_followup_at_time_limit, stable_id,
+                                          step_equity, step_option)
 from orchestrator.ideas.options import Contract, choose_contract, find_intraday_signal, premium_levels
 from orchestrator.ideas.series import IST, Bar
 
@@ -67,50 +69,83 @@ def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar]
         if not bars or prev is None:
             continue
         opened: dict[str, int] = {}
+        square_off: datetime | None = None   # T-514: today's cash-short square-off, resolved once when needed
 
         def short_term_free(idea: Idea) -> bool:
             return not any(o is not idea and o.status == "ACTIVE" and o.horizon == "SHORT_TERM" for o in ideas)
 
         if eligible_sessions is None or session in eligible_sessions:
-            for setup in find_setups(prev, params):
-                if any(i.status == "ACTIVE" and i.horizon == "FLASH" for i in ideas):
+          for setup in find_setups(prev, params):
+            if any(i.status == "ACTIVE" and i.horizon in ("FLASH", cash_short.HORIZON) for i in ideas):
+                continue
+            result = find_trigger(setup, bars, params, bar_minutes)
+            if isinstance(result, str):
+                notes.append(Note(symbol, session, result, f"{setup.side} {setup.family} trigger {setup.trigger}"))
+                continue
+            if result is None:
+                continue
+            entry_at = result.bar.ts + timedelta(minutes=bar_minutes)
+            short = cash_short.is_cash_short("EQUITY", setup.side)
+            if short:
+                # T-514: a stock SELL is a cash short, INTRADAY only; no entry at or after its square-off bar
+                square_off = square_off or cash_short.square_off_at(session, params)
+                if entry_at + timedelta(minutes=bar_minutes) > square_off:   # no full bar left before the square-off
+                    notes.append(Note(symbol, session, "CASH_SHORT_PAST_SQUARE_OFF",
+                                      f"SELL {setup.family} entry {entry_at.isoformat()} leaves no full bar before "
+                                      f"the square-off {square_off.isoformat()}"))
                     continue
-                result = find_trigger(setup, bars, params, bar_minutes)
-                if isinstance(result, str):
-                    notes.append(Note(symbol, session, result, f"{setup.side} {setup.family} trigger {setup.trigger}"))
-                    continue
-                if result is None:
-                    continue
-                target, stop = flash_levels(setup.side, result.entry, prev, params)
-                reasons = list(setup.reasons)
-                if result.volume_pace is not None:
-                    reasons.append(f"session volume pace {result.volume_pace:.1f}x normal at trigger")
-                moved = None
-                if result.level is not None:   # T-361 (H-003): the price at alert time and how far it is past the trigger
-                    moved = round((result.entry - result.level) * (1 if setup.side == "BUY" else -1), 2)
-                    reasons.append(f"entry = close of the trigger bar {result.entry:,.2f}; trigger level {result.level:,.2f};"
-                                   f" moved {moved:+,.2f} ({moved / result.level * 100:+.2f}%,"
-                                   f" {moved / prev.atr if prev.atr else 0.0:+.2f} ATR) since the trigger")
-                idea = open_idea(idea_id=stable_id("EQUITY", symbol, setup.side, setup.family, session), kind="EQUITY",
-                                 symbol=symbol, side=setup.side, family=setup.family, horizon="FLASH",
-                                 entry=result.entry, entry_at=result.bar.ts + timedelta(minutes=bar_minutes), stop=stop,
-                                 targets=[target], reasons=reasons, opened_session=session, score=setup.score)
-                idea.events[0].detail["evidence"] = entry_evidence(entry=result.entry, stop=stop, targets=[target],
-                                                                   lot_size=None, underlying_price=result.entry)
-                if result.level is not None:
-                    idea.events[0].detail.update(trigger_level=result.level, moved_since_trigger=moved)
-                ideas.append(idea)
-                opened[idea.idea_id] = bars.index(result.bar) + 1
+            target, stop = flash_levels(setup.side, result.entry, prev, params)
+            reasons = list(setup.reasons)
+            if result.volume_pace is not None:
+                reasons.append(f"session volume pace {result.volume_pace:.1f}x normal at trigger")
+            moved = None
+            if result.level is not None:   # T-361 (H-003): the price at alert time and how far it is past the trigger
+                moved = round((result.entry - result.level) * (1 if setup.side == "BUY" else -1), 2)
+                reasons.append(f"entry = close of the trigger bar {result.entry:,.2f}; trigger level {result.level:,.2f};"
+                               f" moved {moved:+,.2f} ({moved / result.level * 100:+.2f}%,"
+                               f" {moved / prev.atr if prev.atr else 0.0:+.2f} ATR) since the trigger")
+            idea = open_idea(idea_id=stable_id("EQUITY", symbol, setup.side, setup.family, session), kind="EQUITY",
+                             symbol=symbol, side=setup.side, family=setup.family,
+                             horizon=cash_short.HORIZON if short else "FLASH",
+                             entry=result.entry, entry_at=entry_at, stop=stop,
+                             targets=[target], reasons=reasons, opened_session=session, score=setup.score)
+            if short:
+                idea.reasons.append(f"intraday cash short: square off by {square_off.strftime('%H:%M')} IST the same "
+                                    "session; never carried overnight (SEBI 5 Jan 2024: no naked short selling, "
+                                    "delivery due at settlement)")
+                idea.events[0].detail.update(square_off_at=square_off.isoformat(), reasons=list(idea.reasons),
+                                             short_rule=dict(cash_short.SOURCE))
+            idea.events[0].detail["evidence"] = entry_evidence(entry=result.entry, stop=stop, targets=[target],
+                                                               lot_size=None, underlying_price=result.entry)
+            if result.level is not None:
+                idea.events[0].detail.update(trigger_level=result.level, moved_since_trigger=moved)
+            ideas.append(idea)
+            opened[idea.idea_id] = bars.index(result.bar) + 1
         for idea in ideas:   # a follow-up appended below is stepped from the bar after it opened
+            is_short = idea.horizon == cash_short.HORIZON and idea.status == "ACTIVE"
+            if is_short and idea.opened_session < session:
+                # T-514: a cash short must never be carried; one still open from an earlier session (missing data) is
+                # flagged CARRIED_CASH_SHORT and closed at this session's first price
+                intraday_square_off(idea, bars[0].open, bars[0].ts, carried=True)
+                continue
+            if is_short:
+                square_off = square_off or cash_short.square_off_at(session, params)
             for bar in bars[opened.get(idea.idea_id, 0):]:
                 if idea.status != "ACTIVE":
                     break
+                if is_short and bar.ts + timedelta(minutes=bar_minutes) > square_off:
+                    break   # T-514: bars after the square-off never move a cash short
                 free = short_term_free(idea)
                 events = step_equity(idea, bar, bar_minutes, prev, params, can_convert=free)
                 if events and events[-1].type == "STOP_HIT" and free:
                     follow = positional_followup(idea, bar, bar_minutes, prev, params)
                     if _add_followup(ideas, follow):
                         opened[follow.idea_id] = bars.index(bar) + 1
+            if is_short and idea.status == "ACTIVE":
+                slot = _square_off_bar(bars, bar_minutes, square_off)
+                if slot is not None and slot.ts + timedelta(minutes=bar_minutes) >= idea.entry_at:
+                    intraday_square_off(idea, slot.close, slot.ts + timedelta(minutes=bar_minutes),
+                                        square_off_at=square_off)
         if session in today_ctx:
             for idea in list(ideas):   # a time-limit follow-up opens at this close and is stepped from the next session
                 free = short_term_free(idea)
@@ -120,6 +155,20 @@ def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar]
                     _add_followup(ideas, positional_followup_at_time_limit(
                         idea, today_ctx[session], session_close_at(session), params))
     return ideas
+
+
+def _square_off_bar(bars: list[Bar], minutes: int, square_off: datetime) -> Bar | None:
+    """T-514: the bar whose close is the cash-short square-off price: the last bar ending at or before the square-off
+    time, once it is known (its end is the final slot before the square-off, or a later bar already exists). None
+    while the session has not reached it (live pass mid-session)."""
+    step = timedelta(minutes=minutes)
+    eligible = [b for b in bars if b.ts + step <= square_off]
+    if not eligible:
+        return None
+    last = eligible[-1]
+    if last.ts + 2 * step > square_off or len(eligible) < len(bars):
+        return last
+    return None
 
 
 def _add_followup(ideas: list[Idea], follow: Idea | None) -> bool:

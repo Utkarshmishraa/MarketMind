@@ -558,24 +558,28 @@
     const ph = deskModel.phase;
     if (pRO.hidden !== !readOnly()) pRO.hidden = !readOnly();
     pRO.title = 'This screen is read-only (phone or LAN): no acknowledge, snooze, approve or reject here; the server also refuses remote writes. It does not sound.';
-    setText(phaseEl.firstChild, ph.label + (ph.verified ? '' : ' · calendar NOT verified'));
+    setText(phaseEl.firstChild, (ph.short || ph.label) + (ph.verified ? '' : ' · calendar NOT verified'));
+    setAttr(phaseEl, 'title', `${ph.label}${ph.verified ? '' : ' · calendar NOT verified'} (session phase from /session/mode)`);   // T-589: full label
     setText(clockEl, `${new Date(now).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false})} IST`);
     mirror(qNifty); mirror(qBank);
     if (ph.indexFrozen) { setText(qNifty.children[2], 'frozen'); setText(qBank.children[2], 'frozen'); }   // why: in the title
     const vix = data.plan?.backdrop?.india_vix?.value;
     setText(qVix.children[1], num(vix) ? price(vix) : '—');
-    const sf = M.stripFacts(srcBundle(), now);
+    const sf = M.stripFacts(srcBundle(), now, ph);
     // Kite (position quotes via the Tracker) and Insight ages are shown separately (trader review 7)
     const staleLimit = sf.staleLimit;
-    const kiteTone = data.monitorError ? 'bad' : sf.anyStale ? 'warn' : sf.openCount ? 'ok' : '';
+    const kiteTone = data.monitorError ? 'bad' : sf.anyStale ? 'warn' : sf.openCount && !sf.marketClosed ? 'ok' : '';
     pKite.dataset.tone = kiteTone;
-    setText(pKite.lastChild, data.monitorError ? 'Orchestrator not answering' : sf.openCount ? `Kite ${num(sf.kiteAge) ? `${Math.round(sf.kiteAge)} s` : 'age ?'}${sf.anyStale ? ' STALE' : ''}` : 'Kite: no open position');
+    // T-589: after the close an old position quote is the closing price, not STALE (neutral 'market closed')
+    setText(pKite.lastChild, data.monitorError ? 'Orchestrator not answering' : !sf.openCount ? 'Kite: no open position' : sf.marketClosed ? 'Kite closed'
+      : `Kite ${num(sf.kiteAge) ? `${Math.round(sf.kiteAge)} s` : 'age ?'}${sf.anyStale ? ' STALE' : ''}`);
     pKite.title = `Oldest position quote age (Tracker sync of Kite LTP). Stale above ${staleLimit ?? '?'} s (monitoring.quote_stale_seconds): stop/target alerts pause.`;
     const insDot = document.getElementById('dot-fyers'), insSt = document.getElementById('pstatus-fyers');
     const insTone = insDot ? (/dot-green/.test(insDot.className) ? 'ok' : /dot-red/.test(insDot.className) ? 'bad' : 'warn') : '';
-    pInsight.dataset.tone = insTone;
-    setText(pInsight.lastChild, `Insight ${insSt && insSt.textContent ? insSt.textContent : insTone === 'ok' ? 'OK' : 'unknown'}`);
-    pInsight.title = document.getElementById('provider-fyers')?.title || 'Insight market-data status from the last decision cycle';
+    const ins = M.insightPill(insSt ? insSt.textContent : '', insTone, ph);   // T-589: amber after the close reads 'market closed'
+    pInsight.dataset.tone = ins.tone;
+    setText(pInsight.lastChild, ins.text);
+    pInsight.title = ins.title || document.getElementById('provider-fyers')?.title || 'Insight market-data status from the last decision cycle';
     const mode = (document.getElementById('mode-badge')?.textContent || 'SHADOW').trim();
     setText(pMode, `${mode} · forwarding ${data.forwarding === true ? 'ON' : data.forwarding === false ? 'OFF' : 'unknown'}`);
     pMode.title = `Trading mode (status, not a button): ${mode}. Telegram forwarding ${data.forwarding === true ? 'ON' : data.forwarding === false ? 'OFF' : 'unknown'}. MarketMind places no orders; you place every order in Kite.`;
@@ -615,13 +619,13 @@
   // T-409 / U1: the NIFTY market-context line (always one fixed-height line) and its details (built only while expanded,
   // and only when the content changed). Labels are shown as the server sends them; nothing here approves or sounds.
   function renderContext(now) {
-    const card = M.niftyContextCard(data.niftyCtx, {now, receivedAt: data.niftyCtxAt, error: data.niftyCtxError});
+    const card = M.niftyContextCard(data.niftyCtx, {now, receivedAt: data.niftyCtxAt, error: data.niftyCtxError, phase: deskModel.phase});
     ui.ctxCard = card;
     setText(ctxText, card.line);
     setAttr(ctxToggle, 'title', `${card.line}${card.detail ? ` · ${card.detail}` : ''} · click for the details (read-only; context, not a signal)`);
     setAttr(ctxLine, 'data-state', card.state);
     setAttr(ctxLine, 'data-tone', card.notice ? 'warn' : card.tone);
-    setText(ctxAge, card.age ? `${card.age.text} old${card.age.stale ? ' · STALE' : ''}` : '');
+    setText(ctxAge, card.age ? (card.age.closed ? card.age.text : `${card.age.text} old${card.age.stale ? ' · STALE' : ''}`) : '');   // T-589: 'closed · last 15:29'
     setAttr(ctxAge, 'data-tone', card.age && card.age.stale ? 'warn' : '');
     setText(ctxWhy, card.why);
     setText(ctxCaret, ui.ctxOpen ? '▾' : '▸');

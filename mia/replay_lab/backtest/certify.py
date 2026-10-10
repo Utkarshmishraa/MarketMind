@@ -17,6 +17,8 @@ Certification of one (family, side, market regime, deciding layer) cell:
 3. A second evaluation of a recorded cell for the same config version is refused unless it is requested explicitly
    with ``--repeat``; a repeat is recorded with ``repeat = 1`` and never replaces the first result (the gate reads
    only the first). A FAILED cell stays ineligible until a new config version passes T-187.
+4. T-497: a MODELLED layer cell is never certified (status MODELLED_SCREEN_ONLY, no record, no holdout look):
+   modelled evidence may only hold an idea; certification needs real evidence (REAL_OPTION or EQUITY).
 
 Trades come from ``trades.jsonl`` of the last ``run --gate``; certification runs only when the latest completed gate
 run was built for the live config version (otherwise the trades may belong to another configuration).
@@ -82,7 +84,7 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
             recorded: Callable[[tuple], dict | None], repeat: set | None = None, now: datetime | None = None) -> dict:
     """Pure certification pass. ``recorded(key)`` returns the first recorded certification of a cell (or None).
     Returns {"records": rows to write, "cells": status of every candidate cell, "trials": tests in the FDR}."""
-    from orchestrator.ideas.backtest_gate import threshold_reasons
+    from orchestrator.ideas.backtest_gate import screen_only, threshold_reasons
 
     repeat = set(repeat or ())
     stamp = (now or datetime.now(timezone.utc)).isoformat()
@@ -109,6 +111,10 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
             continue
         if market not in (klass.get("eligible_regimes") or []):
             entry.update(status="REGIME_INELIGIBLE")
+            continue
+        if screen_only(layer):    # T-497: MODELLED never certifies, and its holdout is not spent on it
+            entry.update(status="MODELLED_SCREEN_ONLY",
+                         note="modelled evidence may only hold; certification needs real-option trades")
             continue
         first = recorded(key)
         if first and key not in repeat:
@@ -228,7 +234,7 @@ def track_record(trades: list[dict], bt_config: dict, gate: dict, library: dict,
 
 def cell_report(store, version: str, gate: dict, library: dict) -> list[dict]:
     """UNIVERSE cells of the deciding layers with a threshold verdict and their certification status."""
-    from orchestrator.ideas.backtest_gate import threshold_reasons
+    from orchestrator.ideas.backtest_gate import layer_type, screen_only, threshold_reasons
     families = library.get("families") or {}
     layers = set((gate.get("layers") or {}).values())
     out = []
@@ -238,7 +244,10 @@ def cell_report(store, version: str, gate: dict, library: dict) -> list[dict]:
         market = "|".join(c["regime_key"].split("|")[:2])
         cert = store.certification(c["family"], c["side"], market, c["layer"], version)
         reasons = threshold_reasons(c, gate, int(gate["min_trades"]))
+        if screen_only(c["layer"]):     # T-497: modelled cells can only hold, even with an older CERTIFIED record
+            reasons.append(("MODELLED_SCREEN_ONLY", "modelled evidence may only hold"))
         out.append({"family": c["family"], "side": c["side"], "regime_key": c["regime_key"], "layer": c["layer"],
+                    "evidence": layer_type(c["layer"]),
                     "n": c["n"], "expectancy": c.get("expectancy"), "ci_low": c.get("ci_low"),
                     "family_status": (families.get(c["family"]) or {}).get("status", "UNMAPPED"),
                     "thresholds": "PASS" if not reasons else "HOLD", "reasons": [r[0] for r in reasons],

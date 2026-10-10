@@ -26,6 +26,7 @@ from statistics import median
 from typing import Any, Callable
 
 from insight_data.gateway_client import base_url, instruments as gateway_instruments
+import market_schedule
 from orchestrator.ideas.options import Contract
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
 from replay_lab.backtest import data_root, file_name, load_config
@@ -473,6 +474,19 @@ async def _fetch_partitioned(client, base: str, headers: dict, pacer: Pacer, cac
 
 # ── plan (no network) ─────────────────────────────────────────────────────────────────────────────────────────
 
+def bars_per_session(kind: str, plan_cfg: dict, day: date) -> float:
+    """Bars of one session for the ``fetch --plan`` estimate. A number in backtest.yaml fetch.plan.bars_per_session
+    wins; intraday kinds without one come from the session schedule (T-492: CM_CAS continuous minutes, 375 before
+    3 Aug 2026 and 360 from then on, NSE/CMTR/74466), so the estimate follows the era of ``day``."""
+    configured = (plan_cfg.get("bars_per_session") or {}).get(kind)
+    if configured is not None:
+        return float(configured)
+    step = {"minute": 1, "3minute": 3, "5minute": 5, "10minute": 10, "15minute": 15, "30minute": 30,
+            "60minute": 60}.get(kind)
+    minutes = market_schedule.load().session_minutes(day, "CM_CAS") if step else None
+    return float(math.ceil(minutes / step)) if minutes else 1.0
+
+
 def plan(config: dict | None = None, root: Path | None = None, now: datetime | None = None,
          symbols: list[str] | None = None, only: list[str] | None = None) -> dict:
     """Estimate a fetch without making any request and without credentials: requests, Kite time at the configured
@@ -526,7 +540,7 @@ def plan(config: dict | None = None, root: Path | None = None, now: datetime | N
             for a, b in spans:
                 requests += len(chunks(a, b, int(spec["chunk_days"]), False))
                 missing_days += (b - a).total_seconds() / 86400
-        bars = missing_days / 365.25 * per_year * float((plan_cfg.get("bars_per_session") or {}).get(kind, 1))
+        bars = missing_days / 365.25 * per_year * bars_per_session(kind, plan_cfg, end.date())
         rows.append({"kind": kind, "symbols": len(pairs), "already_complete": complete, "requests": requests,
                      "days_back": int(spec["days"]), "chunk_days": int(spec["chunk_days"]), "bars": round(bars),
                      "bytes": round(bars * bytes_per_bar)})

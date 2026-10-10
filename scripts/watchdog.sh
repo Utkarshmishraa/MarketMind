@@ -13,6 +13,11 @@ mkdir -p "$STATE" "$INCIDENTS"
 FAIL_LIMIT="$(conf_get READY_FAIL_LIMIT 3)"        # consecutive failed readiness checks (minutes) before a restart
 RESTART_BUDGET="$(conf_get RESTART_BUDGET 3)"      # restarts per unit per rolling hour, then hand over to a human
 now=$(date +%s); stamp=$(date +%Y%m%d-%H%M%S)
+# T-549: first run of a new WSL instance? Decided before the maintenance exit, so a restart inside a deliberate
+# maintenance window is not reported later as an outage. The incident itself is raised below (needs incident()).
+instance_new=0
+instance_restarted "${MM_INSTANCE_MARKER:-/run/marketmind/instance-started}" "$(ps -o etimes= -p 1 2>/dev/null | tr -dc 0-9)" && instance_new=1
+[ -f /var/lib/marketmind/maintenance ] && instance_new=0
 # Maintenance (marketmind stop / maintenance on / migrations): deliberate stops are not "failures".
 # The flag expires after 2 hours so self-healing can never stay off by accident.
 MAINT=/var/lib/marketmind/maintenance
@@ -101,6 +106,12 @@ CHECKS=(
   "mia-collector|http://127.0.0.1:8005/health|"     # OPTIONAL signal collector: healed/reported only if installed and enabled
   "mia-lan-gateway|http://127.0.0.1:3001/login|" # OPTIONAL home Wi-Fi gateway (T-231/T-445): only if installed and enabled
 )
+
+# T-549: the WSL instance (systemd, every service) started anew during the market session: on 9 Oct the keep-alive
+# was lost and Ubuntu restarted ~26 times 13:52-14:41 without one incident inside WSL. Report it (never a restart).
+if [ "$instance_new" = 1 ] && [ "$in_session" = 1 ]; then
+  incident wsl-instance restarted "The WSL instance started during the market session (systemd up since $(ps -o lstart= -p 1 2>/dev/null | xargs)): every service was restarted with it. Check that the keep-alive logon task MarketMind-WSL-KeepAlive is Running (Windows: Get-ScheduledTask MarketMind-WSL-KeepAlive) and the Windows watchdog log %LOCALAPPDATA%\\MarketMind\\wsl-watchdog.log."
+fi
 
 summary=(); required_bad=()
 for check in "${CHECKS[@]}"; do

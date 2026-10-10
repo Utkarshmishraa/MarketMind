@@ -88,6 +88,11 @@ async def main(intraday_from: str, end_date: str, daily_days: int, minute_from: 
             due += 1
             try:
                 candles = await historical(client, tokens[symbol], interval, start, end)
+            except httpx.HTTPStatusError as exc:
+                raise_if_session_invalid(exc.response)
+                failed += 1
+                print(f"{symbol} {interval}: HTTPStatusError")
+                continue
             except (httpx.HTTPError, KeyError, ValueError) as exc:
                 failed += 1
                 print(f"{symbol} {interval}: {type(exc).__name__}")

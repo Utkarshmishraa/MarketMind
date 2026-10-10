@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
+import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -16,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from orchestrator import test_mode
 from orchestrator.candles import Candle
+from orchestrator.http_perf import etag_matches
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.service import IdeasService, idea_segment, top_view
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
@@ -29,6 +32,19 @@ REPLAY_REPORTS = Path(__file__).resolve().parents[2] / "replay_lab" / "reports"
 # cache window (no trading value): the dashboard polls every monitoring.poll_seconds (15 s), so 2 s only coalesces
 # bursts (several tabs and views polling together). Any write through this router ends the window at once.
 MONITOR_REUSE_SECONDS = 2.0
+# T-570 (desk polling load): a GET /monitor that names the last body's ETag (If-None-Match) is answered 304 at once,
+# with no SQLite read, no Tracker read and no annotation, while (1) no change hint was published on the T-586 bus,
+# (2) no write went through this router, (3) the last body held no open or closing position (prices move without a
+# change hint) and (4) that body is younger than this window. Technical cache window (no trading value): what changes
+# without a hint (a new Tracker position, a clock-driven gate check, a fresher option quote) shows at most this late;
+# every committed idea / inbox / link / alert write is announced on the bus and ends the window at once.
+MONITOR_IDLE_REVALIDATE_SECONDS = 30.0
+# T-602: GET /monitor?view=desk leaves each entry card's evidence out of the queue rows (0.63 -> ~0.23 MB on the
+# 9 Oct-sized fixture); GET /api/orchestrator/inbox/{event_id} returns it when the case file opens. Row-level fields
+# (status, payload, risk_gate verdict / checks / reasons, approval, liquidity, blocked_by, reward:risk, contract state,
+# already_approved) stay on the row because the lists, chips, CHASE flag and sounds read them.
+DESK_DETAIL_KEYS = ("sizing", "risk_day", "time_facts", "stop_check", "exposure", "guardrails", "message", "history",
+                    "backtest")
 DISCLAIMER = ("Decision support only — not investment advice. Ideas are rule-based observations and require "
               "approval before any notification is forwarded. No orders are placed.")
 
@@ -48,6 +64,7 @@ _STATS_KEYS = ("n", "t1_rate", "expectancy_rupees", "total_rupees", "worst_trade
 _BACKTEST_GATE_KEYS = ("schema", "verdict", "code", "reason", "mode", "routing", "layer", "thresholds", "session",
                        "event_type", "n", "expectancy", "ci_level", "ci_low", "ci_high", "stressed_expectancy", "max_dd",
                        "t1_rate")
+DETAIL_CACHE_SECONDS = FACTS_CACHE_SECONDS   # T-602: the case-file read reuses the card-facts window (technical)
 
 
 def _stats(block, keys=_STATS_KEYS) -> dict | None:
@@ -143,6 +160,28 @@ def list_row(item: dict, actionable: bool = True, keep_message: bool = True) -> 
     return item
 
 
+def desk_row(item: dict) -> dict:
+    """T-602: the /monitor?view=desk form of an entry card: DESK_DETAIL_KEYS left out (on the detail read)."""
+    return {k: v for k, v in item.items() if k not in DESK_DETAIL_KEYS}
+
+
+def desk_view(result: dict) -> dict:
+    """T-602: the /monitor body for view=desk. Only the entry-card lists (items, blocked, held) change; watch rows,
+    positions, waiting links, alerts and counts are the default body's, so a field the desk reads elsewhere is kept."""
+    queue = dict(result.get("queue") or {})
+    for lane in ("items", "blocked", "held"):
+        queue[lane] = [desk_row(i) for i in queue.get(lane) or []]
+    return {**result, "queue": queue, "view": "desk",
+            "detail": {"path": "/api/orchestrator/inbox/{event_id}", "omitted": list(DESK_DETAIL_KEYS),
+                       "lanes": ["queue.items", "queue.blocked", "queue.held"]}}
+
+
+def _monitor_idle(result: dict) -> bool:
+    """T-570: True when a /monitor body holds no open or closing position (Tracker read, prices move without a hint)."""
+    active = result.get("active")
+    return isinstance(active, list) and not active
+
+
 class _TTLCache:
     """A small time-bounded memo (technical, per process). Expired entries are dropped when the cache grows."""
 
@@ -233,6 +272,46 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     # a write never joins or reuses a body computed before that write finished.
     monitor_flights: dict[tuple, dict[str, Any]] = {}
     monitor_writes = {"generation": 0, "active": 0}
+    # T-570: the last /monitor body per (mode, segment, view): its ETag, the bus seq and write generation it was built
+    # at, whether it was idle (no position) and when it finished. Only metadata; the body itself is never re-served.
+    monitor_last: dict[tuple, dict[str, Any]] = {}
+    # T-602: the case-file detail read (GET /inbox/{event_id}) per live row, for DETAIL_CACHE_SECONDS, dropped early by
+    # a change hint that names the row or its idea (or any position / unnamed change) and by any write here.
+    detail_cache: dict[str, tuple[float, Any, bytes]] = {}
+    detail_state = {"epoch": 0, "computes": 0}
+    detail_lock = threading.Lock()
+
+    def drop_details(event_ids=None, idea_ids=None) -> None:
+        with detail_lock:
+            detail_state["epoch"] += 1
+            if event_ids is None and idea_ids is None:
+                detail_cache.clear()
+                return
+            for key in [k for k, v in detail_cache.items()
+                        if k in (event_ids or ()) or (idea_ids and v[1] in idea_ids)]:
+                detail_cache.pop(key, None)
+
+    def on_change(body: dict) -> None:
+        """T-586 change hint (writer thread): drop the detail reads it may have changed."""
+        kind, ids = body.get("type"), set(body.get("ids") or ())
+        if kind in ("alert_acked", "decision_recorded"):
+            return                                  # neither enters an inbox row's annotation
+        if body.get("truncated") or not ids or kind in ("position_changed", "quote_freshness_changed"):
+            drop_details()                          # sizing, risk day and exposure read your positions
+        elif kind in ("inbox_changed", "alert_raised"):
+            drop_details(event_ids=ids)
+        elif kind in ("new_idea", "idea_state_changed"):
+            drop_details(idea_ids=ids)
+        else:
+            drop_details()
+
+    bus = getattr(live, "change_bus", None)
+    if bus is not None and hasattr(bus, "add_listener"):
+        bus.add_listener(on_change)
+
+    def bus_seq() -> int | None:
+        current = getattr(live, "change_bus", None)
+        return getattr(current, "seq", None) if current is not None else None
 
     async def track_writes(request: Request):
         if request.method in ("GET", "HEAD", "OPTIONS") or request.url.path.startswith("/api/orchestrator/replay/"):
@@ -241,12 +320,14 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         monitor_writes["active"] += 1
         monitor_writes["generation"] += 1
         monitor_flights.clear()
+        drop_details()
         try:
             yield
         finally:
             monitor_writes["active"] -= 1
             monitor_writes["generation"] += 1
             monitor_flights.clear()
+            drop_details()
 
     router = APIRouter(dependencies=[Depends(track_writes)])
     replay_tasks: dict[str, Any] = {"running": False, "last_error": None}
@@ -519,17 +600,42 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 "label": test_mode.status()["label"] if mode == "replay" else None}
 
     @router.get("/api/orchestrator/inbox/{event_id}")
-    async def inbox_item(event_id: str, mode: str = "live"):
+    async def inbox_item(event_id: str, mode: str = "live", fresh: bool = False):
         """T-566: one inbox row with the full annotation (gate, liquidity, sizing, card facts, the full backtest
-        block), whatever its status. Read-only; the lists carry the light / summary shapes."""
+        block), whatever its status. Read-only; the lists carry the light / summary shapes.
+
+        T-602: this is the desk case file's evidence read (/monitor?view=desk leaves DESK_DETAIL_KEYS out). A live row's
+        body is reused for DETAIL_CACHE_SECONDS and dropped early by a T-586 change hint naming the row or its idea, by
+        any position change and by any write through this router; `fresh=true` always recomputes. The body carries
+        `computed_at`; the response has an ETag, so a repeat with If-None-Match is a 304 with no body."""
         store = store_for(mode)
+        cacheable = mode == "live" and bus_seq() is not None
+        if cacheable and not fresh:
+            with detail_lock:
+                hit = detail_cache.get(event_id)
+            if hit is not None and time.monotonic() - hit[0] < DETAIL_CACHE_SECONDS:
+                return Response(content=hit[2], media_type="application/json")
+        with detail_lock:
+            epoch = detail_state["epoch"]
         item = await asyncio.to_thread(store.inbox.get, event_id)
         if item is None:
             raise HTTPException(404, "Inbox item not found")
         items = [dict(item)]
+        detail_state["computes"] += 1
         await annotate_gate(store, items, mode, full=lambda _item: True, use_cache=False)
-        return {"mode": mode.upper(), "test": mode == "replay", "item": items[0], "view": "full",
-                "label": test_mode.status()["label"] if mode == "replay" else None}
+        result = {"mode": mode.upper(), "test": mode == "replay", "item": items[0], "view": "full",
+                  "computed_at": datetime.now(timezone.utc).isoformat(),
+                  "label": test_mode.status()["label"] if mode == "replay" else None}
+        body = await asyncio.to_thread(lambda: JSONResponse(jsonable_encoder(result)).body)
+        if cacheable:
+            with detail_lock:
+                if detail_state["epoch"] == epoch:   # nothing changed while it was computed
+                    idea_id = (items[0].get("payload") or {}).get("idea_id")
+                    detail_cache[event_id] = (time.monotonic(), idea_id, body)
+                    if len(detail_cache) > 500:
+                        oldest = min(detail_cache, key=lambda k: detail_cache[k][0])
+                        detail_cache.pop(oldest, None)
+        return Response(content=body, media_type="application/json")
 
     guard_cache: dict[str, Any] = {"at": None, "body": None, "reason": None}
 
@@ -1197,35 +1303,62 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     # -- T-229 monitoring focus: one read model and the user's own link bookkeeping (no orders, no approvals) --
 
     @router.get("/api/orchestrator/monitor")
-    async def monitor_view(mode: str = "live", segment: str | None = None):
+    async def monitor_view(request: Request, mode: str = "live", segment: str | None = None,
+                           view: str | None = Query(default=None, pattern="^desk$")):
         """Active trades (open personal positions, enriched when linked to an approved idea), approved ideas waiting
-        for entry, the compact approval queue and the alerts feed, with a version hash for patch-only UIs."""
+        for entry, the compact approval queue and the alerts feed, with a version hash for patch-only UIs.
+
+        T-602: `view=desk` leaves each entry card's evidence (DESK_DETAIL_KEYS) out of the queue rows; the case file
+        reads it from GET /api/orchestrator/inbox/{event_id}. T-570: every 200 carries an ETag; a request whose
+        If-None-Match names it gets 304 with no body, at once and with no SQLite / Tracker work while nothing can have
+        changed (see MONITOR_IDLE_REVALIDATE_SECONDS), else after the usual build when the new body is the same. A
+        request without If-None-Match always gets the body."""
         if mode != "live":
             raise HTTPException(422, "The monitor covers live positions only")
         if segment is not None and segment.upper() not in SEGMENTS:
             raise HTTPException(422, "segment must be STOCK or FNO")
 
-        # T-262: one computation per (mode, segment) at a time. Callers that arrive while it runs, or within
-        # MONITOR_REUSE_SECONDS after it finished (and with no write through this router since), get the same bytes.
         seg = segment.upper() if segment else None
-        key = (mode, seg)
-        flight = monitor_flights.get(key)
-        if flight is not None and flight["generation"] == monitor_writes["generation"]:
-            task = flight["task"]
-            if not task.done():
-                return Response(content=await asyncio.shield(task), media_type="application/json")
-            if flight["done_at"] is not None and time.monotonic() - flight["done_at"] < MONITOR_REUSE_SECONDS:
-                return Response(content=task.result(), media_type="application/json")
-        flight = {"generation": monitor_writes["generation"], "done_at": None, "task": None}
-        flight["task"] = asyncio.ensure_future(monitor_body(seg, flight))
-        flight["task"].add_done_callback(lambda t: t.cancelled() or t.exception())   # never "exception not retrieved"
-        if monitor_writes["active"] == 0:   # a read that overlaps a write is never shared
-            monitor_flights[key] = flight
-        return Response(content=await asyncio.shield(flight["task"]), media_type="application/json")
+        key = (mode, seg, view)
+        inm = request.headers.get("if-none-match")
+        last = monitor_last.get(key)
+        seq = bus_seq()
+        if (inm and last is not None and seq is not None and etag_matches(inm, last["etag"])
+                and last["seq"] == seq and last["generation"] == monitor_writes["generation"]
+                and monitor_writes["active"] == 0 and last["idle"]
+                and time.monotonic() - last["done_at"] < MONITOR_IDLE_REVALIDATE_SECONDS):
+            return Response(status_code=304, headers={"ETag": last["etag"], "Cache-Control": "no-cache",
+                                                      "X-Monitor-Revalidated": "unchanged"})
 
-    async def monitor_body(seg: str | None, flight: dict) -> bytes:
+        # T-262: one computation per (mode, segment, view) at a time. Callers that arrive while it runs, or within
+        # MONITOR_REUSE_SECONDS after it finished (and with no write through this router since), get the same bytes.
+        flight = monitor_flights.get(key)
+        task = None
+        if flight is not None and flight["generation"] == monitor_writes["generation"]:
+            if not flight["task"].done():
+                task = flight["task"]
+            elif flight["done_at"] is not None and time.monotonic() - flight["done_at"] < MONITOR_REUSE_SECONDS:
+                task = flight["task"]
+        if task is None:
+            flight = {"generation": monitor_writes["generation"], "done_at": None, "task": None, "seq": seq}
+            flight["task"] = asyncio.ensure_future(monitor_body(seg, view, flight))
+            flight["task"].add_done_callback(lambda t: t.cancelled() or t.exception())   # never "exception not retrieved"
+            if monitor_writes["active"] == 0:   # a read that overlaps a write is never shared
+                monitor_flights[key] = flight
+            task = flight["task"]
+        body, etag, idle = await asyncio.shield(task)
+        if flight["generation"] == monitor_writes["generation"] and monitor_writes["active"] == 0:
+            monitor_last[key] = {"etag": etag, "seq": flight["seq"], "generation": flight["generation"],
+                                 "idle": idle, "done_at": flight["done_at"] or time.monotonic()}
+        headers = {"ETag": etag, "Cache-Control": "no-cache"}
+        if etag_matches(inm, etag):
+            return Response(status_code=304, headers={**headers, "X-Monitor-Revalidated": "rebuilt"})
+        return Response(content=body, media_type="application/json", headers=headers)
+
+    async def monitor_body(seg: str | None, view: str | None, flight: dict) -> tuple[bytes, str, bool]:
         """The /monitor body rendered exactly as FastAPI renders a returned dict (jsonable_encoder, then
-        JSONResponse), but in a worker thread: a 250 KB body is no longer encoded on the event loop."""
+        JSONResponse), but in a worker thread: a 250 KB body is no longer encoded on the event loop.
+        T-570: also its ETag (hash of the body without the top-level `as_of`, the read instant) and whether it is idle."""
         from orchestrator.ideas import monitor
 
         async def annotate(items: list[dict]) -> None:
@@ -1245,9 +1378,16 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                                  annotate, seg)
         except monitor.MonitoringConfigError as exc:
             raise HTTPException(503, f"Monitoring config invalid: {exc}") from exc
-        body = await asyncio.to_thread(lambda: JSONResponse(jsonable_encoder(result)).body)
+
+        def render() -> tuple[bytes, str, bool]:
+            shaped = desk_view(result) if view == "desk" else result
+            body = JSONResponse(jsonable_encoder(shaped)).body
+            stamp = json.dumps({"as_of": shaped.get("as_of")}, separators=(",", ":"))[1:-1].encode()
+            digest = hashlib.blake2b(body.replace(stamp, b"", 1), digest_size=12).hexdigest()
+            return body, f'"{view or "full"}-{digest}"', _monitor_idle(result)
+        out = await asyncio.to_thread(render)
         flight["done_at"] = time.monotonic()
-        return body
+        return out
 
     def link_or_404(link_id: str) -> dict:
         link = live.link(link_id)

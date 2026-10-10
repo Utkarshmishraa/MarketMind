@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 import market_rates
+import market_schedule
 from orchestrator.ideas.equity import DailyContext, daily_contexts
 from orchestrator.ideas.options import (Contract, bs_price, choose_contract, find_intraday_signal, premium_levels)
 from orchestrator.ideas.params import load_params
@@ -65,11 +66,14 @@ def by_session(bars: Iterable[Bar]) -> dict[date, list[Bar]]:
 
 
 def resample(bars: list[Bar], minutes: int) -> list[Bar]:
-    """Aggregate finer bars into ``minutes`` buckets aligned to the session clock (09:15 + k*minutes)."""
+    """Aggregate finer bars into ``minutes`` buckets aligned to the session clock (open + k*minutes; T-492: the open
+    comes from config/session_schedule.yaml, 09:15 in every era so far)."""
     out: dict[datetime, list[Bar]] = {}
+    opens: dict[date, datetime] = {}
     for bar in bars:
         local = bar.ts.astimezone(IST)
-        open_at = datetime.combine(local.date(), time(9, 15), IST)
+        day = local.date()
+        open_at = opens.get(day) or opens.setdefault(day, market_schedule.fetch_start(day).astimezone(IST))
         k = int((local - open_at).total_seconds() // (minutes * 60))
         out.setdefault(open_at + timedelta(minutes=k * minutes), []).append(bar)
     return [Bar(start, g[0].open, max(b.high for b in g), min(b.low for b in g), g[-1].close, sum(b.volume for b in g))
@@ -197,7 +201,7 @@ def realised_vol(daily_before: list[Bar], model: dict) -> float | None:
 def premium_bars(underlying: list[Bar], contract: Contract, vol: float, rate: float, minutes: int) -> list[Bar]:
     """Black-Scholes premium bars from underlying bars (CE high from the underlying high, PE high from its low).
     Time to expiry is measured at each bar's close; volume is the underlying's (activity proxy)."""
-    expiry = datetime.combine(contract.expiry, SESSION_CLOSE, IST)
+    expiry = market_schedule.option_expiry_at(contract.expiry).astimezone(IST)   # T-492: schedule (15:30, XD-007)
     ce = contract.option_type == "CE"
     out = []
     for b in underlying:
@@ -430,7 +434,7 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
                            ctx.labelling, ctx.lots, extra)
             trades.append(trade)
             busy_until = (datetime.fromisoformat(trade["first_touch_at"]) if trade.get("first_touch_at")
-                          else datetime.combine(window[-1], SESSION_CLOSE, IST))
+                          else market_schedule.fetch_end(window[-1]).astimezone(IST))   # T-492: day's trading end
     return trades
 
 
@@ -548,7 +552,7 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
                            ctx.labelling, ctx.lots, {**base, "months_to_expiry": round((contract.expiry - session).days / 30, 1)})
             trades.append(trade)
             busy_until = (datetime.fromisoformat(trade["first_touch_at"]) if trade.get("first_touch_at")
-                          else datetime.combine(last_day, SESSION_CLOSE, IST))
+                          else market_schedule.fetch_end(last_day).astimezone(IST))     # T-492: day's trading end
     return trades
 
 

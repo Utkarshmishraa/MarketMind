@@ -52,6 +52,10 @@ let t612 = false;
 // T-652: /__fixture/t652?on=1 adds a bearish option idea as the engine posts it: a PE contract with payload side SELL (= BUY PE,
 // T-049: every engine option idea is a long option). SIMULATED.
 let t652 = false;
+// T-589: /__fixture/t589?on=1 makes the after-close inputs old, as they are at 16:30: the NIFTY context 47 min old and flagged
+// stale by the server, every position quote stale (2,800 s). /__fixture/session?closes=<s>&label=<text> sets the session
+// countdown and the server label (the last 30 min, the closing auction). SIMULATED.
+let t589 = false, sessionCloses = null, sessionLabel = null;
 const paperIdea = () => ({idea_id: 'i-paper', status: 'CLOSED', symbol: 'NIFTY', kind: 'OPTION', segment: 'FNO', entry: 100, stop: 80, targets: [130], contract: contract('NIFTY26OCTPAPERCE', 'CE', {display_name: 'NIFTY OCT 25050 CE'}),
   events: [{type: 'NEW_IDEA', at: iso(45)}, {type: 'TARGET_1_HIT', at: iso(5)}], approval: {inbox_status: 'LAPSED', approved: false, link_state: null}});
 const stockIdea = (id, minAgo, side) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'STOCK_IDEA', segment: 'STOCK', title: `SIMULATED ${id}`, event_at: iso(minAgo), message: `SIMULATED stock idea ${id}`,
@@ -125,6 +129,7 @@ function monitor() {
   const active = Array.from({length: 12}, (_, i) => pos(i, 200 - i * 10));
   if (extra) active.push(pos(20, 0));
   active.forEach(r => { r.ltp = 110 + (tick % 5); r.pnl = (r.ltp - r.avg_price) * 65; r.r_multiple_now = Math.round((r.ltp - r.avg_price) / 10 * 100) / 100; /* the Tracker's trade R (SIMULATED) */ r.quote_age_seconds = 2 + (tick % 4); });   // every poll changes figures
+  if (t589) active.forEach(r => { r.quote_stale = true; r.quote_age_seconds = 2800; });   // after the close: every quote is old
   if (t612) active.push(pos(40, 30, {key: 'pLINK', position_id: 'pLINK', name: 'SIMULATED NIFTY OCT 25400 CE (from an idea)', tradingsymbol: 'NIFTY26OCT25400CE', source: 'MIA_IDEA',
     link: {link_id: 'LL', idea_id: 'i-link', basis: 'AUTO_SYMBOL', entered_at: iso(29)}, idea: {idea_id: 'i-link', name: 'SIMULATED NIFTY OCT 25400 CE', entry: 100, stop: 80, targets: [130], contract: contract('NIFTY26OCT25400CE', 'CE')}}));
   if (t603) active.push(   // after the figure churn: the cash leg keeps its own price scale
@@ -180,11 +185,12 @@ const server = http.createServer((req, res) => {
   if (p === '/api/orchestrator/desk/watch') { watchTick += 1; return json(res, deskWatch(watchTick)); }
   if (p === '/__fixture/watchrows') { watchRows = Number(u.searchParams.get('n')) || 0; return json(res, {watchRows}); }
   if (p === '/__fixture/niftyctx') { niftyCtx = u.searchParams.get('mode') || 'ok'; return json(res, {niftyCtx}); }
-  if (p === '/api/orchestrator/nifty-context') return niftyCtx === 'ok' ? json(res, niftyContext()) : json(res, {detail: 'Not Found'}, 404);
-  if (p === '/__fixture/session') { sessionMode = u.searchParams.get('mode') || 'LIVE'; return json(res, {sessionMode}); }
+  if (p === '/__fixture/t589') { t589 = u.searchParams.get('on') === '1'; return json(res, {t589}); }
+  if (p === '/api/orchestrator/nifty-context') return niftyCtx === 'ok' ? json(res, t589 ? {...niftyContext(), as_of: iso(47), age_seconds: 2820, stale: true} : niftyContext()) : json(res, {detail: 'Not Found'}, 404);
+  if (p === '/__fixture/session') { sessionMode = u.searchParams.get('mode') || 'LIVE'; sessionCloses = u.searchParams.get('closes') ? Number(u.searchParams.get('closes')) : null; sessionLabel = u.searchParams.get('label'); return json(res, {sessionMode}); }
   if (p === '/api/orchestrator/session/mode') return json(res, sessionMode === 'CLOSED'
     ? {mode: 'CLOSED', label: 'Closed', session: 'CLOSED', calendar_verified: true, schedule}
-    : {mode: 'LIVE', label: 'In session', session: 'ACTIVE', calendar_verified: true, closes_in_seconds: 3 * 3600, schedule});
+    : {mode: sessionMode, label: sessionLabel || 'In session', session: 'ACTIVE', calendar_verified: true, closes_in_seconds: sessionCloses ?? 3 * 3600, schedule});
   if (p === '/__fixture/cap') { capValue = u.searchParams.get('v') ? Number(u.searchParams.get('v')) : null; return json(res, {capValue}); }
   if (p === '/__fixture/flood') { flood = u.searchParams.get('on') === '1'; return json(res, {flood}); }
   // T-400 payloads (risk_budget.build_budget / daily_budget.compute field names), SIMULATED

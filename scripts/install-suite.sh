@@ -231,6 +231,13 @@ MODELS="qwen3.5:9b"; [ "${VRAM_MB:-0}" -ge 10000 ] && MODELS="qwen3.5:9b qwen3.5
 # Update is forced through the hotfix lane (a pull saturates disk and network; an upgrade restarts the runtime).
 AI_FROZEN=0
 case "$(python3 "$SUITE_DIR/scripts/mm_policy.py" state 2>/dev/null)" in FROZEN:*) AI_FROZEN=1 ;; esac
+# T-518 One Ollama (user decision 9 Oct: the WSL ollama.service serves). A Windows ollama.exe holding 127.0.0.1:11434
+# (mirrored networking) made ollama.service crash-loop on "address already in use" while this step passed, because it
+# only asked the port. The guard is ollama.service's ExecStartPre and tells who serves the port (owner: WSL/FOREIGN/NONE).
+OLLAMA_GUARD=/usr/local/lib/marketmind/ollama-port-guard.sh
+install -D -m 0755 "$SUITE_DIR/scripts/ollama-port-guard.sh" "$OLLAMA_GUARD"
+OLLAMA_FOREIGN=0
+if command -v ollama >/dev/null 2>&1 && [ "$(bash "$OLLAMA_GUARD" owner 2>/dev/null)" = FOREIGN ]; then OLLAMA_FOREIGN=1; fi
 if ! command -v ollama >/dev/null 2>&1 && curl -fsS -m 3 http://127.0.0.1:11434/api/version >/dev/null 2>&1; then
   pass "Reusing the Ollama already running on this machine"
 else
@@ -278,13 +285,35 @@ else
       if [ "$AI_FROZEN" -eq 0 ]; then systemctl is-active --quiet ollama && systemctl restart ollama >>"$LOG" 2>&1
       else warn_ "Ollama resource settings written; they apply when Ollama restarts after the freeze (Update after 15:45)"; fi
     fi
+    # T-518: refuse to start while another Ollama holds the port, and give up after 5 failed starts in 5 minutes
+    # (10 s apart) instead of restarting forever. The stock unit's 3 s RestartSec never reaches the default limit
+    # (5 starts in 10 s), so the old unit looped 3361 times. Applies at the next start: daemon-reload only, no restart.
+    GDROPIN=/etc/systemd/system/ollama.service.d/zz-single-runtime.conf
+    gwant="$(printf '%s\n' '# Written by MarketMind install-suite.sh (T-518): one Ollama; no endless restart loop on a held port.' \
+      '[Unit]' 'StartLimitIntervalSec=300' 'StartLimitBurst=5' \
+      '[Service]' "ExecStartPre=$OLLAMA_GUARD pre-start" 'RestartSec=10')"
+    if [ "$(cat "$GDROPIN" 2>/dev/null)" != "$gwant" ]; then
+      install -d -m 0755 /etc/systemd/system/ollama.service.d
+      printf '%s\n' "$gwant" > "$GDROPIN"
+      systemctl daemon-reload
+    fi
   fi
-  systemctl enable --now ollama >>"$LOG" 2>&1 || true
-  for _ in $(seq 1 30); do curl -fsS -m 2 http://127.0.0.1:11434/api/version >/dev/null 2>&1 && break; sleep 1; done
-  curl -fsS -m 2 http://127.0.0.1:11434/api/version >/dev/null 2>&1 || fail "Ollama API did not start (journalctl -u ollama)"
-  pass "Ollama $(ollama --version 2>/dev/null | awk '{print $NF}')"
+  if [ "$OLLAMA_FOREIGN" -eq 1 ]; then
+    # Never kill the user's Windows app from here: stop our looping unit, say exactly what to do, keep the install going
+    # (local AI is advisory, R-069). Models are not pulled into the foreign runtime either.
+    systemctl stop ollama >>"$LOG" 2>&1 || true
+    systemctl reset-failed ollama >>"$LOG" 2>&1 || true
+    warn_ "A second Ollama (probably the Windows Ollama app) holds 127.0.0.1:11434, so the WSL ollama.service cannot serve. MarketMind runs exactly one Ollama, inside WSL (T-518): quit Ollama from the Windows tray, remove it from Windows Startup, then run Update MarketMind again."
+  else
+    systemctl enable --now ollama >>"$LOG" 2>&1 || true
+    for _ in $(seq 1 30); do curl -fsS -m 2 http://127.0.0.1:11434/api/version >/dev/null 2>&1 && break; sleep 1; done
+    curl -fsS -m 2 http://127.0.0.1:11434/api/version >/dev/null 2>&1 || fail "Ollama API did not start (journalctl -u ollama)"
+    pass "Ollama $(ollama --version 2>/dev/null | awk '{print $NF}')"
+  fi
 fi
-if [ "$SKIP_MODELS" -eq 0 ] && [ "$AI_FROZEN" -eq 1 ]; then
+if [ "$SKIP_MODELS" -eq 0 ] && [ "$OLLAMA_FOREIGN" -eq 1 ]; then
+  warn_ "Model check/pull skipped: the WSL Ollama is not the one serving 127.0.0.1:11434 (T-518)"
+elif [ "$SKIP_MODELS" -eq 0 ] && [ "$AI_FROZEN" -eq 1 ]; then
   warn_ "Model check/pull skipped: trading-day freeze 08:15-15:45 (the next Update after 15:45 pulls missing models)"
 elif [ "$SKIP_MODELS" -eq 0 ]; then
   have="$(curl -fsS -m 5 http://127.0.0.1:11434/api/tags | jq -r '.models[].name' 2>/dev/null)"

@@ -277,7 +277,11 @@
     } else if (mode === 'CLOSED' || mode === 'HOLIDAY') { id = 'closed'; label = mode === 'HOLIDAY' ? 'CLOSED · exchange holiday' : 'CLOSED'; }
     // Index spot is frozen once the index segment's continuous session ends before F&O (closing auction), per the schedule.
     const indexFrozen = num(indexEndAt) && num(foEndAt) && indexEndAt < foEndAt && now >= indexEndAt && (mode === 'LIVE' || mode === 'CLOSING');
-    return {id, label, quiet, closesIn, foClose: foEnd, foCloseAt: foEndAt, indexClose: indexEnd, indexFrozen: Boolean(indexFrozen), verified: s.calendar_verified !== false && s.schedule?.verified !== false,
+    // T-589: the strip shows a short phase (the full label is its title), so the strip stays one row at 1600 px and wider
+    // in every phase (the server label of the closing auction alone is ~60 characters; "frozen" is on the index quotes)
+    const short = id === 'opening' ? `QUIET TO ${hhmm(policy.quiet_until)}`
+      : id === 'last' ? (num(closesIn) ? `LAST ${Math.ceil(closesIn / 60)} MIN` : 'CLOSING') : label;
+    return {id, label, short, quiet, closesIn, foClose: foEnd, foCloseAt: foEndAt, indexClose: indexEnd, indexFrozen: Boolean(indexFrozen), verified: s.calendar_verified !== false && s.schedule?.verified !== false,
       newAlertsAllowed: s.schedule?.new_alerts_allowed !== false};
   }
   // EXPIRES TODAY with a countdown to the F&O close of the schedule (no broker auto-exit time is shown).
@@ -896,10 +900,19 @@
   }
 
   // ── strip facts (trader review 3 and 7) ─────────────────────────────────────────────────────────────────────────────
-  function stripFacts(src, now) {
+  // T-589: after the close an old age is the last value of the session, not a fault: the Kite and Insight pills read
+  // 'closed' in the neutral tone (as positionRow does for an old quote); an error stays red at any time.
+  const marketClosed = phase => Boolean(phase && phase.id === 'closed');
+  function insightPill(statusText, tone, phase) {
+    const t = String(statusText || '').trim();
+    if (marketClosed(phase) && tone === 'warn') return {text: 'Insight closed', tone: '', title: `Market closed: the last Insight check said ${t || 'unknown'}; checks run with each decision in market hours.`};
+    return {text: `Insight ${t || (tone === 'ok' ? 'OK' : 'unknown')}`, tone, title: null};
+  }
+  function stripFacts(src, now, phase) {
     const m = src.monitor || {};
     const b = src.budget || {};
     const day = m.closed_today?.day || {};
+    const closed = marketClosed(phase);
     const open = (m.active || []).filter(r => !r.closing);
     // T-400 review M1: open risk and the daily budget come from GET /risk-day (average entry to the current stop, charges
     // included); never recomputed here from the LTP. A missing stop makes it UNAVAILABLE with the position named.
@@ -908,7 +921,8 @@
     const oneR = num(b.one_r) ? b.one_r : null;
     return {realised: num(day.realised) ? day.realised : null, unrealised: num(day.unrealised) ? day.unrealised : null,
       basis: day.basis || m.closed_today?.basis || null, riskDay: rd, oneR,
-      kiteAge: ages.length ? Math.max(...ages) : null, anyStale: open.some(r => r.quote_stale), staleLimit: m.config?.quote_stale_seconds ?? null,
+      kiteAge: ages.length ? Math.max(...ages) : null, staleLimit: m.config?.quote_stale_seconds ?? null, marketClosed: closed,
+      anyStale: !closed && open.some(r => r.quote_stale && r.quote_state !== 'MARKET_CLOSED'),
       entriesToday: num(day.entries_today) ? day.entries_today : null, openCount: open.length,
       discipline: dayStripFacts(m.closed_today?.day || null)};
   }
@@ -1823,8 +1837,12 @@
     const none = p.available === false;
     const elapsed = now !== null && num(opts.receivedAt) ? Math.max(0, (now - opts.receivedAt) / 1000) : 0;
     const ageS = num(p.age_seconds) ? p.age_seconds + elapsed : null;
-    const stale = none || p.stale === true || ageS === null;
-    const age = {seconds: ageS, text: ageText(ageS), stale, asOf: p.as_of || null};
+    // T-589: after the close the last context of the session is not a fault: 'closed · last 15:29' in the neutral tone
+    // (Kite shows a session label, not STALE, once the market is closed). With no context at all it stays a warning.
+    const closedNow = marketClosed(opts.phase) && !none && Boolean(p.as_of);
+    const stale = !closedNow && (none || p.stale === true || ageS === null);
+    const lastAt = closedNow ? `${now !== null && istDay(p.as_of) !== istDay(new Date(now).toISOString()) ? `${new Date(p.as_of).toLocaleDateString('en-IN', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short'})} ` : ''}${hhmm(p.as_of)}` : null;
+    const age = {seconds: ageS, text: closedNow ? `closed · last ${lastAt}` : ageText(ageS), stale, closed: closedNow, asOf: p.as_of || null};
     const s = p.summary || {};
     const bias = BIAS_WORDS[s.bias] ? s.bias : null;
     const direction = none ? 'no context recorded yet' : (s.text || (bias ? BIAS_WORDS[bias] : 'direction unknown'));
@@ -1864,7 +1882,7 @@
       ['OI resistance wall', strikeOf(ins.oi_resistance) !== null ? price(strikeOf(ins.oi_resistance)) : '—'],
       ['PCR', ins.pcr && num(ins.pcr.value) ? `${ins.pcr.value}${ins.pcr.band ? ` (${words(ins.pcr.band).toLowerCase()})` : ''}` : (num(ins.pcr) ? String(ins.pcr) : '—')],
       ['Max pain', strikeOf(ins.max_pain) !== null ? price(strikeOf(ins.max_pain)) : '—'],
-      ['As of', `${ins.as_of ? hhmm(ins.as_of) : '—'}${ins.stale ? ' · STALE' : ''}${ins.expiry ? ` · expiry ${ins.expiry}` : ''}`, ins.stale ? 'warn' : '']]
+      ['As of', `${ins.as_of ? hhmm(ins.as_of) : '—'}${ins.stale ? (closedNow ? ' · market closed' : ' · STALE') : ''}${ins.expiry ? ` · expiry ${ins.expiry}` : ''}`, ins.stale && !closedNow ? 'warn' : '']]
       : [['Option-chain levels', `UNAVAILABLE (${words(ins.reason || 'not supplied')})`, 'mute']], notes: [insLabel]});
     // 4. integrity checks (single live source: Kite); report-only checks are marked and never block
     const checks = Array.isArray(integ.checks) ? integ.checks : [];
@@ -1883,15 +1901,16 @@
     // 6. findings of the last cycle (information only) and the data age
     const notes = Array.isArray(p.notes) ? p.notes.filter(Boolean).map(words) : [];
     sections.push({id: 'age', title: 'Data age', tone: stale ? 'warn' : '', rows: [
-      ['Context as of', p.as_of ? `${hhmm(p.as_of)} IST · ${age.text} old${stale ? ' · STALE' : ''}` : 'no context recorded yet', stale ? 'warn' : ''],
+      ['Context as of', !p.as_of ? 'no context recorded yet' : closedNow ? `${lastAt} IST · market closed: the last context of the session (${ageText(ageS)} ago)`
+        : `${hhmm(p.as_of)} IST · ${age.text} old${stale ? ' · STALE' : ''}`, stale ? 'warn' : ''],
       ...(notes.length ? [['Findings (information only)', notes.join(' · '), 'mute']] : [])]});
-    return {state: none ? 'none' : stale ? 'stale' : 'ok', tone: stale ? 'warn' : '', line, age, why, notice, sections, counts,
+    return {state: none ? 'none' : stale ? 'stale' : closedNow ? 'closed' : 'ok', tone: stale ? 'warn' : '', line, age, why, notice, sections, counts,
       detail: none ? 'No NIFTY context recorded yet.' : ''};
   }
 
   const api = Object.freeze({SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, liquidityFacts,
     DESK_TABS, OTHER_TAB, ALL_TAB, TAB_IDS, DEFAULT_TAB, tabDef, tabOf, tabOfCard, unitOf, instrumentOf, cardInstrument, tabBadges, parseTabPrefs,
-    levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
+    levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,
     carryFacts, tradingDaysBetween, nextTradingDay, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
     niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, ageText});

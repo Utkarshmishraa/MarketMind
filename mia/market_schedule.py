@@ -454,6 +454,27 @@ def resolve_time(value: Any, day: date, schedule: Schedule | None = None) -> tim
     return (datetime.combine(day, base) + timedelta(minutes=delta)).time()
 
 
+def session_open_at(day: date, segment: str = "CM_CAS", schedule: Schedule | None = None) -> datetime | None:
+    """T-492: IST datetime of the continuous-session open of ``segment`` on ``day`` (09:15 in every era so far).
+    None when no era covers the day (callers that compute with it fail closed)."""
+    sched = schedule or load()
+    return sched.at(day, sched.open_time(day, segment))
+
+
+def fetch_start(day: date, segment: str = "CM_CAS", schedule: Schedule | None = None) -> datetime:
+    """T-492: lower bound for a history fetch of ``day``: the segment's open, or 00:00 IST when no era covers the day
+    (a wider fetch bound never invents an open; nothing trades before the real open)."""
+    return session_open_at(day, segment, schedule) or datetime.combine(day, time(0, 0), IST)
+
+
+def fetch_end(day: date, schedule: Schedule | None = None) -> datetime:
+    """T-492: upper bound for a history fetch of ``day``: the end of the day's trading window over all segments
+    (CAS era 15:40 = F&O close; pre-CAS 15:30), or 23:59 IST when no era covers the day."""
+    sched = schedule or load()
+    window = sched.trading_window(day)
+    return datetime.combine(day, window[1] if window else time(23, 59), IST)
+
+
 def option_expiry_at(expiry: date, schedule: Schedule | None = None) -> datetime:
     """Pricing instant of an option expiring on ``expiry`` (variance clock end; settlement value fixed by the close)."""
     t = (schedule or load()).index_option_expiry_instant(expiry)
