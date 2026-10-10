@@ -588,7 +588,10 @@ class Coordinator:
         commands = [["git", "diff", "--check", task["base"], sha],
                     self.wsl(task["worktree"], "dev-gate.sh", sha, task["base"]), self.targeted(task, sha)] if level == "fast" else [
             self.wsl(task["worktree"], "precheck.sh", area) for area in task["areas"]]
-        with file_lock(self.state / "heavy.lock", wait=True):
+        # Serialize lightweight work separately so a background full gate cannot
+        # stall ordinary fast checks or ops-only tests. Builds stay serialized.
+        lock = "light.lock" if level == "fast" or set(task["areas"]) == {"ops"} else "heavy.lock"
+        with file_lock(self.state / lock, wait=True):
             result = self.validation(key, task["worktree"], sha, level, commands)
         clean(task["worktree"])
         if git(task["worktree"], "rev-parse", "HEAD") != sha:

@@ -458,3 +458,21 @@ def test_revision_refuses_active_validation_or_published_pr(c):
         db.execute("UPDATE releases SET data=? WHERE id=?", (json.dumps(release), "weekend"))
     with pytest.raises(m.Refused, match="unpublished"):
         c.revise("weekend", "reason")
+
+
+@pytest.mark.parametrize("level", ["fast", "service"])
+def test_fast_validation_does_not_wait_for_full_regression(c, monkeypatch, level):
+    add(c)
+    task = start(c)
+    commit(task)
+    command = [sys.executable, "-c", "print('fixture PASS')"]
+    monkeypatch.setattr(c, "wsl", lambda *a: command)
+    monkeypatch.setattr(c, "targeted", lambda *a: command)
+    with concurrent.futures.ThreadPoolExecutor(1) as pool:
+        with m.file_lock(c.state / "heavy.lock"):
+            future = pool.submit(c.validate, "T-1", task["lease"], level)
+            try:
+                result = future.result(timeout=2)
+            except concurrent.futures.TimeoutError:
+                pytest.fail("fast checks were unnecessarily blocked by full regression")
+            assert result["status"] == "PASS"
