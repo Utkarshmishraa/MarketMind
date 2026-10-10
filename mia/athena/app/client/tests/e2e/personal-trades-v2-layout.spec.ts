@@ -252,6 +252,24 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
   });
 }
 
+test('T-532 at 1280: selected trade details and ladder fit side by side', async ({page}) => {
+  await page.setViewportSize({width: 1280, height: 720});
+  await mockBackends(page);
+  await page.goto('/personal-trades?pt=v2');
+  const row = page.getByTestId('trade-row').first();
+  await expect(row).toBeVisible({timeout: 30_000});
+  const levels = row.getByTestId('row-levels');
+  for (const label of ['Avg', 'Stop', 'T1', 'R']) await expect(levels).toContainText(label);
+  const cards = await page.getByLabel('Key figures').boundingBox();
+  const ladder = await page.getByTestId('price-ladder').boundingBox();
+  expect(cards && ladder && ladder.x >= cards.x + cards.width - 1, 'the ladder starts beside the key figures at 1280 px').toBeTruthy();
+  expect(cards && ladder && ladder.y < cards.y + cards.height, 'the ladder shares the key figures row').toBeTruthy();
+  expect(ladder && ladder.x + ladder.width <= 1280, 'the ladder remains inside the viewport').toBeTruthy();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'there is no horizontal page scroll').toBe(true);
+  const spot = row.getByTestId('row-underlying-spot');
+  await expect(spot).toContainText('Spot ₹22,550.25');
+});
+
 // T-541: closed trades fold under one header (collapsed while a trade is open); click, Enter and Space toggle it, a closed
 // trade still opens its file, and the choice survives a reload (localStorage).
 test('personal trades v2: the closed group toggles and remembers its state', async ({page}) => {
