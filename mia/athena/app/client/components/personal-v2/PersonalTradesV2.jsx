@@ -55,8 +55,9 @@ function LiveNumber({value, tone: dayTone, className}) {
 }
 
 function LoadingStrip() {
-  return <header className={`${styles.strip} ${styles.loadingStrip}`} aria-label="Today" aria-busy="true" data-testid="personal-kpi-skeleton">
-    <div className={styles.kpiRow}>{Array.from({length: 6}, (_, i) => <div className={styles.k} key={i}><span className={styles.skeletonLabel} /><b className={styles.skeletonValue} /><small className={styles.skeletonBasis} /></div>)}</div>
+  return <header className={`${styles.strip} ${styles.band} ${styles.loadingStrip}`} aria-label="Today" aria-busy="true" data-testid="personal-kpi-skeleton">
+    <span className={`${styles.bandToggle} ${styles.skeletonToggle}`} aria-hidden="true" />
+    <div className={styles.kpiRow}>{Array.from({length: 7}, (_, i) => <div className={styles.k} key={i}><span className={styles.skeletonLabel} /><b className={styles.skeletonValue} /><small className={styles.skeletonBasis} /></div>)}</div>
   </header>;
 }
 

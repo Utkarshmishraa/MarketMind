@@ -52,11 +52,15 @@ for (const pageSpec of PAGES) {
       await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
       await page.addInitScript(() => {
         (window as any).__t663Cls = 0;
+        (window as any).__t663Shifts = [];
         try {
           new PerformanceObserver(list => {
             for (const entry of list.getEntries() as any[]) {
               if (!entry.hadRecentInput) {
                 (window as any).__t663Cls += entry.value;
+                (window as any).__t663Shifts.push({value: entry.value, sources: entry.sources?.map((source: any) => ({
+                  node: source.node?.outerHTML?.slice(0, 350), previous: source.previousRect, current: source.currentRect,
+                }))});
               }
             }
           }).observe({type: 'layout-shift', buffered: true});
@@ -71,10 +75,11 @@ for (const pageSpec of PAGES) {
       await page.waitForTimeout(800);
       const result = await page.evaluate(() => ({
         cls: (window as any).__t663Cls as number,
+        shifts: (window as any).__t663Shifts,
         documentWidth: document.documentElement.scrollWidth,
         viewportWidth: innerWidth,
       }));
-      expect(result.cls, `${pageSpec.name} CLS during mocked loading/data settling`).toBeLessThan(0.1);
+      expect(result.cls, `${pageSpec.name} CLS during mocked loading/data settling: ${JSON.stringify(result.shifts)}`).toBeLessThan(0.1);
       if (width === 390) {
         expect(result.documentWidth, `${pageSpec.name} phone width`).toBeLessThanOrEqual(result.viewportWidth + 1);
       }

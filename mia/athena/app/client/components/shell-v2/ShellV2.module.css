@@ -96,8 +96,10 @@
   .bar { display: flex; flex-wrap: nowrap; align-items: center; }
   .row { flex: 1 1 0; min-width: 0; gap: 6px; padding: 4px 6px 4px 12px; }
   .strip { flex: none; border-top: 0; padding: 4px 12px 4px 4px; }
-  /* Status values hydrate after the page. Keep the shell/nav boundary fixed so a longer resolved label cannot move nav items. */
-  .bar > .strip { width: min(68vw, 987px); flex: 0 0 min(68vw, 987px); min-width: 0; }
+  /* Status owns its readable content width; navigation moves excess links to More.
+     A viewport-wide reservation squeezed labels while leaving invisible slots empty. */
+  .bar > .strip { min-width: 0; }
+  .pillReserve, .whyReserve { display: none; }
   .stripLine { min-width: 0; }
   .stripLine { flex-wrap: nowrap; gap: 4px; }
   .lineBreak, .strip .grow { display: none; }
@@ -106,7 +108,7 @@
   .controls .btn, .seg button { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; padding: 3px 7px; }
   .refreshText, .ctlText, .whyWord { display: none; }
   .ctlIcon, .pillIcon { display: block; }
-  .pill { flex: 0 1 auto; min-width: 24px; padding: 2px 8px; overflow: hidden; text-overflow: ellipsis; }
+  .pill { flex: none; min-width: 24px; padding: 2px 8px; }
   .pillReserve[data-chip='data'] { width: 106px; }
   .pillReserve[data-chip='read-only'] { width: 96px; }
   .pillShort { display: inline; }

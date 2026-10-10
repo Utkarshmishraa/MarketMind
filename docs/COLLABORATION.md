@@ -155,8 +155,12 @@ green. Only the owner approves the frozen SHA. Any ref movement invalidates revi
 Before a PR exists, `revise CYCLE --reason "..."` can reopen an idle candidate
 for validated corrections, preserving the superseded SHA and reason in the audit
 store. It refuses an active heavy validation, published PR or owner rejection.
-Once published, coordinate revisions explicitly with the owner; never silently
-rewrite a reviewed candidate. Windows validation settings are passed through
+After publication, `revise CYCLE --reason "..." --approval "owner authorization reference"`
+can reopen the same unchanged open draft PR. It verifies the remote head, branch,
+base and draft state, preserves the previous frozen SHA and authorization, and
+requires fresh validation and owner review of the replacement. Closed, merged,
+review-ready or externally changed PRs remain blocked. Never silently rewrite a
+reviewed candidate. Windows validation settings are passed through
 Linux `env`, since arbitrary Windows environment variables do not reach WSL.
 After the owner merges, `rollover OLD NEXT` verifies the merged PR's exact frozen
 head and fetched main ancestry, then creates the next isolated release cycle.
@@ -194,9 +198,13 @@ The initial 25 disposable-repository recovery tests took 2.47 seconds in WSL.
 The expanded 35 cases passed in 3.22 seconds; the affected operations suite had
 524 passed and 8 platform skips in 103.38 seconds. Native Windows smoke passed six
 checks, including the locked-byte contention defect found only on Windows.
-Full release timing remains unmeasured until a frozen candidate is run; there is
-no honest before/after speedup claim yet. Missing runtime dependencies or failing
-existing release tests remain blockers, not waived gates.
+The corrected frozen candidate bba332ff completed strict full regression in
+798.969 seconds including wrapper overhead (gate: 13m 16s), with two parallel
+slots. It failed client browser/visual checks; both builds, all 1,311 client unit
+tests and backend suites passed. An initial differently configured run took
+467.75 seconds and was rejected for advisory/skip results and UI failures. These
+are not comparable before/after measurements. Existing failures remain blockers,
+not waived gates; no historical full-gate speedup is claimed.
 
 The real initial task's exact-SHA fast checks took 5.5 seconds and its ops
 precheck took 26.5 seconds (524 passed, 9 platform skips). Follow-up coverage has

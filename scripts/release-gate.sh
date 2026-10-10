@@ -191,7 +191,9 @@ pysuite orch "orchestrator+replay" "$WORK/mia" orchestrator/tests 1 "$MIA_PY" -q
 [ "$WEB_ON" = 1 ] && job cliente2e 2 "$web_deps" "client e2e + visual regression" client_e2e
 pysuite athena "athena" "$WORK/mia/athena/app/ai" tests 1 "$MIA_PY" -q -p no:cacheprovider -k "not native_windows"
 i=0
-for d in trade_tracker/tests market_observability/tests signal_engine/tests tests; do
+# mia/tests contains JavaScript; its node/browser jobs below own that coverage.
+# Registering it with pytest produced exit 5 (no tests), never Python coverage.
+for d in trade_tracker/tests market_observability/tests signal_engine/tests; do
   i=$((i+1)); [ -d "$WORK/mia/$d" ] && pysuite "mia$i" "mia-$d" "$WORK/mia" "$d" 1 "$MIA_PY" -q -p no:cacheprovider
 done
 [ -d "$WORK/mia/insight_data/tests" ] && pysuite insight "insight_data" "$WORK/mia" insight_data/tests 1 "$MIA_PY" -q -p no:cacheprovider
