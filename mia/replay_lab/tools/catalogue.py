@@ -21,6 +21,47 @@ from orchestrator.config import load_settings
 from orchestrator.ideas.options import Contract
 
 CATALOGUE_DIR = Path(__file__).resolve().parents[1] / "data" / "catalogue"
+SNAPSHOT_DIR = CATALOGUE_DIR / "snapshots"
+
+
+def _snapshot_path(fetched_at: datetime, name: str = "nfo_options") -> Path:
+    stamp = fetched_at.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+    return SNAPSHOT_DIR / f"{name}_{stamp}.json"
+
+
+def _archive_snapshot(payload: dict, name: str = "nfo_options") -> Path:
+    """Persist one immutable market catalogue so replay selects only data known at its cutoff."""
+    fetched_at = datetime.fromisoformat(str(payload["fetched_at"]).replace("Z", "+00:00"))
+    if fetched_at.tzinfo is None:
+        raise ValueError("NFO catalogue fetched_at must include a timezone")
+    SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
+    path = _snapshot_path(fetched_at, name)
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    if path.exists():
+        if path.read_text(encoding="utf-8") != encoded:
+            raise FileExistsError(f"Refusing to replace immutable NFO snapshot {path.name}")
+        return path
+    path.write_text(encoded, encoding="utf-8", newline="\n")
+    return path
+
+
+def _snapshot_as_of(as_of: datetime, catalogue_dir: Path | None = None, name: str = "nfo_options") -> dict | None:
+    """Return the newest catalogue fetched by an aware decision timestamp; never fall forward to today's dump."""
+    if as_of.tzinfo is None:
+        raise ValueError("NFO catalogue replay cutoff must include a timezone")
+    catalogue_dir = catalogue_dir or CATALOGUE_DIR
+    snapshot_dir = catalogue_dir / "snapshots"
+    candidates = [*snapshot_dir.glob(f"{name}_*.json"), catalogue_dir / f"{name}.json"]
+    eligible = []
+    for path in candidates:
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            fetched_at = datetime.fromisoformat(str(payload["fetched_at"]).replace("Z", "+00:00"))
+            if fetched_at.tzinfo is not None and fetched_at <= as_of:
+                eligible.append((fetched_at, path.name, payload))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return max(eligible, default=(None, None, None), key=lambda item: (item[0], item[1]))[2]
 
 
 async def download() -> Path:
@@ -37,8 +78,10 @@ async def download() -> Path:
              "lot_size": int(r["lot_size"])}
             for r in csv.DictReader(io.StringIO(response.text)) if r["segment"] == "NFO-OPT"]
     CATALOGUE_DIR.mkdir(parents=True, exist_ok=True)
+    payload = {"fetched_at": datetime.now(timezone.utc).isoformat(), "rows": rows}
+    _archive_snapshot(payload)
     path = CATALOGUE_DIR / "nfo_options.json"
-    path.write_text(json.dumps({"fetched_at": datetime.now(timezone.utc).isoformat(), "rows": rows}), encoding="utf-8")
+    path.write_text(json.dumps(payload), encoding="utf-8", newline="\n")
     print(f"Saved {len(rows)} option contracts across {len({r['name'] for r in rows})} underlyings to {path}")
     return path
 
@@ -80,9 +123,10 @@ def _save_members(client: httpx.Client, name: str, url: str) -> Path:
     if not rows:
         raise SystemExit(f"{url} returned no members; keeping the existing file")
     path = CATALOGUE_DIR / f"{name}.json"
+    payload = {"source": url, "fetched_at": datetime.now(timezone.utc).isoformat(), "rows": rows}
+    _archive_snapshot(payload, name)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"source": url, "fetched_at": datetime.now(timezone.utc).isoformat(),
-                               "rows": rows}), encoding="utf-8")
+    tmp.write_text(json.dumps(payload), encoding="utf-8", newline="\n")
     tmp.replace(path)
     print(f"Saved {len(rows)} members to {path}")
     return path
@@ -105,12 +149,33 @@ def download_cap_bucket_members() -> list[Path]:
     return written
 
 
-def load_contracts(underlying: str) -> list[Contract]:
-    return _by_underlying().get(underlying, [])
+def load_contracts(underlying: str, *, as_of: datetime | None = None) -> list[Contract]:
+    if as_of is None:
+        return _by_underlying().get(underlying, [])
+    payload = _snapshot_as_of(as_of)
+    if payload is None:
+        return []
+    return _contracts_for_underlying(payload, underlying)
 
 
-def option_underlyings() -> set[str]:
-    return set(_by_underlying())
+def _contracts_for_underlying(payload: dict, underlying: str) -> list[Contract]:
+    grouped: dict[str, list[Contract]] = {}
+    for row in payload.get("rows") or []:
+        try:
+            contract = Contract(row["tradingsymbol"], int(row["instrument_token"]), row["name"],
+                                date.fromisoformat(row["expiry"]), float(row["strike"]),
+                                row["option_type"], int(row["lot_size"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        grouped.setdefault(contract.underlying, []).append(contract)
+    return grouped.get(underlying, [])
+
+
+def option_underlyings(*, as_of: datetime | None = None) -> set[str]:
+    if as_of is None:
+        return set(_by_underlying())
+    payload = _snapshot_as_of(as_of)
+    return {str(row["name"]) for row in payload.get("rows") or [] if row.get("name")} if payload else set()
 
 
 if __name__ == "__main__":

@@ -88,12 +88,16 @@ def run(sessions: list[date], symbols: list[str], params: dict, options: OptionM
         if not daily or not minutes:
             continue
         contexts = daily_contexts(symbol, daily)
-        contracts = load_contracts("NIFTY" if symbol == "NIFTY 50" else symbol)
         for session in sessions:
             prev = [c for c in contexts if c.session < session]
             bars = [b for b in minutes if b.session == session]
             if not prev or not bars:
                 continue
+            cutoff = datetime.combine(session, time(9, 15), IST)
+            contracts = load_contracts("NIFTY" if symbol == "NIFTY 50" else symbol, as_of=cutoff)
+            if not contracts:
+                raise ValueError(f"No NFO catalogue snapshot for {symbol} was available by {cutoff.isoformat()}; "
+                                 "refusing a replay that would use a later catalogue")
             if symbol == "NIFTY 50":
                 opening = [b for b in bars if b.ts.astimezone(IST).time() < time(9, 30)]
                 levels.append({"session": session.isoformat(), **index_levels("NIFTY", prev[-1], opening, params, contracts, session)})

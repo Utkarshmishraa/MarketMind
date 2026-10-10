@@ -51,6 +51,7 @@ INTRADAY = {"CE": "INTRADAY_BREAKOUT", "PE": "INTRADAY_BREAKDOWN"}
 EQUITY_FAMILIES = ("BREAKOUT", "PULLBACK")
 EQUITY = "EQUITY"
 SESSION_CLOSE = time(15, 30)
+SESSION_OPEN = time(9, 15)
 DIRECTION = {"CE": 1, "BUY": 1, "PE": -1, "SELL": -1}
 
 
@@ -330,12 +331,8 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
         extra_bars = [b for b in resample(cache.bars("minute", symbol), 5) if b.session not in have]
         raw = sorted(raw + extra_bars, key=lambda b: b.ts)
     daily = cache.daily(symbol)
-    catalogue = cache.contracts().get(underlying, [])
-    if not raw or len(daily) < 30 or not catalogue:
+    if not raw or len(daily) < 30:
         return []
-    lot = catalogue[0].lot_size
-    ref_spot = daily[-1].close
-    base_step = strike_step(catalogue, ref_spot) or ref_spot * float(model.get("fallback_strike_step_pct", 1.0)) / 100
     contexts = daily_contexts(symbol, daily)
     ctx_by_session = {c.session: c for c in contexts}
     sessions_bars = by_session(raw)
@@ -349,6 +346,14 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
             continue
         prev = ctx_by_session[prior[-1]]
         daily_before = [b for b in daily if b.session < session]
+        cutoff = datetime.combine(session, SESSION_OPEN, IST)
+        catalogue = cache.contracts(as_of=cutoff).get(underlying, [])
+        if not catalogue:
+            raise ValueError(f"No NFO catalogue snapshot for {underlying} was available by {cutoff.isoformat()}; "
+                             "refusing a backtest that would use a later catalogue")
+        lot = catalogue[0].lot_size
+        ref_spot = daily_before[-1].close
+        base_step = strike_step(catalogue, ref_spot) or ref_spot * float(model.get("fallback_strike_step_pct", 1.0)) / 100
         vol = realised_vol(daily_before, model)
         if vol is None or prev.atr is None or prev.atr <= 0:   # T-369: ATR None = fewer than 14 sessions
             continue
@@ -436,8 +441,7 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
     symbol = nse_symbol(underlying, ctx.config)
     minutes_bars = cache.bars("minute", symbol)
     daily = cache.daily(symbol)
-    contracts = cache.contracts().get(underlying, [])
-    if not minutes_bars or not daily or not contracts:
+    if not minutes_bars or not daily:
         return []
     contexts = daily_contexts(symbol, daily)
     daily_sessions = [c.session for c in contexts]
@@ -451,11 +455,19 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
             loaded[contract.tradingsymbol] = cache.option_minutes(contract.tradingsymbol)
         return loaded[contract.tradingsymbol]
 
+    contracts_by_session: dict[date, list[Contract]] = {}
     first_option = None
-    for c in contracts:  # skip sessions before any cached premium of this underlying exists (cheap pre-check)
-        bars = option_bars(c) if c.tradingsymbol in loaded or _has_file(cache, c.tradingsymbol) else []
-        if bars:
-            first_option = min(first_option or bars[0].session, bars[0].session)
+    for session in sessions:
+        cutoff = datetime.combine(session, SESSION_OPEN, IST)
+        catalogue = cache.contracts(as_of=cutoff).get(underlying, [])
+        if not catalogue:
+            raise ValueError(f"No NFO catalogue snapshot for {underlying} was available by {cutoff.isoformat()}; "
+                             "refusing a backtest that would use a later catalogue")
+        contracts_by_session[session] = catalogue
+        for contract in catalogue:  # only contracts listed at that session's open can enter the replay
+            bars = option_bars(contract) if contract.tradingsymbol in loaded or _has_file(cache, contract.tradingsymbol) else []
+            if bars:
+                first_option = min(first_option or bars[0].session, bars[0].session)
     if first_option is None:
         return []
     trades: list[dict] = []
@@ -463,6 +475,7 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
     for session in sessions:
         if session < first_option:
             continue
+        contracts = contracts_by_session[session]
         prior = [s for s in daily_sessions if s < session]
         if not prior:
             continue
@@ -613,7 +626,7 @@ def equity_universe(ctx: "Context", symbols: list[str] | None = None) -> list[st
     if symbols:
         return list(symbols)
     if ctx.equity.get("universe", "total_market") == "total_market":
-        names = total_market_symbols(ctx.cache.root, ctx.config)
+        names = total_market_symbols(ctx.cache.root, ctx.config, all_snapshots=True)
         if names:
             return names
     return [u for u in ctx.cache.underlyings() if nse_symbol(u, ctx.config) == u]  # stocks only
@@ -637,10 +650,22 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
     bars = resample(raw, minutes)
     grouped = by_session(bars)
     sessions = sorted(grouped)
+    eligible_sessions = None
+    if eq.get("universe", "total_market") == "total_market":
+        eligible_sessions = set()
+        for session in sessions:
+            cutoff = datetime.combine(session, SESSION_OPEN, IST)
+            members = total_market_symbols(cache.root, ctx.config, as_of=cutoff)
+            if not members:
+                raise ValueError(f"No NIFTY Total Market catalogue snapshot was available by {cutoff.isoformat()}; "
+                                 "refusing a backtest that would use a later universe")
+            if symbol in members:
+                eligible_sessions.add(session)
     horizon = int(eq.get("horizon_sessions") or ctx.horizon)
     notional = float(eq["notional_rupees"])
     trades: list[dict] = []
-    for idea in simulate_equity(symbol, daily, bars, minutes, sessions, ctx.params):
+    for idea in simulate_equity(symbol, daily, bars, minutes, sessions, ctx.params,
+                                eligible_sessions=eligible_sessions):
         if idea.family not in ctx.families:
             _record_rejection(rejected_candidates, EQUITY, f"{minutes}minute", symbol, idea,
                               "FAMILY_NOT_SELECTED", "idea family is excluded by backtest.engine.families")

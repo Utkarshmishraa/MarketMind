@@ -56,7 +56,7 @@ def active_at(idea: Idea, moment: datetime) -> bool:
 
 def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar], bar_minutes: int,
                     sessions: list[date], params: dict, notes: list[Note] | None = None,
-                    contexts=None) -> list[Idea]:
+                    contexts=None, eligible_sessions: set[date] | None = None) -> list[Idea]:
     notes = notes if notes is not None else []
     contexts = contexts if contexts is not None else daily_contexts(symbol, daily_bars)
     today_ctx = {c.session: c for c in contexts}
@@ -71,35 +71,36 @@ def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar]
         def short_term_free(idea: Idea) -> bool:
             return not any(o is not idea and o.status == "ACTIVE" and o.horizon == "SHORT_TERM" for o in ideas)
 
-        for setup in find_setups(prev, params):
-            if any(i.status == "ACTIVE" and i.horizon == "FLASH" for i in ideas):
-                continue
-            result = find_trigger(setup, bars, params, bar_minutes)
-            if isinstance(result, str):
-                notes.append(Note(symbol, session, result, f"{setup.side} {setup.family} trigger {setup.trigger}"))
-                continue
-            if result is None:
-                continue
-            target, stop = flash_levels(setup.side, result.entry, prev, params)
-            reasons = list(setup.reasons)
-            if result.volume_pace is not None:
-                reasons.append(f"session volume pace {result.volume_pace:.1f}x normal at trigger")
-            moved = None
-            if result.level is not None:   # T-361 (H-003): the price at alert time and how far it is past the trigger
-                moved = round((result.entry - result.level) * (1 if setup.side == "BUY" else -1), 2)
-                reasons.append(f"entry = close of the trigger bar {result.entry:,.2f}; trigger level {result.level:,.2f};"
-                               f" moved {moved:+,.2f} ({moved / result.level * 100:+.2f}%,"
-                               f" {moved / prev.atr if prev.atr else 0.0:+.2f} ATR) since the trigger")
-            idea = open_idea(idea_id=stable_id("EQUITY", symbol, setup.side, setup.family, session), kind="EQUITY",
-                             symbol=symbol, side=setup.side, family=setup.family, horizon="FLASH",
-                             entry=result.entry, entry_at=result.bar.ts + timedelta(minutes=bar_minutes), stop=stop,
-                             targets=[target], reasons=reasons, opened_session=session, score=setup.score)
-            idea.events[0].detail["evidence"] = entry_evidence(entry=result.entry, stop=stop, targets=[target],
-                                                               lot_size=None, underlying_price=result.entry)
-            if result.level is not None:
-                idea.events[0].detail.update(trigger_level=result.level, moved_since_trigger=moved)
-            ideas.append(idea)
-            opened[idea.idea_id] = bars.index(result.bar) + 1
+        if eligible_sessions is None or session in eligible_sessions:
+            for setup in find_setups(prev, params):
+                if any(i.status == "ACTIVE" and i.horizon == "FLASH" for i in ideas):
+                    continue
+                result = find_trigger(setup, bars, params, bar_minutes)
+                if isinstance(result, str):
+                    notes.append(Note(symbol, session, result, f"{setup.side} {setup.family} trigger {setup.trigger}"))
+                    continue
+                if result is None:
+                    continue
+                target, stop = flash_levels(setup.side, result.entry, prev, params)
+                reasons = list(setup.reasons)
+                if result.volume_pace is not None:
+                    reasons.append(f"session volume pace {result.volume_pace:.1f}x normal at trigger")
+                moved = None
+                if result.level is not None:   # T-361 (H-003): the price at alert time and how far it is past the trigger
+                    moved = round((result.entry - result.level) * (1 if setup.side == "BUY" else -1), 2)
+                    reasons.append(f"entry = close of the trigger bar {result.entry:,.2f}; trigger level {result.level:,.2f};"
+                                   f" moved {moved:+,.2f} ({moved / result.level * 100:+.2f}%,"
+                                   f" {moved / prev.atr if prev.atr else 0.0:+.2f} ATR) since the trigger")
+                idea = open_idea(idea_id=stable_id("EQUITY", symbol, setup.side, setup.family, session), kind="EQUITY",
+                                 symbol=symbol, side=setup.side, family=setup.family, horizon="FLASH",
+                                 entry=result.entry, entry_at=result.bar.ts + timedelta(minutes=bar_minutes), stop=stop,
+                                 targets=[target], reasons=reasons, opened_session=session, score=setup.score)
+                idea.events[0].detail["evidence"] = entry_evidence(entry=result.entry, stop=stop, targets=[target],
+                                                                   lot_size=None, underlying_price=result.entry)
+                if result.level is not None:
+                    idea.events[0].detail.update(trigger_level=result.level, moved_since_trigger=moved)
+                ideas.append(idea)
+                opened[idea.idea_id] = bars.index(result.bar) + 1
         for idea in ideas:   # a follow-up appended below is stepped from the bar after it opened
             for bar in bars[opened.get(idea.idea_id, 0):]:
                 if idea.status != "ACTIVE":
@@ -142,7 +143,7 @@ def contract_payload(contract: Contract) -> dict:
 
 
 def simulate_options(symbol: str, daily_bars: list[Bar], underlying_5m: list[Bar], sessions: list[date],
-                     contracts: list[Contract], option_bars: dict[int, list[Bar]], params: dict,
+                     contracts: list[Contract] | dict[date, list[Contract]], option_bars: dict[int, list[Bar]], params: dict,
                      notes: list[Note] | None = None, contexts=None) -> list[Idea]:
     notes = notes if notes is not None else []
     contexts = contexts if contexts is not None else daily_contexts(symbol, daily_bars)
@@ -169,6 +170,7 @@ def simulate_options(symbol: str, daily_bars: list[Bar], underlying_5m: list[Bar
         bars, prev = underlying.get(session) or [], prior_context(contexts, session)
         if not bars or prev is None:
             continue
+        session_contracts = contracts.get(session, []) if isinstance(contracts, dict) else contracts
         signal = find_intraday_signal(prev, bars, params)
         if signal is None:
             continue
@@ -176,7 +178,7 @@ def simulate_options(symbol: str, daily_bars: list[Bar], underlying_5m: list[Bar
         if any(active_at(i, at) for i in ideas):
             notes.append(Note(symbol, session, "ACTIVE_IDEA_EXISTS", f"{signal.side} signal at {at.isoformat()}"))
             continue
-        contract = choose_contract(contracts, signal.spot, signal.side, session, params)
+        contract = choose_contract(session_contracts, signal.spot, signal.side, session, params)
         if contract is None:
             notes.append(Note(symbol, session, "NO_ELIGIBLE_CONTRACT", f"{signal.side} spot {signal.spot}"))
             continue

@@ -29,7 +29,7 @@ def test_modelled_replay_records_emitted_staged_idea_rejected_as_not_activated(m
         def daily(self, symbol):
             return daily
 
-        def contracts(self):
+        def contracts(self, as_of=None):
             return {"TEST": [contract]}
 
     ctx = SimpleNamespace(

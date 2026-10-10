@@ -12,7 +12,7 @@ import asyncio
 import errno
 import json
 from collections import Counter
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 from orchestrator.ideas.equity import daily_contexts, find_setups
@@ -23,7 +23,7 @@ from orchestrator.ideas.series import IST, Bar, bars_from_kite
 from orchestrator.ideas.simulate import Note, by_session, prior_context, simulate_equity, simulate_options
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.test_mode import status as test_mode_status
-from replay_lab.tools.catalogue import load_contracts, option_underlyings
+from replay_lab.tools.catalogue import _snapshot_as_of, load_contracts, option_underlyings
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
@@ -36,8 +36,14 @@ def _load(path: Path) -> list[Bar]:
     return bars_from_kite(json.loads(path.read_text(encoding="utf-8"))["candles"]) if path.exists() else []
 
 
-def members() -> dict[str, dict]:
-    rows = json.loads((DATA / "catalogue" / "nifty_total_market.json").read_text(encoding="utf-8"))["rows"]
+def members(*, as_of: datetime | None = None) -> dict[str, dict]:
+    if as_of is None:
+        payload = json.loads((DATA / "catalogue" / "nifty_total_market.json").read_text(encoding="utf-8"))
+    else:
+        payload = _snapshot_as_of(as_of, DATA / "catalogue", "nifty_total_market")
+        if payload is None:
+            return {}
+    rows = payload["rows"]
     return {r["symbol"]: r for r in rows}
 
 
@@ -51,12 +57,11 @@ def option_bars(tradingsymbols: set[str], contracts) -> dict[int, list[Bar]]:
     return out
 
 
-async def fetch_option_history(names: list[str], start: date, end: date) -> None:
+async def fetch_option_history(names: list[str], start: date, end: date, contracts) -> None:
     """Download 5m history for contracts a replay selected (read-only Kite historical API)."""
     import httpx
     from orchestrator.config import load_settings
-    payload = json.loads((DATA / "catalogue" / "nfo_options.json").read_text(encoding="utf-8"))["rows"]
-    tokens = {r["tradingsymbol"]: r["instrument_token"] for r in payload}
+    tokens = {contract.tradingsymbol: contract.instrument_token for contract in contracts}
     settings = load_settings()
     headers = {"X-Kite-Version": "3",
                "Authorization": f"token {settings.zerodha_api_key}:{settings.zerodha_access_token}"}
@@ -169,9 +174,10 @@ async def run(sessions: list[date], fetch_missing: bool = True, persist: bool = 
     if persist and not gate["active"]:
         raise SystemExit(f"Test mode is not active ({gate['reason']}); see {gate['settings_file']}")
     params = load_params()
-    universe = members()
-    fno = option_underlyings()
-    daily = {s: _load(UNIVERSE / "day" / f"{s}.json") for s in universe}
+    if not (DATA / "catalogue" / "nifty_total_market.json").is_file():
+        raise FileNotFoundError(errno.ENOENT, "NIFTY Total Market catalogue is not installed",
+                                "nifty_total_market.json")
+    daily = {path.stem: _load(path) for path in (UNIVERSE / "day").glob("*.json")}
     daily = {s: bars for s, bars in daily.items() if bars}
     intraday = {s: by_session(_load(UNIVERSE / "15minute" / f"{s}.json")) for s in daily}
     require_universe_bars(daily, intraday, sessions)
@@ -179,11 +185,35 @@ async def run(sessions: list[date], fetch_missing: bool = True, persist: bool = 
     with_intraday = sorted({d for days in intraday.values() for d in days if d < min(sessions)})
     warm = with_intraday[-warmup_sessions:] if warmup_sessions else []
     simulated = warm + sessions
+    universe_by_session = {}
+    for session in simulated:
+        cutoff = datetime.combine(session, time(9, 15), IST)
+        universe_by_session[session] = members(as_of=cutoff)
+        if not universe_by_session[session]:
+            raise ValueError(f"No NIFTY Total Market catalogue snapshot was available by {cutoff.isoformat()}; "
+                             "refusing a replay that would use a later universe")
+    universe = {symbol: row for members_on_day in universe_by_session.values()
+                for symbol, row in members_on_day.items()}
+    daily = {symbol: bars for symbol, bars in daily.items() if symbol in universe}
+    intraday = {symbol: intraday[symbol] for symbol in daily}
+    contexts = {symbol: contexts[symbol] for symbol in daily}
+    fno_by_session = {}
+    for session in simulated:
+        cutoff = datetime.combine(session, time(9, 15), IST)
+        fno_by_session[session] = option_underlyings(as_of=cutoff)
+        if not fno_by_session[session]:
+            raise ValueError(f"No NFO catalogue snapshot was available by {cutoff.isoformat()}; "
+                             "refusing a replay that would use a later catalogue")
+    fno = set().union(*fno_by_session.values())
     notes: list[Note] = []
     ideas = []
     for symbol, bars in daily.items():
         flat = [b for day in intraday[symbol].values() for b in day]
-        ideas += simulate_equity(symbol, bars, flat, 15, simulated, params, notes, contexts=contexts[symbol])
+        eligible = {session for session, members_on_day in universe_by_session.items() if symbol in members_on_day}
+        ideas += simulate_equity(symbol, bars, flat, 15, simulated, params, notes, contexts=contexts[symbol],
+                                 eligible_sessions=eligible)
+
+    contracts_by_symbol: dict[str, dict[date, list]] = {}
 
     def run_options(record: list[Note]):
         found = []
@@ -191,9 +221,16 @@ async def run(sessions: list[date], fetch_missing: bool = True, persist: bool = 
             five = _load(UNIVERSE / "5minute" / f"{symbol}.json")
             if not five:
                 continue
-            contracts = load_contracts(symbol)
+            dated_contracts = {}
+            for session in simulated:
+                cutoff = datetime.combine(session, time(9, 15), IST)
+                dated_contracts[session] = (load_contracts(symbol, as_of=cutoff)
+                                            if symbol in fno_by_session[session] else [])
+            contracts_by_symbol[symbol] = dated_contracts
+            contracts = {c.tradingsymbol: c for rows in dated_contracts.values() for c in rows}.values()
+            contracts = list(contracts)
             cached = {c.tradingsymbol for c in contracts if (UNIVERSE / "options" / f"{c.tradingsymbol}.json").exists()}
-            found += simulate_options(symbol, daily[symbol], five, simulated, contracts,
+            found += simulate_options(symbol, daily[symbol], five, simulated, dated_contracts,
                                       option_bars(cached, contracts), params, record, contexts=contexts[symbol])
         return found
 
@@ -204,7 +241,8 @@ async def run(sessions: list[date], fetch_missing: bool = True, persist: bool = 
     if missing and fetch_missing and _kite_blackout():   # F9-8: cached data only inside backtest.yaml fetch.blackout_ist
         fetch_missing, fetch_skipped = False, "KITE_BLACKOUT"
     if missing and fetch_missing:
-        await fetch_option_history(missing, min(simulated), max(sessions))
+        contract_rows = [c for by_day in contracts_by_symbol.values() for rows in by_day.values() for c in rows]
+        await fetch_option_history(missing, min(simulated), max(sessions), contract_rows)
         first = []
         option_ideas = run_options(first)
     notes += first
@@ -235,8 +273,11 @@ async def run(sessions: list[date], fetch_missing: bool = True, persist: bool = 
     report["top_ranked_at_each_close"] = {}
     indexed = {s: {c.session: c for c in rows} for s, rows in contexts.items()}
     for session in sessions:
-        at_close = {s: rows[session] for s, rows in indexed.items() if session in rows}
-        ranked = rank_universe(at_close, universe, params, lambda s: load_contracts(s) if s in fno else [])
+        at_close = {s: rows[session] for s, rows in indexed.items()
+                    if session in rows and s in universe_by_session[session]}
+        cutoff = datetime.combine(session, time(9, 15), IST)
+        ranked = rank_universe(at_close, universe, params,
+                               lambda s: load_contracts(s, as_of=cutoff) if s in fno else [])
         report["top_ranked_at_each_close"][session.isoformat()] = {
             "buy": [f"{r['rank']}. {r['symbol']} ({r['family']}, score {r['score']})" for r in ranked["buy"]],
             "sell": [f"{r['rank']}. {r['symbol']} ({r['family']}, score {r['score']})" for r in ranked["sell"]],

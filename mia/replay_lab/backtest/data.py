@@ -32,6 +32,7 @@ from orchestrator.ideas.options import Contract
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
 from replay_lab.backtest import data_root, file_name, load_config
 from replay_lab.kite_session import MESSAGE as KITE_SESSION_MESSAGE
+from replay_lab.tools.catalogue import _snapshot_as_of
 
 log = logging.getLogger("replay_lab.backtest")
 
@@ -88,7 +89,7 @@ class Cache:
         data = config.get("data") or {}
         self.own = self.root / data.get("cache_dir", "backtest")
         self.existing = data.get("existing") or {}
-        self._contracts: dict[str, list[Contract]] | None = None
+        self._contracts: dict[str, dict[str, list[Contract]]] = {}
 
     def _paths(self, kind: str, symbol: str) -> list[Path]:
         own = self.own / kind / f"{file_name(symbol)}.json"
@@ -131,20 +132,25 @@ class Cache:
         return self.bars("options_minute", tradingsymbol)
 
     # Kite NFO catalogue cached by replay_lab.tools.catalogue (read from the data root, not the module folder).
-    def contracts(self) -> dict[str, list[Contract]]:
-        if self._contracts is None:
+    def contracts(self, as_of: datetime | None = None) -> dict[str, list[Contract]]:
+        key = as_of.isoformat() if as_of is not None else "CURRENT"
+        if key not in self._contracts:
             grouped: dict[str, list[Contract]] = {}
-            path = self.root / "catalogue" / "nfo_options.json"
-            try:
-                rows = json.loads(path.read_text(encoding="utf-8")).get("rows") or []
-            except (OSError, ValueError):
-                rows = []
+            if as_of is not None:
+                payload = _snapshot_as_of(as_of, self.root / "catalogue") or {}
+                rows = payload.get("rows") or []
+            else:
+                path = self.root / "catalogue" / "nfo_options.json"
+                try:
+                    rows = json.loads(path.read_text(encoding="utf-8")).get("rows") or []
+                except (OSError, ValueError):
+                    rows = []
             for r in rows:
                 grouped.setdefault(r["name"], []).append(Contract(
                     r["tradingsymbol"], int(r["instrument_token"]), r["name"], date.fromisoformat(r["expiry"]),
                     float(r["strike"]), r["option_type"], int(r["lot_size"])))
-            self._contracts = grouped
-        return self._contracts
+            self._contracts[key] = grouped
+        return self._contracts[key]
 
     def underlyings(self) -> list[str]:
         return sorted(self.contracts())
@@ -300,13 +306,34 @@ def storage_format(config: dict) -> str:
     return str((config.get("data") or {}).get("storage") or "json")
 
 
-def total_market_symbols(root: Path, config: dict) -> list[str]:
-    """Members of fetch.total_market_catalogue (empty when the catalogue is not cached)."""
+def total_market_symbols(root: Path, config: dict, *, as_of: datetime | None = None,
+                         all_snapshots: bool = False) -> list[str]:
+    """Point-in-time members of the replay universe; absent snapshots are never replaced by future membership."""
     rel = (config.get("fetch") or {}).get("total_market_catalogue")
     if not rel:
         return []
+    root = Path(root)
+    catalogue_path = root / rel
+    if as_of is not None:
+        name = catalogue_path.stem
+        payload = _snapshot_as_of(as_of, catalogue_path.parent, name) or {}
+        rows = payload.get("rows") or []
+        return [str(r["symbol"]).strip() for r in rows if r.get("symbol")]
+    if all_snapshots:
+        rows = []
+        snapshot_dir = catalogue_path.parent / "snapshots"
+        for path in snapshot_dir.glob(f"{catalogue_path.stem}_*.json"):
+            try:
+                rows.extend(json.loads(path.read_text(encoding="utf-8")).get("rows") or [])
+            except (OSError, ValueError):
+                continue
+        try:
+            rows.extend(json.loads(catalogue_path.read_text(encoding="utf-8")).get("rows") or [])
+        except (OSError, ValueError):
+            pass
+        return sorted({str(r["symbol"]).strip() for r in rows if r.get("symbol")})
     try:
-        rows = json.loads((Path(root) / rel).read_text(encoding="utf-8")).get("rows") or []
+        rows = json.loads(catalogue_path.read_text(encoding="utf-8")).get("rows") or []
     except (OSError, ValueError):
         return []
     return [str(r["symbol"]).strip() for r in rows if r.get("symbol")]
