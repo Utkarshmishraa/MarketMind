@@ -31,6 +31,7 @@ export default function OrchestratorPage() {
   return (
     <main className="insight-embed-page orchestrator-full-bleed" data-testid="orchestrator-frame-page">
       <PageHeader title="Orchestrator" />
+      {url ? <a className="orchestrator-standalone-link" href={url} target="_blank" rel="noreferrer">Open Orchestrator standalone</a> : null}
       {downSince ? (
         <p className="insight-embed-down" role="alert">
           {unreachableText(downSince)}.{' '}

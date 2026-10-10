@@ -20,8 +20,9 @@ test('T-650 frame fills the shell and Orchestrator help moves into the ? menu', 
     const lane = frame.getByTestId('first-lane-row');
     await expect(lane).toBeVisible();
     await expect(page.getByText('About', {exact: true})).toHaveCount(0);
+    await expect(page.getByTestId('orchestrator-frame-page').getByRole('link', {name: 'Open Orchestrator standalone'})).toBeVisible();
 
-    const shell = await page.locator('.topbar').boundingBox();
+    const shell = await page.locator('.shell-v2 > header').boundingBox();
     const laneBox = await lane.boundingBox();
     const frameBox = await page.locator('iframe[title="Market Orchestrator dashboard"]').boundingBox();
     expect(shell && laneBox && frameBox).toBeTruthy();
@@ -29,7 +30,7 @@ test('T-650 frame fills the shell and Orchestrator help moves into the ? menu', 
     expect(frameBox!.height).toBeGreaterThan(height - shell!.height - 80);
 
     await page.getByRole('button', {name: 'Explain this information'}).click();
-    await expect(page.getByText('Where trade ideas are checked by the rules and you decide.', {exact: true})).toBeVisible();
-    await expect(page.getByRole('link', {name: 'Open Orchestrator standalone'})).toBeVisible();
+    await expect(page.getByText(/Where trade ideas are checked by the rules and you decide\./)).toBeVisible();
+    await expect(page.getByRole('note').getByRole('link', {name: 'Open Orchestrator standalone'})).toBeVisible();
   }
 });
