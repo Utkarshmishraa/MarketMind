@@ -578,6 +578,13 @@ def version_of(body: dict) -> str:
 HELD_FEED_CATEGORIES = ("PERSONAL_TRADE", "TRADE")
 
 
+def _idea_links(store, idea_ids) -> list[dict]:
+    """T-502: the idea <-> position links of these ideas (any state); alert_budget.mark_held_ideas picks the ones the
+    user had entered at each alert's event time."""
+    ids = sorted({str(i) for i in idea_ids if i})
+    return store.links(idea_ids=ids) if ids else []
+
+
 def _feed_rows(store, cfg: dict, rows: list[dict], today: date) -> list[dict]:
     """The alerts feed rows, newest first. Alert-flow audit 9 Oct 2026: the feed used to be the newest
     ``alerts_feed_size`` rows of everything, so with no F&O count limit the lifecycle notices of ideas nobody holds
@@ -587,7 +594,11 @@ def _feed_rows(store, cfg: dict, rows: list[dict], today: date) -> list[dict]:
     inbox or the alert history."""
     size = cfg["alerts_feed_size"]
     key = lambda i: (i.get("event_at") or i.get("received_at") or "", i["event_id"])  # noqa: E731
-    held = lambda i: i.get("category") in HELD_FEED_CATEGORIES or bool((i.get("payload") or {}).get("position_id"))  # noqa: E731
+    # T-502: an idea the user entered (linked fill) is a held position too, so its exits are not pushed off the feed
+    entered = {link["idea_id"] for link in _idea_links(store, ((i.get("payload") or {}).get("idea_id") for i in rows))
+               if link.get("entered_at")}
+    held = lambda i: (i.get("category") in HELD_FEED_CATEGORIES or bool((i.get("payload") or {}).get("position_id"))  # noqa: E731
+                      or (i.get("payload") or {}).get("idea_id") in entered)
     unique = {i["event_id"]: i for i in rows}
     ordered = sorted(unique.values(), key=key, reverse=True)
     keep = [i for i in ordered if held(i)][:size] + [i for i in ordered if not held(i)][:size]
@@ -619,6 +630,7 @@ def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now
     except alert_budget.AlertConfigError as exc:
         _log.warning("alert load control disabled: %s", exc)
         return {"enabled": False, "error": str(exc)}, None
+    alert_budget.mark_held_ideas(alerts, _idea_links(store, (a.get("idea_id") for a in alerts)))   # T-502
     for alert in alerts:
         alert["tier"] = alert_budget.tier_of(alert, acfg)
     scan, statuses = acfg["stats_scan_limit"], [PENDING, "APPROVED", "REJECTED", LAPSED]
@@ -630,6 +642,7 @@ def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now
     for row in rows + lifecycle:
         if row.get("event_at") or row.get("received_at"):
             seen.setdefault(row["event_id"], _alert(row))
+    alert_budget.mark_held_ideas(seen.values(), _idea_links(store, (a.get("idea_id") for a in seen.values())))
     return ({"enabled": True, **alert_budget.public_policy(acfg, now)},
             alert_budget.compute_stats(seen.values(), now, acfg))
 

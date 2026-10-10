@@ -73,11 +73,14 @@ def load_config(alerts_path: Path | None = None, risk: dict | None = None) -> di
         tiers, held = raw["tiers"], raw["tiers"]["held"]
         critical = {str(e).upper() for e in tiers["critical"]["events"]}
         action = {str(e).upper() for e in tiers["action"]["events"]}
+        idea_action = {str(e).upper() for e in tiers["idea_action"]["events"]}
+        idea_categories = {str(c) for c in tiers["idea_action"]["categories"]}
         grouping, sound, quiet = raw["grouping"], raw["sound"], raw["opening_quiet"]
         queue, load = raw["queue"], raw["load"]
         cfg = {
             "critical_events": critical, "action_events": action,
             "held_categories": {str(c) for c in held["categories"]},
+            "idea_action_events": idea_action, "idea_categories": idea_categories,
             "group_window_seconds": _positive(grouping["window_seconds"], "grouping.window_seconds"),
             "sound_min_gap_seconds": _positive(sound["min_gap_seconds"], "sound.min_gap_seconds", allow_zero=True),
             "tab_title_counts": str(sound["tab_title_counts"]).lower(),
@@ -97,6 +100,11 @@ def load_config(alerts_path: Path | None = None, risk: dict | None = None) -> di
         raise AlertConfigError(f"event types in both critical and action: {sorted(critical & action)}")
     if not critical:
         raise AlertConfigError("tiers.critical.events must not be empty (stop hit / exit must stay CRITICAL)")
+    if not idea_action or not idea_categories:
+        # T-502: an activated idea's stop / invalidation must stay visible; an empty list would silently drop it to INFO
+        raise AlertConfigError("tiers.idea_action.events and .categories must not be empty")
+    if idea_categories & cfg["held_categories"]:
+        raise AlertConfigError(f"idea_action categories overlap held categories: {sorted(idea_categories & cfg['held_categories'])}")
     if cfg["tab_title_counts"] != CRITICAL:
         raise AlertConfigError("sound.tab_title_counts supports only 'critical'")
     if not cfg["count_tiers"] <= set(TIERS) or not cfg["count_tiers"]:
@@ -140,14 +148,47 @@ def ist_day(value: Any) -> date | None:
 # ── tiering ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def is_held(alert: dict, cfg: dict) -> bool:
-    return bool(alert.get("position_id")) or alert.get("category") in cfg["held_categories"]
+    """About a position the user holds: a Tracker position id, a held category, or (T-502) an idea lifecycle row whose
+    idea the user had entered when the event happened (``held_link_id``, stamped by ``mark_held_ideas``)."""
+    return (bool(alert.get("position_id")) or alert.get("category") in cfg["held_categories"]
+            or bool(alert.get("held_link_id")))
+
+
+def mark_held_ideas(alerts: Iterable[dict], links: Iterable[dict]) -> None:
+    """T-502: stamp ``held_link_id`` on each idea alert whose idea had an ENTERED idea <-> position link at the event
+    time (entered, and not closed before the event). The idea's own TIME_EXIT / EXPIRY_EXIT / STOP_HIT is then about a
+    position the user holds, so it tiers like the Tracker's own alerts. A link that never entered (WAITING_ENTRY,
+    SKIPPED, LAPSED without entry) or closed before the event does not count. Presentation only."""
+    by_idea: dict[str, list[dict]] = defaultdict(list)
+    for link in links:
+        if link.get("idea_id") and link.get("entered_at"):
+            by_idea[str(link["idea_id"])].append(link)
+    for alert in alerts:
+        candidates = by_idea.get(str(alert.get("idea_id") or ""))
+        if not candidates:
+            continue
+        at = parse_time(alert.get("event_at"))
+        for link in candidates:
+            closed = parse_time(link.get("closed_at"))
+            if closed is None or at is None or closed >= at:   # unknown event time: held (fails toward visibility)
+                alert["held_link_id"] = link.get("link_id") or True
+                break
+
+
+def is_activated_idea_alert(alert: dict, cfg: dict) -> bool:
+    """T-502 (desk 7 Oct #5): a lifecycle row of an MIA idea that the user does not hold, of a type that only an
+    ACTIVATED idea can emit (STOP_HIT: the premium stop or the underlying invalidation, reason UNDERLYING_INVALIDATION;
+    ideas/lifecycle.py emits it only while the idea is ACTIVE)."""
+    return (alert.get("category") in cfg["idea_categories"] and bool(alert.get("idea_id"))
+            and str(alert.get("event_type") or "").upper() in cfg["idea_action_events"])
 
 
 def tier_of(alert: dict, cfg: dict) -> str:
-    """CRITICAL / ACTION only for an alert about a position the user holds; everything else, and every unknown event
-    type, is INFO."""
+    """CRITICAL / ACTION for an alert about a position the user holds; ACTION (visible, no sound) for an activated
+    idea's stop / invalidation the user does not hold (T-502); everything else, and every unknown event type, is
+    INFO."""
     if not is_held(alert, cfg):
-        return INFO
+        return ACTION if is_activated_idea_alert(alert, cfg) else INFO
     event = str(alert.get("event_type") or "").upper()
     if event in cfg["critical_events"]:
         return CRITICAL
@@ -297,7 +338,8 @@ def _jsonable(cfg: dict) -> dict:
 
 def config_from_json(data: dict) -> dict:
     cfg = dict(data)
-    for key in ("critical_events", "action_events", "held_categories", "count_tiers", "entry_events"):
+    for key in ("critical_events", "action_events", "held_categories", "count_tiers", "entry_events",
+                "idea_action_events", "idea_categories"):
         cfg[key] = set(cfg[key])
     cfg["market_open"] = time.fromisoformat(cfg["market_open"]) if cfg.get("market_open") else None
     return cfg

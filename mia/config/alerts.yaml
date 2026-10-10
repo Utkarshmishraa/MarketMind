@@ -17,13 +17,22 @@ tiers:
     # T-400: only three interrupts for your own trades: STOP_HIT (also on the underlying invalidation),
     # DAILY_BUDGET_USED (realised net loss reached the computed daily budget) and PLAN_EXIT_REACHED (D-001).
     # DAILY_LIMIT_REACHED (the removed guardrail test value) stays listed only for stored rows.
-    events: [STOP_HIT, TRAILING_STOP_HIT, LIMIT_LOSS_EXIT, DAILY_BUDGET_USED, PLAN_EXIT_REACHED, DAILY_LIMIT_REACHED]
+    # T-502 (desk 7 Oct #5, D-24 "exits always sound"): an MIA idea's TIME_EXIT / EXPIRY_EXIT is CRITICAL when you hold
+    # it (an ENTERED idea <-> position link at the event time); the Tracker emits no time / expiry exit of its own.
+    events: [STOP_HIT, TRAILING_STOP_HIT, LIMIT_LOSS_EXIT, DAILY_BUDGET_USED, PLAN_EXIT_REACHED, DAILY_LIMIT_REACHED,
+             TIME_EXIT, EXPIRY_EXIT]
   action:                           # visible, no sound, grouped by symbol + type with a count, quiet dot only
     events: [TARGET_1_HIT, TARGET_2_HIT, TARGET_3_HIT, TARGET_HIT, TARGET_REACHED, TRAIL_MOVED, STOP_TRAILED,
              STOP_TO_COST, STOP_NEAR, LIMIT_STOP_ADVISED,   # LIMIT_STOP_ADVISED is retired (R-083) but old rows remain
              EARLY_EXIT_WARNING,            # T-331 (R-096): "consider exiting before the stop"; grouped, quiet, never a sound
              DAILY_BUDGET_LOW, PLAN_EXIT_NEAR,   # T-400: less than 1R of the daily budget left; plan exit in N minutes
              WATCH_LOST]                       # T-400 (review should-fix 12): positions unreadable while you hold some
+  idea_action:                      # T-502: visible ACTION (no sound) although you do NOT hold the idea
+    # A STOP_HIT on an MIA idea (premium stop, or the underlying invalidation: reason UNDERLYING_INVALIDATION) is emitted
+    # only while the idea is ACTIVATED (ideas/lifecycle.py), so an approver who has not linked a fill yet still sees that
+    # the setup failed. Held ideas stay CRITICAL above. Only rows of these categories that carry an idea_id qualify.
+    categories: [OPTION_IDEA, STOCK_IDEA]
+    events: [STOP_HIT]
   # info: PERSONAL_OPENED, PERSONAL_CLOSED, engine/scanner/batch notices, idea lifecycle notes (IDEA_EXPIRED, ...)
   held:
     categories: [PERSONAL_TRADE, TRADE]   # alert categories that are about the user's own / approved positions

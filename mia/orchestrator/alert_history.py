@@ -103,6 +103,8 @@ def default_source(store) -> Callable[[str], list[dict]]:
                                                oldest_first=False, limit=SCAN_LIMIT)
                  if monitor.queue_kind(i, mcfg) == "lifecycle"]
         out, seen = [], set()
+        # T-502: an idea the user entered is a held position (its TIME_EXIT / EXPIRY_EXIT / STOP_HIT tier CRITICAL)
+        links = monitor._idea_links(store, ((r.get("payload") or {}).get("idea_id") for r in rows))
         for row in rows:
             at = row.get("event_at") or row.get("received_at")
             if not at or row["event_id"] in seen or _ist_day(at) != day:
@@ -110,8 +112,9 @@ def default_source(store) -> Callable[[str], list[dict]]:
             seen.add(row["event_id"])
             alert = monitor._alert(row)
             payload = row.get("payload") or {}
-            alert["tier"] = alert_budget.tier_of(alert, acfg) if acfg else "info"
             alert["idea_id"] = payload.get("idea_id") or (payload.get("idea") or {}).get("idea_id")
+            alert_budget.mark_held_ideas([alert], links)
+            alert["tier"] = alert_budget.tier_of(alert, acfg) if acfg else "info"
             alert["summary"] = row.get("message") or row.get("title") or ""
             out.append(alert)
         return out
