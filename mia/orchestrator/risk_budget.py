@@ -234,6 +234,48 @@ def basis_target(entry: float, targets: list[float], basis: str) -> tuple[float 
     return None, "blended", ""
 
 
+ALTERNATIVES_SOURCE = ("docs/reviews/2026-10/12-option-selection-research.md sections 2.5, 2.7, 3.1 step 5 and 3.5 "
+                       "(decision order when one lot exceeds the budget); R-083")
+NEVER_TIGHTEN = "never: the stop is the technical (rule) stop and is not moved closer to make a lot fit (R-083)"
+
+
+def does_not_fit_alternatives(*, kind: str, side: str, stop: float | None,
+                              hold_sessions: int | None = None) -> dict:
+    """T-501: the ORDERED alternatives recorded when less than one lot fits. Information only (D-006): nothing here is
+    priced, chosen or approved, and the stop is never tightened (R-083). Each option alternative names the checks it
+    must pass on its own numbers (the option selection guide prices them); skip is always the last, valid outcome.
+    Long options get: lower delta (same expiry) -> farther expiry -> debit spread -> skip. Any other kind: skip only
+    (the alternatives in the research are for option buying)."""
+    items: list[dict] = []
+    if kind == "OPTION" and side == "BUY":
+        items.append({"id": "LOWER_DELTA_SAME_EXPIRY", "what": "a lower-delta contract in the same expiry",
+                      "why": "it risks less per lot at the same technical stop",
+                      "must_pass": ["its own spread %", "its own volume and OI", "theta share per hour",
+                                    "costs as a share of 1R", "lots that fit at the same stop"],
+                      "caveat": "a delta of about 0.2 or less is mostly time value (a lottery-ticket payoff); it "
+                                "needs a large, fast move", "status": "CHECK_IN_OPTION_GUIDE"})
+        items.append({"id": "FARTHER_EXPIRY", "what": "a farther expiry at a similar delta",
+                      "why": "lower gamma: a smaller premium move per point of the underlying, less hourly decay",
+                      "must_pass": ["its own spread % and OI", "lots that fit at the same stop"],
+                      "caveat": "the premium per lot is larger, so the cash per lot rises",
+                      "status": "CHECK_IN_OPTION_GUIDE"})
+        spread = {"id": "DEBIT_SPREAD", "what": "a vertical debit spread (defined risk)",
+                  "why": "the net debit caps the loss",
+                  "must_pass": ["planned hold of at least one trading session", "loss at the stop AND max loss = "
+                                "debit both inside the budget", "four orders' costs"],
+                  "caveat": "small intraday response (net delta about 0.05-0.3) and capped profit; suits multi-day "
+                            "holds, not intraday", "status": "CHECK_IN_OPTION_GUIDE"}
+        if hold_sessions is not None and hold_sessions < 1:
+            spread["status"], spread["reason"] = "NOT_SUITABLE", "the planned hold is intraday (less than one session)"
+        items.append(spread)
+    items.append({"id": "SKIP", "what": "skip the trade", "why": "less than one lot fits at the technical stop",
+                  "must_pass": [], "caveat": "skipping is a valid outcome", "status": "ALWAYS_AVAILABLE"})
+    for rank, item in enumerate(items, start=1):
+        item["rank"] = rank
+    return {"ordered": items, "stop_used": stop, "stop_tightening": NEVER_TIGHTEN, "information_only": True,
+            "decides": DECIDES, "source": ALTERNATIVES_SOURCE}
+
+
 def _fits_text(fit: int | None, parts: dict, binding: list[str]) -> str:
     shown = " · ".join(f"by {k} {v}" for k, v in parts.items() if v is not None)
     return f"Lots that fit: {fit} ({shown}). Binding: {' and '.join(binding)}."
@@ -245,7 +287,7 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
                 hit_rate_lb: float | None = None, costs: dict | None = None, daily: dict | None = None,
                 spread: float | None = None, rr_basis: str = "t1",
                 modelled_risk_per_lot: float | None = None, exchange: str | None = None,
-                symbol: str | None = None) -> dict:
+                symbol: str | None = None, hold_sessions: int | None = None) -> dict:
     """Sizing block for one idea (design 5.1-5.5, review M3): lots that fit 1R available at the TECHNICAL stop, the
     cash and the capital cap; worst case; break-even after costs; Kelly (display only). Never moves the stop.
     ``daily`` = daily_budget.compute(...) (None: not computed -> 1R available UNAVAILABLE)."""
@@ -266,7 +308,8 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
                            "break_even_hit_rate_after_costs": None, "break_even_hit_rate_before_costs": None,
                            "break_even_target": None, "win_net_per_lot": None, "required_reward_risk": None,
                            "reward_risk_t1": None, "hit_rate_lb": None, "kelly_full": None, "kelly_fractional": None,
-                           "kelly_basis": "b = win net / loss all-in (after costs)", "unavailable": unavailable,
+                           "kelly_basis": "b = win net / loss all-in (after costs)", "alternatives": None,
+                           "unavailable": unavailable,
                            "text": None, "notes": notes}
     targets = [t for t in (targets if targets is not None else ([target1] if target1 is not None else []))
                if _num(t) is not None]
@@ -374,6 +417,8 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
         out["lots_that_fit"], out["fit"] = 0, "DOES_NOT_FIT"
         notes.append("Less than one lot fits by " + " and ".join(out["binding"])
                      + ": skip it, or pick a contract whose technical stop fits. The stop is never tightened.")
+        out["alternatives"] = does_not_fit_alternatives(kind=kind, side=side, stop=stop,
+                                                        hold_sessions=hold_sessions)   # T-501, R-083
     elif missing:
         out["fit"] = "UNAVAILABLE"
         for k in missing:
@@ -465,7 +510,9 @@ def item_sizing(budget: dict, cfg: dict, subject: dict, backtest: Any = None, da
                           targets=targets, daily=daily, rr_basis=rr_basis, spread=spread,
                           exchange=contract.get("exchange") if kind == "OPTION" else None,
                           symbol=(contract.get("tradingsymbol") or contract.get("underlying")) if kind == "OPTION"
-                          else None)
+                          else None,
+                          hold_sessions=hold if isinstance(hold := subject.get("hold_sessions"), int)
+                          and not isinstance(hold, bool) else None)
     except Exception as exc:   # noqa: BLE001 - a display block must never break the inbox
         return {"label": LABEL, "enforced": False, "fit": "UNAVAILABLE", "lots_that_fit": None,
                 "notes": [f"sizing not computed ({type(exc).__name__})"], "information_only": True, "decides": DECIDES}
