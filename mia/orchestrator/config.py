@@ -157,7 +157,7 @@ def load_settings() -> Settings:
         athena_kite_env_file=kite_env_file,
         zerodha_api_base_url=os.getenv(
             "ZERODHA_API_BASE_URL",
-            "https://api.kite.trade",
+            "http://127.0.0.1:8004",
         )
         .strip()
         .rstrip("/"),

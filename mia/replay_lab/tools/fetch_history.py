@@ -5,15 +5,12 @@ Usage (from repository root):
     python -m replay_lab.tools.fetch_history NFO:APLAPOLLO:2026-10-27:2140:PE
 
 Equity/index symbols resolve from the NSE catalogue; NFO:<name>:<expiry>:<strike>:<CE|PE>
-resolves one listed option. Credentials come from orchestrator.config.load_settings()
-and are never printed.
+resolves one listed option. Market data is fetched through the local Insight service.
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
-import csv
-import io
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -21,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from orchestrator.config import load_settings
+from insight_data.gateway_client import historical, instruments
 
 IST = ZoneInfo("Asia/Kolkata")
 HISTORY_DIR = Path(__file__).resolve().parents[1] / "data" / "history"
@@ -31,15 +28,8 @@ EQUITY_INTERVALS = {"day": 450, "60minute": 120, "15minute": 60, "5minute": 20}
 OPTION_INTERVALS = {"day": 90, "15minute": 45, "5minute": 20}
 
 
-def _headers(settings) -> dict[str, str]:
-    return {"X-Kite-Version": "3",
-            "Authorization": f"token {settings.zerodha_api_key}:{settings.zerodha_access_token}"}
-
-
 async def _catalogue(client, settings, exchange: str) -> list[dict]:
-    response = await client.get(f"{settings.zerodha_api_base_url}/instruments/{exchange}", headers=_headers(settings))
-    response.raise_for_status()
-    return list(csv.DictReader(io.StringIO(response.text)))
+    return await instruments(client, exchange)
 
 
 def _meta(row: dict) -> dict:
@@ -78,13 +68,7 @@ async def fetch_interval(client, settings, token: int, interval: str, days: int,
     cursor = end - timedelta(days=days)
     while cursor < end:
         chunk_end = min(cursor + timedelta(days=MAX_DAYS[interval]), end)
-        response = await client.get(
-            f"{settings.zerodha_api_base_url}/instruments/historical/{token}/{interval}",
-            headers=_headers(settings),
-            params={"from": cursor.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"),
-                    "to": chunk_end.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"), "oi": "1"})
-        response.raise_for_status()
-        rows.extend(response.json()["data"]["candles"])
+        rows.extend(await historical(client, token, interval, cursor.astimezone(IST), chunk_end.astimezone(IST), oi=True))
         cursor = chunk_end + timedelta(seconds=1)
         await asyncio.sleep(0.4)  # Kite historical API allows 3 requests per second
     unique = {row[0]: row for row in rows}
@@ -94,14 +78,11 @@ async def fetch_interval(client, settings, token: int, interval: str, days: int,
 async def main(specs: list[str], end_date: str | None, minute_days: int = 0) -> None:
     if minute_days:
         EQUITY_INTERVALS["minute"] = OPTION_INTERVALS["minute"] = minute_days
-    settings = load_settings()
-    if not settings.zerodha_api_key or not settings.zerodha_access_token:
-        raise SystemExit("Kite credentials are not configured (ZERODHA_API_KEY / ZERODHA_ACCESS_TOKEN).")
     end = (datetime.combine(datetime.fromisoformat(end_date).date(), datetime.min.time(), IST) + timedelta(hours=16)
            if end_date else datetime.now(timezone.utc))
     HISTORY_DIR.mkdir(parents=True, exist_ok=True)
     async with httpx.AsyncClient(timeout=60) as client:
-        resolved = await resolve(client, settings, specs)
+        resolved = await resolve(client, None, specs)
         equity_wanted = {s.upper() for s in specs if not s.upper().startswith("NFO:")}
         for missing in sorted(equity_wanted - set(resolved)):
             print(f"Not found in Kite NSE catalogue: {missing}")

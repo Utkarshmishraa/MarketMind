@@ -24,6 +24,7 @@ from orchestrator.ideas.simulate import Note, by_session, prior_context, simulat
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.test_mode import status as test_mode_status
 from replay_lab.tools.catalogue import _snapshot_as_of, load_contracts, option_underlyings
+from insight_data.gateway_client import historical
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
@@ -58,24 +59,17 @@ def option_bars(tradingsymbols: set[str], contracts) -> dict[int, list[Bar]]:
 
 
 async def fetch_option_history(names: list[str], start: date, end: date, contracts) -> None:
-    """Download 5m history for contracts a replay selected (read-only Kite historical API)."""
+    """Download 5m history through the shared Insight data service."""
     import httpx
-    from orchestrator.config import load_settings
     tokens = {contract.tradingsymbol: contract.instrument_token for contract in contracts}
-    settings = load_settings()
-    headers = {"X-Kite-Version": "3",
-               "Authorization": f"token {settings.zerodha_api_key}:{settings.zerodha_access_token}"}
     (UNIVERSE / "options").mkdir(parents=True, exist_ok=True)
     async with httpx.AsyncClient(timeout=60) as client:
         for name in names:
-            response = await client.get(
-                f"{settings.zerodha_api_base_url}/instruments/historical/{tokens[name]}/5minute", headers=headers,
-                params={"from": f"{start} 09:15:00", "to": f"{end} 15:30:00", "oi": "1"})
-            response.raise_for_status()
+            candles = await historical(client, tokens[name], "5minute",
+                datetime.combine(start, time(9, 15), IST), datetime.combine(end, time(15, 30), IST), oi=True)
             (UNIVERSE / "options" / f"{name}.json").write_text(json.dumps(
                 {"symbol": name, "interval": "5minute", "instrument_token": tokens[name],
-                 "candles": response.json()["data"]["candles"]}), encoding="utf-8")
-            await asyncio.sleep(0.4)
+                 "candles": candles}), encoding="utf-8")
 
 
 def validate(ideas, notes: list[Note], intraday: dict[str, dict[date, list[Bar]]], params: dict,

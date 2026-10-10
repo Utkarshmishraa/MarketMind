@@ -126,12 +126,13 @@ class ChunkClient:
 
     async def get(self, url, headers=None, params=None):
         self.clock[0] += 1
-        if url.endswith("/instruments/NSE"):
-            return Response(200, text="instrument_token,tradingsymbol,segment\n11,AAA,NSE\n")
+        if url.endswith("/api/market/instruments/NSE"):
+            return Response(200, {"provider": "KITE", "exchange": "NSE", "instruments": [
+                {"instrument_token": "11", "tradingsymbol": "AAA", "segment": "NSE"}]})
         start = datetime.strptime(params["from"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=IST)
         end = datetime.strptime(params["to"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=IST)
         self.windows.append((start, end))
-        return Response(200, {"data": {"candles": [candle(start.date())]}})
+        return Response(200, {"provider": "KITE", "candles": [candle(start.date())]})
 
 
 class Response:

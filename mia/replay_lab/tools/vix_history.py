@@ -1,8 +1,7 @@
-"""T-344: India VIX history (daily + 5-minute bars) for the replay tools. Read-only Kite historical API.
+"""T-344: India VIX history (daily + 5-minute bars) for replay tools via the shared Insight service.
 
-Nightly (batch job ``vix_history``): one daily-candle request and one 5-minute request for the session, using the
-same RateLimiter / Kite-session handling as fetch_minute_history. Credentials come from orchestrator.config and are
-never printed.
+Nightly (batch job ``vix_history``): one daily-candle request and one 5-minute request for the session. The Insight
+service owns Kite credentials and rate limits.
 
     python -m replay_lab.tools.vix_history --from 2026-10-06 --to 2026-10-06
     # First back-fill (NOT run automatically; needs a valid Kite session, run on the live machine after the close):
@@ -31,9 +30,9 @@ from pathlib import Path
 
 import httpx
 
-from orchestrator.config import load_settings
-from replay_lab.kite_session import KiteSessionInvalid, exit_session_invalid, raise_if_session_invalid
-from replay_lab.tools.fetch_universe import IST, RateLimiter
+from replay_lab.kite_session import KiteSessionInvalid, exit_session_invalid
+from replay_lab.tools.fetch_universe import IST
+from insight_data.gateway_client import historical, instruments
 
 OUT = Path(__file__).resolve().parents[1] / "data" / "vix"
 SYMBOL = "INDIA VIX"
@@ -150,41 +149,27 @@ async def _fetch(client, settings, headers, limiter, token, interval, start, end
     while cursor < end:
         chunk_end = min(cursor + step, end)
         for attempt in range(3):
-            await limiter.wait()
-            response = await client.get(f"{settings.zerodha_api_base_url}/instruments/historical/{token}/{interval}",
-                                        headers=headers, params={"from": cursor.strftime("%Y-%m-%d %H:%M:%S"),
-                                                                 "to": chunk_end.strftime("%Y-%m-%d %H:%M:%S")})
-            raise_if_session_invalid(response)
-            if response.status_code != 429:
-                break
-            await asyncio.sleep(2 * (attempt + 1))
-        response.raise_for_status()
-        rows.extend(response.json()["data"]["candles"])
+            rows.extend(await historical(client, token, interval, cursor, chunk_end))
+            break
         cursor = chunk_end + timedelta(seconds=1)
     return rows
 
 
 async def main(first: date, last: date, *, settings=None, client_factory=None, out: Path | None = None) -> dict:
     """Raises KiteSessionInvalid on the first 401/403. Returns counts per interval plus ``gaps``."""
-    settings = settings or load_settings()
-    if not settings.zerodha_api_key or not settings.zerodha_access_token:
-        raise SystemExit("Kite credentials are not configured.")
-    headers = {"X-Kite-Version": "3", "Authorization": f"token {settings.zerodha_api_key}:{settings.zerodha_access_token}"}
+    settings = settings
     start = datetime.combine(first, datetime.min.time(), IST)
     end = datetime.combine(last, datetime.min.time(), IST) + timedelta(hours=16)
-    limiter = RateLimiter(2.5)
     factory = client_factory or (lambda: httpx.AsyncClient(timeout=90))
     result: dict = {}
     async with factory() as client:
-        response = await client.get(f"{settings.zerodha_api_base_url}/instruments/NSE", headers=headers)
-        raise_if_session_invalid(response)
-        response.raise_for_status()
-        token = next((int(r["instrument_token"]) for r in csv.DictReader(io.StringIO(response.text))
+        rows = await instruments(client, "NSE")
+        token = next((int(r["instrument_token"]) for r in rows
                       if r["tradingsymbol"] == SYMBOL and r["segment"] == "INDICES"), None)
         if token is None:
             raise SystemExit(f"{SYMBOL} is not in the Kite NSE catalogue.")
         for interval in ("day", "5minute"):
-            candles = await _fetch(client, settings, headers, limiter, token, interval, start, end)
+            candles = await _fetch(client, settings, None, None, token, interval, start, end)
             result[interval] = append_bars(interval, candles, out)
     result["gaps"] = find_gaps(out)
     print(f"vix_history {first}..{last}: day {result['day']}, 5minute {result['5minute']}, gaps {len(result['gaps'])}"

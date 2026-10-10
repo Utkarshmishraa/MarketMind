@@ -7,37 +7,21 @@ from __future__ import annotations
 import os
 import argparse
 import asyncio
-import csv
-import io
 import json
 import sys
-import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import httpx
 
-from orchestrator.config import load_settings
+from insight_data.gateway_client import historical, instruments
 from replay_lab.kite_session import KiteSessionInvalid, exit_session_invalid, raise_if_session_invalid
 from replay_lab.tools.catalogue import option_underlyings
 
 IST = ZoneInfo("Asia/Kolkata")
 DATA = Path(__file__).resolve().parents[1] / "data"
 UNIVERSE_DIR = DATA / "universe"
-
-
-class RateLimiter:
-    def __init__(self, per_second: float):
-        self.interval, self.next_at = 1 / per_second, 0.0
-
-    async def wait(self) -> None:
-        now = time.monotonic()
-        if now < self.next_at:
-            await asyncio.sleep(self.next_at - now)
-        self.next_at = max(now, self.next_at) + self.interval
-        import kite_limiter     # T-374: shared per-key historical budget across processes
-        await kite_limiter.acquire("historical")
 
 
 def is_current(path: Path, end_date: str) -> bool:
@@ -72,23 +56,17 @@ async def main(intraday_from: str, end_date: str, daily_days: int, minute_from: 
                settings=None, client_factory=None, data_dir: Path | None = None) -> dict:
     """Download what is missing or stale. Raises KiteSessionInvalid on the first HTTP 401/403 (no further
     requests). Returns {"written", "failed", "due", "jobs"}."""
-    settings = settings or load_settings()
+    settings = settings
     data = Path(data_dir) if data_dir else DATA
     universe_dir = data / "universe"
-    headers = {"X-Kite-Version": "3",
-               "Authorization": f"token {settings.zerodha_api_key}:{settings.zerodha_access_token}"}
     members = json.loads((data / "catalogue" / "nifty_total_market.json").read_text(encoding="utf-8"))["rows"]
     fno = option_underlyings()
     end = datetime.combine(datetime.fromisoformat(end_date).date(), datetime.min.time(), IST) + timedelta(hours=16)
     start_intraday = datetime.combine(datetime.fromisoformat(intraday_from).date(), datetime.min.time(), IST)
-    limiter = RateLimiter(2.7)
     factory = client_factory or (lambda: httpx.AsyncClient(timeout=60))
     async with factory() as client:
-        response = await client.get(f"{settings.zerodha_api_base_url}/instruments/NSE", headers=headers)
-        raise_if_session_invalid(response)
-        response.raise_for_status()
-        tokens = {r["tradingsymbol"]: int(r["instrument_token"]) for r in csv.DictReader(io.StringIO(response.text))
-                  if r["segment"] == "NSE"}
+        catalogue = await instruments(client, "NSE")
+        tokens = {r["tradingsymbol"]: int(r["instrument_token"]) for r in catalogue if r["segment"] == "NSE"}
         jobs = []
         for member in members:
             symbol = member["symbol"]
@@ -108,19 +86,8 @@ async def main(intraday_from: str, end_date: str, daily_days: int, minute_from: 
             if is_current(path, end_date):
                 continue
             due += 1
-            await limiter.wait()
             try:
-                result = await client.get(
-                    f"{settings.zerodha_api_base_url}/instruments/historical/{tokens[symbol]}/{interval}",
-                    headers=headers, params={"from": start.strftime("%Y-%m-%d %H:%M:%S"),
-                                             "to": end.strftime("%Y-%m-%d %H:%M:%S")})
-                raise_if_session_invalid(result)
-                if result.status_code == 429:
-                    await asyncio.sleep(2)
-                    failed += 1
-                    continue
-                result.raise_for_status()
-                candles = result.json()["data"]["candles"]
+                candles = await historical(client, tokens[symbol], interval, start, end)
             except (httpx.HTTPError, KeyError, ValueError) as exc:
                 failed += 1
                 print(f"{symbol} {interval}: {type(exc).__name__}")

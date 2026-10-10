@@ -6,17 +6,14 @@ listed in ``config/backtest.yaml`` ``data.existing``; nothing existing is ever d
 ``meta.json`` coverage record, written after every request chunk so a 10-year load resumes mid-symbol; a legacy
 ``<SYMBOL>.json`` file is still read and counts as coverage. ``plan()`` estimates a fetch without any request.
 
-Fetching respects a configurable blackout (no Kite request between 08:45 and 15:45 IST on weekdays, because the
-live scanner shares the key) and a configurable rate limit below Kite's 3 requests/second. Each file is written
-atomically after its symbol completes, so a stopped run resumes where it left off. Credentials come from
-``orchestrator.config.load_settings()`` (the same source as the other replay fetch tools) and are never printed.
+Fetching respects a configurable blackout (no request between 08:45 and 15:45 IST on weekdays) and local pacing.
+Market requests go through the Insight service's shared Kite client and limiter. Each file is written atomically
+after its symbol completes, so a stopped run resumes where it left off.
 """
 from __future__ import annotations
 
 import asyncio
-import csv
 import gzip
-import io
 import json
 import logging
 import math
@@ -28,10 +25,10 @@ from pathlib import Path
 from statistics import median
 from typing import Any, Callable
 
+from insight_data.gateway_client import base_url, instruments as gateway_instruments
 from orchestrator.ideas.options import Contract
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
 from replay_lab.backtest import data_root, file_name, load_config
-from replay_lab.kite_session import MESSAGE as KITE_SESSION_MESSAGE
 from replay_lab.tools.catalogue import _snapshot_as_of
 
 log = logging.getLogger("replay_lab.backtest")
@@ -244,8 +241,7 @@ class Pacer:
             await asyncio.sleep(self.next_at - current)
         self.next_at = max(current, self.next_at) + self.interval
         self.requests += 1
-        import kite_limiter     # T-374: shared per-key historical budget across processes
-        await kite_limiter.acquire("historical")
+        # The Insight market-data service owns the shared Kite limiter.
 
 
 # ── fetching ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -259,16 +255,17 @@ async def _historical(client, base: str, headers: dict, pacer: Pacer, token: int
         response = None
         for attempt in range(int(fetch.get("retries", 3)) + 1):
             await pacer.wait()
-            response = await client.get(f"{base}/instruments/historical/{token}/{interval}", headers=headers,
+            response = await client.get(f"{base_url()}/api/market/historical/{token}/{interval}",
                                         params={"from": cursor.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S"),
                                                 "to": chunk_end.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S")})
-            if response.status_code in (401, 403):
-                raise SessionExpired(f"{KITE_SESSION_MESSAGE} (HTTP {response.status_code})")
             if response.status_code not in (429, 500, 502, 503, 504):
                 break
             await asyncio.sleep(float(fetch.get("retry_backoff_seconds", 2.0)) * (attempt + 1))
         response.raise_for_status()
-        rows.extend((response.json().get("data") or {}).get("candles") or [])
+        payload = response.json()
+        if payload.get("provider") != "KITE" or not isinstance(payload.get("candles"), list):
+            raise ValueError("Insight data returned an invalid historical response")
+        rows.extend(payload["candles"])
         cursor = chunk_end + timedelta(seconds=1)
     return merge_candles(rows)
 
@@ -589,14 +586,8 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
     clock_now = pacer.now()
     if in_blackout(clock_now, config):
         return {"status": "BLACKOUT", "detail": "inside the Kite fetch blackout window; nothing fetched", "requests": 0}
-    if settings is None:
-        from orchestrator.config import load_settings
-        settings = load_settings()
-    if not settings.zerodha_api_key or not settings.zerodha_access_token:
-        raise SystemExit("Kite credentials are not configured.")
-    headers = {"X-Kite-Version": "3",
-               "Authorization": f"token {settings.zerodha_api_key}:{settings.zerodha_access_token}"}
-    base = settings.zerodha_api_base_url
+    headers = {}
+    base = base_url()
     progress_path = root / (config.get("data") or {}).get("progress_file", "backtest/fetch_progress.json")
     started = datetime.now(timezone.utc)
     summary: dict[str, Any] = {"status": "COMPLETE", "started_at": started.isoformat(), "written": {}, "skipped": {},
@@ -614,12 +605,9 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
     try:
         async with factory() as client:
             await pacer.wait()
-            response = await client.get(f"{base}/instruments/NSE", headers=headers)
-            if response.status_code in (401, 403):
-                raise SessionExpired(f"{KITE_SESSION_MESSAGE} (HTTP {response.status_code})")
-            response.raise_for_status()
+            catalogue_rows = await gateway_instruments(client, "NSE")
             tokens: dict[str, int] = {}
-            for r in csv.DictReader(io.StringIO(response.text)):
+            for r in catalogue_rows:
                 if r.get("segment") in {"NSE", "INDICES"}:
                     tokens.setdefault(r["tradingsymbol"], int(r["instrument_token"]))
             for kind in order:

@@ -17,8 +17,8 @@ from pathlib import Path
 
 import httpx
 
-from orchestrator.config import load_settings
 from orchestrator.ideas.options import Contract
+from insight_data.gateway_client import instruments
 
 CATALOGUE_DIR = Path(__file__).resolve().parents[1] / "data" / "catalogue"
 SNAPSHOT_DIR = CATALOGUE_DIR / "snapshots"
@@ -65,18 +65,12 @@ def _snapshot_as_of(as_of: datetime, catalogue_dir: Path | None = None, name: st
 
 
 async def download() -> Path:
-    settings = load_settings()
-    if not settings.zerodha_api_key or not settings.zerodha_access_token:
-        raise SystemExit("Kite credentials are not configured.")
-    headers = {"X-Kite-Version": "3",
-               "Authorization": f"token {settings.zerodha_api_key}:{settings.zerodha_access_token}"}
     async with httpx.AsyncClient(timeout=60) as client:
-        response = await client.get(f"{settings.zerodha_api_base_url}/instruments/NFO", headers=headers)
-        response.raise_for_status()
+        source_rows = await instruments(client, "NFO")
     rows = [{"tradingsymbol": r["tradingsymbol"], "instrument_token": int(r["instrument_token"]), "name": r["name"],
              "expiry": r["expiry"], "strike": float(r["strike"]), "option_type": r["instrument_type"],
              "lot_size": int(r["lot_size"])}
-            for r in csv.DictReader(io.StringIO(response.text)) if r["segment"] == "NFO-OPT"]
+            for r in source_rows if r["segment"] == "NFO-OPT"]
     CATALOGUE_DIR.mkdir(parents=True, exist_ok=True)
     payload = {"fetched_at": datetime.now(timezone.utc).isoformat(), "rows": rows}
     _archive_snapshot(payload)

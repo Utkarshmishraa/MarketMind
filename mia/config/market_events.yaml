@@ -106,7 +106,7 @@ sources:
     # not produced here (see docs/BATCHES_AND_CALENDAR.md).
     # NFO index underlyings only (SENSEX/BANKEX expire on BFO, which this catalogue does not cache).
     underlyings: ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"]
-    source_url: "https://api.kite.trade/instruments/NFO"
+    source_url: "http://127.0.0.1:8004/api/market/instruments/NFO"
 
   nifty50_constituents:
     enabled: true

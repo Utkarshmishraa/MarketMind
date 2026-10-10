@@ -96,10 +96,12 @@ class FakeClient:
     async def get(self, url, headers=None, params=None):
         self.calls.append((url, params))
         self.clock[0] += self.step
-        if url.endswith("/instruments/NSE"):
-            return FakeResponse(200, text="instrument_token,tradingsymbol,segment\n11,AAA,NSE\n22,BBB,NSE\n")
+        if url.endswith("/api/market/instruments/NSE"):
+            return FakeResponse(200, {"provider": "KITE", "exchange": "NSE", "instruments": [
+                {"instrument_token": "11", "tradingsymbol": "AAA", "segment": "NSE"},
+                {"instrument_token": "22", "tradingsymbol": "BBB", "segment": "NSE"}]})
         start = datetime.strptime(params["from"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=IST)
-        return FakeResponse(200, {"data": {"candles": [[start.strftime("%Y-%m-%dT09:15:00+0530"), 1, 2, 0.5, 1.5, 10]]}})
+        return FakeResponse(200, {"provider": "KITE", "candles": [[start.strftime("%Y-%m-%dT09:15:00+0530"), 1, 2, 0.5, 1.5, 10]]})
 
 
 class Settings:

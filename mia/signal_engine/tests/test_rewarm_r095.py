@@ -2,6 +2,7 @@
 import asyncio
 from datetime import datetime, timezone
 
+import httpx
 import pytest
 
 pytest.importorskip("pyarrow")
@@ -21,9 +22,11 @@ def engine(tmp_path, clock, creds):
                           collector_kwargs={"clock": lambda: clock[0].timestamp(), "poll_s": 0.01, "in_session": lambda e: True})
 
 
-def drive(tmp_path, creds, steps):
+def drive(tmp_path, creds, steps, monkeypatch):
     clock = [at(9, 46)]
     calls = []
+    monkeypatch.setattr(httpx, "get", lambda *_args, **_kwargs: type("Health", (), {
+        "status_code": 200, "json": lambda self: {"kite_logged_in": bool(creds[0][0])}})())
 
     async def run():
         eng = engine(tmp_path, clock, creds)
@@ -45,24 +48,24 @@ def drive(tmp_path, creds, steps):
     return asyncio.run(run()), calls
 
 
-def test_late_login_rewarms_once(tmp_path):
+def test_late_login_rewarms_once(tmp_path, monkeypatch):
     creds = [(None, None)]
-    (eng, counts), calls = drive(tmp_path, creds, [(9, 50, None), (10, 0, ("k", "t")), (10, 1, None), (10, 30, None)])
+    (eng, counts), calls = drive(tmp_path, creds, [(9, 50, None), (10, 0, ("k", "t")), (10, 1, None), (10, 30, None)], monkeypatch)
     assert counts == [0, 1, 1, 1]                               # nothing without a credential, exactly one run after login
     assert calls[0][2] is True and calls[0][0] == len(eng.runtimes)
 
 
-def test_no_rewarm_when_the_token_was_there_at_warmup(tmp_path):
-    (eng, counts), calls = drive(tmp_path, [("k", "t")], [(10, 0, None), (10, 5, None)])
+def test_no_rewarm_when_the_token_was_there_at_warmup(tmp_path, monkeypatch):
+    (eng, counts), calls = drive(tmp_path, [("k", "t")], [(10, 0, None), (10, 5, None)], monkeypatch)
     assert counts == [0, 0] and eng._warm_cred_missing is False
 
 
-def test_rewarm_waits_for_a_closed_minute_and_stops_at_the_close(tmp_path):
+def test_rewarm_waits_for_a_closed_minute_and_stops_at_the_close(tmp_path, monkeypatch):
     creds = [(None, None)]
-    (eng, counts), calls = drive(tmp_path, creds, [(9, 15, ("k", "t")), (9, 16, None)])
+    (eng, counts), calls = drive(tmp_path, creds, [(9, 15, ("k", "t")), (9, 16, None)], monkeypatch)
     assert counts == [0, 1]
     creds2 = [(None, None)]
-    (eng2, counts2), _ = drive(tmp_path / "b", creds2, [(15, 40, ("k", "t"))])
+    (eng2, counts2), _ = drive(tmp_path / "b", creds2, [(15, 40, ("k", "t"))], monkeypatch)
     assert counts2 == [0]                                       # after idle_after nothing is re-warmed
 
 
