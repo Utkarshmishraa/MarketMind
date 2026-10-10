@@ -47,6 +47,11 @@ def git(root, *args):
     return run(["git", "-C", root, *args])
 
 
+def wsl_path(path):
+    # --exec bypasses WSL's shell string reconstruction; use drive/forward paths.
+    return run(["wsl.exe", "-d", "Ubuntu-22.04", "--exec", "wslpath", "-a", Path(path).as_posix()])
+
+
 def clean(root):
     if git(root, "status", "--porcelain", "--untracked-files=all"):
         raise Refused(f"uncommitted work preserved in {root}")
@@ -506,8 +511,8 @@ class Coordinator:
             cwd = root / "mia" if all(p.startswith("mia/") for p in paths) else root
             test_args = [str(Path(p).relative_to("mia")) if cwd != root else p for p in paths]
             if os.name == "nt":
-                wcwd = run(["wsl.exe", "-d", "Ubuntu-22.04", "--", "wslpath", "-a", str(cwd)])
-                return ["wsl.exe", "-d", "Ubuntu-22.04", "--", "bash", "-c",
+                wcwd = wsl_path(cwd)
+                return ["wsl.exe", "-d", "Ubuntu-22.04", "--exec", "bash", "-c",
                         'cd "$1" && shift && exec /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider "$@"',
                         "collaboration-tests", wcwd, *test_args]
             return [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *[str(root / p) for p in paths]]
@@ -515,21 +520,20 @@ class Coordinator:
         if all(p.startswith(client + "tests/") and p.endswith((".js", ".jsx", ".ts", ".tsx")) and "/e2e/" not in p for p in paths):
             wcwd = str(root / client)
             if os.name == "nt":
-                wcwd = run(["wsl.exe", "-d", "Ubuntu-22.04", "--", "wslpath", "-a", wcwd])
+                wcwd = wsl_path(wcwd)
             cmd = ['bash', str(Path(__file__).with_name("collaboration-targeted.sh")), wcwd,
                    *[p[len(client):] for p in paths]]
             if os.name == "nt":
-                cmd[1] = run(["wsl.exe", "-d", "Ubuntu-22.04", "--", "wslpath", "-a", cmd[1]])
-            return (["wsl.exe", "-d", "Ubuntu-22.04", "--"] if os.name == "nt" else []) + cmd
+                cmd[1] = wsl_path(cmd[1])
+            return (["wsl.exe", "-d", "Ubuntu-22.04", "--exec"] if os.name == "nt" else []) + cmd
         raise Refused("targeted test runner not configured for these paths; do not silently skip it")
 
     def wsl(self, tree, script, *args):
         if os.name == "nt":
-            objects = run(["wsl.exe", "-d", "Ubuntu-22.04", "--", "wslpath", "-a", str(self.root / ".git/objects")])
-            bridge = run(["wsl.exe", "-d", "Ubuntu-22.04", "--", "wslpath", "-a",
-                          str(Path(__file__).with_name("collaboration-wsl-check.sh"))])
+            objects = wsl_path(self.root / ".git/objects")
+            bridge = wsl_path(Path(__file__).with_name("collaboration-wsl-check.sh"))
             sha = git(tree, "rev-parse", "HEAD")
-            return ["wsl.exe", "-d", "Ubuntu-22.04", "--", "bash", bridge, objects, sha, script, *args]
+            return ["wsl.exe", "-d", "Ubuntu-22.04", "--exec", "bash", bridge, objects, sha, script, *args]
         return ["bash", str(Path(tree) / "scripts" / script), *args]
 
     def validation(self, subject, tree, sha, level, commands):

@@ -423,3 +423,10 @@ def test_fast_failure_marks_task_failed_with_checkpoint_preserved(c, monkeypatch
     assert c.validate("T-1", task["lease"], "fast")["status"] == "FAIL"
     assert c.task("T-1")["status"] == "FAILED"
     assert m.git(task["worktree"], "rev-parse", "HEAD") == sha
+
+
+def test_wsl_paths_bypass_shell_reconstruction(monkeypatch):
+    calls = []
+    monkeypatch.setattr(m, "run", lambda argv: calls.append(argv) or "/mnt/c/fixture")
+    assert m.wsl_path(Path("C:/fixture")) == "/mnt/c/fixture"
+    assert calls[0][3:6] == ["--exec", "wslpath", "-a"]
