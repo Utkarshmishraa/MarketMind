@@ -87,6 +87,8 @@ Run `bash scripts/precheck.sh client` in WSL; logs are kept in the printed /tmp/
   (net_since_entry / net_today per its basis); UNKNOWN only when the contract says unknown. Fix code or fixture with the reason.
 - **T-661:** global-alert-sound: getByRole('alert') resolves to 3 elements (T-649 announce-once); exactly one live alert region.
 - **T-662:** t607-personal-trades-fit list only 60% in viewport at 1280x720; t630-shell-version shows 'unversioned' not the build SHA.
+- **After T-658..T-662, the verify-sweep failures (Next.js, your lane):** T-510 + T-532 (Personal trades v2 trade file uses the
+  screen), T-509 (font too small; T-583 re-measure), T-529 (live-data UI audit, Next.js pages). One commit per ticket, precheck client.
 - **Visual:** 6/6 baselines differ ~1% after T-646/T-649; update ONLY after the fixes above, with the reason per image, for lead review.
 
 ## (older) FIRST for Codex — 06:45 10 Oct (lead review of T-646/T-648/T-649/T-650/T-651)
