@@ -1,5 +1,15 @@
 # MarketMind — instructions for all coding agents
 
+## Current collaboration mandate (owner, 10 Oct 2026)
+For new coordinated work, read `AGENTS.md` and `docs/COLLABORATION.md` first.
+Claude Code and Codex are equal developers in isolated native task worktrees.
+The SQLite task store is authoritative; serialized integration produces one
+consolidated draft release PR. The owner is the sole mandatory reviewer and
+production authority. No third AI, direct main push, automatic merge/deploy or
+repository permission change. This replaces conflicting historical shared-checkout,
+lead-reviewer and automatic-promotion instructions below, preserving all product,
+secret-handling, no-order and validation invariants.
+
 MarketMind is two projects in one repository. **MIA** (Market Inteli Assist) handles market data, Orchestrator decisions and risk, trade tracking and the dashboards. **AIAD** is the local AI app. Both run inside WSL Ubuntu-22.04 under systemd on Windows machines.
 MarketMind is decision support only: **the system never places, modifies or cancels a broker order.**
 

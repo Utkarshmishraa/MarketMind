@@ -1,5 +1,10 @@
 # MarketMind process rules (T-255, R-078)
 
+Current owner mandate: `docs/COLLABORATION.md` governs new two-agent coordination,
+task ownership, isolated worktrees, single release PR and owner-only acceptance.
+Historical mandatory lead/specialist sign-offs and direct promotion below are
+superseded where they conflict; product safety and validation remain required.
+
 Binding for the user and every agent. Source: `docs/reviews/2026-10/07-product-pmo.md` sections 3.3 and 4 and the
 user's mandate of 5 Oct 2026 ("stable first; every change has a recorded reason"). Where the PMO report says
 "proposed", this file is the rule once the user has accepted decision D2 (change freeze); the tools already enforce
