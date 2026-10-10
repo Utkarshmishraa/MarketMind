@@ -1,10 +1,18 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from typing import Any
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from orchestrator.contracts import SetupState
+
+_log = logging.getLogger(__name__)
+_IST = ZoneInfo("Asia/Kolkata")
+# T-487 (01 D7, P1-14): the restart marker named by the architecture review.
+FORECAST_RESET_BY_RESTART = "FORECAST_RESET_BY_RESTART"
 
 
 @dataclass
@@ -69,6 +77,56 @@ _VOLATILE_WATCH_STATES = frozenset(
     {SetupState.WATCHING, SetupState.SETUP_FORMING, SetupState.WATCH_CE, SetupState.WATCH_PE}
 )
 _ACTIVE_WATCH = frozenset({SetupState.WATCH_CE, SetupState.WATCH_PE})
+# States the engine holds as its live setup (evaluate keeps self._current only in these). A stored row in one of
+# them means a setup was in progress when the process stopped.
+_LIVE_STATES = _VOLATILE_WATCH_STATES | {SetupState.ARMED}
+
+
+def _parse_ts(value: Any) -> datetime:
+    parsed = datetime.fromisoformat(str(value))
+    if parsed.tzinfo is None:
+        raise ValueError(f"timestamp without timezone: {value!r}")
+    return parsed
+
+
+def _forecast_from_payload(payload: dict) -> CanonicalForecast:
+    """Rebuild a live setup from its stored `forecasts.payload_json`. Raises on any missing or malformed field the
+    state machine needs (direction, levels, expiry), so a damaged row is reset, never half-restored."""
+    direction = payload["direction_candidate"]
+    if direction not in ("CE", "PE"):
+        raise ValueError(f"direction_candidate {direction!r} is not CE or PE")
+    levels = {}
+    for name in ("watch_level", "entry_trigger_level", "invalidation_level"):
+        value = payload[name]
+        if value is None:
+            raise ValueError(f"{name} is missing")
+        levels[name] = float(value)
+    if payload.get("expires_at") is None:
+        raise ValueError("expires_at is missing")
+    return CanonicalForecast(
+        forecast_id=str(payload["forecast_id"]),
+        underlying=payload.get("underlying", "NIFTY"),
+        direction_candidate=direction,
+        created_at=_parse_ts(payload["created_at"]),
+        updated_at=_parse_ts(payload["updated_at"]),
+        expires_at=_parse_ts(payload["expires_at"]),
+        spot_at_creation=float(payload.get("spot_at_creation") or 0.0),
+        market_regime=payload.get("market_regime", "UNCERTAIN"),
+        data_confidence=payload.get("data_confidence", "LOW"),
+        directional_evidence=payload.get("directional_evidence", "WEAK"),
+        trade_quality=payload.get("trade_quality", "POOR"),
+        technical_evidence=dict(payload.get("technical_evidence") or {}),
+        breadth_evidence=dict(payload.get("breadth_evidence") or {}),
+        oi_evidence=dict(payload.get("oi_evidence") or {}),
+        provider_evidence=dict(payload.get("provider_evidence") or {}),
+        support=payload.get("support"),
+        resistance=payload.get("resistance"),
+        reasons=list(payload.get("reasons") or []),
+        conflicts=list(payload.get("conflicts") or []),
+        warnings=list(payload.get("warnings") or []),
+        status=SetupState(payload["status"]),
+        **levels,
+    )
 
 
 def _assess_trade_quality(
@@ -114,6 +172,11 @@ class ForecastEngine:
     def __init__(self) -> None:
         self._current: CanonicalForecast | None = None
         self._history: list[CanonicalForecast] = []
+        # T-487: outcome of the startup restore (None until restore() runs) and the active reset marker. While the
+        # marker is set every NO_SETUP forecast carries FORECAST_RESET_BY_RESTART; a freshly established setup
+        # clears it.
+        self._restart: dict | None = None
+        self._reset_marker: dict | None = None
 
     @property
     def current(self) -> CanonicalForecast | None:
@@ -134,6 +197,12 @@ class ForecastEngine:
     def _no_setup_forecast(
         self, close: float, now: datetime, regime: str, data_confidence: str
     ) -> CanonicalForecast:
+        warnings: list[str] = []
+        if self._reset_marker is not None:
+            warnings.append(
+                f"{FORECAST_RESET_BY_RESTART}: setup {self._reset_marker['previous_forecast_id']} "
+                f"({self._reset_marker['previous_status']}) was lost in a restart; NO_TRADE until a new setup forms"
+            )
         return CanonicalForecast(
             underlying="NIFTY",
             spot_at_creation=close,
@@ -141,8 +210,66 @@ class ForecastEngine:
             updated_at=now,
             market_regime=regime,
             data_confidence=data_confidence,
+            warnings=warnings,
             status=SetupState.NO_SETUP,
         )
+
+    def restore(self, stored: dict | None, now: datetime | None = None) -> dict | None:
+        """T-487 (01 D7, P1-14): rehydrate the setup state machine from the last stored `forecasts` row.
+
+        * No row, a row from an earlier IST session, or a row in a non-live state: clean start, returns None.
+        * A live row (WATCH_CE / WATCH_PE / ARMED) from today's IST session that parses and has not expired:
+          restored as the current setup with the same forecast_id, so the next cycle continues it (no re-trigger,
+          no missed entry). Returns None.
+        * A live row from today that cannot be continued (expired during the outage, or damaged): the engine sets
+          the FORECAST_RESET_BY_RESTART marker and stays at NO_SETUP (no trade) until a new setup is established.
+          Returns the closed row (status CANCELLED, marker in warnings) for the caller to persist.
+        """
+        if now is None:
+            now = datetime.now(timezone.utc)
+        self._restart = {"outcome": "CLEAN_START", "at": now.isoformat(), "previous_forecast_id": None}
+        if not stored:
+            return None
+        status = str(stored.get("status") or "")
+        try:
+            live = SetupState(status) in _LIVE_STATES
+        except ValueError:
+            live = False
+        if not live:
+            return None
+        try:
+            previous_day = _parse_ts(stored["updated_at"]).astimezone(_IST).date()
+        except (KeyError, TypeError, ValueError):
+            previous_day = None   # unreadable time: cannot prove it is an old session, so it is reset below
+        if previous_day is not None and previous_day != now.astimezone(_IST).date():
+            return None   # an earlier session's setup ended with that session
+
+        try:
+            forecast = _forecast_from_payload(stored)
+        except (KeyError, TypeError, ValueError) as exc:
+            reason = f"stored row could not be restored: {exc}"
+        else:
+            if now < forecast.expires_at:
+                self._current = forecast
+                self._reset_marker = None
+                self._restart = {"outcome": "RESTORED", "at": now.isoformat(),
+                                 "previous_forecast_id": forecast.forecast_id, "previous_status": status}
+                _log.info("T-487 forecast restored after restart: %s %s", forecast.forecast_id, status)
+                return None
+            reason = f"setup expired at {forecast.expires_at.isoformat()} during the restart"
+
+        previous_id = str(stored.get("forecast_id") or "unknown")
+        self._current = None
+        self._reset_marker = {"event": FORECAST_RESET_BY_RESTART, "previous_forecast_id": previous_id,
+                              "previous_status": status, "reason": reason, "at": now.isoformat()}
+        self._restart = {"outcome": FORECAST_RESET_BY_RESTART, **self._reset_marker}
+        _log.warning("%s: setup %s (%s) not restored: %s", FORECAST_RESET_BY_RESTART, previous_id, status, reason)
+        closed = dict(stored)
+        closed["forecast_id"] = previous_id
+        closed["status"] = SetupState.CANCELLED.value
+        closed["updated_at"] = now.isoformat()
+        closed["warnings"] = [*list(stored.get("warnings") or []), f"{FORECAST_RESET_BY_RESTART}: {reason}"]
+        return closed
 
     def evaluate(
         self,
@@ -318,6 +445,7 @@ class ForecastEngine:
             status=state,
         )
         self._current = f
+        self._reset_marker = None   # T-487: the setup is re-established from fresh evidence
         return f
 
     def reset(self) -> None:
@@ -326,9 +454,20 @@ class ForecastEngine:
             self._current = None
 
     def summary_dict(self) -> dict:
+        restart = {"restart": self._restart, "reset_marker": self._reset_marker}
         if self._current is None:
-            return {"status": SetupState.NO_SETUP.value, "forecast": None}
+            return {"status": SetupState.NO_SETUP.value, "forecast": None, **restart}
         return {
             "status": self._current.status.value,
             "forecast": self._current.to_dict(),
+            **restart,
         }
+
+
+def rehydrate(engine: ForecastEngine, repo: Any, now: datetime | None = None) -> dict | None:
+    """T-487: restore `engine` from the last NIFTY `forecasts` row at startup, and persist the closed row when the
+    setup had to be reset, so the store and the live engine agree."""
+    closed = engine.restore(repo.latest_forecast("NIFTY"), now=now)
+    if closed is not None:
+        repo.save_forecast(closed)
+    return engine.summary_dict()["restart"]

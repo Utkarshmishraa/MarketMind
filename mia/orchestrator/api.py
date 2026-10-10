@@ -286,6 +286,10 @@ def create_app(
         manager.initialize_health()
         if repo.latest_decision() is None:
             engine.create_decision()
+        # T-487 (01 D7, P1-14): continue today's NIFTY setup from the last forecasts row, or mark it
+        # FORECAST_RESET_BY_RESTART (NO_SETUP until re-established), before the decision scheduler starts.
+        from orchestrator.forecast import rehydrate as rehydrate_forecast
+        rehydrate_forecast(forecast_engine, repo)
         # T-250 ADR-2: supervised workers; a crash is logged with traceback, recorded, restarted with back-off and
         # shown in /health. Worker coroutines are unchanged.
         sv = supervisor
@@ -1483,6 +1487,8 @@ def create_app(
             "status": forecast_summary["status"],
             "setup": forecast_summary["forecast"],
             "stored": stored,
+            "restart": forecast_summary["restart"],             # T-487: RESTORED / FORECAST_RESET_BY_RESTART / CLEAN_START
+            "reset_marker": forecast_summary["reset_marker"],   # T-487: set while NO_TRADE awaits a new setup
             "trading_mode": config.trading_mode,
             "as_of": utc_iso(datetime.now(timezone.utc)),
         }
