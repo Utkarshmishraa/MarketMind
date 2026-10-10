@@ -355,7 +355,7 @@ def test_exit_events_get_no_verdict(tmp_path, gate_root):
 
 def trades(sessions: int = 80, per_session: int = 2) -> list[dict]:
     out = []
-    for n, day in enumerate(weekdays_before(date(2026, 4, 30), sessions)):
+    for n, day in enumerate(weekdays_before(date(2026, 12, 31), sessions)):
         for k in range(per_session):
             win = (n + k) % 4 != 0
             out.append({"layer": "MODELLED", "interval": "5minute", "symbol": "X", "family": "INTRADAY_BREAKDOWN",

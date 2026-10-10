@@ -222,18 +222,18 @@ def test_summary_numbers():
 
 
 def test_build_keeps_layers_apart_and_splits_holdout():
-    rows = [trade(f"2026-01-{d:02d}", 10 * d) for d in range(1, 9)]
-    rows += [trade("2026-01-05", -999, "STOP_FIRST", layer="REAL_OPTION", interval="minute")]
+    rows = [trade(f"2026-11-{d:02d}", 10 * d) for d in range(1, 9)]
+    rows += [trade("2026-11-03", -999, "STOP_FIRST", layer="REAL_OPTION", interval="minute")]
     out = stats.build(rows, CONFIG, holdout_fraction=0.25)
     assert set(out["layers"]) == {"MODELLED|5minute", "REAL_OPTION|minute"}
     m = out["symbols"]["AAA"]["STAGED_BREAKOUT|CE"]["MODELLED|5minute"]
-    assert m["development"]["n"] == 6 and m["holdout"]["n"] == 2
-    assert m["holdout"]["from"] == "2026-01-07"                       # most recent 25 % of sessions
+    assert m["development"]["n"] == 4 and m["holdout"]["n"] == 2
+    assert m["holdout"]["from"] == "2026-11-07"                       # post-calibration 25 %, after embargo
     real = out["symbols"]["AAA"]["STAGED_BREAKOUT|CE"]["REAL_OPTION|minute"]
-    # One session cannot be split (splits.chronological_split keeps it in development); never pooled with MODELLED.
+    # One session remains development; never pooled with MODELLED.
     assert real["development"]["n"] == 1 and real["holdout"]["n"] == 0 and real["development"]["worst_trade_rupees"] == -999
     assert out["universe"]["STAGED_BREAKOUT|CE"]["MODELLED|5minute"]["development"]["worst_trade_rupees"] == 10
-    assert out["regime"]["STAGED_BREAKOUT|CE"]["TREND_UP"]["MODELLED|5minute"]["development"]["n"] == 6
+    assert out["regime"]["STAGED_BREAKOUT|CE"]["TREND_UP"]["MODELLED|5minute"]["development"]["n"] == 4
 
 
 # ── lookup ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -244,13 +244,13 @@ def test_lookup_unavailable_and_ok(tmp_path):
     missing = lookup.backtest_for("AAA", "STAGED_BREAKOUT", "CE", "OPTION", config=CONFIG, stats_path=path)
     assert missing["status"] == "UNAVAILABLE" and "no backtest statistics" in missing["reason"]
     assert lookup.backtest_for("AAA", "EQUITY_BREAKOUT", "CE", "EQUITY", config=CONFIG)["status"] == "UNAVAILABLE"
-    rows = [trade(f"2026-01-{d:02d}", 10 * d) for d in range(1, 9)] + [trade("2026-01-02", 5, layer="REAL_OPTION",
+    rows = [trade(f"2026-11-{d:02d}", 10 * d) for d in range(1, 9)] + [trade("2026-11-02", 5, layer="REAL_OPTION",
                                                                               interval="minute", symbol="BBB")]
     stats.write(stats.build(rows, CONFIG, holdout_fraction=0.25), path)
     lookup.reset_cache()
     got = lookup.backtest_for("AAA", "STAGED_BREAKOUT", "CE", "OPTION", config=CONFIG, stats_path=path)
     assert got["status"] == "OK" and got["primary"] == "MODELLED|5minute"
-    assert got["layers"]["MODELLED|5minute"]["symbol"]["development"]["n"] == 6
+    assert got["layers"]["MODELLED|5minute"]["symbol"]["development"]["n"] == 4
     assert got["layers"]["REAL_OPTION|minute"]["symbol"]["development"] is None   # AAA has no real-option trades
     assert got["layers"]["REAL_OPTION|minute"]["universe"]["development"]["n"] == 1
     path.write_text("{not json", encoding="utf-8")
@@ -315,7 +315,7 @@ def test_inbox_items_carry_the_backtest(tmp_path, monkeypatch):
     from orchestrator.tests.test_runtime import make_settings
 
     root = tmp_path / "data"
-    rows = [dict(trade(f"2026-01-{d:02d}", 10 * d, symbol="X"), family="F", side="PE") for d in range(1, 9)]
+    rows = [dict(trade(f"2026-11-{d:02d}", 10 * d, symbol="X"), family="F", side="PE") for d in range(1, 9)]
     stats.write(stats.build(rows, CONFIG, holdout_fraction=0.25), root / "backtest" / "stats.json")
     monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(root))
     lookup.reset_cache()
@@ -327,9 +327,9 @@ def test_inbox_items_carry_the_backtest(tmp_path, monkeypatch):
         # T-566: the row is LAPSED (old event), so the list carries the light shape; view=full has the block
         item = client.get("/api/orchestrator/inbox", params={"view": "full"}).json()["items"][0]
         assert item["backtest"]["status"] == "OK" and item["backtest"]["primary"] == "MODELLED|5minute"
-        assert item["backtest"]["layers"]["MODELLED|5minute"]["symbol"]["development"]["n"] == 6
+        assert item["backtest"]["layers"]["MODELLED|5minute"]["symbol"]["development"]["n"] == 4
         checks = {c["name"]: c for c in item["risk_gate"]["checks"]}
-        assert checks["historical_expectancy"]["status"] == "UNAVAILABLE"   # 6 trades < min_backtest_trades
+        assert checks["historical_expectancy"]["status"] == "UNAVAILABLE"   # 4 trades < min_backtest_trades
         # T-362: not PASS (Insight is down: no live quote, fail closed), and never because of the advisory backtest
         assert item["risk_gate"]["verdict"] in ("BLOCK", "UNAVAILABLE")
         assert "historical_expectancy" not in item["risk_gate"]["unavailable"]

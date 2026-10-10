@@ -35,7 +35,7 @@ from typing import Any, Callable
 
 from replay_lab.backtest import data_root, load_config
 from replay_lab.backtest.stats import LABELLED, cell_metrics, gate_cells, known_as_of, layer_key, month_folds
-from replay_lab.splits import calibration_sessions, chronological_split, load_validation
+from replay_lab.splits import calibration_sessions, embargo_sessions, embargoed_split, load_validation
 
 CERTIFIED, FAILED = "CERTIFIED", "FAILED"
 
@@ -91,9 +91,11 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
     holdout_min = int(minimum["holdout_trades"])
     min_trades = int(gate["min_trades"])
     sessions = sorted({t["session"] for t in trades})
-    dev, hold = chronological_split(sessions, float(split["holdout_fraction"]), calibration_sessions(validation))
+    split_result = embargoed_split(sessions, float(split["holdout_fraction"]),
+                                   calibration_sessions(validation), embargo_sessions(validation))
+    dev, gap, hold = split_result["development"], split_result["embargo"], split_result["holdout"]
     dev_set, hold_set = set(dev), set(hold)
-    folds = month_folds(dev, int(split.get("walk_forward_min_train", 10)))
+    folds = month_folds(dev, int(split.get("walk_forward_min_train", 10)), split_result["embargo_sessions"])
     families, classes = library.get("families") or {}, library.get("classes") or {}
     results, dev_ok, p_values = [], {}, {}
     for key, rows in sorted(candidate_cells(trades, gate, library).items()):
@@ -148,8 +150,10 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
                                 "fdr_q": q, "trials": len(p_values)},
                         "holdout": {**entry["holdout"], "sessions_range": [hold[0], hold[-1]] if hold else None,
                                     "reasons": entry["reasons"]}})
-    return {"records": records, "cells": results, "trials": len(p_values),
+    return {"records": records, "cells": results, "trials": len(p_values), "split_rule": split_result["rule"],
+            "embargo_sessions": split_result["embargo_sessions"],
             "development": {"from": dev[0] if dev else None, "to": dev[-1] if dev else None, "sessions": len(dev)},
+            "embargo": {"from": gap[0] if gap else None, "to": gap[-1] if gap else None, "sessions": len(gap)},
             "holdout": {"from": hold[0] if hold else None, "to": hold[-1] if hold else None, "sessions": len(hold)}}
 
 
@@ -318,7 +322,7 @@ def format_report(report: dict) -> str:
                          + (f"  ({'; '.join(c.get('reasons') or [])})" if c.get("reasons") else ""))
     eligible = [c for c in report.get("cells") or [] if c["thresholds"] == "PASS" and c["certification"] == CERTIFIED
                 and c["family_status"] == "PROVEN"]
-    lines.append(f"  universe cells: {len(report.get('cells') or [])}, eligible (thresholds + certified) {len(eligible)}")
+    lines.append(f"  universe cells: {len(report.get('cells') or [])}, policy-eligible (thresholds + certified) {len(eligible)}; policy status only, not evidence of strategy edge")
     for c in report.get("cells") or []:
         lines.append(f"    {c['family']:<19} {c['side']:<4} {c['regime_key']:<33} n={c['n']:<5} "
                      f"{c['thresholds']:<4} cert {c['certification'] or '-':<9} {','.join(c['reasons'])}")

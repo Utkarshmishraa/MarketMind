@@ -36,7 +36,7 @@ from typing import Any
 
 import yaml
 
-from replay_lab.splits import chronological_split, load_validation, walk_forward
+from replay_lab.splits import calibration_sessions, embargo_sessions, embargoed_split, load_validation, walk_forward
 from replay_lab.tools.scoreboard import (IST, LAB, PremiumBars, equity_stats, label_trades, load_configs,
                                          mia_trades)
 
@@ -83,9 +83,11 @@ def _better(cand: dict, base: dict, promo: dict) -> list[str]:
 def evaluate(sessions: list[str], baseline: list[dict], candidate: list[dict], validation: dict) -> dict:
     """Split, walk-forward and holdout comparison with the verdict. Pure: no I/O."""
     split, minimum, promo = validation["split"], validation["minimum_sample"], validation["promotion"]
-    dev, holdout = chronological_split(sessions, float(split["holdout_fraction"]))
+    split_result = embargoed_split(sessions, float(split["holdout_fraction"]), calibration_sessions(validation),
+                                   embargo_sessions(validation))
+    dev, gap, holdout = (split_result["development"], split_result["embargo"], split_result["holdout"])
     folds = walk_forward(dev, int(split["walk_forward_min_train"]), int(split["walk_forward_step"]),
-                         exclude_holdout=False)
+                         exclude_holdout=False, embargo=split_result["embargo_sessions"])
     fold_rows = []
     for train, test in folds:
         b, c = _stats(baseline, set(test)), _stats(candidate, set(test))
@@ -115,6 +117,8 @@ def evaluate(sessions: list[str], baseline: list[dict], candidate: list[dict], v
         reject.append(f"walk-forward: candidate not worse in {win_share} of folds < {promo['min_fold_win_share']}")
     verdict = "INSUFFICIENT_SAMPLE" if sample else ("REJECT" if reject else "PROMOTE_CANDIDATE")
     return {"verdict": verdict, "insufficient": sample, "reasons": reject,
+            "split_rule": split_result["rule"], "embargo_sessions": gap,
+            "embargo_length": split_result["embargo_sessions"],
             "development_sessions": dev, "holdout_sessions": holdout,
             "development": {"current": dev_b, "candidate": dev_c}, "holdout": {"current": hold_b, "candidate": hold_c},
             "walk_forward": {"folds": fold_rows, "candidate_not_worse_share": win_share}}

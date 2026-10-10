@@ -295,18 +295,20 @@ def _cell(result, symbol="AAA"):
 
 
 def test_a_future_trade_never_counts():
-    trades = [tr("AAA", "2026-01-05", 100.0, horizon_end="2026-01-06"),
-              tr("AAA", "2026-01-06", -500.0, "STOP_FIRST", horizon_end="2026-01-07"),
-              tr("AAA", "2026-01-08", -900.0, "STOP_FIRST", horizon_end="2026-01-09"),
-              {**tr("AAA", "2026-01-02", -700.0, "STOP_FIRST"), "horizon_complete": False}]
-    out = stats.gate_cells(trades, ALL_SESSIONS, as_of="2026-01-07", holdout_fraction=0.25, calibration=[],
+    trades = [tr("AAA", "2026-11-05", 100.0, horizon_end="2026-11-06"),
+              tr("AAA", "2026-11-10", -500.0, "STOP_FIRST", horizon_end="2026-11-11"),
+              tr("AAA", "2026-11-12", -900.0, "STOP_FIRST", horizon_end="2026-11-13"),
+              {**tr("AAA", "2026-11-02", -700.0, "STOP_FIRST"), "horizon_complete": False}]
+    # Filler sessions create enough history for an uncontaminated development sample; they have no regime evidence.
+    trades += [tr("AAA", f"2026-11-{day:02d}", 1.0, regime_key=None) for day in (3, 4, 6, 7, 8, 9)]
+    out = stats.gate_cells(trades, ALL_SESSIONS, as_of="2026-11-10", holdout_fraction=0.25, calibration=[],
                            min_train=1)
     assert _cell(out)["n"] == 1 and _cell(out)["expectancy"] == 100.0
     trades[1]["net_rupees"] = trades[2]["net_rupees"] = 10 ** 6       # rewrite the future: nothing changes
-    again = stats.gate_cells(trades, ALL_SESSIONS, as_of="2026-01-07", holdout_fraction=0.25, calibration=[],
+    again = stats.gate_cells(trades, ALL_SESSIONS, as_of="2026-11-10", holdout_fraction=0.25, calibration=[],
                              min_train=1)
     assert again["cells"] == out["cells"]
-    assert stats.known_as_of(trades[0], date(2026, 1, 7)) and not stats.known_as_of(trades[1], date(2026, 1, 7))
+    assert stats.known_as_of(trades[0], date(2026, 11, 10)) and not stats.known_as_of(trades[1], date(2026, 11, 10))
 
 
 def test_bootstrap_is_seeded_and_order_independent():
@@ -321,20 +323,20 @@ def test_bootstrap_is_seeded_and_order_independent():
 def test_cell_stress_break_even_folds_and_peer_shrinkage():
     trades = []
     for i, symbol in enumerate(["AAA", "BBB", "CCC", "DDD", "EEE", "FFF"]):
-        for month in ("01", "02", "03"):
+        for month in ("01", "02", "03", "04"):
             trades.append(tr(symbol, f"2026-{month}-{10 + i:02d}", 200.0 if symbol != "AAA" else -100.0,
                              "T1_BEFORE_STOP" if symbol != "AAA" else "STOP_FIRST"))
     out = stats.gate_cells(trades, ALL_SESSIONS, holdout_fraction=0.25, calibration=[], min_train=6)
-    assert out["folds"] == ["2026-02", "2026-03"]
+    assert out["folds"] == ["2026-03"]
     aaa = _cell(out)
     k = CONFIG["gate_cache"]["peer"]["shrinkage_k"]
     sector = next(c for c in out["cells"] if c["symbol"] == "SECTOR:Bank")
     assert sector["symbols"] == 6 and aaa["peer_source"].startswith("PEER:sector=Bank")
-    assert aaa["shrunk_expectancy"] == round((3 * -100.0 + k * sector["expectancy"]) / (3 + k), 2)
+    assert aaa["shrunk_expectancy"] == round((aaa["n"] * aaa["expectancy"] + k * sector["expectancy"]) / (aaa["n"] + k), 2)
     stress = CONFIG["gate_cache"]["cost_stress_multiplier"]
     assert aaa["stressed_expectancy"] == round(-100.0 - (stress - 1) * 20.0, 2)
     assert aaa["break_even_t1_rate"] == round((1 + 0.1) / (1 + 0.72), 4)
-    assert aaa["wf_folds"] == 2 and aaa["wf_positive_share"] == 0.0
+    assert aaa["wf_folds"] == 1 and aaa["wf_positive_share"] == 0.0
     assert {c["scope"] for c in out["cells"]} == {"SYMBOL", "SECTOR", "BUCKET", "UNIVERSE"}
     assert out["trials"] == 6
 
@@ -342,7 +344,7 @@ def test_cell_stress_break_even_folds_and_peer_shrinkage():
 def test_cells_use_development_sessions_only():
     trades = [tr("AAA", f"2026-03-{d:02d}", 100.0) for d in range(2, 10)]
     out = stats.gate_cells(trades, CONFIG, holdout_fraction=0.25, calibration=[], min_train=1)
-    assert _cell(out)["n"] == 6 and out["holdout_sessions"] == 2
+    assert _cell(out)["n"] == 4 and out["holdout_sessions"] == 2 and out["embargo"]["sessions"] == 2
 
 
 # ── equity labelling ─────────────────────────────────────────────────────────────────────────────────────────
@@ -387,7 +389,7 @@ def test_gate_store_pragmas_atomic_runs_and_read_only_lookup(tmp_path):
     store.finish_run(run_id, "v1", result["cells"], [{"session": "2026-03-02", "nifty_trend": "TREND_UP",
                                                       "vix_state": "NORMAL_VOL", "breadth": 0.6}], result["trials"])
     row = store.cell("AAA", "INTRADAY_BREAKOUT", "CE", "TREND_UP|NORMAL_VOL|ALIGNED", "MODELLED|5minute", "v1")
-    assert row["n"] == 10 and row["scope"] == "SYMBOL" and row["run_id"] == run_id
+    assert row["n"] == 8 and row["scope"] == "SYMBOL" and row["run_id"] == run_id
     assert store.latest_run()["status"] == "COMPLETE" and store.regime("2026-03-02")["breadth"] == 0.6
     # a failing write leaves the previous cells untouched and marks the run FAILED
     bad = store.begin_run("v1")

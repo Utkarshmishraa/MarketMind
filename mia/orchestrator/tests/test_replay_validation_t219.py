@@ -15,7 +15,7 @@ from orchestrator.ideas.router import build_router
 from orchestrator.ideas.store import IdeaStore
 from replay_lab import replay_ideas
 from replay_lab.backtest import stats
-from replay_lab.splits import calibration_sessions, chronological_split, load_validation, walk_forward
+from replay_lab.splits import calibration_sessions, chronological_split, embargoed_split, load_validation, walk_forward
 from replay_lab.tools import scoreboard as sb
 
 CALIBRATION = ["2026-09-29", "2026-09-30", "2026-10-01"]
@@ -79,8 +79,12 @@ def test_split_keeps_calibration_sessions_out_of_holdout():
     assert hold == ["2026-09-26", "2026-09-27", "2026-09-28"]
     dates = [date.fromisoformat(d) for d in days]
     assert [d.isoformat() for d in chronological_split(dates, 0.25, calibration=CALIBRATION)[1]] ==         ["2026-09-28", "2026-10-05", "2026-10-06"]
+    guarded = embargoed_split(days, 0.25, calibration=CALIBRATION, embargo=2)
+    assert guarded["holdout"] == []  # two post-calibration sessions cannot support both the 2-session gap and holdout
+    assert guarded["embargo"] == ["2026-10-05", "2026-10-06"]
+    assert "2026-09-28" in guarded["development"]  # holdout must follow the final calibration session
     seen = {s for train, test in walk_forward(days, 5, 2, 0.25, calibration=CALIBRATION) for s in train + test}
-    assert not seen & {"2026-09-28", "2026-10-05", "2026-10-06"} and set(CALIBRATION) <= seen
+    assert not seen & set(guarded["embargo"] + guarded["holdout"]) and set(CALIBRATION) <= seen
 
 
 def _trade(session, layer, interval):
@@ -95,14 +99,15 @@ def test_backtest_stats_split_is_global_and_excludes_calibration():
     rows = [_trade(s, "MODELLED", "5minute") for s in modelled] + [_trade(s, "REAL_OPTION", "minute") for s in real]
     out = stats.build(rows, {"config_version": "x"}, holdout_fraction=0.25, calibration=CALIBRATION)
     m, r = out["layers"]["MODELLED|5minute"], out["layers"]["REAL_OPTION|minute"]
-    assert m["holdout"] == {"from": "2026-09-28", "to": "2026-10-06", "sessions": 3}
-    # same calendar in both layers: 28 Sep is holdout everywhere, the calibration sessions development everywhere
-    assert r["holdout"] == {"from": "2026-09-28", "to": "2026-09-28", "sessions": 1}
-    assert r["development"] == {"from": "2026-09-29", "to": "2026-10-01", "sessions": 3}
+    assert m["holdout"] == {"from": None, "to": None, "sessions": 0}
+    # Calibration remains development; the two post-calibration sessions are embargo, leaving no holdout.
+    assert m["development"]["from"] == "2026-09-10" and m["development"]["to"] == "2026-10-01"
+    assert r["holdout"] == {"from": None, "to": None, "sessions": 0}
+    assert r["development"] == {"from": "2026-09-28", "to": "2026-10-01", "sessions": 4}
     holdout_n = out["universe"]["STAGED_BREAKOUT|CE"]["REAL_OPTION|minute"]["holdout"]["n"]
-    assert holdout_n == 1
+    assert holdout_n == 0
     assert out["split"]["scope"] == "global_calendar" and out["split"]["calibration_sessions"] == CALIBRATION
-    assert out["split"]["holdout"]["sessions"] == 3
+    assert out["split"]["embargo"]["sessions"] == 2 and out["split"]["holdout"]["sessions"] == 0
 
 
 # ── F9-6 / F9-7: POST /replay/ideas without universe bars → named 409, nothing overwritten ───────────────────

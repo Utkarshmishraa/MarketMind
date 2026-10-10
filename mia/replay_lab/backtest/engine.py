@@ -24,6 +24,7 @@ uses), and ``horizon_end`` / ``horizon_complete`` so statistics can be computed 
 from __future__ import annotations
 
 import calendar
+import hashlib
 import json
 import math
 from bisect import bisect_left
@@ -275,7 +276,50 @@ def _activated(idea) -> tuple[datetime, Any] | None:
     return act.at, plan
 
 
-def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callable[[date], str | None]) -> list[dict]:
+def _record_rejection(rows: list[dict] | None, layer: str, interval: str, symbol: str, candidate: Any,
+                      reason_code: str, reason: str, at: datetime | None = None) -> None:
+    """Append one deterministic row for a concrete simulator candidate rejected by a backtest filter.
+
+    This deliberately does not turn a missing signal into a candidate: only an object emitted by an idea/signal
+    simulator can be recorded. The optional sink keeps existing engine return types and callers unchanged.
+    """
+    if rows is None:
+        return
+    value = candidate.get if isinstance(candidate, dict) else lambda key, default=None: getattr(candidate, key, default)
+    when = at or value("entry_at") or value("confirmed_at")
+    family = str(value("family", "") or "")
+    side = str(value("side", "") or "")
+    inputs = {}
+    for key in ("idea_id", "kind", "horizon", "opened_session", "entry_at", "entry", "stop", "targets",
+                "status", "underlying_invalidation", "score", "contract", "reasons", "setup", "spot",
+                "invalidation", "opening_high", "opening_low", "prev_high", "prev_low", "vwap", "volume_ratio"):
+        item = value(key)
+        if item is not None:
+            inputs[key] = item
+    events = value("events")
+    if events:
+        inputs["events"] = [{"event_id": getattr(event, "event_id", None),
+                             "type": getattr(event, "type", None),
+                             "at": getattr(event, "at", None),
+                             "price": getattr(event, "price", None),
+                             "detail": getattr(event, "detail", None)} for event in events]
+    identity = "|".join((layer, interval, symbol, str(value("idea_id", "") or ""), family, side,
+                         when.isoformat() if when else "", reason_code))
+    rows.append({"candidate_id": hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16],
+                 "layer": layer, "interval": interval, "symbol": symbol, "family": family, "side": side,
+                 "session": (when.astimezone(IST).date().isoformat() if when else None),
+                 "at": when.isoformat() if when else None, "record_type": "CANDIDATE_REJECTED", "status": "REJECTED",
+                 "reason_code": reason_code, "reason": reason, "inputs": inputs})
+
+
+def _contract_inputs(contract: Contract) -> dict:
+    return {"tradingsymbol": contract.tradingsymbol, "instrument_token": contract.instrument_token,
+            "underlying": contract.underlying, "expiry": contract.expiry.isoformat(), "strike": contract.strike,
+            "option_type": contract.option_type, "lot_size": contract.lot_size}
+
+
+def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callable[[date], str | None],
+                    rejected_candidates: list[dict] | None = None) -> list[dict]:
     """MODELLED layer for one underlying at one interval (5minute or minute)."""
     cache, model = ctx.cache, ctx.model
     symbol = nse_symbol(underlying, ctx.config)
@@ -329,7 +373,13 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
             shifted = lambda c: as_last_minute(session_premium(c), minutes)
             for idea in _staged_ideas(ctx, underlying, prev, engine_bars, contracts, shifted):
                 hit = _activated(idea)
-                if hit is None or idea.family not in ctx.families:
+                if hit is None:
+                    _record_rejection(rejected_candidates, MODELLED, interval, underlying, idea,
+                                      "NOT_ACTIVATED", "staged simulator emitted an idea without an ACTIVATED event")
+                    continue
+                if idea.family not in ctx.families:
+                    _record_rejection(rejected_candidates, MODELLED, interval, underlying, idea,
+                                      "FAMILY_NOT_SELECTED", "idea family is excluded by backtest.engine.families")
                     continue
                 at, plan = hit
                 contract = next(c for c in contracts if c.tradingsymbol == idea.contract["tradingsymbol"])
@@ -340,17 +390,34 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
         if ctx.families & set(INTRADAY.values()):
             five = bars if minutes == 5 else resample(bars, 5)
             signal = find_intraday_signal(prev, five, ctx.params)
-            if signal is None or INTRADAY[signal.side] not in ctx.families:
+            if signal is None:
+                continue
+            family = INTRADAY[signal.side]
+            candidate = {"family": family, "side": signal.side, "confirmed_at": signal.confirmed_at,
+                         "spot": signal.spot, "entry": signal.spot, "invalidation": signal.invalidation,
+                         "opening_high": signal.opening_high, "opening_low": signal.opening_low,
+                         "prev_high": signal.prev_high, "prev_low": signal.prev_low, "vwap": signal.vwap,
+                         "volume_ratio": signal.volume_ratio, "reasons": list(signal.reasons)}
+            if family not in ctx.families:
+                _record_rejection(rejected_candidates, MODELLED, interval, underlying, candidate,
+                                  "FAMILY_NOT_SELECTED", "signal family is excluded by backtest.engine.families")
                 continue
             at = signal.confirmed_at
             if busy_until is not None and at < busy_until:
+                _record_rejection(rejected_candidates, MODELLED, interval, underlying, candidate,
+                                  "BUSY_UNTIL", "a previous trade remains active through this signal time", at)
                 continue
             contract = choose_contract(contracts, signal.spot, signal.side, session, ctx.params)
             if contract is None:
+                _record_rejection(rejected_candidates, MODELLED, interval, underlying, candidate,
+                                  "NO_CONTRACT", "contract selection returned no contract", at)
                 continue
             entry_premium = premium_bars([signal.bar], contract, vol, ctx.rate, 5)[0].close
             levels = premium_levels(entry_premium, signal.spot, signal.invalidation, contract, at, ctx.params)
             if levels is None:
+                _record_rejection(rejected_candidates, MODELLED, interval, underlying,
+                                  {**candidate, "entry": entry_premium, "contract": _contract_inputs(contract)},
+                                  "NO_LEVELS", "premium level builder returned no levels", at)
                 continue
             labelled = premium_bars(horizon_bars, contract, vol, ctx.rate, minutes)
             trade = _trade(MODELLED, interval, underlying, INTRADAY[signal.side], signal.side, session, at,
@@ -362,7 +429,8 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
     return trades
 
 
-def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], str | None]) -> list[dict]:
+def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], str | None],
+                       rejected_candidates: list[dict] | None = None) -> list[dict]:
     """REAL_OPTION layer: the engines on real 1-minute premiums of live (catalogued) contracts."""
     cache = ctx.cache
     symbol = nse_symbol(underlying, ctx.config)
@@ -407,7 +475,13 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
         if ctx.families & set(STAGED.values()):
             for idea in _staged_ideas(ctx, underlying, prev, bars, contracts, option_bars):
                 hit = _activated(idea)
-                if hit is None or idea.family not in ctx.families:
+                if hit is None:
+                    _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, idea,
+                                      "NOT_ACTIVATED", "staged simulator emitted an idea without an ACTIVATED event")
+                    continue
+                if idea.family not in ctx.families:
+                    _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, idea,
+                                      "FAMILY_NOT_SELECTED", "idea family is excluded by backtest.engine.families")
                     continue
                 at, plan = hit
                 contract = next(c for c in contracts if c.tradingsymbol == idea.contract["tradingsymbol"])
@@ -418,20 +492,43 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
                                      {**base, "months_to_expiry": round((contract.expiry - session).days / 30, 1)}))
         if ctx.families & set(INTRADAY.values()):
             signal = find_intraday_signal(prev, resample(bars, 5), ctx.params)
-            if signal is None or INTRADAY[signal.side] not in ctx.families:
+            if signal is None:
+                continue
+            family = INTRADAY[signal.side]
+            candidate = {"family": family, "side": signal.side, "confirmed_at": signal.confirmed_at,
+                         "spot": signal.spot, "entry": signal.spot, "invalidation": signal.invalidation,
+                         "opening_high": signal.opening_high, "opening_low": signal.opening_low,
+                         "prev_high": signal.prev_high, "prev_low": signal.prev_low, "vwap": signal.vwap,
+                         "volume_ratio": signal.volume_ratio, "reasons": list(signal.reasons)}
+            if family not in ctx.families:
+                _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, candidate,
+                                  "FAMILY_NOT_SELECTED", "signal family is excluded by backtest.engine.families")
                 continue
             at = signal.confirmed_at
             if busy_until is not None and at < busy_until:
+                _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, candidate,
+                                  "BUSY_UNTIL", "a previous trade remains active through this signal time", at)
                 continue
             contract = choose_contract(contracts, signal.spot, signal.side, session, ctx.params)
             if contract is None:
+                _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, candidate,
+                                  "NO_CONTRACT", "contract selection returned no contract", at)
                 continue
             series = [b for b in option_bars(contract) if session <= b.session <= last_day]
             known = [b for b in series if b.ts + timedelta(minutes=1) <= at]
             if not known or at - (known[-1].ts + timedelta(minutes=1)) > timedelta(minutes=15):
+                _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying,
+                                  {**candidate, "contract": _contract_inputs(contract),
+                                   "known_premium_bars": len(known),
+                                   "latest_known_premium_at": known[-1].ts.isoformat() if known else None},
+                                  "PREMIUM_UNAVAILABLE_OR_STALE",
+                                  "no closed premium bar is available at the signal time or it is over 15 minutes old", at)
                 continue
             levels = premium_levels(known[-1].close, signal.spot, signal.invalidation, contract, at, ctx.params)
             if levels is None:
+                _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying,
+                                  {**candidate, "entry": known[-1].close, "contract": _contract_inputs(contract)},
+                                  "NO_LEVELS", "premium level builder returned no levels", at)
                 continue
             trade = _trade(REAL_OPTION, "minute", underlying, INTRADAY[signal.side], signal.side, session, at,
                            levels.entry, levels.stop, list(levels.targets), contract, series, 1, ctx.costs,
@@ -522,7 +619,8 @@ def equity_universe(ctx: "Context", symbols: list[str] | None = None) -> list[st
     return [u for u in ctx.cache.underlyings() if nse_symbol(u, ctx.config) == u]  # stocks only
 
 
-def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | None]) -> list[dict]:
+def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | None],
+                  rejected_candidates: list[dict] | None = None) -> list[dict]:
     """EQUITY layer for one stock: the live equity engine on resampled bars, labelled with cash costs."""
     eq, cache = ctx.equity, ctx.cache
     source = str(eq.get("source_interval", "5minute"))
@@ -543,7 +641,17 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
     notional = float(eq["notional_rupees"])
     trades: list[dict] = []
     for idea in simulate_equity(symbol, daily, bars, minutes, sessions, ctx.params):
-        if idea.family not in ctx.families or not idea.targets or idea.opened_session not in grouped:
+        if idea.family not in ctx.families:
+            _record_rejection(rejected_candidates, EQUITY, f"{minutes}minute", symbol, idea,
+                              "FAMILY_NOT_SELECTED", "idea family is excluded by backtest.engine.families")
+            continue
+        if not idea.targets:
+            _record_rejection(rejected_candidates, EQUITY, f"{minutes}minute", symbol, idea,
+                              "NO_TARGETS", "equity idea has no target")
+            continue
+        if idea.opened_session not in grouped:
+            _record_rejection(rejected_candidates, EQUITY, f"{minutes}minute", symbol, idea,
+                              "NO_SESSION_BARS", "equity idea session has no replay bars")
             continue
         session = idea.opened_session
         span = 1 if idea.side == "SELL" and eq.get("short_intraday_only", True) else horizon
@@ -720,7 +828,8 @@ def regime_labeller(ctx: Context) -> Callable[[date], str | None]:
 
 def run(config: dict | None = None, root: Path | None = None, symbols: list[str] | None = None,
         intervals: list[str] | None = None, layers: list[str] | None = None,
-        progress: Callable[[str], None] | None = None, regime_rows: list | None = None) -> list[dict]:
+        progress: Callable[[str], None] | None = None, regime_rows: list | None = None,
+        rejected_candidates: list[dict] | None = None) -> list[dict]:
     """Replay every layer; each trade is annotated with its regime cell. When ``regime_rows`` is a list it receives
     one regime record per traded session (for the gate cache's regime_daily table)."""
     config = config or load_config()
@@ -739,16 +848,16 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
             found: list[dict] = []
             if MODELLED in layers:
                 for interval in intervals:
-                    found += modelled_trades(ctx, underlying, interval, regime)
+                    found += modelled_trades(ctx, underlying, interval, regime, rejected_candidates)
             if REAL_OPTION in layers:
-                found += real_option_trades(ctx, underlying, regime)
+                found += real_option_trades(ctx, underlying, regime, rejected_candidates)
             trades += found
             if progress:
                 progress(f"{i}/{len(universe)} {underlying}: {len(found)} trades")
     if EQUITY in layers and ctx.families & set(EQUITY_FAMILIES):
         stocks = equity_universe(ctx, symbols)
         for i, symbol in enumerate(stocks, 1):
-            found = equity_trades(ctx, symbol, regime)
+            found = equity_trades(ctx, symbol, regime, rejected_candidates)
             trades += found
             if progress and (found or i % 50 == 0 or i == len(stocks)):
                 progress(f"equity {i}/{len(stocks)} {symbol}: {len(found)} trades")
@@ -767,6 +876,16 @@ def write_trades(trades: list[dict], path: Path) -> None:
     with open(tmp, "w", encoding="utf-8") as handle:
         for trade in trades:
             handle.write(json.dumps(trade, separators=(",", ":"), default=str) + "\n")
+    tmp.replace(path)
+
+
+def write_rejected_candidates(candidates: list[dict], path: Path) -> None:
+    """Atomically persist the per-candidate rejection artifact for a replay run."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as handle:
+        for candidate in candidates:
+            handle.write(json.dumps(candidate, separators=(",", ":"), default=str) + "\n")
     tmp.replace(path)
 
 

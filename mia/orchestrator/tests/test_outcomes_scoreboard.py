@@ -5,7 +5,7 @@ import pytest
 
 from orchestrator.ideas.series import IST, Bar
 from replay_lab import outcomes as oc
-from replay_lab.splits import chronological_split, load_validation, walk_forward
+from replay_lab.splits import chronological_split, embargoed_split, load_validation, walk_forward
 from replay_lab.tools import promote as pr
 from replay_lab.tools import scoreboard as sb
 
@@ -36,12 +36,13 @@ def test_chronological_split_keeps_latest_quarter_as_holdout():
 
 
 def test_walk_forward_never_touches_holdout():
-    days = [f"2026-10-{d:02d}" for d in range(1, 13)]
-    dev, hold = chronological_split(days, 0.25)
+    days = [f"2026-10-{d:02d}" for d in range(1, 21)]
+    split = embargoed_split(days, 0.25)
+    dev, hold, gap = split["development"], split["holdout"], split["embargo"]
     folds = walk_forward(days, min_train=5, step=2, holdout_fraction=0.25)
-    assert folds[0] == (dev[:5], dev[5:7])
+    assert folds[0] == (dev[:5], dev[7:9])
     seen = {s for train, test in folds for s in train + test}
-    assert not seen & set(hold) and seen == set(dev)
+    assert not seen & set(hold + gap) and seen == set(dev)
     with pytest.raises(ValueError):
         walk_forward(days, 0, 1)
 

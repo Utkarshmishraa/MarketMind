@@ -16,6 +16,7 @@ data:
   cache_dir: backtest                    # under the data root: <interval>/<SYMBOL>.json, options_minute/<NAME>.json
   stats_file: backtest/stats.json        # precomputed statistics read by lookup.backtest_for (small JSON)
   trades_file: backtest/trades.jsonl     # one labelled trade per line (evidence behind the statistics)
+  rejected_candidates_file: backtest/rejected_candidates.jsonl  # concrete simulator outputs rejected by replay filters
   progress_file: backtest/fetch_progress.json
   # T-225: storage of the backtest's own candle cache. json = one <interval>/<SYMBOL>.json file (legacy, still read);
   # gzip_yearly = <interval>/<SYMBOL>/<YYYY>.json.gz partitions + meta.json (coverage), written after every request

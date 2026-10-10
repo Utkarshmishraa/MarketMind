@@ -22,10 +22,24 @@ from statistics import median
 from typing import Iterable
 
 from replay_lab import baseline
-from replay_lab.splits import calibration_sessions, chronological_split, load_validation
+from replay_lab.backtest import load_config
+from replay_lab.outcomes import load_costs
+from replay_lab.splits import (SPLIT_RULE, calibration_sessions, embargo_sessions, embargoed_split,
+                               load_validation, walk_forward)
 
 SCHEMA = 1
 LABELLED = {"T1_BEFORE_STOP", "STOP_FIRST", "NEITHER"}
+
+
+def current_fingerprint(config: dict | None = None) -> str:
+    """Fingerprint the current backtest, costs, validation, labelling and split rule inputs."""
+    config = config or load_config()
+    costs = load_costs()
+    validation = load_validation()
+    payload = {"backtest": config.get("config_version"), "costs": costs.get("config_version"),
+               "split": validation["split"], "labelling": validation["labelling"], "rule": SPLIT_RULE}
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+    return sha256(canonical.encode("utf-8")).hexdigest()[:12]
 
 
 def layer_key(trade: dict) -> str:
@@ -80,26 +94,31 @@ def _split(rows: list[dict], sessions_dev: set[str], sessions_hold: set[str]) ->
 
 def build(trades: list[dict], config: dict, meta: dict | None = None, holdout_fraction: float | None = None,
           calibration: list[str] | None = None) -> dict:
-    validation = load_validation() if holdout_fraction is None or calibration is None else {}
+    validation = load_validation()
     if holdout_fraction is None:
         holdout_fraction = float(validation["split"]["holdout_fraction"])
     if calibration is None:
         calibration = calibration_sessions(validation)
+    embargo = embargo_sessions(validation)
     by_layer: dict[str, list[dict]] = defaultdict(list)
     for t in trades:
         by_layer[layer_key(t)].append(t)
     # one global calendar split (F9-3): never per layer, so no layer's development is another layer's holdout
-    all_dev, all_hold = chronological_split(sorted({t["session"] for t in trades}), holdout_fraction, calibration)
-    all_dev_set, all_hold_set = set(all_dev), set(all_hold)
+    split_result = embargoed_split(sorted({t["session"] for t in trades}), holdout_fraction, calibration, embargo)
+    all_dev, all_gap, all_hold = (split_result["development"], split_result["embargo"], split_result["holdout"])
+    all_dev_set, all_gap_set, all_hold_set = set(all_dev), set(all_gap), set(all_hold)
     layers, symbols, universe, regime = {}, defaultdict(dict), defaultdict(dict), defaultdict(dict)
     for key, rows in sorted(by_layer.items()):
         present = sorted({r["session"] for r in rows})
         dev = [s for s in present if s in all_dev_set]
+        gap = [s for s in present if s in all_gap_set]
         hold = [s for s in present if s in all_hold_set]
         dev_set, hold_set = set(dev), set(hold)
-        layers[key] = {"trades": len(rows), "sessions": len(dev) + len(hold),
+        layers[key] = {"trades": len(rows), "sessions": len(dev) + len(gap) + len(hold),
                        "development": {"from": dev[0] if dev else None, "to": dev[-1] if dev else None,
                                        "sessions": len(dev)},
+                       "embargo": {"from": gap[0] if gap else None, "to": gap[-1] if gap else None,
+                                   "sessions": len(gap)},
                        "holdout": {"from": hold[0] if hold else None, "to": hold[-1] if hold else None,
                                    "sessions": len(hold)}}
         groups: dict[tuple, list[dict]] = defaultdict(list)
@@ -118,9 +137,14 @@ def build(trades: list[dict], config: dict, meta: dict | None = None, holdout_fr
             regime[g].setdefault(label, {})[key] = _split(items, dev_set, hold_set)
     return {"schema": SCHEMA, "generated_at": datetime.now(timezone.utc).isoformat(),
             "config_version": config.get("config_version"), "holdout_fraction": holdout_fraction,
-            "split": {"scope": "global_calendar", "calibration_sessions": sorted(calibration),
+            "evidence_fingerprint": current_fingerprint(config),
+            "split": {"scope": "global_calendar", "rule": split_result["rule"],
+                      "calibration_sessions": split_result["calibration_sessions"],
+                      "embargo_sessions": split_result["embargo_sessions"],
                       "development": {"from": all_dev[0] if all_dev else None, "to": all_dev[-1] if all_dev else None,
                                       "sessions": len(all_dev)},
+                      "embargo": {"from": all_gap[0] if all_gap else None, "to": all_gap[-1] if all_gap else None,
+                                  "sessions": len(all_gap)},
                       "holdout": {"from": all_hold[0] if all_hold else None, "to": all_hold[-1] if all_hold else None,
                                   "sessions": len(all_hold)}},
             **(meta or {}), "layers": layers, "universe": dict(universe), "regime": dict(regime),
@@ -170,15 +194,17 @@ def bootstrap(rows: list[dict], samples: int, ci_level: float, seed: int, key: s
             "p_value": round(float((means <= 0).mean()), 4)}
 
 
-def month_folds(dev_sessions: list[str], min_train: int) -> list[str]:
-    """Walk-forward test folds in whole months (``gate_cache.fold_unit: month``): every development month that
-    starts after the first ``min_train`` development sessions (the first training window). Rules are fixed, so a
-    fold is rolling out-of-sample evaluation, not a refit."""
+def month_folds(dev_sessions: list[str], min_train: int, embargo: int | None = None) -> list[str]:
+    """Whole test months after the shared embargoed expanding-window fold's first eligible test session."""
     ordered = sorted(dev_sessions)
-    if len(ordered) <= min_train:
-        return []
-    cutoff = ordered[max(min_train, 1) - 1][:7]
-    return sorted({s[:7] for s in ordered if s[:7] > cutoff})
+    folds = walk_forward(ordered, min_train, step=1, exclude_holdout=False, embargo=embargo)
+    eligible = {session for _, test in folds for session in test}
+    by_month: dict[str, set[str]] = defaultdict(set)
+    for session in ordered:
+        by_month[session[:7]].add(session)
+    # Cell metrics select rows by month, so a partially eligible first month would mix training/gap rows into
+    # the test statistic. Only keep months whose every development session is an embargoed-fold test session.
+    return sorted(month for month, sessions in by_month.items() if sessions and sessions <= eligible)
 
 
 def cell_metrics(rows: list[dict], gate: dict, key: str, folds: list[str]) -> dict:
@@ -236,19 +262,21 @@ def gate_cells(trades: list[dict], config: dict, as_of: date | str | None = None
     peer the gate would fall back to (sector with >= ``peer.min_peers`` symbols, else the volatility bucket) and
     the shrunk expectancy ``(n_own * own + k * peer) / (n_own + k)``."""
     gate = config.get("gate_cache") or {}
-    validation = load_validation() if holdout_fraction is None or calibration is None or min_train is None else {}
+    validation = load_validation()
     if holdout_fraction is None:
         holdout_fraction = float(validation["split"]["holdout_fraction"])
     if calibration is None:
         calibration = calibration_sessions(validation)
     if min_train is None:
         min_train = int((validation.get("split") or {}).get("walk_forward_min_train", 10))
+    embargo = embargo_sessions(validation)
     day = (as_of.isoformat() if hasattr(as_of, "isoformat") else str(as_of)[:10]) if as_of is not None else None
     visible = [t for t in trades if day is None or t["session"] < day]
-    dev, hold = chronological_split(sorted({t["session"] for t in visible}), holdout_fraction, calibration)
+    split_result = embargoed_split(sorted({t["session"] for t in visible}), holdout_fraction, calibration, embargo)
+    dev, gap, hold = split_result["development"], split_result["embargo"], split_result["holdout"]
     dev_set = set(dev) if gate.get("development_only", True) else set(dev) | set(hold)
     rows = [t for t in visible if t["session"] in dev_set and t.get("regime_key") and known_as_of(t, as_of)]
-    folds = month_folds(dev, min_train)
+    folds = month_folds(dev, min_train, embargo)
     groups: dict[tuple, list[dict]] = defaultdict(list)
     for t in rows:
         tail = (t["family"], t["side"], t["regime_key"], layer_key(t))
@@ -285,6 +313,8 @@ def gate_cells(trades: list[dict], config: dict, as_of: date | str | None = None
                                                         / (m["n"] + k), 2)})
         cells.append(cell)
     return {"cells": cells, "trials": sum(1 for c in cells if c["scope"] == "SYMBOL"),
-            "as_of": day, "folds": folds, "development": {"from": dev[0] if dev else None,
-                                                          "to": dev[-1] if dev else None, "sessions": len(dev)},
+            "as_of": day, "folds": folds, "split_rule": split_result["rule"],
+            "embargo_sessions": split_result["embargo_sessions"],
+            "development": {"from": dev[0] if dev else None, "to": dev[-1] if dev else None, "sessions": len(dev)},
+            "embargo": {"from": gap[0] if gap else None, "to": gap[-1] if gap else None, "sessions": len(gap)},
             "holdout_sessions": len(hold), "trades_used": len(rows)}
