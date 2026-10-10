@@ -7,6 +7,8 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+from pathlib import PureWindowsPath
+from types import SimpleNamespace
 
 import pytest
 
@@ -423,6 +425,19 @@ def test_fast_failure_marks_task_failed_with_checkpoint_preserved(c, monkeypatch
     assert c.validate("T-1", task["lease"], "fast")["status"] == "FAIL"
     assert c.task("T-1")["status"] == "FAILED"
     assert m.git(task["worktree"], "rev-parse", "HEAD") == sha
+
+
+def test_nested_python_tests_reach_wsl_with_posix_separators(c, monkeypatch):
+    # Exercise Windows path semantics even in the Linux release gate.
+    root = c.state / 'snapshots' / 'T-path-fixture12345'
+    root.mkdir(parents=True)
+    monkeypatch.setattr(m, 'os', SimpleNamespace(name='nt'))
+    monkeypatch.setattr(m, 'Path', PureWindowsPath)
+    monkeypatch.setattr(m, 'wsl_path', lambda path: '/mnt/c/fixture')
+    task = {'id': 'T-path', 'tests': ['mia/athena/app/ai/tests/test_fixture.py']}
+    command = c.targeted(task, 'fixture12345')
+    assert command[-1] == 'athena/app/ai/tests/test_fixture.py'
+    assert command[:5] == ['wsl.exe', '-d', 'Ubuntu-22.04', '--exec', 'bash']
 
 
 def test_wsl_paths_bypass_shell_reconstruction(monkeypatch):
