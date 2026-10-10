@@ -162,7 +162,7 @@ for (const [width, height] of [[1280, 720], [1366, 768], [1536, 730], [1673, 908
   });
 }
 
-for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
+for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const) {
   test(`personal trades v2 at ${width}x${height}: one screen, list, key cards and ladder visible`, async ({page}, info) => {
     await page.setViewportSize({width, height});
     await mockBackends(page);
@@ -200,6 +200,23 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
       expect(c && l && l.x >= c.x + c.width - 1, 'ladder starts right of the key cards').toBeTruthy();
       expect(c && l && l.y < c.y + c.height, 'ladder overlaps the key cards vertically').toBeTruthy();
       expect(l && l.y + 120 <= height, 'ladder top rows visible at first paint').toBeTruthy();
+    }
+    if (width >= 1400) {
+      const desktopFlow = await page.locator('[data-testid="trade-file-body"]').evaluate(body => {
+        const summary = body.children[0] as HTMLElement;
+        const flow = body.children[1] as HTMLElement;
+        const sentence = summary.querySelector('[data-testid="trade-sentence"]') as HTMLElement;
+        return {
+          summaryWidth: summary.clientWidth,
+          availableWidth: body.clientWidth - 32,
+          sentenceWidth: sentence.clientWidth,
+          contentWidth: summary.clientWidth - 30,
+          stepColumns: getComputedStyle(flow).gridTemplateColumns.split(' ').length,
+        };
+      });
+      expect(desktopFlow.summaryWidth, 'the trade summary fills the full file width').toBeGreaterThanOrEqual(desktopFlow.availableWidth - 2);
+      expect(desktopFlow.sentenceWidth, 'the plain-language sentence spans the summary card').toBeGreaterThanOrEqual(desktopFlow.contentWidth - 2);
+      expect(desktopFlow.stepColumns, 'the numbered steps use the wide-screen two-column layout').toBe(2);
     }
     // no horizontal page scroll and no clipped key text in the strip, list rows, key cards or ladder
     const layout = await page.evaluate(() => {
