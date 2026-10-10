@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
   MarketMind Tools (T-343): ONE menu for every small operation, so the desktop needs one icon instead of a dozen.
-  Interactive: numbered choices.   Direct: MarketMind-Tools.ps1 -Name morning|study|export|import|lan-on|lan-off|lan-diagnose|lan-devices|phone-on|phone-off|remote-on|remote-off|ban-list|engine|status|data|drills|crash
+  Interactive: numbered choices.   Direct: MarketMind-Tools.ps1 -Name morning|study|export|import|lan-on|lan-off|lan-diagnose|lan-devices|remote-on|remote-off|ban-list|engine|status|data|drills|crash
   Each entry just runs the existing launcher .cmd of the repo root (they keep working on their own).  -List prints the table.
 #>
 [CmdletBinding()]
@@ -18,8 +18,6 @@ $tools = @(
   @('lan-off',   'LAN access OFF (removes proxy + firewall rule, verifies)',     'Disable-LAN-Access.cmd'),
   @('lan-diagnose','LAN access diagnosis (read-only, writes a report file)',     'Diagnose-LAN-Access.cmd'),
   @('lan-devices','LAN access devices (allow / revoke phone, other PC by IP)',   'Enable-LAN-Access.cmd', '-ManageDevices'),
-  @('phone-on',  'Phone access ON (old name of LAN access ON)',                  'Enable-Phone-Access.cmd'),
-  @('phone-off', 'Phone access OFF (old name of LAN access OFF)',                'Disable-Phone-Access.cmd'),
   @('remote-on', 'Remote access ON (anywhere, private Tailscale, login required)', 'Enable-Remote-Access.cmd'),
   @('remote-off','Remote access OFF',                                             'Disable-Remote-Access.cmd'),
   @('ban-list',  'Load F&O ban list',                                            'Load-FNO-Ban-List.cmd'),

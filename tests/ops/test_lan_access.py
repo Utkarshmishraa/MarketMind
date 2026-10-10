@@ -109,7 +109,7 @@ def test_tailscale_proxies_untouched():
 
 def test_menu_and_launchers():
     tools = text("scripts/MarketMind-Tools.ps1")
-    for key in ("'lan-on'", "'lan-off'", "'lan-diagnose'", "'lan-devices'", "'phone-on'", "'phone-off'"):
+    for key in ("'lan-on'", "'lan-off'", "'lan-diagnose'", "'lan-devices'"):
         assert key in tools
     for name, needle in (("Enable-LAN-Access.cmd", b"Set-PhoneAccess.ps1"), ("Disable-LAN-Access.cmd", b"-Disable"),
                          ("Diagnose-LAN-Access.cmd", b"Diagnose-LanAccess.ps1")):

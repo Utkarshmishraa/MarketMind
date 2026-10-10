@@ -69,7 +69,7 @@ foreach ($f in 'MarketMind-Tools') {
   Check ($errors.Count -eq 0) "parses: $f.ps1"
 }
 $tl = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\MarketMind-Tools.ps1') -List
-Check ((($tl -join ' ') -match 'morning') -and (($tl -join ' ') -match 'drills') -and (($tl -join ' ') -match 'phone-off')) 'Tools menu lists morning, phone, drills'
+Check ((($tl -join ' ') -match 'morning') -and (($tl -join ' ') -match 'drills') -and (($tl -join ' ') -match 'lan-off')) 'Tools menu lists morning, LAN access, drills'
 Check ((Get-Content (Join-Path $root 'Update-MarketMind.cmd') -Raw) -match 'Update-MarketMind.ps1') 'Update cmd intact'
 Check ((Get-Content (Join-Path $root 'scripts\Update-MarketMind.ps1') -Raw) -match 'NOT switched to main') 'Update refuses to switch branches with a dirty tracked tree'
 Check ((Get-Content (Join-Path $root 'scripts\Update-MarketMind.ps1') -Raw) -match 'Invoke-MmEnsureRegistrations') 'Update uses the shared ensure function'

@@ -12,7 +12,7 @@ starts with `$` inside WSL. `wsl -u root -- …` runs a command as administrator
 | **Update MarketMind** | `git pull` + deploy + health check; rolls back by itself if the new version fails to install | Only outside market hours (it asks first during 09:00–15:35) |
 | **Repair MarketMind** | Checks GPU/WSL/local AI/VS Code/terminal profile and fixes what it can; `-CheckOnly` changes nothing | When something about the machine (not the app) looks wrong |
 | **MarketMind Terminal** | A WSL shell | To run the `$` commands below |
-| **Enable Phone Access** / **Disable Phone Access** | Open MIA from the phone on the home Wi-Fi behind a login, or switch that off again (§11) | Once; again when the PC's Wi-Fi address changes |
+| **Enable LAN Access** / **Disable LAN Access** | Open MIA from the phone or another PC on home Wi-Fi behind a login, or switch that off again (§11) | Once; again when the PC's Wi-Fi address changes |
 
 ## 1. Every market morning (before 09:15 IST)
 
@@ -283,7 +283,7 @@ service keeps listening on 127.0.0.1; this PC's `localhost:3000` is unchanged an
 **READ-ONLY:** viewing only; approve/skip/settings writes are refused (HTTP 403) until HTTPS exists. Remote pages
 carry the response header `X-MIA-Access: read-only`.
 
-**Switch ON** (MarketMind Tools > `lan-on`, or `Enable-LAN-Access.cmd`; old name `Enable-Phone-Access.cmd`):
+**Switch ON** (MarketMind Tools > `lan-on`, or `Enable-LAN-Access.cmd`):
 
 1. Windows must call the home Wi-Fi a **Private** network (Settings > Network & internet > Wi-Fi > your network >
    Private network). The script refuses on a Public network.
@@ -595,7 +595,7 @@ read them as "what happens underneath", not as steps to perform. Audit of every 
 | Rolling back to a known-good release (`marketmind update known-good-...`) | Automatic when an update fails verification. Choosing an older release by hand is not a one-click action yet (see "Still needs a decision" below) |
 | WSL hung (`wsl --shutdown`) | The Windows watchdog starts WSL and the services in market hours; **Repair MarketMind** restarts WSL when asked after a WSL update. A user-run `wsl --shutdown` is no longer needed |
 | `marketmind perms check` hints, "run as root" messages in the Linux tools | Messages now point to Update/Repair; the "run as root" lines only appear when a developer runs a tool by hand in a terminal |
-| Phone access | **Enable / Disable Phone Access** icons (unchanged) |
+| LAN access | **Enable / Disable LAN Access** commands |
 
 Developer-only commands (kept, never required for operation): `marketmind logs ...`, `marketmind session bundle|bundles|report`,
 `marketmind data export|import` (moving data between machines), `marketmind ai ...`, `marketmind attach|detach`, `mia doctor`,
@@ -922,8 +922,8 @@ MarketMind runs the same function (`Invoke-MmEnsureRegistrations` in `scripts/Ma
 | **MarketMind Repair** | As before |
 | **MarketMind Tools** | Numbered menu: Morning Check, Study session (export/import), Phone access on/off, Remote access (Tailscale) on/off, F&O ban list, Signal engine mode, Status, Build data, Fault drills. Also `MarketMind-Tools.cmd morning` etc. |
 
-The older per-task icons are removed from the Desktop (only shortcuts pointing into this folder); their `.cmd` files stay in the repo
-and keep working.
+The older per-task icons are removed from the Desktop (only shortcuts pointing into this folder); LAN access has one pair of
+canonical `.cmd` launchers, `Enable-LAN-Access.cmd` and `Disable-LAN-Access.cmd`.
 
 
 ## Remote access over Tailscale (T-304, 6 Oct 2026; not a public IP)

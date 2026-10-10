@@ -13,7 +13,7 @@ Group=@USER@
 UMask=0027
 WorkingDirectory=@APP_DIR@/athena/app/client
 Environment=NODE_ENV=production
-# Loopback only. The Windows port proxy (Enable-Phone-Access.cmd) forwards <LAN IP>:3000 here.
+# Loopback only. The Windows port proxy (Enable-LAN-Access.cmd) forwards <LAN IP>:3000 here.
 ExecStart=@NODE@ scripts/lan-gateway.mjs
 # T-261 (ADR-2): long-running service; a clean exit is restarted too. StartLimit* above bound a crash loop.
 Restart=always

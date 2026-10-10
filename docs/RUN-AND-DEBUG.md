@@ -69,7 +69,7 @@ that has not fired for its period + 5 minutes (advisory, never a restart).
 | `Signal-Engine-Mode.cmd` | signal engine observe (safe) or submit (typed confirmation) |
 | `Run-Fault-Drills.cmd` | self-healing drills, after the close only |
 | `Move-MarketMind-Owner.cmd` | hand the stack to another Windows account |
-| `Enable-Phone-Access.cmd` / `Disable-Phone-Access.cmd` | home Wi-Fi access via the LAN gateway |
+| `Enable-LAN-Access.cmd` / `Disable-LAN-Access.cmd` | home Wi-Fi access via the LAN gateway |
 | `Enable-LAN-Access.cmd` / `Disable-LAN-Access.cmd` | aliases of the phone access files |
 | `Diagnose-LAN-Access.cmd` | read-only LAN access diagnosis |
 | `Enable-Remote-Access.cmd` / `Disable-Remote-Access.cmd` | private Tailscale access |

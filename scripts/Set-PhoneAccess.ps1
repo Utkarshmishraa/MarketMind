@@ -2,8 +2,8 @@
 <#
 .SYNOPSIS
   T-231 / R-075 / T-380 "LAN access": open MIA READ-ONLY from a phone or another computer on the HOME network
-  only, behind a login screen. Enable-LAN-Access.cmd (= Enable-Phone-Access.cmd) runs this script;
-  Disable-LAN-Access.cmd (= Disable-Phone-Access.cmd) runs it with -Disable.
+  only, behind a login screen. Enable-LAN-Access.cmd runs this script;
+  Disable-LAN-Access.cmd runs it with -Disable.
 
   Mode:    detects WSL networking (.wslconfig networkingMode + whether WSL holds the LAN address). MIRRORED: no
            port proxy; the gateway listens on <LAN IP>:3010 inside WSL (URL http://<LAN IP>:3010); Windows Firewall

@@ -3672,7 +3672,7 @@ settings:
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  enforcement_evidence: Applied by the Enable/Disable-Phone-Access scripts (firewall rules), not read from this registry.
+  enforcement_evidence: Applied by the Enable/Disable-LAN-Access scripts (firewall rules), not read from this registry.
   decided_by: USER
   how_to_change: '`Enable Phone Access` icon (scripts/Set-PhoneAccess.ps1).'
 - id: safety.engine_loopback
@@ -3756,6 +3756,8 @@ settings:
       - DAILY_BUDGET_USED
       - PLAN_EXIT_REACHED
       - DAILY_LIMIT_REACHED
+      - TIME_EXIT
+      - EXPIRY_EXIT
     action:
       events:
       - TARGET_1_HIT
@@ -3772,12 +3774,18 @@ settings:
       - DAILY_BUDGET_LOW
       - PLAN_EXIT_NEAR
       - WATCH_LOST
+    idea_action:
+      categories:
+      - OPTION_IDEA
+      - STOCK_IDEA
+      events:
+      - STOP_HIT
     held:
       categories:
       - PERSONAL_TRADE
       - TRADE
   label: Alert tiers
-  meaning: Which events are CRITICAL (always shown, sound allowed) and which are ACTION (visible, quiet); the rest are INFO and collapsed.
+  meaning: Which events are CRITICAL (always shown, sound allowed) and which are ACTION (visible, quiet); the rest are INFO and collapsed. CRITICAL / ACTION apply to positions you hold (an MIA idea you entered counts); idea_action makes an activated idea's stop / invalidation visible (ACTION) even when you do not hold it (T-502).
   unit: block
   range: event names
   risk_class: DISPLAY

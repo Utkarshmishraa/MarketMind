@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # T-231 / R-075: home Wi-Fi (phone) access to MIA behind a login. Run as root inside WSL; normally called by
-# Enable-Phone-Access.cmd / Disable-Phone-Access.cmd on Windows.
+# Enable-LAN-Access.cmd / Disable-LAN-Access.cmd on Windows.
 #
 #   web-access.sh set-passcode            passcode on stdin (first line); stores only a salted scrypt hash
 #   web-access.sh enable <LAN-IPv4>       allow that host, start the LAN gateway (127.0.0.1:3001), restart mia-client
