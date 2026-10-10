@@ -165,6 +165,12 @@ client_e2e() {   # the serial gate's client e2e block, verbatim except the paths
   else echo "[FAIL] client e2e — scripts/client-e2e.sh missing from this commit"; fail "client-e2e"; fi
 }
 WEB_C="$WEB/mia/athena/app/client"; WEB_A="$WEB/aiad/apps/web"
+# T-659: a commit whose package-lock differs from the deployed one gets its own cached `npm ci` (scripts/nm-cache.sh).
+if [ -f "$WEB/scripts/nm-cache.sh" ]; then
+  . "$WEB/scripts/nm-cache.sh"
+  CLIENT_NM="$(nm_for "$WEB_C" "$CLIENT_NM")"; CLIENT_NM="${CLIENT_NM:-/opt/marketmind/mia/athena/app/client/node_modules}"
+  AIAD_WEB_NM="$(nm_for "$WEB_A" "$AIAD_WEB_NM")"; AIAD_WEB_NM="${AIAD_WEB_NM:-/opt/marketmind/aiad/apps/web/node_modules}"
+fi
 web_deps=""
 if [ -x "$CLIENT_NM/.bin/vitest" ]; then
   link_modules "$CLIENT_NM" "$WEB_C/node_modules"

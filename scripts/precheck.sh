@@ -18,6 +18,9 @@ if [ "$WHAT" = client ] || [ "$WHAT" = all ]; then
   C="$W/mia/athena/app/client"
   AIAD_NM=/opt/marketmind/aiad/apps/web/node_modules
   A="$W/aiad/apps/web"
+  . "$REPO/scripts/nm-cache.sh"   # T-659: the commit's own lock when it differs from the deployed one
+  NM="$(nm_for "$C" "$NM")"; NM="${NM:-/opt/marketmind/mia/athena/app/client/node_modules}"
+  AIAD_NM="$(nm_for "$A" "$AIAD_NM")"; AIAD_NM="${AIAD_NM:-/opt/marketmind/aiad/apps/web/node_modules}"
   mkdir -p "$C/node_modules"
   for e in "$NM"/* "$NM"/.bin; do b="$(basename "$e")"; [ -e "$C/node_modules/$b" ] || [ -L "$C/node_modules/$b" ] || ln -sn "$e" "$C/node_modules/$b"; done
   mkdir -p "$A/node_modules"

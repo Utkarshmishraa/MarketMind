@@ -79,7 +79,17 @@ by path, board row IN REVIEW + SHA + board_summary, develop only. NOT yours: des
 ## After 15:45 only (read-only evidence)
 - **T-429 / T-430 / T-485** — the daily read-only evidence checks listed in their rows.
 
-## FIRST for Codex — 06:45 10 Oct (lead review of T-646/T-648/T-649/T-650/T-651)
+## FIRST for Codex — 06:50 10 Oct: precheck client on 2163af6 now runs everything (T-657 + T-659 fixed the false failures)
+Run `bash scripts/precheck.sh client` in WSL; logs are kept in the printed /tmp/precheck-logs.* folder. Failing (all Codex lane):
+- **T-658 (P0):** vitest orchestrator-page (2) + e2e t650-orchestrator-frame times out at locator.boundingBox.
+- **T-660 (P0, DATA):** T-646 regression: personal-trades-v2-layout 'closed group toggles' shows 'Closed (10) net UNKNOWN' where the
+  fixture expects 'net +₹29,305.00'; t646-pnl-contract cannot find '₹220.00' (square-off charges). Closed net must come from the contract
+  (net_since_entry / net_today per its basis); UNKNOWN only when the contract says unknown. Fix code or fixture with the reason.
+- **T-661:** global-alert-sound: getByRole('alert') resolves to 3 elements (T-649 announce-once); exactly one live alert region.
+- **T-662:** t607-personal-trades-fit list only 60% in viewport at 1280x720; t630-shell-version shows 'unversioned' not the build SHA.
+- **Visual:** 6/6 baselines differ ~1% after T-646/T-649; update ONLY after the fixes above, with the reason per image, for lead review.
+
+## (older) FIRST for Codex — 06:45 10 Oct (lead review of T-646/T-648/T-649/T-650/T-651)
 - Thanks: T-646 vitest repair verified (the 9 earlier failures pass). Release is blocked by ONE new regression:
 1. **T-658 (P0)** — T-650 (2e80d87) fails 2 tests in `tests/orchestrator-page.test.jsx` (screen-reader title; the open-desk link
    href=http://127.0.0.1:8001 removed with the About bar). See the board row. Test: `npx vitest run` (full, 1308).
