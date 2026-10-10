@@ -124,14 +124,18 @@
     const events = Array.isArray(c.events) ? c.events : [];
     const adds = events.filter(e => e.type === 'POSITION_ADDED');
     const openedMs = tsOf(c.opened_at), closedMs = tsOf(c.closed_at);
-    const gross = isNum(c.realised) ? c.realised : null;
-    const ri = c.risk_inputs || {};
-    const closedTrade = o.closedTrade && typeof o.closedTrade === 'object' ? o.closedTrade : {};
-    const closedNet = isNum(closedTrade.net_pnl) ? closedTrade.net_pnl : isNum(c.net_pnl) ? c.net_pnl : null;
-    const sinceEntryCharges = isNum(ri.charges_since_entry) ? ri.charges_since_entry
-      : (!c.carried && ri.charges_scope !== 'TODAY_ONLY' && isNum(ri.charges) ? ri.charges : null);
-    const charges = isNum(gross) && isNum(closedNet) ? gross - closedNet : sinceEntryCharges;
-    const net = isNum(closedNet) ? closedNet : isNum(gross) && isNum(charges) ? gross - charges : null;
+    // T-647 (T-620, D-04): gross, charges and net of the leg are READ from the Tracker's per-leg P&L contract
+    // (TRACKER_PNL_CONTRACT_V1: trade_tracker/fills_basis.py pnl_contract, passed through by /personal/closed). The card
+    // never derives one figure from another (the old gross − closed-trade net arithmetic gave a carried leg a second
+    // charges figure). A figure the contract leaves null, or a record without the contract, stays UNAVAILABLE with its reason.
+    const hasContract = !!c.pnl_contract;
+    const pnlWhy = f => {
+      const r = c[`${f}_reason`];
+      if (typeof r === 'string' && r.trim()) return r.trim();
+      return hasContract ? `the P&L contract gives no ${f.replace(/_/g, ' ')} and no reason` : 'the Tracker record carries no P&L contract (T-620); figure unknown';
+    };
+    const fig = f => (hasContract && isNum(c[f]) ? c[f] : null);
+    const gross = fig('gross_since_entry'), charges = fig('charges_since_entry'), net = fig('net_since_entry');
     const lines = [], broken = [], kept = [], unchecked = [];
     const kv = (k, v, tone) => lines.push({k, v, tone: tone || ''});
     const rule = (name, label, status, text) => {
@@ -142,17 +146,15 @@
     const lotsText = isNum(qty) && lot ? (Number.isInteger(qty / lot) ? ` = ${qty / lot} lot${qty / lot === 1 ? '' : 's'} of ${lot}` : ` (lot ${lot}; not a whole number of lots)`) : '';
     kv('Contract', `${name} · ${c.side || '—'} ${isNum(qty) ? qty : '—'} qty${lotsText} · tradingsymbol ${c.tradingsymbol || '—'}`);
     // what happened: gross, charges, net
-    const chargesLabel = isNum(closedNet) ? 'charges derived from the Tracker closed-trades net (fills basis)'
-      : isNum(ri.charges_since_entry) ? 'charges from the Tracker since-entry figure'
-      : ri.charges_basis === 'ASSUMED_ONE_ORDER_PER_SIDE'
-      ? 'charges estimated by MIA (config/costs.yaml rates, assuming one order per side; not the contract note)'
-      : 'charges estimated by MIA (config/costs.yaml rates on your order values; not the contract note)';
-    kv('Result', `${isNum(gross) ? sRupees(gross) : U('the Tracker has no fills-based P&L for this leg')} gross (your fills, FIFO)`
-      + (isNum(net) ? ` − ${rupees(charges)} charges = ${sRupees(net)} net · ${chargesLabel}`
-        : ` · net ${U(isNum(gross) ? (closedTrade.net_pnl_reason || o.closedTradeReason || (c.carried && !isNum(ri.charges_since_entry)
-          ? 'since-entry charges are not available for this carried leg'
-          : ri.charges_reason || 'charges are not in the Tracker record (risk_inputs.charges)')) : 'no gross P&L')}`),
-    isNum(gross) ? (gross >= 0 ? 'up' : 'down') : '');
+    const contractTag = `Tracker P&L contract (${hasContract ? c.pnl_contract : 'missing'}), since entry`;
+    const chargesText = isNum(charges) ? `${rupees(charges)} charges` : `charges ${U(pnlWhy('charges_since_entry'))}`;
+    kv('Result', `${isNum(gross) ? sRupees(gross) : U(pnlWhy('gross_since_entry'))} gross (your fills, FIFO)`
+      + (isNum(net) ? ` − ${chargesText} = ${sRupees(net)} net · ${contractTag}`
+        : `${isNum(charges) ? ` − ${chargesText}` : ''} · net ${U(pnlWhy('net_since_entry'))} · ${contractTag}`),
+    isNum(net) ? (net >= 0 ? 'up' : 'down') : isNum(gross) ? (gross >= 0 ? 'up' : 'down') : '');
+    if (hasContract) {
+      kv('P&L basis', `gross: ${c.gross_since_entry_basis || '—'} · charges: ${c.charges_source || '—'}${c.charges_since_entry_basis ? ` (${c.charges_since_entry_basis})` : ''} · net: ${c.net_since_entry_basis || '—'}`);
+    }
     // trade R (T-400 5.5): risk per unit from the entry the stop was set from
     const base = isNum(ownStop) ? (isNum(plan.entry_at_set) ? plan.entry_at_set : first ?? avg) : first ?? avg;
     const baseLabel = isNum(ownStop) ? (isNum(plan.entry_at_set) ? 'entry when you set your stop' : 'first entry') : isNum(first) ? 'first entry' : 'average entry (first entry not recorded)';
@@ -161,7 +163,7 @@
     if (!isNum(stop0)) kv('Trade R', `trade R ${U('the Tracker record carries no stop at entry (levels.stop) and you set none')}`);
     else if (!isNum(base)) kv('Trade R', `trade R ${U('no entry price in the Tracker record')}`);
     else if (!(riskPts > 0)) kv('Trade R', `trade R ${U(`the stop at entry ${px(stop0)} is not on the loss side of the ${baseLabel} ${px(base)}`)}`);
-    else if (!isNum(qty) || !isNum(gross)) kv('Trade R', `trade R ${U(!isNum(qty) ? 'no quantity in the Tracker record' : 'no fills-based P&L for this leg')}`);
+    else if (!isNum(qty) || !isNum(gross)) kv('Trade R', `trade R ${U(!isNum(qty) ? 'no quantity in the Tracker record' : `no gross P&L: ${pnlWhy('gross_since_entry')}`)}`);
     else {
       const risk = riskPts * qty;
       tradeR = gross / risk; rNet = isNum(net) ? net / risk : null;
@@ -253,7 +255,7 @@
       : unchecked.length ? `Nothing broken among the ${kept.length} rule${kept.length === 1 ? '' : 's'} that could be checked; ${unchecked.length} could not be checked (UNAVAILABLE).` : 'Nothing broken.';
     kv('To learn', toLearn, broken.length ? 'act' : '');
     const badge = broken.length ? {text: 'RULES BROKEN', tone: 'act'} : unchecked.length ? {text: 'PARTLY CHECKED', tone: 'mute'} : {text: 'RULES KEPT', tone: 'info'};
-    return {name, tradingsymbol: c.tradingsymbol || null, lines, broken, kept, unchecked, toLearn, badge, slip, tradeR, rNet, net, charges, mae, mfe, stop0: isNum(stop0) ? stop0 : null,
+    return {name, tradingsymbol: c.tradingsymbol || null, lines, broken, kept, unchecked, toLearn, badge, slip, tradeR, rNet, gross, net, charges, mae, mfe, stop0: isNum(stop0) ? stop0 : null,
       note: 'From your own fills, the Tracker record and your rules; not advice.'};
   }
   // T-558 (review 9 Oct F5): the row's R / ₹ are the ACTUAL result at the idea's own exit; "if booked at T1" is a separate,
@@ -482,7 +484,7 @@
     const list = el('div', 'dv-rlist'), status = el('p', 'dv-note'); status.setAttribute('role', 'status');
     box.appendChild(el('p', 'dv-note', 'Only checks MarketMind can measure from your own Kite fills, the Tracker record and your rules. A check whose input is missing says UNAVAILABLE with the reason. No generic tips, no advice.'));
     box.append(status, list);
-    let sig = '', closed = null, closedErr = null, closedTrades = null, closedTradesErr = null, closedTradesDate = null, stopClosedTrades = null;
+    let sig = '', closed = null, closedErr = null;
     const candles = new Map();   // trade id -> {bars, reason, at, busy}
     const opened = new Set();
     const candleReason = (r, d) => (r.status === 404 ? `the chart route does not know this contract (${typeof d?.detail === 'string' ? d.detail : 'HTTP 404'}); Kite keeps no candles for an expired contract`
@@ -562,14 +564,13 @@
       const built = items.map(it => {
         if (it.rec) {
           const cd = candles.get(String(it.rec.id));
-          const tradeById = new Map((closedTrades?.items || []).map(t => [String(t.id), t]));
-          const rv = closedTrackerReview(it.rec, {plan: closed?.plan_exit, closedTrade: tradeById.get(String(it.rec.id)),
-            closedTradeReason: closedTradesErr || (!closedTrades?.available ? closedTrades?.reason : null), candles: cd && !cd.busy ? cd.bars : cd?.bars || null,
+          // T-647: the leg's gross / charges / net come from its own T-620 P&L contract (on the /personal/closed item)
+          const rv = closedTrackerReview(it.rec, {plan: closed?.plan_exit, candles: cd && !cd.busy ? cd.bars : cd?.bars || null,
             candlesReason: cd ? (cd.busy && !cd.bars ? 'reading 1-minute candles…' : cd.reason) : 'reading 1-minute candles…', rules, seen: seenOf(it.rec.id), now});
           const rec = it.rec;
           return {it, rv, sig: [it.key, rv.lines], make: () => card(it.key, rv.name, `closed ${hmOf(rec.closed_at)} · ${px(rec.avg_price)} → ${px(rec.exit_price)}`,
-            isNum(rec.realised) ? sRupees(rec.realised) : '—', rv, rec.tradingsymbol, it.row ? it.row.key : null, !many || opened.has(it.key),
-            a.F.plainClosed ? a.F.plainClosed({name: rv.name, side: rec.side, qty: rec.quantity, lot: rec.lot_size, entry: rec.avg_price, exit: rec.exit_price, gross: rec.realised, net: rv.net, charges: rv.charges,
+            isNum(rv.gross) ? sRupees(rv.gross) : '—', rv, rec.tradingsymbol, it.row ? it.row.key : null, !many || opened.has(it.key),
+            a.F.plainClosed ? a.F.plainClosed({name: rv.name, side: rec.side, qty: rec.quantity, lot: rec.lot_size, entry: rec.avg_price, exit: rec.exit_price, gross: rv.gross, net: rv.net, charges: rv.charges,
               tradeR: rv.tradeR, rNet: rv.rNet, stop0: rv.stop0, targets: rec.levels?.targets, openedAt: rec.opened_at, closedAt: rec.closed_at}) : null)};
         }
         const rv = a.M.closedReview(it.row, src, {now});
@@ -585,20 +586,12 @@
       }
       built.forEach(b => { if (b.it.rec) loadCandles(b.it.rec); });
     }
-    function subscribeClosedTrades(date) {
-      if (!date || date === closedTradesDate) return;
-      if (stopClosedTrades) stopClosedTrades();
-      closedTradesDate = date; closedTrades = null; closedTradesErr = null;
-      stopClosedTrades = a.POLL.subscribe(`${a.API}/personal/closed-trades?date=${encodeURIComponent(date)}`, 30000,
-        d => { closedTrades = d; closedTradesErr = null; paint(); },
-        e => { closedTrades = null; closedTradesErr = `closed-trades net unavailable (${e?.message || 'network'})`; paint(); });
-    }
     const hmOf = iso => { const t = Date.parse(iso || ''); return Number.isNaN(t) ? '—' : new Date(t).toLocaleTimeString('en-GB', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false}); };
-    const stopClosed = a.POLL.subscribe(`${a.API}/personal/closed`, 30000, d => { closed = d; closedErr = null; subscribeClosedTrades(d?.date); paint(); },
+    const stopClosed = a.POLL.subscribe(`${a.API}/personal/closed`, 30000, d => { closed = d; closedErr = null; paint(); },
       e => { closedErr = /404/.test(String(e?.message)) ? 'this Orchestrator build has no /personal/closed route yet' : `the Orchestrator did not answer /personal/closed (${e?.message || 'network'})`; paint(); });
     paint();
     const t = setInterval(() => { if (!document.hidden) paint(); }, 5000);
-    return () => { clearInterval(t); stopClosed(); if (stopClosedTrades) stopClosedTrades(); };
+    return () => { clearInterval(t); stopClosed(); };
   };
 
   // ── Alert history (alert-acks.js endpoint and CSV; the same source key, so no second poll) ─────────────────────────────

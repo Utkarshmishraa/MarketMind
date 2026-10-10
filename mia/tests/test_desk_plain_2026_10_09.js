@@ -15,6 +15,8 @@ const REC = {
   avg_price: 189.9, anchor_entry: 192.0, realised: 18934.5, opened_at: '2026-10-08T05:13:10+00:00', opened_at_basis: 'FIRST_FILL', status: 'CLOSED',
   closed_at: '2026-10-08T05:59:47+00:00', exit_price: 262.725, levels: {status: 'AVAILABLE', stop: 139.0, targets: [230.0, 270.0, 310.0]},
   events: [], user_plan: null, risk_inputs: {status: 'CLOSED', realised_gross: 18934.5, charges: 295.02},
+  // T-647: the T-620 per-leg P&L contract the Review card reads (as /personal/closed passes it)
+  pnl_contract: 'TRACKER_PNL_CONTRACT_V1', gross_since_entry: 18934.5, charges_since_entry: 295.02, net_since_entry: 18639.48,
 };
 const ADVICE = /\b(approve|you should|recommend|place (an|the) order|size up)\b/i;
 

@@ -228,6 +228,25 @@ const server = http.createServer((req, res) => {
   }
   // the old layout's auto-watch and personal charts: in v2 they must not start any candle request
   if (p === '/api/orchestrator/watch/catalogue') return json(res, {indices: [{symbol: 'NIFTY 50', instrument_token: 256265}], stocks: [], option_underlyings: ['NIFTY'], membership: {quality: 'SIMULATED'}});
+  // T-647: Review › Your closed trades reads the T-620 per-leg P&L contract on each /personal/closed item (as
+  // personal_closed_router.py passes it: contract keys + closed_aliases). SIMULATED carried leg: realised (today's part) 200,
+  // contract gross since entry 260, charges 30, net 230 (naive realised − charges would be 170); a second leg from a Tracker
+  // without the contract (orchestrator/pnl_contract.py contract_of: null + reason). No instrument_token: no chart request.
+  if (p === '/api/orchestrator/personal/closed') {
+    const noC = 'this Trade Tracker build sends no P&L contract (T-620); figure unknown';
+    const leg = (id, name, extra) => ({id, tradingsymbol: name.replace(/\W/g, ''), display_name: name, side: 'BUY', quantity: 65, lot_size: 65, status: 'CLOSED',
+      avg_price: 100, exit_price: 104, realised: 200, opened_at: iso(1500), closed_at: iso(20), carried: true, levels: {stop: 90, targets: [130]},
+      risk_inputs: {charges: 12, charges_scope: 'TODAY_ONLY'}, events: [], ...extra});
+    return json(res, {as_of: iso(0), date: new Date(T0).toISOString().slice(0, 10), available: true, reason: null,
+      plan_exit: {last_exit_ist: '15:15', enabled: true, source: 'config/early_exit.yaml time_stop.last_exit_ist', reason: null},
+      items: [leg('c647', 'SIMULATED NIFTY CONTRACT 25000 CE', {pnl_contract: 'TRACKER_PNL_CONTRACT_V1', pnl_status: 'CLOSED', charges_source: 'MIA_ESTIMATE_COSTS_YAML',
+        gross_since_entry: 260, gross_since_entry_basis: 'SINCE_ENTRY_FILLS_FIFO_V1', gross_since_entry_reason: null,
+        charges_since_entry: 30, charges_since_entry_basis: 'EXECUTED_ORDERS', charges_since_entry_reason: null,
+        net_since_entry: 230, net_since_entry_basis: 'net_since_entry = gross_since_entry - charges_since_entry (closed leg)', net_since_entry_reason: null,
+        gross_pnl: 260, net_pnl: 230, net_pnl_reason: null, charges: 30, charges_reason: null}),
+      leg('n647', 'SIMULATED NIFTY NOCONTRACT 25100 CE', {pnl_contract: null, gross_since_entry: null, charges_since_entry: null, net_since_entry: null,
+        gross_since_entry_reason: noC, charges_since_entry_reason: noC, net_since_entry_reason: noC, gross_pnl: null, net_pnl: null, net_pnl_reason: noC, charges: null, charges_reason: noC})]});
+  }
   if (p === '/api/orchestrator/personal/positions') return json(res, {items: [{id: 'p0', instrument_token: 4000, tradingsymbol: 'NIFTY26O1325000CE', side: 'BUY', quantity: 65, avg_price: 100}]});
   if (p === '/api/orchestrator/watch/chart' || p.endsWith('/chart')) return json(res, candles());
   json(res, {detail: 'fixture: not found', items: []}, 404);
@@ -1469,6 +1488,26 @@ const server = http.createServer((req, res) => {
           await page.waitForFunction(([sid, src]) => new RegExp(src, 's').test(document.querySelector(`.dv-rsec[data-section="${sid}"]`)?.textContent || ''), [id, re.source], {timeout: 8000})
             .catch(async () => { throw new Error(`Review › ${id}: ${(await page.locator('.dv-rsec').textContent()).slice(0, 300)}`); });
           if (['outcomes', 'alerts', 'operations'].includes(id)) await page.screenshot({path: path.join(SHOTS, `v2-${tag}-review-${id}.png`)});
+        }
+        // T-647: the closed-trade card shows the contract's gross / charges / net (not realised − charges), and a leg without
+        // the contract says UNAVAILABLE with the reason; never a derived figure
+        await page.locator('.dv-rnav button[data-section="closed"]').click();
+        await page.waitForFunction(() => /SIMULATED NIFTY NOCONTRACT/.test(document.querySelector('.dv-rsec[data-section="closed"]')?.textContent || ''), null, {timeout: 8000})
+          .catch(async () => { throw new Error(`T-647 Review › closed: ${(await page.locator('.dv-rsec[data-section="closed"]').textContent()).slice(0, 400)}`); });
+        {
+          const cards = page.locator('.dv-rsec[data-section="closed"] details.dv-ritem');
+          const withC = cards.filter({hasText: 'SIMULATED NIFTY CONTRACT'}), noC = cards.filter({hasText: 'SIMULATED NIFTY NOCONTRACT'});
+          const secText = async () => (await page.locator('.dv-rsec[data-section="closed"]').textContent()).slice(0, 600);
+          assert.equal(await withC.count(), 1, `T-647 contract card: ${await secText()}`); assert.equal(await noC.count(), 1, `T-647 no-contract card: ${await secText()}`);
+          assert.match(await withC.locator('summary').first().textContent(), /\+₹260\.00/, 'card head: the contract gross since entry, not realised 200');
+          assert.match(await withC.locator('.dv-lead').first().textContent(), /₹230.*after charges/, `lead: the contract net ${await withC.locator('.dv-lead').first().textContent()}`);
+          await withC.locator('details.dv-details > summary').click();
+          assert.match(await withC.locator('.dv-kv').textContent(), /\+₹260\.00 gross \(your fills, FIFO\) − ₹30\.00 charges = \+₹230\.00 net · Tracker P&L contract \(TRACKER_PNL_CONTRACT_V1\), since entry/);
+          assert.doesNotMatch(await withC.textContent(), /₹170|−₹30\.00 charges/, 'no naive realised − charges, no derived negative charges');
+          await noC.locator('details.dv-details > summary').click();
+          assert.match(await noC.locator('.dv-kv').textContent(), /net UNAVAILABLE: this Trade Tracker build sends no P&L contract \(T-620\); figure unknown/);
+          assert.match(await noC.locator('summary').first().textContent(), /—/, 'no contract: no gross figure in the card head');
+          await page.screenshot({path: path.join(SHOTS, `v2-${tag}-review-closed-t647.png`)});
         }
         await page.locator('.dv-rnav button[data-section="alerts"]').click();
         assert.match(await page.locator('.dv-rsec a', {hasText: 'Download CSV'}).getAttribute('href'), /\/api\/orchestrator\/alerts\/history\.csv\?date=\d{4}-\d{2}-\d{2}/);

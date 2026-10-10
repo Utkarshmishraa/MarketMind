@@ -26,6 +26,11 @@ const REC = {
   user_plan: null,
   risk_inputs: {status: 'CLOSED', side: 'BUY', kind: 'OPTION', realised_gross: 18934.5, charges: 295.02},
   fills: null, fill_count: null,
+  // T-647: the T-620 per-leg P&L contract as /personal/closed passes it (same leg figures: gross 18934.50, charges 295.02)
+  pnl_contract: 'TRACKER_PNL_CONTRACT_V1', pnl_status: 'CLOSED', charges_source: 'MIA_ESTIMATE_COSTS_YAML',
+  gross_since_entry: 18934.5, gross_since_entry_basis: 'SINCE_ENTRY_FILLS_FIFO_V1', gross_since_entry_reason: null,
+  charges_since_entry: 295.02, charges_since_entry_basis: 'EXECUTED_ORDERS', charges_since_entry_reason: null,
+  net_since_entry: 18639.48, net_since_entry_basis: 'net_since_entry = gross_since_entry - charges_since_entry (closed leg)', net_since_entry_reason: null,
 };
 const PLAN = {last_exit_ist: '15:15', enabled: true, source: 'config/early_exit.yaml time_stop.last_exit_ist', reason: null};
 const ist = hm => Date.parse(`2026-10-08T${hm}:00+05:30`) / 1000;
@@ -58,10 +63,10 @@ test('contract name is NSE/Kite style with the cycle; the tradingsymbol stays av
 test('every row filled from the record: R and net exact, formula stated, no UNAVAILABLE', () => {
   const rv = R.closedTrackerReview(REC, {plan: PLAN, candles: candles(), rules: RULES});
   assert.ok(!rv.lines.some(l => /UNAVAILABLE/.test(l.v)), rv.lines.filter(l => /UNAVAILABLE/.test(l.v)).map(l => `${l.k}: ${l.v}`).join('\n'));
-  assert.equal(rv.net, 18934.5 - 295.02);
+  assert.equal(rv.net, 18639.48);
   assert.equal(rv.tradeR, 18934.5 / (53 * 260));
-  assert.equal(rv.rNet, (18934.5 - 295.02) / (53 * 260));
-  assert.equal(line(rv, 'Result'), '+₹18,934.50 gross (your fills, FIFO) − ₹295.02 charges = +₹18,639.48 net · charges estimated by MIA (config/costs.yaml rates on your order values; not the contract note)');
+  assert.equal(rv.rNet, 18639.48 / (53 * 260));
+  assert.equal(line(rv, 'Result'), '+₹18,934.50 gross (your fills, FIFO) − ₹295.02 charges = +₹18,639.48 net · Tracker P&L contract (TRACKER_PNL_CONTRACT_V1), since entry');
   const tr = line(rv, 'Trade R');
   assert.match(tr, /^R-multiple \+1\.37 gross · \+1\.35 net\. Formula \(T-400 5\.5\): risk per unit = first entry 192\.00 − stop at entry 139\.00 = 53\.00; trade risk = 53\.00 × 260 qty = ₹13,780\.00/);
   assert.match(tr, /With 3 adds \(average entry 189\.90\), the risk per unit stays measured from the first entry/);
@@ -81,10 +86,11 @@ test('every row filled from the record: R and net exact, formula stated, no UNAV
 });
 
 test('UNAVAILABLE only for fields really missing, each with its specific reason', () => {
-  const bare = {...REC, levels: {status: 'UNAVAILABLE'}, risk_inputs: {status: 'CLOSED', charges: null, charges_reason: 'fills (order values) unknown for this leg'}};
+  const bare = {...REC, levels: {status: 'UNAVAILABLE'}, risk_inputs: {status: 'CLOSED', charges: null, charges_reason: 'fills (order values) unknown for this leg'},
+    charges_since_entry: null, charges_since_entry_reason: 'fills (order values) unknown for this leg', net_since_entry: null, net_since_entry_reason: 'fills (order values) unknown for this leg'};
   const rv = R.closedTrackerReview(bare, {plan: {last_exit_ist: null, reason: 'config/early_exit.yaml time_stop.last_exit_ist not readable (EarlyExitConfigError)'},
     candles: null, candlesReason: '1-minute candles could not be read: the chart route answered HTTP 503: Kite credentials unavailable; contract discovery cannot be fabricated'});
-  assert.match(line(rv, 'Result'), /^\+₹18,934\.50 gross \(your fills, FIFO\) · net UNAVAILABLE: fills \(order values\) unknown for this leg$/);
+  assert.match(line(rv, 'Result'), /^\+₹18,934\.50 gross \(your fills, FIFO\) · net UNAVAILABLE: fills \(order values\) unknown for this leg · Tracker P&L contract \(TRACKER_PNL_CONTRACT_V1\), since entry$/);
   assert.equal(line(rv, 'Trade R'), 'trade R UNAVAILABLE: the Tracker record carries no stop at entry (levels.stop) and you set none');
   assert.equal(line(rv, 'Stop set at entry'), 'UNAVAILABLE: the Tracker record carries no stop (MIA levels unavailable) and you set none');
   assert.equal(line(rv, 'MAE / MFE'), 'UNAVAILABLE: 1-minute candles could not be read: the chart route answered HTTP 503: Kite credentials unavailable; contract discovery cannot be fabricated');
