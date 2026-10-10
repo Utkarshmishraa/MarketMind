@@ -14,6 +14,7 @@ from datetime import date, datetime
 from typing import Any
 
 from orchestrator import exposure, option_guide, stop_check
+from orchestrator.ideas import event_check
 
 log = logging.getLogger(__name__)
 INDEX_DAILY = {"NIFTY": "NIFTY_50", "NIFTY 50": "NIFTY_50"}   # IdeaStore daily-bar key of the index underlying
@@ -74,7 +75,7 @@ def aligned_closes(series: dict[str, list[tuple[date, float]]]) -> dict[str, lis
 async def card_facts(service, *, subject: dict, idea: dict | None, budget: dict, cfg: dict, og_cfg: dict | None,
                      day: dict | None, positions: list[dict] | None, positions_reason: str | None,
                      sizing: dict | None, now: datetime) -> dict:
-    """{stop_check, time_facts, exposure} for one pending entry card. Never raises."""
+    """{stop_check, time_facts, exposure, event_check} for one pending entry card. Never raises."""
     contract = subject.get("contract") if isinstance(subject.get("contract"), dict) else {}
     idea = idea or {}
     underlying = str(contract.get("underlying") or contract.get("name") or idea.get("symbol") or "").upper() or None
@@ -132,4 +133,13 @@ async def card_facts(service, *, subject: dict, idea: dict | None, budget: dict,
     except Exception as exc:  # noqa: BLE001 - display facts must never break the inbox
         log.warning("card_risk_facts_failed error=%s", type(exc).__name__)
         out.setdefault("stop_check", {"label": "UNAVAILABLE", "reason": f"not computed ({type(exc).__name__})"})
+    # T-495: results / RBI / Budget in the card's window (annotation only, R-100). Its own reader, so a failure above
+    # never hides it; an unreadable or stale source says "event data unavailable: <reason>", never "no event".
+    try:
+        expiry = date.fromisoformat(str(contract.get("expiry"))[:10]) if contract.get("expiry") else None
+    except ValueError:
+        expiry = None
+    out["event_check"] = await asyncio.to_thread(
+        event_check.for_card, underlying=underlying, kind=subject.get("kind"), expiry=expiry,
+        horizon=idea.get("horizon"), now=now)
     return out
