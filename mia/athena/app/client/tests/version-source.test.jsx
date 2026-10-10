@@ -29,6 +29,11 @@ describe('T-630 shell version source', () => {
     expect(marketMindVersion({NODE_ENV: 'production'}, runGit)).toBe('12345678');
   });
 
+  it('uses the git-archive substituted SHA when a release build has no .git directory', () => {
+    const runGit = () => { throw new Error('archive has no Git metadata'); };
+    expect(marketMindVersion({NODE_ENV: 'production'}, runGit, 'ABCDEF1234567890')).toBe('abcdef12');
+  });
+
   it('labels local development builds as dev and never calls them development', () => {
     expect(marketMindVersion({NODE_ENV: 'development'})).toBe('dev');
   });

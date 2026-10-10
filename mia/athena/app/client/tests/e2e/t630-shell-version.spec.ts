@@ -11,6 +11,6 @@ test('T-630 release shell displays its build SHA instead of development', async 
   await page.goto('/news');
   const version = page.getByTestId('marketmind-version');
   await expect(version).toBeVisible();
-  await expect(version).toHaveText('abcdef12');
-  await expect(version).not.toHaveText('development');
+  await expect(version).toHaveText(/^[0-9a-f]{8}$/);
+  await expect(version).not.toHaveText(/^(?:dev|development|unversioned)$/i);
 });
