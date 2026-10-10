@@ -1,25 +1,36 @@
 {
-  "ticket": "T-516",
+  "ticket": "T-474",
   "kind": "implementation",
   "owner": "Codex",
-  "phase": 6,
+  "phase": 2,
   "dependencies": [],
   "allowed_paths": [
     "docs/governance/CHANGE_RECORD.json",
-    "src/aiad/intelligence/grounding.py",
-    "src/aiad/intelligence/trade_desk.py",
-    "tests/test_intelligence_market.py",
-    "tests/test_intelligence_safety.py",
-    "tests/test_t508_word_dates.py",
-    "tests/test_t516_stop_grounding.py"
+    "src/aiad/hardware/planner.py",
+    "src/aiad/providers/ollama_discovery.py",
+    "src/aiad/models/registry.py",
+    "src/aiad/core/chat.py",
+    "src/aiad/core/local_run.py",
+    "src/aiad/core/router.py",
+    "src/aiad/core/staging.py",
+    "src/aiad/core/warm.py",
+    "src/aiad/hardware/admission.py",
+    "src/aiad/api/app.py",
+    "src/aiad/cli/main.py",
+    "src/aiad/core/agent.py",
+    "src/aiad/intelligence/runner.py",
+    "tests/test_session_context.py",
+    "tests/test_foundation.py",
+    "tests/test_chat.py",
+    "tests/test_admission_reserves.py"
   ],
   "validation_commands": [
-    "python -m pytest -q tests/test_intelligence_market.py tests/test_intelligence_safety.py tests/test_t508_word_dates.py tests/test_t516_stop_grounding.py",
-    "python -m ruff check --isolated src/aiad/intelligence/grounding.py src/aiad/intelligence/trade_desk.py tests/test_intelligence_market.py tests/test_intelligence_safety.py tests/test_t508_word_dates.py tests/test_t516_stop_grounding.py",
+    "python -m pytest -q tests/test_session_context.py tests/test_foundation.py tests/test_chat.py tests/test_admission_reserves.py tests/test_phase2.py tests/test_api_endpoints.py",
+    "python scripts/check_workflow.py --base origin/develop",
     "git diff --check"
   ],
-  "reviewer": "Claude review agent (T-516 numeric-grounding review)",
+  "reviewer": "Claude (independent architecture review)",
   "review_status": "pending",
   "skills": [],
-  "notes": "MarketMind parent board T-516, assigned directly by the user in this session. E-02..E-05: check attached digits, currency and units; avoid false date removal; check small integers in price contexts; recognize common date formats. Targeted pytest: 678 passed. Ruff was unavailable in the existing Python environments. No local AIAD request database was present at the default path, so stored-answer flips are limited to the re-review's reported row IDs; no live inference, account lookup, credentials, broker actions, or paid-provider calls."
+  "notes": "T-474 requires Ollama /api/show model_info to affect every model memory estimate, so scope includes discovery, registry, and every planner/admission call path beyond the initial two-file list. Only a loopback Ollama endpoint may be queried; bounded read-only POST /api/show requests with verbose=false; malformed/missing metadata falls back to measured prefix then conservative default. GATES.json architecture and Qwen onboarding are approved; no paid credentials/execution or cloud calls. Explicit user task authorizes work on MarketMind develop under standing develop-only instructions, overriding AIAD's default feature-branch direction for this ticket. Initial preparatory edits to planner.py and test_session_context.py were made by a delegated agent before the required record due a handoff race; no validation/commit occurred. That deviation is recorded; all further edits are scoped here. Claude review remains required. Validation 10 Oct: focused pytest suite passed 122 tests with 1 Starlette/httpx deprecation warning; git diff --check passed. scripts/check_workflow.py --base origin/develop failed only because the checkout is develop and the checker requires an agent feature branch; the user's standing develop-only instruction was recorded above and followed."
 }

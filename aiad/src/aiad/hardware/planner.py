@@ -33,6 +33,10 @@ MIB = 1024**2
 # Crude KV-cache estimate per token (fp16, ~8B-class GQA model). Unknown architectures are
 # not measured here, so the plan carries uncertainty="high".
 KV_BYTES_PER_TOKEN = 160 * 1024
+MIN_METADATA_BLOCKS = 2
+MIN_METADATA_KV_HEADS = 2
+MIN_METADATA_HEAD_LENGTH = 16
+MAX_METADATA_KV_BYTES_PER_TOKEN = 64 * MIB
 # Measured per-model KV cache (f16), by tag prefix (AI resource panel F3, 8 Oct 2026). Qwen3.5-9B is a hybrid model:
 # only 8 of its 32 blocks are attention layers (full_attention_interval 4), 4 KV heads x 256 dim, so
 # 2 (K+V) x 8 x 4 x 256 x 2 bytes = 32 KiB per token, confirmed by Ollama's "KV self size = 128 MiB" at 4096 context on
@@ -51,8 +55,44 @@ HOST_SIDE_NOTE = ("Ollama runs on the Windows host: the offload uses host RAM, s
                   "applied (WSL free RAM is used as a conservative proxy)")
 
 
-def kv_bytes_per_token(model_id: str) -> int:
-    """KV-cache bytes per context token for this model: the measured value when known, else the crude default."""
+def kv_bytes_per_token(model_id: str, api_show: dict[str, object] | None = None) -> int:
+    """Estimate fp16 KV bytes per context token from Ollama ``/api/show`` metadata.
+
+    The caller may pass the response object (or its ``model_info`` mapping). Metadata is optional:
+    malformed/incomplete metadata falls back to the measured model-prefix table, then the
+    conservative default. This planner stays deterministic and never performs runtime I/O itself.
+    """
+    metadata = api_show.get("model_info", api_show) if isinstance(api_show, dict) else None
+    if isinstance(metadata, dict):
+        architecture = metadata.get("general.architecture")
+        if isinstance(architecture, str) and architecture:
+            prefix = f"{architecture}."
+
+            def positive_int(suffix: str, maximum: int = 65536) -> int | None:
+                value = metadata.get(prefix + suffix)
+                # Ollama's show payload contains JSON numeric metadata; reject bools and strings.
+                return value if isinstance(value, int) and not isinstance(value, bool) and 0 < value <= maximum else None
+
+            blocks = positive_int("block_count", 512)
+            head_count = positive_int("attention.head_count", 512)
+            kv_heads = positive_int("attention.head_count_kv", 512) or head_count
+            key_length = positive_int("attention.key_length", 8192)
+            if key_length is None and head_count:
+                embedding_length = positive_int("embedding_length", 262144)
+                if embedding_length and embedding_length % head_count == 0:
+                    key_length = embedding_length // head_count
+            value_length = positive_int("attention.value_length", 8192) or key_length
+            interval = positive_int("full_attention_interval", 512)
+            if (blocks and kv_heads and key_length and value_length
+                    and blocks >= MIN_METADATA_BLOCKS
+                    and kv_heads >= MIN_METADATA_KV_HEADS
+                    and key_length >= MIN_METADATA_HEAD_LENGTH
+                    and value_length >= MIN_METADATA_HEAD_LENGTH):
+                attention_blocks = (blocks + interval - 1) // interval if interval else blocks
+                estimate = attention_blocks * kv_heads * (key_length + value_length) * 2
+                if estimate <= MAX_METADATA_KV_BYTES_PER_TOKEN:
+                    return estimate
+
     name = model_id.lower()
     for prefix in sorted(KV_BYTES_BY_PREFIX, key=len, reverse=True):
         if name.startswith(prefix):
@@ -60,11 +100,14 @@ def kv_bytes_per_token(model_id: str) -> int:
     return KV_BYTES_PER_TOKEN
 
 
-def estimated_need(model: ModelDefinition, num_ctx: int) -> int | None:
+def estimated_need(
+    model: ModelDefinition, num_ctx: int, api_show: dict[str, object] | None = None
+) -> int | None:
     """Weights + KV cache for num_ctx + overhead; None when the model size is unknown."""
     if not model.size_bytes:
         return None
-    return model.size_bytes + num_ctx * kv_bytes_per_token(model.id) + OVERHEAD_BYTES
+    metadata = api_show if api_show is not None else model.gguf_metadata
+    return model.size_bytes + num_ctx * kv_bytes_per_token(model.id, metadata) + OVERHEAD_BYTES
 
 
 def _env_number(name: str) -> float | None:
@@ -113,6 +156,27 @@ class Reserves(BaseModel):
         return self.host_ram_bytes if snap.ollama_host == "windows_host" else self.ram_bytes
 
 
+def should_probe_gguf(snap: HardwareSnapshot, reserves: Reserves | None = None) -> bool:
+    """Avoid extra model metadata I/O when the planner will reject before estimating memory."""
+    res = reserves or Reserves.for_snapshot(snap)
+    cpu = snap.cpu.utilization_percent
+    return snap.ram.available is not None and (cpu is None or cpu <= res.max_cpu_percent)
+
+
+def max_model_weight_for_gguf_probe(
+    snap: HardwareSnapshot, reserves: Reserves | None = None
+) -> int | None:
+    """Upper bound weights can meet before KV metadata can affect admission; None means unsafe snapshot."""
+    if not should_probe_gguf(snap, reserves):
+        return None
+    res = reserves or Reserves.for_snapshot(snap)
+    free_ram = max(snap.ram.available - res.ram_reserve_for(snap), 0)
+    free_vram = max(
+        (g.vram_free - res.vram_bytes for g in snap.gpus if g.vram_free is not None), default=0
+    )
+    return max(free_ram + free_vram - OVERHEAD_BYTES, 0)
+
+
 class ResourcePlan(BaseModel):
     model_id: str
     outcome: Literal["admit", "reject"]
@@ -137,7 +201,9 @@ def plan(
     reserves: Reserves | None = None,
     *,
     allow_reload: bool = False,
+    api_show: dict[str, object] | None = None,
 ) -> ResourcePlan:
+    metadata = api_show if api_show is not None else model.gguf_metadata
     res = reserves or Reserves.for_snapshot(snap)
     cpu = snap.cpu.utilization_percent
     if cpu is not None and cpu > res.max_cpu_percent:
@@ -164,7 +230,7 @@ def plan(
 
     if not model.size_bytes:
         return _reject(model, "model size unknown; cannot estimate memory")
-    need = estimated_need(model, num_ctx) or 0
+    need = estimated_need(model, num_ctx, metadata) or 0
     host_side = snap.ollama_host == "windows_host"
     free_ram = snap.ram.available - res.ram_reserve_for(snap)
     reclaim = (model.resident_vram_bytes or 0) if reload else 0

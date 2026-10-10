@@ -536,6 +536,7 @@ def route(
     from aiad.core.router import PrivacyMode, Risk, TaskProfile
     from aiad.core.router import route as decide
     from aiad.hardware.detector import snapshot
+    from aiad.hardware.planner import max_model_weight_for_gguf_probe, should_probe_gguf
     from aiad.models.registry import build_registry
     from aiad.providers.ollama_discovery import discover
 
@@ -544,7 +545,12 @@ def route(
         privacy_mode=PrivacyMode(privacy.upper()), local_attempts=attempts,
         validation_available=not no_validator,
     )
-    d = decide(profile, build_registry(discover(endpoint)), snapshot(), _db())
+    snap = snapshot()
+    models = build_registry(discover(
+        endpoint, include_gguf=should_probe_gguf(snap),
+        max_model_weight_bytes=max_model_weight_for_gguf_probe(snap),
+    ))
+    d = decide(profile, models, snap, _db())
     typer.echo(f"Action  : {d.action}" + (f" -> {d.provider}" if d.provider else ""))
     if d.model_id:
         typer.echo(f"Model   : {d.model_id} (trust: {d.trust.value if d.trust else 'n/a'})")

@@ -19,6 +19,7 @@ from aiad.core.router import PrivacyMode, Risk, TaskProfile
 from aiad.core.staging import think_options, thinking_available
 from aiad.core.trials import run_trial
 from aiad.hardware.detector import HardwareSnapshot, snapshot
+from aiad.hardware.planner import max_model_weight_for_gguf_probe, should_probe_gguf
 from aiad.intelligence import assessment, market, text, trade_desk
 from aiad.intelligence.contracts import (
     IntelligenceRequest,
@@ -141,7 +142,10 @@ def _run_intelligence(
         return give_up()
 
     snap = snap or snapshot()
-    models = build_registry(discover(endpoint, transport=transport))
+    models = build_registry(discover(
+        endpoint, transport=transport, include_gguf=should_probe_gguf(snap),
+        max_model_weight_bytes=max_model_weight_for_gguf_probe(snap),
+    ))
     decision = decide_model(
         None,
         TaskProfile(category=market.CATEGORY_EXPLAIN, risk=Risk.LOW, validation_available=True,
@@ -274,7 +278,10 @@ def _run_text(
         base.warnings.append("generation unavailable: no configured provider answered")
         return give_up()
     snap = snap or snapshot()
-    models = build_registry(discover(endpoint, transport=transport))
+    models = build_registry(discover(
+        endpoint, transport=transport, include_gguf=should_probe_gguf(snap),
+        max_model_weight_bytes=max_model_weight_for_gguf_probe(snap),
+    ))
     decision = decide_model(
         None,
         TaskProfile(category=text.CATEGORY, risk=Risk.LOW, validation_available=True,

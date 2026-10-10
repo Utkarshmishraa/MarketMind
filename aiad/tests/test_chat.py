@@ -7,7 +7,19 @@ from aiad.core.chat import ChatMessage, stream_chat, trim_history
 from aiad.core.router import PrivacyMode
 from aiad.providers.ollama_provider import ProviderError, chat_stream
 from aiad.storage.db import connect, migrate
-from tests.test_phase2 import ollama, snap
+from tests.test_phase2 import ollama as _ollama, snap
+
+
+def ollama(chat_handler, running=None):
+    """Keep model-show discovery responses separate from the chat request handler."""
+    backend = _ollama(chat_handler, running)
+
+    def dispatch(request):
+        if request.url.path == "/api/show":
+            return httpx.Response(200, json={"model_info": {}})
+        return backend.handle_request(request)
+
+    return httpx.MockTransport(dispatch)
 
 
 def ndjson(pieces, final=None):

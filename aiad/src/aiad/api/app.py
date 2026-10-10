@@ -31,6 +31,7 @@ from aiad.core.doctor import run_doctor
 from aiad.core.router import PrivacyMode, Risk, TaskProfile
 from aiad.core.router import route as decide
 from aiad.hardware.detector import snapshot
+from aiad.hardware.planner import max_model_weight_for_gguf_probe, should_probe_gguf
 from aiad.intelligence import market, request_log, trade_desk
 from aiad.intelligence.connectors.mia import ConnectorError, MiaConnector, ist_day
 from aiad.intelligence.contracts import IntelligenceRequest
@@ -199,7 +200,12 @@ def create_app(
         )
         conn = open_db()
         try:
-            d = decide(profile, build_registry(discover()), snapshot(), conn)
+            snap = snapshot()
+            models = build_registry(discover(
+                include_gguf=should_probe_gguf(snap),
+                max_model_weight_bytes=max_model_weight_for_gguf_probe(snap),
+            ))
+            d = decide(profile, models, snap, conn)
         finally:
             conn.close()
         out = d.model_dump(mode="json")
@@ -586,7 +592,12 @@ def create_app(
 
         conn = open_db()
         try:
-            return admission.status(snapshot(), build_registry(discover()), conn)
+            snap = snapshot()
+            models = build_registry(discover(
+                include_gguf=should_probe_gguf(snap),
+                max_model_weight_bytes=max_model_weight_for_gguf_probe(snap),
+            ))
+            return admission.status(snap, models, conn)
         finally:
             conn.close()
 

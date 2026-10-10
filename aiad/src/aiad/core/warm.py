@@ -21,7 +21,7 @@ import httpx
 
 from aiad.core.local_run import pick_model
 from aiad.hardware.detector import snapshot
-from aiad.hardware.planner import SESSION_CTX, plan
+from aiad.hardware.planner import SESSION_CTX, max_model_weight_for_gguf_probe, plan, should_probe_gguf
 from aiad.models.registry import build_registry
 from aiad.providers.ollama_discovery import DEFAULT_ENDPOINT, discover
 from aiad.providers.ollama_provider import env_num_thread
@@ -60,10 +60,12 @@ def session_keep_alive(now: datetime | None = None) -> str | int | None:
 
 def warm(endpoint: str = DEFAULT_ENDPOINT, unload: bool = False, model: str | None = None,
          transport: httpx.BaseTransport | None = None) -> dict:
-    disc = discover(endpoint, transport=transport)
+    snap = snapshot()
+    disc = discover(endpoint, transport=transport,
+                    include_gguf=not unload and should_probe_gguf(snap),
+                    max_model_weight_bytes=max_model_weight_for_gguf_probe(snap))
     if disc.status != "ok":
         return {"status": "error", "detail": disc.error or f"Ollama {disc.status}"}
-    snap = snapshot()
     chosen = pick_model(build_registry(disc), model, snap)
     if chosen is None:
         return {"status": "error", "detail": "no local instruct model installed (pull qwen3.5:9b or qwen3.5:9b-q8_0)"}

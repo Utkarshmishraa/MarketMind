@@ -6,8 +6,9 @@ from fastapi.testclient import TestClient
 
 from aiad.api.app import create_app
 from aiad.hardware import detector
+from aiad.hardware.planner import OVERHEAD_BYTES, estimated_need
 from aiad.models.registry import build_registry
-from aiad.providers.ollama_discovery import discover
+from aiad.providers.ollama_discovery import MAX_SHOW_RESPONSE_BYTES, discover
 from aiad.security.env import build_child_env
 from aiad.security.redact import REDACTED, redact
 from aiad.storage.db import connect, migrate
@@ -64,6 +65,120 @@ def test_discovery_and_registry_flags_cloud_and_resident():
     assert reg["qwen3:8b"].resident and reg["qwen3:8b"].local_verified
     assert not reg["gpt-oss:120b-cloud"].local_verified
     assert reg["qwen3:8b"].verified_capabilities == []
+
+
+def test_loopback_show_metadata_flows_through_registry_into_memory_estimate():
+    # Deliberately use a tag absent from KV_BYTES_BY_PREFIX so this fails without /api/show.
+    tag = "custom-qwen-hybrid:latest"
+    info = {
+        "general.architecture": "qwen3.5",
+        "qwen3.5.block_count": 32,
+        "qwen3.5.full_attention_interval": 4,
+        "qwen3.5.attention.head_count": 16,
+        "qwen3.5.attention.head_count_kv": 4,
+        "qwen3.5.attention.key_length": 256,
+        "qwen3.5.attention.value_length": 256,
+    }
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.url.path))
+        if request.url.path == "/api/version":
+            return httpx.Response(200, json={"version": "0.35.1"})
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": tag, "digest": "abc", "size": 8 * 1024**3,
+                                                            "details": {}}]})
+        if request.url.path == "/api/ps":
+            return httpx.Response(200, json={"models": []})
+        if request.url.path == "/api/show":
+            assert request.method == "POST"
+            assert json.loads(request.content) == {"model": tag, "verbose": False}
+            return httpx.Response(200, json={"model_info": info})
+        raise AssertionError(f"unexpected Ollama path: {request.url.path}")
+
+    disc = discover(transport=_ollama(handler), include_gguf=True)
+    model = build_registry(disc)[0]
+    assert ("POST", "/api/show") in seen
+    assert estimated_need(model, 4096) == model.size_bytes + 128 * 1024**2 + OVERHEAD_BYTES
+
+
+def test_gguf_show_includes_running_model_and_prioritizes_preferred_under_cap():
+    from aiad.providers.ollama_discovery import MAX_SHOW_REQUESTS
+
+    tags = [
+        {"name": f"model-{index:02d}", "digest": f"digest-{index:02d}",
+         "size": (index + 1) * 1024, "details": {}}
+        for index in range(MAX_SHOW_REQUESTS + 4)
+    ]
+    requested = [f"model-{MAX_SHOW_REQUESTS + 3:02d}"]
+    active = f"model-{MAX_SHOW_REQUESTS + 2:02d}"
+    show_tags = []
+
+    def handler(request):
+        if request.url.path == "/api/version":
+            return httpx.Response(200, json={"version": "0.35.1"})
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": tags})
+        if request.url.path == "/api/ps":
+            return httpx.Response(200, json={"models": [{"name": active, "digest": f"digest-{MAX_SHOW_REQUESTS + 2:02d}"}]})
+        if request.url.path == "/api/show":
+            show_tags.append(json.loads(request.content)["model"])
+            return httpx.Response(200, json={"model_info": {"general.architecture": "test"}})
+        raise AssertionError(f"unexpected Ollama path: {request.url.path}")
+
+    result = discover(
+        transport=_ollama(handler), include_gguf=True, preferred_tags=requested,
+    )
+    assert result.status == "ok"
+    assert len(show_tags) == MAX_SHOW_REQUESTS
+    assert show_tags[:2] == [requested[0], active]
+    assert f"model-{MAX_SHOW_REQUESTS - 2:02d}" not in show_tags
+
+
+def test_gguf_show_includes_running_model_over_new_admission_weight_bound():
+    tag = "resident-model:latest"
+    shown = []
+
+    def handler(request):
+        if request.url.path == "/api/version":
+            return httpx.Response(200, json={"version": "0.35.1"})
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [
+                {"name": tag, "digest": "resident-digest", "size": 8 * 1024**3, "details": {}}
+            ]})
+        if request.url.path == "/api/ps":
+            return httpx.Response(200, json={"models": [
+                {"name": tag, "digest": "resident-digest", "size": 8 * 1024**3}
+            ]})
+        if request.url.path == "/api/show":
+            shown.append(json.loads(request.content)["model"])
+            return httpx.Response(200, json={"model_info": {"general.architecture": "test"}})
+        raise AssertionError(f"unexpected Ollama path: {request.url.path}")
+
+    result = discover(
+        transport=_ollama(handler), include_gguf=True, max_model_weight_bytes=1024,
+    )
+    assert result.status == "ok"
+    assert shown == [tag]
+
+
+def test_gguf_show_malformed_and_oversize_responses_keep_fallback():
+    tag = "custom-unmeasured:latest"
+    for body in (b"{not-json", b" " * (MAX_SHOW_RESPONSE_BYTES + 1)):
+        def handler(request):
+            if request.url.path == "/api/version":
+                return httpx.Response(200, json={"version": "0.35.1"})
+            if request.url.path == "/api/tags":
+                return httpx.Response(200, json={"models": [{"name": tag, "size": 4096, "details": {}}]})
+            if request.url.path == "/api/ps":
+                return httpx.Response(200, json={"models": []})
+            if request.url.path == "/api/show":
+                return httpx.Response(200, content=body)
+            raise AssertionError(f"unexpected Ollama path: {request.url.path}")
+
+        result = discover(transport=_ollama(handler), include_gguf=True)
+        assert result.status == "ok"
+        assert result.installed[0].gguf_metadata is None
 
 
 def test_discovery_unreachable_has_actionable_error():
@@ -179,8 +294,16 @@ def test_discovery_malformed_shapes_become_error_not_exception():
 
 
 def test_remote_endpoint_models_are_not_local_verified():
-    d = discover("http://192.168.1.50:11434", transport=_ollama(_ok))
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.path)
+        return _ok(request)
+
+    d = discover("http://192.168.1.50:11434", transport=_ollama(handler), include_gguf=True)
     assert not d.loopback
+    # GGUF probing is local-only; remote endpoints never receive /api/show requests.
+    assert "/api/show" not in seen
     assert not any(m.local_verified for m in build_registry(d))
 
 

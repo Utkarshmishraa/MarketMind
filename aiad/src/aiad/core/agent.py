@@ -30,6 +30,7 @@ from aiad.core.router import PrivacyMode, Risk, RouteDecision, TaskProfile
 from aiad.core.staging import think_options, thinking_available
 from aiad.core.trials import run_trial
 from aiad.hardware.detector import HardwareSnapshot, snapshot
+from aiad.hardware.planner import max_model_weight_for_gguf_probe, should_probe_gguf
 from aiad.models.registry import build_registry
 from aiad.providers.ollama_discovery import DEFAULT_ENDPOINT, discover
 
@@ -184,7 +185,11 @@ def propose_patch(
     **run_kw,
 ) -> ProposeResult:
     snap = snap or snapshot()
-    models = build_registry(discover(endpoint, transport=transport))
+    models = build_registry(discover(
+        endpoint, transport=transport, include_gguf=should_probe_gguf(snap),
+        max_model_weight_bytes=max_model_weight_for_gguf_probe(snap),
+        preferred_tags=(model,) if model else (),
+    ))
     profile = TaskProfile(category=category, risk=risk, privacy_mode=privacy,
                           validation_available=check is not None)
     decision = decide_model(model, profile, models, snap, conn)

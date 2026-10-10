@@ -18,6 +18,7 @@ from aiad.hardware.planner import (
     estimated_need,
     kv_bytes_per_token,
     plan,
+    should_probe_gguf,
 )
 from aiad.models.registry import ModelDefinition
 
@@ -49,6 +50,16 @@ def test_thinking_retry_reuses_the_model_loaded_at_the_session_context():
     assert p.strategy == "reuse_resident"           # no reload between a normal request and its thinking retry
 
 
+def test_show_probe_is_skipped_when_the_planner_will_reject_cpu_or_unknown_ram():
+    assert not should_probe_gguf(snap(10.5).model_copy(update={
+        "cpu": CpuInfo(utilization_percent=96.0),
+    }))
+    assert not should_probe_gguf(snap(10.5).model_copy(update={
+        "ram": RamInfo(total=16 * GIB, available=None),
+    }))
+    assert should_probe_gguf(snap(10.5))
+
+
 def test_kv_estimate_is_measured_for_qwen35_9b_and_conservative_otherwise():
     assert kv_bytes_per_token("qwen3.5:9b-q8_0") == 32 * 1024 == kv_bytes_per_token("qwen3.5:9b")
     assert kv_bytes_per_token("qwen3:14b") == KV_BYTES_PER_TOKEN
@@ -56,6 +67,40 @@ def test_kv_estimate_is_measured_for_qwen35_9b_and_conservative_otherwise():
     m = q8()
     assert estimated_need(m, 8192) == m.size_bytes + 256 * 1024**2 + OVERHEAD_BYTES   # 8k context = 256 MiB
     assert estimated_need(ModelDefinition(id="x"), 8192) is None
+
+
+def test_api_show_gguf_metadata_drives_kv_estimate_with_prefix_fallback():
+    # Representative Ollama /api/show model_info for a 32-layer hybrid GQA architecture:
+    # one in four layers uses full attention, each with 4 KV heads and 256-wide K/V heads.
+    show = {"model_info": {
+        "general.architecture": "qwen3.5",
+        "qwen3.5.block_count": 32,
+        "qwen3.5.full_attention_interval": 4,
+        "qwen3.5.attention.head_count": 16,
+        "qwen3.5.attention.head_count_kv": 4,
+        "qwen3.5.attention.key_length": 256,
+        "qwen3.5.attention.value_length": 256,
+    }}
+    assert kv_bytes_per_token("custom-tag") == KV_BYTES_PER_TOKEN
+    assert kv_bytes_per_token("custom-tag", show) == 32 * 1024
+    assert estimated_need(q8(), SESSION_CTX, show) == q8().size_bytes + 256 * 1024**2 + OVERHEAD_BYTES
+    # If Ollama omits or changes metadata, retain the measured prefix and conservative unknown fallback.
+    assert kv_bytes_per_token("qwen3.5:9b-q8_0", {"model_info": {"general.architecture": "unknown"}}) == 32 * 1024
+    assert kv_bytes_per_token("qwen3:14b", {"model_info": {"general.architecture": "unknown"}}) == KV_BYTES_PER_TOKEN
+    tiny = {"model_info": {
+        "general.architecture": "tiny", "tiny.block_count": 1,
+        "tiny.attention.head_count": 1, "tiny.attention.head_count_kv": 1,
+        "tiny.attention.key_length": 1, "tiny.attention.value_length": 1,
+    }}
+    assert kv_bytes_per_token("custom-tag", tiny) == KV_BYTES_PER_TOKEN
+    assert kv_bytes_per_token("qwen3.5:9b-q8_0", tiny) == 32 * 1024
+
+    discovered = q8().model_copy(update={"id": "custom-tag", "gguf_metadata": show})
+    # Without the discovered metadata this unknown tag needs 10.15 GiB and cannot fit in the
+    # 9.5 GiB left after reserve. The GGUF-derived 9.15 GiB plan fits entirely in VRAM.
+    p = plan(snap(vram_free_gb=10.5), discovered, num_ctx=SESSION_CTX)
+    assert p.outcome == "admit" and p.strategy == "gpu"
+    assert p.est_vram_bytes == q8().size_bytes + 256 * 1024**2 + OVERHEAD_BYTES
 
 
 def test_planner_admits_q8_at_8k_on_the_gpu_with_the_measured_kv():

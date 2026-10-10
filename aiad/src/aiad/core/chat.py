@@ -19,7 +19,7 @@ from aiad.core.local_run import hardware_profile
 from aiad.core.router import PrivacyMode, RouteDecision, TaskProfile, route
 from aiad.core.types import FailureType
 from aiad.hardware.detector import HardwareSnapshot, snapshot
-from aiad.hardware.planner import plan
+from aiad.hardware.planner import Reserves, max_model_weight_for_gguf_probe, plan
 from aiad.models.registry import ModelDefinition, build_registry
 from aiad.providers.ollama_discovery import DEFAULT_ENDPOINT, discover
 from aiad.providers.ollama_provider import ProviderError, chat_stream
@@ -103,23 +103,35 @@ def stream_chat(
 ) -> Iterator[dict[str, Any]]:
     history = trim_history(messages)
     live = snap is None
-    disc = discover(endpoint, transport=transport)
+    current = snapshot() if live else snap
+    # Honor the planner's early CPU/RAM gates before asking Ollama for model metadata.
+    for attempt in range(SETTLE_RETRIES + 1):
+        cpu = current.cpu.utilization_percent
+        limit = Reserves.for_snapshot(current).max_cpu_percent
+        if cpu is None or cpu <= limit:
+            break
+        if not live or attempt == SETTLE_RETRIES:
+            yield _event("error", code="NO_LOCAL_PLAN", message=f"CPU load {cpu:.0f}% exceeds limit {limit:.0f}%")
+            return
+        yield _event("status", message="Waiting for the CPU to settle after the previous request…")
+        time.sleep(SETTLE_SECONDS)
+        current = snapshot()
+    if current.ram.available is None:
+        yield _event("error", code="NO_LOCAL_PLAN", message="RAM availability unknown; refusing to guess")
+        return
+
+    disc = discover(
+        endpoint, transport=transport, include_gguf=True,
+        max_model_weight_bytes=max_model_weight_for_gguf_probe(current),
+        preferred_tags=(model,) if model else (),
+    )
     if disc.status != "ok":
         yield _event("error", code=FailureType.ENVIRONMENT_FAILURE.value, message=disc.error)
         return
     profile = TaskProfile(category=CATEGORY, validation_available=False, privacy_mode=privacy)
     registry = build_registry(disc)
-    for attempt in range(1 + (SETTLE_RETRIES if live else 0)):
-        current = snapshot() if live else snap
-        decision = decide_model(model, profile, registry, current, conn)
-        # A busy CPU right after a stopped or finished request is usually transient (the runtime
-        # is still winding down), so wait briefly instead of failing. Only the CPU-load gate is
-        # retried; memory limits and other rejections are real and fail immediately.
-        if decision.action == "run_local" or "CPU load" not in decision.reason or attempt == SETTLE_RETRIES or not live:
-            break
-        yield _event("status", message="Waiting for the CPU to settle after the previous request…")
-        time.sleep(SETTLE_SECONDS)
     snap = current
+    decision = decide_model(model, profile, registry, current, conn)
     if decision.action != "run_local" or decision.model_id is None or decision.plan is None:
         yield _event("error", code="NO_LOCAL_PLAN", message=decision.reason)
         return

@@ -26,6 +26,8 @@ class ModelDefinition(BaseModel):
     quantization: str | None = None
     parameter_size: str | None = None
     size_bytes: int | None = None
+    # Private filtered Ollama GGUF metadata; used by admission estimates, never emitted in API dumps.
+    gguf_metadata: dict[str, object] | None = Field(default=None, exclude=True)
     installed: bool = True
     local_verified: bool = False
     declared_capabilities: list[str] = Field(default_factory=lambda: ["text"])
@@ -57,6 +59,7 @@ def build_registry(
                 quantization=m.quantization,
                 parameter_size=m.parameter_size,
                 size_bytes=m.size_bytes,
+                gguf_metadata=m.gguf_metadata,
                 # Only a loopback endpoint with no cloud markers is treated as local. This is not
                 # proof of egress control; see THREAT_MODEL ("Local Ollama routes to cloud").
                 local_verified=discovery.loopback and not m.cloud_backed,

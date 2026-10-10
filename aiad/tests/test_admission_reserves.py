@@ -132,6 +132,8 @@ def _ollama(calls):
                                                           "details": {"parameter_size": "8B"}}]})
         if path == "/api/ps":
             return httpx.Response(200, json={"models": []})
+        if path == "/api/show":
+            return httpx.Response(200, json={"model_info": {}})
         calls.append(json.loads(request.content))
         return httpx.Response(200, json={"done": True})
     return httpx.MockTransport(handler)

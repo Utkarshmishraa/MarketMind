@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from aiad.core.preferred import instruct_qwens, preferred_model_id
 from aiad.core.types import FailureType
 from aiad.hardware.detector import GpuInfo, HardwareSnapshot, snapshot
-from aiad.hardware.planner import ResourcePlan, plan
+from aiad.hardware.planner import ResourcePlan, max_model_weight_for_gguf_probe, plan, should_probe_gguf
 from aiad.hardware.sampler import GpuPeakSampler, PeakUsage
 from aiad.models.registry import ModelDefinition, build_registry
 from aiad.providers.ollama_discovery import DEFAULT_ENDPOINT, discover
@@ -98,7 +98,9 @@ def run_task(
     snap: HardwareSnapshot | None = None,
 ) -> RunReport:
     snap = snap or snapshot()
-    disc = discover(endpoint, transport=transport)
+    disc = discover(endpoint, transport=transport, include_gguf=should_probe_gguf(snap),
+                    max_model_weight_bytes=max_model_weight_for_gguf_probe(snap),
+                    preferred_tags=(model,) if model else ())
     if disc.status != "ok":
         return RunReport(
             outcome="error", failure_type=FailureType.ENVIRONMENT_FAILURE, message=disc.error
