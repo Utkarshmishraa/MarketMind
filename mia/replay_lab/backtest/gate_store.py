@@ -23,10 +23,11 @@ from typing import Any, Iterator
 import yaml
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
-STATUSES = ("PROVEN", "UNPROVEN", "DISABLED")
+STATUSES = ("PUBLISHED_PRIOR", "UNPROVEN", "DISABLED")
 
 CELL_COLUMNS = ("scope", "symbol", "family", "side", "regime_key", "layer", "config_version", "n", "t1_rate",
-                "expectancy", "ci_low", "ci_high", "p_value", "stressed_expectancy", "max_dd", "wf_positive_share",
+                "expectancy", "ci_low", "ci_high", "p_value", "stressed_expectancy", "max_dd", "t_stat",
+                "t_stat_sessions", "wf_positive_share",
                 "wf_folds", "break_even_t1_rate", "median_reward_risk", "from_session", "to_session", "sessions",
                 "symbols", "peer_source", "peer_n", "peer_expectancy", "peer_ci_low", "shrunk_expectancy", "as_of",
                 "run_id", "generated_at")
@@ -37,7 +38,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS cells (
     scope TEXT NOT NULL, symbol TEXT NOT NULL, family TEXT NOT NULL, side TEXT NOT NULL, regime_key TEXT NOT NULL,
     layer TEXT NOT NULL, config_version TEXT NOT NULL, n INTEGER NOT NULL, t1_rate REAL, expectancy REAL,
-    ci_low REAL, ci_high REAL, p_value REAL, stressed_expectancy REAL, max_dd REAL, wf_positive_share REAL,
+    ci_low REAL, ci_high REAL, p_value REAL, stressed_expectancy REAL, max_dd REAL, t_stat REAL,
+    t_stat_sessions INTEGER, wf_positive_share REAL,
     wf_folds INTEGER, break_even_t1_rate REAL, median_reward_risk REAL, from_session TEXT, to_session TEXT,
     sessions INTEGER, symbols INTEGER, peer_source TEXT, peer_n INTEGER, peer_expectancy REAL, peer_ci_low REAL,
     shrunk_expectancy REAL, as_of TEXT, run_id TEXT NOT NULL, generated_at TEXT NOT NULL,
@@ -149,6 +151,13 @@ class GateStore:
     def initialize(self) -> None:
         with self.connect() as conn:
             conn.executescript(SCHEMA)
+            # Existing caches are user data. Add new statistics without deleting or recreating them;
+            # an old cache still fails closed because its config version no longer matches.
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(cells)")}
+            if "t_stat" not in columns:
+                conn.execute("ALTER TABLE cells ADD COLUMN t_stat REAL")
+            if "t_stat_sessions" not in columns:
+                conn.execute("ALTER TABLE cells ADD COLUMN t_stat_sessions INTEGER")
 
     def pragmas(self) -> dict:
         with self.connect() as conn:
@@ -219,6 +228,14 @@ class GateStore:
             row = conn.execute("SELECT * FROM certifications WHERE family = ? AND side = ? AND market_regime = ? "
                                "AND layer = ? AND config_version = ? AND repeat = 0 ORDER BY evaluated_at LIMIT 1",
                                (family, side, market_regime, layer, config_version)).fetchone()
+        return dict(row) if row else None
+
+    def first_certification(self, family: str, side: str, market_regime: str, layer: str) -> dict | None:
+        """Return the first holdout result across all config versions; holdout is not reset by tuning."""
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM certifications WHERE family = ? AND side = ? AND market_regime = ? "
+                               "AND layer = ? AND repeat = 0 ORDER BY evaluated_at LIMIT 1",
+                               (family, side, market_regime, layer)).fetchone()
         return dict(row) if row else None
 
     def certifications(self, config_version: str | None = None) -> list[dict]:

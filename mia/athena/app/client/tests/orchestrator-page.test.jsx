@@ -27,7 +27,7 @@ describe('Orchestrator page: one title (T-389.15)', () => {
     expect(headings).toHaveLength(1);
     expect(headings[0][1]).toBe('1');
     expect(headings[0][2]).toMatch(/srTitle/);
-    expect(headings[0][3]).toBe('Orchestrator');
+    expect(headings[0][3]).toBe('Desk');
     // the only other "Orchestrator" words are the standalone link's tooltip, never a second title
     expect(visibleText.match(/Orchestrator/g) || []).toEqual(['Orchestrator']);
     expect(visibleText).toContain('Open Orchestrator standalone');
@@ -42,8 +42,8 @@ describe('Orchestrator page: one title (T-389.15)', () => {
   });
 
   it('the status strip marks its copy of the name as hidden while the top bar shows it (T-385)', () => {
-    const strip = renderToStaticMarkup(<HeaderStatus pageName="Orchestrator" inNav />);
-    expect(strip).toMatch(/<span class="statusbar-page" data-in-nav="true"[^>]*>Orchestrator<\/span>/);
+    const strip = renderToStaticMarkup(<HeaderStatus pageName="Desk" inNav />);
+    expect(strip).toMatch(/<span class="statusbar-page" data-in-nav="true"[^>]*>Desk<\/span>/);
     const css = fs.readFileSync(path.resolve(__dirname, '../app/globals.css'), 'utf8');
     expect(css).toMatch(/\.statusbar-page\[data-in-nav='true'\] \{ display: none; \}/);
   });

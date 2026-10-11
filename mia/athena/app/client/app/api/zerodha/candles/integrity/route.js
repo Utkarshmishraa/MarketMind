@@ -1,5 +1,6 @@
+import { serverBackend } from '@/lib/server-backends.js';
 import { NextResponse } from 'next/server';
-const AI = () => `http://127.0.0.1:${process.env.AI_PORT || '8000'}`;
+const AI = () => serverBackend('athena');
 
 // T-425 (dummy-data audit item 18): Athena offline is UNAVAILABLE with the reason and null counts, never zero counts.
 function unavailable(reason) {

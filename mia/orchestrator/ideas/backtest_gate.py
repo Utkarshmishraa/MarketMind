@@ -39,7 +39,7 @@ ELIGIBLE, HOLD, NOT_APPLICABLE = "ELIGIBLE", "HOLD", "N/A"
 MODES = ("off", "shadow", "enforce")
 DIRECTION = {"CE": 1, "BUY": 1, "PE": -1, "SELL": -1}
 INDEX_DAILY = {"NIFTY": "NIFTY_50", "NIFTY 50": "NIFTY_50"}   # IdeaStore daily-bar key of the index underlying
-REQUIRED = ("min_trades", "min_t1_rate", "min_expectancy_rupees", "min_expectancy_ci_low_rupees",
+REQUIRED = ("min_trades", "min_sessions", "min_t_stat", "min_t1_rate", "min_expectancy_rupees", "min_expectancy_ci_low_rupees",
             "min_stressed_expectancy_rupees", "max_drawdown_daily_budgets", "min_walk_forward_positive_share",
             "max_stats_age_sessions", "layers")
 TEXT = {
@@ -149,6 +149,22 @@ def threshold_reasons(stats: dict, gate: dict, min_trades: int,
     n = int(stats.get("n") or 0)
     if n < min_trades:
         out.append(("INSUFFICIENT_TRADES", f"n {n} < {min_trades}"))
+    min_sessions = _num(gate.get("min_sessions"))
+    sessions = _num(stats.get("sessions"))
+    if min_sessions is None:
+        out.append(("THRESHOLD_MISSING", "risk.yaml backtest_gate.min_sessions missing"))
+    elif sessions is None:
+        out.append(("MISSING_STAT", "sessions missing"))
+    elif sessions < min_sessions:
+        out.append(("INSUFFICIENT_SESSIONS", f"sessions {sessions:g} < {min_sessions:g}"))
+    min_t = _num(gate.get("min_t_stat"))
+    t_stat = _num(stats.get("t_stat"))
+    if min_t is None:
+        out.append(("THRESHOLD_MISSING", "risk.yaml backtest_gate.min_t_stat missing"))
+    elif t_stat is None:
+        out.append(("MISSING_STAT", "session-level t statistic missing"))
+    elif t_stat < min_t:
+        out.append(("T_STAT_BELOW_MIN", f"session-level t {t_stat:.2f} < {min_t:.2f}"))
     t1_min, t1 = gate.get("min_t1_rate"), _num(stats.get("t1_rate"))
     t1_limit = _num(stats.get("break_even_t1_rate")) if t1_min == "break_even" else _num(t1_min)
     if t1 is None or t1_limit is None:
@@ -212,7 +228,7 @@ def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, confi
     klass = classes.get((family or {}).get("class")) if family else None
     if family is None:
         hold("UNMAPPED_FAMILY", f"{who['family']} is not in config/strategies.yaml")
-    elif family.get("status") == "UNPROVEN" or (klass or {}).get("status") == "UNPROVEN":
+    elif family.get("status") in ("UNPROVEN", "PROVEN") or (klass or {}).get("status") in ("UNPROVEN", "PROVEN"):
         hold("UNPROVEN_FAMILY", f"{who['family']} is UNPROVEN (class {family.get('class')})")
     elif family.get("status") == "DISABLED" or (klass or {}).get("status") == "DISABLED":
         hold("FAMILY_DISABLED", f"{who['family']} class {family.get('class')} is DISABLED")

@@ -1,5 +1,5 @@
 import pytest
-from orchestrator.loopback_url import require_loopback
+from orchestrator.loopback_url import is_internal_service_url, require_loopback
 
 D = "http://127.0.0.1:8004"
 
@@ -20,6 +20,31 @@ def test_loopback_accepted(url, expected):
     "http://localhost.evil.example", "ftp://127.0.0.1", "http://[::2]:80", "http://127.0.0.1:notaport", "garbage", "",
 ])
 def test_non_loopback_falls_back(url):
+    assert require_loopback(url, D) == D
+
+
+@pytest.mark.parametrize("url", [
+    "http://athena:8000", "http://orchestrator:8001", "http://tracker:8002",
+    "http://insight-data:8004", "http://collector:8005", "http://signal-engine:8005",
+    "http://aiad-api:8766",
+])
+def test_exact_compose_service_origins_are_allowed_only_on_docker_network(monkeypatch, url):
+    monkeypatch.delenv("MARKETMIND_DOCKER_NETWORK", raising=False)
+    assert not is_internal_service_url(url)
+    assert require_loopback(url, D) == D
+
+    monkeypatch.setenv("MARKETMIND_DOCKER_NETWORK", "1")
+    assert is_internal_service_url(url)
+    assert require_loopback(url, D) == url
+
+
+@pytest.mark.parametrize("url", [
+    "http://evil:8001", "http://tracker:8001", "https://tracker:8002", "http://user@tracker:8002",
+    "http://tracker:8002/api", "http://tracker:8002/?x=1", "http://tracker.evil:8002",
+])
+def test_compose_mode_still_rejects_non_service_origins(monkeypatch, url):
+    monkeypatch.setenv("MARKETMIND_DOCKER_NETWORK", "1")
+    assert not is_internal_service_url(url)
     assert require_loopback(url, D) == D
 
 

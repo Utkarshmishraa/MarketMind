@@ -108,7 +108,9 @@ backtest_gate:
   #                                            written reason (idea_gate.min_override_chars), else 409
   index_plan: info_only                      # D4, enforce only: the 09:30 plan stays category INDEX_PLAN but is
   #                                            INFO_ONLY (never pending, not approvable) until INDEX_LEVELS is backtested
-  min_trades: 30                             # regime-matched development trades (validation.yaml rule of thumb)
+  min_trades: 200                            # per cell; D-16 certification standard
+  min_sessions: 40                           # distinct development/holdout sessions
+  min_t_stat: 3                              # one observation per session, each session's mean trade R
   min_t1_rate: break_even                    # a number, or break_even = the cell's cost-adjusted break-even rate
   min_expectancy_rupees: 0                   # per lot after costs, development
   min_expectancy_ci_low_rupees: 0            # lower end of the session-clustered bootstrap interval

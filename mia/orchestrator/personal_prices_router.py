@@ -17,8 +17,8 @@ KEEP = ("id", "instrument_token", "tradingsymbol", "exchange", "ltp", "price_at"
 
 def _loopback(url: Any) -> bool:
     """Parsed scheme + exact loopback host (a prefix test let http://127.0.0.1.evil.example through)."""
-    from orchestrator.loopback_url import is_loopback_url
-    return isinstance(url, str) and is_loopback_url(url)
+    from orchestrator.loopback_url import is_internal_service_url
+    return isinstance(url, str) and is_internal_service_url(url)
 
 
 def build_router(tracker_url: str | None, transport=None) -> APIRouter:
@@ -27,7 +27,7 @@ def build_router(tracker_url: str | None, transport=None) -> APIRouter:
     @router.get("/api/orchestrator/personal/prices")
     async def personal_prices() -> dict[str, Any]:
         if not tracker_url or not _loopback(tracker_url):
-            raise HTTPException(503, "Trade Tracker URL not configured as a loopback address")
+            raise HTTPException(503, "Trade Tracker URL not configured as an approved local service address")
         import httpx
         try:
             async with httpx.AsyncClient(timeout=3, transport=transport) as client:

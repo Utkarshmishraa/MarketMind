@@ -18,7 +18,7 @@ from collections import defaultdict
 from datetime import date, datetime, timezone
 from hashlib import sha256
 from pathlib import Path
-from statistics import median
+from statistics import mean, median, stdev
 from typing import Iterable
 
 from replay_lab import baseline
@@ -221,6 +221,24 @@ def cell_metrics(rows: list[dict], gate: dict, key: str, folds: list[str]) -> di
         peak = max(peak, equity)
         drawdown = max(drawdown, peak - equity)
     sessions = sorted({r["session"] for r in rows})
+    # Cluster by session and normalize each trade by its initial rupee risk. A session contributes
+    # one observation regardless of how many alerts it generated, avoiding false precision from
+    # correlated intraday trades.
+    session_r: dict[str, list[float]] = defaultdict(list)
+    for row in rows:
+        risk = row.get("risk_rupees")
+        if risk is None or float(risk) <= 0:
+            session_r = {}
+            break
+        session_r[row["session"]].append(float(row["net_rupees"]) / float(risk))
+    if session_r and len(session_r) >= 2:
+        session_means = [mean(session_r[session]) for session in sorted(session_r)]
+        deviation = stdev(session_means)
+        out["t_stat_sessions"] = len(session_means)
+        out["t_stat"] = round(mean(session_means) / (deviation / (len(session_means) ** 0.5)), 4) if deviation else None
+    else:
+        out["t_stat_sessions"] = len(session_r)
+        out["t_stat"] = None
     out.update({"t1_rate": round(sum(r["outcome"] == "T1_BEFORE_STOP" for r in rows) / len(rows), 4),
                 "expectancy": round(sum(nets) / len(nets), 2), "max_dd": round(drawdown, 2),
                 "from_session": sessions[0], "to_session": sessions[-1], "sessions": len(sessions),

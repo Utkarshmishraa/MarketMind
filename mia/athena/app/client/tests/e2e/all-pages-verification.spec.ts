@@ -15,11 +15,11 @@ test.beforeEach(async ({page}) => {
 
 const pages = [
   ['/', 'Dashboard'], ['/dashboard', 'Dashboard'], ['/news', 'Market news'],
-  ['/portfolio', 'Portfolio'], ['/backtesting', 'Research lab'], ['/session', 'Session control'], ['/system', 'System'],
+  ['/portfolio', 'Portfolio'], ['/backtesting', 'Research lab'], ['/session', 'Session and checks'], ['/system', 'System'],
   ['/settings', 'Settings'], ['/batches', 'Batch jobs'],
   ['/development', 'Development board'], ['/ux-designs', 'UX designs'], ['/chart', 'Live chart'],
-  ['/orchestrator', 'Orchestrator'],
-  ['/insight', 'Market insights (original)'], ['/market-insight', 'Market insights'], ['/kite-callback', null],
+  ['/orchestrator', 'Desk'],
+  ['/insight', 'Market insights'], ['/market-insight', 'Market insight'], ['/kite-callback', null],
   ['/audit', 'Settings'], ['/ledger-maintenance', 'Settings'],
 ] as const;
 
@@ -42,6 +42,8 @@ for (const [path, heading] of pages) {
     const started = Date.now();
     const response = await page.goto(path, {waitUntil: 'domcontentloaded'});
     expect(response?.status()).toBeLessThan(400);
+    if (path === '/audit' || path === '/ledger-maintenance')
+      expect(new URL(page.url()).pathname).toBe('/settings');
     await expect(page.locator('.app-shell')).toBeVisible();
     if (heading) await expect(page.getByRole('heading', {name: heading, exact: true})).toBeVisible();
     else if (path === '/kite-callback') await expect(page.getByRole('link', {name:'Back to Settings'})).toBeVisible();

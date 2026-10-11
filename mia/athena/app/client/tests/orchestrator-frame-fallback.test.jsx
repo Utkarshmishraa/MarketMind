@@ -23,7 +23,7 @@ describe('Orchestrator frame fallback', () => {
     expect(src).toMatch(/downSince \? \(/);
     expect(src).toMatch(/role="alert"/);
     expect(src).toMatch(/className="insight-embed-page orchestrator-full-bleed"/);
-    expect(src).toMatch(/<PageHeader title="Orchestrator" \/>/);
+    expect(src).toMatch(/<PageHeader title="Desk" \/>/);
     expect(guide).toMatch(/Open Orchestrator standalone/);
     expect(src).toMatch(/setInterval\(probe, PROBE_MS\)/);
     expect(src).toMatch(/fails >= 2 \? firstFail : null/);   // one slow probe never swaps the live frame

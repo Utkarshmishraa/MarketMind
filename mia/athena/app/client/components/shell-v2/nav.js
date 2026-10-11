@@ -13,20 +13,20 @@ export const BRAND = 'MarketMind';
 export const HOME = {href: '/dashboard', label: 'Dashboard', key: 'h'};
 export const NAV = [
   {href: '/orchestrator', label: 'Desk', key: 'd'},
-  {href: '/personal-trades', label: 'Personal trades', short: 'Trades', key: 't'},
-  {href: '/market-insight', label: 'Market insight', short: 'Insight', key: 'i'},
-  {href: '/chart', label: 'Live chart', short: 'Chart', key: 'c'},
-  {href: '/news', label: 'News', key: 'n'},
+  {href: '/personal-trades', label: 'Personal trades', key: 't'},
+  {href: '/market-insight', label: 'Market insight', key: 'i'},
+  {href: '/chart', label: 'Live chart', key: 'c'},
+  {href: '/news', label: 'Market news', key: 'n'},
   {href: '/portfolio', label: 'Portfolio'},
-  {href: '/backtesting', label: 'Research lab', short: 'Research'},
-  {href: '/session', label: 'Session and checks', short: 'Session'},
+  {href: '/backtesting', label: 'Research lab'},
+  {href: '/session', label: 'Session and checks'},
   {href: '/settings', label: 'Settings'},
-  {href: '/system', label: 'System links', short: 'System'},
-  {href: '/batches', label: 'Batch jobs', short: 'Batches'},
+  {href: '/system', label: 'System'},
+  {href: '/batches', label: 'Batch jobs'},
   // T-387: the embedded original Insight UI stays reachable for side-by-side comparison with the native page.
-  {href: '/insight', label: 'Insight original (comparison)', short: 'Insight (orig)'},
-  {href: '/development', label: 'Development', short: 'Dev', localOnly: true},
-  {href: '/ux-designs', label: 'UX designs', short: 'UX', localOnly: true},
+  {href: '/insight', label: 'Market insights'},
+  {href: '/development', label: 'Development board', localOnly: true},
+  {href: '/ux-designs', label: 'UX designs', localOnly: true},
   // AIAD is not offered over home Wi-Fi (T-231), only on this PC.
   {href: AIAD_URL, label: 'AI & Data (AIAD) ↗', short: 'AIAD ↗', external: true, localOnly: true},
 ];
@@ -39,9 +39,9 @@ export const OTHER_PAGES = {
 
 // Phone bottom bar (T-394.7): Desk (the Orchestrator page) · Trades · Insight · More (a sheet with every other page).
 export const PHONE_BAR = [
-  {href: '/orchestrator', label: 'Desk', title: 'Orchestrator'},
-  {href: '/personal-trades', label: 'Trades', title: 'Personal trades'},
-  {href: '/market-insight', label: 'Insight', title: 'Market insight'},
+  {href: '/orchestrator', label: 'Desk', title: 'Desk'},
+  {href: '/personal-trades', label: 'Personal trades', title: 'Personal trades'},
+  {href: '/market-insight', label: 'Market insight', title: 'Market insight'},
 ];
 
 /** Hide this-PC-only items unless the page is open on this PC (`local` true; null = not known yet = hidden). */

@@ -8,15 +8,16 @@ as-of track record (docs/designs/T-225-backtest-gate.md sections 3.2 and 5).
 Certification of one (family, side, market regime, deciding layer) cell:
 
 1. Development (the global chronological split, ``calibration_sessions`` never holdout): the cell's trades must
-   meet every ``risk.yaml backtest_gate`` minimum (the same function the live gate uses), and its bootstrap p-value
+   meet every ``risk.yaml backtest_gate`` minimum (200 trades, 40 sessions, session-level t >= 3, plus the other
+   configured checks; the same function the live gate uses), and its bootstrap p-value
    must pass a Benjamini-Hochberg false-discovery control at ``validation.yaml backtest_gate.fdr_q`` across every
    cell evaluated in the run (multiple testing). A development failure never looks at the holdout.
 2. Holdout: only when the holdout holds >= ``minimum_sample.holdout_trades`` trades of the cell (counting, not
    scoring). The holdout outcome is then evaluated ONCE and recorded (CERTIFIED or FAILED) in the gate cache's
    ``certifications`` table and the append-only ledger ``validation.yaml backtest_gate.certification_ledger``.
-3. A second evaluation of a recorded cell for the same config version is refused unless it is requested explicitly
+3. A second evaluation of a recorded cell is refused across config versions unless it is requested explicitly
    with ``--repeat``; a repeat is recorded with ``repeat = 1`` and never replaces the first result (the gate reads
-   only the first). A FAILED cell stays ineligible until a new config version passes T-187.
+   only the first). The append-only trial ledger counts every attempted family/regime/layer cell across versions.
 4. T-497: a MODELLED layer cell is never certified (status MODELLED_SCREEN_ONLY, no record, no holdout look):
    modelled evidence may only hold an idea; certification needs real evidence (REAL_OPTION or EQUITY).
 
@@ -76,12 +77,14 @@ def candidate_cells(trades: list[dict], gate: dict, library: dict) -> dict[tuple
 
 def _summary(metrics: dict) -> dict:
     keys = ("n", "t1_rate", "break_even_t1_rate", "expectancy", "ci_low", "ci_high", "p_value", "stressed_expectancy",
-            "max_dd", "wf_positive_share", "wf_folds", "from_session", "to_session", "sessions", "symbols")
+            "max_dd", "t_stat", "t_stat_sessions", "wf_positive_share", "wf_folds", "from_session", "to_session",
+            "sessions", "symbols")
     return {k: metrics.get(k) for k in keys if metrics.get(k) is not None}
 
 
 def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, library: dict, config_version: str,
-            recorded: Callable[[tuple], dict | None], repeat: set | None = None, now: datetime | None = None) -> dict:
+            recorded: Callable[[tuple], dict | None], repeat: set | None = None, now: datetime | None = None,
+            prior_trials: int = 0) -> dict:
     """Pure certification pass. ``recorded(key)`` returns the first recorded certification of a cell (or None).
     Returns {"records": rows to write, "cells": status of every candidate cell, "trials": tests in the FDR}."""
     from orchestrator.ideas.backtest_gate import screen_only, threshold_reasons
@@ -106,7 +109,7 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
         klass = classes.get(fam.get("class")) or {}
         entry: dict[str, Any] = {"family": family, "side": side, "market_regime": market, "layer": layer}
         results.append(entry)
-        if fam.get("status") != "PROVEN" or klass.get("status") != "PROVEN":
+        if fam.get("status") != "PUBLISHED_PRIOR" or klass.get("status") != "PUBLISHED_PRIOR":
             entry.update(status="UNPROVEN_FAMILY")
             continue
         if market not in (klass.get("eligible_regimes") or []):
@@ -132,6 +135,7 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
         else:
             dev_ok[key] = (entry, rows, first)
     passing = benjamini_hochberg(p_values, q)
+    cumulative_trials = int(prior_trials) + len(results)
     records = []
     for key, (entry, rows, first) in dev_ok.items():
         if key not in passing:
@@ -153,10 +157,17 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
                         "config_version": config_version, "verdict": verdict, "evaluated_at": stamp,
                         "repeat": bool(first),
                         "dev": {**entry["development"], "sessions_range": [dev[0], dev[-1]] if dev else None,
-                                "fdr_q": q, "trials": len(p_values)},
+                                "fdr_q": q, "trials": cumulative_trials, "fdr_trials": len(p_values)},
                         "holdout": {**entry["holdout"], "sessions_range": [hold[0], hold[-1]] if hold else None,
                                     "reasons": entry["reasons"]}})
-    return {"records": records, "cells": results, "trials": len(p_values), "split_rule": split_result["rule"],
+    trial_rows = [{"evaluated_at": stamp, "config_version": config_version,
+                   "family": row["family"], "side": row["side"], "market_regime": row["market_regime"],
+                   "layer": row["layer"], "status": row["status"], "trial_number": int(prior_trials) + index + 1,
+                   "development": row.get("development")}
+                  for index, row in enumerate(results)]
+    return {"records": records, "cells": results, "trials": cumulative_trials, "fdr_trials": len(p_values),
+            "trial_ledger": trial_rows,
+            "split_rule": split_result["rule"],
             "embargo_sessions": split_result["embargo_sessions"],
             "development": {"from": dev[0] if dev else None, "to": dev[-1] if dev else None, "sessions": len(dev)},
             "embargo": {"from": gap[0] if gap else None, "to": gap[-1] if gap else None, "sessions": len(gap)},
@@ -262,6 +273,14 @@ def _ledger_append(path: Path, records: list[dict]) -> None:
             handle.write(json.dumps(r, sort_keys=True, separators=(",", ":"), default=str) + "\n")
 
 
+def _ledger_count(path: Path) -> int:
+    """Count previous attempted-cell records without changing the append-only audit file."""
+    if not path.is_file():
+        return 0
+    with path.open("r", encoding="utf-8") as handle:
+        return sum(1 for line in handle if line.strip())
+
+
 def run(root: Path, certify_cells: bool = True, repeat: set | None = None) -> dict:
     """Certify pending cells (unless report only), then build the report; writes gate_report.json under the root."""
     import logging
@@ -290,12 +309,14 @@ def run(root: Path, certify_cells: bool = True, repeat: set | None = None) -> di
             report["certification"] = {"status": "SKIPPED", "reason": "latest gate run is missing or for another "
                                        f"config version ({(latest or {}).get('config_version')} vs {version})"}
         elif certify_cells:
+            trial_path = root / vgate.get("trial_ledger", "backtest/trials.jsonl")
             result = certify(trades, gate, bt.get("gate_cache") or {}, validation, library, version,
-                             lambda key: store.certification(*key, version), repeat)
+                             lambda key: store.first_certification(*key), repeat, prior_trials=_ledger_count(trial_path))
             for record in result["records"]:
                 store.record_certification(record)
             _ledger_append(root / vgate.get("certification_ledger", "backtest/certifications.jsonl"),
                            result["records"])
+            _ledger_append(trial_path, result["trial_ledger"])
             report["certification"] = {k: v for k, v in result.items() if k != "records"}
             report["certification"]["recorded"] = len(result["records"])
         split = validation.get("split") or {}
@@ -330,7 +351,7 @@ def format_report(report: dict) -> str:
             lines.append(f"    {c['family']:<19} {c['side']:<4} {c['market_regime']:<22} {c['layer']:<17} {c['status']}"
                          + (f"  ({'; '.join(c.get('reasons') or [])})" if c.get("reasons") else ""))
     eligible = [c for c in report.get("cells") or [] if c["thresholds"] == "PASS" and c["certification"] == CERTIFIED
-                and c["family_status"] == "PROVEN"]
+                and c["family_status"] == "PUBLISHED_PRIOR"]
     lines.append(f"  universe cells: {len(report.get('cells') or [])}, policy-eligible (thresholds + certified) {len(eligible)}; policy status only, not evidence of strategy edge")
     for c in report.get("cells") or []:
         lines.append(f"    {c['family']:<19} {c['side']:<4} {c['regime_key']:<33} n={c['n']:<5} "

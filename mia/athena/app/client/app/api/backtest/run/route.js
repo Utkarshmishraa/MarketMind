@@ -1,6 +1,7 @@
+import { serverBackend } from '@/lib/server-backends.js';
 import { NextResponse } from 'next/server';
 
-const AI = () => `http://127.0.0.1:${process.env.AI_PORT || '8000'}`;
+const AI = () => serverBackend('athena');
 
 function isoDate(daysAgo = 0) {
   const date = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000);
