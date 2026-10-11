@@ -1,0 +1,46 @@
+# Application-wide MVC migration ledger
+
+This ledger covers the complete application surface, not only the Settings/Kite flow. The migration keeps each service as the owner of its domain and HTTP contract while applying the page/view → controller → service → DTO boundary consistently.
+
+## Current inventory
+
+Baseline: 12 October 2026, source tree used for the Docker MVC work cycle.
+
+| Surface | Pages / route modules | HTTP handlers | Domain owner |
+| --- | ---: | ---: | --- |
+| Athena Next.js pages | 21 | — | Athena client views |
+| Athena Next.js API | 0 pages | 68 across 59 route modules | Same-origin controllers; Athena, Orchestrator, Tracker, or Insight Data owns the use case |
+| AIAD Next.js web | 1 page | 2 handlers across 1 route module | AIAD |
+| Athena FastAPI | — | 134 declarations | Athena |
+| Orchestrator FastAPI | — | 126 declarations | Orchestrator |
+| Trade Tracker FastAPI | — | 24 declarations | Tracker |
+| Insight Data FastAPI | — | 34 declarations | Insight Data |
+| **Total** | **22 pages** | **388 HTTP handlers** | **Five independently owned services** |
+
+The Python count is the current explicit `@app.<method>` / `@router.<method>` route declaration inventory. A route can expose more than one HTTP method. The counts are guardrails for scope, not a target number of classes or folders.
+
+## Page and API migration waves
+
+| Wave | Surface | Target structure | Current state |
+| --- | --- | --- | --- |
+| 0 | All services | Record ownership, contracts, tests, and rollout boundaries in `MODULAR-ARCHITECTURE.md` | Architecture baseline written; code migration remains open |
+| 1 | Settings credential save | Thin Next route controller; explicit credential request/response DTOs; server-only Athena application service | Prototype exists in an isolated task; it is not in the Docker image or release candidate until full validation passes |
+| 2 | Remaining broker and account routes | Broker feature client, server use cases, DTOs, and thin `/api/broker/**` controllers | Not started |
+| 3 | Portfolio, Tracker, and trade pages/routes | Portfolio and personal-trades page views call feature clients; controllers map stable Tracker DTOs; Tracker services/repositories own trade state | Existing features work, but the layer split is uneven; migrate by feature with contract tests |
+| 4 | Market insight, charts, tickers, and research | Page composition, feature views and client services; boundary DTOs; Python use cases remain in their owning FastAPI services | Not started |
+| 5 | Finance, settings, shell, news, knowledge, UX, audit, and operations pages/routes | Feature-by-feature controllers/services/DTOs and page/view compositions | Not started |
+| 6 | Athena, Orchestrator, Tracker, Insight Data, and AIAD Python APIs | Thin FastAPI routers, Pydantic DTOs, service use cases, domain policies, and repositories/adapters | Existing `controllers/`, `dto/`, and `services/` packages are partial foundations; inventory-wide migration is open |
+| 7 | Every migrated route/page | Behavior, authorization, failure/redaction, service contract, and mocked browser regressions; Docker build from the exact consolidated commit | Release acceptance not met |
+
+## Migration rules
+
+1. Keep each URL, HTTP method, request/response contract, status, access rule, and user-visible behavior stable unless a separately scoped product change requires otherwise.
+2. Keep Next pages and route components small. Pages compose a feature view; feature views use client services/hooks; client code calls same-origin routes.
+3. Keep Next route handlers and FastAPI routers as transport controllers. They parse and validate transport input, enforce access policy, invoke one use case, and map the result to a DTO and HTTP response.
+4. Keep provider calls, orchestration, persistence, and calculations in the owning service/application layer. A browser page or controller does not become a second owner of domain state.
+5. Use Pydantic schemas for Python boundaries and small allowlist DTOs for JavaScript boundaries. Never return secrets, internal paths, raw provider payloads, or persistence rows to the browser.
+6. Move one feature or page per reviewable task. Add a test that fails on the old structure/behavior, run the owning regression and affected service gate, then build and verify the Windows Docker image before promotion.
+
+## Completion tracking
+
+The migration is complete only when all 22 pages and all 388 declared HTTP handlers are accounted for in their target layers, the ownership and contract tests pass, no page/controller owns business persistence or cross-service internals, and the exact consolidated source builds and serves in Windows Docker. This ledger must be updated as each feature batch passes its exact-commit validation; a design document or a single Kite flow does not count as application-wide completion.
