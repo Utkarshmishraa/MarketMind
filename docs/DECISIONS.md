@@ -41,6 +41,7 @@ Requirements are recorded as R-xxx in `docs/BOARD.md`. This file collects the de
 | Remote access read-only until HTTPS; never a public IP; LAN on port 3010 in mirrored mode | security design T-381; mirrored-mode finding 7 Oct |
 | Shared data for both Windows users in `C:\ProgramData\MarketMind` | T-382 |
 | Comfort density default, header navigation, condensed but readable trading UI | user 6–7 Oct |
+| **Current deployment target (owner, 11 Oct 2026):** Windows + Docker Desktop, WSL 2 may be used internally, no cloud VM/Kubernetes; start with a reversible replay-only development stack. The earlier Docker decline in D-34 is superseded for the target only; do not migrate the current live WSL/systemd deployment until the architecture review and a separate cutover/rollback plan are approved. | owner-provided Docker master prompt; T-679 |
 
 ## Rejected approaches
 - **Exposing plain HTTP plus a passcode on a public IP:** refused. Also refused: "the password is your IP".

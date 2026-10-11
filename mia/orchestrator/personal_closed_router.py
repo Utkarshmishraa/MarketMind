@@ -33,15 +33,15 @@ PLAN_SOURCE = "config/early_exit.yaml time_stop.last_exit_ist"
 
 def _loopback(url: Any) -> bool:
     """Parsed scheme + exact loopback host (a prefix test let http://127.0.0.1.evil.example through)."""
-    from orchestrator.loopback_url import is_loopback_url
-    return isinstance(url, str) and is_loopback_url(url)
+    from orchestrator.loopback_url import is_internal_service_url
+    return isinstance(url, str) and is_internal_service_url(url)
 
 
 async def fetch_tracker(tracker_url: str | None) -> tuple[dict | None, str | None]:
     if not tracker_url:
         return None, "Trade Tracker URL not configured"
     if not _loopback(tracker_url):
-        return None, "Trade Tracker URL is not a loopback address"
+        return None, "Trade Tracker URL is not an approved local service address"
     try:
         import httpx
         async with httpx.AsyncClient(timeout=5) as client:

@@ -7,7 +7,7 @@ import pytest
 from fastapi import FastAPI
 
 from orchestrator import personal_closed_router, personal_prices_router, risk_budget_router
-from orchestrator.loopback_url import is_loopback_url
+from orchestrator.loopback_url import is_internal_service_url, is_loopback_url
 
 EVIL = ["http://127.0.0.1.evil.example", "http://127.0.0.1.evil.example:8004", "http://localhost.evil.example/x",
         "http://127.0.0.1@evil.example", "ftp://127.0.0.1:8004"]
@@ -25,6 +25,15 @@ def test_evil_hosts_are_not_loopback(url):
 def test_real_loopback_urls_pass(url):
     for module in (risk_budget_router, personal_closed_router, personal_prices_router):
         assert module._loopback(url) is True, (module.__name__, url)
+
+
+def test_compose_services_are_private_internal_origins_not_loopback(monkeypatch):
+    monkeypatch.setenv("MARKETMIND_DOCKER_NETWORK", "1")
+    url = "http://tracker:8002"
+    assert is_internal_service_url(url)
+    assert not is_loopback_url(url)
+    for module in (risk_budget_router, personal_closed_router, personal_prices_router):
+        assert module._loopback(url)
 
 
 class _Recorder:

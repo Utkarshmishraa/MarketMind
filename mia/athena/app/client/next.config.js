@@ -15,6 +15,7 @@ const TRACKER_INTERNAL_URL = trimSlash(process.env.TRACKER_INTERNAL_URL || proce
 const nextConfig = {
   env: {NEXT_PUBLIC_MARKETMIND_VERSION: marketMindVersion()},
   images: { remotePatterns: [] },   // the image optimizer never fetches remote URLs (T-231 review)
+  productionBrowserSourceMaps: false,
   reactStrictMode: true,
   distDir: process.env.NEXT_DIST_DIR || '.next',
   experimental: {

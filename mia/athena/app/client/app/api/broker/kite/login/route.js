@@ -1,9 +1,10 @@
+import { serverBackend } from '@/lib/server-backends.js';
 import { NextResponse } from 'next/server';
 import { LAN_REFUSAL, lanRouteRefusal } from '../../../../../lib/web-access.mjs';
 
 // T-147: the user navigates here; Athena builds the Kite login URL from the key it saved
 // server-side and answers with a redirect. The key is never sent to the browser in a JSON body.
-const AI = () => (process.env.AI_BASE_URL || `http://127.0.0.1:${process.env.AI_PORT || '8000'}`).replace(/\/$/, '');
+const AI = () => serverBackend('athena');
 const KITE_LOGIN_PREFIX = 'https://kite.zerodha.com/connect/login?';
 
 function backToSettings(request, code) {

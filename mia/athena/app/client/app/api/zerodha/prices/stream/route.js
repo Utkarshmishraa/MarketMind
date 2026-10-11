@@ -1,8 +1,9 @@
+import { serverBackend } from '@/lib/server-backends.js';
 /**
  * SSE proxy: forwards /zerodha/prices/stream from the AI backend to the browser.
  * Next.js 14 App Router supports streaming responses natively.
  */
-const AI = () => `http://127.0.0.1:${process.env.AI_PORT || '8000'}`;
+const AI = () => serverBackend('athena');
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);

@@ -1,7 +1,7 @@
+import { serverBackendRequestOptions } from '@/lib/server-backends.js';
 import http from 'http';
 import { NextResponse } from 'next/server';
 
-const AI_PORT = () => parseInt(process.env.AI_PORT || '8000', 10);
 let _lastGoodStatus = null;
 let _lastGoodAt = 0;
 
@@ -29,7 +29,7 @@ function traceHeaders(request, path) {
 function aiGet(path, timeoutMs = 10000, headers = {}) {
   return new Promise((resolve, reject) => {
     const req = http.request(
-      { hostname: '127.0.0.1', port: AI_PORT(), path, method: 'GET', headers },
+      serverBackendRequestOptions('athena', path, 'GET', headers),
       (res) => {
         const parts = [];
         res.on('data', (chunk) => parts.push(chunk));

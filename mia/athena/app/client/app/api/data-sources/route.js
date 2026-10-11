@@ -1,3 +1,4 @@
+import { serverBackend } from '@/lib/server-backends.js';
 import { NextResponse } from 'next/server';
 
 // T-192: same-origin relay to MIA's Insight data service (:8004) data-source selector (T-150 phase 1).
@@ -7,8 +8,7 @@ const DATA_TYPE = /^[a-z_]{1,40}$/;
 const PROVIDER = /^[A-Z_]{1,40}$/;
 
 function insightDataUrl(env = process.env) {
-  const base = env.INSIGHT_DATA_INTERNAL_URL || `http://127.0.0.1:${env.INSIGHT_DATA_PORT || '8004'}`;
-  return String(base).replace(/\/$/, '');
+  return serverBackend('insightData', env);
 }
 
 async function relay(init) {

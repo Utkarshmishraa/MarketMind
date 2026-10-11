@@ -1,7 +1,7 @@
+import { serverBackendRequestOptions } from '@/lib/server-backends.js';
 import http from 'http';
 import { NextResponse } from 'next/server';
 
-const AI_PORT = () => parseInt(process.env.AI_PORT || '8000', 10);
 let _lastUniverseByQuery = new Map();
 
 function traceHeaders(request, path) {
@@ -28,7 +28,7 @@ function traceHeaders(request, path) {
 function aiGet(path, timeoutMs = 45000, headers = {}) {
   return new Promise((resolve, reject) => {
     const req = http.request(
-      { hostname: '127.0.0.1', port: AI_PORT(), path, method: 'GET', headers },
+      serverBackendRequestOptions('athena', path, 'GET', headers),
       (res) => {
         const parts = [];
         res.on('data', (chunk) => parts.push(chunk));
@@ -58,7 +58,7 @@ function aiGet(path, timeoutMs = 45000, headers = {}) {
 function aiPost(path, timeoutMs = 45000, headers = {}) {
   return new Promise((resolve, reject) => {
     const req = http.request(
-      { hostname: '127.0.0.1', port: AI_PORT(), path, method: 'POST', headers },
+      serverBackendRequestOptions('athena', path, 'POST', headers),
       (res) => {
         const parts = [];
         res.on('data', (chunk) => parts.push(chunk));

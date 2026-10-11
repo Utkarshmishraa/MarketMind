@@ -1,6 +1,7 @@
+import { serverBackend } from '@/lib/server-backends.js';
 import { NextResponse } from 'next/server';
 import { LAN_REFUSAL, lanRouteRefusal } from '../../../../../../lib/web-access.mjs';
-const AI = () => `http://127.0.0.1:${process.env.AI_PORT || '8000'}`;
+const AI = () => serverBackend('athena');
 
 export async function POST(request, { params }) {
   const lan = lanRouteRefusal(request, LAN_REFUSAL.ACCOUNTS);   // T-397: desk PC only

@@ -25,7 +25,7 @@ export const useShellV2 = () => useContext(ShellV2Context);
 // Pages whose own heading is the content (a stand-alone status page), so their h1 stays visible.
 const KEEP_TITLE = new Set(['/kite-callback']);
 
-// T-607: the bar shows the short label (every page fits on more screens); the full name stays the link's name and tooltip
+// The visible tab text and accessible name use the same canonical page label; the measured overflow keeps the bar usable.
 const navText = (item) => item.short || item.label;
 
 function NavItem({item, pathname, className, onNavigate, short = true}) {
