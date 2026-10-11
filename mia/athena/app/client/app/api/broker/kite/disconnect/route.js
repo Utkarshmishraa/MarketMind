@@ -1,3 +1,3 @@
 import { brokerController } from '@/lib/server/broker/broker-controller.js';
 
-export const POST = (request) => brokerController.disconnectKite(request);
+export async function POST(request) { return brokerController.disconnectKite(request); }

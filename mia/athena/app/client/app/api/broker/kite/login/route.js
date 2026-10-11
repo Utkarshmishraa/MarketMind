@@ -1,3 +1,3 @@
 import { brokerController } from '@/lib/server/broker/broker-controller.js';
 
-export const GET = (request) => brokerController.kiteLogin(request);
+export async function GET(request) { return brokerController.kiteLogin(request); }
