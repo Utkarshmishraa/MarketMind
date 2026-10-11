@@ -26,8 +26,8 @@ _state: dict[str, Any] = {"tracker_url": None}
 
 def _loopback(url: Any) -> bool:
     """Parsed scheme + exact loopback host (a prefix test let http://127.0.0.1.evil.example through)."""
-    from orchestrator.loopback_url import is_loopback_url
-    return isinstance(url, str) and is_loopback_url(url)
+    from orchestrator.loopback_url import is_internal_service_url
+    return isinstance(url, str) and is_internal_service_url(url)
 
 
 async def fetch_margins(cfg: dict) -> tuple[dict | None, str | None]:

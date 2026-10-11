@@ -97,19 +97,17 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
 
   it('names the Orchestrator tab Desk (user 8 Oct), puts every page on one flat bar (T-607), hides this-PC-only items off this PC', () => {
     const html = renderToStaticMarkup(<ShellV2 pathname="/news" local={false}>x</ShellV2>);
-    // short labels on the bar, the full name as the link's name
-    for (const [label, short] of [['Personal trades', 'Trades'], ['Market insight', 'Insight'], ['Live chart', 'Chart'], ['Research lab', 'Research'], ['Batch jobs', 'Batches']]) {
-      expect(html).toContain(`aria-label="${label}"`);
-      expect(html).toContain(`>${short}</a>`);
+    for (const label of ['Desk', 'Personal trades', 'Market insight', 'Live chart', 'Market news', 'Portfolio',
+      'Research lab', 'Session and checks', 'Settings', 'System', 'Batch jobs', 'Market insights']) {
+      expect(html).toContain(`>${label}</a>`);
     }
-    for (const label of ['Desk', 'News', 'Portfolio', 'Settings']) expect(html).toContain(`>${label}</a>`);
-    expect(NAV.map(i => i.label)).toEqual(['Desk', 'Personal trades', 'Market insight', 'Live chart', 'News', 'Portfolio', 'Research lab',
-      'Session and checks', 'Settings', 'System links', 'Batch jobs', 'Insight original (comparison)', 'Development', 'UX designs', 'AI & Data (AIAD) ↗']);
+    expect(NAV.map(i => i.label)).toEqual(['Desk', 'Personal trades', 'Market insight', 'Live chart', 'Market news', 'Portfolio', 'Research lab',
+      'Session and checks', 'Settings', 'System', 'Batch jobs', 'Market insights', 'Development board', 'UX designs', 'AI & Data (AIAD) ↗']);
     const offPc = navItems(false).map(i => i.label);
-    expect(offPc).not.toContain('Development');
+    expect(offPc).not.toContain('Development board');
     expect(offPc).not.toContain('UX designs');
     expect(offPc).not.toContain('AI & Data (AIAD) ↗');
-    expect(offPc).toContain('Insight original (comparison)');
+    expect(offPc).toContain('Market insights');
     expect(navItems(null).some(i => i.localOnly)).toBe(false);
     expect(NAV.find(i => i.external).href).toBe(AIAD_URL);
   });
@@ -144,8 +142,8 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
     expect(pageNameV2('/')).toBe('Dashboard');
   });
 
-  it('phone bottom bar is Desk · Trades · Insight + More; shortcuts g d/t/i/h/c/n; ignored while typing', () => {
-    expect(PHONE_BAR.map(i => i.label)).toEqual(['Desk', 'Trades', 'Insight']);
+  it('phone bottom bar uses the page names; shortcuts g d/t/i/h/c/n; ignored while typing', () => {
+    expect(PHONE_BAR.map(i => i.label)).toEqual(['Desk', 'Personal trades', 'Market insight']);
     expect(PHONE_BAR[0].href).toBe('/orchestrator');
     expect(SHORTCUTS).toEqual({ d: '/orchestrator', t: '/personal-trades', i: '/market-insight', h: '/dashboard', c: '/chart', n: '/news' });
     expect(isTypingTarget({ tagName: 'INPUT' })).toBe(true);
@@ -166,7 +164,7 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
     expect(dataSourcePill({ indices: 'INSIGHT_REMOTE' }).short).toBe('Data: REMOTE');
     expect(phaseShort({ label: 'UNVERIFIED · no new alerts · the exchange calendar could not be read' })).toBe('UNVERIFIED');
     expect(modeView(null).short).toBe('mode ?');
-    const html = renderToStaticMarkup(<Strip pageName="News" pageInNav status={{ session: null, kite: { connected: false, tokenExpired: true, hasCredentials: true }, overview: null, context: config }}
+    const html = renderToStaticMarkup(<Strip pageName="Market news" pageInNav status={{ session: null, kite: { connected: false, tokenExpired: true, hasCredentials: true }, overview: null, context: config }}
       now={now} density="comfort" onDensity={() => {}} />);
     expect(html).toContain('title="Kite expired');                      // full text in the tooltip
     expect(html).toContain('>Kite EXPIRED<');                            // short form

@@ -17,12 +17,12 @@ import { AIAD_URL } from '@/lib/aiad';
 // Primary links sit in the bar; rarely used ones live under "More". Everything collapses into a menu on narrow screens.
 const PRIMARY_GROUPS = [
   [
-    { href: '/session', label: 'Session control' },
+    { href: '/session', label: 'Session and checks' },
     { href: '/personal-trades', label: 'Personal trades' },
     { href: '/dashboard', label: 'Dashboard' },
-    { href: '/market-insight', label: 'Market insights' },
+    { href: '/market-insight', label: 'Market insight' },
     { href: '/orchestrator', label: 'Desk' },   // renamed from Orchestrator (user, 8 Oct)
-    { href: '/news', label: 'News' },
+    { href: '/news', label: 'Market news' },
     { href: '/portfolio', label: 'Portfolio' },
   ],
   [
@@ -36,10 +36,10 @@ const PRIMARY_GROUPS = [
 
 const MORE_ITEMS = [
   // T-387: the embedded original Insight UI stays reachable for side-by-side acceptance of the native page.
-  { href: '/insight', label: 'Market insights (original)' },
-  { href: '/system', label: 'System links' },
+  { href: '/insight', label: 'Market insights' },
+  { href: '/system', label: 'System' },
   { href: '/batches', label: 'Batch jobs' },
-  { href: '/development', label: 'Development', localOnly: true },
+  { href: '/development', label: 'Development board', localOnly: true },
   { href: '/ux-designs', label: 'UX designs', localOnly: true },   // T-390: design approval (reviews saved on this PC only)
   // AI models, local AI runtime and research data are AIAD's responsibility (separate app, :3100).
   // localOnly: AIAD is not offered over home Wi-Fi (T-231), only on this PC.

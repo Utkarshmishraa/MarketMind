@@ -1,4 +1,5 @@
-const AI_BASE = (process.env.NEXT_PUBLIC_AI_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
+import { serverBackend } from '@/lib/server-backends.js';
+const AI_BASE = serverBackend('athena');
 
 export async function GET(req, { params }) {
   const { symbol } = params;

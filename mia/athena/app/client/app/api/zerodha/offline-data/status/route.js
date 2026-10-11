@@ -1,5 +1,6 @@
+import { serverBackend } from '@/lib/server-backends.js';
 import { NextResponse } from 'next/server';
-const AI = () => `http://127.0.0.1:${process.env.AI_PORT || '8000'}`;
+const AI = () => serverBackend('athena');
 
 const CACHE_TTL_MS = 20000;
 let cachedPayload = null;

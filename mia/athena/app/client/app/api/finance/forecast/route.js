@@ -1,5 +1,6 @@
+import { serverBackend } from '@/lib/server-backends.js';
 import { NextResponse } from 'next/server';
-const AI = () => `http://127.0.0.1:${process.env.AI_PORT || '8000'}`;
+const AI = () => serverBackend('athena');
 const FALLBACK = { accounts: [], totalBalance: 0, forecastWindowDays: 30, forecastedBalance: 0, projectedSavings: 0, explanationCard: null, offline: true };
 export async function GET() {
   try {

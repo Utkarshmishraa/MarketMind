@@ -1,6 +1,7 @@
+import { serverBackend } from '@/lib/server-backends.js';
 import { NextResponse } from 'next/server';
 
-const AI = () => `http://127.0.0.1:${process.env.AI_PORT || '8000'}`;
+const AI = () => serverBackend('athena');
 
 function buildBackendUrl(request, params) {
   const pathParts = Array.isArray(params?.path) ? params.path : [];
