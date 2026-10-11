@@ -313,30 +313,30 @@ def _technical_checks(summary: dict, strategies: list[dict], sr_levels: list[dic
     else:
         checks.append(_na("dist_low", "Distance from 52W Low", "technical"))
 
-    # 10. Strategy consensus (last signal per strategy, weighted by win-rate)
-    buy_w = sell_w = 0.0
+    # 10. Observed signal counts, not probabilities. In-sample backtests do not
+    # establish a calibrated edge and must not weight this reading (D-008).
+    buy_w = sell_w = 0
     active = 0
     for s in strategies:
         sigs = s.get("signals") or []
         if not sigs:
             continue
-        active += 1
         last_sig = sigs[-1]
-        wr = (s.get("backtest", {}).get("winRate") or 50) / 100.0
-        w = 0.5 + wr
         if last_sig.get("signal") == "BUY":
-            buy_w += w
+            buy_w += 1
+            active += 1
         elif last_sig.get("signal") == "SELL":
-            sell_w += w
+            sell_w += 1
+            active += 1
     if active:
         if buy_w > sell_w * 1.2:
-            v, note = "bullish", f"{active} strategies lean BUY (weighted {buy_w:.1f} vs {sell_w:.1f})"
+            v, note = "bullish", f"{active} strategies lean BUY ({buy_w} vs {sell_w} signals; not a probability)"
         elif sell_w > buy_w * 1.2:
-            v, note = "bearish", f"{active} strategies lean SELL (weighted {sell_w:.1f} vs {buy_w:.1f})"
+            v, note = "bearish", f"{active} strategies lean SELL ({sell_w} vs {buy_w} signals; not a probability)"
         else:
-            v, note = "neutral", f"{active} strategies mixed"
+            v, note = "neutral", f"{active} strategies mixed (signal counts; not a probability)"
         checks.append(_mk("strat_consensus", "Strategy Consensus", "technical",
-                          f"{buy_w:.1f}B / {sell_w:.1f}S", v, note, 1.4))
+                          f"{buy_w}B / {sell_w}S", v, note, 1.4))
     else:
         checks.append(_na("strat_consensus", "Strategy Consensus", "technical"))
 
