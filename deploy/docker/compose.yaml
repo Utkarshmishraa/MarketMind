@@ -27,7 +27,7 @@ x-python-defaults: &python-defaults
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
   restart: unless-stopped
-  networks: [default]
+  networks: [backend]
   environment: &python-environment
     PYTHONPATH: /opt/mia:/opt/mia/athena:/opt/mia/athena/app/ai
     PYTHONDONTWRITEBYTECODE: "1"
@@ -86,7 +86,7 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     restart: unless-stopped
-    networks: [default]
+    networks: [backend, host-ingress]
     environment:
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
@@ -201,5 +201,9 @@ volumes:
   insight-data-state: {}
 
 networks:
-  default:
+  backend:
     internal: true
+  host-ingress:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"

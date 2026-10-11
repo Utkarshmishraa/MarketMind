@@ -21,9 +21,21 @@ def test_only_client_publishes_a_loopback_port():
     assert all("ports" not in services[name] for name in EXPECTED_SERVICES - {"client"})
 
 
+def test_client_host_ingress_keeps_backend_private_and_disables_egress_nat():
+    config = load_compose()
+    services = config["services"]
+    networks = config["networks"]
+
+    assert networks["backend"]["internal"] is True
+    assert networks["host-ingress"]["driver"] == "bridge"
+    assert networks["host-ingress"]["driver_opts"]["com.docker.network.bridge.enable_ip_masquerade"] == "false"
+    assert set(services["client"]["networks"]) == {"backend", "host-ingress"}
+    assert all(services[name]["networks"] == ["backend"] for name in EXPECTED_SERVICES - {"client"})
+
+
 def test_services_use_private_network_health_checks_and_bounded_logs():
     config = load_compose()
-    assert config["networks"]["default"]["internal"] is True
+    assert config["networks"]["backend"]["internal"] is True
     for service in config["services"].values():
         assert service["healthcheck"]["retries"] >= 3
         assert service["logging"]["driver"] == "local"
