@@ -73,6 +73,63 @@ async function mockBackends(page: Page, positions = POSITIONS, trades: typeof TR
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, one_r: 6000, daily_limit_r: 3, daily_budget: 18000, realised_net: 2930.5, open_risk: 1357.2, used: null, used_pct: null, legs: []})));
 }
 
+test('T-584 Personal trades flashes the changed open value without changing its day-direction tone', async ({page}) => {
+  const sessionNow = new Date(`${today}T10:05:00+05:30`);
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.install({time: sessionNow});
+  await mockBackends(page);
+  let positionRequests = 0;
+  const changedPositions = {...POSITIONS, items: POSITIONS.items.map(item => item.id === 'O1'
+    ? {...item, pnl: 148, unrealised: 148, gross_since_entry: 148} : item),
+  day: {...POSITIONS.day, unrealised: -17}};
+  const json = (body: unknown) => ({contentType: 'application/json', body: JSON.stringify(body)});
+  await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => {
+    positionRequests += 1;
+    return route.fulfill(json(positionRequests === 1 ? POSITIONS : changedPositions));
+  });
+  await page.goto('/personal-trades?pt=v2');
+
+  const openValue = page.locator('[data-testid="strip-open"] [data-flash]');
+  const realisedValue = page.locator('[data-testid="strip-realised"] [data-flash]');
+  await expect(page.getByTestId('strip-open')).toContainText('−₹22.00', {timeout: 30_000});
+  await page.clock.fastForward(5_000);
+  await expect.poll(() => positionRequests).toBeGreaterThanOrEqual(2);
+  await expect(page.getByTestId('strip-open')).toContainText('−₹17.00');
+  await expect(openValue).toHaveAttribute('data-flash', 'up');
+  await expect(openValue).toHaveAttribute('data-tone', 'down');
+  await expect(realisedValue).not.toHaveAttribute('data-flash');
+  await page.clock.fastForward(400);
+  await expect(openValue).not.toHaveAttribute('data-flash');
+});
+
+test('T-584 Personal trades reserves its Today strip while the first positions response waits', async ({page}) => {
+  const sessionNow = new Date(`${today}T10:05:00+05:30`);
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.install({time: sessionNow});
+  await mockBackends(page);
+  let releasePositions!: () => void;
+  const pending = new Promise<void>(resolve => { releasePositions = resolve; });
+  const json = (body: unknown) => ({contentType: 'application/json', body: JSON.stringify(body)});
+  await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', async route => {
+    await pending;
+    await route.fulfill(json(POSITIONS));
+  });
+  await page.goto('/personal-trades?pt=v2');
+
+  const skeleton = page.getByTestId('personal-kpi-skeleton');
+  await expect(skeleton).toBeVisible({timeout: 30_000});
+  const placeholder = await skeleton.boundingBox();
+  expect(placeholder && placeholder.width > 0 && placeholder.height > 0).toBe(true);
+  releasePositions();
+  const loaded = page.getByLabel('Today');
+  await expect(loaded).toBeVisible({timeout: 30_000});
+  await expect(skeleton).toHaveCount(0);
+  const finalBox = await loaded.boundingBox();
+  expect(finalBox && finalBox.width > 0 && finalBox.height > 0,
+    `loading strip ${JSON.stringify(placeholder)}; final strip ${JSON.stringify(finalBox)}`).toBe(true);
+  await expect(loaded.locator('.kpiRow > .k')).toHaveCount(7);
+});
+
 test('T-636 Personal trades post-close freshness is muted and names the 15:30 close', async ({page}) => {
   const closedAt = new Date('2026-10-08T15:45:00+05:30');
   const closedPositions = {...POSITIONS, as_of: new Date('2026-10-08T15:39:56+05:30').toISOString(),
