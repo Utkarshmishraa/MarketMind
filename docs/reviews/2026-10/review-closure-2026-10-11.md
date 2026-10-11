@@ -23,14 +23,15 @@ both production builds; 1,312 client unit tests; 223 mocked browser cases; 18
 visual checks; Python and operations suites; and the existing mutation floor.
 This validates the merged PR head, not the new post-merge T-669/T-371 work.
 
-## Still open with a concrete missing check
+## Still open
 
 - **T-452:** rerun its layout-shift and 390 px desk-width acceptance against the
   current fixture build; T-663 fixed the named Next.js layout shifts, but does
   not prove the desk viewport portion.
-- **T-584:** add the required mocked Playwright behavior check for tick flash,
-  close-age labels and final-size loading skeletons; current evidence is unit
-  coverage.
+- **T-584:** exact candidate `6e195cce` passes 1,312 Vitest cases, 230 mocked
+  Playwright tests and 18 visual checks. Root causes and fixes are recorded in
+  the board row. The remaining acceptance is the owner's live-screen review;
+  keep IN REVIEW until that review.
 - **T-593:** repeat the T-511 12 px font-floor measurement on the served build at
   1366, 390 and 1920 px; source tests alone do not meet this acceptance.
 - **T-595:** add the named personal-trades one-screen/empty-area browser assertion;
