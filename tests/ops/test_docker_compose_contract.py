@@ -48,6 +48,19 @@ def test_state_uses_named_local_volumes_and_api_urls_use_service_dns():
     assert services["orchestrator"]["environment"]["MARKETMIND_API_TOKEN_REQUIRED"] == "1"
 
 
+def test_windows_client_image_includes_shared_orchestrator_module_and_build_urls():
+    build = load_compose()["services"]["client"]["build"]
+    dockerfile = build["dockerfile_inline"]
+
+    assert build["context"].endswith("/mia")
+    assert "COPY athena/app/client/package.json athena/app/client/package-lock.json ./" in dockerfile
+    assert "COPY athena/app/client/ ./" in dockerfile
+    assert "COPY orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js" in dockerfile
+    assert "ATHENA_INTERNAL_URL=$${ATHENA_INTERNAL_URL}" in dockerfile
+    assert "ORCHESTRATOR_INTERNAL_URL=$${ORCHESTRATOR_INTERNAL_URL}" in dockerfile
+    assert "TRACKER_INTERNAL_URL=$${TRACKER_INTERNAL_URL}" in dockerfile
+
+
 def test_windows_runner_archives_only_committed_source_and_never_deletes_volumes():
     runner = DOCKER_RUNNER.read_text(encoding="utf-8")
     assert "git archive" in runner

@@ -45,28 +45,30 @@ services:
   client:
     image: marketmind-local/client:dev
     build:
-      context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia/athena/app/client
+      context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
       dockerfile_inline: |
         FROM node:20-bookworm-slim AS build
-        WORKDIR /app
-        COPY package.json package-lock.json ./
+        WORKDIR /opt/mia/athena/app/client
+        COPY athena/app/client/package.json athena/app/client/package-lock.json ./
         RUN npm ci
-        COPY . .
+        COPY athena/app/client/ ./
+        COPY orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js
         ARG MARKETMIND_BUILD_SHA
         ARG ATHENA_INTERNAL_URL=http://athena:8000
         ARG ORCHESTRATOR_INTERNAL_URL=http://orchestrator:8001
         ARG TRACKER_INTERNAL_URL=http://tracker:8002
-        ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 MARKETMIND_BUILD_SHA=${MARKETMIND_BUILD_SHA} \
-            NEXT_PUBLIC_MARKETMIND_VERSION=${MARKETMIND_BUILD_SHA} ATHENA_INTERNAL_URL=${ATHENA_INTERNAL_URL} \
-            AI_BASE_URL=${ATHENA_INTERNAL_URL} ORCHESTRATOR_INTERNAL_URL=${ORCHESTRATOR_INTERNAL_URL} \
-            ORCHESTRATOR_URL=${ORCHESTRATOR_INTERNAL_URL} TRACKER_INTERNAL_URL=${TRACKER_INTERNAL_URL} \
-            TRACKER_URL=${TRACKER_INTERNAL_URL}
+        ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 MARKETMIND_BUILD_SHA=$${MARKETMIND_BUILD_SHA} \
+            NEXT_PUBLIC_MARKETMIND_VERSION=$${MARKETMIND_BUILD_SHA} ATHENA_INTERNAL_URL=$${ATHENA_INTERNAL_URL} \
+            AI_BASE_URL=$${ATHENA_INTERNAL_URL} ORCHESTRATOR_INTERNAL_URL=$${ORCHESTRATOR_INTERNAL_URL} \
+            ORCHESTRATOR_URL=$${ORCHESTRATOR_INTERNAL_URL} TRACKER_INTERNAL_URL=$${TRACKER_INTERNAL_URL} \
+            TRACKER_URL=$${TRACKER_INTERNAL_URL}
         RUN npm run build
         FROM node:20-bookworm-slim AS runtime
-        WORKDIR /app
+        WORKDIR /opt/mia/athena/app/client
         ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
-        COPY --from=build --chown=node:node /app /app
-        RUN mkdir -p /app/.next/cache && chown -R node:node /app/.next
+        COPY --from=build --chown=node:node /opt/mia/athena/app/client /opt/mia/athena/app/client
+        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js
+        RUN mkdir -p /opt/mia/athena/app/client/.next/cache && chown -R node:node /opt/mia/athena/app/client/.next
         USER node
         CMD ["npm", "start", "--", "--hostname", "0.0.0.0", "--port", "3000"]
       args:
