@@ -14,11 +14,21 @@ def load_compose():
     return yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
 
 
-def test_only_client_publishes_a_loopback_port():
+def test_only_client_publishes_configured_host_address_and_defaults_to_loopback():
     services = load_compose()["services"]
     assert set(services) == EXPECTED_SERVICES
-    assert services["client"]["ports"] == ["127.0.0.1:${MARKETMIND_DOCKER_PORT:-3000}:3000"]
+    assert services["client"]["ports"] == [
+        "${MARKETMIND_DOCKER_BIND:-127.0.0.1}:${MARKETMIND_DOCKER_PORT:-3000}:3000"
+    ]
     assert all("ports" not in services[name] for name in EXPECTED_SERVICES - {"client"})
+
+
+def test_windows_runner_accepts_a_specific_lan_address_without_wildcard_binding():
+    runner = DOCKER_RUNNER.read_text(encoding="utf-8")
+    assert "[string]$BindAddress = '127.0.0.1'" in runner
+    assert "$env:MARKETMIND_DOCKER_BIND = $parsedBindAddress.ToString()" in runner
+    assert "IPAddress]::Parse($BindAddress)" in runner
+    assert "$parsedBindAddress.Equals([System.Net.IPAddress]::Any)" in runner
 
 
 def test_client_host_ingress_keeps_backend_private_and_disables_egress_nat():

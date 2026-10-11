@@ -3,10 +3,21 @@ param(
     [ValidateSet('up', 'down', 'build', 'ps', 'logs')]
     [string]$Action = 'up',
     [ValidateRange(1, 65535)]
-    [int]$Port = 3300
+    [int]$Port = 3300,
+    [string]$BindAddress = '127.0.0.1'
 )
 
 $ErrorActionPreference = 'Stop'
+$parsedBindAddress = $null
+try {
+    $parsedBindAddress = [System.Net.IPAddress]::Parse($BindAddress)
+} catch {
+    throw 'BindAddress must be an IPv4 address assigned to this Windows PC.'
+}
+if ($parsedBindAddress.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork -or
+    $parsedBindAddress.Equals([System.Net.IPAddress]::Any)) {
+    throw 'BindAddress must be a specific IPv4 address; wildcard binding is not allowed.'
+}
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $sha = (& git -C $repoRoot rev-parse --verify HEAD).Trim()
 if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[0-9a-f]{40}$') {
@@ -48,6 +59,7 @@ if ($contextSha -ne $sha) { throw 'Docker context source SHA does not match HEAD
 $env:MARKETMIND_DOCKER_CONTEXT = "./.docker-context/$sha"
 $env:MARKETMIND_BUILD_SHA = $sha.Substring(0, 8)
 $env:MARKETMIND_DOCKER_PORT = [string]$Port
+$env:MARKETMIND_DOCKER_BIND = $parsedBindAddress.ToString()
 Push-Location $PSScriptRoot
 try {
     $dockerArgs = @('compose', '--project-name', 'marketmind-local', '--file', 'compose.yaml')
