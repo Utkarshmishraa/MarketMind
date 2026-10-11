@@ -24,8 +24,8 @@ The Python count is the current explicit `@app.<method>` / `@router.<method>` ro
 | Wave | Surface | Target structure | Current state |
 | --- | --- | --- | --- |
 | 0 | All services | Record ownership, contracts, tests, and rollout boundaries in `MODULAR-ARCHITECTURE.md` | Architecture baseline written; code migration remains open |
-| 1 | Settings credential save | Thin Next route controller; explicit credential request/response DTOs; server-only Athena application service | Prototype exists in an isolated task; it is not in the Docker image or release candidate until full validation passes |
-| 2 | Remaining broker and account routes | Broker feature client, server use cases, DTOs, and thin `/api/broker/**` controllers | Not started |
+| 1 | Settings credential save | Thin Next route controller; explicit credential request/response DTOs; server-only Athena application service | Complete as part of the broker feature extraction; credential payloads are allowlisted and secrets never return to the browser |
+| 2 | All broker and account routes | Broker feature client, server use cases, DTOs, and thin `/api/broker/**` controllers | All 10 route modules delegate to a shared controller and server service with response DTOs; exact client validation passed at source SHA `89c88766` and the work is integrated into the local Docker candidate |
 | 3 | Portfolio, Tracker, and trade pages/routes | Portfolio and personal-trades page views call feature clients; controllers map stable Tracker DTOs; Tracker services/repositories own trade state | Existing features work, but the layer split is uneven; migrate by feature with contract tests |
 | 4 | Market insight, charts, tickers, and research | Page composition, feature views and client services; boundary DTOs; Python use cases remain in their owning FastAPI services | Not started |
 | 5 | Finance, settings, shell, news, knowledge, UX, audit, and operations pages/routes | Feature-by-feature controllers/services/DTOs and page/view compositions | Not started |
@@ -43,4 +43,4 @@ The Python count is the current explicit `@app.<method>` / `@router.<method>` ro
 
 ## Completion tracking
 
-The migration is complete only when all 22 pages and all 388 declared HTTP handlers are accounted for in their target layers, the ownership and contract tests pass, no page/controller owns business persistence or cross-service internals, and the exact consolidated source builds and serves in Windows Docker. This ledger must be updated as each feature batch passes its exact-commit validation; a design document or a single Kite flow does not count as application-wide completion.
+The migration remains incomplete: waves 3–6 are still open, including the other 21 pages, the remaining Next.js API modules, AIAD, and all four Python service route inventories. The migration is complete only when all 22 pages and all 388 declared HTTP handlers are accounted for in their target layers, the ownership and contract tests pass, no page/controller owns business persistence or cross-service internals, and the exact consolidated source builds and serves in Windows Docker. This ledger must be updated as each feature batch passes its exact-commit validation; a design document or a single Kite flow does not count as application-wide completion.
