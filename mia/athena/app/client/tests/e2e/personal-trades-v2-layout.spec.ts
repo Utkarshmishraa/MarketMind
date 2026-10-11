@@ -127,6 +127,8 @@ test('T-584 Personal trades reserves its Today strip while the first positions r
   const finalBox = await loaded.boundingBox();
   expect(finalBox && finalBox.width > 0 && finalBox.height > 0,
     `loading strip ${JSON.stringify(placeholder)}; final strip ${JSON.stringify(finalBox)}`).toBe(true);
+  expect(placeholder && finalBox && Math.abs(placeholder.width - finalBox.width) <= 1 && Math.abs(placeholder.height - finalBox.height) <= 1,
+    `loading strip ${JSON.stringify(placeholder)} must reserve the final Today strip ${JSON.stringify(finalBox)}`).toBe(true);
   await expect(loaded.locator('.kpiRow > .k')).toHaveCount(7);
 });
 
