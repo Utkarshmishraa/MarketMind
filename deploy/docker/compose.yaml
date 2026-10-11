@@ -1,0 +1,249 @@
+name: marketmind-local
+
+x-python-defaults: &python-defaults
+  image: marketmind-local/python-api:dev
+  build:
+    context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
+    dockerfile_inline: |
+      FROM python:3.10-slim
+      ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+      WORKDIR /opt/mia
+      COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
+      RUN python -m pip install --no-cache-dir -r /tmp/runtime.lock.txt \
+          && groupadd --gid 10001 mia \
+          && useradd --system --uid 10001 --gid 10001 --create-home mia \
+          && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data \
+             /opt/mia/athena/app/ai/data \
+          && chown -R 10001:10001 /var/lib/mia /opt/mia/athena/app/ai/data
+      COPY . /opt/mia
+      RUN chown -R 10001:10001 /opt/mia/athena/app/ai/data
+      USER 10001:10001
+      ENV PYTHONPATH=/opt/mia:/opt/mia/athena:/opt/mia/athena/app/ai
+      CMD ["python", "-c", "import time; time.sleep(3600)"]
+  user: "10001:10001"
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m,uid=10001,gid=10001,mode=1770
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  restart: unless-stopped
+  networks: [backend]
+  environment: &python-environment
+    PYTHONPATH: /opt/mia:/opt/mia/athena:/opt/mia/athena/app/ai
+    PYTHONDONTWRITEBYTECODE: "1"
+    PYTHONUNBUFFERED: "1"
+    MARKETMIND_DOCKER_NETWORK: "1"
+    MIA_KITE_LIMITER_DIR: /tmp/kite-limiter
+    MARKETMIND_API_TOKEN_REQUIRED: "1"
+  logging: &bounded-logging
+    driver: local
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  client:
+    image: marketmind-local/client:dev
+    build:
+      context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
+      dockerfile_inline: |
+        FROM node:20-bookworm-slim AS build
+        WORKDIR /opt/mia/athena/app/client
+        COPY athena/app/client/package.json athena/app/client/package-lock.json ./
+        RUN npm ci
+        COPY athena/app/client/ ./
+        COPY orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js
+        ARG MARKETMIND_BUILD_SHA
+        ARG ATHENA_INTERNAL_URL=http://athena:8000
+        ARG ORCHESTRATOR_INTERNAL_URL=http://orchestrator:8001
+        ARG TRACKER_INTERNAL_URL=http://tracker:8002
+        ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 MARKETMIND_BUILD_SHA=$${MARKETMIND_BUILD_SHA} \
+            NEXT_PUBLIC_MARKETMIND_VERSION=$${MARKETMIND_BUILD_SHA} ATHENA_INTERNAL_URL=$${ATHENA_INTERNAL_URL} \
+            AI_BASE_URL=$${ATHENA_INTERNAL_URL} ORCHESTRATOR_INTERNAL_URL=$${ORCHESTRATOR_INTERNAL_URL} \
+            ORCHESTRATOR_URL=$${ORCHESTRATOR_INTERNAL_URL} TRACKER_INTERNAL_URL=$${TRACKER_INTERNAL_URL} \
+            TRACKER_URL=$${TRACKER_INTERNAL_URL}
+        RUN npm run build
+        FROM node:20-bookworm-slim AS runtime
+        WORKDIR /opt/mia/athena/app/client
+        ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+        COPY --from=build --chown=node:node /opt/mia/athena/app/client /opt/mia/athena/app/client
+        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js
+        RUN mkdir -p /opt/mia/athena/app/client/.next/cache && chown -R node:node /opt/mia/athena/app/client/.next
+        USER node
+        CMD ["npm", "start", "--", "--hostname", "0.0.0.0", "--port", "3000"]
+      args:
+        MARKETMIND_BUILD_SHA: ${MARKETMIND_BUILD_SHA:?Run Run-Docker.ps1 first}
+        ATHENA_INTERNAL_URL: http://athena:8000
+        ORCHESTRATOR_INTERNAL_URL: http://orchestrator:8001
+        TRACKER_INTERNAL_URL: http://tracker:8002
+    ports:
+      - "127.0.0.1:${MARKETMIND_DOCKER_PORT:-3000}:3000"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,uid=1000,gid=1000,mode=1770
+    volumes:
+      - client-cache:/app/.next/cache
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    networks: [backend, host-ingress]
+    secrets: [web_access]
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+      ATHENA_INTERNAL_URL: http://athena:8000
+      AI_BASE_URL: http://athena:8000
+      ORCHESTRATOR_INTERNAL_URL: http://orchestrator:8001
+      ORCHESTRATOR_URL: http://orchestrator:8001
+      TRACKER_INTERNAL_URL: http://tracker:8002
+      TRACKER_URL: http://tracker:8002
+      INSIGHT_DATA_INTERNAL_URL: http://insight-data:8004
+      MIA_WEB_ACCESS: ${MARKETMIND_WEB_ACCESS:-off}
+      MIA_WEB_ALLOWED_HOSTS: ${MARKETMIND_WEB_ALLOWED_HOSTS:-}
+      MIA_WEB_SESSION_SECRET: ${MARKETMIND_WEB_SESSION_SECRET:-}
+      MIA_WEB_ACCESS_FILE: /run/secrets/web_access
+      MIA_WEB_PHONE_WRITES: ""
+    depends_on:
+      athena: {condition: service_healthy}
+      orchestrator: {condition: service_healthy}
+      tracker: {condition: service_healthy}
+      insight-data: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    logging: *bounded-logging
+
+  lan-gateway:
+    profiles: [lan]
+    image: marketmind-local/client:dev
+    command: [node, scripts/lan-gateway.mjs]
+    ports:
+      - "${MARKETMIND_DOCKER_BIND:?Run Run-Docker.ps1 with a LAN bind address}:${MARKETMIND_DOCKER_PORT:-3000}:3001"
+    networks: [backend, host-ingress]
+    environment:
+      MIA_CLIENT_HOST: client
+      MIA_CLIENT_PORT: "3000"
+      MIA_LAN_GATEWAY_PORT: "3001"
+      MIA_WEB_PHONE_WRITES: ""
+    depends_on:
+      client: {condition: service_healthy}
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m,uid=1000,gid=1000,mode=1770
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3001/_mia/health').then(r=>process.exit(r.status===204?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    logging: *bounded-logging
+
+  athena:
+    <<: *python-defaults
+    command: [uvicorn, src.app_factory:create_app, --factory, --host, 0.0.0.0, --port, "8000"]
+    environment:
+      <<: *python-environment
+      ATHENA_DATA_DIR: /opt/mia/athena/app/ai/data
+      ATHENA_LOG_DIR: /opt/mia/athena/app/ai/data/logs
+      DATA_DIR: /opt/mia/athena/app/ai/data
+      DB_PATH: /opt/mia/athena/app/ai/data/news.db
+      CHROMA_DIR: /opt/mia/athena/app/ai/data/chroma
+      MODELS_DIR: /opt/mia/athena/app/ai/data/models
+      TICKERS_DIR: /opt/mia/athena/app/ai/data/tickers
+      AI_BASE_URL: http://orchestrator:8001
+      ORCHESTRATOR_URL: http://orchestrator:8001
+      INSIGHT_DATA_INTERNAL_URL: http://insight-data:8004
+    volumes:
+      - athena-state:/opt/mia/athena/app/ai/data
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/live', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    logging: *bounded-logging
+
+  orchestrator:
+    <<: *python-defaults
+    command: [uvicorn, orchestrator.main:app, --host, 0.0.0.0, --port, "8001", --timeout-graceful-shutdown, "3"]
+    environment:
+      <<: *python-environment
+      ORCHESTRATOR_DB_PATH: /var/lib/mia/orchestrator/orchestrator.sqlite3
+      AI_BASE_URL: http://athena:8000
+      ATHENA_INTERNAL_URL: http://athena:8000
+      TRADE_TRACKER_URL: http://tracker:8002
+      INSIGHT_OPTION_BASE_URL: http://insight-data:8004
+      TRACKER_URL: http://tracker:8002
+      INSIGHT_API_BASE_URL: http://insight-data:8004
+    volumes:
+      - orchestrator-state:/var/lib/mia/orchestrator
+    depends_on:
+      athena: {condition: service_healthy}
+      insight-data: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8001/health/live', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    logging: *bounded-logging
+
+  tracker:
+    <<: *python-defaults
+    command: [uvicorn, trade_tracker.api:create_app, --factory, --host, 0.0.0.0, --port, "8002"]
+    environment:
+      <<: *python-environment
+      TRACKER_DB_PATH: /var/lib/mia/tracker/tracker.sqlite3
+      ORCHESTRATOR_URL: http://orchestrator:8001
+    volumes:
+      - tracker-state:/var/lib/mia/tracker
+    depends_on:
+      orchestrator: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8002/health/live', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    logging: *bounded-logging
+
+  insight-data:
+    <<: *python-defaults
+    command: [uvicorn, insight_data.api:create_app, --factory, --host, 0.0.0.0, --port, "8004"]
+    environment:
+      <<: *python-environment
+      INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
+    volumes:
+      - insight-data-state:/var/lib/mia/insight-data
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8004/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    logging: *bounded-logging
+
+volumes:
+  client-cache: {}
+  athena-state: {}
+  orchestrator-state: {}
+  tracker-state: {}
+  insight-data-state: {}
+
+secrets:
+  web_access:
+    file: ${MARKETMIND_WEB_ACCESS_FILE:-./.docker-secrets/web-access.json}
+
+networks:
+  backend:
+    internal: true
+  host-ingress:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"

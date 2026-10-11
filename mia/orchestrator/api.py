@@ -861,12 +861,17 @@ def create_app(
             results["insight_reference"] = ("degraded" if r.status_code >= 400 else "token_expired" if token_valid is False
                                             else "healthy" if token_valid is True else "reachable")
 
-        athena_base = config.athena_api_url if hasattr(config, "athena_api_url") else "http://127.0.0.1:8000"
+        from orchestrator.loopback_url import require_loopback
+        athena_base = require_loopback(
+            getattr(config, "athena_api_url", None) or os.getenv("ATHENA_INTERNAL_URL"),
+            "http://127.0.0.1:8000", "ATHENA_INTERNAL_URL")
         from orchestrator.providers import INSIGHT_DATA_DEFAULT
         # T-409: the configured data service, else the local one (:8004) - the probe now runs even when the URL is unset
         insight_data_base = config.insight_option_base_url or INSIGHT_DATA_DEFAULT
         reference_base = config.insight_base_url
-        tracker_base = config.tracker_url if hasattr(config, "tracker_url") else "http://127.0.0.1:8002"
+        tracker_base = require_loopback(
+            getattr(config, "tracker_url", None) or getattr(config, "trade_tracker_url", None),
+            "http://127.0.0.1:8002", "TRADE_TRACKER_URL")
 
         def _probes():
             # built only when they will run: creating them on a cache hit left un-awaited coroutines (a RuntimeWarning

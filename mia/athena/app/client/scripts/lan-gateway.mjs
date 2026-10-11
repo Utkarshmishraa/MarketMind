@@ -140,6 +140,11 @@ export function createGateway({
   upstreamHost = '127.0.0.1', upstreamPort = 3000, log = () => {}, monitor = createTrafficMonitor({ log }), readOnly = true,
 } = {}) {
   const server = http.createServer((req, res) => {
+    if (req.method === 'GET' && req.url === '/_mia/health') {
+      res.writeHead(204, { [ACCESS_HEADER]: readOnly ? 'read-only' : 'remote', 'cache-control': 'no-store' });
+      res.end();
+      return;
+    }
     const verdict = monitor.record({ pathname: req.url, accept: req.headers.accept, cookie: req.headers.cookie });
     if (!verdict.allow) {
       res.writeHead(verdict.status, { 'content-type': 'text/plain; charset=utf-8', [ACCESS_HEADER]: readOnly ? 'read-only' : 'remote' });
@@ -189,7 +194,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const extra = process.env.MIA_LAN_GATEWAY_BIND || '';
   if (extra && !isPrivateBindAddress(extra)) log(`refusing MIA_LAN_GATEWAY_BIND=${extra}: only a private (RFC 1918) address is allowed`);
   for (const { address, port: p } of listenPlan(extra, port, process.env.MIA_LAN_GATEWAY_BIND_PORT || '')) {
-    const server = createGateway({ upstreamPort, log, monitor, readOnly });
+    const server = createGateway({ upstreamHost: process.env.MIA_CLIENT_HOST || '127.0.0.1', upstreamPort, log, monitor, readOnly });
     server.on('error', (err) => log(`cannot listen on ${address}:${p}: ${err.code || err.message}`));
     server.listen(p, address, () => log(`listening on ${address}:${p} -> 127.0.0.1:${upstreamPort} (${readOnly ? 'read-only' : 'writes allowed'})`));
   }

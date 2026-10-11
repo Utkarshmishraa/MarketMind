@@ -74,9 +74,12 @@ describe('traffic monitor with a fake clock', () => {
 });
 
 describe('gateway response header', () => {
-  let upstream; let gateway; let port;
+  let upstream; let gateway; let port; let marked;
   beforeAll(async () => {
-    upstream = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('ok'); });
+    upstream = http.createServer((req, res) => {
+      marked = req.headers['x-mia-lan-gateway'];
+      res.writeHead(200, { 'content-type': 'text/plain' }); res.end('ok');
+    });
     await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
     gateway = createGateway({ upstreamPort: upstream.address().port });
     await new Promise((r) => gateway.listen(0, '127.0.0.1', r));
@@ -86,6 +89,12 @@ describe('gateway response header', () => {
   it('marks remote responses read-only', async () => {
     const res = await fetch(`http://127.0.0.1:${port}/login`);
     expect(res.status).toBe(200);
+    expect(res.headers.get(ACCESS_HEADER)).toBe('read-only');
+    expect(marked).toBe('1');
+  });
+  it('answers the Docker health probe without forwarding it to the app', async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/_mia/health`);
+    expect(res.status).toBe(204);
     expect(res.headers.get(ACCESS_HEADER)).toBe('read-only');
   });
 });

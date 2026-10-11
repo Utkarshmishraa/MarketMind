@@ -42,6 +42,8 @@ for (const [path, heading] of pages) {
     const started = Date.now();
     const response = await page.goto(path, {waitUntil: 'domcontentloaded'});
     expect(response?.status()).toBeLessThan(400);
+    if (path === '/audit' || path === '/ledger-maintenance')
+      expect(new URL(page.url()).pathname).toBe('/settings');
     await expect(page.locator('.app-shell')).toBeVisible();
     if (heading) await expect(page.getByRole('heading', {name: heading, exact: true})).toBeVisible();
     else if (path === '/kite-callback') await expect(page.getByRole('link', {name:'Back to Settings'})).toBeVisible();
