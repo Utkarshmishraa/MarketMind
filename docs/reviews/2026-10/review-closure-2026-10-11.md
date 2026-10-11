@@ -28,9 +28,6 @@ This validates the merged PR head, not the new post-merge T-669/T-371 work.
 - **T-452:** rerun its layout-shift and 390 px desk-width acceptance against the
   current fixture build; T-663 fixed the named Next.js layout shifts, but does
   not prove the desk viewport portion.
-- **T-533:** add a mocked browser assertion for the Dashboard tile readability;
-  the existing Vitest checks cover CSS structure, and T-552 changed the old
-  Indices table into tiles.
 - **T-584:** add the required mocked Playwright behavior check for tick flash,
   close-age labels and final-size loading skeletons; current evidence is unit
   coverage.
@@ -50,3 +47,13 @@ This validates the merged PR head, not the new post-merge T-669/T-371 work.
 
 Other review rows remain unchanged until their own acceptance is reconciled.
 Board totals are generated from the rows by `scripts/board_summary.py`.
+
+## T-533 follow-up
+
+The T-552 mocked browser fixture now checks four one-line index names with full
+titles, the low/high bound spans and their fit, and 13 px heatmap symbols at
+1366x768 and 1920x1080. The first run exposed an assertion bug: adjacent bound
+spans do not contain a separating text node, while the measured range rows fit
+their available width. The assertion now inspects the spans individually; no
+layout change is needed. T-533 remains IN REVIEW until owner live-screen
+acceptance.

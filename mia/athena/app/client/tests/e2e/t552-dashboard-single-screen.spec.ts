@@ -123,6 +123,49 @@ test('dashboard v2 changes the heatmap index using the mocked Kite catalogue', a
   await expect(page.locator('main[data-phase]')).toBeVisible();
 });
 
+test('T-533 dashboard index labels and ranges remain readable at desktop widths', async ({page}) => {
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+
+  for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
+    await page.setViewportSize({width, height});
+    await page.goto('/dashboard?dash=v2');
+    await expect(page.getByTestId('index-range')).toHaveCount(4);
+    await expect(page.getByRole('button', {name: /^HDFCBANK/})).toBeVisible({timeout: 30_000});
+
+    const indexNames = await page.locator('main[data-phase] [class*="idxName"]').evaluateAll(elements =>
+      elements.map(element => {
+        const node = element as HTMLElement;
+        const style = getComputedStyle(node);
+        return {text: node.textContent?.trim(), title: node.title, whiteSpace: style.whiteSpace, fontSize: style.fontSize};
+      }));
+    expect(indexNames, `index names at ${width}px`).toHaveLength(4);
+    expect(indexNames.map(({text}) => text)).toEqual([
+      'NIFTY 50', 'NIFTY BANK', 'NIFTY FINANCIAL SERVICES', 'NIFTY MIDCAP SELECT',
+    ]);
+    expect(indexNames.every(({whiteSpace}) => whiteSpace === 'nowrap'), `single-line index names at ${width}px`).toBe(true);
+    expect(indexNames.every(({title, text}) => title === text), `full index names at ${width}px`).toBe(true);
+    expect(indexNames.every(({fontSize}) => fontSize === '13px'), `13 px index names at ${width}px`).toBe(true);
+
+    const ranges = await page.locator('main[data-phase] [class*="idxRange"]').evaluateAll(elements =>
+      elements.map(element => {
+        const node = element as HTMLElement;
+        const bounds = [...node.children].map(child => child.textContent?.trim() || '');
+        return {bounds, clientWidth: node.clientWidth, scrollWidth: node.scrollWidth,
+          clipped: node.scrollWidth > node.clientWidth + 1};
+      }));
+    expect(ranges, `index day ranges at ${width}px`).toHaveLength(4);
+    expect(ranges.every(({bounds}) => bounds.length === 2 && /^L\s+.+$/.test(bounds[0]) && /^H\s+.+$/.test(bounds[1])),
+      `both day-range bounds at ${width}px: ${JSON.stringify(ranges)}`).toBe(true);
+    expect(ranges.every(({clipped}) => !clipped), `day-range bounds fit at ${width}px: ${JSON.stringify(ranges)}`).toBe(true);
+
+    const symbols = await page.locator('main[data-phase] [class*="tileSym"]').evaluateAll(elements =>
+      elements.map(element => getComputedStyle(element).fontSize));
+    expect(symbols.length, 'heatmap fixture renders symbols').toBeGreaterThan(0);
+    expect(symbols.every(size => size === '13px'), `13 px heatmap symbols at ${width}px`).toBe(true);
+  }
+});
+
 /** Largest axis-aligned rectangle inside the dashboard with no content (text, controls, visuals), in px². */
 async function layoutFacts(page: Page) {
   return page.evaluate(() => {
