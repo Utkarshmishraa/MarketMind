@@ -1,5 +1,6 @@
+import { serverBackend } from '@/lib/server-backends.js';
 import { LAN_REFUSAL, lanRouteRefusal } from '../../../../lib/web-access.mjs';
-const AI_BASE = process.env.AI_BASE_URL || 'http://127.0.0.1:8000';
+const AI_BASE = serverBackend('athena');
 
 export async function GET() {
   try {
