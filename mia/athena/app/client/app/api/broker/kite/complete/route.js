@@ -1,3 +1,3 @@
 import { brokerController } from '@/lib/server/broker/broker-controller.js';
 
-export const POST = (request) => brokerController.completeKite(request);
+export async function POST(request) { return brokerController.completeKite(request); }

@@ -1,3 +1,3 @@
 import { brokerController } from '@/lib/server/broker/broker-controller.js';
 
-export const GET = (request) => brokerController.getKiteStatus(request);
+export async function GET(request) { return brokerController.getKiteStatus(request); }

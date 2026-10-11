@@ -25,7 +25,7 @@ describe('broker API MVC boundary', () => {
       if (!source.includes("from '@/lib/server/broker/broker-controller.js'")) issues.push('missing controller');
       if (/\bfetch\s*\(/.test(source)) issues.push('performs upstream I/O');
       if (/\b(?:NextResponse|Response)\.json\s*\(/.test(source)) issues.push('maps HTTP responses');
-      const methods = [...source.matchAll(/export const (GET|POST|PUT|PATCH|DELETE)\s*=/g)];
+      const methods = [...source.matchAll(/export\s+(?:const\s+(GET|POST|PUT|PATCH|DELETE)\s*=|(?:async\s+)?function\s+(GET|POST|PUT|PATCH|DELETE)\b)/g)];
       if (!methods.length) issues.push('does not export an HTTP method');
       if (methods.some(() => !/brokerController\.\w+\(/.test(source))) issues.push('does not delegate every method');
       return issues.length ? [`${path}: ${issues.join(', ')}`] : [];
