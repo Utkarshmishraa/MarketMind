@@ -166,6 +166,56 @@ test('T-533 dashboard index labels and ranges remain readable at desktop widths'
   }
 });
 
+test('T-584 Dashboard changes only the ticking index cell and reserves final-size skeleton tiles', async ({page}) => {
+  const width = 1366, height = 768;
+  await page.setViewportSize({width, height});
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+
+  let releaseIndices!: () => void;
+  const firstIndexResponse = new Promise<void>(resolve => { releaseIndices = resolve; });
+  let indexRequests = 0, changed = false;
+  const nextIndices = {...INDICES, indices: INDICES.indices.map(row => row.symbol === 'NIFTY' ? {...row, last: row.last + 1} : row)};
+  const json = (body: unknown) => ({contentType: 'application/json', body: JSON.stringify(body)});
+  await page.route('**/mia-backend/orchestrator/api/market/indices*', async route => {
+    indexRequests += 1;
+    if (indexRequests === 1) await firstIndexResponse;
+    await route.fulfill(json(changed ? nextIndices : INDICES));
+  });
+
+  await page.goto('/dashboard?dash=v2');
+  await expect(page.getByRole('status', {name: 'Loading indices'})).toBeVisible();
+  const skeletons = page.locator('main[data-phase] [class*="idxTileSkeleton"]:not([class*="Group"])');
+  await expect(skeletons).toHaveCount(4);
+  const skeletonSizes = await skeletons.evaluateAll(items => items.map(item => {
+    const box = item.getBoundingClientRect();
+    return {width: box.width, height: box.height};
+  }));
+
+  releaseIndices();
+  const nifty = page.getByRole('button', {name: /^NIFTY 50/});
+  const bank = page.getByRole('button', {name: /^NIFTY BANK/});
+  const niftyValue = nifty.locator('[class*="idxLast"]');
+  const bankValue = bank.locator('[class*="idxLast"]');
+  await expect(niftyValue).toBeVisible({timeout: 30_000});
+  const loadedSizes = await page.locator('main[data-phase] [class*="idxTile"]:not([class*="Skeleton"])').evaluateAll(items => items.map(item => {
+    const box = item.getBoundingClientRect();
+    return {width: box.width, height: box.height};
+  }));
+  expect(loadedSizes).toHaveLength(4);
+  expect(skeletonSizes.every((size, i) => Math.abs(size.width - loadedSizes[i].width) <= 1 && Math.abs(size.height - loadedSizes[i].height) <= 1),
+    `skeleton ${JSON.stringify(skeletonSizes)} vs final tiles ${JSON.stringify(loadedSizes)}`).toBe(true);
+
+  const requestsBeforeChange = indexRequests;
+  changed = true;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => indexRequests, {timeout: 10_000}).toBeGreaterThan(requestsBeforeChange);
+  await expect(niftyValue).toContainText('25,185.3');
+  await expect(niftyValue).toHaveAttribute('data-tick', 'up');
+  await expect(bankValue).not.toHaveAttribute('data-tick');
+  await expect(niftyValue).not.toHaveAttribute('data-tick', 'up', {timeout: 1_000});
+});
+
 /** Largest axis-aligned rectangle inside the dashboard with no content (text, controls, visuals), in px². */
 async function layoutFacts(page: Page) {
   return page.evaluate(() => {

@@ -31,9 +31,15 @@ const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'u
 const rangeDay = d => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? istDateWeekday(`${d}T12:00:00+05:30`) : '—');
 
 // A value gets a brief cue only when this cell changes; the cell keeps its stable day-direction tone.
+function tickNumber(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : NaN;
+  const normalized = String(value ?? '').trim().replace(/[₹,\s]/g, '').replace(/[−–]/g, '-');
+  return /^[+-]?\d+(?:\.\d+)?$/.test(normalized) ? Number(normalized) : NaN;
+}
+
 export function tickFlash(previous, next, lastFlashAt, now, sameCell = true) {
   if (!sameCell || previous === undefined || previous === next || now - lastFlashAt < 1000) return null;
-  const a = Number(previous), b = Number(next);
+  const a = tickNumber(previous), b = tickNumber(next);
   return Number.isFinite(a) && Number.isFinite(b) ? (b > a ? 'up' : b < a ? 'down' : 'neutral') : 'neutral';
 }
 
@@ -61,14 +67,18 @@ function LoadingStrip() {
   </header>;
 }
 
-async function getJson(url) {
+async function getJson(url, {bypassReadCache = false} = {}) {
   let response;
-  try { response = await backendFetch(url, {cache: 'no-store'}); } catch { throw new Error('unreachable'); }
+  const init = {cache: 'no-store'};
+  // Position polling is faster than the shared transport's 15 s GET cache. A caller-owned signal opts this read out
+  // of response sharing so every visible refresh reaches the Tracker for its current snapshot.
+  if (bypassReadCache) init.signal = new AbortController().signal;
+  try { response = await backendFetch(url, init); } catch { throw new Error('unreachable'); }
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(typeof body?.detail === 'string' ? body.detail : `HTTP ${response.status}`);
   return body || {};
 }
-export const loadPositionsAll = () => getJson(`${trackerBaseUrl()}/api/tracker/personal/positions?status=all`);
+export const loadPositionsAll = () => getJson(`${trackerBaseUrl()}/api/tracker/personal/positions?status=all`, {bypassReadCache: true});
 export const loadRiskDay = () => getJson(`${orchestratorBaseUrl()}/api/orchestrator/risk-day`);
 
 // T-532 (T-529 V1/V6): the strip is one row of KPI cells (label, value, one-line basis with the full text in its title);
