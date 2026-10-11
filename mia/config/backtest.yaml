@@ -117,11 +117,11 @@ engine:
       BANKNIFTY: [{from: "2016-05-27", to: "2024-11-19"}]
       FINNIFTY: [{from: "2021-01-11", to: "2024-11-19"}]
       MIDCPNIFTY: [{from: "2023-04-24", to: "2024-11-19"}]
-    # Strike grid: the median strike spacing near the money in the current Kite catalogue for that underlying,
-    # scaled by price (step / last close) for older sessions; fallback when the catalogue has none:
+    # Synthetic MODELLED strike grid: percentage of the previous close, scaled to the session open.
+    # It is a proxy, not a claim about the historical listed strike grid or contract selection.
     fallback_strike_step_pct: 1.0
     strikes_each_side: 15
-    # Lot size from the current Kite catalogue (historical lot sizes changed; rupee figures use today's lot).
+    # MODELLED premiums use today's lot from the current Kite catalogue only for rupee scaling; historical lots differed.
     # Every trade carries lot_size_basis: CURRENT_CATALOGUE (modelled) or CONTRACT (real option).
   # EQUITY layer (T-225): the live equity engine (orchestrator.ideas.simulate.simulate_equity) on 5-minute bars
   # resampled to the live interval; cash P&L, no option model; costs from costs.yaml equity_intraday/equity_delivery.

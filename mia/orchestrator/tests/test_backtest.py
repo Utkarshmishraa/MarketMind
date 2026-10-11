@@ -3,6 +3,7 @@ import asyncio
 import json
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -174,6 +175,48 @@ def test_t601_same_month_weeklies_have_distinct_names_and_expiry_pricing():
     premiums = {contract.expiry: engine.premium_bars([bar], contract, 0.3, 0.065, 5)[0].close
                 for contract in pair}
     assert premiums[weeklies[0]] < premiums[weeklies[1]]
+
+
+def test_t601_modelled_index_replay_does_not_require_historical_nfo_catalogue(monkeypatch):
+    session = date(2026, 10, 5)
+    bar = Bar(ist(2026, 10, 5, 9, 15), 25000, 25010, 24990, 25000, 100)
+    daily = [
+        Bar(ist(2026, 9, 1) + timedelta(days=offset), 24900, 25000, 24800, 24950, 1)
+        for offset in range(30)
+    ]
+    prior = daily[-1].session
+    current_contract = Contract("NIFTY26OCT25000CE", 7, "NIFTY", date(2026, 10, 27), 25000, "CE", 65)
+
+    class CacheWithoutArchivedCatalogues:
+        def bars(self, interval, symbol):
+            return [bar] if interval == "5minute" else []
+
+        def daily(self, symbol):
+            return daily
+
+        def contracts(self):
+            # Today's catalogue is used only for the documented current-lot rupee scale.
+            return {"NIFTY": [current_contract]}
+
+    monkeypatch.setattr(engine, "daily_contexts", lambda symbol, rows: [SimpleNamespace(session=prior, atr=100)])
+    monkeypatch.setattr(engine, "realised_vol", lambda rows, model: 0.25)
+    monkeypatch.setattr(engine, "find_intraday_signal", lambda *args: None)
+    monkeypatch.setattr(engine, "modelled_expiries", lambda *args, **kwargs: [date(2026, 10, 13)])
+    ctx = SimpleNamespace(
+        cache=CacheWithoutArchivedCatalogues(),
+        model=CONFIG["engine"]["modelled"],
+        config={},
+        families=set(),
+        horizon=1,
+        costs={},
+        labelling={},
+        lots=1,
+        rate=0.065,
+        params={},
+        staged={},
+    )
+
+    assert engine.modelled_trades(ctx, "NIFTY", "5minute", lambda _: None) == []
 
 
 def test_premium_bars_follow_the_underlying_extremes():

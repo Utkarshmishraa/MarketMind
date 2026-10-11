@@ -31,7 +31,8 @@ Equity ideas are not backtested yet (the card says UNAVAILABLE).
 
 - **Expired option contracts have no Kite history.** Only live (unexpired) contracts can be fetched, so real
   option candles exist only for roughly the last 2–3 months of monthly series. Older sessions cannot be
-  replayed on real premiums at all.
+  replayed on real premiums at all. **MODELLED** replay can still run on underlying candles without historical
+  option catalogues; it uses an explicitly configured synthetic strike grid and today's lot only to scale rupees.
 - Underlying candles go back years: 5-minute bars (Kite: ≤ 100 days per request) and 1-minute bars (≤ 60 days
   per request). Defaults: 730 days of 5-minute bars, 60 days of 1-minute bars (plus the 1-minute archive already
   kept by `minute_history`), 1,100 days of daily bars.
@@ -42,9 +43,10 @@ Equity ideas are not backtested yet (the card says UNAVAILABLE).
 | Layer | Card label | What it is | Covers |
 |---|---|---|---|
 | `REAL_OPTION` (`REAL_OPTION\|minute`) | **Real option 1m** | The engine on real Kite 1-minute premiums of live contracts of the same underlying (the idea's own contract and the others in the catalogue). In older sessions the nearest *live* expiry can be 2–3 months out (`months_to_expiry` on each trade). | sessions where a live contract traded |
-| `MODELLED` (`MODELLED\|5minute`, `MODELLED\|minute`) | **Modelled 5m / 1m** | The same engine on the underlying's own candles. The contract is modelled (expiry calendar: last Thursday of the month until Aug 2025, Tuesday from 1 Sep 2025, NIFTY weekly; strike grid from the catalogue's strike spacing) and its premium is **Black-Scholes-priced from the underlying** with a realised-volatility IV proxy (20-session close-to-close vol × 1.15, clipped to 10–120 %). Because the premium levels are ATR/invalidation moves priced with that same IV, a modelled T1/stop touch is the underlying-equivalent level being reached. | the long period (5-minute bars resampled from the 1-minute archive where no 5-minute file exists) |
+| `MODELLED` (`MODELLED\|5minute`, `MODELLED\|minute`) | **Modelled 5m / 1m** | The same engine on the underlying's own candles. The contract is synthetic (configured expiry calendar: last Thursday of the month until Aug 2025, Tuesday from 1 Sep 2025, NIFTY weekly; strike spacing is the configured 1% of prior close, scaled to session open) and its premium is **Black-Scholes-priced from the underlying** with a realised-volatility IV proxy (20-session close-to-close vol × 1.15, clipped to 10–120 %). Today's lot size is used only to scale rupee figures. These are estimates, not proof that a specific contract was listed or selectable then. Because premium levels are ATR/invalidation moves priced with that same IV, a modelled T1/stop touch is the underlying-equivalent level being reached. | the long period (5-minute bars resampled from the 1-minute archive where no 5-minute file exists) |
 
-Modelled caveats: real IV changes (crush/expansion, skew) are absent; holidays are not moved in the expiry
+Modelled caveats: real IV changes (crush/expansion, skew), historical option chains, strike spacing and lot sizes
+are absent; holidays are not moved in the expiry
 calendar; the 5-minute series sees the 15-minute hold and pullbacks at 5-minute granularity (a watch confirms at
 the earliest at the 4th 5-minute close beyond the level). The tooltip and every stored trade say which layer
 and basis they come from.

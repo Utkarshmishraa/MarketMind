@@ -43,7 +43,7 @@ from orchestrator.ideas.series import IST, Bar, ema
 from orchestrator.ideas.simulate import simulate_equity
 from orchestrator.ideas.staged import simulate_staged
 from replay_lab.backtest import MODELLED, REAL_OPTION, data_root, load_config
-from replay_lab.backtest.data import Cache, nse_symbol, strike_step, total_market_symbols
+from replay_lab.backtest.data import Cache, nse_symbol, total_market_symbols
 from replay_lab.outcomes import label_option_trade, load_costs
 from replay_lab.splits import load_validation
 
@@ -350,14 +350,16 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
             continue
         prev = ctx_by_session[prior[-1]]
         daily_before = [b for b in daily if b.session < session]
-        cutoff = datetime.combine(session, SESSION_OPEN, IST)
-        catalogue = cache.contracts(as_of=cutoff).get(underlying, [])
+        # MODELLED is a synthetic premium estimate from the underlying bars. It does not
+        # claim that these exact contracts were listed at the historical date, so it must
+        # not require a point-in-time NFO catalogue. Use today's lot only for the explicitly
+        # labelled rupee scale; the synthetic strike grid comes from the configured proxy.
+        catalogue = cache.contracts().get(underlying, [])
         if not catalogue:
-            raise ValueError(f"No NFO catalogue snapshot for {underlying} was available by {cutoff.isoformat()}; "
-                             "refusing a backtest that would use a later catalogue")
+            raise ValueError(f"No current NFO catalogue entry for {underlying}; cannot scale modelled rupee results")
         lot = catalogue[0].lot_size
         ref_spot = daily_before[-1].close
-        base_step = strike_step(catalogue, ref_spot) or ref_spot * float(model.get("fallback_strike_step_pct", 1.0)) / 100
+        base_step = ref_spot * float(model.get("fallback_strike_step_pct", 1.0)) / 100
         vol = realised_vol(daily_before, model)
         if vol is None or prev.atr is None or prev.atr <= 0:   # T-369: ATR None = fewer than 14 sessions
             continue
@@ -375,7 +377,8 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
             return memo[contract.tradingsymbol]
 
         extra = {"iv": round(vol, 4), "iv_source": "REALISED_PROXY", "regime": regime(session),
-                 "data_basis": f"underlying {interval} bars, Black-Scholes premium",
+                 "data_basis": f"underlying {interval} bars, Black-Scholes premium; synthetic strike grid",
+                 "strike_basis": "CONFIGURED_FALLBACK_PERCENT_OF_SPOT",
                  **_horizon_fields(window, ctx.horizon)}
         if ctx.families & set(STAGED.values()):
             engine_bars = as_last_minute(bars, minutes)
