@@ -440,6 +440,23 @@ def test_nested_python_tests_reach_wsl_with_posix_separators(c, monkeypatch):
     assert command[:5] == ['wsl.exe', '-d', 'Ubuntu-22.04', '--exec', 'bash']
 
 
+def test_client_e2e_targeted_tests_use_isolated_playwright_runner(c):
+    root = c.state / 'snapshots' / 'T-browser-fixture12345'
+    root.mkdir(parents=True)
+    task = {'id': 'T-browser', 'tests': ['mia/athena/app/client/tests/e2e/sample.spec.ts']}
+    command = c.targeted(task, 'fixture12345')
+    assert any('collaboration-targeted-playwright.sh' in str(part) for part in command)
+    assert command[-1] == 'tests/e2e/sample.spec.ts'
+
+
+def test_client_e2e_targeted_tests_reject_paths_outside_client_e2e(c):
+    root = c.state / 'snapshots' / 'T-browser-fixture12345'
+    root.mkdir(parents=True)
+    task = {'id': 'T-browser', 'tests': ['mia/athena/app/client/package.json']}
+    with pytest.raises(m.Refused, match='targeted test runner not configured'):
+        c.targeted(task, 'fixture12345')
+
+
 def test_wsl_paths_bypass_shell_reconstruction(monkeypatch):
     calls = []
     monkeypatch.setattr(m, "run", lambda argv: calls.append(argv) or "/mnt/c/fixture")
