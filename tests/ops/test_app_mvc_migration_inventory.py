@@ -66,4 +66,7 @@ def test_migration_ledger_covers_the_current_application_surface():
     ):
         assert f"| {service} | — | {count} declarations |" in ledger
     assert "page/view" in ledger
+    assert "Complete as part of the broker feature extraction" in ledger
+    assert "All 10 route modules delegate to a shared controller and server service" in ledger
+    assert "The migration remains incomplete: waves 3–6 are still open" in ledger
     assert "The migration is complete only when all 22 pages and all 388 declared HTTP handlers" in ledger
