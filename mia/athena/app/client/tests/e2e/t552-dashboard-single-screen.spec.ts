@@ -206,11 +206,11 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   expect(skeletonSizes.every((size, i) => Math.abs(size.width - loadedSizes[i].width) <= 1 && Math.abs(size.height - loadedSizes[i].height) <= 1),
     `skeleton ${JSON.stringify(skeletonSizes)} vs final tiles ${JSON.stringify(loadedSizes)}`).toBe(true);
 
-  await page.clock.fastForward(5_000);
+  await page.clock.runFor(5_100);
   await expect.poll(() => indexRequests).toBeGreaterThanOrEqual(2);
   await expect(niftyValue).toHaveAttribute('data-tick', 'up');
   await expect(bankValue).not.toHaveAttribute('data-tick');
-  await page.clock.fastForward(400);
+  await page.clock.runFor(400);
   await expect(niftyValue).not.toHaveAttribute('data-tick');
 });
 

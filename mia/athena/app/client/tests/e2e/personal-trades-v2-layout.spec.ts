@@ -92,13 +92,13 @@ test('T-584 Personal trades flashes the changed open value without changing its 
   const openValue = page.locator('[data-testid="strip-open"] [data-flash]');
   const realisedValue = page.locator('[data-testid="strip-realised"] [data-flash]');
   await expect(page.getByTestId('strip-open')).toContainText('−₹22.00', {timeout: 30_000});
-  await page.clock.fastForward(5_000);
+  await page.clock.runFor(5_100);
   await expect.poll(() => positionRequests).toBeGreaterThanOrEqual(2);
   await expect(page.getByTestId('strip-open')).toContainText('−₹17.00');
   await expect(openValue).toHaveAttribute('data-flash', 'up');
   await expect(openValue).toHaveAttribute('data-tone', 'down');
   await expect(realisedValue).not.toHaveAttribute('data-flash');
-  await page.clock.fastForward(400);
+  await page.clock.runFor(400);
   await expect(openValue).not.toHaveAttribute('data-flash');
 });
 
@@ -121,7 +121,7 @@ test('T-584 Personal trades reserves its Today strip while the first positions r
   const placeholder = await skeleton.boundingBox();
   expect(placeholder && placeholder.width > 0 && placeholder.height > 0).toBe(true);
   releasePositions();
-  const loaded = page.getByLabel('Today');
+  const loaded = page.getByLabel('Today', {exact: true});
   await expect(loaded).toBeVisible({timeout: 30_000});
   await expect(skeleton).toHaveCount(0);
   const finalBox = await loaded.boundingBox();

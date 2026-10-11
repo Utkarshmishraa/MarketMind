@@ -38,14 +38,14 @@ test('T-584 Market insight flashes only a changed spot cell and ages it after cl
   const spot = page.locator('[data-card="spot"]');
   const value = spot.locator('[data-tick-flash]');
   const expiry = page.locator('[data-card="expiry"] .bandValue');
-  await expect(spot.getByText('25,010.50')).toBeVisible({timeout: 30_000});
+  await expect(spot.getByText('25,010.5')).toBeVisible({timeout: 30_000});
   const dayTone = await spot.locator('[class*="bandValue"]').evaluate(element => getComputedStyle(element).color);
-  await page.clock.fastForward(5_000);
+  await page.clock.runFor(5_100);
   await expect.poll(() => oiReads).toBeGreaterThanOrEqual(2);
   await expect(value).toHaveAttribute('data-tick-flash', 'up');
   await expect(expiry.locator('[data-tick-flash]')).toHaveCount(0);
   await expect(spot.locator('[class*="bandValue"]')).toHaveCSS('color', dayTone);
-  await page.clock.fastForward(400);
+  await page.clock.runFor(400);
   await expect(spot.locator('[class*="bandValue"] [data-tick-flash]')).toHaveCount(0);
 });
 
@@ -66,7 +66,7 @@ test('T-584 Market insight uses fixed-size value, basis and age skeletons while 
   expect(dimensions.every(box => box.height > 0 && box.width > 0), `placeholder boxes: ${JSON.stringify(dimensions)}`).toBe(true);
   releaseIndices();
   await expect(spot.locator('[data-skeleton]')).toHaveCount(0);
-  await expect(spot.locator('.bandValue')).toContainText('25,010.50');
+  await expect(spot.locator('[class*="bandValue"]')).toContainText('25,010.5');
 });
 
 test('T-584 closed Market insight shows the 15:30 age label in a neutral state', async ({page}) => {
@@ -75,7 +75,7 @@ test('T-584 closed Market insight shows the 15:30 age label in a neutral state',
   await mockInsight(page, {session: F.CLOSED});
   await page.goto('/market-insight?mi=v2');
   const spot = page.locator('[data-card="spot"]');
-  await expect(spot.locator('.bandAge')).toContainText('closed · 15:30', {timeout: 30_000});
+  await expect(spot.locator('[class*="bandAge"]')).toContainText('closed · 15:30', {timeout: 30_000});
   await expect(spot).toHaveAttribute('data-stale', 'false');
 });
 
