@@ -1074,7 +1074,7 @@ window.location.assign(KITE_LOGIN_PATH);
   api_key:
   apiKey.trim(),
 
-  
+
        api_secret:
          apiSecret.trim(),
 
@@ -1113,14 +1113,14 @@ window.location.assign(KITE_LOGIN_PATH);
    await refresh();
 
    return true;
-  
+
 
   } catch (error) {
   const message =
   error?.message ||
   'Connection failed. Check your request token — it expires in a few minutes.';
 
-  
+
    if (
      isUsedOrExpiredTokenError(
        message
@@ -1160,7 +1160,7 @@ window.location.assign(KITE_LOGIN_PATH);
    setKiteError(message);
 
    return false;
-  
+
 
   } finally {
   if (auto) {
@@ -1211,7 +1211,7 @@ window.location.assign(KITE_LOGIN_PATH);
   requestToken.trim()
   );
 
-  
+
    setKiteSuccess(
      `Connected as ${
        result?.user_name ||
@@ -1243,14 +1243,14 @@ window.location.assign(KITE_LOGIN_PATH);
    await refresh();
 
    return true;
-  
+
 
   } catch (error) {
   const message =
   error?.message ||
   'Connection failed.';
 
-  
+
    if (
      isUsedOrExpiredTokenError(
        message
@@ -1294,7 +1294,7 @@ window.location.assign(KITE_LOGIN_PATH);
    }
 
    return false;
-  
+
 
   } finally {
   if (auto) {
@@ -3297,4 +3297,3 @@ required
 </PageFrame>
 );
 }
-
