@@ -143,7 +143,7 @@ describe('T-147 Kite status proxy', () => {
 });
 
 describe('T-083 saveKiteAppCredentials', () => {
-  it('posts the key and secret once to Athena and keeps nothing in the browser', async () => {
+  it('posts the key and secret once to the same-origin filtered handler', async () => {
     const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ saved: true, apiKeyHint: 'fixt…' }) }));
     vi.stubGlobal('fetch', fetchMock);
 
@@ -151,7 +151,7 @@ describe('T-083 saveKiteAppCredentials', () => {
 
     expect(result).toEqual({ saved: true, apiKeyHint: 'fixt…' });
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:8000/broker/kite/credentials');
+    expect(url).toBe('/api/broker/kite/credentials');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body)).toEqual({ api_key: FAKE_KEY, api_secret: 'fixture-secret' });
     expect(KITE_LOGIN_PATH).toBe('/api/broker/kite/login');

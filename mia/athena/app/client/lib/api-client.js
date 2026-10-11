@@ -706,7 +706,9 @@ export async function connectKiteAccount({ api_key, api_secret, request_token })
 export const KITE_LOGIN_PATH = '/api/broker/kite/login';
 
 export async function saveKiteAppCredentials({ api_key, api_secret }) {
-  const res = await tracedFetch('/api/broker/kite/credentials', {
+  // This endpoint intentionally has a same-origin Next handler which filters Athena's response.
+  // backendUrl() would otherwise rewrite /api/broker/* to the generic Athena proxy and bypass it.
+  const res = await _resolveFetch()('/api/broker/kite/credentials', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ api_key, api_secret }),
