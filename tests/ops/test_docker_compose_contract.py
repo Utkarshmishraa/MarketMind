@@ -109,6 +109,17 @@ def test_kite_credentials_use_writable_persistent_athena_state():
     assert "/opt/mia/athena/app/ai/data" in athena["volumes"][0]
 
 
+def test_kite_redirect_url_is_configurable_and_defaults_to_the_published_port():
+    client = load_compose()["services"]["client"]
+    runner = DOCKER_RUNNER.read_text(encoding="utf-8")
+
+    assert client["environment"]["MIA_KITE_REDIRECT_URL"] == "${MIA_KITE_REDIRECT_URL:-}"
+    assert "[string]$KiteRedirectUrl = ''" in runner
+    assert '"http://localhost:$Port/kite-callback"' in runner
+    assert "$env:MIA_KITE_REDIRECT_URL = $parsedKiteRedirectUrl.AbsoluteUri" in runner
+    assert "AbsolutePath -ne '/kite-callback'" in runner
+
+
 def test_windows_client_image_includes_shared_orchestrator_module_and_build_urls():
     build = load_compose()["services"]["client"]["build"]
     dockerfile = build["dockerfile_inline"]
