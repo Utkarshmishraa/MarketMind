@@ -106,7 +106,6 @@ test('T-584 Personal trades flashes the changed open value without changing its 
 test('T-584 Personal trades reserves its Today strip while the first positions response waits', async ({page}) => {
   const sessionNow = new Date(`${today}T10:05:00+05:30`);
   await page.setViewportSize({width: 1366, height: 768});
-  await page.clock.install({time: sessionNow});
   await mockBackends(page);
   let releasePositions!: () => void;
   const pending = new Promise<void>(resolve => { releasePositions = resolve; });
