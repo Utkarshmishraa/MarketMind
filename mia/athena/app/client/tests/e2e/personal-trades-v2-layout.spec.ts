@@ -115,16 +115,19 @@ test('T-584 Personal trades flashes the changed open value without changing its 
   const sessionNow = new Date(`${today}T10:05:00+05:30`);
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(sessionNow);
-  await mockBackends(page);
+  // Keep fixture freshness aligned with the mocked market clock; stale data intentionally has no directional tone.
+  const baselinePositions = {...POSITIONS, as_of: sessionNow.toISOString(),
+    sync: {...POSITIONS.sync, last_ok_sync_at: sessionNow.toISOString()}};
+  await mockBackends(page, baselinePositions);
   let positionRequests = 0;
-  const changedPositions = {...POSITIONS, items: POSITIONS.items.map(item => item.id === 'O1'
+  const changedPositions = {...baselinePositions, items: baselinePositions.items.map(item => item.id === 'O1'
     ? {...item, pnl: 148, unrealised: 148, gross_since_entry: 148} : item),
-  day: {...POSITIONS.day, unrealised: -17}};
+  day: {...baselinePositions.day, unrealised: -17}};
   const json = (body: unknown) => ({contentType: 'application/json', body: JSON.stringify(body)});
   let changed = false;
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => {
     positionRequests += 1;
-    return route.fulfill(json(changed ? changedPositions : POSITIONS));
+    return route.fulfill(json(changed ? changedPositions : baselinePositions));
   });
   await page.goto('/personal-trades?pt=v2');
 
