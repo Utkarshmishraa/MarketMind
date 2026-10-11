@@ -5,16 +5,13 @@ import styles from './LiveChart.module.css';
 import PageHeader from '@/components/ui/PageHeader';
 import IconButton from '@/components/ui/IconButton';
 import { istTickFormatter } from '@/lib/chartIndicators';
-import { athenaBaseUrl, orchestratorBaseUrl } from '@/lib/backend-transport';
 import { istDateTimeLong } from '@/lib/ist-format';
+import { getChartHistory, getLiveChartIdeas } from '@/lib/chart-service.js';
 import { chartInteractionOptions, wireChartInteraction } from '@/lib/chart-interaction';
 import {
   RANGES, TIMEFRAMES, allowedTimeframes, timeframeForRange, serverInterval, aggregateWeeks, mergeCandles, needsOlder,
   PAGE_DAYS, LEVEL_GROUPS, LEVEL_GROUPS_DEFAULT, INDICATORS, INDICATORS_DEFAULT, buildLevelLines, seriesPoints,
 } from '@/lib/chart-history';
-
-const ATHENA_URL = athenaBaseUrl();               // T-129: same-origin proxy in the browser
-const ORCHESTRATOR_URL = orchestratorBaseUrl();   // ideas come through the same-origin relay
 
 const SYMBOLS = [
   { id: 'NIFTY', label: 'NIFTY 50' },
@@ -180,14 +177,7 @@ export default function LiveChartV1() {
     setMeta({ symbol: payload.symbol, interval: timeframeRef.current, count: shown.length, source: payload.source, from: shown[0]?.time, to: last?.time });
   }, [drawIndicators, drawLevels]);
 
-  const get = useCallback(async (params, signal) => {
-    const res = await fetch(`${ATHENA_URL}/zerodha/candles/history?${new URLSearchParams(params)}`, { cache: 'no-store', signal });
-    const json = res.headers.get('content-type')?.includes('application/json');
-    if (!json) throw new Error(`Chart service returned HTTP ${res.status}. Please retry after checking service health.`);
-    const body = await res.json();
-    if (!res.ok) throw new Error(typeof body.detail === 'string' ? body.detail : `Chart unavailable (HTTP ${res.status})`);
-    return body;
-  }, []);
+  const get = useCallback((params, signal) => getChartHistory(params, { signal }), []);
 
   // Fetch the selected range; shows a loading state, never blocks the chart. The 60 s refresh keeps the user's view.
   const fetchData = useCallback(async () => {
@@ -253,8 +243,8 @@ export default function LiveChartV1() {
   // Idea / pick levels for this symbol (read-only, same-origin relay to the Orchestrator; ignored when unavailable).
   useEffect(() => {
     let off = false;
-    const load = () => fetch(`${ORCHESTRATOR_URL}/api/orchestrator/ideas?mode=live&limit=300`, { cache: 'no-store' })
-      .then(r => (r.ok ? r.json() : null)).then(b => { if (!off && b) setIdeas(Array.isArray(b) ? b : (b.ideas || b.items || [])); }).catch(() => {});
+    const load = () => getLiveChartIdeas()
+      .then(ideas => { if (!off && ideas) setIdeas(ideas); }).catch(() => {});
     load();
     const t = window.setInterval(load, 120_000);
     return () => { off = true; window.clearInterval(t); };
