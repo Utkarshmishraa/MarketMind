@@ -99,6 +99,16 @@ def test_state_uses_named_local_volumes_and_api_urls_use_service_dns():
     assert services["orchestrator"]["environment"]["MARKETMIND_API_TOKEN_REQUIRED"] == "1"
 
 
+def test_kite_credentials_use_writable_persistent_athena_state():
+    config = load_compose()
+    athena = config["services"]["athena"]
+
+    assert athena["read_only"] is True
+    assert athena["environment"]["ATHENA_KITE_ENV_FILE"] == \
+        "/opt/mia/athena/app/ai/data/.env.local"
+    assert "/opt/mia/athena/app/ai/data" in athena["volumes"][0]
+
+
 def test_windows_client_image_includes_shared_orchestrator_module_and_build_urls():
     build = load_compose()["services"]["client"]["build"]
     dockerfile = build["dockerfile_inline"]
