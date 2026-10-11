@@ -5,7 +5,9 @@ param(
     [ValidateRange(1, 65535)]
     [int]$Port = 3300,
     [string]$BindAddress = '127.0.0.1',
-    [string]$KiteRedirectUrl = ''
+    [string]$KiteRedirectUrl = '',
+    [ValidateSet('', 'live', 'dev')]
+    [string]$MachineRole = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,6 +63,7 @@ $env:MARKETMIND_DOCKER_CONTEXT = "./.docker-context/$sha"
 $env:MARKETMIND_BUILD_SHA = $sha.Substring(0, 8)
 $env:MARKETMIND_DOCKER_PORT = [string]$Port
 $env:MARKETMIND_DOCKER_BIND = $parsedBindAddress.ToString()
+$env:MARKETMIND_ROLE = $MachineRole
 $selectedKiteRedirectUrl = $KiteRedirectUrl.Trim()
 if (-not $selectedKiteRedirectUrl) {
     $selectedKiteRedirectUrl = "http://localhost:$Port/kite-callback"
