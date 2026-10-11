@@ -4,7 +4,8 @@ param(
     [string]$Action = 'up',
     [ValidateRange(1, 65535)]
     [int]$Port = 3300,
-    [string]$BindAddress = '127.0.0.1'
+    [string]$BindAddress = '127.0.0.1',
+    [string]$KiteRedirectUrl = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -60,6 +61,19 @@ $env:MARKETMIND_DOCKER_CONTEXT = "./.docker-context/$sha"
 $env:MARKETMIND_BUILD_SHA = $sha.Substring(0, 8)
 $env:MARKETMIND_DOCKER_PORT = [string]$Port
 $env:MARKETMIND_DOCKER_BIND = $parsedBindAddress.ToString()
+$selectedKiteRedirectUrl = $KiteRedirectUrl.Trim()
+if (-not $selectedKiteRedirectUrl) {
+    $selectedKiteRedirectUrl = "http://localhost:$Port/kite-callback"
+}
+$parsedKiteRedirectUrl = [System.Uri]::new('http://localhost/')
+if (-not [System.Uri]::TryCreate($selectedKiteRedirectUrl, [System.UriKind]::Absolute, [ref]$parsedKiteRedirectUrl) -or
+    $parsedKiteRedirectUrl.Scheme -notin @('http', 'https') -or
+    $parsedKiteRedirectUrl.AbsolutePath -ne '/kite-callback' -or
+    $parsedKiteRedirectUrl.Query -or $parsedKiteRedirectUrl.Fragment -or
+    $parsedKiteRedirectUrl.UserInfo) {
+    throw 'KiteRedirectUrl must be an absolute http(s) URL ending exactly in /kite-callback, with no query or fragment.'
+}
+$env:MIA_KITE_REDIRECT_URL = $parsedKiteRedirectUrl.AbsoluteUri
 $secretDir = Join-Path $PSScriptRoot '.docker-secrets'
 $passcodeFile = Join-Path $secretDir 'web-access.json'
 $sessionSecretFile = Join-Path $secretDir 'session-secret'
