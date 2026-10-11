@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GET as kiteLogin } from '../app/api/broker/kite/login/route.js';
 import { GET as kiteStatus } from '../app/api/broker/kite/status/route.js';
+import { POST as saveCredentialsRoute } from '../app/api/broker/kite/credentials/route.js';
 import { KITE_LOGIN_PATH, saveKiteAppCredentials } from '../lib/api-client.js';
 
 const ROOT = join(__dirname, '..');
@@ -159,5 +160,33 @@ describe('T-083 saveKiteAppCredentials', () => {
   it('surfaces Athena validation errors', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({ detail: 'bad value' }) })));
     await expect(saveKiteAppCredentials({ api_key: 'x', api_secret: '' })).rejects.toThrow('bad value');
+  });
+});
+
+describe('T-083 server-side credentials route', () => {
+  it('saves on Athena and returns only the non-sensitive confirmation fields', async () => {
+    const fetchMock = vi.fn(async (_url, init) => {
+      expect(init.method).toBe('POST');
+      expect(JSON.parse(init.body)).toEqual({ api_key: FAKE_KEY, api_secret: 'fixture-secret' });
+      return new Response(JSON.stringify({
+        saved: true, hasApiKey: true, hasApiSecret: true, apiKeyHint: 'fixt…', api_key: FAKE_KEY,
+        api_secret: 'fixture-secret',
+      }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const request = new Request('http://localhost:3000/api/broker/kite/credentials', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ api_key: FAKE_KEY, api_secret: 'fixture-secret' }),
+    });
+    const res = await saveCredentialsRoute(request);
+    const text = await res.text();
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(text).not.toContain(FAKE_KEY);
+    expect(text).not.toContain('fixture-secret');
+    expect(JSON.parse(text)).toEqual({ saved: true, hasApiKey: true, apiKeyHint: 'fixt…' });
+    expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:8000/broker/kite/credentials');
   });
 });
