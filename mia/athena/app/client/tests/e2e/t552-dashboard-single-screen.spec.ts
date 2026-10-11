@@ -174,13 +174,13 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
 
   let releaseIndices!: () => void;
   const firstIndexResponse = new Promise<void>(resolve => { releaseIndices = resolve; });
-  let indexRequests = 0;
+  let indexRequests = 0, changed = false;
   const nextIndices = {...INDICES, indices: INDICES.indices.map(row => row.symbol === 'NIFTY' ? {...row, last: row.last + 1} : row)};
   const json = (body: unknown) => ({contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/mia-backend/orchestrator/api/market/indices*', async route => {
     indexRequests += 1;
     if (indexRequests === 1) await firstIndexResponse;
-    await route.fulfill(json(indexRequests === 1 ? INDICES : nextIndices));
+    await route.fulfill(json(changed ? nextIndices : INDICES));
   });
 
   await page.goto('/dashboard?dash=v2');
@@ -206,7 +206,10 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   expect(skeletonSizes.every((size, i) => Math.abs(size.width - loadedSizes[i].width) <= 1 && Math.abs(size.height - loadedSizes[i].height) <= 1),
     `skeleton ${JSON.stringify(skeletonSizes)} vs final tiles ${JSON.stringify(loadedSizes)}`).toBe(true);
 
-  await expect.poll(() => indexRequests, {timeout: 10_000}).toBeGreaterThanOrEqual(2);
+  changed = true;
+  await page.getByRole('button', {name: "Refresh this page's data (read-only)"}).click();
+  await expect.poll(() => indexRequests, {timeout: 5_000}).toBeGreaterThanOrEqual(2);
+  await expect(niftyValue).toContainText('25,011');
   await expect(niftyValue).toHaveAttribute('data-tick', 'up');
   await expect(bankValue).not.toHaveAttribute('data-tick');
   await expect(niftyValue).not.toHaveAttribute('data-tick', 'up', {timeout: 1_000});

@@ -83,16 +83,19 @@ test('T-584 Personal trades flashes the changed open value without changing its 
     ? {...item, pnl: 148, unrealised: 148, gross_since_entry: 148} : item),
   day: {...POSITIONS.day, unrealised: -17}};
   const json = (body: unknown) => ({contentType: 'application/json', body: JSON.stringify(body)});
+  let changed = false;
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => {
     positionRequests += 1;
-    return route.fulfill(json(positionRequests === 1 ? POSITIONS : changedPositions));
+    return route.fulfill(json(changed ? changedPositions : POSITIONS));
   });
   await page.goto('/personal-trades?pt=v2');
 
   const openValue = page.locator('[data-testid="strip-open"] [data-flash]');
   const realisedValue = page.locator('[data-testid="strip-realised"] [data-flash]');
   await expect(page.getByTestId('strip-open')).toContainText('−₹22.00', {timeout: 30_000});
-  await expect.poll(() => positionRequests, {timeout: 10_000}).toBeGreaterThanOrEqual(2);
+  changed = true;
+  await page.getByRole('button', {name: "Refresh this page's data (read-only)"}).click();
+  await expect.poll(() => positionRequests, {timeout: 5_000}).toBeGreaterThanOrEqual(2);
   await expect(page.getByTestId('strip-open')).toContainText('−₹17.00');
   await expect(openValue).toHaveAttribute('data-flash', 'up');
   await expect(openValue).toHaveAttribute('data-tone', 'down');
