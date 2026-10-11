@@ -111,6 +111,34 @@ def test_health_reports_expired_kite_and_probes_the_kite_insight(app_factory):
     assert "configured" not in (health["zerodha"], health["insight"])
 
 
+def test_health_probes_compose_service_urls(monkeypatch, app_factory, tmp_path):
+    monkeypatch.setenv("MARKETMIND_DOCKER_NETWORK", "1")
+    monkeypatch.setenv("ATHENA_INTERNAL_URL", "http://athena:8000")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "athena" and request.url.path == "/health":
+            return httpx.Response(200, json={"status": "ok"})
+        if request.url.host == "tracker" and request.url.path == "/api/tracker/status":
+            return httpx.Response(200, json={"status": "ok"})
+        if request.url.host == "insight-data" and request.url.path == "/health":
+            return httpx.Response(200, json={"kite_token_state": "VALID"})
+        return httpx.Response(404, json={"detail": "not simulated"})
+
+    settings = replace(make_settings(tmp_path / "docker-health.sqlite3"),
+                       trade_tracker_url="http://tracker:8002",
+                       insight_option_base_url="http://insight-data:8004",
+                       insight_base_url=None)
+    repo = Repository(settings.database_path)
+    manager = ProviderManager(settings, repo, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    app = create_app(settings, repo, manager)
+    with TestClient(app) as client:
+        health = client.get("/health").json()
+
+    assert health["athena"] == "healthy"
+    assert health["tracker"] == "healthy"
+    assert health["insight"] == "healthy"
+
+
 def test_health_uses_the_insight_witness_when_the_orchestrator_has_not_called_kite(app_factory):
     app, _ = app_factory(_upstreams(kite_state="VALID", reference_token_valid=True))
     with TestClient(app) as client:

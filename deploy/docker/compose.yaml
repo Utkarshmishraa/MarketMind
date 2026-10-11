@@ -143,6 +143,8 @@ services:
       ORCHESTRATOR_DB_PATH: /var/lib/mia/orchestrator/orchestrator.sqlite3
       AI_BASE_URL: http://athena:8000
       ATHENA_INTERNAL_URL: http://athena:8000
+      TRADE_TRACKER_URL: http://tracker:8002
+      INSIGHT_OPTION_BASE_URL: http://insight-data:8004
       TRACKER_URL: http://tracker:8002
       INSIGHT_API_BASE_URL: http://insight-data:8004
     volumes:
