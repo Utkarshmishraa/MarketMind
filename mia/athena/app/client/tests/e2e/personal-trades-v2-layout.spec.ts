@@ -94,7 +94,7 @@ test('T-584 Personal trades flashes the changed open value without changing its 
   const realisedValue = page.locator('[data-testid="strip-realised"] [data-flash]');
   await expect(page.getByTestId('strip-open')).toContainText('−₹22.00', {timeout: 30_000});
   changed = true;
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('mia-refresh', {detail: {source: 'test'}})));
   await expect.poll(() => positionRequests, {timeout: 5_000}).toBeGreaterThanOrEqual(2);
   await expect(page.getByTestId('strip-open')).toContainText('−₹17.00');
   await expect(openValue).toHaveAttribute('data-flash', 'up');
