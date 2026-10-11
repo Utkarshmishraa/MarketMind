@@ -150,11 +150,13 @@ test('T-533 dashboard index labels and ranges remain readable at desktop widths'
     const ranges = await page.locator('main[data-phase] [class*="idxRange"]').evaluateAll(elements =>
       elements.map(element => {
         const node = element as HTMLElement;
-        return {text: node.textContent?.replace(/\s+/g, ' ').trim(), clientWidth: node.clientWidth,
-          scrollWidth: node.scrollWidth, clipped: node.scrollWidth > node.clientWidth + 1};
+        const bounds = [...node.children].map(child => child.textContent?.trim() || '');
+        return {bounds, clientWidth: node.clientWidth, scrollWidth: node.scrollWidth,
+          clipped: node.scrollWidth > node.clientWidth + 1};
       }));
     expect(ranges, `index day ranges at ${width}px`).toHaveLength(4);
-    expect(ranges.every(({text}) => /^L .+ H .+$/.test(text || '')), `both day-range bounds at ${width}px: ${JSON.stringify(ranges)}`).toBe(true);
+    expect(ranges.every(({bounds}) => bounds.length === 2 && /^L\s+.+$/.test(bounds[0]) && /^H\s+.+$/.test(bounds[1])),
+      `both day-range bounds at ${width}px: ${JSON.stringify(ranges)}`).toBe(true);
     expect(ranges.every(({clipped}) => !clipped), `day-range bounds fit at ${width}px: ${JSON.stringify(ranges)}`).toBe(true);
 
     const symbols = await page.locator('main[data-phase] [class*="tileSym"]').evaluateAll(elements =>
