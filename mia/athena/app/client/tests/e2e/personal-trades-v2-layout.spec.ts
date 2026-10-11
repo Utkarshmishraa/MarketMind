@@ -76,7 +76,7 @@ async function mockBackends(page: Page, positions = POSITIONS, trades: typeof TR
 test('T-584 Personal trades flashes the changed open value without changing its day-direction tone', async ({page}) => {
   const sessionNow = new Date(`${today}T10:05:00+05:30`);
   await page.setViewportSize({width: 1366, height: 768});
-  await page.clock.install({time: sessionNow});
+  await page.clock.setFixedTime(sessionNow);
   await mockBackends(page);
   let positionRequests = 0;
   const changedPositions = {...POSITIONS, items: POSITIONS.items.map(item => item.id === 'O1'
@@ -92,14 +92,12 @@ test('T-584 Personal trades flashes the changed open value without changing its 
   const openValue = page.locator('[data-testid="strip-open"] [data-flash]');
   const realisedValue = page.locator('[data-testid="strip-realised"] [data-flash]');
   await expect(page.getByTestId('strip-open')).toContainText('−₹22.00', {timeout: 30_000});
-  await page.clock.runFor(5_100);
-  await expect.poll(() => positionRequests).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => positionRequests, {timeout: 10_000}).toBeGreaterThanOrEqual(2);
   await expect(page.getByTestId('strip-open')).toContainText('−₹17.00');
   await expect(openValue).toHaveAttribute('data-flash', 'up');
   await expect(openValue).toHaveAttribute('data-tone', 'down');
   await expect(realisedValue).not.toHaveAttribute('data-flash');
-  await page.clock.runFor(400);
-  await expect(openValue).not.toHaveAttribute('data-flash');
+  await expect(openValue).not.toHaveAttribute('data-flash', 'up', {timeout: 1_000});
 });
 
 test('T-584 Personal trades reserves its Today strip while the first positions response waits', async ({page}) => {

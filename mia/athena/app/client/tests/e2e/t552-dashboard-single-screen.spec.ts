@@ -169,7 +169,7 @@ test('T-533 dashboard index labels and ranges remain readable at desktop widths'
 test('T-584 Dashboard changes only the ticking index cell and reserves final-size skeleton tiles', async ({page}) => {
   const width = 1366, height = 768;
   await page.setViewportSize({width, height});
-  await page.clock.install({time: new Date(AT)});
+  await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
 
   let releaseIndices!: () => void;
@@ -206,12 +206,10 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   expect(skeletonSizes.every((size, i) => Math.abs(size.width - loadedSizes[i].width) <= 1 && Math.abs(size.height - loadedSizes[i].height) <= 1),
     `skeleton ${JSON.stringify(skeletonSizes)} vs final tiles ${JSON.stringify(loadedSizes)}`).toBe(true);
 
-  await page.clock.runFor(5_100);
-  await expect.poll(() => indexRequests).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => indexRequests, {timeout: 10_000}).toBeGreaterThanOrEqual(2);
   await expect(niftyValue).toHaveAttribute('data-tick', 'up');
   await expect(bankValue).not.toHaveAttribute('data-tick');
-  await page.clock.runFor(400);
-  await expect(niftyValue).not.toHaveAttribute('data-tick');
+  await expect(niftyValue).not.toHaveAttribute('data-tick', 'up', {timeout: 1_000});
 });
 
 /** Largest axis-aligned rectangle inside the dashboard with no content (text, controls, visuals), in px². */

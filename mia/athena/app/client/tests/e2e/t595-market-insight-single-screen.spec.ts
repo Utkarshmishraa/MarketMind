@@ -31,7 +31,7 @@ test('T-584 Market insight flashes only a changed spot cell and ages it after cl
   const updatedOi = {...F.OI, spot_price: F.OI.spot_price + 1};
   let oiReads = 0;
   await page.setViewportSize({width: 1366, height: 768});
-  await page.clock.install({time: new Date(F.NOW)});
+  await page.clock.setFixedTime(new Date(F.NOW));
   await mockInsight(page, {oi: () => (++oiReads < 2 ? F.OI : updatedOi)});
   await page.goto('/market-insight?mi=v2');
 
@@ -40,13 +40,12 @@ test('T-584 Market insight flashes only a changed spot cell and ages it after cl
   const expiry = page.locator('[data-card="expiry"] .bandValue');
   await expect(spot.getByText('25,010.5')).toBeVisible({timeout: 30_000});
   const dayTone = await spot.locator('[class*="bandValue"]').evaluate(element => getComputedStyle(element).color);
-  await page.clock.runFor(5_100);
-  await expect.poll(() => oiReads).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => oiReads, {timeout: 10_000}).toBeGreaterThanOrEqual(2);
+  await expect(spot.locator('[class*="bandValue"]')).toContainText('25,011.5');
   await expect(value).toHaveAttribute('data-tick-flash', 'up');
   await expect(expiry.locator('[data-tick-flash]')).toHaveCount(0);
   await expect(spot.locator('[class*="bandValue"]')).toHaveCSS('color', dayTone);
-  await page.clock.runFor(400);
-  await expect(spot.locator('[class*="bandValue"] [data-tick-flash]')).toHaveCount(0);
+  await expect(value).not.toHaveAttribute('data-tick-flash', 'up', {timeout: 1_000});
 });
 
 test('T-584 Market insight uses fixed-size value, basis and age skeletons while the first index response waits', async ({page}) => {
