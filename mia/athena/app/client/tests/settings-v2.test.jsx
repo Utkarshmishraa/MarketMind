@@ -118,7 +118,7 @@ describe('T-397 must-fix 2: the request token never stays in the URL or the page
     expect(callback).not.toMatch(/clipboard|setToken|\{token\}|Paste it into Settings/);
     expect(callback).toMatch(/consumeRequestToken\(window\)/);
     expect(read('app/kite-callback/layout.jsx')).toMatch(/referrer: 'no-referrer'/);
-    const legacy = read('app/settings/page.jsx');
+    const legacy = read('components/settings/LegacySettingsPage.jsx');
     expect(legacy).not.toMatch(/kite-request-token|Paste request_token|paste and click promptly/);
     expect(legacy).toMatch(/consumeRequestToken\(window\)\.token/);
     expect(legacy).not.toMatch(/http:\/\/localhost:3000\/kite-callback/);   // redirect URL comes from configuration
@@ -304,7 +304,7 @@ describe('T-397: the phone gets no credential UI', () => {
     expect(dev).toContain('Never log in here');
   });
   it('the current page hides its credential, account and import sections over the LAN (source guard)', () => {
-    const legacy = read('app/settings/page.jsx');
+    const legacy = read('components/settings/LegacySettingsPage.jsx');
     expect(legacy.match(/\{!lanReadOnly && \(<section/g)).toHaveLength(3);
     expect(legacy).toContain('Connection (this PC only)');
   });
