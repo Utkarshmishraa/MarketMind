@@ -28,9 +28,9 @@ This validates the merged PR head, not the new post-merge T-669/T-371 work.
 - **T-452:** rerun its layout-shift and 390 px desk-width acceptance against the
   current fixture build; T-663 fixed the named Next.js layout shifts, but does
   not prove the desk viewport portion.
-- **T-533:** add a mocked browser assertion for the Dashboard tile readability;
-  the existing Vitest checks cover CSS structure, and T-552 changed the old
-  Indices table into tiles.
+- **T-533:** the added mocked browser regression exposed clipped low/high
+  index-range labels at 1366 px; a scoped layout correction and exact-SHA client
+  validation are in progress.
 - **T-584:** add the required mocked Playwright behavior check for tick flash,
   close-age labels and final-size loading skeletons; current evidence is unit
   coverage.
