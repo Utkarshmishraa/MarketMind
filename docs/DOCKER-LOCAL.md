@@ -19,6 +19,8 @@ The callback registered in the Kite developer app must exactly match the callbac
 .\deploy\docker\Run-Docker.ps1 up -Port 3000
 ```
 
+The machine role is explicit too. Use `-MachineRole live` only when this Windows machine is the one that should own the Kite session; Kite permits one active session per API key, so logging in elsewhere can end the intended machine's session. Use `-MachineRole dev` for a development PC, where Kite login is disabled. With no role selected, Settings reports “Machine role not set” rather than guessing.
+
 An explicit callback can be supplied with `-KiteRedirectUrl`, but its host port must still reach this Docker client:
 
 ```powershell

@@ -114,7 +114,10 @@ def test_kite_redirect_url_is_configurable_and_defaults_to_the_published_port():
     runner = DOCKER_RUNNER.read_text(encoding="utf-8")
 
     assert client["environment"]["MIA_KITE_REDIRECT_URL"] == "${MIA_KITE_REDIRECT_URL:-}"
+    assert client["environment"]["MARKETMIND_ROLE"] == "${MARKETMIND_ROLE:-}"
     assert "[string]$KiteRedirectUrl = ''" in runner
+    assert "[ValidateSet('', 'live', 'dev')]" in runner
+    assert "$env:MARKETMIND_ROLE = $MachineRole" in runner
     assert '"http://localhost:$Port/kite-callback"' in runner
     assert "$env:MIA_KITE_REDIRECT_URL = $parsedKiteRedirectUrl.AbsoluteUri" in runner
     assert "AbsolutePath -ne '/kite-callback'" in runner
