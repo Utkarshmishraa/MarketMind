@@ -517,7 +517,7 @@ class Coordinator:
         paths = task["tests"]
         if all(p.endswith(".py") for p in paths):
             cwd = root / "mia" if all(p.startswith("mia/") for p in paths) else root
-            test_args = [str(Path(p).relative_to("mia")) if cwd != root else p for p in paths]
+            test_args = [Path(p).relative_to("mia").as_posix() if cwd != root else p for p in paths]
             if os.name == "nt":
                 wcwd = wsl_path(cwd)
                 return ["wsl.exe", "-d", "Ubuntu-22.04", "--exec", "bash", "-c",
