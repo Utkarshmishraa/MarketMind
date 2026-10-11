@@ -60,7 +60,7 @@
 .bandToggle:hover { color: var(--tx); background: var(--s3); }
 .bandLine { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 13px; color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bandLine b { color: var(--tx); font-weight: 600; }
-.loadingStrip { min-height: 76px; }
+.loadingStrip { min-height: 87px; }
 .skeletonToggle { visibility: hidden; }
 .skeletonLabel, .skeletonValue, .skeletonBasis, .laneSkeleton i { display: block; border-radius: 4px; background: linear-gradient(90deg, var(--s2) 25%, var(--s3) 50%, var(--s2) 75%); background-size: 200% 100%; animation: pt-shimmer 1.3s ease-in-out infinite; }
 .skeletonLabel { width: 68%; height: 1.5em; }

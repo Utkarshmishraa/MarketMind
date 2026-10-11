@@ -5,8 +5,12 @@ import * as F from '../market-insight-fixtures.js';
 // T-595: mocked market payloads only; every unmocked backend request fails closed.
 test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
-async function mockInsight(page: Page) {
+async function mockInsight(page: Page, overrides: {
+  session?: unknown; indices?: unknown | (() => unknown | Promise<unknown>); oi?: unknown | (() => unknown | Promise<unknown>);
+} = {}) {
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
+  const fixture = async (value: unknown | (() => unknown | Promise<unknown>), fallback: unknown) =>
+    typeof value === 'function' ? await value() : value ?? fallback;
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     const base = new URL(BASE_URL);
@@ -15,13 +19,66 @@ async function mockInsight(page: Page) {
     return route.fulfill(json({detail: 'T-595 fixture: endpoint not mocked'}, 503));
   });
   await page.route('**/api/market-insight/context*', route => route.fulfill(json(F.CONTEXT_CONFIG)));
-  await page.route('**/api/market-insight/market/session*', route => route.fulfill(json(F.OPEN)));
-  await page.route('**/api/market-insight/market/indices*', route => route.fulfill(json(F.INDICES)));
+  await page.route('**/api/market-insight/market/session*', async route => route.fulfill(json(await fixture(overrides.session, F.OPEN))));
+  await page.route('**/api/market-insight/market/indices*', async route => route.fulfill(json(await fixture(overrides.indices, F.INDICES))));
   await page.route('**/api/market-insight/fyers/status*', route => route.fulfill(json(F.PROVIDER)));
-  await page.route('**/api/market-insight/oi/analytics/NIFTY*', route => route.fulfill(json(F.OI)));
+  await page.route('**/api/market-insight/oi/analytics/NIFTY*', async route => route.fulfill(json(await fixture(overrides.oi, F.OI))));
   await page.route('**/api/market-insight/signals/atm-signals*', route => route.fulfill(json(F.ATM)));
   await page.route('**/api/market-insight/signals/smart-money/NIFTY*', route => route.fulfill(json(F.SMART_MONEY)));
 }
+
+test('T-584 Market insight flashes only a changed spot cell and ages it after close', async ({page}) => {
+  const updatedOi = {...F.OI, spot_price: F.OI.spot_price + 1};
+  let oiReads = 0, changed = false;
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockInsight(page, {oi: () => { oiReads += 1; return changed ? updatedOi : F.OI; }});
+  await page.goto('/market-insight?mi=v2');
+
+  const spot = page.locator('[data-card="spot"]');
+  const value = spot.locator('[class*="bandValue"] > span');
+  const expiry = page.locator('[data-card="expiry"] [class*="bandValue"] > span');
+  await expect(spot.getByText('25,010.5')).toBeVisible({timeout: 30_000});
+  const dayTone = await spot.locator('[class*="bandValue"]').evaluate(element => getComputedStyle(element).color);
+  changed = true;
+  await page.getByRole('button', {name: 'Refresh', exact: true}).click();
+  await expect.poll(() => oiReads, {timeout: 5_000}).toBeGreaterThanOrEqual(2);
+  await expect(spot.locator('[class*="bandValue"]')).toContainText('25,011.5');
+  await expect(value).toHaveAttribute('data-tick-flash', 'up');
+  await expect(expiry.locator('[data-tick-flash]')).toHaveCount(0);
+  await expect(spot.locator('[class*="bandValue"]')).toHaveCSS('color', dayTone);
+  await expect(value).not.toHaveAttribute('data-tick-flash', 'up', {timeout: 1_000});
+});
+
+test('T-584 Market insight uses fixed-size value, basis and age skeletons while the first index response waits', async ({page}) => {
+  let releaseIndices!: () => void;
+  const pending = new Promise<void>(resolve => { releaseIndices = resolve; });
+  await page.setViewportSize({width: 1366, height: 768});
+  await mockInsight(page, {indices: async () => { await pending; return F.INDICES; }});
+  await page.goto('/market-insight?mi=v2');
+
+  const spot = page.locator('[data-card="spot"]');
+  const skeletons = spot.locator('[data-skeleton]');
+  await expect(skeletons).toHaveCount(3);
+  const dimensions = await skeletons.evaluateAll(items => items.map(item => {
+    const box = item.getBoundingClientRect();
+    return {height: box.height, width: box.width};
+  }));
+  expect(dimensions.every(box => box.height > 0 && box.width > 0), `placeholder boxes: ${JSON.stringify(dimensions)}`).toBe(true);
+  releaseIndices();
+  await expect(spot.locator('[data-skeleton]')).toHaveCount(0);
+  await expect(spot.locator('[class*="bandValue"]')).toContainText('25,010.5');
+});
+
+test('T-584 closed Market insight shows the 15:30 age label in a neutral state', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date('2026-10-07T18:05:00+05:30'));
+  await mockInsight(page, {session: F.CLOSED});
+  await page.goto('/market-insight?mi=v2');
+  const spot = page.locator('[data-card="spot"]');
+  await expect(spot.locator('[class*="bandAge"]')).toContainText('closed · 15:30', {timeout: 30_000});
+  await expect(spot).toHaveAttribute('data-stale', 'false');
+});
 
 async function emptyAreaRatio(page: Page) {
   return page.evaluate(() => {

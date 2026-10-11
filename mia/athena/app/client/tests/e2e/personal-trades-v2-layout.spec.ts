@@ -73,6 +73,103 @@ async function mockBackends(page: Page, positions = POSITIONS, trades: typeof TR
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, one_r: 6000, daily_limit_r: 3, daily_budget: 18000, realised_net: 2930.5, open_risk: 1357.2, used: null, used_pct: null, legs: []})));
 }
 
+async function largestEmptyAreaRatio(page: Page) {
+  return page.evaluate(() => {
+    const root = document.querySelector('[data-testid="pt-v2"]') as HTMLElement;
+    const r = root.getBoundingClientRect(), step = 8;
+    const cols = Math.ceil(r.width / step), rows = Math.ceil(r.height / step);
+    const occupied = Array.from({length: rows}, () => new Uint8Array(cols));
+    const mark = (box: DOMRect) => {
+      if (box.width < 1 || box.height < 1) return;
+      const x0 = Math.max(0, Math.floor((box.left - r.left) / step)), x1 = Math.min(cols - 1, Math.floor((box.right - r.left) / step));
+      const y0 = Math.max(0, Math.floor((box.top - r.top) / step)), y1 = Math.min(rows - 1, Math.floor((box.bottom - r.top) / step));
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) occupied[y][x] = 1;
+    };
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent?.trim()) continue;
+      const range = document.createRange(); range.selectNodeContents(node);
+      for (const box of range.getClientRects()) mark(box);
+    }
+    // Count the actual trade surfaces and compact KPI/ladder cards as occupied, just as the Portfolio audit counts its tiles.
+    root.querySelectorAll('button, select, input, svg, [role="img"], [data-viz], #pt-band, [data-testid="trade-row"], [data-testid="trade-file"], [data-testid="price-ladder"], [aria-label="Key figures"]').forEach(el => mark(el.getBoundingClientRect()));
+    const heights = new Array(cols).fill(0);
+    let best = 0;
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) heights[x] = occupied[y][x] ? 0 : heights[x] + 1;
+      const stack: number[] = [];
+      for (let x = 0; x <= cols; x++) {
+        const cur = x === cols ? 0 : heights[x];
+        while (stack.length && heights[stack[stack.length - 1]] >= cur) {
+          const top = stack.pop() as number, left = stack.length ? stack[stack.length - 1] + 1 : 0;
+          best = Math.max(best, heights[top] * (x - left));
+        }
+        stack.push(x);
+      }
+    }
+    return best * step * step / (innerWidth * innerHeight);
+  });
+}
+
+test('T-584 Personal trades flashes the changed open value without changing its day-direction tone', async ({page}) => {
+  const sessionNow = new Date(`${today}T10:05:00+05:30`);
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(sessionNow);
+  await mockBackends(page);
+  let positionRequests = 0;
+  const changedPositions = {...POSITIONS, items: POSITIONS.items.map(item => item.id === 'O1'
+    ? {...item, pnl: 148, unrealised: 148, gross_since_entry: 148} : item),
+  day: {...POSITIONS.day, unrealised: -17}};
+  const json = (body: unknown) => ({contentType: 'application/json', body: JSON.stringify(body)});
+  let changed = false;
+  await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => {
+    positionRequests += 1;
+    return route.fulfill(json(changed ? changedPositions : POSITIONS));
+  });
+  await page.goto('/personal-trades?pt=v2');
+
+  const openValue = page.locator('[data-testid="strip-open"] [class*="tickValue"]');
+  const realisedValue = page.locator('[data-testid="strip-realised"] [class*="tickValue"]');
+  await expect(page.getByTestId('strip-open')).toContainText('−₹22.00', {timeout: 30_000});
+  changed = true;
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('mia-refresh', {detail: {source: 'test'}})));
+  await expect.poll(() => positionRequests, {timeout: 5_000}).toBeGreaterThanOrEqual(2);
+  await expect(page.getByTestId('strip-open')).toContainText('−₹17.00');
+  await expect(openValue).toHaveAttribute('data-flash', 'up');
+  await expect(openValue).toHaveAttribute('data-tone', 'down');
+  await expect(realisedValue).not.toHaveAttribute('data-flash');
+  await expect(openValue).not.toHaveAttribute('data-flash', 'up', {timeout: 1_000});
+});
+
+test('T-584 Personal trades reserves its Today strip while the first positions response waits', async ({page}) => {
+  const sessionNow = new Date(`${today}T10:05:00+05:30`);
+  await page.setViewportSize({width: 1366, height: 768});
+  await mockBackends(page);
+  let releasePositions!: () => void;
+  const pending = new Promise<void>(resolve => { releasePositions = resolve; });
+  const json = (body: unknown) => ({contentType: 'application/json', body: JSON.stringify(body)});
+  await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', async route => {
+    await pending;
+    await route.fulfill(json(POSITIONS));
+  });
+  await page.goto('/personal-trades?pt=v2');
+
+  const skeleton = page.getByTestId('personal-kpi-skeleton');
+  await expect(skeleton).toBeVisible({timeout: 30_000});
+  const placeholder = await skeleton.boundingBox();
+  expect(placeholder && placeholder.width > 0 && placeholder.height > 0).toBe(true);
+  releasePositions();
+  const loaded = page.getByLabel('Today', {exact: true});
+  await expect(loaded).toBeVisible({timeout: 30_000});
+  await expect(skeleton).toHaveCount(0);
+  const finalBox = await loaded.boundingBox();
+  expect(finalBox && finalBox.width > 0 && finalBox.height > 0,
+    `loading strip ${JSON.stringify(placeholder)}; final strip ${JSON.stringify(finalBox)}`).toBe(true);
+  expect(placeholder && finalBox && Math.abs(placeholder.width - finalBox.width) <= 1 && Math.abs(placeholder.height - finalBox.height) <= 1,
+    `loading strip ${JSON.stringify(placeholder)} must reserve the final Today strip ${JSON.stringify(finalBox)}`).toBe(true);
+  await expect(loaded.locator('[class*="kpiRow"] > [class*="k"]')).toHaveCount(7);
+});
+
 test('T-636 Personal trades post-close freshness is muted and names the 15:30 close', async ({page}) => {
   const closedAt = new Date('2026-10-08T15:45:00+05:30');
   const closedPositions = {...POSITIONS, as_of: new Date('2026-10-08T15:39:56+05:30').toISOString(),
@@ -243,6 +340,10 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
     expect(layout.rootOverflow, 'the page root does not grow past its assigned viewport').toBe(false);
     expect(layout.clipped, 'no clipped figures').toEqual([]);
     expect(layout.nested, 'no scroller inside another scroller').toEqual([]);
+    if (width === 1366 || width === 1673) {
+      const emptyArea = await largestEmptyAreaRatio(page);
+      expect(emptyArea, `no empty rectangle exceeds 10% of the viewport at ${width}x${height}`).toBeLessThanOrEqual(0.10);
+    }
     const shot = await page.screenshot();
     await info.attach(`pt-v2-fixture-${width}`, {body: shot, contentType: 'image/png'});
     if (process.env.PT_V2_SHOTS) {

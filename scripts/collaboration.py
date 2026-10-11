@@ -513,11 +513,12 @@ class Coordinator:
                 z.extractall(root)
             archive.unlink()
         # Infrastructure regression tests require only stdlib + pytest. Python
-        # service tests keep their package CWD. UI tasks use Vitest through WSL.
+        # service tests keep their package CWD. UI unit tests use Vitest; a
+        # browser-only task gets a production build of this exact archive.
         paths = task["tests"]
         if all(p.endswith(".py") for p in paths):
             cwd = root / "mia" if all(p.startswith("mia/") for p in paths) else root
-            test_args = [str(Path(p).relative_to("mia")) if cwd != root else p for p in paths]
+            test_args = [Path(p).relative_to("mia").as_posix() if cwd != root else p for p in paths]
             if os.name == "nt":
                 wcwd = wsl_path(cwd)
                 return ["wsl.exe", "-d", "Ubuntu-22.04", "--exec", "bash", "-c",
@@ -533,6 +534,14 @@ class Coordinator:
                    *[p[len(client):] for p in paths]]
             if os.name == "nt":
                 cmd[1] = wsl_path(cmd[1])
+            return (["wsl.exe", "-d", "Ubuntu-22.04", "--exec"] if os.name == "nt" else []) + cmd
+        e2e_prefix = client + "tests/e2e/"
+        if all(p.startswith(e2e_prefix) and p.endswith((".spec.js", ".spec.jsx", ".spec.ts", ".spec.tsx")) for p in paths):
+            wcwd = str(root / client)
+            script = str(Path(__file__).with_name("collaboration-targeted-playwright.sh"))
+            if os.name == "nt":
+                wcwd, script = wsl_path(wcwd), wsl_path(script)
+            cmd = ["bash", script, wcwd, *[p[len(client):] for p in paths]]
             return (["wsl.exe", "-d", "Ubuntu-22.04", "--exec"] if os.name == "nt" else []) + cmd
         raise Refused("targeted test runner not configured for these paths; do not silently skip it")
 

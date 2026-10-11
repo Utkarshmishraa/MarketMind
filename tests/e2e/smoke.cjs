@@ -4,6 +4,7 @@
 // Exit 0 = all assertions pass; non-zero = failures listed. Missing Chromium is a FAILURE (no silent skip).
 const PW = process.env.PLAYWRIGHT_MODULE || '/opt/marketmind/mia/athena/app/client/node_modules/@playwright/test';
 const ORCH = (process.env.ORCH_URL || 'http://127.0.0.1:18001').replace(/\/$/, '');
+const {isExpectedOptional503Failure} = require('./smoke-policy.cjs');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const failures = [], notes = [];
 const check = (ok, message) => { if (ok) console.log(`[PASS] ${message}`); else { console.log(`[FAIL] ${message}`); failures.push(message); } };
@@ -60,8 +61,8 @@ const monitor = (version, reverse = false) => ({
   // Expected on a fresh instance with no Kite and no replay data: 404/409/422/503 answers to optional panels.
   const noise = consoleErrors.filter(t => !/Failed to load resource.*(404|409|422|503)/.test(t));
   check(noise.length === 0, `no console errors ${noise.slice(0, 3).join(' | ')}`);
-  // 503 from the watch catalogue is the documented answer without a Kite instrument list (fail closed, not an error).
-  const hardFailures = failed.filter(t => !/ERR_ABORTED/.test(t) && !/^503 GET .*\/watch\/catalogue/.test(t));
+  // Optional watch panels fail closed when Kite is not configured; only their local GET 503s are expected.
+  const hardFailures = failed.filter(t => !/ERR_ABORTED/.test(t) && !isExpectedOptional503Failure(t));
   check(hardFailures.length === 0, `no failed requests / 5xx ${hardFailures.slice(0, 3).join(' | ')}`);
   check(!notes.some(n => n.startsWith('blocked external')), `no request left the machine ${notes.slice(0, 2).join(' | ')}`);
 

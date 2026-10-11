@@ -1,0 +1,70 @@
+# Evidence based board review, 11 Oct 2026
+
+The owner asked to clear `IN REVIEW` tickets where recorded work is complete.
+This review closes only work with a merged implementation and passing tests for
+its acceptance. The owner merged PR #5 at its exact frozen SHA; that PR's strict
+gate passed. The review does not infer approval for unrelated design decisions,
+live checks or research.
+
+## Closed
+
+| Ticket | Closure evidence |
+|---|---|
+| T-474 | Merged `c089b53`; metadata discovery, admission and fallback regression set passed (122); full AIAD suite passed 1,359, with one platform skip |
+| T-475 | Merged `c46fb05`; targeted safety suite passed 646; the full AIAD suite passed 1,359, with one platform skip |
+| T-594 | Merged `caae16d` plus Claude's retirement-test follow-up; unit absence checks and full ops suite passed (537, 9 platform skips); live installation was not an acceptance requirement and was not attempted |
+| T-646 | Merged Tracker-contract implementation; its mocked cross-page browser regressions and full 223-case browser suite passed; 1,312 client unit tests passed |
+| T-649 | Merged one-copy/one-announcement implementation; 21 targeted unit tests and the mocked global-alert Playwright regression passed; full browser/unit suites passed |
+| T-668 | Owner merged the exact frozen, fully validated PR #5 head `ce58027f94ddc40b8848368e201a8aaa9af42903`; strict release report records all suites and elapsed time |
+| T-667 | Owner selected “Insight reference”; the existing UI label already uses Insight and its contract preserves the actual `upstream_source`. This records the decision without changing provider IDs or gates. |
+
+The PR #5 strict gate completed in 773.984 seconds including wrapper overhead:
+both production builds; 1,312 client unit tests; 223 mocked browser cases; 18
+visual checks; Python and operations suites; and the existing mutation floor.
+This validates the merged PR head, not the new post-merge T-669/T-371 work.
+
+## Still open
+
+- **T-452:** rerun its layout-shift and 390 px desk-width acceptance against the
+  current fixture build; T-663 fixed the named Next.js layout shifts, but does
+  not prove the desk viewport portion.
+- **T-584:** exact candidate `6e195cce` passes 1,312 Vitest cases, 230 mocked
+  Playwright tests and 18 visual checks. Root causes and fixes are recorded in
+  the board row. The remaining acceptance is the owner's live-screen review;
+  keep IN REVIEW until that review.
+- **T-593:** served-build font-floor scan completed at 1366x768, 390x844 and
+  1920x1080 for Portfolio and Development. All six samples returned HTTP 200,
+  had zero visible text leaves below 12 px, zero browser errors and no document
+  horizontal overflow. Synthetic rows exercised Development ticket metadata;
+  other API calls and non-local origins were blocked. No writes or service
+  changes occurred. T-593 remains IN REVIEW for independent review.
+- **T-595:** the current T-607 fit check covered viewport height/scroll, while
+  existing T-595 whitespace checks covered Market Insight and Portfolio. Added
+  the Personal Trades largest-empty-area check at 1366x768 and 1673x908 in
+  `1f66485d`. Exact-SHA fast validation passed in 42.110s and client service
+  passed in 82.516s at `34206ebf` (1,312 Vitest, 230 mocked browser tests across
+  21 specs, 18 visual checks). A prior service attempt hit `ERR_NETWORK_CHANGED`
+  in unrelated route coverage; the retry passed. The row stays IN REVIEW for
+  independent review; no visual baseline changed because the current layout
+  satisfies the 10% limit.
+- **T-601:** rerun and refresh the weekly-index backtest and DTE report with the
+  fixed expiry identities before relying on those affected results.
+- **T-614:** add a mocked browser regression for the AIAD navigation removal and
+  keep the MIA desk-answering acceptance explicit; Python/web unit tests pass.
+- **T-650:** refresh and review the Orchestrator-frame visual baseline after the
+  full-height layout change; its mocked geometry Playwright check now passes.
+- **T-371:** the probability/sizing slice passes, but the broader D-005
+  regime-conditioned decision audit remains open; do not close the umbrella row.
+
+Other review rows remain unchanged until their own acceptance is reconciled.
+Board totals are generated from the rows by `scripts/board_summary.py`.
+
+## T-533 follow-up
+
+The T-552 mocked browser fixture now checks four one-line index names with full
+titles, the low/high bound spans and their fit, and 13 px heatmap symbols at
+1366x768 and 1920x1080. The first run exposed an assertion bug: adjacent bound
+spans do not contain a separating text node, while the measured range rows fit
+their available width. The assertion now inspects the spans individually; no
+layout change is needed. T-533 remains IN REVIEW until owner live-screen
+acceptance.

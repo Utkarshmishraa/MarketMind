@@ -367,6 +367,8 @@ describe('the page: phone read-only, strip, lanes', () => {
   it('changed numbers cue once per second without changing the day-direction tone', () => {
     expect(tickFlash('10', '11', 0, 1000)).toBe('up');
     expect(tickFlash('11', '10', 0, 1000)).toBe('down');
+    expect(tickFlash('−₹22.00', '−₹17.00', 0, 1000)).toBe('up');
+    expect(tickFlash('−₹17.00', '−₹22.00', 0, 1000)).toBe('down');
     expect(tickFlash('same', 'changed', 0, 1000)).toBe('neutral');
     expect(tickFlash('10', '10', 0, 1000)).toBeNull();
     expect(tickFlash('10', '11', 500, 1000)).toBeNull();
