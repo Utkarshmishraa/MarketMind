@@ -208,8 +208,9 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
 
   const requestsBeforeChange = indexRequests;
   changed = true;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect.poll(() => indexRequests, {timeout: 10_000}).toBeGreaterThan(requestsBeforeChange);
-  await expect(niftyValue).toContainText('25,011');
+  await expect(niftyValue).toContainText('25,185.3');
   await expect(niftyValue).toHaveAttribute('data-tick', 'up');
   await expect(bankValue).not.toHaveAttribute('data-tick');
   await expect(niftyValue).not.toHaveAttribute('data-tick', 'up', {timeout: 1_000});

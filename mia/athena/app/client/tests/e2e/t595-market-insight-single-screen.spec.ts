@@ -36,8 +36,8 @@ test('T-584 Market insight flashes only a changed spot cell and ages it after cl
   await page.goto('/market-insight?mi=v2');
 
   const spot = page.locator('[data-card="spot"]');
-  const value = spot.locator('[data-tick-flash]');
-  const expiry = page.locator('[data-card="expiry"] .bandValue');
+  const value = spot.locator('[class*="bandValue"] > span');
+  const expiry = page.locator('[data-card="expiry"] [class*="bandValue"] > span');
   await expect(spot.getByText('25,010.5')).toBeVisible({timeout: 30_000});
   const dayTone = await spot.locator('[class*="bandValue"]').evaluate(element => getComputedStyle(element).color);
   changed = true;

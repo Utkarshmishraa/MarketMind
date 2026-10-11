@@ -90,11 +90,11 @@ test('T-584 Personal trades flashes the changed open value without changing its 
   });
   await page.goto('/personal-trades?pt=v2');
 
-  const openValue = page.locator('[data-testid="strip-open"] [data-flash]');
+  const openValue = page.locator('[data-testid="strip-open"] [class*="tickValue"]');
   const realisedValue = page.locator('[data-testid="strip-realised"] [data-flash]');
   await expect(page.getByTestId('strip-open')).toContainText('−₹22.00', {timeout: 30_000});
   changed = true;
-  await page.getByRole('button', {name: "Refresh this page's data (read-only)"}).click();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect.poll(() => positionRequests, {timeout: 5_000}).toBeGreaterThanOrEqual(2);
   await expect(page.getByTestId('strip-open')).toContainText('−₹17.00');
   await expect(openValue).toHaveAttribute('data-flash', 'up');
@@ -129,7 +129,7 @@ test('T-584 Personal trades reserves its Today strip while the first positions r
     `loading strip ${JSON.stringify(placeholder)}; final strip ${JSON.stringify(finalBox)}`).toBe(true);
   expect(placeholder && finalBox && Math.abs(placeholder.width - finalBox.width) <= 1 && Math.abs(placeholder.height - finalBox.height) <= 1,
     `loading strip ${JSON.stringify(placeholder)} must reserve the final Today strip ${JSON.stringify(finalBox)}`).toBe(true);
-  await expect(loaded.locator('.kpiRow > .k')).toHaveCount(7);
+  await expect(loaded.locator('[class*="kpiRow"] > [class*="k"]')).toHaveCount(7);
 });
 
 test('T-636 Personal trades post-close freshness is muted and names the 15:30 close', async ({page}) => {
