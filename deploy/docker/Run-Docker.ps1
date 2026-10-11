@@ -60,11 +60,93 @@ $env:MARKETMIND_DOCKER_CONTEXT = "./.docker-context/$sha"
 $env:MARKETMIND_BUILD_SHA = $sha.Substring(0, 8)
 $env:MARKETMIND_DOCKER_PORT = [string]$Port
 $env:MARKETMIND_DOCKER_BIND = $parsedBindAddress.ToString()
+$secretDir = Join-Path $PSScriptRoot '.docker-secrets'
+$passcodeFile = Join-Path $secretDir 'web-access.json'
+$sessionSecretFile = Join-Path $secretDir 'session-secret'
+$env:MARKETMIND_WEB_ACCESS_FILE = './.docker-secrets/web-access.json'
+
+function Set-PrivateAcl([string]$Path) {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl = Get-Acl -LiteralPath $Path
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.SetOwner($identity)
+    if (Test-Path -LiteralPath $Path -PathType Container) {
+        $inherit = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor
+            [Security.AccessControl.InheritanceFlags]::ObjectInherit
+        $rule = [Security.AccessControl.FileSystemAccessRule]::new(
+            $identity, [Security.AccessControl.FileSystemRights]::FullControl, $inherit,
+            [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow)
+    } else {
+        $rule = [Security.AccessControl.FileSystemAccessRule]::new(
+            $identity, [Security.AccessControl.FileSystemRights]::FullControl,
+            [Security.AccessControl.AccessControlType]::Allow)
+    }
+    $acl.ResetAccessRule($rule)
+    Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
+function Save-PhoneAccessRecord {
+    if (-not (Test-Path -LiteralPath $secretDir)) { New-Item -ItemType Directory -Path $secretDir | Out-Null }
+    Set-PrivateAcl $secretDir
+    $securePasscode = $null
+    $plainPasscode = $null
+    if ($parsedBindAddress.Equals([System.Net.IPAddress]::Loopback)) {
+        $random = [byte[]]::new(24)
+        $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+        try { $rng.GetBytes($random) } finally { $rng.Dispose() }
+        $plainPasscode = [Convert]::ToBase64String($random).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+        [Array]::Clear($random, 0, $random.Length)
+    } else {
+        $securePasscode = Read-Host 'Create the phone-only read-only passcode (6–128 characters)' -AsSecureString
+        $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePasscode)
+        try { $plainPasscode = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
+        finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
+    }
+    try {
+        $record = $plainPasscode | & docker run --rm -i --entrypoint node marketmind-local/client:dev scripts/web-access-passcode.mjs
+        if ($LASTEXITCODE -ne 0 -or -not $record) { throw 'Could not create the phone access passcode hash.' }
+        [IO.File]::WriteAllText($passcodeFile, ($record -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
+        Set-PrivateAcl $passcodeFile
+        if (-not (Test-Path -LiteralPath $sessionSecretFile)) {
+            $bytes = [byte[]]::new(32)
+            $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+            try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+            $hex = [BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
+            [IO.File]::WriteAllText($sessionSecretFile, $hex, [Text.UTF8Encoding]::new($false))
+            [Array]::Clear($bytes, 0, $bytes.Length)
+            Set-PrivateAcl $sessionSecretFile
+        }
+        $env:MARKETMIND_WEB_SESSION_SECRET = [IO.File]::ReadAllText($sessionSecretFile).Trim()
+        if ($parsedBindAddress.Equals([System.Net.IPAddress]::Loopback)) {
+            $env:MARKETMIND_WEB_ACCESS = 'off'
+            $env:MARKETMIND_WEB_ALLOWED_HOSTS = ''
+        } else {
+            $env:MARKETMIND_WEB_ACCESS = 'on'
+            $env:MARKETMIND_WEB_ALLOWED_HOSTS = $parsedBindAddress.ToString()
+        }
+    } finally {
+        $plainPasscode = $null
+        if ($securePasscode) { $securePasscode.Dispose() }
+    }
+}
+
+if (-not (Test-Path -LiteralPath $secretDir)) { New-Item -ItemType Directory -Path $secretDir | Out-Null }
+if (-not (Test-Path -LiteralPath $passcodeFile)) {
+    [IO.File]::WriteAllText($passcodeFile, "{}`n", [Text.UTF8Encoding]::new($false))
+}
+Set-PrivateAcl $secretDir
+Set-PrivateAcl $passcodeFile
 Push-Location $PSScriptRoot
 try {
     $dockerArgs = @('compose', '--project-name', 'marketmind-local', '--file', 'compose.yaml')
     switch ($Action) {
-        'up' { $dockerArgs += @('up', '--build', '--detach') }
+        'up' {
+            & docker @dockerArgs build
+            if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+            Save-PhoneAccessRecord
+            if (-not $parsedBindAddress.Equals([System.Net.IPAddress]::Loopback)) { $dockerArgs += @('--profile', 'lan') }
+            $dockerArgs += @('up', '--detach', '--no-build')
+        }
         'down' { $dockerArgs += @('down') }
         'build' { $dockerArgs += @('build') }
         'ps' { $dockerArgs += @('ps') }
