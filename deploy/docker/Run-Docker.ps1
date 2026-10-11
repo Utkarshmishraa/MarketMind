@@ -67,22 +67,13 @@ $env:MARKETMIND_WEB_ACCESS_FILE = './.docker-secrets/web-access.json'
 
 function Set-PrivateAcl([string]$Path) {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent().User
-    $acl = Get-Acl -LiteralPath $Path
-    $acl.SetAccessRuleProtection($true, $false)
-    $acl.SetOwner($identity)
     if (Test-Path -LiteralPath $Path -PathType Container) {
-        $inherit = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor
-            [Security.AccessControl.InheritanceFlags]::ObjectInherit
-        $rule = [Security.AccessControl.FileSystemAccessRule]::new(
-            $identity, [Security.AccessControl.FileSystemRights]::FullControl, $inherit,
-            [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow)
+        $ace = "*$($identity.Value):(OI)(CI)F"
     } else {
-        $rule = [Security.AccessControl.FileSystemAccessRule]::new(
-            $identity, [Security.AccessControl.FileSystemRights]::FullControl,
-            [Security.AccessControl.AccessControlType]::Allow)
+        $ace = "*$($identity.Value):F"
     }
-    $acl.ResetAccessRule($rule)
-    Set-Acl -LiteralPath $Path -AclObject $acl
+    & icacls.exe $Path /inheritance:r /grant:r $ace | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Could not restrict access to $Path" }
 }
 
 function Save-PhoneAccessRecord {
