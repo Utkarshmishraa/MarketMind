@@ -216,7 +216,9 @@ An **entry event** (`idea_gate.entry_events`: NEW_IDEA, IDEA, ACTIVATED, WATCHLI
 
 | Check | Key | Proposed start value (UNCALIBRATED) |
 |---|---|---|
-| Regime-matched development trades | `min_trades` | 30 (same rule of thumb as `validation.yaml minimum_sample.development_trades`) |
+| Regime-matched development trades | `min_trades` | 200 (T-297 / D-16) |
+| Distinct sessions | `min_sessions` | 40 |
+| Session-level mean-R t statistic | `min_t_stat` | 3 |
 | T1-before-stop rate | `min_t1_rate` | `break_even` (derived: cost-adjusted break-even rate from the median reward:risk) or a number |
 | Expectancy per lot after costs | `min_expectancy_rupees` | 0 |
 | Lower confidence bound of expectancy (session-clustered bootstrap) | `min_expectancy_ci_low_rupees`, `ci_level`, `bootstrap_samples` | 0, 0.90, 2000 |
@@ -277,11 +279,11 @@ An **entry event** (`idea_gate.entry_events`: NEW_IDEA, IDEA, ACTIVATED, WATCHLI
 - **Holdout (the most recent 25 % of sessions, `split.holdout_fraction`):**
   - Never used for walk-forward or development statistics (`replay_lab.splits.chronological_split`, with
     `calibration_sessions` excluded from the holdout as T-219 does).
-  - Used **once per (family, market-regime, config_version)** for *certification*: development and holdout must both
-    meet the minimums (holdout minimum trades: `minimum_sample.holdout_trades`, 10).
-  - Recorded in a ledger like `selection.walk_forward.holdout_ledger`. A second evaluation is refused unless it is
-    explicitly marked as a repeat; that is the T-187 gap noted in BOARD T-187.
-  - A failed certification makes that cell ineligible until a **new config version** passes T-187.
+  - Used **once per (family, side, market-regime, deciding layer)** for *certification*, across config versions:
+    development and holdout must both meet the minimums (200 trades, 40 sessions, session-level mean-R t >= 3).
+  - Recorded in an append-only certification ledger. A second evaluation is refused across config versions unless it
+    is explicitly marked as a repeat; every attempted cell and config version is counted in the trial ledger.
+  - A failed certification remains ineligible; changing config cannot reset use of the same holdout.
 - **Recency (D6):** over 10 years the 25 % holdout is the last ~2.5 years. Recommendation:
   - After certification, the per-symbol live statistics may include the holdout sessions *for go/no-go only*. No
     parameter may be tuned on them.
@@ -348,6 +350,7 @@ by `backtest_gate` and is kept only for display.
 backtest_gate:
   fold_unit: month
   certification_ledger: backtest/certifications.jsonl
+  trial_ledger: backtest/trials.jsonl
   fdr_q: 0.10                        # Benjamini-Hochberg across family x regime cells (multiple testing)
 ```
 The holdout fraction, calibration sessions and minimum samples are reused, not duplicated.

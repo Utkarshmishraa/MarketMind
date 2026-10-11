@@ -91,7 +91,7 @@ def good_cell(**over):
            "layer": LAYER, "n": 40, "t1_rate": 0.6, "break_even_t1_rate": 0.5, "expectancy": 300.0, "ci_low": 50.0,
            "ci_high": 500.0, "p_value": 0.01, "stressed_expectancy": 120.0, "max_dd": 2000.0,
            "wf_positive_share": 0.7, "wf_folds": 10, "from_session": "2017-01-02", "to_session": "2026-09-30",
-           "sessions": 40, "symbols": 1}
+           "sessions": 50, "t_stat": 3.5, "t_stat_sessions": 50, "symbols": 1, "n": 220}
     row.update(over)
     return row
 
@@ -272,7 +272,7 @@ def test_new_entry_event_carries_a_frozen_verdict(tmp_path, gate_root):
     stored = created[0]["payload"]["backtest_gate"]
     assert stored["verdict"] == "ELIGIBLE", stored["reasons"]
     assert stored["mode"] == "shadow" and stored["routing"] == "UNCHANGED"
-    assert stored["layer"] == LAYER and stored["regime"]["regime_key"] == KEY and stored["n"] == 40
+    assert stored["layer"] == LAYER and stored["regime"]["regime_key"] == KEY and stored["n"] == 220
     assert stored["config_version"] == gate_root["version"] and stored["evaluated_at"]
     event_detail = store.ideas()[0]["events"][0]["detail"]["backtest_gate"]
     assert event_detail == stored
@@ -363,7 +363,7 @@ def test_exit_events_get_no_verdict(tmp_path, gate_root):
 
 # ── certification ledger and track record ───────────────────────────────────────────────────────────────────
 
-def trades(sessions: int = 80, per_session: int = 2) -> list[dict]:
+def trades(sessions: int = 160, per_session: int = 10) -> list[dict]:
     out = []
     for n, day in enumerate(weekdays_before(date(2026, 12, 31), sessions)):
         for k in range(per_session):
@@ -385,22 +385,24 @@ def test_holdout_is_evaluated_once_and_a_second_evaluation_is_refused(tmp_path):
     store.initialize()
     rows = trades()
     key = ("INTRADAY_BREAKDOWN", "PE", "TREND_DOWN|NORMAL_VOL", LAYER)
-    first = certify(rows, GATE, BT["gate_cache"], validation, LIBRARY, "v1", lambda k: store.certification(*k, "v1"))
+    first = certify(rows, GATE, BT["gate_cache"], validation, LIBRARY, "v1", lambda k: store.first_certification(*k))
     assert [r["verdict"] for r in first["records"]] == ["CERTIFIED"], first["cells"]
+    assert first["trial_ledger"] and first["trial_ledger"][0]["status"] == "CERTIFIED"
     for record in first["records"]:
         store.record_certification(record)
-    second = certify(rows, GATE, BT["gate_cache"], validation, LIBRARY, "v1", lambda k: store.certification(*k, "v1"))
+    second = certify(rows, GATE, BT["gate_cache"], validation, LIBRARY, "v1", lambda k: store.first_certification(*k))
     assert second["records"] == []
     assert [c["status"] for c in second["cells"] if c["family"] == key[0]] == ["REFUSED_REPEAT"]
-    repeat = certify(rows, GATE, BT["gate_cache"], validation, LIBRARY, "v1", lambda k: store.certification(*k, "v1"),
+    repeat = certify(rows, GATE, BT["gate_cache"], validation, LIBRARY, "v1", lambda k: store.first_certification(*k),
                      repeat={key})
     assert [r["repeat"] for r in repeat["records"]] == [True]
     store.record_certification(repeat["records"][0])
     assert store.certification(*key, "v1")["repeat"] == 0          # the gate reads only the first evaluation
     assert len(store.certifications("v1")) == 2
     other_version = certify(rows, GATE, BT["gate_cache"], validation, LIBRARY, "v2",
-                            lambda k: store.certification(*k, "v2"))
-    assert len(other_version["records"]) == 1                     # a new config version is certified afresh
+                            lambda k: store.first_certification(*k))
+    assert other_version["records"] == []                         # tuning cannot spend the holdout again
+    assert [c["status"] for c in other_version["cells"] if c["family"] == key[0]] == ["REFUSED_REPEAT"]
 
 
 def test_development_failure_never_looks_at_the_holdout():

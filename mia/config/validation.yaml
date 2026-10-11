@@ -18,12 +18,11 @@ split:
 
 minimum_sample:
   # LIQUIDE_PLAN.md: the selection model and promotion need >= 20 labelled sessions.
-  sessions: 20
-  # Trades (labelled outcomes) per side of the comparison before expectancy is trusted. Rule of thumb from
-  # the central limit theorem (n >= 30) for a mean of per-trade rupees; uncalibrated.
-  development_trades: 30
-  # Holdout covers ~25 % of sessions, so its trade minimum is scaled accordingly; uncalibrated.
-  holdout_trades: 10
+  sessions: 40
+  # D-16 certification standard: each cell needs 200 labelled trades, 40 distinct sessions and
+  # session-clustered t >= 3 in both development and untouched holdout.
+  development_trades: 200
+  holdout_trades: 200
 
 promotion:
   # LIQUIDE_PLAN.md principle 3 / T-187: out-of-sample net expectancy and max drawdown "not worse".
@@ -56,6 +55,7 @@ backtest_gate:
   # One-time holdout evaluation per (family, side, market regime, layer, config version); append-only audit copy
   # of the gate cache's certifications table, under the replay data root.
   certification_ledger: backtest/certifications.jsonl
+  trial_ledger: backtest/trials.jsonl
   # Benjamini-Hochberg false-discovery rate across every family x regime cell tested in one certification run.
   fdr_q: 0.10
   # The gate's own as-of track record in the report: the last N months, cells recomputed as of each month start.

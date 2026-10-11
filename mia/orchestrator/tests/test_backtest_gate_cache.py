@@ -46,7 +46,7 @@ def test_strategy_library_has_evidence_status_and_maps_every_engine_family():
 
 def test_library_refuses_a_proven_family_on_an_unproven_class(tmp_path):
     raw = yaml.safe_load((CONFIG_DIR / "strategies.yaml").read_text(encoding="utf-8"))
-    raw["families"]["STAGED_BREAKOUT"]["status"] = "PROVEN"
+    raw["families"]["STAGED_BREAKOUT"]["status"] = "PUBLISHED_PRIOR"
     path = tmp_path / "strategies.yaml"
     path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     with pytest.raises(ValueError):
@@ -421,7 +421,7 @@ def test_run_gate_writes_the_cache_from_synthetic_trades(tmp_path, monkeypatch):
     store = gate_store.GateStore(gate_store.store_path(tmp_path, CONFIG), read_only=True)
     run = store.latest_run()
     assert run["config_version"] == gate_store.gate_config_version() and run["cells"] == len(store.cells())
-    assert "gate cache" in text and "[PROVEN]" in text      # INTRADAY_BREAKOUT status from strategies.yaml
+    assert "gate cache" in text and "[PUBLISHED_PRIOR]" in text  # literature prior is not MIA certification
 
 
 def test_no_order_calls_in_the_backtest_package():

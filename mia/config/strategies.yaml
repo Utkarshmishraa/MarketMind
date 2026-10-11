@@ -1,4 +1,4 @@
-# Proven-strategy library (T-225 / R-071, docs/designs/T-225-backtest-gate.md section 2). Read by
+# Strategy-class library (T-225 / R-071, docs/designs/T-225-backtest-gate.md section 2). Read by
 # replay_lab/backtest/gate_store.py (load_strategies) and, from Batch 2, by the pre-inbox backtest gate.
 #
 # Nothing here generates, sizes, approves or routes a trade, and nothing here was fitted to MIA data: the rules
@@ -6,9 +6,8 @@
 # -> one-time holdout -> user approval), and every change bumps the gate config_version.
 #
 # status (per strategy class):
-#   PROVEN    - published, reputable evidence exists (the prior, design section 2 "Principles"). This is NOT MIA's
-#               proof: an idea still needs a family x regime certification and a passing regime-matched backtest
-#               on Indian data (design section 3) before it may reach approval.
+#   PUBLISHED_PRIOR - published, reputable evidence exists. This is only a literature prior, never MIA's proof;
+#               the family x regime cell still needs a passing Indian-data certification.
 #   UNPROVEN  - no published rule set; such a family can never reach approval while the gate enforces (D2).
 #   DISABLED  - listed for completeness, never evaluated (e.g. conflicts with MIA's entry-time rules, D5).
 # Every eligibility list below is an UNCALIBRATED hypothesis taken from the cited literature; the 10-year
@@ -28,7 +27,7 @@ classes:
   S1_TSMOM:
     name: Time-series momentum / trend filter
     kind: filter                    # used as a direction filter on every family, never as an entry trigger
-    status: PROVEN
+    status: PUBLISHED_PRIOR
     evidence:
       - "Moskowitz, Ooi & Pedersen (2012), Time Series Momentum, Journal of Financial Economics 104(2)"
       - "Hurst, Ooi & Pedersen (2017), A Century of Evidence on Trend-Following Investing, Journal of Portfolio Management"
@@ -41,7 +40,7 @@ classes:
   S2_XS_MOMENTUM:
     name: Cross-sectional / 52-week-high momentum
     kind: selection_filter
-    status: PROVEN
+    status: PUBLISHED_PRIOR
     evidence:
       - "Jegadeesh & Titman (1993), Returns to Buying Winners and Selling Losers, Journal of Finance 48(1)"
       - "George & Hwang (2004), The 52-Week High and Momentum Investing, Journal of Finance 59(5)"
@@ -56,7 +55,7 @@ classes:
   S3_CHANNEL_BREAKOUT:
     name: Channel (Donchian) breakout
     kind: strategy
-    status: PROVEN
+    status: PUBLISHED_PRIOR
     evidence:
       - "Brock, Lakonishok & LeBaron (1992), Simple Technical Trading Rules and the Stochastic Properties of Stock Returns, Journal of Finance 47(5) (trading-range break)"
       - "Faith (2007), Way of the Turtle (practitioner)"
@@ -70,7 +69,7 @@ classes:
   S4_SHORT_TERM_REVERSAL:
     name: Short-term mean reversion inside a long-term trend
     kind: strategy
-    status: PROVEN
+    status: PUBLISHED_PRIOR
     evidence:
       - "Jegadeesh (1990), Evidence of Predictable Behavior of Security Returns, Journal of Finance 45(3)"
       - "Lehmann (1990), Fads, Martingales, and Market Efficiency, Quarterly Journal of Economics 105(1)"
@@ -83,7 +82,7 @@ classes:
   S5_ORB:
     name: Opening-range breakout on stocks in play
     kind: strategy
-    status: PROVEN
+    status: PUBLISHED_PRIOR
     evidence:
       - "Crabel (1990), Day Trading with Short Term Price Patterns and Opening Range Breakout (practitioner)"
       - "Holmberg, Lonnbark & Lundstrom (2013), Assessing the profitability of intraday opening range breakout strategies, Finance Research Letters 10(1)"
@@ -97,7 +96,7 @@ classes:
   R1_VOL_REGIME:
     name: Volatility regime filter (tool, not a strategy)
     kind: tool
-    status: PROVEN
+    status: PUBLISHED_PRIOR
     evidence:
       - "Moreira & Muir (2017), Volatility-Managed Portfolios, Journal of Finance 72(4)"
       - "Daniel & Moskowitz (2016), Momentum Crashes, Journal of Financial Economics 122(2)"
@@ -124,14 +123,14 @@ families:
   INTRADAY_BREAKOUT:
     class: S5_ORB
     mapping: variant                 # 30-minute OR, 3x bar volume, prior-day level, VWAP, daily MACD/EMA bias
-    status: PROVEN
+    status: PUBLISHED_PRIOR
     direction_filter: S1_TSMOM       # CE only when S1 is long
     ineligible_alignment: [AGAINST]
     vehicle: option_buying
   INTRADAY_BREAKDOWN:
     class: S5_ORB
     mapping: variant
-    status: PROVEN
+    status: PUBLISHED_PRIOR
     direction_filter: S1_TSMOM       # PE only when S1 is short
     ineligible_alignment: [AGAINST]
     vehicle: option_buying
@@ -154,7 +153,7 @@ families:
   BREAKOUT:
     class: S3_CHANNEL_BREAKOUT       # 20-session high/low break
     mapping: variant
-    status: PROVEN
+    status: PUBLISHED_PRIOR
     selection_filter: S2_XS_MOMENTUM
     direction_filter: S1_TSMOM
     ineligible_alignment: [AGAINST]
@@ -162,7 +161,7 @@ families:
   PULLBACK:
     class: S4_SHORT_TERM_REVERSAL    # closest class: EMA20 touch in a stacked EMA trend, not the RSI(2) rule
     mapping: approximate
-    status: PROVEN
+    status: PUBLISHED_PRIOR
     selection_filter: S2_XS_MOMENTUM
     direction_filter: S1_TSMOM
     ineligible_alignment: [AGAINST]
