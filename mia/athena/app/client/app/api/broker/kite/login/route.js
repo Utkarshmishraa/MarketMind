@@ -8,9 +8,13 @@ const AI = () => serverBackend('athena');
 const KITE_LOGIN_PREFIX = 'https://kite.zerodha.com/connect/login?';
 
 function backToSettings(request, code) {
-  const url = new URL('/settings', request.url);
-  url.searchParams.set('kite_error', code);
-  return NextResponse.redirect(url, 303);
+  // Keep this redirect relative to the browser's origin. In Docker, request.url can
+  // describe the container's internal 0.0.0.0:3000 address instead of host:port 3300.
+  const query = new URLSearchParams({ kite_error: code });
+  return new Response(null, {
+    status: 303,
+    headers: { Location: `/settings?${query}`, 'Cache-Control': 'no-store' },
+  });
 }
 
 export async function GET(request) {

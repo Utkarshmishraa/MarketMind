@@ -150,6 +150,7 @@ services:
     environment:
       <<: *python-environment
       ATHENA_DATA_DIR: /opt/mia/athena/app/ai/data
+      ATHENA_KITE_ENV_FILE: /opt/mia/athena/app/ai/data/.env.local
       ATHENA_LOG_DIR: /opt/mia/athena/app/ai/data/logs
       DATA_DIR: /opt/mia/athena/app/ai/data
       DB_PATH: /opt/mia/athena/app/ai/data/news.db
