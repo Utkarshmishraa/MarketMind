@@ -1,8 +1,8 @@
+import { serverBackendUrl } from '@/lib/server-backends.js';
 import { NextResponse } from 'next/server';
 
 function aiServiceUrl(pathAndQuery) {
-  const port = process.env.AI_PORT || '8000';
-  return `http://127.0.0.1:${port}${pathAndQuery}`;
+  return serverBackendUrl('athena', pathAndQuery);
 }
 
 let lastSettingsPayload = null;

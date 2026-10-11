@@ -1,12 +1,12 @@
+import { serverBackendRequestOptions } from '@/lib/server-backends.js';
 import http from 'http';
 import { NextResponse } from 'next/server';
 
-const AI_PORT = () => parseInt(process.env.AI_PORT || '8000', 10);
 
 function aiGet(path, timeoutMs = 45000) {
   return new Promise((resolve, reject) => {
     const req = http.request(
-      { hostname: '127.0.0.1', port: AI_PORT(), path, method: 'GET' },
+      serverBackendRequestOptions('athena', path, 'GET'),
       (res) => {
         const parts = [];
         res.on('data', (chunk) => parts.push(chunk));

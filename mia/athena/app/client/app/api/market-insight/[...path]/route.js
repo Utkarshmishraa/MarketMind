@@ -1,3 +1,4 @@
+import { serverBackend } from '@/lib/server-backends.js';
 import { NextResponse } from 'next/server';
 import { insightRelayPath } from '@/components/market-insight/lib/relay-paths';
 
@@ -8,8 +9,7 @@ import { insightRelayPath } from '@/components/market-insight/lib/relay-paths';
 // or forwarded: the request carries no cookies or headers from the browser.
 
 function insightDataUrl(env = process.env) {
-  const base = env.INSIGHT_DATA_INTERNAL_URL || `http://127.0.0.1:${env.INSIGHT_DATA_PORT || '8004'}`;
-  return String(base).replace(/\/$/, '');
+  return serverBackend('insightData', env);
 }
 
 export async function GET(request, { params }) {
