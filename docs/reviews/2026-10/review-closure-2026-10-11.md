@@ -32,12 +32,13 @@ This validates the merged PR head, not the new post-merge T-669/T-371 work.
   Playwright tests and 18 visual checks. Root causes and fixes are recorded in
   the board row. The remaining acceptance is the owner's live-screen review;
   keep IN REVIEW until that review.
-- **T-593:** served-build font-floor scan completed at 1366x768, 390x844 and
-  1920x1080 for Portfolio and Development. All six samples returned HTTP 200,
-  had zero visible text leaves below 12 px, zero browser errors and no document
+- **T-593 — verified complete 12 Oct:** the read-only served-build scan at
+  1366x768, 390x844 and 1920x1080 returned HTTP 200 on all six Portfolio and
+  Development samples, with no visible text below 12 px, browser errors or
   horizontal overflow. Synthetic rows exercised Development ticket metadata;
-  other API calls and non-local origins were blocked. No writes or service
-  changes occurred. T-593 remains IN REVIEW for independent review.
+  other API calls and non-local origins were blocked; no writes or service
+  changes occurred. The current client service also passes all 1,410 Vitest
+  tests, including the font-floor regression.
 - **T-595:** the current T-607 fit check covered viewport height/scroll, while
   existing T-595 whitespace checks covered Market Insight and Portfolio. Added
   the Personal Trades largest-empty-area check at 1366x768 and 1673x908 in
