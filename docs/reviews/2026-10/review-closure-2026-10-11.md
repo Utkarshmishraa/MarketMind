@@ -63,6 +63,10 @@ This validates the merged PR head, not the new post-merge T-669/T-371 work.
   removal of the in-frame About row, and the shell help links; targeted Vitest
   passed 10 tests. No T-650 screenshot baseline file exists, so measured
   geometry assertions are the visual acceptance.
+- **T-674 — verified complete 12 Oct:** the Node smoke-policy regression and
+  Python wrapper test both pass. The allowlist accepts only loopback GET 503s
+  for the exact optional catalogue/chart paths; all other failures remain
+  blocking.
 - **T-371:** the probability/sizing slice passes, but the broader D-005
   regime-conditioned decision audit remains open; do not close the umbrella row.
 
