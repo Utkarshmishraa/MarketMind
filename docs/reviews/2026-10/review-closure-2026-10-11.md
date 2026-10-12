@@ -47,8 +47,14 @@ This validates the merged PR head, not the new post-merge T-669/T-371 work.
   in unrelated route coverage; the retry passed. The row stays IN REVIEW for
   independent review; no visual baseline changed because the current layout
   satisfies the 10% limit.
-- **T-601:** rerun and refresh the weekly-index backtest and DTE report with the
-  fixed expiry identities before relying on those affected results.
+- **T-601 — verified complete 12 Oct:** the integrated T-673 builder uses
+  expiry-specific identities and permits MODELLED replay without dated NFO
+  snapshots. Current-candidate weekly identity, replay rejection and DTE suites
+  pass (34 tests). The refreshed NIFTY/BANKNIFTY replay and T-597 DTE tables are
+  in `T-601-index-backtest.md`; their synthetic option expectancy is negative
+  across all four family/interval groups, and only two strict stored-stat
+  holdout sessions are available. This closes the implementation/evidence
+  ticket, not a profitability claim; REAL_OPTION history remains unavailable.
 - **T-614:** add a mocked browser regression for the AIAD navigation removal and
   keep the MIA desk-answering acceptance explicit; Python/web unit tests pass.
 - **T-650:** refresh and review the Orchestrator-frame visual baseline after the
