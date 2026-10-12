@@ -105,6 +105,7 @@ def test_state_uses_named_local_volumes_and_api_urls_use_service_dns():
     assert services["client"]["environment"]["ATHENA_INTERNAL_URL"] == "http://athena:8000"
     assert services["client"]["environment"]["TRACKER_INTERNAL_URL"] == "http://tracker:8002"
     assert services["client"]["environment"]["INSIGHT_DATA_INTERNAL_URL"] == "http://insight-data:8004"
+    assert services["athena"]["environment"]["INSIGHT_DATA_BASE_URL"] == "http://insight-data:8004"
     assert services["orchestrator"]["environment"]["TRADE_TRACKER_URL"] == "http://tracker:8002"
     assert services["orchestrator"]["environment"]["INSIGHT_OPTION_BASE_URL"] == "http://insight-data:8004"
     assert all("MARKETMIND_DOCKER_NETWORK" in service.get("environment", {})

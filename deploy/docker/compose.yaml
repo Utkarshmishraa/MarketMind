@@ -124,6 +124,7 @@ services:
       INSIGHT_KITE_SESSION_FILE: /var/lib/mia/insight-session/session.env
       ATHENA_LOG_DIR: /opt/mia/athena/app/ai/data/logs
       DATA_DIR: /opt/mia/athena/app/ai/data
+      INSIGHT_DATA_BASE_URL: http://insight-data:8004
       DB_PATH: /opt/mia/athena/app/ai/data/news.db
       CHROMA_DIR: /opt/mia/athena/app/ai/data/chroma
       MODELS_DIR: /opt/mia/athena/app/ai/data/models
