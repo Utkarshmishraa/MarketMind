@@ -419,8 +419,16 @@ def test_t540_wick_beyond_without_a_close_says_so_and_unknowns_say_nothing():
     assert dw.index_why_none(_prev(), forming, NOW_1215)["state"] == dw.UNAVAILABLE
 
 
-def test_t540_route_adds_index_why_none_from_the_rule_levels():
+def test_t540_route_adds_index_why_none_from_the_rule_levels(monkeypatch):
     from orchestrator.desk_watch_router import build_router
+    from orchestrator.ideas import params as idea_params
+
+    # T-540's acceptance is the original NIFTY-only case. T-591 separately tests the
+    # configured multi-index route; don't let today's global ideas.yaml change this fixture.
+    params = idea_params.load_params()
+    monkeypatch.setattr(idea_params, "load_params", lambda: {
+        **params, "staged": {**params.get("staged", {}), "index_targets": ["NIFTY"]},
+    })
 
     class Repo:
         def latest_decision(self):
