@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { parseYamlSubset } from '../components/dashboard-v2/schedule.js';
 import { sectionValue } from '../components/dashboard-v2/server-config.js';
-import { CHART_KEY, pickChartMode, queryChoice } from '../components/chart-v2/switch.js';
 import ChartSwitch from '../components/chart-v2/ChartSwitch.jsx';
 import { startIdeasPoll } from '../components/chart-v2/ChartV2.jsx';
 import { ChartV2View } from '../components/chart-v2/ChartV2View.jsx';
@@ -63,34 +62,14 @@ const JOURNAL = {
   ],
 };
 
-describe('the switch: v2 is the default (D-30, 9 Oct); ?chart=v1 returns to and remembers the old chart', () => {
-  const store = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), m }; };
-  it('?chart=v2 turns it on and is remembered in mia.chart; ?chart=v1 turns it off', () => {
-    expect(queryChoice(['v2'])).toBe('v2');
-    expect(queryChoice('x')).toBeNull();
-    const s = store();
-    expect(pickChartMode(null, s)).toBe('v2');
-    expect(pickChartMode('v2', s)).toBe('v2');
-    expect(CHART_KEY).toBe('mia.chart');
-    expect(s.m.get('mia.chart')).toBe('v2');
-    expect(pickChartMode(null, s)).toBe('v2');
-    expect(pickChartMode('v1', s)).toBe('v1');
-    expect(pickChartMode(null, s)).toBe('v1');
-    const bad = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } };
-    expect(pickChartMode(null, bad)).toBe('v2');
-    expect(pickChartMode('v1', bad)).toBe('v1');
-  });
-  it('renders nothing until the choice is known, the current page for v1 and the v2 layout for v2', () => {
-    const v1 = () => <div data-testid="chart-v1">current chart</div>;
-    expect(renderToStaticMarkup(<ChartSwitch query={null} renderV1={v1} />)).toBe('');
-    const off = renderToStaticMarkup(<ChartSwitch query="v1" renderV1={v1} />);
-    expect(off).toMatch(/data-testid="chart-v1"/);
-    expect(off).not.toMatch(/data-testid="chart-v2"/);
-    const on = renderToStaticMarkup(<ChartSwitch query="v2" renderV1={v1} config={config} />);
-    expect(on).toMatch(/data-testid="chart-v2"/);
-    expect(on).not.toMatch(/data-testid="chart-v1"/);
-    expect(text(on)).toMatch(/Research and monitoring only; not a buy or sell signal/);
-    expect(text(on)).not.toMatch(/buy signal|sell signal(?!\.)/i);
+describe('the chart route always renders the current chart v2', () => {
+  it('ignores retired v1 query links and renders the current chart', () => {
+    const html = renderToStaticMarkup(<ChartSwitch query="v1" config={config} />);
+    expect(html).toMatch(/data-testid="chart-v2"/);
+    expect(html).not.toMatch(/data-testid="chart-v1"/);
+    expect(text(html)).toMatch(/Research and monitoring only; not a buy or sell signal/);
+    expect(text(html)).not.toMatch(/buy signal|sell signal(?!\.)/i);
+    expect(html).not.toContain('Back to the current chart');
   });
 });
 

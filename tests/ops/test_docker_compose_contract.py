@@ -14,22 +14,22 @@ def load_compose():
     return yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
 
 
-def test_docker_publishes_one_fixed_loopback_port_and_no_lan_gateway():
+def test_docker_publishes_main_on_3300_and_no_lan_gateway():
     services = load_compose()["services"]
     assert set(services) == EXPECTED_SERVICES
-    assert services["client"]["ports"] == ["127.0.0.1:3000:3000"]
+    assert services["client"]["ports"] == ["127.0.0.1:3300:3000"]
     assert all("ports" not in service for name, service in services.items() if name != "client")
     assert not any("MARKETMIND_DOCKER_PORT" in str(service) for service in services.values())
     assert "lan-gateway" not in services
 
 
-def test_windows_runner_uses_one_fixed_local_url_and_no_bind_address_option():
+def test_windows_runner_points_to_docker_port_and_no_bind_address_option():
     runner = DOCKER_RUNNER.read_text(encoding="utf-8")
     assert "[int]$Port" not in runner
     assert "BindAddress" not in runner
     assert "MARKETMIND_DOCKER_PORT" not in runner
-    assert "http://localhost:3000" in runner
-    assert "tailscale serve --bg http://127.0.0.1:3000" in runner
+    assert "http://localhost:3300" in runner
+    assert "tailscale serve --bg http://127.0.0.1:3300" in runner
 
 
 def test_windows_runner_does_not_create_a_phone_passcode_or_extra_ingress():
@@ -120,12 +120,12 @@ def test_kite_redirect_url_uses_the_single_canonical_local_address():
     client = load_compose()["services"]["client"]
     runner = DOCKER_RUNNER.read_text(encoding="utf-8")
 
-    assert client["environment"]["MIA_KITE_REDIRECT_URL"] == "http://localhost:3000/kite-callback"
+    assert client["environment"]["MIA_KITE_REDIRECT_URL"] == "http://localhost:3300/kite-callback"
     assert client["environment"]["MARKETMIND_ROLE"] == "${MARKETMIND_ROLE:-}"
     assert "[ValidateSet('', 'live', 'dev')]" in runner
     assert "$env:MARKETMIND_ROLE = $MachineRole" in runner
     assert "KiteRedirectUrl" not in runner
-    assert "localhost:3000/kite-callback" in COMPOSE.read_text(encoding="utf-8")
+    assert "localhost:3300/kite-callback" in COMPOSE.read_text(encoding="utf-8")
 
 
 def test_windows_client_image_includes_shared_orchestrator_module_and_build_urls():
@@ -135,6 +135,8 @@ def test_windows_client_image_includes_shared_orchestrator_module_and_build_urls
     assert build["context"].endswith("/mia")
     assert "COPY athena/app/client/package.json athena/app/client/package-lock.json ./" in dockerfile
     assert "COPY athena/app/client/ ./" in dockerfile
+    assert "COPY config/ /opt/mia/config/" in dockerfile
+    assert "COPY --from=build --chown=node:node /opt/mia/config /opt/mia/config" in dockerfile
     assert "COPY orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js" in dockerfile
     assert "ATHENA_INTERNAL_URL=$${ATHENA_INTERNAL_URL}" in dockerfile
     assert "ORCHESTRATOR_INTERNAL_URL=$${ORCHESTRATOR_INTERNAL_URL}" in dockerfile

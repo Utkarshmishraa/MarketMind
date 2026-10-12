@@ -65,8 +65,8 @@ try {
     & docker @dockerArgs
     if ($LASTEXITCODE -ne 0) { throw "docker compose $Action failed with exit code $LASTEXITCODE" }
     if ($Action -eq 'up') {
-        Write-Host 'Local URL: http://localhost:3000' -ForegroundColor Green
-        Write-Host 'Tailnet URL: run tailscale serve --bg http://127.0.0.1:3000, then tailscale serve status.' -ForegroundColor Cyan
+        Write-Host 'Docker/main URL: http://localhost:3300 (develop remains on localhost:3000)' -ForegroundColor Green
+        Write-Host 'Tailnet URL: run tailscale serve --bg http://127.0.0.1:3300, then tailscale serve status.' -ForegroundColor Cyan
     }
 } finally {
     Pop-Location

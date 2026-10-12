@@ -248,7 +248,6 @@ export function ChartV2View(p) {
         <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone}>Last {d.lastPrice === null ? '—' : fmtPrice(d.lastPrice)} · {d.age.text}</span>
         <span className={styles.pill} data-tone="decide">READ-ONLY</span>
         <span className={styles.grow} />
-        <a className={styles.dim} href="?chart=v1" title="Return to the current chart page (remembered in this browser)">Back to the current chart</a>
       </div>
       <Toolbar view={view} basis={p.basis} onBasis={p.onBasis} range={p.range} onRange={p.onRange} timeframe={p.timeframe}
         onTimeframe={p.onTimeframe} loading={p.loading} onRefresh={p.onRefresh} show={show} onToggleShow={p.onToggleShow} />

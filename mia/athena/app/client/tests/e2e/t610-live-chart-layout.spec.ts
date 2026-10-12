@@ -76,6 +76,18 @@ async function mockBackends(page: Page, requestedHistory: Array<{symbol: string 
   });
 }
 
+test('retired chart=v1 URLs still open v2 and expose the index rail', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+  await page.goto('/chart?chart=v1');
+
+  await expect(page.getByTestId('chart-v2')).toBeVisible({timeout: 60_000});
+  await expect(page.getByRole('heading', {name: 'INDICES'})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Bank NIFTY'})).toBeVisible();
+  await expect(page.getByRole('link', {name: 'Back to the current chart'})).toHaveCount(0);
+});
+
 test('option idea controls collapse independently and compare exact underlying and option candles', async ({page}) => {
   const requestedHistory: Array<{symbol: string | null; exchange: string | null}> = [];
   await page.setViewportSize({width: 1366, height: 768});

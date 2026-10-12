@@ -1,5 +1,5 @@
 // T-398 (user 8 Oct 2026): the v2 chart keeps today's EMA set (9/20/50/200) and adds Supertrend (7,3). The shared
-// catalogue in lib/chart-history.js stays as it is for the v1 page, which has no Supertrend data.
+// Base history catalogue remains separate from chart-v2 overlays and includes no unsupported Supertrend history data.
 import { INDICATORS } from '@/lib/chart-history';
 
 const SUPERTREND_ROW = { id: 'supertrend', label: 'Supertrend 7,3', kind: 'overlay', color: '#22c55e', on: false };
