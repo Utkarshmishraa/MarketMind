@@ -71,6 +71,10 @@ This validates the merged PR head, not the new post-merge T-669/T-371 work.
   pass. The runner has also been exercised on the exact T-595 archive, with 16
   functional and 2 visual mocked browser tests passing; snapshots were not
   updated and backend calls stayed on loopback fixtures.
+- **T-678 — verified complete 12 Oct:** current-candidate mocked Playwright
+  passed 15 cases: page title/tab agreement on 14 desktop routes and canonical
+  names in phone navigation. The targeted shell Vitest suite previously passed
+  43 tests; no screenshots were changed in this verification.
 - **T-371:** the probability/sizing slice passes, but the broader D-005
   regime-conditioned decision audit remains open; do not close the umbrella row.
 
