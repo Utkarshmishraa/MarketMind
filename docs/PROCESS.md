@@ -1,9 +1,12 @@
 # MarketMind process rules (T-255, R-078)
 
-Current owner mandate: `docs/COLLABORATION.md` governs new two-agent coordination,
-task ownership, isolated worktrees, single release PR and owner-only acceptance.
-Historical mandatory lead/specialist sign-offs and direct promotion below are
-superseded where they conflict; product safety and validation remain required.
+Current owner mandate: keep only `main` and `develop` as shared branches. Codex and
+Claude use one local working tree on `develop`, commit verified work there, and
+prepare one PR from `develop` to `main`. The owner merges; MarketMind Update
+fetches and deploys `origin/main`. See `docs/COLLABORATION.md` for the complete
+branch flow. Do not create per-agent, ticket, release, backup, or testing branches.
+The isolated-worktree coordinator is historical. Product safety and validation
+remain required.
 
 Binding for the user and every agent. Source: `docs/reviews/2026-10/07-product-pmo.md` sections 3.3 and 4 and the
 user's mandate of 5 Oct 2026 ("stable first; every change has a recorded reason"). Where the PMO report says
@@ -47,10 +50,12 @@ benchmarks, and no GPU-heavy apps (games, video editors, browser hardware accele
   `marketmind update --force-reason "what is broken"`. The reason is typed (at least 10 characters) and is written as an
   incident (`/var/log/marketmind/incidents/*freeze-force*` and `%LOCALAPPDATA%\MarketMind\incidents`). `-Yes` never
   bypasses the freeze.
-- Agents may commit to a branch at any time. They never deploy to the live machine outside the release window.
+- Codex and Claude commit verified work to the shared `develop` branch using explicit file paths; they never create temporary branches. They never deploy to the live machine outside the release window.
 - A push to `develop` runs `scripts/dev-gate.sh` on the exact commit. The default mode performs syntax checks only;
   setting `DEV_GATE_TESTS=1` runs suites for changed areas. A push to `main` runs the full release gate. The develop
   gate is a fast development check and does not replace the main release gate.
+- Release PRs use `develop` as the head and `main` as the base. Merge with a merge commit, then fast-forward `develop`
+  to `main`. Delete a temporary remote branch only after its PR is merged and its commits are reachable from a kept branch.
 - **One release per trading day at most.** While R1 is open: Tuesday and Thursday evenings.
 - Sequence: release gate -> deploy to the dev machine -> replay soak -> deploy to the live machine -> `marketmind verify` ->
   tag `known-good-<date>` only after the next session passes the morning go/no-go and ends without incident.

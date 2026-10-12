@@ -1,6 +1,30 @@
 # Claude Code and Codex collaboration
 
-This workflow implements the owner's two-agent mandate. Claude Code and Codex
+## Current branch policy — owner decision, 12 Oct 2026
+
+Only two shared Git branches are maintained: `main` and `develop`. A working tree
+is the local files in a checkout; it is not a third branch. Codex and Claude work
+sequentially in the same clean checkout of `develop`, coordinate before touching
+the same files, and commit each verified unit directly to `develop` with explicit
+paths. Do not create per-agent, per-ticket, release, backup, or testing branches.
+
+`develop` is the integration and local verification branch. Once its accumulated
+changes pass the complete release checks, open one pull request with `develop` as
+the head and `main` as the base. Use a merge commit so `develop` can fast-forward
+to `main` after the owner merges. The owner reviews and merges; MarketMind Update
+fetches and deploys only `origin/main`. After merge, remove only temporary remote
+branches whose PR is merged and whose commits are confirmed reachable from
+`main` or `develop`; keep `main` and `develop`.
+
+The worktree coordinator described below is historical and is not the current
+workflow. Do not use its `init`, `claim`, `start`, `integrate`, `freeze`, or
+`publish` commands for new work because they create per-task and release branches.
+Existing worktrees and refs are preserved until each one's commits and uncommitted
+files have been audited and either integrated or explicitly parked.
+
+## Historical worktree-coordinator design (reference only)
+
+This older workflow implemented the owner's two-agent mandate. Claude Code and Codex
 are equal contributors. There is no third AI, new dashboard, database service,
 paid orchestration service, or model download. Production services are untouched.
 
