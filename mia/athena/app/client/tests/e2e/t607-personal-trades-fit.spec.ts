@@ -233,7 +233,7 @@ test('T-607 the header is one flat bar: logo is the only Dashboard link, no dupl
   // The shell keeps the bar flat; when the full page set exceeds the measured width, every page remains in More.
   const wideMore = page.locator('[data-shell-more]');
   if (await wideMore.count()) await wideMore.click();
-  for (const name of ['Portfolio', 'Research lab', 'Session and checks', 'Settings', 'System', 'Batch jobs']) {
+  for (const name of ['Portfolio', 'Backtest', 'System Check', 'Settings', 'System', 'Batch jobs']) {
     await expect(header.getByRole('link', {name, exact: true})).toBeVisible();
   }
   if (await wideMore.count()) await wideMore.click();

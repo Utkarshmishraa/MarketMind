@@ -113,6 +113,8 @@ unchanged. The eight layout cases passed eight repetitions each (64 passes).
 
 T-689 re-recorded the shared-shell screenshots after T-678 made visible navigation labels match canonical page names and the overflow count. Old screenshots used shortened names (Trades, Insight, Chart, News) and showed the previous active-page title placement. Review of each old/new pair confirmed the feature content and fixture values are unchanged; only the shared shell chrome moved or changed text.
 
+T-678's owner-requested labels were later shortened to Trades, O/I Data, Charts, News, Backtest, and System Check. The 20 affected page and drawer images below were refreshed from the same mocked fixtures because each capture includes the shared header or overflow count; chart, trade, and market data geometry is unchanged.
+
 - `t552-dashboard-single-screen.spec.ts/dashboard-v2-1366x768-linux.png` — T-678 canonical shell labels and active-page title placement at 1366px.
 - `t552-dashboard-single-screen.spec.ts/dashboard-v2-1673x908-linux.png` — T-678 canonical shell labels and active-page title placement at 1673px.
 - `t595-portfolio-single-screen.spec.ts/portfolio-1366x768-linux.png` — T-678 canonical shell labels and overflow count at 1366px.

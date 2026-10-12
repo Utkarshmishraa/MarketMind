@@ -74,7 +74,9 @@ export default function ChartV2({ config }) {
   const [showTable, setShowTable] = useState(false);
   const [readout, setReadout] = useState('');
   const [stock, setStock] = useState('');
-  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  // Keep the server render and the first browser render deterministic. Reading Date.now() in
+  // the state initializer produced different chart markup during hydration on /chart.
+  const [nowSec, setNowSec] = useState(0);
 
   // display preferences only; they never affect ideas, trades, or order state.
   const prefsLoaded = useRef(false);
@@ -90,7 +92,11 @@ export default function ChartV2({ config }) {
     saveShow(show);
   }, [indOn, groupsOn, show]);
 
-  useEffect(() => { const t = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000); return () => window.clearInterval(t); }, []);
+  useEffect(() => {
+    setNowSec(Math.floor(Date.now() / 1000));
+    const t = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
+    return () => window.clearInterval(t);
+  }, []);
 
   // Tracker positions (all of today's legs, FILLS_FIFO_V1); the first answer picks the default symbol (Q2).
   const pickedDefault = useRef(false);
