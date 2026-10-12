@@ -6,6 +6,7 @@ const SYMBOL = '[A-Za-z]{2,20}';
 const ALLOWED = [
   /^market\/session$/,
   /^market\/indices$/,
+  /^snapshots\/status$/,
   new RegExp(`^market/option-chain/${SYMBOL}$`),
   new RegExp(`^oi/analytics/${SYMBOL}$`),
   new RegExp(`^signals/decision/${SYMBOL}$`),

@@ -289,7 +289,8 @@ describe('3. Calendar, expiries and events', () => {
 });
 
 describe('4. Data health', () => {
-  const base = { config, facts: FACTS, health: HEALTH_OK, today: TODAY_OK };
+  const base = { config, facts: FACTS, health: HEALTH_OK, today: TODAY_OK,
+    chainSnapshots: {date: D, symbols: {NIFTY: {snapshots: 375, last: stamp('10:00:00')}, BANKNIFTY: {snapshots: 375, last: stamp('09:59:00')}}} };
   it('before the open quote age and the chain are UNKNOWN, never FAIL', () => {
     const c = dataCheck({ ...base, routine: R('08:45:00'), now: ist(D, '08:45:00'), indices: null });
     expect(c.state).toBe('UNKNOWN');
@@ -305,6 +306,27 @@ describe('4. Data health', () => {
     expect(ok.state).toBe('PASS');
     const stale = { ...HEALTH_OK, jobs: [{ job: 'minute_history', last_success_session: '2026-10-05' }] };
     expect(dataCheck({ ...base, health: stale, routine: R('10:00:05'), now, indices: { indices: [{ timestamp: stamp('10:00:00') }] } }).state).toBe('FAIL');
+  });
+  it('reports the latest chain capture and fails closed when live snapshots go stale or missing', () => {
+    const now = ist(D, '10:00:05');
+    const fresh = dataCheck({...base, routine: R('10:00:05'), now});
+    expect(fresh.lines.join(' | ')).toContain('chain snapshot 5 s old (captured 10:00:00; stale after 120 s)');
+    const stale = dataCheck({...base, routine: R('10:03:00'), now: ist(D, '10:03:00'),
+      chainSnapshots: {date: D, symbols: {NIFTY: {snapshots: 2, last: stamp('10:00:00')}}}});
+    expect(stale.lines.join(' | ')).toContain('chain snapshot 3 min 00 s old');
+    expect(stale.state).toBe('FAIL');
+    expect(dataCheck({...base, routine: R('10:00:05'), now, chainSnapshots: {date: D, symbols: {}}}).state).toBe('FAIL');
+    expect(dataCheck({...base, routine: R('10:00:05'), now, chainSnapshots: {date: '2026-10-07', symbols: {NIFTY: {last: stamp('10:00:00')}}}}).state).toBe('FAIL');
+  });
+  it('labels stale prices as closed reference readings after the session, not live failures', () => {
+    const now = ist(D, '18:00:00');
+    const closed = dataCheck({...base, routine: R('18:00:00'), now,
+      indices: {indices: [{symbol: 'NIFTY', timestamp: stamp('17:35:05')}]},
+      chainSnapshots: {date: D, symbols: {NIFTY: {snapshots: 375, last: stamp('15:29:00')}}}});
+    expect(closed.lines.join(' | ')).toContain('Kite quote closed · last 17:35:05 · 24 min 55 s old');
+    expect(closed.lines.join(' | ')).toContain('Insight chain closed · last 15:29:00 · 2 h 31 min old');
+    expect(closed.state).toBe('UNKNOWN');
+    expect(closed.detail).toBe('market closed; latest readings are reference only');
   });
 });
 

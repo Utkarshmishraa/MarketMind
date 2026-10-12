@@ -10,6 +10,7 @@ import { CLOSED, NOW, OI, OPEN } from './market-insight-fixtures.js';
 describe('relay allow-list', () => {
   it('passes every read path the original UI used', () => {
     expect(insightRelayPath(['market', 'indices'])).toBe('/api/market/indices');
+    expect(insightRelayPath(['snapshots', 'status'], '?date=2026-10-08')).toBe('/api/snapshots/status?date=2026-10-08');
     expect(insightRelayPath(['oi', 'analytics', 'NIFTY'])).toBe('/api/oi/analytics/NIFTY');
     expect(insightRelayPath(['signals', 'atm-signals'])).toBe('/api/signals/atm-signals');
     expect(insightRelayPath(['confluence', 'BANKNIFTY'], '?range=3')).toBe('/api/confluence/BANKNIFTY?range=3');
