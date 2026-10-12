@@ -100,7 +100,7 @@ services:
       TRACKER_URL: http://tracker:8002
       INSIGHT_DATA_INTERNAL_URL: http://insight-data:8004
       MARKETMIND_ROLE: ${MARKETMIND_ROLE:-}
-      MIA_KITE_REDIRECT_URL: http://localhost:3300/kite-callback
+      MIA_KITE_REDIRECT_URL: https://laptop-33v4igm1.tailfa041a.ts.net/kite-callback
     depends_on:
       athena: {condition: service_healthy}
       orchestrator: {condition: service_healthy}

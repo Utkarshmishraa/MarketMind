@@ -24,7 +24,7 @@ Open the HTTPS URL printed by `tailscale serve status` on a signed-in tailnet de
 
 ## Kite callback and machine role
 
-The Docker Kite callback for this setup is fixed at `http://localhost:3300/kite-callback`. Register that exact address in the Kite developer app when logging in through Docker/main. Use `-MachineRole live` only when this Windows PC should own the Kite session; use `-MachineRole dev` on a development PC. With no role selected, Settings reports “Machine role not set” rather than guessing.
+The Docker Kite callback for the Tailnet setup is `https://laptop-33v4igm1.tailfa041a.ts.net/kite-callback`. Register that exact HTTPS address in the Kite developer app when logging in through Docker/main; a localhost callback sends remote browsers to their own device. Use `-MachineRole live` only when this Windows PC should own the Kite session; use `-MachineRole dev` on a development PC. With no role selected, Settings reports “Machine role not set” rather than guessing.
 
 Docker has no broker credentials, production data mounts, order container, automatic order capability, or AI model. The Python APIs are available only to containers on the internal network. The client image contains no Python source. The production build omits source maps, while browser-delivered JavaScript, HTML, and CSS remain inspectable by design.
 

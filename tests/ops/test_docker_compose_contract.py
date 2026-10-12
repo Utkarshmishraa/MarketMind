@@ -134,12 +134,12 @@ def test_kite_redirect_url_uses_the_single_canonical_local_address():
     client = load_compose()["services"]["client"]
     runner = DOCKER_RUNNER.read_text(encoding="utf-8")
 
-    assert client["environment"]["MIA_KITE_REDIRECT_URL"] == "http://localhost:3300/kite-callback"
+    assert client["environment"]["MIA_KITE_REDIRECT_URL"] == "https://laptop-33v4igm1.tailfa041a.ts.net/kite-callback"
     assert client["environment"]["MARKETMIND_ROLE"] == "${MARKETMIND_ROLE:-}"
     assert "[ValidateSet('', 'live', 'dev')]" in runner
     assert "$env:MARKETMIND_ROLE = $MachineRole" in runner
     assert "KiteRedirectUrl" not in runner
-    assert "localhost:3300/kite-callback" in COMPOSE.read_text(encoding="utf-8")
+    assert "laptop-33v4igm1.tailfa041a.ts.net/kite-callback" in COMPOSE.read_text(encoding="utf-8")
 
 
 def test_windows_client_image_includes_shared_orchestrator_module_and_build_urls():
