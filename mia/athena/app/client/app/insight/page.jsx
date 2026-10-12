@@ -1,6 +1,7 @@
-import InsightEmbed from '@/components/InsightEmbed';
+import {redirect} from 'next/navigation';
+import {withSearchParams} from '@/lib/page-routing';
 
-// LAN-safe since review 2026-10-08 point 2: the embed is built from the browser's own location (components/InsightEmbed).
-export default function InsightPage() {
-  return <InsightEmbed />;
+// Keep old bookmarks working while routing everyone through the single native Insight page.
+export default function InsightPage({searchParams = {}}) {
+  redirect(withSearchParams('/market-insight', searchParams));
 }

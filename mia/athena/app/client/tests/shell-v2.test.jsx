@@ -89,7 +89,7 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
   const todayRoutes = [...source.matchAll(/href: '([^']+)'/g)].map(m => m[1]);
 
   it('links every route the current shell links, plus AIAD', () => {
-    expect(todayRoutes.length).toBeGreaterThanOrEqual(15);
+    expect(todayRoutes.length).toBeGreaterThanOrEqual(14);
     const hrefs = allLinks(true).map(i => i.href);
     for (const route of todayRoutes) expect(hrefs).toContain(route);
     expect(hrefs).toContain(AIAD_URL);
@@ -98,16 +98,16 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
   it('names the Orchestrator tab Desk (user 8 Oct), puts every page on one flat bar (T-607), hides this-PC-only items off this PC', () => {
     const html = renderToStaticMarkup(<ShellV2 pathname="/news" local={false}>x</ShellV2>);
     for (const label of ['Desk', 'Personal trades', 'Market insight', 'Live chart', 'Market news', 'Portfolio',
-      'Research lab', 'Session and checks', 'Settings', 'System', 'Batch jobs', 'Market insights']) {
+      'Research lab', 'Session and checks', 'Settings', 'System', 'Batch jobs']) {
       expect(html).toContain(`>${label}</a>`);
     }
     expect(NAV.map(i => i.label)).toEqual(['Desk', 'Personal trades', 'Market insight', 'Live chart', 'Market news', 'Portfolio', 'Research lab',
-      'Session and checks', 'Settings', 'System', 'Batch jobs', 'Market insights', 'Development board', 'UX designs', 'AI & Data (AIAD) ↗']);
+      'Session and checks', 'Settings', 'System', 'Batch jobs', 'Development board', 'UX designs', 'AI & Data (AIAD) ↗']);
     const offPc = navItems(false).map(i => i.label);
     expect(offPc).not.toContain('Development board');
     expect(offPc).not.toContain('UX designs');
     expect(offPc).not.toContain('AI & Data (AIAD) ↗');
-    expect(offPc).toContain('Market insights');
+    expect(offPc).not.toContain('Market insights');
     expect(navItems(null).some(i => i.localOnly)).toBe(false);
     expect(NAV.find(i => i.external).href).toBe(AIAD_URL);
   });
