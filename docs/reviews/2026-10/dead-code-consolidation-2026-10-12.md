@@ -13,6 +13,10 @@ This is a continuation of T-370, with the user's 12 Oct request expanding the re
 
 The route regression covers both browser redirects and preservation of the Market Insight deep link. The V1 selector and 112-line V1 screen are now removed; old `?mi=v1` links mount only V2, and source-panel provenance labels remain available to the shared question components. Validation on candidate `26255bdb`: client Vitest 112 files / 1,418 tests passed; optimized Next build passed; mocked canonical-route check 1/1 passed; clean-copy client precheck passed with 250 E2E and 18 visual checks. T-608 mocked layout checks passed at four desktop sizes. Four Linux screenshots were refreshed and visually reviewed for the default-open OI table and panel-filling rows, plus the compact Chart overlay toolbar; per-image reasons are recorded in `docs/reviews/2026-10/ui-quality/00-baseline.md`.
 
+### Follow-up: legacy-named Insight modules are shared by V2
+
+A second import scan confirmed that the old screen is retired, while much of the folder named `components/market-insight` remains active implementation. `v2/MarketInsightV2.jsx` imports `InsightHeader`, `AtmSignalsTable`, the option-analysis tabs and `usePoll`; `v2/Questions.jsx` uses `TickerBar` and shared signal views; `chart-v2/IdeaCompareDialog.jsx` uses `CandlesChart`. The V2 page and chart comparison therefore depend on these files directly. Their names reflect the original module layout, not a second mounted page, so deleting them as “V1” dead code would break live V2 features. Further cleanup should move shared modules only with focused import and rendering regressions.
+
 ## Other duplicate candidates reviewed
 
 These exact body matches were found by the source scan. They are candidates for shared helpers after behavior-specific tests are inspected:
