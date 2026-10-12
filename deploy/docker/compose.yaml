@@ -13,8 +13,8 @@ x-python-defaults: &python-defaults
           && groupadd --gid 10001 mia \
           && useradd --system --uid 10001 --gid 10001 --create-home mia \
           && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
-             /opt/mia/athena/app/ai/data \
-          && chown -R 10001:10001 /var/lib/mia /opt/mia/athena/app/ai/data
+             /opt/mia/athena/app/ai/data /opt/mia/athena/data/zerodha \
+          && chown -R 10001:10001 /var/lib/mia /opt/mia/athena/app/ai/data /opt/mia/athena/data
       COPY . /opt/mia
       RUN chown -R 10001:10001 /opt/mia/athena/app/ai/data
       USER 10001:10001

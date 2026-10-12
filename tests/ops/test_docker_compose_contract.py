@@ -123,10 +123,14 @@ def test_kite_credentials_use_writable_persistent_athena_state():
 
 
 def test_candle_cache_uses_writable_persistent_volume_in_read_only_athena():
-    athena = load_compose()["services"]["athena"]
+    config = load_compose()
+    athena = config["services"]["athena"]
+    dockerfile = config["x-python-defaults"]["build"]["dockerfile_inline"]
 
     assert athena["read_only"] is True
     assert "athena-candles:/opt/mia/athena/data" in athena["volumes"]
+    assert "/opt/mia/athena/data/zerodha" in dockerfile
+    assert "chown -R 10001:10001 /var/lib/mia /opt/mia/athena/app/ai/data /opt/mia/athena/data" in dockerfile
 
 
 def test_insight_data_gets_only_a_read_only_kite_session_volume():
