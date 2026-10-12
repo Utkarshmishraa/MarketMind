@@ -75,6 +75,11 @@ This validates the merged PR head, not the new post-merge T-669/T-371 work.
   passed 15 cases: page title/tab agreement on 14 desktop routes and canonical
   names in phone navigation. The targeted shell Vitest suite previously passed
   43 tests; no screenshots were changed in this verification.
+- **T-679 — verified complete 12 Oct:** the architecture report documents the
+  evidence-based Windows Docker boundary, replay-only Compose scope, broker
+  exclusion, state and rollback expectations, and the staged implementation
+  plan delivered with T-681. This closes the design-review ticket; runtime
+  acceptance remains separate.
 - **T-371:** the probability/sizing slice passes, but the broader D-005
   regime-conditioned decision audit remains open; do not close the umbrella row.
 
