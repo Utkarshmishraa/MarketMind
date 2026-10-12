@@ -38,6 +38,7 @@ export default function LoginPage() {
           value={passcode} onChange={(e) => setPasscode(e.target.value)} disabled={state.busy} />
         <button type="submit" disabled={state.busy || !passcode}>{state.busy ? 'Checking…' : 'Log in'}</button>
         {state.error ? <p className="login-error" role="alert">{state.error}</p> : null}
+        <p><a href="/dashboard">Return to MarketMind</a></p>
         <p className="login-note">Read-only decision support. No orders are placed from MIA.</p>
       </form>
     </main>

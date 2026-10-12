@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
   T-343 (one launcher): the desktop carries ONLY four icons: MarketMind (launch + registers everything), MarketMind Update,
-  MarketMind Repair, MarketMind Tools (menu: morning check, study session, phone access, ban list, engine mode, status,
+  MarketMind Repair, MarketMind Tools (menu: morning check, study session, ban list, engine mode, status,
   build data, fault drills). The individual .cmd files stay in the repo (the Tools menu runs them); old desktop shortcuts
   that point into this folder are removed, nothing else is ever deleted.
   Builds "MarketMind.exe" on the Desktop with the C# compiler that ships with Windows (no downloads).
@@ -32,7 +32,7 @@ $shell = New-Object -ComObject WScript.Shell
 $icons = @(
   @('MarketMind Update', 'Update-MarketMind.cmd', 'Pull the latest MarketMind code and deploy it inside WSL (outside market hours)', 238),
   @('MarketMind Repair', 'Repair-MarketMind.cmd', 'Check and repair this MarketMind machine', 316),
-  @('MarketMind Tools', 'MarketMind-Tools.cmd', 'Menu: Morning Check, Study session, Phone access, F&O ban list, Signal engine mode, Status, Build data, Fault drills', 21))
+  @('MarketMind Tools', 'MarketMind-Tools.cmd', 'Menu: Morning Check, Study session, F&O ban list, Signal engine mode, Status, Build data, Fault drills', 21))
 $keep = @('MarketMind Update.lnk', 'MarketMind Repair.lnk', 'MarketMind Tools.lnk')
 foreach ($icon in $icons) {
   $sc = $shell.CreateShortcut((Join-Path $Destination "$($icon[0]).lnk"))

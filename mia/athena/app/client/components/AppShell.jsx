@@ -123,7 +123,10 @@ export default function AppShell({ children, initialShell = null }) {
   if (pathname === '/login') return <>{children}</>;
   const logout = async () => {
     await fetch('/api/web-access/logout', { method: 'POST', cache: 'no-store' }).catch(() => null);
-    window.location.replace('/login');
+    // With the Docker + Tailscale path, Tailscale itself is the access control and the app passcode gate may be off.
+    // Returning to a protected page lets an enabled gateway send the browser to /login, while an ungated deployment
+    // stays usable instead of stranding the user on a passcode form that cannot accept a login.
+    window.location.replace('/dashboard');
   };
   if (shellMode === 'v2') {
     return <ShellV2 pathname={pathname} local={local} density={density} onDensity={chooseDensity} onLogout={logout}

@@ -25,6 +25,13 @@ export async function middleware(request) {
     const hostProblem = hostRefusal(request.headers.get('host'), { remote: false, config });   // opt-in (MIA_HOST_GUARD)
     if (hostProblem) return refuse(403, `Refused: ${hostProblem}`);
     if (pathname.startsWith('/api/') && crossSite) return refuse(403, `Refused: ${crossSite}`);
+    // Docker is reached through Tailscale Serve, which supplies the access control. When the legacy
+    // passcode gateway is disabled, never strand a tailnet user on its unusable login form.
+    if (pathname === '/login' && !config.enabled && ['GET', 'HEAD'].includes(request.method)) {
+      // A relative Location keeps the public origin (for example, the tailnet HTTPS hostname)
+      // even when Next sees a loopback upstream URL behind Tailscale Serve.
+      return new NextResponse(null, { status: 307, headers: { Location: '/dashboard', 'Cache-Control': 'no-store' } });
+    }
     return NextResponse.next();
   }
 

@@ -15,17 +15,17 @@ def text(rel):
     return (ROOT / rel).read_text(encoding="utf-8")
 
 
-def test_launchers_exist_and_are_crlf():
-    for name, flag in (("Enable-Remote-Access.cmd", ""), ("Disable-Remote-Access.cmd", "-Disable")):
-        raw = (ROOT / name).read_bytes()
-        assert b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b"")
-        assert b"Set-RemoteAccess.ps1" in raw and (flag.encode() in raw)
-
-
-def test_menu_entries_registered():
+def test_legacy_wsl_remote_access_launchers_are_retired():
     tools = text("scripts/MarketMind-Tools.ps1")
-    assert "'remote-on'" in tools and "Enable-Remote-Access.cmd" in tools
-    assert "'remote-off'" in tools and "Disable-Remote-Access.cmd" in tools
+    for name in ("Enable-Remote-Access.cmd", "Disable-Remote-Access.cmd"):
+        assert not (ROOT / name).exists()
+        assert name not in tools
+
+
+def test_docker_tailscale_serve_is_the_documented_remote_path():
+    docs = text("docs/DOCKER-LOCAL.md")
+    assert "tailscale serve --bg http://127.0.0.1:3300" in docs
+    assert "Set-RemoteAccess.ps1" not in docs
 
 
 def test_script_never_opens_beyond_tailscale():
@@ -61,7 +61,8 @@ def test_passcode_and_readonly_rules_kept():
 def test_docs_present():
     doc = text("docs/designs/T-304-remote-access.md")
     assert "public IP" in doc and "Tailscale" in doc
-    assert "## Remote access over Tailscale" in text("docs/OPERATIONS.md")
+    assert "## 11. Remote access" in text("docs/OPERATIONS.md")
+    assert "DOCKER-LOCAL.md" in text("docs/OPERATIONS.md")
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")

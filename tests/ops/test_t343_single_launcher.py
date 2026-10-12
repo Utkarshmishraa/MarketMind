@@ -35,7 +35,7 @@ def test_desktop_set_is_small_and_old_cmds_stay():
     for icon in ("MarketMind Update", "MarketMind Repair", "MarketMind Tools"):
         assert f"'{icon}'" in inst
     assert "Remove-MmStaleShortcuts" in inst
-    for cmd in ("Morning-Check", "Study-MarketMind-Session", "Enable-LAN-Access", "Disable-LAN-Access", "Load-FNO-Ban-List",
+    for cmd in ("Morning-Check", "Study-MarketMind-Session", "Load-FNO-Ban-List",
                 "Signal-Engine-Mode", "Status-MarketMind", "Build-MarketMind-Data", "Run-Fault-Drills", "Export-MarketMind-Session",
                 "Import-MarketMind-Session"):
         assert (ROOT / f"{cmd}.cmd").exists(), cmd
