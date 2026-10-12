@@ -77,7 +77,7 @@ services:
         ORCHESTRATOR_INTERNAL_URL: http://orchestrator:8001
         TRACKER_INTERNAL_URL: http://tracker:8002
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:3300:3000"
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m,uid=1000,gid=1000,mode=1770
@@ -98,7 +98,7 @@ services:
       TRACKER_URL: http://tracker:8002
       INSIGHT_DATA_INTERNAL_URL: http://insight-data:8004
       MARKETMIND_ROLE: ${MARKETMIND_ROLE:-}
-      MIA_KITE_REDIRECT_URL: http://localhost:3000/kite-callback
+      MIA_KITE_REDIRECT_URL: http://localhost:3300/kite-callback
     depends_on:
       athena: {condition: service_healthy}
       orchestrator: {condition: service_healthy}
