@@ -100,7 +100,7 @@ def test_services_use_private_network_health_checks_and_bounded_logs():
 def test_state_uses_named_local_volumes_and_api_urls_use_service_dns():
     config = load_compose()
     services = config["services"]
-    assert set(config["volumes"]) == {"client-cache", "athena-state", "orchestrator-state", "tracker-state", "insight-data-state", "insight-kite-session"}
+    assert set(config["volumes"]) == {"client-cache", "athena-state", "athena-candles", "orchestrator-state", "tracker-state", "insight-data-state", "insight-kite-session"}
     assert services["client"]["environment"]["ORCHESTRATOR_INTERNAL_URL"] == "http://orchestrator:8001"
     assert services["client"]["environment"]["ATHENA_INTERNAL_URL"] == "http://athena:8000"
     assert services["client"]["environment"]["TRACKER_INTERNAL_URL"] == "http://tracker:8002"
@@ -120,6 +120,13 @@ def test_kite_credentials_use_writable_persistent_athena_state():
     assert athena["environment"]["ATHENA_KITE_ENV_FILE"] == \
         "/opt/mia/athena/app/ai/data/.env.local"
     assert "/opt/mia/athena/app/ai/data" in athena["volumes"][0]
+
+
+def test_candle_cache_uses_writable_persistent_volume_in_read_only_athena():
+    athena = load_compose()["services"]["athena"]
+
+    assert athena["read_only"] is True
+    assert "athena-candles:/opt/mia/athena/data" in athena["volumes"]
 
 
 def test_insight_data_gets_only_a_read_only_kite_session_volume():

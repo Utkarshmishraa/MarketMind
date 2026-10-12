@@ -133,6 +133,9 @@ services:
       INSIGHT_DATA_INTERNAL_URL: http://insight-data:8004
     volumes:
       - athena-state:/opt/mia/athena/app/ai/data
+      # Candle services resolve their legacy data/zerodha cache to /opt/mia/athena/data.
+      # Keep it on a persistent writable volume while the container root stays read-only.
+      - athena-candles:/opt/mia/athena/data
       - insight-kite-session:/var/lib/mia/insight-session
     networks: [backend, kite-egress]
     healthcheck:
@@ -209,6 +212,7 @@ services:
 volumes:
   client-cache: {}
   athena-state: {}
+  athena-candles: {}
   orchestrator-state: {}
   tracker-state: {}
   insight-data-state: {}
