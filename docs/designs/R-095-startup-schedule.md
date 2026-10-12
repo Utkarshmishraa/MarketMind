@@ -16,7 +16,7 @@ Systemd `OnCalendar=Mon..Fri` is NOT holiday-aware; only code is.
 
 How launch works today: `Start-MarketMind.ps1` runs `systemctl start marketmind.target mia-athena mia-orchestrator
 mia-tracker mia-client aiad-api aiad-web marketmind-watchdog.timer`, then waits for :8001/:3000/:3100 and opens the
-browser. Every enabled unit is `WantedBy=mia.target`, so insight-data, insight, collector, lan-gateway and the
+browser. Every enabled unit is `WantedBy=mia.target`, so insight-data, insight, collector and the
 timers start with the target (they are enabled by `mia/scripts/bootstrap-wsl.sh`). The launcher itself runs NO
 health check beyond a 150 s wait, no go/no-go, no scan trigger.
 
@@ -36,7 +36,6 @@ Legend: Auto = starts at launch without a click. Sess = session/holiday aware.
 | mia-insight-reference :4174 | yes | always | systemd | n/a | none | none |
 | mia-collector :8005 (signal engine) | yes if enabled | connect pre-open, trade 09:15-15:30 | systemd + own `_session_loop` | yes | (a) Kite WebSocket is opened at launch and kept 24x7; with an expired token it retries the handshake every 60 s all night and on holidays (collector.py `_supervise`; no session gate on connect, only on the stale watchdog). (b) `start_session` (warm-up: history + REST backfill + spool replay) runs once per day at >= 08:45; if the token is invalid at that moment the REST backfill fails and `session_day` is already set, so there is no re-warm after a late login (verify how `_on_gap` on first connect covers it). (c) A launch at 10:30 starts warm-up immediately (ok). | P1: allow a single re-run of `start_session` when warm-up had failures and the token becomes valid; P2: do not connect outside watch_from-10min..idle_after on trading days. Both change live code: do not ship untested. |
 | mia-client :3000 | yes | always | systemd | n/a | Dashboard polls Orchestrator (30 s). Nothing server-side depends on the tab (decision cycle moved server-side, T-260). | none |
-| mia-lan-gateway | yes | always | systemd | n/a | none | none |
 | aiad-api :8766 / aiad-web :3100 | yes (launcher) | always | systemd | n/a | none | none |
 | marketmind-watchdog.timer (scripts/watchdog.sh) | yes (launcher + enabled) | every minute, always | systemd timer | partly | Heals services 24x7 (good). Kite-token advice only 08:00-15:45 Mon-Fri (not holiday-aware: advice noise on a holiday, harmless). Hits `/health` each minute, which probes Insight/Kite token state (cheap, cached? verify). | none |
 | Watch-MarketMindWsl.ps1 (Windows task) | only if `Install-WslWatchdog` was run on a live machine | market hours only (freeze window, calendar aware) | Task Scheduler | yes | Only starts WSL when it is down inside 08:30-15:45; if WSL is down at 08:00 nothing starts it until 08:30. Acceptable. | none |

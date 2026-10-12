@@ -450,7 +450,7 @@ export function readMark(today) {
   return READ_STEPS.map(s => c[s].confirmed_at).sort().slice(-1)[0];
 }
 
-// ── risk settings (T-400), PC and phone ─────────────────────────────────────────────────────────────────────────────
+// ── risk settings (T-400) ──────────────────────────────────────────────────────────────────────────────────────────
 
 const pct = v => (v === null || v === undefined ? UNAVAILABLE : `${Number(v)}%`);
 const range = rec => (Array.isArray(rec?.range) && rec.range.length === 2 ? `${rec.range[0]}-${rec.range[1]}%` : null);
@@ -484,33 +484,19 @@ export function riskRows(risk, day, {riskError = '', dayError = '', routine} = {
   ];
 }
 
-/** The phone sees the check state and its time only: no rupee figure leaves this function (T-400 review M6). */
-export function riskForPhone(risk) {
-  if (!risk) return null;
-  return {equity: risk.equity == null ? null : 'READ', equity_as_of: risk.equity_as_of || risk.capital?.as_of || null,
-    equity_source: risk.equity_source || null, capital: {as_of: risk.capital?.as_of || null},
-    unavailable: risk.unavailable?.base ? {base: risk.unavailable.base} : {}};
-}
-export function phoneRiskLine(check) {
-  if (!check) return UNAVAILABLE;
-  return `${check.state}${check.readAt ? ` · read ${time(check.readAt)}` : ''} · amounts on the PC only`;
-}
-
 // ── controls: all of today's rows, honest about who can change them ─────────────────────────────────────────────────
 
 export const NEVER_FROM_BROWSER = Object.freeze(['engine', 'forwarding', 'trading-mode']);
-const HOW = {safety: 'read-only on purpose', 'no-endpoint': 'no safe write endpoint', control: 'control (this PC)', phone: 'read-only on the phone'};
+const HOW = {safety: 'read-only on purpose', 'no-endpoint': 'no safe write endpoint', control: 'control'};
 
-/** lib/session-controls buildControls rows, with the T-396 honesty fixes. Only the alert cap is ever writable, and only on the PC. */
-export function controlRows(input, {phone = true} = {}) {
+/** lib/session-controls buildControls rows, with the T-396 honesty fixes. */
+export function controlRows(input) {
   const rows = buildControls(input);
   return rows.map(row => {
-    const writable = row.id === 'alert-cap' && row.writable === true && !phone && !NEVER_FROM_BROWSER.includes(row.id);
-    const out = {...row, writable, how: writable ? HOW.control : row.id === 'alert-cap' && row.writable ? HOW.phone : HOW[row.readOnly] || HOW['no-endpoint']};
-    if (row.id === 'alert-cap') out.change = 'Here on the PC, or the Alerts/day selector on the Orchestrator dashboard (same saved value). Moves to Settings later (one place, design Q4).';
+    const writable = row.id === 'alert-cap' && row.writable === true && !NEVER_FROM_BROWSER.includes(row.id);
+    const out = {...row, writable, how: writable ? HOW.control : HOW[row.readOnly] || HOW['no-endpoint']};
+    if (row.id === 'alert-cap') out.change = 'Here, or the Alerts/day selector on the Orchestrator dashboard (same saved value).';
     if (row.id === 'alert-budget') out.affects = 'Approval queue: ideas past this per-session budget are tracked, never shown. Know that ideas can be withheld; the desk shows "N tracked, not shown".';
-    if (row.id === 'lan') out.affects = 'Phones on the home Wi-Fi can open MIA (passcode login). They are read-only until HTTPS is set up (then writes are allowed).';
-    if (row.id === 'lan' && input.remoteViewer === true) out.value = 'ON · this page is open over the home Wi-Fi · read-only until HTTPS';
     if (row.id === 'batches' && input.batch) {
       const bt = (input.batch.jobs || []).find(j => j.job === 'backtest_run');
       out.value = `${(input.batch.jobs || []).length} jobs · ${row.value}${bt ? ` · backtest cache: last success ${bt.last_success_session || 'never'}` : ''}`;

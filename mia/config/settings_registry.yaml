@@ -40,7 +40,7 @@ groups:
     blurb: Freeze window, timers, retention, logging, validation and backtest plumbing.
   safety:
     title: Safety
-    blurb: Host guard, phone access, test mode and loopback-only services.
+    blurb: Host guard, trusted origins, test mode and loopback-only services.
 settings:
 - id: limits.risk_pct
   group: limits
@@ -3546,22 +3546,6 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-- id: safety.phone_writes
-  group: safety
-  source:
-    kind: env
-    name: MIA_WEB_PHONE_WRITES
-    service: athena-client
-  default: 'read-only'
-  label: Phone writes
-  meaning: Phone sessions (home Wi-Fi gateway) are read-only (approvals and other changes are refused with 403 until HTTPS exists). Set to allow only after TLS is set up.
-  unit: mode
-  range: read-only | allow
-  risk_class: SAFETY_LIMIT
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: safety.clock_warn
   group: safety
   source:
@@ -3644,38 +3628,6 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-- id: safety.web_session_hours
-  group: safety
-  source:
-    kind: env
-    name: MIA_WEB_SESSION_HOURS
-    service: web
-  default: '12'
-  label: Phone login lasts
-  meaning: How long a phone-access login stays valid.
-  unit: hours
-  range: 1-72
-  risk_class: SAFETY_LIMIT
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: USER
-  how_to_change: '`Enable Phone Access` icon (scripts/Set-PhoneAccess.ps1).'
-- id: safety.phone_access
-  group: safety
-  source:
-    kind: manual
-    note: State is kept by the Enable Phone Access script (/etc/mia/web-access.json), not in a setting file.
-  default: null
-  label: Phone access
-  meaning: Whether the services can be reached from a phone on the home Wi-Fi (passcode login). Shown by the Enable Phone Access icon, not a file setting.
-  unit: state
-  range: on | off
-  risk_class: SAFETY_LIMIT
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  enforcement_evidence: Applied by the Enable/Disable-LAN-Access scripts (firewall rules), not read from this registry.
-  decided_by: USER
-  how_to_change: '`Enable Phone Access` icon (scripts/Set-PhoneAccess.ps1).'
 - id: safety.engine_loopback
   group: safety
   source:

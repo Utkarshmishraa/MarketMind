@@ -110,8 +110,8 @@ export default function SessionControl() {
   useMiaRefresh(load);
   const controls = buildControls({ ...sources, today, remoteViewer, alertCap });
 
-  // T-385: the one writable control. Existing endpoint (Orchestrator ui-prefs); phone sessions are refused by the
-  // LAN gate (read-only until HTTPS) and the refusal is shown, never hidden.
+  // T-385: the one writable control. Existing endpoint (Orchestrator ui-prefs); same-origin protections remain active
+  // for both localhost and the private Tailscale app origin.
   async function saveAlertCap(selected) {
     setCapSaving(true);
     try {

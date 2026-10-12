@@ -47,7 +47,7 @@ export function TourBar({step, onNext, onSkip}) {
 }
 
 // ── top bar: phase, data age, teaching controls, readiness ─────────────────────────────────────────────────────
-export function TopBar({phaseText, phaseTone, kiteAge, learn, onLearn, onTour, onGlossary, readiness, phoneReadOnly}) {
+export function TopBar({phaseText, phaseTone, kiteAge, learn, onLearn, onTour, onGlossary, readiness}) {
   return (
     <header className={styles.top}>
       <h1 className={styles.srOnly}>Dashboard</h1>
@@ -55,7 +55,6 @@ export function TopBar({phaseText, phaseTone, kiteAge, learn, onLearn, onTour, o
       <span className={styles.pill} data-tone={kiteAge.stale ? 'action' : kiteAge.closed ? 'info' : 'ok'} data-testid="kite-age">
         Kite indices · {kiteAge.text}</span>
       {readiness ? <ReadinessLine line={readiness} /> : <span className={`${styles.pill} ${styles.readinessReserve}`} aria-hidden="true" />}
-      {phoneReadOnly && <span className={`${styles.pill} ${styles.phoneOnly}`} data-tone="decide">Read-only (remote)</span>}
       <span className={styles.grow} />
       <button type="button" className={styles.btn} aria-pressed={learn} onClick={onLearn}>Learn {learn ? 'ON' : 'OFF'}</button>
       <button type="button" className={styles.btn} onClick={onGlossary}>Glossary</button>

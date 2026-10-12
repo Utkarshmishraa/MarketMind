@@ -68,7 +68,7 @@ describe('session control manager', () => {
   const row = (id) => rows.find((r) => r.id === id);
 
   it('lists every feature read-only with what it affects and where it is changed', () => {
-    for (const id of ['engine', 'forwarding', 'alert-budget', 'test-mode', 'recorder', 'batches', 'study', 'lan', 'phone-writes', 'learn']) {
+    for (const id of ['engine', 'forwarding', 'alert-budget', 'test-mode', 'recorder', 'batches', 'study', 'learn']) {
       expect(row(id)).toBeTruthy();
       expect(row(id).writable).toBe(false);
       expect(row(id).affects).toBeTruthy();

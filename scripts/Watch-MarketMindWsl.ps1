@@ -11,8 +11,7 @@
   -DryRun prints the decision and changes nothing.
 #>
 [CmdletBinding()]
-param([string]$Distro = 'Ubuntu-22.04', [switch]$DryRun, [switch]$AnyMachine,
-  [switch]$WebAccessOnly)   # T-383: used by the elevated on-demand task "MarketMind Web Access Reapply": only re-applies LAN/Tailscale access
+param([string]$Distro = 'Ubuntu-22.04', [switch]$DryRun, [switch]$AnyMachine)
 $ErrorActionPreference = 'Continue'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $PSScriptRoot 'MarketMind-Policy.ps1')
@@ -103,15 +102,8 @@ function Invoke-MmWatchdog {
     "- Action: $action (no wsl --shutdown / update / restart is ever run here)", "- Result: $result") |
     Set-Content -Path (Join-Path $dir ((Get-Date -Format 'yyyyMMdd-HHmmss') + '-wsl-watchdog.md')) -Encoding UTF8
   Write-MmWatchLog "WSL watchdog result: $result"
-  # T-383: WSL was (re)started, so the WSL VM address (LAN fallback) and the gateway can have changed: re-apply web access silently.
-  if ($ok) { try { $w = Invoke-MmEnsureWebAccess -Root $root -Distro $Distro -Quiet; Write-MmWatchLog "web access: $($w.Lan); $($w.Tail)" } catch { Write-MmWatchLog "web access re-apply skipped: $($_.Exception.Message)" } }
   Show-MmNotice "WSL/services were not running during market hours: $result"
   return $action
 }
 
-if ($MyInvocation.InvocationName -ne '.') {
-  if ($WebAccessOnly) {
-    # Elevated helper (scheduled task, highest privileges): never prompts; -NoTask so it does not start itself.
-    try { $w = Invoke-MmEnsureWebAccess -Root $root -Distro $Distro -Quiet -NoTask; Write-MmWatchLog "web access (helper): $($w.Lan); $($w.Tail)" } catch { Write-MmWatchLog "web access helper failed: $($_.Exception.Message)" }
-  } else { [void](Invoke-MmWatchdog) }
-}
+if ($MyInvocation.InvocationName -ne '.') { [void](Invoke-MmWatchdog) }

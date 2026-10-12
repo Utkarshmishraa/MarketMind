@@ -10,9 +10,8 @@ import AppShell from '../components/AppShell.jsx';
 import ShellV2, { fitCount } from '../components/shell-v2/ShellV2.jsx';
 import Strip, { stripView } from '../components/shell-v2/Strip.jsx';
 import { SHELL_KEY, pickShellMode, shellQuery } from '../components/shell-v2/switch.js';
-import { allLinks, HOME, isTypingTarget, namedInNav, NAV, navItems, pageNameV2, PHONE_BAR, SHORTCUTS } from '../components/shell-v2/nav.js';
+import { allLinks, documentTitleV2, HOME, isTypingTarget, namedInNav, NAV, navItems, pageNameV2, PHONE_BAR, SHORTCUTS } from '../components/shell-v2/nav.js';
 import { countdown, dataSourcePill, kiteView, modeView, phaseShort, shellPhase } from '../components/shell-v2/model.js';
-import { readOnlyFor } from '../components/shell-v2/read-only.js';
 import { createStatusPoller, kiteBooleans, SHELL_POLL_MS } from '../lib/use-shell-status.js';
 import { parseYamlSubset } from '../components/dashboard-v2/schedule.js';
 import { AIAD_URL } from '../lib/aiad.js';
@@ -97,12 +96,12 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
 
   it('names the Orchestrator tab Desk (user 8 Oct), puts every page on one flat bar (T-607), hides this-PC-only items off this PC', () => {
     const html = renderToStaticMarkup(<ShellV2 pathname="/news" local={false}>x</ShellV2>);
-    for (const label of ['Desk', 'Personal trades', 'Market insight', 'Live chart', 'Market news', 'Portfolio',
-      'Research lab', 'Session and checks', 'Settings', 'System', 'Batch jobs']) {
+    for (const label of ['Desk', 'Trades', 'O/I Data', 'Charts', 'News', 'Portfolio',
+      'Backtest', 'System Check', 'Settings', 'System', 'Batch jobs']) {
       expect(html).toContain(`>${label}</a>`);
     }
-    expect(NAV.map(i => i.label)).toEqual(['Desk', 'Personal trades', 'Market insight', 'Live chart', 'Market news', 'Portfolio', 'Research lab',
-      'Session and checks', 'Settings', 'System', 'Batch jobs', 'Development board', 'UX designs', 'AI & Data (AIAD) ↗']);
+    expect(NAV.map(i => i.label)).toEqual(['Desk', 'Trades', 'O/I Data', 'Charts', 'News', 'Portfolio', 'Backtest',
+      'System Check', 'Settings', 'System', 'Batch jobs', 'Development board', 'UX designs', 'AI & Data (AIAD) ↗']);
     const offPc = navItems(false).map(i => i.label);
     expect(offPc).not.toContain('Development board');
     expect(offPc).not.toContain('UX designs');
@@ -137,13 +136,20 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
   it('names pages once, including pages outside the bar; /fno /signals /analysis are gone (redirected)', () => {
     expect(pageNameV2('/orchestrator')).toBe('Desk');
     expect(pageNameV2('/dashboard')).toBe('Dashboard');
-    expect(pageNameV2('/backtesting')).toBe('Research lab');
+    expect(pageNameV2('/backtesting')).toBe('Backtest');
     for (const gone of ['/fno', '/signals', '/analysis']) expect(pageNameV2(gone)).not.toMatch(/F&O|Signals|Analysis/);
     expect(pageNameV2('/')).toBe('Dashboard');
   });
 
+  it('keeps descriptive document titles while navigation uses compact labels', () => {
+    expect(['/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/session'].map(documentTitleV2))
+      .toEqual(['Personal trades', 'Market insight', 'Live chart', 'Market news', 'Research lab', 'Session and checks']);
+    expect(pageNameV2('/personal-trades')).toBe('Trades');
+    expect(pageNameV2('/market-insight')).toBe('O/I Data');
+  });
+
   it('phone bottom bar uses the page names; shortcuts g d/t/i/h/c/n; ignored while typing', () => {
-    expect(PHONE_BAR.map(i => i.label)).toEqual(['Desk', 'Personal trades', 'Market insight']);
+    expect(PHONE_BAR.map(i => i.label)).toEqual(['Desk', 'Trades', 'O/I Data']);
     expect(PHONE_BAR[0].href).toBe('/orchestrator');
     expect(SHORTCUTS).toEqual({ d: '/orchestrator', t: '/personal-trades', i: '/market-insight', h: '/dashboard', c: '/chart', n: '/news' });
     expect(isTypingTarget({ tagName: 'INPUT' })).toBe(true);
@@ -307,27 +313,16 @@ describe('Kite, quote age, data source and mode (review must-fix 2)', () => {
   });
 });
 
-describe('read-only from the server flag (review must-fix 5)', () => {
-  const headers = (h) => ({ get: (k) => h[k] ?? null });
-
-  it('mirrors the server rule: LAN gateway + phone writes not allowed + not https', () => {
-    expect(readOnlyFor(headers({ 'x-mia-lan-gateway': '1' }), { phoneReadOnly: true })).toEqual({ lan: true, readOnly: true });
-    expect(readOnlyFor(headers({ 'x-mia-lan-gateway': '1', 'x-forwarded-proto': 'https' }), { phoneReadOnly: true }).readOnly).toBe(false);
-    expect(readOnlyFor(headers({ 'x-mia-lan-gateway': '1' }), { phoneReadOnly: false }).readOnly).toBe(false);
-    expect(readOnlyFor(headers({}), { phoneReadOnly: true })).toEqual({ lan: false, readOnly: false });
-  });
-
-  it('the strip shows Read-only only when the server says so', () => {
+describe('owner status strip', () => {
+  it('does not display a legacy Wi-Fi read-only indicator', () => {
     const base = { session: server('LIVE', 'ACTIVE'), sessionAt: ist('2026-10-08', '11:00'), kite: undefined, overview: null };
-    const on = renderToStaticMarkup(<Strip pageName="Dashboard" status={{ ...base, context: { ...config, lan: true, readOnly: true } }} now={ist('2026-10-08', '11:00')} density="comfort" onDensity={() => {}} />);
-    expect(on).toContain('Read-only (LAN)');
-    const off = renderToStaticMarkup(<Strip pageName="Dashboard" status={{ ...base, context: { ...config, lan: true, readOnly: false } }} now={ist('2026-10-08', '11:00')} density="comfort" onDensity={() => {}} />);
-    expect(off).not.toContain('Read-only (LAN)');
-    expect(on).toContain('>Dashboard<');
-    expect(on).toContain('data-control="learn"');
-    expect(on).toContain('data-control="tour"');
-    expect(on).toContain('data-control="refresh"');
-    expect(on).toContain('aria-label="Display density"');
+    const html = renderToStaticMarkup(<Strip pageName="Dashboard" status={{ ...base, context: { ...config, readOnly: true } }} now={ist('2026-10-08', '11:00')} density="comfort" onDensity={() => {}} />);
+    expect(html).not.toContain('Read-only (LAN)');
+    expect(html).toContain('>Dashboard<');
+    expect(html).toContain('data-control="learn"');
+    expect(html).toContain('data-control="tour"');
+    expect(html).toContain('data-control="refresh"');
+    expect(html).toContain('aria-label="Display density"');
   });
 
   it('before the first read the phase says checking, not open and not UNVERIFIED', () => {

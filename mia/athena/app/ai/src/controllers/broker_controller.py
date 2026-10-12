@@ -365,18 +365,13 @@ def personal_positions():
         raise _personal_error(error) from error
 
 
-LAN_GATEWAY_HEADER = 'x-mia-lan-gateway'   # set by client/scripts/lan-gateway.mjs on every phone request
-
-
 @router.get('/broker/kite/margins')
-def kite_margins(request: Request):
+def kite_margins():
     """T-400.1: opening_balance, live_balance, collateral from GET /user/margins/equity; nothing else (M6).
-    PC only: a request marked by the LAN gateway is refused here too (the client gate refuses it first)."""
+    The application is reached through loopback or the authenticated private Tailscale Serve endpoint."""
     from fastapi.responses import JSONResponse
     from src.services import margins_service as ms
     no_store = {'Cache-Control': 'no-store'}
-    if request.headers.get(LAN_GATEWAY_HEADER) is not None:
-        return JSONResponse({'detail': 'LAN_ACCESS_REFUSED'}, status_code=403, headers=no_store)
     try:
         return JSONResponse(ms.margins(), headers=no_store)
     except ms.MarginsError as error:

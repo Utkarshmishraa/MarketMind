@@ -228,8 +228,8 @@ export function physicalSettlementNote(p = {}, config = {}) {
 }
 
 // ── Strip ──────────────────────────────────────────────────────────────────────────────────────────────────────
-/** The day's figures. PC: risk-day (T-400) for realised net and the loss if every stop fills; phone: the Tracker day. */
-export function stripFigures({day, positions, riskDay, riskDayError, sync, asOf, phone, now = Date.now(), staleSeconds} = {}) {
+/** The day's figures. Risk and realised net come from the Orchestrator risk-day response (T-400). */
+export function stripFigures({day, positions, riskDay, riskDayError, sync, asOf, now = Date.now(), staleSeconds} = {}) {
   // the last SUCCESSFUL Kite read (a failed read also stamps last_sync_at, which would hide the real age)
   // last_sync_at is only a fallback for an older Tracker that does not send last_ok_sync_at at all; when the key is
   // present but null (no successful read since a restart) there is no age to show.
@@ -251,7 +251,7 @@ export function stripFigures({day, positions, riskDay, riskDayError, sync, asOf,
   // T-461 (risk second opinion): today's charges also in R when 1R is known (riskDay.one_r), never guessed otherwise.
   const chargesR = acctR(todayCharges.value, riskDay?.one_r);
   out.charges = {value: todayCharges.value, r: chargesR,
-    rText: chargesR != null ? `= ${fmtAcctR(chargesR)}` : (todayCharges.value == null ? null : phone ? 'R: PC only' : 'R unknown (1R not read)'),
+    rText: chargesR != null ? `= ${fmtAcctR(chargesR)}` : (todayCharges.value == null ? null : 'R unknown (1R not read)'),
     sub: todayCharges.value == null ? `${UNAVAILABLE}: ${todayCharges.reason}` : todayCharges.basis || 'Tracker charges_today contract'};
   const openSnapshot = Array.isArray(positions) ? openPnlSnapshot(positions) : null;
   out.open = openSnapshot
@@ -259,7 +259,7 @@ export function stripFigures({day, positions, riskDay, riskDayError, sync, asOf,
     : {value: day?.unrealised ?? null, count: day?.open_legs ?? null, sub: 'gross · Tracker day'};
   out.trades = {value: day?.entries_today ?? null, sub: 'count only'};
   out.discipline = dayDiscipline(day);
-  out.risk = stopRisk({riskDay, riskDayError, phone});
+  out.risk = stopRisk({riskDay, riskDayError});
   return out;
 }
 
@@ -294,8 +294,7 @@ export function dayDiscipline(day) {
 }
 
 /** "Loss if every stop fills" from risk-day: a number, or UNAVAILABLE naming the leg without a stop, with the known floor. */
-export function stopRisk({riskDay, riskDayError, phone} = {}) {
-  if (phone) return {state: 'pc-only', value: null, text: 'on the PC only'};
+export function stopRisk({riskDay, riskDayError} = {}) {
   if (!riskDay) return {state: 'unavailable', value: null, text: unavailableText(riskDayError ? `risk-day ${riskDayError}` : 'risk-day not read yet')};
   const legs = Array.isArray(riskDay.legs) ? riskDay.legs : [];
   const known = legs.filter(l => isNum(l.pnl_at_stop));
@@ -313,8 +312,7 @@ export function stopRisk({riskDay, riskDayError, phone} = {}) {
 }
 
 /** Daily budget (ADVISORY, D-006): used_pct of the budget, or UNAVAILABLE with the reason (which names the leg). */
-export function budgetLine(riskDay, {phone} = {}) {
-  if (phone) return 'Daily budget: on the PC only';
+export function budgetLine(riskDay) {
   if (!riskDay) return null;
   if (!isNum(riskDay.daily_budget)) return `Daily budget ADVISORY: ${UNAVAILABLE} (${riskDay.unavailable?.daily_budget || '1R unavailable'})`;
   if (!isNum(riskDay.used_pct)) return `Daily budget ADVISORY ${fmtRupees(riskDay.daily_budget, {signed: false})}: used ${UNAVAILABLE} (${riskDay.unavailable?.used || 'an input is unknown'})`;
@@ -393,7 +391,7 @@ export function bandLine(strip, {budget = null, afterClose = false} = {}) {
   const parts = [
     {key: 'realised', label: strip.realised?.label || 'Realised today', value: fmtRupees(strip.realised?.value), tone: tone(strip.realised?.value)},
     {key: 'open', label: 'Open P&L', value: `${fmtRupees(strip.open?.value)}${stale ? ' · fills STALE' : ''}`, tone: stale ? 'act' : tone(strip.open?.value)},
-    {key: 'risk', label: 'Loss if every stop fills', value: r.state === 'ok' ? r.text : r.state === 'pc-only' ? 'PC only' : UNAVAILABLE, tone: r.state === 'unavailable' ? 'act' : undefined},
+    {key: 'risk', label: 'Loss if every stop fills', value: r.state === 'ok' ? r.text : UNAVAILABLE, tone: r.state === 'unavailable' ? 'act' : undefined},
     {key: 'trades', label: 'Trades today', value: `${fmtInt(strip.trades?.value)}${strip.discipline?.entries?.reached ? ' · advisory limit reached' : ''}`, tone: strip.discipline?.entries?.reached ? 'act' : undefined},
   ];
   if (budget && /UNAVAILABLE/.test(budget)) parts.push({key: 'budget', label: 'Daily budget', value: UNAVAILABLE, tone: 'act'});
@@ -675,10 +673,10 @@ export const READ_PATHS = Object.freeze({
   positions: '/api/tracker/personal/positions?status=all',
   trades: '/api/tracker/personal/trades?from&to',
   analytics: '/api/tracker/analytics?period (Performance view only)',
-  riskDay: '/api/orchestrator/risk-day (PC only)',
+    riskDay: '/api/orchestrator/risk-day',
 });
-export function readPlan({view, phone}) {
-  return {positions: true, trades: true, analytics: view === 'performance', riskDay: !phone};
+export function readPlan({view}) {
+  return {positions: true, trades: true, analytics: view === 'performance', riskDay: true};
 }
 
 export const copySymbol = p => kiteSymbol(p?.tradingsymbol);

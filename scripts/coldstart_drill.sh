@@ -112,7 +112,7 @@ svc() { # unit required(yes|opt)
   else fail "$u" "state=$st enabled=$en"; fi
 }
 for u in mia-athena mia-orchestrator mia-tracker mia-client mia-insight-data mia-insight aiad-api aiad-web; do svc "$u" yes; done
-svc mia-collector opt; svc mia-lan-gateway opt
+svc mia-collector opt
 for u in mia.target marketmind.target; do
   [ "$(systemctl is-active "$u" 2>/dev/null)" = active ] && pass "$u" "active" || fail "$u" "not active: the units are not held by the target"
 done

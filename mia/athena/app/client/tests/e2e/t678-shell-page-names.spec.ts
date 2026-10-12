@@ -1,11 +1,11 @@
 import {test, expect} from './support/test';
 
-const PAGE_TAB_NAMES = [
-  ['/personal-trades', 'Personal trades'], ['/market-insight', 'Market insight'], ['/chart', 'Live chart'],
-  ['/news', 'Market news'], ['/portfolio', 'Portfolio'], ['/backtesting', 'Research lab'],
-  ['/session', 'Session and checks'], ['/settings', 'Settings'], ['/system', 'System'], ['/batches', 'Batch jobs'],
-  ['/development', 'Development board'], ['/ux-designs', 'UX designs'], ['/insight', 'Market insight'],
-  ['/orchestrator', 'Desk'],
+const PAGE_NAMES = [
+  ['/personal-trades', 'Personal trades', 'Trades'], ['/market-insight', 'Market insight', 'O/I Data'], ['/chart', 'Live chart', 'Charts'],
+  ['/news', 'Market news', 'News'], ['/portfolio', 'Portfolio', 'Portfolio'], ['/backtesting', 'Research lab', 'Backtest'],
+  ['/session', 'Session and checks', 'System Check'], ['/settings', 'Settings', 'Settings'], ['/system', 'System', 'System'], ['/batches', 'Batch jobs', 'Batch jobs'],
+  ['/development', 'Development board', 'Development board'], ['/ux-designs', 'UX designs', 'UX designs'], ['/insight', 'Market insight', 'O/I Data'],
+  ['/orchestrator', 'Desk', 'Desk'],
 ] as const;
 
 test.beforeEach(async ({page}) => {
@@ -18,25 +18,25 @@ test.beforeEach(async ({page}) => {
   });
 });
 
-for (const [route, name] of PAGE_TAB_NAMES) {
-  test(`page title and visible tab use the same name: ${route}`, async ({page}) => {
+for (const [route, title, label] of PAGE_NAMES) {
+  test(`page ${route} keeps its title and uses the requested navigation label`, async ({page}) => {
     await page.setViewportSize({width: 1536, height: 730});
     const response = await page.goto(route, {waitUntil: 'domcontentloaded'});
     expect(response?.status(), `${route} document response`).toBeLessThan(400);
-    await expect(page).toHaveTitle(`${name} · MarketMind`);
+    await expect(page).toHaveTitle(`${title} · MarketMind`);
     const primary = page.getByRole('navigation', {name: 'Primary'});
     // The shell starts with every link in the bar, then measures its width in a
     // layout effect and moves overflow into More. Wait for that responsive
     // layout before sampling the tab; an immediate count can race the measure.
     const moreButton = primary.getByRole('button', {name: /More pages/});
     await expect(moreButton).toBeVisible();
-    let tab = primary.getByRole('link', {name, exact: true});
+    let tab = primary.getByRole('link', {name: label, exact: true});
     if (await tab.count() === 0) {
       await moreButton.click();
-      tab = primary.getByRole('link', {name, exact: true});
+      tab = primary.getByRole('link', {name: label, exact: true});
     }
     await expect(tab).toBeVisible();
-    await expect(tab).toHaveText(name);
+    await expect(tab).toHaveText(label);
   });
 }
 
@@ -59,11 +59,11 @@ test('active portfolio tab is not clipped at the More boundary', async ({page}) 
   }
 });
 
-test('phone navigation uses the same Personal trades and Market insight names', async ({page}) => {
+test('phone navigation uses the requested Trades and O/I Data labels', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await page.goto('/personal-trades', {waitUntil: 'domcontentloaded'});
   const phone = page.getByRole('navigation', {name: 'Phone navigation'});
-  await expect(phone.getByRole('link', {name: 'Personal trades', exact: true})).toHaveText('Personal trades');
+  await expect(phone.getByRole('link', {name: 'Trades', exact: true})).toHaveText('Trades');
   await page.goto('/market-insight', {waitUntil: 'domcontentloaded'});
-  await expect(phone.getByRole('link', {name: 'Market insight', exact: true})).toHaveText('Market insight');
+  await expect(phone.getByRole('link', {name: 'O/I Data', exact: true})).toHaveText('O/I Data');
 });

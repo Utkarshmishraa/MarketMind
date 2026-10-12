@@ -1,6 +1,6 @@
 'use client';
 // T-391 Journal, import and reconcile view. The ManualTradeJournal (T-166/T-385, MANUAL records, evidence only) and the
-// Console tradebook import stay reachable here on the PC. The nightly reconcile has no backend endpoint yet: it is
+// Console tradebook import stay reachable here. The nightly reconcile has no backend endpoint yet: it is
 // UNAVAILABLE with its backend ticket, never a made-up "matched".
 import {backendFetch} from '@/lib/api-client';
 import ManualTradeJournal from '../ManualTradeJournal';
@@ -16,14 +16,7 @@ export function ReconcileBlock() {
   </section>;
 }
 
-export default function JournalView({phone, onImported}) {
-  if (phone) {
-    return <section className={styles.panel} data-testid="journal-phone">
-      <h2>Journal, import and reconcile</h2>
-      <p className={styles.note}>Read-only on the phone: the manual journal, the tradebook import and the reconcile are done on the PC.</p>
-      <ReconcileBlock />
-    </section>;
-  }
+export default function JournalView({onImported}) {
   return <div className={styles.stack}>
     <ReconcileBlock />
     <section className={styles.panel} aria-labelledby="pt2-import">

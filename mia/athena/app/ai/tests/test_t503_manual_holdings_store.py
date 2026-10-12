@@ -22,7 +22,6 @@ from src.services import holdings_sync_service  # noqa: E402
 from src.services import manual_holdings_store as store  # noqa: E402
 
 URL = "/zerodha/holdings/manual"
-LAN = {"x-mia-lan-gateway": "1"}
 
 # The exact shape PortfolioPage.jsx keeps in localStorage 'athena_portfolio_holdings'.
 BROWSER_ROWS = [
@@ -60,29 +59,6 @@ def test_put_replaces_the_whole_list(client):
     assert client.get(URL).json()["count"] == 0
 
 
-def test_lan_read_has_quantity_and_percent_only_no_rupee_values(client):
-    client.put(URL, json={"rows": BROWSER_ROWS})
-    body = client.get(URL, headers=LAN).json()
-    assert body["rupees"] is False
-    for row in body["rows"]:
-        assert set(row) == {"id", "instrument", "name", "isin", "qty", "netChg", "dayChg"}
-    assert body["rows"][0]["qty"] == 10 and body["rows"][0]["netChg"] == 7.12
-    for value in (1400.5, 1500.25, 14005, 15002.5, 997.5):
-        assert str(value) not in client.get(URL, headers=LAN).text
-    # an empty header value is still a gateway request (the gateway overwrites, middleware tests with !== null)
-    assert client.get(URL, headers={"x-mia-lan-gateway": ""}).json()["rupees"] is False
-
-
-def test_lan_writes_are_refused_and_change_nothing(client):
-    client.put(URL, json={"rows": BROWSER_ROWS})
-    put = client.put(URL, json={"rows": []}, headers=LAN)
-    post = client.post(f"{URL}/import", json={"rows": [{"id": "x1", "instrument": "SBIN", "qty": 1}]}, headers=LAN)
-    assert (put.status_code, put.json()) == (403, {"detail": "LAN_ACCESS_REFUSED"})
-    assert (post.status_code, post.json()) == (403, {"detail": "LAN_ACCESS_REFUSED"})
-    body = client.get(URL).json()
-    assert body["count"] == 2 and body["migratedAt"] is None
-
-
 def test_read_serves_the_store_and_never_calls_kite_or_the_network(client, monkeypatch):
     client.put(URL, json={"rows": BROWSER_ROWS})
 
@@ -94,7 +70,6 @@ def test_read_serves_the_store_and_never_calls_kite_or_the_network(client, monke
     monkeypatch.setattr(holdings_sync_service, "_call_mcp", forbidden)
     monkeypatch.setattr(socket, "create_connection", forbidden)
     monkeypatch.setattr(socket.socket, "connect", forbidden)
-    assert client.get(URL, headers=LAN).json()["count"] == 2
     assert client.get(URL).json()["count"] == 2
 
 

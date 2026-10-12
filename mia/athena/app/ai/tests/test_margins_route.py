@@ -134,14 +134,6 @@ def test_unconfigured_is_503_fixed_code(monkeypatch):
     assert response.status_code == 503 and response.json() == {"detail": "KITE_NOT_CONFIGURED"}
 
 
-@pytest.mark.parametrize("value", ["1", "0", "anything"])
-def test_lan_gateway_marked_request_is_403_without_a_kite_call(monkeypatch, value):
-    calls = []
-    response = route(monkeypatch, kite(calls=calls), headers={"x-mia-lan-gateway": value})
-    assert response.status_code == 403 and response.json() == {"detail": "LAN_ACCESS_REFUSED"}
-    assert calls == []
-
-
 def test_cache_one_upstream_call_per_ten_seconds():
     calls, clock = [], [1000.0]
     client = kite(calls=calls)

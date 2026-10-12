@@ -22,7 +22,7 @@ function Unknown($m) { $unknown.Add($m); Write-Host "  [UNKNOWN] $m" }
 
 # Same list as Move-MarketMindOwner.ps1 / Install-WslWatchdog.ps1 (machine-wide task names).
 $taskNames = @('MarketInteliAssist-WSL', 'MarketMind WSL Watchdog', 'MarketMind Evening Study',
-  'MarketMind Web Access Reapply', 'MarketMind-WSL-KeepAlive')
+  'MarketMind-WSL-KeepAlive')
 
 function Get-Sid([string]$name) {
   $n = $name; if ($n -notmatch '\\') { $n = "$env:COMPUTERNAME\$n" }

@@ -13,7 +13,6 @@ import { CALLBACK_TEXT, CallbackView } from './CallbackView';
  * T-397 must-fix 2: the one-time request token is read once, removed from the address bar at once, kept only in this
  * effect's memory and posted to Athena in a request BODY. It is never rendered, copied, stored or pasted: on failure
  * the page offers "Open Kite login again" with the error (a request token lives only a few minutes anyway).
- * Over the home Wi-Fi the gateway refuses this page and every Kite route (lib/web-access.mjs).
  */
 export default function KiteCallbackPage() {
   // phase: reading | connecting | success | failed | none

@@ -43,7 +43,7 @@ function Get-Sid([string]$account) {
   try { return (New-Object Security.Principal.NTAccount($account)).Translate([Security.Principal.SecurityIdentifier]).Value } catch { return '' }
 }
 # MarketMind scheduled tasks are machine-wide names; only the ones that run as $Sid are touched.
-$taskNames = @('MarketInteliAssist-WSL', 'MarketMind WSL Watchdog', 'MarketMind Evening Study', 'MarketMind Web Access Reapply')
+$taskNames = @('MarketInteliAssist-WSL', 'MarketMind WSL Watchdog', 'MarketMind Evening Study')
 function Get-TasksOf([string]$Sid) {
   @(foreach ($n in $taskNames) {
     $t = Get-ScheduledTask -TaskName $n -ErrorAction SilentlyContinue

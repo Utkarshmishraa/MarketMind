@@ -375,7 +375,7 @@ export function subscribePortfolioSocket(portfolioId, onMessage, onStatus) {
 
   const connect = () => {
     if (closedByCaller) return;
-    // T-231: over home Wi-Fi the stream base is the same-origin proxy, which does not carry WebSockets.
+    // Remote streams use the same-origin proxy, which does not carry WebSockets.
     if (!/^wss?:\/\//.test(wsBase)) { onStatus?.('closed'); return; }
     try {
       ws = new WebSocket(`${wsBase}/ws/portfolio?portfolio=${encodeURIComponent(portfolioId)}`);
@@ -433,7 +433,7 @@ export function subscribeScanStatusSocket(onMessage, onStatus) {
 
   const connect = () => {
     if (closedByCaller) return;
-    // T-231: over home Wi-Fi the stream base is the same-origin proxy, which does not carry WebSockets.
+    // Remote streams use the same-origin proxy, which does not carry WebSockets.
     if (!/^wss?:\/\//.test(wsBase)) { onStatus?.('closed'); return; }
     try {
       ws = new WebSocket(`${wsBase}/ws/scan-status`);
@@ -496,7 +496,7 @@ export async function getTickerScanStatus() {
   const response = await tracedFetch('/api/tickers/scan/status', { cache: 'no-store' });
   if (!response.ok) {
     // CURRENT_STATE 7 Oct ("Scan status unavailable" over LAN, cause unconfirmed): keep the reason the gate or the
-    // service gave (e.g. 401 "Login required" from the LAN login, 502 from the gateway) so the banner can show it.
+    // service gave (for example, 502 from an unavailable upstream) so the banner can show it.
     let detail = '';
     try { detail = (await response.json())?.detail || ''; } catch { /* not JSON */ }
     throw new Error(`${typeof detail === 'string' && detail ? detail : 'Failed to fetch ticker scan status'} (HTTP ${response.status})`);

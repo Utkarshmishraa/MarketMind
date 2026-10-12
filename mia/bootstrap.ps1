@@ -122,7 +122,7 @@ Pass '.wslconfig'
 # ── 4b. Internet from inside WSL ─────────────────────────────────────────────
 # Mirrored networking does not work on every Windows build (7 Oct 2026, build 29680: WSL came up with only a
 # loopback interface, so apt could not resolve archive.ubuntu.com). NAT always works and the suite supports it
-# (LAN access uses the port-proxy path; Ollama is installed inside WSL), so fall back to NAT instead of failing.
+# (Tailscale Serve runs on Windows; Ollama is installed inside WSL), so fall back to NAT instead of failing.
 function WslOnline { (InWsl 'for i in 1 2 3 4 5; do getent hosts archive.ubuntu.com >/dev/null 2>&1 && exit 0; sleep 2; done; exit 1') -eq 0 }
 if (-not (WslOnline)) {
   $cfg = if (Test-Path $wslConfig) { Get-Content $wslConfig -Raw } else { '' }

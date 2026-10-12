@@ -5,7 +5,6 @@
 //   2 Open Kite login: Kite returns to the callback, which completes the connection. The request token is never shown,
 //     kept in the address bar or pasted. The redirect URL is READ from this machine's configuration.
 //   3 Run the read-only permission checks.
-// PC only: KitePhoneCard is the only thing the phone ever gets (no field, no key hint, no user ID, no cash).
 import {useState} from 'react';
 import {KITE_LOGIN_PATH, disconnectKite, getKiteDiagnostics, saveKiteAppCredentials} from '@/lib/api-client';
 import {copyPlainText} from '@/lib/clipboard';
@@ -19,7 +18,6 @@ export const KITE_TEXT = {
   disconnect: 'Ends the API session and keeps the key and secret; prices and fills stop until step 2.',
   disconnectConfirm: 'Disconnect Kite? This ends the API session and keeps the key and secret. Prices, quotes and fills stop until you log in again (step 2).',
   noToken: 'The request token is never shown, kept in the address bar or pasted (it lives only a few minutes).',
-  lanRule: 'Through the legacy home Wi-Fi gateway the server refuses credential, login, account, holdings-import, margins and diagnostics requests; no form field is rendered there. Tailscale access is controlled by the private tailnet.',
 };
 
 export function RedirectUrl({redirect, onCopied}) {
@@ -169,21 +167,8 @@ export function KiteConnection({state, status, redirect, cashLine, learn, onChan
         <button type="button" className={`${styles.btn} ${styles.neg}`} onClick={disconnect} disabled={busy === 'disc' || !status?.hasAccessToken}>Disconnect</button>
         <span className={styles.note}>{KITE_TEXT.disconnect} Asks to confirm.</span>
       </div>
-      <p className={styles.note}>{KITE_TEXT.lanRule}</p>
       <p className={styles.note}>Session expiry: {KITE_DOC.sessionEndIst} IST the next day (<a href={KITE_DOC.url} target="_blank" rel="noopener noreferrer">{KITE_DOC.source}</a>, read {KITE_DOC.read}).</p>
       {msg ? <p className={styles.msg} role="status">{msg}</p> : null}
-    </section>
-  );
-}
-
-/** The phone's only Kite view: the state word and line, nothing else (no key hint, user ID or cash). */
-export function KitePhoneCard({state}) {
-  const line = state.code === 'CONNECTED' ? state.line.replace(/ · login time not reported by Athena$/, '') : state.line;
-  return (
-    <section className={styles.card} aria-label="Zerodha Kite (read-only)">
-      <h2 className={styles.h2}>Zerodha Kite <Tag tone={state.tone}>{state.tag}</Tag></h2>
-      <p className={styles.note}>{line} · log in only on the live PC.</p>
-      <p className={styles.note}>No user ID, cash or key hint over the Wi-Fi. Changes are made on the desk PC.</p>
     </section>
   );
 }

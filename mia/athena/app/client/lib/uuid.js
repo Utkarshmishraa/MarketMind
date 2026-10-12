@@ -1,4 +1,4 @@
-// crypto.randomUUID exists only in secure contexts (HTTPS or localhost). The LAN page is plain http://<lan-ip>, where
+// crypto.randomUUID exists only in secure contexts (HTTPS or localhost). An arbitrary remote HTTP host is not secure, where
 // calling it throws "crypto.randomUUID is not a function" and breaks every caller. Same value shape either way.
 export function randomId() {
   const c = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;

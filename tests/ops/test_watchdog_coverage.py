@@ -1,5 +1,5 @@
-"""T-445 watchdog coverage (01 F18, F19, P2-7): mia-lan-gateway watched as an optional unit, an advisory when a listed
-timer's last trigger is older than its period + 5 minutes, and status.json carries written_at.
+"""T-445 watchdog coverage: retired LAN gateway absent, an advisory when a listed timer's last trigger is older than its
+period + 5 minutes, and status.json carries written_at.
 
 Reads scripts/watchdog.sh and runs only its pure timer_overdue function in bash; touches no service."""
 from __future__ import annotations
@@ -26,15 +26,9 @@ def _timers() -> dict[str, int]:
     return {m.group(1): int(m.group(2)) for m in re.finditer(r'"([\w-]+)\|(\d+)"', block.group(1))}
 
 
-def test_lan_gateway_is_watched_as_optional_unit():
-    checks = _checks()
-    assert "mia-lan-gateway" in checks
-    assert checks["mia-lan-gateway"].startswith("http://127.0.0.1:3001/")
-    # optional: the generic loop skips units that are not installed or not enabled, and it is not "required"
-    assert 'systemctl cat "$unit.service" >/dev/null 2>&1 || continue' in WATCHDOG
-    lib = (ROOT / "scripts" / "watchdog-lib.sh").read_text(encoding="utf-8")
-    required = re.search(r"is_required\(\) \{ case \"\$1\" in ([^)]*)\)", lib).group(1)
-    assert "mia-lan-gateway" not in required
+def test_retired_lan_gateway_is_not_watched_or_installed():
+    assert "mia-lan-gateway" not in WATCHDOG
+    assert not (ROOT / "mia" / "deploy" / "systemd" / "mia-lan-gateway.service.in").exists()
 
 
 def test_listed_timers_exist_as_units_with_sane_periods():

@@ -1,4 +1,4 @@
-# Architecture (as of 7 Oct 2026, code `5b3d17e`)
+# Architecture (updated 12 Oct 2026)
 
 The canonical boundary matrix is `mia/SERVICE_RESPONSIBILITIES.md`. It is dated 2 Oct and partly outdated: it
 still describes Insight as Fyers-backed, the Tracker as "not built" and breadth as stubbed. This file reflects the
@@ -7,7 +7,7 @@ current code. Where they differ, this file and the code win. The discrepancies a
 ## 1. Deployment topology
 ```
 Windows 10/11 (live: RTX 5070 Ti; dev: RTX 2060)
-├─ Launch / Update / Repair / Tools / LAN-access .cmd scripts  (repo root, scripts/*.ps1, PowerShell 5.1)
+├─ Launch / Update / Repair / Tools .cmd scripts  (repo root, scripts/*.ps1, PowerShell 5.1)
 ├─ Ollama for Windows (:11434, reused by WSL via mirrored networking when present)
 └─ WSL Ubuntu-22.04 (systemd)
    ├─ /opt/marketmind  one clone of this repo (origin = the Windows checkout; deployed by `marketmind update <ref>`)
@@ -17,7 +17,8 @@ Windows 10/11 (live: RTX 5070 Ti; dev: RTX 2060)
    ├─ data: /opt/mia/*/data, /var/lib/mia, /var/lib/aiad; logs: journald, /var/log/marketmind
    └─ units: marketmind.target -> mia-* and aiad-* services, timers (batches, watchdog, preopen, bundle, disk guard)
 ```
-Services listen on 127.0.0.1 only. The LAN path is the separate read-only gateway (section 5).
+The Windows Docker app publishes one loopback entry point on port 3000. Windows Tailscale Serve provides private HTTPS
+access to that same app. Python services remain on private container networks; there is no Wi-Fi gateway or passcode page.
 
 ## 2. Services
 | Unit | Port | Owns | Must not |
@@ -29,7 +30,6 @@ Services listen on 127.0.0.1 only. The LAN path is the separate read-only gatewa
 | `mia-insight-data` | 8004 | option chain, OI analytics, PCR per window, walls, max pain, buildup (`insight_data/`), minute snapshots | count as independent confirmation of Kite |
 | `mia-insight` | 4173 | Insight UI (Kite-built data) | treat Kite-built data as independent of Kite |
 | `mia-collector` | 8005 | signal engine (`signal_engine/`), observe-only | forward alerts |
-| `mia-lan-gateway` | 127.0.0.1:3001 + LAN IP:3010 | passcode login, read-only enforcement for remote sessions, traffic log (`athena/app/client/scripts/lan-gateway.mjs`) | allow writes from remote sessions |
 | `aiad-api` / `aiad-web` | 8766 / 3100 | AI runtime, routing, chat, knowledge; consumes MIA's public HTTP API only | approve or execute trades |
 | Notifier (`telegram_bot`) | 8003 | Telegram delivery | it is deferred, and forwarding is OFF |
 
@@ -60,17 +60,10 @@ AIAD ◄── MIA public HTTP API (evidence only) ; AIAD never writes trading s
 - **Kite MCP:** the client in Athena is limited to a 15-name read-only tool allowlist. Order tools are permanently
   excluded.
 
-## 5. Remote access (read-only)
-- **LAN** (`docs/designs/T-380-mirrored-mode.md`)
-  - On the mirrored-mode live machine, the gateway binds `192.168.1.14:3010` inside WSL.
-  - The Windows Firewall rule `MarketMind-PhoneAccess` is Private profile, LocalSubnet only. The Hyper-V rule is
-    `MarketMind-PhoneAccess-HyperV`.
-  - There is no port proxy. Port 3000 is owned by WSL in mirrored mode, so a port proxy never listens.
-  - NAT mode keeps the older port-proxy topology.
-- **Tailscale** (`scripts/Set-RemoteAccess.ps1`): still uses a `:3000` port proxy, which is probably broken in
-  mirrored mode for the same reason. This is open.
-- **Remote sessions** are read-only: writes get HTTP 403 until HTTPS exists. Public-IP exposure is refused
-  (`docs/designs/T-381-remote-access-security.md`).
+## 5. Remote access
+Tailscale Serve runs on Windows and forwards private tailnet HTTPS traffic to `http://127.0.0.1:3000`.
+The app uses the same owner view over localhost and the private `*.ts.net` name. Same-origin checks remain enabled.
+Do not enable Tailscale Funnel or router port forwarding. Setup and checks are in `docs/DOCKER-LOCAL.md`.
 
 ## 6. Release and quality pipeline
 `scripts/release-gate.sh <commit>` runs these against a `git archive` of the commit:

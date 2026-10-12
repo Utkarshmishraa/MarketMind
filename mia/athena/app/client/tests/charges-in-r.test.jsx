@@ -19,8 +19,10 @@ describe('charges today in R', () => {
     expect(s.charges.r).toBeNull();
     expect(s.charges.rText).toBe('R unknown (1R not read)');
   });
-  it('on the phone 1R is not read by design: R: PC only', () => {
-    expect(stripFigures({ day: { costs: 600 }, positions: [leg], now: today, riskDay: null, phone: true }).charges.rText).toBe('R: PC only');
+  it('a remote client shows the same sourced 1R value when the risk-day payload is available', () => {
+    const s = stripFigures({ day: { costs: 600 }, positions: [leg], now: today, riskDay: { one_r: 6000 }, phone: true });
+    expect(s.charges.r).toBeCloseTo(0.1);
+    expect(s.charges.rText).toBe('= 0.10 R (acct)');
   });
   it('no charges figure: no R text, never a zero', () => {
     const s = stripFigures({ day: {}, riskDay: { one_r: 6000 } });

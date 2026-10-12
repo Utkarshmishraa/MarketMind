@@ -22,7 +22,7 @@ Facts moved from Claude's local auto-memory into these docs:
 - the release flow and the branch quirk
 - the user decisions of 2, 5 and 6 Oct
 - the Liquide benchmark summary
-- the LAN fix for mirrored mode
+- private remote access through Tailscale Serve
 - the M1 milestone
 - collaboration lanes
 - the frozen originals
@@ -51,7 +51,7 @@ Facts moved from Claude's local auto-memory into these docs:
 
   It needs one administrator prompt.
 - **WSL networking:** `.wslconfig` mirrored mode is used on the live machine. Choose deliberately on a dev
-  machine. The LAN scripts detect the mode.
+  machine. Tailscale Serve exposes the private app entry point; the retired LAN gateway is not installed.
 - **Claude Code:** sign in. Project instructions load from `CLAUDE.md`.
 - **Codex:** sign in separately if it is used.
 - **Second Windows user** on the same PC, if any: run
@@ -61,7 +61,7 @@ Facts moved from Claude's local auto-memory into these docs:
 - **Kite API key and secret, access tokens:** `/opt/mia/athena/app/ai/.env.local`, `/etc/mia/athena.env`,
   `/etc/mia/orchestrator.env`.
 - **AIAD service-client token, cloud CLI logins:** `AIAD_ANALYSIS_PROVIDERS` machines only.
-- **LAN/remote passcode and allowed hosts:** `/etc/mia/web-access.json`, `web-access.env`.
+- **Remote access:** Tailscale account/device authorization. The retired Wi-Fi gateway and passcode files are not used.
 - **Telegram bot token,** if ever configured.
 - **Personal data:** `auth.json` files, Tailscale login, GitHub credentials, and any broker statements or
   screenshots with account data.

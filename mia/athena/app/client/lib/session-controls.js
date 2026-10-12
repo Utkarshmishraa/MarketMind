@@ -61,10 +61,10 @@ export function alertCapBody(selected, source = 'athena') {
 const how = (row, fallback) => (row?.how_to_change ? String(row.how_to_change) : fallback);
 
 /**
- * @param {{overview?: any, today?: any, testMode?: any, engine?: any, batch?: any, remoteViewer?: boolean|null, alertCap?: any}} input
+ * @param {{overview?: any, today?: any, testMode?: any, engine?: any, batch?: any, alertCap?: any}} input
  * @returns {Array<{id:string,name:string,state:'on'|'off'|'unknown',value:string,affects:string,change:string,detail:string,writable:boolean,readOnly:'safety'|'no-endpoint'|null,link?:string,choices?:string[],selected?:string}>}
  */
-export function buildControls({overview = null, today = null, testMode = null, engine = null, batch = null, remoteViewer = null, alertCap = undefined} = {}) {
+export function buildControls({overview = null, today = null, testMode = null, engine = null, batch = null, alertCap = undefined} = {}) {
   const s = byId(overview);
   const c = checkMap(today);
   const out = [];
@@ -180,25 +180,6 @@ export function buildControls({overview = null, today = null, testMode = null, e
     change: 'Tools: scripts/Install-StudySchedule.ps1.',
   });
 
-  // LAN / phone access: the switch is the Windows script; we only report what this browser shows.
-  const phone = s['safety.phone_access'];
-  add({
-    id: 'lan', name: 'LAN / phone access', state: remoteViewer === true ? 'on' : 'unknown',
-    value: remoteViewer === true ? 'ON (this page is open over the home Wi-Fi)' : remoteViewer === false ? 'not visible from this PC' : 'checking…',
-    affects: 'Whether a phone on the home Wi-Fi can open MIA (passcode login).',
-    change: how(phone, 'Tools: Enable/Disable Phone Access (scripts/Set-PhoneAccess.ps1).'),
-  });
-
-  // Phone / remote writes.
-  const writes = s['safety.phone_writes'];
-  add({
-    id: 'phone-writes', name: 'Phone / remote changes', state: !writes?.display || String(writes.display).startsWith('not visible') ? 'unknown' : String(writes.display).startsWith('allow') ? 'on' : 'off',
-    value: writes?.display || 'not reported',
-    affects: 'Phone sessions: read-only (changes refused) until HTTPS is set up. Remote access: scripts/Set-RemoteAccess.ps1.',
-    change: how(writes, 'Service environment on the machine.'),
-    detail: writes?.meaning || '',
-  });
-
   // Learn mode default (Orchestrator dashboard coach, per browser).
   add({
     id: 'learn', name: 'Learn mode (default)', state: 'on', value: 'ON by default · per browser',
@@ -219,4 +200,4 @@ export function buildControls({overview = null, today = null, testMode = null, e
 }
 
 /** Rows that have no endpoint behind them (for the lead's list). The alert cap is the only writable row (T-385). */
-export const NO_ENDPOINT = ['study', 'lan', 'learn'];
+export const NO_ENDPOINT = ['study', 'learn'];

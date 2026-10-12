@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 UNITS = ROOT / "mia/deploy/systemd"
 
 LONG_RUNNING = ("mia-orchestrator", "mia-tracker", "mia-athena", "mia-client", "mia-collector", "mia-insight-data",
-                "mia-insight", "mia-lan-gateway")
+                "mia-insight")
 RETIRED = ("mia-insight-reference", "mia-insight-compare")   # T-594 (D-34)
 
 

@@ -396,9 +396,8 @@ export function phaseFor(config, now) {
   try { return phaseAt({schedule: config.schedule, calendar: config.calendar, rules: config.rules || {}}, now); } catch { return null; }
 }
 
-/** Which section opens first: Kite when it needs attention (and this is not the phone), else Rules and limits. */
-export function initialSection(state, phone) {
-  if (phone) return 'kite';
+/** Which section opens first: Kite when it needs attention, otherwise Rules and limits. */
+export function initialSection(state) {
   return state?.attention ? 'kite' : 'rules';
 }
 

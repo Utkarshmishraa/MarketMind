@@ -61,8 +61,8 @@ export const WHY = {
     + 'API key, so log in on the live PC only: the dev PC never logs in, because a login there would log the live PC out.',
   mode: 'SHADOW: signals are recorded and analysed; nothing is sent to Telegram and nothing is traded. MarketMind never places, '
     + 'modifies or cancels an order. It cannot be changed from a page.',
-  readOnly: 'This page is open over the home Wi-Fi. The server refuses every change from this device while the Wi-Fi leg is '
-    + 'plain HTTP: approve and change things on the PC. Reading and copying still work.',
+  readOnly: 'MarketMind provides decision support only. Approval and settings changes follow their server-side validation rules; '
+    + 'the private Tailscale connection gives the same app access as the local PC.',
   data: 'At least one data family is not read from Kite. Settings → Market data sources shows which and why.',
 };
 

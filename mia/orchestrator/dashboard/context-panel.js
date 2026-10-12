@@ -14,9 +14,8 @@
   const signed = (v, d = 2) => real(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('en-IN', {maximumFractionDigits: d})}` : '—';
   const words = s => String(s || '').toLowerCase().replaceAll('_', ' ');
   const BIAS_TONE = {BULLISH: 'up', BEARISH: 'down'};
-  // LAN-safe link (review 2026-10-08 point 2): Project Insight (:4173) is reachable from this PC only. Over home Wi-Fi
-  // this dashboard is served by MIA's origin (/orchestrator-ui) and :4173 is closed, so the link goes to MIA's native
-  // Market insights page on the same origin instead (read through the gateway, read-only).
+  // Project Insight (:4173) stays loopback-only. Tailscale Serve exposes the MIA client, so remote users go to its
+  // same-origin Market insight page instead of a service port that is not shared.
   const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\]|::1)$/i;
   const insightLink = loc => (loc && LOOPBACK.test(loc.hostname || ''))
     ? {href: `${loc.protocol}//${loc.hostname}:4173/`, text: 'Open full Insight ↗'}

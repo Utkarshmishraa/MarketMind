@@ -2,11 +2,10 @@
 // T-391 Personal trades v2 (behind ?pt=v2): "one trade, one file, one lesson". A strip with today's figures, a trade list
 // (Open now · Closed today · Earlier) and one seven-step trade file; Performance (tables, charts on request) and Journal,
 // import and reconcile as separate views. Reads the Trade Tracker personal payloads and GET /api/orchestrator/risk-day
-// (T-400) only; computes no risk of its own. LAN phones are read-only (no write control renders until this browser is
-// confirmed to be the PC). Decision support only: nothing here places, modifies or cancels an order.
+// (T-400) only; computes no risk of its own. Decision support only: nothing here places, modifies or cancels an order.
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {backendFetch} from '@/lib/api-client';
-import {isTrustedAppHostname, orchestratorBaseUrl, trackerBaseUrl} from '@/lib/backend-transport';
+import {orchestratorBaseUrl, trackerBaseUrl} from '@/lib/backend-transport';
 import {defaultRange, fmtInt, fmtRupees, getPersonalAnalytics, getPersonalTrades, isNum, PERSONAL_POLL_ACTIVE_MS, personalPollMs, startClosedTradesPolling, syncPersonal} from '@/lib/personal-trades';
 import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
 import {demoPolicy} from '@/lib/test-mode';
@@ -116,7 +115,7 @@ function Strip({strip, budget, syncMsg, now, open = true, onToggle}) {
       {k('Charges today', `${fmtRupees(strip.charges.value, {signed: false})}${strip.charges.rText ? ` ${strip.charges.rText}` : ''}`, strip.charges.sub)}
       {k('Open P&L', fmtRupees(strip.open.value), `${isNum(strip.open.count) ? `${fmtInt(strip.open.count)} open · ` : ''}${strip.open.sub} · Kite ${strip.lastSync ? afterClose ? 'closed · 15:30' : ageText(strip.age) : UNAVAILABLE}`, strip.stale && !afterClose ? undefined : tone(strip.open.value), 'strip-open')}
       <div className={styles.k} data-testid="strip-risk" data-state={r.state}><span>Loss if every stop fills</span>
-        <LiveNumber className={styles.num} tone={r.state === 'unavailable' ? 'act' : undefined} value={r.state === 'ok' ? r.text : r.state === 'pc-only' ? 'PC only' : UNAVAILABLE} />
+        <LiveNumber className={styles.num} tone={r.state === 'unavailable' ? 'act' : undefined} value={r.state === 'ok' ? r.text : UNAVAILABLE} />
         <small title={riskSub}>{riskSub}</small></div>
       {g ? k('Given back from peak', g.text, g.sub, undefined, 'strip-giveback', {'data-state': g.state, title: `Given back from today's peak: a fact, no threshold, nothing blocked (D-006). Basis: ${g.basis}.`}) : null}
       <div className={styles.k} data-testid="strip-entries" data-reached={e?.reached ? 'true' : undefined} title={e ? `Counting basis: ${e.basis}.${e.source ? ` Advisory limit: ${e.source} (D-006: information only, nothing is blocked).` : ''}${e.history ? ` History: ${e.history}.` : ''}` : undefined}><span>Trades today</span>
@@ -134,22 +133,21 @@ function Strip({strip, budget, syncMsg, now, open = true, onToggle}) {
  * The status pills (fills sync, live prices, reconcile, read-only, DEMO). T-607: they head the trade list (they describe
  * the rows under them) as one line of small pills that wraps instead of widening the page; each keeps its full text.
  */
-function StatusPills({strip, phone, demo, positionsError, now}) {
+function StatusPills({strip, demo, positionsError, now}) {
   const afterClose = istHMS(now) >= '15:30:00';
   const syncLabel = strip.lastSync ? `${afterClose ? 'closed · last 15:30 · ' : strip.stale ? 'STALE · ' : ''}fills synced ${istHMS(strip.lastSync)}${afterClose ? '' : ` (${ageText(strip.age)})`}` : `Kite fills: ${positionsError ? UNAVAILABLE : 'not synced yet'}`;
   return <div className={styles.statusActs} role="group" aria-label="Status" data-testid="pt-status">
     <span className={styles.pill} data-tone={strip.stale && !afterClose ? 'act' : undefined} title={syncLabel}>{syncLabel}</span>
     {strip.livePrices ? <span className={styles.pill} data-testid="live-prices" data-tone={afterClose ? undefined : strip.livePrices.delayed || strip.livePrices.stale ? 'act' : undefined} title={afterClose ? 'closed · last 15:30' : strip.livePrices.text}>{afterClose ? 'closed · last 15:30' : strip.livePrices.text}</span> : null}
     <span className={styles.pill} data-testid="reconcile-state" title="No reconcile endpoint exists yet (backend ticket T-391.BE2)">Reconcile: {UNAVAILABLE}</span>
-    {phone ? <span className={styles.pill} data-tone="decide" data-testid="read-only">Read-only (remote)</span> : null}
     {demo ? <span className={styles.demo}>DEMO DATA</span> : null}
   </div>;
 }
 
 /** The page buttons at the end of the toolbar row (T-529 V6; T-607 one row with the views and filters). */
-function PageActs({phone, learn, onLearn, onTour, onSync, syncing}) {
+function PageActs({learn, onLearn, onTour, onSync, syncing}) {
   return <div className={styles.pageActs} role="group" aria-label="Page controls">
-    {!phone ? <button type="button" className={styles.pill} onClick={onSync} disabled={syncing}>{syncing ? 'Syncing…' : 'Sync now'}</button> : null}
+    <button type="button" className={styles.pill} onClick={onSync} disabled={syncing}>{syncing ? 'Syncing…' : 'Sync now'}</button>
     <button type="button" className={styles.pill} aria-pressed={learn} onClick={onLearn} aria-label={`Learn mode ${learn ? 'on' : 'off'}`} title={`Learn mode ${learn ? 'on' : 'off'}: plain-words notes on this page`}>{learn ? '✓ ' : ''}Learn {learn ? 'on' : 'off'}</button>
     <button type="button" className={styles.pill} onClick={onTour}>Tour</button>
   </div>;
@@ -186,7 +184,7 @@ function Glossary({onClose}) {
 
 /** Pure render of the page (tests use it with simulated payloads). */
 export function PersonalTradesView(props) {
-  const {strip, budget, lanes, filter = 'all', onFilter, range, onRange, selectedId, onSelect, view = 'trades', onView, phone, learn,
+  const {strip, budget, lanes, filter = 'all', onFilter, range, onRange, selectedId, onSelect, view = 'trades', onView, learn,
     onLearn, tourStep = null, onTour, onTourNext, onTourSkip, ctx, performance, onImported, errors = {}, demo, viewed, onSync, syncing, syncMsg, loading = false, now = ctx?.now ?? Date.now()} = props;
   const [glossary, setGlossary] = useState(false);
   useEffect(() => { if (!learn) setGlossary(false); }, [learn]);
@@ -210,7 +208,7 @@ export function PersonalTradesView(props) {
     <span>Personal limits are ADVISORY (D-006).</span>
     {selected ? <span>Kite symbol <CopyKiteSymbol symbol={selected.p.tradingsymbol} exchange={selected.p.exchange} compact /></span> : null}
   </footer>;
-  return <main className={styles.root} data-phone={phone ? 'true' : 'false'} data-view={view} data-testid="pt-v2">
+  return <main className={styles.root} data-view={view} data-testid="pt-v2">
     {loading ? <LoadingStrip /> : <Strip strip={strip} budget={budget} syncMsg={syncMsg} now={now} open={bandOpen} onToggle={toggleBand} />}
     {tourStep != null ? <div className={styles.tour} role="dialog" aria-label="Page tour"><b>Tour {tourStep + 1} of {TOUR.length}: {TOUR[tourStep][0]}</b><span className={styles.grow}>{TOUR[tourStep][1]}</span>
       <button type="button" className={styles.btn} onClick={onTourNext}>{tourStep + 1 < TOUR.length ? 'Next' : 'Done'}</button><button type="button" className={styles.btn} onClick={onTourSkip}>Skip</button></div> : null}
@@ -232,17 +230,17 @@ export function PersonalTradesView(props) {
         </details>
       </div> : null}
       <span className={styles.grow} />
-      <PageActs phone={phone} learn={learn} onLearn={onLearn} onTour={onTour} onSync={onSync} syncing={syncing} />
+      <PageActs learn={learn} onLearn={onLearn} onTour={onTour} onSync={onSync} syncing={syncing} />
       {learn ? <button type="button" className={styles.btn} onClick={() => setGlossary(g => !g)} aria-expanded={glossary}>Glossary</button> : null}
       <a className={styles.link} href="?pt=v1" aria-label="Current page" title="Back to the current Personal trades page (remembered in this browser)"></a>
     </nav>
-    {view === 'trades' ? null : <StatusPills strip={strip} phone={phone} demo={demo} positionsError={errors.positions} now={now} />}
+    {view === 'trades' ? null : <StatusPills strip={strip} demo={demo} positionsError={errors.positions} now={now} />}
     {learn && glossary ? <Glossary onClose={() => setGlossary(false)} /> : null}
     {errors.positions ? <p className={styles.crit} role="alert">Trade Tracker positions: {UNAVAILABLE} ({errors.positions}). Showing the last rows read, if any.</p> : null}
     {view === 'trades' ? <div className={styles.grid} data-testid="pt-grid">
       <section className={styles.listCol} aria-label="Your trades">
         <div className={styles.listHead}>
-          <StatusPills strip={strip} phone={phone} demo={demo} positionsError={errors.positions} now={now} />
+          <StatusPills strip={strip} demo={demo} positionsError={errors.positions} now={now} />
           {errors.trades ? <p className={styles.crit} role="alert">Closed trades: {UNAVAILABLE} ({errors.trades})</p> : null}
         </div>
         <div className={styles.list} data-testid="pt-list">
@@ -265,8 +263,8 @@ export function PersonalTradesView(props) {
       </section>
       <TradeFile key={selected?.id || 'none'} row={selected} ctx={ctx} />
     </div> : null}
-    {view === 'performance' ? <PerformanceV2 {...performance} ctx={ctx} noCharts={phone} /> : null}
-    {view === 'journal' ? <JournalView phone={phone} onImported={onImported} /> : null}
+    {view === 'performance' ? <PerformanceV2 {...performance} ctx={ctx} /> : null}
+    {view === 'journal' ? <JournalView onImported={onImported} /> : null}
     {view === 'trades' ? null : foot}
     {learn && selected ? <p className={styles.dim}>Why this chip: {WHY[rowView(selected, ctx).chip.why] || ''}</p> : null}
   </main>;
@@ -274,9 +272,6 @@ export function PersonalTradesView(props) {
 
 export default function PersonalTradesV2({config}) {
   const now = useNow(1000);
-  const [viewer, setViewer] = useState(null);   // null until known: treated as the phone (read-only)
-  useEffect(() => setViewer(isTrustedAppHostname(window.location.hostname) ? 'pc' : 'phone'), []);
-  const phone = viewer !== 'pc';
   const [view, setView] = useState('trades');
   const [filter, setFilter] = useState('all');
   const [range, setRange] = useState(() => defaultRange());
@@ -293,15 +288,15 @@ export default function PersonalTradesV2({config}) {
   const [anaError, setAnaError] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState('');
-  const plan = readPlan({view, phone});
+  const plan = readPlan({view});
 
   // 5 s while the session or a position is open, else 15 s (personalPollMs); usePoll pauses while the tab is hidden
   const [pollMs, setPollMs] = useState(PERSONAL_POLL_ACTIVE_MS);
-  const positions = usePoll(useCallback(() => loadPositionsAll(), []), pollMs, viewer !== null);
+  const positions = usePoll(useCallback(() => loadPositionsAll(), []), pollMs);
   useEffect(() => { if (positions.data) setPollMs(personalPollMs(positions.data)); }, [positions.data]);
   // 8 Oct: live prices (Kite stream tick, or the REST snapshot labelled delayed) every 1 s while a position is open
-  const live = usePoll(useCallback(() => loadLivePrices(backendFetch), []), LIVE_PRICES_MS, viewer !== null && hasOpenPosition(positions.data));
-  const riskDay = usePoll(useCallback(() => loadRiskDay(), []), 60_000, viewer === 'pc' && plan.riskDay);
+  const live = usePoll(useCallback(() => loadLivePrices(backendFetch), []), LIVE_PRICES_MS, hasOpenPosition(positions.data));
+  const riskDay = usePoll(useCallback(() => loadRiskDay(), []), 60_000, plan.riskDay);
   const loadTrades = useCallback(async () => {
     if (range.from && range.to && range.from > range.to) { setTradesError('"From" must be on or before "To".'); return; }
     try { setTrades(await getPersonalTrades(range, backendFetch)); setTradesError(''); }
@@ -316,7 +311,7 @@ export default function PersonalTradesV2({config}) {
     [loadTrades, positions.data?.sync?.market]);
   useEffect(() => { if (plan.analytics) loadAnalytics(); }, [plan.analytics, loadAnalytics]);
   useMiaRefresh(() => {
-    Promise.all([positions.reload(), loadTrades(), plan.riskDay && viewer === 'pc' ? riskDay.reload() : null, plan.analytics ? loadAnalytics() : null]).then(() => markRefreshed());
+    Promise.all([positions.reload(), loadTrades(), plan.riskDay ? riskDay.reload() : null, plan.analytics ? loadAnalytics() : null]).then(() => markRefreshed());
   });
 
   // deep link ?trade=<position_id> opens that trade's file (shared id with the Tracker)
@@ -344,10 +339,10 @@ export default function PersonalTradesV2({config}) {
   const lanes = useMemo(() => buildLanes({positions: posData, trades, now}), [posData, trades, today]);
   const oneR = isNum(riskDay.data?.one_r) ? Number(riskDay.data.one_r)
     : (posData?.items || []).map(p => p?.sizing?.budget).find(isNum) ?? null;
-  const strip = stripFigures({day: posData?.day, positions: posData?.items, riskDay: phone ? null : riskDay.data, riskDayError: riskDay.error, sync: posData?.sync,
-    asOf: posData?.as_of, phone, now, staleSeconds: config?.staleSeconds});
+  const strip = stripFigures({day: posData?.day, positions: posData?.items, riskDay: riskDay.data, riskDayError: riskDay.error, sync: posData?.sync,
+    asOf: posData?.as_of, now, staleSeconds: config?.staleSeconds});
   strip.livePrices = demoView.show ? livePriceLine(live.data, now) : null;   // 8 Oct: live vs delayed, age counting up
-  const ctx = {config, oneR, now, phone, day: posData?.day, priceQuote: posData?.quote, learn, strip, onStopSaved: () => positions.reload()};
+  const ctx = {config, oneR, now, day: posData?.day, priceQuote: posData?.quote, learn, strip, onStopSaved: () => positions.reload()};
 
   // T-532 (T-529 V3): until the user picks a row, the first OPEN trade is selected (else the first row). The closed-trades
   // read often answers before the positions read, so an automatic pick moves to the open trade when it arrives; a row
@@ -360,7 +355,6 @@ export default function PersonalTradesV2({config}) {
   const select = id => { setSelectedId(id); setPicked(true); setViewed(v => new Set(v).add(id)); };
 
   async function sync() {
-    if (phone) return;
     setSyncing(true); setSyncMsg('');
     try { const r = await syncPersonal(backendFetch); setSyncMsg(`Sync ${r?.status || 'requested'}`); await Promise.all([positions.reload(), loadTrades()]); }
     catch (e) { setSyncMsg(`Sync: ${e?.message || 'failed'}`); }
@@ -368,9 +362,9 @@ export default function PersonalTradesV2({config}) {
   }
 
   return <PersonalTradesView
-    strip={strip} now={now} loading={positions.loading} budget={budgetLine(riskDay.data, {phone}) || (riskDay.error && !phone ? `Daily budget ADVISORY: ${unavailableText(`risk-day ${riskDay.error}`)}` : null)}
+    strip={strip} now={now} loading={positions.loading} budget={budgetLine(riskDay.data) || (riskDay.error ? `Daily budget ADVISORY: ${unavailableText(`risk-day ${riskDay.error}`)}` : null)}
     lanes={lanes} filter={filter} onFilter={setFilter} range={range} onRange={setRange} selectedId={selectedId} onSelect={select}
-    view={view} onView={setView} phone={phone} learn={learn} onLearn={() => setLearn(v => { writeLearn(!v); return !v; })}
+    view={view} onView={setView} learn={learn} onLearn={() => { setLearn(v => { writeLearn(!v); return !v; }); }}
     tourStep={tourStep} onTour={() => setTourStep(0)} onTourNext={() => setTourStep(s => (s + 1 < TOUR.length ? s + 1 : null))} onTourSkip={() => setTourStep(null)}
     ctx={ctx} viewed={viewed} onSync={sync} syncing={syncing} syncMsg={syncMsg}
     performance={{data: analytics, error: anaError, period, onPeriod: setPeriod, trades: trades?.items || [], tradesRange: range, oneR, holidays: config?.calendar?.holidays || null}}

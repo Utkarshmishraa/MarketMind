@@ -50,7 +50,7 @@ function Test-MmWritable([string]$Path) {
 
 # Creates <root> and <root>\<Sub> and, ONLY when elevated, grants BUILTIN\Users Modify (OI)(CI) once on the root so the
 # second Windows account can write too. Never throws; returns $true when the root exists afterwards.
-# Run elevated by: Repair MarketMind (-> Install-DesktopLauncher.ps1) and Set-PhoneAccess.ps1.
+# Run elevated by: Repair MarketMind (-> Install-DesktopLauncher.ps1) .
 function Initialize-MmSharedDir([string]$Sub = '') {
   $root = Get-MmSharedRoot
   try {

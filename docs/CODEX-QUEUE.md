@@ -11,7 +11,7 @@ in the same commit, then take the next item here.
   Main / deploy stay with the lead today (hotfix lane in market hours).
 - Live: ae6c65c is being gated + deployed by the lead (T-527 case scroll, T-525 desk cards). T-526 (stock option quotes)
   was rolled back at 11:40 and is being rebuilt by a Claude agent.
-- LAN / phone access is PARKED by the user: skip any LAN/phone/Tailscale work.
+- The user selected Tailscale Serve for private remote app access; the old Wi-Fi gateway and phone passcode flow are retired.
 - Held files (do not edit, other agents are in them today):
   - T-370 dead-code work: `mia/orchestrator/config.py`, `mia/orchestrator/engine.py`, `mia/orchestrator/dashboard/dashboard.js`, `archive/`
   - T-526 rebuild: `mia/insight_data/*`, `mia/orchestrator/ideas/liquidity.py`, `mia/orchestrator/ideas/router.py`,

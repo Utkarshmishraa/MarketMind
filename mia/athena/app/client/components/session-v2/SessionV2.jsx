@@ -2,19 +2,18 @@
 // T-396 Session and checks (behind ?session=v2). The morning routine first: ordered checks read from the system, each
 // with its time, a "why?", what stops today on a FAIL and the fix path. Then the risk settings (read-only, T-400), notes
 // for the evening review and an honest controls table. This page owns readiness PASS/FAIL; other pages link here.
-// Decides nothing and never places, modifies or cancels an order. LAN phones are read-only: no write control renders
-// there (and none renders until this browser is confirmed to be the PC itself).
+// Decides nothing and never places, modifies or cancels an order. Localhost and Tailscale use the same owner controls.
 import Link from 'next/link';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {addSessionNote, addSessionScreenshot, confirmSessionStep, getBatchHealth, getSessionNotes, getSessionToday, loadFnoBanList} from '@/lib/api-client';
-import {athenaBaseUrl, isTrustedAppHostname, orchestratorBaseUrl} from '@/lib/backend-transport';
+import {athenaBaseUrl, orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {istClock} from '@/lib/ist-format';
 import {loadSettingsOverview} from '@/lib/settings-overview';
 import {ALERT_CAP_PATH, alertCapBody} from '@/lib/session-controls';
 import {useNow, usePoll} from '../dashboard-v2/useDashV2';
 import {
-  buildChecks, controlRows, nseDate, phoneRiskLine, READ_STEPS, readiness, readMark, riskForPhone, riskRows, routineAt,
+  buildChecks, controlRows, nseDate, READ_STEPS, readiness, readMark, riskRows, routineAt,
   validateBanPaste,
 } from './model';
 import {GLOSSARY, LEARN, readLearn, TOUR, writeLearn} from './teaching';
@@ -31,7 +30,7 @@ export const READ_PATHS = Object.freeze({
   indices: '/api/market/indices',
   chainSnapshots: '/api/market-insight/snapshots/status?date=<IST session date>',
   riskBudget: '/api/orchestrator/risk-budget',
-  riskDay: '/api/orchestrator/risk-day (PC only)',
+  riskDay: '/api/orchestrator/risk-day',
   sessionToday: '/session/today (Athena)',
   notes: '/session/notes (Athena)',
   settings: '/api/orchestrator/settings-overview',
@@ -86,9 +85,6 @@ export function noteView(n) {
 export default function SessionV2({config}) {
   const now = useNow(1000);
   const routine = routineAt(config, now);
-  const [viewer, setViewer] = useState(null);   // null until known: treated as the phone (read-only)
-  useEffect(() => setViewer(isTrustedAppHostname(window.location.hostname) ? 'pc' : 'phone'), []);
-  const phone = viewer !== 'pc';
   const [learn, setLearn] = useState(false);
   useEffect(() => setLearn(readLearn()), []);
   const [message, setMessage] = useState('');
@@ -102,11 +98,8 @@ export default function SessionV2({config}) {
   const plan = usePoll(useCallback(() => getJson(`${orchestratorBaseUrl()}/api/orchestrator/premarket-plan`, 12_000), []), 300_000);
   const indices = usePoll(useCallback(() => orch('/api/market/indices'), []), 60_000);
   const chainSnapshots = usePoll(useCallback(() => getJson(`/api/market-insight/snapshots/status?date=${routine.date}`), [routine.date]), 60_000);
-  const risk = usePoll(useCallback(async () => {
-    const body = await orch('/api/orchestrator/risk-budget');
-    return viewer === 'pc' ? body : riskForPhone(body);   // no rupee figure enters state on the phone
-  }, [viewer]), 60_000, viewer !== null);
-  const riskDay = usePoll(useCallback(() => orch('/api/orchestrator/risk-day'), []), 60_000, viewer === 'pc');
+  const risk = usePoll(useCallback(() => orch('/api/orchestrator/risk-budget'), []), 60_000);
+  const riskDay = usePoll(useCallback(() => orch('/api/orchestrator/risk-day'), []), 60_000);
   const today = usePoll(useCallback(() => getSessionToday(), []), 60_000);
   const notes = usePoll(useCallback(() => getSessionNotes(), []), 60_000);
   const settings = usePoll(useCallback(() => loadSettingsOverview(), []), 300_000);
@@ -129,13 +122,13 @@ export default function SessionV2({config}) {
   });
   const ready = readiness(checks, routine);
   const controls = controlRows({overview: settings.data, today: today.data, testMode: testMode.data, engine: engine.data, batch: health.data,
-    remoteViewer: viewer === null ? null : viewer === 'phone', alertCap: cap.error ? null : cap.data ?? undefined}, {phone});
+    alertCap: cap.error ? null : cap.data ?? undefined});
   const cashCheck = checks.find(c => c.id === 'risk');
 
   async function act(fn, ok) {
     try { await fn(); setMessage(ok); } catch (e) { setMessage(e instanceof Error ? e.message : 'Not saved'); }
   }
-  const handlers = phone ? {} : {
+  const handlers = {
     readAll: () => act(async () => { for (const step of READ_STEPS) await confirmSessionStep(step, 'T-396: I read the checks'); await today.reload(); }, 'Recorded: you read the checks (nothing in the system changed)'),
     retry: async id => {
       if (id !== 'ban') return act(async () => { await today.reload(); }, 'Checks re-read');
@@ -161,9 +154,8 @@ export default function SessionV2({config}) {
   };
 
   return <SessionView
-    routine={routine} machine={config?.machine} checks={checks} ready={ready} readMark={readMark(today.data)} phone={phone}
-    risk={phone ? null : riskRows(risk.data, riskDay.data, {riskError: risk.error, dayError: riskDay.error, routine})}
-    phoneRisk={phoneRiskLine(cashCheck)} controls={controls}
+    routine={routine} machine={config?.machine} checks={checks} ready={ready} readMark={readMark(today.data)}
+    risk={riskRows(risk.data, riskDay.data, {riskError: risk.error, dayError: riskDay.error, routine})} controls={controls}
     notes={(notes.data?.items || []).slice().reverse().slice(0, 20).map(noteView)} notesError={notes.error && !notes.data ? notes.error : ''}
     screenshots={today.data?.screenshots} learn={learn} onLearn={() => { setLearn(v => { writeLearn(!v); return !v; }); }}
     message={message} handlers={handlers} />;
@@ -171,13 +163,13 @@ export default function SessionV2({config}) {
 
 const TONE = {PASS: 'ok', WARN: 'action', FAIL: 'critical', UNAVAILABLE: 'critical', UNKNOWN: 'mute', 'N/A': 'action'};
 
-function Check({c, learn, phone, handlers, today}) {
+function Check({c, learn, handlers, today}) {
   const [why, setWhy] = useState(false);
   const [paste, setPaste] = useState(false);
   const [text, setText] = useState('');
   const [result, setResult] = useState(null);
   const bad = c.state === 'FAIL' || c.state === 'UNAVAILABLE' || c.state === 'WARN';   // WARN: amber, still says why
-  const action = c.action && !(phone && (c.action.pcOnly || c.action.kind === 'retry')) ? c.action : null;
+  const action = c.action;
   return <li className={styles.check} data-check={c.id} data-state={c.state}>
     <span className={styles.tag} data-tone={TONE[c.state]}>{c.state}</span>
     <div className={styles.checkBody}>
@@ -188,7 +180,7 @@ function Check({c, learn, phone, handlers, today}) {
       {bad && c.fix ? <small>Fix: {c.fix}</small> : null}
       {learn && LEARN[c.id] ? <p className={styles.learn} role="note"><b>Learn</b> {LEARN[c.id]}</p> : null}
       {why ? <p className={styles.whyText}>{c.why}</p> : null}
-      {paste && !phone ? <form className={styles.paste} onSubmit={async e => { e.preventDefault(); const r = await handlers.pasteBan(text); setResult(r); if (r.ok) { setText(''); setPaste(false); } }}>
+      {paste ? <form className={styles.paste} onSubmit={async e => { e.preventDefault(); const r = await handlers.pasteBan(text); setResult(r); if (r.ok) { setText(''); setPaste(false); } }}>
         <label htmlFor="ban-paste">Paste the text of NSE fo_secban.csv. It must name today&apos;s trade date ({nseDate(today)}); any other date is refused.</label>
         <textarea id="ban-paste" rows={3} value={text} onChange={e => setText(e.target.value)} placeholder={`Securities in Ban For Trade Date ${nseDate(today)}:`} />
         <button type="submit" className={styles.btn}>Load pasted list</button>
@@ -200,12 +192,12 @@ function Check({c, learn, phone, handlers, today}) {
       {action?.kind === 'link' ? <Link className={styles.btn} href={action.href}>{action.label}</Link> : null}
       {action?.kind === 'retry' && handlers.retry ? <button type="button" className={styles.btn} onClick={() => handlers.retry(c.id)}
         title={c.id === 'ban' ? 'Asks the Orchestrator to fetch NSE fo_secban.csv now: one request (10 s timeout), refused within a minute of the last try. The timer also tries at its slots.' : 'Reads the checks again; changes nothing.'}>{action.label}</button> : null}
-      {action?.paste && !phone ? <button type="button" className={styles.btn} onClick={() => setPaste(v => !v)} aria-expanded={paste}>NSE unreachable? Paste</button> : null}
+      {action?.paste ? <button type="button" className={styles.btn} onClick={() => setPaste(v => !v)} aria-expanded={paste}>NSE unreachable? Paste</button> : null}
     </div>
   </li>;
 }
 
-function Notes({notes, error, phone, handlers, screenshots}) {
+function Notes({notes, error, handlers, screenshots}) {
   const [category, setCategory] = useState('observation');
   const [symbol, setSymbol] = useState('');
   const [text, setText] = useState('');
@@ -214,15 +206,15 @@ function Notes({notes, error, phone, handlers, screenshots}) {
   return <section className={styles.card} aria-label="Notes for the evening review" data-block="notes">
     <h2 className={styles.h}>Notes for the evening review <span className={styles.from}>{error ? 'UNAVAILABLE' : `${notes.length} today`}</span></h2>
     {error ? <p className={styles.cons} role="alert">Notes UNAVAILABLE ({error}). Only this block is affected; checks and controls still load.</p> : null}
-    {!phone ? <form className={styles.row} onSubmit={e => { e.preventDefault(); if (text.trim()) { handlers.saveNote(category, symbol, text); setText(''); } }}>
+    <form className={styles.row} onSubmit={e => { e.preventDefault(); if (text.trim()) { handlers.saveNote(category, symbol, text); setText(''); } }}>
       <select aria-label="Category" value={category} onChange={e => setCategory(e.target.value)}>{NOTE_CATEGORIES.map(c => <option key={c}>{c}</option>)}</select>
       <input aria-label="Symbol (optional)" placeholder="symbol" maxLength={40} value={symbol} onChange={e => setSymbol(e.target.value)} style={{width: 110}} />
       <input aria-label="What did you see?" placeholder="What did you see?" maxLength={1900} value={text} onChange={e => setText(e.target.value)} style={{flex: 1, minWidth: 160}} />
       <button type="submit" className={styles.btn}>Save note</button>
-    </form> : null}
+    </form>
     <ul className={styles.notes}>{notes.map((n, i) => <li key={i}><span className={styles.num}>{n.time} IST</span> · {n.category} · {n.text}</li>)}</ul>
     <p className={styles.note}>Do not paste passwords, tokens or account numbers.</p>
-    {!phone ? <details className={styles.drawer}>
+    <details className={styles.drawer}>
       <summary>Add screenshot (Liquide) · {screenshots ?? '–'} today</summary>
       <form className={styles.row} onSubmit={async e => {
         e.preventDefault();
@@ -238,16 +230,16 @@ function Notes({notes, error, phone, handlers, screenshots}) {
         <button type="submit" className={styles.btn}>Save screenshot</button>
       </form>
       <p className={styles.note}>Stored on this machine only, hashed, as comparison evidence, not a verified trade. Received time = now. Crop out your name, phone number and account details first.</p>
-    </details> : null}
+    </details>
   </section>;
 }
 
-/** Pure view (tests render it statically). `handlers` is empty on the phone, and then no write control renders. */
-export function SessionView({routine, machine, checks, ready, readMark: readAt, phone, risk, phoneRisk, controls, notes, notesError, screenshots, learn, onLearn = () => {}, message, handlers = {}}) {
+/** Pure view (tests render it statically). */
+export function SessionView({routine, machine, checks, ready, readMark: readAt, risk, controls, notes, notesError, screenshots, learn, onLearn = () => {}, message, handlers = {}}) {
   const [tour, setTour] = useState(-1);
   const [glossary, setGlossary] = useState(false);
   const live = useMemo(() => ['LIVE', 'UNVERIFIED', 'UNAVAILABLE'].includes(routine.id), [routine.id]);
-  return <main className={styles.root} data-session-v2 data-phone={phone ? 'true' : undefined}>
+  return <main className={styles.root} data-session-v2>
     <header className={styles.strip}>
       <h1 className={styles.title}>Session and checks</h1>
       <span className={styles.pill} data-machine={machine?.role || 'unknown'} title={machine?.source || ''}>
@@ -255,7 +247,6 @@ export function SessionView({routine, machine, checks, ready, readMark: readAt, 
       </span>
       <span className={styles.pill} data-tone={live ? 'decide' : 'info'}>{routine.text}</span>
       <a href="#readiness" className={styles.pill} data-tone={ready.state === 'PASS' ? 'ok' : ready.state === 'FAIL' ? 'critical' : 'info'}>{ready.text}</a>
-      <span className={`${styles.pill} ${phone ? styles.phoneReadOnlyVisible : styles.phoneReadOnly}`} data-tone="info" aria-hidden={!phone || undefined}>Read-only (remote) · check states only</span>
       <span className={styles.grow} />
       <button type="button" className={styles.btn} aria-pressed={learn} onClick={onLearn}>Learn {learn ? 'ON' : 'OFF'}</button>
       <button type="button" className={styles.btn} onClick={() => setTour(0)}>Tour</button>
@@ -278,23 +269,22 @@ export function SessionView({routine, machine, checks, ready, readMark: readAt, 
       <section className={styles.card} aria-label="Before you trade" id="readiness" data-readiness={ready.state}>
         <h2 className={styles.h}>Before you trade · {routine.date || 'date UNAVAILABLE'} · readiness {ready.state}
           <span className={styles.grow} />
-          {!phone && handlers.readAll ? <button type="button" className={styles.btn} onClick={handlers.readAll} title="Records the time you looked; it changes nothing.">{readAt ? `You read the checks · ${istClock(readAt)}` : 'I read the checks'}</button>
+          {handlers.readAll ? <button type="button" className={styles.btn} onClick={handlers.readAll} title="Records the time you looked; it changes nothing.">{readAt ? `You read the checks · ${istClock(readAt)}` : 'I read the checks'}</button>
             : readAt ? <span className={styles.from}>read · {istClock(readAt)}</span> : null}
         </h2>
         <ol className={styles.checks}>
-          {checks.map(c => <Check key={c.id} c={c} learn={learn} phone={phone} handlers={handlers} today={routine.date} />)}
+          {checks.map(c => <Check key={c.id} c={c} learn={learn} handlers={handlers} today={routine.date} />)}
         </ol>
         <p className={styles.note}>This page owns readiness: the dashboard and the shell link here instead of repeating the checks. A FAIL shows one quiet line on other pages (no sound, no pop-up) until it clears.</p>
       </section>
       <div className={styles.stack}>
         <section className={styles.card} aria-label="Your risk settings today" data-block="risk">
           <h2 className={styles.h}>Your risk settings today <span className={styles.from}>read-only · change in <Link href="/settings">Settings → Rules and limits</Link></span></h2>
-          {phone ? <p className={styles.num} data-phone-risk>Start-of-day cash read: {phoneRisk}</p>
-            : <dl className={styles.kv}>{(risk || []).map(r => <div key={r.k}><dt>{r.k}</dt><dd data-tone={r.tone || undefined}>{r.v}</dd></div>)}</dl>}
+          <dl className={styles.kv}>{(risk || []).map(r => <div key={r.k}><dt>{r.k}</dt><dd data-tone={r.tone || undefined}>{r.v}</dd></div>)}</dl>
           <p className={styles.note}>T-400, computed by the Orchestrator. ADVISORY (D-006): nothing here blocks a trade.</p>
           {learn ? <p className={styles.learn} role="note"><b>Learn</b> {LEARN.risk} Look at which figure binds: the Kite balance or your cap.</p> : null}
         </section>
-        <Notes notes={notes} error={notesError} phone={phone} handlers={handlers} screenshots={screenshots} />
+        <Notes notes={notes} error={notesError} handlers={handlers} screenshots={screenshots} />
       </div>
     </div>
 

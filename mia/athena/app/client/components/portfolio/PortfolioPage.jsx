@@ -10,7 +10,7 @@ import { backendFetch, getPortfolioInsights, getLivePrices, getKiteConnection, g
 import {defaultRange, getPersonalTrades} from '@/lib/personal-trades';
 import PnlContractFigures from '@/components/personal/PnlContractFigures';
 import { brokerHoldingsState } from '@/lib/portfolio-broker';
-import { useOnThisPc } from '@/lib/lan-links';
+import { useTrustedAppAccess } from '@/lib/app-access';
 import {
   holdingDecisionMissingLayers,
   holdingDecisionReadiness,
@@ -32,9 +32,6 @@ function fmtCur(v) {
   if (abs >= 1e3) return `₹${(n(v) / 1e3).toFixed(1)}K`;
   return `₹${fmt(v)}`;
 }
-// D-31 (user 9 Oct 2026): over home Wi-Fi (LAN/phone) the portfolio shows % and quantity only until HTTPS; rupee
-// values (avg cost, LTP, invested, current value, P&L, day gain, price levels) are shown on the desk PC only.
-export const LAN_RUPEE_NOTE = 'Rupee values are shown on the desk PC only (home Wi-Fi is not encrypted)';
 const HIDDEN = '—';
 /** The currency formatter for this browser: fmtCur on this PC, a dash elsewhere (and before mount). */
 export function rupeeFormatter(showRupees) {
@@ -453,13 +450,13 @@ function PortfolioDecisionCard({ decision, onOpen, showRupees = false }) {
   );
 }
 
-// D-31: the summary cards. On the LAN the rupee cards (invested, current value) are left out and P&L / day gain are %.
+// The trusted local and private Tailscale app locations show the same sourced portfolio figures.
 export function HoldingsSummary({ summary, showRupees = false }) {
   const dayBase = summary.totalCurVal - summary.dayGain;
   const dayGainPct = dayBase > 0 ? (summary.dayGain / dayBase) * 100 : 0;
   return (
     <div className={styles.metrics}>
-      {!showRupees && <p role="note" style={{ flexBasis: '100%', margin: 0, fontSize: 12, color: 'var(--muted)' }}>{LAN_RUPEE_NOTE}</p>}
+      {!showRupees && <p role="note" style={{ flexBasis: '100%', margin: 0, fontSize: 12, color: 'var(--muted)' }}>Rupee figures appear after the trusted app location is confirmed.</p>}
       {showRupees && <SummaryCard label="INVESTED" value={fmtCur(summary.totalInvested)} tone="muted" />}
       {showRupees && <SummaryCard
         label="CURRENT VALUE"
@@ -820,7 +817,7 @@ export default function PortfolioPage() {
   const [broker, setBroker] = useState(null); // T-256: true Kite state, shown above the table
   const [kiteRows, setKiteRows] = useState([]);
   // null until mounted, then true only on this PC: rupee values stay hidden until the browser is known to be local.
-  const showRupees = useOnThisPc() === true;
+  const showRupees = useTrustedAppAccess();
   const cur = rupeeFormatter(showRupees);
   const fileRef = useRef(null);
   const rowsRef = useRef([]);

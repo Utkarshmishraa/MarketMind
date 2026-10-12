@@ -10,6 +10,7 @@ import ShellV2 from './shell-v2/ShellV2';
 import {useShellMode} from './shell-v2/switch';
 
 import { AIAD_URL } from '@/lib/aiad';
+import {isTrustedAppLocation} from '@/lib/app-access';
 
 // Layered header (user 6 Oct, UI review): layer 1 = brand, navigation, More, density, Log out; layer 2 = HeaderStatus
 // (status strip); layer 3 = page tabs, only on pages that have them (SectionDeck). Each layer is one slim line.
@@ -17,17 +18,17 @@ import { AIAD_URL } from '@/lib/aiad';
 // Primary links sit in the bar; rarely used ones live under "More". Everything collapses into a menu on narrow screens.
 const PRIMARY_GROUPS = [
   [
-    { href: '/session', label: 'Session and checks' },
-    { href: '/personal-trades', label: 'Personal trades' },
+    { href: '/session', label: 'System Check' },
+    { href: '/personal-trades', label: 'Trades' },
     { href: '/dashboard', label: 'Dashboard' },
-    { href: '/market-insight', label: 'Market insight' },
+    { href: '/market-insight', label: 'O/I Data' },
     { href: '/orchestrator', label: 'Desk' },   // renamed from Orchestrator (user, 8 Oct)
-    { href: '/news', label: 'Market news' },
+    { href: '/news', label: 'News' },
     { href: '/portfolio', label: 'Portfolio' },
   ],
   [
-    { href: '/backtesting', label: 'Research lab' },
-    { href: '/chart', label: 'Live chart' },
+    { href: '/backtesting', label: 'Backtest' },
+    { href: '/chart', label: 'Charts' },
   ],
   [
     { href: '/settings', label: 'Settings' },
@@ -38,9 +39,9 @@ const MORE_ITEMS = [
   { href: '/system', label: 'System' },
   { href: '/batches', label: 'Batch jobs' },
   { href: '/development', label: 'Development board', localOnly: true },
-  { href: '/ux-designs', label: 'UX designs', localOnly: true },   // T-390: design approval (reviews saved on this PC only)
+  { href: '/ux-designs', label: 'UX designs', localOnly: true },   // T-390: reviews use the same-origin private app API
   // AI models, local AI runtime and research data are AIAD's responsibility (separate app, :3100).
-  // localOnly: AIAD is not offered over home Wi-Fi (T-231), only on this PC.
+  // localOnly: AIAD has a separate local service port and is not routed through Tailscale Serve.
   { href: AIAD_URL, label: 'AI & Data (AIAD) ↗', external: true, localOnly: true },
 ];
 
@@ -91,7 +92,7 @@ export default function AppShell({ children, initialShell = null }) {
   const moreRef = useRef(null);
   const headerRef = useRef(null);
 
-  useEffect(()=>setLocal(['localhost','127.0.0.1','[::1]'].includes(window.location.hostname)),[]);
+  useEffect(()=>setLocal(isTrustedAppLocation(window.location)),[]);
   useEffect(() => {
     let stored = null;
     try { stored = window.localStorage.getItem(DENSITY_KEY); } catch { /* storage blocked: keep the default */ }
@@ -119,17 +120,8 @@ export default function AppShell({ children, initialShell = null }) {
     try { window.localStorage.setItem(DENSITY_KEY, next); } catch { /* preference not remembered */ }
   }, []);
 
-  // T-231: the login screen stands alone; a phone on the home Wi-Fi gets a Log out control.
-  if (pathname === '/login') return <>{children}</>;
-  const logout = async () => {
-    await fetch('/api/web-access/logout', { method: 'POST', cache: 'no-store' }).catch(() => null);
-    // With the Docker + Tailscale path, Tailscale itself is the access control and the app passcode gate may be off.
-    // Returning to a protected page lets an enabled gateway send the browser to /login, while an ungated deployment
-    // stays usable instead of stranding the user on a passcode form that cannot accept a login.
-    window.location.replace('/dashboard');
-  };
   if (shellMode === 'v2') {
-    return <ShellV2 pathname={pathname} local={local} density={density} onDensity={chooseDensity} onLogout={logout}
+    return <ShellV2 pathname={pathname} local={local} density={density} onDensity={chooseDensity}
       banner={<GlobalAlerts pathname={pathname} />}>{children}</ShellV2>;
   }
   const more = visible(MORE_ITEMS, local);
@@ -174,7 +166,6 @@ export default function AppShell({ children, initialShell = null }) {
               <button type="button" aria-pressed={density === 'comfort'} onClick={() => chooseDensity('comfort')} title="Larger text and spacing (default)">Comfort</button>
               <button type="button" aria-pressed={density === 'compact'} onClick={() => chooseDensity('compact')} title="Smaller text, more on screen">Compact</button>
             </div>
-            {local === false ? <button type="button" className="topbar-link logout-link topbar-logout" onClick={logout}>Log out</button> : null}
             <button type="button" className="topbar-toggle" data-nav-toggle aria-expanded={menuOpen} aria-controls="topbar-mobile-menu"
               aria-label={menuOpen ? 'Close menu' : 'Open menu'} onClick={() => setMenuOpen((open) => !open)}>
               <span aria-hidden="true">{menuOpen ? '✕' : '☰'}</span> Menu
@@ -188,7 +179,6 @@ export default function AppShell({ children, initialShell = null }) {
               <NavLink key={`m-${item.href}`} item={item} className="mobile-link" onNavigate={closeMenus}
                 active={pathname === item.href || false} />
             ))}
-            {local === false ? <button type="button" className="mobile-link logout-link" onClick={logout}>Log out</button> : null}
             <div className="topbar-menu-note">Read-only · No live orders</div>
           </nav>
         ) : null}

@@ -180,9 +180,9 @@ describe('daily budget and the loss if every stop fills (risk-day, T-400)', () =
     expect(stopRisk({ riskDay: RISK_DAY_OK })).toMatchObject({ state: 'ok', value: 1794, text: '₹1,794.00 = 0.30 R (acct)' });
     expect(budgetLine(RISK_DAY_OK)).toMatch(/used 11\.8 % .* information only, nothing is blocked/);
   });
-  it('risk-day unreadable is UNAVAILABLE, never 0; the phone shows it on the PC only', () => {
+  it('risk-day unreadable is UNAVAILABLE, never 0', () => {
     expect(stopRisk({ riskDay: null, riskDayError: 'HTTP 502' }).text).toBe('UNAVAILABLE: risk-day HTTP 502');
-    expect(stopRisk({ riskDay: RISK_DAY_OK, phone: true })).toMatchObject({ state: 'pc-only', value: null });
+    expect(stopRisk({ riskDay: RISK_DAY_OK })).toMatchObject({ state: 'ok', value: expect.any(Number) });
   });
 });
 
@@ -259,12 +259,12 @@ describe('the switch: v2 is the default (D-30, 9 Oct); ?pt=v1 returns to the old
     writeLearn(true, s);
     expect(s.m.get(LEARN_KEY)).toBe('on');
   });
-  it('renders nothing until the choice is known, the current page for v1 and v2 read-only until the PC is confirmed', () => {
+  it('renders nothing until the choice is known, then the current page or full owner v2', () => {
     expect(renderToStaticMarkup(<PersonalTradesSwitch query={null} config={config} />)).toBe('');
     expect(text(renderToStaticMarkup(<PersonalTradesSwitch query="v1" config={config} />))).toMatch(/Try the new Personal trades layout/);
     const v2 = renderToStaticMarkup(<PersonalTradesSwitch query="v2" config={config} />);
     expect(v2).toMatch(/data-testid="pt-v2"/);
-    expect(v2).toMatch(/data-phone="true"/);
+    expect(v2).not.toContain('data-phone');
   });
 });
 
@@ -277,8 +277,8 @@ describe('charts open on demand only', () => {
   };
   it('no chart path is ever read and analytics loads only on the Performance view', () => {
     expect(Object.values(READ_PATHS).join(' ')).not.toMatch(/chart|candle|history|ohlc/i);
-    expect(readPlan({ view: 'trades', phone: false })).toEqual({ positions: true, trades: true, analytics: false, riskDay: true });
-    expect(readPlan({ view: 'performance', phone: true }).riskDay).toBe(false);
+    expect(readPlan({ view: 'trades' })).toEqual({ positions: true, trades: true, analytics: false, riskDay: true });
+    expect(readPlan({ view: 'performance' }).riskDay).toBe(true);
   });
   it('the loaders fetch only the Tracker positions and risk-day', async () => {
     const urls = [];
@@ -314,7 +314,7 @@ describe('charts open on demand only', () => {
   });
 });
 
-describe('the page: phone read-only, strip, lanes', () => {
+describe('the page: owner controls, strip, lanes', () => {
   const positions = { as_of: at('11:44:58'), sync: { last_sync_at: at('11:44:56') }, day: DAY, items: [T2, T3] };
   const lanes = buildLanes({ positions, trades: { items: [C1, C2] }, now: NOW });
   const base = {
@@ -347,18 +347,15 @@ describe('the page: phone read-only, strip, lanes', () => {
     expect(t).toMatch(/MIS/);
     expect(t).not.toMatch(/limit 5|Per-trade budget/);
   });
-  it('phone: read-only, no write control, Copy allowed, no chart link', () => {
-    const strip = stripFigures({ day: DAY, positions: [C1, C2], riskDay: null, sync: positions.sync, phone: true, now: NOW });
-    const html = renderToStaticMarkup(<PersonalTradesView {...base} budget={budgetLine(null, { phone: true })} strip={strip} phone ctx={ctxFor({ phone: true, strip })} />);
+  it('former phone viewer flags do not hide controls or details from the authenticated owner', () => {
+    const strip = stripFigures({ day: DAY, positions: [C1, C2], riskDay: null, sync: positions.sync, now: NOW });
+    const html = renderToStaticMarkup(<PersonalTradesView {...base} budget={budgetLine(null)} strip={strip} phone ctx={ctxFor({ strip })} />);
     const t = text(html);
-    expect(html).toMatch(/data-phone="true"/);
-    expect(t).toMatch(/Read-only \(remote\)/);
-    expect(html).not.toMatch(/<form|type="number"|type="file"/);
-    expect(t).not.toMatch(/Sync now/);
-    expect(t).toMatch(/Set my stop is done on the PC/);
+    expect(html).not.toContain('data-phone');
+    expect(t).not.toContain('Read-only (remote)');
+    expect(t).toMatch(/Sync now/);
     expect(html).toMatch(/aria-label="Copy Kite symbol NIFTY26O1325100PE"/);
-    expect(html).not.toMatch(/\/chart\?symbol=/);
-    expect(t).toMatch(/Loss if every stop fills PC only/);
+    expect(t).not.toContain('PC only');
     expect(t).toMatch(/Realised today −₹331\.96/);
   });
   it('every backend gap is listed with a ticket', () => {

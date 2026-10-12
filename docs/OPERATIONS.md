@@ -12,7 +12,6 @@ starts with `$` inside WSL. `wsl -u root -- …` runs a command as administrator
 | **Update MarketMind** | Fetches `origin/main`, deploys that exact SHA, and runs health checks; it leaves the active checkout and local files untouched | Only outside market hours (it asks first during 09:00–15:35) |
 | **Repair MarketMind** | Checks GPU/WSL/local AI/VS Code/terminal profile and fixes what it can; `-CheckOnly` changes nothing | When something about the machine (not the app) looks wrong |
 | **MarketMind Terminal** | A WSL shell | To run the `$` commands below |
-| **Enable LAN Access** / **Disable LAN Access** | Open MIA from the phone or another PC on home Wi-Fi behind a login, or switch that off again (§11) | Once; again when the PC's Wi-Fi address changes |
 
 ## 1. Every market morning (before 09:15 IST)
 
@@ -277,9 +276,8 @@ attach it to tickets or commit it. Tests: `bash scripts/test-session-export.sh` 
 ## 11. Remote access
 
 The supported remote path for this Windows Docker deployment is Tailscale Serve; access is controlled by the
-Tailscale account and tailnet policy. Use the steps in [DOCKER-LOCAL.md](DOCKER-LOCAL.md). Do not run the retired
-LAN/phone passcode launchers or the old WSL remote-access launchers for this deployment. The legacy `/login`
-route redirects to the app when the Docker passcode gate is disabled.
+Tailscale account and tailnet policy. Use the steps in [DOCKER-LOCAL.md](DOCKER-LOCAL.md). The retired Wi-Fi gateway,
+phone passcode, and legacy `/login` routes are removed. Tailscale users receive the same owner app as localhost.
 
 ## Keeping all logs: logging, retention and the nightly session bundle (T-251, R-077)
 
@@ -548,7 +546,6 @@ read them as "what happens underneath", not as steps to perform. Audit of every 
 | Rolling back to a known-good release (`marketmind update known-good-...`) | Automatic when an update fails verification. Choosing an older release by hand is not a one-click action yet (see "Still needs a decision" below) |
 | WSL hung (`wsl --shutdown`) | The Windows watchdog starts WSL and the services in market hours; **Repair MarketMind** restarts WSL when asked after a WSL update. A user-run `wsl --shutdown` is no longer needed |
 | `marketmind perms check` hints, "run as root" messages in the Linux tools | Messages now point to Update/Repair; the "run as root" lines only appear when a developer runs a tool by hand in a terminal |
-| LAN access | **Enable / Disable LAN Access** commands |
 
 Developer-only commands (kept, never required for operation): `marketmind logs ...`, `marketmind session bundle|bundles|report`,
 `marketmind data export|import` (moving data between machines), `marketmind ai ...`, `marketmind attach|detach`, `mia doctor`,
@@ -600,23 +597,15 @@ Design and score rationale: `docs/designs/T-324-picks.md`.
   keeps the native label and the capture time. It is attached to `/market/regime` as `canonical_regime` and stored in idea
   evidence (`IdeaStore.regime_source`, previously unwired). The gate itself is unchanged.
 
-## Security hardening: phone read-only, framing, Host guard, config snapshot, clock (T-290, T-289)
+## Security hardening: same-origin, framing, Host guard, config snapshot, clock (T-290, T-289)
 
-- **Phone sessions are read-only until HTTPS exists (S1).** Requests that arrive through the phone gateway are
-  refused with 403 ("Phone access is read-only until HTTPS is set up") for every POST/PUT/PATCH/DELETE except the
-  login and logout calls. Viewing stays unchanged. Approve and change things on the PC. The check lives in
-  `athena/app/client/lib/web-access.mjs` (`phoneReadOnly`); it lifts per request when the gateway reports
-  `x-forwarded-proto: https`, or globally with `MIA_WEB_PHONE_WRITES=allow` (do not set this on plain HTTP).
-- **Lockout:** 5 wrong passcodes lock the phone login for 15 minutes (`MIA_WEB_LOGIN_MAX_FAILURES`,
-  `MIA_WEB_LOGIN_WINDOW_MINUTES`). It is one counter for the whole gateway, not per device: the Windows port
-  proxy hides each phone's address, so a per-device key cannot be trusted. Not done for that reason.
+- **Private remote access:** Windows Tailscale Serve is the only remote app entry point. The tailnet controls who can
+  connect; the app uses the same owner view as localhost. Browser writes still require same-origin requests to block CSRF.
 - **Framing (FT-36):** Next and the Orchestrator send `X-Frame-Options: SAMEORIGIN` and
   `Content-Security-Policy: frame-ancestors 'self'` (the Orchestrator also lists the allowed loopback origins so the
   Athena page can embed the dashboard). A foreign page cannot frame MIA.
-- **Host guard (F-5):** still OFF by default. Decision: turning it on without a live check through the phone
-  gateway and the Next rewrites could lock the user out. Switch it on with `MIA_HOST_GUARD=on` (and
-  `MIA_ALLOWED_HOSTS` for extra names) in the service environment after that check; localhost, 127.0.0.1 and `[::1]`
-  are always allowed, and only browser requests are tested.
+- **Host guard (F-5):** optional. When enabled with `MIA_HOST_GUARD=on`, localhost, 127.0.0.1, `[::1]`, configured
+  names, and private `*.ts.net` names are allowed; other hosts are refused.
 - **Config snapshot (ADR-11):** the first decision cycle of each IST trading day stores a SHA-256 and a copy of
   `mia/config/*.yaml` in `config_snapshots` (orchestrator DB, never deleted). A later difference stores a new row
   and raises one `CONFIG_CHANGED_MID_SESSION` Operations event naming the files. Read-only; no behaviour changes.
@@ -630,7 +619,7 @@ Design and score rationale: `docs/designs/T-324-picks.md`.
 
 ## T-323 risk budget (display only)
 
-GET /api/orchestrator/risk-budget shows `one_r`, `daily_budget_rupees`, `equity`, `equity_source`, `live_cash`, `your_setting`, `recommended` and `unavailable` (T-400: there are no rupee ceilings and no `ceilings` / `effective_per_trade` keys). 1R = `risk_pct` x the capital base; the base is Kite start-of-day cash (`opening_balance` at the first successful read at or after the 09:00 pre-open, frozen for the day), read through Athena's read-only loopback route GET /broker/kite/margins (refused from the LAN / phone). Until the live machine shows whether `opening_balance` includes pledged collateral, base = opening_balance - collateral, labelled "KITE_MARGINS (collateral relation unverified)". The optional `risk_budget.equity.trading_capital_cap_rupees` (was `manual_rupees`) caps it: the lower wins. Margins not read -> 1R and the daily budget are UNAVAILABLE (never a typed fallback). GET /api/orchestrator/risk-day gives the daily budget block (used = realised net loss after charges + each open leg from its average entry to its current stop, charges included). Nothing is enforced (D-006). See docs/designs/T-323-risk-budget.md.
+GET /api/orchestrator/risk-budget shows `one_r`, `daily_budget_rupees`, `equity`, `equity_source`, `live_cash`, `your_setting`, `recommended` and `unavailable` (T-400: there are no rupee ceilings and no `ceilings` / `effective_per_trade` keys). 1R = `risk_pct` x the capital base; the base is Kite start-of-day cash (`opening_balance` at the first successful read at or after the 09:00 pre-open, frozen for the day), read through Athena's same-origin GET /broker/kite/margins route. Until the live machine shows whether `opening_balance` includes pledged collateral, base = opening_balance - collateral, labelled "KITE_MARGINS (collateral relation unverified)". The optional `risk_budget.equity.trading_capital_cap_rupees` (was `manual_rupees`) caps it: the lower wins. Margins not read -> 1R and the daily budget are UNAVAILABLE (never a typed fallback). GET /api/orchestrator/risk-day gives the daily budget block (used = realised net loss after charges + each open leg from its average entry to its current stop, charges included). Nothing is enforced (D-006). See docs/designs/T-323-risk-budget.md.
 
 ## T-300 signal engine shadow outcomes (observe-only evidence)
 
@@ -926,7 +915,7 @@ the installer switches `.wslconfig` to NAT (backup `.wslconfig.mirrored.bak`); L
 | Crash reports | `CrashReports\` | `%LOCALAPPDATA%\MarketMind\crash-report-*.txt` |
 | Launch log (`launch.log`) | `Logs\` | `%LOCALAPPDATA%\MarketMind\launch.log` |
 | Study report copies (`sessions\<date>-<host>\REPORT.md`, `summary.json`) | `Reports\` | (checkout `evidence\sessions\` stays the committed copy) |
-| LAN diagnose files (Set-PhoneAccess, other agent) | `Diagnostics\` | — |
+| System diagnostics | `Diagnostics\` | — |
 
 Permissions: a folder under `ProgramData` created by one user is readable but not writable by the other. **Repair
 MarketMind** (administrator) runs `Install-DesktopLauncher.ps1` elevated, which grants `BUILTIN\Users` Modify
@@ -947,25 +936,11 @@ is skipped with a one-line note. Its summary now has a block `MARKET HOURS <date
 event falls in the window (otherwise each event is listed). `-Date YYYY-MM-DD` reports another day; an evening update
 restart (e.g. 18:26, event 19) is reported but no longer confused with an in-session crash.
 
-## Web access survives restarts (T-383, 7 Oct 2026)
+## Private access from another device
 
-LAN access and Tailscale remote access no longer need a click after a reboot, a DHCP change or a WSL restart. On **every launch**
-(step "Web access") and from the **Windows WSL watchdog after it started WSL again**, `Invoke-MmEnsureWebAccess`
-(`scripts/MarketMind-Ops.ps1`) checks `/etc/mia/web-access.env`. When `MIA_WEB_ACCESS=on` it silently re-applies what changed: the
-port proxy (this PC's LAN address or the WSL VM fallback address changed), the gateway bind address, IP Helper, the firewall rule,
-the `mia-lan-gateway` unit, and the tailnet proxy/hosts/rule when the Tailscale address changed. Then it runs the same layer
-self-test as Enable LAN Access and prints one line: `LAN access: ON http://192.168.x.y:3000 (self-test PASS)` or the failing layer.
-It never prompts, never reads or changes the passcode, never asks for administrator rights.
-
-- **Market session 09:15-15:30 IST:** the gateway may be restarted, the web client may not. A changed LAN/tailnet address needs a web
-  client restart (allowed-host list), so inside the session it is only reported ("waits until after 15:30 IST"); the launch after
-  15:30 applies it.
-- **Administrator part (netsh, firewall, IP Helper):** done through the on-demand scheduled task `MarketMind Web Access Reapply`
-  (highest privileges, no trigger, runs `Watch-MarketMindWsl.ps1 -WebAccessOnly`). It is registered by an elevated run (Repair MarketMind,
-  Update MarketMind or any elevated launch); until then the line says "needs administrator once" and Enable LAN Access fixes it.
-- **Layer f** (this PC opens its own LAN address) can fail only because a PC often cannot reach its own LAN IP through a port proxy. When
-  layers a-e pass, f is reported as `cannot be judged from this PC: test from another device`, not FAIL (also in Enable LAN Access).
-- Decisions are the pure function `Get-MmWebAccessPlan`; fake-input tests are in `scripts/tests/Test-OpsScripts.ps1`.
+Windows Tailscale Serve exposes the local Docker app only to the owner's tailnet. Check the HTTPS name with
+`tailscale serve status`; open it from a device signed into the authorized tailnet. `docs/DOCKER-LOCAL.md` has setup
+and stop commands. The retired Wi-Fi gateway, WSL port proxy, passcode login and automatic reapply task have been removed.
 
 ## Targets: the shadow study vs the paper ideas (T-448)
 

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { backendFetch, getBacktestRuns, runBacktest, syncKnowledge, getKnowledgeSyncStatus } from '@/lib/api-client';
 import { aiadKnowledgeUrl } from '@/lib/aiad';
-import { useOnThisPc } from '@/lib/lan-links';
+import { useOnThisPc } from '@/lib/app-access';
 import styles from './ResearchWorkspace.module.css';
 import PageHeader from './ui/PageHeader';
 import { istStamp } from '@/lib/ist-format';
@@ -50,7 +50,7 @@ export default function ResearchWorkspace() {
   const [syncing, setSyncing] = useState(false);
   const [syncResponse, setSyncResponse] = useState(null);
   const [syncError, setSyncError] = useState('');
-  // AIAD (:3100) is reachable from this PC only; over home Wi-Fi the links are hidden (lib/lan-links.js).
+  // AIAD (:3100) is a separate service port and is not routed through the Tailscale Serve client entry point.
   const aiadHere = useOnThisPc();
 
   const loadHistory = useCallback(async () => {
@@ -182,7 +182,7 @@ export default function ResearchWorkspace() {
             <p className={styles.hint}>MIA publishes its news, market events, ticker snapshots, research documents and Orchestrator evidence to AIAD, which stores and searches them (with point-in-time cut-offs). Ask questions and browse evidence in AIAD.</p>
             <div className={styles.actions}>
               {aiadHere ? <a className={styles.primary} href={aiadKnowledgeUrl(symbol)} target="_blank" rel="noopener noreferrer">Open AIAD Knowledge ↗</a>
-                : aiadHere === false && <span className={styles.hint}>AIAD Knowledge opens on the PC that runs MarketMind (not over home Wi-Fi).</span>}
+                : aiadHere === false && <span className={styles.hint}>AIAD Knowledge is on a separate local service and is not exposed through Tailscale Serve.</span>}
               <button type="button" onClick={requestSync} disabled={syncing}>{syncing ? 'Publishing…' : 'Publish MIA data to AIAD now'}</button>
             </div>
             {syncError && <p role="alert" className={styles.error}>{syncError}</p>}

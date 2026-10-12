@@ -9,7 +9,6 @@ the shared Athena SQLite database (``wealth_db.connect_db()``: WAL + busy_timeou
 * ``import_rows()``    - the one-time browser migration: merges the browser rows in, idempotently (a repeated or
                          concurrent import of the same browser list adds nothing), and records when the first
                          migration happened.
-* ``lan_view()``       - D-31: a LAN/phone view keeps quantity and % fields only, no rupee values.
 
 Row shape mirrors the page (PortfolioPage.jsx): id, instrument, name, isin, qty, avgCost, ltp, invested, curVal,
 pnl, netChg (%), dayChg (%). Unknown fields are dropped; non-finite numbers are refused, never stored.
@@ -36,7 +35,6 @@ NUMERIC_FIELDS = {
 }
 TEXT_FIELDS = {"name": ("name", 200), "isin": ("isin", 12)}
 RUPEE_FIELDS = ("avgCost", "ltp", "invested", "curVal", "pnl")
-LAN_FIELDS = ("id", "instrument", "name", "isin", "qty", "netChg", "dayChg")
 
 _INSTRUMENT = re.compile(r"^[A-Z0-9&\-_.: ]{1,40}$")
 _ROW_ID = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")
@@ -208,9 +206,3 @@ def import_rows(rows, portfolio_id: str = DEFAULT_PORTFOLIO) -> dict:
         result = _payload(conn, portfolio_id)
     return {**result, "imported": len(fresh), "skipped": len(clean) - len(fresh),
             "alreadyMigrated": before["migratedAt"] is not None}
-
-
-def lan_view(payload: dict) -> dict:
-    """D-31: over the LAN (before HTTPS) the portfolio shows quantity and % only - every rupee field is removed."""
-    rows = [{field: row.get(field) for field in LAN_FIELDS} for row in payload.get("rows", [])]
-    return {**payload, "rows": rows, "rupees": False}

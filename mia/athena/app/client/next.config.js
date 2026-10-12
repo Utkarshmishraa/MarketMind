@@ -41,7 +41,7 @@ const nextConfig = {
       {source: '/mia-backend/athena/:path*', destination: `${ATHENA_INTERNAL_URL}/:path*`},
       {source: '/mia-backend/orchestrator/:path*', destination: `${ORCHESTRATOR_INTERNAL_URL}/:path*`},
       {source: '/mia-backend/tracker/:path*', destination: `${TRACKER_INTERNAL_URL}/:path*`},
-      // T-231: Orchestrator dashboard through this origin (/orchestrator-ui) for home Wi-Fi access.
+      // Orchestrator dashboard through this origin so local and Tailscale clients share the same app entry point.
       ...orchestratorRewrites(ORCHESTRATOR_INTERNAL_URL),
     ];
   },

@@ -14,13 +14,13 @@ def load_compose():
     return yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
 
 
-def test_docker_publishes_main_on_3300_and_no_lan_gateway():
+def test_docker_publishes_only_the_loopback_app_and_no_wifi_gateway():
     services = load_compose()["services"]
     assert set(services) == EXPECTED_SERVICES
     assert services["client"]["ports"] == ["127.0.0.1:3300:3000"]
     assert all("ports" not in service for name, service in services.items() if name != "client")
     assert not any("MARKETMIND_DOCKER_PORT" in str(service) for service in services.values())
-    assert "lan-gateway" not in services
+    assert not any("gateway" in name.lower() for name in services)
 
 
 def test_windows_runner_points_to_docker_port_and_no_bind_address_option():
@@ -43,6 +43,20 @@ def test_windows_runner_removes_services_from_the_previous_compose_setup():
     runner = DOCKER_RUNNER.read_text(encoding="utf-8")
     assert "@('up', '--detach', '--no-build', '--remove-orphans')" in runner
     assert "@('down', '--remove-orphans')" in runner
+
+
+def test_retired_wifi_gateway_implementation_and_launchers_are_absent():
+    retired = [
+        ROOT / "mia" / "athena" / "app" / "client" / "scripts" / "lan-gateway.mjs",
+        ROOT / "mia" / "athena" / "app" / "client" / "lib" / "web-access.mjs",
+        ROOT / "mia" / "athena" / "app" / "client" / "lib" / "passcode.mjs",
+        ROOT / "mia" / "deploy" / "systemd" / "mia-lan-gateway.service.in",
+        ROOT / "mia" / "scripts" / "web-access.sh",
+        ROOT / "scripts" / "Set-PhoneAccess.ps1",
+        ROOT / "scripts" / "Set-RemoteAccess.ps1",
+        ROOT / "scripts" / "Diagnose-LanAccess.ps1",
+    ]
+    assert all(not path.exists() for path in retired), [path for path in retired if path.exists()]
 
 
 def test_client_host_ingress_keeps_backend_private_and_disables_egress_nat():

@@ -137,7 +137,7 @@ describe('4. session control: a real control only where a safe endpoint exists',
   });
   it('SHADOW mode, Telegram forwarding and the signal engine stay read-only as safe defaults; the rest say "no endpoint"', () => {
     for (const id of ['engine', 'forwarding', 'trading-mode']) expect(row(id)).toMatchObject({ writable: false, readOnly: 'safety' });
-    for (const id of ['alert-budget', 'personal-alerts', 'test-mode', 'recorder', 'batches', 'study', 'lan', 'phone-writes', 'learn', 'ai']) {
+    for (const id of ['alert-budget', 'personal-alerts', 'test-mode', 'recorder', 'batches', 'study', 'learn', 'ai']) {
       expect(row(id)).toMatchObject({ writable: false, readOnly: 'no-endpoint' });
     }
     expect(rows.filter((r) => r.writable).map((r) => r.id)).toEqual(['alert-cap']);

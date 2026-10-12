@@ -49,7 +49,7 @@ rule/threshold edits (`risk.yaml`, `ideas.yaml`, `costs.yaml`, …): those need 
 | mia-tracker (personal trades, risk-day) | 8002 | `mia/trade_tracker` |
 | mia-insight-data (chain, OI, instruments, snapshots) | 8004 | `mia/insight_data` |
 | mia-collector (signal engine, observe-only) | 8005 | `mia/signal_engine` |
-| mia-client (Next.js app) / LAN gateway (read-only) | 3000 / 3010 | `mia/athena/app/client` (`components/*-v2/`, `tests/`) |
+| mia-client (Next.js app) | 3000 | `mia/athena/app/client` (`components/*-v2/`, `tests/`); private remote access via Windows Tailscale Serve |
 | mia-insight | 4173 | Kite-built Insight UI |
 | aiad-api / aiad-web / Ollama | 8766 / 3100 / 11434 | `aiad/` |
 - Configs: `mia/config/*.yaml` (instruments, ideas, risk, alerts, session_schedule, settings_registry), `deploy/ops.conf`, `mia/config/market_calendar.json`. Units: `mia/deploy/systemd/`, `deploy/systemd/`.

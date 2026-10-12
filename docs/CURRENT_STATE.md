@@ -60,8 +60,8 @@ after a major feature or at 10 commits ahead (`scripts/promote-main.sh`).
   cap) failing closed, daily budget from entry, test limits removed, trade R from the entry stop); desk v2 (behind
   "New desk layout" / 127.0.0.1:8001/?desk=v2, full-page; the Athena-embedded page always shows the current desk)
   with Review view, tour, after-close review; Dashboard v2 (?dash=v2), Market insight v2 (?mi=v2), Personal trades
-  v2 (?pt=v2), Session control v2 (?session=v2), Settings v2 (?settings=v2); Settings security (LAN refusal of
-  credential/connect/margins on HTTP and HTTPS, request token never shown); the Orchestrator event-loop freeze fix;
+  v2 (?pt=v2), Session control v2 (?session=v2), Settings v2 (?settings=v2); Settings security (request token never
+  shown); the Orchestrator event-loop freeze fix;
   the app-shell scroll fix; the gate now runs the client production build.
 - **Process:** push by exact SHA through the pre-push gate; deploy only that SHA after `git ls-remote` shows it
   (memory: deploy-only-after-push). Hotfix lane trial 8-15 Oct (docs/PROCESS.md §5a). Scheduled read-only health
@@ -99,8 +99,8 @@ after a major feature or at 10 commits ahead (`scripts/promote-main.sh`).
   nightly batch chain (11 jobs green on 6 Oct) and the evening session bundle.
 - **Core flows:** Kite login on the live machine, the Orchestrator desk (SHADOW mode) and the approval inbox.
   Personal trades are captured from fills: on 6 Oct the user thanked us for the trade capture.
-- **LAN access:** read-only LAN access from other devices at `http://192.168.1.14:3010`. The user confirmed it on
-  7 Oct.
+- **Remote app access:** the old Wi-Fi gateway and phone passcode are retired. Local use is `http://localhost:3000`;
+  private remote use is the Tailscale Serve HTTPS URL documented in `docs/DOCKER-LOCAL.md`.
 - **Release gate:** full suites green at `69b7a0d` and later: orchestrator, trade_tracker, insight_data and
   signal_engine 3,172 passed; athena 452; client vitest 309; ops 305; e2e 9 of 9.
 
@@ -126,9 +126,9 @@ after a major feature or at 10 commits ahead (`scripts/promote-main.sh`).
   - the Market Insight native page is not built
   - the ManualTradeJournal has no page yet
   - the Kite symbol copy can still paste garbled text (likely the clipboard API on plain-HTTP pages)
-- **Tailscale access:** likely broken on the mirrored-mode live machine (`:3000` proxy). It needs the
-  same fix as LAN.
-- **"Scan status unavailable":** seen by the user over LAN, cause not yet confirmed.
+- **Tailscale access:** Docker uses Tailscale Serve as the only remote app entry point. Confirm the current Serve
+  status with `tailscale serve status` when a remote device cannot resolve the private hostname.
+- **"Scan status unavailable":** seen by the user; cause not yet confirmed.
 - **Option tracking vs label:** option cards now say INTRADAY, exit same session, but the outcome tracking still
   runs to targets, a stop or expiry week (B-001 follow-up).
 - **Stale-price banner:** it reads the open-positions list. Not yet verified that every row is a taken trade.
@@ -158,5 +158,5 @@ after a major feature or at 10 commits ahead (`scripts/promote-main.sh`).
 | `mia/CLAUDE.md`, `mia/AGENTS.md`, `mia/SKILL.md` | work in `Market Inteli Assist` on `enable-notification`; tracker `docs/PROJECT_TRACKER.md`; "AI explanation local only" | MarketMind repo, branch above, `docs/BOARD.md`; cloud CLIs allowed via `AIAD_ANALYSIS_PROVIDERS` on opted-in machines |
 | `mia/SERVICE_RESPONSIBILITIES.md` (2 Oct) | Insight is Fyers-backed; Tracker "not built"; breadth stubbed | Insight is Kite-built (`insight_data`); Tracker live with personal trades and analytics |
 | Old memory and early notes | Windows launcher `start-market-stack.ps1`, venv in `athena/app/ai/.venv` | WSL-only stack, `Launch-MarketMind.cmd`, venv `/opt/marketmind/mia/.venv` |
-| `README.md` | from Windows use 127.0.0.1 | still true locally; LAN users use `http://<LAN-IP>:3010` |
+| `README.md` | from Windows use 127.0.0.1 | localhost is the local entry point; remote access uses private Tailscale Serve |
 | Morning check "YOUR LIMITS AT A GLANCE" | fixed rupee test amounts per trade and per day, and 5 trades, shown as limits | T-400: 1R (your `risk_pct` x Kite start-of-day cash, capped by `trading_capital_cap_rupees`), the daily budget (`daily_limit_r` x 1R) and the capital base, live from GET /api/orchestrator/risk-budget, or "UNAVAILABLE: Kite margins not read yet"; personal limits are advisory, not gates (D-006, T-362) |

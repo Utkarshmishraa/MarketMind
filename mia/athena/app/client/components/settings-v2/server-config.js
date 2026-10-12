@@ -3,11 +3,9 @@
 //   environment, else the same key in /etc/mia/mia.conf. Not set is shown as NOT CONFIGURED, never guessed.
 // - which machine this is (live / dev / not set), from the environment (same rule as Session and checks, T-396);
 // - the session schedule and the few labelled facts (plan exit, broker MIS time, ban-exempt indices);
-// - whether THIS request came over the home Wi-Fi (the LAN gateway's mark), so no credential UI is ever rendered there.
 // Nothing secret is read: mia.conf is scanned for two named keys only.
 import {readFile} from 'node:fs/promises';
 import {loadSessionConfig} from '../session-v2/server-config';
-import {GATEWAY_HEADER} from '../../lib/web-access.mjs';
 
 export const REDIRECT_KEY = 'MIA_KITE_REDIRECT_URL';
 
@@ -45,18 +43,12 @@ export function runtimeKiteRedirect({redirectUrl, miaConf = null} = {}) {
   return kiteRedirect({env: {MIA_KITE_REDIRECT_URL: redirectUrl}, miaConf});
 }
 
-/** True when the request headers carry the LAN gateway's mark (the gateway overwrites any value a client sends). */
-export function isLanRequest(headers) {
-  try { return headers?.get?.(GATEWAY_HEADER) === '1'; } catch { return false; }
-}
-
-export async function loadSettingsConfig({headers = null, redirectUrl = process.env.MIA_KITE_REDIRECT_URL} = {}) {
+export async function loadSettingsConfig({redirectUrl = process.env.MIA_KITE_REDIRECT_URL} = {}) {
   let miaConf = null;
   try { miaConf = await readFile('/etc/mia/mia.conf', 'utf8'); } catch { miaConf = null; }
   let session = null;
   try { session = await loadSessionConfig(); } catch { session = null; }
   return {
-    lan: isLanRequest(headers),
     machine: session?.machine || {role: null, source: 'unreadable'},
     kiteRedirect: runtimeKiteRedirect({redirectUrl, miaConf}),
     schedule: session?.schedule || null,

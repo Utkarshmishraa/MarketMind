@@ -6,8 +6,7 @@ import { orchestratorDashboardUrl } from '@/lib/backend-transport';
 import { PROBE_MS, probeOrchestrator, unreachableText } from '@/lib/orchestrator-frame';
 
 export default function OrchestratorPage() {
-  // T-231: on this PC the dashboard is still opened directly on :8001; over home Wi-Fi it is served through
-  // this origin (/orchestrator-ui). Decided in the browser, so the frame is rendered after mount.
+  // The desk is direct on loopback and served through this origin when reached over Tailscale.
   const [url, setUrl] = useState('');
   useEffect(() => setUrl(orchestratorDashboardUrl(window.location)), []);
   // T-469: a failed health probe replaces the frame with a notice (time of the first failure), never a blank frame.

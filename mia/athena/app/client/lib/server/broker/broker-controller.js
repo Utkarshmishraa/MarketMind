@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import { LAN_REFUSAL, lanRouteRefusal } from '@/lib/web-access.mjs';
 import {
   brokerAccountDto, brokerRequestDto, brokerResponseDto, kiteCredentialsDto,
   kiteDiagnosticsDto, kiteStatusDto,
@@ -7,8 +6,6 @@ import {
 import { brokerService } from './broker-service.server.js';
 
 const response = (data, status = 200, headers) => NextResponse.json(data, { status, headers });
-const accountRefusal = (request) => lanRouteRefusal(request, LAN_REFUSAL.ACCOUNTS);
-const kiteRefusal = (request) => lanRouteRefusal(request, LAN_REFUSAL.KITE);
 const asJson = async (request) => request.json();
 const statusFallback = () => ({ connected: false, hasApiKey: false, hasAccessToken: false, apiKeyHint: '' });
 const activeFallback = () => ({ id: null, nickname: 'No account connected', broker: 'zerodha', mcpServer: 'kite-mcp-server', active: false });
@@ -27,30 +24,22 @@ export const brokerController = {
     }
   },
   async createAccount(request) {
-    const refusal = accountRefusal(request);
-    if (refusal) return refusal;
     const body = brokerRequestDto(await asJson(request), ['nickname', 'broker', 'mcpServer']);
     const result = await brokerService.createAccount(body);
     return response(brokerAccountDto(result.data), result.status);
   },
   async activateAccount(request, context) {
-    const refusal = accountRefusal(request);
-    if (refusal) return refusal;
     const { id } = await context.params;
     const result = await brokerService.activateAccount(id);
     return response(brokerAccountDto(result.data), result.status);
   },
   async updateAccount(request, context) {
-    const refusal = accountRefusal(request);
-    if (refusal) return refusal;
     const { id } = await context.params;
     const body = brokerRequestDto(await asJson(request), ['nickname', 'mcpServer']);
     const result = await brokerService.updateAccount(id, body);
     return response(brokerAccountDto(result.data), result.status);
   },
   async removeAccount(request, context) {
-    const refusal = accountRefusal(request);
-    if (refusal) return refusal;
     const { id } = await context.params;
     const result = await brokerService.removeAccount(id);
     return response(brokerResponseDto(result.data), result.status);
@@ -72,8 +61,6 @@ export const brokerController = {
     }
   },
   async saveKiteCredentials(request) {
-    const refusal = kiteRefusal(request);
-    if (refusal) return refusal;
     try {
       const body = brokerRequestDto(await asJson(request), ['api_key', 'api_secret']);
       const result = await brokerService.saveKiteCredentials(body);
@@ -84,8 +71,6 @@ export const brokerController = {
     }
   },
   async kiteLogin(request) {
-    const refusal = kiteRefusal(request);
-    if (refusal) return refusal;
     try {
       const result = await brokerService.getKiteLogin();
       const prefix = 'https://kite.zerodha.com/connect/login?';
@@ -101,8 +86,6 @@ export const brokerController = {
     }
   },
   async connectKite(request) {
-    const refusal = kiteRefusal(request);
-    if (refusal) return refusal;
     try {
       const body = brokerRequestDto(await asJson(request), ['api_key', 'api_secret', 'request_token']);
       const result = await brokerService.connectKite(body);
@@ -112,8 +95,6 @@ export const brokerController = {
     }
   },
   async completeKite(request) {
-    const refusal = kiteRefusal(request);
-    if (refusal) return refusal;
     try {
       const body = brokerRequestDto(await asJson(request), ['request_token']);
       const result = await brokerService.completeKite(body);
@@ -123,8 +104,6 @@ export const brokerController = {
     }
   },
   async disconnectKite(request) {
-    const refusal = kiteRefusal(request);
-    if (refusal) return refusal;
     try {
       const result = await brokerService.disconnectKite();
       return response(brokerResponseDto(result.data), result.status);
@@ -133,8 +112,6 @@ export const brokerController = {
     }
   },
   async getKiteDiagnostics(request) {
-    const refusal = kiteRefusal(request);
-    if (refusal) return refusal;
     try {
       const result = await brokerService.getKiteDiagnostics();
       return response(kiteDiagnosticsDto(result.data), result.status);

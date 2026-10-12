@@ -43,6 +43,6 @@ foreach ($icon in $icons) {
   $sc.Save()
   Write-Host "[OK] $(Join-Path $Destination "$($icon[0]).lnk")" -ForegroundColor Green
 }
-# Old per-task icons (Update MarketMind, Repair MarketMind, Morning Check, Export/Import/Study, Phone Access, Status, ...) are now
+# Old per-task icons (Update MarketMind, Repair MarketMind, Morning Check, Export/Import/Study, Status, ...) are now
 # in MarketMind Tools. Only shortcuts that point into this folder are removed.
 foreach ($n in (Remove-MmStaleShortcuts -Root $root -Destination $Destination -Keep $keep)) { Write-Host "[--] removed old icon $n (now in MarketMind Tools)" -ForegroundColor Gray }

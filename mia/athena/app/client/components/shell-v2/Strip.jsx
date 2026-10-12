@@ -1,6 +1,6 @@
 'use client';
 // T-394.2 status strip (shell v2): the page name once, the phase with its next boundary, the IST clock, Kite + quote
-// age, the data source when it is not Kite, the mode (SHADOW · forwarding OFF · no orders), Read-only from the
+// age, the data source when it is not Kite, the mode (SHADOW · forwarding OFF · no orders), and
 // server's flag, and Learn / Tour / Refresh / density as visibly button-styled controls. Pure props, so it is tested
 // with fixed inputs. Read-only: nothing here changes a mode, an approval, a setting or an order.
 // T-607 (user 9 Oct): from 1280 px the strip shares ONE row with the navigation (ShellV2.module.css): pills show an icon
@@ -34,7 +34,6 @@ export function stripView(status, now) {
     kite: kiteView({kite: status?.kite, machine: ctx?.machine ?? null, phase, stamps: status?.stamps, staleSeconds: ctx?.staleSeconds ?? null, now}),
     data: dataSourcePill(status?.selection),
     mode: status?.overview === undefined ? {text: 'mode …', tone: 'info'} : modeView(status.overview),
-    readOnly: ctx?.readOnly === true,
   };
 }
 
@@ -73,11 +72,10 @@ export default function Strip({pageName, pageInNav = false, status, now, learn, 
     kite: `${WHY.kite} ${quoteWhy(ctx?.staleSeconds ?? null)}`,
     data: v.data ? `${WHY.data} ${v.data.detail}` : '',
     mode: WHY.mode,
-    readOnly: WHY.readOnly,
   };
   const phaseFull = v.loading ? 'Session …' : `${v.phase.label}${v.countdown ? ` · ${v.countdown.text}` : ''}`;
   // T-607: "why?" opens with the pill's full text first, since the one-row header shows the short form
-  const whyFull = {phase: phaseFull, auction: phaseFull, kite: v.kite.text, data: v.data?.text || '', mode: v.mode.text, readOnly: 'Read-only (LAN)'};
+  const whyFull = {phase: phaseFull, auction: phaseFull, kite: v.kite.text, data: v.data?.text || '', mode: v.mode.text};
   const frozen = v.phase && (v.phase.id === 'AUCTION');
   const refreshText = refreshedAt && Number.isFinite(now) ? refreshedAgo(refreshedAt, now) : 'Refresh';
   const panel = Boolean(why && whyText[why]) || learn || tour;
@@ -105,10 +103,6 @@ export default function Strip({pageName, pageInNav = false, status, now, learn, 
               <span className={styles.whyReserve} aria-hidden="true" /></>}
           <Pill chip="mode" tone={v.mode.tone} icon="settings" short={v.mode.short} full={v.mode.text} />
           <Why id="mode" open={why} onToggle={setWhy} label="SHADOW mode" />
-          {v.readOnly ? <><Pill chip="read-only" tone="decide" icon="info" short="Read-only" full="Read-only (LAN)" />
-            <Why id="readOnly" open={why} onToggle={setWhy} label="read-only" /></>
-            : <><span className={`${styles.pill} ${styles.pillReserve}`} data-chip="read-only" aria-hidden="true">Read-only</span>
-              <span className={styles.whyReserve} aria-hidden="true" /></>}
           <span className={styles.grow} />
           <div className={styles.controls}>
             {/* T-607: between 1280 and 1439 px these controls show an icon (the name stays the label and the tooltip) */}

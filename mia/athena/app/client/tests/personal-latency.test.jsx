@@ -58,7 +58,7 @@ describe('personal poll cadence', () => {
   it('v1 and v2 use the shared cadence (the desk charts: orchestrator/tests/test_personal_latency_desk.py)', () => {
     expect(src('components/personal/PersonalTrades.jsx')).not.toMatch(/REFRESH_MS = 15000/);
     expect(src('components/personal/PersonalTrades.jsx')).toMatch(/setInterval\(tick, pollMs\)/);
-    expect(src('components/personal-v2/PersonalTradesV2.jsx')).toMatch(/usePoll\([^\n]*loadPositionsAll\(\)[^\n]*, pollMs,/);
+    expect(src('components/personal-v2/PersonalTradesV2.jsx')).toMatch(/usePoll\(useCallback\(\(\) => loadPositionsAll\(\), \[\]\), pollMs(?:,|\))/);
     expect(src('components/personal-v2/PersonalTradesV2.jsx')).toMatch(/startClosedTradesPolling\(loadTrades, positions\.data\?\.sync\?\.market === 'OPEN'\)/);
   });
 });

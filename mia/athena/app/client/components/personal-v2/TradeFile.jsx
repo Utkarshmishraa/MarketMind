@@ -195,7 +195,7 @@ function Risk({p, ctx, open}) {
   return <>
     {open && !isNum(p.risk_now?.stop) ? <>
       <p className={styles.warn}>NO STOP: risk and trade R cannot be measured and no stop alert can fire.</p>
-      {ctx.phone ? <p className={styles.dim}>Set my stop is done on the PC (this view is read-only).</p> : <SetStopForm position={p} onSaved={ctx.onStopSaved} />}
+      <SetStopForm position={p} onSaved={ctx.onStopSaved} />
     </> : null}
     <Details>
     <KV items={[
@@ -288,7 +288,7 @@ export default function TradeFile({row, ctx}) {
       <Tag tier={chip.tier}>{chip.word}</Tag>
       <button type="button" className={styles.why} aria-expanded={why} onClick={() => setWhy(v => !v)}>Why am I seeing this?</button>
       <div className={styles.acts}>
-        {!ctx.phone && p.underlying ? <a className={styles.btn} href={`/chart?symbol=${encodeURIComponent(p.underlying)}`} target="_blank" rel="noreferrer"
+        {p.underlying ? <a className={styles.btn} href={`/chart?symbol=${encodeURIComponent(p.underlying)}`} target="_blank" rel="noreferrer"
           aria-keyshortcuts="F" data-chart-link="true" title="Opens the Live chart page in a new tab; nothing is loaded here until you ask">Open {p.underlying} chart (F)</a> : null}
         <CopyKiteSymbol symbol={p.tradingsymbol} exchange={p.exchange} />
       </div>

@@ -7,7 +7,7 @@ import {Banner, LearnLine, Tag} from './parts';
 import {LEARN} from './teaching';
 import styles from './SettingsV2.module.css';
 
-export function DataSection({health, error = '', learn, phone = false}) {
+export function DataSection({health, error = '', learn}) {
   return (
     <>
       <section className={styles.card} aria-labelledby="data-h">
@@ -35,14 +35,13 @@ export function DataSection({health, error = '', learn, phone = false}) {
       </section>
       <section className={styles.card} aria-labelledby="imp-h">
         <h2 id="imp-h" className={styles.h2}>Holdings import (manual) and mutual funds</h2>
-        <p className={styles.note}>Used by Portfolio only; never by trading decisions.{' '}
-          {phone ? 'Imports are made on the desk PC.' : <>This PC only: imports and MCP account edits stay on the <a href="?settings=v1">current Settings page</a> for now.</>}</p>
+        <p className={styles.note}>Used by Portfolio only; never by trading decisions. Imports and MCP account edits stay on the <a href="?settings=v1">current Settings page</a> for now.</p>
       </section>
     </>
   );
 }
 
-export function SystemSection({config, overview, accounts, accountsError = '', learn, phone = false}) {
+export function SystemSection({config, overview, accounts, accountsError = '', learn}) {
   const byId = Object.fromEntries((overview?.settings || []).map(r => [r.id, r]));
   const machine = config?.machine;
   const role = machine?.role === 'live' ? 'Live machine' : machine?.role === 'dev' ? 'Development PC: never log in to Kite here' : 'Machine role not set';
@@ -60,18 +59,16 @@ export function SystemSection({config, overview, accounts, accountsError = '', l
         <h2 id="sys-h" className={styles.h2}>System status</h2>
         <LearnLine on={learn}>{LEARN.system}</LearnLine>
         <dl className={styles.kv}>{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-        <p className={styles.note}>The safe defaults change only on the machine, never from a browser or a phone.</p>
+        <p className={styles.note}>The safe defaults change only through the validated machine settings route.</p>
       </section>
-      {!phone ? (
-        <section className={styles.card} aria-labelledby="mcp-h">
-          <h2 id="mcp-h" className={styles.h2}>Broker accounts (MCP, read-only)</h2>
-          <p className={styles.note}>Nickname and MCP server only; no credentials are stored in this section. Kept only if it adds something the Kite API does not (today it duplicates holdings).</p>
-          {accountsError ? <Banner tone="warn" word={UNAVAILABLE}>Broker accounts unreadable: {accountsError}</Banner> : null}
-          {Array.isArray(accounts) && accounts.length ? (
-            <ul className={styles.list}>{accounts.map(a => <li key={a.id}>{a.nickname || a.id} · {a.broker || 'broker ?'}{a.mcpServer ? ` · ${a.mcpServer}` : ''}{a.active ? ' · active' : ''}</li>)}</ul>
-          ) : (!accountsError ? <p className={styles.note}>No MCP broker accounts.</p> : null)}
-        </section>
-      ) : null}
+      <section className={styles.card} aria-labelledby="mcp-h">
+        <h2 id="mcp-h" className={styles.h2}>Broker accounts (MCP, read-only)</h2>
+        <p className={styles.note}>Nickname and MCP server only; no credentials are stored in this section. Kept only if it adds something the Kite API does not (today it duplicates holdings).</p>
+        {accountsError ? <Banner tone="warn" word={UNAVAILABLE}>Broker accounts unreadable: {accountsError}</Banner> : null}
+        {Array.isArray(accounts) && accounts.length ? (
+          <ul className={styles.list}>{accounts.map(a => <li key={a.id}>{a.nickname || a.id} · {a.broker || 'broker ?'}{a.mcpServer ? ` · ${a.mcpServer}` : ''}{a.active ? ' · active' : ''}</li>)}</ul>
+        ) : (!accountsError ? <p className={styles.note}>No MCP broker accounts.</p> : null)}
+      </section>
     </>
   );
 }

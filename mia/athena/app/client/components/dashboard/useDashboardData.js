@@ -81,7 +81,7 @@ export function useServiceHealth() {
 }
 
 // The banner names the reason (status code / gate detail, timeout, network) instead of a bare "unavailable", so a
-// failure seen over the LAN can be told apart: login expired (401), gateway/upstream down (502), timeout, offline.
+// failure causes stay distinct: upstream unavailable, timeout, or offline.
 export function scanStatusError(error) {
   const reason = error?.name === 'AbortError' ? 'timed out'
     : error?.name === 'TypeError' ? 'network error (MIA web client not reachable)'

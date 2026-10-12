@@ -47,8 +47,8 @@ wsl.exe -d Ubuntu-22.04 -- bash -c "cd <repo>/mia && /opt/marketmind/mia/.venv/b
 wsl.exe -d Ubuntu-22.04 -- bash -c "cd <repo>/mia/athena/app/ai && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests"
 # Dashboard JS
 node --test mia/tests/*.js
-# Client vitest (WSL copy of vitest; Windows node_modules lacks next). One file or omit for all.
-wsl.exe -d Ubuntu-22.04 -- bash -c "cd <repo>/mia/athena/app/client && /opt/mia/athena/app/client/node_modules/.bin/vitest run tests/web-access.test.js"
+# Client Vitest (one file or omit the path to run all tests)
+cd <repo>/mia/athena/app/client; npm test -- --run tests/<file>.test.js
 # Ops / PowerShell policy
 wsl.exe -d Ubuntu-22.04 -- bash -c "cd <repo> && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops"
 # Everything, on an exact commit (what the pre-push hook runs; ~10-20 min)
@@ -56,7 +56,7 @@ wsl -d Ubuntu-22.04 -- bash <repo>/scripts/release-gate.sh HEAD
 # Board summary after board edits
 py -3 scripts/board_summary.py
 ```
-- **Client vitest** needs the WSL copy: `next` is missing from the Windows `node_modules`. The gate runs it.
+- **Client Vitest** runs from the client directory with its installed Node dependencies.
 - **WSL one-liners:** use script files in the session scratchpad or `scripts/.tmp_*.sh`, and delete them afterwards.
 
 ## Release flow

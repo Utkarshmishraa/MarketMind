@@ -109,7 +109,7 @@ export function DashboardView({view, ui, set, universe, now}) {
   return (
     <main className={`${styles.root} ${styles.screen}`} data-phase={phase.id} data-tab={ui.phoneTab} data-layout="one-screen">
       <TopBar phaseText={view.phaseText} phaseTone={view.phaseTone} kiteAge={view.kiteAge} learn={ui.learn}
-        onLearn={set.toggleLearn} onTour={() => set.tour(1)} onGlossary={() => set.glossary(!ui.glossary)} readiness={view.readiness} phoneReadOnly />
+        onLearn={set.toggleLearn} onTour={() => set.tour(1)} onGlossary={() => set.glossary(!ui.glossary)} readiness={view.readiness} />
       <TourBar step={ui.tour} onNext={() => set.tour(ui.tour >= TOUR.length ? 0 : ui.tour + 1)} onSkip={() => set.tour(0)} />
       {ui.glossary && <GlossaryPanel onClose={() => set.glossary(false)} />}
       <div data-tour="1" className={ui.tour === 1 || ui.tour === 2 ? styles.tourFocus : undefined}>

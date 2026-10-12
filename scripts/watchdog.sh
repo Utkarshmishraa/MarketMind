@@ -104,7 +104,6 @@ CHECKS=(
   "mia-insight|http://127.0.0.1:4173/|"
   "mia-insight-data|http://127.0.0.1:8004/health|"
   "mia-collector|http://127.0.0.1:8005/health|"     # OPTIONAL signal collector: healed/reported only if installed and enabled
-  "mia-lan-gateway|http://127.0.0.1:3001/login|" # OPTIONAL home Wi-Fi gateway (T-231/T-445): only if installed and enabled
 )
 
 # T-549: the WSL instance (systemd, every service) started anew during the market session: on 9 Oct the keep-alive

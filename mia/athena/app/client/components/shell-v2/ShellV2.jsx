@@ -15,7 +15,7 @@ import CardGuide from '../CardGuide';
 import styles from './ShellV2.module.css';
 import Strip from './Strip';
 import {tabTitle} from './model';
-import {BRAND, HOME, PHONE_BAR, SHORTCUTS, isActive, isTypingTarget, navItems, namedInNav, pageNameV2} from './nav';
+import {BRAND, HOME, PHONE_BAR, SHORTCUTS, documentTitleV2, isActive, isTypingTarget, navItems, namedInNav, pageNameV2} from './nav';
 import {readLearn, writeLearn} from './teaching';
 
 /** Pages inside the v2 shell can ask whether the strip already names them (the page name rule). */
@@ -98,6 +98,7 @@ export default function ShellV2({children, pathname, local = null, density = 'co
   const navRef = useRef(null);
   const measureRef = useRef(null);
   const pageName = pageNameV2(pathname);
+  const documentName = documentTitleV2(pathname);
   const items = navItems(local);
   const fit = useBarFit(navRef, measureRef, items.length, pathname);
   const shown = items.slice(0, fit), hidden = items.slice(fit);
@@ -113,7 +114,7 @@ export default function ShellV2({children, pathname, local = null, density = 'co
     window.addEventListener(MIA_REFRESHED_EVENT, onRefreshed);
     return () => { clearInterval(tick); window.removeEventListener(MIA_REFRESHED_EVENT, onRefreshed); };
   }, []);
-  useEffect(() => { document.title = tabTitle(pageName); }, [pageName]);
+  useEffect(() => { document.title = tabTitle(documentName); }, [documentName]);
   useEffect(() => { setMoreOpen(false); setSheetOpen(false); setHelp(false); }, [pathname]);
 
   // Esc closes the More disclosure / sheet / help (focus returns to the trigger); a click outside closes More.
@@ -190,7 +191,6 @@ export default function ShellV2({children, pathname, local = null, density = 'co
                 </div>
               ) : null}
             </nav>
-            {local === false ? <button type="button" className={styles.btn} onClick={onLogout}>Log out</button> : null}
           </div>
           <Strip pageName={pageName} pageInNav={namedInNav(pathname, local === true) && !moreActive} status={status} now={now} learn={learn} onLearn={toggleLearn} density={density}
             onDensity={onDensity} onRefresh={() => requestRefresh('shell')} refreshedAt={refreshedAt} />
@@ -229,7 +229,6 @@ export default function ShellV2({children, pathname, local = null, density = 'co
                 <button type="button" aria-pressed={density === 'compact'} onClick={() => onDensity('compact')}>Compact</button>
               </div>
             </div>
-            {local === false ? <button type="button" className={styles.sheetLink} onClick={onLogout}>Log out</button> : null}
             <p className={styles.dim}>Read-only · No live orders</p>
           </div>
         ) : null}

@@ -65,10 +65,10 @@ describe('schedule and config are read, not hard-coded', () => {
 });
 
 describe('Dashboard live feel', () => {
-  it('labels remote viewers with the access scope they actually use', () => {
+  it('does not mark the private remote owner view read-only', () => {
     const markup = renderToStaticMarkup(<TopBar phaseText="CLOSED" phaseTone="info" kiteAge={{ stale: false, closed: true, text: 'closed' }}
-      learn={false} onLearn={noop} onTour={noop} onGlossary={noop} readiness={null} phoneReadOnly />);
-    expect(markup).toContain('Read-only (remote)');
+      learn={false} onLearn={noop} onTour={noop} onGlossary={noop} readiness={null} />);
+    expect(markup).not.toContain('Read-only (remote)');
   });
   it('flashes only numeric changes and rate-limits each cell to one cue per second', () => {
     expect(nextTick(100, 101, 1000, null)).toEqual({direction: 'up', at: 1000});

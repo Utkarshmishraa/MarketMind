@@ -1,9 +1,7 @@
 // T-390: POST /api/ux-designs/reviews -> append one APPROVE | REQUEST_CHANGES | REOPEN | COMMENT line to the review
-// log. LOCAL ONLY: refused for anything that did not come from a page open on this PC (lib/ux-designs.js
-// localWriteRefusal: LAN-gateway mark, Host, Origin, Sec-Fetch-Site and the socket address Next recorded). This sits
-// on top of the middleware's T-214 cross-site guard and T-290 phone read-only rule. No credentials are involved.
+// log. Same-origin requests preserve CSRF protection for the local and private Tailscale app entry points.
 import { NextResponse } from 'next/server';
-import { localWriteRefusal, mergeDesigns, validateReview } from '@/lib/ux-designs';
+import { sameOriginWriteRefusal, mergeDesigns, validateReview } from '@/lib/ux-designs';
 import { appendReview, findRepoRoot, loadRegister, loadReviews, reviewsPath } from '@/lib/ux-designs-store';
 
 export const runtime = 'nodejs';
@@ -14,7 +12,7 @@ const MAX_BODY = 16 * 1024;
 const fail = (status, detail) => NextResponse.json({ detail }, { status, headers: NO_STORE });
 
 export async function POST(request) {
-  const refusal = localWriteRefusal(request.headers);
+  const refusal = sameOriginWriteRefusal(request.headers);
   if (refusal) return fail(403, refusal);
   if (!String(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json')) {
     return fail(415, 'Send the review as JSON.');

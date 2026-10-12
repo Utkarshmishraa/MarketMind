@@ -1,5 +1,5 @@
 // T-390: GET /api/ux-designs -> the design register merged with this PC's review log (effective status + history).
-// Read-only; phones on the home Wi-Fi may read it (the gateway's login still applies).
+// Read-only register endpoint; browser writes use the same-origin review route.
 import { NextResponse } from 'next/server';
 import { mergeDesigns } from '@/lib/ux-designs';
 import { findRepoRoot, loadRegister, loadReviews, reviewsPath } from '@/lib/ux-designs-store';

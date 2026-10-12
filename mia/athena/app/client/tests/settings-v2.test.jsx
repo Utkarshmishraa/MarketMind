@@ -1,5 +1,5 @@
 // T-397 Settings v2 (behind ?settings=v2) and the security fixes that apply to both Settings pages: the request token is
-// consumed and stripped from the address bar; no credential UI on the phone; enforcement chips that say whether an
+// consumed and stripped from the address bar; enforcement chips that say whether an
 // override is possible; the risk % effect panel (UNAVAILABLE without a margins read, never a default figure); the switch.
 // Every figure below is a FIXTURE (SIMULATED), not live data.
 import { readFileSync } from 'node:fs';
@@ -10,13 +10,13 @@ import { consumeRequestToken, stripKiteParams } from '../app/kite-callback/consu
 import { CallbackView } from '../app/kite-callback/CallbackView.jsx';
 import SettingsSwitch from '../components/settings-v2/SettingsSwitch.jsx';
 import SettingsV2, { SettingsV2View } from '../components/settings-v2/SettingsV2.jsx';
-import { KiteConnection, KitePhoneCard, RedirectUrl } from '../components/settings-v2/KiteSection.jsx';
+import { KiteConnection, RedirectUrl } from '../components/settings-v2/KiteSection.jsx';
 import { RiskChangePanel, RulesRegistry } from '../components/settings-v2/RulesSection.jsx';
 import {
   enforcementChip, gateBlock, keyHintText, keyRows, kiteState, parseProposed, probeCause, riskEffect, sessionValidUntil, streakCost,
 } from '../components/settings-v2/model.js';
 import { SETTINGS_KEY, pickSettingsMode, queryChoice, settingsQuery } from '../components/settings-v2/switch.js';
-import { kiteRedirect, runtimeKiteRedirect, validRedirect, isLanRequest } from '../components/settings-v2/server-config.js';
+import { kiteRedirect, runtimeKiteRedirect, validRedirect } from '../components/settings-v2/server-config.js';
 
 const ROOT = join(__dirname, '..');
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
@@ -261,8 +261,6 @@ describe('T-397 must-fix 3 and 4: Kite expiry, mid-day loss, redirect URL from c
     expect(html).toContain('NOT CONFIGURED');
     expect(html).not.toContain('localhost:3000');
     expect(renderToStaticMarkup(<RedirectUrl redirect={CONFIG.kiteRedirect} />)).toContain('>Copy<');
-    expect(isLanRequest(new Headers({ 'x-mia-lan-gateway': '1' }))).toBe(true);
-    expect(isLanRequest(new Headers())).toBe(false);
   });
   it('uses the callback value explicitly passed from the live server process', () => {
     expect(runtimeKiteRedirect({ redirectUrl: 'http://localhost:3000/kite-callback' }))
@@ -271,42 +269,22 @@ describe('T-397 must-fix 3 and 4: Kite expiry, mid-day loss, redirect URL from c
   });
 });
 
-// ── 5. phone: read-only with no credential UI at all ────────────────────────────────────────────────────────────────
-describe('T-397: the phone gets no credential UI', () => {
-  const credentialUi = /<input|<form|type="password"|API secret|API key|>Disconnect<|Run checks|Save key|abcd|kite\/login/i;
-  it('the phone view shows the state and the registry, and no field, key hint, user ID or cash', () => {
-    const html = renderToStaticMarkup(<SettingsV2View config={{ ...CONFIG, lan: true }} viewer="phone" now={ist('10:00')}
+// ── 5. owner UI over localhost and Tailscale ─────────────────────────────────────────────────────────────────────
+describe('Tailscale uses the full owner settings view', () => {
+  it('renders the complete Settings and Kite credential flow for the private app entry point', () => {
+    const html = renderToStaticMarkup(<SettingsV2View config={CONFIG} now={ist('10:00')}
       kite={{ data: STATUS_OK, error: '' }} budget={{ data: BUDGET, error: '' }} overview={{ data: OVERVIEW, error: '' }} />);
-    expect(html).toContain('data-viewer="phone"');
-    expect(html).toContain('Read-only (remote)');
+    expect(html).toContain('data-viewer="owner"');
     expect(html).toContain('CONNECTED');
-    expect(html).toContain('No user ID, cash or key hint over the Wi-Fi.');
-    expect(html).not.toMatch(credentialUi);
-    expect(html).not.toMatch(/₹2,50,000|₹2,60,000|250000|260000/);
+    expect(html).toContain('Rules and limits');
+    expect(html).not.toContain('Read-only (remote)');
   });
-  it('Tailscale is classified as a trusted app host by the shared transport policy', () => {
-    expect(read('lib/backend-transport.js')).toContain('export const isTrustedAppHostname');
-    expect(read('components/settings-v2/SettingsV2.jsx')).toContain('isTrustedAppHostname(window.location.hostname)');
-    expect(read('components/session-v2/SessionV2.jsx')).toContain('isTrustedAppHostname(window.location.hostname)');
-    expect(read('components/personal-v2/PersonalTradesV2.jsx')).toContain('isTrustedAppHostname(window.location.hostname)');
-    expect(read('components/SessionControl.jsx')).toContain('isTrustedAppHostname(window.location.hostname)');
-  });
-  it('the current Settings page does not treat a remote browser as the legacy LAN gateway', () => {
-    const Legacy = ({ lanReadOnly }) => <div data-legacy={String(lanReadOnly)}>current settings</div>;
-    const html = renderToStaticMarkup(<SettingsSwitch config={CONFIG} Legacy={Legacy} initialMode="v1" initialRemote={false} />);
-    expect(html).toContain('data-legacy="false"');
-  });
-  it('until the viewer is known (first render) Settings v2 uses the restricted placeholder', () => {
+  it('server render is not a restricted remote placeholder', () => {
     const html = renderToStaticMarkup(<SettingsV2 config={CONFIG} />);
-    expect(html).toContain('data-viewer="phone"');
-    expect(html).not.toMatch(credentialUi);
-  });
-  it('the phone Kite card never carries the key hint', () => {
-    const s = kiteState({ status: STATUS_OK, phase: { id: 'SESSION', times: TIMES }, now: ist('10:00') });
-    expect(renderToStaticMarkup(<KitePhoneCard state={s} />)).not.toMatch(/abcd|login time/);
+    expect(html).toContain('data-viewer="owner"');
   });
   it('the PC view has the three steps, a password field and the configured redirect URL; dev PC hides step 2', () => {
-    const html = renderToStaticMarkup(<SettingsV2View config={CONFIG} viewer="pc" section="kite" now={ist('10:00')}
+    const html = renderToStaticMarkup(<SettingsV2View config={CONFIG} section="kite" now={ist('10:00')}
       kite={{ data: STATUS_OK, error: '' }} budget={{ data: BUDGET, error: '' }} overview={{ data: OVERVIEW, error: '' }} />);
     expect(html).toContain('type="password"');
     expect(html).toContain('http://localhost:3000/kite-callback');
@@ -319,12 +297,6 @@ describe('T-397: the phone gets no credential UI', () => {
     const dev = renderToStaticMarkup(<KiteConnection state={s} status={STATUS_OK} redirect={CONFIG.kiteRedirect} cashLine="x" learn={false} />);
     expect(dev).not.toContain('href="/api/broker/kite/login"');
     expect(dev).toContain('Never log in here');
-  });
-  it('the current page hides its credential, account and import sections over the LAN (source guard)', () => {
-    const legacy = read('components/settings/LegacySettingsPage.jsx');
-    expect(legacy.match(/\{!lanReadOnly && \(<section/g)).toHaveLength(3);
-    expect(legacy).toContain('Remote device restrictions');
-    expect(legacy).toContain('Read-only through the legacy home Wi-Fi gateway.');
   });
 });
 
@@ -348,15 +320,13 @@ describe('T-397: ?settings=v2 or the remembered toggle; v2 is the default since 
     expect(pickSettingsMode('v2', broken)).toBe('v2');
   });
   it('renders nothing until the choice is known, then the current page or v2', () => {
-    const Legacy = ({ lanReadOnly }) => <div data-legacy={String(lanReadOnly)}>current settings</div>;
+    const Legacy = () => <div>current settings</div>;
     expect(renderToStaticMarkup(<SettingsSwitch config={CONFIG} Legacy={Legacy} />)).toBe('');
-    const v1 = renderToStaticMarkup(<SettingsSwitch config={CONFIG} Legacy={Legacy} initialMode="v1" initialRemote={false} />);
-    expect(v1).toContain('data-legacy="false"');
+    const v1 = renderToStaticMarkup(<SettingsSwitch config={CONFIG} Legacy={Legacy} initialMode="v1" />);
+    expect(v1).toContain('current settings');
     expect(v1).toContain('href="?settings=v2"');
-    const lan = renderToStaticMarkup(<SettingsSwitch config={{ ...CONFIG, lan: true }} Legacy={Legacy} initialMode="v1" initialRemote={false} />);
-    expect(lan).toContain('data-legacy="true"');
-    const remote = renderToStaticMarkup(<SettingsSwitch config={CONFIG} Legacy={Legacy} initialMode="v1" initialRemote />);
-    expect(remote).toContain('data-legacy="true"');
+    const remote = renderToStaticMarkup(<SettingsSwitch config={CONFIG} Legacy={Legacy} initialMode="v1" />);
+    expect(remote).toContain('current settings');
     const v2 = renderToStaticMarkup(<SettingsSwitch config={CONFIG} Legacy={Legacy} initialMode="v2" />);
     expect(v2).toContain('data-viewer=');
     expect(v2).not.toContain('current settings');

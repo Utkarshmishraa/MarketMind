@@ -9,7 +9,7 @@ const VIEWPORTS = [[1280, 720], [1366, 768], [1536, 730], [1673, 908]] as const;
 const ATHENA_ROUTES = [
   '/', '/dashboard', '/personal-trades', '/market-insight', '/chart', '/news', '/portfolio', '/session',
   '/settings', '/system', '/batches', '/development', '/ux-designs', '/insight', '/chat', '/audit',
-  '/backtesting', '/ledger-maintenance', '/login', '/kite-callback', '/orchestrator',
+  '/backtesting', '/ledger-maintenance', '/kite-callback', '/orchestrator',
 ] as const;
 const AIAD_VIEWS = [
   ['Overview', 'overview', 'Overview', ''], ['Chat', 'chat', 'Chat', ''], ['History', 'history', 'History', ''],

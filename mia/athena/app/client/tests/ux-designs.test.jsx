@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  effectiveStatus, localWriteRefusal, mergeDesigns, parseRegister, parseReviewLog, validateReview,
+  effectiveStatus, sameOriginWriteRefusal, mergeDesigns, parseRegister, parseReviewLog, validateReview,
 } from '../lib/ux-designs.js';
 import { loadSpec } from '../lib/ux-designs-store.js';
 import SafeMarkdown, { parseBlocks } from '../components/ux/SafeMarkdown.jsx';
@@ -124,28 +124,22 @@ describe('review validation', () => {
   });
 });
 
-describe('local-only writes', () => {
+describe('same-origin writes from localhost or private Tailscale', () => {
   it('allows a page open on this PC', () => {
-    expect(localWriteRefusal(headers(LOCAL))).toBeNull();
-    expect(localWriteRefusal(headers({ ...LOCAL, host: 'localhost:3000', origin: 'http://localhost:3000', 'x-forwarded-for': '::ffff:127.0.0.1' }))).toBeNull();
+    expect(sameOriginWriteRefusal(headers(LOCAL))).toBeNull();
+    expect(sameOriginWriteRefusal(headers({ ...LOCAL, host: 'localhost:3000', origin: 'http://localhost:3000', 'x-forwarded-for': '::ffff:127.0.0.1' }))).toBeNull();
   });
-  it('refuses anything that came through the LAN gateway, even with loopback Host and Origin', () => {
-    expect(localWriteRefusal(headers({ ...LOCAL, 'x-mia-lan-gateway': '1' }))).toMatch(/only on this PC/);
-    expect(localWriteRefusal(headers({ ...LOCAL, 'x-mia-lan-gateway': '' }))).toMatch(/only on this PC/);
+  it('allows same-origin writes through the private Tailscale hostname', () => {
+    expect(sameOriginWriteRefusal(headers({ ...LOCAL, host: 'laptop.ts.net', origin: 'https://laptop.ts.net', 'x-forwarded-for': '100.100.1.2' }))).toBeNull();
   });
-  it('refuses a LAN Host, a LAN or missing Origin, a cross-site fetch and a non-loopback socket', () => {
-    expect(localWriteRefusal(headers({ ...LOCAL, host: '192.168.1.20:3000' }))).toMatch(/host/);
-    expect(localWriteRefusal(headers({ ...LOCAL, origin: 'http://192.168.1.20:3000' }))).toMatch(/page on this PC/);
+  it('refuses a mismatched Host, missing Origin, cross-site fetch and opaque Origin', () => {
+    expect(sameOriginWriteRefusal(headers({ ...LOCAL, host: 'laptop.ts.net' }))).toMatch(/host/);
+    expect(sameOriginWriteRefusal(headers({ ...LOCAL, origin: 'https://laptop.ts.net' }))).toMatch(/same-origin/);
     const { origin, ...noOrigin } = LOCAL;
     expect(origin).toBeTruthy();
-    expect(localWriteRefusal(headers(noOrigin))).toMatch(/page on this PC/);
-    expect(localWriteRefusal(headers({ ...LOCAL, origin: 'null' }))).toMatch(/page on this PC/);
-    expect(localWriteRefusal(headers({ ...LOCAL, 'sec-fetch-site': 'cross-site' }))).toMatch(/cross-site/);
-    expect(localWriteRefusal(headers({ ...LOCAL, 'x-forwarded-for': '192.168.1.40' }))).toMatch(/connection/);
-    expect(localWriteRefusal(headers({ ...LOCAL, 'x-forwarded-for': '127.0.0.1, 192.168.1.40' }))).toMatch(/connection/);
-    const { 'x-forwarded-for': xff, ...noXff } = LOCAL;
-    expect(xff).toBeTruthy();
-    expect(localWriteRefusal(headers(noXff))).toMatch(/connection/);
+    expect(sameOriginWriteRefusal(headers(noOrigin))).toMatch(/same-origin/);
+    expect(sameOriginWriteRefusal(headers({ ...LOCAL, origin: 'null' }))).toMatch(/same-origin/);
+    expect(sameOriginWriteRefusal(headers({ ...LOCAL, 'sec-fetch-site': 'cross-site' }))).toMatch(/cross-site/);
   });
 });
 
@@ -182,17 +176,18 @@ describe('route handlers (temporary checkout and review log)', () => {
     expect(data.designs.map((d) => [d.id, d.effective.status])).toEqual([['orchestrator-desk', 'APPROVED'], ['personal-trades', 'IN_REVIEW']]);
   });
 
-  it('POST appends one JSON line from this PC and refuses the LAN gateway without writing', async () => {
+  it('POST appends one JSON line from localhost and from the private Tailscale origin', async () => {
     const { POST } = await import('../app/api/ux-designs/reviews/route.js');
-    const refused = await POST(post({ design_id: 'orchestrator-desk', version: 1, action: 'APPROVE' }, { ...LOCAL, 'x-mia-lan-gateway': '1' }));
-    expect(refused.status).toBe(403);
-    expect(() => readFileSync(logFile, 'utf8')).toThrow();
     const ok = await POST(post({ design_id: 'orchestrator-desk', version: 1, action: 'REQUEST_CHANGES', comment: 'Bigger rows' }));
     expect(ok.status).toBe(201);
     expect((await ok.json()).design.effective.status).toBe('CHANGES_REQUESTED');
     const lines = readFileSync(logFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ design_id: 'orchestrator-desk', version: 1, action: 'REQUEST_CHANGES', comment: 'Bigger rows', by: 'user' });
+    const tailnet = await POST(post({ design_id: 'orchestrator-desk', version: 1, action: 'COMMENT', comment: 'Tailnet review' }, {
+      host: 'laptop.ts.net', origin: 'https://laptop.ts.net', 'sec-fetch-site': 'same-origin',
+    }));
+    expect(tailnet.status).toBe(201);
     const reopen = await POST(post({ design_id: 'orchestrator-desk', version: 1, action: 'REOPEN', comment: 'again' }));
     expect(reopen.status).toBe(409);
   });
@@ -223,7 +218,7 @@ describe('page rendering', () => {
   const merged = mergeDesigns([design(), design({ id: 'market-insight', page: 'Market insight', lead_status: 'BUILT' })], []);
 
   it('teaches the review flow and shows one card per design with text status, canvas link and spec button', () => {
-    const html = renderToStaticMarkup(<UxDesignReview initialDesigns={merged} initialLocal={true} />);
+    const html = renderToStaticMarkup(<UxDesignReview initialDesigns={merged} initialTrusted={true} />);
     expect(html).toContain('How design review works');
     expect(html).toContain('Claude builds only approved designs');
     expect(html).toContain('Send to Claude');
@@ -235,16 +230,16 @@ describe('page rendering', () => {
     expect(html).toContain('UX designs');
   });
 
-  it('offers Reopen only for approved or built designs, and no review buttons off this PC', () => {
+  it('offers Reopen only for approved or built designs and gates review actions on trusted app access', () => {
     expect(actionsFor('IN_REVIEW', true)).toEqual(['APPROVE', 'REQUEST_CHANGES', 'COMMENT']);
     expect(actionsFor('APPROVED', true)).toEqual(['REQUEST_CHANGES', 'REOPEN', 'COMMENT']);
     expect(actionsFor('BUILT', true)).toEqual(['APPROVE', 'REQUEST_CHANGES', 'REOPEN', 'COMMENT']);
     expect(actionsFor('CHANGES_REQUESTED', true)).not.toContain('REOPEN');
     expect(actionsFor('APPROVED', false)).toEqual([]);
-    const phone = renderToStaticMarkup(<UxDesignReview initialDesigns={merged} initialLocal={false} />);
-    expect(phone).not.toContain('aria-label="Review ');
-    expect(renderToStaticMarkup(<UxDesignReview initialDesigns={merged} initialLocal={true} />)).toContain('aria-label="Review Orchestrator"');
-    expect(phone).toContain('Reviewing works on the PC only');
+    const remote = renderToStaticMarkup(<UxDesignReview initialDesigns={merged} initialTrusted={false} />);
+    expect(remote).not.toContain('aria-label="Review ');
+    expect(renderToStaticMarkup(<UxDesignReview initialDesigns={merged} initialTrusted={true} />)).toContain('aria-label="Review Orchestrator"');
+    expect(remote).toContain('private Tailscale URL');
   });
 
   it('renders markdown as text: raw HTML and javascript: links are never live', () => {

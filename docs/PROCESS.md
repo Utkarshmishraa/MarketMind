@@ -119,7 +119,7 @@ R = does the work, A = accountable and decides, C = consulted before, I = inform
 | Evening release go / no-go | **A** | R (prepares, recommends) | C (veto on design risk) | C (veto on S1/S2) | I | I |
 | Morning go / no-go | **A/R** | I | I | I | I | I |
 | Config, risk rule or threshold change | **A - only the user** | C | C | C | R (after approval) | C |
-| Mode or switch change (SHADOW -> PAPER/ALERT, gate enforce, forwarding, phone access) | **A/R - only the user** | C | C | C | I | I |
+| Mode or switch change (SHADOW -> PAPER/ALERT, gate enforce, forwarding) | **A/R - only the user** | C | C | C | I | I |
 | Incident | **A** (declares, chooses rollback) | R (log, follow-up) | R (diagnosis) | C | R (rollback) | C |
 | User acceptance | **A/R** | R (script) | I | C | I | I |
 
@@ -134,7 +134,7 @@ the same model family: the only independent gates are the automated release gate
 2. Change a trading rule or threshold (`risk.yaml`, `ideas.yaml`, `strategies.yaml`, `costs.yaml`, `validation.yaml`,
    `selection.yaml`, lapse/expiry rules, stop/target/trail formulas, notification budgets). They propose with evidence
    (T-187); the user approves; the old version stays for rollback.
-3. Switch a mode: SHADOW -> PAPER/ALERT, risk or backtest gate `shadow` <-> `enforce`, Telegram forwarding, phone/LAN access.
+3. Switch a mode: SHADOW -> PAPER/ALERT, risk or backtest gate `shadow` <-> `enforce`, Telegram forwarding.
 4. Use or reuse holdout sessions, or quote an accuracy/rupee figure the scoreboard did not produce.
 5. Log in to Kite, read, move or print credentials or tokens; commit account figures or raw broker bodies.
 6. Deploy, restart or change config on the live machine inside the freeze; declare an incident; skip the release gate
@@ -161,7 +161,7 @@ docs/audit/2026-10/RULES-VERIFICATION.md.
   BUILDING | BUILT with `lead_status_at`. A changed design gets a new version and IN_REVIEW again.
 - **Review log:** the user's APPROVE, REQUEST_CHANGES, REOPEN and COMMENT entries are appended on the PC to
   `mia/athena/data/ux-reviews.jsonl` (override: `UX_REVIEWS_PATH`). It is runtime data, never committed, and moves with
-  `scripts/state_transfer.py`. Writes are accepted only from a page open on this PC, never over the home Wi-Fi.
+  `scripts/state_transfer.py`. Reviews use the authenticated private Tailscale app origin or localhost.
 - **Status:** the page shows the later of the lead's status and the user's last decision. REOPEN is offered only for
   APPROVED or BUILT designs. Comments left on the canvas reach Claude only through the canvas's "Send to Claude".
 - **The lead reads the log before building** and builds only a version the user APPROVED. Change requests and reopens

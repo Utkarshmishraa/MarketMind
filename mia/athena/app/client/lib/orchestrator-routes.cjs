@@ -1,5 +1,5 @@
-// T-231: the Orchestrator dashboard (FastAPI on 127.0.0.1:8001) served through this app's origin, so a phone on
-// the home Wi-Fi needs only :3000. The dashboard's own files use absolute paths (/api/orchestrator/..., /workspace.js),
+// The Orchestrator dashboard (FastAPI on 127.0.0.1:8001) is served through this app's origin so remote private
+// clients need only the Tailscale Serve app entry point. The dashboard's own files use absolute paths (/api/orchestrator/..., /workspace.js),
 // so those exact paths are proxied too. Next applies these rewrites after its own pages and /api route handlers,
 // and none of the prefixes below is used by a route handler in app/api (tests/orchestrator-routes.test.js checks).
 // CommonJS: required by next.config.js.

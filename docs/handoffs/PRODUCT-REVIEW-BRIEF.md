@@ -24,7 +24,7 @@ changes follow only after the gates below.
 |---|---|---|
 | Architecture (Lead Architect) | service boundaries, data flow, single live machine (R-075), failure modes, self-healing, log retention, config/versioning, the T-225 backtest gate and T-229 monitor design | decisions (final), risks, target architecture, what to remove |
 | Product (Senior PM / PMO) | every feature vs a reason; roles and responsibilities; scope cuts; acceptance criteria; go / no-go per item | go-ahead list, rejected list, roadmap |
-| Functional + black-box (Lead Tester) | every page and API as a user: Orchestrator, Athena dashboard, Personal trades, Session control, Batch, Settings, phone access | test cases, pass/fail, defects with steps |
+| Functional + black-box (Lead Tester) | every page and API as a user: Orchestrator, Athena dashboard, Personal trades, Session control, Batch, Settings, Tailscale access | test cases, pass/fail, defects with steps |
 | Acceptance | the user's stated needs R-061 … R-081 against what is deployed | accepted / not accepted per requirement |
 | Performance | page load, poll cost, chart cost, API latency under a live session, restart and recovery times, batch duration, DB growth | measurements, budgets, bottlenecks |
 | UI/UX | information hierarchy, stability (no jumping), chart size and interaction, phone layout, trading-terminal conventions (latest/active on top, expired leave the list) | redesign proposal with wireframes |

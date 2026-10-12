@@ -523,8 +523,8 @@ Athena will pull your Groww portfolio.
 );
 }
 
-// T-397: the current Settings page (the default). The LAN refusals and the request-token fix apply here too.
-export function LegacySettingsPage({ lanReadOnly = false, kiteRedirect = null }) {
+// T-397: the current Settings page (the default). The same-origin request-token handling applies to localhost and Tailscale.
+export function LegacySettingsPage({ kiteRedirect = null }) {
 const [accounts, setAccounts] = useState([]);
 const [sysSettings, setSysSettings] = useState([]);
 const [loading, setLoading] = useState(true);
@@ -1608,16 +1608,8 @@ return ( <PageFrame
  >
 {/* 6 Oct: the page's own "Refresh settings" bar is gone: the header's single refresh control re-reads this page
     (PageFrame subscribes `refresh` to the 'mia-refresh' event). Default tab: Zerodha API Connection (user 6 Oct). */}
-{/* T-397 must-fix 1: through the legacy home Wi-Fi gateway no credential, account or import form is rendered (the server refuses those
-    requests too, lib/web-access.mjs). */}
-{lanReadOnly && (
-<section className={styles.section} aria-label="Remote device restrictions">
-  <div className="panel-title">Remote device restrictions</div>
-  <p className="panel-sub">Read-only through the legacy home Wi-Fi gateway. Open this app on the desk PC or its authenticated Tailscale URL to manage the Kite connection, broker accounts and holdings imports.</p>
-</section>
-)}
 {/* Broker Connections */}
-{!lanReadOnly && (<section className={styles.section}
+<section className={styles.section}
 style={{
 marginBottom: 0,
 }}
@@ -2023,10 +2015,10 @@ Broker Connections </div>
         )}
       </div>
     )}
-  </section>)}
+</section>
 
   {/* Zerodha Direct API */}
-  {!lanReadOnly && (<section className={styles.section}
+  <section className={styles.section}
     style={{
       marginBottom: 0,
       border:
@@ -2845,10 +2837,10 @@ Broker Connections </div>
         holdings.
       </div>
     </div>
-  </section>)}
+  </section>
 
   {/* Manual Holdings Import */}
-  {!lanReadOnly && (<section className={styles.section}
+  <section className={styles.section}
     style={{
       marginBottom: 0,
       border:
@@ -3208,7 +3200,7 @@ required
         </form>
       </div>
     )}
-  </section>)}
+  </section>
 
   {/* T-192: market-data source per data family (Insight data service selection) */}
   <section className={styles.section} aria-labelledby="data-sources-title">

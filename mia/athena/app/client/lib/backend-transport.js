@@ -35,13 +35,12 @@ export const isLoopbackHostname = (name) => ['localhost', '127.0.0.1', '[::1]', 
 
 // Tailscale Serve is the trusted remote entry point for the Docker app. Its private HTTPS hostname is
 // authenticated by the tailnet, so it gets the same app controls as loopback. Other remote hosts retain
-// the limited companion view; the legacy LAN gateway is additionally identified by its server-side mark.
+// any non-local origin remains on same-origin API proxies; Tailscale Serve grants the owner full app controls.
 export const isTailnetHostname = (name) => /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ts\.net$/i.test(String(name || '').trim());
 export const isTrustedAppHostname = (name) => isLoopbackHostname(name) || isTailnetHostname(name);
 
 // Streams (SSE, WebSocket) stay direct to Athena on this PC: the Next proxy times out long-lived connections.
-// T-231: over home Wi-Fi only :3000 is reachable, so streams use the same-origin proxy (an EventSource
-// reconnects by itself when the proxy closes it; live WebSockets are not offered on the LAN).
+// Remote streams use the same-origin proxy; an EventSource reconnects when the proxy closes it.
 export function athenaStreamBaseUrl(location = isServer() ? null : window.location) {
   if (process.env.NEXT_PUBLIC_AI_BASE_URL) return trimSlash(process.env.NEXT_PUBLIC_AI_BASE_URL);
   if (!location) return athenaBaseUrl();
@@ -49,7 +48,7 @@ export function athenaStreamBaseUrl(location = isServer() ? null : window.locati
   return `${location.protocol}//${location.hostname}:${process.env.NEXT_PUBLIC_AI_PORT || '8000'}`;
 }
 
-// T-231: the Orchestrator dashboard: direct on this PC (unchanged), through this origin over home Wi-Fi.
+// The Orchestrator dashboard: direct on this PC, through this origin when reached remotely.
 export const ORCHESTRATOR_DASHBOARD_PATH = '/orchestrator-ui';
 export function orchestratorDashboardUrl(location) {
   if (process.env.NEXT_PUBLIC_ORCHESTRATOR_URL) return trimSlash(process.env.NEXT_PUBLIC_ORCHESTRATOR_URL);

@@ -24,7 +24,6 @@ Everything runs inside WSL `Ubuntu-22.04` under systemd. The code in this checko
 | `mia-insight-data` | 8004 | option chain / OI / minute snapshots from Kite | `curl -s localhost:8004/health` |
 | `mia-insight` | 4173 | Insight dashboard (Kite data) | open `http://localhost:4173/` |
 | `mia-collector` | 8005 | signal engine collector, observe-only (optional) | `curl -s localhost:8005/health` |
-| `mia-lan-gateway` | 3001 | home Wi-Fi gateway to :3000, read-only (optional) | `curl -sI localhost:3001/dashboard` |
 | `aiad-api` | 8766 | AI app API (advisory only) | `marketmind health` |
 | `aiad-web` | 3100 | AI app web | open `http://localhost:3100/` |
 | Ollama (Windows app) | 11434 | local AI models | `curl -s localhost:11434/api/tags` |

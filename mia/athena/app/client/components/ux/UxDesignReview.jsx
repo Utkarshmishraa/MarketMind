@@ -1,12 +1,13 @@
 'use client';
 
 // T-390: the "UX designs" page. Every UI/UX design is approved here (user, 7 Oct 2026). The register comes from git
-// (docs/designs/ux-register.json); approvals, change requests, reopens and comments are saved on this PC only.
+// (docs/designs/ux-register.json); same-origin reviews work through localhost and the private Tailscale URL.
 import { useCallback, useEffect, useState } from 'react';
 import PageHeader from '../ui/PageHeader';
 import SafeMarkdown from './SafeMarkdown';
 import styles from './UxDesigns.module.css';
-import { MAX_COMMENT, REOPENABLE, STATUS_INFO, isLocalHostname } from '@/lib/ux-designs';
+import { MAX_COMMENT, REOPENABLE, STATUS_INFO } from '@/lib/ux-designs';
+import {isTrustedAppLocation} from '@/lib/app-access';
 import { istDateTime } from '@/lib/ist-format';
 
 const ACTION_TEXT = {
@@ -16,9 +17,9 @@ const ACTION_TEXT = {
   COMMENT: 'Commented',
 };
 
-/** Which review buttons a design offers (pure; exported for tests). Phones on the Wi-Fi get none: review on the PC. */
-export function actionsFor(status, local) {
-  if (!local) return [];
+/** Which review buttons a design offers (pure; exported for tests). */
+export function actionsFor(status, trusted) {
+  if (!trusted) return [];
   const list = [];
   if (status !== 'APPROVED') list.push('APPROVE');
   list.push('REQUEST_CHANGES');
@@ -163,7 +164,7 @@ export function DesignCard({ design, local, openForm, busy, error, spec, showHis
         <button type="button" onClick={onToggleSpec} aria-expanded={Boolean(spec)}>{spec ? 'Hide the spec' : 'Read the spec'}</button>
         <button type="button" onClick={onToggleHistory} aria-expanded={showHistory}>{showHistory ? 'Hide history' : `History (${design.history?.length || 0})`}</button>
       </div>
-      {local === false && <p className={styles.muted}>Reviewing works on the PC only. On this device you can read the design and its history.</p>}
+      {local === false && <p className={styles.muted}>Review actions require the MarketMind app on localhost or its private Tailscale URL.</p>}
       {actions.length > 0 && !openForm && (
         <div className={styles.buttons} role="group" aria-label={`Review ${design.page}`}>
           {actions.map((action) => (
@@ -181,11 +182,11 @@ export function DesignCard({ design, local, openForm, busy, error, spec, showHis
   );
 }
 
-export default function UxDesignReview({ initialDesigns = null, initialLocal = null }) {
+export default function UxDesignReview({ initialDesigns = null, initialTrusted = null }) {
   const [designs, setDesigns] = useState(initialDesigns);
   const [problems, setProblems] = useState([]);
   const [loadError, setLoadError] = useState('');
-  const [local, setLocal] = useState(initialLocal);
+  const [local, setLocal] = useState(initialTrusted);
   const [forms, setForms] = useState({});
   const [busy, setBusy] = useState({});
   const [errors, setErrors] = useState({});
@@ -206,7 +207,7 @@ export default function UxDesignReview({ initialDesigns = null, initialLocal = n
     }
   }, []);
 
-  useEffect(() => { if (initialLocal === null) setLocal(isLocalHostname(window.location.hostname)); }, [initialLocal]);
+  useEffect(() => { if (initialTrusted === null) setLocal(isTrustedAppLocation(window.location)); }, [initialTrusted]);
   useEffect(() => { if (initialDesigns === null) load(); }, [initialDesigns, load]);
 
   const toggleSpec = async (design) => {

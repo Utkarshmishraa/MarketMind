@@ -2,7 +2,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {askResearch} from '@/lib/api-client';
 import {aiadKnowledgeUrl} from '@/lib/aiad';
-import {useOnThisPc} from '@/lib/lan-links';
+import {useOnThisPc} from '@/lib/app-access';
 import styles from './MarketResearchPanel.module.css';
 import {istStamp} from '@/lib/ist-format';
 
@@ -28,7 +28,7 @@ function containFocus(event) {
 export default function MarketResearchPanel({symbol, selectedItem, indexName, membershipSource, onClose}) {
   const [data,setData]=useState(null), [error,setError]=useState('');
   const dialog=useRef(null), closeButton=useRef(null);
-  const aiadHere=useOnThisPc();   // AIAD (:3100) is reachable from this PC only (lib/lan-links.js)
+  const aiadHere=useOnThisPc();   // AIAD (:3100) is separate from the Tailscale Serve client entry point.
   useEffect(()=>{
     const previousFocus=document.activeElement, modal=dialog.current;
     modal.showModal();
@@ -85,7 +85,7 @@ export default function MarketResearchPanel({symbol, selectedItem, indexName, me
         <details className={styles.limits}><summary>Evidence & interpretation limits</summary><ul><li>Daily movement describes a quote; retrieved news does not establish what caused it.</li><li>Publication time and indexing time are different. Older evidence may remain relevant but does not confirm current conditions.</li>{data?.limitations?.map((text,index)=><li key={index}>{text}</li>)}<li>Research evidence does not supply trade approval or validated risk checks.</li></ul></details>
       </div>
       <footer className={styles.footer}>{aiadHere ? <><span>Continue with a specific question and its sources</span><a href={aiadKnowledgeUrl(symbol)} target="_blank" rel="noopener noreferrer">Ask a follow-up in AIAD ↗</a></>
-        : aiadHere === false && <span>Follow-up questions in AIAD open on the PC that runs MarketMind (not over home Wi-Fi).</span>}</footer>
+        : aiadHere === false && <span>AIAD runs as a separate local service and is not exposed through Tailscale Serve.</span>}</footer>
     </div>
   </dialog>;
 }

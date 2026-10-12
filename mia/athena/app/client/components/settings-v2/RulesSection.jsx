@@ -55,7 +55,7 @@ export function RiskChangePanel({budget, budgetError = '', learn, initialPropose
   );
 }
 
-export function RulesRegistry({overview, overviewError = '', rows, learn, phone = false}) {
+export function RulesRegistry({overview, overviewError = '', rows, learn}) {
   const [group, setGroup] = useState('All');
   const [showAll, setShowAll] = useState(false);
   const shown = rows.filter(r => group === 'All' || r.group === group);
@@ -78,7 +78,7 @@ export function RulesRegistry({overview, overviewError = '', rows, learn, phone 
               <tr key={r.key} data-key={r.key}>
                 <td><b>{r.label}</b><div className={styles.mu}>{r.group}</div></td>
                 <td className={styles.val}>{r.value}{r.rec ? <div className={styles.mu}>{r.rec}</div> : null}</td>
-                <td>{phone ? null : <div>{r.meaning}</div>}<Chip chip={r.chip} /> <span className={styles.src}>{r.source}</span></td>
+                <td><div>{r.meaning}</div><Chip chip={r.chip} /> <span className={styles.src}>{r.source}</span></td>
               </tr>
             ))}
           </tbody>
@@ -89,8 +89,7 @@ export function RulesRegistry({overview, overviewError = '', rows, learn, phone 
         ENFORCED · never overridable: no override ({(gate?.non_overridable_checks || []).join(', ') || 'list UNAVAILABLE'}). ADVISORY: shown, never blocks (D-006). NOT ENFORCED: not a protection.
         Retired settings are removed (T-400 section 10).
       </p>
-      {!phone ? (
-        <>
+      <>
           <button type="button" className={styles.btn} aria-expanded={showAll} onClick={() => setShowAll(v => !v)}>
             {showAll ? 'Hide' : 'Show'} every registry setting ({all.length})
           </button>
@@ -111,8 +110,7 @@ export function RulesRegistry({overview, overviewError = '', rows, learn, phone 
               </table>
             </div>
           ) : null}
-        </>
-      ) : null}
+      </>
     </section>
   );
 }

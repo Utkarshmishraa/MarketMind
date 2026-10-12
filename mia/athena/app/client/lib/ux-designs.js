@@ -150,38 +150,24 @@ export function validateReview(body, designs, reviews, now = new Date()) {
   };
 }
 
-// ---- local-only writes ----
-// The LAN gateway (scripts/lan-gateway.mjs) marks every phone request with x-mia-lan-gateway and removes any
-// X-Forwarded-For, so Next fills X-Forwarded-For with the gateway's own socket address. Writes are therefore refused
-// when the gateway mark is present (any value), and otherwise unless every signal says "this PC": Host and Origin
-// are loopback names, the browser says same-origin, and the socket address Next recorded is loopback.
-const LOOPBACK_NAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
-const LOCAL_ONLY_TEXT = 'Design reviews are saved only on this PC. Open MarketMind on the PC (http://127.0.0.1:3000/ux-designs) to approve or comment.';
+// ---- same-origin writes ----
+// Tailscale Serve authenticates the private remote entry point; matching the Host
+// and Origin here preserves browser CSRF protection while allowing owner writes through the tailnet hostname.
+const SAME_ORIGIN_TEXT = 'Design reviews require a same-origin request from this app.';
 
 const hostName = (hostHeader) => {
   const host = String(hostHeader || '').trim().toLowerCase();
   if (host.startsWith('[')) return `${host.split(']')[0]}]`;
   return host.split(':')[0];
 };
-const isLoopbackAddress = (value) => {
-  const a = String(value || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
-  return a === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(a) || /^::ffff:127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(a);
-};
-
 /** null when the write may proceed, otherwise the reason it is refused. `headers` is a Headers-like object. */
-export function localWriteRefusal(headers) {
-  if (headers.get('x-mia-lan-gateway') !== null) return LOCAL_ONLY_TEXT;
-  if (!LOOPBACK_NAMES.has(hostName(headers.get('host')))) return `${LOCAL_ONLY_TEXT} (host is not this PC)`;
+export function sameOriginWriteRefusal(headers) {
+  const host = hostName(headers.get('host'));
   const origin = headers.get('origin');
   let originHost = '';
   try { const u = new URL(origin); originHost = ['http:', 'https:'].includes(u.protocol) ? u.hostname.toLowerCase() : ''; } catch { /* missing or opaque */ }
-  if (!LOOPBACK_NAMES.has(originHost)) return `${LOCAL_ONLY_TEXT} (the request did not come from a page on this PC)`;
+  if (!host || !originHost || host !== originHost) return `${SAME_ORIGIN_TEXT} (host and origin must match)`;
   const fetchSite = headers.get('sec-fetch-site');
-  if (fetchSite !== null && fetchSite !== 'same-origin') return `${LOCAL_ONLY_TEXT} (cross-site request)`;
-  const forwarded = String(headers.get('x-forwarded-for') || '').split(',').map((s) => s.trim()).filter(Boolean);
-  if (!forwarded.length || !forwarded.every(isLoopbackAddress)) return `${LOCAL_ONLY_TEXT} (the connection is not from this PC)`;
+  if (fetchSite !== null && fetchSite !== 'same-origin') return `${SAME_ORIGIN_TEXT} (cross-site request)`;
   return null;
 }
-
-/** True in the browser when the page itself is open on this PC (same rule as AppShell's localOnly links). */
-export const isLocalHostname = (name) => LOOPBACK_NAMES.has(String(name || '').toLowerCase());

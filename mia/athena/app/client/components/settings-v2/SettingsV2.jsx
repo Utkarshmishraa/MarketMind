@@ -1,18 +1,16 @@
 'use client';
 // T-397 Settings v2 (behind ?settings=v2). Four sections in a side list, one mounted at a time; read on open and on the
 // header refresh, no polling. Kite status first; Settings opens on Kite when it needs attention, otherwise on Rules.
-// The legacy Wi-Fi gateway gets a read-only view with NO credential UI at all: no field, no key hint, no user ID, no
-// cash. Loopback and the authenticated Tailscale Serve hostname get the full settings UI; sensitive routes remain
-// refused when the legacy gateway mark is present.
+// Localhost and the private Tailscale Serve entry point use the same full owner settings UI.
 // Decides nothing; never places, modifies or cancels an order; changes no setting.
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {completeKiteWithSavedSecret, getBrokerAccounts} from '@/lib/api-client';
-import {athenaBaseUrl, isTrustedAppHostname, orchestratorBaseUrl} from '@/lib/backend-transport';
+import {athenaBaseUrl, orchestratorBaseUrl} from '@/lib/backend-transport';
 import {buildRows as buildSourceRows, fetchDataSources} from '@/lib/data-sources';
 import {useMiaRefresh} from '@/lib/mia-refresh';
 import {loadSettingsOverview} from '@/lib/settings-overview';
 import {consumeRequestToken} from '../../app/kite-callback/consume';
-import {KitePhoneCard, KiteConnection} from './KiteSection';
+import {KiteConnection} from './KiteSection';
 import {DataSection, SystemSection} from './OtherSections';
 import {RiskChangePanel, RulesRegistry} from './RulesSection';
 import {
@@ -26,11 +24,11 @@ import {getJson} from '@/lib/get-json';
 /** Every read path this page uses (all existing GET routes). */
 export const READ_PATHS = Object.freeze({
   kite: '/broker/kite/status (Athena)',
-  diagnostics: '/broker/kite/diagnostics (Athena, PC only, on click)',
-  riskBudget: '/api/orchestrator/risk-budget (PC only)',
+  diagnostics: '/broker/kite/diagnostics (Athena, on click)',
+  riskBudget: '/api/orchestrator/risk-budget',
   settings: '/api/orchestrator/settings-overview',
   sources: '/api/data-sources (Data section only)',
-  accounts: '/broker/accounts (Athena, PC only, System section only)',
+  accounts: '/broker/accounts (Athena, System section only)',
 });
 
 export const SECTIONS = [
@@ -43,8 +41,6 @@ export const SECTIONS = [
 const settle = async (fn) => { try { return {data: await fn(), error: ''}; } catch (e) { return {data: null, error: e?.message || 'unavailable'}; } };
 
 export default function SettingsV2({config}) {
-  // null until the browser host is known; the initial view stays restricted until classification completes.
-  const [viewer, setViewer] = useState(null);
   const [learn, setLearn] = useState(false);
   const [section, setSection] = useState(null);
   const [kite, setKite] = useState({data: null, error: ''});
@@ -54,51 +50,44 @@ export default function SettingsV2({config}) {
   const [accounts, setAccounts] = useState({data: null, error: ''});
   const [notice, setNotice] = useState('');
   const [now, setNow] = useState(() => Date.now());
-
   useEffect(() => {
     // The request token never stays in the address bar, on this page either (local or tailnet).
     const {token} = consumeRequestToken(window);
-    const pc = !config?.lan && isTrustedAppHostname(window.location.hostname);
-    setViewer(pc ? 'pc' : 'phone');
     setLearn(readLearn());
-    if (pc) {
-      try {
-        const raw = localStorage.getItem('kite_oauth_result');
-        if (raw) { localStorage.removeItem('kite_oauth_result'); setNotice(String(JSON.parse(raw)?.message || '')); }
-      } catch { /* optional */ }
-      const loginError = new URLSearchParams(window.location.search).get('kite_error');
-      if (loginError === 'no_saved_key') setNotice('Saved API key not found: save the key and secret (step 1), then open Kite login.');
-      else if (loginError) setNotice('Could not open Kite login. Check that Athena is running, then try again.');
-      if (token) {
-        completeKiteWithSavedSecret(token)
-          .then(() => setNotice('Kite connected. The request token was used once and discarded.'))
-          .catch(e => setNotice(`${e?.message || 'Kite did not accept the login'}. Open Kite login again (step 2).`));
-      }
+    try {
+      const raw = localStorage.getItem('kite_oauth_result');
+      if (raw) { localStorage.removeItem('kite_oauth_result'); setNotice(String(JSON.parse(raw)?.message || '')); }
+    } catch { /* optional */ }
+    const loginError = new URLSearchParams(window.location.search).get('kite_error');
+    if (loginError === 'no_saved_key') setNotice('Saved API key not found: save the key and secret (step 1), then open Kite login.');
+    else if (loginError) setNotice('Could not open Kite login. Check that Athena is running, then try again.');
+    if (token) {
+      completeKiteWithSavedSecret(token)
+        .then(() => setNotice('Kite connected. The request token was used once and discarded.'))
+        .catch(e => setNotice(`${e?.message || 'Kite did not accept the login'}. Open Kite login again (step 2).`));
     }
-  }, [config?.lan]);
+  }, []);
 
   const dev = config?.machine?.role === 'dev';
   const load = useCallback(async () => {
-    if (!viewer) return;
-    const pc = viewer === 'pc';
     setNow(Date.now());
     const [k, o, b] = await Promise.all([
       dev ? Promise.resolve({data: null, error: ''}) : settle(() => getJson(`${athenaBaseUrl()}/broker/kite/status`, 10_000)),
       settle(() => loadSettingsOverview()),
-      pc ? settle(() => getJson(`${orchestratorBaseUrl()}/api/orchestrator/risk-budget`, 10_000)) : Promise.resolve({data: null, error: ''}),
+      settle(() => getJson(`${orchestratorBaseUrl()}/api/orchestrator/risk-budget`, 10_000)),
     ]);
     setKite(k); setOverview(o); setBudget(b);
-  }, [viewer, dev]);
+  }, [dev]);
   useEffect(() => { load(); }, [load]);
   useMiaRefresh(load);
 
   useEffect(() => {
     if (section === 'data' && !sources.data && !sources.error) settle(() => fetchDataSources()).then(setSources);
-    if (section === 'system' && viewer === 'pc' && !accounts.data && !accounts.error) settle(() => getBrokerAccounts()).then(setAccounts);
-  }, [section, viewer, sources, accounts]);
+    if (section === 'system' && !accounts.data && !accounts.error) settle(() => getBrokerAccounts()).then(setAccounts);
+  }, [section, sources, accounts]);
 
   return (
-    <SettingsV2View config={config} viewer={viewer} now={now} learn={learn}
+    <SettingsV2View config={config} now={now} learn={learn}
       onLearn={() => { setLearn(v => { writeLearn(!v); return !v; }); }}
       section={section} onSection={setSection} kite={kite} budget={budget} overview={overview} sources={sources}
       accounts={accounts} notice={notice} onChanged={load} />
@@ -106,15 +95,14 @@ export default function SettingsV2({config}) {
 }
 
 /** Pure view (unit-tested with fixtures). */
-export function SettingsV2View({config, viewer, now = Date.now(), learn = false, onLearn, section = null, onSection,
+export function SettingsV2View({config, now = Date.now(), learn = false, onLearn, section = null, onSection,
   kite = {}, budget = {}, overview = {}, sources = {}, accounts = {}, notice = '', onChanged}) {
-  const phone = viewer !== 'pc';
   const phase = useMemo(() => phaseFor(config, now), [config, now]);
   const state = kiteState({status: kite.data, statusError: kite.error, phase, machineRole: config?.machine?.role, now,
-    frozenAt: phone ? null : frozenAt(budget.data)});
+    frozenAt: frozenAt(budget.data)});
   const rows = useMemo(() => keyRows(overview.data?.settings || [], {times: phase?.times || null, eraId: phase?.era || null}),
     [overview.data, phase]);
-  const current = section || initialSection(state, phone);
+  const current = section || initialSection(state);
   const [tour, setTour] = useState(false);
   const machine = config?.machine?.role;
   const cashLine = budget.data
@@ -123,12 +111,11 @@ export function SettingsV2View({config, viewer, now = Date.now(), learn = false,
   const health = sources.data ? healthRows(sources.data, buildSourceRows) : null;
 
   return (
-    <div className={styles.root} data-viewer={phone ? 'phone' : 'pc'}>
+    <div className={styles.root} data-viewer="owner">
       <header className={styles.strip}>
         <b>{machine === 'live' ? 'Live machine' : machine === 'dev' ? 'Development PC: never log in here' : 'Machine role not set'}</b>
         <span className={styles.pill}>from the environment ({config?.machine?.source || 'unreadable'}), not a browser setting</span>
         <span className={styles.pill}>Kite: <Tag tone={state.tone}>{state.tag}</Tag></span>
-        {phone ? <span className={`${styles.pill} ${styles.ro}`}>Read-only (remote)</span> : null}
         <span className={styles.grow} />
         <button type="button" className={styles.chip} aria-pressed={learn} onClick={onLearn}>Learn {learn ? 'ON' : 'OFF'}</button>
         <button type="button" className={styles.chip} aria-expanded={tour} onClick={() => setTour(v => !v)}>Tour</button>
@@ -140,15 +127,8 @@ export function SettingsV2View({config, viewer, now = Date.now(), learn = false,
           <li><button type="button" className={styles.btn} onClick={() => setTour(false)}>Skip</button></li>
         </ol>
       ) : null}
-      {notice && !phone ? <p className={styles.msg} role="status">{notice}</p> : null}
+      {notice ? <p className={styles.msg} role="status">{notice}</p> : null}
 
-      {phone ? (
-        // Phone: the connection state and the registry, read-only. No side list, no form, no key hint, no cash.
-        <main className={styles.stack}>
-          <KitePhoneCard state={state} />
-          <RulesRegistry overview={overview.data} overviewError={overview.error} rows={rows} learn={learn} phone />
-        </main>
-      ) : (
       <div className={styles.split}>
         <nav className={styles.snav} aria-label="Settings sections">
           {SECTIONS.map(([group, id, label]) => (
@@ -162,20 +142,18 @@ export function SettingsV2View({config, viewer, now = Date.now(), learn = false,
           ))}
         </nav>
         <main className={styles.stack}>
-          {current === 'kite' ? (phone ? <KitePhoneCard state={state} />
-            : <KiteConnection state={state} status={kite.data} redirect={config?.kiteRedirect} cashLine={cashLine} learn={learn} onChanged={onChanged} />) : null}
+          {current === 'kite' ? <KiteConnection state={state} status={kite.data} redirect={config?.kiteRedirect} cashLine={cashLine} learn={learn} onChanged={onChanged} /> : null}
           {current === 'rules' ? (
             <>
-              {!phone ? <RiskChangePanel budget={budget.data} budgetError={budget.error} learn={learn} /> : null}
-              <RulesRegistry overview={overview.data} overviewError={overview.error} rows={rows} learn={learn} phone={phone} />
+              <RiskChangePanel budget={budget.data} budgetError={budget.error} learn={learn} />
+              <RulesRegistry overview={overview.data} overviewError={overview.error} rows={rows} learn={learn} />
             </>
           ) : null}
-          {current === 'data' ? <DataSection health={health} error={sources.error} learn={learn} phone={phone} /> : null}
-          {current === 'system' ? <SystemSection config={config} overview={overview.data} accounts={accounts.data} accountsError={accounts.error} learn={learn} phone={phone} /> : null}
+          {current === 'data' ? <DataSection health={health} error={sources.error} learn={learn} /> : null}
+          {current === 'system' ? <SystemSection config={config} overview={overview.data} accounts={accounts.data} accountsError={accounts.error} learn={learn} /> : null}
           <Glossary items={GLOSSARY} />
         </main>
       </div>
-      )}
       <footer className={styles.foot}>Secrets never leave this machine and are never displayed. Settings are changed through the validated route in the 15:45-20:00 window, not here.</footer>
     </div>
   );

@@ -3,7 +3,7 @@
 const DEFAULT_AIAD = 'http://127.0.0.1:3100';
 export const AIAD_URL = (process.env.NEXT_PUBLIC_AIAD_URL || DEFAULT_AIAD).replace(/\/$/, '');
 
-// FT-31: a phone or second machine reaching MIA by LAN name must not be redirected to its own loopback. With no
+// FT-31: a second machine reaching MIA by a remote hostname must not be redirected to its own loopback. With no
 // explicit NEXT_PUBLIC_AIAD_URL, an AIAD link follows the host the visitor used (same machine, port 3100).
 export function aiadBaseFor(hostHeader = '', explicit = process.env.NEXT_PUBLIC_AIAD_URL || '') {
   if (explicit) return explicit.replace(/\/$/, '');
@@ -12,7 +12,7 @@ export function aiadBaseFor(hostHeader = '', explicit = process.env.NEXT_PUBLIC_
   return `http://${host}:3100`;
 }
 
-// T-465 (T-404 MF5): AIAD listens on 127.0.0.1 only, so from a phone or another PC `<lan-host>:3100` never answers.
+// T-465 (T-404 MF5): AIAD listens on 127.0.0.1 only, so its separate service port is not reachable from another device.
 // True when the visitor reached MIA on this PC's loopback, or an explicit NEXT_PUBLIC_AIAD_URL says where AIAD is.
 export function aiadReachableFrom(hostHeader = '', explicit = process.env.NEXT_PUBLIC_AIAD_URL || '') {
   if (explicit) return true;

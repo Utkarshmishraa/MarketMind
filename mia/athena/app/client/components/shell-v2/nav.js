@@ -13,19 +13,19 @@ export const BRAND = 'MarketMind';
 export const HOME = {href: '/dashboard', label: 'Dashboard', key: 'h'};
 export const NAV = [
   {href: '/orchestrator', label: 'Desk', key: 'd'},
-  {href: '/personal-trades', label: 'Personal trades', key: 't'},
-  {href: '/market-insight', label: 'Market insight', key: 'i'},
-  {href: '/chart', label: 'Live chart', key: 'c'},
-  {href: '/news', label: 'Market news', key: 'n'},
+  {href: '/personal-trades', label: 'Trades', key: 't'},
+  {href: '/market-insight', label: 'O/I Data', key: 'i'},
+  {href: '/chart', label: 'Charts', key: 'c'},
+  {href: '/news', label: 'News', key: 'n'},
   {href: '/portfolio', label: 'Portfolio'},
-  {href: '/backtesting', label: 'Research lab'},
-  {href: '/session', label: 'Session and checks'},
+  {href: '/backtesting', label: 'Backtest'},
+  {href: '/session', label: 'System Check'},
   {href: '/settings', label: 'Settings'},
   {href: '/system', label: 'System'},
   {href: '/batches', label: 'Batch jobs'},
   {href: '/development', label: 'Development board', localOnly: true},
   {href: '/ux-designs', label: 'UX designs', localOnly: true},
-  // AIAD is not offered over home Wi-Fi (T-231), only on this PC.
+  // AIAD uses a separate local service port that is not exposed by the app's Tailscale Serve entry point.
   {href: AIAD_URL, label: 'AI & Data (AIAD) ↗', short: 'AIAD ↗', external: true, localOnly: true},
 ];
 
@@ -38,8 +38,8 @@ export const OTHER_PAGES = {
 // Phone bottom bar (T-394.7): Desk (the Orchestrator page) · Trades · Insight · More (a sheet with every other page).
 export const PHONE_BAR = [
   {href: '/orchestrator', label: 'Desk', title: 'Desk'},
-  {href: '/personal-trades', label: 'Personal trades', title: 'Personal trades'},
-  {href: '/market-insight', label: 'Market insight', title: 'Market insight'},
+  {href: '/personal-trades', label: 'Trades', title: 'Trades'},
+  {href: '/market-insight', label: 'O/I Data', title: 'O/I Data'},
 ];
 
 /** Hide this-PC-only items unless the page is open on this PC (`local` true; null = not known yet = hidden). */
@@ -61,6 +61,19 @@ export function pageNameV2(pathname) {
   if (OTHER_PAGES[pathname]) return OTHER_PAGES[pathname];
   const prefix = all.find((item) => pathname && pathname.startsWith(`${item.href}/`));
   return prefix ? prefix.label : '';
+}
+
+// Keep document/browser titles descriptive even when the navigation uses compact labels.
+const DOCUMENT_TITLES = {
+  '/personal-trades': 'Personal trades', '/market-insight': 'Market insight', '/chart': 'Live chart',
+  '/news': 'Market news', '/backtesting': 'Research lab', '/session': 'Session and checks',
+  '/insight': 'Market insight',
+};
+
+export function documentTitleV2(pathname) {
+  if (DOCUMENT_TITLES[pathname]) return DOCUMENT_TITLES[pathname];
+  const prefix = Object.keys(DOCUMENT_TITLES).find((route) => pathname && pathname.startsWith(`${route}/`));
+  return prefix ? DOCUMENT_TITLES[prefix] : pageNameV2(pathname);
 }
 
 /** True when a bar item names the page (highlighted), so the strip need not repeat the name on wide screens. */

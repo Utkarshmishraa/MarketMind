@@ -72,11 +72,9 @@ try {
 
   Step 'Windows copies of the stack (MarketMind runs only inside WSL)'
   $ports = 3000, 3100, 4173, 8000, 8001, 8002, 8003, 8004, 8766
-  # T-231: Enable Phone Access's port proxy (<LAN IP>:3000 -> 127.0.0.1:3001) is intended, not a stray copy.
-  $phoneProxy = @((& netsh.exe interface portproxy show v4tov4 2>$null) | ForEach-Object { if ($_ -match '^\s*(\S+)\s+3000\s+127\.0\.0\.1\s+3001\s*$') { $Matches[1] } })
   $stray = Get-NetTCPConnection -LocalPort $ports -State Listen -ErrorAction SilentlyContinue | ForEach-Object {
     $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$($_.OwningProcess)" -ErrorAction SilentlyContinue
-    if ($proc -and $proc.Name -ne 'wslrelay.exe' -and -not ($_.LocalPort -eq 3000 -and $phoneProxy -contains $_.LocalAddress)) { [pscustomobject]@{ Port = $_.LocalPort; Pid = $proc.ProcessId; Cmd = "$($proc.CommandLine)" } }
+    if ($proc -and $proc.Name -ne 'wslrelay.exe') { [pscustomobject]@{ Port = $_.LocalPort; Pid = $proc.ProcessId; Cmd = "$($proc.CommandLine)" } }
   }
   foreach ($s in $stray) {
     # Only processes started from these projects are stopped; anything else is reported, never killed.
@@ -109,15 +107,6 @@ try {
     $ErrorActionPreference = 'Continue'
     [void](Invoke-MmEnsureRegistrations -Root $root -Distro $Distro)
   } catch { Note "registrations skipped: $($_.Exception.Message)" }
-  finally { $ErrorActionPreference = 'Stop' }
-
-  # T-383: LAN / Tailscale access survives restarts: re-applied silently when it is ON (never prompts, never touches the passcode,
-  # no web client restart 09:15-15:30). One summary line; never blocks or fails the launch.
-  Step 'Web access (LAN / Tailscale re-apply and self-test)'
-  try {
-    $ErrorActionPreference = 'Continue'
-    [void](Invoke-MmEnsureWebAccess -Root $root -Distro $Distro)
-  } catch { Note "web access check skipped: $($_.Exception.Message)" }
   finally { $ErrorActionPreference = 'Stop' }
 
   # R-095: launch-time work. Never blocks or fails the launch; a NO-GO is shown, not acted on.

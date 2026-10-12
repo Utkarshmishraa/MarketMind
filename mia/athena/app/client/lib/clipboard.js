@@ -1,4 +1,4 @@
-// T-386: copy plain text on every page, including the plain-HTTP LAN page (http://<LAN-IP>:3010).
+// T-386: copy plain text on every page, including browsers without the secure-context Clipboard API.
 // navigator.clipboard exists only in secure contexts (HTTPS or localhost), like crypto.randomUUID (lib/uuid.js, commit
 // 5b3d17e). On the LAN page it is undefined, and the old Copy button then only SELECTED a visually hidden <code> and
 // asked for Ctrl+C: nothing was written to the clipboard by the click, so a paste gave whatever was there before, or the

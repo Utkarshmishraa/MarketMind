@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { loadSessionConfig, machineRole, nestedValue, timerSlots } from '../components/session-v2/server-config.js';
 import {
-  attemptLine, banCheck, buildChecks, calendarCheck, cashCheck, controlRows, dataCheck, expiryKind, kiteCheck, NEVER_FROM_BROWSER, phoneRiskLine,
-  readiness, readMark, READ_STEPS, riskForPhone, riskRows, routineAt, sessionChecks, tradingDaysTo, validateBanPaste,
+  attemptLine, banCheck, buildChecks, calendarCheck, cashCheck, controlRows, dataCheck, expiryKind, kiteCheck, NEVER_FROM_BROWSER,
+  readiness, readMark, READ_STEPS, riskRows, routineAt, sessionChecks, tradingDaysTo, validateBanPaste,
 } from '../components/session-v2/model.js';
 import { pickSessionMode, queryChoice, SESSION_KEY } from '../components/session-v2/switch.js';
 import { readLearn, writeLearn, LEARN_KEY } from '../components/session-v2/teaching.js';
@@ -357,7 +357,7 @@ describe('5-8. Cash read, services, mode, recorder', () => {
   });
 });
 
-describe('risk settings: sources on the PC, no rupee figure on the phone', () => {
+describe('risk settings: sources and figures for the owner', () => {
   it('PC rows name the base source and which figure binds', () => {
     const rows = riskRows(RISK, { used: 0 }, { routine: R('09:30:00') });
     expect(rows[0].v).toMatch(/lower of Kite opening balance ₹3,42,500.00 − collateral ₹0.00 \(collateral relation UNVERIFIED\) and your cap ₹3,00,000.00 · binding: your cap/);
@@ -366,30 +366,23 @@ describe('risk settings: sources on the PC, no rupee figure on the phone', () =>
     expect(rows.map(r => r.v).join(' ')).not.toMatch(/pending review/);
     expect(riskRows(RISK_EMPTY, null, { routine: R('08:30:00') })[0].v).toMatch(/UNKNOWN until the first margins read/);
   });
-  it('phone: the body is reduced before it reaches state; the line carries no amount', () => {
-    const p = riskForPhone(RISK);
-    expect(JSON.stringify(p)).not.toMatch(/300000|342500|6000|18000|12000/);
-    const line = phoneRiskLine(cashCheck({ risk: p, routine: R('09:30:00'), readAt: stamp('09:02:00') }));
-    expect(line).toMatch(/^PASS · read \d\d:\d\d · amounts on the PC only$/);
-  });
 });
 
 describe('controls: every row of today, honest', () => {
   const input = { overview: { settings: [{ id: 'alerts.budget', value: { options_per_session: 3, staged_ideas_per_session: 4, equity_per_side_per_session: 5 } }, { id: 'engine.mode', display: 'submit' }] },
     today: TODAY_OK, alertCap: { value: 5, choices: [3, 5, 10] }, remoteViewer: false, batch: HEALTH_OK };
-  it('keeps all 14 rows, including the three the review restored', () => {
-    const rows = controlRows(input, { phone: false });
-    expect(rows).toHaveLength(14);
-    for (const id of ['alert-budget', 'study', 'phone-writes']) expect(rows.map(r => r.id)).toContain(id);
+  it('keeps all 12 current rows without obsolete Wi-Fi access controls', () => {
+    const rows = controlRows(input);
+    expect(rows).toHaveLength(12);
+    for (const id of ['alert-budget', 'study']) expect(rows.map(r => r.id)).toContain(id);
     expect(rows.find(r => r.id === 'alert-budget').affects).toMatch(/tracked, never shown/);
-    expect(rows.find(r => r.id === 'lan').affects).toMatch(/read-only until HTTPS is set up \(then writes are allowed\)/);
     expect(rows.find(r => r.id === 'batches').value).toMatch(/backtest cache: last success 2026-10-07/);
   });
-  it('engine, forwarding and trading mode are never controllable; only the alert cap, only on the PC', () => {
-    const pc = controlRows(input, { phone: false });
+  it('engine, forwarding and trading mode stay safe; alert cap is available in the owner app', () => {
+    const pc = controlRows(input);
     for (const id of NEVER_FROM_BROWSER) expect(pc.find(r => r.id === id).writable).toBe(false);
     expect(pc.filter(r => r.writable).map(r => r.id)).toEqual(['alert-cap']);
-    expect(controlRows(input, { phone: true }).filter(r => r.writable)).toEqual([]);
+    expect(controlRows(input).filter(r => r.writable).map(r => r.id)).toEqual(['alert-cap']);
   });
 });
 
@@ -404,7 +397,7 @@ describe('the page', () => {
     expect(checks.map(c => c.id)).toEqual(['kite', 'ban', 'cal', 'data', 'risk', 'services', 'mode', 'rec']);
   });
   it('PC: why, mark-read, paste fallback, notes, the one control, teaching', () => {
-    const html = renderToStaticMarkup(<SessionView {...props} phone={false} risk={riskRows(RISK_EMPTY, null, { routine })} controls={controlRows({ alertCap: { value: null, choices: [5] }, remoteViewer: false }, { phone: false })} handlers={handlers} />);
+    const html = renderToStaticMarkup(<SessionView {...props} risk={riskRows(RISK_EMPTY, null, { routine })} controls={controlRows({ alertCap: { value: null, choices: [5] } })} handlers={handlers} />);
     const t = text(html);
     expect(t).toMatch(/I read the checks/);
     expect(t).toMatch(/NSE unreachable\? Paste/);
@@ -414,14 +407,12 @@ describe('the page', () => {
     expect(t).toMatch(/rule \/ mistake · NIFTY · chased/);
     expect(t).toMatch(/Learn A stored token can be dead/);
   });
-  it('phone: read-only, no write control, no rupee figure', () => {
-    const html = renderToStaticMarkup(<SessionView {...props} phone risk={null} phoneRisk="UNKNOWN · amounts on the PC only"
-      controls={controlRows({ alertCap: { value: null, choices: [5] }, remoteViewer: true }, { phone: true })} handlers={{}} />);
-    expect(html).not.toMatch(/<select|<textarea|<form|type="file"/);
-    expect(html).not.toMatch(/>I read the checks<|>NSE unreachable\? Paste<|>Save note<|>Open Settings<|>Retry<|>Re-check</);
-    expect(html).not.toMatch(/₹/);
-    expect(text(html)).toMatch(/Read-only \(remote\)/);
-    expect(html).not.toMatch(/data-writable/);
+  it('former phone viewer flags do not hide owner controls or risk values', () => {
+    const html = renderToStaticMarkup(<SessionView {...props} phone risk={riskRows(RISK, null, {routine})}
+      controls={controlRows({ alertCap: { value: 5, choices: [5] } })} handlers={handlers} />);
+    expect(html).toMatch(/<textarea|<form/);
+    expect(html).toContain('₹3,42,500.00');
+    expect(html).not.toContain('Read-only (remote)');
   });
   it('notes keep the API categories: "rule / mistake" is saved as other with a prefix, symbol optional', () => {
     expect(noteBody('rule / mistake', 'nifty', ' chased ')).toEqual({ category: 'other', text: '[rule / mistake] NIFTY · chased' });
@@ -457,8 +448,7 @@ describe('the switch', () => {
     expect(text(renderToStaticMarkup(<SessionSwitch query="v1" config={config} />))).toMatch(/Try the new Session and checks layout/);
     const v2 = renderToStaticMarkup(<SessionSwitch query="v2" config={config} />);
     expect(v2).toMatch(/data-session-v2/);
-    expect(v2).toMatch(/data-phone="true"/);   // read-only until this browser is confirmed to be the PC
-    expect(v2).not.toMatch(/<select|<textarea/);
+    expect(v2).not.toContain('data-phone');
   });
   it('learn preference survives a blocked storage', () => {
     const s = store();
