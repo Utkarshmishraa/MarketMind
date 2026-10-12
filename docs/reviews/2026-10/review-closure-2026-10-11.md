@@ -61,11 +61,11 @@ This validates the merged PR head, not the new post-merge T-669/T-371 work.
   1 skipped, one Starlette deprecation warning) and `aiad-web` `tsc --noEmit`
   passes. The suite includes the T-614 navigation/API-presence check, AIAD
   service API tests, and the MIA trade-desk tests.
-- **T-650:** the exact mocked geometry Playwright check is being rerun through
-  T-671's isolated runner at 1366x768 and 1673x908; the original local Chromium
-  limitation no longer blocks execution. Keep the ticket open until that run is
-  recorded. The spec is geometry/behavioral; no T-650 screenshot baseline file
-  exists to refresh.
+- **T-650 — verified complete 12 Oct:** exact-SHA mocked Playwright passed at
+  1366x768 and 1673x908. It checks first-row spacing, remaining iframe height,
+  removal of the in-frame About row, and the shell help links; targeted Vitest
+  passed 10 tests. No T-650 screenshot baseline file exists, so measured
+  geometry assertions are the visual acceptance.
 - **T-371:** the probability/sizing slice passes, but the broader D-005
   regime-conditioned decision audit remains open; do not close the umbrella row.
 
