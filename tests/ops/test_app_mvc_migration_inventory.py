@@ -5,6 +5,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 LEDGER = ROOT / "docs/architecture/APP-MVC-MIGRATION.md"
 HTTP_METHODS = r"(?:get|post|put|patch|delete|options|head)"
+NEXT_HANDLER_EXPORT = re.compile(
+    rf"export\s+(?:async\s+)?(?:function\s+(?:{HTTP_METHODS})\b|"
+    rf"const\s+(?:{HTTP_METHODS})\s*=\s*(?:async\s+)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>)",
+    re.IGNORECASE,
+)
 
 
 def files_below(path: Path, name: str) -> list[Path]:
@@ -22,12 +27,12 @@ def test_migration_ledger_covers_the_current_application_surface():
     aiad_pages = files_below(Path("aiad/apps/web/app"), "page.tsx") + files_below(Path("aiad/apps/web/app"), "page.jsx")
     next_routes = files_below(Path("mia/athena/app/client/app/api"), "route.js")
     next_methods = sum(
-        len(re.findall(rf"export\s+(?:async\s+)?function\s+(?:{HTTP_METHODS})\b", route.read_text(encoding="utf-8"), re.IGNORECASE))
+        len(NEXT_HANDLER_EXPORT.findall(route.read_text(encoding="utf-8")))
         for route in next_routes
     )
     aiad_routes = files_below(Path("aiad/apps/web/app"), "route.ts") + files_below(Path("aiad/apps/web/app"), "route.js")
     aiad_methods = sum(
-        len(re.findall(rf"export\s+(?:async\s+)?function\s+(?:{HTTP_METHODS})\b", route.read_text(encoding="utf-8"), re.IGNORECASE))
+        len(NEXT_HANDLER_EXPORT.findall(route.read_text(encoding="utf-8")))
         for route in aiad_routes
     )
     counts = {
