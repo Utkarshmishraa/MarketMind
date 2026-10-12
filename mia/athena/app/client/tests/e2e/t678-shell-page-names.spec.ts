@@ -25,9 +25,14 @@ for (const [route, name] of PAGE_TAB_NAMES) {
     expect(response?.status(), `${route} document response`).toBeLessThan(400);
     await expect(page).toHaveTitle(`${name} · MarketMind`);
     const primary = page.getByRole('navigation', {name: 'Primary'});
+    // The shell starts with every link in the bar, then measures its width in a
+    // layout effect and moves overflow into More. Wait for that responsive
+    // layout before sampling the tab; an immediate count can race the measure.
+    const moreButton = primary.getByRole('button', {name: /More pages/});
+    await expect(moreButton).toBeVisible();
     let tab = primary.getByRole('link', {name, exact: true});
     if (await tab.count() === 0) {
-      await primary.getByRole('button', {name: /More pages/}).click();
+      await moreButton.click();
       tab = primary.getByRole('link', {name, exact: true});
     }
     await expect(tab).toBeVisible();
