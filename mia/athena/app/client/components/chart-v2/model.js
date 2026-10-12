@@ -42,6 +42,20 @@ export function contractLabel(p) {
 
 export const isOptionTrade = p => p?.kind === 'OPTION' || p?.option_type === 'CE' || p?.option_type === 'PE';
 
+/** Exact, read-only chart identities for an option idea; missing contract symbols stay unavailable, never guessed. */
+export function ideaComparisonFor(idea) {
+  if (String(idea?.kind || '').toUpperCase() !== 'OPTION') return null;
+  const contract = idea.contract && typeof idea.contract === 'object' ? idea.contract : {};
+  const underlying = String(idea.underlying || idea.symbol || '').trim().toUpperCase().replace(/^NSE:/, '');
+  const option = String(contract.tradingsymbol || idea.tradingsymbol || '').trim().toUpperCase();
+  if (!underlying || !option) return null;
+  const exchange = String(contract.exchange || idea.option_exchange || '').trim().toUpperCase();
+  return {
+    underlying: { symbol: underlying, exchange: null, label: underlying },
+    option: { symbol: option, exchange: exchange || null, label: contract.display_name || contract.label || option },
+  };
+}
+
 function pnlText(p) {
   const v = num(p.status === 'OPEN' ? p.pnl : (p.realised ?? p.leg_pnl));
   if (v === null) return 'P&L unknown';

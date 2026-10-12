@@ -8,6 +8,8 @@ import { istTickFormatter } from '@/lib/chartIndicators';
 import { istDateTimeLong } from '@/lib/ist-format';
 import { getChartHistory, getLiveChartIdeas } from '@/lib/chart-service.js';
 import { chartInteractionOptions, wireChartInteraction } from '@/lib/chart-interaction';
+import {createLineSeriesAdder} from '@/lib/chart-line-series';
+import {loadMergedPreference} from '@/lib/load-merged-preference';
 import {
   RANGES, TIMEFRAMES, allowedTimeframes, timeframeForRange, serverInterval, aggregateWeeks, mergeCandles, needsOlder,
   PAGE_DAYS, LEVEL_GROUPS, LEVEL_GROUPS_DEFAULT, INDICATORS, INDICATORS_DEFAULT, buildLevelLines, seriesPoints,
@@ -20,10 +22,6 @@ const SYMBOLS = [
 ];
 const PANES = ['rsi14', 'atr14', 'adx14'];
 const LEGEND_STYLE = ['solid', 'dotted', 'dashed', 'dashed', 'dotted'];
-
-function loadPref(key, fallback) {
-  try { return { ...fallback, ...JSON.parse(window.localStorage.getItem(key) || '{}') }; } catch { return fallback; }
-}
 
 export default function LiveChartV1() {
   const containerRef = useRef(null);
@@ -63,8 +61,8 @@ export default function LiveChartV1() {
   const timeframeRef = useRef(timeframe); timeframeRef.current = timeframe;
 
   useEffect(() => {   // after mount so server and client first render agree; display preferences only
-    setGroupsOn(loadPref('mia.chart.levelGroups', LEVEL_GROUPS_DEFAULT));
-    setIndOn(loadPref('mia.chart.indicators2', INDICATORS_DEFAULT));
+    setGroupsOn(loadMergedPreference('mia.chart.levelGroups', LEVEL_GROUPS_DEFAULT));
+    setIndOn(loadMergedPreference('mia.chart.indicators2', INDICATORS_DEFAULT));
     prefsLoaded.current = true;
   }, []);
   useEffect(() => {
@@ -99,7 +97,7 @@ export default function LiveChartV1() {
     s.candle = chart.addSeries(CandlestickSeries, { upColor: '#2ecc71', downColor: '#e74c3c', borderUpColor: '#2ecc71', borderDownColor: '#e74c3c', wickUpColor: '#2ecc71', wickDownColor: '#e74c3c' }, 0);
     s.volume = chart.addSeries(HistogramSeries, { priceFormat: { type: 'volume' }, priceScaleId: 'volume', lastValueVisible: false, priceLineVisible: false, color: '#30363d' }, 0);
     chart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
-    const line = (color, width = 1, pane = 0, extra = {}) => chart.addSeries(LineSeries, { color, lineWidth: width, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...extra }, pane);
+    const line = createLineSeriesAdder(chart, LineSeries);
     INDICATORS.filter(i => i.kind === 'overlay' && !['volume', 'bb'].includes(i.id)).forEach(i => { s[i.id] = line(i.color); });
     s.vwap.applyOptions({ lineWidth: 2 });
     ['bb_upper', 'bb_mid', 'bb_lower'].forEach(k => { s[k] = line('#64748b', 1, 0, k === 'bb_mid' ? { lineStyle: 2 } : {}); });
