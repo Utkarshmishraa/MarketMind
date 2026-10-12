@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from datetime import datetime, timezone
 from typing import Any
 
@@ -35,6 +36,10 @@ async def fetch_margins(cfg: dict) -> tuple[dict | None, str | None]:
     url = (cfg.get("equity") or {}).get("source_url")
     if not _loopback(url):
         return None, "Kite margins unavailable: risk_budget.equity.source_url is not a loopback URL"
+    # In the isolated Compose network, 127.0.0.1 refers to this container.
+    # Validate the configured value above, then use Athena's private service DNS.
+    if os.getenv("MARKETMIND_DOCKER_NETWORK") == "1":
+        url = "http://athena:8000/broker/kite/margins"
     try:
         import httpx
         timeout = rb._num((cfg.get("equity") or {}).get("timeout_seconds")) or 3.0

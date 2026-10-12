@@ -178,6 +178,39 @@ def test_router_ignores_non_loopback_funds_url():
     assert got is None and "loopback" in why
 
 
+def test_docker_routes_validated_margins_request_to_private_athena_service(monkeypatch):
+    from orchestrator import risk_budget_router as rbr
+    requested = []
+
+    class Response:
+        status_code = 200
+        def json(self):
+            return {"source": "KITE_MARGINS", "live_balance": 12345.0, "opening_balance": 12000.0,
+                    "collateral": 300.0, "fetched_at": "2026-10-13T09:02:00+05:30"}
+
+    class Client:
+        def __init__(self, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def get(self, url):
+            requested.append(url)
+            return Response()
+
+    import httpx
+    monkeypatch.setattr(httpx, "AsyncClient", Client)
+    monkeypatch.setenv("MARKETMIND_DOCKER_NETWORK", "1")
+    got, why = asyncio.run(rbr.fetch_margins({"equity": {"source_url": "http://127.0.0.1:8000/broker/kite/margins"}}))
+    assert requested == ["http://athena:8000/broker/kite/margins"]
+    assert got is not None and why is None
+
+
+def test_docker_still_rejects_untrusted_configured_margins_url(monkeypatch):
+    from orchestrator.risk_budget_router import fetch_margins
+    monkeypatch.setenv("MARKETMIND_DOCKER_NETWORK", "1")
+    got, why = asyncio.run(fetch_margins({"equity": {"source_url": "http://example.com/funds"}}))
+    assert got is None and "loopback" in why
+
+
 def test_no_order_calls_in_module():
     import inspect
     from orchestrator import capital_snapshot, risk_budget_router

@@ -30,8 +30,8 @@ function Rail({ sections, selectedKey, onSelect, stockValue, onStockChange, onSt
   return (
     <nav className={`${styles.rail} ${styles.side}`} aria-label="Symbols" data-side="rail">
       {sections.map(sec => (
-        <section key={sec.id} className={styles.railSection} data-rail={sec.id}>
-          <h2 className={styles.railHead}>{sec.title}</h2>
+        <details key={sec.id} className={styles.railSection} data-rail={sec.id} open={sec.id === 'indices'}>
+          <summary className={styles.railHead}>{sec.title}<span className={styles.railCount}>{sec.items.length}</span></summary>
           {sec.items.length === 0 && <p className={styles.dim}>{sec.empty}</p>}
           <ul className={styles.railList}>
             {sec.items.map(it => (
@@ -44,7 +44,7 @@ function Rail({ sections, selectedKey, onSelect, stockValue, onStockChange, onSt
               </li>
             ))}
           </ul>
-        </section>
+        </details>
       ))}
       <form className={styles.stockForm} onSubmit={onStockSubmit} role="search">
         <label htmlFor="chart-v2-stock" className={styles.railHead}>Any stock <kbd>Ctrl K</kbd></label>
@@ -61,7 +61,7 @@ function Seg({ label, children }) {
   return <div className={styles.segWrap}><span className={styles.segLabel}>{label}</span><div className={styles.seg} role="group" aria-label={label}>{children}</div></div>;
 }
 
-function Toolbar({ view, basis, onBasis, range, onRange, timeframe, onTimeframe, loading, onRefresh, show = SHOW_DEFAULT, onToggleShow }) {
+function Toolbar({ view, basis, onBasis, range, onRange, timeframe, onTimeframe, loading, onRefresh, show = SHOW_DEFAULT, onToggleShow, onCompare }) {
   const tfs = timeframeButtons(range);
   return (
     <div className={styles.toolbar} data-testid="chart-v2-toolbar">
@@ -72,6 +72,7 @@ function Toolbar({ view, basis, onBasis, range, onRange, timeframe, onTimeframe,
           <button type="button" aria-pressed={basis === 'underlying'} onClick={() => onBasis('underlying')}>Underlying</button>
         </Seg>
       )}
+      {onCompare && <button type="button" className={styles.btn} data-testid="chart-v2-compare-button" onClick={onCompare}>Compare option + underlying</button>}
       <Seg label="Range">
         {RANGES.map(r => <button key={r.id} type="button" aria-pressed={range === r.id} onClick={() => onRange(r.id)}>{r.label}</button>)}
       </Seg>
@@ -139,7 +140,7 @@ function IndicatorsCard({ indOn, onToggle, onAllOff, rules, why }) {
   );
 }
 
-function LevelsCard({ groupsOn, show, onToggle, lines, mineNotes, hasTrade, why }) {
+function LevelsCard({ groupsOn, show, onToggle, onFocusLevel, lines, mineNotes, hasTrade, why }) {
   const groups = LEVEL_GROUPS.filter(g => g.id !== 'idea');
   return (
     <section className={styles.card} aria-labelledby="chart-v2-lv">
@@ -154,8 +155,10 @@ function LevelsCard({ groupsOn, show, onToggle, lines, mineNotes, hasTrade, why 
         {lines.length === 0 && <li className={styles.dim}>No levels drawn. Switch a level group on.</li>}
         {lines.map(l => (
           <li key={l.id} data-group={l.group}>
-            <i className={styles.swatch} style={{ borderTopColor: l.color, borderTopStyle: LINE_STYLE_CSS[l.lineStyle] || 'solid', borderTopWidth: (l.lineWidth || 1) + 1 }} />
-            <span className={styles.num}>{l.title}</span>
+            <button type="button" className={styles.levelButton} data-testid="chart-v2-level" aria-label={`Focus chart on ${l.title} at ${fmtPrice(l.price)}`} onClick={() => onFocusLevel(l)}>
+              <i className={styles.swatch} style={{ borderTopColor: l.color, borderTopStyle: LINE_STYLE_CSS[l.lineStyle] || 'solid', borderTopWidth: (l.lineWidth || 1) + 1 }} />
+              <span className={styles.num}>{l.title}</span><span className={styles.levelPrice}>{fmtPrice(l.price)}</span>
+            </button>
           </li>
         ))}
       </ul>
@@ -166,7 +169,7 @@ function LevelsCard({ groupsOn, show, onToggle, lines, mineNotes, hasTrade, why 
 }
 const styleWord = s => (s.lineStyle === 0 ? 'solid' : 'dashed');
 
-function OnSymbolCard({ view, fills, fillsAsOfText, symbolIdeas, selectedIdea, onCompareIdea, lastPrice }) {
+function OnSymbolCard({ view, fills, fillsAsOfText, symbolIdeas, lastPrice }) {
   const t = view.trade;
   return (
     <section className={styles.card} aria-labelledby="chart-v2-on">
@@ -199,7 +202,6 @@ function OnSymbolCard({ view, fills, fillsAsOfText, symbolIdeas, selectedIdea, o
           <ul className={styles.fillList}>
             {symbolIdeas.map(i => <li key={i.id ?? i.symbol}>{i.kind === 'OPTION' ? 'Option idea' : 'Stock idea'} · {String(i.status || '').toLowerCase()}{i.underlying_invalidation != null ? ` · invalidation ${fmtPrice(i.underlying_invalidation)} (underlying)` : ''}</li>)}
           </ul>
-          {selectedIdea?.kind === 'OPTION' && <button type="button" className={styles.btn} onClick={onCompareIdea}>Compare underlying and option charts</button>}
           <p><a href="/orchestrator">Open the desk</a></p>
         </>
       )}
@@ -250,7 +252,7 @@ export function ChartV2View(p) {
         <span className={styles.grow} />
       </div>
       <Toolbar view={view} basis={p.basis} onBasis={p.onBasis} range={p.range} onRange={p.onRange} timeframe={p.timeframe}
-        onTimeframe={p.onTimeframe} loading={p.loading} onRefresh={p.onRefresh} show={show} onToggleShow={p.onToggleShow} />
+        onTimeframe={p.onTimeframe} loading={p.loading} onRefresh={p.onRefresh} show={show} onToggleShow={p.onToggleShow} onCompare={p.onCompare} />
       <div className={styles.grid}>
         <Rail sections={p.sections} selectedKey={p.selectedKey} onSelect={p.onSelect} stockValue={p.stockValue}
           onStockChange={p.onStockChange} onStockSubmit={p.onStockSubmit} stockRef={p.stockRef} />
@@ -261,7 +263,7 @@ export function ChartV2View(p) {
             {d.empty && <div className={`${styles.banner} ${styles.slim}`} data-kind={d.empty.kind} data-testid="chart-v2-empty" role={d.empty.kind === 'kite' || d.empty.kind === 'error' ? 'alert' : 'status'}>
               {d.empty.text}{d.empty.reconnect && <> <a href="/settings">Open Settings</a></>}
             </div>}
-            <div className={styles.frame} data-panes={panes} data-testid="chart-v2-frame">{p.chartSlot}</div>
+            <div className={styles.frame} data-panes={panes} data-focused-level={p.focusedLevel || undefined} data-testid="chart-v2-frame">{p.chartSlot}</div>
           </div>
           <div className={styles.below} data-testid="chart-v2-below">
             <p className={styles.readout} aria-live="polite" data-testid="chart-v2-readout">{p.readout || 'Focus the chart (click or Tab) and use ← → to step one candle, Home/End for the first/last.'}</p>
@@ -293,9 +295,9 @@ export function ChartV2View(p) {
         </section>
         <aside className={`${styles.context} ${styles.side}`} aria-label="Context" data-side="context">
           <IndicatorsCard indOn={p.indOn} onToggle={p.onToggleInd} onAllOff={p.onAllOff} rules={d.rules} why={why} />
-          <LevelsCard groupsOn={p.groupsOn} show={show} onToggle={p.onToggleGroup} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
+          <LevelsCard groupsOn={p.groupsOn} show={show} onToggle={p.onToggleGroup} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
           <OnSymbolCard view={view} fills={d.fills} fillsAsOfText={d.fillsAsOf} symbolIdeas={p.symbolIdeas || []}
-            selectedIdea={p.selectedIdea} onCompareIdea={p.onCompareIdea} lastPrice={d.lastPrice} />
+            lastPrice={d.lastPrice} />
         </aside>
       </div>
       <IdeaCompareDialog idea={p.comparisonIdea} onClose={p.onCloseComparison} />

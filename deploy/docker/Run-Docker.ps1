@@ -28,11 +28,34 @@ if (-not (Test-Path -LiteralPath $miaContext)) {
     New-Item -ItemType Directory -Path $contextRoot -Force | Out-Null
     $archivePath = Join-Path $contextRoot 'source.tar'
     try {
-        & git -C $repoRoot archive --format=tar "--output=$archivePath" $sha -- mia
+        # The UI's development and UX review pages need the shared board and
+        # reviewed UX register/specs. Keep all other root docs, screenshots,
+        # design canvases and machine-local data out of the Docker build context.
+        $runtimeDocs = @(& git -C $repoRoot ls-tree -r --name-only $sha -- docs/BOARD.md docs/designs)
+        if ($LASTEXITCODE -ne 0) { throw 'Could not inspect approved runtime documentation paths' }
+        $runtimeDocs = @($runtimeDocs | Where-Object {
+            $_ -eq 'docs/BOARD.md' -or
+            $_ -eq 'docs/designs/ux-register.json' -or
+            $_ -match '^docs/designs/[^/]+\.md$' -or
+            $_ -eq 'docs/designs/design-system/tokens.json'
+        })
+        $archivePaths = @('mia') + $runtimeDocs
+        & git -C $repoRoot archive --format=tar "--output=$archivePath" $sha -- $archivePaths
         if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
         & tar.exe -xf $archivePath -C $contextRoot
         if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $miaContext)) {
             throw 'Could not unpack the committed MIA build context'
+        }
+        $miaDocs = Join-Path $miaContext 'docs'
+        New-Item -ItemType Directory -Path $miaDocs -Force | Out-Null
+        if (Test-Path -LiteralPath (Join-Path $contextRoot 'docs\BOARD.md')) {
+            Copy-Item -LiteralPath (Join-Path $contextRoot 'docs\BOARD.md') -Destination $miaDocs -Force
+        }
+        if (Test-Path -LiteralPath (Join-Path $contextRoot 'docs\designs')) {
+            Copy-Item -LiteralPath (Join-Path $contextRoot 'docs\designs') -Destination $miaDocs -Recurse -Force
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $miaDocs 'designs\ux-register.json'))) {
+            throw 'Docker context is missing the committed UX register'
         }
         Set-Content -LiteralPath (Join-Path $contextRoot '.source-sha') -Value $sha -NoNewline
     } finally {
@@ -48,6 +71,19 @@ if ($contextSha -ne $sha) { throw 'Docker context source SHA does not match HEAD
 $env:MARKETMIND_DOCKER_CONTEXT = "./.docker-context/$sha"
 $env:MARKETMIND_BUILD_SHA = $sha.Substring(0, 8)
 $env:MARKETMIND_ROLE = $MachineRole
+$dataRoot = Join-Path $repoRoot 'local-data\docker'
+New-Item -ItemType Directory -Path $dataRoot -Force | Out-Null
+$dataRoot = (Resolve-Path -LiteralPath $dataRoot).Path
+$requiredDataDirs = @(
+    'client-cache', 'athena-state', 'athena-candles', 'insight-session',
+    'orchestrator-state', 'tracker-state', 'insight-data-state', 'replay-data'
+)
+foreach ($name in $requiredDataDirs) {
+    New-Item -ItemType Directory -Path (Join-Path $dataRoot $name) -Force | Out-Null
+}
+# Compose bind-mounts these folders directly from the Windows checkout. Runtime data,
+# historical Kite candles and the server-side Kite session never live in container layers.
+$env:MARKETMIND_DATA_ROOT = $dataRoot.Replace('\', '/')
 Push-Location $PSScriptRoot
 try {
     $dockerArgs = @('compose', '--project-name', 'marketmind-local', '--file', 'compose.yaml')

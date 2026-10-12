@@ -41,6 +41,11 @@
 .rail, .context { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .rail { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
 .railHead { margin: 0 0 4px; font-size: 12px; letter-spacing: .07em; color: var(--dim); text-transform: uppercase; font-weight: 600; display: flex; gap: 6px; align-items: center; }
+.railSection > summary { cursor: pointer; list-style: none; }
+.railSection > summary::-webkit-details-marker { display: none; }
+.railSection > summary::after { content: '▾'; margin-left: auto; color: var(--dim); }
+.railSection:not([open]) > summary::after { content: '▸'; }
+.railCount { color: var(--dim); font-size: 12px; }
 .railHead kbd { font-size: 12px; border: 1px solid var(--line2); border-radius: 3px; padding: 0 4px; letter-spacing: 0; }
 .railList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .railItem { width: 100%; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 5px 8px; cursor: pointer; display: flex; flex-direction: column; min-height: 32px; }
@@ -98,6 +103,9 @@
 .reason { margin: 6px 0 0; font-size: 13px; color: var(--mu); }
 .levelList, .fillList { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
 .levelList li { display: flex; align-items: center; gap: 6px; }
+.levelButton { width: 100%; min-height: 30px; display: flex; align-items: center; gap: 7px; padding: 2px 5px; text-align: left; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--tx); cursor: pointer; }
+.levelButton:hover, .levelButton:focus-visible { background: var(--s2); border-color: var(--line2); }
+.levelPrice { margin-left: auto; color: var(--mu); font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 .kv { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
 .kv > div { display: flex; flex-direction: column; min-width: 0; }
 .kv dt { font-size: 12px; color: var(--dim); }

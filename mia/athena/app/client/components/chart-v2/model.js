@@ -31,7 +31,7 @@ export const istDate = sec => istParts(sec).date;
 const toSec = v => { const t = typeof v === 'number' ? v : Date.parse(v); return Number.isFinite(t) ? Math.floor(t / (typeof v === 'number' && v < 1e11 ? 1 : 1000)) : null; };
 const midnightIst = iso => Math.floor(Date.parse(`${iso}T00:00:00+05:30`) / 1000);
 
-// ── the rail: My trades first, then Ideas, then Indices ─────────────────────────────────────────────────────────
+// ── the rail: indices first, then collapsible ideas and personal trades ─────────────────────────────────────────
 
 /** "NIFTY 13th w OCT 25200 CE · exp Tue 13 Oct": the Zerodha display name plus the expiry, never a bare strike. */
 export function contractLabel(p) {
@@ -94,9 +94,9 @@ export function railModel({ positions = [], ideas = [] } = {}) {
     ideaRows.push({ key, kind: 'idea', id: idea.id, symbol, label: symbol, sub: `${contract} · ${String(idea.status || '').toLowerCase()}`.trim() });
   }
   return [
-    { id: 'trades', title: 'My trades', items: trades, empty: 'No personal trades today (Trade Tracker).' },
-    { id: 'ideas', title: 'Ideas', items: ideaRows, empty: 'No open ideas.' },
     { id: 'indices', title: 'Indices', items: INDICES.map(i => ({ key: `index:${i.symbol}`, kind: 'index', symbol: i.symbol, label: i.label })) },
+    { id: 'ideas', title: 'Ideas', items: ideaRows, empty: 'No open ideas.' },
+    { id: 'trades', title: 'My trades', items: trades, empty: 'No personal trades today (Trade Tracker).' },
   ];
 }
 

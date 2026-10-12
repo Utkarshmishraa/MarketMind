@@ -1,15 +1,15 @@
 # Windows Docker app
 
-The Windows Docker build (main) is available at `http://localhost:3300`. The WSL development build remains at `http://localhost:3000`; the two builds use separate host ports so starting Docker cannot silently leave the browser on the older WSL code. Docker publishes only its client on loopback; Athena, Orchestrator, Tracker, and Insight data keep their service ports inside Docker's private network. Tailscale Serve is the only remote entry point and the tailnet identity and access policy control who can reach the app.
+The Windows Docker build (main) is available at `http://localhost:3300`. The WSL development build remains at `http://localhost:3000` until the WSL cutover is complete. Docker publishes only its client on loopback; Athena, Orchestrator, Tracker, and Insight data keep their service ports inside Docker's private network. Tailscale Serve is the only remote entry point and the tailnet identity and access policy control who can reach the app. Data ownership, migration inventory and the collector cutover plan are documented in [the Windows data and market streaming plan](architecture/windows-market-data.md).
 
 Install and start Docker Desktop for Windows with its WSL 2 backend and Compose v2.17 or later. From PowerShell at the repository root, run:
 
 ```powershell
-.\deploy\docker\Run-Docker.ps1 up
-.\deploy\docker\Run-Docker.ps1 ps
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\docker\Run-Docker.ps1 -Action up -MachineRole live
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\docker\Run-Docker.ps1 -Action ps
 ```
 
-Open `http://localhost:3300` for Docker/main and `http://localhost:3000` for WSL/develop. The runner archives only committed `mia/` source and builds the isolated Docker images from that revision. It does not copy ignored local databases, environment files, or build output into the image.
+Open `http://localhost:3300` for Docker/main and `http://localhost:3000` for WSL/develop. The runner archives only committed `mia/` source and builds the isolated Docker images from that revision. It does not copy ignored local databases, environment files, or build output into the image. Persistent Docker state is bind-mounted from `C:\DONOTDELETE\MarketMind\local-data\docker`; the folder is Git-ignored, so container recreation does not erase it and it is not part of the image.
 
 ## Remote access
 
@@ -26,12 +26,12 @@ Open the HTTPS URL printed by `tailscale serve status` on a signed-in tailnet de
 
 The Docker Kite callback for the Tailnet setup is `https://laptop-33v4igm1.tailfa041a.ts.net/kite-callback`. Register that exact HTTPS address in the Kite developer app when logging in through Docker/main; a localhost callback sends remote browsers to their own device. Use `-MachineRole live` only when this Windows PC should own the Kite session; use `-MachineRole dev` on a development PC. With no role selected, Settings reports “Machine role not set” rather than guessing.
 
-Docker has no broker credentials, production data mounts, order container, automatic order capability, or AI model. The Python APIs are available only to containers on the internal network. The client image contains no Python source. The production build omits source maps, while browser-delivered JavaScript, HTML, and CSS remain inspectable by design.
+The owner-managed Kite key/session is kept server-side in the ignored local data folder; it is never injected into the client bundle. The stack has no order container or automatic order capability, and currently does not include the AIAD service/model. The Python APIs and Kite WebSocket collector are available only to containers on the internal network. The collector persists its tick spool under the host-mounted replay data directory, and its port is not published. The client image contains no Python source. The production build omits source maps, while browser-delivered JavaScript, HTML, and CSS remain inspectable by design.
 
-To stop the local stack while preserving its named development volumes:
+To stop the local stack while preserving its host data:
 
 ```powershell
-.\deploy\docker\Run-Docker.ps1 down
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\docker\Run-Docker.ps1 -Action down
 ```
 
-Stopping the Docker stack does not remove the tailnet Serve rule; run `tailscale serve off` if remote access should stop too. Never use `docker compose down -v` for this project. For the runtime check, confirm all five services are healthy with `Run-Docker.ps1 ps`, open the local URL, and verify that the pages render their expected states.
+Stopping the Docker stack does not remove the tailnet Serve rule; run `tailscale serve off` if remote access should stop too. The old named volumes are not used by the Windows stack after this storage change. Do not delete them until their contents have been migrated and verified. For the runtime check, confirm all six services are healthy with `Run-Docker.ps1 ps`, open the local URL, and verify that the pages render their expected states.

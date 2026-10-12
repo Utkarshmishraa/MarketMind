@@ -13,7 +13,11 @@ def local_development(request: Request):
         local = address.is_loopback
     except ValueError:
         local = False
-    if not enabled or production or not local:
+    # In local Docker, the client reaches Athena from the private Compose bridge.
+    # Trust that route only when deployment explicitly marks this process as an
+    # internal Docker service; other callers remain loopback-only.
+    internal_docker = os.getenv('MARKETMIND_DOCKER_NETWORK') == '1'
+    if not enabled or production or not (local or internal_docker):
         raise HTTPException(404, 'Local development workspace unavailable')
 
 
