@@ -36,7 +36,6 @@ def test_modelled_replay_records_emitted_staged_idea_rejected_as_not_activated(m
         cache=Cache(), model={}, config={}, staged={}, families={"STAGED_BREAKOUT"}, horizon=2,
         params={}, costs={}, labelling={}, lots=1, rate=0.0)
     monkeypatch.setattr(engine, "nse_symbol", lambda underlying, config: underlying)
-    monkeypatch.setattr(engine, "strike_step", lambda contracts, spot: 1.0)
     monkeypatch.setattr(engine, "daily_contexts", lambda symbol, bars: [
         SimpleNamespace(session=bar.session, atr=1.0) for bar in bars
     ])
