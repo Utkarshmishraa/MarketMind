@@ -39,11 +39,11 @@ This validates the merged PR head, not the new post-merge T-669/T-371 work.
   other API calls and non-local origins were blocked; no writes or service
   changes occurred. The current client service also passes all 1,410 Vitest
   tests, including the font-floor regression.
-- **T-595:** T-595-r2 added and validated the Personal Trades largest-empty-area
-  check. On 12 Oct the three mocked single-screen specs (Market Insight,
-  Portfolio and Personal Trades) are being rerun together on the current
-  candidate before closure. These checks use fixtures only; no visual baseline
-  change is needed when the current layouts meet the 10% limit.
+- **T-595 — verified complete 12 Oct:** the current-candidate mocked Playwright
+  rerun passed 25 functional and 4 visual cases across Market Insight,
+  Portfolio and Personal Trades at 1366x768 and 1673x908. The Personal Trades
+  spec includes the <=10% largest-empty-area assertion from T-595-r2. All data
+  is fixture-only and no visual baseline changed.
 - **T-601 — verified complete 12 Oct:** the integrated T-673 builder uses
   expiry-specific identities and permits MODELLED replay without dated NFO
   snapshots. Current-candidate weekly identity, replay rejection and DTE suites
