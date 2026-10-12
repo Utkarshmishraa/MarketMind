@@ -311,7 +311,8 @@ describe('T-397: the phone gets no credential UI', () => {
   it('the current page hides its credential, account and import sections over the LAN (source guard)', () => {
     const legacy = read('components/settings/LegacySettingsPage.jsx');
     expect(legacy.match(/\{!lanReadOnly && \(<section/g)).toHaveLength(3);
-    expect(legacy).toContain('Connection (this PC only)');
+    expect(legacy).toContain('Remote device restrictions');
+    expect(legacy).toContain('Read-only on remote devices, including Tailscale.');
   });
 });
 

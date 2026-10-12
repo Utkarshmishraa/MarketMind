@@ -1611,9 +1611,9 @@ return ( <PageFrame
 {/* T-397 must-fix 1: over the home Wi-Fi no credential, account or import form is rendered (the server refuses those
     requests too, lib/web-access.mjs). */}
 {lanReadOnly && (
-<section className={styles.section} aria-label="Connection (this PC only)">
-  <div className="panel-title">Connection (this PC only)</div>
-  <p className="panel-sub">Read-only over the home Wi-Fi. The Kite connection, broker accounts and holdings imports are managed on the desk PC; no key, secret, user ID or cash figure is shown here.</p>
+<section className={styles.section} aria-label="Remote device restrictions">
+  <div className="panel-title">Remote device restrictions</div>
+  <p className="panel-sub">Read-only on remote devices, including Tailscale. Manage the Kite connection, broker accounts and holdings imports on the desk PC; no key, secret, user ID or cash figure is shown here.</p>
 </section>
 )}
 {/* Broker Connections */}
