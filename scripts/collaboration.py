@@ -424,8 +424,12 @@ class Coordinator:
             if replacement["status"] != "INTEGRATED" or not replacement.get("sha"):
                 raise Refused("replacement task must be integrated")
             if task.get("worktree"):
-                clean(task["worktree"])
-                self.scope_check(task)
+                worktree = Path(task["worktree"])
+                if worktree.exists():
+                    clean(task["worktree"])
+                    self.scope_check(task)
+                elif not preserved:
+                    preserved = f"Recorded worktree path is absent; branch/checkpoint retained: {worktree}"
             task.update(status="SUPERSEDED", superseded_by=replacement_id,
                         superseded_sha=replacement["sha"], supersede_reason=reason.strip(),
                         superseded_at=time.time(), lease=None, superseded_preserved=preserved)

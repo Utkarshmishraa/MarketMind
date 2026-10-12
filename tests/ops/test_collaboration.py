@@ -157,6 +157,29 @@ def test_supersede_refuses_dirty_worktree_or_unintegrated_replacement(c):
         c.supersede("T-old", "T-ready", "Must preserve changes")
 
 
+def test_supersede_allows_missing_worktree_and_retains_checkpoint(c):
+    add(c, "T-new", scopes=("new.txt",))
+    replacement = start(c, "T-new")
+    commit(replacement, name="new.txt")
+    finish(c, replacement)
+    c.integrate("weekend")
+
+    add(c, "T-old", scopes=("old.txt",))
+    old = start(c, "T-old")
+    old_sha = commit(old, name="old.txt")
+    stale(c, old)
+    assert c.recover(confirmed_stopped=True)[0]["status"] == "REASSIGNABLE"
+    m.git(c.repo, "worktree", "remove", "--force", old["worktree"])
+
+    result = c.supersede("T-old", "T-new", "Replacement is integrated")
+
+    assert result["status"] == "SUPERSEDED"
+    assert result["sha"] == old_sha
+    assert result["worktree"] == old["worktree"]
+    assert "Recorded worktree path is absent" in result["superseded_preserved"]
+    assert result["superseded_by"] == "T-new"
+
+
 def test_restart_reads_durable_ownership(c):
     add(c)
     task = c.claim("codex")
