@@ -76,7 +76,7 @@ export default function ChartV2({ config }) {
   const [stock, setStock] = useState('');
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
 
-  // display preferences only (separate keys from the current page's, so v1 is untouched)
+  // display preferences only; they never affect ideas, trades, or order state.
   const prefsLoaded = useRef(false);
   useEffect(() => {
     setIndOn(loadMergedPreference('mia.chart.v2.indicators', INDICATORS_DEFAULT));
