@@ -127,7 +127,7 @@ export function SettingsV2View({config, viewer, now = Date.now(), learn = false,
         <b>{machine === 'live' ? 'Live machine' : machine === 'dev' ? 'Development PC: never log in here' : 'Machine role not set'}</b>
         <span className={styles.pill}>from the environment ({config?.machine?.source || 'unreadable'}), not a browser setting</span>
         <span className={styles.pill}>Kite: <Tag tone={state.tone}>{state.tag}</Tag></span>
-        {phone ? <span className={`${styles.pill} ${styles.ro}`}>Read-only (home Wi-Fi)</span> : null}
+        {phone ? <span className={`${styles.pill} ${styles.ro}`}>Read-only (remote)</span> : null}
         <span className={styles.grow} />
         <button type="button" className={styles.chip} aria-pressed={learn} onClick={onLearn}>Learn {learn ? 'ON' : 'OFF'}</button>
         <button type="button" className={styles.chip} aria-expanded={tour} onClick={() => setTour(v => !v)}>Tour</button>

@@ -352,7 +352,7 @@ describe('the page: phone read-only, strip, lanes', () => {
     const html = renderToStaticMarkup(<PersonalTradesView {...base} budget={budgetLine(null, { phone: true })} strip={strip} phone ctx={ctxFor({ phone: true, strip })} />);
     const t = text(html);
     expect(html).toMatch(/data-phone="true"/);
-    expect(t).toMatch(/Read-only \(LAN\)/);
+    expect(t).toMatch(/Read-only \(remote\)/);
     expect(html).not.toMatch(/<form|type="number"|type="file"/);
     expect(t).not.toMatch(/Sync now/);
     expect(t).toMatch(/Set my stop is done on the PC/);

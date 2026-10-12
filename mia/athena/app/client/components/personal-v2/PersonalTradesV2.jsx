@@ -141,7 +141,7 @@ function StatusPills({strip, phone, demo, positionsError, now}) {
     <span className={styles.pill} data-tone={strip.stale && !afterClose ? 'act' : undefined} title={syncLabel}>{syncLabel}</span>
     {strip.livePrices ? <span className={styles.pill} data-testid="live-prices" data-tone={afterClose ? undefined : strip.livePrices.delayed || strip.livePrices.stale ? 'act' : undefined} title={afterClose ? 'closed · last 15:30' : strip.livePrices.text}>{afterClose ? 'closed · last 15:30' : strip.livePrices.text}</span> : null}
     <span className={styles.pill} data-testid="reconcile-state" title="No reconcile endpoint exists yet (backend ticket T-391.BE2)">Reconcile: {UNAVAILABLE}</span>
-    {phone ? <span className={styles.pill} data-tone="decide" data-testid="read-only">Read-only (LAN)</span> : null}
+    {phone ? <span className={styles.pill} data-tone="decide" data-testid="read-only">Read-only (remote)</span> : null}
     {demo ? <span className={styles.demo}>DEMO DATA</span> : null}
   </div>;
 }

@@ -255,7 +255,7 @@ export function SessionView({routine, machine, checks, ready, readMark: readAt, 
       </span>
       <span className={styles.pill} data-tone={live ? 'decide' : 'info'}>{routine.text}</span>
       <a href="#readiness" className={styles.pill} data-tone={ready.state === 'PASS' ? 'ok' : ready.state === 'FAIL' ? 'critical' : 'info'}>{ready.text}</a>
-      <span className={`${styles.pill} ${phone ? styles.phoneReadOnlyVisible : styles.phoneReadOnly}`} data-tone="info" aria-hidden={!phone || undefined}>Read-only (phone) · check states only</span>
+      <span className={`${styles.pill} ${phone ? styles.phoneReadOnlyVisible : styles.phoneReadOnly}`} data-tone="info" aria-hidden={!phone || undefined}>Read-only (remote) · check states only</span>
       <span className={styles.grow} />
       <button type="button" className={styles.btn} aria-pressed={learn} onClick={onLearn}>Learn {learn ? 'ON' : 'OFF'}</button>
       <button type="button" className={styles.btn} onClick={() => setTour(0)}>Tour</button>

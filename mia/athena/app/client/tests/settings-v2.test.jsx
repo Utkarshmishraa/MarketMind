@@ -278,7 +278,7 @@ describe('T-397: the phone gets no credential UI', () => {
     const html = renderToStaticMarkup(<SettingsV2View config={{ ...CONFIG, lan: true }} viewer="phone" now={ist('10:00')}
       kite={{ data: STATUS_OK, error: '' }} budget={{ data: BUDGET, error: '' }} overview={{ data: OVERVIEW, error: '' }} />);
     expect(html).toContain('data-viewer="phone"');
-    expect(html).toContain('Read-only (home Wi-Fi)');
+    expect(html).toContain('Read-only (remote)');
     expect(html).toContain('CONNECTED');
     expect(html).toContain('No user ID, cash or key hint over the Wi-Fi.');
     expect(html).not.toMatch(credentialUi);
