@@ -32,7 +32,7 @@ describe('Market Insight context MVC boundary', () => {
     const body = await service.get();
 
     expect(reads).toHaveLength(4);
-    expect(reads.every(file => file.startsWith('/safe/config/'))).toBe(true);
+    expect(reads.every(file => file.startsWith(join('/safe/config', '')))).toBe(true);
     expect(body).toMatchObject({
       stale_after_seconds: 90,
       live_sources: ['KITE'],

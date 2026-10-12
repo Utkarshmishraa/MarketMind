@@ -4,7 +4,7 @@ const PAGE_TAB_NAMES = [
   ['/personal-trades', 'Personal trades'], ['/market-insight', 'Market insight'], ['/chart', 'Live chart'],
   ['/news', 'Market news'], ['/portfolio', 'Portfolio'], ['/backtesting', 'Research lab'],
   ['/session', 'Session and checks'], ['/settings', 'Settings'], ['/system', 'System'], ['/batches', 'Batch jobs'],
-  ['/development', 'Development board'], ['/ux-designs', 'UX designs'], ['/insight', 'Market insights'],
+  ['/development', 'Development board'], ['/ux-designs', 'UX designs'], ['/insight', 'Market insight'],
   ['/orchestrator', 'Desk'],
 ] as const;
 

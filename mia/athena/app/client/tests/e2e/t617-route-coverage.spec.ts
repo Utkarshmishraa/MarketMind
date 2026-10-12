@@ -90,6 +90,20 @@ async function mockBackends(page: Page, base: string) {
   });
 }
 
+test('legacy dashboard and Insight URLs resolve to their single canonical pages', async ({page}) => {
+  await mockBackends(page, ATHENA_BASE);
+
+  await page.goto('/?dash=v2&shell=v2', {waitUntil: 'domcontentloaded'});
+  await expect(page).toHaveURL(/\/dashboard\?dash=v2&shell=v2$/);
+  await expect(page.getByRole('link', {name: 'MarketMind: Dashboard'})).toHaveAttribute('aria-current', 'page');
+
+  await page.goto('/insight?mi=v2&index=NIFTY&q=q3&strike=25200CE', {waitUntil: 'domcontentloaded'});
+  const target = new URL(page.url());
+  expect(target.pathname).toBe('/market-insight');
+  expect(Object.fromEntries(target.searchParams)).toEqual({mi: 'v2', index: 'NIFTY', q: 'q3', strike: '25200CE'});
+  await expect(page.getByTestId('market-insight-screen')).toBeVisible();
+});
+
 async function inspect(page: Page, name: string, pathname: string, width: number, height: number, info: TestInfo, assertRoute?: () => Promise<void>, assertNoDocumentScroll = true) {
   const errors: string[] = [], failures: string[] = [], badResponses: string[] = [];
   page.on('pageerror', error => errors.push(`${error.name}: ${error.message.slice(0, 160)}`));

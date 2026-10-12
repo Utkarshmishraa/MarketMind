@@ -3,8 +3,7 @@ import {VISUAL, VISUAL_SIZES, expectScreen, linuxOnly} from './support/visual';
 import {BASE_URL} from './support/env';
 import * as F from '../market-insight-fixtures.js';
 
-// T-608 (user 9 Oct ~18:50): every question is a visible button (no horizontal rail), nothing on the page scrolls
-// sideways at 1280-1920, and the OI concentration visual takes ~30% of the content row with the questions ~70%.
+// T-608 + current follow-up: one Insight layout, full OI strike-table visibility, and the OI visual uses its panel height.
 // SIMULATED payloads only (tests/market-insight-fixtures.js): every backend request is answered here and anything
 // unmocked fails closed, so no live market data is read. The clock is fixed to a trading-day session time.
 // Run against a server built from this checkout, e.g.
@@ -58,8 +57,10 @@ for (const [width, height] of SIZES) {
     await page.setViewportSize({width, height});
     await page.clock.setFixedTime(new Date(F.NOW));
     await mockInsight(page);
-    await page.goto('/market-insight?mi=v2');
+    await page.goto('/market-insight?mi=v1');   // legacy links must still land on the only supported (new) screen
     await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
+    await expect(page.getByText('Back to old page', {exact: false})).toHaveCount(0);
+    await expect(page.getByText('Use the new layout (v2)', {exact: false})).toHaveCount(0);
     await expect(page.getByRole('img', {name: /Open interest butterfly chart/})).toBeVisible();
     await expect(page.locator('[aria-label^="Open interest butterfly chart"] [data-strike]').first()).toBeVisible();
 
@@ -92,10 +93,16 @@ for (const [width, height] of SIZES) {
     const ratio = await page.evaluate(() => {
       const row = document.querySelector('[data-testid="mi-content-row"]')!.getBoundingClientRect();
       const oi = document.querySelector('[data-testid="mi-oi-visual"]')!.getBoundingClientRect();
-      return oi.width / row.width;
+      const fly = document.querySelector('[aria-label^="Open interest butterfly chart"]')!.getBoundingClientRect();
+      const strikes = [...document.querySelectorAll('[aria-label^="Open interest butterfly chart"] [data-strike]')] as HTMLElement[];
+      const first = strikes[0].getBoundingClientRect(), last = strikes[strikes.length - 1].getBoundingClientRect();
+      return {width: oi.width / row.width, visualHeight: fly.height / oi.height, rowSpan: (last.bottom - first.top) / oi.height};
     });
-    expect(ratio).toBeGreaterThanOrEqual(0.28);
-    expect(ratio).toBeLessThanOrEqual(0.32);
+    expect(ratio.width).toBeGreaterThanOrEqual(0.28);
+    expect(ratio.width).toBeLessThanOrEqual(0.32);
+    expect(ratio.visualHeight).toBeGreaterThanOrEqual(0.65);
+    expect(ratio.rowSpan).toBeGreaterThanOrEqual(0.55);
+    await expect(page.locator('[data-question="q1"] details[open]')).toHaveCount(1);
 
     // 3. The butterfly stays readable at 30%: strike labels not clipped, both bars drawn, values on hover.
     const fly = await page.evaluate(() => {

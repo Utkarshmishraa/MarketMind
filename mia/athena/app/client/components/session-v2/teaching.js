@@ -1,3 +1,5 @@
+import {createLearnPreference} from '../ui/learn-preference';
+
 // T-396 teaching layer, written for THIS page (checklist terms, review should-fix): why each check exists and what
 // breaks without it. Learn mode is OFF until the user turns it on (remembered per browser, a convenience only). The
 // tour never starts by itself: it is offered as a button.
@@ -32,9 +34,4 @@ export const TOUR = [
 ];
 
 export const LEARN_KEY = 'mia.session.learn';
-export function readLearn(storage) {
-  try { return (storage ?? globalThis.localStorage)?.getItem(LEARN_KEY) === 'on'; } catch { return false; }
-}
-export function writeLearn(on, storage) {
-  try { (storage ?? globalThis.localStorage)?.setItem(LEARN_KEY, on ? 'on' : 'off'); } catch { /* preference only */ }
-}
+export const {readLearn, writeLearn} = createLearnPreference(LEARN_KEY);

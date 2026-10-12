@@ -23,8 +23,6 @@ export const NAV = [
   {href: '/settings', label: 'Settings'},
   {href: '/system', label: 'System'},
   {href: '/batches', label: 'Batch jobs'},
-  // T-387: the embedded original Insight UI stays reachable for side-by-side comparison with the native page.
-  {href: '/insight', label: 'Market insights'},
   {href: '/development', label: 'Development board', localOnly: true},
   {href: '/ux-designs', label: 'UX designs', localOnly: true},
   // AIAD is not offered over home Wi-Fi (T-231), only on this PC.

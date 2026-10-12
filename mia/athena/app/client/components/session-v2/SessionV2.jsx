@@ -8,6 +8,7 @@ import Link from 'next/link';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {addSessionNote, addSessionScreenshot, confirmSessionStep, getBatchHealth, getSessionNotes, getSessionToday, loadFnoBanList} from '@/lib/api-client';
 import {athenaBaseUrl, isLoopbackHostname, orchestratorBaseUrl} from '@/lib/backend-transport';
+import {getJson} from '@/lib/get-json';
 import {istClock} from '@/lib/ist-format';
 import {loadSettingsOverview} from '@/lib/settings-overview';
 import {ALERT_CAP_PATH, alertCapBody} from '@/lib/session-controls';
@@ -39,18 +40,6 @@ export const READ_PATHS = Object.freeze({
   alertCap: ALERT_CAP_PATH,
 });
 
-async function getJson(url, ms = 8000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ms);
-  try {
-    const response = await fetch(url, {cache: 'no-store', signal: controller.signal});
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body?.detail ? String(body.detail) : `HTTP ${response.status}`);
-    return body;
-  } catch (error) {
-    throw new Error(error?.name === 'AbortError' ? 'timed out' : error?.message || 'unreachable');
-  } finally { clearTimeout(timer); }
-}
 const orch = path => getJson(`${orchestratorBaseUrl()}${path}`);
 
 /** T-396 "Retry NSE fetch": the one write this check makes. The Orchestrator does ONE request to NSE (10 s timeout) and

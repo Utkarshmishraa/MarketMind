@@ -35,8 +35,6 @@ const PRIMARY_GROUPS = [
 ];
 
 const MORE_ITEMS = [
-  // T-387: the embedded original Insight UI stays reachable for side-by-side acceptance of the native page.
-  { href: '/insight', label: 'Market insights' },
   { href: '/system', label: 'System' },
   { href: '/batches', label: 'Batch jobs' },
   { href: '/development', label: 'Development board', localOnly: true },

@@ -10,9 +10,10 @@ import ChartSwitch from '../components/chart-v2/ChartSwitch.jsx';
 import { startIdeasPoll } from '../components/chart-v2/ChartV2.jsx';
 import { ChartV2View } from '../components/chart-v2/ChartV2View.jsx';
 import { deriveChart } from '../components/chart-v2/derive.js';
+import { drawnLines, SHOW_DEFAULT } from '../components/chart-v2/display.js';
 import { computeIndicators, ema } from '../components/chart-v2/indicators.js';
 import {
-  ageState, chartAriaLabel, defaultSelection, emptyState, fillMarkers, fillsForTrade, historyQuery, inFreeze, isKiteReason, railModel, resolveView, timeframeButtons, tradeLines,
+  ageState, chartAriaLabel, defaultSelection, emptyState, fillMarkers, fillsForTrade, historyQuery, ideaComparisonFor, inFreeze, isKiteReason, railModel, resolveView, timeframeButtons, tradeLines,
 } from '../components/chart-v2/model.js';
 import { stepCrosshairIndex } from '../lib/chart-interaction.js';
 import { INDICATORS_DEFAULT, LEVEL_GROUPS_DEFAULT } from '../lib/chart-history.js';
@@ -116,6 +117,17 @@ describe('the rail: my trades first, then ideas, then indices', () => {
     expect(html).toMatch(/Fin NIFTY/);
     expect(defaultSelection([CLOSED_EQ, OPT, { ...OPT, id: 'P2', opened_at: iso('10:00:00') }])).toEqual({ kind: 'trade', id: 'P1' });
     expect(defaultSelection([CLOSED_EQ])).toEqual({ kind: 'index', symbol: 'NIFTY' });
+  });
+});
+
+describe('T-610 idea visibility menu', () => {
+  it('does not let the retired Levels-card preference hide ideas behind an on menu toggle', () => {
+    const view = resolveView({kind: 'index', symbol: 'NIFTY'}, []);
+    const idea = {id: 'I1', kind: 'EQUITY', symbol: 'NIFTY', side: 'BUY', entry: 100, stop: 95, targets: [110]};
+    const d = deriveChart({payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view,
+      ideas: [idea], groupsOn: {...groupsOn, idea: false}});
+    expect(d.lines.filter(l => l.group === 'idea').map(l => l.title)).toEqual(['BUY ENTRY 100', 'STOP 95', 'T1 110']);
+    expect(drawnLines(d.lines, {...SHOW_DEFAULT, ideas: false}).some(l => l.group === 'idea')).toBe(false);
   });
 });
 
@@ -353,14 +365,18 @@ describe('text alternative', () => {
     expect(text(html)).toMatch(/PDH 1,412\.5/);
     expect(chartAriaLabel('RELIANCE', '5minute', d.lines)).toMatch(/Levels: PDH 1,412\.5; PDL 1,390./);
   });
-  it('T-521: the toolbar has a "Show" group (Levels, My trades, Indicators, Labels) and the level list follows it', () => {
+  it('the toolbar keeps trade and idea overlays in one collapsible menu', () => {
     const view = resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []);
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00'), { levels: { pdh: 1412.5, pdl: 1390 } }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
-    const on = renderToStaticMarkup(<ChartV2View {...viewProps(d, view, { show: { levels: true, mine: true, indicators: true, labels: true }, shownLines: d.lines, onToggleShow: () => {} })} />);
+    const on = renderToStaticMarkup(<ChartV2View {...viewProps(d, view, { show: { levels: true, ideas: true, mine: true, indicators: true, labels: true }, shownLines: d.lines, onToggleShow: () => {} })} />);
     expect(on).toMatch(/aria-label="Show"/);
-    for (const id of ['levels', 'mine', 'indicators', 'labels']) expect(on).toMatch(new RegExp(`data-show="${id}"[^>]*aria-pressed="true"`));
+    for (const id of ['levels', 'indicators', 'labels']) expect(on).toMatch(new RegExp(`data-show="${id}"[^>]*aria-pressed="true"`));
+    expect(on).toMatch(/data-testid="chart-v2-overlay-menu"/);
+    expect(on).toMatch(/data-show="mine"[^>]*aria-pressed="true"/);
+    expect(on).toMatch(/data-show="ideas"[^>]*aria-pressed="true"/);
+    expect(on).toMatch(/<summary>Overlays<\/summary>/);
     expect(text(on)).toMatch(/PDH 1,412\.5/);
-    const off = renderToStaticMarkup(<ChartV2View {...viewProps(d, view, { show: { levels: false, mine: true, indicators: false, labels: true }, shownLines: [], onToggleShow: () => {} })} />);
+    const off = renderToStaticMarkup(<ChartV2View {...viewProps(d, view, { show: { levels: false, ideas: false, mine: false, indicators: false, labels: true }, shownLines: [], onToggleShow: () => {} })} />);
     expect(off).toMatch(/data-show="levels"[^>]*aria-pressed="false"/);
     expect(off).toMatch(/data-panes="0"/);
     expect(text(off)).not.toMatch(/PDH 1,412\.5/);
@@ -377,6 +393,16 @@ describe('chart-v2 rail: option idea contract label (live 8 Oct: "[object Object
     const rows = railModel({ ideas }).find(s => s.id === 'ideas').items;
     expect(rows.map(r => r.sub)).toEqual(['BHARTIARTL OCT 1800 PE · active', 'option · pending', 'stock · active']);
     expect(rows.some(r => r.sub.includes('[object'))).toBe(false);
+  });
+  it('builds an underlying + contract comparison only from an exact option tradingsymbol', () => {
+    expect(ideaComparisonFor({kind: 'OPTION', underlying: 'NSE:DABUR', contract: {
+      display_name: 'DABUR OCT 375 PE', tradingsymbol: 'DABUR26OCT375PE', exchange: 'NFO',
+    }})).toEqual({
+      underlying: {symbol: 'DABUR', exchange: null, label: 'DABUR'},
+      option: {symbol: 'DABUR26OCT375PE', exchange: 'NFO', label: 'DABUR OCT 375 PE'},
+    });
+    expect(ideaComparisonFor({kind: 'OPTION', symbol: 'DABUR', contract: {display_name: 'DABUR OCT 375 PE'}})).toBeNull();
+    expect(ideaComparisonFor({kind: 'EQUITY', symbol: 'DABUR'})).toBeNull();
   });
 });
 

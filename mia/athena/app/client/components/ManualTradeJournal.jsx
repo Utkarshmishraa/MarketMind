@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, cloneElement, useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { backendFetch } from '@/lib/api-client';
 import { trackerBaseUrl } from '@/lib/backend-transport';
 import { LEVELS_LABEL, PERSONAL_LABEL, fmtInt, fmtPrice, fmtRupees, fmtTime, syncPersonal, toneOf } from '@/lib/personal-trades';
@@ -9,6 +9,7 @@ import { useOrchestratorIdeas } from './dashboard/useDashboardData';
 import CopyKiteSymbol from './personal/CopyKiteSymbol';
 import DaySummary from './DaySummary';
 import styles from './ManualTradeJournal.module.css';
+import WarningTooltip from './ui/WarningTooltip';
 import {istClock} from '@/lib/ist-format';
 
 // T-166 manual trade journal. Records what the user traded by hand, as evidence for the post-market review.
@@ -46,14 +47,6 @@ async function tracker(path, init) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(problem(data, response.status));
   return data;
-}
-
-function Warned({ warning, children }) {
-  const id = useId();
-  return <span className={styles.warned}>
-    {cloneElement(children, { 'aria-describedby': id })}
-    <span id={id} role="tooltip" className={styles.tooltip}>{warning}</span>
-  </span>;
 }
 
 // Open positions first; closed legs of the day sit in a collapsed "Closed today" fold with their own P&L (T-256, FT-03).
@@ -303,9 +296,9 @@ export default function ManualTradeJournal({ session: sessionProp, kite: showKit
       <label className={styles.span2}>Reason<input required maxLength={500} value={form.reason} onChange={set('reason')} placeholder="Why you took it" /></label>
       <label className={styles.span2}>Note<input maxLength={1000} placeholder="optional" value={form.note} onChange={set('note')} /></label>
       <div className={styles.submit}>
-        <Warned warning="Saves a record of a trade you already placed yourself, in the Trade Tracker, as evidence for the after-market review. It places nothing, and MIA stays in SHADOW. Do not enter account numbers or passwords.">
+        <WarningTooltip className={styles.warned} tooltipClassName={styles.tooltip} warning="Saves a record of a trade you already placed yourself, in the Trade Tracker, as evidence for the after-market review. It places nothing, and MIA stays in SHADOW. Do not enter account numbers or passwords.">
           <button type="submit" className={styles.primary} disabled={saving}>{saving ? 'Saving…' : 'Record trade'}</button>
-        </Warned>
+        </WarningTooltip>
       </div>
     </form>
     {items.length === 0 && <p className={styles.empty}>{data ? 'No manual trades recorded for this session.' : (error ? '' : 'Loading…')}</p>}

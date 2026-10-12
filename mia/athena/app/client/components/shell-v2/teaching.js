@@ -1,3 +1,5 @@
+import {createLearnPreference} from '../ui/learn-preference';
+
 // T-394 teaching for the shell (review must-fix 8): a "why?" for each strip pill. Every market fact is printed from
 // mia/config (session_schedule.yaml with its NSE circulars, market_calendar.json, risk.yaml, ideas.yaml,
 // broker_rules.yaml) or from the source named next to it; nothing here is a new rule.
@@ -72,9 +74,4 @@ export const TOUR = [
 ];
 
 export const LEARN_KEY = 'mia.shell.learn';
-export function readLearn(storage) {
-  try { return (storage ?? globalThis.localStorage)?.getItem(LEARN_KEY) === 'on'; } catch { return false; }
-}
-export function writeLearn(on, storage) {
-  try { (storage ?? globalThis.localStorage)?.setItem(LEARN_KEY, on ? 'on' : 'off'); } catch { /* preference only */ }
-}
+export const {readLearn, writeLearn} = createLearnPreference(LEARN_KEY);

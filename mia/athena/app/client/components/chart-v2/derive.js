@@ -32,8 +32,10 @@ export function deriveChart({
   const indicators = computeIndicators(closed, { index: indexSeries, intraday });
   const rules = indicatorRules({ indexSeries, timeframe });
 
+  // Legacy groupsOn.idea represented the old Levels-card checkbox. Ideas now have their own toolbar menu toggle,
+  // so derive them regardless of that retired preference; ChartV2's display filter is the single source of visibility.
   const levelLines = buildLevelLines(payload?.levels, { candles: closed, visible, ideas, symbol: view.ideasSymbol || '' })
-    .filter(l => groupsOn[l.group]);
+    .filter(l => l.group === 'idea' || groupsOn[l.group]);
   const closeLines = groupsOn.prev === false ? [] : closeMarks(closed, zones, timeframe);
   const fills = fillsForTrade(journal?.items, view.trade);
   const journalOk = journal?.status === 'AVAILABLE';

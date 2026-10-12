@@ -7,33 +7,13 @@
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {configDir, loadDashboardConfig, sectionValue} from '../dashboard-v2/server-config';
+import {nestedYamlValue} from '@/lib/nested-yaml-value';
 
 async function text(file) {
   try { return await readFile(file, 'utf8'); } catch { return null; }
 }
 
-/** A value two levels down (`section:` → `  child:` → `    key: value`), or null. */
-export function nested(fileText, section, child, key) {
-  const lines = String(fileText || '').split(/\r?\n/);
-  const start = lines.findIndex(l => new RegExp(`^${section}:\\s*(#.*)?$`).test(l));
-  if (start < 0) return null;
-  let inChild = false, childIndent = null;
-  for (let i = start + 1; i < lines.length; i += 1) {
-    const line = lines[i];
-    if (!line.trim() || /^\s*#/.test(line)) continue;
-    const indent = line.length - line.trimStart().length;
-    if (indent === 0) break;
-    if (!inChild) {
-      const m = new RegExp(`^(\\s+)${child}:\\s*(#.*)?$`).exec(line);
-      if (m) { inChild = true; childIndent = m[1].length; }
-      continue;
-    }
-    if (indent <= childIndent) break;
-    const m = new RegExp(`^\\s+${key}:\\s*"?([^"#]*?)"?\\s*(#.*)?$`).exec(line);
-    if (m) return m[1].trim() || null;
-  }
-  return null;
-}
+export const nested = nestedYamlValue;
 
 export async function loadPtConfig(dir = configDir()) {
   const [base, riskText, exitText, brokerText] = await Promise.all([

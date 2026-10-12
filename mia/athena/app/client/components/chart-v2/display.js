@@ -5,11 +5,10 @@
 export const SHOW_KEY = 'mia.chart.v2.show';
 export const SHOW_GROUPS = [
   { id: 'levels', label: 'Levels', title: 'Level lines: previous day, opening range, swing and 20-day / 52-week highs and lows, idea levels' },
-  { id: 'mine', label: 'My trades', title: 'My trade: fill markers, open average, first entry, stop and target lines' },
   { id: 'indicators', label: 'Indicators', title: 'Indicator overlays and panes (EMA, VWAP, Supertrend, Bollinger, volume average, RSI, ATR, ADX)' },
   { id: 'labels', label: 'Labels', title: 'Text on the price lines and fill markers (the price box on the axis stays)' },
 ];
-export const SHOW_DEFAULT = Object.freeze({ levels: true, mine: true, indicators: true, labels: true });
+export const SHOW_DEFAULT = Object.freeze({ levels: true, ideas: true, mine: true, indicators: true, labels: true });
 
 /** Reads the remembered choice; anything missing or unreadable falls back to the default (all on). */
 export function loadShow(storage) {
@@ -26,7 +25,7 @@ export function saveShow(show, storage) {
 
 /** The lines that reach the canvas: my-trade lines follow "My trades", every other line follows "Levels". */
 export function drawnLines(lines, show = SHOW_DEFAULT) {
-  return (lines || []).filter(l => (l.group === 'mine' ? show.mine : show.levels));
+  return (lines || []).filter(l => l.group === 'mine' ? show.mine : l.group === 'idea' ? show.ideas : show.levels);
 }
 /** Fill markers follow "My trades"; "Labels" off keeps the arrow and drops its text. */
 export function drawnMarkers(markers, show = SHOW_DEFAULT) {

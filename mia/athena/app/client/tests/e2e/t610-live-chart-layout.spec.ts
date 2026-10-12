@@ -52,9 +52,9 @@ const JOURNAL = {status: 'AVAILABLE', as_of: iso('11:41:00'), items: [
   {trade_id: 't2', order_id: 'o2', symbol: 'NIFTY26O1325200CE', exchange: 'NFO', product: 'MIS', side: 'BUY', quantity: 65, price: 119.0, at: iso('11:31:40')},
 ]};
 const IDEAS = [{id: 'I1', symbol: 'HDFCBANK', kind: 'EQUITY', status: 'PENDING'}, {id: 'I2', symbol: 'NIFTY', underlying: 'NIFTY', kind: 'OPTION', status: 'ACTIVE',
-  contract: {display_name: 'NIFTY 13th w OCT 25200 CE (fixture)'}, underlying_invalidation: 25110}];
+  contract: {display_name: 'NIFTY 13th w OCT 25200 CE (fixture)', tradingsymbol: 'NIFTY26O1325200CE', exchange: 'NFO'}, underlying_invalidation: 25110}];
 
-async function mockBackends(page: Page) {
+async function mockBackends(page: Page, requestedHistory: Array<{symbol: string | null; exchange: string | null}> = []) {
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/*', async route => {   // refuse everything not mocked below (registered first, so specific routes win)
     const u = new URL(route.request().url());
@@ -67,12 +67,43 @@ async function mockBackends(page: Page) {
   await page.route('**/mia-backend/orchestrator/api/orchestrator/ideas*', route => route.fulfill(json({ideas: IDEAS})));
   await page.route('**/mia-backend/athena/broker/kite/trade-journal*', route => route.fulfill(json(JOURNAL)));
   await page.route('**/mia-backend/athena/zerodha/candles/history*', route => {
-    const symbol = new URL(route.request().url()).searchParams.get('symbol') || 'NIFTY';
+    const query = new URL(route.request().url()).searchParams;
+    const symbol = query.get('symbol') || 'NIFTY';
+    requestedHistory.push({symbol: query.get('symbol'), exchange: query.get('exchange')});
     const option = /\d(CE|PE)$/.test(symbol);
     return route.fulfill(json({symbol, source: 'fixture', is_index: !option && symbol.includes('NIFTY'),
       candles: option ? candles(112, 1.2) : candles(25080, 9), levels: option ? {} : {pdh: 25201, pdl: 25061}}));
   });
 }
+
+test('option idea controls collapse independently and compare exact underlying and option candles', async ({page}) => {
+  const requestedHistory: Array<{symbol: string | null; exchange: string | null}> = [];
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page, requestedHistory);
+  await page.goto('/chart?chart=v2');
+  await expect(page.getByTestId('chart-v2')).toBeVisible({timeout: 60_000});
+
+  const overlays = page.getByTestId('chart-v2-overlay-menu');
+  await overlays.locator('summary').click();
+  const tradesToggle = overlays.getByRole('button', {name: 'My trades', exact: true});
+  const ideasToggle = overlays.getByRole('button', {name: 'Ideas', exact: true});
+  await expect(tradesToggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(ideasToggle).toHaveAttribute('aria-pressed', 'true');
+  await tradesToggle.click();
+  await expect(tradesToggle).toHaveAttribute('aria-pressed', 'false');
+  await ideasToggle.click();
+  await expect(ideasToggle).toHaveAttribute('aria-pressed', 'false');
+
+  await page.locator('[data-rail="ideas"] button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).click();
+  await page.getByRole('button', {name: 'Compare underlying and option charts'}).click();
+  const dialog = page.getByRole('dialog', {name: /Idea chart comparison/});
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading', {name: 'NIFTY', exact: true})).toBeVisible();
+  await expect(dialog.getByRole('heading', {name: 'NIFTY 13th w OCT 25200 CE (fixture)', exact: true})).toBeVisible();
+  await expect.poll(() => requestedHistory.some(x => x.symbol === 'NIFTY')).toBe(true);
+  await expect.poll(() => requestedHistory.some(x => x.symbol === 'NIFTY26O1325200CE' && x.exchange === 'NFO')).toBe(true);
+});
 
 async function layout(page: Page) {
   return page.evaluate(() => {

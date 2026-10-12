@@ -7,6 +7,8 @@ import { athenaBaseUrl, orchestratorBaseUrl, trackerBaseUrl } from '@/lib/backen
 import { istTickFormatter } from '@/lib/chartIndicators';
 import { istDateTimeLong } from '@/lib/ist-format';
 import { chartInteractionOptions, wireChartInteraction, wireTouchPan, stepCrosshairIndex } from '@/lib/chart-interaction';
+import {createLineSeriesAdder} from '@/lib/chart-line-series';
+import {loadMergedPreference} from '@/lib/load-merged-preference';
 import {
   LEVEL_GROUPS_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, serverInterval, timeframeForRange, seriesPoints,
 } from '@/lib/chart-history';
@@ -28,9 +30,6 @@ const IDEAS_POLL_MS = 120_000;
 // a minute to show. The Tracker read is a local database read (the Tracker alone reads Kite, through Athena).
 export const POSITIONS_POLL_MS = PERSONAL_POLL_ACTIVE_MS;
 
-function loadPref(key, fallback) {
-  try { return { ...fallback, ...JSON.parse(window.localStorage.getItem(key) || '{}') }; } catch { return fallback; }
-}
 async function getJson(url, signal) {
   const res = await fetch(url, { cache: 'no-store', signal });
   const json = res.headers.get('content-type')?.includes('application/json');
@@ -57,6 +56,7 @@ export default function ChartV2({ config }) {
   const derivedRef = useRef(null), crossRef = useRef(null), visibleRef = useRef(null);
   const [ready, setReady] = useState(false);
   const [selection, setSelection] = useState(null);
+  const [compareIdeaId, setCompareIdeaId] = useState(null);
   const [basis, setBasis] = useState('premium');
   const [range, setRange] = useState('1D');
   const [timeframe, setTimeframe] = useState('5minute');
@@ -79,8 +79,8 @@ export default function ChartV2({ config }) {
   // display preferences only (separate keys from the current page's, so v1 is untouched)
   const prefsLoaded = useRef(false);
   useEffect(() => {
-    setIndOn(loadPref('mia.chart.v2.indicators', INDICATORS_DEFAULT));
-    setGroupsOn(loadPref('mia.chart.v2.levelGroups', { ...LEVEL_GROUPS_DEFAULT, mine: true }));
+    setIndOn(loadMergedPreference('mia.chart.v2.indicators', INDICATORS_DEFAULT));
+    setGroupsOn(loadMergedPreference('mia.chart.v2.levelGroups', { ...LEVEL_GROUPS_DEFAULT, mine: true }));
     setShow(loadShow());
     prefsLoaded.current = true;
   }, []);
@@ -148,7 +148,7 @@ export default function ChartV2({ config }) {
       chart.priceScale('freeze').applyOptions({ visible: false, scaleMargins: { top: 0, bottom: 0 } });
       s.volume = chart.addSeries(HistogramSeries, { priceFormat: { type: 'volume' }, priceScaleId: 'volume', lastValueVisible: false, priceLineVisible: false, color: VOLUME_COLOR }, 0);
       chart.priceScale('volume').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
-      const line = (color, width = 1, pane = 0, extra = {}) => chart.addSeries(LineSeries, { color, lineWidth: width, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...extra }, pane);
+      const line = createLineSeriesAdder(chart, LineSeries);
       OVERLAYS.forEach(id => { s[id] = line(INDICATORS.find(i => i.id === id).color, id === 'vwap' || id === 'supertrend' ? 2 : 1); });
       ['bb_upper', 'bb_mid', 'bb_lower'].forEach(k => { s[k] = line('#8f99a8', 1, 0, k === 'bb_mid' ? { lineStyle: 2 } : {}); });
       s.volavg = chart.addSeries(LineSeries, { color: '#f2b544', lineWidth: 1, priceScaleId: 'volume', priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, 0);
@@ -285,6 +285,9 @@ export default function ChartV2({ config }) {
   }, []);
 
   const sections = useMemo(() => railModel({ positions, ideas }), [positions, ideas]);
+  const selectedIdea = selection?.kind === 'idea' ? ideas.find(i => String(i.id) === String(selection.id)) || null : null;
+  const comparisonIdea = compareIdeaId === null ? null : ideas.find(i => String(i.id) === String(compareIdeaId)) || null;
+  const closeComparison = useCallback(() => setCompareIdeaId(null), []);
   const selectedKey = selection ? (selection.kind === 'trade' ? `trade:${selection.id}` : selection.kind === 'idea' ? `idea:${selection.id}` : `index:${selection.symbol}`) : '';
   const symbolIdeas = useMemo(() => ideas.filter(i => String(i?.underlying || i?.symbol || '').toUpperCase() === String(view.ideasSymbol || view.underlying || '').toUpperCase()), [ideas, view]);
   const onSelect = it => {
@@ -299,6 +302,7 @@ export default function ChartV2({ config }) {
     <ChartV2View
       d={d} view={view} sections={sections} selectedKey={selectedKey} range={range} timeframe={timeframe} basis={basis}
       indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggleShow={id => setShow(prev => ({ ...prev, [id]: !prev[id] }))} loading={loading} note={note} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
+      selectedIdea={selectedIdea} comparisonIdea={comparisonIdea} onCompareIdea={() => selectedIdea && setCompareIdeaId(selectedIdea.id)} onCloseComparison={closeComparison}
       stockValue={stock} stockRef={stockRef} onStockChange={e => setStock(e.target.value)}
       onStockSubmit={e => { e.preventDefault(); const sym = stock.trim().toUpperCase(); if (sym) setSelection({ kind: 'stock', symbol: sym }); }}
       onSelect={onSelect} onBasis={setBasis} onRange={id => { setTimeframe(tf => timeframeForRange(id, tf)); setRange(id); }} onTimeframe={setTimeframe}

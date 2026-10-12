@@ -7,9 +7,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { INSIGHT_LAN_PATH, INSIGHT_PC_URL, aiadLinkFor, insightUrl, onThisPc } from '../lib/lan-links';
-import { InsightView } from '../components/InsightEmbed.jsx';
-import InsightPage from '../app/insight/page.jsx';
+import { aiadLinkFor, onThisPc } from '../lib/lan-links';
+import {withSearchParams} from '../lib/page-routing';
 import ResearchWorkspace from '../components/ResearchWorkspace.jsx';
 import MarketResearchPanel from '../components/MarketResearchPanel.jsx';
 
@@ -29,36 +28,17 @@ describe('lib/lan-links', () => {
     expect(onThisPc(null)).toBe(false);   // server render: never assume this PC
   });
 
-  it('offers the original Insight only on this PC', () => {
-    expect(insightUrl(PC, '')).toBe(INSIGHT_PC_URL);
-    expect(insightUrl(PC_NAME, '')).toBe(INSIGHT_PC_URL);
-    expect(insightUrl(PHONE, '')).toBeNull();
-    expect(insightUrl(PHONE, 'http://127.0.0.1:4173')).toBeNull();   // an override never sends the phone to loopback
-    expect(insightUrl(null, '')).toBeNull();
-  });
-
   it('offers AIAD Knowledge only on this PC', () => {
     expect(aiadLinkFor(PC, 'nifty')).toMatch(/:3100\/\?tab=knowledge&symbol=NIFTY$/);
     expect(aiadLinkFor(PHONE, 'nifty')).toBeNull();
   });
 });
 
-describe('Insight embed page', () => {
-  it('frames the original Insight on this PC', () => {
-    const html = renderToStaticMarkup(<InsightView local url={insightUrl(PC, '')} />);
-    expect(html).toContain('<iframe');
-    expect(html).toContain(`src="${INSIGHT_PC_URL}"`);
-  });
-
-  it('on the phone shows no loopback frame or link, and points to the native Market insights page', () => {
-    const html = renderToStaticMarkup(<InsightView local={false} url={insightUrl(PHONE, '')} />);
-    expect(html).not.toContain('<iframe');
-    expect(html).not.toMatch(LOOPBACK_URL);
-    expect(html).toContain(`href="${INSIGHT_LAN_PATH}"`);
-  });
-
-  it('server-rendered page (before the browser location is known) contains no loopback URL', () => {
-    expect(renderToStaticMarkup(<InsightPage />)).not.toMatch(LOOPBACK_URL);
+describe('canonical local page routes', () => {
+  it('preserves repeated and scalar search parameters when redirecting an old URL', () => {
+    expect(withSearchParams('/market-insight', {mi: 'v2', index: 'NIFTY', q: ['q2', 'q3'], strike: '25200CE'}))
+      .toBe('/market-insight?mi=v2&index=NIFTY&q=q2&q=q3&strike=25200CE');
+    expect(withSearchParams('/dashboard')).toBe('/dashboard');
   });
 });
 

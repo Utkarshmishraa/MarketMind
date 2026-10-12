@@ -149,10 +149,14 @@
 
   // ── page skeleton ────────────────────────────────────────────────────────────────────────────────────────────────
   document.body.classList.add('desk-v2-on');
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/desk-v2.css'; document.head.appendChild(css);
+  let cssLoaded = false;
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/desk-v2.css';
+  css.addEventListener('load', () => { cssLoaded = true; root.style.removeProperty('visibility'); }, {once: true});
+  css.addEventListener('error', () => { cssLoaded = true; root.style.removeProperty('visibility'); root.dataset.cssLoad = 'failed'; }, {once: true});
+  document.head.appendChild(css);
   const oldHost = document.getElementById('triggered-ideas');
   if (oldHost) oldHost.hidden = true;   // the old desk skips its polls while its host is hidden
-  const root = el('div'); root.id = 'desk-v2'; root.setAttribute('role', 'application'); root.setAttribute('aria-label', 'Orchestrator desk');
+  const root = el('div'); root.id = 'desk-v2'; root.style.visibility = cssLoaded ? '' : 'hidden'; root.setAttribute('role', 'application'); root.setAttribute('aria-label', 'Orchestrator desk');
   // A strip
   const strip = el('header', 'dv-strip'); strip.setAttribute('aria-label', 'Session status');
   const phaseEl = el('span', 'dv-phase'), clockEl = el('small', 'num');

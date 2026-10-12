@@ -5,13 +5,13 @@ import styles from './ChartV2.module.css';
 import { RANGES, LEVEL_GROUPS } from '@/lib/chart-history';
 import { V2_INDICATORS as INDICATORS } from './catalogue';
 import { phaseLabel, phaseTone, hmText } from '@/components/dashboard-v2/schedule';
+import IdeaCompareDialog from './IdeaCompareDialog';
 import {
   contractLabel, fmtPrice, fmtQty, istHM, istHMS, lastCandlesRows, readoutText, timeframeButtons, timeframeLabel, TIMEFRAME_FOOTNOTE, MINE_STYLES,
 } from './model';
 import { whyTexts } from './teaching';
 import { SHOW_DEFAULT, SHOW_GROUPS } from './display';
 
-export const MINE_GROUP = { id: 'mine', label: 'My trade (fills, stops, targets)' };
 const LINE_STYLE_CSS = ['solid', 'dotted', 'dashed', 'dashed', 'dotted'];
 const PANE_IDS = ['rsi14', 'atr14', 'adx14'];
 const AGE_TONE = { LIVE: 'ok', STALE: 'action', FROZEN: 'action', CLOSED: 'info', UNAVAILABLE: 'critical' };
@@ -87,6 +87,15 @@ function Toolbar({ view, basis, onBasis, range, onRange, timeframe, onTimeframe,
           {SHOW_GROUPS.map(g => <button key={g.id} type="button" data-show={g.id} title={g.title} aria-pressed={!!show[g.id]} onClick={() => onToggleShow(g.id)}>{g.label}</button>)}
         </Seg>
       )}
+      {onToggleShow && (
+        <details className={styles.overlayMenu} data-testid="chart-v2-overlay-menu">
+          <summary>Overlays</summary>
+          <div role="group" aria-label="Trade and idea overlays">
+            <button type="button" data-show="mine" aria-pressed={!!show.mine} onClick={() => onToggleShow('mine')}>My trades</button>
+            <button type="button" data-show="ideas" aria-pressed={!!show.ideas} onClick={() => onToggleShow('ideas')}>Ideas</button>
+          </div>
+        </details>
+      )}
       <button type="button" className={styles.btn} onClick={onRefresh} aria-busy={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
     </div>
   );
@@ -130,8 +139,8 @@ function IndicatorsCard({ indOn, onToggle, onAllOff, rules, why }) {
   );
 }
 
-function LevelsCard({ groupsOn, onToggle, lines, mineNotes, hasTrade, why }) {
-  const groups = [...LEVEL_GROUPS, MINE_GROUP];
+function LevelsCard({ groupsOn, show, onToggle, lines, mineNotes, hasTrade, why }) {
+  const groups = LEVEL_GROUPS.filter(g => g.id !== 'idea');
   return (
     <section className={styles.card} aria-labelledby="chart-v2-lv">
       <h2 id="chart-v2-lv" className={styles.cardHead}>Levels <span className={styles.dim}>read-only</span> <Why label="levels" text={why.levels} /></h2>
@@ -150,14 +159,14 @@ function LevelsCard({ groupsOn, onToggle, lines, mineNotes, hasTrade, why }) {
           </li>
         ))}
       </ul>
-      {hasTrade && groupsOn.mine && mineNotes.map(n => <p key={n} className={styles.reason} data-mine-note>{n}</p>)}
+      {hasTrade && show?.mine && mineNotes.map(n => <p key={n} className={styles.reason} data-mine-note>{n}</p>)}
       {hasTrade && <p className={styles.dim}>My trade lines are drawn {styleWord(MINE_STYLES.avg)} white and red/green, never amber like PDH/PDL. <Why label="open average and first entry" text={why.average} /></p>}
     </section>
   );
 }
 const styleWord = s => (s.lineStyle === 0 ? 'solid' : 'dashed');
 
-function OnSymbolCard({ view, fills, fillsAsOfText, symbolIdeas, lastPrice }) {
+function OnSymbolCard({ view, fills, fillsAsOfText, symbolIdeas, selectedIdea, onCompareIdea, lastPrice }) {
   const t = view.trade;
   return (
     <section className={styles.card} aria-labelledby="chart-v2-on">
@@ -190,6 +199,7 @@ function OnSymbolCard({ view, fills, fillsAsOfText, symbolIdeas, lastPrice }) {
           <ul className={styles.fillList}>
             {symbolIdeas.map(i => <li key={i.id ?? i.symbol}>{i.kind === 'OPTION' ? 'Option idea' : 'Stock idea'} · {String(i.status || '').toLowerCase()}{i.underlying_invalidation != null ? ` · invalidation ${fmtPrice(i.underlying_invalidation)} (underlying)` : ''}</li>)}
           </ul>
+          {selectedIdea?.kind === 'OPTION' && <button type="button" className={styles.btn} onClick={onCompareIdea}>Compare underlying and option charts</button>}
           <p><a href="/orchestrator">Open the desk</a></p>
         </>
       )}
@@ -284,10 +294,12 @@ export function ChartV2View(p) {
         </section>
         <aside className={`${styles.context} ${styles.side}`} aria-label="Context" data-side="context">
           <IndicatorsCard indOn={p.indOn} onToggle={p.onToggleInd} onAllOff={p.onAllOff} rules={d.rules} why={why} />
-          <LevelsCard groupsOn={p.groupsOn} onToggle={p.onToggleGroup} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
-          <OnSymbolCard view={view} fills={d.fills} fillsAsOfText={d.fillsAsOf} symbolIdeas={p.symbolIdeas || []} lastPrice={d.lastPrice} />
+          <LevelsCard groupsOn={p.groupsOn} show={show} onToggle={p.onToggleGroup} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
+          <OnSymbolCard view={view} fills={d.fills} fillsAsOfText={d.fillsAsOf} symbolIdeas={p.symbolIdeas || []}
+            selectedIdea={p.selectedIdea} onCompareIdea={p.onCompareIdea} lastPrice={d.lastPrice} />
         </aside>
       </div>
+      <IdeaCompareDialog idea={p.comparisonIdea} onClose={p.onCloseComparison} />
     </div>
   );
 }
