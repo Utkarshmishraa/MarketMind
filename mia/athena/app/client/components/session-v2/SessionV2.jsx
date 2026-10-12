@@ -28,6 +28,7 @@ export const READ_PATHS = Object.freeze({
   contractFacts: '/api/orchestrator/contract-facts',
   premarketPlan: '/api/orchestrator/premarket-plan',
   indices: '/api/market/indices',
+  chainSnapshots: '/api/market-insight/snapshots/status?date=<IST session date>',
   riskBudget: '/api/orchestrator/risk-budget',
   riskDay: '/api/orchestrator/risk-day (PC only)',
   sessionToday: '/session/today (Athena)',
@@ -95,6 +96,7 @@ export function noteView(n) {
 
 export default function SessionV2({config}) {
   const now = useNow(1000);
+  const routine = routineAt(config, now);
   const [viewer, setViewer] = useState(null);   // null until known: treated as the phone (read-only)
   useEffect(() => setViewer(isLoopbackHostname(window.location.hostname) ? 'pc' : 'phone'), []);
   const phone = viewer !== 'pc';
@@ -110,6 +112,7 @@ export default function SessionV2({config}) {
   const facts = usePoll(useCallback(() => orch('/api/orchestrator/contract-facts'), []), 300_000);
   const plan = usePoll(useCallback(() => getJson(`${orchestratorBaseUrl()}/api/orchestrator/premarket-plan`, 12_000), []), 300_000);
   const indices = usePoll(useCallback(() => orch('/api/market/indices'), []), 60_000);
+  const chainSnapshots = usePoll(useCallback(() => getJson(`/api/market-insight/snapshots/status?date=${routine.date}`), [routine.date]), 60_000);
   const risk = usePoll(useCallback(async () => {
     const body = await orch('/api/orchestrator/risk-budget');
     return viewer === 'pc' ? body : riskForPhone(body);   // no rupee figure enters state on the phone
@@ -123,7 +126,6 @@ export default function SessionV2({config}) {
   const cap = usePoll(useCallback(() => orch(ALERT_CAP_PATH), []), 300_000);
 
   const iso = v => (v ? new Date(v).toISOString() : null);
-  const routine = routineAt(config, now);
   const checks = buildChecks({
     config, routine, now,
     kite: kite.data, kiteError: kite.error, kiteAt: iso(kite.at),
@@ -131,6 +133,7 @@ export default function SessionV2({config}) {
     banState: banState.data, banStateError: banState.error, banAt: iso(banState.at || banList.at || health.at),
     contractFacts: facts.data, contractFactsError: facts.error, plan: plan.data, planError: plan.error,
     indices: indices.data, indicesError: indices.error,
+    chainSnapshots: chainSnapshots.data, chainSnapshotsError: chainSnapshots.error,
     risk: risk.data, riskError: risk.error, riskAt: iso(risk.at),
     sessionToday: today.data, sessionTodayError: today.error, sessionTodayAt: iso(today.at),
     readAt: iso(facts.at),

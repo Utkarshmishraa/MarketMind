@@ -284,7 +284,8 @@ export function calendarCheck({config, routine, facts: cf, factsError = '', plan
 }
 
 /** 4. Data health: instrument catalogue, holiday list, previous-session candles, Kite quote age, Insight chain. */
-export function dataCheck({config, routine, now, facts: cf, factsError = '', health, indices, indicesError = '', today: sessionToday, readAt = null}) {
+export function dataCheck({config, routine, now, facts: cf, factsError = '', health, indices, indicesError = '',
+  chainSnapshots, chainSnapshotsError = '', today: sessionToday, readAt = null}) {
   const lines = [];
   const date = routine?.date;
   const t = routine?.phase?.times || {};
@@ -320,26 +321,38 @@ export function dataCheck({config, routine, now, facts: cf, factsError = '', hea
   }
   // Kite quote age (index quotes); no quote before the pre-open
   const preopen = t.preopen?.[0] ?? null;
+  const limit = config?.staleSeconds;
   if (beforeMinute(routine, preopen)) lines.push({state: 'UNKNOWN', text: `Kite quote age: n/a before ${hmText(preopen)} (no quotes yet)`});
   else {
     const stamp = newestStamp((indices?.indices || []).map(r => r.timestamp));
     const age = stamp ? ageSeconds(stamp, now) : null;
-    const limit = config?.staleSeconds;
-    if (age === null) lines.push({state: 'UNAVAILABLE', text: `Kite quote age ${UNAVAILABLE} (${indicesError || 'no timestamped index quote'})`});
+    if (routine.id === 'CLOSED') lines.push({state: 'UNKNOWN', text: age === null
+      ? `Kite quote closed · ${indicesError || 'no timestamped index quote'}`
+      : `Kite quote closed · last ${timeSec(stamp)} · ${ageText(age)} old`});
+    else if (age === null) lines.push({state: 'UNAVAILABLE', text: `Kite quote age ${UNAVAILABLE} (${indicesError || 'no timestamped index quote'})`});
     else lines.push({state: limit === null || limit === undefined ? 'UNKNOWN' : age > limit ? 'FAIL' : 'PASS',
       text: `Kite quote age ${ageText(age)} (quote ${timeSec(stamp)}; stale after ${limit ?? UNAVAILABLE} s, ideas.yaml monitoring.quote_stale_seconds)`});
   }
-  // Insight option chain: first snapshot after the open; before it UNKNOWN, never FAIL
+  // Insight option chain: read the latest persisted chain timestamp via its read-only status endpoint.
+  const snapshotsMatchDate = chainSnapshots?.date === date;
+  const latestChain = snapshotsMatchDate ? newestStamp(Object.values(chainSnapshots?.symbols || {}).map(row => row?.last)) : null;
+  const chainAge = latestChain ? ageSeconds(latestChain, now) : null;
+  const svc = (sessionToday?.checks || []).find(c => c.name === 'Services');
+  const insight = /insight (\w+)/i.exec(svc?.detail || '');
   if (beforeMinute(routine, t.open)) lines.push({state: 'UNKNOWN', text: `Insight chain: first snapshot after ${hmText(t.open)} (UNKNOWN until then, not a failure)`});
-  else {
-    const svc = (sessionToday?.checks || []).find(c => c.name === 'Services');
-    const m = /insight (\w+)/i.exec(svc?.detail || '');
-    lines.push(m ? {state: m[1].toLowerCase() === 'healthy' ? 'PASS' : 'FAIL', text: `Insight data service ${m[1]} (from the services check) · chain snapshot age ${UNAVAILABLE} (no endpoint reports it)`}
-      : {state: 'UNKNOWN', text: `Insight chain ${UNAVAILABLE} (not in the services check)`});
-  }
+  else if (routine.id === 'CLOSED') lines.push(latestChain
+    ? {state: 'UNKNOWN', text: `Insight chain closed · last ${timeSec(latestChain)} · ${ageText(chainAge)} old${insight ? ` · data service ${insight[1]}` : ''}`}
+    : {state: chainSnapshotsError ? 'UNAVAILABLE' : 'FAIL', text: `Insight chain ${chainSnapshotsError ? `${UNAVAILABLE} (${chainSnapshotsError})` : `not recorded for ${date || 'today'}`}`});
+  else if (!snapshotsMatchDate) lines.push({state: chainSnapshotsError || !chainSnapshots ? 'UNAVAILABLE' : 'FAIL',
+    text: `Insight chain status ${UNAVAILABLE} (${chainSnapshotsError || (chainSnapshots?.date ? `response is for ${chainSnapshots.date}, expected ${date}` : 'snapshot status unreadable')})`});
+  else if (!latestChain) lines.push({state: 'FAIL', text: `Insight chain not recorded for ${date || 'today'}`});
+  else if (limit === null || limit === undefined) lines.push({state: 'UNKNOWN', text: `Insight chain latest ${timeSec(latestChain)} · ${ageText(chainAge)} old (stale limit ${UNAVAILABLE})`});
+  else lines.push({state: chainAge > limit ? 'FAIL' : 'PASS', text: `Insight data service ${insight?.[1] || UNAVAILABLE} · chain snapshot ${ageText(chainAge)} old (captured ${timeSec(latestChain)}; stale after ${limit} s)`});
   const state = lines.some(l => l.state === 'FAIL') ? 'FAIL' : lines.some(l => l.state === 'UNAVAILABLE') ? 'UNAVAILABLE'
     : lines.some(l => l.state === 'UNKNOWN') ? 'UNKNOWN' : 'PASS';
-  const detail = state === 'PASS' ? 'catalogue, calendar and candles are today\'s' : state === 'UNKNOWN' ? 'part of it waits for the open' : 'see the failing lines';
+  const detail = state === 'PASS' ? 'catalogue, calendar and candles are today\'s'
+    : state === 'UNKNOWN' ? routine.id === 'CLOSED' ? 'market closed; latest readings are reference only' : 'part of it waits for the open'
+      : 'see the failing lines';
   return check('data', 'Data health', {state, detail, lines: lines.map(l => `${l.state === 'PASS' ? '✓' : l.state === 'FAIL' ? '✗' : '?'} ${l.text}`), readAt,
     why: 'Services can be up with yesterday\'s data: a lot-size or expiry change, or an unsynced previous session, silently corrupts levels and sizing.',
     consequence: state === 'FAIL' ? 'levels and sizing may be wrong; option ideas read UNAVAILABLE where a fact is missing' : '',
