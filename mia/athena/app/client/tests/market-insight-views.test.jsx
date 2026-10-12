@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import MarketInsight, { TABS } from '../components/market-insight/MarketInsight.jsx';
+import { SOURCE_PANELS } from '../components/market-insight/source-panels.js';
 import TickerBar, { rangePosition } from '../components/market-insight/TickerBar.jsx';
 import InsightHeader from '../components/market-insight/InsightHeader.jsx';
 import AtmSignalsTable, { filterMatrix } from '../components/market-insight/AtmSignalsTable.jsx';
@@ -24,14 +24,10 @@ const R = el => text(renderToStaticMarkup(el));
 const noop = () => {};
 const base = { session: F.OPEN, now: F.NOW };
 
-describe('page shell', () => {
-  it('has the twelve tabs of the original, in its order, and the honest provider line', () => {
-    const t = R(<MarketInsight />);
-    expect(TABS.map(x => x[0])).toEqual(['atm-signals', 'option-confluence', 'index-chart', 'option-chart', 'signals', 'trade-tracker',
+describe('source panel catalog', () => {
+  it('keeps provenance labels for all twelve panels represented in the consolidated screen', () => {
+    expect(SOURCE_PANELS.map(x => x[0])).toEqual(['atm-signals', 'option-confluence', 'index-chart', 'option-chart', 'signals', 'trade-tracker',
       'oi-analytics', 'strike-lab', 'price-vs-oi', 'smart-oi', 'chain', 'smart-money']);
-    for (const [, label] of TABS) expect(t).toContain(label);
-    expect(t).toContain('Kite-derived: not independent confirmation of Kite');
-    expect(t).toContain('never places, modifies or cancels an order');
   });
 
   it('header: pair selector, session, source badge, broker state linked to Settings (no credential form)', () => {

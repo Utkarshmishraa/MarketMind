@@ -27,9 +27,10 @@ import { StaleAfterContext } from '../ui';
 import { DECISION_SUPPORT, PAIRS, PROVIDER_NOTE, pairOf } from '../lib/labels';
 import { demoPolicy } from '@/lib/test-mode';
 import { useTestMode } from '@/hooks/useTestMode';
+import {createLearnPreference} from '@/components/ui/learn-preference';
 
-// T-392 Market insight v2: context band first, then five questions and a Reference corner, charts on demand, one shared
-// stale limit from config, and the teaching layer. Behind ?mi=v2 (MarketInsightSwitch) until the user accepts it.
+// Market insight: context band first, then five questions and a Reference corner, charts on demand, one shared stale
+// limit from config, and the teaching layer. This is the single supported Insight screen; legacy links resolve here.
 // Read-only: every request is a GET through this app's relays; nothing here writes, sizes, approves or orders.
 
 /** The read-only config route (app/api/market-insight/context): stale limit, option floors, holidays, session times. */
@@ -47,8 +48,7 @@ export const DEFAULT_RENDERERS = {
 };
 
 const LEARN_KEY = 'marketmind.mi.v2.learn';
-function readLearn() { try { return window.localStorage.getItem(LEARN_KEY) === '1'; } catch { return false; } }
-function writeLearn(on) { try { window.localStorage.setItem(LEARN_KEY, on ? '1' : '0'); } catch { /* private window: per-visit only */ } }
+const {readLearn, writeLearn} = createLearnPreference(LEARN_KEY, {enabledValue: '1', disabledValue: '0'});
 
 const off = () => Promise.resolve(null);
 

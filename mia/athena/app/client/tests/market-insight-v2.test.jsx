@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
-import MarketInsightSwitch, { LAYOUT_KEY, chooseLayout, layoutFromQuery, readStoredLayout, writeStoredLayout } from '../components/market-insight/MarketInsightSwitch.jsx';
+import MarketInsightSwitch from '../components/market-insight/MarketInsightSwitch.jsx';
 import { MarketInsightV2View, drawerBody, onTabKey } from '../components/market-insight/v2/MarketInsightV2.jsx';
 import { bandAgeLabel } from '../components/market-insight/v2/ContextBand.jsx';
 import TickValue, { tickFlash } from '../components/market-insight/v2/TickValue.jsx';
@@ -60,42 +60,16 @@ describe('T-584 Market insight live feel', () => {
   });
 });
 
-describe('layout switch (?mi=v1/v2 or a remembered toggle; v2 is the default since D-30, 9 Oct)', () => {
-  it('query wins for the visit, then the stored toggle, then v2 (the default)', () => {
-    expect(layoutFromQuery('v2')).toBe('v2');
-    expect(layoutFromQuery(['V1'])).toBe('v1');
-    expect(layoutFromQuery('other')).toBeNull();
-    expect(chooseLayout(null, null)).toBe('v2');
-    expect(chooseLayout(null, 'v2')).toBe('v2');
-    expect(chooseLayout(null, 'v1')).toBe('v1');
-    expect(chooseLayout(null, 'junk')).toBe('v2');
-    expect(chooseLayout('v1', 'v2')).toBe('v1');
-    expect(chooseLayout('v2', 'v1')).toBe('v2');
-  });
-
-  it('localStorage is wrapped: blocked storage falls back instead of throwing', () => {
-    const blocked = { getItem: () => { throw new Error('SecurityError'); }, setItem: () => { throw new Error('QuotaExceeded'); } };
-    expect(readStoredLayout(blocked)).toBeNull();
-    expect(writeStoredLayout('v2', blocked)).toBe(false);
-    const mem = new Map();
-    const ok = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
-    expect(writeStoredLayout('v2', ok)).toBe(true);
-    expect(mem.get(LAYOUT_KEY)).toBe('v2');
-    expect(readStoredLayout(ok)).toBe('v2');
-    expect(readStoredLayout(undefined)).toBeNull();     // no window in node: caught
-  });
-
-  it('?mi=v2 renders the v2 layout, ?mi=v1 the old page, no query waits for the stored choice', () => {
-    const v2 = renderToStaticMarkup(<MarketInsightSwitch searchParams={{ mi: 'v2' }} />);
+describe('single Market insight page', () => {
+  it('renders the new layout for legacy query strings and never mounts the retired page', () => {
+    const v2 = renderToStaticMarkup(<MarketInsightSwitch searchParams={{ mi: 'v1' }} />);
     expect(v2).toContain('data-layout="market-insight-v2"');
-    expect(text(v2)).toContain('v2 · Back to old page');
-    expect(text(v2)).not.toContain('New layout (context first, then questions)');
+    expect(text(v2)).not.toContain('Use the new layout (v2)');
+    expect(text(v2)).not.toContain('Back to old page');
+    expect(text(v2)).not.toContain('Live ATM ± 2 signals & matrix');
     expect(readFileSync(path.resolve(HERE, '../components/market-insight/v2/MarketInsightV2.module.css'), 'utf8'))
       .toMatch(/@media \(min-width: 1200px\) and \(max-width: 1440px\)[\s\S]*?\.strip\s*\{\s*flex-wrap:\s*nowrap;\s*\}[\s\S]*?\.controlLearn, \.controlTour\s*\{\s*display:\s*none;/);
-    const v1 = text(renderToStaticMarkup(<MarketInsightSwitch searchParams={{ mi: 'v1' }} />));
-    expect(v1).toContain('Live ATM ± 2 signals & matrix');                      // the twelve-tab page
-    expect(v1).toContain('Use the new layout (v2)');
-    expect(renderToStaticMarkup(<MarketInsightSwitch searchParams={{}} />)).toBe('');   // decided after mount
+    expect(renderToStaticMarkup(<MarketInsightSwitch searchParams={{}} />)).toContain('data-layout="market-insight-v2"');
   });
 
   it('parses the desk deep link and adds a strike outside ATM ±2 to the Q3 picker', () => {
@@ -152,10 +126,10 @@ describe('charts only on demand: no chart instance or chart request until a draw
     expect(spies.smartOi).not.toHaveBeenCalled();
   });
 
-  it('draws the OI concentration visually and leaves the raw table collapsed by default', () => {
+  it('draws OI concentration and opens the full strike table by default', () => {
     const q1 = view({ q: 'q1' });
     expect(q1).toContain('Open interest butterfly chart: calls left, puts right, strike in the middle');
-    expect(q1).toContain('<details');
+    expect(q1).toMatch(/<details[^>]* open/);
     expect(text(q1)).toContain('Table · open interest by strike');
     expect(renderToStaticMarkup(<OiButterfly ctx={{...V2_DATA, symbol: 'NIFTY', data: V2_DATA, baselineText: 'vs previous session'}} />))
       .toContain('data-atm="true"');
@@ -163,6 +137,8 @@ describe('charts only on demand: no chart instance or chart request until a draw
     expect(q5).not.toMatch(/<svg[^>]*role="img"|aria-label="[^"]*candles"/i);
     expect(text(q5)).toContain('Open in Live chart');
     expect(view({ q: 'q1', drawer: 'oi' })).toMatch(/aria-label="NIFTY intraday OI timeline"/);
+    const css = readFileSync(path.resolve(HERE, '../components/market-insight/v2/MarketInsightV2.module.css'), 'utf8');
+    expect(css).toMatch(/\.butterflyRow\s*\{\s*flex:\s*1 1 0;\s*min-height:\s*24px;/);
   });
 
   it('uses a full-height two-column screen with compact question tabs', () => {

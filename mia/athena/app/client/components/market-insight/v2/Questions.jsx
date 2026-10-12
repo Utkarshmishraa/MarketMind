@@ -8,7 +8,7 @@ import {
   QUESTIONS, answerQ1, answerQ2, answerQ3, answerQ4, answerQ5, buildupCounts, cardState, chainLeg, countsWords,
   ageText, liquidity, liquidityChecks, lotsText, pickerContracts, wallInTheWay,
 } from './model';
-import { TABS } from '../MarketInsight';
+import { SOURCE_PANELS } from '../source-panels';
 import TickerBar from '../TickerBar';
 import { SmartMoneyBlock } from '../SmartMoneyTab';
 import { SignalBlock } from '../SignalRadarTab';
@@ -22,7 +22,7 @@ import { AGREEMENT_NOTE, RULE_MATCH, SCORE_NOTE } from '../lib/labels';
 // from the old tabs (labelled "from <old tab>"), then on-demand chart drawers. Every field of the T-387 checklist sits
 // in one of these places (tests/market-insight-fields.test.jsx, LOCATIONS).
 
-export const OLD_TAB = Object.fromEntries(TABS);   // id -> the original tab label (the "from" provenance)
+export const OLD_TAB = Object.fromEntries(SOURCE_PANELS);   // id -> source panel label for field provenance
 const qTitle = id => QUESTIONS.find(q => q.id === id)?.title;
 
 function Answer({ id, ctx, lead }) {
@@ -77,7 +77,7 @@ export function Q1View({ ctx }) {
   return (
     <>
       <Answer id="q1" ctx={ctx} lead={answerQ1(walls, oi)} />
-      <details className={s.tableFold}>
+      <details className={s.tableFold} open>
         <summary>Table · open interest by strike (ATM ±{range})</summary>
         <Card title="Open interest by strike · recorded ATM ±20 window · L units and lots" from={`${OLD_TAB['oi-analytics']}, ${OLD_TAB.chain}`}
         actions={<Seg label="Strike window" value={range} onChange={setRange} options={[[4, 'ATM ±4'], [10, '±10'], [20, '±20']]} />}>

@@ -203,10 +203,11 @@
   .butterfly { display: flex; flex-direction: column; justify-content: center; gap: 4px; flex: 1 1 auto; min-height: 0; }
   .butterflyHead, .butterflyRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(64px, max-content) minmax(0, 1fr); align-items: center; gap: 6px; }
   .butterflyHead { color: var(--dim); font-size: 12px; letter-spacing: .05em; text-align: center; }
-  .butterflyRow { min-height: 24px; }
+  /* Spread every strike through the available panel height; fixed-height rows left most of this column blank. */
+  .butterflyRow { flex: 1 1 0; min-height: 24px; }
   .butterflyCe, .butterflyPe { cursor: help; }
   .butterflyRow[data-atm] > b { color: var(--focus); outline: 1px solid var(--line2); }
-  .butterflyCe, .butterflyPe { display: flex; height: 14px; background: var(--s2); border-radius: 3px; overflow: hidden; }
+  .butterflyCe, .butterflyPe { display: flex; height: 18px; background: var(--s2); border-radius: 3px; overflow: hidden; }
   .butterflyCe { justify-content: flex-end; }
   .butterflyCe i { background: var(--down); border-radius: 3px 0 0 3px; }
   .butterflyPe i { background: var(--up); border-radius: 0 3px 3px 0; }

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import MarketInsight from '../components/market-insight/MarketInsight.jsx';
 import InsightHeader from '../components/market-insight/InsightHeader.jsx';
 import TickerBar from '../components/market-insight/TickerBar.jsx';
 import AtmSignalsTable from '../components/market-insight/AtmSignalsTable.jsx';
@@ -31,7 +30,7 @@ const atm = F.q(F.ATM);
 const labCols = [{ live: F.q(F.LAB_STRIKES), timeline: F.q(F.LAB_TIMELINE) }, { live: F.q(F.LAB_STRIKES), timeline: F.q(F.LAB_TIMELINE) }];
 
 const SCREENS = {
-  shell: () => R(<MarketInsight />),
+  shell: () => ALL_Q.map(q => renderV2({ q })).join(' '),
   header: () => R(<InsightHeader pair="NIFTY_BANKNIFTY" onPair={noop} session={F.OPEN} provider={F.PROVIDER} dataSource="KITE_LIVE" onRefresh={noop} />),
   ticker: () => R(<TickerBar indices={F.INDICES.indices} vix={F.INDICES.vix} breadth={F.INDICES.breadth} activeSymbols={['NIFTY']} />),
   atm: () => R(<AtmSignalsTable data={F.ATM} loading={false} {...base} />),
