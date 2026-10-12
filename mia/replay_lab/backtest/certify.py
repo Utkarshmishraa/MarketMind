@@ -135,7 +135,10 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
         else:
             dev_ok[key] = (entry, rows, first)
     passing = benjamini_hochberg(p_values, q)
-    cumulative_trials = int(prior_trials) + len(results)
+    # Modelled cells are display-only screens, not certification attempts. They
+    # must not consume trial numbers or inflate the multiple-testing ledger.
+    trial_results = [row for row in results if not screen_only(row["layer"])]
+    cumulative_trials = int(prior_trials) + len(trial_results)
     records = []
     for key, (entry, rows, first) in dev_ok.items():
         if key not in passing:
@@ -164,7 +167,7 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
                    "family": row["family"], "side": row["side"], "market_regime": row["market_regime"],
                    "layer": row["layer"], "status": row["status"], "trial_number": int(prior_trials) + index + 1,
                    "development": row.get("development")}
-                  for index, row in enumerate(results)]
+                  for index, row in enumerate(trial_results)]
     return {"records": records, "cells": results, "trials": cumulative_trials, "fdr_trials": len(p_values),
             "trial_ledger": trial_rows,
             "split_rule": split_result["rule"],

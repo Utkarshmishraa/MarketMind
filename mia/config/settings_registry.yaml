@@ -1159,7 +1159,7 @@ settings:
     S1_TSMOM:
       name: Time-series momentum / trend filter
       kind: filter
-      status: PROVEN
+      status: PUBLISHED_PRIOR
       evidence:
       - Moskowitz, Ooi & Pedersen (2012), Time Series Momentum, Journal of Financial Economics 104(2)
       - Hurst, Ooi & Pedersen (2017), A Century of Evidence on Trend-Following Investing, Journal of Portfolio Management
@@ -1182,7 +1182,7 @@ settings:
     S2_XS_MOMENTUM:
       name: Cross-sectional / 52-week-high momentum
       kind: selection_filter
-      status: PROVEN
+      status: PUBLISHED_PRIOR
       evidence:
       - Jegadeesh & Titman (1993), Returns to Buying Winners and Selling Losers, Journal of Finance 48(1)
       - George & Hwang (2004), The 52-Week High and Momentum Investing, Journal of Finance 59(5)
@@ -1203,7 +1203,7 @@ settings:
     S3_CHANNEL_BREAKOUT:
       name: Channel (Donchian) breakout
       kind: strategy
-      status: PROVEN
+      status: PUBLISHED_PRIOR
       evidence:
       - Brock, Lakonishok & LeBaron (1992), Simple Technical Trading Rules and the Stochastic Properties of Stock Returns, Journal of Finance 47(5) (trading-range break)
       - Faith (2007), Way of the Turtle (practitioner)
@@ -1230,7 +1230,7 @@ settings:
     S4_SHORT_TERM_REVERSAL:
       name: Short-term mean reversion inside a long-term trend
       kind: strategy
-      status: PROVEN
+      status: PUBLISHED_PRIOR
       evidence:
       - Jegadeesh (1990), Evidence of Predictable Behavior of Security Returns, Journal of Finance 45(3)
       - Lehmann (1990), Fads, Martingales, and Market Efficiency, Quarterly Journal of Economics 105(1)
@@ -1252,7 +1252,7 @@ settings:
     S5_ORB:
       name: Opening-range breakout on stocks in play
       kind: strategy
-      status: PROVEN
+      status: PUBLISHED_PRIOR
       evidence:
       - Crabel (1990), Day Trading with Short Term Price Patterns and Opening Range Breakout (practitioner)
       - Holmberg, Lonnbark & Lundstrom (2013), Assessing the profitability of intraday opening range breakout strategies, Finance Research Letters 10(1)
@@ -1277,7 +1277,7 @@ settings:
     R1_VOL_REGIME:
       name: Volatility regime filter (tool, not a strategy)
       kind: tool
-      status: PROVEN
+      status: PUBLISHED_PRIOR
       evidence:
       - Moreira & Muir (2017), Volatility-Managed Portfolios, Journal of Finance 72(4)
       - Daniel & Moskowitz (2016), Momentum Crashes, Journal of Financial Economics 122(2)
@@ -3263,9 +3263,9 @@ settings:
     file: mia/config/validation.yaml
     path: minimum_sample
   default:
-    sessions: 20
-    development_trades: 30
-    holdout_trades: 10
+    sessions: 40
+    development_trades: 200
+    holdout_trades: 200
   label: Minimum evidence sample
   meaning: 'Sessions and trades needed before an expectancy is trusted. Research setting: no need to change it for trading.'
   unit: block
@@ -3344,6 +3344,7 @@ settings:
     path: backtest_gate
   default:
     certification_ledger: backtest/certifications.jsonl
+    trial_ledger: backtest/trials.jsonl
     fdr_q: 0.1
     track_record_months: 6
     report_file: backtest/gate_report.json
@@ -4012,7 +4013,7 @@ settings:
     INTRADAY_BREAKOUT:
       class: S5_ORB
       mapping: variant
-      status: PROVEN
+      status: PUBLISHED_PRIOR
       direction_filter: S1_TSMOM
       ineligible_alignment:
       - AGAINST
@@ -4020,7 +4021,7 @@ settings:
     INTRADAY_BREAKDOWN:
       class: S5_ORB
       mapping: variant
-      status: PROVEN
+      status: PUBLISHED_PRIOR
       direction_filter: S1_TSMOM
       ineligible_alignment:
       - AGAINST
@@ -4046,7 +4047,7 @@ settings:
     BREAKOUT:
       class: S3_CHANNEL_BREAKOUT
       mapping: variant
-      status: PROVEN
+      status: PUBLISHED_PRIOR
       selection_filter: S2_XS_MOMENTUM
       direction_filter: S1_TSMOM
       ineligible_alignment:
@@ -4055,7 +4056,7 @@ settings:
     PULLBACK:
       class: S4_SHORT_TERM_REVERSAL
       mapping: approximate
-      status: PROVEN
+      status: PUBLISHED_PRIOR
       selection_filter: S2_XS_MOMENTUM
       direction_filter: S1_TSMOM
       ineligible_alignment:
@@ -4334,7 +4335,9 @@ settings:
     - INDEX_PLAN
     allow_override: false
     index_plan: info_only
-    min_trades: 30
+    min_trades: 200
+    min_sessions: 40
+    min_t_stat: 3
     min_t1_rate: break_even
     min_expectancy_rupees: 0
     min_expectancy_ci_low_rupees: 0

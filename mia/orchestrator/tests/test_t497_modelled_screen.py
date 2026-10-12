@@ -39,7 +39,7 @@ def test_a_perfect_modelled_cell_still_holds_and_is_labelled():
     assert result["verdict"] == "HOLD", result["reasons"]
     assert codes(result) == {"MODELLED_SCREEN_ONLY"} and result["code"] == "MODELLED_SCREEN_ONLY"
     assert result["evidence"] == "MODELLED" and result["layer"] == COMMITTED_LAYER
-    assert result["n"] == 40                                    # the screen's statistics are still shown
+    assert result["n"] == 220                                   # the fixture's final n value is 220
 
 
 def test_modelled_reason_comes_after_the_specific_reasons():
@@ -68,6 +68,7 @@ def test_modelled_cells_are_never_certified_and_the_holdout_is_not_spent():
     cell = [c for c in result["cells"] if c["family"] == "INTRADAY_BREAKDOWN"][0]
     assert result["records"] == [] and cell["status"] == "MODELLED_SCREEN_ONLY"
     assert "holdout" not in cell and "development" not in cell and looked == [] and result["trials"] == 0
+    assert result["trial_ledger"] == []                         # display-only screens consume no trial budget
 
 
 # ── decay monitor ───────────────────────────────────────────────────────────────────────────────────────────
