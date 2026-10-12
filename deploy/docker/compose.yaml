@@ -77,7 +77,7 @@ services:
         ORCHESTRATOR_INTERNAL_URL: http://orchestrator:8001
         TRACKER_INTERNAL_URL: http://tracker:8002
     ports:
-      - "127.0.0.1:${MARKETMIND_DOCKER_PORT:-3000}:3000"
+      - "127.0.0.1:3000:3000"
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m,uid=1000,gid=1000,mode=1770
@@ -87,7 +87,6 @@ services:
     security_opt: [no-new-privileges:true]
     restart: unless-stopped
     networks: [backend, host-ingress]
-    secrets: [web_access]
     environment:
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
@@ -99,12 +98,7 @@ services:
       TRACKER_URL: http://tracker:8002
       INSIGHT_DATA_INTERNAL_URL: http://insight-data:8004
       MARKETMIND_ROLE: ${MARKETMIND_ROLE:-}
-      MIA_KITE_REDIRECT_URL: ${MIA_KITE_REDIRECT_URL:-}
-      MIA_WEB_ACCESS: ${MARKETMIND_WEB_ACCESS:-off}
-      MIA_WEB_ALLOWED_HOSTS: ${MARKETMIND_WEB_ALLOWED_HOSTS:-}
-      MIA_WEB_SESSION_SECRET: ${MARKETMIND_WEB_SESSION_SECRET:-}
-      MIA_WEB_ACCESS_FILE: /run/secrets/web_access
-      MIA_WEB_PHONE_WRITES: ""
+      MIA_KITE_REDIRECT_URL: http://localhost:3000/kite-callback
     depends_on:
       athena: {condition: service_healthy}
       orchestrator: {condition: service_healthy}
@@ -116,34 +110,6 @@ services:
       timeout: 5s
       retries: 5
       start_period: 45s
-    logging: *bounded-logging
-
-  lan-gateway:
-    profiles: [lan]
-    image: marketmind-local/client:dev
-    command: [node, scripts/lan-gateway.mjs]
-    ports:
-      - "${MARKETMIND_DOCKER_BIND:?Run Run-Docker.ps1 with a LAN bind address}:${MARKETMIND_DOCKER_PORT:-3000}:3001"
-    networks: [backend, host-ingress]
-    environment:
-      MIA_CLIENT_HOST: client
-      MIA_CLIENT_PORT: "3000"
-      MIA_LAN_GATEWAY_PORT: "3001"
-      MIA_WEB_PHONE_WRITES: ""
-    depends_on:
-      client: {condition: service_healthy}
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=16m,uid=1000,gid=1000,mode=1770
-    healthcheck:
-      test: [CMD, node, -e, "fetch('http://127.0.0.1:3001/_mia/health').then(r=>process.exit(r.status===204?0:1)).catch(()=>process.exit(1))"]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 5s
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    restart: unless-stopped
     logging: *bounded-logging
 
   athena:
@@ -238,10 +204,6 @@ volumes:
   orchestrator-state: {}
   tracker-state: {}
   insight-data-state: {}
-
-secrets:
-  web_access:
-    file: ${MARKETMIND_WEB_ACCESS_FILE:-./.docker-secrets/web-access.json}
 
 networks:
   backend:
