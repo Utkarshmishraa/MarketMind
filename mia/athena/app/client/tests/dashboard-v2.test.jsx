@@ -17,7 +17,7 @@ import DashSwitch from '../components/dashboard-v2/DashSwitch.jsx';
 import { DrawerBody, liveChartHref } from '../components/dashboard-v2/ResearchDrawer.jsx';
 import LiveValue, {nextTick} from '../components/dashboard-v2/LiveValue.jsx';
 import {dashboardPollIntervals, startPolling} from '../components/dashboard/useDashboardData.js';
-import {HeatBand, MarketLine} from '../components/dashboard-v2/parts.jsx';
+import {HeatBand, MarketLine, TopBar} from '../components/dashboard-v2/parts.jsx';
 
 // T-395 Dashboard v2. Config fixtures are MIA's REAL config files (schedule, calendar, risk.yaml, ideas.yaml), so a
 // schedule change moves these phases with it. Market payloads below are SIMULATED.
@@ -65,6 +65,11 @@ describe('schedule and config are read, not hard-coded', () => {
 });
 
 describe('Dashboard live feel', () => {
+  it('labels remote viewers with the access scope they actually use', () => {
+    const markup = renderToStaticMarkup(<TopBar phaseText="CLOSED" phaseTone="info" kiteAge={{ stale: false, closed: true, text: 'closed' }}
+      learn={false} onLearn={noop} onTour={noop} onGlossary={noop} readiness={null} phoneReadOnly />);
+    expect(markup).toContain('Read-only (remote)');
+  });
   it('flashes only numeric changes and rate-limits each cell to one cue per second', () => {
     expect(nextTick(100, 101, 1000, null)).toEqual({direction: 'up', at: 1000});
     expect(nextTick(101, 99, 1500, 1000)).toBeNull();

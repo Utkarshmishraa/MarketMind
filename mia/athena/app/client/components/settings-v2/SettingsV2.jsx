@@ -1,12 +1,13 @@
 'use client';
 // T-397 Settings v2 (behind ?settings=v2). Four sections in a side list, one mounted at a time; read on open and on the
 // header refresh, no polling. Kite status first; Settings opens on Kite when it needs attention, otherwise on Rules.
-// The phone (any request over the home Wi-Fi, or until this browser is known to be the PC itself) gets a read-only
-// view with NO credential UI at all: no field, no key hint, no user ID, no cash. The server refuses those requests too.
+// The legacy Wi-Fi gateway gets a read-only view with NO credential UI at all: no field, no key hint, no user ID, no
+// cash. Loopback and the authenticated Tailscale Serve hostname get the full settings UI; sensitive routes remain
+// refused when the legacy gateway mark is present.
 // Decides nothing; never places, modifies or cancels an order; changes no setting.
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {completeKiteWithSavedSecret, getBrokerAccounts} from '@/lib/api-client';
-import {athenaBaseUrl, isLoopbackHostname, orchestratorBaseUrl} from '@/lib/backend-transport';
+import {athenaBaseUrl, isTrustedAppHostname, orchestratorBaseUrl} from '@/lib/backend-transport';
 import {buildRows as buildSourceRows, fetchDataSources} from '@/lib/data-sources';
 import {useMiaRefresh} from '@/lib/mia-refresh';
 import {loadSettingsOverview} from '@/lib/settings-overview';
@@ -42,7 +43,7 @@ export const SECTIONS = [
 const settle = async (fn) => { try { return {data: await fn(), error: ''}; } catch (e) { return {data: null, error: e?.message || 'unavailable'}; } };
 
 export default function SettingsV2({config}) {
-  // null until known; null and 'phone' both render the read-only view (no credential UI).
+  // null until the browser host is known; the initial view stays restricted until classification completes.
   const [viewer, setViewer] = useState(null);
   const [learn, setLearn] = useState(false);
   const [section, setSection] = useState(null);
@@ -55,9 +56,9 @@ export default function SettingsV2({config}) {
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    // The request token never stays in the address bar, on this page either (PC or phone).
+    // The request token never stays in the address bar, on this page either (local or tailnet).
     const {token} = consumeRequestToken(window);
-    const pc = !config?.lan && isLoopbackHostname(window.location.hostname);
+    const pc = !config?.lan && isTrustedAppHostname(window.location.hostname);
     setViewer(pc ? 'pc' : 'phone');
     setLearn(readLearn());
     if (pc) {
@@ -127,7 +128,7 @@ export function SettingsV2View({config, viewer, now = Date.now(), learn = false,
         <b>{machine === 'live' ? 'Live machine' : machine === 'dev' ? 'Development PC: never log in here' : 'Machine role not set'}</b>
         <span className={styles.pill}>from the environment ({config?.machine?.source || 'unreadable'}), not a browser setting</span>
         <span className={styles.pill}>Kite: <Tag tone={state.tone}>{state.tag}</Tag></span>
-        {phone ? <span className={`${styles.pill} ${styles.ro}`}>Read-only (home Wi-Fi)</span> : null}
+        {phone ? <span className={`${styles.pill} ${styles.ro}`}>Read-only (remote)</span> : null}
         <span className={styles.grow} />
         <button type="button" className={styles.chip} aria-pressed={learn} onClick={onLearn}>Learn {learn ? 'ON' : 'OFF'}</button>
         <button type="button" className={styles.chip} aria-expanded={tour} onClick={() => setTour(v => !v)}>Tour</button>

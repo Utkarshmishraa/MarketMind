@@ -6,6 +6,9 @@ import http from 'node:http';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
 import { middleware } from '../middleware.js';
+import LoginPage from '../app/login/page.jsx';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createElement } from 'react';
 import {
   GATEWAY_HEADER, LAN_REFUSAL, SESSION_COOKIE, hostRefusal, isLanDeniedPath, isProxiedPath, lanDenialReason, lanRouteRefusal,
   safeNextPath, signSession, verifySession, webAccessConfig,
@@ -58,11 +61,26 @@ describe('middleware: this PC (loopback) keeps today\'s behaviour', () => {
     const res = await middleware(req('/api/broker/kite/disconnect', { method: 'POST', origin: 'http://evil.example' }));
     expect(res.status).toBe(403);
   });
+  it('sends direct users away from the legacy passcode page when that gate is disabled', async () => {
+    setAccess(false);
+    const res = await middleware(req('/login', {
+      host: 'laptop-33v4igm1.tailfa041a.ts.net', headers: { 'x-forwarded-proto': 'https' },
+    }));
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).toBe('https://laptop-33v4igm1.tailfa041a.ts.net/dashboard');
+  });
   it('does not accept the LAN origin while access is off', () => {
     setAccess(false);
     expect(allowedOrigins().has(`http://${LAN}:3000`)).toBe(false);
     setAccess(true);
     expect(allowedOrigins().has(`http://${LAN}:3000`)).toBe(true);
+  });
+});
+
+describe('remote login fallback', () => {
+  it('offers a route back to the app when rendered outside middleware', () => {
+    const html = renderToStaticMarkup(createElement(LoginPage));
+    expect(html).toContain('<a href="/dashboard">Return to MarketMind</a>');
   });
 });
 

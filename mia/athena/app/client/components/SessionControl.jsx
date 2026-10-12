@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { addSessionNote, addSessionScreenshot, backendFetch, confirmSessionStep, getBatchHealth, getSessionNotes, getSessionToday } from '@/lib/api-client';
-import { orchestratorBaseUrl } from '@/lib/backend-transport';
+import { isTrustedAppHostname, orchestratorBaseUrl } from '@/lib/backend-transport';
 import PageHeader from './ui/PageHeader';
 import styles from './SessionControl.module.css';
 import WarningTooltip from './ui/WarningTooltip';
@@ -106,7 +106,7 @@ export default function SessionControl() {
   }, []);
 
   useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
-  useEffect(() => setRemoteViewer(!['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)), []);
+  useEffect(() => setRemoteViewer(!isTrustedAppHostname(window.location.hostname)), []);
   useMiaRefresh(load);
   const controls = buildControls({ ...sources, today, remoteViewer, alertCap });
 

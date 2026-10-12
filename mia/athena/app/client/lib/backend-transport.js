@@ -33,6 +33,12 @@ export function trackerBaseUrl() {
 
 export const isLoopbackHostname = (name) => ['localhost', '127.0.0.1', '[::1]', '::1'].includes(String(name || '').toLowerCase());
 
+// Tailscale Serve is the trusted remote entry point for the Docker app. Its private HTTPS hostname is
+// authenticated by the tailnet, so it gets the same app controls as loopback. Other remote hosts retain
+// the limited companion view; the legacy LAN gateway is additionally identified by its server-side mark.
+export const isTailnetHostname = (name) => /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ts\.net$/i.test(String(name || '').trim());
+export const isTrustedAppHostname = (name) => isLoopbackHostname(name) || isTailnetHostname(name);
+
 // Streams (SSE, WebSocket) stay direct to Athena on this PC: the Next proxy times out long-lived connections.
 // T-231: over home Wi-Fi only :3000 is reachable, so streams use the same-origin proxy (an EventSource
 // reconnects by itself when the proxy closes it; live WebSockets are not offered on the LAN).

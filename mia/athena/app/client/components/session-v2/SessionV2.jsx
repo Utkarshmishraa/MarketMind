@@ -7,7 +7,7 @@
 import Link from 'next/link';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {addSessionNote, addSessionScreenshot, confirmSessionStep, getBatchHealth, getSessionNotes, getSessionToday, loadFnoBanList} from '@/lib/api-client';
-import {athenaBaseUrl, isLoopbackHostname, orchestratorBaseUrl} from '@/lib/backend-transport';
+import {athenaBaseUrl, isTrustedAppHostname, orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {istClock} from '@/lib/ist-format';
 import {loadSettingsOverview} from '@/lib/settings-overview';
@@ -87,7 +87,7 @@ export default function SessionV2({config}) {
   const now = useNow(1000);
   const routine = routineAt(config, now);
   const [viewer, setViewer] = useState(null);   // null until known: treated as the phone (read-only)
-  useEffect(() => setViewer(isLoopbackHostname(window.location.hostname) ? 'pc' : 'phone'), []);
+  useEffect(() => setViewer(isTrustedAppHostname(window.location.hostname) ? 'pc' : 'phone'), []);
   const phone = viewer !== 'pc';
   const [learn, setLearn] = useState(false);
   useEffect(() => setLearn(readLearn()), []);
@@ -255,7 +255,7 @@ export function SessionView({routine, machine, checks, ready, readMark: readAt, 
       </span>
       <span className={styles.pill} data-tone={live ? 'decide' : 'info'}>{routine.text}</span>
       <a href="#readiness" className={styles.pill} data-tone={ready.state === 'PASS' ? 'ok' : ready.state === 'FAIL' ? 'critical' : 'info'}>{ready.text}</a>
-      <span className={`${styles.pill} ${phone ? styles.phoneReadOnlyVisible : styles.phoneReadOnly}`} data-tone="info" aria-hidden={!phone || undefined}>Read-only (phone) · check states only</span>
+      <span className={`${styles.pill} ${phone ? styles.phoneReadOnlyVisible : styles.phoneReadOnly}`} data-tone="info" aria-hidden={!phone || undefined}>Read-only (remote) · check states only</span>
       <span className={styles.grow} />
       <button type="button" className={styles.btn} aria-pressed={learn} onClick={onLearn}>Learn {learn ? 'ON' : 'OFF'}</button>
       <button type="button" className={styles.btn} onClick={() => setTour(0)}>Tour</button>

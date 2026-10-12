@@ -420,7 +420,7 @@ describe('the page', () => {
     expect(html).not.toMatch(/<select|<textarea|<form|type="file"/);
     expect(html).not.toMatch(/>I read the checks<|>NSE unreachable\? Paste<|>Save note<|>Open Settings<|>Retry<|>Re-check</);
     expect(html).not.toMatch(/₹/);
-    expect(text(html)).toMatch(/Read-only \(phone\)/);
+    expect(text(html)).toMatch(/Read-only \(remote\)/);
     expect(html).not.toMatch(/data-writable/);
   });
   it('notes keep the API categories: "rule / mistake" is saved as other with a prefix, symbol optional', () => {

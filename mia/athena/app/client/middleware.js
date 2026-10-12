@@ -8,6 +8,16 @@ function refuse(status, detail) {
   return NextResponse.json({ detail }, { status, headers: { 'Cache-Control': 'no-store' } });
 }
 
+function safeRequestOrigin(request) {
+  const host = String(request.headers.get('x-forwarded-host') || request.headers.get('host') || '').trim().toLowerCase();
+  const loopback = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/.test(host);
+  const tailnet = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ts\.net(?::\d{1,5})?$/.test(host);
+  if (!loopback && !tailnet) return request.nextUrl.origin;
+  const forwardedProto = String(request.headers.get('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
+  const protocol = tailnet || forwardedProto === 'https' ? 'https' : 'http';
+  return `${protocol}://${host}`;
+}
+
 // T-214: cross-site guard for this app's own /api/* route handlers (see lib/cross-site.js).
 // T-231: requests from the home Wi-Fi arrive only through the LAN gateway (lib/web-access.mjs) and need a login;
 // direct requests on 127.0.0.1:3000 (this PC) keep the behaviour they had before.
@@ -25,6 +35,13 @@ export async function middleware(request) {
     const hostProblem = hostRefusal(request.headers.get('host'), { remote: false, config });   // opt-in (MIA_HOST_GUARD)
     if (hostProblem) return refuse(403, `Refused: ${hostProblem}`);
     if (pathname.startsWith('/api/') && crossSite) return refuse(403, `Refused: ${crossSite}`);
+    // Docker is reached through Tailscale Serve, which supplies the access control. When the legacy
+    // passcode gateway is disabled, never strand a tailnet user on its unusable login form.
+    if (pathname === '/login' && !config.enabled && ['GET', 'HEAD'].includes(request.method)) {
+      // Next requires an absolute Location. Use only the public tailnet hostname or loopback so an
+      // untrusted Host header cannot turn this navigation into an open redirect.
+      return NextResponse.redirect(new URL('/dashboard', safeRequestOrigin(request)), 307);
+    }
     return NextResponse.next();
   }
 

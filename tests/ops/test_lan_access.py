@@ -107,14 +107,13 @@ def test_tailscale_proxies_untouched():
     assert "Test-TailnetListen" in ps
 
 
-def test_menu_and_launchers():
+def test_legacy_menu_and_launchers_are_retired():
     tools = text("scripts/MarketMind-Tools.ps1")
+    for name in ("Enable-LAN-Access.cmd", "Disable-LAN-Access.cmd", "Diagnose-LAN-Access.cmd"):
+        assert not (ROOT / name).exists()
+        assert name not in tools
     for key in ("'lan-on'", "'lan-off'", "'lan-diagnose'", "'lan-devices'"):
-        assert key in tools
-    for name, needle in (("Enable-LAN-Access.cmd", b"Set-PhoneAccess.ps1"), ("Disable-LAN-Access.cmd", b"-Disable"),
-                         ("Diagnose-LAN-Access.cmd", b"Diagnose-LanAccess.ps1")):
-        raw = (ROOT / name).read_bytes()
-        assert needle in raw and b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b"")
+        assert key not in tools
 
 
 def test_gateway_logs_through_journal_only():
@@ -126,8 +125,8 @@ def test_gateway_logs_through_journal_only():
 
 def test_docs():
     ops = text("docs/OPERATIONS.md")
-    assert "## 11. LAN access" in ops and "READ-ONLY" in ops
-    assert "Diagnose LAN Access" in ops
+    assert "## 11. Remote access" in ops and "Tailscale Serve" in ops
+    assert "Enable-LAN-Access.cmd" not in ops
     assert "firewall" in text("docs/designs/T-380-lan-access.md")
 
 

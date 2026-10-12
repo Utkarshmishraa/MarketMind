@@ -274,59 +274,12 @@ first and export again (`--force` replaces the file).
 **The file contains your account and trade data.** Move it only between your own machines; never share it,
 attach it to tickets or commit it. Tests: `bash scripts/test-session-export.sh` (no root needed).
 
-## 11. LAN access: phone and other PC at home, READ-ONLY (T-231, T-380)
+## 11. Remote access
 
-Open MIA from the phone or another computer **on the same home network only**, behind a passcode, **read-only**.
-Nothing is opened to the internet (no public IP; for away-from-home use the Tailscale scripts, T-304). Every MIA
-service keeps listening on 127.0.0.1; this PC's `localhost:3000` is unchanged and never asks for a login.
-
-**READ-ONLY:** viewing only; approve/skip/settings writes are refused (HTTP 403) until HTTPS exists. Remote pages
-carry the response header `X-MIA-Access: read-only`.
-
-**Switch ON** (MarketMind Tools > `lan-on`, or `Enable-LAN-Access.cmd`):
-
-1. Windows must call the home Wi-Fi a **Private** network (Settings > Network & internet > Wi-Fi > your network >
-   Private network). The script refuses on a Public network.
-2. Type a passcode twice (at least 8 characters, hidden; Enter keeps the current one).
-3. The script switches the gateway on, adds the port proxy and the firewall rule, then **tests every layer from
-   this PC** and prints PASS/FAIL:
-   (a) `mia-lan-gateway` active in WSL, (b) gateway answers on 127.0.0.1:3001 inside WSL, (c) Windows reaches the
-   gateway, (d) port proxy + IP Helper, (e) firewall rule enabled on the Private profile and the adapter is
-   Private, (f) `http://<LAN IP>:3000/login` loads and `/api/...` without login answers 303/401/403.
-4. Open the printed address (e.g. `http://192.168.1.14:3000`) on the phone / other PC and enter the passcode.
-
-If (c) fails (WSL localhost forwarding off or broken after a WSL restart), the script **falls back** to the WSL VM
-address (`wsl hostname -I`, a private 172.x address only this PC can reach): the gateway also listens there and
-the port proxy points to it. That address changes when WSL restarts: run Enable LAN Access again. With
-`networkingMode=mirrored` the loopback path works and is used (the port proxy stays: skipping it would need the
-gateway to listen on the LAN address, which the 127.0.0.1-only rule forbids).
-
-**Switch OFF** (`lan-off`, `Disable-LAN-Access.cmd`): removes the port proxy and the firewall rule, stops the
-gateway and **verifies** nothing answers on `<LAN IP>:3000` ([PASS] LAN access is OFF).
-
-**Devices** (`lan-devices`, or `Set-PhoneAccess.ps1 -ListDevices | -AllowDevice <ip> | -RevokeDevice <ip>`):
-with no device listed the firewall allows the whole local subnet. List the phone's and the other PC's IP
-addresses to allow only them (stored in `%ProgramData%\MarketMind\lan-devices.json`, shared by all Windows users).
-The gateway cannot see the client's address behind the Windows port proxy, so device control is the **firewall
-rule's RemoteAddress**; the passcode stays required. Reserve the devices' addresses in the router (DHCP) or
-update the list when they change.
-
-**Diagnose** (`lan-diagnose`, `Diagnose-LAN-Access.cmd`, Diagnose LAN Access): read-only. All layer checks plus
-DHCP change (this PC's address vs the stored one), `netsh interface portproxy show v4tov4`, firewall rule vs the
-adapter's profile, third-party firewall / VPN adapters, `Test-NetConnection`, WSL curl, and the gateway's
-last-hour traffic peak. Prints "Blocked at layer X: do Y" and saves
-`%LOCALAPPDATA%\MarketMind\lan-diagnose-<stamp>.txt` (no secrets). If every layer passes on the PC but the phone
-still cannot connect: same Wi-Fi (not guest, not mobile data), router "AP/client isolation" off, VPN on the phone
-off.
-
-**Traffic monitor:** the gateway writes one JSON line per minute (requests per class: page/api/static/events/
-login) to its journal (`journalctl -u mia-lan-gateway`), a WARNING line when a minute exceeds
-`MIA_WEB_RATE_ALERT_PER_MIN` (default 300) and refuses a 6th concurrently logged-in device
-(`MIA_WEB_MAX_SESSIONS`, default 5; HTTP 429). Both in `/etc/mia/lan-gateway.env` (no secrets).
-
-**Rules:** the port proxy and the firewall never use 0.0.0.0 / any or a public address and never the Public
-profile; Tailscale proxies (100.64.0.0/10) are never touched. Wi-Fi traffic is plain HTTP (read-only for that
-reason). A new passcode ends every login; 5 wrong passcodes in 15 minutes pause the login for the network.
+The supported remote path for this Windows Docker deployment is Tailscale Serve; access is controlled by the
+Tailscale account and tailnet policy. Use the steps in [DOCKER-LOCAL.md](DOCKER-LOCAL.md). Do not run the retired
+LAN/phone passcode launchers or the old WSL remote-access launchers for this deployment. The legacy `/login`
+route redirects to the app when the Docker passcode gate is disabled.
 
 ## Keeping all logs: logging, retention and the nightly session bundle (T-251, R-077)
 
@@ -920,25 +873,17 @@ MarketMind runs the same function (`Invoke-MmEnsureRegistrations` in `scripts/Ma
 | **MarketMind** | Launch + all registrations + the Morning Check verdict |
 | **MarketMind Update** | As before (outside market hours) |
 | **MarketMind Repair** | As before |
-| **MarketMind Tools** | Numbered menu: Morning Check, Study session (export/import), Phone access on/off, Remote access (Tailscale) on/off, F&O ban list, Signal engine mode, Status, Build data, Fault drills. Also `MarketMind-Tools.cmd morning` etc. |
+| **MarketMind Tools** | Numbered menu: Morning Check, Study session (export/import), F&O ban list, Signal engine mode, Status, Build data, Fault drills. Also `MarketMind-Tools.cmd morning` etc. |
 
-The older per-task icons are removed from the Desktop (only shortcuts pointing into this folder); LAN access has one pair of
-canonical `.cmd` launchers, `Enable-LAN-Access.cmd` and `Disable-LAN-Access.cmd`.
+The older per-task icons are removed from the Desktop (only shortcuts pointing into this folder). Network access is
+managed through Tailscale Serve for Docker as described in `docs/DOCKER-LOCAL.md`.
 
 
-## Remote access over Tailscale (T-304, 6 Oct 2026; not a public IP)
+## Legacy WSL multi-user notes (T-382, 6 Oct 2026)
 
-Use MIA from the phone anywhere (mobile data, another Wi-Fi) over a private Tailscale (WireGuard) network. There is no public IP and no router port forwarding: only devices signed in to YOUR Tailscale account can reach the PC.
-
-1. Install Tailscale on the PC (tailscale.com/download) and on the phone (App Store / Google Play); sign in with the SAME account on both.
-2. Run **MarketMind Tools > Remote access ON** (or `Enable-Remote-Access.cmd`; administrator once). It sets/keeps the same passcode as phone access.
-3. Open the printed address on the phone (`http://100.x.y.z:3000` or `http://<pc>.<tailnet>.ts.net:3000`) with Tailscale switched on.
-4. Plain HTTP is READ-ONLY on the phone (T-290). For read/write run `Enable-Remote-Access.cmd -Https` (uses `tailscale serve`; needs HTTPS certificates enabled in the Tailscale admin DNS page) and open `https://<pc>.<tailnet>.ts.net`.
-5. **Remote access OFF** (`Disable-Remote-Access.cmd`) removes only the Tailscale port proxy, its own firewall rule (`MarketMind-RemoteAccess`, TCP 3000 from 100.64.0.0/10 only), its own `tailscale serve` and its own hosts; home Wi-Fi phone access is untouched.
-
-Notes: without Tailscale installed and signed in the script prints these steps and changes nothing. Running Enable Phone Access resets the allowed hosts (and its proxy cleanup removes any `:3000 -> 127.0.0.1:3001` proxy): run Enable Remote Access again afterwards. Never use `tailscale funnel` (it publishes to the internet). Rationale: `docs/designs/T-304-remote-access.md`.
-
-## Two Windows users on one PC (T-382, 6 Oct 2026)
+The current shared-app setup is Windows Docker plus Tailscale Serve. Open the tailnet HTTPS URL from a device signed
+in to the permitted tailnet. The WSL and home-Wi-Fi details below describe the former deployment and are retained
+only for existing WSL installations.
 
 **The fact first (Microsoft docs, verified 6 Oct 2026).** "Linux distributions installed with WSL are a per-user
 installation and can't be shared with other Windows user accounts" (learn.microsoft.com/windows/wsl/setup/environment).
@@ -948,12 +893,12 @@ the databases and the 24x7 logon task exist **only inside that account's WSL**. 
 run `wsl.exe -d Ubuntu-22.04` fail there. Do not try to share or copy the distro between accounts: it is unsupported,
 and two copies would mean two databases and two Kite sessions.
 
-**Recommended setup: ONE account owns and runs the stack; the other uses it over the LAN.**
+**Former WSL setup: ONE account owned and ran the stack; the other used it over the LAN.**
 
 | | Owner account (`vasun`, installed WSL) | Second account (his own) |
 |---|---|---|
 | Starts/stops the stack, Update, Repair, Kite login | yes (logon task keeps it running 24x7) | no (no WSL instance; icons fail) |
-| Opens the app | `http://localhost:3000` | `http://<laptop-LAN-IP>:3000` after **MarketMind Tools > Phone access ON** (read-only until HTTPS, T-290), or switch user to the owner account |
+| Opens the app | `http://localhost:3000` | `http://<laptop-LAN-IP>:3000` after LAN access setup, or switch user to the owner account |
 | Session export / study / crash report icons | yes | export/study need WSL: no; crash report runs but its WSL section says "did not answer" |
 | Sees exports, crash reports, launch log, study reports | yes | yes: everything is in `C:\ProgramData\MarketMind\` (below) |
 | Evening study scheduled task | registered from this account (runs only while it is signed in) | not registered |
@@ -967,8 +912,8 @@ data to another account: in the current owner's account double-click `Move-Marke
 type MOVE (exports via `scripts/state_transfer.py` to `C:\ProgramData\MarketMind\Transfer\`, disables this copy's
 units, removes its scheduled tasks); then click the MarketMind icon in the new owner's account (imports, saves the
 previous data to `/var/lib/marketmind/state-backups/`, deletes the transfer file). /etc and every `.env`/token file are
-never moved: enter the Kite API key/secret once in Settings > Zerodha afterwards and switch LAN/remote access on
-again if it was on. Undo in the old account: `wsl -u root -- sh -c 'systemctl enable --now $(cat /var/lib/marketmind/handed-over.units)'`.
+never moved: enter the Kite API key/secret once in Settings > Zerodha afterwards. Undo in the old account:
+`wsl -u root -- sh -c 'systemctl enable --now $(cat /var/lib/marketmind/handed-over.units)'`.
 **Mirrored networking:** if WSL has no network under `networkingMode=mirrored` (seen with two accounts on one PC),
 the installer switches `.wslconfig` to NAT (backup `.wslconfig.mirrored.bak`); LAN access then uses the port-proxy path.
 

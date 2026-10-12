@@ -278,13 +278,25 @@ describe('T-397: the phone gets no credential UI', () => {
     const html = renderToStaticMarkup(<SettingsV2View config={{ ...CONFIG, lan: true }} viewer="phone" now={ist('10:00')}
       kite={{ data: STATUS_OK, error: '' }} budget={{ data: BUDGET, error: '' }} overview={{ data: OVERVIEW, error: '' }} />);
     expect(html).toContain('data-viewer="phone"');
-    expect(html).toContain('Read-only (home Wi-Fi)');
+    expect(html).toContain('Read-only (remote)');
     expect(html).toContain('CONNECTED');
     expect(html).toContain('No user ID, cash or key hint over the Wi-Fi.');
     expect(html).not.toMatch(credentialUi);
     expect(html).not.toMatch(/₹2,50,000|₹2,60,000|250000|260000/);
   });
-  it('until the viewer is known (first render) Settings v2 is the read-only view', () => {
+  it('Tailscale is classified as a trusted app host by the shared transport policy', () => {
+    expect(read('lib/backend-transport.js')).toContain('export const isTrustedAppHostname');
+    expect(read('components/settings-v2/SettingsV2.jsx')).toContain('isTrustedAppHostname(window.location.hostname)');
+    expect(read('components/session-v2/SessionV2.jsx')).toContain('isTrustedAppHostname(window.location.hostname)');
+    expect(read('components/personal-v2/PersonalTradesV2.jsx')).toContain('isTrustedAppHostname(window.location.hostname)');
+    expect(read('components/SessionControl.jsx')).toContain('isTrustedAppHostname(window.location.hostname)');
+  });
+  it('the current Settings page does not treat a remote browser as the legacy LAN gateway', () => {
+    const Legacy = ({ lanReadOnly }) => <div data-legacy={String(lanReadOnly)}>current settings</div>;
+    const html = renderToStaticMarkup(<SettingsSwitch config={CONFIG} Legacy={Legacy} initialMode="v1" initialRemote={false} />);
+    expect(html).toContain('data-legacy="false"');
+  });
+  it('until the viewer is known (first render) Settings v2 uses the restricted placeholder', () => {
     const html = renderToStaticMarkup(<SettingsV2 config={CONFIG} />);
     expect(html).toContain('data-viewer="phone"');
     expect(html).not.toMatch(credentialUi);
@@ -311,7 +323,8 @@ describe('T-397: the phone gets no credential UI', () => {
   it('the current page hides its credential, account and import sections over the LAN (source guard)', () => {
     const legacy = read('components/settings/LegacySettingsPage.jsx');
     expect(legacy.match(/\{!lanReadOnly && \(<section/g)).toHaveLength(3);
-    expect(legacy).toContain('Connection (this PC only)');
+    expect(legacy).toContain('Remote device restrictions');
+    expect(legacy).toContain('Read-only through the legacy home Wi-Fi gateway.');
   });
 });
 
