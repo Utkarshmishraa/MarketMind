@@ -25,15 +25,39 @@ for (const [route, name] of PAGE_TAB_NAMES) {
     expect(response?.status(), `${route} document response`).toBeLessThan(400);
     await expect(page).toHaveTitle(`${name} · MarketMind`);
     const primary = page.getByRole('navigation', {name: 'Primary'});
+    // The shell starts with every link in the bar, then measures its width in a
+    // layout effect and moves overflow into More. Wait for that responsive
+    // layout before sampling the tab; an immediate count can race the measure.
+    const moreButton = primary.getByRole('button', {name: /More pages/});
+    await expect(moreButton).toBeVisible();
     let tab = primary.getByRole('link', {name, exact: true});
     if (await tab.count() === 0) {
-      await primary.getByRole('button', {name: /More pages/}).click();
+      await moreButton.click();
       tab = primary.getByRole('link', {name, exact: true});
     }
     await expect(tab).toBeVisible();
     await expect(tab).toHaveText(name);
   });
 }
+
+test('active portfolio tab is not clipped at the More boundary', async ({page}) => {
+  await page.setViewportSize({width: 1536, height: 730});
+  await page.goto('/portfolio', {waitUntil: 'domcontentloaded'});
+  await expect(page).toHaveTitle('Portfolio · MarketMind');
+  const primary = page.getByRole('navigation', {name: 'Primary'});
+  const activeInBar = await primary.evaluate(nav => {
+    const link = nav.querySelector('[data-shell-nav-list] a[aria-current="page"]');
+    if (!link) return null;
+    const list = link.closest('[data-shell-nav-list]');
+    return list ? link.getBoundingClientRect().right - list.getBoundingClientRect().right : null;
+  });
+  if (activeInBar !== null) {
+    expect(activeInBar).toBeLessThanOrEqual(0.5);
+  } else {
+    await primary.getByRole('button', {name: /More pages/}).click();
+    await expect(primary.getByRole('link', {name: 'Portfolio', exact: true})).toBeVisible();
+  }
+});
 
 test('phone navigation uses the same Personal trades and Market insight names', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});

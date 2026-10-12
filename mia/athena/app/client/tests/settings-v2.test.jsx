@@ -16,7 +16,7 @@ import {
   enforcementChip, gateBlock, keyHintText, keyRows, kiteState, parseProposed, probeCause, riskEffect, sessionValidUntil, streakCost,
 } from '../components/settings-v2/model.js';
 import { SETTINGS_KEY, pickSettingsMode, queryChoice, settingsQuery } from '../components/settings-v2/switch.js';
-import { kiteRedirect, validRedirect, isLanRequest } from '../components/settings-v2/server-config.js';
+import { kiteRedirect, runtimeKiteRedirect, validRedirect, isLanRequest } from '../components/settings-v2/server-config.js';
 
 const ROOT = join(__dirname, '..');
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
@@ -263,6 +263,11 @@ describe('T-397 must-fix 3 and 4: Kite expiry, mid-day loss, redirect URL from c
     expect(renderToStaticMarkup(<RedirectUrl redirect={CONFIG.kiteRedirect} />)).toContain('>Copy<');
     expect(isLanRequest(new Headers({ 'x-mia-lan-gateway': '1' }))).toBe(true);
     expect(isLanRequest(new Headers())).toBe(false);
+  });
+  it('uses the callback value explicitly passed from the live server process', () => {
+    expect(runtimeKiteRedirect({ redirectUrl: 'http://localhost:3000/kite-callback' }))
+      .toMatchObject({ url: 'http://localhost:3000/kite-callback', source: 'MIA_KITE_REDIRECT_URL (environment)' });
+    expect(read('components/settings-v2/server-config.js')).toMatch(/redirectUrl = process\.env\.MIA_KITE_REDIRECT_URL/);
   });
 });
 

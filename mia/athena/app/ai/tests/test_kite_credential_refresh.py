@@ -1,4 +1,5 @@
 """Credential rotation tests use temporary fake values; never the real credential file."""
+import stat
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -50,3 +51,20 @@ def test_persisted_rotation_invalidates_verification_fingerprint(monkeypatch, tm
     saved.write_text('ZERODHA_API_KEY=fake-key\nZERODHA_ACCESS_TOKEN=fake-two\n')
     assert auth.verify_token()
     assert calls==['token fake-key:fake-one','token fake-key:fake-two']
+
+
+def test_session_export_contains_only_market_data_credentials_and_tracks_rotation(monkeypatch, tmp_path):
+    env_file = tmp_path / '.env.local'
+    market_data_file = tmp_path / 'market-data' / 'session.env'
+    monkeypatch.setattr(auth, '_ENV_LOCAL', env_file)
+    monkeypatch.setenv('INSIGHT_KITE_SESSION_FILE', str(market_data_file))
+
+    auth._save_credentials('fake-key', 'fake-token', api_secret='fake-secret')
+
+    exported = market_data_file.read_text(encoding='utf-8')
+    assert exported == 'ZERODHA_API_KEY=fake-key\nZERODHA_ACCESS_TOKEN=fake-token\n'
+    assert 'fake-secret' not in exported
+    assert stat.S_IMODE(market_data_file.stat().st_mode) == 0o600
+
+    auth.disconnect()
+    assert not market_data_file.exists()

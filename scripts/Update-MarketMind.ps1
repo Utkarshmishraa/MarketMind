@@ -1,9 +1,10 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Update MarketMind to the latest code of this checkout's branch and deploy it inside WSL.
-  1. git pull (fast-forward only; refuses if you have local changes)
-  2. wsl -u root -- marketmind update <branch>   (MIA + AIAD rebuilt, services restarted, rolls back if unhealthy)
+  Fetch GitHub's main release commit and deploy that exact commit inside WSL.
+  The current checkout branch and its local files are left untouched.
+  1. git fetch origin main
+  2. wsl -u root -- marketmind update <origin/main SHA>   (MIA + AIAD rebuilt, services restarted, rolls back if unhealthy)
   3. marketmind health
   CHANGE FREEZE (T-255, docs/PROCESS.md): refuses on a trading day between FREEZE_START and FREEZE_END
   (deploy/ops.conf, default 08:30-15:45 IST). The normal release window is the evening. A real incident can use
@@ -19,26 +20,6 @@ function Done($code) { Write-Host ''; if (-not $Yes) { [void](Read-Host 'Press E
 Write-Host "`n  MarketMind update`n" -ForegroundColor White
 . (Join-Path $PSScriptRoot 'MarketMind-Shared.ps1')
 if (Test-MmGuest) { Write-Host "  MarketMind on this PC is run by the Windows account '$((Get-MmOwner).Name)': update it from that account." -ForegroundColor Yellow; Done 0 }
-$branch = (& git -C $root rev-parse --abbrev-ref HEAD).Trim()
-if ($branch -eq 'HEAD' -or -not $branch) { Write-Host '  Detached checkout: git checkout main, then run this again.' -ForegroundColor Red; Done 1 }
-
-# A checkout left on a branch that does not exist on GitHub (6 Oct: product-review-2026-10 on the live machine) cannot pull,
-# and "up to date" would then deploy stale local code. Move such a checkout to main (kept aligned with GitHub main below).
-& git -C $root fetch --quiet origin 2>$null
-$onRemote = (& git -C $root rev-parse --verify --quiet "refs/remotes/origin/$branch" 2>$null)
-if (-not $onRemote) {
-  Write-Host "  Branch '$branch' is not on GitHub: switching this checkout to main (the release branch)." -ForegroundColor Yellow
-  # Never carry tracked, uncommitted work onto main: if the tree is dirty, stop and say what to do (untracked files are ignored).
-  $dirty = @(& git -C $root status --porcelain --untracked-files=no 2>$null)
-  if ($dirty.Count -gt 0) {
-    Write-Host "  This checkout has unsaved changes to tracked files, so it was NOT switched to main and nothing was deployed. Close VS Code / other editors, then run Repair MarketMind (or discard the changes), and run Update again." -ForegroundColor Red
-    Done 1
-  }
-  $coOut = (& git -C $root checkout main 2>&1 | Out-String).Trim()
-  if ($LASTEXITCODE -ne 0) { Write-Host "  Could not switch to main. Nothing was deployed. Git said: $coOut" -ForegroundColor Red; Done 1 }
-  $branch = (& git -C $root rev-parse --abbrev-ref HEAD).Trim()
-}
-
 . (Join-Path $PSScriptRoot 'MarketMind-Policy.ps1')
 # -Yes only skips the "press Enter" prompts; it never bypasses the freeze (an unattended run has no typed reason).
 $gate = Invoke-MmFreezeGate -Root $root -Action 'Update MarketMind' -Force:$Force -Reason $(if ($Reason) { $Reason } elseif ($env:MARKETMIND_FORCE_REASON_B64) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:MARKETMIND_FORCE_REASON_B64)) } else { '' }) -NonInteractive:$Yes -SkipLog:($env:MARKETMIND_UPDATE_REEXEC -eq '1')
@@ -52,67 +33,17 @@ if (Test-Path $lock) {
   Remove-Item $lock -Force; Write-Host '  Removed a stale .git\index.lock (no Git was running).' -ForegroundColor Yellow
 }
 
-Step "git pull ($branch)"
-& git -C $root fetch --quiet origin
-# The deployed checkout compares itself with this checkout's local `main` (Morning Check, "Deployed commit"). Keep that ref
-# equal to GitHub's main: a diverged local main (6 Oct: 4a567fc on the live machine) caused a false NO-GO. Nothing is lost:
-# a differing local main is kept as a backup branch first. Skipped when main is the checked-out branch.
-$curBranch = (& git -C $root branch --show-current 2>$null)
-if ($curBranch -and $curBranch.Trim() -ne 'main') {
-  $lm = (& git -C $root rev-parse --verify --quiet refs/heads/main 2>$null); $om = (& git -C $root rev-parse --verify --quiet refs/remotes/origin/main 2>$null)
-  if ($lm -and $om -and $lm -ne $om) {
-    $stampM = Get-Date -Format 'yyyyMMdd-HHmm'
-    cmd /c "git -C `"$root`" branch main-backup-$stampM refs/heads/main >nul 2>&1"
-    cmd /c "git -C `"$root`" branch -f main refs/remotes/origin/main >nul 2>&1"
-    Write-Host "  Local main aligned with GitHub main (previous main kept as branch main-backup-$stampM)." -ForegroundColor Yellow
-    # Keep only the newest 3 backups (names carry a sortable timestamp).
-    $oldBackups = @(& git -C $root for-each-ref --format='%(refname:short)' 'refs/heads/main-backup-*' 2>$null | Sort-Object -Descending | Select-Object -Skip 3)
-    foreach ($ob in $oldBackups) { if ($ob) { cmd /c "git -C `"$root`" branch -D $ob >nul 2>&1" } }
-  }
-}
-$behind = [int](& git -C $root rev-list --count "HEAD..origin/$branch")
-if ($behind -eq 0) { Write-Host '  Already up to date with GitHub.' }
-else {
-  $sharedCheckoutDirty = $false
-  cmd /c "git -C `"$root`" pull --ff-only --quiet origin $branch >nul 2>&1"
-  if ($LASTEXITCODE -ne 0) {
-    # F-06 (re-review 9 Oct 2026): on the live laptop this folder is also the agents' shared checkout. With uncommitted
-    # tracked changes, never stash or hard-reset here: refuse, so nobody's work in progress is moved out from under them.
-    $dirty = @(& git -C $root status --porcelain --untracked-files=no 2>$null | Where-Object { $_ })
-    if ($dirty.Count) {
-      $sharedCheckoutDirty = $true
-      Write-Host "  Shared checkout has $($dirty.Count) uncommitted change(s); leaving all work in place." -ForegroundColor Yellow
-      Write-Host '  Continuing with the pushed GitHub main SHA for deployment.' -ForegroundColor Yellow
-    } else {
-      # Machines that only run MarketMind never edit code here, so align with GitHub — but keep everything first:
-      # local edits go to a stash and the old commit to a backup branch (nothing is deleted).
-      $stamp = Get-Date -Format 'yyyyMMdd-HHmm'
-      Write-Host "  git pull failed (local changes or a diverged branch). Backing up and aligning with GitHub..." -ForegroundColor Yellow
-      cmd /c "git -C `"$root`" stash push -u -m update-backup-$stamp >nul 2>&1"
-      cmd /c "git -C `"$root`" branch update-backup-$stamp >nul 2>&1"
-      cmd /c "git -C `"$root`" reset --hard --quiet origin/$branch >nul 2>&1"
-      if ($LASTEXITCODE -ne 0) { Write-Host '  Could not align with GitHub. Nothing was deployed. See docs/OPERATIONS.md section 4.' -ForegroundColor Red; Done 1 }
-      Write-Host "  Aligned with GitHub. Your previous state is kept as branch update-backup-$stamp (and 'git stash list')." -ForegroundColor Green
-    }
-  }
-  if (-not $sharedCheckoutDirty) {
-    Write-Host "  Pulled $behind commit(s): now $((& git -C $root rev-parse --short HEAD).Trim())" -ForegroundColor Green
-  # PowerShell already loaded this file before the pull: if the pull changed it, run the new version instead so a
-  # single click always uses the latest update logic (the pull inside it is then a no-op).
-    if (-not $env:MARKETMIND_UPDATE_REEXEC -and ((& git -C $root diff --name-only "HEAD@{1}" HEAD) -contains 'scripts/Update-MarketMind.ps1')) {
-      $reexecArgs = @{} + $PSBoundParameters; $reexecArgs.Remove('Reason')
-      $env:MARKETMIND_UPDATE_REEXEC = '1'; $env:MARKETMIND_FORCE_REASON_B64 = $gate.ReasonB64   # the new script re-reads the typed reason (spaces do not survive a native argument list)
-      & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath @reexecArgs
-      exit $LASTEXITCODE
-    }
-  }
-}
+Step 'Release source (origin/main)'
+& git -C $root fetch --quiet origin 'refs/heads/main:refs/remotes/origin/main'
+if ($LASTEXITCODE -ne 0) { Write-Host '  Could not fetch GitHub main. Nothing was deployed.' -ForegroundColor Red; Done 1 }
+$mainSha = (& git -C $root rev-parse --verify --quiet refs/remotes/origin/main 2>$null)
+if (-not $mainSha) { Write-Host '  GitHub main is unknown. Nothing was deployed.' -ForegroundColor Red; Done 1 }
+$mainSha = $mainSha.Trim()
+Write-Host "  Fetched GitHub main at $($mainSha.Substring(0, 7)); checkout '$((& git -C $root branch --show-current).Trim())' and local files left untouched." -ForegroundColor Green
 
 # The live machine runs GitHub's `main` only (user, 8 Oct 2026): `develop` gets a quick gate during development, `main`
 # the full release gate. Whatever branch this folder is on, Update deploys the exact commit GitHub's main points at.
-$deploySha = (& git -C $root rev-parse --verify --quiet refs/remotes/origin/main 2>$null)
-if (-not $deploySha) { Write-Host '  GitHub main is unknown (fetch failed?). Nothing was deployed.' -ForegroundColor Red; Done 1 }
-$deploySha = $deploySha.Trim()
+$deploySha = $mainSha
 $deployShort = $deploySha.Substring(0, 7)
 
 # T-202: generated files (aiad/build) and file-mode flips in /opt/marketmind must never block an update. This runs

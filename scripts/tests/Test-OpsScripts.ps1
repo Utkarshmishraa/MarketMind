@@ -71,7 +71,9 @@ foreach ($f in 'MarketMind-Tools') {
 $tl = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\MarketMind-Tools.ps1') -List
 Check ((($tl -join ' ') -match 'morning') -and (($tl -join ' ') -match 'drills') -and (($tl -join ' ') -match 'lan-off')) 'Tools menu lists morning, LAN access, drills'
 Check ((Get-Content (Join-Path $root 'Update-MarketMind.cmd') -Raw) -match 'Update-MarketMind.ps1') 'Update cmd intact'
-Check ((Get-Content (Join-Path $root 'scripts\Update-MarketMind.ps1') -Raw) -match 'NOT switched to main') 'Update refuses to switch branches with a dirty tracked tree'
+$updateScript = Get-Content (Join-Path $root 'scripts\Update-MarketMind.ps1') -Raw
+Check (($updateScript -match "Release source \(origin/main\)") -and ($updateScript -match "refs/heads/main:refs/remotes/origin/main")) 'Update release source is always GitHub main'
+Check (($updateScript -notmatch 'git pull') -and ($updateScript -notmatch 'stash push') -and ($updateScript -notmatch 'reset --hard') -and ($updateScript -notmatch 'checkout main')) 'Update never mutates the active checkout'
 Check ((Get-Content (Join-Path $root 'scripts\Update-MarketMind.ps1') -Raw) -match 'Invoke-MmEnsureRegistrations') 'Update uses the shared ensure function'
 Check ((Get-Content (Join-Path $root 'scripts\Start-MarketMind.ps1') -Raw) -match 'Invoke-MmEnsureRegistrations') 'launcher uses the shared ensure function'
 $ldesk = Get-Content (Join-Path $root 'scripts\Install-DesktopLauncher.ps1') -Raw
