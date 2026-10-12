@@ -19,7 +19,7 @@ export const KITE_TEXT = {
   disconnect: 'Ends the API session and keeps the key and secret; prices and fills stop until step 2.',
   disconnectConfirm: 'Disconnect Kite? This ends the API session and keeps the key and secret. Prices, quotes and fills stop until you log in again (step 2).',
   noToken: 'The request token is never shown, kept in the address bar or pasted (it lives only a few minutes).',
-  lanRule: 'Over the home Wi-Fi the server refuses every credential, login, connect, disconnect, account, holdings-import, margins and diagnostics request, over HTTP and HTTPS alike; no form field is rendered there.',
+  lanRule: 'Through the legacy home Wi-Fi gateway the server refuses credential, login, account, holdings-import, margins and diagnostics requests; no form field is rendered there. Tailscale access is controlled by the private tailnet.',
 };
 
 export function RedirectUrl({redirect, onCopied}) {

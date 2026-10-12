@@ -1,6 +1,13 @@
 import {describe,it,expect,vi} from 'vitest';
-import {backendUrl,createReadTransport} from '../lib/backend-transport';
+import {backendUrl,createReadTransport,isTrustedAppHostname,isTailnetHostname} from '../lib/backend-transport';
 describe('direct backend transport',()=>{
+  it('trusts loopback and private Tailscale Serve hosts for app controls',()=>{
+    expect(isTrustedAppHostname('localhost')).toBe(true);
+    expect(isTailnetHostname('laptop-33v4igm1.tailfa041a.ts.net')).toBe(true);
+    expect(isTrustedAppHostname('laptop-33v4igm1.tailfa041a.ts.net')).toBe(true);
+    expect(isTrustedAppHostname('public.example.com')).toBe(false);
+    expect(isTailnetHostname('not-ts.net.attacker.example')).toBe(false);
+  });
   it('removes verified proxy hops without changing research or backtest contracts',()=>{
     expect(backendUrl('/api/news?region=ALL','http://backend')).toBe('http://backend/news?region=ALL');
     expect(backendUrl('/api/research/company/INFY','http://backend')).toBe('http://backend/research/company/INFY');

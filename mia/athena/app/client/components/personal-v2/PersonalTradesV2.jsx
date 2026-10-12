@@ -6,7 +6,7 @@
 // confirmed to be the PC). Decision support only: nothing here places, modifies or cancels an order.
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {backendFetch} from '@/lib/api-client';
-import {isLoopbackHostname, orchestratorBaseUrl, trackerBaseUrl} from '@/lib/backend-transport';
+import {isTrustedAppHostname, orchestratorBaseUrl, trackerBaseUrl} from '@/lib/backend-transport';
 import {defaultRange, fmtInt, fmtRupees, getPersonalAnalytics, getPersonalTrades, isNum, PERSONAL_POLL_ACTIVE_MS, personalPollMs, startClosedTradesPolling, syncPersonal} from '@/lib/personal-trades';
 import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
 import {demoPolicy} from '@/lib/test-mode';
@@ -275,7 +275,7 @@ export function PersonalTradesView(props) {
 export default function PersonalTradesV2({config}) {
   const now = useNow(1000);
   const [viewer, setViewer] = useState(null);   // null until known: treated as the phone (read-only)
-  useEffect(() => setViewer(isLoopbackHostname(window.location.hostname) ? 'pc' : 'phone'), []);
+  useEffect(() => setViewer(isTrustedAppHostname(window.location.hostname) ? 'pc' : 'phone'), []);
   const phone = viewer !== 'pc';
   const [view, setView] = useState('trades');
   const [filter, setFilter] = useState('all');

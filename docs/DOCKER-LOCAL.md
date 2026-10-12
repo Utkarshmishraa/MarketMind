@@ -20,7 +20,7 @@ tailscale serve --bg http://127.0.0.1:3300
 tailscale serve status
 ```
 
-Open the HTTPS URL printed by `tailscale serve status` on a signed-in tailnet device. Keep Tailscale access controls limited to the intended owner devices. Do not use Tailscale Funnel or router port forwarding. To stop remote access while leaving the local app running, run `tailscale serve off`.
+Open the HTTPS URL printed by `tailscale serve status` on a signed-in tailnet device. The app treats this private Tailscale URL like `localhost`, so Settings, Session and Personal Trades do not fall back to the old phone-only view. Tailscale identity and tailnet policy decide who can reach it; the app does not ask for a second passcode. Keep Tailscale access controls limited to intended devices. Do not use Tailscale Funnel or router port forwarding. To stop remote access while leaving the local app running, run `tailscale serve off`.
 
 ## Kite callback and machine role
 

@@ -1608,12 +1608,12 @@ return ( <PageFrame
  >
 {/* 6 Oct: the page's own "Refresh settings" bar is gone: the header's single refresh control re-reads this page
     (PageFrame subscribes `refresh` to the 'mia-refresh' event). Default tab: Zerodha API Connection (user 6 Oct). */}
-{/* T-397 must-fix 1: over the home Wi-Fi no credential, account or import form is rendered (the server refuses those
+{/* T-397 must-fix 1: through the legacy home Wi-Fi gateway no credential, account or import form is rendered (the server refuses those
     requests too, lib/web-access.mjs). */}
 {lanReadOnly && (
 <section className={styles.section} aria-label="Remote device restrictions">
   <div className="panel-title">Remote device restrictions</div>
-  <p className="panel-sub">Read-only on remote devices, including Tailscale. Manage the Kite connection, broker accounts and holdings imports on the desk PC; no key, secret, user ID or cash figure is shown here.</p>
+  <p className="panel-sub">Read-only through the legacy home Wi-Fi gateway. Open this app on the desk PC or its authenticated Tailscale URL to manage the Kite connection, broker accounts and holdings imports.</p>
 </section>
 )}
 {/* Broker Connections */}
