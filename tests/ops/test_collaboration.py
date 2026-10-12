@@ -110,6 +110,53 @@ def test_dependency_waits_for_integration(c):
     assert c.claim("claude", "T-2")["id"] == "T-2"
 
 
+def test_supersede_stopped_ticket_only_after_integrated_replacement(c):
+    add(c, "T-new", scopes=("new.txt",))
+    replacement = start(c, "T-new")
+    replacement_sha = commit(replacement, name="new.txt")
+    finish(c, replacement)
+    c.integrate("weekend")
+
+    add(c, "T-old", scopes=("old.txt",))
+    old = start(c, "T-old", "claude")
+    stale(c, old)
+    assert c.recover(confirmed_stopped=True)[0]["status"] == "REASSIGNABLE"
+
+    result = c.supersede("T-old", "T-new", "Replaced by the tested integrated revision")
+    assert result["status"] == "SUPERSEDED"
+    assert result["superseded_by"] == "T-new"
+    assert result["superseded_sha"] == replacement_sha
+    assert c.task("T-old")["supersede_reason"] == "Replaced by the tested integrated revision"
+    with c.db() as db:
+        event = db.execute("SELECT event,data FROM events WHERE task='T-old' ORDER BY seq DESC LIMIT 1").fetchone()
+    assert event["event"] == "SUPERSEDED"
+    assert json.loads(event["data"])["by"] == "T-new"
+    assert json.loads(event["data"])["sha"] == replacement_sha
+    with pytest.raises(m.Refused, match="no eligible"):
+        c.claim("codex", "T-old")
+
+
+def test_supersede_refuses_dirty_worktree_or_unintegrated_replacement(c):
+    add(c, "T-new", scopes=("new.txt",))
+    add(c, "T-old", scopes=("old.txt",))
+    old = start(c, "T-old")
+    with pytest.raises(m.Refused, match="only stopped"):
+        c.supersede("T-old", "T-new", "Worker is still active")
+    stale(c, old)
+    assert c.recover(confirmed_stopped=True)[0]["status"] == "REASSIGNABLE"
+    with pytest.raises(m.Refused, match="replacement.*integrated"):
+        c.supersede("T-old", "T-new", "Not yet safe")
+
+    (Path(old["worktree"]) / "old.txt").write_text("uncommitted\n")
+    add(c, "T-ready", scopes=("ready.txt",))
+    ready = start(c, "T-ready", "claude")
+    commit(ready, name="ready.txt")
+    finish(c, ready)
+    c.integrate("weekend")
+    with pytest.raises(m.Refused, match="uncommitted work preserved"):
+        c.supersede("T-old", "T-ready", "Must preserve changes")
+
+
 def test_restart_reads_durable_ownership(c):
     add(c)
     task = c.claim("codex")

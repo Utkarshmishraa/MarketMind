@@ -88,8 +88,9 @@ for the same task at once.
 ## Recovery and safe failover
 
 Lifecycle: BACKLOG → READY → CLAIMED → IN_PROGRESS → VALIDATING → COMPLETED →
-INTEGRATED, with BLOCKED, FAILED and REASSIGNABLE states. Atomic claiming checks
-priority, explicit assignment, integrated dependencies, file-prefix overlap and
+INTEGRATED, with BLOCKED, FAILED, REASSIGNABLE and terminal SUPERSEDED states.
+Atomic claiming checks priority, explicit assignment, integrated dependencies,
+file-prefix overlap and
 shared contract reservations. Unrelated work can proceed while a provider fails.
 
 Heartbeat expiration alone never steals a task. `recover --age 300` verifies both
@@ -100,10 +101,14 @@ Dirty worktrees become BLOCKED and are preserved exactly; no stash/reset/clean.
 Clean stopped work is REASSIGNABLE from its checkpoint, preserving original base
 and history. Cross-provider takeover does not reuse the other provider's session.
 `retry ID` requires stopped processes, clean scope-compliant work, and records the
-attempt. Provider unavailability has a five-minute cooldown; a proven stopped
-clean checkpoint is released for the other agent. Both unavailable means no
-token-consuming retry storm. Partial dirty work requires explicit completion in
-its preserved checkout before retry; it is never integrated.
+attempt. `supersede ID --by NEW --reason ...` retires an inactive failed, blocked,
+or reassignable task only after its replacement is INTEGRATED. Any extant task
+worktree must be clean and scope-compliant; dirty work is preserved, never
+discarded. The event records the replacement SHA and reason, and superseded work
+is excluded from claims. Provider unavailability has a five-minute cooldown; a
+proven stopped clean checkpoint is released for the other agent. Both unavailable
+means no token-consuming retry storm. Partial dirty work requires explicit
+completion in its preserved checkout before retry; it is never integrated.
 
 On integration conflict, only this coordinator's own incomplete merge is aborted.
 Both task branches remain; the conflicted task becomes BLOCKED with evidence.

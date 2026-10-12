@@ -408,6 +408,32 @@ class Coordinator:
             self.event(db, key, "RETRY_REQUESTED")
             return task
 
+    def supersede(self, key, replacement_id, reason, preserved=None):
+        """Retire an inactive task only when an integrated task explicitly replaces it."""
+        if not reason or not reason.strip():
+            raise Refused("a supersession reason is required")
+        if key == replacement_id:
+            raise Refused("a task cannot supersede itself")
+        with self.db() as db:
+            task = self.get(db, "tasks", key)
+            replacement = self.get(db, "tasks", replacement_id)
+            if task["status"] not in ("FAILED", "BLOCKED", "REASSIGNABLE"):
+                raise Refused("only stopped failed/blocked/reassignable tasks can be superseded")
+            if task.get("lease") or any(alive(task.get(field)) for field in ("pid", "child_pid")):
+                raise Refused("task worker is still active")
+            if replacement["status"] != "INTEGRATED" or not replacement.get("sha"):
+                raise Refused("replacement task must be integrated")
+            if task.get("worktree"):
+                clean(task["worktree"])
+                self.scope_check(task)
+            task.update(status="SUPERSEDED", superseded_by=replacement_id,
+                        superseded_sha=replacement["sha"], supersede_reason=reason.strip(),
+                        superseded_at=time.time(), lease=None, superseded_preserved=preserved)
+            self.put(db, task)
+            self.event(db, key, "SUPERSEDED", {"by": replacement_id, "sha": replacement["sha"],
+                                                 "reason": reason.strip(), "preserved": preserved})
+            return task
+
     def import_board(self, path):
         """One-time migration to BACKLOG. Historical rows are never auto-assigned."""
         imported = 0
@@ -1035,6 +1061,8 @@ def main(argv=None):
     p.add_argument("--areas", nargs="+", required=True); p.add_argument("--contracts", nargs="*", default=[])
     p.add_argument("--approval")
     p = sub.add_parser("retry"); p.add_argument("id")
+    p = sub.add_parser("supersede"); p.add_argument("id"); p.add_argument("--by", required=True)
+    p.add_argument("--reason", required=True); p.add_argument("--preserved")
     p = sub.add_parser("rollover"); p.add_argument("cycle"); p.add_argument("next_cycle")
     sub.add_parser("export")
     for name in ("start", "heartbeat", "checkpoint", "complete", "validate"):
@@ -1065,6 +1093,7 @@ def main(argv=None):
         elif cmd == "import-board": result = c.import_board(args.path)
         elif cmd == "plan": result = c.plan(args.id, args.cycle, args.scope, args.tests, args.areas, args.contracts, args.approval)
         elif cmd == "retry": result = c.retry(args.id)
+        elif cmd == "supersede": result = c.supersede(args.id, args.by, args.reason, args.preserved)
         elif cmd == "rollover": result = c.rollover(args.cycle, args.next_cycle)
         elif cmd == "export": result = c.export()
         elif cmd in ("start", "heartbeat"): result = getattr(c, cmd)(args.id, args.lease)
