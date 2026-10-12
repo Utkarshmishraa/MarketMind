@@ -63,9 +63,11 @@ describe('middleware: this PC (loopback) keeps today\'s behaviour', () => {
   });
   it('sends direct users away from the legacy passcode page when that gate is disabled', async () => {
     setAccess(false);
-    const res = await middleware(req('/login', { host: 'laptop-33v4igm1.tailfa041a.ts.net' }));
+    const res = await middleware(req('/login', {
+      host: 'laptop-33v4igm1.tailfa041a.ts.net', headers: { 'x-forwarded-proto': 'https' },
+    }));
     expect(res.status).toBe(307);
-    expect(res.headers.get('location')).toBe('/dashboard');
+    expect(res.headers.get('location')).toBe('https://laptop-33v4igm1.tailfa041a.ts.net/dashboard');
   });
   it('does not accept the LAN origin while access is off', () => {
     setAccess(false);
