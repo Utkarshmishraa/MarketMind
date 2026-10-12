@@ -276,6 +276,7 @@ def save_app_credentials(api_key: str, api_secret: str) -> dict:
     if key_changed:
         os.environ.pop("ZERODHA_ACCESS_TOKEN", None)
         os.environ.pop("KITE_ACCESS_TOKEN", None)
+    sync_insight_kite_session()
     _invalidate_token_cache()
     return {"saved": True, "hasApiKey": True, "hasApiSecret": True, "apiKeyHint": api_key_hint(api_key)}
 
@@ -285,6 +286,7 @@ def disconnect() -> None:
     for key in ("ZERODHA_API_KEY", "ZERODHA_API_SECRET", "ZERODHA_ACCESS_TOKEN", "KITE_API_KEY", "KITE_API_SECRET", "KITE_ACCESS_TOKEN"):
         os.environ.pop(key, None)
     _remove_from_env_local(["ZERODHA_API_KEY", "ZERODHA_API_SECRET", "ZERODHA_ACCESS_TOKEN", "KITE_API_KEY", "KITE_API_SECRET", "KITE_ACCESS_TOKEN"])
+    sync_insight_kite_session()
     _invalidate_token_cache()
 
 
@@ -344,8 +346,33 @@ def _save_credentials(api_key: str, access_token: str, api_secret: str | None = 
     if api_secret:
         os.environ["ZERODHA_API_SECRET"] = api_secret
     os.environ["ZERODHA_ACCESS_TOKEN"] = access_token
+    sync_insight_kite_session()
     # Bust the token validity cache so the next status check uses the new token.
     _invalidate_token_cache()
+
+
+def sync_insight_kite_session() -> None:
+    """Publish only the read-only market-data credentials to Insight Data's isolated volume."""
+    configured_path = os.environ.get("INSIGHT_KITE_SESSION_FILE", "").strip()
+    if not configured_path:
+        return
+    path = Path(configured_path).expanduser()
+    api_key = (_read_env("ZERODHA_API_KEY") or _read_env("KITE_API_KEY")).strip()
+    access_token = (_read_env("ZERODHA_ACCESS_TOKEN") or _read_env("KITE_ACCESS_TOKEN")).strip()
+    if not api_key or not access_token:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = f"ZERODHA_API_KEY={api_key}\nZERODHA_ACCESS_TOKEN={access_token}\n"
+    with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8", newline="\n", dir=str(path.parent),
+                                     prefix=".kite-session-", suffix=".tmp") as tmp:
+        tmp.write(payload)
+        tmp_path = Path(tmp.name)
+    os.chmod(tmp_path, 0o600)
+    tmp_path.replace(path)
 
 
 def _remove_from_env_local(keys: list[str]) -> None:

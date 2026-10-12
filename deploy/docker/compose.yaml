@@ -12,7 +12,7 @@ x-python-defaults: &python-defaults
       RUN python -m pip install --no-cache-dir -r /tmp/runtime.lock.txt \
           && groupadd --gid 10001 mia \
           && useradd --system --uid 10001 --gid 10001 --create-home mia \
-          && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data \
+          && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
              /opt/mia/athena/app/ai/data \
           && chown -R 10001:10001 /var/lib/mia /opt/mia/athena/app/ai/data
       COPY . /opt/mia
@@ -119,6 +119,7 @@ services:
       <<: *python-environment
       ATHENA_DATA_DIR: /opt/mia/athena/app/ai/data
       ATHENA_KITE_ENV_FILE: /opt/mia/athena/app/ai/data/.env.local
+      INSIGHT_KITE_SESSION_FILE: /var/lib/mia/insight-session/session.env
       ATHENA_LOG_DIR: /opt/mia/athena/app/ai/data/logs
       DATA_DIR: /opt/mia/athena/app/ai/data
       DB_PATH: /opt/mia/athena/app/ai/data/news.db
@@ -130,6 +131,7 @@ services:
       INSIGHT_DATA_INTERNAL_URL: http://insight-data:8004
     volumes:
       - athena-state:/opt/mia/athena/app/ai/data
+      - insight-kite-session:/var/lib/mia/insight-session
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/live', timeout=3)"]
       interval: 15s
@@ -188,8 +190,10 @@ services:
     environment:
       <<: *python-environment
       INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
+      ATHENA_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
     volumes:
       - insight-data-state:/var/lib/mia/insight-data
+      - insight-kite-session:/var/lib/mia/insight-session:ro
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8004/health', timeout=3)"]
       interval: 15s
@@ -204,6 +208,7 @@ volumes:
   orchestrator-state: {}
   tracker-state: {}
   insight-data-state: {}
+  insight-kite-session: {}
 
 networks:
   backend:
