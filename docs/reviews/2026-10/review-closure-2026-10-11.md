@@ -55,8 +55,12 @@ This validates the merged PR head, not the new post-merge T-669/T-371 work.
   across all four family/interval groups, and only two strict stored-stat
   holdout sessions are available. This closes the implementation/evidence
   ticket, not a profitability claim; REAL_OPTION history remains unavailable.
-- **T-614:** add a mocked browser regression for the AIAD navigation removal and
-  keep the MIA desk-answering acceptance explicit; Python/web unit tests pass.
+- **T-614 — verified complete 12 Oct:** with pytest installed in the existing
+  isolated AIAD Python 3.11 venv and web dependencies installed from the exact
+  lockfile with lifecycle scripts disabled, the AIAD suite passes (1,359 passed,
+  1 skipped, one Starlette deprecation warning) and `aiad-web` `tsc --noEmit`
+  passes. The suite includes the T-614 navigation/API-presence check, AIAD
+  service API tests, and the MIA trade-desk tests.
 - **T-650:** refresh and review the Orchestrator-frame visual baseline after the
   full-height layout change; its mocked geometry Playwright check now passes.
 - **T-371:** the probability/sizing slice passes, but the broader D-005
