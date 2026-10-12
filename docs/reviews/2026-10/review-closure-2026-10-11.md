@@ -39,15 +39,11 @@ This validates the merged PR head, not the new post-merge T-669/T-371 work.
   other API calls and non-local origins were blocked; no writes or service
   changes occurred. The current client service also passes all 1,410 Vitest
   tests, including the font-floor regression.
-- **T-595:** the current T-607 fit check covered viewport height/scroll, while
-  existing T-595 whitespace checks covered Market Insight and Portfolio. Added
-  the Personal Trades largest-empty-area check at 1366x768 and 1673x908 in
-  `1f66485d`. Exact-SHA fast validation passed in 42.110s and client service
-  passed in 82.516s at `34206ebf` (1,312 Vitest, 230 mocked browser tests across
-  21 specs, 18 visual checks). A prior service attempt hit `ERR_NETWORK_CHANGED`
-  in unrelated route coverage; the retry passed. The row stays IN REVIEW for
-  independent review; no visual baseline changed because the current layout
-  satisfies the 10% limit.
+- **T-595:** T-595-r2 added and validated the Personal Trades largest-empty-area
+  check. On 12 Oct the three mocked single-screen specs (Market Insight,
+  Portfolio and Personal Trades) are being rerun together on the current
+  candidate before closure. These checks use fixtures only; no visual baseline
+  change is needed when the current layouts meet the 10% limit.
 - **T-601 — verified complete 12 Oct:** the integrated T-673 builder uses
   expiry-specific identities and permits MODELLED replay without dated NFO
   snapshots. Current-candidate weekly identity, replay rejection and DTE suites
