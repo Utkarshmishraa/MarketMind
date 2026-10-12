@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GET as kiteLogin } from '../app/api/broker/kite/login/route.js';
 import { GET as kiteStatus } from '../app/api/broker/kite/status/route.js';
+import { POST as saveCredentialsRoute } from '../app/api/broker/kite/credentials/route.js';
 import { KITE_LOGIN_PATH, saveKiteAppCredentials } from '../lib/api-client.js';
 
 const ROOT = join(__dirname, '..');
@@ -110,21 +111,21 @@ describe('T-147 Kite login route (server-side URL)', () => {
 
   it('sends the user back to Settings when no key is saved', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"detail":"x"}', { status: 409 })));
-    const res = await kiteLogin(new Request('http://localhost:3000/api/broker/kite/login'));
+    const res = await kiteLogin(new Request('http://0.0.0.0:3000/api/broker/kite/login'));
     expect(res.status).toBe(303);
-    expect(res.headers.get('location')).toBe('http://localhost:3000/settings?kite_error=no_saved_key');
+    expect(res.headers.get('location')).toBe('/settings?kite_error=no_saved_key');
   });
 
   it('refuses a redirect that is not the Kite login page', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 302, headers: { location: 'https://evil.example/login' } })));
-    const res = await kiteLogin(new Request('http://localhost:3000/api/broker/kite/login'));
-    expect(res.headers.get('location')).toBe('http://localhost:3000/settings?kite_error=unavailable');
+    const res = await kiteLogin(new Request('http://0.0.0.0:3000/api/broker/kite/login'));
+    expect(res.headers.get('location')).toBe('/settings?kite_error=unavailable');
   });
 
   it('handles Athena being down', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')));
-    const res = await kiteLogin(new Request('http://localhost:3000/api/broker/kite/login'));
-    expect(res.headers.get('location')).toBe('http://localhost:3000/settings?kite_error=unavailable');
+    const res = await kiteLogin(new Request('http://0.0.0.0:3000/api/broker/kite/login'));
+    expect(res.headers.get('location')).toBe('/settings?kite_error=unavailable');
   });
 });
 
@@ -142,7 +143,7 @@ describe('T-147 Kite status proxy', () => {
 });
 
 describe('T-083 saveKiteAppCredentials', () => {
-  it('posts the key and secret once to Athena and keeps nothing in the browser', async () => {
+  it('posts the key and secret once to the same-origin filtered handler', async () => {
     const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ saved: true, apiKeyHint: 'fixt…' }) }));
     vi.stubGlobal('fetch', fetchMock);
 
@@ -150,7 +151,7 @@ describe('T-083 saveKiteAppCredentials', () => {
 
     expect(result).toEqual({ saved: true, apiKeyHint: 'fixt…' });
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:8000/broker/kite/credentials');
+    expect(url).toBe('/api/broker/kite/credentials');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body)).toEqual({ api_key: FAKE_KEY, api_secret: 'fixture-secret' });
     expect(KITE_LOGIN_PATH).toBe('/api/broker/kite/login');
@@ -159,5 +160,33 @@ describe('T-083 saveKiteAppCredentials', () => {
   it('surfaces Athena validation errors', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({ detail: 'bad value' }) })));
     await expect(saveKiteAppCredentials({ api_key: 'x', api_secret: '' })).rejects.toThrow('bad value');
+  });
+});
+
+describe('T-083 server-side credentials route', () => {
+  it('saves on Athena and returns only the non-sensitive confirmation fields', async () => {
+    const fetchMock = vi.fn(async (_url, init) => {
+      expect(init.method).toBe('POST');
+      expect(JSON.parse(init.body)).toEqual({ api_key: FAKE_KEY, api_secret: 'fixture-secret' });
+      return new Response(JSON.stringify({
+        saved: true, hasApiKey: true, hasApiSecret: true, apiKeyHint: 'fixt…', api_key: FAKE_KEY,
+        api_secret: 'fixture-secret',
+      }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const request = new Request('http://localhost:3000/api/broker/kite/credentials', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ api_key: FAKE_KEY, api_secret: 'fixture-secret' }),
+    });
+    const res = await saveCredentialsRoute(request);
+    const text = await res.text();
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(text).not.toContain(FAKE_KEY);
+    expect(text).not.toContain('fixture-secret');
+    expect(JSON.parse(text)).toEqual({ saved: true, hasApiKey: true, apiKeyHint: 'fixt…' });
+    expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:8000/broker/kite/credentials');
   });
 });

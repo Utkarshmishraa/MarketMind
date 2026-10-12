@@ -1,17 +1,3 @@
-import { serverBackend } from '@/lib/server-backends.js';
-import { NextResponse } from 'next/server';
-import { LAN_REFUSAL, lanRouteRefusal } from '../../../../../lib/web-access.mjs';
+import { brokerController } from '@/lib/server/broker/broker-controller.js';
 
-const AI_BASE = serverBackend('athena');
-
-export async function POST(request) {
-  const lan = lanRouteRefusal(request, LAN_REFUSAL.KITE);   // T-397: desk PC only, HTTP and HTTPS alike
-  if (lan) return lan;
-  try {
-    const res = await fetch(`${AI_BASE}/broker/kite/disconnect`, { method: 'POST' });
-    const data = await res.json();
-    return NextResponse.json(data, { status: res.status });
-  } catch {
-    return NextResponse.json({ error: 'Disconnect failed' }, { status: 503 });
-  }
-}
+export async function POST(request) { return brokerController.disconnectKite(request); }

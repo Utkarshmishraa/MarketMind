@@ -110,3 +110,26 @@ the other 17 visual images are retained. Warning text and the CLS threshold rema
 unchanged. The eight layout cases passed eight repetitions each (64 passes).
 
 - `t629-one-screen-pages.spec.ts/session-v2-one-screen-1366x768-linux.png` — the Session header now places machine/routine facts on the first row and the full readiness summary with controls on a stable second row. Two summary lines are reserved so loading-to-resolved failure text cannot move the controls or readiness panels; the previous 210px truncation is removed. The page still fits one screen with each panel owning its scrolling.
+
+T-689 re-recorded the shared-shell screenshots after T-678 made visible navigation labels match canonical page names and the overflow count. Old screenshots used shortened names (Trades, Insight, Chart, News) and showed the previous active-page title placement. Review of each old/new pair confirmed the feature content and fixture values are unchanged; only the shared shell chrome moved or changed text.
+
+- `t552-dashboard-single-screen.spec.ts/dashboard-v2-1366x768-linux.png` — T-678 canonical shell labels and active-page title placement at 1366px.
+- `t552-dashboard-single-screen.spec.ts/dashboard-v2-1673x908-linux.png` — T-678 canonical shell labels and active-page title placement at 1673px.
+- `t595-portfolio-single-screen.spec.ts/portfolio-1366x768-linux.png` — T-678 canonical shell labels and overflow count at 1366px.
+- `t595-portfolio-single-screen.spec.ts/portfolio-1673x908-linux.png` — T-678 canonical shell labels and overflow count at 1673px.
+- `t607-personal-trades-fit.spec.ts/personal-trades-v2-1366x768-linux.png` — T-678 canonical Personal trades tab label at 1366px.
+- `t607-personal-trades-fit.spec.ts/personal-trades-v2-1673x908-linux.png` — T-678 canonical Personal trades tab label at 1673px.
+- `t608-market-insight-layout.spec.ts/market-insight-v2-1366x768-linux.png` — T-678 canonical Market insight tab label at 1366px.
+- `t608-market-insight-layout.spec.ts/market-insight-v2-1673x908-linux.png` — T-678 canonical Market insight tab label at 1673px.
+- `t610-live-chart-layout.spec.ts/live-chart-1366x768-linux.png` — T-678 canonical Live chart tab label at 1366px.
+- `t610-live-chart-layout.spec.ts/live-chart-1673x908-linux.png` — T-678 canonical Live chart tab label at 1673px.
+- `t629-one-screen-pages.spec.ts/development-board-one-screen-1366x768-linux.png` — T-678 canonical Development board label and overflow count.
+- `t629-one-screen-pages.spec.ts/market-news-one-screen-1366x768-linux.png` — T-678 canonical Market news tab label.
+- `t629-one-screen-pages.spec.ts/session-v2-one-screen-1366x768-linux.png` — T-678 canonical Session and checks label.
+- `t629-one-screen-pages.spec.ts/settings-v2-one-screen-1366x768-linux.png` — T-678 canonical Settings active-page title placement.
+- `t629-one-screen-pages.spec.ts/system-links-one-screen-1366x768-linux.png` — T-678 canonical System tab label and overflow count.
+- `t629-one-screen-pages.spec.ts/ux-designs-one-screen-1366x768-linux.png` — T-678 canonical UX designs tab label and overflow count.
+- `t640-market-insight-drawers.spec.ts/chain-1280-linux.png` — T-678 canonical shell labels around the mocked option-chain drawer at 1280px.
+- `t640-market-insight-drawers.spec.ts/chain-1673-linux.png` — T-678 canonical shell labels around the mocked option-chain drawer at 1673px.
+- `t640-market-insight-drawers.spec.ts/confluence-1280-linux.png` — T-678 canonical shell labels around the mocked confluence drawer at 1280px.
+- `t640-market-insight-drawers.spec.ts/confluence-1673-linux.png` — T-678 canonical shell labels around the mocked confluence drawer at 1673px.

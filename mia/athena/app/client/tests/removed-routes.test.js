@@ -4,11 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import nextConfig from '../next.config.js';
 
-describe('removed routes', () => {
-  it('have no app folder and redirect to the Dashboard (not permanent, so the choice can be undone)', async () => {
+describe('legacy route redirects', () => {
+  it('keeps removed routes reversible and sends each legacy page to its current home', async () => {
     for (const r of ['fno', 'signals', 'analysis']) expect(fs.existsSync(path.join(__dirname, '..', 'app', r))).toBe(false);
     const redirects = await nextConfig.redirects();
     // T-535 (T-529 A1): sub-paths of /fno (e.g. /fno/analytics) redirect too instead of Next's 404 page.
-    expect(redirects).toEqual(['/fno', '/fno/:path*', '/signals', '/analysis'].map(source => ({ source, destination: '/dashboard', permanent: false })));
+    expect(redirects).toEqual([
+      ...['/fno', '/fno/:path*', '/signals', '/analysis'].map(source => ({ source, destination: '/dashboard', permanent: false })),
+      ...['/audit', '/ledger-maintenance'].map(source => ({ source, destination: '/settings', permanent: false })),
+    ]);
   });
 });

@@ -12,6 +12,7 @@ import {
 } from '../lib/web-access.mjs';
 import * as completeRoute from '../app/api/broker/kite/complete/route.js';
 import * as connectRoute from '../app/api/broker/kite/connect/route.js';
+import * as credentialsRoute from '../app/api/broker/kite/credentials/route.js';
 import * as diagnosticsRoute from '../app/api/broker/kite/diagnostics/route.js';
 import * as disconnectRoute from '../app/api/broker/kite/disconnect/route.js';
 import * as loginRoute from '../app/api/broker/kite/login/route.js';
@@ -402,6 +403,7 @@ describe('T-397: the server refuses credential and account requests from the LAN
       const mark = (url, init = {}) => new Request(url, { ...init, headers: { [GATEWAY_HEADER]: '1', 'x-forwarded-proto': 'https', 'content-type': 'application/json' } });
       const base = 'http://127.0.0.1:3000';
       const calls = [
+        [credentialsRoute.POST, mark(`${base}/api/broker/kite/credentials`, { method: 'POST', body: '{"api_key":"fixture","api_secret":"fixture"}' })],
         [completeRoute.POST, mark(`${base}/api/broker/kite/complete`, { method: 'POST', body: '{"request_token":"fixture"}' })],
         [connectRoute.POST, mark(`${base}/api/broker/kite/connect`, { method: 'POST', body: '{}' })],
         [diagnosticsRoute.GET, mark(`${base}/api/broker/kite/diagnostics`)],

@@ -107,7 +107,7 @@ describe('3. settings text as label / value rows', () => {
     expect(html).toContain('mia/config/risk_budget.yaml : risk_budget.risk_pct');
   });
   it('System Status in Settings uses the label / value rows (no fixed two-column table)', () => {
-    const page = read('../app/settings/page.jsx');
+    const page = read('../components/settings/LegacySettingsPage.jsx');
     const status = page.slice(page.indexOf('{/* System Status */}'));
     expect(status).toContain('<KeyValueRows label="System status"');
     expect(status).not.toContain('<table');

@@ -32,27 +32,54 @@ This validates the merged PR head, not the new post-merge T-669/T-371 work.
   Playwright tests and 18 visual checks. Root causes and fixes are recorded in
   the board row. The remaining acceptance is the owner's live-screen review;
   keep IN REVIEW until that review.
-- **T-593:** served-build font-floor scan completed at 1366x768, 390x844 and
-  1920x1080 for Portfolio and Development. All six samples returned HTTP 200,
-  had zero visible text leaves below 12 px, zero browser errors and no document
+- **T-593 — verified complete 12 Oct:** the read-only served-build scan at
+  1366x768, 390x844 and 1920x1080 returned HTTP 200 on all six Portfolio and
+  Development samples, with no visible text below 12 px, browser errors or
   horizontal overflow. Synthetic rows exercised Development ticket metadata;
-  other API calls and non-local origins were blocked. No writes or service
-  changes occurred. T-593 remains IN REVIEW for independent review.
-- **T-595:** the current T-607 fit check covered viewport height/scroll, while
-  existing T-595 whitespace checks covered Market Insight and Portfolio. Added
-  the Personal Trades largest-empty-area check at 1366x768 and 1673x908 in
-  `1f66485d`. Exact-SHA fast validation passed in 42.110s and client service
-  passed in 82.516s at `34206ebf` (1,312 Vitest, 230 mocked browser tests across
-  21 specs, 18 visual checks). A prior service attempt hit `ERR_NETWORK_CHANGED`
-  in unrelated route coverage; the retry passed. The row stays IN REVIEW for
-  independent review; no visual baseline changed because the current layout
-  satisfies the 10% limit.
-- **T-601:** rerun and refresh the weekly-index backtest and DTE report with the
-  fixed expiry identities before relying on those affected results.
-- **T-614:** add a mocked browser regression for the AIAD navigation removal and
-  keep the MIA desk-answering acceptance explicit; Python/web unit tests pass.
-- **T-650:** refresh and review the Orchestrator-frame visual baseline after the
-  full-height layout change; its mocked geometry Playwright check now passes.
+  other API calls and non-local origins were blocked; no writes or service
+  changes occurred. The current client service also passes all 1,410 Vitest
+  tests, including the font-floor regression.
+- **T-595 — verified complete 12 Oct:** the current-candidate mocked Playwright
+  rerun passed 25 functional and 4 visual cases across Market Insight,
+  Portfolio and Personal Trades at 1366x768 and 1673x908. The Personal Trades
+  spec includes the <=10% largest-empty-area assertion from T-595-r2. All data
+  is fixture-only and no visual baseline changed.
+- **T-601 — verified complete 12 Oct:** the integrated T-673 builder uses
+  expiry-specific identities and permits MODELLED replay without dated NFO
+  snapshots. Current-candidate weekly identity, replay rejection and DTE suites
+  pass (34 tests). The refreshed NIFTY/BANKNIFTY replay and T-597 DTE tables are
+  in `T-601-index-backtest.md`; their synthetic option expectancy is negative
+  across all four family/interval groups, and only two strict stored-stat
+  holdout sessions are available. This closes the implementation/evidence
+  ticket, not a profitability claim; REAL_OPTION history remains unavailable.
+- **T-614 — verified complete 12 Oct:** with pytest installed in the existing
+  isolated AIAD Python 3.11 venv and web dependencies installed from the exact
+  lockfile with lifecycle scripts disabled, the AIAD suite passes (1,359 passed,
+  1 skipped, one Starlette deprecation warning) and `aiad-web` `tsc --noEmit`
+  passes. The suite includes the T-614 navigation/API-presence check, AIAD
+  service API tests, and the MIA trade-desk tests.
+- **T-650 — verified complete 12 Oct:** exact-SHA mocked Playwright passed at
+  1366x768 and 1673x908. It checks first-row spacing, remaining iframe height,
+  removal of the in-frame About row, and the shell help links; targeted Vitest
+  passed 10 tests. No T-650 screenshot baseline file exists, so measured
+  geometry assertions are the visual acceptance.
+- **T-674 — verified complete 12 Oct:** the Node smoke-policy regression and
+  Python wrapper test both pass. The allowlist accepts only loopback GET 503s
+  for the exact optional catalogue/chart paths; all other failures remain
+  blocking.
+- **T-671 — verified complete 12 Oct:** the dispatcher regression and ops suite
+  pass. The runner has also been exercised on the exact T-595 archive, with 16
+  functional and 2 visual mocked browser tests passing; snapshots were not
+  updated and backend calls stayed on loopback fixtures.
+- **T-678 — verified complete 12 Oct:** current-candidate mocked Playwright
+  passed 15 cases: page title/tab agreement on 14 desktop routes and canonical
+  names in phone navigation. The targeted shell Vitest suite previously passed
+  43 tests; no screenshots were changed in this verification.
+- **T-679 — verified complete 12 Oct:** the architecture report documents the
+  evidence-based Windows Docker boundary, replay-only Compose scope, broker
+  exclusion, state and rollback expectations, and the staged implementation
+  plan delivered with T-681. This closes the design-review ticket; runtime
+  acceptance remains separate.
 - **T-371:** the probability/sizing slice passes, but the broader D-005
   regime-conditioned decision audit remains open; do not close the umbrella row.
 
