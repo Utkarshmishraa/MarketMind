@@ -1,22 +1,5 @@
-import { serverBackendUrl } from '@/lib/server-backends.js';
-import { NextResponse } from 'next/server';
-
-function aiServiceUrl(pathAndQuery) {
-  return serverBackendUrl('athena', pathAndQuery);
-}
+import { financeSalaryCreditController } from '@/lib/server/finance/salary-credit-controller.js';
 
 export async function POST(request) {
-  try {
-    const body = await request.json();
-    const response = await fetch(aiServiceUrl('/finance/salary-credit'), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      cache: 'no-store',
-    });
-    const data = await response.json();
-    return NextResponse.json(data, { status: response.status });
-  } catch {
-    return NextResponse.json({ message: 'AI service unavailable' }, { status: 502 });
-  }
+  return financeSalaryCreditController.post(request);
 }
