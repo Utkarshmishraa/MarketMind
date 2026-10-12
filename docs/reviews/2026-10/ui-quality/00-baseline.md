@@ -240,6 +240,17 @@ baseline folder.
 
 Previously recorded and still visible live: T-529 D3 (watchlist text clipped), D6 (lane rows truncate the key facts, e.g. "NIFTY 13t…"), D7 (context chip cut at 1366) and D10 (case file cut at the bottom).
 
+### 12 Oct visual updates for T-608 and T-610
+
+The clean-copy visual run found expected screenshot differences after the documented layout changes. These four fixture images were refreshed on Linux Chromium and visually reviewed; the only visible changes are the documented table/toolbar changes:
+
+- `market-insight-v2-1366x768-linux.png` — Q1's open-interest-by-strike table is now open by default; the full table is intentionally visible.
+- `market-insight-v2-1673x908-linux.png` — same default-open table at the taller viewport; OI bars expand to occupy the remaining panel height.
+- `live-chart-1366x768-linux.png` — trade/idea visibility moved from inline level controls into one collapsible Overlays menu.
+- `live-chart-1673x908-linux.png` — same compact toolbar change at the taller viewport; the fixture now includes the two independent overlay controls.
+
+The update is limited to those four named screenshots; chart and Insight data, trade values, and server responses remain mocked.
+
 ## 4. What this baseline does not cover
 
 - **No in-session run.** Polling under load and stale-state transitions need a run between 09:15 and 15:30 (read-only).
