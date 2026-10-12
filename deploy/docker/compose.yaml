@@ -52,6 +52,7 @@ services:
         COPY athena/app/client/package.json athena/app/client/package-lock.json ./
         RUN npm ci
         COPY athena/app/client/ ./
+        COPY config/ /opt/mia/config/
         COPY orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js
         ARG MARKETMIND_BUILD_SHA
         ARG ATHENA_INTERNAL_URL=http://athena:8000
@@ -67,6 +68,7 @@ services:
         WORKDIR /opt/mia/athena/app/client
         ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
         COPY --from=build --chown=node:node /opt/mia/athena/app/client /opt/mia/athena/app/client
+        COPY --from=build --chown=node:node /opt/mia/config /opt/mia/config
         COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js
         RUN mkdir -p /opt/mia/athena/app/client/.next/cache && chown -R node:node /opt/mia/athena/app/client/.next
         USER node

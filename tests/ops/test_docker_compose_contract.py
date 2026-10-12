@@ -135,6 +135,8 @@ def test_windows_client_image_includes_shared_orchestrator_module_and_build_urls
     assert build["context"].endswith("/mia")
     assert "COPY athena/app/client/package.json athena/app/client/package-lock.json ./" in dockerfile
     assert "COPY athena/app/client/ ./" in dockerfile
+    assert "COPY config/ /opt/mia/config/" in dockerfile
+    assert "COPY --from=build --chown=node:node /opt/mia/config /opt/mia/config" in dockerfile
     assert "COPY orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js" in dockerfile
     assert "ATHENA_INTERNAL_URL=$${ATHENA_INTERNAL_URL}" in dockerfile
     assert "ORCHESTRATOR_INTERNAL_URL=$${ORCHESTRATOR_INTERNAL_URL}" in dockerfile
