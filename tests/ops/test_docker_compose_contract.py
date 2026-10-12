@@ -39,6 +39,12 @@ def test_windows_runner_does_not_create_a_phone_passcode_or_extra_ingress():
     assert "MARKETMIND_DOCKER_BIND" not in runner
 
 
+def test_windows_runner_removes_services_from_the_previous_compose_setup():
+    runner = DOCKER_RUNNER.read_text(encoding="utf-8")
+    assert "@('up', '--detach', '--no-build', '--remove-orphans')" in runner
+    assert "@('down', '--remove-orphans')" in runner
+
+
 def test_client_host_ingress_keeps_backend_private_and_disables_egress_nat():
     config = load_compose()
     services = config["services"]

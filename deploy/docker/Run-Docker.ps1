@@ -55,9 +55,9 @@ try {
         'up' {
             & docker @dockerArgs build
             if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
-            $dockerArgs += @('up', '--detach', '--no-build')
+            $dockerArgs += @('up', '--detach', '--no-build', '--remove-orphans')
         }
-        'down' { $dockerArgs += @('down') }
+        'down' { $dockerArgs += @('down', '--remove-orphans') }
         'build' { $dockerArgs += @('build') }
         'ps' { $dockerArgs += @('ps') }
         'logs' { $dockerArgs += @('logs', '--follow') }
