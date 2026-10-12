@@ -20,6 +20,7 @@ import {
 import {Glossary, Tag} from './parts';
 import {GLOSSARY, TOUR, readLearn, writeLearn} from './teaching';
 import styles from './SettingsV2.module.css';
+import {getJson} from '@/lib/get-json';
 
 /** Every read path this page uses (all existing GET routes). */
 export const READ_PATHS = Object.freeze({
@@ -37,19 +38,6 @@ export const SECTIONS = [
   ['Data', 'data', 'Market data and imports'],
   ['System', 'system', 'Status and broker accounts'],
 ];
-
-async function getJson(url, ms = 10000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ms);
-  try {
-    const response = await fetch(url, {cache: 'no-store', signal: controller.signal});
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body?.detail ? String(body.detail) : `HTTP ${response.status}`);
-    return body;
-  } catch (error) {
-    throw new Error(error?.name === 'AbortError' ? 'timed out' : error?.message || 'unreachable');
-  } finally { clearTimeout(timer); }
-}
 
 const settle = async (fn) => { try { return {data: await fn(), error: ''}; } catch (e) { return {data: null, error: e?.message || 'unavailable'}; } };
 
@@ -94,9 +82,9 @@ export default function SettingsV2({config}) {
     const pc = viewer === 'pc';
     setNow(Date.now());
     const [k, o, b] = await Promise.all([
-      dev ? Promise.resolve({data: null, error: ''}) : settle(() => getJson(`${athenaBaseUrl()}/broker/kite/status`)),
+      dev ? Promise.resolve({data: null, error: ''}) : settle(() => getJson(`${athenaBaseUrl()}/broker/kite/status`, 10_000)),
       settle(() => loadSettingsOverview()),
-      pc ? settle(() => getJson(`${orchestratorBaseUrl()}/api/orchestrator/risk-budget`)) : Promise.resolve({data: null, error: ''}),
+      pc ? settle(() => getJson(`${orchestratorBaseUrl()}/api/orchestrator/risk-budget`, 10_000)) : Promise.resolve({data: null, error: ''}),
     ]);
     setKite(k); setOverview(o); setBudget(b);
   }, [viewer, dev]);

@@ -5,6 +5,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {getSessionToday} from '@/lib/api-client';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {getJson} from '@/lib/get-json';
 
 /** The paths this page polls (tests assert none is a chart request). */
 export const POLL_PATHS = Object.freeze({
@@ -19,19 +20,6 @@ export const POLL_PATHS = Object.freeze({
   members: '/api/broker/kite/dashboard/members',
   catalogue: '/api/broker/kite/dashboard/indices',
 });
-
-async function getJson(url, ms = 8000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ms);
-  try {
-    const response = await fetch(url, {cache: 'no-store', signal: controller.signal});
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body?.detail ? String(body.detail) : `HTTP ${response.status}`);
-    return body;
-  } catch (error) {
-    throw new Error(error?.name === 'AbortError' ? 'timed out' : error?.message || 'unreachable');
-  } finally { clearTimeout(timer); }
-}
 
 /** A 1 s clock for counting data ages up between polls; it stops while the tab is hidden. */
 export function useNow(ms = 1000) {

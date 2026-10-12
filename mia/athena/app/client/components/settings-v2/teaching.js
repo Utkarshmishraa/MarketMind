@@ -1,3 +1,5 @@
+import {createLearnPreference} from '../ui/learn-preference';
+
 // T-397 teaching layer, written for THIS page (trader review must-fix 7): what each rule protects, whether a gate can be
 // overridden, and what a risk change does in money. Learn mode is OFF until the user turns it on (remembered per
 // browser, a convenience only). Teaching text never approves, ranks or recommends; it explains the rule on screen.
@@ -31,9 +33,4 @@ export const TOUR = [
 ];
 
 export const LEARN_KEY = 'mia.settings.learn';
-export function readLearn(storage) {
-  try { return (storage ?? globalThis.localStorage)?.getItem(LEARN_KEY) === 'on'; } catch { return false; }
-}
-export function writeLearn(on, storage) {
-  try { (storage ?? globalThis.localStorage)?.setItem(LEARN_KEY, on ? 'on' : 'off'); } catch { /* preference only */ }
-}
+export const {readLearn, writeLearn} = createLearnPreference(LEARN_KEY);

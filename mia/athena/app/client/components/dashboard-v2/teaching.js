@@ -1,3 +1,5 @@
+import {createLearnPreference} from '../ui/learn-preference';
+
 // T-395 teaching layer, built for THIS page (review must-fix 7). Learn mode is never automatic: OFF until the user turns
 // it on, and the choice is remembered per browser (a convenience only). "why?" is always available on every KPI.
 
@@ -32,9 +34,4 @@ export const TOUR = [
 ];
 
 export const LEARN_KEY = 'mia.dash.learn';
-export function readLearn(storage) {
-  try { return (storage ?? globalThis.localStorage)?.getItem(LEARN_KEY) === 'on'; } catch { return false; }
-}
-export function writeLearn(on, storage) {
-  try { (storage ?? globalThis.localStorage)?.setItem(LEARN_KEY, on ? 'on' : 'off'); } catch { /* preference only */ }
-}
+export const {readLearn, writeLearn} = createLearnPreference(LEARN_KEY);

@@ -1,11 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { cloneElement, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { addSessionNote, addSessionScreenshot, backendFetch, confirmSessionStep, getBatchHealth, getSessionNotes, getSessionToday } from '@/lib/api-client';
 import { orchestratorBaseUrl } from '@/lib/backend-transport';
 import PageHeader from './ui/PageHeader';
 import styles from './SessionControl.module.css';
+import WarningTooltip from './ui/WarningTooltip';
 import {istClock} from '@/lib/ist-format';
 import {loadSettingsOverview} from '@/lib/settings-overview';
 import {ALERT_CAP_PATH, READ_ONLY_TEXT, alertCapBody, buildControls} from '@/lib/session-controls';
@@ -63,14 +64,6 @@ function localIso(value) {
 function nowLocalValue() {
   const ist = new Date(Date.now() + 5.5 * 3600 * 1000);
   return ist.toISOString().slice(0, 16);
-}
-
-function Warned({ warning, children }) {
-  const id = useId();
-  return <span className={styles.warned}>
-    {cloneElement(children, { 'aria-describedby': id })}
-    <span id={id} role="tooltip" className={styles.tooltip}>{warning}</span>
-  </span>;
 }
 
 export default function SessionControl() {
@@ -224,16 +217,16 @@ export default function SessionControl() {
                   <span className={styles.desc} title={`${detail} · ${s.when}`}>{detail} <span className={styles.when}>· {s.when}</span></span>
                 </div>
                 <div className={styles.rowActions}>
-                  <Warned warning={s.warning}>
+                  <WarningTooltip className={styles.warned} tooltipClassName={styles.tooltip} warning={s.warning}>
                     {s.action.href
                       ? <Link className={styles.button} href={s.action.href}>{s.action.label}</Link>
                       : <button type="button" className={styles.button} onClick={load} disabled={busy}>{s.action.label}</button>}
-                  </Warned>
-                  <Warned warning="Records that you checked this step at the current time. It does not change anything in the system.">
+                  </WarningTooltip>
+                  <WarningTooltip className={styles.warned} tooltipClassName={styles.tooltip} warning="Records that you checked this step at the current time. It does not change anything in the system.">
                     <button type="button" className={styles.confirm} data-done={confirmed ? 'true' : undefined} onClick={() => confirm(s.step)}>
                       {confirmed ? `Done ${istTime(confirmed.confirmed_at)}` : 'Mark done'}
                     </button>
-                  </Warned>
+                  </WarningTooltip>
                 </div>
               </li>;
             })}
@@ -250,9 +243,9 @@ export default function SessionControl() {
                 {['observation', 'price', 'alert', 'ai', 'system', 'other'].map(c => <option key={c}>{c}</option>)}
               </select>
               <input aria-label="Note text" maxLength={2000} value={noteText} onChange={e => setNoteText(e.target.value)} placeholder="What did you see?" required />
-              <Warned warning="Saved as session evidence for the after-market review. Do not paste passwords, tokens or account numbers.">
+              <WarningTooltip className={styles.warned} tooltipClassName={styles.tooltip} warning="Saved as session evidence for the after-market review. Do not paste passwords, tokens or account numbers.">
                 <button type="submit" className={styles.button}>Save</button>
-              </Warned>
+              </WarningTooltip>
             </form>
             {notes.length > 0 && <ol className={styles.list}>
               {notes.slice().reverse().slice(0, 20).map((n, i) => <li key={i}><time>{istTime(n.recorded_at)}</time> <b>{n.category}</b> {n.text}</li>)}
@@ -270,9 +263,9 @@ export default function SessionControl() {
               <label>Received (IST)<input type="datetime-local" value={shot.receivedAt} onChange={e => setShot(v => ({ ...v, receivedAt: e.target.value }))} required /></label>
               <label>Symbol<input maxLength={40} value={shot.symbol} placeholder="optional" onChange={e => setShot(v => ({ ...v, symbol: e.target.value }))} /></label>
               <label className={styles.wide}>Note<input maxLength={1000} value={shot.note} placeholder="optional" onChange={e => setShot(v => ({ ...v, note: e.target.value }))} /></label>
-              <Warned warning="Stored on this machine only, hashed, as comparison evidence — not a verified trade. Crop out your name, phone number, account or portfolio details before saving.">
+              <WarningTooltip className={styles.warned} tooltipClassName={styles.tooltip} warning="Stored on this machine only, hashed, as comparison evidence — not a verified trade. Crop out your name, phone number, account or portfolio details before saving.">
                 <button type="submit" className={styles.button}>Save screenshot</button>
-              </Warned>
+              </WarningTooltip>
             </form>
           </details>
         </section>

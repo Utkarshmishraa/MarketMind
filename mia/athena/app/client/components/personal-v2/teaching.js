@@ -1,3 +1,5 @@
+import {createLearnPreference} from '../ui/learn-preference';
+
 // T-391 teaching layer, written for THIS page (T-389 section 13 patterns): a "why" on every chip, a glossary shown as an
 // overlay, one Learn line per step and a five-step tour. Learn mode is OFF by default (and stays OFF during the session
 // unless the user turns it on; remembered per browser, a convenience only). The tour never starts by itself.
@@ -52,9 +54,4 @@ export const TOUR = [
 ];
 
 export const LEARN_KEY = 'mia.pt.learn';
-export function readLearn(storage) {
-  try { return (storage ?? globalThis.localStorage)?.getItem(LEARN_KEY) === 'on'; } catch { return false; }
-}
-export function writeLearn(on, storage) {
-  try { (storage ?? globalThis.localStorage)?.setItem(LEARN_KEY, on ? 'on' : 'off'); } catch { /* preference only */ }
-}
+export const {readLearn, writeLearn} = createLearnPreference(LEARN_KEY);
