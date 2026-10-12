@@ -67,6 +67,10 @@ This validates the merged PR head, not the new post-merge T-669/T-371 work.
   Python wrapper test both pass. The allowlist accepts only loopback GET 503s
   for the exact optional catalogue/chart paths; all other failures remain
   blocking.
+- **T-671 — verified complete 12 Oct:** the dispatcher regression and ops suite
+  pass. The runner has also been exercised on the exact T-595 archive, with 16
+  functional and 2 visual mocked browser tests passing; snapshots were not
+  updated and backend calls stayed on loopback fixtures.
 - **T-371:** the probability/sizing slice passes, but the broader D-005
   regime-conditioned decision audit remains open; do not close the umbrella row.
 
