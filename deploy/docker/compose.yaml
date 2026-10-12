@@ -134,6 +134,7 @@ services:
     volumes:
       - athena-state:/opt/mia/athena/app/ai/data
       - insight-kite-session:/var/lib/mia/insight-session
+    networks: [backend, kite-egress]
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/live', timeout=3)"]
       interval: 15s
@@ -196,6 +197,7 @@ services:
     volumes:
       - insight-data-state:/var/lib/mia/insight-data
       - insight-kite-session:/var/lib/mia/insight-session:ro
+    networks: [backend, kite-egress]
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8004/health', timeout=3)"]
       interval: 15s
@@ -215,6 +217,10 @@ volumes:
 networks:
   backend:
     internal: true
+  # Only services that call external read-only Kite APIs receive egress. Their
+  # service-to-service traffic still uses the isolated backend network.
+  kite-egress:
+    driver: bridge
   host-ingress:
     driver: bridge
     driver_opts:

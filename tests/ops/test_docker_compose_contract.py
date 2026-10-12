@@ -59,7 +59,7 @@ def test_retired_wifi_gateway_implementation_and_launchers_are_absent():
     assert all(not path.exists() for path in retired), [path for path in retired if path.exists()]
 
 
-def test_client_host_ingress_keeps_backend_private_and_disables_egress_nat():
+def test_kite_services_have_outbound_network_without_publishing_api_ports():
     config = load_compose()
     services = config["services"]
     networks = config["networks"]
@@ -68,7 +68,13 @@ def test_client_host_ingress_keeps_backend_private_and_disables_egress_nat():
     assert networks["host-ingress"]["driver"] == "bridge"
     assert networks["host-ingress"]["driver_opts"]["com.docker.network.bridge.enable_ip_masquerade"] == "false"
     assert set(services["client"]["networks"]) == {"backend", "host-ingress"}
-    assert all(services[name]["networks"] == ["backend"] for name in EXPECTED_SERVICES - {"client"})
+    assert networks["kite-egress"]["driver"] == "bridge"
+    assert "internal" not in networks["kite-egress"]
+    assert set(services["athena"]["networks"]) == {"backend", "kite-egress"}
+    assert set(services["insight-data"]["networks"]) == {"backend", "kite-egress"}
+    assert services["orchestrator"]["networks"] == ["backend"]
+    assert services["tracker"]["networks"] == ["backend"]
+    assert all("ports" not in services[name] for name in EXPECTED_SERVICES - {"client"})
 
 
 def test_services_use_private_network_health_checks_and_bounded_logs():
