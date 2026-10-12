@@ -104,8 +104,10 @@ and history. Cross-provider takeover does not reuse the other provider's session
 attempt. `supersede ID --by NEW --reason ...` retires an inactive failed, blocked,
 or reassignable task only after its replacement is INTEGRATED. Any extant task
 worktree must be clean and scope-compliant; dirty work is preserved, never
-discarded. The event records the replacement SHA and reason, and superseded work
-is excluded from claims. Provider unavailability has a five-minute cooldown; a
+discarded. If its recorded worktree path is already absent, the checkpoint and
+branch remain in the audit record and the task can be superseded safely. The event
+records the replacement SHA and reason, and superseded work is excluded from
+claims. Provider unavailability has a five-minute cooldown; a
 proven stopped clean checkpoint is released for the other agent. Both unavailable
 means no token-consuming retry storm. Partial dirty work requires explicit
 completion in its preserved checkout before retry; it is never integrated.
