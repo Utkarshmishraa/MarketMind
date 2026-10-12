@@ -1,6 +1,6 @@
 import { expect, test } from './support/test';
 
-test('home session text is rendered after hydration without React mismatch errors', async ({ page }) => {
+test('Session text is rendered after hydration without React mismatch errors', async ({ page }) => {
   const reactErrors = [];
   page.on('console', (message) => {
     if (message.type() === 'error' && /hydration|#418|#425/i.test(message.text())) {
@@ -19,7 +19,7 @@ test('home session text is rendered after hydration without React mismatch error
     };
   });
 
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.goto('/session', { waitUntil: 'domcontentloaded' });
   await expect(page.getByText('Weekend', { exact: true })).toBeVisible();
   expect(reactErrors, reactErrors.join('\n')).toEqual([]);
 });
