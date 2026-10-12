@@ -35,6 +35,25 @@ for (const [route, name] of PAGE_TAB_NAMES) {
   });
 }
 
+test('active portfolio tab is not clipped at the More boundary', async ({page}) => {
+  await page.setViewportSize({width: 1536, height: 730});
+  await page.goto('/portfolio', {waitUntil: 'domcontentloaded'});
+  await expect(page).toHaveTitle('Portfolio · MarketMind');
+  const primary = page.getByRole('navigation', {name: 'Primary'});
+  const activeInBar = await primary.evaluate(nav => {
+    const link = nav.querySelector('[data-shell-nav-list] a[aria-current="page"]');
+    if (!link) return null;
+    const list = link.closest('[data-shell-nav-list]');
+    return list ? link.getBoundingClientRect().right - list.getBoundingClientRect().right : null;
+  });
+  if (activeInBar !== null) {
+    expect(activeInBar).toBeLessThanOrEqual(0.5);
+  } else {
+    await primary.getByRole('button', {name: /More pages/}).click();
+    await expect(primary.getByRole('link', {name: 'Portfolio', exact: true})).toBeVisible();
+  }
+});
+
 test('phone navigation uses the same Personal trades and Market insight names', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await page.goto('/personal-trades', {waitUntil: 'domcontentloaded'});

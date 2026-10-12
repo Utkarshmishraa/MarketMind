@@ -62,7 +62,7 @@ const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayout
  * The bar's fit: measures a hidden copy of every item (same classes, so short labels and density count) against the
  * nav's width, on every resize. Everything is on the bar when it fits; otherwise the last items go into the overflow list.
  */
-function useBarFit(navRef, measureRef, count) {
+function useBarFit(navRef, measureRef, count, pathname) {
   const [fit, setFit] = useState(count);
   useIsoLayoutEffect(() => {
     const nav = navRef.current, measure = measureRef.current;
@@ -77,7 +77,7 @@ function useBarFit(navRef, measureRef, count) {
     const ro = new ResizeObserver(run);
     ro.observe(nav); ro.observe(measure);
     return () => ro.disconnect();
-  }, [navRef, measureRef, count]);
+  }, [navRef, measureRef, count, pathname]);
   return Math.min(fit, count);
 }
 
@@ -99,7 +99,7 @@ export default function ShellV2({children, pathname, local = null, density = 'co
   const measureRef = useRef(null);
   const pageName = pageNameV2(pathname);
   const items = navItems(local);
-  const fit = useBarFit(navRef, measureRef, items.length);
+  const fit = useBarFit(navRef, measureRef, items.length, pathname);
   const shown = items.slice(0, fit), hidden = items.slice(fit);
   const moreActive = hidden.some((i) => !i.external && isActive(pathname, i.href));
   const homeActive = isActive(pathname, HOME.href) || pathname === '/';
@@ -165,11 +165,16 @@ export default function ShellV2({children, pathname, local = null, density = 'co
               aria-label={`${BRAND}: ${HOME.label}`} title={`${HOME.label} (${BRAND} home · version ${MARKETMIND_VERSION})`} aria-current={homeActive ? 'page' : undefined}>{BRAND}</Link>
             <span className={styles.version} aria-label={`Version ${MARKETMIND_VERSION}`} title={`Version ${MARKETMIND_VERSION}`} data-testid="marketmind-version">{MARKETMIND_VERSION}</span>
             <nav className={styles.nav} aria-label="Primary" ref={navRef}>
-              <div className={styles.navList}>
+              <div className={styles.navList} data-shell-nav-list>
                 {shown.map((item) => <NavItem key={item.href} item={item} pathname={pathname} className={styles.link} />)}
               </div>
               <div className={styles.navMeasure} ref={measureRef} aria-hidden="true">
-                {items.map((item) => <span key={item.href} className={styles.link}>{navText(item)}</span>)}
+                {items.map((item) => (
+                  <span key={item.href}
+                    className={isActive(pathname, item.href) ? `${styles.link} ${styles.active}` : styles.link}>
+                    {navText(item)}
+                  </span>
+                ))}
                 <span className={styles.link}>More (99) ▾</span>
               </div>
               {hidden.length ? (
