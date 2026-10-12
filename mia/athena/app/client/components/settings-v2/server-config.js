@@ -40,12 +40,17 @@ export function kiteRedirect({env = process.env, miaConf = null} = {}) {
   return {url: null, key: REDIRECT_KEY, source: 'not set', problem: null};
 }
 
+/** Pass the callback explicitly from the server runtime to avoid losing it in the standalone bundle. */
+export function runtimeKiteRedirect({redirectUrl, miaConf = null} = {}) {
+  return kiteRedirect({env: {MIA_KITE_REDIRECT_URL: redirectUrl}, miaConf});
+}
+
 /** True when the request headers carry the LAN gateway's mark (the gateway overwrites any value a client sends). */
 export function isLanRequest(headers) {
   try { return headers?.get?.(GATEWAY_HEADER) === '1'; } catch { return false; }
 }
 
-export async function loadSettingsConfig({headers = null} = {}) {
+export async function loadSettingsConfig({headers = null, redirectUrl = process.env.MIA_KITE_REDIRECT_URL} = {}) {
   let miaConf = null;
   try { miaConf = await readFile('/etc/mia/mia.conf', 'utf8'); } catch { miaConf = null; }
   let session = null;
@@ -53,7 +58,7 @@ export async function loadSettingsConfig({headers = null} = {}) {
   return {
     lan: isLanRequest(headers),
     machine: session?.machine || {role: null, source: 'unreadable'},
-    kiteRedirect: kiteRedirect({miaConf}),
+    kiteRedirect: runtimeKiteRedirect({redirectUrl, miaConf}),
     schedule: session?.schedule || null,
     calendar: session?.calendar || null,
     rules: session?.rules || null,

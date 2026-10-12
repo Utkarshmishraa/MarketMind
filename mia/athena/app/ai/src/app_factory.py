@@ -207,6 +207,8 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     # Environment must be loaded before settings.
     _preload_env_local()
+    from src.services.kite_auth_service import sync_insight_kite_session
+    sync_insight_kite_session()
 
     # Logging comes before every other subsystem.
     configure_logging()

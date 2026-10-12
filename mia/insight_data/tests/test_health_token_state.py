@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 import insight_data.api as insight_api
 from insight_data.chain import InsightData
-from insight_data.kite import KiteError
+from insight_data.kite import KiteError, credentials
 from insight_data.snapshots import SnapshotStore
 
 
@@ -78,3 +78,13 @@ def test_success_before_the_daily_reset_does_not_count():
     assert insight_api.kite_token_state(kite, True)[0] == "UNVERIFIED"
     assert insight_api.kite_reset_day(datetime(2026, 10, 5, 5, 59, tzinfo=insight_api.IST)) == "2026-10-04"
     assert insight_api.kite_reset_day(datetime(2026, 10, 5, 6, 0, tzinfo=insight_api.IST)) == "2026-10-05"
+
+
+def test_kite_credentials_read_the_dedicated_session_file(tmp_path, monkeypatch):
+    session = tmp_path / "session.env"
+    session.write_text("ZERODHA_API_KEY=fake-key\nZERODHA_ACCESS_TOKEN=fake-token\n", encoding="utf-8")
+    monkeypatch.setenv("ATHENA_KITE_ENV_FILE", str(session))
+    monkeypatch.delenv("ZERODHA_API_KEY", raising=False)
+    monkeypatch.delenv("ZERODHA_ACCESS_TOKEN", raising=False)
+
+    assert credentials() == ("fake-key", "fake-token")
