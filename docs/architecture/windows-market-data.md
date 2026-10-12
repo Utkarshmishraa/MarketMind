@@ -65,9 +65,11 @@ Docker validation on 13 Oct: the committed candidate `c2a336a3` built successful
 but Athena restarted before becoming healthy. The startup exception is `PermissionError` while opening the host-mounted
 `athena-state/.env.local`: its preserved mode is `0600`, so container UID 10001 cannot read it. The container permission
 behavior was reproduced using a disposable non-secret file. No credential contents were inspected and no permission
-changes were applied; the running stack was stopped to avoid a restart loop. Owner approval is pending for a narrowly
-scoped Windows ACL and container read permission fix. Keep the WSL originals and the C: recovery archive until Docker
-health and owner-side Kite/chart checks pass.
+changes were applied; the running stack was stopped to avoid a restart loop. The configured WSL `.env.local` and
+`/var/lib/mia/insight-session/session.env` paths were absent, so no WSL secrets were copied; the active config file came
+from the preserved prior Docker volume snapshot. Owner approval is pending for a narrowly scoped Windows ACL and
+container read permission fix. Keep the WSL originals and the C: recovery archive until Docker health and owner-side
+Kite/chart checks pass.
 
 ## Market data flow
 
