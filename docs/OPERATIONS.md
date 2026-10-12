@@ -9,7 +9,7 @@ starts with `$` inside WSL. `wsl -u root -- …` runs a command as administrator
 | Icon | What it does | When |
 |---|---|---|
 | **MarketMind** | Starts WSL and every service, opens VS Code (two log terminals) and the dashboards | Every morning, and after any reboot |
-| **Update MarketMind** | `git pull` + deploy + health check; rolls back by itself if the new version fails to install | Only outside market hours (it asks first during 09:00–15:35) |
+| **Update MarketMind** | Fetches `origin/main`, deploys that exact SHA, and runs health checks; it leaves the active checkout and local files untouched | Only outside market hours (it asks first during 09:00–15:35) |
 | **Repair MarketMind** | Checks GPU/WSL/local AI/VS Code/terminal profile and fixes what it can; `-CheckOnly` changes nothing | When something about the machine (not the app) looks wrong |
 | **MarketMind Terminal** | A WSL shell | To run the `$` commands below |
 | **Enable LAN Access** / **Disable LAN Access** | Open MIA from the phone or another PC on home Wi-Fi behind a login, or switch that off again (§11) | Once; again when the PC's Wi-Fi address changes |
