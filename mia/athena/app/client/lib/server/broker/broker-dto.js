@@ -17,7 +17,14 @@ export function brokerAccountDto(value) {
 }
 
 export function brokerResponseDto(value) {
-  return safeValue(value);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const allowed = [
+    'connected', 'already_connected', 'user_id', 'user_name', 'apiKeyHint', 'message', 'warning',
+    'detail', 'error', 'disconnected', 'removed',
+  ];
+  return Object.fromEntries(allowed
+    .filter((key) => Object.hasOwn(value, key))
+    .map((key) => [key, safeValue(value[key])]));
 }
 
 export function kiteStatusDto(value) {

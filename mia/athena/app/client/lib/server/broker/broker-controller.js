@@ -118,8 +118,8 @@ export const brokerController = {
       const body = brokerRequestDto(await asJson(request), ['request_token']);
       const result = await brokerService.completeKite(body);
       return response(brokerResponseDto(result.data), result.ok ? 200 : result.status);
-    } catch (error) {
-      return response({ detail: String(error) }, 500);
+    } catch {
+      return response({ detail: 'Kite authentication could not be completed.' }, 502);
     }
   },
   async disconnectKite(request) {
