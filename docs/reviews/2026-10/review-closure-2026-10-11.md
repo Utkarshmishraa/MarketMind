@@ -23,7 +23,7 @@ both production builds; 1,312 client unit tests; 223 mocked browser cases; 18
 visual checks; Python and operations suites; and the existing mutation floor.
 This validates the merged PR head, not the new post-merge T-669/T-371 work.
 
-## Still open
+## Still open at the 11 Oct review (later dispositions are recorded below)
 
 - **T-452:** rerun its layout-shift and 390 px desk-width acceptance against the
   current fixture build; T-663 fixed the named Next.js layout shifts, but does
@@ -95,3 +95,31 @@ spans do not contain a separating text node, while the measured range rows fit
 their available width. The assertion now inspects the spans individually; no
 layout change is needed. T-533 remains IN REVIEW until owner live-screen
 acceptance.
+
+
+## Owner review follow-up, 13 Oct 2026
+
+The owner asked to close fixed tickets and reconcile the remaining Codex work. The
+owner's explicit instruction is recorded as acceptance for the completed, merged
+items below. Current merged main/develop SHA: `e3fcf3e3`.
+
+Closed from IN REVIEW after checking their recorded acceptance evidence and merged
+ancestry: T-533, T-584, T-670, T-673, T-678, T-680, T-681, T-682, T-720, T-721,
+T-723, T-724, T-729, T-730, T-733, T-734, T-735, T-736, T-737, and T-738.
+T-426 was closed as implemented by T-370 (`531eb549`). T-731 and T-388 are
+SUPERSEDED: the final stacked chart layout is T-735, and Windows Docker plus
+private Tailscale access replaces the old WSL-mirrored topology.
+
+Still in review: T-722 (live KiteTicker state), T-732 (live margin/reachability
+check), and T-452 (rerun the original layout-shift audit, including Desk at
+390 px). At 15:24 IST the owner reported a live Kite session, but this execution
+environment could not reach the Docker named pipe, localhost port 3300, or the
+Tailnet hostname. No secrets or account figures were read; no broker writes were
+made. The after-15:45 evidence tickets T-429 and T-485 were not run before their
+allowed window.
+
+Codex IN PROGRESS remains T-286 (re-scope state migration to Windows storage),
+T-368 (replay inputs and historical rule execution), T-371 (remaining D-005
+regime audit), and T-725 (dead-code/component audit). T-287 moved to IN REVIEW: its
+shared gateway and WebSocket implementation are merged, with live verification
+blocked by the host access issue above.
