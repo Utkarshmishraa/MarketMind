@@ -616,9 +616,10 @@ body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-r
 /* the case column is a size container: its header follows its own width, not the window's */
 #desk-v2 .dv-case { container-type: inline-size; container-name: dvcase; }
 @container dvcase (max-width: 699px) { .dv-hdec-label { display: none; } }
-/* T-612.2: the stage strip (one 28 px line under the desk tabs; counts are buttons; chevron separators drawn, not typed) */
-.dv-stagestrip { display: flex; align-items: stretch; height: 28px; margin: 0 0 4px; border-top: 1px solid var(--dv-line); border-bottom: 1px solid var(--dv-line); overflow: hidden; flex: none; background: var(--dv-s2); }
-.dv-stagebtn { flex: 1 1 auto; min-width: max-content; display: inline-flex; align-items: center; justify-content: center; gap: 2px; border: 0; background: transparent; color: var(--dv-mu); letter-spacing: -0.01em;
+/* T-736: every stage count stays reachable when its clearer lane name needs more width. */
+.dv-stagestrip { display: flex; align-items: stretch; height: 28px; margin: 0 0 4px; border-top: 1px solid var(--dv-line); border-bottom: 1px solid var(--dv-line); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; flex: none; background: var(--dv-s2); }
+.dv-stagestrip::-webkit-scrollbar { display: none; }
+.dv-stagebtn { flex: 0 0 auto; min-width: max-content; display: inline-flex; align-items: center; justify-content: center; gap: 1px; border: 0; background: transparent; color: var(--dv-mu); letter-spacing: -0.01em;
   font: inherit; font-size: 12px; padding: 0 1px; cursor: pointer; position: relative; white-space: nowrap; }
 .dv-stagebtn + .dv-stagebtn { box-shadow: inset 1px 0 0 var(--dv-line); }
 .dv-stagebtn:hover { background: var(--dv-s3); color: var(--dv-tx); }

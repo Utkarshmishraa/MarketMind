@@ -291,7 +291,25 @@
       {k: `Observed hit rate, ${view.session || 'session'}`, v: `${fmt(h.session)}${why.length ? ` · ${pending.length} without an outcome yet (${why.join(', ').toLowerCase().replace(/_/g, ' ')})` : ''}`},
       {k: 'Basis', v: `${h.basis || ''}`.trim() || 'UNPROVEN · observe-only', tone: 'act'}];
   };
-  if (typeof module !== 'undefined' && module.exports) { module.exports = {SECTIONS, MAP, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines}; return; }
+  const paperIdeaTime = (idea, F) => {
+    const events = Array.isArray(idea?.events) ? idea.events : [];
+    const state = String(idea?.status || '').toUpperCase();
+    const fired = events.find(e => e.type === 'ACTIVATED' || e.type === 'NEW_IDEA');
+    if (fired || state === 'ACTIVE') {
+      const at = fired?.at || idea?.entry_at;
+      return at ? `Triggered ${F.stamp(at)} IST` : 'Triggered · time unavailable';
+    }
+    const stateEvent = state === 'APPROACHING'
+      ? [...events].reverse().find(e => e.type === 'APPROACHING')
+      : ['WATCH', 'WATCH_ONLY', 'WATCHLIST', 'PLAN'].includes(state)
+        ? [...events].reverse().find(e => ['WATCH', 'WATCH_ONLY', 'WATCHLIST', 'PLAN'].includes(e.type))
+        : events.find(e => e.type === 'IDEA');
+    const at = stateEvent?.at || (state === 'APPROACHING' ? idea?.approaching_at : null) ||
+      (['WATCH', 'WATCH_ONLY', 'WATCHLIST', 'PLAN'].includes(state) ? idea?.first_seen || idea?.created_at : null);
+    const label = state === 'APPROACHING' ? 'Approaching' : ['WATCH', 'WATCH_ONLY', 'WATCHLIST', 'PLAN'].includes(state) ? 'Watching' : 'Trigger set';
+    return at ? `${label} ${F.stamp(at)} IST` : `${label} · time unavailable`;
+  };
+  if (typeof module !== 'undefined' && module.exports) { module.exports = {SECTIONS, MAP, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime}; return; }
   if (!root) return;
 
   const KEY = 'mia.desk.review';   // last opened section: a per-viewer convenience only
@@ -447,7 +465,8 @@
       items.forEach(r => {
         const det = el('details', 'dv-ritem'); const sum = el('summary');
         const out = OUTCOME[r.outcome] || [F.words(r.outcome), 'mute'];
-        sum.append(el('span', 'num', F.hhmm(r.entry_at || r.triggered_at)), el('strong', null, r.tradingsymbol || r.symbol || '—'), el('span', null, F.words(r.family) || '—'),
+        const triggeredAt = r.triggered_at || r.entry_at;
+        sum.append(el('span', 'num', triggeredAt ? `Triggered ${F.stamp(triggeredAt)} IST` : 'Triggered · time unavailable'), el('strong', null, r.tradingsymbol || r.symbol || '—'), el('span', null, F.words(r.family) || '—'),
           el('span', 'num', `${F.price(r.entry)} / ${F.price(r.stop)} / ${F.price((r.targets || [])[0])}`), tag(out[0], out[1]), el('span', 'num', signed(r.r_multiple, 2, ' R')),
           el('span', 'num', num(r.net_rupees_1_lot) ? `₹ ${signed(r.net_rupees_1_lot, 0)}` : '₹ —'));
         if (r.exit_reason && r.outcome === 'T1_BEFORE_STOP') sum.appendChild(tag(r.exit_reason, 'mute'));
@@ -726,10 +745,10 @@
       const hiddenShorts = st.ideas.filter(i => seg0(i) === st.segment && shortStock(i)).length;
       const row = i => {
         const p = st.profiles.get(String(i.symbol || '').toUpperCase());
-        return [F.hhmm(i.entry_at || i.events?.[0]?.at), nameOf(i), i.kind === 'OPTION' ? 'BUY' : (i.side || '—'), F.words(i.status), `${F.price(i.entry)} / ${F.price(i.stop)} / ${F.price((i.targets || [])[0])}`,
+        return [paperIdeaTime(i, F), nameOf(i), i.kind === 'OPTION' ? 'BUY' : (i.side || '—'), F.words(i.status), `${F.price(i.entry)} / ${F.price(i.stop)} / ${F.price((i.targets || [])[0])}`,
           F.words(i.family) || '—', st.segment === 'STOCK' ? `${p?.industry || 'sector —'} · ${p?.cap_bucket ? `${p.cap_bucket} cap` : 'cap bucket unknown'}` : (i.contract_reason || F.words(i.events?.at(-1)?.type) || '—'), chartBtn(i)];
       };
-      const headers = ['Time', 'Instrument', 'Side', 'Status', 'Entry / Stop / T1', 'Family', st.segment === 'STOCK' ? 'Sector · cap' : 'Last event', ''];
+      const headers = ['Trigger / state time', 'Instrument', 'Side', 'Status', 'Entry / Stop / T1', 'Family', st.segment === 'STOCK' ? 'Sector · cap' : 'Last event', ''];
       const kids = [el('p', 'dv-note', 'Recorded ideas, not broker executions and not your trades. UNPROVEN rule matches.'),
         el('h3', 'dv-rh3', `Triggered (paper) · ${live.length} open`), live.length ? table(headers, live.map(row)) : el('p', 'dv-empty', 'No open paper ideas in this segment.')];
       // 8 Oct 2026 (user: overnight carry allowed): every carried option idea says the gap / weekend risk and trading days to expiry
@@ -744,7 +763,7 @@
       kids.push(el('h3', 'dv-rh3', `Watchlist & pending (paper) · ${pend.length}`), pend.length ? table(headers, pend.map(row)) : el('p', 'dv-empty', 'Nothing pending on watch.'));
       const appr = ['buy', 'sell'].flatMap(k => (st.top?.stocks?.[k] || []).filter(r => r.status === 'APPROACHING'));
       if (st.segment === 'STOCK') kids.push(el('h3', 'dv-rh3', `Daily scan: approaching · ${appr.length}${st.top?.scan?.as_of ? ` (scan ${F.stamp(st.top.scan.as_of)})` : ''}`),
-        appr.length ? table(['Symbol', 'Side', 'Status', 'Level', 'Why'], appr.map(r => [r.symbol, r.side || '—', F.words(r.status), F.price(r.trigger ?? r.level ?? r.entry), (r.reasons || []).slice(0, 2).join(' · ')])) : el('p', 'dv-empty', st.top ? 'No approaching setups in the last daily scan.' : 'Daily scan unavailable.'));
+        appr.length ? table(['Symbol', 'Side', 'Status', 'Scan time', 'Level', 'Why'], appr.map(r => [r.symbol, r.side || '—', F.words(r.status), r.as_of ? `${F.stamp(r.as_of)} IST` : 'time unavailable', F.price(r.trigger ?? r.level ?? r.entry), (r.reasons || []).slice(0, 2).join(' · ')])) : el('p', 'dv-empty', st.top ? 'No approaching setups in the last daily scan.' : 'Daily scan unavailable.'));
       if (hiddenShorts && !st.shorts) kids.push(el('p', 'dv-note', `${hiddenShorts} short (SELL) stock idea(s) hidden: tick "Short stock ideas" to show.`));
       body.replaceChildren(...kids);
       if (st.segment === 'STOCK') profiles(all.map(i => String(i.symbol || '').toUpperCase()));
@@ -894,5 +913,7 @@
     return null;
   };
 
-  root.MIA_DESK_REVIEW = {show, hide, open: id => open(id), SECTIONS, MAP, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines};
+  const reviewApi = {show, hide, open: id => open(id), SECTIONS, MAP, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime};
+  if (root) root.MIA_DESK_REVIEW = reviewApi;
+  if (typeof module !== 'undefined' && module.exports) module.exports = reviewApi;
 })(typeof window !== 'undefined' ? window : null);

@@ -131,12 +131,12 @@ function monitor() {
   active.forEach(r => { r.ltp = 110 + (tick % 5); r.pnl = (r.ltp - r.avg_price) * 65; r.r_multiple_now = Math.round((r.ltp - r.avg_price) / 10 * 100) / 100; /* the Tracker's trade R (SIMULATED) */ r.quote_age_seconds = 2 + (tick % 4); });   // every poll changes figures
   if (t589) active.forEach(r => { r.quote_stale = true; r.quote_age_seconds = 2800; });   // after the close: every quote is old
   if (t612) active.push(pos(40, 30, {key: 'pLINK', position_id: 'pLINK', name: 'SIMULATED NIFTY OCT 25400 CE (from an idea)', tradingsymbol: 'NIFTY26OCT25400CE', source: 'MIA_IDEA',
-    link: {link_id: 'LL', idea_id: 'i-link', basis: 'AUTO_SYMBOL', entered_at: iso(29)}, idea: {idea_id: 'i-link', name: 'SIMULATED NIFTY OCT 25400 CE', entry: 100, stop: 80, targets: [130], contract: contract('NIFTY26OCT25400CE', 'CE')}}));
+    link: {link_id: 'LL', idea_id: 'i-link', basis: 'AUTO_SYMBOL', entered_at: iso(29)}, idea: {idea_id: 'i-link', name: 'SIMULATED NIFTY OCT 25400 CE', entry: 100, stop: 80, targets: [130], contract: contract('NIFTY26OCT25400CE', 'CE'), events: [{type: 'NEW_IDEA', at: iso(35)}]}}));
   if (t603) active.push(   // after the figure churn: the cash leg keeps its own price scale
     pos(30, 50, {key: 'pINFY', position_id: 'pINFY', name: 'SIMULATED INFY (cash)', tradingsymbol: 'INFY', exchange: 'NSE', kind: 'EQUITY', quantity: 10, lots: null, avg_price: 1500, ltp: 1512, pnl: 120, stop: 1480, current_stop: 1480, targets: [1540]}),
     pos(31, 40, {key: 'pSHORT', position_id: 'pSHORT', name: 'SIMULATED NIFTY 13th w OCT 25600 CE (short)', tradingsymbol: 'NIFTY26O1325600CE', quantity: -65, side: 'SELL', avg_price: 40, ltp: 36, pnl: 260, stop: 60, current_stop: 60, targets: [20]}));
   return {version: `v${tick}`, as_of: iso(0), config: {poll_seconds: 15, quote_stale_seconds: 120, closed_linger_seconds: 0},
-    active, waiting: [{key: 'w1', link_id: 'L1', idea_id: 'i-w1', tradingsymbol: 'NIFTY26OCT25300CE', approved_at: iso(20), lapse_at: iso(-30), idea: {name: 'SIMULATED NIFTY OCT 25300 CE', entry: 90, stop: 70, targets: [110]}}],
+    active, waiting: [{key: 'w1', link_id: 'L1', idea_id: 'i-w1', tradingsymbol: 'NIFTY26OCT25300CE', approved_at: iso(20), lapse_at: iso(-30), idea: {name: 'SIMULATED NIFTY OCT 25300 CE', entry: 90, stop: 70, targets: [110], events: [{type: 'ACTIVATED', at: iso(40)}]}}],
     queue: {items: [qItem('25100', 5), qItem('25150', 15, {liquidity: {verdict: 'OK', bid: 111, ask: 112, as_of: iso(0.05), lot_size: 65}}),
       ...(t603 ? [stockIdea('S1', 6, 'BUY'), stockIdea('S2', 8, 'SELL')] : []), ...(t603 && t603More ? [stockIdea('S3', 0.5, 'BUY')] : []),
       ...(t652 ? [qItem('PE652', 3, {payload: {...qItem('PE652', 3).payload, side: 'SELL', contract: contract('NIFTY26OCT25000PE', 'PE', {strike: 25000, display_name: 'NIFTY OCT 25000 PE'})}})] : [])],
@@ -222,7 +222,11 @@ const server = http.createServer((req, res) => {
     rising: [{symbol: 'SIMSTK1', ltp: 101, change_pct: 1.2, gap_pct: 0.3, pdh: 100.5, pdl: 98, tag: 'BREAKOUT_PDH', tags: ['BREAKOUT_PDH'], rel_volume: 1.4}], falling: [{symbol: 'SIMSTK2', ltp: 95, change_pct: -1.5, pdh: 99, pdl: 96, tag: 'BREAKDOWN_PDL'}]});
   if (p.startsWith('/api/orchestrator/indicators/')) return json(res, {symbol: 'SIMSTK1', as_of: iso(0.1), price: {ltp: 101}, tf: {'5m': {close: 101, rsi14: 61.2}}, rules: {ce: {state: 'WATCH', conditions: [{id: 'x', label: 'SIMULATED', ok: false}]}}});
   if (p === '/api/orchestrator/ideas/top') return json(res, {stocks: {buy: [], sell: []}});
-  if (p === '/api/orchestrator/ideas') return json(res, {items: t612 ? [paperIdea()] : []});
+  if (p === '/api/orchestrator/ideas') return json(res, {items: t612 ? [paperIdea(),
+    {idea_id: 'i-link', status: 'ACTIVE', symbol: 'NIFTY', kind: 'OPTION', entry_at: iso(34), events: [{type: 'NEW_IDEA', at: iso(35)}]},
+    {idea_id: 'i-w1', status: 'ACTIVE', symbol: 'NIFTY', kind: 'OPTION', entry_at: iso(39), events: [{type: 'ACTIVATED', at: iso(40)}]},
+    {idea_id: 'i-approach', status: 'APPROACHING', symbol: 'SBILIFE', events: [{type: 'APPROACHING', at: iso(12)}]},
+    {idea_id: 'i-watch', status: 'WATCHLIST', symbol: 'DABUR', events: [{type: 'WATCHLIST', at: iso(22)}]}] : []});
   if (p === '/api/orchestrator/ideas/config') return json(res, {risk_limits: {mode: 'SHADOW', idea_gate: {mode: 'enforce', min_override_chars: 10, non_overridable_checks: ['fo_ban']}}, backtest_gate: {mode: 'shadow', allow_override: false}});
   if (p === '/api/orchestrator/inbox') return json(res, u.searchParams.get('view') === 'queue' ? {forwarding_enabled: false, items: u.searchParams.get('mode') === 'replay' ? [qItem('T1', 3, {test: true, received_at: iso(3)})] : []} : history());
   if (p === '/api/orchestrator/test-mode') return json(res, {enabled: true, active: true, label: 'TEST / HISTORICAL REPLAY (SIMULATED)', replay: {default_sessions: ['2026-10-05']}});
@@ -590,7 +594,11 @@ const server = http.createServer((req, res) => {
         await sleep(400);
         const tabNow = () => page.evaluate(() => document.querySelector('.dv-dtab[aria-selected="true"]')?.dataset.tab);
         assert.equal(await tabNow(), 'optbuy', `${tag}: Option buying is the default tab`);
-        assert.deepEqual(await page.locator('.dv-dtab').evaluateAll(ns => ns.map(n => n.querySelector('.dv-dlabel').textContent)), ['Option buying', 'Option selling', 'Equity', 'Other', 'All']);
+        assert.deepEqual(await page.locator('.dv-dtab').evaluateAll(ns => ns.map(n => n.querySelector('.dv-dlabel').textContent)), ['Option buying', 'Option selling', 'Equity', 'Other', 'All types']);
+        assert.equal(await page.locator('.dv-chip[data-filter="all"] span').nth(1).textContent(), 'All rows', `${tag}: row filter is distinct from instrument tabs`);
+        assert.deepEqual(await page.locator('.dv-stagebtn .dv-stagel').evaluateAll(ns => ns.map(n => n.textContent)),
+          ['Watch', 'Trigger', 'To approve', 'Waiting', 'Open', 'Ended'], `${tag}: compact stage names fit the strip`);
+        assert.match(await page.locator('.dv-dtab[data-tab="all"]').getAttribute('title'), /Every instrument type and every row/, `${tag}: All types tab scope is explicit`);
         assert.equal(await page.locator('#desk-v2 .dv-seg button', {hasText: /^(F&O|Stocks)$/}).count(), 0, `${tag}: the F&O / Stocks chips are replaced by the tabs`);
         const listed = () => page.evaluate(() => [...document.querySelectorAll('.dv-lane .dv-row:not(.dv-closedgrp):not(.is-gone)')].map(n => [n.dataset.key, window.MIA_DESK_V2.model().byKey.get(n.dataset.key)?.tab]));
         const cards = () => page.locator('#dv-watchpanel .dw-row').evaluateAll(ns => ns.map(n => n.dataset.key));
@@ -607,6 +615,15 @@ const server = http.createServer((req, res) => {
         assert.equal(got.equity, '2', `${tag}: Equity badge counts its two stock ideas`);
         assert.equal(got.optsell, '0', `${tag}: no option-selling idea or alert`);
         assert.equal(Number(got.all), Number(got.optbuy) + Number(got.optsell) + Number(got.equity) + Number(got.other), `${tag}: All = the sum`);
+        // Stage counts are jumps to the matching lane; they do not reclassify watched paper ideas as trades.
+        const activeStage = page.locator('.dv-stagebtn[data-stage="active"]');
+        assert.match(await activeStage.getAttribute('aria-label'), /Jump to the left-hand Active lane/);
+        await activeStage.click();
+        const activeVisible = await page.locator('.dv-list').evaluate(list => {
+          const box = list.getBoundingClientRect(), lane = document.querySelector('.dv-lane[data-lane="active"]').getBoundingClientRect();
+          return lane.top >= box.top - 1 && lane.top < box.bottom;
+        });
+        assert.equal(activeVisible, true, `${tag}: Open trades count jumps into the left-hand Active lane`);
         // alerts on this tab
         assert.equal(await page.locator('.dv-banner.is-crit').count() > 0 && await page.locator('.dv-alertline:not([hidden])').count(), 1, `${tag}: CRITICAL banner + alert line on Option buying`);
         // selection + scroll of Option buying (T-612: the Active positions are in the left list again, so the list scroll is
@@ -720,7 +737,7 @@ const server = http.createServer((req, res) => {
       await fetchFixture('/__fixture/t603?on=0');
       await fetchFixture('/__fixture/watchrows?n=0');
       await fetchFixture('/__fixture/flood?on=0');
-      console.log('[ok] T-603 desk tabs (Option buying / Option selling / Equity / Other / All)');
+      console.log('[ok] T-603 desk tabs (Option buying / Option selling / Equity / Other / All types)');
     }
     {   // T-612 (user 9 Oct ~20:05, Q1-Q8; supersedes the T-606 columns): the desk = ideas and alerts at every stage. On every
       // desk tab at 1366x768, 1536x730 and 1673x908: the LEFT column = the stage strip, then To approve, Approved · waiting,
@@ -788,6 +805,14 @@ const server = http.createServer((req, res) => {
         assert.ok(active.includes('pos:p3') && active.includes('pos:pLINK'), `${tag}: personal (p3) and linked (pLINK) open positions in Active ${active}`);
         assert.match(await page.locator('.dv-row[data-key="pos:p3"]').textContent(), /personal ·.*STOP REACHED/s, `${tag}: the personal position shows its stop alert`);
         assert.match(await page.locator('.dv-row[data-key="pos:pLINK"] .dv-rsub').textContent(), /^MIA idea · /, `${tag}: the linked position says it comes from an MIA idea`);
+        assert.match(await page.locator('.dv-row[data-key="pos:pLINK"] .dv-rsub').textContent(), /triggered 10:55 IST ·.*opened 11:00/, `${tag}: linked active idea shows the original trigger separately from the open time`);
+        assert.match(await page.locator('.dv-row[data-key="wait:w1"] .dv-rsub').textContent(), /triggered 10:50 IST · approved 11:10/, `${tag}: waiting idea shows trigger and approval times separately`);
+        await page.locator('.dv-dtab[data-tab="equity"]').click();
+        await sleep(150);
+        assert.match(await page.locator('.dv-row[data-key="appr:i-approach"] .dv-rsub').textContent(), /approaching since 11:18 IST/, `${tag}: approaching idea shows its transition time`);
+        assert.match(await page.locator('.dv-row[data-key="appr:i-watch"] .dv-rsub').textContent(), /watching since 11:08 IST/, `${tag}: watch-only idea shows its watch state time`);
+        await page.locator('.dv-dtab[data-tab="optbuy"]').click();
+        await sleep(150);
         // Ended today: folded by default; the strip's Ended count opens it; rows in first-fired order with label, time and reason
         assert.equal(await page.locator('.dv-lane[data-lane="ended"]').getAttribute('data-folded'), '1', `${tag}: Ended today is folded by default`);
         assert.match(await page.locator('.dv-lane[data-lane="ended"] .dv-lanehead').textContent(), /Ended today · \d+ lapsed · \d+ rejected/, `${tag}: the fold head counts by label`);
@@ -910,7 +935,7 @@ const server = http.createServer((req, res) => {
       assert.match(sub, /^BUY PE · bearish · /, `T-652: the lane row names the long put (${sub})`);
       assert.doesNotMatch(await row.textContent(), /SELL/, 'T-652: no SELL on the long-put row');
       assert.match(await page.locator('.dv-row[data-key="q:25100"] .dv-rsub').textContent(), /^BUY CE · bullish · /, 'T-652: a CE idea reads BUY CE · bullish');
-      assert.match(await page.locator('.dv-row[data-key="wait:w1"] .dv-rsub').textContent(), /^BUY CE · bullish · approved /, 'T-652: the approved, waiting option idea names its side');
+      assert.match(await page.locator('.dv-row[data-key="wait:w1"] .dv-rsub').textContent(), /^BUY CE · bullish · triggered .* · approved /, 'T-652: the approved, waiting option idea names its side and retains both trigger and approval time');
       await row.click();
       await page.waitForSelector('.dv-case .dv-box[data-step="idea"]');
       assert.equal(await page.locator('.dv-casehead .dv-sidetag').textContent(), 'BUY PE · bearish', 'T-652: the case header names the side');

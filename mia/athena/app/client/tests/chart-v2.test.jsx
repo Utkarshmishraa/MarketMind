@@ -115,7 +115,7 @@ describe('the rail: indices first, with ideas and trades collapsible below', () 
   it('groups live ideas by status and orders each group by its recorded event time', () => {
     const secs = railModel({ideas: [
       {idea_id: 'active-old', symbol: 'TCS', status: 'ACTIVE', entry_at: iso('10:05:00')},
-      {idea_id: 'active-new', symbol: 'RELIANCE', status: 'ACTIVE', entry_at: iso('11:15:00')},
+      {idea_id: 'active-new', symbol: 'RELIANCE', status: 'ACTIVE', entry_at: iso('11:15:00'), events: [{type: 'NEW_IDEA', at: iso('11:14:00')}]},
       {idea_id: 'approaching', symbol: 'SBILIFE', status: 'APPROACHING', events: [{type: 'APPROACHING', at: iso('11:30:00')}]},
       {idea_id: 'watch', symbol: 'DABUR', status: 'WATCH_ONLY', events: [{type: 'WATCHLIST', at: iso('11:20:00')}]},
       {idea_id: 'other', symbol: 'HDFCBANK', status: 'PENDING'},
@@ -124,10 +124,24 @@ describe('the rail: indices first, with ideas and trades collapsible below', () 
       ['active', 2], ['approaching', 1], ['watch', 1], ['other', 1],
     ]);
     expect(secs.groups[0].items.map(i => i.id)).toEqual(['active-new', 'active-old']);
-    expect(secs.groups[0].items[0].timeText).toContain('11:15 IST');
-    expect(secs.groups[1].items[0].timeText).toContain('11:30 IST');
-    expect(secs.groups[2].items[0].timeText).toContain('11:20 IST');
-    expect(secs.groups[3].items[0].timeText).toBe('time unavailable');
+    expect(secs.groups[0].items[0].timeText).toContain('Triggered 08 Oct, 11:14 IST');
+    expect(secs.groups[1].items[0].timeText).toContain('Approaching since 08 Oct, 11:30 IST');
+    expect(secs.groups[2].items[0].timeText).toContain('Watching since 08 Oct, 11:20 IST');
+    expect(secs.groups[3].items[0].timeText).toBe('Trigger set time unavailable');
+  });
+  it('keeps the original firing time on ended ideas and does not call a watch event a trigger', () => {
+    const secs = railModel({ideas: [
+      {idea_id: 'active-with-exit-event', symbol: 'TCS', status: 'ACTIVE', entry_at: iso('10:05:00'), events: [
+        {type: 'NEW_IDEA', at: iso('10:04:00')}, {type: 'STOP_HIT', at: iso('11:00:00')},
+      ]},
+      {idea_id: 'watch-with-trigger-level', symbol: 'DABUR', status: 'WATCHLIST', events: [
+        {type: 'IDEA', at: iso('09:10:00')}, {type: 'WATCHLIST', at: iso('09:20:00')},
+      ]},
+    ]}).find(s => s.id === 'ideas');
+    const active = secs.groups.flatMap(g => g.items).find(i => i.id === 'active-with-exit-event');
+    const watching = secs.groups.flatMap(g => g.items).find(i => i.id === 'watch-with-trigger-level');
+    expect(active.timeText).toContain('Triggered 08 Oct, 10:04 IST');
+    expect(watching.timeText).toContain('Watching since 08 Oct, 09:20 IST');
   });
 });
 

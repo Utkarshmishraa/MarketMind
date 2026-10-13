@@ -4,14 +4,16 @@ describe('research presentation does not approve entries',()=>{
   const now=new Date('2026-10-02T06:00:00Z');
   it('never treats an old or untimed trigger as a buy-now',()=>{
     expect(researchTiming({status:'TRIGGERED'},null,now).label).toBe('UNTIMED · DO NOT CHASE');
-    expect(researchTiming({status:'TRIGGERED'},'2026-10-01',now)).toMatchObject({stale:true,label:'TRIGGERED 1 Oct · DO NOT CHASE'});
+    expect(researchTiming({status:'TRIGGERED'},'2026-10-01',now)).toMatchObject({stale:true,label:'UNTIMED · DO NOT CHASE'});
     // a real timestamp is shown, never called "untimed"; a fresh trigger carries no caveat
-    expect(researchTiming({status:'TRIGGERED',entry_at:'2026-10-02T05:30:00Z'},null,now).label).toBe('TRIGGERED 11:00 · DO NOT CHASE');
-    expect(researchTiming({status:'TRIGGERED',entry_at:'2026-10-01T05:30:00Z'},null,now).label).toBe('TRIGGERED 1 Oct 11:00 · DO NOT CHASE');
-    expect(researchTiming({status:'TRIGGERED',entry_at:'2026-10-02T05:59:00Z'},null,now).label).toBe('TRIGGERED 11:29');
+    expect(researchTiming({status:'TRIGGERED',entry_at:'2026-10-02T05:30:00Z'},null,now).label).toBe('TRIGGERED 2 Oct 11:00 IST · DO NOT CHASE');
+    expect(researchTiming({status:'TRIGGERED',entry_at:'2026-10-01T05:30:00Z'},null,now).label).toBe('TRIGGERED 1 Oct 11:00 IST · DO NOT CHASE');
+    expect(researchTiming({status:'TRIGGERED',entry_at:'2026-10-02T05:59:00Z'},null,now).label).toBe('TRIGGERED 2 Oct 11:29 IST');
   });
   it('watch is not entered; stop/partial profit is an exit review',()=>{
-    expect(researchTiming({status:'APPROACHING'},'2026-10-02',now).label).toContain('NOT ENTERED');
+    expect(researchTiming({status:'APPROACHING',as_of:'2026-10-02T05:45:00Z'},null,now).label).toBe('APPROACHING · scan 2 Oct 11:15 IST · NOT ENTERED');
+    expect(researchTiming({status:'WATCHLIST',entry_at:'2026-10-02T05:59:00Z'},null,now).label).toBe('WATCH · time unavailable · NOT ENTERED');
+    expect(researchTiming({status:'TRIGGERED',as_of:'2026-10-02T05:59:00Z'},null,now).label).toBe('UNTIMED · DO NOT CHASE');
     expect(researchTiming({status:'STOP_HIT'},'2026-10-02',now).label).toBe('EXIT / REVIEW');
     expect(researchTiming({status:'TARGET_1_HIT'},'2026-10-02',now).label).toBe('EXIT / REVIEW');
   });
@@ -31,7 +33,7 @@ describe('research presentation does not approve entries',()=>{
   it('never relabels a fresh option watch or armed setup as an entry trigger',()=>{
     for (const status of ['WATCH_ONLY','WATCHLIST','WATCH_CE','WATCH_PE','WATCHING','ARMED','SETUP_FORMING','WAIT']) {
       const result=researchTiming({status,entry_at:'2026-10-02T05:59:00Z',segment:'FNO'},null,now);
-      expect(result.label).toBe('WATCH · NOT ENTERED');
+      expect(result.label).toBe('WATCH · time unavailable · NOT ENTERED');
       expect(result.note).toContain('risk approval');
     }
   });

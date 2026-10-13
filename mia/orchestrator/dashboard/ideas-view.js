@@ -508,7 +508,7 @@
   function waitDesc(w) {
     const idea = w.idea || {};
     return {key: `wait:${w.key}`, kind: 'waiting', title: idea.name || w.tradingsymbol || w.idea_id, tradingsymbol: w.tradingsymbol, exchange: 'NFO',
-      sub: `approved ${stamp(w.approved_at)} · waiting for your entry${lotOf(idea.contract?.lot_size, idea.lot_size) ? ` · Lot ${lotOf(idea.contract?.lot_size, idea.lot_size)}` : ''}`, token: idea.instrument_token, ideaId: w.idea_id, instrument: 'contract', optionLike: true,
+      sub: `${triggeredTime(idea)} · approved ${stamp(w.approved_at)} · waiting for your entry${lotOf(idea.contract?.lot_size, idea.lot_size) ? ` · Lot ${lotOf(idea.contract?.lot_size, idea.lot_size)}` : ''}`, token: idea.instrument_token, ideaId: w.idea_id, instrument: 'contract', optionLike: true,
       levels: {entry: idea.entry, stop: idea.stop, trail: null, targets: idea.targets || []},
       headline: w.entry_condition || 'Approved — waiting for entry', tone: 'na',
       figures: [['Entry', price(idea.entry)], ['SL', price(idea.stop)], ['T1', price((idea.targets || [])[0])], ['T2', price((idea.targets || [])[1])]],
@@ -722,6 +722,12 @@
   function side(idea) { return idea.kind === 'OPTION' ? 'BUY' : (idea.side || 'UNKNOWN'); }
   const targetHit = idea => (idea.events || []).some(e => /^TARGET(?:_\d+)?_HIT$/.test(e.type));
   const triggered = idea => (idea.events || []).some(e => e.type === 'ACTIVATED' || e.type === 'NEW_IDEA');
+  const ideaEventAt = (idea, re, last = false) => {
+    const events = (Array.isArray(idea?.events) ? idea.events : []).filter(e => re.test(String(e?.type || '').toUpperCase()) && e.at);
+    return (last ? events.at(-1) : events[0])?.at || null;
+  };
+  const ideaTime = (label, at) => `${label} ${at ? `${stamp(at)} IST` : 'time unavailable'}`;
+  const triggeredTime = idea => ideaTime('Triggered', ideaEventAt(idea, /^(ACTIVATED|NEW_IDEA)$/) || idea?.entry_at || null);
   // Mirrors /ideas?notified_only: an inbox event is not proof of Telegram delivery.
   const notified = idea => idea.notify !== false && (idea.events || []).some(e => !(idea.silent_events || []).includes(e.event_id));
   const NOT_LIVE = new Set(['EXPIRED', 'INVALID_CONTRACT']);
@@ -783,7 +789,7 @@
       chips.appendChild(Object.assign(el('span', 'idea-chip is-carried', 'CARRIED OVERNIGHT'), {title: carry.notes.join(' ')}));
       if (carry.dte !== null) chips.appendChild(Object.assign(el('span', `idea-chip${carry.dteLow ? ' is-invalid' : ''}`, `${carry.dte} trading day${carry.dte === 1 ? '' : 's'} to expiry`), {title: carry.dteText}));
     }
-    chips.appendChild(el('span', 'idea-when', `Triggered ${ist(idea.entry_at)}`));
+    chips.appendChild(el('span', 'idea-when', triggeredTime(idea)));
     const kpis = el('div', 'idea-kpis');
     const ps = paperStop(idea);   // 8 Oct 2026: "Current stop (trailed)" + the stop at entry beside it
     for (const [name, value, sub] of [['Entry', money(idea.entry)], [ps.label, money(idea.stop), ps.sub],
@@ -926,7 +932,7 @@
     rows.filter(r => shortsBox.checked || r.side !== 'SELL').forEach(r => {
       const buy = r.side === 'BUY';
       const chip = el('span', `pending-chip is-watch ${buy ? 'is-buy' : 'is-sell'}`,
-        `${buy ? '▲ BUY' : '▼ SELL'} ${r.symbol} ${buy ? 'above' : 'below'} ${money(r.trigger)} · ${r.distance_atr} ATR away`);
+        `${buy ? '▲ BUY' : '▼ SELL'} ${r.symbol} ${buy ? 'above' : 'below'} ${money(r.trigger)} · ${r.distance_atr} ATR away · scan ${r.as_of ? `${stamp(r.as_of)} IST` : 'time unavailable'}`);
       const p = profiles.get(String(r.symbol || '').toUpperCase()) || {};
       chip.textContent += ` · ${r.industry || p.industry || 'Sector —'} · ${p.cap_bucket ? `${p.cap_bucket} cap` : 'cap bucket unknown'}`;
       chip.title = [r.company, r.industry, `scan ${r.as_of}`, ...(r.reasons || []), profileNote].filter(Boolean).join(' · ');
@@ -955,11 +961,11 @@
     rows.forEach(idea => {
       const last = idea.events.at(-1);
       const idea_ = idea.events.find(e => e.type === 'IDEA');
-      const when = ist(idea.events[0].at);
+      const watchAt = ideaEventAt(idea, /^(WATCHLIST|WATCH|WATCH_ONLY|PLAN)$/) || idea.first_seen || idea.created_at || idea.events[0]?.at;
       const gone = isExpired(idea);
       const why = NOT_LIVE.has(idea.status) ? ` · ${(idea.contract_reason || words(idea.status)).toLowerCase()}` : gone ? ' · expired' : ' · pending';
-      const text = idea_ ? `${kiteName(idea.contract)} · BUY ${idea_.detail?.condition || 'above'} ${money(idea_.price)}${why}`
-        : `${kiteName(idea.contract)} · watch since ${when}${gone ? why : ''}`;
+      const text = idea_ ? `${kiteName(idea.contract)} · BUY ${idea_.detail?.condition || 'above'} ${money(idea_.price)} · trigger set ${idea_.at ? `${stamp(idea_.at)} IST` : 'time unavailable'}${why}`
+        : `${kiteName(idea.contract)} · ${ideaTime('watching since', watchAt)}${gone ? why : ''}`;
       const chip = el('span', `pending-chip ${gone ? 'is-expired' : idea_ ? 'is-pending' : 'is-watch'}`, text);
       chip.title = (idea.events[0].detail?.reasons || idea.reasons || []).join(' · ') + (last ? ` · last ${words(last.type)}` : '');
       list.appendChild(chip);
@@ -1918,7 +1924,7 @@
         entry.sig = sig;
         setText(entry.name, w.idea?.name || w.tradingsymbol || w.idea_id);
         setText(entry.cond, w.entry_condition || '', (w.idea?.reasons || []).join(' · '));
-        setText(entry.when, `approved ${hhmm(w.approved_at)}`);
+        setText(entry.when, `${triggeredTime(w.idea || {})} · approved ${hhmm(w.approved_at)} IST`);
         const cs = w.contract_state;
         const chipText = cs && cs !== 'VALID' ? (cs === 'UNVERIFIED' ? 'contract not verified' : `contract ${words(cs).toLowerCase()}`)
           : w.ambiguous ? `${w.candidates.same_contract.length} positions match — choose` : '';
