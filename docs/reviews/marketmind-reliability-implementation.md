@@ -817,3 +817,5 @@ Inventory: 663 substantive lines across sections 1–17.
 | P0 previous-session mismatch | ideas/service.py `_load_prev` | EXISTING BUT DEFECTIVE; fix implemented | Original regressions: 3 failed / 4 passed | Live acceptance pending; special-session calendar completeness remains a separate audit |
 | Missing-reference cache never recovered | ideas/service.py `_warm_prev` | EXISTING BUT DEFECTIVE; fix implemented | Backfill retry regression | Existing valid cache correction/invalidation remains to audit |
 | Retention defaults | signal_engine/store.py and spool.py | PARTIALLY IMPLEMENTED | Source: ticks 30 days, bars_1m 400 days, spool 3 days | Runtime configuration and long-term archive retention not verified; no data deleted |
+
+T-741: per-instrument receive/exchange freshness and truthful health implemented. Four new regressions failed on old code; 43 affected collector/service/restart/watch tests passed in 7.39s. UI consumption, real subscriptions and five actual sessions remain pending.

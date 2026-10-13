@@ -407,6 +407,7 @@ class Collector:
         self._ever_connected = False
         self._last_tick_at: Optional[float] = None          # epoch of the last received batch
         self._seen: Set[str] = set()
+        self._live_ticks: Dict[str, Tick] = {}
         self._gaps = GapTracker(in_session)
         self.gaps: List[GapEvent] = []
         self.reconnects = 0
@@ -444,7 +445,6 @@ class Collector:
                 self._depth -= len(old)
                 self.dropped += len(old)
                 self._emit_limited("queue_overflow", 60, dropped=self.dropped)
-            self._last_tick_at = now
 
     def _on_state(self, state: str, detail: str) -> None:
         with self._lock:
@@ -638,6 +638,13 @@ class Collector:
         self.ticks_in += len(ticks)
         for t in ticks:
             self._seen.add(t.symbol)
+            # Only validated, durably spooled live packets establish freshness.
+            # Spool replay deliberately does not populate this map.
+            previous = self._live_ticks.get(t.symbol)
+            if previous is None or t.ts_recv >= previous.ts_recv:
+                self._live_ticks[t.symbol] = t
+            received = t.ts_recv.timestamp()
+            self._last_tick_at = max(self._last_tick_at or received, received)
             sink(t)
         self.spool.ack(seq)                                      # only now: processed
         self._backoff = self._base_backoff                       # data flows: reset the back-off
@@ -648,9 +655,10 @@ class Collector:
         try:
             while not self._stopping:
                 self._apply_states()
+                # Validate queued receipts before the silence watchdog evaluates age.
+                self._drain_once(sink)
                 self._supervise()
                 self._apply_watch()
-                self._drain_once(sink)
                 await self._sleep(self._poll)
         finally:
             self._stop_port()
@@ -678,11 +686,30 @@ class Collector:
     def stats(self) -> dict:
         now = self._clock()
         age = None if self._last_tick_at is None else round(now - self._last_tick_at, 3)
+        instruments = {}
+        for symbol in self._token_symbol.values():
+            tick = self._live_ticks.get(symbol)
+            received = None if tick is None else tick.ts_recv
+            exchange = None if tick is None else tick.ts_exchange
+            receive_age = None if received is None else round(now - received.timestamp(), 3)
+            exchange_age = None if exchange is None else round(now - exchange.timestamp(), 3)
+            stale = (receive_age is not None and receive_age > self._stale_after
+                     or exchange_age is not None and exchange_age > self._stale_after)
+            instruments[symbol] = {
+                "state": "MISSING" if tick is None else "STALE" if stale else "LIVE",
+                "last_receive_at": received.isoformat() if received else None,
+                "last_exchange_at": exchange.isoformat() if exchange else None,
+                "receive_age_s": receive_age, "exchange_age_s": exchange_age,
+                "source": "WEBSOCKET" if tick else None,
+            }
         return {"ws": {"state": self._state, "connections": 1 if self._port_started else 0,
                        "reconnects_today": self.reconnects},
                 "reason": self._reason, "last_tick_age_s": age,
-                "symbols": {"subscribed": len(self.universe.tokens), "ticking": len(self._seen),
+                "symbols": {"subscribed": len(self.universe.tokens),
+                            "ticking": sum(instruments[s]["state"] == "LIVE" for s in self.universe.tokens),
+                            "seen": len(self._seen),
                             "gap_open": len(self._gaps.open_symbols)},
+                "instruments": instruments,
                 "queue": {"depth": self._depth, "dropped": self.dropped},
                 "gaps": len(self.gaps), "unknown_tokens": self.unknown_tokens, "bad_ticks": self.bad_ticks,
                 "ticks_in": self.ticks_in,

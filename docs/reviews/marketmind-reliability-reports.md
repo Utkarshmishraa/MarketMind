@@ -55,6 +55,31 @@ not prove every daily row is complete or economically correct.
 
 ## Strategy certification report
 
+## 14 Oct follow-up baseline and per-instrument health
+
+Bounded Orchestrator baseline: **649 passed, 12 failed**, 102.46s, stopped at the
+declared 12-failure limit. Failures include legacy non-blocking backtest assertions,
+approval/monitor fixtures lacking eligible evidence, and risk-check fixtures
+lacking historical expectancy. This does not establish the remaining tests pass.
+Data/Tracker/replay baseline: **1,005 passed, 8 skipped**, 58.41s. Skips remain
+unverified, not successes. All runs were fixture-only.
+
+T-741: collector previously used one received-batch timestamp and lifetime seen
+counts; health could report READY when BBB never ticked while AAA remained active.
+Unknown and malformed packets refreshed that timestamp. Four regressions failed
+before implementation. Valid durably-spooled packets now populate per-instrument
+receive/exchange ages and source; spool replay cannot establish live freshness.
+The existing configured stale threshold applies independently to each instrument,
+including required futures-volume tokens. Health names missing/stale instruments
+and distinguishes session-invalid, reconnecting, partial, stale, unavailable,
+recovering-gap, session-closed and live-data states from the process status.
+Collector/watch/new regressions: **26 passed**, 2.97s. Affected collector/service/restart/watch validation: **43 passed**, 7.39s.
+The silence watchdog drains queued valid receipts before evaluating age, avoiding
+a false reconnect while a fresh batch is queued. No UI or deployment was changed; historical/live five-session evidence
+remains pending. UI consumption of the new instrument map requires a scoped ticket.
+
+## Strategy certification status (continued)
+
 NOT CERTIFIED by this increment. Gate code already contains explicit missing,
 stale, unmapped and unproven evidence reasons. Its existence does not verify all
 metrics. Reconcile 200 trades / 40 sessions, 20 labelled-session research minimum,

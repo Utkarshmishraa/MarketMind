@@ -64,6 +64,11 @@ def build_health(*, cfg, packages: dict, universe_error: str | None, config_erro
             reasons.append(f"WEBSOCKET_{str(wstate or 'unknown').upper()}")
         elif session_open and (age is None or age > float(cfg.ws.stale_after_s)):
             reasons.append("NO_RECENT_TICKS")
+        if session_open:
+            affected = [f"{symbol}={row['state']}" for symbol, row in
+                        (collector or {}).get("instruments", {}).items() if row.get("state") != "LIVE"]
+            if affected:
+                reasons.append("INSTRUMENT_DATA: " + ", ".join(affected))
         if queue.get("dropped"):
             reasons.append("QUEUE_OVERFLOW")
         if syms.get("gap_open"):
@@ -82,9 +87,29 @@ def build_health(*, cfg, packages: dict, universe_error: str | None, config_erro
             status, reason = "DEGRADED", "; ".join(reasons)
 
     collector = collector or {}
+    instruments = collector.get("instruments", {})
+    ws_state = collector.get("ws", {}).get("state")
+    states = {row.get("state") for row in instruments.values()}
+    if ws_state == "session_invalid" or collector.get("reason") == "KITE_SESSION_INVALID":
+        data_state = "SESSION_INVALID"
+    elif not session_open:
+        data_state = "SESSION_CLOSED"
+    elif ws_state in ("reconnecting", "disconnected", "noreconnect"):
+        data_state = "RECONNECTING"
+    elif ws_state != "connected":
+        data_state = "UNAVAILABLE"
+    elif not states or "LIVE" not in states:
+        data_state = "DATA_STALE" if "STALE" in states else "UNAVAILABLE"
+    elif states != {"LIVE"}:
+        data_state = "PARTIAL_DATA"
+    elif collector.get("symbols", {}).get("gap_open"):
+        data_state = "RECOVERING_GAP"
+    else:
+        data_state = "MARKET_DATA_LIVE"
     return {
         "status": status, "reason": reason, "mode": cfg.gateway.mode, "strategy_enabled": bool(cfg.rules.enabled),
         "session_open": session_open,
+        "market_data_state": data_state, "instruments": instruments,
         "ws": collector.get("ws", {"state": "idle", "connections": 0, "reconnects_today": 0}),
         "last_tick_age_s": collector.get("last_tick_age_s"),
         "symbols": collector.get("symbols", {"subscribed": 0, "ticking": 0, "gap_open": 0}),
