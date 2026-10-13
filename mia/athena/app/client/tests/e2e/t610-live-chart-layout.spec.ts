@@ -52,7 +52,9 @@ const JOURNAL = {status: 'AVAILABLE', as_of: iso('11:41:00'), items: [
   {trade_id: 't2', order_id: 'o2', symbol: 'NIFTY26O1325200CE', exchange: 'NFO', product: 'MIS', side: 'BUY', quantity: 65, price: 119.0, at: iso('11:31:40')},
 ]};
 const IDEAS = [{idea_id: 'I1', symbol: 'HDFCBANK', kind: 'EQUITY', status: 'PENDING'}, {idea_id: 'I2', symbol: 'NIFTY', underlying: 'NIFTY', kind: 'OPTION', status: 'ACTIVE',
-  contract: {display_name: 'NIFTY 13th w OCT 25200 CE (fixture)', tradingsymbol: 'NIFTY26O1325200CE', exchange: 'NFO'}, underlying_invalidation: 25110}];
+  entry_at: iso('11:35:00'), contract: {display_name: 'NIFTY 13th w OCT 25200 CE (fixture)', tradingsymbol: 'NIFTY26O1325200CE', exchange: 'NFO'}, underlying_invalidation: 25110},
+{idea_id: 'I3', symbol: 'RELIANCE', kind: 'EQUITY', status: 'APPROACHING', events: [{type: 'APPROACHING', at: iso('11:30:00')}]},
+{idea_id: 'I4', symbol: 'DABUR', kind: 'EQUITY', status: 'WATCH_ONLY', events: [{type: 'WATCHLIST', at: iso('11:20:00')}]}];
 
 async function mockBackends(page: Page, requestedHistory: Array<{symbol: string | null; exchange: string | null}> = []) {
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
@@ -65,6 +67,7 @@ async function mockBackends(page: Page, requestedHistory: Array<{symbol: string 
   });
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json({items: POSITIONS})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/ideas*', route => route.fulfill(json({ideas: IDEAS})));
+  await page.route('**/api/orchestrator/events', route => route.fulfill({status: 200, contentType: 'text/event-stream', body: ': connected\n\n'}));
   await page.route('**/mia-backend/athena/broker/kite/trade-journal*', route => route.fulfill(json(JOURNAL)));
   await page.route('**/mia-backend/athena/zerodha/candles/history*', route => {
     const query = new URL(route.request().url()).searchParams;
@@ -91,6 +94,30 @@ test('retired chart=v1 URLs still open v2 and expose the index rail', async ({pa
   await expect(page.getByRole('link', {name: 'Back to the current chart'})).toHaveCount(0);
 });
 
+test('idea rail groups active, approaching and watch-only rows with their recorded IST time', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+  await page.goto('/chart?chart=v2');
+  await expect(page.getByTestId('chart-v2')).toBeVisible({timeout: 60_000});
+  const ideas = page.locator('[data-rail="ideas"]');
+  await ideas.locator(':scope > summary').click();
+
+  const active = ideas.locator('[data-idea-group="active"]');
+  const approaching = ideas.locator('[data-idea-group="approaching"]');
+  const watch = ideas.locator('[data-idea-group="watch"]');
+  await expect(active).toContainText('Active');
+  await expect(active).toContainText('NIFTY');
+  await expect(active).toContainText('08 Oct, 11:35 IST');
+  await expect(ideas.locator('[data-idea-group="other"]')).toContainText('HDFCBANK');
+  await approaching.locator('summary').click();
+  await expect(approaching).toContainText('RELIANCE');
+  await expect(approaching).toContainText('08 Oct, 11:30 IST');
+  await watch.locator('summary').click();
+  await expect(watch).toContainText('DABUR');
+  await expect(watch).toContainText('08 Oct, 11:20 IST');
+});
+
 test('indices stay above collapsible ideas and trades; an option idea shows both charts inline', async ({page}) => {
   const requestedHistory: Array<{symbol: string | null; exchange: string | null}> = [];
   await page.setViewportSize({width: 1366, height: 768});
@@ -111,7 +138,7 @@ test('indices stay above collapsible ideas and trades; an option idea shows both
   }
   expect(await indices.evaluate(el => Boolean(el.compareDocumentPosition(document.querySelector('[data-rail="ideas"]')) & Node.DOCUMENT_POSITION_FOLLOWING))).toBeTruthy();
   expect(await ideas.evaluate(el => Boolean(el.compareDocumentPosition(document.querySelector('[data-rail="trades"]')) & Node.DOCUMENT_POSITION_FOLLOWING))).toBeTruthy();
-  await ideas.locator('summary').click();
+  await ideas.locator(':scope > summary').click();
 
   const overlays = page.getByTestId('chart-v2-overlay-menu');
   await overlays.locator('summary').click();

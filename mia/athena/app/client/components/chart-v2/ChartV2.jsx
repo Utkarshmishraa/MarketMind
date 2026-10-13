@@ -25,7 +25,7 @@ const OVERLAYS = ['ema9', 'ema20', 'ema50', 'ema200', 'supertrend', 'vwap'];
 const VOLUME_COLOR = '#6b7a8f';   // >= 3:1 on the plot in both themes (review: #3a4352 was 1.82:1)
 const FREEZE_FILL = 'rgba(242, 181, 68, 0.16)';
 const FROZEN_EDGE = '#f2b544';
-const IDEAS_POLL_MS = 120_000;
+const IDEAS_POLL_MS = 60_000;
 // Live 8 Oct 2026 ("UI shows my trades late"): the rail read the Tracker every 60 s, so a new or closed trade took up to
 // a minute to show. The Tracker read is a local database read (the Tracker alone reads Kite, through Athena).
 export const POSITIONS_POLL_MS = PERSONAL_POLL_ACTIVE_MS;
@@ -51,13 +51,32 @@ function focusPriceScale(chart, level) {
   } catch { return false; }
 }
 
-/** Ideas poll: 120 s, zero requests while the tab is hidden, a refetch when it is shown again. */
-export function startIdeasPoll(onIdeas, { doc, fetcher = getJson, base = orchestratorBaseUrl(), setTimer, clearTimer } = {}) {
-  return createVisibilityPoller({
-    intervalMs: IDEAS_POLL_MS, doc, setTimer, clearTimer,
-    load: () => fetcher(`${base}/api/orchestrator/ideas?mode=live&limit=300`)
-      .then(b => onIdeas(Array.isArray(b) ? b : (b?.ideas || b?.items || []))).catch(() => {}),
-  });
+/** Refresh ideas on committed Orchestrator change hints; the 60 s GET is recovery, paused while hidden. */
+export function startIdeasPoll(onIdeas, { doc, fetcher = getJson, base = orchestratorBaseUrl(), setTimer, clearTimer,
+  EventSourceClass = globalThis.EventSource, eventsUrl = '/api/orchestrator/events' } = {}) {
+  const documentRef = doc ?? globalThis.document;
+  let stopped = false;
+  const load = () => {
+    if (stopped || documentRef?.hidden) return;
+    fetcher(`${base}/api/orchestrator/ideas?mode=live&limit=300`)
+      .then(b => onIdeas(Array.isArray(b) ? b : (b?.ideas || b?.items || []))).catch(() => {});
+  };
+  const stopPolling = createVisibilityPoller({ intervalMs: IDEAS_POLL_MS, doc: documentRef, setTimer, clearTimer, load });
+  let stream = null;
+  try {
+    if (typeof EventSourceClass === 'function') {
+      stream = new EventSourceClass(eventsUrl);
+      const onChange = event => {
+        try {
+          const change = JSON.parse(event.data || '{}');
+          if (change.type === 'resync' || ['new_idea', 'idea_state_changed'].includes(change.type)) load();
+        } catch { /* the recovery poll remains available */ }
+      };
+      stream.addEventListener('change', onChange);
+      stream.addEventListener('resync', onChange);
+    }
+  } catch { /* SSE is an acceleration path; the recovery poll remains available */ }
+  return () => { stopped = true; stopPolling(); stream?.close?.(); };
 }
 
 export default function ChartV2({ config }) {

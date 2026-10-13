@@ -111,6 +111,23 @@ describe('the rail: indices first, with ideas and trades collapsible below', () 
       ['idea-dabur', 'DABUR'], ['idea-tiindia', 'TIINDIA'],
     ]);
   });
+  it('groups live ideas by status and orders each group by its recorded event time', () => {
+    const secs = railModel({ideas: [
+      {idea_id: 'active-old', symbol: 'TCS', status: 'ACTIVE', entry_at: iso('10:05:00')},
+      {idea_id: 'active-new', symbol: 'RELIANCE', status: 'ACTIVE', entry_at: iso('11:15:00')},
+      {idea_id: 'approaching', symbol: 'SBILIFE', status: 'APPROACHING', events: [{type: 'APPROACHING', at: iso('11:30:00')}]},
+      {idea_id: 'watch', symbol: 'DABUR', status: 'WATCH_ONLY', events: [{type: 'WATCHLIST', at: iso('11:20:00')}]},
+      {idea_id: 'other', symbol: 'HDFCBANK', status: 'PENDING'},
+    ]}).find(s => s.id === 'ideas');
+    expect(secs.groups.map(g => [g.id, g.items.length])).toEqual([
+      ['active', 2], ['approaching', 1], ['watch', 1], ['other', 1],
+    ]);
+    expect(secs.groups[0].items.map(i => i.id)).toEqual(['active-new', 'active-old']);
+    expect(secs.groups[0].items[0].timeText).toContain('11:15 IST');
+    expect(secs.groups[1].items[0].timeText).toContain('11:30 IST');
+    expect(secs.groups[2].items[0].timeText).toContain('11:20 IST');
+    expect(secs.groups[3].items[0].timeText).toBe('time unavailable');
+  });
 });
 
 describe('T-610 idea visibility menu', () => {
@@ -278,28 +295,43 @@ describe("the Premium view asks Athena for the contract on its own exchange (NFO
   });
 });
 
-describe('the ideas poll: 120 s, paused while hidden, refetch on visibilitychange', () => {
-  it('makes zero requests while hidden and one on becoming visible', async () => {
+describe('the ideas stream: change hints refresh immediately, with a hidden-aware recovery poll', () => {
+  it('refreshes on idea changes/resync only, pauses hidden fetches, and closes the stream', async () => {
     const listeners = {};
     const doc = { hidden: false, addEventListener: (n, f) => { listeners[n] = f; }, removeEventListener: vi.fn() };
-    let tick = null, cleared = 0;
-    const setTimer = (fn, ms) => { expect(ms).toBe(120_000); tick = fn; return 1; };
+    let tick = null, cleared = 0, streamUrl = '', streamClosed = false;
+    const streamListeners = {};
+    class FakeEventSource {
+      constructor(url) { streamUrl = url; }
+      addEventListener(name, fn) { streamListeners[name] = fn; }
+      close() { streamClosed = true; }
+    }
+    const setTimer = (fn, ms) => { expect(ms).toBe(60_000); tick = fn; return 1; };
     const clearTimer = () => { cleared += 1; tick = null; };
     const fetcher = vi.fn(async () => ({ ideas: [{ id: 'I1' }] }));
     const got = [];
-    const stop = startIdeasPoll(v => got.push(v), { doc, fetcher, base: '/o', setTimer, clearTimer });
+    const stop = startIdeasPoll(v => got.push(v), { doc, fetcher, base: '/o', setTimer, clearTimer, EventSourceClass: FakeEventSource });
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(fetcher.mock.calls[0][0]).toBe('/o/api/orchestrator/ideas?mode=live&limit=300');
-    tick();
+    expect(streamUrl).toBe('/api/orchestrator/events');
+    streamListeners.change({data: JSON.stringify({type: 'decision_recorded'})});
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    streamListeners.change({data: JSON.stringify({type: 'new_idea'})});
     expect(fetcher).toHaveBeenCalledTimes(2);
+    streamListeners.resync({data: JSON.stringify({type: 'resync'})});
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    tick();
+    expect(fetcher).toHaveBeenCalledTimes(4);
     doc.hidden = true; listeners.visibilitychange();
     expect(cleared).toBe(1);
     expect(tick).toBeNull();
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    streamListeners.change({data: JSON.stringify({type: 'new_idea'})});
+    expect(fetcher).toHaveBeenCalledTimes(4);
     doc.hidden = false; listeners.visibilitychange();
-    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(fetcher).toHaveBeenCalledTimes(5);
     expect(typeof tick).toBe('function');
     stop();
+    expect(streamClosed).toBe(true);
     await Promise.resolve();
     expect(got[0]).toEqual([{ id: 'I1' }]);
   });

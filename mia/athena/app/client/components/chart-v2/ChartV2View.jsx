@@ -27,23 +27,30 @@ export function Why({ text, label }) {
 }
 
 function Rail({ sections, selectedKey, onSelect, stockValue, onStockChange, onStockSubmit, stockRef }) {
+  const items = rows => <ul className={styles.railList}>
+    {rows.map(it => (
+      <li key={it.key}>
+        <button type="button" className={styles.railItem} aria-current={selectedKey === it.key ? 'true' : undefined} onClick={() => onSelect(it)}>
+          <span className={styles.railLabel}>{it.label}</span>
+          {it.timeText && <small className={styles.ideaTime} data-testid="chart-v2-idea-time">{it.timeText}</small>}
+          {it.sub && <small className={styles.dim}>{it.sub}</small>}
+          {it.pnl && <small className={`${styles.num} ${styles.dim}`}>{it.pnl}</small>}
+        </button>
+      </li>
+    ))}
+  </ul>;
   return (
     <nav className={`${styles.rail} ${styles.side}`} aria-label="Symbols" data-side="rail">
       {sections.map(sec => (
         <details key={sec.id} className={styles.railSection} data-rail={sec.id} open={sec.id === 'indices'}>
           <summary className={styles.railHead}>{sec.title}<span className={styles.railCount}>{sec.items.length}</span></summary>
           {sec.items.length === 0 && <p className={styles.dim}>{sec.empty}</p>}
-          <ul className={styles.railList}>
-            {sec.items.map(it => (
-              <li key={it.key}>
-                <button type="button" className={styles.railItem} aria-current={selectedKey === it.key ? 'true' : undefined} onClick={() => onSelect(it)}>
-                  <span className={styles.railLabel}>{it.label}</span>
-                  {it.sub && <small className={styles.dim}>{it.sub}</small>}
-                  {it.pnl && <small className={`${styles.num} ${styles.dim}`}>{it.pnl}</small>}
-                </button>
-              </li>
-            ))}
-          </ul>
+          {sec.groups ? <div className={styles.ideaGroups}>
+            {sec.groups.map(group => <details key={group.id} data-idea-group={group.id} open={group.id === 'active'}>
+              <summary>{group.title}<span className={styles.railCount}>{group.items.length}</span></summary>
+              {group.items.length ? items(group.items) : <p className={styles.dim}>No {group.title.toLowerCase()} ideas.</p>}
+            </details>)}
+          </div> : items(sec.items)}
         </details>
       ))}
       <form className={styles.stockForm} onSubmit={onStockSubmit} role="search">
