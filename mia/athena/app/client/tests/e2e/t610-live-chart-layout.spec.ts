@@ -163,6 +163,14 @@ test('indices stay above collapsible ideas and trades; an option idea shows both
   await expect.poll(() => requestedHistory.some(x => x.symbol === 'NIFTY')).toBe(true);
   await expect.poll(() => requestedHistory.some(x => x.symbol === 'NIFTY26O1325200CE' && x.exchange === 'NFO')).toBe(true);
 
+  const desktopUnderlying = await underlyingPane.boundingBox();
+  const desktopOption = await optionPane.boundingBox();
+  expect(desktopUnderlying).not.toBeNull();
+  expect(desktopOption).not.toBeNull();
+  expect(desktopOption!.y).toBeGreaterThanOrEqual(desktopUnderlying!.y + desktopUnderlying!.height - 1);
+  expect(Math.abs(desktopOption!.x - desktopUnderlying!.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(desktopOption!.width - desktopUnderlying!.width)).toBeLessThanOrEqual(1);
+
   await page.setViewportSize({width: 390, height: 844});
   const underlyingBox = await underlyingPane.boundingBox();
   const optionBox = await optionPane.boundingBox();
@@ -293,15 +301,21 @@ for (const [width, height] of VISUAL_SIZES) {
     const ideas = page.locator('[data-rail="ideas"]');
     await expect(page.getByTestId('chart-v2')).toBeVisible({timeout: 60_000});
     await expect.poll(() => ideas.evaluate(el => (el as HTMLDetailsElement).open)).toBe(false);
-    await ideas.locator('summary').click();
+    await ideas.locator(':scope > summary').click();
     await page.locator('[data-rail="ideas"] button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).click();
     const pair = page.getByTestId('chart-v2-pair');
+    const frame = page.getByTestId('chart-v2-frame');
     await expect(pair).toBeVisible();
+    const frameBox = await frame.boundingBox();
     const underlying = await pair.getByTestId('chart-v2-underlying-pane').boundingBox();
     const option = await pair.getByTestId('chart-v2-option-pane').boundingBox();
+    expect(frameBox).not.toBeNull();
     expect(underlying).not.toBeNull();
     expect(option).not.toBeNull();
-    expect(option!.x).toBeGreaterThanOrEqual(underlying!.x + underlying!.width - 1);
+    expect(option!.y).toBeGreaterThanOrEqual(underlying!.y + underlying!.height - 1);
+    expect(Math.abs(option!.x - underlying!.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(option!.width - underlying!.width)).toBeLessThanOrEqual(1);
+    expect(option!.y + option!.height).toBeLessThanOrEqual(frameBox!.y + frameBox!.height + 1);
     await expectScreen(page, `live-chart-option-pair-${width}x${height}`);
   });
 
