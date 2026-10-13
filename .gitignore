@@ -4,6 +4,8 @@
 evidence/**/*.png
 evidence/**/*.jpg
 evidence/**/*.jpeg
+# Generated evidence snapshots may contain raw account or market payloads; commit reviewed Markdown summaries instead.
+evidence/**/*.json
 /.vscode/
 # Side-by-side production builds (installers swap these into .next)
 .next-new/
