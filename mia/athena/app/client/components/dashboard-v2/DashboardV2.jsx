@@ -7,7 +7,7 @@ import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightI
 import styles from './DashboardV2.module.css';
 import {
   breadthView, closeWording, dailyBudgetView, deskSummary, eventsView, freezeNote, freshness, gapFor, indexName,
-  movers, newestStamp, prevDayRange, price, PROVIDER, readinessLine, sectorStats, signedPct, signedPts, UNAVAILABLE,
+  movers, newestStamp, prevDayRange, price, PROVIDER, readinessLine, sectorStats, signedPct, signedPts, indexPercentText, UNAVAILABLE,
   vixView, yourDayView, ageSeconds, ageText, isLoading, LOADING,
 } from './model';
 import {hmText, phaseAt, phaseLabel, phaseTone} from './schedule';
@@ -76,14 +76,14 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
 
   const kpis = [
     {id: 'nifty', label: 'NIFTY 50', main: nifty ? price(nifty.last) : UNAVAILABLE, tone: nifty ? (Number(nifty.change) > 0 ? 'up' : Number(nifty.change) < 0 ? 'down' : 'flat') : undefined,
-      sub: nifty ? `${signedPts(nifty.change)} · ${signedPct(nifty.percent_change)} · ${indexFrozen || indexFresh.text}` : (insight?.error || 'index feed loading'),
+      sub: nifty ? `${signedPts(nifty.change)} · ${indexPercentText(nifty)} · ${indexFrozen || indexFresh.text}` : (insight?.error || 'index feed loading'),
       stale: indexFresh.stale || Boolean(indexFrozen), why: WHY.nifty},
     {id: 'needs', label: 'Needs you', href: '/orchestrator', main: desk.available ? `${desk.critical} critical · ${desk.toDecide} to decide` : desk.loading ? LOADING : UNAVAILABLE,
       tone: desk.available && desk.critical ? 'critical' : undefined, sub: desk.available ? 'on the desk' : desk.reason, why: WHY.needs},
     {id: 'vix', label: 'India VIX', main: vix.main, sub: vix.sub, tone: vix.preopen ? undefined : (Number(vix.change) > 0 ? 'up' : Number(vix.change) < 0 ? 'down' : 'flat'),
       stale: indexFresh.stale, why: WHY.vix},
     {id: 'day', label: 'Your day', main: yourDay.main, sub: yourDay.sub, tone: yourDay.tone, why: WHY.day},
-    {id: 'breadth', label: 'Breadth', main: breadth.main, sub: `${breadth.sub}${frozen ? ' · frozen (auction)' : closeLabel ? ` · ${closeLabel}` : ''}`, stale: Boolean(frozen) || indexFresh.stale, why: WHY.breadth},
+    {id: 'breadth', label: 'Breadth', main: breadth.main, sub: `${breadth.sub}${frozen ? ' · frozen (auction)' : indexFresh.preopen ? ` · ${indexFresh.text}` : closeLabel ? ` · ${closeLabel}` : ''}`, stale: Boolean(frozen) || indexFresh.stale, why: WHY.breadth},
     {id: 'sectors', label: 'Best / worst sector', main: best ? `${best.name}${worst ? ` / ${worst.name}` : ''}` : '—',
       sub: best ? `${signedPct(best.avg)}${worst ? ` / ${signedPct(worst.avg)}` : ''}${frozen ? ' · frozen (auction)' : ''}` : 'needs company quotes', stale: Boolean(frozen) || heatFresh.stale, why: WHY.sectors},
   ];

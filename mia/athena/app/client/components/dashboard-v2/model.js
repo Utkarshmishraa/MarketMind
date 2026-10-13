@@ -67,6 +67,18 @@ export function freshness(stamp, now, staleSeconds, phase) {
   const s = ageSeconds(stamp, now);
   const clock = stamp ? istClockSeconds(stamp) : '';
   if (s === null) return {stale: true, text: 'as of UNAVAILABLE (no quote timestamp)', age: null};
+  // A quote stamped today after the configured indicative pre-open is newer than the prior session close.
+  // Keep its own age instead of labelling it as yesterday's close until continuous trading begins.
+  const quoteIst = istNow(stamp);
+  const preopenEnd = phase?.times?.foPreopen?.[1];
+  const indicativePreopen = phase?.id === 'PREOPEN' && quoteIst?.date === phase.date
+    && isNum(preopenEnd) && quoteIst.minutes >= n(preopenEnd);
+  if (indicativePreopen) {
+    const limitKnown = isNum(staleSeconds) && n(staleSeconds) > 0;
+    const stale = !limitKnown || s > n(staleSeconds);
+    return {stale, closed: false, preopen: true,
+      text: `pre-open · as of ${clock} · ${ageText(s)}${stale ? (limitKnown ? ` · STALE (over ${staleSeconds} s)` : ' · stale limit UNAVAILABLE') : ''}`, age: s};
+  }
   const closeLabel = closeWording(phase);
   if (closeLabel && (isAfterClose(phase?.id) || isBeforeOpen(phase?.id))) {
     return {stale: false, closed: true, text: `closed · ${closeLabel} · as of ${clock}`, age: s};
@@ -116,11 +128,28 @@ export function gapFor(row, phase) {
   if (phase.minutes < from) return {value: null, text: `${UNAVAILABLE} · pre-open prices from about ${hmText(from)}`};
   const stamp = todayIst(row.timestamp, phase);
   if (!stamp || stamp.minutes < from) return {value: null, text: `${UNAVAILABLE} · no pre-open price received yet today`};
-  if (!isNum(row.open) || n(row.open) <= 0 || !isNum(row.previous_close) || n(row.previous_close) <= 0) {
+  const isIndicative = phase?.id === 'PREOPEN';
+  const reference = isIndicative ? row.last : row.open;
+  if (!isNum(reference) || n(reference) <= 0 || !isNum(row.previous_close) || n(row.previous_close) <= 0) {
     return {value: null, text: `${UNAVAILABLE} · open or previous close missing in the quote`};
   }
-  const value = (n(row.open) / n(row.previous_close) - 1) * 100;
-  return {value, text: `${signedPct(value)} · as of ${istClockSeconds(row.timestamp)}`};
+  const value = (n(reference) / n(row.previous_close) - 1) * 100;
+  const digits = isIndicative || (value !== 0 && Math.abs(value) < 0.1) ? 3 : 2;
+  return {value, text: `${isIndicative ? 'Indicative pre-open ' : ''}${signedPct(value, digits)} · as of ${istClockSeconds(row.timestamp)}`,
+    basis: isIndicative ? 'indicative_preopen' : 'open'};
+}
+
+/** Preserve sub-0.01% movements that would otherwise display as 0.00% beside a nonzero point move. */
+export function indexPercentChange(row) {
+  if (isNum(row?.change) && isNum(row?.previous_close) && n(row.previous_close) > 0) {
+    return n(row.change) / n(row.previous_close) * 100;
+  }
+  return isNum(row?.percent_change) ? n(row.percent_change) : null;
+}
+
+export function indexPercentText(row) {
+  const value = indexPercentChange(row);
+  return signedPct(value, value !== null && value !== 0 && Math.abs(value) < 0.1 ? 3 : 2);
 }
 
 /** Last vs today's open (review must-fix 3): only once the session has opened and the open is today's. */

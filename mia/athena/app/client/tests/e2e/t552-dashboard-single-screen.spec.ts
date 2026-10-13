@@ -123,6 +123,29 @@ test('dashboard v2 changes the heatmap index using the mocked Kite catalogue', a
   await expect(page.locator('main[data-phase]')).toBeVisible();
 });
 
+test('dashboard labels fresh pre-open index data and preserves small point-derived percentages', async ({page}) => {
+  const stamp = '2026-10-08T09:09:30+05:30';
+  const preopen = {...INDICES, orchestrator: {status: 'VALID', observed_at: stamp}, indices: [
+    idx('NIFTY', 22363.8, 0.45, 0, 22363.35, 22363.8, 22363.8, 22363.35),
+    idx('BANKNIFTY', 54901.3, -16.7, 0, 54918, 54901.3, 54901.3, 54918),
+    idx('FINNIFTY', 24833.7, -32.65, 0, 24866.35, 24833.7, 24833.7, 24866.35),
+    idx('MIDCPNIFTY', 13628.9, -5.1, 0, 13634, 13628.9, 13628.9, 13634),
+  ].map(row => ({...row, timestamp: stamp}))};
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date('2026-10-08T09:10:00+05:30'));
+  await mockBackends(page);
+  await page.route('**/mia-backend/orchestrator/api/market/indices*', route =>
+    route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(preopen)}));
+
+  await page.goto('/dashboard?dash=v2');
+  const main = page.locator('main[data-phase]');
+  await expect(main).toContainText('pre-open · as of 09:09:30 · 30 s');
+  await expect(main).toContainText('0.002%');
+  await expect(main).toContainText('Indicative pre-open');
+  await expect(main).not.toContainText('last session close · Wed 07 Oct');
+  await expect(main).toContainText(/L\s+—\s*H\s+—/);
+});
+
 test('T-533 dashboard index labels and ranges remain readable at desktop widths', async ({page}) => {
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);

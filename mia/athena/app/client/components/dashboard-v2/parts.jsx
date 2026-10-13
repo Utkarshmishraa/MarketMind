@@ -7,7 +7,7 @@ import styles from './DashboardV2.module.css';
 import PnlContractFigures from '../personal/PnlContractFigures';
 import LiveValue from './LiveValue';
 import {
-  LOADING, UNAVAILABLE, dir, fromOpen, indexName, isNum, price, rupees, signedPct, signedPts,
+  LOADING, UNAVAILABLE, dir, fromOpen, indexName, indexPercentText, isNum, price, rupees, signedPct, signedPts,
 } from './model';
 import {GLOSSARY, TOUR} from './teaching';
 
@@ -80,7 +80,7 @@ export function PreOpenCard({phaseId, gaps, vix, events, prevRanges, learn}) {
       <div className={styles.cardHead}><h2>{phaseId === 'OPENING' ? 'The open' : 'Pre-open · before you trade'}</h2>
         <span className={styles.from}>market facts only</span></div>
       <dl className={styles.kv}>
-        {gaps.map(g => <div key={g.symbol}><dt>Gap {g.name} (open vs previous close)</dt>
+        {gaps.map(g => <div key={g.symbol}><dt>{phaseId === 'PREOPEN' ? `Indicative pre-open ${g.name} vs previous close` : `Gap ${g.name} (open vs previous close)`}</dt>
           <dd data-unavailable={g.text.startsWith(UNAVAILABLE) || undefined} data-dir={dir(g.value)}>{g.text}</dd></div>)}
         <div><dt>India VIX</dt><dd>{vix.preopen ? vix.sub : `${vix.main} · ${vix.sub}`}</dd></div>
         {prevRanges.map(r => <div key={r.symbol}><dt>Previous day {r.name}</dt><dd data-unavailable={r.text.startsWith(UNAVAILABLE) || undefined}>{r.text}</dd></div>)}
@@ -120,13 +120,15 @@ export function moveTint(move, stale = false, base = 'var(--s2)') {
 export function IndexTile({row, phase, selected, can, onSelect, stale, rowAge}) {
   const fo = fromOpen(row, phase);
   const name = indexName(row);
+  const rangeAvailable = isNum(row.low) && isNum(row.high)
+    && (Number(row.high) > Number(row.low) || !['EARLY', 'PREOPEN'].includes(phase?.id));
   const body = (
     <>
       <span className={styles.idxName} title={name}>{name}</span>
       <LiveValue className={`${styles.idxLast} ${styles.num}`} value={row.last}>{price(row.last)}</LiveValue>
-      <LiveValue className={`${styles.idxChg} ${styles.num}`} value={row.change} direction={dir(row.percent_change)}>{signedPts(row.change)} · {signedPct(row.percent_change)}</LiveValue>
+      <LiveValue className={`${styles.idxChg} ${styles.num}`} value={row.change} direction={dir(row.change)}>{signedPts(row.change)} · {indexPercentText(row)}</LiveValue>
       <RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} open={row.open} />
-      <span className={`${styles.idxRange} ${styles.num}`} title="Today's low and high"><span>L {price(row.low)}</span><span>H {price(row.high)}</span></span>
+      <span className={`${styles.idxRange} ${styles.num}`} title="Today's low and high"><span>L {rangeAvailable ? price(row.low) : '—'}</span><span>H {rangeAvailable ? price(row.high) : '—'}</span></span>
       {fo && <span className={`${styles.idxOpen} ${styles.num}`} data-dir={dir(fo.pts)} title="Last vs today's open">from open {signedPts(fo.pts)} ({signedPct(fo.pct)})</span>}
       <small className={styles.phoneAge}>{rowAge(row)}</small>
     </>

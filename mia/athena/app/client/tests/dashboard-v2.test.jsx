@@ -17,7 +17,7 @@ import DashSwitch from '../components/dashboard-v2/DashSwitch.jsx';
 import { DrawerBody, liveChartHref } from '../components/dashboard-v2/ResearchDrawer.jsx';
 import LiveValue, {nextTick} from '../components/dashboard-v2/LiveValue.jsx';
 import {dashboardPollIntervals, startPolling} from '../components/dashboard/useDashboardData.js';
-import {HeatBand, MarketLine, TopBar} from '../components/dashboard-v2/parts.jsx';
+import {HeatBand, IndexTile, MarketLine, TopBar} from '../components/dashboard-v2/parts.jsx';
 
 // T-395 Dashboard v2. Config fixtures are MIA's REAL config files (schedule, calendar, risk.yaml, ideas.yaml), so a
 // schedule change moves these phases with it. Market payloads below are SIMULATED.
@@ -187,8 +187,26 @@ describe('pre-open honesty (must-fix 1)', () => {
     expect(gapFor(row, at('09:05:00')).text).toBe('UNAVAILABLE · pre-open prices from about 09:08');
     expect(gapFor(indexRow('NIFTY', { timestamp: '2026-10-07T15:30:00+05:30' }), at('09:10:00')).text).toBe('UNAVAILABLE · no pre-open price received yet today');
     const g = gapFor(row, at('09:10:00'));
-    expect(g.value).toBeCloseTo((25090 / 25079.6 - 1) * 100, 6);
-    expect(g.text).toMatch(/^▲ \+0\.04% · as of 09:09:30$/);
+    expect(g.value).toBeCloseTo((25184.3 / 25079.6 - 1) * 100, 6);
+    expect(g.text).toMatch(/^Indicative pre-open ▲ \+0\.417% · as of 09:09:30$/);
+  });
+  it('labels a fresh indicative pre-open quote as pre-open, not as yesterday’s close', () => {
+    const p = at('09:10:00');
+    expect(freshness(`${D}T09:09:30+05:30`, ist(D, '09:10:00'), 120, p))
+      .toMatchObject({stale: false, closed: false, text: 'pre-open · as of 09:09:30 · 30 s'});
+  });
+  it('uses the same-day pre-open quote context and preserves the small index move in the KPI', () => {
+    const ts = `${D}T09:09:30+05:30`;
+    const {view} = page(ist(D, '09:10:00'), {insight: insightAt(ts, {last: 22363.8, change: 0.45, previous_close: 22363.35,
+      percent_change: 0, high: 22363.8, low: 22363.8})});
+    expect(view.kpis.find(k => k.id === 'nifty').sub).toContain('+0.002%');
+    expect(view.kpis.find(k => k.id === 'breadth').sub).toContain('pre-open · as of 09:09:30 · 30 s');
+    expect(view.kpis.find(k => k.id === 'breadth').sub).not.toContain('last session close');
+  });
+  it('does not claim a zero-width pre-open tick is a day range', () => {
+    const html = renderToStaticMarkup(<IndexTile row={indexRow('NIFTY', {low: 22364.15, high: 22364.15, last: 22364.15})}
+      phase={at('09:10:00')} selected={false} can={false} onSelect={() => {}} stale={false} rowAge={() => ''} />);
+    expect(text(html)).toContain('L — H —');
   });
   it('India VIX before the open is the previous close, never a fresh value or a change', () => {
     const v = vixView({ current: 13.12, change: -0.28, percent_change: -2.09 }, at('08:55:00'));
