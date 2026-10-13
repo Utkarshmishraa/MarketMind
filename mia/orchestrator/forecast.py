@@ -71,8 +71,6 @@ class CanonicalForecast:
         }
 
 
-_BULLISH_REGIMES = frozenset({"TRENDING_BULLISH", "BREAKOUT_FORMING", "BREAKOUT"})
-_BEARISH_REGIMES = frozenset({"TRENDING_BEARISH", "BREAKDOWN_FORMING", "BREAKDOWN"})
 _VOLATILE_WATCH_STATES = frozenset(
     {SetupState.WATCHING, SetupState.SETUP_FORMING, SetupState.WATCH_CE, SetupState.WATCH_PE}
 )
@@ -131,21 +129,15 @@ def _forecast_from_payload(payload: dict) -> CanonicalForecast:
 
 def _assess_trade_quality(
     direction_strength: str,
-    regime_confidence: str,
     provider_agreement: bool,
     breadth_signal: str,
 ) -> str:
     breadth_confirms = breadth_signal not in ("", "NEUTRAL", "WEAK", "DIVERGING", "CONFLICTING", "INSUFFICIENT", "UNAVAILABLE")
-    if (
-        direction_strength == "STRONG"
-        and regime_confidence == "STRONG"
-        and provider_agreement
-        and breadth_confirms
-    ):
+    if direction_strength == "STRONG" and provider_agreement and breadth_confirms:
         return "EXCELLENT"
-    if direction_strength == "STRONG" and regime_confidence == "MODERATE":
+    if direction_strength == "STRONG" and provider_agreement:
         return "GOOD"
-    if direction_strength == "MODERATE" and regime_confidence == "MODERATE":
+    if direction_strength == "MODERATE" and breadth_confirms:
         return "FAIR"
     return "POOR"
 
@@ -277,7 +269,6 @@ class ForecastEngine:
         direction_bias: str,
         direction_strength: str,
         regime: str,
-        regime_confidence: str,
         data_confidence: str,
         vwap: float | None,
         ema_20: float | None,
@@ -296,19 +287,11 @@ class ForecastEngine:
 
         hard_clear = (
             direction_bias == "NO_TRADE"
-            or regime == "RANGE_BOUND"
             or data_confidence == "LOW"
         )
 
-        regime_invalidates = (
-            self._current is not None
-            and self._current.status in _VOLATILE_WATCH_STATES
-            and regime in ("UNCERTAIN", "RANGE_BOUND")
-        )
-
-        if hard_clear or regime_invalidates:
-            terminal = SetupState.INVALIDATED if regime_invalidates else SetupState.CANCELLED
-            self._terminate_current(terminal, now)
+        if hard_clear:
+            self._terminate_current(SetupState.CANCELLED, now)
             return self._no_setup_forecast(close, now, regime, data_confidence)
 
         if (
@@ -374,14 +357,10 @@ class ForecastEngine:
         ce_watch = (
             direction_bias == "CE_BIAS"
             and direction_strength in ("MODERATE", "STRONG")
-            and regime in _BULLISH_REGIMES
-            and regime_confidence != "WEAK"
         )
         pe_watch = (
             direction_bias == "PE_BIAS"
             and direction_strength in ("MODERATE", "STRONG")
-            and regime in _BEARISH_REGIMES
-            and regime_confidence != "WEAK"
         )
 
         if not ce_watch and not pe_watch:
@@ -392,13 +371,13 @@ class ForecastEngine:
             direction, close, vwap, support, resistance
         )
         trade_quality = _assess_trade_quality(
-            direction_strength, regime_confidence, provider_agreement, breadth_signal
+            direction_strength, provider_agreement, breadth_signal
         )
         state = SetupState.WATCH_CE if direction == "CE" else SetupState.WATCH_PE
 
         reasons: list[str] = [
             f"{direction_strength} {direction} directional signal",
-            f"Regime: {regime}",
+            f"Market regime context: {regime}",
         ]
         if source_state == "SINGLE_SOURCE":
             reasons.append("Single live source: Kite")

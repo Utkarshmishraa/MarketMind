@@ -17,7 +17,7 @@ except ImportError:
 
 _RISK_CONFIG = Path(__file__).resolve().parent.parent / "config" / "risk.yaml"
 _IST = timezone(timedelta(hours=5, minutes=30))
-_SOFT_CODES = frozenset({"HIGH_VOLATILITY_CAUTION", "EXPIRY_DAY_CAUTION"})
+_SOFT_CODES = frozenset({"EXPIRY_DAY_CAUTION"})
 
 
 @dataclass(frozen=True)
@@ -223,10 +223,6 @@ class RiskEngine:
         if ctx.direction_strength == "WEAK":
             issues.append("WEAK_DIRECTION_SIGNAL")
             human.append("Directional signal strength is WEAK — no edge identified")
-        if ctx.regime_confidence == "WEAK":
-            issues.append("WEAK_REGIME_CONFIDENCE")
-            human.append("Regime confidence is WEAK — market structure unclear")
-
         opening_minutes = session.get("opening_session_no_trade_minutes", 15)
         if ctx.is_opening_period:
             issues.append("OPENING_SESSION_NO_TRADE")
@@ -282,14 +278,6 @@ class RiskEngine:
                 human.append(
                     f"Option open interest {ctx.option_oi} below minimum {min_oi}"
                 )
-
-        if ctx.regime in ("RANGE_BOUND", "UNCERTAIN", "LOW_VOLATILITY"):
-            issues.append("UNFAVORABLE_REGIME")
-            human.append(f"Regime '{ctx.regime}' does not support directional option buying")
-
-        if ctx.regime == "HIGH_VOLATILITY":
-            issues.append("HIGH_VOLATILITY_CAUTION")
-            human.append("High-volatility regime — premium is elevated; size and stops with care")
 
         if ctx.is_expiry_day:
             # T-362 / D-007: the expiry-morning block (session_rules.avoid_expiry_day_until_ist) was read only here, on a

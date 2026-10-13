@@ -295,8 +295,8 @@ def test_equity_setups_expire_and_stop_being_polled(tmp_path):
 
 def test_breadth_unavailable_is_not_a_confirmation():
     from orchestrator.forecast import _assess_trade_quality
-    assert _assess_trade_quality("STRONG", "STRONG", True, "BULLISH") == "EXCELLENT"
-    assert _assess_trade_quality("STRONG", "STRONG", True, "UNAVAILABLE") == "POOR"
+    assert _assess_trade_quality("STRONG", True, "BULLISH") == "EXCELLENT"
+    assert _assess_trade_quality("STRONG", True, "UNAVAILABLE") == "GOOD"
 
 
 def test_pipeline_reports_unavailable_breadth_when_the_batch_fails():

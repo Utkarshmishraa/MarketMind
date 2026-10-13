@@ -35,10 +35,33 @@ Two residual paths violated D-008:
 | ticker_intelligence_service | Configured 0.5 minimum win-rate gate is a threshold, not an invented measured rate; validation/promotion standards remain T-297 |
 | grounded_research | States that decision counts cannot establish win rate or financial accuracy |
 
-This is the probability/sizing slice, not completion of every D-005 regime path
-in Athena or Orchestrator. Existing market context remains available; no
-Orchestrator gate, approval threshold, promotion, broker call or production
-service was changed. T-371 remains open for that broader scope.
+## D-005 live decision follow-up
+
+The owner chose to remove regime dependence from live direction, forecast, and
+risk decisions while retaining regime-stratified historical backtest evidence.
+Accordingly, the Orchestrator no longer uses the regime label or classifier
+confidence to select CE/PE direction, create or invalidate a forecast, set
+data confidence, or block/warn a risk result. Indicator evidence (EMA,
+Supertrend, RSI, breadth, VWAP and source usability) still drives those
+decisions; the current regime remains descriptive context in the output. The
+15-minute regime remains available as context, but is no longer an input to
+direction scoring.
+
+Historical regime cells and `eligible_regimes` in the backtest/certification
+gate remain intact and descriptive, per the owner's scope choice. This change
+does not pool historical results. Athena's regime-conditioned calibration
+path was not changed in this bounded Orchestrator follow-up and remains part
+of T-371 review before D-005 can be closed.
+
+The focused regression checks compare direction, risk verdicts, forecast
+creation, and watch persistence across regime labels/confidence. The original
+implementation failed the first three checks; the regime-change persistence
+case also directly covers the removed invalidation branch. The updated
+focused suite passed **105 tests** across direction, forecasting, risk,
+reliability, index VWAP, NIFTY context, and forecast restart behavior.
+
+T-371 remains open for independent review of the remaining Athena calibration
+path and the broader D-005 record. No broker call or live service was changed.
 
 ## Evidence
 

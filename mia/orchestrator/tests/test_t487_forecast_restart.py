@@ -21,7 +21,7 @@ T0 = datetime(2026, 10, 9, 4, 30, tzinfo=timezone.utc)
 
 CE_WATCH = dict(
     close=25000.0, direction_bias="CE_BIAS", direction_strength="STRONG", regime="TRENDING_BULLISH",
-    regime_confidence="MODERATE", data_confidence="HIGH", vwap=None, ema_20=24980.0, atr=40.0,
+    data_confidence="HIGH", vwap=None, ema_20=24980.0, atr=40.0,
     support=24900.0, resistance=25050.0, breadth_signal="BROAD_PARTICIPATION", provider_agreement=True,
     source_state="SINGLE_SOURCE",
 )
