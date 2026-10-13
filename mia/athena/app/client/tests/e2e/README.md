@@ -147,3 +147,8 @@ T-734 refreshed only the two paired-chart images above after T-731's idea rail w
 
 - `t610-live-chart-layout.spec.ts/live-chart-option-pair-1366x768-linux.png` — laptop view now captures the intended status-grouped idea list and selected idea timestamp.
 - `t610-live-chart-layout.spec.ts/live-chart-option-pair-1673x908-linux.png` — wide view captures the same intended grouping and timestamp; chart geometry is unchanged.
+
+T-735 changed the paired charts from two compressed columns to two full-width rows after the owner requested a vertical layout. The paired-chart test now asserts that the option chart follows the underlying chart and has the same width at desktop and phone sizes. Only these two paired-chart images changed; the single-chart baselines remain untouched.
+
+- `t610-live-chart-layout.spec.ts/live-chart-option-pair-1366x768-linux.png` — laptop screenshot shows the underlying chart above the full-width option chart.
+- `t610-live-chart-layout.spec.ts/live-chart-option-pair-1673x908-linux.png` — wide screenshot shows the same vertical chart order and full-width panes.
