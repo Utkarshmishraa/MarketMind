@@ -27,20 +27,13 @@ import time
 import zlib
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from file_integrity import sha256_file
 
 _log = logging.getLogger('market_observability.archive')
 
 
 class ArchiveError(RuntimeError):
     pass
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, 'rb') as fh:
-        for block in iter(lambda: fh.read(1 << 20), b''):
-            h.update(block)
-    return h.hexdigest()
 
 
 def month_dir(root: Path, day: str) -> Path:
