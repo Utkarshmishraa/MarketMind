@@ -10,15 +10,10 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
+from orchestrator.loopback_url import is_internal_service_url as _loopback
 
 KEEP = ("id", "instrument_token", "tradingsymbol", "exchange", "ltp", "price_at", "source", "age_seconds", "delayed",
         "unrealised", "pnl", "leg_pnl")
-
-
-def _loopback(url: Any) -> bool:
-    """Parsed scheme + exact loopback host (a prefix test let http://127.0.0.1.evil.example through)."""
-    from orchestrator.loopback_url import is_internal_service_url
-    return isinstance(url, str) and is_internal_service_url(url)
 
 
 def build_router(tracker_url: str | None, transport=None) -> APIRouter:

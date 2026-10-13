@@ -17,18 +17,13 @@ from typing import Any
 from fastapi import APIRouter, Body, Query
 
 from orchestrator import capital_snapshot, daily_budget, risk_budget as rb
+from orchestrator.loopback_url import is_internal_service_url as _loopback
 
 log = logging.getLogger(__name__)
 _ATHENA_REASONS = {"SESSION_INVALID": "Kite session not valid on this machine today",
                    "KITE_NOT_CONFIGURED": "Kite is not configured on this machine",
                    "KITE_MARGINS_UNAVAILABLE": "Kite did not return margins"}
 _state: dict[str, Any] = {"tracker_url": None}
-
-
-def _loopback(url: Any) -> bool:
-    """Parsed scheme + exact loopback host (a prefix test let http://127.0.0.1.evil.example through)."""
-    from orchestrator.loopback_url import is_internal_service_url
-    return isinstance(url, str) and is_internal_service_url(url)
 
 
 async def fetch_margins(cfg: dict) -> tuple[dict | None, str | None]:

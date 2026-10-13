@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Query
 
 from orchestrator import pnl_contract
+from orchestrator.loopback_url import is_internal_service_url as _loopback
 
 log = logging.getLogger(__name__)
 IST = ZoneInfo("Asia/Kolkata")
@@ -29,12 +30,6 @@ KEEP = ("id", "tradingsymbol", "display_name", "name", "exchange", "instrument_t
         "user_plan", "risk_inputs", "events", "fills", "fill_count", "fills_reason", "exit_source",
         "exit_source_reason")
 PLAN_SOURCE = "config/early_exit.yaml time_stop.last_exit_ist"
-
-
-def _loopback(url: Any) -> bool:
-    """Parsed scheme + exact loopback host (a prefix test let http://127.0.0.1.evil.example through)."""
-    from orchestrator.loopback_url import is_internal_service_url
-    return isinstance(url, str) and is_internal_service_url(url)
 
 
 async def fetch_tracker(tracker_url: str | None) -> tuple[dict | None, str | None]:

@@ -24,9 +24,11 @@ _DOCKER_SERVICES = {
 _WARNED: set[str] = set()
 
 
-def is_loopback_url(url: str) -> bool:
+def is_loopback_url(url: object) -> bool:
+    if not isinstance(url, str):
+        return False
     try:
-        parsed = urlparse(str(url).strip())
+        parsed = urlparse(url.strip())
         if parsed.scheme not in ("http", "https") or parsed.username or parsed.password:
             return False
         parsed.port  # noqa: B018 - raises ValueError on a malformed port
@@ -35,8 +37,10 @@ def is_loopback_url(url: str) -> bool:
         return False
 
 
-def is_internal_service_url(url: str) -> bool:
+def is_internal_service_url(url: object) -> bool:
     """Allow loopback URLs and, only on the private Compose network, exact service origins."""
+    if not isinstance(url, str):
+        return False
     if is_loopback_url(url):
         return True
     if os.environ.get("MARKETMIND_DOCKER_NETWORK", "").strip() != "1":
