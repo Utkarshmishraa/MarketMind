@@ -142,3 +142,8 @@ The existing default Live Chart screenshots are also refreshed because T-731's f
 
 - `t610-live-chart-layout.spec.ts/live-chart-option-pair-1366x768-linux.png` — the underlying chart and suggested option chart occupy equal panes in the central area at laptop width.
 - `t610-live-chart-layout.spec.ts/live-chart-option-pair-1673x908-linux.png` — the same inline pair remains readable at the wider laptop viewport.
+
+T-734 refreshed only the two paired-chart images above after T-731's idea rail was grouped by status and trigger time. The old captures showed a flat two-idea list; the new captures show the Active, Approaching, Watch only, and Other live groups with the selected fixture's 08 Oct, 11:35 IST trigger time. The reviewed diff is confined to the Ideas rail; both chart panes and surrounding controls remain unchanged.
+
+- `t610-live-chart-layout.spec.ts/live-chart-option-pair-1366x768-linux.png` — laptop view now captures the intended status-grouped idea list and selected idea timestamp.
+- `t610-live-chart-layout.spec.ts/live-chart-option-pair-1673x908-linux.png` — wide view captures the same intended grouping and timestamp; chart geometry is unchanged.
