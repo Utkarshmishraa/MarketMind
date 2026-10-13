@@ -114,7 +114,9 @@ def test_closer_closes_the_1514_bar_and_the_last_buckets_after_the_session_end(t
     q = closed["15m"]
     assert len(q) == 1, q
     assert (q[0].ts_open, q[0].o, q[0].h, q[0].l, q[0].c, q[0].v) == (at(15, 0), 200.0, 214.0, 200.0, 213.5, 1550)
-    assert [b.ts_open for b in closed["60m"]] == [at(14, 15)]
+    # Only 15:00–15:14 is supplied: the 14:15 hour lacks 45 minutes.
+    assert closed["60m"] == []
+    assert rt.stack.incomplete_buckets["60m"] == 1
     assert rt.stack.pending("15m") == [] and rt.stack.pending("5m") == [] and rt.stack.pending("60m") == []
 
 
