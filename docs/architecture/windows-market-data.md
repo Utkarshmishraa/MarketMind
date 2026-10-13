@@ -61,15 +61,9 @@ deleted. The Docker stack still needs to read this state successfully, and the o
 historical charts before the WSL copy can be removed. Keep the C: archive as the recovery copy through a full market-day
 check. Never copy or publish raw secrets into logs or Git.
 
-Docker validation on 13 Oct: the committed candidate `c2a336a3` built successfully and the host bind mounts resolved,
-but Athena restarted before becoming healthy. The startup exception is `PermissionError` while opening the host-mounted
-`athena-state/.env.local`: its preserved mode is `0600`, so container UID 10001 cannot read it. The container permission
-behavior was reproduced using a disposable non-secret file. No credential contents were inspected and no permission
-changes were applied; the running stack was stopped to avoid a restart loop. The configured WSL `.env.local` and
-`/var/lib/mia/insight-session/session.env` paths were absent, so no WSL secrets were copied; the active config file came
-from the preserved prior Docker volume snapshot. Owner approval is pending for a narrowly scoped Windows ACL and
-container read permission fix. Keep the WSL originals and the C: recovery archive until Docker health and owner-side
-Kite/chart checks pass.
+Docker validation on 13 Oct: The Windows bind-mounted credentials initially appeared as mode `0600`, preventing UID 10001 from starting Athena and Insight Data. With owner approval, inheritance was removed; Windows ACL is limited to the owner, SYSTEM, and Administrators, and container-visible mode `0644` enables UID 10001 reads. Credential contents were never read. The active session files came from the preserved prior Docker volume snapshot because the configured WSL paths were absent.
+
+Runtime validation after the fix: all six Compose services are healthy; `/`, `/settings`, and `/chart` return HTTP 200; Kite DNS resolves from Athena and Insight Data; and the mounted Athena database passes read-only SQLite integrity validation. Persistent Docker data is on Windows `local-data/docker/` bind mounts. Keep WSL originals and the C: recovery archive intact until the owner verifies Kite login and historical charts for a market day.
 
 ## Market data flow
 
