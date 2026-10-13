@@ -9,7 +9,7 @@ import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
@@ -217,6 +217,12 @@ class LinkEnter(BaseModel):
 
 
 class LinkNote(BaseModel):
+    note: str = Field(default="", max_length=300)
+
+
+class LinkAttribution(BaseModel):
+    state: Literal["UNCONFIRMED", "CONFIRMED_IDEA", "INDEPENDENT"]
+    position_id: str = Field(min_length=1, max_length=64)
     note: str = Field(default="", max_length=300)
 
 
@@ -1394,6 +1400,20 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         if link is None:
             raise HTTPException(404, "Link not found")
         return link
+
+    @router.post("/api/orchestrator/links/{link_id}/attribution")
+    async def classify_attribution(link_id: str, body: LinkAttribution, mode: str = "live"):
+        if mode != "live":
+            raise HTTPException(409, "Personal trade attribution is live-only")
+        from orchestrator.ideas import monitor
+        try:
+            return await asyncio.to_thread(live.set_link_attribution, link_id, body.state,
+                                           expected_position_id=body.position_id,
+                                           at=monitor.clock().isoformat(), note=body.note)
+        except KeyError as exc:
+            raise HTTPException(404, "Link not found") from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     def link_transition(link_id: str, to: str, only_from: tuple[str, ...], reason: str, **extra) -> dict:
         import logging

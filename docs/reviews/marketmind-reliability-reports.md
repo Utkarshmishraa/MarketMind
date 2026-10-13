@@ -135,3 +135,20 @@ synthetic eligible evidence to test approval/monitor mechanics; they do not
 patch production configuration or certify strategies. The enforced no-override
 gate tests run alongside these mechanics tests. Focused policy/lifecycle/event-
 loop validation: **100 passed**, 92.48s. Full Orchestrator baseline rerun pending.
+
+## T-745 durable personal attribution
+
+Five new tests failed on the old code. Automatic and manual contract associations
+now expose UNCONFIRMED influence. The explicit live-only classification endpoint
+records CONFIRMED_IDEA / INDEPENDENT / UNCONFIRMED user decisions in existing link
+history, bound to the expected position. BEGIN IMMEDIATE serializes classification
+with other writers; repeats are idempotent. Relinking resets attribution, including
+reusing a prior position ID. No original signal/event evidence changes. Temporary-
+DB restart and API validation regressions pass: **19 attribution/monitor tests**,
+18.65s. UI controls, classification of unmatched positions and per-fill adherence
+analytics remain pending; this is not completion of all Tracker requirements.
+
+Data/Tracker/replay rerun after candle changes: **1,014 passed, 8 skipped, 1 failed**,
+59.57s. Remaining failure is the old session-close fixture's 60m assertion: it
+supplies only 15:00–15:14, yet expected a complete 14:15–15:14 candle. Scope revised
+to correct that assertion while retaining complete 5m/15m and final-1m checks.

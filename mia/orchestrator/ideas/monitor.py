@@ -817,7 +817,7 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                 "opened_at_basis": position.get("opened_at_basis"), "status": position.get("status"),
                 "closing": closing,
                 "link": ({"link_id": link["link_id"], "idea_id": link["idea_id"], "basis": link["link_basis"],
-                          "entered_at": link["entered_at"]} if link else None),
+                          "entered_at": link["entered_at"], "attribution": link["attribution"]} if link else None),
                 "idea": _idea_summary(idea), "hint": hint, "link_candidates": ambiguous.get(position["id"], [])})
         # T-331 (R-096): additive `early_exit: {active, history}` per row; LIVE only, never raises into this read.
         if getattr(store, "mode", "LIVE") == "LIVE":

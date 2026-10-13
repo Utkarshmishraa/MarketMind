@@ -920,10 +920,48 @@ class IdeaStore:
             self._note(conn, "idea_state_changed", [row["idea_id"]], link_state=to)
             return self._link(conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone())
 
+    def set_link_attribution(self, link_id: str, state: str, *, expected_position_id: str,
+                             at: str, note: str = "") -> dict:
+        """Explicit user classification; contract matching never calls this method.
+
+        Reuse the existing append-only link audit history. No schema migration or
+        change to the original idea/event evidence is needed.
+        """
+        if state not in {"UNCONFIRMED", "CONFIRMED_IDEA", "INDEPENDENT"}:
+            raise ValueError("Unknown attribution state")
+        note = note.strip()[:300]
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone()
+            if row is None:
+                raise KeyError(link_id)
+            if (not row["position_id"] or row["position_id"] != expected_position_id
+                    or row["state"] not in {"ENTERED", "CLOSED"}):
+                raise ValueError("The linked position changed or is not entered")
+            current = self._link(row)
+            attribution = current["attribution"]
+            if attribution.get("source") == "USER" and attribution["state"] == state and attribution.get("note") == note:
+                return current
+            history = current["history"]
+            history.append({"type": "IDEA_ATTRIBUTION", "state": state, "at": at,
+                            "position_id": expected_position_id, "note": note, "by": "person"})
+            conn.execute("UPDATE idea_position_links SET history_json=?, updated_at=? WHERE link_id=?",
+                         (_json(history), at, link_id))
+            self._note(conn, "idea_state_changed", [row["idea_id"]], attribution=state)
+            return self._link(conn.execute("SELECT * FROM idea_position_links WHERE link_id=?", (link_id,)).fetchone())
+
     @staticmethod
     def _link(row: sqlite3.Row) -> dict:
         item = dict(row)
         item["history"] = json.loads(item.pop("history_json") or "[]")
+        attribution = {"state": "UNCONFIRMED", "source": "MATCH_ONLY", "at": None, "note": None}
+        for event in item["history"]:
+            # A fresh association starts unconfirmed even when it reuses a prior position ID.
+            if event.get("to") in {"WAITING_ENTRY", "ENTERED"}:
+                attribution = {"state": "UNCONFIRMED", "source": "MATCH_ONLY", "at": None, "note": None}
+            if event.get("type") == "IDEA_ATTRIBUTION" and event.get("position_id") == item.get("position_id"):
+                attribution = {"state": event["state"], "source": "USER", "at": event["at"], "note": event.get("note")}
+        item["attribution"] = attribution
         # positions a person unlinked from this idea are never auto-linked to it again
         item["unlinked_positions"] = sorted({h["position_id"] for h in item["history"]
                                              if h.get("from") == "ENTERED" and h.get("to") == "WAITING_ENTRY"
