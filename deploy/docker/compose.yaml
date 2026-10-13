@@ -266,6 +266,28 @@ services:
 
   signal-engine:
     <<: *python-defaults
+    image: marketmind-local/signal-engine:dev
+    build:
+      context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
+      dockerfile_inline: |
+        FROM python:3.10-slim
+        ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+        WORKDIR /opt/mia
+        COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
+        COPY requirements/signal-engine.optional.txt /tmp/signal-engine.optional.txt
+        RUN python -m pip install --no-cache-dir -r /tmp/runtime.lock.txt \
+            && python -m pip install --no-cache-dir -c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt \
+            && python -c "import pyarrow, polars, duckdb, numba" \
+            && groupadd --gid 10001 mia \
+            && useradd --system --uid 10001 --gid 10001 --create-home mia \
+            && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
+               /opt/mia/athena/app/ai/data /opt/mia/athena/data/zerodha \
+            && chown -R 10001:10001 /var/lib/mia /opt/mia/athena/app/ai/data /opt/mia/athena/data
+        COPY . /opt/mia
+        RUN chown -R 10001:10001 /opt/mia/athena/app/ai/data
+        USER 10001:10001
+        ENV PYTHONPATH=/opt/mia:/opt/mia/athena:/opt/mia/athena/app/ai
+        CMD ["python", "-c", "import time; time.sleep(3600)"]
     command: [python, -m, signal_engine]
     environment:
       <<: *python-environment

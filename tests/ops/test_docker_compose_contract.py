@@ -185,6 +185,19 @@ def test_signal_engine_is_private_and_persists_its_spool_on_the_windows_host():
     assert service["healthcheck"]["test"][-1].endswith("127.0.0.1:8005/health', timeout=3)")
 
 
+def test_signal_engine_image_installs_its_locked_streaming_stack():
+    service = load_compose()["services"]["signal-engine"]
+    build = service["build"]
+    dockerfile = build["dockerfile_inline"]
+
+    assert service["image"] == "marketmind-local/signal-engine:dev"
+    assert build["context"].endswith("/mia")
+    assert "COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt" in dockerfile
+    assert "COPY requirements/signal-engine.optional.txt /tmp/signal-engine.optional.txt" in dockerfile
+    assert "-c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt" in dockerfile
+    assert "import pyarrow, polars, duckdb, numba" in dockerfile
+
+
 def test_kite_redirect_url_uses_the_single_canonical_local_address():
     client = load_compose()["services"]["client"]
     runner = DOCKER_RUNNER.read_text(encoding="utf-8")
