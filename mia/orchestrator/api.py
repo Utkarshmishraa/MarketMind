@@ -703,7 +703,14 @@ def create_app(
                     replay_cache.move_to_end(key)
                     while len(replay_cache) > 5:
                         replay_cache.popitem(last=False)
-            report = await asyncio.to_thread(replay_day, request, repo.decisions_for_date(key))
+            decisions = await asyncio.to_thread(repo.decisions_for_date, key)
+            evidence_by_id = {}
+            for decision in decisions:
+                decision_id = decision.get("decision_id")
+                bundle_id = decision.get("evidence_bundle_id")
+                if decision_id and bundle_id == decision_id:
+                    evidence_by_id[bundle_id] = await asyncio.to_thread(repo.decision_evidence, bundle_id)
+            report = await asyncio.to_thread(replay_day, request, decisions, evidence_by_id)
             report["source"] = "ZERODHA_KITE_HISTORICAL"
             report["cache_ttl_seconds"] = 300
             return report
@@ -722,7 +729,15 @@ def create_app(
     async def replay_session(body: ReplayRequest):
         try:
             import asyncio
-            return await asyncio.to_thread(replay_day, body, repo.decisions_for_date(str(body.session_date)))
+            key = str(body.session_date)
+            decisions = await asyncio.to_thread(repo.decisions_for_date, key)
+            evidence_by_id = {}
+            for decision in decisions:
+                decision_id = decision.get("decision_id")
+                bundle_id = decision.get("evidence_bundle_id")
+                if decision_id and bundle_id == decision_id:
+                    evidence_by_id[bundle_id] = await asyncio.to_thread(repo.decision_evidence, bundle_id)
+            return await asyncio.to_thread(replay_day, body, decisions, evidence_by_id)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
