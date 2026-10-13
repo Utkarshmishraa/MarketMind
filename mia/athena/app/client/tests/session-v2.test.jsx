@@ -307,6 +307,18 @@ describe('4. Data health', () => {
     const stale = { ...HEALTH_OK, jobs: [{ job: 'minute_history', last_success_session: '2026-10-05' }] };
     expect(dataCheck({ ...base, health: stale, routine: R('10:00:05'), now, indices: { indices: [{ timestamp: stamp('10:00:00') }] } }).state).toBe('FAIL');
   });
+  it('uses verified Windows archive coverage when Docker has no WSL scheduler ledger row', () => {
+    const now = ist(D, '10:00:05');
+    const dockerHealth = { jobs: [{job: 'minute_history', status: 'NEVER_RUN', last_success_session: null}],
+      minute_history_data: {session: '2026-10-07', state: 'SYNCED', files_with_session: 235, files_total: 235, latest_candle_session: '2026-10-07'} };
+    const synced = dataCheck({...base, health: dockerHealth, routine: R('10:00:05'), now,
+      indices: {indices: [{timestamp: stamp('10:00:00')}]}});
+    expect(synced.lines.join(' | ')).toContain('previous-session candles (Wed 07 Oct) synced · Windows history 235/235 archive files');
+    expect(synced.state).toBe('PASS');
+    const partial = {...dockerHealth, minute_history_data: {...dockerHealth.minute_history_data, state: 'PARTIAL', files_with_session: 234}};
+    expect(dataCheck({...base, health: partial, routine: R('10:00:05'), now,
+      indices: {indices: [{timestamp: stamp('10:00:00')}]}}).state).toBe('FAIL');
+  });
   it('reports the latest chain capture and fails closed when live snapshots go stale or missing', () => {
     const now = ist(D, '10:00:05');
     const fresh = dataCheck({...base, routine: R('10:00:05'), now});

@@ -117,6 +117,86 @@ def _snapshot(tmp_path, *, state=FAILED_STATE, loaded=False, today=MONDAY, sourc
                                        today=today, observed_at=NOW)
 
 
+def test_minute_history_coverage_uses_final_candle_dates_not_scheduler_state(tmp_path):
+    from datetime import date
+
+    minute = tmp_path / "minute"
+    minute.mkdir()
+    (minute / "NIFTY_50.json").write_text(json.dumps({
+        "symbol": "NIFTY 50", "interval": "minute", "from": "2026-10-01", "to": "2026-10-12",
+        "candles": [["2026-10-12T15:29:00+0530", 1, 1, 1, 1, 0]],
+    }))
+    (minute / "RELIANCE.json").write_text(json.dumps({
+        "symbol": "RELIANCE", "interval": "minute", "from": "2026-10-01", "to": "2026-10-12",
+        "candles": [["2026-10-09T15:29:00+0530", 1, 1, 1, 1, 10]],
+    }))
+
+    coverage = batch_health.minute_history_coverage(date(2026, 10, 12), data_dir=minute)
+    assert coverage == {"session": "2026-10-12", "state": "PARTIAL", "files_with_session": 1,
+                        "files_total": 2, "latest_candle_session": "2026-10-12",
+                        "source": "Windows-backed minute_history archive"}
+
+    (minute / "RELIANCE.json").write_text(json.dumps({
+        "symbol": "RELIANCE", "interval": "minute", "from": "2026-10-01", "to": "2026-10-12",
+        "candles": [["2026-10-12T15:29:00+0530", 1, 1, 1, 1, 10]],
+    }))
+    coverage = batch_health.minute_history_coverage(date(2026, 10, 12), data_dir=minute)
+    assert coverage["state"] == "SYNCED" and coverage["files_with_session"] == coverage["files_total"] == 2
+
+
+def test_minute_history_coverage_is_unavailable_when_archive_has_no_files(tmp_path):
+    from datetime import date
+
+    assert batch_health.minute_history_coverage(date(2026, 10, 12), data_dir=tmp_path)["state"] == "UNAVAILABLE"
+
+
+def test_snapshot_uses_the_current_ist_session_day_for_previous_history(monkeypatch, tmp_path):
+    """Regression: the archive health join previously referenced an undefined `today` local."""
+    from types import SimpleNamespace
+    from datetime import date
+    import batch_scheduler.jobs as jobs
+    import batch_scheduler.runner as runner_module
+    import market_events.store as event_store
+
+    class Calendar:
+        def __init__(self, _path):
+            pass
+
+        def recent_days(self, start, count, *, trading_only):
+            assert start == date(2026, 10, 12) and count == 1 and trading_only is True
+            return [date(2026, 10, 12)]
+
+        def is_trading_day(self, _day):
+            return True
+
+    class State:
+        def __init__(self, _path):
+            pass
+
+        def load(self):
+            return {}
+
+    class Events:
+        def __init__(self, _path):
+            pass
+
+        def status(self):
+            return {}
+
+    monkeypatch.setattr(jobs, "load_settings", lambda: SimpleNamespace(calendar_file=tmp_path / "calendar", state_file=tmp_path / "state"))
+    monkeypatch.setattr(jobs, "ExchangeCalendar", Calendar)
+    monkeypatch.setattr(runner_module, "StateStore", State)
+    monkeypatch.setattr(event_store, "load_config", lambda: {})
+    monkeypatch.setattr(event_store, "data_dir", lambda _config: tmp_path)
+    monkeypatch.setattr(event_store, "EventStore", Events)
+    monkeypatch.setattr(batch_health, "minute_history_coverage", lambda session: {"session": session.isoformat(), "state": "SYNCED"})
+    monkeypatch.setattr(batch_health, "build_snapshot", lambda **_kwargs: {"jobs": [], "alerts": []})
+
+    snapshot = batch_health.snapshot(object(), now=datetime(2026, 10, 13, 3, 22, tzinfo=timezone.utc))
+
+    assert snapshot["minute_history_data"] == {"session": "2026-10-12", "state": "SYNCED"}
+
+
 def test_advisory_job_failure_is_a_warning_not_an_incident(tmp_path, monkeypatch):
     monkeypatch.setenv("ADVISORY_BATCH_JOBS", "market_events")
     snap = _snapshot(tmp_path)

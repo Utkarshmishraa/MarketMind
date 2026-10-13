@@ -12,7 +12,10 @@ Opening this view never runs a job, downloads anything or calls a broker.
 from __future__ import annotations
 
 import asyncio
-from datetime import date, datetime, timezone
+import os
+import re
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Callable
 from urllib.parse import urlparse
 
@@ -21,6 +24,53 @@ from fastapi import APIRouter
 INCIDENT, WARNING = "INCIDENT", "WARNING"
 FAILED_STATES = ("FAILED", "TIMEOUT")
 EVENTS_JOB = "market_events.cli"   # module of the job that downloads the event sources and the ban list
+
+
+def minute_history_coverage(session: date, *, data_dir: Path | None = None) -> dict:
+    """Verify the actual Windows-backed minute archive without decoding candle values.
+
+    The batch scheduler's execution ledger is intentionally separate from stored data. Docker does not run the WSL
+    scheduler, so a missing ledger entry must not imply that the archive is missing (or that a job succeeded).
+    Each archive file has a top-level ``to`` field and ends with its final candle; read only those small regions.
+    """
+    if data_dir is None:
+        configured = os.getenv("MIA_MINUTE_HISTORY_DIR")
+        if configured:
+            data_dir = Path(configured)
+        else:
+            root = Path(os.getenv("MIA_BACKTEST_DATA_DIR") or Path(__file__).resolve().parents[1] / "replay_lab" / "data")
+            data_dir = root / "minute_history" / "minute"
+    target = session.isoformat()
+    try:
+        files = sorted(Path(data_dir).glob("*.json"))
+    except OSError:
+        files = []
+    if not files:
+        return {"session": target, "state": "UNAVAILABLE", "files_with_session": 0, "files_total": 0,
+                "source": "Windows-backed minute_history archive"}
+
+    covered = 0
+    latest = None
+    for path in files:
+        try:
+            with path.open("rb") as handle:
+                head = handle.read(4096)
+                handle.seek(max(0, path.stat().st_size - 4096))
+                tail = handle.read(4096)
+        except OSError:
+            continue
+        # ``to`` is written in the metadata header; the last candle timestamp is at EOF. Require both so a
+        # requested range ending on the target day with an empty/partial file cannot count as synced.
+        end = re.search(rb'"to"\s*:\s*"(\d{4}-\d{2}-\d{2})"', head)
+        stamps = re.findall(rb'"(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}', tail)
+        last_candle = stamps[-1].decode("ascii") if stamps else None
+        if end and last_candle and end.group(1).decode("ascii") >= target and last_candle >= target:
+            covered += 1
+        if last_candle and (latest is None or last_candle > latest):
+            latest = last_candle
+    state = "SYNCED" if covered == len(files) else "PARTIAL" if covered else "NOT_SYNCED"
+    return {"session": target, "state": state, "files_with_session": covered, "files_total": len(files),
+            "latest_candle_session": latest, "source": "Windows-backed minute_history archive"}
 
 
 def _latest(sessions: dict) -> tuple[str | None, dict]:
@@ -150,15 +200,22 @@ def snapshot(ban_store, operations=None, *, now: datetime | None = None) -> dict
     settings = load_settings()
     events_config = load_config()
     calendar = ExchangeCalendar(settings.calendar_file)
+    session_today = now.astimezone(IST).date()
     incidents = []
     if operations is not None:
         from orchestrator.operations import BATCH_ALERT_EVENTS
         incidents = operations.events(BATCH_ALERT_EVENTS, limit=20)
-    return build_snapshot(settings=settings, state=StateStore(settings.state_file).load(),
+    previous_sessions = calendar.recent_days(session_today - timedelta(days=1), 1, trading_only=True)
+    history = minute_history_coverage(previous_sessions[-1]) if previous_sessions else {
+        "session": None, "state": "UNAVAILABLE", "files_with_session": 0, "files_total": 0,
+        "source": "Windows-backed minute_history archive"}
+    result = build_snapshot(settings=settings, state=StateStore(settings.state_file).load(),
                           events_config=events_config, source_status=EventStore(data_dir(events_config)).status(),
                           ban_loaded=lambda d: ban_list_loaded(ban_store, d), is_trading_day=calendar.is_trading_day,
-                          today=now.astimezone(IST).date(), observed_at=now, incidents=incidents,
+                          today=session_today, observed_at=now, incidents=incidents,
                           ban_fallback=lambda d: ban_fallback(ban_store, d))
+    result["minute_history_data"] = history
+    return result
 
 
 def build_router(ban_store, operations=None) -> APIRouter:
