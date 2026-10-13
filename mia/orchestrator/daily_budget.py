@@ -19,16 +19,11 @@ slippage fallback. Any unknown input (charges, a stop, a quantity) makes the fig
 """
 from __future__ import annotations
 
-import math
 from typing import Any
 
+from orchestrator.numeric import finite_number as _num
+
 LABEL = "Daily loss budget (ADVISORY, D-006): information only; nothing is blocked and no order is placed"
-
-
-def _num(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        return None
-    return float(value)
 
 
 # ── modelled charges for a not-yet-executed order (option buying tariff, costs.yaml) ────────────────────────────

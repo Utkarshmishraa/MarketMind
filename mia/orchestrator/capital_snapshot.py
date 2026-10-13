@@ -16,10 +16,11 @@ scripts) the first read of the day is held in memory for the process.
 from __future__ import annotations
 
 import json
-import math
 import threading
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
+
+from orchestrator.numeric import finite_number as _num
 
 IST = timezone(timedelta(hours=5, minutes=30))
 SOURCE = "KITE_MARGINS"
@@ -46,12 +47,6 @@ def bind(repository) -> None:
 
 def reset_memory() -> None:
     _memory.clear()
-
-
-def _num(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        return None
-    return float(value)
 
 
 def margins_from_body(body: Any) -> tuple[dict | None, str | None]:

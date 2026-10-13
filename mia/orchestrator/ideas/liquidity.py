@@ -25,13 +25,14 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import logging
-import math
 import os
 import re
 import time
 from datetime import date, datetime, timezone
 
 import httpx
+
+from orchestrator.numeric import finite_number as _num
 
 _log = logging.getLogger(__name__)
 CACHE: dict[str, tuple[float, dict | None]] = {}
@@ -60,12 +61,6 @@ def _ttl() -> float:
 def _base() -> str:
     from orchestrator.loopback_url import require_loopback
     return require_loopback(os.getenv("INSIGHT_OPTION_BASE_URL"), "http://127.0.0.1:8004", "INSIGHT_OPTION_BASE_URL")
-
-
-def _num(value) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        return None
-    return float(value)
 
 
 def _expiry_iso(contract: dict) -> str | None:

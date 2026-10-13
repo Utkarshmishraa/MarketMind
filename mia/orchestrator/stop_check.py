@@ -18,18 +18,13 @@ stop inside it is noise); tune only through T-187 evidence.
 """
 from __future__ import annotations
 
-import math
 from datetime import datetime
 from typing import Any
 
+from orchestrator.numeric import finite_number as _num
+
 INDEX_UNDERLYINGS = frozenset({"NIFTY", "NIFTY 50", "BANKNIFTY", "NIFTY BANK", "FINNIFTY", "MIDCPNIFTY", "SENSEX"})
 CONVENTION = "convention (1 x ATR), not fitted; tune through T-187"
-
-
-def _num(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        return None
-    return float(value)
 
 
 def setup_timeframe(card: dict, cfg: dict) -> str | None:

@@ -11,11 +11,12 @@ a clean day.
 """
 from __future__ import annotations
 
-import math
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import yaml
+
+from orchestrator.numeric import finite_number as _num
 
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "guardrails.yaml"
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -30,12 +31,6 @@ def load(path: Path | None = None) -> dict:
         return data if isinstance(data, dict) else {"enabled": False, "error": "guardrails.yaml is not a mapping"}
     except (OSError, yaml.YAMLError) as exc:
         return {"enabled": False, "error": f"guardrails.yaml unreadable ({type(exc).__name__})"}
-
-
-def _num(value) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        return None
-    return float(value)
 
 
 def _limit(cfg: dict, key: str) -> float | None:

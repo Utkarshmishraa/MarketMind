@@ -13,11 +13,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-
-def _num(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        return None
-    return float(value)
+from orchestrator.numeric import finite_number as _num
 
 
 def direction(kind: str | None, option_type: str | None, side: str | None) -> int | None:
