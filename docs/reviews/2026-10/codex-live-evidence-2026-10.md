@@ -23,3 +23,20 @@
 - Python `pip-audit` — unavailable: the MIA and AIAD runtime venvs have no `pip_audit` module and no `pip-audit` command is installed; the checked Athena-specific `.venv` path does not exist. No package installation or upgrade attempted.
 - T-486 user demo-check — no 9 Oct result is recorded in `docs/reviews/2026-10/postsession-2026-10-09/D-status.md`; its 10:00–15:00 window had passed when this evidence check was run, so no check was run after the window.
 
+## 2026-10-13 — read-only checks (15:46 IST)
+
+### T-429 — daily live evidence
+
+- FAIL / unavailable — `wsl -u root -- marketmind session verify` — WSL refused to start the command: `Wsl/E_ACCESSDENIED` (exit 1). No session bundle verification result was produced.
+- FAIL / unavailable — `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8001/health/ready` — HTTP `000` (connection unavailable from this Windows process).
+- FAIL / unavailable — `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8002/health/ready` — HTTP `000` (connection unavailable from this Windows process).
+- FAIL / unavailable — `wsl -u root -- marketmind go-no-go` — WSL refused to start the command: `Wsl/E_ACCESSDENIED` (exit 1). GO/NO-GO and the `backtest_run` batch line were not available; no batch result was inferred.
+- `backtest_run` batch result — UNAVAILABLE because the required `marketmind go-no-go` command could not start. No rerun or service action was attempted.
+
+### T-485 — daily evidence
+
+- Alert timeliness — UNAVAILABLE: the required GET to `http://127.0.0.1:8001/api/orchestrator/ideas/status` could not connect (HTTP `000`); no p50/p90 values were available to compare with the 90 s target.
+- `npm audit --omit=dev` in `mia/athena/app/client` — could not query the npm audit endpoint: `getaddrinfo ENOTFOUND registry.npmjs.org`. No dependency changes were made.
+- Python `pip-audit` for MIA, Athena and AIAD — UNAVAILABLE: WSL startup is denied (`Wsl/E_ACCESSDENIED`); no Windows `pip-audit` command was installed. No install or upgrade was attempted.
+- T-486 user demo-check — not run; its permitted 10:00–15:00 IST window had ended by the 15:46 IST evidence run.
+
