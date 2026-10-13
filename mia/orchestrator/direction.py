@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
-from orchestrator.contracts import DirectionBias, MarketRegime
+from orchestrator.contracts import DirectionBias
 from orchestrator.regime import RegimeEvidence
 
 
@@ -35,29 +35,9 @@ _BASE_WEIGHTS: dict[str, float] = {
 _TOTAL_BASE = sum(_BASE_WEIGHTS.values())
 _W: dict[str, float] = {k: v / _TOTAL_BASE * 100.0 for k, v in _BASE_WEIGHTS.items()}
 
-_BULLISH_REGIMES = frozenset({
-    MarketRegime.TRENDING_BULLISH,
-    MarketRegime.BREAKOUT_FORMING,
-    MarketRegime.BREAKOUT,
-})
-_BEARISH_REGIMES = frozenset({
-    MarketRegime.TRENDING_BEARISH,
-    MarketRegime.BREAKDOWN_FORMING,
-    MarketRegime.BREAKDOWN,
-})
-_NO_TRADE_REGIMES = frozenset({
-    MarketRegime.RANGE_BOUND,
-    MarketRegime.LOW_VOLATILITY,
-    MarketRegime.UNCERTAIN,
-})
-
-
-def _data_confidence(provider_agreement: bool, regime_confidence: str) -> str:
-    if provider_agreement and regime_confidence == "STRONG":
-        return "HIGH"
-    if provider_agreement and regime_confidence == "MODERATE":
-        return "PARTIAL"
-    return "LOW"
+def _data_confidence(provider_agreement: bool) -> str:
+    """Represent live source usability; regime-classifier confidence is context, not data quality."""
+    return "HIGH" if provider_agreement else "LOW"
 
 
 def _strength(winning_score: float, margin: float) -> str:
@@ -96,11 +76,9 @@ def _determine_direction(
     provider_agreement: bool,
     instrument: str = "NIFTY",
     timestamp: datetime | None = None,
-    higher_timeframe_regime: str | None = None,
 ) -> DirectionEvidence:
     ts = timestamp or datetime.now(tz=timezone.utc)
     regime = regime_evidence.regime
-    confidence = regime_evidence.confidence
 
     ce_score = 0.0
     pe_score = 0.0
@@ -150,20 +128,6 @@ def _determine_direction(
         pe_score += _W["BREADTH"]
         opposing.append("Market breadth bearish")
 
-    # Higher-timeframe confluence (15m regime) — ±5 point overlay
-    if higher_timeframe_regime:
-        htf = higher_timeframe_regime.upper()
-        if "BULL" in htf or "BREAKOUT" in htf:
-            ce_score += 5.0
-            contributing.append(f"15m regime {higher_timeframe_regime} confirms bullish")
-        elif "BEAR" in htf or "BREAKDOWN" in htf:
-            pe_score += 5.0
-            contributing.append(f"15m regime {higher_timeframe_regime} confirms bearish")
-        elif "RANGE" in htf or "UNCERTAIN" in htf:
-            ce_score = max(0, ce_score - 5.0)
-            pe_score = max(0, pe_score - 5.0)
-            opposing.append(f"15m regime {higher_timeframe_regime} dampens conviction")
-
     # Surface regime conflicts into opposing factors
     for conflict in regime_evidence.conflicts:
         if conflict not in opposing:
@@ -174,37 +138,7 @@ def _determine_direction(
         ce_score = min(ce_score, 60.0)
         pe_score = min(pe_score, 60.0)
 
-    dc = _data_confidence(provider_agreement, confidence)
-
-    # Hard NO_TRADE — regime type
-    if regime in _NO_TRADE_REGIMES:
-        return DirectionEvidence(
-            timestamp=ts,
-            instrument=instrument,
-            bias=DirectionBias.NO_TRADE,
-            strength="WEAK",
-            data_confidence=dc,
-            contributing_factors=contributing,
-            opposing_factors=opposing,
-            regime=regime,
-            reasons=[f"Regime {regime} does not support directional trading"],
-            block_reasons=[f"Regime is {regime}"],
-        )
-
-    # Hard NO_TRADE — confidence
-    if confidence == "WEAK":
-        return DirectionEvidence(
-            timestamp=ts,
-            instrument=instrument,
-            bias=DirectionBias.NO_TRADE,
-            strength="WEAK",
-            data_confidence=dc,
-            contributing_factors=contributing,
-            opposing_factors=opposing,
-            regime=regime,
-            reasons=["Regime confidence too low for a directional trade"],
-            block_reasons=["Regime confidence is WEAK"],
-        )
+    dc = _data_confidence(provider_agreement)
 
     # Hard NO_TRADE — insufficient evidence
     if ce_score < 40 and pe_score < 40:
@@ -258,7 +192,7 @@ def _determine_direction(
     pe_margin = pe_score - ce_score
 
     # CE bias
-    if ce_score > 55 and ce_margin > 15 and regime in _BULLISH_REGIMES:
+    if ce_score > 55 and ce_margin > 15:
         if rsi_zone == "OVERBOUGHT":
             return DirectionEvidence(
                 timestamp=ts,
@@ -283,13 +217,13 @@ def _determine_direction(
             regime=regime,
             reasons=[
                 f"CE bias: score {ce_score:.0f}, margin over PE {ce_margin:.0f}",
-                f"Regime {regime} supports bullish directional trade",
+                f"Market regime context: {regime}",
             ],
             block_reasons=[],
         )
 
     # PE bias
-    if pe_score > 55 and pe_margin > 15 and regime in _BEARISH_REGIMES:
+    if pe_score > 55 and pe_margin > 15:
         if rsi_zone == "OVERSOLD":
             return DirectionEvidence(
                 timestamp=ts,
@@ -314,7 +248,7 @@ def _determine_direction(
             regime=regime,
             reasons=[
                 f"PE bias: score {pe_score:.0f}, margin over CE {pe_margin:.0f}",
-                f"Regime {regime} supports bearish directional trade",
+                f"Market regime context: {regime}",
             ],
             block_reasons=[],
         )

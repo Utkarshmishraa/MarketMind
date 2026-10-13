@@ -285,7 +285,6 @@ async def run_analysis(
         rsi=tech.rsi,
         breadth_signal=breadth_signal,
         provider_agreement=sources_usable,
-        higher_timeframe_regime=higher_tf_regime,
     )
 
     # Fetch ATM option OI from Insight (optional — graceful fallback to None)
@@ -338,7 +337,6 @@ async def run_analysis(
         direction_bias=dir_ev.bias.value,
         direction_strength=dir_ev.strength,
         regime=regime_ev.regime.value,
-        regime_confidence=regime_ev.confidence,
         data_confidence=dir_ev.data_confidence,
         vwap=tech.vwap,
         ema_20=tech.ema_20,

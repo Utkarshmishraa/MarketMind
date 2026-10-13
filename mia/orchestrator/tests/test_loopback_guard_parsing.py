@@ -27,6 +27,16 @@ def test_real_loopback_urls_pass(url):
         assert module._loopback(url) is True, (module.__name__, url)
 
 
+def test_personal_and_risk_routers_share_the_canonical_url_guard():
+    for module in (risk_budget_router, personal_closed_router, personal_prices_router):
+        assert module._loopback is is_internal_service_url
+
+
+def test_canonical_url_guard_rejects_non_string_values():
+    assert not is_internal_service_url(None)
+    assert not is_internal_service_url(object())
+
+
 def test_compose_services_are_private_internal_origins_not_loopback(monkeypatch):
     monkeypatch.setenv("MARKETMIND_DOCKER_NETWORK", "1")
     url = "http://tracker:8002"

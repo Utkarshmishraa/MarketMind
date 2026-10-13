@@ -46,6 +46,7 @@ import shutil
 import sys
 from datetime import date, datetime, time as dtime, timedelta
 from pathlib import Path
+from file_integrity import sha256_file
 
 import market_schedule
 from insight_data.chain import market_session
@@ -116,14 +117,6 @@ def is_completed(day: date, now: datetime | None = None) -> bool:
         return False                     # no schedule row: never declare a day complete (fail closed)
     close = datetime.combine(day, fo_close, IST) + close_margin()
     return now >= close
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for block in iter(lambda: fh.read(1 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
 
 
 def _write_jsonl_gz(path: Path, records) -> dict:
