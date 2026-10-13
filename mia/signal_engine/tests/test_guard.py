@@ -1,4 +1,5 @@
 import os
+import os
 import subprocess
 import sys
 import textwrap
@@ -9,6 +10,13 @@ import pytest
 from signal_engine import capabilities, config as C, guard
 
 MIA = Path(__file__).resolve().parents[2]
+
+
+def _subprocess_env():
+    env = os.environ.copy()
+    existing = env.get("PYTHONPATH")
+    env["PYTHONPATH"] = str(MIA) + (os.pathsep + existing if existing else "")
+    return env
 
 
 @pytest.fixture
@@ -46,15 +54,13 @@ def test_probing_for_a_gpu_library_answers_none_instead_of_raising(clean_guard):
 
 def test_polars_still_imports_under_the_guard():
     code = textwrap.dedent("""
-        import sys
-        sys.path.insert(0, %r)
         from signal_engine import config, guard
         guard.apply_cpu_guard(config.load_config())
         import polars
         print("ok", polars.__version__, guard.gpu_evidence(2)["gpu_modules"])
-    """) % str(MIA)
+    """)
     pytest.importorskip("polars")
-    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, env=_subprocess_env())
     assert run.stdout.startswith("ok"), run.stderr[-500:]
     assert run.stdout.strip().endswith("[]")
 
@@ -76,8 +82,7 @@ def test_evidence_not_ok_without_guard():
 
 def test_guard_runs_before_numeric_import_in_a_subprocess():
     code = textwrap.dedent("""
-        import os, sys
-        sys.path.insert(0, %r)
+        import os
         os.environ["NUMBA_NUM_THREADS"] = "64"; os.environ["CUDA_VISIBLE_DEVICES"] = "0"
         from signal_engine import config, guard
         guard.apply_cpu_guard(config.load_config())
@@ -87,8 +92,8 @@ def test_guard_runs_before_numeric_import_in_a_subprocess():
         except ImportError:
             print("numba-missing", os.environ["NUMBA_NUM_THREADS"], "-", "-")
         print("cuda", repr(os.environ["CUDA_VISIBLE_DEVICES"]), guard.gpu_evidence(2)["ok"])
-    """) % str(MIA)
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120).stdout.split("\n")
+    """)
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, env=_subprocess_env()).stdout.split("\n")
     first = out[0].split()
     assert first[1] == "2"
     if first[0] == "numba":
