@@ -83,18 +83,30 @@ test('retired chart=v1 URLs still open v2 and expose the index rail', async ({pa
   await page.goto('/chart?chart=v1');
 
   await expect(page.getByTestId('chart-v2')).toBeVisible({timeout: 60_000});
-  await expect(page.getByRole('heading', {name: 'INDICES'})).toBeVisible();
-  await expect(page.getByRole('button', {name: 'Bank NIFTY'})).toBeVisible();
+  const indices = page.locator('[data-rail="indices"]');
+  await expect(indices).toBeVisible();
+  await expect.poll(() => indices.evaluate(el => (el as HTMLDetailsElement).open)).toBe(true);
+  await expect(indices.getByRole('button', {name: 'Bank NIFTY'})).toBeVisible();
   await expect(page.getByRole('link', {name: 'Back to the current chart'})).toHaveCount(0);
 });
 
-test('option idea controls collapse independently and compare exact underlying and option candles', async ({page}) => {
+test('indices stay above collapsible ideas and trades; an option idea opens its paired charts', async ({page}) => {
   const requestedHistory: Array<{symbol: string | null; exchange: string | null}> = [];
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page, requestedHistory);
   await page.goto('/chart?chart=v2');
   await expect(page.getByTestId('chart-v2')).toBeVisible({timeout: 60_000});
+
+  const indices = page.locator('[data-rail="indices"]');
+  const ideas = page.locator('[data-rail="ideas"]');
+  const trades = page.locator('[data-rail="trades"]');
+  await expect.poll(() => indices.evaluate(el => (el as HTMLDetailsElement).open)).toBe(true);
+  await expect.poll(() => ideas.evaluate(el => (el as HTMLDetailsElement).open)).toBe(false);
+  await expect.poll(() => trades.evaluate(el => (el as HTMLDetailsElement).open)).toBe(false);
+  expect(await indices.evaluate(el => Boolean(el.compareDocumentPosition(document.querySelector('[data-rail="ideas"]')) & Node.DOCUMENT_POSITION_FOLLOWING))).toBeTruthy();
+  expect(await ideas.evaluate(el => Boolean(el.compareDocumentPosition(document.querySelector('[data-rail="trades"]')) & Node.DOCUMENT_POSITION_FOLLOWING))).toBeTruthy();
+  await ideas.locator('summary').click();
 
   const overlays = page.getByTestId('chart-v2-overlay-menu');
   await overlays.locator('summary').click();
@@ -108,13 +120,24 @@ test('option idea controls collapse independently and compare exact underlying a
   await expect(ideasToggle).toHaveAttribute('aria-pressed', 'false');
 
   await page.locator('[data-rail="ideas"] button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).click();
-  await page.getByRole('button', {name: 'Compare underlying and option charts'}).click();
   const dialog = page.getByRole('dialog', {name: /Idea chart comparison/});
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('heading', {name: 'NIFTY', exact: true})).toBeVisible();
   await expect(dialog.getByRole('heading', {name: 'NIFTY 13th w OCT 25200 CE (fixture)', exact: true})).toBeVisible();
   await expect.poll(() => requestedHistory.some(x => x.symbol === 'NIFTY')).toBe(true);
   await expect.poll(() => requestedHistory.some(x => x.symbol === 'NIFTY26O1325200CE' && x.exchange === 'NFO')).toBe(true);
+});
+
+test('clicking a level focuses the chart price scale on that level', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+  await page.goto('/chart?chart=v2');
+  const level = page.getByTestId('chart-v2-level').first();
+  await expect(level).toBeVisible({timeout: 60_000});
+  const label = await level.getAttribute('aria-label');
+  await level.click();
+  await expect(page.getByTestId('chart-v2-frame')).toHaveAttribute('data-focused-level', label!.replace('Focus chart on ', ''));
 });
 
 async function layout(page: Page) {

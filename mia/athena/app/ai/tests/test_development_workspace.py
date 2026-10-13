@@ -57,6 +57,27 @@ def test_local_board_access_and_remote_denial(monkeypatch):
         assert client.get('/development/board').status_code == 404
 
 
+def test_docker_backend_bridge_can_read_workspace_but_other_guards_still_apply(monkeypatch):
+    from src.controllers import development_controller as controller
+    monkeypatch.setenv('MIA_DEVELOPMENT_BOARD_ENABLED', 'true')
+    monkeypatch.setenv('MARKETMIND_DOCKER_NETWORK', '1')
+    monkeypatch.delenv('APP_ENV', raising=False)
+    monkeypatch.setattr(controller, 'board_snapshot', lambda: {'items': [], 'read_only': True})
+    app = FastAPI(); app.include_router(router)
+    app.state.test_client = ('172.22.0.4', 1234)
+    @app.middleware('http')
+    async def test_peer(request, call_next):
+        request.scope['client'] = app.state.test_client
+        return await call_next(request)
+    with TestClient(app) as client:
+        assert client.get('/development/board').status_code == 200
+        monkeypatch.setenv('APP_ENV', 'production')
+        assert client.get('/development/board').status_code == 404
+        monkeypatch.delenv('APP_ENV')
+        monkeypatch.setenv('MIA_DEVELOPMENT_BOARD_ENABLED', 'false')
+        assert client.get('/development/board').status_code == 404
+
+
 def test_declared_stage_wins_over_incidental_status_notes():
     from src.services.development_workspace import task_state
     cases = {

@@ -21,6 +21,18 @@ except ImportError:                                                             
 UTC = timezone.utc
 
 
+def test_docker_signal_engine_dns_is_allowed_only_on_private_compose_network(monkeypatch):
+    monkeypatch.setenv("MARKETMIND_DOCKER_NETWORK", "1")
+    personal_trades._local("http://signal-engine:8005")
+    with pytest.raises(ValueError):
+        personal_trades._local("http://other-service:8005")
+    with pytest.raises(ValueError):
+        personal_trades._local("http://signal-engine:9000")
+    monkeypatch.setenv("MARKETMIND_DOCKER_NETWORK", "0")
+    with pytest.raises(ValueError):
+        personal_trades._local("http://signal-engine:8005")
+
+
 def connected_feed(tokens=(1,)) -> TickFeed:
     feed = TickFeed("http://127.0.0.1:8005")
     feed.set_tokens(tokens)

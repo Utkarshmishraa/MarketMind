@@ -13,8 +13,8 @@ x-python-defaults: &python-defaults
           && groupadd --gid 10001 mia \
           && useradd --system --uid 10001 --gid 10001 --create-home mia \
           && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
-             /opt/mia/athena/app/ai/data \
-          && chown -R 10001:10001 /var/lib/mia /opt/mia/athena/app/ai/data
+             /opt/mia/athena/app/ai/data /opt/mia/athena/data/zerodha \
+          && chown -R 10001:10001 /var/lib/mia /opt/mia/athena/app/ai/data /opt/mia/athena/data
       COPY . /opt/mia
       RUN chown -R 10001:10001 /opt/mia/athena/app/ai/data
       USER 10001:10001
@@ -53,6 +53,7 @@ services:
         RUN npm ci
         COPY athena/app/client/ ./
         COPY config/ /opt/mia/config/
+        COPY docs/ /opt/mia/docs/
         COPY orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js
         ARG MARKETMIND_BUILD_SHA
         ARG ATHENA_INTERNAL_URL=http://athena:8000
@@ -69,6 +70,7 @@ services:
         ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
         COPY --from=build --chown=node:node /opt/mia/athena/app/client /opt/mia/athena/app/client
         COPY --from=build --chown=node:node /opt/mia/config /opt/mia/config
+        COPY --from=build --chown=node:node /opt/mia/docs /opt/mia/docs
         COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js
         RUN mkdir -p /opt/mia/athena/app/client/.next/cache && chown -R node:node /opt/mia/athena/app/client/.next
         USER node
@@ -84,7 +86,11 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m,uid=1000,gid=1000,mode=1770
     volumes:
-      - client-cache:/app/.next/cache
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/client-cache
+        target: /app/.next/cache
+        bind:
+          create_host_path: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     restart: unless-stopped
@@ -124,16 +130,38 @@ services:
       INSIGHT_KITE_SESSION_FILE: /var/lib/mia/insight-session/session.env
       ATHENA_LOG_DIR: /opt/mia/athena/app/ai/data/logs
       DATA_DIR: /opt/mia/athena/app/ai/data
+      INSIGHT_DATA_BASE_URL: http://insight-data:8004
       DB_PATH: /opt/mia/athena/app/ai/data/news.db
       CHROMA_DIR: /opt/mia/athena/app/ai/data/chroma
       MODELS_DIR: /opt/mia/athena/app/ai/data/models
       TICKERS_DIR: /opt/mia/athena/app/ai/data/tickers
+      MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
       AI_BASE_URL: http://orchestrator:8001
       ORCHESTRATOR_URL: http://orchestrator:8001
       INSIGHT_DATA_INTERNAL_URL: http://insight-data:8004
     volumes:
-      - athena-state:/opt/mia/athena/app/ai/data
-      - insight-kite-session:/var/lib/mia/insight-session
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/athena-state
+        target: /opt/mia/athena/app/ai/data
+        bind:
+          create_host_path: true
+      # Candle services resolve their legacy data/zerodha cache to /opt/mia/athena/data.
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/athena-candles
+        target: /opt/mia/athena/data
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
+        target: /var/lib/mia/insight-session
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/replay-data
+        target: /opt/mia/replay_lab/data
+        bind:
+          create_host_path: true
+    networks: [backend, kite-egress]
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/live', timeout=3)"]
       interval: 15s
@@ -154,8 +182,19 @@ services:
       INSIGHT_OPTION_BASE_URL: http://insight-data:8004
       TRACKER_URL: http://tracker:8002
       INSIGHT_API_BASE_URL: http://insight-data:8004
+      MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
+      SIGNAL_ENGINE_URL: http://signal-engine:8005
     volumes:
-      - orchestrator-state:/var/lib/mia/orchestrator
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/orchestrator-state
+        target: /var/lib/mia/orchestrator
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/replay-data
+        target: /opt/mia/replay_lab/data
+        bind:
+          create_host_path: true
     depends_on:
       athena: {condition: service_healthy}
       insight-data: {condition: service_healthy}
@@ -174,8 +213,13 @@ services:
       <<: *python-environment
       TRACKER_DB_PATH: /var/lib/mia/tracker/tracker.sqlite3
       ORCHESTRATOR_URL: http://orchestrator:8001
+      SIGNAL_ENGINE_URL: http://signal-engine:8005
     volumes:
-      - tracker-state:/var/lib/mia/tracker
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/tracker-state
+        target: /var/lib/mia/tracker
+        bind:
+          create_host_path: true
     depends_on:
       orchestrator: {condition: service_healthy}
     healthcheck:
@@ -193,9 +237,25 @@ services:
       <<: *python-environment
       INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
       ATHENA_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
+      MIA_MINUTE_HISTORY_DIR: /opt/mia/replay_lab/data/minute_history
     volumes:
-      - insight-data-state:/var/lib/mia/insight-data
-      - insight-kite-session:/var/lib/mia/insight-session:ro
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-data-state
+        target: /var/lib/mia/insight-data
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
+        target: /var/lib/mia/insight-session
+        read_only: true
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/replay-data
+        target: /opt/mia/replay_lab/data
+        bind:
+          create_host_path: true
+    networks: [backend, kite-egress]
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8004/health', timeout=3)"]
       interval: 15s
@@ -204,17 +264,74 @@ services:
       start_period: 60s
     logging: *bounded-logging
 
-volumes:
-  client-cache: {}
-  athena-state: {}
-  orchestrator-state: {}
-  tracker-state: {}
-  insight-data-state: {}
-  insight-kite-session: {}
+  signal-engine:
+    <<: *python-defaults
+    image: marketmind-local/signal-engine:dev
+    build:
+      context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
+      dockerfile_inline: |
+        FROM python:3.10-slim
+        ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+        WORKDIR /opt/mia
+        COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
+        COPY requirements/signal-engine.optional.txt /tmp/signal-engine.optional.txt
+        RUN python -m pip install --no-cache-dir -r /tmp/runtime.lock.txt \
+            && python -m pip install --no-cache-dir -c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt \
+            && python -c "import pyarrow, polars, duckdb, numba" \
+            && groupadd --gid 10001 mia \
+            && useradd --system --uid 10001 --gid 10001 --create-home mia \
+            && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
+               /opt/mia/athena/app/ai/data /opt/mia/athena/data/zerodha \
+            && chown -R 10001:10001 /var/lib/mia /opt/mia/athena/app/ai/data /opt/mia/athena/data
+        COPY . /opt/mia
+        RUN chown -R 10001:10001 /opt/mia/athena/app/ai/data
+        USER 10001:10001
+        ENV PYTHONPATH=/opt/mia:/opt/mia/athena:/opt/mia/athena/app/ai
+        CMD ["python", "-c", "import time; time.sleep(3600)"]
+    command: [python, -m, signal_engine]
+    environment:
+      <<: *python-environment
+      ATHENA_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
+      INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
+      MIA_SIGNAL_DATA_DIR: /opt/mia/replay_lab/data/market_minds
+      SIGNAL_ENGINE_URL: http://signal-engine:8005
+    volumes:
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/replay-data
+        target: /opt/mia/replay_lab/data
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-data-state
+        target: /var/lib/mia/insight-data
+        read_only: true
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
+        target: /var/lib/mia/insight-session
+        read_only: true
+        bind:
+          create_host_path: true
+    networks: [backend, kite-egress]
+    depends_on:
+      athena: {condition: service_healthy}
+      insight-data: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8005/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    logging: *bounded-logging
 
 networks:
   backend:
     internal: true
+  # Only services that call external read-only Kite APIs receive egress. Their
+  # service-to-service traffic still uses the isolated backend network.
+  kite-egress:
+    driver: bridge
   host-ingress:
     driver: bridge
     driver_opts:

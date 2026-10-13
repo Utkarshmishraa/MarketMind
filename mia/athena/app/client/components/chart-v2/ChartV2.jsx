@@ -13,7 +13,7 @@ import {
   LEVEL_GROUPS_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, serverInterval, timeframeForRange, seriesPoints,
 } from '@/lib/chart-history';
 import { deriveChart } from './derive';
-import { chartAriaLabel, defaultSelection, historyQuery, inFreeze, isIntraday, railModel, readoutText, resolveView } from './model';
+import { chartAriaLabel, defaultSelection, fmtPrice, historyQuery, ideaComparisonFor, inFreeze, isIntraday, railModel, readoutText, resolveView } from './model';
 import { createVisibilityPoller } from './poller';
 import { PERSONAL_POLL_ACTIVE_MS } from '@/lib/personal-trades';
 import { ChartV2View } from './ChartV2View';
@@ -39,6 +39,18 @@ async function getJson(url, signal) {
   return body;
 }
 
+function focusPriceScale(chart, level) {
+  const price = Number(level?.price);
+  if (!chart || !Number.isFinite(price) || price <= 0) return false;
+  const padding = Math.max(price * 0.015, 0.05);
+  try {
+    const scale = chart.priceScale('right');
+    scale.setAutoScale(false);
+    scale.setVisibleRange({ from: price - padding, to: price + padding });
+    return true;
+  } catch { return false; }
+}
+
 /** Ideas poll: 120 s, zero requests while the tab is hidden, a refetch when it is shown again. */
 export function startIdeasPoll(onIdeas, { doc, fetcher = getJson, base = orchestratorBaseUrl(), setTimer, clearTimer } = {}) {
   return createVisibilityPoller({
@@ -57,6 +69,8 @@ export default function ChartV2({ config }) {
   const [ready, setReady] = useState(false);
   const [selection, setSelection] = useState(null);
   const [compareIdeaId, setCompareIdeaId] = useState(null);
+  const [focusedLevel, setFocusedLevel] = useState(null);
+  const pendingFocusRef = useRef(null);
   const [basis, setBasis] = useState('premium');
   const [range, setRange] = useState('1D');
   const [timeframe, setTimeframe] = useState('5minute');
@@ -146,6 +160,7 @@ export default function ChartV2({ config }) {
         crosshair: { mode: 1 }, width: el.clientWidth, height: el.clientHeight,
       }));
       chartRef.current = chart;
+      if (pendingFocusRef.current && focusPriceScale(chart, pendingFocusRef.current)) pendingFocusRef.current = null;
       const unwire = wireChartInteraction(chart, el);
       const unTouch = wireTouchPan(chart, el);
       const s = {};
@@ -283,6 +298,12 @@ export default function ChartV2({ config }) {
     if (fitKeyRef.current !== key && dd.closed.length) { chart.timeScale().fitContent(); fitKeyRef.current = key; }
   }, [paintSig]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A level click can race the first candle paint or chart import. Reapply after
+  // each paint so fitContent() cannot silently undo the selected price range.
+  useEffect(() => {
+    if (focusedLevel) focusPriceScale(chartRef.current, focusedLevel);
+  }, [focusedLevel, paintSig]);
+
   // Ctrl K finds a symbol.
   useEffect(() => {
     const onKey = e => { if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'k') { e.preventDefault(); stockRef.current?.focus(); } };
@@ -298,9 +319,19 @@ export default function ChartV2({ config }) {
   const symbolIdeas = useMemo(() => ideas.filter(i => String(i?.underlying || i?.symbol || '').toUpperCase() === String(view.ideasSymbol || view.underlying || '').toUpperCase()), [ideas, view]);
   const onSelect = it => {
     if (it.kind === 'trade') setSelection({ kind: 'trade', id: it.id });
-    else if (it.kind === 'idea') setSelection({ kind: 'idea', id: it.id, symbol: it.symbol });
+    else if (it.kind === 'idea') {
+      setSelection({ kind: 'idea', id: it.id, symbol: it.symbol });
+      if (String(ideas.find(idea => String(idea.id) === String(it.id))?.kind || '').toUpperCase() === 'OPTION') setCompareIdeaId(it.id);
+    }
     else setSelection({ kind: 'index', symbol: it.symbol });
   };
+  const focusLevel = useCallback(level => {
+    const price = Number(level?.price);
+    if (!Number.isFinite(price) || price <= 0) return;
+    pendingFocusRef.current = level;
+    setFocusedLevel({ price, label: `${level.title} at ${fmtPrice(price)}` });
+    if (focusPriceScale(chartRef.current, level)) pendingFocusRef.current = null;
+  }, []);
   const shownLines = drawnLines(d.lines, show);
   const ariaLabel = chartAriaLabel(view.title, timeframe, shownLines);
 
@@ -308,13 +339,15 @@ export default function ChartV2({ config }) {
     <ChartV2View
       d={d} view={view} sections={sections} selectedKey={selectedKey} range={range} timeframe={timeframe} basis={basis}
       indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggleShow={id => setShow(prev => ({ ...prev, [id]: !prev[id] }))} loading={loading} note={note} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
-      selectedIdea={selectedIdea} comparisonIdea={comparisonIdea} onCompareIdea={() => selectedIdea && setCompareIdeaId(selectedIdea.id)} onCloseComparison={closeComparison}
+      comparisonIdea={comparisonIdea} onCloseComparison={closeComparison}
+      onCompare={ideaComparisonFor(selectedIdea) ? () => setCompareIdeaId(selectedIdea.id) : undefined} onFocusLevel={focusLevel}
       stockValue={stock} stockRef={stockRef} onStockChange={e => setStock(e.target.value)}
       onStockSubmit={e => { e.preventDefault(); const sym = stock.trim().toUpperCase(); if (sym) setSelection({ kind: 'stock', symbol: sym }); }}
       onSelect={onSelect} onBasis={setBasis} onRange={id => { setTimeframe(tf => timeframeForRange(id, tf)); setRange(id); }} onTimeframe={setTimeframe}
       onRefresh={() => fetchCandles()} onToggleTable={() => setShowTable(v => !v)}
       onToggleInd={id => setIndOn(prev => ({ ...prev, [id]: !prev[id] }))} onAllOff={() => setIndOn(Object.fromEntries(INDICATORS.map(i => [i.id, false])))}
       onToggleGroup={id => setGroupsOn(prev => ({ ...prev, [id]: !prev[id] }))}
+      focusedLevel={focusedLevel?.label || ''}
       chartSlot={<div ref={containerRef} className="chartV2Canvas" role="group" aria-roledescription="chart" aria-label={ariaLabel} aria-busy={loading} style={{ width: '100%', height: '100%' }}>
         {loading && !d.closed.length && <span style={{ position: 'absolute', left: 12, top: 12 }}>Loading candles…</span>}
       </div>}

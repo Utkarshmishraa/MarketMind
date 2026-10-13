@@ -73,26 +73,30 @@ describe('the chart route always renders the current chart v2', () => {
   });
 });
 
-describe('the rail: my trades first, then ideas, then indices', () => {
+describe('the rail: indices first, with ideas and trades collapsible below', () => {
   const ideas = [{ id: 'I1', symbol: 'HDFCBANK', kind: 'EQUITY', status: 'PENDING' }, { id: 'I2', symbol: 'TCS', status: 'CANCELLED' }];
   it('orders sections and keeps Fin NIFTY; open trades before closed; expiry and gross-before-charges on each trade', () => {
     const secs = railModel({ positions: [CLOSED_EQ, OPT], ideas });
-    expect(secs.map(s => s.id)).toEqual(['trades', 'ideas', 'indices']);
-    expect(secs[0].items.map(i => i.id)).toEqual(['P1', 'P0']);
-    expect(secs[0].items[0].label).toBe('NIFTY 13th w OCT 25200 CE · exp Tue 13 Oct');
-    expect(secs[0].items[0].pnl).toBe('+₹1,690 gross, before charges');
-    expect(secs[0].items[1].pnl).toBe('−₹120 gross, before charges');
+    expect(secs.map(s => s.id)).toEqual(['indices', 'ideas', 'trades']);
+    expect(secs[2].items.map(i => i.id)).toEqual(['P1', 'P0']);
+    expect(secs[2].items[0].label).toBe('NIFTY 13th w OCT 25200 CE · exp Tue 13 Oct');
+    expect(secs[2].items[0].pnl).toBe('+₹1,690 gross, before charges');
+    expect(secs[2].items[1].pnl).toBe('−₹120 gross, before charges');
     expect(secs[1].items.map(i => i.symbol)).toEqual(['HDFCBANK']);   // a cancelled idea is not listed
-    expect(secs[2].items.map(i => i.symbol)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY']);
+    expect(secs[0].items.map(i => i.symbol)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY']);
   });
-  it('renders My trades above Ideas above Indices, and opens on the most recent open trade else NIFTY', () => {
+  it('renders an open Indices dropdown above collapsed Ideas and My trades', () => {
     const view = resolveView({ kind: 'trade', id: 'P1' }, [OPT], 'premium');
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
-    const html = text(renderToStaticMarkup(<ChartV2View {...viewProps(d, view, { sections: railModel({ positions: [OPT], ideas }) })} />));
-    const a = html.indexOf('My trades'), b = html.indexOf('Ideas'), c = html.indexOf('Indices');
+    const markup = renderToStaticMarkup(<ChartV2View {...viewProps(d, view, { sections: railModel({ positions: [OPT], ideas }) })} />);
+    const html = text(markup);
+    const a = html.indexOf('Indices'), b = html.indexOf('Ideas'), c = html.indexOf('My trades');
     expect(a).toBeGreaterThan(-1);
     expect(a).toBeLessThan(b);
     expect(b).toBeLessThan(c);
+    expect(markup).toMatch(/<details[^>]*data-rail="indices"[^>]*open=""/);
+    expect(markup).toMatch(/<details[^>]*data-rail="ideas"/);
+    expect(markup).toMatch(/<details[^>]*data-rail="trades"/);
     expect(html).toMatch(/Fin NIFTY/);
     expect(defaultSelection([CLOSED_EQ, OPT, { ...OPT, id: 'P2', opened_at: iso('10:00:00') }])).toEqual({ kind: 'trade', id: 'P1' });
     expect(defaultSelection([CLOSED_EQ])).toEqual({ kind: 'index', symbol: 'NIFTY' });
@@ -114,7 +118,7 @@ function viewProps(d, view, extra = {}) {
   const noop = () => {};
   return { d, view, sections: railModel({}), selectedKey: '', range: '1D', timeframe: '5minute', basis: view.basis === 'underlying' ? 'underlying' : 'premium',
     indOn: INDICATORS_DEFAULT, groupsOn, loading: false, note: '', readout: '', showTable: false, symbolIdeas: [], stockValue: '',
-    onSelect: noop, onStockChange: noop, onStockSubmit: noop, onBasis: noop, onRange: noop, onTimeframe: noop, onRefresh: noop,
+    onSelect: noop, onStockChange: noop, onStockSubmit: noop, onBasis: noop, onRange: noop, onTimeframe: noop, onRefresh: noop, onFocusLevel: noop,
     onToggleTable: noop, onToggleInd: noop, onAllOff: noop, onToggleGroup: noop, chartSlot: <div />, ...extra };
 }
 
@@ -342,6 +346,7 @@ describe('text alternative', () => {
     expect(text(html)).toMatch(/Levels and last 20 candles/);
     expect(text(html)).toMatch(/Last 20 closed candles/);
     expect(text(html)).toMatch(/PDH 1,412\.5/);
+    expect(html).toMatch(/data-testid="chart-v2-level"[^>]*aria-label="Focus chart on PDH 1,412\.5 at 1,412\.50"/);
     expect(chartAriaLabel('RELIANCE', '5minute', d.lines)).toMatch(/Levels: PDH 1,412\.5; PDL 1,390./);
   });
   it('the toolbar keeps trade and idea overlays in one collapsible menu', () => {
@@ -359,6 +364,14 @@ describe('text alternative', () => {
     expect(off).toMatch(/data-show="levels"[^>]*aria-pressed="false"/);
     expect(off).toMatch(/data-panes="0"/);
     expect(text(off)).not.toMatch(/PDH 1,412\.5/);
+  });
+  it('offers paired underlying and option charts for the selected option idea', () => {
+    const view = resolveView({ kind: 'idea', id: 'I-OPT', symbol: 'NIFTY26O1325200CE' }, [], 'premium');
+    const idea = { id: 'I-OPT', kind: 'OPTION', symbol: 'NIFTY26O1325200CE', underlying: 'NIFTY', option_type: 'CE' };
+    const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
+    const html = renderToStaticMarkup(<ChartV2View {...viewProps(d, view, { onCompare: () => {}, selectedIdea: idea })} />);
+    expect(html).toMatch(/data-testid="chart-v2-compare-button"/);
+    expect(text(html)).toMatch(/Compare option \+ underlying/);
   });
 });
 

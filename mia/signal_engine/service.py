@@ -1073,7 +1073,10 @@ async def serve(cfg: "Config | None", config_error: str | None = None) -> None:
     if engine is not None:
         await engine.start()
         engine.run_background()
-    host = cfg.service.host if cfg else "127.0.0.1"
+    # Compose services communicate through a private bridge network. Keep the
+    # loopback-only default on Windows/WSL hosts; Docker does not publish 8005.
+    host = ("0.0.0.0" if os.getenv("MARKETMIND_DOCKER_NETWORK", "").strip() == "1"
+            else cfg.service.host if cfg else "127.0.0.1")
     port = cfg.service.port if cfg else 8005
     app = create_app(engine, config_error)
     from .user_rules import attach as attach_user_rules

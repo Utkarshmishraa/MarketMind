@@ -6,7 +6,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 DOCKER_RUNNER = ROOT / "deploy" / "docker" / "Run-Docker.ps1"
-EXPECTED_SERVICES = {"client", "athena", "orchestrator", "tracker", "insight-data"}
+EXPECTED_SERVICES = {"client", "athena", "orchestrator", "tracker", "insight-data", "signal-engine"}
 
 
 def load_compose():
@@ -59,7 +59,7 @@ def test_retired_wifi_gateway_implementation_and_launchers_are_absent():
     assert all(not path.exists() for path in retired), [path for path in retired if path.exists()]
 
 
-def test_client_host_ingress_keeps_backend_private_and_disables_egress_nat():
+def test_kite_services_have_outbound_network_without_publishing_api_ports():
     config = load_compose()
     services = config["services"]
     networks = config["networks"]
@@ -68,7 +68,14 @@ def test_client_host_ingress_keeps_backend_private_and_disables_egress_nat():
     assert networks["host-ingress"]["driver"] == "bridge"
     assert networks["host-ingress"]["driver_opts"]["com.docker.network.bridge.enable_ip_masquerade"] == "false"
     assert set(services["client"]["networks"]) == {"backend", "host-ingress"}
-    assert all(services[name]["networks"] == ["backend"] for name in EXPECTED_SERVICES - {"client"})
+    assert networks["kite-egress"]["driver"] == "bridge"
+    assert "internal" not in networks["kite-egress"]
+    assert set(services["athena"]["networks"]) == {"backend", "kite-egress"}
+    assert set(services["insight-data"]["networks"]) == {"backend", "kite-egress"}
+    assert set(services["signal-engine"]["networks"]) == {"backend", "kite-egress"}
+    assert services["orchestrator"]["networks"] == ["backend"]
+    assert services["tracker"]["networks"] == ["backend"]
+    assert all("ports" not in services[name] for name in EXPECTED_SERVICES - {"client"})
 
 
 def test_services_use_private_network_health_checks_and_bounded_logs():
@@ -80,9 +87,10 @@ def test_services_use_private_network_health_checks_and_bounded_logs():
         assert int(service["logging"]["options"]["max-size"].removesuffix("m")) <= 20
         assert "env_file" not in service
         for mount in service.get("volumes", []):
-            source = str(mount).split(":", 1)[0]
-            assert source in config["volumes"], "host bind mounts are not allowed in the local test stack"
-            assert not source.startswith(("/etc/mia", ".env", "../"))
+            assert mount["type"] == "bind"
+            assert mount["source"].startswith("${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/")
+            assert not mount["source"].startswith(("/etc/mia", ".env", "../"))
+            assert mount["bind"]["create_host_path"] is True
     assert "secrets" not in config["services"]["client"]
     assert "secrets" not in config
     assert not any("MIA_WEB_ACCESS_FILE" in str(service) for service in config["services"].values())
@@ -91,16 +99,35 @@ def test_services_use_private_network_health_checks_and_bounded_logs():
                for service in config["services"].values())
 
 
-def test_state_uses_named_local_volumes_and_api_urls_use_service_dns():
+def test_state_uses_project_local_windows_bind_mounts_and_api_urls_use_service_dns():
     config = load_compose()
     services = config["services"]
-    assert set(config["volumes"]) == {"client-cache", "athena-state", "orchestrator-state", "tracker-state", "insight-data-state", "insight-kite-session"}
+    assert "volumes" not in config
+    mount_targets = {
+        name: {mount["target"]: mount for mount in service.get("volumes", [])}
+        for name, service in services.items()
+    }
+    assert mount_targets["client"]["/app/.next/cache"]["source"].endswith("/client-cache")
+    assert mount_targets["athena"]["/opt/mia/athena/app/ai/data"]["source"].endswith("/athena-state")
+    assert mount_targets["athena"]["/opt/mia/athena/data"]["source"].endswith("/athena-candles")
+    assert mount_targets["athena"]["/var/lib/mia/insight-session"]["source"].endswith("/insight-session")
+    assert mount_targets["orchestrator"]["/var/lib/mia/orchestrator"]["source"].endswith("/orchestrator-state")
+    assert mount_targets["tracker"]["/var/lib/mia/tracker"]["source"].endswith("/tracker-state")
+    assert mount_targets["insight-data"]["/var/lib/mia/insight-data"]["source"].endswith("/insight-data-state")
+    assert mount_targets["athena"]["/opt/mia/replay_lab/data"]["source"].endswith("/replay-data")
+    assert mount_targets["orchestrator"]["/opt/mia/replay_lab/data"]["source"].endswith("/replay-data")
+    assert mount_targets["insight-data"]["/opt/mia/replay_lab/data"]["source"].endswith("/replay-data")
+    assert "$env:MARKETMIND_DATA_ROOT = $dataRoot.Replace('\\', '/')" in DOCKER_RUNNER.read_text(encoding="utf-8")
+    assert "Join-Path $repoRoot 'local-data\\docker'" in DOCKER_RUNNER.read_text(encoding="utf-8")
     assert services["client"]["environment"]["ORCHESTRATOR_INTERNAL_URL"] == "http://orchestrator:8001"
     assert services["client"]["environment"]["ATHENA_INTERNAL_URL"] == "http://athena:8000"
     assert services["client"]["environment"]["TRACKER_INTERNAL_URL"] == "http://tracker:8002"
     assert services["client"]["environment"]["INSIGHT_DATA_INTERNAL_URL"] == "http://insight-data:8004"
+    assert services["athena"]["environment"]["INSIGHT_DATA_BASE_URL"] == "http://insight-data:8004"
     assert services["orchestrator"]["environment"]["TRADE_TRACKER_URL"] == "http://tracker:8002"
     assert services["orchestrator"]["environment"]["INSIGHT_OPTION_BASE_URL"] == "http://insight-data:8004"
+    assert services["orchestrator"]["environment"]["SIGNAL_ENGINE_URL"] == "http://signal-engine:8005"
+    assert services["tracker"]["environment"]["SIGNAL_ENGINE_URL"] == "http://signal-engine:8005"
     assert all("MARKETMIND_DOCKER_NETWORK" in service.get("environment", {})
                for name, service in services.items() if name != "client")
     assert services["orchestrator"]["environment"]["MARKETMIND_API_TOKEN_REQUIRED"] == "1"
@@ -113,21 +140,62 @@ def test_kite_credentials_use_writable_persistent_athena_state():
     assert athena["read_only"] is True
     assert athena["environment"]["ATHENA_KITE_ENV_FILE"] == \
         "/opt/mia/athena/app/ai/data/.env.local"
-    assert "/opt/mia/athena/app/ai/data" in athena["volumes"][0]
+    assert any(mount["target"] == "/opt/mia/athena/app/ai/data" for mount in athena["volumes"])
+
+
+def test_candle_cache_uses_writable_persistent_volume_in_read_only_athena():
+    config = load_compose()
+    athena = config["services"]["athena"]
+    dockerfile = config["x-python-defaults"]["build"]["dockerfile_inline"]
+
+    assert athena["read_only"] is True
+    assert any(mount["target"] == "/opt/mia/athena/data" and
+               mount["source"].endswith("/athena-candles") for mount in athena["volumes"])
+    assert "/opt/mia/athena/data/zerodha" in dockerfile
+    assert "chown -R 10001:10001 /var/lib/mia /opt/mia/athena/app/ai/data /opt/mia/athena/data" in dockerfile
 
 
 def test_insight_data_gets_only_a_read_only_kite_session_volume():
     config = load_compose()
     athena = config["services"]["athena"]
     insight = config["services"]["insight-data"]
-    session_volume = "insight-kite-session"
-
-    assert session_volume in config["volumes"]
+    session_mount = next(mount for mount in athena["volumes"]
+                         if mount["target"] == "/var/lib/mia/insight-session")
+    insight_mount = next(mount for mount in insight["volumes"]
+                         if mount["target"] == "/var/lib/mia/insight-session")
+    assert session_mount["source"].endswith("/insight-session")
+    assert insight_mount["source"] == session_mount["source"]
+    assert insight_mount["read_only"] is True
     assert athena["environment"]["INSIGHT_KITE_SESSION_FILE"] == "/var/lib/mia/insight-session/session.env"
-    assert f"{session_volume}:/var/lib/mia/insight-session" in athena["volumes"]
     assert insight["environment"]["ATHENA_KITE_ENV_FILE"] == "/var/lib/mia/insight-session/session.env"
-    assert f"{session_volume}:/var/lib/mia/insight-session:ro" in insight["volumes"]
-    assert "athena-state:/opt/mia/athena/app/ai/data" not in insight["volumes"]
+    assert all(mount["target"] != "/opt/mia/athena/app/ai/data" for mount in insight["volumes"])
+
+
+def test_signal_engine_is_private_and_persists_its_spool_on_the_windows_host():
+    config = load_compose()
+    service = config["services"]["signal-engine"]
+    mounts = {mount["target"]: mount for mount in service["volumes"]}
+
+    assert service["command"] == ["python", "-m", "signal_engine"]
+    assert "ports" not in service
+    assert mounts["/opt/mia/replay_lab/data"]["source"].endswith("/replay-data")
+    assert mounts["/var/lib/mia/insight-data"]["read_only"] is True
+    assert mounts["/var/lib/mia/insight-session"]["read_only"] is True
+    assert service["environment"]["MIA_SIGNAL_DATA_DIR"] == "/opt/mia/replay_lab/data/market_minds"
+    assert service["healthcheck"]["test"][-1].endswith("127.0.0.1:8005/health', timeout=3)")
+
+
+def test_signal_engine_image_installs_its_locked_streaming_stack():
+    service = load_compose()["services"]["signal-engine"]
+    build = service["build"]
+    dockerfile = build["dockerfile_inline"]
+
+    assert service["image"] == "marketmind-local/signal-engine:dev"
+    assert build["context"].endswith("/mia")
+    assert "COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt" in dockerfile
+    assert "COPY requirements/signal-engine.optional.txt /tmp/signal-engine.optional.txt" in dockerfile
+    assert "-c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt" in dockerfile
+    assert "import pyarrow, polars, duckdb, numba" in dockerfile
 
 
 def test_kite_redirect_url_uses_the_single_canonical_local_address():
@@ -163,3 +231,23 @@ def test_windows_runner_archives_only_committed_source_and_never_deletes_volumes
     assert "HEAD" in runner
     assert "docker compose" in runner
     assert "down -v" not in runner
+
+
+def test_local_data_directory_is_git_ignored_and_documented_for_windows_storage():
+    gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
+    architecture = (ROOT / "docs" / "architecture" / "windows-market-data.md").read_text(encoding="utf-8")
+    assert "/local-data/" in gitignore
+    assert "C:\\DONOTDELETE\\MarketMind\\local-data" in architecture
+
+
+def test_windows_runner_packages_only_board_and_ux_review_documents():
+    runner = DOCKER_RUNNER.read_text(encoding="utf-8")
+    dockerfile = load_compose()["services"]["client"]["build"]["dockerfile_inline"]
+
+    assert "docs/BOARD.md" in runner
+    assert "docs/designs/ux-register.json" in runner
+    assert "^docs/designs/[^/]+\\.md$" in runner
+    assert "design-system/tokens.json" in runner
+    assert "'^docs/designs/screens" not in runner
+    assert "COPY docs/ /opt/mia/docs/" in dockerfile
+    assert "COPY --from=build --chown=node:node /opt/mia/docs /opt/mia/docs" in dockerfile

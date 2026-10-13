@@ -42,3 +42,6 @@ docs/designs/screens/2026-10-09-ui-baseline/
 /.collaboration/
 /.worktrees/
 .collaboration-result.json
+
+# Runtime application data, market history and local Kite session stay on this Windows host.
+/local-data/

@@ -13,7 +13,8 @@ import re
 ROOT = Path(__file__).resolve().parents[5]
 # One board for MIA + AIAD at the MarketMind root (4 Oct 2026); MIA's own tracker is archived history.
 _SUITE_BOARD = ROOT.parent / 'docs' / 'BOARD.md'
-TRACKER = _SUITE_BOARD if _SUITE_BOARD.exists() else ROOT / 'docs' / 'PROJECT_TRACKER.md'
+_PACKAGED_BOARD = ROOT / 'docs' / 'BOARD.md'
+TRACKER = next((path for path in (_SUITE_BOARD, _PACKAGED_BOARD) if path.exists()), ROOT / 'docs' / 'PROJECT_TRACKER.md')
 
 
 def task_state(value: str) -> str:

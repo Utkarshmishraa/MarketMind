@@ -496,7 +496,22 @@ def stop_for_risk(pos: dict) -> tuple[float | None, str | None]:
 
 def _local(base: str) -> None:
     parsed = urlparse(base)
-    if parsed.hostname not in LOCAL_HOSTS or parsed.scheme not in {"http", "https"}:
+    if parsed.hostname in LOCAL_HOSTS and parsed.scheme in {"http", "https"}:
+        return
+    # In Docker, service DNS is private to the un-published backend network.
+    # Permit only the exact collector origin; reject arbitrary hosts/ports.
+    docker_collector = (
+        os.getenv("MARKETMIND_DOCKER_NETWORK", "").strip() == "1"
+        and parsed.scheme == "http"
+        and parsed.hostname == "signal-engine"
+        and parsed.port == 8005
+        and not parsed.username
+        and not parsed.password
+        and parsed.path in ("", "/")
+        and not parsed.query
+        and not parsed.fragment
+    )
+    if not docker_collector:
         raise ValueError("Personal trades use configured local MIA services only")
 
 
