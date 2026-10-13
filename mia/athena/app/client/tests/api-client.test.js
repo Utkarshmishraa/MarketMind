@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createFinanceAccount, getConsolidatedNews, getAuditView, getDetail, getFinanceAccounts, getFinanceForecast, getFinanceTransactions, getLedgerMaintenance, getMarketNews, getNews, getOrdersView, getPortfolioView, getPortfolioInsights, getStockDeepDive, getZerodhaHoldings, getZerodhaPortfolioAnalysis, syncTickerUniverse, triggerTickerScan, runSalaryCredit, getSettingsView, getBacktestRuns, runBacktest, subscribeScanStatusSocket, subscribeLivePricesStream } from '../lib/api-client.js';
+import { createFinanceAccount, getConsolidatedNews, getAuditView, getDetail, getFinanceAccounts, getFinanceForecast, getFinanceTransactions, getLedgerMaintenance, getMarketNews, getNews, getOrdersView, getPortfolioView, getPortfolioInsights, getStockDeepDive, getZerodhaHoldings, getZerodhaPortfolioAnalysis, syncTickerUniverse, triggerTickerScan, runSalaryCredit, getSettingsView, getBacktestRuns, runBacktest, subscribeScanStatusSocket, subscribeLivePricesStream, getBatchHealth } from '../lib/api-client.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -23,6 +23,21 @@ describe('api-client domain fetchers', () => {
     expect(onPrice).toHaveBeenLastCalledWith({source: 'none', prices: [], ws: {connected: false}, error: 'ticker_stream_unavailable'});
     subscription.close();
     expect(streams[0].close).toHaveBeenCalledOnce();
+  });
+
+  it('allows a cold Windows archive health read to finish without the old 8s abort', async () => {
+    vi.useFakeTimers();
+    let finish;
+    vi.stubGlobal('fetch', vi.fn((_url, _init) => new Promise(resolve => {
+      finish = () => resolve({ok: true, headers: {get: () => 'application/json'}, json: async () => ({jobs: []})});
+    })));
+    const pending = getBatchHealth();
+    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(fetch.mock.calls[0][1].signal.aborted).toBe(false);
+    finish();
+    await expect(pending).resolves.toEqual({jobs: []});
+    vi.useRealTimers();
   });
 
   it('calls news endpoint directly on AI service', async () => {

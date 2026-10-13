@@ -128,7 +128,9 @@ export async function getDailyDecisionReports() {
 // T-216: after-close batch failures, UNAVAILABLE sources and a missing F&O ban list (read-only).
 export async function getBatchHealth() {
   const base=orchestratorBaseUrl();
-  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),8000);
+  // Windows-mounted candle archives need a cold metadata scan on the first check; allow that
+  // read to finish instead of converting a slow local volume into a false UNAVAILABLE state.
+  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),20000);
   try {
     const response=await tracedFetch(`${base}/api/orchestrator/batch-health`,{signal:controller.signal});
     if(!response.ok)throw new Error('Orchestrator batch health unavailable');
