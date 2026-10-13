@@ -25,7 +25,7 @@ const OVERLAYS = ['ema9', 'ema20', 'ema50', 'ema200', 'supertrend', 'vwap'];
 const VOLUME_COLOR = '#6b7a8f';   // >= 3:1 on the plot in both themes (review: #3a4352 was 1.82:1)
 const FREEZE_FILL = 'rgba(242, 181, 68, 0.16)';
 const FROZEN_EDGE = '#f2b544';
-const IDEAS_POLL_MS = 120_000;
+const IDEAS_POLL_MS = 60_000;
 // Live 8 Oct 2026 ("UI shows my trades late"): the rail read the Tracker every 60 s, so a new or closed trade took up to
 // a minute to show. The Tracker read is a local database read (the Tracker alone reads Kite, through Athena).
 export const POSITIONS_POLL_MS = PERSONAL_POLL_ACTIVE_MS;
@@ -51,13 +51,32 @@ function focusPriceScale(chart, level) {
   } catch { return false; }
 }
 
-/** Ideas poll: 120 s, zero requests while the tab is hidden, a refetch when it is shown again. */
-export function startIdeasPoll(onIdeas, { doc, fetcher = getJson, base = orchestratorBaseUrl(), setTimer, clearTimer } = {}) {
-  return createVisibilityPoller({
-    intervalMs: IDEAS_POLL_MS, doc, setTimer, clearTimer,
-    load: () => fetcher(`${base}/api/orchestrator/ideas?mode=live&limit=300`)
-      .then(b => onIdeas(Array.isArray(b) ? b : (b?.ideas || b?.items || []))).catch(() => {}),
-  });
+/** Refresh ideas on committed Orchestrator change hints; the 60 s GET is recovery, paused while hidden. */
+export function startIdeasPoll(onIdeas, { doc, fetcher = getJson, base = orchestratorBaseUrl(), setTimer, clearTimer,
+  EventSourceClass = globalThis.EventSource, eventsUrl = '/api/orchestrator/events' } = {}) {
+  const documentRef = doc ?? globalThis.document;
+  let stopped = false;
+  const load = () => {
+    if (stopped || documentRef?.hidden) return;
+    fetcher(`${base}/api/orchestrator/ideas?mode=live&limit=300`)
+      .then(b => onIdeas(Array.isArray(b) ? b : (b?.ideas || b?.items || []))).catch(() => {});
+  };
+  const stopPolling = createVisibilityPoller({ intervalMs: IDEAS_POLL_MS, doc: documentRef, setTimer, clearTimer, load });
+  let stream = null;
+  try {
+    if (typeof EventSourceClass === 'function') {
+      stream = new EventSourceClass(eventsUrl);
+      const onChange = event => {
+        try {
+          const change = JSON.parse(event.data || '{}');
+          if (change.type === 'resync' || ['new_idea', 'idea_state_changed'].includes(change.type)) load();
+        } catch { /* the recovery poll remains available */ }
+      };
+      stream.addEventListener('change', onChange);
+      stream.addEventListener('resync', onChange);
+    }
+  } catch { /* SSE is an acceleration path; the recovery poll remains available */ }
+  return () => { stopped = true; stopPolling(); stream?.close?.(); };
 }
 
 export default function ChartV2({ config }) {
@@ -312,18 +331,18 @@ export default function ChartV2({ config }) {
   }, []);
 
   const sections = useMemo(() => railModel({ positions, ideas }), [positions, ideas]);
-  const selectedIdea = selection?.kind === 'idea' ? ideas.find(i => String(i.id) === String(selection.id)) || null : null;
-  const comparisonIdea = compareIdeaId === null ? null : ideas.find(i => String(i.id) === String(compareIdeaId)) || null;
-  const closeComparison = useCallback(() => setCompareIdeaId(null), []);
+  const comparisonIdea = compareIdeaId === null ? null : ideas.find(i => String(i.id ?? i.idea_id) === String(compareIdeaId)) || null;
+  const comparisonPair = ideaComparisonFor(comparisonIdea);
   const selectedKey = selection ? (selection.kind === 'trade' ? `trade:${selection.id}` : selection.kind === 'idea' ? `idea:${selection.id}` : `index:${selection.symbol}`) : '';
   const symbolIdeas = useMemo(() => ideas.filter(i => String(i?.underlying || i?.symbol || '').toUpperCase() === String(view.ideasSymbol || view.underlying || '').toUpperCase()), [ideas, view]);
   const onSelect = it => {
-    if (it.kind === 'trade') setSelection({ kind: 'trade', id: it.id });
+    if (it.kind === 'trade') { setCompareIdeaId(null); setSelection({ kind: 'trade', id: it.id }); }
     else if (it.kind === 'idea') {
       setSelection({ kind: 'idea', id: it.id, symbol: it.symbol });
-      if (String(ideas.find(idea => String(idea.id) === String(it.id))?.kind || '').toUpperCase() === 'OPTION') setCompareIdeaId(it.id);
+      const selected = ideas.find(idea => String(idea.id ?? idea.idea_id) === String(it.id));
+      setCompareIdeaId(String(selected?.kind || '').toUpperCase() === 'OPTION' ? it.id : null);
     }
-    else setSelection({ kind: 'index', symbol: it.symbol });
+    else { setCompareIdeaId(null); setSelection({ kind: 'index', symbol: it.symbol }); }
   };
   const focusLevel = useCallback(level => {
     const price = Number(level?.price);
@@ -339,8 +358,7 @@ export default function ChartV2({ config }) {
     <ChartV2View
       d={d} view={view} sections={sections} selectedKey={selectedKey} range={range} timeframe={timeframe} basis={basis}
       indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggleShow={id => setShow(prev => ({ ...prev, [id]: !prev[id] }))} loading={loading} note={note} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
-      comparisonIdea={comparisonIdea} onCloseComparison={closeComparison}
-      onCompare={ideaComparisonFor(selectedIdea) ? () => setCompareIdeaId(selectedIdea.id) : undefined} onFocusLevel={focusLevel}
+      comparisonIdea={comparisonIdea} comparisonPair={comparisonPair} onFocusLevel={focusLevel}
       stockValue={stock} stockRef={stockRef} onStockChange={e => setStock(e.target.value)}
       onStockSubmit={e => { e.preventDefault(); const sym = stock.trim().toUpperCase(); if (sym) setSelection({ kind: 'stock', symbol: sym }); }}
       onSelect={onSelect} onBasis={setBasis} onRange={id => { setTimeframe(tf => timeframeForRange(id, tf)); setRange(id); }} onTimeframe={setTimeframe}

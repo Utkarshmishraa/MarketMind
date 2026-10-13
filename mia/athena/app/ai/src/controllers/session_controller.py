@@ -60,7 +60,9 @@ def _append_jsonl(path: Path, row: dict) -> None:
 
 
 def _orchestrator(path: str) -> dict | None:
-    base = os.getenv("ORCHESTRATOR_API_BASE_URL", "http://127.0.0.1:8001").rstrip("/")
+    # Docker and the rest of Athena use ORCHESTRATOR_URL. Prefer the more
+    # specific override when supplied, then follow that shared service URL.
+    base = (os.getenv("ORCHESTRATOR_API_BASE_URL") or os.getenv("ORCHESTRATOR_URL") or "http://127.0.0.1:8001").rstrip("/")
     try:
         r = httpx.get(base + path, timeout=4.0)
         return r.json() if r.status_code == 200 else None

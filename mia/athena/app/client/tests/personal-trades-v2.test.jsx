@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { loadPtConfig } from '../components/personal-v2/server-config.js';
 import {
   BACKEND_TICKETS, BAND_OPEN_KEY, bandLine, buildLanes, budgetLine, CLOSED_OPEN_KEY, readBandOpen, writeBandOpen, closedSummary, defaultRow, openRowLevels, readClosedOpen, writeClosedOpen, closedReview, entryStopOf, exitSourceOf, fillsTable, fmtAcctR, fmtTradeR, levelMeasure, partialExit, READ_PATHS,
-  readPlan, rBuckets, ruleAdherence, rowChip, ruleLevels, shortIstDay, squareOffFact, stopReached, stopReachedText, stopRisk, stripFigures, timeState, tradingMonth,
+  positionSyncNotice, readPlan, rBuckets, ruleAdherence, rowChip, ruleLevels, shortIstDay, squareOffFact, stopReached, stopReachedText, stopRisk, stripFigures, timeState, tradingMonth,
 } from '../components/personal-v2/model.js';
 import { pickPtMode, PT_KEY, queryChoice } from '../components/personal-v2/switch.js';
 import { LEARN_KEY, readLearn, writeLearn } from '../components/personal-v2/teaching.js';
@@ -379,6 +379,15 @@ describe('the page: owner controls, strip, lanes', () => {
     expect(html).toMatch(/data-testid="personal-list-skeleton"/);
     expect(text(html)).toMatch(/closed · last 15:30 · fills synced 15:39:56/);
     expect(text(html)).not.toMatch(/STALE · fills synced/);
+  });
+  it('a degraded Kite read is never presented as a confirmed empty open-trades list', () => {
+    const lanes = buildLanes({positions: {items: []}, trades: {items: []}, now: NOW});
+    const notice = positionSyncNotice({last_sync_status: 'DEGRADED', last_ok_sync_at: null});
+    const html = renderToStaticMarkup(<PersonalTradesView {...base} lanes={lanes} positionsNotice={notice} strip={stripFigures({positions: [], now: NOW})} ctx={ctxFor()} />);
+    expect(text(html)).toContain('An empty list does not confirm that no trades are open');
+    expect(text(html)).not.toContain('No open positions. Nothing open right now');
+    expect(positionSyncNotice({last_sync_status: 'DEGRADED', last_ok_sync_at: at('11:30:00')})).toContain('Showing the last successfully read rows');
+    expect(positionSyncNotice({last_sync_status: 'OK'})).toBeNull();
   });
 });
 

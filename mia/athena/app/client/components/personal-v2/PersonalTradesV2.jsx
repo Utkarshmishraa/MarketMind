@@ -15,7 +15,7 @@ import {useNow, usePoll} from '../dashboard-v2/useDashV2';
 import CopyKiteSymbol from '../personal/CopyKiteSymbol';
 import {
   ageText, allRows, bandLine, budgetLine, buildLanes, closedSummary, defaultRow, FILTERS, readBandOpen, readClosedOpen, writeBandOpen, writeClosedOpen, istDay, istHMS, matchesFilter, readPlan, rowView, stripFigures,
-  unavailableText, UNAVAILABLE,
+  positionSyncNotice, unavailableText, UNAVAILABLE,
 } from './model';
 import {GLOSSARY, readLearn, TOUR, WHY, writeLearn} from './teaching';
 import TradeFile, {Tag} from './TradeFile';
@@ -186,6 +186,7 @@ function Glossary({onClose}) {
 export function PersonalTradesView(props) {
   const {strip, budget, lanes, filter = 'all', onFilter, range, onRange, selectedId, onSelect, view = 'trades', onView, learn,
     onLearn, tourStep = null, onTour, onTourNext, onTourSkip, ctx, performance, onImported, errors = {}, demo, viewed, onSync, syncing, syncMsg, loading = false, now = ctx?.now ?? Date.now()} = props;
+  const positionsNotice = props.positionsNotice || null;
   const [glossary, setGlossary] = useState(false);
   useEffect(() => { if (!learn) setGlossary(false); }, [learn]);
   const rows = allRows(lanes);
@@ -236,6 +237,7 @@ export function PersonalTradesView(props) {
     </nav>
     {view === 'trades' ? null : <StatusPills strip={strip} demo={demo} positionsError={errors.positions} now={now} />}
     {learn && glossary ? <Glossary onClose={() => setGlossary(false)} /> : null}
+    {positionsNotice ? <p className={styles.crit} role="alert" data-testid="positions-sync-warning">{positionsNotice}</p> : null}
     {errors.positions ? <p className={styles.crit} role="alert">Trade Tracker positions: {UNAVAILABLE} ({errors.positions}). Showing the last rows read, if any.</p> : null}
     {view === 'trades' ? <div className={styles.grid} data-testid="pt-grid">
       <section className={styles.listCol} aria-label="Your trades">
@@ -246,7 +248,7 @@ export function PersonalTradesView(props) {
         <div className={styles.list} data-testid="pt-list">
           {lanes.carried.length ? <Lane title="Open · carried" rows={pick(lanes.carried)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} /> : null}
           {loading ? <div className={styles.laneSkeleton} aria-label="Loading positions" data-testid="personal-list-skeleton">{Array.from({length: 3}, (_, i) => <i key={i} />)}</div> : <Lane title="Open now" rows={pick(lanes.open)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} />}
-          {!loading && !lanes.open.length && !lanes.carried.length && !errors.positions ? <p className={styles.empty}>No open positions. Nothing open right now, or Kite is not logged in on the live machine.</p> : null}
+          {!loading && !lanes.open.length && !lanes.carried.length && !errors.positions && !positionsNotice ? <p className={styles.empty}>No open positions. Nothing open right now, or Kite is not logged in on the live machine.</p> : null}
           {/* T-541 (user 9 Oct: "close trades should be collapsable"): closed trades fold under one header */}
           <button type="button" className={styles.groupHead} aria-expanded={closedOpen} aria-controls="pt-closed-group" onClick={toggleClosed} data-testid="closed-toggle">
             <span aria-hidden="true">{closedOpen ? '▾' : '▸'}</span>
@@ -335,6 +337,7 @@ export default function PersonalTradesV2({config}) {
   const demoView = demoPolicy(positions.data?.demo === true || String(positions.data?.mode || '').toUpperCase() === 'DEMO', testStatus);
   const merged = useMemo(() => mergeLivePrices(positions.data, live.data), [positions.data, live.data]);
   const posData = demoView.show ? merged : null;
+  const positionsNotice = positionSyncNotice(posData?.sync);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const lanes = useMemo(() => buildLanes({positions: posData, trades, now}), [posData, trades, today]);
   const oneR = isNum(riskDay.data?.one_r) ? Number(riskDay.data.one_r)
@@ -369,6 +372,7 @@ export default function PersonalTradesV2({config}) {
     ctx={ctx} viewed={viewed} onSync={sync} syncing={syncing} syncMsg={syncMsg}
     performance={{data: analytics, error: anaError, period, onPeriod: setPeriod, trades: trades?.items || [], tradesRange: range, oneR, holidays: config?.calendar?.holidays || null}}
     onImported={loadTrades}
+    positionsNotice={positionsNotice}
     errors={{positions: demoView.empty || positions.error, trades: tradesError}}
     demo={Boolean(demoView.label)} />;
 }

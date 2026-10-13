@@ -15,6 +15,7 @@ export const INDICES = [
   { symbol: 'NIFTY', label: 'NIFTY 50' },
   { symbol: 'BANKNIFTY', label: 'Bank NIFTY' },
   { symbol: 'FINNIFTY', label: 'Fin NIFTY' },
+  { symbol: 'MIDCPNIFTY', label: 'Midcap NIFTY' },
 ];
 export const INTERVAL_SECONDS = { minute: 60, '5minute': 300, '15minute': 900, '60minute': 3600 };
 export const isIntraday = tf => tf in INTERVAL_SECONDS;
@@ -30,6 +31,30 @@ export const istHMS = sec => { const p = istParts(sec); return `${pad(p.hh)}:${p
 export const istDate = sec => istParts(sec).date;
 const toSec = v => { const t = typeof v === 'number' ? v : Date.parse(v); return Number.isFinite(t) ? Math.floor(t / (typeof v === 'number' && v < 1e11 ? 1 : 1000)) : null; };
 const midnightIst = iso => Math.floor(Date.parse(`${iso}T00:00:00+05:30`) / 1000);
+const ideaTimeText = sec => sec === null ? 'time unavailable' : `${new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
+}).format(new Date(sec * 1000))} IST`;
+
+function ideaWhen(idea, status) {
+  const events = (Array.isArray(idea?.events) ? idea.events : []).filter(e => e && !e.void_reason);
+  const typeOf = event => String(event?.type || '').toUpperCase();
+  let event = null;
+  if (status === 'ACTIVE') event = events.find(e => ['ACTIVATED', 'NEW_IDEA'].includes(typeOf(e)));
+  else if (status === 'APPROACHING') event = [...events].reverse().find(e => typeOf(e).includes('APPROACH'));
+  else if (['WATCH', 'WATCH_ONLY', 'WATCHLIST', 'PLAN'].includes(status)) {
+    event = [...events].reverse().find(e => /WATCH|PLAN/.test(typeOf(e)));
+  }
+  const raw = (status === 'ACTIVE' ? idea?.entry_at || event?.at : event?.at) || events.at(-1)?.at || idea?.entry_at || idea?.created_at;
+  const sec = raw === undefined || raw === null || raw === '' ? null : toSec(raw);
+  return { sortAt: sec ?? Number.NEGATIVE_INFINITY, text: ideaTimeText(sec) };
+}
+
+function ideaGroup(status) {
+  if (status === 'ACTIVE') return 'active';
+  if (status === 'APPROACHING') return 'approaching';
+  if (['WATCH', 'WATCH_ONLY', 'WATCHLIST', 'PLAN'].includes(status)) return 'watch';
+  return 'other';
+}
 
 // ── the rail: indices first, then collapsible ideas and personal trades ─────────────────────────────────────────
 
@@ -84,18 +109,31 @@ export function railModel({ positions = [], ideas = [] } = {}) {
     return text || 'option';
   };
   for (const idea of Array.isArray(ideas) ? ideas : []) {
-    if (TERMINAL_IDEA.has(String(idea?.status || '').toUpperCase())) continue;
+    const status = String(idea?.status || 'UNKNOWN').toUpperCase();
+    if (TERMINAL_IDEA.has(status)) continue;
     const symbol = String(idea?.underlying || idea?.symbol || '').toUpperCase().replace(/^NSE:/, '');
     if (!symbol) continue;
-    const key = `idea:${idea.id ?? symbol}`;
+    // The Orchestrator's live wire contract calls this idea_id. Accept `id` too
+    // for older fixtures, but never collapse separate contracts to the first row.
+    const id = idea.id ?? idea.idea_id;
+    const key = `idea:${id ?? symbol}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const contract = idea.kind === 'OPTION' ? ideaContractText(idea) : 'stock';
-    ideaRows.push({ key, kind: 'idea', id: idea.id, symbol, label: symbol, sub: `${contract} · ${String(idea.status || '').toLowerCase()}`.trim() });
+    const when = ideaWhen(idea, status);
+    ideaRows.push({ key, kind: 'idea', id, symbol, label: symbol, status, group: ideaGroup(status), sortAt: when.sortAt,
+      timeText: when.text, sub: `${contract} · ${status.toLowerCase()}`.trim() });
   }
+  ideaRows.sort((a, b) => b.sortAt - a.sortAt || a.symbol.localeCompare(b.symbol) || String(a.id).localeCompare(String(b.id)));
+  const ideaGroups = [
+    {id: 'active', title: 'Active', items: ideaRows.filter(i => i.group === 'active')},
+    {id: 'approaching', title: 'Approaching', items: ideaRows.filter(i => i.group === 'approaching')},
+    {id: 'watch', title: 'Watch only', items: ideaRows.filter(i => i.group === 'watch')},
+    {id: 'other', title: 'Other live', items: ideaRows.filter(i => i.group === 'other')},
+  ];
   return [
     { id: 'indices', title: 'Indices', items: INDICES.map(i => ({ key: `index:${i.symbol}`, kind: 'index', symbol: i.symbol, label: i.label })) },
-    { id: 'ideas', title: 'Ideas', items: ideaRows, empty: 'No open ideas.' },
+    { id: 'ideas', title: 'Ideas', items: ideaRows, groups: ideaGroups, empty: 'No open ideas.' },
     { id: 'trades', title: 'My trades', items: trades, empty: 'No personal trades today (Trade Tracker).' },
   ];
 }

@@ -55,6 +55,10 @@ const POSITIONS = {
   day: {realised: 2930.5, closed_gross: 3000, costs: 69.5, unrealised: -22, open_legs: 2, entries_today: 3},
   sync: {last_ok_sync_at: now.toISOString(), last_sync_status: 'OK', market: 'OPEN'},
 };
+const DEGRADED_EMPTY_POSITIONS = {
+  as_of: now.toISOString(), items: [], day: {open_legs: 0},
+  sync: {last_sync_status: 'DEGRADED', last_ok_sync_at: null, last_sync_at: now.toISOString(), market: 'OPEN'},
+};
 const TRADES = {items: [closed(0, today), ...Array.from({length: 9}, (_, i) => closed(i + 1, daysAgo(i + 1)))], totals: null};
 
 async function mockBackends(page: Page, positions = POSITIONS, trades: typeof TRADES | (() => typeof TRADES) = TRADES,
@@ -110,6 +114,14 @@ async function largestEmptyAreaRatio(page: Page) {
     return best * step * step / (innerWidth * innerHeight);
   });
 }
+
+test('degraded Tracker sync cannot masquerade as an empty open-trades list', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await mockBackends(page, DEGRADED_EMPTY_POSITIONS, {items: [], totals: null});
+  await page.goto('/personal-trades?pt=v2');
+  await expect(page.getByTestId('positions-sync-warning')).toContainText('An empty list does not confirm that no trades are open', {timeout: 30_000});
+  await expect(page.getByText('No open positions. Nothing open right now', {exact: false})).toHaveCount(0);
+});
 
 test('T-584 Personal trades flashes the changed open value without changing its day-direction tone', async ({page}) => {
   const sessionNow = new Date(`${today}T10:05:00+05:30`);

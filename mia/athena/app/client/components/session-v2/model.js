@@ -309,10 +309,18 @@ export function dataCheck({config, routine, now, facts: cf, factsError = '', hea
   lines.push(cal && cal.year === year && (cal.sources || []).length
     ? {state: 'PASS', text: `holiday list ${year} verified ${cal.verified_on || ''} (a year without one fails closed)`.trim()}
     : {state: 'FAIL', text: `holiday list for ${year ?? '?'} NOT verified (market_calendar.json year ${cal?.year ?? UNAVAILABLE}): fails closed`});
-  // previous-session candles: the minute_history batch job
+  // previous-session candles: actual archive coverage wins over the scheduler ledger. Docker owns Windows data and
+  // does not run the WSL scheduler, so a missing execution row must not hide already-persisted candles.
   const prev = date ? nearestSession(config?.schedule, config?.calendar, date, -1) : null;
   const candles = (health?.jobs || []).find(j => j.job === 'minute_history');
   if (!health) lines.push({state: 'UNAVAILABLE', text: `previous-session candles ${UNAVAILABLE} (batch health unreadable)`});
+  else if (health.minute_history_data) {
+    const archive = health.minute_history_data;
+    const ok = !!prev && archive.session === prev && archive.state === 'SYNCED' && archive.files_total > 0;
+    const coverage = `${archive.files_with_session || 0}/${archive.files_total || 0} archive files`;
+    lines.push({state: ok ? 'PASS' : prev && archive.state !== 'UNAVAILABLE' ? 'FAIL' : 'UNKNOWN',
+      text: `previous-session candles (${prev ? dayLabel(prev) : 'previous session UNAVAILABLE'}) ${ok ? 'synced' : 'NOT synced'} · Windows history ${coverage}${archive.latest_candle_session ? ` · latest ${archive.latest_candle_session}` : ''}`});
+  }
   else if (!candles) lines.push({state: 'UNKNOWN', text: 'previous-session candles: no minute_history job in batch health'});
   else {
     const ok = prev && candles.last_success_session && candles.last_success_session >= prev;

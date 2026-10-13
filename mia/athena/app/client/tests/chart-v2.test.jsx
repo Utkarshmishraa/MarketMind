@@ -83,7 +83,7 @@ describe('the rail: indices first, with ideas and trades collapsible below', () 
     expect(secs[2].items[0].pnl).toBe('+₹1,690 gross, before charges');
     expect(secs[2].items[1].pnl).toBe('−₹120 gross, before charges');
     expect(secs[1].items.map(i => i.symbol)).toEqual(['HDFCBANK']);   // a cancelled idea is not listed
-    expect(secs[0].items.map(i => i.symbol)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY']);
+    expect(secs[0].items.map(i => i.symbol)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY']);
   });
   it('renders an open Indices dropdown above collapsed Ideas and My trades', () => {
     const view = resolveView({ kind: 'trade', id: 'P1' }, [OPT], 'premium');
@@ -98,8 +98,35 @@ describe('the rail: indices first, with ideas and trades collapsible below', () 
     expect(markup).toMatch(/<details[^>]*data-rail="ideas"/);
     expect(markup).toMatch(/<details[^>]*data-rail="trades"/);
     expect(html).toMatch(/Fin NIFTY/);
+    expect(html).toMatch(/Midcap NIFTY/);
     expect(defaultSelection([CLOSED_EQ, OPT, { ...OPT, id: 'P2', opened_at: iso('10:00:00') }])).toEqual({ kind: 'trade', id: 'P1' });
     expect(defaultSelection([CLOSED_EQ])).toEqual({ kind: 'index', symbol: 'NIFTY' });
+  });
+  it('keeps Orchestrator idea_id as the selectable chart identity', () => {
+    const secs = railModel({ideas: [
+      {idea_id: 'idea-dabur', symbol: 'DABUR', kind: 'OPTION', status: 'ACTIVE', contract: {display_name: 'DABUR OCT 375 PE', underlying: 'DABUR'}},
+      {idea_id: 'idea-tiindia', symbol: 'TIINDIA', kind: 'OPTION', status: 'ACTIVE', contract: {display_name: 'TIINDIA OCT 2200 PE', underlying: 'TIINDIA'}},
+    ]});
+    expect(secs[1].items.map(item => [item.id, item.symbol])).toEqual([
+      ['idea-dabur', 'DABUR'], ['idea-tiindia', 'TIINDIA'],
+    ]);
+  });
+  it('groups live ideas by status and orders each group by its recorded event time', () => {
+    const secs = railModel({ideas: [
+      {idea_id: 'active-old', symbol: 'TCS', status: 'ACTIVE', entry_at: iso('10:05:00')},
+      {idea_id: 'active-new', symbol: 'RELIANCE', status: 'ACTIVE', entry_at: iso('11:15:00')},
+      {idea_id: 'approaching', symbol: 'SBILIFE', status: 'APPROACHING', events: [{type: 'APPROACHING', at: iso('11:30:00')}]},
+      {idea_id: 'watch', symbol: 'DABUR', status: 'WATCH_ONLY', events: [{type: 'WATCHLIST', at: iso('11:20:00')}]},
+      {idea_id: 'other', symbol: 'HDFCBANK', status: 'PENDING'},
+    ]}).find(s => s.id === 'ideas');
+    expect(secs.groups.map(g => [g.id, g.items.length])).toEqual([
+      ['active', 2], ['approaching', 1], ['watch', 1], ['other', 1],
+    ]);
+    expect(secs.groups[0].items.map(i => i.id)).toEqual(['active-new', 'active-old']);
+    expect(secs.groups[0].items[0].timeText).toContain('11:15 IST');
+    expect(secs.groups[1].items[0].timeText).toContain('11:30 IST');
+    expect(secs.groups[2].items[0].timeText).toContain('11:20 IST');
+    expect(secs.groups[3].items[0].timeText).toBe('time unavailable');
   });
 });
 
@@ -268,28 +295,43 @@ describe("the Premium view asks Athena for the contract on its own exchange (NFO
   });
 });
 
-describe('the ideas poll: 120 s, paused while hidden, refetch on visibilitychange', () => {
-  it('makes zero requests while hidden and one on becoming visible', async () => {
+describe('the ideas stream: change hints refresh immediately, with a hidden-aware recovery poll', () => {
+  it('refreshes on idea changes/resync only, pauses hidden fetches, and closes the stream', async () => {
     const listeners = {};
     const doc = { hidden: false, addEventListener: (n, f) => { listeners[n] = f; }, removeEventListener: vi.fn() };
-    let tick = null, cleared = 0;
-    const setTimer = (fn, ms) => { expect(ms).toBe(120_000); tick = fn; return 1; };
+    let tick = null, cleared = 0, streamUrl = '', streamClosed = false;
+    const streamListeners = {};
+    class FakeEventSource {
+      constructor(url) { streamUrl = url; }
+      addEventListener(name, fn) { streamListeners[name] = fn; }
+      close() { streamClosed = true; }
+    }
+    const setTimer = (fn, ms) => { expect(ms).toBe(60_000); tick = fn; return 1; };
     const clearTimer = () => { cleared += 1; tick = null; };
     const fetcher = vi.fn(async () => ({ ideas: [{ id: 'I1' }] }));
     const got = [];
-    const stop = startIdeasPoll(v => got.push(v), { doc, fetcher, base: '/o', setTimer, clearTimer });
+    const stop = startIdeasPoll(v => got.push(v), { doc, fetcher, base: '/o', setTimer, clearTimer, EventSourceClass: FakeEventSource });
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(fetcher.mock.calls[0][0]).toBe('/o/api/orchestrator/ideas?mode=live&limit=300');
-    tick();
+    expect(streamUrl).toBe('/api/orchestrator/events');
+    streamListeners.change({data: JSON.stringify({type: 'decision_recorded'})});
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    streamListeners.change({data: JSON.stringify({type: 'new_idea'})});
     expect(fetcher).toHaveBeenCalledTimes(2);
+    streamListeners.resync({data: JSON.stringify({type: 'resync'})});
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    tick();
+    expect(fetcher).toHaveBeenCalledTimes(4);
     doc.hidden = true; listeners.visibilitychange();
     expect(cleared).toBe(1);
     expect(tick).toBeNull();
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    streamListeners.change({data: JSON.stringify({type: 'new_idea'})});
+    expect(fetcher).toHaveBeenCalledTimes(4);
     doc.hidden = false; listeners.visibilitychange();
-    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(fetcher).toHaveBeenCalledTimes(5);
     expect(typeof tick).toBe('function');
     stop();
+    expect(streamClosed).toBe(true);
     await Promise.resolve();
     expect(got[0]).toEqual([{ id: 'I1' }]);
   });
@@ -365,13 +407,22 @@ describe('text alternative', () => {
     expect(off).toMatch(/data-panes="0"/);
     expect(text(off)).not.toMatch(/PDH 1,412\.5/);
   });
-  it('offers paired underlying and option charts for the selected option idea', () => {
-    const view = resolveView({ kind: 'idea', id: 'I-OPT', symbol: 'NIFTY26O1325200CE' }, [], 'premium');
-    const idea = { id: 'I-OPT', kind: 'OPTION', symbol: 'NIFTY26O1325200CE', underlying: 'NIFTY', option_type: 'CE' };
+  it('renders the option and underlying charts inside the center chart area without a modal', () => {
+    const view = resolveView({ kind: 'idea', id: 'I-OPT', symbol: 'NIFTY' }, [], 'premium');
+    const idea = { id: 'I-OPT', kind: 'OPTION', symbol: 'NIFTY', underlying: 'NIFTY', option_type: 'CE',
+      contract: {display_name: 'NIFTY 13th w OCT 25200 CE', tradingsymbol: 'NIFTY26O1325200CE', exchange: 'NFO'} };
+    const comparisonPair = ideaComparisonFor(idea);
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
-    const html = renderToStaticMarkup(<ChartV2View {...viewProps(d, view, { onCompare: () => {}, selectedIdea: idea })} />);
-    expect(html).toMatch(/data-testid="chart-v2-compare-button"/);
-    expect(text(html)).toMatch(/Compare option \+ underlying/);
+    const html = renderToStaticMarkup(<ChartV2View {...viewProps(d, view, {
+      chartSlot: <div data-testid="primary-candles" />, comparisonIdea: idea, comparisonPair,
+    })} />);
+    expect(html).toMatch(/data-testid="chart-v2-pair"/);
+    expect(html).toMatch(/data-testid="chart-v2-underlying-pane"/);
+    expect(html).toMatch(/data-testid="chart-v2-option-pane"/);
+    expect(text(html)).toMatch(/NIFTY · underlying/);
+    expect(text(html)).toMatch(/NIFTY 13th w OCT 25200 CE · suggested option/);
+    expect(html).toMatch(/data-testid="primary-candles"/);
+    expect(html).not.toMatch(/role="dialog"|chart-v2-compare-button|Idea chart comparison/);
   });
 });
 

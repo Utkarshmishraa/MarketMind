@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createFinanceAccount, getConsolidatedNews, getAuditView, getDetail, getFinanceAccounts, getFinanceForecast, getFinanceTransactions, getLedgerMaintenance, getMarketNews, getNews, getOrdersView, getPortfolioView, getPortfolioInsights, getStockDeepDive, getZerodhaHoldings, getZerodhaPortfolioAnalysis, syncTickerUniverse, triggerTickerScan, runSalaryCredit, getSettingsView, getBacktestRuns, runBacktest, subscribeScanStatusSocket } from '../lib/api-client.js';
+import { createFinanceAccount, getConsolidatedNews, getAuditView, getDetail, getFinanceAccounts, getFinanceForecast, getFinanceTransactions, getLedgerMaintenance, getMarketNews, getNews, getOrdersView, getPortfolioView, getPortfolioInsights, getStockDeepDive, getZerodhaHoldings, getZerodhaPortfolioAnalysis, syncTickerUniverse, triggerTickerScan, runSalaryCredit, getSettingsView, getBacktestRuns, runBacktest, subscribeScanStatusSocket, subscribeLivePricesStream, getBatchHealth } from '../lib/api-client.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -8,6 +8,38 @@ afterEach(() => {
 });
 
 describe('api-client domain fetchers', () => {
+  it('subscribes to portfolio prices through the same-origin SSE proxy', () => {
+    const streams = [];
+    class MockEventSource {
+      constructor(url) { this.url = url; this.close = vi.fn(); streams.push(this); }
+    }
+    vi.stubGlobal('EventSource', MockEventSource);
+    const onPrice = vi.fn();
+    const subscription = subscribeLivePricesStream(onPrice, ['INFY', 'TCS']);
+    expect(streams[0].url).toBe('/api/zerodha/prices/stream?symbols=INFY,TCS');
+    streams[0].onmessage({data: JSON.stringify({source: 'KITE_WEBSOCKET', prices: []})});
+    streams[0].onerror();
+    expect(onPrice).toHaveBeenCalledWith({source: 'KITE_WEBSOCKET', prices: []});
+    expect(onPrice).toHaveBeenLastCalledWith({source: 'none', prices: [], ws: {connected: false}, error: 'ticker_stream_unavailable'});
+    subscription.close();
+    expect(streams[0].close).toHaveBeenCalledOnce();
+  });
+
+  it('allows a cold Windows archive health read to finish without the old 8s abort', async () => {
+    vi.useFakeTimers();
+    let finish;
+    vi.stubGlobal('fetch', vi.fn((_url, _init) => new Promise(resolve => {
+      finish = () => resolve({ok: true, headers: {get: () => 'application/json'}, json: async () => ({jobs: []})});
+    })));
+    const pending = getBatchHealth();
+    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(fetch.mock.calls[0][1].signal.aborted).toBe(false);
+    finish();
+    await expect(pending).resolves.toEqual({jobs: []});
+    vi.useRealTimers();
+  });
+
   it('calls news endpoint directly on AI service', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ items: [] }) })));
 
