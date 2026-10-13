@@ -1,13 +1,6 @@
 """Machine-local signal engine mode override (`marketmind engine mode`): resolution is shared by the engine and the
 Orchestrator router; an override file wins over the repo yaml, a damaged one means observe."""
-import sys
-from pathlib import Path
-
 import pytest
-
-MIA = Path(__file__).resolve().parents[2]
-if str(MIA) not in sys.path:
-    sys.path.insert(0, str(MIA))
 
 import signal_mode  # noqa: E402
 from signal_engine import config as C  # noqa: E402

@@ -624,7 +624,7 @@ def create_app(
 
     @app.get('/{name}.js', include_in_schema=False)
     async def operational_script(name: str):
-        if name not in {'related-charts', 'trade-alarm', 'operations', 'dashboard', 'release-ui', 'ideas-view', 'scanner-panel', 'context-panel', 'picks-panel', 'plan-panel', 'observed-panel', 'outcomes-panel', 'alert-acks', 'alerts-fx', 'coach',
+        if name not in {'related-charts', 'trade-alarm', 'operations', 'dashboard', 'release-ui', 'ideas-view', 'alerts-panel', 'scanner-panel', 'context-panel', 'picks-panel', 'plan-panel', 'observed-panel', 'outcomes-panel', 'alert-acks', 'alerts-fx', 'coach',
                         'desk-live-prices', 'desk-poll', 'desk-format', 'desk-model', 'desk-v2', 'desk-review', 'desk-tour', 'desk-ai', 'desk-watch'}:   # T-389 shared poller + desk v2 (+ Review view, tour)
             raise HTTPException(404, 'Script unavailable')
         return FileResponse(_DASHBOARD_DIR / f'{name}.js', media_type='text/javascript')

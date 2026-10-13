@@ -511,7 +511,7 @@ test('T-652 PE idea with payload side SELL: lane row, case chip, entry "above", 
   assert.match(pe.sub, /^BUY PE · bearish · /);
   assert.match(ce.sub, /^BUY CE · bullish · /);
   assert.doesNotMatch(pe.sub, /SELL/);
-  assert.match(desk.byKey.get('wait:w1').sub, /^BUY CE · bullish · approved /, 'a waiting row with only a Kite tradingsymbol is an option too');
+  assert.match(desk.byKey.get('wait:w1').sub, /^BUY CE · bullish · triggered time unavailable · approved /, 'a waiting row with only a Kite tradingsymbol is an option too, and missing trigger time stays explicit');
   const idea = M.caseSteps(pe, s, {now: NOW}).find(st => st.id === 'idea');
   assert.equal(idea.chip.text, 'BUY PE · bearish');
   assert.equal(idea.lines.find(l => l.k === 'Side').v, 'BUY PE · bearish');

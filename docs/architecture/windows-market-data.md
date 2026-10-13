@@ -114,3 +114,23 @@ live order. Do not add an order path as part of the data migration.
 6. Run the route/browser suite and a full market-day soak. Keep the WSL source and backups untouched until all
    acceptance checks pass; then remove WSL application data and finally retire the Ubuntu distro as a separate
    cutover step.
+
+## Rollback to the preserved WSL stack
+
+This is a documented recovery path; it has not yet been rehearsed. Do not run both stacks at once: they may otherwise
+write separate copies of the same databases or contend for the single Kite session. Perform the switch only outside
+market hours and keep both the WSL source and `local-data/migration/wsl-app-data-20261013.tar` intact.
+
+1. Stop Docker without deleting its Windows bind-mounted state:
+   `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\docker\Run-Docker.ps1 -Action down`.
+2. Start the preserved WSL services:
+   `wsl -u root -- marketmind start`, then verify with `wsl -u root -- marketmind health`.
+3. Use the WSL app only after its services report healthy. This returns to the WSL data copy; it does not include any
+   changes written after Docker cutover. Keep the Docker copy unchanged for recovery or a later comparison.
+4. To switch back, stop WSL first with `wsl -u root -- marketmind stop`, then run
+   `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\docker\Run-Docker.ps1 -Action up -MachineRole live`.
+   Docker resumes from the same Windows bind mounts; it does not import WSL writes.
+
+Never copy one live SQLite tree over the other. A later data reconciliation needs both writers stopped, a separate
+backup, and per-database integrity checks. Do not delete the WSL copy or recovery archive until the owner accepts a
+full market-day Docker run and a rollback drill.

@@ -6,15 +6,9 @@ target and says so.
 """
 from __future__ import annotations
 
-import math
+from orchestrator.numeric import finite_number as _num
 
 RR_BASES = ("t1", "t2", "blended")
-
-
-def _num(value) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        return None
-    return float(value)
 
 
 def basis_of(entry_cfg) -> str:

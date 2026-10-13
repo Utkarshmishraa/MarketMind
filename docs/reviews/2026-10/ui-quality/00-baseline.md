@@ -251,6 +251,16 @@ The clean-copy visual run found expected screenshot differences after the docume
 
 The update is limited to those four named screenshots; chart and Insight data, trade values, and server responses remain mocked.
 
+### 13 Oct visual update for T-738
+
+The clean-copy client precheck found two T-607 fixture screenshots still using the earlier open-trade wording. T-738 changes
+the sentence from “You bought…” to “You currently hold…” so it describes the remaining position after partial exits.
+Only these two screenshots were refreshed from the stable mocked browser run; fixture values, layout geometry and other
+screenshots are unchanged:
+
+- `personal-trades-v2-1366x768-linux.png` — records the current-holding sentence at 1366×768.
+- `personal-trades-v2-1673x908-linux.png` — records the same sentence at 1673×908.
+
 ## 4. What this baseline does not cover
 
 - **No in-session run.** Polling under load and stale-state transitions need a run between 09:15 and 15:30 (read-only).
