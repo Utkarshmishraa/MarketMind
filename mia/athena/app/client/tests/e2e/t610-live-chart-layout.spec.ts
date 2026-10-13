@@ -163,6 +163,14 @@ test('indices stay above collapsible ideas and trades; an option idea shows both
   await expect.poll(() => requestedHistory.some(x => x.symbol === 'NIFTY')).toBe(true);
   await expect.poll(() => requestedHistory.some(x => x.symbol === 'NIFTY26O1325200CE' && x.exchange === 'NFO')).toBe(true);
 
+  const desktopUnderlying = await underlyingPane.boundingBox();
+  const desktopOption = await optionPane.boundingBox();
+  expect(desktopUnderlying).not.toBeNull();
+  expect(desktopOption).not.toBeNull();
+  expect(desktopOption!.y).toBeGreaterThanOrEqual(desktopUnderlying!.y + desktopUnderlying!.height - 1);
+  expect(Math.abs(desktopOption!.x - desktopUnderlying!.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(desktopOption!.width - desktopUnderlying!.width)).toBeLessThanOrEqual(1);
+
   await page.setViewportSize({width: 390, height: 844});
   const underlyingBox = await underlyingPane.boundingBox();
   const optionBox = await optionPane.boundingBox();
@@ -301,7 +309,9 @@ for (const [width, height] of VISUAL_SIZES) {
     const option = await pair.getByTestId('chart-v2-option-pane').boundingBox();
     expect(underlying).not.toBeNull();
     expect(option).not.toBeNull();
-    expect(option!.x).toBeGreaterThanOrEqual(underlying!.x + underlying!.width - 1);
+    expect(option!.y).toBeGreaterThanOrEqual(underlying!.y + underlying!.height - 1);
+    expect(Math.abs(option!.x - underlying!.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(option!.width - underlying!.width)).toBeLessThanOrEqual(1);
     await expectScreen(page, `live-chart-option-pair-${width}x${height}`);
   });
 
