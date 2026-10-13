@@ -25,7 +25,7 @@ from orchestrator.api import create_app
 from orchestrator.ideas import monitor
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.inbox import forwarding_enabled
-from orchestrator.tests.test_monitor_links import Tracker, at, make_idea, position
+from orchestrator.tests.test_monitor_links import Tracker, at, make_idea, position, simulated_eligible_evidence
 from orchestrator.tests.test_runtime import make_settings
 
 SYMBOL = "X26OCT100CE"
@@ -46,6 +46,7 @@ class Clock:
 
 @pytest.fixture
 def demo(tmp_path, monkeypatch):
+    simulated_eligible_evidence(monkeypatch)
     clock = Clock("10:05")
     monkeypatch.setattr(monitor, "clock", clock)
     tracker = Tracker()

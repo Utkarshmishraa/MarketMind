@@ -25,9 +25,12 @@ def item(event_type="ACTIVATED", price=10.0, stop=8.1046, targets=(11.62, 13.0),
 
 
 def ctx(day_ideas=(), loss=0.0, **extra):
+    minimum = CONFIG['idea_gate']['min_backtest_trades']
+    synthetic_history = {'status': 'OK', 'source': 'SIMULATED_TEST_FIXTURE', 'layers': {
+        'REAL_OPTION|minute': {'symbol': {'development': {'n': minimum, 'expectancy_rupees': 10}}}}}
     return {"day_ideas": list(day_ideas), "day_state": None if loss is None else {"daily_loss_rupees": loss,
                                                                                      "source": "test"},
-            "config_version": VERSION, "ban": BAN_LOADED, **extra}
+            "config_version": VERSION, "ban": BAN_LOADED, "backtest": synthetic_history, **extra}
 
 
 def by_name(result):

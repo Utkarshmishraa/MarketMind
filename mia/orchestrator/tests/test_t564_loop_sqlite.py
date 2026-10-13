@@ -229,6 +229,8 @@ def test_universe_snapshot_never_freezes_the_loop(tmp_path):
 
 # ------------------------------------------------------------------- ideas/router.py: accept / decide / link routes
 def _router_app(tmp_path, monkeypatch):
+    from orchestrator.tests.test_monitor_links import simulated_eligible_evidence
+    simulated_eligible_evidence(monkeypatch)
     import httpx
     from fastapi import FastAPI
     from orchestrator.ideas import monitor
@@ -398,6 +400,8 @@ def _unexpected(hits: dict[str, str]) -> dict[str, str]:
 
 
 def test_no_sqlite_on_the_event_loop_during_inbox_monitor_and_decide_requests(tmp_path, monkeypatch):
+    from orchestrator.tests.test_monitor_links import simulated_eligible_evidence
+    simulated_eligible_evidence(monkeypatch)
     """A representative desk session: /monitor, /inbox (live list and queue), an approve, a reject, a link skip, a
     Tracker event and the decision cycle (POST /refresh). Fails when any of them runs SQLite on the loop thread."""
     from fastapi.testclient import TestClient

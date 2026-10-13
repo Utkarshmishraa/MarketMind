@@ -33,7 +33,7 @@ def test_config_carries_blackout_rate_limit_and_periods():
     assert fetch["intervals"]["5minute"]["chunk_days"] <= 100 and fetch["intervals"]["minute"]["chunk_days"] <= 60
     gate = RISK["idea_gate"]
     assert "historical_expectancy" in gate["checks"]["OPTION"]
-    assert "historical_expectancy" in gate["non_blocking_checks"]
+    assert "historical_expectancy" not in gate["non_blocking_checks"]
     assert gate["min_backtest_trades"] > 0 and "min_backtest_expectancy_rupees" in gate
 
 
@@ -327,17 +327,17 @@ def evaluate(bt):
     return result, {c["name"]: c for c in result["checks"]}["historical_expectancy"]
 
 
-def test_historical_expectancy_pass_fail_unavailable_never_blocks():
+def test_historical_expectancy_fails_closed_under_current_policy():
     minimum = RISK["idea_gate"]["min_backtest_trades"]
     result, check = evaluate(backtest(minimum, 250.0))
-    assert check["status"] == "PASS" and check["value"] == 250.0 and check["non_blocking"]
+    assert check["status"] == "PASS" and check["value"] == 250.0 and not check.get("non_blocking")
     result, check = evaluate(backtest(minimum, -400.0))
-    assert check["status"] == "FAIL" and result["verdict"] == "PASS"            # advisory: shows, does not block
-    assert not any("Backtest" in r for r in result["reasons"])
+    assert check["status"] == "FAIL" and result["verdict"] == "BLOCK"
+    assert any("Backtest" in r for r in result["reasons"])
     result, check = evaluate(backtest(minimum - 1, -400.0))
-    assert check["status"] == "UNAVAILABLE" and "minimum" in check["reason"] and result["verdict"] == "PASS"
+    assert check["status"] == "UNAVAILABLE" and "minimum" in check["reason"] and result["verdict"] == "UNAVAILABLE"
     result, check = evaluate(None)
-    assert check["status"] == "UNAVAILABLE" and result["verdict"] == "PASS"
+    assert check["status"] == "UNAVAILABLE" and result["verdict"] == "UNAVAILABLE"
 
 
 def test_historical_expectancy_prefers_real_option_when_it_has_enough_trades():
@@ -377,7 +377,7 @@ def test_inbox_items_carry_the_backtest(tmp_path, monkeypatch):
         assert checks["historical_expectancy"]["status"] == "UNAVAILABLE"   # 4 trades < min_backtest_trades
         # T-362: not PASS (Insight is down: no live quote, fail closed), and never because of the advisory backtest
         assert item["risk_gate"]["verdict"] in ("BLOCK", "UNAVAILABLE")
-        assert "historical_expectancy" not in item["risk_gate"]["unavailable"]
+        assert "historical_expectancy" in item["risk_gate"]["unavailable"]
 
         def broken(*_, **__):
             raise RuntimeError("boom")

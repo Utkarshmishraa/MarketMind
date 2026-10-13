@@ -125,3 +125,13 @@ called a four-minute bucket complete. 96 candle/store/scanner/service checks
 passed in 3.78s. Broker packets without an exchange sequence cannot establish
 ordering within an equal timestamp; that ambiguity remains. Volume reordering,
 special-session schedule accuracy and live reconciliation still require audit.
+
+## T-743 enforcement-era fixture repairs
+
+Current committed policy makes historical expectancy blocking, unlike earlier
+advisory tests. Tests now require BLOCK for adverse expectancy and UNAVAILABLE
+for missing/insufficient history. Lifecycle fixtures explicitly supply labelled
+synthetic eligible evidence to test approval/monitor mechanics; they do not
+patch production configuration or certify strategies. The enforced no-override
+gate tests run alongside these mechanics tests. Focused policy/lifecycle/event-
+loop validation: **100 passed**, 92.48s. Full Orchestrator baseline rerun pending.

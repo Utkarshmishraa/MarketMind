@@ -74,6 +74,7 @@ class Tracker:
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
+    simulated_eligible_evidence(monkeypatch)
     store = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
     store.initialize()
     tracker = Tracker()
@@ -83,6 +84,24 @@ def env(tmp_path, monkeypatch):
 
 async def _no_gate(items):
     return None
+
+
+def simulated_eligible_evidence(monkeypatch):
+    """Monitor mechanics need eligible inputs; this is NOT strategy certification.
+
+    Keep production enforcement enabled, and replace only its evidence provider
+    in tests that exercise approvals/links rather than quantitative validation.
+    """
+    from orchestrator.ideas import backtest_gate
+
+    def verdicts(store, items, **kwargs):
+        return {event.event_id: {
+            'verdict': 'ELIGIBLE', 'code': 'SIMULATED_ELIGIBLE_INPUT',
+            'reason': 'Synthetic eligible evidence for lifecycle mechanics only',
+            'mode': 'enforce', 'source': 'SIMULATED_TEST_FIXTURE',
+        } for idea, event in items if event.type in {'IDEA', 'ACTIVATED', 'NEW_IDEA', 'WATCHLIST'}}
+
+    monkeypatch.setattr(backtest_gate, 'verdicts_for', verdicts)
 
 
 def build(store, now: str):
@@ -213,6 +232,7 @@ def test_waiting_link_lapses_at_session_close_or_when_the_idea_is_invalidated(en
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    simulated_eligible_evidence(monkeypatch)
     monkeypatch.setattr(monitor, "clock", lambda: at("10:05"))
     settings = replace(make_settings(tmp_path / "o.sqlite3", insight=False), trade_tracker_url="http://tracker.test")
     store = IdeaStore(settings.database_path, "LIVE")
