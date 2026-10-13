@@ -12,12 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def sample_availability(now=None, session_engine=None):
     now = now or datetime.now(timezone.utc)
-    engine = session_engine or MarketSessionEngine()
-    session = engine.current_session(now)
-    allowed = session in {MarketSession.CLOSED, MarketSession.HOLIDAY, MarketSession.POST_MARKET}
-    return {'enabled': allowed, 'market_session': session.value, 'as_of': now.isoformat(),
-        'reason': 'OFF_MARKET_UI_TEST_ONLY' if allowed else 'UI_SAMPLE_DISABLED_DURING_MARKET_OR_UNCERTAIN_SESSION',
-        'mode': 'SIMULATED', 'writes_live_history': False, 'sends_telegram': False}
+    session = (session_engine or MarketSessionEngine()).current_session(now)
+    return {'enabled': False, 'market_session': session.value, 'as_of': now.isoformat(),
+        'reason': 'UI_SAMPLE_DATA_REMOVED', 'mode': 'DISABLED', 'writes_live_history': False, 'sends_telegram': False}
 
 
 def configuration_version(config_dir=None):

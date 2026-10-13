@@ -28,6 +28,7 @@ def at(h, m, s=0):
 def make_cfg(tmp_path, mode="observe"):
     raw = C.load_config().as_dict()
     raw["gateway"]["mode"] = mode
+    raw["rules"]["enabled"] = True  # these mechanics tests explicitly exercise the otherwise-disabled strategy
     raw["data"]["root"] = str(tmp_path / "data")
     return C.parse_config(raw)
 
@@ -157,6 +158,36 @@ def test_ticks_flow_to_a_delivered_signal_and_health_is_honest(tmp_path, monkeyp
     assert "k" != json.dumps(health) and '"t"' not in json.dumps(health)
     assert state["symbols"]["AAA"]["warm"] is True
     assert port.stopped >= 1
+
+
+def test_unvalidated_rule_engine_is_off_but_data_collection_stays_live(tmp_path, monkeypatch):
+    clock = [at(10, 0, 5)]
+
+    async def run():
+        eng, port, gw = make_engine(tmp_path, clock)
+        raw = eng.cfg.as_dict()
+        raw["rules"]["enabled"] = False
+        eng.cfg = C.parse_config(raw)
+        await eng.start()
+        await eng.start_session(DAY)
+        rt = eng.runtimes["AAA"]
+        calls = []
+        monkeypatch.setattr(eng._mods["state"], "step", lambda *a, **k: calls.append((a, k)))
+        eng._on_5m(rt, Bar("AAA", "5m", at(10, 0), 100, 101, 99, 100.5, 5000, "TICKS"))
+        ready = eng.signal_readiness()
+        state = eng.state_view()["symbols"]["AAA"]
+        app = service.create_app(eng)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+            indicators = (await client.get("/indicators/AAA")).json()
+        await eng.shutdown()
+        return calls, gw.sent, ready, state, indicators
+
+    calls, sent, ready, state, indicators = asyncio.run(run())
+    assert calls == [] and sent == []
+    assert ready["strategy_enabled"] is False and ready["signals_possible"] is False
+    assert ready["reason"] == "UNVALIDATED_STRATEGY_DISABLED"
+    assert state["reason"] == "UNVALIDATED_STRATEGY_DISABLED"
+    assert all(indicators["rules"][side] == {"state": "DISABLED", "conditions": []} for side in ("ce", "pe"))
 
 
 def test_no_emission_while_gap_open_or_stale_or_disk_low(tmp_path):

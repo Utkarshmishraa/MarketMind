@@ -119,6 +119,7 @@ SCHEMA: dict[str, Any] = {
         "rvol": {"enabled": _leaf("bool"), "min_ratio": _leaf("float", _pos)},
     },
     "rules": {
+        "enabled": _leaf("bool"),
         "indicators": {
             "ema": _leaf("list_int", lambda x: len(x) == 4 and all(p > 0 for p in x)),
             "rsi": _leaf("int", _pos),

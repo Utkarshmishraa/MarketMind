@@ -414,12 +414,8 @@ function renderAudit(decisions) {
 }
 
 // ── Mode badge ────────────────────────────────────────────────────────────────
-// T-370 (D-007, 9 Oct 2026): the DEMO branch (isDemo was always false, nothing set it) moved to
-// archive/removed-code/2026-10-09/mia/orchestrator/dashboard/dashboard.js. The #demo-banner element, its CSS and the
-// desk-v2 hook stay (hide/keep) so a future demo source can still be labelled (honest data rule).
 function renderMode(mode) {
   const badge = document.getElementById('mode-badge');
-  document.getElementById('demo-banner').classList.remove('visible');
   const m = (mode || 'SHADOW').toUpperCase();
   badge.textContent = m;
   badge.className = `mode-badge mode-${m.toLowerCase()}`;

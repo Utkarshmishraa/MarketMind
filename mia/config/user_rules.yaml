@@ -8,16 +8,15 @@
 # must be tested on NEW sessions. This file is that forward test. Schema: docs/research/2026-10-custom-conditions-catalog.md
 # section 5 (P1-lite subset). The file is refused as a whole on any unknown key or impossible value (fail closed).
 #
-# ON / OFF: user_rules.enabled below (default false). On the live machine a local file /etc/mia/user_rules.override.yaml
-# containing `enabled: true` (or false) wins over this value and survives updates. Read once at engine start:
-# after a change run `sudo systemctl restart mia-collector`.
+# Runtime evaluation is disabled pending independently reviewed evidence. A local override can no longer activate
+# these rules. The definitions below are retained as research artifacts and are not read by the live evaluator.
 #
 # Times: "HH:MM" is a fixed policy time; "INDEX.open+15m" / "INDEX.close" are resolved per date from
 # config/session_schedule.yaml through mia/market_schedule.py (09:15-15:15 for the index since 3 Aug 2026).
 # Every number marked "user value" is the user's to change.
 schema_version: 1
 user_rules:
-  enabled: false                 # the switch: false = no evaluation, no rows, no effect on the engine
+  enabled: false                 # retained for schema compatibility; runtime always refuses unvalidated rules
 rules:
   # V1: 15-minute big green candle closing above a RISING 44 EMA. T-634 section 1.2, C1 relation (b) with k = 1.5
   # ("C1 k1.5 b-trend ii", section 2 and section 9 item 1).

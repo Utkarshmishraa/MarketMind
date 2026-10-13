@@ -26,7 +26,5 @@ export function testGate(status) {
  */
 export function demoPolicy(isDemo, status) {
   if (!isDemo) return {show: true, label: '', empty: ''};
-  const g = testGate(status);
-  if (g.available) return {show: true, label: 'DEMO DATA', empty: ''};
-  return {show: false, label: '', empty: `No live data yet: the source sent demo data, which is withheld during market hours. ${g.reason}`.trim()};
+  return {show: false, label: '', empty: 'No live data: the source returned simulated data, which is disabled in the application.'};
 }

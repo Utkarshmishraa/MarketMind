@@ -384,18 +384,18 @@ settings:
     kind: yaml
     file: mia/config/risk.yaml
     path: backtest_gate.mode
-  default: shadow
+  default: enforce
   label: Backtest gate mode
-  meaning: 'off: nothing. shadow: a verdict is stored and shown, routing unchanged. enforce: ineligible ideas are held (built, switched off).'
+  meaning: 'off: nothing. shadow: a verdict is stored and shown, routing unchanged. enforce: only backtest-eligible ideas enter the approval inbox; missing or unproven evidence is held.'
   unit: mode
   range: off | shadow | enforce
   risk_class: SAFETY_LIMIT
-  status: DECISION_PENDING
-  enforcement: ADVISORY
-  enforcement_evidence: 'backtest_gate.mode is shadow: the gate records and shows its verdict and blocks nothing.'
+  status: VALIDATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'backtest_gate.mode is enforce: every new entry must have an ELIGIBLE or NOT_APPLICABLE verdict; missing or unproven evidence is HELD_BACKTEST and cannot be approved.'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: Stays in annotate (shadow) mode; enforcing it needs your approval.
+  note: Fail-closed routing is enabled. Unproven or unavailable backtest evidence cannot create an approval item.
   glance: backtest_gate
 - id: rules.backtest_gate_allow_override
   group: rules
@@ -1430,7 +1430,7 @@ settings:
     path: gateway.mode
   default: observe
   label: Signal engine mode
-  meaning: 'observe: signals are recorded and shown, nothing becomes an inbox item. submit: each signal becomes an approvable UNPROVEN idea.'
+  meaning: 'observe: any strategy signals are recorded without an inbox item. submit: signals are sent to the Orchestrator; its enforced backtest gate holds unproven or missing evidence before approval.'
   unit: mode
   range: observe | submit
   risk_class: SAFETY_LIMIT
@@ -1456,6 +1456,24 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: engine.strategy_enabled
+  group: engine
+  source:
+    kind: yaml
+    file: mia/config/signal_engine.yaml
+    path: rules.enabled
+  default: false
+  label: Signal Engine strategy rules
+  meaning: 'False: keep Kite collection, candles, indicators and the descriptive scanner running, but do not evaluate EMA44/RSI entry rules or emit candidate signals. The family remains UNPROVEN until a reviewed validation promotion.'
+  unit: yes/no
+  range: true | false
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: 'signal_engine/service.py skips state-machine evaluation and reports DISABLED rule states when rules.enabled is false.'
+  decided_by: USER
+  how_to_change: 'Reactivation requires a reviewed validation promotion and code change.'
+  note: 'Disabled because the EMA44 family and its thresholds are unvalidated; market data collection remains active.'
 - id: engine.user_rules_enabled
   group: engine
   source:
@@ -1463,17 +1481,17 @@ settings:
     file: mia/config/user_rules.yaml
     path: user_rules.enabled
   default: false
-  label: User NIFTY rules (shadow forward-test, T-643)
-  meaning: 'On: the signal engine evaluates your own NIFTY rules (V1-V3 in config/user_rules.yaml) on closed 15-minute candles and writes every trigger and its outcome to a SHADOW log (GET :8005/user-rules/shadow). It never creates an alert, an inbox item or an order. Off: nothing is evaluated or stored and the engine runs exactly as before.'
+  label: User NIFTY rules (disabled, unvalidated)
+  meaning: 'Disabled: T-634 found no evidence of edge for the user-proposed EMA44/Supertrend hypotheses. Runtime evaluation remains off even if a machine-local override requests it. Definitions are retained only as research artifacts; no live evaluation, shadow log, alert, inbox item or order is created.'
   unit: yes/no
   range: true | false
   risk_class: OPERATIONS
-  status: DECISION_PENDING
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
-  enforcement_evidence: 'signal_engine/user_rules/__init__.py build(): off = no hook, no database, endpoint {"enabled": false}.'
+  enforcement_evidence: 'signal_engine/user_rules/__init__.py build(): runtime activation is locked off; no hook, database, or rows are created, including when an override requests enabled: true.'
   decided_by: USER
-  how_to_change: 'On the live machine write `enabled: true` (or false) to /etc/mia/user_rules.override.yaml (it wins over the file and survives updates), then `sudo systemctl restart mia-collector`. The value is read only when the engine starts.'
-  note: A damaged override file means off. The rules are UNPROVEN (T-634 found no edge); the shadow log is the forward test.
+  how_to_change: 'Reactivation requires a reviewed validation promotion and code change; machine-local overrides are ignored.'
+  note: T-634 found no evidence of edge; retained definitions are research-only.
 - id: engine.user_rules_definitions
   group: engine
   source:
@@ -1481,14 +1499,14 @@ settings:
     file: mia/config/user_rules.yaml
     path: rules
   label: 'User NIFTY rules: V1-V3 definitions'
-  meaning: 'V1 big green 15m candle (body >= 1.5 x ATR14, close in the top 25 %) above a rising 44 EMA; V2 = V1 above the opening-range high; V3 = V1 with a 1.5 ATR stop and 2 / 3 ATR targets. Active 09:30-14:45, 60-minute cooldown, entry reference = the next 15-minute open. Shadow rows only (docs/research/2026-10-t634-user-conditions-backtest.md).'
+  meaning: 'Research artifact only: V1 big green 15m candle above a rising 44 EMA; V2 adds opening-range high; V3 widens exits. T-634 found no evidence of edge. These definitions are not evaluated by the live engine.'
   unit: rule definitions
   range: 'EMA lengths 9/21/44/200; ATR 2-100; body 0-10 ATR; the file is refused as a whole on any invalid value'
   risk_class: DISPLAY
   status: UNVALIDATED
   enforcement: ADVISORY
   decided_by: USER
-  how_to_change: 'Edit config/user_rules.yaml (values marked "user value"), then restart mia-collector; ask your developer or assistant.'
+  how_to_change: 'A reviewed validation promotion is required before these definitions can be evaluated live.'
 - id: engine.max_ideas_per_session
   group: engine
   source:
@@ -4237,7 +4255,6 @@ settings:
     - SENSEX
     - BANKEX
     non_blocking_checks:
-    - historical_expectancy
     - risk_reward
     min_backtest_trades: 30
     min_backtest_expectancy_rupees: 0
@@ -4280,7 +4297,7 @@ settings:
     file: mia/config/risk.yaml
     path: backtest_gate
   default:
-    mode: shadow
+    mode: enforce
     applies_to:
     - OPTION
     - EQUITY
@@ -4327,6 +4344,7 @@ settings:
     file: mia/config/signal_engine.yaml
     path: rules
   default:
+    enabled: false
     indicators:
       ema:
       - 9
@@ -4371,8 +4389,8 @@ settings:
       min_abs_by_symbol: {}
     pdc:
       mismatch_warn_pct: 0.3
-  label: Signal rules
-  meaning: 'Every signal rule: indicator periods, window, cooldown, macro filter, pullback, RSI zone, trigger candle, volume, ATR floor, previous-close check.'
+  label: Signal strategy research rules
+  meaning: 'Research-only parameters for the disabled INTRADAY_44EMA_PULLBACK strategy: indicator periods, window, cooldown, macro filter, pullback, RSI zone, trigger candle, volume, ATR floor, previous-close check.'
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -4380,7 +4398,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: Window, cooldown minutes, volume 1.5x, macro filter and RSI zone are your specification; the rest is uncalibrated.
+  note: Strategy evaluation is disabled until reviewed validation; Kite collection and descriptive scanner stay active.
 - id: engine.scanner
   group: engine
   source:
