@@ -59,7 +59,7 @@ def test_prices_stream_maps_ticker_sse_and_never_calls_rest_quotes(monkeypatch):
     monkeypatch.setattr(prices_controller.httpx, "AsyncClient", FakeAsyncClient)
     monkeypatch.setattr(news_controller, "get_live_prices", lambda *_: rest_calls.append("REST quote") or {})
 
-    response = TestClient(create_app()).get("/zerodha/prices/stream?symbols=RELIANCE")
+    response = TestClient(create_app()).get("/zerodha/prices/stream?symbols=NSE:RELIANCE")
 
     assert response.status_code == 200
     payload = json.loads(next(line[6:] for line in response.text.splitlines() if line.startswith("data: ")))
@@ -79,3 +79,49 @@ def test_prices_stream_rejects_unbounded_symbol_list(monkeypatch):
     response = TestClient(create_app()).get("/zerodha/prices/stream?symbols=" + ",".join(f"S{i}" for i in range(51)))
     assert response.status_code == 400
     assert touched == []
+
+
+def test_prices_stream_resolves_nfo_option_and_nse_index_alias(monkeypatch):
+    class StreamResponse:
+        status_code = 200
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        async def aiter_lines(self):
+            yield "data: " + json.dumps({"ticks": {
+                "111": {"ltp": 25.5, "exchange_ts": "2026-10-13T04:00:00+00:00"},
+                "222": {"ltp": 22450.0, "exchange_ts": "2026-10-13T04:00:00+00:00"},
+            }})
+
+    class FakeAsyncClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        def stream(self, method, url, *, params):
+            assert params == {"tokens": "111,222"}
+            return StreamResponse()
+
+    monkeypatch.setattr(insight_data_client, "instruments", lambda exchange: [
+        # Kite's CSV catalogue exposes instrument tokens as strings.
+        {"tradingsymbol": "SBILIFE26OCT1660PE", "instrument_token": "111"},
+    ] if exchange == "NFO" else [
+        {"tradingsymbol": "NIFTY 50", "instrument_token": "222"},
+    ])
+    monkeypatch.setattr(prices_controller.httpx, "AsyncClient", FakeAsyncClient)
+    response = TestClient(create_app()).get(
+        "/zerodha/prices/stream?symbols=" + "NFO:SBILIFE26OCT1660PE,NSE:NIFTY"
+    )
+    payload = json.loads(next(line[6:] for line in response.text.splitlines() if line.startswith("data: ")))
+    assert [(row["symbol"], row["exchange"]) for row in payload["prices"]] == [
+        ("SBILIFE26OCT1660PE", "NFO"), ("NIFTY", "NSE"),
+    ]

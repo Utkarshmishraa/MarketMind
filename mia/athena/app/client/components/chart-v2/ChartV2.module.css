@@ -30,6 +30,8 @@
 .strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
 .pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 13px; color: var(--mu); background: var(--s2); }
 .pill[data-tone='ok'] { color: var(--ok); border-color: var(--ok); }
+.pill[data-tone='live'] { color: var(--ok); border-color: var(--ok); }
+.pill[data-tone='stale'] { color: var(--mu); }
 .pill[data-tone='action'] { color: var(--act); border-color: var(--actL); background: var(--actBg); }
 .pill[data-tone='decide'] { color: var(--dec); border-color: var(--decL); background: var(--decBg); }
 .pill[data-tone='critical'] { color: var(--crit); border-color: var(--critL); background: var(--critBg); }

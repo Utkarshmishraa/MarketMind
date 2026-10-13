@@ -7,6 +7,7 @@ import { parseYamlSubset } from '../components/dashboard-v2/schedule.js';
 import { sectionValue } from '../components/dashboard-v2/server-config.js';
 import ChartSwitch from '../components/chart-v2/ChartSwitch.jsx';
 import { startIdeasPoll } from '../components/chart-v2/ChartV2.jsx';
+import { liveBucketTime, liveIntervalSeconds, nextLiveCandle } from '../components/chart-v2/live-candle.js';
 import { ChartV2View } from '../components/chart-v2/ChartV2View.jsx';
 import { deriveChart } from '../components/chart-v2/derive.js';
 import { drawnLines, SHOW_DEFAULT } from '../components/chart-v2/display.js';
@@ -141,6 +142,19 @@ describe('T-610 idea visibility menu', () => {
   });
 });
 
+describe('Kite WebSocket chart bars', () => {
+  it('rolls live ticks into a forming candle while leaving closed history untouched', () => {
+    const first = nextLiveCandle(null, { at: sec('11:42:05'), ltp: 25100 }, liveIntervalSeconds('5minute'), candles5m('11:40:00'));
+    const next = nextLiveCandle(first, { at: sec('11:44:10'), ltp: 25112 }, liveIntervalSeconds('5minute'), candles5m('11:40:00'));
+    expect(first).toEqual({ time: sec('11:40:00'), open: 25100, high: 25100, low: 25100, close: 25100 });
+    expect(next).toEqual({ ...first, high: 25112, close: 25112 });
+    expect(nextLiveCandle(next, { at: sec('11:39:50'), ltp: 25000 }, 300, candles5m('11:40:00'))).toEqual(next);
+    expect(liveBucketTime(sec('10:10:00'), 3600)).toBe(sec('09:15:00'));
+    expect(liveBucketTime(sec('10:20:00'), 3600)).toBe(sec('10:15:00'));
+    expect(liveBucketTime(sec('10:45:00'), 3600)).toBe(sec('10:15:00'));
+  });
+});
+
 function viewProps(d, view, extra = {}) {
   const noop = () => {};
   return { d, view, sections: railModel({}), selectedKey: '', range: '1D', timeframe: '5minute', basis: view.basis === 'underlying' ? 'underlying' : 'premium',
@@ -171,7 +185,7 @@ describe('indicators: no volume and no VWAP on any index series; closed candles 
     expect(d.indicators.vwap).toBeNull();
     expect(d.rules.volume.ok).toBe(false);
   });
-  it('the forming candle is not drawn and no indicator uses it; the legend says so', () => {
+  it('the historical forming candle is excluded and no indicator uses it; the legend says so', () => {
     const wild = [...cs.slice(0, -1), { ...cs.at(-1), close: 1e6, high: 1e6 }];   // 11:40 candle, forming at 11:43
     const d = deriveChart({ payload: payloadOf(wild), timeframe: '5minute', nowSec: sec('11:43:00'), config, view: resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []), groupsOn });
     expect(d.forming.time).toBe(sec('11:40:00'));
@@ -310,9 +324,10 @@ describe('the ideas stream: change hints refresh immediately, with a hidden-awar
     const clearTimer = () => { cleared += 1; tick = null; };
     const fetcher = vi.fn(async () => ({ ideas: [{ id: 'I1' }] }));
     const got = [];
-    const stop = startIdeasPoll(v => got.push(v), { doc, fetcher, base: '/o', setTimer, clearTimer, EventSourceClass: FakeEventSource });
+    const stop = startIdeasPoll(v => got.push(v), { doc, fetcher, base: '/o', setTimer, clearTimer,
+      EventSourceClass: FakeEventSource, sessionDate: () => '2026-10-13' });
     expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(fetcher.mock.calls[0][0]).toBe('/o/api/orchestrator/ideas?mode=live&limit=300');
+    expect(fetcher.mock.calls[0][0]).toBe('/o/api/orchestrator/ideas?mode=live&limit=100&session=2026-10-13');
     expect(streamUrl).toBe('/api/orchestrator/events');
     streamListeners.change({data: JSON.stringify({type: 'decision_recorded'})});
     expect(fetcher).toHaveBeenCalledTimes(1);
@@ -334,6 +349,16 @@ describe('the ideas stream: change hints refresh immediately, with a hidden-awar
     expect(streamClosed).toBe(true);
     await Promise.resolve();
     expect(got[0]).toEqual([{ id: 'I1' }]);
+  });
+
+  it('reports a failed current-session refresh instead of silently retaining old-session ideas', async () => {
+    const doc = { hidden: false, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    const onError = vi.fn();
+    const fetcher = vi.fn(async () => { throw new Error('unavailable'); });
+    const stop = startIdeasPoll(vi.fn(), { doc, fetcher, base: '/o', setTimer: () => 1, clearTimer: vi.fn(),
+      EventSourceClass: null, sessionDate: () => '2026-10-13', onError });
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(expect.any(Error)));
+    stop();
   });
 });
 
