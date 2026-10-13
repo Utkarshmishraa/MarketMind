@@ -22,7 +22,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 from fastapi import APIRouter, Body, HTTPException, Query
@@ -35,6 +35,15 @@ IST = timezone(timedelta(hours=5, minutes=30))
 SOURCE = "PERSONAL"
 CATEGORY = "PERSONAL_TRADE"
 PREFIX = "Your position (personal trade) — MIA rule levels, decision support only, no orders placed"
+_SIGNAL_ENGINE_INDEX_NAMES = {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK"}
+
+
+def _signal_engine_symbol(symbol: str) -> str:
+    """Translate Kite's option-underlying aliases to the Signal Engine's configured index names."""
+    cleaned = symbol.strip()
+    return _SIGNAL_ENGINE_INDEX_NAMES.get(cleaned.upper(), cleaned)
+
+
 # R-083 / T-253: LIMIT_STOP_ADVISED and LIMIT_LOSS_EXIT are retired (the rupee budget is sizing information, never a
 # stop). They are no longer produced; stored events keep their type and the UI labels them "retired rule".
 EVENT_TYPES = ("PERSONAL_OPENED", "STOP_NEAR", "STOP_HIT", "TARGET_n_HIT", "TRAIL_MOVED", "PERSONAL_CLOSED",
@@ -670,7 +679,8 @@ class PersonalTracker(LivePriceMixin):
             return unavailable("underlying symbol is unavailable")
         try:
             _local(self.cfg.signal_engine_base)
-            response = await client.get(f"{self.cfg.signal_engine_base}/indicators/{symbol}")
+            signal_symbol = _signal_engine_symbol(symbol)
+            response = await client.get(f"{self.cfg.signal_engine_base}/indicators/{quote(signal_symbol, safe='')}")
         except (httpx.HTTPError, ValueError) as exc:
             return unavailable(f"Signal Engine request failed ({type(exc).__name__})")
         if response.status_code != 200:

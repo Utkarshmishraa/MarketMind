@@ -5,6 +5,7 @@ import asyncio
 import json
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import unquote
 
 import httpx
 import pytest
@@ -152,6 +153,22 @@ def test_option_payload_explains_unknown_underlying_quote(setup):
     assert view["underlying_as_of"] is None
     assert view["underlying_source"] is None
     assert view["underlying_reason"] == "Signal Engine returned HTTP 404"
+
+
+@pytest.mark.parametrize("alias,canonical", [("NIFTY", "NIFTY 50"), ("BANKNIFTY", "NIFTY BANK")])
+def test_index_underlying_alias_uses_signal_engine_canonical_name(setup, alias, canonical):
+    tracker, upstream, _ = setup
+    upstream.underlying = {"ltp": 22550.25, "atr": {"5m": 10.0}}
+    upstream.clock = NOW
+
+    async def read():
+        async with tracker._client() as client:
+            return await tracker._underlying(client, alias, NOW)
+
+    view = run(read())
+    assert view["ltp"] == 22550.25
+    assert view["source"] == "SIGNAL_ENGINE"
+    assert unquote(upstream.calls[-1][1]) == f"/indicators/{canonical}"
 
 
 def test_stop_near_then_stop_hit_once_each(setup):

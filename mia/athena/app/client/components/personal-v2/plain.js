@@ -37,7 +37,7 @@ export function closedSentence(p = {}) {
 /** One sentence for an open trade: what you hold, the price now and the open P&L (gross: charges come at the exit). */
 export function openSentence(p = {}, {stale, lastSync} = {}) {
   const sell = sideOf(p) === 'SELL';
-  const did = `You ${sell ? 'sold' : 'bought'} ${sizeWords(p)} of ${displayNameOf(p)} at ${isNum(p.avg_price) ? rs(p.avg_price) : `a price ${UNKNOWN}`} (average).`;
+  const did = `You currently hold ${sell ? 'a short position of ' : ''}${sizeWords(p)} of ${displayNameOf(p)} at ${isNum(p.avg_price) ? rs(p.avg_price) : `a price ${UNKNOWN}`} (average).`;
   const pnl = p.gross_since_entry;
   const now = !isNum(p.ltp) ? `The price now is ${UNKNOWN}.`
     : `${stale ? `It was ${rs(p.ltp)} at ${istHM(lastSync) || DASH} (STALE)` : `It is now ${rs(p.ltp)}`} — open ${pnlWords(pnl, 'before charges')}${isNum(p.risk_now?.r_multiple_now) ? ` (${fmtTradeR(p.risk_now.r_multiple_now)})` : ''}.`;
