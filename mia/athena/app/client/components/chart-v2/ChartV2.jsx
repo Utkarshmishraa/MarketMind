@@ -4,6 +4,7 @@
 // panel (indicators, levels, on this symbol). Read-only: no order code, nothing here is a buy or sell signal.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { athenaBaseUrl, orchestratorBaseUrl, trackerBaseUrl } from '@/lib/backend-transport';
+import { subscribeLivePricesStream } from '@/lib/api-client';
 import { istTickFormatter } from '@/lib/chartIndicators';
 import { istDateTimeLong } from '@/lib/ist-format';
 import { chartInteractionOptions, wireChartInteraction, wireTouchPan, stepCrosshairIndex } from '@/lib/chart-interaction';
@@ -13,8 +14,9 @@ import {
   LEVEL_GROUPS_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, serverInterval, timeframeForRange, seriesPoints,
 } from '@/lib/chart-history';
 import { deriveChart } from './derive';
-import { chartAriaLabel, defaultSelection, fmtPrice, historyQuery, ideaComparisonFor, inFreeze, isIntraday, railModel, readoutText, resolveView } from './model';
+import { chartAriaLabel, defaultSelection, fmtPrice, historyQuery, ideaComparisonFor, inFreeze, isIntraday, istDate, railModel, readoutText, resolveView } from './model';
 import { createVisibilityPoller } from './poller';
+import { nextLiveCandle, liveIntervalSeconds } from './live-candle';
 import { PERSONAL_POLL_ACTIVE_MS } from '@/lib/personal-trades';
 import { ChartV2View } from './ChartV2View';
 import { SHOW_DEFAULT, drawnLines, drawnMarkers, effectiveIndicators, loadShow, paintPriceLines, saveShow } from './display';
@@ -53,13 +55,19 @@ function focusPriceScale(chart, level) {
 
 /** Refresh ideas on committed Orchestrator change hints; the 60 s GET is recovery, paused while hidden. */
 export function startIdeasPoll(onIdeas, { doc, fetcher = getJson, base = orchestratorBaseUrl(), setTimer, clearTimer,
-  EventSourceClass = globalThis.EventSource, eventsUrl = '/api/orchestrator/events' } = {}) {
+  EventSourceClass = globalThis.EventSource, eventsUrl = '/api/orchestrator/events',
+  sessionDate = () => istDate(Math.floor(Date.now() / 1000)), onError = () => {} } = {}) {
   const documentRef = doc ?? globalThis.document;
   let stopped = false;
+  let requestedSession = null;
   const load = () => {
     if (stopped || documentRef?.hidden) return;
-    fetcher(`${base}/api/orchestrator/ideas?mode=live&limit=300`)
-      .then(b => onIdeas(Array.isArray(b) ? b : (b?.ideas || b?.items || []))).catch(() => {});
+    const session = sessionDate();
+    if (requestedSession !== null && requestedSession !== session) onIdeas([]);
+    requestedSession = session;
+    fetcher(`${base}/api/orchestrator/ideas?mode=live&limit=100&session=${encodeURIComponent(session)}`)
+      .then(b => { onIdeas(Array.isArray(b) ? b : (b?.ideas || b?.items || [])); onError(null); })
+      .catch(error => { if (!stopped) onError(error); });
   };
   const stopPolling = createVisibilityPoller({ intervalMs: IDEAS_POLL_MS, doc: documentRef, setTimer, clearTimer, load });
   let stream = null;
@@ -95,12 +103,16 @@ export default function ChartV2({ config }) {
   const [timeframe, setTimeframe] = useState('5minute');
   const [payload, setPayload] = useState(null);
   const [receivedSec, setReceivedSec] = useState(null);
+  const [liveTick, setLiveTick] = useState(null);
+  const [liveCandle, setLiveCandle] = useState(null);
+  const [liveStatus, setLiveStatus] = useState('CONNECTING');
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [loading, setLoading] = useState(false);
   const [positions, setPositions] = useState([]);
   const [journal, setJournal] = useState(null);
   const [ideas, setIdeas] = useState([]);
+  const [ideasError, setIdeasError] = useState('');
   const [indOn, setIndOn] = useState(INDICATORS_DEFAULT);
   const [groupsOn, setGroupsOn] = useState({ ...LEVEL_GROUPS_DEFAULT, mine: true });
   const [show, setShow] = useState(SHOW_DEFAULT);   // T-521 "Show:" toggles (display preference only)
@@ -145,7 +157,7 @@ export default function ChartV2({ config }) {
     return () => { stop(); window.clearTimeout(fallback); };
   }, [TRACKER]);
 
-  useEffect(() => startIdeasPoll(setIdeas), []);
+  useEffect(() => startIdeasPoll(setIdeas, { onError: error => setIdeasError(error ? 'Idea refresh failed; listed rows may be stale.' : '') }), []);
 
   const view = useMemo(() => resolveView(selection, positions, basis), [selection, positions, basis]);
   const tradeId = view.trade?.id || null;
@@ -234,6 +246,43 @@ export default function ChartV2({ config }) {
   const symbol = view.chartSymbol;
   const exchange = view.exchange || '';
   const key = `${symbol}|${exchange}|${range}|${timeframe}`;
+  const rawCandlesRef = useRef([]);
+  rawCandlesRef.current = payload?.__key === key ? payload.candles || [] : [];
+  useEffect(() => {
+    setLiveTick(null);
+    setLiveCandle(null);
+    setLiveStatus('CONNECTING');
+    if (!symbol || !ready) return undefined;
+    let active = true;
+    const market = exchange || 'NSE';
+    const requested = `${market}:${symbol}`;
+    const subscription = subscribeLivePricesStream(packet => {
+      if (!active) return;
+      if (packet?.ws?.connected === false || packet?.error) {
+        setLiveStatus('DISCONNECTED');
+        setLiveTick(previous => previous ? { ...previous, connected: false } : null);
+        return;
+      }
+      if (packet?.ws?.connected === true) setLiveStatus(previous => previous === 'LIVE' ? previous : 'WAITING FOR TICK');
+      const row = (packet?.prices || []).find(price => String(price?.symbol || '').toUpperCase() === String(symbol).toUpperCase()
+        && String(price?.exchange || '').toUpperCase() === market);
+      const ltp = Number(row?.ltp);
+      if (!row || !Number.isFinite(ltp) || ltp <= 0) return;
+      const sourceAge = Number(row.ageSeconds);
+      if (Number.isFinite(sourceAge) && sourceAge > (config?.staleSeconds || 120)) {
+        setLiveStatus('STALE TICK');
+        return;
+      }
+      const received = Math.floor(Date.now() / 1000 - (Number.isFinite(sourceAge) ? Math.max(0, sourceAge) : 0));
+      const at = Math.floor(Date.parse(row.priceAt || row.receivedAt || '') / 1000) || received;
+      const tick = { ltp, at, received, connected: true, symbol, exchange: market };
+      setLiveStatus('LIVE');
+      setLiveTick(tick);
+      const interval = liveIntervalSeconds(timeframe);
+      if (interval) setLiveCandle(previous => nextLiveCandle(previous, tick, interval, rawCandlesRef.current));
+    }, [requested]);
+    return () => { active = false; subscription.close(); };
+  }, [symbol, exchange, timeframe, ready, key, config?.staleSeconds]);
   const fetchCandles = useCallback(async () => {
     if (!symbol) return;
     requestRef.current?.abort();
@@ -279,9 +328,19 @@ export default function ChartV2({ config }) {
   loadOlderRef.current = loadOlder;
 
   // ── derive and paint ───────────────────────────────────────────────────────────────────────────────────────
-  const d = useMemo(() => deriveChart({ payload: payload?.__key === key ? payload : null, timeframe, nowSec, receivedSec, config, view, journal, ideas, groupsOn, visible: visibleRef.current, error }),
-    [payload, key, timeframe, nowSec, receivedSec, config, view, journal, ideas, groupsOn, error]);
+  const d = useMemo(() => {
+    const derived = deriveChart({ payload: payload?.__key === key ? payload : null, timeframe, nowSec, receivedSec, config, view, journal, ideas, groupsOn, visible: visibleRef.current, error });
+    if (!liveTick || liveTick.symbol !== symbol || liveTick.exchange !== (exchange || 'NSE')) return derived;
+    const priceAge = Math.max(0, nowSec - liveTick.received);
+    const tone = liveTick.connected && priceAge < (config?.staleSeconds || 120) ? 'LIVE' : 'STALE';
+    return { ...derived, lastPrice: liveTick.ltp, age: { tone, text: `${tone} · Kite WebSocket · ${priceAge} s ago`, secs: priceAge } };
+  },
+    [payload, key, timeframe, nowSec, receivedSec, config, view, journal, ideas, groupsOn, error, liveTick, symbol, exchange]);
   derivedRef.current = { ...d, timeframe, raw: payload?.__key === key ? payload.candles : [] };
+  const selectedLiveTick = liveTick?.symbol === symbol && liveTick?.exchange === (exchange || 'NSE') ? liveTick : null;
+  const chartStreamStatus = selectedLiveTick
+    ? (!selectedLiveTick.connected ? 'DISCONNECTED' : (nowSec - selectedLiveTick.received >= (config?.staleSeconds || 120) ? 'STALE' : 'LIVE'))
+    : liveStatus;
 
   // Painting depends on the data, not on the 1 s clock: a stable signature avoids re-setting data every second.
   const paintSig = `${key}|${d.closed.length}|${d.closed.at(-1)?.time}|${d.closed.at(-1)?.close}|${d.zones.length}|${d.zones.at(-1)?.officialKnown}|${JSON.stringify(indOn)}|${JSON.stringify(show)}|${d.lines.map(l => `${l.title}@${l.price}`).join('|')}|${d.markers.map(m => m.text).join('|')}`;
@@ -316,6 +375,16 @@ export default function ChartV2({ config }) {
     markersRef.current?.setMarkers(drawnMarkers(dd.markers, show));
     if (fitKeyRef.current !== key && dd.closed.length) { chart.timeScale().fitContent(); fitKeyRef.current = key; }
   }, [paintSig]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Live ticks update the forming intraday candle. Indicators and levels stay based on closed candles.
+  useEffect(() => {
+    const candle = liveCandle;
+    const series = seriesRef.current.candle;
+    const lastClosed = d.closed.at(-1);
+    if (!series || !candle || (lastClosed && candle.time <= lastClosed.time)) return;
+    try { series.update({ time: candle.time, open: candle.open, high: candle.high, low: candle.low, close: candle.close }); }
+    catch { /* history refresh will restore a consistent series if ticks arrive out of order */ }
+  }, [liveCandle, paintSig]);
 
   // A level click can race the first candle paint or chart import. Reapply after
   // each paint so fitContent() cannot silently undo the selected price range.
@@ -356,7 +425,8 @@ export default function ChartV2({ config }) {
 
   return (
     <ChartV2View
-      d={d} view={view} sections={sections} selectedKey={selectedKey} range={range} timeframe={timeframe} basis={basis}
+      d={d} view={view} sections={sections} ideasError={ideasError} selectedKey={selectedKey} range={range} timeframe={timeframe} basis={basis}
+      liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time}
       indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggleShow={id => setShow(prev => ({ ...prev, [id]: !prev[id] }))} loading={loading} note={note} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
       comparisonIdea={comparisonIdea} comparisonPair={comparisonPair} onFocusLevel={focusLevel}
       stockValue={stock} stockRef={stockRef} onStockChange={e => setStock(e.target.value)}

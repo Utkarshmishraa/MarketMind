@@ -39,7 +39,18 @@ def zerodha_market_state() -> dict:
 @router.get("/zerodha/prices/stream")
 async def live_prices_stream(symbols: str | None = Query(default=None)) -> StreamingResponse:
     sym_list = list(dict.fromkeys(s.strip().upper() for s in (symbols or "").split(",") if s.strip()))
-    if not sym_list or len(sym_list) > 50 or any(len(symbol) > 40 or not symbol.replace("-", "").replace("&", "").isalnum() for symbol in sym_list):
+    parsed = []
+    for item in sym_list:
+        if ":" in item:
+            exchange, symbol = item.split(":", 1)
+        else:
+            symbol = item
+            exchange = "NFO" if symbol.endswith(("CE", "PE", "FUT")) else "NSE"
+        if exchange not in {"NSE", "NFO", "BSE", "BFO"} or len(symbol) > 40 or not symbol.replace("-", "").replace("&", "").isalnum():
+            parsed = []
+            break
+        parsed.append((exchange, symbol))
+    if not parsed or len(parsed) > 50:
         async def invalid_request():
             yield f"data: {_json.dumps({'source': 'none', 'prices': [], 'error': 'invalid_symbols'})}\n\n"
         return StreamingResponse(invalid_request(), media_type="text/event-stream", status_code=400)
@@ -50,14 +61,26 @@ async def live_prices_stream(symbols: str | None = Query(default=None)) -> Strea
         try:
             from src.services import insight_data_client
 
-            rows = await asyncio.to_thread(insight_data_client.instruments, "NSE")
-            wanted = set(sym_list)
+            aliases = {
+                "NIFTY": {"NIFTY 50"}, "BANKNIFTY": {"NIFTY BANK"},
+                "FINNIFTY": {"NIFTY FIN SERVICE"}, "MIDCPNIFTY": {"NIFTY MID SELECT"},
+            }
             token_symbols = {}
-            for row in rows:
-                symbol = str(row.get("tradingsymbol") or "").strip().upper()
-                token = row.get("instrument_token")
-                if symbol in wanted and isinstance(token, int) and not isinstance(token, bool) and token > 0:
-                    token_symbols[str(token)] = symbol
+            exchanges = {exchange for exchange, _ in parsed}
+            catalogues = {exchange: await asyncio.to_thread(insight_data_client.instruments, exchange) for exchange in exchanges}
+            for exchange, requested_symbol in parsed:
+                candidates = aliases.get(requested_symbol, {requested_symbol})
+                for row in catalogues[exchange]:
+                    symbol = str(row.get("tradingsymbol") or "").strip().upper()
+                    token = row.get("instrument_token")
+                    if isinstance(token, int) and not isinstance(token, bool):
+                        token_id = token
+                    elif isinstance(token, str) and token.isdigit():
+                        token_id = int(token)
+                    else:
+                        token_id = 0
+                    if symbol in candidates and token_id > 0:
+                        token_symbols[str(token_id)] = {"symbol": requested_symbol, "exchange": exchange}
             if not token_symbols:
                 yield f"data: {_json.dumps({'source': 'none', 'prices': [], 'error': 'symbols_not_in_catalogue'})}\n\n"
                 return
@@ -78,11 +101,11 @@ async def live_prices_stream(symbols: str | None = Query(default=None)) -> Strea
                         prices = []
                         if isinstance(ticks, dict):
                             for token, tick in ticks.items():
-                                symbol = token_symbols.get(str(token))
+                                resolved = token_symbols.get(str(token))
                                 ltp = tick.get("ltp") if isinstance(tick, dict) else None
-                                if not symbol or not isinstance(ltp, (int, float)) or isinstance(ltp, bool) or ltp <= 0:
+                                if not resolved or not isinstance(ltp, (int, float)) or isinstance(ltp, bool) or ltp <= 0:
                                     continue
-                                prices.append({"symbol": symbol, "exchange": "NSE", "ltp": ltp,
+                                prices.append({"symbol": resolved["symbol"], "exchange": resolved["exchange"], "ltp": ltp,
                                                "open": None, "high": None, "low": None, "close": None,
                                                "volume": None, "ohlcFresh": True, "isSnapshot": False,
                                                "priceAt": tick.get("exchange_ts"), "receivedAt": tick.get("recv_ts"),

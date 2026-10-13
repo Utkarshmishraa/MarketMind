@@ -124,9 +124,11 @@ def test_state_uses_project_local_windows_bind_mounts_and_api_urls_use_service_d
     assert services["client"]["environment"]["TRACKER_INTERNAL_URL"] == "http://tracker:8002"
     assert services["client"]["environment"]["INSIGHT_DATA_INTERNAL_URL"] == "http://insight-data:8004"
     assert services["athena"]["environment"]["INSIGHT_DATA_BASE_URL"] == "http://insight-data:8004"
+    assert services["athena"]["environment"]["SIGNAL_ENGINE_URL"] == "http://signal-engine:8005"
     assert services["orchestrator"]["environment"]["TRADE_TRACKER_URL"] == "http://tracker:8002"
     assert services["orchestrator"]["environment"]["INSIGHT_OPTION_BASE_URL"] == "http://insight-data:8004"
     assert services["orchestrator"]["environment"]["SIGNAL_ENGINE_URL"] == "http://signal-engine:8005"
+    assert services["tracker"]["environment"]["ATHENA_API_BASE_URL"] == "http://athena:8000"
     assert services["tracker"]["environment"]["SIGNAL_ENGINE_URL"] == "http://signal-engine:8005"
     assert all("MARKETMIND_DOCKER_NETWORK" in service.get("environment", {})
                for name, service in services.items() if name != "client")

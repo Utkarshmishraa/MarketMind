@@ -26,7 +26,7 @@ export function Why({ text, label }) {
   );
 }
 
-function Rail({ sections, selectedKey, onSelect, stockValue, onStockChange, onStockSubmit, stockRef }) {
+function Rail({ sections, ideasError, selectedKey, onSelect, stockValue, onStockChange, onStockSubmit, stockRef }) {
   const items = rows => <ul className={styles.railList}>
     {rows.map(it => (
       <li key={it.key}>
@@ -45,6 +45,7 @@ function Rail({ sections, selectedKey, onSelect, stockValue, onStockChange, onSt
         <details key={sec.id} className={styles.railSection} data-rail={sec.id} open={sec.id === 'indices'}>
           <summary className={styles.railHead}>{sec.title}<span className={styles.railCount}>{sec.items.length}</span></summary>
           {sec.items.length === 0 && <p className={styles.dim}>{sec.empty}</p>}
+          {sec.id === 'ideas' && ideasError && <p className={styles.dim} role="status" data-testid="chart-v2-ideas-error">{ideasError}</p>}
           {sec.groups ? <div className={styles.ideaGroups}>
             {sec.groups.map(group => <details key={group.id} data-idea-group={group.id} open={group.id === 'active'}>
               <summary>{group.title}<span className={styles.railCount}>{group.items.length}</span></summary>
@@ -253,14 +254,15 @@ export function ChartV2View(p) {
       <div className={styles.strip} data-testid="chart-v2-status">
         <strong>Live chart</strong>
         <span className={styles.pill} data-tone={phaseTone(d.phase.id)}>{phaseLabel(d.phase)}</span>
-        <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone}>Last {d.lastPrice === null ? '—' : fmtPrice(d.lastPrice)} · {d.age.text}</span>
+        <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone} data-testid="chart-v2-last-price">Last {d.lastPrice === null ? '—' : fmtPrice(d.lastPrice)} · {d.age.text}</span>
+        <span className={styles.pill} data-tone={p.liveStatus === 'LIVE' ? 'live' : 'stale'} data-testid="chart-v2-stream-status">Kite stream · {p.liveStatus || 'CONNECTING'}</span>
         <span className={styles.pill} data-tone="decide">READ-ONLY</span>
         <span className={styles.grow} />
       </div>
       <Toolbar view={view} basis={p.basis} onBasis={p.onBasis} range={p.range} onRange={p.onRange} timeframe={p.timeframe}
         onTimeframe={p.onTimeframe} loading={p.loading} onRefresh={p.onRefresh} show={show} onToggleShow={p.onToggleShow} />
       <div className={styles.grid}>
-        <Rail sections={p.sections} selectedKey={p.selectedKey} onSelect={p.onSelect} stockValue={p.stockValue}
+        <Rail sections={p.sections} ideasError={p.ideasError} selectedKey={p.selectedKey} onSelect={p.onSelect} stockValue={p.stockValue}
           onStockChange={p.onStockChange} onStockSubmit={p.onStockSubmit} stockRef={p.stockRef} />
         <section className={styles.main} aria-label="Chart">
           {/* T-610/T-641: controls live in one full-width row above the grid; only an honest empty state may precede
@@ -269,7 +271,7 @@ export function ChartV2View(p) {
             {d.empty && <div className={`${styles.banner} ${styles.slim}`} data-kind={d.empty.kind} data-testid="chart-v2-empty" role={d.empty.kind === 'kite' || d.empty.kind === 'error' ? 'alert' : 'status'}>
               {d.empty.text}{d.empty.reconnect && <> <a href="/settings">Open Settings</a></>}
             </div>}
-            <div className={`${styles.frame} ${p.comparisonPair ? styles.pairedFrame : ''}`} data-panes={panes} data-focused-level={p.focusedLevel || undefined} data-testid="chart-v2-frame">
+            <div className={`${styles.frame} ${p.comparisonPair ? styles.pairedFrame : ''}`} data-panes={panes} data-focused-level={p.focusedLevel || undefined} data-live-candle={p.liveCandleTime || undefined} data-testid="chart-v2-frame">
               <div className={styles.chartPair} data-testid={p.comparisonPair ? 'chart-v2-pair' : undefined} data-paired={p.comparisonPair ? 'true' : 'false'}>
                 <section className={styles.chartPane} aria-label={p.comparisonPair ? 'Underlying chart' : 'Price chart'} data-testid={p.comparisonPair ? 'chart-v2-underlying-pane' : undefined}>
                   {p.comparisonPair && <h2>{p.comparisonPair.underlying.label} · underlying</h2>}
@@ -302,8 +304,8 @@ export function ChartV2View(p) {
             <div><button type="button" className={styles.btn} aria-expanded={p.showTable} onClick={p.onToggleTable}>Levels and last 20 candles</button></div>
             {p.showTable && <CandleTable closed={d.closed} lines={shownLines} timeframe={p.timeframe} indexSeries={d.indexSeries} />}
             <p className={styles.disclaimer} data-testid="chart-v2-disclaimer">
-              Research and monitoring only; not a buy or sell signal. Candles come from Zerodha Kite through Athena; the forming
-              candle is not drawn and indicators use closed candles only. Levels, idea lines and your trade lines are read-only
+              Research and monitoring only; not a buy or sell signal. Candles come from Zerodha Kite through Athena; the live
+              forming candle uses Kite WebSocket ticks, while indicators and levels use closed candles only. Levels, idea lines and your trade lines are read-only
               display aids. Personal trades from the Trade Tracker (fills, FILLS_FIFO_V1); P&amp;L is gross, before charges.
             </p>
           </div>

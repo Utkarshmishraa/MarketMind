@@ -85,9 +85,11 @@ async function mockBackends(page: Page, base: string) {
     }
     const backend = !appOrigins.has(url.origin) || url.pathname.startsWith('/api/') || url.pathname.startsWith('/mia-backend/');
     if (!backend) return route.continue();
-    // Charts keeps an EventSource open for idea updates. Return a valid empty
-    // stream in the route sweep instead of the generic JSON API fixture.
-    if (url.pathname === '/api/orchestrator/events' && request.resourceType() === 'eventsource') {
+    // Charts keeps separate EventSource connections for idea updates and live
+    // prices. Return valid empty streams instead of the generic JSON fixture.
+    if (request.resourceType() === 'eventsource' && (
+      url.pathname.endsWith('/api/orchestrator/events') || url.pathname.endsWith('/api/zerodha/prices/stream')
+    )) {
       return route.fulfill({status: 200, contentType: 'text/event-stream', body: ': fixture connected\n\n'});
     }
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) return route.fulfill(json({ok: true, mode: 'SIMULATED'}));

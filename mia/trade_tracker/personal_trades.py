@@ -499,19 +499,18 @@ def _local(base: str) -> None:
     if parsed.hostname in LOCAL_HOSTS and parsed.scheme in {"http", "https"}:
         return
     # In Docker, service DNS is private to the un-published backend network.
-    # Permit only the exact collector origin; reject arbitrary hosts/ports.
-    docker_collector = (
+    # Permit only the exact internal MIA service origins used by Tracker.
+    docker_service = (
         os.getenv("MARKETMIND_DOCKER_NETWORK", "").strip() == "1"
         and parsed.scheme == "http"
-        and parsed.hostname == "signal-engine"
-        and parsed.port == 8005
+        and (parsed.hostname, parsed.port) in {("athena", 8000), ("signal-engine", 8005)}
         and not parsed.username
         and not parsed.password
         and parsed.path in ("", "/")
         and not parsed.query
         and not parsed.fragment
     )
-    if not docker_collector:
+    if not docker_service:
         raise ValueError("Personal trades use configured local MIA services only")
 
 

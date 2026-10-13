@@ -51,13 +51,41 @@ const JOURNAL = {status: 'AVAILABLE', as_of: iso('11:41:00'), items: [
   {trade_id: 't1', order_id: 'o1', symbol: 'NIFTY26O1325200CE', exchange: 'NFO', product: 'MIS', side: 'BUY', quantity: 65, price: 118.2, at: iso('11:12:04')},
   {trade_id: 't2', order_id: 'o2', symbol: 'NIFTY26O1325200CE', exchange: 'NFO', product: 'MIS', side: 'BUY', quantity: 65, price: 119.0, at: iso('11:31:40')},
 ]};
-const IDEAS = [{idea_id: 'I1', symbol: 'HDFCBANK', kind: 'EQUITY', status: 'PENDING'}, {idea_id: 'I2', symbol: 'NIFTY', underlying: 'NIFTY', kind: 'OPTION', status: 'ACTIVE',
+const IDEAS = [{idea_id: 'I1', symbol: 'HDFCBANK', kind: 'EQUITY', status: 'PENDING', opened_session: D}, {idea_id: 'I2', symbol: 'NIFTY', underlying: 'NIFTY', kind: 'OPTION', status: 'ACTIVE', opened_session: D,
   entry_at: iso('11:35:00'), contract: {display_name: 'NIFTY 13th w OCT 25200 CE (fixture)', tradingsymbol: 'NIFTY26O1325200CE', exchange: 'NFO'}, underlying_invalidation: 25110},
-{idea_id: 'I3', symbol: 'RELIANCE', kind: 'EQUITY', status: 'APPROACHING', events: [{type: 'APPROACHING', at: iso('11:30:00')}]},
-{idea_id: 'I4', symbol: 'DABUR', kind: 'EQUITY', status: 'WATCH_ONLY', events: [{type: 'WATCHLIST', at: iso('11:20:00')}]}];
+{idea_id: 'I3', symbol: 'RELIANCE', kind: 'EQUITY', status: 'APPROACHING', opened_session: D, events: [{type: 'APPROACHING', at: iso('11:30:00')}]},
+{idea_id: 'I4', symbol: 'DABUR', kind: 'EQUITY', status: 'WATCH_ONLY', opened_session: D, events: [{type: 'WATCHLIST', at: iso('11:20:00')}]},
+{idea_id: 'YESTERDAY', symbol: 'OLDWATCH', kind: 'EQUITY', status: 'WATCH_ONLY', opened_session: '2026-10-07',
+  events: [{type: 'WATCHLIST', at: new Date(Date.parse('2026-10-07T11:20:00+05:30')).toISOString()}]}];
 
 async function mockBackends(page: Page, requestedHistory: Array<{symbol: string | null; exchange: string | null}> = []) {
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
+  await page.addInitScript(() => {
+    const browser = window as any;
+    browser.__miaSseUrls = [];
+    browser.__miaPriceStreamFixture = {packet: {source: 'KITE_WEBSOCKET', ws: {connected: true}, prices: []}};
+    class FixtureEventSource extends EventTarget {
+      url: string;
+      readyState = 1;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onopen: ((event: Event) => void) | null = null;
+      constructor(url: string) {
+        super();
+        this.url = String(url);
+        browser.__miaSseUrls.push(this.url);
+        queueMicrotask(() => {
+          this.onopen?.(new Event('open'));
+          const fixture = browser.__miaPriceStreamFixture;
+          if (fixture && this.url.includes('/api/zerodha/prices/stream')) {
+            this.onmessage?.({data: JSON.stringify(fixture.packet)} as MessageEvent);
+          }
+        });
+      }
+      close() { this.readyState = 2; }
+    }
+    Object.defineProperty(window, 'EventSource', {configurable: true, writable: true, value: FixtureEventSource});
+  });
   await page.route('**/*', async route => {   // refuse everything not mocked below (registered first, so specific routes win)
     const u = new URL(route.request().url());
     const base = new URL(BASE_URL);
@@ -66,7 +94,11 @@ async function mockBackends(page: Page, requestedHistory: Array<{symbol: string 
     return route.fulfill(json({detail: 'T-610 fixture: not mocked'}, 503));
   });
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json({items: POSITIONS})));
-  await page.route('**/mia-backend/orchestrator/api/orchestrator/ideas*', route => route.fulfill(json({ideas: IDEAS})));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/ideas*', route => {
+    const session = new URL(route.request().url()).searchParams.get('session');
+    const items = session ? IDEAS.filter(idea => idea.opened_session === session) : IDEAS;
+    return route.fulfill(json({mode: 'LIVE', items}));
+  });
   await page.route('**/api/orchestrator/events', route => route.fulfill({status: 200, contentType: 'text/event-stream', body: ': connected\n\n'}));
   await page.route('**/mia-backend/athena/broker/kite/trade-journal*', route => route.fulfill(json(JOURNAL)));
   await page.route('**/mia-backend/athena/zerodha/candles/history*', route => {
@@ -116,6 +148,37 @@ test('idea rail groups active, approaching and watch-only rows with their record
   await watch.locator('summary').click();
   await expect(watch).toContainText('DABUR');
   await expect(watch).toContainText('08 Oct, 11:20 IST');
+  await expect(watch).not.toContainText('OLDWATCH');
+});
+
+test('idea rail reports when the current-session ideas feed cannot refresh', async ({page}) => {
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/ideas*', route =>
+    route.fulfill({status: 503, contentType: 'application/json', body: JSON.stringify({detail: 'unavailable'})}));
+  await page.goto('/chart?chart=v2');
+  await expect(page.getByTestId('chart-v2')).toBeVisible({timeout: 60_000});
+  await expect(page.getByTestId('chart-v2-ideas-error')).toHaveText('Idea refresh failed; listed rows may be stale.');
+  await expect(page.locator('[data-rail="ideas"] > summary')).toContainText(/Ideas\s*0/i);
+});
+
+test('chart subscribes to Kite WebSocket ticks and paints the live forming bar', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+  await page.addInitScript(() => {
+    (window as any).__miaPriceStreamFixture = {
+      packet: {source: 'KITE_WEBSOCKET', ws: {connected: true}, prices: [{symbol: 'NIFTY26O1325200CE', exchange: 'NFO', ltp: 123.45, priceAt: '2026-10-08T06:11:55+00:00'}]},
+    };
+  });
+  await page.goto('/chart?chart=v2');
+  await expect(page.getByTestId('chart-v2')).toBeVisible({timeout: 60_000});
+  await expect(page.getByTestId('chart-v2-last-price')).toContainText('Kite WebSocket');
+  await expect(page.getByTestId('chart-v2-last-price')).toContainText('123.45');
+  await expect(page.getByTestId('chart-v2-stream-status')).toHaveText('Kite stream · LIVE');
+  await expect(page.getByTestId('chart-v2-frame')).toHaveAttribute('data-live-candle', String(sec('11:40:00')));
+  const streamUrl = await page.evaluate(() => (window as any).__miaSseUrls.find((url: string) => url.includes('/api/zerodha/prices/stream')));
+  expect(new URL(streamUrl, BASE_URL).searchParams.get('symbols')).toBe('NFO:NIFTY26O1325200CE');
 });
 
 test('indices stay above collapsible ideas and trades; an option idea shows both charts inline', async ({page}) => {

@@ -152,3 +152,10 @@ T-735 changed the paired charts from two compressed columns to two full-width ro
 
 - `t610-live-chart-layout.spec.ts/live-chart-option-pair-1366x768-linux.png` — laptop screenshot shows the underlying chart above the full-width option chart.
 - `t610-live-chart-layout.spec.ts/live-chart-option-pair-1673x908-linux.png` — wide screenshot shows the same vertical chart order and full-width panes.
+
+The Live Chart now shows Kite WebSocket connection state in its status row. The mocked screenshot fixture reports a connected stream with no ticks, so the image shows `WAITING FOR TICK`; it does not depend on a live Kite session. The four screenshots below are refreshed only for this visible stream-status addition; chart layout and candle fixtures are unchanged.
+
+- `t610-live-chart-layout.spec.ts/live-chart-1366x768-linux.png` — laptop single-chart view includes the mocked stream status.
+- `t610-live-chart-layout.spec.ts/live-chart-1673x908-linux.png` — wide single-chart view includes the same status.
+- `t610-live-chart-layout.spec.ts/live-chart-option-pair-1366x768-linux.png` — laptop paired charts retain their vertical layout and include the status.
+- `t610-live-chart-layout.spec.ts/live-chart-option-pair-1673x908-linux.png` — wide paired charts retain their vertical layout and include the status.

@@ -139,6 +139,7 @@ services:
       AI_BASE_URL: http://orchestrator:8001
       ORCHESTRATOR_URL: http://orchestrator:8001
       INSIGHT_DATA_INTERNAL_URL: http://insight-data:8004
+      SIGNAL_ENGINE_URL: http://signal-engine:8005
     volumes:
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/athena-state
@@ -211,6 +212,7 @@ services:
     command: [uvicorn, trade_tracker.api:create_app, --factory, --host, 0.0.0.0, --port, "8002"]
     environment:
       <<: *python-environment
+      ATHENA_API_BASE_URL: http://athena:8000
       TRACKER_DB_PATH: /var/lib/mia/tracker/tracker.sqlite3
       ORCHESTRATOR_URL: http://orchestrator:8001
       SIGNAL_ENGINE_URL: http://signal-engine:8005
