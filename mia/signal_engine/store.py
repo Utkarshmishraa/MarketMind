@@ -103,6 +103,8 @@ class ParquetStore:
 
     def write_bars(self, symbol: str, day: date, bars: Sequence[Bar]) -> Path:
         """(Re)write the day's 1m bars for one symbol atomically (zstd). Idempotent: same bars, same file."""
+        if any(b.tf != "1m" or not b.complete for b in bars):
+            raise ValueError("minute archive accepts completed 1m bars only")
         pa, _pq = _pa()
         table = pa.Table.from_pydict(self._rows(bars), schema=_bars_schema(pa))
         path = self.part_path("bars_1m", symbol, day)

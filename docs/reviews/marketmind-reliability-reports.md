@@ -110,3 +110,18 @@ readiness is not established by this work. Live feed/authentication, five sessio
 restart/recovery drills, backup validation, security/performance evidence and
 strategy certification remain PENDING. The owner retains review and deployment
 authority. No live broker access, order mutation, main push or deployment occurred.
+
+## T-742 candle correctness evidence
+
+Five of six new regressions failed on the original code. Same-minute open/close
+now follow exchange timestamp order; closed minutes remain immutable. Higher
+buckets require all expected closed minute slots. Explicit partial requests carry
+`complete=False`; streaming flush records `incomplete_bucket` telemetry and does
+not release partial buckets into completed series. The minute archive rejects
+partial/higher-timeframe inputs rather than dropping their classification.
+Underlying closed 1m data is preserved; no synthetic missing minutes are created.
+Existing flush-test expectations changed because the old expectation incorrectly
+called a four-minute bucket complete. 96 candle/store/scanner/service checks
+passed in 3.78s. Broker packets without an exchange sequence cannot establish
+ordering within an equal timestamp; that ambiguity remains. Volume reordering,
+special-session schedule accuracy and live reconciliation still require audit.

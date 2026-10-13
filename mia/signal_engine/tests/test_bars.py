@@ -188,8 +188,9 @@ def test_timeframe_stack_ignores_duplicate_1m_and_flushes_by_time():
     st.add_1m(bars[2])
     assert st.duplicates == 1
     assert st.flush(at(9, 20, 1))["5m"] == []
-    (c,) = st.flush(at(9, 20, 2))["5m"]
-    assert c.ts_open == at(9, 15) and c.c == 104 and c.v == 100
+    # T-742: passing the boundary cannot supply the absent 09:19 minute.
+    assert st.flush(at(9, 20, 2))["5m"] == []
+    assert st.incomplete_buckets["5m"] == 1
 
 
 def test_seed_resumes_open_buckets_and_respects_caps():

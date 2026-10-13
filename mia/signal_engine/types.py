@@ -33,6 +33,7 @@ class Bar:
     v: int
     source: Literal["TICKS", "HIST", "HIST_BACKFILL"]
     n_ticks: int = 0
+    complete: bool = True                # False for explicitly requested partial aggregates
 
 
 @dataclass(frozen=True, slots=True)

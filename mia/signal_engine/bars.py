@@ -116,16 +116,21 @@ def _merge_source(sources: Iterable[str]) -> str:
 
 
 def _combine(symbol: str, tf: str, start: datetime, group: Sequence[Bar]) -> Bar:
+    expected = int((bucket_end(start, tf) - start) / ONE_MIN)
+    complete = (len(group) == expected and all(
+        b.complete and to_ist(b.ts_open) == start + i * ONE_MIN for i, b in enumerate(group)))
     return Bar(symbol=symbol, tf=tf, ts_open=start, o=group[0].o, h=max(b.h for b in group),
                l=min(b.l for b in group), c=group[-1].c, v=sum(b.v for b in group),
-               source=_merge_source(b.source for b in group), n_ticks=sum(b.n_ticks for b in group))
+               source=_merge_source(b.source for b in group), n_ticks=sum(b.n_ticks for b in group),
+               complete=complete)
 
 
 def aggregate(bars_1m: Sequence[Bar], tf: str, include_partial: bool = False) -> List[Bar]:
     """1m -> tf bars (09:15-anchored, Kite compatible). The input need not be sorted; duplicates by
-    ``ts_open`` keep the last one given. A bucket is complete when the last 1m bar's close time reaches
-    the bucket end, or when a later bucket exists; the final incomplete bucket is returned only with
-    ``include_partial``. Bars outside the day's continuous session (schedule, T-360) are ignored."""
+    ``ts_open`` keep the last one given. A completed bucket requires every closed
+    minute from its scheduled start through end. Incomplete buckets are returned
+    only with ``include_partial`` and carry ``complete=False``. Bars outside the
+    day's continuous session (schedule, T-360) are ignored."""
     if tf not in TF_MINUTES:
         raise ValueError(f"unsupported timeframe {tf!r}")
     by_open: Dict[datetime, Bar] = {}
@@ -142,14 +147,15 @@ def aggregate(bars_1m: Sequence[Bar], tf: str, include_partial: bool = False) ->
     for ts, b in ordered:
         start = bucket_start(ts, tf)
         if cur is not None and start != cur:
-            out.append(_combine(b.symbol, tf, cur, group))
+            combined = _combine(group[0].symbol, tf, cur, group)
+            if combined.complete or include_partial:
+                out.append(combined)
             group = []
         cur = start
         group.append(b)
-    last_open = ordered[-1][0]
-    complete = last_open + ONE_MIN >= bucket_end(cur, tf)
-    if complete or include_partial:
-        out.append(_combine(group[0].symbol, tf, cur, group))
+    combined = _combine(group[0].symbol, tf, cur, group)
+    if combined.complete or include_partial:
+        out.append(combined)
     return out
 
 
@@ -163,6 +169,8 @@ class _Open:
     c: float
     v: int = 0
     n: int = 0
+    first_ts: Optional[datetime] = None
+    last_ts: Optional[datetime] = None
 
 
 class BarBuilder:
@@ -240,11 +248,14 @@ class BarBuilder:
         delta = self._volume_delta(t.volume_cum, ts.date())
         o = self._open
         if o is None:
-            self._open = _Open(minute, t.ltp, t.ltp, t.ltp, t.ltp, delta, 1)
+            self._open = _Open(minute, t.ltp, t.ltp, t.ltp, t.ltp, delta, 1, ts, ts)
         else:
             o.h = max(o.h, t.ltp)
             o.l = min(o.l, t.ltp)
-            o.c = t.ltp
+            if o.first_ts is None or ts < o.first_ts:
+                o.o, o.first_ts = t.ltp, ts
+            if o.last_ts is None or ts >= o.last_ts:
+                o.c, o.last_ts = t.ltp, ts
             o.v += delta
             o.n += 1
         self.last_tick_ts = t.ts_recv
@@ -279,6 +290,7 @@ class TimeframeStack:
         self._pending: Dict[str, List[Bar]] = {tf: [] for tf in TF_MINUTES}
         self._last_1m: Optional[datetime] = None
         self.duplicates = 0
+        self.incomplete_buckets = {tf: 0 for tf in TF_MINUTES}
 
     def series(self, tf: str) -> List[Bar]:
         return list(self._series[tf])
@@ -309,7 +321,9 @@ class TimeframeStack:
                 last_done_end = None
                 if full:
                     last_done_end = bucket_end(to_ist(full[-1].ts_open), tf)
-                tail = [b for b in bars if last_done_end is None or to_ist(b.ts_open) >= last_done_end]
+                latest_start = bucket_start(bars[-1].ts_open, tf)
+                tail = [b for b in bars if bucket_start(b.ts_open, tf) == latest_start
+                        and (last_done_end is None or to_ist(b.ts_open) >= last_done_end)]
                 self._pending[tf] = tail
 
     def add_1m(self, bar: Bar) -> Dict[str, List[Bar]]:
@@ -347,8 +361,13 @@ class TimeframeStack:
     def _finish(self, tf: str, pend: List[Bar], out: Dict[str, List[Bar]]) -> None:
         start = bucket_start(pend[0].ts_open, tf)
         bar = _combine(self.symbol, tf, start, pend)
-        self._series[tf].append(bar)
-        out[tf].append(bar)
+        if bar.complete:
+            self._series[tf].append(bar)
+            out[tf].append(bar)
+        else:
+            self.incomplete_buckets[tf] += 1
+            _emit("incomplete_bucket", symbol=self.symbol, tf=tf, ts_open=start.isoformat(),
+                  minutes=len(pend))
         self._pending[tf] = []
 
 

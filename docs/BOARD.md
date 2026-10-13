@@ -26,16 +26,16 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 14 Oct 2026 00:43 IST (after `b5db20bb`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 14 Oct 2026 00:45 IST (after `699a5937`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
 | Claude | 18 | 32 | 3 | 15 |  |
-| Codex | 4 | 18 |  | 9 |  |
+| Codex | 5 | 18 |  | 8 |  |
 | User |  | 1 |  | 2 |  |
-| **All (102)** | **22** | **51** | **3** | **26** | **0** |
+| **All (102)** | **23** | **51** | **3** | **25** | **0** |
 
-**In Progress:** T-741 (Codex), T-740 (Codex), T-286 (Codex), T-368 (Codex), T-489 (Claude), T-491 (Claude), T-492 (Claude), T-494 (Claude), T-497 (Claude), T-514 (Claude), T-518 (Claude), T-523 (Claude), T-530 (Claude), T-549 (Claude), T-568 (Claude), T-570 (Claude), T-588 (Claude), T-589 (Claude), T-590 (Claude), T-592 (Claude), T-602 (Claude), T-616 (Claude)
+**In Progress:** T-741 (Codex), T-742 (Codex), T-740 (Codex), T-286 (Codex), T-368 (Codex), T-489 (Claude), T-491 (Claude), T-492 (Claude), T-494 (Claude), T-497 (Claude), T-514 (Claude), T-518 (Claude), T-523 (Claude), T-530 (Claude), T-549 (Claude), T-568 (Claude), T-570 (Claude), T-588 (Claude), T-589 (Claude), T-590 (Claude), T-592 (Claude), T-602 (Claude), T-616 (Claude)
 
 **In Review:** T-287 (Codex), T-292 (Codex), T-297 (Codex), T-348 (Codex), T-366 (Codex), T-370 (Codex), T-371 (Codex), T-429 (Codex), T-452 (Codex), T-485 (Codex), T-487 (Claude), T-488 (Claude), T-495 (Claude), T-498 (Claude), T-501 (Claude), T-502 (Codex), T-504 (Codex), T-507 (User), T-508 (Claude), T-516 (Codex), T-517 (Codex), T-520 (Claude), T-521 (Claude), T-526 (Claude), T-547 (Claude), T-548 (Claude), T-552 (Claude), T-564 (Claude), T-565 (Claude), T-566 (Claude), T-567 (Claude), T-586 (Claude), T-591 (Claude), T-606 (Claude), T-607 (Claude), T-608 (Claude), T-610 (Claude), T-611 (Claude), T-612 (Claude), T-618 (Claude), T-620 (Claude), T-633 (Claude), T-642 (Claude), T-653 (Claude), T-654 (Claude), T-657 (Claude), T-659 (Claude), T-722 (Codex), T-725 (Codex), T-732 (Codex), T-739 (Codex)
 
@@ -47,7 +47,7 @@ history. MIA's **Development** page reads this file.
 | ID | Work | Owner | Status | Scope and acceptance |
 |---|---|---|---|---|
 | T-741 | Per-instrument live-feed health cannot be masked by another ticking symbol | Codex | IN PROGRESS; implemented; 43 affected checks passed; independent review pending | Named paths: mia/signal_engine/collector.py, mia/signal_engine/health.py, mia/signal_engine/tests/test_instrument_freshness.py, docs/reviews/marketmind-reliability-implementation.md, docs/reviews/marketmind-reliability-reports.md, docs/BOARD.md. Existing stale_after_s policy must apply per instrument; recorded replay never becomes live; invalid/unknown packets cannot refresh receipt health. Regression fails old code, affected collector/service tests required. |
-| T-742 | Candle ordering and incomplete higher-timeframe buckets | Codex | TODO; source audit confirms arrival-order OHLC and incomplete bucket closure | Scope pending explicit claim: bars.py, types.py, candle/store regressions. Out-of-order same-minute ticks must preserve chronological open/close, and missing-minute aggregates must not be emitted as completed. |
+| T-742 | Candle ordering and incomplete higher-timeframe buckets | Codex | IN PROGRESS; implemented; 96 affected checks passed; independent review pending | Named paths: mia/signal_engine/bars.py, mia/signal_engine/types.py, mia/signal_engine/store.py, mia/signal_engine/tests/test_candle_completeness.py, mia/signal_engine/tests/test_bars.py, docs/BOARD.md, docs/reviews/marketmind-reliability-implementation.md, docs/reviews/marketmind-reliability-reports.md. Out-of-order same-minute ticks must preserve chronological open/close, and missing-minute aggregates must not be emitted as completed. |
 | T-743 | Investigate baseline failures after eligibility enforcement | Codex | TODO; separate from production-gate relaxation | Collect bounded baseline results and repair only demonstrated fixture or implementation defects; maintain enforced no-override certification. |
 | T-740 | Audit the complete reliability program and correct stale previous-session references first | Codex | IN PROGRESS; 14 Oct develop increment implemented; independent review and broader baseline pending | Named paths: docs/reviews/marketmind-reliability-implementation.md, docs/reviews/marketmind-reliability-reports.md, mia/orchestrator/ideas/service.py, mia/orchestrator/tests/test_previous_session_reference.py, docs/BOARD.md. ROOT CAUSE: latest older ATR-ready context was accepted as prior-session data; missing cache values never refreshed. Exact verified session and retry now implemented; new regressions failed on old code, focused checks 8 passed. Reject missing immediately preceding verified session and retry missing references after backfill. Tests: fixture-only pytest previous-session regression plus affected Orchestrator suite. No live broker calls or deployment. Wider fixes require separate scoped tickets. |
 

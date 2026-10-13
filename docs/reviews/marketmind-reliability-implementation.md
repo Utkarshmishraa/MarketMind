@@ -819,3 +819,5 @@ Inventory: 663 substantive lines across sections 1–17.
 | Retention defaults | signal_engine/store.py and spool.py | PARTIALLY IMPLEMENTED | Source: ticks 30 days, bars_1m 400 days, spool 3 days | Runtime configuration and long-term archive retention not verified; no data deleted |
 
 T-741: per-instrument receive/exchange freshness and truthful health implemented. Four new regressions failed on old code; 43 affected collector/service/restart/watch tests passed in 7.39s. UI consumption, real subscriptions and five actual sessions remain pending.
+
+T-742: chronological same-minute OHLC and complete-minute aggregation corrected. Five new regressions failed originally; 96 affected checks passed. Partial aggregates are explicitly marked and excluded from completed series. Live reconciliation remains pending.
