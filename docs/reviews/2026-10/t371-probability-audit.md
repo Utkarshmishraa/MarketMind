@@ -49,9 +49,12 @@ direction scoring.
 
 Historical regime cells and `eligible_regimes` in the backtest/certification
 gate remain intact and descriptive, per the owner's scope choice. This change
-does not pool historical results. Athena's regime-conditioned calibration
-path was not changed in this bounded Orchestrator follow-up and remains part
-of T-371 review before D-005 can be closed.
+does not pool historical results. The Athena calibration service already
+resolves implicit runtime parameter selection to `GLOBAL`; regime-specific
+profiles are therefore not auto-selected for live scoring. Explicit regime
+selection remains available to calibration and profile inspection. Its
+regression test (`test_runtime_params_ignore_market_regime_profile`) passed in
+the 12-test calibration-service suite.
 
 The focused regression checks compare direction, risk verdicts, forecast
 creation, and watch persistence across regime labels/confidence. The original
@@ -60,8 +63,9 @@ case also directly covers the removed invalidation branch. The updated
 focused suite passed **105 tests** across direction, forecasting, risk,
 reliability, index VWAP, NIFTY context, and forecast restart behavior.
 
-T-371 remains open for independent review of the remaining Athena calibration
-path and the broader D-005 record. No broker call or live service was changed.
+T-371 is ready for independent review. The broader D-005 decision record stays
+open pending owner review of the agreed live-only scope. No broker call or live
+service was changed.
 
 ## Evidence
 

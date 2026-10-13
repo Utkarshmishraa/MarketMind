@@ -30,18 +30,86 @@ def test_replay_rejects_unordered_candles():
         replay_day(body,[])
 
 
+def test_replay_links_frozen_evidence_without_claiming_it_was_replayed():
+    body = request(1)
+    decision = {
+        "decision_id": "decision-1",
+        "evidence_bundle_id": "decision-1",
+        "decision": "CONTEXT",
+        "created_at": "2026-10-02T03:48:00+00:00",
+        "reasons": [],
+    }
+    evidence = {
+        "schema_version": "decision-evidence-v1",
+        "methodology_version": "pipeline-v1",
+        "code_commit": "abc123",
+        "config_id": "config-1",
+        "analysis": {"underlying_candles": {}},
+    }
+
+    report = replay_day(body, [decision], {"decision-1": evidence})
+
+    recorded = report["timeline"][0]["recorded_decisions"][0]
+    assert recorded["evidence"] == {
+        "status": "BUNDLE_LINKED_NOT_REPLAYED",
+        "bundle_id": "decision-1",
+        "schema_version": "decision-evidence-v1",
+        "methodology_version": "pipeline-v1",
+        "code_commit": "abc123",
+        "config_id": "config-1",
+        "analysis_captured": True,
+    }
+    assert report["summary"]["evidence_bundles_linked"] == 1
+    assert report["summary"]["evidence_bundles_missing"] == 0
+
+
+def test_replay_names_when_the_original_evidence_bundle_is_missing():
+    body = request(1)
+    decision = {
+        "decision_id": "decision-1",
+        "evidence_bundle_id": "decision-1",
+        "decision": "CONTEXT",
+        "created_at": "2026-10-02T03:48:00+00:00",
+    }
+
+    report = replay_day(body, [decision], {"decision-1": None})
+
+    assert report["timeline"][0]["recorded_decisions"][0]["evidence"] == {
+        "status": "BUNDLE_NOT_FOUND",
+        "bundle_id": "decision-1",
+    }
+    assert report["summary"]["evidence_bundles_missing"] == 1
+
+
 def test_kite_replay_endpoint_reuses_ephemeral_candle_cache(tmp_path):
     from unittest.mock import AsyncMock, patch
     from fastapi.testclient import TestClient
     from orchestrator.api import create_app
     from orchestrator.tests.test_runtime import make_settings
+    decision = {
+        "decision_id": "decision-1",
+        "evidence_bundle_id": "decision-1",
+        "decision": "CONTEXT",
+        "created_at": "2026-10-02T03:48:00+00:00",
+        "reasons": [],
+    }
+    evidence = {
+        "schema_version": "decision-evidence-v1",
+        "methodology_version": "pipeline-v1",
+        "code_commit": "abc123",
+        "config_id": "config-1",
+        "analysis": {"underlying_candles": {}},
+    }
     with patch('orchestrator.api.fetch_replay_session', AsyncMock(return_value=request())) as fetch:
-        with TestClient(create_app(make_settings(tmp_path/'api.db'))) as client:
-            first=client.post('/api/orchestrator/replay/kite',json={'session_date':'2026-10-02'})
-            second=client.post('/api/orchestrator/replay/kite',json={'session_date':'2026-10-02'})
+        with patch('orchestrator.storage.Repository.decisions_for_date', return_value=[decision]), \
+                patch('orchestrator.storage.Repository.decision_evidence', return_value=evidence):
+            with TestClient(create_app(make_settings(tmp_path/'api.db'))) as client:
+                first=client.post('/api/orchestrator/replay/kite',json={'session_date':'2026-10-02'})
+                second=client.post('/api/orchestrator/replay/kite',json={'session_date':'2026-10-02'})
         assert first.status_code==second.status_code==200
         assert first.json()['source']=='ZERODHA_KITE_HISTORICAL'
         assert first.json()==second.json()
+        assert first.json()['timeline'][0]['recorded_decisions'][0]['evidence']['status'] == 'BUNDLE_LINKED_NOT_REPLAYED'
         fetch.assert_awaited_once()
 
 

@@ -131,7 +131,28 @@ async def fetch_replay_session(client, settings, session_date: date):
     return ReplayRequest(session_date=session_date, candles=bars)
 
 
-def replay_day(request: ReplayRequest, recorded_decisions: list[dict]):
+def replay_day(
+    request: ReplayRequest,
+    recorded_decisions: list[dict],
+    evidence_by_id: dict[str, dict | None] | None = None,
+):
+    evidence_by_id = evidence_by_id or {}
+
+    def evidence_reference(decision: dict) -> dict:
+        bundle_id = decision.get("evidence_bundle_id")
+        bundle = evidence_by_id.get(str(bundle_id)) if bundle_id else None
+        if not isinstance(bundle, dict):
+            return {"status": "BUNDLE_NOT_FOUND", "bundle_id": bundle_id}
+        return {
+            "status": "BUNDLE_LINKED_NOT_REPLAYED",
+            "bundle_id": bundle_id,
+            "schema_version": bundle.get("schema_version"),
+            "methodology_version": bundle.get("methodology_version"),
+            "code_commit": bundle.get("code_commit"),
+            "config_id": bundle.get("config_id"),
+            "analysis_captured": isinstance(bundle.get("analysis"), dict),
+        }
+
     bars = request.candles
     if any(a.close_time > b.open_time for a,b in zip(bars,bars[1:])):
         raise ValueError("Candles must be ordered, unique and non-overlapping")
@@ -161,7 +182,8 @@ def replay_day(request: ReplayRequest, recorded_decisions: list[dict]):
             "regime": regime.regime.value if regime else "UNCERTAIN",
             "warmup_complete": len(prefix) >= 200,
             "recorded_decisions": [{"decision_id":d["decision_id"],"decision":d["decision"],
-                "created_at": d["created_at"], "reasons":d.get("reasons",[])} for d in matched],
+                "created_at": d["created_at"], "reasons":d.get("reasons",[]),
+                "evidence": evidence_reference(d)} for d in matched],
             "trade_eligibility": "UNVERIFIED",
             "blocks": ["OPTION_HISTORY_MISSING", "PROVIDER_HISTORY_MISSING", "BREADTH_HISTORY_MISSING"],
             "candle": bar.model_dump(mode="json")})
@@ -172,6 +194,14 @@ def replay_day(request: ReplayRequest, recorded_decisions: list[dict]):
         "underlying":"NIFTY", "mode":"REPLAY", "timeline":rows,
         "summary":{"candles_replayed":len(rows),
             "recorded_alerts":sum(d["decision"] in {"ALERT_CE","ALERT_PE"} for d in recorded_decisions),
+            "evidence_bundles_linked":sum(
+                evidence_reference(d)["status"] == "BUNDLE_LINKED_NOT_REPLAYED"
+                for d in recorded_decisions
+            ),
+            "evidence_bundles_missing":sum(
+                evidence_reference(d)["status"] == "BUNDLE_NOT_FOUND"
+                for d in recorded_decisions
+            ),
             "warmup_incomplete_bars":sum(not r["warmup_complete"] for r in rows)},
         "limitations":["Underlying-only diagnostics; no option P&L or proven missed trades.",
             "Trade eligibility and latency attribution require original point-in-time evidence.",
