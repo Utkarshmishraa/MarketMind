@@ -439,9 +439,22 @@ class IdeasService:
         return ban
 
     def _load_prev(self, symbol: str, today: date):
+        # Require the immediately preceding verified session, not the newest row
+        # that happens to exist. Missing history must never reuse older levels.
+        if not self.sessions.calendar_verified(today):
+            return None
+        expected = today - timedelta(days=1)
+        for _ in range(20):
+            if not self.sessions.calendar_verified(expected):
+                return None
+            if self.sessions.is_market_open_today(expected):
+                break
+            expected -= timedelta(days=1)
+        else:
+            return None
         daily = self.store.daily_bars("NIFTY_50" if symbol == "NIFTY 50" else symbol)
         # T-369: only contexts with a warmed-up ATR (14 sessions) can size anything; earlier ones are unusable
-        prev = [c for c in daily_contexts(symbol, daily) if c.session < today and c.atr is not None] if daily else []
+        prev = [c for c in daily_contexts(symbol, daily) if c.session == expected and c.atr is not None] if daily else []
         return prev[-1] if prev else None
 
     def _prev_context(self, symbol: str, today: date):
@@ -454,12 +467,12 @@ class IdeasService:
         """T-564: load the missing previous-session contexts in ONE worker-thread call. 9 Oct 14:04 the watchdog named
         _hot_symbols -> _prev_context -> store.daily_bars: a synchronous read per symbol on the event loop, re-run
         after every restart (the cache is per day, in memory). _prev_context then answers from the cache."""
-        missing = [s for s in dict.fromkeys(symbols) if (s, today) not in self._prev]
+        missing = [s for s in dict.fromkeys(symbols) if self._prev.get((s, today)) is None]
         if not missing:
             return
         loaded = await asyncio.to_thread(lambda: {s: self._load_prev(s, today) for s in missing})
         for symbol, prev in loaded.items():
-            self._prev.setdefault((symbol, today), prev)
+            self._prev[(symbol, today)] = prev
 
     async def _commit(self, fresh_slow: list[Idea], fresh_staged: list[Idea], now: datetime, params: dict,
                       sectors: dict[str, str], bars_for) -> int:

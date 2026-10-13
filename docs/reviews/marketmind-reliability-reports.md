@@ -1,0 +1,87 @@
+# MarketMind reliability program: evidence reports
+
+14 Oct 2026. Initial development increment T-740, `develop`, audit base `2b633255`.
+This report is preliminary. The full request inventory is in
+`marketmind-reliability-implementation.md`; source pointers there are inspection
+targets unless explicitly verified. No production or broker service was accessed.
+
+## Architecture and data flow review
+
+Inspected `ideas/service.py`, `ideas/equity.py`, `session.py`, Signal Engine retention
+code, the current collaboration policy, service responsibility matrix and Windows
+market-data architecture notes. Some service responsibility prose is historical
+(direct broker access, Fyers and unbuilt Tracker references); it cannot establish
+current behavior. A full source-level boundary review remains pending.
+
+Current inspection targets: Athena owns authentication; Signal Engine owns its
+WebSocket queue/spool and 1m bars; Insight serves read-only market-data APIs;
+Orchestrator owns setup decisions and gates; Tracker owns personal fills and
+lifecycles; Replay Lab evaluates historical strategy evidence. These boundaries
+must be verified across all active call sites before marking them authoritative.
+
+## Reliability test report
+
+Confirmed defect: `_load_prev()` filtered daily contexts with `session < today`
+and returned the last ATR-ready row. Missing Monday history could use Friday
+levels on Tuesday. Calendar verification was absent. `_warm_prev()` used
+`setdefault`, retaining a cached missing reference even after backfill.
+
+Implemented: require the immediately preceding session from the existing verified
+calendar; fail closed on unavailable calendar coverage or missing ATR-ready data;
+retry cached missing references during the worker-thread warmup. No new broker
+call, storage migration or strategy threshold is introduced.
+
+New deterministic tests cover weekdays, Monday, holiday, missing prior history,
+unverified calendar, insufficient ATR history and recovery after backfill. On
+the original code: **3 failed, 4 passed**. After the fix: all seven passed in the
+combined run. Adjacent event-loop suite: **3 failed, 18 passed** combined, 42.30s.
+Failures: `test_link_routes_never_freeze_the_loop`,
+`test_reject_never_freezes_the_loop`, and
+`test_no_sqlite_on_the_event_loop_during_inbox_monitor_and_decide_requests`.
+Their fixtures fail at approval with `Already HELD_BACKTEST`; investigate gate
+fixture evidence separately rather than disabling enforcement.
+
+Focused regression plus directly affected event-loop check: **8 passed in 4.53s**.
+
+Broader Orchestrator, Signal Engine, Tracker and T-297 certification baseline:
+started, showed multiple failures by approximately 15% progress and was interrupted.
+No full-suite totals or passing baseline are claimed. Uncompleted suites remain pending. Tests use synthetic fixtures, not market-session
+evidence. Five consecutive actual clean sessions remain PENDING.
+
+Residual reference limitations: special-session calendar completeness, corrected
+already-valid cache invalidation, malformed OHLC/ATR validation and completeness
+of historical daily rows still require audit. Exact session matching alone does
+not prove every daily row is complete or economically correct.
+
+## Strategy certification report
+
+NOT CERTIFIED by this increment. Gate code already contains explicit missing,
+stale, unmapped and unproven evidence reasons. Its existence does not verify all
+metrics. Reconcile 200 trades / 40 sessions, 20 labelled-session research minimum,
+25% holdout and five-session operational requirements without weakening them.
+Actual option quotes, tradability, costs, holdout independence and after-cost edge
+remain unverified. No claim of profitable CE/PE eligibility is made.
+
+## Trade reconciliation report
+
+Durable idea influence, idempotent broker-fill imports, partial fills, multi-day
+holdings and gross/net charge separation remain pending source and fixture audit.
+The historical examples in the request are not treated as verified broker data.
+Contract/timing matches alone must never establish causal attribution.
+
+## Performance and security report
+
+Source confirms defaults: spool 3 days; Parquet ticks 30 days; 1m bars 400 days.
+Runtime values and the archive policy require verification before changing any
+retention or deleting data. No data or credentials were read, moved or removed.
+Compose resource limits, single-writer enforcement, AIAD isolation, authenticated
+internal communication, backup/restore and load behavior remain unverified.
+
+## Release readiness report
+
+No deployment or release approval. The first defect fix is implemented with
+regressions; broader baseline was interrupted with failures and is not green. Read-only operational
+readiness is not established by this work. Live feed/authentication, five sessions,
+restart/recovery drills, backup validation, security/performance evidence and
+strategy certification remain PENDING. The owner retains review and deployment
+authority. No live broker access, order mutation, main push or deployment occurred.
