@@ -126,7 +126,7 @@ test('retired chart=v1 URLs still open v2 and expose the index rail', async ({pa
   await expect(page.getByRole('link', {name: 'Back to the current chart'})).toHaveCount(0);
 });
 
-test('idea rail groups active, approaching and watch-only rows with their recorded IST time', async ({page}) => {
+test('idea rail groups active, approaching and watch-only rows with clearly labeled IST timestamps', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
@@ -140,14 +140,14 @@ test('idea rail groups active, approaching and watch-only rows with their record
   const watch = ideas.locator('[data-idea-group="watch"]');
   await expect(active).toContainText('Active');
   await expect(active).toContainText('NIFTY');
-  await expect(active).toContainText('08 Oct, 11:35 IST');
+  await expect(active).toContainText('Triggered 08 Oct, 11:35 IST');
   await expect(ideas.locator('[data-idea-group="other"]')).toContainText('HDFCBANK');
   await approaching.locator('summary').click();
   await expect(approaching).toContainText('RELIANCE');
-  await expect(approaching).toContainText('08 Oct, 11:30 IST');
+  await expect(approaching).toContainText('Approaching since 08 Oct, 11:30 IST');
   await watch.locator('summary').click();
   await expect(watch).toContainText('DABUR');
-  await expect(watch).toContainText('08 Oct, 11:20 IST');
+  await expect(watch).toContainText('Watching since 08 Oct, 11:20 IST');
   await expect(watch).not.toContainText('OLDWATCH');
 });
 

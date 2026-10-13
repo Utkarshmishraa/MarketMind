@@ -31,22 +31,31 @@ export const istHMS = sec => { const p = istParts(sec); return `${pad(p.hh)}:${p
 export const istDate = sec => istParts(sec).date;
 const toSec = v => { const t = typeof v === 'number' ? v : Date.parse(v); return Number.isFinite(t) ? Math.floor(t / (typeof v === 'number' && v < 1e11 ? 1 : 1000)) : null; };
 const midnightIst = iso => Math.floor(Date.parse(`${iso}T00:00:00+05:30`) / 1000);
-const ideaTimeText = sec => sec === null ? 'time unavailable' : `${new Intl.DateTimeFormat('en-IN', {
+const ideaTimeText = (label, sec) => sec === null && label === 'Updated' ? 'time unavailable' : `${label} ${sec === null ? 'time unavailable' : new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
-}).format(new Date(sec * 1000))} IST`;
+}).format(new Date(sec * 1000)) + ' IST'}`;
 
 function ideaWhen(idea, status) {
   const events = (Array.isArray(idea?.events) ? idea.events : []).filter(e => e && !e.void_reason);
   const typeOf = event => String(event?.type || '').toUpperCase();
-  let event = null;
-  if (status === 'ACTIVE') event = events.find(e => ['ACTIVATED', 'NEW_IDEA'].includes(typeOf(e)));
-  else if (status === 'APPROACHING') event = [...events].reverse().find(e => typeOf(e).includes('APPROACH'));
-  else if (['WATCH', 'WATCH_ONLY', 'WATCHLIST', 'PLAN'].includes(status)) {
-    event = [...events].reverse().find(e => /WATCH|PLAN/.test(typeOf(e)));
-  }
-  const raw = (status === 'ACTIVE' ? idea?.entry_at || event?.at : event?.at) || events.at(-1)?.at || idea?.entry_at || idea?.created_at;
+  let event = null, label = 'Updated';
+  const fired = events.find(e => ['ACTIVATED', 'NEW_IDEA'].includes(typeOf(e)));
+  if (fired || status === 'ACTIVE' || ['T1_HIT', 'T2_HIT', 'T3_HIT', 'STOP_HIT', 'EXPIRED', 'INVALID_CONTRACT'].includes(status)) {
+    event = fired;
+    label = 'Triggered';
+  } else if (status === 'APPROACHING') {
+    event = [...events].reverse().find(e => typeOf(e) === 'APPROACHING');
+    label = 'Approaching since';
+  } else if (['WATCH', 'WATCH_ONLY', 'WATCHLIST', 'PLAN'].includes(status)) {
+    event = events.find(e => /^(WATCHLIST|WATCH|WATCH_ONLY|PLAN)$/.test(typeOf(e)));
+    label = 'Watching since';
+  } else if (status === 'PENDING') {
+    event = events.find(e => typeOf(e) === 'IDEA');
+    label = 'Trigger set';
+  } else event = events.at(-1) || null;
+  const raw = event?.at || (status === 'ACTIVE' || ['T1_HIT', 'T2_HIT', 'T3_HIT', 'STOP_HIT', 'EXPIRED', 'INVALID_CONTRACT'].includes(status) ? idea?.entry_at : ['WATCH', 'WATCH_ONLY', 'WATCHLIST', 'PLAN'].includes(status) ? idea?.first_seen || idea?.created_at : null);
   const sec = raw === undefined || raw === null || raw === '' ? null : toSec(raw);
-  return { sortAt: sec ?? Number.NEGATIVE_INFINITY, text: ideaTimeText(sec) };
+  return { sortAt: sec ?? Number.NEGATIVE_INFINITY, text: ideaTimeText(label, sec) };
 }
 
 function ideaGroup(status) {

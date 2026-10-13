@@ -18,6 +18,24 @@ test('STAGES registry: six desk stages in lifecycle order, each with its column 
   for (const s of M.STAGES.filter(x => x.column === 'left')) assert.ok(M.LANES.some(l => l.id === s.lane), `${s.id} has a lane`);
 });
 
+test('T-736 stage names and totals explain the lane without changing paper/watch semantics', () => {
+  assert.deepEqual(M.STAGES.map(s => s.label), ['Watch', 'Trigger', 'To approve', 'Waiting', 'Open', 'Ended']);
+  assert.deepEqual(M.STAGES.map(s => s.destination), [
+    'right-hand Watching list', 'right-hand watchlist cards', 'left-hand To approve lane',
+    'left-hand Approved · waiting lane', 'left-hand Active lane', 'left-hand Ended today lane',
+  ]);
+  const desk = {lanes: [
+    {id: 'watching', total: 2, rows: [{ideaId: 'paper-1'}, {ideaId: 'paper-2'}]},
+    {id: 'approve', total: 4, rows: []}, {id: 'waiting', total: 1, rows: []},
+    {id: 'active', total: 3, rows: []}, {id: 'ended', total: 5, rows: []},
+  ]};
+  const counts = Object.fromEntries(M.stageCounts(desk, [
+    {key: 'paper-1', idea_id: 'paper-1', stage: 'WATCHLIST'}, {key: 'trigger-1', idea_id: 'trigger-1', stage: 'PENDING'},
+  ], 'all').map(s => [s.id, s.count]));
+  assert.deepEqual(counts, {watch: 2, trigger: 1, approve: 4, waiting: 1, active: 3, ended: 5});
+  assert.equal(M.tabDef('all').label, 'All types');
+});
+
 const CASES = [
   // [what, idea, overrides, stage, label, extra checks]
   ['S1 watch: WATCH', idea('WATCH'), {}, 'watch', 'WATCH'],

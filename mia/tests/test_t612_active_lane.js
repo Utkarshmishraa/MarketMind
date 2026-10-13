@@ -45,6 +45,26 @@ test('Active = every OPEN position: the idea-linked one and the personal one, tr
   assert.equal(l.chip.text, 'T1 HIT', 'the linked position carries its target alert');
 });
 
+test('T-737 every Desk idea lane shows its source trigger or lifecycle timestamp separately from approval/open time', () => {
+  const s = src();
+  const fired = {idea_id: 'i-L', status: 'ACTIVE', entry_at: iso(55), events: [{type: 'NEW_IDEA', at: iso(60)}, {type: 'STOP_HIT', at: iso(2)}]};
+  const waiting = {idea_id: 'i-wait', status: 'ACTIVE', name: 'SIM WAIT CE', entry_at: iso(55), events: [{type: 'ACTIVATED', at: iso(60)}], contract: contract('NIFTY26O1325300CE'), entry: 100, stop: 80};
+  s.ideas = [fired, waiting,
+    {idea_id: 'i-approach', status: 'APPROACHING', symbol: 'SBILIFE', events: [{type: 'APPROACHING', at: iso(12)}]},
+    {idea_id: 'i-watch', status: 'WATCHLIST', symbol: 'DABUR', events: [{type: 'IDEA', at: iso(90)}, {type: 'WATCHLIST', at: iso(25)}]}];
+  s.monitor.waiting = [{key: 'wait1', idea_id: 'i-wait', tradingsymbol: 'NIFTY26O1325300CE', approved_at: iso(20), lapse_at: iso(-30)}];
+  const d = M.buildDesk(s, {now: NOW});
+  assert.match(d.byKey.get('pos:25500').sub, /triggered 13:00 IST · 1 lot · opened 13:00/);
+  assert.match(d.byKey.get('wait:wait1').sub, /triggered 13:00 IST · approved 13:40/);
+  const watch = lane(d, 'watching').rows;
+  assert.match(watch.find(r => r.ideaId === 'i-approach').sub, /APPROACHING · approaching since 13:48 IST/);
+  assert.match(watch.find(r => r.ideaId === 'i-watch').sub, /WATCHLIST · watching since 13:35 IST/);
+  assert.doesNotMatch(watch.find(r => r.ideaId === 'i-watch').sub, /triggered 12:30/);
+  s.monitor.active = [pos('MISSING_TIME', {source: 'MIA_IDEA', link: {idea_id: 'i-missing-time'}, idea: {idea_id: 'i-missing-time', status: 'ACTIVE', events: [{type: 'IDEA', at: iso(90)}]}})];
+  assert.match(M.buildDesk(s, {now: NOW}).byKey.get('pos:MISSING_TIME').sub, /triggered time unavailable/,
+    'an active idea with no firing timestamp must stay explicitly unknown, not borrow its trigger-level time');
+});
+
 test('SAFETY: a stop alert on a PERSONAL open position is CRITICAL: banner entry, tab-title count, selected on load', () => {
   const d = M.buildDesk(src(), {now: NOW});
   assert.deepEqual(d.critical.map(c => [c.key, c.group.latest.event_id]), [['pos:25150', 'stop-personal']]);
@@ -75,9 +95,9 @@ test('Ended today: one row per idea, in the time order it FIRST fired (stable ac
   const d = M.buildDesk(src(), {now: NOW});
   const ended = lane(d, 'ended').rows;
   assert.deepEqual(ended.map(r => r.key), ['end:i-H1', 'end:i-H2', 'end:i-paper'], 'oldest fired first (12:00, 12:30, 13:15)');
-  assert.equal(ended[0].sub, 'LAPSED 12:30 · approval window passed', 'no "lapsed: lapsed:"');
-  assert.equal(ended[1].sub, 'REJECTED 12:35 · too far from the level');
-  assert.match(ended[2].sub, /^LAPSED 13:45 · end of window · paper: T1 ✓ 13:55$/);
+  assert.equal(ended[0].sub, 'LAPSED 12:30 · triggered 12:00 IST · approval window passed', 'trigger time is distinct from the decision time');
+  assert.equal(ended[1].sub, 'REJECTED 12:35 · triggered 12:30 IST · too far from the level');
+  assert.match(ended[2].sub, /^LAPSED 13:45 · triggered 13:15 IST · end of window · paper: T1 ✓ 13:55$/);
   assert.deepEqual(ended[2].flags, ['PAPER']);
   assert.ok(ended.every(r => r.tier === 'info' && !r.alerts.length && !/₹/.test(r.metric)), 'silent, no P&L');
   assert.equal(lane(d, 'active').rows.some(r => r.ideaId === 'i-paper'), false, 'Q8: never Active');

@@ -159,3 +159,8 @@ The Live Chart now shows Kite WebSocket connection state in its status row. The 
 - `t610-live-chart-layout.spec.ts/live-chart-1673x908-linux.png` — wide single-chart view includes the same status.
 - `t610-live-chart-layout.spec.ts/live-chart-option-pair-1366x768-linux.png` — laptop paired charts retain their vertical layout and include the status.
 - `t610-live-chart-layout.spec.ts/live-chart-option-pair-1673x908-linux.png` — wide paired charts retain their vertical layout and include the status.
+
+T-737 makes the chart's idea rail show the original firing time on the idea card. The two paired-chart baselines now include the fixture's “Triggered 08 Oct, 11:35 IST” label; only that idea-card text changed, while the paired charts, status row, and layout remain the same.
+
+- `t610-live-chart-layout.spec.ts/live-chart-option-pair-1366x768-linux.png` — laptop pair captures the selected idea's trigger timestamp beside its status.
+- `t610-live-chart-layout.spec.ts/live-chart-option-pair-1673x908-linux.png` — wide pair captures the same trigger timestamp beside its status.

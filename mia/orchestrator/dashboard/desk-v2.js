@@ -236,7 +236,7 @@
   const listCol = el('section', 'dv-listcol'); listCol.setAttribute('aria-label', 'Desk list');
   const listHead = el('div', 'dv-listhead');
   const filterChips = {};
-  for (const [id, label] of [['all', 'All'], ['critical', 'Critical'], ['action', 'Action'], ['decide', 'Decide'], ['info', 'Info']]) {
+  for (const [id, label] of [['all', 'All rows'], ['critical', 'Critical'], ['action', 'Action'], ['decide', 'Decide'], ['info', 'Info']]) {
     const c = el('button', 'dv-chip'); c.type = 'button'; c.dataset.filter = id;
     c.append(id === 'all' ? el('span', null, '') : el('span', `dv-g g-${id}`), el('span', null, label), el('span', 'num', '0'));
     c.addEventListener('click', () => { ui.filter = id; render(true); });
@@ -259,9 +259,8 @@
     tabBtns[id] = {b, badge}; (id === 'all' || id === 'other' ? smallTabs : deskTabs).appendChild(b);
   }
   deskTabs.appendChild(smallTabs);
-  // T-612.2 (user Q7, 9 Oct ~20:05): the stage strip, one line at the top of the list column, under the tabs (its counts
-  // are the shown tab's, so it reads as that tab's pipeline): Watch › Trigger › Decide › Waiting › Active › Ended. A count
-  // is a button: it scrolls to its lane and highlights it (Watch / Trigger: the right column). A stage that grows pulses
+  // T-736: the stage strip sits under the tabs and counts belong to the selected tab. Buttons scroll to their lane and
+  // highlight it (Watch / Trigger: the right column); the accessible name states the destination. A stage that grows pulses
   // once (none under prefers-reduced-motion).
   const stageStrip = el('nav', 'dv-stagestrip'); stageStrip.setAttribute('aria-label', 'Idea stages on this tab');
   const stageBtns = {};
@@ -783,16 +782,16 @@
     renderAlertLine();
     renderNoticeLine();
   }
-  const STAGE_WHY = {watch: 'Watch: the Watching lane (plan, picks, observed) and the watchlist cards in a watch stage', trigger: 'Trigger set: watchlist cards whose entry level is set and not yet triggered',
-    approve: 'Decide: ideas to approve or reject (To approve)', waiting: 'Approved · waiting for your entry', active: 'Active: your open positions (MIA ideas and personal)', ended: 'Ended today: lapsed, rejected, skipped, expired, stopped, target, paper results'};
+  const STAGE_WHY = {watch: 'Watching: watch-only ideas and the Watching lane (plan, picks, observed)', trigger: 'Entry set: watchlist cards whose entry level is set and not yet triggered',
+    approve: 'To approve: ideas awaiting your decision', waiting: 'Waiting entry: approved ideas that are not yet open positions', active: 'Open trades: your open MIA-linked and personal positions', ended: 'Ended today: lapsed, rejected, skipped, expired, stopped, target, and paper results'};
   function renderStages() {
     const cards = window.MIA_DESK_WATCH?.payload?.()?.watchlist?.rows || [];
     for (const st of M.stageCounts(deskModel, cards, ui.tab)) {
       const e = stageBtns[st.id];
       setText(e.n, String(st.count));
       setAttr(e.b, 'data-zero', st.count ? '0' : '1');
-      setAttr(e.b, 'title', `${STAGE_WHY[st.id]} · ${st.count} on this tab · click to go there`);
-      setAttr(e.b, 'aria-label', `${st.label}: ${st.count}`);
+      setAttr(e.b, 'title', `${STAGE_WHY[st.id]} · ${st.count} on this tab · jump to the ${st.destination}`);
+      setAttr(e.b, 'aria-label', `${st.label}: ${st.count}. Jump to the ${st.destination}`);
       if (e.last !== null && st.count > e.last && !ui.firstRender) { e.b.classList.remove('is-pulse'); void e.b.offsetWidth; e.b.classList.add('is-pulse'); }
       e.last = st.count;
     }

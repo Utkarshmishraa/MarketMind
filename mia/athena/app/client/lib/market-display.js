@@ -5,18 +5,22 @@ import {istClock, istDate} from './ist-format';
 // timestamp. Root cause: one label for two different facts. Now a missing time says UNTIMED, an old time shows its own
 // date/clock, and a fresh trigger carries no caveat at all.
 export function researchTiming(item, fallbackDate, now = new Date()) {
-  const at = item.entry_at || item.timestamp || item.as_of || fallbackDate;
+  const status = String(item.status || 'UNKNOWN').toUpperCase();
+  const watching = ['APPROACHING','WATCH_ONLY','WATCHLIST','WATCH_CE','WATCH_PE','WATCHING','ARMED','SETUP_FORMING','WAIT'].includes(status);
+  const exits = /STOP|CLOSED|EXIT|EXPIRED|INVALID|TARGET|CONVERTED|PARTIAL|PROFIT|TRAIL/.test(status);
+  const at = watching ? item.approaching_at || item.watch_since || item.as_of || fallbackDate
+    : exits ? item.closed_at || item.exited_at || item.as_of
+      : item.triggered_at || item.entry_at || item.timestamp;
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(at || '');
-  const parsed = dateOnly ? new Date(`${at}T15:30:00+05:30`) : new Date(at);
-  const unknown = !at || !Number.isFinite(parsed.getTime());
+  const parsed = at && !dateOnly ? new Date(at) : null;
+  const unknown = !at || (parsed && !Number.isFinite(parsed.getTime()));
   const today = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
   const stale = unknown || (dateOnly ? at !== today : now - parsed > 15 * 60 * 1000 || parsed > now);
-  const status = String(item.status || 'UNKNOWN').toUpperCase();
-  const exits = /STOP|CLOSED|EXIT|EXPIRED|INVALID|TARGET|CONVERTED|PARTIAL|PROFIT|TRAIL/.test(status);
-  const watching = ['APPROACHING','WATCH_ONLY','WATCHLIST','WATCH_CE','WATCH_PE','WATCHING','ARMED','SETUP_FORMING','WAIT'].includes(status);
-  const when = unknown ? '' : dateOnly || istDate(parsed) !== istDate(now) ? `${istDate(parsed)}${dateOnly ? '' : ` ${istClock(parsed)}`}` : istClock(parsed);
-  const label = exits ? 'EXIT / REVIEW' : watching ? 'WATCH · NOT ENTERED'
-    : unknown ? 'UNTIMED · DO NOT CHASE' : stale ? `TRIGGERED ${when} · DO NOT CHASE` : `TRIGGERED ${when}`;
+  const when = unknown ? '' : dateOnly ? `${istDate(new Date(`${at}T00:00:00+05:30`))} · time unavailable`
+    : `${istDate(parsed)} ${istClock(parsed)} IST`;
+  const label = exits ? `EXIT / REVIEW${when ? ` · ${when}` : ''}`
+    : watching ? `${status === 'APPROACHING' ? 'APPROACHING' : 'WATCH'}${when ? ` · scan ${when}` : ' · time unavailable'} · NOT ENTERED`
+      : unknown ? 'UNTIMED · DO NOT CHASE' : stale ? `TRIGGERED ${when} · DO NOT CHASE` : `TRIGGERED ${when}`;
   return {at, stale, unknown, when, label,
     note: exits ? 'Review the recorded lifecycle event; this is not a new entry.' : watching ? 'Wait for a new confirmed trigger and risk approval.' : 'A historical trigger is not approval to enter at the current price.'};
 }

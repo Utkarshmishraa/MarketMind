@@ -52,12 +52,12 @@
   const laneOrder = threeCol => (threeCol ? [...COLUMNS.left, ...COLUMNS.right, ...COLUMNS.rightEnd] : LANES.map(l => l.id));
   // T-612.1 / T-612.2: the eight desk stages (expert table 2.1) folded into the six the desk shows; column = where it lives
   const STAGES = Object.freeze([
-    Object.freeze({id: 'watch', label: 'Watch', order: 1, column: 'right'}),
-    Object.freeze({id: 'trigger', label: 'Trigger', order: 2, column: 'right'}),
-    Object.freeze({id: 'approve', label: 'Decide', order: 3, column: 'left', lane: 'approve'}),   // never 'Approve': a count button must not read as an action
-    Object.freeze({id: 'waiting', label: 'Waiting', order: 4, column: 'left', lane: 'waiting'}),
-    Object.freeze({id: 'active', label: 'Active', order: 5, column: 'left', lane: 'active'}),
-    Object.freeze({id: 'ended', label: 'Ended', order: 6, column: 'left', lane: 'ended'}),
+    Object.freeze({id: 'watch', label: 'Watch', destination: 'right-hand Watching list', order: 1, column: 'right'}),
+    Object.freeze({id: 'trigger', label: 'Trigger', destination: 'right-hand watchlist cards', order: 2, column: 'right'}),
+    Object.freeze({id: 'approve', label: 'To approve', destination: 'left-hand To approve lane', order: 3, column: 'left', lane: 'approve'}),
+    Object.freeze({id: 'waiting', label: 'Waiting', destination: 'left-hand Approved · waiting lane', order: 4, column: 'left', lane: 'waiting'}),
+    Object.freeze({id: 'active', label: 'Open', destination: 'left-hand Active lane', order: 5, column: 'left', lane: 'active'}),
+    Object.freeze({id: 'ended', label: 'Ended', destination: 'left-hand Ended today lane', order: 6, column: 'left', lane: 'ended'}),
   ]);
   const TIER_RANK = {critical: 4, action: 3, decide: 2, info: 1};
   const FILTERS = Object.freeze(['all', 'critical', 'action', 'decide', 'info']);
@@ -314,7 +314,8 @@
   const baseRow = (o) => ({lvl: '', alerts: [], tier: null, chip: null, metric: '', metricTone: '', test: false, approvable: false, approval: {mode: 'none', reason: ''},
     dim: false, positionId: null, symbol: null, exchange: null, ideaId: null, token: null, segment: 'FNO', group: null, flags: [], ...o});
 
-  function positionRow(r, cfg, now, phase) {
+  function positionRow(r, cfg, now, phase, linkedIdea) {
+    linkedIdea = linkedIdea || r.idea || null;
     if (root && root.MIA_LIVE_PRICES) r = root.MIA_LIVE_PRICES.overlay(r, now);   // 8 Oct: live LTP from the Kite stream (desk-live-prices.js)
     const closed = Boolean((phase && phase.id === 'closed') || r.quote_state === 'MARKET_CLOSED');   // 8 Oct: after the close an old quote is the closing price, not STALE
     const stale = Boolean(r.quote_stale) && !closed;
@@ -325,18 +326,18 @@
     return baseRow({key: `pos:${r.key}`, lane: 'active', kind: 'position', src: r, positionId: String(r.position_id || r.key), symbol: r.tradingsymbol,
       exchange: r.exchange || 'NFO', token: r.instrument_token, ideaId: r.link?.idea_id || null, segment: r.exchange === 'NSE' ? 'STOCK' : 'FNO',
       sortAt: tsOf(r.opened_at || r.first_seen), carried, group: carried ? 'carried' : null, name: r.name || r.tradingsymbol || '—',
-      sub: `${r.link ? 'MIA idea' : 'personal'} · ${num(r.lots) ? `${r.lots} lot` : num(r.quantity) ? `${r.quantity} qty` : ''}${r.opened_at ? ` · opened ${hhmm(r.opened_at)}` : ' · carried'} · LTP ${price(r.ltp)}${closed ? ' · market closed' : stale ? ` · STALE as of ${asOf ? new Date(asOf).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false}) : '?'}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)}` : ''}${r.price_delayed ? ' · delayed (Kite snapshot)' : r.price_live ? ' · live' : ''}`,
+      sub: `${r.link ? `MIA idea · ${ideaTimeLabel(linkedIdea, 'ACTIVE')}` : 'personal'} · ${num(r.lots) ? `${r.lots} lot` : num(r.quantity) ? `${r.quantity} qty` : ''}${r.opened_at ? ` · opened ${hhmm(r.opened_at)}` : ' · carried'} · LTP ${price(r.ltp)}${closed ? ' · market closed' : stale ? ` · STALE as of ${asOf ? new Date(asOf).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false}) : '?'}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)}` : ''}${r.price_delayed ? ' · delayed (Kite snapshot)' : r.price_live ? ' · live' : ''}`,
       lvl: levelsLine([`avg ${price(r.avg_price)}`, num(stopNow) ? `SL ${price(stopNow)}` : 'NO STOP', `T1 ${num((r.targets || [])[0]) ? price(r.targets[0]) : '—'}`]),
       // T-612 (Q3): no P&L figure on the desk; the row shows the Tracker's trade R now (how far towards target or stop)
       metric: num(rNow) ? rText(rNow) : 'R —', metricTone: stale ? 'stale' : num(rNow) ? (rNow > 0 ? 'up' : rNow < 0 ? 'down' : '') : '',
       stale, marketClosed: closed, asOf, dim: Boolean(r.closing), closing: Boolean(r.closing), stopNow, product: productTag(r, now),
       noStop: !num(stopNow)});
   }
-  function waitingRow(w) {
-    const idea = w.idea || {};
+  function waitingRow(w, ideasById) {
+    const idea = (ideasById && ideasById.get(w.idea_id)) || w.idea || {};
     return baseRow({key: `wait:${w.key}`, lane: 'waiting', kind: 'waiting', src: w, symbol: w.tradingsymbol, exchange: 'NFO', ideaId: w.idea_id,
       token: idea.instrument_token, sortAt: tsOf(w.approved_at), name: idea.name || w.tradingsymbol || w.idea_id,
-      sub: `${ideaSideOf(w, idea).label} · approved ${hhmm(w.approved_at)} · ${F.leftText(w.lapse_at)}`, metric: price(idea.entry), chip: {text: 'WAITING', tone: 'info'}, tier: 'info',
+      sub: `${ideaSideOf(w, idea).label} · ${ideaTimeLabel(idea, 'ACTIVE')} · approved ${hhmm(w.approved_at)} · ${F.leftText(w.lapse_at)}`, metric: price(idea.entry), chip: {text: 'WAITING', tone: 'info'}, tier: 'info',
       lvl: levelsLine([num(idea.entry) && `E ${price(idea.entry)}`, num(idea.stop) && `SL ${price(idea.stop)}`, num((idea.targets || [])[0]) && `T1 ${price(idea.targets[0])}`]) || 'levels —'});
   }
   // audit 9 Oct: a notice event (risk.yaml idea_gate.not_approvable_events, APPROACHING) or a card the server says is a
@@ -395,7 +396,7 @@
     return baseRow({soundNote, key: `q:${item.event_id}`, lane: notice ? 'watching' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null,
       exchange: lv.c?.exchange || (lv.c ? 'NFO' : 'NSE'), ideaId: item.payload?.idea_id || null, token: lv.c?.instrument_token, segment: item.segment || (item.category === 'STOCK_IDEA' ? 'STOCK' : 'FNO'),
       sortAt: tsOf(itemTimeIso(item)), name: displayName(lv.c, item.payload?.symbol || item.symbol || item.title),
-      sub: `${ideaSideOf(item, idea).label} · ${stamp(itemTimeIso(item))}${lv.c ? ` · ${prem.text}` : ''}${soundNote ? ` · ${soundNote}` : ''}`, lvl: lvl || 'levels —', metric: num(lv.rr) ? `R:R ${lv.rr.toFixed(2)}` : '—',
+      sub: `${ideaSideOf(item, idea).label} · ${idea ? ideaTimeLabel(idea, String(item.payload?.event_type || idea.status).toUpperCase()) : ideaTimeText(/^APPROACHING$/i.test(String(item.payload?.event_type || '')) ? 'approaching at' : ENTRY_EVENT.test(String(item.payload?.event_type || '')) ? 'triggered' : 'updated', itemTimeIso(item))}${lv.c ? ` · ${prem.text}` : ''}${soundNote ? ` · ${soundNote}` : ''}`, lvl: lvl || 'levels —', metric: num(lv.rr) ? `R:R ${lv.rr.toFixed(2)}` : '—',
       chip, approval, approvable: approval.mode !== 'none', test, tier: approval.mode !== 'none' ? 'decide' : 'info', flags, premium: prem, expiry: exp});
   }
   function watchRows(src, ctx) {
@@ -410,27 +411,27 @@
     for (const item of (src.queueWatch || []).filter(i => queueKind(i) === 'watch').sort((a, b) => tsOf(itemTimeIso(b)) - tsOf(itemTimeIso(a)))) {
       const pay = item.payload || {};
       out.push(baseRow({key: `watch:${item.event_id}`, lane: 'watching', kind: 'watch', group: 'index', src: item, sortAt: tsOf(itemTimeIso(item)),
-        name: `${pay.symbol || item.symbol || 'NIFTY'} levels`, sub: `${num(pay.bullish_above) ? `above ${price(pay.bullish_above)}` : ''}${num(pay.bearish_below) ? ` · below ${price(pay.bearish_below)}` : ''} · ${stamp(itemTimeIso(item))}`,
+        name: `${pay.symbol || item.symbol || 'NIFTY'} levels`, sub: `${num(pay.bullish_above) ? `above ${price(pay.bullish_above)}` : ''}${num(pay.bearish_below) ? ` · below ${price(pay.bearish_below)}` : ''} · watching since ${stamp(itemTimeIso(item))} IST`,
         metric: '', chip: {text: 'WATCH', tone: 'info'}, tier: 'info', test: Boolean(ctx.test)}));
     }
     const picks = (src.picks?.picks || []).slice().sort((a, b) => (a.slot ?? 99) - (b.slot ?? 99));
     for (const p of picks) {
       out.push(baseRow({key: `pick:${p.slot ?? p.symbol}`, lane: 'watching', kind: 'pick', group: 'picks', src: p, symbol: p.symbol, exchange: 'NSE', segment: 'STOCK',
         token: p.instrument_token, sortAt: -(p.slot ?? 99), name: `${p.symbol} · pick ${p.slot ?? ''}`.trim(),
-        sub: `${p.side || ''} ${p.trigger?.kind ? words(p.trigger.kind) : ''} ${num(p.trigger?.level) ? price(p.trigger.level) : ''}${num(p.distance_pct) ? ` · ${p.distance_pct.toFixed(2)}% away` : ''}`.trim(),
+        sub: `${p.side || ''} ${p.trigger?.kind ? words(p.trigger.kind) : ''} ${num(p.trigger?.level) ? price(p.trigger.level) : ''}${p.triggered_at ? ` · triggered ${stamp(p.triggered_at)} IST` : p.status === 'TRIGGERED' ? ' · trigger time unavailable' : p.as_of ? ` · scanned ${stamp(p.as_of)} IST` : ''}${num(p.distance_pct) ? ` · ${p.distance_pct.toFixed(2)}% away` : ''}`.trim(),
         metric: num(p.ltp) ? price(p.ltp) : '—', chip: {text: p.status === 'TRIGGERED' ? 'TRIGGERED' : 'PICK', tone: 'info'}, tier: 'info'}));
     }
     for (const s of (src.observed?.signals || [])) {
       const id = s.signal_id || s.id || `${s.symbol}|${s.triggered_at || s.at}`;
       out.push(baseRow({key: `obs:${id}`, lane: 'watching', kind: 'observed', group: 'observed', src: s, symbol: s.tradingsymbol || s.symbol, exchange: 'NSE',
         sortAt: tsOf(s.triggered_at || s.at || s.as_of), name: `${s.symbol || '—'} · observed ${s.side || s.option_type || ''}`.trim(),
-        sub: `${words(s.state || s.status || '')} · ${src.observed?.family_status || 'UNPROVEN'} · observe-only`, metric: num(s.entry) ? price(s.entry) : '—',
+        sub: `${words(s.state || s.status || '')} · ${s.triggered_at ? `triggered ${stamp(s.triggered_at)} IST · ` : /TRIGGER/.test(String(s.state || s.status || '').toUpperCase()) ? `trigger time unavailable${s.as_of ? ` · as of ${stamp(s.as_of)} IST` : ''} · ` : s.as_of ? `as of ${stamp(s.as_of)} IST · ` : ''}${src.observed?.family_status || 'UNPROVEN'} · observe-only`, metric: num(s.entry) ? price(s.entry) : '—',
         chip: {text: 'OBSERVED', tone: 'info'}, tier: 'info'}));
     }
     for (const i of (src.ideas || []).filter(x => ['WATCHLIST', 'APPROACHING'].includes(String(x.status).toUpperCase()))) {
       out.push(baseRow({key: `appr:${i.idea_id}`, lane: 'watching', kind: 'approaching', group: 'approaching', src: i, symbol: i.contract?.tradingsymbol || i.symbol,
         exchange: i.contract ? 'NFO' : 'NSE', ideaId: i.idea_id, segment: i.kind === 'OPTION' ? 'FNO' : 'STOCK', sortAt: tsOf(i.events?.[0]?.at || i.entry_at),
-        name: displayName(i.contract, i.symbol), sub: `${words(i.status)} · paper idea · not your trade`, metric: price(i.entry), chip: {text: 'WATCH', tone: 'info'}, tier: 'info'}));
+        name: displayName(i.contract, i.symbol), sub: `${words(i.status)} · ${ideaTimeLabel(i)} · paper idea · not your trade`, metric: price(i.entry), chip: {text: 'WATCH', tone: 'info'}, tier: 'info'}));
     }
     return out;
   }
@@ -489,10 +490,26 @@
     return out('watch', st || 'UNKNOWN', {sub: 'UNKNOWN STATE'});
   }
   const firstFiredAt = idea => {
-    const ev = (Array.isArray(idea?.events) ? idea.events : []).filter(e => ENTRY_EVENT.test(String(e && e.type || '').toUpperCase()));
-    const act = ev.find(e => String(e.type).toUpperCase() !== 'IDEA') || ev[0];
-    return act ? tsOf(act.at) : 0;
+    const ev = (Array.isArray(idea?.events) ? idea.events : []).find(e => /^(ACTIVATED|NEW_IDEA)$/.test(String(e && e.type || '').toUpperCase()));
+    return tsOf(ev?.at || idea?.entry_at) || 0;
   };
+  const eventAt = (idea, re, last = false) => {
+    const events = (Array.isArray(idea?.events) ? idea.events : []).filter(e => re.test(String(e?.type || '').toUpperCase()) && e.at);
+    return (last ? events.at(-1) : events[0])?.at || null;
+  };
+  const ideaTimeText = (label, at) => `${label} ${at ? `${stamp(at)} IST` : 'time unavailable'}`;
+  function ideaTimeLabel(idea, status = '') {
+    const st = String(status || idea?.status || '').toUpperCase();
+    const firedAt = eventAt(idea, /^(ACTIVATED|NEW_IDEA)$/) || (st === 'ACTIVE' || st === 'ENDED' || /^(T1|T2|T3|STOP|EXPIRED|INVALID)/.test(st) ? idea?.entry_at : null);
+    if (firedAt) return ideaTimeText('triggered', firedAt);
+    if (st === 'ACTIVE' || st === 'WAITING_ENTRY' || st === 'ENDED' || /^(T1|T2|T3|STOP|TIME_EXIT|EXPIRY_EXIT|TRAILING_STOP|INVALIDATED)$/.test(st)) return ideaTimeText('triggered', null);
+    if (st === 'APPROACHING') return ideaTimeText('approaching since', eventAt(idea, /^APPROACHING$/, true) || idea?.approaching_at || null);
+    if (['WATCHLIST', 'WATCH', 'WATCH_ONLY', 'PLAN'].includes(st)) {
+      return ideaTimeText('watching since', eventAt(idea, /^(WATCHLIST|WATCH|WATCH_ONLY|PLAN)$/) || idea?.first_seen || idea?.created_at || null);
+    }
+    if (st === 'PENDING' || eventAt(idea, /^IDEA$/)) return ideaTimeText('trigger set', eventAt(idea, /^IDEA$/));
+    return ideaTimeText('trigger time', null);
+  }
   const ENDED_TONE = l => (STOPPED_LABELS.has(l) ? 'act' : /✓/.test(l) ? 'info' : 'mute');
   // T-612.4 (= T-592, user D-05): the ideas that fired today and ended, one row per idea (keyed by idea_id), in the time
   // order they FIRST fired; label + time + reason ("LAPSED 11:55 · approval window passed"); a paper result rides along
@@ -537,9 +554,11 @@
     }
     return [...out.entries()].map(([key, r]) => {
       const s = r.stage, lv = levelsOfItem(r.item, r.idea);
+      const triggerTime = r.idea ? ideaTimeLabel(r.idea) : ENTRY_EVENT.test(String(r.item?.payload?.event_type || ''))
+        ? ideaTimeText('triggered', r.item.event_at || itemTimeIso(r.item)) : ideaTimeText('trigger time', null);
       return baseRow({key, lane: 'ended', kind: 'ended', src: r.item, idea: r.idea, ideaId: r.ideaId, symbol: lv.c?.tradingsymbol || null, segment: r.item.segment || 'FNO',
         sortAt: Number.isFinite(r.sortAt) ? r.sortAt : 0, name: displayName(lv.c, r.item.title || r.item.symbol || r.ideaId),
-        sub: `${s.label}${s.at ? ` ${hhmm(s.at)}` : ''}${s.reason ? ` · ${s.reason}` : ''}${s.paperText ? ` · ${s.paperText}` : ''}`,
+        sub: `${s.label}${s.at ? ` ${hhmm(s.at)}` : ''} · ${triggerTime}${s.reason ? ` · ${s.reason}` : ''}${s.paperText ? ` · ${s.paperText}` : ''}`,
         lvl: [num(lv.entry) && `E ${price(lv.entry)}`, num(lv.stop) && `SL ${price(lv.stop)}`, num(lv.targets[0]) && `T1 ${price(lv.targets[0])}`].filter(Boolean).join(' · ') || 'levels —',
         metric: '', chip: {text: s.label, tone: ENDED_TONE(s.label)}, tier: 'info', dim: true, stage: s, flags: s.paper ? ['PAPER'] : []});
     });
@@ -559,8 +578,8 @@
       sortAt: tsOf(c.closed_at), name: c.name || c.tradingsymbol || '—', sub: `closed ${hhmm(c.closed_at)} · ${price(c.avg_price)} → ${price(c.exit_price)}`,
       metric: signedMoney(c.pnl), metricTone: num(c.pnl) ? (c.pnl > 0 ? 'up' : c.pnl < 0 ? 'down' : '') : '', chip: {text: 'CLOSED', tone: 'mute'}, tier: 'info', dim: true}));
   }
-  // T-612.2: the stage strip counts for the shown tab. Left stages = their lane totals; Watch = the Watching lane plus the
-  // watchlist cards of this tab in a watch stage (one count per idea); Trigger = the cards whose trigger is set (PENDING).
+  // T-736: stage counts keep their existing lane meanings; destination text makes the count button's jump target explicit.
+  // Watching = the Watching lane plus watch-stage cards; Entry set = cards whose trigger is set (PENDING).
   function stageCounts(desk, cards, tab) {
     const lane = id => (desk && desk.lanes ? desk.lanes.find(l => l.id === id) : null);
     const t = tab && tab !== 'all' ? tab : null;
@@ -691,7 +710,7 @@
       claims: i => i.kind === 'EQUITY'}),
   ]);
   const OTHER_TAB = Object.freeze({id: 'other', label: 'Other', order: 98, segment: 'ALL', title: 'Rows no tab claims (for example futures or an unknown instrument): never hidden'});
-  const ALL_TAB = Object.freeze({id: 'all', label: 'All', order: 99, segment: 'ALL', title: 'Every row of every tab'});
+  const ALL_TAB = Object.freeze({id: 'all', label: 'All types', order: 99, segment: 'ALL', title: 'Every instrument type and every row'});
   const TAB_IDS = Object.freeze([...DESK_TABS.slice().sort((a, b) => a.order - b.order).map(t => t.id), OTHER_TAB.id, ALL_TAB.id]);
   const DEFAULT_TAB = 'optbuy';
   const tabDef = id => DESK_TABS.find(t => t.id === id) || (id === OTHER_TAB.id ? OTHER_TAB : id === ALL_TAB.id ? ALL_TAB : null);
@@ -752,8 +771,8 @@
     const rows = [];
     const trackerDown = m.active == null && Boolean(src.monitor);
     // T-612 (Q2 / Q4): open positions only; a closed (or closing) leg leaves the desk for Personal trades
-    (m.active || []).filter(r => !r.closing).forEach(r => rows.push(positionRow(r, m.config || {}, now, phase)));
-    (m.waiting || []).forEach(w => rows.push(waitingRow(w)));
+    (m.active || []).filter(r => !r.closing).forEach(r => rows.push(positionRow(r, m.config || {}, now, phase, ideasById.get(r.link?.idea_id))));
+    (m.waiting || []).forEach(w => rows.push(waitingRow(w, ideasById)));
     const q = o.test ? src.testQueue : m.queue;
     const tctx = {...ctx, test: Boolean(o.test)};
     const seen = new Set();
