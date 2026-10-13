@@ -346,6 +346,17 @@ export function buildLanes({positions, trades, now = Date.now()} = {}) {
     earlier: closedRows.filter(r => istDay(r.p.exit_at) !== today).sort(sortExit),
   };
 }
+
+/** A failed Kite read must not look like a confirmed empty account. Keep cached rows visible and explain when the list
+ * cannot currently confirm the broker's open positions. Never surface the upstream exception text in the UI. */
+export function positionSyncNotice(sync) {
+  if (String(sync?.last_sync_status || '').toUpperCase() !== 'DEGRADED') return null;
+  if (sync?.last_ok_sync_at) {
+    return 'Kite positions sync is degraded. Showing the last successfully read rows; reconnect Kite in Settings if this continues.';
+  }
+  return 'Kite has not completed a successful positions read. An empty list does not confirm that no trades are open. Reconnect Kite in Settings, then use Sync now.';
+}
+
 export const allRows = lanes => [...lanes.carried, ...lanes.open, ...lanes.closedToday, ...lanes.earlier];
 /**
  * T-541: the folded "Closed (n) · net ₹x" header. Net is the sum of the trades' net after charges; trades without a net
