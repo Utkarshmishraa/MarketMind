@@ -5,7 +5,7 @@ import styles from './ChartV2.module.css';
 import { RANGES, LEVEL_GROUPS } from '@/lib/chart-history';
 import { V2_INDICATORS as INDICATORS } from './catalogue';
 import { phaseLabel, phaseTone, hmText } from '@/components/dashboard-v2/schedule';
-import IdeaCompareDialog from './IdeaCompareDialog';
+import IdeaComparisonPanel from './IdeaComparisonPanel';
 import {
   contractLabel, fmtPrice, fmtQty, istHM, istHMS, lastCandlesRows, readoutText, timeframeButtons, timeframeLabel, TIMEFRAME_FOOTNOTE, MINE_STYLES,
 } from './model';
@@ -61,7 +61,7 @@ function Seg({ label, children }) {
   return <div className={styles.segWrap}><span className={styles.segLabel}>{label}</span><div className={styles.seg} role="group" aria-label={label}>{children}</div></div>;
 }
 
-function Toolbar({ view, basis, onBasis, range, onRange, timeframe, onTimeframe, loading, onRefresh, show = SHOW_DEFAULT, onToggleShow, onCompare }) {
+function Toolbar({ view, basis, onBasis, range, onRange, timeframe, onTimeframe, loading, onRefresh, show = SHOW_DEFAULT, onToggleShow }) {
   const tfs = timeframeButtons(range);
   return (
     <div className={styles.toolbar} data-testid="chart-v2-toolbar">
@@ -72,7 +72,6 @@ function Toolbar({ view, basis, onBasis, range, onRange, timeframe, onTimeframe,
           <button type="button" aria-pressed={basis === 'underlying'} onClick={() => onBasis('underlying')}>Underlying</button>
         </Seg>
       )}
-      {onCompare && <button type="button" className={styles.btn} data-testid="chart-v2-compare-button" onClick={onCompare}>Compare option + underlying</button>}
       <Seg label="Range">
         {RANGES.map(r => <button key={r.id} type="button" aria-pressed={range === r.id} onClick={() => onRange(r.id)}>{r.label}</button>)}
       </Seg>
@@ -252,7 +251,7 @@ export function ChartV2View(p) {
         <span className={styles.grow} />
       </div>
       <Toolbar view={view} basis={p.basis} onBasis={p.onBasis} range={p.range} onRange={p.onRange} timeframe={p.timeframe}
-        onTimeframe={p.onTimeframe} loading={p.loading} onRefresh={p.onRefresh} show={show} onToggleShow={p.onToggleShow} onCompare={p.onCompare} />
+        onTimeframe={p.onTimeframe} loading={p.loading} onRefresh={p.onRefresh} show={show} onToggleShow={p.onToggleShow} />
       <div className={styles.grid}>
         <Rail sections={p.sections} selectedKey={p.selectedKey} onSelect={p.onSelect} stockValue={p.stockValue}
           onStockChange={p.onStockChange} onStockSubmit={p.onStockSubmit} stockRef={p.stockRef} />
@@ -263,7 +262,16 @@ export function ChartV2View(p) {
             {d.empty && <div className={`${styles.banner} ${styles.slim}`} data-kind={d.empty.kind} data-testid="chart-v2-empty" role={d.empty.kind === 'kite' || d.empty.kind === 'error' ? 'alert' : 'status'}>
               {d.empty.text}{d.empty.reconnect && <> <a href="/settings">Open Settings</a></>}
             </div>}
-            <div className={styles.frame} data-panes={panes} data-focused-level={p.focusedLevel || undefined} data-testid="chart-v2-frame">{p.chartSlot}</div>
+            <div className={`${styles.frame} ${p.comparisonPair ? styles.pairedFrame : ''}`} data-panes={panes} data-focused-level={p.focusedLevel || undefined} data-testid="chart-v2-frame">
+              <div className={styles.chartPair} data-testid={p.comparisonPair ? 'chart-v2-pair' : undefined} data-paired={p.comparisonPair ? 'true' : 'false'}>
+                <section className={styles.chartPane} aria-label={p.comparisonPair ? 'Underlying chart' : 'Price chart'} data-testid={p.comparisonPair ? 'chart-v2-underlying-pane' : undefined}>
+                  {p.comparisonPair && <h2>{p.comparisonPair.underlying.label} · underlying</h2>}
+                  {p.chartSlot}
+                </section>
+                {p.comparisonPair && <IdeaComparisonPanel idea={p.comparisonIdea} identity={p.comparisonPair.option} />}
+              </div>
+            </div>
+            {p.comparisonIdea && !p.comparisonPair && <div className={styles.banner} role="status">The option contract is missing from this idea, so its chart cannot be selected safely.</div>}
           </div>
           <div className={styles.below} data-testid="chart-v2-below">
             <p className={styles.readout} aria-live="polite" data-testid="chart-v2-readout">{p.readout || 'Focus the chart (click or Tab) and use ← → to step one candle, Home/End for the first/last.'}</p>
@@ -300,7 +308,6 @@ export function ChartV2View(p) {
             lastPrice={d.lastPrice} />
         </aside>
       </div>
-      <IdeaCompareDialog idea={p.comparisonIdea} onClose={p.onCloseComparison} />
     </div>
   );
 }

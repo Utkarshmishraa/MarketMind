@@ -91,7 +91,7 @@ test('retired chart=v1 URLs still open v2 and expose the index rail', async ({pa
   await expect(page.getByRole('link', {name: 'Back to the current chart'})).toHaveCount(0);
 });
 
-test('indices stay above collapsible ideas and trades; an option idea opens its paired charts', async ({page}) => {
+test('indices stay above collapsible ideas and trades; an option idea shows both charts inline', async ({page}) => {
   const requestedHistory: Array<{symbol: string | null; exchange: string | null}> = [];
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date(AT));
@@ -125,12 +125,25 @@ test('indices stay above collapsible ideas and trades; an option idea opens its 
   await expect(ideasToggle).toHaveAttribute('aria-pressed', 'false');
 
   await page.locator('[data-rail="ideas"] button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).click();
-  const dialog = page.getByRole('dialog', {name: /Idea chart comparison/});
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('heading', {name: 'NIFTY', exact: true})).toBeVisible();
-  await expect(dialog.getByRole('heading', {name: 'NIFTY 13th w OCT 25200 CE (fixture)', exact: true})).toBeVisible();
+  const frame = page.getByTestId('chart-v2-frame');
+  const pair = frame.getByTestId('chart-v2-pair');
+  const underlyingPane = pair.getByTestId('chart-v2-underlying-pane');
+  const optionPane = pair.getByTestId('chart-v2-option-pane');
+  await expect(pair).toBeVisible();
+  await expect(underlyingPane.getByRole('heading', {name: 'NIFTY · underlying'})).toBeVisible();
+  await expect(optionPane.getByRole('heading', {name: 'NIFTY 13th w OCT 25200 CE (fixture) · suggested option'})).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect.poll(() => requestedHistory.some(x => x.symbol === 'NIFTY')).toBe(true);
   await expect.poll(() => requestedHistory.some(x => x.symbol === 'NIFTY26O1325200CE' && x.exchange === 'NFO')).toBe(true);
+
+  await page.setViewportSize({width: 390, height: 844});
+  const underlyingBox = await underlyingPane.boundingBox();
+  const optionBox = await optionPane.boundingBox();
+  expect(underlyingBox).not.toBeNull();
+  expect(optionBox).not.toBeNull();
+  expect(optionBox!.y).toBeGreaterThanOrEqual(underlyingBox!.y + underlyingBox!.height - 1);
+  expect(optionBox!.x + optionBox!.width).toBeLessThanOrEqual(391);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
 test('clicking a level focuses the chart price scale on that level', async ({page}) => {
@@ -138,7 +151,10 @@ test('clicking a level focuses the chart price scale on that level', async ({pag
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
   await page.goto('/chart?chart=v2');
-  const level = page.getByTestId('chart-v2-level').first();
+  const indices = page.locator('[data-rail="indices"]');
+  await expect(indices).toBeVisible({timeout: 60_000});
+  await indices.getByRole('button', {name: 'NIFTY 50', exact: true}).click();
+  const level = page.getByRole('button', {name: /Focus chart on PDH/});
   await expect(level).toBeVisible({timeout: 60_000});
   const label = await level.getAttribute('aria-label');
   await level.click();
@@ -241,6 +257,27 @@ for (const [width, height] of [[1536, 730], [1673, 908], [1280, 720], [1920, 108
 
 // T-618 visual regression: Live chart (chart v2) on this fixture (fixed clock, every backend mocked).
 for (const [width, height] of VISUAL_SIZES) {
+  test(`visual: option idea paired chart panes at ${width}x${height}`, VISUAL, async ({page}) => {
+    linuxOnly();
+    await page.setViewportSize({width, height});
+    await page.clock.setFixedTime(new Date(AT));
+    await mockBackends(page);
+    await page.goto('/chart?chart=v2');
+    const ideas = page.locator('[data-rail="ideas"]');
+    await expect(page.getByTestId('chart-v2')).toBeVisible({timeout: 60_000});
+    await expect.poll(() => ideas.evaluate(el => (el as HTMLDetailsElement).open)).toBe(false);
+    await ideas.locator('summary').click();
+    await page.locator('[data-rail="ideas"] button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).click();
+    const pair = page.getByTestId('chart-v2-pair');
+    await expect(pair).toBeVisible();
+    const underlying = await pair.getByTestId('chart-v2-underlying-pane').boundingBox();
+    const option = await pair.getByTestId('chart-v2-option-pane').boundingBox();
+    expect(underlying).not.toBeNull();
+    expect(option).not.toBeNull();
+    expect(option!.x).toBeGreaterThanOrEqual(underlying!.x + underlying!.width - 1);
+    await expectScreen(page, `live-chart-option-pair-${width}x${height}`);
+  });
+
   test(`visual: live chart at ${width}x${height}`, VISUAL, async ({page}) => {
     linuxOnly();
     await page.setViewportSize({width, height});

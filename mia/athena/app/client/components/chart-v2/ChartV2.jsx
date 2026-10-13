@@ -312,19 +312,18 @@ export default function ChartV2({ config }) {
   }, []);
 
   const sections = useMemo(() => railModel({ positions, ideas }), [positions, ideas]);
-  const selectedIdea = selection?.kind === 'idea' ? ideas.find(i => String(i.id ?? i.idea_id) === String(selection.id)) || null : null;
   const comparisonIdea = compareIdeaId === null ? null : ideas.find(i => String(i.id ?? i.idea_id) === String(compareIdeaId)) || null;
-  const closeComparison = useCallback(() => setCompareIdeaId(null), []);
+  const comparisonPair = ideaComparisonFor(comparisonIdea);
   const selectedKey = selection ? (selection.kind === 'trade' ? `trade:${selection.id}` : selection.kind === 'idea' ? `idea:${selection.id}` : `index:${selection.symbol}`) : '';
   const symbolIdeas = useMemo(() => ideas.filter(i => String(i?.underlying || i?.symbol || '').toUpperCase() === String(view.ideasSymbol || view.underlying || '').toUpperCase()), [ideas, view]);
   const onSelect = it => {
-    if (it.kind === 'trade') setSelection({ kind: 'trade', id: it.id });
+    if (it.kind === 'trade') { setCompareIdeaId(null); setSelection({ kind: 'trade', id: it.id }); }
     else if (it.kind === 'idea') {
       setSelection({ kind: 'idea', id: it.id, symbol: it.symbol });
       const selected = ideas.find(idea => String(idea.id ?? idea.idea_id) === String(it.id));
-      if (String(selected?.kind || '').toUpperCase() === 'OPTION') setCompareIdeaId(it.id);
+      setCompareIdeaId(String(selected?.kind || '').toUpperCase() === 'OPTION' ? it.id : null);
     }
-    else setSelection({ kind: 'index', symbol: it.symbol });
+    else { setCompareIdeaId(null); setSelection({ kind: 'index', symbol: it.symbol }); }
   };
   const focusLevel = useCallback(level => {
     const price = Number(level?.price);
@@ -340,8 +339,7 @@ export default function ChartV2({ config }) {
     <ChartV2View
       d={d} view={view} sections={sections} selectedKey={selectedKey} range={range} timeframe={timeframe} basis={basis}
       indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggleShow={id => setShow(prev => ({ ...prev, [id]: !prev[id] }))} loading={loading} note={note} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
-      comparisonIdea={comparisonIdea} onCloseComparison={closeComparison}
-      onCompare={ideaComparisonFor(selectedIdea) ? () => setCompareIdeaId(selectedIdea.id ?? selectedIdea.idea_id) : undefined} onFocusLevel={focusLevel}
+      comparisonIdea={comparisonIdea} comparisonPair={comparisonPair} onFocusLevel={focusLevel}
       stockValue={stock} stockRef={stockRef} onStockChange={e => setStock(e.target.value)}
       onStockSubmit={e => { e.preventDefault(); const sym = stock.trim().toUpperCase(); if (sym) setSelection({ kind: 'stock', symbol: sym }); }}
       onSelect={onSelect} onBasis={setBasis} onRange={id => { setTimeframe(tf => timeframeForRange(id, tf)); setRange(id); }} onTimeframe={setTimeframe}

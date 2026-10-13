@@ -135,3 +135,10 @@ T-678's owner-requested labels were later shortened to Trades, O/I Data, Charts,
 - `t640-market-insight-drawers.spec.ts/chain-1673-linux.png` — T-678 canonical shell labels around the mocked option-chain drawer at 1673px.
 - `t640-market-insight-drawers.spec.ts/confluence-1280-linux.png` — T-678 canonical shell labels around the mocked confluence drawer at 1280px.
 - `t640-market-insight-drawers.spec.ts/confluence-1673-linux.png` — T-678 canonical shell labels around the mocked confluence drawer at 1673px.
+
+T-731 updates the Live Chart fixture to show the selected option idea's underlying and option candles side by side in the center chart area. The previous modal moved both charts away from the main chart workspace; the modal is removed. New paired-chart screenshots use only mocked candles and a fixed clock.
+
+The existing default Live Chart screenshots are also refreshed because T-731's four-index rail adds Midcap NIFTY; the prior images still showed only three indices. The default chart area and its data remain unchanged.
+
+- `t610-live-chart-layout.spec.ts/live-chart-option-pair-1366x768-linux.png` — the underlying chart and suggested option chart occupy equal panes in the central area at laptop width.
+- `t610-live-chart-layout.spec.ts/live-chart-option-pair-1673x908-linux.png` — the same inline pair remains readable at the wider laptop viewport.

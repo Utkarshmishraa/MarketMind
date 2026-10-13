@@ -375,13 +375,22 @@ describe('text alternative', () => {
     expect(off).toMatch(/data-panes="0"/);
     expect(text(off)).not.toMatch(/PDH 1,412\.5/);
   });
-  it('offers paired underlying and option charts for the selected option idea', () => {
-    const view = resolveView({ kind: 'idea', id: 'I-OPT', symbol: 'NIFTY26O1325200CE' }, [], 'premium');
-    const idea = { id: 'I-OPT', kind: 'OPTION', symbol: 'NIFTY26O1325200CE', underlying: 'NIFTY', option_type: 'CE' };
+  it('renders the option and underlying charts inside the center chart area without a modal', () => {
+    const view = resolveView({ kind: 'idea', id: 'I-OPT', symbol: 'NIFTY' }, [], 'premium');
+    const idea = { id: 'I-OPT', kind: 'OPTION', symbol: 'NIFTY', underlying: 'NIFTY', option_type: 'CE',
+      contract: {display_name: 'NIFTY 13th w OCT 25200 CE', tradingsymbol: 'NIFTY26O1325200CE', exchange: 'NFO'} };
+    const comparisonPair = ideaComparisonFor(idea);
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
-    const html = renderToStaticMarkup(<ChartV2View {...viewProps(d, view, { onCompare: () => {}, selectedIdea: idea })} />);
-    expect(html).toMatch(/data-testid="chart-v2-compare-button"/);
-    expect(text(html)).toMatch(/Compare option \+ underlying/);
+    const html = renderToStaticMarkup(<ChartV2View {...viewProps(d, view, {
+      chartSlot: <div data-testid="primary-candles" />, comparisonIdea: idea, comparisonPair,
+    })} />);
+    expect(html).toMatch(/data-testid="chart-v2-pair"/);
+    expect(html).toMatch(/data-testid="chart-v2-underlying-pane"/);
+    expect(html).toMatch(/data-testid="chart-v2-option-pane"/);
+    expect(text(html)).toMatch(/NIFTY · underlying/);
+    expect(text(html)).toMatch(/NIFTY 13th w OCT 25200 CE · suggested option/);
+    expect(html).toMatch(/data-testid="primary-candles"/);
+    expect(html).not.toMatch(/role="dialog"|chart-v2-compare-button|Idea chart comparison/);
   });
 });
 
