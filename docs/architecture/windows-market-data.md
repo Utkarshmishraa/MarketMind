@@ -65,6 +65,10 @@ Docker validation on 13 Oct: The Windows bind-mounted credentials initially appe
 
 Runtime validation after the fix: all six Compose services are healthy; `/`, `/settings`, and `/chart` return HTTP 200; Kite DNS resolves from Athena and Insight Data; and the mounted Athena database passes read-only SQLite integrity validation. Persistent Docker data is on Windows `local-data/docker/` bind mounts. Keep WSL originals and the C: recovery archive intact until the owner verifies Kite login and historical charts for a market day.
 
+The Windows Compose Signal Engine has its own image and installs the pinned, lock-constrained stack from `mia/requirements/signal-engine.optional.txt`; other Python services do not carry those extra packages. Its single `KiteTickerAdapter` streams live ticks into the bounded collector queue and local spool. REST remains in use for instruments, historical candles, and snapshot/chain queries that the Kite WebSocket does not provide.
+
+Runtime check after enabling the image: all four packages import and 215 symbols are subscribed, but Kite reports `KITE_SESSION_INVALID` (`ws.state=session_invalid`, zero connections/ticks). The collector rereads the session file on reconnect; complete Kite login in Settings to provide a valid session. A market-session health check must show `ws.state=connected` and incoming ticks before claiming the live stream is verified.
+
 ## Market data flow
 
 The code already contains a good ingestion foundation:
