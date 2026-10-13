@@ -473,13 +473,19 @@ describe('trade file reads in one look (plain sentence, key figures, Details clo
     expect(keyCards(bare, { open: false }).find((c) => c.key === 'stop')).toMatchObject({ value: 'UNKNOWN', unknown: true });
   });
   it('open trade: price now, open P&L before charges, and the loss at the stop in plain words', () => {
-    expect(openSentence(T2)).toBe('You bought 1 lot (65 qty) of NIFTY 13th w OCT 25200 CE at ₹118.20 (average). It is now ₹131.60 — open profit ₹871.00 before charges (+1.31 trade R).');
+    expect(openSentence(T2)).toBe('You currently hold 1 lot (65 qty) of NIFTY 13th w OCT 25200 CE at ₹118.20 (average). It is now ₹131.60 — open profit ₹871.00 before charges (+1.31 trade R).');
     expect(riskSentence(T2).text).toBe('If the price falls to your stop ₹104.00, you lose about ₹980.40 including charges = 0.16 R (acct).');
     expect(riskSentence(T3)).toMatchObject({ text: 'No stop is set, so the possible loss cannot be measured and no stop alert can fire.', unknown: true });
     expect(openSentence(T2, { stale: true, lastSync: at('11:30:00') })).toMatch(/It was ₹131\.60 at 11:30 \(STALE\)/);
     const html = renderToStaticMarkup(<TradeFile row={{ id: 'T2', kind: 'open', p: T2 }} ctx={ctxFor()} />);
     expect(html).toMatch(/data-testid="risk-sentence"/);
     expect(priceLadder(T2, { open: true }).map((r) => r.key)).toEqual(['t3', 't2', 't1', 'now', 'entry', 'stop0', 'stop', 'invalid']);
+  });
+  it('open partial-exit sentence describes the current holding and leaves original-size detail to the partial-exit line', () => {
+    const reduced = {...E1, quantity: 65, lots: 1, lot_size: 65, max_quantity: 780, realised: 1484.62};
+    expect(openSentence(reduced)).toMatch(/^You currently hold 1 lot \(65 qty\) of /);
+    expect(partialExit(reduced).text).toMatch(/^held 1 of 12 lots/);
+    expect(openSentence(reduced)).not.toContain('You bought');
   });
   it('every step leads with one sentence; the long material is inside a closed Details', () => {
     const html = renderToStaticMarkup(<TradeFile row={{ id: 'T2', kind: 'open', p: T2 }} ctx={ctxFor()} />);

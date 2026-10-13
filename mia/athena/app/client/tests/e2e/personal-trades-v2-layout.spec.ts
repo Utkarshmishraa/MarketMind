@@ -123,6 +123,23 @@ test('degraded Tracker sync cannot masquerade as an empty open-trades list', asy
   await expect(page.getByText('No open positions. Nothing open right now', {exact: false})).toHaveCount(0);
 });
 
+test('T-738 open partial-exit details distinguish the current holding from the original size', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  const partial = {...OPEN_LEVELS, quantity: 65, lots: 1, max_quantity: 780, realised: 1484.62,
+    risk_inputs: {...OPEN_LEVELS.risk_inputs, partial_exit_charges: 150.13}};
+  await mockBackends(page, {...POSITIONS, items: [partial]}, {items: [], totals: null});
+  await page.goto('/personal-trades?pt=v2');
+  const row = page.getByTestId('trade-row').filter({hasText: '22550 PE'});
+  await expect(row).toBeVisible({timeout: 30_000});
+  await row.click();
+  const file = page.getByTestId('trade-file').filter({hasText: '22550 PE'}).first();
+  await expect(file.getByTestId('trade-sentence').filter({hasText: 'NIFTY 13th w OCT 22550 PE'}).first())
+    .toContainText('You currently hold 1 lot (65 qty)');
+  await expect(file).toContainText('held 1 of 12 lots');
+  await expect(file.getByTestId('trade-sentence').filter({hasText: 'NIFTY 13th w OCT 22550 PE'}).first())
+    .not.toContainText('You bought');
+});
+
 test('T-584 Personal trades flashes the changed open value without changing its day-direction tone', async ({page}) => {
   const sessionNow = new Date(`${today}T10:05:00+05:30`);
   await page.setViewportSize({width: 1366, height: 768});
