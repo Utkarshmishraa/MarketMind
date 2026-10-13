@@ -5,9 +5,10 @@ const path = require('node:path');
 const {test} = require('node:test');
 const root = path.join(__dirname, '..', 'orchestrator');
 const ideasView = fs.readFileSync(path.join(root, 'dashboard', 'ideas-view.js'), 'utf8');
+const alertsPanel = fs.readFileSync(path.join(root, 'dashboard', 'alerts-panel.js'), 'utf8');
 
 test('item 1: the Alerts/day cap never hides alerts about the user\'s own open / taken trades', () => {
-  const src = /function capEligible\(g\) \{.*\}\n/.exec(ideasView);
+  const src = /function capEligible\(g\) \{.*\}\n/.exec(alertsPanel);
   assert.ok(src, 'capEligible helper present');
   const capEligible = new Function(`${src[0]}; return capEligible;`)();
   for (const ev of ['TARGET_1_HIT', 'STOP_TRAILED', 'EARLY_EXIT_WARNING', 'STOP_HIT']) {
@@ -17,8 +18,8 @@ test('item 1: the Alerts/day cap never hides alerts about the user\'s own open /
   }
   assert.equal(capEligible({latest: {event_type: 'ACTIVATED', category: 'IDEA'}}), true);
   // both the slot count and the collapse decision go through the helper
-  assert.match(ideasView, /g\.tier === 'action' && isToday\(g\) && capEligible\(g\)\)\.sort/);
-  assert.match(ideasView, /isToday\(g\) && capEligible\(g\) && !capSlots\.has\(g\.id\)\) capped\.push/);
+  assert.match(alertsPanel, /g\.tier === 'action' && isToday\(g\) && capEligible\(g\)\)\.sort/);
+  assert.match(alertsPanel, /isToday\(g\) && capEligible\(g\) && !capSlots\.has\(g\.id\)\) capped\.push/);
 });
 
 test('item 2: no "use LIMIT orders" or "(limit)" buy-above wording; buy-above says stop-limit', () => {

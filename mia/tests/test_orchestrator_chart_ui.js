@@ -67,17 +67,17 @@ test('replay defaults to the last completed session and explains an unavailable 
   assert.equal(f.document.getElementById('replay-chart').style.display,'none');
 });
 test('R-090 alert load control is config-driven and keeps CRITICAL always visible',()=>{
-  const view=source('ideas-view.js'),alarm=source('trade-alarm.js');
+  const view=source('ideas-view.js')+source('alerts-panel.js'),alarm=source('trade-alarm.js');
   for(const key of ['alerts_policy','alert_stats','sound_min_gap_seconds','queue_visible_max','quiet_until','group_window_seconds'])assert.match(view,new RegExp(key));
   assert.match(view,/tier === 'critical' \? null : open\.get\(key\)/);          // CRITICAL is never grouped
   assert.match(view,/document\.title = critical \?/);                              // tab title counts CRITICAL only
-  assert.match(view,/if \(newCritical && soundBox\.checked && soundAllowed\(\)\) beep\(\)/);   // sound: critical only, gated
+  assert.match(view,/if \(newCritical && ctx\.soundBox\.checked && soundAllowed\(\)\) beep\(\)/);   // sound: critical only, gated
   assert.doesNotMatch(view,/alert-row[^\n]*is-new|node\.classList\.add\('is-new'\)/);   // no flashing alert rows
   assert.match(alarm,/MIA_SOUND_GATE/);                                           // trade-alarm shares the one-sound-per-gap gate
   assert.doesNotMatch(view+alarm,/gap\s*[:=]\s*\d{2,}\b/);                         // the gap value comes from alerts.yaml only
 });
 test('ideas-view adopts the T-283 hooks and the T-335 / T-278 labels, text only (SIMULATED source checks)',()=>{
-  const view=source('ideas-view.js'), acks=source('alert-acks.js');
+  const view=source('ideas-view.js')+source('alerts-panel.js'), acks=source('alert-acks.js');
   for(const needle of ['isAckedGroup','MIA_ALERT_ACKS?.ack?.','isSnoozed','mia-alert-acks','dataset.groupId','Current stop','Initial stop','INVALID_LEVELS','LIQUIDITY_','approval-quote','mia-observed-counts','Early-exit warning'])
     assert.ok(view.includes(needle),`ideas-view.js lacks ${needle}`);
   for(const needle of ['isAckedGroup','isSnoozed','ack:','mia-alert-acks','row.dataset.groupId'])
