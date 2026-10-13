@@ -1,6 +1,6 @@
 # T-368 Day replay evidence gap
 
-Checked 10 Oct 2026 against the current `develop` tree (`ae66153`). This is a read-only code-path review; no live service or database was queried.
+Checked 13 Oct 2026 against the current `develop` tree. This is a code-path review; no live service or database was queried.
 
 ## What is already captured
 
@@ -10,7 +10,9 @@ So the old blanket description that live decisions have no recorded inputs is in
 
 ## Why Day replay still cannot reproduce decisions
 
-`orchestrator.replay.replay_day()` accepts caller-supplied candles and a list of already-recorded decisions. It recomputes only indicator/regime diagnostics and matches decisions by timestamp; it does not load immutable evidence, run the live direction/forecast/risk pipeline, or compare a replayed decision token with the recorded token. Its output correctly remains `trade_eligibility: UNVERIFIED`.
+`orchestrator.replay.replay_day()` accepts caller-supplied candles and a list of already-recorded decisions. It recomputes only indicator/regime diagnostics and matches decisions by timestamp; it does not run the live direction/forecast/risk pipeline or compare a replayed decision token with the recorded token. Its output correctly remains `trade_eligibility: UNVERIFIED`.
+
+The replay endpoint now loads each matched decision's immutable evidence bundle and shows a compact reference beside the recorded decision: bundle ID, schema/methodology versions, code commit, config ID, and whether the bundle captured analysis. Missing bundles are named. The status is deliberately `BUNDLE_LINKED_NOT_REPLAYED`; this establishes traceability without implying that the replay executed the frozen inputs or historical code. Two regression tests cover available and missing bundles; the focused Day replay suite passes 6 tests.
 
 The frozen analysis is not yet a complete deterministic input contract:
 
