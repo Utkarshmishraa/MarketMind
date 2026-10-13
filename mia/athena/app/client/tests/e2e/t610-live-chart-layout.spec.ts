@@ -51,7 +51,7 @@ const JOURNAL = {status: 'AVAILABLE', as_of: iso('11:41:00'), items: [
   {trade_id: 't1', order_id: 'o1', symbol: 'NIFTY26O1325200CE', exchange: 'NFO', product: 'MIS', side: 'BUY', quantity: 65, price: 118.2, at: iso('11:12:04')},
   {trade_id: 't2', order_id: 'o2', symbol: 'NIFTY26O1325200CE', exchange: 'NFO', product: 'MIS', side: 'BUY', quantity: 65, price: 119.0, at: iso('11:31:40')},
 ]};
-const IDEAS = [{id: 'I1', symbol: 'HDFCBANK', kind: 'EQUITY', status: 'PENDING'}, {id: 'I2', symbol: 'NIFTY', underlying: 'NIFTY', kind: 'OPTION', status: 'ACTIVE',
+const IDEAS = [{idea_id: 'I1', symbol: 'HDFCBANK', kind: 'EQUITY', status: 'PENDING'}, {idea_id: 'I2', symbol: 'NIFTY', underlying: 'NIFTY', kind: 'OPTION', status: 'ACTIVE',
   contract: {display_name: 'NIFTY 13th w OCT 25200 CE (fixture)', tradingsymbol: 'NIFTY26O1325200CE', exchange: 'NFO'}, underlying_invalidation: 25110}];
 
 async function mockBackends(page: Page, requestedHistory: Array<{symbol: string | null; exchange: string | null}> = []) {
@@ -87,6 +87,7 @@ test('retired chart=v1 URLs still open v2 and expose the index rail', async ({pa
   await expect(indices).toBeVisible();
   await expect.poll(() => indices.evaluate(el => (el as HTMLDetailsElement).open)).toBe(true);
   await expect(indices.getByRole('button', {name: 'Bank NIFTY'})).toBeVisible();
+  await expect(indices.getByRole('button', {name: 'Midcap NIFTY'})).toBeVisible();
   await expect(page.getByRole('link', {name: 'Back to the current chart'})).toHaveCount(0);
 });
 
@@ -104,6 +105,10 @@ test('indices stay above collapsible ideas and trades; an option idea opens its 
   await expect.poll(() => indices.evaluate(el => (el as HTMLDetailsElement).open)).toBe(true);
   await expect.poll(() => ideas.evaluate(el => (el as HTMLDetailsElement).open)).toBe(false);
   await expect.poll(() => trades.evaluate(el => (el as HTMLDetailsElement).open)).toBe(false);
+  for (const [label, heading] of [['NIFTY 50', 'NIFTY 50'], ['Bank NIFTY', 'Bank NIFTY'], ['Fin NIFTY', 'Fin NIFTY'], ['Midcap NIFTY', 'Midcap NIFTY']]) {
+    await indices.getByRole('button', {name: label, exact: true}).click();
+    await expect(page.getByRole('heading', {name: heading, exact: true})).toBeVisible();
+  }
   expect(await indices.evaluate(el => Boolean(el.compareDocumentPosition(document.querySelector('[data-rail="ideas"]')) & Node.DOCUMENT_POSITION_FOLLOWING))).toBeTruthy();
   expect(await ideas.evaluate(el => Boolean(el.compareDocumentPosition(document.querySelector('[data-rail="trades"]')) & Node.DOCUMENT_POSITION_FOLLOWING))).toBeTruthy();
   await ideas.locator('summary').click();

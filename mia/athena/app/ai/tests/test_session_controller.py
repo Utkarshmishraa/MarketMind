@@ -33,6 +33,26 @@ def test_today_reports_checks_without_changing_anything(monkeypatch, tmp_path):
     assert checks["Services"] == "PASS" and "never changes trading mode" in body["read_only"]
 
 
+def test_orchestrator_read_uses_shared_internal_service_url(monkeypatch):
+    from src.controllers import session_controller as sc
+
+    monkeypatch.delenv("ORCHESTRATOR_API_BASE_URL", raising=False)
+    monkeypatch.setenv("ORCHESTRATOR_URL", "http://orchestrator:8001/")
+    requested = []
+
+    class Response:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {"orchestrator": "healthy"}
+
+    monkeypatch.setattr(sc.httpx, "get", lambda url, timeout: (requested.append((url, timeout)) or Response()))
+
+    assert sc._orchestrator("/health") == {"orchestrator": "healthy"}
+    assert requested == [("http://orchestrator:8001/health", 4.0)]
+
+
 def test_notes_confirmations_and_screenshots_are_recorded(monkeypatch, tmp_path):
     client = _client(monkeypatch, tmp_path)
     assert client.post("/session/notes", json={"text": "SIMULATED: stale pill on BANKNIFTY", "category": "price"}).status_code == 200

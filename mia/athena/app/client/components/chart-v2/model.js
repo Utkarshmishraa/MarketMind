@@ -15,6 +15,7 @@ export const INDICES = [
   { symbol: 'NIFTY', label: 'NIFTY 50' },
   { symbol: 'BANKNIFTY', label: 'Bank NIFTY' },
   { symbol: 'FINNIFTY', label: 'Fin NIFTY' },
+  { symbol: 'MIDCPNIFTY', label: 'Midcap NIFTY' },
 ];
 export const INTERVAL_SECONDS = { minute: 60, '5minute': 300, '15minute': 900, '60minute': 3600 };
 export const isIntraday = tf => tf in INTERVAL_SECONDS;
@@ -87,11 +88,14 @@ export function railModel({ positions = [], ideas = [] } = {}) {
     if (TERMINAL_IDEA.has(String(idea?.status || '').toUpperCase())) continue;
     const symbol = String(idea?.underlying || idea?.symbol || '').toUpperCase().replace(/^NSE:/, '');
     if (!symbol) continue;
-    const key = `idea:${idea.id ?? symbol}`;
+    // The Orchestrator's live wire contract calls this idea_id. Accept `id` too
+    // for older fixtures, but never collapse separate contracts to the first row.
+    const id = idea.id ?? idea.idea_id;
+    const key = `idea:${id ?? symbol}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const contract = idea.kind === 'OPTION' ? ideaContractText(idea) : 'stock';
-    ideaRows.push({ key, kind: 'idea', id: idea.id, symbol, label: symbol, sub: `${contract} · ${String(idea.status || '').toLowerCase()}`.trim() });
+    ideaRows.push({ key, kind: 'idea', id, symbol, label: symbol, sub: `${contract} · ${String(idea.status || '').toLowerCase()}`.trim() });
   }
   return [
     { id: 'indices', title: 'Indices', items: INDICES.map(i => ({ key: `index:${i.symbol}`, kind: 'index', symbol: i.symbol, label: i.label })) },

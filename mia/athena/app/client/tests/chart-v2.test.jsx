@@ -83,7 +83,7 @@ describe('the rail: indices first, with ideas and trades collapsible below', () 
     expect(secs[2].items[0].pnl).toBe('+₹1,690 gross, before charges');
     expect(secs[2].items[1].pnl).toBe('−₹120 gross, before charges');
     expect(secs[1].items.map(i => i.symbol)).toEqual(['HDFCBANK']);   // a cancelled idea is not listed
-    expect(secs[0].items.map(i => i.symbol)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY']);
+    expect(secs[0].items.map(i => i.symbol)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY']);
   });
   it('renders an open Indices dropdown above collapsed Ideas and My trades', () => {
     const view = resolveView({ kind: 'trade', id: 'P1' }, [OPT], 'premium');
@@ -98,8 +98,18 @@ describe('the rail: indices first, with ideas and trades collapsible below', () 
     expect(markup).toMatch(/<details[^>]*data-rail="ideas"/);
     expect(markup).toMatch(/<details[^>]*data-rail="trades"/);
     expect(html).toMatch(/Fin NIFTY/);
+    expect(html).toMatch(/Midcap NIFTY/);
     expect(defaultSelection([CLOSED_EQ, OPT, { ...OPT, id: 'P2', opened_at: iso('10:00:00') }])).toEqual({ kind: 'trade', id: 'P1' });
     expect(defaultSelection([CLOSED_EQ])).toEqual({ kind: 'index', symbol: 'NIFTY' });
+  });
+  it('keeps Orchestrator idea_id as the selectable chart identity', () => {
+    const secs = railModel({ideas: [
+      {idea_id: 'idea-dabur', symbol: 'DABUR', kind: 'OPTION', status: 'ACTIVE', contract: {display_name: 'DABUR OCT 375 PE', underlying: 'DABUR'}},
+      {idea_id: 'idea-tiindia', symbol: 'TIINDIA', kind: 'OPTION', status: 'ACTIVE', contract: {display_name: 'TIINDIA OCT 2200 PE', underlying: 'TIINDIA'}},
+    ]});
+    expect(secs[1].items.map(item => [item.id, item.symbol])).toEqual([
+      ['idea-dabur', 'DABUR'], ['idea-tiindia', 'TIINDIA'],
+    ]);
   });
 });
 
