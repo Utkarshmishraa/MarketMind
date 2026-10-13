@@ -293,7 +293,7 @@ for (const [width, height] of VISUAL_SIZES) {
     const ideas = page.locator('[data-rail="ideas"]');
     await expect(page.getByTestId('chart-v2')).toBeVisible({timeout: 60_000});
     await expect.poll(() => ideas.evaluate(el => (el as HTMLDetailsElement).open)).toBe(false);
-    await ideas.locator('summary').click();
+    await ideas.locator(':scope > summary').click();
     await page.locator('[data-rail="ideas"] button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).click();
     const pair = page.getByTestId('chart-v2-pair');
     await expect(pair).toBeVisible();
