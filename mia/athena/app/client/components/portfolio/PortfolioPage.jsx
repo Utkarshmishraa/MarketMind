@@ -1048,6 +1048,16 @@ export default function PortfolioPage() {
       if (!currentRows?.length) return;
       const symbols = currentRows.map(r => String(r.instrument || '').toUpperCase()).filter(Boolean);
       sub = subscribeLivePricesStream((payload) => {
+        if (payload?.ws?.connected === false) {
+          setLiveSyncMsgType('warn');
+          setLiveSyncMsg('Kite WebSocket is disconnected — holding prices may be stale until it reconnects.');
+          return;
+        }
+        if (payload?.ws?.connected === true && !payload?.prices?.length) {
+          setLiveSyncMsgType('info');
+          setLiveSyncMsg('Kite WebSocket connected — waiting for fresh ticks.');
+          return;
+        }
         if (!payload?.prices?.length) return;
         const priceMap = new Map(payload.prices.map(p => [p.symbol.toUpperCase(), p]));
         setRows(prev => {

@@ -347,10 +347,13 @@ export function deletePortfolio(portfolioId) {
  */
 export function subscribeLivePricesStream(onPrice, symbols) {
   const qs = symbols?.length ? `?symbols=${symbols.map(encodeURIComponent).join(',')}` : '';
-  const es = new EventSource(`${AI_STREAM_URL}/zerodha/prices/stream${qs}`);
+    // SSE is proxied by Next on the current origin. A direct :8000 URL works only on
+    // the host browser and fails in Docker/Tailscale where Athena is private.
+    const es = new EventSource(`/api/zerodha/prices/stream${qs}`);
   es.onmessage = (evt) => {
     try { onPrice(JSON.parse(evt.data)); } catch { /* ignore parse errors */ }
   };
+    es.onerror = () => onPrice({source: 'none', prices: [], ws: {connected: false}, error: 'ticker_stream_unavailable'});
   return { close: () => es.close() };
 }
 
