@@ -1,21 +1,23 @@
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from orchestrator.release import sample_availability, strategy_validation
 
 
-def test_samples_blocked_through_market_close():
-    # T-360: blocked until the F&O close of the day's schedule era (15:40 since 3 Aug 2026: derivatives trade through
-    # the closing auction), 15:30 before.
-    for hour, minute in [(9, 0), (9, 15), (10, 0), (15, 20), (15, 29), (15, 30), (15, 39)]:
-        assert not sample_availability(datetime(2026, 10, 1, hour, minute, tzinfo=ZoneInfo('Asia/Kolkata')))['enabled']
-    assert sample_availability(datetime(2026, 10, 1, 15, 40, tzinfo=ZoneInfo('Asia/Kolkata')))['enabled']
-    assert not sample_availability(datetime(2026, 7, 30, 15, 29, tzinfo=ZoneInfo('Asia/Kolkata')))['enabled']
-    assert sample_availability(datetime(2026, 7, 30, 15, 30, tzinfo=ZoneInfo('Asia/Kolkata')))['enabled']
+def test_samples_are_removed_during_all_sessions():
+    for date, hour, minute in [
+        ('2026-10-01', 9, 0), ('2026-10-01', 9, 15), ('2026-10-01', 10, 0),
+        ('2026-10-01', 15, 40), ('2026-07-30', 15, 30), ('2026-10-02', 10, 0),
+    ]:
+        stamp = datetime.fromisoformat(f'{date}T{hour:02}:{minute:02}:00').replace(tzinfo=ZoneInfo('Asia/Kolkata'))
+        result = sample_availability(stamp)
+        assert result['enabled'] is False
+        assert result['mode'] == 'DISABLED'
+        assert result['reason'] == 'UI_SAMPLE_DATA_REMOVED'
 
 
-def test_holiday_sample_allowed_unknown_calendar_blocked():
-    assert sample_availability(datetime(2026, 10, 2, 10, tzinfo=ZoneInfo('Asia/Kolkata')))['enabled']
+def test_sample_data_cannot_be_reenabled_by_session_or_calendar():
     assert not sample_availability(datetime(2027, 10, 1, 10, tzinfo=ZoneInfo('Asia/Kolkata')))['enabled']
     assert not sample_availability(datetime(2026, 11, 8, 10, tzinfo=ZoneInfo('Asia/Kolkata')))['enabled']
 
@@ -47,6 +49,28 @@ def test_demo_api_rejects_market_session(tmp_path):
     from orchestrator.api import create_app
     from orchestrator.tests.test_runtime import make_settings
     with TestClient(create_app(make_settings(tmp_path/'test.sqlite3'))) as client:
-        with patch('orchestrator.release.sample_availability', return_value={'enabled': False, 'reason': 'MARKET_ACTIVE'}):
+        with patch('orchestrator.release.sample_availability', return_value={'enabled': False, 'reason': 'UI_SAMPLE_DATA_REMOVED'}):
             for url in ['/api/orchestrator/demo', '/api/orchestrator/demo/option-chart']:
-                assert client.get(url).status_code == 403
+                response = client.get(url)
+                assert response.status_code == 403
+                assert response.json()['detail'] == 'UI_SAMPLE_DATA_REMOVED'
+
+
+def test_demo_apis_stay_disabled_after_market_close(tmp_path):
+    from fastapi.testclient import TestClient
+    from orchestrator.api import create_app
+    from orchestrator.tests.test_runtime import make_settings
+    with TestClient(create_app(make_settings(tmp_path/'test.sqlite3'))) as client:
+        for url in ['/api/orchestrator/demo', '/api/orchestrator/demo/option-chart']:
+            response = client.get(url)
+            assert response.status_code == 403
+            assert response.json()['detail'] == 'UI_SAMPLE_DATA_REMOVED'
+
+
+def test_legacy_desk_has_no_sample_chart_control_or_demo_request():
+    dashboard = Path(__file__).resolve().parents[1] / 'dashboard'
+    page = (dashboard / 'index.html').read_text(encoding='utf-8')
+    charts = (dashboard / 'option-alerts.js').read_text(encoding='utf-8')
+    assert 'sample-option-charts' not in page
+    assert 'sample-chart-label' not in page
+    assert '/api/orchestrator/demo' not in charts

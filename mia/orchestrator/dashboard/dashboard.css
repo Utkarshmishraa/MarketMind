@@ -147,20 +147,6 @@ html, body {
 .dot-red   { background: var(--red);   box-shadow: 0 0 8px rgba(255,51,85,0.5); }
 .dot-grey  { background: var(--grey); }
 
-/* ====== DEMO BANNER ====== */
-.demo-banner {
-  margin-top: 14px;
-  padding: 10px 20px;
-  background: rgba(255,185,48,0.08);
-  border: 1.5px solid rgba(255,185,48,0.35);
-  border-radius: 8px;
-  color: var(--amber);
-  font-size: 13px; font-weight: 700; letter-spacing: 0.06em;
-  text-align: center;
-  display: none;
-}
-.demo-banner.visible { display: block; }
-
 /* ====== ROW 2: INTEL GRID 4-col ====== */
 /* F7-09: compact evidence cards: content height (no stretched empty panels), 4 across when there is room. */
 .intel-grid {
@@ -1586,7 +1572,6 @@ html.density-comfort .compact-topbar .topbar-tabs .workspace-tabs button,
 html.density-comfort .lm-step,
 html.density-comfort .ctx-strip { font-size:14px; }
 html.density-comfort .pname,
-html.density-comfort .demo-banner,
 html.density-comfort .tech-row,
 html.density-comfort .svc-name,
 html.density-comfort .audit-table,

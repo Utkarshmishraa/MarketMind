@@ -31,9 +31,11 @@ RISK, _ = risk_config()
 REAL_LAYER = RISK["backtest_gate"]["real_option_layer"]
 PROMOTING_RISK = copy.deepcopy(RISK)
 PROMOTING_RISK["backtest_gate"]["layers"] = {**RISK["backtest_gate"]["layers"], "OPTION": REAL_LAYER}
+# Pure verdict tests retain explicit annotate-mode coverage; live-path tests use the committed enforce mode.
+ANNOTATE_GATE = {**PROMOTING_RISK["backtest_gate"], "mode": "shadow"}
 # T-400 (review M5): the drawdown threshold is 3 x the COMPUTED daily budget, resolved when the gate runs. These pure
 # tests use design example 3's daily budget (9,000) -> 27,000.
-GATE = {**PROMOTING_RISK["backtest_gate"],
+GATE = {**ANNOTATE_GATE,
         "max_drawdown_rupees": RISK["backtest_gate"]["max_drawdown_daily_budgets"] * 9000.0}
 
 
@@ -128,8 +130,9 @@ def codes(result):
 
 # ── config ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_config_is_shadow_and_every_threshold_comes_from_risk_yaml():
-    assert GATE["mode"] == "shadow" and GATE["on_missing"] == "HOLD" and GATE["allow_override"] is False
+def test_config_enforces_backtest_gate_and_every_threshold_comes_from_risk_yaml():
+    assert RISK["backtest_gate"]["mode"] == "enforce"
+    assert RISK["backtest_gate"]["on_missing"] == "HOLD" and RISK["backtest_gate"]["allow_override"] is False
     assert all(GATE.get(k) is not None for k in backtest_gate.REQUIRED)
     assert load_validation()["backtest_gate"]["certification_ledger"].endswith(".jsonl")
     assert verdict()["verdict"] == "ELIGIBLE" and verdict()["thresholds"] == "UNCALIBRATED"
@@ -271,7 +274,7 @@ def test_new_entry_event_carries_a_frozen_verdict(tmp_path, gate_root):
     created = store.save_ideas([idea()])
     stored = created[0]["payload"]["backtest_gate"]
     assert stored["verdict"] == "ELIGIBLE", stored["reasons"]
-    assert stored["mode"] == "shadow" and stored["routing"] == "UNCHANGED"
+    assert stored["mode"] == "enforce" and stored["routing"] == "RELEASED"
     assert stored["layer"] == LAYER and stored["regime"]["regime_key"] == KEY and stored["n"] == 220
     assert stored["config_version"] == gate_root["version"] and stored["evaluated_at"]
     event_detail = store.ideas()[0]["events"][0]["detail"]["backtest_gate"]
@@ -288,7 +291,7 @@ def test_new_entry_event_carries_a_frozen_verdict(tmp_path, gate_root):
         item = client.get("/api/orchestrator/inbox", params={"view": "full"}).json()["items"][0]
         assert item["payload"]["backtest_gate"] == stored
         config = client.get("/api/orchestrator/ideas/config").json()
-        assert config["backtest_gate"]["mode"] == "shadow" and config["backtest_gate"]["min_trades"] == GATE["min_trades"]
+        assert config["backtest_gate"]["mode"] == "enforce" and config["backtest_gate"]["min_trades"] == GATE["min_trades"]
 
 
 def test_no_cache_file_holds_and_nothing_errors(tmp_path, monkeypatch):
@@ -299,7 +302,7 @@ def test_no_cache_file_holds_and_nothing_errors(tmp_path, monkeypatch):
     store = live_store(tmp_path / "live.sqlite3")
     created = store.save_ideas([idea()])
     v = created[0]["payload"]["backtest_gate"]
-    assert created[0]["status"] == "PENDING_APPROVAL"
+    assert created[0]["status"] == "HELD_BACKTEST"
     assert v["verdict"] == "HOLD" and {"NO_CACHE", "VIX_UNAVAILABLE"} <= codes(v)
 
 
@@ -309,7 +312,7 @@ def test_an_exception_while_gathering_inputs_holds_and_still_saves(tmp_path, gat
     monkeypatch.setattr(gate_store, "load_strategies", boom)
     store = live_store(tmp_path / "live.sqlite3")
     created = store.save_ideas([idea()])
-    assert created[0]["status"] == "PENDING_APPROVAL"
+    assert created[0]["status"] == "HELD_BACKTEST"
     assert created[0]["payload"]["backtest_gate"]["code"] == "EVALUATION_ERROR"
 
 

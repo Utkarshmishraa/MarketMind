@@ -1,6 +1,4 @@
-// 8 Oct 2026 (live-demo rule): one shared client test-mode gate (lib/test-mode.js) from the Orchestrator's /test-mode.
-// Market live (or no status): demo-flagged data is withheld with a "no live data yet — reason" text; outside market
-// hours it may show, labelled DEMO DATA. Test data only below.
+// Runtime screens never render simulated/demo data; test fixtures stay in test-only code.
 import {describe, expect, it} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,15 +32,16 @@ describe('demoPolicy', () => {
     expect(demoPolicy(false, LIVE)).toEqual({show: true, label: '', empty: ''});
     expect(demoPolicy(false, null).show).toBe(true);
   });
-  it('demo data during market hours: withheld, honest empty state', () => {
+  it('demo data is always withheld, including when the market is closed', () => {
     const p = demoPolicy(true, LIVE);
     expect(p.show).toBe(false);
     expect(p.label).toBe('');
-    expect(p.empty).toMatch(/^No live data yet/);
+    expect(p.empty).toMatch(/^No live data:/);
     expect(demoPolicy(true, null).show).toBe(false);
   });
-  it('demo data outside market hours: shown and labelled', () => {
-    expect(demoPolicy(true, CLOSED)).toEqual({show: true, label: 'DEMO DATA', empty: ''});
+  it('closed-session test-mode availability cannot re-enable simulated data', () => {
+    expect(demoPolicy(true, CLOSED)).toEqual({show: false, label: '',
+      empty: 'No live data: the source returned simulated data, which is disabled in the application.'});
   });
 });
 

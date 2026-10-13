@@ -10,8 +10,6 @@
   const note = document.createElement('p');
   panel.append(heading, observation, status, gates, note);
   document.getElementById('app').prepend(panel);
-  const button = document.getElementById('sample-option-charts');
-  button.disabled = true;
   async function refresh() {
     try {
       const response = await fetch('/api/orchestrator/release');
@@ -24,18 +22,11 @@
         item.textContent = `${gate.passed ? '✓' : 'Blocked:'} ${gate.code.replaceAll('_', ' ')} — ${gate.detail}`;
         return item;
       }));
-      button.disabled = !data.sample.enabled;
-      button.textContent = data.sample.enabled ? 'Load SIMULATED CE / PE charts' : 'Sample disabled during market / unknown session';
-      note.textContent = `${data.warning} Samples never create trades or Telegram events.`;
-      if (!data.sample.enabled) {
-        document.querySelectorAll('details[data-sample]').forEach(node => node.remove());
-        window.dispatchEvent(new Event('sample-disabled'));
-      }
+      note.textContent = `${data.warning} Simulated UI samples are disabled.`;
     } catch {
-      button.disabled = true;
       observation.textContent = 'Observation status: UNVERIFIED — readiness could not be refreshed.';
       gates.replaceChildren();
-      status.textContent = 'Release status unavailable — sample disabled';
+      status.textContent = 'Release status unavailable';
     }
   }
   // T-438 (03 V12): readiness changes slowly; every 60 s and never while the tab is hidden.

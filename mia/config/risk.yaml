@@ -73,7 +73,8 @@ idea_gate:
   ban_exempt_underlyings: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]
   # Shown on the card, never decide the verdict (neither FAIL nor UNAVAILABLE blocks). T-190 phase 1 backtest evidence;
   # reward:risk is the basis display (T-362: valid levels, not the ratio, decide approval).
-  non_blocking_checks: [historical_expectancy, risk_reward]
+  # Backtest eligibility is enforced by backtest_gate below; it must not be duplicated as an advisory check here.
+  non_blocking_checks: [risk_reward]
   # T-190 historical_expectancy (docs/BACKTEST.md): the idea's symbol + family in the precomputed backtest
   # (development sessions only, 1 lot after costs). The first layer below with >= min_backtest_trades decides.
   # UNCALIBRATED: 30 = the validation.yaml development_trades rule of thumb; 0 = "not losing money on average".
@@ -94,15 +95,15 @@ idea_gate:
 backtest_gate:
   # off:     no verdict is computed or stored.
   # shadow:  verdict stored and shown on the card; routing, PENDING_APPROVAL, the T-198 risk gate and approvals are
-  #          unchanged (T-225 Batch 2). THE COMMITTED SETTING.
-  # enforce: T-225 Batch 3 (built, switched OFF; switching needs T-187 + user approval): an entry event whose verdict
+  #          unchanged (T-225 Batch 2).
+  # enforce: T-225 Batch 3: an entry event whose verdict
   #          is not ELIGIBLE is recorded as HELD_BACKTEST (never pending, no notification-budget slot, listed under
   #          "Held by backtest gate"), later events of a held idea are held too, and pipeline ALERT decisions need
   #          the BACKTEST_GATE release gate. When switching, also drop historical_expectancy from
   #          idea_gate.non_blocking_checks (superseded, design 3.5).
   # mode, allow_override and index_plan are routing policy: they are not part of the gate config_version, so
   # changing them does not invalidate the cache.
-  mode: shadow
+  mode: enforce
   applies_to: [OPTION, EQUITY, INDEX_PLAN]   # INDEX_PLAN (NIFTY 09:30 levels): see index_plan
   allow_override: false                      # D3: enforce only; true = a HELD_BACKTEST idea may be approved with a
   #                                            written reason (idea_gate.min_override_chars), else 409

@@ -1,10 +1,4 @@
-"""T-643: the user-rules feature beside the real Engine.
-
-* OFF (the committed default): attach installs nothing (bar_hook stays None) and the engine's outputs on a fixture
-  session are byte-identical to an engine that never heard of the feature; the endpoint says {"enabled": false}.
-* ON: the engine's own outputs are STILL byte-identical, and the only new data are SHADOW rows in user_rule_shadow;
-  nothing reaches the gateway (inbox) or the signals table.
-"""
+"""Unvalidated user hypotheses stay out of the live signal engine, including with a local override."""
 import asyncio
 import json
 import re
@@ -130,35 +124,24 @@ def run_session(tmp_path, feature: str):
     return asyncio.run(go())
 
 
-def test_off_installs_nothing_and_engine_output_is_byte_identical(tmp_path):
+def test_user_rules_override_cannot_enable_unvalidated_live_evaluation(tmp_path):
+    never, tables_never, _, _, _ = run_session(tmp_path, "never")
+    enabled, tables_enabled, shadow, feat, eng = run_session(tmp_path, "on")
+    assert feat.enabled is False
+    assert feat.error == "DISABLED_UNVALIDATED_RULES"
+    assert feat.payload(None) == {"enabled": False, "error": "DISABLED_UNVALIDATED_RULES"}
+    assert eng.bar_hook is None and service.Engine.bar_hook is None
+    assert enabled == never
+    assert TABLE not in tables_enabled and tables_enabled == tables_never and shadow == []
+
+
+def test_default_off_installs_nothing_and_engine_output_is_byte_identical(tmp_path):
     never, tables_never, _, _, _ = run_session(tmp_path, "never")
     off, tables_off, shadow, feat, eng = run_session(tmp_path, "off")
-    assert feat.enabled is False and feat.payload(None) == {"enabled": False}
+    assert feat.enabled is False and feat.error == "DISABLED_UNVALIDATED_RULES"
     assert eng.bar_hook is None and service.Engine.bar_hook is None
     assert off == never
     assert TABLE not in tables_off and tables_off == tables_never and shadow == []
-
-
-def test_on_writes_only_shadow_rows_and_engine_output_is_still_identical(tmp_path):
-    never, _, _, _, _ = run_session(tmp_path, "never")
-    on, tables_on, shadow, feat, eng = run_session(tmp_path, "on")
-    assert feat.enabled is True and eng.bar_hook is not None
-    assert on == never                                     # state machine, signals table, gateway: untouched
-    assert feat.runtime.stats["errors"] == 0, feat.runtime.last_error
-    assert TABLE in tables_on
-    ids = {r["rule_id"] for r in shadow}
-    assert ids == {"v1_big_green_rising_ema44_15m", "v2_v1_above_opening_range_high", "v3_v1_wide_exits"}, \
-        feat.runtime.diagnostics()
-    for r in shadow:
-        assert r["mode"] == "SHADOW" and r["owner"] == "user" and r["advisory"] is True and r["data_label"] == "LIVE"
-        assert "SHADOW" in r["label"] and "advisory" in r["label"] and "not a trade instruction" in r["label"]
-        assert r["bar_close"] == t(DAY, 10, 0).isoformat() and r["late"] is False
-        assert r["outcome"]["entry_at"] == t(DAY, 10, 0).isoformat()
-        assert r["values"]["ema44"] is not None and r["values"]["atr14"] is not None and r["values"]["body_atr"] >= 1.5
-        assert r["status"] == "CLOSED"
-    v1 = next(r for r in shadow if r["rule_id"] == "v1_big_green_rising_ema44_15m")
-    assert v1["outcome"]["results"][0]["reason"] == "target"
-    assert next(r for r in shadow if r["rule_id"] == "v2_v1_above_opening_range_high")["values"]["orh"] is not None
 
 
 def test_endpoint_off_and_on(tmp_path):
@@ -171,19 +154,14 @@ def test_endpoint_off_and_on(tmp_path):
             return (await c.get(url)).json()
 
     off = build(None, path=rule_file(tmp_path, False), override_path=tmp_path / "none.yaml")
-    assert asyncio.run(call(off, "/user-rules/shadow")) == {"enabled": False}
-    assert asyncio.run(call(off, "/api/signal-engine/user-rules/shadow?date=2026-10-06")) == {"enabled": False}
-    bad = tmp_path / "bad.yaml"
-    bad.write_text("schema_version: 1\nuser_rules: {enabled: true}\nrules: 3\n", encoding="utf-8")
-    refused = build(None, path=bad, override_path=tmp_path / "none.yaml")
-    body = asyncio.run(call(refused, "/user-rules/shadow"))
-    assert body["enabled"] is False and "rules must be a list" in body["error"]
-    _, _, shadow, feat, _ = run_session(tmp_path, "on")
-    feat.runtime.store = type(feat.runtime.store)(feat.runtime.store.path)        # reopen after shutdown
-    body = asyncio.run(call(feat, "/user-rules/shadow?date=2026-10-06"))
-    assert body["enabled"] is True and body["mode"] == "SHADOW" and body["count"] == len(shadow) == 3
-    assert body["switch"]["key"] == "user_rules.enabled" and len(body["rules"]) == 3
-    assert asyncio.run(call(feat, "/user-rules/shadow?date=bad"))["error"] == "INVALID_DATE"
+    body = asyncio.run(call(off, "/user-rules/shadow"))
+    assert body == {"enabled": False, "error": "DISABLED_UNVALIDATED_RULES"}
+    assert asyncio.run(call(off, "/api/signal-engine/user-rules/shadow?date=2026-10-06")) == body
+    (tmp_path / "enabled-override.yaml").write_text("enabled: true\n", encoding="utf-8")
+    enabled_override = build(None, path=rule_file(tmp_path, False), override_path=tmp_path / "enabled-override.yaml")
+    body = asyncio.run(call(enabled_override, "/user-rules/shadow?date=2026-10-06"))
+    assert body == {"enabled": False, "error": "DISABLED_UNVALIDATED_RULES"}
+    assert asyncio.run(call(enabled_override, "/user-rules/shadow?date=bad"))["error"] == "INVALID_DATE"
 
 
 def test_attach_never_breaks_the_service(tmp_path, monkeypatch):

@@ -36,8 +36,11 @@ def write_history(path, symbol, token, kind, base=100.0):
 def make_cfg(tmp_path, **scanner):
     raw = C.load_config().as_dict()
     raw["data"]["root"] = str(tmp_path / "data")
+    raw["rules"]["enabled"] = True  # scanner contract tests explicitly inspect rule diagnostics
     raw["scanner"].update(scanner)
-    return C.parse_config(raw)
+    cfg = C.parse_config(raw)
+    assert cfg.rules.enabled is True
+    return cfg
 
 
 def make_engine(tmp_path, clock, **scanner):

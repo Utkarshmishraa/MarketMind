@@ -23,7 +23,7 @@
     const node=panel.frames.get(frame);
     if (node.busy) return; node.busy=true;
     try {
-      const response=await fetch(panel.manual ? `/api/orchestrator/watch/chart?instrument_token=${panel.token}&timeframe=${node.timeframe || frame}` : panel.demo ? `/api/orchestrator/demo/option-chart?option_type=${panel.optionType}&timeframe=${node.timeframe || frame}` : `/api/orchestrator/alerts/${encodeURIComponent(panel.id)}/chart?timeframe=${node.timeframe || frame}`);
+      const response=await fetch(panel.manual ? `/api/orchestrator/watch/chart?instrument_token=${panel.token}&timeframe=${node.timeframe || frame}` : `/api/orchestrator/alerts/${encodeURIComponent(panel.id)}/chart?timeframe=${node.timeframe || frame}`);
       const data=await window.readMarketJson(response);
       if (!response.ok) throw new Error(typeof data.detail==='string'?data.detail:JSON.stringify(data.detail));
       if(panels.get(panel.id)!==panel || !panel.details.isConnected)return;
@@ -58,7 +58,6 @@
       const chip=(text,color)=>{const el=document.createElement('span');el.className='chart-legend-chip';el.textContent=text;if(color)el.style.color=color;return el;};
       const up=last?.supertrend_direction===1;
       node.status.replaceChildren(
-        ...(data.mode==='SIMULATED'?[chip('SIMULATED','#f59e0b')]:[]),
         chip(`RSI ${last?.rsi?.toFixed(1) ?? '…'}`,'#c084fc'),
         chip(`ST ${up?'▲':'▼'}`,up?'#22c55e':'#ef4444'),
         ...['7','9','20','50','100'].map((period,i)=>chip(`— EMA ${period}`,colors[i])),
@@ -72,7 +71,7 @@
     const details=document.createElement('details'); details.open=!alert.personal&&panels.size===0;  // T-229: personal panels never auto-open if(alert.mode==='SIMULATED') details.dataset.sample='true'; host.appendChild(details);
     const contract=alert.trade_setup;
     label(details,`${alert.mode || 'SHADOW'} · ${alert.decision} · ${contract?.provider_symbol || 'contract not selected'} · ${alert.created_at}`, 'summary');
-    const panel={id:alert.decision_id,details,frames:new Map(),demo:alert.mode==='SIMULATED',manual:alert.mode==='WATCH_ONLY',personal:Boolean(alert.personal),token:contract?.instrument_token,optionType:contract?.option_type}; panels.set(panel.id,panel);
+    const panel={id:alert.decision_id,details,frames:new Map(),manual:alert.mode==='WATCH_ONLY',personal:Boolean(alert.personal),token:contract?.instrument_token}; panels.set(panel.id,panel);
     if(panel.manual){
       const remove=document.createElement('button');remove.type='button';remove.className='btn';remove.textContent='Remove watch';
       remove.addEventListener('click',()=>{panel.frames.forEach(node=>node.charts?.forEach(chart=>chart.remove()));panels.delete(panel.id);details.remove();saveWatches();});details.appendChild(remove);
@@ -102,7 +101,7 @@
     }
     const load=()=>{ if(details.open) {
       panel.frames.forEach(node=>node.charts?.forEach((chart,index)=>window.fitMarketChart(chart,[node.price,node.volume,node.rsi][index])));
-      if(!panel.demo && contract.instrument_token) window.dispatchEvent(new CustomEvent('contract-focus',{detail:contract}));
+      if(contract.instrument_token) window.dispatchEvent(new CustomEvent('contract-focus',{detail:contract}));
       frames.forEach(frame=>loadFrame(panel,frame));
     } };
     details.addEventListener('toggle',load); load();
@@ -188,23 +187,6 @@
     panel.details.open = true;
     requestAnimationFrame(() => panel.details.scrollIntoView({block: 'start'}));
   });
-  window.addEventListener('sample-disabled', () => {
-    panels.forEach((panel,id) => { if(panel.demo) { panel.frames.forEach(node=>node.charts?.forEach(chart=>chart.remove())); panel.details.remove(); panels.delete(id); } });
-    document.getElementById('sample-chart-label').hidden=true;
-  });
-  document.getElementById('sample-option-charts').addEventListener('click',async () => {
-    document.getElementById('sample-chart-label').hidden=false;
-    if(!panels.size) host.textContent='';
-    for(const side of ['PE','CE']) {
-      const id=`demo-${side}`;
-      if(panels.has(id)) {panels.get(id).details.open=true;continue;}
-      const response=await fetch(`/api/orchestrator/demo/option-chart?option_type=${side}&timeframe=5m`);
-      const data=await window.readMarketJson(response);
-      if(!response.ok) {label(host,'Sample chart could not load.');continue;}
-      addPanel({decision_id:id,decision:`ALERT_${side}`,mode:'SIMULATED',trade_setup:data.contract,created_at:'UI SAMPLE'});
-      panels.get(id).details.open=true;
-    }
-  });
   async function loadHistory() {
     const response=await fetch(HISTORY_URL);
     if(!response.ok) throw new Error('Alert history unavailable');
@@ -213,7 +195,7 @@
   function historyFailed(error) { if(!panels.size) host.textContent=error.message; }
   function applyHistory(body) {
     try {
-      const alerts=body.items.filter(a=>['ALERT_CE','ALERT_PE'].includes(a.decision));
+      const alerts=body.items.filter(a=>['ALERT_CE','ALERT_PE'].includes(a.decision) && a.mode!=='SIMULATED' && a.mode!=='TEST');
       if(!panels.size) host.textContent=alerts.length?'':'No triggered CE / PE contracts yet. Watch alerts are not entries.';
       alerts.forEach(alert=>{if(!panels.has(alert.decision_id)) addPanel(alert);window.dispatchEvent(new CustomEvent('orchestrator-entry',{detail:alert}));});
       panels.forEach(panel=>{if(panel.details.open) panel.frames.forEach((_,frame)=>loadFrame(panel,frame));});

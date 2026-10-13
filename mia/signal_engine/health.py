@@ -83,7 +83,8 @@ def build_health(*, cfg, packages: dict, universe_error: str | None, config_erro
 
     collector = collector or {}
     return {
-        "status": status, "reason": reason, "mode": cfg.gateway.mode, "session_open": session_open,
+        "status": status, "reason": reason, "mode": cfg.gateway.mode, "strategy_enabled": bool(cfg.rules.enabled),
+        "session_open": session_open,
         "ws": collector.get("ws", {"state": "idle", "connections": 0, "reconnects_today": 0}),
         "last_tick_age_s": collector.get("last_tick_age_s"),
         "symbols": collector.get("symbols", {"subscribed": 0, "ticking": 0, "gap_open": 0}),
@@ -99,7 +100,8 @@ def build_health(*, cfg, packages: dict, universe_error: str | None, config_erro
 
 def disabled_config_health(error: str, cpu_guard: dict) -> dict:
     """Health document when even the configuration could not be loaded (no ``cfg`` exists)."""
-    return {"status": "DISABLED", "reason": f"CONFIG_INVALID: {error}"[:300], "mode": "observe", "session_open": False,
+    return {"status": "DISABLED", "reason": f"CONFIG_INVALID: {error}"[:300], "mode": "observe",
+            "strategy_enabled": False, "session_open": False,
             "ws": {"state": "idle", "connections": 0, "reconnects_today": 0}, "last_tick_age_s": None,
             "symbols": {"subscribed": 0, "ticking": 0, "gap_open": 0},
             "signals_today": {"triggered": 0, "submitted": 0, "observed": 0, "blocked": 0, "failed": 0},

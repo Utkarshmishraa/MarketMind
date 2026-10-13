@@ -688,7 +688,6 @@
     });
     if (crit.length > 3) want.push(bannerLine('crit:more', 'is-crit', n => setText(n, `+${crit.length - 3} more CRITICAL: see Active`)));
     if (ui.test) want.push(bannerLine('test', 'is-test', n => setText(n, `TEST DATA · ${data.testMode?.label || 'replay'} (${(data.testMode?.replay?.default_sessions || []).join(', ')}) · never forwarded, never approvable · your live trades stay on top · press Live to return`)));
-    if (document.getElementById('demo-banner')?.classList.contains('visible')) want.push(bannerLine('demo', 'is-test', n => setText(n, 'SIMULATED DATA: demo snapshots, not live recommendations.')));
     if (data.monitorError) want.push(bannerLine('mon', 'is-bad', n => setText(n, `Orchestrator not answering (${data.monitorError}); retrying. Rows are the last known${data.monitor?.as_of ? ` (${hhmm(data.monitor.as_of)})` : ''}; nothing is inferred.`)));
     else if (deskModel.trackerDown) want.push(bannerLine('tracker', 'is-warn', n => setText(n, `Positions UNKNOWN since ${hhmm(data.monitor?.as_of)}: Trade Tracker unavailable (${data.monitor?.active_reason || 'no reason given'}).`)));
     const sf = M.stripFacts(srcBundle(), now);

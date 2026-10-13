@@ -1,4 +1,4 @@
-"""Supervised runner of the signal engine: collector + bars + indicators + rules + state + gateway (design 3.2, D6).
+"""Supervised runner of the signal engine: collector + bars + indicators + optional strategy + gateway (design 3.2, D6).
 
 One process (``mia-collector.service``, loopback :8005): a Twisted ticker thread (collector.py), this asyncio loop,
 and uvicorn serving ``/health`` ``/state`` ``/signals``. Nothing numeric is imported at module level: the CPU guard
@@ -536,7 +536,7 @@ class Engine:
         emit("session_started", day=day.isoformat(), replayed_ticks=replayed)
         self.warmup["state"] = "done"
         ready = self.signal_readiness()
-        if ready["symbols"] and ready["evaluable"] < ready["symbols"]:
+        if self.cfg.rules.enabled and ready["symbols"] and ready["evaluable"] < ready["symbols"]:
             # T-410: say it once per session instead of staying silently blind (such bars all end in WARMUP)
             emit("signal_warmup_short", day=day.isoformat(), symbols=ready["symbols"], evaluable=ready["evaluable"],
                  warm=ready["warm"], history_sessions=ready["history_sessions"], reason=ready["reason"])
@@ -763,6 +763,10 @@ class Engine:
                             snap15=s15[-1] if s15 else None, snap60=s60[-1] if s60 else None, pdc=rt.pdc,
                             bars5=tuple(rt.bars5), gap_open=gap, volume_known=self._volume_known(rt, bar5),
                             prefilter=self._prefilter(rt, bar5), filters=self._filters(rt, bar5))
+        if not self.cfg.rules.enabled:
+            # T-634: keep live collection and descriptive indicators, but never evaluate the unvalidated EMA44 family.
+            rt.state = SymbolState(rt.symbol, session=close.date().isoformat(), reason="UNVALIDATED_STRATEGY_DISABLED")
+            return
         emit_ok = self._emit_allowed(rt, close)
         new_state, transitions, sig = self._mods["state"].step(rt.state, ctx, self.cfg, emit=emit_ok, token=rt.token)
         rt.state = new_state
@@ -798,7 +802,7 @@ class Engine:
 
     # -- reporting ------------------------------------------------------------------------------------------------
     def signal_readiness(self) -> dict:
-        """T-410: can the rules evaluate at all? ``state.step`` returns WARMUP (no transition, no signal, nothing stored)
+        """T-410: can the indicators support the strategy? ``state.step`` returns WARMUP (no transition, no signal, nothing stored)
         for any bar whose 5m / 15m / 60m snapshot is not warm, so a short history makes the engine blind while /health
         stays READY. This reports, per timeframe, how many symbols are warm on their latest CLOSED snapshot, the bars
         each needs, and the prior sessions of history loaded vs needed. Display only: no threshold is changed here."""
@@ -827,15 +831,18 @@ class Engine:
         hist = {"min": min(sessions) if sessions else None,
                 "median": statistics.median(sessions) if sessions else None,
                 "needed": self._sessions_needed()}
+        strategy_enabled = bool(self.cfg.rules.enabled)
         reason = None
-        if n and evaluable == 0:
+        if not strategy_enabled:
+            reason = "UNVALIDATED_STRATEGY_DISABLED"
+        elif n and evaluable == 0:
             cold = [f"{tf} needs {need[tf]} bars" for tf, _ in tfs if warm[tf] < n and need[tf] is not None]
             reason = ("WARMUP: no symbol has every indicator warm"
                       + (f" ({'; '.join(cold)})" if cold else "")
                       + (f"; history holds {hist['min']} prior sessions, about {hist['needed']} needed" if sessions
                          else "; no session warmed yet"))
         return {"symbols": n, "evaluable": evaluable, "warm": warm, "bars_needed": need, "history_sessions": hist,
-                "signals_possible": evaluable > 0, "reason": reason}
+                "signals_possible": strategy_enabled and evaluable > 0, "strategy_enabled": strategy_enabled, "reason": reason}
 
     def signals_today(self) -> list[dict]:
         if self.state_store is None:
@@ -914,12 +921,14 @@ class Engine:
         st = rt.state
         rules_out = {}
         for side in ("CE", "PE"):
-            if st.state == "ARMED" and st.side != side:
+            if not self.cfg.rules.enabled:
+                label = "DISABLED"
+            elif st.state == "ARMED" and st.side != side:
                 label = "WATCH"
             else:
                 label = st.state
             conds = []
-            if ctx is not None:
+            if self.cfg.rules.enabled and ctx is not None:
                 ev = evaluate(side, ctx, st, self.cfg.rules)
                 conds = [{"id": c.id, "label": c.label, "ok": c.ok, "value": rnd(c.value)} for c in ev.conditions]
             rules_out[side.lower()] = {"state": label, "conditions": conds}
@@ -955,7 +964,8 @@ class Engine:
                         "warm": rt.warm, "gap_open": rt.gap_pending, "last_close": rt.last_close, "pdc": rt.pdc,
                         "ema44": last.ema44 if last else None, "rsi14": last.rsi14 if last else None,
                         "atr14": last.atr14 if last else None}
-        return {"symbols": out, "count": len(out), "config_hash": self.cfg.hash}
+        return {"symbols": out, "count": len(out), "strategy_enabled": bool(self.cfg.rules.enabled),
+                "config_hash": self.cfg.hash}
 
 
 # --- FastAPI app ---------------------------------------------------------------------------------------------------
@@ -979,8 +989,8 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
             return {"session": date, "signals": []}
         day = date or engine._today().isoformat()
         rows = await asyncio.to_thread(engine.state_store.signals, day)
-        return {"session": day, "mode": engine.cfg.gateway.mode, "family_status": "UNPROVEN", "calibrated": False,
-                "signals": rows}
+        return {"session": day, "mode": engine.cfg.gateway.mode, "strategy_enabled": bool(engine.cfg.rules.enabled),
+                "family_status": "UNPROVEN", "calibrated": False, "signals": rows}
 
     @app.get("/scanner")
     async def scanner():

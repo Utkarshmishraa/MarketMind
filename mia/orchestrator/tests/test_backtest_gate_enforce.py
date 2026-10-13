@@ -1,9 +1,7 @@
-"""T-225 Batch 3: the backtest gate ENFORCE path, built but switched OFF (risk.yaml backtest_gate.mode: shadow).
+"""T-225 Batch 3: the backtest gate ENFORCE path used by the committed live config.
 
-Part 1 proves the committed config (shadow) behaves exactly as Batch 2: identical inbox / event rows and approvals
-to mode off apart from the stored verdict, no HELD_BACKTEST / INFO_ONLY status anywhere, the index plan, budget,
-duplicate silencing and release gates unchanged, and the gate config version unchanged.
-Part 2 exercises mode enforce with a patched risk.yaml (tests only).
+The committed config is fail-closed: non-eligible entries are held, eligible evidence may be released, and index
+plans remain information-only. Separate tests keep the legacy annotate mode covered as an explicit config choice.
 
 Synthetic bars, cells and ideas only (SIMULATED test data). Nothing reaches Kite or any network, Telegram
 forwarding stays off and nothing places orders.
@@ -72,12 +70,15 @@ def without_gate(text: str) -> dict:
     return body
 
 
-# ── Part 1: the committed config is shadow and behaves exactly as Batch 2 ─────────────────────────────────────
+# ── committed enforcement and explicit annotate mode ─────────────────────────────────────────────────────────
 
-def test_committed_config_keeps_enforce_switched_off():
-    assert GATE["mode"] == "shadow" and GATE["allow_override"] is False and GATE["index_plan"] == "info_only"
-    assert backtest_gate.enforce_mode() is False and backtest_gate.index_plan_policy() is None
-    assert backtest_gate.pipeline_release_gate() is None
+def test_committed_config_enforces_and_fails_closed():
+    from orchestrator.tests.test_backtest_gate import RISK
+    gate = RISK["backtest_gate"]
+    assert gate["mode"] == "enforce" and gate["allow_override"] is False and gate["index_plan"] == "info_only"
+    assert backtest_gate.enforce_mode() is True and backtest_gate.index_plan_policy() == "info_only"
+    release = backtest_gate.pipeline_release_gate()
+    assert release is not None and release["passed"] is False
     assert forwarding_enabled() is False
 
 
@@ -102,6 +103,7 @@ def test_gate_config_version_is_unchanged_by_routing_policy(tmp_path):
         return digest.hexdigest()[:12]
 
     block = {k: v for k, v in RISK["backtest_gate"].items() if k != "index_plan"}   # the file, not the resolved gate
+    block["mode"] = "shadow"   # routing-only change: enforce hashes like the previously committed annotate mode
     assert gate_store.gate_config_version() == batch2_version(block)
     for name in ("ideas.yaml", "strategies.yaml", "costs.yaml", "validation.yaml", "backtest.yaml"):
         (tmp_path / name).write_bytes((folder / name).read_bytes())
@@ -118,12 +120,14 @@ def test_gate_config_version_is_unchanged_by_routing_policy(tmp_path):
     assert version_with(min_trades=31) != base
 
 
-def test_shadow_rows_equal_mode_off_byte_for_byte(tmp_path, gate_root, monkeypatch):
+def test_explicit_shadow_rows_equal_mode_off_byte_for_byte(tmp_path, gate_root, monkeypatch):
     """Committed shadow config vs mode off over eligible, held (UNPROVEN) and lifecycle events across two passes:
     every inbox and event row is identical except the stored verdict; every item stays PENDING_APPROVAL."""
     def run(name: str, patch_off: bool):
         if patch_off:          # the shadow run goes first and reads gate_root's PROMOTING_RISK (shadow)
             set_mode(monkeypatch, "off")
+        else:
+            set_mode(monkeypatch, "shadow")
         store = live_store(tmp_path / f"{name}.sqlite3")
         first = scenario_ideas(1, held_stop=False)
         store.save_ideas(first)
@@ -167,7 +171,8 @@ def test_shadow_budget_and_silencing_ignore_the_gate():
     assert [sorted(i.silent_events) for i in plain] == [sorted(i.silent_events) for i in explicit]
 
 
-def test_shadow_release_gates_unchanged(tmp_path):
+def test_explicit_shadow_release_gates_unchanged(tmp_path, monkeypatch):
+    set_mode(monkeypatch, "shadow")
     from orchestrator.release import release_status
     from orchestrator.storage import Repository
     repo = Repository(tmp_path / "t.db")
@@ -195,9 +200,10 @@ def stub_plan(monkeypatch):
     return plan, opening
 
 
-def test_shadow_index_plan_is_pending_exactly_as_before(tmp_path, stub_plan):
+def test_shadow_index_plan_is_pending_exactly_as_before(tmp_path, stub_plan, monkeypatch):
     import asyncio
     plan, opening = stub_plan
+    set_mode(monkeypatch, "shadow")
     store = live_store(tmp_path / "live.sqlite3")
     for _ in range(2):   # idempotent re-accept every pass
         asyncio.run(plan_service(store)._post_index_plan(None, opening, date(2026, 10, 1), {"staged": {}}, []))
@@ -229,7 +235,8 @@ def test_enforce_later_events_follow_the_stored_routing(tmp_path, gate_root, mon
     """A held entry keeps the idea held on later passes; an entry saved PENDING (e.g. in shadow, before the switch)
     keeps sending its lifecycle events for approval: the user always gets the stop of a trade they were offered."""
     store = live_store(tmp_path / "live.sqlite3")
-    store.save_ideas(scenario_ideas(1, held_stop=False))           # shadow: both entries PENDING
+    set_mode(monkeypatch, "shadow")
+    store.save_ideas(scenario_ideas(1, held_stop=False))           # explicit shadow: both entries PENDING
     set_mode(monkeypatch, "enforce")
     store.save_ideas(scenario_ideas(1, held_stop=True))            # enforce: the stop of the (shadow-offered) idea
     stop = [i for i in store.inbox.items() if i["payload"]["event_type"] == "STOP_HIT"][0]

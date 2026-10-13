@@ -13,6 +13,7 @@ def raw():
 def test_default_loads_and_defaults_are_safe():
     cfg = C.load_config()
     assert cfg.gateway.mode == "observe"
+    assert cfg.rules.enabled is False
     assert cfg.ws.connections == 1
     assert cfg.rules.pullback.touch_tolerance_atr == 0.25
     assert cfg.rules.indicators.ema == (9, 21, 44, 200)
