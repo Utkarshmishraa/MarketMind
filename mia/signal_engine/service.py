@@ -204,7 +204,7 @@ class Engine:
         root = self.cfg.data_root
         try:
             self.state_store = state.StateStore(root / "state" / "engine.sqlite3", self.cfg.rules.cooldown.minutes)
-            self.parquet = store.ParquetStore(root)
+            self.parquet = store.ParquetStore(root, preserve_candle_symbols=self.cfg.universe.indices)
             self.spool = spool.SpoolWriter(root)
         except Exception as exc:
             self.store_error = type(exc).__name__

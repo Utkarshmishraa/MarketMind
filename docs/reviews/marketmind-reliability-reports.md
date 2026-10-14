@@ -177,3 +177,26 @@ certification blocker, not a reason to use modelled quotes as observed execution
 Full Orchestrator rerun: **3,034 passed, 25 skipped, 12 failed**, 589.70s. Remaining
 failures and diagnostics retained in the fixture log; lifecycle fixtures still
 missing eligible inputs and the rate-limiter timing test remain unresolved.
+
+## T-744 research retention and deletion integrity
+
+Three regressions failed originally. NIFTY minute candles are now protected by
+default from ordinary retention; the engine protects every configured underlying
+index. Tick retention remains 30 days and ordinary candles retain their current
+400-day policy. Symlink/escaped targets are rejected before deletion. Delete
+errors propagate; failed deletion cannot be reported as success. No deletion was
+run on runtime data. **23 storage/service/restart checks passed**, 5.10s.
+This preserves collected history; it does not manufacture ten years of data or
+prove historical coverage. Storage capacity and backup drills remain pending.
+
+## T-748 approval-boundary eligibility
+
+Two new regressions proved raw/legacy PENDING_APPROVAL rows could be approved
+with a written risk override despite absent eligibility or obsolete configuration.
+The live enforced no-override path now refuses missing/non-ELIGIBLE records and
+records whose configuration does not match the live gate configuration. Missing
+or unreadable configuration fails closed. Work runs in worker threads and original
+eligibility evidence is retained. **43 enforcement/lifecycle/attribution checks
+passed**, 40.10s; remaining monitor fixture repaired, **11 monitor/guard checks
+passed**, 27.00s. Further full regression and independent review remain required.
+No statistical threshold, committed gate mode or order functionality changed.

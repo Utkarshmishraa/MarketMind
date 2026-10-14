@@ -823,3 +823,5 @@ T-741: per-instrument receive/exchange freshness and truthful health implemented
 T-742: chronological same-minute OHLC and complete-minute aggregation corrected. Five new regressions failed originally; 96 affected checks passed. Partial aggregates are explicitly marked and excluded from completed series. Live reconciliation remains pending.
 
 T-746: archived option identity, per-contract UTC quote times and modelled-IV provenance implemented with legacy restore compatibility; full Insight suite 129 passed. Existing archive-before-prune checksum protection retained. No live database migration, ten-year dataset completion or expired-option tradability certification claimed.
+
+T-744: protected underlying-index candles and safe truthful pruning; three original regressions failed, 23 affected checks passed. T-748: approval boundary refuses absent or obsolete eligibility despite written risk override; two original regressions failed, 43 affected checks passed. Live data/certification remains pending.

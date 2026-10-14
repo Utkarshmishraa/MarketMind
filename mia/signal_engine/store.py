@@ -70,9 +70,11 @@ def _fsync_file(path: Path) -> None:
 
 
 class ParquetStore:
-    def __init__(self, root: Path, retention_days: Optional[Dict[str, int]] = None):
+    def __init__(self, root: Path, retention_days: Optional[Dict[str, int]] = None,
+                 preserve_candle_symbols: Sequence[str] = ("NIFTY 50",)):
         self.root = Path(root)
         self.retention_days = {**DEFAULT_RETENTION_DAYS, **(retention_days or {})}
+        self.preserve_candle_symbols = {safe_symbol(symbol) for symbol in preserve_candle_symbols}
 
     # -- paths
     def part_path(self, kind: str, symbol: str, day: date) -> Path:
@@ -218,20 +220,31 @@ class ParquetStore:
 
     # -- retention
     def prune(self, today: date) -> List[str]:
-        """Delete ``date=`` partitions older than the retention of their kind (by partition date)."""
+        """Retain underlying-index research candles; prune other kinds by policy.
+
+        No deletion is reported until it succeeds. Never follow a symbol/date
+        alias outside the configured storage root.
+        """
         removed: List[str] = []
+        root = self.root.resolve()
         for kind, keep in self.retention_days.items():
             base = self.root / kind
             if not base.is_dir():
                 continue
             for sym in base.iterdir():
+                if sym.is_symlink() or not sym.resolve().is_relative_to(root):
+                    raise ValueError("unsafe retention target")
+                if kind == "bars_1m" and sym.name.removeprefix("symbol=") in self.preserve_candle_symbols:
+                    continue
                 for d in sym.glob("date=*"):
                     try:
                         dd = date.fromisoformat(d.name.split("=", 1)[1])
                     except ValueError:
                         continue
                     if (today - dd).days > keep:
-                        shutil.rmtree(d, ignore_errors=True)
+                        if d.is_symlink() or not d.resolve().is_relative_to(root):
+                            raise ValueError("unsafe retention target")
+                        shutil.rmtree(d)
                         removed.append(f"{kind}/{sym.name}/{d.name}")
                 if sym.is_dir() and not any(sym.iterdir()):
                     sym.rmdir()
