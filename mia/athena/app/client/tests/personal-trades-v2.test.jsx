@@ -675,3 +675,12 @@ describe('T-607 collapsible summary band', () => {
     expect(html).toContain('data-testid="trade-file-body"');
   });
 });
+
+it('shows broker GTT triggers separately from MIA rule stop and risk', () => {
+  const p = {...T2, broker_gtt: {status: 'AVAILABLE', triggers: [{label: 'STOP_TRIGGER', trigger: 7, price: 6.9, quantity: 1, covers_position: false}]}};
+  const html = text(renderToStaticMarkup(<TradeFile row={{id: 'T2', kind: 'open', p}} ctx={ctxFor()} />));
+  expect(html).toContain('Broker GTT: STOP TRIGGER 7');
+  expect(html).toContain('limit 6.9');
+  expect(html).toContain('partial quantity');
+  expect(html).toContain('Separate from MIA rule risk');
+});

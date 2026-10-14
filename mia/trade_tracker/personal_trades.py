@@ -539,6 +539,33 @@ def _parse(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value.replace("Z", "+00:00")) if value else None
 
 
+def broker_gtt_for(position: dict, snapshot: dict) -> dict:
+    """Broker triggers are display evidence, never MIA risk levels or fills."""
+    result = {"status": snapshot.get("status", "UNAVAILABLE"), "as_of": snapshot.get("as_of"), "triggers": []}
+    quantity = _num(position.get("quantity"))
+    if result["status"] != "AVAILABLE" or not quantity:
+        return result
+    for item in snapshot.get("items", []):
+        if item.get("status") != "active" or any(item.get(k) != position.get(k) for k in ("exchange", "tradingsymbol")):
+            continue
+        if item.get("instrument_token") is not None and position.get("instrument_token") is not None and item["instrument_token"] != position["instrument_token"]:
+            continue
+        legs = item.get("legs") or []
+        valid = [leg for leg in legs if all(leg.get(k) == position.get(k) for k in ("exchange", "tradingsymbol", "product"))
+                 and leg.get("transaction_type") == ("SELL" if quantity > 0 else "BUY")
+                 and (_num(leg.get("quantity")) or 0) > 0 and (_num(leg.get("trigger")) or 0) > 0
+                 and (_num(leg.get("price")) or 0) > 0]
+        paired = item.get("type") == "two-leg" and len(valid) == len(legs) == 2
+        ordered = sorted(valid, key=lambda leg: leg["trigger"], reverse=quantity < 0)
+        for index, leg in enumerate(ordered):
+            result["triggers"].append({"id": item.get("id"), "trigger": leg["trigger"], "price": leg["price"],
+                                       "quantity": leg["quantity"], "covers_position": leg["quantity"] >= abs(quantity),
+                                       "label": "STOP_TRIGGER" if paired and index == 0 else "TARGET_TRIGGER" if paired else "EXIT_TRIGGER"})
+    if not result["triggers"]:
+        result["status"] = "NO_MATCHING_ACTIVE_EXIT"
+    return result
+
+
 class PersonalTracker(LivePriceMixin):
     def __init__(self, repo, cfg: PersonalConfig | None = None, transport: httpx.AsyncBaseTransport | None = None):
         self.repo, self.cfg, self.transport = repo, cfg or PersonalConfig(), transport
@@ -722,6 +749,18 @@ class PersonalTracker(LivePriceMixin):
         return body if isinstance(body, dict) else {"status": "UNAVAILABLE", "reasons": ["invalid levels body"]}
 
     # ── one poll ──
+    async def _fetch_gtts(self, client) -> dict:
+        _local(self.cfg.athena_base)
+        try:
+            response = await client.get(self.cfg.athena_base + "/broker/kite/gtts")
+            response.raise_for_status()
+            body = response.json()
+            if isinstance(body, dict) and body.get("status") == "AVAILABLE" and isinstance(body.get("items"), list):
+                return body
+        except (httpx.HTTPError, ValueError):
+            pass
+        return {"status": "UNAVAILABLE", "items": [], "as_of": None}
+
     async def sync_once(self, now: datetime | None = None, price_alerts: bool | None = None) -> dict:
         self.initialize()
         now = now or datetime.now(timezone.utc)
@@ -740,6 +779,9 @@ class PersonalTracker(LivePriceMixin):
             except Exception as exc:  # noqa: BLE001 - handled under the lock below
                 error = exc
             if error is None:
+                snapshot = await self._fetch_gtts(client)
+                for row in body.get("open", []):
+                    row["broker_gtt"] = broker_gtt_for(row, snapshot)
                 fills = await self._fetch_fills(client)
                 await self._refresh_budget(client, now)
         async with self._lock:
@@ -772,7 +814,7 @@ class PersonalTracker(LivePriceMixin):
                 "instrument_token": row.get("instrument_token"), "kind": row.get("kind"),
                 "underlying": row.get("underlying"), "expiry": row.get("expiry"), "strike": row.get("strike"),
                 "option_type": row.get("option_type"), "product": row.get("product"), "quantity": quantity,
-                "display_name": row.get("display_name"),
+                "display_name": row.get("display_name"), "broker_gtt": row.get("broker_gtt"),
                 "lot_size": row.get("lot_size"), "lots": row.get("lots"), "avg_price": _num(row.get("average_price")),
                 "avg_basis": "KITE_NET_AVERAGE", "ltp": _num(row.get("last_price")),
                 "side": "BUY" if (quantity or 0) > 0 else "SELL"}
@@ -1766,7 +1808,7 @@ class PersonalTracker(LivePriceMixin):
                 "lots": lots_of(pos.get("quantity"), pos.get("lot_size"), None if pos["status"] != "OPEN" else pos.get("lots")),
                 "leg_no": pos.get("leg_no"), "max_quantity": pos.get("max_quantity"),
                 "avg_price": entry, "avg_basis": pos.get("avg_basis"), "entry_price": pos.get("entry_price"),
-                "anchor_entry": pos.get("anchor_entry"), "ltp": ltp,
+                "anchor_entry": pos.get("anchor_entry"), "ltp": ltp, "broker_gtt": pos.get("broker_gtt"),
                 # open P&L = (LTP - average) x quantity on the fills basis; leg_pnl adds the realised part
                 "pnl": pos.get("pnl") if is_open else pos.get("realised"), "realised": pos.get("realised"),
                 "unrealised": pos.get("unrealised") if is_open else 0.0, "leg_pnl": pos.get("leg_pnl"),

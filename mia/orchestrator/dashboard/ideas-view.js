@@ -1688,6 +1688,11 @@
       `Current stop ${price(r.current_stop ?? r.stop)}${initialStopText(r) ? ` · ${initialStopText(r)}` : ''} · rule stop ${price(r.stop)} · trailing ${num(r.trailing_stop) ? price(r.trailing_stop) : 'not moved'}`,
       `Targets ${(r.targets || []).map(price).join(' / ') || '—'}${r.levels_status ? ` · levels ${r.levels_status}` : ''}`];
     if (levelsIssueText(r)) facts.push(levelsIssueText(r));
+    if (r.broker_gtt) {
+      const g = r.broker_gtt;
+      const triggers = (g.triggers || []).map(t => `${words(t.label)} ${price(t.trigger)} · limit ${price(t.price)} · qty ${t.quantity}${t.covers_position ? '' : ' (partial quantity)'}`).join(' / ');
+      facts.push(`Broker GTT: ${triggers || words(g.status)}${g.as_of ? ` · checked ${ist(g.as_of)}` : ''}. Trigger levels are separate from MIA rule risk; execution is not guaranteed.`);
+    }
     if (r.contract_state && r.contract_state !== 'VALID') facts.push(`Contract ${words(r.contract_state).toLowerCase()}: ${r.contract_reason || ''}`);
     const early = earlyExitText(r);
     if (early) parts.push(el('p', 'mon-verdict-line tone-bad early-exit-line', early));

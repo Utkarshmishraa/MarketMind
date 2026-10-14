@@ -803,6 +803,7 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                 # 8 Oct 2026: passed through (additive) so the desk can say NRML / carried overnight
                 "product": position.get("product"), "time_facts": position.get("time_facts"),
                 "display_name": position.get("display_name"),
+                "broker_gtt": position.get("broker_gtt"),
                 "stop": levels.get("stop"), "current_stop": levels.get("current_stop"),
                 "trailing_stop": levels.get("trailing_stop"), "targets": levels.get("targets") or [],
                 "levels_status": levels.get("status"), "verdict": position.get("verdict"),

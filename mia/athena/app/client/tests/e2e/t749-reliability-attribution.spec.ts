@@ -13,6 +13,7 @@ for (const [width, height] of [[1920, 1080], [1366, 768], [390, 844]]) {
     let classification = 'UNCONFIRMED';
     let version = 1;
     let failWrite = false;
+    let showGtt = false;
     const writes: unknown[] = [];
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -23,6 +24,9 @@ for (const [width, height] of [[1920, 1080], [1366, 768], [390, 844]]) {
         side: 'BUY', quantity: 1, avg_price: 10, ltp: 10, pnl: 0, status: 'OPEN', quote_stale: false,
         quote_age_seconds: 1, opened_at: FIXED, first_seen: FIXED, stop: 8, current_stop: 8,
         targets: [12], levels_status: 'AVAILABLE', verdict: {action: 'HOLD', headline: 'Synthetic fixture'},
+        broker_gtt: showGtt ? {status: 'AVAILABLE', as_of: FIXED, triggers: [
+          {label: 'STOP_TRIGGER', trigger: 7, price: 6.9, quantity: 1, covers_position: true},
+          {label: 'TARGET_TRIGGER', trigger: 13, price: 12.9, quantity: 1, covers_position: true}]} : null,
         alerts: [], link_candidates: [], idea: {idea_id: 'i1', symbol: 'SYNTHETIC', entry: 10, stop: 8, targets: [12]},
         link: {link_id: 'l1', idea_id: 'i1', basis: 'AUTO_SYMBOL', entered_at: FIXED,
           attribution: {state: classification, source: classification === 'UNCONFIRMED' ? 'MATCH_ONLY' : 'USER'}}}],
@@ -78,6 +82,14 @@ for (const [width, height] of [[1920, 1080], [1366, 768], [390, 844]]) {
     expect(writes[0]).toEqual({state: 'CONFIRMED_IDEA', position_id: 'p1'});
     await page.getByRole('button', {name: 'Independent decision', exact: true}).click();
     await expect(page.getByRole('button', {name: 'Independent decision', exact: true})).toHaveAttribute('aria-pressed', 'true');
+    showGtt = true;
+    await page.reload();
+    await page.getByRole('button', {name: 'Details for SYNTHETIC CE', exact: true}).click();
+    const detail = page.locator('.mon-detail:not([hidden])');
+    await expect(detail).toContainText('Broker GTT:');
+    await expect(detail).toContainText('limit 6.9');
+    await expect(detail).toContainText('rule stop 8');
+    await expect(detail).toContainText('execution is not guaranteed');
     expect(writes[1]).toEqual({state: 'INDEPENDENT', position_id: 'p1'});
     failWrite = true;
     await page.getByRole('button', {name: 'Leave unconfirmed', exact: true}).click();

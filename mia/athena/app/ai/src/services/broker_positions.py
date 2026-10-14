@@ -318,6 +318,44 @@ def _note_fills_change(net: list) -> None:
         _fills_signature = signature
 
 
+def gtts(client: httpx.Client | None = None) -> dict:
+    """Read-only GTT snapshot; omit account metadata and execution results.
+
+    Contract: https://kite.trade/docs/connect/v3/gtt/ (verified 14 Oct 2026).
+    Trigger values and limit order prices are different facts.
+    """
+    owned = client is None
+    client = client or httpx.Client(timeout=_timeout())
+    try:
+        response = _get(client, "/gtt/triggers", _headers())
+        body = response.json()
+        if not isinstance(body, dict) or body.get("status") != "success" or not isinstance(body.get("data"), list):
+            raise KiteUnavailable("Invalid GTT snapshot")
+        items = []
+        for row in body["data"]:
+            if not isinstance(row, dict):
+                raise KiteUnavailable("Invalid GTT row")
+            condition = row.get("condition") or {}
+            if not isinstance(condition, dict):
+                raise KiteUnavailable("Invalid GTT condition")
+            orders = row.get("orders") or []
+            triggers = condition.get("trigger_values") or []
+            if not isinstance(condition, dict) or not isinstance(orders, list) or not isinstance(triggers, list) or len(orders) != len(triggers) or not all(isinstance(order, dict) for order in orders):
+                continue
+            items.append({"id": row.get("id"), "status": row.get("status"), "type": row.get("type"),
+                          "exchange": condition.get("exchange"), "tradingsymbol": condition.get("tradingsymbol"),
+                          "instrument_token": condition.get("instrument_token"),
+                          "legs": [{"trigger": _known(trigger), "price": _known(order.get("price")),
+                                    **{k: order.get(k) for k in ("exchange", "tradingsymbol", "transaction_type", "product", "quantity")}}
+                                   for trigger, order in zip(triggers, orders)]})
+        return {"status": "AVAILABLE", "as_of": datetime.now(timezone.utc).isoformat(), "items": items}
+    except ValueError as exc:
+        raise KiteUnavailable("Invalid GTT JSON") from exc
+    finally:
+        if owned:
+            client.close()
+
+
 def positions(client: httpx.Client | None = None) -> dict:
     """Normalised net and day positions. Raises KiteUnconfigured / KiteSessionInvalid / KiteUnavailable."""
     headers = _headers()

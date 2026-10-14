@@ -221,6 +221,9 @@ function Summary({p, ctx, open}) {
   const terms = termsFor(p, {open, oneR: ctx.oneR});
   return <section className={styles.summary} aria-label="This trade in one look" data-testid="trade-summary">
     <p className={styles.sentence} data-testid="trade-sentence">{sentence}</p>
+    {open && p.broker_gtt ? <p className={styles.note} data-testid="broker-gtt">Broker GTT: {(p.broker_gtt.triggers || []).length
+      ? p.broker_gtt.triggers.map(t => `${String(t.label).replaceAll('_', ' ')} ${fmtPrice(t.trigger)} · limit ${fmtPrice(t.price)} · qty ${t.quantity}${t.covers_position ? '' : ' (partial quantity)'}`).join(' / ')
+      : String(p.broker_gtt.status).replaceAll('_', ' ')}. Separate from MIA rule risk; execution is not guaranteed.</p> : null}
     {risk ? <p className={styles.riskLine} data-unknown={risk.unknown ? 'true' : undefined} data-testid="risk-sentence">{risk.text}</p> : null}
     <div className={styles.sumGrid}>
       <dl className={styles.cards} aria-label="Key figures">

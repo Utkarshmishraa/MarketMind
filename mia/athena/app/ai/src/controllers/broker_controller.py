@@ -365,6 +365,16 @@ def personal_positions():
         raise _personal_error(error) from error
 
 
+@router.get('/broker/kite/gtts')
+def personal_gtts():
+    """Read-only broker exit-trigger evidence; never create or change GTTs."""
+    from src.services import broker_positions as bp
+    try:
+        return bp.gtts()
+    except (bp.KiteSessionInvalid, bp.KiteUnconfigured, bp.KiteUnavailable) as error:
+        raise _personal_error(error) from error
+
+
 @router.get('/broker/kite/margins')
 def kite_margins():
     """T-400.1: opening_balance, live_balance, collateral from GET /user/margins/equity; nothing else (M6).

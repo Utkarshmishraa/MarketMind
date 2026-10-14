@@ -26,7 +26,7 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 14 Oct 2026 11:59 IST (after `159372a1`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 14 Oct 2026 12:04 IST (after `bf7748fe`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
@@ -43,6 +43,8 @@ history. MIA's **Development** page reads this file.
 <!-- status:end -->
 
 ## Reliability implementation program — owner request 14 Oct 2026
+
+| T-754 | Display broker GTT exit triggers separately from MIA rule risk | Codex | IN PROGRESS; claimed 14 Oct develop | Named paths: mia/athena/app/ai/src/services/broker_positions.py, mia/athena/app/ai/src/controllers/broker_controller.py, mia/athena/app/ai/tests/test_broker_gtt.py, mia/trade_tracker/personal_trades.py, mia/trade_tracker/tests/test_broker_gtt.py, mia/orchestrator/ideas/monitor.py, mia/orchestrator/dashboard/ideas-view.js, mia/athena/app/client/components/personal-v2/TradeFile.jsx, mia/athena/app/client/tests/e2e/t749-reliability-attribution.spec.ts, mia/athena/app/client/tests/personal-trades-v2.test.jsx, docs/BOARD.md, docs/reviews/marketmind-reliability-reports.md. Read-only GET GTT snapshot, exact contract/product/exit-side matching, trigger and order prices kept distinct, inactive or failed reads never imply protection. GTT remains separate from MIA stop, historical R and alerts. Offline regression and fixed-clock UI verification; no broker mutation. |
 
 | T-753 | RECURRING Docker data-path wiring: paused ideas and unreachable personal levels | Codex | IN PROGRESS; claimed 14 Oct develop | Named paths: deploy/docker/compose.yaml, deploy/docker/Run-Docker.ps1, tests/ops/test_docker_compose_contract.py, docs/BOARD.md, docs/reviews/marketmind-reliability-reports.md. Verified local idea status reports missing credentials while feed ticks; personal level reasons report ConnectError. Wire Orchestrator read-only shared Kite session and required outbound network; correct Tracker ORCHESTRATOR_API_BASE_URL; share limiter across broker readers. Synthetic Compose contract regressions and complete release checks; no credential contents read or broker order mutations. |
 
