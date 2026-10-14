@@ -3,7 +3,10 @@ param(
     [ValidateSet('up', 'down', 'build', 'ps', 'logs')]
     [string]$Action = 'up',
     [ValidateSet('', 'live', 'dev')]
-    [string]$MachineRole = ''
+    [string]$MachineRole = '',
+    # T-760: this host's Kite redirect URL (registered in the Kite developer app). Saved under local-data, outside Git,
+    # and reused by later runs; when never set, Settings shows NOT CONFIGURED.
+    [string]$KiteRedirectUrl = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -84,6 +87,16 @@ foreach ($name in $requiredDataDirs) {
 # Compose bind-mounts these folders directly from the Windows checkout. Runtime data,
 # historical Kite candles and the server-side Kite session never live in container layers.
 $env:MARKETMIND_DATA_ROOT = $dataRoot.Replace('\', '/')
+$redirectFile = Join-Path $dataRoot 'kite-redirect-url'
+if ($KiteRedirectUrl) {
+    # Same rule as run-docker.sh: https://<host>/kite-callback, or http only on this machine.
+    $validRedirect = ($KiteRedirectUrl -match '^https://[A-Za-z0-9.-]+(:[0-9]+)?/kite-callback/?$') -or
+        ($KiteRedirectUrl -match '^http://(localhost|127\.0\.0\.1)(:[0-9]+)?/kite-callback/?$')
+    if (-not $validRedirect) { throw "Kite redirect must be https://<host>/kite-callback (http only for localhost), got '$KiteRedirectUrl'" }
+    Set-Content -LiteralPath $redirectFile -Value $KiteRedirectUrl -NoNewline
+}
+$env:MARKETMIND_KITE_REDIRECT_URL = ''
+if (Test-Path -LiteralPath $redirectFile) { $env:MARKETMIND_KITE_REDIRECT_URL = (Get-Content -LiteralPath $redirectFile -Raw).Trim() }
 Push-Location $PSScriptRoot
 try {
     $dockerArgs = @('compose', '--project-name', 'marketmind-local', '--file', 'compose.yaml')
@@ -103,6 +116,9 @@ try {
     if ($Action -eq 'up') {
         Write-Host 'Docker/main URL: http://localhost:3300 (develop remains on localhost:3000)' -ForegroundColor Green
         Write-Host 'Tailnet URL: run tailscale serve --bg http://127.0.0.1:3300, then tailscale serve status.' -ForegroundColor Cyan
+        if (-not $env:MARKETMIND_KITE_REDIRECT_URL) {
+            Write-Host 'Kite redirect not set: Settings shows NOT CONFIGURED. Rerun with -KiteRedirectUrl https://<tailnet name>/kite-callback.' -ForegroundColor Yellow
+        }
     }
 } finally {
     Pop-Location

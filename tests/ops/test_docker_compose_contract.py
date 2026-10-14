@@ -1,4 +1,5 @@
 """Docker Compose exposes one local web port and keeps internal APIs private."""
+import re
 from pathlib import Path
 
 import yaml
@@ -107,7 +108,7 @@ def test_state_uses_project_local_windows_bind_mounts_and_api_urls_use_service_d
         name: {mount["target"]: mount for mount in service.get("volumes", [])}
         for name, service in services.items()
     }
-    assert mount_targets["client"]["/app/.next/cache"]["source"].endswith("/client-cache")
+    assert mount_targets["client"]["/opt/mia/athena/app/client/.next/cache"]["source"].endswith("/client-cache")
     assert mount_targets["athena"]["/opt/mia/athena/app/ai/data"]["source"].endswith("/athena-state")
     assert mount_targets["athena"]["/opt/mia/athena/data"]["source"].endswith("/athena-candles")
     assert mount_targets["athena"]["/var/lib/mia/insight-session"]["source"].endswith("/insight-session")
@@ -236,16 +237,22 @@ def test_signal_engine_image_installs_its_locked_streaming_stack():
     assert "import pyarrow, polars, duckdb, numba" in dockerfile
 
 
-def test_kite_redirect_url_uses_the_single_canonical_local_address():
+def test_kite_redirect_url_is_configured_per_host_and_never_committed():
+    """T-760 (C-02): the callback registered with Kite differs per host (laptop tailnet name, cloud VM tailnet name).
+    Compose takes it from the runner; no machine name is committed, and an unset value reaches Settings as
+    NOT CONFIGURED instead of another machine's address."""
     client = load_compose()["services"]["client"]
     runner = DOCKER_RUNNER.read_text(encoding="utf-8")
+    linux_runner = (ROOT / "deploy" / "docker" / "run-docker.sh").read_text(encoding="utf-8")
 
-    assert client["environment"]["MIA_KITE_REDIRECT_URL"] == "https://laptop-33v4igm1.tailfa041a.ts.net/kite-callback"
+    assert client["environment"]["MIA_KITE_REDIRECT_URL"] == "${MARKETMIND_KITE_REDIRECT_URL:-}"
     assert client["environment"]["MARKETMIND_ROLE"] == "${MARKETMIND_ROLE:-}"
     assert "[ValidateSet('', 'live', 'dev')]" in runner
     assert "$env:MARKETMIND_ROLE = $MachineRole" in runner
-    assert "KiteRedirectUrl" not in runner
-    assert "laptop-33v4igm1.tailfa041a.ts.net/kite-callback" in COMPOSE.read_text(encoding="utf-8")
+    assert "[string]$KiteRedirectUrl" in runner
+    assert "$env:MARKETMIND_KITE_REDIRECT_URL" in runner
+    for text in (COMPOSE.read_text(encoding="utf-8"), runner, linux_runner):
+        assert ".ts.net" not in text and "laptop-" not in text
 
 
 def test_windows_client_image_includes_shared_orchestrator_module_and_build_urls():
@@ -289,3 +296,13 @@ def test_windows_runner_packages_only_board_and_ux_review_documents():
     assert "'^docs/designs/screens" not in runner
     assert "COPY docs/ /opt/mia/docs/" in dockerfile
     assert "COPY --from=build --chown=node:node /opt/mia/docs /opt/mia/docs" in dockerfile
+
+
+def test_client_cache_mount_is_the_running_apps_next_cache():
+    """T-760 (C-02): the writable cache mount must be the app's own .next/cache (the container root is read-only);
+    it used to target /app/.next/cache, a path the app never uses."""
+    client = load_compose()["services"]["client"]
+    runtime = client["build"]["dockerfile_inline"].split("AS runtime", 1)[1]
+    workdir = re.search(r"^\s*WORKDIR\s+(\S+)", runtime, re.M).group(1)
+    targets = [mount["target"] for mount in client["volumes"]]
+    assert targets == [f"{workdir}/.next/cache"]

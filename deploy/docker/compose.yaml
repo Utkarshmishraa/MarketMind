@@ -88,7 +88,7 @@ services:
     volumes:
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/client-cache
-        target: /app/.next/cache
+        target: /opt/mia/athena/app/client/.next/cache
         bind:
           create_host_path: true
     cap_drop: [ALL]
@@ -106,7 +106,8 @@ services:
       TRACKER_URL: http://tracker:8002
       INSIGHT_DATA_INTERNAL_URL: http://insight-data:8004
       MARKETMIND_ROLE: ${MARKETMIND_ROLE:-}
-      MIA_KITE_REDIRECT_URL: https://laptop-33v4igm1.tailfa041a.ts.net/kite-callback
+      # Per host (T-760): set by run-docker.sh kite-redirect or Run-Docker.ps1 -KiteRedirectUrl; unset = NOT CONFIGURED.
+      MIA_KITE_REDIRECT_URL: ${MARKETMIND_KITE_REDIRECT_URL:-}
     depends_on:
       athena: {condition: service_healthy}
       orchestrator: {condition: service_healthy}

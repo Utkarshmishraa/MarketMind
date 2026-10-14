@@ -24,7 +24,7 @@ Open the HTTPS URL printed by `tailscale serve status` on a signed-in tailnet de
 
 ## Kite callback and machine role
 
-The Docker Kite callback for the Tailnet setup is `https://laptop-33v4igm1.tailfa041a.ts.net/kite-callback`. Register that exact HTTPS address in the Kite developer app when logging in through Docker/main; a localhost callback sends remote browsers to their own device. Use `-MachineRole live` only when this Windows PC should own the Kite session; use `-MachineRole dev` on a development PC. With no role selected, Settings reports “Machine role not set” rather than guessing.
+The Kite callback is set per host and kept outside Git (T-760): it is this machine's tailnet HTTPS name followed by `/kite-callback`, as printed by `tailscale serve status`. Save it once with `Run-Docker.ps1 -Action up -KiteRedirectUrl https://<tailnet name>/kite-callback` (Windows) or `run-docker.sh kite-redirect https://<tailnet name>/kite-callback` (Linux); later runs reuse it. Register the exact same address in the Kite developer app. A localhost callback sends remote browsers to their own device, so use it only for logins on the host itself. When no callback is saved, Settings shows NOT CONFIGURED. Use `-MachineRole live` only when this Windows PC should own the Kite session; use `-MachineRole dev` on a development PC. With no role selected, Settings reports “Machine role not set” rather than guessing.
 
 The owner-managed Kite key/session is kept server-side in the ignored local data folder; it is never injected into the client bundle. The stack has no order container or automatic order capability, and currently does not include the AIAD service/model. The Python APIs and Kite WebSocket collector are available only to containers on the internal network. The collector persists its tick spool under the host-mounted replay data directory, and its port is not published. The client image contains no Python source. The production build omits source maps, while browser-delivered JavaScript, HTML, and CSS remain inspectable by design.
 
@@ -44,6 +44,7 @@ State lives under `MARKETMIND_HOME` (default `/srv/marketmind`): `data/` (the bi
 
 ```bash
 sudo deploy/docker/run-docker.sh prepare
+deploy/docker/run-docker.sh kite-redirect https://<vm tailnet name>/kite-callback
 deploy/docker/run-docker.sh up --role live
 deploy/docker/run-docker.sh rollback
 ```
