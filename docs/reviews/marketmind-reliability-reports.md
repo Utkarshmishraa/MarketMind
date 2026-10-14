@@ -215,3 +215,25 @@ lock-directory deployment and measured API volume remain operational acceptance.
 T-748 unreadable-version regression: **3 passed**, 9.29s. Missing eligibility,
 obsolete configuration and unreadable live configuration all refuse a written
 risk override without approving or altering the original inbox state.
+
+## T-750 shared staged planner completeness
+
+The Orchestrator's own staged premium helper (also used by replay) independently
+called missing-minute buckets completed. Three regressions failed on old code.
+It now deduplicates minute identities and requires five consecutive closed slots;
+passing time and repeated rows cannot supply missing evidence. **57 staged/live-
+replay regression checks passed**, 33.97s. No parameter or profitability claim changed.
+
+## T-751 implementation-bound strategy evidence
+
+The previous gate fingerprint covered configuration only: changing staged rules,
+indicators, outcome logic or certification code could reuse an old cache version.
+The fingerprint now includes named executable economic rules and authoritative
+session/calendar/instrument reference inputs, using exact bytes and relative names.
+Missing required source fails closed; identical relocated inputs produce the same
+version. Certification reports include a separate implementation digest. Cached
+config-only evidence is intentionally obsolete and must be regenerated; this does
+not authorize another look at a spent holdout. Routing-only configuration remains
+version-neutral. **88 fingerprint/certification/gate/approval tests passed**, 29.70s.
+The source list must be maintained when new economic dependencies are introduced.
+Full release verification and actual statistical certification are still pending.

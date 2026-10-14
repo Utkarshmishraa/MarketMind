@@ -299,11 +299,15 @@ def first_stage(symbol: str, prev: DailyContext, bars: list[Bar], side: str, par
 def _five_minute_highs(bars: list[Bar]) -> list[tuple[datetime, float, float]]:
     """(bucket end, high, low) for completed 5-minute buckets of 1-minute bars."""
     buckets: dict[datetime, list[Bar]] = {}
-    for bar in bars:
-        start = bar.ts.replace(minute=bar.ts.minute // 5 * 5, second=0, microsecond=0)
+    # One authoritative row per minute; duplicate arrivals cannot supply a gap.
+    unique = {bar.ts.astimezone(IST): bar for bar in bars}
+    for ts, bar in sorted(unique.items()):
+        start = ts.replace(minute=ts.minute // 5 * 5, second=0, microsecond=0)
         buckets.setdefault(start, []).append(bar)
     return [(start + timedelta(minutes=5), max(b.high for b in group), min(b.low for b in group))
-            for start, group in sorted(buckets.items())]
+            for start, group in sorted(buckets.items())
+            if len(group) == 5 and all(b.ts.astimezone(IST) == start + timedelta(minutes=i)
+                                      for i, b in enumerate(group))]
 
 
 def plan_idea(setup: StagedSetup, option: list[Bar], params: dict,
