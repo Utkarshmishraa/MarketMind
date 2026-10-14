@@ -825,3 +825,5 @@ T-742: chronological same-minute OHLC and complete-minute aggregation corrected.
 T-746: archived option identity, per-contract UTC quote times and modelled-IV provenance implemented with legacy restore compatibility; full Insight suite 129 passed. Existing archive-before-prune checksum protection retained. No live database migration, ten-year dataset completion or expired-option tradability certification claimed.
 
 T-744: protected underlying-index candles and safe truthful pruning; three original regressions failed, 23 affected checks passed. T-748: approval boundary refuses absent or obsolete eligibility despite written risk override; two original regressions failed, 43 affected checks passed. Live data/certification remains pending.
+
+T-747: actual grant spacing after delayed wakeups corrected; deterministic regression failed originally. 34 related checks passed, then 10 limiter checks passed after final delay-loop correction. Network latency and live API volume remain unverified.

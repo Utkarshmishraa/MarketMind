@@ -116,12 +116,53 @@ def reserve(family: str, now=time.time) -> float:
 
 
 async def acquire(family: str) -> None:
-    wait = await asyncio.to_thread(reserve, family)
-    if wait > 0:
-        await asyncio.sleep(wait)
+    # Grant in the worker while holding the shared lock. Scheduling a future
+    # reservation then sleeping outside the lock can compress grants after a
+    # delayed wakeup, despite correctly spaced reservation timestamps.
+    await asyncio.to_thread(acquire_sync, family)
+
+
+def _grant_in(path: Path, step: float) -> None:
+    import fcntl
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a+") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            handle.seek(0)
+            try:
+                next_at = float(handle.read().strip() or 0)
+            except ValueError:
+                next_at = 0.0
+            while True:
+                delay = next_at - time.time()
+                if delay <= 0:
+                    break
+                time.sleep(delay)
+            granted = time.time()
+            handle.seek(0)
+            handle.truncate()
+            handle.write(repr(granted + step))
+            handle.flush()
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def acquire_sync(family: str) -> None:
-    wait = reserve(family)
-    if wait > 0:
-        time.sleep(wait)
+    step, path = interval(family), _state_file(family)
+    try:
+        try:
+            return _grant_in(path, step)
+        except OSError:
+            fallback = _fallback_dir() / path.name
+            if fallback == path:
+                raise
+            return _grant_in(fallback, step)
+    except (ImportError, OSError):
+        with _local:
+            next_at = _local_next.get(family, 0.0)
+            while True:
+                delay = next_at - time.time()
+                if delay <= 0:
+                    break
+                time.sleep(delay)
+            _local_next[family] = time.time() + step

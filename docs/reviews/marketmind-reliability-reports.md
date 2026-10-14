@@ -200,3 +200,18 @@ eligibility evidence is retained. **43 enforcement/lifecycle/attribution checks
 passed**, 40.10s; remaining monitor fixture repaired, **11 monitor/guard checks
 passed**, 27.00s. Further full regression and independent review remain required.
 No statistical threshold, committed gate mode or order functionality changed.
+
+## T-747 actual request pacing
+
+A deterministic virtual-clock regression reproduces the shared-limiter failure:
+reserved timestamps remained spaced, but a late wakeup let the next call proceed
+immediately. Actual grants now update the next slot under the shared process lock;
+async callers wait in a worker, not on the event loop. Endpoint-family intervals
+are unchanged. **34 limiter/reliability checks passed**, 14.68s; after the final
+single-clock delay-loop correction, **10 limiter checks passed**, 2.05s. This does
+not prove broker/network latency or cross-container writer exclusivity. Shared
+lock-directory deployment and measured API volume remain operational acceptance.
+
+T-748 unreadable-version regression: **3 passed**, 9.29s. Missing eligibility,
+obsolete configuration and unreadable live configuration all refuse a written
+risk override without approving or altering the original inbox state.
