@@ -228,7 +228,7 @@ def test_signal_engine_image_installs_its_locked_streaming_stack():
     build = service["build"]
     dockerfile = build["dockerfile_inline"]
 
-    assert service["image"] == "marketmind-local/signal-engine:dev"
+    assert service["image"] == "marketmind-local/signal-engine:${MARKETMIND_IMAGE_TAG:-dev}"  # T-759
     assert build["context"].endswith("/mia")
     assert "COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt" in dockerfile
     assert "COPY requirements/signal-engine.optional.txt /tmp/signal-engine.optional.txt" in dockerfile

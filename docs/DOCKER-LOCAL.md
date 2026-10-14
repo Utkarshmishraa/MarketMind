@@ -35,3 +35,21 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\docker\Run-Dock
 ```
 
 Stopping the Docker stack does not remove the tailnet Serve rule; run `tailscale serve off` if remote access should stop too. The old named volumes are not used by the Windows stack after this storage change. Do not delete them until their contents have been migrated and verified. For the runtime check, confirm all six services are healthy with `Run-Docker.ps1 ps`, open the local URL, and verify that the pages render their expected states.
+
+## Linux host (cloud VM, T-759)
+
+On a Linux host (the planned Oracle Ampere A1 VM, arm64) use `deploy/docker/run-docker.sh` instead of `Run-Docker.ps1`.
+State lives under `MARKETMIND_HOME` (default `/srv/marketmind`): `data/` (the bind mounts), `contexts/<sha>/`
+(committed source used for each build) and `deploy/current` + `deploy/previous` (deployed commits).
+
+```bash
+sudo deploy/docker/run-docker.sh prepare
+deploy/docker/run-docker.sh up --role live
+deploy/docker/run-docker.sh rollback
+```
+
+`prepare` creates each data directory owned by the container user (10001 for the Python services, 1000 for the
+client) with mode 0750; without it Docker would create root-owned directories that the services cannot write.
+`up` refuses to start while a directory is missing or has the wrong owner. Images are tagged with the commit, so
+`rollback` restarts the previous deployment's images without rebuilding. Nothing deletes volumes or images; prune old
+image tags by hand when disk space needs it. Remote access stays Tailscale Serve to `http://127.0.0.1:3300`.
