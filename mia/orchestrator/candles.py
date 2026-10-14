@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 import market_schedule
+from market_contracts.kite_session import response_session_expired
 from orchestrator.kite_messages import KITE_LOGIN_MESSAGE
 
 _log = logging.getLogger(__name__)
@@ -276,7 +277,7 @@ async def fetch_zerodha_candles(
     try:
         response = await client.get(f"{_insight_data_base()}/api/market/historical/{instrument_token}/{zerodha_interval}",
                                     params=params)
-        if response.status_code in (401, 403):
+        if response_session_expired(response):          # Kite 401/403 or the gateway's TOKEN_EXPIRED (T-763)
             raise PermissionError(
                 f"{KITE_LOGIN_MESSAGE} (Kite rejected the token, HTTP {response.status_code})"
             )

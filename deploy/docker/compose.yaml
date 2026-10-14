@@ -1,7 +1,7 @@
 name: marketmind-local
 
 x-python-defaults: &python-defaults
-  image: marketmind-local/python-api:dev
+  image: marketmind-local/python-api:${MARKETMIND_IMAGE_TAG:-dev}
   build:
     context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
     dockerfile_inline: |
@@ -43,7 +43,7 @@ x-python-defaults: &python-defaults
 
 services:
   client:
-    image: marketmind-local/client:dev
+    image: marketmind-local/client:${MARKETMIND_IMAGE_TAG:-dev}
     build:
       context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
       dockerfile_inline: |
@@ -295,7 +295,7 @@ services:
 
   signal-engine:
     <<: *python-defaults
-    image: marketmind-local/signal-engine:dev
+    image: marketmind-local/signal-engine:${MARKETMIND_IMAGE_TAG:-dev}
     build:
       context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
       dockerfile_inline: |

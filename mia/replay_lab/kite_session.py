@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import sys
 
+from market_contracts.kite_session import response_session_expired
+
 # EX_NOPERM (sysexits.h). Reserved: batch_scheduler.runner maps it to MESSAGE and skips the retries.
 EXIT_KITE_SESSION = 77
 MESSAGE = "Kite session not valid on this machine: log in on the live machine"
@@ -28,10 +30,10 @@ def _error_type(response) -> str:
 
 
 def raise_if_session_invalid(response) -> None:
-    """Raise KiteSessionInvalid for HTTP 401/403 (the body's error_type, e.g. TokenException, is kept; never the
-    token)."""
+    """Raise KiteSessionInvalid for HTTP 401/403 from Kite, or the shared gateway's TOKEN_EXPIRED answer (HTTP 503,
+    T-763). The body's error_type, e.g. TokenException, is kept; never the token."""
     code = getattr(response, "status_code", None)
-    if code in (401, 403):
+    if response_session_expired(response):
         kind = _error_type(response)
         raise KiteSessionInvalid(f"{MESSAGE} (HTTP {code}{' ' + kind if kind else ''})")
 

@@ -1,0 +1,107 @@
+"""T-759 (C-01): the Linux runner prepares bind-mount directories with container ownership, tags images by commit
+and can restart the previous deployment, without ever deleting volumes. No Docker daemon is used: every functional
+case stops before the first docker call."""
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+RUNNER = ROOT / "deploy" / "docker" / "run-docker.sh"
+COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
+BASH = shutil.which("bash")
+needs_bash = pytest.mark.skipif(BASH is None, reason="bash is not installed")
+
+
+def compose_data_dirs() -> set[str]:
+    """Every host directory compose bind-mounts below MARKETMIND_DATA_ROOT."""
+    services = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]
+    found = set()
+    for service in services.values():
+        for mount in service.get("volumes", []):
+            match = re.fullmatch(r"\$\{MARKETMIND_DATA_ROOT:\?[^}]*\}/(.+)", mount["source"])
+            assert match, f"bind source outside the data root: {mount['source']}"
+            found.add(match.group(1))
+    return found
+
+
+def run(*args, env=None, cwd=None):
+    full_env = {**os.environ, **(env or {})}
+    return subprocess.run([BASH, str(RUNNER), *args], capture_output=True, text=True, env=full_env, cwd=cwd,
+                          timeout=60)
+
+
+def test_runner_is_committed_with_unix_line_endings_and_valid_syntax():
+    assert b"\r\n" not in RUNNER.read_bytes()
+    if BASH:
+        assert subprocess.run([BASH, "-n", str(RUNNER)], capture_output=True).returncode == 0
+
+
+@needs_bash
+def test_plan_covers_exactly_the_compose_bind_mounts_with_container_owners(tmp_path):
+    result = run("plan", env={"MARKETMIND_DATA_ROOT": str(tmp_path)})
+    assert result.returncode == 0, result.stderr
+    rows = {Path(line.split()[0]).name: line.split()[1:] for line in result.stdout.splitlines()}
+    assert set(rows) == compose_data_dirs()
+    assert rows["client-cache"] == ["1000:1000", "0750"]
+    assert all(rows[name] == ["10001:10001", "0750"] for name in rows if name != "client-cache")
+
+
+@needs_bash
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="the refusal is for non-root callers")
+def test_prepare_refuses_without_root(tmp_path):
+    result = run("prepare", env={"MARKETMIND_DATA_ROOT": str(tmp_path / "data")})
+    assert result.returncode != 0 and "root" in result.stderr
+    assert not (tmp_path / "data").exists()
+
+
+@needs_bash
+def test_up_refuses_before_docker_when_data_directories_are_missing(tmp_path):
+    result = run("up", env={"MARKETMIND_DATA_ROOT": str(tmp_path / "data"), "PATH": os.environ["PATH"]})
+    assert result.returncode != 0
+    assert "prepare" in result.stderr and "missing" in result.stderr
+
+
+@needs_bash
+def test_build_refuses_committed_credential_or_database_paths(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "deploy" / "docker").mkdir(parents=True)
+    shutil.copy(RUNNER, repo / "deploy" / "docker" / "run-docker.sh")
+    shutil.copy(COMPOSE, repo / "deploy" / "docker" / "compose.yaml")
+    (repo / "mia").mkdir()
+    (repo / "mia" / "app.py").write_text("print('x')\n")
+    (repo / "mia" / "state.sqlite3").write_text("not really a database\n")
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run([*git[:3], "init", "-q"], check=True)
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "fixture"], check=True)
+    result = subprocess.run([BASH, str(repo / "deploy" / "docker" / "run-docker.sh"), "build"], capture_output=True,
+                            text=True, timeout=60, env={**os.environ, "MARKETMIND_HOME": str(tmp_path / "home")})
+    assert result.returncode != 0 and "refusing to build" in result.stderr
+    assert not (tmp_path / "home" / "contexts").exists() or not any((tmp_path / "home" / "contexts").iterdir())
+
+
+def test_images_are_tagged_by_commit_so_the_previous_deployment_can_restart():
+    services = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]
+    images = {service["image"] for service in services.values()}
+    assert images == {"marketmind-local/python-api:${MARKETMIND_IMAGE_TAG:-dev}",
+                      "marketmind-local/client:${MARKETMIND_IMAGE_TAG:-dev}",
+                      "marketmind-local/signal-engine:${MARKETMIND_IMAGE_TAG:-dev}"}
+    runner = RUNNER.read_text(encoding="utf-8")
+    assert 'export MARKETMIND_IMAGE_TAG="${sha:0:12}"' in runner
+    rollback = runner.split("    rollback)", 1)[1].split(";;", 1)[0]
+    assert "--no-build" in rollback and "compose build" not in rollback
+
+
+def test_runner_builds_only_committed_source_and_never_deletes_volumes_or_images():
+    runner = RUNNER.read_text(encoding="utf-8")
+    assert 'git -C "$REPO_ROOT" archive --format=tar "$sha"' in runner
+    assert "rev-parse --verify HEAD" in runner
+    for forbidden in ("down -v", "--volumes", "volume rm", "image rm", "rmi", "rm -rf", "system prune"):
+        assert forbidden not in runner, forbidden

@@ -71,3 +71,7 @@ User approved `synchronous=NORMAL` with WAL for the MarketMind SQLite databases 
 
 ## 9 Oct 2026: desk writes need a desk login (T-367, user decision)
 The local API token protects mutating routes. Machine-to-machine routes require the token; the desk's own writes (approve/reject, acknowledge, AI ask) require a desk login: a passcode like the LAN passcode (T-231), writes bound to that session. Chosen by the user over the same-origin-cookie option after the independent security review (docs/reviews/2026-10/t367-security-review.md) blocked the first build.
+
+
+## 15 Oct 2026: cloud transformation ADRs approved (owner)
+The owner approved ADR-C1..C8 in `docs/transformation/README.md`: Compose modular monolith; SQLite + Parquet/DuckDB, no PostgreSQL in v1; one Oracle Always Free A1 VM (2 OCPU / 12 GB) later, Docker on the laptop until then (this replaces the 11 Oct "no cloud VM" decision for the target); Tailscale-only access; one Kite session owner; long-term storage of Kite data for personal research/ML approved; backups pulled by the laptop when online plus an on-demand export to an external disk, with a hard laptop disk budget; local AI loads only on the GPU. Tickets T-759..T-768 (C-01..C-10).

@@ -366,7 +366,7 @@ class Engine:
                 engine[sym] = list(rt.today)
         except Exception as exc:
             emit("reconcile_sample_failed", error=type(exc).__name__)
-            if getattr(exc, "status", 0) == 403:
+            if getattr(exc, "session_invalid", False):       # Kite 401/403 or gateway TOKEN_EXPIRED (T-763)
                 emit("kite_session_invalid", where="reconcile_sample")
             return None
         report = rs.compare_bar_sets(engine, kite, tolerance_pct=rc.tolerance_pct, volume_tolerance_pct=rc.volume_tolerance_pct,
@@ -618,7 +618,7 @@ class Engine:
             except Exception as exc:                              # stays gap_open
                 self.warmup["failed"] += 1
                 emit("backfill_failed", symbol=sym, error=type(exc).__name__)
-                if getattr(exc, "status", 0) == 403:
+                if getattr(exc, "session_invalid", False):       # Kite 401/403 or gateway TOKEN_EXPIRED (T-763)
                     emit("kite_session_invalid", where="backfill")
                     break
 

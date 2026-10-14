@@ -128,6 +128,22 @@ def test_session_expiry_and_rate_limit_map_to_statuses(tmp_path):
         assert exc.value.status == expected
 
 
+def test_gateway_expired_session_answer_maps_to_the_reconnect_message(tmp_path):
+    """T-763: Insight answers an expired token with 503 + status TOKEN_EXPIRED (insight_data/api.py _STATUS_HTTP; the
+    mapping itself is pinned by orchestrator/tests/test_kite_session_expiry_contract.py), not with 403."""
+
+    class ExpiredGateway(FakeKite):
+        async def get(self, url, headers=None, params=None):
+            self.calls.append({"url": url})
+            return FakeResponse(503, {"status": "TOKEN_EXPIRED", "provider": "KITE", "detail": "Kite session expired"})
+
+    now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
+    with pytest.raises(svc.KiteHistoryError) as exc:
+        _run(svc.get_candles("NIFTY", "5minute", now - timedelta(days=1), now,
+                             **_deps(ExpiredGateway(), tmp_path), token=1))
+    assert exc.value.status == 503 and "session expired" in str(exc.value)
+
+
 def test_shared_service_failure_without_cache_is_reported(tmp_path):
     now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
     with pytest.raises(svc.KiteHistoryError) as exc:
@@ -471,3 +487,26 @@ def test_t542_unknown_equity_is_an_honest_404_naming_the_lists_checked(tmp_path,
     with pytest.raises(svc.KiteHistoryError) as exc:
         _run(svc.get_candles("NOSUCHCO", "5minute", now - timedelta(days=1), now, **_deps(fake, tmp_path), instruments_loader=dump))
     assert exc.value.status == 404 and fake.calls == [] and "NSE/BSE instrument list" in str(exc.value)
+
+
+def test_session_expiry_rule_matches_the_shared_copy():
+    """T-763: Athena's copy of market_contracts/kite_session.py must agree with the shared rule."""
+    spec = importlib.util.spec_from_file_location(
+        "shared_kite_session", Path(__file__).resolve().parents[4] / "market_contracts" / "kite_session.py")
+    shared = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(shared)
+
+    class Body(FakeResponse):
+        pass
+
+    class NoJson:
+        def __init__(self, status):
+            self.status_code = status
+
+        def json(self):
+            raise ValueError("not json")
+
+    cases = [Body(403, {}), Body(401, None), Body(503, {"status": "TOKEN_EXPIRED"}), Body(503, {"status": "DISCONNECTED"}),
+             Body(429, {"status": "error"}), Body(200, {"status": "TOKEN_EXPIRED"}), Body(500, []), NoJson(503), NoJson(403)]
+    for response in cases:
+        assert svc.response_session_expired(response) == shared.response_session_expired(response), response.status_code
