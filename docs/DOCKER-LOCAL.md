@@ -54,3 +54,18 @@ client) with mode 0750; without it Docker would create root-owned directories th
 `up` refuses to start while a directory is missing or has the wrong owner. Images are tagged with the commit, so
 `rollback` restarts the previous deployment's images without rebuilding. Nothing deletes volumes or images; prune old
 image tags by hand when disk space needs it. Remote access stays Tailscale Serve to `http://127.0.0.1:3300`.
+
+## Backup to an external disk (T-769)
+
+All MarketMind data lives in `D:\MarketMind\local-data`. Attach the external disk, then double-click
+`Backup-MarketMind-Data.cmd` (or run `Backup-MarketMind-Data.cmd E:\`). Each run creates
+`E:\MarketMind-Backups\<PC>-<date-time>\` with the data, a `MANIFEST.json` (SHA-256 of every file) and a `COMPLETE`
+marker once every copied file has been verified. Running containers are stopped for the copy and started again; this is
+refused on weekdays from 08:15 to 15:45 IST. Old backups are never deleted: remove them yourself when the disk fills.
+The Kite key, secret and session files are not copied unless `-IncludeSecrets` is given, so enter them again in
+Settings after a restore. To re-check a backup later:
+`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\Backup-MarketMindData.ps1 -Verify E:\MarketMind-Backups\<folder>`.
+
+To restore, stop the stack (`Run-Docker.ps1 -Action down`), copy the backup's `local-data` folder back to
+`D:\MarketMind\local-data`, start the stack and enter the Kite key and secret in Settings.
+
