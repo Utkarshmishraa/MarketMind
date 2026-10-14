@@ -1565,6 +1565,8 @@
     const lots = num(r.lots) ? ` (${r.lots} lot${r.lots === 1 ? '' : 's'}${lotSz ? ` × ${lotSz}` : ''})` : (lotSz ? ` (Lot ${lotSz})` : '');
     const stopNow = r.current_stop ?? r.stop;
     const t = r.targets || [];
+    const gttStops = (r.broker_gtt?.triggers || []).filter(t => t.label === 'STOP_TRIGGER');
+    const gttTargets = (r.broker_gtt?.triggers || []).filter(t => t.label === 'TARGET_TRIGGER');
     const v = r.verdict;
     const last = r.last_alert;
     return {
@@ -1572,9 +1574,9 @@
       qty: [`${num(r.quantity) ? r.quantity : '—'}${lots} · ${price(r.avg_price)}`, '', `Quantity as the Tracker reports it${num(r.lot_size) ? ` · lot size ${r.lot_size}` : ''} · average price ${price(r.avg_price)}`],
       pnl: [signedMoney(r.pnl),
         num(r.pnl) ? (r.pnl > 0 ? 'pos' : r.pnl < 0 ? 'neg' : '') : '', `Open P&L from the Tracker (gross, costs not included)${num(r.pnl_pct) ? ` · ${r.pnl_pct > 0 ? '+' : ''}${r.pnl_pct.toFixed(1)}%` : ''}`],
-      sl: [`${price(stopNow)}${num(r.trailing_stop) ? ' ↑' : ''}`, '',
+      sl: [`${price(stopNow)}${num(r.trailing_stop) ? ' ↑' : ''}${gttStops.length ? ` · GTT ${gttStops.map(t => price(t.trigger)).join(' / ')}` : ''}`, '',
         `Current stop ${price(stopNow)}${initialStopText(r) ? ` · ${initialStopText(r)}` : ''} · rule stop ${price(r.stop)} · trailing ${num(r.trailing_stop) ? price(r.trailing_stop) : 'not moved'}${r.levels_status ? ` · levels ${r.levels_status}` : ''}`],
-      tg: [price(t[0]), '', t.length ? `Targets ${t.map(price).join(' / ')}` : 'No MIA targets for this position'],
+      tg: [`${price(t[0])}${gttTargets.length ? ` · GTT ${gttTargets.map(t => price(t.trigger)).join(' / ')}` : ''}`, '', t.length ? `MIA targets ${t.map(price).join(' / ')}` : 'No MIA targets for this position'],
       last: [last ? `${words(last.type)} ${hhmm(last.at)}` : '—', '', last ? `${words(last.type)} at ${ist(last.at)}` : 'No alert yet'],
       verdict: r.closing ? ['CLOSED', 'closed', 'Closed · leaves the table shortly']
         : v ? [v.action, VERDICT_TONE[v.action] || v.tone || '', v.headline || ''] : ['—', 'na', 'Verdict unavailable: needs LTP, average price and a stop'],
