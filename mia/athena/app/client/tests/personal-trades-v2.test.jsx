@@ -684,3 +684,15 @@ it('shows broker GTT triggers separately from MIA rule stop and risk', () => {
   expect(html).toContain('partial quantity');
   expect(html).toContain('Separate from MIA rule risk');
 });
+
+it('uses current broker GTT risk and targets without inventing an entry stop', () => {
+  const p = {...T2, avg_price:10, ltp:11, levels:{status:'UNAVAILABLE',stop:null,targets:[]}, levels_at_entry:null,user_plan:null,
+    risk_now:{stop:7.9,stop_source:'BROKER_GTT',r_multiple_now:null},
+    broker_gtt:{status:'AVAILABLE',triggers:[{label:'STOP_TRIGGER',trigger:8,price:7.9,quantity:1,covers_position:true},{label:'TARGET_TRIGGER',trigger:12,price:11.9,quantity:1,covers_position:true}]}};
+  const cards = keyCards(p,{open:true,now:NOW});
+  expect(cards.find(c=>c.key==='stop').sub).toContain('broker GTT');
+  expect(cards.find(c=>c.key==='target').value).toMatch(/^12/);
+  expect(cards.find(c=>c.key==='target').sub).toContain('broker GTT trigger');
+  expect(cards.find(c=>c.key==='r').sub).toBe('no stop recorded at entry');
+  expect(openRowLevels(p).find(c=>c.key==='t1').value).toMatch(/^12/);
+});

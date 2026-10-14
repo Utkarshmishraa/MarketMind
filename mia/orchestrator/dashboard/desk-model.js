@@ -327,7 +327,7 @@
       exchange: r.exchange || 'NFO', token: r.instrument_token, ideaId: r.link?.idea_id || null, segment: r.exchange === 'NSE' ? 'STOCK' : 'FNO',
       sortAt: tsOf(r.opened_at || r.first_seen), carried, group: carried ? 'carried' : null, name: r.name || r.tradingsymbol || '—',
       sub: `${r.link ? `MIA idea · ${ideaTimeLabel(linkedIdea, 'ACTIVE')}` : 'personal'} · ${num(r.lots) ? `${r.lots} lot` : num(r.quantity) ? `${r.quantity} qty` : ''}${r.opened_at ? ` · opened ${hhmm(r.opened_at)}` : ' · carried'} · LTP ${price(r.ltp)}${closed ? ' · market closed' : stale ? ` · STALE as of ${asOf ? new Date(asOf).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false}) : '?'}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)}` : ''}${r.price_delayed ? ' · delayed (Kite snapshot)' : r.price_live ? ' · live' : ''}`,
-      lvl: levelsLine([`avg ${price(r.avg_price)}`, num(stopNow) ? `SL ${price(stopNow)}` : 'NO STOP', `T1 ${num((r.targets || [])[0]) ? price(r.targets[0]) : '—'}`]),
+      lvl: levelsLine([`avg ${price(r.avg_price)}`, num(stopNow) ? `SL ${price(stopNow)}` : 'NO STOP', `T1 ${num(positionTargets(r)[0]) ? price(positionTargets(r)[0]) : '—'}`]),
       // T-612 (Q3): no P&L figure on the desk; the row shows the Tracker's trade R now (how far towards target or stop)
       metric: num(rNow) ? rText(rNow) : 'R —', metricTone: stale ? 'stale' : num(rNow) ? (rNow > 0 ? 'up' : rNow < 0 ? 'down' : '') : '',
       stale, marketClosed: closed, asOf, dim: Boolean(r.closing), closing: Boolean(r.closing), stopNow, product: productTag(r, now),
@@ -399,6 +399,11 @@
       sub: `${ideaSideOf(item, idea).label} · ${idea ? ideaTimeLabel(idea, String(item.payload?.event_type || idea.status).toUpperCase()) : ideaTimeText(/^APPROACHING$/i.test(String(item.payload?.event_type || '')) ? 'approaching at' : ENTRY_EVENT.test(String(item.payload?.event_type || '')) ? 'triggered' : 'updated', itemTimeIso(item))}${lv.c ? ` · ${prem.text}` : ''}${soundNote ? ` · ${soundNote}` : ''}`, lvl: lvl || 'levels —', metric: num(lv.rr) ? `R:R ${lv.rr.toFixed(2)}` : '—',
       chip, approval, approvable: approval.mode !== 'none', test, tier: approval.mode !== 'none' ? 'decide' : 'info', flags, premium: prem, expiry: exp});
   }
+  function positionTargets(r) {
+    const broker = (r.broker_gtt?.status === 'AVAILABLE' ? r.broker_gtt.triggers || [] : [])
+      .filter(t => t.label === 'TARGET_TRIGGER' && t.covers_position).map(t => t.trigger);
+    return broker.length ? broker : r.targets || [];
+  }
   function watchRows(src, ctx) {
     const out = [];
     const plan = src.plan;
@@ -428,7 +433,9 @@
         sub: `${words(s.state || s.status || '')} · ${s.triggered_at ? `triggered ${stamp(s.triggered_at)} IST · ` : /TRIGGER/.test(String(s.state || s.status || '').toUpperCase()) ? `trigger time unavailable${s.as_of ? ` · as of ${stamp(s.as_of)} IST` : ''} · ` : s.as_of ? `as of ${stamp(s.as_of)} IST · ` : ''}${src.observed?.family_status || 'UNPROVEN'} · observe-only`, metric: num(s.entry) ? price(s.entry) : '—',
         chip: {text: 'OBSERVED', tone: 'info'}, tier: 'info'}));
     }
-    for (const i of (src.ideas || []).filter(x => ['WATCHLIST', 'APPROACHING'].includes(String(x.status).toUpperCase()))) {
+    const today = istDay(new Date(ctx.now).toISOString());
+    for (const i of (src.ideas || []).filter(x => ['WATCHLIST', 'APPROACHING'].includes(String(x.status).toUpperCase())
+      && (x.opened_session || istDay(x.events?.[0]?.at || x.entry_at || '')) === today)) {
       out.push(baseRow({key: `appr:${i.idea_id}`, lane: 'watching', kind: 'approaching', group: 'approaching', src: i, symbol: i.contract?.tradingsymbol || i.symbol,
         exchange: i.contract ? 'NFO' : 'NSE', ideaId: i.idea_id, segment: i.kind === 'OPTION' ? 'FNO' : 'STOCK', sortAt: tsOf(i.events?.[0]?.at || i.entry_at),
         name: displayName(i.contract, i.symbol), sub: `${words(i.status)} · ${ideaTimeLabel(i)} · paper idea · not your trade`, metric: price(i.entry), chip: {text: 'WATCH', tone: 'info'}, tier: 'info'}));
@@ -1356,7 +1363,7 @@
     else steps.push(NA(5, 'decision', 'Decision', 'Nothing to approve.', 'nothing to approve'));
     // 6 My trade
     if (kind === 'position') {
-      const r = row.src, t = r.targets || [], stop = r.current_stop ?? r.stop;
+      const r = row.src, t = positionTargets(r), stop = r.current_stop ?? r.stop;
       const stale = row.stale;
       const asOfText = row.asOf ? new Date(row.asOf).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false}) : '?';
       const exits = row.alerts.filter(g => /TIME_EXIT|EXPIRY_EXIT/.test(String(g.latest.event_type)));
@@ -1367,6 +1374,7 @@
           kv('Targets', t.map(price).join(' / ') || '—'),
           ...(exits.length ? [kv('Exit rule', `${words(exits[0].latest.event_type)} at ${stamp(exits[0].latest.event_at)} · your decision`, 'act')] : [])],
         notes: [row.marketClosed ? `Market closed · last price ${price(r.ltp)} at the close; alerts resume at the next open.` : '', stale ? `Prices ${num(r.quote_age_seconds) ? Math.round(r.quote_age_seconds) : '?'} s old (limit ${src.monitor?.config?.quote_stale_seconds ?? '?'} s): stop/target alerts paused (the Tracker raises no price alert from a stale quote).` : '',
+          r.broker_gtt?.status === 'AVAILABLE' ? `Broker GTT: ${(r.broker_gtt.triggers || []).map(t => `${words(t.label)} ${price(t.trigger)} · limit ${price(t.price)} · qty ${t.quantity}${t.covers_position ? '' : ' (partial)'}`).join(' / ')}. Broker triggers are separate from MIA rules; execution is not guaranteed.` : '',
           Array.isArray(r.early_exit?.active) && r.early_exit.active.length ? `Early-exit warning: ${r.early_exit.active[0].reason}. Review the position; this is not a stop.` : '',
           r.link ? `Linked to MIA idea ${r.idea?.name || r.link.idea_id}.` : ''].filter(Boolean),
         actions: [], bar: {stop, entry: r.avg_price, ltp: r.ltp, t1: t[0]},

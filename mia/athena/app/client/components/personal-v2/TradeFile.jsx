@@ -221,6 +221,7 @@ function Summary({p, ctx, open}) {
   const terms = termsFor(p, {open, oneR: ctx.oneR});
   return <section className={styles.summary} aria-label="This trade in one look" data-testid="trade-summary">
     <p className={styles.sentence} data-testid="trade-sentence">{sentence}</p>
+    {p.product_reconciliation ? <p className={styles.note} data-testid="product-reconciliation">Product reconciled: {p.product_reconciliation.from_product} → {p.product_reconciliation.to_product}. Average and P&amp;L use the original executed fills; the execution records are unchanged.</p> : null}
     {open && p.broker_gtt ? <p className={styles.note} data-testid="broker-gtt">Broker GTT: {(p.broker_gtt.triggers || []).length
       ? p.broker_gtt.triggers.map(t => `${String(t.label).replaceAll('_', ' ')} ${fmtPrice(t.trigger)} · limit ${fmtPrice(t.price)} · qty ${t.quantity}${t.covers_position ? '' : ' (partial quantity)'}`).join(' / ')
       : String(p.broker_gtt.status).replaceAll('_', ' ')}. Separate from MIA rule risk; execution is not guaranteed.</p> : null}

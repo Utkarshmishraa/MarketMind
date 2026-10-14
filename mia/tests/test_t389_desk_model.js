@@ -551,3 +551,28 @@ test('T-652 a paper option idea (approaching) with side SELL reads as a long opt
   const short = M.ideaSideOf({category: 'OPTION_SELL_IDEA', payload: {side: 'SELL', contract: {option_type: 'CE'}}}, null);
   assert.deepEqual([short.side, short.label], ['SELL', 'SELL CE · option selling']);
 });
+
+test('today watch excludes historical and undated unentered ideas without changing stored inputs', () => {
+  const ideas = [
+    {idea_id:'old-watch', symbol:'SYNTHETIC', status:'APPROACHING', opened_session:'2026-10-09', events:[{at:'2026-10-09T04:00:00Z'}]},
+    {idea_id:'today-watch', symbol:'SYNTHETIC', status:'APPROACHING', opened_session:'2026-10-13', events:[{at:iso(5)}]},
+    {idea_id:'unknown-watch', symbol:'SYNTHETIC', status:'WATCHLIST', events:[]},
+  ];
+  const original = JSON.stringify(ideas);
+  const desk = M.buildDesk(src({ideas}), {now:NOW});
+  assert.deepEqual(desk.rows.filter(r=>r.kind==='approaching').map(r=>r.ideaId), ['today-watch']);
+  assert.equal(JSON.stringify(ideas), original);
+});
+
+test('broker exit plan is visible in the personal Desk case while entry R stays unknown', () => {
+  const row = pos('gtt', 5, {stop:null,current_stop:7.9,current_stop_source:'BROKER_GTT',targets:[],r_multiple_now:null,
+    broker_gtt:{status:'AVAILABLE',triggers:[{label:'STOP_TRIGGER',trigger:8,price:7.9,quantity:65,covers_position:true},{label:'TARGET_TRIGGER',trigger:12,price:11.9,quantity:65,covers_position:true}]}});
+  const source=src({monitor:monitor({active:[row]})});
+  const desk=M.buildDesk(source,{now:NOW});
+  const held=desk.byKey.get('pos:gtt');
+  assert.equal(held.noStop,false);
+  assert.match(held.lvl,/T1 12/);
+  const trade=M.caseSteps(held,source,{now:NOW}).find(step=>step.id==='trade');
+  assert.match(JSON.stringify(trade),/Broker GTT/);
+  assert.match(JSON.stringify(trade),/12/);
+});

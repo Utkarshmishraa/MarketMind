@@ -804,7 +804,9 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                 "product": position.get("product"), "time_facts": position.get("time_facts"),
                 "display_name": position.get("display_name"),
                 "broker_gtt": position.get("broker_gtt"),
-                "stop": levels.get("stop"), "current_stop": levels.get("current_stop"),
+                "risk_now": position.get("risk_now"), "product_reconciliation": position.get("product_reconciliation"),
+                "stop": levels.get("stop"), "current_stop": (position.get("risk_now") or {}).get("stop") if (position.get("risk_now") or {}).get("stop") is not None else levels.get("current_stop"),
+                "current_stop_source": (position.get("risk_now") or {}).get("stop_source"),
                 "trailing_stop": levels.get("trailing_stop"), "targets": levels.get("targets") or [],
                 "levels_status": levels.get("status"), "verdict": position.get("verdict"),
                 # 9 Oct rehearsal: ONE trade R for an open leg, the Tracker's (risk_now.r_multiple_now, from its anchor

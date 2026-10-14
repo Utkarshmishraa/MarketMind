@@ -107,7 +107,7 @@ export function entryStopOf(p = {}) {
   const first = num(plan.initial_stop) ?? num(plan.stop);
   return first == null ? {stop: null, source: null, at: null} : {stop: first, source: 'USER', at: plan.initial_set_at || plan.set_at || null};
 }
-export const stopSourceWord = s => (s === 'MIA_RULE' ? 'MIA rule stop' : s === 'USER' || s === 'USER_AT_ENTRY' ? 'your stop' : 'no stop');
+export const stopSourceWord = s => (s === 'MIA_RULE' ? 'MIA rule stop' : s === 'BROKER_GTT' ? 'broker GTT limit for risk' : s === 'USER' || s === 'USER_AT_ENTRY' ? 'your stop' : 'no stop');
 
 /** Stop moves as facts: your moves (user_plan.moves, USER_STOP_MOVED) and the MIA trail (TRAIL_MOVED). Never change R. */
 export function stopMoves(p = {}) {
@@ -468,13 +468,16 @@ export function underlyingLine(p = {}, now = Date.now()) {
  * trade R now. A missing value says why in its title, never a zero.
  */
 export function openRowLevels(p = {}) {
-  const t1 = Array.isArray(p.levels?.targets) ? p.levels.targets.find(isNum) : null;
+  const rule = Array.isArray(p.levels?.targets) ? p.levels.targets.find(isNum) : null;
+  const broker = p.broker_gtt?.status === 'AVAILABLE' ? (p.broker_gtt.triggers || []).find(t => t.label === 'TARGET_TRIGGER' && t.covers_position) : null;
+  const t1 = broker?.trigger ?? rule;
+  const brokerStops = p.broker_gtt?.status === 'AVAILABLE' ? (p.broker_gtt.triggers || []).filter(t => t.label === 'STOP_TRIGGER' && t.covers_position) : [];
   const stop = num(p.risk_now?.stop), r = num(p.risk_now?.r_multiple_now);
   const lvWhy = p.levels?.status && p.levels.status !== 'AVAILABLE' ? `MIA rule levels ${UNAVAILABLE}` : 'no MIA rule target';
   return [
     {key: 'avg', label: 'Avg', value: isNum(p.avg_price) ? fmtPrice(p.avg_price) : DASH, title: isNum(p.avg_price) ? `Average entry${isOption(p) ? ' (premium)' : ''}` : `Average entry ${UNKNOWN}`},
-    {key: 'stop', label: 'Stop', value: stop != null ? fmtPrice(stop) : 'none', tone: stop != null ? undefined : 'act', title: stop != null ? `Current stop · ${stopSourceWord(p.risk_now?.stop_source)}` : 'No stop set: risk and trade R cannot be measured'},
-    {key: 't1', label: 'T1', value: t1 != null ? fmtPrice(t1) : DASH, title: t1 != null ? 'Target 1 (MIA rule)' : lvWhy},
+    {key: 'stop', label: 'Stop', value: brokerStops.length ? brokerStops.map(t=>fmtPrice(t.trigger)).join(' / ') : stop != null ? fmtPrice(stop) : 'none', tone: brokerStops.length || stop != null ? undefined : 'act', title: brokerStops.length ? 'Current broker GTT stop trigger; limit and risk price are in the trade file' : stop != null ? `Current stop · ${stopSourceWord(p.risk_now?.stop_source)}` : 'No stop set: risk and trade R cannot be measured'},
+    {key: 't1', label: 'T1', value: t1 != null ? fmtPrice(t1) : DASH, title: t1 != null ? `Target 1 (${broker ? 'broker GTT trigger' : 'MIA rule'})` : lvWhy},
     {key: 'r', label: 'R', value: r != null ? fmtRMultiple(r) : DASH, tone: r == null || r === 0 ? undefined : r > 0 ? 'up' : 'down', title: r != null ? 'trade R now, from the stop recorded at entry' : 'trade R UNKNOWN: no stop recorded at entry'},
   ];
 }
