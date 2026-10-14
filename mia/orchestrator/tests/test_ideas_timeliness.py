@@ -163,6 +163,8 @@ def test_a_partial_pass_cannot_hand_out_a_notification_slot_twice(tmp_path, monk
     re-simulated one symbol."""
     from orchestrator.ideas.lifecycle import Idea
     from orchestrator.tests.test_idea_lifecycle_t252 import CONTRACT, IDEA, WATCH, at
+    from orchestrator.tests.test_monitor_links import simulated_eligible_evidence
+    simulated_eligible_evidence(monkeypatch)
     service, _, _ = build_service(tmp_path, symbols=3, watch=1, monkeypatch=monkeypatch)
 
     def staged(idea_id, symbol, hm):

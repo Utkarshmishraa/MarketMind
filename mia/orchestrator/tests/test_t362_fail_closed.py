@@ -54,6 +54,14 @@ def app(tmp_path, monkeypatch):
     NOW["t"] = datetime(2026, 10, 7, 10, 35, tzinfo=IST)
     STATE.clear()
     STATE["legs"] = {}
+    # These tests isolate live quote/risk hazards, using explicit synthetic
+    # historical inputs. Certification failure is exercised separately.
+    from replay_lab.backtest import lookup
+    minimum = risk_gate.load_config()[0]['idea_gate']['min_backtest_trades']
+    monkeypatch.setattr(lookup, 'backtest_for', lambda *a, **k: {
+        'status': 'OK', 'source': 'SIMULATED_TEST_FIXTURE', 'primary': 'REAL_OPTION|minute',
+        'layers': {'REAL_OPTION|minute': {'symbol': {'development': {
+            'n': minimum, 'expectancy_rupees': 10}}}}})
     monkeypatch.setattr(monitor, "clock", lambda: NOW["t"])
 
     async def quote(symbol, contract, limits, client_factory=None):
@@ -70,10 +78,14 @@ def app(tmp_path, monkeypatch):
 
 
 def seed(store, eid, contract=NIFTY, entry=100.0, stop=85.0, targets=(115.0, 122.5, 130.0), event_type="NEW_IDEA",
-         at="default", category="OPTION_IDEA", kind="OPTION", detail=None):
+         at="default", category="OPTION_IDEA", kind="OPTION", detail=None, eligibility=True):
     at = (NOW["t"] - timedelta(minutes=5)).isoformat() if at == "default" else at
     payload = {"idea_id": f"idea-{eid}", "kind": kind, "event_type": event_type, "price": entry, "contract": contract,
                "detail": detail if detail is not None else {"stop": stop, "targets": list(targets)}}
+    if eligibility:
+        from replay_lab.backtest.gate_store import gate_config_version
+        payload['backtest_gate'] = {'verdict': 'ELIGIBLE', 'config_version': gate_config_version(),
+                                    'source': 'SIMULATED_TEST_FIXTURE'}
     if kind == "EQUITY":
         payload.update(side="BUY", symbol="XYZ")
         payload.pop("contract")

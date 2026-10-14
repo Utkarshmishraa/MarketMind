@@ -719,7 +719,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         return ((item.get("category") == "OPTION_IDEA" or pay.get("kind") == "OPTION")
                 and pay.get("event_type") in set(gate.get("entry_events") or []))
 
-    def approval_decision(item: dict, gate: dict, mode: str, config_ok: bool) -> dict:
+    def approval_decision(item: dict, gate: dict, mode: str, config_ok: bool,
+                          backtest_policy: dict | None = None, live_gate_version: str | None = None) -> dict:
         """T-362 (fail closed): what approving this card needs, shown on the card (item["approval"]) and applied by the
         approve endpoint. state OK | OVERRIDE (a written reason of min_override_chars) | REFUSED (never approvable)."""
         from orchestrator.ideas import liquidity
@@ -732,6 +733,14 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 never.append("risk.yaml is unreadable, so no gate can run: approvals are refused until it is fixed")
             if event_type in set(gate.get("not_approvable_events") or []):
                 never.append(f"{event_type} is a notice, not an entry: it cannot be approved")
+            policy = backtest_policy or {}
+            if (mode == "live" and event_type in set(gate.get("entry_events") or [])
+                    and policy.get("mode") not in {"off", "shadow"} and policy.get("allow_override") is not True):
+                evidence = pay.get("backtest_gate")
+                if not isinstance(evidence, dict) or evidence.get("verdict") != "ELIGIBLE":
+                    never.append("Strategy eligibility evidence is missing or not ELIGIBLE; risk overrides cannot release it")
+                elif not live_gate_version or evidence.get("config_version") != live_gate_version:
+                    never.append("Strategy eligibility belongs to an unavailable or obsolete configuration")
             if mode == "live" and item.get("status") == "PENDING_APPROVAL" and _option_entry(item, gate):
                 quote = item.get("liquidity")
                 if not isinstance(quote, dict):
@@ -812,8 +821,18 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         is_full = full or (lambda item: item.get("status") in FULL_STATUSES)
         try:
             # T-262: config work runs in a worker thread so the event loop stays free while the queue is annotated.
-            (risk, version), quote_cfg = await asyncio.to_thread(lambda: (risk_gate.load_config(),
-                                                                          risk_gate.approval_quote_config()))
+            def annotation_config():
+                from replay_lab.backtest.gate_store import gate_config_version
+                loaded = risk_gate.load_config()
+                policy = loaded[0].get("backtest_gate") or {}
+                live_version = None
+                if policy.get("mode") not in {"off", "shadow"}:
+                    try:
+                        live_version = gate_config_version()
+                    except Exception as exc:
+                        logging.getLogger(__name__).warning("approval_gate_version_failed error=%s", type(exc).__name__)
+                return loaded, risk_gate.approval_quote_config(), live_version
+            (risk, version), quote_cfg, live_gate_version = await asyncio.to_thread(annotation_config)
             gate = risk.get("idea_gate") if isinstance(risk.get("idea_gate"), dict) else {}
             # I-004: time checks at the approval / read instant, on the same clock as the lapse check (monitor.clock)
             from orchestrator.ideas import monitor as _monitor
@@ -948,7 +967,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     item["blocked_by"] = [*(item.get("blocked_by") or []), "GATE_ERROR"]
                     item.setdefault("backtest", {"status": "UNAVAILABLE", "layers": {}, "primary": None,
                                                  "reason": "backtest lookup skipped (inbox annotation failed)"})
-                item["approval"] = approval_decision(item, gate, mode, version is not None)
+                item["approval"] = approval_decision(item, gate, mode, version is not None,
+                                                      risk.get("backtest_gate"), live_gate_version)
 
             bound = asyncio.Semaphore(ANNOTATE_CONCURRENCY)
 
@@ -1097,7 +1117,15 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         if item is not None:
             annotated = [dict(item)]
             await annotate_gate(store, annotated, mode, full=lambda _item: True, use_cache=False)   # T-566: fresh
-            decision = approval_decision(annotated[0], gate, mode, risk_version is not None)
+            from replay_lab.backtest.gate_store import gate_config_version
+            try:
+                live_gate_version = await asyncio.to_thread(gate_config_version)
+            except Exception as exc:
+                import logging
+                logging.getLogger(__name__).warning("approval_gate_version_failed error=%s", type(exc).__name__)
+                live_gate_version = None
+            decision = approval_decision(annotated[0], gate, mode, risk_version is not None,
+                                          risk.get("backtest_gate"), live_gate_version)
             if decision["never"]:
                 raise HTTPException(409, "Not approvable: " + "; ".join(decision["never"]) + ".")
             if decision["override"]:

@@ -93,12 +93,14 @@ def simulated_eligible_evidence(monkeypatch):
     in tests that exercise approvals/links rather than quantitative validation.
     """
     from orchestrator.ideas import backtest_gate
+    from replay_lab.backtest.gate_store import gate_config_version
 
     def verdicts(store, items, **kwargs):
         return {event.event_id: {
             'verdict': 'ELIGIBLE', 'code': 'SIMULATED_ELIGIBLE_INPUT',
             'reason': 'Synthetic eligible evidence for lifecycle mechanics only',
             'mode': 'enforce', 'source': 'SIMULATED_TEST_FIXTURE',
+            'config_version': gate_config_version(),
         } for idea, event in items if event.type in {'IDEA', 'ACTIVATED', 'NEW_IDEA', 'WATCHLIST'}}
 
     monkeypatch.setattr(backtest_gate, 'verdicts_for', verdicts)
@@ -109,7 +111,14 @@ def build(store, now: str):
 
 
 def approve(store, idea: Idea, when: str) -> dict:
-    created = store.save_ideas([idea])
+    # This shared mechanics helper always declares its synthetic evidence, even
+    # for callers whose fixture does not install the provider stub above.
+    from orchestrator.ideas.backtest_gate import Screen
+    from replay_lab.backtest.gate_store import gate_config_version
+    verdicts = {e.event_id: {'verdict': 'ELIGIBLE', 'config_version': gate_config_version(),
+                            'source': 'SIMULATED_TEST_FIXTURE', 'code': 'SIMULATED_ELIGIBLE_INPUT'}
+                for e in idea.events if e.type in {'IDEA', 'ACTIVATED', 'NEW_IDEA', 'WATCHLIST'}}
+    created = store.save_ideas([idea], screen=Screen(True, verdicts))
     event_id = [c for c in created if c["payload"]["event_type"] == "IDEA"][0]["event_id"]
     item = store.inbox.decide(event_id, True, "SIMULATED approval")
     return monitor.create_link_on_approval(store, item, at(when))

@@ -81,6 +81,8 @@ def test_stock_exit_cards_name_the_event_time_entry_and_return():
 
 
 def test_ideas_and_inbox_endpoints_filter_by_segment(tmp_path: Path, monkeypatch):
+    from orchestrator.tests.test_monitor_links import simulated_eligible_evidence
+    simulated_eligible_evidence(monkeypatch)
     # T-229: these fixtures are dated in the past; pin the lapse clock inside their session so the queue rules
     # (which would otherwise lapse them) do not change what this test checks.
     from orchestrator.ideas import monitor

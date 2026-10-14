@@ -30,6 +30,8 @@ MONITOR = "/api/orchestrator/monitor"
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    from orchestrator.tests.test_monitor_links import simulated_eligible_evidence
+    simulated_eligible_evidence(monkeypatch)
     monkeypatch.setattr(monitor, "clock", lambda: at("10:05"))
     settings = replace(make_settings(tmp_path / "o.sqlite3", insight=False), trade_tracker_url="http://tracker.test")
     store = IdeaStore(settings.database_path, "LIVE")
