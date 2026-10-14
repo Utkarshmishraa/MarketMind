@@ -23,6 +23,22 @@ from typing import Any, Iterator
 import yaml
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
+IMPLEMENTATION_FILES = (
+    "orchestrator/ideas/equity.py", "orchestrator/ideas/evidence.py", "orchestrator/ideas/options.py",
+    "orchestrator/ideas/staged.py", "orchestrator/ideas/series.py", "orchestrator/ideas/simulate.py",
+    "orchestrator/ideas/policy.py", "orchestrator/ideas/index_targets.py", "orchestrator/ideas/service.py",
+    "orchestrator/ideas/backtest_gate.py", "orchestrator/ideas/risk_gate.py",
+    "replay_lab/backtest/engine.py", "replay_lab/backtest/stats.py", "replay_lab/backtest/certify.py",
+    "replay_lab/backtest/gate_store.py", "replay_lab/outcomes.py", "replay_lab/splits.py",
+    "replay_lab/selection/features.py", "replay_lab/selection/model.py", "replay_lab/selection/regime.py",
+    "replay_lab/selection/walkforward.py", "signal_engine/bars.py", "signal_engine/indicators.py",
+    "signal_engine/rules.py", "signal_engine/state.py", "market_schedule.py", "market_rates.py",
+    "orchestrator/ideas/params.py", "orchestrator/ideas/scan.py", "orchestrator/ideas/barcache.py",
+    "orchestrator/ideas/level_check.py", "orchestrator/candles.py", "orchestrator/contract_validity.py",
+    "replay_lab/backtest/data.py", "replay_lab/backtest/model_health.py", "replay_lab/selection/news_features.py",
+    "signal_engine/types.py", "signal_engine/collector.py", "signal_engine/filters.py", "signal_engine/gateway.py",
+    "config/session_schedule.yaml", "config/market_calendar.json", "config/instruments.yaml",
+)
 STATUSES = ("PUBLISHED_PRIOR", "UNPROVEN", "DISABLED")
 
 CELL_COLUMNS = ("scope", "symbol", "family", "side", "regime_key", "layer", "config_version", "n", "t1_rate",
@@ -101,7 +117,21 @@ def _verdict_inputs(block):
     return out
 
 
-def gate_config_version(config_dir: Path | None = None) -> str:
+def implementation_version(source_root: Path | None = None) -> str:
+    """Relocatable fingerprint of executable strategy, outcome and gate rules.
+
+    Missing required source is an error, never a legacy-compatible version.
+    Read exact bytes rather than trusting file timestamps or a stale Git HEAD.
+    """
+    root = Path(source_root or Path(__file__).resolve().parents[2])
+    digest = sha256(b"marketmind-implementation-v1\n")
+    for name in IMPLEMENTATION_FILES:
+        digest.update(name.encode() + b"\n")
+        digest.update(sha256((root / name).read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def gate_config_version(config_dir: Path | None = None, source_root: Path | None = None) -> str:
     """Hash of every input that changes a cell or a gate verdict (see the module docstring)."""
     folder = Path(config_dir or CONFIG_DIR)
     digest = sha256()
@@ -119,6 +149,7 @@ def gate_config_version(config_dir: Path | None = None) -> str:
     blocks = {"risk.backtest_gate": _verdict_inputs(risk.get("backtest_gate")), "backtest.engine": backtest.get("engine"),
               "backtest.gate_cache": backtest.get("gate_cache")}
     digest.update(json.dumps(blocks, sort_keys=True, default=str).encode())
+    digest.update(b"\nimplementation:" + implementation_version(source_root).encode())
     return digest.hexdigest()[:12]
 
 

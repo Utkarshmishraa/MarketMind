@@ -323,8 +323,14 @@ def test_shadow_hold_routes_exactly_as_with_the_gate_off(tmp_path, gate_root, mo
     # (which would otherwise lapse them) do not change what this test checks.
     from orchestrator.ideas import monitor
     monkeypatch.setattr(monitor, "clock", lambda: datetime(2026, 10, 1, 10, 55, tzinfo=IST))
+    configured_risk, risk_version = risk_gate.load_config()
     def run(name: str, mode: str):
         gate = {**GATE, "mode": mode}
+        policy = copy.deepcopy(configured_risk)
+        policy['backtest_gate']['mode'] = mode
+        # Explicit legacy-policy test: every config reader sees that policy,
+        # rather than mixing a shadow store with the current enforce router.
+        monkeypatch.setattr(risk_gate, 'load_config', lambda *a, **k: (policy, risk_version))
         monkeypatch.setattr(backtest_gate, "load_settings",
                             lambda: {"gate": gate, "entry_events": RISK["idea_gate"]["entry_events"]})
         store = live_store(tmp_path / f"{name}.sqlite3")

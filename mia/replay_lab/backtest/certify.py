@@ -307,6 +307,7 @@ def run(root: Path, certify_cells: bool = True, repeat: set | None = None) -> di
         latest = store.latest_run("COMPLETE")
         trades = read_trades(root / (bt.get("data") or {}).get("trades_file", "backtest/trades.jsonl"))
         report: dict[str, Any] = {"generated_at": datetime.now(timezone.utc).isoformat(), "config_version": version,
+                                  "implementation_version": gate_store.implementation_version(),
                                   "cache_run": latest, "thresholds": "UNCALIBRATED", "mode": gate.get("mode")}
         if not latest or latest.get("config_version") != version:
             report["certification"] = {"status": "SKIPPED", "reason": "latest gate run is missing or for another "

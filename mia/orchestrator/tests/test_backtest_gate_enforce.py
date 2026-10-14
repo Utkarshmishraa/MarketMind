@@ -83,8 +83,8 @@ def test_committed_config_enforces_and_fails_closed():
 
 
 def test_gate_config_version_is_unchanged_by_routing_policy(tmp_path):
-    """The committed config hashes exactly as with the Batch 2 formula (raw block, before index_plan existed), and
-    mode / allow_override / index_plan never invalidate the cache; a threshold still does."""
+    """Routing policy never changes the evidence version; a threshold still does.
+    T-751 deliberately invalidates the old config-only fingerprint when code changes."""
     import yaml
     from hashlib import sha256
     folder = gate_store.CONFIG_DIR
@@ -100,6 +100,7 @@ def test_gate_config_version_is_unchanged_by_routing_policy(tmp_path):
         backtest = yaml.safe_load((folder / "backtest.yaml").read_bytes())
         digest.update(json.dumps({"risk.backtest_gate": block, "backtest.engine": backtest.get("engine"),
                                   "backtest.gate_cache": backtest.get("gate_cache")}, sort_keys=True).encode())
+        digest.update(b"\nimplementation:" + gate_store.implementation_version().encode())
         return digest.hexdigest()[:12]
 
     block = {k: v for k, v in RISK["backtest_gate"].items() if k != "index_plan"}   # the file, not the resolved gate
