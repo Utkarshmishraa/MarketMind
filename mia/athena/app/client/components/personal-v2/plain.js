@@ -69,7 +69,10 @@ export function keyCards(p = {}, {open, stale, lastSync, now = Date.now()} = {})
   const entryStop = entryStopOf(open ? p : {...p, exit_at: p.exit_at ?? null});
   const opt = isOption(p);
   if (open) {
-    const t = Array.isArray(p.levels?.targets) ? p.levels.targets : [];
+    const ruleTargets = Array.isArray(p.levels?.targets) ? p.levels.targets : [];
+    const brokerTargets = (p.broker_gtt?.status === 'AVAILABLE' ? p.broker_gtt.triggers || [] : []).filter(t => t.label === 'TARGET_TRIGGER' && t.covers_position).map(t => t.trigger);
+    const brokerStops = (p.broker_gtt?.status === 'AVAILABLE' ? p.broker_gtt.triggers || [] : []).filter(t => t.label === 'STOP_TRIGGER' && t.covers_position);
+    const t = brokerTargets.length ? brokerTargets : ruleTargets;
     const pnl = p.gross_since_entry;
     const stop = p.risk_now?.stop;
     const moved = isNum(stop) && entryStop.stop != null && Number(stop) !== entryStop.stop;
@@ -77,8 +80,9 @@ export function keyCards(p = {}, {open, stale, lastSync, now = Date.now()} = {})
       card('entry', 'Entry ₹', isNum(p.avg_price) ? fmtPrice(p.avg_price) : UNKNOWN, opt ? 'your average premium' : 'your average price', undefined, !isNum(p.avg_price)),
       {...card('now', opt ? 'Premium now ₹' : 'Now ₹', isNum(p.ltp) ? fmtPrice(p.ltp) : UNKNOWN, stale ? `STALE · as of ${istHM(lastSync) || DASH}` : lastSync ? `Kite · ${istHM(lastSync)}` : 'Kite price', stale ? 'act' : undefined, !isNum(p.ltp)),
         spot: opt ? underlyingLine(p, now) : null},
-      card('stop', 'Stop ₹', isNum(stop) ? fmtPrice(stop) : UNKNOWN, isNum(stop) ? `${stopSourceWord(p.risk_now.stop_source)}${moved ? ` · at entry ${fmtPrice(entryStop.stop)}` : ''}` : 'no stop set', isNum(stop) ? undefined : 'act', !isNum(stop)),
-      card('target', 'Target ₹', t[0] != null ? fmtPrice(t[0]) : DASH, t[0] != null ? `T1 (MIA rule)${t[1] != null ? ` · T2 ${fmtPrice(t[1])}` : ''}` : 'no MIA rule target'),
+      card('stop', 'Stop ₹', brokerStops.length ? brokerStops.map(t=>fmtPrice(t.trigger)).join(' / ') : isNum(stop) ? fmtPrice(stop) : UNKNOWN,
+        brokerStops.length ? `broker GTT trigger · limit ${brokerStops.map(t=>fmtPrice(t.price)).join(' / ')} · risk uses ${fmtPrice(stop)}` : isNum(stop) ? `${stopSourceWord(p.risk_now.stop_source)}${moved ? ` · at entry ${fmtPrice(entryStop.stop)}` : ''}` : 'no stop set', brokerStops.length || isNum(stop) ? undefined : 'act', !brokerStops.length && !isNum(stop)),
+      card('target', 'Target ₹', t[0] != null ? fmtPrice(t[0]) : DASH, t[0] != null ? `T1 (${brokerTargets.length ? 'broker GTT trigger' : 'MIA rule'})${t[1] != null ? ` · T2 ${fmtPrice(t[1])}` : ''}` : 'no MIA rule target'),
       card('pnl', 'P&L now', isNum(pnl) ? fmtRupees(pnl) : UNKNOWN, `before charges${isNum(p.pnl_pct) ? ` · ${fmtPct(p.pnl_pct)}` : ''}`, stale ? undefined : tone(pnl), !isNum(pnl)),
       card('r', 'Trade R now', isNum(p.risk_now?.r_multiple_now) ? fmtTradeR(p.risk_now.r_multiple_now).replace(' trade R', '') : UNKNOWN, isNum(p.risk_now?.r_multiple_now) ? 'from the stop at entry' : 'no stop recorded at entry', undefined, !isNum(p.risk_now?.r_multiple_now)),
     ];
@@ -113,7 +117,9 @@ export function priceLadder(p = {}, {open} = {}) {
   const lvOk = Boolean(lv) && (lv.status == null || lv.status === 'AVAILABLE');
   const lvWhy = !lv ? (open ? 'no MIA rule levels for this leg' : 'no MIA rule levels recorded at entry')
     : `MIA rule levels ${UNAVAILABLE}${(lv.reasons || []).filter(Boolean).length ? `: ${lv.reasons.filter(Boolean)[0]}` : ''}`;
-  const targets = Array.isArray(lv?.targets) ? lv.targets : [];
+  const ruleTargets = Array.isArray(lv?.targets) ? lv.targets : [];
+  const brokerTargets = open && p.broker_gtt?.status === 'AVAILABLE' ? (p.broker_gtt.triggers || []).filter(t => t.label === 'TARGET_TRIGGER' && t.covers_position).map(t => t.trigger) : [];
+  const targets = ruleTargets.length ? ruleTargets : brokerTargets;
   const rungs = [];
   targets.slice(0, 3).forEach((t, i) => { if (isNum(t)) rungs.push({key: `t${i + 1}`, label: `Target ${i + 1}`, price: Number(t), kind: 'target', note: 'if reached'}); });
   if (open && isNum(p.ltp)) rungs.push({key: 'now', label: 'Now', price: Number(p.ltp), kind: 'now', note: 'open now'});

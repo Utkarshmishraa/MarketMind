@@ -498,6 +498,11 @@ def stop_for_risk(pos: dict) -> tuple[float | None, str | None]:
     rule = _num(pos.get("current_stop"))
     user = _num((pos.get("user_plan") or {}).get("stop"))
     known = [(s, src) for s, src in ((rule, "MIA_RULE"), (user, "USER")) if s is not None]
+    broker = pos.get("broker_gtt") or {}
+    if broker.get("status") == "AVAILABLE":
+        known.extend(((min(float(t["trigger"]), float(t["price"])) if side > 0 else max(float(t["trigger"]), float(t["price"]))), "BROKER_GTT") for t in broker.get("triggers", [])
+                     if t.get("label") == "STOP_TRIGGER" and t.get("covers_position")
+                     and (_num(t.get("trigger")) or 0) > 0 and (_num(t.get("price")) or 0) > 0)
     if not known:
         return None, None
     return min(known, key=lambda x: side * x[0])
@@ -556,11 +561,16 @@ def broker_gtt_for(position: dict, snapshot: dict) -> dict:
                  and (_num(leg.get("quantity")) or 0) > 0 and (_num(leg.get("trigger")) or 0) > 0
                  and (_num(leg.get("price")) or 0) > 0]
         paired = item.get("type") == "two-leg" and len(valid) == len(legs) == 2
+        average = _num(position.get("average_price"))
         ordered = sorted(valid, key=lambda leg: leg["trigger"], reverse=quantity < 0)
         for index, leg in enumerate(ordered):
+            label = "STOP_TRIGGER" if paired and index == 0 else "TARGET_TRIGGER" if paired else "EXIT_TRIGGER"
+            if not paired and average is not None and average > 0:
+                direction = (1 if quantity > 0 else -1) * (leg["trigger"] - average)
+                label = "STOP_TRIGGER" if direction < 0 else "TARGET_TRIGGER" if direction > 0 else "EXIT_TRIGGER"
             result["triggers"].append({"id": item.get("id"), "trigger": leg["trigger"], "price": leg["price"],
                                        "quantity": leg["quantity"], "covers_position": leg["quantity"] >= abs(quantity),
-                                       "label": "STOP_TRIGGER" if paired and index == 0 else "TARGET_TRIGGER" if paired else "EXIT_TRIGGER"})
+                                       "label": label, "role_basis": "OCO_EXIT_PAIR" if paired else "CURRENT_POSITION_AVERAGE" if label != "EXIT_TRIGGER" else "UNCLASSIFIED_EXIT"})
     if not result["triggers"]:
         result["status"] = "NO_MATCHING_ACTIVE_EXIT"
     return result
@@ -860,6 +870,73 @@ class PersonalTracker(LivePriceMixin):
             carries[key] = {"quantity": overnight, "price": price, "basis": basis,
                             "prev_close": _num(row.get("close_price"))}
         legs = fills_basis.build_legs(fills, carries)
+        # A broker product conversion changes the current holding's product, not its executed fills.
+        # Move only one unambiguous OPEN leg; never net unrelated product histories together.
+        for source_key in list(legs):
+            source = net.get(source_key)
+            source_legs = legs[source_key]
+            if not source or source.get("product") not in {"MIS", "NRML"} or source.get("quantity") != 0 \
+                    or source.get("overnight_quantity") or not source_legs:
+                continue
+            leg = source_legs[-1]
+            if leg["status"] != "OPEN" or leg.get("carried"):
+                continue
+            held = leg["open_quantity"] * (1 if leg["side"] == "BUY" else -1)
+            active = [(key, row) for key, row in net.items()
+                      if row.get("exchange") == source.get("exchange")
+                      and row.get("tradingsymbol") == source.get("tradingsymbol") and row.get("quantity")]
+            if len(active) != 1:
+                continue
+            target_key, target = active[0]
+            if target_key in legs or target_key in by_key or target.get("product") not in {"MIS", "NRML"} \
+                    or target.get("product") == source.get("product") or target.get("overnight_quantity") \
+                    or target.get("quantity") != held:
+                continue
+            if source.get("instrument_token") is not None and target.get("instrument_token") is not None \
+                    and source["instrument_token"] != target["instrument_token"]:
+                continue
+            source_legs.pop()
+            leg["product_reconciliation"] = {"from_key": source_key, "from_leg_no": leg["leg_no"],
+                "from_product": source["product"], "to_product": target["product"],
+                "basis": "BROKER_NET_POSITION_AND_EXECUTED_FILLS", "observed_at": _iso(now)}
+            leg["key"], leg["leg_no"] = target_key, 1
+            legs[target_key] = [leg]
+        # A converted holding may have closed before this poll: an unmatched entry
+        # in one product and exit in the other, with both broker positions flat.
+        for source_key in list(legs):
+            source, source_legs = net.get(source_key), legs[source_key]
+            if not source or source.get("quantity") != 0 or source.get("overnight_quantity") or not source_legs:
+                continue
+            entry = source_legs[-1]
+            if entry["status"] != "OPEN" or entry.get("carried") or entry.get("closed_qty"):
+                continue
+            candidates = [(key, row) for key, row in net.items()
+                          if row.get("exchange") == source.get("exchange")
+                          and row.get("tradingsymbol") == source.get("tradingsymbol") and key != source_key]
+            if len(candidates) != 1 or source.get("product") not in {"MIS", "NRML"}:
+                continue
+            target_key, target = candidates[0]
+            if target.get("product") not in {"MIS", "NRML"} or target.get("quantity") != 0 \
+                    or target.get("overnight_quantity") or not legs.get(target_key):
+                continue
+            exit_leg = legs[target_key][-1]
+            if exit_leg["status"] != "OPEN" or exit_leg.get("carried") or exit_leg.get("closed_qty") \
+                    or entry["side"] == exit_leg["side"] or entry["open_quantity"] != exit_leg["open_quantity"] \
+                    or entry["entry_at"] >= exit_leg["entry_at"]:
+                continue
+            ids = {row["trade_id"] for row in entry.get("fill_list", []) + exit_leg.get("fill_list", [])}
+            selected = [dict(fill, product=target["product"]) for fill in fills if fill["trade_id"] in ids]
+            rebuilt = fills_basis.build_legs(selected)
+            completed = rebuilt.get(target_key) or []
+            if len(completed) != 1 or completed[0]["status"] != "CLOSED":
+                continue
+            replacement = completed[0]
+            replacement["leg_no"] = exit_leg["leg_no"]
+            replacement["product_reconciliation"] = {"from_key": source_key, "from_leg_no": entry["leg_no"],
+                "from_product": source["product"], "to_product": target["product"],
+                "basis": "BROKER_NET_POSITION_AND_EXECUTED_FILLS", "observed_at": _iso(now)}
+            source_legs.pop()
+            legs[target_key][-1] = replacement
         for key in list(legs):
             row = net.get(key)
             held = 0
@@ -903,6 +980,7 @@ class PersonalTracker(LivePriceMixin):
             self._set_carry_day(pos, leg, now)
         if leg is not None:
             pnl = fills_basis.leg_pnl(leg, ltp)
+            pos["product_reconciliation"] = leg.get("product_reconciliation")
             pos.update(leg_no=leg["leg_no"], avg_price=leg["open_avg"], avg_basis=fills_basis.BASIS,
                        entry_price=leg["entry_avg"], max_quantity=leg["max_quantity"], realised=pnl["realised"],
                        unrealised=pnl["unrealised"], carry_basis=leg.get("carry_basis"),
@@ -984,9 +1062,10 @@ class PersonalTracker(LivePriceMixin):
         with correct per-leg figures; no alert is raised for history."""
         with self.repo.connect() as conn:
             records = self._records_today(conn, today)
+        self._reconcile_observed_records(records, legs, now)
         self._repair_closed(records, legs, now)
-        known = {(r["position_key"], r["leg_no"]) for r in records if r.get("leg_no")}
-        legacy = {r["position_key"] for r in records if not r.get("leg_no")}
+        known = {(r["position_key"], r["leg_no"]) for r in records if r.get("leg_no") and r.get("status") != "SUPERSEDED"}
+        legacy = {r["position_key"] for r in records if not r.get("leg_no") and r.get("status") != "SUPERSEDED"}
         for key, key_legs in legs.items():
             if key in legacy or key not in net:
                 continue
@@ -996,6 +1075,55 @@ class PersonalTracker(LivePriceMixin):
                 pos = self._leg_record(key, leg, net[key], now, today)
                 with self.repo.connect() as conn:
                     self._save(conn, pos, now)
+
+    def _reconcile_observed_records(self, records: list[dict], legs: dict, now: datetime) -> None:
+        """Repair only unknown poll-based closes corroborated by complete matching fills.
+
+        Exact side, quantity, average and observed holding interval must identify one
+        executed leg. Earlier, ambiguous and carried records remain unknown. Preserve
+        the previous state in an audit; never alter the original broker fill ledger.
+        """
+        executed = [(key, leg) for key, rows in legs.items() for leg in rows if not leg.get("carried")]
+        canonical = {(p.get("position_key"), p.get("leg_no")) for p in records
+                     if p.get("status") == "CLOSED" and p.get("pnl_basis") == fills_basis.BASIS}
+        for pos in sorted(records, key=lambda p: str(p.get("first_seen") or "")):
+            if pos.get("status") != "CLOSED" or pos.get("pnl_basis") != "UNKNOWN_NO_FILLS" or pos.get("carried") or pos.get("carried_into"):
+                continue
+            seen, closed = _parse(pos.get("first_seen")), _parse(pos.get("closed_at"))
+            if seen is None or closed is None or closed < seen:
+                continue
+            candidates = []
+            for key, leg in executed:
+                conversion = leg.get("product_reconciliation") or {}
+                prior_product = pos.get("position_key") == conversion.get("from_key")
+                if pos.get("position_key") != key and not prior_product:
+                    continue
+                number = conversion.get("from_leg_no") if prior_product else leg["leg_no"]
+                if pos.get("leg_no") is not None and pos["leg_no"] != number:
+                    continue
+                entry = _parse(leg.get("entry_at"))
+                end = _parse(leg.get("exit_at")) if leg["status"] == "CLOSED" else now
+                if entry is None or end is None or not entry <= seen <= end or closed > now:
+                    continue
+                if pos.get("side") != leg["side"] or abs(_num(pos.get("quantity")) or 0) != leg["opened_qty"] \
+                        or _num(pos.get("avg_price")) != leg["entry_avg"]:
+                    continue
+                premature_poll_close = leg["status"] == "CLOSED" and closed < end
+                candidates.append((key, leg, prior_product, premature_poll_close))
+            if len(candidates) != 1:
+                continue
+            key, leg, prior_product, premature_poll_close = candidates[0]
+            previous = {field: pos.get(field) for field in ("status", "closed_at", "pnl_basis", "leg_no", "realised", "exit_price")}
+            if prior_product or premature_poll_close or leg["status"] == "OPEN" or (key, leg["leg_no"]) in canonical:
+                pos["status"] = "SUPERSEDED"
+            else:
+                self._close_fields(pos, leg, now)
+                canonical.add((key, leg["leg_no"]))
+            pos.setdefault("repair_history", []).append({"type": "BROKER_EXECUTION_RECONCILIATION",
+                "at": _iso(now), "position_key": key, "leg_no": leg["leg_no"],
+                "basis": "BROKER_NET_POSITION_AND_EXECUTED_FILLS", "previous": previous})
+            with self.repo.connect() as conn:
+                self._save(conn, pos, now)
 
     def _repair_closed(self, records: list[dict], legs: dict[str, list[dict]], now: datetime) -> None:
         """Today's CLOSED leg records whose figures were not computable from fills when they closed, recomputed once
@@ -1054,6 +1182,7 @@ class PersonalTracker(LivePriceMixin):
     @staticmethod
     def _close_fields(pos: dict, leg: dict, now: datetime) -> None:
         sign = 1 if pos["side"] == "BUY" else -1
+        pos["product_reconciliation"] = leg.get("product_reconciliation")
         pos.update(status="CLOSED", closed_at=leg["exit_at"] or _iso(now), exit_price=leg["exit_avg"],
                    exit_price_basis="FILLS_AVERAGE_EXIT", realised=leg["realised"], unrealised=0.0, pnl=0.0,
                    leg_pnl=leg["realised"], avg_price=leg["entry_avg"], entry_price=leg["entry_avg"],
@@ -1809,6 +1938,7 @@ class PersonalTracker(LivePriceMixin):
                 "leg_no": pos.get("leg_no"), "max_quantity": pos.get("max_quantity"),
                 "avg_price": entry, "avg_basis": pos.get("avg_basis"), "entry_price": pos.get("entry_price"),
                 "anchor_entry": pos.get("anchor_entry"), "ltp": ltp, "broker_gtt": pos.get("broker_gtt"),
+                "product_reconciliation": pos.get("product_reconciliation"),
                 # open P&L = (LTP - average) x quantity on the fills basis; leg_pnl adds the realised part
                 "pnl": pos.get("pnl") if is_open else pos.get("realised"), "realised": pos.get("realised"),
                 "unrealised": pos.get("unrealised") if is_open else 0.0, "leg_pnl": pos.get("leg_pnl"),
