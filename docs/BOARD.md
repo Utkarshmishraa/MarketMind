@@ -26,21 +26,36 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 14 Oct 2026 12:43 IST (after `e035c49b`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 15 Oct 2026 01:27 IST (after `e384c9e3`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 18 | 32 | 3 | 15 |  |
-| Codex | 19 | 18 |  | 7 |  |
+| Claude | 20 | 32 | 3 | 23 |  |
+| Codex | 21 | 18 |  | 7 |  |
 | User |  | 1 |  | 2 |  |
-| **All (115)** | **37** | **51** | **3** | **24** | **0** |
+| **All (127)** | **41** | **51** | **3** | **32** | **0** |
 
-**In Progress:** T-756 (Codex), T-755 (Codex), T-754 (Codex), T-753 (Codex), T-752 (Codex), T-751 (Codex), T-750 (Codex), T-749 (Codex), T-747 (Codex), T-744 (Codex), T-748 (Codex), T-746 (Codex), T-745 (Codex), T-741 (Codex), T-742 (Codex), T-743 (Codex), T-740 (Codex), T-286 (Codex), T-368 (Codex), T-489 (Claude), T-491 (Claude), T-492 (Claude), T-494 (Claude), T-497 (Claude), T-514 (Claude), T-518 (Claude), T-523 (Claude), T-530 (Claude), T-549 (Claude), T-568 (Claude), T-570 (Claude), T-588 (Claude), T-589 (Claude), T-590 (Claude), T-592 (Claude), T-602 (Claude), T-616 (Claude)
+**In Progress:** T-759 (Claude), T-763 (Claude), T-757 (Codex), T-758 (Codex), T-756 (Codex), T-755 (Codex), T-754 (Codex), T-753 (Codex), T-752 (Codex), T-751 (Codex), T-750 (Codex), T-749 (Codex), T-747 (Codex), T-744 (Codex), T-748 (Codex), T-746 (Codex), T-745 (Codex), T-741 (Codex), T-742 (Codex), T-743 (Codex), T-740 (Codex), T-286 (Codex), T-368 (Codex), T-489 (Claude), T-491 (Claude), T-492 (Claude), T-494 (Claude), T-497 (Claude), T-514 (Claude), T-518 (Claude), T-523 (Claude), T-530 (Claude), T-549 (Claude), T-568 (Claude), T-570 (Claude), T-588 (Claude), T-589 (Claude), T-590 (Claude), T-592 (Claude), T-602 (Claude), T-616 (Claude)
 
 **In Review:** T-287 (Codex), T-292 (Codex), T-297 (Codex), T-348 (Codex), T-366 (Codex), T-370 (Codex), T-371 (Codex), T-429 (Codex), T-452 (Codex), T-485 (Codex), T-487 (Claude), T-488 (Claude), T-495 (Claude), T-498 (Claude), T-501 (Claude), T-502 (Codex), T-504 (Codex), T-507 (User), T-508 (Claude), T-516 (Codex), T-517 (Codex), T-520 (Claude), T-521 (Claude), T-526 (Claude), T-547 (Claude), T-548 (Claude), T-552 (Claude), T-564 (Claude), T-565 (Claude), T-566 (Claude), T-567 (Claude), T-586 (Claude), T-591 (Claude), T-606 (Claude), T-607 (Claude), T-608 (Claude), T-610 (Claude), T-611 (Claude), T-612 (Claude), T-618 (Claude), T-620 (Claude), T-633 (Claude), T-642 (Claude), T-653 (Claude), T-654 (Claude), T-657 (Claude), T-659 (Claude), T-722 (Codex), T-725 (Codex), T-732 (Codex), T-739 (Codex)
 
 **Blocked:** T-294 (Claude), T-298 (Claude), T-211 (Claude)
 <!-- status:end -->
+
+## Cloud transformation — owner approval 15 Oct 2026 (docs/transformation/README.md, ADR-C1..C8)
+
+| ID | Task | Owner | Status | Scope / acceptance |
+|---|---|---|---|---|
+| T-759 | C-01 Linux Docker runner: SHA-tagged images, previous tag kept, data dirs pre-created with container ownership | Claude | IN PROGRESS; claimed 15 Oct develop | Named paths: deploy/docker/run-docker.sh, tests/ops/test_docker_linux_runner.py, docs/transformation/LEDGER.md, docs/BOARD.md. Bash equivalent of Run-Docker.ps1 (git archive of committed mia/, build SHA, data root) for a Linux/arm64 VM; images tagged by SHA with the previous tag kept for rollback; every bind-mount dir pre-created owned 10001 (client-cache 1000), mode 0750; refuses tracked secrets. Test: python -m pytest -q tests/ops/test_docker_linux_runner.py tests/ops/test_docker_compose_contract.py; bash -n. |
+| T-760 | C-02 Per-host Kite redirect URL and client cache mount target | Claude | TODO | Named paths: deploy/docker/compose.yaml, deploy/docker/Run-Docker.ps1, deploy/docker/run-docker.sh, tests/ops/test_docker_compose_contract.py. MIA_KITE_REDIRECT_URL comes from the runner (validated https .../kite-callback), not a laptop hostname; client cache bind targets /opt/mia/athena/app/client/.next/cache. Test: tests/ops/test_docker_compose_contract.py. |
+| T-761 | C-03 arm64 image build check | Claude | TODO | docker buildx --platform linux/arm64 of python-api, signal-engine and client images; import pyarrow, polars, duckdb, numba succeeds. Evidence recorded in docs/transformation/LEDGER.md. Needs Docker on this PC. |
+| T-762 | C-04 Scheduler for Docker mode (batches, ban list, recorder, pre-open) | Claude | TODO | Host systemd timers (Asia/Kolkata calendars) running docker compose run --rm for batch_scheduler, market_events ban list, recorder and pre-open check; writable batch-state mount; resource caps for batch runs. Test: tests/ops unit-file and compose contract tests. |
+| T-763 | C-05 Kite session expiry must reach every caller | Claude | IN PROGRESS; claimed 15 Oct develop | Root cause: insight_data/api.py maps TOKEN_EXPIRED to HTTP 503 while replay_lab/kite_session.py, orchestrator/candles.py, signal_engine/service.py and athena chart_history_service.py detect only 401/403, so batches log per-symbol failures instead of exit 77 and no login message is shown. Insight returns 401 with status TOKEN_EXPIRED; callers recognise it. Regression tests fail on the old mapping. Test: pytest of the affected insight_data, replay_lab, orchestrator, signal_engine and athena tests. |
+| T-764 | C-06 Backup and restore drill for the Docker data root (laptop pull target) | Claude | TODO | Nightly consistent SQLite backup (VACUUM INTO) + Parquet/candle archive with sha256 manifest; restore into a scratch root passes PRAGMA integrity_check and row counts. ADR-C7. |
+| T-765 | C-07 Docker-aware watchdog and df-based disk guard | Claude | TODO | Restart unhealthy containers with bounded retries; warn/critical thresholds on the data volume; tests with fake docker inspect/df output. Telegram stays OFF. |
+| T-766 | C-08 NSE 2027 holiday calendar and forward-coverage warning | Claude | TODO | Add 2027 from the NSE circular (URL + date, D-004) when published; meanwhile WARN when calendar coverage is under 30 days ahead. Test fails when coverage is short. |
+| T-767 | C-09 Laptop archive receiver with disk budget and external-disk export | Claude | TODO | Pull pending archive batches from the VM over Tailscale (resumable, sha256-verified, acknowledged); refuse downloads below a configured free-space floor and report pending size; on-demand move of verified archives to an external disk. ADR-C7; owner 15 Oct (400 GB disk-full incident). |
+| T-768 | C-10 Local AI loads only on the GPU | Claude | TODO | AIAD/Ollama: model must fit fully in VRAM; no CPU/RAM offload; refuse with a clear reason otherwise; measure RAM before/after. ADR-C8; owner 15 Oct (RAM 90%+). |
 
 ## Reliability implementation program — owner request 14 Oct 2026
 
