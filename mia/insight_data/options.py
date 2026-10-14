@@ -111,6 +111,8 @@ def option_side(quote: dict | None, *, strike: float, expiry: date, spot, now: d
         "open": _num((q.get("ohlc") or {}).get("open")),
         "buildup": buildup(change, oi_change),
         "tradingsymbol": q.get("_tradingsymbol"),
+        "instrument_token": q.get("_instrument_token") or q.get("instrument_token"),
+        "iv_source": "MODELLED_FROM_QUOTE" if iv is not None else None,
         "timestamp": _ist_stamp(q.get("timestamp") or q.get("last_trade_time")),
     }
 

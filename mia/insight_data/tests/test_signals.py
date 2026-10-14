@@ -136,7 +136,7 @@ def build_store(tmp_path, n, expiry="2026-10-06", symbol="NIFTY", zero_atm_ce_oi
                     oi = int(max(base, 50000) * walls_boost * (1 + (0.004 * i if side == "PE" else -0.002 * i)))
                     if zero_atm_ce_oi and side == "CE" and k == 22550:
                         oi = 0
-                    conn.execute("INSERT INTO chain_rows VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    conn.execute("INSERT INTO chain_rows (snapshot_id,strike,side,ltp,bid,ask,oi,oi_change,volume,iv) VALUES (?,?,?,?,?,?,?,?,?,?)",
                                  (cur.lastrowid, k, side, round(ltp * drift, 2), round(ltp * drift - 0.2, 2), round(ltp * drift + 0.2, 2),
                                   oi, 0, 1000.0 + 10 * i, 18.0))
     return store

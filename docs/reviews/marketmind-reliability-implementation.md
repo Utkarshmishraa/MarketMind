@@ -821,3 +821,5 @@ Inventory: 663 substantive lines across sections 1–17.
 T-741: per-instrument receive/exchange freshness and truthful health implemented. Four new regressions failed on old code; 43 affected collector/service/restart/watch tests passed in 7.39s. UI consumption, real subscriptions and five actual sessions remain pending.
 
 T-742: chronological same-minute OHLC and complete-minute aggregation corrected. Five new regressions failed originally; 96 affected checks passed. Partial aggregates are explicitly marked and excluded from completed series. Live reconciliation remains pending.
+
+T-746: archived option identity, per-contract UTC quote times and modelled-IV provenance implemented with legacy restore compatibility; full Insight suite 129 passed. Existing archive-before-prune checksum protection retained. No live database migration, ten-year dataset completion or expired-option tradability certification claimed.

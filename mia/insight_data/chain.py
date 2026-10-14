@@ -280,6 +280,7 @@ class InsightData:
                 q = dict(quotes.get(f"NFO:{inst['tradingsymbol']}") or {}) if inst else {}
                 if inst:
                     q["_tradingsymbol"] = inst["tradingsymbol"]
+                    q["_instrument_token"] = inst["instrument_token"]
                 prev = self._prev_oi.get((session_day, inst["instrument_token"])) if inst else None
                 row[side] = option_side(q, strike=strike, expiry=chosen, spot=spot, now=as_of, call=side == "CE", prev_oi=prev)
             chain_rows.append(row)

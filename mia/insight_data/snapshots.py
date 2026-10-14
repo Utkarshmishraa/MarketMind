@@ -11,10 +11,10 @@ import asyncio
 import logging
 import os
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from insight_data.chain import InsightData, market_session
+from insight_data.chain import InsightData, market_session, kite_time
 from insight_data.kite import KiteError
 from insight_data.options import IST
 
@@ -68,6 +68,18 @@ class SnapshotStore:
         conn.executescript(SCHEMA)
         self._migrate_expiry_key(conn)
         conn.execute("PRAGMA foreign_keys=ON")
+        # Additive upgrade; serialize concurrent first connections and preserve
+        # legacy rows as unknown rather than reconstructing quote identities.
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(chain_rows)")}
+        additions = (("tradingsymbol", "TEXT"), ("instrument_token", "INTEGER"),
+                     ("quote_time", "TEXT"), ("iv_source", "TEXT"))
+        if any(name not in columns for name, _ in additions):
+            conn.execute("BEGIN IMMEDIATE")
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(chain_rows)")}
+            for name, kind in additions:
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE chain_rows ADD COLUMN {name} {kind}")
+            conn.commit()
         return conn
 
     @staticmethod
@@ -136,11 +148,19 @@ class SnapshotStore:
                 return False                              # this minute is already recorded
             sid = cur.lastrowid
             conn.executemany(
-                "INSERT INTO chain_rows VALUES (?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO chain_rows (snapshot_id,strike,side,ltp,bid,ask,oi,oi_change,volume,iv,"
+                "tradingsymbol,instrument_token,quote_time,iv_source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 [(sid, row["strikePrice"], side, row[side]["lastPrice"], row[side]["bidprice"], row[side]["askPrice"],
                   row[side]["openInterest"], row[side]["changeinOpenInterest"], row[side]["totalTradedVolume"],
-                  row[side]["impliedVolatility"]) for row in chain.get("strikes", []) for side in ("CE", "PE")])
+                  row[side]["impliedVolatility"], row[side].get("tradingsymbol"), row[side].get("instrument_token"),
+                  self._quote_time(row[side].get("timestamp")), row[side].get("iv_source"))
+                 for row in chain.get("strikes", []) for side in ("CE", "PE")])
         return True
+
+    @staticmethod
+    def _quote_time(value):
+        stamp = kite_time(value)
+        return stamp.astimezone(timezone.utc).isoformat() if stamp else None
 
     def save_indices(self, minute: datetime, indices: dict) -> None:
         with self.connect() as conn:

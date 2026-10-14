@@ -117,7 +117,7 @@ def _add_session(store, day: datetime, price_mult: float, oi_mult: float, expiry
                 (at, at, "NIFTY", expiry, "KITE_LIVE", 22540.0, 22550.0, 1.0, 1.0, 22550.0, 1, 1))
             for k in STRIKES:
                 for side in ("CE", "PE"):
-                    conn.execute("INSERT INTO chain_rows VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    conn.execute("INSERT INTO chain_rows (snapshot_id,strike,side,ltp,bid,ask,oi,oi_change,volume,iv) VALUES (?,?,?,?,?,?,?,?,?,?)",
                                  (cur.lastrowid, k, side, round(100.0 * pm, 2), None, None, int(100000 * om), 0, 10.0, 18.0))
 
 

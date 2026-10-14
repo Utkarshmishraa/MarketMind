@@ -152,3 +152,28 @@ Data/Tracker/replay rerun after candle changes: **1,014 passed, 8 skipped, 1 fai
 59.57s. Remaining failure is the old session-close fixture's 60m assertion: it
 supplies only 15:00–15:14, yet expected a complete 14:15–15:14 candle. Scope revised
 to correct that assertion while retaining complete 5m/15m and final-1m checks.
+
+## T-746 option evidence archive
+
+The existing recorder saves bounded minute chain snapshots (not every full-chain
+tick), and checksum-verifies archives before pruning; it already has restore
+coverage. Audit found individual row contract identity/timestamp missing and
+computed IV lacking a modelled label. Four metadata columns are added without
+rebuilding existing data: tradingsymbol, instrument token, per-quote UTC time and
+IV provenance. Existing legacy values remain NULL/unknown. Archive export and
+restore carry new fields; old archives without them still restore as unknown.
+Catalogue identity flows into option legs; IV inversion is explicitly labelled
+MODELLED_FROM_QUOTE, never broker-observed IV. Three regressions failed on old
+code; full Insight suite **129 passed**, 10.72s (includes legacy restore test).
+Only temporary test databases were migrated; no live state was changed.
+
+Broker reference checked 14 Oct 2026: historical continuous data documents NFO/MCX
+futures day candles, not reconstruction of executable expired option quotes:
+https://kite.trade/docs/connect/v3/historical/ . Stream depth and OI are documented
+at https://kite.trade/docs/connect/v3/websocket/ . NIFTY candles cannot establish
+actual historical option spread/fills. Missing option evidence remains a
+certification blocker, not a reason to use modelled quotes as observed execution.
+
+Full Orchestrator rerun: **3,034 passed, 25 skipped, 12 failed**, 589.70s. Remaining
+failures and diagnostics retained in the fixture log; lifecycle fixtures still
+missing eligible inputs and the rate-limiter timing test remain unresolved.

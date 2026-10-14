@@ -204,9 +204,10 @@ def _export_snapshots(store: SnapshotStore, day: str, out: Path) -> tuple[dict, 
             out / "chain_snapshots.jsonl.gz",
             ({("snapshot_id" if k == "id" else k): v for k, v in zip(cols, row)} for row in cur))
         rcols = ("snapshot_id", "symbol", "captured_at", "strike", "side", "ltp", "bid", "ask", "oi", "oi_change",
-                 "volume", "iv")
+                 "volume", "iv", "tradingsymbol", "instrument_token", "quote_time", "iv_source")
         cur = conn.execute("SELECT r.snapshot_id, s.symbol, s.captured_at, r.strike, r.side, r.ltp, r.bid, r.ask, "
-                           "r.oi, r.oi_change, r.volume, r.iv FROM chain_rows r JOIN chain_snapshots s "
+                           "r.oi, r.oi_change, r.volume, r.iv, r.tradingsymbol, r.instrument_token, "
+                           "r.quote_time, r.iv_source FROM chain_rows r JOIN chain_snapshots s "
                            "ON s.id = r.snapshot_id WHERE s.captured_at LIKE ? "
                            "ORDER BY s.captured_at, s.symbol, r.strike, r.side", (like,))
         files["chain_rows"] = _write_jsonl_gz(out / "chain_rows.jsonl.gz", (dict(zip(rcols, row)) for row in cur))
@@ -379,9 +380,11 @@ def restore_day(day: str, target: SnapshotStore, root: Path | None = None) -> di
             sid = ids.get(rec["snapshot_id"])
             if sid is None:
                 continue                     # that minute already existed in the target: keep its rows
-            conn.execute("INSERT OR IGNORE INTO chain_rows VALUES (?,?,?,?,?,?,?,?,?,?)",
+            conn.execute("INSERT OR IGNORE INTO chain_rows (snapshot_id,strike,side,ltp,bid,ask,oi,oi_change,volume,iv,"
+                         "tradingsymbol,instrument_token,quote_time,iv_source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                          (sid, rec["strike"], rec["side"], rec["ltp"], rec["bid"], rec["ask"], rec["oi"],
-                          rec["oi_change"], rec["volume"], rec["iv"]))
+                          rec["oi_change"], rec["volume"], rec["iv"], rec.get("tradingsymbol"),
+                          rec.get("instrument_token"), rec.get("quote_time"), rec.get("iv_source")))
             added["chain_rows"] += 1
         for rec in _read_jsonl_gz(folder / "index_snapshots.jsonl.gz"):
             cur = conn.execute("INSERT OR IGNORE INTO index_snapshots VALUES (?,?,?,?,?,?)",
