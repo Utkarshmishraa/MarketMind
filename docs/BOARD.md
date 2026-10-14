@@ -26,7 +26,7 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 14 Oct 2026 11:55 IST (after `4b00f932`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 14 Oct 2026 11:59 IST (after `159372a1`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
@@ -43,6 +43,8 @@ history. MIA's **Development** page reads this file.
 <!-- status:end -->
 
 ## Reliability implementation program — owner request 14 Oct 2026
+
+| T-753 | RECURRING Docker data-path wiring: paused ideas and unreachable personal levels | Codex | IN PROGRESS; claimed 14 Oct develop | Named paths: deploy/docker/compose.yaml, deploy/docker/Run-Docker.ps1, tests/ops/test_docker_compose_contract.py, docs/BOARD.md, docs/reviews/marketmind-reliability-reports.md. Verified local idea status reports missing credentials while feed ticks; personal level reasons report ConnectError. Wire Orchestrator read-only shared Kite session and required outbound network; correct Tracker ORCHESTRATOR_API_BASE_URL; share limiter across broker readers. Synthetic Compose contract regressions and complete release checks; no credential contents read or broker order mutations. |
 
 | ID | Work | Owner | Status | Scope and acceptance |
 |---|---|---|---|---|

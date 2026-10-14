@@ -33,7 +33,7 @@ x-python-defaults: &python-defaults
     PYTHONDONTWRITEBYTECODE: "1"
     PYTHONUNBUFFERED: "1"
     MARKETMIND_DOCKER_NETWORK: "1"
-    MIA_KITE_LIMITER_DIR: /tmp/kite-limiter
+    MIA_KITE_LIMITER_DIR: /var/lib/mia/kite-limiter
     MARKETMIND_API_TOKEN_REQUIRED: "1"
   logging: &bounded-logging
     driver: local
@@ -142,6 +142,11 @@ services:
       SIGNAL_ENGINE_URL: http://signal-engine:8005
     volumes:
       - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
+        target: /var/lib/mia/kite-limiter
+        bind:
+          create_host_path: true
+      - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/athena-state
         target: /opt/mia/athena/app/ai/data
         bind:
@@ -185,7 +190,20 @@ services:
       INSIGHT_API_BASE_URL: http://insight-data:8004
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
       SIGNAL_ENGINE_URL: http://signal-engine:8005
+      ATHENA_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
+    networks: [backend, kite-egress]
     volumes:
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
+        target: /var/lib/mia/kite-limiter
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
+        target: /var/lib/mia/insight-session
+        read_only: true
+        bind:
+          create_host_path: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/orchestrator-state
         target: /var/lib/mia/orchestrator
@@ -215,6 +233,7 @@ services:
       ATHENA_API_BASE_URL: http://athena:8000
       TRACKER_DB_PATH: /var/lib/mia/tracker/tracker.sqlite3
       ORCHESTRATOR_URL: http://orchestrator:8001
+      ORCHESTRATOR_API_BASE_URL: http://orchestrator:8001
       SIGNAL_ENGINE_URL: http://signal-engine:8005
     volumes:
       - type: bind
@@ -241,6 +260,11 @@ services:
       ATHENA_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       MIA_MINUTE_HISTORY_DIR: /opt/mia/replay_lab/data/minute_history
     volumes:
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
+        target: /var/lib/mia/kite-limiter
+        bind:
+          create_host_path: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-data-state
         target: /var/lib/mia/insight-data
@@ -298,6 +322,11 @@ services:
       MIA_SIGNAL_DATA_DIR: /opt/mia/replay_lab/data/market_minds
       SIGNAL_ENGINE_URL: http://signal-engine:8005
     volumes:
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
+        target: /var/lib/mia/kite-limiter
+        bind:
+          create_host_path: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/replay-data
         target: /opt/mia/replay_lab/data

@@ -76,7 +76,7 @@ New-Item -ItemType Directory -Path $dataRoot -Force | Out-Null
 $dataRoot = (Resolve-Path -LiteralPath $dataRoot).Path
 $requiredDataDirs = @(
     'client-cache', 'athena-state', 'athena-candles', 'insight-session',
-    'orchestrator-state', 'tracker-state', 'insight-data-state', 'replay-data'
+    'orchestrator-state', 'tracker-state', 'insight-data-state', 'replay-data', 'kite-limiter'
 )
 foreach ($name in $requiredDataDirs) {
     New-Item -ItemType Directory -Path (Join-Path $dataRoot $name) -Force | Out-Null

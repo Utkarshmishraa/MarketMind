@@ -73,7 +73,7 @@ def test_kite_services_have_outbound_network_without_publishing_api_ports():
     assert set(services["athena"]["networks"]) == {"backend", "kite-egress"}
     assert set(services["insight-data"]["networks"]) == {"backend", "kite-egress"}
     assert set(services["signal-engine"]["networks"]) == {"backend", "kite-egress"}
-    assert services["orchestrator"]["networks"] == ["backend"]
+    assert set(services["orchestrator"]["networks"]) == {"backend", "kite-egress"}
     assert services["tracker"]["networks"] == ["backend"]
     assert all("ports" not in services[name] for name in EXPECTED_SERVICES - {"client"})
 
@@ -171,6 +171,34 @@ def test_insight_data_gets_only_a_read_only_kite_session_volume():
     assert athena["environment"]["INSIGHT_KITE_SESSION_FILE"] == "/var/lib/mia/insight-session/session.env"
     assert insight["environment"]["ATHENA_KITE_ENV_FILE"] == "/var/lib/mia/insight-session/session.env"
     assert all(mount["target"] != "/opt/mia/athena/app/ai/data" for mount in insight["volumes"])
+
+
+def test_idea_scanner_can_read_the_shared_session_without_access_to_athena_state():
+    services = load_compose()["services"]
+    orch = services["orchestrator"]
+    mounts = {mount["target"]: mount for mount in orch["volumes"]}
+    assert orch["environment"]["ATHENA_KITE_ENV_FILE"] == "/var/lib/mia/insight-session/session.env"
+    assert mounts["/var/lib/mia/insight-session"]["read_only"] is True
+    assert mounts["/var/lib/mia/insight-session"]["source"].endswith("/insight-session")
+    assert "/opt/mia/athena/app/ai/data" not in mounts
+    assert "kite-egress" in orch["networks"]
+
+
+def test_personal_levels_use_the_configured_internal_orchestrator_address():
+    services = load_compose()["services"]
+    assert services["tracker"]["environment"]["ORCHESTRATOR_API_BASE_URL"] == "http://orchestrator:8001"
+
+
+def test_all_broker_readers_share_one_writable_limiter_directory():
+    services = load_compose()["services"]
+    sources = set()
+    for name in ("athena", "orchestrator", "insight-data", "signal-engine"):
+        service = services[name]
+        target = service["environment"]["MIA_KITE_LIMITER_DIR"]
+        mount = next(mount for mount in service["volumes"] if mount["target"] == target)
+        assert not mount.get("read_only", False)
+        sources.add(mount["source"])
+    assert len(sources) == 1
 
 
 def test_signal_engine_is_private_and_persists_its_spool_on_the_windows_host():
