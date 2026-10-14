@@ -138,6 +138,7 @@ services:
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
       AI_BASE_URL: http://orchestrator:8001
       ORCHESTRATOR_URL: http://orchestrator:8001
+      ORCHESTRATOR_API_BASE_URL: http://orchestrator:8001
       INSIGHT_DATA_INTERNAL_URL: http://insight-data:8004
       SIGNAL_ENGINE_URL: http://signal-engine:8005
     volumes:
@@ -186,6 +187,7 @@ services:
       ATHENA_INTERNAL_URL: http://athena:8000
       TRADE_TRACKER_URL: http://tracker:8002
       INSIGHT_OPTION_BASE_URL: http://insight-data:8004
+      INSIGHT_DATA_BASE_URL: http://insight-data:8004
       TRACKER_URL: http://tracker:8002
       INSIGHT_API_BASE_URL: http://insight-data:8004
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
@@ -231,6 +233,7 @@ services:
     environment:
       <<: *python-environment
       ATHENA_API_BASE_URL: http://athena:8000
+      APPROVAL_INBOX_URL: http://orchestrator:8001/api/orchestrator/inbox/events
       TRACKER_DB_PATH: /var/lib/mia/tracker/tracker.sqlite3
       ORCHESTRATOR_URL: http://orchestrator:8001
       ORCHESTRATOR_API_BASE_URL: http://orchestrator:8001
@@ -320,6 +323,7 @@ services:
       ATHENA_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
       MIA_SIGNAL_DATA_DIR: /opt/mia/replay_lab/data/market_minds
+      INSIGHT_DATA_BASE_URL: http://insight-data:8004
       SIGNAL_ENGINE_URL: http://signal-engine:8005
     volumes:
       - type: bind

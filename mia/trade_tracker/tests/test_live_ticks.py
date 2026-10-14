@@ -25,6 +25,11 @@ def test_docker_internal_service_dns_is_allowlisted_only_on_private_compose_netw
     monkeypatch.setenv("MARKETMIND_DOCKER_NETWORK", "1")
     personal_trades._local("http://athena:8000")
     personal_trades._local("http://signal-engine:8005")
+    personal_trades._local("http://orchestrator:8001")
+    with pytest.raises(ValueError):
+        personal_trades._local("http://orchestrator:8002")
+    with pytest.raises(ValueError):
+        personal_trades._local("http://external@orchestrator:8001")
     with pytest.raises(ValueError):
         personal_trades._local("http://other-service:8005")
     with pytest.raises(ValueError):

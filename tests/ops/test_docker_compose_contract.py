@@ -189,6 +189,14 @@ def test_personal_levels_use_the_configured_internal_orchestrator_address():
     assert services["tracker"]["environment"]["ORCHESTRATOR_API_BASE_URL"] == "http://orchestrator:8001"
 
 
+def test_all_core_gateway_readers_have_the_addresses_their_source_consumes():
+    services = load_compose()["services"]
+    for name in ("athena", "orchestrator", "signal-engine"):
+        assert services[name]["environment"]["INSIGHT_DATA_BASE_URL"] == "http://insight-data:8004"
+    assert services["athena"]["environment"]["ORCHESTRATOR_API_BASE_URL"] == "http://orchestrator:8001"
+    assert services["tracker"]["environment"]["APPROVAL_INBOX_URL"] == "http://orchestrator:8001/api/orchestrator/inbox/events"
+
+
 def test_all_broker_readers_share_one_writable_limiter_directory():
     services = load_compose()["services"]
     sources = set()
