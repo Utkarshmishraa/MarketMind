@@ -4,6 +4,7 @@ cases run everywhere, including the Linux release gate."""
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -14,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "Backup-MarketMindData.ps1"
 LAUNCHER = ROOT / "Backup-MarketMind-Data.cmd"
 POWERSHELL = shutil.which("powershell.exe") or shutil.which("powershell")
-windows_only = pytest.mark.skipif(POWERSHELL is None, reason="Windows PowerShell is not available")
+# Native Windows only: under WSL, interop finds powershell.exe but it cannot open Linux paths.
+windows_only = pytest.mark.skipif(os.name != "nt" or POWERSHELL is None, reason="needs Windows PowerShell on Windows")
 NO_STACK = "marketmind-test-no-such-project"
 
 
