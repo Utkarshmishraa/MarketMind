@@ -1718,6 +1718,31 @@
       parts.push(el('p', 'mon-facts', `${r.hint.note} (${r.hint.idea_ids.join(', ')}). It is not linked because you did not approve it.`));
     }
     if ((r.link_candidates || []).length) parts.push(el('p', 'mon-facts', `${r.link_candidates.length} approved ideas match this contract — nothing was linked automatically. Use "I took this" on the right waiting row.`));
+    if (r.link) {
+      const state = r.link.attribution?.state || 'UNCONFIRMED';
+      const labels = {CONFIRMED_IDEA: 'Idea influence confirmed by you', INDEPENDENT: 'Independent decision', UNCONFIRMED: 'Influence unconfirmed'};
+      parts.push(el('p', 'mon-facts', `${labels[state] || labels.UNCONFIRMED}. A contract or timing match alone does not establish influence.`));
+      const choices = el('div', 'mon-attribution');
+      choices.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center';
+      const saved = el('span', 'mon-facts', '');
+      saved.setAttribute('role', 'status');
+      for (const [value, label] of [['CONFIRMED_IDEA', 'Idea influenced this trade'], ['INDEPENDENT', 'Independent decision'], ['UNCONFIRMED', 'Leave unconfirmed']]) {
+        const button = el('button', 'btn btn-small', label);
+        button.type = 'button';
+        button.setAttribute('aria-pressed', String(state === value));
+        button.addEventListener('click', async () => {
+          choices.querySelectorAll('button').forEach(b => { b.disabled = true; });
+          const ok = await postLink(r.link.link_id, 'attribution', {state: value, position_id: r.position_id}, saved, data => {
+            r.link.attribution = data.attribution;
+            fillActiveDetail(entry, true);
+          });
+          if (!ok) choices.querySelectorAll('button').forEach(b => { b.disabled = false; });
+        });
+        choices.append(button);
+      }
+      choices.append(saved);
+      parts.push(choices);
+    }
     const alerts = (r.alerts || []).slice().reverse();
     const log = el('ol', 'mon-alert-log');
     alerts.slice(0, 30).forEach(a => log.appendChild(Object.assign(el('li', null, `${hhmm(a.at)} · ${words(a.type)}${num(a.price) ? ` at ${price(a.price)}` : ''}`), {title: a.message || ''})));
@@ -1837,7 +1862,7 @@
 
   // ── Approved - waiting for entry ──────────────────────────────────────────────────────────────────────────────────
   const waitRows = new Map();
-  async function postLink(linkId, action, body, stateNode) {
+  async function postLink(linkId, action, body, stateNode, onSaved) {
     stateNode.textContent = '…';   // links are always live bookkeeping (the URL below is mode=live); replay never touches them
     try {
       const response = await fetch(`/api/orchestrator/links/${encodeURIComponent(linkId)}/${action}?mode=live`,
@@ -1845,6 +1870,7 @@
       const data = await window.readMarketJson(response);
       if (!response.ok) { stateNode.textContent = `✗ ${data.detail || `${action} failed (${response.status})`}`; return false; }
       stateNode.textContent = `✓ ${words(data.state || action)} · bookkeeping only, nothing ordered`;
+      if (onSaved) onSaved(data);
       setTimeout(() => pollMonitor(true), 800);
       return true;
     } catch (error) { stateNode.textContent = `Request failed: ${error.message}`; return false; }

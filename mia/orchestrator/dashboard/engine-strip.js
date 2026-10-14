@@ -56,9 +56,22 @@
     return li;
   }
 
-  function renderPop(listing) {
+  function renderPop(listing, health = {}) {
     pop.replaceChildren();
     pop.append(el('h4', '', 'Signals today'));
+    if (health.market_data_state) {
+      const feed = el('details');
+      feed.append(el('summary', '', `Market data: ${String(health.market_data_state).replaceAll('_', ' ')}`));
+      const facts = el('ul');
+      for (const [symbol, row] of Object.entries(health.instruments || {})) {
+        if (row.state === 'LIVE') continue;
+        const quoteAt = row.last_exchange_at ? new Date(row.last_exchange_at).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false}) : 'unknown';
+        facts.append(el('li', '', `${symbol}: ${row.state || 'UNKNOWN'} · last quote ${quoteAt} IST · received ${num(row.receive_age_s)} s ago`));
+      }
+      if (!facts.children.length) facts.append(el('li', '', health.reason || 'No affected instrument reported'));
+      feed.append(facts);
+      pop.append(feed);
+    }
     const observe = listing.mode !== 'submit';
     pop.append(el('p', 'es-note', observe
       ? 'UNPROVEN · observe-only: recorded and shown here, no inbox item is created.'
@@ -84,17 +97,18 @@
     const status = ['READY', 'DEGRADED', 'DISABLED'].includes(h.status) ? h.status : 'DISABLED';
     badge.className = `es-badge es-${status}`;
     badge.textContent = status;
-    badge.title = h.reason || '';
+    badge.title = `Service ${status}; market data ${h.market_data_state || 'unverified'}. ${h.reason || ''}`;
     const age = typeof h.last_tick_age_s === 'number' ? `${h.last_tick_age_s.toFixed(1)}s` : '—';
     const sym = h.symbols || {};
     const sig = h.signals_today || {};
     detail.textContent = `last tick ${age} · symbols ${sym.ticking ?? 0}/${sym.subscribed ?? 0}`
+      + (h.market_data_state ? ` · feed ${String(h.market_data_state).replaceAll('_', ' ')}` : '')
       + (status !== 'READY' && h.reason ? ` · ${h.reason}` : '');
     const observe = (h.mode || (data.signals || {}).mode) !== 'submit';
     counts.textContent = `signals ${sig.observed ?? 0} observed · ${sig.submitted ?? 0} submitted · mode ${observe ? 'OBSERVE' : 'SUBMIT'}`;
     tag.textContent = observe ? 'UNPROVEN · observe-only' : 'UNPROVEN · UNCALIBRATED';
     tag.title = 'Rules are UNCALIBRATED and not validated on this system.';
-    renderPop(data.signals || {});
+    renderPop(data.signals || {}, h);
   }
 
   // T-389.1: polled through the shared desk poller (one timer, paused while the tab is hidden); poll() loads at once.

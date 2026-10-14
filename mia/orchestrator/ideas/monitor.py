@@ -18,6 +18,7 @@ from typing import Any, Awaitable, Callable
 
 from orchestrator import alert_budget, pnl_contract
 from orchestrator.ideas import early_exit
+from orchestrator.ideas.trade_attribution import execution_comparison
 from orchestrator.contract_validity import NOT_LIVE, UNVERIFIED, contract_check
 from orchestrator.ideas.series import IST
 from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, LAPSED
@@ -818,7 +819,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                 "closing": closing,
                 "link": ({"link_id": link["link_id"], "idea_id": link["idea_id"], "basis": link["link_basis"],
                           "entered_at": link["entered_at"], "attribution": link["attribution"]} if link else None),
-                "idea": _idea_summary(idea), "hint": hint, "link_candidates": ambiguous.get(position["id"], [])})
+                "idea": _idea_summary(idea), "execution_comparison": execution_comparison(idea, position),
+                "hint": hint, "link_candidates": ambiguous.get(position["id"], [])})
         # T-331 (R-096): additive `early_exit: {active, history}` per row; LIVE only, never raises into this read.
         if getattr(store, "mode", "LIVE") == "LIVE":
             early_exit.annotate_positions(store, active, by_id, now, persist=persist_early_exit)

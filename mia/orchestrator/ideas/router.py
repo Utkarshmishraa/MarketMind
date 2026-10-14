@@ -1437,7 +1437,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         try:
             return await asyncio.to_thread(live.set_link_attribution, link_id, body.state,
                                            expected_position_id=body.position_id,
-                                           at=monitor.clock().isoformat(), note=body.note)
+                                           at=monitor.clock().astimezone(timezone.utc).isoformat(), note=body.note)
         except KeyError as exc:
             raise HTTPException(404, "Link not found") from exc
         except ValueError as exc:

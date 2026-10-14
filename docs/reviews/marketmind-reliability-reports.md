@@ -237,3 +237,5 @@ not authorize another look at a spent holdout. Routing-only configuration remain
 version-neutral. **88 fingerprint/certification/gate/approval tests passed**, 29.70s.
 The source list must be maintained when new economic dependencies are introduced.
 Full release verification and actual statistical certification are still pending.
+
+14 Oct release preparation: T-749 fixed-clock mocked UI checks passed at all three viewports with unchanged new baselines (3 passed). T-752 immutable signal/fill comparisons and attribution UTC timestamp implemented; execution comparison, attribution and monitor regression checks: 25 passed. Full release validation and owner review pending. Owner requests all new feature changes included with urgent Desk/trade/chart fixes and authorizes main publication and Docker update. Local read-only feed reports connected ticks but UNVALIDATED_STRATEGY_DISABLED; no gate is relaxed.
