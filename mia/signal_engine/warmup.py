@@ -13,6 +13,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import List, Optional, Protocol
 
+from market_contracts.kite_session import response_session_expired
+
 from .bars import IST, in_session, to_ist
 from .types import Bar
 
@@ -24,11 +26,13 @@ def _emit(event: str, **fields) -> None:
 
 
 class HistoricalFetchError(RuntimeError):
-    """A Kite historical call failed. ``status`` is the HTTP status (403 = invalid/expired session) or 0."""
+    """A Kite historical call failed. ``status`` is the HTTP status or 0. ``session_invalid`` is True when the Kite
+    session must be renewed: Kite's 401/403 or the shared gateway's TOKEN_EXPIRED answer (HTTP 503, T-763)."""
 
-    def __init__(self, message: str, status: int = 0):
+    def __init__(self, message: str, status: int = 0, *, session_invalid: bool | None = None):
         super().__init__(message)
         self.status = status
+        self.session_invalid = status in (401, 403) if session_invalid is None else session_invalid
 
 
 class Limiter(Protocol):
@@ -174,7 +178,8 @@ async def fetch_today_minutes(client, base: str, auth: str, token: int, symbol: 
     except Exception as exc:                          # httpx.HTTPError and transport problems
         raise HistoricalFetchError(f"{symbol}: {type(exc).__name__}") from None
     if resp.status_code != 200:
-        raise HistoricalFetchError(f"{symbol}: HTTP {resp.status_code}", resp.status_code)
+        raise HistoricalFetchError(f"{symbol}: HTTP {resp.status_code}", resp.status_code,
+                                   session_invalid=response_session_expired(resp))
     try:
         body = resp.json()
         if body.get("provider") != "KITE":

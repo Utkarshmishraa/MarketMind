@@ -81,6 +81,23 @@ _file_locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
 
+# Copy of market_contracts/kite_session.py::response_session_expired (Athena is standalone and does not import the
+# shared package). tests/test_chart_history_service.py asserts both copies agree; change both (T-763).
+def response_session_expired(response: Any) -> bool:
+    """True when a failed response means the Kite session must be renewed: Kite's 401/403, or the shared Insight
+    gateway's HTTP 503 with body status TOKEN_EXPIRED."""
+    code = getattr(response, "status_code", None)
+    if code in (401, 403):
+        return True
+    if not code or code == 200:
+        return False
+    try:
+        body = response.json()
+    except Exception:  # noqa: BLE001 - a non-JSON body cannot carry the gateway's status field
+        return False
+    return isinstance(body, dict) and body.get("status") == "TOKEN_EXPIRED"
+
+
 class KiteHistoryError(RuntimeError):
     def __init__(self, message: str, status: int = 502):
         super().__init__(message)
@@ -284,7 +301,7 @@ async def fetch_kite_pages(client: Any, token: int, interval: str, from_dt: date
         params = {"from": _ist(start).strftime("%Y-%m-%d %H:%M:%S"), "to": _ist(end).strftime("%Y-%m-%d %H:%M:%S")}
         response = await client.get(f"{INSIGHT_DATA_BASE}/api/market/historical/{token}/{interval}", params=params)
         status = int(getattr(response, "status_code", 0))
-        if status in (401, 403):
+        if response_session_expired(response):          # Kite 401/403 or the gateway's TOKEN_EXPIRED (T-763)
             raise KiteHistoryError("Zerodha session expired. Reconnect Kite in Settings.", 503)
         if status == 429:
             raise KiteHistoryError("Zerodha rate limit hit; try again in a moment.", 429)
