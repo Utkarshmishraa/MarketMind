@@ -7,7 +7,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 DOCKER_RUNNER = ROOT / "deploy" / "docker" / "Run-Docker.ps1"
-EXPECTED_SERVICES = {"client", "athena", "orchestrator", "tracker", "insight-data", "signal-engine"}
+EXPECTED_SERVICES = {"client", "athena", "orchestrator", "tracker", "insight-data", "signal-engine", "scheduler"}
 
 
 def load_compose():
@@ -306,3 +306,31 @@ def test_client_cache_mount_is_the_running_apps_next_cache():
     workdir = re.search(r"^\s*WORKDIR\s+(\S+)", runtime, re.M).group(1)
     targets = [mount["target"] for mount in client["volumes"]]
     assert targets == [f"{workdir}/.next/cache"]
+
+
+def test_scheduler_runs_the_timer_jobs_privately_with_capped_resources():
+    """T-762 (C-04): Docker mode had no timers, so batches, the F&O ban list and the recorder never ran."""
+    scheduler = load_compose()["services"]["scheduler"]
+    assert scheduler["command"] == ["python", "-m", "batch_scheduler.loop"]
+    assert "ports" not in scheduler
+    assert set(scheduler["networks"]) == {"backend", "kite-egress"}
+    assert scheduler["mem_limit"] and scheduler["cpus"]
+    mounts = {mount["target"]: mount for mount in scheduler["volumes"]}
+    for target in ("/opt/mia/replay_lab/data", "/var/lib/mia/orchestrator", "/opt/mia/orchestrator/data",
+                   "/var/lib/mia/insight-data", "/var/lib/mia/kite-limiter"):
+        assert not mounts[target].get("read_only"), target
+    assert mounts["/var/lib/mia/insight-session"]["read_only"] is True
+    env = scheduler["environment"]
+    assert env["BATCH_SCHEDULER_STATE"].startswith("/var/lib/mia/orchestrator/")
+    assert env["MARKET_EVENTS_BAN_PUSH_URL"] == "http://orchestrator:8001/api/orchestrator/ban-list"
+    assert env["SCHEDULER_ORCHESTRATOR_URL"] == "http://orchestrator:8001"
+    assert "127.0.0.1" not in str(env) and "localhost" not in str(env)
+
+
+def test_orchestrator_default_data_path_is_its_persistent_state():
+    """T-762: market events and other orchestrator/data defaults were read-only in the image."""
+    services = load_compose()["services"]
+    for name in ("orchestrator", "scheduler"):
+        mounts = {mount["target"]: mount for mount in services[name]["volumes"]}
+        assert mounts["/opt/mia/orchestrator/data"]["source"].endswith("/orchestrator-state")
+        assert not mounts["/opt/mia/orchestrator/data"].get("read_only")

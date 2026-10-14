@@ -212,6 +212,13 @@ services:
         target: /var/lib/mia/orchestrator
         bind:
           create_host_path: true
+      # T-762: the same folder at the code's default orchestrator/data path (market events, index constituents),
+      # which was read-only in the image, so the scheduler's writes and the Orchestrator's reads meet.
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/orchestrator-state
+        target: /opt/mia/orchestrator/data
+        bind:
+          create_host_path: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/replay-data
         target: /opt/mia/replay_lab/data
@@ -358,6 +365,76 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
+      start_period: 60s
+    logging: *bounded-logging
+
+  # T-762 (C-04): the after-close batches, F&O ban list and live-session recorder (the WSL systemd timers) for
+  # Docker on any host. batch_scheduler.loop runs each job as a child process on the timers' schedule.
+  scheduler:
+    <<: *python-defaults
+    command: [python, -m, batch_scheduler.loop]
+    environment:
+      <<: *python-environment
+      ORCHESTRATOR_DB_PATH: /var/lib/mia/orchestrator/orchestrator.sqlite3
+      BATCH_SCHEDULER_STATE: /var/lib/mia/orchestrator/batch_scheduler/state.json
+      SCHEDULER_ORCHESTRATOR_URL: http://orchestrator:8001
+      SCHEDULER_HEARTBEAT: /tmp/scheduler-heartbeat
+      MARKET_EVENTS_BAN_PUSH_URL: http://orchestrator:8001/api/orchestrator/ban-list
+      AI_BASE_URL: http://athena:8000
+      ATHENA_INTERNAL_URL: http://athena:8000
+      ORCHESTRATOR_URL: http://orchestrator:8001
+      INSIGHT_DATA_BASE_URL: http://insight-data:8004
+      INSIGHT_API_BASE_URL: http://insight-data:8004
+      INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
+      MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
+      MIA_MINUTE_HISTORY_DIR: /opt/mia/replay_lab/data/minute_history
+      MIA_SIGNAL_DATA_DIR: /opt/mia/replay_lab/data/market_minds
+      SIGNAL_ENGINE_URL: http://signal-engine:8005
+      ATHENA_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
+    volumes:
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
+        target: /var/lib/mia/kite-limiter
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
+        target: /var/lib/mia/insight-session
+        read_only: true
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/orchestrator-state
+        target: /var/lib/mia/orchestrator
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/orchestrator-state
+        target: /opt/mia/orchestrator/data
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-data-state
+        target: /var/lib/mia/insight-data
+        bind:
+          create_host_path: true
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/replay-data
+        target: /opt/mia/replay_lab/data
+        bind:
+          create_host_path: true
+    networks: [backend, kite-egress]
+    depends_on:
+      orchestrator: {condition: service_healthy}
+      insight-data: {condition: service_healthy}
+    # Batch jobs (backtests) are CPU heavy: keep them from starving the live services.
+    mem_limit: 3g
+    cpus: 1.5
+    healthcheck:
+      test: [CMD, python, -c, "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/scheduler-heartbeat') < 180 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
       start_period: 60s
     logging: *bounded-logging
 
