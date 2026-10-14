@@ -245,6 +245,9 @@ def test_enforce_mode_requires_an_override_reason_to_approve_a_blocked_idea(tmp_
     from orchestrator.ideas import risk_gate
     from orchestrator.ideas.store import IdeaStore
     from orchestrator.tests.test_runtime import make_settings
+    from orchestrator.tests.test_monitor_links import simulated_eligible_evidence
+    from replay_lab.backtest.gate_store import gate_config_version
+    simulated_eligible_evidence(monkeypatch)  # labelled evidence fixture; this test isolates risk override mechanics
 
     risk, _ = risk_gate.load_config()
     assert risk["idea_gate"]["mode"] == "enforce"
@@ -255,6 +258,8 @@ def test_enforce_mode_requires_an_override_reason_to_approve_a_blocked_idea(tmp_
     store.inbox.accept(event_id="blocked-1", source="IDEAS", category="OPTION_IDEA", title="NEW IDEA · X",
                        message="SIMULATED test idea", symbol="X", event_at="2026-10-05T10:30:00+05:30",
                        payload={"idea_id": "i-blocked", "kind": "OPTION", "event_type": "IDEA", "price": 10.0,
+                                "backtest_gate": {"verdict": "ELIGIBLE", "source": "SIMULATED_TEST_FIXTURE",
+                                                  "config_version": gate_config_version()},
                                 "contract": contract, "detail": {"stop": 8.0, "targets": [10.5, 11.0, 12.0]}})
     with TestClient(create_app(settings)) as client:
         refused = client.post("/api/orchestrator/inbox/blocked-1/approve", json={"note": ""})
