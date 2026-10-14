@@ -136,7 +136,9 @@ runtime lock).
 
 **ADR-C1. Keep the modular monolith + Compose; no Kubernetes, no broker, no new services.** The six existing
 containers already form the right boundaries (session/UI gateway, REST gateway, WS collector, decision, tracker).
-Add only a **scheduler** (host systemd timers calling `docker compose run --rm`) instead of a new daemon.
+Add only a **scheduler**. *Revised 15 Oct (T-762):* a small `scheduler` container running the existing batch
+runner on the old systemd timer times, instead of host systemd timers, so the Windows laptop and the Linux VM use
+one mechanism.
 
 **ADR-C2. Storage: keep SQLite (WAL, `connect_db`) + Parquet/DuckDB for v1; do not introduce PostgreSQL now.**
 Reasons: each SQLite DB has one owning writer; the data is ~12 GB and fits; `VACUUM INTO`/backup-API primitives and
