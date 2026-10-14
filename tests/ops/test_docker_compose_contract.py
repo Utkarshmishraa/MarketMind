@@ -334,3 +334,12 @@ def test_orchestrator_default_data_path_is_its_persistent_state():
         mounts = {mount["target"]: mount for mount in services[name]["volumes"]}
         assert mounts["/opt/mia/orchestrator/data"]["source"].endswith("/orchestrator-state")
         assert not mounts["/opt/mia/orchestrator/data"].get("read_only")
+
+
+def test_python_services_send_telemetry_to_the_orchestrator_collector():
+    """T-770: the default http://127.0.0.1:8001 is each container itself, so Operations only saw the Orchestrator."""
+    services = load_compose()["services"]
+    for name, service in services.items():
+        if name == "client":
+            continue
+        assert service["environment"]["MARKET_TELEMETRY_URL"] == "http://orchestrator:8001/api/operations/events", name

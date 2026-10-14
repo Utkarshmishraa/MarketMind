@@ -35,6 +35,8 @@ x-python-defaults: &python-defaults
     MARKETMIND_DOCKER_NETWORK: "1"
     MIA_KITE_LIMITER_DIR: /var/lib/mia/kite-limiter
     MARKETMIND_API_TOKEN_REQUIRED: "1"
+    # T-770: the Operations collector, not each container's own loopback.
+    MARKET_TELEMETRY_URL: http://orchestrator:8001/api/operations/events
   logging: &bounded-logging
     driver: local
     options:

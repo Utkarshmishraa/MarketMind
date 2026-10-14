@@ -2,6 +2,8 @@
 import asyncio
 import atexit
 import collections
+import ipaddress
+import ipaddress
 import json
 import logging
 import math
@@ -29,6 +31,23 @@ SERVICES = frozenset({'ATHENA', 'ORCHESTRATOR', 'TRACKER', 'NOTIFIER', 'CLIENT',
 # Batch events that surface as incidents (ERROR) or warnings on the Batch page / Operations tab.
 BATCH_MAX_BYTES, BATCH_MAX_EVENTS = 262144, 100
 BATCH_ALERT_EVENTS = ('batch_job_failed', 'market_events_source_unavailable', 'market_events_ban_push_failed')
+
+
+def telemetry_peer_allowed(host: str | None, *, docker_network: bool | None = None) -> bool:
+    """T-770: who may post telemetry. Loopback always (WSL services and the client proxy). In Docker mode
+    (MARKETMIND_DOCKER_NETWORK=1) the services and the client proxy reach the Orchestrator over the internal backend
+    network, so private addresses are accepted there too; public and tailnet (100.64.0.0/10) peers never are."""
+    if host in {'127.0.0.1', '::1', 'testclient'}:
+        return True
+    if docker_network is None:
+        docker_network = os.getenv('MARKETMIND_DOCKER_NETWORK', '').strip() == '1'
+    if not docker_network or not host:
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_private and not address.is_loopback
 
 
 def _market_data_request_summary(rows, now=None):
@@ -410,7 +429,7 @@ class Operations:
         router = APIRouter(prefix='/api/operations')
         @router.post('/events')
         async def accept(request: Request):
-            if request.client and request.client.host not in {'127.0.0.1', '::1', 'testclient'}:
+            if request.client and not telemetry_peer_allowed(request.client.host):
                 raise HTTPException(403, 'Local telemetry only')
             # F6-09: the browser client sends one JSON array per few seconds instead of one POST per request.
             # A single object is still accepted (services and older clients).
