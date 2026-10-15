@@ -124,6 +124,10 @@ try {
     }
     switch ($Action) {
         'up' {
+            # T-765: a deploy recreates containers; the watchdog pauses healing while this flag is fresh (max 2 h).
+            $maintenance = Join-Path $dataRoot 'watchdog\maintenance'
+            New-Item -ItemType Directory -Path (Split-Path $maintenance) -Force | Out-Null
+            Set-Content -LiteralPath $maintenance -Value "deploy $sha" -Encoding utf8
             & docker @dockerArgs build @Service
             if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
             if ($Service.Count -gt 0) {
@@ -139,7 +143,9 @@ try {
         'logs' { $dockerArgs += @('logs', '--follow') }
     }
     & docker @dockerArgs
-    if ($LASTEXITCODE -ne 0) { throw "docker compose $Action failed with exit code $LASTEXITCODE" }
+    $composeExit = $LASTEXITCODE
+    if ($Action -eq 'up' -and $maintenance) { Remove-Item -LiteralPath $maintenance -ErrorAction SilentlyContinue }
+    if ($composeExit -ne 0) { throw "docker compose $Action failed with exit code $composeExit" }
     if ($Action -eq 'up') {
         Write-Host 'Docker/main URL: http://localhost:3300 (develop remains on localhost:3000)' -ForegroundColor Green
         Write-Host 'Tailnet URL: run tailscale serve --bg http://127.0.0.1:3300, then tailscale serve status.' -ForegroundColor Cyan
