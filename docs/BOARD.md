@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 15 Oct 2026 09:06 IST (after `dcca6a93`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 15 Oct 2026 09:15 IST (after `2ec79fae`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
 | Claude | 18 | 44 | 3 | 23 |  |
 | Codex | 21 | 18 |  | 9 |  |
-| User |  | 1 |  | 2 |  |
-| **All (139)** | **39** | **63** | **3** | **34** | **0** |
+| User |  | 1 |  | 3 |  |
+| **All (140)** | **39** | **63** | **3** | **35** | **0** |
 
 **In Progress:** T-757 (Codex), T-758 (Codex), T-756 (Codex), T-755 (Codex), T-754 (Codex), T-753 (Codex), T-752 (Codex), T-751 (Codex), T-750 (Codex), T-749 (Codex), T-747 (Codex), T-744 (Codex), T-748 (Codex), T-746 (Codex), T-745 (Codex), T-741 (Codex), T-742 (Codex), T-743 (Codex), T-740 (Codex), T-286 (Codex), T-368 (Codex), T-489 (Claude), T-491 (Claude), T-492 (Claude), T-494 (Claude), T-497 (Claude), T-514 (Claude), T-518 (Claude), T-523 (Claude), T-530 (Claude), T-549 (Claude), T-568 (Claude), T-570 (Claude), T-588 (Claude), T-589 (Claude), T-590 (Claude), T-592 (Claude), T-602 (Claude), T-616 (Claude)
 
@@ -68,6 +68,7 @@ history. MIA's **Development** page reads this file.
 | T-778 | DF-2 data-quality states, validated history writes, coverage report | Claude | IN REVIEW; built 15 Oct develop | Master prompt 4.4/4.1. New mia/data_quality (VALID/DELAYED/INCOMPLETE/SUSPECT/UNAVAILABLE with reasons; session close from config/session_schedule.yaml, never guessed). replay_lab/tools/fetch_minute_history.py now refuses impossible/misplaced/unparseable candles before archiving and records the count and a sample in the file header. python -m data_quality.coverage reports sessions, incomplete sessions and duplicates per symbol (15 Oct: 235 symbols, 31 sessions, 0 incomplete). Tests: data_quality/tests (7), batch fetch tests. |
 | T-779 | DF-3 backfill reliability: real retries with backoff, missing-period refetch | Claude | IN REVIEW; built 15 Oct develop | Root cause: fetch_minute_history's retry loop broke or raised on the first attempt (never retried), and a file 'covering' the range was skipped even with holed sessions. Now 429/5xx/network retry with exponential backoff (2, 4, 8 s), invalid session stops at once, and sessions with missing minutes (schedule-aware, data_quality) are re-fetched. Named paths: mia/replay_lab/tools/fetch_minute_history.py, mia/orchestrator/tests/test_batch_kite_session.py (3 new). |
 | T-780 | DF-5 nightly live-versus-historical reconciliation | Claude | IN REVIEW; built 15 Oct develop | Master prompt 4.4/4.5 (historical/live discrepancies detected). New mia/data_quality/reconcile_day.py compares the engine's live 1m Parquet bars with Kite historical candles per session (signal_engine.reconcile_sample.compare_bar_sets), writes <data>/reconcile/<session>.json, never replaces data; UNAVAILABLE when the store cannot be read. Batch job live_reconcile at close+60 (config/batches.yaml); scheduler now runs on the signal-engine image (pyarrow/duckdb). Tests: data_quality/tests/test_reconcile_day.py (3). |
+| T-781 | Laptop blue screen 15 Oct ~09:10 IST: VIDEO_TDR_FAILURE (0x116) | User | TODO | Evidence: System log bugcheck 0x00000116 (param3 0xC000009A STATUS_INSUFFICIENT_RESOURCES: NVIDIA driver timed out and its reset failed), Kernel-Power 41, minidump C:\Windows\MinidumpA526-16000-01.dmp; GPU RTX 5070 Ti Laptop, driver 592.01. Ollama had unloaded the model at 08:30 (server-1.log), so the LLM was not on the GPU; load at the time: full Linux test suite in WSL (6 GB cap), Docker stack, Claude app browser pane. After restart: Docker stack healthy, Kite token valid 09:14. Actions: owner updates the NVIDIA driver (vendor tool); optional dump analysis with WinDbg (needs an install); heavy test runs moved outside market hours. |
 
 ## Reliability implementation program — owner request 14 Oct 2026
 
