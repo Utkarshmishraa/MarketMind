@@ -1,11 +1,32 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import PageHeader from '@/components/ui/PageHeader';
 import { orchestratorDashboardUrl } from '@/lib/backend-transport';
 import { PROBE_MS, probeOrchestrator, unreachableText } from '@/lib/orchestrator-frame';
 
 export default function OrchestratorPage() {
+  // Keep a gesture that arrives before the lazy frame loads; deliver it once after its receiver can listen.
+  const frameRef = useRef(null);
+  const gestureSeen = useRef(false), frameReady = useRef(false), gestureSent = useRef(false);
+  const forwardGesture = useCallback(() => {
+    const target = frameRef.current?.contentWindow;
+    if (!gestureSeen.current || !frameReady.current || gestureSent.current || !target) return;
+    target.postMessage({mm: 'shell-gesture', v: 1}, window.location.origin);
+    gestureSent.current = true;
+  }, []);
+  useEffect(() => {
+    const events = ['pointerdown', 'keydown'];
+    const remove = () => events.forEach(type => document.removeEventListener(type, onGesture, true));
+    const onGesture = () => {
+      gestureSeen.current = true;
+      forwardGesture();
+      remove();
+    };
+    events.forEach(type => document.addEventListener(type, onGesture, true));
+    return remove;
+  }, [forwardGesture]);
+
   // The desk is direct on loopback and served through this origin when reached over Tailscale.
   const [url, setUrl] = useState('');
   useEffect(() => setUrl(orchestratorDashboardUrl(window.location)), []);
@@ -38,6 +59,8 @@ export default function OrchestratorPage() {
         </p>
       ) : url ? (
         <iframe
+          ref={frameRef}
+          onLoad={() => { frameReady.current = true; forwardGesture(); }}
           className="insight-embed-frame"
           src={url}
           title="Market Orchestrator dashboard"
