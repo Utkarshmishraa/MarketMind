@@ -192,10 +192,7 @@ test('T-533 dashboard index labels and ranges remain readable at desktop widths'
 test('T-584 Dashboard changes only the ticking index cell and reserves final-size skeleton tiles', async ({page}) => {
   const width = 1366, height = 768;
   await page.setViewportSize({width, height});
-  // T-787: the cell's tick cue is a 400 ms timer; a paused clock keeps it until the test advances time, so the
-  // assertion no longer races the cue under full-suite load (it failed intermittently on 15 Oct).
-  await page.clock.install({time: new Date(AT)});
-  await page.clock.pauseAt(new Date(AT));
+  await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
 
   let releaseIndices!: () => void;
@@ -232,14 +229,25 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   expect(skeletonSizes.every((size, i) => Math.abs(size.width - loadedSizes[i].width) <= 1 && Math.abs(size.height - loadedSizes[i].height) <= 1),
     `skeleton ${JSON.stringify(skeletonSizes)} vs final tiles ${JSON.stringify(loadedSizes)}`).toBe(true);
 
+  // T-787: the tick cue lives 400 ms; asserting it after the text assertion raced it under full-suite load (15 Oct).
+  // Record every cue as it is set, then assert on the record: NIFTY flashed up, BANK never flashed.
+  await page.evaluate(() => {
+    const w = window as unknown as {__ticks: string[]};
+    w.__ticks = [];
+    new MutationObserver(records => records.forEach(r => {
+      const el = r.target as HTMLElement, tick = el.getAttribute('data-tick');
+      if (tick) w.__ticks.push(`${el.closest('button')?.getAttribute('aria-label') || el.closest('button')?.textContent || ''}|${tick}`);
+    })).observe(document.querySelector('main[data-phase]')!, {subtree: true, attributes: true, attributeFilter: ['data-tick']});
+  });
   const requestsBeforeChange = indexRequests;
   changed = true;
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect.poll(() => indexRequests, {timeout: 10_000}).toBeGreaterThan(requestsBeforeChange);
   await expect(niftyValue).toContainText('25,185.3');
-  await expect(niftyValue).toHaveAttribute('data-tick', 'up');
+  const ticks = () => page.evaluate(() => (window as unknown as {__ticks: string[]}).__ticks);
+  await expect.poll(async () => (await ticks()).filter(t => /^NIFTY 50/.test(t)), {timeout: 5_000}).toEqual([expect.stringMatching(/\|up$/)]);
+  expect((await ticks()).filter(t => /^NIFTY BANK/.test(t))).toEqual([]);
   await expect(bankValue).not.toHaveAttribute('data-tick');
-  await page.clock.runFor(500);
   await expect(niftyValue).not.toHaveAttribute('data-tick', 'up', {timeout: 1_000});
 });
 
