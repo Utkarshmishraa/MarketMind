@@ -37,16 +37,19 @@ CREATE TABLE IF NOT EXISTS capital_snapshots (
 _repo = None
 _memory: dict[str, dict] = {}
 _lock = threading.Lock()
+_stored_days: set[str] = set()   # T-793: IST days whose first-read row is already stored
 
 
 def bind(repository) -> None:
     """Use this Orchestrator repository for the daily rows (api.py binds it at start)."""
     global _repo
     _repo = repository
+    _stored_days.clear()
 
 
 def reset_memory() -> None:
     _memory.clear()
+    _stored_days.clear()
 
 
 def margins_from_body(body: Any) -> tuple[dict | None, str | None]:
@@ -97,13 +100,16 @@ def record(margins: dict | None, now: datetime) -> dict | None:
     A read before the pre-open is not stored (yesterday's balance could still be shown)."""
     local = now.astimezone(IST)
     day = local.date()
-    if margins is not None and _num(margins.get("opening_balance")) is not None:
+    if margins is not None and _num(margins.get("opening_balance")) is not None and day.isoformat() not in _stored_days:
         start = preopen_start(day)
         if start is not None and local.time() >= start:
+            # T-793: the first read wins, so once the day's row is stored no later read needs the write lock
+            # (this INSERT ran on every risk-budget read, several a minute, and queued behind any long writer).
             _put_first(day.isoformat(), {"day": day.isoformat(), "first_read_at": local.isoformat(timespec="seconds"),
                                          "fetched_at": margins.get("fetched_at"),
                                          "opening_balance": margins.get("opening_balance"),
                                          "collateral": margins.get("collateral")})
+            _stored_days.add(day.isoformat())
     try:
         return _get(day.isoformat())
     except Exception:  # noqa: BLE001 - an unreadable store is "not read yet", never a number

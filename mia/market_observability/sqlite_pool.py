@@ -22,9 +22,12 @@ What this does:
 from __future__ import annotations
 
 import atexit
+import logging
 import os
 import sqlite3
 import threading
+import time
+import traceback
 import weakref
 from collections import OrderedDict
 from collections.abc import Iterator
@@ -32,6 +35,10 @@ from contextlib import contextmanager
 from pathlib import Path
 
 MAX_PER_THREAD = 8
+# T-793: a write transaction held this long blocks every other writer (busy_timeout 30 s, then 'database is locked');
+# log who held it so a hang names its holder.
+HOLD_WARN_S = float(os.getenv("SQLITE_HOLD_WARN_SECONDS", "5"))
+_log = logging.getLogger(__name__)
 JOURNAL_SIZE_LIMIT = 64 * 1024 * 1024   # truncate the WAL back to <= 64 MiB after a checkpoint (it is not deleted now)
 
 
@@ -97,6 +104,17 @@ def _open(path: str, busy_ms: int, foreign_keys: bool) -> sqlite3.Connection:
     return conn
 
 
+def _note_long_hold(conn: sqlite3.Connection, path: str, started: float) -> None:
+    held = time.monotonic() - started
+    if held < HOLD_WARN_S or not conn.in_transaction:
+        return
+    frames = [f"{f.filename.rsplit('/', 2)[-1]}:{f.lineno} {f.name}" for f in traceback.extract_stack(limit=14)[:-3]
+              if "contextlib" not in f.filename]
+    _log.warning("sqlite_write_lock_held", extra={"athena_event": "sqlite_write_lock_held", "athena_fields": {
+        "database": os.path.basename(path), "held_seconds": round(held, 1), "thread": threading.current_thread().name,
+        "caller": frames[-6:]}})
+
+
 def _finish(conn: sqlite3.Connection, ok: bool) -> None:
     if ok:
         conn.commit()
@@ -123,12 +141,14 @@ def pooled_connection(database_path: "str | Path", busy_ms: int = 30000,
         # inner block on the same thread: a separate short-lived connection, exactly as before T-565
         conn = _open(path, busy_ms, foreign_keys)
         conn.row_factory = sqlite3.Row
+        started = time.monotonic()
         try:
             ok = False
             yield conn
             ok = True
         finally:
             try:
+                _note_long_hold(conn, path, started)
                 _finish(conn, ok)
             finally:
                 _close(conn)
@@ -164,6 +184,7 @@ def pooled_connection(database_path: "str | Path", busy_ms: int = 30000,
         return
     entry.depth += 1
     ok = False
+    started = time.monotonic()
     try:
         yield conn
         ok = True
@@ -173,6 +194,7 @@ def pooled_connection(database_path: "str | Path", busy_ms: int = 30000,
     finally:
         entry.depth -= 1
         try:
+            _note_long_hold(conn, path, started)
             _finish(conn, ok)
         except BaseException:
             discard = True

@@ -44,7 +44,9 @@ async def indicators(symbol: str | None, timeout: float = 3.0) -> dict | None:
     if not isinstance(body, dict):
         return None
     tfs = body.get("tf") if isinstance(body.get("tf"), dict) else {}
-    return {"ltp": _num((body.get("price") or {}).get("ltp")), "as_of": body.get("as_of"),
+    price = body.get("price") if isinstance(body.get("price"), dict) else {}
+    # T-791: during the engine's warm-up the price is the latest live tick; its own time gives the honest age.
+    return {"ltp": _num(price.get("ltp")), "as_of": price.get("ltp_at") or body.get("as_of"),
             "atr": {tf: _num((v or {}).get("atr14")) for tf, v in tfs.items() if isinstance(v, dict)}}
 
 
