@@ -10,7 +10,7 @@ const position = {id: 'p22900', status: 'OPEN', tradingsymbol: 'NIFTY26O1922900C
   opened_at: '2026-10-15T06:18:50Z', levels: {status: 'UNAVAILABLE', stop: null, targets: [], reasons: ['SIMULATED']},
   risk_now: {stop: null, r_multiple_now: null}, events: []};
 const kite = {status: 'success', source: 'KITE', net: [
-  {tradingsymbol: 'NIFTY26O1922900CE', quantity: 130, average_price: 169.4, buy_quantity: 195, sell_quantity: 65, pnl: -234, overnight_quantity: 0},
+  {tradingsymbol: 'NIFTY26O1922900CE', quantity: 130, average_price: 169.4, buy_quantity: 195, sell_quantity: 65, last_price: 189.1, pnl: -234, overnight_quantity: 0},
   {tradingsymbol: 'NIFTY26O1922650CE', quantity: 0, average_price: 0, buy_quantity: 260, sell_quantity: 260, pnl: 17069, overnight_quantity: 0}]};
 
 test('T-796 Trades shows Kite position figures with their basis and reconciles the day total', async ({page}) => {
@@ -22,7 +22,7 @@ test('T-796 Trades shows Kite position figures with their basis and reconciles t
     const p = url.pathname;
     if (p.endsWith('/broker/kite/positions')) return route.fulfill({json: kite});
     if (p.endsWith('/personal/positions')) return route.fulfill({json: {as_of: AT, source: 'SIMULATED', items: [position],
-      sync: {last_sync_status: 'OK', last_sync_at: AT, last_ok_sync_at: AT}, day: {entries_today: 2, total: 16900}, quote: {state: 'LIVE', as_of: AT}}});
+      sync: {last_sync_status: 'OK', last_sync_at: AT, last_ok_sync_at: AT}, day: {entries_today: 2, total: 17069 - 1153.75 + (189.9 - 182.025) * 130}, quote: {state: 'LIVE', as_of: AT}}});
     if (p.endsWith('/personal/trades')) return route.fulfill({json: {as_of: AT, items: []}});
     if (p.endsWith('/personal/prices')) return route.fulfill({json: {as_of: AT, items: []}});
     if (p.endsWith('/kite/status')) return route.fulfill({json: {connected: true, hasCredentials: true}});
@@ -33,10 +33,10 @@ test('T-796 Trades shows Kite position figures with their basis and reconciles t
   });
   await page.goto('/personal-trades?pt=v2');
   const pill = page.getByTestId('reconcile-state');
-  await expect(pill).toHaveText('Reconcile: Kite ₹16,835 · MIA ₹16,900 · match (Δ ₹65)');
+  await expect(pill).toHaveText('Reconcile: Kite ₹16,939 · MIA ₹16,939 · match');   // Kite re-priced at the live 189.90
   await expect(pill).toHaveAttribute('data-state', 'match');
   const file = page.getByTestId('trade-file');
   await expect(file).toContainText('Open lots (FIFO from your fills): BUY 130 at an average ₹182.03');
-  await expect(file).toContainText("Kite position: average ₹169.40, P&L −₹234.00 (all of today's buys; includes 65 sold today)");
+  await expect(file).toContainText("Kite position: average ₹169.40, P&L −₹130.00 at the live price (all of today's buys; includes 65 sold today)");
   await expect(file).not.toContainText('As Kite shows it');
 });

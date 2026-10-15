@@ -705,26 +705,40 @@ export const copySymbol = p => kiteSymbol(p?.tradingsymbol);
 export function kiteReconcile(kiteBody, positionsBody) {
   const rows = Array.isArray(kiteBody?.net) ? kiteBody.net.filter(r => r && typeof r.tradingsymbol === 'string') : null;
   if (!rows) return {state: 'unavailable', text: `Reconcile: ${UNAVAILABLE}`, title: 'Kite positions could not be read.', bySymbol: {}};
+  // Kite's positions API prices open quantity at its own last_price, which lags the tick stream by seconds (15 Oct:
+  // 205.20 there vs 200.65 in a fresh quote). Comparing totals at two different prices is not a reconcile, so Kite's open
+  // quantity is re-priced at the SAME live price MIA uses; what is left is fills and quantities only.
+  const live = {};
+  for (const it of Array.isArray(positionsBody?.items) ? positionsBody.items : []) {
+    if (String(it?.status || '').toUpperCase() === 'OPEN' && isNum(it.ltp) && it.tradingsymbol) live[String(it.tradingsymbol).toUpperCase()] = Number(it.ltp);
+  }
   const bySymbol = {};
+  let kiteTotal = 0, repriced = 0;
   for (const r of rows) {
-    bySymbol[r.tradingsymbol.toUpperCase()] = {avg: isNum(r.average_price) && Number(r.average_price) > 0 ? Number(r.average_price) : null,
-      pnl: isNum(r.pnl) ? Number(r.pnl) : null, qty: isNum(r.quantity) ? Number(r.quantity) : null,
-      bought: isNum(r.buy_quantity) ? Number(r.buy_quantity) : null, sold: isNum(r.sell_quantity) ? Number(r.sell_quantity) : null};
+    const sym = r.tradingsymbol.toUpperCase();
+    const qty = isNum(r.quantity) ? Number(r.quantity) : null;
+    const pnl = isNum(r.pnl) ? Number(r.pnl) : null;
+    const px = live[sym], kpx = isNum(r.last_price) ? Number(r.last_price) : null;
+    const atLive = pnl != null && qty && px != null && kpx != null ? pnl + qty * (px - kpx) : pnl;
+    if (atLive !== pnl) repriced += 1;
+    kiteTotal += atLive ?? 0;
+    bySymbol[sym] = {avg: isNum(r.average_price) && Number(r.average_price) > 0 ? Number(r.average_price) : null,
+      pnl: atLive, pnlAtKitePrice: pnl, qty, bought: isNum(r.buy_quantity) ? Number(r.buy_quantity) : null,
+      sold: isNum(r.sell_quantity) ? Number(r.sell_quantity) : null, repriced: atLive !== pnl};
   }
   const carried = rows.some(r => isNum(r.overnight_quantity) && Number(r.overnight_quantity) !== 0);
-  const kiteTotal = rows.reduce((s, r) => s + (isNum(r.pnl) ? Number(r.pnl) : 0), 0);
   const day = positionsBody?.day || {};
   const miaTotal = isNum(day.total) ? Number(day.total) : null;
   if (carried) return {state: 'not-comparable', bySymbol, kiteTotal, miaTotal,
     text: 'Reconcile: not comparable', title: "A position carried from an earlier session: Kite's net P&L counts from your buy price, MIA's day P&L from the previous close."};
   if (miaTotal == null) return {state: 'unavailable', bySymbol, kiteTotal, text: `Reconcile: ${UNAVAILABLE}`, title: 'MIA day total not read yet.'};
   const diff = miaTotal - kiteTotal;
-  const tolerance = Math.max(250, Math.abs(kiteTotal) * 0.02);
+  const tolerance = 1 + rows.length * 0.5;   // rupee rounding only: both sides now use the same prices
   const ok = Math.abs(diff) <= tolerance;
   const r0 = v => Math.round(v).toLocaleString('en-IN');
   return {state: ok ? 'match' : 'mismatch', bySymbol, kiteTotal, miaTotal, diff,
-    text: `Reconcile: Kite ₹${r0(kiteTotal)} · MIA ₹${r0(miaTotal)} · ${ok ? 'match' : 'MISMATCH'} (Δ ₹${r0(Math.abs(diff))})`,
-    title: `Day P&L before charges. Kite sums its positions (net P&L, includes lots sold today); MIA adds closed legs and open legs. ${ok ? `A gap up to ₹${r0(tolerance)} is price timing between the two reads.` : `The gap is larger than price timing (₹${r0(tolerance)}): check the fills sync.`}`};
+    text: `Reconcile: Kite ₹${r0(kiteTotal)} · MIA ₹${r0(miaTotal)} · ${ok ? 'match' : `MISMATCH (Δ ₹${r0(Math.abs(diff))})`}`,
+    title: `Day P&L before charges at the same live prices${repriced ? ` (Kite's ${repriced} open position${repriced > 1 ? 's' : ''} re-priced from its lagging positions price)` : ''}. Kite sums its positions (includes lots sold today); MIA adds closed and open legs. ${ok ? 'They agree.' : 'They differ by more than rounding: the fills or quantities differ; press Sync now and check the fills.'}`};
 }
 
 /** One line for an open leg: Kite's own position figures and why they differ from the leg's FIFO figures (T-796). */
@@ -732,5 +746,5 @@ export function kitePositionLine(kite, p) {
   const k = kite?.bySymbol?.[String(p?.tradingsymbol || '').toUpperCase()];
   if (!k || k.avg == null) return null;
   const sold = isNum(k.sold) && k.sold > 0 ? `; includes ${fmtInt(k.sold)} sold today` : '';
-  return `Kite position: average ₹${fmtPrice(k.avg)}${isNum(k.pnl) ? `, P&L ${fmtRupees(k.pnl)}` : ''} (all of today's buys${sold}). MIA shows the lots still open (FIFO).`;
+  return `Kite position: average ₹${fmtPrice(k.avg)}${isNum(k.pnl) ? `, P&L ${fmtRupees(k.pnl)}${k.repriced ? ' at the live price' : ''}` : ''} (all of today's buys${sold}). MIA shows the lots still open (FIFO).`;
 }
