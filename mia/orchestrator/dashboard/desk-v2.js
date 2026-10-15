@@ -40,7 +40,9 @@
   const {num, money, price, signedMoney, hhmm, stamp, words, tsOf} = F;
   const API = '/api/orchestrator';
   const URLS = {
-    monitor: `${API}/monitor?mode=live`, picks: `${API}/picks`, observed: `${API}/observed-signals`, plan: `${API}/premarket-plan`,
+    // T-602: view=desk leaves each entry card's evidence out (DESK_DETAIL_KEYS); the case file reads it from
+    // GET /inbox/{event_id} when the card opens (withDetail). alerts-fx.js and desk-live-prices.js poll this SAME url.
+    monitor: `${API}/monitor?mode=live&view=desk`, picks: `${API}/picks`, observed: `${API}/observed-signals`, plan: `${API}/premarket-plan`,
     session: `${API}/session/mode`, budget: `${API}/risk-budget`, riskDay: `${API}/risk-day`, ideas: `${API}/ideas?mode=live&limit=400&notified_only=true`,
     config: `${API}/ideas/config`, history: `${API}/inbox?mode=live&limit=200`, testMode: `${API}/test-mode`,
     testQueue: `${API}/inbox?mode=replay&view=queue&limit=500`, forwarding: `${API}/inbox?mode=live&view=queue&limit=1`, outcomes: `${API}/session-outcomes`,
@@ -982,8 +984,41 @@
   const laneNodeOf = key => { for (const L of laneEls.values()) { const e = L.nodes.get(key); if (e) return e; } return null; };
   let contextSpec = null;
   const CONTEXT_WAIT_MS = 6000;   // Insight usually answers in < 1 s; after this the card says unavailable
+  // T-602: the open idea card's evidence (server ideas/router.py DESK_DETAIL_KEYS) from GET /inbox/{event_id}, read
+  // only while its case file is open and refreshed every DETAIL_REFRESH_MS (the server caches it and drops the cache
+  // on a change hint). Only these keys are merged: list fields (status, gate verdict, liquidity, approval) stay the
+  // /monitor row's, which is the fresher poll. Until it answers the card says "loading"; a failed read says so.
+  const DETAIL_KEYS = ['sizing', 'risk_day', 'time_facts', 'stop_check', 'exposure', 'guardrails', 'message', 'history', 'backtest'];
+  const DETAIL_REFRESH_MS = 15000;
+  const detail = new Map();   // event_id -> {state: 'loading' | 'ok' | 'error', body, reason, at}
+  async function fetchDetail(id) {
+    const had = detail.get(id);
+    detail.set(id, {...(had || {}), state: had?.body ? 'ok' : 'loading', busy: true, at: Date.now()});
+    try {
+      const r = await fetch(`${API}/inbox/${encodeURIComponent(id)}?mode=live`, {cache: 'no-store', headers: {Accept: 'application/json'}});
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      detail.set(id, {state: 'ok', body: await r.json(), at: Date.now()});
+    } catch (e) {
+      detail.set(id, {state: had?.body ? 'ok' : 'error', body: had?.body, reason: e?.message || 'network', at: Date.now()});
+    }
+    if (detail.size > 60) for (const k of [...detail.keys()].slice(0, detail.size - 60)) detail.delete(k);
+    if (rowOf(ui.selected)?.src?.event_id === id) render(true);
+  }
+  function withDetail(row) {
+    const s = row && row.kind === 'idea' ? row.src : null;
+    if (!s || !s.event_id || data.monitor?.view !== 'desk' || DETAIL_KEYS.some(k => k in s)) return row;   // full rows (replay) need nothing
+    const d = detail.get(s.event_id);
+    if (!d || (!d.busy && Date.now() - d.at > DETAIL_REFRESH_MS) || (d.state === 'error' && !d.busy && Date.now() - d.at > 5000)) fetchDetail(s.event_id);
+    const now = detail.get(s.event_id);
+    if (now?.body) {
+      const merged = {...s, _detail: 'ok'};
+      for (const k of DETAIL_KEYS) if (k in now.body) merged[k] = now.body[k];
+      return {...row, src: merged};
+    }
+    return {...row, src: {...s, _detail: now?.state || 'loading', _detail_reason: now?.reason || null}};
+  }
   function renderCase(now, force) {
-    const row = rowOf(ui.selected);
+    const row = withDetail(rowOf(ui.selected));
     const gone = row && !deskModel.byKey.has(row.key) && !extraRows.has(row.key);
     const typing = caseCol.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     if (!row) {

@@ -821,7 +821,7 @@
   // polling (read-only GETs of the endpoints ideas-view.js already uses). T-389.1: through the shared desk poller, so a
   // second /monitor consumer on the page shares one request and one timer. It keeps polling while the tab is hidden
   // (whileHidden): a CRITICAL stop event must still sound and flash the tab title when the user is on another tab.
-  const MONITOR_URL = BASE + '/monitor?mode=live';
+  const MONITOR_URL = BASE + '/monitor?mode=live&view=desk';   // T-602: the desk's url, so the shared poller sends one request
   const MONITOR_MS = Math.max(5, Number(CONFIG.poll_seconds.monitor) || 15) * 1000;
   const DESK_POLL = root.MIA_DESK_POLL || null;
   async function getJson(path) {
@@ -833,7 +833,7 @@
   async function pollDirect() {   // only when desk-poll.js did not load
     if (busy) return;
     busy = true;
-    try { monitor = await getJson('/monitor?mode=live'); } catch { /* keep the last payload: nothing is inferred */ }
+    try { monitor = await getJson('/monitor?mode=live&view=desk'); } catch { /* keep the last payload: nothing is inferred */ }
     busy = false; ingest();
   }
   const poll = () => (DESK_POLL ? DESK_POLL.refreshNow(MONITOR_URL) : pollDirect());

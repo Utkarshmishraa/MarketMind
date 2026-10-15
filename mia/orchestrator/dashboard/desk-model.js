@@ -1263,7 +1263,16 @@
         for (const c of (g.checks || []).filter(x => x.status === 'FAIL' || x.status === 'UNAVAILABLE')) lines.push(kv(c.label || words(c.name), `${c.status}${c.value != null ? ` · ${gateValue(c.value, c.unit)} vs limit ${gateValue(c.limit, c.unit)}` : ''} · ${c.reason || ''}`, c.status === 'FAIL' ? 'crit' : 'act'));
       } else { lines.push(kv('Quality checks', 'not run for this item')); hl.push(kv('Checks', 'not run for this item', 'act')); }
       const bt = item.backtest;
-      if (bt) {
+      // T-602: the desk polls /monitor?view=desk, which leaves the card's evidence for GET /inbox/{event_id}; while that
+      // read is in flight the card says so, and a failed read says UNAVAILABLE with its reason, never "not in this payload"
+      const pending = item._detail === 'loading', failed = item._detail === 'error';
+      if (!bt && pending) {
+        lines.push(kv('Backtest', "loading this card's evidence…"));
+        hl.push(kv('Backtest', 'loading…'));
+      } else if (!bt && failed) {
+        lines.push(kv('Backtest', `UNAVAILABLE: the evidence read failed (${item._detail_reason || 'network'}); retrying`, 'act'));
+        hl.push(kv('Backtest', 'UNAVAILABLE: evidence read failed', 'act'));
+      } else if (bt) {
         const key = bt.primary || Object.keys(bt.layers || {})[0];
         const dev = key ? bt.layers?.[key]?.symbol?.development : null;
         lines.push(kv('Backtest', dev?.n ? `n ${dev.n} · ${money(dev.expectancy_rupees)}/lot after costs · ${key && key.startsWith('REAL_OPTION') ? 'real option prices' : 'modelled option prices'} · UNPROVEN${dev.expectancy_rupees < 0 ? ' · LOSES MONEY in this backtest' : ''}` : (bt.reason || 'unavailable'), dev?.n && dev.expectancy_rupees < 0 ? 'crit' : ''));
@@ -1298,7 +1307,12 @@
     else if (kind === 'pick' || kind === 'observed' || kind === 'approaching') steps.push(NA(3, 'evidence', 'Evidence', 'Selection rule UNPROVEN; no gate runs on watch rows.', 'UNPROVEN, no gate'));
     else steps.push(NA(3, 'evidence', 'Evidence', 'Not applicable to this row.'));
     // 4 Risk and size
-    if (kind === 'idea' || kind === 'waiting') {
+    if (kind === 'idea' && row.src?._detail === 'loading') {
+      // T-602: the sizing, daily budget and card facts arrive with the case file's evidence read; no partial figures meanwhile
+      steps.push({n: 4, id: 'risk', title: 'Risk and size', state: 'done', chip: {text: 'LOADING', tone: 'info'},
+        lines: [kv('Status', "Loading this card's sizing, daily budget and card facts…")], notes: [], actions: [],
+        headline: [kv('Risk', 'loading…')]});
+    } else if (kind === 'idea' || kind === 'waiting') {
       const it = kind === 'idea' ? levelsOfItem(row.src, row.idea) : {entry: row.src.idea?.entry, stop: row.src.idea?.stop, c: row.src.idea?.contract};
       const lot = lotOf(it.c?.lot_size, row.src.liquidity?.lot_size, row.src.idea?.lot_size);
       const sz = sizingFacts({entry: it.entry, stop: it.stop, lotSize: lot, budget, server: row.src.sizing});
@@ -1320,6 +1334,7 @@
           ...cardFactLines(row.src),
           kv('Capital', `1 lot ${money(sz.notional)} · ${sz.capText}`)],
         notes: [`Source: ${sz.source}; daily budget GET /api/orchestrator/risk-day. Information only: personal limits are advisory (D-006); nothing is enforced or ordered. The stop is never tightened to fit.`,
+          ...(row.src?._detail === 'error' ? [`The card's evidence read failed (${row.src._detail_reason || 'network'}): server sizing and card facts are missing until it answers (retrying).`] : []),
           ...(sz.notes || []), ...disc], actions: [],
         headline: [
           kv('1 lot loses', num(sz.lossPerLot) ? `${money(sz.lossPerLot)}${num(sz.lossR) ? ` = ${sz.lossR.toFixed(2)} R` : ''} all-in` : num(sz.lossAtStop) ? `${money(sz.lossAtStop)} to stop · charges UNAVAILABLE` : 'UNAVAILABLE', num(sz.lossPerLot) ? '' : 'act'),

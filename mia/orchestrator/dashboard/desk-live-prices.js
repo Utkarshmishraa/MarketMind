@@ -8,7 +8,7 @@
 // Display only: nothing here decides, sizes or places anything.
 (function (root) {
   'use strict';
-  const URL_PRICES = '/api/orchestrator/personal/prices', MONITOR_URL = '/api/orchestrator/monitor?mode=live';
+  const URL_PRICES = '/api/orchestrator/personal/prices', MONITOR_URL = '/api/orchestrator/monitor?mode=live&view=desk';   // T-602: the desk's own /monitor url (one shared request)
   const OPEN_MS = 1000, IDLE_MS = 15000;
   const num = v => typeof v === 'number' && Number.isFinite(v);
 
