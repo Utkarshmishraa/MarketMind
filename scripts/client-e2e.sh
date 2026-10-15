@@ -39,7 +39,9 @@ node -e "const s=require('net').createServer();s.once('error',()=>process.exit(1
 export PLAYWRIGHT_BASE_URL="http://127.0.0.1:$PORT"
 export AIAD_WEB_BASE_URL="http://127.0.0.1:$AIAD_PORT"
 SERVER_LOG="$LOGDIR/next-start.log"
-(cd "$C" && exec setsid env NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 \
+# T-788: the machine role is a fixture (the baselines show "Live machine"); without it the server read the host's
+# /etc/mia/mia.conf, and the reformatted dev PC (no MIA_ROLE) rendered "Machine role not set" and failed the visuals.
+(cd "$C" && exec setsid env NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 MARKETMIND_ROLE=live \
   ./node_modules/.bin/next start -p "$PORT" -H 127.0.0.1) >"$SERVER_LOG" 2>&1 &
 SERVER_PID=$!
 AIAD_LOG="$LOGDIR/aiad-next-start.log"
