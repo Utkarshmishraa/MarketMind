@@ -5,7 +5,7 @@
 // (T-400) only; computes no risk of its own. Decision support only: nothing here places, modifies or cancels an order.
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {backendFetch} from '@/lib/api-client';
-import {orchestratorBaseUrl, trackerBaseUrl} from '@/lib/backend-transport';
+import {athenaBaseUrl, orchestratorBaseUrl, trackerBaseUrl} from '@/lib/backend-transport';
 import {defaultRange, fmtInt, fmtRupees, getPersonalAnalytics, getPersonalTrades, isNum, PERSONAL_POLL_ACTIVE_MS, personalPollMs, startClosedTradesPolling, syncPersonal} from '@/lib/personal-trades';
 import {markRefreshed, useMiaRefresh} from '@/lib/mia-refresh';
 import {demoPolicy} from '@/lib/test-mode';
@@ -15,7 +15,7 @@ import {useNow, usePoll} from '../dashboard-v2/useDashV2';
 import CopyKiteSymbol from '../personal/CopyKiteSymbol';
 import {
   ageText, allRows, bandLine, budgetLine, buildLanes, closedSummary, defaultRow, FILTERS, readBandOpen, readClosedOpen, writeBandOpen, writeClosedOpen, istDay, istHMS, matchesFilter, readPlan, rowView, stripFigures,
-  positionSyncNotice, unavailableText, UNAVAILABLE,
+  positionSyncNotice, unavailableText, UNAVAILABLE, kiteReconcile,
 } from './model';
 import {GLOSSARY, readLearn, TOUR, WHY, writeLearn} from './teaching';
 import TradeFile, {Tag} from './TradeFile';
@@ -79,6 +79,8 @@ async function getJson(url, {bypassReadCache = false} = {}) {
 }
 export const loadPositionsAll = () => getJson(`${trackerBaseUrl()}/api/tracker/personal/positions?status=all`, {bypassReadCache: true});
 export const loadRiskDay = () => getJson(`${orchestratorBaseUrl()}/api/orchestrator/risk-day`);
+// T-796: Kite's own Positions view (read-only), to show its figures beside MIA's legs and reconcile the day total
+export const loadKitePositions = () => getJson(`${athenaBaseUrl()}/broker/kite/positions`);
 
 // T-532 (T-529 V1/V6): the strip is one row of KPI cells (label, value, one-line basis with the full text in its title);
 // the status pills and buttons sit right-aligned on the view row below, so the band has no gaps and no second chip line.
@@ -133,13 +135,14 @@ function Strip({strip, budget, syncMsg, now, open = true, onToggle}) {
  * The status pills (fills sync, live prices, reconcile, read-only, DEMO). T-607: they head the trade list (they describe
  * the rows under them) as one line of small pills that wraps instead of widening the page; each keeps its full text.
  */
-function StatusPills({strip, demo, positionsError, now}) {
+function StatusPills({strip, demo, positionsError, now, reconcile}) {
   const afterClose = istHMS(now) >= '15:30:00';
   const syncLabel = strip.lastSync ? `${afterClose ? 'closed · last 15:30 · ' : strip.stale ? 'STALE · ' : ''}fills synced ${istHMS(strip.lastSync)}${afterClose ? '' : ` (${ageText(strip.age)})`}` : `Kite fills: ${positionsError ? UNAVAILABLE : 'not synced yet'}`;
   return <div className={styles.statusActs} role="group" aria-label="Status" data-testid="pt-status">
     <span className={styles.pill} data-tone={strip.stale && !afterClose ? 'act' : undefined} title={syncLabel}>{syncLabel}</span>
     {strip.livePrices ? <span className={styles.pill} data-testid="live-prices" data-tone={afterClose ? undefined : strip.livePrices.delayed || strip.livePrices.stale ? 'act' : undefined} title={afterClose ? 'closed · last 15:30' : strip.livePrices.text}>{afterClose ? 'closed · last 15:30' : strip.livePrices.text}</span> : null}
-    <span className={styles.pill} data-testid="reconcile-state" title="No reconcile endpoint exists yet (backend ticket T-391.BE2)">Reconcile: {UNAVAILABLE}</span>
+    <span className={styles.pill} data-testid="reconcile-state" data-state={reconcile?.state || 'unavailable'} data-tone={reconcile?.state === 'mismatch' ? 'act' : undefined}
+      title={reconcile?.title || 'Kite positions not read yet.'}>{reconcile?.text || `Reconcile: ${UNAVAILABLE}`}</span>
     {demo ? <span className={styles.demo}>DEMO DATA</span> : null}
   </div>;
 }
@@ -235,14 +238,14 @@ export function PersonalTradesView(props) {
       {learn ? <button type="button" className={styles.btn} onClick={() => setGlossary(g => !g)} aria-expanded={glossary}>Glossary</button> : null}
       <a className={styles.link} href="?pt=v1" aria-label="Current page" title="Back to the current Personal trades page (remembered in this browser)"></a>
     </nav>
-    {view === 'trades' ? null : <StatusPills strip={strip} demo={demo} positionsError={errors.positions} now={now} />}
+    {view === 'trades' ? null : <StatusPills strip={strip} demo={demo} positionsError={errors.positions} now={now} reconcile={ctx?.kite} />}
     {learn && glossary ? <Glossary onClose={() => setGlossary(false)} /> : null}
     {positionsNotice ? <p className={styles.crit} role="alert" data-testid="positions-sync-warning">{positionsNotice}</p> : null}
     {errors.positions ? <p className={styles.crit} role="alert">Trade Tracker positions: {UNAVAILABLE} ({errors.positions}). Showing the last rows read, if any.</p> : null}
     {view === 'trades' ? <div className={styles.grid} data-testid="pt-grid">
       <section className={styles.listCol} aria-label="Your trades">
         <div className={styles.listHead}>
-          <StatusPills strip={strip} demo={demo} positionsError={errors.positions} now={now} />
+          <StatusPills strip={strip} demo={demo} positionsError={errors.positions} now={now} reconcile={ctx?.kite} />
           {errors.trades ? <p className={styles.crit} role="alert">Closed trades: {UNAVAILABLE} ({errors.trades})</p> : null}
         </div>
         <div className={styles.list} data-testid="pt-list">
@@ -299,6 +302,7 @@ export default function PersonalTradesV2({config}) {
   // 8 Oct: live prices (Kite stream tick, or the REST snapshot labelled delayed) every 1 s while a position is open
   const live = usePoll(useCallback(() => loadLivePrices(backendFetch), []), LIVE_PRICES_MS, hasOpenPosition(positions.data));
   const riskDay = usePoll(useCallback(() => loadRiskDay(), []), 60_000, plan.riskDay);
+  const kitePositions = usePoll(useCallback(() => loadKitePositions(), []), 15_000);
   const loadTrades = useCallback(async () => {
     if (range.from && range.to && range.from > range.to) { setTradesError('"From" must be on or before "To".'); return; }
     try { setTrades(await getPersonalTrades(range, backendFetch)); setTradesError(''); }
@@ -345,7 +349,8 @@ export default function PersonalTradesV2({config}) {
   const strip = stripFigures({day: posData?.day, positions: posData?.items, riskDay: riskDay.data, riskDayError: riskDay.error, sync: posData?.sync,
     asOf: posData?.as_of, now, staleSeconds: config?.staleSeconds});
   strip.livePrices = demoView.show ? livePriceLine(live.data, now) : null;   // 8 Oct: live vs delayed, age counting up
-  const ctx = {config, oneR, now, day: posData?.day, priceQuote: posData?.quote, learn, strip, onStopSaved: () => positions.reload()};
+  const kite = demoView.show && kitePositions.data ? kiteReconcile(kitePositions.data, posData) : null;
+  const ctx = {config, oneR, now, day: posData?.day, priceQuote: posData?.quote, learn, strip, kite, onStopSaved: () => positions.reload()};
 
   // T-532 (T-529 V3): until the user picks a row, the first OPEN trade is selected (else the first row). The closed-trades
   // read often answers before the positions read, so an automatic pick moves to the open trade when it arrives; a row
