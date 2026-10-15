@@ -1555,6 +1555,12 @@
 
   // ── Active trades ─────────────────────────────────────────────────────────────────────────────────────────────────
   let monitor = null, monitorVersion = null, monitorTimer = null, monitorError = null, polling = false;
+  // T-804: the opening quiet window from the monitor's alerts_policy (same rule as alerts-fx.js / alerts-panel.js). The
+  // queue renderer called inQuiet() without this view defining it: a ReferenceError whenever a new pending row arrived.
+  const inQuiet = () => {
+    const p = monitor && monitor.alerts_policy, now = Date.now();
+    return Boolean(p && p.quiet_from && p.quiet_until && now >= Date.parse(p.quiet_from) && now < Date.parse(p.quiet_until));
+  };
   let forwarding = null;   // from /inbox (the monitor body does not carry it); unknown is shown as unknown
   let activeLoaded = false;
   const activeRows = new Map();   // position_id -> {tr, detail, dtd, cells, sig, detailSig, row}
