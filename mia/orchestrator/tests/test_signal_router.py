@@ -313,3 +313,11 @@ def test_engine_strip_script_is_served_and_uses_textcontent_only(tmp_path, cfg_f
     assert reply.status_code == 200 and "javascript" in reply.headers["content-type"]
     assert "innerHTML" not in reply.text and "insertAdjacentHTML" not in reply.text and "eval(" not in reply.text
     assert "/api/orchestrator/signal-engine" in reply.text and ":8005" not in reply.text
+
+
+@pytest.mark.parametrize("family", ["S01_ORB", "S02_TREND_PULLBACK", "S03_VOL_COMPRESSION"])
+def test_research_family_is_observed_never_an_inbox_item_even_in_submit(tmp_path, cfg_file, no_gate_block, family):
+    h = Harness(tmp_path, cfg_file("submit"))
+    body = h.post(payload(family=family, family_status="RESEARCH", gateway_mode="submit")).json()
+    assert body["status"] == "observed" and body["idea_id"] is None and "research" in body["reason"]
+    assert h.inbox() == []

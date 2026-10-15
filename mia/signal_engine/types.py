@@ -120,3 +120,4 @@ class Signal:
     conditions: tuple[Condition, ...]
     config_hash: str
     data_quality: dict = field(default_factory=dict)   # {"gap_open": False, "bar_sources": {"5m": "TICKS"}, "warm": True}
+    family: str = "INTRADAY_44EMA_PULLBACK"           # strategy_lab research families: always observe-only

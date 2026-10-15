@@ -23,6 +23,9 @@ from . import ENGINE_VERSION
 from .types import Signal
 
 FAMILY = "INTRADAY_44EMA_PULLBACK"
+# strategy_lab research strategies (config/research_strategies.yaml): delivered for the observed board only, never
+# submitted, whatever gateway.mode says, until a strategy is APPROVED with an owner approval (none is).
+RESEARCH_FAMILIES = ("S01_ORB", "S02_TREND_PULLBACK", "S03_VOL_COMPRESSION")
 _LOOPBACK = {"127.0.0.1", "localhost", "::1", "[::1]"}
 RETRY_BACKOFF_S = 2.0
 log = logging.getLogger(__name__)
@@ -38,7 +41,8 @@ def signal_to_payload(sig: Signal, cfg, engine_version: str = ENGINE_VERSION) ->
     bar = sig.trigger_bar
     return {
         "schema_version": 1, "source": "SIGNAL_ENGINE", "mode": "LIVE",
-        "signal_id": sig.signal_id, "family": FAMILY, "family_status": "UNPROVEN", "calibrated": False,
+        "signal_id": sig.signal_id, "family": sig.family,
+        "family_status": "RESEARCH" if sig.family in RESEARCH_FAMILIES else "UNPROVEN", "calibrated": False,
         "symbol": sig.symbol, "underlying_label": sig.symbol.replace("_", " "), "token": sig.token, "side": sig.side,
         "session": sig.session,
         "trigger_bar": {"tf": bar.tf, "ts_open": bar.ts_open.isoformat(), "o": _finite(bar.o), "h": _finite(bar.h),
@@ -47,7 +51,8 @@ def signal_to_payload(sig: Signal, cfg, engine_version: str = ENGINE_VERSION) ->
         "conditions": [{"id": c.id, "ok": c.ok, "value": _finite(c.value), "threshold": _finite(c.threshold),
                         "label": c.label} for c in sig.conditions],
         "config_hash": sig.config_hash, "engine_version": engine_version,
-        "gateway_mode": cfg.gateway.mode, "data_quality": sig.data_quality,
+        "gateway_mode": "observe" if sig.family in RESEARCH_FAMILIES else cfg.gateway.mode,
+        "data_quality": sig.data_quality,
     }
 
 

@@ -40,6 +40,7 @@ _log = logging.getLogger(__name__)
 ENGINE_URL_ENV = "SIGNAL_ENGINE_URL"
 FAMILY = "INTRADAY_44EMA_PULLBACK"
 LABEL = "UNPROVEN · observe-only · not approvable"
+RESEARCH_LABEL = "RESEARCH · SHADOW · observe-only · not approvable"   # strategy_lab S01-S03
 NOTICE = ("UNPROVEN · observe-only · not approvable. Shown so you can watch what the engine would have recommended; "
           "nothing here is an alert, an approval or an order.")
 TARGETS_R = (1.0, 1.5)
@@ -524,8 +525,9 @@ class ObservedSignals:
                 "id": sid, "symbol": sym, "label": payload.get("underlying_label") or sym, "side": r["side"],
                 "direction": "bullish underlying (CE)" if r["side"] == "CE" else "bearish underlying (PE)",
                 "token": payload.get("token"), "signal_at": r["entry_at"].isoformat(), "received_at": row["received_at"],
-                **lv, "time_exit_at": exit_at.isoformat(), "family": FAMILY, "family_status": "UNPROVEN",
-                "label_text": LABEL, "approvable": False, "why": why_line(payload.get("conditions") or []),
+                **lv, "time_exit_at": exit_at.isoformat(), "family": payload.get("family") or FAMILY,
+                "family_status": payload.get("family_status") or "UNPROVEN",
+                "label_text": RESEARCH_LABEL if payload.get("family_status") == "RESEARCH" else LABEL, "approvable": False, "why": why_line(payload.get("conditions") or []),
                 "config_hash": payload.get("config_hash"), "status": status, "closed": closed,
                 "tracking": tracking, "tracking_reason": reason,
                 "outcome": _outcome_view(outcome), "outcome_reason": None if outcome else bar_missing.get(sid)})
