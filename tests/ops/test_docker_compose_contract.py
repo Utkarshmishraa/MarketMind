@@ -343,3 +343,10 @@ def test_python_services_send_telemetry_to_the_orchestrator_collector():
         if name == "client":
             continue
         assert service["environment"]["MARKET_TELEMETRY_URL"] == "http://orchestrator:8001/api/operations/events", name
+
+
+def test_python_services_receive_the_build_commit_for_provenance():
+    services = load_compose()["services"]
+    for name, service in services.items():
+        if name != "client":
+            assert service["environment"]["MARKETMIND_BUILD_SHA"] == "${MARKETMIND_BUILD_SHA:-}", name

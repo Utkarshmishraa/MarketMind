@@ -387,3 +387,28 @@ def test_router_is_read_only_and_answers(tmp_path):
     assert body["kind"] == nc.KIND and body["staged_nifty_ideas"][0]["context"]["agreement"] == "AGREES"
     assert body["insight"]["available"] is False
     assert client.post("/api/orchestrator/nifty-context").status_code == 405
+
+
+def test_chain_fetched_after_the_cycle_started_is_judged_at_check_time(tmp_path, monkeypatch):
+    """15 Oct live: OPTION_QUOTE_FRESH failed with 'chain is -14 s old' because the pipeline judged the chain's
+    timestamp against the cycle's START time; the chain is fetched later in the cycle. Freshness is judged when the
+    integrity checks run, so a chain stamped during the cycle passes."""
+    from orchestrator import pipeline as pl
+    start = datetime(2026, 10, 14, 10, 30, tzinfo=IST)                    # a Wednesday inside the F&O session
+    ticks = iter([start] + [start + timedelta(seconds=20)] * 10_000)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            moment = next(ticks)
+            return moment.astimezone(tz) if tz else moment.replace(tzinfo=None)
+
+    monkeypatch.setattr(pl, "datetime", Clock)
+    state = {"state": "SINGLE_SOURCE", "keys": ["ZERODHA"], "label": "Single live source: Kite",
+             "latest": {"ZERODHA": {"observed_at": (start + timedelta(seconds=15)).isoformat(), "price": 25090.0}}}
+
+    def stamped_mid_cycle(payload, atm):
+        payload["timestamp"] = (start + timedelta(seconds=14)).isoformat()
+    result = _run_pipeline(tmp_path, monkeypatch, source_state=state, payload_mutator=stamped_mid_cycle)
+    checks = {c["name"]: c for c in result["nifty_context"]["integrity"]["checks"]}
+    assert checks["OPTION_QUOTE_FRESH"]["status"] == "PASS", checks["OPTION_QUOTE_FRESH"]

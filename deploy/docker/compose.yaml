@@ -37,6 +37,8 @@ x-python-defaults: &python-defaults
     MARKETMIND_API_TOKEN_REQUIRED: "1"
     # T-770: the Operations collector, not each container's own loopback.
     MARKET_TELEMETRY_URL: http://orchestrator:8001/api/operations/events
+    # Provenance: the commit the image was built from (images carry no git), stamped on every decision.
+    MARKETMIND_BUILD_SHA: ${MARKETMIND_BUILD_SHA:-}
   logging: &bounded-logging
     driver: local
     options:
