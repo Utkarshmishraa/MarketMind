@@ -5073,6 +5073,9 @@ ignored:
 - file: mia/config/session_schedule.yaml
   pattern: '*'
   reason: 'Exchange data, not a setting (T-360): NSE session timings per effective-dated era with circular ids and source URLs. Changed only by adding a new era from an NSE circular (never by editing an old era); read by every service through mia/market_schedule.py.'
+- file: mia/config/research_strategies.yaml
+  pattern: '*'
+  reason: 'Research strategy specs (T-776, docs/transformation/STRATEGY-LAB.md): every strategy is SHADOW, observe-only and never approvable; read only by the signal engine research ledger, by no gate or approval. Promotion beyond SHADOW needs an owner approval reference in the file itself; per-key registration is a follow-up before any strategy can become actionable.'
 - file: mia/config/signal_variants.yaml
   pattern: '*'
   reason: Offline research harness (exit and selection variants for the replay study); nothing here is read by the live system or any gate, so it is not a setting a person changes during trading.
