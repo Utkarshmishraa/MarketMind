@@ -274,7 +274,7 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
         prices: dict[str, dict] = {}
         from orchestrator.ideas import liquidity
         await liquidity.prefetch_contract_quotes(   # T-790: ONE batched Insight request for every card's contract
-            [str((i.get("contract") or {}).get("tradingsymbol") or "") for i in live[: cfg["max_rows"]]])
+            [i.get("contract") for i in live[: cfg["max_rows"]] if isinstance(i.get("contract"), dict)])   # T-808: WS first
         for idea in live[: cfg["max_rows"]]:
             c = idea.get("contract") or {}
             # T-525 (user 9 Oct 11:20: "pricing of contracts are coming wrong"): every card with a contract gets the

@@ -29,7 +29,9 @@ const src = (over = {}) => ({session: {mode: 'LIVE', calendar_verified: true, sc
     alerts: [{event_id: 'al-crit', event_at: iso(1), event_type: 'STOP_HIT', tier: 'critical', category: 'PERSONAL_TRADE', position_id: 'INFY', tradingsymbol: 'INFY'}]},
   picks: {picks: [{slot: 1, symbol: 'SBIN', side: 'BUY', status: 'WATCHING'}]},
   observed: {signals: [{signal_id: 'o1', symbol: 'NIFTY', side: 'CE', state: 'RUNNING', triggered_at: iso(40)}]},
-  ideas: [{idea_id: 'ia', status: 'APPROACHING', kind: 'OPTION', symbol: 'NIFTY', contract: {tradingsymbol: 'NIFTY26OCT25200CE'}}, {idea_id: 'ib', status: 'WATCHLIST', kind: 'EQUITY', symbol: 'TCS'}],
+  // T-811: the desk lists only TODAY's watching ideas (e384c9e3), so each fixture idea carries today's first event.
+  ideas: [{idea_id: 'ia', status: 'APPROACHING', kind: 'OPTION', symbol: 'NIFTY', contract: {tradingsymbol: 'NIFTY26OCT25200CE'}, events: [{type: 'APPROACHING', at: iso(10)}]},
+    {idea_id: 'ib', status: 'WATCHLIST', kind: 'EQUITY', symbol: 'TCS', events: [{type: 'WATCHLIST', at: iso(20)}]}],
   ...over});
 const keysOf = d => d.lanes.flatMap(l => l.rows).filter(r => r.kind !== 'closedGroup').map(r => r.key).sort();
 

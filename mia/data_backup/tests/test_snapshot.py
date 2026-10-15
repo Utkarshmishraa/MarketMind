@@ -91,3 +91,46 @@ def test_the_cli_prints_a_summary_and_fails_on_a_bad_backup(root, tmp_path, caps
     assert json.loads(capsys.readouterr().out)["databases"] == 1
     (tmp_path / "snap" / "data" / "orchestrator-state" / "notes.json").write_text("x", encoding="utf-8")
     assert sn.main(["verify", "--backup", str(tmp_path / "snap")]) == 1
+
+
+def test_t814_a_database_written_throughout_the_backup_still_snapshots(tmp_path):
+    """15 Oct 21:00: the nightly snapshot never finished orchestrator-observability.sqlite3 (119 MB, a log write every
+    few seconds). The backup copied 4096 pages per step, and SQLite restarts a backup from page 1 whenever another
+    connection writes the source between steps (https://www.sqlite.org/c3ref/backup_finish.html, sqlite3_backup_step).
+    One step reads one consistent WAL snapshot while the writer keeps committing."""
+    import threading
+    import time
+
+    src = tmp_path / "busy.sqlite3"
+    conn = sqlite3.connect(src)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("CREATE TABLE log (id INTEGER PRIMARY KEY, msg TEXT)")
+    conn.executemany("INSERT INTO log (msg) VALUES (?)", [("x" * 900,) for _ in range(40_000)])   # ~9,000+ pages
+    conn.commit()
+    conn.close()
+    stop, writes = threading.Event(), []
+
+    def writer():
+        w = sqlite3.connect(src, timeout=30)
+        while not stop.is_set():
+            w.execute("INSERT INTO log (msg) VALUES ('live')")
+            w.commit()
+            writes.append(1)
+            time.sleep(0.002)
+        w.close()
+
+    t = threading.Thread(target=writer)
+    t.start()
+    done = threading.Event()
+    runner = threading.Thread(target=lambda: (sn.backup_sqlite(src, tmp_path / "copy.sqlite3"), done.set()))
+    runner.daemon = True                                 # the old stepwise copy loops forever under this writer
+    try:
+        time.sleep(0.05)
+        runner.start()
+        assert done.wait(20), "the backup restarted forever while the source was being written"
+    finally:
+        stop.set()
+        t.join()
+    assert len(writes) > 0
+    facts = sn.db_facts(tmp_path / "copy.sqlite3")
+    assert facts["integrity"] == "ok" and facts["rows"]["log"] >= 40_000

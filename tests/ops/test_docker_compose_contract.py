@@ -406,3 +406,22 @@ def test_t764_snapshot_runs_inside_docker_and_proves_itself_with_a_restore_drill
     removes = [line for line in action.splitlines() if "Remove-Item" in line]
     assert removes == ["        Remove-Item -LiteralPath $scratch -Recurse -Force   # only the drill's own temporary restored copy"]
     assert action.index("$drillExit -ne 0") < action.index("Remove-Item")                    # a failed drill keeps its copy
+
+
+def test_t814_nightly_snapshot_reuses_the_running_image_and_never_deletes():
+    runner = DOCKER_RUNNER.read_text(encoding="utf-8")
+    action = runner.split("if ($Action -eq 'snapshot')", 1)[1].split("if ($Action -eq 'aiad-token')", 1)[0]
+    assert "[switch]$NoBuild" in runner and "if (-not $NoBuild) {" in action
+    assert action.index("if (-not $NoBuild) {") < action.index("build orchestrator")         # the build is skippable
+    docker_dir = DOCKER_RUNNER.parent
+    nightly = (docker_dir / "Nightly-Snapshot.ps1").read_text(encoding="utf-8")
+    assert "-Action snapshot -NoBuild" in nightly and "nightly.jsonl" in nightly
+    # ok only from files on disk (the child's Write-Host is not captured): exit 0 + COMPLETE + no drill copy left
+    assert "ok = ($exit -eq 0) -and $complete -and ($drillLeft.Count -eq 0)" in nightly
+    assert "verified by a restore drill" not in nightly
+    for word in ("Remove-Item", "rmdir", "del ", "prune", "place_order", "Kite"):
+        assert word not in nightly.split("#>", 1)[1], word                                    # copy-only, no broker
+    installer = (docker_dir / "Install-NightlySnapshot.ps1").read_text(encoding="utf-8")
+    assert "Nightly-Snapshot.ps1" in installer and "New-ScheduledTaskTrigger -Daily" in installer
+    assert "-StartWhenAvailable" in installer and "MultipleInstances IgnoreNew" in installer
+    assert "RunLevel Highest" not in installer and "-User SYSTEM" not in installer            # current user, no elevation

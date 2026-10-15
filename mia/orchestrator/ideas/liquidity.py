@@ -42,7 +42,7 @@ _QSTATE: dict = {"flight": None, "backoff_until": 0.0, "backoff_reason": None, "
 MAX_BATCH = 100                  # contracts per Insight option-quotes request (one request per read cycle)
 # T-526: the answers of THIS read's prefetch, so a card annotated after the TTL expired (a slow read) still sees them
 _READ: contextvars.ContextVar[dict | None] = contextvars.ContextVar("idea_quote_read", default=None)
-_LIVE = {"KITE_LIVE", "NSE_LIVE", "FYERS_LIVE"}
+_LIVE = {"KITE_LIVE", "NSE_LIVE", "FYERS_LIVE", "KITE_WS_LIVE"}   # KITE_WS_LIVE: the engine's WebSocket (T-808)
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
 _TRADINGSYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{1,39}$")
 OK, THIN, NO_QUOTE = "OK", "THIN", "NO_QUOTE"
@@ -140,16 +140,34 @@ async def fetch_contract_quote(tradingsymbol: str, client_factory=None) -> tuple
     return None, "no live quote was fetched for this contract in this read"
 
 
-async def prefetch_contract_quotes(tradingsymbols, client_factory=None) -> dict:
+async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_factory=None) -> dict:
     """ONE ``/api/market/option-quotes?ts=A,B,...`` request for every contract of this read cycle not already in the
     TTL cache (at most MAX_BATCH; Insight serves it with one Kite /quote call). Load rules (T-526 re-land):
     concurrent readers share one in-flight request (single flight); a failed or timed-out request starts a backoff
     (IDEAS_QUOTE_BACKOFF_SECONDS, default 30 s) during which no request is sent; the client timeout is at most 3 s.
     Never raises. Returns this read's answers and keeps them for the calling task (context variable), so the cards
-    read them with fetch_contract_quote even if the TTL runs out while the queue is annotated."""
-    symbols = list(dict.fromkeys(s.upper() for s in tradingsymbols or [] if isinstance(s, str)
-                                 and _TRADINGSYMBOL.match(s.upper())))
-    snapshot = await _prefetch(symbols, client_factory) if symbols else {}
+    read them with fetch_contract_quote even if the TTL runs out while the queue is annotated.
+
+    DF-4 / T-808 phase 2: an item may be the contract dict instead of its tradingsymbol. A contract with an
+    instrument token is first read from the signal engine's WebSocket (tier C lease, ws_quotes); only contracts
+    without a fresh, complete WebSocket book go to Insight, so the REST batch shrinks as the stream warms up."""
+    contracts: dict[str, dict] = {}
+    for item in tradingsymbols or []:
+        if isinstance(item, dict) and isinstance(item.get("tradingsymbol"), str):
+            contracts.setdefault(item["tradingsymbol"].upper(), item)
+    symbols = list(dict.fromkeys(s.upper() for s in (i.get("tradingsymbol") if isinstance(i, dict) else i
+                                                     for i in tradingsymbols or [])
+                                 if isinstance(s, str) and _TRADINGSYMBOL.match(s.upper())))
+    got: dict = {}
+    if symbols and contracts:
+        from orchestrator.ideas import ws_quotes
+        streamed = await ws_quotes.fetch({s: contracts[s] for s in symbols if s in contracts}, ws_factory)
+        now = time.monotonic()
+        for s, quote in streamed.items():
+            got[s] = (quote, None)
+            CACHE[_quote_key(s)] = (now, got[s])
+    rest = [s for s in symbols if s not in got]
+    snapshot = {**got, **(await _prefetch(rest, client_factory) if rest else {})}
     _READ.set(snapshot)
     return snapshot
 
