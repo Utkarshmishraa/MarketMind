@@ -26,18 +26,18 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 15 Oct 2026 22:06 IST (after `005f4a40`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 15 Oct 2026 22:28 IST (after `ae23603d`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 16 | 47 | 3 | 15 |  |
+| Claude | 16 | 48 | 3 | 14 |  |
 | Codex | 22 | 20 | 1 | 12 |  |
 | User |  | 1 |  | 3 |  |
-| **All (140)** | **38** | **68** | **4** | **30** | **0** |
+| **All (140)** | **38** | **69** | **4** | **29** | **0** |
 
 **In Progress:** T-766 (Claude), T-767 (Claude), T-793 (Claude), T-807 (Codex), T-808 (Claude), T-810 (Claude), T-757 (Codex), T-758 (Codex), T-756 (Codex), T-755 (Codex), T-754 (Codex), T-753 (Codex), T-752 (Codex), T-751 (Codex), T-750 (Codex), T-749 (Codex), T-747 (Codex), T-744 (Codex), T-748 (Codex), T-746 (Codex), T-745 (Codex), T-741 (Codex), T-742 (Codex), T-743 (Codex), T-740 (Codex), T-286 (Codex), T-368 (Codex), T-492 (Claude), T-494 (Claude), T-503 (Claude), T-518 (Claude), T-530 (Claude), T-549 (Claude), T-570 (Claude), T-588 (Claude), T-590 (Claude), T-592 (Claude), T-616 (Claude)
 
-**In Review:** T-772 (Claude), T-802 (Claude), T-803 (Claude), T-805 (Codex), T-806 (Codex), T-809 (Claude), T-814 (Claude), T-812 (Claude), T-811 (Claude), T-287 (Codex), T-292 (Codex), T-297 (Codex), T-348 (Codex), T-366 (Codex), T-370 (Codex), T-371 (Codex), T-429 (Codex), T-452 (Codex), T-485 (Codex), T-487 (Claude), T-488 (Claude), T-489 (Claude), T-491 (Claude), T-495 (Claude), T-497 (Claude), T-498 (Claude), T-501 (Claude), T-502 (Codex), T-504 (Codex), T-507 (User), T-508 (Claude), T-514 (Claude), T-516 (Codex), T-517 (Codex), T-520 (Claude), T-521 (Claude), T-523 (Claude), T-526 (Claude), T-547 (Claude), T-548 (Claude), T-552 (Claude), T-564 (Claude), T-565 (Claude), T-566 (Claude), T-567 (Claude), T-568 (Claude), T-586 (Claude), T-589 (Claude), T-591 (Claude), T-602 (Claude), T-606 (Claude), T-607 (Claude), T-608 (Claude), T-610 (Claude), T-611 (Claude), T-612 (Claude), T-618 (Claude), T-620 (Claude), T-633 (Claude), T-642 (Claude), T-653 (Claude), T-654 (Claude), T-657 (Claude), T-659 (Claude), T-722 (Codex), T-725 (Codex), T-732 (Codex), T-739 (Codex)
+**In Review:** T-772 (Claude), T-802 (Claude), T-803 (Claude), T-805 (Codex), T-806 (Codex), T-809 (Claude), T-814 (Claude), T-812 (Claude), T-811 (Claude), T-287 (Codex), T-292 (Codex), T-297 (Codex), T-348 (Codex), T-366 (Codex), T-370 (Codex), T-371 (Codex), T-429 (Codex), T-452 (Codex), T-485 (Codex), T-487 (Claude), T-488 (Claude), T-489 (Claude), T-491 (Claude), T-495 (Claude), T-497 (Claude), T-498 (Claude), T-501 (Claude), T-502 (Codex), T-504 (Codex), T-507 (User), T-508 (Claude), T-514 (Claude), T-516 (Codex), T-517 (Codex), T-520 (Claude), T-521 (Claude), T-523 (Claude), T-526 (Claude), T-547 (Claude), T-548 (Claude), T-552 (Claude), T-564 (Claude), T-565 (Claude), T-566 (Claude), T-567 (Claude), T-568 (Claude), T-585 (Claude), T-586 (Claude), T-589 (Claude), T-591 (Claude), T-602 (Claude), T-606 (Claude), T-607 (Claude), T-608 (Claude), T-610 (Claude), T-611 (Claude), T-612 (Claude), T-618 (Claude), T-620 (Claude), T-633 (Claude), T-642 (Claude), T-653 (Claude), T-654 (Claude), T-657 (Claude), T-659 (Claude), T-722 (Codex), T-725 (Codex), T-732 (Codex), T-739 (Codex)
 
 **Blocked:** T-819 (Codex), T-294 (Claude), T-298 (Claude), T-211 (Claude)
 <!-- status:end -->
