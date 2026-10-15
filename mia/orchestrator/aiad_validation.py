@@ -152,11 +152,22 @@ def _write(repository, row: dict[str, Any]) -> None:
         )
 
 
+IDEA_FRESHNESS_SLACK_SECONDS = 120   # review 8 Oct S7: bar length + 120 s for an idea event
+
+
 def build_request(decision: dict[str, Any]) -> dict[str, Any]:
-    """Small, relevant evidence only: the decision's own fields, never raw market history."""
+    """Small, relevant evidence only: the decision's own fields, never raw market history.
+
+    T-500 (review 8 Oct S7): an idea event's observation time is its BAR time, so AIAD's default 120 s freshness made
+    every idea validation STALE by construction ("decision is 145 seconds old"). A live idea carries its bar length and
+    the request allows bar length + IDEA_FRESHNESS_SLACK_SECONDS; a judgement made later than that is still STALE."""
     context = {k: decision[k] for k in CONTEXT_FIELDS if decision.get(k) is not None}
+    constraints: dict[str, Any] = {"priority": "high", "deadline_seconds": DEADLINE_SECONDS}
+    bar = decision.get("bar_seconds")
+    if decision.get("mode") == "LIVE_IDEA" and isinstance(bar, (int, float)) and not isinstance(bar, bool) and bar > 0:
+        constraints["freshness_seconds"] = float(bar) + IDEA_FRESHNESS_SLACK_SECONDS
     return {"request_id": decision["decision_id"][:80], "domain": "market", "task": "explain_decision",
-            "context": context, "constraints": {"priority": "high", "deadline_seconds": DEADLINE_SECONDS}}
+            "context": context, "constraints": constraints}
 
 
 def _explicit_assessment(result: dict[str, Any]) -> tuple[str, str | None, str] | None:
@@ -239,16 +250,19 @@ def _call(cfg: dict[str, Any], payload: dict[str, Any], client: httpx.Client | N
 
 
 def _run(repository, decision: dict[str, Any], payload: dict[str, Any], cfg: dict[str, Any],
-         client: httpx.Client | None = None, idea: bool = False) -> None:
+         client: httpx.Client | None = None, idea: bool = False, queued_at: float | None = None) -> None:
     global _pending
     started = time.monotonic()
+    # T-500: time spent waiting for the single worker (submit -> start), next to latency_ms (start -> answer)
+    queue_wait_ms = int((started - queued_at) * 1000) if queued_at is not None else None
     row: dict[str, Any] = {"decision_id": decision["decision_id"]}
     try:
         result = _call(cfg, payload, client)
         status, code, rule = assess_with_rule(result, idea=idea)
         models = [p.get("model_id") for p in result.get("model_path") or [] if p.get("model_id")]
         row.update(status=status, error_code=code, model_used=models[-1] if models else None,
-                   result_json=json.dumps({**result, "assessment_rule": rule}, default=str))
+                   result_json=json.dumps({**result, "assessment_rule": rule, "queue_wait_ms": queue_wait_ms},
+                                          default=str))
     except httpx.TimeoutException:
         row.update(status="ERROR", error_code="TIMEOUT")
     except TimeoutError:
@@ -264,10 +278,13 @@ def _run(repository, decision: dict[str, Any], payload: dict[str, Any], cfg: dic
         with _lock:
             _pending -= 1
     row.update(completed_at=_now(), latency_ms=int((time.monotonic() - started) * 1000))
+    if "result_json" not in row:   # failures keep the measured wait too
+        row["result_json"] = json.dumps({"queue_wait_ms": queue_wait_ms})
     try:
         _write(repository, row)
-        log.info("aiad validation %s %s -> %s %s (%d ms)", decision["decision_id"], decision.get("decision"),
-                 row["status"], row.get("error_code") or "", row["latency_ms"])
+        log.info("aiad validation %s %s -> %s %s (%d ms, queued %s ms)", decision["decision_id"], decision.get("decision"),
+                 row["status"], row.get("error_code") or "", row["latency_ms"],
+                 "?" if queue_wait_ms is None else queue_wait_ms)
     except Exception:
         log.exception("could not store aiad validation for %s", decision["decision_id"])
 
@@ -298,7 +315,7 @@ def submit(repository, decision: dict[str, Any], *, idea: bool = False) -> str |
             return "ERROR"
         try:
             _write(repository, {**base, "status": "PENDING"})
-            _executor.submit(_run, repository, decision, payload, cfg, None, idea)
+            _executor.submit(_run, repository, decision, payload, cfg, None, idea, time.monotonic())
         except Exception:
             with _lock:
                 _pending -= 1
@@ -315,9 +332,11 @@ def idea_context(idea: dict[str, Any], event: Any) -> dict[str, Any]:
     option_type = str(contract.get("option_type") or "").upper()
     at = event.at.isoformat() if hasattr(event.at, "isoformat") else str(event.at)
     label = f"IDEA_{idea.get('kind')}_{option_type or idea.get('side')}"
+    from orchestrator.ideas.service import bar_minutes   # lazy: the idea engine imports this module's caller
     return {
         "decision_id": f"idea:{idea['idea_id']}:{event.event_id}", "instrument": idea.get("symbol"), "decision": label,
         "mode": "LIVE_IDEA", "created_at": at, "forecast_id": idea["idea_id"],
+        "bar_seconds": 60 * bar_minutes(idea.get("family"), idea.get("kind")),   # T-500: the freshness basis
         "observations": [{"source": "ZERODHA", "instrument": contract.get("tradingsymbol") or idea.get("symbol"),
                           "observed_at": at, "price": event.price, "mode": "LIVE", "status": "VALID"}],
         "independent_live_sources": ["ZERODHA"],
