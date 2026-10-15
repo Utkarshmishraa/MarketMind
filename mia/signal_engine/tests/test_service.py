@@ -281,3 +281,20 @@ def test_index_volume_waits_for_the_future_then_goes_without(tmp_path):
         await eng.shutdown()
 
     asyncio.run(run())
+
+
+def test_t791_indicators_show_the_live_tick_price_during_warm_up(tmp_path):
+    """T-791 (live 15 Oct): after a restart the engine spends minutes in warm-up and dropped every tick, so
+    /indicators said ltp null and the Desk read 'no live price' although the WebSocket was LIVE."""
+    clock = [at(10, 30, 5)]
+    eng, _, _ = make_engine(tmp_path, clock)
+    asyncio.run(eng.start())
+    assert eng.warmup["state"] != "done"
+    ts = at(10, 30, 1).astimezone(timezone.utc)
+    eng.on_tick(Tick(token=11, symbol="AAA", ts_exchange=ts, ts_recv=ts, ltp=101.25, volume_cum=None, ltq=None,
+                     prev_close=99.5))
+    price = eng.indicators_view("AAA")["price"]
+    assert price["ltp"] == 101.25 and price["ltp_source"] == "live tick (indicators warming up)"
+    assert price["ltp_at"] == ts.isoformat()
+    assert eng.runtimes["AAA"].today == []                 # the bar path still waits for warm-up
+    asyncio.run(eng.shutdown())

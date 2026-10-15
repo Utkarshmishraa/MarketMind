@@ -178,6 +178,35 @@ def test_a_batch_never_queues_behind_a_slow_fetch(monkeypatch):
     asyncio.run(run())
 
 
+def test_an_expired_quote_is_served_while_its_refetch_runs(monkeypatch):
+    """T-792 (live 15 Oct): every 10 s TTL boundary turned each card into 'Insight is still fetching this quote' for a
+    read, because the expired body was dropped before the (rate-limited, ~2-3 s) refetch finished. The last body is
+    served with its own timestamp until OPTION_QUOTE_SERVE_STALE; the refetch still runs once."""
+    _now(monkeypatch)
+    kite = SlowKite()
+    data = InsightData(kite, ttl=3.0)
+
+    async def run():
+        first = asyncio.create_task(data.option_quotes(["STOCK126OCT100PE"], wait=1.0))
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        kite.release.set()
+        assert list((await first)["quotes"]) == ["STOCK126OCT100PE"]
+        key = "optquote:STOCK126OCT100PE"
+        at, body = data._cache[key]
+        data._cache[key] = (at - 15.0, body)                     # past the 10 s TTL, inside the 60 s serve window
+        kite.release = asyncio.Event()                           # hold the refetch
+        again = await data.option_quotes(["STOCK126OCT100PE"], wait=0.05)
+        assert again["pending"] == [] and again["quotes"]["STOCK126OCT100PE"]["timestamp"] == body["timestamp"]
+        assert len(kite.quotes) == 2                             # the refetch was started
+        data._cache[key] = (at - 120.0, body)                    # beyond the serve window: no longer served
+        old = await data.option_quotes(["STOCK126OCT100PE"], wait=0.05)
+        assert old["quotes"] == {} and old["pending"] == ["STOCK126OCT100PE"]
+        kite.release.set()
+        await asyncio.sleep(0)
+    asyncio.run(run())
+
+
 def test_a_failed_kite_fetch_is_not_retried_within_the_ttl(monkeypatch):
     _now(monkeypatch)
 

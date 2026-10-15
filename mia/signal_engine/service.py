@@ -106,7 +106,7 @@ def _session_count(history) -> int:
 class SymbolRuntime:
     __slots__ = ("symbol", "token", "kind", "builder", "stack", "ind5", "ind15", "ind60", "state", "pdc", "bars5",
                  "today", "vol_missing", "has_fut", "gap_pending", "last_close", "pending_idx", "fut_vol", "fut_builder",
-                 "vol_hist_ok", "warm", "scan", "pdc_from_tick", "dup_minutes", "hist_sessions")
+                 "vol_hist_ok", "warm", "scan", "pdc_from_tick", "dup_minutes", "hist_sessions", "last_tick")
 
     def __init__(self, symbol, token, kind, has_fut):
         self.symbol, self.token, self.kind, self.has_fut = symbol, token, kind, has_fut
@@ -123,6 +123,7 @@ class SymbolRuntime:
         self.scan = None                 # scanner.SymbolScan (set by Engine.start)
         self.pdc_from_tick = False
         self.dup_minutes = 0
+        self.last_tick = None            # T-791: (ltp, tick time) kept even during warm-up, for display only
         self.hist_sessions = None        # T-410: prior sessions of 1m history the series were seeded from
 
 
@@ -644,6 +645,9 @@ class Engine:
 
     # -- tick path ------------------------------------------------------------------------------------------------
     def on_tick(self, t) -> None:
+        held = self.runtimes.get(t.symbol)
+        if held is not None and t.ltp and t.ltp > 0:   # T-791: display price even while warm-up holds the bar path
+            held.last_tick = (float(t.ltp), t.ts_exchange or t.ts_recv)
         if self.warmup["state"] != "done" and not self.recovering:
             return                                  # spooled already; start_session replays the day after warm-up
         if t.ts_exchange is not None:
@@ -917,6 +921,16 @@ class Engine:
                              bars5=tuple(rt.bars5), gap_open=gap, volume_known=self._volume_known(rt, bar5),
                              prefilter=self._prefilter(rt, bar5), filters=self._filters(rt, bar5))
 
+    @staticmethod
+    def _display_price(rt: SymbolRuntime, v: dict) -> dict:
+        """The scanner's price block; T-791: while the scanner has no price yet (warm-up after a restart, minutes) the
+        latest live tick fills ``ltp``, labelled with its source and time. Indicators and rules never use it."""
+        price = {k: v.get(k) for k in ("ltp", "pdc", "pdh", "pdl", "change_pct", "gap_pct", "tag", "tags")} if v else {}
+        if price.get("ltp") is None and rt.last_tick is not None:
+            ltp, at = rt.last_tick
+            price.update(ltp=ltp, ltp_source="live tick (indicators warming up)", ltp_at=at.isoformat() if at else None)
+        return price
+
     def indicators_view(self, symbol: str) -> dict | None:
         """GET /indicators/{symbol}: CLOSED-bar indicator values, the CE/PE rule conditions with values, VWAP. None = unknown symbol."""
         from .rules import evaluate
@@ -952,7 +966,7 @@ class Engine:
         return {
             "symbol": symbol, "instrument_token": rt.token, "as_of": now.astimezone(IST).replace(microsecond=0).isoformat(),
             "warm": {"5m": bool(s5 and s5.warm), "15m": bool(s15 and s15.warm), "60m": bool(s60 and s60.warm)},
-            "price": {k: v.get(k) for k in ("ltp", "pdc", "pdh", "pdl", "change_pct", "gap_pct", "tag", "tags")} if v else {},
+            "price": self._display_price(rt, v),
             "tf": {"5m": tf5,
                    "15m": {"close": rnd(s15.close) if s15 else None, "ema200": rnd(s15.ema200) if s15 else None,
                            "rsi14": rnd(s15.rsi14) if s15 else None, "atr14": rnd(s15.atr14) if s15 else None},

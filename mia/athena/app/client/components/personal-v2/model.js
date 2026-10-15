@@ -694,3 +694,43 @@ export function readPlan({view}) {
 }
 
 export const copySymbol = p => kiteSymbol(p?.tradingsymbol);
+
+/**
+ * T-796 (user 15 Oct 12:50 "Trades values are completely mismatching"): Kite's Positions tab shows ONE row per contract,
+ * averaged over every buy of the day and with P&L that includes lots already sold; MIA shows legs (FIFO), so an open leg's
+ * average and P&L differ from Kite's on purpose. This puts Kite's own figures next to MIA's, labelled with their basis,
+ * and compares the day totals. Read-only; nothing is corrected or hidden.
+ * kiteBody: Athena GET /broker/kite/positions ({net: [...]}); positionsBody: Tracker personal positions ({day, items}).
+ */
+export function kiteReconcile(kiteBody, positionsBody) {
+  const rows = Array.isArray(kiteBody?.net) ? kiteBody.net.filter(r => r && typeof r.tradingsymbol === 'string') : null;
+  if (!rows) return {state: 'unavailable', text: `Reconcile: ${UNAVAILABLE}`, title: 'Kite positions could not be read.', bySymbol: {}};
+  const bySymbol = {};
+  for (const r of rows) {
+    bySymbol[r.tradingsymbol.toUpperCase()] = {avg: isNum(r.average_price) && Number(r.average_price) > 0 ? Number(r.average_price) : null,
+      pnl: isNum(r.pnl) ? Number(r.pnl) : null, qty: isNum(r.quantity) ? Number(r.quantity) : null,
+      bought: isNum(r.buy_quantity) ? Number(r.buy_quantity) : null, sold: isNum(r.sell_quantity) ? Number(r.sell_quantity) : null};
+  }
+  const carried = rows.some(r => isNum(r.overnight_quantity) && Number(r.overnight_quantity) !== 0);
+  const kiteTotal = rows.reduce((s, r) => s + (isNum(r.pnl) ? Number(r.pnl) : 0), 0);
+  const day = positionsBody?.day || {};
+  const miaTotal = isNum(day.total) ? Number(day.total) : null;
+  if (carried) return {state: 'not-comparable', bySymbol, kiteTotal, miaTotal,
+    text: 'Reconcile: not comparable', title: "A position carried from an earlier session: Kite's net P&L counts from your buy price, MIA's day P&L from the previous close."};
+  if (miaTotal == null) return {state: 'unavailable', bySymbol, kiteTotal, text: `Reconcile: ${UNAVAILABLE}`, title: 'MIA day total not read yet.'};
+  const diff = miaTotal - kiteTotal;
+  const tolerance = Math.max(250, Math.abs(kiteTotal) * 0.02);
+  const ok = Math.abs(diff) <= tolerance;
+  const r0 = v => Math.round(v).toLocaleString('en-IN');
+  return {state: ok ? 'match' : 'mismatch', bySymbol, kiteTotal, miaTotal, diff,
+    text: `Reconcile: Kite ₹${r0(kiteTotal)} · MIA ₹${r0(miaTotal)} · ${ok ? 'match' : 'MISMATCH'} (Δ ₹${r0(Math.abs(diff))})`,
+    title: `Day P&L before charges. Kite sums its positions (net P&L, includes lots sold today); MIA adds closed legs and open legs. ${ok ? `A gap up to ₹${r0(tolerance)} is price timing between the two reads.` : `The gap is larger than price timing (₹${r0(tolerance)}): check the fills sync.`}`};
+}
+
+/** One line for an open leg: Kite's own position figures and why they differ from the leg's FIFO figures (T-796). */
+export function kitePositionLine(kite, p) {
+  const k = kite?.bySymbol?.[String(p?.tradingsymbol || '').toUpperCase()];
+  if (!k || k.avg == null) return null;
+  const sold = isNum(k.sold) && k.sold > 0 ? `; includes ${fmtInt(k.sold)} sold today` : '';
+  return `Kite position: average ₹${fmtPrice(k.avg)}${isNum(k.pnl) ? `, P&L ${fmtRupees(k.pnl)}` : ''} (all of today's buys${sold}). MIA shows the lots still open (FIFO).`;
+}

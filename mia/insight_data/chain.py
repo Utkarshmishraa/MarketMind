@@ -22,6 +22,7 @@ MAX_OPTION_QUOTES = 100   # T-526: contracts per option-quotes call (one Kite /q
 _TRADINGSYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{1,39}$")
 OPTION_QUOTE_WAIT = 2.0   # T-526: longest a request waits for the Kite fetch (below the orchestrator's 3 s timeout)
 OPTION_QUOTE_TTL = 10.0   # T-526: option quote cache (incl. missing contracts): outlives one orchestrator read cycle
+OPTION_QUOTE_SERVE_STALE = 60.0   # T-792: an expired quote is still served (its own timestamp) while the refetch runs
 
 
 def _instrument_config() -> tuple[dict[str, dict], list[str]]:
@@ -386,6 +387,10 @@ class InsightData:
         quotes, missing, pending = {}, [], []
         for s in valid:
             body = self._fresh_quote(s)
+            if body is None:
+                # T-792: while the refetch is in flight, answer with the last quote (its timestamp is the truth; the
+                # orchestrator rejects one older than its max age) instead of 'pending' on every TTL boundary.
+                body = self._recent_quote(s) or None
             if body:
                 quotes[s] = body
             elif body is None:
@@ -414,6 +419,11 @@ class InsightData:
 
     def _optquote_ttl(self) -> float:
         return max(self.ttl, OPTION_QUOTE_TTL)
+
+    def _recent_quote(self, symbol: str):
+        """An expired quote body still within OPTION_QUOTE_SERVE_STALE seconds (never a 'missing' {} marker)."""
+        hit = self._cache.get(f"optquote:{symbol}")
+        return hit[1] if hit and hit[1] and time.monotonic() - hit[0] < OPTION_QUOTE_SERVE_STALE else None
 
     def _fresh_quote(self, symbol: str):
         """The cached body, {} for a contract Kite has no quote for, None when not cached (or expired)."""

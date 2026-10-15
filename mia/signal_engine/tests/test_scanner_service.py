@@ -131,6 +131,7 @@ def test_scanner_contract_and_values(tmp_path):
     assert row["rel_volume"] is not None and row["rel_volume"] > 0                    # 4 stored sessions >= rvol_min_sessions 3
     ctx = p["context"]
     assert [c["symbol"] for c in ctx] == ["NIFTY 50"] and ctx[0]["pdc"] == 22050.0 and ctx[0]["change_pct"] > 0
+    assert ctx[0]["pdh"] == pytest.approx(22000.0 + 9 * 22.0 + 44.0) and ctx[0]["pdl"] == pytest.approx(22000.0 - 44.0)   # T-772
     assert rt.pdc == 99.5 and rt.pdc_from_tick is True
 
 

@@ -356,10 +356,16 @@ class MarketContext:
         return self._factory(timeout) if self._factory else httpx.AsyncClient(timeout=timeout)
 
     @staticmethod
-    async def _get(client, url: str) -> Any:
+    async def _get(client, url: str, expired: list | None = None) -> Any:
         try:
             response = await client.get(url)
-            return response.json() if response.status_code == 200 else None
+            if response.status_code == 200:
+                return response.json()
+            # T-774: keep WHY an answer is missing; an expired Kite session is not 'Insight not answering'
+            from market_contracts.kite_session import response_session_expired
+            if expired is not None and response_session_expired(response):
+                expired.append(url)
+            return None
         except Exception:   # noqa: BLE001 - upstream trouble becomes a missing block, never an error
             return None
 
@@ -368,12 +374,16 @@ class MarketContext:
         engine = self._base("engine_url", ENGINE_ENV, "http://127.0.0.1:8005")
         tf = self.cfg["walls"]["atr_timeframe"]
         try:
+            expired: list = []
             async with self._client(float(self.cfg["timeout_seconds"])) as client:
                 analytics, chain, indices, conf = await asyncio.gather(
-                    self._get(client, f"{base}/api/oi/analytics/{symbol}"), self._get(client, f"{base}/api/market/option-chain/{symbol}"),
-                    self._get(client, f"{base}/api/market/indices"), self._get(client, f"{base}/api/confluence/{symbol}?range=2"))
+                    self._get(client, f"{base}/api/oi/analytics/{symbol}", expired),
+                    self._get(client, f"{base}/api/market/option-chain/{symbol}", expired),
+                    self._get(client, f"{base}/api/market/indices", expired),
+                    self._get(client, f"{base}/api/confluence/{symbol}?range=2", expired))
             if not isinstance(analytics, dict) or not _real(analytics.get("spot_price")):
-                reason = "INSIGHT_UNREACHABLE" if analytics is None and chain is None and indices is None else "NO_OPTION_DATA"
+                reason = ("KITE_SESSION_EXPIRED" if expired else
+                          "INSIGHT_UNREACHABLE" if analytics is None and chain is None and indices is None else "NO_OPTION_DATA")
                 return {"symbol": symbol, "available": False, "reason": reason}
             async with self._client(float(self.cfg["engine_timeout_seconds"])) as client:
                 ind = await self._get(client, f"{engine}/indicators/{symbol}")

@@ -100,3 +100,16 @@ def test_the_day_row_survives_a_restart(store):
     cs.bind(Repository(store.database_path))          # a new process binding the same database
     cap = cs.capital(CFG, None, "Athena down", datetime(2026, 10, 8, 12, 0, tzinfo=IST))
     assert cap["base"] == 300000.0 and cap["live_cash"] is None and cap["unavailable"]["live_cash"] == "Athena down"
+
+
+def test_t793_later_reads_of_a_stored_day_take_no_write_lock(monkeypatch):
+    """T-793: the first read of the day wins, so once it is stored a later read must not INSERT again (the INSERT ran on
+    every risk-budget read and queued behind a long writer on 15 Oct 11:19)."""
+    writes = []
+    real = cs._put_first
+    monkeypatch.setattr(cs, "_put_first", lambda day, payload: writes.append(day) or real(day, payload))
+    cs.capital(CFG, margins(), None, datetime(2026, 10, 8, 9, 2, tzinfo=IST))
+    later = cs.capital(CFG, margins(opening=350000.0, at="2026-10-08T11:00:00+05:30"), None,
+                       datetime(2026, 10, 8, 11, 0, tzinfo=IST))
+    assert writes == ["2026-10-08"]
+    assert rb.build_budget(CFG, later)["one_r"] == 3000.0          # still the first read's base

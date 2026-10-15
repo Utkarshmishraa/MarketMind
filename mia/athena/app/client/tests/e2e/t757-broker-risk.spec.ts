@@ -37,6 +37,8 @@ for (const [width,height] of [[1920,1080],[1366,768],[390,844]]) {
     await expect(summary).toContainText('STOP TRIGGER 8');
     await expect(summary).toContainText('no stop recorded at entry');
     await expect(summary).not.toContainText('no stop set');
-    await expect(summary).toHaveScreenshot(`broker-risk-${width}-linux.png`);
+    // T-788: at 390 px the sticky shell header (with the build version, a new value on every commit) overlaps the card;
+    // the version is not under test here (T-630 checks it), so it is masked.
+    await expect(summary).toHaveScreenshot(`broker-risk-${width}-linux.png`, {mask: [page.getByTestId('marketmind-version')]});
   });
 }

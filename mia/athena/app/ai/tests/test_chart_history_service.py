@@ -510,3 +510,18 @@ def test_session_expiry_rule_matches_the_shared_copy():
              Body(429, {"status": "error"}), Body(200, {"status": "TOKEN_EXPIRED"}), Body(500, []), NoJson(503), NoJson(403)]
     for response in cases:
         assert svc.response_session_expired(response) == shared.response_session_expired(response), response.status_code
+
+
+def test_t794_a_repeat_chart_read_does_not_refetch_the_levels_day_tail(tmp_path):
+    """T-794 (live 15 Oct: 1D charts took 8-11 s): every read refetched today's day-candle tail for the levels on top of
+    the chart's own tail, two rate-limited Kite calls per read. The levels' day tail is refetched at most every
+    LEVELS_DAY_TAIL_SECONDS; the chart's own candles are still refreshed on every read."""
+    now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
+    fake = FakeKite(1440)                                          # one candle a day: the day series has no head gap
+    first = _run(svc.chart_history("NIFTY", "5minute", "1D", now=now, **_deps(fake, tmp_path)))
+    assert any("/day" in c["url"] for c in fake.calls)
+    calls = [c["url"] for c in fake.calls]
+    again = _run(svc.chart_history("NIFTY", "5minute", "1D", now=now + timedelta(seconds=30), **_deps(fake, tmp_path)))
+    new = [c["url"] for c in fake.calls[len(calls):]]
+    assert new and all("/day" not in u for u in new), new          # the intraday tail is refreshed, the day tail is not
+    assert again["levels"] == first["levels"]

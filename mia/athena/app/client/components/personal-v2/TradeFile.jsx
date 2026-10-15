@@ -14,6 +14,7 @@ import {
   acctR, closedReview, entryStopOf, eventsOf, exitAfterStop, exitSourceOf, fillsTable, fmtAcctR, fmtTradeR, istDay, istHM, partialExit,
   physicalSettlementNote, rowChip, ruleLevels, shortIstDay, squareOffFact, stopMoves, stopReached, stopReachedText, stopSourceWord,
   isOption, timeState, unavailableText, UNAVAILABLE, UNKNOWN,
+  kitePositionLine,
 } from './model';
 import {closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor} from './plain';
 import {LEARN, WHY} from './teaching';
@@ -277,7 +278,9 @@ export default function TradeFile({row, ctx}) {
   const riskLead = entryStop.stop != null ? `Your stop at entry was ₹${fmtPrice(entryStop.stop)} (${stopSourceWord(entryStop.source)}): a loss to there is 1 trade R, the risk you planned.`
     : `No stop was recorded at entry, so trade R is ${UNKNOWN}.`;
   const qtyAbs = isNum(p.quantity) ? Math.abs(Number(p.quantity)) : null;
-  const tradeLead = open ? `As Kite shows it: ${p.side || DASH} ${qtyAbs != null ? fmtInt(qtyAbs) : DASH} at an average ₹${fmtPrice(p.avg_price)}${p.opened_at ? `, opened ${istHM(p.opened_at)}` : p.carried ? ', carried from an earlier session' : ''}.`
+  // T-796: this leg's figures are MIA's (lots still open, FIFO); Kite's own position figures follow when read.
+  const kiteLine = open ? kitePositionLine(ctx?.kite, p) : null;
+  const tradeLead = open ? `Open lots (FIFO from your fills): ${p.side || DASH} ${qtyAbs != null ? fmtInt(qtyAbs) : DASH} at an average ₹${fmtPrice(p.avg_price)}${p.opened_at ? `, opened ${istHM(p.opened_at)}` : p.carried ? ', carried from an earlier session' : ''}.${kiteLine ? ` ${kiteLine}` : ''}`
     : `In at ${istHM(p.entry_at) || DASH}, out at ${istHM(p.exit_at) || DASH}${isNum(p.hold_minutes) ? ` (held ${fmtHold(p.hold_minutes)})` : ''}${exitSourceOf(p) ? ` · ${exitSourceOf(p).text}` : ''}.`;
   return <section className={styles.file} aria-label="Trade file" data-testid="trade-file">
     <div className={styles.fileHead}>

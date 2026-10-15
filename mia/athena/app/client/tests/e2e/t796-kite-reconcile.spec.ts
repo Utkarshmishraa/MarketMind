@@ -1,0 +1,42 @@
+import {test, expect} from './support/test';
+
+// T-796 (user 15 Oct 12:50 "Trades values are completely mismatching"): Kite's Positions tab averages every buy of the
+// day and its P&L includes lots already sold; MIA shows the open leg (FIFO). The page must show Kite's own figures with
+// their basis and reconcile the day total, never present MIA's leg average as "what Kite shows". SIMULATED data.
+const AT = '2026-10-15T07:22:00Z';
+const position = {id: 'p22900', status: 'OPEN', tradingsymbol: 'NIFTY26O1922900CE', display_name: 'NIFTY 19th w OCT 22900 CE', underlying: 'NIFTY',
+  exchange: 'NFO', kind: 'OPTION', option_type: 'CE', product: 'NRML', side: 'BUY', quantity: 130, lot_size: 65, lots: 2, max_quantity: 130,
+  avg_price: 182.025, ltp: 189.9, pnl: 1023.75, unrealised: 1023.75, realised: 0, gross_since_entry: 1023.75, gross_since_entry_basis: 'FILLS_FIFO_V1',
+  opened_at: '2026-10-15T06:18:50Z', levels: {status: 'UNAVAILABLE', stop: null, targets: [], reasons: ['SIMULATED']},
+  risk_now: {stop: null, r_multiple_now: null}, events: []};
+const kite = {status: 'success', source: 'KITE', net: [
+  {tradingsymbol: 'NIFTY26O1922900CE', quantity: 130, average_price: 169.4, buy_quantity: 195, sell_quantity: 65, pnl: -234, overnight_quantity: 0},
+  {tradingsymbol: 'NIFTY26O1922650CE', quantity: 0, average_price: 0, buy_quantity: 260, sell_quantity: 260, pnl: 17069, overnight_quantity: 0}]};
+
+test('T-796 Trades shows Kite position figures with their basis and reconciles the day total', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(AT));
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (!url.pathname.includes('/mia-backend/') && !url.pathname.startsWith('/api/')) return route.continue();
+    const p = url.pathname;
+    if (p.endsWith('/broker/kite/positions')) return route.fulfill({json: kite});
+    if (p.endsWith('/personal/positions')) return route.fulfill({json: {as_of: AT, source: 'SIMULATED', items: [position],
+      sync: {last_sync_status: 'OK', last_sync_at: AT, last_ok_sync_at: AT}, day: {entries_today: 2, total: 16900}, quote: {state: 'LIVE', as_of: AT}}});
+    if (p.endsWith('/personal/trades')) return route.fulfill({json: {as_of: AT, items: []}});
+    if (p.endsWith('/personal/prices')) return route.fulfill({json: {as_of: AT, items: []}});
+    if (p.endsWith('/kite/status')) return route.fulfill({json: {connected: true, hasCredentials: true}});
+    if (p.endsWith('/session/mode')) return route.fulfill({json: {mode: 'LIVE', calendar_verified: true, schedule: {verified: true, new_alerts_allowed: true, segments: {FO: {continuous: ['09:15', '15:40']}}}}});
+    if (p.endsWith('/risk-day')) return route.fulfill({json: {status: 'AVAILABLE', budget: {daily_limit: 300}, legs: []}});
+    if (p.endsWith('/risk-budget')) return route.fulfill({json: {one_r: 100, equity: 5000, confirmed: true}});
+    return route.fulfill({json: {items: [], settings: []}});
+  });
+  await page.goto('/personal-trades?pt=v2');
+  const pill = page.getByTestId('reconcile-state');
+  await expect(pill).toHaveText('Reconcile: Kite ₹16,835 · MIA ₹16,900 · match (Δ ₹65)');
+  await expect(pill).toHaveAttribute('data-state', 'match');
+  const file = page.getByTestId('trade-file');
+  await expect(file).toContainText('Open lots (FIFO from your fills): BUY 130 at an average ₹182.03');
+  await expect(file).toContainText("Kite position: average ₹169.40, P&L −₹234.00 (all of today's buys; includes 65 sold today)");
+  await expect(file).not.toContainText('As Kite shows it');
+});

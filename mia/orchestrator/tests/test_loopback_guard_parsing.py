@@ -112,3 +112,17 @@ def test_market_context_base_falls_back_to_loopback():
     assert ctx._base("insight_url", mc.INSIGHT_ENV, "http://127.0.0.1:8004") == "http://127.0.0.1:8004"
     ok = mc.MarketContext(dict(mc.load_config(), insight_url="http://127.0.0.1:8114/"))
     assert ok._base("insight_url", mc.INSIGHT_ENV, "http://127.0.0.1:8004") == "http://127.0.0.1:8114"
+
+
+def test_t791_card_price_age_uses_the_warm_up_tick_time(monkeypatch):
+    """T-791: while the engine warms up, /indicators serves the latest tick with ltp_at; the card ages it from that."""
+    from orchestrator.ideas import card_risk
+    monkeypatch.setenv("SIGNAL_ENGINE_URL", "http://127.0.0.1:8005")
+    body = {"as_of": "2026-10-15T10:55:00+05:30", "tf": {},
+            "price": {"ltp": 1712.4, "ltp_source": "live tick (indicators warming up)", "ltp_at": "2026-10-15T05:24:58+00:00"}}
+
+    def handler(request):
+        return httpx.Response(200, json=body)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: _REAL_ASYNC_CLIENT(transport=httpx.MockTransport(handler), **kw))
+    got = asyncio.run(card_risk.indicators("HDFCBANK"))
+    assert got["ltp"] == 1712.4 and got["as_of"] == "2026-10-15T05:24:58+00:00"

@@ -207,3 +207,26 @@ def test_fd_bound_per_thread(tmp_path):
         with Repository(tmp_path / f"db{i}.sqlite3").connect() as c:
             c.execute("SELECT 1")
     assert sqlite_pool.open_count() <= sqlite_pool.MAX_PER_THREAD
+
+
+def test_t793_a_long_held_write_transaction_is_logged_with_its_caller(tmp_path, monkeypatch, caplog):
+    """T-793 (live 15 Oct 11:19): one writer held the orchestrator database long enough that every other writer failed
+    'database is locked' and /health stopped answering; nothing said who held it. A write held past HOLD_WARN_S logs
+    its caller; a read never does."""
+    from market_observability import sqlite_pool
+    monkeypatch.setattr(sqlite_pool, "HOLD_WARN_S", 0.0)
+    db = tmp_path / "t793.sqlite3"
+    with caplog.at_level("WARNING", logger="market_observability.sqlite_pool"):
+        with sqlite_pool.pooled_connection(db) as conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS t (x)")
+        caplog.clear()
+        with sqlite_pool.pooled_connection(db) as conn:
+            conn.execute("SELECT 1").fetchone()
+        assert not [r for r in caplog.records if r.getMessage() == "sqlite_write_lock_held"]
+        with sqlite_pool.pooled_connection(db) as conn:
+            conn.execute("INSERT INTO t VALUES (1)")
+    held = [r for r in caplog.records if r.getMessage() == "sqlite_write_lock_held"]
+    assert len(held) == 1
+    fields = held[0].athena_fields
+    assert fields["database"] == "t793.sqlite3" and any("test_t565_pooled_connection.py" in c for c in fields["caller"])
+    sqlite_pool.close_thread()
