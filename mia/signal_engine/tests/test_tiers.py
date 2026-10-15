@@ -53,3 +53,18 @@ def test_a_contract_lease_renewed_as_a_position_is_upgraded(tmp_path, monkeypatc
     c.want([501], tier="C")
     c.want([501])                                                       # the contract was bought: now a position
     assert c._watch_tier[501][0] == "D"
+
+
+
+def test_engine_health_carries_the_tier_report(tmp_path):
+    import asyncio
+    pytest.importorskip("pyarrow")
+    from signal_engine.tests.test_service import at, make_engine
+    eng, _, _ = make_engine(tmp_path, [at(10, 0, 5)])
+    asyncio.run(eng.start())
+    try:
+        subs = eng.health()["subscriptions"]
+        assert subs["tiers"]["B"]["subscribed"] == len(eng.collector.universe.tokens) > 0
+        assert subs["tiers"]["A"]["subscribed"] == 0 and subs["capacity"] == 3000
+    finally:
+        asyncio.run(eng.shutdown())

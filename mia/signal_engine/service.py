@@ -883,6 +883,7 @@ class Engine:
             scanner=self.scanner.stats() if self.scanner is not None else None, reconcile=self.reconcile_last)
         out["session_schedule"] = {**current_schedule().health(now), "data_check": self.schedule_check}  # T-360
         out["signal_readiness"] = self.signal_readiness()                                          # T-410
+        out["subscriptions"] = (self.collector.stats().get("subscriptions") if self.collector else None)   # DF-4 / T-808
         return out
 
     # -- scanner / per-stock indicators (R-088; display only) -------------------------------------------------------
