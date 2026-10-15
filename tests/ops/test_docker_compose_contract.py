@@ -416,9 +416,12 @@ def test_t814_nightly_snapshot_reuses_the_running_image_and_never_deletes():
     docker_dir = DOCKER_RUNNER.parent
     nightly = (docker_dir / "Nightly-Snapshot.ps1").read_text(encoding="utf-8")
     assert "-Action snapshot -NoBuild" in nightly and "nightly.jsonl" in nightly
-    # ok only from files on disk (the child's Write-Host is not captured): exit 0 + COMPLETE + no drill copy left
-    assert "ok = ($exit -eq 0) -and $complete -and ($drillLeft.Count -eq 0)" in nightly
+    # ok only from files on disk: COMPLETE + DRILL_OK (written after a passed drill) + no drill copy left; the child's exit
+    # code is recorded but not trusted (PowerShell 5.1 + docker stderr gave exit 1 on a good run, 15 Oct 22:00)
+    assert "ok = $complete -and ($drillLeft.Count -eq 0)" in nightly and '\\DRILL_OK"' in nightly
     assert "verified by a restore drill" not in nightly
+    marker = action.index("DRILL_OK")
+    assert action.index("$drillExit -ne 0") < marker and action.index("Remove-Item") < marker   # only after a passed drill
     for word in ("Remove-Item", "rmdir", "del ", "prune", "place_order", "Kite"):
         assert word not in nightly.split("#>", 1)[1], word                                    # copy-only, no broker
     installer = (docker_dir / "Install-NightlySnapshot.ps1").read_text(encoding="utf-8")

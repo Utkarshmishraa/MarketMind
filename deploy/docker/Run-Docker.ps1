@@ -123,11 +123,14 @@ try {
                  'python', '-m', 'data_backup.snapshot')
         & docker @dockerArgs @run snapshot --source /data --dest "/snapshots/$stamp"
         if ($LASTEXITCODE -ne 0) { throw "snapshot failed; the folder $snapRoot\$stamp is kept for inspection" }
-        & docker @dockerArgs @run drill --backup "/snapshots/$stamp" --scratch "/snapshots/restore-drill-$stamp"
+        $drillOut = & docker @dockerArgs @run drill --backup "/snapshots/$stamp" --scratch "/snapshots/restore-drill-$stamp"
         $drillExit = $LASTEXITCODE
         $scratch = Join-Path $snapRoot "restore-drill-$stamp"
         if ($drillExit -ne 0) { throw "restore drill FAILED; the restored copy is kept at $scratch" }
         Remove-Item -LiteralPath $scratch -Recurse -Force   # only the drill's own temporary restored copy
+        # T-814: the success marker, written only after a passed drill (PowerShell 5.1 turns docker's stderr progress into
+        # error records, so a caller cannot trust the exit code); it carries the drill's own JSON result.
+        Set-Content -LiteralPath (Join-Path $snapRoot "$stamp\DRILL_OK") -Value (@($drillOut) -join "`n") -Encoding utf8
         Write-Host "Snapshot $snapRoot\$stamp verified by a restore drill." -ForegroundColor Green
         return
     }

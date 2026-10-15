@@ -23,11 +23,13 @@ try {
 } catch {
     $detail = $_.Exception.Message
 }
-# Success is judged from the files, not from console text (Write-Host of the child is not captured): exit 0, the new
-# snapshot has COMPLETE (written last), and no restore-drill-<stamp> folder is left (a failed drill keeps its copy).
+# Success is judged from the files only: the new snapshot has COMPLETE (snapshot finished) and DRILL_OK (Run-Docker.ps1
+# writes it only after the restore drill passed), and no restore-drill-<stamp> copy is left. The child's exit code is
+# recorded but not trusted: Windows PowerShell 5.1 turns docker compose's stderr progress lines into error records and
+# exits 1 although everything succeeded (15 Oct 22:00 run).
 $new = @(Get-ChildItem -LiteralPath $snapRoot -Directory | Where-Object { $before -notcontains $_.Name -and $_.Name -notlike 'restore-drill-*' } | ForEach-Object Name)
 $drillLeft = @(Get-ChildItem -LiteralPath $snapRoot -Directory -Filter 'restore-drill-*' | Where-Object { $before -notcontains $_.Name })
-$complete = $new.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $snapRoot "$($new[0])\COMPLETE"))
+$complete = $new.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $snapRoot "$($new[0])\COMPLETE")) -and (Test-Path -LiteralPath (Join-Path $snapRoot "$($new[0])\DRILL_OK"))
 $files = $null; $databases = $null
 if ($complete) {
     $manifest = Get-Content -LiteralPath (Join-Path $snapRoot "$($new[0])\manifest.json") -Raw | ConvertFrom-Json
@@ -35,7 +37,7 @@ if ($complete) {
 }
 $entry = [ordered]@{
     at = $started.ToUniversalTime().ToString('o'); seconds = [int]((Get-Date) - $started).TotalSeconds
-    ok = ($exit -eq 0) -and $complete -and ($drillLeft.Count -eq 0); snapshot = ($new -join ','); exit = $exit
+    ok = $complete -and ($drillLeft.Count -eq 0); snapshot = ($new -join ','); exit = $exit
     files = $files; databases = $databases; detail = $detail
 }
 Add-Content -LiteralPath $log -Value ($entry | ConvertTo-Json -Compress) -Encoding utf8
