@@ -23,27 +23,54 @@ from insight_data.gateway_client import historical, instruments
 
 OUT = Path(__file__).resolve().parents[1] / "data" / "minute_history"
 CHUNK_DAYS = 55  # Kite serves at most 60 days of 1-minute candles per request
+ATTEMPTS = 4                 # DF-3: per chunk; 429, 5xx and network errors back off exponentially
+BACKOFF_S = 2.0
+RETRYABLE = {429, 500, 502, 503, 504}
 SECTOR_INDICES = ["NIFTY 50", "NIFTY BANK", "NIFTY AUTO", "NIFTY FIN SERVICE", "NIFTY FMCG", "NIFTY IT",
                   "NIFTY MEDIA", "NIFTY METAL", "NIFTY PHARMA", "NIFTY PSU BANK", "NIFTY PVT BANK", "NIFTY REALTY",
                   "NIFTY ENERGY", "NIFTY INFRA", "NIFTY COMMODITIES", "NIFTY CONSUMPTION", "NIFTY HEALTHCARE",
                   "NIFTY OIL AND GAS", "NIFTY CONSR DURBL", "NIFTY CHEMICALS", "NIFTY CAPITAL MKT", "NIFTY IND DEFENCE"]
 
 
-async def fetch(client, settings, headers, limiter, token: int, interval: str, start: datetime, end: datetime) -> list:
+async def fetch(client, settings, headers, limiter, token: int, interval: str, start: datetime, end: datetime,
+                sleep=asyncio.sleep) -> list:
+    """Chunked history. DF-3 (the old loop never retried): a rate limit, server error or network failure is retried
+    with exponential backoff up to ATTEMPTS; an invalid Kite session stops at once (KiteSessionInvalid); any other
+    HTTP error is raised for this symbol."""
     rows, cursor = [], start
     step = timedelta(days=CHUNK_DAYS if interval == "minute" else 1900)
     while cursor < end:
         chunk_end = min(cursor + step, end)
-        for attempt in range(3):
+        for attempt in range(ATTEMPTS):
             try:
                 rows.extend(await historical(client, token, interval, cursor, chunk_end))
+                break
             except httpx.HTTPStatusError as exc:
                 raise_if_session_invalid(exc.response)
-                raise
-            break
+                if exc.response.status_code not in RETRYABLE or attempt == ATTEMPTS - 1:
+                    raise
+            except httpx.TransportError:
+                if attempt == ATTEMPTS - 1:
+                    raise
+            await sleep(BACKOFF_S * 2 ** attempt)
         cursor = chunk_end + timedelta(seconds=1)
     unique = {row[0]: row for row in rows}
     return [unique[key] for key in sorted(unique)]
+
+
+def incomplete_sessions(meta: dict, first: date, last: date, kind: str) -> list[str]:
+    """Sessions in [first, last] that the stored file holds with missing minutes (judged against the schedule)."""
+    from data_quality.validate import parse_kite_ts, series_report
+    stamps = []
+    for row in meta.get("candles") or []:
+        try:
+            ts = parse_kite_ts(row[0])
+        except (ValueError, TypeError, IndexError):
+            continue
+        if first <= ts.date() <= last:
+            stamps.append(ts)
+    report = series_report(stamps, interval_minutes=1, kind=kind)
+    return [day for day, s in report["by_session"].items() if s["state"] == "INCOMPLETE"]
 
 
 def merge_candles(existing: list, fresh: list) -> list:
@@ -75,7 +102,9 @@ async def main(first: date, last: date, daily_days: int, *, settings=None, clien
             path = out / "minute" / f"{symbol.replace(' ', '_')}.json"
             if path.exists():
                 meta = json.loads(path.read_text(encoding="utf-8"))
-                if meta.get("from") <= first.isoformat() and meta.get("to") >= last.isoformat():
+                # DF-3: "covers the range" also needs every stored session in it complete (missing-period detection).
+                if (meta.get("from") <= first.isoformat() and meta.get("to") >= last.isoformat()
+                        and not incomplete_sessions(meta, first, last, kind)):
                     skipped += 1
                     continue
             try:
