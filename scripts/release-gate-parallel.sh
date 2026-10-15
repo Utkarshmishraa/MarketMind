@@ -169,7 +169,7 @@ web_deps=""
 if [ -x "$CLIENT_NM/.bin/vitest" ]; then
   link_modules "$CLIENT_NM" "$WEB_C/node_modules"
   if [ -x "$CLIENT_NM/.bin/next" ]; then
-    job clientbuild 2 "" "mia-client production build" run "mia-client production build" "$WEB_C" env NEXT_PUBLIC_MARKETMIND_VERSION=e2e-fixture NEXT_PUBLIC_AIAD_URL=http://127.0.0.1:3110 NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 900 ./node_modules/.bin/next build
+    job clientbuild 2 "" "mia-client production build" run "mia-client production build" "$WEB_C" env NEXT_PUBLIC_AIAD_URL=http://127.0.0.1:3110 NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 900 ./node_modules/.bin/next build
     web_deps="clientbuild"
   fi
   if [ -x "$AIAD_WEB_NM/.bin/next" ]; then
