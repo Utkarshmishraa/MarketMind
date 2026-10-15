@@ -598,6 +598,19 @@ const server = http.createServer((req, res) => {
         assert.equal(await page.locator('.dv-chip[data-filter="all"] span').nth(1).textContent(), 'All rows', `${tag}: row filter is distinct from instrument tabs`);
         assert.deepEqual(await page.locator('.dv-stagebtn .dv-stagel').evaluateAll(ns => ns.map(n => n.textContent)),
           ['Watch', 'Trigger', 'To approve', 'Waiting', 'Open', 'Ended'], `${tag}: compact stage names fit the strip`);
+        // 15 Oct live: 1px padding ran labels and counts together ("Watch0Trigger0") and a fixed tab height let two-line
+        // labels overlap the "Other / All types" row. Each stage button keeps a readable gap; the rows never overlap.
+        const layout = await page.evaluate(() => {
+          const btns = [...document.querySelectorAll('.dv-stagebtn')];
+          const pads = btns.map(b => parseFloat(getComputedStyle(b).paddingLeft));
+          const gaps = btns.map(b => { const l = b.querySelector('.dv-stagel'), n = b.querySelector('.dv-stagen');
+            return l && n ? n.getBoundingClientRect().left - l.getBoundingClientRect().right : 99; });
+          const main = [...document.querySelectorAll('.dv-desktabs > .dv-dtab')].map(n => n.getBoundingClientRect().bottom);
+          const small = document.querySelector('.dv-dtabs-small').getBoundingClientRect().top;
+          return {minPad: Math.min(...pads), minGap: Math.min(...gaps), overlap: Math.max(...main) - small};
+        });
+        assert.ok(layout.minPad >= 6 && layout.minGap >= 3, `${tag}: stage labels and counts are separated (${JSON.stringify(layout)})`);
+        assert.ok(layout.overlap <= 0, `${tag}: instrument tabs never overlap the Other / All types row (${JSON.stringify(layout)})`);
         assert.match(await page.locator('.dv-dtab[data-tab="all"]').getAttribute('title'), /Every instrument type and every row/, `${tag}: All types tab scope is explicit`);
         assert.equal(await page.locator('#desk-v2 .dv-seg button', {hasText: /^(F&O|Stocks)$/}).count(), 0, `${tag}: the F&O / Stocks chips are replaced by the tabs`);
         const listed = () => page.evaluate(() => [...document.querySelectorAll('.dv-lane .dv-row:not(.dv-closedgrp):not(.is-gone)')].map(n => [n.dataset.key, window.MIA_DESK_V2.model().byKey.get(n.dataset.key)?.tab]));

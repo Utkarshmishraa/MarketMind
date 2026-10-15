@@ -26,18 +26,18 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 15 Oct 2026 09:26 IST (after `24899d3c`) by `python scripts/board_summary.py`; do not edit by hand.
+**Status at a glance** — generated 15 Oct 2026 09:32 IST (after `90f1bf13`) by `python scripts/board_summary.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 18 | 47 | 3 | 23 |  |
+| Claude | 18 | 48 | 3 | 23 |  |
 | Codex | 21 | 18 |  | 9 |  |
 | User |  | 1 |  | 3 |  |
-| **All (143)** | **39** | **66** | **3** | **35** | **0** |
+| **All (144)** | **39** | **67** | **3** | **35** | **0** |
 
 **In Progress:** T-757 (Codex), T-758 (Codex), T-756 (Codex), T-755 (Codex), T-754 (Codex), T-753 (Codex), T-752 (Codex), T-751 (Codex), T-750 (Codex), T-749 (Codex), T-747 (Codex), T-744 (Codex), T-748 (Codex), T-746 (Codex), T-745 (Codex), T-741 (Codex), T-742 (Codex), T-743 (Codex), T-740 (Codex), T-286 (Codex), T-368 (Codex), T-489 (Claude), T-491 (Claude), T-492 (Claude), T-494 (Claude), T-497 (Claude), T-514 (Claude), T-518 (Claude), T-523 (Claude), T-530 (Claude), T-549 (Claude), T-568 (Claude), T-570 (Claude), T-588 (Claude), T-589 (Claude), T-590 (Claude), T-592 (Claude), T-602 (Claude), T-616 (Claude)
 
-**In Review:** T-759 (Claude), T-760 (Claude), T-762 (Claude), T-763 (Claude), T-769 (Claude), T-770 (Claude), T-775 (Claude), T-776 (Claude), T-777 (Claude), T-778 (Claude), T-779 (Claude), T-780 (Claude), T-782 (Claude), T-783 (Claude), T-784 (Claude), T-287 (Codex), T-292 (Codex), T-297 (Codex), T-348 (Codex), T-366 (Codex), T-370 (Codex), T-371 (Codex), T-429 (Codex), T-452 (Codex), T-485 (Codex), T-487 (Claude), T-488 (Claude), T-495 (Claude), T-498 (Claude), T-501 (Claude), T-502 (Codex), T-504 (Codex), T-507 (User), T-508 (Claude), T-516 (Codex), T-517 (Codex), T-520 (Claude), T-521 (Claude), T-526 (Claude), T-547 (Claude), T-548 (Claude), T-552 (Claude), T-564 (Claude), T-565 (Claude), T-566 (Claude), T-567 (Claude), T-586 (Claude), T-591 (Claude), T-606 (Claude), T-607 (Claude), T-608 (Claude), T-610 (Claude), T-611 (Claude), T-612 (Claude), T-618 (Claude), T-620 (Claude), T-633 (Claude), T-642 (Claude), T-653 (Claude), T-654 (Claude), T-657 (Claude), T-659 (Claude), T-722 (Codex), T-725 (Codex), T-732 (Codex), T-739 (Codex)
+**In Review:** T-759 (Claude), T-760 (Claude), T-762 (Claude), T-763 (Claude), T-769 (Claude), T-770 (Claude), T-775 (Claude), T-776 (Claude), T-777 (Claude), T-778 (Claude), T-779 (Claude), T-780 (Claude), T-782 (Claude), T-783 (Claude), T-784 (Claude), T-785 (Claude), T-287 (Codex), T-292 (Codex), T-297 (Codex), T-348 (Codex), T-366 (Codex), T-370 (Codex), T-371 (Codex), T-429 (Codex), T-452 (Codex), T-485 (Codex), T-487 (Claude), T-488 (Claude), T-495 (Claude), T-498 (Claude), T-501 (Claude), T-502 (Codex), T-504 (Codex), T-507 (User), T-508 (Claude), T-516 (Codex), T-517 (Codex), T-520 (Claude), T-521 (Claude), T-526 (Claude), T-547 (Claude), T-548 (Claude), T-552 (Claude), T-564 (Claude), T-565 (Claude), T-566 (Claude), T-567 (Claude), T-586 (Claude), T-591 (Claude), T-606 (Claude), T-607 (Claude), T-608 (Claude), T-610 (Claude), T-611 (Claude), T-612 (Claude), T-618 (Claude), T-620 (Claude), T-633 (Claude), T-642 (Claude), T-653 (Claude), T-654 (Claude), T-657 (Claude), T-659 (Claude), T-722 (Codex), T-725 (Codex), T-732 (Codex), T-739 (Codex)
 
 **Blocked:** T-294 (Claude), T-298 (Claude), T-211 (Claude)
 <!-- status:end -->
@@ -72,6 +72,7 @@ history. MIA's **Development** page reads this file.
 | T-782 | Desk: NIFTY bias always unavailable: OPTION_QUOTE_FRESH failed with negative age | Claude | IN REVIEW; built 15 Oct develop | Found live 15 Oct 09:22. Root cause: orchestrator/pipeline.py judged the option chain's timestamp against the cycle's START time; the chain is fetched ~14 s later, so it read '-14 s old' and failed (blocking), leaving the bias UNAVAILABLE all session. Fix: freshness judged when the integrity checks run. Regression: test_t409_nifty_context.py::test_chain_fetched_after_the_cycle_started_is_judged_at_check_time (fails on the old code). |
 | T-783 | Docker: every decision stamped code_commit unknown (provenance) | Claude | IN REVIEW; built 15 Oct develop | Root cause: market_observability/version.py reads the commit with git, absent from images. Fix: MARKETMIND_BUILD_SHA passed to every Python service (compose) and used when git is unavailable. Tests: market_observability/tests/test_version_env.py, compose contract. |
 | T-784 | System page: 1/20 reachable in Docker | Claude | IN REVIEW; built 15 Oct develop | Root cause: athena system_controller probed WSL-era 127.0.0.1 ports, which inside the Athena container are Athena itself. Fix (Docker mode only): probes to service names / host.docker.internal for AIAD and Ollama, links to this site's paths, Project Insight NOT_DEPLOYED; client counts only deployed services. Tests: athena tests/test_system_links_docker.py (2), client tests/system-links-summary.test.js (runs in client precheck). |
+| T-785 | Desk v2 layout: stage strip text run together, instrument tabs overlapping the Other/All row | Claude | IN REVIEW; built 15 Oct develop | Owner screenshot 15 Oct 09:14. Root cause: mia/orchestrator/dashboard/desk-v2.css gave .dv-stagebtn 1px padding and a 1px gap, and fixed .dv-desktabs at 62px with a 38px first row, so two-line labels overlapped row 2. Fix: 8px padding, 4px gap, buttons share the strip width; tab rows grow with content. Regression: tests/e2e/desk-v2-ui.cjs asserts padding >= 6px, label-count gap >= 3px and no overlap at 1366/1920/390 (runs in WSL with Playwright; not yet run on this PC). |
 
 ## Reliability implementation program — owner request 14 Oct 2026
 
