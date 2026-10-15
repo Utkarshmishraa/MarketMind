@@ -1,7 +1,23 @@
-"""Synthetic externally seeded inbox entries must not bypass certification."""
+"""Synthetic externally seeded inbox entries must not bypass certification (under the enforce policy)."""
+import copy
 import json
 
+import pytest
+
+from orchestrator.ideas import risk_gate
 from orchestrator.tests.test_t362_fail_closed import app, seed, approve, OVERRIDE
+
+
+@pytest.fixture(autouse=True)
+def enforce_policy(monkeypatch):
+    """T-748's approval refusals apply with backtest_gate enforce. The committed mode is shadow by owner decision
+    (T-775, 15 Oct 2026), so these tests set enforce explicitly to keep that fail-closed path covered."""
+    configured, version = risk_gate.load_config()
+    policy = copy.deepcopy(configured)
+    policy["backtest_gate"]["mode"] = "enforce"
+    policy["idea_gate"]["non_blocking_checks"] = [
+        c for c in policy["idea_gate"]["non_blocking_checks"] if c != "historical_expectancy"]
+    monkeypatch.setattr(risk_gate, "load_config", lambda *a, **k: (policy, version))
 
 
 def test_written_risk_override_cannot_release_missing_strategy_evidence(app):
