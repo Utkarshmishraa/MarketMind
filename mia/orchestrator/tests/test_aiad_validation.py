@@ -57,6 +57,20 @@ def test_assessment_is_recorded_with_model(repo, result, expected):
     assert row["latency_ms"] is not None and row["completed_at"]
 
 
+def test_t500_queue_wait_is_measured_for_answers_and_failures(repo):
+    import time
+    for handler in (lambda req: httpx.Response(200, json={"job_id": "j", "status": "done", "result": _ok()}),
+                    lambda req: (_ for _ in ()).throw(httpx.ConnectError("down"))):
+        decision = _decision(f"SIMULATED-q{id(handler)}")
+        av._pending += 1
+        av._write(repo, {"decision_id": decision["decision_id"], "requested_at": av._now(), "instrument": "NIFTY",
+                         "decision": decision["decision"], "status": "PENDING", "request_json": "{}"})
+        av._run(repo, decision, av.build_request(decision), CFG, _client(handler), False, time.monotonic() - 0.4)
+        row = av.list_validations(repo, decision_id=decision["decision_id"])[0]
+        assert row["result"]["queue_wait_ms"] >= 400, row
+        assert row["latency_ms"] is not None and row["latency_ms"] < row["result"]["queue_wait_ms"] + 5000
+
+
 def test_request_carries_decision_evidence_and_bearer(repo):
     seen = {}
 
@@ -134,6 +148,20 @@ def test_idea_context_is_decision_shaped_single_source_evidence():
     assert ctx["decision"] == "IDEA_OPTION_CE" and ctx["decision_id"] == "idea:SIMULATED-idea:e1"
     assert ctx["observations"][0]["price"] == 15.2 and ctx["independent_live_sources"] == ["ZERODHA"]
     assert ctx["setup"]["contract"]["option_type"] == "CE"
+
+
+def test_t500_an_idea_request_allows_its_bar_length_plus_slack_decisions_keep_the_default():
+    from orchestrator.ideas.service import STAGED_FAMILIES, bar_minutes
+    ctx = av.idea_context(IDEA, _Event("ACTIVATED"))
+    bar = 60 * bar_minutes(IDEA["family"], IDEA["kind"])
+    assert ctx["bar_seconds"] == bar
+    req = av.build_request(ctx)
+    assert req["constraints"]["freshness_seconds"] == bar + av.IDEA_FRESHNESS_SLACK_SECONDS
+    # the review's case: a staged idea (1-minute bar) judged 145 s after its bar time is inside the limit (180 s)
+    staged = av.build_request(av.idea_context({**IDEA, "family": sorted(STAGED_FAMILIES)[0]}, _Event("ACTIVATED")))
+    assert staged["constraints"]["freshness_seconds"] == 180 > 145
+    decision = av.build_request({"decision_id": "d1", "mode": "LIVE", "decision": "ALERT_CE", "bar_seconds": 60})
+    assert "freshness_seconds" not in decision["constraints"]          # decisions keep AIAD's strict default
 
 
 def test_single_source_ideas_can_be_supported_but_stale_ones_cannot():

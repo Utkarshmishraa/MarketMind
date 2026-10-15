@@ -144,4 +144,13 @@ async def card_facts(service, *, subject: dict, idea: dict | None, budget: dict,
     out["event_check"] = await asyncio.to_thread(
         event_check.for_card, underlying=underlying, kind=subject.get("kind"), expiry=expiry,
         horizon=idea.get("horizon"), now=now)
+    # T-495: India VIX level / 1-year percentile / 1-day change (context only, never a gate); own reader as above
+    try:
+        from orchestrator.ideas import vix_context as vc
+        store = getattr(service, "store", None)
+        bars = await asyncio.to_thread(store.daily_bars, vc.DAILY_KEY) if store is not None else []
+        out["vix"] = vc.vix_context(bars, now)
+    except Exception as exc:  # noqa: BLE001 - display facts must never break the inbox
+        log.warning("card_vix_failed error=%s", type(exc).__name__)
+        out["vix"] = {"state": "UNAVAILABLE", "reason": f"India VIX not read ({type(exc).__name__})", "label": "context only"}
     return out

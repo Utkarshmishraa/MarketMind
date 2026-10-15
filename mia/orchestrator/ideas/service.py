@@ -345,21 +345,63 @@ class IdeasService:
             raise fatal[0]
         return done
 
+    # T-498 (corporate actions): Kite adjusts its historical candles for splits, bonuses, rights, spin-offs and
+    # extraordinary dividends on the ex-date, retroactively, so a past date can return different prices later (Zerodha
+    # support "Kite charts not matching NSE/BSE records"; Kite Connect forum staff, read 15 Oct 2026; there is no
+    # corporate-actions API). Appending only new days would leave our stored pre-event bars unadjusted next to adjusted
+    # new ones: a fake jump in every level built on them. So each refresh re-reads the last DAILY_OVERLAP_DAYS of days
+    # we already hold; if any overlapping close moved beyond float noise, Kite re-adjusted the history and the symbol's
+    # whole series is refetched and replaced in one transaction.
+    DAILY_OVERLAP_DAYS = 10
+    DAILY_HISTORY_DAYS = 450
+    READJUST_TOLERANCE = 1e-4   # relative: completed-session closes from one source are otherwise identical
+
+    @classmethod
+    def readjusted(cls, stored: list[Bar], fetched: list[Bar]) -> list[str]:
+        """Sessions present in both whose close differs by more than READJUST_TOLERANCE (relative); [] = consistent."""
+        mine = {b.session: b.close for b in stored}
+        out = []
+        for b in fetched:
+            old = mine.get(b.session)
+            if old is not None and b.close and abs(b.close - old) > cls.READJUST_TOLERANCE * abs(b.close):
+                out.append(f"{b.session.isoformat()} {old:g}->{b.close:g}")
+        return out
+
     async def refresh_daily(self, symbols: list[str], tokens: dict[str, int], target: date) -> None:
         self.state.update(phase="DAILY_BARS", done=0, total=len(symbols))
         end = session_close_at(target)          # T-360: schedule-driven (official close known)
+        open_at = datetime.strptime("09:15", "%H:%M").time()
+        readjusted: dict[str, str] = {}
         for symbol in symbols:
             last = await asyncio.to_thread(self.store.last_daily_session, symbol)   # T-564: off the loop
             if not last or last < target:
-                start_day = last + timedelta(days=1) if last else target - timedelta(days=450)
-                start = datetime.combine(start_day, datetime.strptime("09:15", "%H:%M").time(), IST)
+                start_day = (last - timedelta(days=self.DAILY_OVERLAP_DAYS) if last
+                             else target - timedelta(days=self.DAILY_HISTORY_DAYS))
                 try:
-                    bars = await self._history(tokens[symbol], "day", start, end)
+                    bars = await self._history(tokens[symbol], "day", datetime.combine(start_day, open_at, IST), end)
                 except KiteHistoryError as exc:   # E-008: keep the stored daily bars; retried on the next scan
                     _log.warning("idea_daily_history_failed symbol=%s error=%s", symbol, exc)
                     bars = []
-                await asyncio.to_thread(self.store.upsert_daily_bars, symbol, [b for b in bars if b.session <= target])
+                bars = [b for b in bars if b.session <= target]
+                moved = self.readjusted(await asyncio.to_thread(self.store.daily_bars, symbol), bars) if last else []
+                if moved:
+                    try:
+                        full = await self._history(tokens[symbol], "day", datetime.combine(
+                            target - timedelta(days=self.DAILY_HISTORY_DAYS), open_at, IST), end)
+                    except KiteHistoryError as exc:   # keep the old series; the next scan tries again (overlap still moved)
+                        _log.warning("idea_daily_readjust_failed symbol=%s error=%s", symbol, exc)
+                        full = []
+                    full = [b for b in full if b.session <= target]
+                    if full:
+                        await asyncio.to_thread(self.store.replace_daily_bars, symbol, full)
+                        readjusted[symbol] = "; ".join(moved[:3])
+                        _log.warning("idea_daily_readjusted symbol=%s sessions=%d first_moved=%s", symbol, len(full),
+                                     moved[0])
+                    self.state["done"] += 1
+                    continue
+                await asyncio.to_thread(self.store.upsert_daily_bars, symbol, bars)
             self.state["done"] += 1
+        self.state["daily_readjusted"] = {"session": target.isoformat(), "symbols": readjusted}
 
     async def scan(self) -> dict:
         async with self.lock:
@@ -373,6 +415,8 @@ class IdeasService:
                 # T-591: daily bars of every staged index target (NIFTY as NIFTY_50, others under their option root)
                 index_daily = {t.daily_key: t.token for t in index_targets(params.get("staged"))[0]}
                 index_daily.setdefault("NIFTY_50", 256265)   # NIFTY daily also feeds the regime / backtest gate
+                from orchestrator.ideas import vix_context
+                index_daily.setdefault(vix_context.DAILY_KEY, vix_context.KITE_TOKEN)   # T-495: card VIX context
                 await self.refresh_daily(symbols + list(index_daily), {**tokens, **index_daily}, target)
                 self.state.update(phase="RANKING")
                 contexts = await asyncio.to_thread(self._scan_contexts, symbols, target)   # T-564: off the loop

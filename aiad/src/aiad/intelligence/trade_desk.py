@@ -452,9 +452,61 @@ def plain_field_names(answer: str) -> str:
     return _SNAKE.sub(snake, _QUOTED_KEY.sub(quoted, answer or ""))
 
 
-def build_prompt(ctx: DeskContext) -> str:
-    return (f"{SYSTEM}\n\nQUESTION: {ctx.question.strip()}\n\nEVIDENCE JSON:\n"
-            f"{json.dumps(ctx.evidence, default=str, separators=(',', ':'))}")
+PROMPT_CHARS = 12000          # the prompt cap the runner relies on (4096-token context, review E-06)
+# T-500 / E-06: sections that are never shortened or dropped (the question's subject and the user's own trades). The
+# old [:12000] cut ended the evidence JSON mid-object and dropped the tail first ("no user trades", rehearsal 9 Oct).
+KEEP_SECTIONS = ("note", "focus_note", "ideas_note", "data_mode", "session", "is_today", "how_to_read", "focus",
+                 "personal_trades", "session_totals", "sample_sizes")
+
+
+def _dump(value: Any) -> str:
+    return json.dumps(value, default=str, separators=(",", ":"))
+
+
+def fit_evidence(evidence: Any, room: int) -> tuple[Any, list[str]]:
+    """Evidence that serialises within ``room`` characters, shortened by whole sections (never cut inside the JSON):
+    first the lists of sections not in KEEP_SECTIONS are shortened (largest first), then those sections are dropped
+    (largest first), then KEEP sections are compacted as a last resort. Returns (evidence, notes on what changed)."""
+    from aiad.intelligence.market import compact
+    if len(_dump(evidence)) <= room or not isinstance(evidence, dict):
+        return evidence, []
+    work, notes = dict(evidence), []
+    others = sorted((k for k in work if k not in KEEP_SECTIONS), key=lambda k: -len(_dump(work[k])))
+    for max_list in (12, 6, 3, 1):
+        for k in others:
+            work[k] = compact(evidence[k], max_str=200, max_list=max_list)
+        if len(_dump(work)) <= room:
+            notes.append(f"lists in {', '.join(others)} shortened to at most {max_list} items")
+            return work, notes
+    for k in others:
+        work.pop(k, None)
+        notes.append(f"section {k} left out")
+        if len(_dump(work)) <= room:
+            return work, notes
+    for k in sorted(KEEP_SECTIONS, key=lambda k: -len(_dump(work.get(k)))):
+        if k in work:
+            work[k] = compact(work[k], max_str=160, max_list=4)
+            notes.append(f"section {k} compacted")
+            if len(_dump(work)) <= room:
+                return work, notes
+    return {"evidence_unavailable": "the evidence was too large to send to the local model"}, notes + ["all evidence left out"]
+
+
+def build_prompt(ctx: DeskContext, limit: int = PROMPT_CHARS) -> str:
+    """The prompt, always within ``limit`` characters and always valid JSON evidence (T-500 / E-06). When evidence had to
+    be shortened, the prompt says which sections, so the answer can say so instead of reporting 'nothing found'."""
+    base = f"{SYSTEM}\n\nQUESTION: {ctx.question.strip()}\n\n"
+    reserve = 0
+    while True:
+        evidence, notes = fit_evidence(ctx.evidence, max(0, limit - len(base) - len("EVIDENCE JSON:\n") - reserve))
+        head = base
+        if notes:
+            head += ("EVIDENCE NOTE: to fit the local model some evidence was shortened (" + "; ".join(notes)
+                     + "). If the answer depends on what was shortened, say so.\n\n")
+        prompt = f"{head}EVIDENCE JSON:\n{_dump(evidence)}"
+        if len(prompt) <= limit or reserve > limit:
+            return prompt
+        reserve = len(head) - len(base) + 50   # make room for the note itself, then fit again
 
 
 _STOP_WORD = re.compile(r"\bstop(?:[- ]loss)?s?\b", re.IGNORECASE)

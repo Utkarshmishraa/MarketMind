@@ -290,6 +290,7 @@
     renderStrip();
   }
   function mountStrip() {
+    if (window.MIA_DESK_V2_ON) return;                 // T-585: the Engine strip is in the hidden old layout; no index reads
     const bar = document.querySelector('.engine-strip');
     if (!bar) return;                                  // no Engine strip on this page: dock only
     bar.appendChild(strip);

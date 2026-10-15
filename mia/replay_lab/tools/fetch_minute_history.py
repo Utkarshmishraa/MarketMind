@@ -73,6 +73,30 @@ def incomplete_sessions(meta: dict, first: date, last: date, kind: str) -> list[
     return [day for day, s in report["by_session"].items() if s["state"] == "INCOMPLETE"]
 
 
+# T-820 (corporate actions): Kite adjusts past candles for splits / bonuses / rights / spin-offs / extraordinary
+# dividends on the ex-date, retroactively (Zerodha support + Kite Connect forum staff, read 15 Oct 2026). Merging a
+# fresh range into an older file would then mix unadjusted old candles with adjusted new ones. Each stock refresh
+# re-reads OVERLAP_DAYS before the file's last stored day; a moved close on a completed stored session means the
+# history was re-adjusted, and the whole span is refetched and REPLACED (header records it).
+OVERLAP_DAYS = 7
+READJUST_TOLERANCE = 1e-4
+
+
+def moved_closes(existing: list, fresh: list, tol: float = READJUST_TOLERANCE) -> list[str]:
+    """Candles present in both whose close moved (relative > tol). The stored file's LAST session is excluded: it may
+    be a partial day legitimately re-fetched (see merge_candles)."""
+    if not existing:
+        return []
+    last_day = max(str(r[0])[:10] for r in existing)
+    old = {r[0]: r[4] for r in existing if str(r[0])[:10] < last_day and len(r) > 4}
+    out = []
+    for r in fresh:
+        o, c = old.get(r[0]), (r[4] if len(r) > 4 else None)
+        if isinstance(o, (int, float)) and isinstance(c, (int, float)) and c and abs(c - o) > tol * abs(c):
+            out.append(f"{r[0]} {o:g}->{c:g}")
+    return out
+
+
 def merge_candles(existing: list, fresh: list) -> list:
     """Union by candle timestamp; a re-fetched candle replaces the stored one. Sorted by time."""
     merged = {row[0]: row for row in existing}
@@ -107,8 +131,23 @@ async def main(first: date, last: date, daily_days: int, *, settings=None, clien
                         and not incomplete_sessions(meta, first, last, kind)):
                     skipped += 1
                     continue
+            old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+            old_candles = (old or {}).get("candles") or []
+            fetch_start = start
+            if kind == "STOCK" and old_candles:   # T-820: always overlap stored completed days to detect re-adjustment
+                last_stored = date.fromisoformat(max(str(r[0])[:10] for r in old_candles))
+                fetch_start = min(start, datetime.combine(last_stored - timedelta(days=OVERLAP_DAYS), datetime.min.time(), IST))
+            readjusted = None
             try:
-                minute = await fetch(client, settings, None, None, token, "minute", start, end)
+                minute = await fetch(client, settings, None, None, token, "minute", fetch_start, end)
+                moved = moved_closes(old_candles, minute) if kind == "STOCK" else []
+                if moved:   # Kite re-adjusted this stock's history: refetch the whole stored span and replace it
+                    span_start = datetime.combine(min(first, date.fromisoformat(old.get("from") or first.isoformat())),
+                                                  datetime.min.time(), IST)
+                    minute = await fetch(client, settings, None, None, token, "minute", span_start, end)
+                    readjusted = {"detected_at": datetime.now(IST).isoformat(timespec="seconds"), "moved": moved[:3],
+                                  "basis": "Kite re-adjusts past candles on a corporate-action ex-date; span refetched"}
+                    print(f"{symbol}: history re-adjusted by Kite ({moved[0]}); whole span refetched", flush=True)
                 daily = (await fetch(client, settings, None, None, token, "day", end - timedelta(days=daily_days), end)
                          if kind == "INDEX" else None)
             except (httpx.HTTPError, KeyError, ValueError) as exc:
@@ -120,11 +159,12 @@ async def main(first: date, last: date, daily_days: int, *, settings=None, clien
             from data_quality import split_valid
             minute, refused = split_valid(minute, kind=kind)
             path.parent.mkdir(parents=True, exist_ok=True)
-            # Merge with what is already archived: fetching one new day must never shrink a longer history.
+            # Merge with what is already archived: fetching one new day must never shrink a longer history. After a
+            # re-adjustment (T-820) the refetched span REPLACES the file: old unadjusted candles must not survive.
             span_from, span_to = first.isoformat(), last.isoformat()
-            if path.exists():
-                old = json.loads(path.read_text(encoding="utf-8"))
-                minute = merge_candles(old.get("candles") or [], minute)
+            if old is not None:
+                if readjusted is None:
+                    minute = merge_candles(old_candles, minute)
                 span_from = min(span_from, old.get("from") or span_from)
                 span_to = max(span_to, old.get("to") or span_to)
             tmp = path.with_suffix(".json.tmp")
@@ -132,6 +172,7 @@ async def main(first: date, last: date, daily_days: int, *, settings=None, clien
                                        "from": span_from, "to": span_to, "source": "KITE_HISTORICAL",
                                        "quality": {"refused": len(refused), "refused_sample": refused[:5],
                                                    "validated_at": datetime.now(IST).isoformat(timespec="seconds")},
+                                       **({"readjusted": readjusted} if readjusted else {}),
                                        "candles": minute}), encoding="utf-8")
             tmp.replace(path)
             if daily is not None:

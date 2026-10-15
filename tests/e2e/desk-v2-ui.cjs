@@ -42,6 +42,17 @@ const T0 = istAt('11:30');   // fixture times are fixed for the run, so immutabl
 const iso = minAgo => new Date(T0 - minAgo * 60000).toISOString();
 const posts = [], requests = [];
 let slowMonitor = false, riskDayMode = 'ok';
+// T-602: /monitor?view=desk leaves each entry card's evidence out (server ideas/router.py DESK_DETAIL_KEYS); the case file
+// reads it from GET /inbox/{event_id}. detailMode 'ok' | 'slow' (1.5 s) | 'fail' (503); detailCalls records each read.
+const DESK_DETAIL_KEYS = ['sizing', 'risk_day', 'time_facts', 'stop_check', 'exposure', 'guardrails', 'message', 'history', 'backtest'];
+let detailMode = 'ok';
+const detailCalls = [];
+const deskView = body => {
+  const strip = i => Object.fromEntries(Object.entries(i).filter(([k]) => !DESK_DETAIL_KEYS.includes(k)));
+  const q = {...body.queue};
+  for (const lane of ['items', 'blocked', 'held']) q[lane] = (q[lane] || []).map(strip);
+  return {...body, queue: q, view: 'desk'};
+};
 let tick = 0, acks = new Map(), extra = false, capValue = null, flood = false, sessionMode = 'LIVE';
 // T-603 (desk tabs): /__fixture/t603?on=1 adds cash-equity rows (two stock ideas BUY / SELL, an NSE position, a stock watch
 // card) and a short option position; ?more=1 adds a third stock idea (the hidden-tab badge pulse). SIMULATED.
@@ -176,7 +187,22 @@ const server = http.createServer((req, res) => {
   if (p === '/__fixture/t652') { t652 = u.searchParams.get('on') === '1'; return json(res, {t652}); }
   if (p === '/__fixture/acks') { acks.clear(); return json(res, {acks: 0}); }
   if (p === '/__fixture/extra') { extra = u.searchParams.get('on') === '1'; return json(res, {extra}); }
-  if (p === '/api/orchestrator/monitor') { tick += 1; if (slowMonitor) return setTimeout(() => json(res, monitor()), 2500); return json(res, monitor()); }
+  if (p === '/api/orchestrator/monitor') {
+    tick += 1;
+    const send = () => json(res, u.searchParams.get('view') === 'desk' ? deskView(monitor()) : monitor());
+    if (slowMonitor) return setTimeout(send, 2500);
+    return send();
+  }
+  if (p === '/__fixture/detail') { detailMode = u.searchParams.get('mode') || 'ok'; detailCalls.length = 0; return json(res, {detailMode}); }
+  const detailMatch = req.method === 'GET' && /^\/api\/orchestrator\/inbox\/([^/]+)$/.exec(p);
+  if (detailMatch) {
+    const id = decodeURIComponent(detailMatch[1]);
+    detailCalls.push(id);
+    if (detailMode === 'fail') return json(res, {detail: 'SIMULATED detail failure'}, 503);
+    const q = monitor().queue, item = [...q.items, ...(q.blocked || []), ...(q.held || [])].find(i => i.event_id === id);
+    const send = () => (item ? json(res, item) : json(res, {detail: 'Not Found'}, 404));
+    return detailMode === 'slow' ? setTimeout(send, 1500) : send();
+  }
   if (p === '/api/orchestrator/picks') return json(res, {picks: [1, 2, 3, 4, 5].map(s => ({slot: s, symbol: `SIMSTK${s}`, side: 'BUY', status: 'WATCHING', trigger: {kind: '20D_HIGH', level: 100 + s}, levels: {entry: 101 + s, stop: 95, targets: [110]}, distance_pct: 0.4 * s}))});
   if (p === '/api/orchestrator/observed-signals') return json(res, {family_status: 'UNPROVEN', counts: {total: 2}, signals: [{signal_id: 'o1', symbol: 'NIFTY', side: 'CE', state: 'RUNNING', triggered_at: iso(40), entry: 25150, stop: 25100, targets: [25200]}]});
   if (p === '/api/orchestrator/premarket-plan') return json(res, {session: 'SIMULATED', as_of: iso(300), backdrop: {indices: {NIFTY: {spot: 25184.3}}, regime: {canonical: 'TREND_UP', confidence: 'MODERATE'}, india_vix: {value: 12.84}}, calendar: {fno_ban: []}, checklist: [], risk: {words: '1R = Rs 6,000 (SIMULATED)'}});
@@ -363,7 +389,7 @@ const server = http.createServer((req, res) => {
         await page.waitForSelector('#desk-v2 .dv-row');
         await page.waitForFunction(() => document.querySelectorAll('#dv-watchpanel .dw-row').length === 7);
         await fetchFixture('/__fixture/flood?on=1');   // an alert line exists (it must sit in the right column, never above the centre)
-        await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'));
+        await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'));
         await page.waitForSelector('.dv-alertline:not([hidden])');
         await sleep(600);
         const geo = () => page.evaluate(() => {
@@ -448,7 +474,7 @@ const server = http.createServer((req, res) => {
           // CLS 0 across polls (ages, P&L, alert lines and the card order change on every poll)
           await page.mouse.move(vp.width - 5, vp.height - 5);
           await page.evaluate(() => { window.__cls2 = 0; });
-          for (let i = 0; i < 10; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
+          for (let i = 0; i < 10; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
           await sleep(300);
           const cls2 = await page.evaluate(() => window.__cls2);
           assert.ok(cls2 < 0.001, `${tag}: CLS ${cls2} across polls (three columns)`);
@@ -534,7 +560,7 @@ const server = http.createServer((req, res) => {
         });
         assert.ok(d.below && d.full && d.open === '1', `${tag}: the Idea step opens full width under its row ${JSON.stringify(d)}`);
         assert.match(d.text, /SL 80\.00 \(−20\.00 = −₹1,300\/lot, −0\.22 R\)/, `${tag}: the open step carries every line`);
-        await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'));
+        await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'));
         await sleep(400);
         await page.evaluate(() => window.MIA_DESK_V2.render(true));
         assert.equal(await page.locator('.dv-boxdetail:not([hidden]) .dv-step[data-step="idea"]').count(), 1, `${tag}: the open step survives a poll rebuild`);
@@ -557,7 +583,7 @@ const server = http.createServer((req, res) => {
         await page.keyboard.press('6');
         await page.mouse.move(vp.width - 5, vp.height - 5);
         await page.evaluate(() => { window.__cls3 = 0; });
-        for (let i = 0; i < 10; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
+        for (let i = 0; i < 10; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
         await sleep(300);
         const cls3 = await page.evaluate(() => window.__cls3);
         assert.ok(cls3 < 0.001, `${tag}: CLS ${cls3} across polls with a step open`);
@@ -702,7 +728,7 @@ const server = http.createServer((req, res) => {
         // a NEW item on the hidden Equity tab: its badge goes up and pulses once
         const pulses0 = await page.evaluate(() => window.MIA_DESK_V2.stats.tabPulses || 0);
         await fetchFixture('/__fixture/t603?on=1&more=1');
-        await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'));
+        await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'));
         await page.waitForFunction(() => document.querySelector('.dv-dtab[data-tab="equity"] .dv-dbadge').textContent === '3');
         assert.equal(await page.evaluate(() => (window.MIA_DESK_V2.stats.tabPulses || 0)), pulses0 + 1, `${tag}: one pulse for the new hidden-tab item`);
         assert.equal(await page.evaluate(() => document.querySelector('.dv-dtab[data-tab="equity"]').classList.contains('is-pulse')), true, `${tag}: the Equity tab pulses`);
@@ -725,7 +751,7 @@ const server = http.createServer((req, res) => {
           await page.mouse.move(vp.width - 5, vp.height - 5);
           await sleep(200);
           await page.evaluate(() => { window.__cls3 = 0; });
-          for (let i = 0; i < 8; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
+          for (let i = 0; i < 8; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
           await sleep(300);
           const c = await page.evaluate(() => window.__cls3);
           measures[`${tag} CLS ${t}`] = c;
@@ -840,7 +866,7 @@ const server = http.createServer((req, res) => {
         await page.waitForFunction(() => document.querySelector('.dv-lane[data-lane="ended"]').dataset.folded === '0');
         const order = async () => page.evaluate(() => window.MIA_DESK_V2.model().lanes.find(l => l.id === 'ended').rows.map(r => r.key).join());
         const o1 = await order();
-        for (let i = 0; i < 3; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/inbox?mode=live&limit=200'); }); await sleep(250); }
+        for (let i = 0; i < 3; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/inbox?mode=live&limit=200'); }); await sleep(250); }
         assert.equal(await order(), o1, `${tag}: Ended today keeps its order across 3 polls`);
         const ended = await page.evaluate(() => window.MIA_DESK_V2.model().lanes.find(l => l.id === 'ended').rows.map(r => ({k: r.key, at: r.sortAt, sub: r.sub, flags: r.flags})));
         assert.ok(ended.every((r, i) => !i || r.at >= ended[i - 1].at), `${tag}: oldest first fired first`);
@@ -869,7 +895,7 @@ const server = http.createServer((req, res) => {
         await page.mouse.move(vp.width - 5, vp.height - 5);
         await sleep(200);
         await page.evaluate(() => { window.__cls7 = 0; });
-        for (let i = 0; i < 8; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
+        for (let i = 0; i < 8; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
         await sleep(300);
         const c7 = await page.evaluate(() => window.__cls7);
         measures[`${tag} CLS`] = c7;
@@ -984,7 +1010,7 @@ const server = http.createServer((req, res) => {
       const before = await page.evaluate(s => { const b = document.querySelector(s); b.scrollTop = b.scrollHeight; return b.scrollTop; }, scroller);
       assert.ok(before > 50, `T-527: the case file scrolls (${scroller} scrollTop ${before})`);
       for (let i = 0; i < 3; i += 1) {
-        await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); });
+        await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); });
         await sleep(250);
         await page.evaluate(() => window.MIA_DESK_V2.render(true));   // a forced rebuild of the case file, as a poll that changed its inputs
         await sleep(100);
@@ -1065,7 +1091,7 @@ const server = http.createServer((req, res) => {
         // CLS 0 across polls (distances, ages and the server order change on every poll)
         await page.mouse.move(vp.width - 5, vp.height - 5);
         await page.evaluate(() => { window.__cls3 = 0; });
-        for (let i = 0; i < 10; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
+        for (let i = 0; i < 10; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
         await sleep(300);
         const cls3 = await page.evaluate(() => window.__cls3);
         assert.ok(cls3 < 0.001, `${tag}: CLS ${cls3} across polls`);
@@ -1183,6 +1209,63 @@ const server = http.createServer((req, res) => {
       await ctx.close();
       await fetchFixture('/__fixture/watchrows?n=0');
       console.log('[ok] T-525 watchlist cards');
+    }
+    {   // T-602: the desk polls /monitor?view=desk (each entry card's evidence left out) with ONE url shared by desk-v2,
+      // alerts-fx and the live-price strip, and reads an idea's evidence from GET /inbox/{event_id} only when its case
+      // file opens. While that read is in flight the case file says "loading", never "not in this payload"; a failed
+      // read says UNAVAILABLE with the reason. Old behaviour: /monitor without view=desk and no /inbox/{id} read.
+      await fetchFixture('/__fixture/detail?mode=slow');
+      requests.length = 0;
+      const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+      const page = await ctx.newPage();
+      page.on('pageerror', e => errors.push(`T-602: ${e}`));
+      await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+      await page.waitForSelector('#desk-v2 .dv-row[data-key="q:25100"]');
+      await sleep(800);
+      const mon = requests.filter(r => r.startsWith('/api/orchestrator/monitor'));
+      assert.ok(mon.length >= 1, 'T-602: the desk polls /monitor');
+      assert.deepEqual([...new Set(mon)], ['/api/orchestrator/monitor?mode=live&view=desk'], `T-602: one shared /monitor url with view=desk, got ${JSON.stringify([...new Set(mon)])}`);
+      assert.deepEqual(detailCalls, [], 'T-602: no evidence read before a card opens');
+      const caseText = () => page.evaluate(() => document.querySelector('.dv-case')?.textContent || '');
+      await page.locator('.dv-row[data-key="q:25100"]').click();
+      await page.waitForFunction(() => /loading this card/i.test(document.querySelector('.dv-case')?.textContent || ''), null, {timeout: 5000});
+      const loading = await caseText();
+      assert.ok(!/not in this payload|no server sizing/i.test(loading), 'T-602: while loading the card never says the evidence is missing');
+      await page.waitForFunction(() => /Stop 20 pts = 1\.20 ATR/.test(document.querySelector('.dv-case')?.textContent || ''), null, {timeout: 6000});
+      const loaded = await caseText();
+      assert.match(loaded, /Lots that fit: 1/, 'T-602: the server sizing arrives with the evidence read');
+      assert.ok(!/loading this card/i.test(loaded), 'T-602: the loading text is gone once the evidence is in');
+      assert.ok(detailCalls.filter(id => id === '25100').length >= 1 && detailCalls.every(id => id === '25100'), `T-602: only the open card is read, got ${JSON.stringify(detailCalls)}`);
+      // a failed read: UNAVAILABLE with the reason, and the list still works
+      await fetchFixture('/__fixture/detail?mode=fail');
+      await page.locator('.dv-row[data-key="q:25150"]').click();
+      await page.waitForFunction(() => /evidence read failed \(HTTP 503\)/.test(document.querySelector('.dv-case')?.textContent || ''), null, {timeout: 5000});
+      await page.screenshot({path: path.join(SHOTS, 't602-detail-failed.png')});
+      await fetchFixture('/__fixture/detail?mode=ok');
+      await ctx.close();
+      console.log('[ok] T-602 evidence on card open');
+    }
+    {   // T-585: with desk v2 on, the hidden old layout starts no poll of its own (status / history / signals / NIFTY and
+      // index reads, the health bar, the engine and index-context strips, the option-alert charts). Old behaviour: all
+      // of these were requested at load and every 10-60 s although #app is display:none.
+      const LEGACY = [/^\/api\/orchestrator\/status$/, /^\/api\/orchestrator\/history\?limit=(20|200)$/, /^\/api\/orchestrator\/signals$/,
+        /^\/api\/orchestrator\/market\/nifty$/, /^\/api\/market\/indices$/, /^\/health$/, /^\/api\/orchestrator\/health$/,
+        /^\/api\/orchestrator\/market-context/, /^\/api\/orchestrator\/signal-engine$/];
+      requests.length = 0;
+      const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+      const page = await ctx.newPage();
+      page.on('pageerror', e => errors.push(`T-585: ${e}`));
+      await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+      await page.waitForSelector('#desk-v2 .dv-row');
+      await sleep(3000);
+      const legacy = requests.filter(r => LEGACY.some(re => re.test(r)));
+      assert.deepEqual(legacy, [], `T-585: legacy polls under desk v2: ${JSON.stringify(legacy)}`);
+      assert.ok(await page.evaluate(() => typeof window.MIA_IST?.tick === 'function' && typeof window.MIA_CONTEXT?.evidence === 'function'),
+        'T-585: the helpers desk v2 uses from the old scripts are still exported');
+      const nodes = await page.evaluate(() => document.getElementsByTagName('*').length);
+      console.log(`[T-585] DOM nodes under desk v2: ${nodes}`);
+      await ctx.close();
+      console.log('[ok] T-585 no legacy polls under desk v2');
     }
     for (const vp of [{width: 1366, height: 768}, {width: 1920, height: 1080}, {width: 390, height: 844}]) {
       const tag = `${vp.width}x${vp.height}`, phone = vp.width <= 700;
@@ -1326,7 +1409,7 @@ const server = http.createServer((req, res) => {
         const before = await page.locator('.dv-row').evaluateAll(ns => ns.map(n => n.dataset.key).join());
         await page.mouse.move(vp.width - 5, vp.height - 5);
         await page.evaluate(() => { window.__cls = 0; });
-        for (let i = 0; i < 20; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
+        for (let i = 0; i < 20; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
         await sleep(300);
         const cls = await page.evaluate(() => window.__cls);
         assert.equal(await page.locator('.dv-row').evaluateAll(ns => ns.map(n => n.dataset.key).join()), before, 'rows keep their order across polls');
@@ -1351,7 +1434,7 @@ const server = http.createServer((req, res) => {
         await trade.scrollIntoViewIfNeeded();
         await page.screenshot({path: path.join(SHOTS, `v2-${tag}-position-steps.png`)});
         await trade.locator('details.dv-details > summary').click();
-        await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'));
+        await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'));
         await sleep(300);
         assert.equal(await page.locator('.dv-step[data-step="trade"] details.dv-details').evaluate(d => d.open), true, 'an opened Details stays open across a poll');
         await page.screenshot({path: path.join(SHOTS, `v2-${tag}-position-details-open.png`)});
@@ -1376,7 +1459,7 @@ const server = http.createServer((req, res) => {
         assert.ok(st.nodes <= BUDGET.domNodes, `${tag}: ${st.nodes} DOM nodes`);
         // hover freeze: a new row never lands under the pointer; the pill shows it
         await page.locator('.dv-row[data-key="pos:p5"]').hover();
-        await page.evaluate(async () => { await fetch('/__fixture/extra?on=1'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'); });
+        await page.evaluate(async () => { await fetch('/__fixture/extra?on=1'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); });
         await sleep(300);
         assert.equal(await page.locator('.dv-row[data-key="pos:p20"]').count(), 0, 'no new row lands under the pointer');
         assert.match(await page.locator('.dv-newpill').textContent(), /1 new/);
@@ -1501,11 +1584,11 @@ const server = http.createServer((req, res) => {
         await page.locator('.dv-lane[data-lane="approve"] .dv-capline').click();
         await page.evaluate(async () => { await fetch('/__fixture/cap'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/ui-prefs/alert-cap'); });
         // flood mode: ACTION grouped by type in one line above the lanes; CRITICAL banner unchanged
-        await page.evaluate(async () => { await fetch('/__fixture/flood?on=1'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'); });
+        await page.evaluate(async () => { await fetch('/__fixture/flood?on=1'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); });
         await page.waitForSelector('.dv-alertline:not([hidden])');
         assert.match(await page.locator('.dv-alertline').textContent(), /Flood mode.*more than 10 alerts in 10 min.*target 1 hit ×1 on 1 row/i);
         await page.screenshot({path: path.join(SHOTS, `v2-${tag}-flood.png`)});
-        await page.evaluate(async () => { await fetch('/__fixture/flood?on=0'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live'); });
+        await page.evaluate(async () => { await fetch('/__fixture/flood?on=0'); await window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); });
         await page.waitForSelector('.dv-alertline', {state: 'hidden'});
         // T-612 (Q4): a closed trade is no longer a desk row; its "what happened, what to learn" review lives in Review ›
         // Your closed trades (checked below) and never on the desk
@@ -1580,7 +1663,7 @@ const server = http.createServer((req, res) => {
         // one /monitor request per poll period with two consumers (alerts-fx + desk v2), none while hidden
         const n0 = requests.filter(r => r.startsWith('/api/orchestrator/monitor')).length;
         await page.evaluate(() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => true}); document.dispatchEvent(new Event('visibilitychange')); });
-        const pollStats = await page.evaluate(() => window.MIA_DESK_POLL.stats()['/api/orchestrator/monitor?mode=live']);
+        const pollStats = await page.evaluate(() => window.MIA_DESK_POLL.stats()['/api/orchestrator/monitor?mode=live&view=desk']);
         measures[`${tag} monitor subscribers`] = pollStats?.subscribers;
         await sleep(16500);
         const n1 = requests.filter(r => r.startsWith('/api/orchestrator/monitor')).length;

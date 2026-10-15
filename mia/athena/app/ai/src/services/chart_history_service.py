@@ -404,6 +404,26 @@ def missing_windows(cached: list[dict], interval: str, from_dt: datetime, to_dt:
     return out
 
 
+# T-820 (corporate actions): Kite re-adjusts an equity's past candles on a split / bonus / rights / spin-off /
+# extraordinary-dividend ex-date, retroactively (Zerodha support + Kite Connect forum staff, read 15 Oct 2026). A cache
+# that only fetches missing windows would then mix unadjusted cached candles with adjusted new ones. Once per symbol,
+# interval and IST day (Kite adjusts at the start of the ex-date) an equity re-reads READJUST_OVERLAP_DAYS of cached
+# completed sessions; a moved close replaces the cache with a fresh read of the requested range instead of merging.
+READJUST_OVERLAP_DAYS = 7
+READJUST_TOLERANCE = 1e-4
+_READJUST_CHECKED: dict[tuple, str] = {}
+
+
+def moved_closes(cached: list[dict], fresh: list[dict], tol: float = READJUST_TOLERANCE) -> list[str]:
+    """Candles in both whose close moved (relative > tol); the cache's last day is excluded (it may be forming)."""
+    if not cached:
+        return []
+    last_day = max(str(c.get("date", ""))[:10] for c in cached)
+    old = {c["time"]: c["close"] for c in cached if str(c.get("date", ""))[:10] < last_day}
+    return [f"{c.get('date')} {old[c['time']]:g}->{c['close']:g}" for c in fresh
+            if c["time"] in old and c["close"] and abs(c["close"] - old[c["time"]]) > tol * abs(c["close"])]
+
+
 async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: datetime, *, client_factory: Callable[[], Any] | None = None,
                       credentials: tuple[str, str] | None = None, limiter: RateLimiter | None = None,
                       cache_base: Path | None = None, token: int | None = None, exchange: str = "",
@@ -447,6 +467,18 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                 client = factory()
                 try:
                     merged = {c["time"]: c for c in cached}
+                    equity = not is_index(symbol) and not (exchange in DERIVATIVE_EXCHANGES or looks_like_derivative(symbol))
+                    check_key = (str(cache_base or CANDLE_DIR), symbol, interval)
+                    today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
+                    if equity and cached and _READJUST_CHECKED.get(check_key) != today:
+                        last = datetime.fromtimestamp(cached[-1]["time"], timezone.utc)
+                        overlap = await fetch_kite_pages(client, tok, interval, last - timedelta(days=READJUST_OVERLAP_DAYS), last)
+                        _READJUST_CHECKED[check_key] = today
+                        moved = moved_closes(cached, overlap)
+                        if moved:   # Kite re-adjusted the history: the old cached candles must not survive
+                            _log.warning("chart_candles_readjusted symbol=%s interval=%s first_moved=%s", symbol, interval, moved[0])
+                            merged = {}
+                            windows = [(from_dt, to_dt)]
                     for start, end in windows:
                         for c in await fetch_kite_pages(client, tok, interval, start, end):
                             merged[c["time"]] = c
