@@ -242,7 +242,7 @@ dashboard_js() {
 }
 job djs 1 "" "dashboard JS syntax" dashboard_js
 if [ -f "$WORK/mia/tests/test_orchestrator_chart_ui.js" ]; then
-  job nodetest 1 "" "orchestrator dashboard (node --test)" run "orchestrator dashboard (node --test)" "$WORK/mia" node --test tests/test_orchestrator_chart_ui.js tests/test_coach.js tests/test_t341_alerts_fx.js tests/test_t389_desk_model.js tests/test_desk_poll.js tests/test_t386_copy.js tests/test_desk_review_closed_tracker.js tests/test_t647_desk_review_contract.js tests/test_t553_carried_closed_net.js tests/test_t409_nifty_context_card.js tests/test_t394_sound_owner.js
+  job nodetest 1 "" "orchestrator dashboard (node --test)" run "orchestrator dashboard (node --test)" "$WORK/mia" node --test tests/test_orchestrator_chart_ui.js tests/test_coach.js tests/test_t341_alerts_fx.js tests/test_t389_desk_model.js tests/test_desk_poll.js tests/test_t386_copy.js tests/test_desk_review_closed_tracker.js tests/test_t647_desk_review_contract.js tests/test_t553_carried_closed_net.js tests/test_t409_nifty_context_card.js tests/test_t394_sound_owner.js tests/test_t612_active_lane.js
 fi
 if [ -d "$WORK/tests/ops" ]; then
   pysuite ops "ops policy + go/no-go" "$WORK" tests/ops 1 "$MIA_PY" -q -p no:cacheprovider

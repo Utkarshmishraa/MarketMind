@@ -23,12 +23,14 @@
   // T-254: one date/time vocabulary (IST). HH:MM today, "05 Oct 11:35" on another day; never a bare time that could
   // belong to two sessions (FT-18).
   const istDay = iso => (iso && !Number.isNaN(Date.parse(iso))) ? DT_DAY.format(new Date(iso)) : '';
-  const todayIst = () => DT_DAY.format(new Date());
-  const stamp = iso => {
+  const todayIst = nowMs => DT_DAY.format(new Date(num(nowMs) ? nowMs : Date.now()));
+  // T-802: "today" comes from the caller's clock when it has one (the desk model's opts.now), else the wall clock.
+  const stampAt = (iso, nowMs) => {
     if (!iso || Number.isNaN(Date.parse(iso))) return '—';
-    return istDay(iso) === todayIst() ? hhmm(iso)
+    return istDay(iso) === todayIst(nowMs) ? hhmm(iso)
       : `${DT_DDMON.format(new Date(iso))} ${hhmm(iso)}`;
   };
+  const stamp = iso => stampAt(iso);
   const tsOf = iso => Date.parse(iso) || 0;
   // User 5 Oct: names as Zerodha Kite shows them.
   const kiteName = c => (c && (c.display_name || c.label)) || '';
@@ -480,7 +482,7 @@
     return {items: rows.items, watch: rows.watch, blocked: [], held: [], day, today: day === today};
   }
 
-  const MIA_FMT = Object.freeze({tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, tsOf, kiteName, kiteExpiry,
+  const MIA_FMT = Object.freeze({tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
     approveBlockReason, pctText, lotsText, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows});
   if (typeof module !== 'undefined' && module.exports) module.exports = MIA_FMT;

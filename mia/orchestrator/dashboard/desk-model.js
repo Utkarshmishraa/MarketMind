@@ -7,8 +7,12 @@
 // "approval" field only says whether the UI may SHOW an Approve button (the server decides and records).
 (function (root) {
   const F = (typeof module !== 'undefined' && module.exports) ? require('./desk-format.js') : root.MIA_FMT;
-  const {num, money, price, signedMoney, words, hhmm, stamp, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
+  const {num, money, price, signedMoney, words, hhmm, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
+  // T-802: the desk model's dates follow its own clock (opts.now), so a fixed clock in a test or replay never shows a
+  // date on a same-day time. Set on every buildDesk / caseSteps call; null = the wall clock.
+  let deskNow = null;
+  const stamp = iso => F.stampAt(iso, deskNow);
 
   // ── settings: each provisional answer is ONE constant (the user can change them later) ────────────────────────────
   const SETTINGS = Object.freeze({
@@ -769,6 +773,7 @@
   function buildDesk(src, opts) {
     const o = opts || {};
     const now = num(o.now) ? o.now : Date.now();
+    deskNow = now;
     const isAcked = typeof o.isAcked === 'function' ? o.isAcked : () => false;
     const isSnoozed = typeof o.isSnoozed === 'function' ? o.isSnoozed : () => false;
     const m = src.monitor || {};
@@ -1183,6 +1188,7 @@
   function caseSteps(row, src, opts) {
     const o = opts || {};
     const now = num(o.now) ? o.now : Date.now();
+    deskNow = now;
     const isAcked = typeof o.isAcked === 'function' ? o.isAcked : () => false;
     const isSnoozed = typeof o.isSnoozed === 'function' ? o.isSnoozed : () => false;
     const budget = src.budget || {};
