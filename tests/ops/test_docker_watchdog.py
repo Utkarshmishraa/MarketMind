@@ -71,6 +71,7 @@ def test_a_dry_run_changes_nothing_and_restarts_nothing(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(wd, "inspect_project", lambda: [row("orchestrator", health="unhealthy")])
     monkeypatch.setattr(wd, "_docker", lambda *a, **k: calls.append(a))
+    monkeypatch.setattr(wd.shutil, "disk_usage", lambda p: type("U", (), {"free": 200 * wd.GIB})())   # host disk is not under test
     state_dir = tmp_path / "watchdog"
     state_dir.mkdir()
     (state_dir / "state.json").write_text(json.dumps({"fails": {"orchestrator": 2}}), encoding="utf-8")
