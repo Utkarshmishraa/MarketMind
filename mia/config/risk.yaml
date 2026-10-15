@@ -73,8 +73,9 @@ idea_gate:
   ban_exempt_underlyings: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]
   # Shown on the card, never decide the verdict (neither FAIL nor UNAVAILABLE blocks). T-190 phase 1 backtest evidence;
   # reward:risk is the basis display (T-362: valid levels, not the ratio, decide approval).
-  # Backtest eligibility is enforced by backtest_gate below; it must not be duplicated as an advisory check here.
-  non_blocking_checks: [risk_reward]
+  # T-775 (owner, 15 Oct): backtest_gate is back in shadow, so historical_expectancy is shown again as a non-blocking
+  # check (as before 13 Oct); drop it again whenever backtest_gate returns to enforce (design 3.5).
+  non_blocking_checks: [historical_expectancy, risk_reward]
   # T-190 historical_expectancy (docs/BACKTEST.md): the idea's symbol + family in the precomputed backtest
   # (development sessions only, 1 lot after costs). The first layer below with >= min_backtest_trades decides.
   # UNCALIBRATED: 30 = the validation.yaml development_trades rule of thumb; 0 = "not losing money on average".
@@ -103,7 +104,9 @@ backtest_gate:
   #          idea_gate.non_blocking_checks (superseded, design 3.5).
   # mode, allow_override and index_plan are routing policy: they are not part of the gate config_version, so
   # changing them does not invalidate the cache.
-  mode: enforce
+  # T-775 (owner, 15 Oct 2026): shadow, as before 13 Oct (fb9f4599 switched to enforce without a recorded owner
+  # approval). Verdicts stay visible on every card; enforcing again needs the owner's approval.
+  mode: shadow
   applies_to: [OPTION, EQUITY, INDEX_PLAN]   # INDEX_PLAN (NIFTY 09:30 levels): see index_plan
   allow_override: false                      # D3: enforce only; true = a HELD_BACKTEST idea may be approved with a
   #                                            written reason (idea_gate.min_override_chars), else 409

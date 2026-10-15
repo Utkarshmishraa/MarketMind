@@ -24,7 +24,7 @@ Open the HTTPS URL printed by `tailscale serve status` on a signed-in tailnet de
 
 ## Kite callback and machine role
 
-The Docker Kite callback for the Tailnet setup is `https://laptop-33v4igm1.tailfa041a.ts.net/kite-callback`. Register that exact HTTPS address in the Kite developer app when logging in through Docker/main; a localhost callback sends remote browsers to their own device. Use `-MachineRole live` only when this Windows PC should own the Kite session; use `-MachineRole dev` on a development PC. With no role selected, Settings reports “Machine role not set” rather than guessing.
+The Kite callback is set per host and kept outside Git (T-760): it is this machine's tailnet HTTPS name followed by `/kite-callback`, as printed by `tailscale serve status`. Save it once with `Run-Docker.ps1 -Action up -KiteRedirectUrl https://<tailnet name>/kite-callback` (Windows) or `run-docker.sh kite-redirect https://<tailnet name>/kite-callback` (Linux); later runs reuse it. Register the exact same address in the Kite developer app. A localhost callback sends remote browsers to their own device, so use it only for logins on the host itself. When no callback is saved, Settings shows NOT CONFIGURED. Use `-MachineRole live` only when this Windows PC should own the Kite session; use `-MachineRole dev` on a development PC. With no role selected, Settings reports “Machine role not set” rather than guessing.
 
 The owner-managed Kite key/session is kept server-side in the ignored local data folder; it is never injected into the client bundle. The stack has no order container or automatic order capability, and currently does not include the AIAD service/model. The Python APIs and Kite WebSocket collector are available only to containers on the internal network. The collector persists its tick spool under the host-mounted replay data directory, and its port is not published. The client image contains no Python source. The production build omits source maps, while browser-delivered JavaScript, HTML, and CSS remain inspectable by design.
 
@@ -44,6 +44,7 @@ State lives under `MARKETMIND_HOME` (default `/srv/marketmind`): `data/` (the bi
 
 ```bash
 sudo deploy/docker/run-docker.sh prepare
+deploy/docker/run-docker.sh kite-redirect https://<vm tailnet name>/kite-callback
 deploy/docker/run-docker.sh up --role live
 deploy/docker/run-docker.sh rollback
 ```
@@ -53,3 +54,18 @@ client) with mode 0750; without it Docker would create root-owned directories th
 `up` refuses to start while a directory is missing or has the wrong owner. Images are tagged with the commit, so
 `rollback` restarts the previous deployment's images without rebuilding. Nothing deletes volumes or images; prune old
 image tags by hand when disk space needs it. Remote access stays Tailscale Serve to `http://127.0.0.1:3300`.
+
+## Backup to an external disk (T-769)
+
+All MarketMind data lives in `D:\MarketMind\local-data`. Attach the external disk, then double-click
+`Backup-MarketMind-Data.cmd` (or run `Backup-MarketMind-Data.cmd E:\`). Each run creates
+`E:\MarketMind-Backups\<PC>-<date-time>\` with the data, a `MANIFEST.json` (SHA-256 of every file) and a `COMPLETE`
+marker once every copied file has been verified. Running containers are stopped for the copy and started again; this is
+refused on weekdays from 08:15 to 15:45 IST. Old backups are never deleted: remove them yourself when the disk fills.
+The Kite key, secret and session files are not copied unless `-IncludeSecrets` is given, so enter them again in
+Settings after a restore. To re-check a backup later:
+`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\Backup-MarketMindData.ps1 -Verify E:\MarketMind-Backups\<folder>`.
+
+To restore, stop the stack (`Run-Docker.ps1 -Action down`), copy the backup's `local-data` folder back to
+`D:\MarketMind\local-data`, start the stack and enter the Kite key and secret in Settings.
+

@@ -72,14 +72,14 @@ def without_gate(text: str) -> dict:
 
 # ── committed enforcement and explicit annotate mode ─────────────────────────────────────────────────────────
 
-def test_committed_config_enforces_and_fails_closed():
+def test_committed_config_is_shadow_and_keeps_the_enforce_settings_ready():
+    """T-775 (owner, 15 Oct 2026): shadow, as before 13 Oct; the enforce-only settings stay fail-closed."""
     from orchestrator.tests.test_backtest_gate import RISK
     gate = RISK["backtest_gate"]
-    assert gate["mode"] == "enforce" and gate["allow_override"] is False and gate["index_plan"] == "info_only"
-    assert backtest_gate.enforce_mode() is True and backtest_gate.index_plan_policy() == "info_only"
-    release = backtest_gate.pipeline_release_gate()
-    assert release is not None and release["passed"] is False
-    assert forwarding_enabled() is False
+    assert gate["mode"] == "shadow" and gate["allow_override"] is False and gate["index_plan"] == "info_only"
+    assert backtest_gate.enforce_mode() is False
+    assert backtest_gate.pipeline_release_gate() is None     # the release gate exists only in enforce
+    assert forwarding_enabled() is False                    # Telegram forwarding stays off either way
 
 
 def test_gate_config_version_is_unchanged_by_routing_policy(tmp_path):

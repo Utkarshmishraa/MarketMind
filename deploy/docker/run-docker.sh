@@ -5,6 +5,7 @@
 #   sudo run-docker.sh prepare         create the data directories with that owner and mode (once per host)
 #   run-docker.sh up [--role live|dev] build images for HEAD, tag them by commit, start the stack
 #   run-docker.sh rollback             start the previous deployed commit's images again (no rebuild)
+#   run-docker.sh kite-redirect [URL]  show or set this host's Kite redirect URL (registered in the Kite developer app)
 #   run-docker.sh down|ps|logs|build|status
 #
 # Images are built only from committed source (git archive of HEAD), never from the working tree, and are tagged
@@ -33,7 +34,7 @@ CLIENT_DIRS=(client-cache)
 die() { echo "run-docker: $*" >&2; exit 1; }
 
 usage() {
-    sed -n '2,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit "${1:-0}"
 }
 
@@ -72,6 +73,25 @@ check_data_dirs() {  # refuse to start when a directory is missing or has the wr
         actual="$(stat -c '%u' "$DATA_ROOT/$name")"
         [[ "$actual" == "$uid" ]] || die "$DATA_ROOT/$name is owned by uid $actual, not $uid; run: sudo $0 prepare"
     done < <(all_dirs)
+}
+
+valid_redirect() {  # the Settings page's rule (settings-v2/server-config.js): https, or http only on this machine
+    local url="$1"
+    [[ "$url" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/kite-callback/?$ ]] && return 0
+    [[ "$url" =~ ^http://(localhost|127\.0\.0\.1)(:[0-9]+)?/kite-callback/?$ ]] && return 0
+    return 1
+}
+
+kite_redirect() {  # show, or validate and store, this host's redirect URL (kept outside git)
+    local file="$DEPLOY_STATE/kite-redirect-url"
+    if [[ $# -eq 0 ]]; then
+        [[ -f "$file" ]] && cat "$file" && echo || echo "not set (Settings shows NOT CONFIGURED)"
+        return 0
+    fi
+    valid_redirect "$1" || die "Kite redirect must be https://<host>/kite-callback (http only for localhost), got '$1'"
+    mkdir -p "$DEPLOY_STATE"
+    printf '%s' "$1" > "$file"
+    echo "Kite redirect set to $1; register the same URL in the Kite developer app, then run: $0 up"
 }
 
 head_sha() {
@@ -115,6 +135,7 @@ export_env() {  # compose variables for one commit
     export MARKETMIND_IMAGE_TAG="${sha:0:12}"
     export MARKETMIND_DATA_ROOT="$DATA_ROOT"
     export MARKETMIND_ROLE="${ROLE:-}"
+    export MARKETMIND_KITE_REDIRECT_URL="$(cat "$DEPLOY_STATE/kite-redirect-url" 2>/dev/null || true)"
 }
 
 compose() { docker compose --project-name "$PROJECT" --file "$SCRIPT_DIR/compose.yaml" "$@"; }
@@ -131,6 +152,11 @@ record_deploy() {  # current -> previous, new -> current
 ACTION="${1:-}"
 [[ -n "$ACTION" ]] || usage 1
 shift
+if [[ "$ACTION" == kite-redirect ]]; then
+    [[ $# -le 1 ]] || die "usage: $0 kite-redirect [URL]"
+    if [[ $# -eq 1 ]]; then kite_redirect "$1"; else kite_redirect; fi
+    exit 0
+fi
 ROLE=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -154,6 +180,7 @@ case "$ACTION" in
             compose up --detach --no-build --remove-orphans
             record_deploy "$SHA"
             echo "MarketMind ${SHA:0:12} is up on http://127.0.0.1:3300 (remote: tailscale serve --bg http://127.0.0.1:3300)"
+            [[ -n "$MARKETMIND_KITE_REDIRECT_URL" ]] || echo "Kite redirect not set: Settings shows NOT CONFIGURED (run: $0 kite-redirect URL)"
         fi
         ;;
     rollback)

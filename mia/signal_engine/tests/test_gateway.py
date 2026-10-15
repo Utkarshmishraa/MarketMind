@@ -192,3 +192,10 @@ def test_package_has_no_order_or_notifier_code():
         for word in ("place_order", "modify_order", "cancel_order", "api.telegram", "/api/telegram", "import orchestrator",
                      "from orchestrator", "import athena", "import insight_data", "import replay_lab"):
             assert word not in text.lower(), (path.name, word)
+
+
+def test_research_family_is_always_observe_and_labelled_research():
+    """strategy_lab S01-S03 (master prompt 6.4/9): never submitted, whatever gateway.mode says."""
+    from dataclasses import replace
+    p = signal_to_payload(replace(make_signal(), family="S01_ORB"), cfg("submit"))
+    assert p["family"] == "S01_ORB" and p["family_status"] == "RESEARCH" and p["gateway_mode"] == "observe"

@@ -37,7 +37,7 @@ if [ "$WHAT" = client ] || [ "$WHAT" = all ]; then
 fi
 if [ "$WHAT" = python ] || [ "$WHAT" = all ]; then
   PY=/opt/marketmind/mia/.venv/bin/python
-  for d in orchestrator/tests signal_engine/tests trade_tracker/tests insight_data/tests market_observability/tests; do
+  for d in orchestrator/tests signal_engine/tests trade_tracker/tests insight_data/tests market_observability/tests strategy_lab/tests; do
     (cd "$W/mia" && timeout 900 "$PY" -m pytest -q -p no:cacheprovider "$d" | tail -1) || { echo "PRECHECK FAIL: $d"; fail=1; }
   done
   (cd "$W/mia/athena/app/ai" && timeout 600 "$PY" -m pytest -q -p no:cacheprovider tests -k "not native_windows" | tail -1) || { echo "PRECHECK FAIL: athena"; fail=1; }

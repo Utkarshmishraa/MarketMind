@@ -158,6 +158,7 @@ class Engine:
         self.fut_symbols: dict[str, str] = {}
         self.collector = None
         self.state_store = None
+        self.research = None                 # strategy_lab research strategies (observe-only)
         self.parquet = None
         self.spool = None
         self.warmup = {"state": "idle", "done": 0, "total": 0, "rest_calls": 0, "failed": 0}
@@ -210,6 +211,13 @@ class Engine:
             self.store_error = type(exc).__name__
             self.disabled = True
             self.universe_error = f"STORAGE_UNAVAILABLE: {type(exc).__name__}"
+        try:   # research strategies: an invalid spec file or ledger leaves them off, never the engine
+            from . import research as research_mod
+            db = root / "state" / "engine.sqlite3"
+            self.research = research_mod.ResearchLab(lambda: state.connect_db(db))
+        except Exception as exc:
+            self.research = None
+            emit("research_disabled", reason=type(exc).__name__)
             return
         self.universe = universe
         self.fut_symbols = {sym + collector.FUT_SUFFIX: sym for sym in universe.volume_token}
@@ -763,6 +771,13 @@ class Engine:
                             snap15=s15[-1] if s15 else None, snap60=s60[-1] if s60 else None, pdc=rt.pdc,
                             bars5=tuple(rt.bars5), gap_open=gap, volume_known=self._volume_known(rt, bar5),
                             prefilter=self._prefilter(rt, bar5), filters=self._filters(rt, bar5))
+        if self.research is not None:   # strategy_lab: independent of rules.enabled, always observe-only
+            research_signals = self.research.on_5m(ctx, rt.kind, rt.token, rt.ind5.snapshots(12), s15[-1] if s15 else None,
+                                                   close, self._emit_allowed(rt, close))
+            for rsig in research_signals:
+                task = asyncio.get_running_loop().create_task(self._deliver(rsig))
+                self.delivery_tasks.add(task)
+                task.add_done_callback(self.delivery_tasks.discard)
         if not self.cfg.rules.enabled:
             # T-634: keep live collection and descriptive indicators, but never evaluate the unvalidated EMA44 family.
             rt.state = SymbolState(rt.symbol, session=close.date().isoformat(), reason="UNVALIDATED_STRATEGY_DISABLED")
@@ -991,6 +1006,17 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         rows = await asyncio.to_thread(engine.state_store.signals, day)
         return {"session": day, "mode": engine.cfg.gateway.mode, "strategy_enabled": bool(engine.cfg.rules.enabled),
                 "family_status": "UNPROVEN", "calibrated": False, "signals": rows}
+
+    @app.get("/research")
+    async def research(date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
+        """strategy_lab research ledger: every CANDIDATE and REJECTED decision of the day (observe-only, never orders)."""
+        lab = getattr(engine, "research", None) if engine is not None else None
+        if lab is None:
+            return {"session": date, "enabled": False, "decisions": []}
+        day = date or engine._today().isoformat()
+        rows = await asyncio.to_thread(lab.ledger.rows, day)
+        return {"session": day, "enabled": True, "label": "RESEARCH · SHADOW · observe-only · not approvable",
+                **lab.status(), "decisions": rows}
 
     @app.get("/scanner")
     async def scanner():

@@ -75,3 +75,11 @@ The local API token protects mutating routes. Machine-to-machine routes require 
 
 ## 15 Oct 2026: cloud transformation ADRs approved (owner)
 The owner approved ADR-C1..C8 in `docs/transformation/README.md`: Compose modular monolith; SQLite + Parquet/DuckDB, no PostgreSQL in v1; one Oracle Always Free A1 VM (2 OCPU / 12 GB) later, Docker on the laptop until then (this replaces the 11 Oct "no cloud VM" decision for the target); Tailscale-only access; one Kite session owner; long-term storage of Kite data for personal research/ML approved; backups pulled by the laptop when online plus an on-demand export to an external disk, with a hard laptop disk budget; local AI loads only on the GPU. Tickets T-759..T-768 (C-01..C-10).
+
+## 15 Oct 2026: external-disk backups are copy-only (owner)
+Backups to the external disk copy `D:\MarketMind\local-data` and never move or delete anything on D:; D: keeps everything. The owner cleans up older history by hand when D: fills. No automatic move-off-D: step will be built (T-767 revised).
+
+## 15 Oct 2026: alerts back on the Desk; fixes allowed during market hours while in development (owner)
+- **Alerts (T-775):** the owner asked that ideas and alerts reach the Desk for testing. `backtest_gate.mode` is back to `shadow` (verdict shown on every card, routing unchanged) and the signal engine's EMA44 strategy is evaluated again (`rules.enabled: true`, still `gateway.mode: observe`, never an inbox item). Both had been switched on 13 Oct (fb9f4599) without a recorded owner approval. Trading mode stays SHADOW, Telegram forwarding OFF, no order is ever placed. The families remain UNPROVEN (audit verdict PREVIEW ONLY; T-634 found no edge for the user's C1/C2 rules, which stay locked off in code). Enforcing the gate again needs the owner's approval.
+- **Change freeze:** while MarketMind is in development, a defect seen in the live market is fixed and deployed during market hours instead of waiting for 15:45 (owner, 15 Oct). Every fix still needs its tests and precheck; this replaces the 08:15-15:45 freeze for development builds until the owner restores it.
+

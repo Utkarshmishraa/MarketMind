@@ -105,3 +105,29 @@ def test_runner_builds_only_committed_source_and_never_deletes_volumes_or_images
     assert "rev-parse --verify HEAD" in runner
     for forbidden in ("down -v", "--volumes", "volume rm", "image rm", "rmi", "rm -rf", "system prune"):
         assert forbidden not in runner, forbidden
+
+
+@needs_bash
+@pytest.mark.parametrize("url", ["https://marketmind-vm.example-tailnet.ts.net/kite-callback",
+                                 "http://127.0.0.1:3300/kite-callback", "http://localhost:3300/kite-callback"])
+def test_kite_redirect_is_stored_per_host_and_exported_to_compose(tmp_path, url):
+    env = {"MARKETMIND_HOME": str(tmp_path)}
+    result = run("kite-redirect", url, env=env)
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "deploy" / "kite-redirect-url").read_text() == url
+    shown = run("kite-redirect", env=env)
+    assert shown.returncode == 0 and shown.stdout.strip() == url
+    runner = RUNNER.read_text(encoding="utf-8")
+    assert 'export MARKETMIND_KITE_REDIRECT_URL=' in runner
+
+
+@needs_bash
+@pytest.mark.parametrize("url", ["http://marketmind-vm.example.ts.net/kite-callback",   # plain http off this host
+                                 "https://vm.example.ts.net/callback",
+                                 "https://vm.example.ts.net/kite-callback?x=1",
+                                 "https://user:pw@vm.example.ts.net/kite-callback",
+                                 "javascript:alert(1)//kite-callback", ""])
+def test_kite_redirect_rejects_urls_kite_or_settings_would_not_accept(tmp_path, url):
+    result = run("kite-redirect", url, env={"MARKETMIND_HOME": str(tmp_path)})
+    assert result.returncode != 0 and "Kite redirect" in result.stderr
+    assert not (tmp_path / "deploy" / "kite-redirect-url").exists()

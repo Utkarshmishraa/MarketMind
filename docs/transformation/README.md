@@ -136,7 +136,9 @@ runtime lock).
 
 **ADR-C1. Keep the modular monolith + Compose; no Kubernetes, no broker, no new services.** The six existing
 containers already form the right boundaries (session/UI gateway, REST gateway, WS collector, decision, tracker).
-Add only a **scheduler** (host systemd timers calling `docker compose run --rm`) instead of a new daemon.
+Add only a **scheduler**. *Revised 15 Oct (T-762):* a small `scheduler` container running the existing batch
+runner on the old systemd timer times, instead of host systemd timers, so the Windows laptop and the Linux VM use
+one mechanism.
 
 **ADR-C2. Storage: keep SQLite (WAL, `connect_db`) + Parquet/DuckDB for v1; do not introduce PostgreSQL now.**
 Reasons: each SQLite DB has one owning writer; the data is ~12 GB and fits; `VACUUM INTO`/backup-API primitives and
@@ -164,8 +166,9 @@ retention policy. **Owner decision 15 Oct 2026: storing Kite data long term for 
 
 **ADR-C7. Backups off-VM, laptop pulls, external disk on demand.** Nightly SQLite-consistent backup (`VACUUM INTO`) +
 Parquet/candle archive with sha256 manifest. The laptop pulls pending batches when online (resumable, verified,
-acknowledged); the VM releases data only after acknowledgement and retention rules. A separate on-demand step moves
-verified archives from the laptop to an external hard disk and frees laptop space. **Laptop disk is a hard budget**
+acknowledged); the VM releases data only after acknowledgement and retention rules. A separate on-demand step copies
+verified data from the laptop to an external hard disk (copy-only; owner, 15 Oct: D: keeps everything and is
+cleaned up by hand). **Laptop disk is a hard budget**
 (owner, 15 Oct: the PC filled 400 GB and had to be formatted): the receiver refuses to download past a configured free-
 space floor and reports what is pending instead.
 

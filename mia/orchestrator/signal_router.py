@@ -42,6 +42,8 @@ from orchestrator.ideas.series import IST
 from orchestrator.ideas.simulate import contract_payload
 
 FAMILY = "INTRADAY_44EMA_PULLBACK"
+# strategy_lab research strategies: recorded and shown on the observed board only, never an inbox item.
+RESEARCH_FAMILIES = ("S01_ORB", "S02_TREND_PULLBACK", "S03_VOL_COMPRESSION")
 UNPROVEN_LINE = "UNPROVEN: rules not validated on this system (T-246 report pending)"
 CONFIG_ENV = "MIA_SIGNAL_ENGINE_CONFIG"
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config" / "signal_engine.yaml"
@@ -94,7 +96,7 @@ class SignalIn(BaseModel):
     source: Literal["SIGNAL_ENGINE"]
     mode: str = Field(max_length=16)
     signal_id: str = Field(min_length=8, max_length=64, pattern=r"^[0-9a-f]+$")
-    family: Literal["INTRADAY_44EMA_PULLBACK"]
+    family: Literal["INTRADAY_44EMA_PULLBACK", "S01_ORB", "S02_TREND_PULLBACK", "S03_VOL_COMPRESSION"]
     family_status: str = Field(default="UNPROVEN", max_length=16)
     calibrated: bool = False
     symbol: str = Field(min_length=1, max_length=40)
@@ -394,14 +396,16 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
                                      "reason": f"already {prior['status']}", "previous_status": prior["status"]})
             cfg = engine_settings(settings_path)
             at_now = clock()
-            observe = cfg["mode"] != "submit" or signal.gateway_mode != "submit"
+            observe = (cfg["mode"] != "submit" or signal.gateway_mode != "submit"
+                       or signal.family in RESEARCH_FAMILIES)       # research is never submitted
             try:
                 status, reason, idea = await evaluate(signal, cfg, at_now)
             except Exception as exc:     # an unexpected failure must never create an idea
                 status, reason, idea = "blocked", f"EVALUATION_ERROR: {type(exc).__name__}", None
             would_be = {"status": status, "reason": reason}
             if observe:
-                why = "observe mode: recorded and shown only, no inbox item"
+                why = ("research strategy (SHADOW): recorded and shown only, no inbox item"
+                       if signal.family in RESEARCH_FAMILIES else "observe mode: recorded and shown only, no inbox item")
                 if cfg["error"]:
                     why = "CONFIG_UNREADABLE: observing (fail closed)"
                 await asyncio.to_thread(record, signal, "observed", why, None, would_be, raw)

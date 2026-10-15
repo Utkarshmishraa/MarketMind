@@ -64,6 +64,7 @@ that has not fired for its period + 5 minutes (advisory, never a restart).
 | `Import-MarketMind-Session.cmd` | import a session file from another machine |
 | `Study-MarketMind-Session.cmd` | evening study: fresh export, import, aggregate report |
 | `Build-MarketMind-Data.cmd` | build replay/backtest data after the close |
+| `Backup-MarketMind-Data.cmd` | copy local-data to an external disk as a dated, SHA-256 verified backup (outside 08:15-15:45 IST) |
 | `Load-FNO-Ban-List.cmd` | load the NSE F&O ban list (NSE first, else paste) |
 | `Signal-Engine-Mode.cmd` | signal engine observe (safe) or submit (typed confirmation) |
 | `Run-Fault-Drills.cmd` | self-healing drills, after the close only |
