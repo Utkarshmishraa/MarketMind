@@ -254,7 +254,7 @@ export function ChartV2View(p) {
       <div className={styles.strip} data-testid="chart-v2-status">
         <strong>Live chart</strong>
         <span className={styles.pill} data-tone={phaseTone(d.phase.id)}>{phaseLabel(d.phase)}</span>
-        <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone} data-testid="chart-v2-last-price">Last {d.lastPrice === null ? '—' : fmtPrice(d.lastPrice)} · {d.age.text}</span>
+        <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone} data-testid="chart-v2-last-price" title={d.age.title}>Last {d.lastPrice === null ? '—' : fmtPrice(d.lastPrice)} · {d.age.text}</span>
         <span className={styles.pill} data-tone={p.liveStatus === 'LIVE' ? 'live' : 'stale'} data-testid="chart-v2-stream-status">Kite stream · {p.liveStatus || 'CONNECTING'}</span>
         <span className={styles.pill} data-tone="decide">READ-ONLY</span>
         <span className={styles.grow} />

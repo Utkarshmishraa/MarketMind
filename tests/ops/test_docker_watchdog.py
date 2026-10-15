@@ -109,3 +109,26 @@ def test_a_deploy_pauses_healing_and_the_installer_runs_the_watchdog_only():
     installer = (ROOT / "deploy" / "docker" / "Install-DockerWatchdog.ps1").read_text(encoding="utf-8")
     assert "deploy\docker\watchdog.py" in installer and "WIN_WATCHDOG_INTERVAL_MINUTES" in installer
     assert "RunLevel Highest" not in installer and "-User SYSTEM" not in installer   # current user, no elevation
+
+
+def test_t810_storage_budget_comes_from_measured_daily_growth_only():
+    assert wd.storage_budget([], 100 * wd.GIB)["state"] == "UNKNOWN"
+    assert wd.storage_budget([{"day": "2026-10-15", "total": 1}], 100 * wd.GIB)["state"] == "UNKNOWN"   # one sample: no guess
+    mb = 2 ** 20
+    samples = [{"day": "2026-10-15", "total": 1000 * mb}, {"day": "2026-10-16", "total": 1400 * mb},
+               {"day": "2026-10-19", "total": 1700 * mb}]                                   # weekend: 300 MB over 3 days
+    b = wd.storage_budget(samples, 100 * wd.GIB)
+    assert b["peak_growth_mb_per_day"] == 400.0 and b["budget_gb"] == round(7 * 400 * mb * 1.5 / wd.GIB, 2)
+    assert b["state"] == "ok" and b["covers_days"] == round(100 * wd.GIB / (400 * mb), 1)
+    assert wd.storage_budget(samples, 3 * wd.GIB)["state"] == "warn"                       # free space below the budget
+
+
+def test_t810_one_size_sample_per_day_is_recorded(tmp_path, monkeypatch):
+    (tmp_path / "replay-data").mkdir()
+    (tmp_path / "replay-data" / "a.bin").write_bytes(b"x" * 1000)
+    monkeypatch.setattr(wd, "inspect_project", lambda: [])
+    monkeypatch.setattr(wd.shutil, "disk_usage", lambda p: type("U", (), {"free": 200 * wd.GIB})())
+    wd.run(data_root=tmp_path)
+    wd.run(data_root=tmp_path)                                                              # same day: no second sample
+    lines = (tmp_path / "watchdog" / "sizes.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1 and json.loads(lines[0])["folders"]["replay-data"] == 1000

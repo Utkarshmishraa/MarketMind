@@ -9,12 +9,18 @@ const position = {id: 'p22900', status: 'OPEN', tradingsymbol: 'NIFTY26O1922900C
   avg_price: 182.025, ltp: 189.9, pnl: 1023.75, unrealised: 1023.75, realised: 0, gross_since_entry: 1023.75, gross_since_entry_basis: 'FILLS_FIFO_V1',
   opened_at: '2026-10-15T06:18:50Z', levels: {status: 'UNAVAILABLE', stop: null, targets: [], reasons: ['SIMULATED']},
   risk_now: {stop: null, r_multiple_now: null}, events: []};
+const closed = [
+  {...position, id:'closed22900', status:'CLOSED', quantity:65, avg_price:144.15, realised:-1153.75},
+  {...position, id:'closed22650', tradingsymbol:'NIFTY26O1922650CE', status:'CLOSED', quantity:260, realised:17069},
+  {...position, id:'pe1', tradingsymbol:'NIFTY26O1923000PE', status:'CLOSED', quantity:65, avg_price:100, realised:650},
+  {...position, id:'pe2', tradingsymbol:'NIFTY26O1923000PE', status:'CLOSED', quantity:65, avg_price:120, realised:-650}];
 const kite = {status: 'success', source: 'KITE', net: [
   {tradingsymbol: 'NIFTY26O1922900CE', quantity: 130, average_price: 169.4, buy_quantity: 195, sell_quantity: 65, last_price: 189.1, pnl: -234, overnight_quantity: 0},
-  {tradingsymbol: 'NIFTY26O1922650CE', quantity: 0, average_price: 0, buy_quantity: 260, sell_quantity: 260, pnl: 17069, overnight_quantity: 0}]};
+  {tradingsymbol: 'NIFTY26O1922650CE', quantity: 0, average_price: 0, buy_quantity: 260, sell_quantity: 260, pnl: 17069, overnight_quantity: 0},
+  {tradingsymbol:'NIFTY26O1923000PE',quantity:0,buy_quantity:130,sell_quantity:130,pnl:0}]};
 
 for (const width of [1366, 390]) {
-test(`T-796 T-798 Trades shows Kite position figures with their basis and reconciles the day total at ${width}px`, async ({page}) => {
+test(`T-796 T-798 T-805 Trades shows Kite position figures with their basis and reconciles the day total at ${width}px`, async ({page}) => {
   await page.setViewportSize({width, height: 844});
   await page.clock.setFixedTime(new Date(AT));
   await page.route('**/*', route => {
@@ -22,7 +28,7 @@ test(`T-796 T-798 Trades shows Kite position figures with their basis and reconc
     if (!url.pathname.includes('/mia-backend/') && !url.pathname.startsWith('/api/')) return route.continue();
     const p = url.pathname;
     if (p.endsWith('/broker/kite/positions')) return route.fulfill({json: kite});
-    if (p.endsWith('/personal/positions')) return route.fulfill({json: {as_of: AT, source: 'SIMULATED', items: [position],
+    if (p.endsWith('/personal/positions')) return route.fulfill({json: {as_of: AT, source: 'SIMULATED', items: [position, ...closed],
       sync: {last_sync_status: 'OK', last_sync_at: AT, last_ok_sync_at: AT}, day: {entries_today: 2, realised: 17069 - 1153.75, total: 99999}, quote: {state: 'LIVE', as_of: AT}}});
     if (p.endsWith('/personal/trades')) return route.fulfill({json: {as_of: AT, items: []}});
     if (p.endsWith('/personal/prices')) return route.fulfill({json: {as_of: AT, items: []}});
@@ -36,6 +42,22 @@ test(`T-796 T-798 Trades shows Kite position figures with their basis and reconc
   const pill = page.getByTestId('reconcile-state');
   await expect(pill).toHaveText('Reconcile: Kite ₹16,939 · MIA ₹16,939 · match');   // Kite re-priced at the live 189.90
   await expect(pill).toHaveAttribute('data-state', 'match');
+  const before = await page.evaluate(() => document.documentElement.scrollHeight);
+  await pill.click();
+  const breakdown = page.getByTestId('reconcile-breakdown');
+  await expect(breakdown).toBeVisible();
+  await expect(pill).toHaveAttribute('aria-expanded', 'true');
+  await expect(breakdown.locator('[data-contract="NIFTY26O1923000PE"]')).toContainText('Closed leg 1');
+  await expect(breakdown.locator('[data-contract="NIFTY26O1923000PE"]')).toContainText('Closed leg 2');
+  await expect(breakdown.locator('[data-contract="NIFTY26O1923000PE"]')).toContainText('+₹650.00');
+  await expect(breakdown.locator('[data-contract="NIFTY26O1923000PE"]')).toContainText('−₹650.00');
+  await expect(breakdown).toContainText('all 195 units bought today; includes 65 sold today');
+  await expect(breakdown.locator('tfoot')).toContainText('+₹16,939.00');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(before);
+  await page.keyboard.press('Escape');
+  await expect(breakdown).toHaveCount(0);
+  await expect(pill).toBeFocused();
   const row = page.getByTestId('trade-row').first();
   const average = row.getByRole('listitem').filter({hasText: 'Avg'});
   await expect(average).toHaveAttribute('title', 'MIA open lots average (FIFO)');

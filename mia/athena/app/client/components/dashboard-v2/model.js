@@ -1,3 +1,4 @@
+import {clampAge, timestampAge} from '@/lib/ist-format';
 // T-395 Dashboard v2: pure read models. Every figure comes from an existing endpoint; a missing input reads
 // UNAVAILABLE with its reason, never 0 and never an assumed number. No risk is computed here (T-400 is server-side).
 import {istClock} from '@/lib/ist-format';
@@ -44,10 +45,11 @@ export const istClockSeconds = value => istClock(value, true);
 export function ageSeconds(stamp, now) {
   const t = Date.parse(stamp);
   if (!Number.isFinite(t)) return null;
-  return Math.max(0, Math.floor((now - t) / 1000));
+  return clampAge(Math.floor((now - t) / 1000));
 }
 export function ageText(s) {
   if (!isNum(s)) return 'age unknown';
+  s = clampAge(Number(s));
   if (s < 60) return `${s} s`;
   if (s < 3600) return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')} min`;
@@ -65,6 +67,8 @@ export function newestStamp(stamps) {
  */
 export function freshness(stamp, now, staleSeconds, phase) {
   const s = ageSeconds(stamp, now);
+  const reading = timestampAge(stamp, now);
+  const skew = reading.title ? {title: reading.title} : {};
   const clock = stamp ? istClockSeconds(stamp) : '';
   if (s === null) return {stale: true, text: 'as of UNAVAILABLE (no quote timestamp)', age: null};
   // A quote stamped today after the configured indicative pre-open is newer than the prior session close.
@@ -77,15 +81,15 @@ export function freshness(stamp, now, staleSeconds, phase) {
     const limitKnown = isNum(staleSeconds) && n(staleSeconds) > 0;
     const stale = !limitKnown || s > n(staleSeconds);
     return {stale, closed: false, preopen: true,
-      text: `pre-open · as of ${clock} · ${ageText(s)}${stale ? (limitKnown ? ` · STALE (over ${staleSeconds} s)` : ' · stale limit UNAVAILABLE') : ''}`, age: s};
+      text: `pre-open · as of ${clock} · ${ageText(s)}${stale ? (limitKnown ? ` · STALE (over ${staleSeconds} s)` : ' · stale limit UNAVAILABLE') : ''}`, age: s, ...skew};
   }
   const closeLabel = closeWording(phase);
   if (closeLabel && (isAfterClose(phase?.id) || isBeforeOpen(phase?.id))) {
-    return {stale: false, closed: true, text: `closed · ${closeLabel} · as of ${clock}`, age: s};
+    return {stale: false, closed: true, text: `closed · ${closeLabel} · as of ${clock}`, age: s, ...skew};
   }
   const limitKnown = isNum(staleSeconds) && n(staleSeconds) > 0;
   const stale = !limitKnown || s > n(staleSeconds);
-  return {stale, text: `as of ${clock} · ${ageText(s)}${stale ? (limitKnown ? ` · STALE (over ${staleSeconds} s)` : ' · stale limit UNAVAILABLE') : ''}`, age: s};
+  return {stale, text: `as of ${clock} · ${ageText(s)}${stale ? (limitKnown ? ` · STALE (over ${staleSeconds} s)` : ' · stale limit UNAVAILABLE') : ''}`, age: s, ...skew};
 }
 
 /** "last session close · Wed 07 Oct" style wording for a closed market, '' while trading. */
@@ -238,7 +242,7 @@ export function premiumFacts(item, now) {
   const chase = Boolean((vsEntry !== null && limit !== null && vsEntry > limit) || (chk && chk.status === 'FAIL'));
   const text = live === null ? 'no live quote'
     : `now ${price(live)}${basis ? ` (${basis})` : ''}${entry !== null ? ` vs entry ${price(entry)}` : ' · entry missing'}${vsEntry !== null ? ` (${vsEntry > 0 ? '+' : vsEntry < 0 ? '−' : ''}${Math.abs(vsEntry).toFixed(1)}%)` : ''}${age !== null ? ` · ${ageText(age)}` : ''}`;
-  return {live, entry, vsEntry, limit, chase, age, text};
+  return {live, entry, vsEntry, limit, chase, age, text, ...(timestampAge(q?.as_of, now).title ? {title: timestampAge(q.as_of, now).title} : {})};
 }
 
 export const itemName = item => {

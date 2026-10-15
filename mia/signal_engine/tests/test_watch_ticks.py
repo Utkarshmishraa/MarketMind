@@ -98,7 +98,8 @@ def test_ticks_endpoints_lease_and_stream():
             self.latest = {7: {"ltp": 10.5, "exchange_ts": "2026-10-08T04:30:00+00:00",
                                "recv_ts": "2026-10-08T04:30:00.2+00:00", "recv_epoch": time.time()}}
 
-        def want(self, tokens):
+        def want(self, tokens, tier="D"):
+            assert tier == "D"                                          # DF-4: the Tracker's positions default to tier D
             self.wanted.append(list(tokens))
             return []
 

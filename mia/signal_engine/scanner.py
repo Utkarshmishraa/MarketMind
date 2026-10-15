@@ -487,6 +487,12 @@ class ScannerState:
                 v = s.view(scfg, epoch, rel_vol=False)
                 if v["ltp"] is not None and v["tick_age_s"] is not None and v["tick_age_s"] <= max_age:
                     context.append({k: v[k] for k in CONTEXT_KEYS})
+                elif v["pdh"] is not None or v["pdl"] is not None or v["pdc"] is not None:
+                    # T-772: before the open (the pre-market plan) and after a restart there are no fresh index ticks,
+                    # but the previous session's levels are known from the stored history: send them; every live field
+                    # (price, change, gap, tag) stays empty instead of showing a stale number as current.
+                    context.append({k: (v[k] if k in ("symbol", "pdc", "pdh", "pdl") else ([] if k == "tags" else None))
+                                    for k in CONTEXT_KEYS})
                 continue
             universe += 1
             v = s.view(scfg, epoch)

@@ -1,14 +1,11 @@
+import {timestampAge} from './ist-format';
 // Indicator tally (D-008, 6 Oct 2026). Replaces the old "STRONG BUY ... STRONG SELL" rating:
 // no additive points, no invented win-rate weights (a missing win rate is NEVER defaulted to 50),
 // no confidence number. It only counts which rule-based factors point which way, and says so.
 export const TALLY_EVIDENCE_NOTE = 'rule-based, unproven';
 
-function daysSince(date) {
-  const days = Math.max(0, Math.floor((Date.now() - new Date(date).getTime()) / 86_400_000));
-  return Number.isFinite(days) ? days : null;
-}
 
-export function computeIndicatorTally(data, holdingRow) {
+export function computeIndicatorTally(data, holdingRow, now = Date.now()) {
   const { summary = {}, strategies = [] } = data || {};
   const rsi = summary.currentRsi;
   const macdH = summary.currentMacdHist;
@@ -25,15 +22,16 @@ export function computeIndicatorTally(data, holdingRow) {
     const bt = strat.backtest || {};
     if (!sigs.length) { votes.HOLD++; continue; }
     const lastSig = sigs[sigs.length - 1];
-    const daysAgo = daysSince(lastSig.date);
-    const age = daysAgo == null ? 'last signal date unknown' : `last signal ${daysAgo}d ago`;
+    const reading = timestampAge(lastSig.date, now);
+    const daysAgo = reading.seconds === null ? null : Math.floor(reading.seconds / 86400);
+    const age = reading.title ? 'last signal 0 s ago' : daysAgo == null ? 'last signal date unknown' : `last signal ${daysAgo}d ago`;
     const stats = bt.winRate == null ? 'no backtest win rate' : `in-sample backtest win rate ${bt.winRate}% (unvalidated)`;
     if (lastSig.signal === 'BUY') {
       votes.BUY++;
-      factors.push({ label: strat.name, dir: 'BUY', note: `${age} · ${stats}` });
+      factors.push({ label: strat.name, dir: 'BUY', note: `${age} · ${stats}`, ...(reading.title ? {ageTitle: reading.title} : {}) });
     } else if (lastSig.signal === 'SELL') {
       votes.SELL++;
-      factors.push({ label: strat.name, dir: 'SELL', note: `${age} · ${stats}` });
+      factors.push({ label: strat.name, dir: 'SELL', note: `${age} · ${stats}`, ...(reading.title ? {ageTitle: reading.title} : {}) });
     } else {
       votes.HOLD++;
     }

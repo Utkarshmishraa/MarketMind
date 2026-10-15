@@ -21,12 +21,14 @@ from typing import Callable, Dict, List, Optional, Protocol, Sequence, Set, Tupl
 
 from .bars import IST, current_schedule, in_session, minute_floor
 from .spool import SpoolWriter, read_ack, replay_spool_seq
+from .tiers import RANK as RANK_OF, eviction_victim, normalise, report as tier_report   # DF-4 / T-808
 from .types import Tick
 
 log = logging.getLogger("signal_engine.collector")
 UTC = timezone.utc
 FUT_SUFFIX = "::FUT"                      # symbol of an index's volume-carrying future: "NIFTY 50::FUT"
 SESSION_INVALID = "KITE_SESSION_INVALID"
+
 KITE_INSTRUMENTS_PER_CONNECTION = 3000    # https://kite.trade/docs/connect/v3/websocket/ (read 8 Oct 2026)
 WATCH_MAX_ENV, WATCH_MAX_DEFAULT = "SIGNAL_ENGINE_WATCH_MAX", 50   # a load control: open positions are a handful
 WATCH_LEASE_S = 30.0                      # a watched token is dropped this long after its last reader renewed it
@@ -423,6 +425,10 @@ class Collector:
         # spool, bars or signals). Kite: 3000 instruments per connection, 3 connections per API key
         # (https://kite.trade/docs/connect/v3/websocket/, read 8 Oct 2026); the watch stays inside 3000 - universe.
         self._watch_lease: Dict[int, float] = {}
+        # DF-4 / T-808: each lease's tier (D positions, C contracts) and start, for priority eviction and the tier report
+        self._watch_tier: Dict[int, tuple] = {}
+        self.tier_refused: Dict[str, int] = {}
+        self.tier_evicted: Dict[str, int] = {}
         self._watch_on: Set[int] = set()
         self.watch_max = max(0, min(int(os.environ.get(WATCH_MAX_ENV) or WATCH_MAX_DEFAULT),
                                     KITE_INSTRUMENTS_PER_CONNECTION - len(universe.subscribe_tokens())))
@@ -533,14 +539,26 @@ class Collector:
             self.port.start(self.universe.subscribe_tokens(), self._on_tick, self._on_state)
 
     # -- price watch -------------------------------------------------------------------------------
-    def want(self, tokens, lease_s: float = WATCH_LEASE_S) -> List[int]:
-        """Lease `tokens` for `lease_s` seconds (renewed by every read). Returns the tokens refused by the cap."""
+    def want(self, tokens, lease_s: float = WATCH_LEASE_S, tier: str = "D") -> List[int]:
+        """Lease `tokens` for `lease_s` seconds (renewed by every read). Returns the tokens refused by the cap.
+        DF-4 / T-808: ``tier`` D (open positions, the default and today's only caller) or C (contracts). When the cap is
+        full a request evicts a strictly lower-tier lease (lowest tier, oldest first); otherwise it is refused."""
+        tier = normalise(tier)
         now, refused = self._clock(), []
         for t in tokens:
             t = int(t)
             if t not in self._watch_lease and len(self._watch_lease) >= self.watch_max:
-                refused.append(t)
-                continue
+                victim = eviction_victim(self._watch_tier, tier)
+                if victim is None:
+                    refused.append(t)
+                    self.tier_refused[tier] = self.tier_refused.get(tier, 0) + 1
+                    continue
+                gone = self._watch_tier.pop(victim, ("C", 0.0))[0]
+                self._watch_lease.pop(victim, None)
+                self.tier_evicted[gone] = self.tier_evicted.get(gone, 0) + 1
+            held = self._watch_tier.get(t)
+            if held is None or RANK_OF.get(tier, 9) < RANK_OF.get(held[0], 9):   # a higher tier upgrades the lease
+                self._watch_tier[t] = (tier, now if held is None else held[1])
             self._watch_lease[t] = now + lease_s
         if refused:
             self.watch_refused += len(refused)
@@ -551,6 +569,7 @@ class Collector:
         now = self._clock()
         for t in [t for t, end in self._watch_lease.items() if end < now]:
             del self._watch_lease[t]
+            self._watch_tier.pop(t, None)
         want = set(self._watch_lease)
         add, drop = sorted(want - self._watch_on), sorted(self._watch_on - want)
         if add and hasattr(self.port, "subscribe"):
@@ -713,7 +732,9 @@ class Collector:
                 "queue": {"depth": self._depth, "dropped": self.dropped},
                 "gaps": len(self.gaps), "unknown_tokens": self.unknown_tokens, "bad_ticks": self.bad_ticks,
                 "ticks_in": self.ticks_in,
-                "watch": {"subscribed": len(self._watch_on), "cap": self.watch_max, "refused": self.watch_refused}}
+                "watch": {"subscribed": len(self._watch_on), "cap": self.watch_max, "refused": self.watch_refused},
+                "subscriptions": tier_report(len(self.universe.tokens), self._watch_tier, KITE_INSTRUMENTS_PER_CONNECTION,
+                                             self.tier_refused, self.tier_evicted, connections=1 if self._port_started else 0)}
 
     @property
     def gap_open_symbols(self) -> Set[str]:

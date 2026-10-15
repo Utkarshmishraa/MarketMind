@@ -127,7 +127,7 @@ export default function PersonalTrades() {
   const setDate = key => event => setRange(r => ({ ...r, [key]: event.target.value }));
 
   return <main className={styles.page}>
-    <PageHeader title="Personal trades" meta={meta} purpose="Your own Kite trades, read-only. Open positions come first, closed trades follow; nothing here places an order." />
+    <PageHeader title="Personal trades" meta={<span title={age?.title}>{meta}</span>} purpose="Your own Kite trades, read-only. Open positions come first, closed trades follow; nothing here places an order." />
 
     <div className={styles.strip}>
       <div data-testid="day-summary"

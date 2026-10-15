@@ -1,3 +1,4 @@
+import {clampAge, timestampAge} from '@/lib/ist-format';
 // T-391 Personal trades v2: pure view-model. Every figure comes from the Trade Tracker personal payloads
 // (/api/tracker/personal/positions?status=all, /api/tracker/personal/trades), GET /api/orchestrator/risk-day (T-400) and
 // MIA's config files (server-config.js). Nothing here computes risk from assumptions: risk, R, charges, budget and slip
@@ -65,7 +66,7 @@ const minutesBetween = (a, b) => {
 };
 export function ageText(seconds) {
   if (!isNum(seconds)) return DASH;
-  const s = Math.max(0, Math.round(Number(seconds)));
+  const s = clampAge(Math.round(Number(seconds)));
   return s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`;
 }
 
@@ -234,9 +235,10 @@ export function stripFigures({day, positions, riskDay, riskDayError, sync, asOf,
   // last_sync_at is only a fallback for an older Tracker that does not send last_ok_sync_at at all; when the key is
   // present but null (no successful read since a restart) there is no age to show.
   const lastSync = (sync && 'last_ok_sync_at' in sync) ? (sync.last_ok_sync_at || null) : (sync?.last_sync_at || null);
-  const age = lastSync ? (now - Date.parse(lastSync)) / 1000 : null;
+  const reading = timestampAge(lastSync, now);
+  const age = reading.seconds;
   const stale = isNum(age) && isNum(staleSeconds) && age > Number(staleSeconds);
-  const out = {lastSync, age, stale, asOf};
+  const out = {lastSync, age, stale, asOf, ...(reading.title ? {ageTitle: reading.title} : {})};
   const dayKey = new Date(Number(now) + 330 * 60_000).toISOString().slice(0, 10);
   const closedToday = (Array.isArray(positions) ? positions : []).filter(p => {
     if (p?.status !== 'CLOSED') return false;
@@ -454,13 +456,14 @@ export function underlyingLine(p = {}, now = Date.now()) {
     return {text: `${name} spot UNAVAILABLE · ${shortReason}`, listText: 'Spot UNAVAILABLE · quote missing', title: `${name} spot UNAVAILABLE: ${reason}`};
   }
   const stamp = p.underlying_as_of ? Date.parse(p.underlying_as_of) : NaN;
-  const seconds = Number.isFinite(stamp) ? Math.max(0, (Number(now) - stamp) / 1000) : null;
+  const reading = timestampAge(p.underlying_as_of, Number(now));
+  const seconds = reading.seconds;
   const age = seconds == null ? 'age UNAVAILABLE' : `${ageText(seconds)} ago`;
-  const shortAge = seconds == null ? 'age —' : `${Math.round(seconds) < 90 ? `${Math.round(seconds)}s` : Math.round(seconds) < 5400 ? `${Math.round(seconds / 60)}m` : `${Math.round(seconds / 3600)}h`}`;
+  const shortAge = reading.title ? '0 s' : seconds == null ? 'age —' : `${Math.round(seconds) < 90 ? `${Math.round(seconds)}s` : Math.round(seconds) < 5400 ? `${Math.round(seconds / 60)}m` : `${Math.round(seconds / 3600)}h`}`;
   const source = p.underlying_source || 'source UNAVAILABLE';
   const timestamp = Number.isFinite(stamp) ? new Date(stamp).toISOString() : 'timestamp unavailable';
   const ageReason = seconds == null ? ` · ${p.underlying_reason || 'Tracker supplied no underlying_as_of timestamp'}` : '';
-  return {text: `${name} spot ₹${fmtPrice(spot)} · ${age}`, listText: `Spot ₹${fmtPrice(spot)} · ${shortAge}`, title: `${name} spot: underlying price, not the option premium · ${source} · ${timestamp}${ageReason}`};
+  return {text: `${name} spot ₹${fmtPrice(spot)} · ${age}`, listText: `Spot ₹${fmtPrice(spot)} · ${shortAge}`, title: reading.title || `${name} spot: underlying price, not the option premium · ${source} · ${timestamp}${ageReason}`};
 }
 
 /**
@@ -758,4 +761,53 @@ export function kitePositionLine(kite, p) {
   if (!k || k.avg == null) return null;
   const sold = isNum(k.sold) && k.sold > 0 ? `; includes ${fmtInt(k.sold)} sold today` : '';
   return `Kite position: average ₹${fmtPrice(k.avg)}${isNum(k.pnl) ? `, P&L ${fmtRupees(k.pnl)}${k.repriced ? ' at the live price' : ''}` : ''} (all of today's buys${sold}). MIA shows the lots still open (FIFO).`;
+}
+
+
+/** T-805: retain every FIFO leg. Totals not assignable from the returned legs stay explicitly unallocated. */
+export function kiteBreakdown(reconcile, positionsBody) {
+  const contracts = new Map();
+  const cleanDifference = value => Math.abs(value) < 0.000001 ? 0 : value;
+  const rowFor = symbol => {
+    if (!contracts.has(symbol)) contracts.set(symbol, {symbol, kite: reconcile?.bySymbol?.[symbol] || null, legs: []});
+    return contracts.get(symbol);
+  };
+  for (const symbol of Object.keys(reconcile?.bySymbol || {})) rowFor(symbol);
+  const date = istDay(positionsBody?.as_of);
+  for (const p of Array.isArray(positionsBody?.items) ? positionsBody.items : []) {
+    if (!p?.tradingsymbol) continue;
+    const open = String(p.status).toUpperCase() === 'OPEN';
+    if (!open && date && p.closed_at && istDay(p.closed_at) !== date) continue;
+    const realised = num(p.realised) ?? (open ? 0 : num(p.gross_pnl));
+    const unrealised = open && isNum(p.ltp) && isNum(p.avg_price) && isNum(p.quantity)
+      ? (Number(p.ltp) - Number(p.avg_price)) * Math.abs(Number(p.quantity)) * (String(p.side).toUpperCase() === 'SELL' ? -1 : 1) : open ? null : 0;
+    rowFor(String(p.tradingsymbol).toUpperCase()).legs.push({id: p.id, state: open ? 'Open' : 'Closed',
+      qty: num(p.quantity) || num(p.max_quantity), avg: num(p.avg_price) ?? num(p.entry_price),
+      realised, unrealised, pnl: realised === null || unrealised === null ? null : realised + unrealised});
+  }
+  const rows = [...contracts.values()].map(row => {
+    const known = row.legs.filter(leg => leg.pnl !== null);
+    const miaPnl = known.reduce((sum, leg) => sum + leg.pnl, 0);
+    const kitePnl = row.kite?.pnl ?? 0;
+    const open = row.legs.filter(leg => leg.state === 'Open');
+    const bought = row.kite?.bought;
+    const sold = row.kite?.sold;
+    const explanation = [row.kite
+      ? `Kite averages all ${bought ?? 'reported'} units bought today${sold ? `; includes ${sold} sold today` : ''}.`
+      : 'Kite did not return this contract.',
+      open.length ? `MIA shows ${open.length} open FIFO leg${open.length === 1 ? '' : 's'}${open.map(leg => leg.avg === null ? '' : ` at ${fmtPrice(leg.avg)}`).join('')}, after earlier lots were sold.` : 'MIA shows the closed FIFO legs separately.',
+      'Day P&L adds closed legs and open lots at the same live prices, before charges.',
+      row.kite?.repriced ? 'Kite P&L is re-priced from its lagging position quote to MIA’s live price.' : '',
+      !row.legs.length ? 'MIA leg details have not been returned; see the unallocated total below.' : '',
+      known.length !== row.legs.length ? 'Some leg inputs are missing; their P&L cannot be assigned.' : ''].filter(Boolean).join(' ');
+    return {...row, kitePnl, miaPnl, difference: cleanDifference(miaPnl - kitePnl), explanation};
+  });
+  const kiteTotal = num(reconcile?.kiteTotal), miaTotal = num(reconcile?.miaTotal);
+  const kiteGap = kiteTotal === null ? 0 : kiteTotal - rows.reduce((sum, row) => sum + row.kitePnl, 0);
+  const miaGap = miaTotal === null ? 0 : miaTotal - rows.reduce((sum, row) => sum + row.miaPnl, 0);
+  if (Math.abs(kiteGap) > 0.000001 || Math.abs(miaGap) > 0.000001) rows.push({symbol: 'Unallocated day P&L', kite: null, legs: [],
+    kitePnl: kiteGap, miaPnl: miaGap, difference: miaGap - kiteGap,
+    explanation: 'The day total includes amounts not assignable to the returned contract legs. This is an explicit remainder, not an inferred trade; Sync now to refresh the details.'});
+  return {rows, kiteTotal, miaTotal, difference: kiteTotal === null || miaTotal === null ? null : cleanDifference(miaTotal - kiteTotal),
+    note: reconcile?.title || 'Kite positions not read yet.'};
 }

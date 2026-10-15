@@ -1,7 +1,7 @@
 // T-396 Session and checks: pure read models. Every check reads an EXISTING endpoint or MIA's own config (passed in by
 // the server page); a missing input is UNKNOWN or UNAVAILABLE with its reason, never a guess and never 0. Nothing here
 // approves, sizes, sends or orders anything, and no check changes the system ("I read the checks" only records a time).
-import {istClock} from '@/lib/ist-format';
+import {istClock, timestampAge} from '@/lib/ist-format';
 import {buildBanPayload, parseBanListText} from '@/lib/ban-list';
 import {buildControls} from '@/lib/session-controls';
 import {ageSeconds, ageText, eventsView, newestStamp, rupees, UNAVAILABLE} from '../dashboard-v2/model';
@@ -361,7 +361,8 @@ export function dataCheck({config, routine, now, facts: cf, factsError = '', hea
   const detail = state === 'PASS' ? 'catalogue, calendar and candles are today\'s'
     : state === 'UNKNOWN' ? routine.id === 'CLOSED' ? 'market closed; latest readings are reference only' : 'part of it waits for the open'
       : 'see the failing lines';
-  return check('data', 'Data health', {state, detail, lines: lines.map(l => `${l.state === 'PASS' ? '✓' : l.state === 'FAIL' ? '✗' : '?'} ${l.text}`), readAt,
+  const skewTitle = [...new Set([timestampAge(newestStamp((indices?.indices || []).map(r => r.timestamp)), now).title, timestampAge(latestChain, now).title].filter(Boolean))].join('; ');
+  return check('data', 'Data health', {state, detail, ...(skewTitle ? {skewTitle} : {}), lines: lines.map(l => `${l.state === 'PASS' ? '✓' : l.state === 'FAIL' ? '✗' : '?'} ${l.text}`), readAt,
     why: 'Services can be up with yesterday\'s data: a lot-size or expiry change, or an unsynced previous session, silently corrupts levels and sizing.',
     consequence: state === 'FAIL' ? 'levels and sizing may be wrong; option ideas read UNAVAILABLE where a fact is missing' : '',
     fix: state === 'FAIL' ? 'docs/OPERATIONS.md: marketmind status, then the batch rerun for the failing job' : ''});

@@ -6,7 +6,7 @@
 // T-607 (user 9 Oct): from 1280 px the strip shares ONE row with the navigation (ShellV2.module.css): pills show an icon
 // and a short form (the full text stays in the tooltip, for screen readers and in "why?"); the clock and controls sit right.
 import {useState} from 'react';
-import {refreshedAgo} from '@/lib/ist-format';
+import {refreshedAgo, timestampAge} from '@/lib/ist-format';
 import Icon from '../ui/Icon';
 import styles from './ShellV2.module.css';
 import {countdown, dataSourcePill, kiteView, modeView, phaseShort, shellPhase} from './model';
@@ -95,7 +95,7 @@ export default function Strip({pageName, pageInNav = false, status, now, learn, 
             {clock.time}{clock.time ? <span className={styles.dim}> IST<span className={styles.clockDay}> · {clock.day}</span></span> : null}
           </time>
           <span className={styles.lineBreak} aria-hidden="true" />
-          <Pill chip="kite" tone={v.kite.tone} icon="bolt" short={v.kite.short} full={v.kite.text} />
+          <Pill chip="kite" tone={v.kite.tone} icon="bolt" short={v.kite.short} full={v.kite.title || v.kite.text} />
           <Why id="kite" open={why} onToggle={setWhy} label="Kite and quote age" />
           {v.data ? <><Pill chip="data" tone={v.data.tone} icon="layers" short={v.data.short} full={v.data.text} />
             <Why id="data" open={why} onToggle={setWhy} label="data source" /></>
@@ -112,7 +112,7 @@ export default function Strip({pageName, pageInNav = false, status, now, learn, 
             <button type="button" className={styles.btn} aria-expanded={tour} aria-controls="shell-tour" onClick={() => setTour((x) => !x)} data-control="tour"
               aria-label="Tour" title="Tour of the status strip"><Icon name="play" size={14} className={styles.ctlIcon} /><span className={styles.ctlText}>Tour</span></button>
             <button type="button" className={styles.btn} onClick={onRefresh} disabled={status?.busy} data-control="refresh"
-              aria-label="Refresh this page's data (read-only)" title={`${refreshText}. Re-read the data on this page and the status above. Read-only: nothing is changed.`}>
+              aria-label="Refresh this page's data (read-only)" title={timestampAge(refreshedAt, now).title || `${refreshText}. Re-read the data on this page and the status above. Read-only: nothing is changed.`}>
               <Icon name="refresh" size={14} /> <span className={styles.refreshText}>{refreshText}</span>
             </button>
             <div className={styles.seg} role="group" aria-label="Display density">

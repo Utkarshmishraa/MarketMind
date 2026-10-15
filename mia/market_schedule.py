@@ -279,6 +279,21 @@ class Schedule:
     path: str = ""
 
     # ---- lookups ----
+    def coverage(self, today: date, warn_days: int = 30) -> dict:
+        """T-766 (C-08): how far ahead the verified holiday calendar reaches. NSE publishes next year's list around
+        December; until it is added (from the circular, D-004) every later day is UNVERIFIED and fails closed, so the
+        operator is warned ``warn_days`` before that happens. Pure: no clock of its own."""
+        years = sorted(y for y in self.holidays if isinstance(y, int))
+        last = date(years[-1], 12, 31) if years else None
+        if last is None or today > last or today.year not in self.holidays:
+            return {"state": "BLOCK", "through": last.isoformat() if last else None, "days_left": None,
+                    "detail": f"no verified NSE holiday calendar for {today.year}: trading days are UNVERIFIED and ideas fail closed"}
+        days = (last - today).days
+        if days < warn_days:
+            return {"state": "WARN", "through": last.isoformat(), "days_left": days,
+                    "detail": f"holiday calendar verified only through {last.isoformat()} ({days} days left): add {last.year + 1} from the NSE circular"}
+        return {"state": "OK", "through": last.isoformat(), "days_left": days, "detail": f"holiday calendar verified through {last.isoformat()}"}
+
     def era_for(self, day: date) -> Era | None:
         for era in self.eras:
             if era.covers(day):

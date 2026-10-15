@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {kitePositionLine, kiteReconcile} from '../components/personal-v2/model.js';
+import {kiteBreakdown, kitePositionLine, kiteReconcile} from '../components/personal-v2/model.js';
 
 // T-796 (user 15 Oct 12:50 / 13:05 "values are totally off"): Kite's Positions tab averages every buy of the day and its
 // P&L includes lots already sold; its last_price also lags the tick stream (205.20 vs a fresh quote of 200.65), so a
@@ -39,5 +39,44 @@ describe('T-796 Kite reconcile', () => {
       .toBe("Kite position: average ₹169.40, P&L +₹955.50 at the live price (all of today's buys; includes 65 sold today). MIA shows the lots still open (FIFO).");
     expect(kitePositionLine(kite, {tradingsymbol: 'NIFTY26O1922650CE'})).toBeNull();
     expect(kitePositionLine(null, {tradingsymbol: 'NIFTY26O1922900CE'})).toBeNull();
+  });
+});
+
+
+describe('T-805 per-contract breakdown', () => {
+  const twice = 'NIFTY26O1923000PE';
+  const body = {...MIA, as_of: '2026-10-15T07:22:00Z', items: [...MIA.items,
+    {id:'closed22900', tradingsymbol: KITE.net[0].tradingsymbol, status:'CLOSED', quantity:65, avg_price:144.15, realised:-1153.75},
+    {id:'closed22650', tradingsymbol: KITE.net[1].tradingsymbol, status:'CLOSED', quantity:260, avg_price:318.15, realised:17069},
+    // SIMULATED two round trips in the same contract, to guard against collapsing legs by symbol.
+    {id:'pe1', tradingsymbol:twice, status:'CLOSED', quantity:65, avg_price:100, realised:650},
+    {id:'pe2', tradingsymbol:twice, status:'CLOSED', quantity:65, avg_price:120, realised:-650}]};
+  const kite = {net:[...KITE.net, {tradingsymbol:twice, quantity:0, buy_quantity:130, sell_quantity:130, pnl:0}]};
+  it('explains the 15 Oct figures, keeps both 23000 PE legs and sums to the pill', () => {
+    const reconcile = kiteReconcile(kite, body), b = kiteBreakdown(reconcile, body);
+    expect(b.rows).toHaveLength(3);
+    expect(b.rows[0].kitePnl).toBeCloseTo(955.5);
+    expect(b.rows[0].miaPnl).toBeCloseTo(955.5);
+    expect(b.rows[0].explanation).toContain('all 195 units bought today; includes 65 sold today');
+    expect(b.rows[0].explanation).toContain('182.03');
+    expect(b.rows.find(r => r.symbol === twice).legs.map(l => l.pnl)).toEqual([650, -650]);
+    expect(b.rows.reduce((sum,r) => sum+r.kitePnl,0)).toBeCloseTo(reconcile.kiteTotal);
+    expect(b.rows.reduce((sum,r) => sum+r.miaPnl,0)).toBeCloseTo(reconcile.miaTotal);
+    expect(b.miaTotal).toBeCloseTo(18024.5);
+    expect(b.difference).toBe(0);
+  });
+  it('labels missing leg allocations rather than fabricating contract P&L', () => {
+    const r = kiteReconcile(KITE, MIA), b = kiteBreakdown(r, MIA);
+    expect(b.rows.at(-1).symbol).toBe('Unallocated day P&L');
+    expect(b.rows.at(-1).miaPnl).toBeCloseTo(15915.25);
+    expect(b.rows.reduce((sum,r) => sum+r.miaPnl,0)).toBeCloseTo(r.miaTotal);
+    expect(kiteBreakdown(null, null)).toMatchObject({rows:[], kiteTotal:null, miaTotal:null});
+  });
+  it('does not assign historical closes to today or silently invent unknown leg inputs', () => {
+    const extra = {id:'old',tradingsymbol:'OLD',status:'CLOSED',closed_at:'2026-10-14T07:00:00Z',realised:999};
+    expect(kiteBreakdown(kiteReconcile(kite, body), {...body,items:[...body.items,extra]}).rows.some(r => r.symbol === 'OLD')).toBe(false);
+    const unknown = kiteBreakdown({bySymbol:{},miaTotal:5,kiteTotal:0}, {items:[{tradingsymbol:'X',status:'OPEN'}]});
+    expect(unknown.rows[0].legs[0].pnl).toBeNull();
+    expect(unknown.rows.at(-1).miaPnl).toBe(5);
   });
 });

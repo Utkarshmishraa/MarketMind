@@ -425,3 +425,17 @@ def test_efficiency_ranking_a_large_universe_is_fast():
         st._cache = None
         st.snapshot(now=NOW, session_open=True)
     assert (t.perf_counter() - t0) / 5 < 0.25
+
+
+def test_t772_index_levels_are_context_before_the_open_without_live_fields():
+    """T-772 (15 Oct): the pre-market plan runs before any index tick; the previous session's PDH/PDL must still reach
+    it, with no live price, change or tag shown as current."""
+    st = mk_state()
+    s = feed(st, "NIFTY 50", 22450.1, 22380.0, kind="INDEX", token=9, tick_age=10_000)   # last tick long ago
+    s.levels = {**s.levels, "pdh": 22721.95, "pdl": 22610.4}
+    row = st.snapshot(now=NOW, session_open=False)["context"][0]
+    assert (row["symbol"], row["pdh"], row["pdl"], row["pdc"]) == ("NIFTY 50", 22721.95, 22610.4, 22380.0)
+    assert row["ltp"] is None and row["change_pct"] is None and row["gap_pct"] is None and row["tag"] is None and row["tags"] == []
+    bare = mk_state()
+    feed(bare, "BANK", 100.0, None, kind="INDEX", token=8, tick_age=10_000)
+    assert bare.snapshot(now=NOW, session_open=False)["context"] == []                     # nothing known: no row

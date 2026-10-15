@@ -64,8 +64,8 @@ export function DataStateBar({ data, error, loading, session, now, extra }) {
   const staleAfter = useContext(StaleAfterContext);
   const st = dataState({ data, error, loading, session, now, staleAfter });
   return (
-    <div className={s.state} data-kind={st.kind} role="status">
-      <Pill tone={st.tone}>{st.label}</Pill>
+    <div className={s.state} data-kind={st.kind} role="status" title={st.title}>
+      <Pill tone={st.tone}>{st.label}</Pill>{st.title ? <span>0 s</span> : null}
       {st.detail ? <span className={s.muted}>{st.detail}</span> : null}
       {data?.snapshot_last && st.kind !== 'UNAVAILABLE' ? <span className={s.muted}>· last snapshot {istTime(data.snapshot_last)} IST</span> : null}
       {data ? <SourceBadge data={data} /> : null}

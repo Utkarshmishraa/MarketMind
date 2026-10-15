@@ -24,11 +24,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -108,6 +109,41 @@ def disk_state(free_bytes: int, *, warn_gb: float, fail_gb: float) -> dict:
     return {"level": level, "free_gb": round(free_gb, 1), "warn_gb": warn_gb, "fail_gb": fail_gb}
 
 
+def folder_sizes(root: Path) -> dict[str, int]:
+    """Bytes per top-level data folder (T-810). Read-only walk; run once a day, not every check."""
+    out: dict[str, int] = {}
+    for child in sorted(p for p in root.iterdir() if p.is_dir()) if root.exists() else []:
+        total = 0
+        for dirpath, _dirs, files in os.walk(child):
+            for name in files:
+                try:
+                    total += os.lstat(os.path.join(dirpath, name)).st_size
+                except OSError:
+                    pass
+        out[child.name] = total
+    return out
+
+
+def storage_budget(samples: list[dict], free_bytes: int, *, days: int = 7, safety: float = 1.5) -> dict:
+    """T-810 (master prompt 5.2): the laptop-offline buffer sized from MEASURED growth. ``samples``: one per IST day,
+    {"day": "YYYY-MM-DD", "total": bytes}. Growth per day = the largest day-to-day increase seen (per elapsed day);
+    budget = days x that x safety. Fewer than two samples: UNKNOWN (never a guessed number)."""
+    pts = sorted((s["day"], s["total"]) for s in samples if isinstance(s.get("total"), int))
+    if len(pts) < 2:
+        return {"state": "UNKNOWN", "reason": "needs two daily size samples", "samples": len(pts)}
+    from datetime import date as _d
+    rates = []
+    for (d0, b0), (d1, b1) in zip(pts, pts[1:]):
+        gap = max(1, (_d.fromisoformat(d1) - _d.fromisoformat(d0)).days)
+        rates.append(max(0, b1 - b0) / gap)
+    peak = max(rates)
+    budget = int(days * peak * safety)
+    covers = None if peak <= 0 else round(free_bytes / peak, 1)
+    state = "ok" if peak <= 0 or free_bytes >= budget else "warn"
+    return {"state": state, "samples": len(pts), "peak_growth_mb_per_day": round(peak / 2**20, 1), "budget_days": days,
+            "safety": safety, "budget_gb": round(budget / GIB, 2), "free_gb": round(free_bytes / GIB, 1), "covers_days": covers}
+
+
 def maintenance_active(flag: Path, now: float) -> bool:
     try:
         return now - flag.stat().st_mtime < MAINTENANCE_MAX_S
@@ -168,13 +204,28 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT) -> dict:
         result = _docker("restart", a["name"], timeout=120)
         a["result"] = "restarted" if result.returncode == 0 else f"restart failed: {result.stderr.strip()[:200]}"
         done.append(a)
+    # T-810: one size sample per IST day, then the measured 7-day budget against the free space
+    sizes_file = state_dir / "sizes.jsonl"
+    try:
+        samples = [json.loads(line) for line in sizes_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+    except (OSError, ValueError):
+        samples = []
+    today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
+    if not dry_run and not any(x.get("day") == today for x in samples):
+        per = folder_sizes(data_root)
+        sample = {"day": today, "total": sum(per.values()), "folders": per}
+        samples.append(sample)
+        state_dir.mkdir(parents=True, exist_ok=True)
+        with sizes_file.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(sample) + "\n")
+    storage = storage_budget(samples, usage.free)
     report = {"at": stamp, "dry_run": dry_run, "maintenance": paused, "containers": len(rows), "actions": actions,
-              "disk": disk, "telegram": "OFF"}
+              "disk": disk, "storage": storage, "telegram": "OFF"}
     if not dry_run:
         state_dir.mkdir(parents=True, exist_ok=True)
         if not paused:
             state_file.write_text(json.dumps(new_state), encoding="utf-8")
-        if done or disk["level"] != "ok" or any(a["action"] in ("handover", "report") for a in actions):
+        if done or disk["level"] != "ok" or storage.get("state") == "warn" or any(a["action"] in ("handover", "report") for a in actions):
             with (state_dir / "incidents.jsonl").open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(report) + "\n")
     return report
@@ -183,7 +234,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT) -> dict:
 def exit_code(report: dict) -> int:
     if report["disk"]["level"] == "fail":
         return 2
-    if report["disk"]["level"] == "warn" or any(a["action"] in ("restart", "handover") for a in report["actions"]):
+    if report["disk"]["level"] == "warn" or report.get("storage", {}).get("state") == "warn" or any(a["action"] in ("restart", "handover") for a in report["actions"]):
         return 1
     return 0
 
@@ -200,6 +251,9 @@ def main(argv: list[str] | None = None) -> int:
         d = report["disk"]
         print(f"{report['at']} containers={report['containers']} disk={d['level']} ({d['free_gb']} GB free)"
               f"{' MAINTENANCE' if report['maintenance'] else ''}{' DRY-RUN' if report['dry_run'] else ''}")
+        st = report.get("storage") or {}
+        print(f"  storage: {st.get('state')} " + (f"(peak {st['peak_growth_mb_per_day']} MB/day, 7-day budget {st['budget_gb']} GB, free covers {st['covers_days']} days)"
+                                                 if st.get('samples', 0) >= 2 and 'budget_gb' in st else f"({st.get('reason', '')})"))
         for a in report["actions"]:
             print(f"  {a['service']}: {a['action']} - {a['reason']}{' -> ' + a.get('result', a.get('skipped', '')) if a['action'] == 'restart' else ''}")
     return exit_code(report)

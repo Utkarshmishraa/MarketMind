@@ -883,6 +883,7 @@ class Engine:
             scanner=self.scanner.stats() if self.scanner is not None else None, reconcile=self.reconcile_last)
         out["session_schedule"] = {**current_schedule().health(now), "data_check": self.schedule_check}  # T-360
         out["signal_readiness"] = self.signal_readiness()                                          # T-410
+        out["subscriptions"] = (self.collector.stats().get("subscriptions") if self.collector else None)   # DF-4 / T-808
         return out
 
     # -- scanner / per-stock indicators (R-088; display only) -------------------------------------------------------
@@ -1064,7 +1065,7 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         return {"ws": {"state": "unavailable", "connected": False, "reason": reason}, "ticks": {}}
 
     @app.get("/ticks/latest")
-    async def ticks_latest(tokens: str = Query(default="")):
+    async def ticks_latest(tokens: str = Query(default=""), tier: str = Query(default="D", pattern="^[CDcd]$")):
         from fastapi.responses import JSONResponse
         wanted = _tokens(tokens)
         if wanted is None:
@@ -1072,11 +1073,12 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         c = getattr(engine, "collector", None) if engine is not None else None
         if c is None:
             return _unavailable("engine disabled" if engine is None or engine.disabled else "collector not started")
-        refused = c.want(wanted)
+        refused = c.want(wanted, tier=tier)
         return {**c.watch_view(wanted), "refused": refused, "as_of": datetime.now(timezone.utc).isoformat()}
 
     @app.get("/ticks/stream")
     async def ticks_stream(tokens: str = Query(default=""), heartbeat_s: float = Query(default=5.0, ge=0.5, le=30),
+                           tier: str = Query(default="D", pattern="^[CDcd]$"),
                            once: bool = Query(default=False)):
         """Server-sent events: one `data:` line per batch of watched ticks (and a heartbeat with the socket state).
         ``once=true`` sends the first event and ends (diagnostics, tests)."""
@@ -1096,7 +1098,7 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
                         return
                     await asyncio.sleep(heartbeat_s)
                     continue
-                refused = c.want(wanted)
+                refused = c.want(wanted, tier=tier)
                 seq = await c.wait_watch(seq, timeout=min(heartbeat_s, collector_lease_renew_s))
                 view = c.watch_view(wanted)
                 fresh = {k: v for k, v in view["ticks"].items() if sent.get(k) != v["recv_epoch"]}

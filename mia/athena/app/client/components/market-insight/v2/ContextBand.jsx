@@ -38,7 +38,7 @@ function BandCard({ id, symbol, head, value, tickValue = value, valueCls, visual
       </div>
       {visual ? visual : null}
       <div className={s.bandSub}>{loading ? <span className={`${s.bandSkeleton} ${s.bandSkeletonSub}`} data-skeleton="sub" aria-hidden="true"><span className={s.sr}>Loading</span></span> : sub}</div>
-      <div className={s.bandAge}>{loading ? <span className={`${s.bandSkeleton} ${s.bandSkeletonAge}`} data-skeleton="age" aria-hidden="true"><span className={s.sr}>Loading</span></span> : bandAgeLabel(st, closeTime)}</div>
+      <div className={s.bandAge} title={st?.title}>{loading ? <span className={`${s.bandSkeleton} ${s.bandSkeletonAge}`} data-skeleton="age" aria-hidden="true"><span className={s.sr}>Loading</span></span> : bandAgeLabel(st, closeTime)}</div>
       {open ? (
         <div className={s.popover} role="dialog" aria-label={`Why: ${head}`}>
           <div>{why}</div>
