@@ -1,6 +1,7 @@
 """T-278 / T-318 (R-092): live liquidity quote at approval, from the Insight chain (cached, single in-flight)."""
 import asyncio
 from datetime import datetime, timezone
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -200,7 +201,7 @@ class RoutedClient(FakeClient):
         await asyncio.sleep(self.delay)
         if self.status != 200:
             return type("R", (), {"status_code": self.status, "json": lambda s: {"detail": "Kite is not logged in"}})()
-        wanted = url.split("?ts=", 1)[1].split(",")
+        wanted = parse_qs(urlsplit(url).query).get("ts", [""])[0].split(",")   # parsed as a real server would
         known = set(self.quotes) | self.missing | self.pending
         body = {"source": "KITE_LIVE", "provider": "KITE",
                 "quotes": {t: self.quotes[t] for t in wanted if t in self.quotes},
@@ -363,6 +364,22 @@ def test_missing_and_invalid_contracts_are_cached_pending_ones_are_asked_again()
     asyncio.run(cycle())
     # the next read asks only for the pending contract; quoted, missing and invalid ones come from the TTL cache
     assert calls[1:] == ["http://127.0.0.1:8004/api/market/option-quotes?ts=C26OCT1CE"]
+
+
+def test_symbols_with_an_ampersand_do_not_cut_the_batch_short():
+    """T-789 (live 15 Oct 10:00): GVT&D / M&M sent raw in ?ts= split the query at '&', so every later contract read
+    'Kite returned no quote' and the whole Desk was BLOCKED."""
+    fresh = datetime.now(timezone.utc).isoformat()
+    symbols = ["ABB26OCT6800PE", "GVT&D26OCT4000PE", "M&M26OCT3000CE", "ATHERENERG26OCT1440PE"]
+    calls = []
+    factory = routed(calls, None, quotes={t: stock_quote(fresh, tradingsymbol=t) for t in symbols})
+
+    async def cycle():
+        await liquidity.prefetch_contract_quotes(symbols, factory)
+        return {t: await liquidity.fetch_contract_quote(t) for t in symbols}
+    got = asyncio.run(cycle())
+    assert len(calls) == 1 and "%26" in calls[0]
+    assert {t: (q or {}).get("tradingsymbol") for t, (q, _why) in got.items()} == {t: t for t in symbols}
 
 
 def test_concurrent_reads_share_one_fetch():
