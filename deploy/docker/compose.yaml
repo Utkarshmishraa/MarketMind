@@ -489,6 +489,15 @@ services:
     networks: [backend, ollama-egress]
     extra_hosts:
       - host.docker.internal:host-gateway
+    # AIAD only READS the GPU (nvidia-smi) to admit a model that fits fully in VRAM (owner: GPU only, no CPU/RAM
+    # offload); the model itself runs in Ollama on the host. Without it AIAD sees 0 GB VRAM and refuses every request.
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
     environment:
       HOME: /tmp
       PYTHONDONTWRITEBYTECODE: "1"

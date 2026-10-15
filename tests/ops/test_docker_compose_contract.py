@@ -378,6 +378,8 @@ def test_t795_aiad_is_private_reaches_only_host_ollama_and_its_token_is_a_read_o
     assert env["AIAD_ANALYSIS_PROVIDERS"] == "local"                       # no cloud CLI provider in the container
     assert aiad["read_only"] is True and aiad["cap_drop"] == ["ALL"] and aiad["user"] == "10001:10001"
     assert {m["target"]: m["source"] for m in aiad["volumes"]}["/var/lib/aiad"].endswith("/aiad-state")
+    gpu = aiad["deploy"]["resources"]["reservations"]["devices"]
+    assert gpu == [{"driver": "nvidia", "count": "all", "capabilities": ["gpu"]}]   # VRAM read for GPU-only admission
     for name in ("orchestrator", "athena"):
         svc = services[name]
         assert svc["environment"]["AIAD_URL"] == "http://aiad:8766"
