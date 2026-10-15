@@ -381,6 +381,15 @@ class IdeaStore:
             conn.executemany("INSERT OR REPLACE INTO idea_daily_bars VALUES (?,?,?,?,?,?,?)",
                              [(symbol, b.session.isoformat(), b.open, b.high, b.low, b.close, b.volume) for b in bars])
 
+    def replace_daily_bars(self, symbol: str, bars: list[Bar]) -> None:
+        """T-498: swap a symbol's whole daily series in ONE transaction (after Kite re-adjusted its history for a
+        corporate action). Readers see the old series or the new one, never a mix."""
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("DELETE FROM idea_daily_bars WHERE symbol=?", (symbol,))
+            conn.executemany("INSERT INTO idea_daily_bars VALUES (?,?,?,?,?,?,?)",
+                             [(symbol, b.session.isoformat(), b.open, b.high, b.low, b.close, b.volume) for b in bars])
+
     def daily_bars(self, symbol: str) -> list[Bar]:
         with self.connect() as conn:
             rows = conn.execute("SELECT * FROM idea_daily_bars WHERE symbol=? ORDER BY session", (symbol,)).fetchall()
