@@ -75,3 +75,6 @@ The local API token protects mutating routes. Machine-to-machine routes require 
 
 ## 15 Oct 2026: cloud transformation ADRs approved (owner)
 The owner approved ADR-C1..C8 in `docs/transformation/README.md`: Compose modular monolith; SQLite + Parquet/DuckDB, no PostgreSQL in v1; one Oracle Always Free A1 VM (2 OCPU / 12 GB) later, Docker on the laptop until then (this replaces the 11 Oct "no cloud VM" decision for the target); Tailscale-only access; one Kite session owner; long-term storage of Kite data for personal research/ML approved; backups pulled by the laptop when online plus an on-demand export to an external disk, with a hard laptop disk budget; local AI loads only on the GPU. Tickets T-759..T-768 (C-01..C-10).
+
+## 15 Oct 2026: external-disk backups are copy-only (owner)
+Backups to the external disk copy `D:\MarketMind\local-data` and never move or delete anything on D:; D: keeps everything. The owner cleans up older history by hand when D: fills. No automatic move-off-D: step will be built (T-767 revised).

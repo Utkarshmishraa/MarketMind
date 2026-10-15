@@ -48,8 +48,6 @@ and the signal engine is observe-only.
 
 ## Decisions waiting for you
 
-- **External disk:** the backup tool copies `local-data` to E: and keeps D: unchanged. Should it also *move* older
-  history off D: once the copy is verified, to free space?
 - **10-year history:** where is it (external disk or folder)?
 
 ## If something breaks

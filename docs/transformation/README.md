@@ -166,8 +166,9 @@ retention policy. **Owner decision 15 Oct 2026: storing Kite data long term for 
 
 **ADR-C7. Backups off-VM, laptop pulls, external disk on demand.** Nightly SQLite-consistent backup (`VACUUM INTO`) +
 Parquet/candle archive with sha256 manifest. The laptop pulls pending batches when online (resumable, verified,
-acknowledged); the VM releases data only after acknowledgement and retention rules. A separate on-demand step moves
-verified archives from the laptop to an external hard disk and frees laptop space. **Laptop disk is a hard budget**
+acknowledged); the VM releases data only after acknowledgement and retention rules. A separate on-demand step copies
+verified data from the laptop to an external hard disk (copy-only; owner, 15 Oct: D: keeps everything and is
+cleaned up by hand). **Laptop disk is a hard budget**
 (owner, 15 Oct: the PC filled 400 GB and had to be formatted): the receiver refuses to download past a configured free-
 space floor and reports what is pending instead.
 
