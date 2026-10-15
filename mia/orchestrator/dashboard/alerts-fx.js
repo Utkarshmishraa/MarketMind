@@ -98,6 +98,13 @@
     if (side === 'SELL') return false;
     return Number.isFinite(stop) && Number.isFinite(avg) ? stop < avg : true;
   }
+  // T-803: the Desk runs in a frame of the app shell and a click in the shell is not a gesture for this frame (browser
+  // autoplay rule), so the shell posts {mm: 'shell-gesture', v: 1} after its own first gesture. Believed only from the
+  // same-origin parent window; it only resumes audio (the saved mute and volume stay as they are). Pure.
+  function isShellGesture(ev, win) {
+    return Boolean(ev && win && win.parent && win.parent !== win && ev.source === win.parent
+      && ev.origin === (win.location && win.location.origin) && ev.data && ev.data.mm === 'shell-gesture' && ev.data.v === 1);
+  }
   // Candidate events from the monitor payload. Pure: no clock except input.now, no DOM.
   function classify(input, cfg = CONFIG) {
     const out = [], now = input.now, alerts = input.alerts || [], active = input.active || [], day = input.day || istDayOf(now);
@@ -480,7 +487,7 @@
     if (eff.repeat && (played || eff.severity === 'critical')) { rec.plays = 1; rec.nextRepeat = now + eff.repeat.every_s * 1000; }
     return rec;
   }
-  const api = {approachingIds, armRepeats, outputBus, toneLength, soundTimes, soundTestPlan, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
+  const api = {isShellGesture, approachingIds, armRepeats, outputBus, toneLength, soundTimes, soundTestPlan, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
     SOUND_PRIORITY, COALESCE_MS, SOUND_TEST, coalesce, newIdeaIds, chimeAllowed, istHHMM, ideaSubject, rankOf, newIdeaSound, ideaSoundNote, chimeSuppressionReason,
     OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, OWNER_GRACE_MS, DESK_STALE_MS, electSoundOwner, deskMayPlay, createSoundOwner, synth};
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
@@ -807,6 +814,7 @@
     setTimeout(() => { syncCtl(); if (soundReady()) ['pointerdown', 'keydown'].forEach(t => document.removeEventListener(t, unlock, true)); }, 60);
   };
   ['pointerdown', 'keydown'].forEach(t => document.addEventListener(t, unlock, true));
+  root.addEventListener('message', ev => { if (isShellGesture(ev, root)) enable(); });   // T-803: a gesture in the app shell
   (document.querySelector('.topbar-right') || document.querySelector('.topbar') || document.body).prepend(ctl);
   syncCtl();
 
