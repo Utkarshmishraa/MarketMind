@@ -177,7 +177,9 @@ export function atmEntry(atm, symbol) {
   return list.find(e => e?.symbol === symbol) || null;
 }
 
-export function lotSizeOf({ entry, chain, decision }) {
+export function lotSizeOf({ entry, chain, decision, catalogue, symbol }) {
+  const listed = catalogue?.symbols?.[symbol];
+  if (listed?.state === 'FRESH' && isNum(listed.lot_size) && listed.lot_size > 0) return listed.lot_size;
   for (const v of [entry?.lot_size, chain?.lot_size, decision?.lot_size]) if (isNum(v) && v > 0) return v;
   return null;
 }

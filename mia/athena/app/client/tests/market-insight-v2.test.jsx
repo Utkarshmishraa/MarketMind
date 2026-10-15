@@ -511,3 +511,28 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
     expect(text(renderToStaticMarkup(<LiquidityVisual checks={null} />))).toContain('Liquidity UNAVAILABLE: the contract is not in the loaded option chain.');
   });
 });
+
+
+describe('T-773 loading and catalogue lots', () => {
+  it('never infers logout from unread or failed provider status', async () => {
+    const {providerSessionLabel} = await import('../components/market-insight/lib/labels.js');
+    expect(providerSessionLabel(null)).toEqual(['KITE STATUS LOADING', false]);
+    expect(providerSessionLabel(null, {error: 'HTTP 503'})).toEqual(['KITE STATUS UNAVAILABLE', false]);
+    expect(providerSessionLabel({})).toEqual(['KITE STATUS UNKNOWN', false]);
+    expect(providerSessionLabel(F.PROVIDER)).toEqual(['KITE ACTIVE', true]);
+    const html = T({q: 'q3', data: {provider: {data: null, loading: true}, chain: {data: null, loading: true}}});
+    expect(html).toContain('Loading option chain');
+    expect(html).not.toContain('KITE LOGGED OUT');
+  });
+  it('uses the selected fresh catalogue lot without guessing ambiguous lots', async () => {
+    const {lotSizeOf, lotsText} = await import('../components/market-insight/v2/model.js');
+    const catalogue = {symbols: {NIFTY: {state: 'FRESH', lot_size: 65}, BANKNIFTY: {state: 'FRESH', lot_size: 30}}};
+    expect(lotSizeOf({symbol: 'NIFTY', catalogue})).toBe(65);
+    expect(lotsText(6500, lotSizeOf({symbol: 'NIFTY', catalogue}))).toBe('100 lots');
+    expect(lotSizeOf({symbol: 'BANKNIFTY', catalogue})).toBe(30);
+    expect(lotSizeOf({symbol: 'OTHER', catalogue})).toBeNull();
+    expect(lotSizeOf({symbol: 'NIFTY', catalogue: {symbols: {NIFTY: {state: 'FRESH', lot_size: [65, 75]}}}})).toBeNull();
+    expect(lotSizeOf({symbol: 'NIFTY', catalogue: {symbols: {NIFTY: {state: 'STALE', lot_size: 65}}}})).toBeNull();
+    expect(lotSizeOf({entry: {lot_size: 75}})).toBe(75);
+  });
+});

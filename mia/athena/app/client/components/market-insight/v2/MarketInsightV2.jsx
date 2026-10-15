@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import PageHeader from '@/components/ui/PageHeader';
+import { orchestratorBaseUrl } from '@/lib/backend-transport';
 import s from './MarketInsightV2.module.css';
 import ContextBand from './ContextBand';
 import { OiButterfly, QUESTION_VIEWS } from './Questions';
@@ -34,6 +35,12 @@ import {createLearnPreference} from '@/components/ui/learn-preference';
 // Read-only: every request is a GET through this app's relays; nothing here writes, sizes, approves or orders.
 
 /** The read-only config route (app/api/market-insight/context): stale limit, option floors, holidays, session times. */
+export async function loadInstrumentCatalogue(fetcher = fetch) {
+  const response = await fetcher(`${orchestratorBaseUrl()}/api/orchestrator/contract-facts`, {cache: 'no-store'});
+  if (!response.ok) throw new Error(`Instrument catalogue HTTP ${response.status}`);
+  return response.json();
+}
+
 export const fetchContextConfig = o => insightGet('context', null, o);
 
 /** Self-fetching panels: created only when their drawer / question is open. Tests inject fixture-bound views. */
@@ -69,6 +76,7 @@ export default function MarketInsightV2({ initial = {}, renderers = DEFAULT_REND
   const on = k => plan.has(k);
 
   const config = usePoll(o => fetchContextConfig(o), 'context-config', 300000);
+  const catalogue = usePoll(() => loadInstrumentCatalogue(), 'instrument-catalogue', 300000);
   const session = usePoll(() => insightApi.session(), 'session', 15000);
   const indices = usePoll(() => insightApi.indices(), 'indices', 5000);
   const provider = usePoll(() => insightApi.providerStatus(), 'provider', 30000);
@@ -97,8 +105,8 @@ export default function MarketInsightV2({ initial = {}, renderers = DEFAULT_REND
     startTour: () => setUi(u => ({ ...u, tour: 1 })),
     tourNext: () => setUi(u => ({ ...u, tour: u.tour >= TOUR.length ? 0 : u.tour + 1 })),
     tourSkip: () => setUi(u => ({ ...u, tour: 0 })),
-    refresh: () => [config, session, indices, provider, oi, atm, smartMoney, chain, decision].forEach(x => x.reload()),
-  }), [pickSymbol, config, session, indices, provider, oi, atm, smartMoney, chain, decision]);
+    refresh: () => [config, catalogue, session, indices, provider, oi, atm, smartMoney, chain, decision].forEach(x => x.reload()),
+  }), [pickSymbol, config, catalogue, session, indices, provider, oi, atm, smartMoney, chain, decision]);
 
   // The ONE shared stale limit: market_context.yaml stale_after_seconds via the config route. null until it is read
   // (or when it cannot be read): ages are shown, nothing is called LIVE without the limit.
@@ -113,7 +121,7 @@ export default function MarketInsightV2({ initial = {}, renderers = DEFAULT_REND
   return (
     <StaleAfterContext.Provider value={staleAfter}>
       <MarketInsightV2View {...{ symbol, symbols, pair, q, strike, drawer, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter, layoutToggle }}
-        data={{ config, session, indices, provider, oi, atm, smartMoney, chain, decision }} testStatus={testStatus} />
+        data={{ config, catalogue, session, indices, provider, oi, atm, smartMoney, chain, decision }} testStatus={testStatus} />
     </StaleAfterContext.Provider>
   );
 }
@@ -124,7 +132,7 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
   const cfg = data.config?.data || null;
   const entry = atmEntry(data.atm?.data, symbol);
   const oiData = data.oi?.data || null;
-  const lotSize = lotSizeOf({ entry, chain: data.chain?.data, decision: data.decision?.data });
+  const lotSize = lotSizeOf({ entry, chain: data.chain?.data, decision: data.decision?.data, catalogue: data.catalogue?.data, symbol });
   const frozen = frozenInfo(sess, cfg?.schedule);
   const today = sess?.current_date_ist || istDate(oiData?.timestamp) || null;
   // The Δ baseline is the session before the DATA's own date (after the close, yesterday's snapshot vs the day before).
@@ -150,7 +158,7 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
       <PageHeader title="Market insight" meta={`Context first, then questions · ${PROVIDER_NOTE}`}
         purpose={`What the market is doing near the money, then one question at a time. Open interest (OI) is reported by Kite in units and shown in lots too; every PCR names its strike window. ${DECISION_SUPPORT}`} />
       <div className={s.strip} data-tour="strip">
-        <InsightHeader pair={pair} onPair={actions.setPair} session={sess} provider={data.provider?.data} dataSource={source}
+        <InsightHeader pair={pair} onPair={actions.setPair} session={sess} provider={data.provider?.data} providerError={data.provider?.error} dataSource={source}
           onRefresh={actions.refresh} refreshing={data.indices?.loading} />
         <Seg label="Context index" value={symbol} onChange={actions.setSymbol} options={symbols.map(x => [x, x])} />
         <Term id="kite" onOpen={actions.openTerm}>Kite-derived: not independent confirmation</Term>

@@ -6,8 +6,8 @@ import { PAIRS, providerSessionLabel, PROVIDER_NOTE } from './lib/labels';
 // Original header.js: pair selector, session badge (state + IST time), data-source badge, broker session button,
 // manual refresh. The broker button opened a credential modal in the original; credentials are never entered here
 // (T-143): the Kite session is managed in Settings, so the button is a link there.
-export default function InsightHeader({ pair, onPair, session, provider, dataSource, onRefresh, refreshing }) {
-  const [brokerLabel, connected] = providerSessionLabel(provider);
+export default function InsightHeader({ pair, onPair, session, provider, providerError, dataSource, onRefresh, refreshing }) {
+  const [brokerLabel, connected] = providerSessionLabel(provider, {error: providerError});
   const open = Boolean(session?.is_market_open);
   const src = dataSource || 'source not reported';
   const sourceLabel = src === 'KITE_CLOSED' ? 'RECORDED DATA' : src === 'KITE_LIVE' ? 'LIVE DATA' : String(src).toUpperCase();
