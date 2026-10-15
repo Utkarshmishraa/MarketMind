@@ -10,7 +10,9 @@ param(
     # T-791: rebuild and recreate only these Compose services (e.g. -Service orchestrator). The others keep running,
     # so a market-hours fix does not restart the signal engine (minutes of warm-up without stock prices).
     [ValidateSet('client', 'athena', 'orchestrator', 'tracker', 'insight-data', 'signal-engine', 'scheduler', 'aiad')]
-    [string[]]$Service = @()
+    [string[]]$Service = @(),
+    # T-814: -Action snapshot without rebuilding the Orchestrator image (the nightly task snapshots with the running image)
+    [switch]$NoBuild
 )
 
 $ErrorActionPreference = 'Stop'
@@ -113,8 +115,10 @@ try {
         $snapRoot = Join-Path $repoRoot 'local-data\snapshots'
         New-Item -ItemType Directory -Path $snapRoot -Force | Out-Null
         $snapMount = (Resolve-Path -LiteralPath $snapRoot).Path.Replace('\', '/')
-        & docker @dockerArgs build orchestrator
-        if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+        if (-not $NoBuild) {
+            & docker @dockerArgs build orchestrator
+            if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+        }
         $run = @('run', '--rm', '--no-deps', '-v', "${env:MARKETMIND_DATA_ROOT}:/data", '-v', "${snapMount}:/snapshots", 'orchestrator',
                  'python', '-m', 'data_backup.snapshot')
         & docker @dockerArgs @run snapshot --source /data --dest "/snapshots/$stamp"

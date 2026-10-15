@@ -64,10 +64,14 @@ def _int(conf: dict, key: str, default: int) -> int:
 
 # ── pure decisions (unit-tested) ─────────────────────────────────────────────────────────────────────────────────────
 def containers(inspect: list[dict]) -> list[dict]:
-    """`docker inspect` rows -> {name, service, status, health}."""
+    """`docker inspect` rows -> {name, service, status, health}. One-off `docker compose run` containers (the nightly
+    snapshot, T-814) are not services: they share a service's label and healthcheck but serve nothing, so they are
+    never counted, diagnosed or restarted."""
     rows = []
     for c in inspect or []:
         labels = (c.get("Config") or {}).get("Labels") or {}
+        if str(labels.get("com.docker.compose.oneoff", "")).lower() == "true":
+            continue
         state = c.get("State") or {}
         rows.append({"name": str(c.get("Name", "")).lstrip("/"), "service": labels.get("com.docker.compose.service", ""),
                      "status": state.get("Status"), "health": (state.get("Health") or {}).get("Status")})

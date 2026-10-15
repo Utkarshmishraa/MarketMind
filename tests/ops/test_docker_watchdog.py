@@ -22,6 +22,23 @@ def test_inspect_rows_are_read_with_compose_service_names():
                     {"name": "marketmind-local-client-1", "service": "client", "status": "running", "health": None}]
 
 
+def test_one_off_run_containers_are_never_watched():
+    # T-814: `docker compose run` (the nightly snapshot) carries the orchestrator's service label and healthcheck but
+    # serves nothing, so it reads unhealthy. Counted as 'orchestrator' it would be SIGUSR1'd and restarted mid-snapshot,
+    # and its count would mask (or be masked by) the real Orchestrator's, depending on inspect order.
+    snap = row("orchestrator", health="unhealthy")
+    snap["Name"] = "/marketmind-local-orchestrator-run-7c2c628c778b"
+    snap["Config"]["Labels"]["com.docker.compose.oneoff"] = "True"
+    live = row("orchestrator")
+    for order in ([snap, live], [live, snap]):
+        rows = wd.containers(order)
+        assert [r["name"] for r in rows] == ["marketmind-local-orchestrator-1"]
+        state = {}
+        for n in range(5):
+            actions, state = wd.decide(rows, state, 1000.0 + n)
+            assert actions == [] and state["fails"] == {}
+
+
 def test_unhealthy_is_restarted_only_after_the_fail_limit_and_the_orchestrator_is_diagnosed_first():
     rows = wd.containers([row("orchestrator", health="unhealthy"), row("athena")])
     state, now = {}, 1000.0

@@ -28,10 +28,10 @@ hand when D: fills). Snapshots and the external-disk copy are copy-only.
 | Consistent snapshot of the whole data root, services running | 699 s for 604 files / 10 databases / 739 MB | — | `Run-Docker.ps1 -Action snapshot` (T-764) |
 | Restore drill (copy back + integrity + row counts + SHA-256) | 52 s | — | same, drill step |
 | **RTO** (all services back on the restored data) | restore 52 s + `Run-Docker.ps1 -Action up` (~3-5 min on this PC) | **15 min** | restore the snapshot folder into the data root, then `up` |
-| **RPO** (data lost in a disk loss) | last snapshot | **24 h** once a nightly snapshot runs; today: since the last manual snapshot | proposed: a nightly scheduled `-Action snapshot` after 20:00 IST (owner approval needed for the scheduled task) |
+| **RPO** (data lost in a disk loss) | last snapshot | **24 h** | nightly task 'MarketMind nightly snapshot' at 22:00 IST (T-814, owner approval 15 Oct): snapshot + restore drill, results in `local-data\snapshots\nightly.jsonl` |
 | Live ticks lost while a service is down | not recoverable from history | — | historical candles refill bars (DF-3); missed ticks are not reconstructed (master prompt 5.5) |
 
 ## Pending
 - Daily growth from the watchdog's samples (from 16 Oct); update this file after one week of samples.
-- Owner: approve a nightly snapshot task, then the RPO becomes 24 h.
+- Nightly snapshots add ~0.8 GB per night on D: (copy-only, removed by hand). They sit outside the data root, so the watchdog's size samples do not count them; its free-space check on D: does.
 - Re-measure on the cloud VM before the move.

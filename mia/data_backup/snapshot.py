@@ -94,7 +94,10 @@ def backup_sqlite(src: Path, dst: Path) -> None:
     target = sqlite3.connect(dst)
     try:
         source.execute(f"PRAGMA busy_timeout = {BUSY_MS}")
-        source.backup(target, pages=4096, sleep=0.01)
+        # T-814: ONE step (pages=-1). A stepwise copy restarts from page 1 whenever another connection writes the
+        # source between steps (sqlite3_backup_step), so a database logged to every few seconds never finished.
+        # One step reads one consistent WAL snapshot; the services keep writing meanwhile.
+        source.backup(target, pages=-1)
         target.execute("PRAGMA journal_mode = DELETE")      # the snapshot is one self-contained file
     finally:
         target.close()
