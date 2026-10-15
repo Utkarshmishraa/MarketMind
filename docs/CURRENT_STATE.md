@@ -1,6 +1,31 @@
-# Current state — 9 Oct 2026, ~06:40 IST (update this file at the end of every working session)
+# Current state — 15/16 Oct 2026 night (update this file at the end of every working session)
 
-## HAND-OFF 9 Oct 2026 ~06:40 IST (supersedes the 03:25 block below)
+## HAND-OFF 16 Oct 2026 ~00:30 IST (supersedes every block below; those describe the old WSL/systemd runtime)
+
+- **Runtime:** Docker Desktop on the PC `utkarsh-1` (WSL2 backend), data under `D:\MarketMind\local-data\docker`.
+  Only the client is published (`127.0.0.1:3300`, Tailscale `https://utkarsh-1.tailfa041a.ts.net`). Deploy with
+  `powershell -ExecutionPolicy Bypass -Command "& 'D:\MarketMind\deploy\docker\Run-Docker.ps1' -Action up -Service <names>"`
+  (never `-File`; outside the 08:15-15:45 freeze). The old WSL/systemd stack and its launchers are not the live runtime.
+- **Code:** develop is ahead of main (the owner merges develop -> main PRs; after each merge, merge main back into
+  develop: the merge commit is the only difference). Full release gate PASSED on `21f05152` (15 Oct 23:10); later
+  commits passed their suites and run in the next gate. Push from Windows PowerShell (WSL pushes hang on credentials).
+- **Scheduled tasks (Windows, current user):** `MarketMind Docker watchdog` (every 2 min; ignores one-off run
+  containers), `MarketMind nightly snapshot` (22:00 IST; result line in `local-data\snapshots\nightly.jsonl`, ok only
+  with COMPLETE + DRILL_OK). Windows Time syncs to time.windows.com.
+- **Check on the 16 Oct session:** T-772 NIFTY/BANKNIFTY PDH/PDL in the pre-market plan after ~09:00; T-808 option
+  idea cards with source KITE_WS_LIVE; T-803 Desk sound without re-enabling; T-602 Desk case file loads evidence on open
+  (/monitor bytes with pending cards); T-814 the 16 Oct 22:00 snapshot line ok=true; T-493 CONFLICT flags if engines
+  disagree; T-495 India VIX line on cards (fills after the daily scan stores INDIA_VIX).
+- **Rules learned 15 Oct:** never edit `scripts/release-gate.sh` during a gate; no Docker build/deploy or test runs
+  during a gate (timing tests fail under load); run the whole `tests/ops` suite after adding an HTTP route.
+- **Open work:** docs/BOARD.md (status block). Deferred on purpose to a non-trading day with owner review: T-367 desk
+  login / write guard (design in docs/reviews/2026-10/t367-security-review.md), T-823 FastAPI/Starlette major upgrade,
+  T-808 tier A broad subscriptions. Codex tickets: T-813, T-815..T-818, T-822 (T-819 blocked on an owner decision).
+- **Docs of this cycle:** docs/transformation/ (STATUS-2026-10-15, DATA-RIGHTS, STORAGE-BUDGET,
+  SECURITY-DEPENDENCIES-2026-10-15, LEDGER), docs/reviews/2026-10-15-dashboard-review.md, T-497 closure.
+
+
+## HAND-OFF 9 Oct 2026 ~06:40 IST (superseded by the 16 Oct block above)
 
 - **Live = e0bd300** (full gate passed, deployed 06:37). Demo check: only FAIL is the Kite login (user, after 06:00).
 - **Being promoted ~06:40:** develop with T-418, T-428, T-449, T-480, T-417, T-461, T-471, T-438, T-465 (all reviewed).
