@@ -478,8 +478,9 @@ body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-r
 /* T-603 (user 9 Oct ~18:40 / ~18:50): desk tabs at the top of the list column. Fixed height from the first paint (CLS 0):
    the three main tabs in equal columns (label up to two lines, badge pinned top-right) and a small second line with
    "Other" and "All". Fonts: labels 13 px, badges and the small tabs 12 px (T-509 floor). */
-.dv-desktabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 38px 20px; gap: 4px; padding: 6px 8px 4px;
-  height: 62px; box-sizing: content-box; border-bottom: 1px solid var(--dv-line); flex: none; }
+.dv-desktabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(38px, auto) 22px; gap: 4px; padding: 6px 8px 4px;
+  /* 15 Oct: a fixed 62px height let two-line tab labels overlap the "Other / All types" row */
+  box-sizing: content-box; border-bottom: 1px solid var(--dv-line); flex: none; }
 .dv-dtab { position: relative; display: flex; align-items: center; justify-content: flex-start; text-align: left; min-width: 0;
   border: 1px solid var(--dv-line); background: var(--dv-s2); color: var(--dv-mu); border-radius: 6px; padding: 1px 24px 1px 7px; cursor: pointer;
   font: 600 13px/16px var(--dv-font); overflow: hidden; }
@@ -619,8 +620,9 @@ body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-r
 /* T-736: every stage count stays reachable when its clearer lane name needs more width. */
 .dv-stagestrip { display: flex; align-items: stretch; height: 28px; margin: 0 0 4px; border-top: 1px solid var(--dv-line); border-bottom: 1px solid var(--dv-line); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; flex: none; background: var(--dv-s2); }
 .dv-stagestrip::-webkit-scrollbar { display: none; }
-.dv-stagebtn { flex: 0 0 auto; min-width: max-content; display: inline-flex; align-items: center; justify-content: center; gap: 1px; border: 0; background: transparent; color: var(--dv-mu); letter-spacing: -0.01em;
-  font: inherit; font-size: 12px; padding: 0 1px; cursor: pointer; position: relative; white-space: nowrap; }
+.dv-stagebtn { flex: 1 0 auto; min-width: max-content; display: inline-flex; align-items: center; justify-content: center; gap: 4px; border: 0; background: transparent; color: var(--dv-mu); letter-spacing: -0.01em;
+  /* 15 Oct: 1px padding ran the labels and counts together ("Watch0Trigger0To approve0") */
+  font: inherit; font-size: 12px; padding: 0 8px; cursor: pointer; position: relative; white-space: nowrap; }
 .dv-stagebtn + .dv-stagebtn { box-shadow: inset 1px 0 0 var(--dv-line); }
 .dv-stagebtn:hover { background: var(--dv-s3); color: var(--dv-tx); }
 .dv-stagebtn .dv-stagen { font-family: var(--dv-font); font-variant-numeric: tabular-nums; font-weight: 700; color: var(--dv-tx); font-size: 12px; }

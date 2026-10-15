@@ -411,8 +411,11 @@ async def run_analysis(
     # T-409 / U2: single-source integrity checks for the context card's evidence (fail closed: a blocking FAIL is a
     # named DATA_INTEGRITY_<CHECK> finding, never "providers disagree").
     kite_latest = ((source_state or {}).get("latest") or {}).get("ZERODHA") or {}
+    # 15 Oct live defect: evidence fetched during this cycle (the option chain arrives seconds after ``now``) was
+    # judged against the cycle's start and failed as "-14 s old"; freshness is judged when the checks run.
     integrity = data_integrity.run_checks(
-        now=now, spot_price=kite_latest.get("price", tech.close), spot_observed_at=kite_latest.get("observed_at"),
+        now=datetime.now(timezone.utc), spot_price=kite_latest.get("price", tech.close),
+        spot_observed_at=kite_latest.get("observed_at"),
         chain=oi_payload, atm_strike=(oi_payload or {}).get("atm_strike") if isinstance(oi_payload, dict) else None,
         session_candles=session_candles, session_open=session_open_utc,
         freshness_seconds=settings.freshness_seconds, rate=market_rates.risk_free_rate())

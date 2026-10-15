@@ -83,6 +83,10 @@ async function mockBackends(page: Page, base: string) {
       expect(target.searchParams.get('tab'), 'Athena /chat should open AIAD Knowledge').toBe('knowledge');
       return route.fulfill({status: 200, contentType: 'text/html', body: '<!doctype html><html lang="en"><head><title>SIMULATED AIAD Knowledge</title></head><body><main><h1>Knowledge</h1><p>SIMULATED fixture</p></main></body></html>'});
     }
+    // T-771: the Desk frame is the Orchestrator dashboard proxied at /orchestrator-ui on this origin (a backend page).
+    if (url.origin === origin && url.pathname.startsWith('/orchestrator-ui')) {
+      return route.fulfill({status: 200, contentType: 'text/html', body: '<!doctype html><html lang="en"><head><title>SIMULATED Desk</title></head><body><main><h1>Desk</h1><p>SIMULATED fixture</p></main></body></html>'});
+    }
     const backend = !appOrigins.has(url.origin) || url.pathname.startsWith('/api/') || url.pathname.startsWith('/mia-backend/');
     if (!backend) return route.continue();
     // Charts keeps separate EventSource connections for idea updates and live

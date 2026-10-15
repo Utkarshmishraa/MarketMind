@@ -21,7 +21,11 @@ def _git(*args: str) -> str | None:
         return None
 
 
-_COMMIT = _git("rev-parse", "--short", "HEAD")
+import os
+
+# Docker images carry no git: the runner passes the built commit as MARKETMIND_BUILD_SHA (15 Oct: every decision
+# was stamped code_commit "unknown" in Docker). Git of a checkout wins when present.
+_COMMIT = _git("rev-parse", "--short", "HEAD") or (os.getenv("MARKETMIND_BUILD_SHA") or "").strip() or None
 _DESCRIBE = _git("describe", "--tags", "--always", "--dirty")
 
 

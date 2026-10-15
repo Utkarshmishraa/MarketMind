@@ -8,7 +8,7 @@ html,body{height:100%;margin:0;background:#10120f;color:#f0f2e9;font:14px sans-s
 
 async function mockFrame(page: Page) {
   await page.route('**/mia-backend/orchestrator/health', route => route.fulfill({status: 200, body: 'ok'}));
-  await page.route('http://127.0.0.1:8001/', route => route.fulfill({status: 200, contentType: 'text/html', body: embeddedDesk}));
+  await page.route('**/orchestrator-ui', route => route.fulfill({status: 200, contentType: 'text/html', body: embeddedDesk}));
 }
 
 test('T-650 frame fills the shell and Orchestrator help moves into the ? menu', async ({page}) => {
@@ -17,6 +17,7 @@ test('T-650 frame fills the shell and Orchestrator help moves into the ? menu', 
     await page.setViewportSize({width, height});
     await page.goto('/orchestrator');
     const frame = page.frameLocator('iframe[title="Market Orchestrator dashboard"]');
+    await expect(page.locator('iframe[title="Market Orchestrator dashboard"]')).toHaveAttribute('src', /\/orchestrator-ui$/);   // T-771
     const lane = frame.getByTestId('first-lane-row');
     await expect(lane).toBeVisible();
     await expect(page.getByText('About', {exact: true})).toHaveCount(0);

@@ -73,6 +73,40 @@ SYSTEM_LINKS = [
 ]
 
 
+# Docker mode (15 Oct): the loopback ports above are WSL-era; inside the Athena container 127.0.0.1 is Athena itself, so
+# 19 of 20 rows read DOWN. Probes go to the compose service names (AIAD and Ollama run on the Windows host), links to
+# this site's own paths, and services the Docker stack does not run are NOT_DEPLOYED rather than DOWN.
+DOCKER_PROBE_HOSTS = {
+    "127.0.0.1:3000": "client:3000", "127.0.0.1:8001": "orchestrator:8001", "127.0.0.1:8002": "tracker:8002",
+    "127.0.0.1:8004": "insight-data:8004", "127.0.0.1:3100": "host.docker.internal:3100",
+    "127.0.0.1:8766": "host.docker.internal:8766", "127.0.0.1:11434": "host.docker.internal:11434",
+}
+DOCKER_LINK_PREFIXES = (
+    ("http://127.0.0.1:3000/", "/"), ("http://127.0.0.1:8001/docs", "/mia-backend/orchestrator/docs"),
+    ("http://127.0.0.1:8001/", "/orchestrator-ui/"), ("http://127.0.0.1:8000/docs", "/mia-backend/athena/docs"),
+    ("http://127.0.0.1:8002/docs", "/mia-backend/tracker/docs"),
+)
+DOCKER_NOT_DEPLOYED = {"Project Insight"}
+
+
+def _docker_mode() -> bool:
+    import os
+    return os.getenv("MARKETMIND_DOCKER_NETWORK", "").strip() == "1"
+
+
+def _docker_probe(url: str) -> str:
+    for loopback, service in DOCKER_PROBE_HOSTS.items():
+        url = url.replace(f"http://{loopback}", f"http://{service}")
+    return url
+
+
+def _docker_link(url: str) -> str:
+    for prefix, local in DOCKER_LINK_PREFIXES:
+        if url.startswith(prefix):
+            return local + url[len(prefix):]
+    return url
+
+
 @router.get("/system/links")
 def system_links() -> dict:
     import time
@@ -89,8 +123,12 @@ def system_links() -> dict:
         state = "UP" if code < 400 or code in (401, 403) else "DEGRADED"
         return {"status": state, "http": code, "ms": int((time.monotonic() - started) * 1000)}
 
-    probes = sorted({p for _, _, _, p, _ in SYSTEM_LINKS})
+    docker = _docker_mode()
+    rows = [(g, n, _docker_link(u) if docker else u, _docker_probe(p) if docker else p, d) for g, n, u, p, d in SYSTEM_LINKS]
+    skipped = DOCKER_NOT_DEPLOYED if docker else set()
+    probes = sorted({p for _, n, _, p, _ in rows if n not in skipped})
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = dict(zip(probes, pool.map(check, probes)))
-    return {"items": [{"group": g, "name": n, "url": u, "description": d, **results[p]}
-                      for g, n, u, p, d in SYSTEM_LINKS]}
+    not_deployed = {"status": "NOT_DEPLOYED", "http": None, "ms": None}
+    return {"items": [{"group": g, "name": n, "url": u, "description": d,
+                       **(not_deployed if n in skipped else results[p])} for g, n, u, p, d in rows]}

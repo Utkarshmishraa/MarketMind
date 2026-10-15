@@ -1,6 +1,7 @@
 """T-278 / T-318 (R-092): live liquidity quote at approval, from the Insight chain (cached, single in-flight)."""
 import asyncio
 from datetime import datetime, timezone
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -200,7 +201,7 @@ class RoutedClient(FakeClient):
         await asyncio.sleep(self.delay)
         if self.status != 200:
             return type("R", (), {"status_code": self.status, "json": lambda s: {"detail": "Kite is not logged in"}})()
-        wanted = url.split("?ts=", 1)[1].split(",")
+        wanted = parse_qs(urlsplit(url).query).get("ts", [""])[0].split(",")   # parsed as a real server would
         known = set(self.quotes) | self.missing | self.pending
         body = {"source": "KITE_LIVE", "provider": "KITE",
                 "quotes": {t: self.quotes[t] for t in wanted if t in self.quotes},
@@ -365,6 +366,22 @@ def test_missing_and_invalid_contracts_are_cached_pending_ones_are_asked_again()
     assert calls[1:] == ["http://127.0.0.1:8004/api/market/option-quotes?ts=C26OCT1CE"]
 
 
+def test_symbols_with_an_ampersand_do_not_cut_the_batch_short():
+    """T-789 (live 15 Oct 10:00): GVT&D / M&M sent raw in ?ts= split the query at '&', so every later contract read
+    'Kite returned no quote' and the whole Desk was BLOCKED."""
+    fresh = datetime.now(timezone.utc).isoformat()
+    symbols = ["ABB26OCT6800PE", "GVT&D26OCT4000PE", "M&M26OCT3000CE", "ATHERENERG26OCT1440PE"]
+    calls = []
+    factory = routed(calls, None, quotes={t: stock_quote(fresh, tradingsymbol=t) for t in symbols})
+
+    async def cycle():
+        await liquidity.prefetch_contract_quotes(symbols, factory)
+        return {t: await liquidity.fetch_contract_quote(t) for t in symbols}
+    got = asyncio.run(cycle())
+    assert len(calls) == 1 and "%26" in calls[0]
+    assert {t: (q or {}).get("tradingsymbol") for t, (q, _why) in got.items()} == {t: t for t in symbols}
+
+
 def test_concurrent_reads_share_one_fetch():
     fresh = datetime.now(timezone.utc).isoformat()
     symbols = [f"STOCK{i}26OCT100CE" for i in range(40)]
@@ -407,3 +424,60 @@ def test_index_contract_in_the_chain_does_not_read_the_single_quote():
     body = chain(ts=datetime.now(timezone.utc).isoformat())
     q = asyncio.run(liquidity.option_quote("X", CONTRACT, LIMITS, routed(calls, None, chain_body=body)))
     assert q["verdict"] == "OK" and len(calls) == 1 and "/option-chain/X" in calls[0]
+
+
+
+def test_t790_stock_option_card_gets_its_premium_from_the_batched_contract_quote(monkeypatch):
+    """T-790 (live 15 Oct 10:48): every stock-option watchlist card read 'live option quote unavailable (Insight chain
+    not reachable)', because the card asked only for Insight's chain and Insight builds index chains only (a stock
+    answers 400 'Unknown symbol'). The card must read the batched single-contract quote. SIMULATED quote."""
+    import orchestrator.desk_watch_router as router_mod
+    from types import SimpleNamespace
+    from orchestrator.desk_watch_router import build_router
+    from orchestrator.ideas import liquidity
+    from orchestrator import desk_watch as dw
+    from orchestrator.tests.test_desk_watch import idea
+    from fastapi import FastAPI
+
+    fixed = datetime(2026, 10, 15, 11, 20, tzinfo=dw.IST)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed.astimezone(tz) if tz else fixed
+
+    monkeypatch.setattr(router_mod, "datetime", Clock)
+    liquidity.CACHE.clear()
+    liquidity.reset_quote_state()
+    monkeypatch.setenv("INSIGHT_OPTION_BASE_URL", "http://127.0.0.1:8004")
+    calls = []
+    ts = "HDFCBANK26OCT720CE"
+    quotes = {ts: stock_quote(datetime.now(timezone.utc).isoformat(), ltp=12.35, tradingsymbol=ts)}
+    monkeypatch.setattr(liquidity, "httpx", SimpleNamespace(AsyncClient=lambda timeout: RoutedClient(calls, None, quotes=quotes)))
+
+    hd = idea("WATCH", symbol="HDFCBANK", idea_id="i-hd",
+              contract={"tradingsymbol": ts, "label": "HDFCBANK OCT 720 CE", "option_type": "CE", "strike": 720.0,
+                        "expiry": "2026-10-27"})
+
+    class Repo:
+        def latest_decision(self):
+            return None
+
+    class Insight:
+        async def get(self, symbol):
+            return {"available": False, "reason": "INSIGHT_UNREACHABLE"}
+
+    class Store:
+        inbox = SimpleNamespace(get=lambda key: None)
+
+        def ideas(self, *a):
+            return [hd]
+
+    app = FastAPI()
+    app.include_router(build_router(Repo(), Store(), SimpleNamespace(freshness_seconds=60), None, Insight()))
+    rows = TestClient(app).get("/api/orchestrator/desk/watch").json()["watchlist"]["rows"]
+    card = next(r for r in rows if r.get("symbol") == "HDFCBANK")
+    assert card["premium"]["value"] == 12.35, card["premium"]
+    assert sum("option-quotes" in c for c in calls) == 1          # one batched request for the watchlist
+    liquidity.CACHE.clear()
+    liquidity.reset_quote_state()

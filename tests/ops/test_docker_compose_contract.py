@@ -46,6 +46,16 @@ def test_windows_runner_removes_services_from_the_previous_compose_setup():
     assert "@('down', '--remove-orphans')" in runner
 
 
+def test_windows_runner_can_recreate_named_services_only():
+    # T-791: a market-hours fix to one service must not restart the signal engine (minutes of warm-up).
+    runner = DOCKER_RUNNER.read_text(encoding="utf-8")
+    assert "[string[]]$Service = @()" in runner
+    assert "& docker @dockerArgs build @Service" in runner
+    assert "@('up', '--detach', '--no-build', '--no-deps') + $Service" in runner
+    names = runner.split("[ValidateSet('client', 'athena'", 1)[1].split(")]", 1)[0]
+    assert set(re.findall(r"'([a-z-]+)'", "'client', 'athena'" + names)) == EXPECTED_SERVICES
+
+
 def test_retired_wifi_gateway_implementation_and_launchers_are_absent():
     retired = [
         ROOT / "mia" / "athena" / "app" / "client" / "scripts" / "lan-gateway.mjs",
@@ -343,3 +353,10 @@ def test_python_services_send_telemetry_to_the_orchestrator_collector():
         if name == "client":
             continue
         assert service["environment"]["MARKET_TELEMETRY_URL"] == "http://orchestrator:8001/api/operations/events", name
+
+
+def test_python_services_receive_the_build_commit_for_provenance():
+    services = load_compose()["services"]
+    for name, service in services.items():
+        if name != "client":
+            assert service["environment"]["MARKETMIND_BUILD_SHA"] == "${MARKETMIND_BUILD_SHA:-}", name

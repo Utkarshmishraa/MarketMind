@@ -1,5 +1,5 @@
 import {describe,it,expect,vi} from 'vitest';
-import {backendUrl,createReadTransport,isTrustedAppHostname,isTailnetHostname} from '../lib/backend-transport';
+import {athenaStreamBaseUrl,backendUrl,createReadTransport,isTrustedAppHostname,isTailnetHostname,orchestratorDashboardUrl} from '../lib/backend-transport';
 describe('direct backend transport',()=>{
   it('trusts loopback and private Tailscale Serve hosts for app controls',()=>{
     expect(isTrustedAppHostname('localhost')).toBe(true);
@@ -28,5 +28,18 @@ describe('direct backend transport',()=>{
     const read=createReadTransport(fetcher);
     await read('/news');await read('/news');await read('/live-prices');await read('/live-prices');
     expect(fetcher).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('T-771 Docker localhost: desk frame and streams stay on this origin',()=>{
+  const at=href=>{const u=new URL(href);return {origin:u.origin,hostname:u.hostname,protocol:u.protocol};};
+  it('embeds the desk through /orchestrator-ui on loopback and on the tailnet (never the unpublished :8001)',()=>{
+    expect(orchestratorDashboardUrl(at('http://127.0.0.1:3300/orchestrator'))).toBe('http://127.0.0.1:3300/orchestrator-ui');
+    expect(orchestratorDashboardUrl(at('http://localhost:3300/orchestrator'))).toBe('http://localhost:3300/orchestrator-ui');
+    expect(orchestratorDashboardUrl(at('https://utkarsh-1.tailfa041a.ts.net/orchestrator'))).toBe('https://utkarsh-1.tailfa041a.ts.net/orchestrator-ui');
+  });
+  it('streams through the same-origin Athena proxy on loopback (never the unpublished :8000)',()=>{
+    expect(athenaStreamBaseUrl(at('http://127.0.0.1:3300/chart'))).toBe('/mia-backend/athena');
+    expect(athenaStreamBaseUrl(at('https://utkarsh-1.tailfa041a.ts.net/chart'))).toBe('/mia-backend/athena');
   });
 });

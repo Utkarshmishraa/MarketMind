@@ -28,6 +28,7 @@ import logging
 import os
 import re
 import time
+from urllib.parse import quote as _url_quote
 from datetime import date, datetime, timezone
 
 import httpx
@@ -189,7 +190,10 @@ async def _load_batch(symbols: list[str], client_factory) -> dict:
     try:
         factory = client_factory or (lambda t: httpx.AsyncClient(timeout=t))
         async with factory(timeout) as client:
-            response = await client.get(f"{_base()}/api/market/option-quotes?ts={','.join(symbols)}")
+            # T-789: encode each symbol; a raw '&' (GVT&D, M&M) split the query and every later contract read as
+            # "Kite returned no quote", blocking the whole Desk.
+            ts = ",".join(_url_quote(s, safe="") for s in symbols)
+            response = await client.get(f"{_base()}/api/market/option-quotes?ts={ts}")
             try:
                 body = response.json()
             except Exception:   # noqa: BLE001 - a non-JSON body is just an unusable answer

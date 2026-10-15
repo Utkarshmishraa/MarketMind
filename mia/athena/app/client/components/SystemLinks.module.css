@@ -11,6 +11,7 @@
 .up { background: var(--buy-text); }
 .degraded { background: var(--watch-text); }
 .down { background: var(--sell-text); }
+.notDeployed { background: var(--muted); }
 .name { font-weight: 600; font-size: 14px; }
 .status { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .desc { grid-column: 2 / 4; font-size: 13px; color: var(--muted); }

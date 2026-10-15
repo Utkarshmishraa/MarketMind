@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 // T-389.15: the Orchestrator page shows its name ONCE. The shell names it (top-bar link, or the status strip when the bar is
 // collapsed, T-385); the page itself keeps only a screen-reader <h1>; the embedded dashboard hides its own brand in a frame.
-const EMBED_URL = 'http://127.0.0.1:8001';
+const EMBED_URL = 'http://127.0.0.1:3300/orchestrator-ui';   // T-771: same origin, never the unpublished :8001
 // The page decides the dashboard URL in the browser (useState('') + useEffect). Static rendering runs no effects, so the
 // test hands the page its decided URL through useState; every other useState call is the real one.
 vi.mock('react', async (importOriginal) => {

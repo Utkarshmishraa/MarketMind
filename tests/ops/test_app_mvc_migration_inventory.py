@@ -53,7 +53,7 @@ def test_migration_ledger_covers_the_current_application_surface():
         "Athena FastAPI": 135,
         "Orchestrator FastAPI": 127,
         "Trade Tracker FastAPI": 24,
-        "Insight Data FastAPI": 34,
+        "Insight Data FastAPI": 36,   # T-777: instrument-master status + as-of
     }
     assert counts == expected
     assert next_methods == 66
@@ -61,17 +61,17 @@ def test_migration_ledger_covers_the_current_application_surface():
     assert sum(expected[key] for key in ("Athena Next.js pages", "AIAD Next.js web")) == 21
     assert next_methods + aiad_methods + sum(expected[key] for key in (
         "Athena FastAPI", "Orchestrator FastAPI", "Trade Tracker FastAPI", "Insight Data FastAPI"
-    )) == 388
+    )) == 390
     assert "| Athena Next.js pages | 20 |" in ledger
     assert "| Athena Next.js API | 0 pages | 66 across 57 route modules |" in ledger
     assert "| AIAD Next.js web | 1 page | 2 handlers across 1 route module |" in ledger
     for service, count in (
         ("Athena FastAPI", 135), ("Orchestrator FastAPI", 127),
-        ("Trade Tracker FastAPI", 24), ("Insight Data FastAPI", 34),
+        ("Trade Tracker FastAPI", 24), ("Insight Data FastAPI", 36),
     ):
         assert f"| {service} | — | {count} declarations |" in ledger
     assert "page/view" in ledger
     assert "Complete as part of the broker feature extraction" in ledger
     assert "All 10 route modules delegate to a shared controller and server service" in ledger
     assert "The migration remains incomplete: waves 3–6 are still open" in ledger
-    assert "The migration is complete only when all 21 pages and all 388 declared HTTP handlers" in ledger
+    assert "The migration is complete only when all 21 pages and all 390 declared HTTP handlers" in ledger

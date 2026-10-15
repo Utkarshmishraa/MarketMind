@@ -122,3 +122,44 @@ def test_backtest_fetch_cli_exit_code_for_session_expired(monkeypatch, capsys):
     monkeypatch.setattr("market_observability.client.configure", lambda name: SimpleNamespace(close=lambda: None))
     assert cli.main(["fetch"]) == EXIT_KITE_SESSION
     assert kite_session.MESSAGE in capsys.readouterr().err
+
+
+def test_fetch_retries_rate_limits_with_backoff_then_succeeds():
+    """DF-3: the old retry loop never retried; a 429 now backs off and the next attempt is used."""
+    calls, sleeps = [], []
+
+    def handler(request):
+        calls.append(1)
+        if len(calls) < 3:
+            return httpx.Response(429, json={"status": "error"})
+        return httpx.Response(200, json={"provider": "KITE", "candles": [["2026-10-05T09:15:00+0530", 1, 2, 1, 2, 10]]})
+
+    async def sleep(s):
+        sleeps.append(s)
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            from datetime import datetime
+            start = datetime(2026, 10, 5, tzinfo=fetch_minute_history.IST)
+            return await fetch_minute_history.fetch(client, SETTINGS, None, None, 1, "minute", start,
+                                                    start.replace(hour=16), sleep=sleep)
+    rows = asyncio.run(go())
+    assert len(rows) == 1 and len(calls) == 3 and sleeps == [2.0, 4.0]
+
+
+def test_fetch_never_retries_an_invalid_session():
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(403, json={}))) as client:
+            from datetime import datetime
+            start = datetime(2026, 10, 5, tzinfo=fetch_minute_history.IST)
+            return await fetch_minute_history.fetch(client, SETTINGS, None, None, 1, "minute", start, start.replace(hour=16))
+    with pytest.raises(KiteSessionInvalid):
+        asyncio.run(go())
+
+
+def test_a_stored_range_with_a_holed_session_is_fetched_again():
+    full = [[f"2026-10-14T{9 + (15 + m) // 60:02d}:{(15 + m) % 60:02d}:00+0530", 1, 1, 1, 1, 1] for m in range(360)]
+    holed = [r for r in full if not r[0].startswith("2026-10-14T10:30")]
+    from datetime import date as _d
+    assert fetch_minute_history.incomplete_sessions({"candles": full}, _d(2026, 10, 14), _d(2026, 10, 14), "STOCK") == []
+    assert fetch_minute_history.incomplete_sessions({"candles": holed}, _d(2026, 10, 14), _d(2026, 10, 14), "STOCK") == ["2026-10-14"]

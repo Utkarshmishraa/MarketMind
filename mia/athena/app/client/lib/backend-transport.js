@@ -39,20 +39,21 @@ export const isLoopbackHostname = (name) => ['localhost', '127.0.0.1', '[::1]', 
 export const isTailnetHostname = (name) => /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ts\.net$/i.test(String(name || '').trim());
 export const isTrustedAppHostname = (name) => isLoopbackHostname(name) || isTailnetHostname(name);
 
-// Streams (SSE, WebSocket) stay direct to Athena on this PC: the Next proxy times out long-lived connections.
-// Remote streams use the same-origin proxy; an EventSource reconnects when the proxy closes it.
+// Streams use the same-origin proxy everywhere; an EventSource reconnects when the proxy closes it. T-771: Docker
+// publishes only the client port, so the old direct :8000 URL on loopback never connected (WebSockets then report
+// 'closed' and the page polls). NEXT_PUBLIC_AI_BASE_URL still opts into a direct Athena URL.
 export function athenaStreamBaseUrl(location = isServer() ? null : window.location) {
   if (process.env.NEXT_PUBLIC_AI_BASE_URL) return trimSlash(process.env.NEXT_PUBLIC_AI_BASE_URL);
   if (!location) return athenaBaseUrl();
-  if (!isLoopbackHostname(location.hostname)) return ATHENA_PROXY_PATH;
-  return `${location.protocol}//${location.hostname}:${process.env.NEXT_PUBLIC_AI_PORT || '8000'}`;
+  return ATHENA_PROXY_PATH;
 }
 
-// The Orchestrator dashboard: direct on this PC, through this origin when reached remotely.
+// The Orchestrator dashboard: always through this origin (T-771: on Docker the direct :8001 frame was blank on
+// localhost, because only the client port is published). NEXT_PUBLIC_ORCHESTRATOR_URL still opts into a direct URL.
 export const ORCHESTRATOR_DASHBOARD_PATH = '/orchestrator-ui';
 export function orchestratorDashboardUrl(location) {
   if (process.env.NEXT_PUBLIC_ORCHESTRATOR_URL) return trimSlash(process.env.NEXT_PUBLIC_ORCHESTRATOR_URL);
-  if (location && !isLoopbackHostname(location.hostname)) return `${location.origin}${ORCHESTRATOR_DASHBOARD_PATH}`;
+  if (location?.origin) return `${location.origin}${ORCHESTRATOR_DASHBOARD_PATH}`;
   return 'http://127.0.0.1:8001';
 }
 

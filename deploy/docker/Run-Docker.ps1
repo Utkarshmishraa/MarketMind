@@ -6,7 +6,11 @@ param(
     [string]$MachineRole = '',
     # T-760: this host's Kite redirect URL (registered in the Kite developer app). Saved under local-data, outside Git,
     # and reused by later runs; when never set, Settings shows NOT CONFIGURED.
-    [string]$KiteRedirectUrl = ''
+    [string]$KiteRedirectUrl = '',
+    # T-791: rebuild and recreate only these Compose services (e.g. -Service orchestrator). The others keep running,
+    # so a market-hours fix does not restart the signal engine (minutes of warm-up without stock prices).
+    [ValidateSet('client', 'athena', 'orchestrator', 'tracker', 'insight-data', 'signal-engine', 'scheduler')]
+    [string[]]$Service = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -102,9 +106,14 @@ try {
     $dockerArgs = @('compose', '--project-name', 'marketmind-local', '--file', 'compose.yaml')
     switch ($Action) {
         'up' {
-            & docker @dockerArgs build
+            & docker @dockerArgs build @Service
             if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
-            $dockerArgs += @('up', '--detach', '--no-build', '--remove-orphans')
+            if ($Service.Count -gt 0) {
+                $dockerArgs += @('up', '--detach', '--no-build', '--no-deps') + $Service
+                Write-Host "Recreating only: $($Service -join ', '); the other services keep their running version." -ForegroundColor Yellow
+            } else {
+                $dockerArgs += @('up', '--detach', '--no-build', '--remove-orphans')
+            }
         }
         'down' { $dockerArgs += @('down', '--remove-orphans') }
         'build' { $dockerArgs += @('build') }

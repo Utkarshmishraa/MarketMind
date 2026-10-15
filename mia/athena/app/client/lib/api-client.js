@@ -349,14 +349,31 @@ export function deletePortfolio(portfolioId) {
  */
 export function subscribeLivePricesStream(onPrice, symbols) {
   const qs = symbols?.length ? `?symbols=${symbols.map(encodeURIComponent).join(',')}` : '';
-    // SSE is proxied by Next on the current origin. A direct :8000 URL works only on
-    // the host browser and fails in Docker/Tailscale where Athena is private.
-    const es = new EventSource(`/api/zerodha/prices/stream${qs}`);
-  es.onmessage = (evt) => {
-    try { onPrice(JSON.parse(evt.data)); } catch { /* ignore parse errors */ }
+  // SSE is proxied by Next on the current origin. A direct :8000 URL works only on
+  // the host browser and fails in Docker/Tailscale where Athena is private.
+  // A non-200 answer (Athena restarting -> proxy 503) closes an EventSource for good, so the
+  // price froze until a page reload (T-786). Reopen a CLOSED stream with backoff (1 s .. 30 s).
+  let es = null;
+  let closedByCaller = false;
+  let retryMs = 1000;
+  let retryTimer = null;
+  const open = () => {
+    if (closedByCaller) return;
+    es = new EventSource(`/api/zerodha/prices/stream${qs}`);
+    es.onmessage = (evt) => {
+      retryMs = 1000;
+      try { onPrice(JSON.parse(evt.data)); } catch { /* ignore parse errors */ }
+    };
+    es.onerror = () => {
+      onPrice({source: 'none', prices: [], ws: {connected: false}, error: 'ticker_stream_unavailable'});
+      if (closedByCaller || es.readyState !== (EventSource.CLOSED ?? 2) || retryTimer) return;
+      es.close();
+      retryTimer = setTimeout(() => { retryTimer = null; open(); }, retryMs);
+      retryMs = Math.min(retryMs * 2, 30_000);
+    };
   };
-    es.onerror = () => onPrice({source: 'none', prices: [], ws: {connected: false}, error: 'ticker_stream_unavailable'});
-  return { close: () => es.close() };
+  open();
+  return { close: () => { closedByCaller = true; if (retryTimer) clearTimeout(retryTimer); retryTimer = null; es?.close(); } };
 }
 
 /**
