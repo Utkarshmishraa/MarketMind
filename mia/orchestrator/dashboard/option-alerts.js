@@ -175,8 +175,12 @@
       });
     } catch { /* Tracker unreachable: personal charts simply not shown */ }
   }
+  // T-585: with desk v2 on, these charts live in the hidden old layout: no position or history polls. The entry alarm does
+  // not depend on them (trade-alarm.js keeps its own event stream and recovery read).
+  const LEGACY = !window.MIA_DESK_V2_ON;
   // 8 Oct 2026 ("UI shows my trades late"): 15 s, was 60 s; the pass-through is a local Tracker database read.
-  if (DESK_POLL) DESK_POLL.subscribe(PERSONAL_URL, PERSONAL_POLL_MS, applyPersonal, () => { /* Tracker unreachable: personal charts simply not shown */ }, {load: loadPersonal});
+  if (!LEGACY) { /* no poll */ }
+  else if (DESK_POLL) DESK_POLL.subscribe(PERSONAL_URL, PERSONAL_POLL_MS, applyPersonal, () => { /* Tracker unreachable: personal charts simply not shown */ }, {load: loadPersonal});
   else { syncPersonalCharts(); setInterval(syncPersonalCharts, PERSONAL_POLL_MS); }
   // Active trades "Charts" button (ideas-view.js): open and show this position's panel; nothing else is collapsed.
   window.addEventListener('focus-position-chart', async event => {
@@ -207,6 +211,7 @@
     catch(error) { historyFailed(error); }
     finally { busy=false; }
   }
-  if (DESK_POLL) DESK_POLL.subscribe(HISTORY_URL, 60000, applyHistory, historyFailed, {load: loadHistory});
+  if (!LEGACY) { /* no poll */ }
+  else if (DESK_POLL) DESK_POLL.subscribe(HISTORY_URL, 60000, applyHistory, historyFailed, {load: loadHistory});
   else { refresh(); setInterval(refresh,60000); }
 })();

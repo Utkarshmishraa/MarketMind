@@ -817,6 +817,9 @@ def create_app(
                 "as_of": datetime.now(timezone.utc).isoformat()}
         return JSONResponse(status_code=200 if ready else 503, content=body)
 
+    # T-585: the same aggregate under the proxied prefix. The desk page is served behind the client (Docker :3300), which
+    # proxies /api/orchestrator/* but not /health, so the old health bar's /health read was a 404 there (every service red).
+    @app.get("/api/orchestrator/health")
     @app.get("/health")
     async def health() -> dict[str, Any]:
         """Aggregated platform health — checks all configured services.

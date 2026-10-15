@@ -134,7 +134,9 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { pop.hidden = true; button.setAttribute('aria-expanded', 'false'); } });
 
   mount();
-  if (DESK_POLL) DESK_POLL.subscribe(URL_ENGINE, POLL_MS, take, unreachable);
+  // T-585: with desk v2 on this strip sits in the hidden old layout; Review > Engine reads /signal-engine itself while open
+  if (window.MIA_DESK_V2_ON) { /* no poll */ }
+  else if (DESK_POLL) DESK_POLL.subscribe(URL_ENGINE, POLL_MS, take, unreachable);
   else { poll(); setInterval(poll, POLL_MS); }
   window.MIA_ENGINE_STRIP = { render, poll };
 })();

@@ -82,6 +82,15 @@ def test_a_stale_heartbeat_makes_ready_503_naming_the_loop_while_live_stays_200(
     assert health["ready"] is False and health["ready_detail"]["failed_workers"] == ["deliver_outbox"]
 
 
+def test_t585_health_is_also_served_under_the_proxied_prefix(build_app):
+    """The desk page behind the client (Docker :3300) can reach only /api/orchestrator/*; its health bar reads this."""
+    app, _ = build_app()
+    with TestClient(app) as client:
+        plain, proxied = client.get("/health"), client.get("/api/orchestrator/health")
+    assert proxied.status_code == plain.status_code == 200
+    assert set(proxied.json()) == set(plain.json()) and "ready" in proxied.json()
+
+
 def test_ready_is_503_when_the_database_does_not_answer(build_app, monkeypatch):
     app, repo = build_app()
     monkeypatch.setattr(repo, "readable", lambda timeout=0.5: (False, "OperationalError: unable to open database file"))

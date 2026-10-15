@@ -1245,6 +1245,28 @@ const server = http.createServer((req, res) => {
       await ctx.close();
       console.log('[ok] T-602 evidence on card open');
     }
+    {   // T-585: with desk v2 on, the hidden old layout starts no poll of its own (status / history / signals / NIFTY and
+      // index reads, the health bar, the engine and index-context strips, the option-alert charts). Old behaviour: all
+      // of these were requested at load and every 10-60 s although #app is display:none.
+      const LEGACY = [/^\/api\/orchestrator\/status$/, /^\/api\/orchestrator\/history\?limit=(20|200)$/, /^\/api\/orchestrator\/signals$/,
+        /^\/api\/orchestrator\/market\/nifty$/, /^\/api\/market\/indices$/, /^\/health$/, /^\/api\/orchestrator\/health$/,
+        /^\/api\/orchestrator\/market-context/, /^\/api\/orchestrator\/signal-engine$/];
+      requests.length = 0;
+      const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+      const page = await ctx.newPage();
+      page.on('pageerror', e => errors.push(`T-585: ${e}`));
+      await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+      await page.waitForSelector('#desk-v2 .dv-row');
+      await sleep(3000);
+      const legacy = requests.filter(r => LEGACY.some(re => re.test(r)));
+      assert.deepEqual(legacy, [], `T-585: legacy polls under desk v2: ${JSON.stringify(legacy)}`);
+      assert.ok(await page.evaluate(() => typeof window.MIA_IST?.tick === 'function' && typeof window.MIA_CONTEXT?.evidence === 'function'),
+        'T-585: the helpers desk v2 uses from the old scripts are still exported');
+      const nodes = await page.evaluate(() => document.getElementsByTagName('*').length);
+      console.log(`[T-585] DOM nodes under desk v2: ${nodes}`);
+      await ctx.close();
+      console.log('[ok] T-585 no legacy polls under desk v2');
+    }
     for (const vp of [{width: 1366, height: 768}, {width: 1920, height: 1080}, {width: 390, height: 844}]) {
       const tag = `${vp.width}x${vp.height}`, phone = vp.width <= 700;
       acks = new Map(); posts.length = 0;

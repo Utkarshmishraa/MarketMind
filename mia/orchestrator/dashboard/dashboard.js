@@ -67,8 +67,11 @@ function renderNiftyFromIndices(body) {
   } else { change.textContent = ''; change.className = 'price-change'; }
   price.title = `NIFTY · last price from Kite via MIA Insight data (no pipeline candle yet)${row.timestamp ? ' · as of ' + row.timestamp : ''}`;
 }
-setInterval(tickClock, 1000);
-tickClock();
+// T-585: with desk v2 on, the old layout (#app) is hidden: its clock, countdown and status reads do not run (desk v2 has
+// its own feeds). The helpers this file exports (MIA_IST, MIA_OVERLAYS, ...) stay; the health bar is read only while
+// Review > Operations shows its copy (see the boot at the end of the main section).
+const LEGACY_LAYOUT = !window.MIA_DESK_V2_ON;
+if (LEGACY_LAYOUT) { setInterval(tickClock, 1000); tickClock(); }
 
 // ── Countdown ────────────────────────────────────────────────────────────────
 function startCountdown() {
@@ -114,7 +117,8 @@ const SERVICES = [
 
 async function updateHealthBar() {
   let health = null;
-  try { health = await safeFetch(`${API_BASE}/health`, {}, 8000); } catch { /* explicitly unavailable below */ }
+  // T-585: under the proxied prefix (the client on :3300 proxies /api/orchestrator/* but not /health: a 404 = every chip red)
+  try { health = await safeFetch(`${API_BASE}/api/orchestrator/health`, {}, 8000); } catch { /* explicitly unavailable below */ }
   const container = document.getElementById('health-services');
   container.replaceChildren();
   SERVICES.forEach(svc => {
@@ -530,7 +534,18 @@ async function manualRefresh() {
 }
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
-fetchAll().then(() => startCountdown()).catch(() => startCountdown());
+if (LEGACY_LAYOUT) fetchAll().then(() => startCountdown()).catch(() => startCountdown());
+else {
+  // desk v2: Review > Operations copies .health-bar (desk-review.js .dv-rcopy, re-copied every 5 s); keep it current while
+  // that copy is on screen, as operations.js does for its panel. Nothing else of the old status read runs.
+  const reviewShown = () => !document.hidden && Boolean(document.querySelector('.dv-rcopy')?.isConnected);
+  let healthAt = 0;   // checked every 5 s (opening Review shows it within one copy cycle), read at most every REFRESH_INTERVAL
+  setInterval(() => {
+    if (!reviewShown() || Date.now() - healthAt < REFRESH_INTERVAL * 1000) return;
+    healthAt = Date.now();
+    updateHealthBar().catch(() => {});
+  }, 5000);
+}
 
 
 // ── Chart overlays for every Orchestrator chart (T-179): EMA 7/9/20/50/100 + Supertrend (7,3), the same
