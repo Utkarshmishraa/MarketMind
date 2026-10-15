@@ -352,7 +352,7 @@ def test_indices_are_context_not_in_the_lists():
     p = st.snapshot(now=NOW, session_open=True)
     assert [r["symbol"] for r in p["rising"]] == ["AAA"] and p["universe"] == 1
     assert [c["symbol"] for c in p["context"]] == ["NIFTY 50"]
-    assert set(p["context"][0]) == {"symbol", "ltp", "pdc", "change_pct", "gap_pct", "tag", "tags"}
+    assert set(p["context"][0]) == {"symbol", "ltp", "pdc", "pdh", "pdl", "change_pct", "gap_pct", "tag", "tags"}   # T-772
     assert p["context"][0]["change_pct"] == pytest.approx(0.31, abs=0.005)
 
 

@@ -22,10 +22,17 @@ _log = logging.getLogger(__name__)
 SCHEMA = "premarket_plan/1"
 LABEL = "Decision support - not orders"
 INDICES = ("NIFTY", "BANKNIFTY")
+# T-772: the signal engine names indices by their Kite tradingsymbol; the plan looked up "NIFTY" and never matched.
+SCANNER_INDEX_NAMES = {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK"}
 VERIFY_DIR_ENV = "MARKETMIND_VERIFY_DIR"
 VERIFY_DIR_DEFAULT = "/var/log/marketmind/verify"
 _GO_FILE = re.compile(r"^go-no-go-(\d{8})-(\d{6})\.md$")
 
+
+# T-774: the market-context reason in words (Insight answering TOKEN_EXPIRED is a Kite login problem, not Insight down).
+CONTEXT_REASONS = {"INSIGHT_UNREACHABLE": "Insight data service not answering",
+                   "KITE_SESSION_EXPIRED": "the Kite session has expired (Insight answered TOKEN_EXPIRED); log in to Kite again",
+                   "NO_OPTION_DATA": "no option data for this symbol"}
 
 def _num(v: Any) -> float | None:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf") else None
@@ -75,11 +82,12 @@ def backdrop_index(symbol: str, ctx: Any, scan_ctx: dict | None) -> dict:
         "source": (ctx or {}).get("source"), "as_of": (ctx or {}).get("as_of"),
         "stale": bool((ctx or {}).get("stale")) if ctx else None,
     }
-    no_ctx = "market-context unavailable: " + str((ctx or {}).get("reason") or "Insight data service not answering")
+    why = str((ctx or {}).get("reason") or "INSIGHT_UNREACHABLE")
+    no_ctx = "market-context unavailable: " + CONTEXT_REASONS.get(why, why)
     return _reasoned(out, {
         "spot": "no live index price held right now", "pdc": "previous close not held (no market-context and no scanner row)",
-        "pdh": "previous-day high is not held for the index (the scanner keeps PDH/PDL for stocks only)",
-        "pdl": "previous-day low is not held for the index (the scanner keeps PDH/PDL for stocks only)",
+        "pdh": "previous-day high not held (no scanner context row for the index yet)",
+        "pdl": "previous-day low not held (no scanner context row for the index yet)",
         "spot_vs_pdc_pct": "needs both a live price and the previous close",
         "gap_pct": "gap needs today's open; the scanner reports it only after the open prints",
         "pcr": no_ctx, "pcr_band": no_ctx, "resistance_wall": no_ctx, "support_wall": no_ctx, "max_pain": no_ctx})
@@ -319,7 +327,8 @@ def build_plan(inp: dict, now: datetime | None = None) -> dict:
     today = now.date()
     scanner = inp.get("scanner") if isinstance(inp.get("scanner"), dict) else None
     scan_ctx = {r.get("symbol"): r for r in (scanner or {}).get("context") or [] if isinstance(r, dict)}
-    backdrop = {s: backdrop_index(s, (inp.get("contexts") or {}).get(s), scan_ctx.get(s)) for s in INDICES}
+    backdrop = {s: backdrop_index(s, (inp.get("contexts") or {}).get(s), scan_ctx.get(SCANNER_INDEX_NAMES.get(s, s)) or scan_ctx.get(s))
+                for s in INDICES}
     risk, banned = inp.get("risk"), inp.get("banned")
     plan = {
         "schema": SCHEMA, "label": LABEL, "as_of": now.isoformat(), "session": today.isoformat(),

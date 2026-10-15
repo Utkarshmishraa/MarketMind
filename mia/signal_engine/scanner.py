@@ -416,7 +416,9 @@ class SymbolScan:
 # --- the scanner ------------------------------------------------------------------------------------------------------------
 ROW_KEYS = ("symbol", "instrument_token", "ltp", "pdc", "change_pct", "change_abs", "strong", "gap_pct", "pdh", "pdl", "day_high",
             "day_low", "orb", "rel_volume", "tag", "tags", "prefilter", "tick_age_s")
-CONTEXT_KEYS = ("symbol", "ltp", "pdc", "change_pct", "gap_pct", "tag", "tags")
+# T-772: indices carry their previous-session high/low too (from the stored 1-minute history; index OHLC needs no volume),
+# so the pre-market plan no longer says PDH/PDL are "not held for the index".
+CONTEXT_KEYS = ("symbol", "ltp", "pdc", "pdh", "pdl", "change_pct", "gap_pct", "tag", "tags")
 
 
 def thresholds(scfg) -> dict:

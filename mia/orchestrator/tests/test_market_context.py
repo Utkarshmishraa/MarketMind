@@ -305,3 +305,15 @@ def test_module_has_no_order_calls_and_no_secrets():
     import inspect
     text = inspect.getsource(mc)
     assert not any(word in text for word in ("place_order", "modify_order", "cancel_order", "access_token", "api_secret"))
+
+
+def test_t774_an_expired_kite_session_is_named_not_reported_as_insight_down():
+    """T-774 (15 Oct 04:55): Insight answered TOKEN_EXPIRED and the plan read 'Insight data service not answering'."""
+    def expired(request: httpx.Request) -> httpx.Response:
+        if request.url.port == 8005:
+            return httpx.Response(404)
+        return httpx.Response(403, json={"status": "error", "error_type": "TokenException", "detail": "TOKEN_EXPIRED"})
+    body = client(service(expired)).get("/api/orchestrator/market-context?symbol=NIFTY").json()
+    assert body["available"] is False and body["reason"] == "KITE_SESSION_EXPIRED"
+    from orchestrator import premarket_plan
+    assert "Kite session has expired" in premarket_plan.CONTEXT_REASONS[body["reason"]]

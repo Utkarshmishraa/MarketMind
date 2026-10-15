@@ -113,3 +113,16 @@ def test_no_order_or_kite_calls():
     text = "".join((base / n).read_text(encoding="utf-8") for n in ("premarket_plan.py", "premarket_plan_router.py"))
     for banned in ("place_order", "modify_order", "cancel_order", "kiteconnect", "api.kite.trade"):
         assert banned not in text
+
+
+def test_t772_index_levels_come_from_the_scanner_rows_named_as_kite_names_them():
+    """T-772 (15 Oct): the live scanner sends 'NIFTY 50' / 'NIFTY BANK' rows (now with pdh/pdl); the plan looked up
+    'NIFTY' / 'BANKNIFTY', so PDH/PDL read 'not held for the index' while the chart drew them."""
+    scanner = {"mode": "LIVE", "stale": False, "context": [
+        {"symbol": "NIFTY 50", "pdc": 22700.0, "pdh": 22721.95, "pdl": 22610.4, "ltp": 22750.0},
+        {"symbol": "NIFTY BANK", "pdc": 55300.0, "pdh": 55420.0, "pdl": 55010.0, "ltp": 55600.0}]}
+    plan = pp.build_plan({"scanner": scanner}, NOW)
+    nifty, bank = plan["backdrop"]["indices"]["NIFTY"], plan["backdrop"]["indices"]["BANKNIFTY"]
+    assert (nifty["pdh"], nifty["pdl"], nifty["pdc"]) == (22721.95, 22610.4, 22700.0)
+    assert (bank["pdh"], bank["pdl"]) == (55420.0, 55010.0)
+    assert "pdh" not in nifty["reasons"] and "pdl" not in bank["reasons"]
