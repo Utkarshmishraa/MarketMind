@@ -7,7 +7,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 DOCKER_RUNNER = ROOT / "deploy" / "docker" / "Run-Docker.ps1"
-EXPECTED_SERVICES = {"client", "athena", "orchestrator", "tracker", "insight-data", "signal-engine", "scheduler"}
+EXPECTED_SERVICES = {"client", "athena", "orchestrator", "tracker", "insight-data", "signal-engine", "scheduler", "aiad"}
+# T-795: AIAD is a separate application (its own logging and runtime); the MIA Python-service rules do not apply to it.
+NOT_MIA_PYTHON = {"client", "aiad"}
 
 
 def load_compose():
@@ -142,7 +144,7 @@ def test_state_uses_project_local_windows_bind_mounts_and_api_urls_use_service_d
     assert services["tracker"]["environment"]["ATHENA_API_BASE_URL"] == "http://athena:8000"
     assert services["tracker"]["environment"]["SIGNAL_ENGINE_URL"] == "http://signal-engine:8005"
     assert all("MARKETMIND_DOCKER_NETWORK" in service.get("environment", {})
-               for name, service in services.items() if name != "client")
+               for name, service in services.items() if name not in NOT_MIA_PYTHON)
     assert services["orchestrator"]["environment"]["MARKETMIND_API_TOKEN_REQUIRED"] == "1"
 
 
@@ -350,7 +352,7 @@ def test_python_services_send_telemetry_to_the_orchestrator_collector():
     """T-770: the default http://127.0.0.1:8001 is each container itself, so Operations only saw the Orchestrator."""
     services = load_compose()["services"]
     for name, service in services.items():
-        if name == "client":
+        if name in NOT_MIA_PYTHON:
             continue
         assert service["environment"]["MARKET_TELEMETRY_URL"] == "http://orchestrator:8001/api/operations/events", name
 
@@ -358,5 +360,36 @@ def test_python_services_send_telemetry_to_the_orchestrator_collector():
 def test_python_services_receive_the_build_commit_for_provenance():
     services = load_compose()["services"]
     for name, service in services.items():
-        if name != "client":
+        if name not in NOT_MIA_PYTHON:
             assert service["environment"]["MARKETMIND_BUILD_SHA"] == "${MARKETMIND_BUILD_SHA:-}", name
+
+
+def test_t795_aiad_is_private_reaches_only_host_ollama_and_its_token_is_a_read_only_file():
+    """T-795 (owner 15 Oct): AIAD runs on the private compose network, never published; only its service routes accept
+    the name 'aiad'; Ollama is the host's (GPU); the client token is a machine-only file, never in the compose file."""
+    config = load_compose()
+    services, networks = config["services"], config["networks"]
+    aiad = services["aiad"]
+    assert "ports" not in aiad and "expose" not in aiad
+    assert set(aiad["networks"]) == {"backend", "ollama-egress"} and networks["backend"]["internal"] is True
+    env = aiad["environment"]
+    assert env["AIAD_SERVICE_HOST"] == "aiad" and env["AIAD_BIND_HOST"] == "0.0.0.0"
+    assert env["AIAD_OLLAMA_URL"] == "http://host.docker.internal:11434" and env["AIAD_OLLAMA_DOCKER_HOST"] == "1"
+    assert env["AIAD_ANALYSIS_PROVIDERS"] == "local"                       # no cloud CLI provider in the container
+    assert aiad["read_only"] is True and aiad["cap_drop"] == ["ALL"] and aiad["user"] == "10001:10001"
+    assert {m["target"]: m["source"] for m in aiad["volumes"]}["/var/lib/aiad"].endswith("/aiad-state")
+    for name in ("orchestrator", "athena"):
+        svc = services[name]
+        assert svc["environment"]["AIAD_URL"] == "http://aiad:8766"
+        assert svc["environment"]["AIAD_CLIENT_TOKEN_FILE"] == "/run/aiad/client-token"
+        mount = {m["target"]: m for m in svc["volumes"]}["/run/aiad"]
+        assert mount["source"].endswith("/aiad-client") and mount["read_only"] is True
+    assert "AIAD_CLIENT_TOKEN:" not in COMPOSE.read_text(encoding="utf-8")   # never a token value in the compose file
+
+
+def test_t795_the_token_action_writes_the_file_and_never_prints_the_token():
+    runner = DOCKER_RUNNER.read_text(encoding="utf-8")
+    action = runner.split("if ($Action -eq 'aiad-token')", 1)[1].split("switch ($Action)", 1)[0]
+    assert "aiad-client\client-token" in action and "WriteAllText($tokenFile, $token)" in action
+    assert "Write-Host $token" not in action and "Write-Output $token" not in action and "$token |" not in action
+    assert "Test-Path -LiteralPath $tokenFile" in action                   # never silently replaces a working token

@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import hmac
 import json
+import os
+import re
 import threading
 import time
 from collections import defaultdict, deque
@@ -54,6 +56,15 @@ from aiad.storage.db import connect, default_data_dir, migrate
 from aiad.storage.observations import categories, recent, summary
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
+_SERVICE_HOST = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
+
+
+def service_hosts() -> frozenset[str]:
+    """T-795 (owner 15 Oct): in Docker, MIA reaches AIAD on the private compose network by its service name. Only the
+    bearer-token SERVICE routes accept that one name (AIAD_SERVICE_HOST, a single DNS label such as 'aiad'); the
+    browser-session routes stay loopback-only. Unset or malformed = loopback only (the default)."""
+    name = os.environ.get("AIAD_SERVICE_HOST", "").strip().lower()
+    return frozenset({name}) if _SERVICE_HOST.match(name) and name not in {"localhost"} else frozenset()
 
 
 def _hostname(host_header: str) -> str:
@@ -325,8 +336,10 @@ def create_app(
 
     # ---- service clients (for example MIA): bearer tokens, separate from the browser session ----
 
+    service_names = service_hosts()
+
     def client_guard(request: Request, authorization: str | None = Header(default=None)) -> str:
-        if _hostname(request.headers.get("host", "")) not in ALLOWED_HOSTS:
+        if _hostname(request.headers.get("host", "")) not in ALLOWED_HOSTS | service_names:
             raise HTTPException(status_code=403, detail="host not allowed")
         if request.headers.get("origin") is not None:
             raise HTTPException(status_code=403, detail="service endpoints are not for browsers")

@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('up', 'down', 'build', 'ps', 'logs')]
+    [ValidateSet('up', 'down', 'build', 'ps', 'logs', 'aiad-token')]
     [string]$Action = 'up',
     [ValidateSet('', 'live', 'dev')]
     [string]$MachineRole = '',
@@ -9,7 +9,7 @@ param(
     [string]$KiteRedirectUrl = '',
     # T-791: rebuild and recreate only these Compose services (e.g. -Service orchestrator). The others keep running,
     # so a market-hours fix does not restart the signal engine (minutes of warm-up without stock prices).
-    [ValidateSet('client', 'athena', 'orchestrator', 'tracker', 'insight-data', 'signal-engine', 'scheduler')]
+    [ValidateSet('client', 'athena', 'orchestrator', 'tracker', 'insight-data', 'signal-engine', 'scheduler', 'aiad')]
     [string[]]$Service = @()
 )
 
@@ -46,7 +46,8 @@ if (-not (Test-Path -LiteralPath $miaContext)) {
             $_ -match '^docs/designs/[^/]+\.md$' -or
             $_ -eq 'docs/designs/design-system/tokens.json'
         })
-        $archivePaths = @('mia') + $runtimeDocs
+        # T-795: AIAD's Python package (source and build metadata only) for the private aiad service.
+        $archivePaths = @('mia', 'aiad/src', 'aiad/pyproject.toml') + $runtimeDocs
         & git -C $repoRoot archive --format=tar "--output=$archivePath" $sha -- $archivePaths
         if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
         & tar.exe -xf $archivePath -C $contextRoot
@@ -83,7 +84,7 @@ New-Item -ItemType Directory -Path $dataRoot -Force | Out-Null
 $dataRoot = (Resolve-Path -LiteralPath $dataRoot).Path
 $requiredDataDirs = @(
     'client-cache', 'athena-state', 'athena-candles', 'insight-session',
-    'orchestrator-state', 'tracker-state', 'insight-data-state', 'replay-data', 'kite-limiter'
+    'orchestrator-state', 'tracker-state', 'insight-data-state', 'replay-data', 'kite-limiter', 'aiad-state', 'aiad-client'
 )
 foreach ($name in $requiredDataDirs) {
     New-Item -ItemType Directory -Path (Join-Path $dataRoot $name) -Force | Out-Null
@@ -104,6 +105,23 @@ if (Test-Path -LiteralPath $redirectFile) { $env:MARKETMIND_KITE_REDIRECT_URL = 
 Push-Location $PSScriptRoot
 try {
     $dockerArgs = @('compose', '--project-name', 'marketmind-local', '--file', 'compose.yaml')
+    if ($Action -eq 'aiad-token') {
+        # T-795: create MIA's AIAD client once. The token is captured in memory and written only to the machine-local
+        # file that Compose mounts read-only into the Orchestrator and Athena; it is never displayed or logged.
+        $tokenFile = Join-Path $dataRoot 'aiad-client\client-token'
+        if (Test-Path -LiteralPath $tokenFile) { Write-Host 'AIAD client token already present (not shown). Delete the file to replace it.'; return }
+        & docker @dockerArgs build aiad
+        if ($LASTEXITCODE -ne 0) { throw 'docker compose build aiad failed' }
+        $null = & docker @dockerArgs run --rm --no-deps aiad ai-router client revoke mia
+        $created = & docker @dockerArgs run --rm --no-deps aiad ai-router client add mia --description 'MIA in Docker (T-795)'
+        $token = @($created | Where-Object { $_ -match '^aiad_[A-Za-z0-9_-]{20,}$' }) | Select-Object -First 1
+        $created = $null
+        if (-not $token) { throw 'AIAD returned no client token; nothing was written.' }
+        [System.IO.File]::WriteAllText($tokenFile, $token)
+        $token = $null
+        Write-Host "AIAD client token written to $tokenFile (not shown). Restart orchestrator and athena to use it." -ForegroundColor Green
+        return
+    }
     switch ($Action) {
         'up' {
             & docker @dockerArgs build @Service

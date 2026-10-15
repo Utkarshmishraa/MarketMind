@@ -118,7 +118,8 @@ def _now() -> str:
 
 
 def settings() -> dict[str, Any]:
-    token = os.getenv("AIAD_CLIENT_TOKEN", "").strip()
+    from orchestrator.aiad_text import _token
+    token = _token()   # T-795: env or the mounted machine-only token file
     return {
         "enabled": bool(token) and os.getenv("AIAD_VALIDATION", "on").strip().lower() != "off",
         "url": os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/"),

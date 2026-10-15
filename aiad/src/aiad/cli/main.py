@@ -1,6 +1,7 @@
 """ai-router CLI. Thin client over the same core functions the API uses."""
 from __future__ import annotations
 
+import os
 import secrets
 from pathlib import Path
 
@@ -662,6 +663,17 @@ def warm(unload: bool = typer.Option(False, "--unload", help="free the GPU (afte
     raise typer.Exit(0 if result["status"] in {"loaded", "unloaded"} else 1)
 
 
+def serve_bind_host() -> str:
+    """T-795: 0.0.0.0 only inside a container on a private network, and only together with AIAD_SERVICE_HOST (the one
+    name MIA may use). Anything else, or 0.0.0.0 without that name, binds loopback as before."""
+    from aiad.api.app import service_hosts
+
+    host = os.environ.get("AIAD_BIND_HOST", "127.0.0.1").strip()
+    if host == "0.0.0.0" and service_hosts():  # private compose network only (T-795)
+        return host
+    return "127.0.0.1"
+
+
 @app.command()
 def serve(port: int = 8766) -> None:
     """Run the API on 127.0.0.1 with a per-run session token written to the data directory.
@@ -672,6 +684,8 @@ def serve(port: int = 8766) -> None:
     import socket
 
     from aiad.api.app import create_app
+
+    bind_host = serve_bind_host()
 
     import time
 
@@ -686,7 +700,7 @@ def serve(port: int = 8766) -> None:
         else:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
-            sock.bind(("127.0.0.1", port))
+            sock.bind((bind_host, port))
             break
         except OSError as exc:
             sock.close()
@@ -702,7 +716,7 @@ def serve(port: int = 8766) -> None:
         token_file.chmod(0o600)  # best effort; Windows ACLs differ
     except OSError:
         pass
-    typer.echo(f"API on http://127.0.0.1:{port}  (session token written to {token_file})")
+    typer.echo(f"API on http://{bind_host}:{port}  (session token written to {token_file})")
     config = uvicorn.Config(create_app(token), log_level="warning")
     uvicorn.Server(config).run(sockets=[sock])
 

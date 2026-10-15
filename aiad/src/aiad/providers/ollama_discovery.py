@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from typing import Any, Literal
 from urllib.parse import urlparse
@@ -9,7 +10,26 @@ from urllib.parse import urlparse
 import httpx
 from pydantic import BaseModel, Field
 
-DEFAULT_ENDPOINT = "http://127.0.0.1:11434"
+LOOPBACK_ENDPOINT = "http://127.0.0.1:11434"
+DOCKER_HOST_GATEWAY = "host.docker.internal"
+
+
+def docker_host_is_this_machine() -> bool:
+    """T-795: AIAD in a Docker container reaches the host's Ollama at host.docker.internal, the same physical machine
+    (its GPU). Only with AIAD_OLLAMA_DOCKER_HOST=1 does that ONE name count as local; any other host never does."""
+    return os.environ.get("AIAD_OLLAMA_DOCKER_HOST", "").strip().lower() in {"1", "true", "yes"}
+
+
+def endpoint_from_env() -> str:
+    """AIAD_OLLAMA_URL when it names this machine (loopback, or the Docker host gateway when declared); else loopback."""
+    raw = os.environ.get("AIAD_OLLAMA_URL", "").strip().rstrip("/")
+    if raw:
+        parsed = urlparse(raw)
+        if parsed.scheme == "http" and not parsed.path.strip("/") and is_loopback(raw):
+            return raw
+    return LOOPBACK_ENDPOINT
+
+
 MAX_SHOW_REQUESTS = 16
 MAX_SHOW_TAG_LENGTH = 256
 SHOW_TIMEOUT_SECONDS = 0.75
@@ -64,7 +84,10 @@ class DiscoveryResult(BaseModel):
 def is_loopback(endpoint: str) -> bool:
     """A non-loopback endpoint cannot be assumed to run models locally or privately."""
     host = (urlparse(endpoint).hostname or "").lower()
-    return host in {"127.0.0.1", "localhost", "::1"}
+    return host in {"127.0.0.1", "localhost", "::1"} or (host == DOCKER_HOST_GATEWAY and docker_host_is_this_machine())
+
+
+DEFAULT_ENDPOINT = endpoint_from_env()
 
 
 def _model_list(payload: Any) -> list[dict[str, Any]]:
