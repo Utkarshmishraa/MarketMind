@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -176,6 +176,31 @@ def test_card_facts_carries_the_event_check_on_an_event_day(tmp_path, monkeypatc
     assert check["flag"] == "EVENT_IN_WINDOW" and check["window"]["to"] == "2026-12-08"
     assert check["checklist_item"]["blocks"] is False
     assert "blocked_by" not in facts
+    # T-495 VIX: no service / no stored history -> UNAVAILABLE with a reason, never a number, never a block
+    assert facts["vix"]["state"] == "UNAVAILABLE" and facts["vix"]["reason"] and facts["vix"].get("percentile_1y") is None
+
+
+def test_card_facts_carries_the_india_vix_context(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from orchestrator.ideas import vix_context as vc
+    from orchestrator.ideas.series import IST, Bar
+    monkeypatch.setenv("MARKET_EVENTS_DIR", str(tmp_path))
+
+    async def no_engine(symbol, timeout=3.0):
+        return None
+    monkeypatch.setattr(card_risk, "indicators", no_engine)
+    last = NOW.date() - timedelta(days=1)
+    bars = [Bar(datetime.combine(last - timedelta(days=i), datetime.min.time(), IST), 12 + i % 7, 0, 0, 12 + i % 7, 0)
+            for i in reversed(range(260))]
+    store = SimpleNamespace(daily_bars=lambda key: bars if key == vc.DAILY_KEY else [])
+    facts = asyncio.run(card_risk.card_facts(
+        SimpleNamespace(store=store), subject={"kind": "OPTION", "contract": {"underlying": "NIFTY"}, "entry": 100.0,
+                                               "stop": 80.0},
+        idea={"horizon": "OPTION"}, budget={"one_r": 1000}, cfg={}, og_cfg=None, day=None, positions=[],
+        positions_reason=None, sizing=None, now=NOW))
+    assert facts["vix"]["state"] == "OK" and facts["vix"]["session"] == last.isoformat()
+    assert facts["vix"]["n"] == vc.PERCENTILE_SESSIONS and 0 <= facts["vix"]["percentile_1y"] <= 100
 
 
 @pytest.mark.parametrize("success", [None, STALE])

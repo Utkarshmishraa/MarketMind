@@ -415,6 +415,8 @@ class IdeasService:
                 # T-591: daily bars of every staged index target (NIFTY as NIFTY_50, others under their option root)
                 index_daily = {t.daily_key: t.token for t in index_targets(params.get("staged"))[0]}
                 index_daily.setdefault("NIFTY_50", 256265)   # NIFTY daily also feeds the regime / backtest gate
+                from orchestrator.ideas import vix_context
+                index_daily.setdefault(vix_context.DAILY_KEY, vix_context.KITE_TOKEN)   # T-495: card VIX context
                 await self.refresh_daily(symbols + list(index_daily), {**tokens, **index_daily}, target)
                 self.state.update(phase="RANKING")
                 contexts = await asyncio.to_thread(self._scan_contexts, symbols, target)   # T-564: off the loop

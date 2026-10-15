@@ -1293,6 +1293,14 @@
           : kv('Spread', num(liq.pctOfRisk) ? `${liq.pctOfRisk.toFixed(1)} % of 1-lot risk · OK` : num(liq.spread) ? `${price(liq.spread)} · OK` : 'no two-sided quote', num(liq.spread) ? '' : 'act'));
         lines.push(kv('Volume / OI', `${num(liq.volumeLots) ? liq.volumeLots.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—'} lots (limit ≥ ${liq.limits.min_volume_lots ?? '—'} lots) · OI ${num(liq.oiLots) ? liq.oiLots.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—'} lots (limit ≥ ${liq.limits.min_oi_lots ?? '—'} lots)`));
       }
+      // T-495: results / RBI / Budget in the card's window and the India VIX backdrop (annotation only, never a gate)
+      const ev = item.event_check;
+      if (ev && typeof ev === 'object') lines.push(kv('Events', ev.flag ? `${ev.detail || 'event in the window'} · information only` : ev.detail || words(ev.state || ''),
+        ev.flag || ev.state === 'UNAVAILABLE' ? 'act' : ''));
+      const vx = item.vix;
+      if (vx && typeof vx === 'object') lines.push(kv('India VIX', vx.state === 'OK'
+        ? `${price(vx.close)} (${vx.session ? `close ${vx.session}` : 'last close'})${num(vx.change_pct) ? ` · ${vx.change_pct > 0 ? '+' : vx.change_pct < 0 ? '−' : ''}${Math.abs(vx.change_pct).toFixed(2)} % 1-day` : ''} · ${num(vx.percentile_1y) ? `1-year percentile ${Math.round(vx.percentile_1y)} (n ${vx.n})` : 'percentile UNAVAILABLE'} · context only`
+        : `UNAVAILABLE: ${vx.reason || 'not read'}`, vx.state === 'OK' ? '' : 'act'));
       const p = row.premium;
       // T-603 (units stay honest): a cash stock idea has no option premium, so its evidence never shows a premium line
       if (p && instrumentOf(row).kind !== 'EQUITY') {

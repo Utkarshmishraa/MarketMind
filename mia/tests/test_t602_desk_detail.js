@@ -55,6 +55,16 @@ test('evidence merged: the server sizing and the backtest show; no loading or fa
   assert.doesNotMatch(ev + risk, /loading|evidence read failed/i);
 });
 
+test('T-495: events and India VIX show in Evidence as context; unknown says UNAVAILABLE with the reason', () => {
+  const ok = text(step(steps(card({_detail: 'ok', sizing: SIZING,
+    event_check: {state: 'EVENT_IN_WINDOW', flag: 'EVENT_IN_WINDOW', detail: 'RBI policy 4 Dec in the window'},
+    vix: {state: 'OK', close: 15.4, session: '2026-10-14', change_pct: 10, percentile_1y: 81.7, n: 252}})), 'evidence'));
+  assert.match(ok, /"Events","v":"RBI policy 4 Dec in the window · information only","tone":"act"/);
+  assert.match(ok, /"India VIX","v":"15\.40 \(close 2026-10-14\) · \+10\.00 % 1-day · 1-year percentile 82 \(n 252\) · context only"/);
+  const un = text(step(steps(card({_detail: 'ok', vix: {state: 'UNAVAILABLE', reason: 'no India VIX history stored yet'}})), 'evidence'));
+  assert.match(un, /"India VIX","v":"UNAVAILABLE: no India VIX history stored yet","tone":"act"/);
+});
+
 test('a full row (no view=desk, e.g. replay) is unchanged: no loading state without _detail', () => {
   const all = steps(card({sizing: SIZING}));
   assert.doesNotMatch(text(all), /loading this card|evidence read failed/i);
