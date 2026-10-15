@@ -149,3 +149,25 @@ def test_ledger_records_once_per_bar_and_tracks_the_first_candidate(tmp_path):
     assert not ledger.first_today("S01_ORB", "RELIANCE", "LONG", "2026-10-15")
     rows = ledger.rows("2026-10-15")
     assert len(rows) == 1 and rows[0]["status"] == "CANDIDATE" and rows[0]["products"] == {"x": 1}
+
+
+# ── replay walk (underlying only) ────────────────────────────────────────────────────────────────────────────
+
+def _decision(direction="LONG", stop=99.0):
+    from strategy_lab.strategies import Decision
+    return Decision("S01_ORB", "v", "SHADOW", "X", direction, "CANDIDATE", DAY + timedelta(minutes=30), 100.0, stop, (), ())
+
+
+def test_replay_enters_next_open_and_checks_the_stop_first_on_an_ambiguous_bar():
+    from strategy_lab.replay import walk
+    after = bars([(100.0, 101.5, 98.5, 100.5, 0)])            # both 1R target (101) and stop (99) inside one bar
+    t = walk(_decision(), list(after), "15:10")
+    assert t.entry == 100.0 and t.outcome == "STOP" and t.r == -1.0
+
+
+def test_replay_gap_through_and_time_exit():
+    from strategy_lab.replay import walk
+    gapped = walk(_decision(stop=99.0), list(bars([(98.0, 98.5, 97.0, 97.5, 0)])), "15:10")
+    assert gapped.outcome == "GAP_THROUGH" and gapped.r == -1.0
+    quiet = walk(_decision(), list(bars([(100.0, 100.4, 99.8, 100.2, 0)])), "09:20")
+    assert quiet.outcome == "TIME" and quiet.r == pytest.approx(0.2)
