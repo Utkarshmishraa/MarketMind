@@ -112,7 +112,7 @@ try {
         $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
         $snapRoot = Join-Path $repoRoot 'local-data\snapshots'
         New-Item -ItemType Directory -Path $snapRoot -Force | Out-Null
-        $snapMount = (Resolve-Path -LiteralPath $snapRoot).Path.Replace('', '/')
+        $snapMount = (Resolve-Path -LiteralPath $snapRoot).Path.Replace('\', '/')
         & docker @dockerArgs build orchestrator
         if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
         $run = @('run', '--rm', '--no-deps', '-v', "${env:MARKETMIND_DATA_ROOT}:/data", '-v', "${snapMount}:/snapshots", 'orchestrator',
