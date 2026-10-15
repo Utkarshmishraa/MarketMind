@@ -22,7 +22,7 @@ test('T-796 Trades shows Kite position figures with their basis and reconciles t
     const p = url.pathname;
     if (p.endsWith('/broker/kite/positions')) return route.fulfill({json: kite});
     if (p.endsWith('/personal/positions')) return route.fulfill({json: {as_of: AT, source: 'SIMULATED', items: [position],
-      sync: {last_sync_status: 'OK', last_sync_at: AT, last_ok_sync_at: AT}, day: {entries_today: 2, total: 17069 - 1153.75 + (189.9 - 182.025) * 130}, quote: {state: 'LIVE', as_of: AT}}});
+      sync: {last_sync_status: 'OK', last_sync_at: AT, last_ok_sync_at: AT}, day: {entries_today: 2, realised: 17069 - 1153.75, total: 99999}, quote: {state: 'LIVE', as_of: AT}}});
     if (p.endsWith('/personal/trades')) return route.fulfill({json: {as_of: AT, items: []}});
     if (p.endsWith('/personal/prices')) return route.fulfill({json: {as_of: AT, items: []}});
     if (p.endsWith('/kite/status')) return route.fulfill({json: {connected: true, hasCredentials: true}});

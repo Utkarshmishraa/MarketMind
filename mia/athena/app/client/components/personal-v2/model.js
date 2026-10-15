@@ -709,8 +709,14 @@ export function kiteReconcile(kiteBody, positionsBody) {
   // 205.20 there vs 200.65 in a fresh quote). Comparing totals at two different prices is not a reconcile, so Kite's open
   // quantity is re-priced at the SAME live price MIA uses; what is left is fills and quantities only.
   const live = {};
+  let miaOpen = 0, miaOpenKnown = true;
   for (const it of Array.isArray(positionsBody?.items) ? positionsBody.items : []) {
-    if (String(it?.status || '').toUpperCase() === 'OPEN' && isNum(it.ltp) && it.tradingsymbol) live[String(it.tradingsymbol).toUpperCase()] = Number(it.ltp);
+    if (String(it?.status || '').toUpperCase() !== 'OPEN' || !it.tradingsymbol) continue;
+    if (isNum(it.ltp)) live[String(it.tradingsymbol).toUpperCase()] = Number(it.ltp);
+    // MIA's open legs at the SAME live price (the Tracker's day total uses its own, older price)
+    if (isNum(it.ltp) && isNum(it.avg_price) && isNum(it.quantity)) {
+      miaOpen += (Number(it.ltp) - Number(it.avg_price)) * Math.abs(Number(it.quantity)) * (String(it.side).toUpperCase() === 'SELL' ? -1 : 1);
+    } else miaOpenKnown = false;
   }
   const bySymbol = {};
   let kiteTotal = 0, repriced = 0;
@@ -728,7 +734,7 @@ export function kiteReconcile(kiteBody, positionsBody) {
   }
   const carried = rows.some(r => isNum(r.overnight_quantity) && Number(r.overnight_quantity) !== 0);
   const day = positionsBody?.day || {};
-  const miaTotal = isNum(day.total) ? Number(day.total) : null;
+  const miaTotal = isNum(day.realised) && miaOpenKnown ? Number(day.realised) + miaOpen : isNum(day.total) ? Number(day.total) : null;
   if (carried) return {state: 'not-comparable', bySymbol, kiteTotal, miaTotal,
     text: 'Reconcile: not comparable', title: "A position carried from an earlier session: Kite's net P&L counts from your buy price, MIA's day P&L from the previous close."};
   if (miaTotal == null) return {state: 'unavailable', bySymbol, kiteTotal, text: `Reconcile: ${UNAVAILABLE}`, title: 'MIA day total not read yet.'};

@@ -9,8 +9,8 @@ const KITE = {net: [
   {tradingsymbol: 'NIFTY26O1922650CE', quantity: 0, average_price: 0, buy_quantity: 260, sell_quantity: 260, last_price: 383.8, pnl: 17069, overnight_quantity: 0},
 ]};
 // MIA: closed 22650 leg +17,069; closed 22900 leg -1,153.75; open 22900 leg 130 @ 182.025 at the live 198.25
-const MIA = {day: {total: 17069 - 1153.75 + (198.25 - 182.025) * 130},
-  items: [{tradingsymbol: 'NIFTY26O1922900CE', status: 'OPEN', ltp: 198.25}]};
+const MIA = {day: {realised: 17069 - 1153.75, total: 99999},   // total is the Tracker's own (older) price: not used
+  items: [{tradingsymbol: 'NIFTY26O1922900CE', status: 'OPEN', side: 'BUY', quantity: 130, avg_price: 182.025, ltp: 198.25}]};
 
 describe('T-796 Kite reconcile', () => {
   it("prices Kite's open quantity at MIA's live price, so equal fills reconcile exactly", () => {
@@ -21,7 +21,7 @@ describe('T-796 Kite reconcile', () => {
   });
 
   it('calls a real difference in fills a MISMATCH (the old 2% tolerance hid ₹1,372)', () => {
-    const r = kiteReconcile(KITE, {...MIA, day: {total: MIA.day.total - 1372}});
+    const r = kiteReconcile(KITE, {...MIA, day: {realised: MIA.day.realised - 1372}});
     expect(r.state).toBe('mismatch');
     expect(r.text).toBe('Reconcile: Kite ₹18,025 · MIA ₹16,653 · MISMATCH (Δ ₹1,372)');
   });
@@ -30,6 +30,7 @@ describe('T-796 Kite reconcile', () => {
     expect(kiteReconcile({net: [{...KITE.net[0], overnight_quantity: 65}]}, MIA).state).toBe('not-comparable');
     expect(kiteReconcile(null, MIA).text).toBe('Reconcile: UNAVAILABLE');
     expect(kiteReconcile(KITE, {items: []}).state).toBe('unavailable');
+    expect(kiteReconcile(KITE, {day: {total: 5}, items: [{tradingsymbol: 'X', status: 'OPEN'}]}).miaTotal).toBe(5);   // no live price: Tracker total
   });
 
   it("shows Kite's own position figures beside the open leg, labelled with their basis", () => {
