@@ -14,7 +14,7 @@ import {
   LEVEL_GROUPS_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, serverInterval, timeframeForRange, seriesPoints,
 } from '@/lib/chart-history';
 import { deriveChart } from './derive';
-import { chartAriaLabel, defaultSelection, fmtPrice, historyQuery, ideaComparisonFor, inFreeze, isIntraday, istDate, railModel, readoutText, resolveView } from './model';
+import { chartAriaLabel, historyRetryDelay, emptyState, defaultSelection, fmtPrice, historyQuery, ideaComparisonFor, inFreeze, isIntraday, istDate, railModel, readoutText, resolveView } from './model';
 import { createVisibilityPoller } from './poller';
 import { nextLiveCandle, liveIntervalSeconds } from './live-candle';
 import { PERSONAL_POLL_ACTIVE_MS } from '@/lib/personal-trades';
@@ -107,6 +107,8 @@ export default function ChartV2({ config }) {
   const [liveCandle, setLiveCandle] = useState(null);
   const [liveStatus, setLiveStatus] = useState('CONNECTING');
   const [error, setError] = useState('');
+  const retryRef = useRef({ timer: null, failures: 0 });
+  const [retryAt, setRetryAt] = useState(null);
   const [note, setNote] = useState('');
   const [loading, setLoading] = useState(false);
   const [positions, setPositions] = useState([]);
@@ -285,6 +287,9 @@ export default function ChartV2({ config }) {
   }, [symbol, exchange, timeframe, ready, key, config?.staleSeconds]);
   const fetchCandles = useCallback(async () => {
     if (!symbol) return;
+    window.clearTimeout(retryRef.current.timer);
+    retryRef.current.timer = null;
+    setRetryAt(null);
     requestRef.current?.abort();
     const controller = new AbortController();
     requestRef.current = controller;
@@ -296,10 +301,19 @@ export default function ChartV2({ config }) {
       cacheRef.current.set(key, { payload: body, receivedSec: got });
       setPayload(prev => (prev && prev.__key === key && prev.candles?.length > (body.candles?.length || 0)
         ? { ...body, __key: key, candles: mergeCandles(prev.candles, body.candles) } : { ...body, __key: key }));   // keep scrolled-back history
+      retryRef.current.failures = 0;
       setReceivedSec(got); setError('');
       setNote(body.partial && body.error ? body.error : '');
     } catch (e) {
-      if (!controller.signal.aborted) setError(e.message || 'request failed');
+      if (!controller.signal.aborted) {
+        setError(e.message || 'request failed');
+        const delay = historyRetryDelay(retryRef.current.failures++, isIntraday(timeframe) ? 60_000 : 3_600_000);
+        setRetryAt(Date.now() + delay);
+        retryRef.current.timer = window.setTimeout(() => {
+          retryRef.current.timer = null;
+          fetchCandles();
+        }, delay);
+      }
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
@@ -312,7 +326,15 @@ export default function ChartV2({ config }) {
     setReceivedSec(cached ? cached.receivedSec : null);
     setError(''); setNote(''); setReadout(''); crossRef.current = null;
     armedRef.current = false; olderRef.current = { loading: false, exhausted: false };
-    return createVisibilityPoller({ intervalMs: isIntraday(timeframe) ? 60_000 : 3_600_000, load: fetchCandles });
+    retryRef.current.failures = 0;
+    setRetryAt(null);
+    const stop = createVisibilityPoller({ intervalMs: isIntraday(timeframe) ? 60_000 : 3_600_000,
+      load: () => { if (retryRef.current.timer === null) fetchCandles(); } });
+    return () => {
+      stop(); requestRef.current?.abort();
+      window.clearTimeout(retryRef.current.timer);
+      retryRef.current.timer = null;
+    };
   }, [ready, selection, key, timeframe, fetchCandles]);
 
   const loadOlder = useCallback(async () => {
@@ -330,12 +352,13 @@ export default function ChartV2({ config }) {
   // ── derive and paint ───────────────────────────────────────────────────────────────────────────────────────
   const d = useMemo(() => {
     const derived = deriveChart({ payload: payload?.__key === key ? payload : null, timeframe, nowSec, receivedSec, config, view, journal, ideas, groupsOn, visible: visibleRef.current, error });
+    if (error) derived.empty = emptyState({ error, retrySeconds: retryAt === null ? null : Math.max(0, Math.ceil(retryAt / 1000 - nowSec)) });
     if (!liveTick || liveTick.symbol !== symbol || liveTick.exchange !== (exchange || 'NSE')) return derived;
     const priceAge = Math.max(0, nowSec - liveTick.received);
     const tone = liveTick.connected && priceAge < (config?.staleSeconds || 120) ? 'LIVE' : 'STALE';
     return { ...derived, lastPrice: liveTick.ltp, age: { tone, text: `${tone} · Kite WebSocket · ${priceAge} s ago`, secs: priceAge } };
   },
-    [payload, key, timeframe, nowSec, receivedSec, config, view, journal, ideas, groupsOn, error, liveTick, symbol, exchange]);
+    [payload, key, timeframe, nowSec, receivedSec, config, view, journal, ideas, groupsOn, error, retryAt, liveTick, symbol, exchange]);
   derivedRef.current = { ...d, timeframe, raw: payload?.__key === key ? payload.candles : [] };
   const selectedLiveTick = liveTick?.symbol === symbol && liveTick?.exchange === (exchange || 'NSE') ? liveTick : null;
   const chartStreamStatus = selectedLiveTick

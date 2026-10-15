@@ -186,7 +186,7 @@ export function Q3View({ ctx }) {
   const expiryNote = expiry.known ? `${expiry.label}${expiry.sessionsLeft !== null ? ` · ${expiry.sessionsLeft} trading sessions incl. today` : ''}${expiry.isExpiryDay ? ' · expiry day: IV and theta unstable (under 1 day to the settlement instant)' : ''}` : 'UNAVAILABLE';
   return (
     <>
-      <Answer id="q3" ctx={ctx} lead={answerQ3(ctx.symbol, contract, liq)} />
+      <Answer id="q3" ctx={ctx} lead={chainSt.kind === 'LOADING' ? 'Loading option chain…' : answerQ3(ctx.symbol, contract, liq)} />
       <Card title="Pick a contract · ATM ±2 (a deep-linked strike is added)" from={`${OLD_TAB.chain}, ${OLD_TAB['price-vs-oi']}`}>
         <StateLine st={chainSt} />
         <div className={s.picker} role="group" aria-label="Contract">

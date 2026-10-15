@@ -353,3 +353,27 @@ test('8 Oct (user): index ideas always count as top-ranked, also with a missing 
   // the index list is served from config (instruments.yaml), never a list inside this file
   assert.doesNotMatch(fs.readFileSync(path.join(dashboard, 'alerts-fx.js'), 'utf8'), /['"]BANKNIFTY['"]/);
 });
+
+test('T-801: a target note on a position closed today leaves; a stop alert on it stays until acknowledged', () => {
+  const at = new Date(NOW - 78 * 60000).toISOString();
+  const target = {event_id: 't1', event_type: 'TARGET_1_HIT', event_at: at, category: 'PERSONAL_TRADE', position_id: 'p-22850', tradingsymbol: 'NIFTY26O1922850CE'};
+  const stop = {event_id: 's1', event_type: 'STOP_HIT', event_at: at, category: 'PERSONAL_TRADE', position_id: 'p-22850', tradingsymbol: 'NIFTY26O1922850CE'};
+  const still = fx.classify({now: NOW, alerts: [target, stop], active: []});
+  assert.deepEqual(still.map(e => e.id).sort(), ['s1', 't1']);                           // closed list unknown: both kept
+  const after = fx.classify({now: NOW, alerts: [target, stop], active: [], closed: ['p-22850']});
+  assert.deepEqual(after.map(e => e.id), ['s1']);                                        // the exit is known: only the stop stays
+  const reopened = fx.classify({now: NOW, alerts: [target], active: [{position_id: 'p-22850', key: 'p-22850', side: 'BUY'}], closed: ['p-22850']});
+  assert.deepEqual(reopened.map(e => e.id), ['t1']);                                     // open again: the open row wins
+});
+
+test('T-803: only a same-origin parent shell gesture unlocks the embedded Desk audio', () => {
+  const parent = {}, win = {parent, location: {origin: 'http://127.0.0.1:3300'}};
+  const msg = (over = {}) => ({source: parent, origin: 'http://127.0.0.1:3300', data: {mm: 'shell-gesture', v: 1}, ...over});
+  assert.equal(fx.isShellGesture(msg(), win), true);
+  assert.equal(fx.isShellGesture(msg({origin: 'http://evil.example'}), win), false);       // another origin
+  assert.equal(fx.isShellGesture(msg({source: {}}), win), false);                           // not our parent window
+  assert.equal(fx.isShellGesture(msg({data: {mm: 'shell-gesture', v: 2}}), win), false);   // unknown version
+  assert.equal(fx.isShellGesture(msg({data: 'shell-gesture'}), win), false);
+  const top = {location: {origin: 'http://127.0.0.1:3300'}}; top.parent = top;              // the Desk opened standalone
+  assert.equal(fx.isShellGesture({source: top, origin: 'http://127.0.0.1:3300', data: {mm: 'shell-gesture', v: 1}}, top), false);
+});

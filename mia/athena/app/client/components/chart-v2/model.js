@@ -457,10 +457,14 @@ const KITE_WORDS = /(not connected|expired|reconnect|log ?in|logged|access token
 /** "Reconnect Zerodha" only when Kite is the reason (not on a holiday, not for a missing instrument). */
 export const isKiteReason = text => /zerodha|kite/i.test(String(text || '')) && KITE_WORDS.test(String(text || '')) && !/instrument token/i.test(String(text || ''));
 
-export function emptyState({ error = '', count = 0, phase = null, symbol = '' } = {}) {
+export function historyRetryDelay(failures, normalPollMs = 60_000) {
+  return [5000, 10000, 20000][failures] ?? normalPollMs;
+}
+
+export function emptyState({ retrySeconds = null, error = '', count = 0, phase = null, symbol = '' } = {}) {
   if (error) {
     if (isKiteReason(error)) return { kind: 'kite', reconnect: true, text: `${error} Reconnect Zerodha in Settings.` };
-    return { kind: 'error', reconnect: false, text: `Chart unavailable: ${error}` };
+    return { kind: 'error', reconnect: false, retry: true, text: `Chart unavailable: ${error}${retrySeconds === null ? '' : ` · retrying in ${retrySeconds} s`}` };
   }
   if (count > 0) return null;
   const next = phase?.next ? dayLabel(phase.next) : null;

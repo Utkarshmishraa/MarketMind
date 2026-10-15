@@ -269,7 +269,7 @@ export function ChartV2View(p) {
               the chart. Every other note sits below the chart. */}
           <div className={styles.stage} data-testid="chart-v2-stage">
             {d.empty && <div className={`${styles.banner} ${styles.slim}`} data-kind={d.empty.kind} data-testid="chart-v2-empty" role={d.empty.kind === 'kite' || d.empty.kind === 'error' ? 'alert' : 'status'}>
-              {d.empty.text}{d.empty.reconnect && <> <a href="/settings">Open Settings</a></>}
+              {d.empty.text}{d.empty.retry && <> <button type="button" className={styles.btn} onClick={p.onRefresh} disabled={p.loading}>Retry</button></>}{d.empty.reconnect && <> <a href="/settings">Open Settings</a></>}
             </div>}
             <div className={`${styles.frame} ${p.comparisonPair ? styles.pairedFrame : ''}`} data-panes={panes} data-focused-level={p.focusedLevel || undefined} data-live-candle={p.liveCandleTime || undefined} data-testid="chart-v2-frame">
               <div className={styles.chartPair} data-testid={p.comparisonPair ? 'chart-v2-pair' : undefined} data-paired={p.comparisonPair ? 'true' : 'false'}>

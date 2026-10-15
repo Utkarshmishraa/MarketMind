@@ -98,15 +98,27 @@
     if (side === 'SELL') return false;
     return Number.isFinite(stop) && Number.isFinite(avg) ? stop < avg : true;
   }
+  // T-803: the Desk runs in a frame of the app shell and a click in the shell is not a gesture for this frame (browser
+  // autoplay rule), so the shell posts {mm: 'shell-gesture', v: 1} after its own first gesture. Believed only from the
+  // same-origin parent window; it only resumes audio (the saved mute and volume stay as they are). Pure.
+  function isShellGesture(ev, win) {
+    return Boolean(ev && win && win.parent && win.parent !== win && ev.source === win.parent
+      && ev.origin === (win.location && win.location.origin) && ev.data && ev.data.mm === 'shell-gesture' && ev.data.v === 1);
+  }
   // Candidate events from the monitor payload. Pure: no clock except input.now, no DOM.
   function classify(input, cfg = CONFIG) {
     const out = [], now = input.now, alerts = input.alerts || [], active = input.active || [], day = input.day || istDayOf(now);
     const byPos = new Map(active.map(r => [str(r.position_id || r.key), r]));
     const byIdea = new Map(active.filter(r => r.link && r.link.idea_id).map(r => [str(r.link.idea_id), r]));
+    // T-801 (owner 15 Oct: "why am I seeing this when I have already exited"): the positions the Tracker reports CLOSED
+    // today. A non-stop event (target reached, trail, approaching) on one of them is history, not something to act on.
+    // Stop-related events still count until acknowledged (desk safety rule, T-612 expert review 1.3).
+    const closed = new Set((input.closed || []).map(str).filter(Boolean));
     for (const a of alerts) {
       const type = str(a.event_type).toUpperCase(), ev = cfg.alert_types[type];
       if (!ev || !a.event_id) continue;
       const row = byPos.get(str(a.position_id)) || byIdea.get(str(a.idea_id));
+      if (!row && a.position_id && closed.has(str(a.position_id)) && !(cfg.events[ev] || {}).stopRelated) continue;
       const held = Boolean(a.position_id) || Boolean(row) || a.category === 'PERSONAL_TRADE' || a.category === 'TRADE' || /^DAILY_(LIMIT|BUDGET)/.test(ev) || ev === 'WATCH_LOST';
       if (!held || /EXPIRED/.test(type)) continue;
       const at = Date.parse(a.event_at);
@@ -475,7 +487,7 @@
     if (eff.repeat && (played || eff.severity === 'critical')) { rec.plays = 1; rec.nextRepeat = now + eff.repeat.every_s * 1000; }
     return rec;
   }
-  const api = {approachingIds, armRepeats, outputBus, toneLength, soundTimes, soundTestPlan, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
+  const api = {isShellGesture, approachingIds, armRepeats, outputBus, toneLength, soundTimes, soundTestPlan, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
     SOUND_PRIORITY, COALESCE_MS, SOUND_TEST, coalesce, newIdeaIds, chimeAllowed, istHHMM, ideaSubject, rankOf, newIdeaSound, ideaSoundNote, chimeSuppressionReason,
     OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, OWNER_GRACE_MS, DESK_STALE_MS, electSoundOwner, deskMayPlay, createSoundOwner, synth};
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
@@ -602,7 +614,8 @@
 
   function ingest() {
     if (!monitor) return;
-    const effects = plan(classify({now: Date.now(), alerts: monitor.alerts || [], active: monitor.active || [], day: istDay(), marketOpen: marketOpenFor(root.MIA_SESSION_MODE)}), context());
+    const closed = (monitor.closed_today && Array.isArray(monitor.closed_today.items) ? monitor.closed_today.items : []).map(c => c.key || c.position_id);
+    const effects = plan(classify({now: Date.now(), alerts: monitor.alerts || [], active: monitor.active || [], closed, day: istDay(), marketOpen: marketOpenFor(root.MIA_SESSION_MODE)}), context());
     const seen = new Set();
     for (const eff of effects) {
       seen.add(eff.id);
@@ -801,6 +814,7 @@
     setTimeout(() => { syncCtl(); if (soundReady()) ['pointerdown', 'keydown'].forEach(t => document.removeEventListener(t, unlock, true)); }, 60);
   };
   ['pointerdown', 'keydown'].forEach(t => document.addEventListener(t, unlock, true));
+  root.addEventListener('message', ev => { if (isShellGesture(ev, root)) enable(); });   // T-803: a gesture in the app shell
   (document.querySelector('.topbar-right') || document.querySelector('.topbar') || document.body).prepend(ctl);
   syncCtl();
 

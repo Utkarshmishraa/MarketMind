@@ -64,3 +64,9 @@ export function istStamp(value, seconds = false) {
   const text = istDateTimeLong(value, seconds);
   return text ? `${text} IST` : '';
 }
+
+// Signed source age stays available for explaining clock skew even when the displayed age is clamped.
+export function sourceClockSkewTitle(seconds) {
+  return Number.isFinite(seconds) && seconds < 0
+    ? `source clock ahead of this PC by ${Math.ceil(-seconds)} s` : undefined;
+}

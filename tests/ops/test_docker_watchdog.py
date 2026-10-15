@@ -1,0 +1,111 @@
+"""T-765 (C-07): the Docker watchdog's decisions on fake `docker inspect` / disk data. No Docker is called."""
+import importlib.util
+import json
+import os
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("docker_watchdog", ROOT / "deploy" / "docker" / "watchdog.py")
+wd = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(wd)
+
+
+def row(service, status="running", health="healthy"):
+    return {"Name": f"/marketmind-local-{service}-1", "Config": {"Labels": {"com.docker.compose.service": service}},
+            "State": {"Status": status, "Health": {"Status": health} if health else None}}
+
+
+def test_inspect_rows_are_read_with_compose_service_names():
+    rows = wd.containers([row("orchestrator", health="unhealthy"), row("client", health=None)])
+    assert rows == [{"name": "marketmind-local-orchestrator-1", "service": "orchestrator", "status": "running", "health": "unhealthy"},
+                    {"name": "marketmind-local-client-1", "service": "client", "status": "running", "health": None}]
+
+
+def test_unhealthy_is_restarted_only_after_the_fail_limit_and_the_orchestrator_is_diagnosed_first():
+    rows = wd.containers([row("orchestrator", health="unhealthy"), row("athena")])
+    state, now = {}, 1000.0
+    for n in (1, 2):
+        actions, state = wd.decide(rows, state, now + n, fail_limit=3, budget=3)
+        assert [a["action"] for a in actions] == ["wait"] and state["fails"]["orchestrator"] == n
+    actions, state = wd.decide(rows, state, now + 3, fail_limit=3, budget=3)
+    assert actions == [{"service": "orchestrator", "name": "marketmind-local-orchestrator-1", "action": "restart",
+                        "diagnose": True, "reason": "unhealthy for 3 runs"}]
+    assert state["fails"]["orchestrator"] == 0 and state["restarts"]["orchestrator"] == [now + 3]
+
+
+def test_the_restart_budget_hands_over_to_a_human_and_resets_after_an_hour():
+    rows = wd.containers([row("tracker", health="unhealthy")])
+    state = {"restarts": {"tracker": [100.0, 200.0, 300.0]}, "fails": {"tracker": 2}}
+    actions, _ = wd.decide(rows, state, 400.0, fail_limit=3, budget=3)
+    assert actions[0]["action"] == "handover"
+    actions, new = wd.decide(rows, state, 100.0 + 3601, fail_limit=3, budget=3)   # the oldest restart left the hour
+    assert actions[0]["action"] == "restart" and actions[0]["diagnose"] is False and len(new["restarts"]["tracker"]) == 3
+
+
+def test_a_recovered_or_exited_container_resets_its_count_and_exited_is_only_reported():
+    state = {"fails": {"athena": 2, "client": 1}}
+    actions, new = wd.decide(wd.containers([row("athena"), row("client", status="exited", health=None)]), state, 1.0)
+    assert new["fails"] == {} and actions == [{"service": "client", "action": "report", "reason": "container exited (Docker restarts it)"}]
+
+
+def test_disk_levels_follow_ops_conf_thresholds():
+    assert wd.disk_state(25 * wd.GIB, warn_gb=20, fail_gb=10)["level"] == "ok"
+    assert wd.disk_state(15 * wd.GIB, warn_gb=20, fail_gb=10)["level"] == "warn"
+    assert wd.disk_state(5 * wd.GIB, warn_gb=20, fail_gb=10) == {"level": "fail", "free_gb": 5.0, "warn_gb": 20, "fail_gb": 10}
+    conf = wd.ops_conf()
+    assert conf["DISK_WARN_GB"] == "20" and conf["READY_FAIL_LIMIT"] == "3" and conf["RESTART_BUDGET"] == "3"
+
+
+def test_maintenance_pauses_healing_for_two_hours_only(tmp_path):
+    flag = tmp_path / "maintenance"
+    assert wd.maintenance_active(flag, time.time()) is False
+    flag.write_text("deploy", encoding="utf-8")
+    assert wd.maintenance_active(flag, time.time()) is True
+    old = time.time() - 7300
+    os.utime(flag, (old, old))
+    assert wd.maintenance_active(flag, time.time()) is False
+
+
+def test_a_dry_run_changes_nothing_and_restarts_nothing(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(wd, "inspect_project", lambda: [row("orchestrator", health="unhealthy")])
+    monkeypatch.setattr(wd, "_docker", lambda *a, **k: calls.append(a))
+    monkeypatch.setattr(wd.shutil, "disk_usage", lambda p: type("U", (), {"free": 200 * wd.GIB})())   # host disk is not under test
+    state_dir = tmp_path / "watchdog"
+    state_dir.mkdir()
+    (state_dir / "state.json").write_text(json.dumps({"fails": {"orchestrator": 2}}), encoding="utf-8")
+    report = wd.run(dry_run=True, data_root=tmp_path)
+    assert report["actions"][0]["action"] == "restart" and report["actions"][0]["skipped"] == "dry run"
+    assert calls == [] and json.loads((state_dir / "state.json").read_text(encoding="utf-8")) == {"fails": {"orchestrator": 2}}
+    assert report["telegram"] == "OFF" and wd.exit_code(report) == 1
+
+
+def test_a_real_run_dumps_the_orchestrator_stacks_before_the_restart(tmp_path, monkeypatch):
+    calls = []
+
+    class Done:
+        returncode, stdout, stderr = 0, "log line\n", ""
+    monkeypatch.setattr(wd, "inspect_project", lambda: [row("orchestrator", health="unhealthy")])
+    monkeypatch.setattr(wd, "_docker", lambda *a, **k: calls.append(a) or Done())
+    monkeypatch.setattr(wd.time, "sleep", lambda s: None)
+    (tmp_path / "watchdog").mkdir()
+    (tmp_path / "watchdog" / "state.json").write_text(json.dumps({"fails": {"orchestrator": 2}}), encoding="utf-8")
+    report = wd.run(data_root=tmp_path)
+    assert [c[0] for c in calls] == ["kill", "logs", "restart"] and calls[0][:3] == ("kill", "-s", "USR1")
+    assert Path(report["actions"][0]["diagnostics"]).read_text(encoding="utf-8") == "log line\n"
+    assert (tmp_path / "watchdog" / "incidents.jsonl").read_text(encoding="utf-8").count("\n") == 1
+
+
+def test_the_watchdog_never_deletes_and_never_touches_brokers_or_telegram():
+    text = (ROOT / "deploy" / "docker" / "watchdog.py").read_text(encoding="utf-8")
+    for word in ("rm ", "unlink(", "rmtree", "remove(", "place_order", "kite.trade", "api.telegram", "docker rm", '"rm"', "prune"):
+        assert word not in text, word
+
+
+def test_a_deploy_pauses_healing_and_the_installer_runs_the_watchdog_only():
+    runner = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8")
+    assert "watchdog\maintenance" in runner and "Remove-Item -LiteralPath $maintenance" in runner
+    installer = (ROOT / "deploy" / "docker" / "Install-DockerWatchdog.ps1").read_text(encoding="utf-8")
+    assert "deploy\docker\watchdog.py" in installer and "WIN_WATCHDOG_INTERVAL_MINUTES" in installer
+    assert "RunLevel Highest" not in installer and "-User SYSTEM" not in installer   # current user, no elevation

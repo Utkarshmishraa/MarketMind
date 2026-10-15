@@ -536,3 +536,13 @@ describe('T-610 layout (user 9 Oct ~19:05): wider side panels, the chart directl
     for (const [, px] of css.matchAll(/font-size: ([\d.]+)px/g)) expect(Number(px)).toBeGreaterThanOrEqual(12);
   });
 });
+
+
+describe('T-797 history retry policy', () => {
+  it('backs off for 5, 10, 20 seconds then uses the normal poll', async () => {
+    const { historyRetryDelay, emptyState } = await import('../components/chart-v2/model.js');
+    expect([0, 1, 2, 3, 4].map(n => historyRetryDelay(n))).toEqual([5000, 10000, 20000, 60000, 60000]);
+    expect(historyRetryDelay(3, 3600000)).toBe(3600000);
+    expect(emptyState({ error: 'HTTP 500', retrySeconds: 5 })).toMatchObject({retry: true, text: 'Chart unavailable: HTTP 500 · retrying in 5 s'});
+  });
+});

@@ -13,8 +13,9 @@ const kite = {status: 'success', source: 'KITE', net: [
   {tradingsymbol: 'NIFTY26O1922900CE', quantity: 130, average_price: 169.4, buy_quantity: 195, sell_quantity: 65, last_price: 189.1, pnl: -234, overnight_quantity: 0},
   {tradingsymbol: 'NIFTY26O1922650CE', quantity: 0, average_price: 0, buy_quantity: 260, sell_quantity: 260, pnl: 17069, overnight_quantity: 0}]};
 
-test('T-796 Trades shows Kite position figures with their basis and reconciles the day total', async ({page}) => {
-  await page.setViewportSize({width: 1366, height: 768});
+for (const width of [1366, 390]) {
+test(`T-796 T-798 Trades shows Kite position figures with their basis and reconciles the day total at ${width}px`, async ({page}) => {
+  await page.setViewportSize({width, height: 844});
   await page.clock.setFixedTime(new Date(AT));
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -35,8 +36,21 @@ test('T-796 Trades shows Kite position figures with their basis and reconciles t
   const pill = page.getByTestId('reconcile-state');
   await expect(pill).toHaveText('Reconcile: Kite ₹16,939 · MIA ₹16,939 · match');   // Kite re-priced at the live 189.90
   await expect(pill).toHaveAttribute('data-state', 'match');
+  const row = page.getByTestId('trade-row').first();
+  const average = row.getByRole('listitem').filter({hasText: 'Avg'});
+  await expect(average).toHaveAttribute('title', 'MIA open lots average (FIFO)');
+  await expect(average).toContainText('182.03');
+  await expect(average).toContainText('Kite 169.40');
+  await expect(average.getByText('Kite 169.40')).toHaveAttribute('title', /all of today's buys; includes 65 sold today/);
+  const r = row.getByRole('listitem').filter({has: page.getByText('R', {exact: true})});
+  const box = await r.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.height).toBeLessThanOrEqual(20);
+  expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   const file = page.getByTestId('trade-file');
   await expect(file).toContainText('Open lots (FIFO from your fills): BUY 130 at an average ₹182.03');
   await expect(file).toContainText("Kite position: average ₹169.40, P&L −₹130.00 at the live price (all of today's buys; includes 65 sold today)");
   await expect(file).not.toContainText('As Kite shows it');
 });
+
+}
