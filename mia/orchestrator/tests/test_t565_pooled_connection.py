@@ -70,26 +70,28 @@ def test_repeated_connect_in_one_thread_reuses_the_connection(tmp_path):
 
 def test_different_threads_get_different_connections(tmp_path):
     repo = _repo(tmp_path)
-    seen: list[int] = []
+    # T-812: one list per thread (the threads interleave) holding the connection objects themselves, so a finished
+    # thread's connection cannot be freed and its id() reused by the other thread's.
+    seen: dict[int, list] = {0: [], 1: []}
 
-    def work():
+    def work(n):
         with repo.connect() as c:
             c.execute("INSERT INTO t (v) VALUES ('x')")
-            seen.append(id(c))
+            seen[n].append(c)
             with repo.connect() as again:
                 pass
         with repo.connect() as c2:
-            seen.append(id(c2))
+            seen[n].append(c2)
 
     with repo.connect() as mine:
-        main_id = id(mine)
-    threads = [threading.Thread(target=work) for _ in range(2)]
+        pass
+    threads = [threading.Thread(target=work, args=(n,)) for n in range(2)]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
-    assert seen[0] == seen[1] and seen[2] == seen[3]                        # each thread reuses its own
-    assert len({seen[0], seen[2], main_id}) == 3                            # but never shares across threads
+    assert all(s[0] is s[1] for s in seen.values())                         # each thread reuses its own
+    assert len({id(seen[0][0]), id(seen[1][0]), id(mine)}) == 3             # but never shares across threads
     with repo.connect() as c:
         assert c.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 2
 
