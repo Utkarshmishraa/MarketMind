@@ -3,6 +3,7 @@
 // (source KITE_WS_TICK) or, when the stream is down, the REST positions snapshot labelled delayed; with its age, the
 // P&L at that price (the Tracker's one formula) and the quote state. Read every 1 s while a position is open (usePoll
 // pauses hidden tabs). Display only: nothing here decides, sizes or places anything.
+import {sourceClockSkewTitle} from '@/lib/ist-format';
 import {trackerBaseUrl} from '@/lib/backend-transport';
 
 export const LIVE_PRICES_MS = 1000;
@@ -26,7 +27,10 @@ export function positionPriceStatus(position, quote, now = Date.now()) {
   const at = Date.parse(position?.price_at || '');
   if (quote?.stream?.connected === true && tickSource && Number.isFinite(at)) {
     const age = Number.isFinite(now) ? Math.max(0, Math.floor((now - at) / 1000)) : null;
-    if (age !== null) return {text: `last exchange update ${age} s ago · stream live`, delayed: false};
+    if (age !== null) {
+      const title = sourceClockSkewTitle((now - at) / 1000);
+      return {text: `last exchange update ${age} s ago · stream live`, delayed: false, ...(title ? {title} : {})};
+    }
   }
   return {text: 'delayed', delayed: true};
 }
@@ -52,8 +56,10 @@ export function livePriceLine(live, now = Date.now()) {
   const q = live.quote || {};
   const elapsed = num(live.receivedAt) ? Math.max(0, (now - live.receivedAt) / 1000) : 0;
   const ages = live.items.map(p => p.age_seconds).filter(num);
-  const age = ages.length ? Math.max(...ages) + elapsed : null;
+  const signedAge = ages.length ? Math.max(...ages) + elapsed : null;
+  const age = signedAge === null ? null : Math.max(0, signedAge);
+  const title = sourceClockSkewTitle(signedAge);
   const delayed = q.state === 'MARKET_CLOSED' ? false : live.items.some(p => p.delayed) || q.delayed === true;
   const label = q.state === 'MARKET_CLOSED' ? 'market closed · last price at close' : (q.label || (delayed ? 'delayed' : 'live'));
-  return {delayed, stale: q.state === 'STALE', text: `Prices: ${label}${num(age) && q.state !== 'MARKET_CLOSED' ? ` · ${age < 10 ? age.toFixed(1) : Math.round(age)} s` : ''}`};
+  return {delayed, stale: q.state === 'STALE', ...(title ? {title} : {}), text: `Prices: ${label}${num(age) && q.state !== 'MARKET_CLOSED' ? ` · ${age === 0 ? '0' : age < 10 ? age.toFixed(1) : Math.round(age)} s` : ''}`};
 }

@@ -491,7 +491,7 @@ export function rowView(row, ctx = {}) {
     const qty = num(p.quantity), lot = num(p.lot_size);
     const lots = qty != null && lot ? `${fmtInt(Math.abs(qty) / lot)} lot${Math.abs(qty) / lot === 1 ? '' : 's'}` : qty != null ? `qty ${fmtInt(Math.abs(qty))}` : DASH;
     const priceStatus = positionPriceStatus(p, ctx.priceQuote, ctx.now);
-    return {name, product, chip, metric: fmtRupees(openPnlOf(p)), metricValue: openPnlOf(p),
+    return {name, product, chip, priceTitle: priceStatus.title, metric: fmtRupees(openPnlOf(p)), metricValue: openPnlOf(p),
       sub: [p.side, lots, `${isOption(p) ? 'Premium' : 'LTP'} ${fmtPrice(p.ltp)} · ${priceStatus.text}`].filter(Boolean).join(' · '),
       underlying: isOption(p) ? underlyingLine(p, ctx.now) : null,
       levels: openRowLevels(p).map(level => {

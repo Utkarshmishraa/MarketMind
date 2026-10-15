@@ -140,7 +140,7 @@ function StatusPills({strip, demo, positionsError, now, reconcile}) {
   const syncLabel = strip.lastSync ? `${afterClose ? 'closed · last 15:30 · ' : strip.stale ? 'STALE · ' : ''}fills synced ${istHMS(strip.lastSync)}${afterClose ? '' : ` (${ageText(strip.age)})`}` : `Kite fills: ${positionsError ? UNAVAILABLE : 'not synced yet'}`;
   return <div className={styles.statusActs} role="group" aria-label="Status" data-testid="pt-status">
     <span className={styles.pill} data-tone={strip.stale && !afterClose ? 'act' : undefined} title={syncLabel}>{syncLabel}</span>
-    {strip.livePrices ? <span className={styles.pill} data-testid="live-prices" data-tone={afterClose ? undefined : strip.livePrices.delayed || strip.livePrices.stale ? 'act' : undefined} title={afterClose ? 'closed · last 15:30' : strip.livePrices.text}>{afterClose ? 'closed · last 15:30' : strip.livePrices.text}</span> : null}
+    {strip.livePrices ? <span className={styles.pill} data-testid="live-prices" data-tone={afterClose ? undefined : strip.livePrices.delayed || strip.livePrices.stale ? 'act' : undefined} title={afterClose ? 'closed · last 15:30' : strip.livePrices.title || strip.livePrices.text}>{afterClose ? 'closed · last 15:30' : strip.livePrices.text}</span> : null}
     <span className={styles.pill} data-testid="reconcile-state" data-state={reconcile?.state || 'unavailable'} data-tone={reconcile?.state === 'mismatch' ? 'act' : undefined}
       title={reconcile?.title || 'Kite positions not read yet.'}>{reconcile?.text || `Reconcile: ${UNAVAILABLE}`}</span>
     {demo ? <span className={styles.demo}>DEMO DATA</span> : null}
@@ -164,7 +164,7 @@ function Lane({title, rows, ctx, selectedId, onSelect, viewed}) {
       const ready = row.kind === 'closed' && istDay(row.p.exit_at) === istDay(ctx.now) && !viewed?.has(row.id);
       return <button key={row.id} type="button" className={styles.row} aria-current={selectedId === row.id ? 'true' : undefined} onClick={() => onSelect(row.id)} data-testid="trade-row" data-levels={v.levels ? 'true' : undefined}>
         <span className={styles.glyph} data-tier={v.chip.tier} aria-hidden="true" />
-        <span className={styles.rMain}><span className={styles.rName}>{v.name}</span><span className={styles.rSub}>{v.sub}</span>{v.underlying ? <span className={styles.rSpot} data-testid="row-underlying-spot" title={v.underlying.title}>{v.underlying.listText}</span> : null}</span>
+        <span className={styles.rMain}><span className={styles.rName}>{v.name}</span><span className={styles.rSub} title={v.priceTitle}>{v.sub}</span>{v.underlying ? <span className={styles.rSpot} data-testid="row-underlying-spot" title={v.underlying.title}>{v.underlying.listText}</span> : null}</span>
       <span className={styles.rSide}>
           <LiveNumber className={styles.num} tone={tone(v.metricValue)} value={v.metric} />
           <span className={styles.rTags}>{v.product ? <Tag tier="info">{v.product}</Tag> : null}{ready ? <Tag tier="ok">REVIEW READY</Tag> : null}<Tag tier={v.chip.tier}>{v.chip.word}</Tag></span>

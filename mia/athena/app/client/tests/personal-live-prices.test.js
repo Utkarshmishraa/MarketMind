@@ -39,3 +39,25 @@ describe('live position prices', () => {
       .toBe('Prices: market closed · last price at close');
   });
 });
+
+
+describe('T-799 future source clocks', () => {
+  it('clamps a signed source age and explains the skew without hiding stale/delayed flags', () => {
+    const live = {receivedAt: 1000000, items: [{age_seconds: -6, delayed: true}], quote: {state: 'STALE', label: 'delayed'}};
+    expect(livePriceLine(live, 1000000)).toEqual({delayed: true, stale: true, text: 'Prices: delayed · 0 s', title: 'source clock ahead of this PC by 6 s'});
+    expect(livePriceLine(live, 1002000).title).toBe('source clock ahead of this PC by 4 s');
+    expect(livePriceLine(live, 1007000).title).toBeUndefined();
+    expect(livePriceLine(live, 1007000).text).toBe('Prices: delayed · 1.0 s');
+    expect(livePriceLine({items: [{}]}, 1000000).text).not.toContain('0 s');
+  });
+  it('explains a future exchange timestamp beside the row price', async () => {
+    const {positionPriceStatus} = await import('../components/personal-v2/live-prices.js');
+    const {sourceClockSkewTitle} = await import('../lib/ist-format.js');
+    const now = Date.parse('2026-10-15T07:00:00Z');
+    expect(positionPriceStatus({price_source: 'KITE_WS_TICK', price_at: '2026-10-15T07:00:06Z'}, {stream: {connected: true}}, now))
+      .toEqual({delayed: false, text: 'last exchange update 0 s ago · stream live', title: 'source clock ahead of this PC by 6 s'});
+    expect(sourceClockSkewTitle(-0.1)).toBe('source clock ahead of this PC by 1 s');
+    expect(sourceClockSkewTitle(NaN)).toBeUndefined();
+    expect(sourceClockSkewTitle(0)).toBeUndefined();
+  });
+});
