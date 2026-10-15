@@ -696,3 +696,17 @@ it('uses current broker GTT risk and targets without inventing an entry stop', (
   expect(cards.find(c=>c.key==='r').sub).toBe('no stop recorded at entry');
   expect(openRowLevels(p).find(c=>c.key==='t1').value).toMatch(/^12/);
 });
+
+
+describe('T-798 open-row average bases', () => {
+  it('labels FIFO and adds only the matching Kite position average', async () => {
+    const {rowView, kiteReconcile} = await import('../components/personal-v2/model.js');
+    const p = {id: 'fixture', tradingsymbol: 'NIFTY26O1922900CE', status: 'OPEN', side: 'BUY', quantity: 130, avg_price: 182.025};
+    const kite = kiteReconcile({net: [{tradingsymbol: p.tradingsymbol, average_price: 169.4, quantity: 130, buy_quantity: 195, sell_quantity: 65, pnl: -234}]}, {items: [p]});
+    const avg = rowView({kind: 'open', p}, {now: NOW, kite}).levels[0];
+    expect(avg).toMatchObject({value: '182.03', title: 'MIA open lots average (FIFO)', secondary: 'Kite 169.40'});
+    expect(avg.secondaryTitle).toContain("all of today's buys; includes 65 sold today");
+    expect(rowView({kind: 'open', p}, {now: NOW}).levels[0].secondary).toBeUndefined();
+    expect(rowView({kind: 'open', p: {...p, tradingsymbol: 'OTHER'}}, {now: NOW, kite}).levels[0].secondary).toBeUndefined();
+  });
+});

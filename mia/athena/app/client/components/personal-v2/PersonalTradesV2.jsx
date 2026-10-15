@@ -170,7 +170,7 @@ function Lane({title, rows, ctx, selectedId, onSelect, viewed}) {
           <span className={styles.rTags}>{v.product ? <Tag tier="info">{v.product}</Tag> : null}{ready ? <Tag tier="ok">REVIEW READY</Tag> : null}<Tag tier={v.chip.tier}>{v.chip.word}</Tag></span>
         </span>
         {v.levels ? <span className={styles.rLevels} role="list" aria-label="Levels" data-testid="row-levels">
-          {v.levels.map(l => <span key={l.key} role="listitem" title={l.title}><span className={styles.lvK}>{l.label}</span><LiveNumber className={styles.num} tone={l.tone} value={l.value} /></span>)}
+          {v.levels.map(l => <span key={l.key} role="listitem" title={l.title}><span className={styles.lvK}>{l.label}</span>{l.secondary ? <span className={styles.lvValues}><LiveNumber className={styles.num} tone={l.tone} value={l.value} /><span className={styles.lvSecondary} title={l.secondaryTitle}>{l.secondary}</span></span> : <LiveNumber className={styles.num} tone={l.tone} value={l.value} />}</span>)}
         </span> : null}
       </button>;
     })}

@@ -475,7 +475,7 @@ export function openRowLevels(p = {}) {
   const stop = num(p.risk_now?.stop), r = num(p.risk_now?.r_multiple_now);
   const lvWhy = p.levels?.status && p.levels.status !== 'AVAILABLE' ? `MIA rule levels ${UNAVAILABLE}` : 'no MIA rule target';
   return [
-    {key: 'avg', label: 'Avg', value: isNum(p.avg_price) ? fmtPrice(p.avg_price) : DASH, title: isNum(p.avg_price) ? `Average entry${isOption(p) ? ' (premium)' : ''}` : `Average entry ${UNKNOWN}`},
+    {key: 'avg', label: 'Avg', value: isNum(p.avg_price) ? fmtPrice(p.avg_price) : DASH, title: isNum(p.avg_price) ? 'MIA open lots average (FIFO)' : `MIA open lots average (FIFO) ${UNKNOWN}`},
     {key: 'stop', label: 'Stop', value: brokerStops.length ? brokerStops.map(t=>fmtPrice(t.trigger)).join(' / ') : stop != null ? fmtPrice(stop) : 'none', tone: brokerStops.length || stop != null ? undefined : 'act', title: brokerStops.length ? 'Current broker GTT stop trigger; limit and risk price are in the trade file' : stop != null ? `Current stop · ${stopSourceWord(p.risk_now?.stop_source)}` : 'No stop set: risk and trade R cannot be measured'},
     {key: 't1', label: 'T1', value: t1 != null ? fmtPrice(t1) : DASH, title: t1 != null ? `Target 1 (${broker ? 'broker GTT trigger' : 'MIA rule'})` : lvWhy},
     {key: 'r', label: 'R', value: r != null ? fmtRMultiple(r) : DASH, tone: r == null || r === 0 ? undefined : r > 0 ? 'up' : 'down', title: r != null ? 'trade R now, from the stop recorded at entry' : 'trade R UNKNOWN: no stop recorded at entry'},
@@ -494,7 +494,12 @@ export function rowView(row, ctx = {}) {
     return {name, product, chip, metric: fmtRupees(openPnlOf(p)), metricValue: openPnlOf(p),
       sub: [p.side, lots, `${isOption(p) ? 'Premium' : 'LTP'} ${fmtPrice(p.ltp)} · ${priceStatus.text}`].filter(Boolean).join(' · '),
       underlying: isOption(p) ? underlyingLine(p, ctx.now) : null,
-      levels: openRowLevels(p)};
+      levels: openRowLevels(p).map(level => {
+        if (level.key !== 'avg') return level;
+        const basis = kitePositionLine(ctx.kite, p);
+        const k = ctx.kite?.bySymbol?.[String(p.tradingsymbol || '').toUpperCase()];
+        return basis ? {...level, secondary: `Kite ${fmtPrice(k.avg)}`, secondaryTitle: basis} : level;
+      })};
   }
   // net trade R (T-400); a Tracker without r_net still sends the gross multiple, labelled as gross
   const r = isNum(p.r_net) ? `${fmtTradeR(p.r_net)} net` : isNum(p.r_multiple) ? `${fmtTradeR(p.r_multiple)} gross` : `trade R ${UNKNOWN}`;
