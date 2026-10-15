@@ -27,8 +27,9 @@ if [ "$WHAT" = client ] || [ "$WHAT" = all ]; then
   for e in "$AIAD_NM"/* "$AIAD_NM"/.bin; do b="$(basename "$e")"; [ -e "$A/node_modules/$b" ] || [ -L "$A/node_modules/$b" ] || ln -sn "$e" "$A/node_modules/$b"; done
   (cd "$C" && timeout 600 ./node_modules/.bin/vitest run) || { echo "PRECHECK FAIL: vitest"; fail=1; }
   # Same as the release gate: dead backend ports in the build, then client e2e + visual regression on it (T-618).
+  # T-788: the header shows the build version; a fixed e2e-fixture value keeps screenshots independent of the commit.
   (cd "$A" && NEXT_TELEMETRY_DISABLED=1 timeout 600 ./node_modules/.bin/next build --webpack >$LOGS/aiad-build.log 2>&1) || { echo "PRECHECK FAIL: AIAD web build (see $LOGS/aiad-build.log)"; grep -iE "error|failed" $LOGS/aiad-build.log | head -10; fail=1; }
-  (cd "$C" && NEXT_PUBLIC_AIAD_URL=http://127.0.0.1:3110 NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 600 ./node_modules/.bin/next build >$LOGS/client-build.log 2>&1) || { echo "PRECHECK FAIL: next build (see $LOGS/client-build.log)"; grep -iE "error|failed" $LOGS/client-build.log | head -10; fail=1; }
+  (cd "$C" && NEXT_PUBLIC_MARKETMIND_VERSION=e2e-fixture NEXT_PUBLIC_AIAD_URL=http://127.0.0.1:3110 NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 600 ./node_modules/.bin/next build >$LOGS/client-build.log 2>&1) || { echo "PRECHECK FAIL: next build (see $LOGS/client-build.log)"; grep -iE "error|failed" $LOGS/client-build.log | head -10; fail=1; }
   CLIENT_E2E_LOGDIR="$LOGS/client-e2e-logs" bash "$W/scripts/client-e2e.sh" "$C" | tee "$LOGS/client-e2e.out"
   grep -q '^\[PASS\] client e2e' "$LOGS/client-e2e.out" || { echo "PRECHECK FAIL: client e2e"; fail=1; }
   grep -q '^\[PASS\] visual regression' "$LOGS/client-e2e.out" || { echo "PRECHECK FAIL: visual regression"; fail=1; }
