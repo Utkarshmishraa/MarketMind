@@ -78,3 +78,8 @@ The owner approved ADR-C1..C8 in `docs/transformation/README.md`: Compose modula
 
 ## 15 Oct 2026: external-disk backups are copy-only (owner)
 Backups to the external disk copy `D:\MarketMind\local-data` and never move or delete anything on D:; D: keeps everything. The owner cleans up older history by hand when D: fills. No automatic move-off-D: step will be built (T-767 revised).
+
+## 15 Oct 2026: alerts back on the Desk; fixes allowed during market hours while in development (owner)
+- **Alerts (T-775):** the owner asked that ideas and alerts reach the Desk for testing. `backtest_gate.mode` is back to `shadow` (verdict shown on every card, routing unchanged) and the signal engine's EMA44 strategy is evaluated again (`rules.enabled: true`, still `gateway.mode: observe`, never an inbox item). Both had been switched on 13 Oct (fb9f4599) without a recorded owner approval. Trading mode stays SHADOW, Telegram forwarding OFF, no order is ever placed. The families remain UNPROVEN (audit verdict PREVIEW ONLY; T-634 found no edge for the user's C1/C2 rules, which stay locked off in code). Enforcing the gate again needs the owner's approval.
+- **Change freeze:** while MarketMind is in development, a defect seen in the live market is fixed and deployed during market hours instead of waiting for 15:45 (owner, 15 Oct). Every fix still needs its tests and precheck; this replaces the 08:15-15:45 freeze for development builds until the owner restores it.
+

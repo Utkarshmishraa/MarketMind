@@ -384,18 +384,18 @@ settings:
     kind: yaml
     file: mia/config/risk.yaml
     path: backtest_gate.mode
-  default: enforce
+  default: shadow
   label: Backtest gate mode
   meaning: 'off: nothing. shadow: a verdict is stored and shown, routing unchanged. enforce: only backtest-eligible ideas enter the approval inbox; missing or unproven evidence is held.'
   unit: mode
   range: off | shadow | enforce
   risk_class: SAFETY_LIMIT
-  status: VALIDATED
-  enforcement: ENFORCED
-  enforcement_evidence: 'backtest_gate.mode is enforce: every new entry must have an ELIGIBLE or NOT_APPLICABLE verdict; missing or unproven evidence is HELD_BACKTEST and cannot be approved.'
+  status: DECISION_PENDING
+  enforcement: ADVISORY
+  enforcement_evidence: 'backtest_gate.mode is shadow: the gate records and shows its verdict and blocks nothing.'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: Fail-closed routing is enabled. Unproven or unavailable backtest evidence cannot create an approval item.
+  note: 'Shadow by owner decision on 15 Oct 2026 (T-775); enforcing it needs your approval.'
   glance: backtest_gate
 - id: rules.backtest_gate_allow_override
   group: rules
@@ -1462,18 +1462,18 @@ settings:
     kind: yaml
     file: mia/config/signal_engine.yaml
     path: rules.enabled
-  default: false
+  default: true
   label: Signal Engine strategy rules
   meaning: 'False: keep Kite collection, candles, indicators and the descriptive scanner running, but do not evaluate EMA44/RSI entry rules or emit candidate signals. The family remains UNPROVEN until a reviewed validation promotion.'
   unit: yes/no
   range: true | false
   risk_class: SAFETY_LIMIT
-  status: NOT_APPLICABLE
+  status: UNVALIDATED
   enforcement: ENFORCED
   enforcement_evidence: 'signal_engine/service.py skips state-machine evaluation and reports DISABLED rule states when rules.enabled is false.'
   decided_by: USER
-  how_to_change: 'Reactivation requires a reviewed validation promotion and code change.'
-  note: 'Disabled because the EMA44 family and its thresholds are unvalidated; market data collection remains active.'
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'On by owner decision on 15 Oct 2026 (T-775); signals stay observe-only (gateway.mode observe), the EMA44 family is UNPROVEN.'
 - id: engine.user_rules_enabled
   group: engine
   source:
@@ -4255,6 +4255,7 @@ settings:
     - SENSEX
     - BANKEX
     non_blocking_checks:
+    - historical_expectancy
     - risk_reward
     min_backtest_trades: 30
     min_backtest_expectancy_rupees: 0
@@ -4297,7 +4298,7 @@ settings:
     file: mia/config/risk.yaml
     path: backtest_gate
   default:
-    mode: enforce
+    mode: shadow
     applies_to:
     - OPTION
     - EQUITY
@@ -4344,7 +4345,7 @@ settings:
     file: mia/config/signal_engine.yaml
     path: rules
   default:
-    enabled: false
+    enabled: true
     indicators:
       ema:
       - 9

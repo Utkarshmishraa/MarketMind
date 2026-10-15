@@ -130,8 +130,21 @@ def codes(result):
 
 # ── config ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_config_enforces_backtest_gate_and_every_threshold_comes_from_risk_yaml():
-    assert RISK["backtest_gate"]["mode"] == "enforce"
+@pytest.fixture
+def enforce_policy(monkeypatch):
+    """The enforce routing policy, explicit: the committed mode is shadow by owner decision (T-775, 15 Oct), and the
+    enforce path must stay tested for when it is switched back on."""
+    configured, version = risk_gate.load_config()
+    policy = copy.deepcopy(configured)
+    policy["backtest_gate"]["mode"] = "enforce"
+    policy["idea_gate"]["non_blocking_checks"] = [
+        c for c in policy["idea_gate"]["non_blocking_checks"] if c != "historical_expectancy"]
+    monkeypatch.setattr(risk_gate, "load_config", lambda *a, **k: (policy, version))
+    return policy
+
+
+def test_config_is_shadow_by_owner_decision_and_every_threshold_comes_from_risk_yaml():
+    assert RISK["backtest_gate"]["mode"] == "shadow"          # T-775 (owner, 15 Oct 2026)
     assert RISK["backtest_gate"]["on_missing"] == "HOLD" and RISK["backtest_gate"]["allow_override"] is False
     assert all(GATE.get(k) is not None for k in backtest_gate.REQUIRED)
     assert load_validation()["backtest_gate"]["certification_ledger"].endswith(".jsonl")
@@ -269,7 +282,7 @@ def live_store(path: Path) -> IdeaStore:
     return store
 
 
-def test_new_entry_event_carries_a_frozen_verdict(tmp_path, gate_root):
+def test_new_entry_event_carries_a_frozen_verdict(tmp_path, gate_root, enforce_policy):
     store = live_store(tmp_path / "live.sqlite3")
     created = store.save_ideas([idea()])
     stored = created[0]["payload"]["backtest_gate"]
@@ -294,7 +307,7 @@ def test_new_entry_event_carries_a_frozen_verdict(tmp_path, gate_root):
         assert config["backtest_gate"]["mode"] == "enforce" and config["backtest_gate"]["min_trades"] == GATE["min_trades"]
 
 
-def test_no_cache_file_holds_and_nothing_errors(tmp_path, monkeypatch):
+def test_no_cache_file_holds_and_nothing_errors(tmp_path, monkeypatch, enforce_policy):
     root = tmp_path / "empty"
     root.mkdir()
     monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(root))
@@ -306,7 +319,7 @@ def test_no_cache_file_holds_and_nothing_errors(tmp_path, monkeypatch):
     assert v["verdict"] == "HOLD" and {"NO_CACHE", "VIX_UNAVAILABLE"} <= codes(v)
 
 
-def test_an_exception_while_gathering_inputs_holds_and_still_saves(tmp_path, gate_root, monkeypatch):
+def test_an_exception_while_gathering_inputs_holds_and_still_saves(tmp_path, gate_root, monkeypatch, enforce_policy):
     def boom(*_a, **_k):
         raise RuntimeError("SIMULATED failure")
     monkeypatch.setattr(gate_store, "load_strategies", boom)
