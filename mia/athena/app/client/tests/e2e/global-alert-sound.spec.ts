@@ -1,5 +1,5 @@
-// T-394.3 (ux review must-fix 3): two Athena tabs plus the desk frame from :8001, one SIMULATED STOP_HIT: exactly one beep.
-// The desk frame is the real alerts-fx.js served from the repository on a mocked :8001 origin; WebAudio is replaced by a
+// T-394.3 (ux review must-fix 3): two Athena tabs plus the desk frame (same-origin /orchestrator-ui, T-771), one SIMULATED STOP_HIT: exactly one beep.
+// The desk frame is the real alerts-fx.js served from the repository at a mocked /orchestrator-ui; WebAudio is replaced by a
 // counter in every frame (no sound is played). Run against a dev server with this change (npm run test:e2e).
 import { expect, test } from './support/test';
 import fs from 'node:fs';
@@ -29,17 +29,17 @@ const AUDIO_STUB = `(() => {
 
 // RECURRING (T-618/T-627): the visible copy duplicated the assertive live-region text in the accessibility tree.
 // Keep it visible for sighted users and aria-hidden; the live region is the single announced copy.
-test('two tabs + the :8001 desk frame: one STOP_HIT sounds exactly once', async ({ context }) => {
+test('two tabs + the desk frame: one STOP_HIT sounds exactly once', async ({ context }) => {
   await context.addInitScript(AUDIO_STUB);
   await context.route('**/api/orchestrator/monitor**', (route) => route.fulfill(json(MONITOR)));
   await context.route('**/api/orchestrator/alerts/acks**', (route) => route.fulfill(json({ acks: [] })));
   await context.route('**/api/orchestrator/desk/day-policy', (route) => route.fulfill(json({})));
   await context.route('**/api/shell/context', (route) => route.fulfill(json({ lan: false, readOnly: false })));
   await context.route('**/api/news**', (route) => route.fulfill(json({items: [], total: 0, page: {nextOffset: 0, hasMore: false}})));
-  // The desk on :8001: a minimal page that loads the real alerts-fx.js (its pure part + browser layer).
-  await context.route('http://127.0.0.1:8001/', (route) => route.fulfill({ status: 200, contentType: 'text/html',
+  // The desk at /orchestrator-ui: a minimal page that loads the real alerts-fx.js (its pure part + browser layer).
+  await context.route('**/orchestrator-ui', (route) => route.fulfill({ status: 200, contentType: 'text/html',
     body: '<!doctype html><html><body><div id="app"><div class="topbar"></div></div><script src="/alerts-fx.js"></script></body></html>' }));
-  await context.route('http://127.0.0.1:8001/alerts-fx.js', (route) => route.fulfill({ status: 200, contentType: 'text/javascript',
+  await context.route('**/alerts-fx.js', (route) => route.fulfill({ status: 200, contentType: 'text/javascript',
     body: fs.readFileSync(path.join(DASHBOARD, 'alerts-fx.js'), 'utf8') }));
 
   const news = await context.newPage();
@@ -55,10 +55,10 @@ test('two tabs + the :8001 desk frame: one STOP_HIT sounds exactly once', async 
   await desk.goto('/orchestrator');
   await desk.bringToFront();
   // The frame URL is assigned by OrchestratorPage's client effect; wait for that render before unlocking its audio.
-  await expect.poll(() => desk.frames().some((candidate) => candidate.url().startsWith('http://127.0.0.1:8001')), {timeout: 10000})
+  await expect.poll(() => desk.frames().some((candidate) => candidate.url().endsWith('/orchestrator-ui')), {timeout: 10000})
     .toBe(true);
   // The browser needs a real user gesture before WebAudio can run. Unlock inside the desk frame, where the sound owner lives.
-  const frame = desk.frames().find((f) => f.url().startsWith('http://127.0.0.1:8001'));
+  const frame = desk.frames().find((f) => f.url().endsWith('/orchestrator-ui'));
   expect(frame, 'desk frame loaded').toBeTruthy();
   await frame!.locator('body').click({position: {x: 4, y: 4}});
   // the frame says hello, gets its verdict, polls; the news tab is not the owner (a desk tab is open)
