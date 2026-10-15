@@ -525,3 +525,46 @@ def test_t794_a_repeat_chart_read_does_not_refetch_the_levels_day_tail(tmp_path)
     new = [c["url"] for c in fake.calls[len(calls):]]
     assert new and all("/day" not in u for u in new), new          # the intraday tail is refreshed, the day tail is not
     assert again["levels"] == first["levels"]
+
+
+class DayKite(FakeKite):
+    """Daily candles whose price depends only on the date (so overlaps compare), scaled by `factor` (a split)."""
+
+    def __init__(self, factor=1.0):
+        super().__init__(interval_minutes=1440)
+        self.factor = factor
+
+    async def get(self, url, headers=None, params=None):
+        self.calls.append({"url": url, "params": dict(params or {})})
+        start = datetime.strptime(params["from"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=IST)
+        end = datetime.strptime(params["to"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=IST)
+        rows, d = [], start.replace(hour=0, minute=0, second=0)
+        while d <= end:
+            if d.weekday() < 5:
+                p = round((1000 + d.toordinal() % 13) * self.factor, 2)
+                rows.append([d.strftime("%Y-%m-%dT%H:%M:%S+0530"), p, p + 1, p - 1, p, 1000])
+            d += timedelta(days=1)
+        return FakeResponse(200, {"provider": "KITE", "candles": rows})
+
+
+def test_t820_a_split_replaces_the_equity_cache_instead_of_mixing(tmp_path):
+    svc._READJUST_CHECKED.clear()
+    now = datetime(2026, 10, 15, 10, tzinfo=timezone.utc)
+    before = DayKite(1.0)
+    _run(svc.get_candles("SPLITCO", "day", now - timedelta(days=90), now - timedelta(days=30), token=5, **_deps(before, tmp_path)))
+    svc._READJUST_CHECKED.clear()                 # a new IST day: Kite has re-adjusted the history (1:2 split)
+    after = DayKite(0.5)
+    out = _run(svc.get_candles("SPLITCO", "day", now - timedelta(days=90), now, token=5, **_deps(after, tmp_path)))
+    closes = [c["close"] for c in out["candles"]]
+    assert closes and all(c < 600 for c in closes), "no unadjusted 1000-level candle survives next to adjusted ones"
+    again = len(after.calls)
+    _run(svc.get_candles("SPLITCO", "day", now - timedelta(days=90), now, token=5, **_deps(after, tmp_path)))
+    assert len(after.calls) - again <= 1, "the overlap check runs once per symbol, interval and day"
+
+
+def test_t820_indices_are_never_rechecked(tmp_path):
+    svc._READJUST_CHECKED.clear()
+    now = datetime(2026, 10, 15, 10, tzinfo=timezone.utc)
+    _run(svc.get_candles("NIFTY", "day", now - timedelta(days=60), now - timedelta(days=30), token=256265, **_deps(DayKite(1.0), tmp_path)))
+    _run(svc.get_candles("NIFTY", "day", now - timedelta(days=60), now, token=256265, **_deps(DayKite(0.5), tmp_path)))
+    assert svc._READJUST_CHECKED == {}            # INDEX_TOKENS indices are not corporate-action adjusted: no overlap read
