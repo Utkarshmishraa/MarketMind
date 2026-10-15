@@ -46,6 +46,6 @@ keep and use. It is decision support for the owner, not legal advice; where the 
 | AIAD state (local AI) | `aiad-state` | 9.3 MB | indefinitely | local explanations | yes |
 
 ## Open items
-- Ask Zerodha (kiteconnect@zerodha.com) whether long-term storage for personal research and local model training are
-  within the terms; record the answer and its date here. Owner action.
+- Settled by the owner, 15 Oct 2026 (evening): long-term storage for personal research and local model training are
+  approved; no further confirmation is pending.
 - Revisit this file before any multi-user access, cloud AI provider, or VM outside the owner's control.
