@@ -17,9 +17,22 @@ class AiadUnavailable(RuntimeError):
     pass
 
 
+def _token() -> str:
+    """The AIAD client token: AIAD_CLIENT_TOKEN, else the file named by AIAD_CLIENT_TOKEN_FILE (T-795: Docker mounts a
+    machine-only file read-only, so the token is never in the image, the compose file or `docker inspect`)."""
+    token = os.getenv("AIAD_CLIENT_TOKEN", "").strip()
+    path = os.getenv("AIAD_CLIENT_TOKEN_FILE", "").strip()
+    if token or not path:
+        return token
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return handle.read().strip()
+    except OSError:
+        return ""
+
+
 def _cfg() -> tuple[str, str]:
-    return (os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/"),
-            os.getenv("AIAD_CLIENT_TOKEN", "").strip())
+    return (os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/"), _token())
 
 
 async def _analyze(body: dict[str, Any], wait: int = 90) -> dict[str, Any]:

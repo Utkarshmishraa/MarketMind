@@ -199,3 +199,15 @@ def test_missing_or_malformed_assessment_falls_back_to_mia_rule(repo, assessment
     assert av.assess_with_rule(result, idea=True) == ("CONTRADICTED", None, av.IDEA_ASSESSMENT_RULE)
     row = _run(repo, lambda req: httpx.Response(200, json={"job_id": "j", "status": "done", "result": result}))
     assert row["status"] == "CONTRADICTED" and row["result"]["assessment_rule"] == av.ASSESSMENT_RULE
+
+
+def test_t795_the_client_token_can_come_from_a_mounted_file(tmp_path, monkeypatch):
+    """T-795: Docker mounts the token read-only; it is read from the file, never from the compose file or image."""
+    from orchestrator import aiad_text
+    secret = tmp_path / "token"
+    secret.write_text("aiad_example_token\n", encoding="utf-8")
+    monkeypatch.delenv("AIAD_CLIENT_TOKEN", raising=False)
+    monkeypatch.setenv("AIAD_CLIENT_TOKEN_FILE", str(secret))
+    assert aiad_text._cfg()[1] == "aiad_example_token"
+    monkeypatch.setenv("AIAD_CLIENT_TOKEN_FILE", str(tmp_path / "missing"))
+    assert aiad_text._cfg()[1] == ""                       # unreadable = not configured (fails closed: AiadUnavailable)

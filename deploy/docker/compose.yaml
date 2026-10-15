@@ -138,6 +138,8 @@ services:
       INSIGHT_DATA_BASE_URL: http://insight-data:8004
       DB_PATH: /opt/mia/athena/app/ai/data/news.db
       CHROMA_DIR: /opt/mia/athena/app/ai/data/chroma
+      AIAD_URL: http://aiad:8766
+      AIAD_CLIENT_TOKEN_FILE: /run/aiad/client-token
       MODELS_DIR: /opt/mia/athena/app/ai/data/models
       TICKERS_DIR: /opt/mia/athena/app/ai/data/tickers
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
@@ -147,6 +149,13 @@ services:
       INSIGHT_DATA_INTERNAL_URL: http://insight-data:8004
       SIGNAL_ENGINE_URL: http://signal-engine:8005
     volumes:
+      # T-795: the AIAD client token (read-only), for Athena's AI features.
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-client
+        target: /run/aiad
+        read_only: true
+        bind:
+          create_host_path: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/kite-limiter
         target: /var/lib/mia/kite-limiter
@@ -198,6 +207,8 @@ services:
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
       SIGNAL_ENGINE_URL: http://signal-engine:8005
       ATHENA_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
+      AIAD_URL: http://aiad:8766
+      AIAD_CLIENT_TOKEN_FILE: /run/aiad/client-token
     networks: [backend, kite-egress]
     volumes:
       - type: bind
@@ -221,6 +232,13 @@ services:
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/orchestrator-state
         target: /opt/mia/orchestrator/data
+        bind:
+          create_host_path: true
+      # T-795: the AIAD client token, written once by Run-Docker.ps1 -Action aiad-token, mounted read-only.
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-client
+        target: /run/aiad
+        read_only: true
         bind:
           create_host_path: true
       - type: bind
@@ -445,12 +463,74 @@ services:
       start_period: 60s
     logging: *bounded-logging
 
+  # T-795 (owner 15 Oct): AIAD, the local AI service, for the Desk assistant and decision explanations. Private: no
+  # published port; MIA reaches it as http://aiad:8766 with a client token, and only its bearer-token service routes
+  # accept the Host name 'aiad' (browser routes stay loopback). The model runs in Ollama on the Windows host GPU.
+  aiad:
+    image: marketmind-local/aiad:${MARKETMIND_IMAGE_TAG:-dev}
+    build:
+      context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/aiad
+      dockerfile_inline: |
+        FROM python:3.11-slim
+        ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+        WORKDIR /opt/aiad
+        COPY . /opt/aiad
+        RUN python -m pip install --no-cache-dir /opt/aiad             && groupadd --gid 10001 aiad             && useradd --system --uid 10001 --gid 10001 --create-home aiad             && mkdir -p /var/lib/aiad && chown 10001:10001 /var/lib/aiad
+        USER 10001:10001
+        CMD ["ai-router", "serve", "--port", "8766"]
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,uid=10001,gid=10001,mode=1770
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    # backend: MIA's private network; ollama-egress: only to reach Ollama on the host (host.docker.internal).
+    networks: [backend, ollama-egress]
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    # AIAD only READS the GPU (nvidia-smi) to admit a model that fits fully in VRAM (owner: GPU only, no CPU/RAM
+    # offload); the model itself runs in Ollama on the host. Without it AIAD sees 0 GB VRAM and refuses every request.
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    environment:
+      HOME: /tmp
+      PYTHONDONTWRITEBYTECODE: "1"
+      AIAD_DATA_DIR: /var/lib/aiad
+      AIAD_BIND_HOST: 0.0.0.0
+      AIAD_SERVICE_HOST: aiad
+      AIAD_OLLAMA_URL: http://host.docker.internal:11434
+      AIAD_OLLAMA_DOCKER_HOST: "1"
+      AIAD_OLLAMA_HOST: windows_host
+      AIAD_ANALYSIS_PROVIDERS: local
+    volumes:
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-state
+        target: /var/lib/aiad
+        bind:
+          create_host_path: true
+    healthcheck:
+      test: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1', 8766), 3).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging: *bounded-logging
+
 networks:
   backend:
     internal: true
   # Only services that call external read-only Kite APIs receive egress. Their
   # service-to-service traffic still uses the isolated backend network.
   kite-egress:
+    driver: bridge
+  # T-795: egress for the aiad service only, to reach Ollama on the Windows host.
+  ollama-egress:
     driver: bridge
   host-ingress:
     driver: bridge
