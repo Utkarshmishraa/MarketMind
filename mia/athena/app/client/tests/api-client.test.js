@@ -25,6 +25,35 @@ describe('api-client domain fetchers', () => {
     expect(streams[0].close).toHaveBeenCalledOnce();
   });
 
+  it('reopens a price stream the browser closed after a 503 so the chart price does not freeze (T-786)', () => {
+    vi.useFakeTimers();
+    const streams = [];
+    class MockEventSource {
+      static CLOSED = 2;
+      constructor(url) { this.url = url; this.readyState = 0; this.close = vi.fn(); streams.push(this); }
+    }
+    vi.stubGlobal('EventSource', MockEventSource);
+    const onPrice = vi.fn();
+    const subscription = subscribeLivePricesStream(onPrice, ['NSE:NIFTY']);
+    streams[0].readyState = MockEventSource.CLOSED;            // proxy answered 503 while Athena restarted
+    streams[0].onerror();
+    vi.advanceTimersByTime(1000);
+    expect(streams).toHaveLength(2);
+    expect(streams[1].url).toBe('/api/zerodha/prices/stream?symbols=NSE%3ANIFTY');
+    streams[1].onmessage({data: JSON.stringify({source: 'KITE_WEBSOCKET', prices: [{symbol: 'NIFTY', ltp: 22753}]})});
+    expect(onPrice).toHaveBeenLastCalledWith({source: 'KITE_WEBSOCKET', prices: [{symbol: 'NIFTY', ltp: 22753}]});
+    streams[1].readyState = 0;                                 // a transient drop the browser retries itself
+    streams[1].onerror();
+    vi.advanceTimersByTime(60_000);
+    expect(streams).toHaveLength(2);
+    streams[1].readyState = MockEventSource.CLOSED;
+    streams[1].onerror();
+    subscription.close();
+    vi.advanceTimersByTime(60_000);
+    expect(streams).toHaveLength(2);
+    vi.useRealTimers();
+  });
+
   it('allows a cold Windows archive health read to finish without the old 8s abort', async () => {
     vi.useFakeTimers();
     let finish;
