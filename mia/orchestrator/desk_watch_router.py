@@ -92,12 +92,11 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
         return budget_cache["value"]
 
     async def quote(contract: dict, symbol: str = "NIFTY") -> dict:
+        # T-790: the chain alone left every stock-option card at 'Insight chain not reachable' (Insight builds index
+        # chains only). option_quote uses the chain when it has the contract, else the batched single-contract quote
+        # that the caller prefetched; option_quote never raises.
         from orchestrator.ideas import liquidity
-        try:
-            chain = await liquidity.fetch_chain(symbol, liquidity._expiry_iso(contract))
-        except Exception:  # noqa: BLE001
-            chain = None
-        return liquidity.build_quote(chain, contract, {})
+        return await liquidity.option_quote(symbol, contract, {})
 
     @api.get("/api/orchestrator/desk/watch")
     async def desk_watch() -> dict[str, Any]:
@@ -273,6 +272,9 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
                 plan = None
         live = [i for i in ideas if i.get("family") in dw.STAGED_FAMILIES and i.get("status") in dw.WATCH_STATUSES]
         prices: dict[str, dict] = {}
+        from orchestrator.ideas import liquidity
+        await liquidity.prefetch_contract_quotes(   # T-790: ONE batched Insight request for every card's contract
+            [str((i.get("contract") or {}).get("tradingsymbol") or "") for i in live[: cfg["max_rows"]]])
         for idea in live[: cfg["max_rows"]]:
             c = idea.get("contract") or {}
             # T-525 (user 9 Oct 11:20: "pricing of contracts are coming wrong"): every card with a contract gets the
