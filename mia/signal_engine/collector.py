@@ -303,6 +303,26 @@ def _utc(dt) -> Optional[datetime]:
     return (dt.astimezone(UTC) if dt.tzinfo is None else dt.astimezone(UTC))     # naive = host local (KiteTicker)
 
 
+def _book(d: dict) -> dict:
+    """DF-4 / T-808 phase 2: the best bid / ask, day volume and open interest of a full-mode packet (KiteTicker keys
+    ``depth.buy[0]`` / ``depth.sell[0]``, ``volume_traded``, ``oi``; https://kite.trade/docs/connect/v3/websocket/).
+    A missing or non-positive value is left out, never guessed: an ltp-mode packet adds nothing."""
+    def pos(v) -> Optional[float]:
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and 0 < v < float("inf") else None
+    out = {}
+    depth = d.get("depth") if isinstance(d.get("depth"), dict) else {}
+    for side, key in (("buy", "bid"), ("sell", "ask")):
+        levels = depth.get(side)
+        top = levels[0] if isinstance(levels, list) and levels and isinstance(levels[0], dict) else {}
+        if (price := pos(top.get("price"))) is not None and pos(top.get("quantity")) is not None:
+            out[key] = price
+    for src, key in (("volume_traded", "volume"), ("oi", "oi")):
+        v = d.get(src)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and 0 <= v < float("inf"):
+            out[key] = v
+    return out
+
+
 def tick_from_kite(d: dict, symbol: str, recv: datetime) -> Optional[Tick]:
     ltp = d.get("last_price")
     if not isinstance(ltp, (int, float)) or isinstance(ltp, bool) or ltp <= 0 or ltp != ltp:
@@ -617,7 +637,8 @@ class Collector:
             return True
         ts = _utc(d.get("exchange_timestamp")) or _utc(d.get("last_trade_time"))
         self.latest[int(tok)] = {"ltp": float(ltp), "exchange_ts": ts.isoformat() if ts else None,
-                                 "recv_ts": datetime.fromtimestamp(epoch, UTC).isoformat(), "recv_epoch": epoch}
+                                 "recv_ts": datetime.fromtimestamp(epoch, UTC).isoformat(), "recv_epoch": epoch,
+                                 **_book(d)}
         return True
 
     # -- drain: spool first, then sink, then ack ---------------------------------------------------

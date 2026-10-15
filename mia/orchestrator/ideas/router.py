@@ -863,7 +863,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                             idea = next((i for i in day_ideas.get(day) or [] if i["idea_id"] == pay["idea_id"]), None)
                             contract = (idea or {}).get("contract")
                         if isinstance(contract, dict):
-                            wanted.append(contract.get("tradingsymbol"))
+                            wanted.append(contract)   # T-808: the contract (token) so the WebSocket answers first
                     await liquidity.prefetch_contract_quotes(wanted)
                 except Exception:   # noqa: BLE001 - the cards then read no quote: NO_QUOTE, fail closed
                     logging.getLogger(__name__).warning("idea_quote_prefetch_failed")

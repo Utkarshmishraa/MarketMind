@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from orchestrator.api import create_app
-from orchestrator.ideas import liquidity
+from orchestrator.ideas import liquidity, ws_quotes
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.tests.test_runtime import make_settings
 
@@ -91,6 +91,9 @@ def clean_cache(monkeypatch):
     liquidity.CACHE.clear()
     monkeypatch.setenv("INSIGHT_OPTION_BASE_URL", "http://127.0.0.1:8004")
     monkeypatch.setenv("IDEAS_QUOTE_TTL_SECONDS", "10")
+    monkeypatch.delenv("SIGNAL_ENGINE_URL", raising=False)
+    # T-808: no test reaches a real signal engine; the WebSocket quote tests below pass their own fake client.
+    monkeypatch.setattr(ws_quotes, "fetch", lambda contracts, factory=None: _ws_fetch(contracts, factory or _no_engine))
     yield
     liquidity.CACHE.clear()
 
@@ -481,3 +484,104 @@ def test_t790_stock_option_card_gets_its_premium_from_the_batched_contract_quote
     assert sum("option-quotes" in c for c in calls) == 1          # one batched request for the watchlist
     liquidity.CACHE.clear()
     liquidity.reset_quote_state()
+
+
+# --- DF-4 / T-808 phase 2: idea contracts from the engine's WebSocket (tier C) first, Insight REST for the rest ---
+_ws_fetch = ws_quotes.fetch
+
+
+class _no_engine:   # noqa: N801 - a client factory that refuses, like an engine that is not running
+    def __init__(self, timeout):
+        pass
+
+    async def __aenter__(self):
+        raise ConnectionRefusedError("no signal engine in tests")
+
+    async def __aexit__(self, *a):
+        return False
+
+
+class EngineClient:
+    """SIMULATED signal engine /ticks/latest: answers the watch ticks it has for the requested tokens."""
+    def __init__(self, calls, ticks):
+        self.calls, self.ticks = calls, ticks
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+    async def get(self, url, params=None):
+        self.calls.append((url, dict(params or {})))
+        wanted = (params or {}).get("tokens", "").split(",")
+        body = {"ws": {"state": "connected", "connected": True},
+                "ticks": {t: self.ticks[t] for t in wanted if t in self.ticks}, "refused": []}
+        return type("R", (), {"status_code": 200, "json": lambda s: body})()
+
+
+def engine(calls, ticks):
+    return lambda timeout: EngineClient(calls, ticks)
+
+
+def ws_tick(ts, bid=21.4, ask=21.6, ltp=21.5, volume=3_400_000, oi=1_250_000, age=0.4):
+    return {"ltp": ltp, "bid": bid, "ask": ask, "volume": volume, "oi": oi, "exchange_ts": ts, "recv_ts": ts,
+            "recv_epoch": 0.0, "age_s": age}
+
+
+def test_to_quote_needs_a_complete_fresh_book():
+    fresh = "2026-10-15T05:00:00+00:00"
+    q = ws_quotes.to_quote("RELIANCE26OCT1400CE", STOCK, ws_tick(fresh), max_age=10)
+    assert q["source"] == "KITE_WS_LIVE" and q["timestamp"] == fresh and q["lot_size"] == 500
+    assert q["leg"] == {"tradingsymbol": "RELIANCE26OCT1400CE", "bidprice": 21.4, "askPrice": 21.6, "lastPrice": 21.5,
+                        "totalTradedVolume": 3_400_000, "openInterest": 1_250_000}
+    for key in ("bid", "ask", "volume", "oi", "exchange_ts"):          # an ltp-only packet is not a quote
+        tick = ws_tick(fresh)
+        tick.pop(key)
+        assert ws_quotes.to_quote("RELIANCE26OCT1400CE", STOCK, tick, max_age=10) is None, key
+    assert ws_quotes.to_quote("RELIANCE26OCT1400CE", STOCK, ws_tick(fresh, age=10.5), max_age=10) is None
+    assert ws_quotes.to_quote("RELIANCE26OCT1400CE", STOCK, None, max_age=10) is None
+
+
+def test_websocket_book_answers_and_only_the_rest_goes_to_insight(monkeypatch):
+    fresh = datetime.now(timezone.utc).isoformat()
+    monkeypatch.setattr(ws_quotes, "fetch", _ws_fetch)
+    ws = {**STOCK, "instrument_token": 9101}
+    no_token = {**STOCK, "tradingsymbol": "SBIN26OCT800CE", "strike": 800.0}
+    warming = {**STOCK, "tradingsymbol": "TCS26OCT3000CE", "strike": 3000.0, "instrument_token": 9103}
+    engine_calls, calls = [], []
+    rest = routed(calls, None, quotes={s: stock_quote(fresh, tradingsymbol=s) for s in ("SBIN26OCT800CE", "TCS26OCT3000CE")})
+
+    async def run():
+        await liquidity.prefetch_contract_quotes([ws, no_token, warming], rest, ws_factory=engine(engine_calls, {"9101": ws_tick(fresh)}))
+        return await liquidity.option_quote("RELIANCE", ws, LIMITS, rest)
+    q = asyncio.run(run())
+    assert engine_calls == [("http://127.0.0.1:8005/ticks/latest", {"tokens": "9101,9103", "tier": "C"})]
+    assert option_quote_calls(calls) == ["http://127.0.0.1:8004/api/market/option-quotes?ts=SBIN26OCT800CE,TCS26OCT3000CE"]
+    assert q["verdict"] == "OK" and q["source"] == "KITE_WS_LIVE" and q["as_of"] == fresh
+    assert (q["bid"], q["ask"], q["volume_lots"], q["oi_lots"], q["spread_pct"]) == (21.4, 21.6, 6800, 2500, 0.93)
+
+
+def test_a_thin_websocket_book_is_judged_by_the_same_limits(monkeypatch):
+    fresh = datetime.now(timezone.utc).isoformat()
+    monkeypatch.setattr(ws_quotes, "fetch", _ws_fetch)
+    ws = {**STOCK, "instrument_token": 9101}
+
+    async def run():
+        await liquidity.prefetch_contract_quotes([ws], routed([], None), ws_factory=engine([], {"9101": ws_tick(fresh, bid=20.0, ask=23.0)}))
+        return await liquidity.option_quote("RELIANCE", ws, LIMITS, routed([], None))
+    q = asyncio.run(run())
+    assert q["verdict"] == "THIN" and q["source"] == "KITE_WS_LIVE" and any("spread" in r for r in q["reasons"])
+
+
+def test_engine_down_falls_back_to_insight_unchanged(monkeypatch):
+    fresh = datetime.now(timezone.utc).isoformat()
+    monkeypatch.setattr(ws_quotes, "fetch", _ws_fetch)
+    calls = []
+    q = asyncio.run(_prefetch_then_quote({**STOCK, "instrument_token": 9101}, routed(calls, stock_quote(fresh)), _no_engine))
+    assert q["verdict"] == "OK" and q["source"] == "KITE_LIVE" and len(option_quote_calls(calls)) == 1
+
+
+async def _prefetch_then_quote(contract, rest, ws_factory):
+    await liquidity.prefetch_contract_quotes([contract], rest, ws_factory=ws_factory)
+    return await liquidity.option_quote("RELIANCE", contract, LIMITS, rest)

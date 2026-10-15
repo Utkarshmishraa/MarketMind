@@ -86,7 +86,9 @@ async def live_prices_stream(symbols: str | None = Query(default=None)) -> Strea
                 return
             engine = os.getenv("SIGNAL_ENGINE_URL", "http://127.0.0.1:8005").rstrip("/")
             async with httpx.AsyncClient(timeout=httpx.Timeout(connect=5, read=None, write=5, pool=5)) as client:
-                async with client.stream("GET", f"{engine}/ticks/stream", params={"tokens": ",".join(token_symbols)}) as response:
+                # DF-4 / T-808: chart and page prices are contract analysis (tier C); open positions are leased at
+                # tier D by the Trade Tracker, which a C lease can never evict.
+                async with client.stream("GET", f"{engine}/ticks/stream", params={"tokens": ",".join(token_symbols), "tier": "C"}) as response:
                     if response.status_code != 200:
                         yield f"data: {_json.dumps({'source': 'none', 'prices': [], 'error': 'ticker_stream_unavailable'})}\n\n"
                         return

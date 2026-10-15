@@ -126,7 +126,8 @@ class TickFeed:
 
     async def _read(self, tokens: frozenset[int], on_ticks: Callable[[dict[int, LiveTick]], Awaitable[None]]) -> None:
         url = f"{self.base}/ticks/stream"
-        params = {"tokens": ",".join(str(t) for t in sorted(tokens)), "heartbeat_s": self.heartbeat_s}
+        # DF-4 / T-808: open positions are tier D, the highest; no contract or chart lease can evict them.
+        params = {"tokens": ",".join(str(t) for t in sorted(tokens)), "heartbeat_s": self.heartbeat_s, "tier": "D"}
         timeout = httpx.Timeout(connect=5.0, read=max(10.0, 4 * self.heartbeat_s), write=5.0, pool=5.0)
         async with httpx.AsyncClient(timeout=timeout, transport=self.transport) as client:
             async with client.stream("GET", url, params=params) as response:

@@ -47,7 +47,7 @@ def test_prices_stream_maps_ticker_sse_and_never_calls_rest_quotes(monkeypatch):
         def stream(self, method, url, *, params):
             assert method == "GET"
             assert url == "http://signal-engine:8005/ticks/stream"
-            assert params == {"tokens": "738561"}
+            assert params == {"tokens": "738561", "tier": "C"}   # T-808: chart prices are tier C (contracts)
             return StreamResponse()
 
     rest_calls = []
@@ -108,7 +108,7 @@ def test_prices_stream_resolves_nfo_option_and_nse_index_alias(monkeypatch):
             return False
 
         def stream(self, method, url, *, params):
-            assert params == {"tokens": "111,222"}
+            assert params == {"tokens": "111,222", "tier": "C"}
             return StreamResponse()
 
     monkeypatch.setattr(insight_data_client, "instruments", lambda exchange: [
