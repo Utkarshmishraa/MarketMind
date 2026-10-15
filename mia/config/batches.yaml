@@ -94,6 +94,19 @@ jobs:
     require_output: true                      # T-252
 
 
+  - name: live_reconcile
+    # DF-5 (T-780): the engine's live 1-minute bars versus Kite's historical candles for the session, after
+    # minute_history archived them. Report only (replay_lab/data/reconcile/<session>.json); nothing is replaced.
+    module: data_quality.reconcile_day
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 60}      # 16:30 IST, after minute_history
+    trading_days_only: true
+    catch_up: latest                          # older sessions have no live bars on a fresh machine
+    timeout_seconds: 900
+    max_retries: 1
+    kite_heavy: false
+
+
   - name: vix_history
     # T-344: India VIX daily + 5-minute bars (append-only CSV under replay_lab/data/vix) so the variants study can
     # test a volatility regime. Two small Kite historical requests; first back-fill: --days 400 (docs/designs/T-344).

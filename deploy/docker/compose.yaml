@@ -306,7 +306,7 @@ services:
   signal-engine:
     <<: *python-defaults
     image: marketmind-local/signal-engine:${MARKETMIND_IMAGE_TAG:-dev}
-    build:
+    build: &signal-engine-build
       context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
       dockerfile_inline: |
         FROM python:3.10-slim
@@ -374,6 +374,9 @@ services:
   # Docker on any host. batch_scheduler.loop runs each job as a child process on the timers' schedule.
   scheduler:
     <<: *python-defaults
+    # The signal-engine image (runtime + pyarrow/duckdb): nightly jobs read the engine's Parquet bars (T-780).
+    image: marketmind-local/signal-engine:${MARKETMIND_IMAGE_TAG:-dev}
+    build: *signal-engine-build
     command: [python, -m, batch_scheduler.loop]
     environment:
       <<: *python-environment
