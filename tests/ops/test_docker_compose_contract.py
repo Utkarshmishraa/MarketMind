@@ -402,7 +402,7 @@ def test_t764_snapshot_runs_inside_docker_and_proves_itself_with_a_restore_drill
     action = runner.split("if ($Action -eq 'snapshot')", 1)[1].split("if ($Action -eq 'aiad-token')", 1)[0]
     assert "'run', '--rm', '--no-deps'" in action and "data_backup.snapshot" in action      # same VM as the writers
     assert "snapshot --source /data" in action and "drill --backup" in action
-    assert ".Replace('', " not in runner and ".Replace('\', '/')" in action   # an empty pattern throws at run time
+    assert ".Replace('', " not in runner and ".Replace('\\', '/')" in action   # an empty pattern throws at run time
     removes = [line for line in action.splitlines() if "Remove-Item" in line]
     assert removes == ["        Remove-Item -LiteralPath $scratch -Recurse -Force   # only the drill's own temporary restored copy"]
     assert action.index("$drillExit -ne 0") < action.index("Remove-Item")                    # a failed drill keeps its copy
