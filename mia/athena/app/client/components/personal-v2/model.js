@@ -759,3 +759,52 @@ export function kitePositionLine(kite, p) {
   const sold = isNum(k.sold) && k.sold > 0 ? `; includes ${fmtInt(k.sold)} sold today` : '';
   return `Kite position: average ₹${fmtPrice(k.avg)}${isNum(k.pnl) ? `, P&L ${fmtRupees(k.pnl)}${k.repriced ? ' at the live price' : ''}` : ''} (all of today's buys${sold}). MIA shows the lots still open (FIFO).`;
 }
+
+
+/** T-805: retain every FIFO leg. Totals not assignable from the returned legs stay explicitly unallocated. */
+export function kiteBreakdown(reconcile, positionsBody) {
+  const contracts = new Map();
+  const cleanDifference = value => Math.abs(value) < 0.000001 ? 0 : value;
+  const rowFor = symbol => {
+    if (!contracts.has(symbol)) contracts.set(symbol, {symbol, kite: reconcile?.bySymbol?.[symbol] || null, legs: []});
+    return contracts.get(symbol);
+  };
+  for (const symbol of Object.keys(reconcile?.bySymbol || {})) rowFor(symbol);
+  const date = istDay(positionsBody?.as_of);
+  for (const p of Array.isArray(positionsBody?.items) ? positionsBody.items : []) {
+    if (!p?.tradingsymbol) continue;
+    const open = String(p.status).toUpperCase() === 'OPEN';
+    if (!open && date && p.closed_at && istDay(p.closed_at) !== date) continue;
+    const realised = num(p.realised) ?? (open ? 0 : num(p.gross_pnl));
+    const unrealised = open && isNum(p.ltp) && isNum(p.avg_price) && isNum(p.quantity)
+      ? (Number(p.ltp) - Number(p.avg_price)) * Math.abs(Number(p.quantity)) * (String(p.side).toUpperCase() === 'SELL' ? -1 : 1) : open ? null : 0;
+    rowFor(String(p.tradingsymbol).toUpperCase()).legs.push({id: p.id, state: open ? 'Open' : 'Closed',
+      qty: num(p.quantity) || num(p.max_quantity), avg: num(p.avg_price) ?? num(p.entry_price),
+      realised, unrealised, pnl: realised === null || unrealised === null ? null : realised + unrealised});
+  }
+  const rows = [...contracts.values()].map(row => {
+    const known = row.legs.filter(leg => leg.pnl !== null);
+    const miaPnl = known.reduce((sum, leg) => sum + leg.pnl, 0);
+    const kitePnl = row.kite?.pnl ?? 0;
+    const open = row.legs.filter(leg => leg.state === 'Open');
+    const bought = row.kite?.bought;
+    const sold = row.kite?.sold;
+    const explanation = [row.kite
+      ? `Kite averages all ${bought ?? 'reported'} units bought today${sold ? `; includes ${sold} sold today` : ''}.`
+      : 'Kite did not return this contract.',
+      open.length ? `MIA shows ${open.length} open FIFO leg${open.length === 1 ? '' : 's'}${open.map(leg => leg.avg === null ? '' : ` at ${fmtPrice(leg.avg)}`).join('')}, after earlier lots were sold.` : 'MIA shows the closed FIFO legs separately.',
+      'Day P&L adds closed legs and open lots at the same live prices, before charges.',
+      row.kite?.repriced ? 'Kite P&L is re-priced from its lagging position quote to MIA’s live price.' : '',
+      !row.legs.length ? 'MIA leg details have not been returned; see the unallocated total below.' : '',
+      known.length !== row.legs.length ? 'Some leg inputs are missing; their P&L cannot be assigned.' : ''].filter(Boolean).join(' ');
+    return {...row, kitePnl, miaPnl, difference: cleanDifference(miaPnl - kitePnl), explanation};
+  });
+  const kiteTotal = num(reconcile?.kiteTotal), miaTotal = num(reconcile?.miaTotal);
+  const kiteGap = kiteTotal === null ? 0 : kiteTotal - rows.reduce((sum, row) => sum + row.kitePnl, 0);
+  const miaGap = miaTotal === null ? 0 : miaTotal - rows.reduce((sum, row) => sum + row.miaPnl, 0);
+  if (Math.abs(kiteGap) > 0.000001 || Math.abs(miaGap) > 0.000001) rows.push({symbol: 'Unallocated day P&L', kite: null, legs: [],
+    kitePnl: kiteGap, miaPnl: miaGap, difference: miaGap - kiteGap,
+    explanation: 'The day total includes amounts not assignable to the returned contract legs. This is an explicit remainder, not an inferred trade; Sync now to refresh the details.'});
+  return {rows, kiteTotal, miaTotal, difference: kiteTotal === null || miaTotal === null ? null : cleanDifference(miaTotal - kiteTotal),
+    note: reconcile?.title || 'Kite positions not read yet.'};
+}
