@@ -2819,6 +2819,18 @@ settings:
     max_retries: 1
     kite_heavy: true
     require_output: true
+  - name: live_reconcile
+    module: data_quality.reconcile_day
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 60
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 1
+    kite_heavy: false
   - name: vix_history
     module: replay_lab.tools.vix_history
     args:
