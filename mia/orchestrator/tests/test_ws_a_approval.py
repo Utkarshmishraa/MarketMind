@@ -66,6 +66,16 @@ def test_a_crash_between_steps_leaves_no_partial_state(tmp_path):
     assert done["status"] == "APPROVED" and done["decision_snapshot"] == {"x": 2} and _outbox_ids(inbox) == ["o1"]
 
 
+def test_t487_amend_adds_the_link_id_but_never_rewrites_what_was_seen(tmp_path):
+    inbox = _inbox(tmp_path)
+    assert inbox.amend_snapshot("e1", {"link_id": "L1"}) is False          # nothing decided yet: no snapshot to amend
+    inbox.decide("e1", True, "n", snapshot={"risk_gate": {"verdict": "PASS"}, "link_id": None})
+    assert inbox.amend_snapshot("e1", {"link_id": "L9", "risk_gate": {"verdict": "BLOCK"}, "extra": 1}) is True
+    snap = inbox.get("e1")["decision_snapshot"]
+    assert snap == {"risk_gate": {"verdict": "PASS"}, "link_id": None, "extra": 1}   # existing keys untouched
+    assert inbox.amend_snapshot("missing", {"link_id": "x"}) is False
+
+
 def test_status_predicate_and_override_cases_are_unchanged(tmp_path):
     inbox = _inbox(tmp_path, status="HELD_BACKTEST")
     with pytest.raises(ValueError, match="Already HELD_BACKTEST"):

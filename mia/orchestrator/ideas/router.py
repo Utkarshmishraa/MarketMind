@@ -1137,7 +1137,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 note = (f"OVERRIDE ({' | '.join(decision['override'])}): {reason}"
                         + (f" | {body.note}" if body.note else ""))
                 body = Decision(note=note[:500], override_reason=body.override_reason)
-        snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), also_from=also_from) if annotated else None
+        snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), also_from=also_from,
+                                     risk_version=risk_version, gate_version=live_gate_version) if annotated else None
         extra = None
         if mode == "live" and (current or {}).get("category") == "STOCK_IDEA":
             handoff = await _equity_handoff_payload(current, service, live)
@@ -1154,22 +1155,54 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                                     type(exc).__name__)
                 link = None
             result = {**result, "link": link}
+            # T-487: the approval record names its link (created after the approval transaction)
+            link_id = (link or {}).get("link_id") if isinstance(link, dict) else None
+            if link_id and snapshot is not None:
+                try:
+                    if await asyncio.to_thread(store.inbox.amend_snapshot, event_id, {"link_id": link_id}) \
+                            and isinstance(result.get("decision_snapshot"), dict):
+                        result["decision_snapshot"] = {**result["decision_snapshot"], "link_id": link_id}   # = stored row
+                except Exception as exc:   # the link row itself carries the event id; this is the convenience copy
+                    import logging
+                    logging.getLogger(__name__).warning("approval_snapshot_link_failed event_id=%s error=%s", event_id,
+                                                        type(exc).__name__)
         return result
 
     @router.post("/api/orchestrator/inbox/{event_id}/reject")
     async def reject(event_id: str, mode: str = "live", body: Decision | None = None):
         return await asyncio.to_thread(decide, event_id, mode, False, body)   # T-564: SQLite write off the loop
 
-    def decision_snapshot(item: dict, gate_mode: str | None, also_from: str | None) -> dict:
+    def decision_snapshot(item: dict, gate_mode: str | None, also_from: str | None, risk_version=None,
+                          gate_version=None, now: datetime | None = None) -> dict:
         """T-250 ADR-9: what the person saw when approving (risk-gate verdict + reasons + config version,
-        backtest verdict, the levels/contract/message of the card). Stored in the approval row itself."""
+        backtest verdict, the levels/contract/message of the card). Stored in the approval row itself.
+
+        T-487 (schema 2): also the live quote the gate judged with its age at approval, the config versions the gate
+        ran on (risk.yaml, backtest gate) and the code commit that evaluated it, so the record is read back as stored
+        and never recomputed. The link id is added once the link exists (Inbox.amend_snapshot)."""
+        from market_observability.version import build_info
         payload = item.get("payload") or {}
         keep = ("idea_id", "kind", "symbol", "underlying", "side", "decision", "mode", "contract", "entry", "stop",
                 "stop_loss", "targets", "target", "target_1", "target_2", "target_3", "trade_setup", "setup", "price",
                 "event_type", "backtest_hold")
-        return {"schema": 1, "captured_at": datetime.now(timezone.utc).isoformat(),
+        at = now or datetime.now(timezone.utc)
+        liq = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else None
+        quote = None
+        if liq is not None:
+            quote = {k: liq.get(k) for k in ("verdict", "source", "as_of", "bid", "ask", "ltp", "spread_pct",
+                                             "volume_lots", "oi_lots", "lot_size", "reasons")}
+            try:
+                age = (at - datetime.fromisoformat(str(liq.get("as_of")).replace("Z", "+00:00"))).total_seconds()
+                quote["age_seconds_at_approval"] = round(age, 1)
+            except (TypeError, ValueError):
+                quote["age_seconds_at_approval"] = None   # no readable quote time: unknown, never zero
+        info = build_info("orchestrator")
+        return {"schema": 2, "captured_at": at.isoformat(),
                 "gate_mode": gate_mode, "released_from": also_from,
                 "risk_gate": item.get("risk_gate"), "backtest": item.get("backtest"),
+                "quote": quote,
+                "config": {"risk_yaml_version": risk_version, "backtest_gate_version": gate_version},
+                "code": {"commit": info["commit"], "describe": info["describe"]},
                 "levels": {k: payload[k] for k in keep if k in payload},
                 "card": {"title": item.get("title"), "message": item.get("message"), "event_at": item.get("event_at"),
                          "category": item.get("category"), "segment": item.get("segment")}}

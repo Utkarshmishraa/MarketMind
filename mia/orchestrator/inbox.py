@@ -319,6 +319,20 @@ class Inbox:
             self._note(conn, event_id, status)
         return self.get(event_id)
 
+    def amend_snapshot(self, event_id: str, fields: dict) -> bool:
+        """T-487: add fields to a decided item's stored decision snapshot (the link id, known only after the approval
+        transaction). Existing keys are never overwritten: the snapshot stays what the person saw. False when there
+        is no snapshot to amend."""
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT decision_snapshot FROM notification_inbox WHERE event_id=?", (event_id,)).fetchone()
+            if row is None or not row["decision_snapshot"]:
+                return False
+            snap = json.loads(row["decision_snapshot"])
+            snap.update({k: v for k, v in fields.items() if k not in snap})
+            conn.execute("UPDATE notification_inbox SET decision_snapshot=? WHERE event_id=?", (_json(snap), event_id))
+        return True
+
     def pending_forward(self) -> list[dict]:
         with self.connect() as conn:
             rows = conn.execute("SELECT * FROM notification_inbox WHERE status='APPROVED' AND test=0"

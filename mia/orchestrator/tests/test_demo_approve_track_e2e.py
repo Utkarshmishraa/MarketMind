@@ -110,6 +110,13 @@ def test_pending_to_approved_to_tracked_to_closed(demo):
     assert [h["to"] for h in row["history"]] == ["APPROVED"]
     link = row["link"]
     assert link["state"] == "WAITING_ENTRY" and link["tradingsymbol"] == SYMBOL and link["idea_id"] == "demo"
+    # T-487: the approval record is complete as stored: the quote the gate judged with its age, the config versions,
+    # the code commit and the link id (read back, never recomputed)
+    assert snap["schema"] == 2 and set(snap["config"]) == {"risk_yaml_version", "backtest_gate_version"}
+    assert snap["code"]["commit"] and "describe" in snap["code"]
+    assert snap["quote"] is not None and "verdict" in snap["quote"] and "age_seconds_at_approval" in snap["quote"]
+    assert snap["link_id"] == link["link_id"]
+    assert store.inbox.get(event_id)["decision_snapshot"] == snap, "the response shows exactly the stored record"
 
     # 3. double click: the second approval is refused, the row keeps ONE terminal state, ONE link
     again = _approve(c, event_id)
