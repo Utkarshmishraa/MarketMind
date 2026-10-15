@@ -57,7 +57,10 @@ test('classic ideas view and Review: same gate, never "enabled" alone', () => {
   assert.doesNotMatch(rv, /showBtn\.disabled = !t\?\.enabled;/);
 });
 
-test('UI sample charts stay server-gated (sample_availability) and labelled SIMULATED', () => {
-  assert.match(src('release-ui.js'), /button\.disabled = !data\.sample\.enabled;/);
-  assert.match(src('index.html'), /SIMULATED UI DATA/);
+// T-811: fb9f4599 (13 Oct, "Fail closed for unverified live signals", client spec t739-no-sample-chart) removed the
+// sample CE / PE chart button entirely; the old assertions checked a server gate on a button that no longer exists.
+test('UI sample charts are gone from the desk: no sample button or loader, and the release panel says so', () => {
+  assert.doesNotMatch(src('index.html'), /sample-option-charts|Load sample CE \+ PE charts/);
+  assert.doesNotMatch(src('release-ui.js'), /sample-option-charts|data\.sample\.enabled/);
+  assert.match(src('release-ui.js'), /Simulated UI samples are disabled\./);
 });

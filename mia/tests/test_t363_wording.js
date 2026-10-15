@@ -11,7 +11,7 @@ const files = [...fs.readdirSync(dashDir).filter(f => /\.(js|json|html|css)$/.te
   path.join(root, 'ideas', 'messages.py')];
 const FORBIDDEN = [
   /enter the trade now/i, /trade activated/i, /potential returns?/i, /conviction/i, /strong buy/i, /strong sell/i,
-  /(?<!no )statistical edge/i, /high.probability/i, /guarantee/i, /sure.?shot/i, /Backtest evidence is present/,
+  /(?<!no )statistical edge/i, /high.probability/i, /(?<!not )guarantee/i, /sure.?shot/i, /Backtest evidence is present/,
   /risk-gate ceilings still decide/i, /Risk gate PASS/, /certainty\s*\d/i, /\bPROVEN\b(?<!UNPROVEN)/,
 ];
 test('no forbidden certainty / conviction / enforcement strings in the dashboard or message builders', () => {

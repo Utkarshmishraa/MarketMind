@@ -4,8 +4,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
 const root = path.join(__dirname, '..', 'orchestrator');
-const ideasView = fs.readFileSync(path.join(root, 'dashboard', 'ideas-view.js'), 'utf8');
-const alertsPanel = fs.readFileSync(path.join(root, 'dashboard', 'alerts-panel.js'), 'utf8');
+// T-811: LF-normalised so the source regexes also hold on a Windows (CRLF) checkout.
+const lf = file => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+const ideasView = lf(path.join(root, 'dashboard', 'ideas-view.js'));
+const alertsPanel = lf(path.join(root, 'dashboard', 'alerts-panel.js'));
 
 test('item 1: the Alerts/day cap never hides alerts about the user\'s own open / taken trades', () => {
   const src = /function capEligible\(g\) \{.*\}\n/.exec(alertsPanel);

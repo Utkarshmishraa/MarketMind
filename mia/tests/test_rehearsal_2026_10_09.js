@@ -32,7 +32,8 @@ test('open P&L UNKNOWN: the price ladder carries no rupee figure either (one bas
 // Kite index quote as BANKNIFTY (labelled), or says "unavailable: <reason>" in the tooltip.
 function niftyFallback() {
   const fs = require('node:fs'), vm = require('node:vm');
-  const src = fs.readFileSync(path.join(__dirname, '../orchestrator/dashboard/dashboard.js'), 'utf8');
+  // T-811: LF-normalised so the source regexes also hold on a Windows (CRLF) checkout.
+const src = fs.readFileSync(path.join(__dirname, '../orchestrator/dashboard/dashboard.js'), 'utf8').replace(/\r\n/g, '\n');
   const start = src.indexOf('function renderNiftyFromIndices');
   const end = src.indexOf('\n}\n', start) + 3;
   const nodes = {};
