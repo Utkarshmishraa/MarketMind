@@ -269,7 +269,8 @@ def recap_block(outcomes: dict | None, session: date | None) -> dict:
 
 
 # -- (f) checklist ---------------------------------------------------------------------------------------------------------
-def checklist_block(kite_state: str | None, go_no_go: dict | None, scanner: dict | None, mode: dict | None, quiet: dict | None) -> list[dict]:
+def checklist_block(kite_state: str | None, go_no_go: dict | None, scanner: dict | None, mode: dict | None, quiet: dict | None,
+                    calendar: dict | None = None) -> list[dict]:
     items = []
     ks = str(kite_state).upper() if kite_state else None
     items.append({"id": "kite", "label": "Kite connected", "state": "OK" if ks in ("VALID", "CONNECTED") else "UNKNOWN" if ks in (None, "UNVERIFIED", "UNREACHABLE") else "BLOCK",
@@ -288,6 +289,9 @@ def checklist_block(kite_state: str | None, go_no_go: dict | None, scanner: dict
     items.append({"id": "quiet", "label": "Alert quiet window", "state": "INFO" if quiet else "UNKNOWN",
                   "detail": (f"New idea alerts are collected silently {quiet['from']}-{quiet['to']} IST ({quiet['minutes']} min)" if quiet
                              else "quiet window not configured")})
+    # T-766 (C-08): the verified holiday calendar must reach far enough ahead (fails closed beyond it)
+    items.append({"id": "calendar", "label": "Holiday calendar", "state": (calendar or {}).get("state") or "UNKNOWN",
+                  "detail": (calendar or {}).get("detail") or "holiday calendar coverage not readable"})
     return items
 
 
@@ -339,7 +343,8 @@ def build_plan(inp: dict, now: datetime | None = None) -> dict:
                                    inp.get("ban_label")),
         "watch": watch_block(inp.get("picks"), scanner, banned),
         "yesterday": recap_block(inp.get("outcomes"), inp.get("outcomes_date")),
-        "checklist": checklist_block(inp.get("kite_state"), inp.get("go_no_go"), scanner, inp.get("mode"), quiet_window(risk, inp.get("alerts"))),
+        "checklist": checklist_block(inp.get("kite_state"), inp.get("go_no_go"), scanner, inp.get("mode"), quiet_window(risk, inp.get("alerts")),
+                                     inp.get("calendar")),
         "notes": ["Built only from data the Orchestrator already holds; nothing here calls Kite, approves a trade or places an order.",
                   "Trigger lines restate existing levels (entry, stop, targets, PDH, PDL, PDC); they are not new rules or signals."],
     }
@@ -375,6 +380,11 @@ class PremarketPlanService:
             inp.update(contexts=values.get("contexts"), scanner=values.get("scanner"), picks=values.get("picks"),
                        indices=values.get("indices"), budget=values.get("budget"), mode=values.get("mode"),
                        kite_state=values.get("kite_state"), go_no_go=values.get("go_no_go"))
+            try:   # T-766: verified holiday calendar coverage (the single effective-dated schedule, D-003)
+                import market_schedule
+                inp["calendar"] = market_schedule.load().coverage(self.clock().astimezone(IST).date())
+            except Exception:   # noqa: BLE001 - unreadable = UNKNOWN on the checklist, never an error
+                inp["calendar"] = None
             reg = values.get("regime") or {}
             inp.update(regime=reg.get("snapshot"), regime_at=reg.get("captured_at"))
             ban = values.get("ban") or {}

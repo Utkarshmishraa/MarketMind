@@ -54,7 +54,8 @@ def test_full_data_plan():
                    "daily_budget_rupees": 15000, "equity_source": "KITE_MARGINS"}, "risk": risk, "alerts": {},
         "events": [{"date": date(2026, 10, 6), "kind": "RBI_POLICY", "label": "RBI policy", "symbols": [], "source": "rbi"}],
         "banned": ["IDEA"], "holidays": {"2026-10-07"}, "outcomes": outcomes, "outcomes_date": date(2026, 10, 5),
-        "kite_state": "VALID", "go_no_go": {"verdict": "GO", "at": "06/10 08:30"}, "mode": {"mode": "PRE_OPEN", "label": "Pre-open"}}, NOW)
+        "kite_state": "VALID", "go_no_go": {"verdict": "GO", "at": "06/10 08:30"}, "mode": {"mode": "PRE_OPEN", "label": "Pre-open"},
+        "calendar": {"state": "OK", "detail": "holiday calendar verified through 2026-12-31"}}, NOW)
     nifty = plan["backdrop"]["indices"]["NIFTY"]
     assert nifty["pdc"] == 24500 and nifty["pdh"] == 24650 and nifty["spot_vs_pdc_pct"] == 0.41 and nifty["gap_pct"] == 0.4
     assert nifty["pcr"] == 1.2 and nifty["max_pain"] == 24500 and nifty["support_wall"]["strike"] == 24400
@@ -72,7 +73,7 @@ def test_full_data_plan():
     assert plan["watch"]["rising"][0]["triggers"][0] == "If a 5-minute bar closes above PDH 815 then it is a breakout of yesterday's high (a brief touch is not enough)."
     assert plan["yesterday"]["total_r"] == 0.5 and plan["yesterday"]["r_known"] == 2   # the DEMO row is excluded
     states = {c["id"]: c["state"] for c in plan["checklist"]}
-    assert states == {"kite": "OK", "go_no_go": "OK", "engine": "OK", "session": "OK", "quiet": "INFO"}
+    assert states == {"kite": "OK", "go_no_go": "OK", "engine": "OK", "session": "OK", "quiet": "INFO", "calendar": "OK"}
     assert any("09:15-09:30" in c["detail"] for c in plan["checklist"])
 
 
