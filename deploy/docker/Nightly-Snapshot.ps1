@@ -14,20 +14,29 @@ New-Item -ItemType Directory -Path $snapRoot -Force | Out-Null
 $log = Join-Path $snapRoot 'nightly.jsonl'
 $started = Get-Date
 $before = @(Get-ChildItem -LiteralPath $snapRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object Name)
-$ok = $true
+$exit = 1
 $detail = ''
 try {
     $out = & powershell -NoProfile -ExecutionPolicy Bypass -Command "& '$PSScriptRoot\Run-Docker.ps1' -Action snapshot -NoBuild" 2>&1 | ForEach-Object { "$_" }
-    if ($LASTEXITCODE -ne 0) { $ok = $false }
-    $detail = (@($out) | Select-Object -Last 3) -join ' | '
+    $exit = $LASTEXITCODE
+    $detail = (@($out) | Where-Object { $_ -match 'error|fail|throw' } | Select-Object -Last 3) -join ' | '
 } catch {
-    $ok = $false
     $detail = $_.Exception.Message
 }
+# Success is judged from the files, not from console text (Write-Host of the child is not captured): exit 0, the new
+# snapshot has COMPLETE (written last), and no restore-drill-<stamp> folder is left (a failed drill keeps its copy).
 $new = @(Get-ChildItem -LiteralPath $snapRoot -Directory | Where-Object { $before -notcontains $_.Name -and $_.Name -notlike 'restore-drill-*' } | ForEach-Object Name)
+$drillLeft = @(Get-ChildItem -LiteralPath $snapRoot -Directory -Filter 'restore-drill-*' | Where-Object { $before -notcontains $_.Name })
+$complete = $new.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $snapRoot "$($new[0])\COMPLETE"))
+$files = $null; $databases = $null
+if ($complete) {
+    $manifest = Get-Content -LiteralPath (Join-Path $snapRoot "$($new[0])\manifest.json") -Raw | ConvertFrom-Json
+    $files = @($manifest.files).Count; $databases = $manifest.databases
+}
 $entry = [ordered]@{
     at = $started.ToUniversalTime().ToString('o'); seconds = [int]((Get-Date) - $started).TotalSeconds
-    ok = $ok -and ($detail -match 'verified by a restore drill'); snapshot = ($new -join ','); detail = $detail
+    ok = ($exit -eq 0) -and $complete -and ($drillLeft.Count -eq 0); snapshot = ($new -join ','); exit = $exit
+    files = $files; databases = $databases; detail = $detail
 }
 Add-Content -LiteralPath $log -Value ($entry | ConvertTo-Json -Compress) -Encoding utf8
 if (-not $entry.ok) { exit 1 }

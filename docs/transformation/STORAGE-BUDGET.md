@@ -33,5 +33,5 @@ hand when D: fills). Snapshots and the external-disk copy are copy-only.
 
 ## Pending
 - Daily growth from the watchdog's samples (from 16 Oct); update this file after one week of samples.
-- Nightly snapshots add ~0.8 GB per night on D: (copy-only, removed by hand). They sit outside the data root, so the watchdog's size samples do not count them; its free-space check on D: does.
+- Nightly snapshots add ~1.5 GB per night on D: (measured 15 Oct: 12,735 files; about 45 GB a month) (copy-only, removed by hand). They sit outside the data root, so the watchdog's size samples do not count them; its free-space check on D: does.
 - Re-measure on the cloud VM before the move.
