@@ -602,14 +602,18 @@ const server = http.createServer((req, res) => {
         // labels overlap the "Other / All types" row. Each stage button keeps a readable gap; the rows never overlap.
         const layout = await page.evaluate(() => {
           const btns = [...document.querySelectorAll('.dv-stagebtn')];
-          const pads = btns.map(b => parseFloat(getComputedStyle(b).paddingLeft));
           const gaps = btns.map(b => { const l = b.querySelector('.dv-stagel'), n = b.querySelector('.dv-stagen');
             return l && n ? n.getBoundingClientRect().left - l.getBoundingClientRect().right : 99; });
+          // clear space between one button's count and the next button's label (the "Watch0Trigger0" defect)
+          const between = btns.slice(1).map((b, i) => b.querySelector('.dv-stagel').getBoundingClientRect().left - btns[i].querySelector('.dv-stagen').getBoundingClientRect().right);
+          const strip = document.querySelector('.dv-stagestrip'), used = btns.reduce((s, b) => s + b.getBoundingClientRect().width, 0);
           const main = [...document.querySelectorAll('.dv-desktabs > .dv-dtab')].map(n => n.getBoundingClientRect().bottom);
           const small = document.querySelector('.dv-dtabs-small').getBoundingClientRect().top;
-          return {minPad: Math.min(...pads), minGap: Math.min(...gaps), overlap: Math.max(...main) - small};
+          return {minGap: Math.min(...gaps), minBetween: Math.min(...between), stripW: strip.clientWidth, fill: used / strip.clientWidth, overlap: Math.max(...main) - small};
         });
-        assert.ok(layout.minPad >= 6 && layout.minGap >= 3, `${tag}: stage labels and counts are separated (${JSON.stringify(layout)})`);
+        // the six names and counts need ~374 px: a 380 px strip (1366x768) keeps 1 px spacing; >= 420 px gets 2/3 px, >= 480 px 4/6 px
+        assert.ok(layout.minGap >= (layout.stripW >= 480 ? 4 : layout.stripW >= 420 ? 2 : 1) && layout.minBetween >= (layout.stripW >= 480 ? 12 : layout.stripW >= 420 ? 6 : 2), `${tag}: stage labels and counts are separated (${JSON.stringify(layout)})`);
+        assert.ok(layout.fill >= 0.99, `${tag}: the stage buttons share the strip's width, never bunched at the left (${JSON.stringify(layout)})`);
         assert.ok(layout.overlap <= 0, `${tag}: instrument tabs never overlap the Other / All types row (${JSON.stringify(layout)})`);
         assert.match(await page.locator('.dv-dtab[data-tab="all"]').getAttribute('title'), /Every instrument type and every row/, `${tag}: All types tab scope is explicit`);
         assert.equal(await page.locator('#desk-v2 .dv-seg button', {hasText: /^(F&O|Stocks)$/}).count(), 0, `${tag}: the F&O / Stocks chips are replaced by the tabs`);
@@ -707,7 +711,10 @@ const server = http.createServer((req, res) => {
         // T-546 three columns still hold with the tab row (columns start under the strip, no page scroll)
         const g = await page.evaluate(() => { const R = s => document.querySelector(s).getBoundingClientRect(); return {strip: R('.dv-strip').bottom, list: R('.dv-listcol').top, kase: R('.dv-case').top, right: R('.dv-right').top, tabs: R('.dv-desktabs'), docH: document.documentElement.scrollHeight, ih: innerHeight, ov: document.documentElement.scrollWidth - innerWidth}; });
         assert.ok([g.list, g.kase, g.right].every(t => t >= g.strip && t <= g.strip + 12) && g.docH <= g.ih + 2 && g.ov <= 1, `${tag}: three columns intact ${JSON.stringify(g)}`);
-        assert.ok(Math.round(g.tabs.height) === 62, `${tag}: the fixed tab block (38 px tabs + 20 px Other / All) (${g.tabs.height})`);
+        // T-785 (owner 15 Oct 09:14): the old fixed 62 px block made two-line tab labels overlap the Other / All row; the
+        // first row now grows with its labels. Still bounded (one extra label line at most) and never overlapping (T-785
+        // checks below); the three columns and the no-page-scroll rule above still hold with the taller block.
+        assert.ok(g.tabs.height >= 62 && g.tabs.height <= 84, `${tag}: the tab block fits its labels, at most one extra line (${g.tabs.height})`);
         const fonts = await page.locator('.dv-dtab .dv-dlabel, .dv-dtab .dv-dbadge').evaluateAll(ns => Math.min(...ns.map(n => parseFloat(getComputedStyle(n).fontSize))));
         assert.ok(fonts >= 12, `${tag}: tab fonts >= 12 px (T-509) (${fonts})`);
         const clip = await page.locator('.dv-dtab .dv-dlabel').evaluateAll(ns => ns.filter(n => n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1).map(n => n.textContent));

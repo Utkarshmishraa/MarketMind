@@ -1,0 +1,111 @@
+import {test, expect, type Page} from './support/test';
+import fs from 'node:fs';
+import path from 'node:path';
+
+// T-803: real Desk alerts-fx.js, mocked empty GETs and suspended WebAudio.
+// No live alerts, audible sound, frame clicks, or synthetic Desk receiver.
+const FX = path.resolve(__dirname, '../../../../../orchestrator/dashboard/alerts-fx.js');
+const AT = new Date('2026-10-15T10:30:00Z');
+const AUDIO = `(() => {
+  window.__osc = 0; window.__frameGestures = 0; window.__shellMessages = []; window.__barriers = 0;
+  localStorage.setItem('mia-fx-prefs', JSON.stringify({muted:false, volume:0.4, v:2}));
+  class Param {setValueAtTime(){} linearRampToValueAtTime(){} set value(v){}}
+  class Node {connect(){}}
+  class Osc extends Node {constructor(){super();this.frequency=new Param();}start(){window.__osc++;}stop(){}}
+  class Gain extends Node {constructor(){super();this.gain=new Param();}}
+  class Ctx {constructor(){this.state='suspended';this.currentTime=0;this.destination=new Node();}
+    resume(){this.state='running';return Promise.resolve();}createOscillator(){return new Osc();}createGain(){return new Gain();}}
+  window.AudioContext=Ctx; window.webkitAudioContext=Ctx;
+  for (const type of ['pointerdown','keydown']) document.addEventListener(type, () => window.__frameGestures++, true);
+  window.addEventListener('message', e => {
+    if (e.data?.mm === 'shell-gesture') window.__shellMessages.push({data:e.data, origin:e.origin, parent:e.source===window.parent});
+    if (e.data?.mm === 'test-barrier') window.__barriers++;
+  });
+})();`;
+
+async function setup(page: Page, delayed = false, muted = false) {
+  await page.clock.install({time: AT});
+  await page.clock.pauseAt(AT);
+  await page.addInitScript(AUDIO.replace('muted:false', `muted:${muted}`));
+  let release!: () => void;
+  const frameReady = new Promise<void>(resolve => {release = resolve;});
+  if (!delayed) release();
+  await page.route('**/*', route => {
+    const p = new URL(route.request().url()).pathname;
+    if (p.startsWith('/api/') || p.startsWith('/mia-backend/')) return route.fulfill({json: {alerts: [], active: [], items: [], queue: {items: []}, acks: []}});
+    return route.continue();
+  });
+  await page.route('**/orchestrator-ui', async route => {
+    await frameReady;
+    await route.fulfill({contentType:'text/html', body:'<!doctype html><html><body><div class="topbar"></div><script src="/t803-alerts-fx.js"></script></body></html>'});
+  });
+  await page.route('**/t803-alerts-fx.js', route => route.fulfill({contentType:'text/javascript', body:fs.readFileSync(FX, 'utf8')}));
+  await page.goto('/orchestrator?shell=v2', {waitUntil:'domcontentloaded'});
+  await expect(page.locator('[data-chip="clock"]')).toBeVisible();
+  return release;
+}
+
+for (const gesture of ['pointerdown', 'keydown', 'before-frame-load']) {
+  test(`T-803 shell forwards ${gesture} once to its same-origin Desk`, async ({page}) => {
+    const release = await setup(page, gesture === 'before-frame-load');
+    if (gesture !== 'before-frame-load') {
+      await expect(page.frameLocator('iframe').locator('#fx-ctl')).toBeVisible();
+      await page.evaluate(() => {
+        const target = document.querySelector('iframe')!.contentWindow!;
+        const send = target.postMessage.bind(target);
+        (window as any).__gestureTargets = [];
+        target.postMessage = ((message: any, origin: string) => {
+          if (message?.mm === 'shell-gesture') (window as any).__gestureTargets.push(origin);
+          send(message, origin);
+        }) as typeof target.postMessage;
+      });
+    }
+    if (gesture === 'keydown') await page.keyboard.press('Shift');
+    else await page.locator('[data-chip="clock"]').click(); // shell clock, never the iframe
+    release();
+    const frame = page.frameLocator('iframe[title="Market Orchestrator dashboard"]');
+    await expect(frame.locator('#fx-ctl')).toBeVisible();
+    const desk = page.frames().find(f => f.url().endsWith('/orchestrator-ui'))!;
+    await expect.poll(() => desk.evaluate(() => (window as any).__shellMessages)).toEqual([
+      {data: {mm:'shell-gesture', v:1}, origin:new URL(page.url()).origin, parent:true}
+    ]);
+    await page.locator('[data-chip="clock"]').click();
+    await page.keyboard.press('Shift');
+    // A posted barrier drains earlier message tasks so a duplicate cannot pass through a timing gap.
+    await page.evaluate(() => document.querySelector('iframe')!.contentWindow!.postMessage({mm:'test-barrier'}, window.location.origin));
+    await expect.poll(() => desk.evaluate(() => (window as any).__barriers)).toBe(1);
+    expect(await desk.evaluate(() => (window as any).__shellMessages.length)).toBe(1);
+    expect(await desk.evaluate(() => (window as any).__frameGestures)).toBe(0);
+    if (gesture !== 'before-frame-load') {
+      expect(await page.evaluate(() => (window as any).__gestureTargets)).toEqual([new URL(page.url()).origin]);
+    }
+  });
+}
+
+test('T-803 a shell click unlocks the real Desk Sound test without Enable sound', async ({page}) => {
+  await setup(page);
+  const frame = page.frameLocator('iframe[title="Market Orchestrator dashboard"]');
+  await expect(frame.getByRole('button', {name:'Enable sound', exact:true})).toBeVisible();
+  await page.locator('[data-chip="clock"]').click();
+  await expect(frame.getByRole('button', {name:'Enable sound', exact:true})).toBeHidden();
+  const desk = page.frames().find(f => f.url().endsWith('/orchestrator-ui'))!;
+  // Calling click() in the DOM introduces no trusted pointer/key gesture inside the frame.
+  await desk.evaluate(() => (document.querySelector('.fx-test') as HTMLButtonElement).click());
+  await page.clock.runFor(10000);
+  expect(await desk.evaluate(() => (window as any).__osc)).toBe(19); // siren twice + coins + chime
+  expect(await desk.evaluate(() => (window as any).__frameGestures)).toBe(0);
+  expect(await desk.evaluate(() => (window as any).MIA_ALERT_FX.prefs())).toMatchObject({muted:false, volume:0.4});
+  expect(await page.evaluate(() => (window as any).__osc)).toBe(0);
+});
+
+
+test('T-803 unlocking from the shell preserves an existing saved mute', async ({page}) => {
+  await setup(page, false, true);
+  const frame = page.frameLocator('iframe[title="Market Orchestrator dashboard"]');
+  await expect(frame.getByRole('button', {name:'Enable sound', exact:true})).toBeVisible();
+  await page.locator('[data-chip="clock"]').click();
+  await expect(frame.getByRole('button', {name:'Enable sound', exact:true})).toBeHidden();
+  const desk = page.frames().find(f => f.url().endsWith('/orchestrator-ui'))!;
+  expect(await desk.evaluate(() => (window as any).MIA_ALERT_FX.prefs())).toMatchObject({muted:true, volume:0.4});
+  expect(await desk.evaluate(() => (window as any).__osc)).toBe(0);
+});

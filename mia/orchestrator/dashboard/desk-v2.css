@@ -618,12 +618,17 @@ body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-r
 #desk-v2 .dv-case { container-type: inline-size; container-name: dvcase; }
 @container dvcase (max-width: 699px) { .dv-hdec-label { display: none; } }
 /* T-736: every stage count stays reachable when its clearer lane name needs more width. */
-.dv-stagestrip { display: flex; align-items: stretch; height: 28px; margin: 0 0 4px; border-top: 1px solid var(--dv-line); border-bottom: 1px solid var(--dv-line); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; flex: none; background: var(--dv-s2); }
+.dv-stagestrip { container-type: inline-size; container-name: dvstages; display: flex; align-items: stretch; height: 28px; margin: 0 0 4px; border-top: 1px solid var(--dv-line); border-bottom: 1px solid var(--dv-line); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; flex: none; background: var(--dv-s2); }
 .dv-stagestrip::-webkit-scrollbar { display: none; }
-.dv-stagebtn { flex: 1 0 auto; min-width: max-content; display: inline-flex; align-items: center; justify-content: center; gap: 4px; border: 0; background: transparent; color: var(--dv-mu); letter-spacing: -0.01em;
-  /* 15 Oct: 1px padding ran the labels and counts together ("Watch0Trigger0To approve0") */
-  font: inherit; font-size: 12px; padding: 0 8px; cursor: pointer; position: relative; white-space: nowrap; }
+.dv-stagebtn { flex: 1 0 auto; min-width: max-content; display: inline-flex; align-items: center; justify-content: center; gap: 1px; border: 0; background: transparent; color: var(--dv-mu); letter-spacing: -0.01em;
+  /* 15 Oct (T-785): the buttons were bunched at the left with 1px padding ("Watch0Trigger0To approve0"). They now share
+     the strip's width (flex-grow) and get 3 px / 2 px (strip >= 420 px) and 6 px / 4 px (>= 480 px) padding / label gap (container
+     queries below); at 1366 px the six labels and counts need ~374 of the column's 380 px, so spacing stays 1 px there. */
+  font: inherit; font-size: 12px; padding: 0 1px; cursor: pointer; position: relative; white-space: nowrap; }
 .dv-stagebtn + .dv-stagebtn { box-shadow: inset 1px 0 0 var(--dv-line); }
+/* T-785: where the strip has room (owner's wide screen) labels and counts get real spacing; a 380 px strip keeps 1 px */
+@container dvstages (min-width: 420px) { .dv-stagebtn { gap: 2px; padding: 0 3px; } }
+@container dvstages (min-width: 480px) { .dv-stagebtn { gap: 4px; padding: 0 6px; } }
 .dv-stagebtn:hover { background: var(--dv-s3); color: var(--dv-tx); }
 .dv-stagebtn .dv-stagen { font-family: var(--dv-font); font-variant-numeric: tabular-nums; font-weight: 700; color: var(--dv-tx); font-size: 12px; }
 .dv-stagebtn[data-zero="1"] .dv-stagen { color: var(--dv-dim); font-weight: 500; }
