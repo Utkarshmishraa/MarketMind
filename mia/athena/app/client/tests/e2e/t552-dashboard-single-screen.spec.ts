@@ -192,7 +192,10 @@ test('T-533 dashboard index labels and ranges remain readable at desktop widths'
 test('T-584 Dashboard changes only the ticking index cell and reserves final-size skeleton tiles', async ({page}) => {
   const width = 1366, height = 768;
   await page.setViewportSize({width, height});
-  await page.clock.setFixedTime(new Date(AT));
+  // T-787: the cell's tick cue is a 400 ms timer; a paused clock keeps it until the test advances time, so the
+  // assertion no longer races the cue under full-suite load (it failed intermittently on 15 Oct).
+  await page.clock.install({time: new Date(AT)});
+  await page.clock.pauseAt(new Date(AT));
   await mockBackends(page);
 
   let releaseIndices!: () => void;
@@ -236,6 +239,7 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   await expect(niftyValue).toContainText('25,185.3');
   await expect(niftyValue).toHaveAttribute('data-tick', 'up');
   await expect(bankValue).not.toHaveAttribute('data-tick');
+  await page.clock.runFor(500);
   await expect(niftyValue).not.toHaveAttribute('data-tick', 'up', {timeout: 1_000});
 });
 
