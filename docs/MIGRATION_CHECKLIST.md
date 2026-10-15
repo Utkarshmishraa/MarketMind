@@ -83,3 +83,12 @@ Leave the dev machine's Kite unconfigured, or with an expired token.
    Paths in docs use `D:\Projects\MarketMind`. Adjust if the new checkout lives elsewhere: scripts derive their
    own paths.
 4. Read `CLAUDE.md`, then `docs/CURRENT_STATE.md`, and continue with `docs/ROADMAP.md` "Immediate".
+
+## Release-gate prerequisites in WSL (found on the reformatted PC, 15 Oct 2026)
+The gate's environment-dependent suites fail, without saying why, when these are missing:
+- `jq`: the watchdog helpers read the market calendar with it; without it every holiday counts as a trading day.
+  `apt-get install -y jq`
+- Python 3.11 + the AIAD test venv at `/opt/marketmind/aiad/.venv` (the gate's `AIAD_PY` default):
+  `apt-get install -y python3.11 python3.11-venv && python3.11 -m venv /opt/marketmind/aiad/.venv &&
+  /opt/marketmind/aiad/.venv/bin/pip install fastapi httpx pydantic psutil typer uvicorn pytest`
+- Run the gate with a full PATH that includes `/usr/sbin` (the session report uses `runuser`).
