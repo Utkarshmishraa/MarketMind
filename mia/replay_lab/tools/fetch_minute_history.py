@@ -86,6 +86,10 @@ async def main(first: date, last: date, daily_days: int, *, settings=None, clien
                 failed += 1
                 print(f"{symbol}: {type(exc).__name__}", flush=True)
                 continue
+            # DF-2: invalid candles (impossible OHLC, outside the session, unparseable) never reach the archive;
+            # how many were refused and why is kept in the file header, not dropped silently.
+            from data_quality import split_valid
+            minute, refused = split_valid(minute, kind=kind)
             path.parent.mkdir(parents=True, exist_ok=True)
             # Merge with what is already archived: fetching one new day must never shrink a longer history.
             span_from, span_to = first.isoformat(), last.isoformat()
@@ -97,6 +101,8 @@ async def main(first: date, last: date, daily_days: int, *, settings=None, clien
             tmp = path.with_suffix(".json.tmp")
             tmp.write_text(json.dumps({"symbol": symbol, "kind": kind, "instrument_token": token, "interval": "minute",
                                        "from": span_from, "to": span_to, "source": "KITE_HISTORICAL",
+                                       "quality": {"refused": len(refused), "refused_sample": refused[:5],
+                                                   "validated_at": datetime.now(IST).isoformat(timespec="seconds")},
                                        "candles": minute}), encoding="utf-8")
             tmp.replace(path)
             if daily is not None:
