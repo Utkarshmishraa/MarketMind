@@ -388,10 +388,13 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
 
 for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
   test(`T-529 trade-row price freshness wraps without clipping at ${width}x${height} @visual`, async ({page}) => {
-    // A future fixture timestamp clamps the age at zero regardless of the Next server's wall clock.
+    // T-807: the prices response overrides the position stamp. Freeze both at the same instant,
+    // so CPU contention cannot advance the screenshot's freshness label.
+    const priceAt = new Date('2026-10-15T07:00:00Z');
+    await page.clock.setFixedTime(priceAt);
     const livePosition = {...OPEN_LEVELS, price_source: 'KITE_WS_TICK', price_at: '2099-01-01T00:00:00.000Z'};
     const positions = {...POSITIONS, items: [livePosition, OPEN_NO_LEVELS]};
-    const prices = {items: [{id: 'O1', ltp: 152.6, source: 'KITE_WS_TICK', price_at: now.toISOString()}],
+    const prices = {items: [{id: 'O1', ltp: 152.6, source: 'KITE_WS_TICK', price_at: priceAt.toISOString()}],
       quote: {state: 'LIVE', label: 'live (simulated)', stream: {connected: true}}};
     await page.setViewportSize({width, height});
     await mockBackends(page, positions, TRADES, prices);
