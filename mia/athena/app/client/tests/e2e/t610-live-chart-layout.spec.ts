@@ -393,3 +393,34 @@ for (const [width, height] of VISUAL_SIZES) {
     await expectScreen(page, `live-chart-${width}x${height}`);
   });
 }
+
+// T-800 (owner 15 Oct 14:25 screenshot): opening the VWAP "why?" note in the context panel made the panel scroll
+// sideways (a 320 px note anchored to a right-hand button overflowed it) and hid the left part of every card.
+for (const [width, height] of [[1720, 800], [1366, 768], [1280, 720]] as const) {
+  test(`a why? note in the side panel never overflows it at ${width}x${height}`, async ({page}) => {
+    await page.setViewportSize({width, height});
+    await page.clock.setFixedTime(new Date(AT));
+    await mockBackends(page);
+    await page.goto('/chart?chart=v2');
+    const context = page.locator('aside[data-side="context"]');
+    await expect(context).toBeVisible();
+    const buttons = context.getByRole('button', {name: /^why\? /});
+    const count = await buttons.count();
+    expect(count).toBeGreaterThan(2);
+    for (let i = 0; i < count; i += 1) {
+      const button = buttons.nth(i);
+      await button.scrollIntoViewIfNeeded();
+      await button.click();
+      const note = context.getByRole('note');
+      await expect(note).toBeVisible();
+      const fit = await context.evaluate(el => {
+        const box = el.getBoundingClientRect(), n = el.querySelector('[role="note"]')!.getBoundingClientRect();
+        return {sideways: el.scrollWidth - el.clientWidth, scrolledLeft: el.scrollLeft, noteLeft: n.left - box.left, noteRight: box.right - n.right};
+      });
+      expect(fit, `note ${i} of ${count}`).toEqual(expect.objectContaining({sideways: 0, scrolledLeft: 0}));
+      expect(fit.noteLeft).toBeGreaterThanOrEqual(0);
+      expect(fit.noteRight).toBeGreaterThanOrEqual(0);
+      await button.click();   // close it again
+    }
+  });
+}
