@@ -126,6 +126,27 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     async def indices():
         return await sources.indices()
 
+    @app.get("/api/market/instrument-master")
+    async def instrument_master_status():
+        """DF-1: versions held and days loaded per exchange (point-in-time contract identity)."""
+        master = getattr(data.kite, "_master", None)
+        return {"enabled": master is not None, "error": getattr(data.kite, "master_error", None),
+                **(await asyncio.to_thread(master.status) if master is not None else {})}
+
+    @app.get("/api/market/instruments/{exchange}/as-of/{day}")
+    async def instruments_as_of(exchange: str, day: str, symbol: str | None = None):
+        """DF-1: what Kite listed on a past day (optionally one tradingsymbol). 404 until the master holds data."""
+        from datetime import date as _date
+        master = getattr(data.kite, "_master", None)
+        if master is None:
+            raise KiteError("instrument master not loaded yet", "MISSING")
+        try:
+            d = _date.fromisoformat(day)
+        except ValueError as exc:
+            raise KiteError("day must be YYYY-MM-DD", "INVALID") from exc
+        rows = await asyncio.to_thread(master.as_of, exchange.upper(), d, symbol)
+        return {"exchange": exchange.upper(), "as_of": d.isoformat(), "count": len(rows), "instruments": rows[:5000]}
+
     @app.get("/api/market/instruments/{exchange}")
     async def market_instruments(exchange: str):
         """Shared daily Kite instrument dump for downstream market-data consumers (T-287)."""

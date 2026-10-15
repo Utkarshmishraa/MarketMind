@@ -57,6 +57,8 @@ class KiteClient:
         self._lock = asyncio.Lock()
         self._last_call = 0.0
         self._instruments: dict[str, tuple[str, list[dict], bool]] = {}
+        self._master = None                 # DF-1 versioned instrument master (created on first complete list)
+        self.master_error: str | None = None
         self.instruments_fetched_at: str | None = None
         self.last_error: str | None = None
         self.last_ok_at: float | None = None
@@ -137,13 +139,26 @@ class KiteClient:
             self.cache_dir.mkdir(parents=True, exist_ok=True)
             (final if complete else early).write_text(text, encoding="utf-8")
             keep = final if complete else early
-            for old in self.cache_dir.glob(f"instruments-{exchange}-*.csv"):
-                if old != keep:
-                    old.unlink(missing_ok=True)
+            # DF-1: complete days are kept (compressed), never deleted: point-in-time contract identity.
+            from insight_data.instrument_master import compress_old_dumps
+            compress_old_dumps(self.cache_dir, exchange, keep)
         rows = list(csv.DictReader(io.StringIO(text)))
+        if complete:
+            await self._fold_into_master(exchange, now, rows)
         self.instruments_fetched_at = now.isoformat()
         self._instruments[exchange] = (today, rows, complete)
         return rows
+
+    async def _fold_into_master(self, exchange: str, now: datetime, rows: list[dict]) -> None:
+        """DF-1: fold the day's complete list into the versioned master; a failure is recorded, never raised."""
+        try:
+            from insight_data.instrument_master import InstrumentMaster
+            if self._master is None:
+                self._master = InstrumentMaster(self.cache_dir / "instrument_master.sqlite3")
+            await asyncio.to_thread(self._master.ingest, exchange, now.date(), rows, now.isoformat())
+            self.master_error = None
+        except Exception as exc:
+            self.master_error = f"{type(exc).__name__}: {exc}"[:200]
 
     async def historical(self, token: int | str, interval: str, start: datetime, end: datetime, oi: bool = True) -> list[list]:
         data = await self._get(f"/instruments/historical/{token}/{interval}", params={
