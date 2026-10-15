@@ -395,3 +395,13 @@ def test_t795_the_token_action_writes_the_file_and_never_prints_the_token():
     assert "aiad-client\client-token" in action and "WriteAllText($tokenFile, $token)" in action
     assert "Write-Host $token" not in action and "Write-Output $token" not in action and "$token |" not in action
     assert "Test-Path -LiteralPath $tokenFile" in action                   # never silently replaces a working token
+
+
+def test_t764_snapshot_runs_inside_docker_and_proves_itself_with_a_restore_drill():
+    runner = DOCKER_RUNNER.read_text(encoding="utf-8")
+    action = runner.split("if ($Action -eq 'snapshot')", 1)[1].split("if ($Action -eq 'aiad-token')", 1)[0]
+    assert "'run', '--rm', '--no-deps'" in action and "data_backup.snapshot" in action      # same VM as the writers
+    assert "snapshot --source /data" in action and "drill --backup" in action
+    removes = [line for line in action.splitlines() if "Remove-Item" in line]
+    assert removes == ["        Remove-Item -LiteralPath $scratch -Recurse -Force   # only the drill's own temporary restored copy"]
+    assert action.index("$drillExit -ne 0") < action.index("Remove-Item")                    # a failed drill keeps its copy

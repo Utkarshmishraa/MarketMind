@@ -1,0 +1,93 @@
+"""C-06 / T-764: online snapshot + restore drill on a SIMULATED data root (temp folders only)."""
+import json
+import sqlite3
+
+import pytest
+
+from data_backup import snapshot as sn
+
+
+def live_db(path, rows=3):
+    """A WAL database with committed rows still in the -wal file (not checkpointed), as a running service leaves it."""
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA wal_autocheckpoint=0")
+    conn.execute("CREATE TABLE ideas (id INTEGER PRIMARY KEY, symbol TEXT)")
+    conn.executemany("INSERT INTO ideas (symbol) VALUES (?)", [(f"S{i}",) for i in range(rows)])
+    conn.commit()
+    return conn                                          # kept open: the writer is still running
+
+
+@pytest.fixture
+def root(tmp_path):
+    src = tmp_path / "data"
+    (src / "orchestrator-state").mkdir(parents=True)
+    (src / "insight-session").mkdir()
+    (src / "client-cache").mkdir()
+    (src / "aiad-client").mkdir()
+    writer = live_db(src / "orchestrator-state" / "orchestrator.sqlite3", rows=5)
+    (src / "orchestrator-state" / "notes.json").write_text('{"a": 1}', encoding="utf-8")
+    (src / "insight-session" / "session.env").write_text("KITE_ACCESS_TOKEN=SIMULATED", encoding="utf-8")
+    (src / "aiad-client" / "client-token").write_text("aiad_SIMULATED", encoding="utf-8")
+    (src / "client-cache" / "chunk.bin").write_bytes(b"x" * 10)
+    yield src
+    writer.close()
+
+
+def test_a_live_wal_database_is_snapshotted_consistently_without_secrets_or_cache(root, tmp_path):
+    assert (root / "orchestrator-state" / "orchestrator.sqlite3-wal").exists()      # rows live in the WAL
+    m = sn.snapshot(root, tmp_path / "snap")
+    paths = {e["path"]: e for e in m["files"]}
+    assert set(paths) == {"orchestrator-state/orchestrator.sqlite3", "orchestrator-state/notes.json"}
+    db = paths["orchestrator-state/orchestrator.sqlite3"]
+    assert db["kind"] == "sqlite" and db["integrity"] == "ok" and db["rows"] == {"ideas": 5}
+    assert not list((tmp_path / "snap").rglob("*-wal")) and (tmp_path / "snap" / "COMPLETE").exists()
+    assert m["includes_secrets"] is False and m["databases"] == 1
+
+
+def test_secrets_are_copied_only_when_asked(root, tmp_path):
+    m = sn.snapshot(root, tmp_path / "snap", include_secrets=True)
+    assert {"insight-session/session.env", "aiad-client/client-token"} <= {e["path"] for e in m["files"]}
+
+
+def test_the_drill_restores_into_a_new_folder_and_verifies_everything(root, tmp_path):
+    sn.snapshot(root, tmp_path / "snap")
+    result = sn.drill(tmp_path / "snap", tmp_path / "scratch")
+    assert result["ok"] is True and result["problems"] == [] and result["databases"] == 1 and result["rows"] == 5
+    assert isinstance(result["restore_seconds"], float)
+    with pytest.raises(FileExistsError):
+        sn.drill(tmp_path / "snap", tmp_path / "scratch")             # never restores over existing files
+
+
+def test_verify_catches_a_changed_file_a_lost_row_and_an_unfinished_snapshot(root, tmp_path):
+    sn.snapshot(root, tmp_path / "snap")
+    notes = tmp_path / "snap" / "data" / "orchestrator-state" / "notes.json"
+    notes.write_text('{"a": 2}', encoding="utf-8")
+    conn = sqlite3.connect(tmp_path / "snap" / "data" / "orchestrator-state" / "orchestrator.sqlite3")
+    conn.execute("DELETE FROM ideas WHERE id = 1")
+    conn.commit()
+    conn.close()
+    result = sn.verify(tmp_path / "snap")
+    assert result["ok"] is False
+    assert "orchestrator-state/notes.json: SHA-256 differs" in result["problems"]
+    assert "orchestrator-state/orchestrator.sqlite3: row counts differ from the manifest" in result["problems"]
+    (tmp_path / "snap" / "COMPLETE").unlink()
+    assert sn.verify(tmp_path / "snap")["problems"] == ["no COMPLETE marker: the snapshot did not finish"]
+
+
+def test_a_snapshot_never_overwrites_and_the_live_source_is_untouched(root, tmp_path):
+    before = (root / "orchestrator-state" / "notes.json").read_bytes()
+    sn.snapshot(root, tmp_path / "snap")
+    with pytest.raises(FileExistsError):
+        sn.snapshot(root, tmp_path / "snap")
+    assert (root / "orchestrator-state" / "notes.json").read_bytes() == before
+    conn = sqlite3.connect(root / "orchestrator-state" / "orchestrator.sqlite3")
+    assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"           # the source stayed in WAL
+    conn.close()
+
+
+def test_the_cli_prints_a_summary_and_fails_on_a_bad_backup(root, tmp_path, capsys):
+    assert sn.main(["snapshot", "--source", str(root), "--dest", str(tmp_path / "snap")]) == 0
+    assert json.loads(capsys.readouterr().out)["databases"] == 1
+    (tmp_path / "snap" / "data" / "orchestrator-state" / "notes.json").write_text("x", encoding="utf-8")
+    assert sn.main(["verify", "--backup", str(tmp_path / "snap")]) == 1

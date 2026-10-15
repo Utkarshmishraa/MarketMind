@@ -193,7 +193,7 @@ pysuite athena "athena" "$WORK/mia/athena/app/ai" tests 1 "$MIA_PY" -q -p no:cac
 i=0
 # mia/tests contains JavaScript; its node/browser jobs below own that coverage.
 # Registering it with pytest produced exit 5 (no tests), never Python coverage.
-for d in trade_tracker/tests market_observability/tests signal_engine/tests strategy_lab/tests data_quality/tests; do
+for d in trade_tracker/tests market_observability/tests signal_engine/tests strategy_lab/tests data_quality/tests data_backup/tests; do
   i=$((i+1)); [ -d "$WORK/mia/$d" ] && pysuite "mia$i" "mia-$d" "$WORK/mia" "$d" 1 "$MIA_PY" -q -p no:cacheprovider
 done
 [ -d "$WORK/mia/insight_data/tests" ] && pysuite insight "insight_data" "$WORK/mia" insight_data/tests 1 "$MIA_PY" -q -p no:cacheprovider

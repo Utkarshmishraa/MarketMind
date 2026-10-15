@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('up', 'down', 'build', 'ps', 'logs', 'aiad-token')]
+    [ValidateSet('up', 'down', 'build', 'ps', 'logs', 'aiad-token', 'snapshot')]
     [string]$Action = 'up',
     [ValidateSet('', 'live', 'dev')]
     [string]$MachineRole = '',
@@ -105,6 +105,28 @@ if (Test-Path -LiteralPath $redirectFile) { $env:MARKETMIND_KITE_REDIRECT_URL = 
 Push-Location $PSScriptRoot
 try {
     $dockerArgs = @('compose', '--project-name', 'marketmind-local', '--file', 'compose.yaml')
+    if ($Action -eq 'snapshot') {
+        # T-764 (C-06): an online, consistent snapshot of the data root taken INSIDE the Docker VM (the databases are WAL
+        # and their lock files are not shared with Windows), then the restore drill into a scratch folder. Snapshots are
+        # kept under local-data\snapshots (copy-only; Backup-MarketMindData.ps1 copies them to an external disk).
+        $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+        $snapRoot = Join-Path $repoRoot 'local-data\snapshots'
+        New-Item -ItemType Directory -Path $snapRoot -Force | Out-Null
+        $snapMount = (Resolve-Path -LiteralPath $snapRoot).Path.Replace('', '/')
+        & docker @dockerArgs build orchestrator
+        if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+        $run = @('run', '--rm', '--no-deps', '-v', "${env:MARKETMIND_DATA_ROOT}:/data", '-v', "${snapMount}:/snapshots", 'orchestrator',
+                 'python', '-m', 'data_backup.snapshot')
+        & docker @dockerArgs @run snapshot --source /data --dest "/snapshots/$stamp"
+        if ($LASTEXITCODE -ne 0) { throw "snapshot failed; the folder $snapRoot\$stamp is kept for inspection" }
+        & docker @dockerArgs @run drill --backup "/snapshots/$stamp" --scratch "/snapshots/restore-drill-$stamp"
+        $drillExit = $LASTEXITCODE
+        $scratch = Join-Path $snapRoot "restore-drill-$stamp"
+        if ($drillExit -ne 0) { throw "restore drill FAILED; the restored copy is kept at $scratch" }
+        Remove-Item -LiteralPath $scratch -Recurse -Force   # only the drill's own temporary restored copy
+        Write-Host "Snapshot $snapRoot\$stamp verified by a restore drill." -ForegroundColor Green
+        return
+    }
     if ($Action -eq 'aiad-token') {
         # T-795: create MIA's AIAD client once. The token is captured in memory and written only to the machine-local
         # file that Compose mounts read-only into the Orchestrator and Athena; it is never displayed or logged.
