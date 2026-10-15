@@ -1197,7 +1197,13 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             except (TypeError, ValueError):
                 quote["age_seconds_at_approval"] = None   # no readable quote time: unknown, never zero
         info = build_info("orchestrator")
-        return {"schema": 2, "captured_at": at.isoformat(),
+        # T-501 (T-400 should-fix 3): the risk planned at the decision, stored, so a later review reads what was sized on
+        sz = item.get("sizing") if isinstance(item.get("sizing"), dict) else None
+        sizing = None if sz is None else {k: sz.get(k) for k in (
+            "planned_risk_per_lot", "sized_on", "loss_per_lot_at_stop", "loss_per_lot_all_in", "loss_per_lot_all_in_r",
+            "modelled_risk_per_lot", "costs_per_lot", "slippage_per_lot", "slippage_basis", "one_r", "one_r_available",
+            "lots_that_fit", "fit", "binding", "unavailable")}
+        return {"schema": 2, "captured_at": at.isoformat(), "sizing": sizing,
                 "gate_mode": gate_mode, "released_from": also_from,
                 "risk_gate": item.get("risk_gate"), "backtest": item.get("backtest"),
                 "quote": quote,

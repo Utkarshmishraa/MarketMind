@@ -116,6 +116,8 @@ def test_pending_to_approved_to_tracked_to_closed(demo):
     assert snap["code"]["commit"] and "describe" in snap["code"]
     assert snap["quote"] is not None and "verdict" in snap["quote"] and "age_seconds_at_approval" in snap["quote"]
     assert snap["link_id"] == link["link_id"]
+    # T-501: the risk planned at the decision is stored with it (T-400 should-fix 3)
+    assert snap["sizing"] is not None and "planned_risk_per_lot" in snap["sizing"] and "sized_on" in snap["sizing"]
     assert store.inbox.get(event_id)["decision_snapshot"] == snap, "the response shows exactly the stored record"
 
     # 3. double click: the second approval is refused, the row keeps ONE terminal state, ONE link
