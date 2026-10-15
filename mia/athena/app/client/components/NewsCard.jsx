@@ -1,4 +1,4 @@
-import {istDateTime} from '@/lib/ist-format';
+import {istDateTime, timestampAge} from '@/lib/ist-format';
 
 function sparkHeights(item) {
   const confidencePct = Math.max(10, Math.round(Number(item.confidence || 0) * 100));
@@ -30,12 +30,14 @@ function sanitizeFeedText(value, maxLen) {
   return `${text.slice(0, maxLen - 1)}…`;
 }
 
-function formatStoryTime(value) {
+export function formatStoryTime(value, now = Date.now()) {
   if (!value) return 'Time unknown';
   const ts = new Date(value).getTime();
   if (!Number.isFinite(ts)) return 'Time unknown';
-  const deltaSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  const reading = timestampAge(value, now);
+  const deltaSec = Math.round(reading.seconds);
   const absolute = `${istDateTime(value)} IST`;
+  if (reading.title) return `0 s ago · ${absolute}`;
   if (deltaSec < 60) return `just now · ${absolute}`;
   if (deltaSec < 3600) return `${Math.round(deltaSec / 60)}m ago · ${absolute}`;
   if (deltaSec < 86400) return `${Math.round(deltaSec / 3600)}h ago · ${absolute}`;
@@ -156,7 +158,7 @@ export default function NewsCard({ item, onOpen }) {
       <div className="row" style={{ marginTop: 4 }}>
         <span className="meta-chip">{item.region || 'IN'}</span>
         <span className="meta-chip">{item.marketCapBucket || 'LARGE'}</span>
-        <span className="meta-chip" title={item.publishedAt || 'No timestamp available'} style={{ marginLeft: 'auto', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <span className="meta-chip" title={timestampAge(item.publishedAt).title || item.publishedAt || 'No timestamp available'} style={{ marginLeft: 'auto', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {publishedLabel}
         </span>
       </div>

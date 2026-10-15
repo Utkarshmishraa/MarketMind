@@ -170,7 +170,7 @@ function Check({c, learn, handlers, today}) {
   const [result, setResult] = useState(null);
   const bad = c.state === 'FAIL' || c.state === 'UNAVAILABLE' || c.state === 'WARN';   // WARN: amber, still says why
   const action = c.action;
-  return <li className={styles.check} data-check={c.id} data-state={c.state}>
+  return <li className={styles.check} data-check={c.id} data-state={c.state} title={c.skewTitle}>
     <span className={styles.tag} data-tone={TONE[c.state]}>{c.state}</span>
     <div className={styles.checkBody}>
       <b>{c.title}</b>

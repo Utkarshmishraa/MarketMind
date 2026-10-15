@@ -32,7 +32,7 @@ function FactorRow({ factor }) {
         {factor.dir}
       </span>
       <span style={{ fontSize: 12, fontWeight: 600, color: '#d2e9da', minWidth: 120 }}>{factor.label}</span>
-      <span style={{ fontSize: 11, color: '#9ab5a7', flex: 1 }}>{factor.note}</span>
+      <span title={factor.ageTitle} style={{ fontSize: 11, color: '#9ab5a7', flex: 1 }}>{factor.note}</span>
     </div>
   );
 }

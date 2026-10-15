@@ -52,7 +52,7 @@ export function TopBar({phaseText, phaseTone, kiteAge, learn, onLearn, onTour, o
     <header className={styles.top}>
       <h1 className={styles.srOnly}>Dashboard</h1>
       <span className={styles.pill} data-tone={phaseTone} data-testid="phase-pill">{phaseText}</span>
-      <span className={styles.pill} data-tone={kiteAge.stale ? 'action' : kiteAge.closed ? 'info' : 'ok'} data-testid="kite-age">
+      <span className={styles.pill} data-tone={kiteAge.stale ? 'action' : kiteAge.closed ? 'info' : 'ok'} data-testid="kite-age" title={kiteAge.title}>
         Kite indices · {kiteAge.text}</span>
       {readiness ? <ReadinessLine line={readiness} /> : <span className={`${styles.pill} ${styles.readinessReserve}`} aria-hidden="true" />}
       <span className={styles.grow} />
@@ -180,7 +180,7 @@ export function MarketLine({rows, loading, kpis, breadth, phase, fresh, frozen, 
   };
   return (
     <div className={styles.marketLine} role="group" aria-label="The market in one line">
-      <div className={styles.idxGroup} data-region="idx" aria-label={`Indices · ${frozen || fresh.text}`}>
+      <div className={styles.idxGroup} data-region="idx" title={fresh.title} aria-label={`Indices · ${frozen || fresh.text}`}>
         {!rows.length && loading ? <div className={`${styles.idxTileSkeletonGroup} ${styles.idxEmpty}`} role="status" aria-label="Loading indices">
           <span className={styles.srOnly}>Loading indices…</span>{Array.from({length: 4}, (_, i) => <i key={i} className={styles.idxTileSkeleton} />)}
         </div> : !rows.length ? <div className={`${styles.kpi} ${styles.idxEmpty}`} data-kpi="nifty"><span className={styles.kpiHead}>Indices
@@ -218,7 +218,7 @@ export function HeatBand({universe, groups, mode, onMode, choices, more, selecte
             {choices.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
             {more.length > 0 && <optgroup label="More indices">{more.map(r => <option key={r.provider_symbol} value={r.provider_symbol}>{r.symbol}</option>)}</optgroup>}
           </select></label>
-        <span className={styles.from} data-stale={greyAll || undefined} data-testid="heat-age">{frozen || fresh.text}</span>
+        <span className={styles.from} data-stale={greyAll || undefined} data-testid="heat-age" title={fresh.title}>{frozen || fresh.text}</span>
         <span className={styles.grow} />
         <nav className={styles.seg} aria-label="Heatmap order">
           <button type="button" aria-pressed={mode === 'sector'} onClick={() => onMode('sector')}>By sector</button>

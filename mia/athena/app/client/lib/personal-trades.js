@@ -1,3 +1,4 @@
+import {timestampAge} from './ist-format';
 // Personal trades (user, 5 Oct 2026): the user's own Kite positions and closed trades, tracked by the Trade Tracker.
 // Read-only towards the broker: the browser only talks to MIA services through the same-origin proxy, never to Kite,
 // and nothing here places, modifies or cancels an order. Unknown values render as "—", never 0.
@@ -340,7 +341,8 @@ export function kiteReadAge(sync, now = Date.now()) {
   const at = sync?.last_ok_sync_at || (sync?.last_sync_status === 'OK' ? sync?.last_sync_at : null);
   const t = at ? new Date(at).getTime() : NaN;
   if (!Number.isFinite(t)) return null;
-  return { at, seconds: Math.max(0, Math.round((now - t) / 1000)), degraded: sync?.last_sync_status === 'DEGRADED' };
+  const reading = timestampAge(at, now);
+  return { at, seconds: Math.round(reading.seconds), ...(reading.title ? {title: reading.title} : {}), degraded: sync?.last_sync_status === 'DEGRADED' };
 }
 
 export async function getPersonalTrades({ from, to } = {}, fetcher) {

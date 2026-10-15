@@ -1,4 +1,5 @@
 'use client';
+import {timestampAge} from '@/lib/ist-format';
 // T-395 company research drawer: opens on demand only (nothing is requested before it opens), Esc closes. Price and
 // age from the heatmap quote, cited research from /api/knowledge/ask, and a link to the Live chart page: no chart is
 // drawn or requested here (charts on demand).
@@ -18,7 +19,7 @@ export function DrawerBody({symbol, item, indexName, now, research, error, onLoc
   return (
     <>
       <dl className={styles.kv}>
-        <div><dt>Price</dt><dd>{has ? `₹${price(item.currentPrice)}` : 'UNAVAILABLE · no quote'}<small>{item?.quoteTimestamp ? ` · as of ${istClockSeconds(item.quoteTimestamp)} · ${ageText(age)}` : ' · no quote timestamp'}{item && item.quoteStatus !== 'VALID' ? ` · ${item.quoteStatus}` : ''}</small></dd></div>
+        <div><dt>Price</dt><dd>{has ? `₹${price(item.currentPrice)}` : 'UNAVAILABLE · no quote'}<small title={timestampAge(item?.quoteTimestamp, now).title}>{item?.quoteTimestamp ? ` · as of ${istClockSeconds(item.quoteTimestamp)} · ${ageText(age)}` : ' · no quote timestamp'}{item && item.quoteStatus !== 'VALID' ? ` · ${item.quoteStatus}` : ''}</small></dd></div>
         <div><dt>Since previous close</dt><dd>{item ? signedPct(item.dayChangePct) : '—'}</dd></div>
         <div><dt>Index · sector</dt><dd>{indexName || '—'} · {item?.sector || 'sector unavailable'}</dd></div>
       </dl>

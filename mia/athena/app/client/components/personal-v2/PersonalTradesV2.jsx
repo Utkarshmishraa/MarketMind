@@ -95,7 +95,7 @@ function BandToggle({open, onToggle}) {
 
 function Strip({strip, budget, syncMsg, now, open = true, onToggle}) {
   const afterClose = istHMS(now) >= '15:30:00';
-  const k = (label, value, sub, t, testid, extra = {}) => <div className={styles.k} data-testid={testid} {...extra}><span>{label}</span><LiveNumber className={styles.num} tone={t} value={value} /><small title={sub}>{sub}</small></div>;
+  const k = (label, value, sub, t, testid, extra = {}) => <div className={styles.k} data-testid={testid} {...extra}><span>{label}</span><LiveNumber className={styles.num} tone={t} value={value} /><small title={label === 'Open P&L' ? strip.ageTitle || sub : sub}>{sub}</small></div>;
   const r = strip.risk;
   const g = strip.discipline?.giveBack, e = strip.discipline?.entries;
   const riskSub = r.state === 'ok' ? r.sub : r.state === 'pc-only' ? r.text : [r.reason || r.text.replace(`${UNAVAILABLE}: `, ''), r.floorText, r.noAlert].filter(Boolean).join(' · ');
@@ -148,7 +148,7 @@ function StatusPills({strip, demo, positionsError, now, reconcile, breakdown}) {
   const afterClose = istHMS(now) >= '15:30:00';
   const syncLabel = strip.lastSync ? `${afterClose ? 'closed · last 15:30 · ' : strip.stale ? 'STALE · ' : ''}fills synced ${istHMS(strip.lastSync)}${afterClose ? '' : ` (${ageText(strip.age)})`}` : `Kite fills: ${positionsError ? UNAVAILABLE : 'not synced yet'}`;
   return <div className={styles.reconcileContainer}><div className={styles.statusActs} role="group" aria-label="Status" data-testid="pt-status">
-    <span className={styles.pill} data-tone={strip.stale && !afterClose ? 'act' : undefined} title={syncLabel}>{syncLabel}</span>
+    <span className={styles.pill} data-tone={strip.stale && !afterClose ? 'act' : undefined} title={strip.ageTitle || syncLabel}>{syncLabel}</span>
     {strip.livePrices ? <span className={styles.pill} data-testid="live-prices" data-tone={afterClose ? undefined : strip.livePrices.delayed || strip.livePrices.stale ? 'act' : undefined} title={afterClose ? 'closed · last 15:30' : strip.livePrices.title || strip.livePrices.text}>{afterClose ? 'closed · last 15:30' : strip.livePrices.text}</span> : null}
     <button type="button" ref={button} aria-expanded={expanded} aria-controls={panelId} onClick={() => setExpanded(value => !value)} className={`${styles.pill} ${styles.reconcileButton}`} data-testid="reconcile-state" data-state={reconcile?.state || 'unavailable'} data-tone={reconcile?.state === 'mismatch' ? 'act' : undefined}
       title={reconcile?.title || 'Kite positions not read yet.'}>{reconcile?.text || `Reconcile: ${UNAVAILABLE}`}</button>

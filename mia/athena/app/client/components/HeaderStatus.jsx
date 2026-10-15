@@ -8,7 +8,7 @@ import {useCallback, useEffect, useState} from 'react';
 import {backendFetch, getKiteConnection} from '@/lib/api-client';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {fetchDataSources, providerLabel} from '@/lib/data-sources';
-import {istHeaderClock, refreshedAgo} from '@/lib/ist-format';
+import {istHeaderClock, refreshedAgo, timestampAge} from '@/lib/ist-format';
 import {MIA_REFRESHED_EVENT, requestRefresh, useMiaRefresh} from '@/lib/mia-refresh';
 import Icon from './ui/Icon';
 
@@ -100,7 +100,7 @@ export default function HeaderStatus({pageName, inNav = false}) {
           {clock[0]}{clock[1] ? <span className="statusbar-date"> · {clock[1]}</span> : null}{now ? <span className="statusbar-tz"> IST</span> : null}
         </time>
         <button type="button" className="statusbar-refresh" onClick={() => requestRefresh('header')} disabled={busy}
-          aria-label="Refresh this page's data (read-only)" title="Re-read the data on this page and the status above. Read-only: nothing is changed.">
+          aria-label="Refresh this page's data (read-only)" title={timestampAge(stamp, now).title || "Re-read the data on this page and the status above. Read-only: nothing is changed."}>
           <span className={busy ? 'statusbar-spin' : undefined}><Icon name="refresh" size={14} /></span>
           <span className="statusbar-ago">{now && stamp ? refreshedAgo(stamp, now) : 'Refresh'}</span>
         </button>

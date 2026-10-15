@@ -1,3 +1,4 @@
+import {clampAge} from '@/lib/ist-format';
 // T-392 Market insight v2 ("context first, then questions"): pure functions behind the band, the five questions and
 // the request plan. No React, no fetch. Every number is Kite-derived (Insight data :8004) and never counts as
 // independent confirmation of Kite. Nothing here approves, sizes or places anything.
@@ -159,6 +160,7 @@ export function ageText(st) {
 /** 42 -> "42 s", 600 -> "10 min", 30734 -> "8 h 32 min". */
 export function fmtAge(sec) {
   if (!isNum(sec)) return DASH;
+  sec = clampAge(sec);
   if (sec < 120) return `${Math.round(sec)} s`;
   if (sec < 3600) return `${Math.round(sec / 60)} min`;
   const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);

@@ -119,7 +119,7 @@ function OpenTrade({p, ctx}) {
     <KV items={[
       ['Side · qty', `${p.side || DASH} ${qty != null ? fmtInt(qty) : DASH}${qty != null && lot ? ` (${fmtInt(qty / lot)} × ${fmtInt(lot)})` : ''}`],
       ['Average entry', `${fmtPrice(p.avg_price)}`, undefined, `Basis ${p.avg_basis || DASH}`],
-      [isOption(p) ? 'LTP (premium)' : 'LTP', `${fmtPrice(p.ltp)}${stale ? ' (STALE)' : ''} · ${priceStatus.text}`, undefined, ctx.strip?.lastSync ? `Kite read ${istHM(ctx.strip.lastSync)}` : undefined],
+      [isOption(p) ? 'LTP (premium)' : 'LTP', `${fmtPrice(p.ltp)}${stale ? ' (STALE)' : ''} · ${priceStatus.text}`, undefined, priceStatus.title || (ctx.strip?.lastSync ? `Kite read ${istHM(ctx.strip.lastSync)}` : undefined)],
       ['Open P&L (Tracker gross since entry)', `${fmtRupees(p.gross_since_entry)} · ${fmtPct(p.pnl_pct)}`, stale ? undefined : tone(p.gross_since_entry), p.gross_since_entry_basis || p.gross_since_entry_reason],
       ['Now', isNum(p.risk_now?.r_multiple_now) ? fmtTradeR(p.risk_now.r_multiple_now) : `trade R ${UNKNOWN} (no stop recorded at entry)`],
       ['Current stop', isNum(p.risk_now?.stop) ? `${fmtPrice(p.risk_now.stop)} · ${stopSourceWord(p.risk_now.stop_source)}` : `${UNKNOWN}: no stop set`],

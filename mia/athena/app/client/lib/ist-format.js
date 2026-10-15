@@ -52,7 +52,9 @@ export function istHeaderClock(value = Date.now()) {
 export function refreshedAgo(stamp, now = Date.now()) {
   const at = stamp instanceof Date ? stamp.getTime() : Number(stamp);
   if (!Number.isFinite(at) || at <= 0) return '';
-  const s = Math.max(0, Math.round((now - at) / 1000));
+  const signed = (now - at) / 1000;
+  const s = clampAge(Math.round(signed));
+  if (signed < 0) return 'refreshed 0 s ago';
   if (s < 5) return 'refreshed just now';
   if (s < 60) return `refreshed ${s} s ago`;
   if (s < 3600) return `refreshed ${Math.floor(s / 60)} min ago`;
@@ -69,4 +71,18 @@ export function istStamp(value, seconds = false) {
 export function sourceClockSkewTitle(seconds) {
   return Number.isFinite(seconds) && seconds < 0
     ? `source clock ahead of this PC by ${Math.ceil(-seconds)} s` : undefined;
+}
+
+
+/** The one display-age clamp. Missing/invalid ages stay unknown, never zero. */
+export function clampAge(seconds) {
+  return Number.isFinite(seconds) ? Math.max(0, seconds) : null;
+}
+export function ageReading(seconds) {
+  const title = sourceClockSkewTitle(seconds);
+  return {seconds: clampAge(seconds), ...(title ? {title} : {})};
+}
+export function timestampAge(stamp, now = Date.now()) {
+  const at = stamp === null || stamp === undefined || stamp === '' ? NaN : new Date(stamp).getTime();
+  return ageReading(Number.isFinite(at) && Number.isFinite(now) ? (now - at) / 1000 : NaN);
 }

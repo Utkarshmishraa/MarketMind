@@ -1,3 +1,4 @@
+import {clampAge, timestampAge} from '@/lib/ist-format';
 // T-391 Personal trades v2: pure view-model. Every figure comes from the Trade Tracker personal payloads
 // (/api/tracker/personal/positions?status=all, /api/tracker/personal/trades), GET /api/orchestrator/risk-day (T-400) and
 // MIA's config files (server-config.js). Nothing here computes risk from assumptions: risk, R, charges, budget and slip
@@ -65,7 +66,7 @@ const minutesBetween = (a, b) => {
 };
 export function ageText(seconds) {
   if (!isNum(seconds)) return DASH;
-  const s = Math.max(0, Math.round(Number(seconds)));
+  const s = clampAge(Math.round(Number(seconds)));
   return s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`;
 }
 
@@ -234,9 +235,10 @@ export function stripFigures({day, positions, riskDay, riskDayError, sync, asOf,
   // last_sync_at is only a fallback for an older Tracker that does not send last_ok_sync_at at all; when the key is
   // present but null (no successful read since a restart) there is no age to show.
   const lastSync = (sync && 'last_ok_sync_at' in sync) ? (sync.last_ok_sync_at || null) : (sync?.last_sync_at || null);
-  const age = lastSync ? (now - Date.parse(lastSync)) / 1000 : null;
+  const reading = timestampAge(lastSync, now);
+  const age = reading.seconds;
   const stale = isNum(age) && isNum(staleSeconds) && age > Number(staleSeconds);
-  const out = {lastSync, age, stale, asOf};
+  const out = {lastSync, age, stale, asOf, ...(reading.title ? {ageTitle: reading.title} : {})};
   const dayKey = new Date(Number(now) + 330 * 60_000).toISOString().slice(0, 10);
   const closedToday = (Array.isArray(positions) ? positions : []).filter(p => {
     if (p?.status !== 'CLOSED') return false;
@@ -454,13 +456,14 @@ export function underlyingLine(p = {}, now = Date.now()) {
     return {text: `${name} spot UNAVAILABLE · ${shortReason}`, listText: 'Spot UNAVAILABLE · quote missing', title: `${name} spot UNAVAILABLE: ${reason}`};
   }
   const stamp = p.underlying_as_of ? Date.parse(p.underlying_as_of) : NaN;
-  const seconds = Number.isFinite(stamp) ? Math.max(0, (Number(now) - stamp) / 1000) : null;
+  const reading = timestampAge(p.underlying_as_of, Number(now));
+  const seconds = reading.seconds;
   const age = seconds == null ? 'age UNAVAILABLE' : `${ageText(seconds)} ago`;
-  const shortAge = seconds == null ? 'age —' : `${Math.round(seconds) < 90 ? `${Math.round(seconds)}s` : Math.round(seconds) < 5400 ? `${Math.round(seconds / 60)}m` : `${Math.round(seconds / 3600)}h`}`;
+  const shortAge = reading.title ? '0 s' : seconds == null ? 'age —' : `${Math.round(seconds) < 90 ? `${Math.round(seconds)}s` : Math.round(seconds) < 5400 ? `${Math.round(seconds / 60)}m` : `${Math.round(seconds / 3600)}h`}`;
   const source = p.underlying_source || 'source UNAVAILABLE';
   const timestamp = Number.isFinite(stamp) ? new Date(stamp).toISOString() : 'timestamp unavailable';
   const ageReason = seconds == null ? ` · ${p.underlying_reason || 'Tracker supplied no underlying_as_of timestamp'}` : '';
-  return {text: `${name} spot ₹${fmtPrice(spot)} · ${age}`, listText: `Spot ₹${fmtPrice(spot)} · ${shortAge}`, title: `${name} spot: underlying price, not the option premium · ${source} · ${timestamp}${ageReason}`};
+  return {text: `${name} spot ₹${fmtPrice(spot)} · ${age}`, listText: `Spot ₹${fmtPrice(spot)} · ${shortAge}`, title: reading.title || `${name} spot: underlying price, not the option premium · ${source} · ${timestamp}${ageReason}`};
 }
 
 /**

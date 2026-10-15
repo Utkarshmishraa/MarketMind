@@ -1,3 +1,4 @@
+import {ageReading} from '@/lib/ist-format';
 // T-398 Live chart v2: pure view model (no DOM, no network) so every rule is unit-tested.
 // Sources: candles  GET {athena}/zerodha/candles/history (Kite, cached by Athena)
 //          trades   GET {tracker}/api/tracker/personal/positions?status=all (legs on the FILLS_FIFO_V1 basis)
@@ -442,13 +443,16 @@ export function dataAsOf(payload, receivedSec, timeframe) {
 /** LIVE / STALE (amber at quote_stale_seconds) / FROZEN (in the auction, never STALE) / CLOSED. */
 export function ageState(asOfSec, nowSec, staleSeconds, { frozen = false, closed = false } = {}) {
   if (asOfSec === null || asOfSec === undefined) return { tone: 'UNAVAILABLE', text: 'last price UNAVAILABLE' };
-  const secs = Math.max(0, Math.floor(nowSec - asOfSec));
+  const reading = ageReading(nowSec - asOfSec);
+  if (reading.seconds === null) return { tone: 'UNAVAILABLE', text: 'last price UNAVAILABLE' };
+  const secs = Math.floor(reading.seconds);
+  const skew = reading.title ? {title: reading.title} : {};
   const age = secs < 120 ? `${secs} s` : secs < 7200 ? `${Math.floor(secs / 60)} min` : `${Math.floor(secs / 3600)} h`;
   const at = `as of ${istHMS(asOfSec)} · ${age} ago`;
-  if (frozen) return { tone: 'FROZEN', text: `FROZEN (closing auction) · ${at}`, secs };
-  if (closed) return { tone: 'CLOSED', text: `market closed · ${at}`, secs };
-  if (Number.isFinite(staleSeconds) && secs >= staleSeconds) return { tone: 'STALE', text: `STALE · ${at} (over ${staleSeconds} s)`, secs };
-  return { tone: 'LIVE', text: `LIVE · ${at}`, secs };
+  if (frozen) return { tone: 'FROZEN', text: `FROZEN (closing auction) · ${at}`, secs, ...skew };
+  if (closed) return { tone: 'CLOSED', text: `market closed · ${at}`, secs, ...skew };
+  if (Number.isFinite(staleSeconds) && secs >= staleSeconds) return { tone: 'STALE', text: `STALE · ${at} (over ${staleSeconds} s)`, secs, ...skew };
+  return { tone: 'LIVE', text: `LIVE · ${at}`, secs, ...skew };
 }
 
 // ── honest empty states ───────────────────────────────────────────────────────────────────────────────────────

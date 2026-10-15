@@ -235,14 +235,14 @@ function LimitMeter({ value, limit, kind, label }) {
   );
 }
 
-function CheckRow({ name, check, unit, kind, value, age, meterLabel }) {
+function CheckRow({ name, check, unit, kind, value, age, ageTitle, meterLabel }) {
   return (
     <li className={s.check} data-check={name} data-status={check.status}>
       <span className={s.checkName}>{name}</span>
       <Pill tone={CHIP_TONE[check.status]} title={check.status === 'FAIL' ? FAIL_NOTE : check.reason || undefined}>{check.status}</Pill>
       <LimitMeter value={check.value} limit={check.limit} kind={kind} label={meterLabel} />
       <span className={s.checkValue}>{check.status === 'UNAVAILABLE' ? `UNAVAILABLE: ${check.reason}` : value}</span>
-      <span className={s.checkAge}>{isNum(check.limit) ? `limit ${kind === 'max' ? '≤' : '≥'} ${check.limit.toLocaleString('en-IN')}${unit === '%' ? '%' : ` ${unit}`}` : 'limit n/a'} · {age}</span>
+      <span className={s.checkAge} title={ageTitle}>{isNum(check.limit) ? `limit ${kind === 'max' ? '≤' : '≥'} ${check.limit.toLocaleString('en-IN')}${unit === '%' ? '%' : ` ${unit}`}` : 'limit n/a'} · {age}</span>
     </li>
   );
 }
@@ -273,11 +273,11 @@ export function LiquidityVisual({ checks, chainSt, oiChange, baselineText, confi
         </> : <span className={s.act}>Bid / ask UNAVAILABLE: {liq.bid === null || liq.ask === null ? 'no depth in this snapshot' : 'no two-sided bid/ask in this snapshot'}</span>}
       </div>
       <ul className={s.checks}>
-        <CheckRow name="Spread" check={spread} unit="%" kind="max" age={age} meterLabel={`Spread ${spread.value}% of mid against a maximum of ${spread.limit}%`}
+        <CheckRow name="Spread" check={spread} unit="%" kind="max" age={age} ageTitle={chainSt?.title} meterLabel={`Spread ${spread.value}% of mid against a maximum of ${spread.limit}%`}
           value={liq.spread === null ? DASH : `₹${liq.spread.toFixed(2)} · ${spread.value}% of mid · ${liq.spreadLot === null ? '₹/lot n/a' : `₹${liq.spreadLot.toFixed(2)}/lot`}`} />
-        <CheckRow name="Volume today" check={volume} unit="lots" kind="min" age={age} meterLabel={`Volume ${volume.value} lots against a minimum of ${volume.limit} lots`}
+        <CheckRow name="Volume today" check={volume} unit="lots" kind="min" age={age} ageTitle={chainSt?.title} meterLabel={`Volume ${volume.value} lots against a minimum of ${volume.limit} lots`}
           value={`${lotsText(liq.volume, lotSize)} · ${lakhs(liq.volume)} units`} />
-        <CheckRow name="Open interest" check={oi} unit="lots" kind="min" age={age} meterLabel={`Open interest ${oi.value} lots against a minimum of ${oi.limit} lots`}
+        <CheckRow name="Open interest" check={oi} unit="lots" kind="min" age={age} ageTitle={chainSt?.title} meterLabel={`Open interest ${oi.value} lots against a minimum of ${oi.limit} lots`}
           value={`${lotsText(liq.oi, lotSize)} · ${lakhs(liq.oi)} units · Δ ${lakhs(oiChange, { sign: true })} ${baselineText}`} />
       </ul>
       <div className={s.cost} data-viz="cost">
@@ -292,7 +292,7 @@ export function LiquidityVisual({ checks, chainSt, oiChange, baselineText, confi
           {cost.atLtp === null ? `UNAVAILABLE: ${liq.ltp === null ? 'no last price' : 'lot size not reported'}` : `₹${price(cost.atLtp)} (premium × lot ${lotSize})`}
           {cost.askAbove ? ` · ₹${price(cost.atAsk)} at the ask (+₹${price(cost.askAbove)})` : ''}
         </span>
-        <span className={s.checkAge}>charges and slippage: UNAVAILABLE (not in the chain payload) · {age}</span>
+        <span className={s.checkAge} title={chainSt?.title}>charges and slippage: UNAVAILABLE (not in the chain payload) · {age}</span>
       </div>
     </div>
   );

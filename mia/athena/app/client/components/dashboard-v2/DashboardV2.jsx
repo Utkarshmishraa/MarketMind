@@ -10,6 +10,7 @@ import {
   movers, newestStamp, prevDayRange, price, PROVIDER, readinessLine, sectorStats, signedPct, signedPts, indexPercentText, UNAVAILABLE,
   vixView, yourDayView, ageSeconds, ageText, isLoading, LOADING,
 } from './model';
+import {timestampAge} from '@/lib/ist-format';
 import {hmText, phaseAt, phaseLabel, phaseTone} from './schedule';
 import {readLearn, TOUR, WHY, writeLearn} from './teaching';
 import {useAcks, useMonitor, useNow, usePremarketPlan, useRiskBudget, useRiskDay, useSessionToday} from './useDashV2';
@@ -98,7 +99,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
     vix, kpis, groups, choices, more, selectable, heatFresh, frozen, sectors, breadth, desk, yourDay, budget, readiness,
     gaps, prevRanges, events, showPre: PRE_PHASES.has(phase.id),
     moverLists: movers(items, ui.moversBasis),
-    rowAge: row => { const s = ageSeconds(row.timestamp, now); return s === null ? ' · age unknown' : ` · ${ageText(s)}`; },
+    rowAge: row => { const s = ageSeconds(row.timestamp, now); return <span title={timestampAge(row.timestamp, now).title}>{s === null ? ' · age unknown' : ` · ${ageText(s)}`}</span>; },
   };
 }
 

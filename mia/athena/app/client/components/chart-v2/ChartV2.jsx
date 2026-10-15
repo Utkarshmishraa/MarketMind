@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { athenaBaseUrl, orchestratorBaseUrl, trackerBaseUrl } from '@/lib/backend-transport';
 import { subscribeLivePricesStream } from '@/lib/api-client';
 import { istTickFormatter } from '@/lib/chartIndicators';
-import { istDateTimeLong } from '@/lib/ist-format';
+import { istDateTimeLong, clampAge, sourceClockSkewTitle } from '@/lib/ist-format';
 import { chartInteractionOptions, wireChartInteraction, wireTouchPan, stepCrosshairIndex } from '@/lib/chart-interaction';
 import {createLineSeriesAdder} from '@/lib/chart-line-series';
 import {loadMergedPreference} from '@/lib/load-merged-preference';
@@ -275,7 +275,7 @@ export default function ChartV2({ config }) {
         setLiveStatus('STALE TICK');
         return;
       }
-      const received = Math.floor(Date.now() / 1000 - (Number.isFinite(sourceAge) ? Math.max(0, sourceAge) : 0));
+      const received = Math.floor(Date.now() / 1000 - (Number.isFinite(sourceAge) ? sourceAge : 0));
       const at = Math.floor(Date.parse(row.priceAt || row.receivedAt || '') / 1000) || received;
       const tick = { ltp, at, received, connected: true, symbol, exchange: market };
       setLiveStatus('LIVE');
@@ -354,9 +354,9 @@ export default function ChartV2({ config }) {
     const derived = deriveChart({ payload: payload?.__key === key ? payload : null, timeframe, nowSec, receivedSec, config, view, journal, ideas, groupsOn, visible: visibleRef.current, error });
     if (error) derived.empty = emptyState({ error, retrySeconds: retryAt === null ? null : Math.max(0, Math.ceil(retryAt / 1000 - nowSec)) });
     if (!liveTick || liveTick.symbol !== symbol || liveTick.exchange !== (exchange || 'NSE')) return derived;
-    const priceAge = Math.max(0, nowSec - liveTick.received);
+    const priceAge = clampAge(nowSec - liveTick.received);
     const tone = liveTick.connected && priceAge < (config?.staleSeconds || 120) ? 'LIVE' : 'STALE';
-    return { ...derived, lastPrice: liveTick.ltp, age: { tone, text: `${tone} · Kite WebSocket · ${priceAge} s ago`, secs: priceAge } };
+    return { ...derived, lastPrice: liveTick.ltp, age: { tone, text: `${tone} · Kite WebSocket · ${priceAge} s ago`, secs: priceAge, title: sourceClockSkewTitle(nowSec - liveTick.at) } };
   },
     [payload, key, timeframe, nowSec, receivedSec, config, view, journal, ideas, groupsOn, error, retryAt, liveTick, symbol, exchange]);
   derivedRef.current = { ...d, timeframe, raw: payload?.__key === key ? payload.candles : [] };

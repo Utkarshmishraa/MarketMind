@@ -3,7 +3,7 @@
 // (source KITE_WS_TICK) or, when the stream is down, the REST positions snapshot labelled delayed; with its age, the
 // P&L at that price (the Tracker's one formula) and the quote state. Read every 1 s while a position is open (usePoll
 // pauses hidden tabs). Display only: nothing here decides, sizes or places anything.
-import {sourceClockSkewTitle} from '@/lib/ist-format';
+import {sourceClockSkewTitle, clampAge} from '@/lib/ist-format';
 import {trackerBaseUrl} from '@/lib/backend-transport';
 
 export const LIVE_PRICES_MS = 1000;
@@ -26,7 +26,7 @@ export function positionPriceStatus(position, quote, now = Date.now()) {
   const tickSource = source === 'KITE_WS_TICK' || source === 'KITE_WS_TICK_LAST';
   const at = Date.parse(position?.price_at || '');
   if (quote?.stream?.connected === true && tickSource && Number.isFinite(at)) {
-    const age = Number.isFinite(now) ? Math.max(0, Math.floor((now - at) / 1000)) : null;
+    const age = Number.isFinite(now) ? clampAge(Math.floor((now - at) / 1000)) : null;
     if (age !== null) {
       const title = sourceClockSkewTitle((now - at) / 1000);
       return {text: `last exchange update ${age} s ago · stream live`, delayed: false, ...(title ? {title} : {})};
@@ -54,10 +54,10 @@ export function mergeLivePrices(body, live) {
 export function livePriceLine(live, now = Date.now()) {
   if (!live || !Array.isArray(live.items) || !live.items.length) return null;
   const q = live.quote || {};
-  const elapsed = num(live.receivedAt) ? Math.max(0, (now - live.receivedAt) / 1000) : 0;
+  const elapsed = num(live.receivedAt) ? clampAge((now - live.receivedAt) / 1000) : 0;
   const ages = live.items.map(p => p.age_seconds).filter(num);
   const signedAge = ages.length ? Math.max(...ages) + elapsed : null;
-  const age = signedAge === null ? null : Math.max(0, signedAge);
+  const age = signedAge === null ? null : clampAge(signedAge);
   const title = sourceClockSkewTitle(signedAge);
   const delayed = q.state === 'MARKET_CLOSED' ? false : live.items.some(p => p.delayed) || q.delayed === true;
   const label = q.state === 'MARKET_CLOSED' ? 'market closed · last price at close' : (q.label || (delayed ? 'delayed' : 'live'));

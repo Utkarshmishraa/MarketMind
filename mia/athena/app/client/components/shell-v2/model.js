@@ -1,3 +1,4 @@
+import {timestampAge} from '@/lib/ist-format';
 // T-394.2 status strip model (pure; unit-tested). Everything the strip prints comes from:
 //   - the Orchestrator's session mode (GET /api/orchestrator/session/mode, the exchange calendar) -- preferred;
 //   - mia/config read by this server (GET /api/shell/context: session_schedule.yaml, market_calendar.json, risk.yaml,
@@ -150,20 +151,22 @@ export function kiteView({kite, machine, phase, stamps, staleSeconds, now}) {
   if (kite.connected) {
     const oldest = oldestStamp(stamps);
     const age = oldest ? ageSeconds(oldest, now) : null;
+    const reading = timestampAge(oldest, now);
+    const skew = reading.title ? {title: reading.title} : {};
     const pid = phase?.id;
     if (phase?.afterClose || pid === 'CLOSED' || pid === 'POST_MARKET') {
-      return {text: 'Kite logged in · closed · last 15:30', short: 'closed · 15:30', tone: 'info', kind: 'closed', age};
+      return {text: 'Kite logged in · closed · last 15:30', short: 'closed · 15:30', tone: 'info', kind: 'closed', age, ...skew};
     }
     if (age === null) return {text: 'Kite logged in · quote age UNAVAILABLE', short: 'Kite · age UNAVAILABLE', tone: 'info', kind: 'ok'};
-    if (pid === 'AUCTION') return {text: 'Kite logged in · quotes frozen (auction)', short: 'Kite · frozen', tone: 'info', kind: 'frozen', age};
+    if (pid === 'AUCTION') return {text: 'Kite logged in · quotes frozen (auction)', short: 'Kite · frozen', tone: 'info', kind: 'frozen', age, ...skew};
     if (AFTER.has(pid)) {
       const when = pid === 'EARLY' || pid === 'PREOPEN' ? 'before the open' : 'market closed';
-      return {text: `Kite logged in · last quotes ${ageText(age)} old (${when})`, short: `Kite · ${ageText(age)} old`, tone: 'info', kind: 'closed', age};
+      return {text: `Kite logged in · last quotes ${ageText(age)} old (${when})`, short: `Kite · ${ageText(age)} old`, tone: 'info', kind: 'closed', age, ...skew};
     }
     const limit = Number.isFinite(staleSeconds) && staleSeconds > 0 ? staleSeconds : null;
-    if (limit === null) return {text: `Kite logged in · quotes ${ageText(age)} · stale limit UNAVAILABLE`, short: `Kite · ${ageText(age)} · limit ?`, tone: 'action', kind: 'stale', age};
-    if (age > limit) return {text: `Kite logged in · quotes ${ageText(age)} · STALE (over ${limit} s)`, short: `Kite STALE ${ageText(age)}`, tone: 'action', kind: 'stale', age};
-    return {text: `Kite logged in · quotes ${ageText(age)}`, short: `Kite · ${ageText(age)}`, tone: 'ok', kind: 'ok', age};
+    if (limit === null) return {text: `Kite logged in · quotes ${ageText(age)} · stale limit UNAVAILABLE`, short: `Kite · ${ageText(age)} · limit ?`, tone: 'action', kind: 'stale', age, ...skew};
+    if (age > limit) return {text: `Kite logged in · quotes ${ageText(age)} · STALE (over ${limit} s)`, short: `Kite STALE ${ageText(age)}`, tone: 'action', kind: 'stale', age, ...skew};
+    return {text: `Kite logged in · quotes ${ageText(age)}`, short: `Kite · ${ageText(age)}`, tone: 'ok', kind: 'ok', age, ...skew};
   }
   if (kite.tokenUnverified) return {text: 'Kite unverified (Kite unreachable)', short: 'Kite unverified', tone: 'action', kind: 'unverified'};
   if (kite.tokenExpired) {

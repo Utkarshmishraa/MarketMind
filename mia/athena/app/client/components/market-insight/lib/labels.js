@@ -1,3 +1,4 @@
+import {clampAge, timestampAge} from '@/lib/ist-format';
 // T-387 / T-372: honest labels for the native Market Insight page.
 // - No certainty or conviction percentage: the service's `market_certainty_pct` / `conviction_score` are aliases of an
 //   uncalibrated AGREEMENT INDEX (signals_api.py) and are shown only under that name.
@@ -63,7 +64,7 @@ export const TIMELINE_PCR_WINDOW = 'recorded ATM ±20 window, per snapshot';
 function ageSeconds(iso, now) {
   if (!iso) return null;
   const t = Date.parse(iso);
-  return Number.isNaN(t) ? null : Math.max(0, Math.round((now - t) / 1000));
+  return Number.isNaN(t) ? null : clampAge(Math.round((now - t) / 1000));
 }
 
 /**
@@ -81,11 +82,13 @@ export function dataState({ data, error, loading, session, now = Date.now(), sta
   if (status === 'INSUFFICIENT_DATA') return { kind: 'INSUFFICIENT', tone: 'watch', label: 'Insufficient data', detail: data.reason || 'Not enough recorded snapshots' };
   const stamp = data.snapshot_last || data.timestamp || null;
   const age = ageSeconds(stamp, now);
-  if (!open) return { kind: 'CLOSED', tone: 'neutral', label: 'closed · last 15:30', detail: stamp ? `Last recorded ${stamp}` : 'Last recorded values', age };
-  if (error) return { kind: 'STALE', tone: 'watch', label: 'Stale (refresh failed)', detail: `Showing the last values. ${error}`, age };
-  if (data.source === 'KITE_CLOSED') return { kind: 'STALE', tone: 'watch', label: 'Not live', detail: `Market is open but this panel is built from recorded snapshots${stamp ? ` (last ${stamp})` : ''}`, age };
+  const reading = timestampAge(stamp, now);
+  const skew = reading.title ? {title: reading.title} : {};
+  if (!open) return { kind: 'CLOSED', tone: 'neutral', label: 'closed · last 15:30', detail: stamp ? `Last recorded ${stamp}` : 'Last recorded values', age, ...skew };
+  if (error) return { kind: 'STALE', tone: 'watch', label: 'Stale (refresh failed)', detail: `Showing the last values. ${error}`, age, ...skew };
+  if (data.source === 'KITE_CLOSED') return { kind: 'STALE', tone: 'watch', label: 'Not live', detail: `Market is open but this panel is built from recorded snapshots${stamp ? ` (last ${stamp})` : ''}`, age, ...skew };
   // T-392: staleAfter null = the shared limit could not be read from config: never call the data LIVE without it.
-  if (staleAfter === null) return { kind: 'UNCHECKED', tone: 'watch', label: age === null ? 'Freshness unknown' : `Age ${age} s (stale limit not loaded)`, detail: stamp ? `Data stamp ${stamp}` : '', age };
-  if (age !== null && age > staleAfter) return { kind: 'STALE', tone: 'watch', label: `Stale (${Math.round(age / 60)} min old)`, detail: `Data stamp ${stamp}`, age };
-  return { kind: 'LIVE', tone: 'live', label: 'Live', detail: stamp ? `Data stamp ${stamp}` : '', age };
+  if (staleAfter === null) return { kind: 'UNCHECKED', tone: 'watch', label: age === null ? 'Freshness unknown' : `Age ${age} s (stale limit not loaded)`, detail: stamp ? `Data stamp ${stamp}` : '', age, ...skew };
+  if (age !== null && age > staleAfter) return { kind: 'STALE', tone: 'watch', label: `Stale (${Math.round(age / 60)} min old)`, detail: `Data stamp ${stamp}`, age, ...skew };
+  return { kind: 'LIVE', tone: 'live', label: 'Live', detail: stamp ? `Data stamp ${stamp}` : '', age, ...skew };
 }

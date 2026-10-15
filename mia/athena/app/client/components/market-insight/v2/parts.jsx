@@ -65,7 +65,7 @@ export function AnswerCard({ title, lead, meta, teach, learn, whyOpen, onWhy, on
 export function StateLine({ st, extra }) {
   if (!st) return null;
   const tone = st.kind === 'LIVE' ? 'ok' : st.kind === 'UNAVAILABLE' ? 'crit' : st.kind === 'LOADING' || st.kind === 'CLOSED' ? undefined : 'act';
-  return <span className={s.meta}><Pill tone={tone}>{st.kind === 'LIVE' ? 'LIVE' : st.label}</Pill> {ageText(st)}{st.detail && st.kind === 'UNAVAILABLE' ? ` · ${st.detail}` : ''}{extra}</span>;
+  return <span className={s.meta} title={st.title}><Pill tone={tone}>{st.kind === 'LIVE' ? 'LIVE' : st.label}</Pill> {ageText(st)}{st.detail && st.kind === 'UNAVAILABLE' ? ` · ${st.detail}` : ''}{extra}</span>;
 }
 
 /** The closed form of a chart drawer: a description and an "Open chart" button. Nothing is fetched here. */

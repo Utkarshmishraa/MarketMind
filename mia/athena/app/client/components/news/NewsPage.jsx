@@ -11,15 +11,15 @@ import styles from '@/components/MarketDeskLayout.module.css';
 import PageHeader from '@/components/ui/PageHeader';
 import IconButton from '@/components/ui/IconButton';
 import {EmptyState} from '@/components/ui/PageHeader';
-import {istDateTime} from '@/lib/ist-format';
+import {istDateTime, timestampAge} from '@/lib/ist-format';
 const PAGE_SIZE = 18;
 
-function formatPublishedAt(value) {
+export function formatPublishedAt(value, now = Date.now()) {
   if (!value) return 'Publication time unavailable';
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? 'Publication time unavailable'
-    : `${istDateTime(value)} IST`;
+    : `${timestampAge(value, now).title ? '0 s ago · ' : ''}${istDateTime(value)} IST`;
 }
 
 function safeExternalUrl(value) {
@@ -206,7 +206,7 @@ const StoryCard = memo(function StoryCard({item, pinned=false}) {
   return <article className={styles.story}>
     <div className={styles.meta}><strong title={attribution}>{attribution}</strong><span>{item.region || 'Global'}</span>{pinned && <span>Pinned</span>}</div>
     <h2 title={item.title}>{url ? <a href={url} target="_blank" rel="noopener noreferrer">{item.title || 'Untitled story'}</a> : item.title || 'Untitled story'}</h2>
-    <time title="Publication time, not time fetched. Older context is not a live update." dateTime={item.publishedAt || undefined}>{formatPublishedAt(item.publishedAt)}</time>
+    <time title={timestampAge(item.publishedAt).title || "Publication time, not time fetched. Older context is not a live update."} dateTime={item.publishedAt || undefined}>{formatPublishedAt(item.publishedAt)}</time>
     <p className={styles.sourceAttribution}>{reportedOutletsText(item)}</p>
     {Array.isArray(item.tickers) && item.tickers.length > 0 && <p className={styles.sourceAttribution} aria-label="Ticker name matches">
         {item.tickers.map(tickerMatchText).join(' · ')}

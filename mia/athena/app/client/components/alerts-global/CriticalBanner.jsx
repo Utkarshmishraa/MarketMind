@@ -15,7 +15,7 @@ export default function CriticalBanner({items = [], readOnly, onAck = () => {}, 
       {top ? (
         <aside className={styles.banner} data-global-alert={top.event} data-sev={top.severity} aria-label="Critical alert on a held trade">
           <strong className={styles.label}>{top.severity === 'critical' ? 'URGENT' : 'STOP NEAR'}</strong>
-          <span className={styles.text} data-testid="global-alert-visible-text" aria-hidden="true" title={top.text}>{bannerLine(top)}</span>
+          <span className={styles.text} data-testid="global-alert-visible-text" aria-hidden="true" title={top.ageTitle || top.text}>{bannerLine(top)}</span>
           {items.length > 1 ? <span className={styles.more}>+{items.length - 1} more</span> : null}
           {soundBlocked ? (
             <button type="button" className={styles.btn} onClick={onEnableSound} title="Browsers need one click before a page may play sound">
