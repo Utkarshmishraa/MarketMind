@@ -667,6 +667,60 @@
     const spec = {side: p.side ?? item?.side ?? idea?.side, option, optionType: c?.option_type || symType, short: sellMarked(item) || Boolean(extraShort)};
     return {side: F.tradeSide(spec), label: F.sideLabel(spec), option};
   }
+  // T-493: conflicting directions across signal engines. Presentation only: nothing is blocked, hidden or re-ranked.
+  // Engine rows on one underlying (idea to approve, approved-waiting, approaching, observed signal, pick) that point
+  // opposite ways each get the CONFLICT flag and `conflict` (both sides by name). Your own positions and ended rows are
+  // not engine output and are left out. Bias: long CE / stock BUY / short PE = bullish; long PE / stock SELL / short CE =
+  // bearish; anything without a readable direction is left out (never guessed).
+  const UNDERLYING_ALIAS = {'NIFTY 50': 'NIFTY', 'NIFTY BANK': 'BANKNIFTY', 'NIFTY_50': 'NIFTY'};
+  const ENGINE_KINDS = new Set(['idea', 'waiting', 'approaching', 'observed', 'pick']);
+  function biasOf({side, option, optionType, short}) {
+    const ot = String(optionType || '').toUpperCase();
+    if (option || ot === 'CE' || ot === 'PE') {
+      if (ot !== 'CE' && ot !== 'PE') return 0;
+      return (ot === 'CE' ? 1 : -1) * (short ? -1 : 1);
+    }
+    const s = String(side || '').toUpperCase();
+    return s === 'BUY' ? 1 : s === 'SELL' ? -1 : 0;
+  }
+  function engineDirection(row) {
+    const s = row.src || {};
+    if (row.kind === 'observed') {
+      const t = String(s.side || s.option_type || '').toUpperCase();
+      return {u: s.symbol, bias: t === 'CE' ? 1 : t === 'PE' ? -1 : 0};
+    }
+    if (row.kind === 'pick') return {u: s.symbol, bias: biasOf({side: s.side})};
+    const idea = row.kind === 'idea' ? row.idea : row.kind === 'waiting' ? s.idea : s;
+    const item = row.kind === 'approaching' ? {payload: {}, ...s} : s;
+    const p = item.payload || {}, c = p.contract || item.contract || idea?.contract || null;
+    const ts = String(c?.tradingsymbol || item.tradingsymbol || idea?.tradingsymbol || '').toUpperCase();
+    const ot = c?.option_type || (OPTION_SYM.test(ts) ? ts.slice(-2) : '');
+    const k = String(p.kind || idea?.kind || '').toUpperCase();
+    const option = Boolean(c) || Boolean(ot) || /^OPTION/.test(k) || /OPTION/.test(String(item.category || ''));
+    return {u: c?.underlying || p.symbol || idea?.symbol || item.symbol,
+      bias: biasOf({side: p.side ?? item.side ?? idea?.side, option, optionType: ot, short: sellMarked(item)})};
+  }
+  function markConflicts(rows) {
+    const by = new Map();
+    for (const row of rows) {
+      if (!ENGINE_KINDS.has(row.kind) || row.lane === 'ended') continue;
+      const d = engineDirection(row);
+      const u = String(d.u || '').toUpperCase().trim();
+      if (!u || !d.bias) continue;
+      const key = UNDERLYING_ALIAS[u] || u;
+      if (!by.has(key)) by.set(key, []);
+      by.get(key).push({row, bias: d.bias});
+    }
+    for (const [u, list] of by) {
+      const bull = list.filter(x => x.bias > 0), bear = list.filter(x => x.bias < 0);
+      if (!bull.length || !bear.length) continue;
+      const names = l => l.map(x => x.row.name || x.row.key);
+      for (const {row} of list) {
+        if (!row.flags.includes('CONFLICT')) row.flags.push('CONFLICT');
+        row.conflict = {underlying: u, bullish: names(bull), bearish: names(bear)};
+      }
+    }
+  }
   function cardInstrument(card) {   // a desk/watch watchlist card (desk_watch.py row)
     const c = card || {};
     if (c.segment === 'STOCK' || String(c.instrument_kind || '').toUpperCase() === 'EQUITY') return {kind: 'EQUITY', short: false};
@@ -797,6 +851,7 @@
     }
     rows.push(...watchRows({plan: src.plan, queueWatch: q?.watch, picks: src.picks, observed: src.observed, ideas: src.ideas}, tctx));
     rows.push(...endedRows({monitor: m, history: src.history, ideas: src.ideas, rows}, now));
+    markConflicts(rows);
     // Review › Your closed trades still reads the closed legs (desk-v2 closedRows); they are never desk rows (T-612 Q4)
     const closedLegs = closedRows(m);
     const floodOn = Boolean(m.alerts_policy?.enabled && m.alert_stats?.flood);
@@ -1301,6 +1356,7 @@
       if (vx && typeof vx === 'object') lines.push(kv('India VIX', vx.state === 'OK'
         ? `${price(vx.close)} (${vx.session ? `close ${vx.session}` : 'last close'})${num(vx.change_pct) ? ` · ${vx.change_pct > 0 ? '+' : vx.change_pct < 0 ? '−' : ''}${Math.abs(vx.change_pct).toFixed(2)} % 1-day` : ''} · ${num(vx.percentile_1y) ? `1-year percentile ${Math.round(vx.percentile_1y)} (n ${vx.n})` : 'percentile UNAVAILABLE'} · context only`
         : `UNAVAILABLE: ${vx.reason || 'not read'}`, vx.state === 'OK' ? '' : 'act'));
+      if (row.conflict) lines.push(kv('Conflict', `engines disagree on ${row.conflict.underlying}: bullish ${row.conflict.bullish.join(', ')} · bearish ${row.conflict.bearish.join(', ')} · information only, nothing is blocked`, 'act'));
       const p = row.premium;
       // T-603 (units stay honest): a cash stock idea has no option premium, so its evidence never shows a premium line
       if (p && instrumentOf(row).kind !== 'EQUITY') {
