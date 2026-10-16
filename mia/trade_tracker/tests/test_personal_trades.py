@@ -748,7 +748,8 @@ def test_verdict_lists_broken_advisory_rules_instead_of_within_rules_and_keeps_t
     v = item["verdict"]
     assert v["action"] == "HOLD" and v["reason"] == "RULES_BROKEN_ADVISORY"
     assert [r["rule"] for r in v["rules_broken"]] == ["late_entry", "above_1r", "carried_overnight_nrml"]
-    assert v["rules_broken"][0]["text"] == "entry 15:15 after the last entry time 14:45, at or after the plan exit 15:15"
+    # T-874: the last entry is the sourced 15:15 (spot freeze), not the owner's 14:45; 15:15 itself is outside the session
+    assert v["rules_broken"][0]["text"] == "entry 15:15 at or after the last entry time 15:15, at or after the plan exit 15:15"
     assert "= 2.10 R" in v["rules_broken"][1]["text"]                  # 700 x (51 - 42) = 6,300 / 3,000
     assert v["rules_basis"].startswith("ADVISORY")
     # the same price after the close is "market closed · last price at close", never STALE

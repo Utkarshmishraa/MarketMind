@@ -347,7 +347,11 @@ def advisory_limits(config_dir: Path | None = None) -> dict:
             return {}
 
     def hhmm(value) -> str | None:
-        return value if isinstance(value, str) and len(value) == 5 and value[2] == ":" else None
+        """'HH:MM', or (T-873 / T-874) a session-schedule anchor such as 'INDEX.close' kept as given and resolved per
+        trade day by resolve_limit."""
+        if isinstance(value, str) and len(value) == 5 and value[2] == ":":
+            return value
+        return value if isinstance(value, str) and "." in value else None
 
     risk, early, guard = read("risk.yaml"), read("early_exit.yaml"), read("guardrails.yaml")
     per_day = guard.get("trades_per_day")
@@ -355,6 +359,19 @@ def advisory_limits(config_dir: Path | None = None) -> dict:
             "plan_exit": hhmm((early.get("time_stop") or {}).get("last_exit_ist")),
             "trades_per_day": per_day if isinstance(per_day, int) and not isinstance(per_day, bool) else None,
             "guardrails_enabled": guard.get("enabled") is True}
+
+
+def resolve_limit(value, day) -> str | None:
+    """T-873 / T-874: 'HH:MM' as is; a session-schedule anchor ('INDEX.close') resolved for ``day`` (None if unknown)."""
+    if not value or (len(str(value)) == 5 and str(value)[2] == ":"):
+        return value or None
+    if day is None:
+        return None
+    try:
+        resolved = market_schedule.resolve_time(value, day)
+    except Exception:  # noqa: BLE001 - an unreadable anchor: the rule is simply not checked
+        return None
+    return resolved.strftime("%H:%M") if resolved else None
 
 
 def advisory_rules(p: dict, sizing: dict | None, limits: dict, *, entries_today: int | None,
@@ -365,10 +382,13 @@ def advisory_rules(p: dict, sizing: dict | None, limits: dict, *, entries_today:
     out = []
     opened = _parse(p.get("opened_at")) if p.get("opened_at_basis") == "FIRST_FILL" else None
     at = opened.astimezone(IST).strftime("%H:%M") if opened else None
-    if at and limits.get("last_entry") and at > limits["last_entry"]:
-        plan = limits.get("plan_exit")
+    day = opened.astimezone(IST).date() if opened else None
+    last_entry = resolve_limit(limits.get("last_entry"), day)
+    # T-874: the last entry is the end of continuous trading ([open, close)): an entry AT the boundary is outside it
+    if at and last_entry and at >= last_entry:
+        plan = resolve_limit(limits.get("plan_exit"), day)
         tail = f", at or after the plan exit {plan}" if plan and at >= plan else ""
-        out.append({"rule": "late_entry", "text": f"entry {at} after the last entry time {limits['last_entry']}{tail}",
+        out.append({"rule": "late_entry", "text": f"entry {at} at or after the last entry time {last_entry}{tail}",
                     "source": "risk.yaml entry.last_new_entry_time_ist"})
     sz = sizing or {}
     if sz.get("flag") in ("SKIP_SIZE", "OVER_BUDGET") and _num(sz.get("risk_at_stop")) and _num(sz.get("budget")):

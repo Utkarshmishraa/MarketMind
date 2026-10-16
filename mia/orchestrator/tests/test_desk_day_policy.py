@@ -45,7 +45,8 @@ class Engine:
 def test_committed_alerts_yaml_carries_the_user_decisions():
     p = desk_day.sound_policy()
     assert p["valid"] is True
-    assert (p["mode"], p["until_ist"], p["summary_from_ist"]) == ("top_ranked", "14:45", "15:45")
+    # T-874: no new-idea sound after the sourced boundary (INDEX.close, 15:15 in the CAS era), not the owner's 14:45
+    assert (p["mode"], p["until_ist"], p["summary_from_ist"]) == ("top_ranked", "15:15", "15:45")
     assert p["exits_always_sound"] is True
 
 
