@@ -262,7 +262,20 @@ export function stripFigures({day, positions, riskDay, riskDayError, sync, asOf,
   out.trades = {value: day?.entries_today ?? null, sub: 'count only'};
   out.discipline = dayDiscipline(day);
   out.risk = stopRisk({riskDay, riskDayError});
+  out.cash = cashLine(riskDay, riskDayError, now);
   return out;
+}
+
+/** T-837 (owner 16 Oct): the Kite account cash from risk-day (read-only margins), with its age; UNAVAILABLE with why. */
+export function cashLine(riskDay, riskDayError, now = Date.now()) {
+  const a = riskDay?.account;
+  if (!riskDay) return {value: null, text: `Kite cash ${unavailableText(riskDayError ? `risk-day ${riskDayError}` : 'not read yet')}`};
+  if (!a) return {value: null, text: `Kite cash ${unavailableText('risk-day sent no account block (older Orchestrator)')}`};
+  if (!isNum(a.live_cash)) return {value: null, text: `Kite cash ${unavailableText(a.unavailable || 'unknown')}`};
+  const age = a.live_cash_as_of ? timestampAge(a.live_cash_as_of, now).seconds : null;
+  const start = isNum(a.opening_balance) ? ` · day start ${fmtRupees(a.opening_balance, {signed: false})}` : '';
+  return {value: Number(a.live_cash),
+    text: `Kite cash ${fmtRupees(a.live_cash, {signed: false})} · read ${age === null ? 'time unknown' : `${ageText(age)} ago`}${start}`};
 }
 
 /**

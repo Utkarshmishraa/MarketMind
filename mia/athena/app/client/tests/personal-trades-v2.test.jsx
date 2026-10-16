@@ -6,6 +6,7 @@ import { loadPtConfig } from '../components/personal-v2/server-config.js';
 import {
   BACKEND_TICKETS, BAND_OPEN_KEY, bandLine, buildLanes, budgetLine, CLOSED_OPEN_KEY, readBandOpen, writeBandOpen, closedSummary, defaultRow, openRowLevels, readClosedOpen, writeClosedOpen, closedReview, entryStopOf, exitSourceOf, fillsTable, fmtAcctR, fmtTradeR, levelMeasure, partialExit, READ_PATHS,
   positionSyncNotice, readPlan, rBuckets, ruleAdherence, rowChip, ruleLevels, shortIstDay, squareOffFact, stopReached, stopReachedText, stopRisk, stripFigures, timeState, tradingMonth,
+  cashLine,
 } from '../components/personal-v2/model.js';
 import { pickPtMode, PT_KEY, queryChoice } from '../components/personal-v2/switch.js';
 import { LEARN_KEY, readLearn, writeLearn } from '../components/personal-v2/teaching.js';
@@ -708,5 +709,21 @@ describe('T-798 open-row average bases', () => {
     expect(avg.secondaryTitle).toContain("all of today's buys; includes 65 sold today");
     expect(rowView({kind: 'open', p}, {now: NOW}).levels[0].secondary).toBeUndefined();
     expect(rowView({kind: 'open', p: {...p, tradingsymbol: 'OTHER'}}, {now: NOW, kite}).levels[0].secondary).toBeUndefined();
+  });
+});
+
+// T-837 (owner 16 Oct): the Trades page showed no account balance; risk-day now carries the Kite cash (read-only margins).
+describe('T-837 Kite cash on Trades', () => {
+  const now = Date.parse('2026-10-16T05:00:00Z');
+  it('shows the cash with its read age and the day-start balance', () => {
+    const line = cashLine({ account: { live_cash: 152340.5, live_cash_as_of: '2026-10-16T04:58:00Z', opening_balance: 150000 } }, null, now);
+    expect(line.value).toBe(152340.5);
+    expect(line.text).toMatch(/^Kite cash ₹1,52,340\.50 · read 2 min/);
+    expect(line.text).toMatch(/day start ₹1,50,000/);
+  });
+  it('is UNAVAILABLE with the reason, never zero', () => {
+    expect(cashLine({ account: { live_cash: null, unavailable: 'Kite margins unavailable' } }, null, now).text).toBe('Kite cash UNAVAILABLE: Kite margins unavailable');
+    expect(cashLine(null, 'HTTP 503', now).text).toBe('Kite cash UNAVAILABLE: risk-day HTTP 503');
+    expect(cashLine({}, null, now).value).toBe(null);
   });
 });
