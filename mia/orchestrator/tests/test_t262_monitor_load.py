@@ -26,12 +26,19 @@ from orchestrator.tests.test_monitor_links import Tracker, approve, at, make_ide
 from orchestrator.tests.test_runtime import make_settings
 
 MONITOR = "/api/orchestrator/monitor"
+# T-826: the HTTP body adds the shared quote-feed state (from Insight /health) to the build_monitor result
+QUOTE_FEED = {"state": "OK", "token_state": "VALID", "detail": "SIMULATED quote feed", "login": None}
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    from orchestrator.ideas import liquidity
     from orchestrator.tests.test_monitor_links import simulated_eligible_evidence
     simulated_eligible_evidence(monkeypatch)
+
+    async def quote_feed(client_factory=None):
+        return QUOTE_FEED
+    monkeypatch.setattr(liquidity, "quote_feed_state", quote_feed)   # no Insight call from the tests
     monkeypatch.setattr(monitor, "clock", lambda: at("10:05"))
     settings = replace(make_settings(tmp_path / "o.sqlite3", insight=False), trade_tracker_url="http://tracker.test")
     store = IdeaStore(settings.database_path, "LIVE")
@@ -191,6 +198,7 @@ def test_body_is_unchanged_for_the_same_state(client):
         return None
     direct = asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), no_gate))
     assert direct["queue"]["items"] == [] and direct["queue"]["blocked"] == []   # nothing for the gate to annotate
+    direct = {**direct, "quote_feed": QUOTE_FEED}
     assert first.json() == jsonable_encoder(direct)
     assert first.content == json.dumps(jsonable_encoder(direct), ensure_ascii=False, allow_nan=False,
                                        separators=(",", ":")).encode("utf-8")
