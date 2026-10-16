@@ -129,7 +129,9 @@ const riskDay = {daily_budget: 18000, daily_limit_r: 3, one_r: 6000, realised_ne
 const contract = (sym, type, extra = {}) => ({tradingsymbol: sym, option_type: type, lot_size: 65, underlying: 'NIFTY', strike: 25200, instrument_token: 9100, expiry: '2026-10-27', ...extra});
 const qItem = (id, minAgo, over = {}) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', title: `SIMULATED ${id}`, event_at: iso(minAgo), message: `SIMULATED idea ${id}`,
   payload: {symbol: 'NIFTY', event_type: 'NEW_IDEA', price: 100, idea_id: `i-${id}`, contract: contract(`NIFTY26OCT${id}CE`, 'CE', {display_name: `NIFTY OCT ${id} CE`}), detail: {stop: 80, targets: [130, 150], reasons: ['SIMULATED reason']}},
-  risk_gate: {verdict: 'PASS', checks: [{name: 'premium_chase', label: 'Premium chase', status: 'PASS', limit: 10, unit: 'percent'}]},
+  risk_gate: {verdict: 'PASS', checks: [{name: 'premium_chase', label: 'Premium chase', status: 'PASS', limit: 10, unit: 'percent'},
+    // T-852: as the live server sends it (no backtest statistics yet): informational, never a verdict
+    {name: 'historical_expectancy', label: 'Historical expectancy', status: 'UNAVAILABLE', non_blocking: true, reason: 'no backtest statistics yet (SIMULATED)'}]},
   liquidity: {verdict: 'OK', bid: 101, ask: 101.5, as_of: iso(0.05), lot_size: 65, spread_pct: 0.5, volume_lots: 480, oi_lots: 5200, limits: {max_spread_pct: 2.5, min_volume_lots: 50, min_oi_lots: 500}},
   sizing, risk_day: riskDay, stop_check: {label: 'OK', text: 'Stop 20 pts = 1.20 ATR(15m): OK.'},
   time_facts: {plan_exit_at: iso(-60), minutes_to_plan_exit: 60, fo_close_at: '15:40', dte_calendar: 14, unavailable: {theta: 'IV unavailable: Greeks not computed'}},
@@ -1517,6 +1519,8 @@ const server = http.createServer((req, res) => {
         await page.locator('.dv-row[data-key="q:25100"]').click();
         const approveCount = () => page.locator('.dv-step[data-step="decision"] button', {hasText: /^Approve/}).count();
         assert.equal(await approveCount(), 1);
+        // T-852: a PASS card whose only UNAVAILABLE check is informational (no backtest statistics) reads DECIDE
+        assert.match(await page.locator('.dv-row[data-key="q:25100"]').getAttribute('aria-label'), /DECIDE/, 'T-852: an informational UNAVAILABLE check never relabels a PASS card');
         assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-rsub').textContent(), /now 112\.00 \(\+12\.0%\)/);
         assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-tags').textContent(), /CHASE/);
         assert.match(await page.locator('.dv-step[data-step="idea"]').textContent(), /SL 80\.00 \(−20\.00 = −₹1,300\/lot, −0\.22 R\)/);
