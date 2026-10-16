@@ -18,6 +18,18 @@ describe('chart v2 Supertrend', () => {
     });
   });
 
+  it('T-875: flips on the CURRENT final band (Seban / TradingView), as the server does', () => {
+    // a gentle down-trend, then one very wide bar closing just below the previous upper band (99.375) but above the
+    // current, tightened one: the standard flips up on that bar; the old code (previous band) stayed down
+    const h = [], l = [], c = [];
+    let price = 100;
+    for (let i = 0; i < 40; i += 1) { const o = price, cl = price - 0.05; h.push(o + 0.2); l.push(cl - 0.2); c.push(cl); price = cl; }
+    expect(supertrend(h, l, c, 7, 3).dir.at(-1)).toBe(-1);
+    const close = 99.325;
+    h.push(close); l.push(close - 40); c.push(close);
+    expect(supertrend(h, l, c, 7, 3).dir.at(-1)).toBe(1);
+  });
+
   it('uses the config parameters (indicators.yaml SUPERTREND atr_period 7, multiplier 3) and closed candles only', () => {
     expect(SUPERTREND).toEqual({ period: 7, multiplier: 3 });
     const closed = FX.c.map((c, i) => ({ time: 1000 + i * 300, open: c, high: FX.h[i], low: FX.l[i], close: c, volume: 0 }));

@@ -47,9 +47,11 @@ def implied_vol(price: float, spot: float, strike: float, years: float, rate: fl
     return (low + high) / 2
 
 
-def round_premium(value: float) -> float:
-    step = 1.0 if value >= 20 else 0.5 if value >= 5 else 0.05
-    return round(math.floor(value / step + 0.5) * step, 2)
+def round_premium(value: float, *, round_down: bool = False) -> float:
+    """T-875: a premium on the exchange tick (Rs 0.05, see staged.OPTION_TICK for the NSE source); a stop rounds down so it
+    is never tightened (was a 0.05 / 0.5 / 1 'published premium' ladder)."""
+    step = 0.05
+    return round(math.floor(value / step + (1e-9 if round_down else 0.5)) * step, 2)
 
 
 def option_bias(prev: DailyContext) -> str | None:
@@ -183,7 +185,7 @@ def premium_levels(entry: float, spot: float, invalidation: float, contract: Con
     if vol is None:
         return None
     mapped = bs_price(invalidation, contract.strike, years, vol, rate, contract.option_type)
-    stop = round_premium(min(mapped, entry * (1 - opts["min_risk_pct"] / 100)))
+    stop = round_premium(min(mapped, entry * (1 - opts["min_risk_pct"] / 100)), round_down=True)
     if stop <= 0 or stop >= entry:
         return None
     risk = entry - stop

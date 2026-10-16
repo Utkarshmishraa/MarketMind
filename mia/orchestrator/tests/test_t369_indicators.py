@@ -115,10 +115,10 @@ def test_the_old_300_bar_window_is_what_failed():
 
 def test_minimum_candles_are_read_from_indicators_yaml_and_enforced():
     need = minimum_candles()
-    assert need["EMA_200"] == 200 and need["RSI"] == 28 and need["EMA_44"] == 88
+    assert need["EMA_200"] == 200 and need["RSI"] == 28 and need["EMA_50"] == 100
     rows = walk(100)
     snap = compute_snapshot(candles(rows[:60]), "NIFTY")
-    assert snap.ema_20 is not None and snap.ema_44 is None and snap.ema_200 is None and snap.rsi is not None
+    assert snap.ema_20 is not None and snap.ema_50 is None and snap.ema_200 is None and snap.rsi is not None
     assert snap.sufficient_data is False
     short = compute_snapshot(candles(rows[:30]), "NIFTY")
     assert short.ema_20 is None and short.bollinger_upper is None      # 30 < 40 (EMA_20 / BOLLINGER_BANDS minimum)

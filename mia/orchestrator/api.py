@@ -1345,7 +1345,7 @@ def create_app(
         close = 24_513.50
         vwap  = 24_488.20
         ema20 = 24_450.10
-        ema44 = 24_390.80
+        ema50 = 24_390.80
         ema200= 23_820.00
         atr   = 82.40
         rsi   = 62.5
@@ -1371,7 +1371,7 @@ def create_app(
                 "price_vs_vwap": "ABOVE",
                 "rsi_zone": "BULLISH",
                 "breadth_signal": "NEUTRAL",
-                "reasons": ["EMA 20 > EMA 44 > EMA 200 — full bullish stack",
+                "reasons": ["EMA 20 > EMA 50 > EMA 200 — full bullish stack",
                             "Price above VWAP — intraday bias bullish",
                             "Supertrend bullish"],
                 "conflicts": [],
@@ -1391,7 +1391,7 @@ def create_app(
                 "close": close,
                 "vwap": vwap,
                 "ema_20": ema20,
-                "ema_44": ema44,
+                "ema_50": ema50,
                 "ema_200": ema200,
                 "atr": atr,
                 "atr_pct": round(atr / close * 100, 3),

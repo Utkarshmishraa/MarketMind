@@ -321,7 +321,7 @@ function renderTechnical(tech, price, niftyQuote) {
 
   setTechRow('tech-vwap',   tech?.vwap,    aboveBelow);
   setTechRow('tech-ema20',  tech?.ema_20,  aboveBelow);
-  setTechRow('tech-ema44',  tech?.ema_44,  aboveBelow);
+  setTechRow('tech-ema50',  tech?.ema_50,  aboveBelow);   // T-875
   setTechRow('tech-ema200', tech?.ema_200, aboveBelow);
 
   const stEl = document.getElementById('tech-st');

@@ -114,15 +114,25 @@ def find_breakout_at(prev: DailyContext, bars: list[Bar], side: str, params: dic
     return None
 
 
+# T-875 (industry-standard audit 16 Oct 2026): premiums are rounded to the exchange tick, never to a "published
+# premium" ladder (0.5 / 1 / 5 steps moved stops and targets by up to Rs 5). NSE options trade in Rs 0.05 ticks (index
+# options; stock options on underlyings at Rs 250 or above) or Rs 0.01 (stock options below Rs 250 since 3 Nov 2025):
+# NSE circular FAOP70382 (https://nsearchives.nseindia.com/content/circulars/FAOP70382.pdf) and the contract
+# specifications (https://www.nseindia.com/static/products-services/equity-derivatives-contract-specifications), read
+# 16 Oct 2026. Every multiple of 0.05 is a valid price under both, so 0.05 is used; the per-contract tick from the
+# instrument master is a refinement (T-876).
+OPTION_TICK = 0.05
+
+
 def nice_premium(value: float, *, round_down: bool = False) -> float:
-    """Round like published premiums: 0.05 below 10, 0.5 to 50, 1 to 200, 5 above."""
-    step = 0.05 if value < 10 else 0.5 if value < 50 else 1.0 if value < 200 else 5.0
-    units = math.floor(value / step + (1e-9 if round_down else 0.5))
-    return round(units * step, 2)
+    """A premium on the exchange tick: nearest tick, or (a stop) the tick at or below so the stop is never tightened."""
+    units = math.floor(value / OPTION_TICK + (1e-9 if round_down else 0.5))
+    return round(units * OPTION_TICK, 2)
 
 
 def entry_round(value: float, tick: float) -> float:
-    step = 0.1 if value < 100 else 1.0
+    """The buy-above trigger on the exchange tick at or above ``value`` (T-875: was a 0.1 / 1.0 ladder)."""
+    step = tick if tick and tick > 0 else OPTION_TICK
     return round(math.ceil(value / step - 1e-9) * step, 2)
 
 

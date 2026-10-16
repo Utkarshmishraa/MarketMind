@@ -286,7 +286,7 @@ def levels_at(entry: float, spot: float, contract: Contract, at: datetime, atr: 
     targets = [nice_premium(bs_price(spot + sign * m * target_scale * atr, contract.strike, later, vol, rate,
                                      contract.option_type)) for m in params["target_atr"]]
     stop_raw = bs_price(spot - sign * params["stop_atr"] * atr, contract.strike, years, vol, rate, contract.option_type)
-    stop = nice_premium(min(stop_raw, entry * (1 - params["min_risk_pct"] / 100)))
+    stop = nice_premium(min(stop_raw, entry * (1 - params["min_risk_pct"] / 100)), round_down=True)   # as staged.py (T-875)
     if not (stop < entry < targets[0] < targets[1] < targets[2]):
         return None
     return stop, targets

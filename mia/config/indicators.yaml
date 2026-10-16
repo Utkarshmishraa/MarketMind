@@ -24,14 +24,14 @@ indicators:
     bearish_interpretation: price below EMA20 and EMA20 sloping down
     neutral_interpretation: price at EMA20 or EMA20 flat
 
-  - name: EMA_44
+  - name: EMA_50
     enabled: true
     timeframe: 5m
     parameters:
-      period: 44
+      period: 50
     role: CONTEXT
-    bullish_interpretation: EMA20 above EMA44 - short trend bullish
-    bearish_interpretation: EMA20 below EMA44 - short trend bearish
+    bullish_interpretation: EMA20 above EMA50 - short trend bullish
+    bearish_interpretation: EMA20 below EMA50 - short trend bearish
     neutral_interpretation: EMAs crossed or converging
 
   - name: EMA_200
@@ -97,7 +97,7 @@ indicators:
 # They react to the same underlying price movement
 correlation_groups:
   - name: trend_momentum_correlation
-    members: [EMA_20, EMA_44, SUPERTREND]
+    members: [EMA_20, EMA_50, SUPERTREND]
     note: >
       All three react to the same price trend. A bullish EMA alignment
       with bullish Supertrend counts as ONE trend confirmation, not three.
@@ -110,7 +110,7 @@ correlation_groups:
 # Total must sum to 100
 evidence_weights:
   VWAP: 20
-  EMA_ALIGNMENT: 20    # EMA20 vs EMA44 vs EMA200 together
+  EMA_ALIGNMENT: 20    # EMA20 vs EMA50 vs EMA200 together
   SUPERTREND: 20
   RSI: 10
   BREADTH: 15          # market breadth from MarketBreadthEngine
@@ -119,7 +119,7 @@ evidence_weights:
 # Minimum candles required before indicators are trusted
 minimum_candles:
   EMA_20: 40           # 2x period for stability
-  EMA_44: 88
+  EMA_50: 100          # 2x period (T-875: EMA50 replaces the owner-specified EMA44)
   EMA_200: 200         # full period required
   SUPERTREND: 14       # 2x ATR period
   RSI: 28              # 2x period

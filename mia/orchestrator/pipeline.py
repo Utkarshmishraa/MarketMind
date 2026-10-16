@@ -166,7 +166,7 @@ async def run_analysis(
         "vwap_upper_2": tech.vwap_upper_2,
         "vwap_lower_2": tech.vwap_lower_2,
         "ema_20": tech.ema_20,
-        "ema_44": tech.ema_44,
+        "ema_50": tech.ema_50,
         "ema_200": tech.ema_200,
         "atr": tech.atr,
         "atr_pct": tech.atr_pct,
@@ -210,7 +210,7 @@ async def run_analysis(
     regime_ev = classify_regime(
         close=tech.close,
         ema_20=tech.ema_20,
-        ema_44=tech.ema_44,
+        ema_50=tech.ema_50,
         ema_200=tech.ema_200,
         supertrend_direction=tech.supertrend_direction,
         supertrend_crossover=tech.supertrend_crossover,
@@ -262,7 +262,7 @@ async def run_analysis(
                     regime_15 = classify_regime(
                         close=tech_15.close,
                         ema_20=tech_15.ema_20,
-                        ema_44=tech_15.ema_44,
+                        ema_50=tech_15.ema_50,
                         ema_200=tech_15.ema_200,
                         supertrend_direction=tech_15.supertrend_direction,
                         supertrend_crossover=tech_15.supertrend_crossover,
