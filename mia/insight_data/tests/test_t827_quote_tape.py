@@ -9,7 +9,7 @@ from insight_data import chain as chain_mod
 from insight_data.api import create_app
 from insight_data.chain import InsightData
 from insight_data.options import IST
-from insight_data.quote_tape import REPLAY_SOURCE, TAPE_FILE, QuoteTape, TapeReplay
+from quote_tape import REPLAY_SOURCE, TAPE_FILE, QuoteTape, TapeReplay
 from insight_data.snapshots import SnapshotStore
 from insight_data.tests.test_option_quote import NOW, StockKite
 

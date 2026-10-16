@@ -14,7 +14,7 @@ import index_constituents
 import market_schedule
 from insight_data.kite import KiteClient, KiteError
 from insight_data.options import IST, analytics, atm_strike, option_side
-from insight_data.quote_tape import QuoteTape
+from quote_tape import QuoteTape
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 STRIKES_EACH_SIDE = 20

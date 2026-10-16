@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from insight_data.options import IST
-from insight_data.quote_tape import QuoteTape
+from quote_tape import DESK_TAPE_FILE, QuoteTape
 from insight_data.replay import ReplayClock, create_replay_app
 
 SESSION = date(2026, 10, 15)
@@ -57,6 +57,19 @@ def test_health_never_reports_a_valid_kite_token(tmp_path):
     health = client.get("/health").json()
     assert health["kite_token_state"] == "REPLAY" and health["kite_logged_in"] is False
     assert "Kite is never contacted" in health["kite_token_detail"] and health["replay"]["contracts"] == 1
+
+
+def test_the_replay_merges_insight_and_desk_tapes(tmp_path):
+    root = tape(tmp_path)
+    desk = QuoteTape(root, DESK_TAPE_FILE)
+    desk.record({"source": "KITE_WS_LIVE", "tradingsymbol": "NIFTY26OCT23000PE", "timestamp": "w", "lot_size": 65,
+                 "leg": {"bidprice": 99.0, "askPrice": 99.5}}, received=datetime(2026, 10, 15, 9, 30, tzinfo=IST))
+    tick = Tick()
+    client = TestClient(create_replay_app(root, ReplayClock(SESSION, speed=60, monotonic=tick)))
+    tick.t = 20                                                              # 09:35
+    body = client.get(f"/api/market/option-quotes?ts={TS},NIFTY26OCT23000PE").json()
+    assert set(body["quotes"]) == {TS, "NIFTY26OCT23000PE"}
+    assert body["quotes"]["NIFTY26OCT23000PE"]["source"] == "KITE_REPLAY"
 
 
 def test_a_missing_tape_is_an_error_not_an_empty_replay(tmp_path):

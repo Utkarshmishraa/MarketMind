@@ -34,6 +34,9 @@ from datetime import date, datetime, timezone
 import httpx
 
 from orchestrator.numeric import finite_number as _num
+from quote_tape import DESK_TAPE_FILE, QuoteTape
+
+_TAPE = QuoteTape.from_env("ORCH_QUOTE_TAPE_DIR", DESK_TAPE_FILE)   # T-827: off unless the variable is set
 
 _log = logging.getLogger(__name__)
 CACHE: dict[str, tuple[float, dict | None]] = {}
@@ -169,6 +172,9 @@ async def prefetch_contract_quotes(tradingsymbols, client_factory=None, ws_facto
     rest = [s for s in symbols if s not in got]
     snapshot = {**got, **(await _prefetch(rest, client_factory) if rest else {})}
     _READ.set(snapshot)
+    for quote, _reason in snapshot.values():   # T-827: tape what the gate used (WebSocket or REST) for the REPLAY
+        if quote:
+            _TAPE.record(quote)
     return snapshot
 
 
