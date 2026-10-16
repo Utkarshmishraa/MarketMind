@@ -36,6 +36,8 @@
   }
   const M = window.MIA_DESK_MODEL, F = window.MIA_FMT;
   if (!M || !F) return;
+  // T-886: the pure view helpers (ticket fields, fact cards, formats); without them the case file keeps the step boxes
+  const V = window.MIA_DESK_VIEW || null;
   const {SETTINGS} = M;
   const {num, money, price, signedMoney, hhmm, stamp, words, tsOf} = F;
   const API = '/api/orchestrator';
@@ -1122,7 +1124,9 @@
       return;
     }
     const steps = M.caseSteps(row, srcBundle(), {now, isAcked, isSnoozed, readOnly: readOnly()});
-    const sig = JSON.stringify([row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), data.forwarding, Boolean(data.dayPolicy?.calendar), F.istDay(new Date(now).toISOString())]);
+    // T-886 step 8: the ticket (spec 2.5) on the desk; the phone keeps its layout (spec 2.2)
+    const T = V && !isPhone() ? V.ticketOf(row, steps, srcBundle(), now) : null;
+    const sig = JSON.stringify([row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), data.forwarding, Boolean(data.dayPolicy?.calendar), F.istDay(new Date(now).toISOString()), T]);
     if (!force && sig === ui.caseSig) return;
     if (typing && ui.caseSig && JSON.parse(ui.caseSig)[0] === row.key) return;   // never rebuild under a half-typed reason
     ui.caseSig = sig;
@@ -1131,23 +1135,35 @@
     const head = el('div', 'dv-casehead');
     const l1 = el('div', 'dv-chl1'), l2 = el('div', 'dv-chl2');
     if (isPhone()) l1.appendChild(btn('‹ Back', 'dv-btn-small', () => { document.body.classList.remove('dv-case-open'); }));
-    l1.appendChild(el('h2', null, row.name));
+    const h2 = el('h2', null, row.name); if (T) h2.dataset.field = 'instrument';
+    l1.appendChild(h2);
     const tags = el('span', 'dv-tags');
     const c = row.kind === 'idea' ? M.levelsOfItem(row.src, row.idea).c : row.kind === 'waiting' ? row.src.idea?.contract : null;
     // T-652: an idea's kind names its traded side first ("BUY PE · bearish idea"), never SELL for a long put; inside the kind
     // text, not as one more tag, so line 1 of the header keeps its width at 1366 (T-611 header height)
     const sd = row.kind === 'idea' || row.kind === 'waiting' ? M.ideaSideOf(row.src, row.kind === 'idea' ? {...(row.idea || {}), contract: c} : row.src.idea) : null;
-    if (sd) {
+    if (T) {   // T-886: direction (glyph + words, never colour only), status and horizon as fields; the kind words stay for non-ideas
+      const dir = el('span', 'dv-dir'); dir.dataset.field = 'direction'; dir.dataset.side = sd ? sd.side : '';
+      if (sd) { const st = el('strong', 'dv-sidetag', sd.label); st.dataset.side = sd.side; dir.append(el('span', 'dv-glyph', T.glyph || '▲'), document.createTextNode(' '), st); }
+      else dir.textContent = T.direction;
+      const status = tag(T.status, row.chip?.tone || 'info'); status.dataset.field = 'status';
+      l1.append(dir, status);
+      if (T.horizon) { const hz = tag(T.horizon, 'mute'); hz.dataset.field = 'horizon'; hz.title = T.horizonTip || T.horizon; l1.appendChild(hz); }
+      if (!sd) l1.appendChild(el('span', 'dv-kind', `${row.kindLabel || {position: row.src.link ? 'Active · from an MIA idea' : 'Active · personal position', ended: 'Ended today · read-only', closed: 'Closed today', decided: 'Decided today', pick: "Today's pick", observed: 'Observed signal', plan: "Today's plan", watch: 'Index watch', approaching: 'Paper idea (approaching)'}[row.kind] || words(row.kind)}`));
+      if (gone) tags.appendChild(tag('LEFT THE LIST', 'mute'));
+    } else if (sd) {
       const kind = el('span', 'dv-kind'), st = el('strong', 'dv-sidetag', sd.label); st.dataset.side = sd.side;
       kind.append(st, document.createTextNode(row.kind === 'idea' ? ' idea' : ' · approved, waiting for your entry'));
       if (gone) kind.appendChild(document.createTextNode(' · this row has left the list'));
       l1.appendChild(kind);
     } else l1.appendChild(el('span', 'dv-kind', `${row.kindLabel || {position: row.src.link ? 'Active · from an MIA idea' : 'Active · personal position', ended: 'Ended today · read-only', waiting: 'Approved idea · waiting for your entry', idea: 'Idea to approve', pick: "Today's pick", observed: 'Observed signal', plan: "Today's plan", watch: 'Index watch', approaching: 'Paper idea (approaching)', closed: 'Closed today', decided: 'Decided today'}[row.kind] || row.kind}${gone ? ' · this row has left the list' : ''}`));
-    if (row.kind === 'position' && row.product) tags.appendChild(tag(row.product, row.product.startsWith('MIS') ? 'info' : 'act'));   // 8 Oct: NRML · carried overnight
+    // T-886: in the ticket the product / carry / rule-match words are the horizon field and the basis row
+    if (T) { /* the horizon field (line 1) and the basis row carry them */ }
+    else if (row.kind === 'position' && row.product) tags.appendChild(tag(row.product, row.product.startsWith('MIS') ? 'info' : 'act'));   // 8 Oct: NRML · carried overnight
     // 8 Oct 2026 (user: overnight carry allowed): an option idea is never labelled intraday-only (carry is allowed)
     else if (row.kind === 'position') tags.appendChild(tag('PRODUCT UNKNOWN', 'info'));
     else if (row.kind === 'idea' || row.kind === 'waiting') { const t = tag(c ? 'MAY BE CARRIED' : 'INTRADAY', 'info'); if (c) t.title = 'May be carried overnight: see the overnight risk (a gap can open beyond the stop).'; tags.appendChild(t); }
-    if (row.kind === 'idea') tags.appendChild(tag('RULE-MATCH UNPROVEN', 'act'));
+    if (row.kind === 'idea' && !T) tags.appendChild(tag('RULE-MATCH UNPROVEN', 'act'));
     if (row.kind === 'position' && row.src.source === 'PERSONAL') tags.appendChild(tag('PERSONAL', 'mute'));
     const exp = row.expiry || (c?.expiry ? M.expiryFacts(c.expiry, deskModel.phase, now) : null);
     if (exp) tags.appendChild(tag(exp.text, exp.today ? 'act' : 'mute'));
@@ -1159,13 +1175,21 @@
     const carryIdea = row.kind === 'approaching' ? row.src : (row.ideaId ? (data.ideas || []).find(i => i.idea_id === row.ideaId) : null);
     const carry = carryIdea ? M.carryFacts(carryIdea, data.dayPolicy?.calendar || null, now) : null;
     if (carry) {
-      tags.appendChild(tag('CARRIED OVERNIGHT', 'act'));
+      const ct = tag('CARRIED OVERNIGHT', 'act'); tags.appendChild(ct);
       if (carry.dteText) tags.appendChild(tag(carry.dte === null ? 'DTE UNKNOWN' : `${carry.dte} trading day${carry.dte === 1 ? '' : 's'} to expiry`, carry.dteLow ? 'crit' : 'mute'));
-      const note = el('p', 'dv-carry', carry.notes.join(' '));
-      note.dataset.low = String(carry.dteLow);
-      head.appendChild(note);
+      if (T) ct.title = carry.notes.join(' ');   // T-886 spec 3: the gap / weekend notes are the chip's tooltip
+      else {
+        const note = el('p', 'dv-carry', carry.notes.join(' '));
+        note.dataset.low = String(carry.dteLow);
+        head.appendChild(note);
+      }
     }
     const acts = el('span', 'dv-acts');
+    if (T) {   // T-886: age / freshness first on line 2 (spec 4: dot + age, pause + STALE, CLOSED; never colour only)
+      const age = el('span', 'dv-age num', T.age); age.dataset.field = 'age'; age.dataset.state = T.ageState;
+      age.title = {fresh: 'Quote age (fresh)', ageing: 'Quote age: over half the stale limit (presentation cue only)', stale: 'Quote STALE: stop / target alerts are paused until quotes are fresh', closed: 'Market closed: the last price of the session', unknown: 'Quote time not in this record'}[T.ageState] || '';
+      l2.appendChild(age);
+    }
     acts.append(...symbolBits(row.symbol, row.exchange));
     if (row.symbol && (row.kind === 'position' || row.kind === 'idea' || row.kind === 'waiting')) {
       const k = el('a', 'dv-btn dv-btn-small', 'Open Kite'); k.href = 'https://kite.zerodha.com/'; k.target = '_blank'; k.rel = 'noopener noreferrer';
@@ -1189,6 +1213,7 @@
       l1.insertBefore(w, tags);   // line 1, after the kind (before the tags): line 2 keeps the symbol, Kite, chart and the decision on one line at 1366
       whyText = wt;
     }
+    const ticket = T ? ticketNode(T, row, head) : null;
     const body = el('div', 'dv-casebody');
     const flow = el('div', 'dv-flow');
     const grid = boxGrid(steps, row);
@@ -1205,8 +1230,34 @@
     const kept = keepCaseView(row.key);   // captures the offsets first: moving the panel out of the old body would clamp them
     const aiPanel = caseCol.querySelector(':scope > .dv-casebody > .dv-side > .dai');
     if (aiPanel) side.prepend(aiPanel);
-    caseCol.replaceChildren(head, body);
+    caseCol.replaceChildren(ticket || head, body);
     kept();
+  }
+  // T-886 step 8 (spec 2.3-2.5): the ticket fixed at the top of the case pane: the header (instrument, direction, status,
+  // horizon, age, symbol, Approve / Reject that click step 5's own buttons), the levels row (entry, stop, T1-T3, now; fixed
+  // height, CLS 0), the mini ladder and the basis. Values come from MIA_DESK_VIEW.ticketOf (formatting only, no new figure).
+  function ticketNode(T, row, head) {
+    const t = el('section', 'dv-ticket'); t.setAttribute('role', 'region'); t.setAttribute('aria-label', `Selected: ${T.instrument}`);
+    t.dataset.age = T.ageState; cls(t, 'is-test', T.test); cls(t, 'is-gone', T.gone);
+    const lv = el('div', 'dv-levels'); lv.setAttribute('role', 'list'); lv.setAttribute('aria-label', 'Levels');
+    const cell = (field, x, kind) => {
+      const c = el('div', 'dv-lvl'); c.dataset.field = field; c.dataset.kind = kind; c.setAttribute('role', 'listitem');
+      c.setAttribute('aria-label', `${x.label} ${x.value}${x.sub ? ` ${x.sub}` : ''}`);
+      const glyph = kind === 'stop' ? '◆ ' : kind === 'target' ? '┆ ' : '';
+      c.append(el('span', 'dv-lvlk', `${glyph}${x.label}`), el('span', 'dv-lvlv num', x.value), el('span', 'dv-lvls', x.sub || ''));
+      return c;
+    };
+    lv.append(cell('entry', T.entry, 'entry'), cell('stop', T.stop, 'stop'), ...T.targets.map(x => cell('target', x, 'target')));
+    const nowCell = cell('now', T.now, 'now'); nowCell.dataset.state = T.ageState; lv.appendChild(nowCell);
+    const basis = el('div', 'dv-tbasis');
+    const lad = miniLadder(T.ladder); if (lad) basis.appendChild(lad);
+    const b = el('span', 'dv-basis'); b.dataset.field = 'basis'; b.title = T.basis.tip || T.basis.text;
+    b.append(el('span', 'dv-basisk', ['idea', 'waiting', 'ended', 'decided'].includes(row.kind) ? 'Rule' : 'Basis'), document.createTextNode(` ${T.basis.text}`));
+    basis.appendChild(b);
+    if (row.kind === 'idea') basis.appendChild(tag('RULE-MATCH UNPROVEN', 'act'));
+    if (T.test) basis.appendChild(tag('TEST', 'test'));
+    t.append(head, lv, basis);
+    return t;
   }
   // ── T-611.2: the seven steps as boxes ──────────────────────────────────────────────────────────────────────────────
   // A box (.dv-box) = number, title, status chip, 2-4 headline facts (label | value, never prose) and, on the alert and
@@ -1931,7 +1982,7 @@
     const handled = () => ev.preventDefault();
     if (k === 'j' || k === 'ArrowDown') { if (document.activeElement === list || !caseCol.contains(document.activeElement)) { select(M.neighbour(deskModel, ui.selected, 1, navOrder()), {scroll: true}); handled(); } }
     else if (k === 'k' || k === 'ArrowUp') { if (document.activeElement === list || !caseCol.contains(document.activeElement)) { select(M.neighbour(deskModel, ui.selected, -1, navOrder()), {scroll: true}); handled(); } }
-    else if (k === 'Enter' && (document.activeElement === list || document.activeElement === document.body)) { caseCol.querySelector('.dv-boxhead, .dv-boxchip')?.focus(); handled(); }
+    else if (k === 'Enter' && (document.activeElement === list || document.activeElement === document.body)) { caseCol.querySelector('.dv-ticket .dv-hdec button:not([disabled]), .dv-ticket .dv-acts button, .dv-boxhead, .dv-boxchip')?.focus(); handled(); }   // T-886: the ticket's first action
     else if (k === 'a' && row) { const g = row.alerts.find(x => !isAcked(x) && (x.tier === 'critical' || x.tier === 'action')); if (g) doAck(g, row); handled(); }
     else if (k === 'A') { deskModel.rows.forEach(r => r.alerts.filter(g => g.tier === 'action' && !isAcked(g)).forEach(g => doAck(g, r))); handled(); }   // never CRITICAL
     else if (k === 's' && row) { const g = row.alerts.find(x => !isAcked(x) && x.tier === 'action'); if (g) doSnooze(g, 15, row); handled(); }

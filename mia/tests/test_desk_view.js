@@ -14,10 +14,16 @@ test('money and percent follow the Desk formatting contract',()=>{
 test('idea ticket preserves model levels, direction, horizon and rule basis',()=>{
  const t=V.ticketOf(row,[],src,NOW);
  assert.equal(t.entry.value,'100.00');assert.equal(t.stop.value,'80.00');assert.equal(t.stop.sub,'−₹1,300/lot');assert.deepEqual(t.targets.map(t=>t.value),['130.00','150.00']);assert.equal(t.targets[0].sub,'+₹1,950/lot');assert.equal(t.instrument,row.name);assert.match(t.direction,/▲ BUY CE/);assert.match(t.horizon,/OPTION/);assert.equal(t.status,'DECIDE');assert.match(t.age,/● 17s/);assert.match(t.basis.text,/SIMULATED rule basis/);assert.equal(t.test,true);
+ // T-886 step 8: the model's carry horizon reads as the short ticket chip; the full model text is its tooltip
+ assert.equal(t.horizon,'OPTION · may carry');assert.match(t.horizonTip,/^OPTION/);assert.equal(t.glyph,'▲');
+});
+test('a cut value keeps an ellipsis and stays within the word limit',()=>{
+ const cards=V.factCards([{n:4,id:'risk',title:'Risk',lines:[{k:'Worst case',v:'one two three four five six seven eight nine ten eleven twelve thirteen fourteen'}],notes:[]}]);
+ assert.match(cards[0].rows[0].value,/ …$/);assert.ok(V.wordCount(cards[0].rows[0].value)<=12);assert.match(cards[0].rows[0].tip,/fourteen$/);
 });
 test('position ticket uses current stop, source quote age and no open P&L',()=>{
  const p={kind:'position',name:'SIMULATED position',chip:{text:'STOP REACHED'},product:'NRML',src:{side:'BUY',quantity:65,lot_size:65,avg_price:100,current_stop:90,targets:[130],ltp:89.5,quote_stale:true,quote_age_seconds:2800,pnl:-682.5}};
- const t=V.ticketOf(p,[],src,NOW);assert.equal(t.entry.value,'100.00');assert.equal(t.stop.value,'90.00');assert.equal(t.now.value,'89.50');assert.match(t.direction,/BUY 65/);assert.match(t.age,/⏸ STALE 47m/);assert.equal(t.ageState,'stale');assert.equal(t.basis.text,'Your trade');assert.doesNotMatch(JSON.stringify(t),/pnl|682|profit/i);
+ const t=V.ticketOf(p,[],src,NOW);assert.equal(t.entry.value,'100.00');assert.equal(t.stop.value,'90.00');assert.equal(t.now.value,'89.50');assert.match(t.direction,/BUY 65 \(1 lot\)/);assert.match(t.age,/⏸ STALE 47m/);assert.equal(t.ageState,'stale');assert.equal(t.basis.text,'Your trade');assert.doesNotMatch(JSON.stringify(t),/pnl|682|profit/i);
  assert.match(V.ticketOf(p,[],{...src,session:{mode:'CLOSED'}},NOW).age,/CLOSED/);
 });
 test('waiting and watch tickets preserve their own known levels and unknowns',()=>{

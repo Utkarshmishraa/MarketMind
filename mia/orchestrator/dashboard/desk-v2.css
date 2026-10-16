@@ -838,6 +838,35 @@ body.embedded-workspace #desk-v2 .dv-strip > .dv-modepill { display: none; }
 
 @media (min-width: 1200px) { #desk-v2 .dv-stagebtn { flex: 1 1 auto; justify-content: center; } }
 
+/* T-886 step 8 (spec 2.1-2.5): the ticket, fixed at the top of the case pane (it never scrolls; nothing opens above it).
+   Header (instrument, direction, status, horizon, age, symbol, Approve / Reject), the levels row (fixed 64 px: CLS 0),
+   then the mini ladder and the basis. Direction, stop and target carry a glyph and a word, never colour alone. */
+.dv-ticket { flex: none; display: flex; flex-direction: column; gap: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--dv-line2); background: var(--dv-s1); border-radius: 8px 8px 0 0; }
+.dv-ticket > .dv-casehead { border-bottom: 0; padding-bottom: 0; }
+.dv-ticket.is-test { background: repeating-linear-gradient(135deg, var(--dv-test-bg) 0 10px, var(--dv-s1) 10px 20px); }
+.dv-ticket.is-gone { opacity: .6; }
+.dv-dir { font-weight: 600; white-space: nowrap; font-size: 14px; }
+.dv-dir[data-side="BUY"] .dv-glyph, .dv-dir .dv-sidetag:not([data-side]) { color: var(--dv-up); }
+.dv-glyph { font-size: 12px; }
+.dv-age { font-size: 12px; line-height: 16px; white-space: nowrap; color: var(--dv-mu); border: 1px solid var(--dv-line); border-radius: 999px; padding: 1px 8px; }
+.dv-age[data-state="fresh"]::first-letter { color: var(--dv-ok); }
+.dv-age[data-state="ageing"] { color: var(--dv-act); border-color: var(--dv-act-l); }
+.dv-age[data-state="stale"] { color: var(--dv-act); background: var(--dv-act-bg); border-color: var(--dv-act-l); font-weight: 600; }
+.dv-age[data-state="closed"], .dv-age[data-state="unknown"] { color: var(--dv-dim); }
+.dv-levels { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; height: 64px; padding: 0 12px; }
+.dv-lvl { display: grid; grid-template-rows: 16px 26px 16px; align-content: center; min-width: 0; background: var(--dv-s2); border: 1px solid var(--dv-line2); border-radius: 6px; padding: 2px 8px; }
+.dv-lvlk { font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--dv-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dv-lvl[data-kind="stop"] .dv-lvlk { color: var(--dv-crit); }
+.dv-lvl[data-kind="target"] .dv-lvlk { color: var(--dv-up); }
+.dv-lvlv { font-size: 20px; line-height: 26px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dv-lvls { font-size: 12px; line-height: 16px; color: var(--dv-mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dv-lvl[data-kind="now"][data-state="stale"] .dv-lvlv { color: var(--dv-dim); text-decoration: underline dotted; }
+.dv-lvl[data-kind="now"][data-state="closed"] .dv-lvlv { color: var(--dv-dim); }
+.dv-tbasis { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 0 12px; min-height: 24px; }
+.dv-tbasis > .dv-mladder { flex: 1 1 220px; max-width: 420px; margin: 0; }
+.dv-basis { font-size: 14px; line-height: 20px; color: var(--dv-tx); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.dv-basisk { font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--dv-dim); }
+
 @media (min-width: 1200px) {
   #desk-v2 .dv-tabmenu .dv-dtabs-small { top: 32px; }
   #desk-v2 .dv-tabmenu:has(.dv-dtab[aria-selected="true"]) > summary { border-color: var(--dv-dec); color: var(--dv-dec); }

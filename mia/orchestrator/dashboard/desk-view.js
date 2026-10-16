@@ -10,7 +10,8 @@
   const UNKNOWN='UNKNOWN';
   const forbidden=/\b1R\b|1 R =|daily budget|risk percent/i;
   const wordCount=v=>String(v||'').trim().split(/\s+/).filter(Boolean).length;
-  const short=(v,max=12)=>String(v??'').trim().split(/\s+/).slice(0,max).join(' ');
+  // a cut value keeps an ellipsis (the full text is always the tooltip): never a silently shortened figure
+  const short=(v,max=12)=>{const w=String(v??'').trim().split(/\s+/).filter(Boolean);return w.length>max?`${w.slice(0,max-1).join(' ')} …`:w.join(' ')};
   const safeTip=v=>forbidden.test(String(v||''))?'':String(v||'');
   function fmtAge(seconds){
     if(!numeric(seconds)||seconds<0)return UNKNOWN;
@@ -73,7 +74,9 @@
       ({entry,stop,targets, c:contract}=lv);unit=contract?'premium':'price';lot=F.lotOf(contract?.lot_size,s.liquidity?.lot_size,s.lot_size);
       const sd=M.ideaSideOf(s,{...(idea||{}),contract});side=sd.side;sideLabel=sd.label;premium=M.premiumFacts(s,now);
     }else if(isPosition){
-      entry=s.avg_price;stop=s.current_stop??s.stop;targets=s.targets||[];unit=s.kind==='OPTION'?'premium':'price';side=s.side||'UNKNOWN';sideLabel=`${side} ${s.quantity??'UNKNOWN'}`;lot=s.lot_size;
+      entry=s.avg_price;stop=s.current_stop??s.stop;targets=s.targets||[];unit=s.kind==='OPTION'?'premium':'price';side=s.side||'UNKNOWN';lot=s.lot_size;
+      const lots=numeric(s.quantity)&&numeric(lot)&&lot>0&&s.quantity%lot===0?` (${s.quantity/lot} lot${s.quantity/lot===1?'':'s'})`:'';
+      sideLabel=`${side} ${s.quantity??'UNKNOWN'}${lots}`;
       plain=F.plainPosition(s,{noPnl:true});
     }else{
       plain=F.plainWatchRow(r);const cards=plain?.cards||[];
@@ -95,10 +98,12 @@
     const why=M.whyLine(r);
     const reason=(s.payload?.detail?.reasons||idea?.reasons||[])[0]||why.text||'Information only';
     const basis=isPosition?(s.link?'From MIA idea':'Your trade'):isIdea?reason:'Information only · UNPROVEN';
-    const horizon=isPosition?r.product||s.product||'PRODUCT UNKNOWN':isIdea?M.horizonOf(s,idea,contract).replace('OPTION (may be carried)','OPTION · may carry'):'';
+    const rawHorizon=isIdea?M.horizonOf(s,idea,contract):'';
+    const horizon=isPosition?r.product||s.product||'PRODUCT UNKNOWN':isIdea?(/^OPTION/.test(rawHorizon)?'OPTION · may carry':/^see the notification/.test(rawHorizon)?'HORIZON UNKNOWN':short(rawHorizon,4)):'';
     const current=isPosition?s.ltp:isIdea?premium?.live:s.ltp??s.price?.value;
     const nowSub=isIdea&&numeric(premium?.vsEntry)?fmtPct(premium.vsEntry,true):isPosition?'Kite quote':plain?.cards?.find(c=>/Distance/.test(c.label))?.value||'';
-    return {instrument:r.name||UNKNOWN,direction:`${/bearish|SELL|PE/.test(sideLabel)?'▼':'▲'} ${sideLabel}`,status:isIdea||isPosition?r.chip?.text||UNKNOWN:'INFORMATION ONLY',
+    const noSide=!isIdea&&!isPosition&&side==='UNKNOWN';
+    return {instrument:r.name||UNKNOWN,direction:noSide?'— no side':`${/bearish|SELL|PE/.test(sideLabel)?'▼':'▲'} ${sideLabel}`,glyph:noSide?'':/bearish|SELL|PE/.test(sideLabel)?'▼':'▲',sideLabel,horizonTip:rawHorizon,status:isIdea||isPosition?r.chip?.text||UNKNOWN:'INFORMATION ONLY',
       horizon,age:short(age),ageState,test:Boolean(r.test),gone:Boolean(r.gone),kind,
       entry:{label:isPosition?'AVG':isIdea?`ENTRY ${side==='SELL'?'≤':'≥'}`:'TRIGGER',value:price(entry),sub:unit},
       stop:{label:isPosition?'CURRENT STOP':'STOP',value:numeric(stop)?price(stop):'none set',sub:isPosition?(s.stop_trailed&&numeric(s.initial_stop)?`initial ${price(s.initial_stop)}`:'current stop'):perLot('SL')},
