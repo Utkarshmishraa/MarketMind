@@ -74,6 +74,8 @@ test('idea: the entry condition in words, per-lot rupees, advisory risk; no appr
   const r = F.plainIdeaRisk({loss_per_lot_all_in: 1432.9, loss_per_lot_all_in_r: 0.24, lots_that_fit: 1, worst_case_per_lot: 6512.4}, 6000);
   assert.equal(r.sentence, 'With 1 lot, if the stop is hit you lose about ₹1,432.9 including charges and slippage = 0.24 R (1 R = your planned risk per trade, ₹6,000).');
   assert.equal(r.cards.find(c => c.label === 'Lots that fit').sub, 'advisory only');
-  assert.equal(F.plainIdeaRisk({}, null).cards.find(c => c.label === '1 R').value, 'UNKNOWN');
+  // T-882: no '1 R' key card (no personal risk budget); the facts card is the cash one lot costs
+  assert.equal(F.plainIdeaRisk({}, null).cards.find(c => c.label === 'Cash per lot').value, 'UNKNOWN');
+  assert.ok(!F.plainIdeaRisk({}, null).cards.some(c => c.label === '1 R'));
   for (const t of [p.sentence, r.sentence, ...Object.values(F.PLAIN_TERMS)]) assert.doesNotMatch(t, ADVICE);
 });

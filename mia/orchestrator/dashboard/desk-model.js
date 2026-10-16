@@ -119,7 +119,7 @@
     if (!num(f.level)) return `${f.label} —`;
     if (!num(f.points)) return `${f.label} ${price(f.level)}`;
     const rupees = num(f.perLot) ? ` = ${signedMoney(f.perLot)}/lot` : ' (lot size unknown)';
-    return `${f.label} ${price(f.level)} (${signedNum(f.points)}${rupees}, ${rText(f.r)})`;
+    return `${f.label} ${price(f.level)} (${signedNum(f.points)}${rupees}${num(f.r) ? `, ${rText(f.r)}` : ''})`;   // T-882: no R without a 1R
   }
   // T-400 sizing (design 5.1-5.6 and 9.1; review M1-M8). The server's own block (item.sizing from risk_budget.idea_sizing:
   // all-in loss with charges and slippage, 1R AVAILABLE after the daily budget, Kite live cash, the capital cap) is the
@@ -1343,7 +1343,7 @@
           ...facts.map(f => kv(f.label, levelText(f), f.label === 'SL' ? 'crit' : 'up')),
           ...(num(idea?.underlying_invalidation) ? [kv('Invalid if', `${idea.symbol || c?.underlying || 'underlying'} crosses ${price(idea.underlying_invalidation)} (points)${row.flags.includes('INDEX FROZEN') ? ' · UNAVAILABLE while the index is frozen' : ''}`)] : []),
           kv('Horizon', horizonOf(row.src, idea, c))],
-        notes: [...reasons.map(r => `why: ${r}`), num(budget.one_r) ? `R is relative to ${money(budget.one_r)} (1R from the risk budget).` : 'R unknown: 1R is not available from the risk budget.'],
+        notes: [...reasons.map(r => `why: ${r}`), ...(num(budget.one_r) ? [`R is relative to ${money(budget.one_r)} (1R from the risk budget).`] : [])],   // T-882
         actions: [], message: messageOf(row.src, idea),
         headline: ideaHeadline({entry, stop, targets, facts, unit: c ? 'premium' : 'price', side, horizon: horizonOf(row.src, idea, c)}),
         ladder: {unit: c ? 'premium' : 'price', entry: num(entry) ? entry : null, stop: num(stop) ? stop : null, targets: (targets || []).filter(num).slice(0, 3),
@@ -1656,7 +1656,7 @@
     ['Approval vs acknowledge', 'Approve = your recorded decision on an idea. Acknowledge = "I have seen this alert".', 'Neither places an order. Acknowledging stops the highlight and the banner; the state stays.', 'T-283; alerts.yaml'],
     ['SHADOW mode', 'Signals are recorded and analysed; nothing is sent to Telegram, nothing is traded.', 'The default; it cannot be changed from a page.', 'CLAUDE.md safe defaults; risk.yaml'],
     ['UNAVAILABLE / fail-closed', 'A check that could not run. Fail-closed means it counts as not passed.', 'Alert-quality gates never show PASS with an UNAVAILABLE check; approving needs a written reason, or is impossible if BLOCKED.', 'D-006; risk_gate.py'],
-    ['1R and the capital cap', '1R is the rupee risk of one standard trade, a percent of capital. The cap limits the premium paid in one trade.', 'Lots that fit = the smaller of "by risk" and "by capital". Information only (D-006).', 'risk_budget.yaml; D-006'],
+    ['Lots that fit', 'How many lots your Kite cash covers at one lot\'s cash cost (premium + buy charges).', 'Facts only: there is no personal risk percent, daily budget or capital cap (T-882). Information only.', 'risk_budget.py idea_sizing; T-882'],
     ['Alert tiers', 'CRITICAL interrupts; ACTION is visible and quiet; DECIDE is a highlight; INFO never interrupts.', 'Only alerts about trades you hold can be CRITICAL or ACTION. Square, triangle, diamond, circle: the shape carries the tier, not only the colour.', 'alerts.yaml tiers'],
     ['Early-exit warning', 'A prompt that something moved against an open trade before the stop.', 'Display only; never moves the stop. Review the position; it is not a stop.', 'T-331; early_exit.yaml'],
     ['Rule match (unproven)', 'A rule found the setup; that does not mean it makes money.', 'Shown with backtest n and the after-cost result; "edge NONE SHOWN" is the default.', 'D-008, D-009; T-363'],
@@ -1682,9 +1682,9 @@
   };
   const STEP_LEARN = {
     alert: 'Only alerts about trades you hold can interrupt. Acknowledge means "seen"; it changes no state.',
-    idea: 'Points, ₹ per lot and R are read from the idea\'s own levels and your 1R; the entry is a stop-limit trigger.',
+    idea: 'Points and ₹ per lot are read from the idea\'s own levels; the entry is a stop-limit trigger.',
     evidence: 'Gates check alert quality (ban list, time, spread, volume). A check that cannot run is UNAVAILABLE and never counts as PASS. Look at the backtest n and the after-cost result first.',
-    risk: 'Lots that fit = the smaller of "by risk" and "by capital". The stop is never tightened to fit a budget.',
+    risk: 'Lots that fit = what your Kite cash covers (T-882: no personal risk budget). The stop is never tightened to fit.',
     decision: 'Approve records your decision only. There is no key for it, on purpose.',
     trade: 'Fills, the live price with its age, the current stop and the targets. A stale price pauses stop and target alerts. Profit and loss is on Personal trades (T-612).',
     outcome: 'Written from your own rules and fills after the close; it is not advice.',

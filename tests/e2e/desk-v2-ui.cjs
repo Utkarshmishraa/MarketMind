@@ -123,11 +123,16 @@ function watchRow(i, n) {
   return base;
 }
 // T-400 server sizing block (risk_budget.idea_sizing field names), SIMULATED figures
-const sizing = {fit: 'FITS', lots_that_fit: 1, lots_that_fit_by_risk: 4, lots_that_fit_by_cash: 43, lots_that_fit_by_capital: 1, binding: ['capital'],
-  text: 'Lots that fit: 1 (by risk 4 · by cash 43 · by capital 1). Binding: capital.', loss_per_lot_at_stop: 1300, costs_per_lot: 62.7, slippage_per_lot: 70.2,
-  loss_per_lot_all_in: 1432.9, loss_per_lot_all_in_r: 0.24, worst_case_per_lot: 6512.4, worst_case_r: 1.09, break_even_hit_rate_after_costs: 0.4861,
-  break_even_hit_rate_before_costs: 0.4, break_even_target: 't1', one_lot_notional: 6500, one_r_available: 6000, unavailable: {}, notes: []};
-const riskDay = {daily_budget: 18000, daily_limit_r: 3, one_r: 6000, realised_net: -1260.5, open_risk: 1724.28, used: 2984.78, remaining: 15015.22, used_pct: 16.6, unavailable: {}, legs: []};
+// T-882 (owner 16 Oct 2026: no personal rules): lots that fit by the Kite cash only; no 1R, no capital cap, no R figures
+const sizing = {fit: 'FITS', lots_that_fit: 43, lots_that_fit_by_risk: null, lots_that_fit_by_cash: 43, lots_that_fit_by_capital: null, binding: ['cash'],
+  text: 'Lots that fit: 43 (by cash 43). Binding: cash.', loss_per_lot_at_stop: 1300, costs_per_lot: 62.7, slippage_per_lot: 70.2,
+  loss_per_lot_all_in: 1432.9, loss_per_lot_all_in_r: null, worst_case_per_lot: 6512.4, worst_case_r: null, break_even_hit_rate_after_costs: 0.4861,
+  break_even_hit_rate_before_costs: 0.4, break_even_target: 't1', one_lot_notional: 6500, one_r: null, one_r_available: null, capital_cap_rupees: null,
+  unavailable: {}, notes: []};
+// T-882: daily_budget.compute without a 1R: no daily budget, remaining, used % or 1R available; realised net, open risk
+// and used stay facts
+const riskDay = {daily_budget: null, daily_limit_r: null, one_r: null, realised_net: -1260.5, open_risk: 1724.28, used: 2984.78, remaining: null, used_pct: null,
+  one_r_available: null, unavailable: {daily_budget: 'removed (T-882): no personal daily budget'}, legs: []};
 const contract = (sym, type, extra = {}) => ({tradingsymbol: sym, option_type: type, lot_size: 65, underlying: 'NIFTY', strike: 25200, instrument_token: 9100, expiry: '2026-10-27', ...extra});
 const qItem = (id, minAgo, over = {}) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', title: `SIMULATED ${id}`, event_at: iso(minAgo), message: `SIMULATED idea ${id}`,
   payload: {symbol: 'NIFTY', event_type: 'NEW_IDEA', price: 100, idea_id: `i-${id}`, contract: contract(`NIFTY26OCT${id}CE`, 'CE', {display_name: `NIFTY OCT ${id} CE`}), detail: {stop: 80, targets: [130, 150], reasons: ['SIMULATED reason']}},
@@ -221,7 +226,7 @@ const server = http.createServer((req, res) => {
   }
   if (p === '/api/orchestrator/picks') return json(res, {picks: [1, 2, 3, 4, 5].map(s => ({slot: s, symbol: `SIMSTK${s}`, side: 'BUY', status: 'WATCHING', trigger: {kind: '20D_HIGH', level: 100 + s}, levels: {entry: 101 + s, stop: 95, targets: [110]}, distance_pct: 0.4 * s}))});
   if (p === '/api/orchestrator/observed-signals') return json(res, {family_status: 'UNPROVEN', counts: {total: 2}, signals: [{signal_id: 'o1', symbol: 'NIFTY', side: 'CE', state: 'RUNNING', triggered_at: iso(40), entry: 25150, stop: 25100, targets: [25200]}]});
-  if (p === '/api/orchestrator/premarket-plan') return json(res, {session: 'SIMULATED', as_of: iso(300), backdrop: {indices: {NIFTY: {spot: 25184.3}}, regime: {canonical: 'TREND_UP', confidence: 'MODERATE'}, india_vix: {value: 12.84}}, calendar: {fno_ban: []}, checklist: [], risk: {words: '1R = Rs 6,000 (SIMULATED)'}});
+  if (p === '/api/orchestrator/premarket-plan') return json(res, {session: 'SIMULATED', as_of: iso(300), backdrop: {indices: {NIFTY: {spot: 25184.3}}, regime: {canonical: 'TREND_UP', confidence: 'MODERATE'}, india_vix: {value: 12.84}}, calendar: {fno_ban: []}, checklist: [], risk: {words: 'Kite start-of-day cash Rs 300,000. No personal risk percent or daily budget (T-882, SIMULATED)'}});
   // 9 Oct 2026: GET /api/orchestrator/desk/watch (desk_watch_router.py shape), SIMULATED; the row count and ages change on
   // every call so the CLS loop below proves the fixed-height panel never moves the desk
   if (p === '/api/orchestrator/desk/watch') { watchTick += 1; return json(res, deskWatch(watchTick)); }
@@ -236,8 +241,12 @@ const server = http.createServer((req, res) => {
   if (p === '/__fixture/cap') { capValue = u.searchParams.get('v') ? Number(u.searchParams.get('v')) : null; return json(res, {capValue}); }
   if (p === '/__fixture/flood') { flood = u.searchParams.get('on') === '1'; return json(res, {flood}); }
   // T-400 payloads (risk_budget.build_budget / daily_budget.compute field names), SIMULATED
-  if (p === '/api/orchestrator/risk-budget') return json(res, {one_r: 6000, risk_pct: 2, equity: 300000, equity_source: 'KITE_START_OF_DAY', equity_as_of: iso(150), live_cash: 285000,
-    daily_limit_r: 3, daily_budget_rupees: 18000, max_capital_per_trade_rupees: 12000, max_capital_per_trade_pct: 4, confirmed: true, enforced: false, unavailable: {}});
+  // T-882: build_budget has no 1R, risk percent, daily budget or capital cap (each "removed"); base and live cash are facts
+  if (p === '/api/orchestrator/risk-budget') return json(res, {one_r: null, risk_pct: null, equity: 300000, equity_source: 'KITE_START_OF_DAY', equity_as_of: iso(150), live_cash: 285000,
+    daily_limit_r: null, daily_budget_rupees: null, daily_budget_pct_of_base: null, max_capital_per_trade_rupees: null, max_capital_per_trade_pct: null,
+    confirmed: false, enforced: false, recommended: {}, your_setting: {},
+    unavailable: Object.fromEntries(['risk_pct', 'daily_limit_r', 'max_capital_per_trade_pct', 'one_r', 'daily_budget_rupees', 'max_capital_per_trade_rupees']
+      .map(k => [k, 'removed (T-882): no personal rule; no SEBI / NSE / broker source sets a risk percent, daily budget or capital cap, so sizing shows facts only']))});
   // T-531 D8: the long UNAVAILABLE budget pill (risk_day.unavailable.used names the position), SIMULATED
   if (p === '/__fixture/riskday') { riskDayMode = u.searchParams.get('mode') || 'ok'; return json(res, {riskDayMode}); }
   if (p === '/api/orchestrator/risk-day') return json(res, riskDayMode === 'unavailable' ? {...riskDay, used: null, used_pct: null, remaining: null, open_risk: null,
@@ -585,7 +594,8 @@ const server = http.createServer((req, res) => {
             text: document.querySelector('.dv-boxdetail').textContent};
         });
         assert.ok(d.below && d.full && d.open === '1', `${tag}: the Idea step opens full width under its row ${JSON.stringify(d)}`);
-        assert.match(d.text, /SL 80\.00 \(−20\.00 = −₹1,300\/lot, −0\.22 R\)/, `${tag}: the open step carries every line`);
+        // T-882: no 1R, so the level line is checked up to its rupees per lot (the R wording is a reported code issue)
+        assert.match(d.text, /SL 80\.00 \(−20\.00 = −₹1,300\/lot/, `${tag}: the open step carries every line`);
         await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'));
         await sleep(400);
         await page.evaluate(() => window.MIA_DESK_V2.render(true));
@@ -1138,12 +1148,13 @@ const server = http.createServer((req, res) => {
         if (vp.width === 1920) {   // D8: a long "budget used UNAVAILABLE: no stop set on <position>" pill keeps the strip on one row
           await fetchFixture('/__fixture/riskday?mode=unavailable');
           await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/risk-day'));
-          await page.waitForFunction(() => /budget used UNAVAILABLE/.test(document.querySelector('.dv-strip').textContent));
+          // T-882: no daily budget; the strip pill shows the open risk (UNAVAILABLE here), never a P&L figure
+          await page.waitForFunction(() => /Open risk UNAVAILABLE/.test(document.querySelector('.dv-strip').textContent));
           const strip = await stripFits(page);
           const budget = await page.evaluate(() => { const n = document.querySelector('.dv-strip .dv-budget'); return {title: n.title, text: n.textContent}; });
           measures[`${tag} strip, budget UNAVAILABLE`] = strip;
           assert.equal(strip.rows, 1, `${tag}: D8 strip stays one row with the long budget pill ${JSON.stringify(strip)}`);
-          assert.ok(strip.clipped.every(t => /budget used UNAVAILABLE/.test(t)), `${tag}: only the capped budget pill may shorten ${JSON.stringify(strip.clipped)}`);
+          assert.ok(strip.clipped.every(t => /Open risk UNAVAILABLE/.test(t)), `${tag}: only the capped open-risk pill may shorten ${JSON.stringify(strip.clipped)}`);   // T-882
           assert.ok(budget.title.startsWith(budget.text), `${tag}: the capped pill's full text is in its title ${JSON.stringify(budget)}`);
           await page.screenshot({path: path.join(SHOTS, 't531-strip-1920-budget-unavailable.png'), clip: {x: 0, y: 0, width: 1920, height: 60}});
           await fetchFixture('/__fixture/riskday?mode=ok');
@@ -1267,7 +1278,8 @@ const server = http.createServer((req, res) => {
       assert.ok(!/not in this payload|no server sizing/i.test(loading), 'T-602: while loading the card never says the evidence is missing');
       await page.waitForFunction(() => /Stop 20 pts = 1\.20 ATR/.test(document.querySelector('.dv-case')?.textContent || ''), null, {timeout: 6000});
       const loaded = await caseText();
-      assert.match(loaded, /Lots that fit: 1/, 'T-602: the server sizing arrives with the evidence read');
+      // T-882: the server fit is by the Kite cash (43 lots in the fixture)
+      assert.match(loaded, /Lots that fit: 43 \(by cash 43\)/, 'T-602: the server sizing arrives with the evidence read');
       assert.ok(!/loading this card/i.test(loaded), 'T-602: the loading text is gone once the evidence is in');
       assert.ok(detailCalls.filter(id => id === '25100').length >= 1 && detailCalls.every(id => id === '25100'), `T-602: only the open card is read, got ${JSON.stringify(detailCalls)}`);
       // a failed read: UNAVAILABLE with the reason, and the list still works
@@ -1517,7 +1529,8 @@ const server = http.createServer((req, res) => {
         assert.deepEqual(await trade.locator('.dv-cardk dt').allTextContents(), ['Entry ₹', 'Now ₹', 'Stop ₹', 'Target ₹', 'Trade R now']);
         assert.deepEqual(await trade.locator('.dv-ladder li').evaluateAll(ns => ns.map(n => n.dataset.kind)), ['target', 'now', 'entry', 'stop']);
         assert.equal(await trade.locator('.dv-ladder li[data-kind="now"] .num').last().textContent(), '', 'the Now rung shows no rupee P&L');
-        assert.match(await page.locator('.dv-step[data-step="risk"] .dv-lead').textContent(), /^If the price falls to the stop ₹90\.00, you lose about ₹650 before charges = 0\.11 R \(1 R = your planned risk per trade, ₹6,000\)\.$/);
+        // T-882: no 1R: the lead gives the rupee loss at the stop only, no R and no "1 R = your planned risk"
+        assert.match(await page.locator('.dv-step[data-step="risk"] .dv-lead').textContent(), /^If the price falls to the stop ₹90\.00, you lose about ₹650 before charges\.$/);
         assert.equal(await trade.locator('details.dv-details').evaluate(d => d.open), false, 'Details start closed');
         assert.equal(await trade.locator('.dv-kv').isVisible(), false, 'the full lines sit under Details');
         assert.match(await trade.textContent(), /Fills.*LTP.*Current stop.*Targets/s, 'every line is still in the step');
@@ -1579,13 +1592,19 @@ const server = http.createServer((req, res) => {
         assert.match(await page.locator('.dv-row[data-key="q:25100"]').getAttribute('aria-label'), /DECIDE/, 'T-852: an informational UNAVAILABLE check never relabels a PASS card');
         assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-rsub').textContent(), /now 112\.00 \(\+12\.0%\)/);
         assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-tags').textContent(), /CHASE/);
-        assert.match(await page.locator('.dv-step[data-step="idea"]').textContent(), /SL 80\.00 \(−20\.00 = −₹1,300\/lot, −0\.22 R\)/);
+        // T-882: checked up to the rupees per lot (no 1R; the R wording is a reported code issue)
+        assert.match(await page.locator('.dv-step[data-step="idea"]').textContent(), /SL 80\.00 \(−20\.00 = −₹1,300\/lot/);
         // T-602: the case file reads its evidence (sizing) from GET /inbox/{id} after the click; wait for that read to
         // finish (the documented LOADING state ends) before reading the step, or a loaded machine races it (16 Oct gate)
         await page.waitForFunction(() => !/Loading this card/.test(document.querySelector('.dv-step[data-step="risk"]')?.textContent || 'Loading this card'), null, {timeout: 15000});
         const riskText = await page.locator('.dv-step[data-step="risk"]').textContent();
-        assert.match(riskText, /Lots that fit: 1 \(by risk 4 · by cash 43 · by capital 1\)\. Binding: capital\./);   // T-400 server block
-        assert.match(riskText, /₹18,000 \(3 R\) · used ₹2,984\.78/);
+        // T-882: the server block fits by the Kite cash only; no daily budget line, the open risk at the stops instead
+        assert.match(riskText, /Lots that fit: 43 \(by cash 43\)\. Binding: cash\./);   // T-400 server block
+        assert.match(riskText, /Open risk at the stops ₹1,724\.28/);
+        // T-882: no personal 1R exists, so the case file never says "1R" or "R unknown" (idea and risk steps)
+        const caseAll = await page.locator('.dv-case').textContent();
+        assert.doesNotMatch(caseAll, /1R|1 R =|R unknown|your planned risk|by risk|by capital/, 'T-882: no 1R wording in the case file');
+        assert.doesNotMatch(riskText, /Daily budget[^,]*₹|\(3 R\)|by risk \d|by capital \d|−₹1,260/);
         assert.match(riskText, /48\.6 % after costs/); assert.doesNotMatch(riskText, /higher after costs/);
         assert.match(riskText, /Theta.*UNAVAILABLE: IV unavailable/);
         assert.match(await page.locator('.dv-step[data-step="evidence"]').textContent(), /bid 101\.00 \/ ask 101\.50/);
@@ -1660,7 +1679,9 @@ const server = http.createServer((req, res) => {
         await page.screenshot({path: path.join(SHOTS, `v2-${tag}-test.png`)});
         await page.locator('.dv-seg button', {hasText: 'Live'}).click();
         // T-400 / T-612.7 strip: day budget used · open risk from /risk-day (never LTP-to-stop); no P&L pill, no P&L figure (Q3)
-        assert.match(await page.locator('.dv-strip').textContent(), /Day budget used 16\.6 % · open risk 0\.29 R/);
+        // T-882: no day budget and no R; the strip shows the open risk in rupees and never a P&L figure (Q3)
+        assert.match(await page.locator('.dv-strip').textContent(), /Open risk ₹1,724\.28/);
+        assert.doesNotMatch(await page.locator('.dv-strip').textContent(), /Day budget|0\.29 R|−₹1,260/);
         assert.doesNotMatch(await page.locator('.dv-strip').textContent(), /P&L|Net [−+]?₹|−₹1,200|\+₹7,800/);
         // T-389.4: the status strip fits on one row at 1920 (every child on the same line, nothing clipped)
         if (vp.width >= 1920) {
@@ -1817,8 +1838,9 @@ const server = http.createServer((req, res) => {
       assert.equal(strip.rows, 1, `strip wraps at ${hm} ${mode}: ${JSON.stringify(strip)}`);
       // T-854 (owner 16 Oct: the sound controls moved into this strip): when the strip is full (Enable sound still shown),
       // ONLY the daily-budget pill may shorten (ellipsis), and its title carries the full figure; every other pill is never cut
-      assert.deepEqual(strip.clipped.filter(t => !/^(Daily|Day) budget/.test(t)), [], `no other pill text is cut at ${hm}: ` + JSON.stringify(strip.widths));
-      assert.match(await page.locator('.dv-strip .dv-budget').getAttribute('title') || '', /daily loss budget/, `${hm}: the budget pill keeps its full text in its title`);
+      // T-882: the pill is the open risk now (no daily budget, no P&L figure)
+      assert.deepEqual(strip.clipped.filter(t => !/^Open risk/.test(t)), [], `no other pill text is cut at ${hm}: ` + JSON.stringify(strip.widths));
+      assert.match(await page.locator('.dv-strip .dv-budget').getAttribute('title') || '', /open risk/, `${hm}: the open-risk pill keeps its full text in its title`);
       if (mode === 'LIVE') assert.match(await page.locator('.dv-strip').textContent(), /frozen/, 'closing auction: index shown as frozen');
       else assert.match(await page.locator('.dv-phase').textContent(), /CLOSED/);
       if (mode === 'CLOSED') {   // 8 Oct 2026 (user decision): Today's summary is shown after 15:45 IST

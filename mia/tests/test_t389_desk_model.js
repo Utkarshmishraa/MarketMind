@@ -133,7 +133,8 @@ test('review 2: every level shows points, ₹ per lot and R from the confirmed 1
   assert.ok(Math.abs(f[1].perLot - 2350) < 1e-6);
   assert.equal(M.levelText(f[0]), 'SL 25.40 (−5.80 = −₹1,450/lot, −0.24 R)');
   assert.equal(M.levelText(f[1]), 'T1 40.60 (+9.40 = +₹2,350/lot, +0.39 R)');
-  assert.match(M.levelText(M.levelFacts({entry: 10, stop: 8, targets: [], lotSize: 65, oneR: null})[0]), /R unknown/);
+  // T-882: no personal 1R exists, so a level without a 1R shows points and rupees only (never "R unknown")
+  assert.equal(M.levelText(M.levelFacts({entry: 10, stop: 8, targets: [], lotSize: 65, oneR: null})[0]), 'SL 8.00 (−2.00 = −₹130/lot)');
   const steps = M.caseSteps(M.buildDesk(src(), {now: NOW}).byKey.get('q:A'), src(), {now: NOW});
   assert.ok(steps[1].lines.some(l => l.k === 'SL' && /−₹1,300\/lot/.test(l.v)));   // (80 - 100) x 65
 });
