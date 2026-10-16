@@ -16,7 +16,7 @@ import threading
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
-from orchestrator import alert_budget, pnl_contract
+from orchestrator import alert_budget, pnl_contract, stage_timing
 from orchestrator.ideas import early_exit
 from orchestrator.ideas.trade_attribution import execution_comparison
 from orchestrator.contract_validity import NOT_LIVE, UNVERIFIED, contract_check
@@ -737,21 +737,30 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
     rows, loaded_at = catalogue if catalogue else (None, None)
     # T-262: the Tracker read (0.2-0.4 s live) runs while the lapse sweep runs in its thread; the sweep never uses the
     # positions, so the order of the bookkeeping is unchanged. The timeout comes from the same config, read first.
-    cfg = await asyncio.to_thread(load_monitoring)
+    # T-866: each step is timed (stage_timing; a no-op unless the caller started a build's stage dict)
+    cfg = await asyncio.to_thread(stage_timing.timed, "build.config", load_monitoring)
+
+    async def tracker():
+        t = stage_timing.clock()
+        try:
+            return await tracker_positions(tracker_url, cfg["tracker_timeout_seconds"])
+        finally:
+            stage_timing.lap("build.tracker", t)
     (cfg, now), (body, tracker_reason) = await asyncio.gather(
-        asyncio.to_thread(_monitor_prepare, store, now, rows, cfg),
-        tracker_positions(tracker_url, cfg["tracker_timeout_seconds"]))
-    state = await asyncio.to_thread(_monitor_read, store, cfg, now, rows, body, persist_early_exit)
+        asyncio.to_thread(stage_timing.timed, "build.prepare", _monitor_prepare, store, now, rows, cfg), tracker())
+    state = await asyncio.to_thread(stage_timing.timed, "build.read", _monitor_read, store, cfg, now, rows, body,
+                                    persist_early_exit)
     await annotate(state["pending"])
-    return await asyncio.to_thread(_monitor_finish, store, cfg, now, rows, loaded_at, segment, tracker_reason, state)
+    return await asyncio.to_thread(stage_timing.timed, "build.finish", _monitor_finish, store, cfg, now, rows, loaded_at,
+                                   segment, tracker_reason, state)
 
 
 def _monitor_prepare(store, now: datetime | None, rows, cfg: dict | None = None) -> tuple[dict, datetime]:
     """Config, clock, then the lapse sweep and link lapses (the bookkeeping this read has always run first)."""
     cfg = cfg or load_monitoring()
     now = now or clock()
-    sweep(store, now, rows, cfg)
-    lapse_waiting(store, now, cfg, rows)
+    stage_timing.timed("build.prepare.sweep", sweep, store, now, rows, cfg)
+    stage_timing.timed("build.prepare.lapse_waiting", lapse_waiting, store, now, cfg, rows)
     return cfg, now
 
 
