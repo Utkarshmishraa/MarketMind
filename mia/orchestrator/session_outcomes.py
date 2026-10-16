@@ -25,7 +25,7 @@ import json
 import logging
 from datetime import date, datetime, time
 
-from orchestrator import regime_vocab
+from orchestrator import regime_vocab, rule_version
 from orchestrator.ideas import journal as idea_journal
 from orchestrator.ideas import personal_match
 from orchestrator.ideas.evidence import (COUNTERFACTUAL_T1_LABEL, OTHER_EXIT_TYPES, STOP_TYPES, compute_outcome,
@@ -335,6 +335,8 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
         "counterfactual_t1_exit_r": cf_r,
         "counterfactual_t1_exit_net_rupees_1_lot": cf_money["net_rupees_1_lot"],
         "counterfactual_label": COUNTERFACTUAL_T1_LABEL if cf_r is not None else None,
+        # T-828: the family's rule version of the entry (outcome row, else the entry event; never pooled across versions)
+        "rule_version": stored.get("rule_version") or (entry_ev or {}).get("rule_version") or rule_version.LEGACY,
         "regime": regime, "regime_label": regime_label(regime),
         "regime_native": (regime or {}).get("native"), "regime_confidence": (regime or {}).get("confidence"),
         "gates": {"backtest": backtest, "risk": risk_gate if isinstance(risk_gate, dict) else None},
@@ -546,6 +548,7 @@ def summarise(rows: list[dict]) -> dict:
             excluded[row["provenance"]] = excluded.get(row["provenance"], 0) + 1
     counts = {name: sum(r["outcome"] == name for r in live) for name in OUTCOMES}
     families: dict[str, dict] = {}
+    versions: dict[str, dict] = {}
     reasons: dict[str, int] = {}
     net, known = 0.0, 0
     key_of = {"T1_BEFORE_STOP": "t1", "STOP_FIRST": "stop_first", "EXPIRED": "expired", "OPEN": "open"}
@@ -553,11 +556,15 @@ def summarise(rows: list[dict]) -> dict:
         if row["outcome"] == "NOT_ENTERED":
             continue
         bucket = families.setdefault(row["family"] or "UNKNOWN", _bucket())
-        bucket["entered"] += 1
-        bucket[key_of[row["outcome"]]] += 1
+        # T-828: the same counts per family x rule version (a sample never pooled across versions)
+        vbucket = versions.setdefault(row["family"] or "UNKNOWN", {}).setdefault(row.get("rule_version") or rule_version.LEGACY, _bucket())
+        for b in (bucket, vbucket):
+            b["entered"] += 1
+            b[key_of[row["outcome"]]] += 1
+            if row["net_rupees_1_lot"] is not None:
+                b["net_rupees_1_lot"] = round(b["net_rupees_1_lot"] + row["net_rupees_1_lot"], 2)
+                b["rupees_known"] += 1
         if row["net_rupees_1_lot"] is not None:
-            bucket["net_rupees_1_lot"] = round(bucket["net_rupees_1_lot"] + row["net_rupees_1_lot"], 2)
-            bucket["rupees_known"] += 1
             net, known = net + row["net_rupees_1_lot"], known + 1
         if row["failure_code"]:
             reasons[row["failure_code"]] = reasons.get(row["failure_code"], 0) + 1
@@ -570,6 +577,7 @@ def summarise(rows: list[dict]) -> dict:
             "decided": decided, "win_rate": round(counts["T1_BEFORE_STOP"] / decided, 4) if decided else None,
             "net_rupees_1_lot": round(net, 2) if known else None, "rupees_known": known,
             "by_family": dict(sorted(families.items())),
+            "by_family_version": {f: dict(sorted(v.items())) for f, v in sorted(versions.items())},
             "by_reason": dict(sorted(reasons.items(), key=lambda kv: (-kv[1], kv[0]))),
             "excluded_from_live": excluded, "levels_invalid": invalid_levels,
             "comparisons": comparisons(live),

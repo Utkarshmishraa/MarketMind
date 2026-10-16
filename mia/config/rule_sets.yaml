@@ -1,0 +1,39 @@
+# T-828 (paper ledger, owner go-ahead 16 Oct 2026): which config values ARE each strategy family's rules.
+#
+# orchestrator/rule_version.py hashes exactly these values (parsed, so comments and edits elsewhere never change it)
+# into a per-family rule_version stamped on every idea event, so a change to one family's rules starts a NEW sample
+# for that family only and samples of different versions are never pooled (T-830 scoring).
+#
+# Each key is "<file>:<dotted.path>" under config/; a leading "-" excludes a sub-path of an included block. The family's
+# strategies.yaml families.<F> entry and its class params (classes.<class>) are always included. Left out on purpose:
+# notifications / ranking / monitoring / approval_quote (routing and UI), risk.yaml (the gate verdict is its own axis in
+# T-830) and early_exit.yaml (warnings; they never change a lifecycle outcome).
+#
+# Kept apart from strategies.yaml on purpose: that file is part of the backtest gate's config version
+# (replay_lab/backtest/gate_store.py), and editing this declaration must not void the gate cache.
+schema_version: 1
+families:
+  STAGED_BREAKOUT: &staged
+    label: staged-v1
+    keys: ["ideas.yaml:staged", "-ideas.yaml:staged.index_target_atr", "-ideas.yaml:staged.index_targets",
+           "ideas.yaml:exits", "ideas.yaml:entry_timing", "ideas.yaml:ambiguous_bar_rule"]
+  STAGED_BREAKDOWN: *staged
+  INTRADAY_BREAKOUT: &intraday
+    label: intraday-v1
+    keys: ["ideas.yaml:options", "ideas.yaml:exits", "ideas.yaml:ambiguous_bar_rule"]
+  INTRADAY_BREAKDOWN: *intraday
+  INDEX_LEVELS:
+    label: index-levels-v1
+    keys: ["ideas.yaml:staged.index_target_atr", "ideas.yaml:staged.index_targets"]
+  BREAKOUT:
+    label: equity-breakout-v1
+    keys: ["ideas.yaml:universe", "ideas.yaml:equity", "-ideas.yaml:equity.pullback", "ideas.yaml:ambiguous_bar_rule"]
+  PULLBACK:
+    label: equity-pullback-v1
+    keys: ["ideas.yaml:universe", "ideas.yaml:equity", "-ideas.yaml:equity.breakout", "ideas.yaml:ambiguous_bar_rule"]
+  POSITIONAL_FOLLOWUP:
+    label: positional-followup-v1
+    keys: ["ideas.yaml:equity.short_term", "ideas.yaml:equity.positional_followup_on_flash_stop"]
+  INTRADAY_44EMA_PULLBACK:
+    label: ema44-v1
+    keys: ["signal_engine.yaml:rules", "signal_engine.yaml:candidate_filters"]

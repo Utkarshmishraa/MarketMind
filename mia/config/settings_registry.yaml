@@ -5069,6 +5069,84 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: T-377 (audit R-18). Re-read the RBI sources and bump as_of after each policy review.
+- id: rules.rule_sets
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/rule_sets.yaml
+    path: families
+  default:
+    STAGED_BREAKOUT:
+      label: staged-v1
+      keys:
+      - ideas.yaml:staged
+      - -ideas.yaml:staged.index_target_atr
+      - -ideas.yaml:staged.index_targets
+      - ideas.yaml:exits
+      - ideas.yaml:entry_timing
+      - ideas.yaml:ambiguous_bar_rule
+    STAGED_BREAKDOWN:
+      label: staged-v1
+      keys:
+      - ideas.yaml:staged
+      - -ideas.yaml:staged.index_target_atr
+      - -ideas.yaml:staged.index_targets
+      - ideas.yaml:exits
+      - ideas.yaml:entry_timing
+      - ideas.yaml:ambiguous_bar_rule
+    INTRADAY_BREAKOUT:
+      label: intraday-v1
+      keys:
+      - ideas.yaml:options
+      - ideas.yaml:exits
+      - ideas.yaml:ambiguous_bar_rule
+    INTRADAY_BREAKDOWN:
+      label: intraday-v1
+      keys:
+      - ideas.yaml:options
+      - ideas.yaml:exits
+      - ideas.yaml:ambiguous_bar_rule
+    INDEX_LEVELS:
+      label: index-levels-v1
+      keys:
+      - ideas.yaml:staged.index_target_atr
+      - ideas.yaml:staged.index_targets
+    BREAKOUT:
+      label: equity-breakout-v1
+      keys:
+      - ideas.yaml:universe
+      - ideas.yaml:equity
+      - -ideas.yaml:equity.pullback
+      - ideas.yaml:ambiguous_bar_rule
+    PULLBACK:
+      label: equity-pullback-v1
+      keys:
+      - ideas.yaml:universe
+      - ideas.yaml:equity
+      - -ideas.yaml:equity.breakout
+      - ideas.yaml:ambiguous_bar_rule
+    POSITIONAL_FOLLOWUP:
+      label: positional-followup-v1
+      keys:
+      - ideas.yaml:equity.short_term
+      - ideas.yaml:equity.positional_followup_on_flash_stop
+    INTRADAY_44EMA_PULLBACK:
+      label: ema44-v1
+      keys:
+      - signal_engine.yaml:rules
+      - signal_engine.yaml:candidate_filters
+  label: Rule set of each strategy family (paper ledger)
+  meaning: Which config values are each family's rules; their hash is the family's rule_version on every idea event, so a
+    sample is never pooled across rule versions (T-828).
+  unit: block
+  range: see keys
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  enforcement_evidence: orchestrator/rule_version.py stamps the version on idea events and session outcomes; nothing is blocked
+    or gated by it.
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 ignored:
 - file: mia/config/market_rates.yaml
   pattern: as_of
