@@ -869,14 +869,17 @@ body.embedded-workspace #desk-v2 .dv-strip > .dv-modepill { display: none; }
 .dv-basis { font-size: 14px; line-height: 20px; color: var(--dv-tx); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .dv-basisk { font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--dv-dim); }
 
-/* T-886 step 9 (spec 2.1 principles 2-3): the facts grid under the ticket. Every step line inline as label | value; cards
-   flow in 2 columns (case pane < 1100 px) or 3 (>= 1100 px) and stretch to fill the pane's height (no blank half); the
-   grid scrolls inside the case body only when it needs to; the ticket above never moves. */
-.dv-ticket ~ .dv-casebody { grid-template-rows: minmax(100%, auto) auto; }
-.dv-flow.dv-facts { display: grid; container-type: normal; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(min-content, 1fr);
-  align-content: stretch; gap: 8px; min-width: 0; }
-@container dvcase (min-width: 1100px) { .dv-flow.dv-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); } .dv-factcard[data-span3="2"] { grid-column: span 2; } .dv-factcard[data-span3="3"] { grid-column: 1 / -1; } }
-@container dvcase (max-width: 1099px) { .dv-factcard[data-span2="1"] { grid-column: 1 / -1; } }
+/* T-886 step 9 (spec 2.1 principles 2-3): the facts grid under the ticket. Every step line inline as label | value; the
+   grid scrolls inside the case body only when it needs to; the ticket above never moves. T-891 (a): cards size to their
+   content. desk-v2.js (layoutFacts) places each card, in step order, under the shortest column so far on a grid of 1 px
+   rows, so a short card never stretches to a taller neighbour's height; only a column's last card is extended so the
+   columns end level. --dv-fcols is the most columns the pane allows (2, or 3 from 900 px of case width); the packer keeps
+   fewer when they leave less empty space. Under 1440 px of case width the aside follows the facts directly. */
+.dv-ticket ~ .dv-casebody { grid-template-rows: auto 1fr; }
+.dv-flow.dv-facts { --dv-fcols: 2; --dv-ffill: 0; display: flex; flex-direction: column; container-type: normal; gap: 8px; min-width: 0; }
+@container dvcase (min-width: 900px) { .dv-flow.dv-facts { --dv-fcols: 3; } }
+.dv-fcols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1px; column-gap: 8px; row-gap: 0; align-items: start; flex: 1 1 auto; min-width: 0; }
+.dv-frow dd[data-more="1"], .dv-frow dd[title] { cursor: help; }   /* T-891 (c): the full model wording is the tooltip */
 .dv-factcard { display: flex; flex-direction: column; gap: 4px; min-width: 0; background: var(--dv-s2); border: 1px solid var(--dv-line2); border-radius: 8px; padding: 8px 12px; }
 .dv-factcard[data-state="now"] { border-color: var(--dv-crit); background: var(--dv-crit-bg); }
 .dv-factcard[data-state="warn"] { border-color: var(--dv-act-l); }
@@ -901,11 +904,15 @@ body.embedded-workspace #desk-v2 .dv-strip > .dv-modepill { display: none; }
 .dv-factcard > .dv-boxstore > .dv-step { border: 0; background: transparent; padding: 0; }
 
 /* T-886 step 10: the aside (AI line, events, context). Under the facts grid; beside it, 300 px wide, from the ticket's
-   bottom to the pane's bottom when the case pane is 1500 px or wider (a container query: the pane, not the window). */
+   bottom to the pane's bottom when the case pane is 1440 px or wider (a container query: the pane, not the window).
+   T-891 (d): 1440, not 1500, so 1920 with the 420 px list (case pane 1466 px) gets it; the container rule repeats the
+   .dv-3col selector so it outranks the 1800 px media reset above it (equal specificity, later in the file). Beside the
+   aside the facts fill the pane's height (each column's last card takes the space left under it). */
 @media (min-width: 1800px) { #desk-v2.dv-3col .dv-case .dv-ticket ~ .dv-casebody { grid-template-columns: minmax(0, 1fr); } }
-@container dvcase (min-width: 1500px) {
-  #desk-v2 .dv-case .dv-ticket ~ .dv-casebody { grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: minmax(100%, auto); }
+@container dvcase (min-width: 1440px) {
+  #desk-v2.dv-3col .dv-case .dv-ticket ~ .dv-casebody, #desk-v2 .dv-case .dv-ticket ~ .dv-casebody { grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: minmax(100%, auto); }
   #desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-aside { grid-column: 2; grid-row: 1; }
+  .dv-flow.dv-facts { --dv-ffill: 1; }
 }
 .dv-aside { gap: 8px; }
 .dv-aside > .dv-card { padding: 8px 12px; }

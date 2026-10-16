@@ -276,8 +276,9 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
             const steps = window.MIA_DESK_MODEL.caseSteps(row, window.MIA_DESK_V2.api.src(), {now: Date.now()});
             return {kase, head, ticket, ih: innerHeight, cards: [...document.querySelectorAll('.dv-case .dv-factcard')].map(n => n.dataset.step),
               want: steps.filter(s => !s.na && (s.lines.length || s.actions.length)).map(s => s.id),
-              missing: steps.filter(s => !s.na).flatMap(s => s.lines.filter(l => !document.querySelector(`.dv-factcard[data-step="${s.id}"] [data-key="${CSS.escape(l.k)}"]`)).map(l => `${s.id}:${l.k}`)),
-              cols: getComputedStyle(document.querySelector('.dv-case .dv-facts')).gridTemplateColumns.split(' ').length, caseW: kase.w,
+              // T-891 (b): an Idea level the ticket shows large (SL / T1 / T2) is named on the ticket's levels row instead of the card
+              missing: steps.filter(s => !s.na).flatMap(s => s.lines.filter(l => !document.querySelector(`.dv-factcard[data-step="${s.id}"] [data-key="${CSS.escape(l.k)}"]`) && !(s.id === 'idea' && (document.querySelector('.dv-ticket .dv-levels')?.dataset.keys || '').split('|').includes(l.k))).map(l => `${s.id}:${l.k}`)),
+              cols: Number(document.querySelector('.dv-case .dv-fcols')?.dataset.cols), caseW: kase.w,
               factsTop: R(document.querySelector('.dv-case .dv-facts')).t,
               dec: [...document.querySelectorAll('.dv-case .dv-hdec button')].map(b => ({label: b.textContent, ...R(b)})),
               small: [...document.querySelectorAll('.dv-case .dv-factcard *, .dv-case .dv-ticket *')].filter(n => n.offsetParent && n.childNodes.length && [...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim()) && parseFloat(getComputedStyle(n).fontSize) < 12).map(n => `${n.className}:${getComputedStyle(n).fontSize}`)};
@@ -286,7 +287,8 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
           assert.deepEqual(m.missing, [], `${tag} ${key}: every line of every step is a label in its card`);
           assert.ok(m.ticket.t >= m.kase.t - 1 && m.ticket.b <= m.ih && m.ticket.r <= m.kase.r + 0.5, `${tag} ${key}: the ticket is on screen without scrolling ${JSON.stringify(m.ticket)}`);
           assert.ok(m.factsTop < m.ih - 60, `${tag} ${key}: the facts start on screen (${m.factsTop})`);
-          assert.equal(m.cols, m.caseW >= 1100 ? 3 : 2, `${tag} ${key}: ${m.cols} card columns at a ${Math.round(m.caseW)} px case column`);
+          // T-891 (a): the packer picks 2 or 3 columns (3 allowed from 900 px of case width), whichever leaves less empty space
+          assert.ok(m.cols >= 2 && m.cols <= (m.caseW >= 900 ? 3 : 2), `${tag} ${key}: ${m.cols} card columns at a ${Math.round(m.caseW)} px case column`);
           assert.deepEqual(m.small, [], `${tag} ${key}: T-622 no case-file text below 12 px`);
           if (key === 'q:25100') {
             assert.deepEqual(m.dec.map(d => d.label), ['Approve', 'Reject'], `${tag}: Approve / Reject in the ticket`);
@@ -318,7 +320,10 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         assert.equal((await page.locator('.dv-ticket').boundingBox()).y, t0, `${tag}: key 2 never moves the ticket`);
         assert.equal(await page.locator('.dv-boxdetail, .dv-box').count(), 0, `${tag}: no step box and no detail row on the desk`);
         // T-882: no 1R, so the level line is checked up to its rupees per lot (the R wording is a reported code issue)
-        assert.match(await page.locator('.dv-factcard[data-step="idea"]').innerText(), /SL 80\.00 \(−20\.00 = −₹1,300\/lot/, `${tag}: the Idea card shows every line`);
+        // T-891 (b): the stop and its rupees per lot are the ticket's STOP cell; the Idea card keeps side, entry mechanics, horizon
+        assert.match(await page.locator('.dv-ticket [data-field="stop"]').innerText(), /80\.00\s+−₹1,300\/lot/, `${tag}: the ticket shows the stop with its loss per lot`);
+        assert.match(await page.locator('.dv-factcard[data-step="idea"]').innerText(), /stop-limit · limit a little above[\s\S]*OPTION · may carry/, `${tag}: the Idea card shows what the ticket lacks`);
+        assert.doesNotMatch(await page.locator('.dv-factcard[data-step="idea"]').innerText(), /80\.00|130\.00/, `${tag}: the Idea card does not repeat the ticket's levels`);
         await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'));
         await sleep(400);
         await page.evaluate(() => window.MIA_DESK_V2.render(true));
@@ -777,7 +782,7 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await page.waitForSelector('.dv-case .dv-factcard');
       // T-886: the facts grid fills the pane; the side cards (AI, events, context) under it make the case body scroll
       const scroller = await page.evaluate(() => { const b = document.querySelector('.dv-case .dv-casebody'); return b && b.scrollHeight > b.clientHeight + 20 ? '.dv-case .dv-casebody' : '.dv-case'; });
-      const before = await page.evaluate(s => { const b = document.querySelector(s); const last = [...document.querySelectorAll('.dv-case .dv-facts > .dv-factcard')].at(-1); b.scrollTop += last.getBoundingClientRect().bottom - b.getBoundingClientRect().bottom + 60; return b.scrollTop; }, scroller);
+      const before = await page.evaluate(s => { const b = document.querySelector(s); const last = [...document.querySelectorAll('.dv-case .dv-facts .dv-factcard')].at(-1); b.scrollTop += last.getBoundingClientRect().bottom - b.getBoundingClientRect().bottom + 60; return b.scrollTop; }, scroller);
       assert.ok(before > 50, `T-527: the case file scrolls (${scroller} scrollTop ${before})`);
       for (let i = 0; i < 3; i += 1) {
         await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); });
@@ -785,7 +790,7 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         await page.evaluate(() => window.MIA_DESK_V2.render(true));   // a forced rebuild of the case file, as a poll that changed its inputs
         await sleep(100);
       }
-      const after = await page.evaluate(s => { const b = document.querySelector(s); const steps = [...document.querySelectorAll('.dv-case .dv-facts > .dv-factcard')]; const last = steps.at(-1).getBoundingClientRect(), box = b.getBoundingClientRect();
+      const after = await page.evaluate(s => { const b = document.querySelector(s); const steps = [...document.querySelectorAll('.dv-case .dv-facts .dv-factcard')]; const last = steps.at(-1).getBoundingClientRect(), box = b.getBoundingClientRect();
         return {top: b.scrollTop, lastInView: last.bottom > box.top && last.top < Math.min(box.bottom, innerHeight)}; }, scroller);
       assert.ok(Math.abs(after.top - before) <= 2, `T-527: case file scrollTop kept across polls (${before} -> ${after.top})`);
       assert.ok(after.lastInView, 'T-527: the last step stays in view');

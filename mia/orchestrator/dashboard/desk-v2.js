@@ -1237,7 +1237,9 @@
     const body = el('div', 'dv-casebody');
     // T-886 step 9: on the desk the facts grid (every step line as label | value) replaces the step boxes
     const flow = el('div', T ? 'dv-flow dv-facts' : 'dv-flow');
-    const grid = T ? factGrid(steps, row, flow) : boxGrid(steps, row);
+    const grid = T ? factGrid(steps, row, flow, T) : boxGrid(steps, row);
+    // T-891 (b): the Idea lines the ticket shows large (SL / T1 / T2) are named on its levels row, not repeated on the card
+    if (T && factCtx?.inTicket.length) ticket.querySelector('.dv-levels').dataset.keys = factCtx.inTicket.join('|');
     if (grid !== flow) flow.appendChild(grid);
     if (T) { const na = steps.filter(s => s.na); if (na.length && ['pick', 'observed', 'plan', 'watch', 'approaching'].includes(row.kind)) { const o = tag('Observe-only', 'mute'); o.dataset.testid = 'na-chip'; o.title = F.naLine(na, row.kind); ticket.querySelector('.dv-tbasis').appendChild(o); } }
     const dec = headerDecision(grid);
@@ -1253,6 +1255,7 @@
     const aiPanel = caseCol.querySelector(':scope > .dv-casebody > .dv-side > .dai');
     if (aiPanel) side.prepend(aiPanel);
     caseCol.replaceChildren(ticket || head, body);
+    if (T) layoutFacts();   // before the scroll restore and before paint: the cards' columns are final in this frame (CLS 0)
     kept();
   }
   // T-886 step 8 (spec 2.3-2.5): the ticket fixed at the top of the case pane: the header (instrument, direction, status,
@@ -1289,11 +1292,12 @@
   // (one handler, one in-flight guard); a step whose action opens an input (override reason, "I took this") shows it there.
   let factCtx = null;   // the facts grid on screen: {host, row, cards: Map(step id -> card), stores: Map(step id -> store)}
   const STEP_IDS = ['alert', 'idea', 'evidence', 'risk', 'decision', 'trade', 'outcome'];
-  function factGrid(steps, row, host) {
+  function factGrid(steps, row, host, T) {
     host.setAttribute('role', 'group'); host.setAttribute('aria-label', 'Case facts');
     const byId = new Map(steps.map(s => [s.id, s])), cards = new Map(), stores = new Map();
     const spare = el('div', 'dv-boxstore'); spare.hidden = true;
-    const list = V.factCards(steps);
+    const list = V.factCards(steps, T);
+    const colsWrap = el('div', 'dv-fcols');
     if (row.src?._detail === 'error') {   // T-886 spec 5: the evidence read failed; the cards keep what /monitor gave
       const f = el('p', 'dv-fstate', 'Evidence read failed · retrying'); f.dataset.tone = 'act'; f.title = `GET /inbox/${row.src.event_id}: ${row.src._detail_reason || 'network'}; read again automatically`;
       host.appendChild(f);
@@ -1313,7 +1317,7 @@
       } else card.appendChild(h);
       if (c.rows.length) {
         const dl = el('dl', 'dv-frows');
-        c.rows.forEach(r => { const d = el('div', 'dv-frow'); d.dataset.key = r.key; const dd = el('dd', 'num', r.value); dd.dataset.tone = r.tone || ''; if (r.tip && r.tip !== r.value) dd.title = r.tip; d.append(el('dt', null, r.label), dd); dl.appendChild(d); });
+        c.rows.forEach(r => { const d = el('div', 'dv-frow'); d.dataset.key = r.key; const dd = el('dd', 'num', r.value); dd.dataset.tone = r.tone || ''; if (r.tip && r.tip !== r.value) dd.title = r.tip; if (r.more) dd.dataset.more = '1'; d.append(el('dt', null, r.label), dd); dl.appendChild(d); });
         card.appendChild(dl);
       }
       if (c.id === 'decision' && (st.actions || []).length) card.appendChild(el('p', 'dv-fnote', 'Approve / Reject in the ticket · recorded only'));
@@ -1339,17 +1343,63 @@
         }
       }
       card.appendChild(store);
-      host.appendChild(card);
+      colsWrap.appendChild(card);
       cards.set(c.id, card); stores.set(c.id, store);
     });
     steps.forEach(st => { if (!cards.has(st.id)) { const node = stepNode(st, row); node.id = `dv-step-${st.id}`; spare.appendChild(node); } });
-    // an orphan card (the last of an odd count) spans the rest of its row, as the boxes did (2 and 3 columns)
-    const n = list.length, last = n ? cards.get(list[n - 1].id) : null;
-    if (last) { if (n % 2 === 1) last.dataset.span2 = '1'; if (n % 3) last.dataset.span3 = String(4 - (n % 3)); }
-    host.appendChild(spare);
-    factCtx = {host, row, cards, stores};
+    host.append(colsWrap, spare);
+    factCtx = {host, row, cards, stores, colsWrap, order: list.map(c => cards.get(c.id)), inTicket: list.flatMap(c => c.inTicket || []), width: -1, hostH: -1, heights: null};
     boxCtx = null;
     return host;
+  }
+  // T-891 (a): cards size to their content. The facts are a grid of 1 px rows: each card, in step order, is placed under
+  // the column that is shortest so far (its grid-column / grid-row are set here), so a one-line card never stretches to a
+  // taller neighbour's height and the next card fills the space under it; the DOM (tab and reading order) stays steps 1-7.
+  // Only the LAST card of a column is extended (min-height) so the columns end level, at the pane's bottom when the facts
+  // fill it (aside beside them, --dv-ffill in desk-v2.css). The column count is the one (--dv-fcols down to 2) that leaves
+  // the least empty space in view. Heights are measured in this frame, before paint (no layout shift); a card whose height
+  // changes (notes opened, an input shown, fonts) or a pane size change packs again before the next paint (ResizeObserver).
+  let factsRO = null;
+  const FACT_GAP = 8;
+  function layoutFacts() {
+    const ctx = factCtx;
+    if (!ctx || !ctx.host.isConnected || !ctx.order.length) return;
+    const wrap = ctx.colsWrap, cards = ctx.order, cs = getComputedStyle(ctx.host);
+    const max = Math.max(1, parseInt(cs.getPropertyValue('--dv-fcols'), 10) || 2), fill = cs.getPropertyValue('--dv-ffill').trim() === '1';
+    const body = ctx.host.closest('.dv-casebody');
+    cards.forEach(c => { c.style.gridColumn = '1'; c.style.gridRow = 'auto'; c.style.minHeight = ''; });
+    // the room in view under the facts' top (the body's own scroll offset and bottom padding excluded)
+    const room = body ? Math.max(0, body.clientHeight - parseFloat(getComputedStyle(body).paddingBottom || '0') - (wrap.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop)) : Infinity;
+    let best = null;
+    for (let n = max; n >= Math.min(2, max); n--) {
+      wrap.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
+      const heights = cards.map(c => Math.ceil(c.getBoundingClientRect().height)), width = cards[0].getBoundingClientRect().width;
+      const total = Array(n).fill(0), place = [];
+      heights.forEach(h => { const k = total.indexOf(Math.min(...total)); place.push([k, total[k], h]); total[k] += h + FACT_GAP; });
+      const bottom = Math.min(room, Math.max(...total) - FACT_GAP);
+      const hole = total.reduce((a, t) => a + Math.max(0, bottom - (t - FACT_GAP)) * width, 0);
+      if (!best || hole < best.hole) best = {n, place, total, hole};
+    }
+    wrap.style.gridTemplateColumns = `repeat(${best.n}, minmax(0, 1fr))`;
+    wrap.dataset.cols = String(best.n);
+    const end = Math.max(Math.max(...best.total) - FACT_GAP, fill && Number.isFinite(room) ? Math.floor(room) : 0);
+    const last = new Map(); best.place.forEach(([k], i) => last.set(k, i));
+    cards.forEach((c, i) => {
+      const [k, top, h] = best.place[i];
+      c.style.gridColumn = String(k + 1);
+      if (last.get(k) === i) { c.style.gridRow = `${top + 1} / ${end + 1}`; c.style.minHeight = `${end - top}px`; }
+      else c.style.gridRow = `${top + 1} / span ${h}`;
+    });
+    ctx.width = ctx.host.clientWidth; ctx.hostH = ctx.host.clientHeight;
+    ctx.heights = cards.map(c => c.getBoundingClientRect().height);
+    if (typeof ResizeObserver === 'function') {
+      if (!factsRO) factsRO = new ResizeObserver(() => {
+        const f = factCtx;
+        if (!f || !f.host.isConnected || !f.heights) return;
+        if (f.host.clientWidth !== f.width || f.host.clientHeight !== f.hostH || f.order.some((c, i) => Math.abs(c.getBoundingClientRect().height - f.heights[i]) > 0.5)) layoutFacts();
+      });
+      factsRO.disconnect(); factsRO.observe(ctx.host); cards.forEach(c => factsRO.observe(c));
+    }
   }
   function flashCard(id) {
     const card = factCtx && factCtx.cards.get(id);
