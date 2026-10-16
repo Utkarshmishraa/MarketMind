@@ -135,9 +135,9 @@
     const fi = invKind === 'index' ? pts : money;
     const sym = str(r && r.symbol) || 'the underlying';
     const breakWord = r && r.side === 'PE' ? 'above' : 'below';
-    if (fin(lv.invalidation)) rows.push({k: 'invalidation', label: 'Invalid.', value: `${breakWord === 'above' ? '▲' : '▼'} ${fi(lv.invalidation)}`, tone: 'inv', reason: '',
+    if (fin(lv.invalidation)) rows.push({k: 'invalidation', label: `Void if ${breakWord === 'above' ? '▲' : '▼'}`, value: fi(lv.invalidation), tone: 'inv', reason: '',   // T-842: was 'Invalid. ▲ x', read as a status
       title: `Invalidation (${sym} ${invKind} level): the idea is wrong if ${sym} trades ${breakWord} ${fi(lv.invalidation)}`});
-    else rows.push({k: 'invalidation', label: 'Invalid.', value: '—', tone: 'mute', reason: shortReason(missing('invalidation')), title: `Invalidation (${sym} ${invKind} level): not set: ${missing('invalidation')}`});
+    else rows.push({k: 'invalidation', label: 'Void if', value: '—', tone: 'mute', reason: shortReason(missing('invalidation')), title: `Invalidation (${sym} ${invKind} level): not set: ${missing('invalidation')}`});
     return {head: index ? 'Levels · index pts' : equity ? 'Levels · price ₹' : 'Levels · premium ₹', unit: index ? 'index' : equity ? 'price' : 'premium', rows};
   }
   // T-531 D3: the trigger as one short labelled value ("above ₹120.00") instead of the run-on server sentence (the full
@@ -330,7 +330,7 @@
       tr.addEventListener('click', ev => { ev.stopPropagation(); if (tracked.has(r.key)) tracked.delete(r.key); else tracked.add(r.key); saveTracked(); sig = ''; paint(); });
       // T-531 (user 9 Oct): two columns with aligned 18 px rows. LEFT = contract + Track, the labelled underlying, the
       // labelled premium, the trigger, the Check line (two lines, wraps, never "…"). RIGHT = the levels column: its unit in
-      // the head, then Stop, T1, T2, T3, Invalid. (always five rows, "—" + a short reason when not set).
+      // the head, then Stop, T1, T2, T3, Void if (always five rows, "—" + a short reason when not set).
       const v = r.values;
       const top = el('div', 'dw-rtop');
       const name = el('b', null, r.title); name.title = r.title;

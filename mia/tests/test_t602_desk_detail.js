@@ -92,3 +92,8 @@ test('desk-v2, alerts-fx and desk-live-prices poll ONE /monitor url with view=de
   });
   for (const [f, list] of urls) assert.deepEqual(list, ['/monitor?mode=live&view=desk'], `${f}: ${JSON.stringify(list)}`);
 });
+
+test('T-501: an unlinked fill with no stop names the approved idea stop, labelled not yours', () => {
+  assert.equal(M.ideaStopText({idea_stop: {stop: 84.5}}), 'NO STOP · idea stop 84.50 (not yours)');
+  assert.equal(M.ideaStopText({}), 'NO STOP');
+});

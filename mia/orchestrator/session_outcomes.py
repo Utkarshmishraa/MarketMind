@@ -314,6 +314,7 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
         "exit_price": exit_price, "exit_reason": exit_reason(close_ev, r_multiple) if close_ev else None,
         "r_multiple": r_multiple, "mfe_r": _num(stored.get("mfe_r")), "mae_r": _num(stored.get("mae_r")),
         **money, "costs_r_1_lot": costs_r,
+        "exit_efficiency": exit_efficiency(r_multiple, costs_r, stored.get("mfe_r")) if settled else None,
         # ... and, separately labelled, what booking the whole position at T1 would have paid
         "counterfactual_t1_exit_r": cf_r,
         "counterfactual_t1_exit_net_rupees_1_lot": cf_money["net_rupees_1_lot"],
@@ -467,6 +468,38 @@ def journal_summary(live: list[dict]) -> dict:
             "median_minutes_to_act": median, "failure_vocabulary": list(idea_journal.FAILURE_CODES)}
 
 
+EXIT_EFFICIENCY_LABEL = "RESEARCH: exit efficiency (net R at the actual exit / best R the price path offered after entry)"
+
+
+def exit_efficiency(r_multiple, costs_r, mfe_r) -> dict | None:
+    """T-824 (05 §10.7): how much of the best move after entry the idea's own exit kept, after costs, for a closed
+    idea. 1.0 = exited at the best point; 0 = gave it all back; negative = closed below entry after being in favour.
+    None when the idea is not closed or MFE is unknown; not computable (with why) when it was never in favour.
+    Research only: it never feeds a gate, a size or an alert."""
+    r, best = _num(r_multiple), _num(mfe_r)
+    if r is None or best is None:
+        return None
+    if best <= 0:
+        return {"value": None, "net_r": None, "best_r": best, "label": EXIT_EFFICIENCY_LABEL,
+                "reason": "never in favour after entry (best excursion <= 0 R): nothing to keep"}
+    net = r - (_num(costs_r) or 0.0)
+    return {"value": round(net / best, 3), "net_r": round(net, 3), "best_r": best, "label": EXIT_EFFICIENCY_LABEL,
+            "reason": None if _num(costs_r) is not None else "costs unknown: net R = gross R"}
+
+
+def exit_efficiency_summary(live: list[dict]) -> dict:
+    """Median exit efficiency of the closed live ideas; INSUFFICIENT SAMPLE below MIN_JUDGE_N (no number then)."""
+    values = sorted(r["exit_efficiency"]["value"] for r in live
+                    if isinstance(r.get("exit_efficiency"), dict) and _num(r["exit_efficiency"].get("value")) is not None)
+    n = len(values)
+    if n < MIN_JUDGE_N:
+        return {"median": None, "n": n, "label": EXIT_EFFICIENCY_LABEL,
+                "state": f"INSUFFICIENT SAMPLE ({n} of {MIN_JUDGE_N} closed ideas needed)"}
+    mid = n // 2
+    median = values[mid] if n % 2 else (values[mid - 1] + values[mid]) / 2
+    return {"median": round(median, 3), "n": n, "label": EXIT_EFFICIENCY_LABEL, "state": "OK"}
+
+
 def _total(rows: list[dict], key: str) -> dict:
     values = [r[key] for r in rows if _num(r.get(key)) is not None]
     return {"sum": round(sum(values), 3) if values else None, "n": len(values)}
@@ -517,7 +550,8 @@ def summarise(rows: list[dict]) -> dict:
             "by_reason": dict(sorted(reasons.items(), key=lambda kv: (-kv[1], kv[0]))),
             "excluded_from_live": excluded, "levels_invalid": invalid_levels,
             "comparisons": comparisons(live),
-            "costs_r": _total(live, "costs_r_1_lot"), "carry": carry_summary(live), "journal": journal_summary(live)}
+            "costs_r": _total(live, "costs_r_1_lot"), "carry": carry_summary(live), "journal": journal_summary(live),
+            "exit_efficiency": exit_efficiency_summary(live)}
 
 
 def plan_exit_time() -> tuple[time | None, str | None]:

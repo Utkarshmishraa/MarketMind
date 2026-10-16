@@ -14,7 +14,7 @@ import {
   LEVEL_GROUPS_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, serverInterval, timeframeForRange, seriesPoints,
 } from '@/lib/chart-history';
 import { deriveChart } from './derive';
-import { chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, emptyState, defaultSelection, fmtPrice, historyQuery, ideaComparisonFor, inFreeze, isIntraday, istDate, railModel, readoutText, resolveView } from './model';
+import { tradeComparisonFor, chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, emptyState, defaultSelection, fmtPrice, historyQuery, ideaComparisonFor, inFreeze, isIntraday, istDate, railModel, readoutText, resolveView } from './model';
 import { createVisibilityPoller } from './poller';
 import { nextLiveCandle, liveIntervalSeconds } from './live-candle';
 import { PERSONAL_POLL_ACTIVE_MS } from '@/lib/personal-trades';
@@ -353,6 +353,9 @@ export default function ChartV2({ config }) {
   const d = useMemo(() => {
     const derived = deriveChart({ payload: payload?.__key === key ? payload : null, timeframe, nowSec, receivedSec, config, view, journal, ideas, groupsOn, visible: visibleRef.current, error });
     if (error) derived.empty = emptyState({ error, retrySeconds: retryAt === null ? null : Math.max(0, Math.ceil(retryAt / 1000 - nowSec)) });
+    // T-844 (owner 16 Oct: "it keeps showing me one candle for few mins"): until this chart's history arrives, say so;
+    // never "No candles in this window", and the lone live candle is not presented as the chart
+    else if (loading && !(payload && payload.__key === key)) derived.empty = { kind: 'loading', reconnect: false, text: 'Loading candle history from Kite… (the live candle shows until it arrives)' };
     if (!liveTick || liveTick.symbol !== symbol || liveTick.exchange !== (exchange || 'NSE')) return derived;
     const priceAge = clampAge(nowSec - liveTick.received);
     const tone = liveTick.connected && priceAge < (config?.staleSeconds || 120) ? 'LIVE' : 'STALE';
@@ -425,6 +428,7 @@ export default function ChartV2({ config }) {
   const sections = useMemo(() => railModel({ positions, ideas }), [positions, ideas]);
   const comparisonIdea = compareIdeaId === null ? null : ideas.find(i => String(i.id ?? i.idea_id) === String(compareIdeaId)) || null;
   const comparisonPair = ideaComparisonFor(comparisonIdea);
+  const tradePair = view.trade && view.basis === 'premium' ? tradeComparisonFor(view.trade) : null;   // T-843
   const selectedKey = selection ? (selection.kind === 'trade' ? `trade:${selection.id}` : selection.kind === 'idea' ? `idea:${selection.id}` : `index:${selection.symbol}`) : '';
   const symbolIdeas = useMemo(() => ideas.filter(i => String(i?.underlying || i?.symbol || '').toUpperCase() === String(view.ideasSymbol || view.underlying || '').toUpperCase()), [ideas, view]);
   const onSelect = it => {
@@ -451,7 +455,7 @@ export default function ChartV2({ config }) {
       d={d} view={view} sections={sections} ideasError={ideasError} selectedKey={selectedKey} range={range} timeframe={timeframe} basis={basis}
       liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time}
       indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggleShow={id => setShow(prev => ({ ...prev, [id]: !prev[id] }))} loading={loading} note={note} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
-      comparisonIdea={comparisonIdea} comparisonPair={comparisonPair} onFocusLevel={focusLevel}
+      comparisonIdea={comparisonIdea} comparisonPair={comparisonPair} tradePair={tradePair} onFocusLevel={focusLevel}
       stockValue={stock} stockRef={stockRef} onStockChange={e => setStock(e.target.value)}
       onStockSubmit={e => { e.preventDefault(); const sym = stock.trim().toUpperCase(); if (sym) setSelection({ kind: 'stock', symbol: sym }); }}
       onSelect={onSelect} onBasis={setBasis} onRange={id => { setTimeframe(tf => timeframeForRange(id, tf)); setRange(id); }} onTimeframe={setTimeframe}

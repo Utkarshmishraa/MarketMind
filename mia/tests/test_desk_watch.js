@@ -258,12 +258,12 @@ test('T-525 wiring: card click / Enter / Space open the case + the modal; Track 
 
 // ── T-531 (user 9 Oct: "cards should be aligned ... all the required details on one side and targets on the other") ─────
 const LEVEL_KEYS = ['stop', 'target1', 'target2', 'target3', 'invalidation'];
-test('T-531 every card has a right column with Stop, T1, T2, T3 and Invalid., each with its unit or "—" + a reason', () => {
+test('T-531 / T-842 every card has a right column with Stop, T1, T2, T3 and Void if, each with its unit or "—" + a reason', () => {
   const full = dw.rowView(card(1, {side: 'CE', underlying: {symbol: 'NIFTY', kind: 'index', value: 25184.3, age_seconds: 1},
     levels: {stop: 96.5, target1: 150, target2: 171, target3: 199.5, unit: 'premium', reason: null, invalidation: 25080, invalidation_unit: 'index', reasons: {}}})).values.levels;
   assert.equal(full.head, 'Levels · premium ₹');
   assert.deepEqual(full.rows.map(r => r.k), LEVEL_KEYS);
-  assert.deepEqual(full.rows.map(r => [r.label, r.value]), [['Stop', '₹96.50'], ['T1', '₹150.00'], ['T2', '₹171.00'], ['T3', '₹199.50'], ['Invalid.', '▼ 25,080 pts']]);
+  assert.deepEqual(full.rows.map(r => [r.label, r.value]), [['Stop', '₹96.50'], ['T1', '₹150.00'], ['T2', '₹171.00'], ['T3', '₹199.50'], ['Void if ▼', '25,080 pts']]);   // T-842: never 'Invalid.' (read as a status)
   assert.match(full.rows[4].title, /NIFTY trades below 25,080 pts/);
   // a watch-stage idea (no premium levels yet) on an older answer: five rows anyway, each "—" with a reason
   const none = dw.rowView(card(2, {stage: 'WATCHLIST', levels: {stop: null, target1: null, unit: 'premium', reason: 'set when the engine posts the entry'}})).values.levels;
@@ -274,7 +274,7 @@ test('T-531 every card has a right column with Stop, T1, T2, T3 and Invalid., ea
   // two targets only: T3 says the rule has 2; a PE breaks upward; a stock invalidation is in ₹
   const two = dw.rowView(card(3, {symbol: 'MAZDOCK', side: 'PE', underlying: {symbol: 'MAZDOCK', kind: 'stock', value: 1995.6, age_seconds: 0},
     levels: {stop: 40, target1: 60, target2: 70, target3: null, unit: 'premium', invalidation: 2010, invalidation_unit: 'stock', reasons: {target3: 'the rule sets 2 targets'}}})).values.levels;
-  assert.deepEqual([two.rows[3].value, two.rows[3].reason, two.rows[4].value], ['—', 'rule has 2', '▲ ₹2,010.00']);
+  assert.deepEqual([two.rows[3].value, two.rows[3].reason, two.rows[4].value], ['—', 'rule has 2', '₹2,010.00']);
   // the index plan: points, no stop / invalidation in the plan
   const plan = dw.rowView(card(4, {key: 'plan:CE', stage: 'PLAN', contract: null, premium: null, levels: {stop: null, target1: 25270, target2: 25310, target3: 25400, unit: 'points',
     reason: 'the index plan sets no stop', invalidation: null, invalidation_unit: 'index', reasons: {stop: 'the index plan sets no stop', invalidation: 'the index plan sets no invalidation level'}}})).values.levels;

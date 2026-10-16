@@ -505,6 +505,28 @@ def _position_contract(position: dict, rows, today: date) -> dict | None:
     return None
 
 
+def inherited_idea_stop(position: dict, link: dict | None, links: list[dict], ideas: dict) -> dict | None:
+    """T-501 (T-389): an UNLINKED open fill on the contract of an idea the user approved, with no stop of its own,
+    shows that idea's stop labelled "idea stop (not yours)". Information only: it is not the trade's stop, it is never
+    used for R, risk or alerts, and a fill with its own stop (or a link) shows nothing here. None otherwise."""
+    if link is not None or position.get("status") != "OPEN":
+        return None
+    if (position.get("risk_now") or {}).get("stop") is not None or (position.get("levels") or {}).get("stop") is not None:
+        return None
+    symbol = position.get("tradingsymbol")
+    approved = sorted((ln for ln in links if ln.get("state") in ("WAITING_ENTRY", "ENTERED")
+                       and ln.get("tradingsymbol") == symbol and ln.get("position_id") != position.get("id")),
+                      key=lambda ln: ln.get("approved_at") or "", reverse=True)
+    for ln in approved:
+        idea = ideas.get(ln["idea_id"]) or {}
+        stop = idea.get("stop")
+        if isinstance(stop, (int, float)) and not isinstance(stop, bool) and stop > 0:
+            return {"stop": stop, "idea_id": ln["idea_id"], "label": "idea stop (not yours)",
+                    "basis": "the stop of the MIA idea you approved on this contract; this fill is not linked to it, so "
+                             "it is shown for reference only and never used for risk, R or alerts"}
+    return None
+
+
 def _idea_summary(idea: dict | None) -> dict | None:
     if not idea:
         return None
@@ -823,7 +845,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                 "link": ({"link_id": link["link_id"], "idea_id": link["idea_id"], "basis": link["link_basis"],
                           "entered_at": link["entered_at"], "attribution": link["attribution"]} if link else None),
                 "idea": _idea_summary(idea), "execution_comparison": execution_comparison(idea, position),
-                "hint": hint, "link_candidates": ambiguous.get(position["id"], [])})
+                "hint": hint, "link_candidates": ambiguous.get(position["id"], []),
+                "idea_stop": inherited_idea_stop(position, link, links, ideas)})
         # T-331 (R-096): additive `early_exit: {active, history}` per row; LIVE only, never raises into this read.
         if getattr(store, "mode", "LIVE") == "LIVE":
             early_exit.annotate_positions(store, active, by_id, now, persist=persist_early_exit)

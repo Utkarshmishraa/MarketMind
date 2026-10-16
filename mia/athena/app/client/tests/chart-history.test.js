@@ -54,7 +54,9 @@ describe('level lines', () => {
   it('labels every requested group with distinct styles', () => {
     const lines = buildLevelLines(levels, { candles: [] });
     const labels = lines.map(l => l.title);
-    ['PDH', 'PDL', 'PDC', 'ORH', 'ORL', '20D H', '20D L', '52W H', '52W L', 'SH', 'SL'].forEach(k => expect(labels.some(t => t.startsWith(k + ' '))).toBe(true));
+    ['PDH', 'PDL', 'PDC', 'ORH', 'ORL', '20D H', '20D L', '52W H', '52W L', 'SWING H', 'SWING L'].forEach(k => expect(labels.some(t => t.startsWith(k + ' '))).toBe(true));
+    // T-845: a swing low never reads as a stop-loss ('SL 95.00' next to the trade's stop)
+    expect(labels.some(t => /^S[LH] /.test(t))).toBe(false);
     expect(new Set(lines.map(l => l.group))).toEqual(new Set(['prev', 'orb', 'long', 'swing']));
     expect(new Set(lines.map(l => `${l.color}|${l.lineStyle}`)).size).toBeGreaterThanOrEqual(6);
     expect(LEVEL_GROUPS.map(g => g.id)).toEqual(['prev', 'orb', 'swing', 'long', 'range', 'idea']);
