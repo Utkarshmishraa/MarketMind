@@ -266,6 +266,9 @@
     const out = [];
     if (r.exit_reason) out.push({k: 'Exit (actual)', v: `${r.exit_reason} · ${sgn(r.r_multiple, 2, ' R')}${fin(r.net_rupees_1_lot) ? ` · ₹ ${sgn(r.net_rupees_1_lot, 0)} after costs` : ''}`});
     else if (r.outcome === 'T1_BEFORE_STOP') out.push({k: 'Exit (actual)', v: 'still open after T1 (stop at cost, nothing booked yet)'});
+    const ee = r.exit_efficiency;   // T-824: RESEARCH, never a gate
+    if (ee && fin(ee.value)) out.push({k: 'Exit efficiency (research)', v: `${Math.round(ee.value * 100)}% of the best ${sgn(ee.best_r, 2, ' R')} kept (net ${sgn(ee.net_r, 2, ' R')} after costs) · RESEARCH`});
+    else if (ee && ee.reason && !fin(ee.value)) out.push({k: 'Exit efficiency (research)', v: `not computable: ${ee.reason}`});
     if (r.outcome === 'T1_BEFORE_STOP' && fin(r.counterfactual_t1_exit_r)) {
       out.push({k: 'If booked at T1 (counterfactual)', v: `${sgn(r.counterfactual_t1_exit_r, 2, ' R')}${fin(r.counterfactual_t1_exit_net_rupees_1_lot) ? ` · ₹ ${sgn(r.counterfactual_t1_exit_net_rupees_1_lot, 0)} after costs` : ''} · COUNTERFACTUAL, not what the idea did`, tone: 'act'});
     }
@@ -275,6 +278,8 @@
     const cf = s?.counterfactual_t1_exit || {}, act = s?.realised_r || {};
     const lines = [{k: 'Actual R (sum)', v: fin(act.sum) ? `${sgn(act.sum, 2, ' R')} over ${act.n} closed` : '—'}];
     if (fin(cf.r_sum)) lines.push({k: 'If every T1 had been booked (counterfactual)', v: `${sgn(cf.r_sum, 2, ' R')} over ${cf.n}${fin(cf.net_rupees_1_lot) ? ` · ₹ ${sgn(cf.net_rupees_1_lot, 0)} 1 lot after costs` : ''} · COUNTERFACTUAL, not part of the totals above`, tone: 'act'});
+    const ee = s?.exit_efficiency;   // T-824: RESEARCH, with n; no number below the sample floor
+    if (ee) lines.push({k: 'Exit efficiency (research)', v: fin(ee.median) ? `median ${Math.round(ee.median * 100)}% of the best move kept · n ${ee.n} · RESEARCH` : `${ee.state} · RESEARCH`});
     if (s?.t1_then_trailed_at_cost) lines.push({k: 'T1 then trailed at cost', v: `${s.t1_then_trailed_at_cost} idea(s) touched T1 and closed at about entry: nothing is booked at T1`});
     return lines;
   };
