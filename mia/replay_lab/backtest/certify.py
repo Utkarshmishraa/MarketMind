@@ -77,7 +77,7 @@ def candidate_cells(trades: list[dict], gate: dict, library: dict) -> dict[tuple
 
 def _summary(metrics: dict) -> dict:
     keys = ("n", "t1_rate", "break_even_t1_rate", "expectancy", "ci_low", "ci_high", "p_value", "stressed_expectancy",
-            "max_dd", "t_stat", "t_stat_sessions", "wf_positive_share", "wf_folds", "from_session", "to_session",
+            "max_dd", "max_dd_r", "t_stat", "t_stat_sessions", "wf_positive_share", "wf_folds", "from_session", "to_session",
             "sessions", "symbols")
     return {k: metrics.get(k) for k in keys if metrics.get(k) is not None}
 
@@ -152,7 +152,7 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
             continue
         hm = cell_metrics(hold_rows, {**cache_cfg, "bootstrap": {}}, "|".join(("HOLD",) + key), [])
         hold_reasons = threshold_reasons(hm, gate, holdout_min,
-                                         checks=("expectancy", "stressed_expectancy", "max_dd"))
+                                         checks=("expectancy", "stressed_expectancy", "max_dd_r"))
         verdict = FAILED if hold_reasons else CERTIFIED
         entry.update(status=verdict, holdout=_summary(hm), reasons=[f"{c}: {d}" for c, d in hold_reasons],
                      repeat=bool(first))

@@ -53,7 +53,7 @@ def test_gate_refuses_cells_below_session_count_or_t_statistic():
         "min_expectancy_rupees": 0,
         "min_expectancy_ci_low_rupees": 0,
         "min_stressed_expectancy_rupees": 0,
-        "max_drawdown_rupees": 1000,
+        "max_drawdown_r": 9,
         "min_walk_forward_positive_share": 0.5,
     }
     reasons = threshold_reasons({
@@ -67,6 +67,7 @@ def test_gate_refuses_cells_below_session_count_or_t_statistic():
         "ci_low": 1,
         "stressed_expectancy": 5,
         "max_dd": 100,
+        "max_dd_r": 1.0,
         "wf_positive_share": 0.7,
     }, gate, gate["min_trades"])
 

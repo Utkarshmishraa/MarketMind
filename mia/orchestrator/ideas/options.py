@@ -8,6 +8,7 @@ from datetime import date, datetime, time, timedelta
 import market_schedule
 from market_contracts.kite_names import kite_display_name
 from orchestrator.ideas.equity import DailyContext
+from orchestrator.ideas.rvol import SlotProfile, describe, relative_volume, slot_of
 from orchestrator.ideas.series import IST, Bar, session_vwap
 
 
@@ -47,10 +48,14 @@ def implied_vol(price: float, spot: float, strike: float, years: float, rate: fl
     return (low + high) / 2
 
 
-def round_premium(value: float, *, round_down: bool = False) -> float:
+OPTION_TICK_FALLBACK = 0.05   # = staged.OPTION_TICK (NSE source there); used only when a contract carries no tick_size
+
+
+def round_premium(value: float, *, round_down: bool = False, tick: float | None = None) -> float:
     """T-875: a premium on the exchange tick (Rs 0.05, see staged.OPTION_TICK for the NSE source); a stop rounds down so it
-    is never tightened (was a 0.05 / 0.5 / 1 'published premium' ladder)."""
-    step = 0.05
+    is never tightened (was a 0.05 / 0.5 / 1 'published premium' ladder). T-876: ``tick`` = the contract's own Kite
+    tick_size when known; 0.05 is the fallback."""
+    step = tick if tick and tick > 0 else OPTION_TICK_FALLBACK
     return round(math.floor(value / step + (1e-9 if round_down else 0.5)) * step, 2)
 
 
@@ -85,8 +90,13 @@ class IntradaySignal:
 
 
 def find_intraday_signal(prev: DailyContext, bars: list[Bar], params: dict,
-                         last_entry: time | None = None) -> IntradaySignal | None:
-    """First closed 5m bar breaking the opening range and prior-day level beyond VWAP on a volume surge."""
+                         last_entry: time | None = None, profile: SlotProfile | None = None) -> IntradaySignal | None:
+    """First closed 5m bar breaking the opening range and prior-day level beyond VWAP on a volume surge.
+
+    T-876: the surge is TIME-OF-DAY relative volume (the bar's volume / the same 5-minute slot's average over earlier
+    sessions, ``profile`` from orchestrator.ideas.rvol), as the signal engine scanner defines it; it was the bar / the
+    mean of the session's earlier bars. No profile, or no history for the bar's slot, is "not available": that bar
+    cannot qualify (fails closed), never a fallback to the session mean."""
     side = option_bias(prev)
     if side is None or not bars:
         return None
@@ -109,22 +119,23 @@ def find_intraday_signal(prev: DailyContext, bars: list[Bar], params: dict,
         local = bar.ts.astimezone(IST)
         if bar.ts < range_end or local.time() > last_entry or vwaps[index] is None:
             continue
-        earlier = [b.volume for b in bars[1:index]]
-        if not earlier or sum(earlier) <= 0:
-            continue
-        ratio = bar.volume / (sum(earlier) / len(earlier))
+        slot = slot_of(bar.ts, 5)
+        ratio, _unavailable = relative_volume(bar.volume, slot, profile)
+        if ratio is None:
+            continue   # unknown relative volume never passes the volume condition (fail closed)
         vwap = vwaps[index]
         if ratio < opts["min_bar_volume_ratio"]:
             continue
+        surge = f"5m volume {ratio:.1f}x {describe(profile, slot)}"
         if side == "PE" and bar.close < or_low and bar.close < prev.low and bar.close < vwap:
             invalidation = max(prev.low, vwap, or_low)
             reasons = (f"broke below opening-range low {or_low:,.2f} and prior-day low {prev.low:,.2f}",
-                       f"below session VWAP {vwap:,.2f}", f"5m volume {ratio:.1f}x the session average",
+                       f"below session VWAP {vwap:,.2f}", surge,
                        f"daily momentum negative (MACD histogram {prev.macd_hist:,.2f}, close below EMA9)")
         elif side == "CE" and bar.close > or_high and bar.close > prev.high and bar.close > vwap:
             invalidation = min(prev.high, vwap, or_high)
             reasons = (f"broke above opening-range high {or_high:,.2f} and prior-day high {prev.high:,.2f}",
-                       f"above session VWAP {vwap:,.2f}", f"5m volume {ratio:.1f}x the session average",
+                       f"above session VWAP {vwap:,.2f}", surge,
                        f"daily momentum positive (MACD histogram {prev.macd_hist:,.2f}, close above EMA9)")
         else:
             continue
@@ -142,6 +153,7 @@ class Contract:
     strike: float
     option_type: str
     lot_size: int
+    tick_size: float | None = None   # T-876: Kite instrument master tick_size (None = unknown: 0.05 fallback)
 
     @property
     def label(self) -> str:
@@ -185,11 +197,12 @@ def premium_levels(entry: float, spot: float, invalidation: float, contract: Con
     if vol is None:
         return None
     mapped = bs_price(invalidation, contract.strike, years, vol, rate, contract.option_type)
-    stop = round_premium(min(mapped, entry * (1 - opts["min_risk_pct"] / 100)), round_down=True)
+    tick = contract.tick_size   # T-876: the contract's own tick; round_premium falls back to 0.05 when unknown
+    stop = round_premium(min(mapped, entry * (1 - opts["min_risk_pct"] / 100)), round_down=True, tick=tick)
     if stop <= 0 or stop >= entry:
         return None
     risk = entry - stop
-    targets = tuple(round_premium(entry + k * risk) for k in opts["targets_r"])
+    targets = tuple(round_premium(entry + k * risk, tick=tick) for k in opts["targets_r"])
     return OptionLevels(round(entry, 2), stop, targets, round(vol, 4),
                         round(bs_delta(spot, contract.strike, years, vol, rate, contract.option_type), 3),
                         round((targets[-1] - entry) / entry * 100, 1))

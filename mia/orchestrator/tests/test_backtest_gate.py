@@ -33,23 +33,9 @@ PROMOTING_RISK = copy.deepcopy(RISK)
 PROMOTING_RISK["backtest_gate"]["layers"] = {**RISK["backtest_gate"]["layers"], "OPTION": REAL_LAYER}
 # Pure verdict tests retain explicit annotate-mode coverage; live-path tests use the committed enforce mode.
 ANNOTATE_GATE = {**PROMOTING_RISK["backtest_gate"], "mode": "shadow"}
-# T-400 (review M5): the drawdown threshold is 3 x the COMPUTED daily budget, resolved when the gate runs. These pure
-# tests use design example 3's daily budget (9,000) -> 27,000.
-GATE = {**ANNOTATE_GATE,
-        "max_drawdown_rupees": RISK["backtest_gate"]["max_drawdown_daily_budgets"] * 9000.0}
-
-
-@pytest.fixture(autouse=True)
-def computed_daily_budget(monkeypatch):
-    """T-400: the live gate resolves the drawdown threshold from today's computed daily budget (Kite start-of-day
-    cash). Tests have no Kite: the budget of design example 3 (9,000) is injected; unknown is tested separately."""
-    real = backtest_gate.resolve_drawdown_limit
-
-    def fake(gate, now=None):
-        out = real(gate, now)
-        out.setdefault("max_drawdown_rupees", (out.get("max_drawdown_daily_budgets") or 0) * 9000.0)
-        return out
-    monkeypatch.setattr(backtest_gate, "resolve_drawdown_limit", fake)
+# T-878: the drawdown threshold is risk.yaml max_drawdown_r (in R, the trade's own risk), read as is; the T-400
+# computed-daily-budget fixture is gone with the personal daily budget (T-882).
+GATE = ANNOTATE_GATE
 LIBRARY = gate_store.load_strategies()
 BT = backtest_config()
 CONFIG = {"gate": GATE, "library": LIBRARY, "peer": BT["gate_cache"]["peer"],
@@ -91,7 +77,7 @@ def idea(family="INTRADAY_BREAKDOWN", option_type="PE", idea_id="g1", symbol="X"
 def good_cell(**over):
     row = {"scope": "SYMBOL", "symbol": "X", "family": "INTRADAY_BREAKDOWN", "side": "PE", "regime_key": KEY,
            "layer": LAYER, "n": 40, "t1_rate": 0.6, "break_even_t1_rate": 0.5, "expectancy": 300.0, "ci_low": 50.0,
-           "ci_high": 500.0, "p_value": 0.01, "stressed_expectancy": 120.0, "max_dd": 2000.0,
+           "ci_high": 500.0, "p_value": 0.01, "stressed_expectancy": 120.0, "max_dd": 2000.0, "max_dd_r": 2.0,
            "wf_positive_share": 0.7, "wf_folds": 10, "from_session": "2017-01-02", "to_session": "2026-09-30",
            "sessions": 50, "t_stat": 3.5, "t_stat_sessions": 50, "symbols": 1, "n": 220}
     row.update(over)
@@ -178,7 +164,8 @@ def test_config_is_shadow_by_owner_decision_and_every_threshold_comes_from_risk_
     (bundle(own=good_cell(expectancy=-10.0)), regime(), "NEGATIVE_EXPECTANCY"),
     (bundle(own=good_cell(ci_low=-5.0)), regime(), "CI_BELOW_MIN"),
     (bundle(own=good_cell(stressed_expectancy=-1.0)), regime(), "COST_STRESS_FAIL"),
-    (bundle(own=good_cell(max_dd=30000.0)), regime(), "DRAWDOWN_EXCEEDED"),   # > 3 x the 9,000 daily budget
+    (bundle(own=good_cell(max_dd_r=12.0)), regime(), "DRAWDOWN_EXCEEDED"),   # T-878: > max_drawdown_r 9 R
+    (bundle(own=good_cell(max_dd_r=None)), regime(), "MISSING_STAT"),         # old cache row: fails closed
     (bundle(own=good_cell(wf_positive_share=0.3)), regime(), "WALK_FORWARD_FAIL"),
     (bundle(own=good_cell(t1_rate=0.45)), regime(), "T1_RATE_BELOW_MIN"),
 ])

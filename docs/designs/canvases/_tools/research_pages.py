@@ -323,7 +323,7 @@ for (fam, kind_l, layer, regime, src, lot, n, pt, ps, tr, base, seed, real_n) in
     add('expectancy >= ₹0', None if small else s['exp'] >= 0, '—' if small else rs(s['exp']))
     add('interval low >= ₹0', None if small else (s['lo'] or -1) >= 0, '—' if small else f"{rs(s['lo'])} to {rs(s['hi'])}")
     add(f"stressed (slippage x {STRESS:g}) >= ₹0", None if small else s['stress'] >= 0, '—' if small else rs(s['stress']))
-    add(f"drawdown <= {GATE['max_drawdown_daily_budgets']} daily budgets", 'UNAVAILABLE', ('—' if small else rs(s['dd'])) + ' · daily budget unknown -> THRESHOLD_MISSING')
+    add(f"drawdown <= {GATE['max_drawdown_r']} R (T-878)", 'UNAVAILABLE', ('—' if small else rs(s['dd'])) + ' · this page has the rupee drawdown only; the gate checks drawdown in R')
     add(f"walk-forward >= {int(GATE['min_walk_forward_positive_share'] * 100)}% months", None if small else s['wf'][0] / s['wf'][1] >= GATE['min_walk_forward_positive_share'], f"{s['wf'][0]} of {s['wf'][1]}")
     add(f"stats age <= {GATE['max_stats_age_sessions']} session", True, 'as of 07 Oct 2026 (0)')
     if real_n is not None:
@@ -475,7 +475,7 @@ TEACH = {'title': 'Research teaching', 'h1': 'Research lab: teaching the user',
         ['Expectancy (net)', 'The average result per trade after all costs, in rupees per trade or per lot.', 'The headline of every replay-lab result; never shown below the minimum sample.', 'risk.yaml backtest_gate min_expectancy_rupees'],
         ['Session-clustered bootstrap', 'Resample whole sessions, recompute the expectancy many times, read the middle share as the interval.', f"{int(BOOT['ci_level'] * 100)}%, {BOOT['samples']} samples; no interval below {BOOT['min_trades']} trades.", 'backtest.yaml gate_cache.bootstrap'],
         ['Profit factor (PF)', 'Sum of winning trades divided by the sum of losing trades, after costs.', 'Under 1 means the losses outweigh the wins.', 'replay lab stats'],
-        ['Max drawdown', 'The largest fall of the cumulative result from a previous high.', f"The gate compares it with {GATE['max_drawdown_daily_budgets']} daily loss budgets; without a daily budget the check is UNAVAILABLE and the cell holds.", 'risk.yaml max_drawdown_daily_budgets'],
+        ['Max drawdown', 'The largest fall of the cumulative result from a previous high.', f"The gate measures it in R (each trade's own risk) and compares it with {GATE['max_drawdown_r']} R (UNCALIBRATED, T-878); a cell without it holds.", 'risk.yaml max_drawdown_r'],
         ['Break-even rate after costs', 'The win rate at which the average win and loss, after costs, cancel out: loss / (win + loss).', 'Always shown beside the win rate; a win rate alone is never a result.', 'D-008; R-087'],
         ['Development / walk-forward / holdout', 'Development: sessions used to measure. Walk-forward: the result month by month, rules fixed. Holdout: the latest sessions, kept sealed.', f"Holdout = last {int(HOLDOUT_FRACTION * 100)}% of sessions, used once at certification; walk-forward needs {int(GATE['min_walk_forward_positive_share'] * 100)}% of months positive.", 'validation.yaml split; risk.yaml backtest_gate'],
         ['Embargo', 'A gap of sessions between development and holdout, so a trade still open at the boundary cannot leak into the holdout.', f"{EMBARGO} sessions = the labelling horizon. Today's code has none: ticket proposed.", 'validation.yaml labelling.horizon_sessions'],

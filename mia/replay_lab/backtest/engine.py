@@ -41,6 +41,7 @@ from orchestrator.ideas.options import (Contract, bs_price, choose_contract, fin
 from orchestrator.ideas.params import load_params
 from orchestrator.ideas.series import IST, Bar, ema
 from orchestrator.ideas.simulate import simulate_equity
+from orchestrator.ideas.rvol import profile_for
 from orchestrator.ideas.staged import simulate_staged
 from replay_lab.backtest import MODELLED, REAL_OPTION, data_root, load_config
 from replay_lab.backtest.data import Cache, nse_symbol, total_market_symbols
@@ -268,9 +269,17 @@ class Context:
 
 
 def _staged_ideas(ctx: Context, underlying: str, prev: DailyContext, bars: list[Bar], contracts: list[Contract],
-                  option_bars: Callable[[Contract], list[Bar]]) -> list:
+                  option_bars: Callable[[Contract], list[Bar]], profile=None) -> list:
     symbol = "NIFTY 50" if underlying == "NIFTY" else underlying
-    return simulate_staged(symbol, prev, bars, contracts, option_bars, ctx.staged)
+    return simulate_staged(symbol, prev, bars, contracts, option_bars, ctx.staged, volume_profile=profile)
+
+
+def _volume_profile(sessions_bars: dict, sessions: list[date], session: date, params: dict):
+    """T-876: the time-of-day volume profile from the last ``relative_volume.sessions`` sessions before ``session`` of
+    the same underlying series (None = unknown: no intraday option signal / no immediate staged entry)."""
+    n = int((params.get("relative_volume") or {}).get("sessions") or 0)
+    earlier = [s for s in sessions if s < session][-n:] if n > 0 else []
+    return profile_for([b for s in earlier for b in sessions_bars[s]], session, params)
 
 
 def _activated(idea) -> tuple[datetime, Any] | None:
@@ -380,10 +389,11 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
                  "data_basis": f"underlying {interval} bars, Black-Scholes premium; synthetic strike grid",
                  "strike_basis": "CONFIGURED_FALLBACK_PERCENT_OF_SPOT",
                  **_horizon_fields(window, ctx.horizon)}
+        profile = _volume_profile(sessions_bars, sessions, session, ctx.params)   # T-876
         if ctx.families & set(STAGED.values()):
             engine_bars = as_last_minute(bars, minutes)
             shifted = lambda c: as_last_minute(session_premium(c), minutes)
-            for idea in _staged_ideas(ctx, underlying, prev, engine_bars, contracts, shifted):
+            for idea in _staged_ideas(ctx, underlying, prev, engine_bars, contracts, shifted, profile):
                 hit = _activated(idea)
                 if hit is None:
                     _record_rejection(rejected_candidates, MODELLED, interval, underlying, idea,
@@ -401,7 +411,7 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
                                      labelled, minutes, ctx.costs, ctx.labelling, ctx.lots, extra))
         if ctx.families & set(INTRADAY.values()):
             five = bars if minutes == 5 else resample(bars, 5)
-            signal = find_intraday_signal(prev, five, ctx.params)
+            signal = find_intraday_signal(prev, five, ctx.params, profile=profile)
             if signal is None:
                 continue
             family = INTRADAY[signal.side]
@@ -492,8 +502,9 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
         last_day = window[-1]
         base = {"iv_source": "MARKET", "regime": regime(session), "data_basis": "real Kite option 1-minute bars",
                 **_horizon_fields(window, ctx.horizon)}
+        profile = _volume_profile(sessions_bars, sessions, session, ctx.params)   # T-876
         if ctx.families & set(STAGED.values()):
-            for idea in _staged_ideas(ctx, underlying, prev, bars, contracts, option_bars):
+            for idea in _staged_ideas(ctx, underlying, prev, bars, contracts, option_bars, profile):
                 hit = _activated(idea)
                 if hit is None:
                     _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, idea,
@@ -511,7 +522,7 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
                                      premium, 1, ctx.costs, ctx.labelling, ctx.lots,
                                      {**base, "months_to_expiry": round((contract.expiry - session).days / 30, 1)}))
         if ctx.families & set(INTRADAY.values()):
-            signal = find_intraday_signal(prev, resample(bars, 5), ctx.params)
+            signal = find_intraday_signal(prev, resample(bars, 5), ctx.params, profile=profile)
             if signal is None:
                 continue
             family = INTRADAY[signal.side]

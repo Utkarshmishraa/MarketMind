@@ -16,6 +16,7 @@ from orchestrator.ideas.lifecycle import (Idea, close_session_equity, expiry_exi
                                           positional_followup, positional_followup_at_time_limit, stable_id,
                                           step_equity, step_option)
 from orchestrator.ideas.options import Contract, choose_contract, find_intraday_signal, premium_levels
+from orchestrator.ideas.rvol import profile_for
 from orchestrator.ideas.series import IST, Bar
 
 import market_schedule
@@ -64,7 +65,9 @@ def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar]
     the backtest passes True so bearish setups stay measured as research."""
     notes = notes if notes is not None else []
     allow_sell = cash_short.sell_offered(params) if allow_sell is None else allow_sell
-    contexts = contexts if contexts is not None else daily_contexts(symbol, daily_bars)
+    # T-876: the breakout level over the lookback of THESE params (a replay may sweep it)
+    contexts = (contexts if contexts is not None
+                else daily_contexts(symbol, daily_bars, lookback=params["equity"]["breakout"]["lookback_sessions"]))
     today_ctx = {c.session: c for c in contexts}
     intraday = by_session(intraday_bars)
     ideas: list[Idea] = []
@@ -228,7 +231,13 @@ def simulate_options(symbol: str, daily_bars: list[Bar], underlying_5m: list[Bar
         if not bars or prev is None:
             continue
         session_contracts = contracts.get(session, []) if isinstance(contracts, dict) else contracts
-        signal = find_intraday_signal(prev, bars, params)
+        # T-876: time-of-day relative volume from the earlier sessions of the same 5m series (no extra data)
+        profile = profile_for(underlying_5m, session, params)
+        if profile is None:
+            notes.append(Note(symbol, session, "RELATIVE_VOLUME_UNAVAILABLE",
+                              "not enough earlier sessions of 5m volume for a time-of-day profile: no intraday signal"))
+            continue
+        signal = find_intraday_signal(prev, bars, params, profile=profile)
         if signal is None:
             continue
         at = signal.confirmed_at

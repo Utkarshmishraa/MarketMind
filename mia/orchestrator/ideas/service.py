@@ -36,6 +36,8 @@ from orchestrator.ideas.staged import (choose_staged_contract, find_breakout_at,
                                        index_levels, simulate_staged)
 from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.simulate import session_close_at, simulate_equity, simulate_options
+from orchestrator.ideas.equity import set_instrument_ticks
+from orchestrator.ideas.rvol import profile_for
 from orchestrator.ideas.store import ABSENT_REASON, WITHDRAWN, IdeaStore, rekey_idea, successor_id
 
 UNIVERSE_SOURCE = "https://niftyindices.com/IndexConstituent/ind_niftytotalmarket_list.csv"
@@ -280,13 +282,22 @@ class IdeasService:
         rows = await self.watch_market.catalogue()
         tokens = {r["symbol"]: r["instrument_token"] for r in rows if r["exchange"] == "NSE" and r["segment"] == "NSE"}
         self.token_names = {r["instrument_token"]: r["symbol"] for r in rows}   # E-008: warnings name the symbol
+        # T-876: each stock's own price tick from the same Kite catalogue (no extra request); unknown = 0.05 fallback
+        set_instrument_ticks({r["symbol"]: r.get("tick_size") for r in rows
+                              if r["exchange"] == "NSE" and r["segment"] == "NSE" and r.get("tick_size")})
         contracts: dict[str, list[Contract]] = defaultdict(list)
         for r in rows:
             if r["exchange"] == "NFO":
                 contracts[r["underlying"]].append(Contract(r["symbol"], r["instrument_token"], r["underlying"],
                                                            date.fromisoformat(r["expiry"]), r["strike"],
-                                                           r["option_type"], r["lot_size"]))
+                                                           r["option_type"], r["lot_size"], r.get("tick_size")))
         return tokens, contracts
+
+    def _volume_profile(self, token: int, today: date, params: dict):
+        """T-876: the time-of-day volume profile of an underlying from the 5-minute bars the slow pass already cached
+        (7 calendar days back; no new request here). None = not available: no immediate staged entry this pass."""
+        five_start = datetime.combine(today - timedelta(days=7), datetime.strptime("09:15", "%H:%M").time(), IST)
+        return profile_for(self.cache.bars(token, "5m", five_start), today, params.get("staged") or params)
 
     def _symbol_for(self, token: int) -> str:
         return str((getattr(self, "token_names", None) or {}).get(token, "?"))
@@ -554,7 +565,8 @@ class IdeasService:
             held_events = {e.event_id for g in ghosts for e in g.events if "backtest_hold" in e.detail}
             held_ideas = {g.idea_id for g in ghosts if any("backtest_hold" in e.detail for e in g.events)}
             universe_slow, universe_staged = ghost_slow + fresh_slow, ghost_staged + fresh_staged
-            # T-564: risk.yaml + the capital snapshot read (SQLite, drawdown limit) in a thread, never on the loop
+            # T-564: the risk.yaml read in a thread, never on the loop (T-878: no capital snapshot read any more).
+            # An unreadable risk.yaml gives True (fail closed, T-878) unless the last mode read was off / shadow.
             if not await asyncio.to_thread(backtest_gate.enforce_mode):
                 # off / shadow (the committed config): exactly the Batch 2 path; save_ideas stores shadow verdicts.
                 apply_notification_budget(universe_slow, params)
@@ -1027,12 +1039,13 @@ class IdeasService:
                     if prev is None or not bars:
                         continue
                     self._staged_seen[symbol] = time.monotonic()
+                    profile = self._volume_profile(token, today, params)   # T-876: None = no immediate "at" entry
                     picks = []
                     if symbol == "NIFTY 50":   # the 09:30 INDEX_PLAN card stays NIFTY-only (T-591 adds ideas, not plans)
                         await self._post_index_plan(prev, bars, today, params, contracts.get(root, []))
                     for side in ("CE", "PE"):
                         # T-361: the same causal, closed-bucket first stage as simulate_staged (never a forming bucket)
-                        setup, signal = first_stage(symbol, prev, bars, side, params["staged"], at)
+                        setup, signal = first_stage(symbol, prev, bars, side, params["staged"], at, profile)
                         spot = setup.spot_at_watch if setup else signal[1] if signal else None
                         if spot is None:
                             continue
@@ -1040,20 +1053,21 @@ class IdeasService:
                                                       params["staged"], symbol in index_syms)
                         if pick:
                             picks.append(pick)
-                    plans.append((symbol, root, prev, bars, picks))
-                await self._prefetch([(p.instrument_token, "1m", session_start) for _, _, _, _, ps in plans
+                    plans.append((symbol, root, prev, bars, picks, profile))
+                await self._prefetch([(p.instrument_token, "1m", session_start) for _, _, _, _, ps, _ in plans
                                       for p in ps], at, urgent, lane_deadline)
                 fresh: list[Idea] = []
                 gone: list[str] = []
-                for symbol, root, prev, bars, _ in plans:
+                for symbol, root, prev, bars, _, profile in plans:
                     derived = simulate_staged(symbol, prev, bars, contracts.get(root, []),
                                               lambda c: self.cache.bars(c.instrument_token, "1m", session_start),
-                                              params["staged"], now=at)
+                                              params["staged"], now=at, volume_profile=profile)
                     if symbol in ban_blocked:   # exits of a stored idea only; never a new entry (see above)
                         derived = [i for i in derived if i.idea_id in stored_today]
                     fresh += derived
                     counts["processed"] += 1
-                    gone += self._vanished_triggers(symbol, root, prev, bars, params["staged"], at, ideas_today)
+                    gone += self._vanished_triggers(symbol, root, prev, bars, params["staged"], at, ideas_today,
+                                                    profile)
                 await self._withdraw(gone, at)
                 if save_each_chunk and commit is not None and fresh:
                     await commit(fresh, at)
@@ -1084,16 +1098,20 @@ class IdeasService:
 
     @staticmethod
     def _vanished_triggers(symbol: str, root: str, prev, bars: list[Bar], params: dict, now: datetime,
-                           ideas_today: list[dict]) -> list[str]:
+                           ideas_today: list[dict], profile=None) -> list[str]:
         """T-361 (H-002): stored PENDING / ACTIVE staged ideas of this underlying whose side no longer has any first
         stage (watchlist or immediate entry) on today's closed bars: the bar they were derived from did not close that
-        way. Only the trigger is re-checked (not premiums or contracts), so a missing option series never withdraws."""
+        way. Only the trigger is re-checked (not premiums or contracts), so a missing option series never withdraws.
+        T-876: without a time-of-day volume profile the immediate path cannot be decided (unknown, not "gone"), so
+        nothing of this underlying is withdrawn on that pass."""
         out = []
+        if profile is None:
+            return out
         for item in ideas_today:
             if item.get("symbol") != root or item.get("family") not in STAGED_SIDES \
                     or item.get("status") not in ("PENDING", "ACTIVE"):
                 continue
-            setup, signal = first_stage(symbol, prev, bars, STAGED_SIDES[item["family"]], params, now)
+            setup, signal = first_stage(symbol, prev, bars, STAGED_SIDES[item["family"]], params, now, profile)
             if setup is None and signal is None:
                 out.append(item["idea_id"])
         return out

@@ -9,7 +9,7 @@ import pytest
 
 from orchestrator.ideas import backtest_gate
 from orchestrator.tests.test_backtest_gate import (BT, CONFIG, EVENT, KEY, LIBRARY, RISK, bundle, codes,  # noqa: F401
-                                                   computed_daily_budget, good_cell, regime, subject, trades)
+                                                   good_cell, regime, subject, trades)
 from replay_lab.backtest.certify import certify
 from replay_lab.backtest.model_health import (ACTIVE, INSUFFICIENT, REVIEW_05_TRAILING_TRADES, SUSPENDED,
                                               UNAVAILABLE, decay_status, model_error)

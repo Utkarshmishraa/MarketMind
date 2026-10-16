@@ -128,10 +128,11 @@ backtest_gate:
   min_expectancy_rupees: 0                   # per lot after costs, development
   min_expectancy_ci_low_rupees: 0            # lower end of the session-clustered bootstrap interval
   min_stressed_expectancy_rupees: 0          # expectancy at backtest.yaml gate_cache.cost_stress_multiplier
-  # 1 lot, development. T-400 (review M5): the old rupee figure was 3 x the removed daily test value. Re-sourced: the
-  # same T-225 rule (3 daily loss budgets), now from the COMPUTED daily budget (daily R x 1R, Kite start-of-day cash),
-  # resolved when the gate runs. Daily budget unknown -> this check is THRESHOLD_MISSING -> HOLD (fails closed).
-  max_drawdown_daily_budgets: 3
+  # Max peak-to-trough drawdown of the cell's cumulative R (each trade's net / its own initial risk, 1 lot), compared
+  # with the cell statistic max_dd_r (T-878; replaces max_drawdown_daily_budgets, which needed the personal daily
+  # budget removed by T-882). A cell without max_dd_r is MISSING_STAT -> HOLD (fails closed).
+  # UNCALIBRATED (T-878): no primary source; carries the previous level (3 daily budgets of 3 R each) in units of the trade's own risk R per lot; change only through a recorded study
+  max_drawdown_r: 9
   min_walk_forward_positive_share: 0.5       # share of month folds with positive expectancy
   max_stats_age_sessions: 1                  # 1 = the cache must include the previous session
   layers: {OPTION: "MODELLED|5minute", EQUITY: "EQUITY|15minute"}   # deciding layer per idea kind (design 3.3)

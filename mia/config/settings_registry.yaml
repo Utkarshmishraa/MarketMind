@@ -517,6 +517,7 @@ settings:
     pullback_pct: 6.0
     tick: 0.05
     strike_rule: first_otm
+    index_strike_rule: first_itm
     strike_atr: 0.6
     min_days_to_expiry: 6
     stock_min_sessions_to_expiry: 5
@@ -538,7 +539,7 @@ settings:
     - 0.48
     - 0.9
   label: Staged option alert levels
-  meaning: 'How staged option ideas are timed and levelled: watch hold, pullback, ATR targets and stop, minimum risk, expiry window, and which indices the rule scans. Expiry window: stock options stock_min_sessions_to_expiry (5 NSE trading sessions, E-5; no new ideas inside E-4, T-598); index options index_min_sessions_to_expiry in NSE trading sessions (T-597). Stock option idea reasons include a physical-settlement carry notice citing NSE Clearing circular 109/2018.'
+  meaning: 'How staged option ideas are timed and levelled: watch hold, pullback, ATR targets and stop, minimum risk, expiry window, and which indices the rule scans. Expiry window: stock options stock_min_sessions_to_expiry (5 NSE trading sessions, E-5; no new ideas inside E-4, T-598); index options index_min_sessions_to_expiry in NSE trading sessions (T-597). Stock option idea reasons include a physical-settlement carry notice citing NSE Clearing circular 109/2018. Strikes (T-876): stock options strike_rule (first_otm); index options index_strike_rule (first_itm, the nearest in-the-money 100-point strike; UNCALIBRATED until the moneyness replay). tick is the 0.05 fallback; a contract''s own Kite tick_size is used when known. at_volume_ratio is time-of-day relative volume (relative_volume).'
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -566,7 +567,7 @@ settings:
     risk_free_rate: 0.052
     exit_days_before_expiry: 7
   label: Intraday option idea levels
-  meaning: Opening-range minutes, volume ratio, minimum risk, targets in R and expiry exit for intraday option ideas.
+  meaning: Opening-range minutes, volume ratio, minimum risk, targets in R and expiry exit for intraday option ideas. T-876 min_bar_volume_ratio is time-of-day relative volume (relative_volume); unknown = no signal.
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -585,6 +586,20 @@ settings:
     entry_buffer_pct: 0.1
     max_gap_atr: 0.5
     last_trigger_ist: CM_CAS.close
+    setup_score:
+      volume_points: 30
+      volume_ratio_full: 3.0
+      stacked_points: 25
+      unstacked_points: 12
+      rsi_points: 15
+      rsi_centre_buy: 63
+      rsi_centre_sell: 37
+      rsi_width: 15
+      proximity_points: 20
+      extreme_points: 10
+      extreme_floor: 0.85
+      extreme_span: 0.15
+    volume_pace_exponent: 0.7
     allow_sell: false
     breakout:
       lookback_sessions: 20
@@ -616,7 +631,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: Fitted to three external alerts; the flash trade needs a >67 % hit rate (reward:risk 0.5).
+  note: 'Fitted to three external alerts; the flash trade needs a >67 % hit rate (reward:risk 0.5). T-876: setup_score (the score min_equity_score gates) and volume_pace_exponent are UNCALIBRATED: no primary source; change only through a recorded replay study. The breakout level uses lookback_sessions (was a fixed 20); prices round to the stock''s own Kite tick_size (0.05 fallback, labelled).'
 - id: rules.idea_universe
   group: rules
   source:
@@ -630,6 +645,7 @@ settings:
     min_history_sessions: 60
   label: Stock universe filter
   meaning: Index, minimum price, turnover and history a stock needs to be considered.
+  note: 'T-876: min_price 50 and min_avg_turnover_cr 5 are UNCALIBRATED: no primary source; change only through a recorded replay study.'
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -1655,7 +1671,7 @@ settings:
     staged_ideas_per_session: 4
     staged_approaching_per_session: 6
   label: Alert budget per session
-  meaning: How many stock ideas per side may enter the approval queue in a session. Stock ideas have no count limit while equity_count_limits is false (user 9 Oct 2026); the minimum score (60) and every gate still decide, and equity_per_side_per_session applies only when equity_count_limits is true. F&O ideas have no count limit while fno_count_limits is false (user 8 Oct 2026); every gate still decides, and a duplicate of an earlier alert (same underlying, option type and session) is still held back. The F&O counts apply only when fno_count_limits is true.
+  meaning: How many stock ideas per side may enter the approval queue in a session. Stock ideas have no count limit while equity_count_limits is false (user 9 Oct 2026); the minimum score (60, UNCALIBRATED, no primary source, T-876) and every gate still decide, and equity_per_side_per_session applies only when equity_count_limits is true. F&O ideas have no count limit while fno_count_limits is false (user 8 Oct 2026); every gate still decides, and a duplicate of an earlier alert (same underlying, option type and session) is still held back. The F&O counts apply only when fno_count_limits is true.
   unit: block
   range: counts
   risk_class: TRADING_RULE
@@ -4229,6 +4245,24 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.relative_volume
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: relative_volume
+  default:
+    sessions: 5
+    min_sessions: 3
+  label: Option idea relative volume window
+  meaning: 'Time-of-day relative volume for the option idea engines (options.min_bar_volume_ratio, staged.at_volume_ratio): a 5-minute bar''s volume / the average of the same 5-minute slot over the last `sessions` sessions, the signal engine scanner''s definition. Fewer than min_sessions sessions = unknown: no signal (fails closed), never the session mean (T-876).'
+  unit: sessions
+  range: 1-20
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.approval_quote
   group: rules
   source:
@@ -4269,7 +4303,7 @@ settings:
     min_expectancy_rupees: 0
     min_expectancy_ci_low_rupees: 0
     min_stressed_expectancy_rupees: 0
-    max_drawdown_daily_budgets: 3
+    max_drawdown_r: 9
     min_walk_forward_positive_share: 0.5
     max_stats_age_sessions: 1
     layers:
@@ -4285,7 +4319,7 @@ settings:
       own_veto_min_trades: 10
     on_missing: HOLD
   label: Backtest gate thresholds
-  meaning: 'Every key of the backtest gate: minimum trades, expectancy and confidence bounds, drawdown, walk-forward share, statistics age, deciding data layers, real-option veto, peer fallback. All uncalibrated starting values;
+  meaning: 'Every key of the backtest gate: minimum trades, expectancy and confidence bounds, drawdown in R (each trade''s own risk, T-878), walk-forward share, statistics age, deciding data layers, real-option veto, peer fallback. All uncalibrated starting values;
     change only through the checked, logged route.'
   unit: block
   range: see keys

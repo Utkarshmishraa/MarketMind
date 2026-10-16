@@ -10,6 +10,14 @@ from datetime import date
 from market_contracts.session_date import ist_today
 
 
+def _tick(value):
+    try:
+        tick = float(value)
+    except (TypeError, ValueError):
+        return None
+    return tick if math.isfinite(tick) and tick > 0 else None
+
+
 def parse_instruments(text, today=None):
     today = today or ist_today()   # T-443
     rows = []
@@ -36,7 +44,9 @@ def parse_instruments(text, today=None):
                 'symbol': raw['tradingsymbol'], 'exchange': exchange, 'segment': segment,
                 'option_type': side if exchange == 'NFO' else None, 'expiry': expiry or None,
                 'strike': strike if exchange == 'NFO' else None,
-                'lot_size': int(raw.get('lot_size') or 1)})
+                'lot_size': int(raw.get('lot_size') or 1),
+                # T-876: the instrument's own price tick (Kite instrument master); None when absent or not positive
+                'tick_size': _tick(raw.get('tick_size'))})
         except (ValueError, KeyError, TypeError):
             continue
     return rows
@@ -74,7 +84,7 @@ class WatchMarket:
                     raise ValueError('Insight returned an invalid instrument catalogue')
                 csv_rows = io.StringIO()
                 fields = ('instrument_token', 'tradingsymbol', 'name', 'expiry', 'strike', 'lot_size',
-                          'instrument_type', 'segment', 'exchange')
+                          'instrument_type', 'segment', 'exchange', 'tick_size')   # T-876: tick_size kept
                 writer = csv.DictWriter(csv_rows, fieldnames=fields, extrasaction='ignore')
                 writer.writeheader(); writer.writerows(payload.get('instruments') or [])
                 rows.extend(await asyncio.to_thread(parse_instruments, csv_rows.getvalue(),

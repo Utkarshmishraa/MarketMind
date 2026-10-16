@@ -73,11 +73,16 @@ def test_intraday_signal_uses_only_bars_up_to_the_trigger():
     bars = [bar(0, 2187, 2196, 2180, 2194, 20000)] + [bar(i, 2178, 2180, 2163, 2172, 5000) for i in range(1, 6)]
     bars += [bar(6, 2172, 2175, 2168, 2170, 4000), bar(7, 2170, 2171, 2154, 2159, 20000),
              bar(8, 2159, 2160, 2150, 2152, 9000)]
-    signal = find_intraday_signal(prev, bars, PARAMS)
+    # T-876: the volume surge is time-of-day relative volume; three earlier sessions of 5,000 per 5-minute bar
+    from orchestrator.ideas.rvol import profile_for
+    history = [bar(i, 2170, 2171, 2169, 2170, 5000, day=d) for d in (date(2026, 9, 28), date(2026, 9, 29),
+                                                                       date(2026, 9, 30)) for i in range(12)]
+    profile = profile_for(history, date(2026, 10, 1), PARAMS)
+    signal = find_intraday_signal(prev, bars, PARAMS, profile=profile)
     assert signal.side == "PE" and signal.bar == bars[7] and signal.invalidation == 2181.6
     later = bars + [bar(9, 2152, 2300, 2100, 2290, 90000)]
-    assert find_intraday_signal(prev, later, PARAMS).bar == bars[7]
-    assert find_intraday_signal(prev, bars[:7], PARAMS) is None
+    assert find_intraday_signal(prev, later, PARAMS, profile=profile).bar == bars[7]
+    assert find_intraday_signal(prev, bars[:7], PARAMS, profile=profile) is None
 
 
 def setup(side="BUY", trigger=103.0, **overrides) -> EquitySetup:
