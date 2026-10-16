@@ -184,6 +184,7 @@
   refreshBtn.setAttribute('aria-label', 'Refresh now');
   const refreshed = el('span', 'dv-pill num dv-refreshed', 'not refreshed yet');
   const helpBtn = btn('?', 'dv-btn-small', () => togglePop(), 'Help, shortcuts, the tour, display and alert settings');
+  helpBtn.title = 'Keys (?) · Approve is click-only';
   helpBtn.setAttribute('aria-haspopup', 'dialog');
   helpBtn.classList.add('dv-help');
   // T-389.12: Desk | Review. Review holds outcomes, alert history, replay, TEST runs, diagnostics and operations
@@ -229,7 +230,7 @@
   wcardsToggle.setAttribute('aria-controls', 'dv-watchpanel');
   function syncWcards() {
     const n = watchPanel.querySelectorAll('.dw-row').length;
-    const text = `${wcardsOpen ? '▾' : '▸'} Watchlist cards (${n}) · trigger and levels per watched idea`;
+    const text = `${wcardsOpen ? '▾' : '▸'} Watchlist (${n})`;
     if (wcardsToggle.textContent !== text) wcardsToggle.textContent = text;
     wcardsToggle.setAttribute('aria-expanded', String(wcardsOpen));
     wcardsToggle.hidden = watchPanel.hidden;
@@ -262,6 +263,13 @@
     // T-854: in the top strip the Sound test button reads "Test" (its accessible name and tooltip keep "Sound test")
     const t = fxSlot.querySelector('.fx-test');
     if (t && t.textContent === 'Sound test') { t.textContent = 'Test'; t.setAttribute('aria-label', 'Sound test'); }
+    for (const text of fxBanners.querySelectorAll('.fx-banner-text')) {
+      if (innerWidth >= 1200 && text.textContent !== text.dataset.compactText) {
+        text.title = text.textContent;
+        text.textContent = text.textContent.trim().split(/\s+/).slice(0, 12).join(' ');
+        text.dataset.compactText = text.textContent;
+      } else if (innerWidth < 1200 && text.dataset.compactText) { text.textContent = text.title; delete text.dataset.compactText; }
+    }
     return n;
   };
   // C list
@@ -272,7 +280,7 @@
   for (const [id, label] of [['all', 'All rows'], ['critical', 'Critical'], ['action', 'Action'], ['decide', 'Decide'], ['info', 'Info']]) {
     const c = el('button', 'dv-chip'); c.type = 'button'; c.dataset.filter = id;
     c.append(id === 'all' ? el('span', null, '') : el('span', `dv-g g-${id}`), el('span', null, label), el('span', 'num', '0'));
-    c.addEventListener('click', () => { ui.filter = id; render(true); });
+    c.addEventListener('click', () => { ui.filter = id; filterMenu.open = false; render(true); });
     filterChips[id] = c; listHead.appendChild(c);
   }
   // T-603: the F&O / Stocks / All chips are replaced by the desk tabs (registry in desk-model.js DESK_TABS); one fixed-height
@@ -286,12 +294,15 @@
     const b = el('button', `dv-dtab${id === 'all' || id === 'other' ? ' is-small' : ''}`); b.type = 'button'; b.dataset.tab = id;
     b.setAttribute('role', 'tab'); b.id = `dv-dtab-${id}`; b.setAttribute('aria-controls', 'dv-list');
     const badge = el('span', 'dv-dbadge num', '0');
-    b.append(el('span', 'dv-dlabel', d.label), badge);
-    b.addEventListener('click', () => switchTab(id));
+    b.title = d.label;
+    b.append(el('span', 'dv-dlabel', {optbuy: 'Opt buy', optsell: 'Opt sell'}[id] || d.label), badge);
+    b.addEventListener('click', () => { switchTab(id); tabMenu.open = false; });
     b.addEventListener('animationend', () => b.classList.remove('is-pulse'));
     tabBtns[id] = {b, badge}; (id === 'all' || id === 'other' ? smallTabs : deskTabs).appendChild(b);
   }
-  deskTabs.appendChild(smallTabs);
+  const tabMenu = el('details', 'dv-tabmenu'), tabMore = el('summary', null, '⋯');
+  tabMore.title = 'Other / All types'; tabMore.setAttribute('aria-label', 'Other and All types tabs');
+  tabMenu.append(tabMore, smallTabs); deskTabs.appendChild(tabMenu);
   // T-736: the stage strip sits under the tabs and counts belong to the selected tab. Buttons scroll to their lane and
   // highlight it (Watch / Trigger: the right column); the accessible name states the destination. A stage that grows pulses
   // once (none under prefers-reduced-motion).
@@ -300,7 +311,7 @@
   for (const st of M.STAGES) {
     const b = el('button', 'dv-stagebtn'); b.type = 'button'; b.dataset.stage = st.id;
     const n = el('span', 'num dv-stagen', '0');
-    b.append(el('span', 'dv-stagel', st.label), n);
+    b.append(el('span', 'dv-stagel', {trigger: 'Trig', approve: 'Appr', waiting: 'Wait', ended: 'End'}[st.id] || st.label), n);
     b.addEventListener('click', () => goStage(st.id));
     b.addEventListener('animationend', () => b.classList.remove('is-pulse'));
     stageBtns[st.id] = {b, n, last: null};
@@ -351,7 +362,13 @@
   listFoot.append(...['j', 'k'].map(k => el('kbd', null, k)), document.createTextNode(' move · '), el('kbd', null, 'Enter'), document.createTextNode(' open · '),
     el('kbd', null, 'a'), document.createTextNode(' ack · '), el('kbd', null, 's'), document.createTextNode(' snooze · '), el('kbd', null, 'c'), document.createTextNode(' copy · '),
     el('kbd', null, 'f'), document.createTextNode(' chart · '), el('kbd', null, 't'), document.createTextNode(' filter · '), el('kbd', null, '?'), document.createTextNode(' keys · Approve is click-only'));
-  listCol.append(deskTabs, stageStrip, listHead, tabs, alertLine, noticeLine, newPill, list, listFoot);
+  const filterMenu = el('details', 'dv-filtermenu'), filterMore = el('summary', null, '⚲');
+  filterMore.title = 'Filter by alert tier'; filterMore.setAttribute('aria-label', 'Filter by alert tier');
+  filterMenu.append(filterMore, listHead);
+  const listTools = el('div', 'dv-listtools'); listTools.append(stageStrip, filterMenu);
+  document.addEventListener('click', ev => { if (!threeCol()) return; for (const menu of [tabMenu, filterMenu]) if (!menu.contains(ev.target)) menu.open = false; });
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && threeCol()) { tabMenu.open = false; filterMenu.open = false; } });
+  listCol.append(deskTabs, listTools, tabs, alertLine, noticeLine, newPill, list, listFoot);
   // D case file
   const caseCol = el('section', 'dv-case'); caseCol.setAttribute('aria-label', 'Case file'); caseCol.tabIndex = -1;
   desk.append(listCol, caseCol);
@@ -399,6 +416,9 @@
     if (three && fxBanners.parentNode !== alertBar) alertBar.append(fxBanners, banners);
     else if (!three && fxBanners.parentNode !== topBox) topBox.append(fxBanners, banners);
     alertBar.hidden = !three;
+    if (!three) { tabMenu.open = true; filterMenu.open = true; }
+    else if (!root.dataset.compactList) { tabMenu.open = false; filterMenu.open = false; root.dataset.compactList = '1'; }
+    listFoot.hidden = three;
     // T-846: on the wide desk the watchlist cards sit under the ONE list (folded by default), never in a second column
     if (three && watchPanel.parentNode !== listCol) listCol.append(wcardsToggle, watchPanel);
     else if (!three && watchPanel.parentNode !== rightCol) { rightCol.insertBefore(watchPanel, rightEnd); wcardsToggle.remove(); }
@@ -523,7 +543,7 @@
     cls(document.body, 'desk-v2-phone', phone);
     layout(phone);
     // T-389.4: on wide screens Live | TEST data sits in the list header so the strip stays one row; elsewhere in the strip
-    const wide = !phone && window.innerWidth >= 1600;
+    const wide = !phone && window.innerWidth >= 1600 && !threeCol();
     if (wide && liveSeg.parentNode !== listHead) listHead.appendChild(liveSeg);
     else if (!wide && liveSeg.parentNode !== strip) strip.insertBefore(liveSeg, refreshBtn);
     deskModel = M.buildDesk(srcBundle(), {now, filter: ui.filter, segment: ui.segment, tab: ui.tab, mineAll: ui.mineAll, test: ui.test, isAcked, isSnoozed, showAll: ui.showAll,
@@ -735,8 +755,9 @@
       want.push(bannerLine(`crit:${g.id}`, 'is-crit', n => {
         if (n.dataset.sig === g.id) return;
         n.dataset.sig = g.id;
-        const where = row ? '' : c.closed ? ' · this position is closed now (Personal trades)' : ' · not on the desk (position not tracked)';
-        const parts = [el('strong', null, 'CRITICAL'), el('span', 'dv-grow', `${name} · ${words(g.latest.event_type).toLowerCase()} at ${stamp(g.latest.event_at)}${num(g.latest.price) ? ` · ${price(g.latest.price)}` : ''}${where} · your decision; MarketMind places no orders`)];
+        const where = row ? '' : c.closed ? ' · CLOSED' : ' · NOT TRACKED';
+        n.title = 'Your decision; MarketMind places no orders.';
+        const parts = [el('strong', null, '■ CRITICAL'), el('span', 'dv-grow', `${name} · ${words(g.latest.event_type).toLowerCase()} at ${stamp(g.latest.event_at)}${num(g.latest.price) ? ` · ${price(g.latest.price)}` : ''}${where}`)];
         if (row) parts.push(btn('Show', 'dv-btn-small', () => select(row.key, {focus: false, scroll: true}), 'Select this position (the only way an alert changes the selection)'));
         if (!readOnly()) parts.push(btn('Acknowledge', 'dv-btn-small dv-btn-crit', () => doAck(g, row || {name, key: c.key})));
         n.replaceChildren(...parts);
@@ -1919,7 +1940,7 @@
     else if (k === 't') { const i = M.FILTERS.indexOf(ui.filter); ui.filter = M.FILTERS[(i + 1) % M.FILTERS.length]; render(true); handled(); }
     else if (k === '[' || k === ']') {   // T-603: previous / next desk tab (j/k/Enter/a/s/c/f/t/g/? keep their meaning)
       const i = M.TAB_IDS.indexOf(ui.tab), n = M.TAB_IDS.length;
-      switchTab(M.TAB_IDS[(i + (k === ']' ? 1 : n - 1)) % n]); tabBtns[ui.tab].b.focus({preventScroll: true}); handled();
+      switchTab(M.TAB_IDS[(i + (k === ']' ? 1 : n - 1)) % n]); if (threeCol() && ['other', 'all'].includes(ui.tab)) tabMenu.open = true; tabBtns[ui.tab].b.focus({preventScroll: true}); handled();
     }
     else if (k === 'g') { ui.gPending = true; setTimeout(() => { ui.gPending = false; }, 1500); }
     else if (k === '?') { togglePop(); handled(); }

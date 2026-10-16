@@ -137,7 +137,7 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         // T-846: on the wide desk the watchlist cards are folded under the list; open the fold to use them
         if (vp.width >= 1200) {
           assert.equal(await page.locator('#dv-watchpanel').isVisible(), false, `T-846 ${vp.width}: the watchlist cards start folded under the list`);
-          assert.match(await page.locator('#dv-wcards-toggle').textContent(), /Watchlist cards \(7\)/);
+          assert.match(await page.locator('#dv-wcards-toggle').textContent(), /Watchlist \(7\)/);
           await page.locator('#dv-wcards-toggle').click();
           await page.waitForFunction(() => document.querySelector('#dv-watchpanel').getBoundingClientRect().height > 0);
         }
@@ -377,12 +377,13 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         await sleep(400);
         const tabNow = () => page.evaluate(() => document.querySelector('.dv-dtab[aria-selected="true"]')?.dataset.tab);
         assert.equal(await tabNow(), 'optbuy', `${tag}: Option buying is the default tab`);
-        assert.deepEqual(await page.locator('.dv-dtab').evaluateAll(ns => ns.map(n => n.querySelector('.dv-dlabel').textContent)), ['Option buying', 'Option selling', 'Equity', 'Other', 'All types']);
+        assert.deepEqual(await page.locator('.dv-dtab').evaluateAll(ns => ns.map(n => n.querySelector('.dv-dlabel').textContent)), ['Opt buy', 'Opt sell', 'Equity', 'Other', 'All types']);
         assert.equal(await page.locator('.dv-chip[data-filter="all"] span').nth(1).textContent(), 'All rows', `${tag}: row filter is distinct from instrument tabs`);
         assert.deepEqual(await page.locator('.dv-stagebtn .dv-stagel').evaluateAll(ns => ns.map(n => n.textContent)),
-          ['Watch', 'Trigger', 'To approve', 'Waiting', 'Open', 'Ended'], `${tag}: compact stage names fit the strip`);
+          ['Watch', 'Trig', 'Appr', 'Wait', 'Open', 'End'], `${tag}: compact stage names fit the strip`);
         // 15 Oct live: 1px padding ran labels and counts together ("Watch0Trigger0") and a fixed tab height let two-line
         // labels overlap the "Other / All types" row. Each stage button keeps a readable gap; the rows never overlap.
+        await page.locator('.dv-tabmenu > summary').click();
         const layout = await page.evaluate(() => {
           const btns = [...document.querySelectorAll('.dv-stagebtn')];
           const gaps = btns.map(b => { const l = b.querySelector('.dv-stagel'), n = b.querySelector('.dv-stagen');
@@ -397,6 +398,7 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         // the six names and counts need ~374 px: a 380 px strip (1366x768) keeps 1 px spacing; >= 420 px gets 2/3 px, >= 480 px 4/6 px
         assert.ok(layout.minGap >= (layout.stripW >= 480 ? 4 : layout.stripW >= 420 ? 2 : 1) && layout.minBetween >= (layout.stripW >= 480 ? 12 : layout.stripW >= 420 ? 6 : 2), `${tag}: stage labels and counts are separated (${JSON.stringify(layout)})`);
         assert.ok(layout.fill >= 0.99, `${tag}: the stage buttons share the strip's width, never bunched at the left (${JSON.stringify(layout)})`);
+        await page.locator('.dv-tabmenu > summary').click();
         assert.ok(layout.overlap <= 0, `${tag}: instrument tabs never overlap the Other / All types row (${JSON.stringify(layout)})`);
         assert.match(await page.locator('.dv-dtab[data-tab="all"]').getAttribute('title'), /Every instrument type and every row/, `${tag}: All types tab scope is explicit`);
         assert.equal(await page.locator('#desk-v2 .dv-seg button', {hasText: /^(F&O|Stocks)$/}).count(), 0, `${tag}: the F&O / Stocks chips are replaced by the tabs`);
@@ -504,13 +506,14 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         // T-785 (owner 15 Oct 09:14): the old fixed 62 px block made two-line tab labels overlap the Other / All row; the
         // first row now grows with its labels. Still bounded (one extra label line at most) and never overlapping (T-785
         // checks below); the three columns and the no-page-scroll rule above still hold with the taller block.
-        assert.ok(g.tabs.height >= 62 && g.tabs.height <= 84, `${tag}: the tab block fits its labels, at most one extra line (${g.tabs.height})`);
+        assert.equal(g.tabs.height, 32, `${tag}: T-886 three main tabs and the overflow menu fit one 32px row`);
         const fonts = await page.locator('.dv-dtab .dv-dlabel, .dv-dtab .dv-dbadge').evaluateAll(ns => Math.min(...ns.map(n => parseFloat(getComputedStyle(n).fontSize))));
         assert.ok(fonts >= 12, `${tag}: tab fonts >= 12 px (T-509) (${fonts})`);
         const clip = await page.locator('.dv-dtab .dv-dlabel').evaluateAll(ns => ns.filter(n => n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1).map(n => n.textContent));
         assert.deepEqual(clip, [], `${tag}: no tab label is cut`);
         // CLS 0 across polls on each tab (badges, ages and P&L change every poll)
         for (const t of ['optbuy', 'equity']) {
+          if (['other', 'all'].includes(t) && !(await page.locator('.dv-tabmenu').getAttribute('open'))) await page.locator('.dv-tabmenu > summary').click();
           await page.locator(`.dv-dtab[data-tab="${t}"]`).click();
           await page.mouse.move(vp.width - 5, vp.height - 5);
           await sleep(200);
@@ -580,7 +583,7 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
           const R = n => { if (!n || n.offsetParent === null) return null; const r = n.getBoundingClientRect(); return {t: Math.round(r.top), b: Math.round(r.bottom), l: Math.round(r.left), r: Math.round(r.right), h: Math.round(r.height)}; };
           const lanesIn = s => [...document.querySelectorAll(`${s} .dv-lane`)].map(n => n.dataset.lane);
           const strip = document.querySelector('.dv-stagestrip');
-          return {left: lanesIn('.dv-listcol'), right: lanesIn('.dv-right'), stripFirst: strip && strip.previousElementSibling?.classList.contains('dv-desktabs') && strip.parentNode.classList.contains('dv-listcol'),
+          return {left: lanesIn('.dv-listcol'), right: lanesIn('.dv-right'), stripFirst: strip && strip.closest('.dv-listtools')?.previousElementSibling?.classList.contains('dv-desktabs') && strip.closest('.dv-listcol') !== null,
             stage: R(strip), stageCut: [...[...strip.querySelectorAll('.dv-stagebtn')].filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.dataset.stage), ...(strip.scrollWidth > strip.clientWidth + 1 ? [`strip ${strip.scrollWidth}/${strip.clientWidth}`] : [])],
             stageTops: new Set([...strip.querySelectorAll('.dv-stagebtn')].map(b => Math.round(b.getBoundingClientRect().top))).size,
             counts: Object.fromEntries([...strip.querySelectorAll('.dv-stagebtn')].map(b => [b.dataset.stage, Number(b.querySelector('.dv-stagen').textContent)])),
@@ -592,6 +595,7 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         const rowsOf = lane => page.locator(`.dv-lane[data-lane="${lane}"] .dv-row:not(.is-gone)`).evaluateAll(ns => ns.map(n => n.dataset.key));
         const model = () => page.evaluate(() => Object.fromEntries(window.MIA_DESK_V2.model().lanes.map(l => [l.id, l.total])));
         for (const t of ['optbuy', 'optsell', 'equity', 'other', 'all']) {
+          if (['other', 'all'].includes(t) && !(await page.locator('.dv-tabmenu').getAttribute('open'))) await page.locator('.dv-tabmenu > summary').click();
           await page.locator(`.dv-dtab[data-tab="${t}"]`).click();
           await page.waitForFunction(id => document.querySelector('.dv-dtab[aria-selected="true"]')?.dataset.tab === id, t);
           await sleep(150);
@@ -701,7 +705,7 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
           lane: window.MIA_DESK_V2.model().byKey.get('pos:p3')?.lane, personal: window.MIA_DESK_V2.model().byKey.get('pos:p3')?.src.source}));
         assert.equal(s1.lane, 'active'); assert.equal(s1.personal, 'PERSONAL');
         assert.ok(s1.banners.some(t => /CRITICAL.*SIMULATED NIFTY 13th w OCT 25150 CE · stop hit/.test(t)), `safety: the personal position's stop alert raises the CRITICAL banner ${JSON.stringify(s1.banners)}`);
-        assert.ok(s1.banners.some(t => /CRITICAL.*SIMULATED NIFTY 13th w OCT 24900 PE · stop hit.*this position is closed now/.test(t)), `safety: a stop alert on a position that closed still banners ${JSON.stringify(s1.banners)}`);
+        assert.ok(s1.banners.some(t => /CRITICAL.*SIMULATED NIFTY 13th w OCT 24900 PE · stop hit.*· CLOSED/.test(t))   /* T-886 spec 3: the closed-position sentence is the CLOSED chip; the banner itself must still show */, `safety: a stop alert on a position that closed still banners ${JSON.stringify(s1.banners)}`);
         assert.match(s1.title, /^\(2\) Orchestrator desk$/, `safety: the tab title counts both CRITICAL alerts (${s1.title})`);
         await page.locator('#fx-ctl .fx-enable').click();   // the browser's one gesture: the stop siren then plays
         await sleep(1500);
@@ -1020,7 +1024,11 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       // of these were requested at load and every 10-60 s although #app is display:none.
       const LEGACY = [/^\/api\/orchestrator\/status$/, /^\/api\/orchestrator\/history\?limit=(20|200)$/, /^\/api\/orchestrator\/signals$/,
         /^\/api\/orchestrator\/market\/nifty$/, /^\/api\/market\/indices$/, /^\/health$/, /^\/api\/orchestrator\/health$/,
-        /^\/api\/orchestrator\/market-context/, /^\/api\/orchestrator\/signal-engine$/];
+        /^\/api\/orchestrator\/signal-engine$/];
+      // T-886 step 7 (lead review): the denser list puts the Desk's own Evidence card on screen at load, and it reads the
+      // selected row's market context once, by design. The legacy index strip reads NIFTY and BANKNIFTY together on a
+      // timer, so it is caught by the BANKNIFTY read and by more than one context read in the window.
+      const LEGACY_CTX = /^\/api\/orchestrator\/market-context/;
       requests.length = 0;
       const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
       const page = await ctx.newPage();
@@ -1030,6 +1038,8 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await sleep(3000);
       const legacy = requests.filter(r => LEGACY.some(re => re.test(r)));
       assert.deepEqual(legacy, [], `T-585: legacy polls under desk v2: ${JSON.stringify(legacy)}`);
+      const ctxReads = requests.filter(r => LEGACY_CTX.test(r));
+      assert.ok(ctxReads.length <= 1 && !ctxReads.some(r => /symbol=BANKNIFTY/.test(r)), `T-585: the legacy index strip polls market context under desk v2: ${JSON.stringify(ctxReads)}`);
       assert.ok(await page.evaluate(() => typeof window.MIA_IST?.tick === 'function' && typeof window.MIA_CONTEXT?.evidence === 'function'),
         'T-585: the helpers desk v2 uses from the old scripts are still exported');
       const nodes = await page.evaluate(() => document.getElementsByTagName('*').length);
