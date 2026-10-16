@@ -47,3 +47,6 @@ docs/designs/screens/2026-10-09-ui-baseline/
 
 # Runtime application data, market history and local Kite session stay on this Windows host.
 /local-data/
+
+# Local validation logs and browser scratch (T-807); never application source.
+.logs/
