@@ -45,9 +45,8 @@ export default function KpiStrip({ day, positions = [], trades = [], now = Date.
     const value = field === 'net_today' ? dayNet : field === 'charges_today' ? dayCharges : dayGross;
     return value.value == null ? value.reason : value.basis || undefined;
   };
-  // user 8 Oct 2026 (second risk opinion): give-back from today's peak + entries vs the advisory limit; facts (D-006)
+  // user 8 Oct 2026 (second risk opinion): give-back from today's peak + entries today; facts only (T-885: no limit)
   const disc = dayDiscipline(d);
-  const entryLimit = isNum(disc.entries.limit) ? disc.entries.limit : (isNum(d?.entries_limit) ? d.entries_limit : null);
   const rangeTitle = periodLabel ? `${periodLabel[0].toUpperCase()}${periodLabel.slice(1)}` : 'This month';
   return <div className={styles.kpiGroups} role="group" aria-label="Key figures">
     <section className={styles.kpiGroup} aria-label="Today">
@@ -66,11 +65,9 @@ export default function KpiStrip({ day, positions = [], trades = [], now = Date.
     <Kpi label="Given back from peak" testid="kpi-giveback" value={disc.giveBack.text} note={disc.giveBack.sub}
       title={`Given back from today's peak: a fact, no threshold, nothing blocked (D-006). Basis: ${disc.giveBack.basis}.`} />
     <Kpi label="Entries today" testid="kpi-entries" value={fmtInt(d?.entries_today)}
-      note={`opened today, carried excluded${entryLimit !== null ? ` · limit ${fmtInt(entryLimit)} (info)` : ''}${disc.entries.reached ? ' · reached (advisory)' : ''}`}
-      title={[disc.entries.flag, 'Counting basis (T-417): an entry is a leg opened today; carried legs are not entries.', `Counting basis: ${disc.entries.basis}.`,
-        disc.entries.source ? `Advisory limit: ${disc.entries.source}; information only, nothing is blocked (D-006).` : null,
+      note="opened today, carried excluded"
+      title={['Counting basis (T-417): an entry is a leg opened today; carried legs are not entries.', `Counting basis: ${disc.entries.basis}.`,
         disc.entries.history ? `History: ${disc.entries.history}.` : null].filter(Boolean).join(' ')} />
-    {disc.entries.flag ? <p className={styles.kpiFlag} data-testid="kpi-entries-flag" role="note">{disc.entries.flag}</p> : null}
       </div>
     </section>
     <section className={styles.kpiGroup} aria-label={rangeTitle}>
@@ -81,7 +78,7 @@ export default function KpiStrip({ day, positions = [], trades = [], now = Date.
     <Kpi label="Expectancy" value={exp.value} tone={exp.low ? undefined : toneOf(o?.expectancy?.value)} note={exp.note}
       title="Mean net P&L per trade with a bootstrap 95% interval (needs n ≥ 20)" />
     <Kpi label="Avg R-multiple" value={expR.value} note={o?.expectancy_r ? `${expR.note}${isNum(o.expectancy_r.r_unknown) ? ` · ${o.expectancy_r.r_unknown} no stop` : ''}` : expR.note}
-      title="Mean R-multiple (of each trade's own risk, not 1R) over trades with a recorded stop only; never imputed (needs n ≥ 20)" />
+      title="Mean R-multiple (of each trade's own risk) over trades with a recorded stop only; never imputed (needs n ≥ 20)" />
     <Kpi label="Max drawdown" value={ddText.value} tone={isNum(dd?.value) && dd.value < 0 ? 'down' : undefined} note={ddText.note}
       title="Largest fall of realised net equity from a running peak (exit order)" />
       </div>

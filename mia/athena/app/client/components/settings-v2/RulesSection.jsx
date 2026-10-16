@@ -1,56 +1,28 @@
 'use client';
-// T-397 Rules → Rules and limits: the risk % change panel (trader review must-fix 5) and the registry rows with chips
-// that say whether an override is possible (must-fix 6), on the corrected T-400 basis (must-fix 7). Read-only: there
-// is no safe write path for these settings, so the page shows HOW a change is made instead of a control that would
-// pretend to make it.
+// T-397 Rules → Rules and limits: the account facts (T-885: facts only, no personal risk percent, 1R, daily budget or
+// capital cap since T-882) and the registry rows with chips that say whether an override is possible (must-fix 6).
+// Read-only: there is no write path for these settings, so the page shows HOW a change is made instead of a control.
 import {useMemo, useState} from 'react';
-import {KEY_GROUPS, STREAK, UNAVAILABLE, baseLine, enforcementChip, gateBlock, parseProposed, riskEffect} from './model';
+import {KEY_GROUPS, UNAVAILABLE, baseLine, enforcementChip, gateBlock, liveCashLine} from './model';
 import {Banner, Chip, LearnLine} from './parts';
 import {LEARN} from './teaching';
 import styles from './SettingsV2.module.css';
 
-export const RISK_TEXT = {
-  lots: 'Lots are recalculated; the stop never moves (R-083).',
-  when: "Takes effect next session via the 15:45-20:00 release window: today's 1R stays frozen, and the next session's 1R uses its first margins read.",
-  how: 'How it is changed: there is no write control here on purpose. Ask your developer or assistant to set risk_budget.risk_pct in mia/config/risk_budget.yaml (checked and logged, never clamped), release it through the 15:45-20:00 window (docs/PROCESS.md), then click Update MarketMind on the live machine.',
+export const FACTS_TEXT = {
+  sizing: 'Idea cards show the risk per lot at the stop (all-in), the premium per lot and the lots the Kite cash allows. These are facts, never a size instruction; the stop never moves (R-083).',
+  owner: 'Owner decision 16 Oct 2026 (T-882): a market standard application; MarketMind sets no personal sizing rule.',
 };
 
-export function RiskChangePanel({budget, budgetError = '', learn, initialProposed = ''}) {
-  const [text, setText] = useState(initialProposed);
-  const proposed = parseProposed(text);
-  const effect = riskEffect(budget, proposed);
-  const range = budget?.recommended?.risk_pct?.range;
-  const picks = [...new Set([...(Array.isArray(range) ? range : []), budget?.risk_pct].filter(v => typeof v === 'number'))].sort((a, b) => a - b);
+export function AccountFactsPanel({budget, budgetError = '', learn}) {
   return (
-    <section className={styles.card} aria-labelledby="risk-h">
-      <h2 id="risk-h" className={styles.h2}>Change risk per trade: the effect in money <span className={styles.from}>from today&apos;s base; nothing changes here</span></h2>
+    <section className={styles.card} aria-labelledby="facts-h" data-testid="account-facts">
+      <h2 id="facts-h" className={styles.h2}>Account facts <span className={styles.from}>from Kite (read-only margins); nothing changes here</span></h2>
       <LearnLine on={learn}>{LEARN.risk}</LearnLine>
-      {budgetError ? <Banner tone="warn" word={UNAVAILABLE}>Risk budget unreadable: {budgetError}</Banner> : null}
-      <div className={styles.row}>
-        <label className={styles.field}><span>Proposed risk per trade (%)</span>
-          <input inputMode="decimal" value={text} onChange={e => setText(e.target.value)} placeholder={budget?.risk_pct != null ? String(budget.risk_pct) : 'e.g. a percent'} aria-describedby="risk-rec" /></label>
-        <span className={styles.chips} role="group" aria-label="Quick picks">
-          {picks.map(p => <button key={p} type="button" className={styles.chip} aria-pressed={proposed === p} onClick={() => setText(String(p))}>{p} %</button>)}
-        </span>
-        <span id="risk-rec" className={styles.note}>
-          Your setting {budget?.risk_pct != null ? `${budget.risk_pct} %` : UNAVAILABLE}{effect.recommended ? ` · recommended ${effect.recommended} (T-400 §8)` : ''} · never clamped
-        </span>
-      </div>
-      {!effect.available ? <Banner tone="warn" word="NO MARGINS READ">The money columns read UNAVAILABLE: {effect.reason}. No default figure is used.</Banner> : null}
-      {effect.outside ? <p className={styles.note}>The proposed value is outside the recommended range; it would be shown as you set it, not clamped.</p> : null}
-      <div className={styles.wrapx}>
-        <table className={styles.tbl} data-testid="risk-effect">
-          <thead><tr><th>Figure</th><th className={styles.n}>Now ({effect.current ?? '?'} %)</th><th className={styles.n}>Proposed ({effect.proposed ?? '-'} %)</th></tr></thead>
-          <tbody>
-            {effect.rows.map(r => <tr key={r.k}><td>{r.k}</td><td className={styles.n}>{r.now}</td><td className={styles.n}>{effect.proposed === null ? '-' : r.next}</td></tr>)}
-          </tbody>
-        </table>
-      </div>
+      {budgetError ? <Banner tone="warn" word={UNAVAILABLE}>Account facts unreadable: {budgetError}</Banner> : null}
       <p className={styles.note}>{baseLine(budget)}</p>
-      <p className={styles.note}>Streak arithmetic: {STREAK.source}; loss after the streak = 1 − (1 − p)^{STREAK.losses}. {effect.note ? `risk_budget.yaml note: ${effect.note}.` : ''}</p>
-      <p className={styles.note}>{RISK_TEXT.lots}</p>
-      <p className={styles.note}><strong>{RISK_TEXT.when}</strong></p>
-      <p className={styles.note}>{RISK_TEXT.how}</p>
+      <p className={styles.note} data-testid="settings-kite-cash">{liveCashLine(budget)}</p>
+      <p className={styles.note}>{FACTS_TEXT.sizing}</p>
+      <p className={styles.note}>{FACTS_TEXT.owner}</p>
     </section>
   );
 }

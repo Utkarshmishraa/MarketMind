@@ -55,7 +55,7 @@ def broader_context(candles: list[Candle], as_of: datetime):
         output[f"{minutes}m"] = {"closed_bars":len(aggregated),
             "as_of":aggregated[-1].close_time.isoformat() if aggregated else None,
             "ema_20":tech.ema_20 if tech else None,
-            "ema_44":tech.ema_44 if tech else None,
+            "ema_50":tech.ema_50 if tech else None,
             "ema_200":tech.ema_200 if tech else None,
             "trend":("ABOVE_EMA20" if tech.close > tech.ema_20 else "BELOW_EMA20") if tech and tech.ema_20 else "INSUFFICIENT",
             "warmup_complete":len(aggregated)>=200}
@@ -172,7 +172,7 @@ def replay_day(
         tech = compute_snapshot(prefix, "NIFTY", session_candles=session)
         regime = None
         if tech:
-            regime = classify_regime(tech.close, tech.ema_20, tech.ema_44, tech.ema_200,
+            regime = classify_regime(tech.close, tech.ema_20, tech.ema_50, tech.ema_200,
                 tech.supertrend_direction, tech.supertrend_crossover, tech.rsi,
                 tech.vwap, tech.atr, tech.atr_pct, timestamp=bar.close_time)
         matched = [d for d in recorded_decisions

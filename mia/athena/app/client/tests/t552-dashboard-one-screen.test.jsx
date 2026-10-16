@@ -38,7 +38,7 @@ const noop = () => {};
 const set = Object.fromEntries(['selected', 'heatMode', 'moversBasis', 'moversSide', 'toggleLearn', 'why', 'tour', 'glossary', 'phoneTab', 'research'].map(k => [k, noop]));
 const render = (extra = {}) => {
   const view = buildView({ config, now: NOW, insight, universe, catalogue: { rows: [] }, monitor: { data: monitorData, error: '' }, acks: { data: { acks: [] }, error: '' },
-    risk: { data: null, error: '' }, riskDay: { data: { daily_budget: 18000, one_r: 6000, used: 2210.4, used_pct: 12.3 }, error: '' }, plan: { data: null, error: '' },
+    riskDay: { data: { daily_budget: null, one_r: null, used: 2210.4, open_risk: 2210.4, used_pct: null }, error: '' }, plan: { data: null, error: '' },
     today: { data: { checks: [] } }, ui, ...extra });
   return renderToStaticMarkup(<DashboardView view={view} ui={ui} set={set} universe={universe} now={NOW} />);
 };
@@ -126,11 +126,12 @@ describe('T-547 loading before the first answer, UNAVAILABLE only for a real err
     expect(day).toContain('loading…');
     expect(day).not.toContain('UNAVAILABLE');
     expect(text(region(loading, 'needs-chips'))).toContain('loading… · waiting for the desk monitor');
-    expect(text(region(loading, 'daily-budget'))).toContain('loading…');
-    expect(text(region(loading, 'daily-budget'))).not.toMatch(/^UNAVAILABLE/);
+    expect(text(region(loading, 'open-risk'))).toContain('loading…');
+    expect(text(region(loading, 'open-risk'))).not.toMatch(/^UNAVAILABLE/);
     const loaded = render();
     expect(text(region(loaded, 'your-day-tiles'))).toContain('−₹331.96');
-    expect(text(region(loaded, 'daily-budget'))).toContain('12.3 % · ₹2,210.40 of ₹18,000.00');
+    expect(text(region(loaded, 'open-risk'))).toContain('₹2,210.40');
+    expect(loaded).not.toMatch(/Daily budget|account R|1R/);
     const failed = render({ monitor: { data: null, error: 'timed out' } });
     expect(text(region(failed, 'needs-chips'))).toContain('UNAVAILABLE · timed out');
   });

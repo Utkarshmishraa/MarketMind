@@ -92,7 +92,7 @@ export function useRiskBudget() {
   return usePoll(load, 60_000);
 }
 
-/** T-513 (D-02): the daily budget used, the same GET /risk-day the desk and Personal trades read. */
+/** T-513 (D-02) / T-885: the open risk at the stops, the same GET /risk-day the desk and Personal trades read. */
 export function useRiskDay() {
   const load = useCallback(attempt => getJson(`${orchestratorBaseUrl()}${POLL_PATHS.riskDay}`, stagedMs(attempt)), []);
   return usePoll(load, 60_000);

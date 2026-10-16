@@ -14,10 +14,10 @@ const open = (id, extra = {}) => {
   avg_price: 124.38, ltp: 107.55, pnl: -2187.25, pnl_pct: -13.53, status: 'open',
   levels: { stop: 86, trailing_stop: null, targets: [176, 215, 255], underlying_invalidation: 22457.13 },
   verdict: { action: 'HOLD', tone: 'good', headline: 'Hold — stop 86.00 · T1 176.00' },
-  // T-400: budget = 1R (Kite start-of-day cash x risk_pct), SIMULATED 1R 3,000 (design example 3).
-  sizing: { budget: 3000, budget_label: '1R (Kite start-of-day cash x your risk_pct)', risk_at_stop: 4988.75, one_lot_risk: 3150.5,
-    lots_that_fit: 0, flag: 'SKIP_SIZE', text: 'skip: one lot is above 1R', reason: null },
-  risk: { rupees_to_stop: 4988.75, reward_risk_t1: 0.77, one_r: 3000 },
+  // T-882 Tracker shape (SIMULATED): no personal 1R; the risk at the entry stop and per lot are facts.
+  sizing: { budget: null, budget_label: null, risk_at_stop: 4988.75, one_lot_risk: 3150.5,
+    lots_that_fit: null, flag: null, text: null, reason: 'no personal 1R (T-882): facts only' },
+  risk: { rupees_to_stop: 4988.75, reward_risk_t1: 0.77, one_r: null },
   risk_now: { stop: 96, stop_source: 'MIA_RULE', risk_at_stop: 1653.89, risk_at_stop_r: 0.55, exit_charges: 41.2, exit_slippage: 32.5,
     entry_charges: 40.69, r_multiple_now: 0.06, r_multiple_basis: "the trade's own risk from the stop recorded at entry", reason: null, text: null },
   time_facts: { plan_exit_at: '2026-10-08T09:45:00Z', minutes_to_plan_exit: 70, mis_square_off_at: '15:26', minutes_to_mis_square_off: 81,
@@ -28,7 +28,7 @@ const open = (id, extra = {}) => {
   };
   return {...row, status: 'OPEN', gross_since_entry: row.gross_since_entry ?? row.pnl, gross_since_entry_basis: 'Kite mark × quantity'};
 };
-const OPEN = [open(1), open(2, { pnl: 530, pnl_pct: 4.2, sizing: { budget: 3000, lots_that_fit: 2, flag: null, text: null }, verdict: { action: 'BOOK', tone: 'warn', headline: 'Book partial at T1' } }),
+const OPEN = [open(1), open(2, { pnl: 530, pnl_pct: 4.2, sizing: { budget: null, one_lot_risk: 1200, lots_that_fit: null, flag: null, text: null }, verdict: { action: 'BOOK', tone: 'warn', headline: 'Book partial at T1' } }),
   open(3, { avg_price: null, ltp: null, pnl: null, pnl_pct: null, levels: null, verdict: null, sizing: null, events: [],
     risk_now: { stop: null, risk_at_stop: null, risk_at_stop_r: null, r_multiple_now: null, reason: 'no stop', text: 'UNKNOWN: no stop set' },
     time_facts: null })];
@@ -67,7 +67,8 @@ describe('open positions blotter', () => {
     expect(t).toContain('176.00');
     expect(t).toContain('215.00');
     expect(t).toContain('HOLD');
-    expect(t).toContain('SKIP SIZE');
+    expect(t).toContain('₹3,150.50/lot');
+    expect(t).not.toMatch(/SKIP SIZE|1R|within/);
     expect(t).not.toContain('Sync now');
     expect(html).toContain('aria-expanded="false"');
   });
@@ -75,7 +76,7 @@ describe('open positions blotter', () => {
   it('puts the verdict reason and sizing text in hover titles, from the server fields unchanged', () => {
     const html = render();
     expect(html).toContain('Hold — stop 86.00 · T1 176.00');
-    expect(html).toContain('skip: one lot is above 1R');
+    expect(html).toContain('Risk of one lot from the average entry to the entry stop');
   });
 
   it('expands a row to the level ladder, contract details, events and Sync now', () => {
@@ -91,11 +92,10 @@ describe('open positions blotter', () => {
     expect(t).toContain('Limit stop advised (retired rule)');
     expect(t).toContain('Sync now');
     expect(t).toContain('Reward:risk T1 0.77');
-    // T-400 design 9.2: 1R wording replaces the old per-trade budget; risk now, R-multiple and time facts from the Tracker.
-    expect(t).toContain('Risk per trade 1R ₹3,000.00 · lots that fit 0');
-    expect(t).toContain('skip: one lot is above 1R');
-    expect(t).not.toMatch(/Per-trade budget|risk\.yaml/);
-    expect(t).toContain('Risk at stop 96.00: ₹1,653.89 = 0.55 R (incl. charges and slippage)');
+    // T-885: facts only; risk per lot and at the stop in rupees, no 1R / budget wording; R-multiple and time facts from the Tracker.
+    expect(t).toContain('Risk per lot ₹3,150.50 per lot (entry to the entry stop, gross)');
+    expect(t).not.toMatch(/1R|Risk per trade|lots that fit|Per-trade budget|risk\.yaml|0\.55 R/);
+    expect(t).toContain('Risk at stop 96.00: ₹1,653.89 (incl. charges and slippage)');
     expect(t).toContain('Now R-multiple +0.06 (LTP 107.55)');
     expect(t).toContain('Plan exit 15:15 · 70 min');
     expect(t).toContain('NRML: not auto squared off by Zerodha; an open position carries overnight (D-001)');
@@ -111,7 +111,8 @@ describe('open positions blotter', () => {
     expect(t).toContain('No MIA rule levels yet');
     expect(t).toContain('No tracker events yet');
     expect(t).toContain('UNKNOWN: no stop set');
-    expect(t).toContain('1R unavailable');
+    expect(t).toContain('Risk per lot —');
+    expect(t).not.toContain('1R');
   });
 
   it('shows MIS square-off only when MIS applies', () => {
@@ -139,8 +140,8 @@ describe('blotter display helpers', () => {
     expect(levelSummary({})).toEqual({ stop: null, trail: null, t1: null, t2: null });
     expect(lastAlertAt(OPEN[0])).toBe('2026-10-05T09:49:00Z');
     expect(lastAlertAt(OPEN[2])).toBeNull();
-    expect(sizingChip(OPEN[0])).toMatchObject({ label: 'SKIP SIZE', tone: 'warn' });
-    expect(sizingChip(OPEN[1])).toMatchObject({ label: 'OK', tone: undefined });
+    expect(sizingChip(OPEN[0])).toMatchObject({ label: '₹3,150.50/lot', tone: undefined });
+    expect(sizingChip(OPEN[1])).toMatchObject({ label: '₹1,200.00/lot', tone: undefined });
     expect(sizingChip(OPEN[2]).label).toBe('—');
   });
 });
@@ -167,7 +168,8 @@ describe('closed trades and the slim day line', () => {
     const day = { trades: 18, open_legs: 2, entries_today: 17, entries_limit: 2, wins: 7, losses: 11, realised: -2410.5, unrealised: 312.25, total: -2098.25 };
     const html = renderToStaticMarkup(<DaySummary day={day} compact title="Today" />);
     const t = text(html);
-    for (const part of ['Open 2', 'Closed 18', 'Realised −₹2,410.50', 'Open P&L +₹312.25', 'Day P&L −₹2,098.25', '17 entries today (limit 2)']) expect(t).toContain(part);
+    for (const part of ['Open 2', 'Closed 18', 'Realised −₹2,410.50', 'Open P&L +₹312.25', 'Day P&L −₹2,098.25', '17 entries today']) expect(t).toContain(part);
+    expect(t).not.toContain('(limit 2)');
     expect(html).toContain('aria-label="Today"');
     const unknown = text(renderToStaticMarkup(<DaySummary day={null} compact />));
     expect(unknown).toContain('Open —');
@@ -175,18 +177,19 @@ describe('closed trades and the slim day line', () => {
   });
 });
 
-describe('day budget header (T-400 design 9.2)', () => {
-  // SIMULATED design example 3: 1R 3,000, daily budget 9,000, realised net −2,399.65, open risk 1,653.89.
-  const day = { entries_today: 3, minutes_since_last_loss: 12, budget: { daily_budget: 9000, realised_net: -2399.65, open_risk: 1653.89,
-    used: 4053.54, remaining: 4946.46, used_pct: 45.0, one_r: 3000, one_r_available: true, daily_budget_pct_of_base: 6.0, unavailable: {} } };
-  it('prints realised net, open risk and the daily budget used, with the discipline facts', () => {
+describe('day facts header (T-400 design 9.2; T-885 facts only)', () => {
+  // T-882 /risk-day shape (SIMULATED): no daily budget or 1R; realised net and open risk are facts.
+  const day = { entries_today: 3, minutes_since_last_loss: 12, budget: { daily_budget: null, realised_net: -2399.65, open_risk: 1653.89,
+    used: 4053.54, remaining: null, used_pct: null, one_r: null, one_r_available: null, unavailable: { daily_budget: 'removed (T-882): no personal rule' } } };
+  it('prints realised net and the open risk at the stops, with the discipline facts, and no daily budget', () => {
     const t = text(renderToStaticMarkup(<DayBudget day={day} />));
-    expect(t).toContain('Realised net −₹2,399.65 · open risk ₹1,653.89 · daily budget ₹9,000.00, used 45.0 % · trade 3 today · last loss closed 12 min ago');
+    expect(t).toContain('Realised net −₹2,399.65 · open risk at the stops ₹1,653.89 · trade 3 today · last loss closed 12 min ago');
+    expect(t).not.toMatch(/budget|1R|UNAVAILABLE|used/i);
   });
-  it('says UNAVAILABLE with the first reason, never ₹0', () => {
-    const html = renderToStaticMarkup(<DayBudget day={{ budget: { daily_budget: null, unavailable: { one_r: 'Kite margins not read today' } } }} />);
-    expect(text(html)).toContain('Daily budget: UNAVAILABLE (Kite margins not read today)');
-    expect(html).toContain('data-unavailable="true"');
+  it('shows unknown facts as a dash, never ₹0', () => {
+    const html = renderToStaticMarkup(<DayBudget day={{ budget: { daily_budget: null, unavailable: { one_r: 'removed (T-882)' } } }} />);
+    expect(text(html)).toContain('Realised net — · open risk at the stops —');
+    expect(text(html)).not.toMatch(/budget|1R/i);
     expect(text(html)).not.toContain('₹0');
     expect(renderToStaticMarkup(<DayBudget day={null} />)).toBe('');
   });

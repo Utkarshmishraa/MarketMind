@@ -70,7 +70,7 @@ function check(id, title, fields) {
 /** 1. Kite login: the profile call made by Athena's GET /broker/kite/status (cached up to 5 minutes there). */
 export function kiteCheck({status, error = '', readAt = null, machine = null, routine}) {
   const why = `Kite allows one session per API key and the live machine owns it. The access token expires at ${KITE_TOKEN.expiresAt} the next day (${KITE_TOKEN.source}). A stored token can be dead; only a call proves it.`;
-  const consequence = 'prices, fills and positions stop; start-of-day cash → 1R → lots read UNAVAILABLE';
+  const consequence = 'prices, fills and positions stop; Kite cash and the lots it allows read UNAVAILABLE';
   const fix = 'Settings → Zerodha Kite, step 2 (live PC only)';
   const base = {why, consequence, fix, readAt, action: {kind: 'link', label: 'Open Settings', href: '/settings', pcOnly: true}};
   if (machine?.role === 'dev') {
@@ -78,7 +78,7 @@ export function kiteCheck({status, error = '', readAt = null, machine = null, ro
       detail: `Development PC (${machine.source}): never log in here. Kite allows one session per API key, so a login here would log the live machine out.`});
   }
   if (!status) {
-    return check('kite', 'Zerodha Kite login', {...base, state: 'UNAVAILABLE', detail: `Kite status unreadable (${error || 'Athena did not answer'}) · 1R and lots UNAVAILABLE`});
+    return check('kite', 'Zerodha Kite login', {...base, state: 'UNAVAILABLE', detail: `Kite status unreadable (${error || 'Athena did not answer'}) · Kite cash and lots UNAVAILABLE`});
   }
   const expiry = routine?.date ? `expires ${KITE_TOKEN.expiresAt} ${dayLabel(addDays(routine.date, 1))}` : `expires ${KITE_TOKEN.expiresAt} tomorrow`;
   const userLine = 'user ID: UNAVAILABLE (the status endpoint does not return a masked user ID)';
@@ -370,20 +370,20 @@ export function dataCheck({config, routine, now, facts: cf, factsError = '', hea
 
 /** 5. Start-of-day cash read (T-400): GET /api/orchestrator/risk-budget. Waits for the first read at/after the pre-open. */
 export function cashCheck({risk, riskError = '', routine, readAt = null}) {
-  const why = '1R is frozen for the day from the first Kite margins read at or after the pre-open (T-400 section 4.1), so a morning win does not raise the afternoon 1R.';
+  const why = 'The capital base is the first Kite margins read at or after the pre-open (T-400 section 4.1); the lots a card shows come from the Kite cash read with its time. Facts only (T-882): no personal risk percent or budget.';
   const preopen = routine?.phase?.times?.preopen?.[0] ?? null;
   const base = {why, readAt};
-  if (!risk) return check('risk', 'Start-of-day cash read', {...base, state: 'UNAVAILABLE', detail: `risk budget unreadable (${riskError || 'Orchestrator did not answer'}) · 1R and lots UNAVAILABLE`});
+  if (!risk) return check('risk', 'Start-of-day cash read', {...base, state: 'UNAVAILABLE', detail: `account facts unreadable (${riskError || 'Orchestrator did not answer'}) · Kite cash and lots UNAVAILABLE`});
   const cap = risk.capital || {};
   if (risk.equity !== null && risk.equity !== undefined) {
-    return check('risk', 'Start-of-day cash read', {...base, state: 'PASS', detail: `first margins read ${time(cap.as_of || risk.equity_as_of)} · today's 1R frozen · source ${risk.equity_source || cap.source || '?'}`});
+    return check('risk', 'Start-of-day cash read', {...base, state: 'PASS', detail: `first margins read ${time(cap.as_of || risk.equity_as_of)} · source ${risk.equity_source || cap.source || '?'}`});
   }
   const reason = risk.unavailable?.base || 'not read yet today';
   if (beforeMinute(routine, preopen)) {
     return check('risk', 'Start-of-day cash read', {...base, state: 'UNKNOWN', detail: `waits for the first margins read at or after ${hmText(preopen)} (T-400 section 4.1)`});
   }
-  return check('risk', 'Start-of-day cash read', {...base, state: 'FAIL', detail: `${reason} · 1R and lots UNAVAILABLE`,
-    consequence: 'idea sizing (lots) and the daily budget read UNAVAILABLE', fix: 'log in to Kite (check 1); the base is read on the next request'});
+  return check('risk', 'Start-of-day cash read', {...base, state: 'FAIL', detail: `${reason} · Kite cash and lots UNAVAILABLE`,
+    consequence: 'the lots the cash allows read UNAVAILABLE on idea cards', fix: 'log in to Kite (check 1); the base is read on the next request'});
 }
 
 const fromSessionCheck = (today, name) => (today?.checks || []).find(c => c.name === name) || null;
@@ -459,14 +459,12 @@ export function readMark(today) {
   return READ_STEPS.map(s => c[s].confirmed_at).sort().slice(-1)[0];
 }
 
-// ── risk settings (T-400) ──────────────────────────────────────────────────────────────────────────────────────────
+// ── account facts (T-400; T-882 / T-885: facts only, no personal risk percent, 1R, daily budget or capital cap) ───────
 
-const pct = v => (v === null || v === undefined ? UNAVAILABLE : `${Number(v)}%`);
-const range = rec => (Array.isArray(rec?.range) && rec.range.length === 2 ? `${rec.range[0]}-${rec.range[1]}%` : null);
-
-/** Rows for the PC. Every rupee figure carries where it came from; unknowns read UNAVAILABLE with the reason. */
-export function riskRows(risk, day, {riskError = '', dayError = '', routine} = {}) {
-  if (!risk) return [{k: 'Risk settings', v: `${UNAVAILABLE} · ${riskError || 'risk budget unreadable'}`, tone: 'critical'}];
+/** Rows for the PC: Kite facts and the open risk at the stops. Every rupee figure carries where it came from and when it
+ * was read; unknowns read UNAVAILABLE with the reason. No P&L here (P&L is on Trades only). */
+export function riskRows(risk, day, {riskError = '', dayError = '', routine, now = Date.now()} = {}) {
+  if (!risk) return [{k: 'Account facts', v: `${UNAVAILABLE} · ${riskError || 'risk-budget unreadable'}`, tone: 'critical'}];
   const cap = risk.capital || {};
   const un = risk.unavailable || {};
   const preopen = routine?.phase?.times?.preopen?.[0] ?? null;
@@ -476,20 +474,21 @@ export function riskRows(risk, day, {riskError = '', dayError = '', routine} = {
   if (risk.equity == null) baseText = waiting ? `UNKNOWN until the first margins read at or after ${hmText(preopen)}` : `${UNAVAILABLE} · ${un.base || 'not read'}`;
   else {
     const kiteBase = cap.opening_balance != null ? `Kite opening balance ${rupees(cap.opening_balance)}${cap.collateral != null ? ` − collateral ${rupees(cap.collateral)}` : ''} (collateral relation ${relation})` : 'Kite opening balance';
-    baseText = `${rupees(risk.equity)} = lower of ${kiteBase} and your cap ${cap.cap_rupees != null ? rupees(cap.cap_rupees) : 'not set'} · binding: ${cap.cap_binds ? 'your cap' : 'Kite'} · read ${time(cap.as_of)}`;
+    baseText = `${rupees(risk.equity)} = ${kiteBase} · read ${time(cap.as_of || risk.equity_as_of)}`;
   }
-  const rec = risk.recommended || {};
-  const oneR = risk.one_r != null ? `${rupees(risk.one_r)} = your ${pct(risk.risk_pct)}${range(rec.risk_pct) ? ` (recommended ${range(rec.risk_pct)})` : ''}` : `${waiting ? 'UNKNOWN' : UNAVAILABLE} · ${un.one_r || 'no base yet'}`;
-  const used = day && day.used != null ? `used ${rupees(day.used)}` : `used ${UNAVAILABLE}${day?.unavailable?.used ? ` (${day.unavailable.used})` : dayError ? ` (${dayError})` : ''}`;
-  const budget = risk.daily_budget_rupees != null
-    ? `${risk.daily_limit_r} R = ${rupees(risk.daily_budget_rupees)} · ${used} = realised net loss + loss if every stop fills, from entry, charges included`
-    : `${risk.daily_limit_r ?? '?'} R · ${waiting ? 'UNKNOWN' : UNAVAILABLE} until 1R is known`;
-  const capRow = risk.max_capital_per_trade_rupees != null ? `${pct(risk.max_capital_per_trade_pct)} = ${rupees(risk.max_capital_per_trade_rupees)} per trade` : `${pct(risk.max_capital_per_trade_pct)} of the base`;
+  const liveCash = risk.live_cash ?? cap.live_cash ?? null;
+  const cashAt = cap.live_cash_as_of || null;
+  const cashAge = cashAt ? ageSeconds(cashAt, now) : null;
+  const cashText = liveCash != null
+    ? `${rupees(liveCash)} · read ${cashAt ? `${time(cashAt)} (${ageText(cashAge)} ago)` : 'time unknown'}`
+    : `${waiting ? 'UNKNOWN' : UNAVAILABLE} · ${un.live_cash || 'not read'}`;
+  const openRisk = day && day.open_risk != null
+    ? `${rupees(day.open_risk)} · from entry to each current stop, charges and slippage included`
+    : `${UNAVAILABLE}${day?.unavailable?.open_risk ? ` (${day.unavailable.open_risk})` : day?.unavailable?.used ? ` (${day.unavailable.used})` : dayError ? ` (${dayError})` : ''}`;
   return [
-    {k: 'Base for 1R', v: baseText, tone: risk.equity == null ? 'action' : ''},
-    {k: '1R', v: oneR, tone: risk.one_r == null ? 'action' : ''},
-    {k: 'Daily budget', v: budget, tone: risk.daily_budget_rupees == null ? 'action' : ''},
-    {k: 'Capital cap', v: capRow},
+    {k: 'Capital base (Kite)', v: baseText, tone: risk.equity == null ? 'action' : ''},
+    {k: 'Kite cash now', v: cashText, tone: liveCash == null ? 'action' : ''},
+    {k: 'Open risk at the stops', v: openRisk, tone: day && day.open_risk != null ? '' : 'action'},
   ];
 }
 

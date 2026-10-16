@@ -1,7 +1,7 @@
 import {clampAge, timestampAge} from '@/lib/ist-format';
 // T-391 Personal trades v2: pure view-model. Every figure comes from the Trade Tracker personal payloads
 // (/api/tracker/personal/positions?status=all, /api/tracker/personal/trades), GET /api/orchestrator/risk-day (T-400) and
-// MIA's config files (server-config.js). Nothing here computes risk from assumptions: risk, R, charges, budget and slip
+// MIA's config files (server-config.js). Nothing here computes risk from assumptions: risk, trade R, charges and slip
 // are the backend's numbers. The few sums and ratios below (points × quantity, a level's distance ÷ the entry risk) are
 // arithmetic on those numbers, each labelled with its basis. A missing input is UNAVAILABLE or UNKNOWN, never 0.
 // Decision support only: nothing here places, modifies or cancels an order.
@@ -28,8 +28,8 @@ export const BACKEND_TICKETS = Object.freeze([
   {id: 'T-391.BE2', field: 'nightly reconcile endpoint (Kite fills vs Console tradebook by trade id, qty, price; modelled charges vs contract note)', where: 'Reconcile block and strip state'},
   {id: 'T-391.BE3', field: 'exit source on a closed leg (your order / broker MIS square-off) and the RMS charge in the net', where: 'fact "exit by broker square-off"'},
   {id: 'T-391.BE4', field: 'MAE / MFE and price after the exit on a closed leg', where: 'step 7'},
-  {id: 'T-391.BE5', field: 'levels_at_entry and the 1R of the trade day on every leg (open view and closed history)', where: 'stop recorded at entry on open legs; R (acct) for earlier days'},
-  {id: 'T-391.BE6', field: 'sizing at entry (lots that fit, binding limit) stored with each closed leg', where: 'rule check "size within the lots that fit"'},
+  {id: 'T-391.BE5', field: 'levels_at_entry on every leg (open view and closed history)', where: 'stop recorded at entry on open legs'},
+  {id: 'T-391.BE6', field: 'sizing at entry (lots the cash allowed) stored with each closed leg', where: 'rule check "size within the lots the cash allowed"'},
 ]);
 export const ticket = id => BACKEND_TICKETS.find(t => t.id === id);
 export const unavailableText = (reason, id) => `${UNAVAILABLE}: ${reason}${id ? ` (backend ticket ${id})` : ''}`;
@@ -70,16 +70,9 @@ export function ageText(seconds) {
   return s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`;
 }
 
-// ── R labels: "trade R" and "R (acct)" are always apart; a bare R never appears ────────────────────────────────
+// ── R label: only "trade R", a trade's OWN risk at its entry stop; no account unit (T-882 / T-885), a bare R never appears ──
 /** A multiple of the trade's own risk (from the stop recorded at entry). */
 export function fmtTradeR(v) { return isNum(v) ? `${fmtRMultiple(v)} trade R` : `trade R ${UNKNOWN}`; }
-/** Rupees ÷ 1R (your risk per trade today). */
-export function fmtAcctR(v, {signed = false} = {}) {
-  if (!isNum(v)) return `R (acct) ${UNKNOWN}`;
-  const n = Number(v);
-  return `${signed ? fmtRMultiple(n) : `${n < 0 ? '−' : ''}${IN(Math.abs(n))}`} R (acct)`;
-}
-export const acctR = (rupees, oneR) => (isNum(rupees) && isNum(oneR) && Number(oneR) > 0 ? Number(rupees) / Number(oneR) : null);
 
 // ── Events ─────────────────────────────────────────────────────────────────────────────────────────────────────
 /** Event objects ({type, at, price, message}); the closed-trades endpoint sends type names only (no time). */
@@ -250,10 +243,7 @@ export function stripFigures({day, positions, riskDay, riskDayError, sync, asOf,
   const todayNet = aggregatePnlContract(closedToday, 'net_today');
   out.realised = {value: todayNet.value, label: 'Realised today', sub: todayNet.value == null ? `net ${UNAVAILABLE}: ${todayNet.reason}` : todayNet.basis || 'Tracker net_today contract'};
   out.gross = {value: todayGross.value, sub: todayGross.value == null ? `${UNAVAILABLE}: ${todayGross.reason}` : todayGross.basis || 'Tracker pnl_today contract'};
-  // T-461 (risk second opinion): today's charges also in R when 1R is known (riskDay.one_r), never guessed otherwise.
-  const chargesR = acctR(todayCharges.value, riskDay?.one_r);
-  out.charges = {value: todayCharges.value, r: chargesR,
-    rText: chargesR != null ? `= ${fmtAcctR(chargesR)}` : (todayCharges.value == null ? null : 'R unknown (1R not read)'),
+  out.charges = {value: todayCharges.value,
     sub: todayCharges.value == null ? `${UNAVAILABLE}: ${todayCharges.reason}` : todayCharges.basis || 'Tracker charges_today contract'};
   const openSnapshot = Array.isArray(positions) ? openPnlSnapshot(positions) : null;
   out.open = openSnapshot
@@ -281,8 +271,8 @@ export function cashLine(riskDay, riskDayError, now = Date.now()) {
 /**
  * User decision 8 Oct 2026 (second risk opinion §3): two plain facts from the Tracker day block, no threshold, nothing
  * blocked (D-006). giveBack: today's peak realised net (closed legs, exit order, net of charges) and how much of it has
- * been given back since, in ₹ and R (acct). entries: entries today vs the advisory trades_per_day, with the flag text
- * from the 10th entry. Missing inputs say so in words.
+ * been given back since, in ₹. entries: legs opened today, a count only (no personal limit since T-882). Missing
+ * inputs say so in words.
  */
 export function dayDiscipline(day) {
   const d = day || null;
@@ -293,17 +283,15 @@ export function dayDiscipline(day) {
   if (peak === null || given === null) {
     giveBack = {state: 'unavailable', value: null, text: UNAVAILABLE, sub: d?.give_back_reason || 'the Tracker day block has no give-back figures', basis};
   } else {
-    const r = num(d.given_back_from_peak_r), pct = num(d.given_back_pct_of_peak);
-    giveBack = {state: 'ok', value: given, peak, at, r, pct,
-      text: `${fmtRupees(given, {signed: false})}${r !== null ? ` · ${fmtAcctR(r)}` : ''}`,
+    const pct = num(d.given_back_pct_of_peak);
+    giveBack = {state: 'ok', value: given, peak, at, pct,
+      text: fmtRupees(given, {signed: false}),
       sub: `from peak ${fmtRupees(peak)}${at ? ` at ${at}` : ' (start of day)'}${pct !== null ? ` · ${IN(pct, 1)}% of the peak` : ''} · net, closed legs`,
       basis};
   }
   const a = d?.entries_advisory || null;
-  const limit = num(a?.limit), entries = num(d?.entries_today);
-  const entriesFact = {value: entries, limit, reached: a?.reached === true, flag: a?.reached ? a.text : null,
-    sub: limit !== null ? `of ${limit} advisory · legs opened today` : 'legs opened today · no advisory limit read',
-    basis: a?.basis || 'entry = a leg opened today (first fill); carried legs are not entries', source: a?.source || null,
+  const entriesFact = {value: num(d?.entries_today), sub: 'legs opened today',
+    basis: a?.basis || 'entry = a leg opened today (first fill); carried legs are not entries',
     history: a?.history?.basis || null};
   return {giveBack, entries: entriesFact};
 }
@@ -321,17 +309,9 @@ export function stopRisk({riskDay, riskDayError} = {}) {
       text: `${UNAVAILABLE}: ${reason}`, floorText: floor != null ? `at least ${fmtRupees(floor, {signed: false})} from entry on the legs with a stop` : null,
       noAlert: missing.some(l => /no stop/.test(String(l.reason || ''))) ? 'no stop alert can fire on a leg without a stop' : null};
   }
-  return {state: 'ok', value: riskDay.open_risk, oneR: num(riskDay.one_r),
-    text: `${fmtRupees(riskDay.open_risk, {signed: false})}${isNum(riskDay.one_r) ? ` = ${fmtAcctR(acctR(riskDay.open_risk, riskDay.one_r))}` : ''}`,
+  return {state: 'ok', value: riskDay.open_risk,
+    text: fmtRupees(riskDay.open_risk, {signed: false}),
     sub: 'from entry to each current stop, charges and slippage included'};
-}
-
-/** Daily budget (ADVISORY, D-006): used_pct of the budget, or UNAVAILABLE with the reason (which names the leg). */
-export function budgetLine(riskDay) {
-  if (!riskDay) return null;
-  if (!isNum(riskDay.daily_budget)) return `Daily budget ADVISORY: ${UNAVAILABLE} (${riskDay.unavailable?.daily_budget || '1R unavailable'})`;
-  if (!isNum(riskDay.used_pct)) return `Daily budget ADVISORY ${fmtRupees(riskDay.daily_budget, {signed: false})}: used ${UNAVAILABLE} (${riskDay.unavailable?.used || 'an input is unknown'})`;
-  return `Daily budget ADVISORY ${fmtRupees(riskDay.daily_budget, {signed: false})}: used ${Number(riskDay.used_pct).toFixed(1)} % · realised net ${fmtRupees(riskDay.realised_net)} · open risk ${fmtRupees(riskDay.open_risk, {signed: false})} · information only, nothing is blocked`;
 }
 
 // ── Lanes, rows, filters ───────────────────────────────────────────────────────────────────────────────────────
@@ -406,10 +386,9 @@ export function writeBandOpen(v, storage) {
 }
 /**
  * The folded band's one line: the four figures a trader checks first, each with its word. Every warning the open band
- * shows stays here as a word (STALE fills, loss-at-stops UNAVAILABLE, the advisory entries flag, an unknown daily
- * budget), so folding never hides one. Returns {parts: [{key, label, value, tone?}], warn: boolean, title}.
+ * shows stays here as a word (STALE fills, loss-at-stops UNAVAILABLE), so folding never hides one. Returns {parts: [{key, label, value, tone?}], warn: boolean, title}.
  */
-export function bandLine(strip, {budget = null, afterClose = false} = {}) {
+export function bandLine(strip, {afterClose = false} = {}) {
   if (!strip) return {parts: [], warn: false, title: ''};
   const r = strip.risk || {};
   const stale = Boolean(strip.stale) && !afterClose;
@@ -418,9 +397,8 @@ export function bandLine(strip, {budget = null, afterClose = false} = {}) {
     {key: 'realised', label: strip.realised?.label || 'Realised today', value: fmtRupees(strip.realised?.value), tone: tone(strip.realised?.value)},
     {key: 'open', label: 'Open P&L', value: `${fmtRupees(strip.open?.value)}${stale ? ' · fills STALE' : ''}`, tone: stale ? 'act' : tone(strip.open?.value)},
     {key: 'risk', label: 'Loss if every stop fills', value: r.state === 'ok' ? r.text : UNAVAILABLE, tone: r.state === 'unavailable' ? 'act' : undefined},
-    {key: 'trades', label: 'Trades today', value: `${fmtInt(strip.trades?.value)}${strip.discipline?.entries?.reached ? ' · advisory limit reached' : ''}`, tone: strip.discipline?.entries?.reached ? 'act' : undefined},
+    {key: 'trades', label: 'Trades today', value: fmtInt(strip.trades?.value)},
   ];
-  if (budget && /UNAVAILABLE/.test(budget)) parts.push({key: 'budget', label: 'Daily budget', value: UNAVAILABLE, tone: 'act'});
   const warn = parts.some(p => p.tone === 'act');
   return {parts, warn, title: parts.map(p => `${p.label} ${p.value}`).join(' · ')};
 }
@@ -531,7 +509,7 @@ export function rowView(row, ctx = {}) {
  * link), exit at or before the stop (the Tracker's exit_slip), exit before the plan time, size within the lots that fit
  * (needs sizing at entry). Status KEPT / BROKEN / N/A / UNAVAILABLE; "to learn" names only broken rules and their cost.
  */
-export function closedReview(t = {}, {config, oneR, now = Date.now()} = {}) {
+export function closedReview(t = {}, {config, now = Date.now()} = {}) {
   const f = config?.facts || {};
   const checks = [];
   const entryStop = entryStopOf({...t, exit_at: t.exit_at ?? null});
@@ -564,7 +542,7 @@ export function closedReview(t = {}, {config, oneR, now = Date.now()} = {}) {
   if (entryStop.stop == null) checks.push({id: 'exitStop', label: 'Exit at or before the stop', status: 'N/A', detail: 'no stop recorded'});
   else if (slip && isNum(slip.points)) {
     checks.push({id: 'exitStop', label: 'Exit at or before the stop', status: 'BROKEN', slip,
-      detail: `exit ${fmtPrice(t.exit_price)} was ${IN(slip.points)} pts past the stop ${fmtPrice(slip.stop)}: ${fmtRupees(slip.rupees, {signed: false})}${isNum(slip.of_trade_risk) ? ` = ${IN(slip.of_trade_risk)} trade R` : ''}${isNum(slip.r) ? ` = ${fmtAcctR(slip.r)}` : ''}`});
+      detail: `exit ${fmtPrice(t.exit_price)} was ${IN(slip.points)} pts past the stop ${fmtPrice(slip.stop)}: ${fmtRupees(slip.rupees, {signed: false})}${isNum(slip.of_trade_risk) ? ` = ${IN(slip.of_trade_risk)} trade R` : ''}`});
   } else checks.push({id: 'exitStop', label: 'Exit at or before the stop', status: 'KEPT', detail: hasEventType(t, 'STOP_HIT') ? 'stop reached; exit not past it' : 'stop not reached'});
   // 5 exit before the plan time
   const exitDay = istDay(t.exit_at), entryDay = istDay(t.entry_at);
@@ -576,7 +554,7 @@ export function closedReview(t = {}, {config, oneR, now = Date.now()} = {}) {
       : {id: 'plan', label: `Exit before the plan time ${f.planExit}`, status: at <= f.planExit ? 'KEPT' : 'BROKEN', detail: `exit ${at} (early_exit.yaml)`});
   }
   // 6 size
-  checks.push({id: 'size', label: 'Size within the lots that fit', status: UNAVAILABLE, detail: 'sizing at entry is not stored with a closed leg (backend ticket T-391.BE6)'});
+  checks.push({id: 'size', label: 'Size within the lots the cash allowed', status: UNAVAILABLE, detail: 'sizing at entry is not stored with a closed leg (backend ticket T-391.BE6)'});
   const broken = checks.filter(c => c.status === 'BROKEN');
   const learn = broken.length
     ? broken.map(c => (c.id === 'exitStop' ? `Exit past the stop cost ${fmtRupees(c.slip.rupees, {signed: false})}${isNum(c.slip.of_trade_risk) ? ` (${IN(c.slip.of_trade_risk)} trade R)` : ''}: exit with a limit order when the stop is reached.`
@@ -584,7 +562,7 @@ export function closedReview(t = {}, {config, oneR, now = Date.now()} = {}) {
         : c.id === 'window' ? `Entry outside the entry window (${c.detail}).`
           : c.id === 'plan' ? `Exit after the plan time (${c.detail}).` : c.label)).join(' ')
     : 'Nothing broken.';
-  return {checks, broken, learn, oneR: num(oneR), today: exitDay === istDay(now)};
+  return {checks, broken, learn, today: exitDay === istDay(now)};
 }
 
 /** "exit 3 min after the stop was reached": needs today's STOP_HIT event time (the trades endpoint sends no times). */
@@ -661,13 +639,13 @@ export function rBuckets(trades = []) {
     n: known.length, unknown: trades.length - known.length};
 }
 
-/** Equity by day from the analytics payload: day net, cumulative and drawdown in ₹, drawdown in R (acct) at today's 1R. */
-export function equityByDay(points = [], cells = [], oneR = null) {
+/** Equity by day from the analytics payload: day net, cumulative and drawdown in ₹ (facts; no account R unit, T-885). */
+export function equityByDay(points = [], cells = []) {
   const lastOfDay = {};
   for (const p of Array.isArray(points) ? points : []) lastOfDay[p.date || istDay(p.at)] = p;
   const net = Object.fromEntries((Array.isArray(cells) ? cells : []).map(c => [c.date, c]));
   return Object.keys(lastOfDay).sort().map(d => ({date: d, net: net[d]?.net_pnl ?? null, n: net[d]?.n_trades ?? null,
-    cumulative: lastOfDay[d].equity, drawdown: lastOfDay[d].drawdown, drawdownR: acctR(lastOfDay[d].drawdown, oneR)}));
+    cumulative: lastOfDay[d].equity, drawdown: lastOfDay[d].drawdown}));
 }
 
 /**

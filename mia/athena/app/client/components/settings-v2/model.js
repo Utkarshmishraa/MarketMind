@@ -63,7 +63,7 @@ export function kiteState({status, statusError = '', phase = null, machineRole =
     const frozen = frozenAt ? `from ${frozenAt}` : '(no start-of-day cash was read today)';
     return {...base, code: 'ENDED_IN_SESSION', tag: 'ENDED', tone: 'crit', attention: true, login: 'Log in again now',
       line: `Session ended (noticed ${noticed}) · invalidated during the session`,
-      banner: `Kite session ended (noticed ${noticed}) · quotes, fills and positions stopped · today's 1R stays frozen ${frozen} · log in again now (step 2, live PC).`};
+      banner: `Kite session ended (noticed ${noticed}) · quotes, fills and positions stopped · today's capital base stays as read ${frozen} · log in again now (step 2, live PC).`};
   }
   if (phase && (phase.id === 'EARLY' || phase.id === 'PREOPEN')) {
     return {...base, code: 'BEFORE_OPEN', tag: 'LOG IN', tone: 'act', attention: true,
@@ -202,30 +202,12 @@ export function keyRows(rows, {times = null, eraId = null} = {}) {
     });
   };
   const gateValue = (fn) => (gate ? fn(gate) : `${UNAVAILABLE} (risk.yaml idea_gate unreadable)`);
-  const capBlock = byId['limits.capital_base']?.value;
 
-  // Risk and sizing (all ADVISORY by design, D-006)
-  add({id: 'limits.risk_pct', label: 'Risk per trade (1R)', group: 'Risk and sizing',
-    value: r => (num(r.value) !== null ? `${r.value} %` : shown(r)), rec: () => 'your setting · recommended 0.5-1 % (T-400 §8)',
-    meaning: '1R = this percent of the base (start-of-day cash, capped). Never clamped; there is no rupee ceiling.',
-    source: 'risk_budget.yaml risk_budget.risk_pct'});
-  add({id: 'limits.daily_limit_r', label: 'Daily loss budget', group: 'Risk and sizing',
-    value: r => (num(r.value) !== null ? `${r.value} R` : shown(r)), rec: () => 'your setting · recommended 2-3 R (practitioner convention)',
-    meaning: 'Used = realised net loss + loss if every stop fills, from entry, charges included. An alert when used, never a block.',
-    source: 'risk_budget.yaml risk_budget.daily_limit_r; T-400 review M1'});
-  add({id: 'limits.risk_budget', key: 'max_capital_per_trade_pct', label: 'Capital cap per trade', group: 'Risk and sizing',
-    value: r => (num(r?.value?.max_capital_per_trade_pct) !== null ? `${r.value.max_capital_per_trade_pct} % of the base` : null),
-    rec: () => 'your setting · no published standard',
-    meaning: 'The most premium in one trade, as a percent of the base; the worst case (premium to zero) is shown in R beside it.',
-    source: 'risk_budget.yaml risk_budget.max_capital_per_trade_pct'});
-  add({id: 'limits.capital_base', key: 'trading_capital_cap_rupees', label: 'Trading capital cap', group: 'Risk and sizing',
-    value: r => rupees(num(r?.value?.trading_capital_cap_rupees)) || 'not set (the Kite figure alone is the base)',
-    rec: () => 'your setting (open question 2)',
-    meaning: `Base = the lower of the Kite opening balance (less collateral while the relation is ${capBlock?.collateral_in_opening_balance || 'UNVERIFIED'}) and this figure, never the higher.`,
-    source: 'risk_budget.yaml risk_budget.equity.trading_capital_cap_rupees'});
-  add({id: 'limits.guardrails_enabled', label: 'Personal guardrails', group: 'Risk and sizing',
-    value: r => (r.value === true ? 'on' : r.value === false ? 'off' : shown(r)), rec: () => 'D-006',
-    meaning: 'Optional advisory warnings from your own trades; nothing is blocked.', source: 'guardrails.yaml enabled'});
+  // Sizing (T-882 / T-885, owner 16 Oct: "a market standard application"): facts only, no personal rule rows
+  add({key: 'sizing_facts', label: 'Sizing', group: 'Risk and sizing', chipRow: () => ({enforcement: 'ADVISORY'}),
+    value: () => 'facts only', rec: () => 'owner decision 16 Oct (T-882)',
+    meaning: 'Cards show the risk per lot at the stop (all-in), the premium per lot and the lots the Kite cash allows, with the cash read time. MarketMind sets no personal sizing rule.',
+    source: 'Kite margins (read-only); contract lot size'});
 
   // Idea gate
   add({id: 'rules.risk_gate_mode', label: 'Idea gate mode', group: 'Idea gate', rec: () => 'fail closed',
@@ -307,77 +289,26 @@ export function keyRows(rows, {times = null, eraId = null} = {}) {
 
 export const KEY_GROUPS = ['All', 'Risk and sizing', 'Idea gate', 'Alerts', 'Session', 'Safety'];
 
-// ── risk % change effect (trader review must-fix 5) ──────────────────────────────────────────────────────────────────
-// T-400 §11 example 7 (source L7): with a no-edge loss rate of 55 %, the typical worst losing streak in 100 trades is
-// about 6.37 losses; the drawdown after it is 1 - (1 - p)^6.37 and the recovery needed is L / (1 - L).
-export const STREAK = Object.freeze({losses: 6.37, source: 'T-400 §11 example 7 (L7: no-edge loss rate 55 %, worst streak in 100 trades)'});
-
-export function streakCost(pct) {
-  const p = num(pct);
-  if (p === null || p <= 0 || p >= 100) return null;
-  const loss = 1 - (1 - p / 100) ** STREAK.losses;
-  return {lossPct: Math.round(loss * 1000) / 10, recoveryPct: Math.round((loss / (1 - loss)) * 1000) / 10};
-}
-
-/** A proposed risk percent typed by the user: a positive number below 100, NOT clamped to the recommended range. */
-export function parseProposed(text) {
-  const v = Number(String(text ?? '').replace(',', '.').trim());
-  return Number.isFinite(v) && v > 0 && v < 100 ? v : null;
-}
-
-/**
- * The effect panel: 1R, the daily budget and the capital cap now and at the proposed percent, plus the streak.
- * Money reads UNAVAILABLE (with the reason) whenever the risk budget has no base: never a default figure.
- */
-export function riskEffect(budget, proposed) {
-  const base = num(budget?.equity) !== null && budget.equity > 0 ? budget.equity : null;
-  const reason = budget
-    ? (budget.unavailable?.base || budget.unavailable?.one_r || 'no margins read today')
-    : 'risk budget unreadable (/api/orchestrator/risk-budget)';
-  const pct = num(budget?.risk_pct);
-  const k = num(budget?.daily_limit_r);
-  const cpct = num(budget?.max_capital_per_trade_pct);
-  const p = num(proposed);
-  const money = (v) => (v === null ? `${UNAVAILABLE} (${reason})` : `₹${v.toLocaleString('en-IN', {maximumFractionDigits: 2})}`);
-  const r2 = v => Math.round(v * 100) / 100;
-  const oneR = q => (base !== null && q !== null ? r2(base * q / 100) : null);
-  const daily = q => (oneR(q) !== null && k !== null ? r2(oneR(q) * k) : null);
-  const cap = base !== null && cpct !== null ? r2(base * cpct / 100) : null;
-  const sNow = streakCost(pct), sNew = streakCost(p);
-  const streakText = s => (s ? `−${s.lossPct} % of the base (recovery needs ${s.recoveryPct} %)` : UNAVAILABLE);
-  const range = budget?.recommended?.risk_pct?.range;
-  const outside = p !== null && Array.isArray(range) && range.length === 2 && (p < range[0] || p > range[1]);
-  return {
-    available: base !== null,
-    reason: base === null ? reason : null,
-    current: pct, proposed: p,
-    rows: [
-      {k: '1R', now: money(oneR(pct)), next: money(oneR(p))},
-      {k: `Daily budget (${k ?? '?'} R)`, now: money(daily(pct)), next: money(daily(p))},
-      {k: `Capital cap per trade (${cpct ?? '?'} %, unchanged by the risk percent)`, now: money(cap), next: money(cap)},
-      {k: `Worst typical losing streak (${STREAK.losses} losses)`, now: streakText(sNow), next: streakText(sNew)},
-    ],
-    recommended: Array.isArray(range) ? `${range[0]}-${range[1]} %` : null,
-    outside,
-    note: budget?.recommended?.risk_pct?.note || null,
-  };
-}
-
-/** The base line: "base ₹x · Kite opening balance − collateral (relation …) · your cap ₹y · binding: …". */
+/** The base line (facts only, T-885): "Base ₹x · Kite opening balance ₹y − collateral ₹z (collateral relation …)". */
 export function baseLine(budget) {
   const c = budget?.capital;
-  if (!c) return `Base ${UNAVAILABLE}: ${budget?.unavailable?.base || 'risk budget unreadable'}`;
+  if (!c) return `Base ${UNAVAILABLE}: ${budget?.unavailable?.base || 'risk-budget unreadable'}`;
   const base = rupees(num(c.base));
   const opening = rupees(num(c.opening_balance));
   const coll = rupees(num(c.collateral));
-  const cap = rupees(num(c.cap_rupees));
-  const binding = num(c.base) === null ? 'none (base unknown)' : c.cap_binds ? 'your cap' : 'the Kite start-of-day cash';
   return [
     `Base ${base || `${UNAVAILABLE} (${budget?.unavailable?.base || 'not read'})`}`,
     `Kite opening balance ${opening || UNAVAILABLE}${coll ? ` − collateral ${coll}` : ''} (collateral relation ${c.collateral_relation || 'UNVERIFIED'})`,
-    `your cap ${cap || 'not set'}`,
-    `binding: ${binding}`,
   ].join(' · ');
+}
+
+/** Kite live cash with its read time (facts only, T-885), or UNAVAILABLE with the reason. */
+export function liveCashLine(budget) {
+  const cash = num(budget?.live_cash ?? budget?.capital?.live_cash ?? null);
+  if (cash === null) return `Kite cash ${UNAVAILABLE}: ${budget?.unavailable?.live_cash || (budget ? 'not read' : 'risk-budget unreadable')}`;
+  const at = budget?.capital?.live_cash_as_of;
+  const clock = at ? istNow(at) : null;
+  return `Kite cash ${rupees(cash)}${clock ? ` · read ${hmText(clock.minutes)}` : ' · read time unknown'}`;
 }
 
 /** When the base was frozen today, as HH:MM IST, or null. */

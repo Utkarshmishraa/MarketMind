@@ -997,7 +997,7 @@ settings:
     path: minimum_candles
   default:
     EMA_20: 40
-    EMA_44: 88
+    EMA_50: 100
     EMA_200: 200
     SUPERTREND: 14
     RSI: 28
@@ -1040,14 +1040,14 @@ settings:
     bullish_interpretation: price above EMA20 and EMA20 sloping up
     bearish_interpretation: price below EMA20 and EMA20 sloping down
     neutral_interpretation: price at EMA20 or EMA20 flat
-  - name: EMA_44
+  - name: EMA_50
     enabled: true
     timeframe: 5m
     parameters:
-      period: 44
+      period: 50
     role: CONTEXT
-    bullish_interpretation: EMA20 above EMA44 - short trend bullish
-    bearish_interpretation: EMA20 below EMA44 - short trend bearish
+    bullish_interpretation: EMA20 above EMA50 - short trend bullish
+    bearish_interpretation: EMA20 below EMA50 - short trend bearish
     neutral_interpretation: EMAs crossed or converging
   - name: EMA_200
     enabled: true

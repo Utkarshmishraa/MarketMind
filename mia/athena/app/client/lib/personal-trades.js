@@ -22,9 +22,8 @@ export function fmtRupees(v, { signed = true } = {}) {
 }
 export function fmtPct(v) { return isNum(v) ? `${sign(Number(v))}${IN(Math.abs(Number(v)))}%` : DASH; }
 export function fmtR(v) { return isNum(v) ? `${sign(Number(v))}${IN(Math.abs(Number(v)))}R` : DASH; }
-// T-400 wording (review should-fix 1): "R" alone is always 1R, the budget unit ("0.55 R"); a multiple of the trade's own
-// risk is an "R-multiple" and is written as a bare signed number ("+0.06") beside that label.
-export function fmtInR(v) { return isNum(v) ? `${Number(v) < 0 ? '−' : ''}${IN(Math.abs(Number(v)))} R` : DASH; }
+// T-885 (T-882 client half): there is no personal account unit. "R" is only ever a trade's OWN risk at its entry stop;
+// a multiple of it is an "R-multiple", written as a bare signed number ("+0.06") beside that label.
 export function fmtRMultiple(v) { return isNum(v) ? `${sign(Number(v))}${IN(Math.abs(Number(v)))}` : DASH; }
 const fmtMin = v => (isNum(v) ? `${Math.round(Number(v))} min` : null);
 export function fmtInt(v) { return isNum(v) ? Number(v).toLocaleString('en-IN') : DASH; }
@@ -237,13 +236,14 @@ export function lastAlertAt(p = {}) {
   return best ? best.at : null;
 }
 
-// Label for the sizing chip: the Tracker's flag as written, "OK" when one lot fits within 1R, "—" when unknown.
+// Sizing chip (T-885, facts only): the risk of ONE lot from the average entry to the entry stop (rupees, gross), "—"
+// when unknown. A Tracker flag, if one is ever sent, is shown as written.
 export function sizingChip(p = {}) {
   const s = sizingOf(p);
   if (!s) return { label: DASH, tone: undefined, title: 'No sizing information from the Trade Tracker' };
-  const title = s.text || (s.budget == null ? (s.reason || '1R unavailable') : 'within 1R');
+  const title = s.text || 'Risk of one lot from the average entry to the entry stop (before charges). A fact, not an instruction.';
   if (s.flag) return { label: String(s.flag).replace(/_/g, ' '), tone: 'warn', title };
-  return { label: isNum(s.lotsThatFit) ? 'OK' : DASH, tone: undefined, title };
+  return { label: isNum(s.oneLotRisk) ? `${fmtRupees(s.oneLotRisk, { signed: false })}/lot` : DASH, tone: undefined, title };
 }
 
 export function sortedEvents(events) {
@@ -373,25 +373,21 @@ export function verdictOf(p = {}) {
   return v && typeof v.action === 'string' && v.headline ? v : null;
 }
 
-// Sizing information from the Tracker (1R vs risk at the rule stop). Never a stop or an exit instruction.
-// T-400: budget is 1R in rupees (Kite start-of-day cash x your risk_pct), null when 1R is unavailable.
+// Sizing FACTS from the Tracker (T-882 / T-885): risk at the entry stop and the risk of one lot, in rupees. There is no
+// personal budget: the Tracker's sizing.budget is null by design and is not read. Never a stop or an exit instruction.
 export function sizingOf(p = {}) {
   const s = p.sizing;
   if (!s) return null;
   return {
-    budget: num(s.budget), budgetLabel: s.budget_label || null, riskAtStop: num(s.risk_at_stop), oneLotRisk: num(s.one_lot_risk),
-    lotsThatFit: num(s.lots_that_fit), flag: s.flag || null, text: s.text || null, reason: s.reason || null,
+    riskAtStop: num(s.risk_at_stop), oneLotRisk: num(s.one_lot_risk),
+    flag: s.flag || null, text: s.text || null,
   };
 }
 
-// "1R ₹3,000.00 · lots that fit 1", or "1R unavailable" (+ the Tracker's reason when it says more). Never 0.
-export function oneRLine(sizing) {
-  if (!sizing) return '1R unavailable';
-  if (sizing.budget == null) {
-    const why = sizing.reason && sizing.reason !== '1R unavailable' ? ` (${sizing.reason})` : '';
-    return `1R unavailable${why}`;
-  }
-  return `1R ${fmtRupees(sizing.budget, { signed: false })} · lots that fit ${isNum(sizing.lotsThatFit) ? sizing.lotsThatFit : DASH}`;
+// "₹1,250.00 per lot (entry to the entry stop, gross)", or "—" when the Tracker has no stop for it.
+export function riskPerLotLine(sizing) {
+  if (!sizing || sizing.oneLotRisk == null) return DASH;
+  return `${fmtRupees(sizing.oneLotRisk, { signed: false })} per lot (entry to the entry stop, gross)`;
 }
 
 // Design 9.2: risk at the CURRENT stop, from the average entry, incl. entry and exit charges and exit slippage (review M1).
@@ -403,13 +399,12 @@ export function riskNowLine(p = {}) {
   if (!isNum(r.risk_at_stop)) {
     return { text: `Risk at stop ${fmtPrice(r.stop)}: UNKNOWN${r.reason ? ` (${r.reason})` : ''}`, unknown: true, source: src };
   }
-  const inR = isNum(r.risk_at_stop_r) ? fmtInR(r.risk_at_stop_r) : 'R UNKNOWN (1R unavailable)';
-  return { text: `Risk at stop ${fmtPrice(r.stop)}: ${fmtRupees(r.risk_at_stop, { signed: false })} = ${inR} (incl. charges and slippage)`,
+  return { text: `Risk at stop ${fmtPrice(r.stop)}: ${fmtRupees(r.risk_at_stop, { signed: false })} (incl. charges and slippage)`,
     unknown: false, source: src,
-    title: `From the average entry to the current stop (${src || 'stop'}), incl. entry charges ${fmtRupees(r.entry_charges, { signed: false })}, exit charges ${fmtRupees(r.exit_charges, { signed: false })} and exit slippage ${fmtRupees(r.exit_slippage, { signed: false })}. R = 1R, your risk per trade.` };
+    title: `From the average entry to the current stop (${src || 'stop'}), incl. entry charges ${fmtRupees(r.entry_charges, { signed: false })}, exit charges ${fmtRupees(r.exit_charges, { signed: false })} and exit slippage ${fmtRupees(r.exit_slippage, { signed: false })}.` };
 }
 
-// "Now R-multiple +0.06 (LTP 121.50)": a multiple of the trade's own risk (stop recorded at entry), not of 1R.
+// "Now R-multiple +0.06 (LTP 121.50)": a multiple of the trade's own risk (stop recorded at entry).
 export function rMultipleNowLine(p = {}) {
   const r = p.risk_now;
   if (!r) return null;
@@ -430,14 +425,12 @@ export function timeFactsLines(p = {}) {
   return lines;
 }
 
-// Day header (design 9.2) from day.budget; "Daily budget: UNAVAILABLE (<first reason>)" when it cannot be computed.
-export function dayBudgetLine(day) {
-  const b = day?.budget;
-  if (!b) return day ? 'Daily budget: UNAVAILABLE (no budget from the Trade Tracker)' : null;
-  const reasons = b.unavailable && typeof b.unavailable === 'object' ? Object.values(b.unavailable).filter(Boolean) : [];
-  if (!isNum(b.daily_budget)) return `Daily budget: UNAVAILABLE (${reasons[0] || '1R unavailable'})`;
-  const used = isNum(b.used_pct) ? `${Number(b.used_pct).toFixed(1)} %` : 'UNKNOWN';
-  return `Realised net ${fmtRupees(b.realised_net)} · open risk ${fmtRupees(b.open_risk, { signed: false })} · daily budget ${fmtRupees(b.daily_budget, { signed: false })}, used ${used}`;
+// Day facts header (T-885): realised net today and the open risk at the current stops, from the Tracker's day.budget
+// block (its personal daily budget is gone since T-882 and is not shown). null when the Tracker sent no day.
+export function dayRiskLine(day) {
+  if (!day) return null;
+  const b = day.budget || {};
+  return `Realised net ${fmtRupees(b.realised_net)} · open risk at the stops ${fmtRupees(b.open_risk, { signed: false })}`;
 }
 
 // Discipline facts: "trade 3 today · last loss closed 12 min ago" (information only, never a gate, D-006).
@@ -456,10 +449,10 @@ export function closedRMultiple(t = {}) {
   return { gross, net, text: gross == null && net == null ? DASH : `${fmtRMultiple(gross)} / ${fmtRMultiple(net)}`, basis: t.r_basis || null };
 }
 
-// "N entries today (limit 2)" — information only, nothing is blocked.
+// "N entries today": a fact; there is no personal trades-per-day limit (T-882).
 export function entriesLine(day) {
   if (!day || !isNum(day.entries_today)) return DASH;
-  return isNum(day.entries_limit) ? `${day.entries_today} entries today (limit ${day.entries_limit})` : `${day.entries_today} entries today`;
+  return `${day.entries_today} entries today`;
 }
 
 // The Tracker's single day summary: trades = completed legs. Unknown figures stay "—".

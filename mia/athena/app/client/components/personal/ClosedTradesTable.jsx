@@ -29,7 +29,7 @@ export default function ClosedTradesTable({ items }) {
         <th scope="col" className={styles.num}>Gross</th>
         <th scope="col" className={styles.num} title="Charges from config/costs.yaml: brokerage per executed order, STT, exchange, SEBI, stamp, GST. Hover a value for its breakdown.">Charges</th>
         <th scope="col" className={styles.num}>Net</th>
-        <th scope="col" className={styles.num} title="R-multiple = a multiple of the trade's own risk (entry to the stop recorded at entry), gross / net of charges. Not 1R.">R-multiple (gross / net)</th>
+        <th scope="col" className={styles.num} title="R-multiple = a multiple of the trade's own risk (entry to the stop recorded at entry), gross / net of charges.">R-multiple (gross / net)</th>
         <th scope="col" className={styles.num}>Hold</th>
         <th scope="col">Outcome</th>
         <th scope="col" title={LEVELS_LABEL}>MIA levels at entry</th>

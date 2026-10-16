@@ -33,7 +33,7 @@ async function mockBackends(page: Page) {
   await page.route('**/mia-backend/tracker/api/tracker/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'LIVE'}})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/monitor*', route => route.fulfill(json(monitor)));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/alerts/acks*', route => route.fulfill(json({acks: []})));
-  await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({one_r: 1000, daily_budget: 3000, realised_net: 680, open_risk: 0, used: 0, used_pct: 0, legs: []})));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({one_r: null, daily_budget: null, realised_net: 680, open_risk: 0, used: 0, used_pct: 0, legs: []})));
   await page.route('**/broker/kite/status*', route => route.fulfill(json({connected: true})));
   await page.route('**/broker/kite/holdings*', route => route.fulfill(json({items: []})));
   await page.route('**/api/data-sources*', route => route.fulfill(json({selection: {market_data: 'KITE'}})));

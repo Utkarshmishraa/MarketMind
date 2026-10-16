@@ -10,7 +10,7 @@ from orchestrator.candles import Candle
 # T-369 (audit C-007): config/indicators.yaml `minimum_candles` is the warm-up gate of the technical snapshot. It is
 # read once; a missing or malformed block fails closed (ImportError-like ValueError at first use), never silently.
 _INDICATORS_CONFIG = Path(__file__).resolve().parent.parent / "config" / "indicators.yaml"
-_MINIMUM_KEYS = ("EMA_20", "EMA_44", "EMA_200", "SUPERTREND", "RSI", "BOLLINGER_BANDS")
+_MINIMUM_KEYS = ("EMA_20", "EMA_50", "EMA_200", "SUPERTREND", "RSI", "BOLLINGER_BANDS")
 _minimum_candles: dict[str, int] | None = None
 
 
@@ -227,10 +227,13 @@ def supertrend_series(
             max(basic_lower, prev_fl) if prev_close >= prev_fl else basic_lower
         )
 
+        # T-875: the flip compares the close with the CURRENT final band (Seban's definition, TradingView ta.supertrend;
+        # replay_lab/tools/user_conditions_study.py), not the previous bar's band, which flipped late or not at all when
+        # the band had just tightened and the close sat between the two
         prev_dir = direction[i - 1]
-        if prev_dir == -1 and candles[i].close > prev_fu:
+        if prev_dir == -1 and candles[i].close > final_upper[i]:
             direction[i] = 1
-        elif prev_dir == 1 and candles[i].close < prev_fl:
+        elif prev_dir == 1 and candles[i].close < final_lower[i]:
             direction[i] = -1
         else:
             direction[i] = prev_dir
@@ -367,7 +370,7 @@ class TechnicalSnapshot:
     vwap_upper_2: float | None
     vwap_lower_2: float | None
     ema_20: float | None
-    ema_44: float | None
+    ema_50: float | None   # T-875: EMA50 (standard 20/50/200 alignment), was the owner-specified EMA44
     ema_200: float | None
     atr: float | None
     atr_pct: float | None          # atr / close * 100
@@ -405,7 +408,7 @@ def compute_snapshot(
     vwap_data = vwap_bands(vwap_src)
 
     ema_20_val = ema(candles, 20) if n >= need["EMA_20"] else None
-    ema_44_val = ema(candles, 44) if n >= need["EMA_44"] else None
+    ema_50_val = ema(candles, 50) if n >= need["EMA_50"] else None
     ema_200_val = ema(candles, 200) if n >= need["EMA_200"] else None
 
     atr_val = atr(candles, 14)
@@ -432,7 +435,7 @@ def compute_snapshot(
         vwap_upper_2=vwap_data.get("upper_2"),
         vwap_lower_2=vwap_data.get("lower_2"),
         ema_20=ema_20_val,
-        ema_44=ema_44_val,
+        ema_50=ema_50_val,
         ema_200=ema_200_val,
         atr=atr_val,
         atr_pct=atr_pct,

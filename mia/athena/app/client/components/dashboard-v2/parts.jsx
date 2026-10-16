@@ -296,9 +296,8 @@ export function MoversCard({lists, basis, onBasis, onOpen, frozen, universeName,
 }
 
 // ── from the desk: your day as KPI tiles, needs you as count chips ───────────────────────────────────────────────
-export function DeskCard({desk, yourDay, budget, learn, why, onWhy}) {
+export function DeskCard({desk, yourDay, openRisk, learn, why, onWhy}) {
   const unavailable = v => String(v).startsWith(UNAVAILABLE) || undefined;
-  const budgetPct = isNum(budget.pct) ? Number(budget.pct) : null;
   return (
     <section className={`${styles.card} ${styles.panel}`} aria-label="From the desk" data-region="desk" data-tour="4">
       <div className={styles.cardHead}><h2>From the desk</h2><span className={styles.from}>summary; decisions happen on the desk</span></div>
@@ -317,12 +316,10 @@ export function DeskCard({desk, yourDay, budget, learn, why, onWhy}) {
           {yourDay.contractItems.map((item, index) => <PnlContractFigures key={item.id || index} items={item} testid="pnl-contract" />)}
         </details> : null}
         <div className={styles.budget}>
-          <span className={styles.kpiHead}>Daily budget used <Why id="budget" label="Daily budget used" text="Realised net loss + the loss if every stop fills, measured from entry, charges included (T-400). ADVISORY (D-006): nothing is blocked. UNAVAILABLE while any open position has no stop." open={why === 'budget'} onToggle={onWhy} /></span>
-          {budgetPct !== null && <span className={styles.meter} role="img" data-viz aria-label={`${budgetPct.toFixed(1)} % of the daily budget used`}
-            data-over={budgetPct > 100 || undefined}><i style={{width: `${Math.min(100, Math.max(0, budgetPct))}%`}} /></span>}
-          <p className={styles.budgetText} data-unavailable={budget.main === UNAVAILABLE || undefined} data-loading={budget.loading || undefined} data-testid="daily-budget">
-            {budget.main === UNAVAILABLE || budget.loading ? `${budget.main} · ${budget.reason}` : budget.main}
-            <small> · {budget.main === UNAVAILABLE ? `daily budget ${budget.limitText} · ` : ''}{isNum(budget.oneR) ? `1 account R = ${rupees(budget.oneR)} · ` : ''}{budget.confirmed === false ? 'risk percent not confirmed · ' : ''}{budget.advisory}</small></p>
+          <span className={styles.kpiHead}>Open risk at the stops <Why id="budget" label="Open risk at the stops" text="The loss if every open stop fills, measured from entry, charges and slippage included (T-400). A fact: nothing is blocked. UNAVAILABLE while any open position has no stop." open={why === 'budget'} onToggle={onWhy} /></span>
+          <p className={styles.budgetText} data-unavailable={openRisk.main === UNAVAILABLE || undefined} data-loading={openRisk.loading || undefined} data-testid="open-risk">
+            {openRisk.main === UNAVAILABLE || openRisk.loading ? `${openRisk.main} · ${openRisk.reason}` : openRisk.main}
+            <small> · {openRisk.sub ? `${openRisk.sub} · ` : ''}{openRisk.note}</small></p>
         </div>
         <h3 className={styles.h3}>Needs you</h3>
         {desk.available ? (

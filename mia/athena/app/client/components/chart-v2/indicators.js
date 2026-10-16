@@ -112,7 +112,7 @@ export function adx(h, l, c, n = 14) {
  * Supertrend (ATR period n, multiplier m), the same definition as the Orchestrator's indicators.py supertrend_series
  * (C-003): Wilder ATR; basic bands hl2 +/- m x ATR seeded at the first ATR candle; the upper band only narrows while
  * the previous close stays at or under it, the lower band only rises while the previous close stays at or above it;
- * the direction flips when a close crosses the previous final band; values exposed from candle 2n (ATR warmed up).
+ * the direction flips when a close crosses the CURRENT final band (T-875: Seban / TradingView); values exposed from candle 2n.
  * Returns {value, dir} aligned to the candles (dir 1 = line under price, -1 = line over price, null = not drawn).
  */
 export function supertrend(h, l, c, n = 7, m = 3) {
@@ -132,8 +132,9 @@ export function supertrend(h, l, c, n = 7, m = 3) {
     const bu = hl2(i) + m * a[i], bl = hl2(i) - m * a[i];
     fu[i] = c[i - 1] <= fu[i - 1] ? Math.min(bu, fu[i - 1]) : bu;
     fl[i] = c[i - 1] >= fl[i - 1] ? Math.max(bl, fl[i - 1]) : bl;
-    if (d[i - 1] === -1 && c[i] > fu[i - 1]) d[i] = 1;
-    else if (d[i - 1] === 1 && c[i] < fl[i - 1]) d[i] = -1;
+    // T-875: flip on the CURRENT final band (Seban / TradingView ta.supertrend), as the server does
+    if (d[i - 1] === -1 && c[i] > fu[i]) d[i] = 1;
+    else if (d[i - 1] === 1 && c[i] < fl[i]) d[i] = -1;
     else d[i] = d[i - 1];
     if (i >= valid) { value[i] = d[i] === 1 ? fl[i] : fu[i]; dir[i] = d[i]; }
   }

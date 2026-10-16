@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { backendFetch } from '@/lib/api-client';
 import {
-  DASH, PERSONAL_LABEL, aggregatePnlContract, dayBudgetLine, defaultRange, disciplineLine, fmtInt, fmtRupees, fmtTime, getPersonalAnalytics, getPersonalPositions, getPersonalTrades,
+  DASH, PERSONAL_LABEL, aggregatePnlContract, dayRiskLine, defaultRange, disciplineLine, fmtInt, fmtRupees, fmtTime, getPersonalAnalytics, getPersonalPositions, getPersonalTrades,
   kiteReadAge, personalPollMs, syncPersonal,
 } from '@/lib/personal-trades';
 import { defaultClosedOpen, readClosedOpen, writeClosedOpen } from './closed-preference';
@@ -29,14 +29,14 @@ export function openSetKey(body) {
 }
 const message = (e, fallback) => (e instanceof Error && e.message ? e.message : fallback);
 
-// T-400 design 9.2 day header: realised net, open risk and the daily budget used, all from the Tracker's day.budget
-// (information only, never a gate, D-006), plus the discipline facts. Nothing is computed here.
+// Day facts header (T-885): realised net and the open risk at the current stops, from the Tracker's day.budget block
+// (no personal daily budget since T-882), plus the discipline facts. Information only; nothing is computed here.
 export function DayBudget({ day }) {
-  const line = dayBudgetLine(day);
+  const line = dayRiskLine(day);
   const facts = disciplineLine(day);
   if (!line && !facts) return null;
-  return <p className={styles.dayBudget} data-testid="day-budget" data-unavailable={line && line.startsWith('Daily budget: UNAVAILABLE') ? 'true' : undefined}
-    title="From the Trade Tracker: daily budget = your daily_limit_r x 1R; used = realised net loss today + the open risk of each open leg to its current stop with all charges. Information only; nothing is blocked.">
+  return <p className={styles.dayBudget} data-testid="day-budget"
+    title="From the Trade Tracker: realised net today and the open risk of each open leg to its current stop with all charges. Facts only; nothing is blocked.">
     {line}{line && facts ? ' · ' : ''}{facts}
   </p>;
 }
@@ -131,7 +131,7 @@ export default function PersonalTrades() {
 
     <div className={styles.strip}>
       <div data-testid="day-summary"
-        title="Today's figures from the Trade Tracker (fills basis, FIFO; charges per executed order from costs.yaml). A trade is a completed leg; entries vs the limit is information only.">
+        title="Today's figures from the Trade Tracker (fills basis, FIFO; charges per executed order from costs.yaml). A trade is a completed leg; entries today is a fact.">
         <KpiStrip day={positions?.day} positions={positions?.items} trades={trades?.items} now={nowMs} analytics={analytics}
           periodLabel={(PERIODS.find(([k]) => k === period) || [])[1]?.toLowerCase() || period} />
       </div>

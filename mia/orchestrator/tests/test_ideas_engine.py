@@ -33,8 +33,9 @@ def test_premium_levels_reproduce_reference_option_idea():
     contract = Contract("APLAPOLLO26OCT2140PE", 1, "APLAPOLLO", date(2026, 10, 27), 2140.0, "PE", 350)
     at = datetime(2026, 10, 1, 10, 50, tzinfo=IST)
     levels = premium_levels(51.0, 2159.9, 2181.6, contract, at, PARAMS)
-    assert (levels.stop, levels.targets, levels.potential_return_pct) == (42.0, (60.0, 65.0, 72.0), 41.2)
-    assert round_premium(64.5) == 65.0 and round_premium(4.33) == 4.35
+    # T-875: premiums sit on the exchange tick (Rs 0.05), not a 0.5 / 1 'published premium' ladder; the stop rounds down
+    assert (levels.stop, levels.targets, levels.potential_return_pct) == (42.05, (59.95, 64.45, 71.85), 40.9)
+    assert round_premium(64.5) == 64.5 and round_premium(4.33) == 4.35 and round_premium(42.37, round_down=True) == 42.35
 
 
 def test_contract_choice_is_first_out_of_the_money_on_nearest_eligible_expiry():

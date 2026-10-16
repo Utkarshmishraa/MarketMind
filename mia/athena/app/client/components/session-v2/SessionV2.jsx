@@ -155,7 +155,7 @@ export default function SessionV2({config}) {
 
   return <SessionView
     routine={routine} machine={config?.machine} checks={checks} ready={ready} readMark={readMark(today.data)}
-    risk={riskRows(risk.data, riskDay.data, {riskError: risk.error, dayError: riskDay.error, routine})} controls={controls}
+    risk={riskRows(risk.data, riskDay.data, {riskError: risk.error, dayError: riskDay.error, routine, now})} controls={controls}
     notes={(notes.data?.items || []).slice().reverse().slice(0, 20).map(noteView)} notesError={notes.error && !notes.data ? notes.error : ''}
     screenshots={today.data?.screenshots} learn={learn} onLearn={() => { setLearn(v => { writeLearn(!v); return !v; }); }}
     message={message} handlers={handlers} />;
@@ -278,11 +278,11 @@ export function SessionView({routine, machine, checks, ready, readMark: readAt, 
         <p className={styles.note}>This page owns readiness: the dashboard and the shell link here instead of repeating the checks. A FAIL shows one quiet line on other pages (no sound, no pop-up) until it clears.</p>
       </section>
       <div className={styles.stack}>
-        <section className={styles.card} aria-label="Your risk settings today" data-block="risk">
-          <h2 className={styles.h}>Your risk settings today <span className={styles.from}>read-only · change in <Link href="/settings">Settings → Rules and limits</Link></span></h2>
+        <section className={styles.card} aria-label="Account facts today" data-block="risk">
+          <h2 className={styles.h}>Account facts today <span className={styles.from}>read-only · from Kite and your open positions</span></h2>
           <dl className={styles.kv}>{(risk || []).map(r => <div key={r.k}><dt>{r.k}</dt><dd data-tone={r.tone || undefined}>{r.v}</dd></div>)}</dl>
-          <p className={styles.note}>T-400, computed by the Orchestrator. ADVISORY (D-006): nothing here blocks a trade.</p>
-          {learn ? <p className={styles.learn} role="note"><b>Learn</b> {LEARN.risk} Look at which figure binds: the Kite balance or your cap.</p> : null}
+          <p className={styles.note}>Facts only (T-882), read by the Orchestrator: no personal limits; nothing here blocks a trade.</p>
+          {learn ? <p className={styles.learn} role="note"><b>Learn</b> {LEARN.risk}</p> : null}
         </section>
         <Notes notes={notes} error={notesError} handlers={handlers} screenshots={screenshots} />
       </div>

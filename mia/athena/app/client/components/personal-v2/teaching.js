@@ -3,8 +3,8 @@ import {createLearnPreference} from '../ui/learn-preference';
 // T-391 teaching layer, written for THIS page (T-389 section 13 patterns): a "why" on every chip, a glossary shown as an
 // overlay, one Learn line per step and a five-step tour. Learn mode is OFF by default (and stays OFF during the session
 // unless the user turns it on; remembered per browser, a convenience only). The tour never starts by itself.
-// Sources: trade_tracker/analytics.py, config/costs.yaml, risk.yaml, risk_budget.yaml, early_exit.yaml, broker_rules.yaml,
-// D-001, D-006, T-353, T-400.
+// Sources: trade_tracker/analytics.py, config/costs.yaml, risk.yaml, early_exit.yaml, broker_rules.yaml,
+// D-001, D-006, T-353, T-400, T-885 (facts only: no personal account unit or budget).
 
 export const WHY = {
   noStop: 'No stop is recorded for this position (neither the MIA rule stop nor yours), so the money at risk and trade R cannot be measured and no stop alert can fire. "Set my stop" records it for R and the outcome only; no order is placed.',
@@ -32,17 +32,16 @@ export const LEARN = {
 
 export const GLOSSARY = [
   ['trade R', 'A result divided by this trade\'s own risk: |entry − stop recorded at entry| × quantity.', 'Used to review a trade. A later stop move never changes it.', 'Tracker r_basis; T-400'],
-  ['R (acct)', 'Rupees divided by 1R, your risk per trade today.', 'Used to size and to compare a trade with your account. Earlier days need the 1R of that day.', 'risk_budget.yaml; T-400'],
-  ['1R and the capital cap', '1R = your risk percent × Kite start-of-day cash, frozen for the day. The capital cap limits the premium per trade.', 'Lots that fit = the smaller of lots by risk (all-in loss) and by the cap.', 'risk_budget.yaml; T-400'],
+  ['Kite cash and lots', 'Kite cash is your account cash as Kite last reported it, with its age.', 'Lots the cash allows = Kite cash ÷ the cash one lot needs. A fact, not a size instruction.', 'Kite margins (read-only); T-882'],
   ['Fills basis', 'Entry, exit and P&L come from your executed fills, first in first out. Kite\'s day-average price is never used.', 'Gross until the close; net = gross − charges.', 'T-253; fills_basis.py'],
   ['Charges', 'Brokerage ₹20 per executed order + GST, STT 0.15% on the sell, exchange, SEBI and stamp duty.', 'Charged per order, so a partial exit pays brokerage again.', 'costs.yaml (zerodha.com/charges)'],
   ['Stop and trail', 'The MIA rule stop (and its trail) and your own stop. Risk now uses the farther of the two from price; trade R uses the stop recorded at entry.', 'The MIA rule stop is preferred for trade R when both existed at entry.', 'Tracker stop_for_risk; T-400'],
   ['Partial exit', 'Part of the position sold while the rest stays open. A leg runs flat to flat, so the realised part sits inside an open leg.', 'Realised today includes it; each exit order pays brokerage.', 'fills_basis.py'],
   ['Plan exit and MIS square-off', 'Plan exit 15:15 is your policy time. Zerodha squares off MIS F&O at its MIS time; NRML is not squared off. F&O trades to 15:40.', 'From early_exit.yaml, broker_rules.yaml and the session schedule.', 'D-001; broker_rules.yaml (Zerodha support)'],
-  ['Exit slip', 'How far past the stop the exit filled: points, rupees, trade R and R (acct).', 'A 1-2 point slip on a 16-point NIFTY ATM stop is 0.06-0.13 trade R.', 'Tracker exit_slip'],
+  ['Exit slip', 'How far past the stop the exit filled: points, rupees and trade R.', 'A 1-2 point slip on a 16-point NIFTY ATM stop is 0.06-0.13 trade R.', 'Tracker exit_slip'],
   ['n and interval', 'How many trades a figure rests on, and its 95% range.', 'A rate needs n ≥ 20 before it is a headline.', 'analytics.py'],
   ['What to fix', 'Measured behaviour checks (revenge, averaging down, late day...) with their rule, n and rupee impact.', 'A check below its minimum sample says "not enough data".', 'analytics.py; T-353'],
-  ['Daily budget', 'Daily limit × 1R. Used = realised net loss + the loss if every open stop fills.', 'ADVISORY: shown, never blocks (D-006).', 'daily_budget.py; T-400'],
+  ['Loss if every stop fills', 'The open risk: from entry to each current stop, charges and slippage included.', 'A fact; nothing is blocked.', 'risk-day open_risk; T-400'],
 ];
 
 export const TOUR = [

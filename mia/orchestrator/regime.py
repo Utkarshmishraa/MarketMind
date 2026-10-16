@@ -5,6 +5,18 @@ from datetime import datetime, timezone
 
 from orchestrator.contracts import MarketRegime
 
+# T-875 (industry-standard audit 16 Oct 2026). RSI 70 / 30 are Wilder's overbought / oversold levels (J. Welles Wilder,
+# "New Concepts in Technical Trading Systems", 1978). The 55 / 45 momentum bands and the ATR% volatility buckets below
+# have no primary source: they are UNCALIBRATED constants, shown as such, and change only through a recorded study.
+RSI_OVERBOUGHT = 70
+RSI_OVERSOLD = 30
+RSI_BULL_BAND = 55          # UNCALIBRATED
+RSI_BEAR_BAND = 45          # UNCALIBRATED
+ATR_PCT_LOW = 0.3           # UNCALIBRATED: ATR14 as % of price, below = LOW volatility
+ATR_PCT_NORMAL = 0.8        # UNCALIBRATED
+ATR_PCT_HIGH = 1.5          # UNCALIBRATED: at or above = EXTREME
+VWAP_BAND = 0.001           # UNCALIBRATED: price beyond VWAP by more than 0.1% counts as ABOVE / BELOW
+
 
 @dataclass(frozen=True)
 class RegimeEvidence:
@@ -25,7 +37,7 @@ class RegimeEvidence:
 def classify_regime(
     close: float,
     ema_20: float | None,
-    ema_44: float | None,
+    ema_50: float | None,
     ema_200: float | None,
     supertrend_direction: int | None,
     supertrend_crossover: bool | None,
@@ -43,25 +55,25 @@ def classify_regime(
     conflicts: list[str] = []
 
     # EMA alignment
-    if ema_20 is None or ema_44 is None or ema_200 is None:
+    if ema_20 is None or ema_50 is None or ema_200 is None:
         ema_alignment = "INSUFFICIENT"
         ema_delta = 0
-    elif ema_20 > ema_44 and ema_44 > ema_200:
+    elif ema_20 > ema_50 and ema_50 > ema_200:
         ema_alignment = "BULLISH"
         ema_delta = 2
-        reasons.append("EMA20 > EMA44 > EMA200 — strongly bullish alignment")
-    elif ema_20 > ema_44 and close > ema_200:
+        reasons.append("EMA20 > EMA50 > EMA200 — strongly bullish alignment")
+    elif ema_20 > ema_50 and close > ema_200:
         ema_alignment = "BULLISH"
         ema_delta = 1
-        reasons.append("EMA20 > EMA44 and price above EMA200")
-    elif ema_20 < ema_44 and ema_44 < ema_200:
+        reasons.append("EMA20 > EMA50 and price above EMA200")
+    elif ema_20 < ema_50 and ema_50 < ema_200:
         ema_alignment = "BEARISH"
         ema_delta = -2
-        reasons.append("EMA20 < EMA44 < EMA200 — strongly bearish alignment")
-    elif ema_20 < ema_44 and close < ema_200:
+        reasons.append("EMA20 < EMA50 < EMA200 — strongly bearish alignment")
+    elif ema_20 < ema_50 and close < ema_200:
         ema_alignment = "BEARISH"
         ema_delta = -1
-        reasons.append("EMA20 < EMA44 and price below EMA200")
+        reasons.append("EMA20 < EMA50 and price below EMA200")
     else:
         ema_alignment = "MIXED"
         ema_delta = 0
@@ -95,14 +107,14 @@ def classify_regime(
     if vwap is None or vwap <= 0:
         price_vs_vwap = "UNAVAILABLE"
         vwap_delta = 0
-    elif close > vwap * 1.001:
+    elif close > vwap * (1 + VWAP_BAND):
         price_vs_vwap = "ABOVE"
         vwap_delta = 1
-        reasons.append("Price above VWAP by >0.1%")
-    elif close < vwap * 0.999:
+        reasons.append(f"Price above VWAP by >{VWAP_BAND:.1%} (UNCALIBRATED band)")
+    elif close < vwap * (1 - VWAP_BAND):
         price_vs_vwap = "BELOW"
         vwap_delta = -1
-        reasons.append("Price below VWAP by >0.1%")
+        reasons.append(f"Price below VWAP by >{VWAP_BAND:.1%} (UNCALIBRATED band)")
     else:
         price_vs_vwap = "AT"
         vwap_delta = 0
@@ -113,20 +125,20 @@ def classify_regime(
     if rsi is None:
         rsi_zone = "UNAVAILABLE"
         rsi_delta = 0
-    elif rsi > 70:
+    elif rsi > RSI_OVERBOUGHT:
         rsi_zone = "OVERBOUGHT"
         rsi_delta = 0
-    elif rsi >= 55:
+    elif rsi >= RSI_BULL_BAND:
         rsi_zone = "BULLISH"
         rsi_delta = 1
-        reasons.append(f"RSI {rsi:.1f} in bullish zone (55–70)")
-    elif rsi >= 45:
+        reasons.append(f"RSI {rsi:.1f} in bullish zone ({RSI_BULL_BAND}–{RSI_OVERBOUGHT}, UNCALIBRATED band)")
+    elif rsi >= RSI_BEAR_BAND:
         rsi_zone = "NEUTRAL"
         rsi_delta = 0
-    elif rsi >= 30:
+    elif rsi >= RSI_OVERSOLD:
         rsi_zone = "BEARISH"
         rsi_delta = -1
-        reasons.append(f"RSI {rsi:.1f} in bearish zone (30–45)")
+        reasons.append(f"RSI {rsi:.1f} in bearish zone ({RSI_OVERSOLD}–{RSI_BEAR_BAND}, UNCALIBRATED band)")
     else:
         rsi_zone = "OVERSOLD"
         rsi_delta = 0
@@ -148,11 +160,11 @@ def classify_regime(
     # Volatility category
     if atr_pct is None:
         volatility_category = "NORMAL"
-    elif atr_pct < 0.3:
+    elif atr_pct < ATR_PCT_LOW:
         volatility_category = "LOW"
-    elif atr_pct < 0.8:
+    elif atr_pct < ATR_PCT_NORMAL:
         volatility_category = "NORMAL"
-    elif atr_pct < 1.5:
+    elif atr_pct < ATR_PCT_HIGH:
         volatility_category = "HIGH"
     else:
         volatility_category = "EXTREME"

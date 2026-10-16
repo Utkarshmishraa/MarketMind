@@ -10,10 +10,13 @@ from __future__ import annotations
 import math
 from datetime import date, datetime, time, timedelta, timezone
 
+import market_rates
 import market_schedule
 
 IST = timezone(timedelta(hours=5, minutes=30))
-RISK_FREE_RATE = 0.065  # annual, used only for implied volatility
+# T-875 (industry-standard audit 16 Oct 2026): the one dated rate in config/market_rates.yaml (RBI 91-day T-bill), the same
+# rate the Orchestrator's implied volatility uses (T-409 single source); was a hard-coded 0.065. Annual, IV only.
+RISK_FREE_RATE = market_rates.risk_free_rate()
 
 
 def _num(value):

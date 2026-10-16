@@ -3,7 +3,7 @@
 // a small set of key figures (label · value · short basis), a price ladder and one-line meanings of the words used.
 // Nothing new is computed that the file did not already show; unknown stays UNKNOWN with its reason, never zero.
 import {DASH, displayNameOf, fmtInt, fmtPct, fmtPrice, fmtRupees, isNum} from '@/lib/personal-trades';
-import {entryStopOf, fmtAcctR, fmtTradeR, isOption, istHM, stopSourceWord, underlyingLine, UNAVAILABLE, UNKNOWN} from './model';
+import {entryStopOf, fmtTradeR, isOption, istHM, stopSourceWord, underlyingLine, UNAVAILABLE, UNKNOWN} from './model';
 
 const n = v => (isNum(v) ? Number(v) : null);
 const abs = v => fmtRupees(Math.abs(Number(v)), {signed: false});
@@ -52,8 +52,7 @@ export function riskSentence(p = {}) {
   const where = `If the price ${move} to ${stopSourceWord(r.stop_source)} ${rs(r.stop)}`;
   if (!isNum(r.risk_at_stop)) return {text: `${where}, the loss is ${UNKNOWN}${r.reason ? ` (${r.reason})` : ''}.`, unknown: true};
   if (Number(r.risk_at_stop) <= 0) return {text: `${where}, the Tracker measures no loss from your entry (risk at the stop ${fmtRupees(0, {signed: false})}).`, unknown: false};
-  const inR = isNum(r.risk_at_stop_r) ? ` = ${fmtAcctR(r.risk_at_stop_r)}` : '';
-  return {text: `${where}, you lose about ${abs(r.risk_at_stop)} including charges${inR}.`, unknown: false};
+  return {text: `${where}, you lose about ${abs(r.risk_at_stop)} including charges.`, unknown: false};
 }
 
 const card = (key, label, value, sub, t, unknown) => ({key, label, value, sub, tone: t, unknown: Boolean(unknown)});
@@ -147,12 +146,12 @@ export function priceLadder(p = {}, {open} = {}) {
 }
 
 /** One line per word the file uses, in beginner wording (shown under the key figures). */
-export function termsFor(p = {}, {open, oneR} = {}) {
+export function termsFor(p = {}, {open} = {}) {
   const out = [
     ['Trade R', '1 trade R = the loss you planned if the stop at entry is hit. +2 trade R = a profit twice that size.'],
     ['Stop at entry', 'The stop you had when you entered. Trade R is always measured from it, even after you move the stop.'],
   ];
-  if (open) out.push(['R (acct)', `Rupees divided by your 1R, the planned risk per trade${isNum(oneR) ? ` (${fmtRupees(oneR, {signed: false})} today)` : ''}.`]);
+  if (open) out.push(['Risk at the stop', 'The rupees you lose if the price reaches the current stop, charges and slippage included.']);
   else {
     out.push(['Charges', 'Brokerage, STT, exchange fees, stamp duty and GST. Net = gross − charges.']);
     out.push(['MAE / MFE', 'How far the trade went against you at its worst (MAE) and in your favour at its best (MFE).']);

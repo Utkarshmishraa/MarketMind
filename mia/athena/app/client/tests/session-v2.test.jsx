@@ -56,13 +56,16 @@ const TODAY_OK = {
   ],
   confirmations: {}, notes: 0, screenshots: 0,
 };
+// T-882 GET /risk-budget shape: no personal risk percent, 1R, daily budget or capital cap; base and live cash are Kite facts.
+const REMOVED = 'removed (T-882): no personal rule; no SEBI / NSE / broker source sets a risk percent, daily budget or capital cap, so sizing shows facts only';
 const RISK = {
-  equity: 300000, equity_source: 'KITE_CAPPED_BY_SETTING', equity_as_of: stamp('09:02:00'), risk_pct: 2, one_r: 6000, daily_limit_r: 3, daily_budget_rupees: 18000,
-  max_capital_per_trade_pct: 4, max_capital_per_trade_rupees: 12000, recommended: { risk_pct: { range: [0.5, 1] } },
-  capital: { base: 300000, as_of: stamp('09:02:00'), opening_balance: 342500, collateral: 0, collateral_relation: 'UNVERIFIED', cap_rupees: 300000, cap_binds: true },
-  unavailable: {},
+  equity: 342500, equity_source: 'KITE', equity_as_of: stamp('09:02:00'), live_cash: 54773.05, risk_pct: null, one_r: null, daily_limit_r: null, daily_budget_rupees: null,
+  max_capital_per_trade_pct: null, max_capital_per_trade_rupees: null, recommended: {}, your_setting: {}, confirmed: false,
+  capital: { base: 342500, as_of: stamp('09:02:00'), opening_balance: 342500, collateral: 0, collateral_relation: 'UNVERIFIED', cap_rupees: null, cap_binds: false,
+    live_cash: 54773.05, live_cash_as_of: stamp('09:29:00') },
+  unavailable: { risk_pct: REMOVED, one_r: REMOVED, daily_limit_r: REMOVED, daily_budget_rupees: REMOVED, max_capital_per_trade_pct: REMOVED, max_capital_per_trade_rupees: REMOVED },
 };
-const RISK_EMPTY = { equity: null, one_r: null, daily_limit_r: 3, daily_budget_rupees: null, max_capital_per_trade_pct: 4, capital: { base: null }, unavailable: { base: 'Kite margins not read yet today' } };
+const RISK_EMPTY = { equity: null, one_r: null, daily_limit_r: null, daily_budget_rupees: null, live_cash: null, capital: { base: null }, unavailable: { base: 'Kite margins not read yet today', one_r: REMOVED, live_cash: 'Kite live cash unknown' } };
 
 describe('config is read from MIA, not hard-coded', () => {
   it('reads the broker MIS time, the ban timer slots, the evening cutoff and risk facts', () => {
@@ -125,16 +128,17 @@ describe('1. Kite login', () => {
     expect(c.detail).toMatch(/expires 06:00 Fri 09 Oct/);
     expect(c.detail).not.toMatch(/00:00|midnight/);
   });
-  it('FAIL names what stops: 1R and lots UNAVAILABLE, fix on the live PC', () => {
+  it('FAIL names what stops: Kite cash and lots UNAVAILABLE, fix on the live PC', () => {
     const c = kiteCheck({ status: { tokenValid: false, tokenExpired: true, hasAccessToken: true }, readAt: stamp('08:52:00'), routine: r });
     expect(c.state).toBe('FAIL');
-    expect(c.consequence).toMatch(/1R → lots read UNAVAILABLE/);
+    expect(c.consequence).toMatch(/Kite cash and the lots it allows read UNAVAILABLE/);
+    expect(c.consequence).not.toMatch(/1R/);
     expect(c.fix).toMatch(/live PC only/);
   });
-  it('unreadable status: UNAVAILABLE with 1R and lots UNAVAILABLE; Kite down: UNKNOWN', () => {
+  it('unreadable status: UNAVAILABLE with Kite cash and lots UNAVAILABLE; Kite down: UNKNOWN', () => {
     const c = kiteCheck({ status: null, error: 'HTTP 502', routine: r });
     expect(c.state).toBe('UNAVAILABLE');
-    expect(c.detail).toMatch(/1R and lots UNAVAILABLE/);
+    expect(c.detail).toMatch(/Kite cash and lots UNAVAILABLE/);
     expect(kiteCheck({ status: { tokenValid: false, tokenUnverified: true }, routine: r }).state).toBe('UNKNOWN');
     expect(kiteCheck({ status: { tokenValid: false, hasAccessToken: false }, routine: r }).detail).toMatch(/not logged in/);
   });
@@ -369,14 +373,18 @@ describe('5-8. Cash read, services, mode, recorder', () => {
   });
 });
 
-describe('risk settings: sources and figures for the owner', () => {
-  it('PC rows name the base source and which figure binds', () => {
-    const rows = riskRows(RISK, { used: 0 }, { routine: R('09:30:00') });
-    expect(rows[0].v).toMatch(/lower of Kite opening balance ₹3,42,500.00 − collateral ₹0.00 \(collateral relation UNVERIFIED\) and your cap ₹3,00,000.00 · binding: your cap/);
-    expect(rows[1].v).toMatch(/₹6,000.00 = your 2% \(recommended 0.5-1%\)/);
-    expect(rows[2].v).toMatch(/used ₹0.00 = realised net loss \+ loss if every stop fills, from entry, charges included/);
-    expect(rows.map(r => r.v).join(' ')).not.toMatch(/pending review/);
+describe('account facts (T-885: facts only, no 1R / daily budget / capital cap rows)', () => {
+  it('PC rows: the Kite base with its source, Kite cash with its read time and age, the open risk at the stops', () => {
+    const rows = riskRows(RISK, { open_risk: 1653.89, used: 1653.89 }, { routine: R('09:30:00'), now: Date.parse(stamp('09:30:00')) });
+    expect(rows.map(r => r.k)).toEqual(['Capital base (Kite)', 'Kite cash now', 'Open risk at the stops']);
+    expect(rows[0].v).toMatch(/₹3,42,500.00 = Kite opening balance ₹3,42,500.00 − collateral ₹0.00 \(collateral relation UNVERIFIED\) · read 09:02/);
+    expect(rows[1].v).toMatch(/₹54,773.05 · read 09:29 \(1 min 00 s ago\)/);
+    expect(rows[2].v).toMatch(/₹1,653.89 · from entry to each current stop, charges and slippage included/);
+    const all = rows.map(r => `${r.k} ${r.v}`).join(' ');
+    expect(all).not.toMatch(/1R|Daily budget|Capital cap|your cap|risk percent|recommended|binding|\d R\b/i);
     expect(riskRows(RISK_EMPTY, null, { routine: R('08:30:00') })[0].v).toMatch(/UNKNOWN until the first margins read/);
+    expect(riskRows(RISK_EMPTY, null, { routine: R('09:30:00') })[1].v).toMatch(/UNAVAILABLE · Kite live cash unknown/);
+    expect(riskRows(RISK, null, { routine: R('09:30:00'), dayError: 'HTTP 502' })[2].v).toBe('UNAVAILABLE (HTTP 502)');
   });
 });
 

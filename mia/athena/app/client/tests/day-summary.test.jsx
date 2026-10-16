@@ -18,7 +18,7 @@ describe('one day summary everywhere', () => {
 
   it('formats the block once: same wording and number format', () => {
     expect(fig).toMatchObject({ total: '−₹2,098.25', realised: '−₹2,410.50', unrealised: '+₹312.25', counts: '18 closed · 2 open',
-      entries: '17 entries today (limit 2)', winRate: '39%' });
+      entries: '17 entries today', winRate: '39%' });   // T-885: no personal trades-per-day limit
     expect(dayRows(DAY).map(r => r[0])).toEqual(['Day P&L', 'Realised', 'Open P&L', 'Trades', 'Win rate', 'Entries']);
   });
 
