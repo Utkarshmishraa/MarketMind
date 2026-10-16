@@ -641,8 +641,10 @@
     const kiteTone = data.monitorError ? 'bad' : sf.anyStale ? 'warn' : sf.openCount && !sf.marketClosed ? 'ok' : '';
     pKite.dataset.tone = kiteTone;
     // T-589: after the close an old position quote is the closing price, not STALE (neutral 'market closed')
-    setText(pKite.lastChild, data.monitorError ? 'Orchestrator not answering' : !sf.openCount ? 'Kite: no open position' : sf.marketClosed ? 'Kite closed'
-      : `Kite ${num(sf.kiteAge) ? `${Math.round(sf.kiteAge)} s` : 'age ?'}${sf.anyStale ? ' STALE' : ''}`);
+    // T-886 spec 3 / 4: "Kite STALE 47m" (a word + the pause cue, not colour only), "Kite 3s" when fresh; never raw seconds above 90
+    const kAge = num(sf.kiteAge) ? (V ? V.fmtAge(sf.kiteAge) : `${Math.round(sf.kiteAge)}s`) : 'age ?';
+    setText(pKite.lastChild, data.monitorError ? 'Orchestrator DOWN' : !sf.openCount ? 'Kite: no open position' : sf.marketClosed ? 'Kite closed'
+      : sf.anyStale ? `Kite STALE ${kAge}` : `Kite ${kAge}`);
     pKite.title = `Oldest position quote age (Tracker sync of Kite LTP). Stale above ${staleLimit ?? '?'} s (monitoring.quote_stale_seconds): stop/target alerts pause.`;
     const insDot = document.getElementById('dot-fyers'), insSt = document.getElementById('pstatus-fyers');
     const insTone = insDot ? (/dot-green/.test(insDot.className) ? 'ok' : /dot-red/.test(insDot.className) ? 'bad' : 'warn') : '';
@@ -788,7 +790,9 @@
     const qf = data.monitor?.quote_feed;
     if (!data.monitorError && qf && qf.state === 'UNAVAILABLE') want.push(bannerLine('quotes', 'is-bad', n => setText(n, `Option quotes unavailable: ${qf.detail}. Option ideas cannot pass the liquidity checks (shown NO QUOTE) until Kite answers again; nothing is approved or ordered.`)));
     const sf = M.stripFacts(srcBundle(), now);
-    if (sf.anyStale && ['live', 'last', 'opening'].includes(deskModel.phase.id)) want.push(bannerLine('stale', 'is-warn', n => setText(n, `Prices ${Math.round(sf.kiteAge)} s old (limit ${sf.staleLimit ?? '?'} s): stops and targets are not watched; stop/target alerts are paused until quotes are fresh.`)));
+    // T-886 spec 3: "⏸ Prices STALE 47m (limit 2m) · stop/target alerts paused"; the full sentence is the title
+    const ageTxt = s => (num(s) ? (V ? V.fmtAge(s) : `${Math.round(s)}s`) : '?');
+    if (sf.anyStale && ['live', 'last', 'opening'].includes(deskModel.phase.id)) want.push(bannerLine('stale', 'is-warn', n => { setText(n, `⏸ Prices STALE ${ageTxt(sf.kiteAge)} (limit ${ageTxt(sf.staleLimit)}) · stop/target alerts paused`); n.title = `Prices ${Math.round(sf.kiteAge)} s old (limit ${sf.staleLimit ?? '?'} s): stops and targets are not watched; stop/target alerts are paused until quotes are fresh.`; }));
     if (deskModel.phase.id === 'opening') want.push(bannerLine('quiet', 'is-info', n => setText(n, `${deskModel.phase.label}: new ideas are collected silently; CRITICAL on your trades still interrupts.`)));
     const keep = new Set(want);
     bannerNodes.forEach((n, k) => { if (!keep.has(n)) { n.remove(); bannerNodes.delete(k); } });
@@ -1398,7 +1402,7 @@
       hb.addEventListener('click', () => toggleBox(st.id));
       box.appendChild(hb);
       if (st.headline.length) {
-        const dl = el('dl', 'dv-facts');
+        const dl = el('dl', 'dv-bfacts');
         for (const h of st.headline) { const dd = el('dd', 'num', h.v); dd.dataset.tone = h.tone || ''; dl.append(el('dt', null, h.k), dd); }
         dl.addEventListener('click', () => toggleBox(st.id));
         box.appendChild(dl);
