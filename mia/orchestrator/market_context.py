@@ -36,7 +36,7 @@ BUILDUP_BIAS = {("CE", "LONG_BUILDUP"): "BULLISH", ("CE", "SHORT_COVERING"): "BU
                 ("PE", "SHORT_BUILDUP"): "BULLISH", ("PE", "LONG_UNWINDING"): "BULLISH",
                 ("PE", "LONG_BUILDUP"): "BEARISH", ("PE", "SHORT_COVERING"): "BEARISH"}
 DEFAULTS: dict[str, Any] = {
-    "insight_url": None, "engine_url": None, "timeout_seconds": 3.0, "engine_timeout_seconds": 1.5, "cache_seconds": 15,
+    "insight_url": None, "engine_url": None, "timeout_seconds": 10.0, "engine_timeout_seconds": 1.5, "cache_seconds": 15,
     "stale_after_seconds": 180, "live_sources": ["KITE_LIVE", "NSE_LIVE", "FYERS_LIVE"],
     "pcr": {"bullish_above": 1.2, "bearish_below": 0.7}, "writer_pressure": {"dominance_pct": 55},
     "walls": {"near_wall_pct": 0.3, "atr_timeframe": "15m"}, "buildup": {"atm_strikes_each_side": 2},
@@ -298,6 +298,21 @@ def position_hint(ctx: dict, side: str, action: str, strike: Any, cfg: dict) -> 
             "note": "Information only: not a signal, not an approval, never an order. Thresholds are UNCALIBRATED."}
 
 
+def stale_reason(live: bool, source: Any, age: Any, cfg: dict, refresh_failed: str | None = None) -> str | None:
+    """T-836: why a context is STALE, shown next to the label (never a bare STALE): not a live source, no time,
+    older than the limit, and whether the last refresh failed (the answer is then the last good one)."""
+    parts = []
+    if not live:
+        parts.append(f"source {source or 'UNKNOWN'} is not live")
+    if age is None:
+        parts.append("no timestamp")
+    elif age > cfg["stale_after_seconds"]:
+        parts.append(f"{age} s old (limit {cfg['stale_after_seconds']} s)")
+    if parts and refresh_failed:
+        parts.append(f"last refresh failed: {refresh_failed}")
+    return "; ".join(parts) or None
+
+
 # ── fetch + assemble ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 def build_context(symbol: str, analytics: Any, chain: Any, index_row: Any, conf_payload: Any, atr: Any, cfg: dict,
@@ -312,13 +327,14 @@ def build_context(symbol: str, analytics: Any, chain: Any, index_row: Any, conf_
     age = max(0, int((now - as_of_dt).total_seconds())) if as_of_dt else None
     live = source in cfg["live_sources"]
     stale = (not live) or age is None or age > cfg["stale_after_seconds"]
+    reason = stale_reason(live, source, age, cfg)
     spot = float(analytics["spot_price"])
     atr = atr if _real(atr) and atr > 0 else None
     atm = analytics.get("atm_strike") if _real(analytics.get("atm_strike")) else chain_d.get("atm_strike")
     out: dict[str, Any] = {
         "symbol": symbol, "available": True, "expiry": analytics.get("expiry") or chain_d.get("expiry"),
         "source": source or "UNKNOWN", "as_of": as_of_dt.isoformat() if as_of_dt else None, "age_seconds": age,
-        "live": live, "stale": stale, "spot": spot, "atm_strike": atm if _real(atm) else None,
+        "live": live, "stale": stale, "stale_reason": reason, "spot": spot, "atm_strike": atm if _real(atm) else None,
         "pcr": pcr_band(analytics.get("pcr"), cfg), "pcr_atm5": analytics.get("pcr_atm_5") if _real(analytics.get("pcr_atm_5")) else None,
         "writer_pressure": writer_pressure(analytics.get("pressure"), cfg),
         "walls": walls(analytics, spot, atr), "atr": atr, "atr_timeframe": cfg["walls"]["atr_timeframe"] if atr else None,
@@ -413,9 +429,11 @@ class MarketContext:
                 else:
                     last_good = self._last_good.get(symbol)
                     if last_good is not None:
+                        failed = data.get("reason")
                         fetched_at, cached_data = last_good
                         data = dict(cached_data)
                         data["cached"] = True
+                        data["refresh_failed"] = failed or "UNKNOWN"
                         data["cache_age_seconds"] = max(0, int(time.monotonic() - fetched_at))
                     else:
                         self._cache[symbol] = (fetched_at, data)
@@ -424,6 +442,8 @@ class MarketContext:
         if stamp:   # the age keeps moving while the answer is cached
             data["age_seconds"] = max(0, int((datetime.now(timezone.utc) - stamp).total_seconds()))
             data["stale"] = (not data.get("live")) or data["age_seconds"] > self.cfg["stale_after_seconds"]
+            data["stale_reason"] = (stale_reason(bool(data.get("live")), data.get("source"), data["age_seconds"], self.cfg,
+                                                 data.get("refresh_failed")) if data["stale"] else None)
         return data
 
 

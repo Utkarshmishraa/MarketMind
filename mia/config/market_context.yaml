@@ -7,7 +7,9 @@
 # SIGNAL_ENGINE_URL, default http://127.0.0.1:8005). Loopback only, read-only GETs.
 insight_url: null
 engine_url: null
-timeout_seconds: 3.0          # per Insight call; the whole answer degrades, it never raises
+timeout_seconds: 10.0         # per Insight call; the whole answer degrades, it never raises. T-836 (16 Oct live): 3 s was
+                              # below Insight's in-session latency (analytics 8.8 s cold, confluence 7-8 s, indices ~3 s behind
+                              # the shared Kite quote budget), so every refresh failed and the panel aged into STALE.
 engine_timeout_seconds: 1.5   # the ATR lookup is optional and must not slow the panel
 cache_seconds: 15             # server-side cache per symbol (several browsers, one fetch)
 
