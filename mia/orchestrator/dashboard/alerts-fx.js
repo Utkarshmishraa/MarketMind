@@ -105,6 +105,15 @@
     return Boolean(ev && win && win.parent && win.parent !== win && ev.source === win.parent
       && ev.origin === (win.location && win.location.origin) && ev.data && ev.data.mm === 'shell-gesture' && ev.data.v === 1);
   }
+  // T-803 RECURRING (16 Oct): the frame's own AudioContext needs a gesture INSIDE the frame on every visit (the Desk page is
+  // a new document each time). The app shell's AudioContext lives for the whole app session and is unlocked by any
+  // click in the app, so when framed the Desk plays through it: the shell answers {mm: 'shell-audio', v: 1, running}
+  // and plays {mm: 'shell-play', v: 1, name, volume, times}. Believed only from the same-origin parent. Pure.
+  function shellAudioState(ev, win) {
+    if (!(ev && win && win.parent && win.parent !== win && ev.source === win.parent
+      && ev.origin === (win.location && win.location.origin) && ev.data && ev.data.mm === 'shell-audio' && ev.data.v === 1)) return null;
+    return ev.data.running === true;
+  }
   // Candidate events from the monitor payload. Pure: no clock except input.now, no DOM.
   function classify(input, cfg = CONFIG) {
     const out = [], now = input.now, alerts = input.alerts || [], active = input.active || [], day = input.day || istDayOf(now);
@@ -487,7 +496,7 @@
     if (eff.repeat && (played || eff.severity === 'critical')) { rec.plays = 1; rec.nextRepeat = now + eff.repeat.every_s * 1000; }
     return rec;
   }
-  const api = {isShellGesture, approachingIds, armRepeats, outputBus, toneLength, soundTimes, soundTestPlan, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
+  const api = {isShellGesture, shellAudioState, approachingIds, armRepeats, outputBus, toneLength, soundTimes, soundTestPlan, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
     SOUND_PRIORITY, COALESCE_MS, SOUND_TEST, coalesce, newIdeaIds, chimeAllowed, istHHMM, ideaSubject, rankOf, newIdeaSound, ideaSoundNote, chimeSuppressionReason,
     OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, OWNER_GRACE_MS, DESK_STALE_MS, electSoundOwner, deskMayPlay, createSoundOwner, synth};
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
@@ -518,7 +527,9 @@
 
   // audio
   let audio = null;
-  const soundReady = () => Boolean(audio && audio.state === 'running');
+  let shellRunning = false;   // T-803: the app shell's audio is unlocked (framed Desk plays through it)
+  const localReady = () => Boolean(audio && audio.state === 'running');
+  const soundReady = () => localReady() || shellRunning;
   function ensureAudio() {
     if (!audio) {
       const Ctx = root.AudioContext || root.webkitAudioContext;
@@ -528,7 +539,14 @@
     if (audio.state !== 'running' && audio.resume) { try { const p = audio.resume(); if (p && p.catch) p.catch(() => {}); } catch { /* needs a gesture */ } }
     return audio;
   }
-  const play = (name, gain = 1, times = 1) => synth(audio, name, prefs.volume * gain, times);
+  function play(name, gain = 1, times = 1) {
+    if (localReady()) return synth(audio, name, prefs.volume * gain, times);
+    if (!shellRunning || !TONES[name]) return false;
+    try {   // T-803: the shell plays it (its audio survives page changes)
+      root.parent.postMessage({mm: 'shell-play', v: 1, name, volume: Math.max(0, Math.min(1, prefs.volume * gain)), times}, root.location.origin);
+      return true;
+    } catch { return false; }
+  }
 
   // T-394.3 sound ownership (browser). Framed by Athena: the parent shell sends {mm: 'sound-owner'} verdicts and this desk
   // adopts the parent tab's id for the own-origin election; it says hello (and its mute / volume, so the shell obeys the
@@ -815,6 +833,21 @@
   };
   ['pointerdown', 'keydown'].forEach(t => document.addEventListener(t, unlock, true));
   root.addEventListener('message', ev => { if (isShellGesture(ev, root)) enable(); });   // T-803: a gesture in the app shell
+  root.addEventListener('message', ev => {   // T-803 RECURRING: the shell's audio state
+    const running = shellAudioState(ev, root);
+    if (running === null) return;
+    const was = soundReady();
+    shellRunning = running;
+    syncCtl();
+    if (!was && soundReady()) { ingest(); tick(); }
+  });
+  if (embedded) {   // ask until the shell says its audio runs; cheap, and stops once it does
+    const ask = () => { try { root.parent.postMessage({mm: 'shell-audio?', v: 1}, root.location.origin); } catch { /* parent gone */ } };
+    ask();
+    const asking = setInterval(() => { if (shellRunning) clearInterval(asking); else ask(); }, 2000);
+  }
+  ensureAudio();   // T-803 cause A: try at load (allowed when the browser already trusts this page); else the chip stays
+  setTimeout(syncCtl, 150);
   (document.querySelector('.topbar-right') || document.querySelector('.topbar') || document.body).prepend(ctl);
   syncCtl();
 
