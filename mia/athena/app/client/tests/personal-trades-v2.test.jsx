@@ -490,11 +490,12 @@ describe('trade file reads in one look (plain sentence, key figures, Details clo
   });
   it('every step leads with one sentence; the long material is inside a closed Details', () => {
     const html = renderToStaticMarkup(<TradeFile row={{ id: 'T2', kind: 'open', p: T2 }} ctx={ctxFor()} />);
-    expect((html.match(/data-testid="step-lead"/g) || []).length).toBeGreaterThanOrEqual(4);
+    // T-855: the N/A steps (1, 3, 5, and 7 while open) are one chip row; the boxes with figures lead with a sentence
+    expect((html.match(/data-testid="step-lead"/g) || []).length).toBeGreaterThanOrEqual(3);
     expect(html).not.toMatch(/<details[^>]* open/);   // closed by default
     const details = html.match(/<details[\s\S]*?<\/details>/g) || [];
-    expect(details.length).toBeGreaterThanOrEqual(4);
-    expect(details.join(' ')).toMatch(/backend ticket T-391\.3/);   // the UNAVAILABLE reason is kept, under Details
+    expect(details.length).toBeGreaterThanOrEqual(3);
+    expect(html).toMatch(/title="No MIA alert link on this trade: UNAVAILABLE: [^"]*backend ticket T-391\.3/);   // the reason is kept, on the chip
     expect(details.join(' ')).toMatch(/Kite fills table: UNAVAILABLE/);
     // the NO STOP warning and the Set my stop form stay OUTSIDE Details (an action never hides)
     const t3 = renderToStaticMarkup(<TradeFile row={{ id: 'T3', kind: 'open', p: T3 }} ctx={ctxFor()} />);
@@ -725,5 +726,17 @@ describe('T-837 Kite cash on Trades', () => {
     expect(cashLine({ account: { live_cash: null, unavailable: 'Kite margins unavailable' } }, null, now).text).toBe('Kite cash UNAVAILABLE: Kite margins unavailable');
     expect(cashLine(null, 'HTTP 503', now).text).toBe('Kite cash UNAVAILABLE: risk-day HTTP 503');
     expect(cashLine({}, null, now).value).toBe(null);
+  });
+});
+
+// T-855 (owner 16 Oct: the trade file wasted space on N/A boxes and a near-empty side column).
+describe('T-855 trade file layout', () => {
+  it('an open personal trade: N/A steps are chips, no dashed N/A box, events are a box in the same grid', () => {
+    const html = renderToStaticMarkup(<TradeFile row={{ id: 'T2', kind: 'open', p: T2 }} ctx={ctxFor()} />);
+    const chips = (html.match(/data-testid="na-steps"[\s\S]*?<\/ul>/) || [''])[0];
+    expect(text(chips)).toMatch(/1 Alert · none, you took it yourself.*3 Evidence · not an MIA idea.*5 Approval · your own trade.*7 Outcome · written when it closes/s);
+    expect(html).not.toMatch(/data-state="na"/);
+    expect(html).toMatch(/data-testid="trade-events"/);
+    expect(html).not.toMatch(/<aside/);
   });
 });

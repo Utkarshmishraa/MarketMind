@@ -358,3 +358,12 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .reconcilePanel ul { padding-left: 12px; margin: 4px 0; }
 .reconcilePanel p { margin: 4px 0; }
 @media (max-width: 600px) { .reconcilePanel th:first-child { width: 20%; } .reconcilePanel th:nth-child(3) { width: 40%; } }
+
+/* T-855: the trade file is one column: summary, the N/A steps as one chip row, then every box with figures (rule levels,
+   risk, my trade, outcome, events, charges) in one grid across the full width (no near-empty side column). */
+.body { grid-template-columns: minmax(0, 1fr); }
+.body > .naRow, .body > .flow, .body > .dim { grid-column: 1 / -1; }
+.naRow { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.naChip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px dashed var(--line); border-radius: 999px; font-size: 13px; color: var(--dim); cursor: help; }
+.naChip > .stN { width: 18px; height: 18px; font-size: 11px; }
+.flow { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; align-items: start; }

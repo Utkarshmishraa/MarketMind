@@ -286,3 +286,16 @@ test('T-837 Trades shows the Kite cash balance', async ({page}) => {
   await page.reload();
   await expect(page.getByTestId('kite-cash')).toContainText('Kite cash ₹1,52,340.50', {timeout: 30_000});
 });
+
+// T-855 (owner 16 Oct: the trade file wasted space): steps that do not apply are one chip row; no dashed N/A boxes and no
+// side column; the events sit in the same grid as the other boxes.
+test('T-855 trade file: N/A steps are chips, the boxes use the full width', async ({page}) => {
+  await open(page, 1366, 768);
+  await page.locator('[data-testid="trade-file-body"]').first().waitFor({timeout: 30_000});
+  const chips = page.getByTestId('na-steps');
+  await expect(chips).toBeVisible();
+  await expect(chips).toContainText('Approval · your own trade');
+  await expect(page.locator('[data-testid="trade-file-body"] section[data-state="na"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid="trade-file-body"] aside')).toHaveCount(0);
+  await expect(page.getByTestId('trade-events')).toBeVisible();
+});
