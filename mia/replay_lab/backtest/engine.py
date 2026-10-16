@@ -671,8 +671,9 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
     horizon = int(eq.get("horizon_sessions") or ctx.horizon)
     notional = float(eq["notional_rupees"])
     trades: list[dict] = []
+    # T-871: the backtest keeps measuring bearish (SELL) setups as RESEARCH; the live Equity section is BUY only
     for idea in simulate_equity(symbol, daily, bars, minutes, sessions, ctx.params,
-                                eligible_sessions=eligible_sessions):
+                                eligible_sessions=eligible_sessions, allow_sell=True):
         if idea.family not in ctx.families:
             _record_rejection(rejected_candidates, EQUITY, f"{minutes}minute", symbol, idea,
                               "FAMILY_NOT_SELECTED", "idea family is excluded by backtest.engine.families")

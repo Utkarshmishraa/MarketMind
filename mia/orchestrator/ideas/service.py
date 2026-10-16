@@ -1227,7 +1227,8 @@ def idea_segment(idea: dict) -> str:
     return "FNO" if idea.get("kind") == "OPTION" else "STOCK"
 
 
-def top_view(scan: dict | None, live_ideas: list[dict], top_n: int, today: date | None = None) -> dict:
+def top_view(scan: dict | None, live_ideas: list[dict], top_n: int, today: date | None = None,
+             allow_sell: bool | None = None) -> dict:
     """Today's triggered live ideas plus approaching setups; triggered first, then by score.
 
     `stocks` (Buy / Sell) holds cash-equity ideas and approaching scan setups; `fno` (Calls / Puts) holds
@@ -1283,4 +1284,8 @@ def top_view(scan: dict | None, live_ideas: list[dict], top_n: int, today: date 
         held = {t["symbol"] for t in stocks}
         out["stocks"][side.lower()] = (stocks + [r for r in scanned if r["symbol"] not in held])[:top_n]
         out["fno"]["calls" if side == "BUY" else "puts"] = [t for t in triggered[side] if t["segment"] == "FNO"][:top_n]
+    if not (cash_short.sell_offered() if allow_sell is None else allow_sell):
+        # T-871: the Equity section is BUY only: no cash-stock SELL row (scan or triggered); bought PE rows stay
+        out["stocks"]["sell"] = []
+        out["sell"] = [t for t in out["sell"] if t.get("segment") == "FNO"]
     return out

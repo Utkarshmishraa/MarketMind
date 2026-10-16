@@ -58,8 +58,12 @@ def active_at(idea: Idea, moment: datetime) -> bool:
 
 def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar], bar_minutes: int,
                     sessions: list[date], params: dict, notes: list[Note] | None = None,
-                    contexts=None, eligible_sessions: set[date] | None = None) -> list[Idea]:
+                    contexts=None, eligible_sessions: set[date] | None = None,
+                    allow_sell: bool | None = None) -> list[Idea]:
+    """``allow_sell`` (T-871): None = ideas.yaml equity.allow_sell (default False, the live Equity section is BUY only);
+    the backtest passes True so bearish setups stay measured as research."""
     notes = notes if notes is not None else []
+    allow_sell = cash_short.sell_offered(params) if allow_sell is None else allow_sell
     contexts = contexts if contexts is not None else daily_contexts(symbol, daily_bars)
     today_ctx = {c.session: c for c in contexts}
     intraday = by_session(intraday_bars)
@@ -76,6 +80,10 @@ def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar]
 
         if eligible_sessions is None or session in eligible_sessions:
           for setup in find_setups(prev, params):
+            if setup.side == "SELL" and not allow_sell:   # T-871: never offered (the setup still feeds the scan)
+                notes.append(Note(symbol, session, cash_short.SELL_NOT_OFFERED,
+                                  f"SELL {setup.family} trigger {getattr(setup, 'trigger', None)}: the Equity section is BUY only"))
+                continue
             if any(i.status == "ACTIVE" and i.horizon in ("FLASH", cash_short.HORIZON) for i in ideas):
                 continue
             result = find_trigger(setup, bars, params, bar_minutes)

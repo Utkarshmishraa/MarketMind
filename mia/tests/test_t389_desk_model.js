@@ -316,7 +316,7 @@ test('8 Oct (live, PETRONET CONVERTED): a lifecycle update says what changed, in
   assert.match(text, /SL: 288\.80 → 278\.25 \(trend level\)/);
   assert.match(text, /Target: → 302\.75/);
   assert.match(text, /Reason: flash stop breached/);
-  assert.match(text, /Horizon: SHORT TERM \(POSITIONAL 1-3 months\)/);
+  assert.match(text, /Horizon: POSITIONAL \(1-3 months\)/);   // T-871: one name per horizon (Flash = SHORT TERM 0-10 sessions)
   assert.doesNotMatch(text, /INTRADAY/);
   assert.equal(st2.message, message);                                   // the disclosure shows the stored text
   assert.match(steps[2].notes[0], /^Update to an earlier idea: evidence and size are on the original idea/);

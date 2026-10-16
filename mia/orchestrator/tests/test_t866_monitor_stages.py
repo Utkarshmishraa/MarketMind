@@ -19,7 +19,8 @@ def test_t866_slow_build_logs_every_stage(client, monkeypatch, caplog):  # noqa:
     assert len(lines) == 1, lines                                    # old code: no timing line at all
     line = lines[0]
     assert re.search(r"total_s=\d+\.\d{3}", line)
-    for stage in ("build=", "quote_feed=", "render="):
+    for stage in ("build=", "build.prepare=", "build.prepare.sweep=", "build.read=", "build.finish=", "build.tracker=",
+                  "quote_feed=", "render="):   # step 2: the build itself is split (live 16 Oct: build was 0.5 s of 0.52)
         assert stage in line, line
 
 

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextvars
 import hashlib
 import json
 import re
@@ -16,7 +15,8 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
-
+
+from orchestrator import stage_timing
 from orchestrator import test_mode
 from orchestrator.candles import Candle
 from orchestrator.http_perf import etag_matches
@@ -273,17 +273,12 @@ def chart_levels(idea: dict, use_contract: bool) -> dict:
             levels["initial_target"] = first
     return levels
 
-# T-866 (live 16 Oct: a /monitor rebuild took 0.7-4.7 s): per-request stage timings. A /monitor build sets a dict here;
-# the steps below add their elapsed seconds (rows annotated concurrently add up, so "annotate.row.*" is summed over
-# rows); a build over MONITOR_SLOW_SECONDS logs one monitor_build_slow line naming every stage. Nothing else changes.
-_STAGES: contextvars.ContextVar[dict | None] = contextvars.ContextVar("monitor_stages", default=None)
+# T-866 (live 16 Oct: a /monitor rebuild took 0.7-4.7 s): per-request stage timings (orchestrator/stage_timing.py).
+# Rows annotated concurrently add up, so "annotate.row.*" is summed over rows; a build over MONITOR_SLOW_SECONDS logs
+# one monitor_build_slow line naming every stage. Nothing else changes.
 MONITOR_SLOW_SECONDS = 0.5
-
-
-def _lap(name: str, started: float) -> None:
-    stages = _STAGES.get()
-    if stages is not None:
-        stages[name] = round(stages.get(name, 0.0) + time.monotonic() - started, 4)
+_lap = stage_timing.lap
+_STAGES = stage_timing._STAGES
 
 
 def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
@@ -1175,6 +1170,11 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                      risk_version=risk_version, gate_version=live_gate_version) if annotated else None
         extra = None
         if mode == "live" and (current or {}).get("category") == "STOCK_IDEA":
+            from orchestrator.ideas import cash_short
+            if str(((current or {}).get("payload") or {}).get("side") or "").upper() == "SELL" and not cash_short.sell_offered():
+                # T-871: the Equity section is BUY only; a SELL stock card left from before is never handed to the Tracker
+                raise HTTPException(409, "A stock SELL idea is not offered: the Equity section is BUY only (no naked "
+                                         "short selling: SEBI 5 Jan 2024 framework). Nothing was approved.")
             handoff = await _equity_handoff_payload(current, service, live)
             if handoff is not None:   # same transaction as the approval: no approval without its outbox row
                 extra = lambda conn, h=handoff: conn.execute(
@@ -1467,8 +1467,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         JSONResponse), but in a worker thread: a 250 KB body is no longer encoded on the event loop.
         T-570: also its ETag (hash of the body without the top-level `as_of`, the read instant) and whether it is idle."""
         from orchestrator.ideas import monitor
-        stages: dict = {}
-        _STAGES.set(stages)   # this task's own context (ensure_future copied it): never shared with another build
+        stages = stage_timing.start()   # this task's own context (ensure_future copied it): never shared with another build
         started = time.monotonic()
 
         async def annotate(items: list[dict]) -> None:

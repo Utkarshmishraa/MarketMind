@@ -806,7 +806,11 @@ class PicksService:
         elif ban is not None and ban.get("basis") == ban_gate.BASIS_PREVIOUS_DAY:
             # user 9 Oct 2026: today's list missing -> the previous trading day's list is used, and said so
             notes.append(f"F&O ban: using the {ban['label']}.")
-        for side, rows in (("BUY", scan.get("buy") or []), ("SELL", scan.get("sell") or [])):
+        from orchestrator.ideas import cash_short
+        sell_ok = cash_short.sell_offered()
+        if not sell_ok and scan.get("sell"):   # T-871: the Equity section (picks included) is BUY only
+            notes.append("Stock SELL setups are not picked: the Equity section is BUY only (no naked short selling).")
+        for side, rows in (("BUY", scan.get("buy") or []), ("SELL", (scan.get("sell") or []) if sell_ok else [])):
             for scan_row in rows:
                 symbol = scan_row.get("symbol")
                 if not symbol:
