@@ -739,3 +739,56 @@ body.desk-v2-phone .dv-stagestrip { margin: 0 0 6px; }
   #desk-v2.dv-3col .dv-marketline .dw-chipchecks { display: none; }
   #desk-v2.dv-3col .dv-ctxpanel, #desk-v2.dv-3col .dv-ctxwhytext { position: fixed; z-index: 60; margin: 0; overflow: auto; box-shadow: 0 8px 24px #0008; }
 }
+
+/* T-886 step 6: one status row on the owner's laptop sizes, text retained in titles. */
+@media (min-width: 1200px) and (max-width: 1599px) {
+  .dv-strip { flex-wrap: nowrap; gap: 4px; padding: 4px 8px; }
+  .dv-strip > * { flex-shrink: 0; }
+  .dv-strip > .dv-q.dv-wide, .dv-strip > .dv-refreshed, .dv-strip > .dv-tourslot { display: none; }
+  .dv-strip > .dv-load > :last-child { display: none; }
+  .dv-strip .dv-pill { padding: 1px 4px; gap: 4px; }
+  .dv-strip .dv-q, .dv-strip .dv-q .num, .dv-strip .dv-phase { font-size: 12px; }
+  .dv-strip .dv-q { gap: 4px; }
+  .dv-strip .dv-q b { letter-spacing: 0; }
+  .dv-strip .dv-phase small { margin-left: 4px; }
+  .dv-strip .dv-seg button { padding: 2px 4px; }
+  .dv-strip > .dv-budget { flex: 0 1 auto; min-width: 80px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; display: inline-block; line-height: 22px; }
+  .dv-strip > .dv-grow { flex: 1 1 0; min-width: 0; }
+  .dv-strip > .dv-soundbar .fx-ctl { gap: 4px; }
+  .dv-strip > .dv-soundbar .fx-ctl .fx-enable, .dv-strip > .dv-soundbar .fx-ctl .fx-mute, .dv-strip > .dv-soundbar .fx-ctl .fx-test { font-size: 12px; padding: 1px 4px; }
+}
+
+@media (min-width: 1200px) and (max-width: 1599px) {
+  #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-enable, #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-mute, #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-test { font-size: 12px; }
+  #desk-v2 .dv-strip .dv-seg button { font-size: 12px; }
+  #desk-v2 .dv-strip > .dv-insight { max-width: 80px; }
+  #desk-v2 .dv-strip > .dv-insight > :last-child { overflow: hidden; text-overflow: ellipsis; }
+}
+
+@media (min-width: 1200px) and (max-width: 1599px) {
+  #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-enable, #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-mute { font-size: 0; min-width: 28px; padding: 1px 4px; }
+  #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-enable::before, #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-mute::before { content: '♪'; font-size: 14px; }
+  #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-enable::after { font-size: 12px; }
+}
+
+@media (min-width: 1200px) and (max-width: 1599px) {
+  #desk-v2 .dv-strip > .dv-insight { max-width: 60px; }
+  #desk-v2 .dv-strip > .dv-modepill { max-width: 100px; overflow: hidden; text-overflow: ellipsis; display: inline-block; line-height: 22px; }
+  #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-volume { width: 32px; }
+  #desk-v2 .dv-strip .dv-phase { letter-spacing: 0; }
+}
+@media (min-width: 1600px) and (max-width: 1799px) {
+  #desk-v2 .dv-strip > .dv-insight { max-width: 80px; }
+  #desk-v2 .dv-strip > .dv-insight > :last-child { overflow: hidden; text-overflow: ellipsis; }
+  #desk-v2 .dv-strip > .dv-load > :last-child { display: none; }
+}
+
+@media (min-width: 1200px) and (max-width: 1599px) {
+  #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-enable, #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-mute { position: relative; display: inline-block; font-size: 12px; width: 28px; max-width: 28px; white-space: nowrap; overflow: hidden; text-indent: -999px; }
+  #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-enable[hidden] { display: none; }
+  #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-enable::before, #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-mute::before { position: absolute; inset: 0; display: grid; place-items: center; text-indent: 0; }
+  #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-enable::after { position: absolute; right: 2px; top: 0; text-indent: 0; }
+}
+
+/* Embedded Athena already displays the trading mode in its shell. */
+body.embedded-workspace #desk-v2 .dv-strip > .dv-modepill { display: none; }

@@ -1395,7 +1395,7 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         assert.ok(posts.some(b => b.path.endsWith('/alerts/ack') && b.key === 'al-crit' && b.tier === 'critical'), JSON.stringify(posts));
         assert.equal(await page.locator('.dv-banner.is-crit').count(), 0, 'acknowledged CRITICAL leaves the banner');
         // TEST data: hatched banner, rows never approvable
-        await page.locator('.dv-seg button', {hasText: 'TEST data'}).click();   // strip at 1366, list header at 1920
+        await page.locator('.dv-seg button', {hasText: /^TEST(?: data)?$/}).click();   // strip at 1366, list header at 1920
         await page.waitForSelector('.dv-row.is-test');
         await page.locator('.dv-row.is-test').first().click();
         assert.equal(await approveCount(), 0, 'TEST rows are never approvable');

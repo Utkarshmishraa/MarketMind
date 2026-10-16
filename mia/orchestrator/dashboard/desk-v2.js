@@ -167,11 +167,11 @@
   const qNifty = quote('NIFTY', 'nifty-price', 'nifty-change'), qBank = quote('BANKNIFTY', 'bn-price', 'bn-change');
   const qVix = el('span', 'dv-q dv-wide'); qVix.append(el('b', null, 'VIX'), el('span', 'num', '—'));
   const pill = (cls) => { const p = el('span', `dv-pill ${cls || ''}`.trim()); p.append(el('span', 'dv-dot'), el('span')); return p; };
-  const pRO = el('span', 'dv-pill', 'Read-only here · act on the desk PC'), pKite = pill(), pInsight = pill('dv-wide'), pMode = el('span', 'dv-pill'), pRisk = el('span', 'dv-pill'), pDisc = el('span', 'dv-pill'), pLoad = pill('dv-wide');
+  const pRO = el('span', 'dv-pill', 'Read-only here · act on the desk PC'), pKite = pill(), pInsight = pill('dv-wide'), pMode = el('span', 'dv-pill'), pRisk = el('span', 'dv-pill'), pDisc = el('span', 'dv-pill'), pLoad = pill('dv-wide dv-load');
   pMode.title = 'Trading mode (status, not a button). Nothing is ordered.';
   // T-531 D5: the Athena frame's shell header already shows the session phase + clock, Kite and SHADOW and the refresh time;
   // inside a frame (body.embedded-workspace) the desk hides its copies of those (desk-v2.css), so its strip is shorter
-  pKite.classList.add('dv-kite'); pMode.classList.add('dv-modepill');
+  pInsight.classList.add('dv-insight'); pKite.classList.add('dv-kite'); pMode.classList.add('dv-modepill');
   // T-531 D8: the risk/budget pill is capped at 1600+ (its full text is in the title), so the strip stays one row at 1920
   pRisk.classList.add('dv-budget');
   const liveSeg = el('span', 'dv-seg'); liveSeg.setAttribute('role', 'group'); liveSeg.setAttribute('aria-label', 'Live or TEST data');
@@ -606,7 +606,9 @@
     pRO.title = 'This screen is read-only (phone or LAN): no acknowledge, snooze, approve or reject here; the server also refuses remote writes. It does not sound.';
     setText(phaseEl.firstChild, (ph.short || ph.label) + (ph.verified ? '' : ' · calendar NOT verified'));
     setAttr(phaseEl, 'title', `${ph.label}${ph.verified ? '' : ' · calendar NOT verified'} (session phase from /session/mode)`);   // T-589: full label
-    setText(clockEl, `${new Date(now).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false})} IST`);
+    const clock = new Date(now).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false});
+    setText(clockEl, innerWidth >= 1200 && innerWidth < 1600 ? clock.slice(0, 5) : `${clock} IST`);
+    clockEl.title = `${clock} IST`;
     mirror(qNifty); mirror(qBank);
     if (ph.indexFrozen) { setText(qNifty.children[2], 'frozen'); setText(qBank.children[2], 'frozen'); }   // why: in the title
     const vix = data.plan?.backdrop?.india_vix?.value;
@@ -627,7 +629,7 @@
     setText(pInsight.lastChild, ins.text);
     pInsight.title = ins.title || document.getElementById('provider-fyers')?.title || 'Insight market-data status from the last decision cycle';
     const mode = (document.getElementById('mode-badge')?.textContent || 'SHADOW').trim();
-    setText(pMode, `${mode} · forwarding ${data.forwarding === true ? 'ON' : data.forwarding === false ? 'OFF' : 'unknown'}`);
+    setText(pMode, `${mode} · ${innerWidth >= 1200 && innerWidth < 1600 ? 'fwd' : 'forwarding'} ${data.forwarding === true ? 'ON' : data.forwarding === false ? 'OFF' : 'unknown'}`);
     pMode.title = `Trading mode (status, not a button): ${mode}. Telegram forwarding ${data.forwarding === true ? 'ON' : data.forwarding === false ? 'OFF' : 'unknown'}. MarketMind places no orders; you place every order in Kite.`;
     pMode.dataset.tone = /DEMO|SIMULATED/.test(mode) ? 'warn' : '';
     // T-400 / T-612.7: day budget used · open risk, from GET /risk-day (no P&L figure, Q3); a missing stop makes it
@@ -649,6 +651,9 @@
     const s = data.monitor?.alert_stats;
     pLoad.dataset.tone = s ? (s.level === 'green' ? 'ok' : s.level === 'amber' ? 'warn' : 'bad') : '';
     setText(pLoad.lastChild, s ? `Load ${String(s.level).toUpperCase()} ${s.current_window}/${s.window_minutes}m` : 'Load —');
+    pLoad.title = pLoad.lastChild.textContent;
+    qVix.title = qVix.textContent;
+    setText(bTest, innerWidth >= 1200 && innerWidth < 1600 ? 'TEST' : 'TEST data');
     bTest.hidden = !data.testMode?.enabled;
     { const g = F.testGate(data.testMode); bTest.disabled = !g.available; bTest.title = g.available ? F.TEST_TITLE : g.reason; }
     setAttr(bLive, 'aria-pressed', String(!ui.test)); setAttr(bTest, 'aria-pressed', String(ui.test));
