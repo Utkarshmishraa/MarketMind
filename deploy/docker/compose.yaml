@@ -205,6 +205,7 @@ services:
       TRACKER_URL: http://tracker:8002
       INSIGHT_API_BASE_URL: http://insight-data:8004
       MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
+      ORCH_QUOTE_TAPE_DIR: /opt/mia/replay_lab/data/live_sessions   # T-827: quotes the liquidity gate used, for the REPLAY
       SIGNAL_ENGINE_URL: http://signal-engine:8005
       ATHENA_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
       AIAD_URL: http://aiad:8766

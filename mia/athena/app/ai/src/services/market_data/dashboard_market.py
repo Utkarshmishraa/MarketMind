@@ -98,8 +98,10 @@ def quotes(symbols,client=None):
             if observed and observed.tzinfo is None:observed=observed.replace(tzinfo=ZoneInfo('Asia/Kolkata'))
             valid=math.isfinite(price) and price>0
             age=(now-observed.astimezone(timezone.utc)).total_seconds() if observed else None
-            close=(raw.get('ohlc') or {}).get('close')
-            rows.append({'instrument':symbol,'last_price':price if valid else None,
+            ohlc=raw.get('ohlc') or {};close=ohlc.get('close');opened=ohlc.get('open')
+            # T-835: Kite's quote carries the day's open; it was dropped here, so Movers "vs open" was always UNAVAILABLE
+            day_open=float(opened) if isinstance(opened,(int,float)) and not isinstance(opened,bool) and math.isfinite(opened) and opened>0 else None
+            rows.append({'instrument':symbol,'last_price':price if valid else None,'open':day_open if valid else None,
                 'change_pct':round((price/close-1)*100,2) if valid and isinstance(close,(int,float)) and close>0 else None,
                 'status':'INVALID' if not valid else 'VALID' if age is not None and 0<=age<=60 else 'STALE',
                 'timestamp':observed.astimezone(timezone.utc).isoformat() if observed else None})

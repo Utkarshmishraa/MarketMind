@@ -11,6 +11,7 @@ vi.mock('../components/alerts-global/useGlobalAlerts', () => ({ useGlobalAlerts:
 import AppShell from '../components/AppShell.jsx';
 import CriticalBanner from '../components/alerts-global/CriticalBanner.jsx';
 import fx from '../components/alerts-global/fx.js';
+import { deskAudioRequest } from '../components/alerts-global/desk-audio.js';
 import { createShellSound, DESK_WAIT_MS } from '../components/alerts-global/coordinator.js';
 import { ackBody, bannerItems, bannerLine, canAcknowledge, evaluate, isBannerEffect, readDaySet, soundsToPlay, unacked, writeDaySet }
   from '../components/alerts-global/model.js';
@@ -213,5 +214,23 @@ describe('T-394 §7: the phone never sounds', () => {
     const pc = createShellSound({ storage: { ...storage }, now: () => 1000, id: 'p2', isPhone: () => false });
     expect(phone.shellPlays()).toBe(false);
     expect(typeof pc.shellPlays()).toBe('boolean');
+  });
+});
+
+// T-803 RECURRING (16 Oct): the framed Desk plays through the shell's audio; only a child frame of an allowed origin,
+// only known tones, volume and plays bounded.
+describe('T-803 desk audio requests to the shell', () => {
+  const win = {}, frame = {}, allowed = new Set(['http://127.0.0.1:3300']);
+  const ev = (data, over = {}) => ({ source: frame, origin: 'http://127.0.0.1:3300', data, ...over });
+  it('answers a state question and a bounded play of a known tone', () => {
+    expect(deskAudioRequest(ev({ mm: 'shell-audio?', v: 1 }), win, allowed, fx.TONES)).toEqual({ kind: 'state' });
+    expect(deskAudioRequest(ev({ mm: 'shell-play', v: 1, name: 'siren', volume: 7, times: 9 }), win, allowed, fx.TONES))
+      .toEqual({ kind: 'play', name: 'siren', volume: 1, times: 3 });
+  });
+  it('ignores other origins, this window itself, unknown tones and bad volumes', () => {
+    expect(deskAudioRequest(ev({ mm: 'shell-audio?', v: 1 }, { origin: 'http://evil.test' }), win, allowed, fx.TONES)).toBe(null);
+    expect(deskAudioRequest(ev({ mm: 'shell-audio?', v: 1 }, { source: win }), win, allowed, fx.TONES)).toBe(null);
+    expect(deskAudioRequest(ev({ mm: 'shell-play', v: 1, name: 'toString', volume: 1 }), win, allowed, fx.TONES)).toBe(null);
+    expect(deskAudioRequest(ev({ mm: 'shell-play', v: 1, name: 'siren', volume: 'loud' }), win, allowed, fx.TONES)).toBe(null);
   });
 });

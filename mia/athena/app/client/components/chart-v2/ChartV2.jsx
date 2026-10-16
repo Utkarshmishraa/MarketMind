@@ -14,7 +14,7 @@ import {
   LEVEL_GROUPS_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, serverInterval, timeframeForRange, seriesPoints,
 } from '@/lib/chart-history';
 import { deriveChart } from './derive';
-import { chartAriaLabel, historyRetryDelay, emptyState, defaultSelection, fmtPrice, historyQuery, ideaComparisonFor, inFreeze, isIntraday, istDate, railModel, readoutText, resolveView } from './model';
+import { chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, emptyState, defaultSelection, fmtPrice, historyQuery, ideaComparisonFor, inFreeze, isIntraday, istDate, railModel, readoutText, resolveView } from './model';
 import { createVisibilityPoller } from './poller';
 import { nextLiveCandle, liveIntervalSeconds } from './live-candle';
 import { PERSONAL_POLL_ACTIVE_MS } from '@/lib/personal-trades';
@@ -295,7 +295,7 @@ export default function ChartV2({ config }) {
     requestRef.current = controller;
     setLoading(true);
     try {
-      const body = await getJson(`${ATHENA}/zerodha/candles/history?${historyQuery({ chartSymbol: symbol, exchange }, { interval: serverInterval(timeframe), range })}`, controller.signal);
+      const body = await getJson(`${ATHENA}/zerodha/candles/history?${historyQuery({ chartSymbol: symbol, exchange }, { interval: serverInterval(timeframe), range })}`, controller.signal, HISTORY_TIMEOUT_MS);
       if (controller.signal.aborted) return;
       const got = Math.floor(Date.now() / 1000);
       cacheRef.current.set(key, { payload: body, receivedSec: got });
@@ -342,7 +342,7 @@ export default function ChartV2({ config }) {
     if (olderRef.current.loading || olderRef.current.exhausted || !cur?.length) return;
     olderRef.current = { ...olderRef.current, loading: true };
     try {
-      const page = await getJson(`${ATHENA}/zerodha/candles/history?${historyQuery({ chartSymbol: symbol, exchange }, { interval: serverInterval(timeframe), range: 'MAX', before: cur[0].time, days: PAGE_DAYS[timeframe] || 30 })}`);
+      const page = await getJson(`${ATHENA}/zerodha/candles/history?${historyQuery({ chartSymbol: symbol, exchange }, { interval: serverInterval(timeframe), range: 'MAX', before: cur[0].time, days: PAGE_DAYS[timeframe] || 30 })}`, HISTORY_TIMEOUT_MS);
       if (!page.candles?.length) { olderRef.current.exhausted = true; setNote('Reached the oldest candles Kite has for this symbol.'); return; }
       setPayload(prev => (prev && prev.__key === key ? { ...prev, candles: mergeCandles(page.candles, prev.candles) } : prev));
     } catch (e) { setNote(`Could not load older candles: ${e.message}`); } finally { olderRef.current.loading = false; }

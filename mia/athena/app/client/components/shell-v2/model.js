@@ -144,6 +144,12 @@ export function oldestStamp(stamps) {
  * The Kite pill. `kite` = {connected, hasCredentials, tokenExpired, tokenUnverified} (undefined while checking, null
  * when unreadable); `machine` = 'live' | 'dev' | null; `stamps` = index quote timestamps.
  */
+/** HH:MM in IST for an ISO time, or null (T-839). */
+export function istClock(iso) {
+  const t = typeof iso === 'string' ? Date.parse(iso) : NaN;
+  return Number.isFinite(t) ? new Date(t + 5.5 * 3600_000).toISOString().slice(11, 16) : null;
+}
+
 export function kiteView({kite, machine, phase, stamps, staleSeconds, now}) {
   if (machine === 'dev') return {text: 'dev PC · never logs in to Kite', short: 'dev PC · no Kite', tone: 'info', kind: 'dev'};
   if (kite === undefined) return {text: 'Kite …', short: 'Kite …', tone: 'info', kind: 'checking'};
@@ -166,6 +172,10 @@ export function kiteView({kite, machine, phase, stamps, staleSeconds, now}) {
     const limit = Number.isFinite(staleSeconds) && staleSeconds > 0 ? staleSeconds : null;
     if (limit === null) return {text: `Kite logged in · quotes ${ageText(age)} · stale limit UNAVAILABLE`, short: `Kite · ${ageText(age)} · limit ?`, tone: 'action', kind: 'stale', age, ...skew};
     if (age > limit) return {text: `Kite logged in · quotes ${ageText(age)} · STALE (over ${limit} s)`, short: `Kite STALE ${ageText(age)}`, tone: 'action', kind: 'stale', age, ...skew};
+    // T-839 (owner 16 Oct): the short chip counted the index-quote age (2-15 s, reset by every poll), which read as a
+    // connection timer restarting on each page; with the login time known it shows that instead, steady across pages.
+    const since = istClock(kite.connectedSince);
+    if (since) return {text: `Kite logged in since ${since} IST · quotes ${ageText(age)}`, short: `Kite ✓ since ${since}`, tone: 'ok', kind: 'ok', age, since, ...skew};
     return {text: `Kite logged in · quotes ${ageText(age)}`, short: `Kite · ${ageText(age)}`, tone: 'ok', kind: 'ok', age, ...skew};
   }
   if (kite.tokenUnverified) return {text: 'Kite unverified (Kite unreachable)', short: 'Kite unverified', tone: 'action', kind: 'unverified'};

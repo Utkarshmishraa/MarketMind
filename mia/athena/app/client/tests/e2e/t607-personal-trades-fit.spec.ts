@@ -75,7 +75,8 @@ async function mockBackends(page: Page, status: Status = 'calm') {
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json(POSITIONS)));
   await page.route('**/mia-backend/tracker/api/tracker/personal/trades*', route => route.fulfill(json(TRADES)));
   await page.route('**/mia-backend/tracker/api/tracker/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'LIVE', label: 'live (simulated)'}})));
-  await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, one_r: 6000, daily_limit_r: 3, daily_budget: 18000, realised_net: 2930.5, open_risk: 1000, used: null, used_pct: null, legs: []})));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, one_r: 6000, daily_limit_r: 3, daily_budget: 18000, realised_net: 2930.5, open_risk: 1000, used: null, used_pct: null, legs: [],
+    account: {live_cash: 152340.5, live_cash_as_of: new Date(NOW.getTime() - 60_000).toISOString(), opening_balance: 150000, unavailable: null}})));   // T-837
   // shell status: a calm session, or every warning at once (unverified calendar, Kite expired, a remote data source)
   await page.route('**/mia-backend/orchestrator/api/orchestrator/session/mode*', route => route.fulfill(warn
     ? json({detail: 'down'}, 503)
@@ -259,3 +260,29 @@ for (const [width, height] of VISUAL_SIZES) {
     await expectScreen(page, `personal-trades-v2-${width}x${height}`);
   });
 }
+
+// T-839 (owner 16 Oct): the Kite chip counted the index-quote age (2-15 s, reset every poll), which read as a connection
+// timer restarting on every page. With the login time from /broker/kite/status it shows "since HH:MM", unchanged after a
+// page change and a reload.
+test('T-839 Kite chip shows the login time and keeps it across pages', async ({page}) => {
+  await open(page, 1366, 768);
+  const since = new Date(NOW.getTime() - 2 * 3600_000).toISOString();
+  const hhmm = new Date(Date.parse(since) + 5.5 * 3600_000).toISOString().slice(11, 16);
+  await page.route('**/broker/kite/status*', route => route.fulfill({status: 200, contentType: 'application/json',
+    body: JSON.stringify({connected: true, hasCredentials: true, connectedSince: since})}));
+  await page.reload();
+  const chip = page.locator('[data-chip="kite"]');
+  await expect(chip).toContainText(`since ${hhmm}`, {timeout: 30_000});
+  await page.goto('/news');
+  await expect(page.locator('[data-chip="kite"]')).toContainText(`since ${hhmm}`, {timeout: 30_000});
+});
+
+// T-837 (owner 16 Oct): the account cash from risk-day is on the Trades page, with its read time.
+test('T-837 Trades shows the Kite cash balance', async ({page}) => {
+  await open(page, 1366, 768);
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill({status: 200, contentType: 'application/json',
+    body: JSON.stringify({enforcement: 'ADVISORY', blocking: false, one_r: 6000, daily_limit_r: 3, daily_budget: 18000, realised_net: 2930.5, open_risk: 1000, legs: [],
+      account: {live_cash: 152340.5, live_cash_as_of: new Date(NOW.getTime() - 60_000).toISOString(), opening_balance: 150000, unavailable: null}})}));
+  await page.reload();
+  await expect(page.getByTestId('kite-cash')).toContainText('Kite cash ₹1,52,340.50', {timeout: 30_000});
+});

@@ -14,7 +14,11 @@ const AUDIO = `(() => {
   class Osc extends Node {constructor(){super();this.frequency=new Param();}start(){window.__osc++;}stop(){}}
   class Gain extends Node {constructor(){super();this.gain=new Param();}}
   class Ctx {constructor(){this.state='suspended';this.currentTime=0;this.destination=new Node();}
-    resume(){this.state='running';return Promise.resolve();}createOscillator(){return new Osc();}createGain(){return new Gain();}}
+    // T-803 RECURRING: the browser autoplay rule, modelled: a context resumes only in a document that has had a real
+    // pointer/key gesture of its own (counted below; the test browser's navigator.userActivation reports true from the
+    // start, so it cannot model this), so a frame never unlocks from a click in the shell around it.
+    resume(){if(!window.__frameGestures) return Promise.reject(new Error('NotAllowedError'));
+      this.state='running';return Promise.resolve();}createOscillator(){return new Osc();}createGain(){return new Gain();}}
   window.AudioContext=Ctx; window.webkitAudioContext=Ctx;
   for (const type of ['pointerdown','keydown']) document.addEventListener(type, () => window.__frameGestures++, true);
   window.addEventListener('message', e => {
@@ -92,10 +96,12 @@ test('T-803 a shell click unlocks the real Desk Sound test without Enable sound'
   // Calling click() in the DOM introduces no trusted pointer/key gesture inside the frame.
   await desk.evaluate(() => (document.querySelector('.fx-test') as HTMLButtonElement).click());
   await page.clock.runFor(10000);
-  expect(await desk.evaluate(() => (window as any).__osc)).toBe(19); // siren twice + coins + chime
+  // T-803 RECURRING: the frame's own audio cannot unlock from a shell click (modelled autoplay rule), so the Desk's
+  // sounds play through the shell's unlocked audio: the oscillators run in the shell window, none in the frame.
+  await expect.poll(() => page.evaluate(() => (window as any).__osc)).toBe(19); // siren twice + coins + chime
+  expect(await desk.evaluate(() => (window as any).__osc)).toBe(0);
   expect(await desk.evaluate(() => (window as any).__frameGestures)).toBe(0);
   expect(await desk.evaluate(() => (window as any).MIA_ALERT_FX.prefs())).toMatchObject({muted:false, volume:0.4});
-  expect(await page.evaluate(() => (window as any).__osc)).toBe(0);
 });
 
 
@@ -108,4 +114,19 @@ test('T-803 unlocking from the shell preserves an existing saved mute', async ({
   const desk = page.frames().find(f => f.url().endsWith('/orchestrator-ui'))!;
   expect(await desk.evaluate(() => (window as any).MIA_ALERT_FX.prefs())).toMatchObject({muted:true, volume:0.4});
   expect(await desk.evaluate(() => (window as any).__osc)).toBe(0);
+});
+
+// T-803 RECURRING (owner 16 Oct: "every time I come to the Desk I have to enable sound"): the click that opens the Desk
+// from another page is in the shell, before the frame exists. The Desk now plays through the shell's audio (unlocked by
+// that click, alive for the whole app session), so no "Enable sound" appears after a page change.
+test('T-803 opening the Desk from another page needs no Enable sound', async ({page}) => {
+  await setup(page);
+  await page.goto('/news?shell=v2', {waitUntil: 'domcontentloaded'});
+  await expect(page.locator('[data-chip="clock"]')).toBeVisible();
+  await page.getByRole('link', {name: 'Desk', exact: true}).first().click();   // the only gesture: a shell nav click
+  const frame = page.frameLocator('iframe[title="Market Orchestrator dashboard"]');
+  await expect(frame.locator('#fx-ctl')).toBeVisible();
+  await expect(frame.getByRole('button', {name: 'Enable sound', exact: true})).toBeHidden();
+  const desk = page.frames().find(f => f.url().endsWith('/orchestrator-ui'))!;
+  expect(await desk.evaluate(() => (window as any).__frameGestures)).toBe(0);
 });

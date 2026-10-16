@@ -113,6 +113,18 @@ async def fetch_closed_trade_nets(tracker_url: str | None, day: str) -> tuple[li
         return None, f"Trade Tracker closed-trades read failed ({type(exc).__name__})"
 
 
+def account_view(budget: dict) -> dict:
+    """T-837 (owner 16 Oct: no balance on Trades): the Kite cash already read for the risk budget (read-only
+    GET /user/margins/equity via Athena), with its read time; UNAVAILABLE with the reason, never a guess."""
+    cap = budget.get("capital") or {}
+    cash = rb._num(budget.get("live_cash"))
+    return {"live_cash": cash, "live_cash_as_of": cap.get("live_cash_as_of"),
+            "opening_balance": rb._num(cap.get("opening_balance")),
+            "source": "Kite margins (equity segment), read-only",
+            "unavailable": None if cash is not None else ((budget.get("unavailable") or {}).get("live_cash")
+                                                          or "Kite live cash unknown")}
+
+
 def day_block(budget: dict, legs: list[dict] | None, reason: str | None, costs: dict | None = None) -> dict:
     out = daily_budget.compute(budget.get("one_r"), budget.get("daily_limit_r"), legs,
                                costs if costs is not None else rb.load_costs(), reason, budget.get("equity"))
@@ -150,7 +162,7 @@ def build_router(repository=None, tracker_url: str | None = None) -> APIRouter:
     async def risk_day():
         _, budget = await current_budget()
         legs, reason = await fetch_legs(_state["tracker_url"])
-        return day_block(budget, legs, reason)
+        return {**day_block(budget, legs, reason), "account": account_view(budget)}
 
     @router.get("/api/orchestrator/personal/closed-trades")
     async def closed_trade_nets(date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):

@@ -338,3 +338,31 @@ for (const [width, height] of VISUAL_SIZES) {
     await expectScreen(page, `dashboard-v2-${width}x${height}`);
   });
 }
+
+
+// T-835 (owner 16 Oct, live): Movers "vs open" always said UNAVAILABLE because the company quote endpoint dropped Kite's
+// day open. With the open in the quotes, "vs open" ranks the companies by their move since the open. SIMULATED quotes,
+// fixed mid-session clock.
+
+test('T-835 movers vs open ranks by the day open', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+  await page.route('**/mia-backend/athena/broker/kite/dashboard/quotes*', route => {   // registered last: wins over the t552 mock
+    const url = new URL(route.request().url());
+    const quotes = url.searchParams.getAll('symbols').map(instrument => {
+      const symbol = instrument.replace('NSE:', '');
+      const open = symbol === 'TCS' ? 900 : symbol === 'INFY' ? 1100 : 1000;   // TCS +11.1 %, INFY -9.1 %, the rest 0 %
+      return {instrument, last_price: 1000, open, change_pct: 0.5, status: 'VALID', timestamp: AT};
+    });
+    return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({quotes})});
+  });
+  await page.goto('/dashboard?dash=v2');
+  const card = page.getByRole('region', {name: 'Movers'});
+  await card.getByRole('button', {name: 'vs open'}).click();
+  await expect(card.getByTestId('movers-unavailable')).toHaveCount(0);
+  const bars = card.getByTestId('movers-bars');
+  await expect(bars).toBeVisible();
+  await expect(bars).toContainText('TCS');
+  await expect(bars).toContainText('INFY');
+});

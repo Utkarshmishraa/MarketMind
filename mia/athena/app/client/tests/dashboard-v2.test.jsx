@@ -236,10 +236,17 @@ describe('09:16 on a gap day (must-fix 3)', () => {
     expect(html).toContain('data-testid="open-marker"');
     expect(text(html)).toContain('OPENING · no new entries until 09:30');
   });
-  it('movers "vs open" is UNAVAILABLE because the company quotes carry no open (never a substitute)', () => {
-    const m = movers(universe.items, 'open');
-    expect(m.unavailable).toMatch(/^UNAVAILABLE: .*does not return each company's open/);
+  it('T-835 movers "vs open" ranks by the day open once trading opens; UNAVAILABLE without an open or before the open', () => {
+    const session = {id: 'SESSION'};
+    const m = movers(universe.items, 'open', 6, session);
+    expect(m.unavailable).toMatch(/^UNAVAILABLE: no company quote carries today's open/);   // these items have no open
     expect(m.rising).toEqual([]);
+    const opened = [{...universe.items[0], dayOpen: 98}, {...universe.items[1], dayOpen: 104}, {...universe.items[2], dayOpen: 99}];
+    const ranked = movers(opened, 'open', 6, session);
+    expect(ranked.unavailable).toBeUndefined();
+    expect(ranked.rising.map(r => r.symbol)).toEqual(['BEL', 'INFY']);   // 100 vs 98, 100 vs 99
+    expect(ranked.falling.map(r => r.symbol)).toEqual(['LT']);           // 100 vs 104
+    expect(movers(opened, 'open', 6, {id: 'PREOPEN'}).unavailable).toMatch(/starts then/);
     expect(movers(universe.items, 'prev').rising.map(r => r.symbol)).toEqual(['BEL', 'LT']);
   });
 });

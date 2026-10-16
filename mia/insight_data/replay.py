@@ -20,7 +20,7 @@ from fastapi import FastAPI, HTTPException, Query
 import market_schedule
 
 from insight_data.options import IST
-from insight_data.quote_tape import REPLAY_SOURCE, TAPE_FILE, TapeReplay
+from quote_tape import REPLAY_SOURCE, TAPE_FILES, TapeReplay
 
 MAX_REPLAY_QUOTES = 100   # the live route's per-call limit (chain.MAX_OPTION_QUOTES)
 
@@ -44,10 +44,11 @@ class ReplayClock:
 
 def create_replay_app(tape_dir: Path | str, clock: ReplayClock) -> FastAPI:
     session = clock.session.isoformat()
-    path = Path(tape_dir) / session / TAPE_FILE
-    if not path.exists():
-        raise FileNotFoundError(f"no recorded option-quote tape for {session} at {path}")
-    tape = TapeReplay(path)
+    folder = Path(tape_dir) / session
+    paths = [folder / name for name in TAPE_FILES if (folder / name).exists()]   # Insight's and the Desk gate's tapes
+    if not paths:
+        raise FileNotFoundError(f"no recorded option-quote tape for {session} in {folder}")
+    tape = TapeReplay(paths)
     label = f"REPLAY of {session}: recorded quotes, Kite is never contacted"
     app = FastAPI(title="MIA Insight data (REPLAY)")
     app.state.tape, app.state.clock = tape, clock

@@ -38,7 +38,9 @@ export async function fetchSessionMode(fetcher) {
 export function kiteBooleans(body) {
   if (!body || typeof body.connected !== 'boolean') return null;
   return {connected: body.connected, hasCredentials: Boolean(body.hasCredentials), tokenExpired: Boolean(body.tokenExpired),
-    tokenUnverified: Boolean(body.tokenUnverified)};
+    tokenUnverified: Boolean(body.tokenUnverified),
+    // T-839: when the Kite login was saved (a time, never a credential)
+    connectedSince: typeof body.connectedSince === 'string' && Number.isFinite(Date.parse(body.connectedSince)) ? body.connectedSince : null};
 }
 
 export async function fetchKite(fetcher) {

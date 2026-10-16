@@ -123,7 +123,8 @@ function Strip({strip, budget, syncMsg, now, open = true, onToggle}) {
       <div className={styles.k} data-testid="strip-entries" data-reached={e?.reached ? 'true' : undefined} title={e ? `Counting basis: ${e.basis}.${e.source ? ` Advisory limit: ${e.source} (D-006: information only, nothing is blocked).` : ''}${e.history ? ` History: ${e.history}.` : ''}` : undefined}><span>Trades today</span>
         <LiveNumber className={styles.num} tone={e?.reached ? 'act' : undefined} value={fmtInt(strip.trades.value)} /><small title={e ? e.sub : strip.trades.sub}>{e ? e.sub : strip.trades.sub}</small></div>
     </div>
-    {strip.discipline?.entries?.flag || budget || syncMsg ? <div className={styles.notes}>
+    {strip.discipline?.entries?.flag || budget || syncMsg || strip.cash ? <div className={styles.notes}>
+      {strip.cash ? <p className={styles.budget} data-testid="kite-cash" data-unavailable={strip.cash.value === null ? 'true' : undefined} title={strip.cash.text}>{strip.cash.text}</p> : null}
       {strip.discipline?.entries?.flag ? <p className={styles.budget} data-testid="entries-advisory" role="note" title={strip.discipline.entries.flag}>{strip.discipline.entries.flag}</p> : null}
       {budget ? <p className={styles.budget} data-testid="daily-budget" data-unavailable={/UNAVAILABLE/.test(budget) ? 'true' : undefined} title={budget}>{budget}</p> : null}
       {syncMsg ? <p className={styles.budget} role="status">{syncMsg}</p> : null}

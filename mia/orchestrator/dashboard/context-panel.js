@@ -180,7 +180,8 @@
       const age = ageText(data.age_seconds);
       const text = `${data.source || '?'} · ${when}${age ? ` · ${age}` : ''}${data.expiry ? ` · exp ${data.expiry}` : ''} · information only, UNCALIBRATED`;
       if (metaText.textContent !== text) { metaText.textContent = text; metaText.title = text; }
-      const staleText = data.stale ? 'STALE' : '';
+      // T-836: say why (not live / too old / last refresh failed), never a bare STALE
+      const staleText = data.stale ? (data.stale_reason ? `STALE · ${data.stale_reason}` : 'STALE') : '';
       if (stale.textContent !== staleText) stale.textContent = staleText;
       stale.hidden = !data.stale;
       node.hidden = false;

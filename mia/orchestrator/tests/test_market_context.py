@@ -317,3 +317,29 @@ def test_t774_an_expired_kite_session_is_named_not_reported_as_insight_down():
     assert body["available"] is False and body["reason"] == "KITE_SESSION_EXPIRED"
     from orchestrator import premarket_plan
     assert "Kite session has expired" in premarket_plan.CONTEXT_REASONS[body["reason"]]
+
+
+def test_t836_stale_says_why_and_names_the_failed_refresh():
+    """T-836 (16 Oct live): the panel showed a bare STALE in session. Insight answered in 3-9 s while the per-call
+    timeout was 3 s, so every refresh failed and the last good answer aged past the limit. STALE now carries its
+    reason, including the failed refresh; the configured timeout covers Insight's measured latency."""
+    assert mc.load_config()["timeout_seconds"] >= 10
+    mode = {"down": False}
+    good_handler = insight()
+
+    def handler(request):
+        return httpx.Response(503) if mode["down"] else good_handler(request)
+
+    cfg = copy.deepcopy(CFG)
+    cfg["cache_seconds"] = 0
+    svc = service(handler, cfg)
+    good = client(svc).get("/api/orchestrator/market-context?symbol=NIFTY").json()
+    assert good["available"] is True and (good["stale_reason"] is None) == (good["stale"] is False)
+    mode["down"] = True
+    cfg["stale_after_seconds"] = -1   # the last good answer is now past the limit
+    old = client(svc).get("/api/orchestrator/market-context?symbol=NIFTY").json()
+    assert old["cached"] is True and old["stale"] is True
+    assert "s old (limit -1 s)" in old["stale_reason"]
+    assert "last refresh failed: " in old["stale_reason"] and old["refresh_failed"]
+    assert mc.stale_reason(False, "KITE_CLOSED", 5, CFG) == "source KITE_CLOSED is not live"
+    assert mc.stale_reason(True, "KITE_LIVE", None, CFG) == "no timestamp"

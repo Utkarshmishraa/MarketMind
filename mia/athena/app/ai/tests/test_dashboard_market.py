@@ -30,7 +30,20 @@ def test_quote_timestamp_and_missing_are_not_fabricated(monkeypatch):
     with httpx.Client(transport=httpx.MockTransport(source)) as client:
         rows=market.quotes(['NSE:EXAMPLE','NSE:MISSING'],client)['quotes']
         assert rows[0]['status']=='VALID' and rows[0]['change_pct']==5
+        assert rows[0]['open'] is None   # no open in the quote: never invented
         assert rows[1]=={'instrument':'NSE:MISSING','status':'MISSING'}
+
+
+def test_t835_quotes_return_the_day_open_for_movers_vs_open(monkeypatch):
+    monkeypatch.setattr(market,'_marketdata_base_url',lambda:'http://127.0.0.1:8004')
+    stamp=datetime.now(timezone.utc).isoformat()
+    def source(request):
+        return httpx.Response(200,json={'provider':'KITE','mode':'MONITOR_ONLY','quotes':{
+            'NSE:A':{'last_price':105,'ohlc':{'open':102,'close':100},'timestamp':stamp},
+            'NSE:B':{'last_price':50,'ohlc':{'open':0,'close':49},'timestamp':stamp}}})
+    with httpx.Client(transport=httpx.MockTransport(source)) as client:
+        rows=market.quotes(['NSE:A','NSE:B'],client)['quotes']
+    assert rows[0]['open']==102.0 and rows[1]['open'] is None   # a zero open is not an open
 
 
 def test_kite_index_spellings_resolve_and_unverified_indices_are_flagged(monkeypatch):

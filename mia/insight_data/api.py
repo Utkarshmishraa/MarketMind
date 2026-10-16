@@ -307,13 +307,23 @@ def login_timing(saved_at, now=None) -> dict:
 
 
 def session_saved_at():
-    """The Kite session file's modification time (aware), or None. Reads metadata only, never the file's contents."""
-    from datetime import datetime, timezone
+    """When the current Kite session was created: the ZERODHA_LOGIN_AT line Athena writes with it (T-839), or None.
+    16 Oct: the file's mtime moved on every Athena restart (10:09 for a 07:39 login), so it is not used. Only that one
+    line is parsed; nothing else of the file is returned."""
+    from datetime import datetime
     from insight_data.kite import _kite_env_file
     try:
-        return datetime.fromtimestamp(_kite_env_file().stat().st_mtime, timezone.utc)
+        lines = _kite_env_file().read_text(encoding="utf-8").splitlines()
     except OSError:
         return None
+    for line in lines:
+        if line.startswith("ZERODHA_LOGIN_AT="):
+            try:
+                moment = datetime.fromisoformat(line.split("=", 1)[1].strip().replace("Z", "+00:00"))
+            except ValueError:
+                return None
+            return moment if moment.tzinfo else None
+    return None
 
 
 def kite_token_state(kite, has_token: bool) -> tuple[str, str]:

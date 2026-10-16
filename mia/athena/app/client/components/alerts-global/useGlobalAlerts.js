@@ -11,6 +11,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {orchestratorBaseUrl, orchestratorDashboardUrl} from '@/lib/backend-transport';
 import fx from './fx';
 import {createShellSound} from './coordinator';
+import {deskAudioRequest} from './desk-audio';
 import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, DAY_POLICY_PATH, FIRED_KEY, MONITOR_PATH, PREFS_KEY, ackBody, bannerItems,
   bannerLine, evaluate, readDaySet, readPrefs, soundsToPlay, writeDaySet} from './model';
 
@@ -123,6 +124,11 @@ export function useGlobalAlerts(pathname) {
       if (s.audio && s.audio.state !== 'running' && s.audio.resume) await s.audio.resume();
     } catch { /* needs a user gesture; retried on the next one */ }
     if (!soundReady()) return;
+    // T-803 RECURRING: tell the Desk frame at once (it plays through this audio; it asked once at its load)
+    const origins = [window.location.origin, dashboardOrigin()].filter(Boolean);
+    for (let i = 0; i < window.frames.length; i++) {
+      for (const origin of origins) { try { window.frames[i].postMessage({mm: 'shell-audio', v: 1, running: true}, origin); } catch { /* other origin */ } }
+    }
     const now = Date.now(), store = storage();
     const acked = readDaySet(store, ACKED_KEY, today());
     for (const [id, p] of s.pending) {   // played once if still fresh and not acknowledged (alerts-fx waitAudio rule)
@@ -159,7 +165,17 @@ export function useGlobalAlerts(pathname) {
     s.coord = coord;
     coord.start();
     if (document.hasFocus && document.hasFocus()) coord.focus();
-    const onMessage = (ev) => { if (coord.handleMessage(ev) && coord.deskConnected() && s.items.length) show([]); };
+    const onMessage = (ev) => {
+      // T-803 RECURRING: the framed Desk plays through this AudioContext (it lives for the app session; the frame's
+      // own needs a new gesture on every visit). Only from a same-origin / desk-origin frame, only known tones.
+      const ask = deskAudioRequest(ev, window, allowed, fx.TONES);
+      if (ask) {
+        if (ask.kind === 'state') ev.source.postMessage({mm: 'shell-audio', v: 1, running: soundReady()}, ev.origin);
+        else if (soundReady()) fx.synth(s.audio, ask.name, ask.volume, ask.times);
+        return;
+      }
+      if (coord.handleMessage(ev) && coord.deskConnected() && s.items.length) show([]);
+    };
     const onFocus = () => coord.focus();
     const onVisible = () => {
       if (document.hidden) return;
