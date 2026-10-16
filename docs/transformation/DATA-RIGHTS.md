@@ -20,6 +20,10 @@ keep and use. It is decision support for the owner, not legal advice; where the 
   everything; older history is removed by hand when D: fills).
 - The platform is single-user and reachable only on this PC or the owner's tailnet (ADR-C4). No page or API is
   public.
+- 16 Oct 2026 (owner): a few trusted testers may reach the application over Tailscale to test it end to end
+  (viability, truth and freshness of alerts). This is the owner's own account and data used for the owner's own
+  purposes; nothing is redistributed, published or traded by the system. Testers use the owner's running instance;
+  they do not get the data outside it.
 
 ## Policy
 1. **Personal use only.** Data is shown only to the owner on this platform. No public page, export or API.

@@ -272,9 +272,16 @@ def recap_block(outcomes: dict | None, session: date | None) -> dict:
 def checklist_block(kite_state: str | None, go_no_go: dict | None, scanner: dict | None, mode: dict | None, quiet: dict | None,
                     calendar: dict | None = None) -> list[dict]:
     items = []
+    # T-826: Insight's /health also says WHEN today's session was saved (`kite_login_timing`); the router passes both
+    login = kite_state.get("login") if isinstance(kite_state, dict) else None
+    kite_state = kite_state.get("state") if isinstance(kite_state, dict) else kite_state
     ks = str(kite_state).upper() if kite_state else None
     items.append({"id": "kite", "label": "Kite connected", "state": "OK" if ks in ("VALID", "CONNECTED") else "UNKNOWN" if ks in (None, "UNVERIFIED", "UNREACHABLE") else "BLOCK",
                   "detail": f"Kite token state: {ks}" if ks else "token state unknown (Insight data service not answering)"})
+    if isinstance(login, dict):
+        early = login.get("in_flush_window")
+        items.append({"id": "kite_login", "label": "Kite login time", "state": "WARN" if early else "OK" if early is False else "UNKNOWN",
+                      "detail": login.get("detail") or "session save time unknown"})
     gv = (go_no_go or {}).get("verdict")
     items.append({"id": "go_no_go", "label": "Morning go/no-go", "state": "OK" if gv == "GO" else "BLOCK" if gv == "NO-GO" else "UNKNOWN",
                   "detail": (f"{gv} at {go_no_go.get('at')}" if gv else (go_no_go or {}).get("reason") or "no go/no-go result is readable")})

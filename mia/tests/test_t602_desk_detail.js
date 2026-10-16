@@ -65,6 +65,18 @@ test('T-495: events and India VIX show in Evidence as context; unknown says UNAV
   assert.match(un, /"India VIX","v":"UNAVAILABLE: no India VIX history stored yet","tone":"act"/);
 });
 
+test('T-826: with the quote feed UNAVAILABLE a no-quote option idea says NO QUOTE · KITE SESSION (not BLOCKED), still not approvable', () => {
+  const noQuote = card({liquidity: {verdict: 'NO_QUOTE', reasons: ['Insight has no quote']}, risk_gate: {verdict: 'BLOCK', checks: [{name: 'bid_ask_spread', status: 'UNAVAILABLE'}]}});
+  const s = src(noQuote);
+  s.monitor.quote_feed = {state: 'UNAVAILABLE', detail: 'Kite session expired: log in to Kite again after 07:35 IST'};
+  const row = M.buildDesk(s, {now: NOW}).byKey.get('q:e1');
+  assert.equal(row.chip.text, 'NO QUOTE · KITE SESSION');
+  assert.equal(row.approval.mode, 'none');
+  assert.match(row.approval.reason, /Kite session expired: log in to Kite again after 07:35 IST/);
+  delete s.monitor.quote_feed;   // without the feed state the old behaviour stands (no guess about the cause)
+  assert.notEqual(M.buildDesk(s, {now: NOW}).byKey.get('q:e1').chip.text, 'NO QUOTE · KITE SESSION');
+});
+
 test('a full row (no view=desk, e.g. replay) is unchanged: no loading state without _detail', () => {
   const all = steps(card({sizing: SIZING}));
   assert.doesNotMatch(text(all), /loading this card|evidence read failed/i);

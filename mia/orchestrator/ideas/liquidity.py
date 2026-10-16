@@ -353,6 +353,42 @@ async def option_quote(symbol: str | None, contract: dict | None, limits: dict, 
         return build_quote(None, contract, limits)
 
 
+QUOTE_FEED_TTL_SECONDS = 30.0
+
+
+async def quote_feed_state(client_factory=None) -> dict:
+    """T-826: whether Insight can quote options at all right now, from its /health Kite token state (cached 30 s).
+    16 Oct: a Kite login inside the morning token flush (before ~07:30 IST) was invalidated, every option quote was a
+    503 and every option idea showed BLOCKED with no shared cause. OK | UNAVAILABLE (token expired / not logged in:
+    the reason and the login time are given) | UNKNOWN (Insight not answering or the token not yet checked). Never raises."""
+    key = f"{_base()}|health"
+    hit = CACHE.get(key)
+    if hit and time.monotonic() - hit[0] < QUOTE_FEED_TTL_SECONDS:
+        body = hit[1]
+    else:
+        try:
+            factory = client_factory or (lambda t: httpx.AsyncClient(timeout=t))
+            async with factory(2.0) as client:
+                response = await client.get(f"{_base()}/health")
+                body = response.json() if response.status_code == 200 else None
+        except Exception:   # noqa: BLE001 - unknown is an answer
+            body = None
+        CACHE[key] = (time.monotonic(), body)
+    if not isinstance(body, dict):
+        return {"state": "UNKNOWN", "token_state": None, "detail": "Insight data service not answering", "login": None}
+    token = str(body.get("kite_token_state") or "").upper()
+    login = body.get("kite_login_timing") if isinstance(body.get("kite_login_timing"), dict) else None
+    if token == "VALID":
+        return {"state": "OK", "token_state": token, "detail": "option quotes available", "login": login}
+    if token in ("EXPIRED", "NOT_LOGGED_IN"):
+        hint = "log in to Kite again after 07:35 IST" if (login or {}).get("in_flush_window") else "log in to Kite again from Settings"
+        return {"state": "UNAVAILABLE", "token_state": token, "login": login,
+                "detail": f"Kite session {'expired' if token == 'EXPIRED' else 'not logged in'}: {hint}"
+                          + (f" ({login['detail']})" if (login or {}).get("in_flush_window") else "")}
+    return {"state": "UNKNOWN", "token_state": token or None, "detail": body.get("kite_token_detail") or "token not checked yet",
+            "login": login}
+
+
 def block_reason(quote: dict | None) -> str | None:
     """Why APPROVE is blocked (None when OK). Shown to the user; never silent."""
     if not quote or quote.get("verdict") == OK:

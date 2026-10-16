@@ -63,7 +63,10 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
         base = require_loopback(base, "http://127.0.0.1:8004", "insight_option_base_url")
         async with httpx.AsyncClient(timeout=3.0) as client:
             reply = await client.get(f"{base}/health")
-        return reply.json().get("kite_token_state") if reply.status_code < 400 else None
+        if reply.status_code >= 400:
+            return None
+        body = reply.json()   # T-826: the token state and when today's session was saved (morning-flush warning)
+        return {"state": body.get("kite_token_state"), "login": body.get("kite_login_timing")}
 
     async def go_no_go():
         return await asyncio.to_thread(pp.read_go_no_go)

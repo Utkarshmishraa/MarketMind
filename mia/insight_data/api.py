@@ -116,7 +116,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                     state, detail = kite_token_state(data.kite, True)
         return {"status": "ok" if state == "VALID" else "degraded", "service": "insight-data", "provider": "KITE",
                 "kite_logged_in": state == "VALID", "kite_token_present": bool(api_key and token),
-                "kite_token_state": state, "kite_token_detail": detail, "last_error": data.kite.last_error}
+                "kite_token_state": state, "kite_token_detail": detail, "last_error": data.kite.last_error,
+                "kite_login_timing": login_timing(session_saved_at()) if token else None}   # T-826
 
     @app.get("/api/market/session")
     async def session():
@@ -283,6 +284,36 @@ def kite_reset_day(now=None) -> str:
     from datetime import datetime, timedelta
     now = now or datetime.now(IST)
     return (now - timedelta(hours=6)).date().isoformat()
+
+
+FLUSH_SAFE_AFTER_IST = (7, 35)   # T-826: Kite's morning token flush ends ~07:30 IST (Kite Connect forum staff:
+# https://kite.trade/forum/discussion/13884 and /4108, read 16 Oct 2026; the API docs only state the 06:00 expiry).
+
+
+def login_timing(saved_at, now=None) -> dict:
+    """T-826: was today's Kite session saved inside the morning flush window? ``saved_at`` = the session file's
+    modification time (the login writes it; no credential is read). A login before 07:35 IST today may be wiped by
+    Kite's flush (16 Oct: a 06:12 login was rejected by ~06:45), which leaves every option quote unavailable."""
+    from datetime import datetime, time as dtime
+    now = (now or datetime.now(IST)).astimezone(IST)
+    if saved_at is None:
+        return {"saved_at": None, "in_flush_window": None, "detail": "session save time unknown"}
+    saved = saved_at.astimezone(IST)
+    safe = dtime(*FLUSH_SAFE_AFTER_IST)
+    early = saved.date() == now.date() and saved.time() < safe
+    detail = (f"Kite login saved at {saved:%H:%M} IST, before {safe:%H:%M}: Kite's morning token flush (until ~07:30) can "
+              f"invalidate it; log in again after {safe:%H:%M}") if early else f"Kite login saved at {saved:%Y-%m-%d %H:%M} IST"
+    return {"saved_at": saved.isoformat(timespec="seconds"), "in_flush_window": early, "detail": detail}
+
+
+def session_saved_at():
+    """The Kite session file's modification time (aware), or None. Reads metadata only, never the file's contents."""
+    from datetime import datetime, timezone
+    from insight_data.kite import _kite_env_file
+    try:
+        return datetime.fromtimestamp(_kite_env_file().stat().st_mtime, timezone.utc)
+    except OSError:
+        return None
 
 
 def kite_token_state(kite, has_token: bool) -> tuple[str, str]:
