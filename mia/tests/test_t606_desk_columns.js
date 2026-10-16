@@ -26,9 +26,9 @@ const desk = () => M.buildDesk({session: {mode: 'LIVE', calendar_verified: true,
   plan: {as_of: iso(120), status: 'READY', plan: {}},
   observed: {signals: [{signal_id: 'o1', symbol: 'NIFTY', side: 'CE', state: 'RUNNING', triggered_at: iso(40)}]}}, {now: NOW});
 
-test("T-612 columns (supersede T-606): LEFT = the idea lifecycle (To approve, Approved · waiting, Active, Ended today); RIGHT = Watching", () => {
-  assert.deepEqual([...M.COLUMNS.left], ['approve', 'waiting', 'active', 'ended']);
-  assert.deepEqual([...M.COLUMNS.right], ['watching']);
+test("T-846 columns (owner 16 Oct, supersede T-606 / T-612): ONE list = To approve, Approved · waiting, Active, Watching, Ended today; no right lanes", () => {
+  assert.deepEqual([...M.COLUMNS.left], ['approve', 'waiting', 'active', 'watching', 'ended']);
+  assert.deepEqual([...M.COLUMNS.right], []);
   assert.deepEqual([...M.COLUMNS.rightEnd], []);
   assert.deepEqual([...M.FOLDABLE_LANES], ['watching', 'ended'], 'Watching and Ended today fold');
   assert.deepEqual([...M.FOLDED_BY_DEFAULT], ['ended'], 'Ended today starts folded (expert 2.2)');
@@ -36,8 +36,8 @@ test("T-612 columns (supersede T-606): LEFT = the idea lifecycle (To approve, Ap
   assert.deepEqual(all, M.LANES.map(l => l.id).sort(), 'every lane has exactly one place');
 });
 
-test('laneOrder: three columns -> left lanes then the right column; stacked / phone -> LANES order', () => {
-  assert.deepEqual(M.laneOrder(true), ['approve', 'waiting', 'active', 'ended', 'watching']);
+test('laneOrder: wide desk -> the one list in lifecycle order (T-846); stacked / phone -> LANES order', () => {
+  assert.deepEqual(M.laneOrder(true), ['approve', 'waiting', 'active', 'watching', 'ended']);
   assert.deepEqual(M.laneOrder(false), M.LANES.map(l => l.id));
 });
 
