@@ -884,7 +884,7 @@ body.embedded-workspace #desk-v2 .dv-strip > .dv-modepill { display: none; }
 .dv-factcard[data-state="now"] { border-color: var(--dv-crit); background: var(--dv-crit-bg); }
 .dv-factcard[data-state="warn"] { border-color: var(--dv-act-l); }
 .dv-factcard[data-state="dec"] { border-color: var(--dv-dec-l); box-shadow: inset 3px 0 0 var(--dv-dec); }
-.dv-fchead { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.dv-fchead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 24px; }   /* T-888 review: a narrow card wraps its chip, never cuts its title */
 .dv-fchead h3 { margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--dv-mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .dv-fchead .dv-stn { width: 20px; height: 20px; font-size: 12px; }
 .dv-fchead .dv-tag { margin-left: auto; }
@@ -942,6 +942,7 @@ body.embedded-workspace #desk-v2 .dv-strip > .dv-modepill { display: none; }
 .dv-skeleton-row { height: var(--dv-row); border-top: 1px solid var(--dv-line); background: linear-gradient(90deg, var(--dv-s1) 0, var(--dv-s2) 40%, var(--dv-s1) 80%); }
 #desk-v2.is-down .dv-row { opacity: .6; }
 #desk-v2.is-down .dv-lvlv, #desk-v2.is-down .dv-frow dd { color: var(--dv-dim); }
+.dv-banner .dv-critnote { flex: none; font-size: 12px; line-height: 16px; color: var(--dv-mu); }   /* T-888: the merged URGENT's sound note */
 .dv-fstate { grid-column: 1 / -1; margin: 0; padding: 4px 12px; border: 1px solid var(--dv-act-l); background: var(--dv-act-bg); color: var(--dv-act); border-radius: 6px; font-size: 14px; line-height: 20px; }
 .dv-case-empty kbd { font-family: var(--dv-mono); font-size: 12px; border: 1px solid var(--dv-line2); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--dv-mu); }
 

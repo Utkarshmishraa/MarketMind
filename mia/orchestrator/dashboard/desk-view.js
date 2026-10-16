@@ -165,5 +165,14 @@
       now:{label:'NOW',value:price(current),sub:short(compact(nowSub))},basis:{text:short(safeTip(basis)||'Information only',8),tip:safeTip(reason)},
       ladder:{entry,stop,targets:(targets||[]).filter(numeric).slice(0,3),unit,ltp:current,ltpLabel:'now'}};
   }
-  return Object.freeze({fmtAge,fmtRupees,fmtPct,ticketOf,factCards,wordCount});
+  // T-888: an alert text over `max` words is cut at its last phrase boundary inside the limit (': ', ' · ', '; ', ', ', ' ('),
+  // never mid-phrase ("Stop level reached: your plan" lost "says exit"); with no boundary, the first words and an ellipsis
+  function phraseCut(text,max=12){
+    const t=String(text??'').trim().replace(/\s+/g,' ');
+    if(wordCount(t)<=max)return t;
+    let best='';const re=/: | · |; |, | \(/g;
+    for(let m=re.exec(t);m;m=re.exec(t)){const head=t.slice(0,m.index).trim();if(wordCount(head)<=max)best=head;else break;}
+    return best||short(t,max);
+  }
+  return Object.freeze({fmtAge,fmtRupees,fmtPct,ticketOf,factCards,wordCount,phraseCut});
 });

@@ -265,14 +265,31 @@
     // T-854: in the top strip the Sound test button reads "Test" (its accessible name and tooltip keep "Sound test")
     const t = fxSlot.querySelector('.fx-test');
     if (t && t.textContent === 'Sound test') { t.textContent = 'Test'; t.setAttribute('aria-label', 'Sound test'); }
-    for (const text of fxBanners.querySelectorAll('.fx-banner-text')) {
-      if (innerWidth >= 1200 && text.textContent !== text.dataset.compactText) {
-        text.title = text.textContent;
-        text.textContent = text.textContent.trim().split(/\s+/).slice(0, 12).join(' ');
-        text.dataset.compactText = text.textContent;
-      } else if (innerWidth < 1200 && text.dataset.compactText) { text.textContent = text.title; delete text.dataset.compactText; }
+    // T-888: alerts-fx writes the instrument and the message as separate short runs; a message still over 12 words is cut
+    // at a phrase boundary (never "Stop level reached: your plan"), the full line stays the title
+    for (const msg of fxBanners.querySelectorAll('.fx-banner-msg')) {
+      const full = msg.dataset.full || msg.textContent;
+      const want = innerWidth >= 1200 && V ? V.phraseCut(full, 12) : full;
+      if (msg.textContent !== want) msg.textContent = want;
+      if (want !== full) { msg.dataset.full = full; msg.title = full; } else { delete msg.dataset.full; msg.removeAttribute('title'); }
     }
     return n;
+  };
+  const FX_LINE_CAP = 3;
+  const FX_LAYOUT = {cap: FX_LINE_CAP, get windowMs() { return alertWindowMs(); }, critical: () => deskCriticalLines()};
+  const alertWindowMs = () => (Number(data.monitor?.alerts_policy?.group_window_seconds || data.monitor?.config?.dedupe_seconds) || 300) * 1000;
+  // the desk's unacknowledged CRITICAL groups as event identities for alerts-fx's one-line merge (T-888)
+  const deskCriticalLines = () => (deskModel && Array.isArray(deskModel.critical) ? deskModel.critical : []).map(c => {
+    const a = c.group.latest || {};
+    return {id: String(c.group.id), ids: (c.group.ids || []).map(String), type: a.event_type, positionId: a.position_id ? String(a.position_id) : (c.row?.src?.position_id ? String(c.row.src.position_id) : ''),
+      ideaId: a.idea_id ? String(a.idea_id) : '', at: Date.parse(a.event_at)};
+  });
+  // the alerts-fx lines merged into this CRITICAL group (same event): its Acknowledge acknowledges them too
+  const mergedFx = g => {
+    const FX = window.MIA_ALERT_FX;
+    if (!FX || typeof FX.bannerLines !== 'function' || typeof FX.mergeAlertLines !== 'function') return [];
+    const line = deskCriticalLines().filter(d => d.id === String(g.id));
+    return FX.bannerLines().filter(f => (FX.mergeAlertLines([f], line, alertWindowMs()).byDesk.get(String(g.id)) || []).length);
   };
   // C list
   const desk = el('main', 'dv-desk');
@@ -753,22 +770,31 @@
   }
   function renderBanners(now) {
     const want = [];
+    // T-888: alerts-fx shows one line per event (a line for the same event as a desk CRITICAL line below is hidden there)
+    // and at most 3 non-CRITICAL lines with "+N more"; the CRITICAL lines below are never capped, merged away or snoozed
+    // (set on every desk render, so the merge follows this render's CRITICAL list in the same frame: no line shows then goes)
+    const FX = window.MIA_ALERT_FX;
+    if (FX && typeof FX.setDeskLayout === 'function' && !isPhone()) FX.setDeskLayout(FX_LAYOUT);
     // T-612.3 SAFETY: the banners come from deskModel.critical (every unacknowledged CRITICAL group: on an Active row of
     // either kind, or on no row because its position closed / is not tracked), never from a lane
     const crit = deskModel.critical;
     crit.slice(0, 3).forEach(c => {
       const g = c.group, row = c.row;
       const name = row ? row.name : (c.closed ? c.closed.name : g.latest.tradingsymbol || g.latest.symbol || 'a position');
+      const merged = mergedFx(g), blocked = merged.some(f => f.soundBlocked);
       want.push(bannerLine(`crit:${g.id}`, 'is-crit', n => {
-        if (n.dataset.sig === g.id) return;
-        n.dataset.sig = g.id;
+        const sig = `${g.id}|${merged.map(f => f.id).join(',')}|${blocked}`;
+        if (n.dataset.sig === sig) return;
+        n.dataset.sig = sig;
+        n.dataset.merged = merged.map(f => f.id).join(' ');
         const where = row ? '' : c.closed ? ' · CLOSED' : ' · NOT TRACKED';
-        n.title = 'Your decision; MarketMind places no orders.';
+        n.title = `Your decision; MarketMind places no orders.${merged.length ? ' One line for this event: the URGENT alert of the same event is merged here; Acknowledge clears both.' : ''}`;
         // T-886 (spec 3, U-4): the name and the event are two short text runs (a long contract name never makes one long line)
         const what = el('span', 'dv-grow'); what.append(el('span', 'dv-critname', name), el('span', null, ` · ${words(g.latest.event_type).toLowerCase()} at ${stamp(g.latest.event_at)}${num(g.latest.price) ? ` · ${price(g.latest.price)}` : ''}${where}`));
         const parts = [el('strong', null, '■ CRITICAL'), what];
+        if (blocked) parts.push(el('span', 'dv-critnote', 'Sound blocked: click Enable sound'));
         if (row) parts.push(btn('Show', 'dv-btn-small', () => select(row.key, {focus: false, scroll: true}), 'Select this position (the only way an alert changes the selection)'));
-        if (!readOnly()) parts.push(btn('Acknowledge', 'dv-btn-small dv-btn-crit', () => doAck(g, row || {name, key: c.key})));
+        if (!readOnly()) parts.push(btn('Acknowledge', 'dv-btn-small dv-btn-crit', () => ackCritical(g, row || {name, key: c.key})));
         n.replaceChildren(...parts);
       }));
     });
@@ -780,7 +806,7 @@
           const line = el('li'), g = c.group, row = c.row;
           line.append(el('strong', null, 'CRITICAL'), el('span', null, `${row?.name || c.closed?.name || g.latest.tradingsymbol || 'UNKNOWN'} · ${words(g.latest.event_type)}`));
           if (row) line.appendChild(btn('Show', 'dv-btn-small', () => { criticalDialog.close(); select(row.key, {focus: false, scroll: true}); }));
-          if (!readOnly()) line.appendChild(btn('Acknowledge', 'dv-btn-small', () => { doAck(g, row || {name: g.latest.tradingsymbol, key: c.key}); criticalDialog.close(); }));
+          if (!readOnly()) line.appendChild(btn('Acknowledge', 'dv-btn-small', () => { ackCritical(g, row || {name: g.latest.tradingsymbol, key: c.key}); criticalDialog.close(); }));
           items.appendChild(line);
         });
         criticalDialog.appendChild(items); criticalDialog.showModal();
@@ -1736,7 +1762,7 @@
     return n;
   }
   function actionButton(act, row, box, state) {
-    if (act.id === 'ack') return btn(act.label, 'dv-btn-small', () => doAck(row.alerts.find(g => g.id === act.group), row, state));
+    if (act.id === 'ack') return btn(act.label, 'dv-btn-small', () => ackCritical(row.alerts.find(g => g.id === act.group), row, state));   // T-888: a CRITICAL clears its merged URGENT too
     if (act.id === 'snooze') return btn(act.label, 'dv-btn-small', () => doSnooze(row.alerts.find(g => g.id === act.group), act.minutes, row, state));
     if (act.id === 'approve') return btn('Approve', 'dv-btn-pri', () => decide(act.item, 'approve', '', state), act.title);
     if (act.id === 'reject') return btn('Reject', 'dv-btn-neg', () => decide(act.item, 'reject', '', state));
@@ -1824,6 +1850,15 @@
       if (state) setText(state, 'Acknowledged (the row stays; its glyph turns hollow).');
     } catch (e) { localAcks.delete(g.id); if (state) setText(state, `Acknowledge failed: ${e.message}`); }
     schedule();
+  }
+  // T-888: a CRITICAL line is one line per event: its Acknowledge also acknowledges the alerts-fx line merged into it (the
+  // same server key is not posted twice; a different key of the same event is)
+  async function ackCritical(g, row, state) {
+    if (!g || readOnly()) return;
+    const merged = mergedFx(g), own = new Set([String(g.id), ...(g.ids || []).map(String)]);
+    await doAck(g, row, state);
+    if (!localAcks.has(g.id)) return;   // the desk acknowledge failed: the URGENT side stays as it was
+    merged.forEach(f => { try { window.MIA_ALERT_FX.ack(f.id, {server: !own.has(String(f.id))}); } catch { /* the desk line is acknowledged */ } });
   }
   async function doSnooze(g, minutes, row, state) {
     if (!g || g.tier === 'critical' || readOnly()) return;   // CRITICAL is never snoozed (the server refuses it too)
@@ -2153,7 +2188,7 @@
     if (k === 'j' || k === 'ArrowDown') { if (document.activeElement === list || !caseCol.contains(document.activeElement)) { select(M.neighbour(deskModel, ui.selected, 1, navOrder()), {scroll: true}); handled(); } }
     else if (k === 'k' || k === 'ArrowUp') { if (document.activeElement === list || !caseCol.contains(document.activeElement)) { select(M.neighbour(deskModel, ui.selected, -1, navOrder()), {scroll: true}); handled(); } }
     else if (k === 'Enter' && (document.activeElement === list || document.activeElement === document.body)) { caseCol.querySelector('.dv-ticket .dv-hdec button:not([disabled]), .dv-ticket .dv-acts button, .dv-boxhead, .dv-boxchip')?.focus(); handled(); }   // T-886: the ticket's first action
-    else if (k === 'a' && row) { const g = row.alerts.find(x => !isAcked(x) && (x.tier === 'critical' || x.tier === 'action')); if (g) doAck(g, row); handled(); }
+    else if (k === 'a' && row) { const g = row.alerts.find(x => !isAcked(x) && (x.tier === 'critical' || x.tier === 'action')); if (g) ackCritical(g, row); handled(); }
     else if (k === 'A') { deskModel.rows.forEach(r => r.alerts.filter(g => g.tier === 'action' && !isAcked(g)).forEach(g => doAck(g, r))); handled(); }   // never CRITICAL
     else if (k === 's' && row) { const g = row.alerts.find(x => !isAcked(x) && x.tier === 'action'); if (g) doSnooze(g, 15, row); handled(); }
     else if (k === 'c' && row?.symbol) { copyText(row.symbol, () => {}); handled(); }
