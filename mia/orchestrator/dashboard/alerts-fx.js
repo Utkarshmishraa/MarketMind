@@ -32,9 +32,9 @@
       // 8 Oct 2026 (user): every desk event has a relevant sound. Three synthesised sound families (WebAudio, no files):
       //   sound    | events                                                                   | meaning
       //   -------- | ------------------------------------------------------------------------ | -------------------------
-      //   siren    | STOP_HIT (incl. TRAILING_STOP_HIT, LIMIT_LOSS_EXIT), STOP_APPROACHING      | money at risk on a held
-      //            | (STOP_NEAR / derived), EARLY_EXIT_WARNING, WATCH_LOST, DAILY_LIMIT_NEAR,   | trade: look now
-      //            | DAILY_LIMIT_HIT, DAILY_BUDGET_USED                                         |
+      //   siren    | STOP_HIT (incl. TRAILING_STOP_HIT), STOP_APPROACHING            | money at risk on a held
+      //            | (STOP_NEAR / derived), EARLY_EXIT_WARNING, WATCH_LOST (T-890: no personal | trade: look now
+      //            | daily limit / budget alerts any more)                                    |
       //   coins    | TARGET_HIT (TARGET_n_HIT, TARGET_REACHED), TRAIL_PROFIT (TRAIL_MOVED,       | time to book / exit as
       //            | STOP_TRAILED), PLAN_EXIT_NEAR, PLAN_EXIT_REACHED                           | planned
       //   chime    | a NEW idea / ACTIVATED entry waiting for approval (stock and F&O); an       | a decision is waiting /
@@ -47,15 +47,11 @@
       EARLY_EXIT_WARNING: {severity: 'warn',     sound: 'siren',    banner: false, hold: true,  stopRelated: true, label: "Early-exit warning: review the position (not a stop; uncalibrated)"},
       TARGET_APPROACHING: {severity: 'good',     sound: 'rise',     banner: false, hold: false, label: 'Target approaching'},
       TARGET_HIT:         {severity: 'good',     sound: 'coins',    banner: true,  hold: true,  label: 'Target reached: time for the exit you planned (take profit or trail)'},
-      DAILY_LIMIT_NEAR:   {severity: 'critical', sound: 'siren',    banner: true,  hold: true,  stopRelated: true, label: 'Daily loss limit near (MIA-tracked cards only; your own P&L today is not tracked here)'},
-      DAILY_LIMIT_HIT:    {severity: 'critical', sound: 'siren',    repeat: {every_s: 20, times: 3}, banner: true, hold: true, stopRelated: true, label: 'Daily loss limit reached (MIA-tracked cards only; your own P&L today is not tracked here)'},
       // T-366 (Q-009): a held position whose quote is stale is NOT being watched: say so instead of staying silent
       QUOTE_STALE:        {severity: 'warn',     sound: 'consider', banner: true,  hold: false, stopRelated: true, label: 'STALE PRICE: this position is not being watched'},
       // T-400.10 (alerts.yaml tiers): CRITICAL interrupts = budget used and plan exit reached; ACTION = visible, no sound;
       // INFO = no flash, no sound, no banner. The exit is the user's own plan, never an instruction; nothing is blocked.
-      DAILY_BUDGET_USED:  {severity: 'critical', sound: 'siren',    repeat: {every_s: 20, times: 3}, banner: true, hold: true, stopRelated: true, label: 'Daily loss budget used (realised net loss today, your tracked trades): information only, nothing is blocked'},
       PLAN_EXIT_REACHED:  {severity: 'critical', sound: 'coins',    banner: true,  hold: true,  stopRelated: true, label: 'Plan exit time reached and the position is still open: your plan says exit'},
-      DAILY_BUDGET_LOW:   {severity: 'warn',     sound: null,       banner: false, hold: true,  stopRelated: true, label: 'Daily loss budget left is less than your 1R (information only)'},
       PLAN_EXIT_NEAR:     {severity: 'warn',     sound: 'coins',     banner: false, hold: false, stopRelated: true, label: 'Plan exit time near'},
       WATCH_LOST:         {severity: 'warn',     sound: 'siren',     banner: true,  hold: true,  stopRelated: true, label: 'NOT WATCHED: your open positions could not be read'},
       TRAIL_PROFIT:       {severity: 'good',     sound: 'coins',    banner: false, hold: false, label: 'Trailing stop moved: profit protected (your plan)'},
@@ -67,15 +63,17 @@
     },
     // server alert type -> effect event (types come from alerts.yaml tiers and early_exit.yaml)
     alert_types: {
-      STOP_HIT: 'STOP_HIT', TRAILING_STOP_HIT: 'STOP_HIT', LIMIT_LOSS_EXIT: 'STOP_HIT', STOP_NEAR: 'STOP_APPROACHING',
+      STOP_HIT: 'STOP_HIT', TRAILING_STOP_HIT: 'STOP_HIT', STOP_NEAR: 'STOP_APPROACHING',
       EARLY_EXIT_WARNING: 'EARLY_EXIT_WARNING', TARGET_1_HIT: 'TARGET_HIT', TARGET_2_HIT: 'TARGET_HIT', TARGET_3_HIT: 'TARGET_HIT',
-      TARGET_HIT: 'TARGET_HIT', TARGET_REACHED: 'TARGET_HIT', DAILY_LIMIT_REACHED: 'DAILY_LIMIT_HIT', DAILY_LIMIT_NEAR: 'DAILY_LIMIT_NEAR',
-      DAILY_BUDGET_USED: 'DAILY_BUDGET_USED', DAILY_BUDGET_LOW: 'DAILY_BUDGET_LOW', PLAN_EXIT_REACHED: 'PLAN_EXIT_REACHED', PLAN_EXIT_NEAR: 'PLAN_EXIT_NEAR',
+      TARGET_HIT: 'TARGET_HIT', TARGET_REACHED: 'TARGET_HIT',
+      // T-890: no DAILY_LIMIT_* / DAILY_BUDGET_* / LIMIT_LOSS_EXIT mapping: personal limits were removed (T-882 / T-887);
+      // stored events of those types are history and make no sound, banner or flash
+      PLAN_EXIT_REACHED: 'PLAN_EXIT_REACHED', PLAN_EXIT_NEAR: 'PLAN_EXIT_NEAR',
       WATCH_LOST: 'WATCH_LOST', TRAIL_MOVED: 'TRAIL_PROFIT', STOP_TRAILED: 'TRAIL_PROFIT', POSITION_ADDED: 'POSITION_ADDED', USER_STOP_MOVED: 'USER_STOP_MOVED',
     },
   };
   // Per-alert-type wording for stop-related events that share the STOP_HIT effect. The exit is the user's own plan, never an instruction.
-  const TYPE_LABELS = {TRAILING_STOP_HIT: 'Trailing stop reached: your plan says exit', LIMIT_LOSS_EXIT: 'Daily loss limit reached: your plan says stop for the day (MIA-tracked cards only; your own P&L today is not tracked here)'};
+  const TYPE_LABELS = {TRAILING_STOP_HIT: 'Trailing stop reached: your plan says exit'};
   const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
   const merge = (a, b) => { const o = {...a}; for (const k of Object.keys(b || {})) o[k] = isObj(b[k]) && isObj(a[k]) ? merge(a[k], b[k]) : b[k]; return o; };
   const CONFIG = merge(DEFAULT_CONFIG, root.MIA_FX_CONFIG || {});

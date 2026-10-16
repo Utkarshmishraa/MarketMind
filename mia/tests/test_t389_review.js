@@ -132,7 +132,7 @@ test('cap line: today\'s new ideas past the daily cap fold at the bottom of To a
 test('flood mode: ACTION alerts grouped by type all day; CRITICAL never grouped; alerts on no row are listed', () => {
   const alerts = [0, 20, 40].map(i => ({event_id: `n${i}`, event_at: iso(i), event_type: 'STOP_NEAR', tier: 'action', position_id: 'p1', tradingsymbol: 'NIFTY26O1325100CE'}))
     .concat([{event_id: 'c1', event_at: iso(1), event_type: 'STOP_HIT', tier: 'critical', position_id: 'p1'}, {event_id: 'c2', event_at: iso(2), event_type: 'STOP_HIT', tier: 'critical', position_id: 'p1'},
-      {event_id: 'd1', event_at: iso(3), event_type: 'DAILY_BUDGET_LOW', tier: 'action'}]);
+      {event_id: 'd1', event_at: iso(3), event_type: 'WATCH_LOST', tier: 'action'}]);   // T-890: a live no-row type (DAILY_BUDGET_LOW is retired)
   const calm = M.buildDesk(src({monitor: monitor({alerts})}), {now: NOW});
   assert.equal(calm.flood, null);
   assert.equal(calm.byKey.get('pos:p1').alerts.filter(g => g.tier === 'action').length, 3);   // 20 min apart > 300 s window
@@ -140,7 +140,7 @@ test('flood mode: ACTION alerts grouped by type all day; CRITICAL never grouped;
   const row = fl.byKey.get('pos:p1');
   assert.equal(row.alerts.filter(g => g.tier === 'action').length, 1); assert.equal(row.alerts.find(g => g.tier === 'action').count, 3);
   assert.equal(row.alerts.filter(g => g.tier === 'critical').length, 2);
-  assert.deepEqual(fl.flood.groups.map(g => [g.type, g.events, g.rows]), [['STOP_NEAR', 3, 1], ['DAILY_BUDGET_LOW', 1, 0]]);
+  assert.deepEqual(fl.flood.groups.map(g => [g.type, g.events, g.rows]), [['STOP_NEAR', 3, 1], ['WATCH_LOST', 1, 0]]);
   assert.deepEqual(fl.looseOpen.map(g => g.id), ['d1']);
 });
 

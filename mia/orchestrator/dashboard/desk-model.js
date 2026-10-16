@@ -83,10 +83,15 @@
   // Same grouping as the alerts feed: same row + type within the window; CRITICAL is never grouped. Flood mode
   // (alerts.yaml flood_threshold, carried as monitor.alert_stats.flood): ACTION alerts of the same row and type are grouped
   // for the whole day, whatever the window (spec section 9: "flood mode groups Action alerts by type"; nothing is dropped).
+  // T-890 (owner 16 Oct: no personal rules; T-882 / T-887 removed the daily budget and the daily loss limit): alerts of
+  // these types stored before the removal are history, never shown, counted or sounded on the Desk.
+  const RETIRED_ALERT_TYPES = Object.freeze(['DAILY_BUDGET_USED', 'DAILY_BUDGET_LOW', 'DAILY_LIMIT_NEAR', 'DAILY_LIMIT_REACHED',
+    'DAILY_LIMIT_HIT', 'LIMIT_LOSS_EXIT']);
+  const retiredAlert = a => RETIRED_ALERT_TYPES.includes(String(a && a.event_type || '').toUpperCase());
   function groupAlerts(list, windowSeconds, opts) {
     const win = (Number(windowSeconds) || 300) * 1000;
     const floodAction = Boolean(opts && opts.flood);
-    const asc = (list || []).slice().sort((a, b) => tsOf(a.event_at) - tsOf(b.event_at) || String(a.event_id).localeCompare(String(b.event_id)));
+    const asc = (list || []).filter(a => !retiredAlert(a)).slice().sort((a, b) => tsOf(a.event_at) - tsOf(b.event_at) || String(a.event_id).localeCompare(String(b.event_id)));
     const open = new Map(), out = [];
     for (const a of asc) {
       const tier = tierOfAlert(a), key = `${a.position_id || a.tradingsymbol || a.symbol}|${a.event_type}`;
@@ -2058,7 +2063,7 @@
       detail: none ? 'No NIFTY context recorded yet.' : ''};
   }
 
-  const api = Object.freeze({newestEntryPerIdea, ideaStopText, SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, liquidityFacts,
+  const api = Object.freeze({RETIRED_ALERT_TYPES, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, liquidityFacts,
     DESK_TABS, OTHER_TAB, ALL_TAB, TAB_IDS, DEFAULT_TAB, tabDef, tabOf, tabOfCard, unitOf, instrumentOf, cardInstrument, tabBadges, parseTabPrefs,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,

@@ -86,11 +86,13 @@ def test_missing_risk_minutes_is_an_error_and_zero_disables_the_window(tmp_path)
 
 # ── tiering ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-CRITICAL_TYPES = ["STOP_HIT", "TRAILING_STOP_HIT", "LIMIT_LOSS_EXIT", "DAILY_LIMIT_REACHED"]
+CRITICAL_TYPES = ["STOP_HIT", "TRAILING_STOP_HIT"]   # T-890: LIMIT_LOSS_EXIT / DAILY_LIMIT_REACHED retired (see INFO_TYPES)
 ACTION_TYPES = ["TARGET_1_HIT", "TARGET_2_HIT", "TARGET_3_HIT", "TARGET_HIT", "TARGET_REACHED", "TRAIL_MOVED",
                 "STOP_TRAILED", "STOP_TO_COST", "STOP_NEAR", "LIMIT_STOP_ADVISED"]
 INFO_TYPES = ["PERSONAL_OPENED", "PERSONAL_CLOSED", "IDEA", "NEW_IDEA", "ACTIVATED", "WATCHLIST", "APPROACHING",
-              "IDEA_EXPIRED", "INVALIDATED", "SOMETHING_NEW", "", None]
+              "IDEA_EXPIRED", "INVALIDATED", "SOMETHING_NEW", "", None,
+              # T-890 (owner 16 Oct: no personal rules): stored personal-limit events are history -> INFO
+              "LIMIT_LOSS_EXIT", "DAILY_LIMIT_REACHED", "DAILY_BUDGET_USED", "DAILY_BUDGET_LOW"]
 
 
 @pytest.mark.parametrize("event_type", CRITICAL_TYPES)
@@ -122,7 +124,8 @@ def test_every_event_type_the_trade_tracker_emits_is_classified():
              "DAILY_LIMIT_REACHED", "LIMIT_STOP_ADVISED", "LIMIT_LOSS_EXIT"]
     assert all(t in source for t in types)
     tiers = {t: ab.tier_of(alert(t), CFG) for t in types}
-    assert tiers["STOP_HIT"] == tiers["DAILY_LIMIT_REACHED"] == tiers["LIMIT_LOSS_EXIT"] == ab.CRITICAL
+    assert tiers["STOP_HIT"] == ab.CRITICAL
+    assert tiers["DAILY_LIMIT_REACHED"] == tiers["LIMIT_LOSS_EXIT"] == ab.INFO   # T-890: retired personal limits
     assert tiers["PERSONAL_OPENED"] == tiers["PERSONAL_CLOSED"] == ab.INFO
     assert tiers["TARGET_1_HIT"] == tiers["TRAIL_MOVED"] == tiers["STOP_NEAR"] == tiers["LIMIT_STOP_ADVISED"] == ab.ACTION
 
