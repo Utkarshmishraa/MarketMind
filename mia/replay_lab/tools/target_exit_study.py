@@ -100,6 +100,11 @@ VARIANTS: dict[str, dict] = {
     "X5 A2 + D4": {"pricing": "activation_decay", "manage": "half_t1"},
     "X6 A2 + C2 + D3 + E1": {"pricing": "activation_decay", "rr": ("raise", VARSITY_RRR), "manage": "all_t1",
                              "cutoff": CUTOFF_RISK},
+    # T-858 (16 Oct live: T1 at a median 0.74 R, 15 of 21 T1 ideas ended at 0 R), pre-registered on the board row before
+    # any run: T1 raised to at least 1 R (reward = risk; "to calibrate", no cited multiple), and that with half booked
+    # at T1. Appended after the 9 Oct set so its order and every earlier comparison are unchanged.
+    "V2 raise T1 to 1.0R": {"rr": ("raise", 1.0)},
+    "V4 V2 + D4": {"rr": ("raise", 1.0), "manage": "half_t1"},
 }
 
 

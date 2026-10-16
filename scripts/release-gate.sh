@@ -205,16 +205,21 @@ mutation_floor() { echo "[INFO] $(cd "$WORK" && timeout 900 "$MIA_PY" scripts/mu
 [ "${MUTATION_FLOOR_SKIP:-0}" = 1 ] || [ ! -f "$WORK/scripts/mutation_floor.py" ] || job mutation 2 "" "mutation floor (INFO)" mutation_floor
 
 # --- O-08: desk browser panels (tests/e2e/*-ui.cjs): one job per script (each serves on its own listen(0) port),
-# 300 s timeout and ONE automatic retry per script, aggregated into the serial gate's single line.
+# UI_TIMEOUT_S (420 s) timeout and ONE automatic retry per script, aggregated into the serial gate's single line.
+# 16 Oct: desk-v2-ui runs ~300 s alone, so the old 300 s cap could kill a passing run under the gate's load, and the
+# retry overwrote the first attempt's log; the first attempt's log and exit code (124 = timeout) are now kept and named.
 PW_MOD="${PLAYWRIGHT_MODULE:-/opt/marketmind/mia/athena/app/client/node_modules/@playwright/test}"
+UI_TIMEOUT_S="${UI_TIMEOUT_S:-420}"
 ui_one() {   # script name, path
-  local n="$1" f="$2" ulog="$LOGS/e2e-$1.log" ok=0 retried=0 attempt
+  local n="$1" f="$2" ulog="$LOGS/e2e-$1.log" ok=0 retried=0 attempt rc first_rc=""
   for attempt in 1 2; do
-    (cd "$WORK" && SHOTS="$LOGS/e2e-shots/$n" PLAYWRIGHT_MODULE="$PW_MOD" timeout 300 node "$f") >"$ulog" 2>&1 && { ok=1; break; }
+    (cd "$WORK" && SHOTS="$LOGS/e2e-shots/$n" PLAYWRIGHT_MODULE="$PW_MOD" timeout "$UI_TIMEOUT_S" node "$f") >"$ulog" 2>&1 && { ok=1; break; }
+    rc=$?
+    if [ "$attempt" = 1 ]; then first_rc=$rc; cp "$ulog" "$LOGS/e2e-$n.attempt1.log"; fi
     retried=1
   done
   if [ "$ok" = 1 ]; then
-    [ "$retried" = 1 ] && echo "[RETRY-PASS] e2e $n passed only on the automatic retry"
+    [ "$retried" = 1 ] && echo "[RETRY-PASS] e2e $n passed only on the automatic retry (attempt 1 exit $first_rc$([ "$first_rc" = 124 ] && echo ': timeout'); log logs/e2e-$n.attempt1.log: $(grep -m1 -E 'Error|rror:' "$LOGS/e2e-$n.attempt1.log" | cut -c1-160))"
     echo ok >"$RES/ui-$n.status"
   else echo "[FAIL] e2e $n (after retry)"; tail -15 "$ulog"; echo bad >"$RES/ui-$n.status"; fi
 }

@@ -211,3 +211,14 @@ def test_timed_no_skill_rate_tends_to_the_closed_form_and_is_smaller_with_little
     up = study.no_skill_rate_timed(100.0, 99.0, 101.0, 0.01, 60)
     assert 0 < up < 0.5 and study.no_skill_rate_timed(100.0, 99.0, 101.0, 0.01, 1e7) == pytest.approx(0.5, abs=1e-3)
     assert study.minute_variance(path("10:00", [100, 101, 100, 102])) == pytest.approx((1 + 1 + 4) / 3)
+
+
+def test_t858_variants_raise_t1_to_one_r_and_keep_the_preregistered_order():
+    """T-858 (16 Oct live: T1 at a median 0.74 R): V2 raises T1 to at least 1 R, V4 adds half booked at T1; both come
+    after the 9 Oct set, so its order (and every earlier comparison) is unchanged."""
+    names = list(study.VARIANTS)
+    assert names[-2:] == ["V2 raise T1 to 1.0R", "V4 V2 + D4"] and names[0] == "B0 baseline (live rules)"
+    c = cand(path("10:01", [34, 35]))            # risk 6, T1 +2 = 0.33 R
+    stop, targets = study.variant_levels(c, study.VARIANTS["V2 raise T1 to 1.0R"], PARAMS)
+    assert stop == 28.0 and targets[0] == pytest.approx(40.0)   # T1 = entry + 1 R
+    assert study.VARIANTS["V4 V2 + D4"] == {"rr": ("raise", 1.0), "manage": "half_t1"}
