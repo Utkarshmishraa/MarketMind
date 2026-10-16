@@ -369,7 +369,7 @@ export default function PersonalTradesV2({config}) {
   const strip = stripFigures({day: posData?.day, positions: posData?.items, riskDay: riskDay.data, riskDayError: riskDay.error, sync: posData?.sync,
     asOf: posData?.as_of, now, staleSeconds: config?.staleSeconds});
   strip.livePrices = demoView.show ? livePriceLine(live.data, now) : null;   // 8 Oct: live vs delayed, age counting up
-  const kite = demoView.show && kitePositions.data ? kiteReconcile(kitePositions.data, posData) : null;
+  const kite = demoView.show && kitePositions.data ? kiteReconcile(kitePositions.data, posData, {at: kitePositions.at, error: kitePositions.error, now}) : null;
   const ctx = {kiteBreakdown: kiteBreakdown(kite, posData), config, oneR, now, day: posData?.day, priceQuote: posData?.quote, learn, strip, kite, onStopSaved: () => positions.reload()};
 
   // T-532 (T-529 V3): until the user picks a row, the first OPEN trade is selected (else the first row). The closed-trades
