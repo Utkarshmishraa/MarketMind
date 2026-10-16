@@ -11,7 +11,7 @@ vi.mock('../components/alerts-global/useGlobalAlerts', () => ({ useGlobalAlerts:
 import AppShell from '../components/AppShell.jsx';
 import CriticalBanner from '../components/alerts-global/CriticalBanner.jsx';
 import fx from '../components/alerts-global/fx.js';
-import { deskAudioRequest } from '../components/alerts-global/useGlobalAlerts.js';
+import { deskAudioRequest } from '../components/alerts-global/desk-audio.js';
 import { createShellSound, DESK_WAIT_MS } from '../components/alerts-global/coordinator.js';
 import { ackBody, bannerItems, bannerLine, canAcknowledge, evaluate, isBannerEffect, readDaySet, soundsToPlay, unacked, writeDaySet }
   from '../components/alerts-global/model.js';

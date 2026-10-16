@@ -14,9 +14,10 @@ const AUDIO = `(() => {
   class Osc extends Node {constructor(){super();this.frequency=new Param();}start(){window.__osc++;}stop(){}}
   class Gain extends Node {constructor(){super();this.gain=new Param();}}
   class Ctx {constructor(){this.state='suspended';this.currentTime=0;this.destination=new Node();}
-    // T-803 RECURRING: the browser autoplay rule, modelled: a context resumes only in a document that has had a user
-    // gesture (navigator.userActivation), so a frame never unlocks from a click in the shell around it.
-    resume(){if(navigator.userActivation && !navigator.userActivation.hasBeenActive) return Promise.reject(new Error('NotAllowedError'));
+    // T-803 RECURRING: the browser autoplay rule, modelled: a context resumes only in a document that has had a real
+    // pointer/key gesture of its own (counted below; the test browser's navigator.userActivation reports true from the
+    // start, so it cannot model this), so a frame never unlocks from a click in the shell around it.
+    resume(){if(!window.__frameGestures) return Promise.reject(new Error('NotAllowedError'));
       this.state='running';return Promise.resolve();}createOscillator(){return new Osc();}createGain(){return new Gain();}}
   window.AudioContext=Ctx; window.webkitAudioContext=Ctx;
   for (const type of ['pointerdown','keydown']) document.addEventListener(type, () => window.__frameGestures++, true);

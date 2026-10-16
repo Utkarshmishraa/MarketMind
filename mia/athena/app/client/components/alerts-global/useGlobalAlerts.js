@@ -11,6 +11,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {orchestratorBaseUrl, orchestratorDashboardUrl} from '@/lib/backend-transport';
 import fx from './fx';
 import {createShellSound} from './coordinator';
+import {deskAudioRequest} from './desk-audio';
 import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, DAY_POLICY_PATH, FIRED_KEY, MONITOR_PATH, PREFS_KEY, ackBody, bannerItems,
   bannerLine, evaluate, readDaySet, readPrefs, soundsToPlay, writeDaySet} from './model';
 
@@ -31,21 +32,6 @@ async function getJson(url, ms = 8000) {
 
 function dashboardOrigin() {
   try { return new URL(orchestratorDashboardUrl(window.location), window.location.href).origin; } catch { return null; }
-}
-
-/**
- * T-803 RECURRING: a framed Desk's request to this shell's audio, or null. {kind: 'state'} for {mm: 'shell-audio?'};
- * {kind: 'play', name, volume, times} for {mm: 'shell-play'} with a known tone, volume 0..1 and 1-3 plays. Only from a
- * child frame (never this window) of an allowed origin. Pure.
- */
-export function deskAudioRequest(ev, win, allowed, tones) {
-  const d = ev && ev.data;
-  if (!d || d.v !== 1 || !ev.source || ev.source === win || !allowed || !allowed.has(ev.origin)) return null;
-  if (d.mm === 'shell-audio?') return {kind: 'state'};
-  if (d.mm !== 'shell-play' || typeof d.name !== 'string' || !tones || !Object.prototype.hasOwnProperty.call(tones, d.name)) return null;
-  const volume = Number(d.volume), times = Math.floor(Number(d.times) || 1);
-  if (!Number.isFinite(volume)) return null;
-  return {kind: 'play', name: d.name, volume: Math.max(0, Math.min(1, volume)), times: Math.max(1, Math.min(3, times))};
 }
 
 export function useGlobalAlerts(pathname) {
@@ -138,6 +124,11 @@ export function useGlobalAlerts(pathname) {
       if (s.audio && s.audio.state !== 'running' && s.audio.resume) await s.audio.resume();
     } catch { /* needs a user gesture; retried on the next one */ }
     if (!soundReady()) return;
+    // T-803 RECURRING: tell the Desk frame at once (it plays through this audio; it asked once at its load)
+    const origins = [window.location.origin, dashboardOrigin()].filter(Boolean);
+    for (let i = 0; i < window.frames.length; i++) {
+      for (const origin of origins) { try { window.frames[i].postMessage({mm: 'shell-audio', v: 1, running: true}, origin); } catch { /* other origin */ } }
+    }
     const now = Date.now(), store = storage();
     const acked = readDaySet(store, ACKED_KEY, today());
     for (const [id, p] of s.pending) {   // played once if still fresh and not acknowledged (alerts-fx waitAudio rule)

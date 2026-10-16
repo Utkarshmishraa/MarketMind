@@ -841,13 +841,8 @@
     syncCtl();
     if (!was && soundReady()) { ingest(); tick(); }
   });
-  if (embedded) {   // ask until the shell says its audio runs; cheap, and stops once it does
-    const ask = () => { try { root.parent.postMessage({mm: 'shell-audio?', v: 1}, root.location.origin); } catch { /* parent gone */ } };
-    ask();
-    const asking = setInterval(() => { if (shellRunning) clearInterval(asking); else ask(); }, 2000);
-  }
-  ensureAudio();   // T-803 cause A: try at load (allowed when the browser already trusts this page); else the chip stays
-  setTimeout(syncCtl, 150);
+  // ask once at load; the shell also tells this frame the moment its audio unlocks
+  if (embedded) { try { root.parent.postMessage({mm: 'shell-audio?', v: 1}, root.location.origin); } catch { /* parent gone */ } }
   (document.querySelector('.topbar-right') || document.querySelector('.topbar') || document.body).prepend(ctl);
   syncCtl();
 
