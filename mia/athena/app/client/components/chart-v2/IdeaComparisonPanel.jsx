@@ -22,7 +22,7 @@ function loadedText(at) {
   return s < 60 ? `${s} s ago` : `${Math.round(s / 60)} min ago`;
 }
 
-export default function IdeaComparisonPanel({ idea, identity }) {
+export default function IdeaComparisonPanel({ idea, identity, role = 'option' }) {
   const [state, setState] = useState({ candles: [], loading: true, error: '', source: '', asOf: null });
   const { symbol, exchange, label } = identity;
   const load = useCallback(async signal => {
@@ -47,8 +47,8 @@ export default function IdeaComparisonPanel({ idea, identity }) {
 
   const title = idea?.contract?.display_name || label;
   return (
-    <section className={styles.chartPane} aria-label="Suggested option chart" data-testid="chart-v2-option-pane">
-      <h2>{title} · suggested option</h2>
+    <section className={styles.chartPane} aria-label={role === 'underlying' ? 'Underlying chart' : 'Suggested option chart'} data-testid={role === 'underlying' ? 'chart-v2-trade-underlying-pane' : 'chart-v2-option-pane'}>
+      <h2>{title} · {role === 'underlying' ? 'underlying' : 'suggested option'}</h2>
       <p className={styles.chartMeta} data-testid="option-pane-meta">{state.loading ? 'Loading 5-minute candles…' : state.error ? `Unavailable · ${state.error}` : `${state.source} · ${state.asOf || 'time not reported'}`}
         {state.refreshError ? <span data-stale="true">{` · refresh failed (${state.refreshError}) · showing candles loaded ${loadedText(state.loadedAt)}`}</span> : null}</p>
       {state.candles.length ? <CandlesChart candles={state.candles} contractKey={`${symbol}|${exchange || ''}`} height={430} volume label={`${label} 5-minute candles`} /> : null}

@@ -546,3 +546,14 @@ describe('T-797 history retry policy', () => {
     expect(emptyState({ error: 'HTTP 500', retrySeconds: 5 })).toMatchObject({retry: true, text: 'Chart unavailable: HTTP 500 · retrying in 5 s'});
   });
 });
+
+// T-843 (owner 16 Oct): an option trade opens its premium chart AND its underlying, like an option idea.
+describe('T-843 trade pair', () => {
+  it('an option trade pairs with its underlying; other trades do not', async () => {
+    const { tradeComparisonFor } = await import('../components/chart-v2/model.js');
+    expect(tradeComparisonFor({ kind: 'OPTION', option_type: 'CE', underlying: 'nifty', tradingsymbol: 'NIFTY26O1922950CE' }))
+      .toEqual({ underlying: { symbol: 'NIFTY', exchange: null, label: 'NIFTY' } });
+    expect(tradeComparisonFor({ kind: 'EQUITY', tradingsymbol: 'INFY' })).toBe(null);
+    expect(tradeComparisonFor({ kind: 'OPTION', option_type: 'PE', tradingsymbol: 'X26OCT1PE' })).toBe(null);   // no underlying
+  });
+});

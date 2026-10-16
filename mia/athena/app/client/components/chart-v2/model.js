@@ -78,6 +78,17 @@ export function contractLabel(p) {
 export const isOptionTrade = p => p?.kind === 'OPTION' || p?.option_type === 'CE' || p?.option_type === 'PE';
 
 /** Exact, read-only chart identities for an option idea; missing contract symbols stay unavailable, never guessed. */
+/**
+ * T-843 (owner 16 Oct: "my trades are not showing two charts as requested"): an OPTION trade shows its premium chart
+ * (with your levels) AND its underlying below, like an option idea; null for other trades or without an underlying.
+ */
+export function tradeComparisonFor(trade) {
+  if (!trade || !isOptionTrade(trade)) return null;
+  const underlying = String(trade.underlying || '').trim().toUpperCase().replace(/^NSE:/, '');
+  if (!underlying) return null;
+  return { underlying: { symbol: underlying, exchange: null, label: underlying } };
+}
+
 export function ideaComparisonFor(idea) {
   if (String(idea?.kind || '').toUpperCase() !== 'OPTION') return null;
   const contract = idea.contract && typeof idea.contract === 'object' ? idea.contract : {};

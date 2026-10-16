@@ -448,3 +448,34 @@ test('T-840 a slow option candle read still draws the suggested-option chart', a
   await expect(optionPane.getByTestId('option-pane-meta')).toContainText('fixture', {timeout: 20_000});
   await expect(optionPane).not.toContainText('timed out');
 });
+
+// T-843 (owner 16 Oct: "my trades are not showing two charts as requested"): an option trade opens its premium chart
+// (with its levels) and its underlying below. T-844 ("it keeps showing me one candle for few mins"): while the history
+// read is slow the page says it is loading, never "No candles in this window".
+test('T-843/T-844 an option trade opens premium + underlying; a slow history read says loading', async ({page}) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+  let slow = true;
+  await page.route('**/mia-backend/athena/zerodha/candles/history*', async route => {   // registered last: wins
+    const symbol = new URL(route.request().url()).searchParams.get('symbol') || 'NIFTY';
+    const option = /\d(CE|PE)$/.test(symbol);
+    if (option && slow) await new Promise(resolve => setTimeout(resolve, 4_000));
+    return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({symbol, source: 'fixture',
+      is_index: !option && symbol.includes('NIFTY'), candles: option ? candles(112, 1.2) : candles(25080, 9), levels: {}})});
+  });
+  await page.goto('/chart?chart=v2');
+  await expect(page.getByTestId('chart-v2')).toBeVisible({timeout: 60_000});
+  const trades = page.locator('[data-rail="trades"]');
+  if (!(await trades.evaluate(el => (el as HTMLDetailsElement).open))) await trades.locator(':scope > summary').click();
+  await trades.locator('button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).first().click();
+  const empty = page.getByTestId('chart-v2-empty');
+  await expect(empty).toContainText('Loading candle history');
+  await expect(page.getByText(/No candles in this window/)).toHaveCount(0);
+  const pair = page.getByTestId('chart-v2-trade-pair');
+  await expect(pair).toBeVisible({timeout: 20_000});
+  await expect(pair.getByTestId('chart-v2-trade-premium-pane')).toContainText('premium (your levels)');
+  await expect(pair.getByTestId('chart-v2-trade-underlying-pane').getByRole('heading', {name: 'NIFTY · underlying'})).toBeVisible();
+  await expect(empty).toHaveCount(0, {timeout: 20_000});   // the history arrived
+});

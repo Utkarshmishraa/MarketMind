@@ -127,7 +127,10 @@ export function buildLevelLines(levels, { candles = [], visible = null, ideas = 
   for (const kind of ['swing_high', 'swing_low']) {
     swings.filter(s => s.kind === kind).slice(-swingsPerSide).forEach(s => {
       const k = kind === 'swing_high' ? 'SH' : 'SL';
-      add(out, 'swing', `${k}${s.time}`, `${k} ${price(s.price)}`, s.price, { styleKey: k });
+      // T-845 (owner 16 Oct: "not loading with correct levels"): 'SL 193.9' read as a stop-loss next to the real
+      // 'MY STOP AT ENTRY'; the label says swing, the style key is unchanged.
+      const label = kind === 'swing_high' ? 'SWING H' : 'SWING L';
+      add(out, 'swing', `${k}${s.time}`, `${label} ${price(s.price)}`, s.price, { styleKey: k });
     });
   }
   const seen = (candles || []).filter(c => inView(c.time));
