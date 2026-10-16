@@ -872,11 +872,11 @@ body.embedded-workspace #desk-v2 .dv-strip > .dv-modepill { display: none; }
 /* T-886 step 9 (spec 2.1 principles 2-3): the facts grid under the ticket. Every step line inline as label | value; the
    grid scrolls inside the case body only when it needs to; the ticket above never moves. T-891 (a): cards size to their
    content. desk-v2.js (layoutFacts) places each card, in step order, under the shortest column so far on a grid of 1 px
-   rows, so a short card never stretches to a taller neighbour's height; only a column's last card is extended so the
-   columns end level. --dv-fcols is the most columns the pane allows (2, or 3 from 900 px of case width); the packer keeps
+   rows, so a short card never stretches to a taller neighbour's height; T-892: no card is extended at all (content height
+   only, columns top-aligned under the ticket; a sparse row ends where its facts end). --dv-fcols is the most columns the pane allows (2, or 3 from 900 px of case width); the packer keeps
    fewer when they leave less empty space. Under 1440 px of case width the aside follows the facts directly. */
 .dv-ticket ~ .dv-casebody { grid-template-rows: auto 1fr; }
-.dv-flow.dv-facts { --dv-fcols: 2; --dv-ffill: 0; display: flex; flex-direction: column; container-type: normal; gap: 8px; min-width: 0; }
+.dv-flow.dv-facts { --dv-fcols: 2; display: flex; flex-direction: column; container-type: normal; gap: 8px; min-width: 0; }
 @container dvcase (min-width: 900px) { .dv-flow.dv-facts { --dv-fcols: 3; } }
 .dv-fcols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1px; column-gap: 8px; row-gap: 0; align-items: start; flex: 1 1 auto; min-width: 0; }
 .dv-frow dd[data-more="1"], .dv-frow dd[title] { cursor: help; }   /* T-891 (c): the full model wording is the tooltip */
@@ -907,12 +907,11 @@ body.embedded-workspace #desk-v2 .dv-strip > .dv-modepill { display: none; }
    bottom to the pane's bottom when the case pane is 1440 px or wider (a container query: the pane, not the window).
    T-891 (d): 1440, not 1500, so 1920 with the 420 px list (case pane 1466 px) gets it; the container rule repeats the
    .dv-3col selector so it outranks the 1800 px media reset above it (equal specificity, later in the file). Beside the
-   aside the facts fill the pane's height (each column's last card takes the space left under it). */
+   aside the facts keep their content height (T-892: no card stretched to the pane's bottom). */
 @media (min-width: 1800px) { #desk-v2.dv-3col .dv-case .dv-ticket ~ .dv-casebody { grid-template-columns: minmax(0, 1fr); } }
 @container dvcase (min-width: 1440px) {
   #desk-v2.dv-3col .dv-case .dv-ticket ~ .dv-casebody, #desk-v2 .dv-case .dv-ticket ~ .dv-casebody { grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: minmax(100%, auto); }
   #desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-aside { grid-column: 2; grid-row: 1; }
-  .dv-flow.dv-facts { --dv-ffill: 1; }
 }
 .dv-aside { gap: 8px; }
 .dv-aside > .dv-card { padding: 8px 12px; }

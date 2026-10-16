@@ -1381,8 +1381,9 @@
   // T-891 (a): cards size to their content. The facts are a grid of 1 px rows: each card, in step order, is placed under
   // the column that is shortest so far (its grid-column / grid-row are set here), so a one-line card never stretches to a
   // taller neighbour's height and the next card fills the space under it; the DOM (tab and reading order) stays steps 1-7.
-  // Only the LAST card of a column is extended (min-height) so the columns end level, at the pane's bottom when the facts
-  // fill it (aside beside them, --dv-ffill in desk-v2.css). The column count is the one (--dv-fcols down to 2) that leaves
+  // T-892: no card is ever extended (T-891 stretched each column's last card to the pane's bottom): every card keeps its
+  // content height and the columns start top-aligned under the ticket; a sparse row ends where its facts end (stretching an
+  // empty card into that space is padding, not use of space). The column count is the one (--dv-fcols down to 2) that leaves
   // the least empty space in view. Heights are measured in this frame, before paint (no layout shift); a card whose height
   // changes (notes opened, an input shown, fonts) or a pane size change packs again before the next paint (ResizeObserver).
   let factsRO = null;
@@ -1391,9 +1392,9 @@
     const ctx = factCtx;
     if (!ctx || !ctx.host.isConnected || !ctx.order.length) return;
     const wrap = ctx.colsWrap, cards = ctx.order, cs = getComputedStyle(ctx.host);
-    const max = Math.max(1, parseInt(cs.getPropertyValue('--dv-fcols'), 10) || 2), fill = cs.getPropertyValue('--dv-ffill').trim() === '1';
+    const max = Math.max(1, parseInt(cs.getPropertyValue('--dv-fcols'), 10) || 2);
     const body = ctx.host.closest('.dv-casebody');
-    cards.forEach(c => { c.style.gridColumn = '1'; c.style.gridRow = 'auto'; c.style.minHeight = ''; });
+    cards.forEach(c => { c.style.gridColumn = '1'; c.style.gridRow = 'auto'; });
     // the room in view under the facts' top (the body's own scroll offset and bottom padding excluded)
     const room = body ? Math.max(0, body.clientHeight - parseFloat(getComputedStyle(body).paddingBottom || '0') - (wrap.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop)) : Infinity;
     let best = null;
@@ -1408,13 +1409,10 @@
     }
     wrap.style.gridTemplateColumns = `repeat(${best.n}, minmax(0, 1fr))`;
     wrap.dataset.cols = String(best.n);
-    const end = Math.max(Math.max(...best.total) - FACT_GAP, fill && Number.isFinite(room) ? Math.floor(room) : 0);
-    const last = new Map(); best.place.forEach(([k], i) => last.set(k, i));
     cards.forEach((c, i) => {
       const [k, top, h] = best.place[i];
       c.style.gridColumn = String(k + 1);
-      if (last.get(k) === i) { c.style.gridRow = `${top + 1} / ${end + 1}`; c.style.minHeight = `${end - top}px`; }
-      else c.style.gridRow = `${top + 1} / span ${h}`;
+      c.style.gridRow = `${top + 1} / span ${h}`;   // its own height only (align-items: start in desk-v2.css)
     });
     ctx.width = ctx.host.clientWidth; ctx.hostH = ctx.host.clientHeight;
     ctx.heights = cards.map(c => c.getBoundingClientRect().height);

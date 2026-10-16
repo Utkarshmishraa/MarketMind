@@ -781,8 +781,9 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await page.locator('.dv-row[data-key="q:25100"]').click();
       await page.waitForSelector('.dv-case .dv-factcard');
       // T-886: the facts grid fills the pane; the side cards (AI, events, context) under it make the case body scroll
+      // T-892: cards keep their content height, so the DOM-last card (Decision) need not be the lowest: scroll past the lowest card
       const scroller = await page.evaluate(() => { const b = document.querySelector('.dv-case .dv-casebody'); return b && b.scrollHeight > b.clientHeight + 20 ? '.dv-case .dv-casebody' : '.dv-case'; });
-      const before = await page.evaluate(s => { const b = document.querySelector(s); const last = [...document.querySelectorAll('.dv-case .dv-facts .dv-factcard')].at(-1); b.scrollTop += last.getBoundingClientRect().bottom - b.getBoundingClientRect().bottom + 60; return b.scrollTop; }, scroller);
+      const before = await page.evaluate(s => { const b = document.querySelector(s); const low = Math.max(...[...document.querySelectorAll('.dv-case .dv-facts .dv-factcard')].map(n => n.getBoundingClientRect().bottom)); b.scrollTop += low - b.getBoundingClientRect().bottom + 60; return b.scrollTop; }, scroller);
       assert.ok(before > 50, `T-527: the case file scrolls (${scroller} scrollTop ${before})`);
       for (let i = 0; i < 3; i += 1) {
         await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); });
