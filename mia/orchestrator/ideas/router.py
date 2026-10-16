@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import hashlib
 import json
 import re
@@ -271,6 +272,19 @@ def chart_levels(idea: dict, use_contract: bool) -> dict:
         if first is not None and first != targets[0]:
             levels["initial_target"] = first
     return levels
+
+# T-866 (live 16 Oct: a /monitor rebuild took 0.7-4.7 s): per-request stage timings. A /monitor build sets a dict here;
+# the steps below add their elapsed seconds (rows annotated concurrently add up, so "annotate.row.*" is summed over
+# rows); a build over MONITOR_SLOW_SECONDS logs one monitor_build_slow line naming every stage. Nothing else changes.
+_STAGES: contextvars.ContextVar[dict | None] = contextvars.ContextVar("monitor_stages", default=None)
+MONITOR_SLOW_SECONDS = 0.5
+
+
+def _lap(name: str, started: float) -> None:
+    stages = _STAGES.get()
+    if stages is not None:
+        stages[name] = round(stages.get(name, 0.0) + time.monotonic() - started, 4)
+
 
 def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     # T-262: /monitor single-flight state. A write request through this router (approve, reject, link enter / skip /
@@ -832,7 +846,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     except Exception as exc:
                         logging.getLogger(__name__).warning("approval_gate_version_failed error=%s", type(exc).__name__)
                 return loaded, risk_gate.approval_quote_config(), live_version
+            t = time.monotonic()
             (risk, version), quote_cfg, live_gate_version = await asyncio.to_thread(annotation_config)
+            _lap("annotate.config", t)
             gate = risk.get("idea_gate") if isinstance(risk.get("idea_gate"), dict) else {}
             # I-004: time checks at the approval / read instant, on the same clock as the lapse check (monitor.clock)
             from orchestrator.ideas import monitor as _monitor
@@ -864,7 +880,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                             contract = (idea or {}).get("contract")
                         if isinstance(contract, dict):
                             wanted.append(contract)   # T-808: the contract (token) so the WebSocket answers first
+                    t = time.monotonic()
                     await liquidity.prefetch_contract_quotes(wanted)
+                    _lap("annotate.quote_prefetch", t)
                 except Exception:   # noqa: BLE001 - the cards then read no quote: NO_QUOTE, fail closed
                     logging.getLogger(__name__).warning("idea_quote_prefetch_failed")
             heavy, light = [], []
@@ -892,7 +910,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                         except Exception:  # noqa: BLE001 - the stored idea is only a fallback for the card's levels
                             out[d] = None
                     return out
+                t = time.monotonic()
                 day_ideas.update(await asyncio.to_thread(load_days))
+                _lap("annotate.load_days", t)
 
             shared: dict[Any, asyncio.Future] = {}
 
@@ -917,7 +937,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     day = at.date() if at else None
                     ideas_today = day_ideas.get(day) if day else None
                     idea = next((i for i in ideas_today or [] if i["idea_id"] == payload["idea_id"]), None)
+                    t = time.monotonic()
                     item["backtest"] = await asyncio.to_thread(idea_backtest, item, idea)   # its own 60 s stats cache
+                    _lap("annotate.row.backtest", t)
                     pending = item.get("status") == "PENDING_APPROVAL"
                     subject = risk_gate.subject_from_item(item, idea)
                     when = now if (now is not None and pending) else None
@@ -930,8 +952,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                         # the card (quote_vs_levels, premium_chase, spread/volume/OI checks in the gate).
                         from orchestrator.ideas import liquidity
                         contract = subject.get("contract") if isinstance(subject.get("contract"), dict) else None
+                        t = time.monotonic()
                         item["liquidity"] = await liquidity.option_quote(
                             (idea or {}).get("symbol") or item.get("symbol"), contract, risk.get("option_quality") or {})
+                        _lap("annotate.row.option_quote", t)
                         if liquidity.block_reason(item["liquidity"]):
                             item["blocked_by"] = ["LIQUIDITY_" + item["liquidity"]["verdict"]]
                         q = item["liquidity"]
@@ -939,11 +963,15 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                         context["quote"] = ({"bid": q.get("bid"), "ask": q.get("ask"), "ltp": q.get("ltp"),
                                              "volume": q.get("volume_lots"), "oi": q.get("oi_lots"),
                                              "as_of": q.get("as_of")} if q.get("verdict") in ("OK", "THIN") else None)
+                    t = time.monotonic()
                     item["risk_gate"] = await asyncio.to_thread(risk_gate.evaluate, subject, context, risk)
+                    _lap("annotate.row.risk_gate", t)
                     _attach_rr(item, subject, risk)
                     _flag_invalid_levels(item, subject, idea)
                     if pending and subject.get("event_type") in set(gate.get("entry_events") or []):
+                        t = time.monotonic()
                         sizing_budget = await once("sizing", sizing)   # T-323: display only, never decides
+                        _lap("annotate.row.sizing", t)
                         if sizing_budget:
                             from orchestrator import risk_budget as _rb
                             q = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else {}
@@ -955,10 +983,14 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                                              rr_basis=str((risk.get("entry") or {}).get("rr_basis")
                                                                           or "t1").lower(), spread=spread)
                             item["risk_day"] = sizing_budget[2]
+                            t = time.monotonic()
                             await _attach_card_facts(item, subject, idea, sizing_budget, now, use_cache)
+                            _lap("annotate.row.card_facts", t)
                         guard_cfg = await once("guardrails", lambda: asyncio.to_thread(guardrails.load))
                         if guard_cfg.get("enabled") is True:   # D-006: ADVISORY only, never part of the verdict
+                            t = time.monotonic()
                             positions, why = await personal_positions_today()
+                            _lap("annotate.row.positions", t)
                             item["guardrails"] = guardrails.evaluate(guard_cfg, positions, now or datetime.now(IST), why)
                 except Exception as exc:
                     item["risk_gate"] = {"verdict": "UNAVAILABLE", "checks": [], "config_source": None,
@@ -980,7 +1012,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             if light:
                 jobs.append(asyncio.to_thread(_light_annotate, light, risk, version, gate, mode, use_cache))
             if jobs:
+                t = time.monotonic()
                 results = await asyncio.gather(*jobs, return_exceptions=True)
+                _lap("annotate.rows", t)
                 failed = next((r for r in results if isinstance(r, BaseException)), None)
                 if failed is not None:
                     raise failed
@@ -1433,12 +1467,16 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         JSONResponse), but in a worker thread: a 250 KB body is no longer encoded on the event loop.
         T-570: also its ETag (hash of the body without the top-level `as_of`, the read instant) and whether it is idle."""
         from orchestrator.ideas import monitor
+        stages: dict = {}
+        _STAGES.set(stages)   # this task's own context (ensure_future copied it): never shared with another build
+        started = time.monotonic()
 
         async def annotate(items: list[dict]) -> None:
             # T-566: the queue's ENTRY rows (the ones the desk approves or shows evidence for) get the full annotation
             # with a backtest summary. A watch row (index plan, watchlist: information, never approvable; the desk
             # reads its payload levels only) and a lifecycle notice (it only feeds the alerts feed, in its compact
             # form) get the light shape.
+            t = time.monotonic()
             cfg = await asyncio.to_thread(monitor.load_monitoring)
 
             def entry(i: dict) -> bool:
@@ -1446,14 +1484,18 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             await annotate_gate(live, items, "live", full=entry)
             for item in items:
                 list_row(item, actionable=entry(item))
+            _lap("annotate", t)
         try:
             result = await monitor.build_monitor(live, getattr(config, "trade_tracker_url", None), catalogue_snapshot(),
                                                  annotate, seg)
         except monitor.MonitoringConfigError as exc:
             raise HTTPException(503, f"Monitoring config invalid: {exc}") from exc
         # T-826: one shared cause for every option idea without a quote (the desk shows a banner, not N BLOCKED rows)
+        stages["build"] = round(time.monotonic() - started - stages.get("annotate", 0.0), 4)   # without the annotation
         from orchestrator.ideas import liquidity
+        t = time.monotonic()
         result = {**result, "quote_feed": await liquidity.quote_feed_state()}   # a copy: the computed body is shared
+        _lap("quote_feed", t)
 
         def render() -> tuple[bytes, str, bool]:
             shaped = desk_view(result) if view == "desk" else result
@@ -1461,8 +1503,15 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             stamp = json.dumps({"as_of": shaped.get("as_of")}, separators=(",", ":"))[1:-1].encode()
             digest = hashlib.blake2b(body.replace(stamp, b"", 1), digest_size=12).hexdigest()
             return body, f'"{view or "full"}-{digest}"', _monitor_idle(result)
+        t = time.monotonic()
         out = await asyncio.to_thread(render)
+        _lap("render", t)
         flight["done_at"] = time.monotonic()
+        total = flight["done_at"] - started
+        if total > MONITOR_SLOW_SECONDS:
+            import logging
+            logging.getLogger(__name__).warning("monitor_build_slow total_s=%.3f view=%s segment=%s %s", total, view or "full",
+                                                seg or "all", " ".join(f"{k}={v:.3f}" for k, v in sorted(stages.items())))
         return out
 
     def link_or_404(link_id: str) -> dict:

@@ -310,10 +310,37 @@ def test_t847_two_stale_instruments_do_not_blank_the_scanner(tmp_path):
     assert mixed["stale"] is True and mixed["context"] == [] and mixed["rising"] == []   # any other problem: all stale
 
 
-def test_t847_instrument_data_only_parses_the_health_reason():
+def test_t847_partial_problems_parses_the_health_reason():
     from signal_engine import scanner as S
-    assert S.instrument_data_only("INSTRUMENT_DATA: ATHERENERG=STALE, JSWSTEEL=STALE") == ["ATHERENERG", "JSWSTEEL"]
-    assert S.instrument_data_only("INSTRUMENT_DATA: A=STALE; WARMUP: running") is None
-    assert S.instrument_data_only("") is None and S.instrument_data_only(None) is None
-    out = S.without_symbols({"context": [{"symbol": "A"}, {"symbol": "B"}], "rising": [{"symbol": "A"}]}, ["A"], reason="PARTIAL: x")
-    assert out["context"] == [{"symbol": "B"}] and out["rising"] == [] and out["stale_instruments"] == ["A"]
+    assert S.partial_problems("INSTRUMENT_DATA: ATHERENERG=STALE, JSWSTEEL=STALE") == (["ATHERENERG", "JSWSTEEL"], False)
+    # T-862: the warm-up alone, or with stale instruments, is a partial problem (old code: None, the whole scanner blank)
+    assert S.partial_problems("INSTRUMENT_DATA: A=STALE; WARMUP: running") == (["A"], True)
+    assert S.partial_problems("WARMUP: loading history") == ([], True)
+    assert S.partial_problems("INSTRUMENT_DATA: A=STALE; WEBSOCKET_DISCONNECTED") is None
+    assert S.partial_problems("") is None and S.partial_problems(None) is None
+    out = S.without_symbols({"context": [{"symbol": "A", "pdh": 2, "ltp": 1}, {"symbol": "B"}], "rising": [{"symbol": "A"}]},
+                            ["A"], reason="PARTIAL: x")
+    # T-847: an index context row keeps its previous-session levels with every live field empty (old code: removed)
+    assert out["context"][0]["symbol"] == "A" and out["context"][0]["pdh"] == 2 and out["context"][0]["ltp"] is None
+    assert out["context"][1] == {"symbol": "B"} and out["rising"] == [] and out["stale_instruments"] == ["A"]
+
+
+def test_t847_t862_stale_index_and_warmup_keep_the_index_levels(tmp_path):
+    """Live 16 Oct 14:58-15:01 after a restart: 'INSTRUMENT_DATA: NIFTY 50=STALE; WARMUP: backfilling today' served an
+    empty context, so NIFTY's PDH / PDL vanished for 17+ minutes. Now NIFTY keeps its levels row (live fields empty)."""
+    async def body(eng):
+        eng.health = lambda: {"status": "DEGRADED", "reason": "INSTRUMENT_DATA: NIFTY 50=STALE"}
+        index = (await get(service.create_app(eng), "/scanner")).json()
+        eng.health = lambda: {"status": "DEGRADED", "reason": "INSTRUMENT_DATA: NIFTY 50=STALE; WARMUP: backfilling today"}
+        warming = (await get(service.create_app(eng), "/scanner")).json()
+        eng.health = lambda: {"status": "DEGRADED", "reason": "WARMUP: loading history; WEBSOCKET_DISCONNECTED"}
+        mixed = (await get(service.create_app(eng), "/scanner")).json()
+        return index, warming, mixed
+
+    index, warming, mixed = run_engine(tmp_path, body)
+    for p in (index, warming):
+        nifty = next(c for c in p["context"] if c["symbol"] == "NIFTY 50")
+        assert nifty["pdh"] is not None and nifty["ltp"] is None and nifty["tags"] == []
+    assert index["stale"] is False and index["stale_instruments"] == ["NIFTY 50"]
+    assert warming["stale"] is True and warming["warming"] is True and warming["reason"].startswith("PARTIAL: ")
+    assert mixed["stale"] is True and mixed["context"] == []                              # any other problem: all stale

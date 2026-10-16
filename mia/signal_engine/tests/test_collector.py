@@ -346,7 +346,7 @@ def test_read_credentials_reads_file_and_falls_back_to_environment(tmp_path, mon
 def test_load_universe_from_history_headers_and_fut_csv(tmp_path):
     hist = tmp_path / "minute_history" / "minute"
     hist.mkdir(parents=True)
-    for sym, kind, tok in (("RELIANCE", "STOCK", 738561), ("TCS", "STOCK", 2953217), ("NIFTY 50", "INDEX", 256265),
+    for sym, kind, tok in (("AARTI", "STOCK", 1), ("RELIANCE", "STOCK", 738561), ("TCS", "STOCK", 2953217), ("NIFTY 50", "INDEX", 256265),
                            ("NIFTY BANK", "INDEX", 260105), ("NIFTY IT", "INDEX", 259849)):
         (hist / f"{sym.replace(' ', '_')}.json").write_text(json.dumps(
             {"symbol": sym, "kind": kind, "instrument_token": tok, "interval": "minute", "candles": [[1, 2, 3, 4, 5, 6]]}))
@@ -360,7 +360,9 @@ def test_load_universe_from_history_headers_and_fut_csv(tmp_path):
         "1004,4,BANKNIFTY26OCTFUT,BANKNIFTY,0,2026-10-27,0,0.05,35,FUT,NFO-FUT,NFO\n")
     cfg = SimpleNamespace(universe=SimpleNamespace(indices=("NIFTY 50", "NIFTY BANK"), stocks="fno_all", max_symbols=300))
     u = load_universe(cfg, tmp_path, cache, history_dir=hist, today=datetime(2026, 10, 6).date())
-    assert u.tokens == {"NIFTY 50": 256265, "NIFTY BANK": 260105, "RELIANCE": 738561, "TCS": 2953217}
+    assert u.tokens == {"NIFTY 50": 256265, "NIFTY BANK": 260105, "AARTI": 1, "RELIANCE": 738561, "TCS": 2953217}
+    # T-862: the order is the warm-up order: indices first (old code kept the file order: NIFTY_50.json after AAA...)
+    assert list(u.tokens) == ["NIFTY 50", "NIFTY BANK", "AARTI", "RELIANCE", "TCS"]
     assert u.volume_token == {"NIFTY 50": 1001, "NIFTY BANK": 1004}              # nearest unexpired expiry
     assert u.token_symbols()[1001] == "NIFTY 50::FUT" and u.kinds["RELIANCE"] == "STOCK"
     cfg.universe.max_symbols = 3

@@ -164,8 +164,10 @@ def load_universe(cfg, mia_root: Path, insight_cache: Optional[Path] = None, his
                   excluded=len(ranked["excluded"]))
         else:                                                                         # nothing rankable: keep the current list, say so
             _emit("universe_rank_fallback", reason="no stock has volume history", pool=ranked["pool"])
+    # T-862: the dict order IS the warm-up order: indices first (the context row and its PDH / PDL within the first
+    # seconds of a restart), then the stocks in their sorted / ranked order (was the file order: NIFTY 50 ~9.5 min in)
     keep = set(idx) | set(stocks)
-    tokens = {s: t for s, t in tokens.items() if s in keep}
+    tokens = {s: tokens[s] for s in [*idx, *stocks]}
     kinds = {s: k for s, k in kinds.items() if s in keep}
     futs = _nearest_fut_tokens(insight_cache, today or datetime.now(IST).date())
     volume_token = {s: futs[_INDEX_FUT_NAME[s]] for s in idx if _INDEX_FUT_NAME.get(s) in futs}

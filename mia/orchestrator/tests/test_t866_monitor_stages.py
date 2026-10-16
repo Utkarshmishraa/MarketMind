@@ -1,0 +1,32 @@
+"""T-866 (live 16 Oct: a /monitor rebuild took 0.7-4.7 s against 0.01 s inside the 2 s reuse window): every build over
+MONITOR_SLOW_SECONDS logs ONE monitor_build_slow line with each stage's seconds (build, annotate.*, quote_feed, render),
+so the slow step is named from the live log instead of guessed. The body is unchanged. SIMULATED; no Kite, no orders."""
+from __future__ import annotations
+
+import logging
+import re
+
+from orchestrator.ideas import router as ideas_router
+from orchestrator.tests.test_t262_monitor_load import MONITOR, client  # noqa: F401 - the shared fixture
+
+
+def test_t866_slow_build_logs_every_stage(client, monkeypatch, caplog):  # noqa: F811
+    c, _store, _tracker = client
+    monkeypatch.setattr(ideas_router, "MONITOR_SLOW_SECONDS", 0.0)   # every build counts as slow
+    with caplog.at_level(logging.WARNING, logger=ideas_router.__name__):
+        assert c.get(MONITOR).status_code == 200
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("monitor_build_slow")]
+    assert len(lines) == 1, lines                                    # old code: no timing line at all
+    line = lines[0]
+    assert re.search(r"total_s=\d+\.\d{3}", line)
+    for stage in ("build=", "quote_feed=", "render="):
+        assert stage in line, line
+
+
+def test_t866_fast_build_logs_nothing_and_stages_never_leak(client, monkeypatch, caplog):  # noqa: F811
+    c, _store, _tracker = client
+    monkeypatch.setattr(ideas_router, "MONITOR_SLOW_SECONDS", 3600.0)
+    with caplog.at_level(logging.WARNING, logger=ideas_router.__name__):
+        assert c.get(MONITOR).status_code == 200
+    assert not [r for r in caplog.records if r.getMessage().startswith("monitor_build_slow")]
+    assert ideas_router._STAGES.get() is None                      # the test's own context: no build dict left behind

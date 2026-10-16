@@ -237,18 +237,31 @@
       volumeLots: num(q.volume_lots) ? q.volume_lots : null, oiLots: num(q.oi_lots) ? q.oi_lots : null, limits: lim, asOf: q.as_of || null, reasons: q.reasons || []};
   }
 
+  // T-863: what an APPROACHING idea is approaching (the PDH for a CE, the PDL for a PE: staged.py), never an entry.
+  function approachText(trigger, spot, atr) {
+    return [num(trigger) && `trigger ${price(trigger)}`, num(spot) && `spot ${price(spot)}`, num(atr) && `${atr.toFixed(2)} ATR away`,
+      'entry not set yet'].filter(Boolean).join(' · ');
+  }
+  function lastApproach(idea) {
+    const ev = [...(idea?.events || [])].reverse().find(e => /^APPROACHING$/i.test(String(e.type || '')));
+    return ev?.detail || {};
+  }
   // The numbers of one queue item (entry, stop, targets, contract), as ideas-view.js itemLevels does.
   function levelsOfItem(item, idea) {
     const pay = (item && item.payload) || {};
     const c = pay.contract || idea?.contract || null;
     const d = pay.detail || {};
-    const entry = idea?.entry ?? pay.price;
-    const stop = d.stop ?? idea?.stop;
+    // T-863: an APPROACHING idea has no entry or stop yet (staged.py stores 0.0): a level <= 0 is unset, never "0.00",
+    // and the event's price is then the SPOT, never an entry
+    const approaching = /^APPROACHING$/i.test(String(pay.event_type || idea?.status || ''));
+    const set = v => (num(v) && v > 0 ? v : null);
+    const entry = approaching ? null : set(idea?.entry ?? pay.price);
+    const stop = approaching ? null : set(d.stop ?? idea?.stop);
     const targets = d.targets ?? idea?.targets ?? [];
     // T-349: the server's reward_risk on the gate's basis; without it, to T1 (labelled so), as ideas-view.js does
     const rrT1 = num(entry) && num(stop) && num(targets[0]) && entry !== stop ? Math.abs(targets[0] - entry) / Math.abs(entry - stop) : null;
     const rr = num(item?.reward_risk) ? item.reward_risk : rrT1;
-    return {pay, c, d, entry, stop, targets, rr, rrUsed: num(item?.reward_risk) ? (item?.rr_used || 'gate basis') : rrT1 !== null ? 'T1' : null};
+    return {pay, c, d, entry, stop, targets, rr, approaching, trigger: set(d.level), spot: set(d.spot ?? (approaching ? pay.price : null)), rrUsed: num(item?.reward_risk) ? (item?.rr_used || 'gate basis') : rrT1 !== null ? 'T1' : null};
   }
   // Kite name; a monthly contract carries its expiry date (weekly Kite names already say "13th w").
   function displayName(c, fallback) {
@@ -401,7 +414,7 @@
     const exp = expiryFacts(lv.c?.expiry, ctx.phase, ctx.now);
     if (exp?.today) flags.push('EXPIRES TODAY');
     if (ctx.phase.indexFrozen && /^(NIFTY|BANKNIFTY|FINNIFTY|MIDCPNIFTY)$/.test(String(lv.c?.underlying || item.payload?.symbol || ''))) flags.push('INDEX FROZEN');
-    const lvl = [num(lv.entry) && `E ${price(lv.entry)}`, num(lv.stop) && `SL ${price(lv.stop)}`, num(lv.targets[0]) && `T1 ${price(lv.targets[0])}`].filter(Boolean).join(' · ');
+    const lvl = lv.approaching ? approachText(lv.trigger, lv.spot, lv.d.distance_atr) : [num(lv.entry) && `E ${price(lv.entry)}`, num(lv.stop) && `SL ${price(lv.stop)}`, num(lv.targets[0]) && `T1 ${price(lv.targets[0])}`].filter(Boolean).join(' · ');
     // 8 Oct 2026 (user decision): why a new idea did or did not chime ("no sound: not top-ranked", "no sound after 14:45").
     // ctx.soundNote = alerts-fx.js ideaSoundNote with the day policy (desk-v2 passes it); the idea is listed either way.
     const soundNote = !test && kind === 'pending' && typeof ctx.soundNote === 'function' ? String(ctx.soundNote(item) || '') : '';
@@ -449,11 +462,17 @@
         chip: {text: 'OBSERVED', tone: 'info'}, tier: 'info'}));
     }
     const today = istDay(new Date(ctx.now).toISOString());
+    // T-863 (live 16 Oct: ADANIENT OCT 2650 PE twice under Watching): an idea whose APPROACHING notice already has a
+    // Watching row (the live event its alerts attach to) gets no second "paper idea" row
+    const skip = src.skipIdeas || new Set();
     for (const i of (src.ideas || []).filter(x => ['WATCHLIST', 'APPROACHING'].includes(String(x.status).toUpperCase())
-      && (x.opened_session || istDay(x.events?.[0]?.at || x.entry_at || '')) === today)) {
+      && !skip.has(x.idea_id) && (x.opened_session || istDay(x.events?.[0]?.at || x.entry_at || '')) === today)) {
+      const ap = lastApproach(i), entrySet = num(i.entry) && i.entry > 0;
       out.push(baseRow({key: `appr:${i.idea_id}`, lane: 'watching', kind: 'approaching', group: 'approaching', src: i, symbol: i.contract?.tradingsymbol || i.symbol,
         exchange: i.contract ? 'NFO' : 'NSE', ideaId: i.idea_id, segment: i.kind === 'OPTION' ? 'FNO' : 'STOCK', sortAt: tsOf(i.events?.[0]?.at || i.entry_at),
-        name: displayName(i.contract, i.symbol), sub: `${words(i.status)} · ${ideaTimeLabel(i)} · paper idea · not your trade`, metric: price(i.entry), chip: {text: 'WATCH', tone: 'info'}, tier: 'info'}));
+        name: displayName(i.contract, i.symbol), sub: `${words(i.status)} · ${ideaTimeLabel(i)} · paper idea · not your trade`,
+        lvl: entrySet ? `E ${price(i.entry)}` : approachText(num(ap.level) && ap.level > 0 ? ap.level : null, num(ap.spot) && ap.spot > 0 ? ap.spot : null, ap.distance_atr),
+        metric: entrySet ? price(i.entry) : num(ap.level) && ap.level > 0 ? `trigger ${price(ap.level)}` : '—', chip: {text: 'WATCH', tone: 'info'}, tier: 'info'}));
     }
     return out;
   }
@@ -883,7 +902,8 @@
         rows.push(row);
       }
     }
-    rows.push(...watchRows({plan: src.plan, queueWatch: q?.watch, picks: src.picks, observed: src.observed, ideas: src.ideas}, tctx));
+    const skipIdeas = new Set(rows.filter(r => r.group === 'approaching' && r.ideaId).map(r => r.ideaId));   // T-863
+    rows.push(...watchRows({plan: src.plan, queueWatch: q?.watch, picks: src.picks, observed: src.observed, ideas: src.ideas, skipIdeas}, tctx));
     rows.push(...endedRows({monitor: m, history: src.history, ideas: src.ideas, rows}, now));
     markConflicts(rows);
     // Review › Your closed trades still reads the closed legs (desk-v2 closedRows); they are never desk rows (T-612 Q4)

@@ -25,7 +25,9 @@ import json
 import logging
 from datetime import date, datetime, time
 
+from orchestrator import regime_vocab, rule_version
 from orchestrator.ideas import journal as idea_journal
+from orchestrator.ideas import personal_match
 from orchestrator.ideas.evidence import (COUNTERFACTUAL_T1_LABEL, OTHER_EXIT_TYPES, STOP_TYPES, compute_outcome,
                                          entry_event, exit_reason)
 from orchestrator.ideas.level_check import levels_issue
@@ -244,6 +246,20 @@ def _record(journal: dict | None, entry_ev: dict | None) -> dict:
             "cards": cards}
 
 
+def regime_label(regime: dict | None) -> str:
+    """T-861: the canonical (backtest-gate vocabulary) regime of an entered idea. LIVE ideas carry the
+    regime_vocab.evidence_regime block (canonical / native / source / as_of / confidence); the old code read a
+    'market_regime' key no LIVE idea has, so every idea was UNKNOWN. A legacy block with only market_regime is mapped
+    through the same vocabulary; no block is UNAVAILABLE (never guessed). Confidence is context only, never a bucket."""
+    if not isinstance(regime, dict):
+        return "UNAVAILABLE"
+    if regime.get("canonical"):
+        return str(regime["canonical"])
+    if regime.get("market_regime"):
+        return regime_vocab.to_canonical(regime["market_regime"], "BACKTEST_GATE")["canonical"]
+    return "UNAVAILABLE"
+
+
 def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: dict | None,
               journal: dict | None = None, plan_exit: time | None = None, now: datetime | None = None) -> dict:
     events = [e for e in idea.get("events") or [] if not e.get("void_reason")]
@@ -319,7 +335,10 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
         "counterfactual_t1_exit_r": cf_r,
         "counterfactual_t1_exit_net_rupees_1_lot": cf_money["net_rupees_1_lot"],
         "counterfactual_label": COUNTERFACTUAL_T1_LABEL if cf_r is not None else None,
-        "regime": regime, "regime_label": regime.get("market_regime") if regime else None,
+        # T-828: the family's rule version of the entry (outcome row, else the entry event; never pooled across versions)
+        "rule_version": stored.get("rule_version") or (entry_ev or {}).get("rule_version") or rule_version.LEGACY,
+        "regime": regime, "regime_label": regime_label(regime),
+        "regime_native": (regime or {}).get("native"), "regime_confidence": (regime or {}).get("confidence"),
         "gates": {"backtest": backtest, "risk": risk_gate if isinstance(risk_gate, dict) else None},
         "failure_code": code, "failure_reason": why,
         "carry": carry, "journal": _record(journal, entry_ev),
@@ -387,12 +406,13 @@ def _hits(rows: list[dict]) -> dict:
 
 def taken_vs_not(live: list[dict]) -> dict:
     """T-494: decided live ideas split by the user's own take (idea-position link ENTERED / CLOSED against SKIPPED /
-    LAPSED). UNAVAILABLE while no decided idea has such a link."""
+    LAPSED; T-861: else the SESSION_MATCH with the Tracker's personal positions). UNAVAILABLE while no decided idea
+    has either."""
     taken = [r for r in live if (r.get("journal") or {}).get("taken") is True]
     skipped = [r for r in live if (r.get("journal") or {}).get("taken") is False]
     if not any(r["outcome"] in _DECIDED_KEY for r in taken + skipped):
         return {"status": "UNAVAILABLE",
-                "reason": "no decided idea of this session has an ENTERED / SKIPPED / LAPSED idea-position link"}
+                "reason": "no decided idea of this session has an idea-position link or a Trade Tracker position match"}
     return {"status": "OK", "taken": _hits(taken), "not_taken": _hits(skipped),
             "no_link": sum(1 for r in live if r["outcome"] in _DECIDED_KEY
                            and (r.get("journal") or {}).get("taken") is None)}
@@ -528,6 +548,7 @@ def summarise(rows: list[dict]) -> dict:
             excluded[row["provenance"]] = excluded.get(row["provenance"], 0) + 1
     counts = {name: sum(r["outcome"] == name for r in live) for name in OUTCOMES}
     families: dict[str, dict] = {}
+    versions: dict[str, dict] = {}
     reasons: dict[str, int] = {}
     net, known = 0.0, 0
     key_of = {"T1_BEFORE_STOP": "t1", "STOP_FIRST": "stop_first", "EXPIRED": "expired", "OPEN": "open"}
@@ -535,11 +556,15 @@ def summarise(rows: list[dict]) -> dict:
         if row["outcome"] == "NOT_ENTERED":
             continue
         bucket = families.setdefault(row["family"] or "UNKNOWN", _bucket())
-        bucket["entered"] += 1
-        bucket[key_of[row["outcome"]]] += 1
+        # T-828: the same counts per family x rule version (a sample never pooled across versions)
+        vbucket = versions.setdefault(row["family"] or "UNKNOWN", {}).setdefault(row.get("rule_version") or rule_version.LEGACY, _bucket())
+        for b in (bucket, vbucket):
+            b["entered"] += 1
+            b[key_of[row["outcome"]]] += 1
+            if row["net_rupees_1_lot"] is not None:
+                b["net_rupees_1_lot"] = round(b["net_rupees_1_lot"] + row["net_rupees_1_lot"], 2)
+                b["rupees_known"] += 1
         if row["net_rupees_1_lot"] is not None:
-            bucket["net_rupees_1_lot"] = round(bucket["net_rupees_1_lot"] + row["net_rupees_1_lot"], 2)
-            bucket["rupees_known"] += 1
             net, known = net + row["net_rupees_1_lot"], known + 1
         if row["failure_code"]:
             reasons[row["failure_code"]] = reasons.get(row["failure_code"], 0) + 1
@@ -552,6 +577,7 @@ def summarise(rows: list[dict]) -> dict:
             "decided": decided, "win_rate": round(counts["T1_BEFORE_STOP"] / decided, 4) if decided else None,
             "net_rupees_1_lot": round(net, 2) if known else None, "rupees_known": known,
             "by_family": dict(sorted(families.items())),
+            "by_family_version": {f: dict(sorted(v.items())) for f, v in sorted(versions.items())},
             "by_reason": dict(sorted(reasons.items(), key=lambda kv: (-kv[1], kv[0]))),
             "excluded_from_live": excluded, "levels_invalid": invalid_levels,
             "comparisons": comparisons(live),
@@ -570,7 +596,8 @@ def plan_exit_time() -> tuple[time | None, str | None]:
 
 
 def build(store, session: date | None = None, costs_cfg: dict | None = None, limit: int = 500,
-          plan_exit=_UNSET, now: datetime | None = None) -> dict:
+          plan_exit=_UNSET, now: datetime | None = None, positions: list[dict] | None = None,
+          positions_reason: str | None = None) -> dict:
     session = session or today_ist()
     iso = session.isoformat()
     ideas = store.ideas(session=iso, limit=max(1, min(int(limit), 2000)), events="full")
@@ -585,10 +612,22 @@ def build(store, session: date | None = None, costs_cfg: dict | None = None, lim
                 if has_journal else {})
     rows = [build_row(idea, outcome_rows.get(idea.get("idea_id")), store.mode, costs_cfg,
                       journals.get(idea.get("idea_id")), plan_exit, now) for idea in ideas]
+    # T-861: no card approved -> no recorded link; derive the take from the Tracker's personal positions (read model).
+    # The Tracker lists today's positions only: another session would read every idea as "not taken", so no match.
+    if positions is not None and session != (now.astimezone(IST).date() if now else today_ist()):
+        positions, positions_reason = None, "the Trade Tracker lists today's positions only"
+    derived = personal_match.match(ideas, positions, session) if positions is not None else {}
+    for row in rows:
+        jr = row["journal"]
+        jr["personal_match"] = derived.get(row["idea_id"])
+        jr["taken"] = personal_match.taken(jr.get("taken"), jr["personal_match"])
     rows.sort(key=lambda r: (str(r["entry_at"] or r["triggered_at"] or ""), str(r["idea_id"])))
     return {"schema": SCHEMA, "session": iso, "as_of": datetime.now(IST).isoformat(), "mode": str(store.mode).upper(),
             "summary": summarise(rows), "items": rows, "note": NOTE,
             "journal_schema": idea_journal.SCHEMA if has_journal else None,
+            "personal_match_basis": ({"status": "OK", "basis": personal_match.BASIS, "positions": len(positions)}
+                                     if positions is not None else
+                                     {"status": "UNAVAILABLE", "reason": positions_reason or "Trade Tracker positions not read"}),
             "carry_basis": {"plan_exit_ist": plan_exit.strftime("%H:%M") if plan_exit else None,
                             "source": PLAN_EXIT_SOURCE, "reason": plan_reason},
             "costs_basis": "config/costs.yaml, fallback slippage" if costs_cfg is not None

@@ -433,23 +433,38 @@ def thresholds(scfg) -> dict:
 INSTRUMENT_DATA = "INSTRUMENT_DATA: "
 
 
-def instrument_data_only(reason) -> list[str] | None:
-    """T-847 (live 16 Oct: ATHERENERG and JSWSTEEL STALE blanked the whole scanner, index PDH/PDL included): the symbols
-    named when per-instrument data is the ONLY health problem ("INSTRUMENT_DATA: A=STALE, B=STALE"); None otherwise
-    (WebSocket down, session invalid, warm-up, ... keep the whole payload stale)."""
+WARMUP = "WARMUP: "
+
+
+def partial_problems(reason) -> tuple[list[str], bool] | None:
+    """T-847 / T-862 (live 16 Oct 14:58-15:01: 'INSTRUMENT_DATA: NIFTY 50=STALE; WARMUP: backfilling today' still
+    blanked the whole scanner): (stale symbols, warming) when per-instrument data and / or the warm-up are the ONLY
+    health problems; None for anything else (WebSocket down, session invalid, clock, ...: the whole payload stays stale).
+    During warm-up the engine takes no ticks yet, so every live field is empty, but the stored previous-session levels
+    of each instrument already loaded are known and are served."""
     parts = [p.strip() for p in str(reason or "").split(";") if p.strip()]
-    if not parts or not all(p.startswith(INSTRUMENT_DATA) for p in parts):
+    if not parts or not all(p.startswith(INSTRUMENT_DATA) or p.startswith(WARMUP) for p in parts):
         return None
-    symbols = [item.split("=", 1)[0].strip() for p in parts for item in p[len(INSTRUMENT_DATA):].split(",") if item.strip()]
-    return sorted(set(symbols)) or None
+    symbols = [item.split("=", 1)[0].strip() for p in parts if p.startswith(INSTRUMENT_DATA)
+               for item in p[len(INSTRUMENT_DATA):].split(",") if item.strip()]
+    return sorted(set(symbols)), any(p.startswith(WARMUP) for p in parts)
+
+
+def _levels_only(row: dict) -> dict:
+    """T-772 shape: an index context row with only the previous session's levels; every live field empty."""
+    return {k: (row.get(k) if k in ("symbol", "pdc", "pdh", "pdl") else ([] if k == "tags" else None)) for k in CONTEXT_KEYS}
 
 
 def without_symbols(payload: dict, symbols: list[str], *, reason: str) -> dict:
     """A copy of a scanner payload with the named symbols' rows removed from every list and named in
-    ``stale_instruments``; the payload is not stale as a whole. Pure: the cached payload is never edited."""
+    ``stale_instruments``; the payload is not stale as a whole. T-847: an INDEX context row is never removed: its
+    previous-session levels (PDC / PDH / PDL) do not depend on ticks, so it keeps them with every live field empty.
+    Pure: the cached payload is never edited."""
     drop = set(symbols)
     out = dict(payload)
-    for key in ("context", "rising", "falling", "breakouts", "breakdowns"):
+    out["context"] = [(_levels_only(r) if isinstance(r, dict) and r.get("symbol") in drop else r)
+                      for r in payload.get("context") or []]
+    for key in ("rising", "falling", "breakouts", "breakdowns"):
         out[key] = [r for r in payload.get(key) or [] if not (isinstance(r, dict) and r.get("symbol") in drop)]
     out["reason"] = reason
     out["stale_instruments"] = sorted(drop)

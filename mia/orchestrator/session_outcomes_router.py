@@ -22,13 +22,26 @@ def _costs() -> dict | None:
         return None
 
 
-def build_router(store) -> APIRouter:
+async def _positions(tracker_url: str | None) -> tuple[list[dict] | None, str | None]:
+    """T-861: the Tracker's personal positions (open and closed today) for the taken-vs-not match, or (None, reason)."""
+    from orchestrator.ideas import monitor
+    try:
+        timeout = monitor.load_monitoring()["tracker_timeout_seconds"]
+    except monitor.MonitoringConfigError as exc:
+        return None, f"monitoring config invalid: {exc}"
+    body, reason = await monitor.tracker_positions(tracker_url, timeout)
+    return (body["items"], None) if body is not None else (None, reason)
+
+
+def build_router(store, tracker_url: str | None = None) -> APIRouter:
     router = APIRouter()
 
     @router.get("/api/orchestrator/session-outcomes")
     async def session_outcomes_view(date: Date | None = Query(default=None), limit: int = Query(default=500, ge=1, le=2000)):
+        positions, reason = await _positions(tracker_url)
         try:
-            return await asyncio.to_thread(session_outcomes.build, store, date, _costs(), limit)
+            return await asyncio.to_thread(session_outcomes.build, store, date, _costs(), limit,
+                                           positions=positions, positions_reason=reason)
         except Exception as exc:
             _log.warning("session_outcomes_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Session outcomes unavailable; check Operations.") from exc

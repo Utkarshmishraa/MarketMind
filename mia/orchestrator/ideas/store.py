@@ -12,6 +12,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Iterator
 
+from orchestrator import rule_version
 from orchestrator.ideas.level_check import ENTRY_TYPES, levels_issue
 from orchestrator.ideas.lifecycle import Idea, IdeaEvent, stable_id
 from orchestrator.ideas.messages import render
@@ -51,7 +52,8 @@ CREATE TABLE IF NOT EXISTS idea_annotations (
 """
 # T-558 (review 9 Oct F5): how the idea actually ended, and the COUNTERFACTUAL "all out at T1" R (never a live result)
 OUTCOME_EXIT_COLUMNS = (("exit_type", "TEXT"), ("exit_at", "TEXT"), ("exit_price", "REAL"), ("realised_r", "REAL"),
-                        ("exit_reason", "TEXT"), ("counterfactual_t1_exit_r", "REAL"))
+                        ("exit_reason", "TEXT"), ("counterfactual_t1_exit_r", "REAL"),
+                        ("rule_version", "TEXT"))   # T-828: the family's rule version of the entry event
 DOUBLE_LIFECYCLE = "DOUBLE_LIFECYCLE"
 ENTRY_STAGE_TYPES = {"WATCHLIST", "IDEA", "NEW_IDEA", "ACTIVATED", "APPROACHING"}
 IDEA_TERMINAL_STATUS = {"CLOSED", "EXPIRED"}   # one idea = one lifecycle (ADR-10 / FT-08): terminal ideas are frozen
@@ -104,6 +106,13 @@ CREATE TRIGGER IF NOT EXISTS idea_events_no_delete BEFORE DELETE ON idea_events 
   BEGIN SELECT RAISE(ABORT, '{APPEND_ONLY_MESSAGE}'); END;
 CREATE TRIGGER IF NOT EXISTS idea_events_no_replace BEFORE INSERT ON idea_events
   WHEN EXISTS (SELECT 1 FROM idea_events WHERE event_id = NEW.event_id)
+  BEGIN SELECT RAISE(ABORT, '{APPEND_ONLY_MESSAGE}'); END;
+"""
+# T-828: the per-family rule version of each event (orchestrator/rule_version.py). Its own trigger (no rewrite of the
+# T-498 one on existing databases): set at INSERT, never changed; rows stored before T-828 stay NULL (read "pre-T-828").
+_RULE_VERSION_SCHEMA = f"""
+CREATE TRIGGER IF NOT EXISTS idea_events_rule_version_fixed BEFORE UPDATE OF rule_version ON idea_events
+  WHEN NEW.rule_version IS NOT OLD.rule_version
   BEGIN SELECT RAISE(ABORT, '{APPEND_ONLY_MESSAGE}'); END;
 """
 # Event-detail keys dropped from non-first events in the compact list view (the full record stays one call away).
@@ -233,7 +242,10 @@ class IdeaStore:
             for name in PROVENANCE_COLUMNS:   # T-365: which code / config / data produced it; quarantine flag
                 if name not in columns:
                     conn.execute(f"ALTER TABLE idea_events ADD COLUMN {name} TEXT")
+            if "rule_version" not in columns:   # T-828
+                conn.execute("ALTER TABLE idea_events ADD COLUMN rule_version TEXT")
             conn.executescript(_APPEND_ONLY_SCHEMA)   # T-498: after the additive columns above exist
+            conn.executescript(_RULE_VERSION_SCHEMA)
             conn.executescript(_EVIDENCE_SCHEMA)
             have = {row["name"] for row in conn.execute("PRAGMA table_info(idea_outcomes)")}
             for name, kind in OUTCOME_EXIT_COLUMNS:   # T-558: actual exit + labelled T1-exit counterfactual
@@ -504,8 +516,9 @@ class IdeaStore:
                 gate_config[0] = risk_gate.load_config()[0]
             except Exception:
                 gate_config[0] = {}
-        from orchestrator import provenance
+        from orchestrator import provenance, rule_version
         prov = provenance.stamp(self.data_source)
+        rule_versions = rule_version.versions()   # T-828: files only, before the write transaction (T-793)
         guard = live_session if (live_session is not None and not test) else None
         self.last_save["past_session_skipped"] = 0
         with self.connect() as conn:
@@ -576,12 +589,13 @@ class IdeaStore:
                                                          **self._entry_stamp(idea, event, gate_config)}}
                     replayed = guard is not None and event.at.astimezone(IST).date() < guard
                     conn.execute("INSERT INTO idea_events (event_id, idea_id, mode, type, at, price, detail_json,"
-                                 " message, bar_time, detected_at, code_commit, config_id, data_source, provenance)"
-                                 " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                 " message, bar_time, detected_at, code_commit, config_id, data_source, provenance,"
+                                 " rule_version) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                                  (event.event_id, idea.idea_id, self.mode, event.type, event.at.isoformat(), event.price,
                                   _json(detail), message, event.at.isoformat(), None if test else now,
                                   prov["code_commit"], prov["config_id"], prov["data_source"],
-                                  provenance.REPLAYED_INTO_LIVE if replayed else None))
+                                  provenance.REPLAYED_INTO_LIVE if replayed else None,
+                                  rule_versions.get(idea.family, f"UNVERSIONED:{idea.family}")))
                     self.last_save["new_events"] += 1
                     if replayed:   # T-365: stored as evidence of what the pass derived, never an alert
                         self.last_save["replayed_into_live"] = self.last_save.get("replayed_into_live", 0) + 1
@@ -762,13 +776,15 @@ class IdeaStore:
         message = "\n".join([f"Alert withdrawn: {subject}", f"Reason: {reason}.",
                              "Do not act on the earlier entry alert for this idea; it is no longer a rule match.",
                              f"{at.astimezone(IST):%d %b %Y %H:%M IST}"])
-        from orchestrator import provenance
+        from orchestrator import provenance, rule_version
         prov = provenance.stamp(self.data_source)   # T-365
+        family = payload.get("family")
         conn.execute("INSERT OR IGNORE INTO idea_events (event_id, idea_id, mode, type, at, price, detail_json, message,"
-                     " bar_time, detected_at, code_commit, config_id, data_source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                     " bar_time, detected_at, code_commit, config_id, data_source, rule_version)"
+                     " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                      (event_id, idea_id, self.mode, WITHDRAWAL_EVENT, stamp, payload.get("entry") or 0.0,
                       _json({"reason": reason}), message, stamp, None if test else stamp, prov["code_commit"],
-                      prov["config_id"], prov["data_source"]))
+                      prov["config_id"], prov["data_source"], rule_version.rule_version(family)))   # files only (T-793)
         for earlier in stored:
             self.inbox.lapse(earlier, f"idea withdrawn: {reason}", by="idea withdrawal", conn=conn)
         # A visible notice (alerts feed), never approvable and never pending.
@@ -1121,6 +1137,8 @@ class IdeaStore:
                         for name in PROVENANCE_COLUMNS:   # T-365 stamp (absent on rows written before it)
                             if name in columns and e[name] is not None:
                                 item[name] = e[name]
+                        if "rule_version" in columns:   # T-828; rows stored before it read as their own bucket
+                            item["rule_version"] = e["rule_version"] or rule_version.LEGACY
                         by_id[e["idea_id"]]["events"].append(item)
                 if "idea_annotations" in tables:
                     for a in conn.execute(f"SELECT idea_id, kind, note, created_at FROM idea_annotations"
@@ -1163,8 +1181,8 @@ class IdeaStore:
                     " entry_bar_time, entry_detected_at, entry_latency_s, entry_price, initial_stop, target_1,"
                     " risk_points, risk_per_lot, reward_risk_t1, underlying_price, regime_json, gates_json,"
                     " first_outcome, first_outcome_bar_time, minutes_to_outcome, mfe_r, mae_r, bars_used, closed,"
-                    " updated_at, exit_type, exit_at, exit_price, realised_r, exit_reason, counterfactual_t1_exit_r)"
-                    " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    " updated_at, exit_type, exit_at, exit_price, realised_r, exit_reason, counterfactual_t1_exit_r,"
+                    " rule_version) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (row["idea_id"], self.mode, row.get("session"), row.get("family"), row.get("symbol"),
                      row.get("tradingsymbol"), row.get("entry_bar_time"), row.get("entry_detected_at"),
                      row.get("entry_latency_s"), row.get("entry_price"), row.get("initial_stop"), row.get("target_1"),
@@ -1173,7 +1191,7 @@ class IdeaStore:
                      row.get("first_outcome"), row.get("first_outcome_bar_time"), row.get("minutes_to_outcome"),
                      row.get("mfe_r"), row.get("mae_r"), row.get("bars_used"), 1 if row.get("closed") else 0, now,
                      row.get("exit_type"), row.get("exit_at"), row.get("exit_price"), row.get("realised_r"),
-                     row.get("exit_reason"), row.get("counterfactual_t1_exit_r")))
+                     row.get("exit_reason"), row.get("counterfactual_t1_exit_r"), row.get("rule_version")))
                 written += 1
         return written
 

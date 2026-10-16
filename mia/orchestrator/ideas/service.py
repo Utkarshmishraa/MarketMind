@@ -656,6 +656,7 @@ class IdeasService:
                          "entry_detected_at": detected, "entry_latency_s": latency,
                          "risk_per_lot": evidence.get("risk_per_lot"), "reward_risk_t1": evidence.get("reward_risk_t1"),
                          "underlying_price": evidence.get("underlying_price"), "regime": evidence.get("regime"),
+                         "rule_version": entry.get("rule_version"),   # T-828: the entry event's family rule version
                          "gates": {"risk_gate_at_entry": evidence.get("risk_gate_at_entry"),
                                    "backtest_gate": (entry.get("detail") or {}).get("backtest_gate")}})
         self.store.record_outcomes(rows)

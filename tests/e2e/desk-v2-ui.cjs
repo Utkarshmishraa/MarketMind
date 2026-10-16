@@ -46,6 +46,7 @@ let slowMonitor = false, riskDayMode = 'ok';
 // reads it from GET /inbox/{event_id}. detailMode 'ok' | 'slow' (1.5 s) | 'fail' (503); detailCalls records each read.
 const DESK_DETAIL_KEYS = ['sizing', 'risk_day', 'time_facts', 'stop_check', 'exposure', 'guardrails', 'message', 'history', 'backtest'];
 let detailMode = 'ok';
+let approachDup = false;   // T-863: /__fixture/approachdup?on=1 adds the pending APPROACHING notice of idea i-approach
 let dupIdea = false;   // T-856: /__fixture/dupidea?on=1 adds a newer ACTIVATED event for the idea of q:25100 (i-25100)
 let quoteFeed = null;   // T-826: /__fixture/quotefeed?state=UNAVAILABLE puts the shared quote-feed state on /monitor
 const detailCalls = [];
@@ -154,6 +155,8 @@ function monitor() {
     active, waiting: [{key: 'w1', link_id: 'L1', idea_id: 'i-w1', tradingsymbol: 'NIFTY26OCT25300CE', approved_at: iso(20), lapse_at: iso(-30), idea: {name: 'SIMULATED NIFTY OCT 25300 CE', entry: 90, stop: 70, targets: [110], events: [{type: 'ACTIVATED', at: iso(40)}]}}],
     queue: {items: [qItem('25100', 5), qItem('25150', 15, {liquidity: {verdict: 'OK', bid: 111, ask: 112, as_of: iso(0.05), lot_size: 65}}),
       ...(t603 ? [stockIdea('S1', 6, 'BUY'), stockIdea('S2', 8, 'SELL')] : []), ...(t603 && t603More ? [stockIdea('S3', 0.5, 'BUY')] : []),
+      ...(approachDup ? [qItem('apdup', 3, {category: 'STOCK_IDEA', segment: 'STOCK', title: 'SIMULATED APPROACHING SBILIFE', risk_gate: {verdict: 'N/A', checks: []},
+        payload: {symbol: 'SBILIFE', event_type: 'APPROACHING', price: 1850.5, idea_id: 'i-approach', contract: null, detail: {level: 1840, spot: 1850.5, distance_atr: 0.2}}})] : []),   // T-863
       ...(dupIdea ? [qItem('25100b', 2, {payload: {...qItem('25100', 2).payload, idea_id: 'i-25100', event_type: 'ACTIVATED'}})] : []),   // T-856
       ...(t652 ? [qItem('PE652', 3, {payload: {...qItem('PE652', 3).payload, side: 'SELL', contract: contract('NIFTY26OCT25000PE', 'PE', {strike: 25000, display_name: 'NIFTY OCT 25000 PE'})}})] : [])],
       blocked: [qItem('25200', 10, {blocked_by: ['LIQUIDITY_THIN'], liquidity: {verdict: 'THIN', bid: 99, ask: 104, reasons: ['spread 5% above the 2.5% limit'], lot_size: 65}})],
@@ -190,6 +193,7 @@ const server = http.createServer((req, res) => {
   if (p === '/__fixture/t603') { t603 = u.searchParams.get('on') === '1'; t603More = u.searchParams.get('more') === '1'; return json(res, {t603, t603More}); }
   if (p === '/__fixture/t612') { t612 = u.searchParams.get('on') === '1'; return json(res, {t612}); }
   if (p === '/__fixture/t652') { t652 = u.searchParams.get('on') === '1'; return json(res, {t652}); }
+  if (p === '/__fixture/approachdup') { approachDup = u.searchParams.get('on') === '1'; return json(res, {approachDup}); }
   if (p === '/__fixture/dupidea') { dupIdea = u.searchParams.get('on') === '1'; return json(res, {dupIdea}); }
   if (p === '/__fixture/acks') { acks.clear(); return json(res, {acks: 0}); }
   if (p === '/__fixture/extra') { extra = u.searchParams.get('on') === '1'; return json(res, {extra}); }
@@ -263,7 +267,8 @@ const server = http.createServer((req, res) => {
   if (p === '/api/orchestrator/ideas') return json(res, {items: t612 ? [paperIdea(),
     {idea_id: 'i-link', status: 'ACTIVE', symbol: 'NIFTY', kind: 'OPTION', entry_at: iso(34), events: [{type: 'NEW_IDEA', at: iso(35)}]},
     {idea_id: 'i-w1', status: 'ACTIVE', symbol: 'NIFTY', kind: 'OPTION', entry_at: iso(39), events: [{type: 'ACTIVATED', at: iso(40)}]},
-    {idea_id: 'i-approach', status: 'APPROACHING', symbol: 'SBILIFE', events: [{type: 'APPROACHING', at: iso(12)}]},
+    // T-863: as staged.py stores an APPROACHING idea: entry and stop 0.0, the trigger level in the event detail
+    {idea_id: 'i-approach', status: 'APPROACHING', symbol: 'SBILIFE', entry: 0, stop: 0, events: [{type: 'APPROACHING', at: iso(12), detail: {level: 1840, spot: 1850.5}}]},
     {idea_id: 'i-watch', status: 'WATCHLIST', symbol: 'DABUR', events: [{type: 'WATCHLIST', at: iso(22)}]}] : []});
   if (p === '/api/orchestrator/ideas/config') return json(res, {risk_limits: {mode: 'SHADOW', idea_gate: {mode: 'enforce', min_override_chars: 10, non_overridable_checks: ['fo_ban']}}, backtest_gate: {mode: 'shadow', allow_override: false}});
   if (p === '/api/orchestrator/inbox') return json(res, u.searchParams.get('view') === 'queue' ? {forwarding_enabled: false, items: u.searchParams.get('mode') === 'replay' ? [qItem('T1', 3, {test: true, received_at: iso(3)})] : []} : history());
@@ -1319,6 +1324,32 @@ const server = http.createServer((req, res) => {
       await fetchFixture('/__fixture/dupidea?on=0');
       await ctx.close();
       console.log('[ok] T-856 one row per idea');
+    }
+    {   // T-863 (live 16 Oct: ADANIENT OCT 2650 PE twice under Watching, 'E 0.00 · SL 0.00'): an APPROACHING idea shows
+      // ONE Watching row (its live notice while pending, else the idea row) with the level it approaches, never 0.00.
+      await fetchFixture('/__fixture/t612?on=1');   // the /ideas list (with the APPROACHING idea i-approach)
+      const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+      const page = await ctx.newPage();
+      page.on('pageerror', e => errors.push(`T-863: ${e}`));
+      await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+      await page.waitForSelector('#desk-v2 .dv-row[data-key]');
+      // the page's own desk model (built in the browser from the polled fixture): the Watching rows of idea i-approach
+      const rowsOf = () => page.evaluate(() => window.MIA_DESK_V2.model().rows
+        .filter(r => r.lane === 'watching' && r.ideaId === 'i-approach').map(r => ({key: r.key, text: `${r.lvl || ''} | ${r.metric || ''}`})));
+      await page.waitForFunction(() => window.MIA_DESK_V2?.model?.().rows?.some(r => r.ideaId === 'i-approach'));
+      let rows = await rowsOf();
+      assert.deepEqual(rows.map(r => r.key), ['appr:i-approach'], 'T-863: one row for the idea');
+      assert.match(rows[0].text, /trigger 1,840\.00/, 'T-863: the idea row names the level it approaches');
+      assert.doesNotMatch(rows[0].text, /(^|[^\d,.])0\.00|E 0\.00|SL 0\.00/, `T-863: no 0.00 entry or stop (${rows[0].text})`);
+      await fetchFixture('/__fixture/approachdup?on=1');
+      await page.waitForFunction(() => window.MIA_DESK_V2.model().rows.some(r => r.key === 'q:apdup'), null, {timeout: 20000});
+      rows = await rowsOf();
+      assert.deepEqual(rows.map(r => r.key), ['q:apdup'], 'T-863: the live notice is the ONE row (old code: notice + idea row)');
+      assert.match(rows[0].text, /trigger 1,840\.00 · spot 1,850\.50/, 'T-863: the notice shows trigger and spot');
+      await fetchFixture('/__fixture/approachdup?on=0');
+      await fetchFixture('/__fixture/t612?on=0');
+      await ctx.close();
+      console.log('[ok] T-863 one Watching row per idea');
     }
     for (const vp of [{width: 1366, height: 768}, {width: 1920, height: 1080}, {width: 390, height: 844}]) {
       const tag = `${vp.width}x${vp.height}`, phone = vp.width <= 700;
