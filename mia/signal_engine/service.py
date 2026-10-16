@@ -901,13 +901,18 @@ class Engine:
             return scanner_mod.stale_payload(scfg, reason="SCANNER_DISABLED", now=now, session_open=so, universe=universe, mode=mode)
         h = self.health()
         if h["status"] != "READY":
-            stale = scanner_mod.instrument_data_only(h.get("reason"))
-            if stale is None:
+            problems = scanner_mod.partial_problems(h.get("reason"))
+            if problems is None:
                 return scanner_mod.stale_payload(scfg, reason=f"{h['status']}: {h['reason']}", now=now, session_open=so,
                                                  universe=universe, mode=mode)
-            # T-847: only some instruments are not LIVE: fail closed for THOSE, keep every other row (and both indices)
-            return scanner_mod.without_symbols(self.scanner.snapshot(now=now, session_open=so, mode=mode), stale,
-                                               reason=f"PARTIAL: {h['reason']}")
+            stale, warming = problems
+            # T-847: only some instruments are not LIVE: fail closed for THOSE, keep every other row (indices keep their
+            # levels). T-862: while warming, serve what is loaded (no ticks yet: the payload stays stale, rows levels-only)
+            out = scanner_mod.without_symbols(self.scanner.snapshot(now=now, session_open=so, mode=mode), stale,
+                                              reason=f"PARTIAL: {h['reason']}")
+            if warming:
+                out["stale"], out["warming"] = True, True
+            return out
         return self.scanner.snapshot(now=now, session_open=so, mode=mode)
 
     def _current_ctx(self, rt: SymbolRuntime) -> MarketContext | None:

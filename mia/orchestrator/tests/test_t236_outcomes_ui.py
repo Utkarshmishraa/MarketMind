@@ -21,7 +21,7 @@ def test_panel_is_mounted_last_loaded_served_and_phone_proxied():
     assert html.index('id="outcomes-panel"') < html.index("<!-- /app -->")
     assert "'outcomes-panel.js'" in CLIENT_LIB.read_text(encoding="utf-8")
     api = (Path(__file__).resolve().parents[1] / "api.py").read_text(encoding="utf-8")
-    assert "'outcomes-panel'" in api and "build_session_outcomes_router(idea_store)" in api
+    assert "'outcomes-panel'" in api and "build_session_outcomes_router(idea_store, " in api   # T-861: + the Tracker URL
 
 
 def test_panel_is_display_only_and_same_origin():
