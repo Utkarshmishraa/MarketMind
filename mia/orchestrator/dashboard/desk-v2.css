@@ -419,7 +419,7 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
 #desk-v2.dv-3col > .dv-desk { display: contents; }
 #desk-v2.dv-3col .dv-listcol { grid-column: 1; grid-row: 2 / 4; contain: size; }
 #desk-v2.dv-3col .dv-case { grid-column: 2; grid-row: 3; contain: size; }
-#desk-v2.dv-3col > .dv-right { display: flex; flex-direction: column; gap: 6px; grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; height: clamp(96px, 16vh, 150px);
+#desk-v2.dv-3col > .dv-right { display: flex; flex-direction: column; gap: 6px; grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; height: auto;
   overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; }
 #desk-v2.dv-3col .dv-listcol > .dv-wcards-toggle { flex: none; margin: 6px 8px 0; padding: 6px 10px; text-align: left; font: inherit; font-size: 13px;
   color: var(--dv-tx); background: transparent; border: 1px solid var(--dv-line); border-radius: 6px; cursor: pointer; }
@@ -656,7 +656,7 @@ body.desk-v2-phone .dv-stagestrip { margin: 0 0 6px; }
    above the case file is TWO compact rows: (1) NIFTY context + bias chip side by side, (2) the alert line + the F&O notice
    side by side; each item is one line (full text in its title / why). The sound controls live in the top strip. The
    strip keeps a fixed height (CLS 0); URGENT banners scroll inside it. */
-#desk-v2.dv-3col > .dv-right { height: 76px; gap: 4px; }
+#desk-v2.dv-3col > .dv-right { height: auto; gap: 4px; }
 #desk-v2.dv-3col > .dv-right .dv-hdrrow { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 30px; height: 30px; min-height: 30px; row-gap: 0; }
 #desk-v2.dv-3col > .dv-right .dv-hdrrow .dv-ctxline { grid-column: 1; grid-row: 1; min-width: 0; }
 #desk-v2.dv-3col > .dv-right .dv-hdrrow .dw-slot { grid-column: 2; grid-row: 1; max-width: 520px; justify-self: end; }
@@ -677,7 +677,7 @@ body.desk-v2-phone .dv-stagestrip { margin: 0 0 6px; }
 /* T-854 / T-531 D7 (neither the NIFTY context nor the bias chip is ever cut): below ~1560 px the case column is too
    narrow for both on one line (~1,010 px needed at 1366), so they take two short rows; wider screens keep one row */
 @media (max-width: 1559px) {
-  #desk-v2.dv-3col > .dv-right { height: 100px; }
+  #desk-v2.dv-3col > .dv-right { height: auto; }
   #desk-v2.dv-3col > .dv-right .dv-hdrrow { grid-template-columns: minmax(0, 1fr); grid-template-rows: 26px 26px; height: 56px; min-height: 56px; row-gap: 4px; }
   #desk-v2.dv-3col > .dv-right .dv-hdrrow .dw-slot { grid-column: 1; grid-row: 2; justify-self: start; max-width: 100%; }
 }
@@ -689,3 +689,44 @@ body.desk-v2-phone .dv-stagestrip { margin: 0 0 6px; }
 }
 .dv-strip { column-gap: 5px; }
 .dv-strip > .dv-soundbar { gap: 3px; }
+
+/* T-886 step 4: alert lines have no scrolling or clipping ancestor on desktop.
+   Both alerts-fx URGENT and Desk CRITICAL remain; alert deduplication is T-888. */
+.dv-alertbar[hidden] { display: none; }
+@media (min-width: 1200px) {
+  #desk-v2.dv-3col { grid-template-rows: auto auto auto minmax(0, 1fr); }
+  #desk-v2.dv-3col > .dv-alertbar { grid-column: 1 / -1; grid-row: 2; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  #desk-v2.dv-3col > .dv-alertbar:not(:has(.dv-banner, .fx-banner:not([hidden]), .trade-alarm:not([hidden]))) { display: none; }
+  #desk-v2.dv-3col > .dv-alertbar > .dv-fxbanners { margin: 0; }
+  #desk-v2.dv-3col > .dv-right { grid-row: 3; height: auto; max-height: none; overflow: visible; }
+  #desk-v2.dv-3col .dv-listcol { grid-row: 3 / 5; }
+  #desk-v2.dv-3col .dv-case { grid-row: 4; }
+  .dv-alertbar .dv-banner, .dv-alertbar .fx-banner { margin: 0; max-height: none; overflow: visible; }
+  .dv-alertbar .fx-banner { padding: 4px 12px; }
+  .dv-alertbar .fx-banner-item { min-height: 28px; padding: 0; }
+}
+
+.dv-critical-list { color: var(--dv-tx); background: var(--dv-s1); border: 2px solid var(--dv-crit); border-radius: 8px; max-width: min(900px, 90vw); max-height: 75vh; overflow: auto; }
+.dv-critical-list::backdrop { background: #0009; }
+.dv-critical-list li { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px; align-items: center; }
+/* T-886: expanded watch cards must yield space to an operable list (two 64px rows plus a lane heading). */
+@media (min-width: 1200px) { #desk-v2.dv-3col .dv-list { min-height: 160px; } }
+@media (min-width: 1200px) {
+  #desk-v2 .dv-alertbar .fx-banner-list { max-height: none; overflow: visible; }
+}
+@media (min-width: 1200px) {
+  #desk-v2 .dv-alertbar .fx-banner { display: flex; align-items: center; gap: 8px; padding: 4px 12px; }
+  #desk-v2 .dv-alertbar .fx-banner-list { flex: 1; min-width: 0; }
+  #desk-v2 .dv-alertbar .fx-banner-item { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 0; }
+  #desk-v2 .dv-alertbar .fx-banner-text { flex: 1; min-width: 0; }
+  #desk-v2 .dv-alertbar .fx-ack-all { margin: 0; flex: none; }
+}
+
+@media (min-width: 1200px) {
+  #desk-v2.dv-3col .dv-listcol { overflow: hidden; }
+  #desk-v2.dv-3col .dv-listcol > .dw-panel { min-height: 0; }
+}
+
+/* Reserve a two-line alert row while the sound-blocked note clears on a user gesture.
+   The bar still grows with additional alerts; polling cannot shrink the case viewport. */
+@media (min-width: 1200px) { #desk-v2 .dv-alertbar .fx-banner-item { min-height: 40px; } }

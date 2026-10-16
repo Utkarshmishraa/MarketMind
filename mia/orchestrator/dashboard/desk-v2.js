@@ -253,6 +253,7 @@
   // B banners (the URGENT banner of alerts-fx.js and the entry-alarm banner of trade-alarm.js sit first, in fxBanners)
   const fxBanners = el('div', 'dv-fxbanners'); fxBanners.id = 'dv-fxbanners';
   const banners = el('div', 'dv-banners'); banners.setAttribute('role', 'status');
+  const alertBar = el('section', 'dv-alertbar'); alertBar.setAttribute('aria-label', 'Urgent alerts and data health'); alertBar.hidden = true;
   // the phone stays read-only and silent (pRO): nothing is moved there; its CRITICAL lines are the desk's own banners
   const adoptFx = () => {
     if (isPhone()) { soundBar.hidden = true; return 0; }
@@ -358,6 +359,7 @@
   const overlay = el('div', 'dv-overlay'); overlay.hidden = true; overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-label', 'Chart (reference only)');
   overlay.addEventListener('mousedown', ev => { if (ev.target === overlay) closeChart(); });
   // ? popover
+  const criticalDialog = el('dialog', 'dv-critical-list'); criticalDialog.setAttribute('aria-label', 'All CRITICAL alerts');
   const pop = el('div', 'dv-pop'); pop.hidden = true; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Help and settings');
   const reviewHost = el('section', 'dv-review'); reviewHost.hidden = true; reviewHost.setAttribute('aria-label', 'Review');
   // T-546 (supersedes the T-520 regions): three columns at 1200 px and wider. LEFT = the lanes from just under the strip to
@@ -377,7 +379,8 @@
   // changes size as cards appear, so nothing sits under it (CLS 0); desk-v2.css keeps the same order
   rightCol.append(topBox, rail, rightLanes, watchPanel, rightEnd);
   root.append(strip, rightCol, desk, reviewHost);
-  document.body.append(root, overlay, pop);
+  root.insertBefore(alertBar, rightCol);
+  document.body.append(root, overlay, pop, criticalDialog);
   adoptFx(); setTimeout(adoptFx, 1500); window.addEventListener('load', adoptFx);
   function showView(v) {
     ui.view = v === 'review' ? 'review' : 'desk';
@@ -392,6 +395,10 @@
   function layout(phone) {   // T-520 / T-546: three columns only on the wide desk view (>= 1200 px); the alert lines follow the layout
     const three = !phone && ui.view !== 'review' && window.innerWidth >= 1200;
     cls(root, 'dv-3col', three);
+    // T-886: desktop alerts occupy a full-width auto-height row, outside scrolling panes.
+    if (three && fxBanners.parentNode !== alertBar) alertBar.append(fxBanners, banners);
+    else if (!three && fxBanners.parentNode !== topBox) topBox.append(fxBanners, banners);
+    alertBar.hidden = !three;
     // T-846: on the wide desk the watchlist cards sit under the ONE list (folded by default), never in a second column
     if (three && watchPanel.parentNode !== listCol) listCol.append(wcardsToggle, watchPanel);
     else if (!three && watchPanel.parentNode !== rightCol) { rightCol.insertBefore(watchPanel, rightEnd); wcardsToggle.remove(); }
@@ -722,7 +729,20 @@
         n.replaceChildren(...parts);
       }));
     });
-    if (crit.length > 3) want.push(bannerLine('crit:more', 'is-crit', n => setText(n, `+${crit.length - 3} more CRITICAL: see Active`)));
+    if (crit.length > 3) want.push(bannerLine('crit:more', 'is-crit', n => {
+      n.replaceChildren(btn(`+${crit.length - 3} more CRITICAL`, 'dv-btn-small', () => {
+        criticalDialog.replaceChildren(el('h2', null, 'All CRITICAL alerts'), btn('Close', 'dv-btn-small', () => criticalDialog.close()));
+        const items = el('ul');
+        crit.forEach(c => {
+          const line = el('li'), g = c.group, row = c.row;
+          line.append(el('strong', null, 'CRITICAL'), el('span', null, `${row?.name || c.closed?.name || g.latest.tradingsymbol || 'UNKNOWN'} · ${words(g.latest.event_type)}`));
+          if (row) line.appendChild(btn('Show', 'dv-btn-small', () => { criticalDialog.close(); select(row.key, {focus: false, scroll: true}); }));
+          if (!readOnly()) line.appendChild(btn('Acknowledge', 'dv-btn-small', () => { doAck(g, row || {name: g.latest.tradingsymbol, key: c.key}); criticalDialog.close(); }));
+          items.appendChild(line);
+        });
+        criticalDialog.appendChild(items); criticalDialog.showModal();
+      }));
+    }));
     if (ui.test) want.push(bannerLine('test', 'is-test', n => setText(n, `TEST DATA · ${data.testMode?.label || 'replay'} (${(data.testMode?.replay?.default_sessions || []).join(', ')}) · never forwarded, never approvable · your live trades stay on top · press Live to return`)));
     if (data.monitorError) want.push(bannerLine('mon', 'is-bad', n => setText(n, `Orchestrator not answering (${data.monitorError}); retrying. Rows are the last known${data.monitor?.as_of ? ` (${hhmm(data.monitor.as_of)})` : ''}; nothing is inferred.`)));
     else if (deskModel.trackerDown) want.push(bannerLine('tracker', 'is-warn', n => setText(n, `Positions UNKNOWN since ${hhmm(data.monitor?.as_of)}: Trade Tracker unavailable (${data.monitor?.active_reason || 'no reason given'}).`)));
@@ -1848,6 +1868,7 @@
   document.addEventListener('keydown', ev => {
     if (ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey || typingIn(ev.target)) return;
     const k = ev.key;
+    if (criticalDialog.open) { if (k === 'Escape') { criticalDialog.close(); ev.preventDefault(); } return; }
     if (cardModal.node && !cardModal.node.hidden) { if (k === 'Escape') { closeCardModal(); ev.preventDefault(); } return; }   // T-525: only Esc acts while the card modal is open
     if (k === 'Escape') {
       if (!overlay.hidden) { closeChart(); ev.preventDefault(); return; }

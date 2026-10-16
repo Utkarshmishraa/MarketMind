@@ -155,7 +155,8 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
             kase: R('.dv-case'), right: R('.dv-right'), head: R('.dv-case .dv-casehead'), why: R('.dv-case .dv-why'), decbar: R('.dv-case .dv-hdec'), flow: R('.dv-case .dv-flow'),
             ih: innerHeight, iw: innerWidth, ov: document.documentElement.scrollWidth - innerWidth, docH: document.documentElement.scrollHeight,
             cardCols: new Set(cards.map(c => Math.round(c.left))).size, cardH: cards.length ? Math.round(cards[0].height) : 0,
-            inRight: ['.dv-rail', '.dv-hdrrow', '.dv-fxbanners', '.dv-banners'].every(s => right.contains(document.querySelector(s))),
+            inRight: ['.dv-rail', '.dv-hdrrow'].every(s => right.contains(document.querySelector(s))),
+            alerts: R('.dv-alertbar'), alertsOutside: ['.dv-fxbanners', '.dv-banners'].every(s => document.querySelector('.dv-alertbar').contains(document.querySelector(s))),
             panelInList: document.querySelector('.dv-listcol').contains(document.querySelector('#dv-watchpanel')),
             linesInRail: parentIs('dv-rail'), linesInList: parentIs('dv-listcol'),
             listBelowWatch: document.querySelector('.dv-listcol').getBoundingClientRect().top >= panel.bottom - 1};
@@ -170,11 +171,11 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
           assert.ok(g.list.r <= g.kase.l && g.list.r <= g.right.l, `${tag}: list | centre side by side ${JSON.stringify({list: g.list, kase: g.kase, right: g.right})}`);
           assert.ok(Math.abs(g.right.l - g.kase.l) <= 1 && Math.abs(g.right.r - g.kase.r) <= 1 && g.right.b <= g.kase.t, `${tag}: the context strip sits above the case file, same width ${JSON.stringify({right: g.right, kase: g.kase})}`);
           assert.ok(g.kase.r >= g.iw - 16, `${tag}: no third column: the case file runs to the right edge (${g.kase.r} of ${g.iw})`);
-          for (const [k, r] of Object.entries({list: g.list, right: g.right})) assert.ok(r.t >= g.strip.b && r.t <= g.strip.b + 12, `${tag}: ${k} starts just under the strip ${JSON.stringify(r)} strip ${JSON.stringify(g.strip)}`);
+          for (const [k, r] of Object.entries({list: g.list, right: g.right})) assert.ok(r.t >= (g.alerts?.b || g.strip.b) && r.t <= (g.alerts?.b || g.strip.b) + 12, `${tag}: ${k} starts just under the strip ${JSON.stringify(r)} strip ${JSON.stringify(g.strip)}`);
           for (const [k, r] of Object.entries({list: g.list, kase: g.kase})) assert.ok(r.b <= g.ih && r.b >= g.ih - 16, `${tag}: ${k} runs to the bottom of the viewport ${JSON.stringify(r)}`);
           assert.ok(g.kase.w > g.list.w * 2, `${tag}: the case file is the wide column (${g.kase.w} vs list ${g.list.w})`);
           assert.ok(g.docH <= g.ih + 2, `${tag}: no page-level vertical scroll (document ${g.docH}, viewport ${g.ih})`);
-          assert.ok(g.inRight && g.linesInRail, `${tag}: context row, banners and alert lines sit in the strip above the case file`);
+          assert.ok(g.inRight && g.linesInRail && g.alertsOutside, `${tag}: context and alert summary stay above the case; urgent banners have their full-width row`);
           assert.ok(g.panelInList && g.watch.l >= g.list.l && g.watch.r <= g.list.r && g.cardCols === 1, `${tag}: the watch cards stack in one column under the list (${g.cardCols})`);
           assert.ok(!(await page.locator('.dv-lane[data-lane="approve"] .dv-row', {hasText: /APPROACHING/}).count()), `${tag}: no APPROACHING row in To approve`);
           if (vp.width === 1920) { const sf = await stripFits(page); assert.equal(sf.rows, 1, `1920: strip one row ${JSON.stringify(sf)}`); }
@@ -214,14 +215,14 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
           assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), 'q:25100', `${tag}: Charts also selects its case`);
           await page.keyboard.press('Escape');
           await page.waitForSelector('.dw-modal', {state: 'hidden'});
-          // an URGENT-style banner lands in the fixed-height strip and never moves the case file (T-846).
+          // T-886: URGENT lines use an auto-height full-width alert bar; the case header stays visible.
           // T-524 (T-520 review edge case): THREE stacked URGENT/CRITICAL banners with the watchlist open (7 cards) on the
           // shortest desk screen: the case header and the Approve / Reject bar stay inside the viewport and the page never grows.
           const before = (await geo()).head;
           await page.evaluate(() => { for (let i = 0; i < 3; i += 1) { const b = document.createElement('div'); b.className = 'dv-banner is-crit t546-urgent'; b.textContent = `URGENT ${i + 1} (SIMULATED test banner: stop hit on a SIMULATED position, check your broker app)`; document.getElementById('dv-fxbanners').appendChild(b); } });
           await sleep(100);
           const after = await geo();
-          assert.ok(after.head.t === before.t && after.docH <= after.ih + 2, `${tag}: three URGENT banners do not push the centre down or grow the page (${before.t} -> ${after.head.t}, doc ${after.docH})`);
+          assert.ok(after.head.t >= before.t && after.head.b <= after.ih && after.docH <= after.ih + 2, `${tag}: three URGENT banners remain visible above an on-screen case header without page scroll (${before.t} -> ${after.head.t}, doc ${after.docH})`);
           assert.ok(!(await page.locator('#dv-watchpanel').evaluate(n => n.hidden || n.classList.contains('is-collapsed'))), `${tag}: T-524 the watchlist is open`);
           const ap524 = await page.locator('.dv-case .dv-hdec button', {hasText: /^Approve$/}).boundingBox(), rj524 = await page.locator('.dv-case .dv-hdec button', {hasText: /^Reject/}).first().boundingBox();
           assert.ok(ap524 && rj524 && [ap524, rj524].every(b => b.y >= after.kase.t && b.y + b.height <= after.ih), `${tag}: T-524 Approve / Reject visible with three banners ${JSON.stringify({ap524, rj524})}`);
@@ -498,8 +499,8 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.dv-dtab[data-tab="equity"] .dv-dbadge')).animationIterationCount), '1', `${tag}: once`);
         await fetchFixture('/__fixture/t603?on=1');
         // T-546 three columns still hold with the tab row (columns start under the strip, no page scroll)
-        const g = await page.evaluate(() => { const R = s => document.querySelector(s).getBoundingClientRect(); return {strip: R('.dv-strip').bottom, list: R('.dv-listcol').top, kase: R('.dv-case').top, right: R('.dv-right').top, tabs: R('.dv-desktabs'), docH: document.documentElement.scrollHeight, ih: innerHeight, ov: document.documentElement.scrollWidth - innerWidth}; });
-        assert.ok([g.list, g.right].every(t => t >= g.strip && t <= g.strip + 12) && g.kase > g.right && g.docH <= g.ih + 2 && g.ov <= 1, `${tag}: T-846 list + strip under the top strip, case file under the context strip ${JSON.stringify(g)}`);
+        const g = await page.evaluate(() => { const R = s => document.querySelector(s).getBoundingClientRect(); return {strip: R('.dv-alertbar').bottom || R('.dv-strip').bottom, list: R('.dv-listcol').top, kase: R('.dv-case').top, right: R('.dv-right').top, tabs: R('.dv-desktabs'), docH: document.documentElement.scrollHeight, ih: innerHeight, ov: document.documentElement.scrollWidth - innerWidth}; });
+        assert.ok([g.list, g.right].every(t => t >= g.strip && t <= g.strip + 12) && g.kase > g.right && g.docH <= g.ih + 2 && g.ov <= 1, `${tag}: T-886 list + context below the full-width alert bar, case below context ${JSON.stringify(g)}`);
         // T-785 (owner 15 Oct 09:14): the old fixed 62 px block made two-line tab labels overlap the Other / All row; the
         // first row now grows with its labels. Still bounded (one extra label line at most) and never overlapping (T-785
         // checks below); the three columns and the no-page-scroll rule above still hold with the taller block.
@@ -769,8 +770,11 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await page.waitForSelector('#desk-v2 .dv-row');
       await page.locator('.dv-row[data-key="q:25100"]').click();
       await page.waitForSelector('.dv-case .dv-box');
+      // T-886: open a step to exercise scrolling facts, rather than scrolling past them into the AI side cards.
+      await page.locator('.dv-box[data-step="idea"] .dv-boxhead').click();
+      await page.locator('.dv-boxdetail:not([hidden])').waitFor();
       const scroller = await page.evaluate(() => { const b = document.querySelector('.dv-case .dv-casebody'); return b && b.scrollHeight > b.clientHeight + 20 ? '.dv-case .dv-casebody' : '.dv-case'; });
-      const before = await page.evaluate(s => { const b = document.querySelector(s); b.scrollTop = b.scrollHeight; return b.scrollTop; }, scroller);
+      const before = await page.evaluate(s => { const b = document.querySelector(s); const last = [...document.querySelectorAll('.dv-case .dv-boxes > :not([hidden]):not(.dv-boxdetail)')].at(-1); b.scrollTop += last.getBoundingClientRect().bottom - b.getBoundingClientRect().bottom; return b.scrollTop; }, scroller);
       assert.ok(before > 50, `T-527: the case file scrolls (${scroller} scrollTop ${before})`);
       for (let i = 0; i < 3; i += 1) {
         await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); });
