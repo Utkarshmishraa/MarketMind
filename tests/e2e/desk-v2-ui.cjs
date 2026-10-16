@@ -46,6 +46,7 @@ let slowMonitor = false, riskDayMode = 'ok';
 // reads it from GET /inbox/{event_id}. detailMode 'ok' | 'slow' (1.5 s) | 'fail' (503); detailCalls records each read.
 const DESK_DETAIL_KEYS = ['sizing', 'risk_day', 'time_facts', 'stop_check', 'exposure', 'guardrails', 'message', 'history', 'backtest'];
 let detailMode = 'ok';
+let dupIdea = false;   // T-856: /__fixture/dupidea?on=1 adds a newer ACTIVATED event for the idea of q:25100 (i-25100)
 let quoteFeed = null;   // T-826: /__fixture/quotefeed?state=UNAVAILABLE puts the shared quote-feed state on /monitor
 const detailCalls = [];
 const deskView = body => {
@@ -153,6 +154,7 @@ function monitor() {
     active, waiting: [{key: 'w1', link_id: 'L1', idea_id: 'i-w1', tradingsymbol: 'NIFTY26OCT25300CE', approved_at: iso(20), lapse_at: iso(-30), idea: {name: 'SIMULATED NIFTY OCT 25300 CE', entry: 90, stop: 70, targets: [110], events: [{type: 'ACTIVATED', at: iso(40)}]}}],
     queue: {items: [qItem('25100', 5), qItem('25150', 15, {liquidity: {verdict: 'OK', bid: 111, ask: 112, as_of: iso(0.05), lot_size: 65}}),
       ...(t603 ? [stockIdea('S1', 6, 'BUY'), stockIdea('S2', 8, 'SELL')] : []), ...(t603 && t603More ? [stockIdea('S3', 0.5, 'BUY')] : []),
+      ...(dupIdea ? [qItem('25100b', 2, {payload: {...qItem('25100', 2).payload, idea_id: 'i-25100', event_type: 'ACTIVATED'}})] : []),   // T-856
       ...(t652 ? [qItem('PE652', 3, {payload: {...qItem('PE652', 3).payload, side: 'SELL', contract: contract('NIFTY26OCT25000PE', 'PE', {strike: 25000, display_name: 'NIFTY OCT 25000 PE'})}})] : [])],
       blocked: [qItem('25200', 10, {blocked_by: ['LIQUIDITY_THIN'], liquidity: {verdict: 'THIN', bid: 99, ask: 104, reasons: ['spread 5% above the 2.5% limit'], lot_size: 65}})],
       held: [qItem('25250', 12, {payload: {...qItem('25250', 12).payload, backtest_hold: {code: 'NEG_EXPECTANCY', reason: 'SIMULATED negative expectancy'}}})],
@@ -188,6 +190,7 @@ const server = http.createServer((req, res) => {
   if (p === '/__fixture/t603') { t603 = u.searchParams.get('on') === '1'; t603More = u.searchParams.get('more') === '1'; return json(res, {t603, t603More}); }
   if (p === '/__fixture/t612') { t612 = u.searchParams.get('on') === '1'; return json(res, {t612}); }
   if (p === '/__fixture/t652') { t652 = u.searchParams.get('on') === '1'; return json(res, {t652}); }
+  if (p === '/__fixture/dupidea') { dupIdea = u.searchParams.get('on') === '1'; return json(res, {dupIdea}); }
   if (p === '/__fixture/acks') { acks.clear(); return json(res, {acks: 0}); }
   if (p === '/__fixture/extra') { extra = u.searchParams.get('on') === '1'; return json(res, {extra}); }
   if (p === '/api/orchestrator/monitor') {
@@ -1301,6 +1304,21 @@ const server = http.createServer((req, res) => {
       await page.waitForFunction(() => !/Option quotes unavailable/.test(document.body.innerText), null, {timeout: 6000});
       await ctx.close();
       console.log('[ok] T-826 quote-feed banner');
+    }
+    {   // T-856 (owner 16 Oct: CGPOWER OCT 850 CE twice in "To approve · one row per idea"): two pending events of ONE idea
+      // (IDEA, then ACTIVATED) show as one row, on the newest event, which says how many earlier events it replaces.
+      await fetchFixture('/__fixture/dupidea?on=1');
+      const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+      const page = await ctx.newPage();
+      page.on('pageerror', e => errors.push(`T-856: ${e}`));
+      await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+      await page.waitForSelector('#desk-v2 .dv-row[data-key="q:25100b"]');
+      assert.equal(await page.locator('.dv-row[data-key="q:25100"]').count(), 0, 'T-856: the older event of the idea has no row of its own');
+      assert.equal(await page.locator('.dv-row[data-key="q:25100b"]').count(), 1, 'T-856: one row for the idea, on its newest event');
+      assert.match(await page.locator('.dv-row[data-key="q:25100b"] .dv-rsub').textContent(), /\+1 earlier event/, 'T-856: the row counts the older event');
+      await fetchFixture('/__fixture/dupidea?on=0');
+      await ctx.close();
+      console.log('[ok] T-856 one row per idea');
     }
     for (const vp of [{width: 1366, height: 768}, {width: 1920, height: 1080}, {width: 390, height: 844}]) {
       const tag = `${vp.width}x${vp.height}`, phone = vp.width <= 700;

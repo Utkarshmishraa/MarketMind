@@ -312,7 +312,7 @@ export default function TradeFile({row, ctx}) {
         <li className={styles.naChip} title={`No Orchestrator approval: a trade of your own. ${learn.approval || ''}`}><span className={styles.stN} aria-hidden="true">5</span> Approval · your own trade</li>
         {open ? <li className={styles.naChip} title={`The review is written from your fills and rules when the trade closes. ${learn.outcome || ''}`}><span className={styles.stN} aria-hidden="true">7</span> Outcome · written when it closes</li> : null}
       </ul>
-      <div className={styles.flow}>
+      <div className={styles.flow} data-testid="trade-flow">
         <Step n={2} title="MIA rule levels for this position (not an idea)" learn={learn.idea} lead={levelsLead}>
           <Details><RuleLevels p={p} /></Details>
         </Step>

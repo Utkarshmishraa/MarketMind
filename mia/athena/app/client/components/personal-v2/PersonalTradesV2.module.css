@@ -367,3 +367,7 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .naChip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px dashed var(--line); border-radius: 999px; font-size: 13px; color: var(--dim); cursor: help; }
 .naChip > .stN { width: 18px; height: 18px; font-size: 11px; }
 .flow { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; align-items: start; }
+/* wide screens: two boxes side by side (as T-510), three once the file itself is 960 px+ wide */
+.body { container: tradefile / inline-size; }
+@media (min-width: 1400px) { .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container tradefile (min-width: 960px) { .flow { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

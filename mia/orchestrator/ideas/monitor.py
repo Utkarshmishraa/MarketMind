@@ -266,13 +266,24 @@ def _sweep(store, now: datetime, today: date, catalogue_rows, cfg: dict, before:
     if not items:
         return []
     ideas = store.ideas_by_id((i.get("payload") or {}).get("idea_id") for i in items)
+    # T-793 RECURRING root cause (16 Oct dumps 10:47 / 12:13): the contract check below WRITES (contract_validity memory ->
+    # IdeaStore.remember_valid_contract, a NEW connection each call). Done inside the write transaction that lapsed an
+    # earlier item, that second connection waited on its own thread's lock for the 30 s busy timeout, per contract, and
+    # every other writer of the Orchestrator queued behind it ('database is locked', /health unanswered). Decide every
+    # lapse first, with no transaction open; then apply them in one short transaction.
+    due: list[tuple[str, str]] = []
+    for item in items:
+        idea = ideas.get((item.get("payload") or {}).get("idea_id"))
+        reason = lapse_reason(item, idea, now, cfg, _item_contract(item, catalogue_rows, today))
+        if reason:
+            due.append((item["event_id"], reason))
     lapsed: list[tuple[str, str]] = []
+    if not due:
+        return []
     with store.connect() as conn:
-        for item in items:
-            idea = ideas.get((item.get("payload") or {}).get("idea_id"))
-            reason = lapse_reason(item, idea, now, cfg, _item_contract(item, catalogue_rows, today))
-            if reason and store.inbox.lapse(item["event_id"], f"{prefix}{reason}", by=by, conn=conn):
-                lapsed.append((item["event_id"], reason))
+        for event_id, reason in due:
+            if store.inbox.lapse(event_id, f"{prefix}{reason}", by=by, conn=conn):
+                lapsed.append((event_id, reason))
     if lapsed:
         _log.info("inbox_lapsed count=%d by=%s", len(lapsed), by)
     return lapsed
