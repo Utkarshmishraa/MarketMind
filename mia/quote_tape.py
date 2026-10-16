@@ -113,8 +113,9 @@ class TapeReplay:
         lasts = [t[-1] for t in self._times.values() if t]
         return (min(firsts), max(lasts)) if firsts else None
 
-    def quote_at(self, symbol: str, at: datetime) -> dict | None:
-        """The latest body received at or before ``at``, labelled KITE_REPLAY; None before the first one."""
+    def quote_at(self, symbol: str, at: datetime, relabel: bool = True) -> dict | None:
+        """The latest body received at or before ``at``, labelled KITE_REPLAY; None before the first one. ``relabel``
+        False keeps the recorded source (only for the offline verdict check, which never serves a quote to anyone)."""
         times = self._times.get(symbol)
         if not times:
             return None
@@ -122,6 +123,7 @@ class TapeReplay:
         if i < 0:
             return None
         body = json.loads(json.dumps(self._bodies[symbol][i]))   # a copy: callers never edit the tape
-        body["source"] = REPLAY_SOURCE
+        if relabel:
+            body["source"] = REPLAY_SOURCE
         body["replay"] = {"session": self.session, "recorded_at": times[i].isoformat()}
         return body
