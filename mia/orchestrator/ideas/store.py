@@ -519,6 +519,11 @@ class IdeaStore:
         from orchestrator import provenance, rule_version
         prov = provenance.stamp(self.data_source)
         rule_versions = rule_version.versions()   # T-828: files only, before the write transaction (T-793)
+        from orchestrator.ideas import cash_short
+        try:
+            sell_ok = cash_short.sell_offered()   # T-871: read once, files only, before the transaction
+        except Exception:  # noqa: BLE001 - unreadable config: fail closed (no SELL stock entry offered)
+            sell_ok = False
         guard = live_session if (live_session is not None and not test) else None
         self.last_save["past_session_skipped"] = 0
         with self.connect() as conn:
@@ -622,6 +627,11 @@ class IdeaStore:
                                      levels_issue(idea.side, event.price, event.detail.get("stop"),
                                                   event.detail.get("targets")))
                         self._log_notify(conn, idea, event, {"reason": "levels_invalid"})
+                        continue
+                    if (idea.kind == "EQUITY" and idea.side == "SELL" and event.type in ENTRY_TYPES
+                            and not sell_ok):
+                        # T-871: defence in depth: a cash-equity SELL entry is stored as evidence but never offered
+                        self._log_notify(conn, idea, event, {"reason": "sell_not_offered"})
                         continue
                     self._log_notify(conn, idea, event, None)
                     if not test and hold is None:

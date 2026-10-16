@@ -58,7 +58,7 @@ def test_top_view_keeps_stocks_and_fno_apart():
             "buy": [{"symbol": "M", "side": "BUY", "status": "APPROACHING", "score": 80},
                     {"symbol": "Q", "side": "BUY", "status": "APPROACHING", "score": 70}],
             "sell": [{"symbol": "X", "side": "SELL", "status": "APPROACHING", "score": 75}]}
-    view = top_view(scan, [idea_row(equity_idea()), idea_row(option_idea())], 6)
+    view = top_view(scan, [idea_row(equity_idea()), idea_row(option_idea())], 6, allow_sell=True)   # T-871: research rows
     assert [(r["symbol"], r["status"]) for r in view["stocks"]["buy"]] == [("M", "TRIGGERED"), ("Q", "APPROACHING")]
     assert [r["symbol"] for r in view["stocks"]["sell"]] == ["X"]  # an option on X does not hide its stock setup
     assert [(r["symbol"], r["segment"]) for r in view["fno"]["puts"]] == [("X", "FNO")] and view["fno"]["calls"] == []

@@ -16,6 +16,13 @@ equity:
   entry_buffer_pct: 0.1       # trigger fires this far beyond the level
   max_gap_atr: 0.5            # skip entries that open further than this beyond the trigger
   last_trigger_ist: "15:00"   # FT-53 (user, 9 Oct 2026): no new stock trigger on a bar closing after 15:00 IST
+  allow_sell: false           # T-871 (owner 16 Oct 2026: "equity should tell which stock to buy only"): no SELL (cash
+                              # short) stock idea reaches the inbox, Desk, picks or Tracker. Primary source (read 16 Oct
+                              # 2026): SEBI circular SEBI/HO/MRD/MRD-PoD-3/P/CIR/2024/1, 5 Jan 2024, "Framework for Short
+                              # Selling", Annexure cl. 3 (https://www.sebi.gov.in/sebi_data/commondocs/ssframe_p.pdf): no
+                              # naked short selling, delivery due at settlement, so a positional cash short cannot be
+                              # carried (the only exception is a borrow via SLB, which MIA does not model). A bearish view
+                              # is a bought PE (option ideas). Bearish setups stay measured by the backtest as RESEARCH.
   breakout:
     lookback_sessions: 20
     rsi_min: 55

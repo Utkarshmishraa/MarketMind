@@ -814,7 +814,7 @@
       claims: i => (i.kind === 'OPTION' && !i.short) || i.kind === 'INDEX'}),
     Object.freeze({id: 'optsell', label: 'Option selling', order: 2, segment: 'FNO', unit: 'premium', title: 'Short options (your own short option positions; option-selling ideas when an engine posts them)',
       claims: i => i.kind === 'OPTION' && i.short, emptyApprove: 'No option-selling ideas yet: the ideas engine posts long options only (T-049). Your own short option positions show in Active on this tab.'}),
-    Object.freeze({id: 'equity', label: 'Equity', order: 3, segment: 'STOCK', unit: 'price', title: 'Cash stock ideas, BUY and SELL: stock prices',
+    Object.freeze({id: 'equity', label: 'Equity', order: 3, segment: 'STOCK', unit: 'price', title: 'Cash stock ideas to BUY (T-871: no SELL; a cash short cannot be carried), each with stop, targets and horizon: stock prices',
       claims: i => i.kind === 'EQUITY'}),
   ]);
   const OTHER_TAB = Object.freeze({id: 'other', label: 'Other', order: 98, segment: 'ALL', title: 'Rows no tab claims (for example futures or an unknown instrument): never hidden'});
@@ -1572,11 +1572,13 @@
   const LIFECYCLE_UPDATE = /^(CONVERTED|TARGET(_\d+)?_HIT|STOP_TRAILED|STOP_HIT|TRAILING_STOP_HIT|IDEA_WITHDRAWN|IDEA_CANCELLED)$/;
   // 8 Oct 2026 (user: overnight carry allowed for option ideas): an option idea is never labelled intraday-only
   const CARRY_NEUTRAL = 'OPTION (may be carried; see the overnight risk)';
-  const HORIZON_TEXT = {FLASH: 'FLASH (intraday)', SHORT_TERM: 'SHORT TERM (positional)', OPTION: CARRY_NEUTRAL, POSITIONAL: 'POSITIONAL'};
+  // T-871 (owner 16 Oct: 'with sl, target and vision like short term long term'): FLASH is POSITIONAL 0-10 sessions
+  // (ideas.yaml equity.flash, lifecycle.py), never intraday (the old label was wrong); SHORT_TERM is 1-3 months. No
+  // long-term (> 3 months) rule exists, so nothing is labelled long term.
+  const HORIZON_TEXT = {FLASH: 'SHORT TERM (0-10 sessions)', SHORT_TERM: 'POSITIONAL (1-3 months)', INTRADAY: 'INTRADAY (squared off today)', OPTION: CARRY_NEUTRAL, POSITIONAL: 'POSITIONAL'};
   function horizonOf(item, idea, c) {
     const msg = messageOf(item, idea) || '';
-    const m = /Short Term\s*\(([^)]+)\)/i.exec(msg);
-    if (m) return `SHORT TERM (${m[1].trim()})`;
+    if (/Short Term\s*\(/i.test(msg)) return HORIZON_TEXT.SHORT_TERM;   // T-871: one name per horizon
     const h = String(item?.payload?.detail?.horizon || item?.payload?.horizon || idea?.horizon || '').toUpperCase();
     if (h) return HORIZON_TEXT[h] || words(h);
     return c ? CARRY_NEUTRAL : 'see the notification text';

@@ -73,7 +73,7 @@ let t589 = false, sessionCloses = null, sessionLabel = null;
 const paperIdea = () => ({idea_id: 'i-paper', status: 'CLOSED', symbol: 'NIFTY', kind: 'OPTION', segment: 'FNO', entry: 100, stop: 80, targets: [130], contract: contract('NIFTY26OCTPAPERCE', 'CE', {display_name: 'NIFTY OCT 25050 CE'}),
   events: [{type: 'NEW_IDEA', at: iso(45)}, {type: 'TARGET_1_HIT', at: iso(5)}], approval: {inbox_status: 'LAPSED', approved: false, link_state: null}});
 const stockIdea = (id, minAgo, side) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'STOCK_IDEA', segment: 'STOCK', title: `SIMULATED ${id}`, event_at: iso(minAgo), message: `SIMULATED stock idea ${id}`,
-  payload: {symbol: `SIM${id}`, event_type: 'NEW_IDEA', side, kind: 'EQUITY', price: 1500, entry: 1500, idea_id: `i-${id}`, detail: {stop: side === 'BUY' ? 1480 : 1520, targets: [side === 'BUY' ? 1540 : 1460], reasons: ['SIMULATED reason']}},
+  payload: {symbol: `SIM${id}`, event_type: 'NEW_IDEA', side, kind: 'EQUITY', price: 1500, entry: 1500, idea_id: `i-${id}`, detail: {stop: side === 'BUY' ? 1480 : 1520, targets: [side === 'BUY' ? 1540 : 1460], reasons: ['SIMULATED reason'], horizon: side === 'BUY' ? 'FLASH' : 'INTRADAY'}},
   risk_gate: {verdict: 'PASS', checks: []}, sizing, risk_day: riskDay});
 // T-409 / U1: the NIFTY market-context card (shape of GET /api/orchestrator/nifty-context, nifty_context.assemble), SIMULATED
 let niftyCtx = 'ok';
@@ -715,6 +715,13 @@ const server = http.createServer((req, res) => {
         assert.match(card, /SIMTCS stock price ₹4,012\.50/); assert.match(card, /Levels · price ₹/); assert.doesNotMatch(card, /premium ₹/, `${tag}: a cash card shows no premium`);
         assert.equal(await page.locator('.dv-banner.is-crit').count() > 0 && await page.locator('.dv-alertline:not([hidden])').count(), 1, `${tag}: CRITICAL banner + alert line on Equity too`);
         assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected === 'pos:p0'), false, `${tag}: the Option buying selection is not carried to Equity`);
+        // T-871 (owner 16 Oct: equity = which stock to BUY, with stop, target and horizon): the tab offers no SELL and a
+        // Flash idea reads SHORT TERM (0-10 sessions), never intraday (old label: 'FLASH (intraday)')
+        await page.locator('.dv-row[data-key="q:S1"]').click();
+        await page.waitForFunction(() => /SIMS1/.test(document.querySelector('.dv-case .dv-casehead')?.textContent || ''));
+        const s1case = await page.locator('.dv-case').textContent();
+        assert.match(s1case, /SHORT TERM \(0-10 sessions\)/, `${tag}: T-871 a Flash stock idea shows its horizon`);
+        assert.doesNotMatch(s1case, /FLASH \(intraday\)/, `${tag}: T-871 Flash is never labelled intraday`);
         await page.locator('.dv-row[data-key="q:S2"]').click();
         await page.waitForSelector('.dv-case .dv-casehead');
         await sleep(200);

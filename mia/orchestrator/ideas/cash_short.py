@@ -29,6 +29,17 @@ import yaml
 import market_schedule
 from orchestrator.ideas.series import IST
 
+SELL_NOT_OFFERED = "SELL_NOT_OFFERED"
+
+
+def sell_offered(params: dict | None = None) -> bool:
+    """T-871: whether a cash-equity SELL may be offered as an idea (ideas.yaml equity.allow_sell, default False).
+    The owner's Equity section is BUY only; the backtest passes True to keep measuring bearish setups as research."""
+    if params is None:
+        from orchestrator.ideas.params import load_params
+        params = load_params()
+    return bool((params.get("equity") or {}).get("allow_sell", False))
+
 HORIZON = "INTRADAY"
 SQUARE_OFF_REASON = "INTRADAY_SQUARE_OFF"
 CARRIED_FLAG = "CARRIED_CASH_SHORT"

@@ -1170,6 +1170,11 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                      risk_version=risk_version, gate_version=live_gate_version) if annotated else None
         extra = None
         if mode == "live" and (current or {}).get("category") == "STOCK_IDEA":
+            from orchestrator.ideas import cash_short
+            if str(((current or {}).get("payload") or {}).get("side") or "").upper() == "SELL" and not cash_short.sell_offered():
+                # T-871: the Equity section is BUY only; a SELL stock card left from before is never handed to the Tracker
+                raise HTTPException(409, "A stock SELL idea is not offered: the Equity section is BUY only (no naked "
+                                         "short selling: SEBI 5 Jan 2024 framework). Nothing was approved.")
             handoff = await _equity_handoff_payload(current, service, live)
             if handoff is not None:   # same transaction as the approval: no approval without its outbox row
                 extra = lambda conn, h=handoff: conn.execute(

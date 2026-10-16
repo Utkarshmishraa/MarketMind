@@ -23,7 +23,9 @@ from orchestrator.ideas.params import load_params
 from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.service import top_view
 
-PARAMS = load_params()
+# T-871: the live Equity section offers no SELL (ideas.yaml equity.allow_sell false); the cash-short rules below still
+# govern the research path (backtest, allow_sell True) and any SELL idea stored before T-871, so they run with it on
+PARAMS = (lambda p: dict(p, equity=dict(p["equity"], allow_sell=True)))(load_params())
 ON = dict(PARAMS, equity=dict(PARAMS["equity"], positional_followup_on_flash_stop=True))
 D1, D2 = date(2026, 10, 8), date(2026, 10, 9)   # two CAS-era trading sessions (Thu, Fri)
 ENTRY, STOP, TARGET = 500.0, 515.0, 485.0
@@ -213,7 +215,7 @@ def _row(idea_id, side, opened, status="ACTIVE", kind="EQUITY"):
 def test_top_view_flags_a_carried_cash_short():
     scan = {"as_of": D1.isoformat(), "buy": [], "sell": []}
     ideas = [_row("OLD", "SELL", D1), _row("NEW", "SELL", D2), _row("LONG", "BUY", D1)]
-    view = top_view(scan, ideas, 10, today=D2)
+    view = top_view(scan, ideas, 10, today=D2, allow_sell=True)   # T-871: research / legacy rows
     sells = {r["idea_id"]: r for r in view["stocks"]["sell"]}
     assert sells["OLD"]["carried_cash_short"] is True and sells["OLD"]["flag"] == cash_short.CARRIED_FLAG
     assert "not carried overnight" in sells["OLD"]["warning"]

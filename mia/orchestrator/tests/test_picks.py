@@ -428,7 +428,9 @@ def test_contract_shape_with_live_engine_enrichment_and_ban_exclusion(tmp_path):
                              "near_atr": 0.5, "min_rr": 1.5, "confirm_on_close": True}
     assert set(view["counts"]) == {"watching", "near", "triggered_today", "cap", "candidates"}
     symbols = {r["symbol"] for r in view["picks"] + view["more"]}
-    assert symbols == {"AAA", "ZZZ"} and any("BAN" in n for n in view["notes"])
+    # T-871: ZZZ is a stock SELL setup: the Equity section (picks included) is BUY only, and a note says so
+    assert symbols == {"AAA"} and any("BAN" in n for n in view["notes"])
+    assert any("BUY only" in n for n in view["notes"])
     pick = next(r for r in view["picks"] if r["symbol"] == "AAA")
     for key in ("rank", "slot", "symbol", "name", "side", "instrument_token", "status", "locked", "score", "score_parts", "trigger",
                 "levels", "ltp", "change_pct", "distance_pct", "distance_atr", "rel_volume", "tags", "added_at", "triggered_at",
@@ -507,7 +509,7 @@ def test_trading_day_uses_the_verified_market_calendar():
 def test_engine_unreachable_falls_back_to_the_daily_scan_with_a_note(tmp_path):
     service, _ = make_service(tmp_path, engine({}))
     view = asyncio.run(service.evaluate(force=True))
-    assert view["engine"] == "UNREACHABLE" and {r["symbol"] for r in view["picks"]} == {"AAA", "ZZZ"}
+    assert view["engine"] == "UNREACHABLE" and {r["symbol"] for r in view["picks"]} == {"AAA"}   # T-871: BUY only
     assert any("unreachable" in n for n in view["notes"])
     pick = view["picks"][0]
     assert pick["ltp"] is None and pick["rel_volume"] is None and pick["score_parts"]["rvol"] is None
@@ -537,7 +539,7 @@ def test_service_is_cached_for_the_evaluate_interval_and_survives_restart(tmp_pa
     restarted = picks.PicksService(live, Svc(), fetch=fetch, now=lambda: at(10, 5))
     restarted.backtest_lookup = service.backtest_lookup
     view = asyncio.run(restarted.evaluate(force=True))
-    assert {r["symbol"] for r in view["picks"]} == {"AAA", "ZZZ"}
+    assert {r["symbol"] for r in view["picks"]} == {"AAA"}   # T-871: BUY only
     assert next(e for e in view["events"] if e["event"] == "ADDED")      # events of the first run were reloaded
 
 
