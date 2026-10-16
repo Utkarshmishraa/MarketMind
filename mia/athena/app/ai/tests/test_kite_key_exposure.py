@@ -130,15 +130,27 @@ def test_api_key_hint_never_returns_short_keys():
     assert kas.api_key_hint(FAKE_KEY) == "fixt…"
 
 
-def test_t839_status_gives_the_login_time_not_the_file(client):
-    """T-839: the shell chip shows when the Kite session was saved; only a time leaves, never the file's contents."""
+def test_t839_status_gives_the_recorded_login_time_not_the_file_time(client, monkeypatch, tmp_path):
+    """T-839: the chip shows when the session was created (ZERODHA_LOGIN_AT, written when a NEW token is saved); the
+    file's mtime moved on restarts (16 Oct: 06:12 / 10:09 for a 07:39 login) and is not used. Only a time leaves."""
     import os
     http, env_local = client
     env_local.write_text(
         f"ZERODHA_API_KEY={FAKE_KEY}\nZERODHA_API_SECRET={FAKE_SECRET}\nZERODHA_ACCESS_TOKEN={FAKE_TOKEN}\n",
         encoding="utf-8",
     )
-    os.utime(env_local, (1_792_116_540, 1_792_116_540))   # 2026-10-16T02:09:00Z = 07:39 IST
-    resp = http.get("/broker/kite/status")
-    assert resp.json()["connectedSince"] == "2026-10-16T02:09:00+00:00"
-    _no_credentials(resp.text)
+    assert http.get("/broker/kite/status").json()["connectedSince"] is None   # not recorded: unknown, never the mtime
+    session = tmp_path / "insight" / "session.env"
+    monkeypatch.setenv("INSIGHT_KITE_SESSION_FILE", str(session))
+    kas._save_credentials(FAKE_KEY, "fixture-new-token", FAKE_SECRET)   # a new token: the login time is recorded
+    body = http.get("/broker/kite/status")
+    since = body.json()["connectedSince"]
+    assert since and abs(__import__("datetime").datetime.fromisoformat(since).timestamp() - __import__("time").time()) < 60
+    assert f"ZERODHA_LOGIN_AT={since}" in session.read_text(encoding="utf-8")   # Insight gets the same time
+    before = session.stat().st_mtime_ns
+    os.utime(session, ns=(before - 10**9, before - 10**9))
+    kas.sync_insight_kite_session()   # a restart re-syncs: unchanged content is not rewritten
+    assert session.stat().st_mtime_ns == before - 10**9
+    kas._save_credentials(FAKE_KEY, "fixture-new-token", FAKE_SECRET)   # the same token again: same login time
+    assert http.get("/broker/kite/status").json()["connectedSince"] == since
+    _no_credentials(body.text)

@@ -217,15 +217,18 @@ def get_status() -> dict:
         # T-147: only a short hint ever reaches the browser, never the key itself.
         "apiKeyHint": api_key_hint(api_key),
         # T-839: when the current session was saved (the session file's time; metadata only, never its contents).
-        "connectedSince": _session_saved_at() if token_valid else None,
+        "connectedSince": _login_at() if token_valid else None,
     }
 
 
-def _session_saved_at() -> str | None:
+def _login_at() -> str | None:
+    """T-839: the recorded login time of the current session (ZERODHA_LOGIN_AT), or None when it was not recorded."""
+    value = (_read_env("ZERODHA_LOGIN_AT") or "").strip()
     try:
-        return datetime.fromtimestamp(_ENV_LOCAL.stat().st_mtime, timezone.utc).isoformat()
-    except OSError:
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
         return None
+    return moment.astimezone(timezone.utc).isoformat() if moment.tzinfo else None
 
 
 def api_key_hint(api_key: str) -> str:
@@ -332,6 +335,9 @@ def _save_credentials(api_key: str, access_token: str, api_secret: str | None = 
             k, v = line.split("=", 1)
             existing[k.strip()] = v.strip()
     # Always overwrite these two; remove stale aliases
+    if existing.get("ZERODHA_ACCESS_TOKEN") != access_token or not existing.get("ZERODHA_LOGIN_AT"):
+        # T-839: when this session was created (a time, not a credential); a file's mtime also moves on other writes
+        existing["ZERODHA_LOGIN_AT"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     existing["ZERODHA_API_KEY"] = api_key
     if api_secret:
         existing["ZERODHA_API_SECRET"] = api_secret
@@ -377,6 +383,14 @@ def sync_insight_kite_session() -> None:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = f"ZERODHA_API_KEY={api_key}\nZERODHA_ACCESS_TOKEN={access_token}\n"
+    login_at = _login_at()
+    if login_at:   # T-839 / T-826: Insight reports the login time from this, not from the file's mtime
+        payload += f"ZERODHA_LOGIN_AT={login_at}\n"
+    try:
+        if path.read_text(encoding="utf-8") == payload:
+            return   # unchanged: a restart must not look like a new login
+    except OSError:
+        pass
     with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8", newline="\n", dir=str(path.parent),
                                      prefix=".kite-session-", suffix=".tmp") as tmp:
         tmp.write(payload)
