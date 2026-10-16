@@ -303,42 +303,40 @@ export default function TradeFile({row, ctx}) {
     {why ? <p className={styles.whyText} role="note">{WHY[chip.why] || ''}</p> : null}
     <div className={styles.body} data-testid="trade-file-body">
       <Summary p={p} ctx={ctx} open={open} />
-      <div className={styles.flow}>
-        <Step n={1} title="The alert that led to it" state="na" tag={['N/A', 'info']} learn={learn.alert} lead="No MIA alert is linked to this trade: you took it yourself.">
-          <Details><p className={styles.note}>No MIA alert link on this trade: {unavailableText('the Tracker sends no alert or idea link for personal legs', 'T-391.3')}. Alert time vs your fill, the premium move against the chase limit and the chased-fill cost ("idea entry / your fill", slippage in ₹/lot and R (acct), risk per lot before and after) show here once it exists.</p></Details>
-        </Step>
+      {/* T-855 (owner 16 Oct: the trade file wasted space on N/A boxes and a near-empty side column): steps with nothing to
+          show for a trade of your own are ONE row of chips (the full sentence on hover); the boxes that carry figures share
+          the full width, with the events (and the charges) as boxes of the same grid. */}
+      <ul className={styles.naRow} data-testid="na-steps" aria-label="Steps that do not apply to this trade">
+        <li className={styles.naChip} title={`No MIA alert link on this trade: ${unavailableText('the Tracker sends no alert or idea link for personal legs', 'T-391.3')}. ${learn.alert || ''}`}><span className={styles.stN} aria-hidden="true">1</span> Alert · none, you took it yourself</li>
+        <li className={styles.naChip} title={`Evidence exists for an Orchestrator idea only; this trade is not linked to one. ${learn.evidence || ''}`}><span className={styles.stN} aria-hidden="true">3</span> Evidence · not an MIA idea</li>
+        <li className={styles.naChip} title={`No Orchestrator approval: a trade of your own. ${learn.approval || ''}`}><span className={styles.stN} aria-hidden="true">5</span> Approval · your own trade</li>
+        {open ? <li className={styles.naChip} title={`The review is written from your fills and rules when the trade closes. ${learn.outcome || ''}`}><span className={styles.stN} aria-hidden="true">7</span> Outcome · written when it closes</li> : null}
+      </ul>
+      <div className={styles.flow} data-testid="trade-flow">
         <Step n={2} title="MIA rule levels for this position (not an idea)" learn={learn.idea} lead={levelsLead}>
           <Details><RuleLevels p={p} /></Details>
-        </Step>
-        <Step n={3} title="Evidence" state="na" tag={['N/A', 'info']} learn={learn.evidence}>
-          <p className={styles.note}>Evidence exists for an Orchestrator idea only; this trade is not linked to one.</p>
         </Step>
         <Step n={4} title="Risk and size" state={open && !isNum(p.risk_now?.stop) ? 'warn' : undefined} learn={learn.risk} lead={riskLead}>
           <Risk p={p} ctx={ctx} open={open} />
         </Step>
-        <Step n={5} title="Approval" state="na" tag={['N/A', 'info']} learn={learn.approval}>
-          <p className={styles.note}>No Orchestrator approval: a trade of your own.</p>
-        </Step>
         <Step n={6} title="My trade" state={open && stopReached(p) ? 'now' : undefined} learn={learn.trade} lead={tradeLead}>
           {open ? <OpenTrade p={p} ctx={ctx} /> : <ClosedTrade p={p} />}
         </Step>
-        <Step n={7} title="Outcome and what to learn" state={open ? 'na' : undefined} tag={open ? ['PENDING', 'info'] : null} learn={learn.outcome} lead={open ? null : ruleTally(closedReview(p, ctx).checks)}>
-          {open ? <p className={styles.note}>The review is written from your fills and rules when the trade closes.</p> : <Review p={p} ctx={ctx} />}
-        </Step>
-        <p className={styles.dim}>Decision support only: MIA never places, modifies or cancels an order.</p>
-      </div>
-      <aside className={styles.side}>
-        <div className={styles.card}>
+        {open ? null : <Step n={7} title="Outcome and what to learn" learn={learn.outcome} lead={ruleTally(closedReview(p, ctx).checks)}>
+          <Review p={p} ctx={ctx} />
+        </Step>}
+        <section className={styles.step} data-testid="trade-events">
           <h3>Events of this trade</h3>
           {events ? <ul className={styles.tl}>{events.map(e => <li key={`${e.type}-${e.at}`}><span className={styles.num}>{istHM(e.at) || DASH}</span><span title={e.message}>{eventLabel(e)}{isNum(e.price) ? ` · ${fmtPrice(e.price)}` : ''}</span></li>)}</ul>
             : Array.isArray(p.events) && p.events.length ? <><ul className={styles.tl}>{p.events.map((e, i) => <li key={`${e}-${i}`}><span className={styles.num}>{DASH}</span><span>{eventLabel({type: e})}</span></li>)}</ul><p className={styles.dim}>Event times are kept for today&apos;s legs only.</p></>
               : <p className={styles.dim}>No events recorded.</p>}
-        </div>
-        {!open ? <div className={styles.card}>
+        </section>
+        {!open ? <section className={styles.step}>
           <h3>Charges</h3>
           <pre className={styles.pre}>{fmtRupees(p.charges_since_entry, {signed: false})} · {p.charges_since_entry_basis || `UNAVAILABLE: ${p.charges_since_entry_reason || 'Tracker did not send charges_since_entry'}`}</pre>
-        </div> : null}
-      </aside>
+        </section> : null}
+      </div>
+      <p className={styles.dim}>Decision support only: MIA never places, modifies or cancels an order.</p>
     </div>
   </section>;
 }

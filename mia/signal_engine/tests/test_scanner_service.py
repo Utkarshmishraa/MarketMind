@@ -290,3 +290,30 @@ def test_stale_stored_history_gives_unknown_levels_not_wrong_ones(tmp_path):
     assert row["pdh"] is None and row["pdl"] is None and row["pdc"] == 99.5 and row["tag"] != "INSIDE"
     assert row["prefilter"]["ce"] is True                                                        # no tag required: unaffected
     assert h["scanner"]["stale_prev_session"] == 1 and h["scanner"]["with_pdh_pdl"] == 0
+
+
+def test_t847_two_stale_instruments_do_not_blank_the_scanner(tmp_path):
+    """T-847 (live 16 Oct 12:34): DEGRADED only by per-instrument data served the empty stale payload, so NIFTY's
+    PDH/PDL vanished from the premarket plan. Now the other rows and the index context stay; the stale names are listed."""
+    async def body(eng):
+        eng.health = lambda: {"status": "DEGRADED", "reason": "INSTRUMENT_DATA: ZZZ=STALE, YYY=STALE"}
+        partial = (await get(service.create_app(eng), "/scanner")).json()
+        eng.health = lambda: {"status": "DEGRADED", "reason": "INSTRUMENT_DATA: AAA=STALE; WEBSOCKET_DISCONNECTED"}
+        mixed = (await get(service.create_app(eng), "/scanner")).json()
+        return partial, mixed
+
+    partial, mixed = run_engine(tmp_path, body)
+    assert partial["stale"] is False and partial["reason"].startswith("PARTIAL: INSTRUMENT_DATA")
+    assert partial["stale_instruments"] == ["YYY", "ZZZ"]
+    assert [c["symbol"] for c in partial["context"]] == ["NIFTY 50"] and partial["context"][0]["pdh"] is not None
+    assert [r["symbol"] for r in partial["rising"]] == ["AAA"]
+    assert mixed["stale"] is True and mixed["context"] == [] and mixed["rising"] == []   # any other problem: all stale
+
+
+def test_t847_instrument_data_only_parses_the_health_reason():
+    from signal_engine import scanner as S
+    assert S.instrument_data_only("INSTRUMENT_DATA: ATHERENERG=STALE, JSWSTEEL=STALE") == ["ATHERENERG", "JSWSTEEL"]
+    assert S.instrument_data_only("INSTRUMENT_DATA: A=STALE; WARMUP: running") is None
+    assert S.instrument_data_only("") is None and S.instrument_data_only(None) is None
+    out = S.without_symbols({"context": [{"symbol": "A"}, {"symbol": "B"}], "rising": [{"symbol": "A"}]}, ["A"], reason="PARTIAL: x")
+    assert out["context"] == [{"symbol": "B"}] and out["rising"] == [] and out["stale_instruments"] == ["A"]

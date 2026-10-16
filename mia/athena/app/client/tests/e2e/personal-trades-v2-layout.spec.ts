@@ -334,7 +334,7 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
     if (width >= 1400) {
       const desktopFlow = await page.locator('[data-testid="trade-file-body"]').evaluate(body => {
         const summary = body.children[0] as HTMLElement;
-        const flow = body.children[1] as HTMLElement;
+        const flow = body.querySelector(':scope > [data-testid="trade-flow"]') as HTMLElement;   // T-855: the N/A chip row sits before it
         const sentence = summary.querySelector('[data-testid="trade-sentence"]') as HTMLElement;
         return {
           summaryWidth: summary.clientWidth,
@@ -346,7 +346,7 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
       });
       expect(desktopFlow.summaryWidth, 'the trade summary fills the full file width').toBeGreaterThanOrEqual(desktopFlow.availableWidth - 2);
       expect(desktopFlow.sentenceWidth, 'the plain-language sentence spans the summary card').toBeGreaterThanOrEqual(desktopFlow.contentWidth - 2);
-      expect(desktopFlow.stepColumns, 'the numbered steps use the wide-screen two-column layout').toBe(2);
+      expect(desktopFlow.stepColumns, 'the numbered steps use at least two columns on a wide screen (T-855: three when the file is wide)').toBeGreaterThanOrEqual(2);
     }
     // no horizontal page scroll and no clipped key text in the strip, list rows, key cards or ladder
     const layout = await page.evaluate(() => {

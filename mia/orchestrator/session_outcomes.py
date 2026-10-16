@@ -468,6 +468,7 @@ def journal_summary(live: list[dict]) -> dict:
             "median_minutes_to_act": median, "failure_vocabulary": list(idea_journal.FAILURE_CODES)}
 
 
+EXIT_EFFICIENCY_MIN_BEST_R = 0.25   # T-849: below this best move the ratio is noise (stated, not tuned)
 EXIT_EFFICIENCY_LABEL = "RESEARCH: exit efficiency (net R at the actual exit / best R the price path offered after entry)"
 
 
@@ -482,6 +483,10 @@ def exit_efficiency(r_multiple, costs_r, mfe_r) -> dict | None:
     if best <= 0:
         return {"value": None, "net_r": None, "best_r": best, "label": EXIT_EFFICIENCY_LABEL,
                 "reason": "never in favour after entry (best excursion <= 0 R): nothing to keep"}
+    if best < EXIT_EFFICIENCY_MIN_BEST_R:
+        # T-849 (live 16 Oct: -27.7 for a ~0.04 R best move): a tiny denominator makes the ratio meaningless
+        return {"value": None, "net_r": None, "best_r": best, "label": EXIT_EFFICIENCY_LABEL,
+                "reason": f"best excursion {best:.2f} R is under {EXIT_EFFICIENCY_MIN_BEST_R} R: too small to judge the exit"}
     net = r - (_num(costs_r) or 0.0)
     return {"value": round(net / best, 3), "net_r": round(net, 3), "best_r": best, "label": EXIT_EFFICIENCY_LABEL,
             "reason": None if _num(costs_r) is not None else "costs unknown: net R = gross R"}

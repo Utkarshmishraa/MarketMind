@@ -479,3 +479,20 @@ test('T-843/T-844 an option trade opens premium + underlying; a slow history rea
   await expect(pair.getByTestId('chart-v2-trade-underlying-pane').getByRole('heading', {name: 'NIFTY · underlying'})).toBeVisible();
   await expect(empty).toHaveCount(0, {timeout: 20_000});   // the history arrived
 });
+
+// T-853 (owner 16 Oct: "indicators or levels are only getting applied to options chart not on underlying"): the trade's
+// underlying chart draws the switched-on indicators and levels too.
+test('T-853 the underlying chart of a trade shows indicators and levels', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+  await page.goto('/chart?chart=v2');
+  await expect(page.getByTestId('chart-v2')).toBeVisible({timeout: 60_000});
+  const trades = page.locator('[data-rail="trades"]');
+  if (!(await trades.evaluate(el => (el as HTMLDetailsElement).open))) await trades.locator(':scope > summary').click();
+  await trades.locator('button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).first().click();
+  const under = page.getByTestId('chart-v2-trade-underlying-pane');
+  await expect(under).toBeVisible({timeout: 20_000});
+  await expect.poll(async () => Number(await under.getAttribute('data-overlays'))).toBeGreaterThan(0);
+  await expect.poll(async () => Number(await under.getAttribute('data-levels'))).toBeGreaterThan(0);   // fixture PDH / PDL
+});

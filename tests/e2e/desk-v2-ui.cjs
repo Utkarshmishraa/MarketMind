@@ -46,6 +46,7 @@ let slowMonitor = false, riskDayMode = 'ok';
 // reads it from GET /inbox/{event_id}. detailMode 'ok' | 'slow' (1.5 s) | 'fail' (503); detailCalls records each read.
 const DESK_DETAIL_KEYS = ['sizing', 'risk_day', 'time_facts', 'stop_check', 'exposure', 'guardrails', 'message', 'history', 'backtest'];
 let detailMode = 'ok';
+let dupIdea = false;   // T-856: /__fixture/dupidea?on=1 adds a newer ACTIVATED event for the idea of q:25100 (i-25100)
 let quoteFeed = null;   // T-826: /__fixture/quotefeed?state=UNAVAILABLE puts the shared quote-feed state on /monitor
 const detailCalls = [];
 const deskView = body => {
@@ -129,7 +130,9 @@ const riskDay = {daily_budget: 18000, daily_limit_r: 3, one_r: 6000, realised_ne
 const contract = (sym, type, extra = {}) => ({tradingsymbol: sym, option_type: type, lot_size: 65, underlying: 'NIFTY', strike: 25200, instrument_token: 9100, expiry: '2026-10-27', ...extra});
 const qItem = (id, minAgo, over = {}) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', title: `SIMULATED ${id}`, event_at: iso(minAgo), message: `SIMULATED idea ${id}`,
   payload: {symbol: 'NIFTY', event_type: 'NEW_IDEA', price: 100, idea_id: `i-${id}`, contract: contract(`NIFTY26OCT${id}CE`, 'CE', {display_name: `NIFTY OCT ${id} CE`}), detail: {stop: 80, targets: [130, 150], reasons: ['SIMULATED reason']}},
-  risk_gate: {verdict: 'PASS', checks: [{name: 'premium_chase', label: 'Premium chase', status: 'PASS', limit: 10, unit: 'percent'}]},
+  risk_gate: {verdict: 'PASS', checks: [{name: 'premium_chase', label: 'Premium chase', status: 'PASS', limit: 10, unit: 'percent'},
+    // T-852: as the live server sends it (no backtest statistics yet): informational, never a verdict
+    {name: 'historical_expectancy', label: 'Historical expectancy', status: 'UNAVAILABLE', non_blocking: true, reason: 'no backtest statistics yet (SIMULATED)'}]},
   liquidity: {verdict: 'OK', bid: 101, ask: 101.5, as_of: iso(0.05), lot_size: 65, spread_pct: 0.5, volume_lots: 480, oi_lots: 5200, limits: {max_spread_pct: 2.5, min_volume_lots: 50, min_oi_lots: 500}},
   sizing, risk_day: riskDay, stop_check: {label: 'OK', text: 'Stop 20 pts = 1.20 ATR(15m): OK.'},
   time_facts: {plan_exit_at: iso(-60), minutes_to_plan_exit: 60, fo_close_at: '15:40', dte_calendar: 14, unavailable: {theta: 'IV unavailable: Greeks not computed'}},
@@ -151,6 +154,7 @@ function monitor() {
     active, waiting: [{key: 'w1', link_id: 'L1', idea_id: 'i-w1', tradingsymbol: 'NIFTY26OCT25300CE', approved_at: iso(20), lapse_at: iso(-30), idea: {name: 'SIMULATED NIFTY OCT 25300 CE', entry: 90, stop: 70, targets: [110], events: [{type: 'ACTIVATED', at: iso(40)}]}}],
     queue: {items: [qItem('25100', 5), qItem('25150', 15, {liquidity: {verdict: 'OK', bid: 111, ask: 112, as_of: iso(0.05), lot_size: 65}}),
       ...(t603 ? [stockIdea('S1', 6, 'BUY'), stockIdea('S2', 8, 'SELL')] : []), ...(t603 && t603More ? [stockIdea('S3', 0.5, 'BUY')] : []),
+      ...(dupIdea ? [qItem('25100b', 2, {payload: {...qItem('25100', 2).payload, idea_id: 'i-25100', event_type: 'ACTIVATED'}})] : []),   // T-856
       ...(t652 ? [qItem('PE652', 3, {payload: {...qItem('PE652', 3).payload, side: 'SELL', contract: contract('NIFTY26OCT25000PE', 'PE', {strike: 25000, display_name: 'NIFTY OCT 25000 PE'})}})] : [])],
       blocked: [qItem('25200', 10, {blocked_by: ['LIQUIDITY_THIN'], liquidity: {verdict: 'THIN', bid: 99, ask: 104, reasons: ['spread 5% above the 2.5% limit'], lot_size: 65}})],
       held: [qItem('25250', 12, {payload: {...qItem('25250', 12).payload, backtest_hold: {code: 'NEG_EXPECTANCY', reason: 'SIMULATED negative expectancy'}}})],
@@ -186,6 +190,7 @@ const server = http.createServer((req, res) => {
   if (p === '/__fixture/t603') { t603 = u.searchParams.get('on') === '1'; t603More = u.searchParams.get('more') === '1'; return json(res, {t603, t603More}); }
   if (p === '/__fixture/t612') { t612 = u.searchParams.get('on') === '1'; return json(res, {t612}); }
   if (p === '/__fixture/t652') { t652 = u.searchParams.get('on') === '1'; return json(res, {t652}); }
+  if (p === '/__fixture/dupidea') { dupIdea = u.searchParams.get('on') === '1'; return json(res, {dupIdea}); }
   if (p === '/__fixture/acks') { acks.clear(); return json(res, {acks: 0}); }
   if (p === '/__fixture/extra') { extra = u.searchParams.get('on') === '1'; return json(res, {extra}); }
   if (p === '/api/orchestrator/monitor') {
@@ -395,7 +400,14 @@ const server = http.createServer((req, res) => {
         await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
         await page.waitForSelector('#desk-v2 .dv-row');
         await page.waitForFunction(() => document.querySelectorAll('#dv-watchpanel .dw-row').length === 7);
-        await fetchFixture('/__fixture/flood?on=1');   // an alert line exists (it must sit in the right column, never above the centre)
+        // T-846: on the wide desk the watchlist cards are folded under the list; open the fold to use them
+        if (vp.width >= 1200) {
+          assert.equal(await page.locator('#dv-watchpanel').isVisible(), false, `T-846 ${vp.width}: the watchlist cards start folded under the list`);
+          assert.match(await page.locator('#dv-wcards-toggle').textContent(), /Watchlist cards \(7\)/);
+          await page.locator('#dv-wcards-toggle').click();
+          await page.waitForFunction(() => document.querySelector('#dv-watchpanel').getBoundingClientRect().height > 0);
+        }
+        await fetchFixture('/__fixture/flood?on=1');   // an alert line exists (T-846: it sits in the strip above the case file)
         await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'));
         await page.waitForSelector('.dv-alertline:not([hidden])');
         await sleep(600);
@@ -409,7 +421,8 @@ const server = http.createServer((req, res) => {
             kase: R('.dv-case'), right: R('.dv-right'), head: R('.dv-case .dv-casehead'), why: R('.dv-case .dv-why'), decbar: R('.dv-case .dv-hdec'), flow: R('.dv-case .dv-flow'),
             ih: innerHeight, iw: innerWidth, ov: document.documentElement.scrollWidth - innerWidth, docH: document.documentElement.scrollHeight,
             cardCols: new Set(cards.map(c => Math.round(c.left))).size, cardH: cards.length ? Math.round(cards[0].height) : 0,
-            inRight: ['#dv-watchpanel', '.dv-rail', '.dv-hdrrow', '.dv-fxbanners', '.dv-banners'].every(s => right.contains(document.querySelector(s))),
+            inRight: ['.dv-rail', '.dv-hdrrow', '.dv-fxbanners', '.dv-banners'].every(s => right.contains(document.querySelector(s))),
+            panelInList: document.querySelector('.dv-listcol').contains(document.querySelector('#dv-watchpanel')),
             linesInRail: parentIs('dv-rail'), linesInList: parentIs('dv-listcol'),
             listBelowWatch: document.querySelector('.dv-listcol').getBoundingClientRect().top >= panel.bottom - 1};
         });
@@ -417,19 +430,20 @@ const server = http.createServer((req, res) => {
         console.log(`[layout ${tag}] ${JSON.stringify({three: g.three, list: g.list, kase: g.kase, right: g.right, watch: g.watch, docH: g.docH, cardCols: g.cardCols, cardH: g.cardH})}`);
         assert.ok(g.ov <= 1, `${tag}: no horizontal scroll (${g.ov}px)`);
         if (vp.width >= 1200) {
-          assert.equal(g.three, true, `${tag}: three columns`);
-          // side by side: LEFT | CENTRE | RIGHT, all starting just under the strip and ending inside the viewport
-          assert.ok(g.list.r <= g.kase.l && g.kase.r <= g.right.l, `${tag}: columns side by side ${JSON.stringify({list: g.list, kase: g.kase, right: g.right})}`);
-          for (const [k, r] of Object.entries({list: g.list, kase: g.kase, right: g.right})) {
-            assert.ok(r.t >= g.strip.b && r.t <= g.strip.b + 12, `${tag}: ${k} starts just under the strip ${JSON.stringify(r)} strip ${JSON.stringify(g.strip)}`);
-            assert.ok(r.b <= g.ih && r.b >= g.ih - 16, `${tag}: ${k} runs to the bottom of the viewport ${JSON.stringify(r)}`);
-          }
-          assert.ok(g.kase.w > g.list.w && g.kase.w > g.right.w, `${tag}: the centre (case file) is the widest column`);
+          assert.equal(g.three, true, `${tag}: the wide desk layout`);
+          // T-846 (owner 16 Oct: one list, details on one side): LEFT = the one list | CENTRE = the strip above the case file;
+          // no third column. The list and the strip start just under the top strip; the list and the case run to the bottom.
+          assert.ok(g.list.r <= g.kase.l && g.list.r <= g.right.l, `${tag}: list | centre side by side ${JSON.stringify({list: g.list, kase: g.kase, right: g.right})}`);
+          assert.ok(Math.abs(g.right.l - g.kase.l) <= 1 && Math.abs(g.right.r - g.kase.r) <= 1 && g.right.b <= g.kase.t, `${tag}: the context strip sits above the case file, same width ${JSON.stringify({right: g.right, kase: g.kase})}`);
+          assert.ok(g.kase.r >= g.iw - 16, `${tag}: no third column: the case file runs to the right edge (${g.kase.r} of ${g.iw})`);
+          for (const [k, r] of Object.entries({list: g.list, right: g.right})) assert.ok(r.t >= g.strip.b && r.t <= g.strip.b + 12, `${tag}: ${k} starts just under the strip ${JSON.stringify(r)} strip ${JSON.stringify(g.strip)}`);
+          for (const [k, r] of Object.entries({list: g.list, kase: g.kase})) assert.ok(r.b <= g.ih && r.b >= g.ih - 16, `${tag}: ${k} runs to the bottom of the viewport ${JSON.stringify(r)}`);
+          assert.ok(g.kase.w > g.list.w * 2, `${tag}: the case file is the wide column (${g.kase.w} vs list ${g.list.w})`);
           assert.ok(g.docH <= g.ih + 2, `${tag}: no page-level vertical scroll (document ${g.docH}, viewport ${g.ih})`);
-          assert.ok(g.inRight && g.linesInRail, `${tag}: header row, banners, alert lines and watchlist all sit in the right column`);
-          assert.ok(g.watch.l >= g.right.l && g.watch.r <= g.right.r && g.cardCols === 1, `${tag}: the watch cards stack in one column on the right (${g.cardCols})`);
+          assert.ok(g.inRight && g.linesInRail, `${tag}: context row, banners and alert lines sit in the strip above the case file`);
+          assert.ok(g.panelInList && g.watch.l >= g.list.l && g.watch.r <= g.list.r && g.cardCols === 1, `${tag}: the watch cards stack in one column under the list (${g.cardCols})`);
           assert.ok(!(await page.locator('.dv-lane[data-lane="approve"] .dv-row', {hasText: /APPROACHING/}).count()), `${tag}: no APPROACHING row in To approve`);
-          if (vp.width === 1920) assert.equal((await stripFits(page)).rows, 1, '1920: strip one row');
+          if (vp.width === 1920) { const sf = await stripFits(page); assert.equal(sf.rows, 1, `1920: strip one row ${JSON.stringify(sf)}`); }
           // a click (or Enter / Space) on a To-approve row, a My-trades row and a watch card loads it into the centre, with
           // the header, "Why am I seeing this" and the decision bar inside the viewport, and no card modal
           const mineKey = await page.evaluate(() => document.querySelector('.dv-lane[data-lane="active"] .dv-row:not(.dv-closedgrp)')?.dataset.key);
@@ -466,7 +480,7 @@ const server = http.createServer((req, res) => {
           assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), 'q:25100', `${tag}: Charts also selects its case`);
           await page.keyboard.press('Escape');
           await page.waitForSelector('.dw-modal', {state: 'hidden'});
-          // an URGENT-style banner lands in the right column and never moves the centre.
+          // an URGENT-style banner lands in the fixed-height strip and never moves the case file (T-846).
           // T-524 (T-520 review edge case): THREE stacked URGENT/CRITICAL banners with the watchlist open (7 cards) on the
           // shortest desk screen: the case header and the Approve / Reject bar stay inside the viewport and the page never grows.
           const before = (await geo()).head;
@@ -484,7 +498,7 @@ const server = http.createServer((req, res) => {
           for (let i = 0; i < 10; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
           await sleep(300);
           const cls2 = await page.evaluate(() => window.__cls2);
-          assert.ok(cls2 < 0.001, `${tag}: CLS ${cls2} across polls (three columns)`);
+          assert.ok(cls2 < 0.001, `${tag}: CLS ${cls2} across polls (list + case file)`);
           measures[`${tag} CLS`] = cls2;
           await page.locator('.dv-row[data-key="q:25100"]').click();
           await sleep(150);
@@ -499,7 +513,7 @@ const server = http.createServer((req, res) => {
         await ctx.close();
       }
       await fetchFixture('/__fixture/watchrows?n=0');
-      console.log('[ok] T-546 three-column layout (supersedes T-520 regions)');
+      console.log('[ok] T-546 / T-846 one list + wide case file (supersedes T-520 regions and the T-606 right column)');
     }
     {   // T-611 (user 9 Oct ~19:30 "space utilisation is high and information visible is low"; Q5/Q6 9 Oct ~20:05): the case file
       // as seven steps in boxes. At 1366x768, 1536x730 and 1673x908: every step (box or chip) and Approve / Reject are on screen
@@ -540,16 +554,16 @@ const server = http.createServer((req, res) => {
             assert.ok(m.dec.every(d => d.b <= m.head.b && d.t >= m.kase.t && d.r <= m.kase.r), `${tag}: the decision buttons sit inside the header ${JSON.stringify(m.dec)}`);
             assert.ok(m.head.h <= 92, `${tag}: header ${Math.round(m.head.h)} px (three short lines at most)`);
           } else assert.equal(m.dec.length, 0, `${tag} ${key}: no decision buttons on a ${key} row`);
-          if (vp.width === 1366) assert.ok(m.caseW >= 560, `${tag}: the centre is ${Math.round(m.caseW)} px wide (right column clamp)`);
+          if (vp.width === 1366) assert.ok(m.caseW >= 900, `${tag}: T-846 the case file takes the old right column's width (${Math.round(m.caseW)} px)`);
           if ([1366, 1673].includes(vp.width) && key !== 'wait:w1') await page.screenshot({path: path.join(SHOTS, `t611-${vp.width}-${key.replace(/[^a-z0-9]/gi, '_')}.png`)});
         }
         // T-622 on a fresh page (no gesture yet, so "Enable sound" shows): every sound control sits inside the sound row and the
         // right column, none overlaps the bias chip, the row never scrolls or clips; no desk text below 12 px
         const snd = await page.evaluate(() => {
-          const right = document.querySelector('.dv-right').getBoundingClientRect(), sb = document.querySelector('.dv-soundbar'), sr = sb.getBoundingClientRect();
+          const right = document.querySelector('.dv-strip').getBoundingClientRect(), sb = document.querySelector('.dv-soundbar'), sr = sb.getBoundingClientRect();   // T-854: the sound group lives in the top strip
           const chip = document.querySelector('.dv-hdrrow .dw-slot').getBoundingClientRect();
           const ctl = [...sb.querySelectorAll('#fx-ctl > *, .sound-btn')].filter(n => n.offsetParent !== null && getComputedStyle(n).display !== 'none').map(n => [n.className, n.getBoundingClientRect()]);
-          return {enable: Boolean([...sb.querySelectorAll('.fx-enable')].find(n => n.offsetParent)), bad: ctl.filter(([, r]) => r.right > sr.right + 0.5 || r.bottom > sr.bottom + 0.5 || r.right > right.right + 0.5 || (r.top < chip.bottom - 1 && r.bottom > chip.top + 1)).map(([c]) => c),
+          return {enable: Boolean([...sb.querySelectorAll('.fx-enable')].find(n => n.offsetParent)), bad: ctl.filter(([, r]) => r.right > sr.right + 0.5 || r.bottom > sr.bottom + 0.5 || r.right > right.right + 0.5 || (r.top < chip.bottom - 1 && r.bottom > chip.top + 1 && r.left < chip.right - 1 && r.right > chip.left + 1)).map(([c]) => c),
             cut: sb.scrollWidth > sb.clientWidth + 1 || sb.scrollHeight > sb.clientHeight + 1,
             small: [...document.querySelectorAll('#desk-v2 *')].filter(n => n.offsetParent && [...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim()) && parseFloat(getComputedStyle(n).fontSize) < 12).map(n => `${n.tagName}.${n.className}:${getComputedStyle(n).fontSize}`).slice(0, 8)};
         });
@@ -617,7 +631,7 @@ const server = http.createServer((req, res) => {
         const page = await ctx.newPage();
         page.on('pageerror', e => errors.push(`${tag}: ${e}`));
         await page.addInitScript(() => {
-          try { localStorage.setItem('mia-dw-collapsed', '0'); } catch { /* preference only */ }
+          try { localStorage.setItem('mia-dw-collapsed', '0'); localStorage.setItem('mia-desk-wcards-open', '1'); } catch { /* preference only */ }
           window.__cls3 = 0;
           try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls3 += e.value; }).observe({type: 'layout-shift'}); } catch { /* no API */ }
         });
@@ -743,7 +757,7 @@ const server = http.createServer((req, res) => {
         await fetchFixture('/__fixture/t603?on=1');
         // T-546 three columns still hold with the tab row (columns start under the strip, no page scroll)
         const g = await page.evaluate(() => { const R = s => document.querySelector(s).getBoundingClientRect(); return {strip: R('.dv-strip').bottom, list: R('.dv-listcol').top, kase: R('.dv-case').top, right: R('.dv-right').top, tabs: R('.dv-desktabs'), docH: document.documentElement.scrollHeight, ih: innerHeight, ov: document.documentElement.scrollWidth - innerWidth}; });
-        assert.ok([g.list, g.kase, g.right].every(t => t >= g.strip && t <= g.strip + 12) && g.docH <= g.ih + 2 && g.ov <= 1, `${tag}: three columns intact ${JSON.stringify(g)}`);
+        assert.ok([g.list, g.right].every(t => t >= g.strip && t <= g.strip + 12) && g.kase > g.right && g.docH <= g.ih + 2 && g.ov <= 1, `${tag}: T-846 list + strip under the top strip, case file under the context strip ${JSON.stringify(g)}`);
         // T-785 (owner 15 Oct 09:14): the old fixed 62 px block made two-line tab labels overlap the Other / All row; the
         // first row now grows with its labels. Still bounded (one extra label line at most) and never overlapping (T-785
         // checks below); the three columns and the no-page-scroll rule above still hold with the taller block.
@@ -811,7 +825,7 @@ const server = http.createServer((req, res) => {
         const page = await ctx.newPage();
         page.on('pageerror', e => errors.push(`${tag}: ${e}`));
         await page.addInitScript(() => {
-          try { localStorage.setItem('mia-dw-collapsed', '0'); } catch { /* preference only */ }
+          try { localStorage.setItem('mia-dw-collapsed', '0'); localStorage.setItem('mia-desk-wcards-open', '1'); } catch { /* preference only */ }
           window.__cls7 = 0;
           try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls7 += e.value; }).observe({type: 'layout-shift'}); } catch { /* no API */ }
         });
@@ -839,16 +853,16 @@ const server = http.createServer((req, res) => {
           await page.waitForFunction(id => document.querySelector('.dv-dtab[aria-selected="true"]')?.dataset.tab === id, t);
           await sleep(150);
           const w = await where(), lanes = await model();
-          assert.deepEqual(w.left, ['approve', 'waiting', 'active', 'ended'], `${tag} ${t}: the left column = To approve, Approved · waiting, Active, Ended today`);
-          assert.deepEqual(w.right, ['watching'], `${tag} ${t}: the right column holds Watching only (lanes)`);
+          // T-846 (owner 16 Oct, supersedes the T-606 / T-612 right column): ONE list holds every lane in lifecycle order
+          assert.deepEqual(w.left, ['approve', 'waiting', 'active', 'watching', 'ended'], `${tag} ${t}: the one list = To approve, Approved · waiting, Active, Watching, Ended today`);
+          assert.deepEqual(w.right, [], `${tag} ${t}: no lane outside the list`);
           assert.ok(w.stripFirst, `${tag} ${t}: the stage strip sits at the top of the left column, under the tabs`);
           assert.ok(w.stage.h <= 28 && w.stageTops === 1 && !w.stageCut.length, `${tag} ${t}: stage strip one line, <= 28 px, no count cut ${JSON.stringify([w.stage, w.stageCut])}`);
           for (const id of ['approve', 'waiting', 'active', 'ended']) assert.equal(w.counts[id], lanes[id], `${tag} ${t}: the ${id} count = its lane`);
           assert.equal(w.closed, 0, `${tag} ${t}: no closed trade and no closed fold on the desk`);
           assert.doesNotMatch(w.stripText, /P&L|Net [−+-]?₹|Back ₹/, `${tag} ${t}: no P&L pill and no P&L figure in the strip`);
           assert.ok(w.metrics.every(m => !/₹/.test(m)), `${tag} ${t}: Active rows show R, never ₹ P&L ${JSON.stringify(w.metrics)}`);
-          const tops = [w.rail, w.watching, w.panel].filter(Boolean).map(r => r.t);
-          assert.ok(tops.every((v, i) => !i || v > tops[i - 1]), `${tag} ${t}: right column order alerts, Watching, cards ${JSON.stringify([w.rail, w.watching, w.panel])}`);
+          assert.ok(!w.watching || (w.watching.l >= w.list.l - 1 && w.watching.r <= w.list.r + 1), `${tag} ${t}: Watching sits in the list column ${JSON.stringify([w.watching, w.list])}`);
           assert.ok(w.docH <= w.ih + 2 && w.ov <= 1, `${tag} ${t}: no page scroll`);
         }
         // Option buying: the personal open positions and the idea-linked one are in Active, tracked with their alerts
@@ -881,19 +895,19 @@ const server = http.createServer((req, res) => {
         const paper = ended.find(r => r.k === 'end:i-paper');
         assert.ok(paper && paper.flags.includes('PAPER') && /paper: T1 ✓/.test(paper.sub), `${tag}: the unapproved idea's result is a labelled paper outcome in Ended today ${JSON.stringify(paper)}`);
         assert.equal(active.some(k => /paper/.test(k)), false, `${tag}: a paper idea is never Active (Q8)`);
-        // the strip's Watch count scrolls the right column to the watch stage; Active to its lane
+        // the strip's Watch count scrolls the list to the watch stage; Active to its lane
         await page.locator('.dv-stagebtn[data-stage="active"]').click();
         await sleep(200);
         assert.ok(await page.evaluate(() => { const l = document.querySelector('.dv-lane[data-lane="active"]').getBoundingClientRect(), c = document.querySelector('.dv-list').getBoundingClientRect(); return l.top >= c.top - 1 && l.top < c.bottom; }), `${tag}: Active scrolled into view`);
-        // j / k: the left lanes in stage order, then the right column
+        // j / k: the lanes of the one list in stage order
         const leftKeys = [...await rowsOf('approve'), ...await rowsOf('waiting')];
         await page.locator(`.dv-row[data-key="${leftKeys[leftKeys.length - 1]}"]`).click();
         await page.keyboard.press('j');
         assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), active[0], `${tag}: j steps from Approved · waiting into Active`);
         await page.keyboard.press('g'); await page.keyboard.press('3');
         assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), active[0], `${tag}: g then 3 = Active`);
-        await page.keyboard.press('g'); await page.keyboard.press('4');
-        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), ended[0].k, `${tag}: g then 4 = Ended today`);
+        await page.keyboard.press('g'); await page.keyboard.press('5');
+        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), ended[0].k, `${tag}: g then 5 = Ended today (T-846: Watching is lane 4 of the one list)`);
         await page.waitForSelector('.dv-case .dv-box[data-step="alert"]');
         assert.match(await page.locator('.dv-case .dv-kind').textContent(), /Ended today · read-only/);
         assert.equal(await page.locator('.dv-case .dv-hdec').count(), 0, `${tag}: an ended idea has no decision buttons`);
@@ -1041,7 +1055,7 @@ const server = http.createServer((req, res) => {
         const page = await ctx.newPage();
         page.on('pageerror', e => errors.push(`${tag}: ${e}`));
         await page.addInitScript(() => {
-          try { localStorage.removeItem('mia-dw-collapsed'); } catch { /* preference only */ }
+          try { localStorage.removeItem('mia-dw-collapsed'); localStorage.setItem('mia-desk-wcards-open', '1'); } catch { /* preference only */ }   // T-846: the cards fold open
           window.__cls3 = 0;
           try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls3 += e.value; }).observe({type: 'layout-shift'}); } catch { /* no API */ }
         });
@@ -1081,7 +1095,7 @@ const server = http.createServer((req, res) => {
         for (const c of m.cards) {
           assert.deepEqual(c.slots, ['Stop', 'Target 1', 'Target 2', 'Target 3', 'Invalidation'], `${tag}: ${c.key} right column has every level slot`);
           assert.ok(c.rightOfLeft, `${tag}: ${c.key} levels column sits to the right of the details`);
-          assert.deepEqual(c.cut, [], `${tag}: ${c.key} nothing clipped horizontally`);
+          assert.deepEqual(c.cut, [], `${tag}: ${c.key} nothing clipped horizontally ${JSON.stringify(c.cut)}`);
           assert.ok(c.checkFits, `${tag}: ${c.key} the Check line fits its two lines`);
           assert.equal(c.ellipsis, 0, `${tag}: ${c.key} no ellipsis on the trigger / Check`);
           assert.deepEqual(c.rows, [0, 18, 36, 54, 72, 90], `${tag}: ${c.key} levels on the 18 px rhythm`);
@@ -1133,7 +1147,7 @@ const server = http.createServer((req, res) => {
       const ctx = await frozenContext({viewport: vp, timezoneId: 'Asia/Kolkata'});
       const page = await ctx.newPage();
       page.on('pageerror', e => errors.push(`cards: ${e}`));
-      await page.addInitScript(() => { try { localStorage.setItem('mia-dw-collapsed', '0'); } catch { /* preference only */ } });
+      await page.addInitScript(() => { try { localStorage.setItem('mia-dw-collapsed', '0'); localStorage.setItem('mia-desk-wcards-open', '1'); } catch { /* preference only */ } });
       await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
       await page.waitForSelector('#desk-v2 .dv-row');
       await page.waitForFunction(() => document.querySelectorAll('#dv-watchpanel .dw-row').length === 7);
@@ -1291,6 +1305,21 @@ const server = http.createServer((req, res) => {
       await ctx.close();
       console.log('[ok] T-826 quote-feed banner');
     }
+    {   // T-856 (owner 16 Oct: CGPOWER OCT 850 CE twice in "To approve · one row per idea"): two pending events of ONE idea
+      // (IDEA, then ACTIVATED) show as one row, on the newest event, which says how many earlier events it replaces.
+      await fetchFixture('/__fixture/dupidea?on=1');
+      const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+      const page = await ctx.newPage();
+      page.on('pageerror', e => errors.push(`T-856: ${e}`));
+      await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+      await page.waitForSelector('#desk-v2 .dv-row[data-key="q:25100b"]');
+      assert.equal(await page.locator('.dv-row[data-key="q:25100"]').count(), 0, 'T-856: the older event of the idea has no row of its own');
+      assert.equal(await page.locator('.dv-row[data-key="q:25100b"]').count(), 1, 'T-856: one row for the idea, on its newest event');
+      assert.match(await page.locator('.dv-row[data-key="q:25100b"] .dv-rsub').textContent(), /\+1 earlier event/, 'T-856: the row counts the older event');
+      await fetchFixture('/__fixture/dupidea?on=0');
+      await ctx.close();
+      console.log('[ok] T-856 one row per idea');
+    }
     for (const vp of [{width: 1366, height: 768}, {width: 1920, height: 1080}, {width: 390, height: 844}]) {
       const tag = `${vp.width}x${vp.height}`, phone = vp.width <= 700;
       acks = new Map(); posts.length = 0;
@@ -1314,8 +1343,8 @@ const server = http.createServer((req, res) => {
       // T-612: the wide desk's left list = the idea lifecycle; the right column holds Watching
       if (phone) assert.deepEqual(lanes, ['active', 'waiting', 'approve', 'watching', 'ended']);
       else {
-        assert.deepEqual(await page.locator('.dv-list .dv-lane').evaluateAll(ns => ns.map(n => n.dataset.lane)), ['approve', 'waiting', 'active', 'ended'], `${tag}: left lanes`);
-        assert.deepEqual(await page.locator('.dv-right .dv-lane').evaluateAll(ns => ns.map(n => n.dataset.lane)), ['watching'], `${tag}: right-column lanes`);
+        assert.deepEqual(await page.locator('.dv-list .dv-lane').evaluateAll(ns => ns.map(n => n.dataset.lane)), ['approve', 'waiting', 'active', 'watching', 'ended'], `${tag}: T-846 one list holds every lane`);
+        assert.deepEqual(await page.locator('.dv-right .dv-lane').evaluateAll(ns => ns.map(n => n.dataset.lane)), [], `${tag}: T-846 no lane outside the list`);
       }
       const keys = await page.locator('.dv-row').evaluateAll(ns => ns.map(n => n.dataset.key));
       assert.equal(new Set(keys).size, keys.length, 'one row per subject');
@@ -1508,6 +1537,8 @@ const server = http.createServer((req, res) => {
         await page.locator('.dv-row[data-key="q:25100"]').click();
         const approveCount = () => page.locator('.dv-step[data-step="decision"] button', {hasText: /^Approve/}).count();
         assert.equal(await approveCount(), 1);
+        // T-852: a PASS card whose only UNAVAILABLE check is informational (no backtest statistics) reads DECIDE
+        assert.match(await page.locator('.dv-row[data-key="q:25100"]').getAttribute('aria-label'), /DECIDE/, 'T-852: an informational UNAVAILABLE check never relabels a PASS card');
         assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-rsub').textContent(), /now 112\.00 \(\+12\.0%\)/);
         assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-tags').textContent(), /CHASE/);
         assert.match(await page.locator('.dv-step[data-step="idea"]').textContent(), /SL 80\.00 \(−20\.00 = −₹1,300\/lot, −0\.22 R\)/);
@@ -1746,7 +1777,10 @@ const server = http.createServer((req, res) => {
       const strip = await stripFits(page);
       measures[`1920 strip at ${hm} ${mode}`] = strip;
       assert.equal(strip.rows, 1, `strip wraps at ${hm} ${mode}: ${JSON.stringify(strip)}`);
-      assert.deepEqual(strip.clipped, [], `no pill text is cut at ${hm}: ` + JSON.stringify(strip.widths));
+      // T-854 (owner 16 Oct: the sound controls moved into this strip): when the strip is full (Enable sound still shown),
+      // ONLY the daily-budget pill may shorten (ellipsis), and its title carries the full figure; every other pill is never cut
+      assert.deepEqual(strip.clipped.filter(t => !/^(Daily|Day) budget/.test(t)), [], `no other pill text is cut at ${hm}: ` + JSON.stringify(strip.widths));
+      assert.match(await page.locator('.dv-strip .dv-budget').getAttribute('title') || '', /daily loss budget/, `${hm}: the budget pill keeps its full text in its title`);
       if (mode === 'LIVE') assert.match(await page.locator('.dv-strip').textContent(), /frozen/, 'closing auction: index shown as frozen');
       else assert.match(await page.locator('.dv-phase').textContent(), /CLOSED/);
       if (mode === 'CLOSED') {   // 8 Oct 2026 (user decision): Today's summary is shown after 15:45 IST

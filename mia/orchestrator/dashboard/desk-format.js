@@ -135,7 +135,10 @@
   // it UNAVAILABLE (incomplete), never green. BLOCKED when a check failed.
   function gateVerdict(g) {
     const checks = g.checks || [];
-    const unavailable = checks.filter(c => c.status === 'UNAVAILABLE').length;
+    // T-852 (owner 16 Oct: "all the ideas to approve are either blocked or unavailable"): a check the server marks
+    // non_blocking (risk.yaml idea_gate.non_blocking_checks: historical_expectancy, risk_reward) never decides the
+    // verdict there, so it never turns a PASS card into UNAVAILABLE here (it stays on the card as information)
+    const unavailable = checks.filter(c => c.status === 'UNAVAILABLE' && !c.non_blocking).length;
     const ran = checks.filter(c => c.status === 'PASS' || c.status === 'FAIL').length;
     if (g.verdict === 'BLOCK') return {text: 'BLOCKED', cls: 'block', unavailable, ran, total: checks.length};
     if (unavailable || g.verdict === 'UNAVAILABLE') return {text: 'UNAVAILABLE', cls: 'na', unavailable, ran, total: checks.length};

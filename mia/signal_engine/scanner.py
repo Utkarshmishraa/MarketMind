@@ -430,6 +430,32 @@ def thresholds(scfg) -> dict:
             "prefilter": {"enabled": scfg.prefilter.enabled, "require_tag": scfg.prefilter.require_tag}}
 
 
+INSTRUMENT_DATA = "INSTRUMENT_DATA: "
+
+
+def instrument_data_only(reason) -> list[str] | None:
+    """T-847 (live 16 Oct: ATHERENERG and JSWSTEEL STALE blanked the whole scanner, index PDH/PDL included): the symbols
+    named when per-instrument data is the ONLY health problem ("INSTRUMENT_DATA: A=STALE, B=STALE"); None otherwise
+    (WebSocket down, session invalid, warm-up, ... keep the whole payload stale)."""
+    parts = [p.strip() for p in str(reason or "").split(";") if p.strip()]
+    if not parts or not all(p.startswith(INSTRUMENT_DATA) for p in parts):
+        return None
+    symbols = [item.split("=", 1)[0].strip() for p in parts for item in p[len(INSTRUMENT_DATA):].split(",") if item.strip()]
+    return sorted(set(symbols)) or None
+
+
+def without_symbols(payload: dict, symbols: list[str], *, reason: str) -> dict:
+    """A copy of a scanner payload with the named symbols' rows removed from every list and named in
+    ``stale_instruments``; the payload is not stale as a whole. Pure: the cached payload is never edited."""
+    drop = set(symbols)
+    out = dict(payload)
+    for key in ("context", "rising", "falling", "breakouts", "breakdowns"):
+        out[key] = [r for r in payload.get(key) or [] if not (isinstance(r, dict) and r.get("symbol") in drop)]
+    out["reason"] = reason
+    out["stale_instruments"] = sorted(drop)
+    return out
+
+
 def stale_payload(scfg, *, reason: str, now: datetime, session_open: bool = False, universe: int = 0, mode: str = "observe") -> dict:
     """The 200 answer while the engine is DISABLED / DEGRADED / not warm: stale, a reason and empty lists (never an error)."""
     return {"as_of": to_ist(now).replace(microsecond=0).isoformat(), "session_open": session_open, "mode": mode,

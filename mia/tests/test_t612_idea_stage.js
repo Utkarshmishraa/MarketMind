@@ -14,14 +14,16 @@ const ev = (...list) => list.map(([type, hm]) => ({type, at: at(hm)}));
 test('STAGES registry: six desk stages in lifecycle order, each with its column (and lane for the left ones)', () => {
   assert.deepEqual(M.STAGES.map(s => s.id), ['watch', 'trigger', 'approve', 'waiting', 'active', 'ended']);
   assert.deepEqual(M.STAGES.map(s => s.order), [1, 2, 3, 4, 5, 6]);
-  assert.deepEqual(M.STAGES.filter(s => s.column === 'right').map(s => s.id), ['watch', 'trigger']);
-  for (const s of M.STAGES.filter(x => x.column === 'left')) assert.ok(M.LANES.some(l => l.id === s.lane), `${s.id} has a lane`);
+  // T-846: every stage is on the left (one list); Watch / Trigger jump to the Watching lane / the cards under the list
+  assert.deepEqual(M.STAGES.filter(s => s.column !== 'left').map(s => s.id), []);
+  for (const s of M.STAGES.filter(x => x.lane)) assert.ok(M.LANES.some(l => l.id === s.lane), `${s.id} has a lane`);
+  assert.deepEqual(M.STAGES.filter(s => !s.lane).map(s => s.id), ['watch', 'trigger']);
 });
 
 test('T-736 stage names and totals explain the lane without changing paper/watch semantics', () => {
   assert.deepEqual(M.STAGES.map(s => s.label), ['Watch', 'Trigger', 'To approve', 'Waiting', 'Open', 'Ended']);
   assert.deepEqual(M.STAGES.map(s => s.destination), [
-    'right-hand Watching list', 'right-hand watchlist cards', 'left-hand To approve lane',
+    'Watching lane in the list', 'watchlist cards under the list', 'left-hand To approve lane',
     'left-hand Approved · waiting lane', 'left-hand Active lane', 'left-hand Ended today lane',
   ]);
   const desk = {lanes: [

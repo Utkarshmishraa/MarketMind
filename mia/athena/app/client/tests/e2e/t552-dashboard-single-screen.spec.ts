@@ -243,7 +243,9 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   changed = true;
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect.poll(() => indexRequests, {timeout: 10_000}).toBeGreaterThan(requestsBeforeChange);
-  await expect(niftyValue).toContainText('25,185.3');
+  // 16 Oct: 10/10 alone, but twice red in the parallel release gate (the refetch landed, the re-render came after the
+  // 5 s default); the same 10 s budget as the request poll above, same content asserted
+  await expect(niftyValue).toContainText('25,185.3', {timeout: 10_000});
   const ticks = () => page.evaluate(() => (window as unknown as {__ticks: string[]}).__ticks);
   await expect.poll(async () => (await ticks()).filter(t => /^NIFTY 50/.test(t)), {timeout: 5_000}).toEqual([expect.stringMatching(/\|up$/)]);
   expect((await ticks()).filter(t => /^NIFTY BANK/.test(t))).toEqual([]);

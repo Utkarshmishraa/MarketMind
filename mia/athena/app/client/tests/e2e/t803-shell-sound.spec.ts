@@ -29,7 +29,9 @@ const AUDIO = `(() => {
 
 async function setup(page: Page, delayed = false, muted = false) {
   await page.clock.install({time: AT});
-  await page.clock.pauseAt(AT);
+  // 16 Oct gate: pausing at exactly the install time failed ("Cannot fast-forward to the past") once a tick had passed;
+  // one second ahead is always in the future
+  await page.clock.pauseAt(new Date(AT.getTime() + 1000));
   await page.addInitScript(AUDIO.replace('muted:false', `muted:${muted}`));
   let release!: () => void;
   const frameReady = new Promise<void>(resolve => {release = resolve;});

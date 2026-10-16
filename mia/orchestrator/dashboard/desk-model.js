@@ -47,7 +47,11 @@
   // T-612: LEFT = the idea lifecycle in order (To approve, Approved · waiting, Active, Ended today); RIGHT = the watch
   // stage (Today's plan, picks, observed) under the alerts and the watchlist cards (Q7). Ended today folds (collapsed by
   // default); Watching folds as before.
-  const COLUMNS = Object.freeze({left: Object.freeze(['approve', 'waiting', 'active', 'ended']), right: Object.freeze(['watching']), rightEnd: Object.freeze([])});
+  // T-846 (owner 16 Oct ~12:25: "details on left and right are same... only show details on one side (left)"; supersedes
+  // T-606 / T-612 Q7): the same idea showed up to three times (a To approve row, a Watching row and a watchlist card in the
+  // right column). ONE list on the left holds every lane in lifecycle order; the right column is gone and the case file
+  // takes its width.
+  const COLUMNS = Object.freeze({left: Object.freeze(['approve', 'waiting', 'active', 'watching', 'ended']), right: Object.freeze([]), rightEnd: Object.freeze([])});
   const FOLDABLE_LANES = Object.freeze(['watching', 'ended']);
   const FOLDED_BY_DEFAULT = Object.freeze(['ended']);
   // The display order of the lanes, which is also the j / k order and the "g then 1-5" numbering: on the three-column desk
@@ -56,8 +60,8 @@
   const laneOrder = threeCol => (threeCol ? [...COLUMNS.left, ...COLUMNS.right, ...COLUMNS.rightEnd] : LANES.map(l => l.id));
   // T-612.1 / T-612.2: the eight desk stages (expert table 2.1) folded into the six the desk shows; column = where it lives
   const STAGES = Object.freeze([
-    Object.freeze({id: 'watch', label: 'Watch', destination: 'right-hand Watching list', order: 1, column: 'right'}),
-    Object.freeze({id: 'trigger', label: 'Trigger', destination: 'right-hand watchlist cards', order: 2, column: 'right'}),
+    Object.freeze({id: 'watch', label: 'Watch', destination: 'Watching lane in the list', order: 1, column: 'left'}),
+    Object.freeze({id: 'trigger', label: 'Trigger', destination: 'watchlist cards under the list', order: 2, column: 'left'}),
     Object.freeze({id: 'approve', label: 'To approve', destination: 'left-hand To approve lane', order: 3, column: 'left', lane: 'approve'}),
     Object.freeze({id: 'waiting', label: 'Waiting', destination: 'left-hand Approved · waiting lane', order: 4, column: 'left', lane: 'waiting'}),
     Object.freeze({id: 'active', label: 'Open', destination: 'left-hand Active lane', order: 5, column: 'left', lane: 'active'}),
@@ -707,6 +711,19 @@
     return {u: c?.underlying || p.symbol || idea?.symbol || item.symbol,
       bias: biasOf({side: p.side ?? item.side ?? idea?.side, option, optionType: ot, short: sellMarked(item)})};
   }
+  // T-856: per idea, the newest entry event (by event time) and how many older pending entry events it replaces. Pure.
+  function newestEntryPerIdea(items) {
+    const out = new Map();
+    for (const item of items || []) {
+      const id = item?.payload?.idea_id;
+      if (!id || queueKind(item) !== 'entry') continue;
+      const at = Date.parse(itemTimeIso(item) || '') || 0, cur = out.get(id);
+      if (!cur) out.set(id, {item, at, older: 0});
+      else if (at > cur.at) out.set(id, {item, at, older: cur.older + 1});
+      else if (cur.item.event_id !== item.event_id) cur.older += 1;
+    }
+    return out;
+  }
   function markConflicts(rows) {
     const by = new Map();
     for (const row of rows) {
@@ -850,11 +867,20 @@
     const q = o.test ? src.testQueue : m.queue;
     const tctx = {...ctx, test: Boolean(o.test)};
     const seen = new Set();
+    const newest = newestEntryPerIdea([[q?.items], [q?.blocked], [q?.held]].flatMap(([l]) => l || []));
     for (const [list, kind] of [[q?.items, 'pending'], [q?.blocked, 'blocked'], [q?.held, 'held']]) {
       for (const item of list || []) {
         if (queueKind(item) !== 'entry' || seen.has(item.event_id)) continue;
+        const ideaId = item.payload?.idea_id;
+        // T-856 (owner 16 Oct: CGPOWER OCT 850 CE twice in "To approve · one row per idea"): the server keeps every
+        // pending event of an idea (IDEA 13:50 and ACTIVATED 14:00 both PENDING); the desk shows the idea once, on its
+        // newest event (the one an approval acts on); the older one is counted on that row
+        if (ideaId && newest.has(ideaId) && newest.get(ideaId).item.event_id !== item.event_id) continue;
         seen.add(item.event_id);
-        rows.push(ideaRow(item, kind, tctx));
+        const row = ideaRow(item, kind, tctx);
+        const older = ideaId && newest.has(ideaId) ? newest.get(ideaId).older : 0;
+        if (older) { row.olderEvents = older; row.sub = `${row.sub} · +${older} earlier event${older === 1 ? '' : 's'}`; }
+        rows.push(row);
       }
     }
     rows.push(...watchRows({plan: src.plan, queueWatch: q?.watch, picks: src.picks, observed: src.observed, ideas: src.ideas}, tctx));
@@ -2028,7 +2054,7 @@
       detail: none ? 'No NIFTY context recorded yet.' : ''};
   }
 
-  const api = Object.freeze({ideaStopText, SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, liquidityFacts,
+  const api = Object.freeze({newestEntryPerIdea, ideaStopText, SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, liquidityFacts,
     DESK_TABS, OTHER_TAB, ALL_TAB, TAB_IDS, DEFAULT_TAB, tabDef, tabOf, tabOfCard, unitOf, instrumentOf, cardInstrument, tabBadges, parseTabPrefs,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,

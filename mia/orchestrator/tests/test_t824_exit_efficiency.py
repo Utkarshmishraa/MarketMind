@@ -17,6 +17,13 @@ def test_not_computable_when_never_in_favour_or_not_closed():
     assert so.exit_efficiency(None, 0.1, 1.0) is None and so.exit_efficiency(1.0, 0.1, None) is None
 
 
+def test_t849_a_tiny_best_move_is_not_a_ratio():
+    """Live 16 Oct: -27.7 from a ~0.04 R best excursion. Under 0.25 R the ratio is not computable, with why."""
+    tiny = so.exit_efficiency(-1.0, 0.1, 0.04)
+    assert tiny["value"] is None and "too small to judge" in tiny["reason"]
+    assert so.exit_efficiency(-1.0, 0.1, 0.25)["value"] == -4.4   # at the floor it is computed
+
+
 def test_summary_needs_the_sample_floor():
     row = lambda v: {"exit_efficiency": {"value": v}}
     few = so.exit_efficiency_summary([row(0.5)] * (so.MIN_JUDGE_N - 1))

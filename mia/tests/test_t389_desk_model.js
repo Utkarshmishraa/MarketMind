@@ -285,7 +285,11 @@ test('8 Oct: desk v2 shows the sound controls and the URGENT / entry-alarm banne
   assert.match(v2, /M\.adoptAlertControls\(document, \{controls: fxSlot, banners: fxBanners\}\)/);
   assert.match(v2, /soundBar\.append\([^;]*fxSlot\)/);
   // T-409 / U1: the sound row now shares the header row with the NIFTY context line (sound controls still right under the strip)
-  assert.match(v2, /hdrRow\.append\(ctxLine, (watchSlot, )?soundBar\)/);   // 9 Oct: the desk-watch mount sits between them
+  // T-854 (owner 16 Oct): the sound controls moved up into the top strip, before Desk / Review; the header row keeps the
+  // context line and the desk-watch mount only
+  assert.match(v2, /hdrRow\.append\(ctxLine, watchSlot\);/);
+  assert.match(v2, /strip\.insertBefore\(soundBar, viewSeg\)/);
+  assert.doesNotMatch(v2, /hdrRow\.append\([^;]*soundBar/);
   assert.match(v2, /topBox\.append\(hdrRow, ctxWhy, ctxPanel, fxBanners, banners\)/);   // T-520: same order inside the top box
   // T-546: header row, banners, watchlist and alert rail sit in one right column (display:contents below 1200 px, same order)
   // T-606: top to bottom: context + banners, alert rail, My trades / Today's plan, watchlist, Done today (the rail and both
