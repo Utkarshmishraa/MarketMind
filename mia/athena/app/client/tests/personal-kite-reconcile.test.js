@@ -26,6 +26,30 @@ describe('T-796 Kite reconcile', () => {
     expect(r.text).toBe('Reconcile: Kite ₹18,025 · MIA ₹16,653 · MISMATCH (Δ ₹1,372)');
   });
 
+  // T-825 (16 Oct 06:15 IST: "Kite ₹15,100 · MIA ₹0 · MISMATCH" before the open): only the same session is compared
+  const AT_0615 = Date.parse('2026-10-16T00:45:00Z');   // 06:15 IST
+  const AT_1030 = Date.parse('2026-10-16T05:00:00Z');   // 10:30 IST
+  const YESTERDAY = {net: [{tradingsymbol: 'APOLLOHOSP26OCT8000CE', quantity: 0, buy_quantity: 125, sell_quantity: 125, pnl: 15100, overnight_quantity: 0}]};
+  const TODAY_EMPTY = {day: {date: '2026-10-16', trades: 0, open_legs: 0, realised: 0, total: 0}, items: []};
+
+  it("before 09:00 Kite's previous-session rows are not compared with today's empty day (no false MISMATCH)", () => {
+    const r = kiteReconcile(YESTERDAY, TODAY_EMPTY, {at: AT_0615, now: AT_0615});
+    expect(r.state).toBe('not-comparable');
+    expect(r.text).toBe('Reconcile: from the open');
+    expect(r.title).toMatch(/previous session's closed positions/);
+    expect(kiteReconcile(YESTERDAY, TODAY_EMPTY, {at: AT_1030, now: AT_1030}).state).toBe('mismatch');   // after the open it is real
+  });
+
+  it('a failed latest read or a read from another day is never compared', () => {
+    const failed = kiteReconcile(KITE, {...MIA, day: {...MIA.day, date: '2026-10-16'}}, {at: AT_0615 - 7200000, error: 'HTTP 503', now: AT_1030});
+    expect(failed.state).toBe('not-comparable');
+    expect(failed.text).toBe('Reconcile: Kite not read now');
+    expect(failed.title).toMatch(/HTTP 503.*last good read was at 04:15/);
+    const other = kiteReconcile(KITE, {...MIA, day: {...MIA.day, date: '2026-10-16'}}, {at: Date.parse('2026-10-15T10:00:00Z'), now: AT_1030});
+    expect(other.state).toBe('not-comparable');
+    expect(other.title).toMatch(/2026-10-15.*2026-10-16/);
+  });
+
   it('says not comparable when a position was carried, and unavailable without data', () => {
     expect(kiteReconcile({net: [{...KITE.net[0], overnight_quantity: 65}]}, MIA).state).toBe('not-comparable');
     expect(kiteReconcile(null, MIA).text).toBe('Reconcile: UNAVAILABLE');

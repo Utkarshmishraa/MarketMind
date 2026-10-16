@@ -710,9 +710,27 @@ export const copySymbol = p => kiteSymbol(p?.tradingsymbol);
  * and compares the day totals. Read-only; nothing is corrected or hidden.
  * kiteBody: Athena GET /broker/kite/positions ({net: [...]}); positionsBody: Tracker personal positions ({day, items}).
  */
-export function kiteReconcile(kiteBody, positionsBody) {
+export function kiteReconcile(kiteBody, positionsBody, read = {}) {
   const rows = Array.isArray(kiteBody?.net) ? kiteBody.net.filter(r => r && typeof r.tradingsymbol === 'string') : null;
   if (!rows) return {state: 'unavailable', text: `Reconcile: ${UNAVAILABLE}`, title: 'Kite positions could not be read.', bySymbol: {}};
+  // T-825 (16 Oct 06:15: "Kite ₹15,100 · MIA ₹0 · MISMATCH" before the open): only the same session is ever compared.
+  // (1) the latest Kite read failed: the kept rows are the last good read, not now; (2) that read is from another IST
+  // day than MIA's day block; (3) before 09:00 Kite still lists the previous session's closed positions until its
+  // beginning-of-day reset, while MIA's day has no trades yet. Each says why instead of a false MISMATCH.
+  const readAt = isNum(read?.at) ? Number(read.at) : null;
+  const now = isNum(read?.now) ? Number(read.now) : Date.now();
+  const miaDay = positionsBody?.day?.date || null;
+  const notNow = (text, title) => ({state: 'not-comparable', bySymbol: {}, kiteTotal: null, miaTotal: null, text, title});
+  if (read?.error) {
+    return notNow('Reconcile: Kite not read now', `The latest Kite positions read failed (${read.error})${readAt ? `; the last good read was at ${istHM(readAt)}` : ''}. Nothing is compared until Kite answers again; reconnect Kite in Settings if this continues.`);
+  }
+  if (readAt && miaDay && istDay(readAt) !== miaDay) {
+    return notNow('Reconcile: not comparable', `Kite's last read is from ${istDay(readAt)} and MIA's day is ${miaDay}: different sessions are never compared.`);
+  }
+  const day0 = positionsBody?.day || {};
+  if (istHM(now) < '09:00' && rows.length && rows.every(r => !Number(r.quantity)) && !Number(day0.trades) && !Number(day0.open_legs)) {
+    return notNow('Reconcile: from the open', "Before 09:00 Kite still lists the previous session's closed positions (cleared at its beginning-of-day reset) while today has no trades yet; the reconcile starts once today's trades exist.");
+  }
   // Kite's positions API prices open quantity at its own last_price, which lags the tick stream by seconds (15 Oct:
   // 205.20 there vs 200.65 in a fresh quote). Comparing totals at two different prices is not a reconcile, so Kite's open
   // quantity is re-priced at the SAME live price MIA uses; what is left is fills and quantities only.
