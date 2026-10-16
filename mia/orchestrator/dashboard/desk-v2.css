@@ -898,6 +898,20 @@ body.embedded-workspace #desk-v2 .dv-strip > .dv-modepill { display: none; }
 .dv-factcard > .dv-boxstore:not([hidden]) { border-top: 1px dashed var(--dv-line); padding-top: 4px; }
 .dv-factcard > .dv-boxstore > .dv-step { border: 0; background: transparent; padding: 0; }
 
+/* T-886 step 10: the aside (AI line, events, context). Under the facts grid; beside it, 300 px wide, from the ticket's
+   bottom to the pane's bottom when the case pane is 1500 px or wider (a container query: the pane, not the window). */
+@media (min-width: 1800px) { #desk-v2.dv-3col .dv-case .dv-ticket ~ .dv-casebody { grid-template-columns: minmax(0, 1fr); } }
+@container dvcase (min-width: 1500px) {
+  #desk-v2 .dv-case .dv-ticket ~ .dv-casebody { grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: minmax(100%, auto); }
+  #desk-v2 .dv-case .dv-ticket ~ .dv-casebody > .dv-aside { grid-column: 2; grid-row: 1; }
+}
+.dv-aside { gap: 8px; }
+.dv-aside > .dv-card { padding: 8px 12px; }
+.dv-aside .dv-events { font-size: 14px; gap: 2px; }
+.dv-aside .dv-empty[data-state="unavailable"] { color: var(--dv-act); }
+.dv-aside > .dai { margin-bottom: 0; }
+.dv-aside > .dai.is-min .dai-top .dai-note { color: var(--dv-mu); }
+
 @media (min-width: 1200px) {
   #desk-v2 .dv-tabmenu .dv-dtabs-small { top: 32px; }
   #desk-v2 .dv-tabmenu:has(.dv-dtab[aria-selected="true"]) > summary { border-color: var(--dv-dec); color: var(--dv-dec); }

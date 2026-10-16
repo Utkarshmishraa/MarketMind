@@ -95,6 +95,7 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       // the frozen clock keeps the CRITICAL flash on forever; the assistant waits during it, so move past the flash first
       await page.clock.setFixedTime(new Date(T0 + 120000));
       await frame.locator('.dv-row[data-key^="wait:"]').first().click();
+      await frame.locator('#desk-ai .dai-top button', {hasText: 'Show'}).click();   // T-886 step 10: the AI panel is one line until opened
       await frame.waitForSelector('#desk-ai .ai-chip', {timeout: 40000}).catch(async e => { throw new Error(`${e.message} · panel: ${await frame.evaluate(() => [document.getElementById('desk-ai')?.textContent, document.querySelector('#fx-banner')?.className, Boolean(document.querySelector('.alarm-active')), Date.now(), JSON.stringify(window.MIA_DESK_AI.core.state), window.MIA_DESK_AI.core.queue.length])}`); });
       const ai = await frame.evaluate(() => ({text: document.getElementById('desk-ai').textContent, chip: document.querySelector('#desk-ai .ai-chip').title,
         inCase: Boolean(document.querySelector('.dv-case #desk-ai')), inSide: Boolean(document.querySelector('.dv-case .dv-side > #desk-ai')), buttons: [...document.querySelectorAll('#desk-ai button')].map(b => b.textContent)}));
@@ -1356,13 +1357,14 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         // T-886 spec 3: the N/A sentence is the tooltip of one muted "Observe-only" chip in the ticket's basis row
         assert.equal(await page.locator('.dv-ticket [data-testid="na-chip"]').textContent(), 'Observe-only');
         assert.match(await page.locator('.dv-ticket [data-testid="na-chip"]').getAttribute('title'), /^Steps 3–6 · Evidence, risk, decision and your trade don't apply to a watch-only pick\.$/);
+        if (await page.locator('#desk-ai.is-min').count()) await page.locator('#desk-ai .dai-top button', {hasText: 'Show'}).click();   // T-886 step 10: one line until opened
         await page.waitForSelector('#desk-ai [data-testid="ai-own"]', {timeout: 3000});
         assert.equal(await page.locator('#desk-ai.is-empty').count(), 0, 'AI panel not collapsed on a pick');
         assert.match(await page.locator('[data-testid="ai-own"]').textContent(), /computed, not AI.*Watch only: if SIMSTK1.*ask about this pick below/);
         await page.locator('.dv-side [data-testid="ctx-msg"]').scrollIntoViewIfNeeded();   // T-520: the card waits until it is on screen (1366x768 + banners: below the fold)
-        await page.waitForFunction(() => {   // either Insight's block is visible, or the card says "unavailable: reason"
+        await page.waitForFunction(() => {   // either Insight's block is visible, or the card says "unavailable" (T-886: the reason is its tooltip)
           const m = document.querySelector('.dv-side [data-testid="ctx-msg"]');
-          return Boolean(document.querySelector('.dv-side .ctx-block:not([hidden])')) || Boolean(m && !m.hidden && /^Market context unavailable: .+/.test(m.textContent));
+          return Boolean(document.querySelector('.dv-side .ctx-block:not([hidden])')) || Boolean(m && !m.hidden && m.textContent === 'Context: UNAVAILABLE' && /^Market context unavailable: .+/.test(m.title));
         }, null, {timeout: 9000});
         // typing in an input never fires a desk key
         await page.locator('.dv-dtab[data-tab="optbuy"]').click();

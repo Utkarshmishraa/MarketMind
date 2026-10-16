@@ -1225,7 +1225,7 @@
     const dec = headerDecision(grid);
     if (dec) l2.appendChild(dec);
     if (whyText) head.appendChild(whyText);
-    const side = el('div', 'dv-side');
+    const side = el('div', T ? 'dv-side dv-aside' : 'dv-side');   // T-886 step 10: the aside (AI line, events, context)
     side.append(eventsCard(row), contextCard(row));
     body.append(flow, side);
     // T-546: in the three-column centre the side cards sit UNDER the steps, so the AI assistant panel (desk-ai.js attaches it
@@ -1717,15 +1717,18 @@
     // keeps its block hidden until Insight answers, so the line below stays until the block is VISIBLE, and says
     // "unavailable: reason" when no answer came within CONTEXT_WAIT_MS of the card being on screen.
     const panel = window.MIA_CONTEXT?.evidence;
-    const msg = el('p', 'dv-empty', F.contextText(!symbol ? 'nosymbol' : !panel ? 'nopanel' : 'loading', symbol)); msg.dataset.testid = 'ctx-msg';
+    // T-886 spec 3: one short line ("Context: loading…" / "Context: UNAVAILABLE"); the full sentence is its tooltip
+    const say = state => { const t = F.contextText(state, symbol); setText(msg, state === 'loading' ? 'Context: loading…' : 'Context: UNAVAILABLE'); msg.title = t; msg.dataset.state = state === 'loading' ? 'loading' : 'unavailable'; };
+    const msg = el('p', 'dv-empty'); msg.dataset.testid = 'ctx-msg';
+    say(!symbol ? 'nosymbol' : !panel ? 'nopanel' : 'loading');
     card.appendChild(msg);
     const block = symbol && panel ? panel({symbol, side: c?.option_type, strike: Number(c?.strike), action: 'BUY'}) : null;
-    if (!block) { if (symbol && panel) setText(msg, F.contextText('none', symbol)); return card; }
+    if (!block) { if (symbol && panel) say('none'); return card; }
     card.appendChild(block);
     const shown = () => { const v = block.querySelector('.ctx-block'); return Boolean(v && !v.hidden); };
     const sync = () => { msg.hidden = shown(); };
     new MutationObserver(sync).observe(block, {subtree: true, attributes: true, attributeFilter: ['hidden']});
-    const giveUp = () => setTimeout(() => { if (!shown()) setText(msg, F.contextText('none', symbol)); sync(); }, CONTEXT_WAIT_MS);
+    const giveUp = () => setTimeout(() => { if (!shown()) say('none'); sync(); }, CONTEXT_WAIT_MS);
     if (typeof IntersectionObserver === 'function') {
       const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); giveUp(); } });
       io.observe(card);

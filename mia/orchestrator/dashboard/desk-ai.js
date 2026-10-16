@@ -226,6 +226,7 @@
     // ringing (trade-alarm.js). A held, already-seen CRITICAL line does not stop the assistant for the rest of the day.
     const isCritical = () => Boolean(doc.querySelector('#fx-banner.fx-flash:not([hidden]), .alarm-active'));
     let render = () => {};
+    let minimised = true;   // set from the stored preference when the panel is built
     const core = createCore({fetchJson, isCritical, now: () => Date.now(), setTimer: (fn, ms) => setTimeout(fn, ms), onChange: () => render()});
     const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
     const chip = () => (win.MIA_FMT && win.MIA_FMT.aiChip ? win.MIA_FMT.aiChip(doc) : (() => { const c = el('span', 'ai-chip', 'AI'); c.title = 'AI-written — please verify.'; return c; })());
@@ -247,9 +248,10 @@
     const askBtn = el('button', null, 'Ask'); askBtn.type = 'submit';
     form.append(input, askBtn);
     panel.append(top, out, form);
-    let minimised = false;
-    try { minimised = win.localStorage.getItem('mia.desk.ai.min') === '1'; } catch { /* preference only */ }
-    const applyMin = () => { panel.classList.toggle('is-min', minimised); minBtn.textContent = minimised ? 'Show' : 'Hide'; };
+    // T-886 step 10 (spec 2.1, 3): one line by default (title + a short status); Show opens the answer and the question
+    // box. A browser where the user opened it ('0' stored) keeps it open.
+    try { minimised = win.localStorage.getItem('mia.desk.ai.min') !== '0'; } catch { /* preference only */ }
+    const applyMin = () => { panel.classList.toggle('is-min', minimised); minBtn.textContent = minimised ? 'Show' : 'Hide'; render(); };
     applyMin();
     minBtn.addEventListener('click', () => { minimised = !minimised; try { win.localStorage.setItem('mia.desk.ai.min', minimised ? '1' : '0'); } catch { /* preference only */ } applyMin(); });
 
@@ -287,12 +289,19 @@
         if (own.why.length) b.appendChild(el('div', 'dai-note', `Why it is listed: ${own.why.join('; ')}.`));
         b.appendChild(el('div', 'dai-note', own.note));
         nodes.push(b);
-      } else if (!current) nodes.push(el('span', 'dai-note', currentRowKey ? 'This row has no MIA idea or decision behind it: nothing for the AI to explain. You can still ask about today below.' : 'Open a row: the AI explains why it fired, what to check and the data quality. Or ask about today below.'));
+      } else if (!current) {   // T-886 spec 3: short lines; the full sentence is the tooltip
+        const n = el('span', 'dai-note', currentRowKey ? 'AI: no idea to explain · Ask ▸' : 'AI ▸ Explain · Ask');
+        n.title = currentRowKey ? 'This row has no MIA idea or decision behind it: nothing for the AI to explain. You can still ask about today below.' : 'Open a row: the AI explains why it fired, what to check and the data quality. Or ask about today below.';
+        nodes.push(n);
+      }
       else if (down && (!res || res.status === 'queued')) nodes.push(block({status: 'unavailable', reason: `${down} (asked again automatically in about 2 minutes)`}));
       else nodes.push(block(res));
       extras.forEach(x => nodes.push(block(x.res, x.q)));
       out.replaceChildren(...nodes);
-      status.textContent = down ? 'unavailable' : '';
+      // T-886: the one-line (minimised) panel says where it stands in a few words
+      status.textContent = !minimised ? (down ? 'unavailable' : '') : down ? 'unavailable'
+        : own ? 'computed figures · Show ▸' : !current ? (currentRowKey ? 'no idea to explain · Ask ▸' : 'Explain · Ask ▸')
+        : ({queued: 'queued', loading: 'asking…', ok: 'explanation ready ▸', withheld: 'withheld', unavailable: 'unavailable'}[res?.status || 'queued'] || 'ready ▸');
       debriefBtn.hidden = !afterClose(Date.now());
     };
 
