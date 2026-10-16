@@ -98,7 +98,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
     indexLoading: !insight?.data && !insight?.error, indexFrozen,
     vix, kpis, groups, choices, more, selectable, heatFresh, frozen, sectors, breadth, desk, yourDay, budget, readiness,
     gaps, prevRanges, events, showPre: PRE_PHASES.has(phase.id),
-    moverLists: movers(items, ui.moversBasis),
+    moverLists: movers(items, ui.moversBasis, 6, phase),
     rowAge: row => { const s = ageSeconds(row.timestamp, now); return <span title={timestampAge(row.timestamp, now).title}>{s === null ? ' · age unknown' : ` · ${ageText(s)}`}</span>; },
   };
 }

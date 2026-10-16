@@ -147,7 +147,7 @@ export function useIndexUniverse(providerSymbol, interval = 60_000) {
             const quote = bySymbol.get(row.provider_symbol);
             return {
               symbol: row.symbol, companyName: row.name, sector: row.sector || 'Unclassified',
-              currentPrice: quote?.last_price, dayChangePct: quote?.change_pct,
+              currentPrice: quote?.last_price, dayChangePct: quote?.change_pct, dayOpen: quote?.open,   // T-835
               quoteStatus: quote?.status || 'MISSING', quoteTimestamp: quote?.timestamp,
             };
           }),

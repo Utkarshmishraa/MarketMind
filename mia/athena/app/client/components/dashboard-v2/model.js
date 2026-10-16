@@ -157,8 +157,9 @@ export function indexPercentText(row) {
 }
 
 /** Last vs today's open (review must-fix 3): only once the session has opened and the open is today's. */
+const OPEN_PHASES = ['OPENING', 'SESSION', 'AUCTION', 'POSTAUCTION', 'CLOSED'];
 export function fromOpen(row, phase) {
-  if (!['OPENING', 'SESSION', 'AUCTION', 'POSTAUCTION', 'CLOSED'].includes(phase?.id)) return null;
+  if (!OPEN_PHASES.includes(phase?.id)) return null;
   if (!todayIst(row?.timestamp, phase) || !isNum(row?.open) || n(row.open) <= 0 || !isNum(row?.last) || n(row.last) <= 0) return null;
   const pts = n(row.last) - n(row.open);
   return {pts, pct: pts / n(row.open) * 100};
@@ -193,11 +194,15 @@ export function sectorStats(items) {
  * Movers top `limit` each side. basis 'prev' = vs previous close (the quote's change_pct). basis 'open' needs each
  * company's open, which the quote endpoint does not return: UNAVAILABLE with the reason, never a substitute.
  */
-export function movers(items, basis = 'prev', limit = 6) {
+export function movers(items, basis = 'prev', limit = 6, phase = null) {
   if (basis === 'open') {
+    // T-835: the company quotes now carry Kite's day open; before the open it is not today's, so it is never used then
+    if (phase && !OPEN_PHASES.includes(phase.id)) {
+      return {unavailable: `${UNAVAILABLE}: today's open is set when trading opens, so "vs open" starts then.`, rising: [], falling: []};
+    }
     const withOpen = (items || []).filter(i => isNum(i.dayOpen) && n(i.dayOpen) > 0 && isNum(i.currentPrice));
     if (!withOpen.length) {
-      return {unavailable: `${UNAVAILABLE}: the company quote endpoint (/api/broker/kite/dashboard/quotes) does not return each company's open, so "vs open" cannot be shown.`, rising: [], falling: []};
+      return {unavailable: `${UNAVAILABLE}: no company quote carries today's open yet (the Kite quote read failed or is still loading).`, rising: [], falling: []};
     }
     const rows = withOpen.map(i => ({...i, move: (n(i.currentPrice) / n(i.dayOpen) - 1) * 100}));
     return {rising: rows.filter(r => r.move > 0).sort((a, b) => b.move - a.move).slice(0, limit),
