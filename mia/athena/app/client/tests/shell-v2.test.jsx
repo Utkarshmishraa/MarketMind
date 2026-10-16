@@ -288,6 +288,16 @@ describe('Kite, quote age, data source and mode (review must-fix 2)', () => {
     expect(kiteView({ kite, machine: 'live', phase: { id: 'SESSION' }, stamps: [fresh], staleSeconds: 120, now }).text).toBe('Kite logged in · quotes 4 s');
   });
 
+  it('T-839: with the login time the chip shows "since HH:MM", the same on every poll and page', () => {
+    const since = { ...kite, connectedSince: '2026-10-16T02:09:00+00:00' };   // 07:39 IST
+    const a = kiteView({ kite: since, machine: 'live', phase: { id: 'SESSION' }, stamps: [fresh], staleSeconds: 120, now });
+    const b = kiteView({ kite: since, machine: 'live', phase: { id: 'SESSION' }, stamps: [new Date(now - 14_000).toISOString()], staleSeconds: 120, now });
+    expect(a.short).toBe('Kite ✓ since 07:39');
+    expect(b.short).toBe(a.short);                       // the quote age moves; the chip does not
+    expect(a.text).toBe('Kite logged in since 07:39 IST · quotes 4 s');
+    expect(kiteBooleans({ connected: true, connectedSince: 'nope' }).connectedSince).toBe(null);
+  });
+
   it('expired names the 06:00 token end; the dev PC is neutral; unreadable is not "connected"', () => {
     expect(kiteView({ kite: { connected: false, hasCredentials: true, tokenExpired: true }, phase: { id: 'EARLY' }, now }).text)
       .toBe('Kite expired (token ends 06:00) · log in on the live PC');
@@ -296,7 +306,7 @@ describe('Kite, quote age, data source and mode (review must-fix 2)', () => {
   });
 
   it('keeps only the Kite booleans (no key hint)', () => {
-    expect(kiteBooleans({ connected: true, apiKeyHint: 'ab…12', hasCredentials: true })).toEqual({ connected: true, hasCredentials: true, tokenExpired: false, tokenUnverified: false });
+    expect(kiteBooleans({ connected: true, apiKeyHint: 'ab…12', hasCredentials: true })).toEqual({ connected: true, hasCredentials: true, tokenExpired: false, tokenUnverified: false, connectedSince: null });
     expect(kiteBooleans({})).toBeNull();
   });
 

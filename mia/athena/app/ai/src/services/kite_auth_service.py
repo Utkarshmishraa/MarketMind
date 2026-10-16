@@ -9,6 +9,7 @@ import hashlib
 import os
 import time as _time
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -215,7 +216,16 @@ def get_status() -> dict:
         "tokenValid": token_valid,
         # T-147: only a short hint ever reaches the browser, never the key itself.
         "apiKeyHint": api_key_hint(api_key),
+        # T-839: when the current session was saved (the session file's time; metadata only, never its contents).
+        "connectedSince": _session_saved_at() if token_valid else None,
     }
+
+
+def _session_saved_at() -> str | None:
+    try:
+        return datetime.fromtimestamp(_ENV_LOCAL.stat().st_mtime, timezone.utc).isoformat()
+    except OSError:
+        return None
 
 
 def api_key_hint(api_key: str) -> str:

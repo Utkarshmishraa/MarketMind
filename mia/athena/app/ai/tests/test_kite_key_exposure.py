@@ -128,3 +128,17 @@ def test_api_key_hint_never_returns_short_keys():
     assert kas.api_key_hint("") == ""
     assert kas.api_key_hint("abc") == "…"
     assert kas.api_key_hint(FAKE_KEY) == "fixt…"
+
+
+def test_t839_status_gives_the_login_time_not_the_file(client):
+    """T-839: the shell chip shows when the Kite session was saved; only a time leaves, never the file's contents."""
+    import os
+    http, env_local = client
+    env_local.write_text(
+        f"ZERODHA_API_KEY={FAKE_KEY}\nZERODHA_API_SECRET={FAKE_SECRET}\nZERODHA_ACCESS_TOKEN={FAKE_TOKEN}\n",
+        encoding="utf-8",
+    )
+    os.utime(env_local, (1_792_116_540, 1_792_116_540))   # 2026-10-16T02:09:00Z = 07:39 IST
+    resp = http.get("/broker/kite/status")
+    assert resp.json()["connectedSince"] == "2026-10-16T02:09:00+00:00"
+    _no_credentials(resp.text)
