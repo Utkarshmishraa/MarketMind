@@ -1,0 +1,44 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const V=require('../orchestrator/dashboard/desk-view.js');
+const NOW=Date.parse('2026-10-16T11:30:00+05:30');
+const item={event_at:new Date(NOW-300000).toISOString(),payload:{symbol:'NIFTY',price:100,contract:{tradingsymbol:'SIMULATED_CE',option_type:'CE',lot_size:65,expiry:'2026-10-27'},detail:{stop:80,targets:[130,150],reasons:['SIMULATED rule basis']}},liquidity:{ask:101.5,as_of:new Date(NOW-17000).toISOString()}};
+const src={monitor:{config:{quote_stale_seconds:120}},session:{mode:'LIVE'}};
+const row={key:'q:25100',kind:'idea',name:'SIMULATED NIFTY CE',src:item,idea:null,chip:{text:'DECIDE'},flags:[],test:true};
+test('age formats switch units without wall-clock input',()=>{
+ assert.equal(V.fmtAge(75),'75s');assert.equal(V.fmtAge(90),'2m');assert.equal(V.fmtAge(2800),'47m');assert.equal(V.fmtAge(5520),'1h 32m');assert.equal(V.fmtAge(null),'UNKNOWN');
+});
+test('money and percent follow the Desk formatting contract',()=>{
+ assert.equal(V.fmtRupees(1432.9),'₹1,433');assert.equal(V.fmtRupees(285000),'₹2,85,000');assert.equal(V.fmtRupees(62.7),'₹62.70');assert.equal(V.fmtRupees(-1300,true),'−₹1,300');assert.equal(V.fmtRupees(1950,true),'+₹1,950');assert.equal(V.fmtPct(.5),'0.5%');assert.equal(V.fmtPct(1.5,true),'+1.5%');assert.equal(V.fmtRupees(null),'UNKNOWN');
+});
+test('idea ticket preserves model levels, direction, horizon and rule basis',()=>{
+ const t=V.ticketOf(row,[],src,NOW);
+ assert.equal(t.entry.value,'100.00');assert.equal(t.stop.value,'80.00');assert.equal(t.stop.sub,'−₹1,300/lot');assert.deepEqual(t.targets.map(t=>t.value),['130.00','150.00']);assert.equal(t.targets[0].sub,'+₹1,950/lot');assert.equal(t.instrument,row.name);assert.match(t.direction,/▲ BUY CE/);assert.match(t.horizon,/OPTION/);assert.equal(t.status,'DECIDE');assert.match(t.age,/● 17s/);assert.match(t.basis.text,/SIMULATED rule basis/);assert.equal(t.test,true);
+});
+test('position ticket uses current stop, source quote age and no open P&L',()=>{
+ const p={kind:'position',name:'SIMULATED position',chip:{text:'STOP REACHED'},product:'NRML',src:{side:'BUY',quantity:65,lot_size:65,avg_price:100,current_stop:90,targets:[130],ltp:89.5,quote_stale:true,quote_age_seconds:2800,pnl:-682.5}};
+ const t=V.ticketOf(p,[],src,NOW);assert.equal(t.entry.value,'100.00');assert.equal(t.stop.value,'90.00');assert.equal(t.now.value,'89.50');assert.match(t.direction,/BUY 65/);assert.match(t.age,/⏸ STALE 47m/);assert.equal(t.ageState,'stale');assert.equal(t.basis.text,'Your trade');assert.doesNotMatch(JSON.stringify(t),/pnl|682|profit/i);
+ assert.match(V.ticketOf(p,[],{...src,session:{mode:'CLOSED'}},NOW).age,/CLOSED/);
+});
+test('waiting and watch tickets preserve their own known levels and unknowns',()=>{
+ const waiting={kind:'waiting',name:'SIMULATED waiting',chip:{text:'WAITING'},src:{idea:{entry:90,stop:70,targets:[110],contract:item.payload.contract},liquidity:item.liquidity}};
+ const t=V.ticketOf(waiting,[],src,NOW);assert.equal(t.entry.value,'90.00');assert.equal(t.stop.value,'70.00');assert.equal(t.targets[0].value,'110.00');assert.equal(t.status,'WAITING');
+ const pick={kind:'pick',name:'SIMULATED pick',src:{side:'BUY',trigger:{level:101,kind:'HIGH_20D'},levels:{stop:95,targets:[110]},ltp:100},chip:{text:'WATCH'}};
+ const w=V.ticketOf(pick,[],src,NOW);assert.equal(w.entry.value,'101.00');assert.equal(w.stop.value,'95.00');assert.equal(w.targets[0].value,'110.00');assert.equal(w.status,'INFORMATION ONLY');assert.equal(w.ageState,'unknown');
+ const unknown=V.ticketOf({...pick,src:{}},[],src,NOW);assert.equal(unknown.entry.value,'UNKNOWN');assert.equal(unknown.stop.value,'none set');
+});
+test('fact cards retain every source label, compact values and full safe tooltips',()=>{
+ const lines=[{k:'1 lot',v:'risk to stop ₹1,300 + charges ₹62.7 + slippage ₹70.2 = ₹1,432.9'},{k:'Spread',v:'1.00 = ₹65/lot (2.5% of the 1-lot risk) · 0.50% (limit ≤ 2.5%)'},{k:'Quality checks',v:'PASS · 1 of 2 evaluated · edge NONE SHOWN'}];
+ const cards=V.factCards([{n:4,id:'risk',title:'Risk and size',lines,notes:['SIMULATED source'],actions:[]}]);
+ assert.deepEqual(cards[0].rows.map(r=>r.key),lines.map(l=>l.k));assert.equal(cards[0].rows[0].label,'Loss at stop');assert.equal(cards[0].rows[0].value,'₹1,433 all-in');assert.equal(cards[0].rows[0].tip,lines[0].v);assert.match(cards[0].rows[1].value,/0.5%/);assert.ok(cards[0].rows.every(r=>V.wordCount(r.value)<=12));
+});
+test('NA cards omitted; loading/error states do not expose old personal-limit prose',()=>{
+ const cards=V.factCards([{n:3,id:'evidence',title:'Evidence',na:true,lines:[]},{n:4,id:'risk',title:'Risk',lines:[{k:'Loading',v:"Loading this card sizing, daily budget and card facts"}],notes:['1R and risk percent']}]);
+ assert.equal(cards.length,1);assert.equal(cards[0].rows[0].value,'loading…');assert.doesNotMatch(JSON.stringify(cards),/\b1R\b|daily budget|risk percent/i);
+});
+const fs=require('node:fs'),vm=require('node:vm');
+test('browser dual export uses the existing MIA_FMT global',()=>{
+ const window={MIA_DESK_MODEL:require('../orchestrator/dashboard/desk-model.js'),MIA_FMT:require('../orchestrator/dashboard/desk-format.js')};
+ vm.runInNewContext(fs.readFileSync(require.resolve('../orchestrator/dashboard/desk-view.js'),'utf8'),{window});
+ assert.equal(window.MIA_DESK_VIEW.ticketOf(row,[],src,NOW).entry.value,'100.00');
+});
