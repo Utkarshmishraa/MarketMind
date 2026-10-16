@@ -58,12 +58,21 @@ def _positive(value: Any, name: str, *, integer: bool = False, allow_zero: bool 
 
 
 def _market_open(value):
-    """T-873: risk.yaml idea_gate.market_open_ist is a session-schedule anchor ('CM_CAS.open') or 'HH:MM'."""
-    import market_schedule
-    from datetime import datetime as _dt
-    from orchestrator.ideas.series import IST as _IST
+    """T-873: risk.yaml idea_gate.market_open_ist is a session-schedule anchor ('CM_CAS.open') or 'HH:MM'. Works when this
+    module is loaded on its own (scripts/session_report.py loads the file, not the package): the schedule module is
+    found from this file's location and IST is a fixed +05:30 offset."""
+    import sys
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    text = str(value).strip()
+    if len(text) == 5 and text[2] == ":":
+        return _hhmm(text, "risk.yaml idea_gate.market_open_ist")
     try:
-        resolved = market_schedule.resolve_time(value, _dt.now(_IST).date())
+        import market_schedule
+    except ImportError:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        import market_schedule
+    try:
+        resolved = market_schedule.resolve_time(value, _dt.now(_tz(_td(hours=5, minutes=30))).date())
     except Exception as exc:  # noqa: BLE001 - a bad value is a config error
         raise AlertConfigError(f"risk.yaml idea_gate.market_open_ist: not HH:MM or a schedule anchor ({value!r})") from exc
     if resolved is None:
@@ -133,7 +142,9 @@ def load_config(alerts_path: Path | None = None, risk: dict | None = None) -> di
                                "risk.yaml session_rules.opening_session_no_trade_minutes")
     cfg["entry_events"] = {str(e).upper() for e in gate.get("entry_events") or []}
     cfg["opening_quiet_minutes"] = float(quiet_minutes)
-    cfg["market_open"] = _market_open(gate.get("market_open_ist")) if gate.get("market_open_ist") is not None else None
+    # T-874: only a configured quiet window needs the open (the live config has none: minutes 0)
+    cfg["market_open"] = (_market_open(gate.get("market_open_ist"))
+                          if gate.get("market_open_ist") is not None and cfg["opening_quiet_minutes"] else None)
     if cfg["opening_quiet_minutes"] and cfg["market_open"] is None:
         raise AlertConfigError("risk.yaml idea_gate.market_open_ist is needed for the opening quiet window")
     return cfg

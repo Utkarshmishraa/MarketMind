@@ -187,8 +187,8 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
 describe('shell phase (review must-fix 1)', () => {
   it('reads the config files it relies on', () => {
     const risk = readFileSync(path.join(CONFIG_DIR, 'risk.yaml'), 'utf8');
-    expect(risk).toMatch(/opening_session_no_trade_minutes: 15\b/);
-    expect(risk).toMatch(/last_new_entry_time_ist: "14:45"/);
+    expect(risk).toMatch(/opening_session_no_trade_minutes: null\b/);        // T-874: removed
+    expect(risk).toMatch(/last_new_entry_time_ist: "INDEX.close"/);           // T-874: the sourced boundary
   });
 
   it('08:00 on a trading day is EARLY with the Kite 06:00 expiry', () => {
