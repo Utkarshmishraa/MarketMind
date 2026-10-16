@@ -424,3 +424,27 @@ for (const [width, height] of [[1720, 800], [1366, 768], [1280, 720]] as const) 
     }
   });
 }
+
+// T-840 (owner 16 Oct, live: "JSWSTEEL OCT 1220 CE · suggested option — Chart unavailable: timed out"): one candle read
+// can need two Kite pages through Insight (3-5 s each in session), past the 8 s browser default. A 9.5 s answer now draws.
+test('T-840 a slow option candle read still draws the suggested-option chart', async ({page}) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+  await page.route('**/mia-backend/athena/zerodha/candles/history*', async route => {   // registered last: wins
+    const symbol = new URL(route.request().url()).searchParams.get('symbol') || 'NIFTY';
+    const option = /\d(CE|PE)$/.test(symbol);
+    if (option) await new Promise(resolve => setTimeout(resolve, 9_500));
+    return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({symbol, source: 'fixture',
+      is_index: !option && symbol.includes('NIFTY'), candles: option ? candles(112, 1.2) : candles(25080, 9), levels: {}})});
+  });
+  await page.goto('/chart?chart=v2');
+  await expect(page.getByTestId('chart-v2')).toBeVisible({timeout: 60_000});
+  const ideas = page.locator('[data-rail="ideas"]');
+  if (!(await ideas.evaluate(el => (el as HTMLDetailsElement).open))) await ideas.locator(':scope > summary').click();
+  await page.locator('[data-rail="ideas"] button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).click();
+  const optionPane = page.getByTestId('chart-v2-option-pane');
+  await expect(optionPane.getByTestId('option-pane-meta')).toContainText('fixture', {timeout: 20_000});
+  await expect(optionPane).not.toContainText('timed out');
+});

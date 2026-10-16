@@ -190,6 +190,13 @@ export function resolveView(selection, positions, basis = 'premium') {
  * (MCX, CDS) are not sent (Athena rejects them) and spot/underlying views send none.
  */
 export const HISTORY_EXCHANGES = ['NSE', 'BSE', 'NFO', 'BFO'];
+/**
+ * T-840 (owner 16 Oct: "Chart unavailable: timed out"): one candle-history read can need two Kite pages through Insight,
+ * and Kite's historical API answered in 3-5 s each in session (measured 16 Oct), so the 8 s default timed out. Athena's
+ * own Kite call is bounded at 20 s; the browser waits a little longer than that.
+ */
+export const HISTORY_TIMEOUT_MS = 25_000;
+
 export function historyQuery(view, { interval, range, before = null, days = null } = {}) {
   const q = { symbol: view?.chartSymbol || '', interval, range };
   if (before !== null && before !== undefined) q.before = String(before);

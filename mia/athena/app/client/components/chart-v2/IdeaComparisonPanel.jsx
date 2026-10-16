@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import CandlesChart from '@/components/market-insight/CandlesChart';
 import { athenaBaseUrl } from '@/lib/backend-transport';
 import { getJson } from '@/lib/get-json';
-import { historyQuery } from './model';
+import { HISTORY_TIMEOUT_MS, historyQuery } from './model';
 import styles from './ChartV2.module.css';
 
 function cleanHistory(body) {
@@ -16,16 +16,26 @@ function cleanHistory(body) {
     .sort((a, b) => a.time - b.time).filter((c, i, all) => i === 0 || c.time !== all[i - 1].time);
 }
 
+function loadedText(at) {
+  if (!Number.isFinite(at)) return 'earlier';
+  const s = Math.max(0, Math.round((Date.now() - at) / 1000));
+  return s < 60 ? `${s} s ago` : `${Math.round(s / 60)} min ago`;
+}
+
 export default function IdeaComparisonPanel({ idea, identity }) {
   const [state, setState] = useState({ candles: [], loading: true, error: '', source: '', asOf: null });
   const { symbol, exchange, label } = identity;
   const load = useCallback(async signal => {
     const query = historyQuery({ chartSymbol: symbol, exchange }, { interval: '5minute', range: '1D' });
     try {
-      const body = await getJson(`${athenaBaseUrl()}/zerodha/candles/history?${query}`, signal);
-      setState({ candles: cleanHistory(body), loading: false, error: body?.error || '', source: body?.source || body?.provider || 'source unavailable', asOf: body?.as_of || body?.timestamp || null });
+      const body = await getJson(`${athenaBaseUrl()}/zerodha/candles/history?${query}`, signal, HISTORY_TIMEOUT_MS);
+      setState({ candles: cleanHistory(body), loading: false, error: body?.error || '', refreshError: '', source: body?.source || body?.provider || 'source unavailable', asOf: body?.as_of || body?.timestamp || null, loadedAt: Date.now() });
     } catch (error) {
-      if (!signal?.aborted) setState({ candles: [], loading: false, error: error?.message || 'Request failed', source: '', asOf: null });
+      if (signal?.aborted) return;
+      const message = error?.message || 'Request failed';
+      // T-840: a failed refresh keeps the candles already drawn (with their age); only a first load can be empty
+      setState(prev => (prev.candles.length ? { ...prev, loading: false, refreshError: message }
+        : { candles: [], loading: false, error: message, refreshError: '', source: '', asOf: null, loadedAt: null }));
     }
   }, [symbol, exchange]);
   useEffect(() => {
@@ -39,7 +49,8 @@ export default function IdeaComparisonPanel({ idea, identity }) {
   return (
     <section className={styles.chartPane} aria-label="Suggested option chart" data-testid="chart-v2-option-pane">
       <h2>{title} · suggested option</h2>
-      <p className={styles.chartMeta}>{state.loading ? 'Loading 5-minute candles…' : state.error ? `Unavailable · ${state.error}` : `${state.source} · ${state.asOf || 'time not reported'}`}</p>
+      <p className={styles.chartMeta} data-testid="option-pane-meta">{state.loading ? 'Loading 5-minute candles…' : state.error ? `Unavailable · ${state.error}` : `${state.source} · ${state.asOf || 'time not reported'}`}
+        {state.refreshError ? <span data-stale="true">{` · refresh failed (${state.refreshError}) · showing candles loaded ${loadedText(state.loadedAt)}`}</span> : null}</p>
       {state.candles.length ? <CandlesChart candles={state.candles} contractKey={`${symbol}|${exchange || ''}`} height={430} volume label={`${label} 5-minute candles`} /> : null}
       {!state.loading && !state.candles.length ? <p role={state.error ? 'alert' : 'status'}>{state.error ? `Chart unavailable: ${state.error}` : 'No candles in this range.'}</p> : null}
     </section>
