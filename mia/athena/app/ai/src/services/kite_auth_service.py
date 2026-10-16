@@ -335,7 +335,7 @@ def _save_credentials(api_key: str, access_token: str, api_secret: str | None = 
             k, v = line.split("=", 1)
             existing[k.strip()] = v.strip()
     # Always overwrite these two; remove stale aliases
-    if existing.get("ZERODHA_ACCESS_TOKEN") != access_token or not existing.get("ZERODHA_LOGIN_AT"):
+    if existing.get("ZERODHA_ACCESS_TOKEN") != access_token:   # a new session (re-saving the same token is a no-op)
         # T-839: when this session was created (a time, not a credential); a file's mtime also moves on other writes
         existing["ZERODHA_LOGIN_AT"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     existing["ZERODHA_API_KEY"] = api_key

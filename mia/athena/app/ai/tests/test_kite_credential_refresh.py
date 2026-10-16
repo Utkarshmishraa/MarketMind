@@ -62,7 +62,10 @@ def test_session_export_contains_only_market_data_credentials_and_tracks_rotatio
     auth._save_credentials('fake-key', 'fake-token', api_secret='fake-secret')
 
     exported = market_data_file.read_text(encoding='utf-8')
-    assert exported == 'ZERODHA_API_KEY=fake-key\nZERODHA_ACCESS_TOKEN=fake-token\n'
+    lines = exported.splitlines()
+    assert lines[:2] == ['ZERODHA_API_KEY=fake-key', 'ZERODHA_ACCESS_TOKEN=fake-token']
+    # T-839: plus only the login time of this new session (a time, not a credential)
+    assert len(lines) == 3 and lines[2].startswith('ZERODHA_LOGIN_AT=20')
     assert 'fake-secret' not in exported
     assert stat.S_IMODE(market_data_file.stat().st_mode) == 0o600
 
