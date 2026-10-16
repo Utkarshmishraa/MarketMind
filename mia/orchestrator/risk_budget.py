@@ -84,6 +84,10 @@ def _outside(cfg: dict, key: str, value: float | None) -> bool:
     return lo is not None and hi is not None and not lo <= value <= hi
 
 
+REMOVED_REASON = ("removed (T-882): no personal rule; no SEBI / NSE / broker source sets a risk percent, daily budget "
+                  "or capital cap, so sizing shows facts only")
+
+
 def build_budget(cfg: dict, capital: dict | None, capital_reason: str | None = None) -> dict:
     """The GET /api/orchestrator/risk-budget body. ``capital`` = capital_snapshot.capital(...) (None: unreadable)."""
     notes: list[str] = []
@@ -95,41 +99,20 @@ def build_budget(cfg: dict, capital: dict | None, capital_reason: str | None = N
     if base is None:
         unavailable["base"] = ((cap.get("unavailable") or {}).get("base") or capital_reason
                                or "Kite margins unavailable: the capital base is unknown")
-    pct = _num(cfg.get("risk_pct"))
-    if pct is None or pct <= 0:
-        unavailable["risk_pct"] = "risk_pct missing or not a positive number in config/risk_budget.yaml"
-        pct = None
-    k = _num(cfg.get("daily_limit_r"))
-    if k is None or k <= 0:
-        unavailable["daily_limit_r"] = "daily_limit_r missing or not a positive number in config/risk_budget.yaml"
-        k = None
-    cpct = _num(cfg.get("max_capital_per_trade_pct"))
-    if cpct is None or cpct <= 0:
-        unavailable["max_capital_per_trade_pct"] = ("max_capital_per_trade_pct missing or not a positive number in "
-                                                    "config/risk_budget.yaml")
-        cpct = None
-    for key, value in (("risk_pct", pct), ("daily_limit_r", k)):
-        if _outside(cfg, key, value):
-            notes.append(f"{key} {value:g} is outside the recommended range (shown as you set it, not clamped).")
-    one_r = round(base * pct / 100.0, 2) if base is not None and pct is not None else None
-    if one_r is None:
-        unavailable["one_r"] = unavailable.get("base") or unavailable.get("risk_pct") or "1R cannot be computed"
-    daily = round(one_r * k, 2) if one_r is not None and k is not None else None
-    if daily is None:
-        unavailable["daily_budget_rupees"] = unavailable.get("one_r") or unavailable.get("daily_limit_r") or "unknown"
-    cap_rs = round(base * cpct / 100.0, 2) if base is not None and cpct is not None else None
-    if cap_rs is None:
-        unavailable["max_capital_per_trade_rupees"] = (unavailable.get("base")
-                                                       or unavailable.get("max_capital_per_trade_pct") or "unknown")
-    confirmed = cfg.get("confirmed_by_user") is True
-    if not confirmed:
-        notes.append("Risk percent NOT confirmed by the user: shown for review only (risk_budget.confirmed_by_user).")
+    # T-882 (owner 16 Oct: "there should be no such personal rules, this is a market standard application"): no personal
+    # risk percent, daily R budget or capital-per-trade cap exists any more (no SEBI / NSE / broker source sets one), so
+    # there is no 1R. Sizing shows account and contract FACTS only (risk per lot, cash per lot, lots the Kite cash allows).
+    pct = k = cpct = one_r = daily = cap_rs = None
+    removed = REMOVED_REASON
+    for key in ("risk_pct", "daily_limit_r", "max_capital_per_trade_pct", "one_r", "daily_budget_rupees",
+                "max_capital_per_trade_rupees"):
+        unavailable[key] = removed
+    confirmed = False
     notes.extend(cap.get("notes") or [])
-    notes.append("Personal limits are ADVISORY (D-006): nothing is blocked; there is no rupee ceiling.")
+    notes.append("Facts only (T-882): no personal risk percent, daily budget or capital cap; nothing is blocked.")
     if _num(cap.get("live_cash")) is None:
         unavailable["live_cash"] = ((cap.get("unavailable") or {}).get("live_cash") or capital_reason
                                     or "Kite live cash unknown")
-    rec_daily_pct = _num(_recommended(cfg, "daily_budget_pct_of_base").get("value"))
     return {"label": LABEL, "enforced": False, "confirmed": confirmed,
             "capital": {k2: cap.get(k2) for k2 in ("base", "source", "as_of", "kite_fetched_at", "opening_balance",
                                                     "collateral", "collateral_relation", "cap_rupees", "cap_binds",
@@ -140,15 +123,7 @@ def build_budget(cfg: dict, capital: dict | None, capital_reason: str | None = N
             "daily_limit_r": k, "daily_budget_rupees": daily,
             "daily_budget_pct_of_base": round(100.0 * daily / base, 2) if daily is not None and base else None,
             "max_capital_per_trade_pct": cpct, "max_capital_per_trade_rupees": cap_rs,
-            "recommended": {"risk_pct": _recommended(cfg, "risk_pct"), "daily_limit_r": _recommended(cfg, "daily_limit_r"),
-                            "daily_budget_pct_of_base": _recommended(cfg, "daily_budget_pct_of_base"),
-                            "max_capital_per_trade_pct": _recommended(cfg, "max_capital_per_trade_pct")},
-            "your_setting": {"risk_pct": your_setting(cfg, "risk_pct", pct, " %"),
-                             "daily_limit_r": your_setting(cfg, "daily_limit_r", k, " R"),
-                             "max_capital_per_trade_pct": your_setting(cfg, "max_capital_per_trade_pct", cpct, " %"),
-                             "daily_budget_pct_of_base": (f"{round(100.0 * daily / base, 2):g} % of the base"
-                                                          + (f" (L13 calls {rec_daily_pct:g} % common)" if rec_daily_pct else "")
-                                                          if daily is not None and base else None)},
+            "recommended": {}, "your_setting": {},   # T-882: no personal settings
             "unavailable": unavailable, "notes": notes}
 
 
@@ -354,7 +329,7 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
         out["loss_per_lot_all_in_r"] = round(all_in / one_r, 2)
     # 1R available = min(1R, daily remaining), floored at 0 (design 5.6)
     if one_r is None:
-        unavailable["one_r"] = (budget.get("unavailable") or {}).get("one_r") or "1R unavailable"
+        pass   # T-882: no 1R (no personal risk percent); not reported as missing
     elif not isinstance(daily, dict):
         unavailable["one_r_available"] = "daily budget not computed (your tracked trades were not read)"
     elif _num(daily.get("one_r_available")) is None:
@@ -363,20 +338,8 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
     else:
         out["one_r_available"] = daily["one_r_available"]
     out["budget"] = out["one_r_available"]
+    # T-882: no personal risk budget (1R) constraint: lots that fit come from the account's cash (option buying) only
     parts: dict[str, int | None] = {}
-    if planned is not None and planned > 0:
-        if out["one_r_available"] is not None:
-            parts["risk"] = int(out["one_r_available"] // planned)
-        else:
-            parts["risk"] = None
-            if one_r is not None:   # shown only as "at most", never "fits"
-                out["at_most"] = {"by": "risk (1R before the daily budget)", "lots": int(one_r // planned)}
-    else:
-        parts["risk"] = None
-    if parts["risk"] is None:
-        unavailable["risk"] = (unavailable.get("one_r_available") or unavailable.get("one_r")
-                               or unavailable.get("costs") or unavailable.get("slippage")
-                               or "all-in loss per lot unknown")
     notional = entry * lot
     out["one_lot_notional"] = round(notional, 2)
     if option_buy:
@@ -398,12 +361,7 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
         unavailable["margin"] = ("futures and short options need SPAN + exposure margin; Kite's order-margin "
                                  "calculation is outside the read-only allowlist (design open question 5)")
         parts["margin"] = None
-    cap_rs = _num(budget.get("max_capital_per_trade_rupees"))
-    if cap_rs is None:
-        unavailable["capital"] = (budget.get("unavailable") or {}).get("max_capital_per_trade_rupees") or "capital cap unknown"
-        parts["capital"] = None
-    else:
-        parts["capital"] = int(cap_rs // notional) if notional > 0 else None
+    # T-882: no personal capital-per-trade cap constraint either
     out["lots_that_fit_by_risk"] = parts.get("risk")
     out["lots_that_fit_by_cash"] = parts.get("cash")
     out["lots_that_fit_by_capital"] = parts.get("capital")

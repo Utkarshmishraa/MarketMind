@@ -34,14 +34,16 @@ def test_body_parser_keeps_only_the_three_numbers_and_refuses_other_sources():
     assert cs.margins_from_body({"opening_balance": 1.0})[0] is None
 
 
-def test_first_read_sets_one_r_and_a_later_read_keeps_it():
+def test_first_read_sets_the_base_and_a_later_read_keeps_it():
     first = cs.capital(CFG, margins(), None, datetime(2026, 10, 8, 9, 2, tzinfo=IST))
     b = rb.build_budget(CFG, first)
-    assert b["one_r"] == 3000.0 and b["equity_source"] == "KITE_MARGINS" and b["equity_as_of"].startswith("2026-10-08T09:02")
+    # T-882: no personal risk percent, so no 1R even with a base and a risk_pct key in the config
+    assert b["one_r"] is None and b["unavailable"]["one_r"].startswith("removed (T-882)")
+    assert b["equity"] == 300000.0 and b["equity_source"] == "KITE_MARGINS" and b["equity_as_of"].startswith("2026-10-08T09:02")
     later = cs.capital(CFG, margins(opening=350000.0, live=286000.0, at="2026-10-08T11:00:00+05:30"), None,
                        datetime(2026, 10, 8, 11, 0, tzinfo=IST))
     b = rb.build_budget(CFG, later)
-    assert b["one_r"] == 3000.0 and b["live_cash"] == 286000.0     # frozen base, live cash from this read
+    assert b["equity"] == 300000.0 and b["live_cash"] == 286000.0     # frozen base, live cash from this read
 
 
 def test_a_read_before_the_preopen_is_not_stored():
@@ -49,25 +51,30 @@ def test_a_read_before_the_preopen_is_not_stored():
     assert early["base"] is None and "pre-open" in early["unavailable"]["base"]
 
 
-def test_the_trading_capital_cap_takes_the_lower_never_the_higher():
+def test_t882_a_trading_capital_cap_key_is_ignored_the_base_is_the_kite_fact():
     cfg = {**CFG, "equity": {**CFG["equity"], "trading_capital_cap_rupees": 200000}}
     cap = cs.capital(cfg, margins(), None, datetime(2026, 10, 8, 9, 30, tzinfo=IST))
     b = rb.build_budget(cfg, cap)
-    assert cap["base"] == 200000.0 and cap["source"] == cs.SOURCE_CAPPED and b["one_r"] == 2000.0
+    # T-882: no personal capital cap: the base stays the Kite start-of-day cash and nothing is capped
+    assert cap["base"] == 300000.0 and cap["source"] == cs.SOURCE and cap["cap_rupees"] is None
+    assert cap["cap_binds"] is False and b["one_r"] is None
     cs.reset_memory()
 
 
-def test_old_manual_rupees_key_is_read_once_as_the_cap_with_a_note():
+def test_t882_old_manual_rupees_key_is_ignored_too():
     cfg = {**CFG, "equity": {**CFG["equity"], "manual_rupees": 250000}}
     cap = cs.capital(cfg, margins(), None, datetime(2026, 10, 8, 9, 30, tzinfo=IST))
-    assert cap["base"] == 250000.0 and any("deprecated" in n for n in cap["notes"])
+    # T-882: the old manual_rupees key no longer caps the base either
+    assert cap["base"] == 300000.0 and cap["cap_rupees"] is None and cap["source"] == cs.SOURCE
 
 
 def test_athena_unavailable_gives_no_base_and_no_typed_number():
     cap = cs.capital(CFG, None, "Kite margins unavailable: Kite session not valid on this machine today",
                      datetime(2026, 10, 8, 9, 30, tzinfo=IST))
     b = rb.build_budget(CFG, cap)
-    assert cap["base"] is None and b["one_r"] is None and "Kite margins unavailable" in b["unavailable"]["one_r"]
+    # T-882: the base is unknown with the Kite reason; 1R is removed (not "unknown")
+    assert cap["base"] is None and b["equity"] is None and "Kite margins unavailable" in b["unavailable"]["base"]
+    assert b["one_r"] is None and b["unavailable"]["one_r"].startswith("removed (T-882)")
 
 
 @pytest.mark.parametrize("opening", [0.0, -5000.0])
@@ -112,4 +119,4 @@ def test_t793_later_reads_of_a_stored_day_take_no_write_lock(monkeypatch):
     later = cs.capital(CFG, margins(opening=350000.0, at="2026-10-08T11:00:00+05:30"), None,
                        datetime(2026, 10, 8, 11, 0, tzinfo=IST))
     assert writes == ["2026-10-08"]
-    assert rb.build_budget(CFG, later)["one_r"] == 3000.0          # still the first read's base
+    assert later["base"] == 300000.0          # still the first read's base (T-882: the base, not a 1R)

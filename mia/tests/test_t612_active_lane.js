@@ -123,7 +123,9 @@ test('Tracker down: Active says UNKNOWN, never "no positions"; the strip carries
   const d = M.buildDesk({...src(), monitor: {...src().monitor, active: null, active_reason: 'tracker timeout'}}, {now: NOW});
   assert.match(lane(d, 'active').empty, /^Positions UNKNOWN: Trade Tracker unavailable \(tracker timeout\)/);
   const f = M.riskDayFacts({daily_budget: 18000, daily_limit_r: 3, one_r: 6000, realised_net: -1411, open_risk: 1724.28, used: 3135.15, remaining: 14864.85, used_pct: 17.4, unavailable: {}});
-  assert.equal(f.strip, 'Day budget used 17.4 % · open risk 0.29 R');
+  // T-882: no daily budget or R on the strip (no personal rules); open risk at the stops in rupees
+  assert.equal(f.strip, 'Open risk ₹1,724.28');
+  assert.doesNotMatch(f.strip, /budget|\bR\b|%/);
   assert.doesNotMatch(f.strip + f.text, /−₹1,411|Net /, 'no realised P&L figure on the desk');
 });
 

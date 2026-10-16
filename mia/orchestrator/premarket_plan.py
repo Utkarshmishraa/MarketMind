@@ -141,15 +141,14 @@ def risk_block(risk: dict | None, budget: dict | None, guard: dict | None = None
         "daily_limit_r": unavailable.get("daily_limit_r") or "daily_limit_r not set",
         "daily_budget_rupees": unavailable.get("daily_budget_rupees") or why_base,
         "risk_pct_confirmed": "risk budget not available", "your_setting": "risk budget not available"})
+    # T-882 (owner 16 Oct: no personal rules): no 1R or daily budget; the plan states the account fact and what cards show
     parts = []
-    if one_r is not None and out["risk_pct"] is not None:
-        parts.append(f"1R {_rs(one_r)} ({out['risk_pct']:g} % of Kite start-of-day cash {_rs(equity)}).")
+    if equity is not None:
+        parts.append(f"Kite start-of-day cash {_rs(equity)}.")
     else:
-        parts.append(f"1R: UNAVAILABLE ({out['reasons'].get('one_r_rupees')}).")
-    if daily is not None and out["daily_limit_r"] is not None:
-        parts.append(f"Daily budget {_rs(daily)} ({out['daily_limit_r']:g} R); advisory, nothing is blocked.")
-    else:
-        parts.append(f"Daily budget: UNAVAILABLE ({out['reasons'].get('daily_budget_rupees')}).")
+        parts.append(f"Kite start-of-day cash: UNAVAILABLE ({why_base}).")
+    parts.append("No personal risk percent or daily budget: each card shows its rupee loss per lot at the stop (all-in) "
+                 "and the lots your Kite cash allows.")
     advisory = []
     if out["trades_allowed_per_day"] is not None:
         advisory.append(f"{out['trades_allowed_per_day']} trades in a day")

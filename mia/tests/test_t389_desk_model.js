@@ -138,24 +138,32 @@ test('review 2: every level shows points, ₹ per lot and R from the confirmed 1
   assert.ok(steps[1].lines.some(l => l.k === 'SL' && /−₹1,300\/lot/.test(l.v)));   // (80 - 100) x 65
 });
 
-test('review 3 / T-400: lots that fit come from the server block only; without it at most an upper bound (review M3)', () => {
-  // no server block: never "fits"; at most min(1R before the daily budget / loss at stop, capital cap / notional)
+test('review 3 / T-400 / T-882: lots that fit come from the server block (Kite cash) only; without it UNAVAILABLE, no upper bound', () => {
+  // T-882: no server block: never "fits" and no "at most" bound (the 1R and capital-cap bounds are removed), even
+  // when an old budget body still carries one_r and a capital cap; no 1R or capital-cap text either
   const sz = M.sizingFacts({entry: 100, stop: 90, lotSize: 65, budget});
-  assert.equal(sz.fits, null); assert.equal(sz.fit, 'UNAVAILABLE'); assert.equal(sz.byCap, 1);
-  assert.deepEqual(sz.atMost, {lots: 1, by: 'capital cap'});
-  assert.match(sz.text, /^Lots that fit: UNAVAILABLE .*At most 1 by capital cap\.$/);
+  assert.equal(sz.fits, null); assert.equal(sz.fit, 'UNAVAILABLE'); assert.equal(sz.byCap, null);
+  assert.equal(sz.atMost, null); assert.equal(sz.oneRText, null); assert.equal(sz.capText, null);
+  assert.equal(sz.lossAtStop, 650);                                    // the loss at the technical stop stays a fact
+  assert.equal(sz.text, 'Lots that fit: UNAVAILABLE (no server sizing for this row: Kite cash and charges unknown)');
   // server block (risk_budget.idea_sizing field names): its numbers and its binding are shown as they are
-  const server = {fit: 'FITS', lots_that_fit: 1, lots_that_fit_by_risk: 8, lots_that_fit_by_cash: 43, lots_that_fit_by_capital: 1, binding: ['capital'],
-    text: 'Lots that fit: 1 (by risk 8 · by cash 43 · by capital 1). Binding: capital.', loss_per_lot_at_stop: 650, costs_per_lot: 62.7, slippage_per_lot: 70.2,
-    loss_per_lot_all_in: 782.9, loss_per_lot_all_in_r: 0.13, worst_case_per_lot: 6512.4, worst_case_r: 1.09, break_even_hit_rate_after_costs: 0.4861, break_even_hit_rate_before_costs: 0.4444,
-    break_even_target: 't1', one_lot_notional: 6500, one_r_available: 6000, unavailable: {}, notes: []};
+  // T-882: the server sends no lots by risk or capital; the Kite cash binds
+  const server = {fit: 'FITS', lots_that_fit: 43, lots_that_fit_by_risk: null, lots_that_fit_by_cash: 43, lots_that_fit_by_capital: null, binding: ['cash'],
+    text: 'Lots that fit: 43 (by cash 43). Binding: cash.', loss_per_lot_at_stop: 650, costs_per_lot: 62.7, slippage_per_lot: 70.2,
+    loss_per_lot_all_in: 782.9, loss_per_lot_all_in_r: null, worst_case_per_lot: 6512.4, worst_case_r: null, break_even_hit_rate_after_costs: 0.4861, break_even_hit_rate_before_costs: 0.4444,
+    break_even_target: 't1', one_lot_notional: 6500, one_r_available: null, unavailable: {}, notes: []};
   const s2 = M.sizingFacts({entry: 100, stop: 90, lotSize: 65, budget, server});
-  assert.equal(s2.fits, 1); assert.equal(s2.byCash, 43); assert.equal(s2.binding, 'capital'); assert.equal(s2.text, server.text);
-  const zero = M.sizingFacts({entry: 100, stop: 90, lotSize: 65, budget, server: {...server, fit: 'DOES_NOT_FIT', lots_that_fit: 0, lots_that_fit_by_risk: 0, binding: ['risk'], text: null}});
-  assert.match(zero.text, /^Lots that fit: 0 .*binding: risk\. Less than one lot fits.*never tightened/);
-  const un = M.sizingFacts({entry: 100, stop: 90, lotSize: 65, budget, server: {fit: 'UNAVAILABLE', lots_that_fit: null, lots_that_fit_by_risk: null, lots_that_fit_by_capital: 1,
-    at_most: {by: 'risk (1R before the daily budget)', lots: 9}, unavailable: {risk: 'daily budget UNAVAILABLE: no stop set on X'}, text: null}});
-  assert.match(un.text, /UNAVAILABLE \(risk: daily budget UNAVAILABLE: no stop set on X\)\. At most 9 by risk/);
+  assert.equal(s2.fits, 43); assert.equal(s2.byCash, 43); assert.equal(s2.binding, 'cash'); assert.equal(s2.text, server.text);
+  assert.equal(s2.byRisk, null); assert.equal(s2.byCap, null); assert.equal(s2.oneRText, null);
+  // T-882: less than one lot by the Kite cash: 0, binding cash, the stop is never tightened
+  const zero = M.sizingFacts({entry: 100, stop: 90, lotSize: 65, budget, server: {...server, fit: 'DOES_NOT_FIT', lots_that_fit: 0, lots_that_fit_by_cash: 0, binding: ['cash'], text: null}});
+  assert.match(zero.text, /^Lots that fit: 0 \(by Kite cash 0\) · binding: cash\. Less than one lot fits.*never tightened/);
+  assert.doesNotMatch(zero.text, /by risk|capital cap/);
+  // T-882: Kite live cash unknown: UNAVAILABLE with the server's reason, never a guessed count or bound
+  const un = M.sizingFacts({entry: 100, stop: 90, lotSize: 65, budget, server: {fit: 'UNAVAILABLE', lots_that_fit: null, lots_that_fit_by_cash: null,
+    at_most: null, unavailable: {cash: 'Kite margins unavailable: SESSION_INVALID'}, text: null}});
+  assert.equal(un.fits, null);
+  assert.equal(un.text, 'Lots that fit: UNAVAILABLE (cash: Kite margins unavailable: SESSION_INVALID)');
   assert.equal(M.sizingFacts({entry: 100, stop: 90, lotSize: 65, budget: {}}).atMost, null);
   const src2 = fs.readFileSync(path.join(dash, 'desk-model.js'), 'utf8') + fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');
   assert.doesNotMatch(src2, /effective_per_trade|before costs \(higher after costs\)|Risk used/);

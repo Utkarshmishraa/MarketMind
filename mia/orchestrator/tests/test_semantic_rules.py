@@ -106,12 +106,14 @@ def test_a05_two_critical_stop_alerts_inside_the_window_stay_two_rows():
 # ── B02: lots are floored ────────────────────────────────────────────────────────────────────────────────────────
 
 def test_b02_lots_that_fit_are_floored_not_rounded():
-    # 1R available Rs 1,000 / loss per lot (100 - 90) x 60 = Rs 600 = 1.67 lots -> 1 lot (round() would say 2)
-    budget = {"one_r": 1000.0, "max_capital_per_trade_rupees": 1_000_000.0, "live_cash": 1_000_000.0, "confirmed": False}
+    # T-882: lots that fit come from the Kite live cash: Rs 10,000 / cash per lot (100 x 60 + buy charges, ~Rs 6,0xx)
+    # = 1.66 lots -> 1 lot (round() would say 2)
+    budget = {"one_r": None, "max_capital_per_trade_rupees": None, "live_cash": 10_000.0, "confirmed": False}
     cfg = {"allowance": {"include_costs": False, "include_slippage": False}, "expectancy": {}}
     out = rb.idea_sizing(budget, cfg, entry=100.0, stop=90.0, lot_size=60, kind="OPTION",
-                         daily={"one_r_available": 1000.0, "unavailable": {}}, costs=rb.load_costs())
-    assert out["lots_that_fit_by_risk"] == 1 and out["lots_that_fit"] == 1
+                         daily={"one_r_available": None, "unavailable": {}}, costs=rb.load_costs())
+    assert 6000 < out["cash_per_lot"] < 6667 and round(10_000.0 / out["cash_per_lot"]) == 2
+    assert out["lots_that_fit_by_cash"] == 1 and out["lots_that_fit"] == 1 and out["lots_that_fit_by_risk"] is None
 
 
 # ── OG03, OG08, OG12: option guide ──────────────────────────────────────────────────────────────────────────────

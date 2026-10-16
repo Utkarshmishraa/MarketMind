@@ -38,8 +38,9 @@ def test_registry_has_all_groups_and_a_sensible_size(registry):
 def test_the_limits_at_a_glance_tags_exist_exactly_once(registry):
     tags = [e["glance"] for e in registry["settings"] if e.get("glance")]
     assert sorted(tags) == sorted(set(tags))
-    assert {"one_r", "daily_budget", "capital_base", "max_trades", "no_trade_window", "last_entry", "engine_mode", "forwarding",
-            "risk_gate", "backtest_gate", "trading_mode"} <= set(tags)
+    # T-882 / T-874 (owner 16 Oct: no personal rules): 1R, the daily budget, max trades and the opening window are gone
+    assert {"capital_base", "last_entry", "engine_mode", "forwarding", "risk_gate", "backtest_gate", "trading_mode"} <= set(tags)
+    assert not {"one_r", "daily_budget", "max_trades", "no_trade_window"} & set(tags)
 
 
 def test_secret_entries_carry_no_value_or_default(registry):

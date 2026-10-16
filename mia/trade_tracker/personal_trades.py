@@ -127,8 +127,9 @@ class PersonalConfig:
     # T-400 (design H3 / H4, review M7): DAILY_BUDGET_LOW (ACTION) once a day when the budget left is below 1R (open
     # risk included); DAILY_BUDGET_USED (CRITICAL) once a day when the REALISED net loss reaches the daily budget. The
     # budget is computed (daily R x 1R); information only, nothing is blocked. Switchable (env name kept).
+    # T-882: OFF by default (no personal daily budget exists any more; the alerts cannot fire without one)
     daily_limit_alert: bool = field(
-        default_factory=lambda: _env("PERSONAL_DAILY_LIMIT_ALERT", "true").lower() in {"1", "true", "yes"})
+        default_factory=lambda: _env("PERSONAL_DAILY_LIMIT_ALERT", "false").lower() in {"1", "true", "yes"})
     levels_retry_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_LEVELS_RETRY_SECONDS", 300))
     sync_min_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_SYNC_MIN_SECONDS", 10))
     http_timeout: float = field(default_factory=lambda: _float_env("PERSONAL_TRADES_HTTP_TIMEOUT_SECONDS", 10))
@@ -309,9 +310,12 @@ def sizing_for(p: dict) -> dict:
     budget, stop, avg = _num(risk.get("one_r")), _num(lv.get("stop")), _num(p.get("avg_price"))
     qty = abs(_num(p.get("quantity")) or 0) or None
     lot = _num(p.get("lot_size")) or (1.0 if p.get("kind") == "EQUITY" else None)
-    out = {"budget": budget, "budget_label": "1R (Kite start-of-day cash x your risk_pct)", "risk_at_stop": None,
+    # T-882 (owner 16 Oct: no personal rules): the Orchestrator no longer supplies a 1R, so in practice only the facts
+    # (risk at the stop for the held quantity and for one lot) are given; the lot count and the OVER_BUDGET / SKIP_SIZE
+    # flags below are produced only if a caller passes a 1R explicitly (tests), never from a personal setting
+    out = {"budget": budget, "budget_label": None, "risk_at_stop": None,
            "one_lot_risk": None, "lots_that_fit": None, "flag": None, "text": None,
-           "reason": None if budget is not None else "1R unavailable"}
+           "reason": None if budget is not None else "no personal 1R (T-882): facts only"}
     if None in (stop, avg, qty, lot):
         return out
     per_unit = abs(avg - stop)

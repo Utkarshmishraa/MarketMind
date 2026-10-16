@@ -166,8 +166,8 @@
     setText(riskWords, rk.words ? rk.words : 'Risk budget UNAVAILABLE (advisory).');
     put(riskEq, num(rk.equity) ? `Equity ${rs(rk.equity)}` : 'equity unknown', reasonOf(rk, 'equity'));
     riskEq.classList.toggle('pl-null', !num(rk.equity)); if (!num(rk.equity)) { setText(riskEq, 'Equity unknown'); setTitle(riskEq, reasonOf(rk, 'equity')); }
-    setText(riskR, num(rk.one_r_rupees) ? `1R = ${rs(rk.one_r_rupees)}${rk.risk_pct_confirmed === false ? ' (risk % not confirmed)' : ''}` : '1R unknown');
-    riskR.classList.toggle('pl-null', !num(rk.one_r_rupees)); setTitle(riskR, num(rk.one_r_rupees) ? '' : reasonOf(rk, 'one_r_rupees'));
+    // T-882 (owner 16 Oct: no personal rules): no 1R; the words line states the Kite cash fact and what cards show
+    setText(riskR, ''); riskR.hidden = true;
 
     const cal = plan.calendar || {};
     const ev = arr(cal.events_today);

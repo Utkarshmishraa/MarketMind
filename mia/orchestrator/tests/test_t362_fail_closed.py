@@ -295,20 +295,17 @@ def test_risk_engine_has_no_personal_limit_blocks_even_with_a_terrible_day(tmp_p
 
 # ── advisory guardrails (pure) ─────────────────────────────────────────────────────────────────────────────────────────
 def test_guardrails_warn_from_the_users_own_trades_and_never_block():
-    cfg = {"enabled": True, "trades_per_day": 5, "cooldown_after_loss_minutes": 30,
-           "per_trade_loss_rupees": 999, "daily_loss_rupees": 999}    # T-400: stale rupee keys revive nothing
+    """T-882 (owner 16 Oct 2026: no personal rules): the trades-per-day and cooldown guardrails are removed; the shipped
+    file is off with no values, so the user's own trades give no warning row, and nothing ever blocks (D-006)."""
     now = datetime(2026, 10, 7, 11, 0, tzinfo=IST)
     positions = {"day": {"realised": -2600.0, "entries_today": 5},
                  "items": [{"status": "CLOSED", "realised": -1700.0, "closed_at": "2026-10-07T10:50:00+05:30"},
                            {"status": "CLOSED", "realised": -900.0, "closed_at": "2026-10-07T10:00:00+05:30"}]}
+    cfg = guardrails.load()
     out = guardrails.evaluate(cfg, positions, now)
-    status = {c["name"]: c["status"] for c in out["checks"]}
-    assert status == {"trades_today": "WARN", "cooldown": "WARN"}      # T-400: no rupee rows
-    assert out["blocking"] is False and len(out["warnings"]) == 2 and out["enforcement"] == "ADVISORY"
-    unknown = guardrails.evaluate(cfg, None, now, "Trade Tracker unreachable")
-    assert {c["status"] for c in unknown["checks"]} == {"UNKNOWN"}
-    assert guardrails.evaluate({"enabled": False}, positions, now)["checks"] == []
-    assert guardrails.load()["enabled"] is True       # D-32 (user, 9 Oct 2026): on; still advisory (D-006)
+    # T-882: the personal guardrail feature is gone (off, no values, no checks) and never blocks
+    assert (cfg["enabled"] is False and cfg["trades_per_day"] is None and cfg["cooldown_after_loss_minutes"] is None
+            and out["checks"] == [] and out["blocking"] is False)
 
 
 # ── pure gate cases ported from docs/audit/2026-10/tools/I/gate_fuzz.py (D-006: personal-limit cases dropped) ─────────────

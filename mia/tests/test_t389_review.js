@@ -40,9 +40,10 @@ test('T-737 paper review labels firing, pending level, and watch state with thei
 
 test('T-400 step 4: design 9.1 lines from item.sizing, risk_day, stop_check, time_facts and exposure', () => {
   const m = monitor();
-  m.queue.items[0].sizing = {fit: 'FITS', lots_that_fit: 1, lots_that_fit_by_risk: 7, lots_that_fit_by_cash: 43, lots_that_fit_by_capital: 1, binding: ['capital'],
-    text: 'Lots that fit: 1 (by risk 7 · by cash 43 · by capital 1). Binding: capital.', loss_per_lot_at_stop: 1300, costs_per_lot: 62.7, slippage_per_lot: 70.2,
-    loss_per_lot_all_in: 1432.9, loss_per_lot_all_in_r: 0.24, worst_case_per_lot: 6512.4, worst_case_r: 1.09, break_even_hit_rate_after_costs: 0.4861,
+  // T-882: the server block has no lots by risk or capital and no R figures; the Kite cash binds
+  m.queue.items[0].sizing = {fit: 'FITS', lots_that_fit: 43, lots_that_fit_by_risk: null, lots_that_fit_by_cash: 43, lots_that_fit_by_capital: null, binding: ['cash'],
+    text: 'Lots that fit: 43 (by cash 43). Binding: cash.', loss_per_lot_at_stop: 1300, costs_per_lot: 62.7, slippage_per_lot: 70.2,
+    loss_per_lot_all_in: 1432.9, loss_per_lot_all_in_r: null, worst_case_per_lot: 6512.4, worst_case_r: null, break_even_hit_rate_after_costs: 0.4861,
     break_even_hit_rate_before_costs: 0.4, break_even_target: 't1', one_lot_notional: 6500, unavailable: {}, notes: []};
   m.queue.items[0].risk_day = riskDay;
   m.queue.items[0].stop_check = {label: 'OK', text: 'Stop 60 pts = 1.58 ATR(15m) = 0.26 daily ATR: OK.'};
@@ -53,11 +54,17 @@ test('T-400 step 4: design 9.1 lines from item.sizing, risk_day, stop_check, tim
   const row = M.buildDesk(s, {now: NOW}).byKey.get('q:A');
   const step = M.caseSteps(row, s, {now: NOW})[3];
   const v = k => (step.lines.find(l => l.k === k) || {}).v;
-  assert.match(v('1R'), /^₹6,000 = your setting 2 % of Kite start-of-day cash ₹3,00,000 \(09:02\)$/);
-  assert.match(v('Daily budget'), /^₹18,000 \(3 R\) · used ₹3,135\.15 \(today's realised result \+ open risk at the stops ₹1,724\.28\) · left ₹14,864\.85$/);
-  assert.equal(v('1 lot'), 'risk to stop ₹1,300 + charges ₹62.7 + slippage ₹70.2 = ₹1,432.9 (0.24 R)');
-  assert.equal(v('Lots that fit'), 'Lots that fit: 1 (by risk 7 · by cash 43 · by capital 1). Binding: capital.');
-  assert.match(v('Worst case'), /₹6,512\.4 per lot \(1\.09 R\) if the premium goes to zero/);
+  // T-882: no 1R, daily budget or capital-cap lines (no personal rules), even when the budget body still carries them
+  assert.equal(v('1R'), undefined); assert.equal(v('Daily budget'), undefined);
+  assert.deepEqual(step.lines.map(l => l.k).slice(0, 5), ['Open risk', '1 lot', 'Kite cash', 'Lots that fit', 'Worst case']);
+  assert.equal(v('Open risk'), 'Open risk at the stops ₹1,724.28 (your tracked trades)');
+  assert.doesNotMatch(v('Open risk'), /budget|left|\bR\b|−₹1,411/);   // T-612.7 (Q3): no realised P&L figure
+  assert.equal(v('Kite cash'), '₹2,85,000');
+  // T-882: rupees only, no R multiple
+  assert.equal(v('1 lot'), 'risk to stop ₹1,300 + charges ₹62.7 + slippage ₹70.2 = ₹1,432.9');
+  assert.equal(v('Lots that fit'), 'Lots that fit: 43 (by cash 43). Binding: cash.');
+  assert.equal(v('Worst case'), '₹6,512.4 per lot if the premium goes to zero');
+  assert.equal(v('Capital'), '1 lot ₹6,500');
   assert.equal(v('Break-even'), '48.6 % after costs (40.0 % before) at t1');
   assert.match(v('Stop vs vol'), /1\.58 ATR\(15m\).*OK/);
   assert.match(v('Time'), /plan exit 15:15 \(225 min\) · Zerodha MIS square-off 15:26 \(MIS only\) · F&O close 15:40 · DTE 7 \(calendar\)/);
@@ -65,15 +72,18 @@ test('T-400 step 4: design 9.1 lines from item.sizing, risk_day, stop_check, tim
   assert.match(v('Related'), /you hold SIM BANKNIFTY 56500 PE \(opposite direction\) · ρ 0\.81 \(60 sessions\) · together 0\.53 R/);
   // UNAVAILABLE stays a word with its reason, never a number
   const m2 = monitor();
-  m2.queue.items[0].sizing = {fit: 'UNAVAILABLE', lots_that_fit: null, at_most: {by: 'risk (1R before the daily budget)', lots: 4}, unavailable: {risk: 'daily budget UNAVAILABLE: no stop set on SIM X'}, text: null,
+  // T-882: the only lots constraint left is the Kite cash; unknown cash is UNAVAILABLE with its reason, no "at most"
+  m2.queue.items[0].sizing = {fit: 'UNAVAILABLE', lots_that_fit: null, at_most: null, unavailable: {cash: 'Kite margins unavailable: SESSION_INVALID'}, text: null,
     loss_per_lot_at_stop: 1300, loss_per_lot_all_in: null, unavailable_costs: null};
   m2.queue.items[0].time_facts = {unavailable: {plan_exit: 'early_exit.yaml time_stop.last_exit_ist not readable', theta: 'IV, spot, strike or lot unavailable: Greeks not computed', expiry: 'contract expiry unknown'}};
   m2.queue.items[0].exposure = {status: 'UNKNOWN', reason: 'Trade Tracker unreachable'};
   const s2 = src({monitor: m2, riskDay: {daily_budget: 18000, daily_limit_r: 3, unavailable: {used: 'no stop set on SIM X'}}});
   const st2 = M.caseSteps(M.buildDesk(s2, {now: NOW}).byKey.get('q:A'), s2, {now: NOW})[3];
   const v2 = k => (st2.lines.find(l => l.k === k) || {}).v;
-  assert.match(v2('Daily budget'), /used UNAVAILABLE: no stop set on SIM X/);
-  assert.match(v2('Lots that fit'), /UNAVAILABLE \(risk: daily budget UNAVAILABLE: no stop set on SIM X\)\. At most 4 by risk/);
+  // T-882: the day line is "Open risk", with the reason as a word, never a number
+  assert.equal(v2('Daily budget'), undefined);
+  assert.equal(v2('Open risk'), 'Open risk UNAVAILABLE: no stop set on SIM X');
+  assert.equal(v2('Lots that fit'), 'Lots that fit: UNAVAILABLE (cash: Kite margins unavailable: SESSION_INVALID)');
   assert.match(v2('Time'), /plan exit UNAVAILABLE \(early_exit\.yaml/);
   assert.match(v2('Theta'), /^UNAVAILABLE: IV, spot/);
   assert.match(v2('Related'), /^UNAVAILABLE: Trade Tracker unreachable/);
@@ -82,10 +92,14 @@ test('T-400 step 4: design 9.1 lines from item.sizing, risk_day, stop_check, tim
 
 test('T-400 strip and open trade: realised net · open risk · daily budget used from /risk-day; risk from the entry (review M1)', () => {
   const f = M.riskDayFacts(riskDay);
-  assert.equal(f.strip, 'Day budget used 17.4 % · open risk 0.29 R');   // T-612.7 (Q3): no P&L figure on the desk strip
+  // T-882: no daily budget used and no R on the strip; open risk at the stops in rupees
+  assert.equal(f.strip, 'Open risk ₹1,724.28');
+  assert.doesNotMatch(f.strip, /budget|\bR\b|%/);
+  assert.doesNotMatch(f.strip + f.text, /−₹1,411/, 'T-612.7 (Q3): no P&L figure on the desk strip');
   assert.equal(f.ok, true);
   const missing = M.riskDayFacts({daily_budget: 18000, unavailable: {used: 'no stop set on SIM NIFTY 25000 PE'}});
-  assert.equal(missing.strip, 'Daily budget used UNAVAILABLE: no stop set on SIM NIFTY 25000 PE');   // the position is named, no number
+  // T-882: "Open risk UNAVAILABLE" with the position named, no number
+  assert.equal(missing.strip, 'Open risk UNAVAILABLE: no stop set on SIM NIFTY 25000 PE');
   assert.equal(M.riskDayFacts(null).ok, false);
   assert.equal(M.stripFacts(src(), NOW).riskDay.strip, f.strip);
   // open trade: from the average entry 120 to the stop 95 (not from the LTP 110), with charges when /risk-day has the leg

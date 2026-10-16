@@ -647,10 +647,15 @@ def test_stale_or_undated_quotes_raise_no_price_alert(setup):
     assert hit["latency_seconds"] == 0.0 and hit["quote_at"] and hit["emitted_at"]
 
 
-def test_daily_budget_used_alert_is_raised_once_on_the_realised_net_loss(setup):
+def test_daily_budget_used_alert_is_raised_once_on_the_realised_net_loss(setup, monkeypatch):
     """T-400 H4 / review M7: DAILY_BUDGET_USED (CRITICAL) once a day when the REALISED net loss reaches the computed
-    daily budget (daily R x 1R = 2 x 1,000); it replaces the guardrail DAILY_LIMIT_REACHED."""
+    daily budget (daily R x 1R = 2 x 1,000); it replaces the guardrail DAILY_LIMIT_REACHED.
+    T-882: OFF by default (no personal daily budget exists); still fires when explicitly enabled with a 1R passed in."""
     tracker, upstream, _ = setup
+    # T-882: the daily-budget alerts are off by default
+    monkeypatch.delenv("PERSONAL_DAILY_LIMIT_ALERT", raising=False)
+    assert PersonalConfig().daily_limit_alert is False
+    tracker.cfg.daily_limit_alert = True   # T-882: explicitly enabled (env PERSONAL_DAILY_LIMIT_ALERT=true)
     upstream.budget = {"one_r": 1000.0, "daily_limit_r": 2, "equity": 100000.0}
     t = [NOW + timedelta(minutes=m) for m in (0, 5)]
     scenario(upstream, [kite_row(350, 51.0, 52.0)], [fill("BUY", 350, 51.0, t[0], "a")])
