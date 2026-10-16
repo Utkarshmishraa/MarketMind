@@ -52,6 +52,7 @@
     }
     if(key==='Worst case')value=value.replace(/ per lot if the premium goes to zero/,' / lot');
     if(key==='Records')value='Manual decision';
+    if(/^loading\b/i.test(raw))value='loading…';
     if(/P&L|profit/i.test(key)&&/₹/.test(raw)){label='Review';value='See Review';}
     if(forbidden.test(label))label='Account facts';
     return {key,label:short(label),value:short(value),tone:line.tone||'',tip:safeTip(raw)};

@@ -169,7 +169,7 @@
   const qNifty = quote('NIFTY', 'nifty-price', 'nifty-change'), qBank = quote('BANKNIFTY', 'bn-price', 'bn-change');
   const qVix = el('span', 'dv-q dv-wide'); qVix.append(el('b', null, 'VIX'), el('span', 'num', '—'));
   const pill = (cls) => { const p = el('span', `dv-pill ${cls || ''}`.trim()); p.append(el('span', 'dv-dot'), el('span')); return p; };
-  const pRO = el('span', 'dv-pill', 'Read-only here · act on the desk PC'), pKite = pill(), pInsight = pill('dv-wide'), pMode = el('span', 'dv-pill'), pRisk = el('span', 'dv-pill'), pDisc = el('span', 'dv-pill'), pLoad = pill('dv-wide dv-load');
+  const pRO = el('span', 'dv-pill', 'READ-ONLY'), pKite = pill(), pInsight = pill('dv-wide'), pMode = el('span', 'dv-pill'), pRisk = el('span', 'dv-pill'), pDisc = el('span', 'dv-pill'), pLoad = pill('dv-wide dv-load');
   pMode.title = 'Trading mode (status, not a button). Nothing is ordered.';
   // T-531 D5: the Athena frame's shell header already shows the session phase + clock, Kite and SHADOW and the refresh time;
   // inside a frame (body.embedded-workspace) the desk hides its copies of those (desk-v2.css), so its strip is shorter
@@ -370,7 +370,10 @@
   const listTools = el('div', 'dv-listtools'); listTools.append(stageStrip, filterMenu);
   document.addEventListener('click', ev => { if (!threeCol()) return; for (const menu of [tabMenu, filterMenu]) if (!menu.contains(ev.target)) menu.open = false; });
   document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && threeCol()) { tabMenu.open = false; filterMenu.open = false; } });
-  listCol.append(deskTabs, listTools, tabs, alertLine, noticeLine, newPill, list, listFoot);
+  // T-886 step 12 (spec 5): before the first /monitor answer the list shows five fixed 64 px skeleton rows (CLS 0)
+  const skeleton = el('div', 'dv-skeleton'); skeleton.setAttribute('aria-label', 'Loading desk'); skeleton.setAttribute('role', 'status');
+  for (let i = 0; i < 5; i += 1) skeleton.appendChild(el('div', 'dv-skeleton-row'));
+  listCol.append(deskTabs, listTools, tabs, alertLine, noticeLine, newPill, skeleton, list, listFoot);
   // D case file
   const caseCol = el('section', 'dv-case'); caseCol.setAttribute('aria-label', 'Case file'); caseCol.tabIndex = -1;
   desk.append(listCol, caseCol);
@@ -784,7 +787,8 @@
       }));
     }));
     if (ui.test) want.push(bannerLine('test', 'is-test', n => setText(n, `TEST DATA · ${data.testMode?.label || 'replay'} (${(data.testMode?.replay?.default_sessions || []).join(', ')}) · never forwarded, never approvable · your live trades stay on top · press Live to return`)));
-    if (data.monitorError) want.push(bannerLine('mon', 'is-bad', n => setText(n, `Orchestrator not answering (${data.monitorError}); retrying. Rows are the last known${data.monitor?.as_of ? ` (${hhmm(data.monitor.as_of)})` : ''}; nothing is inferred.`)));
+    // T-886 spec 3: "Orchestrator DOWN · rows as of 11:29 · retrying"; the full sentence (with the reason) is the title
+    if (data.monitorError) want.push(bannerLine('mon', 'is-bad', n => { setText(n, `Orchestrator DOWN · rows as of ${data.monitor?.as_of ? hhmm(data.monitor.as_of) : 'UNKNOWN'} · retrying`); n.title = `Orchestrator not answering (${data.monitorError}); retrying. Rows are the last known${data.monitor?.as_of ? ` (${hhmm(data.monitor.as_of)})` : ''}; nothing is inferred.`; }));
     else if (deskModel.trackerDown) want.push(bannerLine('tracker', 'is-warn', n => setText(n, `Positions UNKNOWN since ${hhmm(data.monitor?.as_of)}: Trade Tracker unavailable (${data.monitor?.active_reason || 'no reason given'}).`)));
     // T-826: one banner for the shared cause instead of a BLOCKED chip on every option idea
     const qf = data.monitor?.quote_feed;
@@ -846,6 +850,8 @@
   }
   const phoneLaneTab = id => (id === 'active' ? 'active' : id === 'waiting' || id === 'approve' || id === 'ended' ? 'ideas' : 'watch');
   function renderList(phone, force) {
+    hide(skeleton, Boolean(data.monitor || data.monitorError));
+    cls(root, 'is-down', Boolean(data.monitorError));   // T-886 spec 5: Orchestrator down: rows greyed (the alert bar says why)
     const counts = deskModel.counts;
     for (const [id, c] of Object.entries(filterChips)) { setText(c.lastChild, String(id === 'all' ? deskModel.rows.length : counts[id] || 0)); setAttr(c, 'aria-pressed', String(ui.filter === id)); }
     renderTabs();
@@ -1126,7 +1132,14 @@
     const gone = row && !deskModel.byKey.has(row.key) && !extraRows.has(row.key);
     const typing = caseCol.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     if (!row) {
-      if (ui.caseSig !== 'empty') { ui.caseSig = 'empty'; caseCol.replaceChildren(el('p', 'dv-case-empty', 'Select a row to open its case file. Selecting never reorders the list.')); }
+      // T-886 spec 3 / 5: "Loading desk…" before the first /monitor answer, then "Select a row" with the j / k hint
+      const loading = !data.monitor && !data.monitorError;
+      if (ui.caseSig !== (loading ? 'loading' : 'empty')) {
+        ui.caseSig = loading ? 'loading' : 'empty';
+        const p = el('p', 'dv-case-empty', loading ? 'Loading desk…' : 'Select a row');
+        if (!loading) { p.title = 'Select a row to open its case file. Selecting never reorders the list.'; p.append(document.createTextNode(' · '), el('kbd', null, 'j'), document.createTextNode(' / '), el('kbd', null, 'k')); }
+        caseCol.replaceChildren(p);
+      }
       return;
     }
     const steps = M.caseSteps(row, srcBundle(), {now, isAcked, isSnoozed, readOnly: readOnly()});
@@ -1195,6 +1208,7 @@
       const age = el('span', 'dv-age num', T.age); age.dataset.field = 'age'; age.dataset.state = T.ageState;
       age.title = {fresh: 'Quote age (fresh)', ageing: 'Quote age: over half the stale limit (presentation cue only)', stale: 'Quote STALE: stop / target alerts are paused until quotes are fresh', closed: 'Market closed: the last price of the session', unknown: 'Quote time not in this record'}[T.ageState] || '';
       l2.appendChild(age);
+      if (readOnly()) { const ro = tag('READ-ONLY', 'mute'); ro.title = 'This screen is read-only (phone or LAN): no acknowledge, snooze, approve or reject here; act on the desk PC.'; l2.appendChild(ro); }
     }
     acts.append(...symbolBits(row.symbol, row.exchange));
     if (row.symbol && (row.kind === 'position' || row.kind === 'idea' || row.kind === 'waiting')) {
@@ -1280,6 +1294,10 @@
     const byId = new Map(steps.map(s => [s.id, s])), cards = new Map(), stores = new Map();
     const spare = el('div', 'dv-boxstore'); spare.hidden = true;
     const list = V.factCards(steps);
+    if (row.src?._detail === 'error') {   // T-886 spec 5: the evidence read failed; the cards keep what /monitor gave
+      const f = el('p', 'dv-fstate', 'Evidence read failed · retrying'); f.dataset.tone = 'act'; f.title = `GET /inbox/${row.src.event_id}: ${row.src._detail_reason || 'network'}; read again automatically`;
+      host.appendChild(f);
+    }
     list.forEach(c => {
       const st = byId.get(c.id), node = stepNode(st, row); node.id = `dv-step-${st.id}`;
       const card = el('section', 'dv-factcard'); card.dataset.step = c.id; card.dataset.state = st.state || '';

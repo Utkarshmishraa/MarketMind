@@ -38,6 +38,10 @@ test('fact cards retain every source label, compact values and full safe tooltip
  const cards=V.factCards([{n:4,id:'risk',title:'Risk and size',lines,notes:['SIMULATED source'],actions:[]}]);
  assert.deepEqual(cards[0].rows.map(r=>r.key),lines.map(l=>l.k));assert.equal(cards[0].rows[0].label,'Loss at stop');assert.equal(cards[0].rows[0].value,'₹1,433 all-in');assert.equal(cards[0].rows[0].tip,lines[0].v);assert.match(cards[0].rows[1].value,/0.5%/);assert.ok(cards[0].rows.every(r=>V.wordCount(r.value)<=12));
 });
+test('a model loading line reads loading… and keeps its sentence as the tooltip',()=>{
+ const cards=V.factCards([{n:3,id:'evidence',title:'Evidence',lines:[{k:'Backtest',v:"loading this card's evidence…"}],notes:[]}]);
+ assert.equal(cards[0].rows[0].value,'loading…');assert.match(cards[0].rows[0].tip,/evidence/);
+});
 test('NA cards omitted; loading/error states do not expose old personal-limit prose',()=>{
  const cards=V.factCards([{n:3,id:'evidence',title:'Evidence',na:true,lines:[]},{n:4,id:'risk',title:'Risk',lines:[{k:'Loading',v:"Loading this card sizing, daily budget and card facts"}],notes:['1R and risk percent']}]);
  assert.equal(cards.length,1);assert.equal(cards[0].rows[0].value,'loading…');assert.doesNotMatch(JSON.stringify(cards),/\b1R\b|daily budget|risk percent/i);
