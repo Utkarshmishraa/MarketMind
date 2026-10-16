@@ -557,3 +557,19 @@ describe('T-843 trade pair', () => {
     expect(tradeComparisonFor({ kind: 'OPTION', option_type: 'PE', tradingsymbol: 'X26OCT1PE' })).toBe(null);   // no underlying
   });
 });
+
+// T-853 (owner 16 Oct: indicators / levels only on the option chart): the pair's second chart draws the switched-on
+// overlay indicators and level groups from its own candles and levels.
+describe('T-853 second chart overlays', () => {
+  const day = Date.parse('2026-10-16T09:15:00+05:30') / 1000;
+  const candles = Array.from({ length: 40 }, (_, i) => ({ time: day + i * 300, open: 100 + i, high: 101 + i, low: 99 + i, close: 100.5 + i, volume: 1000 }));
+  const levels = { pdh: 150, pdl: 90, pdc: 120, or_high: 104, or_low: 99, swings: [] };
+  it('draws the switched-on EMAs / VWAP and the previous-day levels; nothing when switched off', async () => {
+    const { panelOverlays } = await import('../components/chart-v2/IdeaComparisonPanel.jsx');
+    const on = panelOverlays(candles, levels, { indOn: { ema9: true, ema20: true, vwap: true, rsi14: true }, groupsOn: { prev: true, orb: false } });
+    expect(on.overlays.map(o => o.id).sort()).toEqual(['ema20', 'ema9', 'vwap']);   // RSI is a pane: main chart only
+    expect(on.lines.map(l => l.title.split(' ')[0])).toEqual(['PDH', 'PDL', 'PDC']);
+    const off = panelOverlays(candles, levels, { indOn: { ema9: true }, groupsOn: { prev: true }, show: { levels: false, indicators: false, labels: true } });
+    expect(off).toEqual({ overlays: [], lines: [] });
+  });
+});
