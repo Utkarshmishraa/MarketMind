@@ -83,13 +83,17 @@ class IntradaySignal:
 
 
 def find_intraday_signal(prev: DailyContext, bars: list[Bar], params: dict,
-                         last_entry: time = time(14, 30)) -> IntradaySignal | None:
+                         last_entry: time | None = None) -> IntradaySignal | None:
     """First closed 5m bar breaking the opening range and prior-day level beyond VWAP on a volume surge."""
     side = option_bias(prev)
     if side is None or not bars:
         return None
     opts = params["options"]
     session = bars[0].session
+    if last_entry is None:   # T-873: from config (a labelled house value or a schedule anchor), not a code literal
+        last_entry = market_schedule.resolve_time(opts.get("last_signal_ist") or "14:30", session)
+        if last_entry is None:
+            return None
     open_at = market_schedule.session_open_at(session)        # T-492: open from the session schedule
     if open_at is None:
         return None                                            # no schedule row: no signal (fail closed)

@@ -50,7 +50,7 @@ def lv(ltp, **extra):
 def test_config_resolves_from_risk_and_ideas_yaml():
     cfg = picks.load_config()
     assert cfg["max_picks"] == 5 and cfg["max_triggered"] == 5 and cfg["min_rr"] == 1.5
-    assert cfg["last_entry"].strftime("%H:%M") == "14:45" and cfg["buffer_pct"] == 0.1
+    assert cfg["last_entry"].strftime("%H:%M") == "15:15" and cfg["buffer_pct"] == 0.1   # T-874: INDEX.close (CAS era)
     assert [t.strftime("%H:%M") for t in cfg["rescore"]] == ["09:30", "09:45", "10:15", "11:00", "12:00", "13:00"]
     assert sum(cfg["weights"].values()) == 100
 
@@ -277,7 +277,8 @@ def test_invalid_before_trigger_when_the_stop_side_is_breached():
 
 def test_expired_after_the_last_entry_time_and_at_session_end():
     cfg = make_cfg(confirm_on_close=False)
-    state, row = run_series("BUY", [97.0], cfg, start=at(14, 46))
+    cfg = make_cfg(confirm_on_close=False, last_entry=datetime(2026, 1, 1, 14, 0).time())   # a last entry before the end
+    state, row = run_series("BUY", [97.0], cfg, start=at(14, 1))
     assert row["status"] == "EXPIRED" and "last-entry" in state["events"][-1]["detail"]
     state2, row2 = run_series("BUY", [97.0], make_cfg(confirm_on_close=False, last_entry=datetime(2026, 1, 1, 15, 31).time()),
                               start=at(15, 31))

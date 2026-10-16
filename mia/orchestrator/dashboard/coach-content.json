@@ -203,7 +203,6 @@
       {"id": "stop_risk", "field": "stop_risk", "label": "One lot's all-in stop risk is within your 1R"},
       {"id": "quote", "field": "quote", "label": "Quote is OK"},
       {"id": "backtest", "field": "backtest", "label": "Backtest result is not negative after costs (n at least the minimum)"},
-      {"id": "quiet_window", "field": "time_of_day", "label": "Not inside the opening quiet window"},
       {"id": "last_entry", "field": "time_of_day", "label": "Before the last entry time"},
       {"id": "ban", "field": "flags", "label": "Not in the F&O ban list"},
       {"id": "lots", "field": "sizing", "label": "At least one lot fits"}

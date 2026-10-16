@@ -47,7 +47,7 @@ function candles() {
   return out;
 }
 const line = (rv, k) => (rv.lines.find(l => l.k === k || l.k.startsWith(k)) || {}).v;
-const RULES = {openFrom: '09:30', lastEntry: '14:45', chase: 10};
+const RULES = {lastEntry: '15:15', chase: 10};   // T-874: no opening window; the last entry is the sourced 15:15
 
 test('contract name is NSE/Kite style with the cycle; the tradingsymbol stays available for copying', () => {
   assert.equal(R.contractName(REC), 'NIFTY 13 OCT 22550 PE (weekly)');
@@ -76,7 +76,7 @@ test('every row filled from the record: R and net exact, formula stated, no UNAV
   assert.equal(line(rv, 'Exit'), '262.73 at 11:29 (average of your exit fills) · after target 2 (270.00) hit at 11:29 (traded 276.80); earlier target 1 (230.00) hit at 11:25 (traded 256.95)');
   assert.equal(line(rv, 'Exit at the stop'), 'no · exit 262.73 above the MIA trailing stop 217.20 (139.00 at entry) in force at the exit');
   assert.equal(line(rv, 'Exit before the plan exit 15:15'), 'yes · 11:29 (config/early_exit.yaml time_stop.last_exit_ist)');
-  assert.equal(line(rv, 'Entry inside 09:30-14:45'), 'yes · 10:43 (risk gate opening_window / last_entry_time)');
+  assert.equal(line(rv, 'Entry before 15:15'), 'yes · 10:43 (risk gate last_entry_time: the spot freezes at the continuous close)');
   assert.equal(line(rv, 'MAE / MFE'), 'worst 175.55 at 10:52 (−14.35 pts vs your average 189.90 = −0.27 R-multiple) · best 285.00 at 11:27 (+95.10 pts = +1.79 R-multiple) · from 1-minute candles (high/low), approximate; the first and last minute include prices just before your entry and after your exit');
   assert.equal(line(rv, 'After your exit'), 'next 30 min (11:30–12:00): high 280.00 at 11:40, low 250.00 at 11:50, last close 255.00 · best price vs your exit 262.73: +17.28 pts (+₹4,491.50 at 260 qty) · from 1-minute candles (high/low), approximate');
   assert.equal(line(rv, 'Chase limit'), 'N/A: personal trade, no MIA entry to compare');
@@ -96,7 +96,7 @@ test('UNAVAILABLE only for fields really missing, each with its specific reason'
   assert.equal(line(rv, 'MAE / MFE'), 'UNAVAILABLE: 1-minute candles could not be read: the chart route answered HTTP 503: Kite credentials unavailable; contract discovery cannot be fabricated');
   assert.equal(line(rv, 'After your exit'), line(rv, 'MAE / MFE'));
   assert.equal(line(rv, 'Exit before the plan exit'), 'UNAVAILABLE: config/early_exit.yaml time_stop.last_exit_ist not readable (EarlyExitConfigError)');
-  assert.equal(line(rv, 'Entry inside the window'), "UNAVAILABLE: entry 10:43; the entry-window limits are not in today's risk-gate checks");
+  assert.equal(line(rv, 'Entry before the last-entry time'), "UNAVAILABLE: entry 10:43; the last-entry limit is not in today's risk-gate checks");
   assert.equal(line(rv, 'Exit at the stop'), 'UNAVAILABLE: no stop in the Tracker record and you set none');
   assert.match(line(rv, 'Exit'), /after target 2 hit at 11:29/);   // events are still read
   // candles that do not reach back to the entry say so, with the span returned

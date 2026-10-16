@@ -56,6 +56,20 @@ def _positive(value: Any, name: str, *, integer: bool = False, allow_zero: bool 
     return float(value)
 
 
+
+def _market_open(value):
+    """T-873: risk.yaml idea_gate.market_open_ist is a session-schedule anchor ('CM_CAS.open') or 'HH:MM'."""
+    import market_schedule
+    from datetime import datetime as _dt
+    from orchestrator.ideas.series import IST as _IST
+    try:
+        resolved = market_schedule.resolve_time(value, _dt.now(_IST).date())
+    except Exception as exc:  # noqa: BLE001 - a bad value is a config error
+        raise AlertConfigError(f"risk.yaml idea_gate.market_open_ist: not HH:MM or a schedule anchor ({value!r})") from exc
+    if resolved is None:
+        raise AlertConfigError(f"risk.yaml idea_gate.market_open_ist: no schedule anchor {value!r} for today")
+    return resolved
+
 def load_config(alerts_path: Path | None = None, risk: dict | None = None) -> dict:
     """The validated alerts config with the opening quiet window resolved. Raises AlertConfigError."""
     try:
@@ -119,8 +133,7 @@ def load_config(alerts_path: Path | None = None, risk: dict | None = None) -> di
                                "risk.yaml session_rules.opening_session_no_trade_minutes")
     cfg["entry_events"] = {str(e).upper() for e in gate.get("entry_events") or []}
     cfg["opening_quiet_minutes"] = float(quiet_minutes)
-    cfg["market_open"] = _hhmm(gate.get("market_open_ist"), "risk.yaml idea_gate.market_open_ist") \
-        if gate.get("market_open_ist") is not None else None
+    cfg["market_open"] = _market_open(gate.get("market_open_ist")) if gate.get("market_open_ist") is not None else None
     if cfg["opening_quiet_minutes"] and cfg["market_open"] is None:
         raise AlertConfigError("risk.yaml idea_gate.market_open_ist is needed for the opening quiet window")
     return cfg

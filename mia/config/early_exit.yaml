@@ -43,7 +43,8 @@ index_alignment:                    # (4) the index (NIFTY) was with the trade a
 
 time_stop:                          # (5) the last-exit time is near; this is a reminder, not an instruction
   enabled: true
-  last_exit_ist: "15:15"
+  last_exit_ist: "INDEX.close"     # T-873: the index continuous close from config/session_schedule.yaml (15:15 since
+                                   # 3 Aug 2026; spot-derived values are frozen after it, NSE/CMTR/73362); was a literal
   minutes_before: 20
 
 near_stop:                          # (6) price close to the stop AND adverse momentum (merged with the Tracker's STOP_NEAR)

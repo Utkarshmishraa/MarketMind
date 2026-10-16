@@ -1244,10 +1244,11 @@
     const rules = rulesFromItems([...(m.queue?.items || []), ...(m.queue?.blocked || []), ...(m.queue?.held || []), ...(s.history || [])], fno);
     const tIn = opened ? hhmm(opened) : null;
     if (!tIn) rule('entry window', 'Entry inside the window', 'unavailable', 'no entry time (carried from an earlier session)');
-    else if (!rules.openFrom || !rules.lastEntry) rule('entry window', 'Entry inside the window', 'unavailable', `entry ${tIn}; the entry-window limits are not in today's risk-gate checks`);
+    else if (!rules.lastEntry) rule('entry window', 'Entry before the last-entry time', 'unavailable', `entry ${tIn}; the last-entry limit is not in today's risk-gate checks`);
     else {
-      const ok = tIn >= rules.openFrom && tIn <= rules.lastEntry;
-      rule('entry window', `Entry inside ${rules.openFrom}-${rules.lastEntry}`, ok ? 'kept' : 'broken', `${ok ? 'yes' : 'no'} · ${tIn} (risk gate opening_window / last_entry_time)`);
+      // T-874: no opening no-trade window any more (the owner's rule is removed); the last entry is the sourced boundary
+      const ok = tIn < rules.lastEntry && (!rules.openFrom || tIn >= rules.openFrom);
+      rule('entry window', `Entry before ${rules.lastEntry}`, ok ? 'kept' : 'broken', `${ok ? 'yes' : 'no'} · ${tIn} (risk gate last_entry_time: the spot freezes at the continuous close)`);
     }
     if (!ideaId || !num(idea?.entry)) lines.push(kv('Chase limit', 'N/A: personal trade, no MIA entry to compare'));
     else if (rules.chase === null || !num(entry)) rule('chase limit', 'Chase limit', 'unavailable', 'the chase limit is not in today\'s risk-gate checks');

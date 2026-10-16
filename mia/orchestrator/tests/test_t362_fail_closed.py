@@ -224,12 +224,13 @@ def test_a_banned_stock_is_never_approvable(app):
 
 
 # ── time at APPROVAL (I-004b, Q-012) ───────────────────────────────────────────────────────────────────────────────────
-def test_a_card_from_14_44_approved_at_15_13_is_judged_at_15_13(app):
+def test_a_card_from_15_10_approved_at_15_16_is_judged_at_15_16(app):
     client, store, _ = app
-    NOW["t"] = datetime(2026, 10, 7, 15, 13, tzinfo=IST)
+    # T-874: the cut-off is the sourced 15:15 (spot freeze), not the owner's 14:45; the APPROVAL time still decides
+    NOW["t"] = datetime(2026, 10, 7, 15, 16, tzinfo=IST)
     seed(store, "late", at=datetime(2026, 10, 7, 15, 10, tzinfo=IST).isoformat())
     refused = approve(client, "late")
-    assert refused.status_code == 409 and "15:13" in refused.json()["detail"]
+    assert refused.status_code == 409 and "15:16" in refused.json()["detail"]
 
 
 def test_closed_market_is_never_approvable(app):

@@ -112,5 +112,5 @@ def test_detection_never_shortens_and_a_later_day_detection_keeps_the_bar_time()
 
 def test_late_detection_near_the_close_still_lapses_at_session_close():
     row = activated("15:00", "15:10")
-    assert monitor.lapse_reason(row, active("15:00"), ist("15:29"), CFG) is None
-    assert monitor.lapse_reason(row, active("15:00"), ist("15:30"), CFG) == "end of session"
+    assert monitor.lapse_reason(row, active("15:00"), ist("15:39"), CFG) is None   # T-873: FO.close 15:40 (CAS era)
+    assert monitor.lapse_reason(row, active("15:00"), ist("15:40"), CFG) == "end of session"

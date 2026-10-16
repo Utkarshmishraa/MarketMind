@@ -227,8 +227,8 @@
     const tIn = openedMs && c.opened_at_basis !== 'CARRIED_FROM_EARLIER_SESSION' ? istHm(openedMs) : null;
     const rl = o.rules || {};
     if (!tIn) rule('entry window', 'Entry inside the window', 'unavailable', 'no entry time today (carried from an earlier session)');
-    else if (!rl.openFrom || !rl.lastEntry) rule('entry window', 'Entry inside the window', 'unavailable', `entry ${tIn}; the entry-window limits are not in today's risk-gate checks`);
-    else { const ok = tIn >= rl.openFrom && tIn <= rl.lastEntry; rule('entry window', `Entry inside ${rl.openFrom}-${rl.lastEntry}`, ok ? 'kept' : 'broken', `${ok ? 'yes' : 'no'} · ${tIn} (risk gate opening_window / last_entry_time)`); }
+    else if (!rl.lastEntry) rule('entry window', 'Entry before the last-entry time', 'unavailable', `entry ${tIn}; the last-entry limit is not in today's risk-gate checks`);
+    else { const ok = tIn < rl.lastEntry && (!rl.openFrom || tIn >= rl.openFrom); rule('entry window', `Entry before ${rl.lastEntry}`, ok ? 'kept' : 'broken', `${ok ? 'yes' : 'no'} · ${tIn} (risk gate last_entry_time: the spot freezes at the continuous close)`); }   // T-874
     const idea = o.seen?.idea || null;
     if (!idea || !isNum(idea.entry)) kv('Chase limit', 'N/A: personal trade, no MIA entry to compare');
     else if (!isNum(rl.chase) || !isNum(first ?? avg)) rule('chase limit', 'Chase limit', 'unavailable', 'the chase limit is not in today\'s risk-gate checks');

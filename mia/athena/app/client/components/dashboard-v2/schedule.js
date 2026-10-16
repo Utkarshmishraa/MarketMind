@@ -155,6 +155,19 @@ const win = (segments, seg, key) => {
   return a === null || b === null ? null : [a, b];
 };
 const at = (segments, seg, key) => hm(segments?.[seg]?.[key]);
+/**
+ * T-873 / T-874: a config time is either 'HH:MM' (a policy literal) or a session-schedule anchor such as 'INDEX.close',
+ * 'CM_CAS.open' or 'CM_CAS.close-15m' (the server's market_schedule.resolve_time grammar), resolved in ``era``.
+ * Returns minutes after midnight, or null when the anchor's segment / boundary is missing (shown as UNAVAILABLE).
+ */
+export function resolveTime(era, text) {
+  const m = /^([A-Z_]+)\.(open|close|official_close)(?:([+-])(\d+)m)?$/.exec(String(text ?? '').trim());
+  if (!m) return hm(text);
+  const s = era?.segments || {};
+  const base = m[2] === 'official_close' ? at(s, m[1], 'official_close_known_at') : (win(s, m[1], 'continuous') || [])[m[2] === 'open' ? 0 : 1];
+  if (!Number.isFinite(base)) return null;
+  return base + (m[4] ? Number(m[4]) * (m[3] === '-' ? -1 : 1) : 0);
+}
 
 /** Every boundary the dashboard labels, from the era (null when the era does not define it). */
 export function sessionTimes(era, rules = {}) {
@@ -174,7 +187,7 @@ export function sessionTimes(era, rules = {}) {
     foCloseKnown: at(s, 'FO', 'official_close_known_at'),
     openingMinutes,
     openingEnd: cmCont && openingMinutes !== null ? cmCont[0] + openingMinutes : null,
-    lastEntry: hm(rules.lastEntry),
+    lastEntry: resolveTime(era, rules.lastEntry),   // T-874: 'INDEX.close' (the spot freezes then), resolved per era
   };
 }
 

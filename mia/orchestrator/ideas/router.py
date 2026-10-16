@@ -59,7 +59,7 @@ FULL_STATUSES = frozenset({"PENDING_APPROVAL", HELD_BACKTEST})
 ANNOTATE_CONCURRENCY = 8
 LIGHT_CACHE_SECONDS = 300.0
 FACTS_CACHE_SECONDS = 15.0
-LIGHT_RULE_CHECKS = ("opening_window", "last_entry_time", "premium_chase")   # desk-model rulesFromItems reads these
+LIGHT_RULE_CHECKS = ("last_entry_time", "premium_chase")   # desk-model rulesFromItems reads these (T-874: no opening_window)
 _STATS_KEYS = ("n", "t1_rate", "expectancy_rupees", "total_rupees", "worst_trade_rupees", "worst_day_rupees",
                "max_drawdown_rupees", "avg_time_to_t1_minutes", "from", "to", "sessions")
 _BACKTEST_GATE_KEYS = ("schema", "verdict", "code", "reason", "mode", "routing", "layer", "thresholds", "session",

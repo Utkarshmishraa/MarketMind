@@ -243,7 +243,8 @@ def test_quiet_window_holds_warnings_unless_the_stop_is_close():
 
 
 def test_quiet_flag_is_read_from_the_alert_config_when_not_given():
-    assert ee.in_quiet_window(at("09:20")) is True and ee.in_quiet_window(at("11:00")) is False
+    # T-874: the live alert config has no opening quiet window (the owner's first-15-minutes rule is removed)
+    assert ee.in_quiet_window(at("09:20")) is False and ee.in_quiet_window(at("11:00")) is False
 
 
 # ── ideas and the pure function ────────────────────────────────────────────────────────────────────────────────────

@@ -164,14 +164,15 @@ settings:
     kind: yaml
     file: mia/config/risk.yaml
     path: session_rules.opening_session_no_trade_minutes
-  default: 15
+  default: null
   label: No-trade opening window
   meaning: No new entries in the first minutes after the 09:15 open (09:15 to 09:30 when 15).
   unit: minutes
   range: 0-60
   risk_class: SAFETY_LIMIT
   status: UNVALIDATED
-  enforcement: ENFORCED
+  enforcement: ADVISORY
+  enforcement_evidence: risk.yaml idea_gate.non_blocking_checks includes opening_window (T-874, D-006).
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   glance: no_trade_window
@@ -181,14 +182,15 @@ settings:
     kind: yaml
     file: mia/config/risk.yaml
     path: entry.last_new_entry_time_ist
-  default: '14:45'
+  default: INDEX.close
   label: Last entry time
-  meaning: No new entries after this time (IST, HH:MM).
+  meaning: 'Your personal last-entry time (IST, HH:MM). T-874: a personal limit, so ADVISORY under D-006: a card after it shows a warning and is never blocked; the exchange session (market_session) is the hard limit.'
   unit: IST HH:MM
   range: 09:30-15:15
   risk_class: SAFETY_LIMIT
-  status: VALIDATED
-  enforcement: ENFORCED
+  status: UNVALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: risk.yaml idea_gate.non_blocking_checks includes last_entry_time (T-874).
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   glance: last_entry
@@ -198,7 +200,7 @@ settings:
     kind: yaml
     file: mia/config/risk.yaml
     path: idea_gate.market_open_ist
-  default: 09:15
+  default: CM_CAS.open
   label: Session start used by the gate
   meaning: The open time that the no-trade opening window counts from.
   unit: IST HH:MM
@@ -594,6 +596,7 @@ settings:
     path: options
   default:
     opening_range_minutes: 30
+    last_signal_ist: INDEX.close
     min_bar_volume_ratio: 3.0
     min_days_to_expiry: 7
     min_risk_pct: 17.5
@@ -622,7 +625,7 @@ settings:
     approach_atr: 1.0
     entry_buffer_pct: 0.1
     max_gap_atr: 0.5
-    last_trigger_ist: '15:00'
+    last_trigger_ist: CM_CAS.close
     allow_sell: false
     breakout:
       lookback_sessions: 20
@@ -1715,7 +1718,7 @@ settings:
     index_plan: session_close
     watchlist: session_close
     other_events: session_close
-    session_close: '15:30'
+    session_close: FO.close
     entry_events:
     - IDEA
     - NEW_IDEA
@@ -3820,7 +3823,7 @@ settings:
     file: mia/config/alerts.yaml
     path: opening_quiet
   default:
-    minutes: null
+    minutes: 0
   label: Opening quiet window
   meaning: Minutes after the open when new-idea alerts are collected silently (null = same as the no-trade opening window).
   unit: block
@@ -3956,9 +3959,9 @@ settings:
     kind: yaml
     file: mia/config/alerts.yaml
     path: new_idea_sound_until
-  default: '14:45'
+  default: INDEX.close
   label: No new-idea sound after
-  meaning: From this IST time no new idea plays a sound (it is still listed, with "no sound after 14:45"). Exit and stop sounds
+  meaning: From this IST time no new idea plays a sound (it is still listed, with "no sound after <time>", which since T-874 is the index / CAS continuous close). Exit and stop sounds
     always play.
   unit: time (IST)
   range: HH:MM
@@ -4227,7 +4230,7 @@ settings:
   default:
     mode: enforce
     min_override_chars: 10
-    market_open_ist: 09:15
+    market_open_ist: CM_CAS.open
     entry_events:
     - NEW_IDEA
     - IDEA
@@ -4235,14 +4238,13 @@ settings:
     - WATCHLIST
     not_approvable_events:
     - APPROACHING
-    equity_entry_cutoff_minutes_before_close: 15
+    equity_entry_cutoff_minutes_before_close: 0
     checks:
       OPTION:
       - fo_ban
       - market_session
       - expiry
       - last_entry_time
-      - opening_window
       - bid_ask_spread
       - option_volume
       - option_oi
@@ -4507,7 +4509,7 @@ settings:
     near_exit_factor: 1.25
     confirm_on_close: true
     last_entry_ist: null
-    session_end_ist: '15:30'
+    session_end_ist: CM_CAS.close
     max_tick_age_seconds: 120
     engine_timeout_seconds: 3
     indicator_lookups_max: 15
@@ -4967,7 +4969,7 @@ settings:
     kind: yaml
     file: mia/config/early_exit.yaml
     path: time_stop
-  default: {enabled: true, last_exit_ist: "15:15", minutes_before: 20}
+  default: {enabled: true, last_exit_ist: "INDEX.close", minutes_before: 20}
   label: 'Early exit: time-stop reminder'
   meaning: 'Remind the user a set number of minutes before the last-exit time.'
   unit: block

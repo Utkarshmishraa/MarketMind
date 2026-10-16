@@ -195,13 +195,18 @@ def find_trigger(setup: EquitySetup, session_bars: list[Bar], params: dict,
     needed = 1.0
     if setup.family == "BREAKOUT" and (setup.context.volume_ratio or 0) < eq["breakout"]["min_volume_ratio"]:
         needed = eq["breakout"]["min_volume_ratio"]
-    # FT-53 (user decision 9 Oct 2026): no new stock trigger after the bar that closes at `last_trigger_ist` (15:00);
-    # a later break waits for the next session instead of appearing at 15:30 when it cannot be acted on.
+    # FT-53 (lead fix, accepted by the owner 9 Oct 2026): no new stock trigger after the bar that closes at
+    # `last_trigger_ist`, so a late break waits for the next session instead of appearing when it cannot be acted on.
+    # T-873: a session-schedule anchor ('CM_CAS.close-15m': continuous trading in F&O stocks ends 15:15 since 3 Aug 2026,
+    # NSE/CMTR/74466; the 15-minute margin is a labelled house convention), resolved for the bars' own session.
     cutoff = eq.get("last_trigger_ist")
-    cutoff_t = dtime.fromisoformat(str(cutoff)) if cutoff else None
+    cutoff_t = None
+    if cutoff and session_bars:
+        import market_schedule
+        cutoff_t = market_schedule.resolve_time(cutoff, session_bars[0].session)
     cumulative, seen_beyond = 0.0, False
     for index, bar in enumerate(session_bars):
-        if cutoff_t is not None and (bar.ts + timedelta(minutes=bar_minutes)).astimezone(IST).time() > cutoff_t:
+        if cutoff_t is not None and (bar.ts + timedelta(minutes=bar_minutes)).astimezone(IST).time() >= cutoff_t:
             break
         cumulative += bar.volume
         touched = bar.high >= level if buy else bar.low <= level

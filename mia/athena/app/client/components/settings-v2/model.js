@@ -250,7 +250,7 @@ export function keyRows(rows, {times = null, eraId = null} = {}) {
     value: r => (num(r.value) !== null ? `${r.value} %` : shown(r)), rec: r => String(r?.status || '').toLowerCase(),
     meaning: 'An ask above the card entry by more than this blocks approval.', source: 'risk.yaml entry.max_premium_chase_percent'});
   add({id: 'limits.last_entry_time', label: 'Last new entry', group: 'Idea gate', rec: () => 'policy',
-    meaning: 'No new entries after this time (IST).', source: 'risk.yaml entry.last_new_entry_time_ist'});
+    meaning: 'No new option entries after the spot freezes (index / closing-auction stocks continuous close, NSE/CMTR/73362).', source: 'risk.yaml entry.last_new_entry_time_ist'});
   add({id: 'rules.risk_gate_details', key: 'equity_cutoff', label: 'Equity entry cut-off', group: 'Idea gate', check: 'last_entry_time',
     value: () => gateValue(g => {
       const n = num(g.equity_entry_cutoff_minutes_before_close);
@@ -258,9 +258,6 @@ export function keyRows(rows, {times = null, eraId = null} = {}) {
       return times?.cmClose != null ? `${hmText(times.cmClose - n)} (${n} min before the ${hmText(times.cmClose)} cash close)` : `${n} min before the cash close (close time UNAVAILABLE)`;
     }),
     meaning: 'No stock idea is approvable after this time.', source: 'risk.yaml idea_gate.equity_entry_cutoff_minutes_before_close'});
-  add({id: 'limits.no_trade_opening', label: 'Opening window', group: 'Idea gate',
-    value: r => (num(r.value) !== null ? `${r.value} min${times?.open != null ? ` (${hmText(times.open)}-${hmText(times.open + r.value)})` : ''}` : shown(r)),
-    meaning: 'No new entries in the first minutes after the open.', source: 'risk.yaml session_rules.opening_session_no_trade_minutes'});
   add({id: 'rules.max_spread_pct', label: 'Bid-ask spread', group: 'Idea gate',
     value: r => (num(r.value) !== null ? `${r.value} % of premium` : shown(r)), rec: r => String(r?.status || '').toLowerCase(),
     meaning: 'A wider spread is too costly to trade.', source: 'risk.yaml option_quality.max_bid_ask_spread_percent'});

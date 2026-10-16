@@ -50,6 +50,30 @@ def _hhmm(value: Any, name: str) -> time:
         raise MonitoringConfigError(f"monitoring {name} must be HH:MM, got {value!r}") from exc
 
 
+def _schedule_time(value: Any, name: str, day: date) -> time:
+    """T-873: a config time that is either 'HH:MM' (a labelled policy literal) or a session-schedule anchor such as
+    'FO.close' (config/session_schedule.yaml, sourced NSE circulars), resolved for ``day``'s era."""
+    import market_schedule
+    try:
+        resolved = market_schedule.resolve_time(value, day)
+    except Exception as exc:  # noqa: BLE001 - a bad value is a config error, never a silent default
+        raise MonitoringConfigError(f"monitoring {name} must be HH:MM or a schedule anchor, got {value!r}") from exc
+    if resolved is None:
+        raise MonitoringConfigError(f"monitoring {name}: the session schedule has no {value!r} for {day.isoformat()}")
+    return resolved
+
+
+def close_on(cfg: dict, day: date) -> time:
+    """T-873: the session close used by the lapse rules on ``day`` (the anchor resolved in that day's era)."""
+    spec = cfg.get("session_close_spec")
+    if spec is None:
+        return cfg["session_close"]
+    try:
+        return _schedule_time(spec, "approval_lapse.session_close", day)
+    except MonitoringConfigError:
+        return cfg["session_close"]
+
+
 def load_monitoring(params: dict | None = None) -> dict:
     """The validated `monitoring:` block plus the staged idea cut-off it refers to. Raises MonitoringConfigError."""
     if params is None:
@@ -62,7 +86,9 @@ def load_monitoring(params: dict | None = None) -> dict:
         lapse, link = dict(block["approval_lapse"]), dict(block["link"])
         cfg = {
             "lapse": lapse, "link": link,
-            "session_close": _hhmm(lapse["session_close"], "approval_lapse.session_close"),
+            "session_close": _schedule_time(lapse["session_close"], "approval_lapse.session_close",
+                                            datetime.now(IST).date()),
+            "session_close_spec": lapse["session_close"],   # T-873: resolved per day by close_on
             "idea_expiry": _hhmm((params.get("staged") or {})["idea_expiry"], "staged.idea_expiry"),
             "after_activation": timedelta(minutes=float(lapse["after_activation_minutes"])),
             "stock_sessions": int(lapse["stock_idea_sessions"]),
@@ -114,11 +140,11 @@ def _at(day: date, clock_time: time) -> datetime:
     return datetime.combine(day, clock_time, IST)
 
 
-def _rule_time(rule: str, cfg: dict) -> time:
+def _rule_time(rule: str, cfg: dict, day: date | None = None) -> time:
     if rule == "idea_expiry":
         return cfg["idea_expiry"]
     if rule == "session_close":
-        return cfg["session_close"]
+        return close_on(cfg, day) if day is not None else cfg["session_close"]
     return time.fromisoformat(rule)
 
 
@@ -139,16 +165,16 @@ def stock_cutoff(event_at: datetime, cfg: dict) -> datetime:
     before that session's close on a trading day, otherwise the next trading day is the first."""
     local = event_at.astimezone(IST)
     day = local.date()
-    if not (_trading_day(day) and local.time() < cfg["session_close"]):
+    if not (_trading_day(day) and local.time() < close_on(cfg, day)):
         day += timedelta(days=1)
     counted = 0
     for _ in range(40):   # bounded: never loops on a missing calendar
         if _trading_day(day):
             counted += 1
             if counted == cfg["stock_sessions"]:
-                return _at(day, cfg["session_close"])
+                return _at(day, close_on(cfg, day))
         day += timedelta(days=1)
-    return _at(day, cfg["session_close"])
+    return _at(day, close_on(cfg, day))
 
 
 # ── lapse rules (§2.6) ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -184,10 +210,10 @@ def cutoff_for(item: dict, idea: dict | None, cfg: dict) -> tuple[datetime | Non
             day = date.fromisoformat(str(payload.get("session") or day.isoformat()))
         except ValueError:
             pass
-        return _at(day, _rule_time(lapse["index_plan"], cfg)), "end of session"
+        return _at(day, _rule_time(lapse["index_plan"], cfg, day)), "end of session"
     if category == "WATCHLIST":
-        return _at(day, _rule_time(lapse["watchlist"], cfg)), "end of session"
-    close = _at(day, cfg["session_close"])
+        return _at(day, _rule_time(lapse["watchlist"], cfg, day)), "end of session"
+    close = _at(day, close_on(cfg, day))
     if category == "OPTION_IDEA":
         if event_type in ACTIVATION_EVENTS:
             seen = _detected(at, item.get("received_at"))
@@ -199,7 +225,7 @@ def cutoff_for(item: dict, idea: dict | None, cfg: dict) -> tuple[datetime | Non
             return (aged, why) if aged < close else (close, "end of session")
         if event_type in ("IDEA", "APPROACHING"):
             rule = lapse["option_idea"]
-            cutoff = _at(day, _rule_time(rule, cfg))
+            cutoff = _at(day, _rule_time(rule, cfg, day))
             reason = (f"idea expired (entry did not trade by {cutoff:%H:%M} IST)" if rule == "idea_expiry"
                       else "end of session")
             activated = next((_detected(_parse(e.get("at")), e.get("detected_at")) for e in (idea or {}).get("events") or []
@@ -208,7 +234,7 @@ def cutoff_for(item: dict, idea: dict | None, cfg: dict) -> tuple[datetime | Non
                 minutes = int(cfg["after_activation"].total_seconds() // 60)
                 return activated + cfg["after_activation"], f"age ({minutes} min after activation)"
             return min(cutoff, close), reason
-        return _at(day, _rule_time(lapse["other_events"], cfg)), "end of session"
+        return _at(day, _rule_time(lapse["other_events"], cfg, day)), "end of session"
     return close, "end of session"
 
 
@@ -341,7 +367,7 @@ def create_link_on_approval(store, item: dict, now: datetime | None = None) -> d
     now = now or clock()
     idea = store.ideas_by_id([payload["idea_id"]]).get(payload["idea_id"])
     session = now.astimezone(IST).date()
-    link = store.create_link(item, idea, _iso(now), _iso(_at(session, cfg["session_close"])), session.isoformat())
+    link = store.create_link(item, idea, _iso(now), _iso(_at(session, close_on(cfg, session))), session.isoformat())
     _log.info("link_waiting link_id=%s idea_id=%s", link["link_id"], link["idea_id"])
     return link
 

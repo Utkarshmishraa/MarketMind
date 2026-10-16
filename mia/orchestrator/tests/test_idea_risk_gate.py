@@ -165,10 +165,14 @@ def test_watchlist_skips_level_checks_but_keeps_session_checks():
 
 
 def test_session_time_rules():
-    late = by_name(risk_gate.evaluate(item(price=10, stop=9, targets=(12,), at="2026-10-01T14:50:00+05:30"), ctx(), CONFIG))
-    assert late["last_entry_time"]["status"] == "FAIL" and late["last_entry_time"]["limit"] == "14:45"
+    # T-874: the option cut-off is the sourced spot freeze (INDEX.close, 15:15 in the CAS era), not the owner's 14:45;
+    # the owner's opening no-trade window is retired
+    ok = by_name(risk_gate.evaluate(item(price=10, stop=9, targets=(12,), at="2026-10-01T14:50:00+05:30"), ctx(), CONFIG))
+    assert ok["last_entry_time"]["status"] == "PASS"
+    late = by_name(risk_gate.evaluate(item(price=10, stop=9, targets=(12,), at="2026-10-01T15:15:00+05:30"), ctx(), CONFIG))
+    assert late["last_entry_time"]["status"] == "FAIL" and late["last_entry_time"]["limit"] == "15:15"
     early = by_name(risk_gate.evaluate(item(price=10, stop=9, targets=(12,), at="2026-10-01T09:20:00+05:30"), ctx(), CONFIG))
-    assert early["opening_window"]["status"] == "FAIL" and early["opening_window"]["limit"] == "09:30"
+    assert "opening_window" not in early
 
 
 def test_personal_limit_names_are_ignored_even_if_an_old_config_lists_them():
