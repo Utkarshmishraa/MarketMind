@@ -1,5 +1,10 @@
 import { expect, test } from './support/test';
 
+// T-807: publication ages must not depend on when the worker reaches these fixtures.
+test.beforeEach(async ({page}) => {
+  await page.clock.setFixedTime(new Date('2026-10-09T15:01:00Z'));
+});
+
 test('news cards identify the feed and explain that labels are keyword matches', async ({ page }) => {
   await page.route('**/news?**', (route) => route.fulfill({
     contentType: 'application/json',

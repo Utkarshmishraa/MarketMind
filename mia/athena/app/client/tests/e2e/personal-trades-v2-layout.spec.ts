@@ -8,7 +8,8 @@ import {BASE_URL} from './support/env';
 test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
 
 const istDay = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
-const now = new Date();
+// T-807: fixture dates and browser Date share one instant, independent of worker start/duration.
+const now = new Date('2026-10-15T10:05:00+05:30');
 const today = istDay(now);
 const at = (hms: string, day = today) => new Date(`${day}T${hms}+05:30`).toISOString();
 const daysAgo = (n: number) => istDay(new Date(now.getTime() - n * 86_400_000));
@@ -62,7 +63,8 @@ const DEGRADED_EMPTY_POSITIONS = {
 const TRADES = {items: [closed(0, today), ...Array.from({length: 9}, (_, i) => closed(i + 1, daysAgo(i + 1)))], totals: null};
 
 async function mockBackends(page: Page, positions = POSITIONS, trades: typeof TRADES | (() => typeof TRADES) = TRADES,
-  prices = {items: [], quote: {state: 'LIVE', label: 'live (simulated)'}}) {
+  prices = {items: [], quote: {state: 'LIVE', label: 'live (simulated)'}}, fixtureNow = now) {
+  await page.clock.setFixedTime(fixtureNow);
   const json = (body: unknown) => ({contentType: 'application/json', body: JSON.stringify(body)});
   // refuse everything not mocked below (registered first, so the specific routes win)
   await page.route('**/*', async route => {
@@ -141,7 +143,7 @@ test('T-738 open partial-exit details distinguish the current holding from the o
 });
 
 test('T-584 Personal trades flashes the changed open value without changing its day-direction tone', async ({page}) => {
-  const sessionNow = new Date(`${today}T10:05:00+05:30`);
+  const sessionNow = now;
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(sessionNow);
   // Keep fixture freshness aligned with the mocked market clock; stale data intentionally has no directional tone.
@@ -174,7 +176,7 @@ test('T-584 Personal trades flashes the changed open value without changing its 
 });
 
 test('T-584 Personal trades reserves its Today strip while the first positions response waits', async ({page}) => {
-  const sessionNow = new Date(`${today}T10:05:00+05:30`);
+  const sessionNow = now;
   await page.setViewportSize({width: 1366, height: 768});
   await mockBackends(page);
   let releasePositions!: () => void;
@@ -208,19 +210,21 @@ test('T-636 Personal trades post-close freshness is muted and names the 15:30 cl
     sync: {...POSITIONS.sync, last_ok_sync_at: new Date('2026-10-08T15:39:56+05:30').toISOString(), market: 'CLOSED'}};
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(closedAt);
-  await mockBackends(page, closedPositions);
+  await mockBackends(page, closedPositions, TRADES, undefined, closedAt);
   await page.goto('/personal-trades?pt=v2');
   await expect(page.getByText('closed · last 15:30 · fills synced 15:39:56', {exact: true})).toBeVisible({timeout: 30_000});
 });
 
 test('T-637 a closed trade appears without reload after the in-session 30 s poll', async ({page}) => {
-  const sessionNow = new Date(`${today}T10:05:00+05:30`);
+  const sessionNow = now;
   let tradeRequests = 0;
   const emptyTrades = {items: [], totals: null};
   const newClosedTrade = {items: [closed(0, today)], totals: null};
   await page.setViewportSize({width: 1366, height: 768});
-  await page.clock.install({time: sessionNow});
   await mockBackends(page, POSITIONS, () => (++tradeRequests === 1 ? emptyTrades : newClosedTrade));
+  // This scenario measures elapsed polling/cache time: start at the same fixture instant,
+  // then let fastForward advance Date as well as timers. Other scenarios keep Date fixed.
+  await page.clock.install({time: sessionNow});
   await page.goto('/personal-trades?pt=v2');
   const closedToggle = page.getByTestId('closed-toggle');
   await expect(closedToggle).toContainText('Closed (0)', {timeout: 30_000});
@@ -250,7 +254,7 @@ test('T-638 glossary follows Learn mode and closed trade dates read 9 Sep', asyn
   const date = '2026-09-09';
   const fixture = {...closed(0, date), entry_at: at('10:02:00', date), exit_at: at('10:40:00', date)};
   await page.setViewportSize({width: 1366, height: 768});
-  await page.clock.install({time: new Date('2026-10-10T11:00:00+05:30')});
+  await page.clock.setFixedTime(now);
   await mockBackends(page, POSITIONS, {items: [fixture], totals: null});
   await page.goto('/personal-trades?pt=v2');
   await expect(page.getByRole('dialog', {name: 'Glossary'})).toHaveCount(0);
@@ -390,7 +394,7 @@ for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
   test(`T-529 trade-row price freshness wraps without clipping at ${width}x${height} @visual`, async ({page}) => {
     // T-807: the prices response overrides the position stamp. Freeze both at the same instant,
     // so CPU contention cannot advance the screenshot's freshness label.
-    const priceAt = new Date('2026-10-15T07:00:00Z');
+    const priceAt = now;
     await page.clock.setFixedTime(priceAt);
     const livePosition = {...OPEN_LEVELS, price_source: 'KITE_WS_TICK', price_at: '2099-01-01T00:00:00.000Z'};
     const positions = {...POSITIONS, items: [livePosition, OPEN_NO_LEVELS]};
@@ -453,4 +457,16 @@ test('personal trades v2: the closed group toggles and remembers its state', asy
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await page.reload();
   await expect(page.getByTestId('closed-toggle')).toHaveAttribute('aria-expanded', 'true', {timeout: 30_000});
+});
+
+// T-807: deterministically model a worker reaching the fixture three minutes after it was created.
+// The fixture setup must restore its own date while leaving timer advancement available.
+test('T-807 fixture ages stay in seconds after a three-minute worker delay', async ({page}) => {
+  await page.clock.install({time: new Date(now.getTime() + 180_000)});
+  await mockBackends(page);
+  await page.goto('/personal-trades?pt=v2');
+  const spot = page.locator('[data-testid="trade-row"][aria-current="true"]').getByTestId('row-underlying-spot');
+  await expect(spot).toHaveText(/Spot ₹22,550\.25 · \d+s/);
+  await page.clock.fastForward(180_000);
+  await expect(spot).toHaveText(/Spot ₹22,550\.25 · \d+s/);
 });

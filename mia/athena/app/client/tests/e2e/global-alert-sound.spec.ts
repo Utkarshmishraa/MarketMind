@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const DASHBOARD = path.resolve(__dirname, '../../../../../orchestrator/dashboard');
-const NOW = Date.now();
+const NOW = Date.parse('2026-10-15T07:00:00Z'); // T-807: same fixed instant in both tabs and their frames.
 const MONITOR = {
   alerts: [{ event_id: 'E2E-STOP-1', event_type: 'STOP_HIT', position_id: 'P1', tradingsymbol: 'NIFTY26OCT24500CE', name: 'NIFTY 24500 CE',
     category: 'PERSONAL_TRADE', event_at: new Date(NOW - 2000).toISOString() }],
@@ -43,6 +43,7 @@ test('two tabs + the desk frame: one STOP_HIT sounds exactly once', async ({ con
     body: fs.readFileSync(path.join(DASHBOARD, 'alerts-fx.js'), 'utf8') }));
 
   const news = await context.newPage();
+  await news.clock.setFixedTime(new Date(NOW));
   await news.goto('/news');
   const alertText = news.locator('[data-global-alert] [data-testid="global-alert-visible-text"]');
   await expect(alertText).toBeVisible();
@@ -52,6 +53,7 @@ test('two tabs + the desk frame: one STOP_HIT sounds exactly once', async ({ con
   await expect(announcer).toHaveAttribute('aria-live', 'assertive');
   await expect(announcer).toContainText('Critical: NIFTY26OCT24500CE');
   const desk = await context.newPage();
+  await desk.clock.setFixedTime(new Date(NOW));
   await desk.goto('/orchestrator');
   await desk.bringToFront();
   // The frame URL is assigned by OrchestratorPage's client effect; wait for that render before unlocking its audio.

@@ -21,6 +21,7 @@ const monitor = {as_of: asOf, counts: {queue: 0, active: 0}, queue: {items: []},
   closed_today: {day: {trades: 1, closed_net: 680, closed_gross: 900, costs: 220, unrealised: 0, open_legs: 0}, items: [leg]}};
 
 async function mockBackends(page: Page) {
+  await page.clock.setFixedTime(new Date(asOf));
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/*', async route => {
     const u = new URL(route.request().url());

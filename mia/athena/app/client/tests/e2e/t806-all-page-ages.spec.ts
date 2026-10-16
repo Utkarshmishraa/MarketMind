@@ -1,10 +1,11 @@
 import {test, expect, type Page} from './support/test';
 import * as F from '../market-insight-fixtures.js';
-const NOW='2026-10-15T07:00:00Z', FUTURE='2026-10-15T07:00:06Z';
+const NOW='2026-10-15T07:00:00Z';
+const FUTURE=new Date(Date.parse(NOW)+6000).toISOString();
 const TITLE='source clock ahead of this PC by 6 s';
 const position={id:'future-fixture',status:'OPEN',tradingsymbol:'NIFTY26O1922900CE',display_name:'NIFTY CE (SIMULATED)',
   underlying:'NIFTY',exchange:'NFO',kind:'OPTION',side:'BUY',quantity:65,lot_size:65,avg_price:100,ltp:101,pnl:65,
-  opened_at:'2026-10-15T06:00:00Z',underlying_ltp:23000,underlying_as_of:FUTURE,
+  opened_at:new Date(Date.parse(NOW)-3600_000).toISOString(),underlying_ltp:23000,underlying_as_of:FUTURE,
   levels:{status:'UNAVAILABLE',targets:[]},risk_now:{},events:[]};
 
 async function mock(page:Page) {

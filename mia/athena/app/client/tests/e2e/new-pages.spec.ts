@@ -3,6 +3,7 @@ import { expect, test } from './support/test';
 // T-627 repairs stale page contracts: dashboard v1 headings were retired in favour of the canonical t552 v2 suite;
 // news stories are article headings, and backtests require the symbol/date inputs before a run can be submitted.
 async function mockAthenaApi(page) {
+  await page.clock.setFixedTime(new Date('2026-10-01T12:00:00+05:30'));
   await page.route('**/mia-backend/athena/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());

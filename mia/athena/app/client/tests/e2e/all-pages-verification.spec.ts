@@ -1,6 +1,9 @@
 import {test, expect} from '@playwright/test';
 
+const FIXTURE_NOW = new Date('2026-10-02T10:00:00Z');
+
 test.beforeEach(async ({page}) => {
+  await page.clock.setFixedTime(FIXTURE_NOW);
   // Shared across smoke and interaction checks. Fixture-specific routes may fulfil
   // their own isolated requests; no real approvals, settings writes or runs occur.
   await page.route('**/*', async route => {
@@ -39,7 +42,7 @@ for (const [path, heading] of pages) {
         responses.push({port: u.port, path: u.pathname, status: response.status()});
       }
     });
-    const started = Date.now();
+    const started = performance.now();
     const response = await page.goto(path, {waitUntil: 'domcontentloaded'});
     expect(response?.status()).toBeLessThan(400);
     if (path === '/audit' || path === '/ledger-maintenance')
@@ -48,7 +51,7 @@ for (const [path, heading] of pages) {
     if (heading) await expect(page.getByRole('heading', {name: heading, exact: true})).toBeVisible();
     else if (path === '/kite-callback') await expect(page.getByRole('link', {name:'Back to Settings'})).toBeVisible();
     else await expect(page.locator('main, .heatmap-header').first()).toBeVisible();
-    const shellReadyMs = Date.now() - started;
+    const shellReadyMs = performance.now() - started;
     // Bounded settle: streaming connections mean networkidle is inappropriate.
     await page.waitForTimeout(3500);
     const metrics = await page.evaluate(() => {
