@@ -324,8 +324,9 @@ def test_approve_never_freezes_the_loop(tmp_path, monkeypatch):
 
 
 def test_commit_backtest_gate_settings_never_read_sqlite_on_the_loop(tmp_path, monkeypatch):
-    """_commit -> backtest_gate.enforce_mode -> load_settings -> resolve_drawdown_limit -> capital_snapshot._get: a
-    SQLite read (500 ms busy wait, executescript) on the loop for every pass that found something."""
+    """_commit -> backtest_gate.enforce_mode -> load_settings -> (before T-878) resolve_drawdown_limit ->
+    capital_snapshot._get: a SQLite read (500 ms busy wait, executescript) on the loop for every pass that found
+    something. T-878 removed that read; enforce_mode still runs in a thread."""
     from orchestrator import capital_snapshot
     from orchestrator.storage import Repository
     from orchestrator.tests.test_monitor_links import at, make_idea

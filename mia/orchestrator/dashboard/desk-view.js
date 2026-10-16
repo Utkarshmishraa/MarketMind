@@ -1,0 +1,110 @@
+'use strict';
+// T-886: presentation only. Prices, risk and side remain the existing model/format helpers' figures.
+(function(root,factory){
+  const api=factory(typeof module!=='undefined'&&module.exports?require('./desk-model.js'):root.MIA_DESK_MODEL,
+    typeof module!=='undefined'&&module.exports?require('./desk-format.js'):root.MIA_FMT);
+  if(typeof module!=='undefined'&&module.exports)module.exports=api;
+  if(root)root.MIA_DESK_VIEW=api;
+})(typeof window!=='undefined'?window:null,function(M,F){
+  const numeric=v=>typeof v==='number'&&Number.isFinite(v);
+  const UNKNOWN='UNKNOWN';
+  const forbidden=/\b1R\b|1 R =|daily budget|risk percent/i;
+  const wordCount=v=>String(v||'').trim().split(/\s+/).filter(Boolean).length;
+  const short=(v,max=12)=>String(v??'').trim().split(/\s+/).slice(0,max).join(' ');
+  const safeTip=v=>forbidden.test(String(v||''))?'':String(v||'');
+  function fmtAge(seconds){
+    if(!numeric(seconds)||seconds<0)return UNKNOWN;
+    if(seconds<90)return `${Math.round(seconds)}s`;
+    if(seconds<5400)return `${Math.round(seconds/60)}m`;
+    return `${Math.floor(seconds/3600)}h ${Math.round(seconds%3600/60)}m`;
+  }
+  function fmtRupees(value,signed=false){
+    if(!numeric(value))return UNKNOWN;
+    const digits=Math.abs(value)>=100?0:2;
+    const sign=value<0?'−':signed&&value>0?'+':'';
+    return `${sign}₹${Math.abs(value).toLocaleString('en-IN',{minimumFractionDigits:digits,maximumFractionDigits:digits})}`;
+  }
+  function fmtPct(value,signed=false,digits=1){
+    if(!numeric(value))return UNKNOWN;
+    return `${value<0?'−':signed&&value>0?'+':''}${Math.abs(value).toFixed(digits)}%`;
+  }
+  const price=v=>numeric(v)?F.price(v):UNKNOWN;
+  function compact(raw){
+    const text=String(raw??'—');
+    if(forbidden.test(text))return /loading/i.test(text)?'loading…':'UNAVAILABLE';
+    return text.replace(/([+−-]?)₹([\d,]+(?:\.\d+)?)/g,(_,sign,v)=>fmtRupees(Number(v.replace(/,/g,''))*(sign==='−'||sign==='-'?-1:1),sign==='+'))
+      .replace(/([+−-]?\d+(?:\.\d+)?)\s*%/g,(_,v)=>fmtPct(Number(v.replace('−','-')),v.startsWith('+')));
+  }
+  const labels={'1 lot':'Loss at stop','Quality checks':'Checks','Volume / OI':'Vol / OI','Capital':'Cash per lot','At current stop':'If stop fills','Entry condition':'Entry','Records':'Record','India VIX':'VIX'};
+  function factRow(line){
+    const raw=String(line.v??'—'),key=String(line.k||'Fact');
+    let value=compact(raw),label=labels[key]||key;
+    if(key==='1 lot'){
+      const total=/=\s*(₹[\d,.]+)/.exec(raw);
+      if(total)value=`${compact(total[1])} all-in`;
+    }
+    if(key==='Quality checks')value=value.replace(/(\d+) of (\d+) evaluated/,'$1/$2 run');
+    if(key==='Spread'){
+      const spread=/·\s*(\d+(?:\.\d+)?)%\s*\(limit\s*≤\s*(\d+(?:\.\d+)?)%\)/.exec(raw);
+      const perLot=/=\s*(₹[\d,.]+)\/lot/.exec(raw);
+      if(spread)value=`${fmtPct(Number(spread[1]))} (≤ ${compact(spread[2]+'%')})${perLot?' · '+compact(perLot[1])+'/lot':''}`;
+    }
+    if(key==='Worst case')value=value.replace(/ per lot if the premium goes to zero/,' / lot');
+    if(key==='Records')value='Manual decision';
+    if(/P&L|profit/i.test(key)&&/₹/.test(raw)){label='Review';value='See Review';}
+    if(forbidden.test(label))label='Account facts';
+    return {key,label:short(label),value:short(value),tone:line.tone||'',tip:safeTip(raw)};
+  }
+  function factCards(steps){
+    return (steps||[]).filter(s=>!s.na&&((s.lines||[]).length||(s.actions||[]).length)).map(s=>({id:s.id,n:s.n,
+      title:s.id==='risk'?'RISK · 1 LOT (facts)':short(s.title),rows:(s.lines||[]).map(factRow),
+      tip:(s.notes||[]).map(safeTip).filter(Boolean).join('\n'),state:s.state,actionable:Boolean(s.actions?.length)}));
+  }
+  function ticketOf(row,steps,src,now){
+    const r=row||{},s=r.src||{},kind=r.kind,idea=kind==='waiting'?s.idea:r.idea;
+    const isIdea=['idea','waiting','ended','decided'].includes(kind);
+    const isPosition=kind==='position';
+    const phase=M.phaseOf(src?.session,src?.dayPolicy,now);
+    const closed=phase.id==='closed';
+    let entry=null,stop=null,targets=[],unit='price',lot=null,side='UNKNOWN',sideLabel='UNKNOWN',premium=null;
+    let plain=null,contract=null;
+    if(isIdea){
+      const lv=kind==='waiting'?{entry:idea?.entry,stop:idea?.stop,targets:idea?.targets||[],c:idea?.contract}:M.levelsOfItem(s,idea);
+      ({entry,stop,targets, c:contract}=lv);unit=contract?'premium':'price';lot=F.lotOf(contract?.lot_size,s.liquidity?.lot_size,s.lot_size);
+      const sd=M.ideaSideOf(s,{...(idea||{}),contract});side=sd.side;sideLabel=sd.label;premium=M.premiumFacts(s,now);
+    }else if(isPosition){
+      entry=s.avg_price;stop=s.current_stop??s.stop;targets=s.targets||[];unit=s.kind==='OPTION'?'premium':'price';side=s.side||'UNKNOWN';sideLabel=`${side} ${s.quantity??'UNKNOWN'}`;lot=s.lot_size;
+      plain=F.plainPosition(s,{noPnl:true});
+    }else{
+      plain=F.plainWatchRow(r);const cards=plain?.cards||[];
+      const read=re=>{const value=cards.find(c=>re.test(c.label))?.value;return value&&!/UNKNOWN|UNAVAILABLE|—/.test(value)?Number(value.replace(/,/g,'')):null};
+      entry=read(/Trigger/);stop=read(/^Stop/);targets=(s.levels?.targets||s.targets||[]).filter(numeric);
+      if(!targets.length){const target=read(/^Target/);if(numeric(target))targets=[target];}
+      side=s.side||'UNKNOWN';sideLabel=side;unit=s.option_type||s.contract?'premium':'price';
+    }
+    const facts=M.levelFacts({entry,stop,targets,lotSize:lot,side});
+    const perLot=label=>{const value=facts.find(f=>f.label===label)?.perLot;return numeric(value)?fmtRupees(value,true)+'/lot':''};
+    const seconds=isPosition?s.quote_age_seconds:isIdea?premium?.ageS:s.price?.age_seconds??s.quote_age_seconds??s.age_seconds;
+    const stale=!closed&&(Boolean(s.quote_stale)||numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds);
+    // Half the server stale limit is an ageing presentation cue, never a gate or trading rule.
+    const ageing=numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds*.5;
+    const ageState=closed?'closed':stale?'stale':!numeric(seconds)?'unknown':ageing?'ageing':'fresh';
+    const detected=isIdea&&s.event_at?` · detected ${F.stamp(s.event_at).replace(/ IST$/,'')}`:'';
+    const age=closed?`CLOSED · last ${src?.monitor?.as_of?F.stamp(src.monitor.as_of).replace(/ IST$/,''):'UNKNOWN'}`:
+      stale?`⏸ STALE ${fmtAge(seconds)} · alerts paused`:numeric(seconds)?`● ${fmtAge(seconds)}${detected}`:'UNKNOWN · quote time missing';
+    const why=M.whyLine(r);
+    const reason=(s.payload?.detail?.reasons||idea?.reasons||[])[0]||why.text||'Information only';
+    const basis=isPosition?(s.link?'From MIA idea':'Your trade'):isIdea?reason:'Information only · UNPROVEN';
+    const horizon=isPosition?r.product||s.product||'PRODUCT UNKNOWN':isIdea?M.horizonOf(s,idea,contract).replace('OPTION (may be carried)','OPTION · may carry'):'';
+    const current=isPosition?s.ltp:isIdea?premium?.live:s.ltp??s.price?.value;
+    const nowSub=isIdea&&numeric(premium?.vsEntry)?fmtPct(premium.vsEntry,true):isPosition?'Kite quote':plain?.cards?.find(c=>/Distance/.test(c.label))?.value||'';
+    return {instrument:r.name||UNKNOWN,direction:`${/bearish|SELL|PE/.test(sideLabel)?'▼':'▲'} ${sideLabel}`,status:isIdea||isPosition?r.chip?.text||UNKNOWN:'INFORMATION ONLY',
+      horizon,age:short(age),ageState,test:Boolean(r.test),gone:Boolean(r.gone),kind,
+      entry:{label:isPosition?'AVG':isIdea?`ENTRY ${side==='SELL'?'≤':'≥'}`:'TRIGGER',value:price(entry),sub:unit},
+      stop:{label:isPosition?'CURRENT STOP':'STOP',value:numeric(stop)?price(stop):'none set',sub:isPosition?(s.stop_trailed&&numeric(s.initial_stop)?`initial ${price(s.initial_stop)}`:'current stop'):perLot('SL')},
+      targets:(targets||[]).filter(numeric).slice(0,3).map((v,i)=>({label:`T${i+1}`,value:price(v),sub:perLot(`T${i+1}`)})),
+      now:{label:'NOW',value:price(current),sub:short(compact(nowSub))},basis:{text:short(safeTip(basis)||'Information only',8),tip:safeTip(reason)},
+      ladder:{entry,stop,targets:(targets||[]).filter(numeric).slice(0,3),unit,ltp:current,ltpLabel:'now'}};
+  }
+  return Object.freeze({fmtAge,fmtRupees,fmtPct,ticketOf,factCards,wordCount});
+});

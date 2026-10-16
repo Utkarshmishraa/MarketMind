@@ -81,6 +81,12 @@ def h1_bar(m: int):
 
 H1 = path([h1_bar(m) for m in range(375)])
 
+# T-876: the immediate path compares a 5-minute bucket with that slot's average over earlier sessions (time-of-day
+# relative volume); these scenarios carry three earlier sessions of flat 1,000-per-minute volume (5,000 per slot).
+from orchestrator.ideas import rvol  # noqa: E402
+FLAT = rvol.build_slot_profile([Bar(D - timedelta(days=d) + timedelta(minutes=m), 100, 100, 100, 100, 1000)
+                                for d in (1, 2, 3) for m in range(375)], SESSION, 5, 5, 3)
+
 
 def test_forming_bucket_is_never_evaluated():
     # f2: the pass at 10:17 sees the 10:15 and 10:16 bars only (both far above PDH on huge volume); the 10:15-10:20
@@ -96,8 +102,8 @@ def test_bucket_with_a_missing_last_minute_is_decided_when_the_next_bar_closes()
     surge = [(100.5, 102.0, 100.5, 101.8, 20000)] * 4             # 09:50-09:53, no 09:54 bar
     bars = path(quiet + surge)
     after = bars + [Bar(minute(40), 101.8, 101.9, 101.7, 101.8, 1000)]   # 09:55 bar closes at 09:56
-    assert staged.find_breakout_at(PREV, bars, "CE", STAGED) is None
-    assert staged.find_breakout_at(PREV, after, "CE", STAGED) == (minute(41), 101.8)
+    assert staged.find_breakout_at(PREV, bars, "CE", STAGED, profile=FLAT) is None
+    assert staged.find_breakout_at(PREV, after, "CE", STAGED, profile=FLAT) == (minute(41), 101.8)
 
 
 def test_h1_live_walk_never_stamps_the_future_and_equals_the_replay():
@@ -128,11 +134,12 @@ def f013_session() -> list[Bar]:
 
 def test_path_choice_is_causal_replay_keeps_the_earlier_immediate_entry():
     bars = f013_session()
-    setup, at_signal = staged.first_stage("XYZ", PREV, bars, "CE", STAGED)
+    setup, at_signal = staged.first_stage("XYZ", PREV, bars, "CE", STAGED, profile=FLAT)
     assert setup is None and at_signal is not None and at_signal[0] == minute(40)   # 09:55 bucket close
     assert staged.find_watch("XYZ", PREV, bars, "CE", STAGED).watch_at == minute(45)  # 10:00 forms later
-    full = staged.simulate_staged("XYZ", PREV, bars, CONTRACTS, option_series(bars), STAGED)
-    live = staged.simulate_staged("XYZ", PREV, bars[:41], CONTRACTS, option_series(bars), STAGED, now=minute(41))
+    full = staged.simulate_staged("XYZ", PREV, bars, CONTRACTS, option_series(bars), STAGED, volume_profile=FLAT)
+    live = staged.simulate_staged("XYZ", PREV, bars[:41], CONTRACTS, option_series(bars), STAGED, now=minute(41),
+                                  volume_profile=FLAT)
     first_full = [(e.type, e.at) for i in full for e in i.events if i.family == "STAGED_BREAKOUT"][:1]
     first_live = [(e.type, e.at) for i in live for e in i.events if i.family == "STAGED_BREAKOUT"][:1]
     assert first_full == first_live == [("IDEA", minute(40))]
@@ -333,13 +340,13 @@ def test_a_stored_entry_whose_trigger_vanished_is_found(live_store):
     live_store.save_ideas([stored], None, backtest_gate.Screen(False, {}), minute(62))
     today = live_store.ideas(None, 50, SESSION.isoformat(), False, 0, "none")
     # pass at 10:25: the 10:15 bucket closed below PDH; no watchlist and no immediate entry exist for CE
-    gone = IdeasService._vanished_triggers("XYZ", "XYZ", PREV, H1[:70], STAGED, minute(70), today)
+    gone = IdeasService._vanished_triggers("XYZ", "XYZ", PREV, H1[:70], STAGED, minute(70), today, FLAT)
     assert gone == [stored.idea_id]
     assert live_store.withdraw_ideas(gone, "trigger gone", minute(70)) == [stored.idea_id]
     assert live_store.idea(stored.idea_id)["status"] == "WITHDRAWN"
     # an idea whose trigger still exists is kept
     assert IdeasService._vanished_triggers("XYZ", "XYZ", PREV, H1[:120], STAGED, minute(120), [
-        {"idea_id": "k", "symbol": "XYZ", "family": "STAGED_BREAKOUT", "status": "PENDING"}]) == []
+        {"idea_id": "k", "symbol": "XYZ", "family": "STAGED_BREAKOUT", "status": "PENDING"}], FLAT) == []
 
 
 def test_cancelled_idea_lapses_its_pending_entry_row(live_store):

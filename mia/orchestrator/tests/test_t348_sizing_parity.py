@@ -36,8 +36,11 @@ def test_no_cost_whole_lot_sizing_parity(one_r: float, expected_lots: int) -> No
         daily=daily, costs=risk_budget.load_costs(),
     )
 
-    assert idea["lots_that_fit"] == expected_lots
-    assert personal["lots_that_fit"] == expected_lots
+    # T-887 (owner 16 Oct: no personal rules): an old caller's 1R gives no lot count in either layer any more; both
+    # layers agree on the rupee facts (5 points x 100 = 500 per lot, 1,500 for 300 held)
+    assert "lots_that_fit" not in idea and "lots_that_fit" not in personal
+    assert idea["one_lot_risk"] == personal["one_lot_risk"] == 500.0
+    assert idea["risk_at_stop"] == personal["risk_at_stop"] == 1500.0
     # T-882: the risk budget's own sizing has no 1R any more: no lots by risk, the fit is the floored Kite-cash fit
     assert budget["one_r"] is None and full["lots_that_fit_by_risk"] is None
     assert full["lots_that_fit"] == full["lots_that_fit_by_cash"] == int(1_000_000.0 // full["cash_per_lot"])

@@ -66,8 +66,8 @@ def test_personal_daily_cap_is_an_advisory_guardrail_of_five_and_loss_values_are
     assert "daily_loss_rupees" not in guard and "per_trade_loss_rupees" not in guard
     registry = yaml.safe_load((CONFIG / "settings_registry.yaml").read_text(encoding="utf-8"))
     entry = next(e for e in registry["settings"] if e["id"] == "limits.max_trades_per_day")
-    # T-882: no personal default; still ADVISORY (never a gate, D-006)
-    assert entry["default"] is None and entry["enforcement"] == "ADVISORY"
+    # T-882 / T-887: no personal default; the entry says the limit was removed and nothing reads it
+    assert entry["default"] is None and entry["enforcement"] == "NOT_ENFORCED" and "removed (T-882)" in entry["label"]
 
 
 def test_missing_config_fails_closed(tmp_path):

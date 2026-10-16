@@ -42,8 +42,8 @@ IMPLEMENTATION_FILES = (
 STATUSES = ("PUBLISHED_PRIOR", "UNPROVEN", "DISABLED")
 
 CELL_COLUMNS = ("scope", "symbol", "family", "side", "regime_key", "layer", "config_version", "n", "t1_rate",
-                "expectancy", "ci_low", "ci_high", "p_value", "stressed_expectancy", "max_dd", "t_stat",
-                "t_stat_sessions", "wf_positive_share",
+                "expectancy", "ci_low", "ci_high", "p_value", "stressed_expectancy", "max_dd", "max_dd_r",
+                "t_stat", "t_stat_sessions", "wf_positive_share",
                 "wf_folds", "break_even_t1_rate", "median_reward_risk", "from_session", "to_session", "sessions",
                 "symbols", "peer_source", "peer_n", "peer_expectancy", "peer_ci_low", "shrunk_expectancy", "as_of",
                 "run_id", "generated_at")
@@ -54,8 +54,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS cells (
     scope TEXT NOT NULL, symbol TEXT NOT NULL, family TEXT NOT NULL, side TEXT NOT NULL, regime_key TEXT NOT NULL,
     layer TEXT NOT NULL, config_version TEXT NOT NULL, n INTEGER NOT NULL, t1_rate REAL, expectancy REAL,
-    ci_low REAL, ci_high REAL, p_value REAL, stressed_expectancy REAL, max_dd REAL, t_stat REAL,
-    t_stat_sessions INTEGER, wf_positive_share REAL,
+    ci_low REAL, ci_high REAL, p_value REAL, stressed_expectancy REAL, max_dd REAL, max_dd_r REAL,
+    t_stat REAL, t_stat_sessions INTEGER, wf_positive_share REAL,
     wf_folds INTEGER, break_even_t1_rate REAL, median_reward_risk REAL, from_session TEXT, to_session TEXT,
     sessions INTEGER, symbols INTEGER, peer_source TEXT, peer_n INTEGER, peer_expectancy REAL, peer_ci_low REAL,
     shrunk_expectancy REAL, as_of TEXT, run_id TEXT NOT NULL, generated_at TEXT NOT NULL,
@@ -189,6 +189,8 @@ class GateStore:
                 conn.execute("ALTER TABLE cells ADD COLUMN t_stat REAL")
             if "t_stat_sessions" not in columns:
                 conn.execute("ALTER TABLE cells ADD COLUMN t_stat_sessions INTEGER")
+            if "max_dd_r" not in columns:   # T-878: drawdown in R; old rows stay NULL -> MISSING_STAT -> HOLD
+                conn.execute("ALTER TABLE cells ADD COLUMN max_dd_r REAL")
 
     def pragmas(self) -> dict:
         with self.connect() as conn:

@@ -22,7 +22,7 @@ schema_version: 1
 groups:
   limits:
     title: Your limits
-    blurb: Per-trade loss, daily loss, trades per day, cooldown, no-trade window, last entry time.
+    blurb: Capital base (the Kite fact), last entry time, broker rules and sizing facts. No personal limits (T-882).
   rules:
     title: Trade rules
     blurb: Idea levels, reward:risk, trailing, the gates and their modes, costs and trading mode.
@@ -53,7 +53,7 @@ settings:
     timeout_seconds: 3
     collateral_in_opening_balance: UNVERIFIED
   label: 'Capital base (Kite start-of-day cash)'
-  meaning: 'The 1R base: Kite opening_balance at the first successful read of the day at or after the pre-open, frozen for the day, read through Athena''s read-only margins route (loopback; refused from the LAN and phones). Until the live machine shows whether opening_balance includes pledged collateral, base = opening_balance - collateral (review M8). Your optional trading_capital_cap_rupees caps it (the lower wins, never the higher).'
+  meaning: 'The Kite fact shown with the sizing facts: Kite opening_balance at the first successful read of the day at or after the pre-open, frozen for the day, read through Athena''s read-only margins route (loopback; refused from the LAN and phones). Until the live machine shows whether opening_balance includes pledged collateral, base = opening_balance - collateral (review M8). No personal cap applies (removed, T-882).'
   unit: block
   range: 'source_url loopback only; cap > 0 or absent; collateral_in_opening_balance UNVERIFIED | INCLUDED | EXCLUDED'
   risk_class: DISPLAY
@@ -62,7 +62,7 @@ settings:
   enforcement_evidence: 'orchestrator/capital_snapshot.py and risk_budget.py: display only; no gate reads it.'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Open question 2 (cap) and the M8 live-machine check (collateral relation) are pending.'
+  note: 'The M8 live-machine check (collateral relation) is pending. No personal cap on it (removed, T-882).'
   glance: capital_base
 - id: limits.max_trades_per_day
   group: limits
@@ -71,17 +71,17 @@ settings:
     file: mia/config/guardrails.yaml
     path: trades_per_day
   default: null
-  label: 'Personal guardrail: trades per day (advisory)'
-  meaning: A warning (never a block) once you have opened this many positions today.
+  label: 'Personal entry-count limit: removed (T-882)'
+  meaning: 'Removed (T-882): no personal limit on the number of entries exists; the key stays null. Entries today are shown as a fact only.'
   unit: trades
-  range: '>= 1'
+  range: 'null (removed)'
   risk_class: DISPLAY
-  status: UNVALIDATED
-  enforcement: ADVISORY
-  enforcement_evidence: 'ADVISORY by design (D-006, 6 Oct 2026): config/guardrails.yaml, read by orchestrator/guardrails.py only to warn on inbox cards when enabled (default off); computed from your own tracked trades; never blocks (T-362).'
+  status: NOT_APPLICABLE
+  enforcement: NOT_ENFORCED
+  enforcement_evidence: 'T-882 / T-887 (owner 16 Oct 2026: no personal rules, a market standard application): guardrails.yaml is enabled false with null values; nothing warns, gates or blocks on it.'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'D-006 (user, 6 Oct 2026): personal limits are not gates; moved from risk.yaml trading.* to guardrails.yaml.'
+  note: 'T-882 (owner 16 Oct 2026): the personal value is removed; no exchange, SEBI or broker rule sets it. The key stays null in guardrails.yaml.'
 - id: limits.cooldown_after_stop
   group: limits
   source:
@@ -89,17 +89,17 @@ settings:
     file: mia/config/guardrails.yaml
     path: cooldown_after_loss_minutes
   default: null
-  label: 'Personal guardrail: cooldown after a loss (advisory)'
-  meaning: A warning (never a block) while your last losing trade closed less than this many minutes ago.
+  label: 'Personal wait after a loss: removed (T-882)'
+  meaning: 'Removed (T-882): no personal wait after a losing trade exists; the key stays null. The minutes since the last loss are shown as a fact only.'
   unit: minutes
-  range: 0-120
+  range: 'null (removed)'
   risk_class: DISPLAY
-  status: UNVALIDATED
-  enforcement: ADVISORY
-  enforcement_evidence: 'ADVISORY by design (D-006, 6 Oct 2026): config/guardrails.yaml, read by orchestrator/guardrails.py only to warn on inbox cards when enabled (default off); computed from your own tracked trades; never blocks (T-362).'
+  status: NOT_APPLICABLE
+  enforcement: NOT_ENFORCED
+  enforcement_evidence: 'T-882 / T-887 (owner 16 Oct 2026: no personal rules, a market standard application): guardrails.yaml is enabled false with null values; nothing warns, gates or blocks on it.'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'D-006 (user, 6 Oct 2026): personal limits are not gates; moved from risk.yaml trading.* to guardrails.yaml.'
+  note: 'T-882 (owner 16 Oct 2026): the personal value is removed; no exchange, SEBI or broker rule sets it. The key stays null in guardrails.yaml.'
 - id: limits.guardrails_enabled
   group: limits
   source:
@@ -107,17 +107,17 @@ settings:
     file: mia/config/guardrails.yaml
     path: enabled
   default: false
-  label: Personal guardrails on (advisory)
-  meaning: Shows ADVISORY warnings from your own tracked trades on entry cards (loss per trade, loss per day, trades per day, cooldown). Never blocks an alert or an approval. Off by default (D-006).
+  label: 'Personal guardrails: removed (T-882)'
+  meaning: 'Removed (T-882): the personal guardrail warnings are off and their values null (owner 16 Oct 2026: no personal rules). Kept false so nothing can switch them back on unnoticed.'
   unit: switch
-  range: true | false
+  range: 'false (removed)'
   risk_class: DISPLAY
-  status: VALIDATED
-  enforcement: ADVISORY
-  enforcement_evidence: 'ADVISORY by design (D-006, 6 Oct 2026): config/guardrails.yaml, read by orchestrator/guardrails.py only to warn on inbox cards when enabled (default off); computed from your own tracked trades; never blocks (T-362).'
+  status: NOT_APPLICABLE
+  enforcement: NOT_ENFORCED
+  enforcement_evidence: 'T-882 / T-887 (owner 16 Oct 2026: no personal rules, a market standard application): guardrails.yaml is enabled false with null values; nothing warns, gates or blocks on it.'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'D-006 (user, 6 Oct 2026); D-32 (user, 9 Oct 2026): turned on for the cooldown and trades-per-day notes, still advisory.'
+  note: 'T-882 (owner 16 Oct 2026) supersedes D-32 (9 Oct 2026).'
 - id: limits.no_trade_opening
   group: limits
   source:
@@ -517,6 +517,7 @@ settings:
     pullback_pct: 6.0
     tick: 0.05
     strike_rule: first_otm
+    index_strike_rule: first_itm
     strike_atr: 0.6
     min_days_to_expiry: 6
     stock_min_sessions_to_expiry: 5
@@ -538,7 +539,7 @@ settings:
     - 0.48
     - 0.9
   label: Staged option alert levels
-  meaning: 'How staged option ideas are timed and levelled: watch hold, pullback, ATR targets and stop, minimum risk, expiry window, and which indices the rule scans. Expiry window: stock options stock_min_sessions_to_expiry (5 NSE trading sessions, E-5; no new ideas inside E-4, T-598); index options index_min_sessions_to_expiry in NSE trading sessions (T-597). Stock option idea reasons include a physical-settlement carry notice citing NSE Clearing circular 109/2018.'
+  meaning: 'How staged option ideas are timed and levelled: watch hold, pullback, ATR targets and stop, minimum risk, expiry window, and which indices the rule scans. Expiry window: stock options stock_min_sessions_to_expiry (5 NSE trading sessions, E-5; no new ideas inside E-4, T-598); index options index_min_sessions_to_expiry in NSE trading sessions (T-597). Stock option idea reasons include a physical-settlement carry notice citing NSE Clearing circular 109/2018. Strikes (T-876): stock options strike_rule (first_otm); index options index_strike_rule (first_itm, the nearest in-the-money 100-point strike; UNCALIBRATED until the moneyness replay). tick is the 0.05 fallback; a contract''s own Kite tick_size is used when known. at_volume_ratio is time-of-day relative volume (relative_volume).'
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -566,7 +567,7 @@ settings:
     risk_free_rate: 0.052
     exit_days_before_expiry: 7
   label: Intraday option idea levels
-  meaning: Opening-range minutes, volume ratio, minimum risk, targets in R and expiry exit for intraday option ideas.
+  meaning: Opening-range minutes, volume ratio, minimum risk, targets in R and expiry exit for intraday option ideas. T-876 min_bar_volume_ratio is time-of-day relative volume (relative_volume); unknown = no signal.
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -585,6 +586,20 @@ settings:
     entry_buffer_pct: 0.1
     max_gap_atr: 0.5
     last_trigger_ist: CM_CAS.close
+    setup_score:
+      volume_points: 30
+      volume_ratio_full: 3.0
+      stacked_points: 25
+      unstacked_points: 12
+      rsi_points: 15
+      rsi_centre_buy: 63
+      rsi_centre_sell: 37
+      rsi_width: 15
+      proximity_points: 20
+      extreme_points: 10
+      extreme_floor: 0.85
+      extreme_span: 0.15
+    volume_pace_exponent: 0.7
     allow_sell: false
     breakout:
       lookback_sessions: 20
@@ -616,7 +631,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: Fitted to three external alerts; the flash trade needs a >67 % hit rate (reward:risk 0.5).
+  note: 'Fitted to three external alerts; the flash trade needs a >67 % hit rate (reward:risk 0.5). T-876: setup_score (the score min_equity_score gates) and volume_pace_exponent are UNCALIBRATED: no primary source; change only through a recorded replay study. The breakout level uses lookback_sessions (was a fixed 20); prices round to the stock''s own Kite tick_size (0.05 fallback, labelled).'
 - id: rules.idea_universe
   group: rules
   source:
@@ -630,6 +645,7 @@ settings:
     min_history_sessions: 60
   label: Stock universe filter
   meaning: Index, minimum price, turnover and history a stock needs to be considered.
+  note: 'T-876: min_price 50 and min_avg_turnover_cr 5 are UNCALIBRATED: no primary source; change only through a recorded replay study.'
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -1655,7 +1671,7 @@ settings:
     staged_ideas_per_session: 4
     staged_approaching_per_session: 6
   label: Alert budget per session
-  meaning: How many stock ideas per side may enter the approval queue in a session. Stock ideas have no count limit while equity_count_limits is false (user 9 Oct 2026); the minimum score (60) and every gate still decide, and equity_per_side_per_session applies only when equity_count_limits is true. F&O ideas have no count limit while fno_count_limits is false (user 8 Oct 2026); every gate still decides, and a duplicate of an earlier alert (same underlying, option type and session) is still held back. The F&O counts apply only when fno_count_limits is true.
+  meaning: How many stock ideas per side may enter the approval queue in a session. Stock ideas have no count limit while equity_count_limits is false (user 9 Oct 2026); the minimum score (60, UNCALIBRATED, no primary source, T-876) and every gate still decide, and equity_per_side_per_session applies only when equity_count_limits is true. F&O ideas have no count limit while fno_count_limits is false (user 8 Oct 2026); every gate still decides, and a duplicate of an earlier alert (same underlying, option type and session) is still held back. The F&O counts apply only when fno_count_limits is true.
   unit: block
   range: counts
   risk_class: TRADING_RULE
@@ -1843,23 +1859,6 @@ settings:
   risk_class: SAFETY_LIMIT
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-- id: alerts.personal_daily_limit
-  group: alerts
-  source:
-    kind: env
-    name: PERSONAL_DAILY_LIMIT_ALERT
-    service: tracker
-  default: 'true'
-  label: Daily-budget alerts
-  meaning: 'T-400: DAILY_BUDGET_LOW (action) once a day when less than 1R of the computed daily budget is left (open risk included) and DAILY_BUDGET_USED (critical) once a day when the realised net loss reaches it. Information only; blocks nothing.'
-  unit: yes/no
-  range: true | false
-  risk_class: SAFETY_LIMIT
-  status: NOT_APPLICABLE
-  enforcement: ADVISORY
-  enforcement_evidence: Raises alerts only (PERSONAL_DAILY_LIMIT_ALERT, trade_tracker/personal_trades.py _daily_budget_check); never blocks a trade.
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: alerts.personal_session_open
@@ -4246,6 +4245,24 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.relative_volume
+  group: rules
+  source:
+    kind: yaml
+    file: mia/config/ideas.yaml
+    path: relative_volume
+  default:
+    sessions: 5
+    min_sessions: 3
+  label: Option idea relative volume window
+  meaning: 'Time-of-day relative volume for the option idea engines (options.min_bar_volume_ratio, staged.at_volume_ratio): a 5-minute bar''s volume / the average of the same 5-minute slot over the last `sessions` sessions, the signal engine scanner''s definition. Fewer than min_sessions sessions = unknown: no signal (fails closed), never the session mean (T-876).'
+  unit: sessions
+  range: 1-20
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: rules.approval_quote
   group: rules
   source:
@@ -4286,7 +4303,7 @@ settings:
     min_expectancy_rupees: 0
     min_expectancy_ci_low_rupees: 0
     min_stressed_expectancy_rupees: 0
-    max_drawdown_daily_budgets: 3
+    max_drawdown_r: 9
     min_walk_forward_positive_share: 0.5
     max_stats_age_sessions: 1
     layers:
@@ -4302,7 +4319,7 @@ settings:
       own_veto_min_trades: 10
     on_missing: HOLD
   label: Backtest gate thresholds
-  meaning: 'Every key of the backtest gate: minimum trades, expectancy and confidence bounds, drawdown, walk-forward share, statistics age, deciding data layers, real-option veto, peer fallback. All uncalibrated starting values;
+  meaning: 'Every key of the backtest gate: minimum trades, expectancy and confidence bounds, drawdown in R (each trade''s own risk, T-878), walk-forward share, statistics age, deciding data layers, real-option veto, peer fallback. All uncalibrated starting values;
     change only through the checked, logged route.'
   unit: block
   range: see keys
@@ -4546,17 +4563,17 @@ settings:
       personal_setup_timeframe: 5m
     exposure:
       correlation_sessions: 60
-  label: Capital-based risk budget and sizing (T-400)
-  meaning: 'Computed, displayed sizing only (T-323, T-400). 1R = risk_pct x the capital base (Kite start-of-day cash); the daily budget = daily_limit_r x 1R; lots that fit = the minimum of risk (1R available), cash (Kite live cash, option buying) and your capital cap, and UNAVAILABLE when any of them is unknown (review M3). There is no rupee ceiling. Recommended ranges with their sources are in the recommended block; your values are shown as "your setting: X (recommended Y-Z)" and never clamped. stop_check: the 1 x ATR convention and the setup timeframe per card family (review M2). exposure: the correlation window.'
+  label: Sizing facts (T-400, facts only since T-882)
+  meaning: 'Computed, displayed sizing FACTS only (T-323, T-400, T-882): the loss per lot at the technical stop all-in (charges and slippage, allowance), the cash one lot costs and the lots the Kite cash covers; UNAVAILABLE when an input is unknown (review M3). The personal per-trade percent, daily figure and per-trade cap are removed (T-882). expectancy: display-only Wilson and fractional Kelly. stop_check: the 1 x ATR convention and the setup timeframe per card family (review M2). exposure: the correlation window.'
   unit: block
-  range: risk_pct > 0; daily_limit_r > 0; max_capital_per_trade_pct > 0
-  risk_class: SAFETY_LIMIT
+  range: 'allowance true | false; wilson_z > 0; 0 <= kelly_fraction <= 1; atr_multiple > 0; correlation_sessions >= 20'
+  risk_class: DISPLAY
   status: DECISION_PENDING
   enforcement: ADVISORY
   enforcement_evidence: 'Computed sizing display only (orchestrator/api.py: "computed sizing display, no enforcement").'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: Design T-400 (8 Oct 2026) with the independent review; information only, no enforcement change.
+  note: Design T-400 (8 Oct 2026) with the independent review; T-882 (owner 16 Oct 2026) made it facts only.
 - id: limits.broker_rules
   group: limits
   source:

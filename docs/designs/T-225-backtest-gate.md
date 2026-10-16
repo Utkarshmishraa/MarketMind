@@ -223,7 +223,7 @@ An **entry event** (`idea_gate.entry_events`: NEW_IDEA, IDEA, ACTIVATED, WATCHLI
 | Expectancy per lot after costs | `min_expectancy_rupees` | 0 |
 | Lower confidence bound of expectancy (session-clustered bootstrap) | `min_expectancy_ci_low_rupees`, `ci_level`, `bootstrap_samples` | 0, 0.90, 2000 |
 | Expectancy at stressed costs (slippage × k) | `cost_stress_multiplier` | 2.0, and must still be ≥ 0 |
-| Max drawdown, 1 lot, development | `max_drawdown_daily_budgets` | 3 daily budgets, resolved when the gate runs from the COMPUTED daily budget (`daily_limit_r` × 1R, 1R = `risk_pct` × Kite start-of-day cash; T-400, review M5). Daily budget unknown → this check is THRESHOLD_MISSING → HOLD (fails closed). Replaces `max_drawdown_rupees`, which was 3 × the removed daily test value |
+| Max drawdown, 1 lot, development | `max_drawdown_r` | 9 R: the largest fall of cumulative R, R = each trade's own initial risk (T-878, 16 Oct 2026). UNCALIBRATED: no primary source; it carries the previous level (3 daily budgets of 3 R). Replaces `max_drawdown_daily_budgets`, which needed the personal daily budget removed in T-882. A cell without `max_dd_r` → MISSING_STAT → HOLD (fails closed) |
 | Walk-forward test folds with positive expectancy | `min_walk_forward_positive_share` | 0.5 |
 | Freshness | `max_stats_age_sessions` | 1 (the stats must include the previous session) |
 
@@ -333,7 +333,7 @@ backtest_gate:                       # T-225 / R-071
   ci_level: 0.90
   bootstrap_samples: 2000
   cost_stress_multiplier: 2.0
-  max_drawdown_daily_budgets: 3      # T-400: x the computed daily budget; unknown -> THRESHOLD_MISSING (fails closed)
+  max_drawdown_r: 9                  # T-878: drawdown in R (each trade's own risk); UNCALIBRATED
   min_walk_forward_positive_share: 0.5
   max_stats_age_sessions: 1
   layers: {OPTION: "MODELLED|5minute", EQUITY: "EQUITY|15minute"}

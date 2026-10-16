@@ -25,20 +25,18 @@ test('T-513: the Tracker item and the /monitor row give the same risk at the sto
   assert.equal(M.riskAtStopNow({...trackerItem, risk_now: {risk_at_stop: -120}}, null), 0);   // locked profit is not risk
 });
 
-test('T-513: the 1-lot entry-size figure is labelled as the entry stop, before charges', () => {
+test('T-513: the 1-lot entry-size figure is labelled as the entry stop, before charges (T-887: rupees, no 1R)', () => {
   const t = M.heldSizing(monitorRow, {one_r: 1628.69});
-  assert.match(t, /1 lot = 4\.61 R at the entry stop, before charges, above your 1R/);
+  assert.match(t, /1 lot ₹7,507\.50?, held quantity ₹45,045(\.00)? to the entry stop, before charges/);
+  assert.doesNotMatch(t, /\bR\b|1R|fit/);
 });
 
-test('T-513: the "above 1R" rule counts an open leg by the risk at the current stop and says which figure it used', () => {
+test('T-887: no "above 1R" count exists any more (the personal 1R is removed, T-882), even with an old 1R served', () => {
   const src = {monitor: {active: [{...monitorRow, sizing: null}], closed_today: {day: {trades: 0, entries_today: 1}}},
     closed: {items: []}, budget: {one_r: 1628.69}, limits: {last_entry_time: '14:45'}, riskDay};
   const policy = {new_idea_sound: {summary_from_ist: '15:45', valid: true}, ranking: {available: false, reason: 'test'}};
   const s = M.dailySummary(src, policy, Date.parse('2026-10-09T16:00:00+05:30'), null);
-  assert.equal(s.rules.above1R.n, 1);   // 8,563.48 > 1R 1,628.69 (old code: 0, it only looked at the sizing flag)
-  assert.match(s.rules.above1R.text, /open legs by the risk at the current stop incl\. charges \(GET \/risk-day\)/);
-  assert.match(s.rules.above1R.text, /closed legs by the first fill's risk at the entry stop/);
-  const unknown = M.dailySummary({...src, riskDay: null}, policy, Date.parse('2026-10-09T16:00:00+05:30'), null);
-  assert.equal(unknown.rules.above1R.n, 0);
-  assert.match(unknown.rules.above1R.text, /1 open leg\(s\) with the risk at the stop UNKNOWN/);
+  assert.equal(s.rules.above1R.n, null);   // old code: 1 (8,563.48 > the old 1R 1,628.69)
+  assert.match(s.rules.above1R.text, /removed, T-882/);
+  assert.doesNotMatch(s.rules.above1R.text, /\b1R\b/);
 });

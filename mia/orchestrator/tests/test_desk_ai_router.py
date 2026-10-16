@@ -306,6 +306,8 @@ def test_debrief_budget_is_the_trackers_day_budget():
     c, calls, _ = _fixture_app(personal=personal)
     c.get("/api/orchestrator/desk/ai/debrief")
     risk = calls[0][1]["your_trades"]["risk_today"]
-    for key in ("daily_budget", "realised_net", "used", "remaining", "used_pct"):
+    for key in ("realised_net", "used"):
         assert risk[key] == tracker_budget[key]
+    # T-887: facts only, no personal limit reaches the AI evidence
+    assert not {"one_r", "daily_limit_r", "daily_budget", "remaining", "used_pct"} & set(risk)
     assert "today's basis" in risk["source"] and "profit is not a loss" in risk["used_basis"]

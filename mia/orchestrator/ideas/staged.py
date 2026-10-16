@@ -22,6 +22,7 @@ from orchestrator.ideas.equity import DailyContext
 from orchestrator.ideas.evidence import entry_evidence
 from orchestrator.ideas.lifecycle import Idea, IdeaEvent, stable_id, step_option
 from orchestrator.ideas.options import Contract, bs_price, implied_vol
+from orchestrator.ideas.rvol import SlotProfile, relative_volume, slot_of
 from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.simulate import contract_payload
 
@@ -68,9 +69,11 @@ def is_index_symbol(symbol: str, path: str | None = None) -> bool:
 
 
 def find_breakout_at(prev: DailyContext, bars: list[Bar], side: str, params: dict,
-                     now: datetime | None = None) -> tuple[datetime, float] | None:
+                     now: datetime | None = None, profile: SlotProfile | None = None) -> tuple[datetime, float] | None:
     """Immediate entry: a 5-minute close at a new session extreme beyond the previous-day level, on the VWAP
-    side, with bar volume ≥ at_volume_ratio × the session's earlier bar average. No daily-trend filter.
+    side, with bucket volume ≥ at_volume_ratio × that 5-minute slot's average over earlier sessions (T-876: time-of-day
+    relative volume, orchestrator.ideas.rvol; was × the session's earlier bucket average). No daily-trend filter.
+    No ``profile`` (or no history for the slot) = relative volume unknown: no immediate entry (fails closed).
 
     T-361 (F-002/H-001): only COMPLETE 5-minute buckets are evaluated. A bucket is complete once its last minute
     (start + 4 min) has closed; when that minute has no bar, once the first later bar has closed. The returned time is
@@ -87,7 +90,6 @@ def find_breakout_at(prev: DailyContext, bars: list[Bar], side: str, params: dic
     ordered = sorted(buckets.items())
     pv = vol = 0.0
     extreme = None
-    volumes: list[float] = []
     for position, (start, group) in enumerate(ordered):
         end = start + timedelta(minutes=5)
         if group[-1].ts + timedelta(minutes=1) >= end:
@@ -102,15 +104,14 @@ def find_breakout_at(prev: DailyContext, bars: list[Bar], side: str, params: dic
         close, volume = group[-1].close, sum(b.volume for b in group)
         high, low = max(b.high for b in group), min(b.low for b in group)
         vwap = pv / vol if vol else None   # T-364: never substitute the close for a missing VWAP
-        average = sum(volumes[1:]) / len(volumes[1:]) if len(volumes) > 1 else None
-        if extreme is not None and end.astimezone(IST).time() >= earliest and average:
+        ratio, _unavailable = relative_volume(volume, slot_of(start, 5), profile)
+        if extreme is not None and end.astimezone(IST).time() >= earliest and ratio is not None:
             fresh = close > extreme if side == "CE" else close < extreme
             beyond = close > level if side == "CE" else close < level
             vwap_ok = vwap is not None and (close >= vwap if side == "CE" else close <= vwap)
-            if fresh and beyond and vwap_ok and volume >= params["at_volume_ratio"] * average:
+            if fresh and beyond and vwap_ok and ratio >= params["at_volume_ratio"]:
                 return known_at, close
         extreme = (high if extreme is None else max(extreme, high)) if side == "CE" else             (low if extreme is None else min(extreme, low))
-        volumes.append(volume)
     return None
 
 
@@ -124,10 +125,12 @@ def find_breakout_at(prev: DailyContext, bars: list[Bar], side: str, params: dic
 OPTION_TICK = 0.05
 
 
-def nice_premium(value: float, *, round_down: bool = False) -> float:
-    """A premium on the exchange tick: nearest tick, or (a stop) the tick at or below so the stop is never tightened."""
-    units = math.floor(value / OPTION_TICK + (1e-9 if round_down else 0.5))
-    return round(units * OPTION_TICK, 2)
+def nice_premium(value: float, *, round_down: bool = False, tick: float | None = None) -> float:
+    """A premium on the exchange tick: nearest tick, or (a stop) the tick at or below so the stop is never tightened.
+    T-876: ``tick`` = the contract's own Kite tick_size when known; OPTION_TICK is the fallback."""
+    step = tick if tick and tick > 0 else OPTION_TICK
+    units = math.floor(value / step + (1e-9 if round_down else 0.5))
+    return round(units * step, 2)
 
 
 def entry_round(value: float, tick: float) -> float:
@@ -227,10 +230,22 @@ def choose_staged_contract(contracts: list[Contract], spot: float, side: str, se
     expiry = min(c.expiry for c in eligible)
     chain = sorted((c for c in eligible if c.expiry == expiry), key=lambda c: c.strike)
     if index:
+        # T-876: config/ideas.yaml staged.index_strike_rule decides (was an ITM code literal while the only strike key,
+        # strike_rule, said first_otm). first_itm: CE at or below spot, PE at or above; first_otm: CE above, PE below.
+        rule = params.get("index_strike_rule", "first_itm")
+        if rule not in ("first_itm", "first_otm"):
+            raise ValueError(f"unknown staged.index_strike_rule {rule!r} (first_itm | first_otm)")
         strikes = [c for c in chain if c.strike % 100 == 0]
-        pick = (max((c for c in strikes if c.strike <= spot), key=lambda c: c.strike, default=None) if side == "CE"
-                else min((c for c in strikes if c.strike >= spot), key=lambda c: c.strike, default=None))
-        return pick
+        itm = rule == "first_itm"
+        if side == "CE":
+            lower = [c for c in strikes if c.strike <= spot] if itm else []
+            higher = [] if itm else [c for c in strikes if c.strike > spot]
+        else:
+            higher = [c for c in strikes if c.strike >= spot] if itm else []
+            lower = [] if itm else [c for c in strikes if c.strike < spot]
+        if lower:
+            return max(lower, key=lambda c: c.strike)
+        return min(higher, key=lambda c: c.strike, default=None)
     otm = [c for c in chain if c.strike > spot] if side == "CE" else [c for c in reversed(chain) if c.strike < spot]
     if not otm:
         return None
@@ -289,7 +304,8 @@ def find_watch(symbol: str, prev: DailyContext, bars: list[Bar], side: str, para
 
 
 def first_stage(symbol: str, prev: DailyContext, bars: list[Bar], side: str, params: dict,
-                now: datetime | None = None) -> tuple[StagedSetup | None, tuple[datetime, float] | None]:
+                now: datetime | None = None,
+                profile: SlotProfile | None = None) -> tuple[StagedSetup | None, tuple[datetime, float] | None]:
     """The first stage of one side, decided causally (T-361 / F-013): (watch setup, None), (None, immediate entry) or
     (None, None). The immediate "at" path is taken when its complete 5-minute bucket closed BEFORE any watchlist had
     formed; a watchlist that forms later the same day does not erase it (replay used to look at the whole day). Both
@@ -300,7 +316,7 @@ def first_stage(symbol: str, prev: DailyContext, bars: list[Bar], side: str, par
     setup = find_watch(symbol, prev, bars, side, params)
     if is_index_symbol(symbol):
         return setup, None
-    at_signal = find_breakout_at(prev, bars, side, params, now)
+    at_signal = find_breakout_at(prev, bars, side, params, now, profile)   # T-876: None profile = no "at" path
     if at_signal is not None and (setup is None or at_signal[0] < setup.watch_at):
         return None, at_signal
     return setup, None
@@ -323,6 +339,8 @@ def _five_minute_highs(bars: list[Bar]) -> list[tuple[datetime, float, float]]:
 def plan_idea(setup: StagedSetup, option: list[Bar], params: dict,
               start: datetime | None = None) -> tuple[datetime, float, str] | None:
     """After the watchlist, wait for a premium pullback, then quote entry just above the recent premium high."""
+    tick = (setup.contract.tick_size if setup.contract is not None and setup.contract.tick_size
+            else params["tick"])   # T-876: the contract's own tick; staged.tick (0.05) is the fallback
     begin = start or setup.watch_at
     today = [b for b in option if b.session == setup.session]
     after = [b for b in today if b.ts + timedelta(minutes=1) >= begin]
@@ -348,7 +366,7 @@ def plan_idea(setup: StagedSetup, option: list[Bar], params: dict,
             if not buckets:
                 continue
             reference, basis = buckets[-1], "last completed 5-minute premium high"
-        return at, entry_round(reference + params["tick"], params["tick"]), basis
+        return at, entry_round(reference + tick, tick), basis
     return None
 
 
@@ -436,7 +454,10 @@ def staged_level_inputs(entry: float, spot: float, contract: Contract, at: datet
             "expiry": contract.expiry.isoformat(), "expiry_at": expiry_at.isoformat(), "at": at.isoformat(),
             "years": (expiry_at - at).total_seconds() / (365 * 86400), "risk_free_rate": rate,
             "stop_atr": float(params["stop_atr"]), "target_atr": [float(m) for m in params["target_atr"]],
-            "min_risk_pct": float(params["min_risk_pct"])}
+            "min_risk_pct": float(params["min_risk_pct"]),
+            # T-876: the premium tick the levels are rounded to (contract tick_size, else the 0.05 fallback)
+            "tick_size": float(contract.tick_size) if contract.tick_size else OPTION_TICK,
+            "tick_source": "instrument" if contract.tick_size else "fallback"}
 
 
 def levels_from_inputs(inputs: dict) -> tuple[float, tuple[float, float, float], float, float] | None:
@@ -448,10 +469,11 @@ def levels_from_inputs(inputs: dict) -> tuple[float, tuple[float, float, float],
     if vol is None:
         return None
     sign = 1 if option_type == "CE" else -1
-    targets = tuple(nice_premium(bs_price(spot + sign * m * atr, strike, years, vol, rate, option_type))
+    tick = inputs.get("tick_size")   # T-876; inputs stored before it have none: the 0.05 fallback they were priced with
+    targets = tuple(nice_premium(bs_price(spot + sign * m * atr, strike, years, vol, rate, option_type), tick=tick)
                     for m in inputs["target_atr"])
     stop_raw = bs_price(spot - sign * inputs["stop_atr"] * atr, strike, years, vol, rate, option_type)
-    stop = nice_premium(min(stop_raw, entry * (1 - inputs["min_risk_pct"] / 100)), round_down=True)
+    stop = nice_premium(min(stop_raw, entry * (1 - inputs["min_risk_pct"] / 100)), round_down=True, tick=tick)
     if not (stop < entry < targets[0] < targets[1] < targets[2]):
         return None
     return stop, targets, round(vol, 4), round(spot - sign * inputs["stop_atr"] * atr, 2)
@@ -478,7 +500,7 @@ def spot_at(bars: list[Bar], at: datetime) -> float | None:
 def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts: list[Contract],
                     option_bars: Callable[[Contract], list[Bar]], params: dict,
                     future_option_bars: Callable[[Contract], list[Bar]] | None = None,
-                    now: datetime | None = None) -> list[Idea]:
+                    now: datetime | None = None, volume_profile: SlotProfile | None = None) -> list[Idea]:
     """One session for one underlying. Returns ideas (pending, active or closed) with staged events.
 
     T-229 (RC5): an untriggered idea expires only once the session clock has passed ``staged.idea_expiry``: the
@@ -498,7 +520,7 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
     approaching = timing.get("approaching") or {}
     spot_by_minute = {b.ts: b for b in bars}
     for side in ("CE", "PE"):
-        setup, at_signal = first_stage(symbol, prev, bars, side, params)
+        setup, at_signal = first_stage(symbol, prev, bars, side, params, profile=volume_profile)
         approach = find_approaching(prev, bars, side, approaching, params, symbol) if approaching.get("enabled") else None
         first_at = setup.watch_at if setup else at_signal[0] if at_signal else None
         if approach is not None and first_at is not None and approach[0] >= first_at:

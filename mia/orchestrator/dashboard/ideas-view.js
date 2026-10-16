@@ -478,9 +478,10 @@
       + ` · 1R available ${rs(s.one_r_available)}${num(s.one_lot_notional) ? ` · one ${one} ${money(s.one_lot_notional)}` : ''}${num(s.required_reward_risk) ? ` · needs R:R ≥ ${s.required_reward_risk}` : ''}`;
   };
   const isNewSizing = s => s && typeof s === 'object' && ('fit' in s || s.information_only);
-  // Personal positions (levels.risk_block): `budget` is 1R (Kite start-of-day cash x your risk_pct), null with budget_reason when unknown.
+  // Personal positions (Tracker sizing_for / levels.risk_block): FACTS only since T-887 (no personal 1R, lot count or
+  // OVER_BUDGET / SKIP_SIZE flag, T-882); an older record's budget / flag keys are ignored.
   const lotsFit = s => (isNewSizing(s) ? sizingText(s) : s && typeof s === 'object'
-    ? `Risk at stop ${rs(s.risk_at_stop)} · 1R ${rs(s.budget)}${!num(s.budget) && s.budget_reason ? ` (${s.budget_reason})` : ''} · ${num(s.lots_that_fit) ? `${s.lots_that_fit} lot(s) fit 1R` : 'lots that fit UNAVAILABLE'}${s.size_text ? ` · ${s.size_text}` : s.flag ? ` · ${words(s.flag)}` : ''}` : '');
+    ? `Risk at stop ${rs(s.risk_at_stop)} · 1 lot ${rs(s.one_lot_risk)} (entry stop, gross)` : '');
   // T-331 (R-096): the server's early-exit warning (config/early_exit.yaml), shown as text only; the rule stop is unchanged.
   const earlyExitText = r => {
     const w = !r.closing && r.early_exit && Array.isArray(r.early_exit.active) ? r.early_exit.active[0] : null;

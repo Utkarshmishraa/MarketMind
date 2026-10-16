@@ -70,7 +70,7 @@ test('every row filled from the record: R and net exact, formula stated, no UNAV
   const tr = line(rv, 'Trade R');
   assert.match(tr, /^R-multiple \+1\.37 gross · \+1\.35 net\. Formula \(T-400 5\.5\): risk per unit = first entry 192\.00 − stop at entry 139\.00 = 53\.00; trade risk = 53\.00 × 260 qty = ₹13,780\.00/);
   assert.match(tr, /With 3 adds \(average entry 189\.90\), the risk per unit stays measured from the first entry/);
-  assert.match(tr, /\+₹18,639\.48 net = \+9\.30 × your 1R ₹2,005\.17/);
+  assert.doesNotMatch(tr, /1R|budget unit/);   // T-887: the record's old risk.one_r is ignored (no personal 1R)
   assert.equal(line(rv, 'Stop set at entry'), '139.00 · MIA rule stop at entry, not your own stop — you set none in MarketMind');
   assert.match(line(rv, 'Entries'), /^first entry 192\.00 at 10:43 \(first fill\) · add 187\.63 at 10:43 \(R-multiple −0\.08 at the add\) · add 189\.36 at 10:45 \(R-multiple −0\.05 at the add\) · add 180\.61 at 10:50 \(R-multiple −0\.21 at the add\) · average 189\.90 · 3 of 3 adds below the first entry \(averaging down\)$/);
   assert.equal(line(rv, 'Exit'), '262.73 at 11:29 (average of your exit fills) · after target 2 (270.00) hit at 11:29 (traded 276.80); earlier target 1 (230.00) hit at 11:25 (traded 256.95)');

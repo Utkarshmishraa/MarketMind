@@ -36,7 +36,7 @@ def make(tmp_path, up, **cfg_overrides):
     repo = TradeRepository(tmp_path / "t.sqlite3")
     repo.initialize()
     cfg = PersonalConfig()
-    cfg.inbox_path, cfg.sync_min_seconds, cfg.budget_refresh_seconds = "/api/orchestrator/inbox/personal-events", 0, 0
+    cfg.inbox_path, cfg.sync_min_seconds = "/api/orchestrator/inbox/personal-events", 0
     cfg.maintenance_flag = tmp_path / "maintenance"   # never the machine's real flag
     for key, value in cfg_overrides.items():
         setattr(cfg, key, value)

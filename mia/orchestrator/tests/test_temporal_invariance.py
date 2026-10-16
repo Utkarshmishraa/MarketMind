@@ -155,8 +155,15 @@ def option_bars(seed: int) -> list[Bar]:
     return walk(seed, 100.0, 75, 5, drift_from=rnd_from, drift_bars=10, drift=-0.009, sigma=0.0015, base_volume=1000, surge=8)
 
 
+# T-876: the surge is time-of-day relative volume, so the run carries three earlier sessions of flat 5m volume (the
+# walk's mean 1,500 per bar); they are before DAY, so cutting at a time of DAY never touches them.
+OPTION_HISTORY = [Bar(OPEN - timedelta(days=d) + timedelta(minutes=5 * i), 100.0, 100.1, 99.9, 100.0, 1500)
+                  for d in (3, 2, 1) for i in range(75)]
+
+
 def run_options(under: list[Bar], premiums: dict[int, list[Bar]]):
-    return simulate_options("X", [], under, [DAY], option_contracts(), premiums, PARAMS, contexts=[option_prev()])
+    return simulate_options("X", [], OPTION_HISTORY + under, [DAY], option_contracts(), premiums, PARAMS,
+                            contexts=[option_prev()])
 
 
 def test_intraday_option_pass_is_prefix_invariant_on_seeded_paths():

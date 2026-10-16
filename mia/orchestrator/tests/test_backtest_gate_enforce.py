@@ -22,7 +22,6 @@ from orchestrator.ideas.policy import apply_notification_budget, apply_staged_bu
 from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.staged import simulate_staged, staged_defaults
 from orchestrator.inbox import forwarding_enabled
-from orchestrator.tests.test_backtest_gate import computed_daily_budget  # noqa: F401 (autouse, T-400)
 from orchestrator.tests.test_backtest_gate import (BT, GATE, LAYER, PROMOTING_RISK, RISK,  # noqa: F401
                                                    daily, gate_root, idea, live_store)
 from orchestrator.tests.test_ideas_engine import PARAMS

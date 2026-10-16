@@ -14,12 +14,12 @@ const DAY = {entries_today: 10, peak_realised_net: 5000, peak_realised_net_at: '
   entries_advisory: {limit: 10, entries_today: 10, reached: true, text: FLAG, source: 'guardrails.yaml trades_per_day',
     basis: 'entry = a leg opened today (first fill); legs carried in from an earlier day are not entries'}};
 
-test('give-back from the peak: rupees, R, percent and the peak time, with its basis', () => {
+test('give-back from the peak: rupees, percent and the peak time, with its basis (T-887: no R against a 1R)', () => {
   const f = M.dayStripFacts(DAY);
   assert.equal(f.giveBack.ok, true);
   assert.match(f.giveBack.text, /^Back ₹4,000(\.00)?$/);
-  assert.match(f.giveBack.title, /2\.00 R/);
-  assert.match(f.giveBack.title, /2\.00 R at today's 1R, 80 % of the peak\. Peak realised net \+₹5,000(\.00)? at 10:40 IST/);
+  assert.doesNotMatch(f.giveBack.title, /\bR\b|1R/); assert.equal(f.giveBack.r, null);
+  assert.match(f.giveBack.title, /Given back from today's peak: ₹4,000(\.00)?, 80 % of the peak\. Peak realised net \+₹5,000(\.00)? at 10:40 IST/);
   assert.match(f.giveBack.title, /CLOSED legs only.*nothing is blocked \(D-006\)/);
 });
 

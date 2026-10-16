@@ -70,7 +70,7 @@ PLAIN_KEYS = {"decisions_today": "today's decisions", "no_trade_cycles_today": "
               "r_multiple_now": "trade R now", "ideas_by_status": "ideas by status", "initial_stop": "stop at entry",
               "current_stop": "current stop", "closed_legs_latest": "latest closed trades",
               "day_ideas": "today's ideas", "ideas_list": "the idea list", "ideas_total": "ideas in total",
-              "alert_events_by_type": "alerts by type", "data_mode": "data mode", "risk_today": "today's budget",
+              "alert_events_by_type": "alerts by type", "data_mode": "data mode", "risk_today": "today's risk facts",
               "used_basis": "how used is counted", "is_today": "today", "ideas_listed_note": "listed ideas note"}
 WORD_KEYS = {"focus": "the row you have open", "session": "the session", "decisions": "the decisions"}
 _QUOTED_KEY = re.compile(r"(?:\bthe )?[`'\"]([A-Za-z][A-Za-z0-9_]*)[`'\"]( row\b)?", re.IGNORECASE)

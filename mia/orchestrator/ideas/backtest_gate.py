@@ -40,7 +40,7 @@ MODES = ("off", "shadow", "enforce")
 DIRECTION = {"CE": 1, "BUY": 1, "PE": -1, "SELL": -1}
 INDEX_DAILY = {"NIFTY": "NIFTY_50", "NIFTY 50": "NIFTY_50"}   # IdeaStore daily-bar key of the index underlying
 REQUIRED = ("min_trades", "min_sessions", "min_t_stat", "min_t1_rate", "min_expectancy_rupees", "min_expectancy_ci_low_rupees",
-            "min_stressed_expectancy_rupees", "max_drawdown_daily_budgets", "min_walk_forward_positive_share",
+            "min_stressed_expectancy_rupees", "max_drawdown_r", "min_walk_forward_positive_share",
             "max_stats_age_sessions", "layers")
 TEXT = {
     "INVALID_MODE": "backtest_gate.mode is not off / shadow / enforce",
@@ -112,7 +112,7 @@ def _cell_view(row: dict | None) -> dict | None:
     if not row:
         return None
     keys = ("scope", "symbol", "family", "side", "regime_key", "layer", "n", "t1_rate", "expectancy", "ci_low",
-            "ci_high", "p_value", "stressed_expectancy", "max_dd", "wf_positive_share", "wf_folds",
+            "ci_high", "p_value", "stressed_expectancy", "max_dd", "max_dd_r", "wf_positive_share", "wf_folds",
             "break_even_t1_rate", "from_session", "to_session", "symbols", "run_id")
     return {k: row.get(k) for k in keys if row.get(k) is not None}
 
@@ -120,7 +120,9 @@ def _cell_view(row: dict | None) -> dict | None:
 THRESHOLDS = (("expectancy", "min_expectancy_rupees", "NEGATIVE_EXPECTANCY", True),
               ("ci_low", "min_expectancy_ci_low_rupees", "CI_BELOW_MIN", True),
               ("stressed_expectancy", "min_stressed_expectancy_rupees", "COST_STRESS_FAIL", True),
-              ("max_dd", "max_drawdown_rupees", "DRAWDOWN_EXCEEDED", False),
+              # T-878: drawdown in R (each trade's own initial risk per lot), never rupees tied to a personal
+              # daily budget or capital; a cell without max_dd_r (old cache rows) is MISSING_STAT -> HOLD.
+              ("max_dd_r", "max_drawdown_r", "DRAWDOWN_EXCEEDED", False),
               ("wf_positive_share", "min_walk_forward_positive_share", "WALK_FORWARD_FAIL", True))
 
 
@@ -142,7 +144,7 @@ def screen_only(layer: str | None) -> bool:
 
 
 def threshold_reasons(stats: dict, gate: dict, min_trades: int,
-                      checks: tuple[str, ...] = ("expectancy", "ci_low", "stressed_expectancy", "max_dd",
+                      checks: tuple[str, ...] = ("expectancy", "ci_low", "stressed_expectancy", "max_dd_r",
                                                  "wf_positive_share")) -> list[tuple[str, str]]:
     """Every risk.yaml backtest_gate minimum a cell's statistics miss (also used by the certification)."""
     out: list[tuple[str, str]] = []
@@ -336,7 +338,8 @@ def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, confi
                         "ci_high": _num(stats.get("ci_high")), "t1_rate": _num(stats.get("t1_rate")),
                         "break_even_t1_rate": _num(stats.get("break_even_t1_rate")),
                         "stressed_expectancy": _num(stats.get("stressed_expectancy")),
-                        "max_dd": _num(stats.get("max_dd")), "wf_positive_share": _num(stats.get("wf_positive_share")),
+                        "max_dd": _num(stats.get("max_dd")), "max_dd_r": _num(stats.get("max_dd_r")),
+                        "wf_positive_share": _num(stats.get("wf_positive_share")),
                         "wf_folds": stats.get("wf_folds")})
             for code, detail in threshold_reasons(stats, gate, min_trades):
                 hold(code, detail)
@@ -551,33 +554,13 @@ def _sectors(root: Path | None, gate_cache: dict) -> dict[str, str]:
     return {str(r["symbol"]).strip(): str(r.get("industry") or "").strip() for r in rows if r.get("symbol")}
 
 
-def resolve_drawdown_limit(gate: dict, now: datetime | None = None) -> dict:
-    """T-400 (review M5): the drawdown threshold in rupees = max_drawdown_daily_budgets x today's COMPUTED daily
-    budget (daily R x 1R from the frozen Kite start-of-day cash). Unknown budget -> no rupee threshold, so the max_dd
-    check reports THRESHOLD_MISSING and the cell is HOLD (fails closed). Never a typed rupee figure."""
-    gate = dict(gate or {})
-    k = _num(gate.get("max_drawdown_daily_budgets"))
-    gate.pop("max_drawdown_rupees", None)
-    if k is None or k <= 0:
-        return gate
-    try:
-        from orchestrator import capital_snapshot, risk_budget
-        cfg = risk_budget.load_config()
-        cap = capital_snapshot.capital(cfg, None, "Kite margins not read yet today", now or datetime.now(timezone.utc))
-        daily = _num(risk_budget.build_budget(cfg, cap).get("daily_budget_rupees"))
-    except Exception:  # noqa: BLE001 - unknown budget: the check fails closed
-        daily = None
-    if daily is not None and daily > 0:
-        gate["max_drawdown_rupees"] = round(k * daily, 2)
-        gate["max_drawdown_basis"] = f"{k:g} x the daily budget {daily:,.2f} (computed, T-400)"
-    return gate
-
-
 def load_settings() -> dict:
-    """risk.yaml backtest_gate, strategies.yaml, backtest.yaml and selection.yaml as one evaluation config."""
+    """risk.yaml backtest_gate and idea_gate.entry_events as one evaluation config. T-878: the gate block is returned
+    as read; every threshold, the drawdown one included (``max_drawdown_r``, in R), is a fixed risk.yaml value.
+    Nothing is derived from the owner's capital or a personal daily budget, and no capital snapshot / SQLite is read."""
     from orchestrator.ideas.risk_gate import load_config as risk_config
     risk, _ = risk_config()
-    return {"gate": resolve_drawdown_limit(risk.get("backtest_gate")) if isinstance(risk.get("backtest_gate"), dict) else {},
+    return {"gate": dict(risk["backtest_gate"]) if isinstance(risk.get("backtest_gate"), dict) else {},
             "entry_events": (risk.get("idea_gate") or {}).get("entry_events") or []}
 
 
@@ -686,14 +669,24 @@ RELEASED = "RELEASED"
 PIPELINE_FAMILY = "PIPELINE_V1"     # certification family a pipeline-v1 historical replay would record (none yet)
 
 
+_last_mode: str | None = None    # T-878: the last backtest_gate.mode read successfully in this process
+
+
 def enforce_mode(settings: dict | None = None) -> bool:
-    """True only when risk.yaml backtest_gate.mode is exactly ``enforce``. An unreadable risk.yaml gives False: the
-    gate's own mode is then unknown and ``verdicts_for`` records nothing either (same rule as Batch 2)."""
+    """True when risk.yaml backtest_gate.mode is exactly ``enforce``. T-878: fails CLOSED. When the config cannot be
+    read, True if the last mode read in this process was ``enforce`` or no mode was ever read, False only when the
+    last known mode was off / shadow; a warning ``backtest_gate_config_unreadable`` is logged. ``verdicts_for`` still
+    records nothing on an unreadable config (no verdict is invented)."""
+    global _last_mode
     try:
         gate = (settings if settings is not None else load_settings())["gate"]
-    except Exception:
-        return False
-    return isinstance(gate, dict) and gate.get("mode") == "enforce"
+        if not isinstance(gate, dict):
+            raise TypeError("backtest_gate is not a mapping")
+    except Exception as exc:
+        log.warning("backtest_gate_config_unreadable error=%s last_mode=%s", type(exc).__name__, _last_mode)
+        return _last_mode is None or _last_mode == "enforce"
+    _last_mode = str(gate.get("mode", "off"))
+    return _last_mode == "enforce"
 
 
 @dataclass

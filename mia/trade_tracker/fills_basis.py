@@ -199,7 +199,7 @@ def _finish(leg: dict) -> dict:
     leg["fill_count"] = len(leg["fill_list"])
     # value of each executed order in this leg (brokerage is per order; a capped-% tariff needs each order's value)
     leg["order_values"] = None if any(v is None for v in orders.values()) else [round(v, 2) for v in orders.values()]
-    # T-400 (review M1): the same split by side of the leg, for the daily budget of an OPEN leg (entry charges paid,
+    # T-400 (review M1): the same split by side of the leg, for the day facts of an OPEN leg (entry charges paid,
     # partial-exit charges). The carried quantity's order was placed in an earlier session: it is not a charge of today.
     today_opens = {k: v for k, v in opens.items() if k != "carry"}
     leg["entry_order_values"] = (None if any(v is None for v in today_opens.values())
@@ -398,7 +398,7 @@ CHARGES_INCL_CARRY = "INCLUDES_CARRIED_LOT_EARLIER_ORDER"
 
 
 def today_leg_charges(pos: dict, cfg: dict | None, carried: bool) -> dict:
-    """T-539 (user 9 Oct: the daily budget is on TODAY's basis): charges of a CLOSED leg paid TODAY. A leg opened
+    """T-539 (user 9 Oct: the day figures are on TODAY's basis): charges of a CLOSED leg paid TODAY. A leg opened
     today: its whole charges (`leg_charges`). A carried leg: only the orders in today's fill list (the carried lot's
     buy/sell order was placed, and charged, in an earlier session). When today's fills are not stored the whole-leg
     charges are kept and `scope` says they include the carried lot's earlier order."""
@@ -571,7 +571,7 @@ def square_off_charge(source: dict, charge_cfg: dict | None) -> dict | None:
 # Rs 144.67 charges" on Personal trades: the Orchestrator's /monitor closed rows passed only the gross `realised`
 # while the Tracker's closed-trades read added charges, so two surfaces built one figure two ways. Every per-leg
 # gross / charges / net figure is built HERE, once, and every view (Tracker positions + closed trades + day block +
-# risk inputs, Orchestrator monitor / personal closed / personal summary / daily budget, Athena Personal trades)
+# risk inputs, Orchestrator monitor / personal closed / personal summary / day facts, Athena Personal trades)
 # reads these fields. Older field names (gross_pnl, net_pnl, costs, pnl_since_entry, risk_inputs.charges) are aliases
 # of these values, never a second calculation. Field list and meaning: docs/PERSONAL_TRADES.md "P&L contract (T-620)".
 PNL_CONTRACT_VERSION = "TRACKER_PNL_CONTRACT_V1"

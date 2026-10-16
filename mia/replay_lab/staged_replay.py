@@ -21,6 +21,7 @@ from orchestrator.ideas.equity import daily_contexts
 from orchestrator.ideas.messages import render
 from orchestrator.ideas.options import Contract
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
+from orchestrator.ideas.rvol import profile_for
 from orchestrator.ideas.staged import index_levels, simulate_staged, staged_defaults
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.test_mode import status as test_mode_status
@@ -103,7 +104,11 @@ def run(sessions: list[date], symbols: list[str], params: dict, options: OptionM
             if symbol == "NIFTY 50":
                 opening = [b for b in bars if b.ts.astimezone(IST).time() < time(9, 30)]
                 levels.append({"session": session.isoformat(), **index_levels("NIFTY", prev[-1], opening, params, contracts, session)})
-            ideas += simulate_staged(symbol, prev[-1], bars, contracts, options, params)
+            # T-876: time-of-day relative volume from the earlier sessions of the same minute series
+            keep = int((params.get("relative_volume") or {}).get("sessions") or 0)
+            days = set(sorted({b.session for b in minutes if b.session < session})[-keep:]) if keep > 0 else set()
+            profile = profile_for([b for b in minutes if b.session in days], session, params)
+            ideas += simulate_staged(symbol, prev[-1], bars, contracts, options, params, volume_profile=profile)
     return ideas, levels
 
 

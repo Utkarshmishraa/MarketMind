@@ -239,6 +239,17 @@ def cell_metrics(rows: list[dict], gate: dict, key: str, folds: list[str]) -> di
     else:
         out["t_stat_sessions"] = len(session_r)
         out["t_stat"] = None
+    # T-878: the gate's drawdown is measured in R, each trade's own initial risk (net_rupees / risk_rupees), on the
+    # cumulative R of the trades in entry order. Any trade without a positive risk -> None (same rule as t_stat), so
+    # the gate's max_dd_r check reports MISSING_STAT and holds. max_dd (rupees) stays as information only.
+    out["max_dd_r"] = None
+    if all(r.get("risk_rupees") is not None and float(r["risk_rupees"]) > 0 for r in rows):
+        equity_r = peak_r = drawdown_r = 0.0
+        for r in rows:
+            equity_r += float(r["net_rupees"]) / float(r["risk_rupees"])
+            peak_r = max(peak_r, equity_r)
+            drawdown_r = max(drawdown_r, peak_r - equity_r)
+        out["max_dd_r"] = round(drawdown_r, 4)
     out.update({"t1_rate": round(sum(r["outcome"] == "T1_BEFORE_STOP" for r in rows) / len(rows), 4),
                 "expectancy": round(sum(nets) / len(nets), 2), "max_dd": round(drawdown, 2),
                 "from_session": sessions[0], "to_session": sessions[-1], "sessions": len(sessions),

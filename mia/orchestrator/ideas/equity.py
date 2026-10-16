@@ -38,6 +38,56 @@ class DailyContext:
     high3: float
     ret20: float | None
     sessions: int
+    # T-876: the breakout level over the CONFIGURED lookback (ideas.yaml equity.breakout.lookback_sessions; was the
+    # hard-coded 20-session hh20 / ll20 while the reason printed the configured number). None on a hand-built context.
+    breakout_high: float | None = None
+    breakout_low: float | None = None
+    breakout_lookback: int | None = None
+    # T-876: sessions behind ``hh252``. It is a 52-week (252-session) high only when 252 sessions were available;
+    # otherwise it is the high of the sessions actually held and is named so (``long_high_label``).
+    hh252_sessions: int | None = None
+    # T-876: the instrument's own price tick from the Kite instrument master (None = unknown: 0.05 fallback, labelled).
+    tick_size: float | None = None
+
+    @property
+    def long_high_label(self) -> str:
+        """'52-week high' only with 252 sessions of daily history; else 'N-session high' (T-876)."""
+        sessions = self.hh252_sessions if self.hh252_sessions is not None else self.sessions
+        return "52-week high" if sessions >= LONG_HIGH_SESSIONS else f"{sessions}-session high"
+
+
+LONG_HIGH_SESSIONS = 252   # NSE trading sessions in a year (the conventional 52-week window)
+
+# T-876 (industry-standard audit 16 Oct 2026): NSE equity tick sizes are set per instrument (price-band based, e.g.
+# Rs 0.01 below Rs 250 since 2025) and published in the Kite instrument master's tick_size column, which the
+# Orchestrator already loads through Insight (watch_market.catalogue). This 0.05 is ONLY the FALLBACK for an instrument
+# whose tick_size is not in the loaded catalogue (replay, hand-built contexts); every multiple of 0.05 is also a
+# multiple of 0.01, so the fallback never produces an off-tick price. Levels on the fallback say so in their reasons.
+EQUITY_TICK_FALLBACK = 0.05
+_INSTRUMENT_TICKS: dict[str, float] = {}
+
+
+def set_instrument_ticks(ticks: dict[str, float]) -> None:
+    """T-876: {NSE tradingsymbol: tick_size} from the catalogue the service already loaded (no network call here)."""
+    clean = {str(k): float(v) for k, v in ticks.items() if isinstance(v, (int, float)) and v > 0}
+    _INSTRUMENT_TICKS.clear()
+    _INSTRUMENT_TICKS.update(clean)
+
+
+def instrument_tick(symbol: str) -> float | None:
+    return _INSTRUMENT_TICKS.get(symbol)
+
+
+_CONFIG_CACHE: dict = {}
+
+
+def _configured_lookback() -> int:
+    """equity.breakout.lookback_sessions from config/ideas.yaml, re-read when the file changes (mtime)."""
+    from orchestrator.ideas.params import DEFAULT_PATH, load_params
+    stamp = DEFAULT_PATH.stat().st_mtime_ns
+    if _CONFIG_CACHE.get("stamp") != stamp:
+        _CONFIG_CACHE.update(stamp=stamp, lookback=int(load_params()["equity"]["breakout"]["lookback_sessions"]))
+    return _CONFIG_CACHE["lookback"]
 
 
 def rolling_extreme(values: list[float], window: int, highest: bool) -> list[float]:
@@ -53,14 +103,22 @@ def rolling_extreme(values: list[float], window: int, highest: bool) -> list[flo
     return out
 
 
-def daily_contexts(symbol: str, bars: list[Bar]) -> list[DailyContext]:
-    """One context per completed daily bar, each using only that bar and earlier ones."""
+def daily_contexts(symbol: str, bars: list[Bar], lookback: int | None = None,
+                   tick_size: float | None = None) -> list[DailyContext]:
+    """One context per completed daily bar, each using only that bar and earlier ones.
+
+    T-876: ``lookback`` is the breakout lookback (default: ideas.yaml equity.breakout.lookback_sessions); ``tick_size``
+    the instrument tick (default: the loaded Kite catalogue's value for ``symbol``, else None = fallback)."""
+    lookback = int(lookback if lookback is not None else _configured_lookback())
+    tick_size = tick_size if tick_size is not None else instrument_tick(symbol)
     closes = [b.close for b in bars]
     highs, lows = [b.high for b in bars], [b.low for b in bars]
     e9, e20, e50, e200 = (ema(closes, n) for n in (9, 20, 50, 200))
     rsis, atrs, hist = rsi(closes), atr(bars), macd_histogram(closes)
-    hh20, hh50, hh252, high3 = (rolling_extreme(highs, n, True) for n in (20, 50, 252, 3))
+    hh20, hh50, hh252, high3 = (rolling_extreme(highs, n, True) for n in (20, 50, LONG_HIGH_SESSIONS, 3))
     ll20, ll50, low3 = (rolling_extreme(lows, n, False) for n in (20, 50, 3))
+    hhn = hh20 if lookback == 20 else rolling_extreme(highs, lookback, True)
+    lln = ll20 if lookback == 20 else rolling_extreme(lows, lookback, False)
     volume_sum = turnover_sum = 0.0
     out = []
     for i, bar in enumerate(bars):
@@ -72,7 +130,9 @@ def daily_contexts(symbol: str, bars: list[Bar]) -> list[DailyContext]:
             rsi=rsis[i], atr=atrs[i], macd_hist=hist[i],
             volume_ratio=bar.volume / avg_vol if avg_vol else None, avg_volume20=avg_vol, turnover_cr=turnover,
             hh20=hh20[i], hh50=hh50[i], hh252=hh252[i], ll20=ll20[i], ll50=ll50[i], low3=low3[i], high3=high3[i],
-            ret20=bar.close / bars[i - 20].close - 1 if i >= 20 and bars[i - 20].close else None, sessions=i + 1))   # a zero close in the history (bad bar) is unknown, not a crash (6 Oct backtest_run ZeroDivisionError)
+            ret20=bar.close / bars[i - 20].close - 1 if i >= 20 and bars[i - 20].close else None, sessions=i + 1,   # a zero close in the history (bad bar) is unknown, not a crash (6 Oct backtest_run ZeroDivisionError)
+            breakout_high=hhn[i], breakout_low=lln[i], breakout_lookback=lookback,
+            hh252_sessions=min(i + 1, LONG_HIGH_SESSIONS), tick_size=tick_size))
         volume_sum += bar.volume
         turnover_sum += bar.close * bar.volume
         if i >= 20:
@@ -94,28 +154,49 @@ class EquitySetup:
     context: DailyContext = field(repr=False)
 
 
-def _rsi_quality(value: float | None, centre: float) -> float:
-    return 0.0 if value is None else max(0.0, 1 - abs(value - centre) / 15)
+def _rsi_quality(value: float | None, centre: float, width: float) -> float:
+    return 0.0 if value is None else max(0.0, 1 - abs(value - centre) / width)
 
 
 def _score(ctx: DailyContext, side: str, distance: float, params: dict) -> float:
+    """T-876: every weight and centre comes from ideas.yaml equity.setup_score (UNCALIBRATED: no primary source)."""
     approach = params["equity"]["approach_atr"]
-    volume = min((ctx.volume_ratio or 0) / 3, 1) * 30
+    w = params["equity"]["setup_score"]
+    volume = min((ctx.volume_ratio or 0) / w["volume_ratio_full"], 1) * w["volume_points"]
     have_ema = None not in (ctx.ema20, ctx.ema50, ctx.ema200)   # no EMA200 yet (short history): no stacked bonus
+    floor, span = w["extreme_floor"], w["extreme_span"]
     if side == "BUY":
         stacked = have_ema and ctx.close > ctx.ema20 > ctx.ema50 > ctx.ema200
-        extreme = min(max((ctx.close / ctx.hh252 - 0.85) / 0.15, 0), 1)
-        quality = _rsi_quality(ctx.rsi, 63)
+        extreme = min(max((ctx.close / ctx.hh252 - floor) / span, 0), 1)
+        quality = _rsi_quality(ctx.rsi, w["rsi_centre_buy"], w["rsi_width"])
     else:
         stacked = have_ema and ctx.close < ctx.ema20 < ctx.ema50 < ctx.ema200
-        extreme = min(max((ctx.ll50 / ctx.close - 0.85) / 0.15, 0), 1)
-        quality = _rsi_quality(ctx.rsi, 37)
+        extreme = min(max((ctx.ll50 / ctx.close - floor) / span, 0), 1)
+        quality = _rsi_quality(ctx.rsi, w["rsi_centre_sell"], w["rsi_width"])
     proximity = max(0.0, 1 - distance / approach)
-    return round(volume + (25 if stacked else 12) + 15 * quality + 20 * proximity + 10 * extreme, 1)
+    return round(volume + (w["stacked_points"] if stacked else w["unstacked_points"]) + w["rsi_points"] * quality
+                 + w["proximity_points"] * proximity + w["extreme_points"] * extreme, 1)
+
+
+def _breakout_levels(ctx: DailyContext, lookback: int) -> tuple[float, float]:
+    """T-876: the configured-lookback high / low. A context computed for another lookback is an error (never a silently
+    different level); a hand-built context without the fields only works for the 20-session hh20 / ll20."""
+    if ctx.breakout_lookback == lookback and ctx.breakout_high is not None and ctx.breakout_low is not None:
+        return ctx.breakout_high, ctx.breakout_low
+    if ctx.breakout_lookback is None and lookback == 20:
+        return ctx.hh20, ctx.ll20
+    raise ValueError(f"{ctx.symbol}: daily context built for a {ctx.breakout_lookback}-session breakout lookback, "
+                     f"params ask for {lookback}; rebuild it with daily_contexts(..., lookback={lookback})")
+
+
+def round_level(value: float, ctx: DailyContext) -> float:
+    """A stock price on the instrument's own tick (T-876), the 0.05 fallback when the tick is unknown."""
+    return round_tick(value, ctx.tick_size or EQUITY_TICK_FALLBACK)
 
 
 def find_setups(ctx: DailyContext, params: dict) -> list[EquitySetup]:
     eq, universe = params["equity"], params["universe"]
+    # universe min_price / min_avg_turnover_cr / min_history_sessions: UNCALIBRATED (T-876, see ideas.yaml)
     if ctx.sessions < universe["min_history_sessions"] or ctx.close < universe["min_price"]:
         return []
     # T-369: the warm-up gate. ATR/EMA20/EMA50/RSI are needed by every rule; a None is "not enough data", not a guess.
@@ -128,17 +209,30 @@ def find_setups(ctx: DailyContext, params: dict) -> list[EquitySetup]:
     vr = f"{ctx.volume_ratio:.1f}x" if ctx.volume_ratio else "n/a"
     setups: list[EquitySetup] = []
 
+    min_score = (params.get("notifications") or {}).get("min_equity_score")
+
     def add(side: str, family: str, trigger: float, reasons: list[str]) -> None:
         distance = (trigger - ctx.close) / ctx.atr if side == "BUY" else (ctx.close - trigger) / ctx.atr
         if 0 <= distance <= eq["approach_atr"]:
+            score = _score(ctx, side, distance, params)
+            # T-876: the score, its weights and the inbox minimum have no primary source; the card says so, and names
+            # the long high by the sessions actually used (a 52-week high only with 252 sessions)
+            notes = [f"setup score {score:.1f} (UNCALIBRATED weights"
+                     + (f"; inbox minimum {min_score} (UNCALIBRATED)" if min_score is not None else "") + ")"
+                     + (f"; extreme vs the {ctx.long_high_label} {ctx.hh252:,.2f}" if side == "BUY" else "")]
+            if not ctx.tick_size:
+                notes.append(f"price tick {EQUITY_TICK_FALLBACK} assumed (instrument tick_size not in the loaded "
+                             f"catalogue: fallback)")
             setups.append(EquitySetup(ctx.symbol, side, family, ctx.session, round(trigger, 2), round(distance, 2),
-                                      _score(ctx, side, distance, params), tuple(reasons), ctx))
+                                      score, tuple(reasons + notes), ctx))
 
     b, p = eq["breakout"], eq["pullback"]
+    lookback = int(b["lookback_sessions"])
+    high_n, low_n = _breakout_levels(ctx, lookback)
     touch = p["ema_touch_pct"] / 100
     if ctx.close > ctx.ema20 > ctx.ema50 and b["rsi_min"] <= rsi_value <= b["rsi_max"]:
-        add("BUY", "BREAKOUT", ctx.hh20, [
-            f"{b['lookback_sessions']}-session high {ctx.hh20:,.2f} breakout", f"volume {vr} of 20-session average",
+        add("BUY", "BREAKOUT", high_n, [
+            f"{lookback}-session high {high_n:,.2f} breakout", f"volume {vr} of 20-session average",
             f"RSI {rsi_value:.0f}", f"above EMA20 {ctx.ema20:,.2f} / EMA50 {ctx.ema50:,.2f}"])
     if (not any(s.side == "BUY" for s in setups) and ema200 is not None and ctx.close > ctx.ema50
             and ctx.ema20 > ctx.ema50 > ema200 and ctx.low3 <= ctx.ema20 * (1 + touch) and ctx.close >= ctx.ema20 * (1 - touch)
@@ -147,8 +241,8 @@ def find_setups(ctx: DailyContext, params: dict) -> list[EquitySetup]:
             f"uptrend pullback held EMA20 {ctx.ema20:,.2f} (low {ctx.low3:,.2f})",
             f"break of session high {ctx.high:,.2f} confirms the bounce", f"RSI {rsi_value:.0f}", f"volume {vr}"])
     if ctx.close < ctx.ema20 < ctx.ema50 and 100 - b["rsi_max"] <= rsi_value <= 100 - b["rsi_min"]:
-        add("SELL", "BREAKOUT", ctx.ll20, [
-            f"{b['lookback_sessions']}-session low {ctx.ll20:,.2f} breakdown", f"volume {vr} of 20-session average",
+        add("SELL", "BREAKOUT", low_n, [
+            f"{lookback}-session low {low_n:,.2f} breakdown", f"volume {vr} of 20-session average",
             f"RSI {rsi_value:.0f}", f"below EMA20 {ctx.ema20:,.2f} / EMA50 {ctx.ema50:,.2f}"])
     if (not any(s.side == "SELL" for s in setups) and ema200 is not None and ctx.close < ctx.ema50
             and ctx.ema20 < ctx.ema50 < ema200 and ctx.high3 >= ctx.ema20 * (1 - touch) and ctx.close <= ctx.ema20 * (1 + touch)
@@ -170,11 +264,14 @@ class EquityTrigger:
 
 
 SESSION_MINUTES = 375
+VOLUME_PACE_EXPONENT_DEFAULT = 0.7   # = ideas.yaml equity.volume_pace_exponent (UNCALIBRATED, T-876); callers pass it
 
 
-def expected_volume_share(elapsed_minutes: float) -> float:
-    """Front-loaded intraday volume curve: roughly 10% after 15 minutes, 28% after an hour."""
-    return min(max(elapsed_minutes / SESSION_MINUTES, 0.0), 1.0) ** 0.7
+def expected_volume_share(elapsed_minutes: float, exponent: float = VOLUME_PACE_EXPONENT_DEFAULT) -> float:
+    """Front-loaded intraday volume curve (share of the day's volume expected by ``elapsed_minutes``); with the
+    configured exponent 0.7 roughly 10% after 15 minutes, 28% after an hour. T-876: the exponent is UNCALIBRATED (no
+    primary source) and read from ideas.yaml equity.volume_pace_exponent by ``find_trigger``."""
+    return min(max(elapsed_minutes / SESSION_MINUTES, 0.0), 1.0) ** exponent
 
 
 def find_trigger(setup: EquitySetup, session_bars: list[Bar], params: dict,
@@ -215,7 +312,8 @@ def find_trigger(setup: EquitySetup, session_bars: list[Bar], params: dict,
         seen_beyond = True
         pace = None
         if setup.context.avg_volume20:
-            pace = round(cumulative / (setup.context.avg_volume20 * expected_volume_share((index + 1) * bar_minutes)), 2)
+            share = expected_volume_share((index + 1) * bar_minutes, float(eq["volume_pace_exponent"]))
+            pace = round(cumulative / (setup.context.avg_volume20 * share), 2)
             if pace < needed:
                 continue
         crossed_inside = touched and (bar.open < level if buy else bar.open > level)
@@ -236,7 +334,7 @@ def flash_levels(side: str, entry: float, ctx: DailyContext, params: dict) -> tu
     reward = max(flash["target_atr"] * ctx.atr, entry * flash["min_target_pct"] / 100)
     risk = flash["stop_atr"] * ctx.atr
     sign = 1 if side == "BUY" else -1
-    return round_tick(entry + sign * reward), round_tick(entry - sign * risk)
+    return round_level(entry + sign * reward, ctx), round_level(entry - sign * risk, ctx)
 
 
 def short_term_levels(side: str, price: float, ctx: DailyContext, params: dict) -> tuple[float, float] | None:
@@ -250,14 +348,14 @@ def short_term_levels(side: str, price: float, ctx: DailyContext, params: dict) 
         resistance = ctx.hh50 if ctx.hh50 > price + ctx.atr else ctx.hh252
         target = (resistance + st["resistance_buffer_atr"] * ctx.atr if resistance > price + ctx.atr
                   else price + st["fallback_target_atr"] * ctx.atr)
-        return round_tick(target), round_tick(ctx.ll20)
+        return round_level(target, ctx), round_level(ctx.ll20, ctx)
     if not (price < ctx.ema50 and ctx.ema20 < ctx.ema50 < ctx.ema200 and price < ctx.hh20):
         return None
     support = ctx.ll50 if ctx.ll50 < price - ctx.atr else None
     target = (support - st["resistance_buffer_atr"] * ctx.atr if support is not None
               else price - st["fallback_target_atr"] * ctx.atr)
-    return round_tick(target), round_tick(ctx.hh20)
+    return round_level(target, ctx), round_level(ctx.hh20, ctx)
 
 
-def round_tick(value: float, tick: float = 0.05) -> float:
+def round_tick(value: float, tick: float = EQUITY_TICK_FALLBACK) -> float:
     return round(round(value / tick) * tick, 2)

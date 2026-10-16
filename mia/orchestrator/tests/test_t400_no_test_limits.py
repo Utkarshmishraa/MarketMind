@@ -59,29 +59,24 @@ def test_risk_gate_imports_and_the_removed_helpers_are_gone_but_stay_unrevivable
     assert not hasattr(gate, "_personal_limit")
     levels = importlib.reload(importlib.import_module("orchestrator.ideas.levels"))
     out = levels.risk_block(50.0, 46.0, [60.0], 350, 350, {"entry": {"min_risk_reward": 1.5}}, "v", one_r=3000.0)
-    assert [c["name"] for c in out["checks"]] == ["risk_reward"] and out["budget"] == 3000.0
+    # T-887: an old caller's 1R yields no budget (facts only)
+    assert [c["name"] for c in out["checks"]] == ["risk_reward"] and "budget" not in out
 
 
-def test_backtest_drawdown_threshold_is_re_sourced_from_the_computed_daily_budget(monkeypatch):
-    """Review M5: max_drawdown_rupees was 3 x the removed daily test value. Now 3 x the COMPUTED daily budget; unknown
-    budget -> no rupee threshold -> the max_dd check is THRESHOLD_MISSING (fails closed)."""
+def test_backtest_drawdown_threshold_is_in_r_and_needs_no_daily_budget():
+    """Review M5: max_drawdown_rupees was 3 x the removed daily test value; T-400 made it 3 x the computed daily
+    budget, which T-882 removed (every cell then held THRESHOLD_MISSING). T-878: the threshold is a fixed number of R
+    (the trade's own risk), max_drawdown_r, with no rupee figure and no daily budget behind it."""
     import yaml
     from orchestrator.ideas import backtest_gate
     risk = yaml.safe_load((REPO / "mia/config/risk.yaml").read_text(encoding="utf-8"))
     gate = risk["backtest_gate"]
-    assert "max_drawdown_rupees" not in gate and gate["max_drawdown_daily_budgets"] == 3
-    from orchestrator import capital_snapshot
-    capital_snapshot.bind(None)
-    capital_snapshot.reset_memory()
-    unknown = backtest_gate.resolve_drawdown_limit(gate)
-    assert "max_drawdown_rupees" not in unknown
-    reasons = backtest_gate.threshold_reasons({"n": 100, "t1_rate": 0.9, "break_even_t1_rate": 0.5, "expectancy": 10,
-                                               "ci_low": 1, "stressed_expectancy": 1, "max_dd": 1.0,
-                                               "wf_positive_share": 1.0}, unknown, 30)
-    assert ("THRESHOLD_MISSING", "risk.yaml backtest_gate.max_drawdown_rupees missing") in reasons
-    monkeypatch.setattr(rb, "build_budget", lambda cfg, cap, reason=None: {"daily_budget_rupees": 18000.0})
-    known = backtest_gate.resolve_drawdown_limit(gate)
-    assert known["max_drawdown_rupees"] == 54000.0 and "computed" in known["max_drawdown_basis"]
+    assert "max_drawdown_rupees" not in gate and "max_drawdown_daily_budgets" not in gate
+    assert gate["max_drawdown_r"] == 9 and not hasattr(backtest_gate, "resolve_drawdown_limit")
+    stats = {"n": 100, "t1_rate": 0.9, "break_even_t1_rate": 0.5, "expectancy": 10, "ci_low": 1,
+             "stressed_expectancy": 1, "max_dd": 1.0, "max_dd_r": 1.0, "wf_positive_share": 1.0}
+    codes = {code for code, _ in backtest_gate.threshold_reasons(stats, gate, 30)}
+    assert "THRESHOLD_MISSING" not in codes and "DRAWDOWN_EXCEEDED" not in codes
 
 
 def test_key_name_grep_finds_no_test_limit_key_in_code_config_or_ui():

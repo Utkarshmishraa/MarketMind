@@ -127,11 +127,11 @@ def test_today_figures_on_the_9_oct_shape():
     assert short["pnl_today"] == 900.0          # short carried at 20, marked 18 today: today's gain is 100 smaller
 
 
-# ── user decision 9 Oct ~15:05: the advisory daily budget (D-006) is on TODAY's basis too ──
+# ── user decision 9 Oct ~15:05: the day figures are on TODAY's basis too (T-887: no daily budget or its alerts) ──
 def _carried_then_sold(tracker, upstream, prev_close, sell_price, carry=100.0):
-    """Carried long 350 bought earlier at `carry`; sold today at `sell_price`. 1R 1,000 x 2 = budget 2,000."""
+    """Carried long 350 bought earlier at `carry`; sold today at `sell_price`. An older Orchestrator still serving a
+    1R of 1,000 x 2 must change nothing (T-887)."""
     upstream.budget = {"one_r": 1000.0, "daily_limit_r": 2, "equity": 100000.0}
-    tracker.cfg.daily_limit_alert = True   # T-882: off by default now; the day-basis tests enable it explicitly
     t = [NOW + timedelta(minutes=m) for m in (0, 5, 6)]
     scenario(upstream, [kite_row(350, carry, carry, overnight=350, close=prev_close)], [])
     run(sync(upstream, tracker, t[0]))
@@ -144,7 +144,7 @@ def _carried_then_sold(tracker, upstream, prev_close, sell_price, carry=100.0):
 
 
 def _used(upstream):
-    return [e for e in upstream.inbox if e["event_type"] == "DAILY_BUDGET_USED"]
+    return [e for e in upstream.inbox if e["event_type"] in ("DAILY_BUDGET_USED", "DAILY_BUDGET_LOW")]
 
 
 def test_budget_realised_marks_the_carried_lot_from_the_previous_close_and_counts_only_todays_charges(setup):
@@ -159,17 +159,17 @@ def test_budget_realised_marks_the_carried_lot_from_the_previous_close_and_count
     assert inputs["charges"] == sell_only and inputs["charges_scope"] == fills_basis.CHARGES_TODAY_ONLY
     budget = body["day"]["budget"]
     assert budget["realised_net"] == round(today_gross - sell_only, 2)
-    assert budget["remaining"] == round(2000.0 - (sell_only - today_gross), 2)
+    assert budget["used"] == round(sell_only - today_gross, 2) and "remaining" not in budget   # T-887: facts only
     assert "previous session close" in budget["realised_basis"] and "today's orders only" in budget["charges_scope"]
     assert body["day"]["peak_realised_net"] is not None and body["day"]["realised_net_closed"] == budget["realised_net"]
 
 
-def test_daily_budget_used_fires_on_todays_basis(setup):
-    """Since entry the loss is only 350; today (from the previous close 105) it is 2,100 + charges >= 2,000."""
+def test_no_daily_budget_alert_on_todays_basis(setup):
+    """Since entry the loss is only 350; today (from the previous close 105) it is 2,100 + charges, past the old
+    budget of 2,000: the old code raised DAILY_BUDGET_USED. T-887: no personal daily budget, so no alert."""
     tracker, upstream, _ = setup
     _carried_then_sold(tracker, upstream, prev_close=105.0, sell_price=99.0)
-    alerts = _used(upstream)
-    assert len(alerts) == 1 and "has used your daily budget" in alerts[0]["message"]
+    assert _used(upstream) == []
 
 
 def test_daily_budget_used_does_not_fire_when_today_is_a_gain(setup):
@@ -185,6 +185,6 @@ def test_unknown_previous_close_gives_no_budget_figure_and_no_alert(setup):
     at, since = _carried_then_sold(tracker, upstream, prev_close=None, sell_price=90.0)
     assert since == -3500.0 and _used(upstream) == []                  # old code: since entry -3,500 alerted
     budget = tracker.positions(at, "all")["day"]["budget"]
-    assert budget["realised_net"] is None and budget["remaining"] is None
+    assert budget["realised_net"] is None and "remaining" not in budget
     assert "close_price missing" in budget["unavailable"]["used"]
     assert not [e for e in upstream.inbox if e["event_type"] == "DAILY_BUDGET_LOW"]

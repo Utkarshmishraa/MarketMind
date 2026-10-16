@@ -7,8 +7,8 @@ algorithm_version: ideas-v1
 
 universe:
   index: NIFTY 500            # official niftyindices.com list; NIFTY 50 is the fallback
-  min_price: 50
-  min_avg_turnover_cr: 5      # 20-session average traded value, Rs crore
+  min_price: 50               # UNCALIBRATED (T-876): no primary source; change only through a recorded replay study
+  min_avg_turnover_cr: 5      # 20-session average traded value, Rs crore. UNCALIBRATED (T-876): no primary source; change only through a recorded replay study
   min_history_sessions: 60
 
 equity:
@@ -17,6 +17,28 @@ equity:
   max_gap_atr: 0.5            # skip entries that open further than this beyond the trigger
   last_trigger_ist: "CM_CAS.close"   # FT-53 / T-873 / T-874: no new stock trigger on a bar closing after continuous trading
                               # in F&O stocks ends (15:15 since 3 Aug 2026, NSE/CMTR/74466); was a "15:00" literal
+  # T-876: the setup score that min_equity_score (notifications) gates. Every weight / centre below is
+  # UNCALIBRATED (T-876): no primary source; change only through a recorded replay study.
+  # score = volume_points x min(volume_ratio / volume_ratio_full, 1) + stacked_points (EMA20 > 50 > 200 in the
+  # trade's direction, else unstacked_points) + rsi_points x max(0, 1 - |RSI - centre| / rsi_width)
+  # + proximity_points x (1 - distance / approach_atr) + extreme_points x clamp((close / long high - extreme_floor)
+  # / extreme_span) (BUY; SELL uses the 50-session low). Values unchanged from the former code literals.
+  setup_score:
+    volume_points: 30
+    volume_ratio_full: 3.0
+    stacked_points: 25
+    unstacked_points: 12
+    rsi_points: 15
+    rsi_centre_buy: 63
+    rsi_centre_sell: 37
+    rsi_width: 15
+    proximity_points: 20
+    extreme_points: 10
+    extreme_floor: 0.85
+    extreme_span: 0.15
+  # T-876: exponent of the front-loaded intraday volume curve (expected share of the day's volume = (elapsed / 375)
+  # ^ exponent) behind the trigger's volume pace. UNCALIBRATED (T-876): no primary source; change only through a recorded replay study.
+  volume_pace_exponent: 0.7
   allow_sell: false           # T-871 (owner 16 Oct 2026: "equity should tell which stock to buy only"): no SELL (cash
                               # short) stock idea reaches the inbox, Desk, picks or Tracker. Primary source (read 16 Oct
                               # 2026): SEBI circular SEBI/HO/MRD/MRD-PoD-3/P/CIR/2024/1, 5 Jan 2024, "Framework for Short
@@ -56,7 +78,9 @@ options:                      # D-001: carry is allowed; cards show overnight/we
   opening_range_minutes: 30
   last_signal_ist: "INDEX.close"   # T-873 / T-874: no new intraday option signal after the spot freezes (index / CAS
                               # continuous close, NSE/CMTR/73362; was a 14:30 code literal)
-  min_bar_volume_ratio: 3.0   # trigger 5m bar volume / mean of earlier bars in the session
+  min_bar_volume_ratio: 3.0   # T-876: trigger 5m bar volume / the same 5-minute slot's average over earlier sessions
+                              # (relative_volume below; was / the mean of earlier bars in the session). Unknown = no
+                              # signal. UNCALIBRATED under the new definition (T-869 replay)
   min_days_to_expiry: 7
   min_risk_pct: 17.5          # premium stop is at least this far below entry (noise floor)
   targets_r: [1.0, 1.5, 2.33]
@@ -71,7 +95,7 @@ ranking:
 notifications:
   equity_count_limits: false   # user 9 Oct 2026: no count cap for STOCK ideas; min_equity_score (60) and every gate still decide
   equity_per_side_per_session: 5     # used only when equity_count_limits is true (rollback path)
-  min_equity_score: 60
+  min_equity_score: 60               # UNCALIBRATED (T-876): no primary source; change only through a recorded replay study
   fno_count_limits: false   # user 8 Oct 2026: no count limits for F&O; gates still decide
   options_per_session: 3             # used only when fno_count_limits is true
   staged_watchlists_per_session: 6   # used only when fno_count_limits is true (external app: ~5 watchlists / ~3-4 ideas per day)
@@ -89,8 +113,16 @@ staged:
   require_vwap_side: true
   entry_rule: last_5m_high      # entry just above the last completed 5-minute premium high after a pullback
   pullback_pct: 6.0
-  tick: 0.05
-  strike_rule: first_otm        # indices: nearest 100-strike in the money side (e.g. 22700 CE at 22,757)
+  tick: 0.05                    # FALLBACK premium tick (NSE, see staged.OPTION_TICK); T-876: a contract's own Kite
+                                # tick_size is used when the catalogue carries it
+  strike_rule: first_otm        # STOCK options only (first_otm | atr_target)
+  # T-876: index options. first_itm = the nearest 100-point strike on the in-the-money side (CE at or below spot, PE
+  # at or above), e.g. 22700 CE at 22,757: the contract the external reference alerts named (replay_lab/
+  # reference_alerts.json, 30 Sep 2026, NIFTY 22700 CE at spot ~22,757) and the expert panel's index guidance
+  # "ATM to first ITM for index" (docs/reviews/2026-10/18-market-expert-guidance.md, D-22 / T-319). Was a code literal
+  # while the key above said first_otm. UNCALIBRATED: the ITM1 / ATM / OTM1 moneyness test (research doc 12, item 5)
+  # has not run. first_otm = the nearest 100-point strike on the out-of-the-money side.
+  index_strike_rule: first_itm
   strike_atr: 0.6
   min_days_to_expiry: 6         # retained for saved runs; stock chooser now enforces the session floor below
   stock_min_sessions_to_expiry: 5 # stock options: no new idea inside E-4; count NSE sessions (T-598)
@@ -111,9 +143,21 @@ staged:
   stop_atr: 0.44
   min_risk_pct: 12.0
   gap_level: prev_day
-  at_volume_ratio: 3.0          # immediate "at" entries only where no watchlist setup forms
+  at_volume_ratio: 3.0          # immediate "at" entries only where no watchlist setup forms. T-876: 5-minute bucket
+                                # volume / that slot's average over earlier sessions (relative_volume); unknown = no
+                                # immediate entry. UNCALIBRATED under the new definition
   max_ideas_per_side: 2         # re-entry after a stop needs a fresh session extreme
   index_target_atr: [0.26, 0.48, 0.9]   # 09:30 index plan: previous-day high + these ATR steps
+
+# T-876: time-of-day relative volume for the option engines (options.min_bar_volume_ratio, staged.at_volume_ratio):
+# a 5-minute bar's volume / the average volume of the same 5-minute slot over the last `sessions` sessions, the
+# definition of the signal engine scanner (signal_engine/scanner.py build_rvol_profile; 10 / 5 sessions there). Fewer
+# than `min_sessions` sessions with that slot = unknown: no signal (fails closed), never the session mean. 5 / 3 fit
+# the 7 calendar days of 5-minute history the live pass already holds. UNCALIBRATED.
+# Copied into `staged` by params.load_params.
+relative_volume:
+  sessions: 5
+  min_sessions: 3
 
 # A bar that touches both the stop and the next target cannot be ordered from OHLC alone.
 # stop_first (user decision T-053, 5 Oct 2026): count it as the stop — conservative.

@@ -167,11 +167,11 @@
   const qNifty = quote('NIFTY', 'nifty-price', 'nifty-change'), qBank = quote('BANKNIFTY', 'bn-price', 'bn-change');
   const qVix = el('span', 'dv-q dv-wide'); qVix.append(el('b', null, 'VIX'), el('span', 'num', '—'));
   const pill = (cls) => { const p = el('span', `dv-pill ${cls || ''}`.trim()); p.append(el('span', 'dv-dot'), el('span')); return p; };
-  const pRO = el('span', 'dv-pill', 'Read-only here · act on the desk PC'), pKite = pill(), pInsight = pill('dv-wide'), pMode = el('span', 'dv-pill'), pRisk = el('span', 'dv-pill'), pDisc = el('span', 'dv-pill'), pLoad = pill('dv-wide');
+  const pRO = el('span', 'dv-pill', 'Read-only here · act on the desk PC'), pKite = pill(), pInsight = pill('dv-wide'), pMode = el('span', 'dv-pill'), pRisk = el('span', 'dv-pill'), pDisc = el('span', 'dv-pill'), pLoad = pill('dv-wide dv-load');
   pMode.title = 'Trading mode (status, not a button). Nothing is ordered.';
   // T-531 D5: the Athena frame's shell header already shows the session phase + clock, Kite and SHADOW and the refresh time;
   // inside a frame (body.embedded-workspace) the desk hides its copies of those (desk-v2.css), so its strip is shorter
-  pKite.classList.add('dv-kite'); pMode.classList.add('dv-modepill');
+  pInsight.classList.add('dv-insight'); pKite.classList.add('dv-kite'); pMode.classList.add('dv-modepill');
   // T-531 D8: the risk/budget pill is capped at 1600+ (its full text is in the title), so the strip stays one row at 1920
   pRisk.classList.add('dv-budget');
   const liveSeg = el('span', 'dv-seg'); liveSeg.setAttribute('role', 'group'); liveSeg.setAttribute('aria-label', 'Live or TEST data');
@@ -207,7 +207,7 @@
   // T-409 / U1 (user 8 Oct 2026): the NIFTY market-context card, READ-ONLY. One collapsed line at the left of the same header
   // row (fixed height, so it moves nothing); a click expands the details under it. Context, not a signal: the staged NIFTY
   // ideas are the alert source. Data: GET /api/orchestrator/nifty-context through the shared poller (paused while hidden).
-  const hdrRow = el('div', 'dv-hdrrow');
+  const hdrRow = el('div', 'dv-hdrrow dv-marketline');
   const ctxLine = el('div', 'dv-ctxline'); ctxLine.setAttribute('aria-label', 'NIFTY market context (read-only)');
   const ctxToggle = el('button', 'dv-ctxtoggle'); ctxToggle.type = 'button';
   ctxToggle.setAttribute('aria-expanded', 'false'); ctxToggle.setAttribute('aria-controls', 'dv-ctxpanel');
@@ -253,6 +253,7 @@
   // B banners (the URGENT banner of alerts-fx.js and the entry-alarm banner of trade-alarm.js sit first, in fxBanners)
   const fxBanners = el('div', 'dv-fxbanners'); fxBanners.id = 'dv-fxbanners';
   const banners = el('div', 'dv-banners'); banners.setAttribute('role', 'status');
+  const alertBar = el('section', 'dv-alertbar'); alertBar.setAttribute('aria-label', 'Urgent alerts and data health'); alertBar.hidden = true;
   // the phone stays read-only and silent (pRO): nothing is moved there; its CRITICAL lines are the desk's own banners
   const adoptFx = () => {
     if (isPhone()) { soundBar.hidden = true; return 0; }
@@ -358,6 +359,7 @@
   const overlay = el('div', 'dv-overlay'); overlay.hidden = true; overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-label', 'Chart (reference only)');
   overlay.addEventListener('mousedown', ev => { if (ev.target === overlay) closeChart(); });
   // ? popover
+  const criticalDialog = el('dialog', 'dv-critical-list'); criticalDialog.setAttribute('aria-label', 'All CRITICAL alerts');
   const pop = el('div', 'dv-pop'); pop.hidden = true; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Help and settings');
   const reviewHost = el('section', 'dv-review'); reviewHost.hidden = true; reviewHost.setAttribute('aria-label', 'Review');
   // T-546 (supersedes the T-520 regions): three columns at 1200 px and wider. LEFT = the lanes from just under the strip to
@@ -377,7 +379,8 @@
   // changes size as cards appear, so nothing sits under it (CLS 0); desk-v2.css keeps the same order
   rightCol.append(topBox, rail, rightLanes, watchPanel, rightEnd);
   root.append(strip, rightCol, desk, reviewHost);
-  document.body.append(root, overlay, pop);
+  root.insertBefore(alertBar, rightCol);
+  document.body.append(root, overlay, pop, criticalDialog);
   adoptFx(); setTimeout(adoptFx, 1500); window.addEventListener('load', adoptFx);
   function showView(v) {
     ui.view = v === 'review' ? 'review' : 'desk';
@@ -392,6 +395,10 @@
   function layout(phone) {   // T-520 / T-546: three columns only on the wide desk view (>= 1200 px); the alert lines follow the layout
     const three = !phone && ui.view !== 'review' && window.innerWidth >= 1200;
     cls(root, 'dv-3col', three);
+    // T-886: desktop alerts occupy a full-width auto-height row, outside scrolling panes.
+    if (three && fxBanners.parentNode !== alertBar) alertBar.append(fxBanners, banners);
+    else if (!three && fxBanners.parentNode !== topBox) topBox.append(fxBanners, banners);
+    alertBar.hidden = !three;
     // T-846: on the wide desk the watchlist cards sit under the ONE list (folded by default), never in a second column
     if (three && watchPanel.parentNode !== listCol) listCol.append(wcardsToggle, watchPanel);
     else if (!three && watchPanel.parentNode !== rightCol) { rightCol.insertBefore(watchPanel, rightEnd); wcardsToggle.remove(); }
@@ -599,7 +606,9 @@
     pRO.title = 'This screen is read-only (phone or LAN): no acknowledge, snooze, approve or reject here; the server also refuses remote writes. It does not sound.';
     setText(phaseEl.firstChild, (ph.short || ph.label) + (ph.verified ? '' : ' · calendar NOT verified'));
     setAttr(phaseEl, 'title', `${ph.label}${ph.verified ? '' : ' · calendar NOT verified'} (session phase from /session/mode)`);   // T-589: full label
-    setText(clockEl, `${new Date(now).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false})} IST`);
+    const clock = new Date(now).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false});
+    setText(clockEl, innerWidth >= 1200 && innerWidth < 1600 ? clock.slice(0, 5) : `${clock} IST`);
+    clockEl.title = `${clock} IST`;
     mirror(qNifty); mirror(qBank);
     if (ph.indexFrozen) { setText(qNifty.children[2], 'frozen'); setText(qBank.children[2], 'frozen'); }   // why: in the title
     const vix = data.plan?.backdrop?.india_vix?.value;
@@ -620,7 +629,7 @@
     setText(pInsight.lastChild, ins.text);
     pInsight.title = ins.title || document.getElementById('provider-fyers')?.title || 'Insight market-data status from the last decision cycle';
     const mode = (document.getElementById('mode-badge')?.textContent || 'SHADOW').trim();
-    setText(pMode, `${mode} · forwarding ${data.forwarding === true ? 'ON' : data.forwarding === false ? 'OFF' : 'unknown'}`);
+    setText(pMode, `${mode} · ${innerWidth >= 1200 && innerWidth < 1600 ? 'fwd' : 'forwarding'} ${data.forwarding === true ? 'ON' : data.forwarding === false ? 'OFF' : 'unknown'}`);
     pMode.title = `Trading mode (status, not a button): ${mode}. Telegram forwarding ${data.forwarding === true ? 'ON' : data.forwarding === false ? 'OFF' : 'unknown'}. MarketMind places no orders; you place every order in Kite.`;
     pMode.dataset.tone = /DEMO|SIMULATED/.test(mode) ? 'warn' : '';
     // T-400 / T-612.7: day budget used · open risk, from GET /risk-day (no P&L figure, Q3); a missing stop makes it
@@ -642,6 +651,9 @@
     const s = data.monitor?.alert_stats;
     pLoad.dataset.tone = s ? (s.level === 'green' ? 'ok' : s.level === 'amber' ? 'warn' : 'bad') : '';
     setText(pLoad.lastChild, s ? `Load ${String(s.level).toUpperCase()} ${s.current_window}/${s.window_minutes}m` : 'Load —');
+    pLoad.title = pLoad.lastChild.textContent;
+    qVix.title = qVix.textContent;
+    setText(bTest, innerWidth >= 1200 && innerWidth < 1600 ? 'TEST' : 'TEST data');
     bTest.hidden = !data.testMode?.enabled;
     { const g = F.testGate(data.testMode); bTest.disabled = !g.available; bTest.title = g.available ? F.TEST_TITLE : g.reason; }
     setAttr(bLive, 'aria-pressed', String(!ui.test)); setAttr(bTest, 'aria-pressed', String(ui.test));
@@ -660,7 +672,7 @@
   function renderContext(now) {
     const card = M.niftyContextCard(data.niftyCtx, {now, receivedAt: data.niftyCtxAt, error: data.niftyCtxError, phase: deskModel.phase});
     ui.ctxCard = card;
-    setText(ctxText, card.line);
+    setText(ctxText, threeCol() ? card.line.replace('NIFTY context · ', 'NIFTY · ').replace(', next resistance ', ' · R ').replace(/ · staged NIFTY ideas:[^·]*/, '') : card.line);
     setAttr(ctxToggle, 'title', `${card.line}${card.detail ? ` · ${card.detail}` : ''} · click for the details (read-only; context, not a signal)`);
     setAttr(ctxLine, 'data-state', card.state);
     setAttr(ctxLine, 'data-tone', card.notice ? 'warn' : card.tone);
@@ -670,6 +682,14 @@
     setText(ctxCaret, ui.ctxOpen ? '▾' : '▸');
     setAttr(ctxToggle, 'aria-expanded', String(ui.ctxOpen));
     hide(ctxPanel, !ui.ctxOpen);
+    if (threeCol()) {
+      const r = ctxToggle.getBoundingClientRect(), top = r.bottom + 4;
+      for (const panel of [ctxPanel, ctxWhy]) {
+        panel.style.left = `${r.left}px`; panel.style.top = `${top}px`;
+        panel.style.width = `${Math.min(700, innerWidth - r.left - 12)}px`;
+        panel.style.maxHeight = `${Math.max(80, innerHeight - top - 12)}px`;
+      }
+    } else for (const panel of [ctxPanel, ctxWhy]) panel.removeAttribute('style');
     if (!ui.ctxOpen) return;
     const sig = JSON.stringify([card.state, card.detail, card.notice, card.sections]);
     if (sig === ui.ctxSig) return;
@@ -722,7 +742,20 @@
         n.replaceChildren(...parts);
       }));
     });
-    if (crit.length > 3) want.push(bannerLine('crit:more', 'is-crit', n => setText(n, `+${crit.length - 3} more CRITICAL: see Active`)));
+    if (crit.length > 3) want.push(bannerLine('crit:more', 'is-crit', n => {
+      n.replaceChildren(btn(`+${crit.length - 3} more CRITICAL`, 'dv-btn-small', () => {
+        criticalDialog.replaceChildren(el('h2', null, 'All CRITICAL alerts'), btn('Close', 'dv-btn-small', () => criticalDialog.close()));
+        const items = el('ul');
+        crit.forEach(c => {
+          const line = el('li'), g = c.group, row = c.row;
+          line.append(el('strong', null, 'CRITICAL'), el('span', null, `${row?.name || c.closed?.name || g.latest.tradingsymbol || 'UNKNOWN'} · ${words(g.latest.event_type)}`));
+          if (row) line.appendChild(btn('Show', 'dv-btn-small', () => { criticalDialog.close(); select(row.key, {focus: false, scroll: true}); }));
+          if (!readOnly()) line.appendChild(btn('Acknowledge', 'dv-btn-small', () => { doAck(g, row || {name: g.latest.tradingsymbol, key: c.key}); criticalDialog.close(); }));
+          items.appendChild(line);
+        });
+        criticalDialog.appendChild(items); criticalDialog.showModal();
+      }));
+    }));
     if (ui.test) want.push(bannerLine('test', 'is-test', n => setText(n, `TEST DATA · ${data.testMode?.label || 'replay'} (${(data.testMode?.replay?.default_sessions || []).join(', ')}) · never forwarded, never approvable · your live trades stay on top · press Live to return`)));
     if (data.monitorError) want.push(bannerLine('mon', 'is-bad', n => setText(n, `Orchestrator not answering (${data.monitorError}); retrying. Rows are the last known${data.monitor?.as_of ? ` (${hhmm(data.monitor.as_of)})` : ''}; nothing is inferred.`)));
     else if (deskModel.trackerDown) want.push(bannerLine('tracker', 'is-warn', n => setText(n, `Positions UNKNOWN since ${hhmm(data.monitor?.as_of)}: Trade Tracker unavailable (${data.monitor?.active_reason || 'no reason given'}).`)));
@@ -1848,6 +1881,7 @@
   document.addEventListener('keydown', ev => {
     if (ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey || typingIn(ev.target)) return;
     const k = ev.key;
+    if (criticalDialog.open) { if (k === 'Escape') { criticalDialog.close(); ev.preventDefault(); } return; }
     if (cardModal.node && !cardModal.node.hidden) { if (k === 'Escape') { closeCardModal(); ev.preventDefault(); } return; }   // T-525: only Esc acts while the card modal is open
     if (k === 'Escape') {
       if (!overlay.hidden) { closeChart(); ev.preventDefault(); return; }

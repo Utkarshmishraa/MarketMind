@@ -9,7 +9,7 @@ import yaml
 DEFAULT_PATH = Path(__file__).resolve().parents[2] / "config" / "ideas.yaml"
 # Top-level blocks the option lifecycle reads; copied into `staged` because the staged engine (and its callers)
 # receive only that section.
-SHARED_WITH_STAGED = ("ambiguous_bar_rule", "exits", "entry_timing")
+SHARED_WITH_STAGED = ("ambiguous_bar_rule", "exits", "entry_timing", "relative_volume")   # T-876: relative_volume
 # Top-level blocks that change no idea, lifecycle, backtest cell or gate verdict (T-229 `monitoring:` holds approval
 # lapse / link / UI timings). They are left out of the version hash, so tuning them keeps every idea's
 # config_version and the T-225 backtest gate cache version (replay_lab.backtest.gate_store) unchanged.
