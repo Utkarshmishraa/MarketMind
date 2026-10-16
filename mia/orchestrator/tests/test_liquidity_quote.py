@@ -582,6 +582,43 @@ def test_engine_down_falls_back_to_insight_unchanged(monkeypatch):
     assert q["verdict"] == "OK" and q["source"] == "KITE_LIVE" and len(option_quote_calls(calls)) == 1
 
 
+class _HealthClient:
+    def __init__(self, body, status=200):
+        self.body, self.status = body, status
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+    async def get(self, url):
+        assert url.endswith("/health")
+        return type("R", (), {"status_code": self.status, "json": lambda s: self.body})()
+
+
+def test_t826_quote_feed_state_names_the_shared_cause():
+    early = {"in_flush_window": True, "detail": "Kite login saved at 06:12 IST, before 07:35"}
+    expired = asyncio.run(liquidity.quote_feed_state(lambda t: _HealthClient({"kite_token_state": "EXPIRED", "kite_login_timing": early})))
+    assert expired["state"] == "UNAVAILABLE" and "after 07:35" in expired["detail"] and "06:12" in expired["detail"]
+    liquidity.CACHE.clear()
+    ok = asyncio.run(liquidity.quote_feed_state(lambda t: _HealthClient({"kite_token_state": "VALID"})))
+    assert ok["state"] == "OK"
+    liquidity.CACHE.clear()
+    down = asyncio.run(liquidity.quote_feed_state(lambda t: _HealthClient(None, 503)))
+    assert down["state"] == "UNKNOWN"
+    # cached for QUOTE_FEED_TTL_SECONDS: a second read does not call Insight again
+    calls = []
+    liquidity.CACHE.clear()
+
+    def counting(t):
+        calls.append(1)
+        return _HealthClient({"kite_token_state": "VALID"})
+    asyncio.run(liquidity.quote_feed_state(counting))
+    asyncio.run(liquidity.quote_feed_state(counting))
+    assert len(calls) == 1
+
+
 async def _prefetch_then_quote(contract, rest, ws_factory):
     await liquidity.prefetch_contract_quotes([contract], rest, ws_factory=ws_factory)
     return await liquidity.option_quote("RELIANCE", contract, LIMITS, rest)

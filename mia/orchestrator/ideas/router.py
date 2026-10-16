@@ -1451,6 +1451,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                                                  annotate, seg)
         except monitor.MonitoringConfigError as exc:
             raise HTTPException(503, f"Monitoring config invalid: {exc}") from exc
+        # T-826: one shared cause for every option idea without a quote (the desk shows a banner, not N BLOCKED rows)
+        from orchestrator.ideas import liquidity
+        result["quote_feed"] = await liquidity.quote_feed_state()
 
         def render() -> tuple[bytes, str, bool]:
             shaped = desk_view(result) if view == "desk" else result

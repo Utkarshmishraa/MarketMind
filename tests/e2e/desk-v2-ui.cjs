@@ -46,6 +46,7 @@ let slowMonitor = false, riskDayMode = 'ok';
 // reads it from GET /inbox/{event_id}. detailMode 'ok' | 'slow' (1.5 s) | 'fail' (503); detailCalls records each read.
 const DESK_DETAIL_KEYS = ['sizing', 'risk_day', 'time_facts', 'stop_check', 'exposure', 'guardrails', 'message', 'history', 'backtest'];
 let detailMode = 'ok';
+let quoteFeed = null;   // T-826: /__fixture/quotefeed?state=UNAVAILABLE puts the shared quote-feed state on /monitor
 const detailCalls = [];
 const deskView = body => {
   const strip = i => Object.fromEntries(Object.entries(i).filter(([k]) => !DESK_DETAIL_KEYS.includes(k)));
@@ -189,9 +190,15 @@ const server = http.createServer((req, res) => {
   if (p === '/__fixture/extra') { extra = u.searchParams.get('on') === '1'; return json(res, {extra}); }
   if (p === '/api/orchestrator/monitor') {
     tick += 1;
-    const send = () => json(res, u.searchParams.get('view') === 'desk' ? deskView(monitor()) : monitor());
+    const body = () => (quoteFeed ? {...monitor(), quote_feed: quoteFeed} : monitor());
+    const send = () => json(res, u.searchParams.get('view') === 'desk' ? deskView(body()) : body());
     if (slowMonitor) return setTimeout(send, 2500);
     return send();
+  }
+  if (p === '/__fixture/quotefeed') {
+    const st = u.searchParams.get('state');
+    quoteFeed = st ? {state: st, token_state: 'EXPIRED', detail: 'Kite session expired: log in to Kite again after 07:35 IST'} : null;
+    return json(res, {quoteFeed});
   }
   if (p === '/__fixture/detail') { detailMode = u.searchParams.get('mode') || 'ok'; detailCalls.length = 0; return json(res, {detailMode}); }
   const detailMatch = req.method === 'GET' && /^\/api\/orchestrator\/inbox\/([^/]+)$/.exec(p);
@@ -1266,6 +1273,22 @@ const server = http.createServer((req, res) => {
       console.log(`[T-585] DOM nodes under desk v2: ${nodes}`);
       await ctx.close();
       console.log('[ok] T-585 no legacy polls under desk v2');
+    }
+    {   // T-826: when Insight cannot quote options (Kite session expired, e.g. a login inside the morning token flush)
+      // the desk shows ONE banner with the cause; without it every option idea just read BLOCKED (16 Oct).
+      await fetchFixture('/__fixture/quotefeed?state=UNAVAILABLE');
+      const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+      const page = await ctx.newPage();
+      page.on('pageerror', e => errors.push(`T-826: ${e}`));
+      await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+      await page.waitForSelector('#desk-v2 .dv-row');
+      await page.waitForFunction(() => /Option quotes unavailable: Kite session expired: log in to Kite again after 07:35 IST/.test(document.body.innerText), null, {timeout: 6000});
+      await page.screenshot({path: path.join(SHOTS, 't826-quote-feed-banner.png')});
+      await fetchFixture('/__fixture/quotefeed');
+      await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'));
+      await page.waitForFunction(() => !/Option quotes unavailable/.test(document.body.innerText), null, {timeout: 6000});
+      await ctx.close();
+      console.log('[ok] T-826 quote-feed banner');
     }
     for (const vp of [{width: 1366, height: 768}, {width: 1920, height: 1080}, {width: 390, height: 844}]) {
       const tag = `${vp.width}x${vp.height}`, phone = vp.width <= 700;

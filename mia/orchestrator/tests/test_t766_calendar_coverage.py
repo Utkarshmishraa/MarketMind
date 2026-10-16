@@ -26,6 +26,16 @@ def test_the_repository_calendar_is_covered_today_and_reports_its_end():
     assert cov["state"] == "OK" and cov["through"] == "2026-12-31" and cov["days_left"] == 77
 
 
+def test_t826_the_checklist_warns_about_a_login_inside_the_morning_flush():
+    early = {"state": "VALID", "login": {"in_flush_window": True, "detail": "Kite login saved at 06:12 IST, before 07:35"}}
+    items = {i["id"]: i for i in pp.checklist_block(early, None, None, None, None)}
+    assert items["kite"]["state"] == "OK" and items["kite_login"]["state"] == "WARN" and "06:12" in items["kite_login"]["detail"]
+    later = {"state": "VALID", "login": {"in_flush_window": False, "detail": "Kite login saved at 2026-10-16 07:40 IST"}}
+    assert {i["id"]: i for i in pp.checklist_block(later, None, None, None, None)}["kite_login"]["state"] == "OK"
+    plain = {i["id"]: i for i in pp.checklist_block("VALID", None, None, None, None)}
+    assert plain["kite"]["state"] == "OK" and "kite_login" not in plain        # an older Insight: no timing, no item
+
+
 def test_the_premarket_checklist_shows_the_calendar_item():
     items = {i["id"]: i for i in pp.checklist_block("VALID", None, None, None, None,
                                                    schedule(2026).coverage(date(2026, 12, 20)))}
