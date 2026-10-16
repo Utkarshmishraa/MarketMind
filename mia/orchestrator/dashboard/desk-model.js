@@ -47,7 +47,11 @@
   // T-612: LEFT = the idea lifecycle in order (To approve, Approved · waiting, Active, Ended today); RIGHT = the watch
   // stage (Today's plan, picks, observed) under the alerts and the watchlist cards (Q7). Ended today folds (collapsed by
   // default); Watching folds as before.
-  const COLUMNS = Object.freeze({left: Object.freeze(['approve', 'waiting', 'active', 'ended']), right: Object.freeze(['watching']), rightEnd: Object.freeze([])});
+  // T-846 (owner 16 Oct ~12:25: "details on left and right are same... only show details on one side (left)"; supersedes
+  // T-606 / T-612 Q7): the same idea showed up to three times (a To approve row, a Watching row and a watchlist card in the
+  // right column). ONE list on the left holds every lane in lifecycle order; the right column is gone and the case file
+  // takes its width.
+  const COLUMNS = Object.freeze({left: Object.freeze(['approve', 'waiting', 'active', 'watching', 'ended']), right: Object.freeze([]), rightEnd: Object.freeze([])});
   const FOLDABLE_LANES = Object.freeze(['watching', 'ended']);
   const FOLDED_BY_DEFAULT = Object.freeze(['ended']);
   // The display order of the lanes, which is also the j / k order and the "g then 1-5" numbering: on the three-column desk
@@ -56,8 +60,8 @@
   const laneOrder = threeCol => (threeCol ? [...COLUMNS.left, ...COLUMNS.right, ...COLUMNS.rightEnd] : LANES.map(l => l.id));
   // T-612.1 / T-612.2: the eight desk stages (expert table 2.1) folded into the six the desk shows; column = where it lives
   const STAGES = Object.freeze([
-    Object.freeze({id: 'watch', label: 'Watch', destination: 'right-hand Watching list', order: 1, column: 'right'}),
-    Object.freeze({id: 'trigger', label: 'Trigger', destination: 'right-hand watchlist cards', order: 2, column: 'right'}),
+    Object.freeze({id: 'watch', label: 'Watch', destination: 'Watching lane in the list', order: 1, column: 'left'}),
+    Object.freeze({id: 'trigger', label: 'Trigger', destination: 'watchlist cards under the list', order: 2, column: 'left'}),
     Object.freeze({id: 'approve', label: 'To approve', destination: 'left-hand To approve lane', order: 3, column: 'left', lane: 'approve'}),
     Object.freeze({id: 'waiting', label: 'Waiting', destination: 'left-hand Approved · waiting lane', order: 4, column: 'left', lane: 'waiting'}),
     Object.freeze({id: 'active', label: 'Open', destination: 'left-hand Active lane', order: 5, column: 'left', lane: 'active'}),

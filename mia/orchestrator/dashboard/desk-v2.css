@@ -410,14 +410,25 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
             watchlist cards in one column; one scroll for the whole column, so a banner never moves the centre (CLS 0).
    Below 1200 px .dv-right / .dv-top / .dv-rail are display:contents and the stacked single-column order is unchanged. */
 .dv-right, .dv-top, .dv-rail { display: contents; }
-#desk-v2.dv-3col { display: grid; --dv-listw: clamp(320px, 28vw, 440px); --dv-rightw: clamp(340px, 26vw, 450px); grid-template-columns: var(--dv-listw) minmax(0, 1fr) var(--dv-rightw);
-  grid-template-rows: auto minmax(0, 1fr); column-gap: 10px; row-gap: 8px; }
+/* T-846 (owner 16 Oct: one list, details on one side): TWO columns. LEFT = the one list (every lane, then the watchlist
+   cards folded under it), own scroll; CENTRE = a slim strip (NIFTY context, sound, URGENT banners, alert lines, capped at
+   a FIXED ~16 % of the height with its own scroll, so a banner never moves the case file: CLS 0) above the case file, which takes the width the right column had. */
+#desk-v2.dv-3col { display: grid; --dv-listw: clamp(320px, 28vw, 440px); grid-template-columns: var(--dv-listw) minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr); column-gap: 10px; row-gap: 8px; }
 #desk-v2.dv-3col > .dv-strip { grid-column: 1 / -1; grid-row: 1; }
 #desk-v2.dv-3col > .dv-desk { display: contents; }
-#desk-v2.dv-3col .dv-listcol { grid-column: 1; grid-row: 2; contain: size; }
-#desk-v2.dv-3col .dv-case { grid-column: 2; grid-row: 2; contain: size; }
-#desk-v2.dv-3col > .dv-right { display: flex; flex-direction: column; gap: 8px; grid-column: 3; grid-row: 2; min-width: 0; min-height: 0; contain: size;
+#desk-v2.dv-3col .dv-listcol { grid-column: 1; grid-row: 2 / 4; contain: size; }
+#desk-v2.dv-3col .dv-case { grid-column: 2; grid-row: 3; contain: size; }
+#desk-v2.dv-3col > .dv-right { display: flex; flex-direction: column; gap: 6px; grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; height: clamp(96px, 16vh, 150px);
   overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; }
+#desk-v2.dv-3col .dv-listcol > .dv-wcards-toggle { flex: none; margin: 6px 8px 0; padding: 6px 10px; text-align: left; font: inherit; font-size: 13px;
+  color: var(--dv-tx); background: transparent; border: 1px solid var(--dv-line); border-radius: 6px; cursor: pointer; }
+#desk-v2.dv-3col .dv-listcol > .dw-panel { flex: 0 1 auto; max-height: 40%; overflow-y: auto; overflow-x: hidden; margin: 6px 0 4px; }
+/* T-846: in the wide strip the sound controls keep their full width on the chip's row; the bias chip truncates instead */
+#desk-v2.dv-3col > .dv-right .dv-hdrrow { grid-template-columns: minmax(0, 1fr) max-content; grid-template-rows: 26px 30px; height: 60px; min-height: 60px; }
+#desk-v2.dv-3col > .dv-right .dv-hdrrow .dv-soundbar { height: 30px; min-height: 30px; }
+#desk-v2.dv-3col > .dv-right .dv-hdrrow .dv-soundbar { overflow: visible; }
+#desk-v2.dv-3col .dv-listcol[data-wcards="folded"] > .dw-panel { display: none; }
 #desk-v2.dv-3col > .dv-right > * { flex: none; min-width: 0; }
 #desk-v2.dv-3col > .dv-right > .dv-top { display: flex; flex-direction: column; gap: 6px; order: 0; }
 #desk-v2.dv-3col > .dv-right > .dv-top > .dv-hdrrow, #desk-v2.dv-3col > .dv-right > .dv-top > .dv-ctxpanel, #desk-v2.dv-3col > .dv-right > .dv-top > .dv-fxbanners,
@@ -428,10 +439,6 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
 #desk-v2.dv-3col > .dv-right > .dw-panel { order: 3; margin: 0; }   /* T-612.5: the watchlist cards last (their list grows and shrinks) */
 /* the header row in the narrower right column: the NIFTY context gets two fixed lines (never cut to a few letters), the bias
    chip + sound controls one; heights fixed from the first paint (CLS 0) */
-#desk-v2.dv-3col > .dv-right .dv-hdrrow { grid-template-rows: 42px 26px; height: 72px; min-height: 72px; }
-#desk-v2.dv-3col > .dv-right .dv-ctxline { height: 42px; align-items: center; }
-#desk-v2.dv-3col > .dv-right .dv-ctxtoggle { height: 42px; align-items: center; }
-#desk-v2.dv-3col > .dv-right .dv-ctxtext { white-space: normal; line-height: 18px; max-height: 36px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 #desk-v2.dv-3col > .dv-right .dv-ctxage { min-width: 0; }
 /* the centre is the reading column: steps in one column; the side cards (AI assistant, events, context) under them, and
    beside them only where the centre is wide enough (1800 px and wider) */
@@ -531,6 +538,9 @@ body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-r
 /* T-619 / T-611.3 / T-622: the narrower right column is a size container; up to 460 px its header row is fixed (CLS 0):
    NIFTY context (2 lines), bias chip, sound controls (2 lines) (the "Alert sound" label is the row's aria-label), so nothing overlaps */
 #desk-v2.dv-3col > .dv-right { container-type: inline-size; container-name: dvright; }
+/* T-846: the cards now sit under the list; the list column is the same kind of narrow container, so desk-watch.css keeps
+   its compact card layout (trigger, Charts and Track never clipped) */
+#desk-v2.dv-3col .dv-listcol { container-type: inline-size; container-name: dvright; }
 @container dvright (max-width: 460px) {
   #desk-v2.dv-3col > .dv-right .dv-hdrrow { grid-template-columns: minmax(0, 1fr); grid-template-rows: 42px 26px 60px; height: 136px; min-height: 136px; }
   #desk-v2.dv-3col > .dv-right .dv-hdrrow .dw-slot { grid-column: 1; grid-row: 2; max-width: 100%; }
@@ -640,3 +650,4 @@ body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-r
 @keyframes dv-flash { 0%, 40% { box-shadow: inset 0 0 0 2px var(--dv-dec); } 100% { box-shadow: none; } }
 @media (prefers-reduced-motion: reduce) { .dv-stagebtn.is-pulse, .is-flash { animation: none; } .is-flash { box-shadow: inset 0 0 0 2px var(--dv-dec); } }
 body.desk-v2-phone .dv-stagestrip { margin: 0 0 6px; }
+#desk-v2.dv-3col > .dv-right > .dv-rlanes:empty { display: none; }   /* T-846: no lanes live in the strip */

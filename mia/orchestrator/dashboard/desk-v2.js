@@ -222,6 +222,26 @@
   // watchlist panel under it). Empty until desk-watch.js fills them; v2 itself renders nothing there.
   const watchSlot = el('span', 'dw-slot'); watchSlot.id = 'dv-watchslot';
   const watchPanel = el('section', 'dw-panel'); watchPanel.id = 'dv-watchpanel'; watchPanel.hidden = true;
+  // T-846: the fold for the watchlist cards under the list (wide desk); its count follows the cards desk-watch.js renders
+  const WCARDS_PREF = 'mia-desk-wcards-open';
+  let wcardsOpen = (() => { try { return localStorage.getItem(WCARDS_PREF) === '1'; } catch { return false; } })();
+  const wcardsToggle = el('button', 'dv-wcards-toggle'); wcardsToggle.type = 'button'; wcardsToggle.id = 'dv-wcards-toggle';
+  wcardsToggle.setAttribute('aria-controls', 'dv-watchpanel');
+  function syncWcards() {
+    const n = watchPanel.querySelectorAll('.dw-row').length;
+    const text = `${wcardsOpen ? '▾' : '▸'} Watchlist cards (${n}) · trigger and levels per watched idea`;
+    if (wcardsToggle.textContent !== text) wcardsToggle.textContent = text;
+    wcardsToggle.setAttribute('aria-expanded', String(wcardsOpen));
+    wcardsToggle.hidden = watchPanel.hidden;
+    const host = wcardsToggle.parentNode;
+    if (host && host.getAttribute('data-wcards') !== (wcardsOpen ? 'open' : 'folded')) host.setAttribute('data-wcards', wcardsOpen ? 'open' : 'folded');
+  }
+  wcardsToggle.addEventListener('click', () => {
+    wcardsOpen = !wcardsOpen;
+    try { localStorage.setItem(WCARDS_PREF, wcardsOpen ? '1' : '0'); } catch { /* preference only */ }
+    syncWcards();
+  });
+  new MutationObserver(() => syncWcards()).observe(watchPanel, {childList: true, subtree: true, attributes: true, attributeFilter: ['hidden']});
   hdrRow.append(ctxLine, watchSlot, soundBar);
   const ctxWhy = el('p', 'dv-ctxwhytext'); ctxWhy.hidden = true;
   const ctxPanel = el('section', 'dv-ctxpanel'); ctxPanel.id = 'dv-ctxpanel'; ctxPanel.hidden = true;
@@ -362,6 +382,10 @@
   function layout(phone) {   // T-520 / T-546: three columns only on the wide desk view (>= 1200 px); the alert lines follow the layout
     const three = !phone && ui.view !== 'review' && window.innerWidth >= 1200;
     cls(root, 'dv-3col', three);
+    // T-846: on the wide desk the watchlist cards sit under the ONE list (folded by default), never in a second column
+    if (three && watchPanel.parentNode !== listCol) listCol.append(wcardsToggle, watchPanel);
+    else if (!three && watchPanel.parentNode !== rightCol) { rightCol.insertBefore(watchPanel, rightEnd); wcardsToggle.remove(); }
+    syncWcards();
     if (three && alertLine.parentNode !== rail) rail.append(alertLine, noticeLine);
     else if (!three && alertLine.parentNode !== listCol) { listCol.insertBefore(alertLine, newPill); listCol.insertBefore(noticeLine, newPill); }
     placeLanes(three);
@@ -806,7 +830,10 @@
     if (st && st.lane) {
       if (ui.folds[st.lane] && threeCol()) toggleFold(st.lane, true);
       target = laneEls.get(st.lane)?.lane || null;
-    } else if (id === 'trigger' || (id === 'watch' && !watchPanel.hidden)) target = watchPanel.hidden ? laneEls.get('watching').lane : watchPanel;
+    } else if (id === 'trigger' || (id === 'watch' && !watchPanel.hidden)) {
+      if (id === 'trigger' && threeCol() && !wcardsOpen && !watchPanel.hidden) wcardsToggle.click();   // T-846: open the fold
+      target = watchPanel.hidden ? laneEls.get('watching').lane : watchPanel;
+    }
     else target = laneEls.get('watching').lane;
     if (!target) return;
     target.scrollIntoView({block: 'start'});
