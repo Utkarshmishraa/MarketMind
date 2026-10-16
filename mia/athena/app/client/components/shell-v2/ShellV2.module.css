@@ -29,7 +29,9 @@
   font-size: 17px; font-weight: 700; letter-spacing: .2px; color: var(--sh-tx); text-decoration: none; }
 .brand:hover { background: var(--sh-s2); }
 .brandActive { background: var(--sh-s3); border-color: var(--sh-line2); box-shadow: inset 0 -2px 0 var(--sh-tx); }
-.version { flex-shrink: 0; border: 1px solid var(--sh-line2); border-radius: 4px; padding: 1px 5px; color: var(--sh-mu); font-size: 12px; font-weight: 500; letter-spacing: 0; line-height: 18px; cursor: default; }
+.version { flex-shrink: 0; border: 1px solid var(--sh-line2); border-radius: 4px; padding: 1px 5px; color: var(--sh-mu); font-size: 12px; font-weight: 500; letter-spacing: 0; line-height: 18px; cursor: default;
+  /* T-834: monospace, so the box is the same width for every build SHA (visual baselines mask it) */
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace; }
 /* T-607: one flat bar of pages (no group labels). The items that do not fit move into "More (n)" (ShellV2 useBarFit,
    measured against a hidden copy of every item), so the bar is always one line. */
 .nav { position: relative; display: flex; align-items: center; flex: 1 1 auto; min-width: 0; padding-left: 4px; border-left: 1px solid var(--sh-line); }
