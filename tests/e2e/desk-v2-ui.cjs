@@ -1088,8 +1088,9 @@ const server = http.createServer((req, res) => {
           assert.deepEqual(c.lrows, [0, 18, 36, 54, 72], `${tag}: ${c.key} details on the same rhythm (left rows face the levels)`);
         }
         const txt = await page.locator('#dv-watchpanel .dw-row[data-key="wl:i-s1"] .dw-levels').textContent();
-        assert.match(txt, /Stop—set at entry.*Invalid\.▼ 25,120 pts/, `${tag}: an APPROACHING card says why its premium levels are not set yet ${txt}`);
-        assert.match(await page.locator('#dv-watchpanel .dw-row[data-key="plan:CE"] .dw-levels').textContent(), /T325,400 pts.*Invalid\.—not in plan/);
+        assert.match(txt, /Stop—set at entry.*Void if ▼25,120 pts/, `${tag}: an APPROACHING card says why its premium levels are not set yet ${txt}`);
+        assert.doesNotMatch(txt, /Invalid\./, `${tag}: T-842 the invalidation level never reads as a status ${txt}`);
+        assert.match(await page.locator('#dv-watchpanel .dw-row[data-key="plan:CE"] .dw-levels').textContent(), /T325,400 pts.*Void if—not in plan/);
         assert.ok(!m.chipCut && !m.ctxCut, `${tag}: D7 the context and bias chips are not cut ${JSON.stringify({ctx: m.ctx, chip: m.chip})}`);
         assert.ok(m.docH <= m.ih + 1, `${tag}: D10 the page itself never scrolls (document ${m.docH} > ${m.ih}) ${JSON.stringify(m.tall)}`);
         assert.ok(m.caseBottom <= m.ih + 1, `${tag}: D10 the case file ends inside the viewport (${m.caseBottom})`);
@@ -1510,6 +1511,9 @@ const server = http.createServer((req, res) => {
         assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-rsub').textContent(), /now 112\.00 \(\+12\.0%\)/);
         assert.match(await page.locator('.dv-row[data-key="q:25150"] .dv-tags').textContent(), /CHASE/);
         assert.match(await page.locator('.dv-step[data-step="idea"]').textContent(), /SL 80\.00 \(−20\.00 = −₹1,300\/lot, −0\.22 R\)/);
+        // T-602: the case file reads its evidence (sizing) from GET /inbox/{id} after the click; wait for that read to
+        // finish (the documented LOADING state ends) before reading the step, or a loaded machine races it (16 Oct gate)
+        await page.waitForFunction(() => !/Loading this card/.test(document.querySelector('.dv-step[data-step="risk"]')?.textContent || 'Loading this card'), null, {timeout: 15000});
         const riskText = await page.locator('.dv-step[data-step="risk"]').textContent();
         assert.match(riskText, /Lots that fit: 1 \(by risk 4 · by cash 43 · by capital 1\)\. Binding: capital\./);   // T-400 server block
         assert.match(riskText, /₹18,000 \(3 R\) · used ₹2,984\.78/);
