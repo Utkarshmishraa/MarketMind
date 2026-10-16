@@ -34,8 +34,9 @@ function plan() {
     backdrop: {indices: {NIFTY: idx('NIFTY', 24500, full), BANKNIFTY: idx('BANKNIFTY', 52000, full)},
       regime: full ? {canonical: 'TREND_UP', native: 'TRENDING_BULLISH', as_of: 'x', reasons: {}} : {canonical: null, reasons: {canonical: 'no regime snapshot'}},
       india_vix: full ? {value: 13.4 + CTL.tick * 0.01, reasons: {}} : {value: null, reasons: {value: 'India VIX not available'}}},
-    risk: full ? {words: '1R Rs 5,000 (1 % of Kite start-of-day cash Rs 500,000). Daily budget Rs 15,000 (3 R); advisory, nothing is blocked.', equity: 500000, one_r_rupees: 5000, risk_pct_confirmed: true, reasons: {}}
-      : {words: '1R: UNAVAILABLE (Kite margins not read yet). Daily budget: UNAVAILABLE (Kite margins not read yet).', equity: null, one_r_rupees: null, reasons: {equity: 'equity unknown', one_r_rupees: 'equity unknown'}},
+    // T-882: the server's words state the Kite cash fact; no 1R / daily budget (premarket_plan.risk_block)
+    risk: full ? {words: 'Kite start-of-day cash Rs 500,000. No personal risk percent or daily budget: each card shows its rupee loss per lot at the stop (all-in) and the lots your Kite cash allows.', equity: 500000, one_r_rupees: null, reasons: {}}
+      : {words: 'Kite start-of-day cash: UNAVAILABLE (Kite margins not read yet). No personal risk percent or daily budget: each card shows its rupee loss per lot at the stop (all-in) and the lots your Kite cash allows.', equity: null, one_r_rupees: null, reasons: {equity: 'equity unknown'}},
     calendar: full ? {events_today: [{kind: 'RBI_POLICY', label: 'RBI policy', symbols: []}], fno_ban: ['IDEA', 'RBLBANK'], holiday_adjacent: ['Tomorrow is an exchange holiday'], reasons: {}}
       : {events_today: [], events_reason: 'none listed', fno_ban: null, holiday_adjacent: null, reasons: {fno_ban: 'ban list not loaded', holiday_adjacent: 'calendar unreadable'}},
     watch: full ? {picks: [0, 1, 2, 3, 4].map(i => watchRow(i, i % 2 ? 'SELL' : 'BUY')), rising: [0, 1, 2, 3, 4].map(i => scanRow(i, 'up')), falling: [0, 1, 2].map(i => scanRow(i, 'down')), reasons: {}}
@@ -81,11 +82,12 @@ const server = http.createServer((req, res) => {
     assert.equal(place.open, true, 'open before 09:15 (PRE_OPEN)');
     console.log('plan panel at 1366x768:', JSON.stringify(place));
     const text = await page.locator('#plan-panel').innerText();
-    for (const s of ['Decision support - not orders', 'Regime TREND UP', 'India VIX 13.4', 'Daily budget Rs 15,000', 'RBI_POLICY', 'IDEA, RBLBANK', 'Tomorrow is an exchange holiday', '3 triggered', 'Total +0.5R', 'Kite connected', 'F&O BAN'])
+    for (const s of ['Decision support - not orders', 'Regime TREND UP', 'India VIX 13.4', 'Kite start-of-day cash Rs 500,000', 'RBI_POLICY', 'IDEA, RBLBANK', 'Tomorrow is an exchange holiday', '3 triggered', 'Total +0.5R', 'Kite connected', 'F&O BAN'])
       assert.ok(text.includes(s), 'missing text: ' + s);
-    // T-400: the risk line is the server's words verbatim (1R from Kite start-of-day cash, daily budget), no old prefix or ceilings
-    assert.ok(text.includes('1R Rs 5,000 (1 % of Kite start-of-day cash Rs 500,000). Daily budget Rs 15,000 (3 R); advisory, nothing is blocked.'), 'risk words verbatim');
-    assert.match(text, /1R = /);
+    // T-882: the risk line is the server's words verbatim (the Kite cash fact), and no 1R / daily budget anywhere
+    assert.ok(text.includes('Kite start-of-day cash Rs 500,000. No personal risk percent or daily budget: each card shows its rupee loss per lot at the stop (all-in) and the lots your Kite cash allows.'), 'risk words verbatim');
+    assert.doesNotMatch(text, /1R|Daily budget Rs/);
+    assert.doesNotMatch(text, /1R = /);   // T-882: no personal 1R (the plan states the Kite cash fact)
     assert.doesNotMatch(text, /Personal guardrails|1,500|2,500/, 'no old guardrail prefix or fixed Rs 1,500 / 2,500 ceilings');
     assert.equal(await page.locator('#plan-panel .pl-w:visible').count(), 5 + 3 + 3);
     await page.screenshot({path: path.join(SHOTS, 'd-open-full.png')});
@@ -102,7 +104,8 @@ const server = http.createServer((req, res) => {
     // all-unknown state: dashes with reasons, no invented numbers
     await ctl('mode=unknown'); await page.evaluate(() => { document.getElementById('plan-panel').open = true; return window.MIA_PLAN.poll(); }); await sleep(400);
     const unk = await page.locator('#plan-panel').innerText();
-    assert.match(unk, /1R: UNAVAILABLE \(Kite margins not read yet\)/); assert.match(unk, /Daily budget: UNAVAILABLE/); assert.match(unk, /1R unknown/); assert.match(unk, /Equity unknown/);
+    // T-882: no 1R / daily budget lines; the Kite cash fact is UNAVAILABLE with its reason
+    assert.match(unk, /Kite start-of-day cash: UNAVAILABLE/); assert.doesNotMatch(unk, /1R|Daily budget/); assert.match(unk, /Equity unknown/);
     assert.doesNotMatch(unk, /Personal guardrails|1,500|2,500/, 'unknown risk is UNAVAILABLE, never an invented figure'); assert.match(unk, /F&O ban list: unknown/); assert.match(unk, /none right now|picks board has no picks/);
     assert.equal(await page.locator('#plan-panel .pl-w:visible').count(), 0);
     assert.ok((await page.locator('#plan-panel .pl-null').count()) > 10);

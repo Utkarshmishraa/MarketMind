@@ -7,6 +7,7 @@
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {configDir, loadDashboardConfig, sectionValue} from '../dashboard-v2/server-config';
+import {eraFor, hmText, istNow, resolveTime} from '../dashboard-v2/schedule';
 import {nestedYamlValue} from '@/lib/nested-yaml-value';
 
 async function text(file) {
@@ -23,19 +24,27 @@ export async function loadPtConfig(dir = configDir()) {
   const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null));
   const str = v => (typeof v === 'string' && v ? v : null);
   const exempt = sectionValue(riskText, 'idea_gate', 'ban_exempt_underlyings');
+  // T-873 / T-874: anchors ('INDEX.close', 'CM_CAS.open') resolved in today's schedule era, so the page compares HH:MM
+  const era = base.schedule ? eraFor(base.schedule, istNow(Date.now())?.date) : null;
+  const clock = v => {
+    const s = str(v);
+    if (!s) return null;
+    const minutes = resolveTime(era, s);
+    return Number.isFinite(minutes) ? hmText(minutes) : null;
+  };
   return {
     calendar: base.calendar,
     staleSeconds: base.staleSeconds,
     loadedAt: base.loadedAt,
     facts: {
-      planExit: str(sectionValue(exitText, 'time_stop', 'last_exit_ist')),
+      planExit: clock(sectionValue(exitText, 'time_stop', 'last_exit_ist')),
       planExitReminderMin: num(sectionValue(exitText, 'time_stop', 'minutes_before')),
       misFo: nested(brokerText, 'zerodha', 'mis_square_off_ist', 'fo'),
       squareOffCharge: num(nested(brokerText, 'zerodha', 'auto_square_off_charge', 'rupees_per_order')),
       squareOffGstPct: num(nested(brokerText, 'zerodha', 'auto_square_off_charge', 'gst_pct')),
-      marketOpen: str(sectionValue(riskText, 'idea_gate', 'market_open_ist')),
-      openingMinutes: base.rules?.openingMinutes ?? null,
-      lastEntry: base.rules?.lastEntry ?? null,
+      marketOpen: clock(sectionValue(riskText, 'idea_gate', 'market_open_ist')),
+      openingMinutes: base.rules?.openingMinutes ?? 0,   // T-874: the owner's opening no-trade window is removed (null = none)
+      lastEntry: clock(base.rules?.lastEntry),
       chasePct: num(sectionValue(riskText, 'entry', 'max_premium_chase_percent')),
       indices: Array.isArray(exempt) ? exempt.map(String) : null,
     },

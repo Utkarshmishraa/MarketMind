@@ -122,7 +122,8 @@ def test_risk_budget_capital_snapshot_write_never_freezes_the_loop(tmp_path, mon
         capital_snapshot.bind(None)
         capital_snapshot.reset_memory()
     assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s while the capital snapshot waited for the lock"
-    assert budget["one_r"] == 1000 and budget["equity_source"] == "KITE_MARGINS"
+    # T-882: the snapshot still stores the Kite base; there is no 1R any more
+    assert budget["equity"] == 100000.0 and budget["one_r"] is None and budget["equity_source"] == "KITE_MARGINS"
 
 
 # ------------------------------------------------------------------------------------------------ stall watchdog

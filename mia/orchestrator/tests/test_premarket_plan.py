@@ -23,8 +23,9 @@ def test_all_unknown_is_null_with_reasons_and_never_raises():
     assert plan["backdrop"]["regime"]["canonical"] is None and plan["backdrop"]["regime"]["reasons"]["canonical"]
     assert plan["backdrop"]["india_vix"]["value"] is None and plan["backdrop"]["india_vix"]["reasons"]["value"]
     assert plan["risk"]["equity"] is None and "Kite margins not read yet" in plan["risk"]["reasons"]["one_r_rupees"]
-    assert "1R: UNAVAILABLE (Kite margins not read yet)." in plan["risk"]["words"]
-    assert "Daily budget: UNAVAILABLE" in plan["risk"]["words"]
+    # T-882: no 1R or daily budget sentence; the unknown Kite cash is a word with its reason, never a number
+    assert "Kite start-of-day cash: UNAVAILABLE (Kite margins not read yet" in plan["risk"]["words"]
+    assert "1R" not in plan["risk"]["words"] and "Daily budget" not in plan["risk"]["words"]
     assert plan["calendar"]["fno_ban"] is None and plan["calendar"]["reasons"]["fno_ban"]
     assert plan["calendar"]["holiday_adjacent"] is None and plan["calendar"]["events_today"] == []
     assert plan["watch"]["picks"] == [] and plan["watch"]["reasons"]["picks"] and plan["watch"]["reasons"]["scanner"]
@@ -63,9 +64,11 @@ def test_full_data_plan():
     assert plan["backdrop"]["regime"]["canonical"] == "TREND_UP" and plan["backdrop"]["india_vix"]["value"] == 13.4
     # T-362 / D-006: a legacy risk.yaml `trading` block is ignored; personal limits are advisory guardrails (off here)
     # T-400: 1R and the daily budget are computed from Kite start-of-day cash; a stale legacy block revives nothing
-    assert plan["risk"]["one_r_rupees"] == 5000 and "Rs 999" not in plan["risk"]["words"]
-    assert "1R Rs 5,000 (1 % of Kite start-of-day cash Rs 500,000)." in plan["risk"]["words"]
-    assert "Daily budget Rs 15,000 (3 R); advisory, nothing is blocked." in plan["risk"]["words"]
+    assert "Rs 999" not in plan["risk"]["words"]
+    # T-882: the plan states the Kite cash fact and what each card shows; no 1R or daily budget sentence
+    assert "Kite start-of-day cash Rs 500,000." in plan["risk"]["words"]
+    assert "No personal risk percent or daily budget" in plan["risk"]["words"]
+    assert "1R" not in plan["risk"]["words"] and "Daily budget Rs" not in plan["risk"]["words"]
     assert plan["calendar"]["events_today"][0]["kind"] == "RBI_POLICY" and plan["calendar"]["fno_ban"] == ["IDEA"]
     assert plan["calendar"]["holiday_adjacent"] == ["Tomorrow is an exchange holiday"]
     pick = plan["watch"]["picks"][0]

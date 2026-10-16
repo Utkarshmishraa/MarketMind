@@ -235,9 +235,12 @@ def rules() -> dict:
     """Repo values: risk.yaml opening_session_no_trade_minutes and last_new_entry_time_ist, early_exit.yaml
     last_exit_ist, ideas.yaml staged.index_min_sessions_to_expiry."""
     risk = _yaml("risk.yaml")
-    return {"no_trade_min": int(_find(risk, "opening_session_no_trade_minutes")),
-            "last_entry": time.fromisoformat(str(_find(risk, "last_new_entry_time_ist"))),
-            "last_exit": time.fromisoformat(str(_find(_yaml("early_exit.yaml"), "last_exit_ist"))),
+    # T-873 / T-874: anchors ('INDEX.close') resolved for today's schedule era; the opening no-trade window is removed
+    import market_schedule
+    today = date.today()
+    return {"no_trade_min": int(_find(risk, "opening_session_no_trade_minutes") or 0),
+            "last_entry": market_schedule.resolve_time(_find(risk, "last_new_entry_time_ist"), today),
+            "last_exit": market_schedule.resolve_time(_find(_yaml("early_exit.yaml"), "last_exit_ist"), today),
             "min_sessions_expiry": int(_find(_yaml("ideas.yaml").get("staged") or {}, "index_min_sessions_to_expiry"))}
 
 

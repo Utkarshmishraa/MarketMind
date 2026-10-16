@@ -21,7 +21,8 @@ tracking:
   near_exit_factor: 1.25        # leaves NEAR only beyond near_atr x this (stops WATCHING/NEAR flapping)
   confirm_on_close: true        # TRIGGERED needs a closed 5m bar beyond the level (engine /indicators); false = LTP
   last_entry_ist: null          # null = risk.yaml entry.last_new_entry_time_ist; an untriggered pick EXPIRES then
-  session_end_ist: "15:30"      # EXPIRED for untriggered picks; triggered ones close as OPEN_AT_CLOSE
+  session_end_ist: "CM_CAS.close"   # T-873: continuous trading in these stocks ends (15:15 since 3 Aug 2026, NSE/CMTR/74466;
+                                    # was a "15:30" literal). EXPIRED for untriggered picks; triggered ones close OPEN_AT_CLOSE
   max_tick_age_seconds: 120     # older quote = STALE_QUOTE: never picked, never used for a trigger
   engine_timeout_seconds: 3     # loopback GET to the signal engine
   indicator_lookups_max: 15     # per evaluation: /indicators calls (rows missing from the scanner top lists, confirmations)

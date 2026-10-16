@@ -121,7 +121,7 @@ def summarise(body: Any, risk: dict | None, risk_reason: str | None = None) -> d
         budget = {k: source.get(k) for k in RISK_KEEP}
         unavailable = source.get("unavailable") if isinstance(source.get("unavailable"), dict) else {}
         budget["unavailable"] = {str(k)[:40]: _text(v) for k, v in list(unavailable.items())[:6]}
-        budget["note"] = "1R = Kite start-of-day cash x your risk percent; daily budget = daily_limit_r x 1R (ADVISORY)"
+        budget["note"] = "T-882: no personal 1R or daily budget; realised net and open risk at the stops are facts"
         budget["used_basis"] = USED_BASIS
         budget["source"] = ("Trade Tracker day budget (today's basis)" if tracker_budget is not None
                             else "Orchestrator risk-day (Tracker day budget missing)")

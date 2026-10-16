@@ -59,7 +59,6 @@
       : {status: q === 'OK' ? 'pass' : 'warn', detail: `Quote ${q.replaceAll('_', ' ')}${num(item.liquidity.spread_pct) ? ` · spread ${item.liquidity.spread_pct.toFixed(2)}%` : ''}`};
     out.backtest = backtestFacts(item, lim.backtest_min_trades);
     const gate = (name, label) => { const s = gateCheck(item, name); return {status: s || 'unknown', detail: s ? `Risk gate: ${label} ${s === 'pass' ? 'clear' : s === 'warn' ? 'failed' : 'unavailable'}` : `${label}: no risk-gate result on this card.`}; };
-    out.quiet_window = gate('opening_window', 'opening window');
     out.last_entry = gate('last_entry_time', 'last entry time');
     out.ban = gate('fo_ban', 'F&O ban list');
     const sz = item.sizing;

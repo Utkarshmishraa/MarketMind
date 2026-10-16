@@ -112,7 +112,8 @@ def test_entries_are_next_bar_open_inside_the_repo_window():
         entry = fr.b5[e]
         assert entry.ts == signal_close                             # opens exactly at the signal bar's close
         t = entry.ts.astimezone(IST).time()
-        assert time(9, 30) <= t <= time(14, 45)                     # risk.yaml opening window and last entry
+        r = st.rules()                                               # T-874: no opening window; last entry INDEX.close
+        assert time(9, 15) <= t and t <= r["last_entry"]
 
 
 @pytest.mark.parametrize("cut_day, cut_hm", [(5, "11:00"), (9, "13:35"), (12, "10:05")])

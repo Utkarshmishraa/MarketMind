@@ -128,7 +128,7 @@ def test_auto_link_on_a_unique_exact_symbol_match(env):
     store, tracker = env
     link = approve(store, make_idea("a", "X26OCT100CE", 1), "10:05")
     assert link["state"] == "WAITING_ENTRY" and link["tradingsymbol"] == "X26OCT100CE"
-    assert link["lapse_at"].startswith("2026-10-05T10:00:00")   # 15:30 IST session close, stored in UTC
+    assert link["lapse_at"].startswith("2026-10-05T10:10:00")   # T-873: FO.close 15:40 IST (CAS era), stored in UTC
     tracker.items = [position("p1", "X26OCT100CE", "10:20")]
     body = build(store, "10:21")
     row = body["active"][0]
@@ -226,9 +226,9 @@ def test_order_is_fixed_by_entry_time_and_version_tracks_only_real_changes(env):
 def test_waiting_link_lapses_at_session_close_or_when_the_idea_is_invalidated(env):
     store, tracker = env
     link = approve(store, make_idea("a", "X26OCT100CE", 1), "10:05")
-    build(store, "15:29")
+    build(store, "15:39")   # T-873: the F&O segment closes 15:40 in the CAS era (was a 15:30 literal)
     assert store.link(link["link_id"])["state"] == "WAITING_ENTRY"
-    build(store, "15:30")
+    build(store, "15:40")
     assert store.link(link["link_id"])["state"] == "LAPSED"
     other = approve(store, make_idea("b", "Y26OCT100CE", 3), "10:05")
     with store.connect() as conn:   # the idea closes (stop hit) before the user enters

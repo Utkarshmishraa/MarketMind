@@ -70,18 +70,18 @@ def test_idea_leaving_an_actionable_status_lapses_its_entry_rows():
     # a lifecycle notice (not an entry) is not lapsed by its own exit; it lapses at the session close
     notice = item(event_type="TARGET_1_HIT")
     assert monitor.lapse_reason(notice, stopped, ist(DAY, "10:11"), CFG) is None
-    assert monitor.lapse_reason(notice, stopped, ist(DAY, "15:30"), CFG) == "end of session"
+    assert monitor.lapse_reason(notice, stopped, ist(DAY, "15:40"), CFG) == "end of session"   # T-873: FO.close
 
 
 def test_watchlist_index_plan_stock_and_contract_rules():
-    assert monitor.lapse_reason(item("WATCHLIST", "WATCHLIST"), idea("WATCH"), ist(DAY, "15:29"), CFG) is None
-    assert monitor.lapse_reason(item("WATCHLIST", "WATCHLIST"), idea("WATCH"), ist(DAY, "15:30"), CFG) == "end of session"
+    assert monitor.lapse_reason(item("WATCHLIST", "WATCHLIST"), idea("WATCH"), ist(DAY, "15:39"), CFG) is None
+    assert monitor.lapse_reason(item("WATCHLIST", "WATCHLIST"), idea("WATCH"), ist(DAY, "15:40"), CFG) == "end of session"
     plan = item("INDEX_PLAN", None, at=ist(DAY, "09:30"))
     assert monitor.lapse_reason(plan, None, ist(DAY + timedelta(days=1), "09:00"), CFG) == "end of session"
     # a stock idea from Friday's after-close scan stays actionable through Monday's session (1 session)
     friday = item("STOCK_IDEA", "NEW_IDEA", at=ist(date(2026, 10, 9), "16:00"))
     assert monitor.lapse_reason(friday, None, ist(date(2026, 10, 12), "15:00"), CFG) is None
-    assert monitor.lapse_reason(friday, None, ist(date(2026, 10, 12), "15:30"), CFG).startswith("end of session")
+    assert monitor.lapse_reason(friday, None, ist(date(2026, 10, 12), "15:40"), CFG).startswith("end of session")   # T-873
     expired = {"state": "EXPIRED", "reason": "contract expired on 2026-09-30"}
     assert monitor.lapse_reason(item(), idea(), ist(DAY, "10:01"), CFG, expired).startswith("contract EXPIRED")
     # other categories (Orchestrator TRADE events, personal alerts) never lapse

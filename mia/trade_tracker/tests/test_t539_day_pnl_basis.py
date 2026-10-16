@@ -131,6 +131,7 @@ def test_today_figures_on_the_9_oct_shape():
 def _carried_then_sold(tracker, upstream, prev_close, sell_price, carry=100.0):
     """Carried long 350 bought earlier at `carry`; sold today at `sell_price`. 1R 1,000 x 2 = budget 2,000."""
     upstream.budget = {"one_r": 1000.0, "daily_limit_r": 2, "equity": 100000.0}
+    tracker.cfg.daily_limit_alert = True   # T-882: off by default now; the day-basis tests enable it explicitly
     t = [NOW + timedelta(minutes=m) for m in (0, 5, 6)]
     scenario(upstream, [kite_row(350, carry, carry, overnight=350, close=prev_close)], [])
     run(sync(upstream, tracker, t[0]))

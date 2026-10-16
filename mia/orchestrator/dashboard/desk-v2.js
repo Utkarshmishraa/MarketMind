@@ -627,7 +627,7 @@
     // UNAVAILABLE with the position named, never a number
     const rd = sf.riskDay;
     setText(pRisk, rd.strip);
-    pRisk.title = `${rd.strip}. GET /api/orchestrator/risk-day: the daily loss budget used by today's realised result plus the open risk from each leg's average entry to its current stop, charges and slippage included (review M1)${sf.oneR ? `; 1R = ${money(sf.oneR)}` : '; 1R unknown'}. ${rd.text}. An input to approving; information only (D-006). Your P&L is on Personal trades.`;
+    pRisk.title = `${rd.strip}. GET /api/orchestrator/risk-day: the open risk from each leg's average entry to its current stop, charges and slippage included (review M1); no daily budget and no P&L figure here (T-882, Q3). ${rd.text}. An input to approving; information only (D-006). Your P&L is on Personal trades.`;
     pRisk.dataset.tone = rd.ok ? (num(rd.usedPct) && rd.usedPct >= 100 ? 'bad' : '') : 'warn';
     // user 8 Oct 2026 (second risk opinion): entries vs the advisory limit, a plain fact from the Tracker day block (D-006:
     // nothing blocked). T-612.7 (Q3): the give-back from today's peak is a P&L figure, so it is not on the desk.

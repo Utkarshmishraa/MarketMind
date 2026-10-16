@@ -15,7 +15,8 @@ equity:
   approach_atr: 1.0           # APPROACHING when price is within this many ATR of the trigger
   entry_buffer_pct: 0.1       # trigger fires this far beyond the level
   max_gap_atr: 0.5            # skip entries that open further than this beyond the trigger
-  last_trigger_ist: "15:00"   # FT-53 (user, 9 Oct 2026): no new stock trigger on a bar closing after 15:00 IST
+  last_trigger_ist: "CM_CAS.close"   # FT-53 / T-873 / T-874: no new stock trigger on a bar closing after continuous trading
+                              # in F&O stocks ends (15:15 since 3 Aug 2026, NSE/CMTR/74466); was a "15:00" literal
   allow_sell: false           # T-871 (owner 16 Oct 2026: "equity should tell which stock to buy only"): no SELL (cash
                               # short) stock idea reaches the inbox, Desk, picks or Tracker. Primary source (read 16 Oct
                               # 2026): SEBI circular SEBI/HO/MRD/MRD-PoD-3/P/CIR/2024/1, 5 Jan 2024, "Framework for Short
@@ -53,6 +54,8 @@ equity:
 
 options:                      # D-001: carry is allowed; cards show overnight/weekend gap risk and the 15:15 notice
   opening_range_minutes: 30
+  last_signal_ist: "INDEX.close"   # T-873 / T-874: no new intraday option signal after the spot freezes (index / CAS
+                              # continuous close, NSE/CMTR/73362; was a 14:30 code literal)
   min_bar_volume_ratio: 3.0   # trigger 5m bar volume / mean of earlier bars in the session
   min_days_to_expiry: 7
   min_risk_pct: 17.5          # premium stop is at least this far below entry (noise floor)
@@ -173,7 +176,8 @@ monitoring:
     index_plan: session_close
     watchlist: session_close
     other_events: session_close       # lifecycle notices (targets, trails, stops) of an idea
-    session_close: "15:30"            # IST
+    session_close: "FO.close"         # T-873: the F&O segment close from config/session_schedule.yaml (15:40 since
+                                      # 3 Aug 2026, NSE/FAOP/74467; was a "15:30" literal); resolved per day
     entry_events: [IDEA, NEW_IDEA, ACTIVATED, WATCHLIST, APPROACHING]   # lapse when their idea stops being actionable
     actionable_statuses: [APPROACHING, WATCH, WATCH_ONLY, PENDING, ACTIVE]
     categories: [OPTION_IDEA, STOCK_IDEA, INDEX_PLAN, WATCHLIST]       # the approval queue; other rows never lapse

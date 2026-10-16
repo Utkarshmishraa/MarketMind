@@ -16,6 +16,22 @@ CONFIG = Path(ab.__file__).resolve().parent.parent / "config"
 CFG = ab.load_config()
 
 
+def _quiet_cfg(minutes: float = 15, tmp: Path | None = None) -> dict:
+    """T-874: the live config has NO opening quiet window (the owner's 'first 15 minutes' rule is removed); the window
+    mechanics are tested on an explicit fixture window read from a risk value (alerts.yaml minutes null)."""
+    import tempfile
+    raw = yaml.safe_load((CONFIG / "alerts.yaml").read_text(encoding="utf-8"))
+    raw["opening_quiet"]["minutes"] = None
+    folder = Path(tmp or tempfile.mkdtemp())
+    path = folder / "alerts.yaml"
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    return ab.load_config(path, risk={"idea_gate": {"market_open_ist": "CM_CAS.open"},
+                                      "session_rules": {"opening_session_no_trade_minutes": minutes}})
+
+
+QUIET = _quiet_cfg()
+
+
 def alert(event_type, hm="10:00", *, position_id="p1", category="PERSONAL_TRADE", symbol="NIFTY", sec=0, eid=None):
     when = at(hm) + timedelta(seconds=sec)
     return {"event_id": eid or f"{event_type}-{hm}-{sec}-{position_id}", "category": category, "status": "ALERT_ONLY",
@@ -25,12 +41,12 @@ def alert(event_type, hm="10:00", *, position_id="p1", category="PERSONAL_TRADE"
 
 # ── config ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_quiet_window_is_read_from_risk_yaml_not_duplicated():
-    risk = yaml.safe_load((CONFIG / "risk.yaml").read_text(encoding="utf-8"))
+def test_t874_live_config_has_no_opening_quiet_window_and_a_risk_value_still_drives_it():
     raw = yaml.safe_load((CONFIG / "alerts.yaml").read_text(encoding="utf-8"))
-    assert raw["opening_quiet"]["minutes"] is None
-    assert CFG["opening_quiet_minutes"] == risk["session_rules"]["opening_session_no_trade_minutes"]
-    assert ab.quiet_window(DAY, CFG)[0].strftime("%H:%M") == risk["idea_gate"]["market_open_ist"]
+    assert raw["opening_quiet"]["minutes"] == 0 and CFG["opening_quiet_minutes"] == 0   # T-874: owner rule removed
+    assert ab.quiet_window(DAY, CFG) is None
+    assert QUIET["opening_quiet_minutes"] == 15                                           # null -> the risk value
+    assert ab.quiet_window(DAY, QUIET)[0].strftime("%H:%M") == "09:15"                   # CM_CAS.open anchor
 
 
 def test_defaults_match_the_documented_policy():
@@ -61,9 +77,9 @@ def test_config_validation_rejects(tmp_path, edit, message):
         ab.load_config(path)
 
 
-def test_missing_risk_minutes_is_an_error_and_zero_disables_the_window():
+def test_missing_risk_minutes_is_an_error_and_zero_disables_the_window(tmp_path):
     with pytest.raises(ab.AlertConfigError, match="quiet minutes"):
-        ab.load_config(risk={"idea_gate": {"market_open_ist": "09:15"}})
+        _quiet_cfg(None, tmp_path)
     cfg = ab.load_config(risk={"session_rules": {"opening_session_no_trade_minutes": 0}})
     assert ab.quiet_window(DAY, cfg) is None and not ab.in_quiet_window(at("09:20"), cfg)
 
@@ -146,21 +162,20 @@ def test_groups_are_newest_first():
 
 # ── opening quiet window edges (risk.yaml value) ─────────────────────────────────────────────────────────────────
 
-def test_quiet_window_edges_use_the_risk_value():
-    minutes = CFG["opening_quiet_minutes"]
-    opens = ab.quiet_window(DAY, CFG)[0]
-    assert not ab.in_quiet_window(opens - timedelta(seconds=1), CFG)                 # before the open
-    assert ab.in_quiet_window(opens, CFG)                                            # the open itself is quiet
-    assert ab.in_quiet_window(opens + timedelta(minutes=minutes) - timedelta(seconds=1), CFG)
-    assert not ab.in_quiet_window(opens + timedelta(minutes=minutes), CFG)           # ends exclusive
-    assert not ab.in_quiet_window(None, CFG) and not ab.in_quiet_window("not a time", CFG)
-    longer = ab.load_config(risk={"idea_gate": {"market_open_ist": "09:15"},
-                                  "session_rules": {"opening_session_no_trade_minutes": 30}})
+def test_quiet_window_edges_use_the_risk_value(tmp_path):
+    minutes = QUIET["opening_quiet_minutes"]
+    opens = ab.quiet_window(DAY, QUIET)[0]
+    assert not ab.in_quiet_window(opens - timedelta(seconds=1), QUIET)                 # before the open
+    assert ab.in_quiet_window(opens, QUIET)                                            # the open itself is quiet
+    assert ab.in_quiet_window(opens + timedelta(minutes=minutes) - timedelta(seconds=1), QUIET)
+    assert not ab.in_quiet_window(opens + timedelta(minutes=minutes), QUIET)           # ends exclusive
+    assert not ab.in_quiet_window(None, QUIET) and not ab.in_quiet_window("not a time", QUIET)
+    longer = _quiet_cfg(30, tmp_path)
     assert ab.in_quiet_window(at("09:44"), longer) and not ab.in_quiet_window(at("09:45"), longer)
 
 
 def test_public_policy_carries_absolute_quiet_bounds():
-    policy = ab.public_policy(CFG, at("09:20"))
+    policy = ab.public_policy(QUIET, at("09:20"))
     assert policy["quiet_from"].startswith("2026-10-05T09:15:00+05:30")
     assert policy["quiet_until"].startswith("2026-10-05T09:30:00+05:30")
     assert policy["sound_min_gap_seconds"] == 60 and policy["queue_visible_max"] == 15

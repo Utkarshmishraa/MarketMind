@@ -19,7 +19,11 @@ entry:
   # T-362 (B-004): ENFORCED at approval from the live quote: the ask (what a buyer pays now) may be at most this many
   # percent above the card's entry premium. Practitioner convention, no exchange standard exists (docs/designs/T-362.md).
   max_premium_chase_percent: 10.0 # UNVALIDATED
-  last_new_entry_time_ist: "14:45" # no new entries after this time (HH:MM, IST)
+  # T-874 (owner 16 Oct: "there should be no such personal rules, this is a market standard application"): the owner's
+  # 14:45 was a personal rule. An option idea's levels are built from the underlying's spot, which is frozen from the
+  # index / CAS-stock continuous close until the official close (NSE/CMTR/73362 s.6.5; config/session_schedule.yaml), so
+  # the last new entry is that sourced boundary, resolved per day (15:15 since 3 Aug 2026; 15:30 before).
+  last_new_entry_time_ist: "INDEX.close"
 
 option_quality:
   max_bid_ask_spread_percent: 2.0 # UNVALIDATED — spread as % of option premium
@@ -38,7 +42,9 @@ option_quality:
   min_days_to_expiry: 1
 
 session_rules:
-  opening_session_no_trade_minutes: 15  # no new entries in first 15 min (09:15–09:30)
+  # T-874: REMOVED (was the owner's "no entries in the first 15 minutes"; no exchange rule; idea_gate check opening_window
+  # is retired in risk_gate.REMOVED_CHECKS). null = no opening no-trade window.
+  opening_session_no_trade_minutes: null
   # UNVALIDATED — some strategies avoid the opening 30 min
 
 # T-181 idea risk gate, T-362 (audit 6 Oct 2026, D-006): every stock / option idea card in the approval inbox is
@@ -55,15 +61,18 @@ idea_gate:
   # annotate: show the verdict only (approval not gated). Any other or missing value is treated as enforce.
   mode: enforce
   min_override_chars: 10
-  market_open_ist: "09:15"        # session start (HH:MM, IST) that opening_session_no_trade_minutes counts from
+  market_open_ist: "CM_CAS.open"  # T-873: the continuous-session open from config/session_schedule.yaml (09:15 in every
+                                  # era so far, NSE circulars; was a literal) that opening_session_no_trade_minutes counts from
   entry_events: [NEW_IDEA, IDEA, ACTIVATED, WATCHLIST]   # events the gate evaluates; every other event gets N/A
   # I-003: notices that are shown in the queue but are not an entry; they can never be approved (409).
   not_approvable_events: [APPROACHING]
   # Q-012: stock ideas cannot be approved later than this many minutes before the continuous close of the cash
   # market (mia/market_schedule.py, segment CM_CAS: 15:15 since 3 Aug 2026 -> last approval 15:00).
-  equity_entry_cutoff_minutes_before_close: 15
+  # T-874: 0 = the sourced boundary itself (continuous trading in F&O stocks ends 15:15 since 3 Aug 2026, NSE/CMTR/74466);
+  # was a 15-minute house margin
+  equity_entry_cutoff_minutes_before_close: 0
   checks:                         # which checks apply per idea kind
-    OPTION: [fo_ban, market_session, expiry, last_entry_time, opening_window, bid_ask_spread, option_volume,
+    OPTION: [fo_ban, market_session, expiry, last_entry_time, bid_ask_spread, option_volume,
              option_oi, quote_vs_levels, premium_chase, risk_reward, historical_expectancy]
     EQUITY: [market_session, last_entry_time, risk_reward]
   # A FAIL of these is never approvable, not even with an override reason (exchange ban, a void card, an expired

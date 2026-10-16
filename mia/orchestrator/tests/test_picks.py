@@ -50,7 +50,7 @@ def lv(ltp, **extra):
 def test_config_resolves_from_risk_and_ideas_yaml():
     cfg = picks.load_config()
     assert cfg["max_picks"] == 5 and cfg["max_triggered"] == 5 and cfg["min_rr"] == 1.5
-    assert cfg["last_entry"].strftime("%H:%M") == "14:45" and cfg["buffer_pct"] == 0.1
+    assert cfg["last_entry"].strftime("%H:%M") == "15:15" and cfg["buffer_pct"] == 0.1   # T-874: INDEX.close (CAS era)
     assert [t.strftime("%H:%M") for t in cfg["rescore"]] == ["09:30", "09:45", "10:15", "11:00", "12:00", "13:00"]
     assert sum(cfg["weights"].values()) == 100
 
@@ -59,13 +59,15 @@ def test_personal_daily_cap_is_an_advisory_guardrail_of_five_and_loss_values_are
     """T-362 / D-006: the user's values moved from risk.yaml trading.* to the ADVISORY guardrails (default off)."""
     risk = yaml.safe_load((CONFIG / "risk.yaml").read_text(encoding="utf-8"))
     guard = yaml.safe_load((CONFIG / "guardrails.yaml").read_text(encoding="utf-8"))
-    assert "trading" not in risk and guard["enabled"] is True   # D-32 (user, 9 Oct): advisory notes on
-    assert guard["trades_per_day"] == 10   # user 8 Oct 2026 (second risk opinion): warn from the 10th trade
+    # T-882 (owner 16 Oct 2026: no personal rules): the guardrails are off and the personal values removed
+    assert "trading" not in risk and guard["enabled"] is False
+    assert guard["trades_per_day"] is None and guard["cooldown_after_loss_minutes"] is None
     # T-400 (8 Oct 2026): the per-trade and daily rupee test values are removed completely
     assert "daily_loss_rupees" not in guard and "per_trade_loss_rupees" not in guard
     registry = yaml.safe_load((CONFIG / "settings_registry.yaml").read_text(encoding="utf-8"))
     entry = next(e for e in registry["settings"] if e["id"] == "limits.max_trades_per_day")
-    assert entry["default"] == 10 and entry["enforcement"] == "ADVISORY"
+    # T-882: no personal default; still ADVISORY (never a gate, D-006)
+    assert entry["default"] is None and entry["enforcement"] == "ADVISORY"
 
 
 def test_missing_config_fails_closed(tmp_path):
@@ -277,7 +279,8 @@ def test_invalid_before_trigger_when_the_stop_side_is_breached():
 
 def test_expired_after_the_last_entry_time_and_at_session_end():
     cfg = make_cfg(confirm_on_close=False)
-    state, row = run_series("BUY", [97.0], cfg, start=at(14, 46))
+    cfg = make_cfg(confirm_on_close=False, last_entry=datetime(2026, 1, 1, 14, 0).time())   # a last entry before the end
+    state, row = run_series("BUY", [97.0], cfg, start=at(14, 1))
     assert row["status"] == "EXPIRED" and "last-entry" in state["events"][-1]["detail"]
     state2, row2 = run_series("BUY", [97.0], make_cfg(confirm_on_close=False, last_entry=datetime(2026, 1, 1, 15, 31).time()),
                               start=at(15, 31))

@@ -546,15 +546,15 @@ export function closedReview(t = {}, {config, oneR, now = Date.now()} = {}) {
   // 2 entry window
   if (t.carried || t.entry_at_basis === 'CARRIED_FROM_EARLIER_SESSION') {
     checks.push({id: 'window', label: 'Entry inside the entry window', status: 'N/A', detail: 'carried from an earlier session'});
-  } else if (!f.marketOpen || !isNum(f.openingMinutes) || !f.lastEntry) {
-    checks.push({id: 'window', label: 'Entry inside the entry window', status: UNAVAILABLE, detail: 'risk.yaml market_open_ist / opening_session_no_trade_minutes / last_new_entry_time_ist not readable'});
+  } else if (!f.marketOpen || !f.lastEntry) {   // T-874: no opening no-trade window (minutes 0 when unset)
+    checks.push({id: 'window', label: 'Entry inside the entry window', status: UNAVAILABLE, detail: 'risk.yaml market_open_ist / last_new_entry_time_ist not readable'});
   } else {
     const [h, m] = f.marketOpen.split(':').map(Number);
-    const startMin = h * 60 + m + Number(f.openingMinutes);
+    const startMin = h * 60 + m + (isNum(f.openingMinutes) ? Number(f.openingMinutes) : 0);
     const start = `${String(Math.floor(startMin / 60)).padStart(2, '0')}:${String(startMin % 60).padStart(2, '0')}`;
     const at = istHM(t.entry_at);
     checks.push(at == null ? {id: 'window', label: 'Entry inside the entry window', status: UNAVAILABLE, detail: 'entry time unknown'}
-      : {id: 'window', label: `Entry inside ${start}–${f.lastEntry}`, status: at >= start && at <= f.lastEntry ? 'KEPT' : 'BROKEN', detail: `entry ${at} (risk.yaml)`});
+      : {id: 'window', label: `Entry inside ${start}–${f.lastEntry}`, status: at >= start && at <= f.lastEntry ? 'KEPT' : 'BROKEN', detail: `entry ${at} (exchange session: the spot freezes at ${f.lastEntry})`});
   }
   // 3 chase limit
   checks.push({id: 'chase', label: `Fill within the chase limit${isNum(f.chasePct) ? ` ${f.chasePct}%` : ''}`, status: UNAVAILABLE,

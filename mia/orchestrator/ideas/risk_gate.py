@@ -33,7 +33,9 @@ LABELS = {"risk_reward": "Reward : risk", "last_entry_time": "Last entry time",
           "historical_expectancy": "Backtest expectancy", "fo_ban": "F&O ban list"}
 QUOTE_REASON = "needs a live quote at approval"
 # D-006: personal limits are not gates. Listed names are skipped by evaluate() (a stale config cannot revive them).
-REMOVED_CHECKS = frozenset({"per_trade_risk", "daily_loss_remaining", "trades_per_day", "cooldown_after_stop"})
+# T-874 (owner 16 Oct: no personal rules): opening_window (the owner's "no entries in the first 15 minutes") is retired.
+REMOVED_CHECKS = frozenset({"per_trade_risk", "daily_loss_remaining", "trades_per_day", "cooldown_after_stop",
+                            "opening_window"})
 # A FAIL of these can never be approved, with or without an override reason (exchange rule / the card is void).
 DEFAULT_NON_OVERRIDABLE = ("fo_ban", "quote_vs_levels", "expiry", "market_session")
 IDEAS_CONFIG = Path(__file__).resolve().parents[2] / "config" / "ideas.yaml"
@@ -232,10 +234,18 @@ def _last_entry_time(subject, context, config, gate):
         if cutoff is None:
             return _check("last_entry_time", "UNAVAILABLE", reason="session schedule has no cash-market close for this day")
     else:
-        cutoff = _hhmm((config.get("entry") or {}).get("last_new_entry_time_ist"))
+        # T-874: a session-schedule anchor ('INDEX.close': the spot the levels use freezes then) or 'HH:MM'
+        spec = (config.get("entry") or {}).get("last_new_entry_time_ist")
+        import market_schedule
+        try:
+            cutoff = market_schedule.resolve_time(spec, at.date()) if spec else None
+        except Exception:  # noqa: BLE001 - unreadable value: the check cannot run (UNAVAILABLE, never PASS)
+            cutoff = None
         if cutoff is None:
             return _missing("last_entry_time", "entry.last_new_entry_time_ist")
-    ok = at.time().replace(tzinfo=None) <= cutoff
+    # T-874: the cut-off is the end of continuous trading (sourced boundary); the session is [open, close), so an entry
+    # AT the boundary is outside it
+    ok = at.time().replace(tzinfo=None) < cutoff
     return _check("last_entry_time", "PASS" if ok else "FAIL", at.strftime("%H:%M"), cutoff.strftime("%H:%M"), "IST",
                   f"{word} at {at:%H:%M} IST {'before' if ok else 'after'} the {cutoff:%H:%M} last-entry cut-off")
 
@@ -244,13 +254,18 @@ def _opening_window(subject, context, config, gate):
     minutes = _num((config.get("session_rules") or {}).get("opening_session_no_trade_minutes"))
     if minutes is None:
         return _missing("opening_window", "session_rules.opening_session_no_trade_minutes")
-    start = _hhmm(gate.get("market_open_ist"))
-    if start is None:
-        return _missing("opening_window", "idea_gate.market_open_ist")
     when = _eval_time(subject, context, "opening_window")
     if isinstance(when, dict):
         return when
     at, word = when
+    # T-873: the open is a session-schedule anchor ('CM_CAS.open', NSE circulars) resolved for the day (or 'HH:MM')
+    import market_schedule
+    try:
+        start = market_schedule.resolve_time(gate.get("market_open_ist"), at.date()) if gate.get("market_open_ist") else None
+    except Exception:  # noqa: BLE001 - an unreadable value: the check cannot run (UNAVAILABLE, never PASS)
+        start = None
+    if start is None:
+        return _missing("opening_window", "idea_gate.market_open_ist")
     opens = datetime.combine(at.date(), start, IST) + timedelta(minutes=minutes)
     ok = at >= opens
     return _check("opening_window", "PASS" if ok else "FAIL", at.strftime("%H:%M"), opens.strftime("%H:%M"), "IST",

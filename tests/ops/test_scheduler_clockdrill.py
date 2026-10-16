@@ -491,19 +491,16 @@ def test_insight_snapshot_recorder_gate(day, hh, mm, expected):
 
 
 # ------------------------------------------------------------------------------------------------ alerts quiet window
-def test_opening_quiet_window_starts_at_the_open_and_follows_risk_yaml():
+def test_opening_quiet_window_is_off_now_that_the_owner_rule_is_removed():
+    # T-874 (owner 16 Oct: no personal rules): the opening no-trade window (and the alert quiet window that followed it)
+    # is removed, so no time of day is quiet
     ab = pytest.importorskip("orchestrator.alert_budget")
     cfg = ab.load_config()
     risk = yaml.safe_load((ROOT / "mia" / "config" / "risk.yaml").read_text(encoding="utf-8"))
-    minutes = (risk["session_rules"])["opening_session_no_trade_minutes"]
-    assert minutes and cfg["opening_quiet_minutes"] == float(minutes)
-    for day in DAYS.values():                       # the window is time-of-day only; no alert is raised on a closed day anyway
-        open_ = at(day, 9, 15)
-        assert not ab.in_quiet_window(open_ - timedelta(seconds=1), cfg)
-        assert ab.in_quiet_window(open_, cfg)
-        assert ab.in_quiet_window(open_ + timedelta(minutes=minutes) - timedelta(seconds=1), cfg)
-        assert not ab.in_quiet_window(open_ + timedelta(minutes=minutes), cfg)
-        assert not ab.in_quiet_window(at(day, 12, 0), cfg)
+    assert risk["session_rules"]["opening_session_no_trade_minutes"] is None and cfg["opening_quiet_minutes"] == 0
+    for day in DAYS.values():
+        for hh, mm in ((9, 15), (9, 20), (12, 0)):
+            assert not ab.in_quiet_window(at(day, hh, mm), cfg)
 
 
 # ------------------------------------------------------------------------------------------------ nightly bundle 19:20, study 19:45

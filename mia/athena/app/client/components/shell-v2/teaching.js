@@ -26,7 +26,7 @@ export function phaseWhy(phase, config) {
       return `${base} For the first ${t.openingMinutes ?? '?'} minutes after the open no new entries are taken (risk.yaml session_rules.opening_session_no_trade_minutes) and new idea alerts are collected quietly (alerts.yaml opening_quiet). CRITICAL alerts on held trades are unaffected.`;
     case 'SESSION':
     case 'LASTHOUR':
-      return `${base} Entries to ${at(t.lastEntry)} (risk.yaml entry.last_new_entry_time_ist, a policy). Stocks with derivatives stop continuous trading at ${at(t.auction?.[0])} for the closing auction; F&O trades to ${at(t.foCont?.[1])}.`;
+      return `${base} Entries to ${at(t.lastEntry)}, when the index and the stocks with derivatives stop continuous trading and the spot the levels use freezes (NSE/CMTR/73362). Stocks with derivatives stop continuous trading at ${at(t.auction?.[0])} for the closing auction; F&O trades to ${at(t.foCont?.[1])}.`;
     case 'AUCTION':
     case 'POSTAUCTION':
       return auctionWhy(phase, config);

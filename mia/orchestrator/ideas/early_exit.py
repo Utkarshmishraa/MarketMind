@@ -96,7 +96,9 @@ def load_config(path: Path | None = None) -> dict:
             "index": {"enabled": flag("index_alignment"),
                       "confirm_bars": _number(raw["index_alignment"], "confirm_bars", "index_alignment", integer=True)},
             "time_stop": {"enabled": flag("time_stop"),
-                          "last_exit": time.fromisoformat(str(raw["time_stop"]["last_exit_ist"])),
+                          # T-873: 'HH:MM' or a session-schedule anchor ('INDEX.close'), resolved per day
+                          "last_exit": last_exit_on(raw["time_stop"]["last_exit_ist"], datetime.now(IST).date()),
+                          "last_exit_spec": raw["time_stop"]["last_exit_ist"],
                           "minutes_before": _number(raw["time_stop"], "minutes_before", "time_stop")},
             "near_stop": {"enabled": flag("near_stop"),
                           "within_pct": _number(raw["near_stop"], "within_pct_of_risk", "near_stop"),
@@ -325,9 +327,22 @@ def _cause_index(trade, bars, ctx):
                          "bar_time": sess[last].ts.isoformat()}}
 
 
+def last_exit_on(spec, day) -> time:
+    """T-873: the plan's last-exit time on ``day``: a schedule anchor (config/session_schedule.yaml, NSE circulars) or
+    an 'HH:MM' policy literal. Raises when the schedule has no such anchor for the day (callers fail closed)."""
+    import market_schedule
+    resolved = market_schedule.resolve_time(spec, day)
+    if resolved is None:
+        raise ValueError(f"time_stop.last_exit_ist {spec!r}: no schedule anchor for {day}")
+    return resolved
+
+
 def _cause_time(trade, bars, ctx):
     cfg, now = ctx["cfg"]["time_stop"], ctx["now"]
-    last_exit = datetime.combine(now.astimezone(IST).date(), cfg["last_exit"], IST)
+    day = now.astimezone(IST).date()
+    exit_t = last_exit_on(cfg["last_exit_spec"], day) if cfg.get("last_exit_spec") is not None else cfg["last_exit"]
+    cfg = {**cfg, "last_exit": exit_t}
+    last_exit = datetime.combine(day, exit_t, IST)
     if not last_exit - timedelta(minutes=cfg["minutes_before"]) <= now < last_exit:
         return None
     left = round((last_exit - now).total_seconds() / 60, 1)

@@ -71,6 +71,38 @@ def _hhmm(value: Any, name: str) -> dtime:
         raise PicksConfigError(f"{name}: not HH:MM ({value!r})") from exc
 
 
+def _schedule_time(value: Any, name: str, day) -> dtime:
+    """T-873: 'HH:MM' (a labelled policy literal) or a session-schedule anchor ('CM_CAS.close'), resolved for ``day``."""
+    import market_schedule
+    try:
+        resolved = market_schedule.resolve_time(value, day)
+    except Exception as exc:  # noqa: BLE001 - a bad value is a config error
+        raise PicksConfigError(f"{name}: not HH:MM or a schedule anchor ({value!r})") from exc
+    if resolved is None:
+        raise PicksConfigError(f"{name}: the session schedule has no {value!r} for {day}")
+    return resolved
+
+
+def session_end_on(cfg: dict, day) -> dtime:
+    """T-873: when picks stop tracking on ``day`` (the anchor resolved in that day's schedule era)."""
+    spec = cfg.get("session_end_spec")
+    if spec is None:
+        return cfg["session_end"]
+    try:
+        return _schedule_time(spec, "session_end_ist", day)
+    except PicksConfigError:
+        return cfg["session_end"]
+
+
+def session_open_on(day) -> dtime | None:
+    """T-873: the continuous-session open from the schedule (was a 09:15 literal); None when the schedule is unreadable."""
+    import market_schedule
+    try:
+        return market_schedule.resolve_time("CM_CAS.open", day)
+    except Exception:  # noqa: BLE001 - unreadable schedule: no session (fail closed)
+        return None
+
+
 def _num(value: Any) -> float | None:
     """A finite number or None (T375-F3: NaN and +-inf are not levels; bool and str are not numbers)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
@@ -96,8 +128,10 @@ def load_config(picks_path: Path | None = None, risk_path: Path | None = None,
             "replace_margin": float(board["replace_margin"]), "evaluate_seconds": max(1.0, float(board["evaluate_seconds"])),
             "near_atr": float(tracking["near_atr"]), "near_exit_factor": float(tracking["near_exit_factor"]),
             "confirm_on_close": bool(tracking["confirm_on_close"]),
-            "last_entry": _hhmm(tracking.get("last_entry_ist") or entry.get("last_new_entry_time_ist"), "last_entry"),
-            "session_end": _hhmm(tracking["session_end_ist"], "session_end_ist"),
+            "last_entry": _schedule_time(tracking.get("last_entry_ist") or entry.get("last_new_entry_time_ist"), "last_entry",
+                                         datetime.now(IST).date()),   # T-874: may be a schedule anchor
+            "session_end": _schedule_time(tracking["session_end_ist"], "session_end_ist", datetime.now(IST).date()),
+            "session_end_spec": tracking["session_end_ist"],   # T-873: resolved per day by session_end_on
             "max_tick_age": float(tracking["max_tick_age_seconds"]),
             "engine_timeout": float(tracking["engine_timeout_seconds"]),
             "lookups_max": int(tracking["indicator_lookups_max"]),
@@ -421,7 +455,7 @@ def advance_row(state: dict, row: dict, live: dict, now: datetime, cfg: dict) ->
     level = trigger_level(lv["entry"], side, cfg["buffer_pct"])
     atr = row["src"].get("atr")
     if row["phase"] == "PRE":
-        if tnow >= cfg["session_end"]:
+        if tnow >= session_end_on(cfg, now.astimezone(IST).date()):
             row["phase"] = "DONE"
             _set_status(state, now, row, "EXPIRED", ltp, "session ended before the trigger")
             return
@@ -469,7 +503,7 @@ def advance_row(state: dict, row: dict, live: dict, now: datetime, cfg: dict) ->
                 _set_status(state, now, row, "NEAR", ltp, f"{dist:.2f} ATR from the level")
             return
     # phase OPEN: follow the trade on the underlying
-    if tnow >= cfg["session_end"]:
+    if tnow >= session_end_on(cfg, now.astimezone(IST).date()):
         row["outcome"] = _outcome(row, "OPEN_AT_CLOSE", row.get("ltp"), now)
         row["phase"] = "DONE"
         emit(state, now, row, "SESSION_END", row.get("ltp"), f"still open at the close, R {row['outcome']['r']}")
@@ -881,13 +915,14 @@ class PicksService:
                     weekday = bool(MarketSessionEngine().is_market_open_today(local.date()))
                 except Exception:  # noqa: BLE001 - an unreadable calendar keeps the weekday rule
                     pass
-            after_end = local.time() >= cfg["session_end"]
+            end = session_end_on(cfg, local.date())
+            after_end = local.time() >= end
             notes: list[str] = []
             scanner_reply = await self.fetch("/scanner")
             scanner = scanner_reply[1] if scanner_reply and scanner_reply[0] == 200 and isinstance(scanner_reply[1], dict) else None
             engine = "UNREACHABLE" if scanner is None else ("STALE" if scanner.get("stale") else "OK")
             session_open = bool(scanner.get("session_open")) if scanner and engine == "OK" else (
-                weekday and dtime(9, 15) <= local.time() < cfg["session_end"])
+                weekday and (session_open_on(local.date()) or dtime.max) <= local.time() < end)
             sources: dict = {}
             excluded: dict = {}
             if weekday and not (after_end and state["formed_at"] is None):

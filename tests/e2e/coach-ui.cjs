@@ -173,7 +173,7 @@ function picks() {
       assert.equal(await pop.isVisible(), true);
       assert.equal(await pop.getAttribute('role'), 'dialog');
       const rows = await pop.locator('.coach-check').evaluateAll(ns => ns.map(n => [n.className.replace('coach-check ', ''), n.querySelector('.coach-check-label').textContent]));
-      assert.equal(rows.length, 8);
+      assert.equal(rows.length, 7);   // T-874: the opening quiet-window item is removed (no opening no-trade window)
       const st = Object.fromEntries(rows.map(([c, l]) => [l, c]));
       assert.equal(st['Reward : risk clears the minimum'], 'is-pass');
       assert.equal(st["One lot's all-in stop risk is within your 1R"], 'is-pass');

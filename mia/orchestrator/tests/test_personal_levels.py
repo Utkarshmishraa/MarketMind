@@ -53,7 +53,8 @@ def test_option_levels_reuse_staged_engine_and_label():
     assert risk["rupees_to_stop"] == round((51.0 - stop) * 700, 2) and risk["lots"] == 2
     # T-400: no guardrail rupee limit any more; without 1R (not passed here) the budget is unknown, with its reason
     assert "per_trade_limit" not in risk and "daily_limit" not in risk and risk["budget"] is None
-    assert risk["budget_reason"] == "1R unavailable"
+    # T-882: no personal 1R exists; the reason says so (facts only), no budget label
+    assert risk["budget_reason"] == "no personal 1R (T-882): facts only" and risk["budget_label"] is None
     assert risk["reward_risk_t1"] == round((targets[0] - 51.0) / (51.0 - stop), 2)
     assert [c["name"] for c in risk["checks"]] == ["risk_reward"]      # the removed helpers are gone (review M5)
     assert out["trailing"]["mode"] == PARAMS["exits"]["trailing"]["mode"]
@@ -256,4 +257,5 @@ def test_risk_block_ignores_a_legacy_trading_block_and_shows_no_budget_without_o
     monkeypatch.setattr(guardrails, "load", lambda path=None: {"enabled": False, "trades_per_day": 5})
     out = lv.risk_block(50.0, 42.0, [60.0], 350, 350, RISK[0], "v", one_r_reason="Kite margins not read yet today")
     assert out["budget"] is None and out["max_trades_per_day"] is None and out["size_flag"] is None
-    assert out["budget_reason"] == "Kite margins not read yet today" and "daily_limit" not in out
+    # T-882: without 1R the reason is the removal, not a Kite read problem (no personal 1R exists)
+    assert out["budget_reason"] == "no personal 1R (T-882): facts only" and "daily_limit" not in out

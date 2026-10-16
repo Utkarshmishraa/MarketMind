@@ -45,7 +45,8 @@ describe('schedule and config are read, not hard-coded', () => {
     expect(schedule.eras[1].sources.length).toBeGreaterThan(0);
   });
   it('reads the labelled limits from risk.yaml and ideas.yaml', () => {
-    expect(config.rules).toEqual({ openingMinutes: 15, lastEntry: '14:45' });
+    // T-874: the owner's opening window is removed; the last entry is the sourced anchor (resolved by the schedule)
+    expect(config.rules).toEqual({ openingMinutes: null, lastEntry: 'INDEX.close' });
     expect(config.staleSeconds).toBe(120);
   });
   it('moves with the schedule: a shifted auction window moves the freeze', () => {
@@ -115,7 +116,7 @@ describe('phase states', () => {
   it('EARLY before the pre-open, PREOPEN, OPENING, SESSION, AUCTION, POSTAUCTION, CLOSED', () => {
     expect(at('08:55:00').id).toBe('EARLY');
     expect(at('09:05:00').id).toBe('PREOPEN');
-    expect(at('09:16:00').id).toBe('OPENING');
+    expect(at('09:16:00').id).toBe('SESSION');   // T-874: no OPENING phase (no opening no-trade window)
     expect(at('13:00:00').id).toBe('SESSION');
     expect(at('15:20:00').id).toBe('AUCTION');
     expect(at('15:37:00').id).toBe('POSTAUCTION');
@@ -124,8 +125,8 @@ describe('phase states', () => {
   it('labels every boundary from the schedule and risk.yaml', () => {
     expect(phaseLabel(at('08:55:00'))).toBe('EARLY · pre-open from 09:00 · opens 09:15');
     expect(phaseLabel(at('09:05:00'))).toContain('pre-open prices from about 09:08');
-    expect(phaseLabel(at('09:16:00'))).toBe('OPENING · no new entries until 09:30 (risk.yaml opening_session_no_trade_minutes 15)');
-    expect(phaseLabel(at('13:00:00'))).toBe('IN SESSION · entries to 14:45 · F&O to 15:40');
+    expect(phaseLabel(at('09:16:00'))).toBe('IN SESSION · entries to 15:15 · F&O to 15:40');   // T-874
+    expect(phaseLabel(at('13:00:00'))).toBe('IN SESSION · entries to 15:15 · F&O to 15:40');
     expect(phaseLabel(at('15:20:00'))).toBe('CLOSING AUCTION 15:15–15:35 · options trade to 15:40 · spot frozen');
     expect(phaseLabel(at('16:00:00'))).toBe('CLOSED · session of Thu 08 Oct · index close 15:35 · F&O 15:40');
   });
@@ -234,7 +235,7 @@ describe('09:16 on a gap day (must-fix 3)', () => {
     expect(fromOpen(indexRow('NIFTY'), at('09:05:00'))).toBeNull();
     const { html } = page(ist(D, '09:20:00'));
     expect(html).toContain('data-testid="open-marker"');
-    expect(text(html)).toContain('OPENING · no new entries until 09:30');
+    expect(text(html)).toContain('IN SESSION · entries to 15:15');   // T-874: no opening no-trade window
   });
   it('T-835 movers "vs open" ranks by the day open once trading opens; UNAVAILABLE without an open or before the open', () => {
     const session = {id: 'SESSION'};

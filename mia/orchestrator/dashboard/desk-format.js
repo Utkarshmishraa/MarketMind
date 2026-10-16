@@ -316,7 +316,7 @@
       : num(z.loss_per_lot_at_stop) ? `With 1 lot, the loss to the stop is ${money(z.loss_per_lot_at_stop)} before charges; the all-in loss is ${UNK}.`
         : `The loss for 1 lot is ${UNK} (details below).`;
     const cards = [
-      keyCard('1 R', num(or) ? money(or) : UNK, 'your planned risk', num(or) ? '' : 'act'),
+      keyCard('Cash per lot', num(z.cash_per_lot) ? money(z.cash_per_lot) : UNK, 'premium + buy charges', num(z.cash_per_lot) ? '' : 'act'),   // T-882: no 1R
       keyCard('Loss at stop', num(allIn) ? money(allIn) : UNK, '1 lot, all-in', num(allIn) ? '' : 'act'),
       keyCard('Lots that fit', num(z.lots_that_fit) ? String(z.lots_that_fit) : UNK, 'advisory only', num(z.lots_that_fit) ? '' : 'act'),
       keyCard('Worst case', num(z.worst_case_per_lot) ? money(z.worst_case_per_lot) : UNK, 'per lot, premium to zero', num(z.worst_case_per_lot) ? '' : 'act'),
@@ -459,7 +459,7 @@
 
   /** One line per word, beginner wording (shown under the key figures). */
   const PLAIN_TERMS = Object.freeze({
-    R: '1 R = your planned risk per trade (risk budget). 0.5 R = half of it.',
+    R: 'R = this trade\'s own risk at its stop (no personal 1R exists, T-882). 0.5 R = half of it.',
     tradeR: '1 trade R = what this trade loses if its stop at entry is hit. +2 trade R = a profit twice that size.',
     stopAtEntry: 'The stop when the trade was entered; trade R is measured from it even after the stop moves.',
     charges: 'Brokerage, STT, exchange fees, stamp duty and GST. Net = gross − charges.',

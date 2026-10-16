@@ -139,8 +139,8 @@ def compute(one_r: float | None, daily_limit_r: float | None, legs: list[dict] |
                            "method": "review M1: open legs from the average entry to the current stop, all charges; "
                                      "a leg's locked profit is not spent (each open leg clipped at 0)",
                            "slippage_basis": "costs.yaml fallback percent per side (UNCALIBRATED), labelled"}
-    if one_r is None or one_r <= 0:
-        out["unavailable"]["daily_budget"] = "1R unavailable (risk budget)"
+    if one_r is None or one_r <= 0:   # T-882: no personal daily budget; realised net and open risk are still facts
+        out["unavailable"]["daily_budget"] = "removed (T-882): no personal daily budget"
     elif k is None or k <= 0:
         out["unavailable"]["daily_budget"] = "daily_limit_r missing or not positive (config/risk_budget.yaml)"
     else:

@@ -150,8 +150,9 @@ def risk_block(entry: float, stop: float, targets: list[float], quantity: int, l
     budget = _num(one_r) if _num(one_r) is not None and one_r > 0 else None
     fit = None if budget is None or one_lot <= 0 else int(budget // one_lot)
     size_flag = None if fit is None else "SKIP_SIZE" if fit < 1 else ("OVER_BUDGET" if lots > fit else None)
-    sizing = {"budget": budget, "budget_label": "1R (Kite start-of-day cash x your risk_pct)",
-              "budget_reason": None if budget is not None else (one_r_reason or "1R unavailable"),
+    # T-882 (owner 16 Oct: no personal rules): no 1R exists any more; the facts (rupees to the stop) remain
+    sizing = {"budget": budget, "budget_label": None,
+              "budget_reason": None if budget is not None else "no personal 1R (T-882): facts only",
               "risk_at_stop": rupees, "one_lot_risk": round(one_lot, 2), "lots_that_fit": fit,
               "size_flag": size_flag,
               "size_text": None if size_flag is None else (

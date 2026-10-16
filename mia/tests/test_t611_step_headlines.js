@@ -11,10 +11,11 @@ const M = require(path.join(__dirname, '../orchestrator/dashboard/desk-model.js'
 const NOW = Date.parse('2026-10-13T06:00:00Z');   // Tue 13 Oct 2026 11:30 IST (SIMULATED clock)
 const iso = minAgo => new Date(NOW - minAgo * 60000).toISOString();
 const schedule = {segments: {FO: {continuous: ['09:15', '15:40']}, INDEX: {continuous: ['09:15', '15:15']}}, verified: true, new_alerts_allowed: true};
-const budget = {one_r: 6000, risk_pct: 2, equity: 300000, max_capital_per_trade_rupees: 12000, confirmed: true};
+const budget = {one_r: 6000, risk_pct: 2, equity: 300000, live_cash: 285000, max_capital_per_trade_rupees: 12000, confirmed: true};
 const riskDay = {daily_budget: 18000, daily_limit_r: 3, one_r: 6000, realised_net: -1260.5, open_risk: 1724.28, used: 2984.78, remaining: 15015.22, used_pct: 16.6, unavailable: {}, legs: []};
-const sizing = {fit: 'FITS', lots_that_fit: 1, lots_that_fit_by_risk: 4, lots_that_fit_by_capital: 1, binding: ['capital'], loss_per_lot_at_stop: 1300, costs_per_lot: 62.7,
-  slippage_per_lot: 70.2, loss_per_lot_all_in: 1432.9, loss_per_lot_all_in_r: 0.24, worst_case_per_lot: 6512.4, worst_case_r: 1.09, unavailable: {}, notes: []};
+// T-882: the server sizing has no lots by risk or capital and no R figures; the Kite cash binds
+const sizing = {fit: 'FITS', lots_that_fit: 43, lots_that_fit_by_risk: null, lots_that_fit_by_cash: 43, lots_that_fit_by_capital: null, binding: ['cash'], loss_per_lot_at_stop: 1300, costs_per_lot: 62.7,
+  slippage_per_lot: 70.2, loss_per_lot_all_in: 1432.9, loss_per_lot_all_in_r: null, worst_case_per_lot: 6512.4, worst_case_r: null, unavailable: {}, notes: []};
 const contract = sym => ({tradingsymbol: sym, option_type: 'CE', lot_size: 65, underlying: 'NIFTY', strike: 25100, instrument_token: 9100, expiry: '2026-10-27'});
 const idea = (id, over = {}) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', title: id, event_at: iso(5), message: 'SIMULATED',
   payload: {symbol: 'NIFTY', event_type: 'NEW_IDEA', price: 100, idea_id: `i-${id}`, contract: contract(`NIFTY26OCT${id}CE`), detail: {stop: 80, targets: [130, 150], reasons: ['SIMULATED']}},
@@ -72,9 +73,11 @@ test('idea to approve: Checks PASS, Backtest n= with UNPROVEN, 1 lot loses ... R
   assert.match(fact(by(st, 'evidence'), 'Checks'), /^PASS 1\/1$/);
   assert.match(fact(by(st, 'evidence'), 'Backtest'), /^n 101 · −₹128(\.00)?\/lot · UNPROVEN$/);
   assert.equal(by(st, 'evidence').headline.find(h => h.k === 'Backtest').tone, 'crit', 'a losing backtest is toned crit');
-  assert.match(fact(by(st, 'risk'), '1 lot loses'), /^₹1,432\.90? = 0\.24 R all-in$/);
-  assert.equal(fact(by(st, 'risk'), 'Lots that fit'), '1 · capital');
-  assert.equal(fact(by(st, 'risk'), 'Day budget'), '16.6 % used');
+  // T-882: rupees all-in, no R; the Kite cash binds; no day-budget headline, the Kite cash instead
+  assert.match(fact(by(st, 'risk'), '1 lot loses'), /^₹1,432\.90? all-in$/);
+  assert.equal(fact(by(st, 'risk'), 'Lots that fit'), '43 · cash');
+  assert.equal(fact(by(st, 'risk'), 'Day budget'), undefined);
+  assert.equal(fact(by(st, 'risk'), 'Kite cash'), '₹2,85,000');
   assert.match(fact(by(st, 'risk'), 'Worst case'), /premium to 0/);
   assert.equal(fact(by(st, 'idea'), 'Entry'), 'premium above 100.00', 'the unit is part of the fact');
   assert.match(fact(by(st, 'idea'), 'Stop'), /^80\.00 · −₹1,300(\.00)?\/lot \(−0\.22 R\)$/);
@@ -135,6 +138,8 @@ test('a missing value reads UNKNOWN / UNAVAILABLE (never 0): no sizing, no stop,
   assert.match(fact(by(p, 'trade'), 'LTP'), /age UNKNOWN$/);
   const i = M.caseSteps(bare.byKey.get('q:9'), {}, {now: NOW});
   assert.equal(fact(by(i, 'risk'), 'Lots that fit').split(' ')[0], 'UNAVAILABLE');
-  assert.equal(fact(by(i, 'risk'), 'Day budget'), 'UNAVAILABLE');
+  // T-882: no day-budget headline; an unread Kite cash reads UNAVAILABLE, never 0
+  assert.equal(fact(by(i, 'risk'), 'Day budget'), undefined);
+  assert.equal(fact(by(i, 'risk'), 'Kite cash'), 'UNAVAILABLE');
   assert.match(fact(by(i, 'evidence'), 'Backtest'), /^UNAVAILABLE/);
 });

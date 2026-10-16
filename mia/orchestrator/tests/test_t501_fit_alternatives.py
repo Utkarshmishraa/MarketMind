@@ -11,11 +11,13 @@ CFG = {"risk_pct": 0.5, "daily_limit_r": 3, "max_capital_per_trade_pct": 4, "con
        "allowance": {"include_costs": True, "include_slippage": True},
        "expectancy": {"wilson_z": 1.96, "kelly_fraction": 0.25}}
 CAPITAL = {"base": 300000.0, "source": "KITE_MARGINS", "live_cash": 286000.0, "unavailable": {}, "notes": []}
+# T-882: no 1R or capital cap any more; less than one lot fits when the Kite live cash is below the cash per lot
+LOW_CASH = {**CAPITAL, "live_cash": 7000.0}                    # one NIFTY lot at 120 needs 7,827.11
 OPTION_ORDER = ["LOWER_DELTA_SAME_EXPIRY", "FARTHER_EXPIRY", "DEBIT_SPREAD", "SKIP"]
 
 
 def budget():
-    return rb.build_budget(CFG, CAPITAL)                       # 1R 1,500; capital cap 12,000
+    return rb.build_budget(CFG, LOW_CASH)                      # T-882: Kite cash 7,000 < 7,827.11 per lot
 
 
 def size(entry=120.0, stop=96.0, lot_size=65, **kw):
@@ -26,8 +28,8 @@ def size(entry=120.0, stop=96.0, lot_size=65, **kw):
 
 
 def test_option_buy_that_does_not_fit_records_the_ordered_alternatives_and_keeps_the_stop():
-    s = size()                                                 # all-in 1,692.90 per lot > 1R 1,500
-    assert s["fit"] == "DOES_NOT_FIT" and s["lots_that_fit"] == 0
+    s = size()                                                 # T-882: cash per lot 7,827.11 > Kite cash 7,000
+    assert s["fit"] == "DOES_NOT_FIT" and s["lots_that_fit"] == 0 and s["binding"] == ["cash"]
     alt = s["alternatives"]
     assert [a["id"] for a in alt["ordered"]] == OPTION_ORDER
     assert [a["rank"] for a in alt["ordered"]] == [1, 2, 3, 4]
@@ -54,20 +56,22 @@ def test_debit_spread_is_not_suitable_for_an_intraday_hold():
 
 
 def test_non_option_kinds_record_skip_only():
-    eq = size(entry=13000.0, stop=12900.0, lot_size=1, kind="EQUITY")   # notional 13,000 > capital cap 12,000
-    assert eq["fit"] == "DOES_NOT_FIT"
-    assert [a["id"] for a in eq["alternatives"]["ordered"]] == ["SKIP"]
-    assert eq["alternatives"]["stop_used"] == 12900.0
+    # T-882: equity and short options were DOES_NOT_FIT only through the removed capital cap / 1R; their one remaining
+    # constraint is margin, which is UNAVAILABLE (never guessed), so they carry no alternatives and never "fit N"
+    eq = size(entry=13000.0, stop=12900.0, lot_size=1, kind="EQUITY")
+    assert eq["fit"] == "UNAVAILABLE" and eq["alternatives"] is None and "margin" in eq["unavailable"]
     short = size(kind="OPTION", side="SELL", daily={"one_r_available": 0.0, "unavailable": {}})
-    assert short["fit"] == "DOES_NOT_FIT" and [a["id"] for a in short["alternatives"]["ordered"]] == ["SKIP"]
+    assert short["fit"] == "UNAVAILABLE" and short["alternatives"] is None and "margin" in short["unavailable"]
 
 
 def test_fits_and_unavailable_records_carry_no_alternatives():
-    b = rb.build_budget({**CFG, "risk_pct": 1.0}, CAPITAL)     # 1R 3,000: one lot fits
+    b = rb.build_budget(CFG, CAPITAL)                          # T-882: Kite cash 286,000: 36 lots fit
     s = rb.idea_sizing(b, CFG, entry=120.0, stop=96.0, lot_size=65, targets=[150.0], costs=COSTS,
                        daily=daily_budget.compute(b["one_r"], b["daily_limit_r"], [], COSTS))
     assert s["fit"] == "FITS" and s["alternatives"] is None
-    u = size(daily=None)                                       # daily budget unknown: UNAVAILABLE, not DOES_NOT_FIT
+    # T-882: Kite live cash unknown: UNAVAILABLE, not DOES_NOT_FIT
+    nb = rb.build_budget(CFG, {**CAPITAL, "live_cash": None, "unavailable": {"live_cash": "Kite live cash unknown"}})
+    u = rb.idea_sizing(nb, CFG, entry=120.0, stop=96.0, lot_size=65, targets=[150.0], costs=COSTS, daily=None)
     assert u["fit"] == "UNAVAILABLE" and u["alternatives"] is None
 
 

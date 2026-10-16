@@ -120,7 +120,7 @@ def test_followup_card_wording_is_a_new_decision_never_an_update():
 def test_followup_goes_through_gates_independently():
     # risk gate: the flash entry (10:00) passes the equity cut-off; a follow-up opened at 15:15 fails it on its own
     config = risk_gate.load_config()[0]
-    late_bar = bar(23, 330, 331, 324, 325)   # 15:00-15:15 bar; follow-up entry at 15:15 IST
+    late_bar = bar(23, 330, 331, 324, 325)   # 15:00-15:15 bar; follow-up entry at 15:15 IST (T-874: at the CAS continuous close, outside the session)
     idea, _ = stopped(ON, stop_bar=late_bar)
     follow = positional_followup(idea, late_bar, 15, ctx(), ON)
 

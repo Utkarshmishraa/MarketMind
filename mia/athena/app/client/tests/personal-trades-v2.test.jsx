@@ -92,8 +92,8 @@ describe('config is read from MIA, not hard-coded', () => {
     expect(config.facts.planExitReminderMin).toBe(20);
     expect(config.facts.misFo).toBe('15:26');
     expect(config.facts.marketOpen).toBe('09:15');
-    expect(config.facts.openingMinutes).toBe(15);
-    expect(config.facts.lastEntry).toBe('14:45');
+    expect(config.facts.openingMinutes).toBe(0);      // T-874: the owner's opening window is removed
+    expect(config.facts.lastEntry).toBe('15:15');     // T-874: INDEX.close resolved (the spot freezes then)
     expect(config.facts.indices).toContain('NIFTY');
     expect(config.calendar.holidays).toContain('2026-10-02');
   });
@@ -211,7 +211,7 @@ describe('stops, time and the closed-trade review', () => {
     expect(good.broken).toEqual([]);
     expect(good.learn).toBe('Nothing broken.');
     expect(good.checks.find(c => c.id === 'chase').status).toBe('UNAVAILABLE');   // needs the alert link (T-391.3)
-    const late = closedReview({ ...C1, exit_at: at('15:22:00'), entry_at: at('09:20:00') }, { config, now: NOW });
+    const late = closedReview({ ...C1, exit_at: at('15:22:00'), entry_at: at('15:16:00') }, { config, now: NOW });   // T-874: after 15:15
     expect(late.broken.map(c => c.id).sort()).toEqual(['plan', 'window']);
   });
   it('rule adherence and trade-R buckets count only measured trades', () => {

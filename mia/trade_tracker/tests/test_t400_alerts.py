@@ -83,6 +83,7 @@ def env(tmp_path):
     up = Up()
     cfg = PersonalConfig()
     cfg.inbox_path, cfg.sync_min_seconds, cfg.budget_refresh_seconds = "/api/orchestrator/inbox/personal-events", 0, 0
+    cfg.daily_limit_alert = True   # T-882: off by default now; these tests exercise the alerts explicitly enabled
     tracker = PersonalTracker(repo, cfg, transport=httpx.MockTransport(up.handler))
     return tracker, up
 

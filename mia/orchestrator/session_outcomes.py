@@ -585,11 +585,15 @@ def summarise(rows: list[dict]) -> dict:
             "exit_efficiency": exit_efficiency_summary(live)}
 
 
-def plan_exit_time() -> tuple[time | None, str | None]:
-    """(plan exit, None) from early_exit.yaml, or (None, reason) when it cannot be read (carry then not measured)."""
+def plan_exit_time(session: date | None = None) -> tuple[time | None, str | None]:
+    """(plan exit, None) from early_exit.yaml, resolved for ``session`` (T-873: a schedule anchor differs by era), or
+    (None, reason) when it cannot be read (carry then not measured)."""
     try:
         from orchestrator.ideas import early_exit
-        return early_exit.load_config()["time_stop"]["last_exit"], None
+        ts = early_exit.load_config()["time_stop"]
+        if session is not None and ts.get("last_exit_spec") is not None:
+            return early_exit.last_exit_on(ts["last_exit_spec"], session), None
+        return ts["last_exit"], None
     except Exception as exc:  # noqa: BLE001 - an unreadable policy file: the carry fields stay null, with the reason
         _log.warning("session_outcomes_plan_exit_unavailable error=%s", type(exc).__name__)
         return None, f"{PLAN_EXIT_SOURCE} not readable ({type(exc).__name__})"
@@ -604,7 +608,7 @@ def build(store, session: date | None = None, costs_cfg: dict | None = None, lim
     outcome_rows = {r["idea_id"]: r for r in store.outcomes(iso)}
     plan_reason = None
     if plan_exit is _UNSET:
-        plan_exit, plan_reason = plan_exit_time()
+        plan_exit, plan_reason = plan_exit_time(session)
     # T-494: the journal lives in the idea database; a source without one (a fixture) says so and invents nothing
     has_journal = hasattr(store, "connect") and hasattr(store, "database_path")
     journals = (idea_journal.load(store, [i.get("idea_id") for i in ideas],

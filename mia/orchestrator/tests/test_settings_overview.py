@@ -177,13 +177,15 @@ def test_endpoint_is_read_only_and_filters(mini, tmp_path, monkeypatch):
 
 def test_the_real_registry_builds_against_the_real_files():
     data = so.build_overview(environ={"ZERODHA_ACCESS_TOKEN": FAKE_TOKEN, "TELEGRAM_BOT_TOKEN": FAKE_BOT})
-    assert data["count"] >= 60 and len(data["glance"]) == 11
+    # T-882: the one_r, daily_budget, max_trades and no_trade_window glance tiles are removed (no personal rules)
+    assert data["count"] >= 60 and len(data["glance"]) == 7
     assert FAKE_TOKEN not in json.dumps(data, default=str) and FAKE_BOT not in json.dumps(data, default=str)
     tags = {g["tag"]: g for g in data["glance"]}
     risk = yaml.safe_load((so.MIA_DIR / "config" / "risk.yaml").read_text(encoding="utf-8"))
-    # T-400: the glance shows the computed-budget settings (1R percent, daily R, capital base); no rupee test value
     budget = yaml.safe_load((so.MIA_DIR / "config" / "risk_budget.yaml").read_text(encoding="utf-8"))["risk_budget"]
     assert "trading" not in risk and "daily_loss" not in tags and "per_trade_loss" not in tags
-    assert tags["one_r"]["value"] == str(budget["risk_pct"]) and tags["daily_budget"]["value"] == str(budget["daily_limit_r"])
-    assert [g["tag"] for g in data["glance"]][:3] == ["one_r", "daily_budget", "capital_base"]
+    # T-882: no personal risk percent or daily R anywhere: neither in the file nor on the glance
+    assert "risk_pct" not in budget and "daily_limit_r" not in budget
+    assert not {"one_r", "daily_budget", "max_trades", "no_trade_window"} & set(tags)
+    assert [g["tag"] for g in data["glance"]][:2] == ["capital_base", "last_entry"]
     assert tags["backtest_gate"]["value"] == risk["backtest_gate"]["mode"]

@@ -72,7 +72,9 @@ def test_sizing_is_information_only():
     ok = sizing_for({**BASE, "avg_price": 110.0, "quantity": 65, "risk": {"one_r": 1000.0}, "kind": "OPTION"})
     assert ok["flag"] is None and ok["lots_that_fit"] == 3
     unknown = sizing_for({**BASE, "risk": {"per_trade_limit": 999}})       # a stale key revives nothing
-    assert unknown["lots_that_fit"] is None and unknown["reason"] == "1R unavailable"
+    # T-882: no personal 1R exists: facts only, no budget label
+    assert (unknown["lots_that_fit"] is None and unknown["reason"] == "no personal 1R (T-882): facts only"
+            and unknown["budget_label"] is None)
 
 
 def test_en_in_grouping_helper_still_matches_the_browser():

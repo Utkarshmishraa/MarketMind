@@ -119,7 +119,7 @@
     if (!num(f.level)) return `${f.label} —`;
     if (!num(f.points)) return `${f.label} ${price(f.level)}`;
     const rupees = num(f.perLot) ? ` = ${signedMoney(f.perLot)}/lot` : ' (lot size unknown)';
-    return `${f.label} ${price(f.level)} (${signedNum(f.points)}${rupees}, ${rText(f.r)})`;
+    return `${f.label} ${price(f.level)} (${signedNum(f.points)}${rupees}${num(f.r) ? `, ${rText(f.r)}` : ''})`;   // T-882: no R without a 1R
   }
   // T-400 sizing (design 5.1-5.6 and 9.1; review M1-M8). The server's own block (item.sizing from risk_budget.idea_sizing:
   // all-in loss with charges and slippage, 1R AVAILABLE after the daily budget, Kite live cash, the capital cap) is the
@@ -132,12 +132,12 @@
     const s = server && typeof server === 'object' && ('lots_that_fit' in server || 'lots_that_fit_by_risk' in server || 'fit' in server) ? server : null;
     const oneR = num(b.one_r) ? b.one_r : num(s?.one_r) ? s.one_r : null;
     const cap = num(b.max_capital_per_trade_rupees) ? b.max_capital_per_trade_rupees : num(s?.capital_cap_rupees) ? s.capital_cap_rupees : null;
-    const oneRText = num(oneR) ? `${money(oneR)}${num(b.risk_pct) ? ` = your setting ${b.risk_pct} %` : ''}${num(b.equity) ? ` of Kite start-of-day cash ${money(b.equity)}${b.equity_as_of ? ` (${hhmm(b.equity_as_of)})` : ''}` : ''}${b.confirmed === false ? ' (not confirmed)' : ''}`
-      : `UNAVAILABLE: ${(b.unavailable || {}).one_r || '1R unknown (risk budget)'}`;
-    const capText = num(cap) ? `capital cap ${money(cap)}${num(b.max_capital_per_trade_pct) ? ` = ${b.max_capital_per_trade_pct} %` : ''}` : 'capital cap unknown';
+    // T-882 (owner 16 Oct: no personal rules): no 1R and no capital cap; only facts (loss and cash per lot, Kite cash)
+    const oneRText = null;
+    const capText = null;
     if (s) {
       const binding = Array.isArray(s.binding) ? s.binding.join(' and ') : s.binding || s.binding_text || null;
-      const parts = [['risk', s.lots_that_fit_by_risk], ['cash', s.lots_that_fit_by_cash], ['capital cap', s.lots_that_fit_by_capital], ['margin', s.lots_that_fit_by_margin]]
+      const parts = [['Kite cash', s.lots_that_fit_by_cash], ['margin', s.lots_that_fit_by_margin]]   // T-882: facts only
         .filter(([, v]) => num(v)).map(([k, v]) => `by ${k} ${v}`).join(' · ');
       const un = s.unavailable || {};
       let text = s.text;
@@ -152,33 +152,25 @@
         oneR, oneRAvailable: s.one_r_available ?? null, cap, unavailable: un, notes: s.notes || [], source: src, oneRText, capText,
         text: text || `Lots that fit: ${num(s.lots_that_fit) ? s.lots_that_fit : 'UNAVAILABLE'}${parts ? ` (${parts})` : ''}${binding ? ` · binding: ${binding}` : ''}`};
     }
-    // no server block: an upper bound only (1R before the daily budget, capital cap), never "fits"
+    // no server block: the loss per lot at the stop is still a fact; nothing "fits" without the Kite cash (T-882)
     const lossAtStop = num(entry) && num(stop) && num(lotSize) ? Math.abs(entry - stop) * lotSize : null;
     const notional = num(entry) && num(lotSize) ? entry * lotSize : null;
-    const byRiskMax = num(oneR) && num(lossAtStop) && lossAtStop > 0 ? Math.floor(oneR / lossAtStop) : null;
-    const byCap = num(cap) && num(notional) && notional > 0 ? Math.floor(cap / notional) : null;
-    const cands = [['risk (1R before the daily budget, charges not included)', byRiskMax], ['capital cap', byCap]].filter(([, v]) => num(v));
-    const low = cands.length ? Math.min(...cands.map(([, v]) => v)) : null;
-    const atMost = num(low) ? {lots: low, by: cands.filter(([, v]) => v === low).map(([k]) => k).join(' and ')} : null;
+    const byCap = null;
+    const atMost = null;
     return {server: false, fit: 'UNAVAILABLE', fits: null, byRisk: null, byCash: null, byCap, binding: null, atMost, lossAtStop, costs: null, slippage: null,
       lossPerLot: null, lossR: null, notional, cashPerLot: null, worstCase: null, worstCaseR: null, beAfter: null, beBefore: null, beTarget: null,
       oneR, oneRAvailable: null, cap, unavailable: {sizing: 'no server sizing block for this row'}, notes: [], source: src, oneRText, capText,
-      text: `Lots that fit: UNAVAILABLE (no server sizing for this row: daily budget, cash and charges unknown)${atMost ? `. At most ${atMost.lots} by ${atMost.by}.` : ''}`};
+      text: 'Lots that fit: UNAVAILABLE (no server sizing for this row: Kite cash and charges unknown)'};
   }
-  // design 9.1 "Daily budget" line and the status strip (T-400.4, review M1): GET /api/orchestrator/risk-day.
+  // T-882 (owner 16 Oct: no personal rules): no daily budget. The desk shows the open risk at the current stops of your
+  // tracked trades (GET /api/orchestrator/risk-day) and never a P&L figure (owner decision Q3, T-612.7: P&L is on Trades).
   function riskDayFacts(rd) {
-    if (!rd || typeof rd !== 'object') return {ok: false, text: 'Daily budget UNAVAILABLE: /risk-day not loaded', strip: 'Daily budget UNAVAILABLE (not loaded)', reason: 'not loaded'};
+    if (!rd || typeof rd !== 'object') return {ok: false, text: 'Open risk UNAVAILABLE: /risk-day not loaded', strip: 'Open risk UNAVAILABLE (not loaded)', reason: 'not loaded'};
     const un = rd.unavailable || {};
-    const usedKnown = num(rd.used);
-    const budgetText = num(rd.daily_budget) ? `${money(rd.daily_budget)}${num(rd.daily_limit_r) ? ` (${rd.daily_limit_r} R)` : ''}` : `UNAVAILABLE (${un.daily_budget || 'unknown'})`;
-    const text = usedKnown
-      ? `${budgetText} · used ${money(rd.used)} (today's realised result + open risk at the stops ${money(rd.open_risk)})${num(rd.remaining) ? ` · left ${money(rd.remaining)}` : ''}`
-      : `${budgetText} · used UNAVAILABLE: ${un.used || 'unknown'}`;
-    const openR = num(rd.open_risk) && num(rd.one_r) && rd.one_r > 0 ? rd.open_risk / rd.one_r : null;
-    const strip = usedKnown
-      ? `Day budget used ${num(rd.used_pct) ? `${rd.used_pct} %` : `${money(rd.used)} (budget UNAVAILABLE)`} · open risk ${num(openR) ? `${openR.toFixed(2)} R` : money(rd.open_risk)}`
-      : `Daily budget used UNAVAILABLE: ${un.used || 'unknown'}`;
-    return {ok: usedKnown, text, strip, openR, reason: usedKnown ? null : (un.used || 'unknown'), usedPct: num(rd.used_pct) ? rd.used_pct : null};
+    const known = num(rd.open_risk);
+    const text = known ? `Open risk at the stops ${money(rd.open_risk)} (your tracked trades)` : `Open risk UNAVAILABLE: ${un.used || 'unknown'}`;
+    const strip = known ? `Open risk ${money(rd.open_risk)}` : `Open risk UNAVAILABLE: ${un.used || 'unknown'}`;
+    return {ok: known, text, strip, openR: null, reason: known ? null : (un.used || 'unknown'), usedPct: null};
   }
   // design 9.1 lines from the T-400 card facts (item.stop_check, item.time_facts, item.exposure); UNAVAILABLE with reasons
   function cardFactLines(item) {
@@ -1244,10 +1236,11 @@
     const rules = rulesFromItems([...(m.queue?.items || []), ...(m.queue?.blocked || []), ...(m.queue?.held || []), ...(s.history || [])], fno);
     const tIn = opened ? hhmm(opened) : null;
     if (!tIn) rule('entry window', 'Entry inside the window', 'unavailable', 'no entry time (carried from an earlier session)');
-    else if (!rules.openFrom || !rules.lastEntry) rule('entry window', 'Entry inside the window', 'unavailable', `entry ${tIn}; the entry-window limits are not in today's risk-gate checks`);
+    else if (!rules.lastEntry) rule('entry window', 'Entry before the last-entry time', 'unavailable', `entry ${tIn}; the last-entry limit is not in today's risk-gate checks`);
     else {
-      const ok = tIn >= rules.openFrom && tIn <= rules.lastEntry;
-      rule('entry window', `Entry inside ${rules.openFrom}-${rules.lastEntry}`, ok ? 'kept' : 'broken', `${ok ? 'yes' : 'no'} · ${tIn} (risk gate opening_window / last_entry_time)`);
+      // T-874: no opening no-trade window any more (the owner's rule is removed); the last entry is the sourced boundary
+      const ok = tIn < rules.lastEntry && (!rules.openFrom || tIn >= rules.openFrom);
+      rule('entry window', `Entry before ${rules.lastEntry}`, ok ? 'kept' : 'broken', `${ok ? 'yes' : 'no'} · ${tIn} (risk gate last_entry_time: the spot freezes at the continuous close)`);
     }
     if (!ideaId || !num(idea?.entry)) lines.push(kv('Chase limit', 'N/A: personal trade, no MIA entry to compare'));
     else if (rules.chase === null || !num(entry)) rule('chase limit', 'Chase limit', 'unavailable', 'the chase limit is not in today\'s risk-gate checks');
@@ -1350,7 +1343,7 @@
           ...facts.map(f => kv(f.label, levelText(f), f.label === 'SL' ? 'crit' : 'up')),
           ...(num(idea?.underlying_invalidation) ? [kv('Invalid if', `${idea.symbol || c?.underlying || 'underlying'} crosses ${price(idea.underlying_invalidation)} (points)${row.flags.includes('INDEX FROZEN') ? ' · UNAVAILABLE while the index is frozen' : ''}`)] : []),
           kv('Horizon', horizonOf(row.src, idea, c))],
-        notes: [...reasons.map(r => `why: ${r}`), num(budget.one_r) ? `R is relative to ${money(budget.one_r)} (1R from the risk budget).` : 'R unknown: 1R is not available from the risk budget.'],
+        notes: [...reasons.map(r => `why: ${r}`), ...(num(budget.one_r) ? [`R is relative to ${money(budget.one_r)} (1R from the risk budget).`] : [])],   // T-882
         actions: [], message: messageOf(row.src, idea),
         headline: ideaHeadline({entry, stop, targets, facts, unit: c ? 'premium' : 'price', side, horizon: horizonOf(row.src, idea, c)}),
         ladder: {unit: c ? 'premium' : 'price', entry: num(entry) ? entry : null, stop: num(stop) ? stop : null, targets: (targets || []).filter(num).slice(0, 3),
@@ -1437,27 +1430,28 @@
       const rd = riskDayFacts(row.src.risk_day || src.riskDay);
       const disc = disciplineFacts(row, src, now).filter(t => !(row.src.exposure && /^you hold /.test(t)));   // the exposure block says it with ρ
       const oneLot = num(sz.lossPerLot)
-        ? `risk to stop ${money(sz.lossAtStop)} + charges ${money(sz.costs)} + slippage ${money(sz.slippage)} = ${money(sz.lossPerLot)}${num(sz.lossR) ? ` (${sz.lossR.toFixed(2)} R)` : ''}`
+        ? `risk to stop ${money(sz.lossAtStop)} + charges ${money(sz.costs)} + slippage ${money(sz.slippage)} = ${money(sz.lossPerLot)}`
         : num(sz.lossAtStop) ? `risk to stop ${money(sz.lossAtStop)}; all-in loss UNAVAILABLE (${sz.unavailable.costs || sz.unavailable.slippage || sz.unavailable.sizing || 'charges unknown'})` : `UNAVAILABLE: ${sz.unavailable.levels || 'entry, stop or lot size missing'}`;
       const be = num(sz.beAfter) ? `${pctText(sz.beAfter)} after costs${num(sz.beBefore) ? ` (${pctText(sz.beBefore)} before)` : ''}${sz.beTarget ? ` at ${sz.beTarget}` : ''}`
         : `UNAVAILABLE: ${sz.server ? 'all-in loss or target unknown' : 'no server sizing for this row'}`;
       steps.push({n: 4, id: 'risk', title: 'Risk and size', state: sz.fit === 'DOES_NOT_FIT' ? 'warn' : 'done', chip: {text: 'ADVISORY', tone: 'info'},
-        lines: [kv('1R', sz.oneRText, num(sz.oneR) ? '' : 'act'),
-          kv('Daily budget', rd.text, rd.ok ? '' : 'act'),
+        // T-882 (owner 16 Oct: no personal rules): facts only, no 1R / daily budget / capital cap
+        lines: [kv('Open risk', rd.text, rd.ok ? '' : 'act'),
           kv('1 lot', oneLot),
+          kv('Kite cash', num(budget?.live_cash) ? `${money(budget.live_cash)}${budget.capital?.live_cash_as_of ? ` (${hhmm(budget.capital.live_cash_as_of)})` : ''}` : `UNAVAILABLE (${(budget?.unavailable || {}).live_cash || 'not read'})`, num(budget?.live_cash) ? '' : 'act'),
           ...(num(sz.modelled) ? [kv('Sized on', `${sz.sizedOn || 'the larger loss'} · modelled invalidation loss ${money(sz.modelled)} (MODELLED)`)] : []),
           kv('Lots that fit', sz.text, sz.fit === 'DOES_NOT_FIT' ? 'act' : sz.fit === 'UNAVAILABLE' ? 'act' : ''),
-          kv('Worst case', num(sz.worstCase) ? `${money(sz.worstCase)} per lot${num(sz.worstCaseR) ? ` (${sz.worstCaseR.toFixed(2)} R)` : ''} if the premium goes to zero` : `UNAVAILABLE${sz.server ? ' (buy charges unknown)' : ' (no server sizing)'}`),
+          kv('Worst case', num(sz.worstCase) ? `${money(sz.worstCase)} per lot if the premium goes to zero` : `UNAVAILABLE${sz.server ? ' (buy charges unknown)' : ' (no server sizing)'}`),
           kv('Break-even', be),
           ...cardFactLines(row.src),
-          kv('Capital', `1 lot ${money(sz.notional)} · ${sz.capText}`)],
-        notes: [`Source: ${sz.source}; daily budget GET /api/orchestrator/risk-day. Information only: personal limits are advisory (D-006); nothing is enforced or ordered. The stop is never tightened to fit.`,
+          kv('Capital', `1 lot ${money(sz.notional)}`)],
+        notes: [`Source: ${sz.source}; today GET /api/orchestrator/risk-day. Facts only (T-882): no personal risk percent, daily budget or capital cap; nothing is enforced or ordered. The stop is never tightened to fit.`,
           ...(row.src?._detail === 'error' ? [`The card's evidence read failed (${row.src._detail_reason || 'network'}): server sizing and card facts are missing until it answers (retrying).`] : []),
           ...(sz.notes || []), ...disc], actions: [],
         headline: [
-          kv('1 lot loses', num(sz.lossPerLot) ? `${money(sz.lossPerLot)}${num(sz.lossR) ? ` = ${sz.lossR.toFixed(2)} R` : ''} all-in` : num(sz.lossAtStop) ? `${money(sz.lossAtStop)} to stop · charges UNAVAILABLE` : 'UNAVAILABLE', num(sz.lossPerLot) ? '' : 'act'),
+          kv('1 lot loses', num(sz.lossPerLot) ? `${money(sz.lossPerLot)} all-in` : num(sz.lossAtStop) ? `${money(sz.lossAtStop)} to stop · charges UNAVAILABLE` : 'UNAVAILABLE', num(sz.lossPerLot) ? '' : 'act'),
           kv('Lots that fit', sz.fit === 'DOES_NOT_FIT' ? '0 (less than one lot)' : num(sz.fits) ? `${sz.fits}${sz.binding ? ` · ${sz.binding}` : ''}` : `UNAVAILABLE${sz.atMost ? ` · at most ${sz.atMost.lots}` : ''}`, num(sz.fits) && sz.fit !== 'DOES_NOT_FIT' ? '' : 'act'),
-          kv('Day budget', num(rd.usedPct) ? `${rd.usedPct} % used` : rd.ok ? 'used · % UNAVAILABLE' : 'UNAVAILABLE', rd.ok ? (num(rd.usedPct) && rd.usedPct >= 100 ? 'crit' : '') : 'act'),
+          kv('Kite cash', num(budget?.live_cash) ? money(budget.live_cash) : 'UNAVAILABLE', num(budget?.live_cash) ? '' : 'act'),
           kv('Worst case', num(sz.worstCase) ? `${money(sz.worstCase)}/lot (${it.c ? 'premium' : 'price'} to 0)` : 'UNAVAILABLE', num(sz.worstCase) ? '' : 'act')]});
     } else if (kind === 'position') {
       // T-400 review M1: risk at the current stop is measured from the AVERAGE ENTRY (with charges, from /risk-day when it
@@ -1662,7 +1656,7 @@
     ['Approval vs acknowledge', 'Approve = your recorded decision on an idea. Acknowledge = "I have seen this alert".', 'Neither places an order. Acknowledging stops the highlight and the banner; the state stays.', 'T-283; alerts.yaml'],
     ['SHADOW mode', 'Signals are recorded and analysed; nothing is sent to Telegram, nothing is traded.', 'The default; it cannot be changed from a page.', 'CLAUDE.md safe defaults; risk.yaml'],
     ['UNAVAILABLE / fail-closed', 'A check that could not run. Fail-closed means it counts as not passed.', 'Alert-quality gates never show PASS with an UNAVAILABLE check; approving needs a written reason, or is impossible if BLOCKED.', 'D-006; risk_gate.py'],
-    ['1R and the capital cap', '1R is the rupee risk of one standard trade, a percent of capital. The cap limits the premium paid in one trade.', 'Lots that fit = the smaller of "by risk" and "by capital". Information only (D-006).', 'risk_budget.yaml; D-006'],
+    ['Lots that fit', 'How many lots your Kite cash covers at one lot\'s cash cost (premium + buy charges).', 'Facts only: there is no personal risk percent, daily budget or capital cap (T-882). Information only.', 'risk_budget.py idea_sizing; T-882'],
     ['Alert tiers', 'CRITICAL interrupts; ACTION is visible and quiet; DECIDE is a highlight; INFO never interrupts.', 'Only alerts about trades you hold can be CRITICAL or ACTION. Square, triangle, diamond, circle: the shape carries the tier, not only the colour.', 'alerts.yaml tiers'],
     ['Early-exit warning', 'A prompt that something moved against an open trade before the stop.', 'Display only; never moves the stop. Review the position; it is not a stop.', 'T-331; early_exit.yaml'],
     ['Rule match (unproven)', 'A rule found the setup; that does not mean it makes money.', 'Shown with backtest n and the after-cost result; "edge NONE SHOWN" is the default.', 'D-008, D-009; T-363'],
@@ -1688,9 +1682,9 @@
   };
   const STEP_LEARN = {
     alert: 'Only alerts about trades you hold can interrupt. Acknowledge means "seen"; it changes no state.',
-    idea: 'Points, ₹ per lot and R are read from the idea\'s own levels and your 1R; the entry is a stop-limit trigger.',
+    idea: 'Points and ₹ per lot are read from the idea\'s own levels; the entry is a stop-limit trigger.',
     evidence: 'Gates check alert quality (ban list, time, spread, volume). A check that cannot run is UNAVAILABLE and never counts as PASS. Look at the backtest n and the after-cost result first.',
-    risk: 'Lots that fit = the smaller of "by risk" and "by capital". The stop is never tightened to fit a budget.',
+    risk: 'Lots that fit = what your Kite cash covers (T-882: no personal risk budget). The stop is never tightened to fit.',
     decision: 'Approve records your decision only. There is no key for it, on purpose.',
     trade: 'Fills, the live price with its age, the current stop and the targets. A stale price pauses stop and target alerts. Profit and loss is on Personal trades (T-612).',
     outcome: 'Written from your own rules and fills after the close; it is not advice.',

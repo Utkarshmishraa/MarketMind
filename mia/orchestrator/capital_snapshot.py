@@ -123,17 +123,14 @@ def capital(cfg: dict, margins: dict | None, margins_reason: str | None, now: da
     relation = str(eq.get("collateral_in_opening_balance") or "UNVERIFIED").upper()
     if relation not in RELATIONS:
         relation = "UNVERIFIED"
-    cap = _num(eq.get("trading_capital_cap_rupees"))
-    if cap is None and _num(eq.get("manual_rupees")) is not None:   # T-400.2: the old key is read once, labelled
-        cap = _num(eq.get("manual_rupees"))
-    cap = cap if cap is not None and cap > 0 else None
+    cap = None   # T-882: no personal capital cap (the base is the Kite fact; the cap key is ignored if present)
     row = record(margins, now)
     out: dict[str, Any] = {"base": None, "source": "UNKNOWN", "as_of": None, "kite_fetched_at": None,
                            "opening_balance": None, "collateral": None, "collateral_relation": relation,
                            "cap_rupees": cap, "cap_binds": False, "live_cash": None, "live_cash_as_of": None,
                            "unavailable": {}, "notes": []}
     if eq.get("manual_rupees") is not None and eq.get("trading_capital_cap_rupees") is None:
-        out["notes"].append("risk_budget.equity.manual_rupees is deprecated: read as trading_capital_cap_rupees (T-400.2).")
+        out["notes"].append("risk_budget.equity.manual_rupees is ignored: no personal capital cap exists (T-882).")
     if margins is not None:
         live = _num(margins.get("live_balance"))
         out["live_cash"] = live if live is not None and live >= 0 else None

@@ -245,7 +245,7 @@ def test_ft53_no_new_stock_trigger_after_the_15_00_bar():
     import yaml
     from pathlib import Path
     params = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "ideas.yaml").read_text(encoding="utf-8"))
-    assert params["equity"]["last_trigger_ist"] == "15:00"
+    assert params["equity"]["last_trigger_ist"] == "CM_CAS.close"   # T-873 / T-874: the sourced 15:15 (CAS era)
     ctx = type("C", (), {"atr": 10.0, "volume_ratio": 2.0, "avg_volume20": None})()
     setup = type("S", (), {"side": "BUY", "trigger": 100.0, "family": "PULLBACK", "context": ctx})()
     day = datetime(2026, 10, 9, 9, 15, tzinfo=IST)

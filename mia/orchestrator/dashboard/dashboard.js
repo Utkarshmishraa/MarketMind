@@ -710,8 +710,12 @@ window.MIA_POLISH = (function () {
         `Daily loss budget used: ${Math.round(pct)}% (${money(day.used)} of ${money(day.daily_budget)}). Realised net ${signed(day.realised_net)} and open risk ${fin(day.open_risk) ? money(day.open_risk) : 'UNAVAILABLE'} to the stops of your tracked trades (all charges), `
         + `of ${money(day.daily_budget)}${fin(day.daily_limit_r) && fin(day.one_r) ? ` (${day.daily_limit_r} R x 1R ${money(day.one_r)})` : ''}; left ${fin(day.remaining) ? signed(day.remaining) : 'UNAVAILABLE'}. `
         + 'Advisory only (D-006): nothing is blocked. Amber from 60%, red from 90%.');
+    } else if (day && fin(day.realised_net)) {
+      // T-882 (owner 16 Oct: no personal rules): no daily budget; the day is shown as facts
+      const signed = v => (fin(v) ? `${v < 0 ? '−' : v > 0 ? '+' : ''}${money(Math.abs(v))}` : 'UNAVAILABLE');
+      set('loss', signed(day.realised_net), null, `Today realised ${signed(day.realised_net)} after charges · open risk at the stops ${fin(day.open_risk) ? money(day.open_risk) : 'UNAVAILABLE'}. No personal daily budget (T-882).`);
     } else if (day) {
-      set('loss', 'UNAVAILABLE', null, `Daily loss budget UNAVAILABLE: ${Object.values(day.unavailable || {}).join('; ') || 'unknown'}. Unknown is never shown as zero.`);
+      set('loss', 'UNAVAILABLE', null, `Today UNAVAILABLE: ${day.unavailable?.used || 'your tracked trades could not be read'}. Unknown is never shown as zero.`);
     } else if (have && fin(r.daily_loss_rupees) && fin(r.daily_budget_rupees) && r.daily_budget_rupees > 0) {
       const pct = r.daily_loss_rupees / r.daily_budget_rupees * 100;
       set('loss', `${kmoney(r.daily_loss_rupees)}/${kmoney(r.daily_budget_rupees)}`, pct,

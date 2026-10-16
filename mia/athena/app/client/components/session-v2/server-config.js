@@ -7,6 +7,7 @@ import {readFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {configDir, loadDashboardConfig, sectionValue} from '../dashboard-v2/server-config';
+import {eraFor, hmText, istNow, resolveTime} from '../dashboard-v2/schedule';
 import {nestedYamlValue} from '@/lib/nested-yaml-value';
 
 async function text(file) {
@@ -51,12 +52,15 @@ export async function loadSessionConfig(dir = configDir()) {
   const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   const exempt = sectionValue(riskText, 'idea_gate', 'ban_exempt_underlyings');
   const lastExit = sectionValue(exitText, 'time_stop', 'last_exit_ist');
+  // T-873: the plan exit is a session-schedule anchor ('INDEX.close'), resolved in today's era for the page
+  const era = base.schedule ? eraFor(base.schedule, istNow(Date.now())?.date) : null;
+  const planMinutes = typeof lastExit === 'string' ? resolveTime(era, lastExit) : null;
   return {
     ...base,
     facts: {
       minDaysToExpiry: num(sectionValue(riskText, 'option_quality', 'min_days_to_expiry')),
       banExempt: Array.isArray(exempt) ? exempt.map(String) : null,
-      planExit: typeof lastExit === 'string' ? lastExit : null,
+      planExit: Number.isFinite(planMinutes) ? hmText(planMinutes) : null,
       misFo: nestedValue(brokerText, 'zerodha', 'mis_square_off_ist', 'fo'),
       banTimer: timerSlots(timerText),
       banEveningCutoff: nestedValue(eventsText, 'sources', 'nse_fo_ban', 'evening_cutoff_ist'),

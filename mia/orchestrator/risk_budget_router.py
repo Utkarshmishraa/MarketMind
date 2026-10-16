@@ -142,7 +142,7 @@ def day_block(budget: dict, legs: list[dict] | None, reason: str | None, costs: 
                 used_reason = used_reason.replace(generic, f"realised P&L unknown on {label} ({detail.strip()})")
         out["unavailable"]["used"] = used_reason
     out["as_of"] = datetime.now(timezone.utc).isoformat()
-    out["sources"] = {"one_r": "risk budget (Kite start-of-day cash x your risk_pct)",
+    out["sources"] = {"one_r": "removed (T-882): no personal risk percent",
                       "legs": "Trade Tracker personal positions (fills basis, today IST)",
                       "charges": "fills (actual) and config/costs.yaml (modelled exit at the stop)"}
     return out

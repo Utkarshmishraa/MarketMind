@@ -63,6 +63,15 @@ def sound_policy(alerts_path: Path | None = None) -> dict:
         out["reason"] = f"alerts.yaml unreadable ({type(exc).__name__})"
         return out
     mode, until, summary = raw.get("new_idea_sound"), raw.get("new_idea_sound_until"), raw.get("daily_summary_from")
+    if isinstance(until, str) and not HHMM.match(until):   # T-874: a session-schedule anchor ('INDEX.close') -> today's HH:MM
+        try:
+            import market_schedule
+            from datetime import datetime as _dt
+            from orchestrator.ideas.series import IST as _IST
+            resolved = market_schedule.resolve_time(until, _dt.now(_IST).date())
+            until = resolved.strftime("%H:%M") if resolved else until
+        except Exception:  # noqa: BLE001 - left as given: reported invalid below
+            pass
     problems = []
     if mode not in SOUND_MODES:
         problems.append(f"new_idea_sound must be one of {', '.join(SOUND_MODES)} (got {mode!r})")
