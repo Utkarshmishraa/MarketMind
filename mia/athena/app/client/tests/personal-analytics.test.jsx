@@ -48,7 +48,8 @@ describe('compact KPI strip', () => {
     // T-417: the two counts say what they count (same basis as the desk day block)
     expect(t).toContain('2 completed legs (incl. carried)');
     expect(t).toContain('Entries today 3');
-    expect(t).toContain('opened today, carried excluded · limit 2 (info)');
+    expect(t).toContain('opened today, carried excluded');
+    expect(t).not.toMatch(/limit 2|\(info\)/);   // T-885: no personal trades-per-day limit
     expect(t).not.toContain('Trades today');
     expect(html).toContain('Counting basis (T-417)');
   });

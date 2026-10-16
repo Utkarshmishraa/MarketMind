@@ -201,7 +201,7 @@ export function Q3View({ ctx }) {
         <Kv rows={[
           ['IV', frozen.frozen ? 'UNAVAILABLE after the index freeze (spot frozen)' : liq && isNum(liq.iv) ? `${fixed(liq.iv, 1)}% · percentile n/a until 20 sessions (T-320)` : DASH, frozen.frozen ? 'act' : undefined],
           ['Delta / theta per lot (model)', 'UNAVAILABLE: the Insight feed carries no per-strike delta or theta'],
-          ['Lots that fit your capital cap', 'UNAVAILABLE on this page (sizing lives on the desk, T-400)'],
+          ['Lots the Kite cash allows', 'UNAVAILABLE on this page (sizing facts live on the desk, T-882)'],
           ['Largest OI in the way', !way ? DASH : way.ahead
             ? `${way.type === 'CE' ? 'call' : 'put'} ${fmtStrike(way.strike)}${way.weak ? ' (WEAK)' : ''} · ${Math.abs(way.pts)} pts ${way.type === 'CE' ? 'above' : 'below'} the strike`
             : `none ahead: the largest ${way.type === 'CE' ? 'call' : 'put'} OI (${fmtStrike(way.strike)}) is ${Math.abs(way.pts)} pts ${way.type === 'CE' ? 'below' : 'above'} the strike`],

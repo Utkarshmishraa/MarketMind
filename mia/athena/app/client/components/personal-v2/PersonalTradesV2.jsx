@@ -14,7 +14,7 @@ import {useTestMode} from '@/hooks/useTestMode';
 import {useNow, usePoll} from '../dashboard-v2/useDashV2';
 import CopyKiteSymbol from '../personal/CopyKiteSymbol';
 import {
-  ageText, allRows, bandLine, budgetLine, buildLanes, closedSummary, defaultRow, FILTERS, readBandOpen, readClosedOpen, writeBandOpen, writeClosedOpen, istDay, istHMS, matchesFilter, readPlan, rowView, stripFigures,
+  ageText, allRows, bandLine, buildLanes, closedSummary, defaultRow, FILTERS, readBandOpen, readClosedOpen, writeBandOpen, writeClosedOpen, istDay, istHMS, matchesFilter, readPlan, rowView, stripFigures,
   positionSyncNotice, unavailableText, UNAVAILABLE, kiteReconcile, kiteBreakdown,
 } from './model';
 import {GLOSSARY, readLearn, TOUR, WHY, writeLearn} from './teaching';
@@ -93,14 +93,14 @@ function BandToggle({open, onToggle}) {
     <span aria-hidden="true">{open ? '▾' : '▸'}</span></button>;
 }
 
-function Strip({strip, budget, syncMsg, now, open = true, onToggle}) {
+function Strip({strip, syncMsg, now, open = true, onToggle}) {
   const afterClose = istHMS(now) >= '15:30:00';
   const k = (label, value, sub, t, testid, extra = {}) => <div className={styles.k} data-testid={testid} {...extra}><span>{label}</span><LiveNumber className={styles.num} tone={t} value={value} /><small title={label === 'Open P&L' ? strip.ageTitle || sub : sub}>{sub}</small></div>;
   const r = strip.risk;
   const g = strip.discipline?.giveBack, e = strip.discipline?.entries;
   const riskSub = r.state === 'ok' ? r.sub : r.state === 'pc-only' ? r.text : [r.reason || r.text.replace(`${UNAVAILABLE}: `, ''), r.floorText, r.noAlert].filter(Boolean).join(' · ');
   if (!open) {
-    const line = bandLine(strip, {budget, afterClose});
+    const line = bandLine(strip, {afterClose});
     return <header className={`${styles.strip} ${styles.band}`} aria-label="Today" data-band="folded" data-stale={strip.stale && !afterClose ? 'true' : undefined}>
       <BandToggle open={false} onToggle={onToggle} />
       <p className={styles.bandLine} id="pt-band" data-testid="band-summary" title={line.title}>
@@ -114,19 +114,17 @@ function Strip({strip, budget, syncMsg, now, open = true, onToggle}) {
     <div className={styles.kpiRow} id="pt-band">
       {k(strip.realised.label, fmtRupees(strip.realised.value), strip.realised.sub, tone(strip.realised.value), 'strip-realised')}
       {k('Gross today', fmtRupees(strip.gross.value), strip.gross.sub, tone(strip.gross.value))}
-      {k('Charges today', `${fmtRupees(strip.charges.value, {signed: false})}${strip.charges.rText ? ` ${strip.charges.rText}` : ''}`, strip.charges.sub)}
+      {k('Charges today', fmtRupees(strip.charges.value, {signed: false}), strip.charges.sub)}
       {k('Open P&L', fmtRupees(strip.open.value), `${isNum(strip.open.count) ? `${fmtInt(strip.open.count)} open · ` : ''}${strip.open.sub} · Kite ${strip.lastSync ? afterClose ? 'closed · 15:30' : ageText(strip.age) : UNAVAILABLE}`, strip.stale && !afterClose ? undefined : tone(strip.open.value), 'strip-open')}
       <div className={styles.k} data-testid="strip-risk" data-state={r.state}><span>Loss if every stop fills</span>
         <LiveNumber className={styles.num} tone={r.state === 'unavailable' ? 'act' : undefined} value={r.state === 'ok' ? r.text : UNAVAILABLE} />
         <small title={riskSub}>{riskSub}</small></div>
       {g ? k('Given back from peak', g.text, g.sub, undefined, 'strip-giveback', {'data-state': g.state, title: `Given back from today's peak: a fact, no threshold, nothing blocked (D-006). Basis: ${g.basis}.`}) : null}
-      <div className={styles.k} data-testid="strip-entries" data-reached={e?.reached ? 'true' : undefined} title={e ? `Counting basis: ${e.basis}.${e.source ? ` Advisory limit: ${e.source} (D-006: information only, nothing is blocked).` : ''}${e.history ? ` History: ${e.history}.` : ''}` : undefined}><span>Trades today</span>
-        <LiveNumber className={styles.num} tone={e?.reached ? 'act' : undefined} value={fmtInt(strip.trades.value)} /><small title={e ? e.sub : strip.trades.sub}>{e ? e.sub : strip.trades.sub}</small></div>
+      <div className={styles.k} data-testid="strip-entries" title={e ? `Counting basis: ${e.basis}.${e.history ? ` History: ${e.history}.` : ''}` : undefined}><span>Trades today</span>
+        <LiveNumber className={styles.num} value={fmtInt(strip.trades.value)} /><small title={e ? e.sub : strip.trades.sub}>{e ? e.sub : strip.trades.sub}</small></div>
     </div>
-    {strip.discipline?.entries?.flag || budget || syncMsg || strip.cash ? <div className={styles.notes}>
+    {syncMsg || strip.cash ? <div className={styles.notes}>
       {strip.cash ? <p className={styles.budget} data-testid="kite-cash" data-unavailable={strip.cash.value === null ? 'true' : undefined} title={strip.cash.text}>{strip.cash.text}</p> : null}
-      {strip.discipline?.entries?.flag ? <p className={styles.budget} data-testid="entries-advisory" role="note" title={strip.discipline.entries.flag}>{strip.discipline.entries.flag}</p> : null}
-      {budget ? <p className={styles.budget} data-testid="daily-budget" data-unavailable={/UNAVAILABLE/.test(budget) ? 'true' : undefined} title={budget}>{budget}</p> : null}
       {syncMsg ? <p className={styles.budget} role="status">{syncMsg}</p> : null}
     </div> : null}
   </header>;
@@ -208,7 +206,7 @@ function Glossary({onClose}) {
 
 /** Pure render of the page (tests use it with simulated payloads). */
 export function PersonalTradesView(props) {
-  const {strip, budget, lanes, filter = 'all', onFilter, range, onRange, selectedId, onSelect, view = 'trades', onView, learn,
+  const {strip, lanes, filter = 'all', onFilter, range, onRange, selectedId, onSelect, view = 'trades', onView, learn,
     onLearn, tourStep = null, onTour, onTourNext, onTourSkip, ctx, performance, onImported, errors = {}, demo, viewed, onSync, syncing, syncMsg, loading = false, now = ctx?.now ?? Date.now()} = props;
   const positionsNotice = props.positionsNotice || null;
   const [glossary, setGlossary] = useState(false);
@@ -230,11 +228,11 @@ export function PersonalTradesView(props) {
   // T-532: in the Trades view the footer ends the trade list, so the list and the file are the only scrollers
   const foot = <footer className={styles.foot}>
     <span>Your own Kite trades via the Trade Tracker (fills basis, FIFO). MIA rule levels are decision support, not advice; MIA never places, modifies or cancels an order.</span>
-    <span>Personal limits are ADVISORY (D-006).</span>
+    <span>Facts only: MIA sets no personal limits.</span>
     {selected ? <span>Kite symbol <CopyKiteSymbol symbol={selected.p.tradingsymbol} exchange={selected.p.exchange} compact /></span> : null}
   </footer>;
   return <main className={styles.root} data-view={view} data-testid="pt-v2">
-    {loading ? <LoadingStrip /> : <Strip strip={strip} budget={budget} syncMsg={syncMsg} now={now} open={bandOpen} onToggle={toggleBand} />}
+    {loading ? <LoadingStrip /> : <Strip strip={strip} syncMsg={syncMsg} now={now} open={bandOpen} onToggle={toggleBand} />}
     {tourStep != null ? <div className={styles.tour} role="dialog" aria-label="Page tour"><b>Tour {tourStep + 1} of {TOUR.length}: {TOUR[tourStep][0]}</b><span className={styles.grow}>{TOUR[tourStep][1]}</span>
       <button type="button" className={styles.btn} onClick={onTourNext}>{tourStep + 1 < TOUR.length ? 'Next' : 'Done'}</button><button type="button" className={styles.btn} onClick={onTourSkip}>Skip</button></div> : null}
     {/* T-607: one toolbar row: the views, then (Trades view) the filter chips and the range, then the page buttons */}
@@ -365,13 +363,11 @@ export default function PersonalTradesV2({config}) {
   const positionsNotice = positionSyncNotice(posData?.sync);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const lanes = useMemo(() => buildLanes({positions: posData, trades, now}), [posData, trades, today]);
-  const oneR = isNum(riskDay.data?.one_r) ? Number(riskDay.data.one_r)
-    : (posData?.items || []).map(p => p?.sizing?.budget).find(isNum) ?? null;
   const strip = stripFigures({day: posData?.day, positions: posData?.items, riskDay: riskDay.data, riskDayError: riskDay.error, sync: posData?.sync,
     asOf: posData?.as_of, now, staleSeconds: config?.staleSeconds});
   strip.livePrices = demoView.show ? livePriceLine(live.data, now) : null;   // 8 Oct: live vs delayed, age counting up
   const kite = demoView.show && kitePositions.data ? kiteReconcile(kitePositions.data, posData, {at: kitePositions.at, error: kitePositions.error, now}) : null;
-  const ctx = {kiteBreakdown: kiteBreakdown(kite, posData), config, oneR, now, day: posData?.day, priceQuote: posData?.quote, learn, strip, kite, onStopSaved: () => positions.reload()};
+  const ctx = {kiteBreakdown: kiteBreakdown(kite, posData), config, now, day: posData?.day, priceQuote: posData?.quote, learn, strip, kite, onStopSaved: () => positions.reload()};
 
   // T-532 (T-529 V3): until the user picks a row, the first OPEN trade is selected (else the first row). The closed-trades
   // read often answers before the positions read, so an automatic pick moves to the open trade when it arrives; a row
@@ -391,12 +387,12 @@ export default function PersonalTradesV2({config}) {
   }
 
   return <PersonalTradesView
-    strip={strip} now={now} loading={positions.loading} budget={budgetLine(riskDay.data) || (riskDay.error ? `Daily budget ADVISORY: ${unavailableText(`risk-day ${riskDay.error}`)}` : null)}
+    strip={strip} now={now} loading={positions.loading}
     lanes={lanes} filter={filter} onFilter={setFilter} range={range} onRange={setRange} selectedId={selectedId} onSelect={select}
     view={view} onView={setView} learn={learn} onLearn={() => { setLearn(v => { writeLearn(!v); return !v; }); }}
     tourStep={tourStep} onTour={() => setTourStep(0)} onTourNext={() => setTourStep(s => (s + 1 < TOUR.length ? s + 1 : null))} onTourSkip={() => setTourStep(null)}
     ctx={ctx} viewed={viewed} onSync={sync} syncing={syncing} syncMsg={syncMsg}
-    performance={{data: analytics, error: anaError, period, onPeriod: setPeriod, trades: trades?.items || [], tradesRange: range, oneR, holidays: config?.calendar?.holidays || null}}
+    performance={{data: analytics, error: anaError, period, onPeriod: setPeriod, trades: trades?.items || [], tradesRange: range, holidays: config?.calendar?.holidays || null}}
     onImported={loadTrades}
     positionsNotice={positionsNotice}
     errors={{positions: demoView.empty || positions.error, trades: tradesError}}

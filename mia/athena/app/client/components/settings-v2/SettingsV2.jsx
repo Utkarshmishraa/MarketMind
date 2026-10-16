@@ -12,7 +12,7 @@ import {loadSettingsOverview} from '@/lib/settings-overview';
 import {consumeRequestToken} from '../../app/kite-callback/consume';
 import {KiteConnection} from './KiteSection';
 import {DataSection, SystemSection} from './OtherSections';
-import {RiskChangePanel, RulesRegistry} from './RulesSection';
+import {AccountFactsPanel, RulesRegistry} from './RulesSection';
 import {
   UNAVAILABLE, baseLine, frozenAt, healthRows, initialSection, keyRows, kiteState, phaseFor,
 } from './model';
@@ -145,7 +145,7 @@ export function SettingsV2View({config, now = Date.now(), learn = false, onLearn
           {current === 'kite' ? <KiteConnection state={state} status={kite.data} redirect={config?.kiteRedirect} cashLine={cashLine} learn={learn} onChanged={onChanged} /> : null}
           {current === 'rules' ? (
             <>
-              <RiskChangePanel budget={budget.data} budgetError={budget.error} learn={learn} />
+              <AccountFactsPanel budget={budget.data} budgetError={budget.error} learn={learn} />
               <RulesRegistry overview={overview.data} overviewError={overview.error} rows={rows} learn={learn} />
             </>
           ) : null}

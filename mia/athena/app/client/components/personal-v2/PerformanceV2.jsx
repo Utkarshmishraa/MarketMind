@@ -5,7 +5,7 @@
 import {useEffect, useState} from 'react';
 import {DASH, fmtDateTime, fmtInt, fmtRate, fmtRupees, isNum, metricText} from '@/lib/personal-trades';
 import {EquityChart, PERIODS} from '../personal/Performance';
-import {acctR, equityByDay, fmtAcctR, fmtTradeR, monthsBetween, rBuckets, ruleAdherence, tradingMonth, unavailableText, UNAVAILABLE} from './model';
+import {equityByDay, fmtTradeR, monthsBetween, rBuckets, ruleAdherence, tradingMonth, unavailableText, UNAVAILABLE} from './model';
 import styles from './PersonalTradesV2.module.css';
 
 const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
@@ -79,7 +79,7 @@ export function TradingCalendar({months, holidays, cells}) {
 
 const EQUITY_PREF = 'mia.pt.v2.equityChart';
 
-export default function PerformanceV2({data, error, period, onPeriod, trades = [], tradesRange, oneR, ctx = {}, holidays, initialCharts = {}, noCharts = false}) {
+export default function PerformanceV2({data, error, period, onPeriod, trades = [], tradesRange, ctx = {}, holidays, initialCharts = {}, noCharts = false}) {
   // User, 8 Oct: the equity and drawdown chart is kept open on Performance (it was behind "Open chart"); closing it is
   // remembered on this browser only. The R-buckets chart stays on demand.
   const [charts, setCharts] = useState({equity: true, buckets: false, ...initialCharts});
@@ -93,7 +93,7 @@ export default function PerformanceV2({data, error, period, onPeriod, trades = [
     return next;
   });
   const ov = data?.overview || {};
-  const days = data ? equityByDay(data.equity, data.calendar, oneR) : [];
+  const days = data ? equityByDay(data.equity, data.calendar) : [];
   const buckets = rBuckets(trades);
   const adherence = ruleAdherence(trades, ctx);
   const mdd = ov.max_drawdown;
@@ -118,7 +118,7 @@ export default function PerformanceV2({data, error, period, onPeriod, trades = [
         <Kpi label="Expectancy (trade R, gross)" metric={ov.expectancy_r} fmt={v => fmtTradeR(v)} />
         <Kpi label="Profit factor" metric={ov.profit_factor} fmt={v => Number(v).toFixed(2)} />
         <div className={styles.kpi}><span>Max drawdown</span><b className={styles.num}>{isNum(mdd?.value) ? fmtRupees(mdd.value) : DASH}</b>
-          <small>{isNum(mdd?.value) && isNum(oneR) ? `${fmtAcctR(acctR(mdd.value, oneR), {signed: true})} at today's 1R ${fmtRupees(oneR, {signed: false})} · ` : `R (acct) ${UNAVAILABLE} (1R not read) · `}n={mdd?.n ?? 0}</small></div>
+          <small>n={mdd?.n ?? 0}</small></div>
         <div className={styles.kpi}><span>Charges</span><b className={styles.num}>{isNum(ov.charges?.value) ? fmtRupees(ov.charges.value, {signed: false}) : DASH}</b>
           <small>{isNum(ov.charges?.drag_pct_of_gross) ? `${ov.charges.drag_pct_of_gross}% of gross` : DASH} · n={ov.charges?.n ?? 0}</small></div>
         <div className={styles.kpi}><span>Longest losing streak</span><b className={styles.num}>{isNum(ov.streaks?.longest_loss) ? fmtInt(ov.streaks.longest_loss) : DASH}</b><small>n={ov.streaks?.n ?? 0}</small></div>
@@ -129,11 +129,10 @@ export default function PerformanceV2({data, error, period, onPeriod, trades = [
           <h3 className={styles.sub}>Equity and drawdown {noCharts ? null : <button type="button" className={styles.btn} aria-expanded={charts.equity} onClick={() => toggle('equity')}>{charts.equity ? 'Close chart' : 'Open chart'}</button>}</h3>
           {charts.equity && !noCharts ? <EquityChart points={data.equity} /> : null}
           {days.length ? <table className={styles.table} data-testid="equity-table">
-            <thead><tr><th scope="col">Date</th><th scope="col" className={styles.r}>Net</th><th scope="col" className={styles.r}>Cumulative</th><th scope="col" className={styles.r}>Drawdown ₹</th><th scope="col" className={styles.r}>Drawdown R (acct)</th></tr></thead>
+            <thead><tr><th scope="col">Date</th><th scope="col" className={styles.r}>Net</th><th scope="col" className={styles.r}>Cumulative</th><th scope="col" className={styles.r}>Drawdown ₹</th></tr></thead>
             <tbody>{days.map(d => <tr key={d.date}><td>{d.date}</td><td className={styles.r} data-tone={tone(d.net)}>{fmtRupees(d.net)}</td><td className={styles.r} data-tone={tone(d.cumulative)}>{fmtRupees(d.cumulative)}</td>
-              <td className={styles.r}>{fmtRupees(d.drawdown)}</td><td className={styles.r}>{isNum(d.drawdownR) ? fmtAcctR(d.drawdownR, {signed: true}) : DASH}</td></tr>)}</tbody>
+              <td className={styles.r}>{fmtRupees(d.drawdown)}</td></tr>)}</tbody>
           </table> : <p className={styles.empty}>No closed trades with a known P&amp;L in this period.</p>}
-          <p className={styles.dim}>Drawdown in R (acct) uses today&apos;s 1R; the 1R of earlier days is not stored ({unavailableText('per-day 1R', 'T-391.BE5')}).</p>
         </div>
         <div>
           <h3 className={styles.sub}>Trade R buckets (net) {noCharts ? null : <button type="button" className={styles.btn} aria-expanded={charts.buckets} onClick={() => toggle('buckets')}>{charts.buckets ? 'Close chart' : 'Open chart'}</button>}</h3>

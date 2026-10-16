@@ -11,7 +11,7 @@ import CopyKiteSymbol from '../personal/CopyKiteSymbol';
 import PnlContractFigures from '../personal/PnlContractFigures';
 import SetStopForm from '../personal/SetStopForm';
 import {
-  acctR, closedReview, entryStopOf, eventsOf, exitAfterStop, exitSourceOf, fillsTable, fmtAcctR, fmtTradeR, istDay, istHM, partialExit,
+  closedReview, entryStopOf, eventsOf, exitAfterStop, exitSourceOf, fillsTable, fmtTradeR, istDay, istHM, partialExit,
   physicalSettlementNote, rowChip, ruleLevels, shortIstDay, squareOffFact, stopMoves, stopReached, stopReachedText, stopSourceWord,
   isOption, timeState, unavailableText, UNAVAILABLE, UNKNOWN,
   kitePositionLine,
@@ -152,13 +152,11 @@ function ClosedTrade({p}) {
 function Review({p, ctx}) {
   const review = closedReview(p, ctx);
   const out = outcomeLabel(p);
-  const netAcct = review.today ? acctR(p.net_today, ctx.oneR) : null;
-  const chargesAcct = review.today ? acctR(p.charges_today, ctx.oneR) : null;
   const after = exitAfterStop(p);
   const sq = squareOffFact(p, ctx.config);
   return <>
     {out.noStop ? <p className={styles.warn}>NO_STOP_RECORDED: {p.no_stop_reason || 'no stop was recorded while it was open'}. trade R is never imputed.</p> : null}
-    {p.exit_slip?.text ? <p className={styles.crit} data-testid="exit-slip">Stop slip: {IN(p.exit_slip.points)} pts · {fmtRupees(p.exit_slip.rupees, {signed: false})}{isNum(p.exit_slip.of_trade_risk) ? ` · ${IN(p.exit_slip.of_trade_risk)} trade R` : ''}{isNum(p.exit_slip.r) ? ` · ${fmtAcctR(p.exit_slip.r)}` : ''} past the stop {fmtPrice(p.exit_slip.stop)}</p> : null}
+    {p.exit_slip?.text ? <p className={styles.crit} data-testid="exit-slip">Stop slip: {IN(p.exit_slip.points)} pts · {fmtRupees(p.exit_slip.rupees, {signed: false})}{isNum(p.exit_slip.of_trade_risk) ? ` · ${IN(p.exit_slip.of_trade_risk)} trade R` : ''} past the stop {fmtPrice(p.exit_slip.stop)}</p> : null}
     {sq ? <p className={styles.warn} data-testid="square-off">{sq}</p> : null}
     <p className={styles.learnBox} data-testid="to-learn"><b>To learn:</b> {review.learn} <span className={styles.dim}>From your own rules and fills, not advice.</span></p>
     <Details label="Details: money, rule checks and sources">
@@ -170,8 +168,6 @@ function Review({p, ctx}) {
       ['Charges today', fmtRupees(p.charges_today, {signed: false}), undefined, p.charges_today_basis || p.charges_today_reason || undefined],
       ['Net today', fmtRupees(p.net_today), tone(p.net_today), p.net_today_basis || p.net_today_reason || undefined],
       ['trade R gross / net', `${isNum(p.r_gross) ? fmtTradeR(p.r_gross) : `trade R ${UNKNOWN}`} / ${isNum(p.r_net) ? fmtTradeR(p.r_net) : `trade R ${UNKNOWN}`}`, undefined, p.r_basis || undefined],
-      ['Net in R (acct)', review.today ? (isNum(netAcct) ? fmtAcctR(netAcct, {signed: true}) : `R (acct) ${UNKNOWN} (1R or net unknown)`) : unavailableText('the 1R of that day is not stored', 'T-391.BE5')],
-      ['Charges in R (acct)', review.today ? (isNum(chargesAcct) ? `= ${fmtAcctR(chargesAcct)}` : `R (acct) ${UNKNOWN} (1R or charges unknown)`) : unavailableText('the 1R of that day is not stored', 'T-391.BE5')],
       ['Outcome', `${out.label}`, undefined, out.title],
       ['MAE / MFE', unavailableText('not recorded', 'T-391.BE4')],
       ['After the exit', unavailableText('price after the exit not recorded', 'T-391.BE4')],
@@ -187,7 +183,7 @@ function Review({p, ctx}) {
   </>;
 }
 
-/** Step 4: the stop R uses (recorded at entry), the current stop, risk now in ₹ and R (acct), 1R and lots. */
+/** Step 4: the stop trade R uses (recorded at entry), the current stop, risk now and per lot in ₹, Kite cash (facts, T-885). */
 function Risk({p, ctx, open}) {
   const entry = entryStopOf(open ? p : {...p, exit_at: p.exit_at ?? null});
   const sizing = open ? sizingOf(p) : null;
@@ -203,8 +199,8 @@ function Risk({p, ctx, open}) {
       ['Stop recorded at entry (trade R uses this)', entry.stop != null ? `${fmtPrice(entry.stop)} · ${stopSourceWord(entry.source)}${entry.at ? ` · ${istHM(entry.at)}` : ''}` : `${UNKNOWN}: none recorded`],
       open ? ['Current stop', isNum(p.risk_now?.stop) ? `${fmtPrice(p.risk_now.stop)} · ${stopSourceWord(p.risk_now.stop_source)}` : `${UNKNOWN}: no stop set`] : null,
       open ? ['Risk at the current stop', risk.text, risk.unknown ? 'act' : undefined, risk.title] : null,
-      open ? ['1R today', sizing && isNum(sizing.budget) ? fmtRupees(sizing.budget, {signed: false}) : `${UNAVAILABLE}${sizing?.reason ? ` (${sizing.reason})` : ''}`, undefined, sizing?.budgetLabel || undefined] : null,
-      open ? ['Lots that fit (Tracker)', sizing && isNum(sizing.lotsThatFit) ? `${fmtInt(sizing.lotsThatFit)}${sizing.flag ? ` · ${String(sizing.flag).replace(/_/g, ' ')}` : ''}` : UNKNOWN, undefined, sizing?.text || undefined] : null,
+      open ? ['Risk per lot (entry stop, gross)', sizing && isNum(sizing.oneLotRisk) ? fmtRupees(sizing.oneLotRisk, {signed: false}) : `${UNKNOWN}: no stop recorded at entry`, undefined, sizing?.text || undefined] : null,
+      open && ctx.strip?.cash ? ['Kite cash', ctx.strip.cash.text.replace(/^Kite cash /, ''), ctx.strip.cash.value === null ? 'act' : undefined] : null,
       open ? ['Lots held', qty != null && lot ? fmtInt(qty / lot) : DASH] : null,
     ]} />
     <p className={styles.note}>When both existed at entry, trade R uses the MIA rule stop (as the Tracker does); otherwise your first stop. Risk now uses the farther stop from price, with entry and exit charges and exit slippage (T-400).</p>
@@ -219,7 +215,7 @@ function Summary({p, ctx, open}) {
   const risk = open ? riskSentence(p) : null;
   const cards = keyCards(p, {open, stale, lastSync, now: ctx.now});
   const ladder = priceLadder(p, {open});
-  const terms = termsFor(p, {open, oneR: ctx.oneR});
+  const terms = termsFor(p, {open});
   return <section className={styles.summary} aria-label="This trade in one look" data-testid="trade-summary">
     <p className={styles.sentence} data-testid="trade-sentence">{sentence}</p>
     {p.product_reconciliation ? <p className={styles.note} data-testid="product-reconciliation">Product reconciled: {p.product_reconciliation.from_product} → {p.product_reconciliation.to_product}. Average and P&amp;L use the original executed fills; the execution records are unchanged.</p> : null}

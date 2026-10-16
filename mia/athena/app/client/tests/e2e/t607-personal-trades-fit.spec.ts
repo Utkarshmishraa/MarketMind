@@ -28,7 +28,7 @@ const OPEN_LEVELS = {
   levels: {status: 'AVAILABLE', stop: 138.2, targets: [162.5, 171.0, 184.25], underlying_invalidation: 81710, method: 'atr', config_version: 'levels-v3'},
   risk_now: {stop: 138.2, stop_source: 'MIA_RULE', risk_at_stop: 488, risk_at_stop_r: 0.08, r_multiple_now: 0.18},
   risk_inputs: {status: 'OPEN', entry_charges: 20.5, partial_exit_charges: 0, current_stop: 138.2, stop_source: 'MIA_RULE'},
-  sizing: {budget: 6000, budget_label: '1R (simulated)', lots_that_fit: 2},
+  sizing: {budget: null, budget_label: null, risk_at_stop: 488, one_lot_risk: 244, lots_that_fit: null, reason: 'no personal 1R (T-882): facts only'},
   events: [{type: 'POSITION_OPENED', at: at('09:51:00'), price: 150.4}],
 };
 const OPEN_NO_LEVELS = {
@@ -75,7 +75,7 @@ async function mockBackends(page: Page, status: Status = 'calm') {
   await page.route('**/mia-backend/tracker/api/tracker/personal/positions*', route => route.fulfill(json(POSITIONS)));
   await page.route('**/mia-backend/tracker/api/tracker/personal/trades*', route => route.fulfill(json(TRADES)));
   await page.route('**/mia-backend/tracker/api/tracker/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'LIVE', label: 'live (simulated)'}})));
-  await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, one_r: 6000, daily_limit_r: 3, daily_budget: 18000, realised_net: 2930.5, open_risk: 1000, used: null, used_pct: null, legs: [],
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, one_r: null, daily_budget: null, realised_net: 2930.5, open_risk: 1000, used: null, used_pct: null, legs: [],
     account: {live_cash: 152340.5, live_cash_as_of: new Date(NOW.getTime() - 60_000).toISOString(), opening_balance: 150000, unavailable: null}})));   // T-837
   // shell status: a calm session, or every warning at once (unverified calendar, Kite expired, a remote data source)
   await page.route('**/mia-backend/orchestrator/api/orchestrator/session/mode*', route => route.fulfill(warn
@@ -281,7 +281,7 @@ test('T-839 Kite chip shows the login time and keeps it across pages', async ({p
 test('T-837 Trades shows the Kite cash balance', async ({page}) => {
   await open(page, 1366, 768);
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill({status: 200, contentType: 'application/json',
-    body: JSON.stringify({enforcement: 'ADVISORY', blocking: false, one_r: 6000, daily_limit_r: 3, daily_budget: 18000, realised_net: 2930.5, open_risk: 1000, legs: [],
+    body: JSON.stringify({enforcement: 'ADVISORY', blocking: false, one_r: null, daily_budget: null, realised_net: 2930.5, open_risk: 1000, legs: [],
       account: {live_cash: 152340.5, live_cash_as_of: new Date(NOW.getTime() - 60_000).toISOString(), opening_balance: 150000, unavailable: null}})}));
   await page.reload();
   await expect(page.getByTestId('kite-cash')).toContainText('Kite cash ₹1,52,340.50', {timeout: 30_000});

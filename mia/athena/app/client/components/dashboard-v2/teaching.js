@@ -9,7 +9,7 @@ export const WHY = {
   breadth: 'Advancing vs declining NIFTY 50 companies that have a quote, with how many were quoted. One breadth figure for the whole app.',
   sectors: 'Equal-weighted average move of the priced companies in each sector of the selected index.',
   day: 'From your Trade Tracker (Kite fills): realised net = closed legs after charges; open = gross, before the exit charges.',
-  budget: 'Daily budget used = realised net loss + the loss if every stop fills, measured from your entry, charges included (T-400). It is ADVISORY (D-006): nothing is blocked. If any open position has no stop the figure is UNAVAILABLE.',
+  budget: 'Open risk at the stops = the loss if every open stop fills, measured from your entry, charges and slippage included (T-400). A fact: nothing is blocked. If any open position has no stop the figure is UNAVAILABLE.',
   needs: 'Counts from the desk: unacknowledged CRITICAL alerts on trades you hold, and entry ideas waiting for your decision. Decisions happen on the desk, not here.',
 };
 
@@ -30,7 +30,7 @@ export const TOUR = [
   'The phase pill and the KPI line: the market in one line, each value with its age and a "why?".',
   'Indices on the left. Click one to load its companies in the heatmap band; the bar shows previous close, open and last.',
   'Movers and sectors rank moves; they are not signals. During the closing auction they freeze and say so.',
-  'From the desk: your day, the daily budget and what needs you, with a link. Decisions happen on the desk, never here.',
+  'From the desk: your day, the open risk at the stops and what needs you, with a link. Decisions happen on the desk, never here.',
 ];
 
 export const LEARN_KEY = 'mia.dash.learn';

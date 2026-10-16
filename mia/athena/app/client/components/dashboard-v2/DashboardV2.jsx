@@ -6,14 +6,14 @@ import {useCallback, useEffect, useMemo, useState} from 'react';
 import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightIndices} from '../dashboard/useDashboardData';
 import styles from './DashboardV2.module.css';
 import {
-  breadthView, closeWording, dailyBudgetView, deskSummary, eventsView, freezeNote, freshness, gapFor, indexName,
+  breadthView, closeWording, openRiskView, deskSummary, eventsView, freezeNote, freshness, gapFor, indexName,
   movers, newestStamp, prevDayRange, price, PROVIDER, readinessLine, sectorStats, signedPct, signedPts, indexPercentText, UNAVAILABLE,
   vixView, yourDayView, ageSeconds, ageText, isLoading, LOADING,
 } from './model';
 import {timestampAge} from '@/lib/ist-format';
 import {hmText, phaseAt, phaseLabel, phaseTone} from './schedule';
 import {readLearn, TOUR, WHY, writeLearn} from './teaching';
-import {useAcks, useMonitor, useNow, usePremarketPlan, useRiskBudget, useRiskDay, useSessionToday} from './useDashV2';
+import {useAcks, useMonitor, useNow, usePremarketPlan, useRiskDay, useSessionToday} from './useDashV2';
 import {
   DeskCard, GlossaryPanel, HeatBand, MarketLine, MoversCard, PreOpenCard, SectorsCard, TopBar, TourBar,
 } from './parts';
@@ -27,7 +27,7 @@ const readPref = (key, fallback) => { try { return window.localStorage.getItem(k
 const writePref = (key, value) => { try { window.localStorage.setItem(key, value); } catch { /* preference only */ } };
 
 /** Pure: everything the page shows, from the raw endpoint bodies, the config and the clock. */
-export function buildView({config, now, insight, universe, catalogue, monitor, acks, risk, riskDay, plan, today, ui}) {
+export function buildView({config, now, insight, universe, catalogue, monitor, acks, riskDay, plan, today, ui}) {
   const phase = phaseAt(config, now);
   const staleSeconds = config?.staleSeconds ?? null;
   const indexRows = (insight?.data?.indices || []).map(r => ({...r, provider: PROVIDER[r.symbol] || null}));
@@ -69,9 +69,9 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
     : deskSummary(monitor?.data, acks?.data, now, {monitorError: monitor?.error, acksError: acks?.error});
   const yourDay = monitorLoading ? {main: LOADING, sub: 'waiting for the Trade Tracker day summary', loading: true}
     : yourDayView(monitor?.data, monitor?.error);
-  const budget = monitorLoading || isLoading(riskDay)
-    ? {...dailyBudgetView(risk?.data, null, {riskDay: {}}), used: null, pct: null, main: LOADING, loading: true, reason: 'waiting for /api/orchestrator/risk-day'}
-    : dailyBudgetView(risk?.data, monitor?.data, {riskError: risk?.error, monitorError: monitor?.error, riskDay: riskDay?.data, riskDayError: riskDay?.error});
+  const openRisk = monitorLoading || isLoading(riskDay)
+    ? {...openRiskView(null, {riskDay: {}}), value: null, main: LOADING, loading: true, reason: 'waiting for /api/orchestrator/risk-day'}
+    : openRiskView(monitor?.data, {monitorError: monitor?.error, riskDay: riskDay?.data, riskDayError: riskDay?.error});
   const readiness = readinessLine(today?.data, today?.error);
   const closeLabel = closeWording(phase);
 
@@ -96,7 +96,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
   return {
     phase, phaseText: phaseLabel(phase), phaseTone: phaseTone(phase.id), kiteAge: indexFresh, indexRows, indexFresh,
     indexLoading: !insight?.data && !insight?.error, indexFrozen,
-    vix, kpis, groups, choices, more, selectable, heatFresh, frozen, sectors, breadth, desk, yourDay, budget, readiness,
+    vix, kpis, groups, choices, more, selectable, heatFresh, frozen, sectors, breadth, desk, yourDay, openRisk, readiness,
     gaps, prevRanges, events, showPre: PRE_PHASES.has(phase.id),
     moverLists: movers(items, ui.moversBasis, 6, phase),
     rowAge: row => { const s = ageSeconds(row.timestamp, now); return <span title={timestampAge(row.timestamp, now).title}>{s === null ? ' · age unknown' : ` · ${ageText(s)}`}</span>; },
@@ -131,7 +131,7 @@ export function DashboardView({view, ui, set, universe, now}) {
             onOpen={set.research} frozen={view.frozen} universeName={universe.name} learn={ui.learn} />
         </div>
         <div className={`${styles.cell} ${ui.tour === 4 ? styles.tourFocus : ''}`}>
-          <DeskCard desk={view.desk} yourDay={view.yourDay} budget={view.budget} learn={ui.learn} why={ui.why} onWhy={set.why} />
+          <DeskCard desk={view.desk} yourDay={view.yourDay} openRisk={view.openRisk} learn={ui.learn} why={ui.why} onWhy={set.why} />
         </div>
       </div>
       {ui.research && <ResearchDrawer symbol={ui.research} item={universe.items.find(i => i.symbol === ui.research)} indexName={universe.name}
@@ -170,7 +170,6 @@ export default function DashboardV2({config}) {
   const catalogue = useIndexCatalogue();
   const universe = useIndexUniverse(selected, intervals.companies);
   const monitor = useMonitor();
-  const risk = useRiskBudget();
   const riskDay = useRiskDay();
   const today = useSessionToday();
   const plan = usePremarketPlan(PRE_PHASES.has(phaseId));
@@ -184,7 +183,7 @@ export default function DashboardV2({config}) {
     toggleLearn: () => setLearn(on => { writeLearn(!on); return !on; }), why: setWhy, tour: setTour, glossary: setGlossary, phoneTab: setPhoneTab,
     research: v => (v ? openResearch(v) : setResearch('')),
   };
-  const view = buildView({config, now, insight, universe, catalogue, monitor, acks, risk, riskDay, plan, today, ui});
+  const view = buildView({config, now, insight, universe, catalogue, monitor, acks, riskDay, plan, today, ui});
   return <DashboardView view={view} ui={ui} set={set} universe={universe} now={now} />;
 }
 

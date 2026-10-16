@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { loadPtConfig } from '../components/personal-v2/server-config.js';
 import {
-  BACKEND_TICKETS, BAND_OPEN_KEY, bandLine, buildLanes, budgetLine, CLOSED_OPEN_KEY, readBandOpen, writeBandOpen, closedSummary, defaultRow, openRowLevels, readClosedOpen, writeClosedOpen, closedReview, entryStopOf, exitSourceOf, fillsTable, fmtAcctR, fmtTradeR, levelMeasure, partialExit, READ_PATHS,
+  BACKEND_TICKETS, BAND_OPEN_KEY, bandLine, buildLanes, CLOSED_OPEN_KEY, readBandOpen, writeBandOpen, closedSummary, defaultRow, openRowLevels, readClosedOpen, writeClosedOpen, closedReview, entryStopOf, exitSourceOf, fillsTable, fmtTradeR, levelMeasure, partialExit, READ_PATHS,
   positionSyncNotice, readPlan, rBuckets, ruleAdherence, rowChip, ruleLevels, shortIstDay, squareOffFact, stopReached, stopReachedText, stopRisk, stripFigures, timeState, tradingMonth,
   cashLine,
 } from '../components/personal-v2/model.js';
@@ -27,8 +27,7 @@ const D = '2026-10-08';   // Thursday, a trading day
 const ist = (hms, day = D) => Date.parse(`${day}T${hms}+05:30`);
 const at = (hms, day = D) => new Date(ist(hms, day)).toISOString();
 const NOW = ist('11:45:00');
-const ONE_R = 6000;
-const ctxFor = (extra = {}) => ({ config, oneR: ONE_R, now: NOW, phone: false, day: { entries_today: 5 }, learn: false, strip: {}, ...extra });
+const ctxFor = (extra = {}) => ({ config, now: NOW, phone: false, day: { entries_today: 5 }, learn: false, strip: {}, ...extra });
 
 // C1: NIFTY 25050 PE, closed today, MIA rule stop at entry, kept every rule (review must-fix 1 figures).
 const C1 = {
@@ -57,7 +56,7 @@ const T2 = {
   user_plan: { stop: 104.00, initial_stop: 108.00, initial_set_at: at('11:13:00'), set_at: at('11:30:00'), source: 'USER', moves: [{ from: 108.00, to: 104.00, at: at('11:30:00') }] },
   risk_inputs: { status: 'OPEN', entry_charges: 20.5, partial_exit_charges: 0, current_stop: 104.00, stop_source: 'USER' },
   risk_now: { stop: 104.00, stop_source: 'USER', risk_at_stop: 980.4, risk_at_stop_r: 0.16, exit_charges: 30.1, exit_slippage: 6.76, entry_charges: 20.5, r_multiple_now: 1.31 },
-  sizing: { budget: ONE_R, budget_label: '1R (Kite start-of-day cash x your risk_pct)', lots_that_fit: 2 },
+  sizing: { budget: null, budget_label: null, risk_at_stop: 663, one_lot_risk: 663, lots_that_fit: null, reason: 'no personal 1R (T-882): facts only' },
   time_facts: { plan_exit_at: '2026-10-08T15:15+05:30', minutes_before: 20, mis_applies: false, mis_note: 'NRML: not auto squared off by Zerodha; an open position carries overnight (D-001)', mis_square_off_at: '15:26', fo_close_at: '15:40', expires_today: false },
   events: [{ type: 'USER_STOP_MOVED', at: at('11:30:00'), price: 104, message: 'your stop moved from 108 to 104 (R stays measured from the stop recorded first, 108)' }],
 };
@@ -76,13 +75,13 @@ const E1 = {
   levels: { status: 'AVAILABLE', stop: 196, targets: [238, 252] }, risk_now: { stop: 196, stop_source: 'MIA_RULE', risk_at_stop: 512, risk_at_stop_r: 0.09, r_multiple_now: -0.36 },
   risk_inputs: { status: 'OPEN', entry_charges: 40.2, partial_exit_charges: 39.95, current_stop: 196, stop_source: 'MIA_RULE' },
 };
-// risk-day (T-400 daily_budget.compute shape): UNAVAILABLE because T3 has no stop; the leg with a stop is known.
+// risk-day (T-882 facts-only shape: no 1R or daily budget): UNAVAILABLE because T3 has no stop; the leg with a stop is known.
 const RISK_DAY_NO_STOP = {
-  enforcement: 'ADVISORY', blocking: false, one_r: ONE_R, daily_limit_r: 3, daily_budget: 18000, realised_net: null, open_risk: null, used: null, used_pct: null,
+  enforcement: 'ADVISORY', blocking: false, one_r: null, one_r_available: null, daily_budget: null, remaining: null, realised_net: null, open_risk: null, used: null, used_pct: null,
   legs: [{ name: 'NIFTY 13th w OCT 25200 CE', pnl_at_stop: -1695.0, reason: null }, { name: 'NIFTY 13th w OCT 25100 PE', pnl_at_stop: null, reason: 'no stop set on NIFTY 13th w OCT 25100 PE' }],
-  unavailable: { used: 'no stop set on NIFTY 13th w OCT 25100 PE' },
+  unavailable: { used: 'no stop set on NIFTY 13th w OCT 25100 PE', daily_budget: 'removed (T-882): no personal rule' },
 };
-const RISK_DAY_OK = { ...RISK_DAY_NO_STOP, realised_net: -331.96, open_risk: 1794, used: 2125.96, used_pct: 11.8, remaining: 15874.04, unavailable: {},
+const RISK_DAY_OK = { ...RISK_DAY_NO_STOP, realised_net: -331.96, open_risk: 1794, used: 2125.96, used_pct: null, unavailable: { daily_budget: 'removed (T-882): no personal rule' },
   legs: [{ name: 'A', pnl_at_stop: -1794 }] };
 const DAY = { realised: -211.25, closed_gross: -211.25, costs: 120.71, unrealised: 356.75, open_legs: 3, entries_today: 5, minutes_since_last_loss: 113 };
 
@@ -99,27 +98,24 @@ describe('config is read from MIA, not hard-coded', () => {
   });
 });
 
-describe('trade R and R (acct) are always labelled apart', () => {
-  it('formats both with their own label; a bare R never appears', () => {
+describe('trade R is the only R; there is no account R unit (T-885)', () => {
+  it('formats trade R with its label; a bare R never appears', () => {
     expect(fmtTradeR(1.9)).toBe('+1.90 trade R');
     expect(fmtTradeR(-1.36)).toBe('−1.36 trade R');
     expect(fmtTradeR(null)).toBe('trade R UNKNOWN');
-    expect(fmtAcctR(0.11)).toBe('0.11 R (acct)');
-    expect(fmtAcctR(1078.91 / ONE_R, { signed: true })).toBe('+0.18 R (acct)');
   });
-  it('a closed trade file shows net trade R from the Tracker and R (acct) from today\'s 1R, never mixed', () => {
+  it('a closed trade file shows net trade R from the Tracker and rupees, never R (acct) or 1R', () => {
     const html = text(renderToStaticMarkup(<TradeFile row={{ id: 'C1', kind: 'closed', p: C1 }} ctx={ctxFor()} />));
     expect(html).toMatch(/\+2\.01 trade R \/ \+1\.90 trade R/);
-    expect(html).toMatch(/\+0\.18 R \(acct\)/);
+    expect(html).toMatch(/Net today \+₹1,078\.91/);
+    expect(html).not.toMatch(/R \(acct\)|\b1R\b|account R/);
     expect(html).not.toMatch(/\d R net\b/);
     expect(html).not.toMatch(/[+−-]?\d+\.\d{2}R\b/);   // the old "+1.90R" form
-    // charges in R (acct) for a trade closed today: 61.84 / 6000 = 0.01
-    expect(html).toMatch(/= 0\.01 R \(acct\)/);
   });
-  it('an earlier day has no stored 1R: R (acct) is UNAVAILABLE with its ticket, trade R still shows', () => {
+  it('an earlier day: trade R still shows and no per-day 1R gap is listed', () => {
     const old = { ...C1, entry_at: at('10:02:00', '2026-10-06'), exit_at: at('10:40:00', '2026-10-06') };
     const html = text(renderToStaticMarkup(<TradeFile row={{ id: 'C1', kind: 'closed', p: old }} ctx={ctxFor()} />));
-    expect(html).toMatch(/UNAVAILABLE: the 1R of that day is not stored \(backend ticket T-391\.BE5\)/);
+    expect(html).not.toMatch(/1R of that day|R \(acct\)/);
     expect(html).toMatch(/\+1\.90 trade R/);
   });
 });
@@ -167,7 +163,7 @@ describe('partial exits', () => {
   });
 });
 
-describe('daily budget and the loss if every stop fills (risk-day, T-400)', () => {
+describe('the loss if every stop fills (risk-day, T-400; no daily budget since T-882)', () => {
   it('a missing stop makes it UNAVAILABLE, names the position, shows the known floor and says no stop alert can fire', () => {
     const r = stopRisk({ riskDay: RISK_DAY_NO_STOP });
     expect(r.state).toBe('unavailable');
@@ -175,11 +171,10 @@ describe('daily budget and the loss if every stop fills (risk-day, T-400)', () =
     expect(r.text).toBe('UNAVAILABLE: no stop set on NIFTY 13th w OCT 25100 PE');
     expect(r.floorText).toBe('at least ₹1,695.00 from entry on the legs with a stop');
     expect(r.noAlert).toMatch(/no stop alert can fire/);
-    expect(budgetLine(RISK_DAY_NO_STOP)).toBe('Daily budget ADVISORY ₹18,000.00: used UNAVAILABLE (no stop set on NIFTY 13th w OCT 25100 PE)');
   });
-  it('known: the open risk from entry in ₹ and R (acct), used % advisory', () => {
-    expect(stopRisk({ riskDay: RISK_DAY_OK })).toMatchObject({ state: 'ok', value: 1794, text: '₹1,794.00 = 0.30 R (acct)' });
-    expect(budgetLine(RISK_DAY_OK)).toMatch(/used 11\.8 % .* information only, nothing is blocked/);
+  it('known: the open risk from entry in rupees only', () => {
+    expect(stopRisk({ riskDay: RISK_DAY_OK })).toMatchObject({ state: 'ok', value: 1794, text: '₹1,794.00' });
+    expect(stopRisk({ riskDay: { ...RISK_DAY_OK, one_r: 6000 } }).text).toBe('₹1,794.00');   // an older body: still no account R
   });
   it('risk-day unreadable is UNAVAILABLE, never 0', () => {
     expect(stopRisk({ riskDay: null, riskDayError: 'HTTP 502' }).text).toBe('UNAVAILABLE: risk-day HTTP 502');
@@ -204,10 +199,10 @@ describe('stops, time and the closed-trade review', () => {
     expect(timeState(T2, ist('11:00:00'), config).tier).toBeNull();
   });
   it('review: the slip past the stop is broken with its cost; a clean trade says Nothing broken', () => {
-    const bad = closedReview(C2, { config, oneR: ONE_R, now: NOW });
+    const bad = closedReview(C2, { config, now: NOW });
     expect(bad.broken.map(c => c.id)).toEqual(['exitStop']);
     expect(bad.learn).toMatch(/Exit past the stop cost ₹312\.00 \(0\.30 trade R\)/);
-    const good = closedReview(C1, { config, oneR: ONE_R, now: NOW });
+    const good = closedReview(C1, { config, now: NOW });
     expect(good.broken).toEqual([]);
     expect(good.learn).toBe('Nothing broken.');
     expect(good.checks.find(c => c.id === 'chase').status).toBe('UNAVAILABLE');   // needs the alert link (T-391.3)
@@ -293,16 +288,17 @@ describe('charts open on demand only', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
   it('Performance opens the equity and drawdown chart by default (user 8 Oct); R buckets stay on demand; closable', () => {
-    const first = renderToStaticMarkup(<PerformanceV2 data={ANALYTICS} period="month" trades={[C1, C2]} oneR={ONE_R} holidays={config.calendar.holidays} ctx={ctxFor()} />);
+    const first = renderToStaticMarkup(<PerformanceV2 data={ANALYTICS} period="month" trades={[C1, C2]} holidays={config.calendar.holidays} ctx={ctxFor()} />);
     expect((first.match(/<svg/g) || []).length).toBe(1);
     expect(text(first)).toMatch(/Equity and drawdown\s*Close chart/);
     expect(text(first)).toMatch(/Trade R buckets \(net\)\s*Open chart/);
-    const closed = renderToStaticMarkup(<PerformanceV2 data={ANALYTICS} period="month" trades={[C1, C2]} oneR={ONE_R} holidays={config.calendar.holidays} ctx={ctxFor()} initialCharts={{ equity: false }} />);
+    const closed = renderToStaticMarkup(<PerformanceV2 data={ANALYTICS} period="month" trades={[C1, C2]} holidays={config.calendar.holidays} ctx={ctxFor()} initialCharts={{ equity: false }} />);
     expect(closed).not.toMatch(/<svg/);
     expect(text(closed)).toMatch(/Open chart/);
     expect(closed).toMatch(/data-testid="equity-table"/);
-    expect(text(closed)).toMatch(/−0\.24 R \(acct\)/);   // drawdown −1,410.87 / 6,000 at today's 1R
-    const open = renderToStaticMarkup(<PerformanceV2 data={ANALYTICS} period="month" trades={[C1, C2]} oneR={ONE_R} holidays={config.calendar.holidays} ctx={ctxFor()} initialCharts={{ equity: true, buckets: true }} />);
+    expect(text(closed)).toMatch(/Drawdown ₹/);
+    expect(text(closed)).not.toMatch(/R \(acct\)|1R/);   // T-885: drawdown in rupees only
+    const open = renderToStaticMarkup(<PerformanceV2 data={ANALYTICS} period="month" trades={[C1, C2]} holidays={config.calendar.holidays} ctx={ctxFor()} initialCharts={{ equity: true, buckets: true }} />);
     expect((open.match(/<svg/g) || []).length).toBe(2);
     const phone = renderToStaticMarkup(<PerformanceV2 data={ANALYTICS} period="month" trades={[C1]} holidays={config.calendar.holidays} ctx={ctxFor()} initialCharts={{ equity: true }} noCharts />);
     expect(phone).not.toMatch(/<svg/);
@@ -320,7 +316,6 @@ describe('the page: owner controls, strip, lanes', () => {
   const lanes = buildLanes({ positions, trades: { items: [C1, C2] }, now: NOW });
   const base = {
     lanes, range: { from: '2026-09-08', to: D }, selectedId: 'T3', view: 'trades', learn: false, viewed: new Set(), errors: {},
-    budget: budgetLine(RISK_DAY_NO_STOP),
   };
   it('lanes: open now, closed today (newest first)', () => {
     expect(lanes.open.map(r => r.id)).toEqual(['T2', 'T3']);
@@ -338,9 +333,10 @@ describe('the page: owner controls, strip, lanes', () => {
     const t = text(html);
     expect(html).toMatch(/data-testid="strip-risk" data-state="unavailable"/);
     expect(t).toMatch(/no stop set on NIFTY 13th w OCT 25100 PE · at least ₹1,695\.00 from entry/);
-    expect(t).toMatch(/Daily budget ADVISORY ₹18,000\.00: used UNAVAILABLE/);
+    expect(t).not.toMatch(/Daily budget|1R|R \(acct\)/);
     expect(t).toMatch(/Open P&L \+₹1,049\.75 2 open · gross · open trade rows · Kite 4 s/);
-    expect(t).toMatch(/Trades today 5 legs opened today · no advisory limit read/);
+    expect(t).toMatch(/Trades today 5 legs opened today/);
+    expect(t).not.toMatch(/advisory limit/);
     expect(t).toMatch(/Reconcile: UNAVAILABLE/);
     expect(t).toMatch(/Sync now/);
     expect(html).toMatch(/data-testid="set-stop"/);
@@ -350,7 +346,7 @@ describe('the page: owner controls, strip, lanes', () => {
   });
   it('former phone viewer flags do not hide controls or details from the authenticated owner', () => {
     const strip = stripFigures({ day: DAY, positions: [C1, C2], riskDay: null, sync: positions.sync, now: NOW });
-    const html = renderToStaticMarkup(<PersonalTradesView {...base} budget={budgetLine(null)} strip={strip} phone ctx={ctxFor({ strip })} />);
+    const html = renderToStaticMarkup(<PersonalTradesView {...base} strip={strip} phone ctx={ctxFor({ strip })} />);
     const t = text(html);
     expect(html).not.toContain('data-phone');
     expect(t).not.toContain('Read-only (remote)');
@@ -475,7 +471,7 @@ describe('trade file reads in one look (plain sentence, key figures, Details clo
   });
   it('open trade: price now, open P&L before charges, and the loss at the stop in plain words', () => {
     expect(openSentence(T2)).toBe('You currently hold 1 lot (65 qty) of NIFTY 13th w OCT 25200 CE at ₹118.20 (average). It is now ₹131.60 — open profit ₹871.00 before charges (+1.31 trade R).');
-    expect(riskSentence(T2).text).toBe('If the price falls to your stop ₹104.00, you lose about ₹980.40 including charges = 0.16 R (acct).');
+    expect(riskSentence(T2).text).toBe('If the price falls to your stop ₹104.00, you lose about ₹980.40 including charges.');
     expect(riskSentence(T3)).toMatchObject({ text: 'No stop is set, so the possible loss cannot be measured and no stop alert can fire.', unknown: true });
     expect(openSentence(T2, { stale: true, lastSync: at('11:30:00') })).toMatch(/It was ₹131\.60 at 11:30 \(STALE\)/);
     const html = renderToStaticMarkup(<TradeFile row={{ id: 'T2', kind: 'open', p: T2 }} ctx={ctxFor()} />);
@@ -504,9 +500,9 @@ describe('trade file reads in one look (plain sentence, key figures, Details clo
     expect(text(outside)).toMatch(/NO STOP: risk and trade R cannot be measured/);
   });
   it('words a beginner needs are explained in one line each; no advice wording', () => {
-    const all = [...termsFor(C2, { open: false }), ...termsFor(T2, { open: true, oneR: ONE_R })];
-    expect(all.map(([k]) => k)).toEqual(['Trade R', 'Stop at entry', 'Charges', 'MAE / MFE', 'Trade R', 'Stop at entry', 'R (acct)']);
-    expect(all.find(([k]) => k === 'R (acct)')[1]).toMatch(/₹6,000\.00 today/);
+    const all = [...termsFor(C2, { open: false }), ...termsFor(T2, { open: true })];
+    expect(all.map(([k]) => k)).toEqual(['Trade R', 'Stop at entry', 'Charges', 'MAE / MFE', 'Trade R', 'Stop at entry', 'Risk at the stop']);
+    expect(JSON.stringify(all)).not.toMatch(/1R|R \(acct\)/);
     const words = [closedSentence(C2), openSentence(T2), riskSentence(T2).text, ...all.map(([, v]) => v)].join(' ');
     expect(words).not.toMatch(/\b(approve|you should|recommend|place an order)\b/i);
     expect(ruleTally([{ status: 'KEPT', label: 'A' }, { status: 'BROKEN', label: 'Exit at or before the stop' }, { status: 'UNAVAILABLE', label: 'C' }]))
@@ -647,15 +643,14 @@ describe('T-607 collapsible summary band', () => {
   });
   it('the folded line keeps the four figures and every warning word', () => {
     const strip = stripFigures({ day: DAY, positions: [T2, T3, C1], riskDay: RISK_DAY_NO_STOP, sync: { last_sync_at: at('11:40:00') }, phone: false, now: NOW, staleSeconds: 30 });
-    const line = bandLine(strip, { budget: budgetLine(RISK_DAY_NO_STOP) });
-    expect(line.parts.map(p => p.label)).toEqual(['Realised today', 'Open P&L', 'Loss if every stop fills', 'Trades today', 'Daily budget']);
+    const line = bandLine(strip);
+    expect(line.parts.map(p => p.label)).toEqual(['Realised today', 'Open P&L', 'Loss if every stop fills', 'Trades today']);
     expect(line.parts.find(p => p.key === 'risk').value).toBe('UNAVAILABLE');
     expect(line.parts.find(p => p.key === 'open').value).toMatch(/fills STALE$/);
-    expect(line.parts.find(p => p.key === 'budget').value).toBe('UNAVAILABLE');
     expect(line.warn).toBe(true);
     expect(line.title).toMatch(/^Realised today \+₹1,078\.91 · Open P&L /);
-    // after the close a sync age is not stale, and a known budget adds no part
-    const calm = bandLine(strip, { budget: null, afterClose: true });
+    // after the close a sync age is not stale; there is never a budget part (T-885)
+    const calm = bandLine(strip, { afterClose: true });
     expect(calm.parts.find(p => p.key === 'open').value).not.toMatch(/STALE/);
     expect(calm.parts.some(p => p.key === 'budget')).toBe(false);
     expect(bandLine(null).parts).toEqual([]);
@@ -665,7 +660,7 @@ describe('T-607 collapsible summary band', () => {
     const lanes = buildLanes({ positions, trades: { items: [C1, C2] }, now: NOW });
     const strip = stripFigures({ day: DAY, positions: positions.items, riskDay: RISK_DAY_NO_STOP, sync: positions.sync, phone: false, now: NOW, staleSeconds: 30 });
     const html = renderToStaticMarkup(<PersonalTradesView lanes={lanes} range={{ from: '2026-09-08', to: D }} selectedId="T3" view="trades" viewed={new Set()} errors={{}}
-      strip={strip} budget={budgetLine(RISK_DAY_NO_STOP)} phone={false} ctx={ctxFor({ strip })} />);
+      strip={strip} phone={false} ctx={ctxFor({ strip })} />);
     expect(html).toMatch(/<button[^>]*aria-expanded="true"[^>]*data-testid="band-toggle"/);
     expect(html).toContain('aria-label="Fold the day figures"');
     const toolbar = html.slice(html.indexOf('aria-label="View"'), html.indexOf('</nav>', html.indexOf('aria-label="View"')));

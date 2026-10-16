@@ -11,9 +11,9 @@ import { CallbackView } from '../app/kite-callback/CallbackView.jsx';
 import SettingsSwitch from '../components/settings-v2/SettingsSwitch.jsx';
 import SettingsV2, { SettingsV2View } from '../components/settings-v2/SettingsV2.jsx';
 import { KiteConnection, RedirectUrl } from '../components/settings-v2/KiteSection.jsx';
-import { RiskChangePanel, RulesRegistry } from '../components/settings-v2/RulesSection.jsx';
+import { AccountFactsPanel, RulesRegistry } from '../components/settings-v2/RulesSection.jsx';
 import {
-  enforcementChip, gateBlock, keyHintText, keyRows, kiteState, parseProposed, probeCause, riskEffect, sessionValidUntil, streakCost,
+  baseLine, enforcementChip, gateBlock, keyHintText, keyRows, kiteState, liveCashLine, probeCause, sessionValidUntil,
 } from '../components/settings-v2/model.js';
 import { SETTINGS_KEY, pickSettingsMode, queryChoice, settingsQuery } from '../components/settings-v2/switch.js';
 import { kiteRedirect, runtimeKiteRedirect, validRedirect } from '../components/settings-v2/server-config.js';
@@ -33,9 +33,7 @@ const GATE = {
 };
 const row = (id, value, enforcement, extra = {}) => ({ id, value, display: typeof value === 'object' ? JSON.stringify(value) : String(value), enforcement, group: id.split('.')[0], label: id, where: `fixture : ${id}`, ...extra });
 const SETTINGS = [
-  row('limits.risk_pct', 2, 'ADVISORY'), row('limits.daily_limit_r', 3, 'ADVISORY'),
-  row('limits.risk_budget', { max_capital_per_trade_pct: 4 }, 'ADVISORY'),
-  row('limits.capital_base', { trading_capital_cap_rupees: 300000, collateral_in_opening_balance: 'UNVERIFIED' }, 'ADVISORY'),
+  row('limits.capital_base', { collateral_in_opening_balance: 'UNVERIFIED' }, 'ADVISORY'),
   row('limits.guardrails_enabled', false, 'ADVISORY'), row('limits.no_trade_opening', 15, 'ENFORCED'),
   row('limits.last_entry_time', '14:45', 'ENFORCED'), row('rules.risk_gate_mode', 'enforce', 'ENFORCED'),
   row('rules.risk_gate_details', GATE, 'ENFORCED'), row('rules.min_days_to_expiry_option', 1, 'ENFORCED'),
@@ -51,15 +49,20 @@ const SETTINGS = [
 ];
 const OVERVIEW = { generated_at: '2026-10-08T18:00:00+05:30', settings: SETTINGS };
 const TIMES = { preopen: [540, 555], open: 555, cmClose: 915, foCont: [555, 940], indexFrozen: [915, 935] };
+// T-882 GET /risk-budget shape: risk_pct / one_r / daily budget / capital cap null with the removed reason; Kite facts stay.
+const REMOVED = 'removed (T-882): no personal rule';
 const BUDGET_NO_CASH = {
-  equity: null, risk_pct: 2, daily_limit_r: 3, max_capital_per_trade_pct: 4, one_r: null,
-  capital: { base: null, opening_balance: null, collateral: null, collateral_relation: 'UNVERIFIED', cap_rupees: 300000, cap_binds: false },
-  recommended: { risk_pct: { range: [0.5, 1.0], note: 'a 6-loss streak costs 6.2 % at 1 % and 12.1 % at 2 %' } },
-  unavailable: { base: 'Kite margins unavailable: Kite session not valid on this machine today' },
+  equity: null, live_cash: null, risk_pct: null, daily_limit_r: null, max_capital_per_trade_pct: null, one_r: null, daily_budget_rupees: null,
+  capital: { base: null, opening_balance: null, collateral: null, collateral_relation: 'UNVERIFIED', cap_rupees: null, cap_binds: false },
+  recommended: {}, your_setting: {}, confirmed: false,
+  unavailable: { base: 'Kite margins unavailable: Kite session not valid on this machine today', live_cash: 'Kite live cash unknown',
+    risk_pct: REMOVED, one_r: REMOVED, daily_limit_r: REMOVED, daily_budget_rupees: REMOVED },
 };
 const BUDGET = {
-  ...BUDGET_NO_CASH, equity: 250000, one_r: 5000, unavailable: {},
-  capital: { base: 250000, opening_balance: 260000, collateral: 10000, collateral_relation: 'UNVERIFIED', cap_rupees: 300000, cap_binds: false, as_of: '2026-10-08T03:32:00Z' },
+  ...BUDGET_NO_CASH, equity: 250000, live_cash: 54773.05,
+  unavailable: { risk_pct: REMOVED, one_r: REMOVED, daily_limit_r: REMOVED, daily_budget_rupees: REMOVED },
+  capital: { base: 250000, opening_balance: 260000, collateral: 10000, collateral_relation: 'UNVERIFIED', cap_rupees: null, cap_binds: false, as_of: '2026-10-08T03:32:00Z',
+    live_cash: 54773.05, live_cash_as_of: '2026-10-08T03:59:00Z' },
 };
 const STATUS_OK = { connected: true, hasApiKey: true, hasAccessToken: true, tokenExpired: false, apiKeyHint: KEY_HINT };
 const STATUS_EXPIRED = { connected: false, hasApiKey: true, hasAccessToken: true, tokenExpired: true, apiKeyHint: KEY_HINT };
@@ -137,7 +140,7 @@ describe('T-397 must-fix 6: chips say whether an override is possible', () => {
     expect(chip('limits.no_trade_opening').code).toBe('OVERRIDE');
   });
   it('advisory, advisory off, not blocking, not enforced, broker fact, environment only, fail closed', () => {
-    expect(chip('limits.risk_pct')).toMatchObject({ code: 'ADVISORY', label: 'ADVISORY' });
+    expect(chip('limits.capital_base')).toMatchObject({ code: 'ADVISORY', label: 'ADVISORY' });
     expect(chip('limits.guardrails_enabled')).toMatchObject({ code: 'ADVISORY_OFF', label: 'ADVISORY · OFF' });
     expect(chip('rules.min_risk_reward').code).toBe('NOT_BLOCKING');
     expect(chip('rules.stock_options')).toMatchObject({ code: 'NOT_ENFORCED', label: 'NOT ENFORCED' });
@@ -162,12 +165,13 @@ describe('T-397 must-fix 6: chips say whether an override is possible', () => {
     expect(by['rules.risk_gate_mode'].value).toBe('enforce');
     expect(by.equity_cutoff.value).toMatch(/^15:00 \(15 min before the 15:15 cash close\)/);
     expect(by.equity_cutoff.chip.code).toBe('OVERRIDE');
-    expect(by['limits.guardrails_enabled'].chip.label).toBe('ADVISORY · OFF');
     expect(by['alerts.early_exit.time_stop'].value).toBe('15:15');
     expect(by.mis_fo).toMatchObject({ value: '15:26' });
     expect(by.mis_fo.chip.label).toBe('BROKER FACT');
-    expect(by.trading_capital_cap_rupees.value).toBe('₹3,00,000');
-    expect(by['limits.daily_limit_r'].meaning).toContain('loss if every stop fills, from entry, charges included');
+    // T-885: one facts-only sizing row; no risk percent, daily budget, capital cap or guardrail rows
+    expect(by.sizing_facts).toMatchObject({ value: 'facts only', group: 'Risk and sizing' });
+    for (const gone of ['limits.risk_pct', 'limits.daily_limit_r', 'max_capital_per_trade_pct', 'trading_capital_cap_rupees', 'limits.guardrails_enabled']) expect(by[gone]).toBeUndefined();
+    expect(rows.map(r => `${r.label} ${r.value} ${r.meaning} ${r.rec}`).join(' ')).not.toMatch(/1R|[Dd]aily (loss )?budget|[Cc]apital cap|trades per day|cooldown|[Gg]uardrail/);
     expect(by['alerts.quote_stale'].meaning).toContain('A pause is itself a risk');
   });
   it('a missing registry row reads UNAVAILABLE; the count comes from the data', () => {
@@ -182,41 +186,25 @@ describe('T-397 must-fix 6: chips say whether an override is possible', () => {
   });
 });
 
-// ── 3. risk % change panel ──────────────────────────────────────────────────────────────────────────────────────────
-describe('T-397 must-fix 5: the risk change shows its effect in money, UNAVAILABLE without cash', () => {
-  it('no margins read: every money figure is UNAVAILABLE with the reason, never the ₹3,00,000 cap', () => {
-    const eff = riskEffect(BUDGET_NO_CASH, 1);
-    expect(eff.available).toBe(false);
-    for (const r of eff.rows.slice(0, 3)) {
-      expect(r.now).toMatch(/^UNAVAILABLE \(Kite margins unavailable/);
-      expect(r.next).toMatch(/^UNAVAILABLE/);
-    }
-    const html = renderToStaticMarkup(<RiskChangePanel budget={BUDGET_NO_CASH} learn={false} initialProposed="1" />);
-    expect(html).toContain('NO MARGINS READ');
-    expect(html).not.toMatch(/₹3,00,000\.?0*<\/td>|₹6,000|₹3,000/);
-    expect(html).toContain('Takes effect next session via the 15:45-20:00 release window');
-    expect(html).toContain('Lots are recalculated; the stop never moves (R-083).');
-    expect(html).toMatch(/How it is changed: there is no write control here/);
-    expect(html).not.toMatch(/<button[^>]*>(Save|Apply)/);
+// ── 3. account facts (T-885: replaces the T-397 risk % change panel; no 1R, daily budget or capital cap) ───────────
+describe('T-885: Rules and limits shows account facts only', () => {
+  it('base and Kite cash with their read times; no risk percent input, no 1R / budget / cap figures', () => {
+    expect(baseLine(BUDGET)).toBe('Base ₹2,50,000 · Kite opening balance ₹2,60,000 − collateral ₹10,000 (collateral relation UNVERIFIED)');
+    expect(liveCashLine(BUDGET)).toBe('Kite cash ₹54,773 · read 09:29');
+    const html = renderToStaticMarkup(<AccountFactsPanel budget={BUDGET} learn={false} />);
+    const t = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    expect(t).toContain('Account facts');
+    expect(t).toContain('Kite cash ₹54,773 · read 09:29');
+    expect(t).toMatch(/lots the Kite cash allows/);
+    expect(html).not.toMatch(/<input|<button/);
+    expect(t).not.toMatch(/1R|[Dd]aily budget|[Cc]apital cap|your cap|binding|[Rr]isk per trade|streak|recommended|%/);
   });
-  it('the risk budget unreadable is UNAVAILABLE too', () => {
-    const eff = riskEffect(null, 1);
-    expect(eff.rows[0].now).toBe('UNAVAILABLE (risk budget unreadable (/api/orchestrator/risk-budget))');
-  });
-  it('with a base: 1R, daily budget and capital cap now and proposed; the streak arithmetic of T-400 example 7', () => {
-    const eff = riskEffect(BUDGET, 1);
-    expect(eff.rows[0]).toMatchObject({ now: '₹5,000', next: '₹2,500' });
-    expect(eff.rows[1]).toMatchObject({ now: '₹15,000', next: '₹7,500' });
-    expect(eff.rows[2]).toMatchObject({ now: '₹10,000', next: '₹10,000' });
-    expect(streakCost(1)).toEqual({ lossPct: 6.2, recoveryPct: 6.6 });
-    expect(streakCost(2)).toEqual({ lossPct: 12.1, recoveryPct: 13.7 });
-    expect(eff.rows[3].now).toContain('−12.1 %');
-    expect(eff.rows[3].next).toContain('−6.2 %');
-  });
-  it('a proposed value is never clamped; nonsense is refused', () => {
-    expect(parseProposed('3.5')).toBe(3.5);
-    expect(riskEffect(BUDGET, 3.5).outside).toBe(true);
-    for (const bad of ['', '0', '-1', 'abc', '100']) expect(parseProposed(bad)).toBeNull();
+  it('no margins read: base and cash are UNAVAILABLE with the reason, never a default figure', () => {
+    expect(baseLine(BUDGET_NO_CASH)).toMatch(/^Base UNAVAILABLE \(Kite margins unavailable/);
+    expect(liveCashLine(BUDGET_NO_CASH)).toBe('Kite cash UNAVAILABLE: Kite live cash unknown');
+    expect(liveCashLine(null)).toBe('Kite cash UNAVAILABLE: risk-budget unreadable');
+    const html = renderToStaticMarkup(<AccountFactsPanel budget={null} budgetError="HTTP 502" learn={false} />);
+    expect(html).toContain('Account facts unreadable: HTTP 502');
   });
 });
 
@@ -229,10 +217,10 @@ describe('T-397 must-fix 3 and 4: Kite expiry, mid-day loss, redirect URL from c
     expect(s.line).toContain('valid until 06:00 tomorrow (Kite Connect docs, read 8 Oct 2026)');
     expect(sessionValidUntil(ist('05:00'))).toBe('06:00 today');
   });
-  it('a session that dies mid-day says "log in again now" and that the 1R stays frozen', () => {
+  it('a session that dies mid-day says "log in again now" and that the capital base stays as read', () => {
     const s = kiteState({ status: STATUS_EXPIRED, phase: phase('SESSION'), machineRole: 'live', now: ist('11:02'), frozenAt: '09:02' });
     expect(s.code).toBe('ENDED_IN_SESSION');
-    expect(s.banner).toBe("Kite session ended (noticed 11:02) · quotes, fills and positions stopped · today's 1R stays frozen from 09:02 · log in again now (step 2, live PC).");
+    expect(s.banner).toBe("Kite session ended (noticed 11:02) · quotes, fills and positions stopped · today's capital base stays as read from 09:02 · log in again now (step 2, live PC).");
     expect(s.login).toBe('Log in again now');
     expect(s.banner).not.toMatch(/tomorrow/);
   });
