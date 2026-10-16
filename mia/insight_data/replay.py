@@ -6,7 +6,8 @@ VALID Kite token), and the module never imports the Kite client: no login, no to
 from this process. A contract that is not on the tape is ``invalid`` with the reason, never invented.
 
 Run: ``uvicorn insight_data.replay:app_from_env --factory`` with MIA_REPLAY_SESSION=YYYY-MM-DD, MIA_REPLAY_TAPE_DIR
-(the live_sessions folder), optional MIA_REPLAY_START=HH:MM (default 09:15) and MIA_REPLAY_SPEED (default 1)."""
+(the live_sessions folder), optional MIA_REPLAY_START=HH:MM (default: that day's F&O open from market_schedule) and
+MIA_REPLAY_SPEED (default 1)."""
 from __future__ import annotations
 
 import os
@@ -15,6 +16,8 @@ from datetime import date, datetime, time as dtime, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
+
+import market_schedule
 
 from insight_data.options import IST
 from insight_data.quote_tape import REPLAY_SOURCE, TAPE_FILE, TapeReplay
@@ -25,9 +28,12 @@ MAX_REPLAY_QUOTES = 100   # the live route's per-call limit (chain.MAX_OPTION_QU
 class ReplayClock:
     """Session time = start + elapsed wall time x speed. Monotonic, so a wall-clock change cannot move it."""
 
-    def __init__(self, session: date, start: dtime = dtime(9, 15), speed: float = 1.0, monotonic=time.monotonic):
+    def __init__(self, session: date, start: dtime | None = None, speed: float = 1.0, monotonic=time.monotonic):
         if speed <= 0:
             raise ValueError("replay speed must be positive")
+        start = start or market_schedule.load().open_time(session, "FO")
+        if start is None:
+            raise ValueError(f"no verified F&O session on {session}: give MIA_REPLAY_START")
         self.session, self.speed, self._monotonic = session, float(speed), monotonic
         self.start = datetime.combine(session, start, tzinfo=IST)
         self._t0 = monotonic()
@@ -97,6 +103,7 @@ def app_from_env() -> FastAPI:
     tape_dir = os.getenv("MIA_REPLAY_TAPE_DIR", "").strip()
     if not session or not tape_dir:
         raise RuntimeError("MIA_REPLAY_SESSION and MIA_REPLAY_TAPE_DIR are required for the REPLAY service")
-    start = dtime.fromisoformat(os.getenv("MIA_REPLAY_START", "09:15").strip())
+    start_env = os.getenv("MIA_REPLAY_START", "").strip()
+    start = dtime.fromisoformat(start_env) if start_env else None
     clock = ReplayClock(date.fromisoformat(session), start, float(os.getenv("MIA_REPLAY_SPEED", "1") or 1))
     return create_replay_app(tape_dir, clock)

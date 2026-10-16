@@ -36,7 +36,8 @@ def tape(tmp_path):
 
 def test_quotes_follow_the_replay_clock_and_are_labelled_replay(tmp_path):
     tick = Tick()
-    clock = ReplayClock(SESSION, dtime(9, 15), speed=60, monotonic=tick)   # 1 s wall = 1 replay minute
+    clock = ReplayClock(SESSION, speed=60, monotonic=tick)   # 1 s wall = 1 replay minute
+    assert clock.start.time() == dtime(9, 15)                 # the day's F&O open, from market_schedule
     client = TestClient(create_replay_app(tape(tmp_path), clock))
     early = client.get(f"/api/market/option-quotes?ts={TS},NOPE26OCT1CE").json()
     assert early["quotes"] == {} and early["missing"] == [TS]                # 09:15: not recorded yet
