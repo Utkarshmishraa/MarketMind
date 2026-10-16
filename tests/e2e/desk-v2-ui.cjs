@@ -1134,7 +1134,7 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await page.waitForFunction(() => /Trend up/.test(document.querySelector('.dv-ctxtext')?.textContent || ''));
       const ctx0 = await page.evaluate(() => { const l = document.querySelector('.dv-ctxline').getBoundingClientRect(), s = document.querySelector('.dv-strip').getBoundingClientRect();
         return {text: document.querySelector('.dv-ctxtext').textContent, h: Math.round(l.height), below: l.top >= s.bottom - 1, panel: document.querySelector('.dv-ctxpanel').hidden, age: document.querySelector('.dv-ctxage').textContent}; });
-      assert.equal(ctx0.text, 'NIFTY context · Trend up, next resistance 25,250.00 · checks PASS · staged NIFTY ideas: 1 agrees', `${tag}: ${JSON.stringify(ctx0)}`);
+      assert.equal(ctx0.text, vp.width >= 1200 ? 'NIFTY · Trend up · R 25,250.00 · checks PASS' : 'NIFTY context · Trend up, next resistance 25,250.00 · checks PASS · staged NIFTY ideas: 1 agrees', `${tag}: ${JSON.stringify(ctx0)}`);
       // T-546: in the three-column right column the collapsed context is two fixed 18 px lines (42 px box) so it is not cut
       const three0 = await page.evaluate(() => document.getElementById('desk-v2').classList.contains('dv-3col'));
       assert.ok(ctx0.h <= (three0 ? 42 : 26) && ctx0.below && ctx0.panel, `${tag}: collapsed line(s) under the strip ${JSON.stringify(ctx0)}`);

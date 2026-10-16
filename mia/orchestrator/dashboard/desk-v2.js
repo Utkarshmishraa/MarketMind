@@ -207,7 +207,7 @@
   // T-409 / U1 (user 8 Oct 2026): the NIFTY market-context card, READ-ONLY. One collapsed line at the left of the same header
   // row (fixed height, so it moves nothing); a click expands the details under it. Context, not a signal: the staged NIFTY
   // ideas are the alert source. Data: GET /api/orchestrator/nifty-context through the shared poller (paused while hidden).
-  const hdrRow = el('div', 'dv-hdrrow');
+  const hdrRow = el('div', 'dv-hdrrow dv-marketline');
   const ctxLine = el('div', 'dv-ctxline'); ctxLine.setAttribute('aria-label', 'NIFTY market context (read-only)');
   const ctxToggle = el('button', 'dv-ctxtoggle'); ctxToggle.type = 'button';
   ctxToggle.setAttribute('aria-expanded', 'false'); ctxToggle.setAttribute('aria-controls', 'dv-ctxpanel');
@@ -667,7 +667,7 @@
   function renderContext(now) {
     const card = M.niftyContextCard(data.niftyCtx, {now, receivedAt: data.niftyCtxAt, error: data.niftyCtxError, phase: deskModel.phase});
     ui.ctxCard = card;
-    setText(ctxText, card.line);
+    setText(ctxText, threeCol() ? card.line.replace('NIFTY context · ', 'NIFTY · ').replace(', next resistance ', ' · R ').replace(/ · staged NIFTY ideas:[^·]*/, '') : card.line);
     setAttr(ctxToggle, 'title', `${card.line}${card.detail ? ` · ${card.detail}` : ''} · click for the details (read-only; context, not a signal)`);
     setAttr(ctxLine, 'data-state', card.state);
     setAttr(ctxLine, 'data-tone', card.notice ? 'warn' : card.tone);
@@ -677,6 +677,14 @@
     setText(ctxCaret, ui.ctxOpen ? '▾' : '▸');
     setAttr(ctxToggle, 'aria-expanded', String(ui.ctxOpen));
     hide(ctxPanel, !ui.ctxOpen);
+    if (threeCol()) {
+      const r = ctxToggle.getBoundingClientRect(), top = r.bottom + 4;
+      for (const panel of [ctxPanel, ctxWhy]) {
+        panel.style.left = `${r.left}px`; panel.style.top = `${top}px`;
+        panel.style.width = `${Math.min(700, innerWidth - r.left - 12)}px`;
+        panel.style.maxHeight = `${Math.max(80, innerHeight - top - 12)}px`;
+      }
+    } else for (const panel of [ctxPanel, ctxWhy]) panel.removeAttribute('style');
     if (!ui.ctxOpen) return;
     const sig = JSON.stringify([card.state, card.detail, card.notice, card.sections]);
     if (sig === ui.ctxSig) return;

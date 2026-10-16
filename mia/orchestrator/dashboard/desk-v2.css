@@ -730,3 +730,12 @@ body.desk-v2-phone .dv-stagestrip { margin: 0 0 6px; }
 /* Reserve a two-line alert row while the sound-blocked note clears on a user gesture.
    The bar still grows with additional alerts; polling cannot shrink the case viewport. */
 @media (min-width: 1200px) { #desk-v2 .dv-alertbar .fx-banner-item { min-height: 40px; } }
+
+/* T-886 step 5: context and bias share one line; expanded context is a popover. */
+@media (min-width: 1200px) {
+  #desk-v2.dv-3col > .dv-right .dv-marketline { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 28px; height: 28px; min-height: 28px; gap: 8px; }
+  #desk-v2.dv-3col > .dv-right .dv-marketline .dv-ctxline { grid-column: 1; grid-row: 1; height: 28px; }
+  #desk-v2.dv-3col > .dv-right .dv-marketline .dw-slot { grid-column: 2; grid-row: 1; justify-self: end; max-width: min(350px, 40vw); }
+  #desk-v2.dv-3col .dv-marketline .dw-chipchecks { display: none; }
+  #desk-v2.dv-3col .dv-ctxpanel, #desk-v2.dv-3col .dv-ctxwhytext { position: fixed; z-index: 60; margin: 0; overflow: auto; box-shadow: 0 8px 24px #0008; }
+}
