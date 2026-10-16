@@ -59,7 +59,8 @@ def test_risk_gate_imports_and_the_removed_helpers_are_gone_but_stay_unrevivable
     assert not hasattr(gate, "_personal_limit")
     levels = importlib.reload(importlib.import_module("orchestrator.ideas.levels"))
     out = levels.risk_block(50.0, 46.0, [60.0], 350, 350, {"entry": {"min_risk_reward": 1.5}}, "v", one_r=3000.0)
-    assert [c["name"] for c in out["checks"]] == ["risk_reward"] and out["budget"] == 3000.0
+    # T-887: an old caller's 1R yields no budget (facts only)
+    assert [c["name"] for c in out["checks"]] == ["risk_reward"] and "budget" not in out
 
 
 def test_backtest_drawdown_threshold_is_re_sourced_from_the_computed_daily_budget(monkeypatch):

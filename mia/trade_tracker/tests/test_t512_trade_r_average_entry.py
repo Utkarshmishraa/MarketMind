@@ -74,7 +74,7 @@ def test_closed_leg_with_added_lots_has_r_with_the_sign_of_its_rupees(tracker):
     assert row["r_multiple"] == -0.08 and row["r_gross"] == -0.08
     # net R uses the same trade risk |80 - 20| x 300 = 18,000, so it is below gross R and also negative
     assert row["net_pnl"] < row["gross_pnl"] and row["r_net"] == round(row["net_pnl"] / 18000.0, 2) < row["r_gross"]
-    assert "average entry" in row["r_basis"] and "not 1R" in row["r_basis"]
+    assert "average entry" in row["r_basis"] and "1R" not in row["r_basis"]   # T-887: no 1R wording
 
 
 def test_single_lot_trade_r_is_unchanged(tracker):

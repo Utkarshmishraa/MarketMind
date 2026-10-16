@@ -26,9 +26,8 @@ sys.path.insert(0, str(ROOT / "mia"))
 from orchestrator import settings_overview as so  # noqa: E402
 
 GROUPS = ("limits", "rules", "engine", "alerts", "data", "ops", "safety")
-LABELS = {"one_r": "1R (risk per trade)", "daily_budget": "Daily loss budget", "capital_base": "Capital base",
-          "max_trades": "Trades per day",
-          "no_trade_window": "No-trade opening window", "last_entry": "Last entry time", "engine_mode": "Signal engine mode",
+# T-887: no 1R, daily budget, trades-per-day or opening-window tile (personal rules removed, T-882 / T-874)
+LABELS = {"capital_base": "Capital base", "last_entry": "Last entry time", "engine_mode": "Signal engine mode",
           "forwarding": "Forward to Telegram", "risk_gate": "Risk gate", "backtest_gate": "Backtest gate", "trading_mode": "Trading mode"}
 
 
@@ -72,31 +71,20 @@ def live_budget(now=None) -> dict | None:
 
 
 def live_line(tag: str, budget: dict | None) -> str | None:
-    """The live 1R / daily budget / capital base line (design 8: "your setting: X (recommended Y-Z)")."""
-    if tag not in ("one_r", "daily_budget", "capital_base"):
+    """The live capital base line (the Kite fact). T-887: no 1R or daily budget line (personal rules removed, T-882)."""
+    if tag != "capital_base":
         return None
     b = budget or {}
     why = (b.get("unavailable") or {}).get("base") or "Kite margins not read yet"
-    setting = b.get("your_setting") or {}
     base, as_of = b.get("equity"), str(b.get("equity_as_of") or "")[11:16]
-    if tag == "one_r":
-        if b.get("one_r") is None:
-            return f"UNAVAILABLE: {(b.get('unavailable') or {}).get('one_r') or why} ({setting.get('risk_pct') or 'risk_pct'})"
-        return (f"{_rupees(b['one_r'])} = {setting.get('risk_pct')} of Kite start-of-day cash {_rupees(base)}"
-                + (f" ({as_of})" if as_of else ""))
-    if tag == "daily_budget":
-        if b.get("daily_budget_rupees") is None:
-            return f"UNAVAILABLE: {(b.get('unavailable') or {}).get('daily_budget_rupees') or why}"
-        return (f"{_rupees(b['daily_budget_rupees'])} = {setting.get('daily_limit_r')}; "
-                f"{setting.get('daily_budget_pct_of_base') or ''}").rstrip("; ")
     if base is None:
         return f"UNAVAILABLE: {why}"
     return f"{_rupees(base)} ({b.get('equity_source')}, first read {as_of or 'today'})"
 
 
 def glance_text(data: dict | None = None, budget: dict | None = None) -> str:
-    """The "Your limits at a glance" block (plain text, a few lines). 1R, the daily budget and the capital base are
-    the live computed figures (T-400), or "UNAVAILABLE: Kite margins not read yet"; never a typed rupee number."""
+    """The "Your limits at a glance" block (plain text, a few lines). The capital base is the live Kite fact, or
+    "UNAVAILABLE: Kite margins not read yet"; never a typed rupee number (T-887: no 1R or daily budget line)."""
     data = data or overview()
     budget = budget if budget is not None else live_budget()
     lines = ["  YOUR LIMITS AT A GLANCE (read-only; change them through the validated route, see `marketmind settings`)"]

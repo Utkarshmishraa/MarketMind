@@ -44,7 +44,6 @@ def _store(tracker, legs):
 
 def test_peak_then_losses_shows_the_amount_given_back(setup, flat_charges):
     tracker, _, _ = setup
-    tracker.state["budget"] = {"one_r": 1000.0}
     # exits in time order: +3000, +2000 (peak +5000 at 10:40), -1500, -2500; an open leg's P&L stays separate
     _store(tracker, [_leg(1, 3020.0, 0, 30), _leg(2, 2020.0, 10, 40), _leg(3, -1480.0, 20, 50),
                      _leg(4, -2480.0, 45, 70), _leg(5, None, 75, status="OPEN")])
@@ -52,7 +51,7 @@ def test_peak_then_losses_shows_the_amount_given_back(setup, flat_charges):
     assert day["peak_realised_net"] == 5000.0
     assert day["peak_realised_net_at"] == (NOW + timedelta(minutes=40)).astimezone(timezone.utc).isoformat()
     assert day["realised_net_closed"] == 1000.0 == day["closed_net"]
-    assert day["given_back_from_peak"] == 4000.0 and day["given_back_from_peak_r"] == 4.0
+    assert day["given_back_from_peak"] == 4000.0 and "given_back_from_peak_r" not in day   # T-887: no R vs a 1R
     assert day["given_back_pct_of_peak"] == 80.0
     assert day["unrealised"] == 150.0          # open P&L shown separately, not in the give-back
     assert "CLOSED legs only" in day["give_back_basis"]
@@ -61,19 +60,19 @@ def test_peak_then_losses_shows_the_amount_given_back(setup, flat_charges):
 def test_peak_is_measured_in_exit_order_not_entry_order():
     legs = [{"status": "CLOSED", "realised": -500.0, "costs": 0.0, "closed_at": (NOW + timedelta(minutes=50)).isoformat()},
             {"status": "CLOSED", "realised": 800.0, "costs": 0.0, "closed_at": (NOW + timedelta(minutes=20)).isoformat()}]
-    out = peak_give_back(legs, None)
+    out = peak_give_back(legs)
     assert out["peak_realised_net"] == 800.0 and out["given_back_from_peak"] == 500.0
-    assert out["given_back_from_peak_r"] is None and "1R unknown" in out["give_back_reason"]
+    assert out["give_back_reason"] is None   # T-887: no 1R, so nothing is "unknown" about it
 
 
 def test_a_losing_start_has_peak_zero_and_unknown_legs_blank_every_figure():
-    loss = peak_give_back([{"status": "CLOSED", "realised": -300.0, "costs": 20.0, "closed_at": NOW.isoformat()}], 1000.0)
+    loss = peak_give_back([{"status": "CLOSED", "realised": -300.0, "costs": 20.0, "closed_at": NOW.isoformat()}])
     assert loss["peak_realised_net"] == 0.0 and loss["peak_realised_net_at"] is None
     assert loss["given_back_from_peak"] == 320.0 and loss["given_back_pct_of_peak"] is None
-    unknown = peak_give_back([{"status": "CLOSED", "realised": None, "costs": None, "closed_at": NOW.isoformat()}], 1000.0)
+    unknown = peak_give_back([{"status": "CLOSED", "realised": None, "costs": None, "closed_at": NOW.isoformat()}])
     assert unknown["peak_realised_net"] is None and unknown["given_back_from_peak"] is None
     assert "no fills" in unknown["give_back_reason"]
-    empty = peak_give_back([], 1000.0)
+    empty = peak_give_back([])
     assert empty["peak_realised_net"] == 0.0 and empty["given_back_from_peak"] == 0.0
 
 

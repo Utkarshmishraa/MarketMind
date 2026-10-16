@@ -62,20 +62,14 @@ def test_unknown_inputs_give_no_verdict():
 
 
 def test_sizing_is_information_only():
-    # T-400: the budget is 1R (design example 1: 3,000), never a guardrail rupee test value
+    # T-887 (owner 16 Oct: no personal rules): facts only; a 1R a caller still passes is ignored (no lot count, no
+    # OVER_BUDGET / SKIP_SIZE flag, no text)
     s = sizing_for({**BASE, "risk": {"one_r": 3000.0}, "kind": "OPTION"})
-    assert s["one_lot_risk"] == round(46.75 * 65, 2) and s["lots_that_fit"] == 0 and s["flag"] == "SKIP_SIZE"
-    assert s["text"] == "skip: one lot is above 1R"
+    assert s == {"risk_at_stop": s["risk_at_stop"], "one_lot_risk": round(46.75 * 65, 2)}
     big = sizing_for({**BASE, "avg_price": 110.0, "quantity": 650, "risk": {"one_r": 1000.0}, "kind": "OPTION"})
-    assert big["lots_that_fit"] == 3 and big["flag"] == "OVER_BUDGET" and big["text"] == "over 1R: 3 lots fit"
-    assert big["risk_at_stop"] == round(4 * 650, 2)
-    ok = sizing_for({**BASE, "avg_price": 110.0, "quantity": 65, "risk": {"one_r": 1000.0}, "kind": "OPTION"})
-    assert ok["flag"] is None and ok["lots_that_fit"] == 3
-    unknown = sizing_for({**BASE, "risk": {"per_trade_limit": 999}})       # a stale key revives nothing
-    # T-882: no personal 1R exists: facts only, no budget label
-    assert (unknown["lots_that_fit"] is None and unknown["reason"] == "no personal 1R (T-882): facts only"
-            and unknown["budget_label"] is None)
-
+    assert big == {"risk_at_stop": round(4 * 650, 2), "one_lot_risk": round(4 * 65, 2)}
+    unknown = sizing_for({**BASE, "levels": {}, "risk": {"per_trade_limit": 999}})   # no stop: unknown, never a guess
+    assert unknown == {"risk_at_stop": None, "one_lot_risk": None}
 
 def test_en_in_grouping_helper_still_matches_the_browser():
     assert _indian(1234567.891) == "12,34,567.89"

@@ -68,7 +68,7 @@ test('T-400 step 4: design 9.1 lines from item.sizing, risk_day, stop_check, tim
   assert.equal(v('Break-even'), '48.6 % after costs (40.0 % before) at t1');
   assert.match(v('Stop vs vol'), /1\.58 ATR\(15m\).*OK/);
   assert.match(v('Time'), /plan exit 15:15 \(225 min\) · Zerodha MIS square-off 15:26 \(MIS only\) · F&O close 15:40 · DTE 7 \(calendar\)/);
-  assert.match(v('Theta'), /₹46\/lot to plan exit \(0\.01 R, MODELLED\) · −14\.61 pts\/day/);
+  assert.match(v('Theta'), /₹46\/lot to plan exit \(MODELLED\) · −14\.61 pts\/day/);   // T-887: no R against a 1R
   assert.match(v('Related'), /you hold SIM BANKNIFTY 56500 PE \(opposite direction\) · ρ 0\.81 \(60 sessions\) · together 0\.53 R/);
   // UNAVAILABLE stays a word with its reason, never a number
   const m2 = monitor();
@@ -105,7 +105,7 @@ test('T-400 strip and open trade: realised net · open risk · daily budget used
   // open trade: from the average entry 120 to the stop 95 (not from the LTP 110), with charges when /risk-day has the leg
   const s = src();
   const pos = M.caseSteps(M.buildDesk(s, {now: NOW}).byKey.get('pos:p1'), s, {now: NOW})[3];
-  assert.match(pos.lines[0].v, /^−₹1,724 if the stop 95\.00 fills \(from entry 120\.00, charges and slippage included; −0\.29 R\)$/);
+  assert.match(pos.lines[0].v, /^−₹1,724 if the stop 95\.00 fills \(from entry 120\.00, charges and slippage included\)$/);   // T-887: no R vs 1R
   const s2 = src({riskDay: null});
   const pos2 = M.caseSteps(M.buildDesk(s2, {now: NOW}).byKey.get('pos:p1'), s2, {now: NOW})[3];
   assert.match(pos2.lines[0].v, /^−₹1,625 if the stop 95\.00 fills \(from entry 120\.00, gross: charges not included/);   // (95 - 120) x 65

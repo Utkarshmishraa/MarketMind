@@ -3,8 +3,8 @@ trade desk (review S6, 8 Oct 2026).
 
 AIAD's desk said "nothing is traded" while the user had 33 personal trades. This route gives it a small, projected
 view of the day from the Trade Tracker (`/api/tracker/personal/positions?status=all`, the same body the risk-day and
-Review card read) plus today's 1R and the daily budget (risk_budget_router, the same numbers as
-`/api/orchestrator/risk-day`). Only named fields are copied: no fills, no order or trade ids, no instrument tokens, no
+Review card read) plus today's facts: realised net and open risk at the stops (T-887: no personal 1R or daily
+budget exists, T-882; the same facts as `/api/orchestrator/risk-day`). Only named fields are copied: no fills, no order or trade ids, no instrument tokens, no
 account body and no credential ever leave this route. Everything is ADVISORY (D-006): personal limits never gate
 anything, and the system never places, changes or cancels an order. Unknown figures stay null with a reason.
 """
@@ -24,10 +24,10 @@ LABEL = ("ADVISORY, read-only: your own trades today from the Trade Tracker (fil
          "changes or cancels an order; personal limits are advisory and never block anything (D-006).")
 OPEN_LEGS_MAX = 8
 CLOSED_SAMPLE_MAX = 6
-RISK_KEEP = ("one_r", "daily_limit_r", "daily_budget", "realised_net", "open_risk", "used", "remaining", "used_pct",
-             "enforcement", "blocking")
+# T-887: facts only; the old one_r / daily_limit_r / daily_budget / remaining / used_pct keys are not copied
+RISK_KEEP = ("realised_net", "open_risk", "used", "enforcement", "blocking")
 USED_BASIS = ("used = open risk to the stops minus today's realised net P&L after charges, never below 0: profit is "
-              "not a loss, so a day in net profit with no open trades uses 0 of the budget")
+              "not a loss, so a day in net profit with no open trades has 0 at risk")
 
 
 def _num(value: Any) -> float | None:
@@ -57,7 +57,7 @@ def _open_leg(item: dict) -> dict:
             "initial_rule_stop": _num(levels.get("stop")),
             "current_stop": _num(now.get("stop")) if now.get("stop") is not None else _num(levels.get("current_stop")),
             "r_multiple_now": _num(now.get("r_multiple_now")),
-            "risk_at_stop_rupees": _num(now.get("risk_at_stop")), "risk_at_stop_r": _num(now.get("risk_at_stop_r")),
+            "risk_at_stop_rupees": _num(now.get("risk_at_stop")),   # T-887: no R against a personal 1R
             "unrealised": _num(item.get("unrealised")), "carried": bool(item.get("carried")),
             "rules_broken_advisory": [{"rule": _text(r.get("rule"), 40), "text": _text(r.get("text"))}
                                       for r in broken[:4]]}
@@ -121,7 +121,7 @@ def summarise(body: Any, risk: dict | None, risk_reason: str | None = None) -> d
         budget = {k: source.get(k) for k in RISK_KEEP}
         unavailable = source.get("unavailable") if isinstance(source.get("unavailable"), dict) else {}
         budget["unavailable"] = {str(k)[:40]: _text(v) for k, v in list(unavailable.items())[:6]}
-        budget["note"] = "T-882: no personal 1R or daily budget; realised net and open risk at the stops are facts"
+        budget["note"] = "Facts only (T-882): realised net and open risk at the stops; no personal limit applies"
         budget["used_basis"] = USED_BASIS
         budget["source"] = ("Trade Tracker day budget (today's basis)" if tracker_budget is not None
                             else "Orchestrator risk-day (Tracker day budget missing)")
@@ -173,7 +173,7 @@ def summarise_past_day(body: Any, day: str) -> dict:
 
 
 async def _risk_block(body: Any) -> tuple[dict | None, str | None]:
-    """Today's 1R and daily budget, computed exactly like GET /api/orchestrator/risk-day."""
+    """Today's facts (realised net, open risk), computed exactly like GET /api/orchestrator/risk-day."""
     try:
         from orchestrator import risk_budget_router as rbr
         _, budget = await rbr.current_budget()

@@ -27,7 +27,7 @@
     ['Tabs Triggered / Markets / Replay / Evidence / Operations', 'desk', 'Desk | Review switch in the strip'],
     ['NIFTY, BANKNIFTY, session mode, IST clock', 'desk', 'strip (spot greyed "frozen" in the closing auction; VIX added)'],
     ['Refresh button, refreshed-ago, countdown', 'desk', 'strip ↻ and its time'],
-    ['Risk meter (loss / trades)', 'desk', 'strip: Day P&L (fills, gross) and realised net · open risk · daily budget used (GET /risk-day)'],
+    ['Risk meter (loss / trades)', 'desk', 'strip: open risk at the stops (GET /risk-day); no P&L and no personal budget on the desk'],
     ['Provider badges Zerodha / Insight', 'desk', 'strip: Kite quote age · Insight status'],
     ['SHADOW mode badge', 'desk', 'strip: SHADOW · forwarding · no orders'],
     ['Learn menu, Learn mode, tour, discipline sheet', 'desk', '? menu (Learn mode, Take the tour, glossary); discipline facts in steps 4 and 6'],
@@ -168,10 +168,9 @@
       const risk = riskPts * qty;
       tradeR = gross / risk; rNet = isNum(net) ? net / risk : null;
       const addText = adds.length ? ` With ${adds.length} add${adds.length === 1 ? '' : 's'} (average entry ${px(avg)}), the risk per unit stays measured from the ${baseLabel} the stop was set from and applies to the whole quantity ${qty}; MIA's levels stay anchored to that entry (adds never move the stop).` : '';
-      const oneR = isNum(c.risk?.one_r) && c.risk.one_r > 0 ? c.risk.one_r : null;
       kv('Trade R', `R-multiple ${sNum(tradeR)} gross${isNum(rNet) ? ` · ${sNum(rNet)} net` : ' · net UNAVAILABLE (charges unknown)'}. Formula (T-400 5.5): risk per unit = ${baseLabel} ${px(base)} − stop at entry ${px(stop0)} = ${px(riskPts)}; `
-        + `trade risk = ${px(riskPts)} × ${qty} qty = ${rupees(risk)}; R = result ÷ trade risk (${sRupees(gross)} gross${isNum(net) ? `, ${sRupees(net)} net` : ''}).${addText}`
-        + (oneR && isNum(net) ? ` In your budget unit: ${sRupees(net)} net = ${sNum(net / oneR)} × your 1R ${rupees(oneR)}.` : ''), tradeR >= 0 ? 'up' : 'down');
+        + `trade risk = ${px(riskPts)} × ${qty} qty = ${rupees(risk)}; R = result ÷ trade risk (${sRupees(gross)} gross${isNum(net) ? `, ${sRupees(net)} net` : ''}).${addText}`,
+        tradeR >= 0 ? 'up' : 'down');   // T-887: no "budget unit" line (no personal 1R, T-882)
     }
     // entries (fills basis): first entry and each add, with the R-multiple at the add
     if (openedMs) {
@@ -428,7 +427,8 @@
         kids.push(el('p', 'dv-note', mi.source));
       }
       kids.push(el('h3', 'dv-rh3', 'Advisory rules broken'));
-      kids.push(kvList([{k: 'Late entries', v: sm.rules.late.text}, {k: 'Above 1R', v: sm.rules.above1R.text}, {k: 'Over the trades-per-day limit', v: sm.rules.overLimit.text}]));
+      // T-887: no "Above 1R" row (no per-trade personal limit exists, T-882)
+      kids.push(kvList([{k: 'Late entries', v: sm.rules.late.text}, {k: 'Over the trades-per-day limit', v: sm.rules.overLimit.text}]));
       kids.push(el('p', 'dv-note', sm.rules.note));
       body.replaceChildren(...kids);
     }

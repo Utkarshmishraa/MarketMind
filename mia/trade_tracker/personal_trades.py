@@ -47,15 +47,15 @@ def _signal_engine_symbol(symbol: str) -> str:
 # R-083 / T-253: LIMIT_STOP_ADVISED and LIMIT_LOSS_EXIT are retired (the rupee budget is sizing information, never a
 # stop). They are no longer produced; stored events keep their type and the UI labels them "retired rule".
 EVENT_TYPES = ("PERSONAL_OPENED", "STOP_NEAR", "STOP_HIT", "TARGET_n_HIT", "TRAIL_MOVED", "PERSONAL_CLOSED",
-               "DAILY_BUDGET_LOW", "DAILY_BUDGET_USED", "POSITION_ADDED", "PLAN_EXIT_NEAR", "PLAN_EXIT_REACHED",
-               "USER_STOP_MOVED", "WATCH_LOST")
-# T-400: DAILY_LIMIT_REACHED (the guardrail rupee test value) is replaced by DAILY_BUDGET_USED. Stored events keep their
-# type and the UI still labels them; no new one is produced.
-LEGACY_EVENT_TYPES = ("DAILY_LIMIT_REACHED",)
+               "POSITION_ADDED", "PLAN_EXIT_NEAR", "PLAN_EXIT_REACHED", "USER_STOP_MOVED", "WATCH_LOST")
+# Stored events keep their type and the UI still labels them; none of these is produced any more:
+# DAILY_LIMIT_REACHED (T-400: the guardrail rupee test value) and DAILY_BUDGET_LOW / DAILY_BUDGET_USED (T-887: the
+# personal daily budget and 1R are removed, owner 16 Oct 2026: no personal rules).
+LEGACY_EVENT_TYPES = ("DAILY_LIMIT_REACHED", "DAILY_BUDGET_LOW", "DAILY_BUDGET_USED")
 RETIRED_EVENT_TYPES = ("LIMIT_STOP_ADVISED", "LIMIT_LOSS_EXIT")
-# T-400 alert classes (design 7): only STOP_HIT, DAILY_BUDGET_USED and PLAN_EXIT_REACHED interrupt (CRITICAL).
-ALERT_CLASS = {"STOP_HIT": "CRITICAL", "DAILY_BUDGET_USED": "CRITICAL", "PLAN_EXIT_REACHED": "CRITICAL",
-               "STOP_NEAR": "ACTION", "DAILY_BUDGET_LOW": "ACTION", "PLAN_EXIT_NEAR": "ACTION",
+# T-400 alert classes (design 7): only STOP_HIT and PLAN_EXIT_REACHED interrupt (CRITICAL).
+ALERT_CLASS = {"STOP_HIT": "CRITICAL", "PLAN_EXIT_REACHED": "CRITICAL",
+               "STOP_NEAR": "ACTION", "PLAN_EXIT_NEAR": "ACTION",
                "POSITION_ADDED": "INFO", "USER_STOP_MOVED": "INFO", "WATCH_LOST": "ACTION"}
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 log = logging.getLogger(__name__)
@@ -116,20 +116,14 @@ class PersonalConfig:
     # underlying ATR against the underlying distance). The underlying LTP and ATR come from the signal engine
     # (`/indicators/{symbol}`, loopback). PERSONAL_STOP_NEAR_PCT_OF_RISK (25 % of the initial risk) is removed.
     signal_engine_base: str = field(default_factory=lambda: _env("SIGNAL_ENGINE_URL", "http://127.0.0.1:8005").rstrip("/"))
-    # 1R and the daily budget setting come from the Orchestrator's risk budget (Kite start-of-day cash), re-read at most
-    # this often (a load control, not a market number).
-    budget_refresh_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_BUDGET_REFRESH_SECONDS", 60))
+    # T-887: no 1R or daily budget is read from the Orchestrator any more (PERSONAL_BUDGET_REFRESH_SECONDS is gone).
     plan_exit_alerts: bool = field(
         default_factory=lambda: _env("PERSONAL_PLAN_EXIT_ALERTS", "true").lower() in {"1", "true", "yes"})
     # T-253: price alerts need a quote at most this old, taken inside the session (no alert from a stale or
     # off-session price). The positions read carries one timestamp (Athena's fetch time of last_price).
     quote_max_age_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_QUOTE_MAX_AGE_SECONDS", 30))
-    # T-400 (design H3 / H4, review M7): DAILY_BUDGET_LOW (ACTION) once a day when the budget left is below 1R (open
-    # risk included); DAILY_BUDGET_USED (CRITICAL) once a day when the REALISED net loss reaches the daily budget. The
-    # budget is computed (daily R x 1R); information only, nothing is blocked. Switchable (env name kept).
-    # T-882: OFF by default (no personal daily budget exists any more; the alerts cannot fire without one)
-    daily_limit_alert: bool = field(
-        default_factory=lambda: _env("PERSONAL_DAILY_LIMIT_ALERT", "false").lower() in {"1", "true", "yes"})
+    # T-887 (owner 16 Oct 2026: no personal rules): the DAILY_BUDGET_LOW / DAILY_BUDGET_USED alerts and their switch
+    # PERSONAL_DAILY_LIMIT_ALERT are removed with the personal daily budget (T-882).
     levels_retry_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_LEVELS_RETRY_SECONDS", 300))
     sync_min_seconds: float = field(default_factory=lambda: _float_env("PERSONAL_SYNC_MIN_SECONDS", 10))
     http_timeout: float = field(default_factory=lambda: _float_env("PERSONAL_TRADES_HTTP_TIMEOUT_SECONDS", 10))
@@ -303,33 +297,18 @@ def verdict_for(p: dict) -> dict | None:
 
 
 def sizing_for(p: dict) -> dict:
-    """R-083 / T-400: the held size against 1R as SIZE information only (never a stop or an exit instruction).
-    risk_at_stop = held quantity x |average - rule stop|; lots_that_fit = floor(1R / one-lot risk); OVER_BUDGET when
-    more lots are held than fit 1R, SKIP_SIZE when even one lot is above 1R. 1R unknown -> no lot count (never a guess)."""
-    lv, risk = p.get("levels") or {}, p.get("risk") or {}
-    budget, stop, avg = _num(risk.get("one_r")), _num(lv.get("stop")), _num(p.get("avg_price"))
+    """R-083: the held size as FACTS only (never a stop, an exit instruction or a judgement): risk_at_stop = held
+    quantity x |average - rule stop| and one_lot_risk = one lot x the same distance, gross. T-887 (owner 16 Oct 2026: no
+    personal rules): no 1R, lot count or OVER_BUDGET / SKIP_SIZE flag exists; any `risk.one_r` a caller passes is ignored.
+    Unknown stop, average, quantity or lot size -> None (never a guess)."""
+    lv = p.get("levels") or {}
+    stop, avg = _num(lv.get("stop")), _num(p.get("avg_price"))
     qty = abs(_num(p.get("quantity")) or 0) or None
     lot = _num(p.get("lot_size")) or (1.0 if p.get("kind") == "EQUITY" else None)
-    # T-882 (owner 16 Oct: no personal rules): the Orchestrator no longer supplies a 1R, so in practice only the facts
-    # (risk at the stop for the held quantity and for one lot) are given; the lot count and the OVER_BUDGET / SKIP_SIZE
-    # flags below are produced only if a caller passes a 1R explicitly (tests), never from a personal setting
-    out = {"budget": budget, "budget_label": None, "risk_at_stop": None,
-           "one_lot_risk": None, "lots_that_fit": None, "flag": None, "text": None,
-           "reason": None if budget is not None else "no personal 1R (T-882): facts only"}
     if None in (stop, avg, qty, lot):
-        return out
+        return {"risk_at_stop": None, "one_lot_risk": None}
     per_unit = abs(avg - stop)
-    out["risk_at_stop"] = round(per_unit * qty, 2)
-    out["one_lot_risk"] = round(per_unit * lot, 2)
-    if budget is None or out["one_lot_risk"] <= 0:
-        return out
-    fit = int(budget // out["one_lot_risk"])
-    out["lots_that_fit"] = fit
-    if fit < 1:
-        out["flag"], out["text"] = "SKIP_SIZE", "skip: one lot is above 1R"
-    elif qty > fit * lot:
-        out["flag"], out["text"] = "OVER_BUDGET", f"over 1R: {fit} lots fit"
-    return out
+    return {"risk_at_stop": round(per_unit * qty, 2), "one_lot_risk": round(per_unit * lot, 2)}
 
 
 _CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
@@ -380,9 +359,9 @@ def resolve_limit(value, day) -> str | None:
 
 def advisory_rules(p: dict, sizing: dict | None, limits: dict, *, entries_today: int | None,
                    after_close: bool) -> list[dict]:
-    """Personal rules an OPEN leg broke (live 8 Oct: a 15:15 entry, one lot above 1R and 32 entries today showed
-    "WITHIN_RULES"). ADVISORY ONLY (D-006): never blocks, never changes HOLD / BOOK / EXIT; listed so the UI can show
-    them. Each item: {rule, text, source}."""
+    """Rules an OPEN leg broke (live 8 Oct: a 15:15 entry still showed "WITHIN_RULES"). ADVISORY ONLY (D-006): never
+    blocks, never changes HOLD / BOOK / EXIT; listed so the UI can show them. Each item: {rule, text, source}.
+    T-887: no rule is checked against a 1R (the personal 1R is removed, T-882); `sizing` is accepted and not judged."""
     out = []
     opened = _parse(p.get("opened_at")) if p.get("opened_at_basis") == "FIRST_FILL" else None
     at = opened.astimezone(IST).strftime("%H:%M") if opened else None
@@ -394,12 +373,6 @@ def advisory_rules(p: dict, sizing: dict | None, limits: dict, *, entries_today:
         tail = f", at or after the plan exit {plan}" if plan and at >= plan else ""
         out.append({"rule": "late_entry", "text": f"entry {at} at or after the last entry time {last_entry}{tail}",
                     "source": "risk.yaml entry.last_new_entry_time_ist"})
-    sz = sizing or {}
-    if sz.get("flag") in ("SKIP_SIZE", "OVER_BUDGET") and _num(sz.get("risk_at_stop")) and _num(sz.get("budget")):
-        r = sz["risk_at_stop"] / sz["budget"]
-        out.append({"rule": "above_1r", "text": f"risk at the stop {_fmt_rupees(sz['risk_at_stop'], signed=False)} = "
-                    f"{r:.2f} R (1R {_fmt_rupees(sz['budget'], signed=False)}); {sz.get('text')}",
-                    "source": "sizing (1R from the risk budget)"})
     limit = limits.get("trades_per_day")
     if limit and entries_today is not None and entries_today > limit:
         out.append({"rule": "trades_today_over_limit", "text": f"{entries_today} entries today, limit {limit}"
@@ -417,15 +390,15 @@ GIVE_BACK_BASIS = ("today's CLOSED legs only, in exit order (FIFO from fills), n
                    "P&L are not included (open P&L is shown separately)")
 
 
-def peak_give_back(items: list[dict], one_r: float | None) -> dict:
+def peak_give_back(items: list[dict]) -> dict:
     """User decision 8 Oct 2026 (second risk opinion, docs/reviews/2026-10/risk-second-opinion-2026-10-08.md: a fact,
     no threshold, D-006): the day's highest running realised net and how much of it has been given back since.
     `items` are today's leg records with `status`, `realised` (gross FIFO), `costs` (charges of a closed leg) and
     `closed_at`. Unknown realised or charges on any closed leg make every figure None with the reason (never a partial
-    figure presented as the day's)."""
+    figure presented as the day's). T-887: rupees and percent of the peak only, no R against a personal 1R."""
     out = {"peak_realised_net": None, "peak_realised_net_at": None, "realised_net_closed": None,
-           "given_back_from_peak": None, "given_back_from_peak_r": None, "given_back_pct_of_peak": None,
-           "give_back_one_r": one_r, "give_back_basis": GIVE_BACK_BASIS, "give_back_reason": None}
+           "given_back_from_peak": None, "given_back_pct_of_peak": None,
+           "give_back_basis": GIVE_BACK_BASIS, "give_back_reason": None}
     closed = [i for i in items if i.get("status") == "CLOSED"]
     if any(_num(i.get("realised")) is None for i in closed):
         out["give_back_reason"] = "a closed leg has no fills (realised unknown)"
@@ -444,10 +417,7 @@ def peak_give_back(items: list[dict], one_r: float | None) -> dict:
     given = round(peak - running, 2)
     out.update(peak_realised_net=round(peak, 2), peak_realised_net_at=_iso(_parse(peak_at)) if peak_at else None,
                realised_net_closed=round(running, 2), given_back_from_peak=given,
-               given_back_from_peak_r=round(given / one_r, 2) if one_r else None,
                given_back_pct_of_peak=round(given / peak * 100, 1) if peak > 0 else None)
-    if not one_r:
-        out["give_back_reason"] = "1R unknown (risk budget not read): R not shown"
     return out
 
 
@@ -704,29 +674,6 @@ class PersonalTracker(LivePriceMixin):
             raise RuntimeError("Athena positions body incomplete")
         return body
 
-    async def _refresh_budget(self, client: httpx.AsyncClient, now: datetime) -> None:
-        """1R and the daily R setting from the Orchestrator's risk budget (loopback). Unknown stays unknown."""
-        last = _parse(self.state.get("budget_read_at"))
-        if last is not None and (now - last).total_seconds() < self.cfg.budget_refresh_seconds:
-            return
-        budget, reason = None, None
-        try:
-            _local(self.cfg.orchestrator_base)
-            response = await client.get(self.cfg.orchestrator_base + "/api/orchestrator/risk-budget")
-            body = response.json() if response.status_code == 200 else None
-            if isinstance(body, dict):
-                budget = {k: body.get(k) for k in ("one_r", "daily_limit_r", "daily_budget_rupees", "equity",
-                                                    "equity_source", "equity_as_of", "unavailable")}
-            else:
-                reason = f"Orchestrator risk budget HTTP {response.status_code}"
-        except (httpx.HTTPError, ValueError) as exc:
-            reason = f"Orchestrator risk budget unreachable ({type(exc).__name__})"
-        self.state.update(budget=budget, budget_reason=reason, budget_read_at=_iso(now))
-
-    def _one_r(self) -> float | None:
-        value = _num((self.state.get("budget") or {}).get("one_r"))
-        return value if value is not None and value > 0 else None
-
     async def _underlying(self, client: httpx.AsyncClient, symbol: str | None, now: datetime) -> dict:
         """Underlying LTP and ATR(14) per timeframe from the signal engine (loopback).
 
@@ -817,7 +764,6 @@ class PersonalTracker(LivePriceMixin):
                 for row in body.get("open", []):
                     row["broker_gtt"] = broker_gtt_for(row, snapshot)
                 fills = await self._fetch_fills(client)
-                await self._refresh_budget(client, now)
         async with self._lock:
             if seq < getattr(self, "_applied_seq", 0):
                 return dict(self.state)
@@ -1302,7 +1248,6 @@ class PersonalTracker(LivePriceMixin):
             else:
                 with self.repo.connect() as conn:
                     self._save(conn, pos, now)
-        self._daily_budget_check(now, today)
         return {"open_positions": len(current), "opened": opened, "closed": closed}
 
     def _quote_ok(self, quote_at: datetime | None, now: datetime) -> bool:
@@ -1515,30 +1460,26 @@ class PersonalTracker(LivePriceMixin):
         return round(avg - min(carry_open, open_qty) * (price - close) / open_qty, 4)
 
     def _loss_text(self, pos: dict, stop: float | None) -> str:
-        """' Loss if the stop fills now: Rs x (y R).' from the average entry with all charges (review M1); '' when unknown."""
+        """' Loss if the stop fills now: Rs x.' from the average entry with all charges (review M1); '' when unknown.
+        T-887: rupees only (no R against a personal 1R)."""
         from orchestrator import daily_budget
         inputs = self._risk_inputs({**pos, "current_stop": stop, "user_plan": None}, self._costs())
         at = daily_budget.leg_at_stop(inputs, self._costs())
         if at["pnl_at_stop"] is None:
             return ""
         loss = -at["pnl_at_stop"]
-        one_r = self._one_r()
-        r = f" ({loss / one_r:.2f} R)" if one_r else ""
         word = "Loss" if loss >= 0 else "Result"
-        return f" {word} if the stop fills now: {_fmt_rupees(abs(loss), signed=False)}{r} net of charges and slippage."
+        return f" {word} if the stop fills now: {_fmt_rupees(abs(loss), signed=False)} net of charges and slippage."
 
     def _day_budget(self, records: list[dict], today: str | None = None) -> dict:
-        """The advisory daily budget (D-006, never a gate) on TODAY's basis (T-539, user 9 Oct): a carried quantity
-        counts from the previous session close and a carried leg's charges are today's orders only. An unknown
-        previous close leaves realised_net / used / remaining None with the reason (no alert can fire)."""
+        """The day's FACTS (T-887: no personal daily budget, 1R or remaining) on TODAY's basis (T-539, user 9 Oct):
+        realised net, open risk at the current stops and the worst-case day (`used`). A carried quantity counts from the
+        previous session close and a carried leg's charges are today's orders only. An unknown previous close leaves
+        realised_net / used None with the reason. The key stays `budget` in the day block (clients read it)."""
         from orchestrator import daily_budget
         costs_cfg = self._costs()
-        budget = self.state.get("budget") or {}
         legs = [self._risk_inputs(r, costs_cfg, day_basis=True, today=today) for r in records]
-        out = daily_budget.compute(budget.get("one_r"), budget.get("daily_limit_r"), legs, costs_cfg,
-                                   None, budget.get("equity"))
-        if not budget:
-            out["unavailable"]["daily_budget"] = self.state.get("budget_reason") or "risk budget not read yet"
+        out = daily_budget.day_facts(legs, costs_cfg)
         day_reasons = [f"{leg.get('name')}: {leg['realised_reason']}" for leg in legs if leg.get("realised_reason")]
         if day_reasons and out["unavailable"].get("used"):
             out["unavailable"]["used"] = "today's P&L unknown on " + "; ".join(day_reasons[:3])
@@ -1551,34 +1492,6 @@ class PersonalTracker(LivePriceMixin):
             "today's orders, except a carried leg without stored fills: its charges include the carried lot's "
             "earlier-session order")
         return out
-
-    def _daily_budget_check(self, now: datetime, today: str) -> None:
-        """T-400 H3 / H4 (review M7: ONE trigger each). DAILY_BUDGET_LOW (ACTION): the budget left (open risk included)
-        is below 1R, once a day. DAILY_BUDGET_USED (CRITICAL): the REALISED net loss (closed legs and partial exits,
-        after actual charges) reaches the daily budget, once a day. Information only: nothing is blocked and no order
-        is placed. An unknown input says UNAVAILABLE and never fires. Switchable: PERSONAL_DAILY_LIMIT_ALERT."""
-        if not self.cfg.daily_limit_alert:
-            return
-        with self.repo.connect() as conn:
-            records = self._records_today(conn, today)
-        day = self._day_budget(records, today)
-        budget, one_r = day.get("daily_budget"), _num(day.get("one_r"))
-        if budget is None or one_r is None:
-            return
-        pseudo = {"id": f"DAY-{today}", "tradingsymbol": "ACCOUNT", "exchange": "ALL", "kind": None, "levels": {}}
-        realised = day.get("realised_net")
-        with self.repo.connect() as conn:
-            if realised is not None and -realised >= budget:
-                self._emit(conn, pseudo, "DAILY_BUDGET_USED", today, None, now,
-                           f"Realised net loss today {_fmt_rupees(-realised, signed=False)} has used your daily budget "
-                           f"{_fmt_rupees(budget, signed=False)} ({budget / one_r:g} R). Information only: nothing is "
-                           f"blocked and no order is placed.")
-            remaining = day.get("remaining")
-            if remaining is not None and remaining < one_r:
-                self._emit(conn, pseudo, "DAILY_BUDGET_LOW", today, None, now,
-                           f"Daily budget left {_fmt_rupees(remaining, signed=False)} is less than your 1R "
-                           f"{_fmt_rupees(one_r, signed=False)}: one more full loss passes your daily budget. "
-                           f"Information only.")
 
     def _time_check(self, pos: dict, now: datetime) -> None:
         """T-400 H6 / H7 (D-001): PLAN_EXIT_NEAR (ACTION) time_stop.minutes_before the plan exit and PLAN_EXIT_REACHED
@@ -1876,8 +1789,8 @@ class PersonalTracker(LivePriceMixin):
         out["last_loss_closed_at"] = _iso(last)
         out["minutes_since_last_loss"] = (round((datetime.now(timezone.utc) - last).total_seconds() / 60, 1)
                                           if last else None)
-        # user 8 Oct 2026 (second risk opinion): give-back from today's peak + the advisory trade-count flag, as facts
-        out.update(peak_give_back(items, self._one_r()))
+        # user 8 Oct 2026 (second risk opinion): give-back from today's peak (rupees, % of the peak) + the trade count
+        out.update(peak_give_back(items))
         if PersonalTracker._adv_limits is None:
             PersonalTracker._adv_limits = advisory_limits()
         adv = PersonalTracker._adv_limits
@@ -1979,8 +1892,7 @@ class PersonalTracker(LivePriceMixin):
                            "underlying_invalidation": levels.get("underlying_invalidation"),
                            "method": levels.get("method"), "label": levels.get("label"),
                            "config_version": levels.get("config_version"), "reasons": levels.get("reasons") or []},
-                "risk": {"rupees_to_stop": risk.get("rupees_to_stop"), "reward_risk_t1": risk.get("reward_risk_t1"),
-                         "one_r": self._one_r()},
+                "risk": {"rupees_to_stop": risk.get("rupees_to_stop"), "reward_risk_t1": risk.get("reward_risk_t1")},
                 "events": [{"type": e["event_type"], "at": e["event_timestamp"], "price": e["price"],
                             "message": e["message"], "latency_seconds": e.get("latency_seconds"),
                             "retired": e["event_type"] in RETIRED_EVENT_TYPES,
@@ -1997,9 +1909,9 @@ class PersonalTracker(LivePriceMixin):
                         underlying_reason=quote.get("reason") or
                         (None if quote.get("ltp") is not None else "Signal Engine quote has not been captured"))
         # R-083: ONE verdict (HOLD / BOOK / EXIT) from the technical stop, trail and targets only; the clients
-        # render it. Sizing (budget vs risk at the rule stop) is separate information, never a stop.
+        # render it. Sizing (risk at the rule stop, facts only, T-887) is separate information, never a stop.
         view["verdict"] = verdict_for({**view, "levels": view["levels"]}) if is_open else None
-        view["sizing"] = sizing_for({**view, "risk": {"one_r": self._one_r()}}) if is_open else None
+        view["sizing"] = sizing_for(view) if is_open else None
         if view["verdict"] is not None:
             at = (now or datetime.now(timezone.utc)).astimezone(IST)
             bounds = session_bounds(self.cfg, at.date())
@@ -2009,7 +1921,7 @@ class PersonalTracker(LivePriceMixin):
                                     entries_today=int(entries_today) if entries_today is not None else None,
                                     after_close=bounds is None or at.time() > bounds[1])
             view["verdict"] = {**view["verdict"], "rules_broken": broken,
-                               "rules_basis": "ADVISORY personal rules (D-006): never block, never change the action"}
+                               "rules_basis": "ADVISORY rules (D-006): never block, never change the action"}
             if broken and view["verdict"]["reason"] == "WITHIN_RULES":
                 view["verdict"]["reason"] = "RULES_BROKEN_ADVISORY"
         costs_cfg = self._costs()
@@ -2080,10 +1992,10 @@ class PersonalTracker(LivePriceMixin):
 
     def _risk_now(self, pos: dict, inputs: dict, costs_cfg) -> dict:
         """Design 9.2 for an open leg: risk at the current stop (from the average entry, all charges and the exit
-        slippage, review M1) in rupees and R, the R-multiple now and the stop used. Unknown -> null + reason."""
+        slippage, review M1) in rupees (T-887: no R against a personal 1R), the trade's own R-multiple now and the stop
+        used. Unknown -> null + reason."""
         from orchestrator import daily_budget
         at = daily_budget.leg_at_stop(inputs, costs_cfg)
-        one_r = self._one_r()
         # T-512 (re-review D-01): trade R is measured from the AVERAGE entry of the quantity held (the same FIFO
         # average the P&L uses), against the stop recorded at entry (T-391 MF2). The first lot's price (anchor_entry)
         # overstated R after lots were added and could give R the opposite sign to the rupee result.
@@ -2096,7 +2008,7 @@ class PersonalTracker(LivePriceMixin):
         side = 1 if pos.get("side") == "BUY" else -1
         risk = None if at["pnl_at_stop"] is None else round(-at["pnl_at_stop"], 2)
         return {"stop": inputs.get("current_stop"), "stop_source": inputs.get("stop_source"),
-                "risk_at_stop": risk, "risk_at_stop_r": round(risk / one_r, 2) if risk is not None and one_r else None,
+                "risk_at_stop": risk,
                 "exit_charges": at["exit_charges"], "exit_slippage": at["exit_slippage"],
                 "entry_charges": at["entry_charges"],
                 "r_multiple_now": (round(side * (ltp - entry) / abs(entry - initial), 2)
@@ -2224,10 +2136,9 @@ class PersonalTracker(LivePriceMixin):
         if None not in (last_stop, exit_, quantity) and sign * (exit_ - last_stop) < 0 and "STOP_HIT" in \
                 [e["event_type"] for e in self.events_for(pos["id"])]:
             slip_rs = round(abs(last_stop - exit_) * quantity, 2)
-            one_r = self._one_r()
+            # T-887: points, rupees and the share of the trade's OWN risk (trade R); no R against a personal 1R
             slip = {"points": round(abs(last_stop - exit_), 2), "rupees": slip_rs, "stop": last_stop,
                     "of_trade_risk": round(slip_rs / trade_risk, 3) if trade_risk else None,
-                    "r": round(slip_rs / one_r, 3) if one_r else None,
                     "text": f"Exit {exit_:g} was {abs(last_stop - exit_):.2f} beyond the stop {last_stop:g}: "
                             f"{_fmt_rupees(slip_rs, signed=False)} slip"
                             + (f" ({slip_rs / trade_risk:.2f} of the trade's risk)" if trade_risk else "")}
@@ -2253,7 +2164,7 @@ class PersonalTracker(LivePriceMixin):
                 "quantity": quantity, "lot_size": lot, "gross_pnl": gross, "costs": costs, "net_pnl": net,
                 "net_pnl_reason": net_reason, "pnl_basis": pos.get("pnl_basis"),
                 "r_multiple": r_multiple, "r_gross": r_multiple, "r_net": r_net,
-                "r_basis": "R-multiple of the trade's own risk |average entry - stop recorded at entry| (not 1R)",
+                "r_basis": "R-multiple of the trade's own risk |average entry - stop recorded at entry|",
                 "exit_slip": slip, "user_stop_moves": (user_plan.get("moves") or []) if user_plan else [],
                 "hold_minutes": round((closed - opened).total_seconds() / 60, 1) if opened and closed else None,
                 "outcome": outcome, "no_stop_reason": no_stop_reason, "stop": stop, "stop_source": stop_source,

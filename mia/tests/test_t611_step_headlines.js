@@ -80,7 +80,7 @@ test('idea to approve: Checks PASS, Backtest n= with UNPROVEN, 1 lot loses ... R
   assert.equal(fact(by(st, 'risk'), 'Kite cash'), '₹2,85,000');
   assert.match(fact(by(st, 'risk'), 'Worst case'), /premium to 0/);
   assert.equal(fact(by(st, 'idea'), 'Entry'), 'premium above 100.00', 'the unit is part of the fact');
-  assert.match(fact(by(st, 'idea'), 'Stop'), /^80\.00 · −₹1,300(\.00)?\/lot \(−0\.22 R\)$/);
+  assert.match(fact(by(st, 'idea'), 'Stop'), /^80\.00 · −₹1,300(\.00)?\/lot$/);   // T-887: no R against a personal 1R
   assert.equal(fact(by(st, 'idea'), 'Targets'), 'T1 130.00 · T2 150.00');
   assert.deepEqual(by(st, 'idea').ladder, {unit: 'premium', entry: 100, stop: 80, targets: [130, 150], ltp: null, ltpLabel: null});
   assert.equal(fact(by(st, 'decision'), 'Status'), 'YOUR DECISION');
@@ -104,7 +104,7 @@ test('open positions: the stop alert, risk at the current stop, fills / LTP age 
   const p = steps('pos:25100');
   assert.equal(fact(by(p, 'alert'), 'Event'), 'STOP HIT'); assert.equal(by(p, 'alert').headline[0].tone, 'crit');
   assert.ok(by(p, 'alert').actions.some(a => a.id === 'ack'), 'Acknowledge stays on box 1');
-  assert.match(fact(by(p, 'risk'), 'At current stop'), /^−₹650(\.00)? = −0\.11 R \(gross\)$/);
+  assert.match(fact(by(p, 'risk'), 'At current stop'), /^−₹650(\.00)? \(gross\)$/);   // T-887: no R against a personal 1R
   assert.equal(fact(by(p, 'risk'), 'Trade R now'), '+1.00 R');
   assert.equal(fact(by(p, 'trade'), 'Fills'), 'BUY 65 (1 lot) @ 100.00');
   assert.match(fact(by(p, 'trade'), 'LTP'), /^110\.00 · 3s old$/);

@@ -127,12 +127,13 @@ test('N/A steps keep their place: always seven steps in the same order', () => {
   assert.equal(idea[5].na, true); assert.equal(idea[1].na, undefined);
 });
 
-test('review 2: every level shows points, ₹ per lot and R from the confirmed 1R', () => {
+test('review 2: every level shows points and ₹ per lot; no R against a personal 1R (T-887)', () => {
+  // T-887: an old caller still passing a 1R gets no R (the personal 1R is removed, T-882)
   const f = M.levelFacts({entry: 31.2, stop: 25.4, targets: [40.6], lotSize: 250, oneR: 6000});
-  assert.equal(f[0].label, 'SL'); assert.ok(Math.abs(f[0].points + 5.8) < 1e-9); assert.ok(Math.abs(f[0].perLot + 1450) < 1e-6); assert.ok(Math.abs(f[0].r + 1450 / 6000) < 1e-9);
+  assert.equal(f[0].label, 'SL'); assert.ok(Math.abs(f[0].points + 5.8) < 1e-9); assert.ok(Math.abs(f[0].perLot + 1450) < 1e-6); assert.equal(f[0].r, null);
   assert.ok(Math.abs(f[1].perLot - 2350) < 1e-6);
-  assert.equal(M.levelText(f[0]), 'SL 25.40 (−5.80 = −₹1,450/lot, −0.24 R)');
-  assert.equal(M.levelText(f[1]), 'T1 40.60 (+9.40 = +₹2,350/lot, +0.39 R)');
+  assert.equal(M.levelText(f[0]), 'SL 25.40 (−5.80 = −₹1,450/lot)');
+  assert.equal(M.levelText(f[1]), 'T1 40.60 (+9.40 = +₹2,350/lot)');
   // T-882: no personal 1R exists, so a level without a 1R shows points and rupees only (never "R unknown")
   assert.equal(M.levelText(M.levelFacts({entry: 10, stop: 8, targets: [], lotSize: 65, oneR: null})[0]), 'SL 8.00 (−2.00 = −₹130/lot)');
   const steps = M.caseSteps(M.buildDesk(src(), {now: NOW}).byKey.get('q:A'), src(), {now: NOW});
@@ -338,7 +339,7 @@ test('8 Oct (live, PETRONET CONVERTED): a lifecycle update says what changed, in
   assert.deepEqual(M.caseSteps(row2, s2, {now: NOW})[1].actions.map(a => [a.id, a.ideaId]), [['open-idea', 'idea-petronet']]);
   assert.match(fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8'), /act\.id === 'open-idea'/);
 });
-test('8 Oct (live, NRML leg NIFTY26O1322200CE carried after the close): product, held size vs 1R, advisory facts, closed-market wording, leg events', () => {
+test('8 Oct (live, NRML leg NIFTY26O1322200CE carried after the close): product, held size facts, advisory facts, closed-market wording, leg events', () => {
   const T = hm => `2026-10-13T${hm}:00+05:30`, now = Date.parse(T('16:44'));
   const leg = pos('22200', 0, {key: 'p-22200', position_id: 'p-22200', name: 'NIFTY 13th w OCT 22200 CE', tradingsymbol: 'NIFTY26O1322200CE', product: 'NRML', side: 'BUY',
     quantity: 65, lots: 1, lot_size: 65, avg_price: 167.55, ltp: 160.05, pnl: -487.5, stop: 17.08, current_stop: 17.08, targets: [200], opened_at: T('15:15'), leg_no: 2,
@@ -355,7 +356,9 @@ test('8 Oct (live, NRML leg NIFTY26O1322200CE carried after the close): product,
   assert.match(row.sub, /LTP 160\.05 · market closed$/); assert.doesNotMatch(row.sub, /STALE/);
   const steps = M.caseSteps(row, s, {now});
   const risk = steps.find(x => x.id === 'risk').notes.join('\n');
-  assert.match(risk, /Entry size: 1 lot = 1\.63 R at the entry stop, before charges, above your 1R; lots that fit 0/);
+  // T-887: the old record's 1R, lot count and SKIP_SIZE are ignored; rupees only
+  assert.match(risk, /Entry size: 1 lot ₹9,780(\.00)?, held quantity ₹9,780(\.00)? to the entry stop, before charges/);
+  assert.doesNotMatch(risk, /\b1R\b|lots that fit/);
   assert.doesNotMatch(risk, /not shown on an open trade/);
   assert.match(risk, /32 entries today \(from your fills\) · your advisory limit 5 \(over; advisory, nothing is blocked\)/);
   assert.match(risk, /entered 15:15, after the last entry time 14:45 \(advisory\)/);
@@ -477,7 +480,8 @@ test('8 Oct summary: alerts / gate failures / duplicates, paper outcomes per ran
   assert.equal(s.mine.gross, -1500.5); assert.equal(s.mine.charges, 4800); assert.equal(s.mine.net, -6300.5);
   assert.equal(s.mine.basis.text, '33 completed legs incl. 1 carried from an earlier day; 32 entries today');
   assert.deepEqual(s.mine.basis.carriedNames, ['NIFTY 25000 PE']);
-  assert.equal(s.rules.late.n, 1); assert.equal(s.rules.above1R.n, 2); assert.equal(s.rules.overLimit.n, 27);
+  assert.equal(s.rules.late.n, 1); assert.equal(s.rules.overLimit.n, 27);
+  assert.equal(s.rules.above1R.n, null); assert.doesNotMatch(s.rules.above1R.text, /\b1R\b/);   // T-887: no personal 1R
   assert.match(s.rules.overLimit.text, /27 entries over the advisory limit of 5 per day \(32 entries\)/);
   assert.match(s.rules.note, /ADVISORY/);
 });

@@ -126,27 +126,22 @@ def leg_at_stop(leg: dict, costs: dict | None) -> dict:
     return out
 
 
-def compute(one_r: float | None, daily_limit_r: float | None, legs: list[dict] | None, costs: dict | None,
-            legs_reason: str | None = None, base: float | None = None) -> dict:
-    """The daily budget block. ``legs`` = today's legs from the Tracker (`/api/tracker/personal/positions?status=all`
-    item `risk_inputs`), each {status, side, kind, name, realised_gross, charges (closed), partial_exit_charges,
-    entry_charges, avg_entry, open_quantity, current_stop}. None = the Tracker could not be read (``legs_reason``)."""
-    one_r, k = _num(one_r), _num(daily_limit_r)
-    out: dict[str, Any] = {"label": LABEL, "enforcement": "ADVISORY", "blocking": False,
-                           "daily_limit_r": k, "one_r": one_r, "daily_budget": None, "daily_budget_pct_of_base": None,
-                           "realised_net": None, "open_risk": None, "used": None, "remaining": None,
-                           "one_r_available": None, "used_pct": None, "legs": [], "unavailable": {},
+DAY_FACTS_LABEL = ("Day facts: realised net today and the open risk at the current stops (information only; nothing is "
+                   "blocked and no order is placed)")
+
+
+def day_facts(legs: list[dict] | None, costs: dict | None, legs_reason: str | None = None) -> dict:
+    """T-887 (owner 16 Oct 2026: no personal rules): the day's FACTS only, with no personal daily budget, 1R or
+    remaining: realised_net (closed legs and partial exits, after actual charges), open_risk (each open leg from its
+    average entry to its current stop, all charges and exit slippage, clipped at 0) and used = the worst-case day loss.
+    ``legs`` = today's legs from the Tracker (`/api/tracker/personal/positions?status=all` item `risk_inputs`), each
+    {status, side, kind, name, realised_gross, charges (closed), partial_exit_charges, entry_charges, avg_entry,
+    open_quantity, current_stop}. None = the Tracker could not be read (``legs_reason``). Unknown -> None + reason."""
+    out: dict[str, Any] = {"label": DAY_FACTS_LABEL, "enforcement": "INFORMATION", "blocking": False,
+                           "realised_net": None, "open_risk": None, "used": None, "legs": [], "unavailable": {},
                            "method": "review M1: open legs from the average entry to the current stop, all charges; "
-                                     "a leg's locked profit is not spent (each open leg clipped at 0)",
+                                     "a leg's locked profit is not counted as risk (each open leg clipped at 0)",
                            "slippage_basis": "costs.yaml fallback percent per side (UNCALIBRATED), labelled"}
-    if one_r is None or one_r <= 0:   # T-882: no personal daily budget; realised net and open risk are still facts
-        out["unavailable"]["daily_budget"] = "removed (T-882): no personal daily budget"
-    elif k is None or k <= 0:
-        out["unavailable"]["daily_budget"] = "daily_limit_r missing or not positive (config/risk_budget.yaml)"
-    else:
-        out["daily_budget"] = round(k * one_r, 2)
-        if _num(base) is not None and base > 0:
-            out["daily_budget_pct_of_base"] = round(100.0 * out["daily_budget"] / base, 2)
     if legs is None:
         out["unavailable"]["used"] = legs_reason or "your tracked trades could not be read"
         return out
@@ -188,10 +183,30 @@ def compute(one_r: float | None, daily_limit_r: float | None, legs: list[dict] |
         return out
     out["realised_net"] = round(realised, 2)
     out["open_risk"] = round(open_loss, 2)
-    used = max(0.0, -(realised - open_loss))
-    out["used"] = round(used, 2)
-    if out["daily_budget"] is not None:
-        out["remaining"] = round(out["daily_budget"] - used, 2)
-        out["used_pct"] = round(100.0 * used / out["daily_budget"], 1)
+    out["used"] = round(max(0.0, -(realised - open_loss)), 2)
+    return out
+
+
+def compute(one_r: float | None, daily_limit_r: float | None, legs: list[dict] | None, costs: dict | None,
+            legs_reason: str | None = None, base: float | None = None) -> dict:
+    """The /risk-day block: day_facts() plus the budget fields of the older contract (T-400), which are None since
+    T-882 because no personal 1R or daily R exists (risk_budget.build_budget). Kept for the /risk-day consumers."""
+    one_r, k = _num(one_r), _num(daily_limit_r)
+    facts = day_facts(legs, costs, legs_reason)
+    out: dict[str, Any] = {**facts, "label": LABEL, "enforcement": "ADVISORY",
+                           "daily_limit_r": k, "one_r": one_r, "daily_budget": None, "daily_budget_pct_of_base": None,
+                           "remaining": None, "one_r_available": None, "used_pct": None,
+                           "unavailable": dict(facts["unavailable"])}
+    if one_r is None or one_r <= 0:   # T-882: no personal daily budget; realised net and open risk are still facts
+        out["unavailable"]["daily_budget"] = "removed (T-882): no personal daily budget"
+    elif k is None or k <= 0:
+        out["unavailable"]["daily_budget"] = "daily_limit_r missing or not positive (config/risk_budget.yaml)"
+    else:
+        out["daily_budget"] = round(k * one_r, 2)
+        if _num(base) is not None and base > 0:
+            out["daily_budget_pct_of_base"] = round(100.0 * out["daily_budget"] / base, 2)
+    if out["daily_budget"] is not None and out["used"] is not None:
+        out["remaining"] = round(out["daily_budget"] - out["used"], 2)
+        out["used_pct"] = round(100.0 * out["used"] / out["daily_budget"], 1)
         out["one_r_available"] = round(max(0.0, min(one_r, out["remaining"])), 2)
     return out

@@ -82,8 +82,7 @@ def env(tmp_path):
     repo.initialize()
     up = Up()
     cfg = PersonalConfig()
-    cfg.inbox_path, cfg.sync_min_seconds, cfg.budget_refresh_seconds = "/api/orchestrator/inbox/personal-events", 0, 0
-    cfg.daily_limit_alert = True   # T-882: off by default now; these tests exercise the alerts explicitly enabled
+    cfg.inbox_path, cfg.sync_min_seconds = "/api/orchestrator/inbox/personal-events", 0
     tracker = PersonalTracker(repo, cfg, transport=httpx.MockTransport(up.handler))
     return tracker, up
 
@@ -98,9 +97,9 @@ def open_b(up, ltp=121.5, product="MIS"):
     up.fills = [fill("BUY", 120.0, NOW - timedelta(minutes=5), "b1", product=product)]
 
 
-def test_alert_classes_only_three_interrupt():
-    assert sorted(k for k, v in ALERT_CLASS.items() if v == "CRITICAL") == ["DAILY_BUDGET_USED", "PLAN_EXIT_REACHED",
-                                                                            "STOP_HIT"]
+def test_alert_classes_only_two_interrupt():
+    # T-887: DAILY_BUDGET_USED is removed with the personal daily budget; STOP_HIT and PLAN_EXIT_REACHED interrupt
+    assert sorted(k for k, v in ALERT_CLASS.items() if v == "CRITICAL") == ["PLAN_EXIT_REACHED", "STOP_HIT"]
 
 
 def test_example_5_stop_near_fires_once_at_one_atr_from_the_invalidation(env):
@@ -121,7 +120,7 @@ def test_example_5_stop_near_fires_once_at_one_atr_from_the_invalidation(env):
     msg = near[0]["message"]
     assert "NIFTY 24,978.00 is 38 pts (1.0 ATR 15m) from the invalidation 24,940.00" in msg
     # review M1: the loss is measured from the ENTRY 120 with entry charges, not from the LTP (was 1,724.28)
-    assert "Loss if the stop fills now: ₹1,653.89 (0.55 R) net of charges and slippage." in msg
+    assert "Loss if the stop fills now: ₹1,653.89 net of charges and slippage." in msg   # T-887: no R vs a 1R
 
 
 def test_stop_near_is_suppressed_when_the_initial_distance_was_already_below_one_atr(env):
@@ -179,26 +178,20 @@ def _closed(up, legs, at):
     up.fills, up.rows = fills, [row(0, legs[-1][1])]
 
 
-def test_example_5_daily_budget_low_then_used_each_once(env):
-    """A 110 -> 74 (net -2,399.65), B 120 -> 95 (net -1,687.57): realised -4,087.22, left 4,912.78, no alert. A third
-    loss leaves less than 1R -> one DAILY_BUDGET_LOW; a fourth makes the realised net loss pass 9,000 -> one
-    DAILY_BUDGET_USED (review M7: the realised trigger only). No second one that day."""
+def test_example_5_day_facts_and_no_daily_budget_alerts(env):
+    """A 110 -> 74 (net -2,399.65), B 120 -> 95 (net -1,687.57): realised -4,087.22. Four losses pass the old 3 R
+    daily budget of 9,000 (an old 1R of 3,000 is still served): T-887, no DAILY_BUDGET_LOW / DAILY_BUDGET_USED alert
+    and no remaining / R; the realised net stays a fact."""
     tracker, up = env
     at = NOW + timedelta(minutes=40)
     _closed(up, [(110.0, 74.0), (120.0, 95.0)], at)
     poll(tracker, up, at)
     day = tracker.positions(at, "all")["day"]["budget"]
-    assert day["realised_net"] == -4087.22 and day["remaining"] == 4912.78
-    assert not {"DAILY_BUDGET_LOW", "DAILY_BUDGET_USED"} & set(up.types())
-    _closed(up, [(110.0, 74.0), (120.0, 95.0), (100.0, 70.0)], at + timedelta(minutes=10))
-    poll(tracker, up, at + timedelta(minutes=10))
-    assert up.types().count("DAILY_BUDGET_LOW") == 1 and "DAILY_BUDGET_USED" not in up.types()
+    assert day["realised_net"] == -4087.22 and "remaining" not in day and "one_r" not in day
     _closed(up, [(110.0, 74.0), (120.0, 95.0), (100.0, 70.0), (100.0, 52.0)], at + timedelta(minutes=20))
     poll(tracker, up, at + timedelta(minutes=20))
     poll(tracker, up, at + timedelta(minutes=21))
-    assert up.types().count("DAILY_BUDGET_USED") == 1 and up.types().count("DAILY_BUDGET_LOW") == 1
-    used = [e for e in up.inbox if e["event_type"] == "DAILY_BUDGET_USED"][0]["message"]
-    assert "has used your daily budget ₹9,000.00 (3 R)" in used and "no order is placed" in used
+    assert not {"DAILY_BUDGET_LOW", "DAILY_BUDGET_USED"} & set(up.types())
 
 
 def test_daily_budget_unknown_never_fires(env):
@@ -241,14 +234,15 @@ def test_open_position_view_shows_risk_from_entry_in_rupees_and_r(env):
     open_b(up)
     poll(tracker, up, NOW)
     item = tracker.positions(NOW)["items"][0]
-    assert item["risk_now"]["risk_at_stop"] == 1653.89 and item["risk_now"]["risk_at_stop_r"] == 0.55
+    assert item["risk_now"]["risk_at_stop"] == 1653.89 and "risk_at_stop_r" not in item["risk_now"]   # T-887: no 1R
     assert item["risk_now"]["r_multiple_now"] == 0.06 and item["risk_now"]["stop"] == 96.0
     assert item["risk_inputs"]["entry_charges"] == 27.11
     assert item["time_facts"]["mis_square_off_at"] == "15:26"
 
 
-def test_exit_slip_is_shown_in_rupees_of_the_trade_risk_and_in_r(env):
-    """Example 5: B exits at 95.00 after the stop 96.00: Rs 65.00 slip = 0.04 of the trade's risk (1,560) = 0.02 R."""
+def test_exit_slip_is_shown_in_rupees_and_of_the_trade_risk(env):
+    """Example 5: B exits at 95.00 after the stop 96.00: Rs 65.00 slip = 0.04 of the trade's risk (1,560).
+    T-887: no slip in R against a personal 1R (the old 0.02 R)."""
     tracker, up = env
     open_b(up)
     poll(tracker, up, NOW)
@@ -259,7 +253,7 @@ def test_exit_slip_is_shown_in_rupees_of_the_trade_risk_and_in_r(env):
     poll(tracker, up, NOW + timedelta(minutes=3))
     trade = tracker.closed_trades(NOW.date(), NOW.date())["items"][0]
     assert trade["exit_slip"]["rupees"] == 65.0 and trade["exit_slip"]["of_trade_risk"] == 0.042
-    assert trade["exit_slip"]["r"] == 0.022
+    assert "r" not in trade["exit_slip"] and "1R" not in trade["exit_slip"]["text"]
     assert trade["r_multiple"] == -1.04 and trade["net_pnl"] == -1687.57 and trade["r_net"] == -1.08
 
 

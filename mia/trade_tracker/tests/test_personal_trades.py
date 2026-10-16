@@ -131,7 +131,7 @@ def test_open_levels_once_events_deduped_and_delivered(setup):
     assert view["underlying_source"] == "SIGNAL_ENGINE"
     assert view["underlying_reason"] is None
     assert view["levels"]["label"] == "MIA rule levels — decision support, not advice"
-    assert view["risk"]["rupees_to_stop"] == 6300.0 and view["risk"]["one_r"] == 7000.0
+    assert view["risk"]["rupees_to_stop"] == 6300.0 and "one_r" not in view["risk"]   # T-887: no personal 1R
     assert "within_limit" not in view["risk"] and "per_trade_limit" not in view["risk"]
     assert upstream.count("/api/orchestrator/levels") == 1  # asked once per new position
     assert types(tracker) == ["PERSONAL_OPENED"]
@@ -429,9 +429,8 @@ def test_partial_exit_uses_fifo_and_keeps_levels_anchored_when_size_is_added(set
     assert after["levels"]["stop"] == 42.0 and after["levels"]["targets"] == [60.0, 65.0, 72.0]
     rule_requests = [b for _, p, b in upstream.calls if p == "/api/orchestrator/levels" and not b.get("trail_state")]
     assert len(rule_requests) == 1 and rule_requests[0]["entry_price"] == 51.0   # asked once, anchored to entry
-    # 2 lots held, stop risk per lot = (55.5-42) x 350 = 4,725; 1R 7,000 -> 1 lot fits -> over 1R (information only)
-    assert after["sizing"]["lots_that_fit"] == 1 and after["sizing"]["flag"] == "OVER_BUDGET"
-    assert after["sizing"]["text"] == "over 1R: 1 lots fit"
+    # 2 lots held, stop risk per lot = (55.5-42) x 350 = 4,725: facts only (T-887: no 1R, no lot count or flag)
+    assert after["sizing"] == {"risk_at_stop": 9450.0, "one_lot_risk": 4725.0}
     added = [e for e in upstream.inbox if e["event_type"] == "POSITION_ADDED"]
     assert len(added) == 1 and "Added 1 lot at 60.00" in added[0]["message"]      # T-400 H5 (INFO fact)
     # partial exit of one lot: FIFO realises against the OLDEST lot (51), not the blended average
@@ -620,8 +619,8 @@ def test_no_fills_means_unknown_pnl_never_zero_and_never_the_kite_day_average(se
 
 
 def test_limit_stop_alerts_are_retired_and_budget_is_sizing_only(setup):
-    """R-083: one lot risks 3,150 at the rule stop against 1R 3,000 -> NO LIMIT_* event, no tighter stop; sizing
-    says skip (T-400: the budget is 1R, not a guardrail rupee test value)."""
+    """R-083: one lot risks 3,150 at the rule stop -> NO LIMIT_* event, no tighter stop; sizing gives the facts only
+    (T-887: no 1R and no SKIP_SIZE, even when an older Orchestrator still serves a 1R of 3,000)."""
     tracker, upstream, _ = setup
     upstream.budget = {"one_r": 3000.0, "daily_limit_r": 3, "equity": 150000.0}
     run(sync(upstream, tracker, NOW))
@@ -630,8 +629,7 @@ def test_limit_stop_alerts_are_retired_and_budget_is_sizing_only(setup):
     assert types(tracker) == ["PERSONAL_OPENED"]
     item = tracker.positions(NOW)["items"][0]
     assert item["verdict"]["action"] == "HOLD" and item["verdict"]["stop"] == 42.0     # never a tighter stop
-    assert item["sizing"]["flag"] == "SKIP_SIZE" and item["sizing"]["lots_that_fit"] == 0
-    assert item["sizing"]["text"] == "skip: one lot is above 1R"
+    assert item["sizing"] == {"risk_at_stop": 6300.0, "one_lot_risk": 3150.0}
 
 
 def test_stale_or_undated_quotes_raise_no_price_alert(setup):
@@ -647,44 +645,8 @@ def test_stale_or_undated_quotes_raise_no_price_alert(setup):
     assert hit["latency_seconds"] == 0.0 and hit["quote_at"] and hit["emitted_at"]
 
 
-def test_daily_budget_used_alert_is_raised_once_on_the_realised_net_loss(setup, monkeypatch):
-    """T-400 H4 / review M7: DAILY_BUDGET_USED (CRITICAL) once a day when the REALISED net loss reaches the computed
-    daily budget (daily R x 1R = 2 x 1,000); it replaces the guardrail DAILY_LIMIT_REACHED.
-    T-882: OFF by default (no personal daily budget exists); still fires when explicitly enabled with a 1R passed in."""
-    tracker, upstream, _ = setup
-    # T-882: the daily-budget alerts are off by default
-    monkeypatch.delenv("PERSONAL_DAILY_LIMIT_ALERT", raising=False)
-    assert PersonalConfig().daily_limit_alert is False
-    tracker.cfg.daily_limit_alert = True   # T-882: explicitly enabled (env PERSONAL_DAILY_LIMIT_ALERT=true)
-    upstream.budget = {"one_r": 1000.0, "daily_limit_r": 2, "equity": 100000.0}
-    t = [NOW + timedelta(minutes=m) for m in (0, 5)]
-    scenario(upstream, [kite_row(350, 51.0, 52.0)], [fill("BUY", 350, 51.0, t[0], "a")])
-    run(sync(upstream, tracker, t[0]))
-    assert not [e for e in upstream.inbox if e["event_type"] == "DAILY_BUDGET_USED"]   # open risk alone never fires H4
-    scenario(upstream, [kite_row(0, 0.0, 43.0, realised=-2800.0)],
-             [fill("BUY", 350, 51.0, t[0], "a"), fill("SELL", 350, 43.0, t[1], "b")])
-    run(sync(upstream, tracker, t[1]))
-    run(sync(upstream, tracker, t[1] + timedelta(minutes=1)))
-    alerts = [e for e in upstream.inbox if e["event_type"] == "DAILY_BUDGET_USED"]
-    assert len(alerts) == 1 and "has used your daily budget" in alerts[0]["message"]
-    assert "nothing is blocked and no order is placed" in alerts[0]["message"]
-    assert not [e for e in upstream.inbox if e["event_type"] in ("DAILY_LIMIT_REACHED",)]
-    day = tracker.positions(NOW)["day"]
-    assert day["realised"] == -2800.0 and day["budget"]["realised_net"] < -2800.0 and day["budget"]["daily_budget"] == 2000.0
-
-
-def test_daily_limit_alert_can_be_switched_off(setup):
-    tracker, upstream, _ = setup
-    tracker.cfg.daily_limit_alert = False
-    upstream.budget = {"one_r": 1000.0, "daily_limit_r": 2, "equity": 100000.0}
-    t = [NOW, NOW + timedelta(minutes=5)]
-    scenario(upstream, [kite_row(350, 51.0, 52.0)], [fill("BUY", 350, 51.0, t[0], "a")])
-    run(sync(upstream, tracker, t[0]))
-    scenario(upstream, [kite_row(0, 0.0, 43.0, realised=-2800.0)],
-             [fill("BUY", 350, 51.0, t[0], "a"), fill("SELL", 350, 43.0, t[1], "b")])
-    run(sync(upstream, tracker, t[1]))
-    assert not [e for e in upstream.inbox if e["event_type"] in ("DAILY_LIMIT_REACHED", "DAILY_BUDGET_USED",
-                                                                  "DAILY_BUDGET_LOW")]
+# T-887: the DAILY_BUDGET_USED / DAILY_BUDGET_LOW alerts and their switch are removed with the personal daily
+# budget (T-882); test_t887_no_personal_rules.py asserts that none is raised.
 
 
 def test_personal_poll_reads_kite_every_3_seconds_by_default(monkeypatch):
@@ -742,7 +704,8 @@ def test_closed_leg_lots_are_its_quantity_over_the_lot_size_not_the_last_kite_ro
 
 def test_verdict_lists_broken_advisory_rules_instead_of_within_rules_and_keeps_the_action(setup):
     """Live 8 Oct 2026: NIFTY 22200 CE NRML bought 15:15 (after last entry 14:45, at the plan exit 15:15), one lot
-    above 1R, still open after the close, showed verdict HOLD / WITHIN_RULES. Advisory only (D-006): the action stays."""
+    above 1R, still open after the close, showed verdict HOLD / WITHIN_RULES. Advisory only (D-006): the action stays.
+    T-887: no rule is checked against a 1R any more (the personal 1R is removed), even if an old 1R is served."""
     tracker, upstream, _ = setup
     upstream.budget = {"one_r": 3000.0, "daily_limit_r": 3, "equity": 150000.0}
     entry = datetime(2026, 10, 5, 15, 15, tzinfo=IST)
@@ -752,10 +715,9 @@ def test_verdict_lists_broken_advisory_rules_instead_of_within_rules_and_keeps_t
     item = tracker.positions(after_close)["items"][0]
     v = item["verdict"]
     assert v["action"] == "HOLD" and v["reason"] == "RULES_BROKEN_ADVISORY"
-    assert [r["rule"] for r in v["rules_broken"]] == ["late_entry", "above_1r", "carried_overnight_nrml"]
+    assert [r["rule"] for r in v["rules_broken"]] == ["late_entry", "carried_overnight_nrml"]
     # T-874: the last entry is the sourced 15:15 (spot freeze), not the owner's 14:45; 15:15 itself is outside the session
     assert v["rules_broken"][0]["text"] == "entry 15:15 at or after the last entry time 15:15, at or after the plan exit 15:15"
-    assert "= 2.10 R" in v["rules_broken"][1]["text"]                  # 700 x (51 - 42) = 6,300 / 3,000
     assert v["rules_basis"].startswith("ADVISORY")
     # the same price after the close is "market closed · last price at close", never STALE
     quote = tracker.positions(after_close)["quote"]

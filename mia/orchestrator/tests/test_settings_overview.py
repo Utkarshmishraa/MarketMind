@@ -29,7 +29,7 @@ def mini(tmp_path: Path):
     (root / "deploy" / "ops.conf").write_text('FREEZE_START=08:30\nADVISORY_BATCH_JOBS="market_events"\n', encoding="utf-8")
     registry = {"schema_version": 1, "groups": {"limits": {"title": "Your limits", "blurb": "b"}, "safety": {"title": "Safety", "blurb": "b"}},
                 "settings": [
-                    {"id": "limits.daily_limit_r", "group": "limits", "default": 3, "glance": "daily_budget", "label": "Daily", "meaning": "m",
+                    {"id": "limits.daily_limit_r", "group": "limits", "default": 3, "glance": "capital_base", "label": "Daily", "meaning": "m",
                      "unit": "rupees", "range": "> 0", "risk_class": "SAFETY_LIMIT", "status": "VALIDATED", "decided_by": "USER",
                      "how_to_change": "ask", "source": {"kind": "yaml", "file": "mia/config/risk.yaml", "path": "trading.daily_limit_r"}},
                     {"id": "limits.max_trades", "group": "limits", "default": 2, "label": "Trades", "meaning": "m", "unit": "n", "range": "1-5",
@@ -103,7 +103,7 @@ def test_secrets_never_leak_into_any_response_or_snapshot(mini, tmp_path):
 
 def test_glance_strip_lists_the_tagged_settings_with_their_meaning(mini):
     glance = so.build_overview(mini.registry, mini.files(), {}, now=NOW)["glance"]
-    assert [g["tag"] for g in glance] == ["daily_budget"]
+    assert [g["tag"] for g in glance] == ["capital_base"]   # T-887: the daily_budget tile no longer exists
     assert glance[0]["value"] == "3" and glance[0]["meaning"] == "m" and glance[0]["decided_by"] == "USER"
 
 

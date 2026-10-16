@@ -39,11 +39,13 @@ def test_summary_has_counts_money_open_legs_rules_exit_sources_and_the_advisory_
             d["closed_realised_net"]) == (2, 1, 400.0, 95.5, 304.5)
     assert s["exit_source_counts"] == {"USER": 1, "BROKER_SQUARE_OFF": 1}
     leg = s["open_legs"][0]
-    assert leg["r_multiple_now"] == -0.08 and leg["current_stop"] == 101.0 and leg["risk_at_stop_r"] == 1.55
+    assert leg["r_multiple_now"] == -0.08 and leg["current_stop"] == 101.0 and "risk_at_stop_r" not in leg   # T-887
     assert leg["rules_broken_advisory"] == [{"rule": "above_1r", "text": "risk at the stop 1.55R"}]
     assert leg["position"] == "long (bought)"
     assert [c["realised_gross"] for c in s["closed_legs_latest"]] == [-300.0, 700.0]       # latest first
-    assert s["risk_today"]["one_r"] == 1002.59 and s["risk_today"]["daily_budget"] == 3007.77
+    # T-887: facts only, even when an old risk-day body still carries a 1R and a daily budget
+    assert s["risk_today"]["realised_net"] == 304.5 and s["risk_today"]["open_risk"] == 1550.0
+    assert not {"one_r", "daily_limit_r", "daily_budget", "remaining", "used_pct"} & set(s["risk_today"])
     assert s["risk_today"]["enforcement"] == "ADVISORY" and "legs" not in s["risk_today"]
     text = json.dumps(s)
     for leaked in ("SIM-never-passed-on", "api_key", "order_id", "trade_id", "SIM-ORDER-1", "instrument_token", "HOLD"):
@@ -94,7 +96,8 @@ def test_t613_budget_is_the_trackers_day_budget_and_the_route_skips_the_risk_day
     budget = {**RISK, "realised_net": 19493.0, "used": 0.0, "remaining": 3007.77, "used_pct": 0.0}
     body = {**BODY, "day": {**BODY["day"], "budget": budget}}
     s = summarise(body, RISK)
-    assert (s["risk_today"]["used"], s["risk_today"]["remaining"], s["risk_today"]["realised_net"]) == (0.0, 3007.77, 19493.0)
+    assert (s["risk_today"]["used"], s["risk_today"]["realised_net"]) == (0.0, 19493.0)
+    assert "remaining" not in s["risk_today"]   # T-887: no personal daily budget
     assert "today's basis" in s["risk_today"]["source"]
     assert "Orchestrator risk-day" in summarise(BODY, RISK)["risk_today"]["source"]   # fallback when missing
     d = _client(body, risk=(None, "must not be read")).get("/api/orchestrator/personal/summary").json()

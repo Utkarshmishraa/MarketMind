@@ -51,10 +51,8 @@ def test_option_levels_reuse_staged_engine_and_label():
     assert out["config_version"] == PARAMS["config_version"] and out["inputs"]["implied_vol"] == vol
     risk = out["risk"]
     assert risk["rupees_to_stop"] == round((51.0 - stop) * 700, 2) and risk["lots"] == 2
-    # T-400: no guardrail rupee limit any more; without 1R (not passed here) the budget is unknown, with its reason
-    assert "per_trade_limit" not in risk and "daily_limit" not in risk and risk["budget"] is None
-    # T-882: no personal 1R exists; the reason says so (facts only), no budget label
-    assert risk["budget_reason"] == "no personal 1R (T-882): facts only" and risk["budget_label"] is None
+    # T-400 / T-887: no guardrail rupee limit and no 1R budget keys at all (facts only, no personal rules)
+    assert not {"per_trade_limit", "daily_limit", "budget", "budget_reason", "budget_label", "one_r"} & set(risk)
     assert risk["reward_risk_t1"] == round((targets[0] - 51.0) / (51.0 - stop), 2)
     assert [c["name"] for c in risk["checks"]] == ["risk_reward"]      # the removed helpers are gone (review M5)
     assert out["trailing"]["mode"] == PARAMS["exits"]["trailing"]["mode"]
@@ -237,18 +235,14 @@ def test_personal_positions_without_tracker_url_is_503(tmp_path):
     assert client.get("/api/orchestrator/personal/positions").status_code == 503
 
 
-def test_risk_block_reports_sizing_only_never_a_stop():
-    """R-083: 1R is SIZE information: lots that fit, OVER_BUDGET or SKIP_SIZE; the stop is unchanged.
-    T-400: the budget is the computed 1R (design example 1: 3,000), not a guardrail rupee test value."""
+def test_risk_block_reports_sizing_facts_only_never_a_stop():
+    """R-083: sizing is information only; the stop is unchanged. T-887 (owner 16 Oct: no personal rules): an old
+    caller's 1R is ignored: no lot count, no OVER_BUDGET / SKIP_SIZE flag, no R; the rupee facts stay."""
     risk = RISK[0]
-    skip = lv.risk_block(50.0, 40.0, [60.0], 350, 350, risk, "v", one_r=3000.0)    # one lot risks 3,500 > 3,000
-    assert skip["lots_that_fit"] == 0 and skip["size_flag"] == "SKIP_SIZE"
-    assert skip["size_text"] == "skip: one lot is above 1R" and skip["budget"] == 3000
-    over = lv.risk_block(50.0, 46.0, [60.0], 1050, 350, risk, "v", one_r=3000.0)   # one lot 1,400 -> 2 fit, 3 held
-    assert over["lots_that_fit"] == 2 and over["size_flag"] == "OVER_BUDGET" and over["size_text"] == "over 1R: 2 lots fit"
-    assert over["risk_at_stop"] == 4200.0 and over["one_lot_risk"] == 1400.0 and over["risk_at_stop_r"] == 1.4
-    fine = lv.risk_block(50.0, 46.0, [60.0], 350, 350, risk, "v", one_r=3000.0)
-    assert fine["size_flag"] is None and fine["lots_that_fit"] == 2
+    over = lv.risk_block(50.0, 46.0, [60.0], 1050, 350, risk, "v", one_r=3000.0)   # one lot 1,400; 3 lots held
+    assert over["risk_at_stop"] == 4200.0 and over["one_lot_risk"] == 1400.0 and over["rupees_to_stop_per_lot"] == 1400.0
+    assert not {"lots_that_fit", "size_flag", "size_text", "budget", "one_r", "risk_at_stop_r"} & set(over)
+    assert "1R" not in str(over)
 
 
 def test_risk_block_ignores_a_legacy_trading_block_and_shows_no_budget_without_one_r(monkeypatch):
@@ -256,6 +250,5 @@ def test_risk_block_ignores_a_legacy_trading_block_and_shows_no_budget_without_o
     from orchestrator import guardrails
     monkeypatch.setattr(guardrails, "load", lambda path=None: {"enabled": False, "trades_per_day": 5})
     out = lv.risk_block(50.0, 42.0, [60.0], 350, 350, RISK[0], "v", one_r_reason="Kite margins not read yet today")
-    assert out["budget"] is None and out["max_trades_per_day"] is None and out["size_flag"] is None
-    # T-882: without 1R the reason is the removal, not a Kite read problem (no personal 1R exists)
-    assert out["budget_reason"] == "no personal 1R (T-882): facts only" and "daily_limit" not in out
+    assert out["max_trades_per_day"] is None and "size_flag" not in out and "budget" not in out   # T-887
+    assert "daily_limit" not in out
