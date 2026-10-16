@@ -440,7 +440,7 @@ const server = http.createServer((req, res) => {
           assert.ok(g.inRight && g.linesInRail, `${tag}: context row, banners and alert lines sit in the strip above the case file`);
           assert.ok(g.panelInList && g.watch.l >= g.list.l && g.watch.r <= g.list.r && g.cardCols === 1, `${tag}: the watch cards stack in one column under the list (${g.cardCols})`);
           assert.ok(!(await page.locator('.dv-lane[data-lane="approve"] .dv-row', {hasText: /APPROACHING/}).count()), `${tag}: no APPROACHING row in To approve`);
-          if (vp.width === 1920) assert.equal((await stripFits(page)).rows, 1, '1920: strip one row');
+          if (vp.width === 1920) { const sf = await stripFits(page); assert.equal(sf.rows, 1, `1920: strip one row ${JSON.stringify(sf)}`); }
           // a click (or Enter / Space) on a To-approve row, a My-trades row and a watch card loads it into the centre, with
           // the header, "Why am I seeing this" and the decision bar inside the viewport, and no card modal
           const mineKey = await page.evaluate(() => document.querySelector('.dv-lane[data-lane="active"] .dv-row:not(.dv-closedgrp)')?.dataset.key);
@@ -557,7 +557,7 @@ const server = http.createServer((req, res) => {
         // T-622 on a fresh page (no gesture yet, so "Enable sound" shows): every sound control sits inside the sound row and the
         // right column, none overlaps the bias chip, the row never scrolls or clips; no desk text below 12 px
         const snd = await page.evaluate(() => {
-          const right = document.querySelector('.dv-right').getBoundingClientRect(), sb = document.querySelector('.dv-soundbar'), sr = sb.getBoundingClientRect();
+          const right = document.querySelector('.dv-strip').getBoundingClientRect(), sb = document.querySelector('.dv-soundbar'), sr = sb.getBoundingClientRect();   // T-854: the sound group lives in the top strip
           const chip = document.querySelector('.dv-hdrrow .dw-slot').getBoundingClientRect();
           const ctl = [...sb.querySelectorAll('#fx-ctl > *, .sound-btn')].filter(n => n.offsetParent !== null && getComputedStyle(n).display !== 'none').map(n => [n.className, n.getBoundingClientRect()]);
           return {enable: Boolean([...sb.querySelectorAll('.fx-enable')].find(n => n.offsetParent)), bad: ctl.filter(([, r]) => r.right > sr.right + 0.5 || r.bottom > sr.bottom + 0.5 || r.right > right.right + 0.5 || (r.top < chip.bottom - 1 && r.bottom > chip.top + 1 && r.left < chip.right - 1 && r.right > chip.left + 1)).map(([c]) => c),
@@ -1759,7 +1759,10 @@ const server = http.createServer((req, res) => {
       const strip = await stripFits(page);
       measures[`1920 strip at ${hm} ${mode}`] = strip;
       assert.equal(strip.rows, 1, `strip wraps at ${hm} ${mode}: ${JSON.stringify(strip)}`);
-      assert.deepEqual(strip.clipped, [], `no pill text is cut at ${hm}: ` + JSON.stringify(strip.widths));
+      // T-854 (owner 16 Oct: the sound controls moved into this strip): when the strip is full (Enable sound still shown),
+      // ONLY the daily-budget pill may shorten (ellipsis), and its title carries the full figure; every other pill is never cut
+      assert.deepEqual(strip.clipped.filter(t => !/^(Daily|Day) budget/.test(t)), [], `no other pill text is cut at ${hm}: ` + JSON.stringify(strip.widths));
+      assert.match(await page.locator('.dv-strip .dv-budget').getAttribute('title') || '', /daily loss budget/, `${hm}: the budget pill keeps its full text in its title`);
       if (mode === 'LIVE') assert.match(await page.locator('.dv-strip').textContent(), /frozen/, 'closing auction: index shown as frozen');
       else assert.match(await page.locator('.dv-phase').textContent(), /CLOSED/);
       if (mode === 'CLOSED') {   // 8 Oct 2026 (user decision): Today's summary is shown after 15:45 IST
