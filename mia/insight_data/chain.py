@@ -14,6 +14,7 @@ import index_constituents
 import market_schedule
 from insight_data.kite import KiteClient, KiteError
 from insight_data.options import IST, analytics, atm_strike, option_side
+from insight_data.quote_tape import QuoteTape
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 STRIKES_EACH_SIDE = 20
@@ -137,6 +138,7 @@ class InsightData:
         self._prev_oi_tasks: dict[str, asyncio.Task] = {}
         self._optquote_task: asyncio.Task | None = None       # T-526: the one Kite option-quote fetch in flight
         self._optquote_failed: tuple[float, KiteError] | None = None
+        self.tape = QuoteTape.from_env()   # T-827: live option quotes recorded for the off-hours replay (off by default)
 
     async def _cached(self, key: str, build):
         hit = self._cache.get(key)
@@ -415,7 +417,11 @@ class InsightData:
         now = time.monotonic()
         for s in symbols:
             q = dict(raw.get(f"NFO:{s}") or {})
-            self._cache[f"optquote:{s}"] = (now, self._option_quote_body(s, insts[s], q) if q else {})
+            body = self._option_quote_body(s, insts[s], q) if q else {}
+            self._cache[f"optquote:{s}"] = (now, body)
+            tape = getattr(self, "tape", None)
+            if body and tape is not None:
+                tape.record(body)
 
     def _optquote_ttl(self) -> float:
         return max(self.ttl, OPTION_QUOTE_TTL)
