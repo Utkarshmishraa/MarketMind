@@ -462,7 +462,7 @@
   }
   function buildPop() {
     const keys = el('div', 'dv-keys');
-    [['j / ↓, k / ↑', 'next / previous row'], ['Enter', 'into the case file'], ['1 … 7', 'open / close that step of the case file'], ['Esc', 'close the open step · back to the list · clear the filter · close the chart'],
+    [['j / ↓, k / ↑', 'next / previous row'], ['Enter', 'into the case file'], ['1 … 7', "bring that step's card into view (flash)"], ['Esc', 'clear the flash · back to the list · clear the filter · close the chart'],
       ['a', 'acknowledge the selected row\'s alert'], ['Shift+A', 'acknowledge all ACTION alerts (never CRITICAL)'], ['s', 'snooze the selected ACTION alert 15 min (never CRITICAL)'],
       ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['t', 'cycle the tier filter'], ['[ / ]', 'previous / next desk tab'], ['g then 1-5', 'jump to a lane: 1 To approve, 2 Approved · waiting, 3 Active, 4 Ended today, 5 Watching'], ['?', 'this sheet']]
       .forEach(([k, v]) => keys.append(el('kbd', null, k), el('span', null, v)));
@@ -759,7 +759,9 @@
         n.dataset.sig = g.id;
         const where = row ? '' : c.closed ? ' · CLOSED' : ' · NOT TRACKED';
         n.title = 'Your decision; MarketMind places no orders.';
-        const parts = [el('strong', null, '■ CRITICAL'), el('span', 'dv-grow', `${name} · ${words(g.latest.event_type).toLowerCase()} at ${stamp(g.latest.event_at)}${num(g.latest.price) ? ` · ${price(g.latest.price)}` : ''}${where}`)];
+        // T-886 (spec 3, U-4): the name and the event are two short text runs (a long contract name never makes one long line)
+        const what = el('span', 'dv-grow'); what.append(el('span', 'dv-critname', name), el('span', null, ` · ${words(g.latest.event_type).toLowerCase()} at ${stamp(g.latest.event_at)}${num(g.latest.price) ? ` · ${price(g.latest.price)}` : ''}${where}`));
+        const parts = [el('strong', null, '■ CRITICAL'), what];
         if (row) parts.push(btn('Show', 'dv-btn-small', () => select(row.key, {focus: false, scroll: true}), 'Select this position (the only way an alert changes the selection)'));
         if (!readOnly()) parts.push(btn('Acknowledge', 'dv-btn-small dv-btn-crit', () => doAck(g, row || {name, key: c.key})));
         n.replaceChildren(...parts);
@@ -1215,9 +1217,11 @@
     }
     const ticket = T ? ticketNode(T, row, head) : null;
     const body = el('div', 'dv-casebody');
-    const flow = el('div', 'dv-flow');
-    const grid = boxGrid(steps, row);
-    flow.appendChild(grid);
+    // T-886 step 9: on the desk the facts grid (every step line as label | value) replaces the step boxes
+    const flow = el('div', T ? 'dv-flow dv-facts' : 'dv-flow');
+    const grid = T ? factGrid(steps, row, flow) : boxGrid(steps, row);
+    if (grid !== flow) flow.appendChild(grid);
+    if (T) { const na = steps.filter(s => s.na); if (na.length && ['pick', 'observed', 'plan', 'watch', 'approaching'].includes(row.kind)) { const o = tag('Observe-only', 'mute'); o.dataset.testid = 'na-chip'; o.title = F.naLine(na, row.kind); ticket.querySelector('.dv-tbasis').appendChild(o); } }
     const dec = headerDecision(grid);
     if (dec) l2.appendChild(dec);
     if (whyText) head.appendChild(whyText);
@@ -1258,6 +1262,90 @@
     if (T.test) basis.appendChild(tag('TEST', 'test'));
     t.append(head, lv, basis);
     return t;
+  }
+  // T-886 step 9 (spec 2.1 principle 2, 3): the facts grid. One card per step that applies, every `lines` entry of the
+  // step inline as label | value (MIA_DESK_VIEW.factCards: compact label and value, the model's full text as the tooltip);
+  // notes, bases and sources sit behind the card title's info button. No detail row and nothing scrolls the ticket: keys
+  // 1-7 bring that step's card into view inside the facts pane and flash it. Each step's full node (lines, notes, action
+  // buttons) stays in a hidden store inside its card: Approve / Reject and the card's action mirrors CLICK those buttons
+  // (one handler, one in-flight guard); a step whose action opens an input (override reason, "I took this") shows it there.
+  let factCtx = null;   // the facts grid on screen: {host, row, cards: Map(step id -> card), stores: Map(step id -> store)}
+  const STEP_IDS = ['alert', 'idea', 'evidence', 'risk', 'decision', 'trade', 'outcome'];
+  function factGrid(steps, row, host) {
+    host.setAttribute('role', 'group'); host.setAttribute('aria-label', 'Case facts');
+    const byId = new Map(steps.map(s => [s.id, s])), cards = new Map(), stores = new Map();
+    const spare = el('div', 'dv-boxstore'); spare.hidden = true;
+    const list = V.factCards(steps);
+    list.forEach(c => {
+      const st = byId.get(c.id), node = stepNode(st, row); node.id = `dv-step-${st.id}`;
+      const card = el('section', 'dv-factcard'); card.dataset.step = c.id; card.dataset.state = st.state || '';
+      const h = el('div', 'dv-fchead');
+      h.append(el('span', 'dv-stn', String(c.n)), el('h3', null, c.title));
+      if (st.chip?.text) h.appendChild(tag(st.chip.text, st.chip.tone));
+      if (c.tip) {
+        const ib = el('button', 'dv-info', 'ⓘ'); ib.type = 'button'; ib.title = c.tip;
+        ib.setAttribute('aria-label', `${c.title}: notes and sources`); ib.setAttribute('aria-expanded', 'false');
+        const tip = el('p', 'dv-ftip', c.tip); tip.hidden = true;
+        ib.addEventListener('click', () => { tip.hidden = !tip.hidden; ib.setAttribute('aria-expanded', String(!tip.hidden)); });
+        h.appendChild(ib); card.append(h, tip);
+      } else card.appendChild(h);
+      if (c.rows.length) {
+        const dl = el('dl', 'dv-frows');
+        c.rows.forEach(r => { const d = el('div', 'dv-frow'); d.dataset.key = r.key; const dd = el('dd', 'num', r.value); dd.dataset.tone = r.tone || ''; if (r.tip && r.tip !== r.value) dd.title = r.tip; d.append(el('dt', null, r.label), dd); dl.appendChild(d); });
+        card.appendChild(dl);
+      }
+      if (c.id === 'decision' && (st.actions || []).length) card.appendChild(el('p', 'dv-fnote', 'Approve / Reject in the ticket · recorded only'));
+      const store = el('div', 'dv-boxstore'); store.hidden = true; store.appendChild(node);
+      if (c.id !== 'decision' && (st.actions || []).length) {   // the card's action mirrors (acknowledge / snooze, I took this / Skip)
+        const srcs = [...node.querySelectorAll(':scope > .dv-stacts > button')];
+        if (srcs.length) {
+          const fa = el('div', 'dv-faceacts');
+          srcs.forEach(s0 => {
+            const b = btn(s0.textContent, `${s0.className.split(/\s+/).filter(x => x && x !== 'dv-btn' && x !== 'dv-btn-small').join(' ')} dv-btn-small`.trim(), ev => {
+              ev.stopPropagation();
+              if (s0.disabled) return;
+              s0.click();
+              if (node.querySelector('.dv-stacts select, .dv-stacts input')) openBox(c.id);
+            }, s0.title);
+            b.disabled = s0.disabled; b.dataset.mirror = c.id;
+            fa.appendChild(b);
+          });
+          const stt = node.querySelector(':scope > .dv-stacts > .dv-state'), out = el('span', 'dv-state');
+          if (stt) new MutationObserver(() => { out.textContent = stt.textContent; }).observe(stt, {childList: true, characterData: true, subtree: true});
+          fa.appendChild(out);
+          card.appendChild(fa);
+        }
+      }
+      card.appendChild(store);
+      host.appendChild(card);
+      cards.set(c.id, card); stores.set(c.id, store);
+    });
+    steps.forEach(st => { if (!cards.has(st.id)) { const node = stepNode(st, row); node.id = `dv-step-${st.id}`; spare.appendChild(node); } });
+    // an orphan card (the last of an odd count) spans the rest of its row, as the boxes did (2 and 3 columns)
+    const n = list.length, last = n ? cards.get(list[n - 1].id) : null;
+    if (last) { if (n % 2 === 1) last.dataset.span2 = '1'; if (n % 3) last.dataset.span3 = String(4 - (n % 3)); }
+    host.appendChild(spare);
+    factCtx = {host, row, cards, stores};
+    boxCtx = null;
+    return host;
+  }
+  function flashCard(id) {
+    const card = factCtx && factCtx.cards.get(id);
+    if (!card) return false;
+    const sc = card.closest('.dv-casebody');
+    if (sc) {   // into view inside the facts pane only (the ticket never moves): no scrollIntoView
+      const r = card.getBoundingClientRect(), b = sc.getBoundingClientRect();
+      if (r.top < b.top) sc.scrollTop -= b.top - r.top + 8;
+      else if (r.bottom > b.bottom) sc.scrollTop += Math.min(r.bottom - b.bottom + 8, r.top - b.top - 8);
+    }
+    factCtx.host.querySelectorAll('.dv-factcard.is-flash').forEach(x => x.classList.remove('is-flash'));
+    void card.offsetWidth; card.classList.add('is-flash');
+    return true;
+  }
+  function clearFlash() {
+    const on = factCtx ? [...factCtx.host.querySelectorAll('.dv-factcard.is-flash')] : [];
+    on.forEach(x => x.classList.remove('is-flash'));
+    return on.length > 0;
   }
   // ── T-611.2: the seven steps as boxes ──────────────────────────────────────────────────────────────────────────────
   // A box (.dv-box) = number, title, status chip, 2-4 headline facts (label | value, never prose) and, on the alert and
@@ -1385,6 +1473,8 @@
   }
   function toggleBox(id) { if (boxCtx) openBox(boxCtx.openId === id ? null : id); }
   function openBox(id) {
+    // T-886: in the facts grid a step's own node opens inside its card only when its action needs an input
+    if (factCtx && caseCol.contains(factCtx.host)) { const s = id ? factCtx.stores.get(id) : null; if (s) s.hidden = false; return; }
     if (!boxCtx) return;
     boxCtx.setOpen(id);
     if (id && boxCtx.openId) boxOpen[boxCtx.row.kind] = id; else delete boxOpen[boxCtx.row.kind];
@@ -1424,7 +1514,7 @@
         if (s.disabled) return;
         s.click();
         const inp = acts.querySelector('input');   // the override reason box opens in step 5: open box 5 and focus it
-        if (inp) { openBox('decision'); inp.scrollIntoView({block: 'nearest'}); inp.focus(); }
+        if (inp) { openBox('decision'); inp.focus(); }   // T-886: focus brings it into view inside the facts pane
       }, s.title);
       b.disabled = s.disabled; b.dataset.mirror = 'decision';
       bar.appendChild(b);
@@ -1871,7 +1961,7 @@
         closeCardModal();
         s.click();
         const inp = caseCol.querySelector('.dv-step[data-step="decision"] .dv-stacts input');   // the override reason box opens in step 5 (T-611: box 5 opens)
-        if (inp) { openBox('decision'); inp.scrollIntoView({block: 'nearest'}); inp.focus(); }
+        if (inp) { openBox('decision'); inp.focus(); }
       }, s0.title);
       b.disabled = s0.disabled; b.dataset.mirror = 'decision';
       bar.appendChild(b);
@@ -1958,6 +2048,7 @@
     if (k === 'Escape') {
       if (!overlay.hidden) { closeChart(); ev.preventDefault(); return; }
       if (!pop.hidden) { togglePop(false); return; }
+      if (clearFlash()) { ev.preventDefault(); return; }   // T-886: Esc clears the flashed card first
       if (boxCtx && boxCtx.openId && caseCol.contains(boxCtx.grid)) { const id = boxCtx.openId; openBox(null); boxCtx.faces.get(id)?.head?.focus({preventScroll: true}); ev.preventDefault(); return; }   // T-611: Esc closes the open step first
       if (document.body.classList.contains('dv-case-open')) { document.body.classList.remove('dv-case-open'); return; }
       if (caseCol.contains(document.activeElement)) { list.focus(); return; }
@@ -1973,6 +2064,10 @@
       ev.preventDefault(); return;
     }
     ui.gPending = false;
+    if (/^[1-7]$/.test(k) && factCtx && caseCol.contains(factCtx.host)) {   // T-886: keys 1-7 bring that step's card into view and flash it
+      if (flashCard(STEP_IDS[Number(k) - 1])) ev.preventDefault();
+      return;
+    }
     if (/^[1-7]$/.test(k) && boxCtx && caseCol.contains(boxCtx.grid)) {   // T-611.2: keys 1-7 open / close that step of the case file
       const st = boxCtx.faces.has(['alert', 'idea', 'evidence', 'risk', 'decision', 'trade', 'outcome'][Number(k) - 1]) ? ['alert', 'idea', 'evidence', 'risk', 'decision', 'trade', 'outcome'][Number(k) - 1] : null;
       if (st) { toggleBox(st); ev.preventDefault(); }
