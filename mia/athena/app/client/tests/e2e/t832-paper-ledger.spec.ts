@@ -50,7 +50,7 @@ test('paper results keep live and replay separate and let the user inspect a ses
 
   await expect(page.getByRole('heading', {name: 'Paper ledger'})).toBeVisible();
   await expect(page.getByTestId('paper-ledger-banner')).toContainText('PAPER / SIMULATED');
-  await expect(page.getByTestId('paper-ledger-banner')).toContainText('decision support only');
+  await expect(page.getByTestId('paper-ledger-banner')).toContainText('Decision support only');
   await expect(page.getByTestId('ledger-cell-opening-range-v3')).toContainText('25 of 40');
   await expect(page.getByTestId('ledger-cell-opening-range-v3')).toContainText('0.24 R');
   await expect(page.getByRole('progressbar', {name: /95% Wilson confidence interval/i})).toBeVisible();
@@ -66,5 +66,5 @@ test('paper results keep live and replay separate and let the user inspect a ses
   await page.getByRole('button', {name: 'Show session'}).click();
   await expect(page.getByTestId('paper-ledger-banner')).toContainText('REPLAY / SIMULATED');
   await expect(page.getByTestId('paper-ledger-session')).toContainText('NIFTY26OCT25000CE');
-  await expect(page.getByTestId('paper-ledger-session')).toContainText('T1_BEFORE_STOP');
+  await expect(page.getByTestId('paper-ledger-session')).toContainText('t1 before stop');
 });
