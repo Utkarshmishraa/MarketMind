@@ -26,9 +26,12 @@ entry:
   last_new_entry_time_ist: "INDEX.close"
 
 option_quality:
-  max_bid_ask_spread_percent: 2.0 # UNVALIDATED — spread as % of option premium
-  min_option_volume: 100          # UNVALIDATED — minimum traded contracts (day volume from the quote)
-  min_option_oi: 500              # UNVALIDATED — minimum open interest (contracts, from the quote)
+  # T-496 (17 Oct 2026, docs/reviews/2026-10/t496-liquidity-calibration.md): PROVISIONAL, values unchanged. Replay on
+  # the one taped session (16 Oct, 70 stock-option alerts, 33 closed): the pre-registered spread-vs-T1 test supported
+  # no change; contracts this rule calls THIN exited slower and dearer. Re-score after 10 more taped sessions.
+  max_bid_ask_spread_percent: 2.0 # PROVISIONAL (T-496) — spread as % of option premium
+  min_option_volume: 100          # PROVISIONAL (T-496) — minimum traded contracts (day volume from the quote)
+  min_option_oi: 500              # PROVISIONAL (T-496) — minimum open interest (contracts, from the quote)
   # T-345 / advisor 6 Oct 2026: NIFTY-index weekly limits, in LOTS (ATM +/- 2 strikes). UNVERIFIED practitioner
   # rules of thumb, not published standards; DISABLED until live evidence (tune from archived chain snapshots
   # T-164/T-183 after 20 sessions). Nothing reads this block while enabled is false; the limits above still apply.

@@ -38,6 +38,8 @@ IMPLEMENTATION_FILES = (
     "replay_lab/backtest/data.py", "replay_lab/backtest/model_health.py", "replay_lab/selection/news_features.py",
     "signal_engine/types.py", "signal_engine/collector.py", "signal_engine/filters.py", "signal_engine/gateway.py",
     "config/session_schedule.yaml", "config/market_calendar.json", "config/instruments.yaml",
+    # T-971: the incremental store decides which stored trades are kept; T-967: the backtest's ATM strike rule
+    "replay_lab/backtest/incremental.py", "insight_data/options.py",
 )
 STATUSES = ("PUBLISHED_PRIOR", "UNPROVEN", "DISABLED")
 

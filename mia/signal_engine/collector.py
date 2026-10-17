@@ -641,7 +641,9 @@ class Collector:
         if not isinstance(ltp, (int, float)) or isinstance(ltp, bool) or ltp <= 0 or ltp != ltp:
             return True
         ts = _utc(d.get("exchange_timestamp")) or _utc(d.get("last_trade_time"))
+        traded = _utc(d.get("last_trade_time"))   # T-976: the contract's own last trade (full mode), for the card
         self.latest[int(tok)] = {"ltp": float(ltp), "exchange_ts": ts.isoformat() if ts else None,
+                                 "last_trade_ts": traded.isoformat() if traded else None,
                                  "recv_ts": datetime.fromtimestamp(epoch, UTC).isoformat(), "recv_epoch": epoch,
                                  **_book(d)}
         return True

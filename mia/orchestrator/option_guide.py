@@ -444,7 +444,9 @@ def build_guide(chain: dict, *, symbol: str, direction: str, entry: float | None
     holiday_set = cfg["holidays"]
     today = now.astimezone(IST).date()
     atm = _num(chain.get("atm_strike"))
-    atm = atm if atm is not None else round(spot / step) * step
+    if atm is None:   # T-967: the one ATM rule (an exact midpoint goes to the higher strike; Python round is half-even)
+        from insight_data.options import atm_strike
+        atm = atm_strike(spot, step)
     by_strike = {float(r["strikePrice"]): r for r in rows if isinstance(r, dict) and _real(r.get("strikePrice"))}
     minutes = int(exit_minutes if exit_minutes is not None else cfg["plan"]["default_exit_minutes"])
     exit_at = now + timedelta(minutes=minutes)
