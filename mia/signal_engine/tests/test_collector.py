@@ -381,3 +381,24 @@ def test_no_order_api_and_no_other_service_imports_in_the_package():
         text = f.read_text(encoding="utf-8")
         assert not bad_call.search(text), f.name
         assert not bad_import.search(text), f.name
+
+
+def test_t896_finnifty_index_and_its_volume_future_join_the_universe(tmp_path):
+    """T-896: the engine tracks NIFTY FIN SERVICE (FINNIFTY legs on Trades get a spot, T-850); its volume comes from
+    the nearest FINNIFTY future like the other indices."""
+    hist = tmp_path / "minute_history" / "minute"
+    hist.mkdir(parents=True)
+    for sym, tok in (("NIFTY 50", 256265), ("NIFTY BANK", 260105), ("NIFTY FIN SERVICE", 257801)):
+        (hist / f"{sym.replace(' ', '_')}.json").write_text(json.dumps(
+            {"symbol": sym, "kind": "INDEX", "instrument_token": tok, "interval": "minute", "candles": [[1, 2, 3, 4, 5, 6]]}))
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "instruments-NFO-2026-10-05.csv").write_text(
+        "instrument_token,exchange_token,tradingsymbol,name,last_price,expiry,strike,tick_size,lot_size,instrument_type,segment,exchange\n"
+        "2001,1,FINNIFTY26OCTFUT,FINNIFTY,0,2026-10-27,0,0.05,65,FUT,NFO-FUT,NFO\n")
+    from signal_engine.config import load_config
+    indices = tuple(load_config().universe.indices)
+    assert "NIFTY FIN SERVICE" in indices
+    cfg = SimpleNamespace(universe=SimpleNamespace(indices=indices, stocks="none", max_symbols=300))
+    u = load_universe(cfg, tmp_path, cache, history_dir=hist, today=datetime(2026, 10, 6).date())
+    assert u.tokens["NIFTY FIN SERVICE"] == 257801 and u.volume_token["NIFTY FIN SERVICE"] == 2001

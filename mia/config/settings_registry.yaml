@@ -1528,6 +1528,7 @@ settings:
     indices:
     - NIFTY 50
     - NIFTY BANK
+    - NIFTY FIN SERVICE
     stocks: fno_all
     max_symbols: 300
     subscribe_options: false
@@ -3697,10 +3698,7 @@ settings:
       events:
       - STOP_HIT
       - TRAILING_STOP_HIT
-      - LIMIT_LOSS_EXIT
-      - DAILY_BUDGET_USED
       - PLAN_EXIT_REACHED
-      - DAILY_LIMIT_REACHED
       - TIME_EXIT
       - EXPIRY_EXIT
     action:
@@ -3716,7 +3714,6 @@ settings:
       - STOP_NEAR
       - LIMIT_STOP_ADVISED
       - EARLY_EXIT_WARNING
-      - DAILY_BUDGET_LOW
       - PLAN_EXIT_NEAR
       - WATCH_LOST
     idea_action:

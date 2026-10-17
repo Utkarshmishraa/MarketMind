@@ -87,7 +87,7 @@ class Universe:
 
 
 _HEADER = {k: re.compile(rb'"%s"\s*:\s*("[^"]*"|\d+)' % k.encode()) for k in ("symbol", "kind", "instrument_token")}
-_INDEX_FUT_NAME = {"NIFTY 50": "NIFTY", "NIFTY BANK": "BANKNIFTY"}
+_INDEX_FUT_NAME = {"NIFTY 50": "NIFTY", "NIFTY BANK": "BANKNIFTY", "NIFTY FIN SERVICE": "FINNIFTY"}   # T-896
 
 
 def _history_header(path: Path) -> Optional[dict]:

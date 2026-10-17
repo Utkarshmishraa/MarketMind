@@ -10,7 +10,7 @@ data:
   bars_flush_minutes: 5
   disk: {min_free_mb: 500}
 universe:
-  indices: ["NIFTY 50", "NIFTY BANK"]
+  indices: ["NIFTY 50", "NIFTY BANK", "NIFTY FIN SERVICE"]   # T-896: FINNIFTY legs get a spot (T-850)
   stocks: fno_all             # fno_all | none
   max_symbols: 300
   subscribe_options: false    # option-contract ticks are out of scope for the first release
