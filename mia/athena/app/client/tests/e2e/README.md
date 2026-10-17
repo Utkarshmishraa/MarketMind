@@ -190,6 +190,13 @@ row). Fixtures, screenshot tolerances, retries and timeouts are unchanged.
 - `t552-dashboard-single-screen.spec.ts/dashboard-v2-1673x908-linux.png`: same intentional changes at the wide size.
 - `phone-data-first.spec.ts/dashboard-phone-data-first-linux.png`: removes the duplicate session phrase and local Learn/Glossary buttons, replacing them with Help; index cards move up. SHADOW and forwarding OFF remain visible.
 
+T-587: inspected the old and new Trades images at both ticket widths. The long trade-summary paragraph is now a compact
+tooltip control; the risk sentence, labelled key figures and price ladder remain visible. Only the two Trades images
+below are refreshed because this selected-trade summary geometry changed; fixture data, tolerances and retries are unchanged.
+
+- `t607-personal-trades-fit.spec.ts/personal-trades-v2-1366x768-linux.png` — compact summary control replaces the paragraph.
+- `t607-personal-trades-fit.spec.ts/personal-trades-v2-1673x908-linux.png` — same selected-trade summary change at the wider size.
+
 The dashboard unit expectations for the retired phase pill and local Learn notes now check the retained schedule phase,
 frozen-price warning and Glossary instead. The shell owns Learn/Tour; the browser regressions toggle both on and off
 at fixed session, closed and holiday clocks. The new close-phrase and ID guards failed against the old implementation,

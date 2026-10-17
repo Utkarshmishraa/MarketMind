@@ -209,7 +209,7 @@ function Risk({p, ctx, open}) {
   </>;
 }
 
-/** 9 Oct 2026: the top of the file for a beginner: one sentence, the key figures, the price ladder and the words. */
+/** The top of the file keeps the key figures and price ladder visible; the full summary stays available on demand. */
 function Summary({p, ctx, open}) {
   const stale = ctx.strip?.stale, lastSync = ctx.strip?.lastSync;
   const sentence = open ? openSentence(p, {stale, lastSync}) : closedSentence(p);
@@ -218,7 +218,7 @@ function Summary({p, ctx, open}) {
   const ladder = priceLadder(p, {open});
   const terms = termsFor(p, {open});
   return <section className={styles.summary} aria-label="This trade in one look" data-testid="trade-summary">
-    <p className={styles.sentence} data-testid="trade-sentence">{sentence}</p>
+    <button type="button" className={styles.summaryInfo} data-testid="trade-summary-info" aria-label="Trade summary" title={sentence}>Trade summary <span aria-hidden="true">ⓘ</span></button>
     {p.product_reconciliation ? <p className={styles.note} data-testid="product-reconciliation">Product reconciled: {p.product_reconciliation.from_product} → {p.product_reconciliation.to_product}. Average and P&amp;L use the original executed fills; the execution records are unchanged.</p> : null}
     {open && p.broker_gtt ? <p className={styles.note} data-testid="broker-gtt">Broker GTT: {(p.broker_gtt.triggers || []).length
       ? p.broker_gtt.triggers.map(t => `${String(t.label).replaceAll('_', ' ')} ${fmtPrice(t.trigger)} · limit ${fmtPrice(t.price)} · qty ${t.quantity}${t.covers_position ? '' : ' (partial quantity)'}`).join(' / ')

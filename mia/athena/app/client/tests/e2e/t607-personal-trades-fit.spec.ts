@@ -138,7 +138,7 @@ async function largestEmptyAreaRatio(page: Page) {
       const range = document.createRange(); range.selectNodeContents(node);
       for (const box of range.getClientRects()) mark(box);
     }
-    root.querySelectorAll('button, select, input, svg, canvas, [role="img"], [data-viz], [data-testid="trade-row"], [data-testid="trade-file"], [data-testid="price-ladder"], [aria-label="Key figures"]')
+    root.querySelectorAll('button, select, input, svg, canvas, [role="img"], [data-viz], [data-testid="trade-row"], [data-testid="price-ladder"], [aria-label="Key figures"]')
       .forEach(el => mark(el.getBoundingClientRect()));
     const heights = new Array(cols).fill(0); let best = 0;
     for (let y = 0; y < rows; y++) {
