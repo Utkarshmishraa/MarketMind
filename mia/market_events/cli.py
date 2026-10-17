@@ -221,6 +221,18 @@ def exit_code(results: dict[str, dict], advisory: bool = False) -> int:
     return 2 if any(bad(n, r) for n, r in results.items()) else 0
 
 
+def summary_line(name: str, result: dict) -> str:
+    """One CLI line per source. T-893: the constituents source stores a list, not events, so it reports its row
+    count (\"50 constituents\") instead of a misleading \"0 fetched, 0 stored\"."""
+    if result.get("error"):
+        detail = result["error"]
+    elif "constituents" in result:
+        detail = f"{result['constituents']} constituents, fetched {result.get('fetched_on') or '?'}"
+    else:
+        detail = f"{result['fetched']} fetched, {result['stored']} stored"
+    return f"{name}: {result['status']} ({detail})" + (f" push_error={result['push_error']}" if result.get("push_error") else "")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Scheduled market event calendar (T-012)")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -264,8 +276,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         telemetry.close()
     for name, result in results.items():
-        detail = result.get("error") or f"{result['fetched']} fetched, {result['stored']} stored"
-        print(f"{name}: {result['status']} ({detail})" + (f" push_error={result['push_error']}" if result.get("push_error") else ""))
+        print(summary_line(name, result))
     advisory = is_advisory()
     if advisory and any(r["status"] != "OK" for r in results.values()):
         print("WARNING (advisory job): " + "; ".join(f"{n}: {r['error']}" for n, r in results.items()
