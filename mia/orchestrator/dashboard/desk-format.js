@@ -400,7 +400,7 @@
       keyCard('Stop ₹', num(o.stop) ? price(o.stop) : UNK, num(risk) ? `₹${price(risk)} ${stopSide} · risk per ${unit}` : 'risk per share unknown', num(o.stop) ? '' : 'act'),
       keyCard('Target ₹', t.length ? price(t[0]) : '—', t.length ? `first target${num(tgtGap) ? ` · ₹${price(tgtGap)} ${sell ? 'below' : 'above'}` : ''}` : 'no target'),
       dist,
-      ...(o.score !== undefined ? [keyCard('Score', num(o.score) ? o.score.toFixed(1) : UNK, num(o.score) ? (o.scorePartial ? 'PARTIAL: some parts unknown' : 'daily-scan score, 0-100') : 'not scored yet', num(o.score) && !o.scorePartial ? '' : 'act')] : []),
+      ...(o.score !== undefined ? [keyCard('Score', num(o.score) ? o.score.toFixed(1) : 'not scored yet', num(o.score) ? (o.scorePartial ? 'PARTIAL: some parts unknown' : 'daily-scan score, 0-100') : 'not scored yet', num(o.score) && !o.scorePartial ? '' : 'act')] : []),
     ];
     const pts = [
       ...t.slice(0, 2).map((v, i) => ({key: `t${i + 1}`, label: `Target ${i + 1}`, price: v, kind: 'target', note: 'if reached'})),

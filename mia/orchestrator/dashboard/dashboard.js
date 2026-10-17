@@ -327,8 +327,11 @@ function renderTechnical(tech, price, niftyQuote) {
   const stEl = document.getElementById('tech-st');
   if (tech?.supertrend_value != null) {
     const dir = tech.supertrend_direction;
-    stEl.textContent = `${FMT2(tech.supertrend_value)} ${dir || ''}`;
-    stEl.className = `tech-val ${dir === 'UP' || dir === 'BULLISH' ? 'bull' : dir === 'DOWN' || dir === 'BEARISH' ? 'bear' : ''}`;
+    const up = dir === 1 || dir === 'UP' || dir === 'BULLISH';
+    const down = dir === -1 || dir === 'DOWN' || dir === 'BEARISH';
+    const label = up ? 'Up' : down ? 'Down' : 'direction unavailable';
+    stEl.textContent = `${FMT2(tech.supertrend_value)} · ${label}`;
+    stEl.className = `tech-val ${up ? 'bull' : down ? 'bear' : ''}`;
   } else {
     stEl.textContent = '—';
   }

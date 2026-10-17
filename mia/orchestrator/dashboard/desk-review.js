@@ -7,6 +7,14 @@
 // Charts open only on demand. Decision support only: nothing here approves, orders or hides anything. Server text is
 // written with textContent only. Loaded after desk-v2.js; it does nothing unless desk v2 calls show().
 (function (root) {
+  function paperLedgerHref(referrer, location) {
+    try {
+      const app = new URL(String(referrer));
+      if (app.protocol === 'http:' || app.protocol === 'https:') return `${app.origin}/paper-ledger`;
+    } catch { /* stand-alone Desk has no app referrer; the same-origin route is the safe fallback */ }
+    if (location && /^(localhost|127\.0\.0\.1|\[::1\]|::1)$/i.test(location.hostname || '')) return `${location.protocol}//${location.hostname}:3000/paper-ledger`;
+    return '/paper-ledger';
+  }
   const SECTIONS = Object.freeze([
     {id: 'summary', title: "Today's summary", blurb: 'From 15:45 IST: alerts, gate failures and duplicates, paper outcomes by rank tier, your trades and advisory rules broken. Read-only; nothing is sent outside the app.'},
     {id: 'outcomes', title: 'Session outcomes', blurb: 'Every idea MIA triggered on a session and how it ended (paper, 1 lot, after costs where known).'},
@@ -313,7 +321,7 @@
     const label = state === 'APPROACHING' ? 'Approaching' : ['WATCH', 'WATCH_ONLY', 'WATCHLIST', 'PLAN'].includes(state) ? 'Watching' : 'Trigger set';
     return at ? `${label} ${F.stamp(at)} IST` : `${label} · time unavailable`;
   };
-  if (typeof module !== 'undefined' && module.exports) { module.exports = {SECTIONS, MAP, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime}; return; }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = {SECTIONS, MAP, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime, paperLedgerHref}; return; }
   if (!root) return;
 
   const KEY = 'mia.desk.review';   // last opened section: a per-viewer convenience only
@@ -447,6 +455,7 @@
   BUILDERS.outcomes = (box, a) => {
     const {F} = a;
     const tools = el('div', 'dv-rtools'), date = el('input'); date.type = 'date'; date.value = F.todayIst(); date.setAttribute('aria-label', 'Session date');
+    const ledger = el('a', 'dv-link', 'Paper ledger ↗'); ledger.href = paperLedgerHref(document.referrer, window.location); ledger.target = '_top'; ledger.rel = 'noreferrer';
     const status = el('p', 'dv-note'); status.setAttribute('role', 'status');
     const body = el('div');
     let stop = null, url = null;
@@ -495,7 +504,7 @@
     const fail = e => { status.textContent = /404/.test(String(e?.message)) ? 'Session outcomes not available in this build.' : `Could not refresh session outcomes (${e?.message || 'network'}); the last data stays shown.`; };
     const sub = () => { if (stop) stop(); url = `${a.API}/session-outcomes?date=${encodeURIComponent(date.value || F.todayIst())}`; stop = a.POLL.subscribe(url, 30000, paint, fail); };
     date.addEventListener('change', sub);
-    tools.append(el('label', null, 'Session '), date, btn('Refresh', 'dv-btn-small', () => a.POLL.refreshNow(url)));
+    tools.append(el('label', null, 'Session '), date, btn('Refresh', 'dv-btn-small', () => a.POLL.refreshNow(url)), ledger);
     box.append(tools, status, body);
     sub();
     return () => { if (stop) stop(); };
@@ -918,7 +927,7 @@
     return null;
   };
 
-  const reviewApi = {show, hide, open: id => open(id), SECTIONS, MAP, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime};
+  const reviewApi = {show, hide, open: id => open(id), SECTIONS, MAP, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime, paperLedgerHref};
   if (root) root.MIA_DESK_REVIEW = reviewApi;
   if (typeof module !== 'undefined' && module.exports) module.exports = reviewApi;
 })(typeof window !== 'undefined' ? window : null);

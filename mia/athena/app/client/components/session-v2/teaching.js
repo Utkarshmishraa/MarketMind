@@ -6,7 +6,7 @@ import {createLearnPreference} from '../ui/learn-preference';
 
 export const LEARN = {
   kite: 'A stored token can be dead; only a call proves it. From 06:00 the first job of the day is to log in on the live PC.',
-  ban: 'Indices are exempt from the ban. A stock in the ban period takes no fresh F&O position, so an unknown list fails closed.',
+  ban: 'Indices are exempt from the ban. A stock enters the F&O ban when its delta-adjusted (FutEq) open interest reaches 95% of MWPL; it leaves below 80%. No fresh F&O position is taken while banned, so an unknown list fails closed.',
   cal: 'A holiday Tuesday moves that weekly expiry to the previous trading day. On an expiry day no fresh entry is taken on the expiring contract.',
   data: 'UNKNOWN before the open is not a failure: quotes and the option chain only exist once the market is open.',
   risk: 'These are facts from Kite and your open positions, each with its read time. MIA sets no personal risk percent or budget.',
