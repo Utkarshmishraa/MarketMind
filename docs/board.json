@@ -26,7 +26,7 @@
 {"line": "**Board cleanup 13 Oct 2026:** 190 DONE rows moved verbatim to `docs/board-archive/2026-10.md`; active TODO/IN PROGRESS titles shortened without changing acceptance criteria. IN REVIEW remains pending evidence or reviewer/owner acceptance."},
 {"line": ""},
 {"line": "**IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`."},
-{"status": {"generated": "18 Oct 2026 02:59 IST", "after": "b37a68d6", "by": "python scripts/tasks.py"}},
+{"status": {"generated": "18 Oct 2026 02:59 IST", "after": "8d1e5c62", "by": "python scripts/tasks.py"}},
 {"line": ""},
 {"heading": "## Cloud transformation — owner approval 15 Oct 2026 (docs/transformation/README.md, ADR-C1..C8)"},
 {"line": ""},
