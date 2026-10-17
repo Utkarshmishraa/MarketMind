@@ -92,6 +92,26 @@ def _deps(fake, tmp_path, limiter=None):
     return {"client_factory": lambda: fake, "credentials": CREDS, "cache_base": tmp_path, "limiter": limiter or NoSleepLimiter()}
 
 
+# SIMULATED index rows in the shape broker_positions.instruments_for returns, copied from the INDICES segment of Kite's
+# NSE / BSE instrument dumps (tokens and tradingsymbols as the 17 Oct 2026 dump lists them; segment INDICES).
+INDEX_DUMPS = {
+    "NSE": {256265: {"tradingsymbol": "NIFTY 50", "name": "NIFTY 50", "segment": "INDICES", "instrument_type": "EQ"},
+            260105: {"tradingsymbol": "NIFTY BANK", "name": "NIFTY BANK", "segment": "INDICES", "instrument_type": "EQ"},
+            257801: {"tradingsymbol": "NIFTY FIN SERVICE", "name": "NIFTY FIN SERVICE", "segment": "INDICES",
+                     "instrument_type": "EQ"},
+            288009: {"tradingsymbol": "NIFTY MID SELECT", "name": "NIFTY MIDCAP SELECT (MIDCPNIFTY)",
+                     "segment": "INDICES", "instrument_type": "EQ"},
+            2885: {"tradingsymbol": "RELIANCE", "name": "RELIANCE INDUSTRIES", "segment": "NSE", "instrument_type": "EQ"}},
+    "BSE": {265: {"tradingsymbol": "SENSEX", "name": "SENSEX", "segment": "INDICES", "instrument_type": "EQ"}},
+}
+
+
+@pytest.fixture(autouse=True)
+def _index_dump(monkeypatch):
+    """No test reaches Insight: the default instrument loader serves the fixture NSE/BSE index rows."""
+    monkeypatch.setattr(svc, "_load_instruments", lambda exchange, key, token: INDEX_DUMPS.get(exchange, {}))
+
+
 # ----------------------------------------------------------------------------- paging and rate limit
 
 def test_page_windows_respect_kite_limits_per_interval():
@@ -422,12 +442,13 @@ def test_kite_session_invalid_on_the_dump_is_503(tmp_path):
 
 def test_equity_and_index_never_load_the_fo_dump(tmp_path, monkeypatch):
     now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
-    dump = FakeDump()
-    monkeypatch.setattr(svc, "resolve_token", lambda s, exchange_hint="": 4242 if s == "RELIANCE" else svc.INDEX_TOKENS.get(s))
+    dump = FakeDump({**INDEX_DUMPS, "NFO": NFO_DUMP, "BFO": BFO_DUMP})
+    monkeypatch.setattr(svc, "resolve_token", lambda s, exchange_hint="": 4242 if s == "RELIANCE" else None)
     fake = FakeKite(5)
     _run(svc.get_candles("RELIANCE", "5minute", now - timedelta(days=1), now, **_deps(fake, tmp_path), instruments_loader=dump))
-    _run(svc.get_candles("NIFTY", "5minute", now - timedelta(days=1), now, **_deps(fake, tmp_path), instruments_loader=dump))
     assert dump.calls == [] and "/historical/4242/" in fake.calls[0]["url"]
+    _run(svc.get_candles("NIFTY", "5minute", now - timedelta(days=1), now, **_deps(fake, tmp_path), instruments_loader=dump))
+    assert dump.calls == ["NSE"] and "/historical/256265/" in fake.calls[-1]["url"]   # the index list, never NFO/BFO
     assert not svc.looks_like_derivative("RELIANCE") and not svc.looks_like_derivative("M&M")
     assert svc.looks_like_derivative("NIFTY26O1325200CE") and svc.looks_like_derivative("BANKNIFTY26OCT56500PE")
 
@@ -472,7 +493,7 @@ def test_http_endpoint_accepts_an_fo_exchange(monkeypatch, tmp_path):
 
 def test_t542_equity_missing_from_the_local_cache_resolves_from_the_kite_nse_dump(tmp_path, monkeypatch):
     """User 9 Oct: 'Chart unavailable: No Kite instrument token for ANANDRATHI' although Kite lists it."""
-    monkeypatch.setattr(svc, "resolve_token", lambda s, exchange_hint="": svc.INDEX_TOKENS.get(s))   # local cache misses
+    monkeypatch.setattr(svc, "resolve_token", lambda s, exchange_hint="": None)   # local cache misses
     now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
     nse = {7001: {"tradingsymbol": "ANANDRATHI", "segment": "NSE", "instrument_type": "EQ"}}
     fake, dump = FakeKite(5), FakeDump({"NSE": nse})
@@ -481,7 +502,7 @@ def test_t542_equity_missing_from_the_local_cache_resolves_from_the_kite_nse_dum
 
 
 def test_t542_unknown_equity_is_an_honest_404_naming_the_lists_checked(tmp_path, monkeypatch):
-    monkeypatch.setattr(svc, "resolve_token", lambda s, exchange_hint="": svc.INDEX_TOKENS.get(s))
+    monkeypatch.setattr(svc, "resolve_token", lambda s, exchange_hint="": None)
     now = datetime(2026, 10, 6, 10, tzinfo=timezone.utc)
     fake, dump = FakeKite(5), FakeDump({"NSE": {1: {"tradingsymbol": "OTHER"}}, "BSE": {2: {"tradingsymbol": "OTHER"}}})
     with pytest.raises(svc.KiteHistoryError) as exc:
@@ -567,4 +588,41 @@ def test_t820_indices_are_never_rechecked(tmp_path):
     now = datetime(2026, 10, 15, 10, tzinfo=timezone.utc)
     _run(svc.get_candles("NIFTY", "day", now - timedelta(days=60), now - timedelta(days=30), token=256265, **_deps(DayKite(1.0), tmp_path)))
     _run(svc.get_candles("NIFTY", "day", now - timedelta(days=60), now, token=256265, **_deps(DayKite(0.5), tmp_path)))
-    assert svc._READJUST_CHECKED == {}            # INDEX_TOKENS indices are not corporate-action adjusted: no overlap read
+    assert svc._READJUST_CHECKED == {}            # indices are not corporate-action adjusted: no overlap read
+
+
+# ----------------------------------------------------------------------------- T-916 index names (owner 17 Oct 2026)
+# "Chart unavailable: No Kite instrument token for 'MIDCPNIFTY': not in today's Kite NSE/BSE instrument list". The chart
+# had its own three-index token map; MIDCPNIFTY (and SENSEX) fell through to the equity lookup under the F&O root, which
+# Kite's dump does not list. Every index now resolves by its spot tradingsymbol from the one map (kite_names.py).
+
+@pytest.mark.parametrize("symbol, token, exchange", [
+    ("NIFTY", 256265, "NSE"), ("BANKNIFTY", 260105, "NSE"), ("FINNIFTY", 257801, "NSE"),
+    ("MIDCPNIFTY", 288009, "NSE"), ("SENSEX", 265, "BSE"),
+    ("NIFTY 50", 256265, "NSE"), ("NSE:NIFTY MID SELECT", 288009, "NSE"),
+])
+def test_t911_every_index_resolves_through_the_one_name_map(tmp_path, symbol, token, exchange):
+    now = datetime(2026, 10, 16, 10, tzinfo=timezone.utc)
+    fake, dump = FakeKite(5), FakeDump(INDEX_DUMPS)
+    out = _run(svc.get_candles(symbol, "5minute", now - timedelta(days=1), now, **_deps(fake, tmp_path), instruments_loader=dump))
+    assert out["candles"] and out["is_index"] and not out.get("error")
+    assert dump.calls == [exchange] and f"/historical/{token}/" in fake.calls[0]["url"]
+
+
+def test_t911_chart_picker_indices_are_all_known_to_the_one_map():
+    """Every index the chart picker offers (chart-v2/model.js INDEX_SYMBOLS) resolves to a spot name."""
+    import re
+    model = (Path(__file__).resolve().parents[2] / "client" / "components" / "chart-v2" / "model.js").read_text(encoding="utf-8")
+    offered = re.findall(r"'([A-Z0-9]+)'", re.search(r"INDEX_SYMBOLS\s*=\s*\[([^\]]*)\]", model).group(1))
+    assert "MIDCPNIFTY" in offered
+    for symbol in offered:
+        spot, exchange = svc.index_instrument(symbol)
+        assert any(r["tradingsymbol"] == spot for r in INDEX_DUMPS[exchange].values()), symbol
+
+
+def test_t911_index_missing_from_the_dump_is_an_honest_404(tmp_path):
+    now = datetime(2026, 10, 16, 10, tzinfo=timezone.utc)
+    with pytest.raises(svc.KiteHistoryError) as exc:
+        _run(svc.get_candles("MIDCPNIFTY", "5minute", now - timedelta(days=1), now, **_deps(FakeKite(5), tmp_path),
+                             instruments_loader=FakeDump({"NSE": {1: {"tradingsymbol": "OTHER"}}})))
+    assert exc.value.status == 404 and "'NIFTY MID SELECT'" in str(exc.value) and "NSE" in str(exc.value)
