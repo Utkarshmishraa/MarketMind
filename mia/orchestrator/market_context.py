@@ -1,9 +1,11 @@
 """Market context for the Orchestrator page (R-089 / T-314): the Insight analytics condensed for one underlying.
 
 INFORMATION ONLY. It never approves, blocks, alerts or orders anything and nothing it returns feeds a decision.
-All numbers come from the Kite-built Insight data service (loopback :8004) with their source and timestamp; PCR bands,
-wall distances and hint rules come from config/market_context.yaml (UNCALIBRATED). Optional blocks (confluence, ATR)
-are simply omitted when their source does not answer a usable payload: nothing is estimated or invented.
+All numbers come from the Kite-built Insight data service (loopback :8004) with their source and timestamp; wall
+distances and hint rules come from config/market_context.yaml (UNCALIBRATED). T-906 (SSOT-05): the PCR band is the ONE
+Market Insight band (config/insight_signals.yaml votes, home insight_data.signals PCR_BAND; UNCALIBRATED, inclusive).
+Optional blocks (confluence, ATR) are simply omitted when their source does not answer a usable payload: nothing is
+estimated or invented.
 
 GET /api/orchestrator/market-context?symbol=NIFTY[&side=CE|PE&action=BUY|SELL[&strike=22500]]
 Never raises on upstream trouble: the answer is {"available": false, "reason": ...} instead.
@@ -38,7 +40,7 @@ BUILDUP_BIAS = {("CE", "LONG_BUILDUP"): "BULLISH", ("CE", "SHORT_COVERING"): "BU
 DEFAULTS: dict[str, Any] = {
     "insight_url": None, "engine_url": None, "timeout_seconds": 10.0, "engine_timeout_seconds": 1.5, "cache_seconds": 15,
     "stale_after_seconds": 180, "live_sources": ["KITE_LIVE", "NSE_LIVE", "FYERS_LIVE"],
-    "pcr": {"bullish_above": 1.2, "bearish_below": 0.7}, "writer_pressure": {"dominance_pct": 55},
+    "writer_pressure": {"dominance_pct": 55},
     "walls": {"near_wall_pct": 0.3, "atr_timeframe": "15m"}, "buildup": {"atm_strikes_each_side": 2},
     "hint": {"aligned_min_score": 2, "conflicting_max_score": -1, "wall_veto": True,
              "factors": ["pcr", "writer_pressure", "wall", "strike_vs_wall", "confluence"]},
@@ -78,17 +80,26 @@ def _parse_time(value: Any) -> datetime | None:
 
 # ── pure condensing helpers (tested with fixture payloads) ───────────────────────────────────────────────────────────
 
-def pcr_band(pcr: Any, cfg: dict) -> dict | None:
+def pcr_cut_offs() -> tuple[float, float]:
+    """T-906 (SSOT-05, lead decision 17 Oct 2026): the one PCR band of MarketMind is Market Insight's (votes
+    pcr_bullish_above / pcr_bearish_below in config/insight_signals.yaml, fallback insight_data.signals PCR_BAND), read
+    through the Insight loader so the Desk and Market Insight can never label the same PCR differently. UNCALIBRATED:
+    no primary source publishes PCR cut-offs."""
+    from insight_data import signals as insight_signals
+    votes = insight_signals.load_config()["votes"]
+    return votes["pcr_bullish_above"], votes["pcr_bearish_below"]
+
+
+def pcr_band(pcr: Any, cfg: dict | None = None) -> dict | None:
+    """Inclusive like Market Insight's vote_band: >= bullish_above is put-heavy, <= bearish_below is call-heavy."""
     if not _real(pcr):
         return None
-    hi, lo = cfg["pcr"]["bullish_above"], cfg["pcr"]["bearish_below"]
-    if pcr > hi:
-        band, bias = "PUT_HEAVY", "BULLISH"
-    elif pcr < lo:
-        band, bias = "CALL_HEAVY", "BEARISH"
-    else:
-        band, bias = "BALANCED", "NEUTRAL"
-    return {"value": round(float(pcr), 3), "band": band, "bias": bias, "bullish_above": hi, "bearish_below": lo}
+    from insight_data.signals import vote_band
+    hi, lo = pcr_cut_offs()
+    vote = vote_band(pcr, hi, lo)
+    band, bias = {1: ("PUT_HEAVY", "BULLISH"), -1: ("CALL_HEAVY", "BEARISH")}.get(vote, ("BALANCED", "NEUTRAL"))
+    return {"value": round(float(pcr), 3), "band": band, "bias": bias, "bullish_above": hi, "bearish_below": lo,
+            "inclusive": True, "status": "UNCALIBRATED", "source": "config/insight_signals.yaml votes (one band with Market Insight)"}
 
 
 def writer_pressure(block: Any, cfg: dict) -> dict | None:

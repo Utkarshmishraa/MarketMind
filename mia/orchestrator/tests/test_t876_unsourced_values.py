@@ -87,8 +87,19 @@ def test_volume_pace_exponent_is_read_from_config():
     bars = [bar15(0, 101, 104, 100, 103.8, 400)]
     pace_default = find_trigger(setup, bars, PARAMS, 15).volume_pace
     pace_linear = find_trigger(setup, bars, with_(PARAMS, "equity.volume_pace_exponent", 1.0), 15).volume_pace
-    assert pace_default == pytest.approx(round(400 / (1000 * (15 / 375) ** 0.7), 2))
-    assert pace_linear == pytest.approx(round(400 / (1000 * (15 / 375)), 2)) and pace_linear != pace_default
+    # T-906 (SSOT-08): 1 Oct 2026 is in the closing-auction era, so the F&O stock session is 09:15-15:15 = 360 minutes
+    # (config/session_schedule.yaml CM_CAS), not the old literal 375
+    assert pace_default == pytest.approx(round(400 / (1000 * (15 / 360) ** 0.7), 2))
+    assert pace_linear == pytest.approx(round(400 / (1000 * (15 / 360)), 2)) and pace_linear != pace_default
+
+
+def test_volume_pace_session_length_is_read_from_the_schedule(monkeypatch):
+    from orchestrator.ideas import equity
+    assert equity.session_minutes(date(2026, 10, 1)) == 360 and equity.session_minutes(date(2026, 7, 1)) == 375
+    assert not hasattr(equity, "SESSION_MINUTES")
+    setup = EquitySetup("TEST", "BUY", "BREAKOUT", date(2026, 9, 30), 103.0, 0.5, 70.0, ("r",), ctx())
+    monkeypatch.setattr(equity, "session_minutes", lambda day: None)   # no schedule era: no pace, no trigger (fails closed)
+    assert find_trigger(setup, [bar15(0, 101, 104, 100, 103.8, 400)], PARAMS, 15) is None
 
 
 # --- 2. tick: the instrument's own tick_size, 0.05 only as a labelled fallback -------------------------------------

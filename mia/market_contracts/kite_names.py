@@ -42,6 +42,47 @@ def index_spot_name(underlying: str | None) -> str | None:
     return INDEX_SPOT_NAMES.get(cleaned, cleaned)
 
 
+# T-905 / SSOT-02: the ONE home of index names. Every alias map in Python code is derived from INDEX_SPOT_NAMES here
+# (signal_router, premarket_plan, ideas levels / card_risk / backtest_gate / staged / ban_gate / event_check, the
+# selection pipeline); the desk's JS copy is checked against this file by mia/tests/test_t905_index_names.js and a grep
+# guard (orchestrator/tests/test_t905_index_names.py) fails on a new hard-coded alias dict elsewhere. The signal engine
+# names indices by their spot tradingsymbol ("NIFTY FIN SERVICE", T-896), the ideas store by its daily key ("NIFTY_50"),
+# Kite quotes by "NSE:NIFTY 50": all of these resolve to the F&O root (FINNIFTY ...).
+INDEX_EXCHANGE = {"SENSEX": "BSE", "BANKEX": "BSE"}   # every other index is NSE
+
+
+def _alias_forms(root: str, spot: str) -> set[str]:
+    forms = {root, spot, spot.replace(" ", "_"), root.replace(" ", "_")}
+    exchange = INDEX_EXCHANGE.get(root, "NSE")
+    return forms | {f"{exchange}:{f}" for f in (root, spot)}
+
+
+# alias (upper case) -> F&O root: NIFTY / "NIFTY 50" / NIFTY_50 / "NSE:NIFTY 50" -> NIFTY; "NIFTY FIN SERVICE" -> FINNIFTY
+INDEX_ROOT_ALIASES = {form: root for root, spot in INDEX_SPOT_NAMES.items() for form in _alias_forms(root, spot)}
+INDEX_ALIASES = frozenset(INDEX_ROOT_ALIASES)
+# IdeaStore daily-bar key of each index (T-591: NIFTY keeps its historical "NIFTY_50"; every other index its root)
+INDEX_DAILY_KEYS = {root: ("NIFTY_50" if root == "NIFTY" else root) for root in INDEX_SPOT_NAMES}
+
+
+def index_root(name: str | None) -> str | None:
+    """The F&O root of an index in any alias form ("NIFTY FIN SERVICE", "NSE:NIFTY 50", "nifty_bank"); None for a
+    stock or an unknown name (never guessed from a prefix)."""
+    if name is None:
+        return None
+    return INDEX_ROOT_ALIASES.get(str(name).strip().upper())
+
+
+def is_index(name: str | None) -> bool:
+    return index_root(name) is not None
+
+
+def index_daily_key(name: str | None) -> str | None:
+    """IdeaStore daily-bar key of an index in any alias form ("NIFTY 50" -> "NIFTY_50", "NIFTY BANK" -> "BANKNIFTY");
+    None for a stock."""
+    root = index_root(name)
+    return INDEX_DAILY_KEYS[root] if root else None
+
+
 def ordinal(day: int) -> str:
     """1st 2nd 3rd 4th ... 11th 12th 13th ... 21st 22nd 23rd ... 31st."""
     suffix = "th" if 11 <= day % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")

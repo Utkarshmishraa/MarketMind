@@ -46,12 +46,16 @@ def lookback_hours() -> int:
         return DEFAULT_LOOKBACK_HOURS
 
 
-def _critical_events() -> frozenset[str]:
+def _critical_events() -> frozenset[str] | None:
+    """The CRITICAL tier from config/alerts.yaml; None when it cannot be read. T-905 / SSOT-04: the old fallback was a
+    stale literal ({STOP_HIT, LIMIT_LOSS_EXIT, EXIT, DAILY_LIMIT_HIT}: two retired types, and no TRAILING_STOP_HIT,
+    PLAN_EXIT_REACHED, TIME_EXIT or EXPIRY_EXIT), so those exits could be snoozed. None now means EVERY type is treated
+    as critical (fail closed: an ack still works, a snooze is refused, nothing is hidden)."""
     try:
         from orchestrator.alert_budget import load_config
         return frozenset(load_config()["critical_events"])
-    except Exception:   # fail closed: with no readable tier config only the stop / exit family is certain
-        return frozenset({"STOP_HIT", "LIMIT_LOSS_EXIT", "EXIT", "DAILY_LIMIT_HIT"})
+    except Exception:   # noqa: BLE001 - any unreadable tier config fails closed in is_critical
+        return None
 
 
 def _clean(value: Any, name: str, required: bool = False, default: str = "") -> str:
@@ -94,6 +98,8 @@ class AlertAcks:
 
     def is_critical(self, kind: str, tier: str | None) -> bool:
         events = self._critical if self._critical is not None else _critical_events()
+        if events is None:   # T-905: tier config unreadable -> every type is critical (fail closed)
+            return True
         return str(tier or "").lower() == "critical" or str(kind or "").upper() in events
 
     def _insert(self, key, symbol, kind, action, until, by, source) -> dict:

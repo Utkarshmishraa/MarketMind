@@ -263,15 +263,26 @@ class EquityTrigger:
     level: float | None = None        # T-361 (H-003): the trigger level (incl. buffer) the bar crossed
 
 
-SESSION_MINUTES = 375
 VOLUME_PACE_EXPONENT_DEFAULT = 0.7   # = ideas.yaml equity.volume_pace_exponent (UNCALIBRATED, T-876); callers pass it
 
 
-def expected_volume_share(elapsed_minutes: float, exponent: float = VOLUME_PACE_EXPONENT_DEFAULT) -> float:
-    """Front-loaded intraday volume curve (share of the day's volume expected by ``elapsed_minutes``); with the
-    configured exponent 0.7 roughly 10% after 15 minutes, 28% after an hour. T-876: the exponent is UNCALIBRATED (no
-    primary source) and read from ideas.yaml equity.volume_pace_exponent by ``find_trigger``."""
-    return min(max(elapsed_minutes / SESSION_MINUTES, 0.0), 1.0) ** exponent
+def session_minutes(day: date) -> int | None:
+    """T-906 (SSOT-08): length of the continuous session of an F&O stock (CM_CAS) on ``day`` from
+    config/session_schedule.yaml: 360 minutes (09:15-15:15) since the closing auction (3 Aug 2026, NSE/CMTR/74466),
+    375 before. None when the schedule has no era for the day (the caller then has no volume pace)."""
+    import market_schedule
+    return market_schedule.load().session_minutes(day, "CM_CAS")
+
+
+def expected_volume_share(elapsed_minutes: float, exponent: float = VOLUME_PACE_EXPONENT_DEFAULT,
+                          minutes_in_session: int | None = None) -> float | None:
+    """Front-loaded intraday volume curve (share of the day's volume expected by ``elapsed_minutes`` of a session of
+    ``minutes_in_session`` continuous minutes, from the schedule); with the configured exponent 0.7 roughly 10% after
+    15 minutes, 28% after an hour. T-876: the exponent is UNCALIBRATED (no primary source) and read from ideas.yaml
+    equity.volume_pace_exponent by ``find_trigger``. None when the session length is unknown."""
+    if not minutes_in_session:
+        return None
+    return min(max(elapsed_minutes / minutes_in_session, 0.0), 1.0) ** exponent
 
 
 def find_trigger(setup: EquitySetup, session_bars: list[Bar], params: dict,
@@ -302,6 +313,7 @@ def find_trigger(setup: EquitySetup, session_bars: list[Bar], params: dict,
         import market_schedule
         cutoff_t = market_schedule.resolve_time(cutoff, session_bars[0].session)
     cumulative, seen_beyond = 0.0, False
+    day_minutes = session_minutes(session_bars[0].session) if session_bars and setup.context.avg_volume20 else None
     for index, bar in enumerate(session_bars):
         if cutoff_t is not None and (bar.ts + timedelta(minutes=bar_minutes)).astimezone(IST).time() >= cutoff_t:
             break
@@ -312,7 +324,9 @@ def find_trigger(setup: EquitySetup, session_bars: list[Bar], params: dict,
         seen_beyond = True
         pace = None
         if setup.context.avg_volume20:
-            share = expected_volume_share((index + 1) * bar_minutes, float(eq["volume_pace_exponent"]))
+            share = expected_volume_share((index + 1) * bar_minutes, float(eq["volume_pace_exponent"]), day_minutes)
+            if share is None:
+                return None     # T-906: no schedule era for the day = no volume pace = no trigger (fails closed)
             pace = round(cumulative / (setup.context.avg_volume20 * share), 2)
             if pace < needed:
                 continue

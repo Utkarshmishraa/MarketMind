@@ -85,8 +85,10 @@
   // for the whole day, whatever the window (spec section 9: "flood mode groups Action alerts by type"; nothing is dropped).
   // T-890 (owner 16 Oct: no personal rules; T-882 / T-887 removed the daily budget and the daily loss limit): alerts of
   // these types stored before the removal are history, never shown, counted or sounded on the Desk.
-  const RETIRED_ALERT_TYPES = Object.freeze(['DAILY_BUDGET_USED', 'DAILY_BUDGET_LOW', 'DAILY_LIMIT_NEAR', 'DAILY_LIMIT_REACHED',
-    'DAILY_LIMIT_HIT', 'LIMIT_LOSS_EXIT']);
+  // T-905 / SSOT-04: a copy of config/alerts.yaml retired.events (the one home, also read by the Tracker);
+  // tests/test_t905_alert_types.js fails when they differ. LIMIT_STOP_ADVISED (retired R-083) was missing here.
+  const RETIRED_ALERT_TYPES = Object.freeze(['LIMIT_STOP_ADVISED', 'LIMIT_LOSS_EXIT', 'DAILY_BUDGET_USED', 'DAILY_BUDGET_LOW',
+    'DAILY_LIMIT_NEAR', 'DAILY_LIMIT_REACHED', 'DAILY_LIMIT_HIT']);
   const retiredAlert = a => RETIRED_ALERT_TYPES.includes(String(a && a.event_type || '').toUpperCase());
   function groupAlerts(list, windowSeconds, opts) {
     const win = (Number(windowSeconds) || 300) * 1000;
@@ -697,7 +699,18 @@
   // opposite ways each get the CONFLICT flag and `conflict` (both sides by name). Your own positions and ended rows are
   // not engine output and are left out. Bias: long CE / stock BUY / short PE = bullish; long PE / stock SELL / short CE =
   // bearish; anything without a readable direction is left out (never guessed).
-  const UNDERLYING_ALIAS = {'NIFTY 50': 'NIFTY', 'NIFTY BANK': 'BANKNIFTY', 'NIFTY_50': 'NIFTY'};
+  // T-905 / SSOT-02: a copy of mia/market_contracts/kite_names.py INDEX_SPOT_NAMES (the one home; the desk is a static
+  // page with no Python import) and the same alias rule as its INDEX_ROOT_ALIASES: root, spot name, spot with '_', and
+  // the exchange-prefixed forms. tests/test_t905_index_names.js fails when this copy and the Python map differ. The old
+  // three-entry map missed 'NIFTY FIN SERVICE' (the engine's FINNIFTY name since T-896), 'NIFTY MID SELECT', 'NIFTY_BANK'.
+  const INDEX_SPOT_NAMES = Object.freeze({NIFTY: 'NIFTY 50', BANKNIFTY: 'NIFTY BANK', FINNIFTY: 'NIFTY FIN SERVICE',
+    MIDCPNIFTY: 'NIFTY MID SELECT', NIFTYNXT50: 'NIFTY NEXT 50', SENSEX: 'SENSEX', BANKEX: 'BANKEX'});
+  const INDEX_EXCHANGE = Object.freeze({SENSEX: 'BSE', BANKEX: 'BSE'});
+  const UNDERLYING_ALIAS = Object.freeze(Object.fromEntries(Object.entries(INDEX_SPOT_NAMES).flatMap(([r, spot]) => {
+    const ex = INDEX_EXCHANGE[r] || 'NSE';
+    return [r, spot, spot.replace(/ /g, '_'), r.replace(/ /g, '_'), `${ex}:${r}`, `${ex}:${spot}`].map(f => [f, r]);
+  })));
+  const indexRoot = name => (name == null ? null : UNDERLYING_ALIAS[String(name).trim().toUpperCase()] || null);
   const ENGINE_KINDS = new Set(['idea', 'waiting', 'approaching', 'observed', 'pick']);
   function biasOf({side, option, optionType, short}) {
     const ot = String(optionType || '').toUpperCase();
@@ -745,7 +758,7 @@
       const d = engineDirection(row);
       const u = String(d.u || '').toUpperCase().trim();
       if (!u || !d.bias) continue;
-      const key = UNDERLYING_ALIAS[u] || u;
+      const key = indexRoot(u) || u;
       if (!by.has(key)) by.set(key, []);
       by.get(key).push({row, bias: d.bias});
     }
@@ -2134,7 +2147,7 @@
       detail: none ? 'No NIFTY context recorded yet.' : ''};
   }
 
-  const api = Object.freeze({RETIRED_ALERT_TYPES, positionTargets, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, liquidityFacts,
+  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, liquidityFacts,
     DESK_TABS, OTHER_TAB, ALL_TAB, TAB_IDS, DEFAULT_TAB, tabDef, tabOf, tabOfCard, unitOf, instrumentOf, cardInstrument, tabBadges, parseTabPrefs,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,

@@ -63,7 +63,8 @@ STAGED_FAMILIES = frozenset({"STAGED_BREAKOUT", "STAGED_BREAKDOWN"})
 WATCH_STATUSES = ("APPROACHING", "WATCH", "WATCH_ONLY", "PENDING")
 
 
-INDEX_SYMBOLS = frozenset({"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "BANKEX"})
+# T-905 / SSOT-02: every alias form from the one index-name home ("NIFTY FIN SERVICE" read as a stock before)
+from market_contracts.kite_names import INDEX_ALIASES as INDEX_SYMBOLS  # noqa: E402
 
 
 def _real(v: Any) -> bool:

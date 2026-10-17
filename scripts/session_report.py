@@ -729,7 +729,32 @@ ALERT_TYPE_COLUMNS = ("event_type", "kind", "type", "event")
 ALERT_OUTCOME_COLUMNS = ("outcome", "result", "status", "state")
 ALERT_ID_COLUMNS = ("event_id", "alert_id", "alert_key", "id")
 STOP_LIKE = {"STOP_HIT", "TRAILING_STOP_HIT", "LIMIT_LOSS_EXIT"}
-SESSION_SLOTS = [f"{h:02d}:{m:02d}" for h in range(9, 16) for m in (0, 30) if (h, m) <= (15, 30)]
+
+
+def fo_session(day: str) -> tuple[str, str] | None:
+    """T-906 (SSOT-07): ("HH:MM", "HH:MM") [open, close) of F&O continuous trading on ``day`` from
+    mia/config/session_schedule.yaml through scripts/mm_policy.py (09:15-15:40 since the 3 Aug 2026 closing auction,
+    09:15-15:30 before). None when the schedule cannot say. No clock literal in this report."""
+    try:
+        sys.path.insert(0, str(HERE))
+        sys.dont_write_bytecode = True
+        import mm_policy
+        w = mm_policy.fo_window(date.fromisoformat(day))
+    except (ImportError, ValueError, OSError):
+        return None
+    return (w[0].strftime("%H:%M"), w[1].strftime("%H:%M")) if w else None
+
+
+def session_slots(day: str) -> list[str]:
+    """30-minute slots of the alert histogram, from the hour of the F&O open to the slot holding the F&O close (the
+    15:30 slot covers 15:30-15:39 in the closing-auction era). Empty when the schedule cannot say (the histogram then
+    lists only the slots that had alerts)."""
+    w = fo_session(day)
+    if not w:
+        return []
+    start, end = int(w[0][:2]) * 60, int(w[1][:2]) * 60 + int(w[1][3:])
+    last = (end - 1) // 30 * 30
+    return [f"{m // 60:02d}:{m % 60:02d}" for m in range(start, last + 1, 30)]
 
 
 def _first(cols: list[str], wanted: tuple[str, ...]) -> str | None:
@@ -857,7 +882,7 @@ def alerts_section(orch, tracker, day: str) -> dict:
     else:
         return {"available": False, "reason": why or "no alert-history table and no inbox in the study"}
     slots: Counter = Counter(s for a in rows if (s := _slot(a["event_at"])))
-    histogram = {s: slots.get(s, 0) for s in SESSION_SLOTS}
+    histogram = {s: slots.get(s, 0) for s in session_slots(day)}
     histogram.update({s: n for s, n in sorted(slots.items()) if s not in histogram})
     ids = {str(a["event_id"]) for a in rows if a.get("event_id")}
     collapsed = None
@@ -1274,7 +1299,7 @@ def render(s: dict) -> str:
 TARGET_NOTE = "proposed (D-13 pending)"
 IDEA_CATEGORIES = {"OPTION_IDEA", "STOCK_IDEA", "INDEX_PLAN", "TRADE"}
 ASGI_ERROR = "Exception in ASGI application"
-SESSION_MINUTES = 375                       # 09:15-15:29 IST, one snapshot per minute
+SNAPSHOT_MISS_TOLERANCE = 4                 # PMO proposal ">= 371 of 375": at most 4 missed minutes (D-13 pending)
 
 
 def _snapshot_minutes(study: Path, day: str) -> dict:
@@ -1292,8 +1317,12 @@ def _snapshot_minutes(study: Path, day: str) -> dict:
                 "SELECT DISTINCT substr(captured_at, 1, 16) FROM chain_snapshots WHERE captured_at LIKE ?", (day + "%",))}
         finally:
             conn.close()
-        inside = sum(1 for hm in minutes if "09:15" <= hm <= "15:29")
-        return {"value": inside, "of": SESSION_MINUTES, "source": db.name}
+        session = fo_session(day)   # T-906: option-chain snapshots run for the F&O session (to 15:40 in the CAS era)
+        if session is None:
+            return {"value": None, "note": f"not measured: the session schedule has no F&O session for {day}"}
+        inside = sum(1 for hm in minutes if session[0] <= hm < session[1])
+        of = (int(session[1][:2]) * 60 + int(session[1][3:])) - (int(session[0][:2]) * 60 + int(session[0][3:]))
+        return {"value": inside, "of": of, "window": f"{session[0]}-{session[1]}", "source": db.name}
     return {"value": None, "note": "not measured: no option-chain snapshot database in the study"}
 
 
@@ -1317,8 +1346,9 @@ def leading_section(s: dict, study: Path, day: str) -> dict:
         out["L3_unhandled_exceptions"] = {"value": None, "target": "0 (alarm at > 5)", "met": None,
                                           "note": "not measured: no journal in the study"}
     snap = _snapshot_minutes(study, day)
-    out["L4_snapshot_minutes"] = {**snap, "target": f">= 371 of {SESSION_MINUTES}",
-                                  "met": None if snap.get("value") is None else snap["value"] >= 371}
+    need = snap["of"] - SNAPSHOT_MISS_TOLERANCE if snap.get("of") else None
+    out["L4_snapshot_minutes"] = {**snap, "target": f">= {need} of {snap['of']}" if need else "every session minute",
+                                  "met": None if snap.get("value") is None else snap["value"] >= need}
     jobs = (s.get("files") or {}).get("batch_jobs") or {}
     if jobs:
         ok = sum(1 for j in jobs.values() if j.get("session") == day and str(j.get("status")).upper() == "SUCCESS")

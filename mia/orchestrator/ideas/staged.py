@@ -18,6 +18,7 @@ import yaml
 
 import market_rates
 import market_schedule
+from market_contracts.kite_names import INDEX_ROOT_ALIASES
 from orchestrator.ideas.equity import DailyContext
 from orchestrator.ideas.evidence import entry_evidence
 from orchestrator.ideas.lifecycle import Idea, IdeaEvent, stable_id, step_option
@@ -26,7 +27,10 @@ from orchestrator.ideas.rvol import SlotProfile, relative_volume, slot_of
 from orchestrator.ideas.series import IST, Bar
 from orchestrator.ideas.simulate import contract_payload
 
-INDEX_ROOTS = {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"}
+# T-905 / SSOT-02: the fixed NSE fallback roots (T-415 scope; BSE indices come from instruments.yaml) in every alias
+# form from the one index-name home (market_contracts.kite_names), e.g. "NIFTY FIN SERVICE"
+FALLBACK_INDEX_ROOTS = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY")
+INDEX_ROOTS = frozenset(a for a, r in INDEX_ROOT_ALIASES.items() if r in FALLBACK_INDEX_ROOTS)
 # T-415: the configured index list (segment INDEX rows, enabled or not), e.g. SENSEX (T-409). INDEX_ROOTS stays as the
 # fallback when the file cannot be read.
 INSTRUMENTS_PATH = Path(__file__).resolve().parents[2] / "config" / "instruments.yaml"
@@ -64,7 +68,7 @@ def is_index_symbol(symbol: str, path: str | None = None) -> bool:
     """NIFTY / BANKNIFTY / FINNIFTY / MIDCPNIFTY (and the 'NIFTY 50' spot name) plus every segment INDEX row of
     config/instruments.yaml (T-415, e.g. SENSEX): index instruments have no traded volume (Kite index candles and
     ticks carry none), so no volume-based quantity is ever computed for them (D-002)."""
-    return (symbol in INDEX_ROOTS or symbol.startswith("NIFTY")
+    return (str(symbol).strip().upper() in INDEX_ROOTS or symbol.startswith("NIFTY")
             or str(symbol).upper() in configured_index_roots(None if path is None else str(path)))
 
 

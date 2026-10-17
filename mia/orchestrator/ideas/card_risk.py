@@ -17,7 +17,7 @@ from orchestrator import exposure, option_guide, stop_check
 from orchestrator.ideas import event_check
 
 log = logging.getLogger(__name__)
-INDEX_DAILY = {"NIFTY": "NIFTY_50", "NIFTY 50": "NIFTY_50"}   # IdeaStore daily-bar key of the index underlying
+from market_contracts.kite_names import index_daily_key   # T-905: IdeaStore daily-bar key of an index (one home)
 
 
 def _num(value: Any) -> float | None:
@@ -56,7 +56,7 @@ def daily_series(service, underlying: str | None) -> tuple[float | None, list[tu
         return None, []
     try:
         from orchestrator.ideas.equity import daily_contexts
-        key = INDEX_DAILY.get(underlying.upper(), underlying.upper())
+        key = index_daily_key(underlying) or underlying.upper()
         bars = service.store.daily_bars(key)
         ctxs = daily_contexts(underlying, bars) if bars else []
     except Exception as exc:  # noqa: BLE001

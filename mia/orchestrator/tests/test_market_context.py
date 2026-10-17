@@ -46,18 +46,34 @@ def build(analytics=None, chain=None, conf=None, atr=None, **kw):
 
 
 # ---------------------------------------------------------------- bands
-@pytest.mark.parametrize("pcr,band,bias", [(1.35, "PUT_HEAVY", "BULLISH"), (1.2, "BALANCED", "NEUTRAL"), (0.9, "BALANCED", "NEUTRAL"),
-                                           (0.7, "BALANCED", "NEUTRAL"), (0.55, "CALL_HEAVY", "BEARISH")])
+# T-906 (SSOT-05): one PCR band 1.2 / 0.8, inclusive, UNCALIBRATED (Market Insight's). The old copy was 1.2 / 0.7 strict:
+# 1.2 and 0.75 read BALANCED here while Market Insight said bullish / call-heavy.
+@pytest.mark.parametrize("pcr,band,bias", [(1.35, "PUT_HEAVY", "BULLISH"), (1.2, "PUT_HEAVY", "BULLISH"), (1.19, "BALANCED", "NEUTRAL"),
+                                           (0.9, "BALANCED", "NEUTRAL"), (0.81, "BALANCED", "NEUTRAL"), (0.8, "CALL_HEAVY", "BEARISH"),
+                                           (0.75, "CALL_HEAVY", "BEARISH"), (0.55, "CALL_HEAVY", "BEARISH")])
 def test_pcr_bands(pcr, band, bias):
     out = mc.pcr_band(pcr, CFG)
     assert (out["band"], out["bias"]) == (band, bias)
+    assert (out["bullish_above"], out["bearish_below"], out["status"], out["inclusive"]) == (1.2, 0.8, "UNCALIBRATED", True)
 
 
-def test_pcr_bands_come_from_config():
-    cfg = copy.deepcopy(CFG)
-    cfg["pcr"] = {"bullish_above": 1.0, "bearish_below": 0.9}
-    assert mc.pcr_band(1.05, cfg)["band"] == "PUT_HEAVY"
+def test_pcr_band_is_the_market_insight_band(tmp_path, monkeypatch):
+    from insight_data import signals as sg
+    for x in (0.69, 0.7, 0.75, 0.8, 0.81, 1.19, 1.2, 1.21):
+        vote = sg.vote_band(x, sg.PCR_BAND["bullish_above"], sg.PCR_BAND["bearish_below"])
+        assert mc.pcr_band(x)["bias"] == {1: "BULLISH", -1: "BEARISH", 0: "NEUTRAL"}[vote], x
+    # the Insight config file decides for both families (no second copy in market_context.yaml)
+    cfg = tmp_path / "insight_signals.yaml"
+    cfg.write_text("votes:\n  pcr_bullish_above: 1.0\n  pcr_bearish_below: 0.9\n", encoding="utf-8")
+    monkeypatch.setattr(sg, "CONFIG_PATH", cfg)
+    assert mc.pcr_band(1.0)["band"] == "PUT_HEAVY" and mc.pcr_band(0.9)["band"] == "CALL_HEAVY"
     assert mc.pcr_band(None, CFG) is None and mc.pcr_band(True, CFG) is None
+
+
+def test_market_context_config_has_no_second_pcr_band():
+    import yaml
+    raw = yaml.safe_load(mc.CONFIG_PATH.read_text(encoding="utf-8"))
+    assert "pcr" not in raw and "pcr" not in mc.DEFAULTS
 
 
 def test_writer_pressure_dominance():
@@ -294,11 +310,11 @@ def test_slow_insight_falls_back_to_last_good_value_with_its_age():
 
 def test_config_file_loads_and_missing_file_falls_back_to_defaults(tmp_path):
     cfg = mc.load_config()
-    assert cfg["pcr"] == {"bullish_above": 1.2, "bearish_below": 0.7} and cfg["walls"]["near_wall_pct"] == 0.3
+    assert cfg["walls"]["near_wall_pct"] == 0.3
     assert mc.load_config(tmp_path / "nope.yaml") == mc.DEFAULTS
-    (tmp_path / "x.yaml").write_text("pcr:\n  bullish_above: 1.5\n", encoding="utf-8")
+    (tmp_path / "x.yaml").write_text("walls:\n  near_wall_pct: 0.5\n", encoding="utf-8")
     merged = mc.load_config(tmp_path / "x.yaml")
-    assert merged["pcr"] == {"bullish_above": 1.5, "bearish_below": 0.7}
+    assert merged["walls"] == {"near_wall_pct": 0.5, "atr_timeframe": "15m"}
 
 
 def test_module_has_no_order_calls_and_no_secrets():

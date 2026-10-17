@@ -56,12 +56,22 @@ echo 'not json' > "$WORK/bad.json"; MARKET_CALENDAR="$WORK/bad.json"; is_trading
 unset MARKET_CALENDAR; OPS_CONF="$SUITE_DIR/deploy/ops.conf"
 is_trading_day 2026-10-20 2 && bad "real calendar 20 Oct" trading holiday || ok "real calendar: 20 Oct 2026 is a holiday"
 grep -q 'is_trading_day "' "$SUITE_DIR/scripts/watchdog.sh" && ok "watchdog advisory window uses is_trading_day" || bad "watchdog uses is_trading_day" no yes
-# T-374 (M-008): no restart inside 09:15-15:30 on a trading day unless the process is truly dead
+# T-374 (M-008): no restart inside the F&O session on a trading day unless the process is truly dead.
+# T-906 (SSOT-07): the window is the schedule's F&O session (09:15-15:40 since 3 Aug 2026), not a 15:30 literal.
 MARKET_CALENDAR="$WORK/cal.json"
+eq "session window from the schedule (CAS era)" "$(session_window 2026-10-06)" "0915 1540"
+eq "session window from the schedule (pre-CAS era)" "$(session_window 2026-07-07)" "0915 1530"
 in_market_session 0915 2026-10-06 2 && ok "09:15 Tue is in session" || bad "09:15 in session" no yes
 in_market_session 1530 2026-10-06 2 && ok "15:30 Tue is in session" || bad "15:30 in session" no yes
+in_market_session 1531 2026-10-06 2 && ok "15:31 Tue is in session (F&O trades to 15:40)" || bad "15:31 in session" no yes
+in_market_session 1539 2026-10-06 2 && ok "15:39 Tue is in session" || bad "15:39 in session" no yes
 in_market_session 0914 2026-10-06 2 && bad "09:14 Tue" in out || ok "09:14 Tue is before the session"
-in_market_session 1531 2026-10-06 2 && bad "15:31 Tue" in out || ok "15:31 Tue is after the session"
+in_market_session 1540 2026-10-06 2 && bad "15:40 Tue" in out || ok "15:40 Tue is after the session"
+in_market_session 1530 2026-07-07 2 && bad "15:30 pre-CAS" in out || ok "15:30 before the closing auction era is after the session"
+grep -Eq '1530|15:30|1540|15:40' "$SUITE_DIR/scripts/watchdog-lib.sh" && bad "watchdog-lib has a session-time literal" yes no || ok "watchdog-lib has no session-time literal"
+SUITE_SAVE="$SUITE_DIR"; SUITE_DIR="$WORK/no-suite"
+in_market_session 2200 2026-10-06 2 && ok "unknown schedule holds the whole trading day (safe side)" || bad "unknown schedule hold" no yes
+SUITE_DIR="$SUITE_SAVE"
 in_market_session 1030 2026-10-10 6 && bad "Sat 10:30" in out || ok "Saturday is never in session"
 in_market_session 1030 2026-10-20 2 && bad "holiday 10:30" in out || ok "an NSE holiday is never in session"
 grep -q 'session-hold' "$SUITE_DIR/scripts/watchdog.sh" && ok "watchdog holds restarts in session while the process runs" || bad "session hold" no yes

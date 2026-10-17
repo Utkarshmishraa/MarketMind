@@ -16,7 +16,7 @@ export default function PersonalTradesSwitch({query, config}) {
       <p style={{margin: '6px 16px 0', fontSize: 12}}>
         <a href="?pt=v2" title="Try the T-391 Personal trades layout; ?pt=v1 returns here (remembered in this browser)">Try the new Personal trades layout</a>
       </p>
-      <PersonalTrades />
+      <PersonalTrades schedule={config?.schedule ?? null} />
     </>
   );
 }

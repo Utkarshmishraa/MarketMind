@@ -22,7 +22,7 @@ tiers:
     events: [STOP_HIT, TRAILING_STOP_HIT, PLAN_EXIT_REACHED, TIME_EXIT, EXPIRY_EXIT]
   action:                           # visible, no sound, grouped by symbol + type with a count, quiet dot only
     events: [TARGET_1_HIT, TARGET_2_HIT, TARGET_3_HIT, TARGET_HIT, TARGET_REACHED, TRAIL_MOVED, STOP_TRAILED,
-             STOP_TO_COST, STOP_NEAR, LIMIT_STOP_ADVISED,   # LIMIT_STOP_ADVISED is retired (R-083) but old rows remain
+             STOP_TO_COST, STOP_NEAR,   # T-905: LIMIT_STOP_ADVISED (retired R-083) moved to `retired` below
              EARLY_EXIT_WARNING,            # T-331 (R-096): "consider exiting before the stop"; grouped, quiet, never a sound
              PLAN_EXIT_NEAR,                # T-400: plan exit in N minutes
              WATCH_LOST]                       # T-400 (review should-fix 12): positions unreadable while you hold some
@@ -33,12 +33,24 @@ tiers:
     categories: [OPTION_IDEA, STOCK_IDEA]
     events: [STOP_HIT]
   # info: PERSONAL_OPENED, PERSONAL_CLOSED, engine/scanner/batch notices, idea lifecycle notes (IDEA_EXPIRED, ...)
+  # Every critical and action type above has a Desk effect in orchestrator/dashboard/alerts-fx.js alert_types (sound /
+  # banner); mia/tests/test_t905_alert_types.js fails when one is missing (T-905: TIME_EXIT / EXPIRY_EXIT had none).
   held:
     categories: [PERSONAL_TRADE, TRADE]   # alert categories that are about the user's own / approved positions
     # a row with a position_id is also about a held position
 
+retired:
+  # T-905 / SSOT-04: the ONE list of retired alert types (no longer produced; stored rows are history). The Desk never
+  # shows, counts, banners or sounds them (desk-model.js RETIRED_ALERT_TYPES is checked against this list by
+  # mia/tests/test_t905_alert_types.js), the Tracker labels them "retired rule" (trade_tracker/personal_trades.py via
+  # market_contracts/alert_types.py), and alert_budget refuses a retired type in any tier.
+  # R-083 / T-253: LIMIT_STOP_ADVISED, LIMIT_LOSS_EXIT (the rupee budget is sizing information, never a stop).
+  # T-400 / T-882 / T-887 / T-890 (owner 16 Oct 2026: no personal rules): the daily budget and daily loss limit types.
+  events: [LIMIT_STOP_ADVISED, LIMIT_LOSS_EXIT, DAILY_BUDGET_USED, DAILY_BUDGET_LOW, DAILY_LIMIT_NEAR,
+           DAILY_LIMIT_REACHED, DAILY_LIMIT_HIT]
+
 grouping:
-  window_seconds: 300               # repeats of the same symbol + type inside this window fold into one row with xN
+  window_seconds: 300              # repeats of the same symbol + type inside this window fold into one row with xN
 
 sound:
   min_gap_seconds: 60               # at most one sound per this many seconds, CRITICAL only

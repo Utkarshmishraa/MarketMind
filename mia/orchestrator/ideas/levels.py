@@ -214,7 +214,9 @@ def compute(req: dict, *, ctx: DailyContext | None, spot: float | None, spot_sou
 
 # ── data gathering through the Orchestrator's own Kite paths (no Athena imports) ─────────────────────────────
 
-INDEX_DAILY_KEYS = {"NIFTY 50": "NIFTY_50"}  # store key the idea scanner already uses for the NIFTY 50 index
+# T-905 / SSOT-02: the store key of an index from the one index-name home ("NIFTY 50" -> NIFTY_50, "NIFTY BANK" ->
+# BANKNIFTY, the key the staged scanner writes; the old NIFTY-only map read "NIFTY BANK" bars that nothing stores)
+from market_contracts.kite_names import index_daily_key  # noqa: E402
 
 
 async def gather(service, req: dict, now: datetime | None = None) -> tuple[DailyContext | None, float | None,
@@ -238,7 +240,7 @@ async def gather(service, req: dict, now: datetime | None = None) -> tuple[Daily
         notes.append(f"no NSE instrument for underlying {underlying}")
         return None, None, None, notes
     symbol, token = row["symbol"], int(row["instrument_token"])
-    key = INDEX_DAILY_KEYS.get(symbol, symbol)
+    key = index_daily_key(symbol) or symbol
     opened = norm["opened_at"] or now
     entry_day = opened.astimezone(IST).date()
     ctx = None

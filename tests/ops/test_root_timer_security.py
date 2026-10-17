@@ -25,6 +25,9 @@ def test_root_timer_entrypoints_and_helpers_are_installed_as_root_owned_copies()
     module_block = installer.split("ROOT_TIMER_MODULES=(", 1)[1].split(")", 1)[0]
     assert set(module_block.split()) == TIMER_MODULES
     assert 'install -o root -g root -m 0644 "$SUITE_DIR/mia/market_observability/$module"' in installer
+    # T-906: the watchdog session hold reads the F&O session from the schedule inside the snapshot
+    assert 'install -o root -g root -m 0644 "$SUITE_DIR/mia/market_schedule.py" "$ROOT_TIMER_DIR/mia/market_schedule.py"' in installer
+    assert "for cfg in session_schedule.yaml market_calendar.json; do" in installer
 
 
 def test_root_timer_units_run_only_the_protected_snapshot():

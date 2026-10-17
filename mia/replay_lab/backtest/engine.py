@@ -52,8 +52,7 @@ STAGED = {"CE": "STAGED_BREAKOUT", "PE": "STAGED_BREAKDOWN"}
 INTRADAY = {"CE": "INTRADAY_BREAKOUT", "PE": "INTRADAY_BREAKDOWN"}
 EQUITY_FAMILIES = ("BREAKOUT", "PULLBACK")
 EQUITY = "EQUITY"
-SESSION_CLOSE = time(15, 30)
-SESSION_OPEN = time(9, 15)
+SESSION_OPEN = time(9, 15)   # T-906: the unused SESSION_CLOSE = 15:30 copy is removed (closes come from market_schedule)
 DIRECTION = {"CE": 1, "BUY": 1, "PE": -1, "SELL": -1}
 
 

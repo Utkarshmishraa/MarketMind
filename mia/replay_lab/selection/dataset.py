@@ -14,6 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Callable
 
+from market_contracts.kite_names import INDEX_SPOT_NAMES, index_root
 from orchestrator.ideas.equity import daily_contexts
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
 from replay_lab.selection import data_root, resolve
@@ -111,8 +112,9 @@ def signal_from_idea(idea: dict, config: dict) -> tuple[Signal | None, datetime 
     targets = detail.get("targets") or idea.get("targets") or []
     watch = next((e for e in events if e["type"] == "WATCHLIST"), None)
     level = (watch or {}).get("detail", {}).get("level")
-    aliases = config["data"]["symbol_aliases"]
-    signal = Signal(idea_id=idea["idea_id"], symbol=aliases.get(idea["symbol"], idea["symbol"]),
+    # T-905 / SSOT-02: index roots are cached under their spot name (the one index-name home, was selection.yaml
+    # symbol_aliases with NIFTY / BANKNIFTY only)
+    signal = Signal(idea_id=idea["idea_id"], symbol=INDEX_SPOT_NAMES.get(idea["symbol"], idea["symbol"]),
                     family=idea["family"], session=date.fromisoformat(idea["opened_session"]),
                     at=_at(sig_event["at"]), direction=direction,
                     entry=float(sig_event.get("price") or idea.get("entry") or 0.0),
@@ -221,7 +223,7 @@ class FeatureBuilder:
         row["nifty_trend_aligned"] = signal.direction * regime["nifty_trend_sign"]
         own_daily = before(self.market.daily(signal.symbol), signal.session)
         row["own_trend_aligned"] = signal.direction * own_trend_sign(own_daily, cfg)
-        news_symbol = next((k for k, v in cfg["data"]["symbol_aliases"].items() if v == signal.symbol), signal.symbol)
+        news_symbol = index_root(signal.symbol) or signal.symbol
         row.update(self.news.features(news_symbol, signal.at))
         return row
 

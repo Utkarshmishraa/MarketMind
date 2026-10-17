@@ -49,10 +49,24 @@ backoff_wait_seconds() {
   [ "$since" -ge "$gap" ] && echo 0 || echo $(( gap - since ))
 }
 
-# in_market_session HHMM DATE ISO_DOW - 0 inside 09:15-15:30 IST on an NSE trading day (T-374, M-008): the watchdog does
-# not restart a service that still has a process in this window, however slow its health answers are.
+# session_window DATE - "HHMM HHMM": [open, close) of F&O continuous trading on DATE from mia/config/session_schedule.yaml
+# (scripts/mm_policy.py fo-window, T-906 SSOT-07: past the cash close since the 3 Aug 2026 closing auction). Empty when the
+# schedule cannot say. No clock literal here: the schedule is the one home of session times.
+session_window() {
+  local policy="${SUITE_DIR:-.}/scripts/mm_policy.py"
+  [ -r "$policy" ] || return 1
+  python3 "$policy" fo-window --date "$1" 2>/dev/null | grep -E '^[0-9]{4} [0-9]{4}$'
+}
+
+# in_market_session HHMM DATE ISO_DOW - 0 inside the F&O session of DATE (session_window) on an NSE trading day (T-374,
+# M-008): the watchdog does not restart a service that still has a process in this window, however slow its health
+# answers are. T-906: an unknown window holds the whole trading day (the safe side: a dead process is still restarted).
 in_market_session() {
-  [ "$(( 10#$1 ))" -ge 915 ] && [ "$(( 10#$1 ))" -le 1530 ] && is_trading_day "$2" "$3"
+  is_trading_day "$2" "$3" || return 1
+  local w open=0 close=2400
+  w="$(session_window "$2")"
+  [ -n "$w" ] && read -r open close <<<"$w"
+  [ "$(( 10#$1 ))" -ge "$(( 10#$open ))" ] && [ "$(( 10#$1 ))" -lt "$(( 10#$close ))" ]
 }
 
 # is_trading_day DATE(YYYY-MM-DD) ISO_DOW(1=Mon..7=Sun) - 0 on an NSE trading day: weekday and not listed in the

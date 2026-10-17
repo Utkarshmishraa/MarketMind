@@ -18,11 +18,9 @@ cache_seconds: 15             # server-side cache per symbol (several browsers, 
 stale_after_seconds: 180
 live_sources: [KITE_LIVE, NSE_LIVE, FYERS_LIVE]
 
-# Put/Call ratio on open interest, usual bands. Above bullish_above: put-heavy, bullish bias (puts written as support).
-# Below bearish_below: call-heavy, bearish bias. In between: balanced.
-pcr:
-  bullish_above: 1.2
-  bearish_below: 0.7
+# Put/Call ratio on open interest: T-906 (SSOT-05, lead 17 Oct 2026) there is ONE PCR band, Market Insight's
+# (config/insight_signals.yaml votes pcr_bullish_above / pcr_bearish_below, inclusive, UNCALIBRATED). No `pcr:` block
+# here: a second copy let the Desk and Market Insight label the same PCR differently (0.7 strict vs 0.8 inclusive).
 
 # Writer pressure (share of fresh OI written on each side). A side at or above this share dominates.
 writer_pressure:

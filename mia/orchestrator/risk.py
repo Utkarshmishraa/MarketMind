@@ -223,12 +223,12 @@ class RiskEngine:
         if ctx.direction_strength == "WEAK":
             issues.append("WEAK_DIRECTION_SIGNAL")
             human.append("Directional signal strength is WEAK — no edge identified")
-        opening_minutes = session.get("opening_session_no_trade_minutes", 15)
+        # T-905 / D-19: no '15' fallback (the yaml value is null since T-874; the old message printed "first None minutes")
+        opening_minutes = session.get("opening_session_no_trade_minutes")
         if ctx.is_opening_period:
             issues.append("OPENING_SESSION_NO_TRADE")
-            human.append(
-                f"Within the first {opening_minutes} minutes of the session — no entries allowed"
-            )
+            window = f"the first {opening_minutes} minutes" if opening_minutes is not None else "the opening no-trade window"
+            human.append(f"Within {window} of the session — no entries allowed")
 
         if minutes_to_close is not None:
             if minutes_to_close < 15:
@@ -238,16 +238,29 @@ class RiskEngine:
                 issues.append("TOO_CLOSE_TO_MARKET_CLOSE")
                 human.append("Fewer than 30 minutes to market close — entry window closed")
 
-        cutoff_str: str = entry.get("last_new_entry_time_ist", "14:45")
+        # T-905 / SSOT-01: the cut-off is 'HH:MM' or a session-schedule anchor ('INDEX.close', T-873 / T-874), resolved
+        # for the evaluation day by market_schedule.resolve_time (as ideas/risk_gate.py does). It was split on ':' with
+        # a '14:45' default and `except ValueError: pass`, so the anchor never parsed and PAST_ENTRY_CUTOFF never fired.
+        # A missing, unparseable or unresolvable value now FAILS CLOSED with a named block.
+        cutoff_spec = entry.get("last_new_entry_time_ist")
         now_ist = ctx.now.astimezone(_IST)
-        try:
-            ch, cm = map(int, cutoff_str.split(":"))
-            cutoff_dt = now_ist.replace(hour=ch, minute=cm, second=0, microsecond=0)
-            if now_ist > cutoff_dt:
-                issues.append("PAST_ENTRY_CUTOFF")
-                human.append(f"Current IST time is past the last entry cutoff of {cutoff_str}")
-        except ValueError:
-            pass
+        cutoff, cutoff_error = None, "not configured"
+        if cutoff_spec:
+            import market_schedule
+            try:
+                cutoff = market_schedule.resolve_time(cutoff_spec, now_ist.date())
+                cutoff_error = "the session schedule has no such boundary for this day"
+            except Exception as exc:  # noqa: BLE001 - any unreadable value blocks below (fail closed), never passes
+                cutoff_error = f"unreadable ({type(exc).__name__})"
+        if cutoff is None:
+            issues.append("ENTRY_CUTOFF_UNAVAILABLE")
+            human.append(f"Last new entry time (risk.yaml entry.last_new_entry_time_ist = {cutoff_spec!r}) is "
+                         f"{cutoff_error}: no new entries")
+        elif now_ist.time().replace(tzinfo=None) >= cutoff:
+            # T-874: the cut-off is the end of continuous trading; the session is [open, close), so AT the boundary is out
+            issues.append("PAST_ENTRY_CUTOFF")
+            human.append(f"Current IST time {now_ist:%H:%M} is at or past the last entry cut-off of {cutoff:%H:%M} "
+                         f"({cutoff_spec})")
 
         # T-362 / D-006 (user, 6 Oct 2026): personal limits are not gates. The former MAX_TRADES_PER_DAY_REACHED,
         # MAX_CONSECUTIVE_LOSSES_REACHED, MAX_DAILY_LOSS_REACHED, DAILY_LOSS_LIMIT_UNCONFIGURED, COOLDOWN_ACTIVE and

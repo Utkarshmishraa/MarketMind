@@ -19,6 +19,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Protocol, Sequence, Set, Tuple
 
+from market_contracts.kite_names import INDEX_SPOT_NAMES
+
 from .bars import IST, current_schedule, in_session, minute_floor
 from .spool import SpoolWriter, read_ack, replay_spool_seq
 from .tiers import RANK as RANK_OF, eviction_victim, normalise, report as tier_report   # DF-4 / T-808
@@ -87,7 +89,8 @@ class Universe:
 
 
 _HEADER = {k: re.compile(rb'"%s"\s*:\s*("[^"]*"|\d+)' % k.encode()) for k in ("symbol", "kind", "instrument_token")}
-_INDEX_FUT_NAME = {"NIFTY 50": "NIFTY", "NIFTY BANK": "BANKNIFTY", "NIFTY FIN SERVICE": "FINNIFTY"}   # T-896
+# T-896; T-905 / SSOT-02: spot tradingsymbol -> F&O root, from the one index-name home (market_contracts.kite_names)
+_INDEX_FUT_NAME = {spot: root for root, spot in INDEX_SPOT_NAMES.items()}
 
 
 def _history_header(path: Path) -> Optional[dict]:
