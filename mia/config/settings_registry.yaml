@@ -126,13 +126,13 @@ settings:
     path: session_rules.opening_session_no_trade_minutes
   default: null
   label: No-trade opening window
-  meaning: No new entries in the first minutes after the 09:15 open (09:15 to 09:30 when 15).
+  meaning: 'Removed (T-874): empty means there is no opening no-trade window. Minutes after the open with no new entries, if it is ever set again; no check reads it now.'
   unit: minutes
   range: 0-60
   risk_class: SAFETY_LIMIT
   status: UNVALIDATED
-  enforcement: ADVISORY
-  enforcement_evidence: risk.yaml idea_gate.non_blocking_checks includes opening_window (T-874, D-006).
+  enforcement: NOT_ENFORCED
+  enforcement_evidence: 'T-874 (owner 16 Oct 2026: no personal rules): the value is null and nothing gates on it. The idea-gate opening_window check is in orchestrator/ideas/risk_gate.py REMOVED_CHECKS (skipped even if listed) and in no risk.yaml idea_gate.checks list; alerts.yaml opening_quiet.minutes is 0, so the alert quiet window does not read it either. orchestrator/risk.py only words its OPENING_SESSION_NO_TRADE message with it: that legacy NIFTY RiskEngine block follows the fixed 15-minute OPENING phase of orchestrator/session.py (_OPENING_MINUTES), not this setting.'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: limits.last_entry_time
