@@ -18,5 +18,26 @@
   "reviewer": "Claude (required independent security review)",
   "review_status": "pending",
   "skills": [],
-  "notes": "T-475 is strictly additive: new patterns and normalization may add forbidden-content hits but must not remove any HEAD hit or alter known fail-closed false positives. Implement instrument-bound gerunds, explicit Hinglish instruction forms, take/book profits and square-off variants, and a small explicit Cyrillic confusable map; avoid generic broad terms that create unreviewed false positives. Add corpus rows and a regression asserting every T-475 expected=true row is caught. Do not modify AIAD governance, prompts, decisions, or any files outside the recorded paths. No live app, provider calls, orders, credentials, or secrets. User has explicitly authorized continuing MarketMind tickets on develop; commit by the four exact paths, and preserve the required Claude security review before DONE. Validation 10 Oct: targeted `tests/test_intelligence_safety.py` passed 646 tests on the finalized diff (1.22s); a rerun during final review was blocked by `Wsl/E_ACCESSDENIED`, and the bundled Windows Python has no pytest module. Direct corpus check after final narrowing: all 27 T-475 rows match expectations; all 321 rows parsed; py_compile and scoped git diff --check pass. `scripts/check_workflow.py --base origin/develop` failed solely because the shared checkout is on develop and the checker requires an agent feature branch."
+  "notes": "T-475 is strictly additive: new patterns and normalization may add forbidden-content hits but must not remove any HEAD hit or alter known fail-closed false positives. Implement instrument-bound gerunds, explicit Hinglish instruction forms, take/book profits and square-off variants, and a small explicit Cyrillic confusable map; avoid generic broad terms that create unreviewed false positives. Add corpus rows and a regression asserting every T-475 expected=true row is caught. Do not modify AIAD governance, prompts, decisions, or any files outside the recorded paths. No live app, provider calls, orders, credentials, or secrets. User has explicitly authorized continuing MarketMind tickets on develop; commit by the four exact paths, and preserve the required Claude security review before DONE. Validation 10 Oct: targeted `tests/test_intelligence_safety.py` passed 646 tests on the finalized diff (1.22s); a rerun during final review was blocked by `Wsl/E_ACCESSDENIED`, and the bundled Windows Python has no pytest module. Direct corpus check after final narrowing: all 27 T-475 rows match expectations; all 321 rows parsed; py_compile and scoped git diff --check pass. `scripts/check_workflow.py --base origin/develop` failed solely because the shared checkout is on develop and the checker requires an agent feature branch.",
+  "T-931": {
+    "ticket": "T-931",
+    "kind": "implementation",
+    "owner": "Codex",
+    "phase": 1,
+    "dependencies": [],
+    "allowed_paths": [
+      "aiad/apps/web/**",
+      "mia/athena/app/client/components/**",
+      "mia/athena/app/client/tests/**"
+    ],
+    "validation_commands": [
+      "npm run typecheck (aiad/apps/web)",
+      "Vitest targeted client tests",
+      "Playwright fixed-clock checks for AIAD and MIA"
+    ],
+    "reviewer": "Claude (required)",
+    "review_status": "pending",
+    "skills": [],
+    "notes": "Use a single AIAD IST time formatter across pages and the existing MIA lib/ist-format helpers. Keep endpoint/data contracts unchanged. Guard against raw ISO timestamps in visible text. No live services, orders, credentials, or secrets."
+  }
 }

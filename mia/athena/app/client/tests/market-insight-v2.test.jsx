@@ -21,6 +21,7 @@ import { configDir } from '../components/market-insight/lib/context-dir.js';
 import { DataStateBar, StaleAfterContext } from '../components/market-insight/ui.jsx';
 import { insightRelayPath } from '../components/market-insight/lib/relay-paths.js';
 import { formatOiLakh } from '../components/market-insight/v2/oi-format.js';
+import { istTime } from '../components/market-insight/lib/format.js';
 import { FIXTURE_RENDERERS, V2_DATA } from './market-insight-v2-fixtures.jsx';
 import * as F from './market-insight-fixtures.js';
 
@@ -40,6 +41,13 @@ function view(over = {}) {
     ui={{ ...UI, ...ui }} data={{ ...V2_DATA, ...data }} />);
 }
 const T = over => text(view(over));
+
+describe('T-931 Market Insight time display', () => {
+  it('formats valid times through the shared IST clock and suppresses invalid source text', () => {
+    expect(istTime('2026-10-08T06:11:58Z')).toBe('11:41:58');
+    expect(istTime('not-a-time')).toBe('—');
+  });
+});
 
 describe('T-584 Market insight live feel', () => {
   it('flashes only a changed value in the same cell, no more than once a second', () => {

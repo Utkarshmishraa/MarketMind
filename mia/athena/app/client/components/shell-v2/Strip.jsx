@@ -6,7 +6,7 @@
 // T-607 (user 9 Oct): from 1280 px the strip shares ONE row with the navigation (ShellV2.module.css): pills show an icon
 // and a short form (the full text stays in the tooltip, for screen readers and in "why?"); the clock and controls sit right.
 import {useState} from 'react';
-import {refreshedAgo, timestampAge} from '@/lib/ist-format';
+import {istClock, istDateWeekday, refreshedAgo, timestampAge} from '@/lib/ist-format';
 import Icon from '../ui/Icon';
 import fx from '../alerts-global/fx';
 import {useSoundToggle} from '../alerts-global/sound-toggle';
@@ -14,14 +14,10 @@ import styles from './ShellV2.module.css';
 import {countdown, dataSourcePill, kiteView, modeView, phaseShort, shellPhase} from './model';
 import {auctionWhy, phaseWhy, quoteWhy, TOUR, WHY} from './teaching';
 
-const TZ = 'Asia/Kolkata';
 /** "11:42:07" and "Wed 7 Oct" in IST. */
 export function istStripClock(now) {
   if (!Number.isFinite(now)) return {time: '', day: ''};
-  const d = new Date(now);
-  const time = d.toLocaleTimeString('en-GB', {timeZone: TZ, hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit'});
-  const day = d.toLocaleDateString('en-GB', {timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short'}).replace(',', '');
-  return {time, day};
+  return {time: istClock(now, true), day: istDateWeekday(now) || ''};
 }
 
 /** Everything the strip shows, from the status hook's state and the clock. Pure. */

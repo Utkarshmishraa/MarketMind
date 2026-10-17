@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Badge, getJSON, gb } from "@/lib/ui";
+import { istStamp } from "@/lib/time";
 
 interface Run {
   id: number;
@@ -36,7 +37,7 @@ function ago(iso: string): string {
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  return new Date(iso).toLocaleDateString();
+  return istStamp(iso) || "time unavailable";
 }
 
 export default function History() {
@@ -136,7 +137,7 @@ export default function History() {
                 <tbody>
                   {runs.map((r) => (
                     <tr key={r.id}>
-                      <td title={r.observed_at}>{ago(r.observed_at)}</td>
+                      <td title={istStamp(r.observed_at) || undefined}>{ago(r.observed_at)}</td>
                       <td>
                         {r.model_id}
                         <div className="muted small">

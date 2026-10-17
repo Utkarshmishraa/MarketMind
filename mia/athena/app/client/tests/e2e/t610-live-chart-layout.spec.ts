@@ -140,14 +140,14 @@ test('idea rail groups active, approaching and watch-only rows with clearly labe
   const watch = ideas.locator('[data-idea-group="watch"]');
   await expect(active).toContainText('Active');
   await expect(active).toContainText('NIFTY');
-  await expect(active).toContainText('Triggered 08 Oct, 11:35 IST');
+  await expect(active).toContainText('Triggered 8 Oct 2026, 11:35 IST');
   await expect(ideas.locator('[data-idea-group="other"]')).toContainText('HDFCBANK');
   await approaching.locator('summary').click();
   await expect(approaching).toContainText('RELIANCE');
-  await expect(approaching).toContainText('Approaching since 08 Oct, 11:30 IST');
+  await expect(approaching).toContainText('Approaching since 8 Oct 2026, 11:30 IST');
   await watch.locator('summary').click();
   await expect(watch).toContainText('DABUR');
-  await expect(watch).toContainText('Watching since 08 Oct, 11:20 IST');
+  await expect(watch).toContainText('Watching since 8 Oct 2026, 11:20 IST');
   await expect(watch).not.toContainText('OLDWATCH');
 });
 

@@ -1,4 +1,4 @@
-import {clampAge, timestampAge} from '@/lib/ist-format';
+import {clampAge, istStamp, timestampAge} from '@/lib/ist-format';
 // T-391 Personal trades v2: pure view-model. Every figure comes from the Trade Tracker personal payloads
 // (/api/tracker/personal/positions?status=all, /api/tracker/personal/trades), GET /api/orchestrator/risk-day (T-400) and
 // MIA's config files (server-config.js). Nothing here computes risk from assumptions: risk, trade R, charges and slip
@@ -462,7 +462,7 @@ export function underlyingLine(p = {}, now = Date.now()) {
   const age = seconds == null ? 'age UNAVAILABLE' : `${ageText(seconds)} ago`;
   const shortAge = reading.title ? '0 s' : seconds == null ? 'age —' : `${Math.round(seconds) < 90 ? `${Math.round(seconds)}s` : Math.round(seconds) < 5400 ? `${Math.round(seconds / 60)}m` : `${Math.round(seconds / 3600)}h`}`;
   const source = p.underlying_source || 'source UNAVAILABLE';
-  const timestamp = Number.isFinite(stamp) ? new Date(stamp).toISOString() : 'timestamp unavailable';
+  const timestamp = Number.isFinite(stamp) ? istStamp(stamp, true) : 'timestamp unavailable';
   const ageReason = seconds == null ? ` · ${p.underlying_reason || 'Tracker supplied no underlying_as_of timestamp'}` : '';
   return {text: `${name} spot ₹${fmtPrice(spot)} · ${age}`, listText: `Spot ₹${fmtPrice(spot)} · ${shortAge}`, title: reading.title || `${name} spot: underlying price, not the option premium · ${source} · ${timestamp}${ageReason}`};
 }

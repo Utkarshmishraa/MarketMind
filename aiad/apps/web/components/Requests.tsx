@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AiChip } from "@/lib/ai";
 import { Badge, getJSON } from "@/lib/ui";
+import { istStamp } from "@/lib/time";
 
 interface Step { model_id: string; location?: string; outcome: string; failure_type?: string | null }
 interface Row {
@@ -32,7 +33,7 @@ const STATUS_TONE: Record<string, "ok" | "warn" | "bad" | "muted" | "info"> = {
 };
 
 function time(iso: string | null): string {
-  return iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit", day: "2-digit", month: "short" }) : "—";
+  return istStamp(iso) || "—";
 }
 
 /** Every request from MIA (and other clients): what was asked, which provider/model answered, how long it took, the evidence sent and the answer. */

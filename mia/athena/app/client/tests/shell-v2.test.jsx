@@ -8,7 +8,7 @@ vi.mock('../components/CardGuide', () => ({ default: () => null }));
 
 import AppShell from '../components/AppShell.jsx';
 import ShellV2, { fitCount } from '../components/shell-v2/ShellV2.jsx';
-import Strip, { stripView } from '../components/shell-v2/Strip.jsx';
+import Strip, { istStripClock, stripView } from '../components/shell-v2/Strip.jsx';
 import { SHELL_KEY, pickShellMode, shellQuery } from '../components/shell-v2/switch.js';
 import { allLinks, documentTitleV2, HOME, isTypingTarget, namedInNav, NAV, navItems, pageNameV2, PHONE_BAR, SHORTCUTS } from '../components/shell-v2/nav.js';
 import { countdown, dataSourcePill, kiteView, modeView, phaseShort, shellPhase } from '../components/shell-v2/model.js';
@@ -29,6 +29,13 @@ const config = {
 const ist = (date, hhmm) => Date.parse(`${date}T${hhmm}:00+05:30`);
 const server = (mode, session, extra = {}) => ({ mode, session, trading_day: true, calendar_verified: true, label: mode, ...extra });
 const store = () => { const m = new Map(); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) }; };
+
+describe('T-931 shared IST clock formatting', () => {
+  it('keeps the shell strip clock in the shared 24-hour IST format', () => {
+    expect(istStripClock(Date.parse('2026-10-08T11:41:58+05:30'))).toEqual({time: '11:41:58', day: 'Thu 8 Oct'});
+    expect(istStripClock(NaN)).toEqual({time: '', day: ''});
+  });
+});
 
 describe('shell v2 switch (?shell=v1/v2, remembered as mia.shell; v2 is the default since D-30, 9 Oct)', () => {
   it('v2 by default and with ?shell=v2; ?shell=v1 returns to the old shell and is remembered; storage failures fall back to v2', () => {
