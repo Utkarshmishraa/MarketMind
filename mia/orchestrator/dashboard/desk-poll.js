@@ -13,7 +13,8 @@
 //     onError(error)  called after every failed load (optional). The last good payload is NOT re-sent: nothing is inferred.
 //     opts.load(url)  async loader replacing the default GET (use it for a date-dependent query or a custom parser). The
 //                     first subscriber's loader is the source's loader; later ones are ignored.
-//     opts.delayMs    when this subscription starts the source: first load after this delay (default 0 = at once).
+//     opts.delayMs    when this subscription starts the source: first load after this delay (default 0 = at once). A later
+//                     subscriber without a delay that joins before that first load starts it at once (T-966).
 //     opts.whileHidden  true keeps the source polling while document.hidden (only for alerts that must reach a user who is
 //                     on another tab, e.g. alerts-fx.js CRITICAL stop alerts and the tab title). Default false.
 //     returns stop(): removes this subscriber; the last one out stops the timer. Calling it twice is harmless.
@@ -108,6 +109,10 @@
       } else {
         if (src.hasData) Promise.resolve().then(() => { if (src.subs.has(sub)) safe(sub.onData, src.data); });
         if (src.paused && !pausedByHidden(src)) run(src);           // a whileHidden subscriber joined a paused source
+        // T-966: a subscriber without a delay that joins a source still waiting for its DELAYED first load (alerts-fx.js
+        // subscribes the desk's /monitor with delayMs 1500 and, loaded first from cache, held the desk's first read back
+        // 1.5 s) starts that first load now. Only a never-loaded source: an error backoff or a period is never shortened.
+        else if (!src.requests && !src.inflight && !(Number(o.delayMs) > 0) && !pausedByHidden(src)) run(src);
       }
       let done = false;
       return function unsubscribe() {

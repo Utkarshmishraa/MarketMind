@@ -1007,6 +1007,55 @@ C('T-937', async () => {
   }
   console.log('[ok] T-937 the phone desk (framed and stand-alone, 390 px) is shown at its settled geometry: boot CLS 0');
 });
+C('T-966', async () => {
+  // T-966 (owner 17 Oct: "Desk page is still too slow to load and load with data"). With live-like answer times (17 Oct
+  // measurements after the server fix: monitor 0.8 s, ideas 2 s, inbox 1 s, plan 0.9 s, NIFTY card / watch 0.6 s), the
+  // first read of every source a visible Desk card needs is issued at the desk's boot, together, and every visible card is
+  // filled within 3 s of opening, at 1366 and 1920. desk-v2.js answers 0.6 s late so alerts-fx.js (inserted by
+  // trade-alarm.js) runs first, as it does from the browser cache: its /monitor subscription waits 1.5 s by design, and the
+  // desk joining it waited too (old desk-poll.js: /monitor issued ~0.9 s after the other boot reads, rows ~1 s later).
+  const LAT = {'/desk-v2.js': 600, '/api/orchestrator/': 150, '/api/orchestrator/monitor': 800, '/api/orchestrator/ideas?': 2000,
+    '/api/orchestrator/inbox?': 1000, '/api/orchestrator/premarket-plan': 900, '/api/orchestrator/nifty-context': 600,
+    '/api/orchestrator/desk/watch': 600, '/api/orchestrator/alerts/history': 700};
+  const BOOT = {monitor: '/api/orchestrator/monitor?mode=live&view=desk', plan: '/api/orchestrator/premarket-plan', niftyCtx: '/api/orchestrator/nifty-context',
+    watch: '/api/orchestrator/desk/watch', picks: '/api/orchestrator/picks', observed: '/api/orchestrator/observed-signals',
+    riskDay: '/api/orchestrator/risk-day'};   // (session/mode is read earlier by alert-acks.js: same source, sooner)
+  await fetchFixture(`/__fixture/latency?ms=${encodeURIComponent(JSON.stringify(LAT))}`);
+  try {
+    for (const vp of [{width: 1366, height: 768}, {width: 1920, height: 1080}]) {
+      const tag = `T-966 ${vp.width}x${vp.height}`;
+      const ctx = await frozenContext({viewport: vp, timezoneId: 'Asia/Kolkata'});
+      const page = await ctx.newPage();
+      page.on('pageerror', e => errors.push(`${tag}: ${e}`));
+      const issued = {};
+      let t0 = 0;
+      page.on('request', r => { const u = r.url().replace(/^https?:\/\/[^/]+/, ''); if (!(u in issued)) issued[u] = Date.now() - t0; });
+      t0 = Date.now();
+      await page.goto(BASE + '?desk=v2', {waitUntil: 'commit'});
+      // filled: the rows (monitor), the NIFTY context line, the NIFTY bias chip and watchlist (desk/watch), Today's plan,
+      // the picks and the observed signal in Watching
+      await page.waitForFunction(() => {
+        const d = document.getElementById('desk-v2'); const m = window.MIA_DESK_V2?.model?.();
+        if (!d || !m || !d.querySelector('.dv-skeleton')?.hidden || !d.querySelector('.dv-row')) return false;
+        if (/loading/i.test(d.querySelector('.dv-ctxtext')?.textContent || 'loading') || /loading/i.test(document.querySelector('.dw-chiptext')?.textContent || 'loading')) return false;
+        if (!window.MIA_DESK_WATCH?.payload?.()) return false;
+        const keys = new Set(m.rows.map(r => r.key));
+        return ['plan:today', 'pick:1', 'obs:o1'].every(k => keys.has(k));
+      }, null, {timeout: 15000, polling: 50});
+      const filled = Date.now() - t0;
+      const at = Object.fromEntries(Object.entries(BOOT).map(([k, u]) => [k, issued[u]]));
+      const missing = Object.keys(at).filter(k => at[k] === undefined);
+      const spread = Math.max(...Object.values(at)) - Math.min(...Object.values(at));
+      measures[`${tag} filled ms`] = filled; measures[`${tag} boot reads issued (ms after open)`] = at;
+      assert.deepEqual(missing, [], `${tag}: every visible card's source is read at boot`);
+      assert.ok(spread <= 300, `${tag}: the boot reads start together (spread ${spread} ms ${JSON.stringify(at)}); old desk-poll.js held /monitor for alerts-fx.js's 1.5 s delay`);
+      assert.ok(filled <= 3000, `${tag}: every visible card filled within 3 s (${filled} ms; reads issued ${JSON.stringify(at)})`);
+      assert.equal(await page.evaluate(() => document.getElementById('desk-v2').dataset.boot), 'off', `${tag}: no boot hold on a wide screen`);
+      await ctx.close();
+    }
+  } finally { await fetchFixture('/__fixture/latency?ms=%7B%7D'); }
+  console.log('[ok] T-966 every visible card filled within 3 s with live-like latencies; boot reads start together');
+});
 C('T-525', async () => {
     {   // T-525 (user 9 Oct 10:30 / 11:00), T-546: a card opens its case file in the centre; its Charts button opens the modal with both charts; stable order; Current / Stop / T1; Track
       await fetchFixture('/__fixture/watchrows?n=7');

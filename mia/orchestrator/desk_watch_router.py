@@ -74,8 +74,8 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
     history = _History()
     budget_cache: dict[str, Any] = {"at": 0.0, "value": (None, "1R not loaded")}
     if market_context_service is None:
-        from orchestrator.market_context import MarketContext
-        market_context_service = MarketContext()
+        from orchestrator.market_context import shared   # T-966: the one process-wide cache (plan, card, watch)
+        market_context_service = shared()
 
     async def one_r() -> tuple[float | None, str | None]:
         if _time.monotonic() - budget_cache["at"] < BUDGET_TTL_S:

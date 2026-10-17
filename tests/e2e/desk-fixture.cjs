@@ -178,9 +178,20 @@ const candles = () => {
   return {candles: out, vwap: [], markers: []};
 };
 const json = (res, body, status = 200) => { res.writeHead(status, {'content-type': 'application/json'}); res.end(JSON.stringify(body)); };
+// T-966: /__fixture/latency?ms=<JSON {path prefix: ms}> answers matching requests after that delay (live-like latencies for
+// the time-to-filled case; the longest matching prefix wins; {} = none). `arrivals` records when each request arrived.
+let latency = {};
+const arrivals = [];
+const latencyFor = path => Object.keys(latency).filter(k => path.startsWith(k)).sort((a, b) => b.length - a.length).map(k => latency[k])[0] || 0;
 const server = http.createServer((req, res) => {
+  const at = Date.now(), ms = req.url.startsWith('/__fixture/') ? 0 : latencyFor(req.url);
+  arrivals.push({path: req.url, at});
+  if (ms > 0) setTimeout(() => handle(req, res), ms); else handle(req, res);
+});
+function handle(req, res) {
   const u = new URL(req.url, 'http://x'), p = u.pathname;
   requests.push(p + u.search);
+  if (p === '/__fixture/latency') { try { latency = JSON.parse(u.searchParams.get('ms') || '{}') || {}; } catch { latency = {}; } arrivals.length = 0; return json(res, {latency}); }
   if (p === '/') { res.writeHead(200, {'content-type': 'text/html'}); return res.end(fs.readFileSync(path.join(DASH, 'index.html'))); }
   if (p === '/chart-library.js') { res.writeHead(200, {'content-type': 'text/javascript'}); return res.end(fs.readFileSync(LIB)); }
   const m = /^\/([a-z0-9-]+\.(js|css|json))$/.exec(p);
@@ -331,9 +342,9 @@ const server = http.createServer((req, res) => {
   if (p === '/api/orchestrator/personal/positions') return json(res, {items: [{id: 'p0', instrument_token: 4000, tradingsymbol: 'NIFTY26O1325000CE', side: 'BUY', quantity: 65, avg_price: 100}]});
   if (p === '/api/orchestrator/watch/chart' || p.endsWith('/chart')) return json(res, candles());
   json(res, {detail: 'fixture: not found', items: []}, 404);
-});
+}
 
 
-return {server, posts, requests, detailCalls, resetAcks() { acks = new Map(); }};
+return {server, posts, requests, detailCalls, arrivals, resetAcks() { acks = new Map(); }};
 }
 module.exports = {createServer, T0, istAt, iso};

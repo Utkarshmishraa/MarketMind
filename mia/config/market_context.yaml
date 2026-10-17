@@ -12,6 +12,8 @@ timeout_seconds: 10.0         # per Insight call; the whole answer degrades, it 
                               # the shared Kite quote budget), so every refresh failed and the panel aged into STALE.
 engine_timeout_seconds: 1.5   # the ATR lookup is optional and must not slow the panel
 cache_seconds: 15             # server-side cache per symbol (several browsers, one fetch)
+serve_while_refreshing_seconds: 120   # T-966: a good answer older than cache_seconds but younger than this is returned at
+                              # once (with its real age) while ONE background read refreshes it; older = the read waits
 
 # Freshness. A number is "live" only when the source says so and it is younger than stale_after_seconds; anything
 # else is shown with its source label and marked stale.

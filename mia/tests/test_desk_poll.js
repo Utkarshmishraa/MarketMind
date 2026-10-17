@@ -151,13 +151,39 @@ test('custom loader, delayMs, shortest period wins, and a throwing subscriber do
   const quiet = console.error; console.error = () => {};
   try {
     h.poll.subscribe('/history', 60000, () => { throw new Error('SIMULATED subscriber bug'); }, null, {load: async () => ({loads: ++loads}), delayMs: 1500});
-    h.poll.subscribe('/history', 20000, d => seen.push(d.loads));
+    h.poll.subscribe('/history', 20000, d => seen.push(d.loads), null, {delayMs: 1500});   // T-966: a joiner WITHOUT a delay would start it now
     await h.advance(1499); assert.equal(loads, 0);
     await h.advance(1);    assert.equal(loads, 1);
     await h.advance(20000); assert.equal(loads, 2);      // the 20 s subscriber sets the period
     assert.deepEqual(seen, [1, 2]);
     assert.equal(h.calls.length, 0);                     // the custom loader replaced fetch
   } finally { console.error = quiet; }
+});
+
+test('T-966: a subscriber without a delay that joins a source waiting for its delayed first load starts it at once', async () => {
+  // live 17 Oct: alerts-fx.js (inserted by trade-alarm.js, so it can run before desk-v2.js) subscribes the desk's /monitor
+  // with delayMs 1500; the desk joining it then waited those 1.5 s for its rows
+  const h = harness();
+  const fx = [], desk = [];
+  h.poll.subscribe('/monitor', 15000, d => fx.push(d.n), null, {delayMs: 1500});
+  await h.advance(300);
+  assert.equal(h.calls.length, 0);
+  h.poll.subscribe('/monitor', 15000, d => desk.push(d.n));
+  await h.advance(0);
+  assert.equal(h.calls.length, 1, 'the desk join loads at once');
+  assert.deepEqual([fx, desk], [[1], [1]], 'both subscribers get that one answer');
+  await h.advance(1500);
+  assert.equal(h.calls.length, 1, 'the delayed timer did not fire a second request');
+  await h.advance(15000);
+  assert.equal(h.calls.length, 2, 'the period is unchanged');
+  // a second delayed subscriber never starts it early, and a failing source keeps its backoff when someone joins
+  const g = harness({fail: () => true});
+  g.poll.subscribe('/b', 15000, () => {}, null, {delayMs: 1500});
+  g.poll.subscribe('/b', 15000, () => {}, null, {delayMs: 500});
+  await g.advance(1499); assert.equal(g.calls.length, 0);
+  await g.advance(1); assert.equal(g.calls.length, 1);
+  g.poll.subscribe('/b', 15000, () => {});
+  await g.advance(0); assert.equal(g.calls.length, 1, 'error backoff kept');
 });
 
 test('wiring: index.html loads desk-poll.js before the pollers; the consumers subscribe instead of their own timers', () => {
