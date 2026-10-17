@@ -9,7 +9,7 @@ import {
   readiness, readMark, READ_STEPS, riskRows, routineAt, sessionChecks, tradingDaysTo, validateBanPaste,
 } from '../components/session-v2/model.js';
 import { pickSessionMode, queryChoice, SESSION_KEY } from '../components/session-v2/switch.js';
-import { readLearn, writeLearn, LEARN_KEY } from '../components/session-v2/teaching.js';
+import { LEARN, readLearn, writeLearn, LEARN_KEY } from '../components/session-v2/teaching.js';
 import { BAN_FETCH_PATH, banFetchMessage, noteBody, noteView, READ_PATHS, retryBanFetch, SessionView } from '../components/session-v2/SessionV2.jsx';
 import SessionSwitch from '../components/session-v2/SessionSwitch.jsx';
 
@@ -476,5 +476,11 @@ describe('the switch', () => {
     expect(s.getItem(LEARN_KEY)).toBe('on');
     expect(readLearn(s)).toBe(true);
     expect(readLearn({ getItem() { throw new Error('x'); } })).toBe(false);
+  });
+});
+
+describe('Session teaching', () => {
+  it('names the delta-adjusted FutEq open interest used for the F&O ban threshold', () => {
+    expect(LEARN.ban).toMatch(/delta-adjusted \(FutEq\) open interest/i);
   });
 });
