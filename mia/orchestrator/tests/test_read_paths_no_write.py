@@ -3,13 +3,17 @@
 Started by Codex (codex/queue-17oct e3247334 / bf2e6ea4, WIP: database_state() and the inbox / monitor read checks);
 taken over and extended by Claude on 17 Oct 2026 (every GET route, waiting links, auto-link, contract memory, /decision).
 
-Excluded on purpose, each with a follow-up outside T-442: the two SSE streams (they never end), GET
-/api/orchestrator/picks and /premarket-plan (the picks board is evaluated and saved on read by design, T-324), and the
-observability log store (operational log records are logs, written through market_observability, not trading data). The routes that create their own empty
-tables on first use run once on the empty database first (a migrated database), and that warm-up must not change a row.
+Excluded on purpose: the two SSE streams (they never end) and the observability log store (operational log records are
+logs, written through market_observability, not trading data).
+
+T-948 (17 Oct): no exclusions or warm-up left. /picks and /premarket-plan no longer save the picks board (the worker
+does), the six routes that made their own empty tables on first use find them made at startup, GET /risk-budget no
+longer stores the day's first capital reading (the capital-snapshot worker does) and /inbox?status=LAPSED lists the
+due-but-unswept items (monitor.project_lapses).
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -19,7 +23,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from orchestrator import contract_validity
+from orchestrator import capital_snapshot, contract_validity, risk_budget_router
 from orchestrator.api import create_app
 from orchestrator.ideas import monitor
 from orchestrator.ideas.series import IST
@@ -32,13 +36,14 @@ SESSION = date(2026, 10, 15)
 FRESH = {"tradingsymbol": "NIFTY26O2125000CE", "instrument_token": 111, "exchange": "NFO", "expiry": "2026-10-21"}
 HELD = {"tradingsymbol": "NIFTY26O2124900PE", "instrument_token": 222, "exchange": "NFO", "expiry": "2026-10-21"}
 STREAMS = {"/api/orchestrator/events", "/api/operations/events"}
-# The picks board is evaluated and saved on read by design (T-324); the game plan reads it. Follow-up outside T-442.
-PICKS_READS = {"/api/orchestrator/picks", "/api/orchestrator/premarket-plan"}
-EXCLUDED = STREAMS | PICKS_READS
-# Routes that create their own (empty) bookkeeping tables on first use; run once on the empty database first.
-SELF_MIGRATING = ("/api/orchestrator/ai-validations", "/api/orchestrator/alerts/acks",
-                  "/api/orchestrator/alerts/history", "/api/orchestrator/ideas/config",
-                  "/api/orchestrator/observed-signals", "/api/orchestrator/signal-engine")
+EXCLUDED = STREAMS
+# T-948: these made their own (empty) bookkeeping tables on first use; startup makes them now, so a first GET finds them.
+FIRST_USE_TABLES = ("/api/orchestrator/ai-validations", "/api/orchestrator/alerts/acks",
+                    "/api/orchestrator/alerts/history", "/api/orchestrator/ideas/config",
+                    "/api/orchestrator/observed-signals", "/api/orchestrator/signal-engine",
+                    "/api/orchestrator/picks", "/api/orchestrator/premarket-plan", "/api/orchestrator/risk-budget")
+MARGINS = {"opening_balance": 300000.0, "live_balance": 286000.0, "collateral": 0.0,
+           "fetched_at": "2026-10-15T09:05:00+05:30"}
 
 
 def ist(hm: str) -> datetime:
@@ -69,7 +74,10 @@ def database_state(folder: Path) -> tuple[dict[str, int], dict[str, str], str]:
 
 
 def get_routes(app) -> list[str]:
-    paths = sorted({r.path for r in app.routes if "GET" in (getattr(r, "methods", None) or set())})
+    # FastAPI >= 0.137 keeps included routers as a tree: app.routes alone sees only part of the GET routes (T-823).
+    from fastapi.routing import iter_route_contexts
+    paths = sorted({r.path for r in iter_route_contexts(app.routes) if r.path and "GET" in (r.methods or set())})
+    assert len(paths) >= 100, f"only {len(paths)} GET routes walked: an empty or partial route walk must not pass"
     return [p for p in paths if p not in EXCLUDED]
 
 
@@ -108,15 +116,22 @@ def test_every_get_route_leaves_the_database_unchanged_and_projects_expiry(tmp_p
         return {"items": [position], "sync": {"last_sync_at": ist("11:59").isoformat()}, "day": {}}, None
     monkeypatch.setattr(monitor, "tracker_positions", tracker)
 
+    # T-948: a usable Kite margins read after the pre-open: the read that used to store the day's first capital row.
+    async def margins(cfg):
+        return dict(MARGINS), None
+    monkeypatch.setattr(risk_budget_router, "fetch_margins", margins)
+    monkeypatch.setattr(capital_snapshot, "preopen_start", lambda day: time(0, 0))
+
     db = tmp_path / "orchestrator.sqlite3"
     app = create_app(make_settings(db, insight=False))
     with TestClient(app) as client:
-        before_warmup = database_state(tmp_path)
-        for url in SELF_MIGRATING:
+        made = database_state(tmp_path)   # after startup: its migrations made every table
+        for url in FIRST_USE_TABLES:
             assert client.get(url).status_code == 200, url
-        after_warmup = database_state(tmp_path)
-        assert {k: v for k, v in after_warmup[0].items() if k in before_warmup[0]} == before_warmup[0]
-        assert all(after_warmup[0][k] == 0 for k in after_warmup[0] if k not in before_warmup[0])
+            assert database_state(tmp_path) == made, f"GET {url} created or changed a table on first use"
+        budget = client.get("/api/orchestrator/risk-budget").json()
+        assert budget["equity"] == 300000.0 and budget["equity_source"] == "KITE_MARGINS"   # shown, not stored
+        assert database_state(tmp_path) == made
 
         store = IdeaStore(db, "LIVE")
         seed(store)
@@ -132,6 +147,11 @@ def test_every_get_route_leaves_the_database_unchanged_and_projects_expiry(tmp_p
         assert queue["pending_by_segment"]["FNO"] == 1
         assert database_state(tmp_path) == start, "GET /inbox wrote (the read-time lapse sweep or the contract memory)"
         assert [i["event_id"] for i in client.get("/api/orchestrator/inbox?view=queue").json()["items"]] == ["fresh-idea"]
+        lapsed = client.get("/api/orchestrator/inbox?status=LAPSED").json()["items"]   # T-948: due, not yet swept
+        assert [(i["event_id"], i["status"]) for i in lapsed] == [("expired-idea", "LAPSED")]
+        assert client.get("/api/orchestrator/inbox?status=LAPSED&segment=STOCK").json()["items"] == []
+        pending = client.get("/api/orchestrator/inbox?status=PENDING_APPROVAL").json()["items"]
+        assert [i["event_id"] for i in pending] == ["fresh-idea"]
         assert client.get("/api/orchestrator/inbox/expired-idea").json()["item"]["status"] == "LAPSED"
         body = client.get("/api/orchestrator/monitor").json()
         assert database_state(tmp_path) == start, "GET /monitor wrote (sweep, link lapse, auto-link or contract memory)"
@@ -156,6 +176,19 @@ def test_every_get_route_leaves_the_database_unchanged_and_projects_expiry(tmp_p
         refused = client.post("/api/orchestrator/inbox/expired-idea/approve", json={})
         assert refused.status_code == 409, refused.text
         assert store.inbox.get("expired-idea")["status"] == "LAPSED"
+
+        # T-948: the capital-snapshot worker is the writer of the day's first capital reading.
+        with sqlite3.connect(db) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM capital_snapshots").fetchone()[0] == 0
+        assert asyncio.run(risk_budget_router.snapshot_once()) is True
+        with sqlite3.connect(db) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM capital_snapshots").fetchone()[0] == 1
+    # T-948: the picks board worker's pass (evaluate) is the writer of the board; the reads above saved nothing.
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM picks_sessions").fetchone()[0] == 0
+    asyncio.run(app.state.picks_service.evaluate(force=True))
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM picks_sessions").fetchone()[0] == 1
 
     # The background passes are the writers: the sweep stores the lapses, the worker pass links the held position.
     monitor.sweep(store, None, catalogue)

@@ -121,3 +121,38 @@ def test_unavailable_paths_and_premarket_block_have_no_removed_vocabulary():
     for body in (none, sizing, day, known, premarket_plan.risk_block(None, known, {}),
                  premarket_plan.risk_block(None, None, {})):
         assert _offending(body) == []
+
+
+# T-950: the sizing block kept dead 1R fields after T-882 ("unit_r": "1R (budget unit)", one_r, one_r_available, ...).
+# No reader needs them (Desk desk-model.js / ideas-view.js, the Next.js client and AIAD read the cash / margin facts only).
+DEAD_SIZING_KEYS = {"unit_r", "one_r", "one_r_available", "budget", "loss_per_lot_all_in_r", "worst_case_r",
+                    "lots_that_fit_by_risk", "lots_that_fit_by_capital", "capital_cap_rupees"}
+
+
+def _keys(value):
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield k
+            yield from _keys(v)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from _keys(v)
+
+
+def test_t950_served_sizing_has_no_dead_1r_fields(monkeypatch):
+    monkeypatch.setattr(capital_snapshot, "preopen_start", lambda day: datetime(2000, 1, 1).time())
+    c = _router_client(monkeypatch, {"opening_balance": 100000.0, "live_balance": 90000.0, "collateral": 0.0,
+                                     "fetched_at": "2026-10-08T09:05:00+05:30"})
+    try:
+        size = c.post("/api/orchestrator/risk-budget/size",
+                      json={"entry": 100, "stop": 95, "lot_size": 100, "targets": [110]}).json()
+    finally:
+        capital_snapshot.reset_memory()
+    known = rb.build_budget(CFG, cap(100000.0))
+    card = rb.item_sizing(known, CFG, {"kind": "OPTION", "entry": 100, "stop": 95, "targets": [110], "side": "BUY",
+                                       "contract": {"lot_size": 75, "exchange": "NFO", "tradingsymbol": "NIFTY26O2125000CE"}})
+    missing = rb.idea_sizing(known, CFG, entry=None, stop=95, lot_size=100)
+    for body in (size, card, missing):
+        assert set(_keys(body)) & DEAD_SIZING_KEYS == set(), body
+        assert not any("1R" in text for text in _strings(body)), body
+    assert size["fit"] in {"FITS", "DOES_NOT_FIT", "UNAVAILABLE"} and "lots_that_fit_by_cash" in size

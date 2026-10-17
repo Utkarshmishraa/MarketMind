@@ -73,12 +73,26 @@ def preopen_start(day: date) -> time | None:
     return window[0] if window else None
 
 
+def initialize(repository=None) -> None:
+    """T-948: create the table at Orchestrator startup (api.py lifespan); a read never creates it."""
+    repository = repository if repository is not None else _repo
+    if repository is not None:
+        with repository.connect() as conn:
+            conn.executescript(_SCHEMA)
+
+
 def _get(day: str) -> dict | None:
+    """Today's stored row (read only; a missing table is "not stored yet")."""
     if _repo is None:
         return _memory.get(day)
-    with _repo.connect(busy_ms=500) as conn:
-        conn.executescript(_SCHEMA)
-        row = conn.execute("SELECT payload FROM capital_snapshots WHERE day=?", (day,)).fetchone()
+    import sqlite3
+    try:
+        with _repo.connect(busy_ms=500) as conn:
+            row = conn.execute("SELECT payload FROM capital_snapshots WHERE day=?", (day,)).fetchone()
+    except sqlite3.OperationalError as exc:
+        if "no such table" not in str(exc):
+            raise
+        return None
     return json.loads(row["payload"]) if row else None
 
 
@@ -95,36 +109,59 @@ def _put_first(day: str, payload: dict) -> dict:
     return json.loads(row["payload"])
 
 
-def record(margins: dict | None, now: datetime) -> dict | None:
-    """Store the first usable read of the IST day taken at or after the pre-open; returns today's stored row (or None).
-    A read before the pre-open is not stored (yesterday's balance could still be shown)."""
+def _first_read(margins: dict | None, now: datetime) -> dict | None:
+    """The row this read would store as the day's first read (usable opening balance, at or after the pre-open)."""
     local = now.astimezone(IST)
-    day = local.date()
-    if margins is not None and _num(margins.get("opening_balance")) is not None and day.isoformat() not in _stored_days:
-        start = preopen_start(day)
-        if start is not None and local.time() >= start:
-            # T-793: the first read wins, so once the day's row is stored no later read needs the write lock
-            # (this INSERT ran on every risk-budget read, several a minute, and queued behind any long writer).
-            _put_first(day.isoformat(), {"day": day.isoformat(), "first_read_at": local.isoformat(timespec="seconds"),
-                                         "fetched_at": margins.get("fetched_at"),
-                                         "opening_balance": margins.get("opening_balance"),
-                                         "collateral": margins.get("collateral")})
-            _stored_days.add(day.isoformat())
+    if margins is None or _num(margins.get("opening_balance")) is None:
+        return None
+    start = preopen_start(local.date())
+    if start is None or local.time() < start:
+        return None
+    return {"day": local.date().isoformat(), "first_read_at": local.isoformat(timespec="seconds"),
+            "fetched_at": margins.get("fetched_at"), "opening_balance": margins.get("opening_balance"),
+            "collateral": margins.get("collateral")}
+
+
+def stored_today(now: datetime) -> bool:
+    return now.astimezone(IST).date().isoformat() in _stored_days
+
+
+def record(margins: dict | None, now: datetime) -> dict | None:
+    """WRITER (the capital-snapshot worker, risk_budget_router.snapshot_worker; T-948): store the first usable read of
+    the IST day taken at or after the pre-open; returns today's stored row (or None). A read before the pre-open is not
+    stored (yesterday's balance could still be shown)."""
+    day = now.astimezone(IST).date().isoformat()
+    payload = _first_read(margins, now) if day not in _stored_days else None
+    if payload is not None:
+        # T-793: the first read wins, so once the day's row is stored no later read needs the write lock.
+        _put_first(day, payload)
+        _stored_days.add(day)
     try:
-        return _get(day.isoformat())
+        return _get(day)
     except Exception:  # noqa: BLE001 - an unreadable store is "not read yet", never a number
         return None
 
 
-def capital(cfg: dict, margins: dict | None, margins_reason: str | None, now: datetime) -> dict:
+def view(margins: dict | None, now: datetime) -> dict | None:
+    """READ path (T-948: a GET never writes): today's stored row, or, before the worker has stored one, the row this
+    read would store (the same first-read rule, kept in memory only). None when neither exists."""
+    try:
+        row = _get(now.astimezone(IST).date().isoformat())
+    except Exception:  # noqa: BLE001 - an unreadable store is "not read yet", never a number
+        row = None
+    return row if row is not None else _first_read(margins, now)
+
+
+def capital(cfg: dict, margins: dict | None, margins_reason: str | None, now: datetime, *, persist: bool = False) -> dict:
     """The capital block of the risk budget: base (frozen), its source and time, and the live cash of this read.
-    Every unknown is None with a reason in ``unavailable``; nothing is invented."""
+    Every unknown is None with a reason in ``unavailable``; nothing is invented. ``persist`` (the worker only, T-948)
+    stores the day's first read; a read (default) shows the stored row or the projected first read, writing nothing."""
     eq = cfg.get("equity") if isinstance(cfg.get("equity"), dict) else {}
     relation = str(eq.get("collateral_in_opening_balance") or "UNVERIFIED").upper()
     if relation not in RELATIONS:
         relation = "UNVERIFIED"
     cap = None   # T-882: no personal capital cap (the base is the Kite fact; the cap key is ignored if present)
-    row = record(margins, now)
+    row = record(margins, now) if persist else view(margins, now)
     out: dict[str, Any] = {"base": None, "source": "UNKNOWN", "as_of": None, "kite_fetched_at": None,
                            "opening_balance": None, "collateral": None, "collateral_relation": relation,
                            "cap_rupees": cap, "cap_binds": False, "live_cash": None, "live_cash_as_of": None,

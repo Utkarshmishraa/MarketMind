@@ -74,7 +74,7 @@ def test_lots_fit_and_does_not_fit_without_tightening_stop():
     b = rb.build_budget(CFG, cap(100000.0, live=25000.0))
     r = rb.idea_sizing(b, CFG, entry=100, stop=95, lot_size=100, kind="OPTION", daily=day(b),
                        costs=rb.load_costs())    # costs and slippage switched off in CFG: all-in = gross
-    assert r["loss_per_lot_at_stop"] == 500 and r["lots_that_fit_by_risk"] is None
+    assert r["loss_per_lot_at_stop"] == 500 and "lots_that_fit_by_risk" not in r
     assert r["cash_per_lot"] > 10000 and r["lots_that_fit_by_cash"] == int(25000 // r["cash_per_lot"]) == 2
     assert r["lots_that_fit"] == 2 and r["fit"] == "FITS" and r["binding"] == ["cash"]
     b = rb.build_budget(CFG, cap(100000.0, live=5000.0))
@@ -95,7 +95,7 @@ def test_costs_and_slippage_are_in_the_all_in_loss_and_buy_charges_in_the_cash_p
     assert r["costs_per_lot"] > 0 and r["slippage_per_lot"] > 0
     assert r["loss_per_lot_all_in"] == round(250 + r["costs_per_lot"] + r["slippage_per_lot"], 2)
     # T-882: no 1R constraint; the cash fit includes the buy charges
-    assert r["lots_that_fit_by_risk"] is None and r["cash_per_lot"] > 5000
+    assert "lots_that_fit_by_risk" not in r and r["cash_per_lot"] > 5000
     assert r["lots_that_fit"] == r["lots_that_fit_by_cash"] == int(1_000_000 // r["cash_per_lot"])
 
 
@@ -148,7 +148,7 @@ def test_router_endpoints(monkeypatch):
     assert body["equity_source"] == "KITE_MARGINS" and body["live_cash"] == 90000.0 and "ceilings" not in body
     s = c.post("/api/orchestrator/risk-budget/size", json={"entry": 100, "stop": 95, "lot_size": 100}).json()
     # T-882: lots that fit by Kite live cash, none by risk
-    assert s["lots_that_fit_by_risk"] is None and s["lots_that_fit_by_cash"] == int(90000 // s["cash_per_lot"])
+    assert "lots_that_fit_by_risk" not in s and s["lots_that_fit_by_cash"] == int(90000 // s["cash_per_lot"])
     d = c.get("/api/orchestrator/risk-day").json()
     # T-882: no daily budget; realised net, open risk and used are still facts
     assert d["daily_budget"] is None and d["unavailable"]["daily_budget"].startswith(REMOVED)
@@ -247,7 +247,7 @@ def test_t882_the_capital_cap_no_longer_binds():
     cfg = {**CFG, "max_capital_per_trade_pct": 4}
     b = rb.build_budget(cfg, cap(100000.0))
     r = rb.idea_sizing(b, cfg, entry=100, stop=99, lot_size=100, daily=day(b))   # notional 10000
-    assert (r["lots_that_fit_by_capital"] is None and r["capital_cap_rupees"] is None and r["binding"] == ["cash"]
+    assert ("lots_that_fit_by_capital" not in r and "capital_cap_rupees" not in r and r["binding"] == ["cash"]
             and r["fit"] == "FITS" and r["one_lot_notional"] == 10000)
 
 
@@ -263,7 +263,7 @@ def test_item_sizing_option_card_shows_lots_by_cash_and_binding():
                                 "contract": {"lot_size": 50}}, daily=day(b))
     assert s["unit"] == "lots" and s["information_only"] and s["enforced"] is False
     # T-882: no lots by risk (1R) or by capital cap; only the Kite cash fit
-    assert s["lots_that_fit_by_risk"] is None and s["lots_that_fit_by_capital"] is None
+    assert "lots_that_fit_by_risk" not in s and "lots_that_fit_by_capital" not in s
     assert s["lots_that_fit"] == s["lots_that_fit_by_cash"] == int(1_000_000 // s["cash_per_lot"])
     assert s["binding"] == ["cash"] and s["one_lot_notional"] == 5000.0 and s["fit"] == "FITS"
     assert "advisory" in s["decides"]
@@ -286,7 +286,7 @@ def test_item_sizing_missing_lot_size_or_levels_is_unavailable_and_equity_is_in_
     assert s["fit"] == "UNAVAILABLE" and s["reason"]
     eq = rb.item_sizing(b, cfg, {"kind": "EQUITY", "entry": 100.0, "stop": 96.0}, daily=day(b))
     # T-882: no capital-cap share count either
-    assert eq["unit"] == "shares" and eq["lots_that_fit_by_capital"] is None
+    assert eq["unit"] == "shares" and "lots_that_fit_by_capital" not in eq
     assert eq["fit"] == "UNAVAILABLE"            # equity charges and margin are not modelled: never "fits N"
 
 

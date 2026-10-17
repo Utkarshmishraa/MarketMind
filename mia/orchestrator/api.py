@@ -283,6 +283,8 @@ def create_app(
         import os
         repo.initialize()
         idea_store.initialize()
+        for create_tables in getattr(app.state, "startup_schema", ()):   # T-948: bookkeeping tables, never made by a GET
+            create_tables()
         manager.initialize_health()
         if repo.latest_decision() is None:
             engine.create_decision()
@@ -302,6 +304,11 @@ def create_app(
         sv.spawn("operations_probe", operations.batch, required=False)
         sv.spawn("forward_approved", forward_approved, max_silence=180)
         sv.spawn("lapse_sweeper", lapse_sweeper, max_silence=300)
+        # T-948: the day's first Kite capital read is stored here, not by GET /risk-budget.
+        if os.getenv("CAPITAL_SNAPSHOT_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
+            from orchestrator import risk_budget_router as _rbr
+            sv.spawn("capital_snapshot", lambda: _rbr.snapshot_worker(sleep=lambda s: sv.nap("capital_snapshot", s)),
+                     required=False, max_silence=900)
         # T-250 ADR-1: the NIFTY decision cycle runs here, not in a browser.
         sv.spawn("decision_scheduler", decision_scheduler.loop, max_silence=300)
         # T-530: stall watchdog. A loop lag > 2 s is logged as event_loop_lag (event_loop_lag_ms); the sentinel thread
@@ -491,7 +498,7 @@ def create_app(
     app.state.decision_scheduler = decision_scheduler
     app.include_router(build_ideas_router(config, ideas_service, idea_store))
     from orchestrator.signal_router import build_router as build_signal_router  # R-084 signal engine gateway
-    app.include_router(build_signal_router(config, ideas_service, idea_store))
+    app.include_router(signal_gateway := build_signal_router(config, ideas_service, idea_store))
     from orchestrator.desk_day import build_router as build_desk_day_router; app.include_router(build_desk_day_router(idea_store))   # 8 Oct user decisions: new-idea sound policy, ranked shortlist, NSE calendar
     from orchestrator.nifty_context_router import build_router as build_nifty_context_router; app.include_router(build_nifty_context_router(repo, idea_store, config))   # T-409 U1: NIFTY market-context card, read-only
     from orchestrator.desk_watch_router import build_router as build_desk_watch_router; app.include_router(build_desk_watch_router(repo, idea_store, config, ideas_service))   # 9 Oct demo: stable NIFTY bias, rule's contract + checks, morning watchlist, read-only
@@ -506,7 +513,12 @@ def create_app(
     from orchestrator.session_outcomes_router import build_router as build_session_outcomes_router; app.include_router(build_session_outcomes_router(idea_store, getattr(config, "trade_tracker_url", None)))   # T-236 (R-082) session outcomes
     from orchestrator.paper_ledger_router import build_router as build_paper_ledger_router; app.include_router(build_paper_ledger_router(config.database_path))   # T-829/T-830 paper ledger (PAPER / SIMULATED), read-only
     from orchestrator.alert_acks import AlertAcks; from orchestrator.alert_acks_router import build_router as build_alert_acks_router; app.include_router(build_alert_acks_router(alert_acks := AlertAcks(repo))); alert_acks.change_bus = decision_events   # T-283 ack/snooze + session mode
-    from orchestrator.alert_history import AlertHistory, default_source; from orchestrator.alert_history_router import build_router as build_alert_history_router; app.include_router(build_alert_history_router(AlertHistory(repo, default_source(idea_store))))   # R-101 alert history + daily alert cap
+    from orchestrator.alert_history import AlertHistory, default_source; from orchestrator.alert_history_router import build_router as build_alert_history_router; app.include_router(build_alert_history_router(alert_history := AlertHistory(repo, default_source(idea_store))))   # R-101 alert history + daily alert cap
+    # T-948: the tables these routes keep are created once at startup (lifespan), so a first GET never writes.
+    from orchestrator import aiad_validation as _aiad_validation, capital_snapshot as _capital_snapshot, observed_signals as _observed
+    app.state.startup_schema = (lambda: _aiad_validation.ensure_schema(repo), alert_acks.ensure, alert_history.ensure,
+                                signal_gateway.ensure_schema, lambda: _observed.initialize(idea_store),
+                                app.state.picks_service.initialize, lambda: _capital_snapshot.initialize(repo))
 
     @app.get('/api/orchestrator/ban-list')
     async def get_ban_list():

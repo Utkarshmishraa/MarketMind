@@ -676,6 +676,14 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     item.update({k: due[item["event_id"]][k] for k in LAPSE_FIELDS})
             if status:   # a filtered read keeps only rows still in that status
                 items = [i for i in items if i.get("status") == status]
+            if status == "LAPSED" and due:   # T-948: due-but-unswept rows are LAPSED at read time (monitor.project_lapses)
+                have = {i["event_id"] for i in items}
+                extra = [dict(row) for row in due.values() if row["event_id"] not in have
+                         and (not category or row.get("category") == category)
+                         and (not segment or row.get("segment") == segment.upper())
+                         and (include_quarantined or row.get("provenance") != "REPLAYED_INTO_LIVE")]
+                items = sorted(items + extra, key=lambda i: str(i.get("event_at") or i.get("received_at") or ""),
+                               reverse=True)[:limit]
         full = view == "full"
         await annotate_gate(store, items, mode, full=(lambda _item: True) if full else None)
         if not full:
@@ -1320,8 +1328,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         # T-501 (T-400 should-fix 3): the risk planned at the decision, stored, so a later review reads what was sized on
         sz = item.get("sizing") if isinstance(item.get("sizing"), dict) else None
         sizing = None if sz is None else {k: sz.get(k) for k in (
-            "planned_risk_per_lot", "sized_on", "loss_per_lot_at_stop", "loss_per_lot_all_in", "loss_per_lot_all_in_r",
-            "modelled_risk_per_lot", "costs_per_lot", "slippage_per_lot", "slippage_basis", "one_r", "one_r_available",
+            "planned_risk_per_lot", "sized_on", "loss_per_lot_at_stop", "loss_per_lot_all_in",
+            "modelled_risk_per_lot", "costs_per_lot", "slippage_per_lot", "slippage_basis",   # T-950: no 1R fields
             "lots_that_fit", "fit", "binding", "unavailable")}
         return {"schema": 2, "captured_at": at.isoformat(), "sizing": sizing,
                 "gate_mode": gate_mode, "released_from": also_from,

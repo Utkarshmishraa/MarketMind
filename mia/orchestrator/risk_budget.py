@@ -228,23 +228,22 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
                 spread: float | None = None, rr_basis: str = "t1",
                 modelled_risk_per_lot: float | None = None, exchange: str | None = None,
                 symbol: str | None = None, hold_sessions: int | None = None) -> dict:
-    """Sizing block for one idea (design 5.1-5.5, review M3): lots that fit 1R available at the TECHNICAL stop, the
-    cash and the capital cap; worst case; break-even after costs; Kelly (display only). Never moves the stop.
-    ``daily`` = daily_budget.compute(...) (None: not computed -> 1R available UNAVAILABLE)."""
+    """Sizing FACTS for one idea (design 5.1-5.5, review M3): the loss per lot at the TECHNICAL stop with charges and
+    slippage, the lots the Kite cash covers (option buying), worst case, break-even after costs, Kelly (display only).
+    Never moves the stop. T-882 / T-950: no personal 1R, daily budget or capital cap exists, so no 1R field is served
+    (unit_r, one_r, one_r_available, budget, loss_per_lot_all_in_r, worst_case_r, lots_that_fit_by_risk,
+    lots_that_fit_by_capital and capital_cap_rupees are gone). ``daily`` is accepted for old callers and ignored."""
     notes: list[str] = []
     unavailable: dict[str, str] = {}
-    one_r = _num(budget.get("one_r"))
     out: dict[str, Any] = {"label": LABEL, "enforced": False, "confirmed": budget.get("confirmed", False),
-                           "unit_r": "1R (budget unit)", "one_r": one_r, "one_r_available": None,
-                           "budget": None, "loss_per_lot_at_stop": None, "costs_per_lot": None,
+                           "loss_per_lot_at_stop": None, "costs_per_lot": None,
                            "slippage_per_lot": None, "slippage_basis": None, "loss_per_lot_all_in": None,
-                           "loss_per_lot_all_in_r": None, "modelled_risk_per_lot": _num(modelled_risk_per_lot),
+                           "modelled_risk_per_lot": _num(modelled_risk_per_lot),
                            "planned_risk_per_lot": None, "sized_on": None,
-                           "lots_that_fit": None, "lots_that_fit_by_risk": None, "lots_that_fit_by_cash": None,
-                           "lots_that_fit_by_capital": None, "lots_that_fit_by_margin": None, "binding": None,
+                           "lots_that_fit": None, "lots_that_fit_by_cash": None,
+                           "lots_that_fit_by_margin": None, "binding": None,
                            "at_most": None, "one_lot_notional": None, "cash_per_lot": None,
-                           "capital_cap_rupees": budget.get("max_capital_per_trade_rupees"),
-                           "worst_case_per_lot": None, "worst_case_r": None, "fit": None,
+                           "worst_case_per_lot": None, "fit": None,
                            "break_even_hit_rate_after_costs": None, "break_even_hit_rate_before_costs": None,
                            "break_even_target": None, "win_net_per_lot": None, "required_reward_risk": None,
                            "reward_risk_t1": None, "hit_rate_lb": None, "kelly_full": None, "kelly_fractional": None,
@@ -290,19 +289,6 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
     elif all_in is not None:
         out["sized_on"] = "the premium-stop loss (the modelled invalidation loss is not computed for this card)"
     out["planned_risk_per_lot"] = planned
-    if one_r is not None and all_in is not None:
-        out["loss_per_lot_all_in_r"] = round(all_in / one_r, 2)
-    # 1R available = min(1R, daily remaining), floored at 0 (design 5.6)
-    if one_r is None:
-        pass   # T-882: no 1R (no personal risk percent); not reported as missing
-    elif not isinstance(daily, dict):
-        unavailable["one_r_available"] = "daily budget not computed (your tracked trades were not read)"
-    elif _num(daily.get("one_r_available")) is None:
-        unavailable["one_r_available"] = ("daily budget UNAVAILABLE: "
-                                          + "; ".join((daily.get("unavailable") or {}).values() or ["unknown"]))
-    else:
-        out["one_r_available"] = daily["one_r_available"]
-    out["budget"] = out["one_r_available"]
     # T-882: no personal risk budget (1R) constraint: lots that fit come from the account's cash (option buying) only
     parts: dict[str, int | None] = {}
     notional = entry * lot
@@ -316,7 +302,6 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
         else:
             out["cash_per_lot"] = round(notional + bc, 2)
             out["worst_case_per_lot"] = out["cash_per_lot"]
-            out["worst_case_r"] = round(out["worst_case_per_lot"] / one_r, 2) if one_r else None
             if live is None:
                 unavailable["cash"] = (budget.get("unavailable") or {}).get("live_cash") or "Kite live cash unknown"
                 parts["cash"] = None
@@ -327,9 +312,7 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
                                  "calculation is outside the read-only allowlist (design open question 5)")
         parts["margin"] = None
     # T-882: no personal capital-per-trade cap constraint either
-    out["lots_that_fit_by_risk"] = parts.get("risk")
     out["lots_that_fit_by_cash"] = parts.get("cash")
-    out["lots_that_fit_by_capital"] = parts.get("capital")
     out["lots_that_fit_by_margin"] = parts.get("margin")
     known = {k: v for k, v in parts.items() if v is not None}
     missing = [k for k, v in parts.items() if v is None]

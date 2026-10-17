@@ -14,8 +14,8 @@ const schedule = {segments: {FO: {continuous: ['09:15', '15:40']}, INDEX: {conti
 const budget = {one_r: 6000, risk_pct: 2, equity: 300000, live_cash: 285000, max_capital_per_trade_rupees: 12000, confirmed: true};
 const riskDay = {daily_budget: 18000, daily_limit_r: 3, one_r: 6000, realised_net: -1260.5, open_risk: 1724.28, used: 2984.78, remaining: 15015.22, used_pct: 16.6, unavailable: {}, legs: []};
 // T-882: the server sizing has no lots by risk or capital and no R figures; the Kite cash binds
-const sizing = {fit: 'FITS', lots_that_fit: 43, lots_that_fit_by_risk: null, lots_that_fit_by_cash: 43, lots_that_fit_by_capital: null, binding: ['cash'], loss_per_lot_at_stop: 1300, costs_per_lot: 62.7,
-  slippage_per_lot: 70.2, loss_per_lot_all_in: 1432.9, loss_per_lot_all_in_r: null, worst_case_per_lot: 6512.4, worst_case_r: null, unavailable: {}, notes: []};
+const sizing = {fit: 'FITS', lots_that_fit: 43, lots_that_fit_by_cash: 43, binding: ['cash'], loss_per_lot_at_stop: 1300, costs_per_lot: 62.7,
+  slippage_per_lot: 70.2, loss_per_lot_all_in: 1432.9, worst_case_per_lot: 6512.4, unavailable: {}, notes: []};
 const contract = sym => ({tradingsymbol: sym, option_type: 'CE', lot_size: 65, underlying: 'NIFTY', strike: 25100, instrument_token: 9100, expiry: '2026-10-27'});
 const idea = (id, over = {}) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', title: id, event_at: iso(5), message: 'SIMULATED',
   payload: {symbol: 'NIFTY', event_type: 'NEW_IDEA', price: 100, idea_id: `i-${id}`, contract: contract(`NIFTY26OCT${id}CE`), detail: {stop: 80, targets: [130, 150], reasons: ['SIMULATED']}},

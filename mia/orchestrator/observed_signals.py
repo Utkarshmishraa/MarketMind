@@ -64,6 +64,12 @@ CREATE TABLE IF NOT EXISTS observed_signal_outcomes (
   computed_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS observed_signal_outcomes_session ON observed_signal_outcomes(session);
 """
+def initialize(live) -> None:
+    """T-948: create the outcome table at Orchestrator startup (api.py lifespan), never on a GET."""
+    with live.connect() as conn:
+        conn.executescript(_OUTCOME_SCHEMA)
+
+
 _OUTCOME_COLUMNS = ("signal_id", "session", "symbol", "side", "status", "first_event", "hit_1r", "hit_1_5r", "r_at_1r",
                     "r_at_1_5r", "mae_r", "mfe_r", "r1_minutes", "stop_minutes", "minutes_to_first", "bars_walked",
                     "exit_at", "source", "note", "computed_at")
@@ -368,10 +374,15 @@ class ObservedSignals:
 
     # -- T-560: bar outcomes at the close (sync SQLite, always called through asyncio.to_thread) -----------------------
     def _outcomes(self, session: str | None) -> list[dict]:
-        with self.live.connect() as conn:
-            conn.executescript(_OUTCOME_SCHEMA)
-            sql = "SELECT * FROM observed_signal_outcomes" + (" WHERE session=?" if session else "")
-            return [dict(r) for r in conn.execute(sql, (session,) if session else ())]
+        import sqlite3
+        try:   # T-948: a read never creates the table (startup does, initialize()); none yet = no outcomes stored
+            with self.live.connect() as conn:
+                sql = "SELECT * FROM observed_signal_outcomes" + (" WHERE session=?" if session else "")
+                return [dict(r) for r in conn.execute(sql, (session,) if session else ())]
+        except sqlite3.OperationalError as exc:
+            if "no such table" not in str(exc):
+                raise
+            return []
 
     def _save_outcomes(self, rows: list[dict]) -> None:
         if not rows:
