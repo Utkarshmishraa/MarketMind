@@ -91,6 +91,10 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
           keep: ['.dv-viewseg', '.dv-help'].filter(q => document.querySelector(`.dv-strip ${q}`)?.offsetParent).length}; });
       measures['framed strip'] = fstrip;
       assert.ok(fstrip.rows <= 2 && !fstrip.dup.length && fstrip.keep === 2, `T-531 D5 framed strip: ${JSON.stringify(fstrip)}`);
+      // T-909: framed, the app's top bar holds the ONE sound button: the desk shows no sound control of its own
+      const fsound = await frame.evaluate(() => ({ctl: document.querySelectorAll('#fx-ctl, .fx-sound, button.sound-btn, .fx-volume, [aria-label="Alert volume"]').length,
+        bar: document.querySelector('.dv-soundbar')?.hidden}));
+      assert.deepEqual(fsound, {ctl: 0, bar: true}, `T-909 framed desk: no sound control ${JSON.stringify(fsound)}`);
       // 9 Oct 2026: the AI assistant in the framed case file: opening a row with an MIA idea asks once; the answer carries the AI chip
       // the frozen clock keeps the CRITICAL flash on forever; the assistant waits during it, so move past the flash first
       await page.clock.setFixedTime(new Date(T0 + 120000));
@@ -298,13 +302,13 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
           if (vp.width === 1366) assert.ok(m.caseW >= 900, `${tag}: T-846 the case file takes the old right column's width (${Math.round(m.caseW)} px)`);
           if ([1366, 1673].includes(vp.width) && key !== 'wait:w1') await page.screenshot({path: path.join(SHOTS, `t611-${vp.width}-${key.replace(/[^a-z0-9]/gi, '_')}.png`)});
         }
-        // T-622 on a fresh page (no gesture yet, so "Enable sound" shows): every sound control sits inside the sound row and the
+        // T-622 on a fresh page (no gesture yet, so the one sound button says "Enable sound"): it sits inside the sound row and the
         // right column, none overlaps the bias chip, the row never scrolls or clips; no desk text below 12 px
         const snd = await page.evaluate(() => {
           const right = document.querySelector('.dv-strip').getBoundingClientRect(), sb = document.querySelector('.dv-soundbar'), sr = sb.getBoundingClientRect();   // T-854: the sound group lives in the top strip
           const chip = document.querySelector('.dv-hdrrow .dw-slot').getBoundingClientRect();
-          const ctl = [...sb.querySelectorAll('#fx-ctl > *, .sound-btn')].filter(n => n.offsetParent !== null && getComputedStyle(n).display !== 'none').map(n => [n.className, n.getBoundingClientRect()]);
-          return {enable: Boolean([...sb.querySelectorAll('.fx-enable')].find(n => n.offsetParent)), bad: ctl.filter(([, r]) => r.right > sr.right + 0.5 || r.bottom > sr.bottom + 0.5 || r.right > right.right + 0.5 || (r.top < chip.bottom - 1 && r.bottom > chip.top + 1 && r.left < chip.right - 1 && r.right > chip.left + 1)).map(([c]) => c),
+          const ctl = [...sb.querySelectorAll('#fx-ctl > *')].filter(n => n.offsetParent !== null && getComputedStyle(n).display !== 'none').map(n => [n.className, n.getBoundingClientRect()]);
+          return {enable: Boolean(sb.querySelector('#fx-ctl[data-sound="blocked"]')), bad: ctl.filter(([, r]) => r.right > sr.right + 0.5 || r.bottom > sr.bottom + 0.5 || r.right > right.right + 0.5 || (r.top < chip.bottom - 1 && r.bottom > chip.top + 1 && r.left < chip.right - 1 && r.right > chip.left + 1)).map(([c]) => c),
             cut: sb.scrollWidth > sb.clientWidth + 1 || sb.scrollHeight > sb.clientHeight + 1,
             small: [...document.querySelectorAll('#desk-v2 *')].filter(n => n.offsetParent && [...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim()) && parseFloat(getComputedStyle(n).fontSize) < 12).map(n => `${n.tagName}.${n.className}:${getComputedStyle(n).fontSize}`).slice(0, 8)};
         });
@@ -713,7 +717,7 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         assert.ok(s1.banners.some(t => /CRITICAL.*SIMULATED NIFTY 13th w OCT 25150 CE · stop hit/.test(t)), `safety: the personal position's stop alert raises the CRITICAL banner ${JSON.stringify(s1.banners)}`);
         assert.ok(s1.banners.some(t => /CRITICAL.*SIMULATED NIFTY 13th w OCT 24900 PE · stop hit.*· CLOSED/.test(t))   /* T-886 spec 3: the closed-position sentence is the CLOSED chip; the banner itself must still show */, `safety: a stop alert on a position that closed still banners ${JSON.stringify(s1.banners)}`);
         assert.match(s1.title, /^\(2\) Orchestrator desk$/, `safety: the tab title counts both CRITICAL alerts (${s1.title})`);
-        await page.locator('#fx-ctl .fx-enable').click();   // the browser's one gesture: the stop siren then plays
+        await page.locator('#fx-ctl .fx-sound').click();   // "Enable sound": the browser's one gesture; the stop siren then plays
         await sleep(1500);
         const osc = await page.evaluate(() => window.__osc.slice());
         assert.ok(osc.length >= 4 && osc.some(o => o.f === 620 && o.type === 'sawtooth'), `safety: the stop siren played (${osc.length} tones ${JSON.stringify(osc.slice(0, 2))})`);
@@ -1138,13 +1142,15 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       const keys = await page.locator('.dv-row').evaluateAll(ns => ns.map(n => n.dataset.key));
       assert.equal(new Set(keys).size, keys.length, 'one row per subject');
       assert.equal(await page.locator('#app').isVisible(), false, 'the old layout is hidden in v2');
-      // 8 Oct 2026: the sound controls (alerts-fx + entry-alarm speaker) are visible in v2, once each; none on the phone
+      // T-909 (owner 17 Oct): the stand-alone desk has ONE sound on / off button (no mute chip, volume, Sound test or entry-alarm
+      // speaker); it is in v2's strip, none on the phone
       const snd = await page.evaluate(() => ({ctl: document.querySelectorAll('#fx-ctl').length, inV2: Boolean(document.querySelector('#desk-v2 .dv-soundbar #fx-ctl')),
-        vis: ['.fx-mute', '.fx-volume', '.fx-test'].map(q => { const n = document.querySelector('#desk-v2 .dv-soundbar ' + q); return n ? n.getBoundingClientRect().width > 0 : false; }),
-        dbg: ['.fx-enable', '.fx-mute', '.fx-volume', '.fx-test'].map(q => { const n = document.querySelector('#desk-v2 .dv-soundbar ' + q); if (!n) return q + ':none'; const r = n.getBoundingClientRect(), cs = getComputedStyle(n); return `${q}:${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.width)} ${cs.display} ${cs.visibility} hidden=${n.hidden}`; }).join(' | ') + ` bar=${JSON.stringify(document.querySelector('.dv-soundbar').getBoundingClientRect())}`,
-        speaker: document.querySelectorAll('button.sound-btn').length, html: document.querySelector('.dv-soundbar')?.outerHTML.slice(0, 600)}));
-      assert.equal(snd.ctl, 1, 'one sound control'); assert.equal(snd.speaker, 1, 'one entry-alarm speaker');
-      if (!phone) { assert.ok(snd.inV2, 'sound control inside desk v2'); assert.deepEqual(snd.vis, [true, true, true], `${tag}: mute / volume / Sound test visible: ${snd.dbg}`); }   // dbg: positions + display of each control
+        kids: [...document.querySelectorAll('#fx-ctl > *')].map(n => n.className),
+        vis: (() => { const n = document.querySelector('#desk-v2 .dv-soundbar .fx-sound'); return n ? n.getBoundingClientRect().width > 0 : false; })(),
+        other: document.querySelectorAll('.fx-mute, .fx-volume, .fx-test, .fx-enable, button.sound-btn, [aria-label="Alert volume"]').length,
+        html: document.querySelector('.dv-soundbar')?.outerHTML.slice(0, 600)}));
+      assert.equal(snd.ctl, 1, 'one sound control'); assert.deepEqual(snd.kids, ['fx-sound'], 'one button in it'); assert.equal(snd.other, 0, `${tag}: no other sound control ${snd.html}`);
+      if (!phone) { assert.ok(snd.inV2, 'sound control inside desk v2'); assert.ok(snd.vis, `${tag}: the sound button is visible: ${snd.html}`); }
       // T-409 / U1: the NIFTY market-context card: one collapsed line in the header row, expandable, read-only
       await page.waitForFunction(() => /Trend up/.test(document.querySelector('.dv-ctxtext')?.textContent || ''));
       const ctx0 = await page.evaluate(() => { const l = document.querySelector('.dv-ctxline').getBoundingClientRect(), s = document.querySelector('.dv-strip').getBoundingClientRect();
@@ -1188,7 +1194,7 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       if (!phone) {
         const ov = await page.evaluate(() => {
           const right = (document.querySelector('#desk-v2.dv-3col > .dv-right') || document.getElementById('desk-v2')).getBoundingClientRect();
-          const kids = [...document.querySelectorAll('.dv-hdrrow .dv-ctxline, .dv-hdrrow .dw-chip, .dv-hdrrow .dw-why, .dv-hdrrow .dv-soundlabel, .dv-hdrrow #fx-ctl > *, .dv-hdrrow .sound-btn')]
+          const kids = [...document.querySelectorAll('.dv-hdrrow .dv-ctxline, .dv-hdrrow .dw-chip, .dv-hdrrow .dw-why, .dv-hdrrow .dv-soundlabel, .dv-hdrrow #fx-ctl > *')]
             .filter(n => n.offsetParent !== null && getComputedStyle(n).display !== 'none').map(n => ({n: n.className || n.tagName, r: n.getBoundingClientRect(), cut: n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).overflow === 'hidden'}));
           const hit = [];
           for (let i = 0; i < kids.length; i += 1) for (let j = i + 1; j < kids.length; j += 1) {

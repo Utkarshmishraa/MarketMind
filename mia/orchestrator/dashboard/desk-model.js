@@ -1860,15 +1860,14 @@
     if (flashing && typeof fx.setBaseTitle === 'function') { fx.setBaseTitle(title); return {title, write: false}; }
     return {title, write: true};
   }
-  // Desk v2 hides #app, where alerts-fx.js (URGENT banner, Enable sound / mute / volume / Sound test) and trade-alarm.js
-  // (entry-alarm banner, speaker button) mount. Move those same nodes (listeners intact, nothing duplicated) into the v2
+  // Desk v2 hides #app, where alerts-fx.js (URGENT banner; T-909: the sound on / off button of a stand-alone desk) and
+  // trade-alarm.js (entry-alarm banner) mount. Move those same nodes (listeners intact, nothing duplicated) into the v2
   // hosts. `doc` needs getElementById / querySelector; returns how many nodes moved. v1 never calls this.
   function adoptAlertControls(doc, hosts) {
     if (!doc || !hosts) return 0;
     let moved = 0;
     const put = (node, host) => { if (node && host && node.parentNode !== host) { host.appendChild(node); moved += 1; } };
     put(doc.getElementById('fx-ctl'), hosts.controls);
-    put(doc.querySelector('button.sound-btn'), hosts.controls);
     put(doc.getElementById('fx-banner'), hosts.banners);
     put(doc.querySelector('aside.trade-alarm'), hosts.banners);
     return moved;

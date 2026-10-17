@@ -41,14 +41,13 @@
 .fx-more { cursor: pointer; }
 .fx-more[hidden] { display: none; }
 
-/* header sound control */
-.fx-ctl { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
-.fx-ctl button { font: inherit; font-size: 13px; padding: 2px 8px; border-radius: 10px; cursor: pointer; border: 1px solid rgba(148, 163, 184, .5); background: transparent; color: inherit; }
-.fx-ctl .fx-enable { border-color: rgb(var(--fx-warn)); background: rgba(var(--fx-warn), .18); font-weight: 700; }
-.fx-ctl[data-muted="true"] .fx-mute { opacity: .7; text-decoration: line-through; }
-.fx-ctl .fx-volume { width: 64px; }
-.fx-ctl [hidden] { display: none; }
-@media (max-width: 700px) { .fx-ctl .fx-volume, .fx-ctl .fx-test { display: none; } }
+/* T-909: the stand-alone desk's ONE sound on / off button (framed by the app, the shell's top bar has it and the desk none).
+   Every state keeps the same width (the widest label is reserved), so turning sound on or off moves nothing. */
+.fx-ctl { position: relative; display: inline-flex; flex: 0 0 auto; align-items: center; font-size: 13px; }
+.fx-ctl button { font: inherit; font-size: 13px; padding: 2px 8px; border-radius: 10px; cursor: pointer; border: 1px solid rgba(148, 163, 184, .5); background: transparent; color: inherit;
+  min-width: 13ch; white-space: nowrap; }
+.fx-ctl[data-sound="blocked"] .fx-sound { border-color: rgb(var(--fx-warn)); background: rgba(var(--fx-warn), .18); font-weight: 700; }
+.fx-ctl[data-sound="off"] .fx-sound { opacity: .8; text-decoration: line-through; }
 
 /* reduced motion: no animation anywhere, a strong static outline instead */
 @media (prefers-reduced-motion: reduce) {
@@ -64,18 +63,3 @@
 @keyframes fx-decide { 0%, 100% { background-color: rgba(var(--fx-info), .10); } 50% { background-color: rgba(var(--fx-info), .22); } }   /* 0.33 Hz */
 @media (prefers-reduced-motion: reduce) { .queue-row.fx-decide { animation: none !important; } }
 .fx-reduced .queue-row.fx-decide { animation: none !important; }
-
-/* header: the sound controls collapse to two icon buttons below 1500 px (they overflowed the header by 177 px at 1366 and 28 px at 390);
-   volume and "Sound test" appear in a small drop-down while the group is hovered or focused. Buttons keep their aria-label / title. */
-.fx-ctl { position: relative; flex: 0 0 auto; }
-@media (max-width: 1499px) {
-  .fx-ctl .fx-enable, .fx-ctl .fx-mute { font-size: 0; padding: 2px 8px; min-width: 28px; }
-  .fx-ctl .fx-enable::before, .fx-ctl .fx-mute::before { font-size: 14px; line-height: 1.2; content: '\266A'; }
-  .fx-ctl[data-muted="true"] .fx-mute { text-decoration: none; }
-  .fx-ctl[data-muted="true"] .fx-mute::before { text-decoration: line-through; content: '\266A'; opacity: .6; }
-  .fx-ctl .fx-enable::after { content: '!'; font-size: 12px; font-weight: 700; margin-left: 1px; }
-  .fx-ctl .fx-volume, .fx-ctl .fx-test { display: none; position: absolute; right: 0; z-index: 50; background: var(--surface, #0e0e16); }
-  .fx-ctl .fx-volume { top: calc(100% + 4px); width: 96px; padding: 4px 6px; border-radius: 8px; }
-  .fx-ctl .fx-test { top: calc(100% + 30px); }
-  .fx-ctl:hover .fx-volume, .fx-ctl:hover .fx-test, .fx-ctl:focus-within .fx-volume, .fx-ctl:focus-within .fx-test { display: block; }
-}

@@ -203,9 +203,9 @@
   // T-612.7 (user Q3, 9 Oct ~20:05: no P&L or trade bookkeeping on the desk): the P&L pill is not in the strip; the
   // risk pill keeps the day budget used and the open risk (inputs to approving), with no P&L figure
   strip.append(phaseEl, qNifty, qBank, qVix, pRO, pKite, pInsight, pMode, pRisk, pDisc, pLoad, el('span', 'dv-grow'), viewSeg, liveSeg, refreshBtn, refreshed, tourSlot, helpBtn);
-  // 8 Oct (live): sound controls (alerts-fx Enable sound / mute / volume / Sound test + the entry-alarm speaker) live in
-  // #app, which v2 hides; they are moved into a slim header row under the strip (same nodes, listeners intact, never
-  // duplicated; the strip itself stays one row). Its height is fixed from the first paint, so adopting moves nothing.
+  // 8 Oct (live): the alerts-fx sound control lives in #app, which v2 hides; it is moved into this group (same node,
+  // listeners intact, never duplicated). T-909 (owner 17 Oct): ONE sound on / off button. Framed by the app, it is the
+  // shell's top-bar button and the desk shows no sound group at all; stand-alone, alerts-fx's single button sits here.
   const soundBar = el('div', 'dv-soundbar'); soundBar.setAttribute('aria-label', 'Alert sound');
   const fxSlot = el('span', 'dv-fxslot'); fxSlot.id = 'dv-fxslot';
   soundBar.append(el('span', 'dv-soundlabel', 'Alert sound'), fxSlot);
@@ -262,11 +262,8 @@
   // the phone stays read-only and silent (pRO): nothing is moved there; its CRITICAL lines are the desk's own banners
   const adoptFx = () => {
     if (isPhone()) { soundBar.hidden = true; return 0; }
-    soundBar.hidden = false;
+    soundBar.hidden = document.body.classList.contains('embedded-workspace');   // T-909: framed, the shell's top bar has the button
     const n = M.adoptAlertControls(document, {controls: fxSlot, banners: fxBanners});
-    // T-854: in the top strip the Sound test button reads "Test" (its accessible name and tooltip keep "Sound test")
-    const t = fxSlot.querySelector('.fx-test');
-    if (t && t.textContent === 'Sound test') { t.textContent = 'Test'; t.setAttribute('aria-label', 'Sound test'); }
     // T-888: alerts-fx writes the instrument and the message as separate short runs; a message still over 12 words is cut
     // at a phrase boundary (never "Stop level reached: your plan"), the full line stays the title
     for (const msg of fxBanners.querySelectorAll('.fx-banner-msg')) {
@@ -490,8 +487,10 @@
       .forEach(([k, v]) => keys.append(el('kbd', null, k), el('span', null, v)));
     const settings = el('div');
     const tools = document.querySelector('.topbar-tools');
-    adoptFx();   // the sound controls stay in the strip (8 Oct); the rest of the old header tools move here
-    settings.appendChild(el('p', 'dv-note', 'Sound: Enable sound, mute, volume and Sound test are in the Alert sound row under the strip.'));
+    adoptFx();   // the sound button stays in the strip (8 Oct); the rest of the old header tools move here
+    settings.appendChild(el('p', 'dv-note', document.body.classList.contains('embedded-workspace')
+      ? "Sound: one on / off button in the app's top bar (loudness = your system volume)."
+      : 'Sound: one on / off button in the strip (loudness = your system volume).'));
     if (tools) settings.appendChild(tools);
     pop.replaceChildren(el('h3', null, 'Keys (no key approves or rejects)'), keys, el('h3', null, 'Sound, alerts/day, density, Learn'), settings,
       el('h3', null, 'Learn mode'), btn(learnOn() ? 'Learn mode: ON (switch off)' : 'Learn mode: OFF (switch on)', 'dv-btn-small', () => { window.MIA_COACH?.setLearn?.(!learnOn()); ui.caseSig = null; render(true); buildPop(); }, 'Adds one explanation line per case-file step; never opens anything by itself'),

@@ -164,3 +164,11 @@ T-737 makes the chart's idea rail show the original firing time on the idea card
 
 - `t610-live-chart-layout.spec.ts/live-chart-option-pair-1366x768-linux.png` — laptop pair captures the selected idea's trigger timestamp beside its status.
 - `t610-live-chart-layout.spec.ts/live-chart-option-pair-1673x908-linux.png` — wide pair captures the same trigger timestamp beside its status.
+
+T-909 (owner 17 Oct: one sound on / off button on every page) adds the button to the shared top bar, so every baseline
+that captures the header changed there and nowhere else (each old/new pair reviewed: page content and fixture values are
+identical; on the one-row header the button takes about 83 px, so one page link moves into the overflow list, e.g. News
+into "More (10)" at 1366 px). Refreshed: `session-research-tools` (2), `t552 dashboard-v2` (2), `t595 portfolio` (2),
+`t607 personal-trades-v2` (2), `t608 market-insight-v2` (2), `t610 live-chart` and `live-chart-option-pair` (4), `t629`
+one-screen pages (6), `t640 chain` and `confluence` drawers (4, the header is inside the drawer capture). All 122
+comparisons passed on HEAD before the change.

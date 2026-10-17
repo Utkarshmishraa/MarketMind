@@ -277,18 +277,19 @@ test('8 Oct: the desk title composes with the alerts-fx "(!)" flash instead of o
   assert.doesNotMatch(v2, /document\.title = crit \?/);   // the old unconditional overwrite is gone
   assert.match(v2, /M\.composeTitle\(/);
 });
-test('8 Oct: desk v2 shows the sound controls and the URGENT / entry-alarm banners (moved, never duplicated)', () => {
+test('8 Oct: desk v2 shows the sound button and the URGENT / entry-alarm banners (moved, never duplicated)', () => {
   const node = id => ({id, parentNode: null});
   const host = name => ({name, appendChild(n) { if (n.parentNode && n.parentNode.kids) n.parentNode.kids.delete(n); n.parentNode = this; this.kids.add(n); }, kids: new Set()});
   const app = host('app');
+  // T-909: the entry-alarm speaker button is gone (the one sound on / off button governs the entry alarm too)
   const nodes = {'fx-ctl': node('fx-ctl'), 'button.sound-btn': node('speaker'), 'fx-banner': node('fx-banner'), 'aside.trade-alarm': node('alarm')};
   Object.values(nodes).forEach(n => app.appendChild(n));
   const doc = {getElementById: id => nodes[id] || null, querySelector: q => nodes[q] || null};
   const hosts = {controls: host('strip'), banners: host('banners')};
-  assert.equal(M.adoptAlertControls(doc, hosts), 4);
-  assert.deepEqual([...hosts.controls.kids].map(n => n.id), ['fx-ctl', 'speaker']);
+  assert.equal(M.adoptAlertControls(doc, hosts), 3);
+  assert.deepEqual([...hosts.controls.kids].map(n => n.id), ['fx-ctl']);
   assert.deepEqual([...hosts.banners.kids].map(n => n.id), ['fx-banner', 'alarm']);
-  assert.equal(app.kids.size, 0);                         // moved, not copied
+  assert.deepEqual([...app.kids].map(n => n.id), ['speaker']);   // moved, not copied; a stray old speaker is never adopted
   assert.equal(M.adoptAlertControls(doc, hosts), 0);      // idempotent (runs on every render)
   assert.equal(M.adoptAlertControls({getElementById: () => null, querySelector: () => null}, hosts), 0);   // alerts-fx not loaded yet
   const v2 = fs.readFileSync(path.join(dash, 'desk-v2.js'), 'utf8');

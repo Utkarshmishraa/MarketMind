@@ -90,7 +90,7 @@ test('louder: voices go through master gain -> limiter -> speakers, never straig
   const peak = Math.max(...log.gains);
   assert.ok(peak > 0.7 * 0.22 * 3, `louder than the old 0.7 x 0.22 voice (${peak})`);
   assert.ok(peak <= 1, `voice peak never above full scale (${peak})`);
-  assert.equal(fx.CONFIG.loud.default_volume, 1);
+  assert.equal(fx.CONFIG.loud.default_volume, undefined);   // T-909: no volume setting; full level, the system volume decides
   // the bus is made once per context
   const before = log.connects.filter(([a]) => a === 'compressor').length;
   fx.synth(ac, 'chime', 1);
@@ -110,9 +110,6 @@ test('the CRITICAL siren is longer and plays twice; a warn siren and other sound
   fx.synth(ac, 'siren', 1, 2);
   assert.equal(log.oscStops.length, fx.TONES.siren.length * 2);
   assert.ok(Math.max(...log.oscStops) > fx.toneLength('siren') * 2, 'the second siren follows the first');
-  const plan = fx.soundTestPlan();
-  assert.deepEqual(plan.map(p => [p.name, p.times]), [['siren', 2], ['coins', 1], ['chime', 1]]);
-  assert.ok(plan[1].at_ms > fx.toneLength('siren') * 2 * 1000 && plan[2].at_ms > plan[1].at_ms, 'the test never overlaps');
 });
 
 // ── APPROACHING: flash + chime once, coalesced, never the siren ──────────────────────────────────────────────────────

@@ -11,7 +11,8 @@ const TELL_EVERY_MS = 5000;
 export const DESK_WAIT_MS = 10000;
 
 /**
- * env = {storage, now, id, post(target, message, origin), originAllowed(origin), onPrefs(prefs), onFired(ids), onChange(owner)}.
+ * env = {storage, now, id, post(target, message, origin), originAllowed(origin), onFired(ids), onChange(owner)}.
+ * T-909: the desk no longer sends its sound preference; the shell's top-bar button owns it.
  */
 export function createShellSound(env = {}) {
   const now = env.now || (() => Date.now());
@@ -45,7 +46,6 @@ export function createShellSound(env = {}) {
       if (!d || d.mm !== 'desk-hello' || !ev.source || !(env.originAllowed ? env.originAllowed(ev.origin) : false)) return false;
       const changed = !deskConnected() || desk.source !== ev.source;
       desk = {source: ev.source, origin: ev.origin && ev.origin !== 'null' ? ev.origin : '*', at: now()};
-      if (d.prefs && typeof d.prefs === 'object') env.onPrefs?.(d.prefs);
       if (Array.isArray(d.fired)) env.onFired?.(d.fired.map(String).slice(-200));
       if (d.focused) focusedAt = now();
       if (changed || d.focused) sync(); else tell();

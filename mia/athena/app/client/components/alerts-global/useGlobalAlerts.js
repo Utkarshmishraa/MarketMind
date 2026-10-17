@@ -5,7 +5,9 @@
 //     only the tab that owns sound keeps reading (review must-fix 3); every other hidden tab pauses;
 //   - applies the desk's own rules (alerts-fx.js classify / plan: CRITICAL, quiet window, flood mode, mute, the new-idea
 //     chime policy) to decide the banner and the sounds;
-//   - plays the siren / coins / chime ONLY when this tab owns sound and no desk frame plays for it (coordinator.js).
+//   - plays the siren / coins / chime ONLY when this tab owns sound and no desk frame plays for it (coordinator.js);
+//   - T-909: owns the ONE sound on / off button of the app (shown in the top bar through sound-toggle.js). Its click is the
+//     browser's audio gesture; on / off is saved (mia-fx-prefs) and told to the Desk frame; sounds play at full level.
 // Read-only GETs, plus one POST /alerts/ack when the user presses Acknowledge (= seen; never offered on a read-only session).
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {orchestratorBaseUrl, orchestratorDashboardUrl} from '@/lib/backend-transport';
@@ -13,7 +15,8 @@ import fx from './fx';
 import {createShellSound} from './coordinator';
 import {deskAudioRequest} from './desk-audio';
 import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, DAY_POLICY_PATH, FIRED_KEY, MONITOR_PATH, PREFS_KEY, ackBody, bannerItems,
-  bannerLine, evaluate, readDaySet, readPrefs, soundsToPlay, writeDaySet} from './model';
+  bannerLine, evaluate, readDaySet, readPrefs, soundsToPlay, writeDaySet, writePrefs} from './model';
+import {isSoundToggleEvent, soundToggle} from './sound-toggle';
 
 const POLICY_MS = 300000;
 const storage = () => { try { return window.localStorage; } catch { return null; } };
@@ -56,12 +59,22 @@ export function useGlobalAlerts(pathname) {
     if (fresh) setAnnounce(`Critical: ${bannerLine(fresh)}`);   // announced once per new alert, not on a route change
   }, [s]);
 
+  // T-909: what the top-bar button shows (on / off, and whether the browser still blocks audio)
+  const publish = useCallback(() => soundToggle.set({muted: readPrefs(storage()).muted, ready: soundReady()}), [s]);
+  // T-803 / T-909: tell every Desk frame this shell's audio state and the on / off (it plays through this audio)
+  const tellFrames = useCallback(() => {
+    const msg = {mm: 'shell-audio', v: 1, running: soundReady(), muted: readPrefs(storage()).muted};
+    const origins = [window.location.origin, dashboardOrigin()].filter(Boolean);
+    for (let i = 0; i < window.frames.length; i++) {
+      for (const origin of origins) { try { window.frames[i].postMessage(msg, origin); } catch { /* other origin */ } }
+    }
+  }, [s]);
+
   const playEffect = useCallback((e, repeat) => {
-    const prefs = readPrefs(storage());
-    if (prefs.muted || prefs.volume <= 0 || !soundReady()) return false;
+    if (readPrefs(storage()).muted || !soundReady()) return false;
     if (!fx.soundBudget(s.budget, Date.now(), e.severity, e.dedupe)) return false;
     if (!repeat && !fx.coalesce(s.coal, Date.now(), e.sound, coalesceMs())) return false;
-    return fx.synth(s.audio, e.sound, prefs.volume, fx.soundTimes ? fx.soundTimes(e) : 1);   // 9 Oct: CRITICAL siren twice
+    return fx.synth(s.audio, e.sound, 1, fx.soundTimes ? fx.soundTimes(e) : 1);   // full level; 9 Oct: CRITICAL siren twice
   }, [s]);
 
   // One payload: banner items for every tab; sounds (and the shared "already handled" ids) only in the tab that plays.
@@ -83,8 +96,8 @@ export function useGlobalAlerts(pathname) {
       if (freshIdeas.length) {
         const byId = new Map(ideas.map((i) => [String(i && i.event_id), i]));
         const loud = freshIdeas.filter((id) => fx.newIdeaSound(byId.get(id), s.policy, now).sound);
-        if (loud.length && fx.chimeAllowed(ctx) && soundReady() && !(prefs.muted || prefs.volume <= 0)
-          && fx.soundBudget(s.budget, now, 'warn', null) && fx.coalesce(s.coal, now, 'chime', coalesceMs())) fx.synth(s.audio, 'chime', prefs.volume);
+        if (loud.length && fx.chimeAllowed(ctx) && soundReady() && !prefs.muted
+          && fx.soundBudget(s.budget, now, 'warn', null) && fx.coalesce(s.coal, now, 'chime', coalesceMs())) fx.synth(s.audio, 'chime', 1);
       }
       const handled = [...effects.filter((e) => e.isNew && e.visual !== 'none').map((e) => e.id), ...freshIdeas.map((id) => `idea:${id}`)];
       if (handled.length) { handled.forEach((id) => fired.add(id)); writeDaySet(store, FIRED_KEY, day, fired); }
@@ -123,12 +136,9 @@ export function useGlobalAlerts(pathname) {
       if (!s.audio) { const Ctx = window.AudioContext || window.webkitAudioContext; if (Ctx) s.audio = new Ctx(); }
       if (s.audio && s.audio.state !== 'running' && s.audio.resume) await s.audio.resume();
     } catch { /* needs a user gesture; retried on the next one */ }
+    publish();
     if (!soundReady()) return;
-    // T-803 RECURRING: tell the Desk frame at once (it plays through this audio; it asked once at its load)
-    const origins = [window.location.origin, dashboardOrigin()].filter(Boolean);
-    for (let i = 0; i < window.frames.length; i++) {
-      for (const origin of origins) { try { window.frames[i].postMessage({mm: 'shell-audio', v: 1, running: true}, origin); } catch { /* other origin */ } }
-    }
+    tellFrames();   // T-803 RECURRING: tell the Desk frame at once (it plays through this audio; it asked once at its load)
     const now = Date.now(), store = storage();
     const acked = readDaySet(store, ACKED_KEY, today());
     for (const [id, p] of s.pending) {   // played once if still fresh and not acknowledged (alerts-fx waitAudio rule)
@@ -137,7 +147,21 @@ export function useGlobalAlerts(pathname) {
         && playEffect(p.eff, false) && p.eff.repeat) s.repeats.set(id, {eff: p.eff, plays: 1, next: now + p.eff.repeat.every_s * 1000});
     }
     setSoundBlocked(false);
-  }, [s, playEffect]);
+  }, [s, playEffect, publish, tellFrames]);
+
+  // T-909: the top-bar button. Sound off -> on (this click is also the browser's audio gesture); on but the browser still
+  // blocks audio -> only unlock; on -> off. CRITICAL banners never depend on it (only audio is muted).
+  const toggleSound = useCallback(async () => {
+    const act = fx.soundAction({muted: readPrefs(storage()).muted, ready: soundReady()});
+    if (act === 'off') {
+      writePrefs(storage(), true);
+      publish(); tellFrames();
+      return;
+    }
+    if (act === 'on') writePrefs(storage(), false);
+    await enableSound();
+    publish(); tellFrames();
+  }, [s, enableSound, publish, tellFrames]);
 
   const ack = useCallback((item) => {
     const store = storage(), day = today();
@@ -159,7 +183,6 @@ export function useGlobalAlerts(pathname) {
       id: `s-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`,
       post: (target, msg, origin) => target.postMessage(msg, origin),
       originAllowed: (o) => allowed.has(o),
-      onPrefs: (p) => { try { storage()?.setItem(PREFS_KEY, JSON.stringify({muted: p.muted === true, volume: Number(p.volume)})); } catch { /* blocked */ } },
       onFired: (ids) => { const store = storage(), day = today(), set = readDaySet(store, FIRED_KEY, day); ids.forEach((id) => set.add(id)); writeDaySet(store, FIRED_KEY, day, set); },
     });
     s.coord = coord;
@@ -170,8 +193,8 @@ export function useGlobalAlerts(pathname) {
       // own needs a new gesture on every visit). Only from a same-origin / desk-origin frame, only known tones.
       const ask = deskAudioRequest(ev, window, allowed, fx.TONES);
       if (ask) {
-        if (ask.kind === 'state') ev.source.postMessage({mm: 'shell-audio', v: 1, running: soundReady()}, ev.origin);
-        else if (soundReady()) fx.synth(s.audio, ask.name, ask.volume, ask.times);
+        if (ask.kind === 'state') ev.source.postMessage({mm: 'shell-audio', v: 1, running: soundReady(), muted: readPrefs(storage()).muted}, ev.origin);
+        else if (soundReady() && !readPrefs(storage()).muted) fx.synth(s.audio, ask.name, 1, ask.times);   // T-909: the shell's button decides
         return;
       }
       if (coord.handleMessage(ev) && coord.deskConnected() && s.items.length) show([]);
@@ -185,9 +208,13 @@ export function useGlobalAlerts(pathname) {
     };
     const onStorage = (ev) => {
       coord.onStorage(ev);
+      if (ev && ev.key === PREFS_KEY) { publish(); tellFrames(); }   // T-909: the button was pressed in another tab
       if (ev && ev.key === ACKED_KEY && s.monitor && !coord.deskConnected()) ingest(s.monitor);   // acknowledged in another tab
     };
-    const unlock = () => { enableSound(); };
+    // the first gesture anywhere unlocks audio; the sound button's own click is left to the button (it acts on what it showed)
+    const unlock = (ev) => { if (!isSoundToggleEvent(ev)) enableSound(); };
+    const detach = soundToggle.attach(toggleSound);
+    publish();
     const onHide = () => coord.leave();
     window.addEventListener('message', onMessage);
     window.addEventListener('focus', onFocus);
@@ -200,6 +227,7 @@ export function useGlobalAlerts(pathname) {
     const first = setTimeout(() => { if (coord.shouldPoll(document.hidden)) poll(); }, 1500);   // the desk frame says hello first
     const tick = setInterval(() => {
       coord.tick();
+      publish();   // T-909: the button follows the browser suspending or resuming audio
       const now = Date.now();
       if (coord.deskConnected()) { if (s.items.length) show([]); }
       else if (coord.shouldPoll(document.hidden) && now - s.lastPoll >= ALERTS_POLL_MS) poll();
@@ -226,13 +254,14 @@ export function useGlobalAlerts(pathname) {
       document.removeEventListener('visibilitychange', onVisible);
       document.removeEventListener('pointerdown', unlock, true);
       document.removeEventListener('keydown', unlock, true);
+      detach();
       coord.stop(); s.coord = null;
       if (s.savedTitle !== null) { document.title = s.savedTitle; s.savedTitle = null; }
     };
-  }, [s, poll, ingest, show, enableSound, playEffect]);
+  }, [s, poll, ingest, show, enableSound, playEffect, publish, tellFrames, toggleSound]);
 
   useEffect(() => { s.coord?.setPath(pathname); }, [s, pathname]);
 
   const deskHere = Boolean(s.coord?.deskConnected());
-  return {items: deskHere ? [] : items, readOnly, soundBlocked, announce, ack, enableSound};
+  return {items: deskHere ? [] : items, readOnly, soundBlocked, announce, ack};
 }

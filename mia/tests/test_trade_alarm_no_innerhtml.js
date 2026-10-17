@@ -10,7 +10,8 @@ const read = f => fs.readFileSync(path.join(dash, f), 'utf8');
 
 test('trade-alarm.js has no innerHTML', () => {
   assert.doesNotMatch(read('trade-alarm.js'), /innerHTML/);
-  assert.match(read('trade-alarm.js'), /createElementNS/);
+  // T-909: its speaker icon (the only node it built with createElementNS) went with its speaker button
+  assert.match(read('trade-alarm.js'), /document\.createElement\('aside'\)/);
 });
 
 test('early-exit label says review the position, not a stop, and drops the "lost R" claim', () => {

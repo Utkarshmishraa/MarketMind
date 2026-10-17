@@ -10,7 +10,7 @@ export const DAY_POLICY_PATH = '/api/orchestrator/desk/day-policy';
 export const ALERTS_POLL_MS = 15000;
 export const FIRED_KEY = 'mm-alert-fired';   // ids an owner tab (or the desk) already handled, per IST day, same origin
 export const ACKED_KEY = 'mm-alert-acked';   // ids acknowledged in this browser, per IST day (server acks are read too)
-export const PREFS_KEY = 'mia-fx-prefs';     // the desk's own mute / volume key (shared with /orchestrator-ui on this origin)
+export const PREFS_KEY = fx.PREFS_KEY;       // T-909: the one sound on / off (shared with /orchestrator-ui on this origin)
 // The shell plays the desk's three sound families only (siren = stop / money at risk, coins = exit as planned, chime = idea).
 export const SHELL_SOUNDS = Object.freeze(['siren', 'coins']);
 
@@ -20,14 +20,15 @@ const str = (v) => (v === null || v === undefined ? '' : String(v));
 /** CRITICAL for the global banner: a critical desk event, or a stop approaching on a held trade (alerts-fx rules). */
 export const isBannerEffect = (e) => Boolean(e) && e.visual !== 'none' && (e.severity === 'critical' || e.event === 'STOP_APPROACHING');
 
-// 9 Oct 2026 (user: louder): default volume 100 % (alerts-fx loud.default_volume); a saved volume equal to the old default
-// (0.7, never moved) counts as the new default, exactly as the desk reads it.
-export function readPrefs(storage, defaults = (fx.CONFIG.loud && fx.CONFIG.loud.default_volume) || fx.CONFIG.sound.default_volume) {
-  let p = null;
-  try { p = JSON.parse(storage?.getItem(PREFS_KEY) || 'null'); } catch { p = null; }
-  const old = p && p.v !== 2 && Number(p.volume) === Number(fx.CONFIG.sound.default_volume);
-  const volume = !old && Number.isFinite(Number(p?.volume)) ? Math.min(1, Math.max(0, Number(p.volume))) : defaults;
-  return {muted: p?.muted === true, volume};
+// T-909 (owner 17 Oct): sound on / off only, read and written exactly as the desk does (alerts-fx readSoundPrefs): an old
+// saved volume is ignored, an old mute is honoured. Sounds play at full level; the system volume decides loudness.
+export function readPrefs(storage) {
+  let raw = null;
+  try { raw = storage?.getItem(PREFS_KEY) ?? null; } catch { raw = null; }
+  return fx.readSoundPrefs(raw);
+}
+export function writePrefs(storage, muted) {
+  try { storage?.setItem(PREFS_KEY, fx.soundPrefsValue(muted)); } catch { /* preference store blocked */ }
 }
 
 /** A per-day id set from storage (an earlier day's set is empty). */
@@ -46,11 +47,11 @@ export function fxContext({monitor, now, fired, acked, prefs, soundReady}) {
   const policy = monitor?.alerts_policy?.enabled ? monitor.alerts_policy : null;
   const quiet = Boolean(policy && policy.quiet_from && policy.quiet_until && now >= Date.parse(policy.quiet_from) && now < Date.parse(policy.quiet_until));
   const flood = Boolean(policy && monitor?.alert_stats?.flood);
-  return {fired, acked, quiet, flood, reduced: false, muted: Boolean(prefs?.muted) || !(Number(prefs?.volume) > 0), soundReady: Boolean(soundReady)};
+  return {fired, acked, quiet, flood, reduced: false, muted: Boolean(prefs?.muted), soundReady: Boolean(soundReady)};
 }
 
 /** alerts-fx classify + plan for one payload. */
-export function evaluate({monitor, now, fired = new Set(), acked = () => false, prefs = {muted: false, volume: 0.7}, soundReady = true}) {
+export function evaluate({monitor, now, fired = new Set(), acked = () => false, prefs = {muted: false}, soundReady = true}) {
   if (!monitor) return {effects: [], ctx: null};
   const ctx = fxContext({monitor, now, fired, acked, prefs, soundReady});
   const effects = fx.plan(fx.classify({now, alerts: monitor.alerts || [], active: monitor.active || [], day: fx.istDayOf(now)}), ctx);

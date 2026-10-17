@@ -90,11 +90,15 @@ const SIREN = [620, 960, 620, 960, 620, 960], COINS = [2093, 2637, 2349, 3136, 2
     return page;
   };
   try {
-    // 1 ── CRITICAL stop hit before the browser has audio: row + banner + "Enable sound" chip; one click then plays the stop siren once ──
+    // 1 ── CRITICAL stop hit before the browser has audio: row + banner + the one sound button saying "Enable sound"; one click then plays the stop siren once ──
     S.alerts = []; S.policy = null; S.stats = null; S.picks = [['ITC', 'WATCHING'], ['SBIN', 'WATCHING']];
     const page = await openFresh({config: FAST});
     await page.waitForSelector('.pk-row.pk-data');
-    assert.equal(await page.locator('#fx-ctl .fx-enable').isVisible(), true, 'Enable sound chip until the first click');
+    // T-909: the stand-alone desk's ONE sound button (no chip, mute, volume or Sound test); it says Enable sound until the first click
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#fx-ctl > *')].map(n => n.className)), ['fx-sound']);
+    assert.equal(await page.locator('#fx-ctl .fx-sound').textContent(), 'Enable sound');
+    assert.equal(await page.locator('#fx-ctl').getAttribute('data-sound'), 'blocked');
+    assert.equal(await page.locator('[aria-label="Alert volume"], .fx-volume, .fx-mute, .fx-test, .fx-enable, button.sound-btn').count(), 0, 'T-909: no other sound control');
     assert.equal(await page.locator('#fx-banner').isHidden(), true);
     S.alerts = [al('a-stop', 'STOP_HIT', 'critical')];
     await refresh(page);
@@ -106,11 +110,11 @@ const SIREN = [620, 960, 620, 960, 620, 960], COINS = [2093, 2637, 2349, 3136, 2
     assert.equal((await osc(page)).length, 0, 'no sound before a user gesture');
     assert.match(await page.locator('#fx-banner').textContent(), /click Enable sound/);
     await page.screenshot({path: path.join(SHOTS, 'a-stop-before-enable.png')});
-    await page.locator('#fx-ctl .fx-enable').click();
+    await page.locator('#fx-ctl .fx-sound').click();
     await sleep(1300);
     let tones = await osc(page);
     assert.ok(tones.length >= 4 && tones[0].f === 620 && tones[0].type === 'sawtooth', 'stop siren played after enabling: ' + JSON.stringify(tones.slice(0, 2)));
-    assert.equal(await page.locator('#fx-ctl .fx-enable').isVisible(), false);
+    assert.equal(await page.locator('#fx-ctl .fx-sound').textContent(), 'Sound on', 'T-909: the Enable sound click only unlocked (sound stays on)');
     // repeat every 1 s (test config) up to 3 plays in total, then silence
     await sleep(3500);
     tones = await osc(page);
@@ -181,20 +185,28 @@ const SIREN = [620, 960, 620, 960, 620, 960], COINS = [2093, 2637, 2349, 3136, 2
     await page.screenshot({path: path.join(SHOTS, 'e-needs-decision.png')});
     S.queue = [qItem('q1', 'NIFTY26OCT24500CE', 'APPROVED')]; await refresh(page);
     assert.doesNotMatch(await rowCls(page, '.queue-row[data-key="q1"]') || '', /fx-decide/, 'highlight clears when the item leaves pending');
-    // 7 ── mute persists across reload and silences sound while the visuals stay; volume is remembered ──
-    await page.locator('#fx-ctl .fx-mute').click();
-    await page.locator('#fx-ctl .fx-volume').fill('35');
+    // 7 ── T-909: the one button turns sound off; off persists across reload and silences sound while the visuals stay ──
+    await page.locator('#fx-ctl .fx-sound').click();
     await sleep(200);
+    assert.equal(await page.locator('#fx-ctl .fx-sound').textContent(), 'Sound off');
     const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('mia-fx-prefs')));
-    assert.deepEqual({muted: stored.muted, volume: stored.volume}, {muted: true, volume: 0.35});   // prefs also carry a version (9 Oct louder default migration)
+    assert.deepEqual(stored, {muted: true, v: 3}, 'on / off only, no volume');
     S.alerts = [al('a-m1', 'EARLY_EXIT_WARNING')];
     b = (await osc(page)).length; await refresh(page);
     assert.match(await rowCls(page, 'tr.mon-row[data-key="p1"]'), /fx-warn/);
     assert.equal((await osc(page)).length, b, 'muted: no sound');
     await page.reload({waitUntil: 'domcontentloaded'}); await page.waitForSelector('#fx-ctl');
-    assert.equal(await page.locator('#fx-ctl').getAttribute('data-muted'), 'true');
-    assert.equal(await page.locator('#fx-ctl .fx-volume').inputValue(), '35');
+    assert.equal(await page.locator('#fx-ctl').getAttribute('data-sound'), 'off');
+    assert.equal(await page.locator('#fx-ctl .fx-sound').getAttribute('aria-pressed'), 'false');
     await page.screenshot({path: path.join(SHOTS, 'f-header-control-muted.png')});
+    // one click turns it back on and is the browser's audio gesture too (no second "Enable sound" click)
+    await page.locator('#fx-ctl .fx-sound').click(); await sleep(300);
+    assert.equal(await page.locator('#fx-ctl .fx-sound').textContent(), 'Sound on');
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('mia-fx-prefs'))), {muted: false, v: 3});
+    // an old saved volume is ignored (full level), an old mute is honoured
+    await page.evaluate(() => localStorage.setItem('mia-fx-prefs', JSON.stringify({muted: true, volume: 0.35, v: 2})));
+    await page.reload({waitUntil: 'domcontentloaded'}); await page.waitForSelector('#fx-ctl');
+    assert.deepEqual(await page.evaluate(() => window.MIA_ALERT_FX.prefs()), {muted: true});
     await page.context().close();
 
     // 8 ── de-dup survives a page reload (sessionStorage) and the CRITICAL banner is restored without a second siren ──
