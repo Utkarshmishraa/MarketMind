@@ -2119,7 +2119,15 @@ class PersonalTracker(LivePriceMixin):
                 continue
             items.append(self._closed_view(pos, costs_cfg, costs_for))
         items.sort(key=lambda i: i["exit_at"])
+        # T-977: execution facts of each leg from the recorded orders (read only) and the period's exit-wait pattern
+        from trade_tracker import order_history
+        with self.repo.connect() as conn:
+            orders = order_history.load_orders(conn, {i["tradingsymbol"] for i in items})
+        thin_limit = order_history.thin_lots_limit()
+        for item in items:
+            item["execution"] = order_history.execution(item, orders, thin_limit)
         return {"from": start.isoformat(), "to": end.isoformat(), "source": SOURCE, "items": items,
+                "execution_summary": order_history.summary(items),
                 "superseded": superseded,
                 "costs_config_version": (costs_cfg or {}).get("config_version"),
                 "limitations": ["Per-leg entry, exit and P&L come from the day's fills (FIFO, "

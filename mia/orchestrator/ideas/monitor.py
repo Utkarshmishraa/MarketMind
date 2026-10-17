@@ -811,10 +811,55 @@ def _silenced(store, today) -> dict | None:
         return None
 
 
+def _option_leg(row: dict) -> bool:
+    symbol = str(row.get("tradingsymbol") or "").upper()
+    return not row.get("closing") and (symbol.endswith("CE") or symbol.endswith("PE"))
+
+
+async def _exit_values(state: dict, quotes, now: datetime) -> None:
+    """T-976: ``exit_value`` (liquidity.exit_value) on every open option row, plus that quote's exit facts. ONE batched
+    read (the option gate's own path: engine WebSocket first, then one Insight request, shared TTL cache) for the open
+    legs AND the pending cards' contracts, so the annotation that follows finds the cards in the cache and this read
+    still sends one request. Never raises: a failed read gives every row its labelled LTP fallback with the reason."""
+    from orchestrator.ideas import liquidity
+    rows = [r for r in state.get("active") or [] if _option_leg(r)]
+    if not rows:
+        return
+    contracts = [{"tradingsymbol": str(r["tradingsymbol"]).upper(), "instrument_token": r.get("instrument_token"),
+                  "lot_size": r.get("lot_size")} for r in rows]
+    for item in state.get("pending") or []:
+        contract = (item.get("payload") or {}).get("contract")
+        if isinstance(contract, dict) and contract.get("tradingsymbol"):
+            contracts.append(contract)
+    try:
+        answers = await quotes(contracts)
+        failed = None
+    except Exception as exc:  # noqa: BLE001 - every row then says why (labelled LTP fallback)
+        answers, failed = {}, f"option quote read failed ({type(exc).__name__})"
+    for row in rows:
+        answer = (answers or {}).get(str(row["tradingsymbol"]).upper())
+        if answer is None:
+            answer = (None, failed or "no live quote came back for this contract in this read")
+        row["exit_value"] = liquidity.exit_value(row, answer, now)
+        quote = answer[0] if isinstance(answer, tuple) and isinstance(answer[0], dict) else None
+        built = liquidity.build_quote(liquidity.chain_from_contract_quote(quote, row.get("underlying") or "")
+                                      if quote else None,
+                                      {"tradingsymbol": row["tradingsymbol"], "lot_size": row.get("lot_size")},
+                                      {}, now)
+        if quote is None:
+            built["reasons"] = [answer[1] if isinstance(answer, tuple) and answer[1] else "no live quote"]
+            built["facts"] = liquidity.quote_facts(built)
+        row["exit_liquidity"] = {"facts": built["facts"], "as_of": built.get("as_of"), "source": built.get("source")}
+
+
 async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotate: Callable[[list], Awaitable[None]],
                         segment: str | None = None, now: datetime | None = None,
-                        persist_early_exit: bool = False, bookkeeping: bool | None = None) -> dict:
+                        persist_early_exit: bool = False, bookkeeping: bool | None = None,
+                        quotes: Callable[[list], Awaitable[dict]] | None = None) -> dict:
     """GET /api/orchestrator/monitor body (§3).
+    ``quotes`` (T-976, the browser read only): liquidity.prefetch_contract_quotes. With it every open option position
+    carries ``exit_value`` (the exit at the fresh best bid, LTP only as a labelled fallback); without it (the worker pass,
+    tests) the rows are unchanged.
     ``persist_early_exit`` is True only for the server-side early-exit worker (early_exit.run_once, every
     worker_interval_seconds): that pass alone writes, running the lapse sweep, link lapses, auto-link and link closing
     first and filing early-exit warnings. T-442: the browser GET (False) never writes anything; it shows due lapses of
@@ -843,6 +888,8 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
                           writes), tracker())
     state = await asyncio.to_thread(stage_timing.timed, "build.read", _monitor_read, store, cfg, now, rows, body,
                                     persist_early_exit, writes)
+    if quotes is not None:
+        await _exit_values(state, quotes, now)
     await annotate(state["pending"])
     return await asyncio.to_thread(stage_timing.timed, "build.finish", _monitor_finish, store, cfg, now, rows, loaded_at,
                                    segment, tracker_reason, state)
@@ -1047,6 +1094,11 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
             item["already_approved"] = {"link_id": link["link_id"], "state": link["state"],
                                         "approved_at": link["approved_at"], "inbox_event_id": link["inbox_event_id"]}
     newest = lambda i: (_event_time(i).timestamp() if _event_time(i) else 0.0, i["event_id"])  # noqa: E731
+    # T-976 (lead decision 17 Oct, from T-973): an option entry whose live quote is THIN (router: liquidity.watch_only)
+    # is a watch-only card, not an entry alert: it leaves To approve (and so never chimes on the desk or in the app)
+    # and is listed in queue.watch_only with its "hard to exit" line. Never hidden; its status is unchanged.
+    watch_only = sorted((i for i in pending if i.get("watch_only")), key=newest, reverse=True)
+    pending = [i for i in pending if not i.get("watch_only")]
     blocked = sorted((i for i in pending if (i.get("risk_gate") or {}).get("verdict") == "BLOCK"), key=newest, reverse=True)
     items = sorted((i for i in pending if (i.get("risk_gate") or {}).get("verdict") != "BLOCK"), key=newest, reverse=True)
     held = sorted((i for i in store.inbox.select(statuses=[HELD_BACKTEST], categories=cfg["queue_categories"], limit=100000)
@@ -1058,6 +1110,7 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
         blocked = [i for i in blocked if i.get("segment") == segment]
         held = [i for i in held if i.get("segment") == segment]
         watch = [i for i in watch if i.get("segment") == segment]
+        watch_only = [i for i in watch_only if i.get("segment") == segment]
     by_segment = {s: 0 for s in ("FNO", "STOCK")}
     for item in (i for i in pending if (i.get("risk_gate") or {}).get("verdict") != "BLOCK"):
         by_segment[item.get("segment") or "FNO"] = by_segment.get(item.get("segment") or "FNO", 0) + 1
@@ -1074,8 +1127,9 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
         "mode": "LIVE", "as_of": _iso(now),
         "active": active, "active_reason": tracker_reason,
         "waiting": waiting,
-        "queue": {"items": items, "blocked": blocked, "held": held, "watch": watch,
-                  "counts": {"pending_by_segment": by_segment, "blocked": len(blocked), "held": len(held)}},
+        "queue": {"items": items, "blocked": blocked, "held": held, "watch": watch, "watch_only": watch_only,
+                  "counts": {"pending_by_segment": by_segment, "blocked": len(blocked), "held": len(held),
+                             "watch_only": len(watch_only)}},
         "alerts": alerts, "alerts_policy": alerts_policy, "alert_stats": alert_stats, "closed_today": closed_today,
         "silenced": _silenced(store, today),
         "catalogue": {"status": "LOADED" if rows else "UNAVAILABLE", "loaded_at": loaded_at},

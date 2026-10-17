@@ -87,7 +87,8 @@ export function useGlobalAlerts(pathname) {
     const {effects, ctx} = evaluate({monitor, now, fired, acked, prefs, soundReady: soundReady()});
     const plays = Boolean(s.coord && s.coord.shellPlays());
     const ideas = Array.isArray(monitor.queue?.items) ? monitor.queue.items : [];
-    const freshIdeas = fx.newIdeaIds(ideas, s.ideaState).filter((id) => !fired.has(`idea:${id}`));   // primes on the first payload
+    // primes on the first payload; T-976: THIN watch-only cards (queue.watch_only) never chime
+    const freshIdeas = fx.newIdeaIds(ideas, s.ideaState, monitor.queue?.watch_only).filter((id) => !fired.has(`idea:${id}`));
     if (plays) {
       for (const e of soundsToPlay(effects)) {
         if (!soundReady()) { s.pending.set(e.id, {eff: e, at: now}); continue; }

@@ -129,9 +129,12 @@ Description=MIA daily batches after the NSE close (T-024)
 PartOf=mia.target
 
 [Timer]
+# T-978: night jobs (backtest fetch / run / certify, {at_ist, for: previous_session}) every day
+OnCalendar=*-*-* 01:30 Asia/Kolkata
+OnCalendar=*-*-* 02:00 Asia/Kolkata
 OnCalendar=Mon..Fri 16:00 Asia/Kolkata
 OnCalendar=Mon..Fri 16:20 Asia/Kolkata
-OnCalendar=Mon..Fri 17:05 Asia/Kolkata
+OnCalendar=Mon..Fri 16:45 Asia/Kolkata
 OnCalendar=Mon..Fri 20:00 Asia/Kolkata
 Persistent=true
 # On-boot missed-job recovery (the runner looks back over recovery_sessions sessions).

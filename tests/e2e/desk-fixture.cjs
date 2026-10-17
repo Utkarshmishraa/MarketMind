@@ -26,6 +26,7 @@ let dupIdea = false;   // T-856: /__fixture/dupidea?on=1 adds a newer ACTIVATED 
 // idea q:25350 to /monitor; &push=1 also sends a 'change' new_idea frame to every open stream. The reply counts connects.
 let sseMode = 'off', sseSeq = 0, sseConnects = 0, newIdea = false;
 const sseClients = new Set();
+let backtestState = 'CURRENT';   // T-978: /__fixture/backtest?state=STALE|UNAVAILABLE|CURRENT sets day-policy backtest_results
 let quoteFeed = null;   // T-826: /__fixture/quotefeed?state=UNAVAILABLE puts the shared quote-feed state on /monitor
 const detailCalls = [];
 const deskView = body => {
@@ -281,10 +282,16 @@ function handle(req, res) {
   if (p === '/__fixture/riskday') { riskDayMode = u.searchParams.get('mode') || 'ok'; return json(res, {riskDayMode}); }
   if (p === '/api/orchestrator/risk-day') return json(res, riskDayMode === 'unavailable' ? {...riskDay, used: null, used_pct: null, remaining: null, open_risk: null,
     unavailable: {used: 'no stop set on SIMULATED NIFTY 13th w OCT 25150 CE, so its open risk cannot be priced'}} : riskDay);
+  if (p === '/__fixture/backtest') { backtestState = u.searchParams.get('state') || 'CURRENT'; return json(res, {backtestState}); }
   // 8 Oct 2026 (user decisions): the desk day policy (SIMULATED shortlist; the values mirror alerts.yaml)
   if (p === '/api/orchestrator/desk/day-policy') return json(res, {today: IST_DAY, new_idea_sound: {mode: 'top_ranked', until_ist: '14:45', summary_from_ist: '15:45', valid: true, reason: null},
     ranking: {available: true, top_n: 6, source: 'SIMULATED scan', buy: [{symbol: 'NIFTY', rank: 1}], sell: []}, calendar: {available: true, holidays: ['2026-10-20'], years: [2026], verified_on: '2026-10-02', sources: []},
-    session: {trading_day: true}, note: 'SIMULATED fixture'});
+    session: {trading_day: true}, note: 'SIMULATED fixture',
+    // T-978: orchestrator/backtest_freshness.py shapes (SIMULATED)
+    backtest_results: backtestState === 'STALE' ? {state: 'STALE', stale: true, covered_through: '2026-10-15', expected_session: '2026-10-16',
+      message: "Backtest results are from Thu 15 Oct 2026; last night's run did not finish (expected results through Fri 16 Oct 2026). Night jobs: no night job ran for Fri 16 Oct 2026 yet (the PC may have been asleep or off)."}
+      : backtestState === 'UNAVAILABLE' ? {state: 'UNAVAILABLE', stale: true, covered_through: null, message: 'Backtest results unavailable: no gate cache at SIMULATED. Backtest evidence on ideas is not current.'}
+      : {state: 'CURRENT', stale: false, covered_through: '2026-10-16', expected_session: '2026-10-16', message: 'Backtest results are current (through Fri 16 Oct 2026).'}});
   // 9 Oct 2026: desk AI assistant routes (desk_ai_router.py shapes), SIMULATED text
   if (p === '/api/orchestrator/desk/ai/explain') return json(res, {available: true, ai: true, provider: 'SIMULATED model via AIAD (local model)', label: 'AI-written - please verify.',
     text: 'Why it fired: SIMULATED rule reason. What to check: the stop at 70. Data quality: SIMULATED fixture.'});

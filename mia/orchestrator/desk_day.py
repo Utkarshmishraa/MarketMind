@@ -18,6 +18,8 @@ orders, suppresses or changes a trading value, and no alert is dropped: a silent
 * ``calendar``: config/market_calendar.json (NSE holidays, verified date and sources) for weekend / holiday and
   trading-days-to-expiry facts on carried ideas.
 * ``session``: today's trading-day status and session from the session schedule helper (orchestrator/session.py).
+* ``backtest_results`` (T-978): whether the night backtest results are current (orchestrator/backtest_freshness.py);
+  the desk's status strip warns when they are older than the last session's night run.
 """
 from __future__ import annotations
 
@@ -180,9 +182,20 @@ def session_facts(now: datetime, engine_factory: Callable[[], Any] | None = None
                 "reason": f"session schedule unreadable ({type(exc).__name__})", "source": "orchestrator/session.py"}
 
 
+def backtest_results(now: datetime | None = None) -> dict:
+    """T-978: night backtest freshness for the strip; any failure is UNAVAILABLE (never "current")."""
+    try:
+        from orchestrator import backtest_freshness
+        return backtest_freshness.current_cached(now)
+    except Exception as exc:  # noqa: BLE001
+        return {"state": "UNAVAILABLE", "stale": True,
+                "message": f"Backtest results freshness unknown ({type(exc).__name__}); treat them as not current."}
+
+
 def build_policy(store, now: datetime | None = None, *, alerts_path: Path | None = None,
                  ideas_path: Path | None = None, calendar_path: Path | None = None, instruments_path: Path | None = None,
                  engine_factory: Callable[[], Any] | None = None) -> dict:
+    now_given = now is not None
     now = now or datetime.now(timezone.utc)
     today = now.astimezone(IST).date()
     cal = load_calendar(calendar_path)
@@ -204,6 +217,7 @@ def build_policy(store, now: datetime | None = None, *, alerts_path: Path | None
     return {"as_of": now.astimezone(IST).isoformat(), "today": today.isoformat(),
             "new_idea_sound": sound_policy(alerts_path), "ranking": ranking, "calendar": cal,
             "session": session_facts(now, engine_factory),
+            "backtest_results": backtest_results(now if now_given else None),
             "note": "Read-only facts for the desk. A silent new idea is still listed; exit and stop sounds always play. "
                     "Nothing is sent outside the app."}
 

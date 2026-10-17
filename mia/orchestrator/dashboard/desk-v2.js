@@ -224,6 +224,8 @@
   const qVix = el('span', 'dv-q dv-wide'); qVix.append(el('b', null, 'VIX'), el('span', 'num', '—'));
   const pill = (cls) => { const p = el('span', `dv-pill ${cls || ''}`.trim()); p.append(el('span', 'dv-dot'), el('span')); return p; };
   const pRO = el('span', 'dv-pill', 'READ-ONLY'), pKite = pill(), pInsight = pill('dv-wide'), pMode = el('span', 'dv-pill'), pRisk = el('span', 'dv-pill'), pDisc = el('span', 'dv-pill'), pLoad = pill('dv-wide dv-load');
+  // T-978: shown only when the night backtest results are not current (GET /desk/day-policy backtest_results)
+  const pBt = el('span', 'dv-pill dv-btfresh'); pBt.hidden = true; pBt.dataset.testid = 'backtest-freshness';
   pMode.title = 'Trading mode (status, not a button). Nothing is ordered.';
   // T-531 D5: the Athena frame's shell header already shows the session phase + clock, Kite and SHADOW and the refresh time;
   // inside a frame (body.embedded-workspace) the desk hides its copies of those (desk-v2.css), so its strip is shorter
@@ -254,7 +256,7 @@
   const tourSlot = el('span', 'dv-tourslot');   // desk-tour.js: "Tour after the close" chip while the session runs
   // T-612.7 (user Q3, 9 Oct ~20:05: no P&L or trade bookkeeping on the desk): the P&L pill is not in the strip; the
   // risk pill keeps the day budget used and the open risk (inputs to approving), with no P&L figure
-  strip.append(phaseEl, qNifty, qBank, qVix, pRO, pKite, pInsight, pMode, pRisk, pDisc, pLoad, el('span', 'dv-grow'), viewSeg, liveSeg, refreshBtn, refreshed, tourSlot, helpBtn);
+  strip.append(phaseEl, qNifty, qBank, qVix, pRO, pKite, pInsight, pMode, pRisk, pDisc, pLoad, pBt, el('span', 'dv-grow'), viewSeg, liveSeg, refreshBtn, refreshed, tourSlot, helpBtn);
   // 8 Oct (live): the alerts-fx sound control lives in #app, which v2 hides; it is moved into this group (same node,
   // listeners intact, never duplicated). T-909 (owner 17 Oct): ONE sound on / off button. Framed by the app, it is the
   // shell's top-bar button and the desk shows no sound group at all; stand-alone, alerts-fx's single button sits here.
@@ -781,6 +783,17 @@
     pLoad.dataset.tone = s ? (s.level === 'green' ? 'ok' : s.level === 'amber' ? 'warn' : 'bad') : '';
     setText(pLoad.lastChild, s ? `Load ${String(s.level).toUpperCase()} ${s.current_window}/${s.window_minutes}m` : 'Load —');
     pLoad.title = pLoad.lastChild.textContent;
+    // T-978: the night backtest run did not finish (laptop asleep / failed): old results are never shown as current
+    const bt = data.dayPolicy?.backtest_results;
+    const btOld = Boolean(bt && bt.stale);
+    pBt.hidden = !btOld;
+    if (btOld) {
+      const from = /^\d{4}-\d{2}-\d{2}$/.test(bt.covered_through || '') ? new Date(`${bt.covered_through}T00:00:00Z`).toLocaleDateString('en-IN', {timeZone: 'UTC', day: 'numeric', month: 'short'}) : null;
+      setText(pBt, from ? `⚠ Backtest results from ${from} · not current` : '⚠ Backtest results unavailable');
+      pBt.title = bt.message || pBt.textContent;
+      setAttr(pBt, 'aria-label', pBt.title);
+      pBt.dataset.tone = 'warn';
+    }
     qVix.title = qVix.textContent;
     setText(bTest, innerWidth >= 1200 && innerWidth < 1600 ? 'TEST' : 'TEST data');
     bTest.hidden = !data.testMode?.enabled;

@@ -393,6 +393,29 @@ def personal_gtts():
         raise _personal_error(error) from error
 
 
+@router.get('/broker/kite/orders')
+def personal_orders():
+    """T-977: the day's order book, normalised (GET /orders only). Read by the Trade Tracker, never placed/changed."""
+    from src.services import broker_positions as bp
+    try:
+        return bp.orders()
+    except (bp.KiteSessionInvalid, bp.KiteUnconfigured, bp.KiteUnavailable) as error:
+        raise _personal_error(error) from error
+
+
+@router.get('/broker/kite/orders/history')
+def personal_order_history(order_id: str = Query(min_length=1, max_length=32)):
+    """T-977: one order's state changes, normalised (GET /orders/:order_id only). The id is a query parameter, not a
+    path segment, so the request log (market_observability RequestTelemetry records the path) never carries it."""
+    from src.services import broker_positions as bp
+    try:
+        return bp.order_history(order_id)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    except (bp.KiteSessionInvalid, bp.KiteUnconfigured, bp.KiteUnavailable) as error:
+        raise _personal_error(error) from error
+
+
 @router.get('/broker/kite/margins')
 def kite_margins():
     """T-400.1: opening_balance, live_balance, collateral from GET /user/margins/equity; nothing else (M6).

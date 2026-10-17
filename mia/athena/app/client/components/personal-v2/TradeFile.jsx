@@ -19,6 +19,7 @@ import {
 import {closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor} from './plain';
 import {LEARN, WHY} from './teaching';
 import {positionPriceStatus} from './live-prices';
+import {executionOf} from './execution';
 import {istEventTime} from '@/lib/ist-format';
 import styles from './PersonalTradesV2.module.css';
 
@@ -150,13 +151,34 @@ function ClosedTrade({p}) {
   </Details>;
 }
 
+/** T-977: how the orders met the book (placement to fill, limit vs the best bid / ask at placement, changes, cancelled
+ *  attempts) and the Tracker's lesson line. Facts about execution from your own order history, not advice. */
+function Execution({p}) {
+  const ex = executionOf(p);
+  if (!ex.available) return <p className={styles.note} data-testid="execution-unavailable">Execution facts: {UNAVAILABLE} ({ex.reason}).</p>;
+  return <div data-testid="execution-facts">
+    {ex.lesson ? <p className={styles.learnBox} data-testid="execution-lesson"><b>Exit:</b> {ex.lesson}</p> : null}
+    {ex.entryLesson ? <p className={styles.note} data-testid="execution-entry-lesson"><b>Entry:</b> {ex.entryLesson}</p> : null}
+    <Details label="Details: orders and the book at placement">
+      <table className={styles.table} data-testid="execution-table" aria-label="Orders of this trade">
+        <thead><tr><th>Order</th><th>Placed</th><th>Filled</th><th>Waited</th><th>Limit</th><th>Book at placement</th><th>Limit vs book</th><th>Price changes</th><th>Cancelled attempts</th><th>Contract volume</th></tr></thead>
+        <tbody>{ex.rows.map(r => <tr key={r.key}><td>{r.role} · {r.order}</td><td className={styles.num}>{r.placed}</td><td className={styles.num}>{r.filled}</td>
+          <td className={styles.num}>{r.wait}</td><td className={styles.num}>{r.limit}</td><td>{r.book}</td><td>{r.touch}</td>
+          <td className={styles.num}>{r.changes}</td><td>{r.cancelled}</td><td>{r.liquidity}</td></tr>)}</tbody>
+      </table>
+      <p className={styles.dim}>{ex.basis}</p>
+    </Details>
+  </div>;
+}
+
 function Review({p, ctx}) {
   const review = closedReview(p, ctx);
   const out = outcomeLabel(p);
   const after = exitAfterStop(p);
   const sq = squareOffFact(p, ctx.config);
   return <>
-    {out.noStop ? <p className={styles.warn}>NO_STOP_RECORDED: {p.no_stop_reason || 'no stop was recorded while it was open'}. trade R is never imputed.</p> : null}
+    <Execution p={p} />
+    {out.noStop ?<p className={styles.warn}>NO_STOP_RECORDED: {p.no_stop_reason || 'no stop was recorded while it was open'}. trade R is never imputed.</p> : null}
     {p.exit_slip?.text ? <p className={styles.crit} data-testid="exit-slip">Stop slip: {IN(p.exit_slip.points)} pts · {fmtRupees(p.exit_slip.rupees, {signed: false})}{isNum(p.exit_slip.of_trade_risk) ? ` · ${IN(p.exit_slip.of_trade_risk)} trade R` : ''} past the stop {fmtPrice(p.exit_slip.stop)}</p> : null}
     {sq ? <p className={styles.warn} data-testid="square-off">{sq}</p> : null}
     <p className={styles.learnBox} data-testid="to-learn"><b>To learn:</b> {review.learn} <span className={styles.dim}>From your own rules and fills, not advice.</span></p>

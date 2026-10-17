@@ -350,7 +350,9 @@ export async function getPersonalTrades({ from, to } = {}, fetcher) {
   if (from) q.set('from', from);
   if (to) q.set('to', to);
   const data = await call(fetcher, `${trackerBaseUrl()}/api/tracker/personal/trades${q.toString() ? `?${q}` : ''}`, undefined, 'Trade Tracker');
-  return { items: Array.isArray(data.items) ? data.items : [], totals: data.totals || null };
+  // T-977: execution_summary = how often exits waited, by contract liquidity, over this range (Tracker, facts only)
+  return { items: Array.isArray(data.items) ? data.items : [], totals: data.totals || null,
+    executionSummary: data.execution_summary || null };
 }
 
 export async function syncPersonal(fetcher) {

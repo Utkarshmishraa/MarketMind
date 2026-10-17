@@ -122,6 +122,9 @@ def option_side(quote: dict | None, *, strike: float, expiry: date, spot, now: d
         "instrument_token": q.get("_instrument_token") or q.get("instrument_token"),
         "iv_source": "MODELLED_FROM_QUOTE" if iv is not None else None,
         "timestamp": _ist_stamp(q.get("timestamp") or q.get("last_trade_time")),
+        # T-976: the contract's own last trade (Kite quote last_trade_time), so a card can say how long ago anything
+        # traded (16 Oct: IEX 107 PE showed an 11-minute-old LTP as if it were the price). None when Kite sends none.
+        "lastTradeTime": _ist_stamp(q.get("last_trade_time")) or None,
     }
 
 

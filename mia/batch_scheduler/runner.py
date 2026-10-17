@@ -12,6 +12,11 @@ Rules:
   a transient failure gets at most len(retry_backoff_minutes) later passes (one attempt each, after a growing
   back-off), a permanent one (read-only folder, missing module, config error) stops at once; a stopped round starts
   again only when a newer session is due (batch_scheduler.retry_policy). The failure stays FAILED / INCIDENT.
+- T-978: a NIGHT job (schedule {at_ist, for: previous_session}) is due the night after its session. It never starts in
+  the night hold (weekday Kite blackout, minutes before the open) and is stopped at the next hold (DEFERRED, not
+  final); a catch-up runs only inside the night window it belongs to, otherwise it waits for the next night window
+  (batch_scheduler.jobs.night_start_decision). A pass re-plans when it ends, so a job that became due while an
+  earlier one ran (backtest_run at 02:00 behind a 75-minute backtest_fetch) runs in the same chain, after it.
 - State is written after every job, atomically, under an exclusive lock so the timer and the on-boot
   recovery run cannot overlap.
 """
@@ -35,12 +40,16 @@ from typing import Callable, Iterator
 
 from batch_scheduler import result as job_result
 from batch_scheduler import retry_policy
-from batch_scheduler.jobs import IST, MIA_ROOT, ExchangeCalendar, Job, Settings
+from batch_scheduler.jobs import (IST, MIA_ROOT, ExchangeCalendar, Job, Settings, night_hold_reason,
+                                  night_hold_starts, night_resume_text, night_start_decision)
 from replay_lab.kite_session import EXIT_KITE_SESSION, MESSAGE as KITE_SESSION_MESSAGE
 
 log = logging.getLogger("batch_scheduler")
 
 SUCCESS, FAILED, TIMEOUT, SKIPPED, DEFERRED = "SUCCESS", "FAILED", "TIMEOUT", "SKIPPED", "DEFERRED"
+# T-978: Kite access tokens expire at 6 AM the next day (Kite Connect v3 docs, "User / Login flow":
+# https://kite.trade/docs/connect/v3/user/ , read 17 Oct 2026), so a night job caught up after that needs a new login.
+KITE_TOKEN_EXPIRY_IST = (6, 0)
 # T-216: severity of telemetry events. ERROR records reach the Operations collector as incidents, WARNING as
 # warnings; everything else stays INFO.
 EVENT_LEVELS = {"batch_job_failed": logging.ERROR, "batch_calendar_unverified": logging.WARNING,
@@ -293,6 +302,14 @@ class Runner:
                 return (opens - now).total_seconds()
         return None
 
+    def seconds_to_night_hold(self, now: datetime) -> float | None:
+        """T-978: seconds until the next night hold begins (None if none within 4 days); 0 while one is on."""
+        is_trading = self.calendar.is_trading_day
+        if night_hold_reason(self.settings, now, is_trading):
+            return 0.0
+        starts = night_hold_starts(self.settings, now, now + timedelta(days=4), is_trading)
+        return (starts[0] - now).total_seconds() if starts else None
+
     def _run_one(self, job: Job, session: date, previous: dict | None, *, guard_live: bool = True,
                  latest_due: date | None = None, forced: bool = False) -> Outcome:
         started = self.clock()
@@ -317,6 +334,13 @@ class Runner:
                    "IST): Kite history job deferred until after the close")
             return Outcome(job.name, session.isoformat(), DEFERRED, prior_attempts, None, why,
                            started.isoformat(), self.clock().isoformat(), **keep)
+        if guard_live and job.previous_session:
+            wait = night_start_decision(self.settings, job, session, started, self.calendar.is_trading_day)
+            if wait:
+                # T-978: catch-up rule; DEFERRED is not final and not an incident (the freshness check says it).
+                why = f"night job not started: {wait}; {night_resume_text(job)}"
+                return Outcome(job.name, session.isoformat(), DEFERRED, prior_attempts, None, why,
+                               started.isoformat(), self.clock().isoformat(), **keep)
         ok, reason = self.module_check(job.module)
         if not ok:
             return Outcome(job.name, session.isoformat(), SKIPPED, prior_attempts, None, reason,
@@ -333,12 +357,21 @@ class Runner:
             result_file.unlink(missing_ok=True)
             previous_env = os.environ.get(job_result.ENV)
             os.environ[job_result.ENV] = str(result_file)
-            timeout, capped = float(job.timeout_seconds), False
+            timeout, capped, night_capped = float(job.timeout_seconds), False, False
+            if guard_live and job.previous_session:
+                # T-978: a night job yields at the next market-day hold (08:45 on a weekday), DEFERRED, never into it.
+                to_hold = self.seconds_to_night_hold(self.clock())
+                if to_hold is not None and to_hold < timeout:
+                    if to_hold < 1:
+                        status, reason = DEFERRED, f"night job: market-day hold started; {night_resume_text(job)}"
+                        break
+                    timeout, night_capped = to_hold, True
             if guard_live and job.kite_heavy:
                 # M-007: a heavy job must yield at the window start. It is stopped when the window opens (DEFERRED,
                 # not final); a job that cannot even finish a start-up before the open is not started.
                 to_open = self.seconds_to_live_window(self.clock())
                 if to_open is not None and to_open < timeout:
+                    night_capped = False
                     if to_open < 1:
                         status, reason = DEFERRED, "live session about to open: Kite-heavy job deferred until after the close"
                         break
@@ -358,6 +391,9 @@ class Runner:
             if capped and code is None and reason and reason.startswith("timed out"):
                 status, reason = DEFERRED, "stopped at the live-session open (09:15 IST): Kite-heavy job resumes after the close"
                 break
+            if night_capped and code is None and reason and reason.startswith("timed out"):
+                status, reason = DEFERRED, f"night job stopped at the market-day hold; {night_resume_text(job)}"
+                break
             if code == 0:
                 verdict, why = job_result.judge(job_result.read(result_file), job.require_output)
                 detail = why
@@ -372,6 +408,11 @@ class Runner:
                 # Session study 2026-10-05: an invalid Kite token (logged in on the other machine) is one clear
                 # reason, and a retry cannot fix it, so the job is not retried in this run (no Kite hammering).
                 status, reason = FAILED, KITE_SESSION_MESSAGE
+                local = self.clock().astimezone(IST)
+                if job.previous_session and (local.hour, local.minute) >= KITE_TOKEN_EXPIRY_IST and local.date() > session:
+                    # T-978: a night job caught up in the morning: the night's token expired at 06:00 IST.
+                    reason = (f"{KITE_SESSION_MESSAGE} (Kite tokens expire at about 06:00 IST, so this caught-up night "
+                              "job needs today's Kite login; it is tried again later)")
                 break
             status = TIMEOUT if code is None and reason and reason.startswith("timed out") else FAILED
             failure_class, permanent_why = retry_policy.classify(code, stderr_tail, job.config_error_exit_codes)
@@ -422,9 +463,13 @@ class Runner:
                     return EXIT_OK, [], pairs
                 outcomes = []
                 advisory = advisory_jobs()
-                for job, session in planned:
+                attempted: set[tuple[str, date]] = set()
+                queue = list(planned)
+                while queue:
+                    job, session = queue.pop(0)
+                    attempted.add((job.name, session))
                     sessions = state["jobs"].setdefault(job.name, {})
-                    due = self.due_sessions(job, now) if force_session is None else []
+                    due = self.due_sessions(job, self.clock()) if force_session is None else []
                     outcome = self._run_one(job, session, sessions.get(session.isoformat()),
                                             guard_live=force_session is None, latest_due=due[-1] if due else session,
                                             forced=force_session is not None)
@@ -447,6 +492,11 @@ class Runner:
                                   reason=outcome.reason, finished_at=outcome.finished_at,
                                   failure_class=outcome.failure_class, next_attempt_at=outcome.next_attempt_at,
                                   stopped=outcome.stopped, retry_status=outcome.retry_status)
+                    if not queue and force_session is None:
+                        # T-978: jobs that became due while this chain ran (each job once per pass), in plan order.
+                        queue = [(j, d) for j, d in self.plan(self.clock(), state, only)
+                                 if (j.name, d) not in attempted]
+                        pairs += [(j.name, d.isoformat()) for j, d in queue]
         except LockBusy as exc:
             self.emit("batch_runner_busy", reason=str(exc))
             return EXIT_BUSY, [], []

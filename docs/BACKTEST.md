@@ -92,8 +92,12 @@ window starts mid-run; it paces requests at `rate_limit_per_second` (2/s; Kite a
 A Kite 403 (expired session) ends the run with exit 2. A full first fetch is about 220 symbols × (1 daily + 8
 five-minute + 1–2 one-minute requests) + up to 600 option contracts ≈ 3,000 requests ≈ 25–30 minutes.
 
-Nightly (`mia/config/batches.yaml`): `backtest_fetch` (16:30 IST) then `backtest_run` (17:05 IST), after
-`minute_history`. A run over the whole universe takes a few minutes on cached data.
+Nightly (`mia/config/batches.yaml`, T-978, owner 17 Oct 2026): at night for the previous session: `backtest_fetch`
+01:30 IST, then `backtest_run --gate` and `backtest_certify` (due 02:00, run in the same chain after the fetch). They
+never start inside the 08:45-15:45 weekday Kite blackout or in the 30 minutes before the open; a laptop that slept
+through the night catches up on waking only before 08:45, otherwise the next night. When the results are older than
+the last session's night run, the Desk status strip and the Operations page say "Backtest results are from <date>;
+last night's run did not finish" (`orchestrator/backtest_freshness.py`).
 
 ## Reading the approval card
 

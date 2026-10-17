@@ -49,10 +49,18 @@ class Job:
     kite_heavy: bool = False       # R-095: Kite REST history job; DEFERRED while the live session is open
     # T-930: exit codes this job uses for "configuration / missing input" (a retry cannot fix them): stop at once.
     config_error_exit_codes: tuple[int, ...] = ()
+    # T-978 (owner 17 Oct): schedule {at_ist: "01:30", for: previous_session} = a NIGHT job: due at the first at_ist
+    # after the session's close (01:30 = the next calendar morning), for that session. A weekend / holiday night has no
+    # new session, so the last trading session is already done and nothing runs twice. Night jobs never start in the
+    # night hold (night_hold_reason) and, once a hold has begun since the night window opened, wait for the next one.
+    previous_session: bool = False
 
     def due_at(self, session: date, market_close: time) -> datetime:
         if self.at_ist is not None:
-            return datetime.combine(session, self.at_ist, IST)
+            due = datetime.combine(session, self.at_ist, IST)
+            if self.previous_session and due <= datetime.combine(session, market_close, IST):
+                due += timedelta(days=1)
+            return due
         close = datetime.combine(session, market_close, IST)
         return close + timedelta(minutes=self.after_close_minutes or 0)
 
@@ -84,6 +92,15 @@ class Settings:
     # T-930: a TRANSIENT failure is tried again by at most len() later passes, one attempt each, not before these
     # minutes after the previous failure; then the round stops until the next session (batch_scheduler.retry_policy).
     retry_backoff_minutes: tuple[float, ...] = (15.0, 60.0)
+    # T-978: the night hold. Night jobs (Job.previous_session) never START inside it, and a catch-up waits for the next
+    # night window once a hold began after the job's night window opened. Hold = the Kite history blackout
+    # (config/backtest.yaml fetch.blackout_ist on fetch.blackout_weekdays: the one source the fetch itself obeys) plus
+    # the `night_hold_before_open_minutes` before the live window opens on a trading day (no heavy backtest start just
+    # before the open).
+    night_blackout_start: time = time(8, 45)
+    night_blackout_end: time = time(15, 45)
+    night_blackout_weekdays: tuple[int, ...] = (0, 1, 2, 3, 4)
+    night_hold_before_open_minutes: int = 30
 
     def close_on(self, day: date) -> time:
         if self.market_close_spec is None and self.market_close is not None:
@@ -94,6 +111,68 @@ class Settings:
         if self.live_window_end_spec is None and self.live_window_end is not None:
             return self.live_window_end
         return _resolve_on(self.live_window_end_spec or DEFAULT_LIVE_END_SPEC, day, time(23, 59))
+
+
+def night_hold_reason(settings: Settings, now: datetime, is_trading_day) -> str | None:
+    """T-978: why a night job may not start at ``now``, or None. Pure (``is_trading_day(date) -> bool``)."""
+    local = now.astimezone(IST)
+    clock, day = local.time().replace(tzinfo=None), local.date()
+    # The blackout applies on any day the market may be open (market_schedule: a trading day, or UNKNOWN = fail safe);
+    # one trading-day rule (T-956), no weekday arithmetic here.
+    if (is_trading_day(day) is not False
+            and settings.night_blackout_start <= clock < settings.night_blackout_end):
+        return (f"inside the {settings.night_blackout_start:%H:%M}-{settings.night_blackout_end:%H:%M} IST "
+                "market-hours Kite blackout")
+    opens = datetime.combine(day, settings.live_window_start, IST)
+    guard = opens - timedelta(minutes=settings.night_hold_before_open_minutes)
+    if guard <= local < opens and is_trading_day(day):
+        return f"within {settings.night_hold_before_open_minutes} min before the {settings.live_window_start:%H:%M} IST open"
+    return None
+
+
+def night_hold_starts(settings: Settings, start: datetime, end: datetime, is_trading_day) -> list[datetime]:
+    """T-978: the moments in (start, end] at which a night hold begins (blackout start or pre-open guard start)."""
+    day, last = start.astimezone(IST).date(), end.astimezone(IST).date()
+    found = []
+    while day <= last:
+        moments = []
+        open_day = is_trading_day(day)
+        if open_day is not False:
+            moments.append(datetime.combine(day, settings.night_blackout_start, IST))
+        if open_day:
+            moments.append(datetime.combine(day, settings.live_window_start, IST)
+                           - timedelta(minutes=settings.night_hold_before_open_minutes))
+        found += [m for m in moments if start < m <= end]
+        day += timedelta(days=1)
+    return sorted(found)
+
+
+def night_start_decision(settings: Settings, job: Job, session: date, now: datetime, is_trading_day) -> str | None:
+    """T-978 catch-up rule for a night job due for ``session``: None = it may start now; else why it waits.
+
+    - never inside the night hold (weekday blackout / the minutes just before the open);
+    - inside its night window (from its due time until the next hold begins) it starts at once, so a laptop that slept
+      through 01:30 and wakes at 07:00 still catches up before the market;
+    - once a hold has begun since the latest night-window opening (the most recent ``at_ist`` at or before now, not
+      earlier than the job's due time), it waits for the next night window: a missed night is not made up at 16:00
+      or in the 17:00-21:00 office hours."""
+    if not job.previous_session or job.at_ist is None:
+        return None
+    held = night_hold_reason(settings, now, is_trading_day)
+    if held:
+        return held
+    local = now.astimezone(IST)
+    opened = datetime.combine(local.date(), job.at_ist, IST)
+    if opened > local:
+        opened -= timedelta(days=1)
+    due = job.due_at(session, settings.close_on(session))
+    if night_hold_starts(settings, max(opened, due), local, is_trading_day):
+        return "its night window was missed and a market-day hold has begun since"
+    return None
+
+
+def night_resume_text(job: Job) -> str:
+    return f"it runs in the next night window (from {job.at_ist:%H:%M} IST)" if job.at_ist else "it runs later"
 
 
 def _resolve_on(spec: str | None, day: date, fixed: time) -> time:
@@ -127,6 +206,12 @@ def parse_config(raw: dict) -> Settings:
         schedule = entry.get("schedule") or {}
         if ("after_close_minutes" in schedule) == ("at_ist" in schedule):
             raise ConfigError(f"{name}: schedule needs exactly one of after_close_minutes / at_ist")
+        unknown = set(schedule) - {"after_close_minutes", "at_ist", "for"}
+        if unknown:
+            raise ConfigError(f"{name}: unknown schedule key(s) {sorted(unknown)}")
+        target = schedule.get("for")
+        if target is not None and (target != "previous_session" or "at_ist" not in schedule):
+            raise ConfigError(f"{name}: schedule 'for' must be 'previous_session' and needs at_ist")
         catch_up = str(entry.get("catch_up") or "latest")
         if catch_up not in ("each", "latest"):
             raise ConfigError(f"{name}: catch_up must be 'each' or 'latest'")
@@ -138,7 +223,8 @@ def parse_config(raw: dict) -> Settings:
                         max_retries=max(0, int(entry.get("max_retries", 0))),
                         require_output=bool(entry.get("require_output", False)),
                         kite_heavy=bool(entry.get("kite_heavy", False)),
-                        config_error_exit_codes=_exit_codes(entry.get("config_error_exit_codes"), name)))
+                        config_error_exit_codes=_exit_codes(entry.get("config_error_exit_codes"), name),
+                        previous_session=target == "previous_session"))
     state = os.getenv("BATCH_SCHEDULER_STATE") or settings.get("state_file") or "orchestrator/data/batch_scheduler/state.json"
     market_close, market_close_spec = _time_or_anchor(settings.get("market_close_ist", DEFAULT_CLOSE_SPEC),
                                                       "market_close_ist")
@@ -152,7 +238,48 @@ def parse_config(raw: dict) -> Settings:
                     state_retention_days=int(settings.get("state_retention_days", 120)),
                     live_window_start=_hhmm(settings.get("live_window_start_ist", "09:15"), "live_window_start_ist"),
                     retry_backoff_minutes=_backoff(settings.get("retry_backoff_minutes", [15, 60])),
+                    night_hold_before_open_minutes=_minutes(settings.get("night_hold_before_open_minutes", 30)),
+                    **_night_blackout(settings.get("night_blackout_ist")),
                     jobs=tuple(jobs))
+
+
+def _minutes(value) -> int:
+    try:
+        minutes = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ConfigError("night_hold_before_open_minutes must be whole minutes") from exc
+    if not 0 <= minutes <= 180:
+        raise ConfigError("night_hold_before_open_minutes: 0-180")
+    return minutes
+
+
+def _night_blackout(value) -> dict:
+    """T-978: the night hold's blackout. A file path (default "config/backtest.yaml") = that file's fetch.blackout_ist
+    and fetch.blackout_weekdays, the window the history fetch already obeys (one source); a mapping {start, end,
+    weekdays} = explicit (tests). An unreadable source is a config error, never a guessed window."""
+    value = value if value is not None else "config/backtest.yaml"
+    if isinstance(value, str):
+        try:
+            with open(resolve(value), encoding="utf-8") as handle:
+                fetch = (yaml.safe_load(handle) or {}).get("fetch") or {}
+        except (OSError, yaml.YAMLError) as exc:
+            raise ConfigError(f"night_blackout_ist: {value} unreadable ({type(exc).__name__})") from exc
+        window = dict(fetch.get("blackout_ist") or {})
+        window["weekdays"] = fetch.get("blackout_weekdays", [0, 1, 2, 3, 4])
+    elif isinstance(value, dict):
+        window = value
+    else:
+        raise ConfigError("night_blackout_ist must be a file path or {start, end, weekdays}")
+    if "start" not in window or "end" not in window:
+        raise ConfigError("night_blackout_ist needs start and end")
+    try:
+        weekdays = tuple(int(d) for d in window.get("weekdays", [0, 1, 2, 3, 4]))
+    except (TypeError, ValueError) as exc:
+        raise ConfigError("night_blackout_ist weekdays must be integers 0-6") from exc
+    start, end = _hhmm(window["start"], "night_blackout_ist.start"), _hhmm(window["end"], "night_blackout_ist.end")
+    if not start < end or any(not 0 <= d <= 6 for d in weekdays):
+        raise ConfigError("night_blackout_ist: start before end, weekdays 0-6")
+    return {"night_blackout_start": start, "night_blackout_end": end, "night_blackout_weekdays": weekdays}
 
 
 def _exit_codes(value, name: str) -> tuple[int, ...]:

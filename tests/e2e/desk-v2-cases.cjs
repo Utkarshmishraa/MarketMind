@@ -1977,6 +1977,63 @@ C('T-590', async () => {
   }
   console.log('[ok] T-590 safe actions respond immediately and decisions wait for the server');
 });
+C('T-976', async () => {
+  // T-976 (from T-973, IEX 107 PE on 16 Oct: 13 lots traded all day; the IDEA alert carried no liquidity facts and the open
+  // leg showed only the LTP). A THIN entry (queue.watch_only) is a WATCH ONLY card under Watching with its "hard to exit"
+  // line and no Approve; its case file lists every exit fact with its as-of; an open option leg shows its exit at the best
+  // bid with the basis. SIMULATED rows on the fixture's /monitor, fixed clock. Old desk: queue.watch_only was not read.
+  const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+  const page = await ctx.newPage();
+  page.on('pageerror', e => errors.push(`T-976: ${e}`));
+  const facts = [['bid', 'Best bid', 2.25], ['ask', 'Best ask', 2.33], ['spread_pct', 'Spread', 3.49], ['volume_lots', 'Day volume', 2], ['oi_lots', 'Open interest', 48],
+    ['minutes_since_last_trade', 'Since the last trade', 10.5]].map(([key, label, value]) => ({key, label, value, unit: '', as_of: iso(0.3), state: 'OK', reason: null,
+    ...(key === 'minutes_since_last_trade' ? {last_trade_at: iso(10.8)} : {})}));
+  const line = 'hard to exit: spread 3.49% above maximum 2%; volume 2 lots below minimum 100; open interest 48 lots below minimum 500';
+  await page.route('**/api/orchestrator/monitor*', async route => {
+    const body = await (await route.fetch()).json();
+    const base = body.queue.items[1];
+    body.queue.watch_only = [{...base, event_id: 'thin976', title: 'SIMULATED IEX OCT 107 PE', blocked_by: ['LIQUIDITY_THIN'],
+      payload: {...base.payload, symbol: 'IEX', idea_id: 'i-thin976', price: 2.8, detail: {stop: 2.35, targets: [3.1]},
+        contract: {tradingsymbol: 'IEX26OCT107PE', option_type: 'PE', lot_size: 4350, underlying: 'IEX', strike: 107, instrument_token: 7107, expiry: '2026-10-27', display_name: 'IEX OCT 107 PE'}},
+      watch_only: {code: 'LIQUIDITY_THIN', verdict: 'THIN', line},
+      liquidity: {verdict: 'THIN', bid: 2.25, ask: 2.33, as_of: iso(0.3), lot_size: 4350, spread_pct: 3.49, volume_lots: 2, oi_lots: 48,
+        reasons: ['spread 3.49% above maximum 2%'], limits: {max_spread_pct: 2, min_volume_lots: 100, min_oi_lots: 500}, facts}}];
+    const leg = body.active.find(r => r.key === 'p2');
+    leg.exit_value = {basis: 'BEST_BID', price: leg.ltp - 0.5, ltp: leg.ltp, side: 'bid', as_of: iso(0.2), value: (leg.ltp - 0.5) * 65, vs_ltp: -0.5};
+    leg.exit_liquidity = {facts};
+    return route.fulfill({json: body});
+  });
+  try {
+    await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+    const thin = page.locator('.dv-row[data-key="q:thin976"]');
+    const watching = page.locator('.dv-lane[data-lane="watching"]');
+    await page.waitForSelector('#desk-v2 .dv-row[data-key^="pos:"]');
+    if (await watching.getAttribute('data-folded') === '1') await watching.locator('.dv-lanefold').click();
+    await thin.waitFor({timeout: 10000});
+    assert.equal(await page.locator('.dv-lane[data-lane="approve"] .dv-row[data-key="q:thin976"]').count(), 0, 'T-976: a THIN card is never in To approve');
+    assert.equal(await watching.locator('.dv-row[data-key="q:thin976"]').count(), 1, 'T-976: listed under Watching, never hidden');
+    assert.match(await thin.textContent(), /WATCH ONLY/);
+    await thin.click();
+    await page.waitForSelector('.dv-factcard[data-step="evidence"]');
+    const ev = (await page.locator('.dv-factcard[data-step="evidence"]').innerText()).replace(/\s+/g, ' ');
+    assert.match(ev, /Hard to exit/, `T-976 evidence: ${ev}`);
+    for (const re of [/Exit bid 2\.25 · as of \d\d:/, /Exit ask 2\.33 · as of \d\d:/, /Exit spread 3\.5% of premium · as of/, /Exit volume 2 lots · as of/, /Exit OI 48 lots · as of/, /Last trade 11 min ago at \d\d:\d\d · as of \d\d:/]) {
+      assert.match(ev, re, `T-976 exit fact ${re}: ${ev}`);
+    }
+    assert.equal(await page.locator('.dv-hdec button', {hasText: /^Approve/}).count(), 0, 'T-976: no Approve on a watch-only card');
+    assert.match((await page.locator('.dv-step[data-step="decision"]').innerText()).replace(/\s+/g, ' '), /Watch only, not an entry: hard to exit/);
+    await page.screenshot({path: path.join(SHOTS, 't976-watch-only-card.png')});
+    const p2 = page.locator('.dv-row[data-key="pos:p2"]');
+    assert.match(await p2.textContent(), /exit bid /, 'T-976: the open leg row shows its exit at the best bid');
+    await p2.click();
+    await page.waitForFunction(() => /Exit value/.test(document.querySelector('.dv-factcard[data-step="risk"]')?.innerText || ''));
+    const risk = (await page.locator('.dv-factcard[data-step="risk"]').innerText()).replace(/\s+/g, ' ');
+    assert.match(risk, /Exit value best bid [\d.]+ · LTP [\d.]+ · as of \d\d:/, `T-976 position: ${risk}`);
+  } finally {
+    await ctx.close();
+  }
+  console.log('[ok] T-976 THIN card is watch-only with exit facts; open leg valued at the best bid');
+});
 C('throwaway Orchestrator', async () => {
     // Optional: the same page against a THROWAWAY Orchestrator (temp DB, no Kite; see tests/e2e/run-smoke.sh for how one is
     // started). Every script is served through the real allow-list and every Review section opens on the real endpoints.

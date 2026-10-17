@@ -29,11 +29,12 @@ def test_evening_start_catches_up_after_the_delay_then_only_at_timer_slots():
     assert "batch" in due_actions(at(friday, 16, 20), state)
 
 
-def test_trading_day_start_before_the_close_waits_for_the_first_slot():
-    """A long catch-up started in the morning would run into the live session (backtests take hours)."""
+def test_trading_day_start_inside_the_day_hold_waits_for_the_first_slot():
+    """A long catch-up started in market hours would compete with the live session (backtests take hours).
+    T-978: a start before 08:45 is not held any more (tests/test_t978_night_schedule.py): the night jobs catch up."""
     state = LoopState()
-    for hour in (3, 7, 9, 12, 15):
-        assert "batch" not in due_actions(at(THU, hour, 30), state)
+    for hour, minute in ((8, 45), (9, 30), (12, 30), (15, 30), (15, 59)):
+        assert "batch" not in due_actions(at(THU, hour, minute), state)
     assert "batch" in due_actions(at(THU, 16, 0), state)
 
 
@@ -41,6 +42,8 @@ def test_batch_slots_match_the_systemd_timer():
     timer = (ROOT / "deploy" / "systemd" / "mia-batches.timer").read_text(encoding="utf-8")
     expected = [line.split()[1] for line in timer.splitlines() if line.startswith("OnCalendar=Mon..Fri")]
     assert [slot.strftime("%H:%M") for slot in loop.BATCH_SLOTS] == expected
+    night = [line.split()[1] for line in timer.splitlines() if line.startswith("OnCalendar=*-*-*")]
+    assert [slot.strftime("%H:%M") for slot in loop.NIGHT_SLOTS] == night      # T-978
 
 
 def test_a_late_start_runs_one_catch_up_batch_not_one_per_missed_slot():

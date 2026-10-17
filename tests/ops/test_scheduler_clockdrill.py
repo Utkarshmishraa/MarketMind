@@ -55,13 +55,17 @@ _DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
 def calendar_specs(timer: str) -> list[tuple[set[int], str, str]]:
-    """OnCalendar lines as (weekday numbers, HH:MM, zone). Only the `Dow..Dow HH:MM Zone` shape these units use."""
+    """OnCalendar lines as (weekday numbers, HH:MM, zone). Only the `Dow..Dow HH:MM Zone` and (T-978, every day)
+    `*-*-* HH:MM Zone` shapes these units use."""
     specs = []
     for line in unit(timer).read_text(encoding="utf-8").splitlines():
         m = re.match(r"^OnCalendar=(\w{3})\.\.(\w{3}) (\d\d:\d\d) (\S+)\s*$", line)
         if m:
             lo, hi = _DOW.index(m.group(1)), _DOW.index(m.group(2))
             specs.append((set(range(lo, hi + 1)), m.group(3), m.group(4)))
+        m = re.match(r"^OnCalendar=\*-\*-\* (\d\d:\d\d) (\S+)\s*$", line)
+        if m:
+            specs.append((set(range(7)), m.group(1), m.group(2)))
     assert specs, f"{timer}: no parseable OnCalendar line"
     return specs
 
@@ -82,7 +86,8 @@ TIMERS = {  # timer -> (trading-day firings, whether a weekend day fires anythin
     "mia-recorder.timer": ["08:50"],
     "marketmind-preopen-check.timer": ["08:35"],
     "mia-ban-list.timer": ["07:30", "07:50", "08:05", "08:20", "08:40", "08:55", "17:30", "19:00", "21:30"],
-    "mia-batches.timer": ["16:00", "16:20", "17:05", "20:00"],
+    # T-978: the night slots (backtest jobs for the previous session) fire every day; 16:45 replaced 17:05
+    "mia-batches.timer": ["01:30", "02:00", "16:00", "16:20", "16:45", "20:00"],
     "aiad-warm.timer": ["08:55"],
     "aiad-cool.timer": ["16:00"],
     "aiad-reference-daily.timer": ["16:30"],
@@ -94,9 +99,15 @@ def test_timer_fires_at_the_documented_times_on_a_trading_day(timer, expected):
     assert timer_fires(timer, TRADING) == expected
 
 
-@pytest.mark.parametrize("timer", sorted(TIMERS))
+@pytest.mark.parametrize("timer", sorted(set(TIMERS) - {"mia-batches.timer"}))
 def test_timers_never_fire_on_a_weekend(timer):
     assert timer_fires(timer, WEEKEND) == [] and timer_fires(timer, WEEKEND + timedelta(days=1)) == []
+
+
+def test_batches_fire_only_their_night_slots_on_a_weekend():
+    # T-978: Saturday 01:30 is the night after Friday's session; the runner finds nothing new on Sunday / Monday nights.
+    assert timer_fires("mia-batches.timer", WEEKEND) == ["01:30", "02:00"]
+    assert timer_fires("mia-batches.timer", WEEKEND + timedelta(days=1)) == ["01:30", "02:00"]
 
 
 def test_timers_are_not_holiday_aware_so_the_service_itself_must_be_a_noop_on_a_holiday():

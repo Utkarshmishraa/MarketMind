@@ -60,7 +60,10 @@ def to_quote(tradingsymbol: str, contract: dict, tick: dict, max_age: float) -> 
             "lot_size": contract.get("lot_size"), "strike": contract.get("strike"),
             "option_type": contract.get("option_type"),
             "leg": {"tradingsymbol": tradingsymbol, "bidprice": bid, "askPrice": ask, "lastPrice": ltp,
-                    "totalTradedVolume": volume, "openInterest": oi}}
+                    "totalTradedVolume": volume, "openInterest": oi,
+                    # T-976: the engine's last-trade stamp when its tick carries one (signal_engine collector); absent
+                    # otherwise, and the card then says the WebSocket quote has no last-trade time (never invented)
+                    **({"lastTradeTime": tick["last_trade_ts"]} if tick.get("last_trade_ts") else {})}}
 
 
 async def fetch(contracts: dict[str, dict], client_factory=None, timeout: float = 1.5) -> dict[str, dict]:

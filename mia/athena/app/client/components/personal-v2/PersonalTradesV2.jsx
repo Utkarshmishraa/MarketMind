@@ -22,6 +22,7 @@ import TradeFile, {Tag} from './TradeFile';
 import PerformanceV2 from './PerformanceV2';
 import JournalView from './JournalView';
 import {hasOpenPosition, LIVE_PRICES_MS, livePriceLine, loadLivePrices, mergeLivePrices} from './live-prices';
+import {executionPattern} from './execution';
 import styles from './PersonalTradesV2.module.css';
 
 // T-607: [key, label, short label for the one-row toolbar below 1600 px (the full label stays the button's name)]
@@ -213,6 +214,7 @@ export function PersonalTradesView(props) {
   const {strip, lanes, filter = 'all', onFilter, range, onRange, selectedId, onSelect, view = 'trades', onView, learn,
     onLearn, tourStep = null, onTour, onTourNext, onTourSkip, ctx, performance, onImported, errors = {}, demo, viewed, onSync, syncing, syncMsg, loading = false, now = ctx?.now ?? Date.now()} = props;
   const positionsNotice = props.positionsNotice || null;
+  const execPattern = props.execPattern || null;   // T-977: the range's exit-wait pattern (Tracker facts)
   const [glossary, setGlossary] = useState(false);
   useEffect(() => { if (!learn) setGlossary(false); }, [learn]);
   const rows = allRows(lanes);
@@ -282,6 +284,7 @@ export function PersonalTradesView(props) {
             <span className={styles.num} data-tone={tone(closedSum.net)} title={closedSum.title}>{closedSum.text}</span>
           </button>
           {closedOpen ? <div id="pt-closed-group" data-testid="closed-group">
+            {execPattern ? <p className={styles.note} data-testid="exec-patterns" title={execPattern.title}>Range · {execPattern.text}</p> : null}
             <Lane title="Closed today" rows={pick(lanes.closedToday)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} />
             <Lane title="Earlier · range" rows={pick(lanes.earlier)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} />
             {!lanes.earlier.length && !errors.trades ? <p className={styles.empty}>No earlier trades recorded in this range (an empty day is no trades recorded, not zero).</p> : null}
@@ -398,6 +401,7 @@ export default function PersonalTradesV2({config}) {
     ctx={ctx} viewed={viewed} onSync={sync} syncing={syncing} syncMsg={syncMsg}
     performance={{data: analytics, error: anaError, period, onPeriod: setPeriod, trades: trades?.items || [], tradesRange: range, holidays: config?.calendar?.holidays || null}}
     onImported={loadTrades}
+    execPattern={executionPattern(trades?.executionSummary)}
     positionsNotice={positionsNotice}
     errors={{positions: demoView.empty || positions.error, trades: tradesError}}
     demo={Boolean(demoView.label)} />;

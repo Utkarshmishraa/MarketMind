@@ -116,7 +116,8 @@ Restoring throws away everything written after the backup, so do it only outside
 
 ### Nightly snapshot and keeping one backup (T-814, T-907)
 
-The Windows task `MarketMind nightly snapshot` (22:00) does two things, one after the other:
+The Windows task `MarketMind nightly snapshot` (04:30 since T-978, after the night backtest jobs at 01:30-~04:00 so it
+holds the fresh results; it was 22:00) does two things, one after the other:
 
 1. `deploy\docker\Nightly-Snapshot.ps1` takes a consistent copy of the Docker data root into
    `local-data\snapshots\<yyyyMMdd-HHmmss>\` and proves it with a restore drill. `COMPLETE` in the folder means the copy
