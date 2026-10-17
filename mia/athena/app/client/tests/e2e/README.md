@@ -205,8 +205,10 @@ desktop baselines:
 
 The comfort-mode footer rule had higher specificity than the compact shell rule, leaving footer controls at 36 px and
 causing the status strip to run beyond its reserved area. The shell now overrides that rule inside the footer. I reviewed
-and refreshed only the Settings 1366x768 screenshot: the controls now fit the 27 px footer, and the fixed-width build badge
-is covered by a stable dark mask.
+the new actuals and diffs for the dashboard, Portfolio, Trades, Insight, Charts, Session tools, System, Settings, News,
+Development and T-757 trade summary. The 19 page screenshots changed at the footer because the comfort-mode controls now
+fit the reserved 27 px bar; the T-757 selected summary also reflects the recovered content height. I refreshed those
+captures, with the fixed-width build badge covered by a stable dark mask in the Settings screenshot.
 
 - Dashboard: `t552-dashboard-single-screen.spec.ts/dashboard-v2-1366x768-linux.png`, `dashboard-v2-1673x908-linux.png`.
 - Portfolio: `t595-portfolio-single-screen.spec.ts/portfolio-1366x768-linux.png`, `portfolio-1673x908-linux.png`.
