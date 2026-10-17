@@ -1,0 +1,73 @@
+{
+ "_source": {
+  "read_on": "2026-10-17T00:16Z (05:46 IST), one GET each after the https://www.nseindia.com/ handshake, browser User-Agent",
+  "event_calendar_url": "https://www.nseindia.com/api/event-calendar?index=equities",
+  "board_meetings_url": "https://www.nseindia.com/api/corporate-board-meetings?index=equities",
+  "response": "HTTP 200, Content-Type application/json; charset=utf-8, Content-Encoding gzip (raw body starts 1f 8b), a top-level JSON list (event calendar 410 rows, board meetings 20 rows). First rows kept verbatim: public corporate filings, no personal data."
+ },
+ "event_calendar": [
+  {
+   "symbol": "AKSHARCHEM",
+   "company": "AksharChem India Limited",
+   "purpose": "Financial Results",
+   "bm_desc": "To consider and approve the financial results for the period ended September 30, 2026",
+   "date": "19-Oct-2026"
+  },
+  {
+   "symbol": "AONESTEELS",
+   "company": "A-One Steels India Limited",
+   "purpose": "Financial Results/Other business matters",
+   "bm_desc": "To consider and approve the unaudited financial results for the quarter ended June 30, 2026 and other business matters",
+   "date": "19-Oct-2026"
+  },
+  {
+   "symbol": "BAJFINANCE",
+   "company": "Bajaj Finance Limited",
+   "purpose": "Financial Results",
+   "bm_desc": "To consider and approve the unaudited standalone and consolidated financial results for the quarter and half year ended September 30, 2026",
+   "date": "19-Oct-2026"
+  }
+ ],
+ "board_meetings": [
+  {
+   "bm_symbol": "SETCO",
+   "bm_date": "23-Oct-2026",
+   "bm_purpose": "Financial Results/Other business matters",
+   "bm_desc": "To consider and approve the financial results for the period ended Jun 30, 2026 and other business matters",
+   "sm_indusrty": "-",
+   "bm_timestamp": "16-Oct-2026 23:26:55",
+   "sm_name": "Setco Automotive Limited",
+   "sm_isin": "INE878E01021",
+   "diff": "00:00:00",
+   "sysTime": "16-Oct-2026 23:26:55",
+   "attFileSize": "354.39 KB",
+   "attachment": "https://nsearchives.nseindia.com/corporate/SETCO_16102026232614_IntimationofBoardmeeting23102026.pdf",
+   "intimationType": null,
+   "ixbrl": null,
+   "ixbrlFileSize": null,
+   "meetingType": null,
+   "oriiginalMeetingDate": null,
+   "proposedMeetingDate": null
+  },
+  {
+   "bm_symbol": "RAMCOSYS",
+   "bm_date": "23-Oct-2026",
+   "bm_purpose": "Board Meeting Intimation",
+   "bm_desc": "RAMCO SYSTEMS LIMITED has informed the Exchange about Board Meeting to be held on 23-Oct-2026 to consider and approve the Half Yearly Unaudited Financial results of the Company for the period ended September 2026 and Other business.",
+   "sm_indusrty": "Computers - Software",
+   "bm_timestamp": "16-Oct-2026 22:38:30",
+   "sm_name": "Ramco Systems Limited",
+   "sm_isin": "INE246B01019",
+   "diff": "00:00:03",
+   "sysTime": "16-Oct-2026 22:38:33",
+   "attFileSize": "15.61 KB",
+   "attachment": "https://nsearchives.nseindia.com/corporate/xbrl/PRIOR_INTIMATION_1874_WebXMLFile_20261016_223827745.xml",
+   "intimationType": null,
+   "ixbrl": "https://nsearchives.nseindia.com/corporate/ixbrl/PRIOR_INTIMATION_1874_20261016_223827780_WEB.html",
+   "ixbrlFileSize": "4.05 KB",
+   "meetingType": null,
+   "oriiginalMeetingDate": null,
+   "proposedMeetingDate": null
+  }
+ ]
+}

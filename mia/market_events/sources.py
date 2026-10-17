@@ -127,7 +127,13 @@ class PoliteHttp:
                     if len(body) + len(chunk) > max_bytes:
                         raise _PayloadTooLarge(f"download exceeds {max_bytes // (1024 * 1024)} MiB limit")
                     body.extend(chunk)
-            return httpx.Response(response.status_code, headers=response.headers, content=bytes(body),
+            # T-848 root cause: iter_bytes() already DECOMPRESSED the body. Rebuilding the response with NSE's own
+            # `Content-Encoding: gzip` made httpx gunzip the plain bytes a second time -> httpx.DecodingError on every
+            # gzip'd 200 (all four NSE sources since T-450, 9 Oct). The rebuilt response carries plain bytes, so the
+            # encoding and the (compressed) length headers are dropped.
+            plain = [(k, v) for k, v in response.headers.multi_items()
+                     if k.lower() not in ("content-encoding", "content-length")]
+            return httpx.Response(response.status_code, headers=plain, content=bytes(body),
                                   request=response.request)
 
     def _handshake(self, handshake_url: str | None, force: bool = False) -> None:

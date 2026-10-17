@@ -72,13 +72,31 @@ def test_stale_results_source_is_unavailable_never_no_event():
     assert out["checklist_item"]["state"] == STATE_UNAVAILABLE
 
 
-def test_one_fresh_results_source_is_enough():
+def test_the_fresh_forward_event_calendar_is_enough():
     sources = _sources(rbi=("2027-02-05",))
-    sources["nse_event_calendar"] = None
+    sources["nse_board_meetings"] = None
     out = evaluate("RELIANCE", date(2026, 12, 4), date(2026, 12, 4), now=NOW, sources=sources, calendar=_cal(),
                    universe={"RELIANCE"}, holidays=set())
     assert out["state"] == STATE_NONE
-    assert next(c for c in out["coverage"] if c["kind"] == "RESULTS")["sources"] == ["nse_board_meetings"]
+    assert next(c for c in out["coverage"] if c["kind"] == "RESULTS")["sources"] == ["nse_event_calendar"]
+
+
+def test_t848_failed_event_calendar_is_never_no_event_even_with_fresh_board_meetings():
+    """T-848 (was T-495 'one fresh source is enough'): the board-meetings API lists only the latest intimations (20
+    rows on 17 Oct 2026), so it cannot prove the window is free of results; the forward event calendar is required."""
+    sources = _sources(rbi=("2027-02-05",))
+    sources["nse_event_calendar"] = {"status": "UNAVAILABLE", "last_success_at": None, "events": [],
+                                     "error": "DecodingError after 4 attempt(s); no earlier good copy"}
+    out = evaluate("RELIANCE", date(2026, 12, 4), date(2026, 12, 4), now=NOW, sources=sources, calendar=_cal(),
+                   universe={"RELIANCE"}, holidays=set())
+    assert out["state"] == STATE_UNAVAILABLE and out["flag"] is None
+    assert "nse_event_calendar never downloaded successfully (last error: DecodingError" in out["detail"]
+    assert "recent intimations only" in out["detail"]
+    # a results day the board meetings do list is still flagged, with the calendar gap named beside it
+    sources["nse_board_meetings"]["events"] = [_event("RESULTS", "2026-12-04", "RELIANCE", title="Financial Results")]
+    hit = evaluate("RELIANCE", date(2026, 12, 4), date(2026, 12, 4), now=NOW, sources=sources, calendar=_cal(),
+                   universe={"RELIANCE"}, holidays=set())
+    assert hit["state"] == STATE_EVENT and "also event data unavailable: RESULTS: nse_event_calendar" in hit["detail"]
 
 
 def test_symbol_outside_the_fo_universe_is_unavailable():
