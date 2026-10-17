@@ -46,15 +46,16 @@ function Why({id, open, onToggle, label}) {
 
 /**
  * T-607: a status pill. From 1280 px (the one-row header) it shows an icon and the short form; the full text stays in the
- * DOM for screen readers, in the tooltip and in "why?". Below 1280 px the full text shows as before. A warning keeps its
+ * DOM for screen readers, in the tooltip and in "why?". Tablets show the full text; phones use a compact form that retains forwarding state. A warning keeps its
  * tone and its word (EXPIRED, STALE, UNVERIFIED, REMOTE) in the short form, so nothing is dropped.
  */
-function Pill({chip, tone, icon, short, full, children, ...rest}) {
+function Pill({chip, tone, icon, short, phone, full, children, ...rest}) {
   const shortened = Boolean(short) && short !== full;
   return (
     <span className={styles.pill} data-tone={tone} data-chip={chip} title={full} aria-label={full} {...rest}>
       <Icon name={icon} size={13} className={styles.pillIcon} />
       {shortened ? <span className={styles.pillShort} aria-hidden="true">{short}</span> : null}
+      {shortened ? <span className={styles.pillPhone} aria-hidden="true">{phone || short}</span> : null}
       <span className={shortened ? styles.pillFull : undefined}>{children || full}</span>
     </span>
   );
@@ -101,7 +102,7 @@ export default function Strip({pageName, pageInNav = false, status, now, learn, 
             <Why id="data" open={why} onToggle={setWhy} label="data source" /></>
             : <><span className={`${styles.pill} ${styles.pillReserve}`} data-chip="data" aria-hidden="true">Data source</span>
               <span className={styles.whyReserve} aria-hidden="true" /></>}
-          <Pill chip="mode" tone={v.mode.tone} icon="settings" short={v.mode.short} full={v.mode.text} />
+          <Pill chip="mode" tone={v.mode.tone} icon="settings" short={v.mode.short} phone={v.mode.phone} full={v.mode.text} />
           <Why id="mode" open={why} onToggle={setWhy} label="SHADOW mode" />
           <span className={styles.grow} />
           <div className={styles.controls}>

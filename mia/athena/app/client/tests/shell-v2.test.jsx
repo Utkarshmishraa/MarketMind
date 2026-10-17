@@ -319,6 +319,7 @@ describe('Kite, quote age, data source and mode (review must-fix 2)', () => {
   it('the mode pill reads the settings overview and always says no orders', () => {
     const overview = { settings: [{ id: 'rules.trading_mode', display: 'SHADOW' }, { id: 'alerts.forwarding', value: 'false', display: 'false' }] };
     expect(modeView(overview)).toMatchObject({ text: 'SHADOW · forwarding OFF · no orders', tone: 'info' });
+    expect(modeView(overview).phone).toBe('SHADOW · fwd OFF');
     expect(modeView(null).text).toBe('mode not reported · no orders');
   });
 });

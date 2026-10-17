@@ -130,7 +130,7 @@ export function IndexTile({row, phase, selected, can, onSelect, stale, rowAge}) 
       <RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} open={row.open} />
       <span className={`${styles.idxRange} ${styles.num}`} title="Today's low and high"><span>L {rangeAvailable ? price(row.low) : '—'}</span><span>H {rangeAvailable ? price(row.high) : '—'}</span></span>
       {fo && <span className={`${styles.idxOpen} ${styles.num}`} data-dir={dir(fo.pts)} title="Last vs today's open">from open {signedPts(fo.pts)} ({signedPct(fo.pct)})</span>}
-      <small className={styles.phoneAge}>{rowAge(row)}</small>
+      <small className={`${styles.phoneAge} ${styles.freshChip}`} title="Age of this Kite index price; low and high are today's range.">{rowAge(row)} <span aria-label="About this index">ⓘ</span></small>
     </>
   );
   const common = {className: styles.idxTile, 'data-dir': dir(row.percent_change), 'data-stale': stale || undefined,

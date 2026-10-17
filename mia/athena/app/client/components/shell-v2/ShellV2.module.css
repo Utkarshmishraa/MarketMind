@@ -68,7 +68,7 @@
   color: var(--sh-mu); font: inherit; font-size: 12px; cursor: pointer; }
 .why:hover, .why[aria-expanded='true'] { color: var(--sh-tx); border-style: solid; }
 /* T-607: the icon and the short form show only in the one-row header (>= 1280 px). */
-.pillIcon, .pillShort, .ctlIcon { display: none; }
+.pillIcon, .pillShort, .pillPhone, .ctlIcon { display: none; }
 .pillIcon { flex: none; }
 
 @media (pointer: coarse) { .why { min-height: 44px; } }
@@ -179,3 +179,12 @@
     background: var(--sh-s2); color: var(--sh-tx); font: inherit; text-decoration: none; cursor: pointer; }
   .moreItems { gap: 6px; }
 }
+
+/* Phone pills keep warning words and forwarding state readable; full labels remain accessible. */
+@media (max-width: 779px) {
+  .pillPhone { display: inline; }
+  .pillIcon { display: block; }
+  .pillFull { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+}
+
+@media (max-width: 779px) { .clockDay { display: none; } }

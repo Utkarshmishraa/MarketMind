@@ -302,3 +302,15 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 }
 @media (min-width: 1181px) and (max-width: 1350px) { .marketPanels .movers { display: flex; } }
 @media (max-width: 1180px) { .marketPanels { display: contents; } }
+
+/* On phones, quoted index cards precede summaries and range figures use separate lines. */
+@media (max-width: 779px) {
+  .idxGroup { order: 0; }
+  .idxRange { flex-direction: column; align-items: flex-start; gap: 0; }
+  .phoneAge { white-space: normal; margin-top: 4px; }
+}
+
+@media (max-width: 779px) {
+  .idxName, .idxChg { white-space: normal; overflow: visible; text-overflow: clip; }
+  .idxWhy { display: none; }
+}
