@@ -8,7 +8,7 @@ const AIAD_BASE = process.env.AIAD_WEB_BASE_URL || 'http://127.0.0.1:3101';
 const VIEWPORTS = [[1280, 720], [1366, 768], [1536, 730], [1673, 908]] as const;
 const ATHENA_ROUTES = [
   '/', '/dashboard', '/personal-trades', '/market-insight', '/chart', '/news', '/portfolio', '/session',
-  '/settings', '/system', '/batches', '/development', '/ux-designs', '/insight', '/chat', '/audit',
+  '/settings', '/system', '/batches', '/development', '/insight', '/chat', '/audit',
   '/backtesting', '/ledger-maintenance', '/kite-callback', '/orchestrator',
 ] as const;
 const AIAD_VIEWS = [

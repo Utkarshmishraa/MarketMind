@@ -4,7 +4,7 @@ const PAGE_NAMES = [
   ['/personal-trades', 'Personal trades', 'Trades'], ['/market-insight', 'Market insight', 'O/I Data'], ['/chart', 'Live chart', 'Charts'],
   ['/news', 'Market news', 'News'], ['/portfolio', 'Portfolio', 'Portfolio'], ['/backtesting', 'Research lab', 'Backtest'],
   ['/session', 'Session and checks', 'System Check'], ['/settings', 'Settings', 'Settings'], ['/system', 'System', 'System'], ['/batches', 'Batch jobs', 'Batch jobs'],
-  ['/development', 'Development board', 'Development board'], ['/ux-designs', 'UX designs', 'UX designs'], ['/insight', 'Market insight', 'O/I Data'],
+  ['/development', 'Development board', 'Development board'], ['/insight', 'Market insight', 'O/I Data'],
   ['/orchestrator', 'Desk', 'Desk'],
 ] as const;
 

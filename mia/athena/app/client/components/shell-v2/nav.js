@@ -24,7 +24,6 @@ export const NAV = [
   {href: '/system', label: 'System'},
   {href: '/batches', label: 'Batch jobs'},
   {href: '/development', label: 'Development board', localOnly: true},
-  {href: '/ux-designs', label: 'UX designs', localOnly: true},
   // AIAD uses a separate local service port that is not exposed by the app's Tailscale Serve entry point.
   {href: AIAD_URL, label: 'AI & Data (AIAD) ↗', short: 'AIAD ↗', external: true, localOnly: true},
 ];

@@ -39,7 +39,6 @@ const MORE_ITEMS = [
   { href: '/system', label: 'System' },
   { href: '/batches', label: 'Batch jobs' },
   { href: '/development', label: 'Development board', localOnly: true },
-  { href: '/ux-designs', label: 'UX designs', localOnly: true },   // T-390: reviews use the same-origin private app API
   // AI models, local AI runtime and research data are AIAD's responsibility (separate app, :3100).
   // localOnly: AIAD has a separate local service port and is not routed through Tailscale Serve.
   { href: AIAD_URL, label: 'AI & Data (AIAD) ↗', external: true, localOnly: true },

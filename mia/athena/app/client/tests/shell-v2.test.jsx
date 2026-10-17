@@ -95,7 +95,7 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
   const todayRoutes = [...source.matchAll(/href: '([^']+)'/g)].map(m => m[1]);
 
   it('links every route the current shell links, plus AIAD', () => {
-    expect(todayRoutes.length).toBeGreaterThanOrEqual(14);
+    expect(todayRoutes.length).toBeGreaterThanOrEqual(13);
     const hrefs = allLinks(true).map(i => i.href);
     for (const route of todayRoutes) expect(hrefs).toContain(route);
     expect(hrefs).toContain(AIAD_URL);
@@ -108,10 +108,9 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
       expect(html).toContain(`>${label}</a>`);
     }
     expect(NAV.map(i => i.label)).toEqual(['Desk', 'Trades', 'O/I Data', 'Charts', 'News', 'Portfolio', 'Backtest',
-      'System Check', 'Settings', 'System', 'Batch jobs', 'Development board', 'UX designs', 'AI & Data (AIAD) ↗']);
+      'System Check', 'Settings', 'System', 'Batch jobs', 'Development board', 'AI & Data (AIAD) ↗']);
     const offPc = navItems(false).map(i => i.label);
     expect(offPc).not.toContain('Development board');
-    expect(offPc).not.toContain('UX designs');
     expect(offPc).not.toContain('AI & Data (AIAD) ↗');
     expect(offPc).not.toContain('Market insights');
     expect(navItems(null).some(i => i.localOnly)).toBe(false);
