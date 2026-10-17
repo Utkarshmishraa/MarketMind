@@ -431,16 +431,37 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     except Exception:  # noqa: BLE001 - without it the bar-based causes report "no bar source wired"
         pass
 
-    def run_sweep(store: IdeaStore) -> None:
-        """T-229 lapse sweep on live reads. A rule that cannot be read leaves rows untouched and is logged."""
+    def show_lapses(store: IdeaStore, items: list[dict]) -> set[str]:
+        """T-442: a GET never writes. The lapse sweep runs in the background (api.lapse_sweeper, sweep_seconds); a live
+        read shows each due item exactly as the sweep will store it (monitor.project_lapses), so an expired item is
+        never shown approvable. A rule that cannot be read leaves rows as stored and is logged. Returns the ids."""
         if store is not live:
-            return
+            return set()
         import logging
         from orchestrator.ideas import monitor
         try:
-            monitor.sweep(live, None, catalogue_snapshot()[0])
+            return {event_id for event_id, _ in monitor.project_lapses(live, items, None, catalogue_snapshot()[0])}
         except monitor.MonitoringConfigError as exc:
-            logging.getLogger(__name__).warning("inbox_lapse_sweep_skipped reason=%s", exc)
+            logging.getLogger(__name__).warning("inbox_lapse_projection_skipped reason=%s", exc)
+            return set()
+
+    LAPSE_FIELDS = ("status", "decided_at", "decision_note", "forward_status", "history")
+
+    def due_lapses(store: IdeaStore) -> dict[str, dict]:
+        """T-442: every pending queue row the sweep would lapse now (the sweep's own selection), projected, by event_id."""
+        if store is not live:
+            return {}
+        from orchestrator.ideas import monitor
+        try:
+            categories = monitor.load_monitoring()["queue_categories"]
+        except monitor.MonitoringConfigError as exc:   # rows stay as stored, as the sweep would leave them
+            import logging
+            logging.getLogger(__name__).warning("inbox_lapse_projection_skipped reason=%s", exc)
+            return {}
+        rows = store.inbox.select(statuses=[monitor.PENDING], categories=categories, limit=100000,
+                                  include_quarantined=True)
+        due = show_lapses(store, rows)
+        return {row["event_id"]: row for row in rows if row["event_id"] in due}
 
     def store_for(mode: str) -> IdeaStore:
         if mode == "live":
@@ -635,7 +656,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         store = store_for(mode)
         if segment is not None and segment.upper() not in SEGMENTS:
             raise HTTPException(422, "segment must be STOCK or FNO")
-        await asyncio.to_thread(run_sweep, store)
+        # T-442: read-only. Due lapses are shown as the background sweep will store them; nothing is written here.
+        due = await asyncio.to_thread(due_lapses, store)
         if view == "queue":   # T-229: actionable pending ideas only, oldest first (fixed order)
             from orchestrator.ideas.monitor import MonitoringConfigError, load_monitoring
             try:
@@ -643,11 +665,17 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             except MonitoringConfigError as exc:
                 raise HTTPException(503, f"Monitoring config invalid: {exc}") from exc
             items = await asyncio.to_thread(store.inbox.select, statuses=["PENDING_APPROVAL"], categories=categories,
-                                            segment=segment.upper() if segment else None, limit=limit,
+                                            segment=segment.upper() if segment else None, limit=limit + len(due),
                                             include_quarantined=include_quarantined)
+            items = [i for i in items if i["event_id"] not in due][:limit]
         else:
             items = await asyncio.to_thread(store.inbox.items, status, category, limit,
                                             segment.upper() if segment else None, include_quarantined)
+            for item in items:
+                if item["event_id"] in due:
+                    item.update({k: due[item["event_id"]][k] for k in LAPSE_FIELDS})
+            if status:   # a filtered read keeps only rows still in that status
+                items = [i for i in items if i.get("status") == status]
         full = view == "full"
         await annotate_gate(store, items, mode, full=(lambda _item: True) if full else None)
         if not full:
@@ -656,6 +684,15 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 list_row(item, actionable=actionable, keep_message=actionable or desk_lists_message(item))
         counts, pending = await asyncio.to_thread(lambda: (store.inbox.counts(include_quarantined),
                                                                   store.inbox.pending_by_segment()))
+        for row in due.values():   # T-442: the counts as they will be once the sweep has stored these lapses
+            quarantined = row.get("provenance") == "REPLAYED_INTO_LIVE"
+            if include_quarantined or not quarantined:
+                counts["PENDING_APPROVAL"] = counts.get("PENDING_APPROVAL", 0) - 1
+                counts["LAPSED"] = counts.get("LAPSED", 0) + 1
+                if counts["PENDING_APPROVAL"] <= 0:
+                    counts.pop("PENDING_APPROVAL")
+            if not quarantined and row.get("segment") in pending:
+                pending[row["segment"]] = max(0, pending[row["segment"]] - 1)
         return {"mode": mode.upper(), "test": mode == "replay", "items": items,
                 "counts": counts, "pending_by_segment": pending,
                 "forwarding_enabled": forwarding_enabled() and mode == "live",
@@ -684,6 +721,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         if item is None:
             raise HTTPException(404, "Inbox item not found")
         items = [dict(item)]
+        await asyncio.to_thread(show_lapses, store, items)   # T-442: a due lapse reads LAPSED; nothing is written
         detail_state["computes"] += 1
         await annotate_gate(store, items, mode, full=lambda _item: True, use_cache=False)
         result = {"mode": mode.upper(), "test": mode == "replay", "item": items[0], "view": "full",

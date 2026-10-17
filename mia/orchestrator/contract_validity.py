@@ -7,6 +7,7 @@ not verified" and never as an active, valid contract. Decision support only; not
 """
 from __future__ import annotations
 
+import contextvars
 from datetime import date
 from typing import Iterable
 
@@ -37,6 +38,14 @@ def _token(value) -> int | None:
 # lapses anything); same IST session only; UNVERIFIED when no check succeeded today. The memory is registered by the
 # LIVE IdeaStore (SQLite through its own connect()); None = exactly the old behaviour.
 _memory = None
+# T-442: True while an HTTP GET / HEAD is answered (api.ReadOnlyRequests sets it): the kept check is still READ, but a
+# read never writes it; the background lapse sweep and the write paths (approvals) keep it current.
+_read_only: contextvars.ContextVar[bool] = contextvars.ContextVar("contract_memory_read_only", default=False)
+
+
+def read_only_requests():
+    """The ContextVar a read-only request sets (api.ReadOnlyRequests); also usable as ``token = ...set(True)``."""
+    return _read_only
 
 
 def set_memory(memory):
@@ -81,7 +90,8 @@ def contract_check(contract: dict | None, catalogue_rows: Iterable[dict] | None,
         return result
     try:
         if result["state"] == VALID:
-            memory.remember_valid_contract(symbol, token, today, result["reason"])
+            if not _read_only.get():
+                memory.remember_valid_contract(symbol, token, today, result["reason"])
         elif result["state"] == UNVERIFIED:
             kept = memory.last_valid_contract(symbol, token, today)
             if kept:

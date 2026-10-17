@@ -133,6 +133,9 @@ def test_queue_is_oldest_first_and_lapsed_items_cannot_be_approved(tmp_path, pin
     with TestClient(create_app(settings)) as client:
         queue = client.get("/api/orchestrator/inbox", params={"view": "queue"}).json()["items"]
         assert [i["event_id"] for i in queue] == ["early", "late"]
+        # T-442: the read leaves the expired item out of the queue and writes nothing; the background sweep stores it
+        assert store.inbox.get("activated")["status"] == "PENDING_APPROVAL"
+        assert monitor.sweep(store) == [("activated", "age (30 min after activated)")]
         lapsed = store.inbox.get("activated")
         assert lapsed["status"] == "LAPSED" and lapsed["decision_note"] == "lapsed: age (30 min after activated)"
         assert lapsed["history"][-1]["from"] == "PENDING_APPROVAL" and lapsed["history"][-1]["to"] == "LAPSED"
