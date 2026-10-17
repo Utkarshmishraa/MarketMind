@@ -140,7 +140,8 @@ def create_app(
     config_snapshot = ConfigSnapshot(repo.connect, telemetry.emit)  # T-289 ADR-11: read-only
     # T-250 ADR-2: every background worker runs under one supervisor; incidents become Operations events.
     from orchestrator.supervisor import Supervisor
-    supervisor = Supervisor(record=lambda event, data: telemetry.emit(event, level='ERROR', **data))
+    # T-1002: an event that names its own level (worker_recovered / supervisor_started are INFO) keeps it.
+    supervisor = Supervisor(record=lambda event, data: telemetry.emit(event, **{'level': 'ERROR', **data}))
     from orchestrator.forward_guard import ForwardGuard
     forward_guard = ForwardGuard(repo.connect)
     from orchestrator.ideas.store import IdeaStore
@@ -250,8 +251,11 @@ def create_app(
                 await asyncio.to_thread(monitor.sweep, idea_store, None, rows)
                 cfg = monitor.load_monitoring()
                 await asyncio.to_thread(monitor.lapse_waiting, idea_store, monitor.clock(), cfg, rows)
+                supervisor.report("lapse_sweeper")   # T-1002
             except Exception as exc:   # one failed pass never stops the loop
-                _log.warning("inbox_lapse_sweep_failed error=%s", type(exc).__name__)
+                _log.warning("inbox_lapse_sweep_failed error=%s", type(exc).__name__,
+                             extra={"error_class": type(exc).__name__})
+                supervisor.report("lapse_sweeper", exc)
 
     async def deliver_handoffs():
         import asyncio
@@ -503,6 +507,7 @@ def create_app(
     cycle_runner = CycleRunner(lambda trigger: run_decision_cycle(trigger))
     decision_scheduler = DecisionScheduler(
         cycle_runner, beat=lambda: supervisor.beat("decision_scheduler"),
+        report=supervisor.reporter("decision_scheduler"),   # T-1002: failed cycles in a row -> one incident
         # T-260: an in-session gap longer than interval + tolerance is an Operations fault event (not a restart).
         record_fault=lambda data: telemetry.emit("decision_scheduler_gap", level="WARNING", **data))
     app.state.supervisor, app.state.cycle_runner = supervisor, cycle_runner
@@ -525,6 +530,7 @@ def create_app(
     from orchestrator.quote_tape_router import build_router as build_quote_tape_router; app.include_router(build_quote_tape_router())   # T-977 recorded book at a moment (Tracker execution facts), read-only
     from orchestrator.paper_ledger_router import build_router as build_paper_ledger_router; app.include_router(build_paper_ledger_router(config.database_path))   # T-829/T-830 paper ledger (PAPER / SIMULATED), read-only
     from orchestrator.alert_acks import AlertAcks; from orchestrator.alert_acks_router import build_router as build_alert_acks_router; app.include_router(build_alert_acks_router(alert_acks := AlertAcks(repo))); alert_acks.change_bus = decision_events   # T-283 ack/snooze + session mode
+    from orchestrator.alerts.router import build_router as build_alerts_router; app.include_router(build_alerts_router(idea_store, alert_acks))   # T-911 the one alert read API (Desk, app shell, AIAD) + ack by alert id
     from orchestrator.alert_history import AlertHistory, default_source; from orchestrator.alert_history_router import build_router as build_alert_history_router; app.include_router(build_alert_history_router(alert_history := AlertHistory(repo, default_source(idea_store))))   # R-101 alert history + daily alert cap
     # T-948: the tables these routes keep are created once at startup (lifespan), so a first GET never writes.
     from orchestrator import aiad_validation as _aiad_validation, capital_snapshot as _capital_snapshot, observed_signals as _observed

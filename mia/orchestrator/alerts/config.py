@@ -1,0 +1,94 @@
+"""T-911: the ``service`` block of config/alerts.yaml (TTL per tier / kind, cooldown per kind, supersede pairs, the Desk
+check thresholds). Presentation and bookkeeping only.
+
+An invalid block never hides an alert (alerts.yaml rule): ``load()`` then returns SAFE values (no cooldown, so every
+repeat may fire; the critical TTL for every tier) with ``error`` set, and the service logs it.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+ALERTS_CONFIG = Path(__file__).resolve().parents[2] / "config" / "alerts.yaml"
+TIERS = ("critical", "action", "info")
+SESSION_END = "session_end"
+SAFE_TTL_SECONDS = 259200.0
+SAFE_APPROACH = {"stop_fraction": 0.25, "target_fraction": 0.15, "min_denominator_pct": 0.03}
+
+
+class AlertServiceConfigError(ValueError):
+    """The ``service`` block is missing or invalid."""
+
+
+def _ttl(value: Any, name: str) -> float | str:
+    if value == SESSION_END:
+        return SESSION_END
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        raise AlertServiceConfigError(f"{name} must be a positive number of seconds or '{SESSION_END}'")
+    return float(value)
+
+
+def _seconds(value: Any, name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+        raise AlertServiceConfigError(f"{name} must be a number of seconds >= 0")
+    return float(value)
+
+
+def _fraction(value: Any, name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= 1:
+        raise AlertServiceConfigError(f"{name} must be a fraction in (0, 1]")
+    return float(value)
+
+
+def parse(raw: dict) -> dict:
+    """Validate the ``service`` block. Raises AlertServiceConfigError."""
+    block = raw.get("service") if isinstance(raw, dict) else None
+    if not isinstance(block, dict):
+        raise AlertServiceConfigError("alerts.yaml has no service block (T-911)")
+    try:
+        ttl = {t: _ttl(block["ttl_seconds"][t], f"service.ttl_seconds.{t}") for t in TIERS}
+        by_kind = {str(k).upper(): _ttl(v, f"service.ttl_by_kind.{k}") for k, v in (block.get("ttl_by_kind") or {}).items()}
+        cool = block["cooldown_seconds"]
+        cooldown = {"default": _seconds(cool["default"], "service.cooldown_seconds.default"),
+                    "by_kind": {str(k).upper(): _seconds(v, f"service.cooldown_seconds.by_kind.{k}")
+                                for k, v in (cool.get("by_kind") or {}).items()}}
+        supersedes = {str(k).upper(): tuple(str(x).upper() for x in v) for k, v in (block.get("supersedes") or {}).items()}
+        approach = (block.get("derived") or {})["approach"]
+        approach = {k: _fraction(approach[k], f"service.derived.approach.{k}") for k in SAFE_APPROACH}
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise AlertServiceConfigError(f"service block incomplete or invalid: {exc!r}") from exc
+    if ttl["critical"] == SESSION_END:
+        # a stop / exit on a held position must survive the session close until it is acknowledged or its TTL passes
+        raise AlertServiceConfigError("service.ttl_seconds.critical must be seconds, not session_end")
+    for kind, lower in supersedes.items():
+        if kind in lower:
+            raise AlertServiceConfigError(f"service.supersedes.{kind} lists itself")
+    return {"ttl": ttl, "ttl_by_kind": by_kind, "cooldown": cooldown, "supersedes": supersedes,
+            "approach": approach, "error": None}
+
+
+def safe(error: str) -> dict:
+    """The values used when the block is invalid: nothing is suppressed, nothing expires before the critical TTL."""
+    return {"ttl": {t: SAFE_TTL_SECONDS for t in TIERS}, "ttl_by_kind": {},
+            "cooldown": {"default": 0.0, "by_kind": {}}, "supersedes": {}, "approach": dict(SAFE_APPROACH),
+            "error": error}
+
+
+def load(path: Path | None = None) -> dict:
+    """The validated block, or ``safe(...)`` with the reason when it cannot be read (never raises)."""
+    try:
+        import yaml
+        raw = yaml.safe_load((path or ALERTS_CONFIG).read_text(encoding="utf-8")) or {}
+        return parse(raw)
+    except AlertServiceConfigError as exc:
+        return safe(str(exc))
+    except Exception as exc:  # noqa: BLE001 - unreadable file: fail toward visibility, never hide an alert
+        return safe(f"alerts.yaml unreadable: {type(exc).__name__}")
+
+
+def cooldown_for(kind: str, cfg: dict) -> float:
+    return cfg["cooldown"]["by_kind"].get(kind, cfg["cooldown"]["default"])
+
+
+def ttl_for(kind: str, severity: str, cfg: dict) -> float | str:
+    return cfg["ttl_by_kind"].get(kind, cfg["ttl"].get(severity, cfg["ttl"]["info"]))

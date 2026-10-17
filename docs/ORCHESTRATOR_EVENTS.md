@@ -66,6 +66,16 @@ Every `decision`, `change` and `resync` frame has an SSE `id: <epoch>-<seq>`:
 | `decision_recorded` | `decision_id` | `decision`, `mode` | A decision cycle persisted a decision (the full payload follows as `event: decision`, just before) | `/history/latest` |
 | `quote_freshness_changed` | | | Reserved, not emitted yet. Quote age keeps coming from the 1 s price poll; T-551 E2 is the price-streaming follow-up. | |
 
+## Alert ids (T-911)
+
+One alert service (`orchestrator/alerts/`) creates every alert. Each alert has a stable `alert_id`
+(`sha256(kind|subject|IST session)[:24]`); a repeat of the same alert in the same session is `alert_key = <alert_id>#n`.
+Every alert carries `data_as_of`, `data_age_s`, `data_source` and `expires_at` (tier TTL from `config/alerts.yaml`,
+`service.ttl_seconds` / `ttl_by_kind`). A repeat inside the kind's cooldown is stored as SUPPRESSED; an escalated or
+critical alert always fires. `STOP_HIT` resolves an open `STOP_NEAR` for the same subject. Acknowledgements are stored
+by `alert_id` (`POST /api/orchestrator/alerts/{alert_id}/ack`); old key-based acks were carried over. The open list is
+`GET /api/orchestrator/alerts`; `/monitor` alerts carry the same ids.
+
 Replay (`mode=replay`) stores never publish. Replay data stays out of the live stream.
 
 ## Ordering and delivery

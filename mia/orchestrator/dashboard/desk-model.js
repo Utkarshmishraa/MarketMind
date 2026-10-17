@@ -96,11 +96,17 @@
     const asc = (list || []).filter(a => !retiredAlert(a)).slice().sort((a, b) => tsOf(a.event_at) - tsOf(b.event_at) || String(a.event_id).localeCompare(String(b.event_id)));
     const open = new Map(), out = [];
     for (const a of asc) {
-      const tier = tierOfAlert(a), key = `${a.position_id || a.tradingsymbol || a.symbol}|${a.event_type}`;
-      const g = tier === 'critical' ? null : open.get(key);
-      if (g && g.tier === tier && ((floodAction && tier === 'action') || tsOf(a.event_at) - g.last <= win)) { g.count += 1; g.last = tsOf(a.event_at); g.latest = a; g.ids.push(a.event_id); continue; }
-      const fresh = {id: String(a.event_id), tier, first: tsOf(a.event_at), last: tsOf(a.event_at), count: 1, latest: a, ids: [a.event_id]};
-      if (tier !== 'critical') open.set(key, fresh);
+      // T-911: a row of the one alert service carries its alert_key (sha256(kind|subject|session), "#n" after a re-fire):
+      // the group IS that alert (its id is the ack key the desk, alerts-fx and the app shell share; its count is the
+      // service's report count), so a group id never drifts when its oldest row leaves the feed. A row without one
+      // (stored before T-911) groups as before.
+      const tier = tierOfAlert(a), ak = a.alert_key ? String(a.alert_key) : '';
+      const key = ak ? `alert:${ak}` : `${a.position_id || a.tradingsymbol || a.symbol}|${a.event_type}`;
+      const g = ak ? open.get(key) : tier === 'critical' ? null : open.get(key);
+      if (g && (ak || (g.tier === tier && ((floodAction && tier === 'action') || tsOf(a.event_at) - g.last <= win)))) { g.count += 1; g.last = tsOf(a.event_at); g.latest = a; g.ids.push(a.event_id); continue; }
+      const reports = Number(a.reports);
+      const fresh = {id: ak || String(a.event_id), tier, first: tsOf(a.event_at), last: tsOf(a.event_at), count: ak && reports > 1 ? reports : 1, latest: a, ids: [a.event_id]};
+      if (ak || tier !== 'critical') open.set(key, fresh);
       out.push(fresh);
     }
     return out.sort((a, b) => b.first - a.first || String(b.id).localeCompare(String(a.id)));

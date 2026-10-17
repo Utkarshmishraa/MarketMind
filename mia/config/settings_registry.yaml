@@ -3916,6 +3916,67 @@ settings:
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: The value itself is set from the "Alerts/day" menu in the Orchestrator header; the bounds are changed by your developer or assistant.
+- id: alerts.service
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alerts.yaml
+    path: service
+  default:
+    ttl_seconds:
+      critical: 259200
+      action: session_end
+      info: 1800
+    ttl_by_kind:
+      STOP_NEAR: 1800
+      PLAN_EXIT_NEAR: 1800
+      WATCH_LOST: 1800
+      QUOTE_STALE: 600
+      STOP_APPROACHING: 1800
+      TARGET_APPROACHING: 1800
+    cooldown_seconds:
+      default: 300
+      by_kind:
+        STOP_NEAR: 900
+        QUOTE_STALE: 600
+        WATCH_LOST: 600
+        STOP_APPROACHING: 900
+        TARGET_APPROACHING: 900
+        EARLY_EXIT_WARNING: 3600
+    supersedes:
+      STOP_HIT:
+      - STOP_NEAR
+      - STOP_APPROACHING
+      TRAILING_STOP_HIT:
+      - STOP_NEAR
+      - STOP_APPROACHING
+      PLAN_EXIT_REACHED:
+      - PLAN_EXIT_NEAR
+      TARGET_1_HIT:
+      - TARGET_APPROACHING
+      TARGET_2_HIT:
+      - TARGET_APPROACHING
+      TARGET_3_HIT:
+      - TARGET_APPROACHING
+    derived:
+      approach:
+        stop_fraction: 0.25
+        target_fraction: 0.15
+        min_denominator_pct: 0.03
+  label: Alert lifetime and cool-down (one alert service)
+  meaning: Every alert has one id per kind, subject and session, so a repeat updates it instead of adding a second one.
+    Each alert keeps the age of its data when it fired and closes after its lifetime (critical 72 hours, action at the
+    session close, info 30 minutes, or the per-kind value), then it is history. After an alert ended, the same alert
+    stays quiet for its cool-down; a stop hit, an exit and any rise in severity always fire. The Desk's stale-price and
+    approaching checks use the approach fractions.
+  unit: block
+  range: seconds, session_end, fractions 0-1
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: Presentation and bookkeeping only; an invalid block never hides an alert (no cool-down, critical lifetime for all).
 - id: alerts.desk_watch
   group: alerts
   source:

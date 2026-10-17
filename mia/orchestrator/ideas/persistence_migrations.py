@@ -39,7 +39,41 @@ _MIGRATIONS = [Migration(1, "journal and alert history", sql=(
       id INTEGER PRIMARY KEY AUTOINCREMENT, pref TEXT NOT NULL, value TEXT NOT NULL, set_at TEXT NOT NULL,
       source TEXT NOT NULL DEFAULT 'dashboard')""",
     "CREATE INDEX IF NOT EXISTS idx_ui_prefs_pref ON ui_prefs(pref, id)",
-))]
+)), Migration(2, "one alert service (T-911)", sql=(
+    # One row per alert: alert_id = sha256(kind|subject|IST session)[:24]; written only by orchestrator/alerts/service.py.
+    """CREATE TABLE IF NOT EXISTS alerts (
+      alert_id TEXT PRIMARY KEY, kind TEXT NOT NULL, subject TEXT NOT NULL, session TEXT NOT NULL,
+      severity TEXT NOT NULL CHECK (severity IN ('critical','action','info')),
+      state TEXT NOT NULL CHECK (state IN ('FIRING','ACKED','RESOLVED','EXPIRED')), fire_no INTEGER NOT NULL DEFAULT 1,
+      first_fired_at TEXT NOT NULL, fired_at TEXT NOT NULL, last_seen_at TEXT NOT NULL,
+      data_as_of TEXT, data_age_s REAL, data_source TEXT, expires_at TEXT NOT NULL, cooldown_s REAL NOT NULL,
+      acked_at TEXT, acked_by TEXT, resolved_at TEXT, resolve_reason TEXT, producer TEXT NOT NULL, producer_ref TEXT,
+      reports INTEGER NOT NULL DEFAULT 1, entry INTEGER NOT NULL DEFAULT 0, symbol TEXT, title TEXT, category TEXT,
+      position_id TEXT, idea_id TEXT, tradingsymbol TEXT, detail_json TEXT NOT NULL DEFAULT '{}',
+      test INTEGER NOT NULL DEFAULT 0)""",
+    "CREATE INDEX IF NOT EXISTS alerts_open ON alerts(state, expires_at)",
+    "CREATE INDEX IF NOT EXISTS alerts_session ON alerts(session, fired_at)",
+    "CREATE INDEX IF NOT EXISTS alerts_subject ON alerts(subject, session)",
+    # Append-only audit of every decision (fired, refreshed, suppressed, escalated, resolved, expired, acked).
+    """CREATE TABLE IF NOT EXISTS alert_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, alert_id TEXT NOT NULL, at TEXT NOT NULL, action TEXT NOT NULL,
+      producer TEXT, producer_ref TEXT, reason TEXT, severity TEXT, data_age_s REAL)""",
+    "CREATE INDEX IF NOT EXISTS alert_events_alert ON alert_events(alert_id, id)",
+    """CREATE TRIGGER IF NOT EXISTS alert_events_no_update BEFORE UPDATE ON alert_events
+      BEGIN SELECT RAISE(ABORT, 'alert_events is append-only (T-911)'); END""",
+    """CREATE TRIGGER IF NOT EXISTS alert_events_no_delete BEFORE DELETE ON alert_events
+      BEGIN SELECT RAISE(ABORT, 'alert_events is append-only (T-911)'); END""",
+    # Every producer report (its own evidence id) -> the alert it was folded into (NULL = not an alert).
+    """CREATE TABLE IF NOT EXISTS alert_refs (
+      producer_ref TEXT PRIMARY KEY, alert_id TEXT, decision TEXT NOT NULL, at TEXT NOT NULL)""",
+    "CREATE INDEX IF NOT EXISTS alert_refs_alert ON alert_refs(alert_id)",
+)), Migration(3, "alert service backfill (T-911)", apply=lambda conn: _backfill_alerts(conn))]
+
+
+def _backfill_alerts(conn) -> None:
+    """T-911: the alert service reports the last 72 h of inbox rows (orchestrator/alerts/service.backfill_in)."""
+    from orchestrator.alerts import service
+    service.backfill_in(conn)
 
 
 def ensure_persistence_schema(database_path: str | Path):

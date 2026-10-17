@@ -22,8 +22,8 @@ def test_t494_orchestrator_migration_creates_t494_schema_on_empty_database(tmp_p
 
     result = ensure_persistence_schema(path)
 
-    assert result.applied == [1]
-    assert user_version(sqlite3.connect(path)) == 1
+    assert result.applied == [1, 2, 3]   # T-911: + the alert service tables and backfill
+    assert user_version(sqlite3.connect(path)) == 3
     assert {"idea_alert_snapshots", "idea_marks", "idea_process_journal", "alert_acks",
             "alert_history", "alert_history_marks", "ui_prefs"} <= _tables(path)
 
@@ -48,14 +48,14 @@ def test_t494_orchestrator_migration_preserves_copy_shaped_legacy_rows(tmp_path)
 
     result = ensure_persistence_schema(path)
 
-    assert result.applied == [1]
+    assert result.applied == [1, 2, 3]   # T-911: + the alert service tables and backfill
     assert result.backup_path
     with sqlite3.connect(path) as conn:
         assert conn.execute("SELECT idea_id, first_shown_at FROM idea_alert_snapshots").fetchone() == (
             "idea-1", "2026-10-17T04:00:00+00:00")
         assert conn.execute("SELECT alert_key, acked_at FROM alert_acks").fetchone() == (
             "event-1", "2026-10-17T04:01:00+00:00")
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
 
 
 def test_t494_journal_and_first_shown_fact_read_after_store_restart(tmp_path):
