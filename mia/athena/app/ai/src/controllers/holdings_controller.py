@@ -214,21 +214,3 @@ def holdings_import(payload: dict) -> dict:
         return _facade().import_holdings(raw, broker=broker, account_label=account)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
-@router.get("/zerodha/live-prices")
-def live_prices(symbols: str | None = Query(default=None)) -> dict:
-    sym_list = [s.strip().upper() for s in symbols.split(",")] if symbols else None
-    return _facade().get_live_prices(sym_list)
-
-
-@router.post("/zerodha/live-prices/refresh-snapshot")
-def live_prices_refresh_snapshot() -> dict:
-    return _facade().refresh_snapshot_ltp()
-
-
-@router.get("/zerodha/market-state")
-def zerodha_market_state() -> dict:
-    from src.services.market_state_service import resolve_data_mode  # never exported by the news facade
-
-    return resolve_data_mode()
