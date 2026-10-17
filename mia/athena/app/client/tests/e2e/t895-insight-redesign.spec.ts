@@ -46,6 +46,88 @@ async function open(page: Page, width: number, height: number, over: Over = {}) 
   await expect(page.locator('[data-card="spot"]')).toContainText('25,010.5', {timeout: 30_000});
 }
 
+const TABS = ['q1', 'q2', 'q3', 'q5', 'ref'];
+async function ask(page: Page, q: string) {
+  await page.locator(`[aria-label="Questions"] [data-q="${q}"]`).click();
+  await expect(page.locator('#mi-question-view')).toHaveAttribute('data-question', q);
+  if (q === 'q3') await expect(page.locator('[data-viz="liquidity"]')).toBeVisible();
+  await page.waitForTimeout(250);
+}
+
+/**
+ * What a reader sees, measured in the page: the question view's hidden overflow, sideways scroll, the longest visible text
+ * block (words in one block-level box of inline content), the font sizes of visible text, and the blank share of the main
+ * content row (8 px cells farther than 8 px from any text line, control or drawing, inside the viewport).
+ */
+async function measure(page: Page) {
+  return page.evaluate(() => {
+    const root = document.querySelector('[data-testid="market-insight-screen"]') as HTMLElement;
+    const view = document.querySelector('#mi-question-view') as HTMLElement | null;
+    const visible = (el: Element) => (el as HTMLElement).checkVisibility?.({checkOpacity: true, checkVisibilityCSS: true}) ?? true;
+    const words = (s: string) => s.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
+    let longest = {words: 0, text: ''};
+    const sizes = new Set<number>();
+    const offScale: string[] = [];
+    root.querySelectorAll('*').forEach(node => {
+      const el = node as HTMLElement;
+      if (!visible(el) || el.closest('[role="dialog"]')) return;
+      const box = el.getBoundingClientRect();
+      if (box.width <= 1 || box.height <= 1) return;   // screen-reader-only text
+      const own = [...el.childNodes].some(c => c.nodeType === 3 && c.textContent!.trim());
+      if (own) {
+        const size = Math.round(parseFloat(getComputedStyle(el).fontSize) * 10) / 10;
+        sizes.add(size);
+        if (![12, 14, 16, 20].includes(size) && offScale.length < 4) offScale.push(`${size}px ${el.tagName.toLowerCase()}.${String(el.className).slice(0, 40)} "${(el.textContent || '').trim().slice(0, 30)}"`);
+      }
+      const display = getComputedStyle(el).display;
+      if (display.startsWith('inline') || display === 'contents' || display === 'none') return;
+      const blockKids = [...el.querySelectorAll('*')].some(k => { const d = getComputedStyle(k).display; return !d.startsWith('inline') && d !== 'none' && d !== 'contents'; });
+      if (blockKids) return;
+      const t = (el.innerText || '').trim();
+      const n = words(t);
+      if (n > longest.words) longest = {words: n, text: t.slice(0, 160)};
+    });
+    const row = document.querySelector('[data-testid="mi-content-row"]') as HTMLElement | null;
+    let blank = null as null | number;
+    if (row) {
+      const r = row.getBoundingClientRect(), step = 8, pad = 8;
+      const top = Math.max(r.top, 0), bottom = Math.min(r.bottom, innerHeight), left = Math.max(r.left, 0), right = Math.min(r.right, innerWidth);
+      const cols = Math.ceil((right - left) / step), rows = Math.ceil((bottom - top) / step);
+      const grid = Array.from({length: rows}, () => new Uint8Array(cols));
+      const clip = view ? view.getBoundingClientRect() : null;
+      const mark = (b: DOMRect, inView: boolean, p = pad) => {
+        if (b.width < 1 || b.height < 1) return;
+        let t = b.top - p, btm = b.bottom + p;
+        if (inView && clip) { t = Math.max(t, clip.top); btm = Math.min(btm, clip.bottom); }
+        const x0 = Math.max(0, Math.floor((b.left - p - left) / step)), x1 = Math.min(cols - 1, Math.floor((b.right + p - left) / step));
+        const y0 = Math.max(0, Math.floor((t - top) / step)), y1 = Math.min(rows - 1, Math.floor((btm - top) / step));
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) grid[y][x] = 1;
+      };
+      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (!n.textContent?.trim() || !visible(n.parentElement!)) continue;
+        const range = document.createRange(); range.selectNodeContents(n);
+        const inView = Boolean(view && view.contains(n));
+        for (const b of range.getClientRects()) mark(b, inView);
+      }
+      row.querySelectorAll('button, summary, select, input, svg, table, [role="img"], [data-viz], [data-bar]').forEach(el => {
+        if (visible(el)) mark(el.getBoundingClientRect(), Boolean(view && view.contains(el)), 0);
+      });
+      let empty = 0;
+      for (const line of grid) for (const c of line) if (!c) empty += 1;
+      blank = cols * rows ? empty / (cols * rows) : null;
+    }
+    return {
+      hidden: view ? view.scrollHeight - view.clientHeight : null,
+      sideways: document.documentElement.scrollWidth > innerWidth + 1,
+      pageTall: document.documentElement.scrollHeight > innerHeight + 1,
+      longest, sizes: [...sizes].sort((a, b) => a - b), offScale, blank,
+    };
+  });
+}
+
+const log = (label: string, value: unknown) => console.log(`T895 ${label} ${JSON.stringify(value)}`);
+
 test('T-895 the header strip is one row and every band card shows a number, one short line and its freshness (glyph + word)', async ({page}) => {
   await open(page, 1366, 768);
   const strip = await page.locator('[data-tour="strip"]').boundingBox();
@@ -120,6 +202,105 @@ test('T-895 OI unavailable: the ladder collapses to one line and the panel takes
   expect(panel!.width / row!.width, 'panel spans the row').toBeGreaterThanOrEqual(0.95);
   await expect(page.getByTestId('mi-ladder')).toContainText('OI UNAVAILABLE');
   await expect(page.locator('[data-testid="mi-ladder"] [data-fresh]')).toContainText('UNAVAILABLE');
+});
+
+for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const) {
+  test(`T-895 every answer on one screen at ${width}x${height}: no inner scroll, short text, four font sizes, little blank`, async ({page}) => {
+    await open(page, width, height);
+    const results: Record<string, Awaited<ReturnType<typeof measure>>> = {};
+    for (const q of TABS) {
+      const tab = page.locator(`[aria-label="Questions"] [data-q="${q}"]`);
+      if (!(await tab.count())) { results[q] = null as never; continue; }
+      await ask(page, q);
+      results[q] = await measure(page);
+      if (process.env.T895_SHOTS && width !== 1920) {
+        await page.screenshot({path: `${process.env.T895_SHOTS}/${process.env.T895_TAG || 'after'}-${width}x${height}-${q}.png`});
+      }
+    }
+    log(`${width}x${height}`, results);
+    await expect(page.locator('[aria-label="Questions"] [role="tab"]')).toHaveCount(TABS.length);   // Q4 merged into Reference
+    for (const q of TABS) {
+      const m = results[q];
+      expect(m, `${q} exists`).toBeTruthy();
+      expect(m.hidden, `${q}: question view hides ${m.hidden} px behind an inner scroll`).toBeLessThanOrEqual(0);
+      expect(m.sideways, `${q}: sideways scroll`).toBe(false);
+      expect(m.pageTall, `${q}: page scroll`).toBe(false);
+      expect(m.longest.words, `${q}: longest visible text block "${m.longest.text}"`).toBeLessThanOrEqual(12);
+      expect(m.sizes.filter(s => ![12, 14, 16, 20].includes(s)), `${q}: font sizes ${m.sizes.join(', ')} (${m.offScale.join(' | ')})`).toEqual([]);
+      // the owner's sizes (1366x768 laptop, 1673x908 desk) hold the 15 % goal; 1920x1080 is checked with a looser bound
+      expect(m.blank, `${q}: blank share of the main content row`).toBeLessThanOrEqual(width === 1920 ? 0.25 : 0.15);
+    }
+  });
+}
+
+test('T-895 each question answers above the fold at 1366x768: key facts and its visual fully visible', async ({page}) => {
+  await open(page, 1366, 768);
+  for (const q of TABS) {
+    await ask(page, q);
+    for (const id of ['mi-facts', 'mi-visual']) {
+      const box = await page.locator(`#mi-question-view [data-testid="${id}"]`).first().boundingBox();
+      expect(box, `${q} ${id}`).toBeTruthy();
+      expect(box!.y + box!.height, `${q} ${id} bottom inside the window`).toBeLessThanOrEqual(768);
+      expect(box!.height, `${q} ${id} drawn`).toBeGreaterThan(20);
+    }
+  }
+});
+
+test('T-895 build-up reads with a glyph and a word in every cell, and the window is named', async ({page}) => {
+  await open(page, 1366, 768);
+  await ask(page, 'q2');
+  const cells = page.locator('[data-viz="buildup-grid"] [data-cell]');
+  await expect(cells).toHaveCount(6);   // fixture: 3 ATM ±2 strikes × CE / PE
+  for (const c of await cells.all()) expect((await c.innerText()).trim()).toMatch(/^[◆▼◇△□]\s?\p{L}/u);
+  await expect(page.locator('[data-mi-card="buildup"] h3')).toContainText('since 09:15 today');
+  await expect(page.locator('[data-card="buildup"]')).toContainText('since 09:15');
+});
+
+test('T-895 phone 390: no sideways scroll, short text, the ladder and the questions stack', async ({page}) => {
+  await open(page, 390, 844);
+  for (const q of TABS) {
+    await ask(page, q);
+    const m = await measure(page);
+    expect(m.sideways, `${q}: sideways`).toBe(false);
+    expect(m.longest.words, `${q}: "${m.longest.text}"`).toBeLessThanOrEqual(12);
+  }
+  await expect(page.getByTestId('mi-ladder').locator('[data-strike]').first()).toBeVisible();
+});
+
+test('T-895 cards in columns: no content card wider than two thirds of the content row; each card has a title and a freshness chip or tag', async ({page}) => {
+  for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
+    await open(page, width, height);
+    for (const q of TABS) {
+      await ask(page, q);
+      const cards = await page.evaluate(() => {
+        const row = document.querySelector('[data-testid="mi-content-row"]')!.getBoundingClientRect();
+        return [...document.querySelectorAll('[data-testid="mi-content-row"] [data-mi-card], [data-testid="mi-ladder"]')].map(c => ({
+          name: c.getAttribute('data-mi-card') || 'ladder', share: c.getBoundingClientRect().width / row.width,
+          titled: Boolean(c.querySelector('h2, h3')), fresh: Boolean(c.querySelector('[data-fresh]')),
+        }));
+      });
+      expect(cards.length, `${q} cards`).toBeGreaterThanOrEqual(2);
+      for (const c of cards) {
+        expect(c.share, `${width} ${q} ${c.name} width share`).toBeLessThanOrEqual(0.66);
+        expect(c.titled, `${q} ${c.name} title`).toBe(true);
+        if (c.name !== 'more') expect(c.fresh, `${q} ${c.name} freshness`).toBe(true);
+      }
+    }
+  }
+});
+
+test('T-895 every question card shows its freshness; IV is labelled MODEL where it is drawn', async ({page}) => {
+  await open(page, 1366, 768);
+  const FRESH = /^[●⏸◷✕◌?◆]\s?(LIVE|STALE|CLOSED|MODEL|UNAVAILABLE|LOADING|NOT LIVE|UNCHECKED|N\/A)\b/;
+  for (const q of TABS) {
+    await ask(page, q);
+    const chip = page.locator('#mi-question-view [data-mi-card="answer"] [data-fresh]').first();
+    await expect(chip, `${q} freshness`).toBeVisible();
+    expect((await chip.innerText()).trim()).toMatch(FRESH);
+  }
+  await ask(page, 'q3');
+  await expect(page.locator('[data-viz="iv-smile"]')).toBeVisible();
+  await expect(page.locator('[data-mi-card="iv"] [data-fresh]')).toHaveText('◆ MODEL');
 });
 
 test('T-895 no layout shift across polls', async ({page}) => {

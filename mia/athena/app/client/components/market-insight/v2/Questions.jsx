@@ -2,161 +2,307 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import s from './MarketInsightV2.module.css';
-import { AnswerCard, Card, DrawerLauncher, Kv, Pill, Seg, StateLine, Term } from './parts';
+import { DrawerLauncher, Facts, Fresh, Info, Pill, Seg, Tag, Term } from './parts';
 import { TEACH } from './teach';
+import { GlyphCounts } from './ContextBand';
+import { ladderRows } from './OiLadder';
 import {
-  QUESTIONS, answerQ1, answerQ2, answerQ3, answerQ4, answerQ5, buildupCounts, cardState, chainLeg, countsWords,
-  ageText, liquidity, liquidityChecks, lotsText, pickerContracts, wallInTheWay,
+  BUILDUP_GLYPH, BUILDUP_WORD, QUESTIONS, ageText, buildupCounts, cardState, chainLeg, countsWords, liquidity, liquidityChecks, lotsText, pcrWindows,
+  pickerContracts,
 } from './model';
 import { SOURCE_PANELS } from '../source-panels';
-import TickerBar from '../TickerBar';
 import { SmartMoneyBlock } from '../SmartMoneyTab';
 import { SignalBlock } from '../SignalRadarTab';
-import { visibleStrikes } from '../OiAnalyticsTab';
+import { sessionPoints, visibleStrikes } from '../OiAnalyticsTab';
 import { BuildupPill } from '../ui';
-import { DASH, enumLabel, fixed, isNum, lakhs, price, rupees, signed, strike as fmtStrike } from '../lib/format';
+import { DASH, clamp, fixed, isNum, lakhs, price, rupees, signed, strike as fmtStrike } from '../lib/format';
 import { formatOiLakh } from './oi-format';
-import { AGREEMENT_NOTE, MODEL_IV_LABEL, PCR_BAND, RULE_MATCH, SCORE_NOTE, UNCALIBRATED, modelIvNote, patternText } from '../lib/labels';
+import { AGREEMENT_NOTE, MODEL_IV_LABEL, PCR_BAND, RULE_MATCH, SCORE_NOTE, UNCALIBRATED, modelIvNote, patternName, patternText } from '../lib/labels';
 
-// T-392.3 / T-392.4: five questions plus Reference. Each opens with a factual answer card, then the detail panels taken
-// from the old tabs (labelled "from <old tab>"), then on-demand chart drawers. Every field of the T-387 checklist sits
-// in one of these places (tests/market-insight-fields.test.jsx, LOCATIONS).
+// T-392.3 questions, T-895 redesign (owner 17 Oct: cards in columns, no lengthy text, self-explanatory). Each question view is
+// two columns of self-contained cards: the ANSWER card (the question, its key facts stacked, its freshness chip, an ⓘ with
+// the why, and the drawer buttons) and one or two DETAIL cards with the visual. Long explanations live behind ⓘ; tables
+// that need more room open in drawers. Every field of the T-387 checklist sits in one of these places
+// (tests/market-insight-fields.test.jsx, LOCATIONS).
 
 export const OLD_TAB = Object.fromEntries(SOURCE_PANELS);   // id -> source panel label for field provenance
 const qTitle = id => QUESTIONS.find(q => q.id === id)?.title;
 
-// T-898 (audit M18): the meta line names the answer's own baseline. Chain answers (q1, q3, q5) compare with the previous
-// session; the ATM ±2 build-up and the rule readings (q2, q4, ref) are measured since the first snapshot of the same day.
+// T-898 (audit M18): the window each answer compares with. Chain ΔOI (q1, q3) is vs the previous session; the ATM ±2
+// build-up and the rule readings (q2, ref) are measured since the first snapshot of the same day.
 const SAME_DAY = new Set(['q2', 'q4', 'ref']);
 
-function Answer({ id, ctx, lead }) {
-  const st = cardState(ctx.mainQuery?.(id), ctx);
-  const delta = SAME_DAY.has(id) ? (ctx.windowText || 'since the first snapshot of the session') : ctx.baselineText;
+/** A self-contained card: title, ⓘ, freshness chip, body. `wide` content never spans the page (owner, 17 Oct). */
+export function MiCard({ name, title, info, infoLabel, st, data, staleAfter, tag, children, className, testid }) {
   return (
-    <AnswerCard title={qTitle(id)} lead={lead} teach={TEACH[id]} learn={ctx.learn} whyOpen={ctx.aWhy} onWhy={ctx.actions.toggleAWhy}
-      onTerm={ctx.actions.openTerm} tour={ctx.tourTarget === 'answer'}
-      meta={<>{ctx.symbol} · <StateLine st={st} /> · Δ {delta} · <Term id="kite" onOpen={ctx.actions.openTerm}>Kite-derived</Term></>} />
+    <section className={`${s.mcard} ${className || ''}`} data-mi-card={name} data-testid={testid}>
+      <header className={s.mcardHead}>
+        <h3 className={s.mcardTitle}>{title}</h3>
+        {info ? <Info label={infoLabel || (typeof title === 'string' ? title : name)}>{info}</Info> : null}
+        <span className={s.grow} />
+        {tag}
+        {st !== undefined ? <Fresh st={st} data={data} staleAfter={staleAfter} /> : null}
+      </header>
+      {children}
+    </section>
   );
 }
 
-function Launchers({ ctx, ids, extra }) {
+/** The answer card: the question, its facts (stacked), the drawers it opens and the Learn line when Learn is on. */
+function AnswerCard({ id, ctx, facts, drawers = [], extra = null, query }) {
+  const st = cardState(query, ctx);
+  const teach = TEACH[id] || TEACH.ref;
+  const delta = id === 'q5' ? null : SAME_DAY.has(id) ? (ctx.windowText || 'since the first snapshot of the session') : ctx.baselineText;
   return (
-    <div className={ctx.tourTarget === 'drawers' ? s.tourTarget : undefined} data-tour="drawers" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      {ids.map(id => <DrawerLauncher key={id} id={id} onOpen={ctx.actions.openDrawer} />)}
-      {extra}
+    <MiCard name="answer" title={qTitle(id)} st={st} data={query?.data} staleAfter={ctx.staleAfter} className={s.answerCard}
+      info={<>{id === 'ref' ? `${TEACH.q4.why} ` : ''}{teach.why} {teach.learn} <span className={s.terms}>Terms: {teach.terms.map(t => <Term key={t} id={t} onOpen={ctx.actions.openTerm} />)}</span> Readings are context, never a recommendation.</>}>
+      <Facts items={facts} tour={ctx.tourTarget === 'answer'} />
+      {delta ? <p className={s.delta}>Δ {delta}</p> : null}
+      {ctx.learn ? <p className={s.learnLine}><strong>Learn:</strong> {teach.learn}</p> : null}
+      <div className={`${s.tools} ${ctx.tourTarget === 'drawers' ? s.tourTarget : ''}`} data-tour="drawers">
+        {drawers.map(d => <DrawerLauncher key={d} id={d} onOpen={ctx.actions.openDrawer} />)}
+        {extra}
+      </div>
+    </MiCard>
+  );
+}
+
+/** Two columns of cards: the answer card with one side card under it | the main detail card(s). */
+function View({ answer, side, children }) {
+  return <><div className={s.colA}>{answer}{side}</div><div className={s.detail} data-testid="mi-visual">{children}</div></>;
+}
+
+const pts = v => (isNum(v) ? `${signed(Math.round(v), 0)} pts` : 'n/a');
+
+// ── Q1 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+export function Q1View({ ctx }) {
+  const oi = ctx.data.oi?.data || {};
+  const { walls, frozen, entry } = ctx;
+  const st = cardState(ctx.data.oi, ctx);
+  const side = w => (w ? `${formatOiLakh(w.oi)} L · ${frozen.frozen ? 'n/a (spot frozen)' : pts(w.distance)}` : 'not reported');
+  const sideTitle = (w, name) => (w ? `${name} ${fmtStrike(w.strike)}: ${lakhs(w.oi)} units (${lotsText(w.oi, ctx.lotSize)}), runner-up ${fmtStrike(w.runnerUp)}, margin ${w.margin ?? DASH}%${w.weak ? ' (WEAK)' : ''}` : undefined);
+  const facts = [
+    { label: 'Largest put OI', value: fmtStrike(walls?.put?.strike), sub: side(walls?.put), title: sideTitle(walls?.put, 'Largest put OI') },
+    { label: 'Largest call OI', value: <>{fmtStrike(walls?.call?.strike)}{walls?.call?.weak ? <span className={s.weak}>WEAK</span> : null}</>, sub: side(walls?.call),
+      title: sideTitle(walls?.call, 'Largest call OI') },
+    { label: 'Max pain', value: isNum(oi.max_pain) ? fmtStrike(oi.max_pain) : DASH, sub: 'descriptive only', title: 'The strike where the summed intrinsic value of all open options at expiry is smallest; no evidence it attracts price.' },
+    { label: 'Between them', value: isNum(walls?.rangePts) ? `${walls.rangePts} pts` : DASH, sub: 'largest put ↔ call' },
+  ];
+  return (
+    <View answer={<AnswerCard id="q1" ctx={ctx} facts={facts} drawers={['oiTable', 'oi']} query={ctx.data.oi} />} side={
+      <MiCard name="pcr" title="PCR (OI) by window" st={cardState(ctx.data.atm, ctx)} data={entry || ctx.data.atm?.data} staleAfter={ctx.staleAfter} className={s.grow1}
+        info={`Puts per call over a named strike window; ±20 is the recorded ATM ±20 window. 1.00 = parity, arithmetic, not a signal. The ${fixed(PCR_BAND.bearishBelow, 2)} / ${fixed(PCR_BAND.bullishAbove, 2)} ticks are the page's PCR band: ${UNCALIBRATED}, no primary source; a high PCR can mean put writing or put hedging.`}>
+        <PcrGauge entry={entry} oi={oi} />
+      </MiCard>}>
+      <MiCard name="doi" title="ΔOI by strike" st={st} data={oi} staleAfter={ctx.staleAfter} className={s.grow1}
+        info={`OI change per strike, ATM ±10, in lakh units: ${oi.change_basis || ctx.baselineText}. Calls left bar, puts right bar of each strike; up = added, down = closed. ${walls?.caveat || 'No evidence that the largest-OI strike acts as support or resistance.'}`}>
+        <DeltaOiBars rows={ladderRows(oi).reverse()} baselineText={ctx.baselineText} lotSize={ctx.lotSize} />
+      </MiCard>
+    </View>
+  );
+}
+
+/** ΔOI per strike as paired columns (CE, PE) from a zero line: added above, closed below. */
+export function DeltaOiBars({ rows, baselineText }) {
+  if (!rows.length) return <p className={s.dim}>ΔOI UNAVAILABLE: no strikes in the OI payload</p>;
+  const max = Math.max(1, ...rows.flatMap(r => [Math.abs(r.ce_oi_chg || 0), Math.abs(r.pe_oi_chg || 0)]));
+  const bar = (v, sideName) => {
+    if (!isNum(v) || v === 0) return null;
+    const h = `${(Math.abs(v) / max) * 50}%`;
+    return <i data-bar data-side={sideName} style={v > 0 ? { height: h, bottom: '50%' } : { height: h, top: '50%' }} />;
+  };
+  return (
+    <div className={s.doi} data-viz="doi-bars">
+      <div className={s.doiScale}><span>+{formatOiLakh(max)} L</span><span>0</span><span>−{formatOiLakh(max)} L</span></div>
+      <div className={s.doiPlot} role="img" aria-label={`ΔOI by strike, ${baselineText}`}>
+        {rows.map(r => (
+          <div key={r.strike} className={s.doiCol} data-strike={r.strike} data-atm={r.atm || undefined}
+            title={`${fmtStrike(r.strike)} · ΔOI CE ${formatOiLakh(r.ce_oi_chg, { sign: true })} L · PE ${formatOiLakh(r.pe_oi_chg, { sign: true })} L`}>
+            {bar(r.ce_oi_chg, 'CE')}{bar(r.pe_oi_chg, 'PE')}
+          </div>
+        ))}
+      </div>
+      <div className={s.doiAxis} aria-hidden="true">
+        {rows.map((r, i) => <span key={r.strike} data-atm={r.atm || undefined}>{r.atm || i % 5 === 0 ? fmtStrike(r.strike) : ''}</span>)}
+      </div>
+      <div className={s.legend}><span className={s.keyCe}>■ CE</span><span className={s.keyPe}>■ PE</span><span>lakh units · {baselineText}</span></div>
     </div>
   );
 }
 
-// ── Q1 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
-export function Q1View({ ctx }) {
+/** PCR per named window on one 0.5-1.5 scale: parity tick at 1.00, the UNCALIBRATED band ticks, one marker per window. */
+export function PcrGauge({ entry, oi }) {
+  const pbw = entry?.pcr_by_window || {};
+  const pcr = pcrWindows(entry, oi);
+  const windows = [
+    ['±2', isNum(pbw['ATM+-2']?.oi) ? pbw['ATM+-2'].oi : pcr.corridor],
+    ['±5', isNum(pbw['ATM+-5']?.oi) ? pbw['ATM+-5'].oi : oi?.pcr_atm_5],
+    ['±20', isNum(pbw.ALL_RECORDED?.oi) ? pbw.ALL_RECORDED.oi : pcr.recorded],
+  ];
+  const at = v => clamp((v - 0.5) * 100, 0, 100);
+  return (
+    <div className={s.gauge} data-viz="pcr-gauge">
+      {windows.map(([w, v]) => (
+        <div key={w} className={s.gaugeRow} data-window={w}>
+          <span className={s.gaugeLabel}>{w}</span>
+          <span className={s.gaugeTrack} role="img" aria-label={`PCR ${w}: ${fixed(v, 2)}`}>
+            <b className={s.gaugeBand} style={{ left: `${at(PCR_BAND.bearishBelow)}%`, width: `${at(PCR_BAND.bullishAbove) - at(PCR_BAND.bearishBelow)}%` }} />
+            <b className={s.gaugeParity} style={{ left: `${at(1)}%` }} />
+            {isNum(v) ? <i style={{ left: `${at(v)}%` }} /> : null}
+          </span>
+          <span className={s.gaugeValue}>{fixed(v, 2)}</span>
+        </div>
+      ))}
+      <div className={s.gaugeAxis} aria-hidden="true"><span>0.5</span><span>1.0 parity</span><span>1.5</span></div>
+      <p className={s.dim}>shaded {fixed(PCR_BAND.bearishBelow, 2)}–{fixed(PCR_BAND.bullishAbove, 2)} band: {UNCALIBRATED}</p>
+    </div>
+  );
+}
+
+/** The full OI-by-strike table (drawer): OI and ΔOI per strike in lakh units with lots, ATM ±4 / ±10 / ±20. */
+export function OiTable({ ctx }) {
   const [range, setRange] = useState(4);
   const oi = ctx.data.oi?.data || {};
-  const { walls, lotSize } = ctx;
-  const rows = visibleStrikes(oi.strike_comparison, oi.atm_strike, range);
+  const { lotSize } = ctx;
+  const rows = visibleStrikes([...(oi.strike_comparison || [])].sort((a, b) => a.strike - b.strike), oi.atm_strike, range);
   const max = Math.max(1, ...rows.flatMap(r => [r.ce_oi, r.pe_oi]).filter(isNum));
   const w = v => (isNum(v) ? { '--w': `${Math.round((v / max) * 100)}%` } : undefined);
   const change = oi.change_basis || ctx.baselineText;
-  const side = (x, name) => (x ? `${fmtStrike(x.strike)} · ${lakhs(x.oi)} (${lotsText(x.oi, lotSize)}) · runner-up ${fmtStrike(x.runnerUp)} · margin ${x.margin ?? DASH}%${x.weak ? ' · WEAK' : ''}` : `${name}: not reported`);
   return (
-    <>
-      <Answer id="q1" ctx={ctx} lead={answerQ1(walls, oi)} />
-      <details className={s.tableFold} open>
-        <summary>Table · open interest by strike (ATM ±{range})</summary>
-        <Card title="Open interest by strike · recorded ATM ±20 window · L units and lots" from={`${OLD_TAB['oi-analytics']}, ${OLD_TAB.chain}`}
-        actions={<Seg label="Strike window" value={range} onChange={setRange} options={[[4, 'ATM ±4'], [10, '±10'], [20, '±20']]} />}>
-        {oi.oi_change_status && oi.oi_change_status !== 'READY' ? <Pill tone="act">OI change: {oi.oi_change_status}</Pill> : null}
-        <div className={s.tblWrap}>
-          <table className={s.tbl}>
-            {/* T-608: lots sit under the L units in the same cell (5 columns instead of 7), so the table never scrolls sideways */}
-            <thead><tr><th className={s.n}>CE ΔOI (L)</th><th className={s.n}>CE OI (L · lots)</th><th className={s.k}>Strike</th>
-              <th className={s.n}>PE OI (L · lots)</th><th className={s.n}>PE ΔOI (L)</th></tr></thead>
-            <tbody>
-              {rows.length ? rows.map(r => (
-                <tr key={r.strike} data-atm={r.is_atm ? 'true' : 'false'}>
-                  <td className={s.n}>{formatOiLakh(r.ce_oi_chg, { sign: true })}</td>
-                  <td className={`${s.n} ${s.shadeCe}`} style={w(r.ce_oi)}>{formatOiLakh(r.ce_oi)}<br /><span className={s.dim}>{lotsText(r.ce_oi, lotSize)}</span></td>
-                  <td className={s.k}>{fmtStrike(r.strike)}{r.is_atm ? ' ATM' : ''}{r.is_max_pain ? <><br /><span className={s.dim}>max pain</span></> : null}</td>
-                  <td className={`${s.n} ${s.shadePe}`} style={w(r.pe_oi)}>{formatOiLakh(r.pe_oi)}<br /><span className={s.dim}>{lotsText(r.pe_oi, lotSize)}</span></td>
-                  <td className={s.n}>{formatOiLakh(r.pe_oi_chg, { sign: true })}</td>
-                </tr>
-              )) : <tr><td colSpan={5} className={s.mu}>No strike OI in the OI payload yet.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-        <p className={s.caveat}>Shading is proportional to OI; no chart is drawn. ΔOI {change}. Lots = units ÷ {lotSize ?? 'lot size (not reported)'}.</p>
-        </Card>
-      </details>
-      <Card title="Largest OI per side" from={`${OLD_TAB['smart-money']}, ${OLD_TAB['oi-analytics']}`}>
-        <Kv rows={[
-          ['Largest put OI', side(walls?.put, 'put')], ['Largest call OI', side(walls?.call, 'call'), walls?.call?.weak ? 'act' : undefined],
-          ['Distance from spot (pts)', ctx.frozen.frozen ? 'UNAVAILABLE (spot frozen)' : `${walls?.put?.distance === null || !walls?.put ? DASH : signed(walls.put.distance, 1)} / ${walls?.call?.distance === null || !walls?.call ? DASH : signed(walls.call.distance, 1)}`],
-          ['Range between them', isNum(walls?.rangePts) ? `${walls.rangePts} pts` : DASH],
-          ['Max pain', isNum(oi.max_pain) ? `${fmtStrike(oi.max_pain)} · descriptive only` : DASH],
-          ['ATM straddle', oi.straddle ? `${rupees(oi.straddle.combined_premium, 1)} · decay ${fixed(oi.straddle.decay_pct, 1)}% · ${enumLabel(oi.straddle.status)}` : DASH],
-          ['Movement through the day', 'UNAVAILABLE (migration velocity not computed)'],
-        ]} />
-        <p className={s.caveat}>{walls?.caveat || 'No evidence that the largest-OI strike acts as support or resistance.'} Max pain: the strike where the summed intrinsic value of all open options at expiry is smallest; no evidence it attracts price.</p>
-      </Card>
-      <Launchers ctx={ctx} ids={['oi']} />
-    </>
+    <div className={s.oiTable}>
+      <Seg label="Strike window" value={range} onChange={setRange} options={[[4, 'ATM ±4'], [10, '±10'], [20, '±20']]} />
+      {oi.oi_change_status && oi.oi_change_status !== 'READY' ? <Pill tone="act">OI change: {oi.oi_change_status}</Pill> : null}
+      <div className={s.tblWrap}>
+        <table className={s.tbl}>
+          {/* T-608: lots sit under the L units in the same cell (5 columns instead of 7), so the table never scrolls sideways */}
+          <thead><tr><th className={s.n}>CE ΔOI (L)</th><th className={s.n}>CE OI (L · lots)</th><th className={s.k}>Strike</th>
+            <th className={s.n}>PE OI (L · lots)</th><th className={s.n}>PE ΔOI (L)</th></tr></thead>
+          <tbody>
+            {rows.length ? rows.map(r => (
+              <tr key={r.strike} data-atm={r.is_atm ? 'true' : 'false'}>
+                <td className={s.n}>{formatOiLakh(r.ce_oi_chg, { sign: true })}</td>
+                <td className={`${s.n} ${s.shadeCe}`} style={w(r.ce_oi)}>{formatOiLakh(r.ce_oi)}<br /><span className={s.dim}>{lotsText(r.ce_oi, lotSize)}</span></td>
+                <td className={s.k}>{fmtStrike(r.strike)}{r.is_atm ? ' ATM' : ''}{r.is_max_pain ? <><br /><span className={s.dim}>max pain</span></> : null}</td>
+                <td className={`${s.n} ${s.shadePe}`} style={w(r.pe_oi)}>{formatOiLakh(r.pe_oi)}<br /><span className={s.dim}>{lotsText(r.pe_oi, lotSize)}</span></td>
+                <td className={s.n}>{formatOiLakh(r.pe_oi_chg, { sign: true })}</td>
+              </tr>
+            )) : <tr><td colSpan={5} className={s.mu}>No strike OI in the OI payload yet.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <p className={s.caveat}>Shading is proportional to OI. ΔOI {change}. Lots = units ÷ {lotSize ?? 'lot size (not reported)'}.</p>
+    </div>
   );
 }
 
 // ── Q2 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 export function Q2View({ ctx }) {
-  const { entry, data, lotSize } = ctx;
-  const rows = [...(entry?.strikes_matrix || [])].sort((a, b) => a.strike - b.strike);
+  const { entry, data, lotSize, windowText } = ctx;
+  const rows = [...(entry?.strikes_matrix || [])].sort((a, b) => b.strike - a.strike);
   const counts = buildupCounts(entry);
-  const oi = data.oi?.data || {};
-  const pressure = oi.pressure;
+  const pressure = data.oi?.data?.pressure;
   const atmRow = rows.find(r => r.strike === entry?.atm_strike);
+  const since = /\d\d:\d\d/.exec(windowText || '')?.[0];
+  const facts = [
+    { label: 'Calls', value: counts.strikes ? <span className={s.glyphRow}><GlyphCounts side={counts.ce} /></span> : DASH, sub: 'ATM ±2 build-up', title: `Calls: ${countsWords(counts.ce)}` },
+    { label: 'Puts', value: counts.strikes ? <span className={s.glyphRow}><GlyphCounts side={counts.pe} /></span> : DASH, sub: 'ATM ±2 build-up', title: `Puts: ${countsWords(counts.pe)}` },
+    { label: 'Strike PCR at ATM', value: isNum(atmRow?.strike_pcr) ? fixed(atmRow.strike_pcr, 2) : DASH, sub: 'put OI ÷ call OI' },
+    { label: 'Window', value: since || DASH, sub: windowText },
+  ];
+  const cell = (leg, sideName, r) => (
+    <td data-cell={sideName} data-strike={r.strike}
+      title={`${fmtStrike(r.strike)} ${sideName}: OI ${leg?.oi_formatted || lakhs(leg?.oi)} (${lotsText(leg?.oi, lotSize)}), ΔOI ${leg?.oi_chg_formatted || DASH}, LTP ${rupees(leg?.ltp, 1)}${leg?.reading ? ` · ${leg.reading}` : ''}`}>
+      <span className={s.glyph} aria-hidden="true">{BUILDUP_GLYPH[leg?.buildup] || BUILDUP_GLYPH.UNCLASSIFIED}</span> <BuildupPill value={leg?.buildup} side={sideName} />
+      <span className={s.cellSub}>OI {leg?.oi_formatted || lakhs(leg?.oi)} · Δ {leg?.oi_chg_formatted || DASH}</span>
+    </td>
+  );
   return (
-    <>
-      <Answer id="q2" ctx={ctx} lead={answerQ2(counts, ctx.windowText)} />
-      <Card title={`Build-up near the money · ATM ±2 · ${ctx.windowText}`} from={`${OLD_TAB['atm-signals']}, ${OLD_TAB.chain}`}>
-        <div className={s.tblWrap}>
+    <View answer={<AnswerCard id="q2" ctx={ctx} facts={facts} drawers={['lab', 'smartOi']} query={data.atm} />} side={
+      <MiCard name="share" className={s.grow1} title="Share of open OI" st={cardState(data.oi, ctx)} data={data.oi?.data} staleAfter={ctx.staleAfter}
+        info="Share of open OI over the recorded ATM ±20 window; OI does not show who wrote or holds a contract. Strike PCR = put OI ÷ call OI at one strike, on a 0.5 to 1.5 scale; 1.00 = parity, not a signal.">
+        <div className={s.share} data-viz="share">
+          {pressure ? <>
+            <span className={s.shareBar} role="img" aria-label={`calls ${pressure.call_writer_pressure_pct} percent, puts ${pressure.put_writer_pressure_pct} percent of open OI`}>
+              <i data-side="CE" style={{ width: `${pressure.call_writer_pressure_pct}%` }} /><i data-side="PE" style={{ width: `${pressure.put_writer_pressure_pct}%` }} />
+            </span>
+            <span className={s.num}>calls {pressure.call_writer_pressure_pct} % · puts {pressure.put_writer_pressure_pct} %</span>
+          </> : <span className={s.dim}>not in the OI payload</span>}
+        </div>
+        <ScaleRows title="Strike PCR" rows={rows.map(r => [fmtStrike(r.strike), r.strike_pcr])} lo={0.5} hi={1.5} marks={[1]} format={v => fixed(v, 2)} />
+      </MiCard>}>
+      <MiCard name="buildup" title={`Build-up near the money · ATM ±2 · ${windowText}`} st={cardState(data.atm, ctx)} data={entry || data.atm?.data} staleAfter={ctx.staleAfter}
+        info={`Counts: calls ${countsWords(counts.ce)}; puts ${countsWords(counts.pe)}. Strike PCR = put OI ÷ call OI at that one strike. ΔOI and classes ${windowText} (first recorded snapshot of the day). Build-up = the service's price-vs-OI quadrant: consistent with, not proof of, who traded.`}>
+        <div className={s.bgrid} data-viz="buildup-grid">
           <table className={s.tbl}>
-            {/* T-608: OI with its Δ and lots in one cell, LTP with its class in one cell (7 columns instead of 11), so it never scrolls sideways */}
-            <thead><tr><th className={s.n}>CE OI · ΔOI · lots</th><th>CE LTP · class</th><th className={s.k}>Strike</th>
-              <th>PE LTP · class</th><th className={s.n}>PE OI · ΔOI · lots</th><th className={s.n}>Strike PCR</th></tr></thead>
+            <thead><tr><th>CE</th><th className={s.k}>Strike</th><th>PE</th><th className={s.n}>Strike PCR</th></tr></thead>
             <tbody>
               {rows.length ? rows.map(r => (
                 <tr key={r.strike} data-atm={r.strike === entry?.atm_strike ? 'true' : 'false'}>
-                  <td className={s.n}>{r.call?.oi_formatted || lakhs(r.call?.oi)} <span className={s.dim}>Δ {r.call?.oi_chg_formatted || DASH}</span><br /><span className={s.dim}>{lotsText(r.call?.oi, lotSize)}</span></td>
-                  <td><span className={s.num}>{rupees(r.call?.ltp, 1)}</span><br /><BuildupPill value={r.call?.buildup} side="CE" /></td>
-                  <td className={s.k}>{fmtStrike(r.strike)}{r.step_tag ? <><br /><span className={s.dim}>{r.step_tag}</span></> : null}</td>
-                  <td><span className={s.num}>{rupees(r.put?.ltp, 1)}</span><br /><BuildupPill value={r.put?.buildup} side="PE" /></td>
-                  <td className={s.n}>{r.put?.oi_formatted || lakhs(r.put?.oi)} <span className={s.dim}>Δ {r.put?.oi_chg_formatted || DASH}</span><br /><span className={s.dim}>{lotsText(r.put?.oi, lotSize)}</span></td>
+                  {cell(r.call, 'CE', r)}
+                  <td className={s.k}>{fmtStrike(r.strike)}{r.step_tag ? <span className={s.dim}> {r.step_tag}</span> : null}</td>
+                  {cell(r.put, 'PE', r)}
                   <td className={s.n}>{fixed(r.strike_pcr, 2)}</td>
                 </tr>
-              )) : <tr><td colSpan={6} className={s.mu}>No ATM ±2 rows for {ctx.symbol} yet{entry?.reason ? `: ${entry.reason}` : ''}.</td></tr>}
+              )) : <tr><td colSpan={4} className={s.mu}>No ATM ±2 rows for {ctx.symbol} yet{entry?.reason ? `: ${entry.reason}` : ''}.</td></tr>}
             </tbody>
           </table>
+          <div className={s.legend}>{Object.entries(BUILDUP_GLYPH).map(([k, g]) => <span key={k}>{g} {BUILDUP_WORD[k].toLowerCase()}</span>)}</div>
         </div>
-        <p className={s.caveat}>Counts: calls {countsWords(counts.ce)}; puts {countsWords(counts.pe)}. Strike PCR = put OI ÷ call OI at that one strike. ΔOI and classes {ctx.windowText} (first recorded snapshot of the day). Build-up = the service&apos;s price-vs-OI quadrant: consistent with, not proof of, who traded.</p>
-      </Card>
-      <div className={s.two}>
-        <Card title="OI-change premium flow" from={OLD_TAB['smart-money']}>
-          <SmartMoneyBlock symbol={ctx.symbol} sm={data.smartMoney?.data} error={data.smartMoney?.error} loading={data.smartMoney?.loading} oiData={oi} session={ctx.session} now={ctx.now} />
-        </Card>
-        <Card title="Share of open OI" from={`${OLD_TAB['oi-analytics']}, ${OLD_TAB['atm-signals']}`}>
-          <Kv rows={[
-            ['OI share (recorded ATM ±20 window)', pressure ? `calls ${pressure.call_writer_pressure_pct} % · puts ${pressure.put_writer_pressure_pct} %` : DASH],
-            ['Strike PCR at ATM', isNum(atmRow?.strike_pcr) ? fixed(atmRow.strike_pcr, 2) : DASH],
-            ['Flow agreement index', isNum(data.smartMoney?.data?.agreement_index) ? `${Math.round(data.smartMoney.data.agreement_index)} / 100 · not a probability` : DASH],
-          ]} />
-          <p className={s.caveat}>Share of open OI; OI does not show who wrote or holds a contract. {AGREEMENT_NOTE}</p>
-        </Card>
-      </div>
-      <Launchers ctx={ctx} ids={['lab', 'smartOi']} />
-    </>
+      </MiCard>
+      <MiCard name="doi2" className={s.grow1} title={`ΔOI ${windowText} · ATM ±2`} st={cardState(data.atm, ctx)} data={entry || data.atm?.data} staleAfter={ctx.staleAfter}
+        info={`OI change per strike ${windowText}, calls left and puts right, in lakh units. Same window as the build-up classes.`}>
+        <MirrorBars rows={rows.map(r => ({ strike: r.strike, atm: r.strike === entry?.atm_strike, ce: r.call?.oi_chg, pe: r.put?.oi_chg }))} />
+      </MiCard>
+    </View>
+  );
+}
+
+/** Values on one scale, one row each (label · track with reference ticks and a marker · value). */
+export function ScaleRows({ title, rows, lo, hi, marks = [], format }) {
+  const at = v => clamp(((v - lo) / (hi - lo)) * 100, 0, 100);
+  return (
+    <div className={s.gauge} data-viz="scale-rows">
+      {title ? <span className={s.side}>{title}</span> : null}
+      {rows.map(([label, v, extra]) => (
+        <div key={label} className={s.gaugeRow}>
+          <span className={s.gaugeLabel}>{label}</span>
+          <span className={s.gaugeTrack} role="img" aria-label={`${title || ''} ${label}: ${isNum(v) ? format(v) : 'n/a'}`}>
+            {marks.map(m => <b key={m} className={s.gaugeParity} style={{ left: `${at(m)}%` }} />)}
+            {(extra || []).map(m => <b key={`x${m}`} className={s.gaugeTick} style={{ left: `${at(m)}%` }} />)}
+            {isNum(v) ? <i style={{ left: `${at(v)}%` }} /> : null}
+          </span>
+          <span className={s.gaugeValue}>{isNum(v) ? format(v) : extra ? '' : DASH}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Mirrored horizontal bars per strike (CE left, PE right) from a centre line: added to the outside, closed hatched. */
+export function MirrorBars({ rows }) {
+  if (!rows.length) return <p className={s.dim}>no ATM ±2 rows</p>;
+  const max = Math.max(1, ...rows.flatMap(r => [Math.abs(r.ce || 0), Math.abs(r.pe || 0)]));
+  const w = v => `${(Math.abs(v || 0) / max) * 100}%`;
+  return (
+    <div className={s.mirror} data-viz="doi-mirror">
+      {rows.map(r => (
+        <div key={r.strike} className={s.mirrorRow} data-strike={r.strike} data-atm={r.atm || undefined}
+          title={`${fmtStrike(r.strike)} · ΔOI CE ${formatOiLakh(r.ce, { sign: true })} L · PE ${formatOiLakh(r.pe, { sign: true })} L`}>
+          <span className={s.num}>{formatOiLakh(r.ce, { sign: true })}</span>
+          <span className={s.mirrorTrack} data-side="CE"><i data-bar data-neg={isNum(r.ce) && r.ce < 0 || undefined} style={{ width: w(r.ce) }} /></span>
+          <b>{fmtStrike(r.strike)}</b>
+          <span className={s.mirrorTrack} data-side="PE"><i data-bar data-neg={isNum(r.pe) && r.pe < 0 || undefined} style={{ width: w(r.pe) }} /></span>
+          <span className={s.num}>{formatOiLakh(r.pe, { sign: true })}</span>
+        </div>
+      ))}
+      <div className={s.legend}><span className={s.keyCe}>■ CE</span><span className={s.keyPe}>■ PE</span><span>▨ OI closed · lakh units</span></div>
+    </div>
   );
 }
 
 // ── Q3 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 export function Q3View({ ctx }) {
-  const { data, lotSize, walls, frozen, expiry, config } = ctx;
+  const { data, lotSize, frozen, config } = ctx;
   const chain = data.chain?.data || null;
   const picks = pickerContracts(chain, ctx.strike);
   const contract = ctx.strike || picks.find(c => c.atm && c.type === 'CE') || picks[0] || null;
@@ -164,36 +310,89 @@ export function Q3View({ ctx }) {
   const leg = contract ? chainLeg(chain, contract.strike, contract.type) : null;
   const liq = contract ? liquidity(leg, { lotSize, maxSpreadPct: oq.max_bid_ask_spread_percent }) : null;
   const checks = contract ? liquidityChecks(leg, { lotSize, limits: config ? oq : null }) : null;
-  const way = wallInTheWay(walls, contract);
   const chainSt = cardState(data.chain, ctx);
-  const expiryNote = expiry.known ? `${expiry.label}${expiry.sessionsLeft !== null ? ` · ${expiry.sessionsLeft} trading sessions incl. today` : ''}${expiry.isExpiryDay ? ' · expiry day: IV and theta unstable (under 1 day to the settlement instant)' : ''}` : 'UNAVAILABLE';
+  const name = contract ? `${fmtStrike(contract.strike)} ${contract.type}` : DASH;
+  const loading = chainSt.kind === 'LOADING';
+  const facts = [
+    { label: 'Contract', value: name, sub: loading ? 'Loading option chain…' : !contract ? 'pick a contract' : liq ? `${ctx.symbol} · ${contract.atm ? 'ATM' : 'picked'}` : 'not in the loaded chain' },
+    { label: 'Premium', value: liq?.ltp === null || !liq ? DASH : price(liq.ltp), sub: 'last traded' },
+    { label: 'Spread', value: liq?.spreadPct === null || !liq ? DASH : `${liq.spreadPct}%`, sub: liq?.spread === null || !liq ? 'no bid/ask' : `₹${liq.spread.toFixed(2)} · ₹${liq.spreadLot?.toFixed(2) ?? 'n/a'}/lot` },
+    { label: '1 lot', value: liq?.costLot === null || !liq ? DASH : `₹${Math.round(liq.costLot).toLocaleString('en-IN')}`, sub: isNum(lotSize) ? `premium × ${lotSize}` : 'lot size n/a' },
+  ];
   return (
-    <>
-      <Answer id="q3" ctx={ctx} lead={chainSt.kind === 'LOADING' ? 'Loading option chain…' : answerQ3(ctx.symbol, contract, liq)} />
-      <Card title="Pick a contract · ATM ±2 (a deep-linked strike is added)" from={`${OLD_TAB.chain}, ${OLD_TAB['price-vs-oi']}`}>
-        <StateLine st={chainSt} />
-        <div className={s.picker} role="group" aria-label="Contract">
-          {picks.length ? picks.map(c => (
-            <button key={`${c.strike}${c.type}`} type="button" className={s.chip} aria-pressed={contract?.strike === c.strike && contract?.type === c.type}
-              onClick={() => ctx.actions.setStrike({ strike: c.strike, type: c.type })}>{fmtStrike(c.strike)} {c.type}{c.atm ? ' · ATM' : ''}{c.linked ? ' · deep link' : ''}</button>
-          )) : <span className={s.mu}>Waiting for the option chain…</span>}
+    <View answer={<AnswerCard id="q3" ctx={ctx} facts={facts} drawers={['chain', 'pvo', 'optionChart']} query={data.chain} />} side={
+      <MiCard name="iv" className={s.grow1} title={<span title={modelIvNote(chain?.iv_basis)}>{MODEL_IV_LABEL} ⓘ</span>} infoLabel="Model IV" tag={<Tag kind="MODEL" title={modelIvNote(chain?.iv_basis)} />}
+        info={`${modelIvNote(chain?.iv_basis)} Per strike, calls and puts, from the loaded chain.`}>
+        <IvSmile chain={chain} frozen={frozen.frozen} contract={contract} />
+      </MiCard>}>
+      <MiCard name="liquidity" className={s.grow1} title={`Liquidity and cost · ${name}`} st={chainSt} data={chain} staleAfter={ctx.staleAfter}
+        info="Pick a call or put at ATM ±2 (a deep-linked strike is added). Bid and ask come from Kite market depth in the chain snapshot (options.py best bid/ask). Limits: risk.yaml option_quality (UNVALIDATED), read in lots the way the Orchestrator gate reads them; the gate re-reads the live quote at approval. Decision support only.">
+        <div className={s.picker} role="group" aria-label="Contract" data-viz="picker">
+          {picks.length ? picks.map(c => {
+            const leg = chainLeg(chain, c.strike, c.type);
+            return (
+              <button key={`${c.strike}${c.type}`} type="button" className={s.chip} aria-pressed={contract?.strike === c.strike && contract?.type === c.type}
+                title={leg ? `premium ${price(leg.lastPrice)}` : undefined} onClick={() => ctx.actions.setStrike({ strike: c.strike, type: c.type })}>
+                {fmtStrike(c.strike)} {c.type}{c.atm ? ' · ATM' : ''}{c.linked ? ' · deep link' : ''}
+              </button>
+            );
+          }) : <span className={s.mu}>Waiting for the option chain…</span>}
         </div>
-      </Card>
-      <Card title={`Liquidity and cost · ${contract ? `${fmtStrike(contract.strike)} ${contract.type}` : DASH}`} from={OLD_TAB.chain}>
         <LiquidityVisual checks={checks} chainSt={chainSt} oiChange={liq?.oiChange} baselineText={ctx.baselineText} configLoaded={Boolean(config)} />
-        <Kv rows={[
-          // T-898 (audit M31): a model value on spot with no dividend; the tooltip says NSE's chain IV uses another rate
-          [`${MODEL_IV_LABEL} ⓘ`, frozen.frozen ? 'UNAVAILABLE after the index freeze (spot frozen)' : liq && isNum(liq.iv) ? `${fixed(liq.iv, 1)}% · percentile n/a until 20 sessions (T-320)` : DASH, frozen.frozen ? 'act' : undefined, modelIvNote(chain?.iv_basis)],
-          ['Delta / theta per lot (model)', 'UNAVAILABLE: the Insight feed carries no per-strike delta or theta'],
-          ['Lots the Kite cash allows', 'UNAVAILABLE on this page (sizing facts live on the desk, T-882)'],
-          [`Largest ${contract?.type === 'PE' ? 'put' : 'call'} OI`, !way ? DASH
-            : `${fmtStrike(way.strike)}${way.weak ? ' (WEAK)' : ''} · ${Math.abs(way.pts)} pts ${(way.type === 'CE') === way.ahead ? 'above' : 'below'} the strike`],
-          ['Expiry', expiryNote],
-        ]} />
-        <p className={s.caveat}>Bid and ask come from Kite market depth in the chain snapshot (options.py best bid/ask). Limits: risk.yaml option_quality (UNVALIDATED), read in lots the way the Orchestrator gate reads them; the gate re-reads the live quote at approval. Decision support only.</p>
-      </Card>
-      <Launchers ctx={ctx} ids={['chain', 'pvo', 'optionChart']} />
-    </>
+      </MiCard>
+      <MiCard name="quotes" className={s.tallOnly} title="Quotes · ATM ±2" st={chainSt} data={chain} staleAfter={ctx.staleAfter}
+        info="Last price and bid/ask spread (% of the mid) per strike from the loaded chain snapshot.">
+        <QuoteRows chain={chain} picked={contract} />
+      </MiCard>
+    </View>
+  );
+}
+
+/** ATM ±2 quotes: premium and spread % for CE and PE per strike (from the loaded chain only). */
+export function QuoteRows({ chain, picked }) {
+  const rows = chain?.strikes || [];
+  const i = rows.findIndex(r => r.strikePrice === chain?.atm_strike);
+  const near = i < 0 ? [] : rows.slice(Math.max(0, i - 2), i + 3).slice().reverse();
+  if (!near.length) return <p className={s.dim}>no ATM ±2 quotes in the loaded chain</p>;
+  const sp = leg => { const q = liquidity(leg, {}); return q?.spreadPct === null || !q ? DASH : `${q.spreadPct}%`; };
+  return (
+    <table className={s.tbl} data-viz="quotes">
+      <thead><tr><th className={s.n}>CE premium</th><th className={s.n}>CE spread</th><th className={s.k}>Strike</th><th className={s.n}>PE premium</th><th className={s.n}>PE spread</th></tr></thead>
+      <tbody>{near.map(r => (
+        <tr key={r.strikePrice} data-atm={r.strikePrice === chain.atm_strike ? 'true' : 'false'} data-picked={picked?.strike === r.strikePrice || undefined}>
+          <td className={s.n}>{price(r.CE?.lastPrice)}</td><td className={s.n}>{sp(r.CE)}</td><td className={s.k}>{fmtStrike(r.strikePrice)}</td>
+          <td className={s.n}>{price(r.PE?.lastPrice)}</td><td className={s.n}>{sp(r.PE)}</td>
+        </tr>
+      ))}</tbody>
+    </table>
+  );
+}
+
+/** Model IV per strike (CE and PE dots) with the ATM strike marked; MODEL, not NSE's chain IV. */
+export function IvSmile({ chain, frozen, contract }) {
+  if (frozen) return <p className={s.act} data-viz="iv-smile">UNAVAILABLE after the index freeze (spot frozen)</p>;
+  const rows = (chain?.strikes || []).filter(r => isNum(r?.strikePrice));
+  const vals = rows.flatMap(r => [r.CE?.impliedVolatility, r.PE?.impliedVolatility]).filter(isNum);
+  if (!vals.length) return <p className={s.dim} data-viz="iv-smile">model IV not in the loaded chain</p>;
+  const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1;
+  const y = v => (hi === lo ? 50 : ((v - lo) / span) * 100);
+  const atm = rows.find(r => r.strikePrice === chain.atm_strike);
+  const atmIv = atm?.CE?.impliedVolatility ?? atm?.PE?.impliedVolatility;
+  return (
+    <div className={s.smile} data-viz="iv-smile">
+      <div className={s.smileHead}><span className={s.factValue}>{isNum(atmIv) ? `${fixed(atmIv, 1)}%` : DASH}</span><span className={s.dim}>at ATM {fmtStrike(chain?.atm_strike)} · range {fixed(lo, 1)}–{fixed(hi, 1)}%</span></div>
+      <div className={s.smilePlot} role="img" aria-label={`Model IV by strike from ${fixed(lo, 1)} to ${fixed(hi, 1)} percent`}>
+        {rows.map(r => (
+          <div key={r.strikePrice} className={s.smileCol} data-atm={r.strikePrice === chain.atm_strike || undefined} data-picked={contract?.strike === r.strikePrice || undefined}
+            title={`${fmtStrike(r.strikePrice)} · CE ${fixed(r.CE?.impliedVolatility, 1)}% · PE ${fixed(r.PE?.impliedVolatility, 1)}% (model)`}>
+            {isNum(r.CE?.impliedVolatility) ? <i data-side="CE" style={{ bottom: `${y(r.CE.impliedVolatility)}%` }} /> : null}
+            {isNum(r.PE?.impliedVolatility) ? <i data-side="PE" style={{ bottom: `${y(r.PE.impliedVolatility)}%` }} /> : null}
+          </div>
+        ))}
+      </div>
+      <div className={s.doiAxis} aria-hidden="true">{rows.map(r => <span key={r.strikePrice}>{r.strikePrice === chain.atm_strike ? fmtStrike(r.strikePrice) : ''}</span>)}</div>
+      <div className={s.legend}><span className={s.keyCe}>● CE</span><span className={s.keyPe}>● PE</span><span>model IV by strike</span></div>
+    </div>
   );
 }
 
@@ -261,7 +460,7 @@ export function LiquidityVisual({ checks, chainSt, oiChange, baselineText, confi
         <CheckRow name="Volume today" check={volume} unit="lots" kind="min" age={age} ageTitle={chainSt?.title} meterLabel={`Volume ${volume.value} lots against a minimum of ${volume.limit} lots`}
           value={`${lotsText(liq.volume, lotSize)} · ${lakhs(liq.volume)} units`} />
         <CheckRow name="Open interest" check={oi} unit="lots" kind="min" age={age} ageTitle={chainSt?.title} meterLabel={`Open interest ${oi.value} lots against a minimum of ${oi.limit} lots`}
-          value={`${lotsText(liq.oi, lotSize)} · ${lakhs(liq.oi)} units · Δ ${lakhs(oiChange, { sign: true })} ${baselineText}`} />
+          value={<span title={`Δ ${lakhs(oiChange, { sign: true })} ${baselineText}`}>{lotsText(liq.oi, lotSize)} · {lakhs(liq.oi)} units · Δ {lakhs(oiChange, { sign: true })}</span>} />
       </ul>
       <div className={s.cost} data-viz="cost">
         <span className={s.checkName}>Cost of 1 lot</span>
@@ -281,101 +480,185 @@ export function LiquidityVisual({ checks, chainSt, oiChange, baselineText, confi
   );
 }
 
-// ── Q4 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
-export function Q4View({ ctx }) {
-  const { entry, data } = ctx;
-  const d = data.decision?.data || {};
-  const rows = [...(entry?.strikes_matrix || [])].sort((a, b) => a.strike - b.strike);
-  const weights = d.factor_notes?.weights_pct || {};
-  const cut = entry?.cutoffs || {}, dcut = d.cutoffs || {};
-  return (
-    <>
-      <Answer id="q4" ctx={ctx} lead={answerQ4(entry, d)} />
-      <Card title="Rule readings · ATM ±2" from={OLD_TAB['atm-signals']}>
-        <div className={`${s.tblWrap} ${s.ruleTable}`}>
-          <table className={s.tbl}>
-            <thead><tr><th>Strike</th><th>Reading</th><th className={s.n}>Score ({UNCALIBRATED})</th><th>Band</th><th>Why</th></tr></thead>
-            <tbody>
-              {rows.length ? rows.map(r => (
-                <tr key={r.strike}>
-                  <td>{fmtStrike(r.strike)}{r.step_tag ? ` · ${r.step_tag}` : ''}</td>
-                  <td>{r.signal?.action && r.signal.action !== 'NEUTRAL' ? `${RULE_MATCH}: ${patternText(r.signal, fmtStrike(r.strike))}` : 'No rule met'}</td>
-                  <td className={s.n}>{isNum(r.signal?.tqs_score) ? `${r.signal.tqs_score} /100` : DASH}</td>
-                  <td>{r.signal?.score_band ? `${r.signal.score_band}${r.signal.score_band === 'NEUTRAL' ? '' : ` · ${UNCALIBRATED}`}` : DASH}</td><td className={s.wrap}>{r.signal?.reason || DASH}</td>
-                </tr>
-              )) : <tr><td colSpan={5} className={s.mu}>No rule readings yet.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-        <p className={s.caveat} data-testid="mi-rule-cutoffs">Cut-offs {UNCALIBRATED}: rule score ≥ {cut.rule_score_min ?? 65} (≤ {100 - (cut.rule_score_min ?? 65)}), or ≥ {cut.short_buildup_score_min ?? 55} for a short build-up pattern; band HIGH ≥ {cut.band_high_at_least ?? 85}, MEDIUM ≥ {cut.band_medium_at_least ?? 70}; direction ≥ {dcut.direction_bullish_at_least ?? 60} / ≤ {dcut.direction_bearish_at_most ?? 40}; PCR votes ≥ {fixed(dcut.pcr_bullish_above ?? PCR_BAND.bullishAbove, 2)} / ≤ {fixed(dcut.pcr_bearish_below ?? PCR_BAND.bearishBelow, 2)}. No primary source; nothing fitted to outcomes.</p>
-        <p className={s.caveat}>{SCORE_NOTE} No rule here has a measured edge. {entry?.top_recommendation?.label ? `Top rule match: ${entry.top_recommendation.strike || ''} (${entry.top_recommendation.label}).` : ''}</p>
-      </Card>
-      <Card title="Confluence and radar · uncalibrated" from={OLD_TAB.signals}>
-        <StateLine st={cardState(data.decision, ctx)} />
-        <Kv rows={[
-          ['Rule agreement index', isNum(d.agreement_index) ? `${Math.round(d.agreement_index)} / 100 · not a probability` : DASH],
-          ['Corridor confluence (uncalibrated)', isNum(d.confluence_score) ? `${d.confluence_score} / 100` : DASH],
-          ['Radar weights (uncalibrated)', Object.keys(weights).length ? Object.entries(weights).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(' · ') : DASH],
-          ['Factor scores', d.factors ? Object.entries(d.factors).map(([k, v]) => `${k.replace(/_score$/, '').replace(/_/g, ' ')} ${isNum(v) ? v : 'not scored'}`).join(' · ') : DASH],
-          ['Direction · state', `${d.direction || DASH} (${UNCALIBRATED} ≥ ${dcut.direction_bullish_at_least ?? 60} / ≤ ${dcut.direction_bearish_at_most ?? 40}) · ${d.operational_state || DASH}`],
-          ['Regime', d.regime_title || DASH],
-        ]} />
-        <p className={s.caveat}>{d.agreement_note || AGREEMENT_NOTE} The rule agreement index is a different number from the flow agreement index in the band.</p>
-      </Card>
-      <Launchers ctx={ctx} ids={['matrix', 'confluence']} />
-    </>
-  );
-}
-
 // ── Q5 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 export function Q5View({ ctx }) {
   const { data, walls, frozen, symbol } = ctx;
   const idx = data.indices?.data || {};
   const row = (idx.indices || []).find(r => r?.symbol === symbol) || null;
   const b = idx.breadth;
+  const up = isNum(row?.change) ? row.change >= 0 : null;
+  const st = cardState(data.indices, ctx);
+  const facts = [
+    { label: symbol, value: row ? (frozen.frozen ? `FROZEN ${price(row.last)}` : price(row.last)) : DASH, tone: frozen.frozen ? 'act' : up === null ? undefined : up ? 'up' : 'down',
+      sub: row ? (frozen.frozen ? `since ${frozen.since || '15:15'}` : `${up ? '▲' : '▼'} ${signed(row.change)} ${signed(row.percent_change, 2, '%')}`) : DASH, title: 'Last · vs previous close' },
+    { label: 'Day range', value: row && isNum(row.low) && isNum(row.high) ? `${Math.round(row.high - row.low)} pts` : DASH, sub: row ? `${price(row.low)} – ${price(row.high)}` : DASH },
+    { label: 'India VIX', value: idx.vix ? fixed(idx.vix.current, 2) : DASH, sub: idx.vix ? `${isNum(idx.vix.percent_change) && idx.vix.percent_change < 0 ? '▼' : '▲'} ${signed(idx.vix.percent_change, 2, '%')} · context only` : DASH,
+      title: 'India VIX: 30-day implied volatility, context only (D-005)' },
+    { label: 'Breadth', value: b ? `${b.advances ?? DASH} / ${b.declines ?? DASH}` : DASH, sub: b ? `up / down${isNum(b.constituents_quoted) ? ` · ${b.constituents_quoted} quoted` : ''}` : DASH, title: 'NIFTY 50 advances / declines' },
+  ];
   return (
-    <>
-      <Answer id="q5" ctx={ctx} lead={answerQ5(symbol, row, walls, idx.vix, frozen.frozen)} />
-      <Card title={`${symbol} · numbers first`} from={`${OLD_TAB['index-chart']}, header and ticker`}>
-        <Kv rows={[
-          ['Last · vs previous close', row ? (frozen.frozen ? `FROZEN ${price(row.last)} (since ${frozen.since || '15:15'})` : `${price(row.last)} · ${signed(row.change)} (${signed(row.percent_change, 2, '%')})`) : DASH, frozen.frozen ? 'act' : isNum(row?.change) ? (row.change >= 0 ? 'up' : 'down') : undefined],
-          ['Open / high / low', row ? `${price(row.open)} / ${price(row.high)} / ${price(row.low)}` : DASH],
-          ['Previous session H / L / C', row ? `UNAVAILABLE / UNAVAILABLE / ${price(row.previous_close)} (the index feed carries the close only)` : DASH],
-          ['Between the largest OI strikes', walls?.put && walls?.call ? `${fmtStrike(walls.put.strike)} (${walls.put.distance === null ? 'n/a' : signed(walls.put.distance, 1)}) and ${fmtStrike(walls.call.strike)} (${walls.call.distance === null ? 'n/a' : signed(walls.call.distance, 1)})` : DASH],
-          ['India VIX', idx.vix ? `${fixed(idx.vix.current, 2)} · ${signed(idx.vix.percent_change, 2, '%')} · context only (D-005)` : DASH],
-          ['Breadth (NIFTY 50)', b ? `${b.advances ?? DASH} up / ${b.declines ?? DASH} down${isNum(b.constituents_quoted) ? ` · ${b.constituents_quoted} quoted` : ''}` : DASH],
-          [`${symbol} FUT and basis`, 'UNAVAILABLE (not in the Insight feed)'],
-          ['Index VWAP', 'UNAVAILABLE (an index has no volume, D-002) · futures VWAP later'],
-          ['Event today', 'not on this page (event_calendar.yaml is read by the desk)'],
-        ]} />
-      </Card>
-      <Card title="All indices" from="header and ticker">
-        <TickerBar indices={idx.indices} vix={idx.vix} breadth={idx.breadth} error={data.indices?.error} activeSymbols={[symbol]} onSelect={ctx.actions.setSymbol} />
-      </Card>
-      <Launchers ctx={ctx} ids={['indexChart']} extra={<div><Link className={s.btn} href="/chart">Open in Live chart</Link></div>} />
-    </>
+    <View answer={<AnswerCard id="q5" ctx={ctx} facts={facts} drawers={['indexChart']} query={data.indices}
+      extra={<Link className={s.toolBtn} href="/chart">↗ Open in Live chart</Link>} />} side={
+      <MiCard name="range" className={s.grow1} title={`${symbol} today`} st={st} data={idx} staleAfter={ctx.staleAfter}
+        info={<>Open / high / low: {row ? `${price(row.open)} / ${price(row.high)} / ${price(row.low)}` : DASH}. Previous session H / L / C: {row ? `UNAVAILABLE / UNAVAILABLE / ${price(row.previous_close)} (the index feed carries the close only)` : DASH}. Not in this feed: {symbol} FUT and basis UNAVAILABLE (not in the Insight feed); Index VWAP UNAVAILABLE (an index has no volume, D-002) · futures VWAP later; event today: not on this page (event_calendar.yaml is read by the desk).{walls?.put && walls?.call ? ` Largest OI strikes ${fmtStrike(walls.put.strike)} and ${fmtStrike(walls.call.strike)}.` : ''}</>}>
+        <RangeBar row={row} frozen={frozen.frozen} />
+        <BreadthBar breadth={b} />
+      </MiCard>}>
+      <MiCard name="indices" title="All indices" st={st} data={idx} staleAfter={ctx.staleAfter}>
+        <IndexRows indices={idx.indices} active={symbol} onSelect={ctx.actions.setSymbol} error={data.indices?.error} />
+      </MiCard>
+      <MiCard name="session" title={`${symbol} spot through the day`} st={cardState(data.oi, ctx)} data={data.oi?.data} staleAfter={ctx.staleAfter} className={s.grow1}
+        info="Spot at each recorded OI snapshot of today's session, from the OI payload already loaded. The candle chart opens from the Index chart button.">
+        <SpotTimeline points={sessionPoints(data.oi?.data?.timeline)} />
+      </MiCard>
+    </View>
   );
 }
 
-// ── Reference ───────────────────────────────────────────────────────────────────────────────────────────────────────
+/** Spot at each recorded snapshot of the session as one line, with the first / last time and the low / high of the line. */
+export function SpotTimeline({ points }) {
+  const pts = points.filter(p => isNum(p.spot));
+  if (pts.length < 2) return <p className={s.dim}>fewer than two snapshots today</p>;
+  const lo = Math.min(...pts.map(p => p.spot)), hi = Math.max(...pts.map(p => p.spot)), span = hi - lo || 1;
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'} ${((i / (pts.length - 1)) * 100).toFixed(2)} ${(100 - ((p.spot - lo) / span) * 100).toFixed(2)}`).join(' ');
+  return (
+    <div className={s.timeline} data-viz="spot-timeline">
+      <div className={s.doiScale}><span>{price(hi)}</span><span>{price(lo)}</span></div>
+      {/* drawn from the OI payload already loaded: no chart library, no candle request (charts open only in drawers) */}
+      <div className={s.timelinePlot} role="img" aria-label={`Spot from ${price(pts[0].spot)} at ${pts[0].time} to ${price(pts.at(-1).spot)} at ${pts.at(-1).time}`}>
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" /></svg>
+      </div>
+      <div className={s.rangeAxis}><span>{pts[0].time}</span><span>{pts.length} snapshots</span><span>{pts.at(-1).time}</span></div>
+    </div>
+  );
+}
+
+/** Day range low → high with spot, open and the previous close marked (clamped to the bar). */
+export function RangeBar({ row, frozen }) {
+  if (!row || !isNum(row.low) || !isNum(row.high) || row.high <= row.low) return <p className={s.dim}>day range not reported</p>;
+  const at = v => clamp(((v - row.low) / (row.high - row.low)) * 100, 0, 100);
+  return (
+    <div className={s.range} data-viz="day-range">
+      <span className={s.rangeTrack} role="img" aria-label={`Spot ${price(row.last)} in the day range ${price(row.low)} to ${price(row.high)}`}>
+        {isNum(row.previous_close) ? <b data-mark="prev" style={{ left: `${at(row.previous_close)}%` }} title={`previous close ${price(row.previous_close)}`} /> : null}
+        {isNum(row.open) ? <b data-mark="open" style={{ left: `${at(row.open)}%` }} title={`open ${price(row.open)}`} /> : null}
+        {isNum(row.last) ? <i data-mark="spot" data-frozen={frozen || undefined} style={{ left: `${at(row.last)}%` }} title={`spot ${price(row.last)}`} /> : null}
+      </span>
+      <div className={s.rangeAxis}><span>L {price(row.low)}</span><span>▼ spot · ┃ open · ┆ prev close</span><span>H {price(row.high)}</span></div>
+    </div>
+  );
+}
+
+export function BreadthBar({ breadth }) {
+  const a = breadth?.advances, d = breadth?.declines;
+  if (!isNum(a) || !isNum(d) || a + d === 0) return <p className={s.dim}>breadth not reported</p>;
+  return (
+    <div className={s.range} data-viz="breadth">
+      <span className={s.shareBar} role="img" aria-label={`${a} up, ${d} down`}><i data-side="PE" style={{ width: `${(a / (a + d)) * 100}%` }} /><i data-side="CE" style={{ width: `${(d / (a + d)) * 100}%` }} /></span>
+      <div className={s.rangeAxis}><span>▲ {a} up</span><span>NIFTY 50 breadth</span><span>{d} down ▼</span></div>
+    </div>
+  );
+}
+
+/** Every index from the feed, one row each (name, last, change, % badge, day range); a row click switches the index. */
+export function IndexRows({ indices, active, onSelect, error }) {
+  const rows = Array.isArray(indices) ? indices : [];
+  if (!rows.length) return <p className={s.dim}>{error ? `Index levels unavailable: ${error}` : 'Waiting for index levels…'}</p>;
+  return (
+    <ul className={s.indexRows}>
+      {rows.map(r => {
+        const up = isNum(r.percent_change) ? r.percent_change >= 0 : null;
+        const pos = isNum(r.last) && isNum(r.low) && isNum(r.high) && r.high > r.low ? clamp(((r.last - r.low) / (r.high - r.low)) * 100, 0, 100) : null;
+        return (
+          <li key={r.symbol}>
+            <button type="button" className={s.indexRow} aria-pressed={r.symbol === active} onClick={() => onSelect && onSelect(r.symbol)} data-symbol={r.symbol}
+              title={pos === null ? 'Day range not reported' : `L ${fixed(r.low, 1)} · H ${fixed(r.high, 1)}`}>
+              <span className={s.indexName}>{r.name || r.symbol}</span>
+              <span className={s.num}>{price(r.last)}</span>
+              <span className={`${s.num} ${up === null ? '' : up ? s.up : s.down}`}>{signed(r.change)}</span>
+              <span className={`${s.num} ${up === null ? '' : up ? s.up : s.down}`}>{up === null ? DASH : `${up ? '▲' : '▼'} ${signed(r.percent_change, 2, '%')}`}</span>
+              <span className={s.microTrack} aria-hidden="true">{pos !== null ? <i className={s.microMarker} style={{ left: `${pos}%` }} /> : null}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+// ── Reference (T-895: "What do the rules read?" merged here) ────────────────────────────────────────────────────────────
 export function RefView({ ctx }) {
-  const { data } = ctx;
+  const { entry, data } = ctx;
+  const d = data.decision?.data || {};
+  const rows = [...(entry?.strikes_matrix || [])].sort((a, b) => b.strike - a.strike);
+  const met = rows.filter(r => r?.signal?.action && r.signal.action !== 'NEUTRAL');
+  const cut = entry?.cutoffs || {}, dcut = d.cutoffs || {};
+  const decSt = cardState(data.decision, ctx);
+  const facts = [
+    { label: 'Rules met', value: `${met.length} / ${rows.length}`, sub: 'UNVALIDATED', title: 'ATM ±2 strikes showing a rule pattern; no rule here has a measured edge' },
+    { label: 'Rule agreement', value: isNum(d.agreement_index) ? `${Math.round(d.agreement_index)} / 100` : DASH, sub: 'not a probability', title: d.agreement_note || AGREEMENT_NOTE },
+    { label: 'Confluence', value: isNum(d.confluence_score) ? fixed(d.confluence_score, 1) : DASH, sub: UNCALIBRATED, title: 'Corridor confluence (uncalibrated) / 100' },
+    { label: 'Direction', value: d.direction || DASH, sub: `${UNCALIBRATED} ≥ ${dcut.direction_bullish_at_least ?? 60} / ≤ ${dcut.direction_bearish_at_most ?? 40}`,
+      title: `${d.direction || DASH} (${UNCALIBRATED} ≥ ${dcut.direction_bullish_at_least ?? 60} / ≤ ${dcut.direction_bearish_at_most ?? 40}) · ${d.operational_state || DASH} · ${d.regime_title || ''}` },
+  ];
+  const weights = d.factor_notes?.weights_pct || {};
   return (
-    <>
-      <Answer id="ref" ctx={ctx} lead="Material kept for comparison, not used in session: the original radar's score breakdown and paper bot." />
-      <details className={s.details}>
-        <summary>Radar score breakdown (reference, {UNCALIBRATED}) <span className={s.from}>from {OLD_TAB.signals}</span></summary>
-        <p className={s.caveat}>The original radar&apos;s confluence score and factors, as the service computes them. Its strategy cards are removed (T-898): no strategy suggestion on this page. MarketMind&apos;s ideas are long options only. Decision support only.</p>
-        <SignalBlock symbol={ctx.symbol} sig={data.decision?.data} error={data.decision?.error} loading={data.decision?.loading}
-          spot={data.oi?.data?.spot_price ?? data.decision?.data?.spot_price} session={ctx.session} now={ctx.now} />
-      </details>
-      <details className={s.details}>
-        <summary>Smart trade bot (paper trading) · not applicable <span className={s.from}>from {OLD_TAB['trade-tracker']}</span></summary>
-        <p className={s.caveat}>The original Insight paper bot&apos;s statistics and journal (with MAE and MFE), read-only. MarketMind never trades.</p>
-        {ctx.renderers.tracker({ atm: data.atm, session: ctx.session, now: ctx.now, onOpenChart: ctx.actions.openChart, compact: true })}
-      </details>
-    </>
+    <View answer={<AnswerCard id="ref" ctx={ctx} facts={facts} drawers={['matrix', 'confluence']} query={data.atm} />} side={
+      <MiCard name="cutoffs" testid="mi-rule-cutoffs" className={s.grow1} title={`Cut-offs ${UNCALIBRATED}`} st={cardState(data.atm, ctx)} data={entry || data.atm?.data} staleAfter={ctx.staleAfter}
+        info={<>Cut-offs {UNCALIBRATED}: rule score ≥ {cut.rule_score_min ?? 65} (≤ {100 - (cut.rule_score_min ?? 65)}), or ≥ {cut.short_buildup_score_min ?? 55} for a short build-up pattern; band HIGH ≥ {cut.band_high_at_least ?? 85}, MEDIUM ≥ {cut.band_medium_at_least ?? 70}; direction ≥ {dcut.direction_bullish_at_least ?? 60} / ≤ {dcut.direction_bearish_at_most ?? 40}; PCR votes ≥ {fixed(dcut.pcr_bullish_above ?? PCR_BAND.bullishAbove, 2)} / ≤ {fixed(dcut.pcr_bearish_below ?? PCR_BAND.bearishBelow, 2)}. No primary source; nothing fitted to outcomes.</>}>
+        <div className={s.cutList} data-viz="cutoffs">
+          <span className={s.side}>Rule score ≥ {cut.rule_score_min ?? 65} (≤ {100 - (cut.rule_score_min ?? 65)}) · short build-up ≥ {cut.short_buildup_score_min ?? 55}</span>
+          <ScaleRows rows={[['score', null, [cut.rule_score_min ?? 65, 100 - (cut.rule_score_min ?? 65), cut.short_buildup_score_min ?? 55]]]} lo={0} hi={100} format={v => v} />
+          <span className={s.side}>Band HIGH ≥ {cut.band_high_at_least ?? 85} · MEDIUM ≥ {cut.band_medium_at_least ?? 70}</span>
+          <ScaleRows rows={[['band', null, [cut.band_high_at_least ?? 85, cut.band_medium_at_least ?? 70]]]} lo={0} hi={100} format={v => v} />
+          <span className={s.side}>Direction ≥ {dcut.direction_bullish_at_least ?? 60} / ≤ {dcut.direction_bearish_at_most ?? 40} · now {isNum(d.confluence_score) ? fixed(d.confluence_score, 1) : DASH}</span>
+          <ScaleRows rows={[['score', isNum(d.confluence_score) ? d.confluence_score : null, [dcut.direction_bullish_at_least ?? 60, dcut.direction_bearish_at_most ?? 40]]]} lo={0} hi={100} format={v => fixed(v, 1)} />
+          <span className={s.side}>PCR votes ≥ {fixed(dcut.pcr_bullish_above ?? PCR_BAND.bullishAbove, 2)} / ≤ {fixed(dcut.pcr_bearish_below ?? PCR_BAND.bearishBelow, 2)}</span>
+          <ScaleRows rows={[['PCR', null, [dcut.pcr_bullish_above ?? PCR_BAND.bullishAbove, dcut.pcr_bearish_below ?? PCR_BAND.bearishBelow]]]} lo={0.5} hi={1.5} marks={[1]} format={v => fixed(v, 2)} />
+        </div>
+      </MiCard>}>
+      <MiCard name="rules" className={s.grow1} title="Rule readings · ATM ±2" st={cardState(data.atm, ctx)} data={entry || data.atm?.data} staleAfter={ctx.staleAfter}
+        info={`${SCORE_NOTE} No rule here has a measured edge. A rule match is a condition, not a forecast.${entry?.top_recommendation?.label ? ` Top rule match: ${entry.top_recommendation.strike || ''} (${entry.top_recommendation.label}).` : ''}`}>
+        <div className={`${s.tblWrap} ${s.fillTable} ${s.ruleTable}`}>
+          <table className={s.tbl} data-viz="rules">
+            <thead><tr><th>Strike</th><th>Reading</th><th className={s.n}>Score</th><th>Band</th></tr></thead>
+            <tbody>
+              {rows.length ? rows.map(r => {
+                const hit = r.signal?.action && r.signal.action !== 'NEUTRAL';
+                return (
+                  <tr key={r.strike} title={`${hit ? `${RULE_MATCH}: ${patternText(r.signal, fmtStrike(r.strike))}` : 'No rule met'} · ${r.signal?.reason || DASH}`}>
+                    <td>{fmtStrike(r.strike)}{r.step_tag ? <span className={s.dim}> {r.step_tag}</span> : null}</td>
+                    <td>{hit ? patternName(r.signal.action) : 'No rule met'}{r.signal?.reason ? <span className={s.cellSub}>{r.signal.reason}</span> : null}</td>
+                    <td className={s.n}>{isNum(r.signal?.tqs_score) ? `${r.signal.tqs_score} /100` : DASH}</td>
+                    <td>{r.signal?.score_band ? `${r.signal.score_band}${r.signal.score_band === 'NEUTRAL' ? '' : ` · ${UNCALIBRATED}`}` : DASH}</td>
+                  </tr>
+                );
+              }) : <tr><td colSpan={4} className={s.mu}>No rule readings yet.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </MiCard>
+      <MiCard name="more" title="Reference folds" st={decSt} data={d} staleAfter={ctx.staleAfter}
+        info={`Kept for comparison, not used in session. Radar weights (uncalibrated): ${Object.keys(weights).length ? Object.entries(weights).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(' · ') : DASH}. Factor scores: ${d.factors ? Object.entries(d.factors).map(([k, v]) => `${k.replace(/_score$/, '').replace(/_/g, ' ')} ${isNum(v) ? v : 'not scored'}`).join(' · ') : DASH}. The rule agreement index is a different number from the flow agreement index.`}>
+        <details className={s.details} data-fold title={`from ${OLD_TAB.signals}`}>
+          <summary>Radar score breakdown (reference, {UNCALIBRATED})</summary>
+          <p className={s.caveat}>Its strategy cards are removed (T-898): no strategy suggestion here. MarketMind&apos;s ideas are long options only.</p>
+          <SignalBlock symbol={ctx.symbol} sig={data.decision?.data} error={data.decision?.error} loading={data.decision?.loading}
+            spot={data.oi?.data?.spot_price ?? data.decision?.data?.spot_price} session={ctx.session} now={ctx.now} />
+        </details>
+        <details className={s.details} data-fold title={`from ${OLD_TAB['smart-money']}`}>
+          <summary>OI-change premium flow ({UNCALIBRATED})</summary>
+          <p className={s.caveat}>Flow agreement index {isNum(data.smartMoney?.data?.agreement_index) ? `${Math.round(data.smartMoney.data.agreement_index)} / 100` : DASH}: not a probability.</p>
+          <SmartMoneyBlock symbol={ctx.symbol} sm={data.smartMoney?.data} error={data.smartMoney?.error} loading={data.smartMoney?.loading} oiData={data.oi?.data} session={ctx.session} now={ctx.now} />
+        </details>
+        <details className={s.details} data-fold title={`from ${OLD_TAB['trade-tracker']}`}>
+          <summary>Smart trade bot (paper trading) · not applicable</summary>
+          <p className={s.caveat}>The original paper bot, read-only. MarketMind never trades.</p>
+          {ctx.renderers.tracker({ atm: data.atm, session: ctx.session, now: ctx.now, onOpenChart: ctx.actions.openChart, compact: true })}
+        </details>
+      </MiCard>
+    </View>
   );
 }
 
-export const QUESTION_VIEWS = { q1: Q1View, q2: Q2View, q3: Q3View, q4: Q4View, q5: Q5View, ref: RefView };
+export const QUESTION_VIEWS = { q1: Q1View, q2: Q2View, q3: Q3View, q4: RefView, q5: Q5View, ref: RefView };

@@ -4,7 +4,7 @@ import PageHeader from '@/components/ui/PageHeader';
 import { orchestratorBaseUrl } from '@/lib/backend-transport';
 import s from './MarketInsightV2.module.css';
 import ContextBand from './ContextBand';
-import { QUESTION_VIEWS } from './Questions';
+import { OiTable, QUESTION_VIEWS } from './Questions';
 import OiLadder, { ladderRows } from './OiLadder';
 import { ChartDrawer, GlossaryCard, Info, Pill, Seg, Term, TourBanner } from './parts';
 import { TOUR } from './teach';
@@ -259,6 +259,7 @@ export function onTabKey(e, select) {
 export function drawerBody(id, ctx, chartRequest) {
   const { symbol, symbols, session, now, data, renderers, actions, strike } = ctx;
   const request = chartRequest || (strike ? { symbol, strike: strike.strike, optionType: strike.type, at: 0 } : { symbol, strike: null, optionType: 'CE', at: 0 });
+  if (id === 'oiTable') return <OiTable ctx={ctx} />;
   if (id === 'oi') return <OiSymbolBlock symbol={symbol} {...(data.oi || {})} session={session} now={now} />;
   if (id === 'matrix') return <AtmSignalsTable {...(data.atm || {})} session={session} now={now} onOpenChart={actions.openChart} initialSymbol={symbol} />;
   if (id === 'lab') return renderers.lab({ symbols, session, now });

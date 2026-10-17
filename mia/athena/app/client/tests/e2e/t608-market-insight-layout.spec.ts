@@ -48,7 +48,7 @@ async function sideways(page: Page) {
 }
 
 const SIZES = [[1536, 730], [1366, 768], [1673, 908], [1280, 720]] as const;
-const QUESTIONS = ['q1', 'q2', 'q3', 'q4', 'q5', 'ref'];
+const QUESTIONS = ['q1', 'q2', 'q3', 'q5', 'ref'];   // T-895: q4 (rule readings) merged into Reference
 
 for (const [width, height] of SIZES) {
   test(`T-608 Market insight at ${width}x${height}: all questions visible, no sideways scroll, OI 30 / questions 70`, async ({page}) => {
@@ -102,7 +102,7 @@ for (const [width, height] of SIZES) {
     expect(ratio.width).toBeLessThanOrEqual(0.32);
     expect(ratio.visualHeight).toBeGreaterThanOrEqual(0.65);
     expect(ratio.rowSpan).toBeGreaterThanOrEqual(0.55);
-    await expect(page.locator('[data-question="q1"] details[open]')).toHaveCount(1);
+    await expect(page.locator('[data-question="q1"] [data-drawer-launcher="oiTable"]')).toBeVisible();   // T-895: the strike table opens as a drawer
 
     // 3. The ladder stays readable at 30%: strike labels not clipped, both tracks drawn, values on hover (units and lots).
     const fly = await page.evaluate(() => {
@@ -121,7 +121,6 @@ for (const [width, height] of SIZES) {
     for (const q of QUESTIONS) {
       await page.locator(`[aria-label="Questions"] [data-q="${q}"]`).click();
       await expect(page.locator(`[data-question="${q}"]`)).toBeVisible();
-      if (q === 'q1') await page.getByText('Table · open interest by strike', {exact: false}).click();
       await page.waitForTimeout(300);
       if (shots && q === 'q3' && width === 1536) {
         await page.locator('[data-viz="liquidity"]').scrollIntoViewIfNeeded();

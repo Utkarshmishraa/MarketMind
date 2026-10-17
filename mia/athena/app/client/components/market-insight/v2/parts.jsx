@@ -93,14 +93,31 @@ export function StateLine({ st, extra }) {
 }
 
 /** The closed form of a chart drawer: a description and an "Open chart" button. Nothing is fetched here. */
-export function DrawerLauncher({ id, onOpen, label, note }) {
+export function DrawerLauncher({ id, onOpen, note }) {
   const d = DRAWERS[id];
+  // T-895: one compact button; what it opens, and where it came from, is its tooltip and accessible description
   return (
-    <div className={s.launcher} data-drawer-launcher={id}>
-      <strong>{d.title}</strong><span className={s.from}>from {d.from} · reference only</span>
-      <p>{d.desc}{note ? ` ${note}` : ''}</p>
-      <button type="button" className={s.btn} onClick={() => onOpen(id)} aria-haspopup="dialog">{label || d.label || 'Open chart'}</button>
-    </div>
+    <span className={s.launcher} data-drawer-launcher={id}>
+      <button type="button" className={s.toolBtn} onClick={() => onOpen(id)} aria-haspopup="dialog"
+        title={`${d.title}: ${d.desc}${note ? ` ${note}` : ''} (from ${d.from} · reference only)`}>
+        <span aria-hidden="true">{d.icon || '▤'}</span> {d.short || d.title}
+      </button>
+    </span>
+  );
+}
+
+/** T-895 key facts: one row of label / value / short line cells (64 px), the answer to the open question. */
+export function Facts({ items, tour }) {
+  return (
+    <dl className={`${s.facts} ${tour ? s.tourTarget : ''}`} data-testid="mi-facts" data-tour="answer">
+      {items.filter(Boolean).map(f => (
+        <div key={f.label} className={s.fact} title={f.title || (typeof f.sub === 'string' ? f.sub : undefined)} data-fact={f.id || undefined}>
+          <dt>{f.label}</dt>
+          <dd className={`${s.factValue} ${f.tone ? s[f.tone] : ''}`}>{f.value}</dd>
+          <dd className={s.factSub}>{f.sub ?? '\u00a0'}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

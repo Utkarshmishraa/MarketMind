@@ -58,11 +58,11 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await expect(band).toContainText('since 09:15 today');
     await expect(band).not.toContainText('previous session');
 
-    // M18: Q2 title, answer and meta line read the same-day window
+    // M18: Q2 card title, facts and window line read the same-day window (T-895: facts replace the answer sentence)
     await ask(page, 'q2');
     const q2 = page.locator('#mi-question-view');
     await expect(q2.getByText('Build-up near the money · ATM ±2 · since 09:15 today')).toBeVisible();
-    await expect(q2).toContainText('Near the money since 09:15 today:');
+    await expect(q2.locator('[data-testid="mi-facts"]')).toContainText('since 09:15 today');
     await expect(q2).toContainText('Δ since 09:15 today');
     expect(await q2.innerText()).not.toContain('vs previous session');
     // M6a / M7a: OI shows no writer
@@ -73,21 +73,23 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     const sbPills = q2.locator('[title="Short buildup (backend class)"]');
     await expect(sbPills).toHaveCount(2);
     expect((await sbPills.evaluateAll(els => els.map(e => e.getAttribute('data-tone')))).sort()).toEqual(['bear', 'bull']);
-    const row = q2.locator('tbody tr', {hasText: 'ATM+1'});   // strike 25050
-    await expect(row.locator('td').nth(3).locator('[data-tone]')).toHaveAttribute('data-tone', 'bull');   // PE LTP · class
-    await expect(row.locator('td').nth(1).locator('[data-tone]')).toHaveAttribute('data-tone', 'bear');   // CE LTP · class
+    await expect(q2.locator('[data-cell="PE"][data-strike="25050"] [data-tone]')).toHaveAttribute('data-tone', 'bull');   // PE class
+    await expect(q2.locator('[data-cell="CE"][data-strike="25050"] [data-tone]')).toHaveAttribute('data-tone', 'bear');   // CE class
 
-    // M25b + M25a / M27 / M4: Q4 reads patterns, and the cut-offs sit beside UNCALIBRATED
-    await ask(page, 'q4');
+    // M25b + M25a / M27 / M4: the rule readings (T-895: in Reference) read patterns, and the cut-offs sit beside UNCALIBRATED
+    await ask(page, 'ref');
     const q4 = page.locator('#mi-question-view');
-    await expect(q4).toContainText('pattern: call-side confluence 72 (UNCALIBRATED) · 25000 CE long build-up');
+    await expect(q4.locator('[data-viz="rules"] tr', {hasText: 'CE long build-up pattern'})).toHaveAttribute('title', /pattern: call-side confluence 72 \(UNCALIBRATED\) · 25000 CE long build-up/);
     const cut = q4.getByTestId('mi-rule-cutoffs');
     await expect(cut).toBeVisible();
+    await cut.locator('summary').click();   // the cut-offs open from their chip (T-895)
     for (const part of ['Cut-offs UNCALIBRATED', 'rule score ≥ 65', '≥ 55', 'HIGH ≥ 85', 'MEDIUM ≥ 70', 'direction ≥ 60 / ≤ 40', 'PCR votes ≥ 1.20 / ≤ 0.80']) {
       await expect(cut).toContainText(part);
     }
     await expect(q4.getByText('MEDIUM · UNCALIBRATED')).toBeVisible();
-    await expect(q4).toContainText('BULLISH (UNCALIBRATED ≥ 60 / ≤ 40)');
+    await expect(q4.locator('[data-testid="mi-facts"]')).toContainText('BULLISH');
+    await expect(q4.locator('[data-testid="mi-facts"]')).toContainText('UNCALIBRATED ≥ 60 / ≤ 40');
+    await page.keyboard.press('Escape');
 
     // the full matrix drawer: patterns, never BUY / SELL; the corridor PCR words carry UNCALIBRATED
     await page.locator('[data-drawer-launcher="matrix"] button').click();
@@ -102,19 +104,21 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
 
     // Reference: open every fold; no iron condor, no POP / target / stop, no advice verbs
     await ask(page, 'ref');
-    for (const summary of await page.locator('#mi-question-view details > summary').all()) await summary.click();
+    for (const summary of await page.locator('#mi-question-view details:not([data-info]) > summary').all()) await summary.click();   // the folds, not the ⓘ
     const ref = page.locator('#mi-question-view');
     await expect(ref.getByText('Its strategy cards are removed (T-898)', {exact: false})).toBeVisible();
+    await expect(ref).toContainText('Flow agreement index 40 / 100: not a probability');   // T-895: the flow index moved here from the band
     expect(await ref.innerText()).not.toMatch(/iron condor|Model POP|Target 1|Stop loss|\b(Sell|Buy) \d/i);
 
     // M31: Q3 IV is a labelled model value with the rate note in its tooltip
     await ask(page, 'q3');
-    const iv = page.locator('#mi-question-view dt', {hasText: 'model IV (spot, no dividend)'});
+    const iv = page.locator('#mi-question-view [data-mi-card="iv"] h3 span', {hasText: 'model IV (spot, no dividend)'});
     await expect(iv).toBeVisible();
     await expect(iv).toHaveAttribute('title', /NSE's option-chain IV uses a different rate and will differ/);
+    await expect(page.locator('[data-mi-card="iv"] [data-fresh]')).toHaveText('◆ MODEL');
 
     // the whole visible page, every question: no BUY / SELL CE / PE rule text, no iron condor
-    for (const q of ['q1', 'q2', 'q3', 'q4', 'q5', 'ref']) {
+    for (const q of ['q1', 'q2', 'q3', 'q5', 'ref']) {
       await ask(page, q);
       const t = await screenText(page);
       expect(t, q).not.toMatch(ADVICE);

@@ -35,6 +35,9 @@ test(`T-773 ${delayed ? 'option chain loading is honest' : 'OI lots come from ca
   }
   await expect(page.getByRole('group', {name: 'Contract', exact: true}).getByRole('button').first()).toBeVisible();
   await page.locator('[data-q="q1"]').click();
+  // T-895: the ladder shows lots on hover; the strike table opens as a drawer
+  await expect(page.locator('[data-testid="mi-ladder"] [data-strike="25000"]')).toHaveAttribute('title', /CE 0\.0\d L \(100 lots\) · PE 0\.13 L \(200 lots\)/);
+  await page.locator('[data-drawer-launcher="oiTable"] button').click();
   const table = page.getByRole('table').filter({has: page.getByText('CE OI (L · lots)', {exact: true})});
   await expect(table).toContainText('100 lots');
   await expect(table).toContainText('200 lots');

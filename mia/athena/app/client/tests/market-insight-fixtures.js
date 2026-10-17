@@ -35,12 +35,12 @@ export const OI = {
   ],
   // T-895: ATM ±10 (21 strikes) so the OI ladder has the window it draws; the largest put OI stays 24900 (runner-up 24800)
   // and the largest call OI 25200 (runner-up 25100), as `walls` says
-  strike_comparison: [comp(24500, 900000, 4100000), comp(24550, 1000000, 3600000), comp(24600, 1200000, 5200000), comp(24650, 1300000, 3900000),
-    comp(24700, 1700000, 6400000), comp(24750, 2100000, 5600000), comp(24800, 3200000, 9000000), comp(24850, 4100000, 7100000),
+  strike_comparison: [comp(24500, 900000, 4100000, { ce_oi_chg: 20000, pe_oi_chg: 90000 }), comp(24550, 1000000, 3600000, { ce_oi_chg: -15000, pe_oi_chg: 60000 }), comp(24600, 1200000, 5200000, { ce_oi_chg: 30000, pe_oi_chg: 210000 }), comp(24650, 1300000, 3900000, { ce_oi_chg: 10000, pe_oi_chg: 120000 }),
+    comp(24700, 1700000, 6400000, { ce_oi_chg: 45000, pe_oi_chg: 380000 }), comp(24750, 2100000, 5600000, { ce_oi_chg: -30000, pe_oi_chg: 260000 }), comp(24800, 3200000, 9000000, { ce_oi_chg: 60000, pe_oi_chg: 520000 }), comp(24850, 4100000, 7100000, { ce_oi_chg: 90000, pe_oi_chg: 310000 }),
     comp(24900, 6000000, 9500000), comp(24950, 7000000, 8000000, { is_max_pain: true }), comp(25000, 7900000, 8800000, { is_atm: true }),
-    comp(25050, 7800000, 5000000), comp(25100, 8000000, 4200000), comp(25150, 6900000, 3300000), comp(25200, 8100000, 3000000),
-    comp(25250, 5600000, 2200000), comp(25300, 6200000, 1900000), comp(25350, 4300000, 1300000), comp(25400, 5100000, 1100000),
-    comp(25450, 3000000, 800000), comp(25500, 3900000, 700000)],
+    comp(25050, 7800000, 5000000), comp(25100, 8000000, 4200000, { ce_oi_chg: 410000, pe_oi_chg: -60000 }), comp(25150, 6900000, 3300000, { ce_oi_chg: 220000, pe_oi_chg: -20000 }), comp(25200, 8100000, 3000000),
+    comp(25250, 5600000, 2200000, { ce_oi_chg: 300000, pe_oi_chg: 15000 }), comp(25300, 6200000, 1900000, { ce_oi_chg: 360000, pe_oi_chg: -40000 }), comp(25350, 4300000, 1300000, { ce_oi_chg: 180000, pe_oi_chg: 10000 }), comp(25400, 5100000, 1100000, { ce_oi_chg: 240000, pe_oi_chg: -25000 }),
+    comp(25450, 3000000, 800000, { ce_oi_chg: 90000, pe_oi_chg: 5000 }), comp(25500, 3900000, 700000, { ce_oi_chg: 130000, pe_oi_chg: -10000 })],
   source: 'KITE_LIVE', provider: 'KITE', timestamp: AT, oi_change_status: 'READY',
 };
 

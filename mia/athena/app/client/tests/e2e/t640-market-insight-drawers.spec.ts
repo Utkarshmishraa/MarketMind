@@ -62,7 +62,7 @@ for (const width of [1280, 1673]) {
     await expect(chainDialog).toBeHidden();
     await expect(chain.getByRole('button')).toBeFocused();
 
-    await page.locator('[aria-label="Questions"] [data-q="q4"]').click();
+    await page.locator('[aria-label="Questions"] [data-q="ref"]').click();   // T-895: rule readings merged into Reference
     await page.locator('[data-drawer-launcher="confluence"] button').click();
     const confluence = page.locator('[data-drawer="confluence"]');
     await expect(confluence).toBeVisible();
@@ -77,7 +77,7 @@ for (const width of [1280, 1673]) {
     await page.keyboard.press('Escape');
 
     await page.locator('[aria-label="Questions"] [data-q="ref"]').click();
-    for (const name of ['Radar score breakdown (reference', 'Smart trade bot (paper trading) · not applicable']) {   // T-898: was 'Seller view'
+    for (const name of ['Radar score breakdown (reference', 'OI-change premium flow (UNCALIBRATED)', 'Smart trade bot (paper trading) · not applicable']) {   // T-898: was 'Seller view'
       const section = page.locator('details').filter({has: page.locator('summary').getByText(name, {exact: false})});
       await section.locator('summary').click();
       expect(await sideways(page, 'details[open]'), `${name} fits without sideways scroll`).toEqual([]);

@@ -110,7 +110,7 @@ describe('T-898 M18: the build-up window is named', () => {
     expect(band).not.toContain('previous session');
     const whole = text(page('q2'));
     const q2 = whole.slice(whole.indexOf('Who is building positions?'));   // the question view; the OI butterfly beside it is chain ΔOI
-    for (const part of ['Near the money since 09:15 today:', 'Build-up near the money · ATM ±2 · since 09:15 today', 'Δ since 09:15 today']) expect(q2).toContain(part);
+    for (const part of ['Window 09:15 since 09:15 today', 'Build-up near the money · ATM ±2 · since 09:15 today', 'Δ since 09:15 today']) expect(q2).toContain(part);
     expect(q2).not.toContain('vs previous session');
     expect(text(page('q4'))).toContain('Δ since 09:15 today');
     expect(q1).toContain('vs previous session (06 Oct)');          // Q1: the chain ΔOI really is vs the previous session's close

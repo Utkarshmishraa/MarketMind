@@ -128,7 +128,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await expect(page.getByRole('img', {name: /OI ladder/})).toBeVisible();   // T-895: the ladder replaced the butterfly
     // T-608: the questions are tabs (short label + the full question in the accessible name)
     await expect(page.getByRole('tab', {name: /Where is open interest concentrated\?/})).toBeVisible();
-    await expect(page.getByText('Table · open interest by strike', {exact: false})).toBeVisible();
+    await expect(page.locator('[data-drawer-launcher="oiTable"]')).toBeVisible();   // T-895: the strike table opens as a drawer
     const shot = await page.screenshot();
     await info.attach(`market-insight-v2-${width}`, {body: shot, contentType: 'image/png'});
     const facts = await page.evaluate(() => {

@@ -172,9 +172,9 @@ describe('field checklist: every field of the original Insight UI has a place on
 export const LOCATIONS = {
   shell: { q: 'all', where: 'every question: panels and drawers labelled "from <old tab>"' },
   header: { q: 'q1', where: 'strip (on every question)' },
-  ticker: { q: 'q5', where: 'Q5 How is the index moving? · All indices' },
-  atm: { q: 'q4', drawer: 'matrix', where: 'Q4 What do the rules read? · Full ATM ±2 signals matrix drawer' },
-  confluence: { q: 'q4', drawer: 'confluence', where: 'Q4 What do the rules read? · Option confluence drawer (T-608)' },
+  ticker: { q: 'q5', where: 'Q5 How is the index moving? · All indices card (T-895: one row per index, the range in its tooltip)' },
+  atm: { q: 'ref', drawer: 'matrix', where: 'Rules · Reference (T-895, was Q4) · Full ATM ±2 signals matrix drawer' },
+  confluence: { q: 'ref', drawer: 'confluence', where: 'Rules · Reference (T-895, was Q4) · Option confluence drawer (T-608)' },
   indexChart: { q: 'q5', drawer: 'indexChart', where: 'Q5 How is the index moving? · Index chart drawer' },
   optionChart: { q: 'q3', drawer: 'optionChart', where: 'Q3 Is this option liquid? · 5-minute option chart drawer' },
   radar: { q: 'ref', where: 'Reference · Radar score breakdown (collapsed)' },
@@ -184,16 +184,20 @@ export const LOCATIONS = {
   pvo: { q: 'q3', drawer: 'pvo', where: 'Q3 Is this option liquid? · Price vs OI drawer' },
   smartOi: { q: 'q2', drawer: 'smartOi', where: 'Q2 Who is building positions? · Smart OI trends drawer' },
   chain: { q: 'q3', drawer: 'chain', where: 'Q3 Is this option liquid? · Full option chain drawer (T-608)' },
-  smartMoney: { q: 'q2', where: 'Q2 Who is building positions? · OI-change premium flow panel' },
+  smartMoney: { q: 'ref', where: 'Rules · Reference · OI-change premium flow fold (T-895: UNSOURCED flow index, out of the main tabs)' },
 };
 
 const actions = new Proxy({}, { get: () => noop });
+// T-895: provenance ("from <old tab>") and secondary values (a range, a window) moved into tooltips, so a field counts as
+// reachable when it is in the visible text or in a title attribute of its location.
+const titles = html => [...html.matchAll(/title="([^"]*)"/g)].map(m => m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')).join(' | ');
 export function renderV2({ q, drawer = null, ui = {} }) {
-  return R(<MarketInsightV2View symbol="NIFTY" symbols={['NIFTY', 'BANKNIFTY']} pair="NIFTY_BANKNIFTY" q={q} strike={null} drawer={drawer}
+  const html = renderToStaticMarkup(<MarketInsightV2View symbol="NIFTY" symbols={['NIFTY', 'BANKNIFTY']} pair="NIFTY_BANKNIFTY" q={q} strike={null} drawer={drawer}
     ui={{ bandWhy: '', aWhy: false, term: '', tour: 0, learn: false, ...ui }} now={F.NOW} actions={actions} renderers={FIXTURE_RENDERERS}
     data={V2_DATA} staleAfter={F.CONTEXT_CONFIG.stale_after_seconds} />);
+  return `${text(html)} | ${titles(html)}`;
 }
-const ALL_Q = ['q1', 'q2', 'q3', 'q4', 'q5', 'ref'];
+const ALL_Q = ['q1', 'q2', 'q3', 'q5', 'ref'];
 
 describe('field checklist, v2 layout: every field is reachable at its new location', () => {
   it('every checklist screen has a location (none dropped) and the count is unchanged', () => {

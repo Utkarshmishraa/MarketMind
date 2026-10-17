@@ -11,27 +11,30 @@ import { BUILDUP_KEYS, OI_ANALYTICS_PCR_WINDOW, buildupLabel, dataState, pcrWind
 export const QUESTIONS = [
   { id: 'q1', title: 'Where is open interest concentrated?', short: 'OI concentration', sub: 'largest OI per side, by strike' },
   { id: 'q2', title: 'Who is building positions?', short: 'Who is building', sub: 'build-up near the money, flow' },
-  { id: 'q3', title: 'Is this option liquid, and what does it cost?', short: 'Liquidity & cost', sub: 'bid/ask, spread per lot, lots' },
-  { id: 'q4', title: 'What do the rules read?', short: 'Rule readings', sub: 'rule matches (unvalidated)' },
+  { id: 'q3', title: 'Is it liquid, and what does it cost?', short: 'Liquidity & cost', sub: 'bid/ask, spread per lot, lots' },
   { id: 'q5', title: 'How is the index moving?', short: 'Index move', sub: 'numbers first; chart on request' },
-  { id: 'ref', title: 'Reference', short: 'Reference', sub: 'radar score breakdown · original paper bot' },
+  // T-895: "What do the rules read?" (q4) merged into Reference: unvalidated rule readings are reference, not a main answer
+  { id: 'ref', title: 'What do the rules read? Reference', short: 'Rules · Reference', sub: 'rule readings (unvalidated), radar, flow, paper bot' },
 ];
 export const QUESTION_IDS = QUESTIONS.map(q => q.id);
+const QUESTION_ALIAS = { q4: 'ref' };   // old deep links to the rules question land on Reference
 
 /** Chart drawers: nothing inside is created, and no chart / candle request is made, until the drawer is opened. */
 export const DRAWERS = {
-  oi: { q: 'q1', title: 'Intraday OI timeline and strike OI chart', from: 'Call vs put OI analytics',
+  oi: { q: 'q1', short: 'OI timeline', icon: '▤', title: 'Intraday OI timeline and strike OI chart', from: 'Call vs put OI analytics',
     desc: 'Put OI, call OI and spot through the day, and OI by strike. Drawn from the OI payload already loaded; not drawn until you open it.' },
-  lab: { q: 'q2', title: 'Strike build-up lab', from: 'Strike buildup lab', desc: 'OI change % vs price change % per strike, with play. Loaded only when opened.' },
-  smartOi: { q: 'q2', title: 'Smart OI trends', from: 'Smart OI trends', desc: 'OHLC with the Smart OI flow, OI change and PCR through the day. Loaded only when opened.' },
-  pvo: { q: 'q3', title: 'Price vs OI for a strike', from: 'Price vs OI matrix', desc: 'CE and PE price vs OI, straddle and strike PCR through the day. Loaded only when opened.' },
-  optionChart: { q: 'q3', title: '5-minute option chart', from: 'Option chart', desc: 'Option candles with OTT and ADX/DMI. Loaded only when opened.' },
-  matrix: { q: 'q4', title: 'Full ATM ±2 signals matrix', from: 'Live ATM ± 2 signals & matrix', desc: 'Every strike, filters and the 5-minute chart buttons. Opened on request.' },
-  indexChart: { q: 'q5', title: 'Index chart', from: 'Index chart', desc: 'Index candles at 1/3/5/15 minutes. Loaded only when opened.' },
+  oiTable: { q: 'q1', short: 'OI table', icon: '▦', title: 'Open interest by strike (table)', from: 'Call vs put OI analytics, Option chain matrix', label: 'Open table',
+    desc: 'OI and ΔOI per strike in lakh units and lots, ATM ±4 / ±10 / ±20. Drawn from the OI payload already loaded.' },
+  lab: { q: 'q2', short: 'Build-up lab', icon: '◎', title: 'Strike build-up lab', from: 'Strike buildup lab', desc: 'OI change % vs price change % per strike, with play. Loaded only when opened.' },
+  smartOi: { q: 'q2', short: 'Smart OI trends', icon: '▤', title: 'Smart OI trends', from: 'Smart OI trends', desc: 'OHLC with the Smart OI flow, OI change and PCR through the day. Loaded only when opened.' },
+  pvo: { q: 'q3', short: 'Price vs OI', icon: '▤', title: 'Price vs OI for a strike', from: 'Price vs OI matrix', desc: 'CE and PE price vs OI, straddle and strike PCR through the day. Loaded only when opened.' },
+  optionChart: { q: 'q3', short: 'Option chart', icon: '▤', title: '5-minute option chart', from: 'Option chart', desc: 'Option candles with OTT and ADX/DMI. Loaded only when opened.' },
+  matrix: { q: 'ref', short: 'ATM ±2 matrix', icon: '▦', title: 'Full ATM ±2 signals matrix', from: 'Live ATM ± 2 signals & matrix', desc: 'Every strike, filters and the 5-minute chart buttons. Opened on request.' },
+  indexChart: { q: 'q5', short: 'Index chart', icon: '▤', title: 'Index chart', from: 'Index chart', desc: 'Index candles at 1/3/5/15 minutes. Loaded only when opened.' },
   // T-608: the two wide reference tables open as drawers, so the question panel never scrolls sideways
-  chain: { q: 'q3', title: 'Full option chain', from: 'Option chain matrix', label: 'Open table',
+  chain: { q: 'q3', short: 'Full chain', icon: '▦', title: 'Full option chain', from: 'Option chain matrix', label: 'Open table',
     desc: 'Every strike of the loaded chain, calls and puts. Drawn from the chain payload already loaded; opened on request.' },
-  confluence: { q: 'q4', title: 'Option confluence (ATM ±2)', from: 'Option confluence (ATM ± 2)', label: 'Open table',
+  confluence: { q: 'ref', short: 'Confluence', icon: '▦', title: 'Option confluence (ATM ±2)', from: 'Option confluence (ATM ± 2)', label: 'Open table',
     desc: 'Per-strike confluence matrix and the corridor summary (uncalibrated). Loaded only when opened.' },
 };
 
@@ -40,9 +43,9 @@ export const CHART_ENDPOINTS = ['smart-oi/trend', 'smart-oi/dates', 'option-char
   'buildup-lab/strikes', 'buildup-lab/timeline', 'buildup-lab/dates', 'price-vs-oi/data', 'price-vs-oi/dates'];
 
 const BAND = ['market/session', 'market/indices', 'fyers/status', 'oi/analytics', 'signals/atm-signals', 'signals/smart-money', 'context-config'];
-const BY_QUESTION = { q1: [], q2: [], q3: ['market/option-chain'], q4: ['signals/decision'], q5: [], ref: ['signals/decision', 'tracker/dashboard', 'tracker/history'] };
+const BY_QUESTION = { q1: [], q2: [], q3: ['market/option-chain'], q5: [], ref: ['signals/decision', 'tracker/dashboard', 'tracker/history'] };
 const BY_DRAWER = {
-  oi: [], matrix: [],
+  oi: [], oiTable: [], matrix: [],
   lab: ['buildup-lab/dates', 'buildup-lab/strikes', 'buildup-lab/timeline'],
   smartOi: ['smart-oi/dates', 'smart-oi/trend'],
   pvo: ['price-vs-oi/dates', 'price-vs-oi/data'],
@@ -55,7 +58,7 @@ const BY_DRAWER = {
 /** What the page polls for this question and drawer (the band always; question data only for the open question). */
 export function requestPlan({ q, drawer } = {}) {
   const set = new Set(BAND);
-  for (const e of BY_QUESTION[q] || []) set.add(e);
+  for (const e of BY_QUESTION[QUESTION_ALIAS[q] || q] || []) set.add(e);
   for (const e of (drawer && BY_DRAWER[drawer]) || []) set.add(e);
   return set;
 }
@@ -69,7 +72,7 @@ export function parseDeepLink(params) {
   const m = /^(\d+(?:\.\d+)?)(CE|PE)$/i.exec(String(get('strike')).trim());
   return {
     index: ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'].includes(index) ? index : null,
-    q: QUESTION_IDS.includes(q) ? q : null,
+    q: QUESTION_IDS.includes(q) ? q : QUESTION_ALIAS[q] || null,
     strike: m ? { strike: Number(m[1]), type: m[2].toUpperCase() } : null,
   };
 }
