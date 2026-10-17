@@ -2049,14 +2049,11 @@
   const FORECAST_WORDS = {NO_SETUP: 'no setup', WATCH_CE: 'watching the upside (context)', WATCH_PE: 'watching the downside (context)',
     ARMED_CE: 'near the upside level (context)', ARMED_PE: 'near the downside level (context)'};
   const BIAS_WORDS = {BULLISH: 'Trend up', BEARISH: 'Trend down', NEUTRAL: 'No clear direction'};
-  function ageText(s) {
-    if (!num(s)) return 'age unknown';
-    const v = Math.max(0, s);
-    if (v < 60) return `${Math.round(v)} s`;
-    if (v < 3600) return `${Math.floor(v / 60)} min`;
-    if (v < 86400) { const h = Math.floor(v / 3600), m = Math.floor((v % 3600) / 60); return m ? `${h} h ${m} min` : `${h} h`; }
-    return `${Math.floor(v / 86400)} d`;
-  }
+  const ageText = (seconds, now = deskNow ?? Date.now()) => num(seconds) ? F.ageLabel(seconds, now) : 'age unknown';
+  const ageAgoText = (seconds, now = deskNow ?? Date.now()) => {
+    const label = ageText(seconds, now);
+    return num(seconds) ? `${label}${seconds < 86400 ? ' ago' : ''}` : label;
+  };
   const strikeOf = v => (v && typeof v === 'object') ? (num(v.strike) ? v.strike : null) : (num(v) ? v : null);
   const CHECK_TONE = {PASS: 'ok', FAIL: 'bad', UNAVAILABLE: 'mute', REPORT_ONLY: 'info'};
   // payload: the endpoint body (undefined = not loaded yet); opts: {now, receivedAt, error}. Pure: returns the collapsed
@@ -2143,7 +2140,7 @@
     // 6. findings of the last cycle (information only) and the data age
     const notes = Array.isArray(p.notes) ? p.notes.filter(Boolean).map(words) : [];
     sections.push({id: 'age', title: 'Data age', tone: stale ? 'warn' : '', rows: [
-      ['Context as of', !p.as_of ? 'no context recorded yet' : closedNow ? `${lastAt} IST · market closed: the last context of the session (${ageText(ageS)} ago)`
+      ['Context as of', !p.as_of ? 'no context recorded yet' : closedNow ? `${lastAt} IST · market closed: the last context of the session (${ageAgoText(ageS, now)})`
         : `${hhmm(p.as_of)} IST · ${age.text} old${stale ? ' · STALE' : ''}`, stale ? 'warn' : ''],
       ...(notes.length ? [['Findings (information only)', notes.join(' · '), 'mute']] : [])]});
     return {state: none ? 'none' : stale ? 'stale' : closedNow ? 'closed' : 'ok', tone: stale ? 'warn' : '', line, age, why, notice, sections, counts,

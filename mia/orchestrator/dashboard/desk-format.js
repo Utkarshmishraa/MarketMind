@@ -183,7 +183,18 @@
   }
   const pctText = v => (num(v) ? `${v.toFixed(2)}%` : '—');
   const lotsText = v => (num(v) ? v.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—');
-  const ageText = s => num(s) ? (s < 90 ? `${Math.round(s)}s` : `${Math.round(s / 60)}m`) : '';
+  // Age labels: "45 s", "2 min", "1 h 57 min"; after 24 h, the source's IST date.
+  const ageLabel = (seconds, now = Date.now()) => {
+    if (!num(seconds) || !num(now)) return '';
+    const s = Math.max(0, Math.round(seconds));
+    if (s < 60) return `${s} s`;
+    if (s < 3600) return `${Math.round(s / 60)} min`;
+    if (s >= 86400) return DT_DDMON.format(new Date(now - s * 1000));
+    let hours = Math.floor(s / 3600), minutes = Math.round((s % 3600) / 60);
+    if (minutes === 60) { hours += 1; minutes = 0; }
+    return minutes ? `${hours} h ${minutes} min` : `${hours} h`;
+  };
+  const ageText = ageLabel;
   const leftText = iso => {
     const t = Date.parse(iso);
     if (Number.isNaN(t)) return 'no lapse time';
@@ -502,7 +513,7 @@
 
   const MIA_FMT = Object.freeze({tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
-    approveBlockReason, pctText, lotsText, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows});
+    approveBlockReason, pctText, lotsText, ageLabel, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows});
   if (typeof module !== 'undefined' && module.exports) module.exports = MIA_FMT;
   if (root) root.MIA_FMT = MIA_FMT;
 })(typeof window !== 'undefined' ? window : null);

@@ -602,7 +602,7 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     const spotE1 = {...E1, underlying_ltp: 56712.4, underlying_as_of: at('11:44:05'), underlying_source: 'SIGNAL_ENGINE'};
     expect(underlyingLine(spotE1, NOW)).toMatchObject({
       text: 'BANKNIFTY spot ₹56,712.40 · 55 s ago',
-      listText: 'Spot ₹56,712.40 · 55s',
+      listText: 'Spot ₹56,712.40 · 55 s',
       title: expect.stringContaining('SIGNAL_ENGINE'),
     });
     expect(underlyingLine({...spotE1, underlying_as_of: null, underlying_reason: 'timestamp unavailable'}, NOW).text).toBe('BANKNIFTY spot ₹56,712.40 · age UNAVAILABLE');

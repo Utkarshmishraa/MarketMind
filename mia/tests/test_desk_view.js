@@ -6,14 +6,14 @@ const item={event_at:new Date(NOW-300000).toISOString(),payload:{symbol:'NIFTY',
 const src={monitor:{config:{quote_stale_seconds:120}},session:{mode:'LIVE'}};
 const row={key:'q:25100',kind:'idea',name:'SIMULATED NIFTY CE',src:item,idea:null,chip:{text:'DECIDE'},flags:[],test:true};
 test('age formats switch units without wall-clock input',()=>{
- assert.equal(V.fmtAge(75),'75s');assert.equal(V.fmtAge(90),'2m');assert.equal(V.fmtAge(2800),'47m');assert.equal(V.fmtAge(5520),'1h 32m');assert.equal(V.fmtAge(null),'UNKNOWN');
+ assert.equal(V.fmtAge(75),'1 min');assert.equal(V.fmtAge(90),'2 min');assert.equal(V.fmtAge(2800),'47 min');assert.equal(V.fmtAge(5520),'1 h 32 min');assert.equal(V.fmtAge(null),'UNKNOWN');
 });
 test('money and percent follow the Desk formatting contract',()=>{
  assert.equal(V.fmtRupees(1432.9),'₹1,433');assert.equal(V.fmtRupees(285000),'₹2,85,000');assert.equal(V.fmtRupees(62.7),'₹62.70');assert.equal(V.fmtRupees(-1300,true),'−₹1,300');assert.equal(V.fmtRupees(1950,true),'+₹1,950');assert.equal(V.fmtPct(.5),'0.5%');assert.equal(V.fmtPct(1.5,true),'+1.5%');assert.equal(V.fmtRupees(null),'UNKNOWN');
 });
 test('idea ticket preserves model levels, direction, horizon and rule basis',()=>{
  const t=V.ticketOf(row,[],src,NOW);
- assert.equal(t.entry.value,'100.00');assert.equal(t.stop.value,'80.00');assert.equal(t.stop.sub,'−₹1,300/lot');assert.deepEqual(t.targets.map(t=>t.value),['130.00','150.00']);assert.equal(t.targets[0].sub,'+₹1,950/lot');assert.equal(t.instrument,row.name);assert.match(t.direction,/▲ BUY CE/);assert.match(t.horizon,/OPTION/);assert.equal(t.status,'DECIDE');assert.match(t.age,/● 17s/);assert.match(t.basis.text,/SIMULATED rule basis/);assert.equal(t.test,true);
+ assert.equal(t.entry.value,'100.00');assert.equal(t.stop.value,'80.00');assert.equal(t.stop.sub,'−₹1,300/lot');assert.deepEqual(t.targets.map(t=>t.value),['130.00','150.00']);assert.equal(t.targets[0].sub,'+₹1,950/lot');assert.equal(t.instrument,row.name);assert.match(t.direction,/▲ BUY CE/);assert.match(t.horizon,/OPTION/);assert.equal(t.status,'DECIDE');assert.match(t.age,/● 17 s/);assert.match(t.basis.text,/SIMULATED rule basis/);assert.equal(t.test,true);
  // T-886 step 8: the model's carry horizon reads as the short ticket chip; the full model text is its tooltip
  assert.equal(t.horizon,'OPTION · may carry');assert.match(t.horizonTip,/^OPTION/);assert.equal(t.glyph,'▲');
 });
@@ -28,7 +28,7 @@ test('T-902: a broker-GTT position ticket ladder uses the same target as the car
 });
 test('position ticket uses current stop, source quote age and no open P&L',()=>{
  const p={kind:'position',name:'SIMULATED position',chip:{text:'STOP REACHED'},product:'NRML',src:{side:'BUY',quantity:65,lot_size:65,avg_price:100,current_stop:90,targets:[130],ltp:89.5,quote_stale:true,quote_age_seconds:2800,pnl:-682.5}};
- const t=V.ticketOf(p,[],src,NOW);assert.equal(t.entry.value,'100.00');assert.equal(t.stop.value,'90.00');assert.equal(t.now.value,'89.50');assert.match(t.direction,/BUY 65 \(1 lot\)/);assert.match(t.age,/⏸ STALE 47m/);assert.equal(t.ageState,'stale');assert.equal(t.basis.text,'Your trade');assert.doesNotMatch(JSON.stringify(t),/pnl|682|profit/i);
+ const t=V.ticketOf(p,[],src,NOW);assert.equal(t.entry.value,'100.00');assert.equal(t.stop.value,'90.00');assert.equal(t.now.value,'89.50');assert.match(t.direction,/BUY 65 \(1 lot\)/);assert.match(t.age,/⏸ STALE 47 min/);assert.equal(t.ageState,'stale');assert.equal(t.basis.text,'Your trade');assert.doesNotMatch(JSON.stringify(t),/pnl|682|profit/i);
  assert.match(V.ticketOf(p,[],{...src,session:{mode:'CLOSED'}},NOW).age,/CLOSED/);
 });
 test('waiting and watch tickets preserve their own known levels and unknowns',()=>{

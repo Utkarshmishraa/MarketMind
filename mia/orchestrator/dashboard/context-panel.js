@@ -92,7 +92,7 @@
     const time = window.MIA_FMT.hhmm(d);
     return days <= 0 ? `${time} today` : days === 1 ? `${time} yesterday` : window.MIA_FMT.stampAt(d);
   }
-  const ageText = s => !real(s) ? '' : s < 90 ? `${s}s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : '';
+  const ageText = s => !real(s) ? '' : `${window.MIA_FMT.ageLabel(s)}${s < 86400 ? ' ago' : ''}`;
 
   function chipTexts(d) {
     const out = {};
