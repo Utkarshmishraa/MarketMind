@@ -4,6 +4,22 @@ import {timestampAge} from './ist-format';
 // no confidence number. It only counts which rule-based factors point which way, and says so.
 export const TALLY_EVIDENCE_NOTE = 'rule-based, unproven';
 
+function signalAge(date, now) {
+  if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    // A session date has no time or source clock. Compare calendar dates in India,
+    // using UTC only as a day index (IST has no daylight-saving transitions).
+    const signalDay = Date.parse(`${date}T00:00:00Z`);
+    if (Number.isFinite(signalDay) && new Date(signalDay).toISOString().slice(0, 10) === date && Number.isFinite(now)) {
+      const indiaDate = new Date(now + 330 * 60_000).toISOString().slice(0, 10);
+      const days = (Date.parse(`${indiaDate}T00:00:00Z`) - signalDay) / 86_400_000;
+      if (days >= 0) return {text: days === 0 ? 'last signal today' : `last signal ${days}d ago`};
+    }
+    return {text: 'last signal date unknown'};
+  }
+  const reading = timestampAge(date, now);
+  const days = reading.seconds === null ? null : Math.floor(reading.seconds / 86400);
+  return {text: reading.title ? 'last signal 0 s ago' : days === null ? 'last signal date unknown' : `last signal ${days}d ago`, title: reading.title};
+}
 
 export function computeIndicatorTally(data, holdingRow, now = Date.now()) {
   const { summary = {}, strategies = [] } = data || {};
@@ -22,9 +38,8 @@ export function computeIndicatorTally(data, holdingRow, now = Date.now()) {
     const bt = strat.backtest || {};
     if (!sigs.length) { votes.HOLD++; continue; }
     const lastSig = sigs[sigs.length - 1];
-    const reading = timestampAge(lastSig.date, now);
-    const daysAgo = reading.seconds === null ? null : Math.floor(reading.seconds / 86400);
-    const age = reading.title ? 'last signal 0 s ago' : daysAgo == null ? 'last signal date unknown' : `last signal ${daysAgo}d ago`;
+    const reading = signalAge(lastSig.date, now);
+    const age = reading.text;
     const stats = bt.winRate == null ? 'no backtest win rate' : `in-sample backtest win rate ${bt.winRate}% (unvalidated)`;
     if (lastSig.signal === 'BUY') {
       votes.BUY++;
