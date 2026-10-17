@@ -19,7 +19,8 @@ next morning). Writes <archive.root>/<yyyy>/<mm>/bundle-<day>/ :
                                   incidents, verify reports, journal.txt)
     journal.jsonl.gz              that day's journald (JSON lines, credentials redacted)
     ops_events.jsonl.gz           that day's Operations events in full
-    scoreboard/                   replay_lab/reports/scoreboard_<day>_*   (outcome labels)
+    scoreboard/                   <reports home>/scoreboard_<day>_*   (outcome labels; replay_lab.paths.reports_dir:
+                                  MIA_REPORTS_DIR > MIA_BACKTEST_DATA_DIR/reports > app_dir/replay_lab/reports)
     settings/                     the settings live that day (R-091: settings-<day>.json + start snapshots)
     manifest.json                 sha256 + size of every file, `complete`, `incomplete_reasons`, batch status
 
@@ -227,8 +228,25 @@ def write_ops_events(day: str, cfg: dict, dst: Path) -> dict:
     return {"status": "ok" if rows else "empty", "rows": rows}
 
 
+def scoreboard_reports_dir(cfg: dict) -> Path:
+    """T-919: the folder the scoreboard job writes to, by the writers' rule in mia/replay_lab/paths.py reports_dir():
+    MIA_REPORTS_DIR, else <MIA_BACKTEST_DATA_DIR>/reports, else <app_dir>/replay_lab/reports. replay_lab is not in
+    the root-owned timer snapshot (/usr/local/lib/marketmind, scripts/install-suite.sh), so the rule is applied here
+    and a test pins it to reports_dir(). The values are the services' (unit Environment= lines and /etc/mia env
+    files, read by session_transfer.discover); one set in this process (a manual run) wins."""
+    env = dict(cfg.get("reports_env") or {})
+    env.update({k: os.environ[k] for k in st.REPORTS_KEYS if os.environ.get(k, "").strip()})
+    explicit = (env.get("MIA_REPORTS_DIR") or "").strip()
+    if explicit:
+        return Path(explicit)
+    data = (env.get("MIA_BACKTEST_DATA_DIR") or "").strip()
+    if data:
+        return Path(data) / "reports"
+    return Path(cfg["app_dir"]) / "replay_lab" / "reports"
+
+
 def copy_scoreboard(day: str, cfg: dict, dst: Path) -> list[str]:
-    reports = Path(cfg["app_dir"]) / "replay_lab" / "reports"
+    reports = scoreboard_reports_dir(cfg)
     found = sorted(p for p in reports.glob(f"scoreboard_{day}_*") if p.is_file() and not p.is_symlink())
     for p in found:
         dst.mkdir(parents=True, exist_ok=True)

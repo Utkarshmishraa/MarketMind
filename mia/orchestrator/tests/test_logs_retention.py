@@ -296,6 +296,8 @@ def machine(tmp_path, monkeypatch):
     monkeypatch.setenv('SESSION_JOURNAL', '0')
     monkeypatch.setenv('SESSION_OWNER', os.environ.get('USER', 'root'))
     monkeypatch.setenv('BUNDLE_BATCHES_ACTIVE', '0')
+    for key in ('MIA_REPORTS_DIR', 'MIA_BACKTEST_DATA_DIR'):   # T-919: the reports home comes from the units only
+        monkeypatch.delenv(key, raising=False)
     (tmp_path / 'mirror').mkdir()
     import session_bundle
     return session_bundle, tmp_path, app, jobs
@@ -394,6 +396,49 @@ def test_bundle_waits_for_batches_and_is_marked_incomplete_then_replaced(machine
     assert not list(folder.parent.glob('*.replaced'))
     stamp = sb.read_manifest(folder)['created_at']
     assert _run(sb) == 0 and sb.read_manifest(folder)['created_at'] == stamp      # complete bundle is not redone
+
+
+def test_bundle_reads_the_scoreboard_from_the_reports_home_the_jobs_write_to(machine):
+    """T-919: since T-915 the scoreboard job writes to replay_lab.paths.reports_dir() (MIA_BACKTEST_DATA_DIR/reports
+    on a machine with a replay data dir). The bundle reads the same folder, using the services' environment, and does
+    not report "no scoreboard output" while the labels sit in the reports home."""
+    sb, tmp, app, _ = machine
+    (app / 'replay_lab' / 'reports' / f'scoreboard_{DAY}_{DAY}_live.json').unlink()   # the old checkout folder: empty
+    home = tmp / 'replay-data' / 'reports'
+    home.mkdir(parents=True)
+    (home / f'scoreboard_{DAY}_{DAY}_live.json').write_text('{"labelled": 5}')
+    unit = tmp / 'units' / 'mia-batches.service'
+    unit.write_text(f'[Service]\nEnvironment=MIA_BACKTEST_DATA_DIR={tmp / "replay-data"}\n')
+    assert _run(sb) == 0
+    manifest = sb.read_manifest(sb.bundle_dir(tmp / 'arch', DAY))
+    assert manifest['complete'], manifest['incomplete_reasons']
+    assert manifest['scoreboard_files'] == [f'scoreboard_{DAY}_{DAY}_live.json']
+    # MIA_REPORTS_DIR wins over the data dir, exactly as for the writers
+    explicit = tmp / 'explicit-reports'
+    unit.write_text(f'[Service]\nEnvironment=MIA_BACKTEST_DATA_DIR={tmp / "replay-data"}\n'
+                    f'Environment=MIA_REPORTS_DIR={explicit}\n')
+    import session_transfer
+    assert sb.scoreboard_reports_dir(session_transfer.discover(DAY)) == explicit
+
+
+@pytest.mark.parametrize('env', [{}, {'MIA_BACKTEST_DATA_DIR': '/data/replay'}, {'MIA_REPORTS_DIR': '/data/rep'},
+                                 {'MIA_BACKTEST_DATA_DIR': '/data/replay', 'MIA_REPORTS_DIR': '/data/rep'},
+                                 {'MIA_BACKTEST_DATA_DIR': '  ', 'MIA_REPORTS_DIR': ''}])
+def test_bundle_reports_home_rule_is_the_writers_rule(env, monkeypatch):
+    """T-919: replay_lab is not in the root timer snapshot (scripts/install-suite.sh), so session_bundle applies the
+    rule itself; this pins it to replay_lab.paths.reports_dir() so the two cannot drift apart."""
+    from replay_lab import paths
+    import session_bundle
+    for key in ('MIA_REPORTS_DIR', 'MIA_BACKTEST_DATA_DIR'):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    writers = paths.reports_dir()
+    cfg = {'app_dir': paths.LAB.parent, 'reports_env': {}}
+    assert session_bundle.scoreboard_reports_dir(cfg) == writers                 # value in the bundle's own env
+    for key in env:
+        monkeypatch.delenv(key)
+    assert session_bundle.scoreboard_reports_dir({**cfg, 'reports_env': dict(env)}) == writers   # value from the units
 
 
 def test_bundle_verify_detects_tampering_and_list_shows_it(machine, capsys):
