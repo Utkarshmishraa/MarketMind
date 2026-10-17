@@ -199,6 +199,8 @@ test('T-833 Session outcomes links to the paper ledger page', () => {
   assert.equal(typeof R.paperLedgerHref, 'function');
   assert.equal(R.paperLedgerHref('http://localhost:3000/orchestrator'), 'http://localhost:3000/paper-ledger');
   assert.equal(R.paperLedgerHref('https://marketmind.example/orchestrator'), 'https://marketmind.example/paper-ledger');
+  assert.equal(R.paperLedgerHref('', new URL('http://127.0.0.1:8001/')), 'http://127.0.0.1:3000/paper-ledger');
+  assert.equal(R.paperLedgerHref('', new URL('https://desk.marketmind.example/')), '/paper-ledger');
 });
 
 test('tour: 4-6 non-modal steps; offered once per version, never by itself during the session; storage guarded', () => {
