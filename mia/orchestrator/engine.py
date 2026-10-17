@@ -306,9 +306,15 @@ class DecisionEngine:
                     "Independent live prices are within the configured tolerance."
                 )
 
-        risk_block = (
-            analysis.get("risk", {}).get("blocks") if analysis_ok else None
-        ) or reasons[:2]
+        # T-951: risk.reasons holds block CODES only (empty when nothing blocks). It used to fall back to the first two
+        # reason sentences ("CE bias: score 59 ...") on a cycle without blocks, and T-928's study counted those as hard
+        # blocks (47 ALLOWED cycles read as "0 passed"). The sentences are kept under risk.explanations.
+        risk_block = list((analysis.get("risk") or {}).get("blocks") or []) if analysis_ok else []
+        explanations = [r for r in reasons if r not in risk_block]
+        option_ev = (analysis or {}).get("insight_option_evidence") if analysis_ok else None
+        # T-951: why the option evidence was (un)available is stored with the decision (T-949 had to infer it).
+        option_evidence = ({k: option_ev.get(k) for k in ("status", "reason", "block") if option_ev.get(k) is not None}
+                           if isinstance(option_ev, dict) else None)
 
         decision = {
             "decision_id": str(uuid4()),
@@ -356,6 +362,8 @@ class DecisionEngine:
                 ),
                 "evaluation": analysis["risk"].get("decision") if analysis_ok else None,
                 "reasons": risk_block,
+                "explanations": explanations,
+                "option_evidence": option_evidence,
             },
             "regime": regime if analysis_ok else None,
             "direction": (

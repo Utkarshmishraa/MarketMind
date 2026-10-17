@@ -286,7 +286,7 @@ def install(app: FastAPI, data, store, cfg: dict | None = None) -> None:
         live, lot, lot_src = None, symbol_cfg.get("lot_size"), "config/instruments.yaml (verified against Kite, fallback)"
         if market_session()["is_market_open"]:
             try:
-                chain = await data.option_chain(symbol)
+                chain = await data.option_chain_served(symbol)   # T-951: the served chain, no inline Kite rebuild
                 live = sg.snap_from_chain(chain)
                 if chain.get("lot_size"):
                     lot, lot_src = chain["lot_size"], "Kite instrument list"

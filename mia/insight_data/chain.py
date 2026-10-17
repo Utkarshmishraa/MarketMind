@@ -24,6 +24,8 @@ _TRADINGSYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{1,39}$")
 OPTION_QUOTE_WAIT = 2.0   # T-526: longest a request waits for the Kite fetch (below the orchestrator's 3 s timeout)
 OPTION_QUOTE_TTL = 10.0   # T-526: option quote cache (incl. missing contracts): outlives one orchestrator read cycle
 OPTION_QUOTE_SERVE_STALE = 60.0   # T-792: an expired quote is still served (its own timestamp) while the refetch runs
+CHAIN_SERVE_STALE = 30.0   # T-951: an expired chain build is served this long while one background rebuild runs
+# (readers still judge freshness from the chain's Kite quote timestamp: the orchestrator rejects one over 60 s old)
 
 
 def _instrument_config() -> tuple[dict[str, dict], list[str]]:
@@ -134,15 +136,23 @@ class InsightData:
         self.symbols, self.constituents = _instrument_config()
         self._cache: dict[str, tuple[float, object]] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        self._refresh_tasks: dict[str, asyncio.Future] = {}               # T-951: background chain rebuilds
+        self._refresh_errors: dict[str, tuple[float, str]] = {}
         self._prev_oi: dict[tuple[str, str], int | None] = {}   # (session_date, token) -> previous session's closing OI
         self._prev_oi_tasks: dict[str, asyncio.Task] = {}
         self._optquote_task: asyncio.Task | None = None       # T-526: the one Kite option-quote fetch in flight
         self._optquote_failed: tuple[float, KiteError] | None = None
         self.tape = QuoteTape.from_env()   # T-827: live option quotes recorded for the off-hours replay (off by default)
 
-    async def _cached(self, key: str, build):
+    async def _cached(self, key: str, build, serve_stale: float = 0.0):
+        """``build()`` cached for the TTL, one build at a time per key. With ``serve_stale`` (T-951), an expired value
+        younger than that many seconds is returned at once and ONE background rebuild is started, so a reader never
+        waits for Kite; older (or nothing cached) waits for the build as before."""
         hit = self._cache.get(key)
         if hit and time.monotonic() - hit[0] < self.ttl:
+            return hit[1]
+        if hit and serve_stale > 0 and time.monotonic() - hit[0] < serve_stale:
+            self._refresh_in_background(key, build)
             return hit[1]
         lock = self._locks.setdefault(key, asyncio.Lock())
         async with lock:
@@ -151,7 +161,33 @@ class InsightData:
                 return hit[1]
             value = await build()
             self._cache[key] = (time.monotonic(), value)
+            self._refresh_errors.pop(key, None)
             return value
+
+    def _refresh_in_background(self, key: str, build) -> None:
+        """At most one rebuild per key in flight; a failed rebuild is retried after the TTL (one Kite try per TTL),
+        and its error is reported on what is served (refresh_error) until a build succeeds."""
+        task = self._refresh_tasks.get(key)
+        if task is not None and not task.done() and task.get_loop() is asyncio.get_running_loop():
+            return
+        failed = self._refresh_errors.get(key)
+        if failed and time.monotonic() - failed[0] < self.ttl:
+            return
+
+        async def run():
+            async with self._locks.setdefault(key, asyncio.Lock()):
+                hit = self._cache.get(key)
+                if hit and time.monotonic() - hit[0] < self.ttl:
+                    return                                # a blocking reader rebuilt it meanwhile
+                try:
+                    value = await build()
+                except Exception as exc:  # noqa: BLE001 — reported on the served value, never raised into a reader
+                    self._refresh_errors[key] = (time.monotonic(), f"{type(exc).__name__}: {exc}"[:200])
+                    return
+                self._cache[key] = (time.monotonic(), value)
+                self._refresh_errors.pop(key, None)
+
+        self._refresh_tasks[key] = asyncio.ensure_future(run())
 
     def config(self, symbol: str) -> dict:
         cfg = self.symbols.get(symbol.upper())
@@ -244,7 +280,21 @@ class InsightData:
                 "configured": bool(cfg)}
 
     async def option_chain(self, symbol: str, expiry: str | None = None) -> dict:
+        """A chain no older than the TTL (waits for the Kite build): the minute recorder's read."""
         return await self._cached(f"chain:{symbol.upper()}:{expiry or ''}", lambda: self._build_chain(symbol.upper(), expiry))
+
+    async def option_chain_served(self, symbol: str, expiry: str | None = None) -> dict:
+        """The HTTP readers' chain (T-951). 15-16 Oct: every request past the 3 s TTL rebuilt the chain inline (two
+        Kite /quote calls through the shared 0.8/s quote budget), so the orchestrator's 5 s read timed out on 56 %
+        of requests (p50 5.6 s). Now an expired chain up to CHAIN_SERVE_STALE s old is answered at once while ONE
+        background rebuild runs. Freshness stays the reader's judgement from the chain's own Kite quote ``timestamp``
+        (unchanged); ``built_at`` / ``cache_age_seconds`` / ``refresh_error`` say how old the build is."""
+        key = f"chain:{symbol.upper()}:{expiry or ''}"
+        chain = await self._cached(key, lambda: self._build_chain(symbol.upper(), expiry), serve_stale=CHAIN_SERVE_STALE)
+        hit = self._cache.get(key)
+        age = round(time.monotonic() - hit[0], 1) if hit and hit[1] is chain else None
+        failed = self._refresh_errors.get(key)
+        return {**chain, "cache_age_seconds": age, "refresh_error": failed[1] if failed else None}
 
     async def _build_chain(self, symbol: str, expiry: str | None) -> dict:
         cfg = self.config(symbol)
@@ -295,6 +345,7 @@ class InsightData:
                 "total_ce_oi": stats["total_ce_oi"], "total_pe_oi": stats["total_pe_oi"],
                 "strikes": chain_rows, "source": self._source(stamps), "provider": "KITE",
                 "timestamp": as_of.isoformat() if as_of else None,
+                "built_at": datetime.now(IST).isoformat(),   # T-951: when this chain was built (served from cache)
                 "oi_change_status": "READY" if prev_ready else "LOADING (previous-session OI is being fetched)",
                 "iv_basis": IV_BASIS, "_analytics": stats}
 
