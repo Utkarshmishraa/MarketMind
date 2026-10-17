@@ -143,7 +143,8 @@
   .lineBreak, .strip .grow { display: none; }
   .controls { order: 3; flex: none; flex-wrap: nowrap; gap: 4px; }
   .controls .btn, .seg button { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; padding: 3px 7px; }
-  .footer :is(button, select, input) { min-height: 24px !important; }
+  :global(html[data-density='comfort']) .root .footer :is(button, select, input) { min-height: 24px !important; font-size: 13.5px !important; }
+  :global(html[data-density='comfort']) .root .footer .why { font-size: 12px !important; }
   .refreshText, .ctlText, .whyWord { display: none; }
   /* T-909: the sound button keeps a short state word in the slim footer. */
   .sound > .soundText { display: none; }

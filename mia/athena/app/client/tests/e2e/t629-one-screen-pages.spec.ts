@@ -54,7 +54,7 @@ test('T-629 Settings keeps Kite status and section controls on one screen at 136
   expect(bounds.documentHeight, 'Settings has no page-level scroll').toBeLessThanOrEqual(769);
   expect(bounds.bottom, 'Settings root fits below the shell').toBeLessThanOrEqual(769);
   expect(bounds.scrollHeight, 'Settings root does not contain a hidden second page').toBeLessThanOrEqual(bounds.clientHeight + 2);
-  await expect(page).toHaveScreenshot('settings-v2-one-screen-1366x768.png', {fullPage: false, mask: [page.getByTestId('marketmind-version')]});
+  await expect(page).toHaveScreenshot('settings-v2-one-screen-1366x768.png', {fullPage: false, mask: [page.getByTestId('marketmind-version')], maskColor: '#0e1116'});
   await info.attach('settings-v2-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
 });
 

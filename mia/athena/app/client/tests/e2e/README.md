@@ -203,6 +203,11 @@ the footer reserves 205 px for those rows. The menu and shell bounds are checked
 screen), and intermediate widths from 800 to 1279 px. Page fixture data and page-specific layout are unchanged. Updated
 desktop baselines:
 
+The comfort-mode footer rule had higher specificity than the compact shell rule, leaving footer controls at 36 px and
+causing the status strip to run beyond its reserved area. The shell now overrides that rule inside the footer. I reviewed
+and refreshed only the Settings 1366x768 screenshot: the controls now fit the 27 px footer, and the fixed-width build badge
+is covered by a stable dark mask.
+
 - Dashboard: `t552-dashboard-single-screen.spec.ts/dashboard-v2-1366x768-linux.png`, `dashboard-v2-1673x908-linux.png`.
 - Portfolio: `t595-portfolio-single-screen.spec.ts/portfolio-1366x768-linux.png`, `portfolio-1673x908-linux.png`.
 - Insight: `t608-market-insight-layout.spec.ts/market-insight-v2-1366x768-linux.png`, `market-insight-v2-1673x908-linux.png`.
