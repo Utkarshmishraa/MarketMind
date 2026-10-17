@@ -148,7 +148,7 @@ test('approaching chime: coalesced (one chime for two notices in 5 s), 14:45 rul
 
 test('wiring: desk-watch is served, allow-listed, proxied and mounted by desk-v2', () => {
   const root = path.join(__dirname, '..');
-  assert.match(fs.readFileSync(path.join(root, 'orchestrator/api.py'), 'utf8'), /'desk-ai', 'desk-watch'\}/);
+  assert.match(fs.readFileSync(path.join(root, 'orchestrator/api.py'), 'utf8'), /'desk-ai', 'desk-watch'(, '[a-z-]+')*\}/);   // T-886: later desk scripts (desk-view) may follow
   assert.match(fs.readFileSync(path.join(root, 'orchestrator/api.py'), 'utf8'), /desk-watch\.css/);
   assert.match(fs.readFileSync(path.join(root, 'athena/app/client/lib/orchestrator-routes.cjs'), 'utf8'), /'desk-watch\.js', 'desk-watch\.css'/);
   assert.match(fs.readFileSync(path.join(dashboard, 'index.html'), 'utf8'), /<script src="\/desk-watch\.js"><\/script>/);
