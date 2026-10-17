@@ -1595,6 +1595,53 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       console.log(`[ok] strip one row at ${hm} ${mode}`);
     }
     await fetchFixture('/__fixture/session?mode=LIVE');
+    // T-586: push instead of poll. (a) a 'change' new_idea frame on /api/orchestrator/events puts the new idea on the desk
+    // within 2 s (the /monitor poll is 15 s away: before T-586 the desk ignored the stream and showed it only at the next
+    // poll); the page holds ONE stream (trade-alarm.js and the desk share it, R-110). (b) with the stream down (503) the
+    // poll still delivers the idea. SIMULATED fixture idea q:25350, page clock frozen at T0.
+    {
+      const MON = '/api/orchestrator/monitor?mode=live&view=desk';
+      const fx = (page, q) => page.evaluate(q => fetch(q).then(r => r.json()), q);
+      await fetchFixture('/__fixture/sse?mode=on');
+      const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+      const page = await ctx.newPage();
+      page.on('pageerror', e => errors.push(`t586: ${e}`));
+      try {
+        await page.goto(BASE, {waitUntil: 'domcontentloaded'});
+        await page.waitForSelector('#desk-v2 .dv-row[data-key="q:25100"]');
+        const deadline = Date.now() + 10000;
+        while ((await fx(page, '/__fixture/sse?mode=on')).open < 1 && Date.now() < deadline) await sleep(100);
+        await sleep(300);
+        const sse = await fx(page, '/__fixture/sse?mode=on');
+        assert.equal(sse.open, 1, `one event stream for the page, not one per script (${JSON.stringify(sse)})`);
+        assert.equal(await page.locator('.dv-row[data-key="q:25350"]').count(), 0);
+        await page.evaluate(u => window.MIA_DESK_POLL.refreshNow(u), MON);      // the next /monitor poll is now 15 s away
+        const t0 = Date.now();
+        const pushed = await fx(page, '/__fixture/newidea?on=1&push=1');
+        assert.equal(pushed.sent, 1);
+        await page.waitForSelector('#desk-v2 .dv-row[data-key="q:25350"]', {timeout: 2000})
+          .catch(e => { throw new Error(`T-586: the new idea did not appear within 2 s of the change event (${e.message.split(/\r?\n/)[0]})`); });
+        measures['T-586 new idea on screen after the change event (ms)'] = Date.now() - t0;
+        const push = await page.evaluate(() => window.MIA_DESK_V2.push());
+        assert.ok(push.changes >= 1 && push.refreshes >= 1, JSON.stringify(push));
+        // (b) the stream goes down: the browser's reconnect gets 503 and the desk keeps polling at its normal cadence
+        await fx(page, '/__fixture/newidea?on=0');
+        await page.evaluate(u => window.MIA_DESK_POLL.refreshNow(u), MON);
+        await page.waitForSelector('#desk-v2 .dv-row[data-key="q:25350"]', {state: 'detached', timeout: 5000});
+        await fx(page, '/__fixture/sse?mode=down');
+        await page.waitForFunction(() => window.MIA_DESK_POLL.events.state() !== 'open', null, {timeout: 10000});
+        const t1 = Date.now();
+        await fx(page, '/__fixture/newidea?on=1');                               // no event: only the poll can deliver it
+        await page.waitForSelector('#desk-v2 .dv-row[data-key="q:25350"]', {timeout: 20000});
+        measures['T-586 stream down: new idea delivered by the poll (ms)'] = Date.now() - t1;
+        assert.ok(Number(await page.evaluate(u => window.MIA_DESK_POLL.stats()[u].intervalMs, MON)) === 15000, 'the poll cadence is unchanged');
+        await page.screenshot({path: path.join(SHOTS, 'v2-t586-push.png')});
+      } finally {
+        await fetchFixture('/__fixture/newidea?on=0'); await fetchFixture('/__fixture/sse?mode=off');
+        await ctx.close();
+      }
+      console.log('[ok] T-586 change event refreshes within 2 s; poll fallback with the stream down');
+    }
     // Optional: the same page against a THROWAWAY Orchestrator (temp DB, no Kite; see tests/e2e/run-smoke.sh for how one is
     // started). Every script is served through the real allow-list and every Review section opens on the real endpoints.
     if (process.env.ORCH_URL) {

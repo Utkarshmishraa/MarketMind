@@ -540,6 +540,20 @@
   window.addEventListener('mia-alert-acks', () => schedule());
   window.addEventListener('mia-live-prices', () => schedule());   // 8 Oct: live position prices (desk-live-prices.js)
   window.addEventListener('mia-desk-watch', () => schedule());   // T-612.2: the stage strip counts the watchlist cards
+  // T-586: push instead of waiting for the next poll. The page's ONE Orchestrator event stream (desk-poll.js events, shared
+  // with trade-alarm.js) says WHAT changed; the affected sources re-read at once through the same polls (refreshNow: no
+  // second fetch engine, no overlapping request), a burst coalesced into one re-read per source. 'resync' re-reads every
+  // source once. The polls keep their cadence whatever the stream does, so a closed or failing stream only loses the speed-up.
+  const PUSH_COALESCE_MS = 250;
+  const pushStats = {changes: 0, resyncs: 0, refreshes: 0};
+  if (POLL.events && typeof POLL.coalescer === 'function') {
+    const extraUrls = {acks: `${API}/alerts/acks`};   // alert-acks.js's source (same key, so its poll is the one refreshed)
+    const stale = POLL.coalescer(names => {
+      for (const name of names) { const url = URLS[name] || extraUrls[name]; if (url) { pushStats.refreshes += 1; POLL.refreshNow(url, {unlessPaused: true}); } }
+    }, PUSH_COALESCE_MS);
+    POLL.events.on('change', e => { pushStats.changes += 1; stale.add(M.changeSources(e && e.data)); });
+    POLL.events.on('resync', () => { pushStats.resyncs += 1; stale.cancel(); pushStats.refreshes += 1; POLL.refreshAll(); });
+  }
   function setTest(on) {
     ui.test = Boolean(on && F.testGate(data.testMode).available);   // 8 Oct: never during the live session
     data.testQueueError = null;
@@ -2224,6 +2238,6 @@
     data: () => data, src: () => srcBundle(), model: () => deskModel, alertCap, closedRows: () => (deskModel ? deskModel.closedRows || [] : []),   // T-612: closed legs are Review-only
     tourSlot, strip, helpBtn, viewSeg, listCol, caseCol, switchTab};
   const putRow = row => { if (!row || !/^dw:/.test(String(row.key))) return; const had = extraRows.get(row.key); extraRows.set(row.key, row); if (had && ui.selected === row.key && JSON.stringify(had.src) !== JSON.stringify(row.src)) schedule(); };
-  window.MIA_DESK_V2 = {stats, state: ui, select, switchTab, putRow, openCardModal, updateCardModal, closeCardModal, openChart, closeChart, render: (force = true) => render(force), model: () => deskModel, poller: () => POLL.stats(), api: deskApi, showView};
+  window.MIA_DESK_V2 = {stats, state: ui, select, switchTab, putRow, openCardModal, updateCardModal, closeCardModal, openChart, closeChart, render: (force = true) => render(force), model: () => deskModel, poller: () => POLL.stats(), push: () => ({...pushStats, stream: POLL.events ? POLL.events.stats() : null}), api: deskApi, showView};
   render(true);
 })();
