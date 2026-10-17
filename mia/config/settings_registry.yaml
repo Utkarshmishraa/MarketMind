@@ -314,11 +314,11 @@ settings:
     path: option_quality.min_days_to_expiry
   default: 1
   label: Days to expiry (risk check)
-  meaning: Calendar days from the approval date to the contract expiry; fewer, or an expired contract, and the card cannot be approved (T-362 expiry check, not overridable).
+  meaning: 'Calendar days from the approval date to the contract expiry; fewer, or an expired contract, and the card cannot be approved (T-362 expiry check, not overridable). Only the expired-contract fail is a fact; the 1-day margin is a house CONVENTION (T-878): no primary source and not calibrated, changed only through a recorded replay study.'
   unit: days
   range: 0-5
   risk_class: TRADING_RULE
-  status: VALIDATED
+  status: UNCALIBRATED
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -565,7 +565,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Fitted to 15 external reference events: a hypothesis, not validated.'
+  note: 'Fitted to 15 external reference events: a hypothesis, not validated. min_days_to_expiry (6) is a house CONVENTION (T-878): no primary source and not calibrated; changed only through a recorded replay study.'
 - id: rules.option_idea_levels
   group: rules
   source:
@@ -593,6 +593,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'min_days_to_expiry (7) is a house CONVENTION (T-878): no primary source and not calibrated; changed only through a recorded replay study.'
 - id: rules.stock_idea_levels
   group: rules
   source:

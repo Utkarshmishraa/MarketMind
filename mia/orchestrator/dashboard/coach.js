@@ -50,10 +50,11 @@
         detail: `${lv.rr.toFixed(2)} vs minimum ${lim.min_risk_reward} · break-even win rate after costs `
           + (num(be) ? `${Math.round(be * 100)}%` : `UNAVAILABLE (about ${Math.round(100 / (1 + lv.rr))}% before costs)`)};
     }
-    // one lot's all-in loss (stop + charges + slippage, sizing.planned_risk_per_lot) vs your 1R (computed; ADVISORY, D-006)
+    // one lot's all-in loss at the stop (stop + charges + slippage, sizing.planned_risk_per_lot) as a FACT. T-882 / T-924: no
+    // personal limit exists to compare it with, so the item says whether the figure is known (never "within" anything).
     const perLot = sizing.planned_risk_per_lot;
-    if (!num(perLot) || !num(lim.one_r_rupees)) out.stop_risk = {status: 'unknown', detail: 'One-lot all-in risk or your 1R is UNAVAILABLE.'};
-    else out.stop_risk = {status: perLot <= lim.one_r_rupees ? 'pass' : 'warn', detail: `${money(perLot)} for one lot all-in (charges + slippage) vs 1R ${money(lim.one_r_rupees)}`};
+    if (!num(perLot)) out.stop_risk = {status: 'unknown', detail: 'One-lot all-in loss at the stop is UNAVAILABLE.'};
+    else out.stop_risk = {status: 'pass', detail: `${money(perLot)} lost on one lot if the stop is hit (charges + slippage included)`};
     const q = item.liquidity && item.liquidity.verdict ? String(item.liquidity.verdict).toUpperCase() : '';
     out.quote = !q ? {status: 'unknown', detail: 'No live quote on this card.'}
       : {status: q === 'OK' ? 'pass' : 'warn', detail: `Quote ${q.replaceAll('_', ' ')}${num(item.liquidity.spread_pct) ? ` · spread ${item.liquidity.spread_pct.toFixed(2)}%` : ''}`};

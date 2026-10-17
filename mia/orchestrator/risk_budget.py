@@ -4,15 +4,14 @@ Nothing here enforces anything (D-006: personal limits are advisory). Nothing pl
 stop is ever tightened to make a lot fit (R-083): a lot that does not fit at the technical stop is DOES_NOT_FIT.
 
 T-400 (design docs/designs/T-400-risk-and-sizing.md, review docs/reviews/2026-10/T-400-risk-review.md):
-* 1R = your risk percent x the capital base, read from Kite's start-of-day cash (orchestrator/capital_snapshot.py).
-  There is NO rupee ceiling (the per-trade and daily test values are removed) and no invented fallback: a missing or
-  invalid setting makes its output UNAVAILABLE with the reason; a value outside the recommended range is shown AS SET
-  with a warning, never clamped.
+* T-882 / T-924: there is no personal risk percent, daily budget, capital cap or 1R any more; the capital base is read
+  from Kite's start-of-day cash (orchestrator/capital_snapshot.py) and shown as a fact. A missing input makes its output
+  UNAVAILABLE with the reason, never an invented fallback.
 * Lots that fit = the minimum of every constraint that applies (option buy: risk, cash, capital; futures or short:
   risk, margin, capital). It FAILS CLOSED (review M3): one unknown constraint makes `lots_that_fit` UNAVAILABLE; the
   known part is shown only as "at most N by ...", never as "fits N". Unknown costs or slippage make the all-in loss
   UNAVAILABLE, never gross + 0.
-* "R" on its own is always the budget unit 1R; a multiple of the trade's own risk is an "R-multiple" (should-fix 1).
+* "R" is the trade's own risk at its stop (no personal budget unit exists, T-882).
 """
 from __future__ import annotations
 
@@ -48,41 +47,6 @@ def load_config(path: Path | None = None) -> dict:
 
 def load_costs() -> dict:
     return _load(COSTS_PATH)
-
-
-def _pct(value: float) -> str:
-    return f"{value:g} %"
-
-
-def _range_text(rng: Any, unit: str) -> str | None:
-    if isinstance(rng, (list, tuple)) and len(rng) == 2 and all(_num(x) is not None for x in rng):
-        return f"{rng[0]:g}-{rng[1]:g}{unit}"
-    return None
-
-
-def _recommended(cfg: dict, key: str) -> dict:
-    rec = (cfg.get("recommended") or {}).get(key) if isinstance(cfg.get("recommended"), dict) else None
-    return rec if isinstance(rec, dict) else {}
-
-
-def your_setting(cfg: dict, key: str, value: float | None, unit: str) -> str:
-    """'your setting: 2 % (recommended 0.5-1 %, sources L2 L3)' - the one wording every page shows (design 8)."""
-    rec = _recommended(cfg, key)
-    rng = _range_text(rec.get("range"), unit)
-    sources = " ".join(str(s) for s in rec.get("sources") or [])
-    shown = "not set" if value is None else f"{value:g}{unit}"
-    if rng:
-        return f"your setting: {shown} (recommended {rng}{', sources ' + sources if sources else ''})"
-    note = rec.get("note")
-    return f"your setting: {shown}" + (f" ({note})" if note else "")
-
-
-def _outside(cfg: dict, key: str, value: float | None) -> bool:
-    rng = _recommended(cfg, key).get("range")
-    if value is None or not (isinstance(rng, (list, tuple)) and len(rng) == 2):
-        return False
-    lo, hi = _num(rng[0]), _num(rng[1])
-    return lo is not None and hi is not None and not lo <= value <= hi
 
 
 REMOVED_REASON = ("removed (T-882): no personal rule; no SEBI / NSE / broker source sets a risk percent, daily budget "

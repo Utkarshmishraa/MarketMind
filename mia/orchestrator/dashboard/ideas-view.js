@@ -462,8 +462,8 @@
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && dock.expanded) setExpanded(false); });
 
   // T-323: the additive information-only `sizing` block (risk_budget.item_sizing). Information only: personal limits are advisory (D-006) and decide nothing.
-  // T-400.10: a missing figure is UNAVAILABLE, never a number or ₹0. "By risk" is against your 1R available (1R less what today's
-  // tracked trades used of the daily budget); "by cash" against Kite live cash; "by capital" against the capital cap.
+  // T-400.10: a missing figure is UNAVAILABLE, never a number or ₹0. T-882 / T-924: no personal 1R, daily budget or capital
+  // cap exists, so lots that fit are shown only by the account facts the server sends (Kite live cash; margin for futures).
   const rs = v => (num(v) ? money(v) : 'UNAVAILABLE');
   const sizingText = s => {
     const unit = s.unit === 'shares' ? 'shares' : 'lots', one = unit === 'shares' ? 'share' : 'lot';
@@ -474,8 +474,9 @@
       const atMost = s.at_most && num(s.at_most.lots) ? ` · at most ${s.at_most.lots} ${unit} by ${s.at_most.by}` : '';
       return `Sizing (info): ${s.text || `lots that fit UNAVAILABLE${s.reason ? ` · ${s.reason}` : (s.notes || [])[0] ? ` · ${s.notes[0]}` : ''}${atMost}`}`;
     }
-    return `Sizing (info): ${n(s.lots_that_fit)} ${unit} (by risk ${n(s.lots_that_fit_by_risk)} · by cash ${n(s.lots_that_fit_by_cash)} · by capital ${n(s.lots_that_fit_by_capital)}${binding ? ` · binding ${binding}` : ''})`
-      + ` · 1R available ${rs(s.one_r_available)}${num(s.one_lot_notional) ? ` · one ${one} ${money(s.one_lot_notional)}` : ''}${num(s.required_reward_risk) ? ` · needs R:R ≥ ${s.required_reward_risk}` : ''}`;
+    const by = [['by cash', s.lots_that_fit_by_cash], ['by margin', s.lots_that_fit_by_margin]].filter(([, v]) => num(v)).map(([k, v]) => `${k} ${n(v)}`);
+    return `Sizing (info): ${n(s.lots_that_fit)} ${unit}${by.length || binding ? ` (${[...by, binding ? `binding ${binding}` : ''].filter(Boolean).join(' · ')})` : ''}`
+      + `${num(s.one_lot_notional) ? ` · one ${one} ${money(s.one_lot_notional)}` : ''}${num(s.required_reward_risk) ? ` · needs R:R ≥ ${s.required_reward_risk}` : ''}`;
   };
   const isNewSizing = s => s && typeof s === 'object' && ('fit' in s || s.information_only);
   // Personal positions (Tracker sizing_for / levels.risk_block): FACTS only since T-887 (no personal 1R, lot count or
@@ -1186,7 +1187,7 @@
     if (quote) box.appendChild(quote);
     if (isNewSizing(item.sizing)) {
       const sz = el('p', `approval-sizing${item.sizing.fit === 'DOES_NOT_FIT' ? ' is-nofit' : ''}`, sizingText(item.sizing));
-      sz.title = 'Information only (D-006): lots that fit your 1R available, your Kite cash and the capital cap at the technical stop, with charges and slippage. The stop is never tightened and nothing is enforced.';
+      sz.title = 'Information only (D-006): lots your Kite cash allows at the technical stop, with charges and slippage. No personal limit exists (T-882). The stop is never tightened and nothing is enforced.';
       box.appendChild(sz);
     }
     const gate = gateBlock(item);
@@ -1219,20 +1220,15 @@
       }
       box.appendChild(kpis);
       if (lotRisk != null) {
-        // T-400.10: one lot's all-in loss is compared with your 1R AVAILABLE (never with the daily amount); the daily budget
-        // left is its own fact. ADVISORY (D-006): nothing is blocked. Unknown is UNAVAILABLE with the server's reason.
+        // T-400.10 / T-924: one lot's loss at the stop as FACTS (gross, then all-in with charges + slippage) and today's
+        // realised result from item.risk_day. No personal 1R or daily budget exists (T-882): nothing is compared or blocked.
         const sz = item.sizing && typeof item.sizing === 'object' ? item.sizing : {}, day = item.risk_day && typeof item.risk_day === 'object' ? item.risk_day : null;
-        const perLot = num(sz.planned_risk_per_lot) ? sz.planned_risk_per_lot : null, avail = num(sz.one_r_available) ? sz.one_r_available : null;
-        const over = perLot != null && avail != null && perLot > avail;
-        const availWhy = (sz.unavailable || {}).one_r_available || (sz.unavailable || {}).one_r;
-        const dayWhy = day ? Object.values(day.unavailable || {})[0] : 'daily budget not computed for this card';
-        box.appendChild(el('p', `approval-risk${over || avail == null ? ' is-over' : ''}`, `1 lot risks ${money(lotRisk)} to the stop (gross)`
+        const perLot = num(sz.planned_risk_per_lot) ? sz.planned_risk_per_lot : null;
+        const signed = v => `${v < 0 ? '−' : v > 0 ? '+' : ''}${money(Math.abs(v))}`;
+        box.appendChild(el('p', `approval-risk${perLot == null ? ' is-over' : ''}`, `1 lot risks ${money(lotRisk)} to the stop (gross)`
           + (perLot != null ? ` · ${money(perLot)} all-in (charges + slippage)` : ' · all-in loss UNAVAILABLE')
           + (num(entry) && c?.lot_size ? ` · capital ${money(entry * c.lot_size)}` : '')
-          + (avail == null ? ` · 1R available UNAVAILABLE${availWhy ? ` (${availWhy})` : ''}`
-            : over ? ` · above your 1R available ${money(avail)} (advisory)` : perLot != null ? ` · within your 1R available ${money(avail)} (advisory)` : ` · 1R available ${money(avail)}`)
-          + (day && num(day.remaining) && num(day.daily_budget) ? ` · daily budget left ${money(day.remaining)} of ${money(day.daily_budget)}`
-            : ` · daily budget left UNAVAILABLE${dayWhy ? ` (${dayWhy})` : ''}`)));
+          + (day && num(day.realised_net) ? ` · today realised ${signed(day.realised_net)} after charges` : '')));
       }
     }
     const reasons = d.reasons || idea?.reasons || [];

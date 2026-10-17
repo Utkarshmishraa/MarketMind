@@ -1701,7 +1701,7 @@
       if (kind === 'position' && (st.id === 'trade' || st.id === 'risk')) {
         const leg = ((data.riskDay || {}).legs || []).find(l => l && (l.name === r.name || l.name === r.tradingsymbol)) || null;
         const asOf = row.asOf ? new Date(row.asOf).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false}) : '';
-        const p = F.plainPosition(r, {oneR: data.budget?.one_r, leg, stale: row.stale, asOf, marketClosed: row.marketClosed, noPnl: true});   // T-612.7 (Q3): no P&L on the desk
+        const p = F.plainPosition(r, {leg, stale: row.stale, asOf, marketClosed: row.marketClosed, noPnl: true});   // T-612.7 (Q3): no P&L on the desk
         if (st.id === 'risk') return {sentence: p.risk.text, warn: p.risk.unknown};
         return {sentence: p.sentence, cards: p.cards, ladder: p.ladder, terms: ['tradeR', 'R']};
       }
@@ -1726,7 +1726,7 @@
         return p ? {sentence: p.sentence, cards: p.cards, ladder: p.ladder || null, ladderUnit: p.ladderUnit || null} : null;
       }
       if (kind === 'idea' && st.id === 'risk' && r.sizing) {
-        const p = F.plainIdeaRisk(r.sizing, data.budget?.one_r);
+        const p = F.plainIdeaRisk(r.sizing);
         return {sentence: p.sentence, cards: p.cards, terms: ['R']};
       }
     } catch { /* the plain layer is presentation only: the step still shows every line */ }

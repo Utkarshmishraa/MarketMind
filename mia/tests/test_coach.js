@@ -6,7 +6,7 @@ const {test} = require('node:test');
 const dash = path.join(__dirname, '../orchestrator/dashboard');
 const coach = require(path.join(dash, 'coach.js'));
 const content = JSON.parse(fs.readFileSync(path.join(dash, 'coach-content.json'), 'utf8'));
-const limits = {min_risk_reward: 1.5, one_r_rupees: 3000};   // T-400: 1R is computed; SIMULATED value
+const limits = {min_risk_reward: 1.5};   // T-882 / T-924: no personal 1R exists; SIMULATED value
 const good = () => ({
   item: {liquidity: {verdict: 'OK', spread_pct: 0.8},
     sizing: {fit: 'FITS', lots_that_fit: 2, unit: 'lots', planned_risk_per_lot: 900, break_even_hit_rate_after_costs: 0.41},
@@ -20,18 +20,18 @@ test('all good: every item passes', () => {
   const r = coach.evaluateChecklist(good());
   for (const id of ids) assert.equal(r[id].status, 'pass', id);
   assert.match(r.reward_risk.detail, /break-even win rate after costs 41%/);
-  assert.match(r.stop_risk.detail, /all-in .* vs 1R Rs 3,000/);
+  assert.equal(r.stop_risk.detail, 'Rs 900 lost on one lot if the stop is hit (charges + slippage included)');
 });
 const failures = {
   reward_risk: c => { c.levels.rr = 1.2; },
-  stop_risk: c => { c.item.sizing.planned_risk_per_lot = 3600; },
   quote: c => { c.item.liquidity.verdict = 'THIN'; },
   backtest: c => { c.item.backtest = {layers: {}}; },
   last_entry: c => { c.item.risk_gate.checks[0].status = 'FAIL'; },
   ban: c => { c.item.risk_gate.checks[1].status = 'FAIL'; },
   lots: c => { c.item.sizing = {...c.item.sizing, fit: 'DOES_NOT_FIT', lots_that_fit: 0}; },
 };
-for (const id of ids) test(`single failure: ${id} warns and nothing else changes`, () => {
+// T-924: stop_risk is a fact (known / UNAVAILABLE) with no personal amount to fail against, so it has no warn case
+for (const id of ids.filter(x => x in failures)) test(`single failure: ${id} warns and nothing else changes`, () => {
   const c = good(); failures[id](c);
   const r = coach.evaluateChecklist(c);
   assert.equal(r[id].status, 'warn');
@@ -46,10 +46,11 @@ test('unknown values are unknown, never pass', () => {
   assert.ok(!ids.includes('quiet_window'));   // T-874
   const f = good(); delete f.item.backtest; assert.equal(coach.evaluateChecklist(f).backtest.status, 'unknown');
 });
-test('T-400.10: stop risk is one lot all-in vs 1R; the removed per-trade field is ignored; unknown is UNAVAILABLE', () => {
-  const old = good(); old.limits = {min_risk_reward: 1.5, max_risk_per_trade_rupees: 100000};
+test('T-924: stop risk is the one-lot all-in loss as a fact; a 1R or per-trade field in the limits is ignored; unknown is UNAVAILABLE', () => {
+  const old = good(); old.limits = {min_risk_reward: 1.5, max_risk_per_trade_rupees: 100, one_r_rupees: 100};
   const r = coach.evaluateChecklist(old);
-  assert.equal(r.stop_risk.status, 'unknown'); assert.match(r.stop_risk.detail, /UNAVAILABLE/);
+  assert.equal(r.stop_risk.status, 'pass'); assert.doesNotMatch(r.stop_risk.detail, /1R|within|above/i);
+  assert.ok(!('stop_risk' in failures) && ids.includes('stop_risk'));
   const g = good(); delete g.item.sizing.planned_risk_per_lot; g.levels.lotRisk = 10;   // gross lot risk is never the input
   assert.equal(coach.evaluateChecklist(g).stop_risk.status, 'unknown');
   const h = good(); delete h.item.sizing.break_even_hit_rate_after_costs;

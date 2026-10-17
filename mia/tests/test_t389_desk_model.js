@@ -256,7 +256,8 @@ test('8 Oct: the F&O line says alerted / failed a gate / duplicates (no count li
   const queue = {blocked: [{segment: 'FNO'}], held: [{segment: 'FNO'}, {segment: 'STOCK'}]};
   const [line] = M.silencedLine(silenced, 'FNO', queue);
   assert.equal(line.text, 'F&O today: 4 alerted, 2 failed a gate (kept for review), 3 duplicates');
-  assert.match(line.why, /no count limit/); assert.match(line.why, /only you can change it, in Settings/);
+  assert.match(line.why, /no count limit/); assert.match(line.why, /notifications\.fno_count_limits in config\/ideas\.yaml/);
+  assert.doesNotMatch(line.why, /your setting/i);   // T-924: no personal-setting wording
   // the old limits switched back on: the line names the rule and when the cap was first reached (IST)
   const limited = {by_segment: {FNO: {shown: 4, silenced: 140, by_reason: {session_budget: 120, window: 15, sector: 5}, budget_cap: 4, budget_full_at: '2026-10-13T10:15:00+05:30'}}};
   const [old] = M.silencedLine(limited, 'ALL', {});
@@ -484,7 +485,7 @@ test('8 Oct summary: alerts / gate failures / duplicates, paper outcomes per ran
   assert.equal(s.rules.late.n, 1); assert.equal(s.rules.overLimit.n, 27);
   assert.equal(s.rules.above1R.n, null); assert.doesNotMatch(s.rules.above1R.text, /\b1R\b/);   // T-887: no personal 1R
   assert.match(s.rules.overLimit.text, /27 entries over the advisory limit of 5 per day \(32 entries\)/);
-  assert.match(s.rules.note, /ADVISORY/);
+  assert.match(s.rules.note, /Facts only .*nothing was blocked/); assert.doesNotMatch(s.rules.note, /personal rules/i);   // T-924
 });
 
 test('8 Oct summary: rank unavailable puts every paper idea in one tier and says why', () => {

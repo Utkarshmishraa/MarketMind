@@ -1835,8 +1835,8 @@
         ? (limitsOn ? 'F&O count limits are ON (session cap, one per 15-minute window, one per sector), so some ideas were held back. ' : 'F&O has no count limit (your decision, 8 Oct): every idea whose gates all pass is alerted. ')
           + 'An idea that fails a gate (risk, ban list, backtest, data quality) is never dropped: it stays listed for review under To approve with its reason. '
           + 'A duplicate is the same underlying and option type already alerted this session. Held-back ideas are still tracked (Review -> Paper ideas). '
-          + 'The count-limit switch (fno_count_limits in the alert budget) is your setting: only you can change it, in Settings. Counts start from when this record was added.'
-        : 'Stock ideas still have a per-session count per side and a minimum score (alert budget, your setting in Settings). Held-back ideas are still tracked (Review -> Paper ideas).';
+          + 'The count-limit switch is notifications.fno_count_limits in config/ideas.yaml (off since 8 Oct). Counts start from when this record was added.'
+        : 'Stock ideas need the minimum score in config/ideas.yaml (notifications.min_equity_score); the per-session count cap is off unless notifications.equity_count_limits is on. Held-back ideas are still tracked (Review -> Paper ideas).';
       out.push({segment: seg, alerted, gateFailed, duplicates: dup, heldBack: otherCount, text, why});
     }
     return out.length ? out : null;
@@ -2030,7 +2030,7 @@
       // T-887: the key stays in the shape; no per-trade personal limit exists to count legs against (T-882)
       above1R: {n: null, text: 'No per-trade personal limit (removed, T-882): nothing to count'},
       overLimit: limit === null || entries === null ? {n: null, text: 'Trades over the advisory limit: no advisory trades-per-day limit in the day block'} : {n: Math.max(0, entries - limit), text: `${Math.max(0, entries - limit)} entr${Math.max(0, entries - limit) === 1 ? 'y' : 'ies'} over the advisory limit of ${limit} per day (${entries} entries)`},
-      note: 'ADVISORY personal rules (D-006): information only, nothing was blocked.'};
+      note: 'Facts only (D-006, T-882): information only, nothing was blocked.'};
     return out;
   }
 
