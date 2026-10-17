@@ -70,13 +70,14 @@ test('T-584 Market insight uses fixed-size value, basis and age skeletons while 
   await expect(spot.locator('[class*="bandValue"]')).toContainText('25,010.5');
 });
 
-test('T-584 closed Market insight shows the 15:30 age label in a neutral state', async ({page}) => {
+test('T-584 closed Market insight shows a neutral CLOSED chip (T-895: the payload stamp, never a constant 15:30)', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date('2026-10-07T18:05:00+05:30'));
   await mockInsight(page, {session: F.CLOSED});
   await page.goto('/market-insight?mi=v2');
   const spot = page.locator('[data-card="spot"]');
-  await expect(spot.locator('[class*="bandAge"]')).toContainText('closed · 15:30', {timeout: 30_000});
+  await expect(spot.locator('[data-fresh]')).toHaveText('◷ CLOSED · time n/a', {timeout: 30_000});
+  await expect(page.locator('[data-card="pcr"] [data-fresh]')).toHaveText('◷ CLOSED · as of 10:04');
   await expect(spot).toHaveAttribute('data-stale', 'false');
 });
 

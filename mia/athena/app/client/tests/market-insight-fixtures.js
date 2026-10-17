@@ -33,8 +33,14 @@ export const OI = {
     { time: '09:16', timestamp: '2026-10-07T09:16:00+05:30', spot: 24980, ce_oi: 61000000, pe_oi: 64000000, ce_oi_chg: 900000, pe_oi_chg: 400000, pcr: 1.05 },
     { time: '10:04', timestamp: '2026-10-07T10:04:00+05:30', spot: 25010.5, ce_oi: 62000000, pe_oi: 69440000, ce_oi_chg: 1900000, pe_oi_chg: 5800000, pcr: 1.12 },
   ],
-  strike_comparison: [comp(24900, 6000000, 9500000), comp(24950, 7000000, 8000000, { is_max_pain: true }), comp(25000, 7900000, 8800000, { is_atm: true }),
-    comp(25050, 7800000, 5000000), comp(25200, 8100000, 3000000)],
+  // T-895: ATM ±10 (21 strikes) so the OI ladder has the window it draws; the largest put OI stays 24900 (runner-up 24800)
+  // and the largest call OI 25200 (runner-up 25100), as `walls` says
+  strike_comparison: [comp(24500, 900000, 4100000), comp(24550, 1000000, 3600000), comp(24600, 1200000, 5200000), comp(24650, 1300000, 3900000),
+    comp(24700, 1700000, 6400000), comp(24750, 2100000, 5600000), comp(24800, 3200000, 9000000), comp(24850, 4100000, 7100000),
+    comp(24900, 6000000, 9500000), comp(24950, 7000000, 8000000, { is_max_pain: true }), comp(25000, 7900000, 8800000, { is_atm: true }),
+    comp(25050, 7800000, 5000000), comp(25100, 8000000, 4200000), comp(25150, 6900000, 3300000), comp(25200, 8100000, 3000000),
+    comp(25250, 5600000, 2200000), comp(25300, 6200000, 1900000), comp(25350, 4300000, 1300000), comp(25400, 5100000, 1100000),
+    comp(25450, 3000000, 800000), comp(25500, 3900000, 700000)],
   source: 'KITE_LIVE', provider: 'KITE', timestamp: AT, oi_change_status: 'READY',
 };
 

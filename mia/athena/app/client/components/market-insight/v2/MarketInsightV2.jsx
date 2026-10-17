@@ -1,11 +1,11 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import PageHeader from '@/components/ui/PageHeader';
 import { orchestratorBaseUrl } from '@/lib/backend-transport';
 import s from './MarketInsightV2.module.css';
 import ContextBand from './ContextBand';
 import { OiButterfly, QUESTION_VIEWS } from './Questions';
-import { ChartDrawer, GlossaryCard, Pill, Seg, Term, TourBanner } from './parts';
+import { ChartDrawer, GlossaryCard, Info, Pill, Seg, Term, TourBanner } from './parts';
 import { TOUR } from './teach';
 import {
   DRAWERS, QUESTIONS, atmEntry, expiryInfo, frozenInfo, isDemoSource, istDate, lotSizeOf, nextListedExpiry,
@@ -155,16 +155,19 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
   const ctx = { symbol, symbols, pair, session: sess, now, staleAfter, config: cfg, data, entry, lotSize, walls,
     frozen, expiry, baselineText, windowText, strike, learn: ui.learn, aWhy: ui.aWhy, tourTarget, actions, renderers, mainQuery };
   const View = QUESTION_VIEWS[q] || QUESTION_VIEWS.q1;
+  const rootRef = useInfoDismiss();
 
   return (
-    <main className={`${s.root} ${s.screen}`} data-layout="market-insight-v2" data-testid="market-insight-screen">
-      <PageHeader title="Market insight" meta={`Context first, then questions · ${PROVIDER_NOTE}`}
-        purpose={`What the market is doing near the money, then one question at a time. Open interest (OI) is reported by Kite in units and shown in lots too; every PCR names its strike window. ${DECISION_SUPPORT}`} />
+    <main className={`${s.root} ${s.screen}`} data-layout="market-insight-v2" data-testid="market-insight-screen" ref={rootRef}>
+      <PageHeader title="Market insight" />
       <div className={s.strip} data-tour="strip">
         <InsightHeader pair={pair} onPair={actions.setPair} session={sess} provider={data.provider?.data} providerError={data.provider?.error} dataSource={source}
           onRefresh={actions.refresh} refreshing={data.indices?.loading} />
         <Seg label="Context index" value={symbol} onChange={actions.setSymbol} options={symbols.map(x => [x, x])} />
-        <Term id="kite" onOpen={actions.openTerm}>Kite-derived: not independent confirmation</Term>
+        <span className={`${s.provenance} ${tourTarget === 'desk' ? s.tourTarget : ''}`} data-tour="desk">
+          <Term id="kite" onOpen={actions.openTerm}>Kite-derived</Term>
+          <Info label="Kite-derived" align="right">{PROVIDER_NOTE} OI is reported by Kite in units and shown in lots too; every PCR names its strike window. The Orchestrator desk&apos;s Market context card reads the same Insight data with the same stale limit ({cfg?.stale_source || 'market_context.yaml'}). Context, never confirmation: nothing on this page is counted by a gate or an approval. {DECISION_SUPPORT}</Info>
+        </span>
         {layoutToggle}
         <span className={s.grow} />
         {demoView.label ? <Pill tone="demo">{demoView.label}</Pill> : null}
@@ -172,17 +175,21 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
         <button type="button" className={`${s.btn} ${s.controlTour}`} onClick={actions.startTour}>Tour</button>
       </div>
       <TourBanner step={ui.tour} onNext={actions.tourNext} onSkip={actions.tourSkip} />
-      {cfg === null && data.config && !data.config.loading ? <div className={s.banner} data-tone="warn"><strong>STALE LIMIT NOT LOADED</strong><span>{data.config.error || 'The config route answered nothing'}: ages are shown, nothing is called LIVE.</span></div> : null}
-      {cfg?.problems?.length ? <div className={s.banner} data-tone="warn"><strong>CONFIG</strong><span>{cfg.problems.join('; ')}</span></div> : null}
+      {/* T-895: one short line per banner; the detail sits behind its ⓘ */}
+      {cfg === null && data.config && !data.config.loading ? <div className={s.banner} data-tone="warn"><strong>STALE LIMIT NOT LOADED</strong><span>ages shown, nothing called LIVE</span>
+        <Info label="Stale limit not loaded">{data.config.error || 'The config route answered nothing'}: ages are shown, nothing is called LIVE.</Info></div> : null}
+      {cfg?.problems?.length ? <div className={s.banner} data-tone="warn"><strong>CONFIG</strong><span>{cfg.problems.length} problem{cfg.problems.length === 1 ? '' : 's'}</span><Info label="Config problems">{cfg.problems.join('; ')}</Info></div> : null}
       {frozen.frozen ? (
         <div className={s.banner} data-tone="warn" role="status"><strong>SPOT FROZEN</strong>
-          <span className={s.grow}>{frozen.text} {symbol} FUT as a live proxy: UNAVAILABLE (not in the Insight feed).</span></div>
+          <span>{frozen.since ? `from ${frozen.since}` : 'closing auction'} · spot-based values UNAVAILABLE</span>
+          <Info label="Spot frozen">{frozen.text} {symbol} FUT as a live proxy: UNAVAILABLE (not in the Insight feed).</Info></div>
       ) : null}
       {expiry.isExpiryDay ? (
         <div className={s.banner} data-tone="info" role="status"><strong>EXPIRY DAY</strong>
-          <span className={s.grow}>The expiring series&apos; OI is extinguished at settlement and often builds intraday from same-day writing. IV and theta are unstable (under 1 day to the {cfg?.schedule?.expiry_instant || 'settlement'} instant). No automatic switch to the next series{expiry.next ? `; next series ${expiry.next.label}` : '; the next series is not in the loaded feed'}.</span></div>
+          <span>settles {cfg?.schedule?.expiry_instant || 'at the close'} · {expiry.next ? `next series ${expiry.next.label}` : 'next series not loaded'}</span>
+          <Info label="Expiry day">IV and theta are unstable (under 1 day to the {cfg?.schedule?.expiry_instant || 'settlement'} instant). No automatic switch to the next series{expiry.next ? `; next series ${expiry.next.label}` : '; the next series is not in the loaded feed'}.</Info></div>
       ) : null}
-      {optionDated ? <div className={s.banner} data-tone="info"><strong>DATED</strong><span>Option data is from {shortDate(optionDated)} (previous session snapshot), not today.</span></div> : null}
+      {optionDated ? <div className={s.banner} data-tone="info"><strong>DATED</strong><span>option data from {shortDate(optionDated)}, not today</span></div> : null}
 
       {!demoView.show ? <div className={s.banner} data-tone="warn" role="status" data-testid="no-live-data"><strong>NO LIVE DATA</strong><span className={s.grow}>{demoView.empty}</span></div> : <>
       <ContextBand ctx={ctx} open={ui.bandWhy} onWhy={actions.setBandWhy} onTerm={actions.openTerm} tour={tourTarget === 'band'} />
@@ -208,11 +215,6 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
         </div>
       </div>
 
-      <p className={`${s.footer} ${tourTarget === 'desk' ? s.tourTarget : ''}`} data-tour="desk">
-        The Orchestrator desk&apos;s Market context card reads the same Insight data with the same stale limit ({cfg?.stale_source || 'market_context.yaml'}).
-        Context, never confirmation: nothing on this page is counted by a gate or an approval. {DECISION_SUPPORT}
-      </p>
-
       {Object.keys(DRAWERS).map(id => (
         <ChartDrawer key={id} id={id} open={drawer === id} onClose={actions.closeDrawer}>
           {() => drawerBody(id, ctx, chartRequest)}
@@ -222,6 +224,22 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
       {ui.term ? <GlossaryCard id={ui.term} onClose={actions.closeTerm} /> : null}
     </main>
   );
+}
+
+/** T-895: Esc or a click outside closes an open ⓘ explanation (native <details data-info>), so it never lingers. */
+function useInfoDismiss() {
+  const ref = useRef(null);
+  useEffect(() => {
+    const root = ref.current;
+    if (!root) return undefined;
+    const close = except => root.querySelectorAll('details[data-info][open]').forEach(d => { if (d !== except) d.open = false; });
+    const onKey = e => { if (e.key === 'Escape') close(null); };
+    const onClick = e => close(e.target instanceof Element ? e.target.closest('details[data-info]') : null);
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('click', onClick);
+    return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('click', onClick); };
+  }, []);
+  return ref;
 }
 
 /** T-608 tablist keys (WAI-ARIA tabs, automatic activation): Left/Up and Right/Down wrap, Home and End jump. */

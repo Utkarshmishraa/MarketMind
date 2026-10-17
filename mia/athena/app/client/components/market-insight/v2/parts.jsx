@@ -2,10 +2,34 @@
 import { useEffect, useRef } from 'react';
 import s from './MarketInsightV2.module.css';
 import { GLOSSARY, TOUR } from './teach';
-import { DRAWERS, ageText } from './model';
+import { DRAWERS, ageText, freshChip } from './model';
 
 export function Pill({ tone, children, title }) {
   return <span className={s.pill} data-tone={tone} title={title}>{children}</span>;
+}
+
+/** T-895: data age and state as a glyph + word + age ("● LIVE 30 s", "⏸ STALE 4 min", "◷ CLOSED · as of 10:04"). */
+export function Fresh({ st, data, staleAfter = null }) {
+  const c = freshChip(st, data, { staleAfter });
+  return <span className={s.fresh} data-fresh data-state={c.state} data-ageing={c.ageing || undefined} title={c.title || undefined}>{c.text}</span>;
+}
+
+/** A labelled value class that is not market data: MODEL (computed here or by the service from a model), TEST. */
+export function Tag({ kind = 'MODEL', title }) {
+  return <span className={s.fresh} data-fresh data-state={kind} title={title}>◆ {kind}</span>;
+}
+
+/**
+ * T-895: the explanation behind a short label. A native disclosure (no state): closed it takes 24 px; open, its text floats
+ * over the content beside it. Esc and a click outside close it (MarketInsightV2). The text stays in the page for readers.
+ */
+export function Info({ label, children, align = 'left' }) {
+  return (
+    <details className={s.info} data-info data-align={align}>
+      <summary aria-label={`About: ${label}`} title={typeof children === 'string' ? children : label}>ⓘ</summary>
+      <div className={s.infoPop} role="note">{children}</div>
+    </details>
+  );
 }
 
 export function Seg({ label, value, options, onChange }) {

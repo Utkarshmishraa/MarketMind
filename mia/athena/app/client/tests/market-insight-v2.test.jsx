@@ -194,11 +194,14 @@ describe('one shared stale limit, read from config (never hard-coded)', () => {
   it('the band and every panel use the provided limit; without it nothing is called LIVE', () => {
     const at = Date.parse(F.OI.timestamp);
     const band = over => T({ now: at + 90000, ...over });
-    expect(band({ staleAfter: 180 })).toMatch(/LIVE · 90 s/);
-    expect(band({ staleAfter: 60 })).toMatch(/Stale \(2 min old\)/);
+    // T-895: each card's freshness chip is a glyph + word + age; the state's own wording stays in the chip's title
+    expect(band({ staleAfter: 180 })).toMatch(/● LIVE 90 s/);
+    expect(band({ staleAfter: 60 })).toMatch(/⏸ STALE 90 s/);
+    expect(view({ now: at + 90000, staleAfter: 60 })).toContain('title="Stale (2 min old)');
     const unknown = band({ staleAfter: null });
-    expect(unknown).toContain('stale limit not loaded');
-    expect(unknown).not.toMatch(/LIVE · 90 s/);
+    expect(unknown).toMatch(/\? UNCHECKED 90 s/);
+    expect(view({ now: at + 90000, staleAfter: null })).toContain('stale limit not loaded');
+    expect(unknown).not.toMatch(/LIVE 90 s/);
     const bar = st => text(renderToStaticMarkup(<StaleAfterContext.Provider value={st}><DataStateBar data={F.OI} loading={false} session={F.OPEN} now={at + 90000} /></StaleAfterContext.Provider>));
     expect(bar(180)).toContain('Live');
     expect(bar(60)).toContain('Stale');
@@ -237,9 +240,12 @@ describe('expiry with the holiday shift, from the exchange calendar', () => {
     const data = { oi: F.q({ ...F.OI, expiry: '2026-10-19' }), session: F.q({ ...F.OPEN, current_date_ist: '2026-10-14' }) };
     const t = T({ data });
     expect(t).toContain('Mon 19 Oct');
-    expect(t).toContain('holiday shift: Tue 20 Oct is an exchange holiday');
-    expect(t).toContain('4 trading sessions incl. today');
-    expect(T({ data, ui: { bandWhy: 'expiry' } })).toContain('because Tue 20 Oct is an exchange holiday (mia/config/market_calendar.json)');
+    expect(t).toContain('4 sessions');                                     // T-895: the card shows the count, its ⓘ the sentence
+    expect(view({ data })).toContain('title="holiday shift: Tue 20 Oct is an exchange holiday"');
+    const why = T({ data, ui: { bandWhy: 'expiry' } });
+    expect(why).toContain('holiday shift: Tue 20 Oct is an exchange holiday');
+    expect(why).toContain('4 trading sessions incl. today');
+    expect(why).toContain('because Tue 20 Oct is an exchange holiday (mia/config/market_calendar.json)');
     expect(T({ q: 'q3', data })).toContain('Mon 19 Oct · 4 trading sessions incl. today');
   });
 
@@ -268,7 +274,9 @@ describe('spot frozen from 15:15', () => {
     expect(t).toContain('Index spot is frozen from 15:15 to 15:35 (closing auction). Spot-based values read UNAVAILABLE. The expiring series settles on the 15:30 index close; options trade to 15:40.');
     expect(t).toContain('NIFTY FUT as a live proxy: UNAVAILABLE (not in the Insight feed)');
     expect(t).toContain('FROZEN 25,010.5');
-    expect(t).toContain('distance UNAVAILABLE');
+    expect(t).toContain('PE n/a · CE n/a');                                // T-895: largest-OI distances in the band
+    expect(t).toContain('distance n/a');                                   // max pain distance
+    expect(T({ data: frozen, ui: { bandWhy: 'walls' } })).toContain('Distance UNAVAILABLE (spot frozen)');
     expect(T({ q: 'q3', data: frozen })).toContain('UNAVAILABLE after the index freeze');
     expect(T({ q: 'q1', data: frozen })).toContain('UNAVAILABLE (spot frozen)');
     expect(wallsSummary(F.OI, { spot: 25010.5, frozen: true }).call.distance).toBeNull();
@@ -276,13 +284,29 @@ describe('spot frozen from 15:15', () => {
 });
 
 describe('context band and questions', () => {
-  it('six band cards with named PCR windows, counts per side and the flow index under its own name', () => {
-    const t = T({});
-    for (const part of ['Spot · ATM', 'Expiry', 'PCR by window', 'Largest OI', 'Build-up ATM ±2', 'Flow agreement · data',
-      '1.13 · 1.12', 'ATM ±2 strikes corridor · recorded ATM ±20 window', '24900 / 25200', 'call +189.5 pts (WEAK, margin 6.1%)',
-      'C LB 2 · SB 1 | P LB 1 · SC 1 · UN 1', '40 / 100', 'flow index, not a probability', 'stale limit 180 s', 'Kite-derived']) expect(t).toContain(part);
+  it('six band cards: spot, expiry, PCR per named window, largest OI, max pain, build-up glyphs; each with a freshness chip (T-895)', () => {
+    const html = view({});
+    const t = text(html);
+    // T-895: the flow agreement card moved to Reference (UNSOURCED flow index); max pain took its place
+    for (const part of ['Spot', 'Expiry', 'PCR (OI)', 'Largest OI', 'Max pain', 'Build-up ±2',
+      '1.13 ±2', '1.12 ±20', '24900 / 25200', 'PE -110 · CE +190', 'WEAK', '24950', '-60.5 pts', 'descriptive',
+      'CE ◆2 ▼1 PE ◆1 ◇1 □1', 'since 09:15 today', 'Kite-derived']) expect(t).toContain(part);
+    expect((html.match(/data-fresh="true"/g) || []).length).toBeGreaterThanOrEqual(6);
+    expect((t.match(/● LIVE 30 s/g) || []).length).toBe(5);                  // the index payload carries no stamp:
+    expect(t).toContain('● LIVE time n/a');                                    // its age is never invented
+    expect(html).toContain('title="WEAK: the service&#x27;s flag, margin over the runner-up 6.1% (CE); UNCALIBRATED"');
+    expect(html).toContain('title="Short build-up: 1 (25050)"');
+    expect(t).not.toContain('Flow agreement · data');
     expect(t).not.toMatch(/\bsupport\b.*\bresistance\b.*band|lean bullish|all quoted/i);
     expect(countsShort(buildupCounts(F.ATM.data[0]).ce)).toBe('LB 2 · SB 1');
+    // the PCR card's ⓘ names both windows
+    expect(T({ ui: { bandWhy: 'pcr' } })).toContain('1.13 puts per call over the ATM ±2 strikes corridor; 1.12 over the recorded ATM ±20 window');
+  });
+
+  it('closed: the chip names the payload stamp, never a constant close time (T-895, audit P3)', () => {
+    const t = T({ data: { session: F.q({ ...F.CLOSED, current_date_ist: '2026-10-07' }) }, now: Date.parse('2026-10-07T18:05:00+05:30') });
+    expect(t).toContain('◷ CLOSED · as of 10:04');
+    expect(t).not.toContain('closed · 15:30');
   });
 
   it('one "why?" overlay at a time', () => {

@@ -167,6 +167,34 @@ export function fmtAge(sec) {
   return `${h} h${m ? ` ${m} min` : ''}`;
 }
 
+/** HH:MM IST of an ISO stamp (null when the stamp is missing or unreadable). */
+export function istClock(stamp) {
+  const t = Date.parse(stamp || '');
+  if (Number.isNaN(t)) return null;
+  return new Date(t + 5.5 * 3600 * 1000).toISOString().slice(11, 16);
+}
+
+/**
+ * T-895 freshness chip: a glyph, a word and the age, so a block never reads fresh or stale from colour alone. Built from the
+ * shared data state (labels.js dataState, the ONE stale limit). CLOSED names the payload's own stamp ("as of 10:04"), never a
+ * constant close time (audit P3). `ageing` (more than half the stale limit) is presentation only, not a trading rule.
+ */
+export function freshChip(st, data, { staleAfter = null } = {}) {
+  const age = st && isNum(st.age) ? fmtAge(st.age) : '';
+  const title = st ? (st.title || [st.label, st.detail].filter(Boolean).join(' · ')) : '';
+  const chip = (state, glyph, word, tail = '') => ({ state, title, text: `${glyph} ${word}${tail ? ` ${tail}` : ''}` });
+  if (!st || st.kind === 'LOADING') return chip('LOADING', '◌', 'LOADING');
+  if (st.kind === 'LIVE') return { ...chip('LIVE', '●', 'LIVE', age || 'time n/a'), ageing: isNum(st.age) && isNum(staleAfter) && st.age > staleAfter / 2 };
+  if (st.kind === 'STALE') return chip('STALE', '⏸', st.label === 'Not live' ? 'NOT LIVE' : 'STALE', age);
+  if (st.kind === 'CLOSED') {
+    const clock = istClock(data?.snapshot_last || data?.timestamp);
+    return chip('CLOSED', '◷', 'CLOSED', clock ? `· as of ${clock}` : '· time n/a');
+  }
+  if (st.kind === 'UNCHECKED') return chip('UNCHECKED', '?', 'UNCHECKED', age);
+  if (st.kind === 'UNAVAILABLE') return chip('UNAVAILABLE', '✕', 'UNAVAILABLE');
+  return chip('NA', '◌', 'N/A');
+}
+
 // ── units ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 /** OI / volume in UNITS (Kite) -> lots (units ÷ lot size, NSE contract = lot). null when the lot size is unknown. */
 export function toLots(units, lotSize) {
@@ -215,6 +243,10 @@ export function wallsSummary(oi, { spot, nearWallPct = null, frozen = false } = 
   };
   return { put: side('support', 'PE'), call: side('resistance', 'CE'), rangePts: w.wall_range_pts ?? null, caveat: w.caveat || null };
 }
+
+/** T-895: one glyph per build-up class (shape, not colour), with its word in the legend and the cell. */
+export const BUILDUP_GLYPH = { LONG_BUILDUP: '◆', SHORT_BUILDUP: '▼', SHORT_COVERING: '◇', LONG_UNWINDING: '△', UNCLASSIFIED: '□' };
+export const BUILDUP_WORD = { LONG_BUILDUP: 'Long build-up', SHORT_BUILDUP: 'Short build-up', SHORT_COVERING: 'Short covering', LONG_UNWINDING: 'Long unwinding', UNCLASSIFIED: 'Unclassified' };
 
 const SHORT = { LONG_BUILDUP: 'LB', SHORT_BUILDUP: 'SB', SHORT_COVERING: 'SC', LONG_UNWINDING: 'LU', UNCLASSIFIED: 'UN' };
 export const BUILDUP_ORDER = [...BUILDUP_KEYS, 'UNCLASSIFIED'];

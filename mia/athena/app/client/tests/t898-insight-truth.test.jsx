@@ -103,8 +103,10 @@ describe('T-898 M18: the build-up window is named', () => {
 
   it('band, Q2 title, Q2 answer and Q2 / Q4 meta read the same-day window', () => {
     const q1 = text(page('q1'));
-    expect(q1).toContain('calls | puts · since 09:15 today');
-    const band = q1.slice(q1.indexOf('Build-up ATM ±2'), q1.indexOf('Flow agreement · data'));
+    const html = page('q1');
+    // T-895: the band's build-up card names the window under its glyph counts
+    const band = text(html.slice(html.indexOf('data-card="buildup"'), html.indexOf('</section>', html.indexOf('data-card="buildup"'))));
+    expect(band).toContain('since 09:15 today');
     expect(band).not.toContain('previous session');
     const whole = text(page('q2'));
     const q2 = whole.slice(whole.indexOf('Who is building positions?'));   // the question view; the OI butterfly beside it is chain ΔOI
