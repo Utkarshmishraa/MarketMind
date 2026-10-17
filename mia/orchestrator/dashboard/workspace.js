@@ -54,13 +54,15 @@
     try{
       const response=await fetch('/api/orchestrator/watch/catalogue');catalogue=await window.readMarketJson(response);
       if(!response.ok)throw new Error(catalogue.detail);
-      markets=[...catalogue.indices,...catalogue.stocks];marketPicker.replaceChildren();underlyingPicker.replaceChildren();
+      const indexNames=new Set(Object.values(window.MIA_DESK_MODEL?.INDEX_SPOT_NAMES||{}));
+      const supportedIndices=catalogue.indices.filter(row=>indexNames.has(row.symbol));
+      markets=[...supportedIndices,...catalogue.stocks];marketPicker.replaceChildren();underlyingPicker.replaceChildren();
       const indexGroup=document.createElement('optgroup');indexGroup.label='Indices';marketPicker.appendChild(indexGroup);
       const stockGroup=document.createElement('optgroup');stockGroup.label='NIFTY 50 stocks';marketPicker.appendChild(stockGroup);
-      catalogue.indices.forEach(row=>option(indexGroup,row.instrument_token,row.symbol));
+      supportedIndices.forEach(row=>option(indexGroup,row.instrument_token,row.symbol));
       catalogue.stocks.forEach(row=>option(stockGroup,row.instrument_token,row.symbol));
       catalogue.option_underlyings.forEach(name=>option(underlyingPicker,name,name));
-      const nifty=catalogue.indices.find(row=>row.symbol==='NIFTY 50');
+      const nifty=supportedIndices.find(row=>row.symbol==='NIFTY 50');
       if(nifty){marketPicker.value=String(nifty.instrument_token);watchContract(nifty);}
       let removed=0;
       for(const token of savedWatches){

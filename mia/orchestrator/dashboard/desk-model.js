@@ -1720,8 +1720,12 @@
         kv('Risk budget', s.risk?.words || '—'),
         ...(s.checklist || []).map(c => kv(c.label, `${c.state}${c.detail ? ` · ${c.detail}` : ''}`, c.state === 'BLOCK' ? 'act' : ''))];
     }
-    if (row.kind === 'pick') return [kv('Trigger', `${words(s.trigger?.kind || '')} ${price(s.trigger?.level)}`), kv('Levels', `E ${price(s.levels?.entry)} · SL ${price(s.levels?.stop)} · T1 ${price((s.levels?.targets || [])[0])}`),
-      kv('Status', `${words(s.status)}${(s.blocked_by || []).length ? ` · ${s.blocked_by.map(words).join(', ').toLowerCase()}` : ''}`), ...((s.why || []).slice(0, 3).map(w => kv('Why', w)))];
+    if (row.kind === 'pick') {
+      const score = F.plainPick(s).cards.find(c => c.label === 'Score');
+      return [kv('Trigger', `${words(s.trigger?.kind || '')} ${price(s.trigger?.level)}`), kv('Levels', `E ${price(s.levels?.entry)} · SL ${price(s.levels?.stop)} · T1 ${price((s.levels?.targets || [])[0])}`),
+        kv('Status', `${words(s.status)}${(s.blocked_by || []).length ? ` · ${s.blocked_by.map(words).join(', ').toLowerCase()}` : ''}`),
+        ...(score ? [kv('Score', score.value, score.tone)] : []), ...((s.why || []).slice(0, 3).map(w => kv('Why', w)))];
+    }
     if (row.kind === 'observed') return [kv('Signal', `${words(s.state || s.status || '')} · ${s.family || ''}`), kv('Levels', `E ${price(s.entry)} · SL ${price(s.stop)} · T1 ${price((s.targets || [])[0])}`)];
     if (row.kind === 'watch') {
       const p = s.payload || {};
