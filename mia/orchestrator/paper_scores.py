@@ -12,6 +12,10 @@ DEMO rows are reported as excluded. Sessions are split chronologically (replay_l
 and holdout cells are separate. Holm adjustment applies when variants are compared (T-831 REPLAY variants); the live
 ledger holds one variant per cell, so none is applied and the response says so.
 
+T-831 REPLAY (orchestrator/paper_replay.py): candidate rule versions replayed over recorded sessions live in their own
+table of the same ledger file and are scored only by ``score_replay`` (the same score_cell per cell, Holm across the
+candidates scored together). ``score`` never sees them; the API's default stays LIVE (kind=REPLAY asks for them).
+
 Nothing here approves, sizes or executes anything; AI never reads it as a verdict. Refinement of a rule happens only
 through pre-registered variants and the existing promote / backtest gate, approved by the user.
 """
@@ -112,6 +116,111 @@ def score(rows: list[dict], cfg: dict | None = None) -> dict:
             "multiple_comparisons": MULTIPLE_COMPARISONS}
 
 
+HOLM_ALPHA = 0.05
+REPLAY_KEYS = ("rule_version_id", "family", "source_rule_version", "gate_verdict", "split")
+REPLAY_MULTIPLE_COMPARISONS = (
+    "Holm step-down (alpha 0.05) across the candidate rule versions scored together, within each family x source "
+    "rule version x gate verdict x split; 'current' is the comparison, not a candidate. Test per cell: one-sided "
+    "session-clustered bootstrap p of 'net expectancy <= 0' (replay_lab/baseline.expectancy_p_value, same resamples "
+    "as the interval). A cell below min_n is not tested.")
+
+
+def score_replay(rows: list[dict], cfg: dict | None = None, baseline: str = "current") -> dict:
+    """T-831: cells over the ADMITTED REPLAY rows (orchestrator/paper_replay.py), per candidate rule version x family x
+    source rule version x gate verdict x split, each with score_cell's block; Holm across the candidates; plus a
+    descriptive total per candidate (counts and sums, no statistic). LIVE rows are never read here."""
+    from replay_lab.baseline import expectancy_p_value, holm
+    cfg = cfg or _settings()
+    replay = [r for r in rows if r.get("provenance") == "REPLAY" and r.get("basis") == "REPLAY"]
+    admitted = [r for r in replay if r.get("admitted")]
+    where, split = split_of(sorted({r["session"] for r in replay}))
+    groups: dict[tuple, list[dict]] = {}
+    for r in admitted:
+        key = (r["rule_version_id"], r["family"], r["source_rule_version"], r["gate_verdict"],
+               where.get(r["session"], "development"))
+        groups.setdefault(key, []).append(r)
+    cells = []
+    for key, group in sorted(groups.items()):
+        cell = {**dict(zip(REPLAY_KEYS, key)), "rule_version": group[0]["rule_version"], **score_cell(group, cfg)}
+        priced = [g for g in group if g["status"] == "CLOSED" and g.get("net_r") is not None]
+        cell["p_expectancy_le_0"] = (expectancy_p_value([float(g["net_r"]) for g in priced], [g["session"] for g in priced],
+                                                        int(cfg["bootstrap_samples"]), int(cfg["bootstrap_seed"]))
+                                     if cell["status"] == OK else None)
+        cell["holm_p"] = cell["holm_rejected"] = None
+        cells.append(cell)
+    families: dict[tuple, dict] = {}
+    for cell in cells:
+        if cell["rule_version_id"] != baseline:
+            families.setdefault(tuple(cell[k] for k in REPLAY_KEYS[1:]), {})[cell["rule_version_id"]] = cell
+    for members in families.values():
+        adjusted = holm({cid: c["p_expectancy_le_0"] for cid, c in members.items()}, HOLM_ALPHA)
+        for cid, (p_adj, rejected) in adjusted.items():
+            members[cid]["holm_p"], members[cid]["holm_rejected"] = p_adj, rejected
+        for c in members.values():
+            c["holm_m"] = sum(1 for m in members.values() if m["p_expectancy_le_0"] is not None)
+    return {"cells": cells, "split": split, "totals": replay_totals(replay, baseline), "min_n": int(cfg["min_n"]),
+            "min_n_source": "config/validation.yaml reporting.min_n", "holm_alpha": HOLM_ALPHA,
+            "multiple_comparisons": REPLAY_MULTIPLE_COMPARISONS}
+
+
+def replay_totals(replay: list[dict], baseline: str = "current") -> list[dict]:
+    """DESCRIPTIVE per candidate (all families together, no rate, no test): entered / not entered, decided, T1 before
+    stop, stop first, net R and net rupees (1 lot, priced rows only) and the difference to ``baseline``."""
+    out = {}
+    for cid in sorted({r["rule_version_id"] for r in replay}):
+        mine = [r for r in replay if r["rule_version_id"] == cid]
+        kept = [r for r in mine if r["admitted"]]
+        priced = [r for r in kept if r["status"] == "CLOSED" and r.get("net_r") is not None]
+        rupees = [r for r in kept if r.get("net_rupees_1_lot") is not None]
+        out[cid] = {"rule_version_id": cid, "replayed": len(mine), "entered": len(kept), "not_entered": len(mine) - len(kept),
+                    "decided": sum(r["outcome"] in DECIDED for r in kept),
+                    "t1_before_stop": sum(r["outcome"] == "T1_BEFORE_STOP" for r in kept),
+                    "stop_first": sum(r["outcome"] == "STOP_FIRST" for r in kept),
+                    "expired": sum(r["outcome"] == "EXPIRED" for r in kept), "open": sum(r["status"] == "OPEN" for r in kept),
+                    "priced": len(priced), "net_r": round(sum(float(r["net_r"]) for r in priced), 4),
+                    "net_rupees_1_lot": round(sum(float(r["net_rupees_1_lot"]) for r in rupees), 2),
+                    "sessions": sorted({r["session"] for r in mine}), "fill_basis": _count(kept, "entry_fill_basis"),
+                    "exit_basis": _count([r for r in kept if r["status"] == "CLOSED"], "exit_fill_basis"),
+                    "not_entered_reasons": _count([{"r": r["replay_reason"].split(":")[0]} for r in mine
+                                                   if not r["admitted"]], "r"),
+                    "label": "DESCRIPTIVE (no rate, no test; families pooled only in this total)"}
+    base = out.get(baseline)
+    for total in out.values():
+        total["vs_current"] = None if base is None else {
+            "net_r": round(total["net_r"] - base["net_r"], 4),
+            "net_rupees_1_lot": round(total["net_rupees_1_lot"] - base["net_rupees_1_lot"], 2),
+            "entered": total["entered"] - base["entered"]}
+    return list(out.values())
+
+
+def _replay_rows(conn, ids: list[str] | None = None, sessions: list[str] | None = None) -> list[dict]:
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='paper_replay'").fetchone():
+        return []
+    rows = [dict(r) for r in conn.execute("SELECT * FROM paper_replay ORDER BY session, entry_at, rule_version_id, idea_id")]
+    return [r for r in rows if (ids is None or r["rule_version_id"] in ids)
+            and (sessions is None or r["session"] in sessions)]
+
+
+def _replay_envelope(**body) -> dict:
+    from orchestrator.paper_replay import LABEL as REPLAY_LABEL, NOTE as REPLAY_NOTE
+    return {"schema": SCHEMA_VERSION, "label": REPLAY_LABEL, "basis": "REPLAY", "kind": "REPLAY", "simulated": True,
+            "decision_support_only": True, "orders": "none: the paper ledger never places, modifies or cancels an order",
+            "live_rule_change": "none: a REPLAY score never changes a live rule; the owner decides from it",
+            "note": REPLAY_NOTE, **body}
+
+
+def replay_scores_view(ledger: PaperLedger, ids: list[str] | None = None, sessions: list[str] | None = None) -> dict:
+    """GET body (kind=REPLAY) and the CLI's report. Read only (never creates the ledger file or table)."""
+    if not ledger.exists():
+        return _replay_envelope(status="UNAVAILABLE", reason="the paper ledger has not been built yet")
+    with ledger.read() as conn:
+        rows = _replay_rows(conn, ids, sessions)
+    if not rows:
+        return _replay_envelope(status="UNAVAILABLE", reason="no REPLAY run stored (python -m orchestrator.paper_replay)")
+    return _replay_envelope(status="OK", rule_versions=sorted({r["rule_version_id"] for r in rows}),
+                            sessions=sorted({r["session"] for r in rows}), **score_replay(rows))
+
+
 def _rows(conn, session: str | None = None) -> list[dict]:
     sql = "SELECT * FROM paper_ledger" + (" WHERE session=?" if session else "") + " ORDER BY session, entry_at, idea_id"
     return [dict(r) for r in conn.execute(sql, (session,) if session else ())]
@@ -135,6 +244,21 @@ def scores_view(ledger: PaperLedger) -> dict:
         runs = [dict(r) for r in conn.execute("SELECT session, built_at, rows, live_rows, open_rows FROM paper_ledger_runs"
                                               " ORDER BY session")]
     return _envelope(status="OK", sessions=[r["session"] for r in runs], runs=runs, **score(rows))
+
+
+def replay_session_view(ledger: PaperLedger, session: str) -> dict:
+    """GET body (kind=REPLAY): every candidate's REPLAY rows of one source session. Read only."""
+    if not ledger.exists():
+        return _replay_envelope(status="UNAVAILABLE", session=session, reason="the paper ledger has not been built yet",
+                                items=[])
+    with ledger.read() as conn:
+        rows = _replay_rows(conn, sessions=[session])
+    import json
+    for r in rows:
+        r["targets"] = json.loads(r.pop("targets_json") or "[]")
+        r["levels_valid"], r["admitted"] = bool(r["levels_valid"]), bool(r["admitted"])
+    return _replay_envelope(status="OK" if rows else "UNAVAILABLE", session=session, items=rows,
+                            **({} if rows else {"reason": "no REPLAY run for this session"}))
 
 
 def session_view(ledger: PaperLedger, session: str) -> dict:

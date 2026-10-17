@@ -134,6 +134,40 @@ def expectancy_interval(values: Sequence[float], sessions: Sequence[str] | None 
     mean = sum(vals) / len(vals)
     if len(vals) < 2:
         return {"n": len(vals), "mean": round(mean, 4), "ci": None}
+    means, unit = _resampled_means(vals, sessions, samples, seed)
+    alpha = (1.0 - float(ci_level)) / 2.0
+    lo = means[min(len(means) - 1, int(alpha * len(means)))]
+    hi = means[min(len(means) - 1, int((1.0 - alpha) * len(means)))]
+    return {"n": len(vals), "mean": round(mean, 4), "ci": [round(lo, 4), round(hi, 4)], "resampled": unit}
+
+
+def expectancy_p_value(values: Sequence[float], sessions: Sequence[str] | None = None, samples: int = 2000,
+                       seed: int = 293) -> float | None:
+    """One-sided bootstrap p of "mean <= 0" from the SAME resamples as :func:`expectancy_interval` (share of
+    resampled means <= 0, floor 1 / (samples + 1)). None below two values (T-831 REPLAY variant comparisons)."""
+    vals = [float(v) for v in values]
+    if len(vals) < 2:
+        return None
+    means, _ = _resampled_means(vals, sessions, samples, seed)
+    return round((sum(1 for m in means if m <= 0) + 1) / (len(means) + 1), 6)
+
+
+def holm(pvals: dict, alpha: float = 0.05) -> dict:
+    """Holm step-down over the compared variants: {key: (adjusted p, rejected)}. Keys with p None are not tested
+    (Holm 1979, Scand. J. Statist. 6:65-70: adjusted p_(i) = max over j <= i of min(1, (m - j + 1) p_(j)))."""
+    items = sorted(((k, p) for k, p in pvals.items() if p is not None), key=lambda kv: (kv[1], str(kv[0])))
+    m = len(items)
+    out, running, stop = {}, 0.0, False
+    for i, (k, p) in enumerate(items):
+        running = max(running, min(1.0, (m - i) * float(p)))
+        out[k] = (round(running, 6), (not stop) and running <= alpha)
+        stop = stop or running > alpha
+    return out
+
+
+def _resampled_means(vals: list[float], sessions: Sequence[str] | None, samples: int, seed: int
+                     ) -> tuple[list[float], str]:
+    """Sorted bootstrap means: whole sessions resampled when ``sessions`` has >= 2 distinct values, else trades."""
     rng = random.Random(seed)
     if sessions is not None and len(set(sessions)) >= 2:
         groups: dict[str, list[float]] = {}
@@ -154,10 +188,7 @@ def expectancy_interval(values: Sequence[float], sessions: Sequence[str] | None 
         means = [sum(vals[rng.randrange(n)] for _ in range(n)) / n for _ in range(int(samples))]
         unit = "trade"
     means.sort()
-    alpha = (1.0 - float(ci_level)) / 2.0
-    lo = means[min(len(means) - 1, int(alpha * len(means)))]
-    hi = means[min(len(means) - 1, int((1.0 - alpha) * len(means)))]
-    return {"n": len(vals), "mean": round(mean, 4), "ci": [round(lo, 4), round(hi, 4)], "resampled": unit}
+    return means, unit
 
 
 def excursion_summary(rows: Iterable[dict]) -> dict:

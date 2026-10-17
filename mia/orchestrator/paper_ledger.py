@@ -6,7 +6,8 @@ recorded evidence for the scorer (orchestrator/paper_scores.py, T-830) and the p
 
 Source: the session outcomes read model (orchestrator/session_outcomes.build; idea events + idea_outcomes), read only.
 One row per ENTERED idea (outcome != NOT_ENTERED). LIVE rows and non-LIVE rows (REPLAY / SIMULATED / DEMO) are kept
-apart by ``provenance``; the scorer counts LIVE rows only.
+apart by ``provenance``; the scorer counts LIVE rows only. T-831 REPLAY rows of candidate rule versions are written by
+orchestrator/paper_replay.py to their own table (``paper_replay``) of the same file and are never read by this ledger.
 
 Fills (every price says where it came from):
 * entry_fill_basis ALERT_QUOTE: the live ask (bid for a short) the inbox recorded when the entry card was first shown
@@ -151,29 +152,32 @@ def tape_entry_quote(tape, symbol: str | None, at: datetime | None, side: str) -
     return {"price": price, "at": recorded.isoformat()}
 
 
-def entry_fill(row: dict, tape) -> tuple[float | None, str | None, str | None]:
-    """(price, basis, quote time) of the paper entry: ALERT_QUOTE, else TAPE, else FALLBACK (the card's entry)."""
+def entry_fill(row: dict, tape, alert_quote: bool = True) -> tuple[float | None, str | None, str | None]:
+    """(price, basis, quote time) of the paper entry: ALERT_QUOTE, else TAPE, else FALLBACK (the card's entry).
+    T-831 REPLAY (``alert_quote=False``): the recorded tape within TAPE_WINDOW_S, else CANDLE (the card's entry, the
+    candle trigger); a replayed rule version is filled from the recorded market, not from a card it did not show."""
     side = row.get("side") or "BUY"
-    card = _entry_card(row) or {}
-    price = _num(card.get("ask") if side == "BUY" else card.get("bid"))
-    if price is not None and price > 0:
-        return price, "ALERT_QUOTE", card.get("quote_as_of")
+    if alert_quote:
+        card = _entry_card(row) or {}
+        price = _num(card.get("ask") if side == "BUY" else card.get("bid"))
+        if price is not None and price > 0:
+            return price, "ALERT_QUOTE", card.get("quote_as_of")
     quote = tape_entry_quote(tape, row.get("tradingsymbol"), _at(row.get("entry_at")), side)
     if quote is not None:
         return quote["price"], "TAPE", quote["at"]
     entry = _num(row.get("entry"))
-    return entry, ("FALLBACK" if entry is not None else None), None
+    return entry, (("FALLBACK" if alert_quote else "CANDLE") if entry is not None else None), None
 
 
-def paper_row(row: dict, session: str, costs_cfg: dict | None, tape) -> dict:
-    """One ledger row from one session_outcomes item (an entered idea)."""
+def paper_row(row: dict, session: str, costs_cfg: dict | None, tape, alert_quote: bool = True) -> dict:
+    """One ledger row from one session_outcomes item (an entered idea). ``alert_quote=False``: T-831 REPLAY fills."""
     side = str(row.get("side") or "BUY").upper()
     sign = 1 if side == "BUY" else -1
     card_entry, stop = _num(row.get("entry")), _num(row.get("stop"))
     targets = [t for t in (row.get("targets") or []) if _num(t) is not None]
     valid = bool(row.get("levels_valid")) and card_entry is not None and stop is not None
     risk = abs(card_entry - stop) if valid and card_entry != stop else None
-    fill, fill_basis, quote_at = entry_fill(row, tape)
+    fill, fill_basis, quote_at = entry_fill(row, tape, alert_quote)
     status = "CLOSED" if row.get("exit_type") and row.get("outcome") != "OPEN" else "OPEN"
     exit_fill = exit_basis = None
     if status == "CLOSED":
@@ -218,8 +222,9 @@ def paper_row(row: dict, session: str, costs_cfg: dict | None, tape) -> dict:
             "net_rupees_1_lot": net, "net_r": net_r, "cost_basis": cost_basis}
 
 
-def build_rows(store, session: date, costs_cfg: dict | None, tape_roots=None) -> tuple[list[dict], dict]:
-    """(ledger rows, tape basis) for one session, from the session outcomes read model (read only)."""
+def entered_items(store, session: date, costs_cfg: dict | None, tape_roots=None) -> tuple[list[dict], object, dict]:
+    """(entered session_outcomes items, the session's quote tape or None, tape basis), read only. Shared by the LIVE
+    ledger (build_rows) and the T-831 REPLAY (orchestrator/paper_replay.py): one source of the recorded session."""
     from orchestrator import session_outcomes
     report = session_outcomes.build(store, session, costs_cfg, limit=2000,
                                     **({} if tape_roots is None else {"tape_roots": tape_roots}))
@@ -229,6 +234,12 @@ def build_rows(store, session: date, costs_cfg: dict | None, tape_roots=None) ->
                             else session_outcomes.session_tape(session, tape_roots))
     else:
         tape, tape_basis = None, {"status": "NOT_NEEDED", "reason": "no entered idea", "files": 0}
+    return entered, tape, tape_basis
+
+
+def build_rows(store, session: date, costs_cfg: dict | None, tape_roots=None) -> tuple[list[dict], dict]:
+    """(ledger rows, tape basis) for one session, from the session outcomes read model (read only)."""
+    entered, tape, tape_basis = entered_items(store, session, costs_cfg, tape_roots)
     rows = [paper_row(r, session.isoformat(), costs_cfg, tape) for r in entered]
     rows.sort(key=lambda r: (str(r["entry_at"] or ""), r["idea_id"]))
     return rows, tape_basis
