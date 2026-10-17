@@ -25,7 +25,7 @@ async function useFixtures(page: import('@playwright/test').Page) {
   });
 }
 
-test('desktop navigation is only the nine page tabs, with no More dropdown at 1366 or 1673', async ({page}) => {
+test('desktop navigation has nine page tabs and the clock, with no More dropdown at 1366 or 1673', async ({page}) => {
   await useFixtures(page);
   const expectedTabs = [
     ['Dashboard', 'Dashboard'], ['Desk', 'Desk'], ['Trades', 'Trades'], ['Market insight', 'Insight'],
@@ -36,6 +36,9 @@ test('desktop navigation is only the nine page tabs, with no More dropdown at 13
     await page.goto('/dashboard', {waitUntil: 'domcontentloaded'});
     const tabs = page.getByRole('navigation', {name: 'Page tabs'});
     await expect(tabs).toBeVisible();
+    const headerClock = page.locator('[data-shell="v2"] > header [data-chip="clock"]');
+    await expect(headerClock).toContainText('10:00:00 IST');
+    await expect(page.locator('[data-shell="v2"] > footer [data-chip="clock"]')).toHaveCount(0);
     await expect(tabs.locator('a')).toHaveCount(9);
     for (const [name, visibleText] of expectedTabs) {
       const tab = tabs.getByRole('link', {name, exact: true});
@@ -100,6 +103,8 @@ test('phone uses a compact page menu and keeps the footer visible', async ({page
   await page.goto('/dashboard', {waitUntil: 'domcontentloaded'});
   await expect(page).toHaveTitle('Dashboard · MarketMind');
   await expect(page.locator('[data-shell="v2"] > footer')).toBeVisible();
+  await expect(page.locator('[data-shell="v2"] > header [data-chip="clock"]')).toContainText('10:00:00 IST');
+  await expect(page.locator('[data-shell="v2"] > footer [data-chip="clock"]')).toHaveCount(0);
   const menu = page.getByRole('button', {name: 'Open page menu'});
   await expect(menu).toBeVisible();
   await expect(page.locator('[data-shell="v2"] > footer [data-control="sound"]')).toHaveAttribute('data-live', 'true');

@@ -78,7 +78,8 @@
 .pillIcon { flex: none; }
 
 @media (pointer: coarse) { .why { min-height: 44px; } }
-.clock { margin-left: auto; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 14px; color: var(--sh-tx); white-space: nowrap; }
+.headerClock { position: absolute; top: 50%; right: 12px; min-width: calc(12ch + 4px); transform: translateY(-50%); text-align: right;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 14px; color: var(--sh-tx); white-space: nowrap; }
 .dim { color: var(--sh-dim); font-weight: 400; }
 .grow { flex: 1 1 auto; }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -120,14 +121,11 @@
   .footerMeta { white-space: nowrap; padding-block: 0; }
   .pillReserve, .whyReserve { display: none; }
   /* T-663: the strip is right-aligned, so anything that appears after mount moves its left edge (a layout shift). The
-     phase "why?" (shown once the phase is known) and the IST clock (empty until mount, "HH:MM:SS IST" after) keep their
-     exact width from the first paint. */
+     phase "why?" keeps its exact width from first paint; the header clock reserves its own width. */
   .whyReserve[data-why='phase'] { display: inline-block; flex: none; padding: 0; min-width: 24px; }
-  .clock { min-width: calc(12ch + 4px); }
   .stripLine { min-width: 0; }
   .stripLine { flex-wrap: nowrap; gap: 4px; }
   .lineBreak, .strip .grow { display: none; }
-  .clock { order: 2; margin-left: 0; padding-left: 4px; }
   .controls { order: 3; flex: none; flex-wrap: nowrap; gap: 4px; }
   .controls .btn, .seg button { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; padding: 3px 7px; }
   .refreshText, .ctlText, .whyWord { display: none; }
@@ -177,7 +175,7 @@
     gap: 4px 8px; min-height: 112px; align-items: center; }
   .stripLine > [data-testid='shell-page-name'] { grid-column: 1 / -1; grid-row: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .stripLine > [data-chip='phase'] { grid-column: 1; grid-row: 2; }
-  .stripLine > [data-chip='clock'] { grid-column: 2; grid-row: 2; justify-self: end; }
+  .headerClock { right: auto; left: 12px; text-align: left; }
   .stripLine > [data-chip='kite'] { grid-column: 1; grid-row: 3; }
   .stripLine > [data-chip='data'] { grid-column: 2; grid-row: 3; justify-self: end; }
   .stripLine > [data-chip='mode'] { grid-column: 1; grid-row: 4; }
