@@ -26,7 +26,7 @@ export function Term({ id, onOpen, children }) {
 export function Kv({ rows }) {
   return (
     <dl className={s.kv}>
-      {rows.filter(Boolean).map(([k, v, cls]) => <div key={k}><dt>{k}</dt><dd className={cls ? s[cls] : undefined}>{v}</dd></div>)}
+      {rows.filter(Boolean).map(([k, v, cls, tip]) => <div key={k}><dt title={tip}>{k}</dt><dd className={cls ? s[cls] : undefined}>{v}</dd></div>)}
     </dl>
   );
 }

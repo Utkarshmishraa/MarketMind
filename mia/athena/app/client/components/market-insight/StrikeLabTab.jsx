@@ -46,7 +46,7 @@ export function QuadrantChart({ strikes, symbol, onPick, emptyText }) {
       <text x={12} y={m.t + ih / 2} fontSize="11" textAnchor="middle" fill="var(--muted)" transform={`rotate(-90 12 ${m.t + ih / 2})`}>Price change % →</text>
       {strikes.map((x, i) => {
         const rad = r(isNum(x.volume) ? x.volume : 0);
-        const b = buildupLabel(x.buildup_type);
+        const b = buildupLabel(x.buildup_type, x.option_type);
         return (
           <g key={`${x.strike}-${x.option_type}-${i}`} transform={`translate(${fx(x.oi_pchange || 0)}, ${fy(x.price_pchange || 0)})`}
             onMouseEnter={() => onPick && onPick(x)} onClick={() => onPick && onPick(x)} style={{ cursor: 'pointer' }}>
@@ -65,7 +65,7 @@ export function StrikeCard({ x }) {
   if (!x) return <p className={`${s.tiny} ${s.muted}`}>Hover or tap a bubble for its numbers.</p>;
   return (
     <div className={s.hud}>
-      <Pill>{x.option_type}</Pill><strong>{fmtStrike(x.strike)}</strong>{x.is_atm ? <Pill tone="watch">ATM strike</Pill> : null}<BuildupPill value={x.buildup_type} />
+      <Pill>{x.option_type}</Pill><strong>{fmtStrike(x.strike)}</strong>{x.is_atm ? <Pill tone="watch">ATM strike</Pill> : null}<BuildupPill value={x.buildup_type} side={x.option_type} />
       <span>LTP (price): <b>{rupees(x.ltp)} ({x.price_pchange >= 0 ? '+' : ''}{x.price_pchange}%)</b></span>
       <span>Open interest: <b>{lakhs(x.oi)} ({x.oi_pchange >= 0 ? '+' : ''}{x.oi_pchange}%)</b></span>
       <span>OI change: <b>{lakhs(x.oi_chg, { sign: true })}</b></span>

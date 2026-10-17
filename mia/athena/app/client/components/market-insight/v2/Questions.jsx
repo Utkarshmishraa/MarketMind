@@ -16,7 +16,7 @@ import { visibleStrikes } from '../OiAnalyticsTab';
 import { BuildupPill } from '../ui';
 import { DASH, enumLabel, fixed, isNum, lakhs, price, rupees, signed, strike as fmtStrike } from '../lib/format';
 import { formatOiLakh } from './oi-format';
-import { AGREEMENT_NOTE, RULE_MATCH, SCORE_NOTE } from '../lib/labels';
+import { AGREEMENT_NOTE, MODEL_IV_LABEL, PCR_BAND, RULE_MATCH, SCORE_NOTE, UNCALIBRATED, modelIvNote, patternText } from '../lib/labels';
 
 // T-392.3 / T-392.4: five questions plus Reference. Each opens with a factual answer card, then the detail panels taken
 // from the old tabs (labelled "from <old tab>"), then on-demand chart drawers. Every field of the T-387 checklist sits
@@ -25,12 +25,17 @@ import { AGREEMENT_NOTE, RULE_MATCH, SCORE_NOTE } from '../lib/labels';
 export const OLD_TAB = Object.fromEntries(SOURCE_PANELS);   // id -> source panel label for field provenance
 const qTitle = id => QUESTIONS.find(q => q.id === id)?.title;
 
+// T-898 (audit M18): the meta line names the answer's own baseline. Chain answers (q1, q3, q5) compare with the previous
+// session; the ATM ±2 build-up and the rule readings (q2, q4, ref) are measured since the first snapshot of the same day.
+const SAME_DAY = new Set(['q2', 'q4', 'ref']);
+
 function Answer({ id, ctx, lead }) {
   const st = cardState(ctx.mainQuery?.(id), ctx);
+  const delta = SAME_DAY.has(id) ? (ctx.windowText || 'since the first snapshot of the session') : ctx.baselineText;
   return (
     <AnswerCard title={qTitle(id)} lead={lead} teach={TEACH[id]} learn={ctx.learn} whyOpen={ctx.aWhy} onWhy={ctx.actions.toggleAWhy}
       onTerm={ctx.actions.openTerm} tour={ctx.tourTarget === 'answer'}
-      meta={<>{ctx.symbol} · <StateLine st={st} /> · Δ {ctx.baselineText} · <Term id="kite" onOpen={ctx.actions.openTerm}>Kite-derived</Term></>} />
+      meta={<>{ctx.symbol} · <StateLine st={st} /> · Δ {delta} · <Term id="kite" onOpen={ctx.actions.openTerm}>Kite-derived</Term></>} />
   );
 }
 
@@ -129,41 +134,40 @@ export function Q2View({ ctx }) {
   const atmRow = rows.find(r => r.strike === entry?.atm_strike);
   return (
     <>
-      <Answer id="q2" ctx={ctx} lead={answerQ2(counts, ctx.baselineText)} />
-      <Card title={`Build-up near the money · ATM ±2 · ${ctx.baselineText}`} from={`${OLD_TAB['atm-signals']}, ${OLD_TAB.chain}`}>
+      <Answer id="q2" ctx={ctx} lead={answerQ2(counts, ctx.windowText)} />
+      <Card title={`Build-up near the money · ATM ±2 · ${ctx.windowText}`} from={`${OLD_TAB['atm-signals']}, ${OLD_TAB.chain}`}>
         <div className={s.tblWrap}>
           <table className={s.tbl}>
             {/* T-608: OI with its Δ and lots in one cell, LTP with its class in one cell (7 columns instead of 11), so it never scrolls sideways */}
             <thead><tr><th className={s.n}>CE OI · ΔOI · lots</th><th>CE LTP · class</th><th className={s.k}>Strike</th>
-              <th>PE LTP · class</th><th className={s.n}>PE OI · ΔOI · lots</th><th className={s.n}>Strike PCR</th><th className={s.wrapHead}>Dominant writer</th></tr></thead>
+              <th>PE LTP · class</th><th className={s.n}>PE OI · ΔOI · lots</th><th className={s.n}>Strike PCR</th></tr></thead>
             <tbody>
               {rows.length ? rows.map(r => (
                 <tr key={r.strike} data-atm={r.strike === entry?.atm_strike ? 'true' : 'false'}>
                   <td className={s.n}>{r.call?.oi_formatted || lakhs(r.call?.oi)} <span className={s.dim}>Δ {r.call?.oi_chg_formatted || DASH}</span><br /><span className={s.dim}>{lotsText(r.call?.oi, lotSize)}</span></td>
-                  <td><span className={s.num}>{rupees(r.call?.ltp, 1)}</span><br /><BuildupPill value={r.call?.buildup} /></td>
+                  <td><span className={s.num}>{rupees(r.call?.ltp, 1)}</span><br /><BuildupPill value={r.call?.buildup} side="CE" /></td>
                   <td className={s.k}>{fmtStrike(r.strike)}{r.step_tag ? <><br /><span className={s.dim}>{r.step_tag}</span></> : null}</td>
-                  <td><span className={s.num}>{rupees(r.put?.ltp, 1)}</span><br /><BuildupPill value={r.put?.buildup} /></td>
+                  <td><span className={s.num}>{rupees(r.put?.ltp, 1)}</span><br /><BuildupPill value={r.put?.buildup} side="PE" /></td>
                   <td className={s.n}>{r.put?.oi_formatted || lakhs(r.put?.oi)} <span className={s.dim}>Δ {r.put?.oi_chg_formatted || DASH}</span><br /><span className={s.dim}>{lotsText(r.put?.oi, lotSize)}</span></td>
-                  <td className={s.n}>{fixed(r.strike_pcr, 2)}</td><td className={s.wrapCell}>{r.dominant_writer || DASH}</td>
+                  <td className={s.n}>{fixed(r.strike_pcr, 2)}</td>
                 </tr>
-              )) : <tr><td colSpan={7} className={s.mu}>No ATM ±2 rows for {ctx.symbol} yet{entry?.reason ? `: ${entry.reason}` : ''}.</td></tr>}
+              )) : <tr><td colSpan={6} className={s.mu}>No ATM ±2 rows for {ctx.symbol} yet{entry?.reason ? `: ${entry.reason}` : ''}.</td></tr>}
             </tbody>
           </table>
         </div>
-        <p className={s.caveat}>Counts: calls {countsWords(counts.ce)}; puts {countsWords(counts.pe)}. Strike PCR = put OI ÷ call OI at that one strike. Build-up = the service&apos;s price-vs-OI quadrant: consistent with, not proof of, who traded.</p>
+        <p className={s.caveat}>Counts: calls {countsWords(counts.ce)}; puts {countsWords(counts.pe)}. Strike PCR = put OI ÷ call OI at that one strike. ΔOI and classes {ctx.windowText} (first recorded snapshot of the day). Build-up = the service&apos;s price-vs-OI quadrant: consistent with, not proof of, who traded.</p>
       </Card>
       <div className={s.two}>
         <Card title="OI-change premium flow" from={OLD_TAB['smart-money']}>
           <SmartMoneyBlock symbol={ctx.symbol} sm={data.smartMoney?.data} error={data.smartMoney?.error} loading={data.smartMoney?.loading} oiData={oi} session={ctx.session} now={ctx.now} />
         </Card>
-        <Card title="Writer pressure and dominant writer" from={`${OLD_TAB['oi-analytics']}, ${OLD_TAB['atm-signals']}`}>
+        <Card title="Share of open OI" from={`${OLD_TAB['oi-analytics']}, ${OLD_TAB['atm-signals']}`}>
           <Kv rows={[
-            ['Writer pressure (OI share)', pressure ? `${pressure.put_writer_pressure_pct}% PE : ${pressure.call_writer_pressure_pct}% CE` : DASH],
-            ['Dominant side', pressure ? enumLabel(pressure.dominant_side) : DASH],
-            ['Dominant writer at ATM', atmRow?.dominant_writer || DASH],
+            ['OI share (recorded ATM ±20 window)', pressure ? `calls ${pressure.call_writer_pressure_pct} % · puts ${pressure.put_writer_pressure_pct} %` : DASH],
+            ['Strike PCR at ATM', isNum(atmRow?.strike_pcr) ? fixed(atmRow.strike_pcr, 2) : DASH],
             ['Flow agreement index', isNum(data.smartMoney?.data?.agreement_index) ? `${Math.round(data.smartMoney.data.agreement_index)} / 100 · not a probability` : DASH],
           ]} />
-          <p className={s.caveat}>Share of open OI; who holds or wrote it is not observable. {AGREEMENT_NOTE}</p>
+          <p className={s.caveat}>Share of open OI; OI does not show who wrote or holds a contract. {AGREEMENT_NOTE}</p>
         </Card>
       </div>
       <Launchers ctx={ctx} ids={['lab', 'smartOi']} />
@@ -199,12 +203,12 @@ export function Q3View({ ctx }) {
       <Card title={`Liquidity and cost · ${contract ? `${fmtStrike(contract.strike)} ${contract.type}` : DASH}`} from={OLD_TAB.chain}>
         <LiquidityVisual checks={checks} chainSt={chainSt} oiChange={liq?.oiChange} baselineText={ctx.baselineText} configLoaded={Boolean(config)} />
         <Kv rows={[
-          ['IV', frozen.frozen ? 'UNAVAILABLE after the index freeze (spot frozen)' : liq && isNum(liq.iv) ? `${fixed(liq.iv, 1)}% · percentile n/a until 20 sessions (T-320)` : DASH, frozen.frozen ? 'act' : undefined],
+          // T-898 (audit M31): a model value on spot with no dividend; the tooltip says NSE's chain IV uses another rate
+          [`${MODEL_IV_LABEL} ⓘ`, frozen.frozen ? 'UNAVAILABLE after the index freeze (spot frozen)' : liq && isNum(liq.iv) ? `${fixed(liq.iv, 1)}% · percentile n/a until 20 sessions (T-320)` : DASH, frozen.frozen ? 'act' : undefined, modelIvNote(chain?.iv_basis)],
           ['Delta / theta per lot (model)', 'UNAVAILABLE: the Insight feed carries no per-strike delta or theta'],
           ['Lots the Kite cash allows', 'UNAVAILABLE on this page (sizing facts live on the desk, T-882)'],
-          ['Largest OI in the way', !way ? DASH : way.ahead
-            ? `${way.type === 'CE' ? 'call' : 'put'} ${fmtStrike(way.strike)}${way.weak ? ' (WEAK)' : ''} · ${Math.abs(way.pts)} pts ${way.type === 'CE' ? 'above' : 'below'} the strike`
-            : `none ahead: the largest ${way.type === 'CE' ? 'call' : 'put'} OI (${fmtStrike(way.strike)}) is ${Math.abs(way.pts)} pts ${way.type === 'CE' ? 'below' : 'above'} the strike`],
+          [`Largest ${contract?.type === 'PE' ? 'put' : 'call'} OI`, !way ? DASH
+            : `${fmtStrike(way.strike)}${way.weak ? ' (WEAK)' : ''} · ${Math.abs(way.pts)} pts ${(way.type === 'CE') === way.ahead ? 'above' : 'below'} the strike`],
           ['Expiry', expiryNote],
         ]} />
         <p className={s.caveat}>Bid and ask come from Kite market depth in the chain snapshot (options.py best bid/ask). Limits: risk.yaml option_quality (UNVALIDATED), read in lots the way the Orchestrator gate reads them; the gate re-reads the live quote at approval. Decision support only.</p>
@@ -304,25 +308,27 @@ export function Q4View({ ctx }) {
   const d = data.decision?.data || {};
   const rows = [...(entry?.strikes_matrix || [])].sort((a, b) => a.strike - b.strike);
   const weights = d.factor_notes?.weights_pct || {};
+  const cut = entry?.cutoffs || {}, dcut = d.cutoffs || {};
   return (
     <>
       <Answer id="q4" ctx={ctx} lead={answerQ4(entry, d)} />
       <Card title="Rule readings · ATM ±2" from={OLD_TAB['atm-signals']}>
         <div className={`${s.tblWrap} ${s.ruleTable}`}>
           <table className={s.tbl}>
-            <thead><tr><th>Strike</th><th>Reading</th><th className={s.n}>Score (uncalibrated)</th><th>Band</th><th>Why</th></tr></thead>
+            <thead><tr><th>Strike</th><th>Reading</th><th className={s.n}>Score ({UNCALIBRATED})</th><th>Band</th><th>Why</th></tr></thead>
             <tbody>
               {rows.length ? rows.map(r => (
                 <tr key={r.strike}>
                   <td>{fmtStrike(r.strike)}{r.step_tag ? ` · ${r.step_tag}` : ''}</td>
-                  <td>{r.signal?.action && r.signal.action !== 'NEUTRAL' ? `${RULE_MATCH}: ${r.signal.action_label || enumLabel(r.signal.action)}` : 'No rule met'}</td>
+                  <td>{r.signal?.action && r.signal.action !== 'NEUTRAL' ? `${RULE_MATCH}: ${patternText(r.signal, fmtStrike(r.strike))}` : 'No rule met'}</td>
                   <td className={s.n}>{isNum(r.signal?.tqs_score) ? `${r.signal.tqs_score} /100` : DASH}</td>
-                  <td>{r.signal?.score_band || DASH}</td><td className={s.wrap}>{r.signal?.reason || DASH}</td>
+                  <td>{r.signal?.score_band ? `${r.signal.score_band}${r.signal.score_band === 'NEUTRAL' ? '' : ` · ${UNCALIBRATED}`}` : DASH}</td><td className={s.wrap}>{r.signal?.reason || DASH}</td>
                 </tr>
               )) : <tr><td colSpan={5} className={s.mu}>No rule readings yet.</td></tr>}
             </tbody>
           </table>
         </div>
+        <p className={s.caveat} data-testid="mi-rule-cutoffs">Cut-offs {UNCALIBRATED}: rule score ≥ {cut.rule_score_min ?? 65} (≤ {100 - (cut.rule_score_min ?? 65)}), or ≥ {cut.short_buildup_score_min ?? 55} for a short build-up pattern; band HIGH ≥ {cut.band_high_at_least ?? 85}, MEDIUM ≥ {cut.band_medium_at_least ?? 70}; direction ≥ {dcut.direction_bullish_at_least ?? 60} / ≤ {dcut.direction_bearish_at_most ?? 40}; PCR votes ≥ {fixed(dcut.pcr_bullish_above ?? PCR_BAND.bullishAbove, 2)} / ≤ {fixed(dcut.pcr_bearish_below ?? PCR_BAND.bearishBelow, 2)}. No primary source; nothing fitted to outcomes.</p>
         <p className={s.caveat}>{SCORE_NOTE} No rule here has a measured edge. {entry?.top_recommendation?.label ? `Top rule match: ${entry.top_recommendation.strike || ''} (${entry.top_recommendation.label}).` : ''}</p>
       </Card>
       <Card title="Confluence and radar · uncalibrated" from={OLD_TAB.signals}>
@@ -331,8 +337,8 @@ export function Q4View({ ctx }) {
           ['Rule agreement index', isNum(d.agreement_index) ? `${Math.round(d.agreement_index)} / 100 · not a probability` : DASH],
           ['Corridor confluence (uncalibrated)', isNum(d.confluence_score) ? `${d.confluence_score} / 100` : DASH],
           ['Radar weights (uncalibrated)', Object.keys(weights).length ? Object.entries(weights).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(' · ') : DASH],
-          ['Factor scores', d.factors ? Object.entries(d.factors).map(([k, v]) => `${k.replace(/_score$/, '').replace(/_/g, ' ')} ${v}`).join(' · ') : DASH],
-          ['Direction · state', `${d.direction || DASH} · ${d.operational_state || DASH}`],
+          ['Factor scores', d.factors ? Object.entries(d.factors).map(([k, v]) => `${k.replace(/_score$/, '').replace(/_/g, ' ')} ${isNum(v) ? v : 'not scored'}`).join(' · ') : DASH],
+          ['Direction · state', `${d.direction || DASH} (${UNCALIBRATED} ≥ ${dcut.direction_bullish_at_least ?? 60} / ≤ ${dcut.direction_bearish_at_most ?? 40}) · ${d.operational_state || DASH}`],
           ['Regime', d.regime_title || DASH],
         ]} />
         <p className={s.caveat}>{d.agreement_note || AGREEMENT_NOTE} The rule agreement index is a different number from the flow agreement index in the band.</p>
@@ -377,10 +383,10 @@ export function RefView({ ctx }) {
   const { data } = ctx;
   return (
     <>
-      <Answer id="ref" ctx={ctx} lead="Material kept for comparison, not used in session: the original seller view and paper bot." />
+      <Answer id="ref" ctx={ctx} lead="Material kept for comparison, not used in session: the original radar's score breakdown and paper bot." />
       <details className={s.details}>
-        <summary>Seller view (reference, not MarketMind&apos;s ideas) <span className={s.from}>from {OLD_TAB.signals}</span></summary>
-        <p className={s.caveat}>The original radar&apos;s option-seller and buyer strategies, as the service builds them. Model POP is a risk-neutral model value, not a measured hit rate. MarketMind&apos;s ideas are long options only. Decision support only.</p>
+        <summary>Radar score breakdown (reference, {UNCALIBRATED}) <span className={s.from}>from {OLD_TAB.signals}</span></summary>
+        <p className={s.caveat}>The original radar&apos;s confluence score and factors, as the service computes them. Its strategy cards are removed (T-898): no strategy suggestion on this page. MarketMind&apos;s ideas are long options only. Decision support only.</p>
         <SignalBlock symbol={ctx.symbol} sig={data.decision?.data} error={data.decision?.error} loading={data.decision?.loading}
           spot={data.oi?.data?.spot_price ?? data.decision?.data?.spot_price} session={ctx.session} now={ctx.now} />
       </details>

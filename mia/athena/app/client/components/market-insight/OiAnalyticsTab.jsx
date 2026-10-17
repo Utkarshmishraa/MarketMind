@@ -3,10 +3,10 @@ import { useState } from 'react';
 import s from './MarketInsight.module.css';
 import { BtnGroup, DataStateBar, Empty, Panel, Stat } from './ui';
 import { DASH, enumLabel, fixed, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
-import { OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW, TIMELINE_PCR_WINDOW } from './lib/labels';
+import { OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW, TIMELINE_PCR_WINDOW, pcrBand } from './lib/labels';
 
-// Original oi_charts.js (CALL vs PUT OI ANALYTICS), per symbol of the pair: KPI strip (PCR, writer pressure, put/call
-// OI walls), the intraday OI timeline 09:15-15:40 (TOTAL / CHANGE / NET DIFF, spot on a second axis, hover HUD) and the
+// Original oi_charts.js (CALL vs PUT OI ANALYTICS), per symbol of the pair: KPI strip (PCR, share of open OI, largest put /
+// call OI; T-898: OI shows neither writers nor barriers, so no "writer" / "support" / "resistance" words), the intraday OI timeline 09:15-15:40 (TOTAL / CHANGE / NET DIFF, spot on a second axis, hover HUD) and the
 // strike OI bars (Change + Total / OI Change / Total OI, ATM ±10/15/20, spot and max-pain markers, hover HUD).
 
 const START = 9 * 60 + 15;
@@ -30,12 +30,9 @@ export function timelineSeries(points, mode) {
   return [points.map(p => p.ce_oi ?? null), points.map(p => p.pe_oi ?? null)];
 }
 
-export function pcrTone(pcr) {
-  if (!isNum(pcr)) return { tone: undefined, text: 'PCR not reported' };
-  if (pcr >= 1.1) return { tone: 'bull', text: 'Put OI heavier (≥ 1.10)' };
-  if (pcr <= 0.85) return { tone: 'bear', text: 'Call OI heavier (≤ 0.85)' };
-  return { tone: 'watch', text: 'Balanced range' };
-}
+/** T-898 (audit M4): the page's ONE PCR band (labels.js PCR_BAND, = the service's votes), UNCALIBRATED and uncoloured.
+ * Was 1.10 / 0.85 here, 1.15 / 0.85 in the ATM table and 1.2 / 0.8 in the service. */
+export const pcrTone = pcrBand;
 
 function linePath(xs, ys, fx, fy) {
   let d = '';
@@ -226,10 +223,10 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
       <div className={s.stats}>
         <Stat label={`Put / call ratio (PCR) · ${OI_ANALYTICS_PCR_WINDOW}`} value={fixed(d.pcr, 2)} tone={pt.tone}
           sub={`${pt.text} · ATM ±5 PCR ${fixed(d.pcr_atm_5, 2)} (${OI_ANALYTICS_PCR5_WINDOW})`} />
-        <Stat label="Writer pressure (OI share)" value={pressure ? `${pressure.put_writer_pressure_pct}% PE : ${pressure.call_writer_pressure_pct}% CE` : DASH}
-          sub={pressure ? `${enumLabel(pressure.dominant_side)} · share of open OI; who holds or wrote it is not observable` : 'Not reported'} />
-        <Stat label="Put support wall (largest put OI)" value={walls?.support_strike != null ? `${fmtStrike(walls.support_strike)} PE` : DASH} tone="bull" sub={wallSub(walls, 'support')} />
-        <Stat label="Call resistance wall (largest call OI)" value={walls?.resistance_strike != null ? `${fmtStrike(walls.resistance_strike)} CE` : DASH} tone="bear" sub={wallSub(walls, 'resistance')} />
+        <Stat label="OI share (calls : puts)" value={pressure ? `calls ${pressure.call_writer_pressure_pct} % : puts ${pressure.put_writer_pressure_pct} %` : DASH}
+          sub={pressure ? `share of open OI (${OI_ANALYTICS_PCR_WINDOW}); OI does not show who wrote or holds it` : 'Not reported'} />
+        <Stat label="Largest put OI" value={walls?.support_strike != null ? `${fmtStrike(walls.support_strike)} PE` : DASH} sub={wallSub(walls, 'support')} />
+        <Stat label="Largest call OI" value={walls?.resistance_strike != null ? `${fmtStrike(walls.resistance_strike)} CE` : DASH} sub={wallSub(walls, 'resistance')} />
       </div>
       {walls?.caveat ? <p className={s.caveat}>{walls.caveat}</p> : null}
       <Panel title={`${symbol} intraday OI timeline (ATM ±20 strikes)`}

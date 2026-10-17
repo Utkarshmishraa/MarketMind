@@ -65,8 +65,9 @@ def test_decision_payload_labels(tmp_path):
         assert banned not in text, banned
     assert d["agreement_index"] == m["agreement_index"]
     assert "not a probability" in d["agreement_note"].lower()
-    assert d["regime_title"].startswith("Rule match (unvalidated)")
-    assert "Score (uncalibrated)" in d["regime_description"]
+    # T-898 (audit M25b): was "Rule match (unvalidated): ... buyer-side / seller-side rule" (a role, i.e. who should trade)
+    assert d["regime_title"].startswith("Rule readings (UNCALIBRATED)") and "side rule" not in d["regime_title"]
+    assert "Score (UNCALIBRATED)" in d["regime_description"]
     # the compatibility alias exists only for the unmodified frontend and is declared as an alias
     assert d["market_certainty_pct"] == d["agreement_index"] and "alias" in d["market_certainty_pct_is"]
 

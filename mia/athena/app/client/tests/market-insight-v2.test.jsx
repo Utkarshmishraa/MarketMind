@@ -250,8 +250,13 @@ describe('expiry with the holiday shift, from the exchange calendar', () => {
     expect(t).toContain('under 1 day to the 15:30 instant');
   });
 
-  it('the ΔOI baseline names the previous session from the same calendar', () => {
-    expect(T({ q: 'q2' })).toContain('Build-up near the money · ATM ±2 · vs previous session (06 Oct)');
+  it('the chain ΔOI baseline names the previous session; the ATM build-up names its same-day window (T-898)', () => {
+    expect(T({ q: 'q1' })).toContain('vs previous session (06 Oct)');          // live chain ΔOI: previous session's close
+    const all = T({ q: 'q2' });
+    const q2 = all.slice(all.indexOf('Who is building positions?'));       // the question view (the OI butterfly is chain ΔOI)
+    // T-898 (audit M18): was 'Build-up near the money · ATM ±2 · vs previous session (06 Oct)'; the classes are since 09:15 today
+    expect(q2).toContain('Build-up near the money · ATM ±2 · since 09:15 today');
+    expect(q2).not.toContain('vs previous session');
   });
 });
 
@@ -297,22 +302,31 @@ describe('context band and questions', () => {
 
   it('Q2: build-up table both sides, counts, flow and writer pressure', () => {
     const t = T({ q: 'q2' });
-    for (const part of ['Who is building positions?', 'calls 2 long buildup (24950, 25000), 1 short buildup (25050)', 'Strike PCR', 'BALANCED OI',
-      '52.8% PE : 47.2% CE', 'Flow agreement index', 'Consistent with, not proof of, who traded']) expect(t).toContain(part);
+    // T-898 (audit M6a / M7a): was 'BALANCED OI' (dominant writer) and '52.8% PE : 47.2% CE' (writer pressure); OI shows no writer
+    for (const part of ['Who is building positions?', 'calls 2 long buildup (24950, 25000), 1 short buildup (25050)', 'Strike PCR', 'Share of open OI',
+      'calls 47.2 % · puts 52.8 %', 'Strike PCR at ATM 1.11', 'Flow agreement index', 'Consistent with, not proof of, who traded']) expect(t).toContain(part);
+    expect(t).not.toMatch(/[Ww]riter pressure|[Dd]ominant writer|[Dd]ominant side/);
   });
 
   it('Q3: bid/ask from depth, spread in ₹, ₹/lot and % against the config limit, lots, cost of 1 lot', () => {
     const t = T({ q: 'q3' });
     for (const part of ['Is this option liquid, and what does it cost?', 'bid 120.4', 'ask 120.6', '₹0.20 · 0.17% of mid · ₹15.00/lot', 'limit ≤ 2%',
       '42,667 lots · 32.00 L units', 'limit ≥ 100 lots', 'limit ≥ 500 lots', '₹9,037.5 (premium × lot 75)', 'percentile n/a until 20 sessions (T-320)',
-      'call 25200 (WEAK) · 200 pts above the strike', 'risk.yaml option_quality (UNVALIDATED)', 'Delta / theta per lot (model) UNAVAILABLE']) expect(t).toContain(part);
+      'Largest call OI 25200 (WEAK) · 200 pts above the strike', 'model IV (spot, no dividend) ⓘ', 'risk.yaml option_quality (UNVALIDATED)',
+      'Delta / theta per lot (model) UNAVAILABLE']) expect(t).toContain(part);
+    expect(t).not.toContain('in the way');   // T-898 (audit M15): was 'Largest OI in the way'
     expect(liquidity({ lastPrice: 10 }, { lotSize: 75, maxSpreadPct: 2 }).spread).toBeNull();
   });
 
   it('Q4: rule readings unvalidated, rule agreement index under its own name, scores uncalibrated', () => {
     const t = T({ q: 'q4' });
-    for (const part of ['What do the rules read?', 'Rule match (unvalidated): BUY CE 25000', 'No rule met', 'Rule agreement index', '25 / 100 · not a probability',
-      'Radar weights (uncalibrated)', 'No rule here has a measured edge', 'different number from the flow agreement index']) expect(t).toContain(part);
+    // T-898 (audit M25b): was 'Rule match (unvalidated): BUY CE 25000'
+    for (const part of ['What do the rules read?', 'Rule match (unvalidated): pattern: call-side confluence 72 (UNCALIBRATED) · 25000 CE long build-up',
+      'No rule met', 'Rule agreement index', '25 / 100 · not a probability', 'Radar weights (uncalibrated)', 'No rule here has a measured edge',
+      'different number from the flow agreement index', 'MEDIUM · UNCALIBRATED', 'BULLISH (UNCALIBRATED ≥ 60 / ≤ 40)',
+      'Cut-offs UNCALIBRATED: rule score ≥ 65 (≤ 35), or ≥ 55 for a short build-up pattern; band HIGH ≥ 85, MEDIUM ≥ 70; direction ≥ 60 / ≤ 40; PCR votes ≥ 1.20 / ≤ 0.80',
+      'wall proximity not scored', 'Δ since 09:15 today']) expect(t).toContain(part);
+    expect(t).not.toMatch(/\b(BUY|SELL)\b (CE|PE)/);
   });
 
   it('Q5: numbers answer; futures, VWAP and previous high/low UNAVAILABLE with reasons', () => {
@@ -322,12 +336,14 @@ describe('context band and questions', () => {
       'Index VWAP UNAVAILABLE (an index has no volume, D-002)']) expect(t).toContain(part);
   });
 
-  it('Reference: seller view collapsed, model POP labelled, paper bot not applicable', () => {
+  it('Reference: radar breakdown collapsed, no strategy card (T-898), paper bot not applicable', () => {
     const html = view({ q: 'ref' });
-    expect(html).toMatch(/<details[^>]*>\s*<summary[^>]*>Seller view \(reference, not MarketMind/);
+    // T-898 (audit M25b): was the "Seller view" with the iron condor, targets, stops and a model POP
+    expect(html).toMatch(/<details[^>]*>\s*<summary[^>]*>Radar score breakdown \(reference, UNCALIBRATED\)/);
     expect(html).not.toMatch(/<details[^>]*open/);
     const t = text(html);
-    expect(t).toContain('not a measured hit rate');
+    expect(t).toContain('Its strategy cards are removed (T-898)');
+    expect(t).not.toMatch(/[Ii]ron condor|Model POP|\b(Sell|Buy) \d/);
     expect(t).toContain("MarketMind's ideas are long options only");
     expect(t).toContain('NOT APPLICABLE');
   });
@@ -440,8 +456,8 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
     expect(head(q1)).toBe(5);
     expect(text(q1)).toContain('CE ΔOI (L) CE OI (L · lots) Strike PE OI (L · lots) PE ΔOI (L)');
     const q2 = view({ q: 'q2' });
-    expect(head(q2)).toBe(7);
-    expect(text(q2)).toContain('CE OI · ΔOI · lots CE LTP · class Strike PE LTP · class PE OI · ΔOI · lots Strike PCR Dominant writer');
+    expect(head(q2)).toBe(6);   // T-898: the "Dominant writer" column is gone (OI shows no writer)
+    expect(text(q2)).toContain('CE OI · ΔOI · lots CE LTP · class Strike PE LTP · class PE OI · ΔOI · lots Strike PCR');
   });
 
   it('the wide full chain and confluence tables open as drawers (no wide table inside the question panel)', () => {

@@ -13,7 +13,7 @@ import yaml
 import index_constituents
 import market_schedule
 from insight_data.kite import KiteClient, KiteError
-from insight_data.options import IST, analytics, atm_strike, option_side
+from insight_data.options import IST, IV_BASIS, analytics, atm_strike, option_side
 from quote_tape import QuoteTape
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
@@ -296,7 +296,7 @@ class InsightData:
                 "strikes": chain_rows, "source": self._source(stamps), "provider": "KITE",
                 "timestamp": as_of.isoformat() if as_of else None,
                 "oi_change_status": "READY" if prev_ready else "LOADING (previous-session OI is being fetched)",
-                "_analytics": stats}
+                "iv_basis": IV_BASIS, "_analytics": stats}
 
     def _ensure_prev_oi(self, session_day: str, tokens: list[str], day: date) -> None:
         missing = [t for t in tokens if (session_day, t) not in self._prev_oi]

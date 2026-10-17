@@ -17,6 +17,11 @@ IST = timezone(timedelta(hours=5, minutes=30))
 # T-875 (industry-standard audit 16 Oct 2026): the one dated rate in config/market_rates.yaml (RBI 91-day T-bill), the same
 # rate the Orchestrator's implied volatility uses (T-409 single source); was a hard-coded 0.065. Annual, IV only.
 RISK_FREE_RATE = market_rates.risk_free_rate()
+# T-898 (audit M31): what the IV here is. Black-Scholes on SPOT with no dividend yield at the dated rate above; NSE's own
+# option chain computes its IV with a different rate (it states 10 %, "for reference only"), so the two will differ.
+IV_BASIS = {"label": "model IV (spot, no dividend)", "model": "BLACK_SCHOLES_SPOT_NO_DIVIDEND", "risk_free_rate": RISK_FREE_RATE,
+            "rate_source": "config/market_rates.yaml (RBI 91-day T-bill)",
+            "note": "Solved here from the option's last price; NSE's option-chain IV uses a different rate and will differ."}
 
 
 def _num(value):

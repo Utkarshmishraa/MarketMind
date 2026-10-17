@@ -8,12 +8,10 @@ Signals are decision support computed from recorded Kite snapshots; they are not
 from __future__ import annotations
 
 import asyncio
-from datetime import date
 
 from fastapi import FastAPI
 
 from insight_data import signals as sg
-from insight_data.options import years_to_expiry
 from insight_data.signals_api import labels
 
 SYMBOLS = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY")
@@ -32,12 +30,34 @@ def _side(model, k, side, ott_cfg):
             "ott_state": st.get("state")}
 
 
+# T-898 (audit M25a / M25b, lead decision 17 Oct 2026): the rule outcome keeps its internal key (`action`, read by the
+# filters) but is SHOWN as a neutral pattern reading, never "BUY CE 25000" / "SELL PE 24900", and carries no target, stop
+# or credit. Every cut-off here has no primary source: UNCALIBRATED, shown with that word.
+SCORE_BAND_HIGH = 85      # UNCALIBRATED
+SCORE_BAND_MEDIUM = 70    # UNCALIBRATED
+PATTERN = {"BUY_CE": ("call", "CE", "LONG_BUILDUP"), "BUY_PE": ("put", "PE", "LONG_BUILDUP"),
+           "SELL_PE": ("put", "PE", "SHORT_BUILDUP"), "SELL_CE": ("call", "CE", "SHORT_BUILDUP")}
+BUILDUP_WORDS = {"LONG_BUILDUP": "long build-up", "SHORT_BUILDUP": "short build-up"}
+
+
+def pattern_label(action: str, k: float, tqs) -> str:
+    """'pattern: call-side confluence 72 (UNCALIBRATED) · 25000 CE long build-up': what the rule saw, no verb."""
+    side, leg, cls = PATTERN[action]
+    return f"pattern: {side}-side confluence {tqs:g} ({sg.UNCALIBRATED}) · {k:g} {leg} {BUILDUP_WORDS[cls]}"
+
+
+def cutoffs(cfg) -> dict:
+    a = cfg["atm_signals"]
+    return {"rule_score_min": a["buy_score_min"], "short_buildup_score_min": a["sell_score_min"],
+            "band_high_at_least": SCORE_BAND_HIGH, "band_medium_at_least": SCORE_BAND_MEDIUM, "status": sg.UNCALIBRATED}
+
+
 def _signal(model, cfg, k, call, put, sm):
     a = cfg["atm_signals"]
     score, spot = sm["score"], model["spot"]
     bull_min, bear_max = a["buy_score_min"], 100 - a["buy_score_min"]
     action = "NEUTRAL"
-    # T-372: a buy rule needs FRESH buying (OI rising with the premium); covering is closing, not a directional agreement
+    # T-372: a long build-up rule needs FRESH buying (OI rising with the premium); covering is closing, not agreement
     if call["opt_above_ott"] and score >= bull_min and call["buildup"] == "LONG_BUILDUP":
         action = "BUY_CE"
     elif put["opt_above_ott"] and score <= bear_max and put["buildup"] == "LONG_BUILDUP":
@@ -47,26 +67,23 @@ def _signal(model, cfg, k, call, put, sm):
     elif score <= 100 - a["sell_score_min"] and k > spot and call["buildup"] == "SHORT_BUILDUP":
         action = "SELL_CE"
     tqs = score if action in ("NEUTRAL", "BUY_CE", "SELL_PE") else round(100 - score, 1)
+    band = "NEUTRAL" if action == "NEUTRAL" else "HIGH" if tqs >= SCORE_BAND_HIGH else "MEDIUM" if tqs >= SCORE_BAND_MEDIUM else "LOW"
     out = {"action": action, "tqs_score": tqs, "strike_score": score,
            # T-372: a score band, not conviction. The key `conviction` stays for the unmodified frontend.
-           "score_band": "NEUTRAL" if action == "NEUTRAL" else "HIGH" if tqs >= 85 else "MEDIUM" if tqs >= 70 else "LOW",
-           "conviction": "NEUTRAL" if action == "NEUTRAL" else "HIGH" if tqs >= 85 else "MEDIUM" if tqs >= 70 else "LOW",
+           "score_band": band, "conviction": band,
            "meaning": "`conviction` is an alias of `score_band` (a band of the uncalibrated score); it is not conviction and not a probability",
            "label": "Rule match (unvalidated)" if action != "NEUTRAL" else "No rule match",
-           "score_note": "Score (uncalibrated): the strike score aligned with the trade side; not a probability or conviction"}
+           "score_note": "Score (uncalibrated): the strike score aligned with the pattern side; not a probability or conviction",
+           "cutoffs": cutoffs(cfg)}
     if action == "NEUTRAL":
         out["reason"] = f"No rule met (strike score {score})"
         return out
     leg = call if action.endswith("CE") else put
-    b = cfg["buyer"]
-    out.update(role="BUYER" if action.startswith("BUY") else "SELLER", action_label=f"{action.replace('_', ' ')} {k:g}",
+    # `role` keeps its legacy values for the filters: BUYER = a long build-up pattern, SELLER = a short build-up pattern
+    out.update(role="BUYER" if action.startswith("BUY") else "SELLER", action_label=pattern_label(action, k, tqs),
+               pattern_label=pattern_label(action, k, tqs),
                reason=f"Strike score {score}; {leg['reading'] or leg['buildup']}; option "
                       f"{'above' if leg['opt_above_ott'] else 'under'} its OTT")
-    if out["role"] == "BUYER":
-        out.update(target_price=round(leg["ltp"] * (1 + b["target1_pct"] / 100), 2),
-                   stop_loss_price=round(leg["ltp"] * (1 - b["stop_pct"] / 100), 2))
-    else:
-        out.update(net_credit=leg["ltp"], target_price=round(leg["ltp"] * (1 - cfg["seller"]["target_decay_pct"] / 100), 2))
     return out
 
 
@@ -77,7 +94,9 @@ def symbol_entry(model: dict, cfg: dict) -> dict:
             "atm_corridor_summary": {}, "strikes_matrix": [], "best_buyer_trade": None, "best_seller_trade": None,
             "top_recommendation": {}, "bot_status": "NOT_APPLICABLE: signals only, no trading bot in this build",
             "excluded_strikes": [], **{k: head[k] for k in ("provider", "source", "computed", "status", "reason", "note",
-                                                              "snapshot_first", "snapshot_last", "snapshots_used", "timestamp")}}
+                                                              "snapshot_first", "snapshot_last", "snapshots_used", "timestamp",
+                                                              "window_start", "change_basis", "change_window")},
+            "cutoffs": cutoffs(cfg)}
     if "_last" not in model:
         return base
     ott_cfg, adx_cfg = cfg["ott"], cfg["adx"]
@@ -123,40 +142,18 @@ def symbol_entry(model: dict, cfg: dict) -> dict:
             "corridor_oi_chg_diff_formatted": sg.fmt_qty(None if dce is None or dpe is None else dpe - dce, True),
             "corridor_pcr": sg._ratio(pe_t, ce_t), "corridor_pcr_window": f"ATM+-{n} strikes"}
         base["pcr_by_window"] = sg.pcr_windows(last.rows, atm, step)
-    lot, years = model.get("lot_size"), None
-    try:
-        years = years_to_expiry(date.fromisoformat(model["expiry"]), last.at)
-    except (ValueError, TypeError):
-        pass
-    buyers = [r for r in rows if r["signal"].get("role") == "BUYER"]
-    sellers = [r for r in rows if r["signal"].get("role") == "SELLER"]
-    if buyers:
-        r = max(buyers, key=lambda x: x["signal"]["tqs_score"])
-        ce = r["signal"]["action"] == "BUY_CE"
-        leg = r["call"] if ce else r["put"]
-        base["best_buyer_trade"] = {
-            "strike": r["strike"], "strike_label": f"{r['strike']:g} {'CE' if ce else 'PE'}", "option_type": "CE" if ce else "PE",
-            "oi_formatted": leg["oi_formatted"], "oi_chg": leg["oi_chg"], "oi_chg_formatted": leg["oi_chg_formatted"],
-            "option_ott_confirmed": bool(leg["opt_above_ott"]),
-            "rule_match": "Option price above its OTT line (rule match, unvalidated; not a confirmation)",
-            "ltp": leg["ltp"], "target1_price": r["signal"]["target_price"],
-            "stop_loss_price": r["signal"]["stop_loss_price"], "tqs_score": r["signal"]["tqs_score"]}
-    if sellers and lot and years:
-        best = None
-        for r in sorted(sellers, key=lambda x: -x["signal"]["tqs_score"]):
-            ce = r["signal"]["action"] == "SELL_CE"
+    for key, role in (("best_buyer_trade", "BUYER"), ("best_seller_trade", "SELLER")):
+        matched = [r for r in rows if r["signal"].get("role") == role]
+        if matched:
+            r = max(matched, key=lambda x: x["signal"]["tqs_score"])
+            ce = r["signal"]["action"].endswith("CE")
             leg = r["call"] if ce else r["put"]
-            theta = sg.theta_per_day(spot, r["strike"], years, leg["iv"], ce)
-            if theta is not None:
-                best = {"strike": r["strike"], "strike_label": f"{r['strike']:g} {'CE' if ce else 'PE'}", "option_type": "CE" if ce else "PE",
-                        "oi_formatted": leg["oi_formatted"], "oi_chg": leg["oi_chg"], "oi_chg_formatted": leg["oi_chg_formatted"],
-                        "option_ott_confirmed": bool(leg["opt_above_ott"]),
-                        "rule_match": "Option price above its OTT line (rule match, unvalidated; not a confirmation)",
-                        "ltp": leg["ltp"],
-                        "net_credit_inr": round(leg["ltp"] * lot, 2), "daily_theta_inr": round(theta * lot, 2),
-                        "tqs_score": r["signal"]["tqs_score"]}
-                break
-        base["best_seller_trade"] = best
+            # T-898: what the rule saw at that strike; no target, stop, credit or theta (no strategy suggestion)
+            base[key] = {"strike": r["strike"], "strike_label": f"{r['strike']:g} {'CE' if ce else 'PE'}", "option_type": "CE" if ce else "PE",
+                         "oi_formatted": leg["oi_formatted"], "oi_chg": leg["oi_chg"], "oi_chg_formatted": leg["oi_chg_formatted"],
+                         "option_ott_confirmed": bool(leg["opt_above_ott"]),
+                         "rule_match": "Option price above its OTT line (rule match, unvalidated; not a confirmation)",
+                         "ltp": leg["ltp"], "pattern_label": r["signal"]["pattern_label"], "tqs_score": r["signal"]["tqs_score"]}
     picks = [t for t in (base["best_buyer_trade"], base["best_seller_trade"]) if t]
     if picks:
         top = max(picks, key=lambda t: t["tqs_score"])

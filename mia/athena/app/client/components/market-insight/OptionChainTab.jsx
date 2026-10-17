@@ -4,7 +4,7 @@ import s from './MarketInsight.module.css';
 import { actionLabel } from './AtmSignalsTable';
 import { BtnGroup, BuildupPill, DataStateBar, Empty, Panel, Pill } from './ui';
 import { DASH, fixed, isNum, lakhs, oiChangePct, price, strike as fmtStrike } from './lib/format';
-import { OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW } from './lib/labels';
+import { MODEL_IV_LABEL, OI_ANALYTICS_PCR5_WINDOW, OI_ANALYTICS_PCR_WINDOW, modelIvNote } from './lib/labels';
 
 // Original chain_table.js (OPTION CHAIN MATRIX): pair symbol switch, range (ATM ± 2 / ±10 / ±15 / ALL), spot, ATM, PCR,
 // max pain, ATM ± 2 buying / selling counts, source badge; the 13-column table (CE buildup, volume, OI chg %, OI with
@@ -47,17 +47,17 @@ function SignalTag({ sig, inCorridor }) {
   if (!inCorridor) return <span className={s.muted} title="Beyond ATM ± 2 strikes">-</span>;
   if (!sig) return <span className={s.muted} title="No signal from the service for this strike">n/a</span>;
   const a = actionLabel(sig.action);
-  return <Pill tone={a.tone} title={sig.reason}>{sig.action_label || a.text}</Pill>;
+  return <Pill tone={a.tone} title={[sig.pattern_label, sig.reason].filter(Boolean).join(' · ')}>{a.text}</Pill>;   // T-898: a pattern, never BUY / SELL
 }
 
-function metricCell(metric, leg, sig, inCorridor, deep) {
+function metricCell(metric, leg, sig, inCorridor, deep, side) {
   const chg = oiChangePct(leg?.openInterest, leg?.changeinOpenInterest);
   if (metric === 'OI') return lakhs(leg?.openInterest);
   if (metric === 'PRICE') return <Ltp leg={leg} deep={deep} />;
   if (metric === 'OICHG') return `${isNum(chg) ? `${chg >= 0 ? '+' : ''}${chg}%` : DASH} (${lakhs(leg?.changeinOpenInterest, { sign: true })})`;
   if (metric === 'VOL') return lakhs(leg?.totalTradedVolume);
   if (metric === 'DUAL') return `${fixed(leg?.lastPrice, 1)} · ${lakhs(leg?.openInterest)}`;
-  return <><SignalTag sig={sig} inCorridor={inCorridor} /> <BuildupPill value={leg?.buildup} full={false} /></>;
+  return <><SignalTag sig={sig} inCorridor={inCorridor} /> <BuildupPill value={leg?.buildup} side={side} full={false} /></>;
 }
 
 export function ChainView({ symbols, active, setActive, chain, atm, session, now, compact = false }) {
@@ -88,7 +88,7 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
         <span title={OI_ANALYTICS_PCR_WINDOW}>PCR ({OI_ANALYTICS_PCR_WINDOW}): <strong>{fixed(c.pcr, 2)}</strong></span>
         <span title={OI_ANALYTICS_PCR5_WINDOW}>PCR ({OI_ANALYTICS_PCR5_WINDOW}): <strong>{fixed(c.pcr_atm_5, 2)}</strong></span>
         <span>MAX PAIN: <strong>{fmtStrike(mp)}</strong></span>
-        <span>ATM ± 2: <strong>{sigs.available ? `${sigs.buying} buying` : DASH}</strong> | <strong>{sigs.available ? `${sigs.selling} selling` : DASH}</strong> rule matches</span>
+        <span>ATM ± 2: <strong>{sigs.available ? `${sigs.buying} long build-up` : DASH}</strong> | <strong>{sigs.available ? `${sigs.selling} short build-up` : DASH}</strong> patterns (UNCALIBRATED)</span>
         <span className={s.tiny}>Expiry {c.expiry || DASH} · lot {c.lot_size ?? DASH} · step {step ?? DASH}</span>
       </div>
       <DataStateBar data={chain.data} error={chain.error} loading={chain.loading} session={session} now={now}
@@ -97,8 +97,8 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
         <div className={s.tableWrap}>
           <table className={s.table}>
             <thead>
-              <tr><th colSpan={5} className="center">Call</th><th className="center">Strike</th><th className="center" title="Service ATM ± 2 rule matches">Signal (ATM±2)</th><th className="center">IV</th><th colSpan={5} className="center">Put</th></tr>
-              <tr><th className="left">Buildup</th><th>Volume</th><th>OI chg%</th><th>OI</th><th>LTP</th><th className="center">Strike</th><th className="center">Signal (ATM±2)</th><th className="center">IV (CE / PE)</th>
+              <tr><th colSpan={5} className="center">Call</th><th className="center">Strike</th><th className="center" title="Service ATM ± 2 rule matches">Signal (ATM±2)</th><th className="center" title={modelIvNote(c.iv_basis)}>Model IV</th><th colSpan={5} className="center">Put</th></tr>
+              <tr><th className="left">Buildup</th><th>Volume</th><th>OI chg%</th><th>OI</th><th>LTP</th><th className="center">Strike</th><th className="center">Signal (ATM±2)</th><th className="center" title={modelIvNote(c.iv_basis)}>{MODEL_IV_LABEL} (CE / PE)</th>
                 <th>LTP</th><th>OI</th><th>OI chg%</th><th>Volume</th><th className="left">Buildup</th></tr>
             </thead>
             <tbody>
@@ -110,7 +110,7 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
                 const ci = callItm ? s.itmCall : undefined, pi = putItm ? s.itmPut : undefined;
                 return (
                   <tr key={k} className={k === atmStrike ? s.atmRow : undefined}>
-                    <td className={`left ${ci || ''}`}><BuildupPill value={ce.buildup} full={false} /></td>
+                    <td className={`left ${ci || ''}`}><BuildupPill value={ce.buildup} side="CE" full={false} /></td>
                     <td className={ci} style={{ background: heat(ce.totalTradedVolume, maxCeV) ? `rgba(241,128,116,${heat(ce.totalTradedVolume, maxCeV)})` : undefined }}>{lakhs(ce.totalTradedVolume)}</td>
                     <td className={ci}>{isNum(cc) ? `${cc >= 0 ? '+' : ''}${cc}%` : DASH}</td>
                     <OiCell leg={ce} max={maxCe} side="CE" />
@@ -122,7 +122,7 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
                     <OiCell leg={pe} max={maxPe} side="PE" />
                     <td className={pi}>{isNum(pc) ? `${pc >= 0 ? '+' : ''}${pc}%` : DASH}</td>
                     <td className={pi} style={{ background: heat(pe.totalTradedVolume, maxPeV) ? `rgba(198,242,119,${heat(pe.totalTradedVolume, maxPeV)})` : undefined }}>{lakhs(pe.totalTradedVolume)}</td>
-                    <td className={`left ${pi || ''}`}><BuildupPill value={pe.buildup} full={false} /></td>
+                    <td className={`left ${pi || ''}`}><BuildupPill value={pe.buildup} side="PE" full={false} /></td>
                   </tr>
                 );
               })}
@@ -150,12 +150,12 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
                   const deepC = isNum(spot) && isNum(step) && spot - k >= 3 * step, deepP = isNum(spot) && isNum(step) && k - spot >= 3 * step;
                   const oiTxt = leg => { const p = oiChangePct(leg.openInterest, leg.changeinOpenInterest); return `${lakhs(leg.openInterest)} (${isNum(p) ? `${p >= 0 ? '+' : ''}${p}%` : DASH})`; };
                   if (side === 'PUTS') return <tr key={k} className={k === atmStrike ? s.atmRow : undefined}><td className="center"><strong>{fmtStrike(k)}</strong> {tags}</td>
-                    <td className="left"><SignalTag sig={sig} inCorridor={corr} /> <BuildupPill value={pe.buildup} /></td><td>{oiTxt(pe)}</td><td><Ltp leg={pe} deep={deepP} /></td></tr>;
+                    <td className="left"><SignalTag sig={sig} inCorridor={corr} /> <BuildupPill value={pe.buildup} side="PE" /></td><td>{oiTxt(pe)}</td><td><Ltp leg={pe} deep={deepP} /></td></tr>;
                   if (side === 'CALLS') return <tr key={k} className={k === atmStrike ? s.atmRow : undefined}><td><Ltp leg={ce} deep={deepC} /></td><td>{oiTxt(ce)}</td>
-                    <td className="left"><SignalTag sig={sig} inCorridor={corr} /> <BuildupPill value={ce.buildup} /></td><td className="center"><strong>{fmtStrike(k)}</strong> {tags}</td></tr>;
-                  return <tr key={k} className={k === atmStrike ? s.atmRow : undefined}><td>{metricCell(metric, ce, sig, corr, deepC)}</td>
+                    <td className="left"><SignalTag sig={sig} inCorridor={corr} /> <BuildupPill value={ce.buildup} side="CE" /></td><td className="center"><strong>{fmtStrike(k)}</strong> {tags}</td></tr>;
+                  return <tr key={k} className={k === atmStrike ? s.atmRow : undefined}><td>{metricCell(metric, ce, sig, corr, deepC, 'CE')}</td>
                     <td className="center"><strong>{fmtStrike(k)}</strong> {tags}{corr && sig ? <div><SignalTag sig={sig} inCorridor /></div> : null}</td>
-                    <td className="left">{metricCell(metric, pe, sig, corr, deepP)}</td></tr>;
+                    <td className="left">{metricCell(metric, pe, sig, corr, deepP, 'PE')}</td></tr>;
                 })}
               </tbody>
             </table>

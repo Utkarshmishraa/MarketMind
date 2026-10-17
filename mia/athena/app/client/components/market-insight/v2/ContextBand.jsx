@@ -50,7 +50,7 @@ function BandCard({ id, symbol, head, value, tickValue = value, valueCls, visual
 }
 
 export default function ContextBand({ ctx, open, onWhy, onTerm, tour }) {
-  const { symbol, data, entry, walls, frozen, expiry, baselineText, staleAfter, session, now, lotSize, config } = ctx;
+  const { symbol, data, entry, walls, frozen, expiry, windowText, staleAfter, session, now, lotSize, config } = ctx;
   const stOf = q => cardState(q, { session, now, staleAfter });
   const row = (data.indices?.data?.indices || []).find(r => r?.symbol === symbol) || null;
   const oi = data.oi?.data || null;
@@ -97,7 +97,7 @@ export default function ContextBand({ ctx, open, onWhy, onTerm, tour }) {
       sub: walls ? `${wallSide(walls.put, 'put')} · ${wallSide(walls.call, 'call')}` : 'not in the OI payload',
       why: walls ? `${BAND_WHY.walls} Put ${fmtStrike(walls.put?.strike)}: ${lakhs(walls.put?.oi)} units (${lotsText(walls.put?.oi, lotSize)}), runner-up ${fmtStrike(walls.put?.runnerUp)}, margin ${walls.put?.margin ?? DASH}%. Call ${fmtStrike(walls.call?.strike)}: ${lakhs(walls.call?.oi)} units (${lotsText(walls.call?.oi, lotSize)}), runner-up ${fmtStrike(walls.call?.runnerUp)}, margin ${walls.call?.margin ?? DASH}%.${isNum(config?.near_wall_pct) ? ` "near" = within ${config.near_wall_pct}% of spot (market_context.yaml).` : ''}` : BAND_WHY.walls },
     { id: 'buildup', symbol, head: 'Build-up ATM ±2', term: 'buildup', st: stOf(data.atm),
-      value: counts.strikes ? `C ${countsShort(counts.ce)} | P ${countsShort(counts.pe)}` : 'UNAVAILABLE', sub: counts.strikes ? `calls | puts · ${baselineText}` : 'no ATM ±2 rows',
+      value: counts.strikes ? `C ${countsShort(counts.ce)} | P ${countsShort(counts.pe)}` : 'UNAVAILABLE', sub: counts.strikes ? `calls | puts · ${windowText}` : 'no ATM ±2 rows',
       visual: counts.strikes ? <span className={s.countDots} role="img" aria-label={`${counts.strikes} strike build-up observations`}>{['LONG_BUILDUP', 'SHORT_BUILDUP', 'SHORT_COVERING', 'LONG_UNWINDING'].map(k => <i key={k} data-empty={!counts.ce[k].length && !counts.pe[k].length || undefined} title={`${k}: ${counts.ce[k].length + counts.pe[k].length}`} />)}</span> : null,
       why: counts.strikes ? `${BAND_WHY.buildup} Calls: ${countsWords(counts.ce)}. Puts: ${countsWords(counts.pe)}.` : BAND_WHY.buildup },
     { id: 'data', symbol, head: 'Flow agreement · data', term: 'flow', st: stOf(data.smartMoney), tickValue: flow,

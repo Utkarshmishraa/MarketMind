@@ -14,7 +14,7 @@ export const QUESTIONS = [
   { id: 'q3', title: 'Is this option liquid, and what does it cost?', short: 'Liquidity & cost', sub: 'bid/ask, spread per lot, lots' },
   { id: 'q4', title: 'What do the rules read?', short: 'Rule readings', sub: 'rule matches (unvalidated)' },
   { id: 'q5', title: 'How is the index moving?', short: 'Index move', sub: 'numbers first; chart on request' },
-  { id: 'ref', title: 'Reference', short: 'Reference', sub: 'seller view · original paper bot' },
+  { id: 'ref', title: 'Reference', short: 'Reference', sub: 'radar score breakdown · original paper bot' },
 ];
 export const QUESTION_IDS = QUESTIONS.map(q => q.id);
 
@@ -318,7 +318,8 @@ export function liquidityChecks(leg, { lotSize, limits } = {}) {
   };
 }
 
-/** The largest-OI strike in the trade's way: a call meets the call concentration above, a put the put one below. */
+/** The largest same-side OI strike relative to a contract (CE: the largest call OI, PE: the largest put OI) and its distance
+ * in points beyond the strike. T-898: a fact about where OI sits, never a barrier "in the way". */
 export function wallInTheWay(walls, contract) {
   if (!walls || !contract) return null;
   const w = contract.type === 'CE' ? walls.call : walls.put;
@@ -340,9 +341,10 @@ export function answerQ1(walls, oi) {
   return parts.join(' ');
 }
 
-export function answerQ2(counts, baseline) {
+/** T-898 (audit M18): `window` names the same-day window ("since 09:15 today"), never "vs previous session". */
+export function answerQ2(counts, window) {
   if (!counts?.strikes) return 'No ATM ±2 build-up rows yet for this index.';
-  return `Near the money ${baseline}: calls ${countsWords(counts.ce)}; puts ${countsWords(counts.pe)}. Consistent with, not proof of, who traded.`;
+  return `Near the money ${window}: calls ${countsWords(counts.ce)}; puts ${countsWords(counts.pe)}. Consistent with, not proof of, who traded.`;
 }
 
 export function answerQ3(symbol, contract, liq) {
@@ -357,7 +359,7 @@ export function answerQ4(entry, decision) {
   const rows = Array.isArray(entry?.strikes_matrix) ? entry.strikes_matrix : [];
   const met = rows.filter(r => r?.signal?.action && r.signal.action !== 'NEUTRAL');
   const ai = isNum(decision?.agreement_index) ? `${Math.round(decision.agreement_index)} / 100` : DASH;
-  return `${met.length} of ${rows.length} ATM ±2 strikes meet a rule condition (unvalidated). Rule agreement index ${ai}: not a probability. No rule here has a measured edge.`;
+  return `${met.length} of ${rows.length} ATM ±2 strikes show a rule pattern (unvalidated, cut-offs UNCALIBRATED). Rule agreement index ${ai}: not a probability. No rule here has a measured edge.`;
 }
 
 export function answerQ5(symbol, row, walls, vix, frozen) {

@@ -25,7 +25,7 @@ import { ChainView } from '../OptionChainTab';
 import { insightApi, insightGet } from '../lib/api';
 import { usePoll } from '../usePoll';
 import { StaleAfterContext } from '../ui';
-import { DECISION_SUPPORT, PAIRS, PROVIDER_NOTE, pairOf } from '../lib/labels';
+import { DECISION_SUPPORT, PAIRS, PROVIDER_NOTE, changeWindowText, pairOf } from '../lib/labels';
 import { demoPolicy } from '@/lib/test-mode';
 import { useTestMode } from '@/hooks/useTestMode';
 import {createLearnPreference} from '@/components/ui/learn-preference';
@@ -137,7 +137,10 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
   const today = sess?.current_date_ist || istDate(oiData?.timestamp) || null;
   // The Δ baseline is the session before the DATA's own date (after the close, yesterday's snapshot vs the day before).
   const prev = previousTradingDay(istDate(oiData?.timestamp) || today, cfg?.holidays);
+  // T-898 (audit M18): `baselineText` is ONLY for the live chain's ΔOI (vs the previous session's close, chain.py prev OI).
+  // The ATM ±2 build-up classes and their ΔOI are measured since the first snapshot of the same day: `windowText`.
   const baselineText = prev ? `vs previous session (${shortDate(prev)})` : 'vs previous session';
+  const windowText = changeWindowText(entry);
   const expiryDate = oiData?.expiry || data.chain?.data?.expiry || null;
   const expiry = expiryInfo({ expiry: expiryDate, today, holidays: cfg?.holidays, holidaysYear: cfg?.holidays_year,
     nextExpiry: nextListedExpiry(expiryDate, data.chain?.data?.expiries || [], oiData?.expiries || []) });
@@ -150,7 +153,7 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
   const optionDated = oiData?.timestamp && today && istDate(oiData.timestamp) !== today ? istDate(oiData.timestamp) : null;
   const mainQuery = id => ({ q1: data.oi, q2: data.atm, q3: data.chain, q4: data.atm, q5: data.indices, ref: data.decision }[id]);
   const ctx = { symbol, symbols, pair, session: sess, now, staleAfter, config: cfg, data, entry, lotSize, walls,
-    frozen, expiry, baselineText, strike, learn: ui.learn, aWhy: ui.aWhy, tourTarget, actions, renderers, mainQuery };
+    frozen, expiry, baselineText, windowText, strike, learn: ui.learn, aWhy: ui.aWhy, tourTarget, actions, renderers, mainQuery };
   const View = QUESTION_VIEWS[q] || QUESTION_VIEWS.q1;
 
   return (

@@ -77,7 +77,7 @@ for (const width of [1280, 1673]) {
     await page.keyboard.press('Escape');
 
     await page.locator('[aria-label="Questions"] [data-q="ref"]').click();
-    for (const name of ['Seller view (reference, not MarketMind\'s ideas)', 'Smart trade bot (paper trading) · not applicable']) {
+    for (const name of ['Radar score breakdown (reference', 'Smart trade bot (paper trading) · not applicable']) {   // T-898: was 'Seller view'
       const section = page.locator('details').filter({has: page.locator('summary').getByText(name, {exact: false})});
       await section.locator('summary').click();
       expect(await sideways(page, 'details[open]'), `${name} fits without sideways scroll`).toEqual([]);
