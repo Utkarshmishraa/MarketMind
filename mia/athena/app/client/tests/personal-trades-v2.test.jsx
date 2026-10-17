@@ -484,6 +484,11 @@ describe('trade file reads in one look (plain sentence, key figures, Details clo
     expect(partialExit(reduced).text).toMatch(/^held 1 of 12 lots/);
     expect(openSentence(reduced)).not.toContain('You bought');
   });
+  it('explains the entry-stop risk in plain words', () => {
+    const html = renderToStaticMarkup(<TradeFile row={{id: 'T2', kind: 'open', p: T2}} ctx={ctxFor()} />);
+    expect(text(html)).toContain('Your stop at entry was ₹108.00 (your stop). A loss down to the stop is 1 trade R: the risk you planned.');
+    expect(text(html)).not.toContain('a loss to there');
+  });
   it('every step leads with one sentence; the long material is inside a closed Details', () => {
     const html = renderToStaticMarkup(<TradeFile row={{ id: 'T2', kind: 'open', p: T2 }} ctx={ctxFor()} />);
     // T-855: the N/A steps (1, 3, 5, and 7 while open) are one chip row; the boxes with figures lead with a sentence

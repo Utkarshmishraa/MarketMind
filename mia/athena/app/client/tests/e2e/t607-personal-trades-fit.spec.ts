@@ -299,3 +299,11 @@ test('T-855 trade file: N/A steps are chips, the boxes use the full width', asyn
   await expect(page.locator('[data-testid="trade-file-body"] aside')).toHaveCount(0);
   await expect(page.getByTestId('trade-events')).toBeVisible();
 });
+
+
+test('Risk and size explains the loss to the entry stop in plain words', async ({page}) => {
+  await open(page, 1366, 768);
+  const lead = page.getByTestId('step-lead').filter({hasText: 'Your stop at entry'});
+  await expect(lead).toContainText('. A loss down to the stop is 1 trade R: the risk you planned.');
+  await expect(lead).not.toContainText('a loss to there');
+});
