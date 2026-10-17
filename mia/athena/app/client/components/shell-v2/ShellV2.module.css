@@ -44,11 +44,12 @@
 .moreLink:hover { background: var(--sh-s2); }
 .pageMenuButton { display: none; }
 .root > :global(.app-content) { position: relative; flex: 1 1 auto; height: auto; min-height: 0; overflow: hidden; }
-.footer { position: relative; z-index: 60; display: flex; align-items: center; min-width: 0; flex: 0 0 auto;
+.footer { position: relative; z-index: 60; display: flex; flex-wrap: wrap; align-items: center; min-width: 0; flex: 0 0 auto;
   border-top: 1px solid var(--sh-line2); background: var(--sh-s1); color: var(--sh-tx); }
 .footerMeta { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; padding: 4px 12px 4px 0; }
 .footerLinks { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.footerLink { min-height: 30px; padding: 4px 6px; font-size: 12.5px; }
+.footerLink { min-height: 30px; padding: 4px 6px; border-radius: 5px; color: var(--sh-mu); font-size: 12.5px; text-decoration: none; white-space: nowrap; }
+.footerLink:hover { background: var(--sh-s2); color: var(--sh-tx); }
 .pageMenu { display: none; }
 
 /* Status strip */
@@ -131,7 +132,7 @@
   .pillShort { display: inline; }
   .pillFull, .pageNav { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .why { flex: none; padding: 0; min-width: 24px; }
-  .panels { flex-basis: 100%; border-top: 1px solid var(--sh-line); padding-top: 6px; }
+  .panels { flex: 0 0 100%; width: 100%; border-top: 1px solid var(--sh-line); padding-top: 6px; }
   .footerMeta .version { flex: none; }
   .clockDay { display: none; }
   .link { padding: 5px 7px; }
