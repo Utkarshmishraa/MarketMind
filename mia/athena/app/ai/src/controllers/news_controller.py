@@ -126,7 +126,7 @@ def _fetch_yf_info(raw: str, sym: str, yf) -> dict:
         except Exception:
             continue
 
-    # Ticker-shaped but nothing resolved â†’ try Search as a last resort.
+    # Ticker-shaped but nothing resolved → try Search as a last resort.
     _YF_SYMBOL_CACHE[cache_key] = ""
     return {}
 
@@ -304,7 +304,7 @@ async def ws_scan_status(websocket: WebSocket):
 async def ws_portfolio(websocket: WebSocket, portfolio: str = "utkarsh"):
     """
     WebSocket: pushes combined { holdings, prices } state every 5s.
-    Primary real-time channel for client-side state management â€” holdings and
+    Primary real-time channel for client-side state management — holdings and
     live LTP arrive together so the client never renders stale prices against
     a mismatched holdings snapshot.
 
@@ -354,7 +354,7 @@ async def ws_portfolio(websocket: WebSocket, portfolio: str = "utkarsh"):
 @router.get("/zerodha/offline-data/status")
 async def offline_data_status() -> dict:
     """
-    Summary of the local offline OHLC/ISIN cache under data/tickers/ â€” lets the
+    Summary of the local offline OHLC/ISIN cache under data/tickers/ — lets the
     UI show coverage (symbols cached, freshness) so the app's resilience
     without live Kite access is visible, not just implicit.
     """
