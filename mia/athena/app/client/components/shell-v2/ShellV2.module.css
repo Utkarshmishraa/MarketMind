@@ -108,7 +108,10 @@
 /* T-983: nine short page tabs fit in the top bar; current status and tools stay together in the footer. */
 @media (min-width: 1280px) {
   .nav { flex-wrap: nowrap; }
-  .footer .strip { flex: 1 1 auto; border-top: 0; padding: 4px 8px 4px 12px; }
+  .footer { flex-wrap: nowrap; }
+  .footer .strip { flex: 1 1 0; border-top: 0; padding: 4px 8px 4px 12px; }
+  .footerMeta, .footerLinks { flex-wrap: nowrap; }
+  .footerMeta { white-space: nowrap; }
   .pillReserve, .whyReserve { display: none; }
   /* T-663: the strip is right-aligned, so anything that appears after mount moves its left edge (a layout shift). The
      phase "why?" (shown once the phase is known) and the IST clock (empty until mount, "HH:MM:SS IST" after) keep their
@@ -118,7 +121,7 @@
   .stripLine { min-width: 0; }
   .stripLine { flex-wrap: nowrap; gap: 4px; }
   .lineBreak, .strip .grow { display: none; }
-  .clock { order: 2; padding-left: 4px; }
+  .clock { order: 2; margin-left: 0; padding-left: 4px; }
   .controls { order: 3; flex: none; flex-wrap: nowrap; gap: 4px; }
   .controls .btn, .seg button { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; padding: 3px 7px; }
   .refreshText, .ctlText, .whyWord { display: none; }

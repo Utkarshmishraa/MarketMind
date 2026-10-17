@@ -31,7 +31,7 @@ test('desktop navigation is only the nine page tabs, with no More dropdown at 13
     ['Dashboard', 'Dashboard'], ['Desk', 'Desk'], ['Trades', 'Trades'], ['Market insight', 'Insight'],
     ['Charts', 'Charts'], ['News', 'News'], ['Backtest', 'Backtest'], ['System', 'System'], ['Development board', 'Development board'],
   ];
-  for (const width of [1366, 1673]) {
+  for (const width of [1280, 1366, 1673]) {
     await page.setViewportSize({width, height: 900});
     await page.goto('/dashboard', {waitUntil: 'domcontentloaded'});
     const tabs = page.getByRole('navigation', {name: 'Page tabs'});
@@ -45,6 +45,20 @@ test('desktop navigation is only the nine page tabs, with no More dropdown at 13
     await expect(tabs.getByRole('button', {name: /More/})).toHaveCount(0);
     await expect.poll(() => tabs.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const footer = page.locator('[data-shell="v2"] > footer');
+    await expect.poll(() => footer.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThanOrEqual(60);
+    const [statusRect, secondaryRect] = await Promise.all([
+      footer.locator('[data-testid="shell-strip"]').evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return {top: rect.top, bottom: rect.bottom};
+      }),
+      footer.locator('nav[aria-label="Other pages"]').evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return {top: rect.top, bottom: rect.bottom};
+      }),
+    ]);
+    expect(Math.min(statusRect.bottom, secondaryRect.bottom) - Math.max(statusRect.top, secondaryRect.top),
+      'status and secondary links share one footer line').toBeGreaterThan(0);
   }
 });
 
