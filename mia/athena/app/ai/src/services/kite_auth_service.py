@@ -6,7 +6,9 @@ No secrets are logged — access tokens are written to .env.local only.
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
+import threading
 import time as _time
 import tempfile
 from datetime import datetime, timezone
@@ -17,6 +19,10 @@ import httpx
 _KITE_LOGIN_URL = "https://kite.zerodha.com/connect/login"
 _KITE_TOKEN_URL = "https://api.kite.trade/session/token"
 _KITE_PROFILE_URL = "https://api.kite.trade/user/profile"
+_log = logging.getLogger(__name__)
+# T-914: the Tracker's "read now" request after a login is best-effort and short; it never delays or fails the login.
+_TRACKER_SYNC_PATH = "/api/tracker/personal/sync-request"
+_TRACKER_SYNC_TIMEOUT_SECONDS = 2.0
 
 # Save to app/ai/.env.local (two levels up from src/services/)
 _ENV_LOCAL = Path(os.environ.get(
@@ -170,7 +176,38 @@ def exchange_request_token(api_key: str, api_secret: str, request_token: str) ->
     if warning:
         result["warning"] = warning
     _save_credentials(api_key, data["access_token"], api_secret=api_secret)
+    notify_tracker_login()
     return result
+
+
+def notify_tracker_login() -> bool:
+    """T-914 (owner 17 Oct 2026): after a NEW token is saved, ask the Tracker to read positions now instead of on its
+    off-hours timer (up to 15 min), so the Trades page stops saying "Kite has not completed a successful positions
+    read" right after the login. A push from here (not the Tracker polling our status) adds no Kite call and keeps the
+    Tracker the only positions reader (R-110); the Tracker debounces repeated requests. Fire-and-forget on a daemon
+    thread with a 2 s timeout and no body (no credentials ever leave this process); any failure is logged and the login
+    still succeeds. Returns whether a request was started. TRADE_TRACKER_URL (default the systemd loopback port;
+    compose: http://tracker:8002); ENABLE_TRACKER_LOGIN_SYNC=0 turns it off (the test suite does)."""
+    if os.environ.get("ENABLE_TRACKER_LOGIN_SYNC", "1").strip().lower() in {"0", "false", "no", "off"}:
+        return False
+    base = (os.environ.get("TRADE_TRACKER_URL") or "http://127.0.0.1:8002").strip().rstrip("/")
+    try:
+        threading.Thread(target=_post_tracker_sync_request, args=(base,), name="tracker-login-sync",
+                         daemon=True).start()
+    except Exception as exc:   # noqa: BLE001 - never fail the login over the Tracker nudge
+        _log.warning("tracker_login_sync_failed error=%s", type(exc).__name__)
+        return False
+    return True
+
+
+def _post_tracker_sync_request(base: str) -> None:
+    try:
+        with httpx.Client(timeout=_TRACKER_SYNC_TIMEOUT_SECONDS) as client:
+            response = client.post(base + _TRACKER_SYNC_PATH)
+        if response.status_code >= 400:
+            _log.warning("tracker_login_sync_rejected status=%s", response.status_code)
+    except Exception as exc:   # noqa: BLE001 - logged by class only; the Tracker's own timer still reads later
+        _log.warning("tracker_login_sync_failed error=%s", type(exc).__name__)
 
 
 def exchange_request_token_with_saved_secret(request_token: str) -> dict:

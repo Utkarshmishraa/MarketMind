@@ -148,6 +148,8 @@ services:
       ORCHESTRATOR_API_BASE_URL: http://orchestrator:8001
       INSIGHT_DATA_INTERNAL_URL: http://insight-data:8004
       SIGNAL_ENGINE_URL: http://signal-engine:8005
+      # T-914: after a Kite login Athena asks the Tracker for an immediate positions read.
+      TRADE_TRACKER_URL: http://tracker:8002
     volumes:
       # T-795: the AIAD client token (read-only), for Athena's AI features.
       - type: bind
