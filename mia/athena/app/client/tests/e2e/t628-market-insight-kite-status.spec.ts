@@ -41,7 +41,9 @@ for (const state of [
       await page.locator('[data-drawer-launcher="chain"] button').click();
       const closed = page.locator('[data-drawer="chain"] [data-kind="CLOSED"]').first();
       await expect(closed).toBeVisible();
-      await expect(closed.getByText('closed · last 15:30', {exact: true})).toBeVisible();
+      // T-913: the chain payload's own stamp, never the old constant "last 15:30" (F&O closes 15:40 since 3 Aug 2026)
+      await expect(closed.getByText('closed · as of 10:04', {exact: true})).toBeVisible();
+      await expect(page.getByText(/last 15:30/)).toHaveCount(0);
       await expect(closed.locator('[data-tone="neutral"]')).toBeVisible();
       await expect(closed.locator('[data-tone="watch"], [data-tone="action"]')).toHaveCount(0);
     }

@@ -161,7 +161,11 @@ export function kiteView({kite, machine, phase, stamps, staleSeconds, now}) {
     const skew = reading.title ? {title: reading.title} : {};
     const pid = phase?.id;
     if (phase?.afterClose || pid === 'CLOSED' || pid === 'POST_MARKET') {
-      return {text: 'Kite logged in · closed · last 15:30', short: 'closed · 15:30', tone: 'info', kind: 'closed', age, ...skew};
+      // T-913: the F&O close of the day's schedule era (15:40 since 3 Aug 2026), never the old constant 15:30
+      const close = Array.isArray(phase?.times?.foCont) ? hmText(phase.times.foCont[1]) : '';
+      return close
+        ? {text: `Kite logged in · closed · last ${close}`, short: `closed · ${close}`, tone: 'info', kind: 'closed', age, ...skew}
+        : {text: 'Kite logged in · closed · close time UNAVAILABLE (session schedule)', short: 'closed', tone: 'info', kind: 'closed', age, ...skew};
     }
     if (age === null) return {text: 'Kite logged in · quote age UNAVAILABLE', short: 'Kite · age UNAVAILABLE', tone: 'info', kind: 'ok'};
     if (pid === 'AUCTION') return {text: 'Kite logged in · quotes frozen (auction)', short: 'Kite · frozen', tone: 'info', kind: 'frozen', age, ...skew};

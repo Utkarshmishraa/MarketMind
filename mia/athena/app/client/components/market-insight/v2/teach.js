@@ -23,7 +23,7 @@ export const GLOSSARY = {
   atm: { label: 'ATM ±2', plain: 'The at-the-money strike and two strikes on each side: five strikes.',
     product: 'The corridor most panels use (market_context.yaml buildup.atm_strikes_each_side).', source: 'market_context.yaml' },
   iv: { label: 'Model IV, delta, theta', plain: 'Model IV (spot, no dividend): the volatility that makes Black-Scholes on spot match the premium; NSE\'s chain IV uses a different rate and will differ. Delta: premium change per index point. Theta: premium lost per day.',
-    product: 'Model values at the recorded IV; unstable on expiry day (under 1 day to the 15:30 settlement instant). IV percentile reads n/a until 20 sessions are recorded.', source: 'options.py years_to_expiry; T-320' },
+    product: 'Model values at the recorded IV; unstable on expiry day (under 1 day to the settlement instant, session_schedule.yaml index_option_expiry_instant). IV percentile reads n/a until 20 sessions are recorded.', source: 'options.py years_to_expiry; T-320' },
   spread: { label: 'Bid-ask spread', plain: 'Ask minus bid: what a round trip costs before any move.',
     product: 'From Kite market depth in the chain snapshot, in ₹, ₹ per lot and % of the bid/ask mid, against the option-quality limit in risk.yaml (UNVALIDATED).', source: 'options.py best(); risk.yaml option_quality' },
   vol: { label: 'Volatility context', plain: "India VIX: the market's 30-day implied volatility for NIFTY.",

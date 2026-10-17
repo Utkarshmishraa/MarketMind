@@ -2204,6 +2204,9 @@ class PersonalTracker(LivePriceMixin):
                 "outcome": outcome, "no_stop_reason": no_stop_reason, "stop": stop, "stop_source": stop_source,
                 "user_plan": user_plan or None,
                 "levels_at_entry": at_entry or None, "events": types,
+                # T-913: which of `events` are retired types (config/alerts.yaml retired.events, the one list), so the
+                # UI labels them "retired rule" without a copy of the list of its own
+                "retired_events": sorted(set(types) & retired_event_types()),
                 "opened_at_utc": pos.get("opened_at"), "lots": (quantity // int(lot)) if lot and quantity and not quantity % int(lot) else None,
                 "option_type": pos.get("option_type"), "expiry": pos.get("expiry"), "strike": pos.get("strike"),
                 "exchange": pos.get("exchange"), "max_quantity": pos.get("max_quantity"),

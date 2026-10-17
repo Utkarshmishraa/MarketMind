@@ -10,20 +10,20 @@ import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {fetchDataSources, providerLabel} from '@/lib/data-sources';
 import {istHeaderClock, refreshedAgo, timestampAge} from '@/lib/ist-format';
 import {MIA_REFRESHED_EVENT, requestRefresh, useMiaRefresh} from '@/lib/mia-refresh';
+import {marketSession, sessionWord} from '@/lib/trading-window';
+import {fetchShellContext} from '@/lib/use-shell-status';
 import Icon from './ui/Icon';
 
 const POLL_MS = 60000;
 const SESSION_TONE = {LIVE: 'good', PRE_OPEN: 'warn', CLOSING: 'warn', UNKNOWN: 'warn', HOLIDAY: 'neutral', CLOSED: 'neutral'};
 const SESSION_LABEL = {LIVE: 'Market open', PRE_OPEN: 'Pre-open', CLOSING: 'Closing', UNKNOWN: 'Session ?', HOLIDAY: 'Holiday', CLOSED: 'Market closed'};
 
-// Weekday clock fallback when the Orchestrator's exchange calendar cannot be read; it never claims "open".
-export function clockSession(now = new Date()) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})
-    .formatToParts(now).map((p) => [p.type, p.value]));
-  const minutes = Number(parts.hour) * 60 + Number(parts.minute);
-  if (['Sat', 'Sun'].includes(parts.weekday)) return 'Weekend';
-  if (minutes >= 555 && minutes < 930) return 'Session hours';
-  return minutes < 555 ? 'Pre-open' : 'After close';
+// Fallback when the Orchestrator's exchange calendar cannot be read: the session schedule and holiday calendar this
+// server sends (GET /api/shell/context), by the one client session check (lib/trading-window marketSession). T-913: it
+// was a weekday clock with 09:15-15:30 literals, so it named the wrong close (F&O trades to 15:40 since 3 Aug 2026)
+// and called a holiday "Session hours". No schedule = "Session ?", never a guess.
+export function clockSession(config, now = Date.now()) {
+  return sessionWord(marketSession(config, now));
 }
 
 async function getSessionMode() {
@@ -54,12 +54,13 @@ export default function HeaderStatus({pageName, inNav = false}) {
   const [sources, setSources] = useState(null);
   const [stamp, setStamp] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [context, setContext] = useState(null);   // the session schedule + calendar (fallback only), or null
 
   const load = useCallback(async () => {
-    const [mode, connection, data] = await Promise.all([
-      getSessionMode(), getKiteConnection(), fetchDataSources().catch(() => null),
+    const [mode, connection, data, ctx] = await Promise.all([
+      getSessionMode(), getKiteConnection(), fetchDataSources().catch(() => null), fetchShellContext().catch(() => null),
     ]);
-    setSession(mode); setKite(connection); setSources(dataSourceChip(data));
+    setSession(mode); setKite(connection); setSources(dataSourceChip(data)); setContext(ctx);
   }, []);
 
   useEffect(() => {
@@ -77,10 +78,12 @@ export default function HeaderStatus({pageName, inNav = false}) {
     try { await load(); } finally { setBusy(false); }
   });
 
-  const sessionText = session ? (SESSION_LABEL[session.mode] || session.label) : now ? clockSession(new Date(now)) : '';
+  const sessionText = session ? (SESSION_LABEL[session.mode] || session.label) : now ? clockSession(context, now) : '';
   const sessionTitle = session
     ? `${session.label}${session.calendar_verified === false ? ' · exchange calendar not verified for today' : ''} (Orchestrator exchange calendar)`
-    : 'Weekday clock in IST only: the exchange calendar is unreachable, holidays are not checked';
+    : context?.schedule
+      ? 'From the session schedule and holiday calendar (config/session_schedule.yaml, market_calendar.json): the Orchestrator exchange calendar is unreachable'
+      : 'Session unknown: the Orchestrator exchange calendar and the session schedule are both unreadable';
   const clock = now ? istHeaderClock(now).split(' · ') : [''];
   const kiteText = kite === undefined ? 'Kite …' : kite === null ? 'Kite ?' : kite.connected ? 'Kite connected' : 'Kite login needed';
   const kiteTone = kite === undefined || kite === null ? 'warn' : kite.connected ? 'good' : 'bad';

@@ -14,7 +14,7 @@ import TickValue from './TickValue';
 export function bandAgeLabel(st, closeTime) {
   if (!st) return DASH;
   const age = isNum(st.age) ? ` · ${ageText(st)}` : '';
-  if (st.kind === 'CLOSED') return `closed · ${closeTime || '15:30'}${age}`;
+  if (st.kind === 'CLOSED') return `closed${closeTime ? ` · ${closeTime}` : ''}${age}`;   // T-913: no constant close time
   return `${st.kind === 'LIVE' ? 'LIVE' : st.label}${age || (st.kind === 'LIVE' ? ` · ${ageText(st)}` : '')}`;
 }
 
@@ -75,13 +75,13 @@ export default function ContextBand({ ctx, open, onWhy, onTerm, tour }) {
     { id: 'spot', head: 'Spot', term: frozen.frozen ? 'frozen' : 'atm', st: stOf(data.indices), data: data.indices?.data, tickValue: spot,
       value: frozen.frozen ? `FROZEN ${price(spot)}` : price(spot), valueCls: frozen.frozen ? 'act' : up === null ? undefined : up ? 'up' : 'down',
       sub: <>
-        <span className={s.num}>{frozen.frozen ? `since ${frozen.since || '15:15'}` : up === null ? DASH : `${up ? '▲' : '▼'} ${signed(row.change)} ${signed(row.percent_change, 2, '%')}`}</span>
+        <span className={s.num}>{frozen.frozen ? (frozen.since ? `since ${frozen.since}` : 'start time not in the schedule') : up === null ? DASH : `${up ? '▲' : '▼'} ${signed(row.change)} ${signed(row.percent_change, 2, '%')}`}</span>
         {rangePos === null ? null : <span className={s.microTrack} role="img" aria-label={`Spot is ${Math.round(rangePos)} percent through the reported day range`} title={`day range ${price(row.low)} – ${price(row.high)}`}><i className={s.microMarker} style={{ left: `${rangePos}%` }} /></span>}
       </>,
       why: <>{BAND_WHY.spot} ATM {fmtStrike(atmStrike)}.{frozen.frozen ? ` ${symbol} FUT as a live proxy: UNAVAILABLE (not in the Insight feed).` : ''}</> },
     { id: 'expiry', head: 'Expiry', term: 'atm', st: oiSt, data: oi,
       value: expiry.known ? expiry.label : 'UNAVAILABLE',
-      sub: !expiry.known ? <span className={s.dim}>not in the payload</span> : expiry.isExpiryDay ? <span className={s.act}>EXPIRY DAY · settles {config?.schedule?.expiry_instant || '15:30'}</span> : <>
+      sub: !expiry.known ? <span className={s.dim}>not in the payload</span> : expiry.isExpiryDay ? <span className={s.act}>EXPIRY DAY · settles {config?.schedule?.expiry_instant || 'at the index close (time not in the schedule)'}</span> : <>
         {expiry.sessionsLeft === null ? <span className={s.dim}>sessions n/a</span> : <>
           <span className={s.sessionDots} role="img" aria-label={`${expiry.sessionsLeft} trading sessions to expiry`}>{Array.from({ length: Math.min(10, expiry.sessionsLeft) }, (_, i) => <i key={i} />)}</span>
           <span>{expiry.sessionsLeft} sessions</span></>}

@@ -35,7 +35,8 @@ describe('FT-40 event labels are words', () => {
   it('humanises enum names', () => {
     expect(eventName('PERSONAL_OPENED')).toBe('Personal opened');
     expect(eventLabel({ type: 'TRAIL_MOVED' })).toBe('Trail moved');
-    expect(eventLabel({ type: 'LIMIT_LOSS_EXIT' })).toBe('Limit loss exit (retired rule)');
+    // T-913: the Tracker's retired flag (alerts.yaml retired.events) decides, never a client list
+    expect(eventLabel({ type: 'LIMIT_LOSS_EXIT', retired: true })).toBe('Limit loss exit (retired rule)');
     expect(eventLabel({})).toBe(DASH);
   });
 });

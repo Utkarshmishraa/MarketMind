@@ -9,7 +9,7 @@ import {
   DASH, aggregatePnlContract, displayNameOf, fmtInt, fmtPrice, fmtRMultiple, fmtRupees, isNum, kiteSymbol,
 } from '@/lib/personal-trades';
 import {positionPriceStatus} from './live-prices';
-import {hmText, nearestSession, phaseAt} from '../dashboard-v2/schedule';
+import {marketSession} from '@/lib/trading-window';
 
 const num = v => (isNum(v) ? Number(v) : null);
 const openPnlOf = p => num(p?.gross_since_entry);
@@ -223,34 +223,9 @@ export function physicalSettlementNote(p = {}, config = {}) {
 }
 
 // ── market session (owner 17 Oct: "STALE · fills synced 11:08" on a Saturday) ────────────────────────────────────
-// Whether the exchange session is running, from the session schedule and the NSE holiday calendar the page already loads
-// (server-config.js -> config.schedule / config.calendar), by the Dashboard's phaseAt. The old check was the clock alone
-// (istHMS(now) >= '15:30:00'), so a weekend or holiday morning counted as "in session" and fills older than
-// quote_stale_seconds read STALE; it also named a 15:30 close although F&O trades to 15:40 since 3 Aug 2026.
-const IN_SESSION = new Set(['OPENING', 'SESSION', 'AUCTION', 'POSTAUCTION']);
-const OUT_OF_SESSION = new Set(['EARLY', 'PREOPEN', 'CLOSED', 'WEEKEND', 'HOLIDAY']);
-const sessionDay = iso => (/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))
-  ? new Date(`${iso}T12:00:00+05:30`).toLocaleDateString('en-IN', {weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata'}) : null);
-/**
- * {state: 'open' | 'closed' | 'unknown', closed, phase, title}. 'unknown' (schedule unreadable, day UNVERIFIED) never
- * claims "closed": the page then keeps its STALE warning, the safe side.
- */
-export function marketSession(config, now = Date.now()) {
-  if (!config?.schedule) return {state: 'unknown', closed: false, phase: null, title: 'Market session unknown: session schedule unreadable.'};
-  let phase = null;
-  try { phase = phaseAt({schedule: config.schedule, calendar: config.calendar, rules: {}}, now); } catch { phase = null; }
-  const id = phase?.id || null;
-  if (IN_SESSION.has(id)) return {state: 'open', closed: false, phase: id, title: ''};
-  if (!OUT_OF_SESSION.has(id)) return {state: 'unknown', closed: false, phase: id, title: `Market session unknown${phase?.reason ? `: ${phase.reason}` : ''}.`};
-  const t = phase.times || {};
-  const next = id === 'WEEKEND' || id === 'HOLIDAY' || id === 'CLOSED' ? sessionDay(phase.next || nearestSession(config.schedule, config.calendar, phase.date, 1)) : null;
-  const why = id === 'WEEKEND' ? 'Weekend: no NSE session today'
-    : id === 'HOLIDAY' ? 'NSE holiday: no session today'
-      : id === 'CLOSED' ? `F&O closed at ${t.foCont ? hmText(t.foCont[1]) : 'the close (time UNAVAILABLE)'} today`
-        : `Before the open${t.open != null ? ` at ${hmText(t.open)}` : ''}`;
-  return {state: 'closed', closed: true, phase: id,
-    title: `${why}${next ? `; next session ${next}` : ''}. Nothing trades, so fills and prices are as of the last read, not stale (config/session_schedule.yaml, market_calendar.json).`};
-}
+// marketSession lives in lib/trading-window.js (T-913: the one client answer to "is the session running", shared by
+// Personal trades, the header and Portfolio); re-exported here for this page's callers.
+export {marketSession};
 
 // ── Strip ──────────────────────────────────────────────────────────────────────────────────────────────────────
 /**

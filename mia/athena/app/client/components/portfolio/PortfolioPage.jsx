@@ -11,6 +11,8 @@ import {defaultRange, getPersonalTrades} from '@/lib/personal-trades';
 import PnlContractFigures from '@/components/personal/PnlContractFigures';
 import { brokerHoldingsState } from '@/lib/portfolio-broker';
 import { useTrustedAppAccess } from '@/lib/app-access';
+import { marketSession } from '@/lib/trading-window';
+import { fetchShellContext } from '@/lib/use-shell-status';
 import {
   holdingDecisionMissingLayers,
   holdingDecisionReadiness,
@@ -38,13 +40,12 @@ export function rupeeFormatter(showRupees) {
   return showRupees ? fmtCur : () => HIDDEN;
 }
 function pnlColor(v) { return n(v) >= 0 ? 'var(--tone-positive)' : 'var(--tone-negative)'; }
-function isIndiaMarketOpen() {
-  const now = new Date();
-  const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
-  const ist = new Date(utcMs + 5.5 * 3600000);
-  const day = ist.getDay();
-  const hours = ist.getHours() + ist.getMinutes() / 60;
-  return day >= 1 && day <= 5 && hours >= 9.25 && hours <= 15.5;
+// T-913: live prices stream while the exchange session runs, by the one client session check (lib/trading-window
+// marketSession over the schedule + holiday calendar of GET /api/shell/context). It was a weekday clock 09:15-15:30, so
+// it streamed on holidays and stopped before the closing auction ended. An unknown session (schedule unreadable) keeps
+// reading: a read-only GET, and prices never freeze silently.
+export function isIndiaMarketOpen(config, now = Date.now()) {
+  return marketSession(config, now).state !== 'closed';
 }
 
 // ── CSV / XLSX parsing ───────────────────────────────────────────────────────
@@ -821,6 +822,18 @@ export default function PortfolioPage() {
   const cur = rupeeFormatter(showRupees);
   const fileRef = useRef(null);
   const rowsRef = useRef([]);
+  // T-913: the session schedule + holiday calendar (undefined while loading, null when unreadable)
+  const [sessionConfig, setSessionConfig] = useState(undefined);
+  const sessionConfigRef = useRef(null);
+  useEffect(() => {
+    let active = true;
+    fetchShellContext().catch(() => null).then(ctx => {
+      if (!active) return;
+      sessionConfigRef.current = ctx || null;
+      setSessionConfig(ctx || null);
+    });
+    return () => { active = false; };
+  }, []);
   const decisionsBySymbol = useMemo(
     () => new Map((insights?.holdingDecisions || []).map(decision => [decision.symbol, decision])),
     [insights],
@@ -1082,17 +1095,18 @@ export default function PortfolioPage() {
     };
 
     const schedule = () => {
-      if (isIndiaMarketOpen()) {
+      if (isIndiaMarketOpen(sessionConfigRef.current)) {
         if (!sub) connect(rowsRef.current);
       } else {
         if (sub) { sub.close(); sub = null; }
       }
     };
 
+    if (sessionConfig === undefined) return undefined;   // wait for the schedule (a failed read gives null: unknown)
     schedule();
     const interval = setInterval(schedule, 60000);
     return () => { clearInterval(interval); if (sub) sub.close(); };
-  }, [rows.length]);
+  }, [rows.length, sessionConfig]);
 
   useEffect(() => {
     if (!rows.length) return undefined;
@@ -1103,7 +1117,7 @@ export default function PortfolioPage() {
     if (!cancelled && rowsRef.current.length) refreshLivePrices(rowsRef.current);
 
     const sync = () => {
-      if (cancelled || !rowsRef.current.length || !isIndiaMarketOpen()) return;
+      if (cancelled || !rowsRef.current.length || !isIndiaMarketOpen(sessionConfigRef.current)) return;
       refreshLivePrices(rowsRef.current);
     };
 

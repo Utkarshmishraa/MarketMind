@@ -104,6 +104,15 @@ describe('trade R is the only R; there is no account R unit (T-885)', () => {
     expect(fmtTradeR(-1.36)).toBe('−1.36 trade R');
     expect(fmtTradeR(null)).toBe('trade R UNKNOWN');
   });
+  it('T-913: a closed trade labels the events the Tracker marks retired (alerts.yaml retired.events), no client list', () => {
+    // the old client list had LIMIT_STOP_ADVISED / LIMIT_LOSS_EXIT only, so a stored DAILY_LIMIT_REACHED read as live
+    const p = { ...C1, events: ['DAILY_LIMIT_REACHED', 'LIMIT_STOP_ADVISED', 'TARGET_1_HIT'], retired_events: ['DAILY_LIMIT_REACHED'] };
+    const html = text(renderToStaticMarkup(<TradeFile row={{ id: 'C1', kind: 'closed', p }} ctx={ctxFor()} />));
+    expect(html).toContain('Daily limit reached (retired rule)');
+    expect(html).toContain('Target 1 hit');
+    expect(html).not.toContain('Target 1 hit (retired rule)');
+    expect(html).not.toContain('Limit stop advised (retired rule)');   // the server did not list it: no client guess
+  });
   it('a closed trade file shows net trade R from the Tracker and rupees, never R (acct) or 1R', () => {
     const html = text(renderToStaticMarkup(<TradeFile row={{ id: 'C1', kind: 'closed', p: C1 }} ctx={ctxFor()} />));
     expect(html).toMatch(/\+2\.01 trade R \/ \+1\.90 trade R/);

@@ -325,15 +325,25 @@ def checklist_block(kite_state: str | None, go_no_go: dict | None, scanner: dict
     return items
 
 
-def quiet_window(risk: dict | None, alerts: dict | None) -> dict | None:
+def quiet_window(risk: dict | None, alerts: dict | None, day: date | None = None, schedule: Any = None) -> dict | None:
+    """The opening quiet window for the checklist (display only): [market open, open + minutes), the same rule as
+    alert_budget.quiet_window. T-913: risk.yaml idea_gate.market_open_ist is a session-schedule anchor ('CM_CAS.open',
+    T-873) resolved with market_schedule.resolve_time for ``day``'s era; the old HH:MM-only match swallowed the anchor
+    and always read "not configured". None when the window is 0 minutes or the open cannot be resolved."""
     minutes = _num(((alerts or {}).get("opening_quiet") or {}).get("minutes"))
     if minutes is None:
         minutes = _num(((risk or {}).get("session_rules") or {}).get("opening_session_no_trade_minutes"))
-    start = str((((risk or {}).get("idea_gate") or {}).get("market_open_ist")) or "")
-    m = re.fullmatch(r"(\d{1,2}):(\d{2})", start)
-    if minutes is None or not m:
+    start = (((risk or {}).get("idea_gate") or {}).get("market_open_ist"))
+    if minutes is None or minutes <= 0 or start in (None, ""):
         return None
-    t0 = int(m.group(1)) * 60 + int(m.group(2))
+    try:
+        import market_schedule
+        opens = market_schedule.resolve_time(start, day or datetime.now(IST).date(), schedule)
+    except Exception:   # noqa: BLE001 - display only: an unreadable value or schedule reads "not configured"
+        return None
+    if opens is None:   # no schedule era / segment covers the day
+        return None
+    t0 = opens.hour * 60 + opens.minute
     t1 = t0 + int(minutes)
     return {"from": f"{t0 // 60:02d}:{t0 % 60:02d}", "to": f"{t1 // 60:02d}:{t1 % 60:02d}", "minutes": int(minutes)}
 
@@ -375,7 +385,7 @@ def build_plan(inp: dict, now: datetime | None = None) -> dict:
                                    inp.get("ban_label")),
         "watch": watch_block(inp.get("picks"), scanner, banned),
         "yesterday": recap_block(inp.get("outcomes"), inp.get("outcomes_date")),
-        "checklist": checklist_block(inp.get("kite_state"), inp.get("go_no_go"), scanner, inp.get("mode"), quiet_window(risk, inp.get("alerts")),
+        "checklist": checklist_block(inp.get("kite_state"), inp.get("go_no_go"), scanner, inp.get("mode"), quiet_window(risk, inp.get("alerts"), today),
                                      inp.get("calendar")),
         "notes": ["Built only from data the Orchestrator already holds; nothing here calls Kite, approves a trade or places an order.",
                   "Trigger lines restate existing levels (entry, stop, targets, PDH, PDL, PDC); they are not new rules or signals."],
