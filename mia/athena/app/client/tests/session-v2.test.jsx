@@ -463,12 +463,12 @@ describe('the switch', () => {
     expect(pickSessionMode('v1', broken)).toBe('v1');
     expect(pickSessionMode('v2', broken)).toBe('v2');
   });
-  it('mounts the current page by default and v2 on request', () => {
-    expect(renderToStaticMarkup(<SessionSwitch query={null} config={config} />)).toBe('');
-    expect(text(renderToStaticMarkup(<SessionSwitch query="v1" config={config} />))).toMatch(/Try the new Session and checks layout/);
-    const v2 = renderToStaticMarkup(<SessionSwitch query="v2" config={config} />);
-    expect(v2).toMatch(/data-session-v2/);
-    expect(v2).not.toContain('data-phone');
+  it('T-910: the server renders only the stable placeholder for every choice (the layout mounts in the browser)', () => {
+    // The old switch server-rendered ?session=v2 at the server's clock and zone, so the browser hydrated other text
+    // (React #418/#423/#425); tests/e2e/dashboard-hydration.spec.ts sweeps ?session=v1 / ?session=v2 in a real browser.
+    for (const query of [null, 'v1', 'v2']) {
+      expect(renderToStaticMarkup(<SessionSwitch query={query} config={config} />)).toBe('<div data-testid="session-placeholder" aria-busy="true"></div>');
+    }
   });
   it('learn preference survives a blocked storage', () => {
     const s = store();

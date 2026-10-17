@@ -255,12 +255,13 @@ describe('the switch: v2 is the default (D-30, 9 Oct); ?pt=v1 returns to the old
     writeLearn(true, s);
     expect(s.m.get(LEARN_KEY)).toBe('on');
   });
-  it('renders nothing until the choice is known, then the current page or full owner v2', () => {
-    expect(renderToStaticMarkup(<PersonalTradesSwitch query={null} config={config} />)).toBe('');
-    expect(text(renderToStaticMarkup(<PersonalTradesSwitch query="v1" config={config} />))).toMatch(/Try the new Personal trades layout/);
-    const v2 = renderToStaticMarkup(<PersonalTradesSwitch query="v2" config={config} />);
-    expect(v2).toMatch(/data-testid="pt-v2"/);
-    expect(v2).not.toContain('data-phone');
+  it('T-910: the server renders only the stable placeholder for every choice (the layout mounts in the browser)', () => {
+    // The old switch server-rendered ?pt=v1 / ?pt=v2 at the server's clock and zone, so the browser hydrated other text
+    // (React #418/#423/#425). The chosen layout after mount is covered by the ?pt=v2 / ?pt=v1 e2e specs.
+    for (const query of [null, 'v1', 'v2', ['v2']]) {
+      const html = renderToStaticMarkup(<PersonalTradesSwitch query={query} config={config} />);
+      expect(html).toBe('<div data-testid="pt-placeholder" aria-busy="true"></div>');
+    }
   });
 });
 

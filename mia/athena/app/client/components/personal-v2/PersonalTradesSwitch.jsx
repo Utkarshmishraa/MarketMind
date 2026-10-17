@@ -1,15 +1,17 @@
 'use client';
 // T-391: mounts the current Personal trades page (default) or Personal trades v2 (?pt=v2, or the remembered choice).
-// With no query the remembered choice is read after mount, so nothing renders (and nothing polls) until it is known.
+// The choice is read after mount, so the server and the first browser render show only a stable placeholder and nothing
+// polls until it is known. T-910: with ?pt= / ?session= the server used to render the chosen layout at ITS clock and zone
+// (dates, ages, after-close wording), so the browser hydrated different text (React #418/#423/#425).
 import {useEffect, useState} from 'react';
 import PersonalTrades from '@/components/personal/PersonalTrades';
 import PersonalTradesV2 from './PersonalTradesV2';
-import {pickPtMode, queryChoice} from './switch';
+import {pickPtMode} from './switch';
 
 export default function PersonalTradesSwitch({query, config}) {
-  const [mode, setMode] = useState(queryChoice(query));
+  const [mode, setMode] = useState(null);   // T-910: decided after mount, never during the server render
   useEffect(() => { setMode(pickPtMode(query)); }, [query]);
-  if (!mode) return null;
+  if (!mode) return <div data-testid="pt-placeholder" aria-busy="true" />;
   if (mode === 'v2') return <PersonalTradesV2 config={config} />;
   return (
     <>
