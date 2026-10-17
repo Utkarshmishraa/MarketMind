@@ -169,6 +169,10 @@ T-931 replaces raw timestamps in Market Insight status details with the shared f
 - `t640-market-insight-drawers.spec.ts/confluence-1280-linux.png` and `confluence-1673-linux.png` — same shared status stamp.
 - `t610-live-chart-layout.spec.ts/live-chart-option-pair-1366x768-linux.png` — the idea rail time now includes the year.
 
+T-960's shared IST formatter also changes the selected idea's 1673x908 trigger label from `08 Oct, 11:35 IST` to
+`8 Oct 2026, 11:35 IST`. I inspected the old and new captures and the diff: only that fixture timestamp changed, so this
+single paired-chart baseline now records the shared formatter's current output; chart panes and layout are unchanged.
+
 T-909 (owner 17 Oct: one sound on / off button on every page) adds the button to the shared top bar, so every baseline
 that captures the header changed there and nowhere else (each old/new pair reviewed: page content and fixture values are
 identical; on the one-row header the button takes about 83 px, so one page link moves into the overflow list, e.g. News
