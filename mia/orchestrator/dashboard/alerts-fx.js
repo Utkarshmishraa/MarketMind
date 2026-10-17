@@ -32,9 +32,9 @@
       // 8 Oct 2026 (user): every desk event has a relevant sound. Three synthesised sound families (WebAudio, no files):
       //   sound    | events                                                                   | meaning
       //   -------- | ------------------------------------------------------------------------ | -------------------------
-      //   siren    | STOP_HIT (incl. TRAILING_STOP_HIT, LIMIT_LOSS_EXIT), STOP_APPROACHING      | money at risk on a held
-      //            | (STOP_NEAR / derived), EARLY_EXIT_WARNING, WATCH_LOST, DAILY_LIMIT_NEAR,   | trade: look now
-      //            | DAILY_LIMIT_HIT, DAILY_BUDGET_USED                                         |
+      //   siren    | STOP_HIT (incl. TRAILING_STOP_HIT), STOP_APPROACHING            | money at risk on a held
+      //            | (STOP_NEAR / derived), EARLY_EXIT_WARNING, WATCH_LOST (T-890: no personal | trade: look now
+      //            | daily limit / budget alerts any more)                                    |
       //   coins    | TARGET_HIT (TARGET_n_HIT, TARGET_REACHED), TRAIL_PROFIT (TRAIL_MOVED,       | time to book / exit as
       //            | STOP_TRAILED), PLAN_EXIT_NEAR, PLAN_EXIT_REACHED                           | planned
       //   chime    | a NEW idea / ACTIVATED entry waiting for approval (stock and F&O); an       | a decision is waiting /
@@ -47,15 +47,11 @@
       EARLY_EXIT_WARNING: {severity: 'warn',     sound: 'siren',    banner: false, hold: true,  stopRelated: true, label: "Early-exit warning: review the position (not a stop; uncalibrated)"},
       TARGET_APPROACHING: {severity: 'good',     sound: 'rise',     banner: false, hold: false, label: 'Target approaching'},
       TARGET_HIT:         {severity: 'good',     sound: 'coins',    banner: true,  hold: true,  label: 'Target reached: time for the exit you planned (take profit or trail)'},
-      DAILY_LIMIT_NEAR:   {severity: 'critical', sound: 'siren',    banner: true,  hold: true,  stopRelated: true, label: 'Daily loss limit near (MIA-tracked cards only; your own P&L today is not tracked here)'},
-      DAILY_LIMIT_HIT:    {severity: 'critical', sound: 'siren',    repeat: {every_s: 20, times: 3}, banner: true, hold: true, stopRelated: true, label: 'Daily loss limit reached (MIA-tracked cards only; your own P&L today is not tracked here)'},
       // T-366 (Q-009): a held position whose quote is stale is NOT being watched: say so instead of staying silent
       QUOTE_STALE:        {severity: 'warn',     sound: 'consider', banner: true,  hold: false, stopRelated: true, label: 'STALE PRICE: this position is not being watched'},
       // T-400.10 (alerts.yaml tiers): CRITICAL interrupts = budget used and plan exit reached; ACTION = visible, no sound;
       // INFO = no flash, no sound, no banner. The exit is the user's own plan, never an instruction; nothing is blocked.
-      DAILY_BUDGET_USED:  {severity: 'critical', sound: 'siren',    repeat: {every_s: 20, times: 3}, banner: true, hold: true, stopRelated: true, label: 'Daily loss budget used (realised net loss today, your tracked trades): information only, nothing is blocked'},
-      PLAN_EXIT_REACHED:  {severity: 'critical', sound: 'coins',    banner: true,  hold: true,  stopRelated: true, label: 'Plan exit time reached and the position is still open: your plan says exit'},
-      DAILY_BUDGET_LOW:   {severity: 'warn',     sound: null,       banner: false, hold: true,  stopRelated: true, label: 'Daily loss budget left is less than your 1R (information only)'},
+      PLAN_EXIT_REACHED:  {severity: 'critical', sound: 'coins',    banner: true,  hold: true,  stopRelated: true, label: 'Plan exit time reached, position still open: your plan says exit'},   // T-888: at most 12 words
       PLAN_EXIT_NEAR:     {severity: 'warn',     sound: 'coins',     banner: false, hold: false, stopRelated: true, label: 'Plan exit time near'},
       WATCH_LOST:         {severity: 'warn',     sound: 'siren',     banner: true,  hold: true,  stopRelated: true, label: 'NOT WATCHED: your open positions could not be read'},
       TRAIL_PROFIT:       {severity: 'good',     sound: 'coins',    banner: false, hold: false, label: 'Trailing stop moved: profit protected (your plan)'},
@@ -67,15 +63,17 @@
     },
     // server alert type -> effect event (types come from alerts.yaml tiers and early_exit.yaml)
     alert_types: {
-      STOP_HIT: 'STOP_HIT', TRAILING_STOP_HIT: 'STOP_HIT', LIMIT_LOSS_EXIT: 'STOP_HIT', STOP_NEAR: 'STOP_APPROACHING',
+      STOP_HIT: 'STOP_HIT', TRAILING_STOP_HIT: 'STOP_HIT', STOP_NEAR: 'STOP_APPROACHING',
       EARLY_EXIT_WARNING: 'EARLY_EXIT_WARNING', TARGET_1_HIT: 'TARGET_HIT', TARGET_2_HIT: 'TARGET_HIT', TARGET_3_HIT: 'TARGET_HIT',
-      TARGET_HIT: 'TARGET_HIT', TARGET_REACHED: 'TARGET_HIT', DAILY_LIMIT_REACHED: 'DAILY_LIMIT_HIT', DAILY_LIMIT_NEAR: 'DAILY_LIMIT_NEAR',
-      DAILY_BUDGET_USED: 'DAILY_BUDGET_USED', DAILY_BUDGET_LOW: 'DAILY_BUDGET_LOW', PLAN_EXIT_REACHED: 'PLAN_EXIT_REACHED', PLAN_EXIT_NEAR: 'PLAN_EXIT_NEAR',
+      TARGET_HIT: 'TARGET_HIT', TARGET_REACHED: 'TARGET_HIT',
+      // T-890: no DAILY_LIMIT_* / DAILY_BUDGET_* / LIMIT_LOSS_EXIT mapping: personal limits were removed (T-882 / T-887);
+      // stored events of those types are history and make no sound, banner or flash
+      PLAN_EXIT_REACHED: 'PLAN_EXIT_REACHED', PLAN_EXIT_NEAR: 'PLAN_EXIT_NEAR',
       WATCH_LOST: 'WATCH_LOST', TRAIL_MOVED: 'TRAIL_PROFIT', STOP_TRAILED: 'TRAIL_PROFIT', POSITION_ADDED: 'POSITION_ADDED', USER_STOP_MOVED: 'USER_STOP_MOVED',
     },
   };
   // Per-alert-type wording for stop-related events that share the STOP_HIT effect. The exit is the user's own plan, never an instruction.
-  const TYPE_LABELS = {TRAILING_STOP_HIT: 'Trailing stop reached: your plan says exit', LIMIT_LOSS_EXIT: 'Daily loss limit reached: your plan says stop for the day (MIA-tracked cards only; your own P&L today is not tracked here)'};
+  const TYPE_LABELS = {TRAILING_STOP_HIT: 'Trailing stop reached: your plan says exit'};
   const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
   const merge = (a, b) => { const o = {...a}; for (const k of Object.keys(b || {})) o[k] = isObj(b[k]) && isObj(a[k]) ? merge(a[k], b[k]) : b[k]; return o; };
   const CONFIG = merge(DEFAULT_CONFIG, root.MIA_FX_CONFIG || {});
@@ -140,6 +138,7 @@
       const positionId = str(a.position_id || (row && (row.position_id || row.key)));
       out.push({id: str(a.event_id), event: ev, source: 'alert', symbol: str((row && row.name) || a.name || a.tradingsymbol || a.symbol || a.title),
         positionId, tradingsymbol: str(a.tradingsymbol || (row && row.tradingsymbol)), ageS, level,
+        type, at: Number.isFinite(at) ? at : null, ideaId: str(a.idea_id || (row && row.link && row.link.idea_id)),   // T-888: event identity for the one-line merge
         dedupe: `${positionId || a.tradingsymbol || a.symbol}|${ev}`, detail: ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '', label: TYPE_LABELS[type] || '',
         late, lateText: late ? `LATE: the event is ${minutesText(ageS)} old` : ''});
     }
@@ -151,7 +150,7 @@
         if (input.marketOpen === false) continue;
         const k = str(r.position_id || r.key), age = num(r.quote_age_seconds);
         out.push({id: `d:${k}:STALE`, event: 'QUOTE_STALE', source: 'derived', symbol: str(r.name || r.tradingsymbol), positionId: k, tradingsymbol: str(r.tradingsymbol),
-          ageS: 0, dedupe: `${k}|QUOTE_STALE`, detail: `STALE PRICE${Number.isFinite(age) ? ` (${minutesText(age)} old)` : ' (age unknown)'}: stop and target are NOT being watched. Check the price yourself`});
+          ageS: 0, dedupe: `${k}|QUOTE_STALE`, detail: `STALE PRICE${Number.isFinite(age) ? ` (${minutesText(age)} old)` : ' (age unknown)'}: stop and target NOT being watched`});   // T-888: a 12-word line (check the price yourself)
         continue;
       }
       if (!fin(r.ltp) || !fin(r.avg_price)) continue;
@@ -187,6 +186,9 @@
       const fresh = e.ageS <= cfg.fresh_seconds || (critical && e.source === 'alert' && Number.isFinite(e.ageS));
       const eff = {id: e.id, event: e.event, severity: def.severity, symbol: e.symbol, positionId: e.positionId, tradingsymbol: e.tradingsymbol, source: e.source,
         level: e.level || null, label: e.label || def.label, text: `${e.symbol ? e.symbol + ': ' : ''}${e.detail || e.label || def.label}${e.late ? ` · ${e.lateText}` : ''}`, banner: false, hold: Boolean(def.hold),
+        // T-888: the banner line in parts (instrument, message, lateness), each a short run; the event identity for the merge
+        parts: {subject: e.symbol ? `${e.symbol}:` : '', message: e.detail || e.label || def.label, late: e.late ? ` · ${e.lateText}` : ''},
+        type: e.type || '', at: Number.isFinite(e.at) ? e.at : null, ideaId: e.ideaId || '',
         visual: 'none', sound: null, repeat: null, period_ms: timing.period_ms, count: timing.count, dedupe: e.dedupe, why: [], isNew};
       out.push(eff);
       if (ctx.acked(e.id)) { eff.why.push('acknowledged'); continue; }
@@ -356,6 +358,43 @@
     const label = e => e.severity === 'critical' ? 'URGENT' : e.event === 'QUOTE_STALE' ? 'STALE PRICE' : e.severity === 'warn' ? 'WARNING' : 'NOTE';
     return {sev, labels: items.map(label)};
   }
+  // T-888 (lead decision 16 Oct, T-886 spec 11a: one event, one alert). A line of this file (URGENT, NOTE, ...) and a desk
+  // CRITICAL line are the same event when they carry the same event id, or the same position (or idea) and the same event
+  // type within the alert group window (alerts.yaml grouping.window_seconds, 300 s). The desk's CRITICAL line is the higher
+  // severity, so it is the one line shown and its Acknowledge acknowledges both; this file's line is hidden while its flash,
+  // tab title and sound stay (the sound plays once, from here: the siren for a stop). A CRITICAL line is never merged away,
+  // grouped, capped or snoozed. Pure.
+  const MERGE_WINDOW_MS = 300000;
+  function sameEvent(f, d, windowMs = MERGE_WINDOW_MS) {
+    if (!f || !d) return false;
+    const ids = (Array.isArray(d.ids) ? d.ids : []).map(str).concat(str(d.id)).filter(Boolean);
+    if (f.id && ids.includes(str(f.id))) return true;
+    if (!f.type || str(f.type).toUpperCase() !== str(d.type).toUpperCase()) return false;
+    const samePos = Boolean(f.positionId && d.positionId && str(f.positionId) === str(d.positionId));
+    const sameIdea = Boolean(f.ideaId && d.ideaId && str(f.ideaId) === str(d.ideaId));
+    if (!samePos && !sameIdea) return false;
+    const a = num(f.at), b = num(d.at);
+    return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= windowMs;
+  }
+  // fxLines: this file's banner effects [{id, type, positionId, ideaId, at}]; deskCritical: the desk's unacknowledged CRITICAL
+  // groups [{id, ids, type, positionId, ideaId, at}]. Returns byDesk (desk line id -> the merged effect ids) and hidden.
+  function mergeAlertLines(fxLines, deskCritical, windowMs = MERGE_WINDOW_MS) {
+    const byDesk = new Map(), hidden = new Set(), desk = Array.isArray(deskCritical) ? deskCritical : [];
+    for (const f of (Array.isArray(fxLines) ? fxLines : [])) {
+      const d = desk.find(x => sameEvent(f, x, windowMs));
+      if (!d) continue;
+      hidden.add(str(f.id));
+      byDesk.set(str(d.id), [...(byDesk.get(str(d.id)) || []), str(f.id)]);
+    }
+    return {byDesk, hidden};
+  }
+  // T-888: at most `cap` of this file's lines (URGENT / NOTE / STALE PRICE, already in severity order) show; "+N more" opens
+  // the rest. The desk's CRITICAL lines never pass through here. No cap (0 / unset) or expanded: every line. Pure.
+  function capLines(items, cap, expanded) {
+    const list = Array.isArray(items) ? items : [];
+    if (expanded || !(Number(cap) > 0) || list.length <= cap) return {shown: list, more: 0};
+    return {shown: list.slice(0, cap), more: list.length - cap};
+  }
   // Session modes in which the market is closed (header badge from alert-acks.js); unknown counts as open (fail visible).
   const marketOpenFor = mode => !['PRE_OPEN', 'CLOSED', 'HOLIDAY'].includes(String(mode || 'UNKNOWN'));
 
@@ -498,7 +537,8 @@
   }
   const api = {isShellGesture, shellAudioState, approachingIds, armRepeats, outputBus, toneLength, soundTimes, soundTestPlan, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
     SOUND_PRIORITY, COALESCE_MS, SOUND_TEST, coalesce, newIdeaIds, chimeAllowed, istHHMM, ideaSubject, rankOf, newIdeaSound, ideaSoundNote, chimeSuppressionReason,
-    OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, OWNER_GRACE_MS, DESK_STALE_MS, electSoundOwner, deskMayPlay, createSoundOwner, synth};
+    OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, OWNER_GRACE_MS, DESK_STALE_MS, electSoundOwner, deskMayPlay, createSoundOwner, synth,
+    MERGE_WINDOW_MS, sameEvent, mergeAlertLines, capLines};
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
   if (typeof document === 'undefined') return;
 
@@ -740,37 +780,66 @@
   banner.id = 'fx-banner'; banner.hidden = true; banner.setAttribute('role', 'alert'); banner.setAttribute('aria-live', 'assertive');
   const bannerList = el('div', 'fx-banner-list'), ackAllBtn = el('button', 'btn fx-ack-all', 'Acknowledge all');
   ackAllBtn.type = 'button';
-  banner.append(bannerList, ackAllBtn);
+  // T-888: "+N more" (only when the desk caps the lines) opens and closes the full list in place
+  const moreBtn = el('button', 'btn fx-more'); moreBtn.type = 'button'; moreBtn.hidden = true; moreBtn.setAttribute('aria-expanded', 'false');
+  const sideActs = el('div', 'fx-banner-acts'); sideActs.append(ackAllBtn, moreBtn);
+  banner.append(bannerList, sideActs);
+  // T-888: set by desk v2 only ({cap, windowMs, critical: () => the desk's unacknowledged CRITICAL groups}); v1 keeps every line
+  let deskLayout = null, expanded = false;
+  const bannerEffects = () => [...live.values()].filter(r => r.eff.banner);
+  const mergedAway = recs => {
+    if (!deskLayout || typeof deskLayout.critical !== 'function') return new Set();
+    let crit = [];
+    try { crit = deskLayout.critical() || []; } catch { crit = []; }   // a desk error never hides a line: nothing is merged
+    return mergeAlertLines(recs.map(r => r.eff), crit, deskLayout.windowMs || MERGE_WINDOW_MS).hidden;
+  };
   function renderBanner() {
-    const recs = [...live.values()].filter(r => r.eff.banner), items = recs.map(r => r.eff);
-    const sig = items.map(e => e.id + (e.why.some(w => /audio/.test(w)) && !soundReady() ? '!' : '')).join('|');
+    const all = bannerEffects(), hidden = mergedAway(all);
+    // most severe first (CRITICAL / URGENT, then STALE PRICE and warnings, then good news), so the cap keeps what matters
+    const recs = all.filter(r => !hidden.has(r.eff.id)).sort((x, y) => SEV.indexOf(x.eff.severity) - SEV.indexOf(y.eff.severity)), items = recs.map(r => r.eff);
+    const {shown, more} = capLines(items, deskLayout ? deskLayout.cap : 0, expanded);
+    const capped = Boolean(deskLayout && deskLayout.cap > 0 && items.length > deskLayout.cap);
+    if (!capped) expanded = false;
+    const sig = shown.map(e => e.id + (e.why.some(w => /audio/.test(w)) && !soundReady() ? '!' : '')).join('|') + `#${more}#${expanded}`;
     banner.hidden = !items.length;
-    const tone = bannerTone(items);
-    banner.dataset.sev = tone.sev;
+    const tone = bannerTone(shown);
+    banner.dataset.sev = bannerTone(items).sev;
     banner.classList.toggle('fx-flash', banner.dataset.sev === 'critical' && recs.some(r => r.flashUntil > Date.now()) && !reduced());
     if (banner.dataset.sig === sig) return;
     banner.dataset.sig = sig;
+    moreBtn.hidden = !capped;
+    moreBtn.textContent = expanded ? 'Show fewer' : `+${more} more`;
+    moreBtn.setAttribute('aria-expanded', String(expanded));
+    moreBtn.title = expanded ? 'Show the first lines only' : `${more} more alert line${more === 1 ? '' : 's'}: open the full list`;
     bannerList.replaceChildren();
-    for (const [i, e] of items.entries()) {
+    for (const [i, e] of shown.entries()) {
       const line = el('div', `fx-banner-item fx-${e.severity}`), btn = el('button', 'btn fx-ack', 'Acknowledge');
       btn.type = 'button'; btn.dataset.fxId = e.id; btn.title = "Acknowledge: stops this row's highlight and sound (the alert stays in the feed)";
-      line.append(el('strong', 'fx-banner-label', tone.labels[i]), el('span', 'fx-banner-text', e.text));
+      // T-888: instrument, message and lateness are separate short runs (no 12-word cut ever lands inside the message)
+      const p = e.parts || {subject: '', message: e.text, late: ''}, text = el('span', 'fx-banner-text');
+      if (p.subject) text.append(el('span', 'fx-banner-sym', p.subject), document.createTextNode(' '));
+      text.append(el('span', 'fx-banner-msg', p.message));
+      if (p.late) text.append(el('span', 'fx-banner-late', p.late));
+      line.append(el('strong', 'fx-banner-label', tone.labels[i]), text);
       if (!soundReady() && e.sound !== null) line.append(el('span', 'fx-banner-note', 'Sound blocked: click Enable sound'));
       line.append(btn);
       bannerList.appendChild(line);
     }
   }
-  function ack(id) {
+  moreBtn.addEventListener('click', () => { expanded = !expanded; renderBanner(); });
+  // opts.server false: the desk already acknowledged this same key on the server (its CRITICAL line), so only the local state
+  function ack(id, opts = {}) {
     const rec = live.get(id), a = serverAcks();
     localAcks.add(id); persistAcks();
-    if (rec && rec.eff.source === 'alert' && a && a.ack) {
+    if (opts.server !== false && rec && rec.eff.source === 'alert' && a && a.ack) {
       try { a.ack(id, {symbol: rec.eff.symbol, kind: rec.eff.event, tier: rec.eff.severity === 'critical' ? 'critical' : 'action'}); } catch { /* the local acknowledge still applies */ }
     }
     live.delete(id); paint();
   }
-  const ackAll = () => { [...live.keys()].forEach(ack); };
+  // T-888: a line merged into a desk CRITICAL line is acknowledged from that line only (never by "Acknowledge all" here)
+  const ackAll = () => { const away = mergedAway(bannerEffects()); [...live.keys()].filter(id => !away.has(id)).forEach(id => ack(id)); };
   bannerList.addEventListener('click', ev => { const b = ev.target instanceof Element ? ev.target.closest('.fx-ack') : null; if (b) ack(b.dataset.fxId); });
-  ackAllBtn.addEventListener('click', ackAll);
+  ackAllBtn.addEventListener('click', () => ackAll());
   const app = document.getElementById('app') || document.body, topbar = document.querySelector('.topbar');
   app.insertBefore(banner, topbar && topbar.parentNode === app ? topbar.nextSibling : app.firstChild);
 
@@ -897,6 +966,11 @@
     // T-394.3: true = this tab / frame plays alert sounds; false = another one does; null = waiting for the Athena shell
     soundOwner, ownerId: () => owner.id,
     setBaseTitle: t => { if (savedTitle === null) return false; savedTitle = String(t); return true; },
+    // T-888: the banner lines (event identity, for the desk's one-line merge) and the desk layout (cap + its CRITICAL groups)
+    bannerLines: () => bannerEffects().map(r => ({id: r.eff.id, type: r.eff.type, positionId: r.eff.positionId, ideaId: r.eff.ideaId, at: r.eff.at,
+      severity: r.eff.severity, event: r.eff.event, sound: r.eff.sound, soundBlocked: !soundReady() && r.eff.sound !== null})),
+    setDeskLayout: layout => { deskLayout = layout && typeof layout === 'object' ? layout : null; renderBanner(); },
+    mergeAlertLines, capLines,
   };
   root.addEventListener('mia-alert-acks', () => paint());
   if (DESK_POLL) {

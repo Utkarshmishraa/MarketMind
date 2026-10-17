@@ -36,6 +36,8 @@
   }
   const M = window.MIA_DESK_MODEL, F = window.MIA_FMT;
   if (!M || !F) return;
+  // T-886: the pure view helpers (ticket fields, fact cards, formats); without them the case file keeps the step boxes
+  const V = window.MIA_DESK_VIEW || null;
   const {SETTINGS} = M;
   const {num, money, price, signedMoney, hhmm, stamp, words, tsOf} = F;
   const API = '/api/orchestrator';
@@ -167,7 +169,7 @@
   const qNifty = quote('NIFTY', 'nifty-price', 'nifty-change'), qBank = quote('BANKNIFTY', 'bn-price', 'bn-change');
   const qVix = el('span', 'dv-q dv-wide'); qVix.append(el('b', null, 'VIX'), el('span', 'num', '—'));
   const pill = (cls) => { const p = el('span', `dv-pill ${cls || ''}`.trim()); p.append(el('span', 'dv-dot'), el('span')); return p; };
-  const pRO = el('span', 'dv-pill', 'Read-only here · act on the desk PC'), pKite = pill(), pInsight = pill('dv-wide'), pMode = el('span', 'dv-pill'), pRisk = el('span', 'dv-pill'), pDisc = el('span', 'dv-pill'), pLoad = pill('dv-wide dv-load');
+  const pRO = el('span', 'dv-pill', 'READ-ONLY'), pKite = pill(), pInsight = pill('dv-wide'), pMode = el('span', 'dv-pill'), pRisk = el('span', 'dv-pill'), pDisc = el('span', 'dv-pill'), pLoad = pill('dv-wide dv-load');
   pMode.title = 'Trading mode (status, not a button). Nothing is ordered.';
   // T-531 D5: the Athena frame's shell header already shows the session phase + clock, Kite and SHADOW and the refresh time;
   // inside a frame (body.embedded-workspace) the desk hides its copies of those (desk-v2.css), so its strip is shorter
@@ -184,6 +186,7 @@
   refreshBtn.setAttribute('aria-label', 'Refresh now');
   const refreshed = el('span', 'dv-pill num dv-refreshed', 'not refreshed yet');
   const helpBtn = btn('?', 'dv-btn-small', () => togglePop(), 'Help, shortcuts, the tour, display and alert settings');
+  helpBtn.title = 'Keys (?) · Approve is click-only';
   helpBtn.setAttribute('aria-haspopup', 'dialog');
   helpBtn.classList.add('dv-help');
   // T-389.12: Desk | Review. Review holds outcomes, alert history, replay, TEST runs, diagnostics and operations
@@ -229,7 +232,7 @@
   wcardsToggle.setAttribute('aria-controls', 'dv-watchpanel');
   function syncWcards() {
     const n = watchPanel.querySelectorAll('.dw-row').length;
-    const text = `${wcardsOpen ? '▾' : '▸'} Watchlist cards (${n}) · trigger and levels per watched idea`;
+    const text = `${wcardsOpen ? '▾' : '▸'} Watchlist (${n})`;
     if (wcardsToggle.textContent !== text) wcardsToggle.textContent = text;
     wcardsToggle.setAttribute('aria-expanded', String(wcardsOpen));
     wcardsToggle.hidden = watchPanel.hidden;
@@ -262,7 +265,31 @@
     // T-854: in the top strip the Sound test button reads "Test" (its accessible name and tooltip keep "Sound test")
     const t = fxSlot.querySelector('.fx-test');
     if (t && t.textContent === 'Sound test') { t.textContent = 'Test'; t.setAttribute('aria-label', 'Sound test'); }
+    // T-888: alerts-fx writes the instrument and the message as separate short runs; a message still over 12 words is cut
+    // at a phrase boundary (never "Stop level reached: your plan"), the full line stays the title
+    for (const msg of fxBanners.querySelectorAll('.fx-banner-msg')) {
+      const full = msg.dataset.full || msg.textContent;
+      const want = innerWidth >= 1200 && V ? V.phraseCut(full, 12) : full;
+      if (msg.textContent !== want) msg.textContent = want;
+      if (want !== full) { msg.dataset.full = full; msg.title = full; } else { delete msg.dataset.full; msg.removeAttribute('title'); }
+    }
     return n;
+  };
+  const FX_LINE_CAP = 3;
+  const FX_LAYOUT = {cap: FX_LINE_CAP, get windowMs() { return alertWindowMs(); }, critical: () => deskCriticalLines()};
+  const alertWindowMs = () => (Number(data.monitor?.alerts_policy?.group_window_seconds || data.monitor?.config?.dedupe_seconds) || 300) * 1000;
+  // the desk's unacknowledged CRITICAL groups as event identities for alerts-fx's one-line merge (T-888)
+  const deskCriticalLines = () => (deskModel && Array.isArray(deskModel.critical) ? deskModel.critical : []).map(c => {
+    const a = c.group.latest || {};
+    return {id: String(c.group.id), ids: (c.group.ids || []).map(String), type: a.event_type, positionId: a.position_id ? String(a.position_id) : (c.row?.src?.position_id ? String(c.row.src.position_id) : ''),
+      ideaId: a.idea_id ? String(a.idea_id) : '', at: Date.parse(a.event_at)};
+  });
+  // the alerts-fx lines merged into this CRITICAL group (same event): its Acknowledge acknowledges them too
+  const mergedFx = g => {
+    const FX = window.MIA_ALERT_FX;
+    if (!FX || typeof FX.bannerLines !== 'function' || typeof FX.mergeAlertLines !== 'function') return [];
+    const line = deskCriticalLines().filter(d => d.id === String(g.id));
+    return FX.bannerLines().filter(f => (FX.mergeAlertLines([f], line, alertWindowMs()).byDesk.get(String(g.id)) || []).length);
   };
   // C list
   const desk = el('main', 'dv-desk');
@@ -272,7 +299,7 @@
   for (const [id, label] of [['all', 'All rows'], ['critical', 'Critical'], ['action', 'Action'], ['decide', 'Decide'], ['info', 'Info']]) {
     const c = el('button', 'dv-chip'); c.type = 'button'; c.dataset.filter = id;
     c.append(id === 'all' ? el('span', null, '') : el('span', `dv-g g-${id}`), el('span', null, label), el('span', 'num', '0'));
-    c.addEventListener('click', () => { ui.filter = id; render(true); });
+    c.addEventListener('click', () => { ui.filter = id; filterMenu.open = false; render(true); });
     filterChips[id] = c; listHead.appendChild(c);
   }
   // T-603: the F&O / Stocks / All chips are replaced by the desk tabs (registry in desk-model.js DESK_TABS); one fixed-height
@@ -286,12 +313,15 @@
     const b = el('button', `dv-dtab${id === 'all' || id === 'other' ? ' is-small' : ''}`); b.type = 'button'; b.dataset.tab = id;
     b.setAttribute('role', 'tab'); b.id = `dv-dtab-${id}`; b.setAttribute('aria-controls', 'dv-list');
     const badge = el('span', 'dv-dbadge num', '0');
-    b.append(el('span', 'dv-dlabel', d.label), badge);
-    b.addEventListener('click', () => switchTab(id));
+    b.title = d.label;
+    b.append(el('span', 'dv-dlabel', {optbuy: 'Opt buy', optsell: 'Opt sell'}[id] || d.label), badge);
+    b.addEventListener('click', () => { switchTab(id); tabMenu.open = false; });
     b.addEventListener('animationend', () => b.classList.remove('is-pulse'));
     tabBtns[id] = {b, badge}; (id === 'all' || id === 'other' ? smallTabs : deskTabs).appendChild(b);
   }
-  deskTabs.appendChild(smallTabs);
+  const tabMenu = el('details', 'dv-tabmenu'), tabMore = el('summary', null, '⋯');
+  tabMore.title = 'Other / All types'; tabMore.setAttribute('aria-label', 'Other and All types tabs');
+  tabMenu.append(tabMore, smallTabs); deskTabs.appendChild(tabMenu);
   // T-736: the stage strip sits under the tabs and counts belong to the selected tab. Buttons scroll to their lane and
   // highlight it (Watch / Trigger: the right column); the accessible name states the destination. A stage that grows pulses
   // once (none under prefers-reduced-motion).
@@ -300,7 +330,7 @@
   for (const st of M.STAGES) {
     const b = el('button', 'dv-stagebtn'); b.type = 'button'; b.dataset.stage = st.id;
     const n = el('span', 'num dv-stagen', '0');
-    b.append(el('span', 'dv-stagel', st.label), n);
+    b.append(el('span', 'dv-stagel', {trigger: 'Trig', approve: 'Appr', waiting: 'Wait', ended: 'End'}[st.id] || st.label), n);
     b.addEventListener('click', () => goStage(st.id));
     b.addEventListener('animationend', () => b.classList.remove('is-pulse'));
     stageBtns[st.id] = {b, n, last: null};
@@ -351,7 +381,16 @@
   listFoot.append(...['j', 'k'].map(k => el('kbd', null, k)), document.createTextNode(' move · '), el('kbd', null, 'Enter'), document.createTextNode(' open · '),
     el('kbd', null, 'a'), document.createTextNode(' ack · '), el('kbd', null, 's'), document.createTextNode(' snooze · '), el('kbd', null, 'c'), document.createTextNode(' copy · '),
     el('kbd', null, 'f'), document.createTextNode(' chart · '), el('kbd', null, 't'), document.createTextNode(' filter · '), el('kbd', null, '?'), document.createTextNode(' keys · Approve is click-only'));
-  listCol.append(deskTabs, stageStrip, listHead, tabs, alertLine, noticeLine, newPill, list, listFoot);
+  const filterMenu = el('details', 'dv-filtermenu'), filterMore = el('summary', null, '⚲');
+  filterMore.title = 'Filter by alert tier'; filterMore.setAttribute('aria-label', 'Filter by alert tier');
+  filterMenu.append(filterMore, listHead);
+  const listTools = el('div', 'dv-listtools'); listTools.append(stageStrip, filterMenu);
+  document.addEventListener('click', ev => { if (!threeCol()) return; for (const menu of [tabMenu, filterMenu]) if (!menu.contains(ev.target)) menu.open = false; });
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && threeCol()) { tabMenu.open = false; filterMenu.open = false; } });
+  // T-886 step 12 (spec 5): before the first /monitor answer the list shows five fixed 64 px skeleton rows (CLS 0)
+  const skeleton = el('div', 'dv-skeleton'); skeleton.setAttribute('aria-label', 'Loading desk'); skeleton.setAttribute('role', 'status');
+  for (let i = 0; i < 5; i += 1) skeleton.appendChild(el('div', 'dv-skeleton-row'));
+  listCol.append(deskTabs, listTools, tabs, alertLine, noticeLine, newPill, skeleton, list, listFoot);
   // D case file
   const caseCol = el('section', 'dv-case'); caseCol.setAttribute('aria-label', 'Case file'); caseCol.tabIndex = -1;
   desk.append(listCol, caseCol);
@@ -399,6 +438,9 @@
     if (three && fxBanners.parentNode !== alertBar) alertBar.append(fxBanners, banners);
     else if (!three && fxBanners.parentNode !== topBox) topBox.append(fxBanners, banners);
     alertBar.hidden = !three;
+    if (!three) { tabMenu.open = true; filterMenu.open = true; }
+    else if (!root.dataset.compactList) { tabMenu.open = false; filterMenu.open = false; root.dataset.compactList = '1'; }
+    listFoot.hidden = three;
     // T-846: on the wide desk the watchlist cards sit under the ONE list (folded by default), never in a second column
     if (three && watchPanel.parentNode !== listCol) listCol.append(wcardsToggle, watchPanel);
     else if (!three && watchPanel.parentNode !== rightCol) { rightCol.insertBefore(watchPanel, rightEnd); wcardsToggle.remove(); }
@@ -440,7 +482,7 @@
   }
   function buildPop() {
     const keys = el('div', 'dv-keys');
-    [['j / ↓, k / ↑', 'next / previous row'], ['Enter', 'into the case file'], ['1 … 7', 'open / close that step of the case file'], ['Esc', 'close the open step · back to the list · clear the filter · close the chart'],
+    [['j / ↓, k / ↑', 'next / previous row'], ['Enter', 'into the case file'], ['1 … 7', "bring that step's card into view (flash)"], ['Esc', 'clear the flash · back to the list · clear the filter · close the chart'],
       ['a', 'acknowledge the selected row\'s alert'], ['Shift+A', 'acknowledge all ACTION alerts (never CRITICAL)'], ['s', 'snooze the selected ACTION alert 15 min (never CRITICAL)'],
       ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['t', 'cycle the tier filter'], ['[ / ]', 'previous / next desk tab'], ['g then 1-5', 'jump to a lane: 1 To approve, 2 Approved · waiting, 3 Active, 4 Ended today, 5 Watching'], ['?', 'this sheet']]
       .forEach(([k, v]) => keys.append(el('kbd', null, k), el('span', null, v)));
@@ -523,7 +565,7 @@
     cls(document.body, 'desk-v2-phone', phone);
     layout(phone);
     // T-389.4: on wide screens Live | TEST data sits in the list header so the strip stays one row; elsewhere in the strip
-    const wide = !phone && window.innerWidth >= 1600;
+    const wide = !phone && window.innerWidth >= 1600 && !threeCol();
     if (wide && liveSeg.parentNode !== listHead) listHead.appendChild(liveSeg);
     else if (!wide && liveSeg.parentNode !== strip) strip.insertBefore(liveSeg, refreshBtn);
     deskModel = M.buildDesk(srcBundle(), {now, filter: ui.filter, segment: ui.segment, tab: ui.tab, mineAll: ui.mineAll, test: ui.test, isAcked, isSnoozed, showAll: ui.showAll,
@@ -619,8 +661,10 @@
     const kiteTone = data.monitorError ? 'bad' : sf.anyStale ? 'warn' : sf.openCount && !sf.marketClosed ? 'ok' : '';
     pKite.dataset.tone = kiteTone;
     // T-589: after the close an old position quote is the closing price, not STALE (neutral 'market closed')
-    setText(pKite.lastChild, data.monitorError ? 'Orchestrator not answering' : !sf.openCount ? 'Kite: no open position' : sf.marketClosed ? 'Kite closed'
-      : `Kite ${num(sf.kiteAge) ? `${Math.round(sf.kiteAge)} s` : 'age ?'}${sf.anyStale ? ' STALE' : ''}`);
+    // T-886 spec 3 / 4: "Kite STALE 47m" (a word + the pause cue, not colour only), "Kite 3s" when fresh; never raw seconds above 90
+    const kAge = num(sf.kiteAge) ? (V ? V.fmtAge(sf.kiteAge) : `${Math.round(sf.kiteAge)}s`) : 'age ?';
+    setText(pKite.lastChild, data.monitorError ? 'Orchestrator DOWN' : !sf.openCount ? 'Kite: no open position' : sf.marketClosed ? 'Kite closed'
+      : sf.anyStale ? `Kite STALE ${kAge}` : `Kite ${kAge}`);
     pKite.title = `Oldest position quote age (Tracker sync of Kite LTP). Stale above ${staleLimit ?? '?'} s (monitoring.quote_stale_seconds): stop/target alerts pause.`;
     const insDot = document.getElementById('dot-fyers'), insSt = document.getElementById('pstatus-fyers');
     const insTone = insDot ? (/dot-green/.test(insDot.className) ? 'ok' : /dot-red/.test(insDot.className) ? 'bad' : 'warn') : '';
@@ -726,19 +770,31 @@
   }
   function renderBanners(now) {
     const want = [];
+    // T-888: alerts-fx shows one line per event (a line for the same event as a desk CRITICAL line below is hidden there)
+    // and at most 3 non-CRITICAL lines with "+N more"; the CRITICAL lines below are never capped, merged away or snoozed
+    // (set on every desk render, so the merge follows this render's CRITICAL list in the same frame: no line shows then goes)
+    const FX = window.MIA_ALERT_FX;
+    if (FX && typeof FX.setDeskLayout === 'function' && !isPhone()) FX.setDeskLayout(FX_LAYOUT);
     // T-612.3 SAFETY: the banners come from deskModel.critical (every unacknowledged CRITICAL group: on an Active row of
     // either kind, or on no row because its position closed / is not tracked), never from a lane
     const crit = deskModel.critical;
     crit.slice(0, 3).forEach(c => {
       const g = c.group, row = c.row;
       const name = row ? row.name : (c.closed ? c.closed.name : g.latest.tradingsymbol || g.latest.symbol || 'a position');
+      const merged = mergedFx(g), blocked = merged.some(f => f.soundBlocked);
       want.push(bannerLine(`crit:${g.id}`, 'is-crit', n => {
-        if (n.dataset.sig === g.id) return;
-        n.dataset.sig = g.id;
-        const where = row ? '' : c.closed ? ' · this position is closed now (Personal trades)' : ' · not on the desk (position not tracked)';
-        const parts = [el('strong', null, 'CRITICAL'), el('span', 'dv-grow', `${name} · ${words(g.latest.event_type).toLowerCase()} at ${stamp(g.latest.event_at)}${num(g.latest.price) ? ` · ${price(g.latest.price)}` : ''}${where} · your decision; MarketMind places no orders`)];
+        const sig = `${g.id}|${merged.map(f => f.id).join(',')}|${blocked}`;
+        if (n.dataset.sig === sig) return;
+        n.dataset.sig = sig;
+        n.dataset.merged = merged.map(f => f.id).join(' ');
+        const where = row ? '' : c.closed ? ' · CLOSED' : ' · NOT TRACKED';
+        n.title = `Your decision; MarketMind places no orders.${merged.length ? ' One line for this event: the URGENT alert of the same event is merged here; Acknowledge clears both.' : ''}`;
+        // T-886 (spec 3, U-4): the name and the event are two short text runs (a long contract name never makes one long line)
+        const what = el('span', 'dv-grow'); what.append(el('span', 'dv-critname', name), el('span', null, ` · ${words(g.latest.event_type).toLowerCase()} at ${stamp(g.latest.event_at)}${num(g.latest.price) ? ` · ${price(g.latest.price)}` : ''}${where}`));
+        const parts = [el('strong', null, '■ CRITICAL'), what];
+        if (blocked) parts.push(el('span', 'dv-critnote', 'Sound blocked: click Enable sound'));
         if (row) parts.push(btn('Show', 'dv-btn-small', () => select(row.key, {focus: false, scroll: true}), 'Select this position (the only way an alert changes the selection)'));
-        if (!readOnly()) parts.push(btn('Acknowledge', 'dv-btn-small dv-btn-crit', () => doAck(g, row || {name, key: c.key})));
+        if (!readOnly()) parts.push(btn('Acknowledge', 'dv-btn-small dv-btn-crit', () => ackCritical(g, row || {name, key: c.key})));
         n.replaceChildren(...parts);
       }));
     });
@@ -750,20 +806,23 @@
           const line = el('li'), g = c.group, row = c.row;
           line.append(el('strong', null, 'CRITICAL'), el('span', null, `${row?.name || c.closed?.name || g.latest.tradingsymbol || 'UNKNOWN'} · ${words(g.latest.event_type)}`));
           if (row) line.appendChild(btn('Show', 'dv-btn-small', () => { criticalDialog.close(); select(row.key, {focus: false, scroll: true}); }));
-          if (!readOnly()) line.appendChild(btn('Acknowledge', 'dv-btn-small', () => { doAck(g, row || {name: g.latest.tradingsymbol, key: c.key}); criticalDialog.close(); }));
+          if (!readOnly()) line.appendChild(btn('Acknowledge', 'dv-btn-small', () => { ackCritical(g, row || {name: g.latest.tradingsymbol, key: c.key}); criticalDialog.close(); }));
           items.appendChild(line);
         });
         criticalDialog.appendChild(items); criticalDialog.showModal();
       }));
     }));
     if (ui.test) want.push(bannerLine('test', 'is-test', n => setText(n, `TEST DATA · ${data.testMode?.label || 'replay'} (${(data.testMode?.replay?.default_sessions || []).join(', ')}) · never forwarded, never approvable · your live trades stay on top · press Live to return`)));
-    if (data.monitorError) want.push(bannerLine('mon', 'is-bad', n => setText(n, `Orchestrator not answering (${data.monitorError}); retrying. Rows are the last known${data.monitor?.as_of ? ` (${hhmm(data.monitor.as_of)})` : ''}; nothing is inferred.`)));
+    // T-886 spec 3: "Orchestrator DOWN · rows as of 11:29 · retrying"; the full sentence (with the reason) is the title
+    if (data.monitorError) want.push(bannerLine('mon', 'is-bad', n => { setText(n, `Orchestrator DOWN · rows as of ${data.monitor?.as_of ? hhmm(data.monitor.as_of) : 'UNKNOWN'} · retrying`); n.title = `Orchestrator not answering (${data.monitorError}); retrying. Rows are the last known${data.monitor?.as_of ? ` (${hhmm(data.monitor.as_of)})` : ''}; nothing is inferred.`; }));
     else if (deskModel.trackerDown) want.push(bannerLine('tracker', 'is-warn', n => setText(n, `Positions UNKNOWN since ${hhmm(data.monitor?.as_of)}: Trade Tracker unavailable (${data.monitor?.active_reason || 'no reason given'}).`)));
     // T-826: one banner for the shared cause instead of a BLOCKED chip on every option idea
     const qf = data.monitor?.quote_feed;
     if (!data.monitorError && qf && qf.state === 'UNAVAILABLE') want.push(bannerLine('quotes', 'is-bad', n => setText(n, `Option quotes unavailable: ${qf.detail}. Option ideas cannot pass the liquidity checks (shown NO QUOTE) until Kite answers again; nothing is approved or ordered.`)));
     const sf = M.stripFacts(srcBundle(), now);
-    if (sf.anyStale && ['live', 'last', 'opening'].includes(deskModel.phase.id)) want.push(bannerLine('stale', 'is-warn', n => setText(n, `Prices ${Math.round(sf.kiteAge)} s old (limit ${sf.staleLimit ?? '?'} s): stops and targets are not watched; stop/target alerts are paused until quotes are fresh.`)));
+    // T-886 spec 3: "⏸ Prices STALE 47m (limit 2m) · stop/target alerts paused"; the full sentence is the title
+    const ageTxt = s => (num(s) ? (V ? V.fmtAge(s) : `${Math.round(s)}s`) : '?');
+    if (sf.anyStale && ['live', 'last', 'opening'].includes(deskModel.phase.id)) want.push(bannerLine('stale', 'is-warn', n => { setText(n, `⏸ Prices STALE ${ageTxt(sf.kiteAge)} (limit ${ageTxt(sf.staleLimit)}) · stop/target alerts paused`); n.title = `Prices ${Math.round(sf.kiteAge)} s old (limit ${sf.staleLimit ?? '?'} s): stops and targets are not watched; stop/target alerts are paused until quotes are fresh.`; }));
     if (deskModel.phase.id === 'opening') want.push(bannerLine('quiet', 'is-info', n => setText(n, `${deskModel.phase.label}: new ideas are collected silently; CRITICAL on your trades still interrupts.`)));
     const keep = new Set(want);
     bannerNodes.forEach((n, k) => { if (!keep.has(n)) { n.remove(); bannerNodes.delete(k); } });
@@ -817,6 +876,8 @@
   }
   const phoneLaneTab = id => (id === 'active' ? 'active' : id === 'waiting' || id === 'approve' || id === 'ended' ? 'ideas' : 'watch');
   function renderList(phone, force) {
+    hide(skeleton, Boolean(data.monitor || data.monitorError));
+    cls(root, 'is-down', Boolean(data.monitorError));   // T-886 spec 5: Orchestrator down: rows greyed (the alert bar says why)
     const counts = deskModel.counts;
     for (const [id, c] of Object.entries(filterChips)) { setText(c.lastChild, String(id === 'all' ? deskModel.rows.length : counts[id] || 0)); setAttr(c, 'aria-pressed', String(ui.filter === id)); }
     renderTabs();
@@ -1097,11 +1158,20 @@
     const gone = row && !deskModel.byKey.has(row.key) && !extraRows.has(row.key);
     const typing = caseCol.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     if (!row) {
-      if (ui.caseSig !== 'empty') { ui.caseSig = 'empty'; caseCol.replaceChildren(el('p', 'dv-case-empty', 'Select a row to open its case file. Selecting never reorders the list.')); }
+      // T-886 spec 3 / 5: "Loading desk…" before the first /monitor answer, then "Select a row" with the j / k hint
+      const loading = !data.monitor && !data.monitorError;
+      if (ui.caseSig !== (loading ? 'loading' : 'empty')) {
+        ui.caseSig = loading ? 'loading' : 'empty';
+        const p = el('p', 'dv-case-empty', loading ? 'Loading desk…' : 'Select a row');
+        if (!loading) { p.title = 'Select a row to open its case file. Selecting never reorders the list.'; p.append(document.createTextNode(' · '), el('kbd', null, 'j'), document.createTextNode(' / '), el('kbd', null, 'k')); }
+        caseCol.replaceChildren(p);
+      }
       return;
     }
     const steps = M.caseSteps(row, srcBundle(), {now, isAcked, isSnoozed, readOnly: readOnly()});
-    const sig = JSON.stringify([row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), data.forwarding, Boolean(data.dayPolicy?.calendar), F.istDay(new Date(now).toISOString())]);
+    // T-886 step 8: the ticket (spec 2.5) on the desk; the phone keeps its layout (spec 2.2)
+    const T = V && !isPhone() ? V.ticketOf(row, steps, srcBundle(), now) : null;
+    const sig = JSON.stringify([row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), data.forwarding, Boolean(data.dayPolicy?.calendar), F.istDay(new Date(now).toISOString()), T]);
     if (!force && sig === ui.caseSig) return;
     if (typing && ui.caseSig && JSON.parse(ui.caseSig)[0] === row.key) return;   // never rebuild under a half-typed reason
     ui.caseSig = sig;
@@ -1110,23 +1180,35 @@
     const head = el('div', 'dv-casehead');
     const l1 = el('div', 'dv-chl1'), l2 = el('div', 'dv-chl2');
     if (isPhone()) l1.appendChild(btn('‹ Back', 'dv-btn-small', () => { document.body.classList.remove('dv-case-open'); }));
-    l1.appendChild(el('h2', null, row.name));
+    const h2 = el('h2', null, row.name); if (T) h2.dataset.field = 'instrument';
+    l1.appendChild(h2);
     const tags = el('span', 'dv-tags');
     const c = row.kind === 'idea' ? M.levelsOfItem(row.src, row.idea).c : row.kind === 'waiting' ? row.src.idea?.contract : null;
     // T-652: an idea's kind names its traded side first ("BUY PE · bearish idea"), never SELL for a long put; inside the kind
     // text, not as one more tag, so line 1 of the header keeps its width at 1366 (T-611 header height)
     const sd = row.kind === 'idea' || row.kind === 'waiting' ? M.ideaSideOf(row.src, row.kind === 'idea' ? {...(row.idea || {}), contract: c} : row.src.idea) : null;
-    if (sd) {
+    if (T) {   // T-886: direction (glyph + words, never colour only), status and horizon as fields; the kind words stay for non-ideas
+      const dir = el('span', 'dv-dir'); dir.dataset.field = 'direction'; dir.dataset.side = sd ? sd.side : '';
+      if (sd) { const st = el('strong', 'dv-sidetag', sd.label); st.dataset.side = sd.side; dir.append(el('span', 'dv-glyph', T.glyph || '▲'), document.createTextNode(' '), st); }
+      else dir.textContent = T.direction;
+      const status = tag(T.status, row.chip?.tone || 'info'); status.dataset.field = 'status';
+      l1.append(dir, status);
+      if (T.horizon) { const hz = tag(T.horizon, 'mute'); hz.dataset.field = 'horizon'; hz.title = T.horizonTip || T.horizon; l1.appendChild(hz); }
+      if (!sd) l1.appendChild(el('span', 'dv-kind', `${row.kindLabel || {position: row.src.link ? 'Active · from an MIA idea' : 'Active · personal position', ended: 'Ended today · read-only', closed: 'Closed today', decided: 'Decided today', pick: "Today's pick", observed: 'Observed signal', plan: "Today's plan", watch: 'Index watch', approaching: 'Paper idea (approaching)'}[row.kind] || words(row.kind)}`));
+      if (gone) tags.appendChild(tag('LEFT THE LIST', 'mute'));
+    } else if (sd) {
       const kind = el('span', 'dv-kind'), st = el('strong', 'dv-sidetag', sd.label); st.dataset.side = sd.side;
       kind.append(st, document.createTextNode(row.kind === 'idea' ? ' idea' : ' · approved, waiting for your entry'));
       if (gone) kind.appendChild(document.createTextNode(' · this row has left the list'));
       l1.appendChild(kind);
     } else l1.appendChild(el('span', 'dv-kind', `${row.kindLabel || {position: row.src.link ? 'Active · from an MIA idea' : 'Active · personal position', ended: 'Ended today · read-only', waiting: 'Approved idea · waiting for your entry', idea: 'Idea to approve', pick: "Today's pick", observed: 'Observed signal', plan: "Today's plan", watch: 'Index watch', approaching: 'Paper idea (approaching)', closed: 'Closed today', decided: 'Decided today'}[row.kind] || row.kind}${gone ? ' · this row has left the list' : ''}`));
-    if (row.kind === 'position' && row.product) tags.appendChild(tag(row.product, row.product.startsWith('MIS') ? 'info' : 'act'));   // 8 Oct: NRML · carried overnight
+    // T-886: in the ticket the product / carry / rule-match words are the horizon field and the basis row
+    if (T) { /* the horizon field (line 1) and the basis row carry them */ }
+    else if (row.kind === 'position' && row.product) tags.appendChild(tag(row.product, row.product.startsWith('MIS') ? 'info' : 'act'));   // 8 Oct: NRML · carried overnight
     // 8 Oct 2026 (user: overnight carry allowed): an option idea is never labelled intraday-only (carry is allowed)
     else if (row.kind === 'position') tags.appendChild(tag('PRODUCT UNKNOWN', 'info'));
     else if (row.kind === 'idea' || row.kind === 'waiting') { const t = tag(c ? 'MAY BE CARRIED' : 'INTRADAY', 'info'); if (c) t.title = 'May be carried overnight: see the overnight risk (a gap can open beyond the stop).'; tags.appendChild(t); }
-    if (row.kind === 'idea') tags.appendChild(tag('RULE-MATCH UNPROVEN', 'act'));
+    if (row.kind === 'idea' && !T) tags.appendChild(tag('RULE-MATCH UNPROVEN', 'act'));
     if (row.kind === 'position' && row.src.source === 'PERSONAL') tags.appendChild(tag('PERSONAL', 'mute'));
     const exp = row.expiry || (c?.expiry ? M.expiryFacts(c.expiry, deskModel.phase, now) : null);
     if (exp) tags.appendChild(tag(exp.text, exp.today ? 'act' : 'mute'));
@@ -1138,13 +1220,22 @@
     const carryIdea = row.kind === 'approaching' ? row.src : (row.ideaId ? (data.ideas || []).find(i => i.idea_id === row.ideaId) : null);
     const carry = carryIdea ? M.carryFacts(carryIdea, data.dayPolicy?.calendar || null, now) : null;
     if (carry) {
-      tags.appendChild(tag('CARRIED OVERNIGHT', 'act'));
+      const ct = tag('CARRIED OVERNIGHT', 'act'); tags.appendChild(ct);
       if (carry.dteText) tags.appendChild(tag(carry.dte === null ? 'DTE UNKNOWN' : `${carry.dte} trading day${carry.dte === 1 ? '' : 's'} to expiry`, carry.dteLow ? 'crit' : 'mute'));
-      const note = el('p', 'dv-carry', carry.notes.join(' '));
-      note.dataset.low = String(carry.dteLow);
-      head.appendChild(note);
+      if (T) ct.title = carry.notes.join(' ');   // T-886 spec 3: the gap / weekend notes are the chip's tooltip
+      else {
+        const note = el('p', 'dv-carry', carry.notes.join(' '));
+        note.dataset.low = String(carry.dteLow);
+        head.appendChild(note);
+      }
     }
     const acts = el('span', 'dv-acts');
+    if (T) {   // T-886: age / freshness first on line 2 (spec 4: dot + age, pause + STALE, CLOSED; never colour only)
+      const age = el('span', 'dv-age num', T.age); age.dataset.field = 'age'; age.dataset.state = T.ageState;
+      age.title = {fresh: 'Quote age (fresh)', ageing: 'Quote age: over half the stale limit (presentation cue only)', stale: 'Quote STALE: stop / target alerts are paused until quotes are fresh', closed: 'Market closed: the last price of the session', unknown: 'Quote time not in this record'}[T.ageState] || '';
+      l2.appendChild(age);
+      if (readOnly()) { const ro = tag('READ-ONLY', 'mute'); ro.title = 'This screen is read-only (phone or LAN): no acknowledge, snooze, approve or reject here; act on the desk PC.'; l2.appendChild(ro); }
+    }
     acts.append(...symbolBits(row.symbol, row.exchange));
     if (row.symbol && (row.kind === 'position' || row.kind === 'idea' || row.kind === 'waiting')) {
       const k = el('a', 'dv-btn dv-btn-small', 'Open Kite'); k.href = 'https://kite.zerodha.com/'; k.target = '_blank'; k.rel = 'noopener noreferrer';
@@ -1168,14 +1259,19 @@
       l1.insertBefore(w, tags);   // line 1, after the kind (before the tags): line 2 keeps the symbol, Kite, chart and the decision on one line at 1366
       whyText = wt;
     }
+    const ticket = T ? ticketNode(T, row, head) : null;
     const body = el('div', 'dv-casebody');
-    const flow = el('div', 'dv-flow');
-    const grid = boxGrid(steps, row);
-    flow.appendChild(grid);
+    // T-886 step 9: on the desk the facts grid (every step line as label | value) replaces the step boxes
+    const flow = el('div', T ? 'dv-flow dv-facts' : 'dv-flow');
+    const grid = T ? factGrid(steps, row, flow, T) : boxGrid(steps, row);
+    // T-891 (b): the Idea lines the ticket shows large (SL / T1 / T2) are named on its levels row, not repeated on the card
+    if (T && factCtx?.inTicket.length) ticket.querySelector('.dv-levels').dataset.keys = factCtx.inTicket.join('|');
+    if (grid !== flow) flow.appendChild(grid);
+    if (T) { const na = steps.filter(s => s.na); if (na.length && ['pick', 'observed', 'plan', 'watch', 'approaching'].includes(row.kind)) { const o = tag('Observe-only', 'mute'); o.dataset.testid = 'na-chip'; o.title = F.naLine(na, row.kind); ticket.querySelector('.dv-tbasis').appendChild(o); } }
     const dec = headerDecision(grid);
     if (dec) l2.appendChild(dec);
     if (whyText) head.appendChild(whyText);
-    const side = el('div', 'dv-side');
+    const side = el('div', T ? 'dv-side dv-aside' : 'dv-side');   // T-886 step 10: the aside (AI line, events, context)
     side.append(eventsCard(row), contextCard(row));
     body.append(flow, side);
     // T-546: in the three-column centre the side cards sit UNDER the steps, so the AI assistant panel (desk-ai.js attaches it
@@ -1184,8 +1280,168 @@
     const kept = keepCaseView(row.key);   // captures the offsets first: moving the panel out of the old body would clamp them
     const aiPanel = caseCol.querySelector(':scope > .dv-casebody > .dv-side > .dai');
     if (aiPanel) side.prepend(aiPanel);
-    caseCol.replaceChildren(head, body);
+    caseCol.replaceChildren(ticket || head, body);
+    if (T) layoutFacts();   // before the scroll restore and before paint: the cards' columns are final in this frame (CLS 0)
     kept();
+  }
+  // T-886 step 8 (spec 2.3-2.5): the ticket fixed at the top of the case pane: the header (instrument, direction, status,
+  // horizon, age, symbol, Approve / Reject that click step 5's own buttons), the levels row (entry, stop, T1-T3, now; fixed
+  // height, CLS 0), the mini ladder and the basis. Values come from MIA_DESK_VIEW.ticketOf (formatting only, no new figure).
+  function ticketNode(T, row, head) {
+    const t = el('section', 'dv-ticket'); t.setAttribute('role', 'region'); t.setAttribute('aria-label', `Selected: ${T.instrument}`);
+    t.dataset.age = T.ageState; cls(t, 'is-test', T.test); cls(t, 'is-gone', T.gone);
+    const lv = el('div', 'dv-levels'); lv.setAttribute('role', 'list'); lv.setAttribute('aria-label', 'Levels');
+    const cell = (field, x, kind) => {
+      const c = el('div', 'dv-lvl'); c.dataset.field = field; c.dataset.kind = kind; c.setAttribute('role', 'listitem');
+      c.setAttribute('aria-label', `${x.label} ${x.value}${x.sub ? ` ${x.sub}` : ''}`);
+      const glyph = kind === 'stop' ? '◆ ' : kind === 'target' ? '┆ ' : '';
+      c.append(el('span', 'dv-lvlk', `${glyph}${x.label}`), el('span', 'dv-lvlv num', x.value), el('span', 'dv-lvls', x.sub || ''));
+      return c;
+    };
+    lv.append(cell('entry', T.entry, 'entry'), cell('stop', T.stop, 'stop'), ...T.targets.map(x => cell('target', x, 'target')));
+    const nowCell = cell('now', T.now, 'now'); nowCell.dataset.state = T.ageState; lv.appendChild(nowCell);
+    const basis = el('div', 'dv-tbasis');
+    const lad = miniLadder(T.ladder); if (lad) basis.appendChild(lad);
+    const b = el('span', 'dv-basis'); b.dataset.field = 'basis'; b.title = T.basis.tip || T.basis.text;
+    b.append(el('span', 'dv-basisk', ['idea', 'waiting', 'ended', 'decided'].includes(row.kind) ? 'Rule' : 'Basis'), document.createTextNode(` ${T.basis.text}`));
+    basis.appendChild(b);
+    if (row.kind === 'idea') basis.appendChild(tag('RULE-MATCH UNPROVEN', 'act'));
+    if (T.test) basis.appendChild(tag('TEST', 'test'));
+    t.append(head, lv, basis);
+    return t;
+  }
+  // T-886 step 9 (spec 2.1 principle 2, 3): the facts grid. One card per step that applies, every `lines` entry of the
+  // step inline as label | value (MIA_DESK_VIEW.factCards: compact label and value, the model's full text as the tooltip);
+  // notes, bases and sources sit behind the card title's info button. No detail row and nothing scrolls the ticket: keys
+  // 1-7 bring that step's card into view inside the facts pane and flash it. Each step's full node (lines, notes, action
+  // buttons) stays in a hidden store inside its card: Approve / Reject and the card's action mirrors CLICK those buttons
+  // (one handler, one in-flight guard); a step whose action opens an input (override reason, "I took this") shows it there.
+  let factCtx = null;   // the facts grid on screen: {host, row, cards: Map(step id -> card), stores: Map(step id -> store)}
+  const STEP_IDS = ['alert', 'idea', 'evidence', 'risk', 'decision', 'trade', 'outcome'];
+  function factGrid(steps, row, host, T) {
+    host.setAttribute('role', 'group'); host.setAttribute('aria-label', 'Case facts');
+    const byId = new Map(steps.map(s => [s.id, s])), cards = new Map(), stores = new Map();
+    const spare = el('div', 'dv-boxstore'); spare.hidden = true;
+    const list = V.factCards(steps, T);
+    const colsWrap = el('div', 'dv-fcols');
+    if (row.src?._detail === 'error') {   // T-886 spec 5: the evidence read failed; the cards keep what /monitor gave
+      const f = el('p', 'dv-fstate', 'Evidence read failed · retrying'); f.dataset.tone = 'act'; f.title = `GET /inbox/${row.src.event_id}: ${row.src._detail_reason || 'network'}; read again automatically`;
+      host.appendChild(f);
+    }
+    list.forEach(c => {
+      const st = byId.get(c.id), node = stepNode(st, row); node.id = `dv-step-${st.id}`;
+      const card = el('section', 'dv-factcard'); card.dataset.step = c.id; card.dataset.state = st.state || '';
+      const h = el('div', 'dv-fchead');
+      h.append(el('span', 'dv-stn', String(c.n)), el('h3', null, c.title));
+      if (st.chip?.text) h.appendChild(tag(st.chip.text, st.chip.tone));
+      if (c.tip) {
+        const ib = el('button', 'dv-info', 'ⓘ'); ib.type = 'button'; ib.title = c.tip;
+        ib.setAttribute('aria-label', `${c.title}: notes and sources`); ib.setAttribute('aria-expanded', 'false');
+        const tip = el('p', 'dv-ftip', c.tip); tip.hidden = true;
+        ib.addEventListener('click', () => { tip.hidden = !tip.hidden; ib.setAttribute('aria-expanded', String(!tip.hidden)); });
+        h.appendChild(ib); card.append(h, tip);
+      } else card.appendChild(h);
+      if (c.rows.length) {
+        const dl = el('dl', 'dv-frows');
+        c.rows.forEach(r => { const d = el('div', 'dv-frow'); d.dataset.key = r.key; const dd = el('dd', 'num', r.value); dd.dataset.tone = r.tone || ''; if (r.tip && r.tip !== r.value) dd.title = r.tip; if (r.more) dd.dataset.more = '1'; d.append(el('dt', null, r.label), dd); dl.appendChild(d); });
+        card.appendChild(dl);
+      }
+      if (c.id === 'decision' && (st.actions || []).length) card.appendChild(el('p', 'dv-fnote', 'Approve / Reject in the ticket · recorded only'));
+      const store = el('div', 'dv-boxstore'); store.hidden = true; store.appendChild(node);
+      if (c.id !== 'decision' && (st.actions || []).length) {   // the card's action mirrors (acknowledge / snooze, I took this / Skip)
+        const srcs = [...node.querySelectorAll(':scope > .dv-stacts > button')];
+        if (srcs.length) {
+          const fa = el('div', 'dv-faceacts');
+          srcs.forEach(s0 => {
+            const b = btn(s0.textContent, `${s0.className.split(/\s+/).filter(x => x && x !== 'dv-btn' && x !== 'dv-btn-small').join(' ')} dv-btn-small`.trim(), ev => {
+              ev.stopPropagation();
+              if (s0.disabled) return;
+              s0.click();
+              if (node.querySelector('.dv-stacts select, .dv-stacts input')) openBox(c.id);
+            }, s0.title);
+            b.disabled = s0.disabled; b.dataset.mirror = c.id;
+            fa.appendChild(b);
+          });
+          const stt = node.querySelector(':scope > .dv-stacts > .dv-state'), out = el('span', 'dv-state');
+          if (stt) new MutationObserver(() => { out.textContent = stt.textContent; }).observe(stt, {childList: true, characterData: true, subtree: true});
+          fa.appendChild(out);
+          card.appendChild(fa);
+        }
+      }
+      card.appendChild(store);
+      colsWrap.appendChild(card);
+      cards.set(c.id, card); stores.set(c.id, store);
+    });
+    steps.forEach(st => { if (!cards.has(st.id)) { const node = stepNode(st, row); node.id = `dv-step-${st.id}`; spare.appendChild(node); } });
+    host.append(colsWrap, spare);
+    factCtx = {host, row, cards, stores, colsWrap, order: list.map(c => cards.get(c.id)), inTicket: list.flatMap(c => c.inTicket || []), width: -1, hostH: -1, heights: null};
+    boxCtx = null;
+    return host;
+  }
+  // T-891 (a): cards size to their content. The facts are a grid of 1 px rows: each card, in step order, is placed under
+  // the column that is shortest so far (its grid-column / grid-row are set here), so a one-line card never stretches to a
+  // taller neighbour's height and the next card fills the space under it; the DOM (tab and reading order) stays steps 1-7.
+  // T-892: no card is ever extended (T-891 stretched each column's last card to the pane's bottom): every card keeps its
+  // content height and the columns start top-aligned under the ticket; a sparse row ends where its facts end (stretching an
+  // empty card into that space is padding, not use of space). The column count is the one (--dv-fcols down to 2) that leaves
+  // the least empty space in view. Heights are measured in this frame, before paint (no layout shift); a card whose height
+  // changes (notes opened, an input shown, fonts) or a pane size change packs again before the next paint (ResizeObserver).
+  let factsRO = null;
+  const FACT_GAP = 8;
+  function layoutFacts() {
+    const ctx = factCtx;
+    if (!ctx || !ctx.host.isConnected || !ctx.order.length) return;
+    const wrap = ctx.colsWrap, cards = ctx.order, cs = getComputedStyle(ctx.host);
+    const max = Math.max(1, parseInt(cs.getPropertyValue('--dv-fcols'), 10) || 2);
+    const body = ctx.host.closest('.dv-casebody');
+    cards.forEach(c => { c.style.gridColumn = '1'; c.style.gridRow = 'auto'; });
+    // the room in view under the facts' top (the body's own scroll offset and bottom padding excluded)
+    const room = body ? Math.max(0, body.clientHeight - parseFloat(getComputedStyle(body).paddingBottom || '0') - (wrap.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop)) : Infinity;
+    let best = null;
+    for (let n = max; n >= Math.min(2, max); n--) {
+      wrap.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
+      const heights = cards.map(c => Math.ceil(c.getBoundingClientRect().height)), width = cards[0].getBoundingClientRect().width;
+      const total = Array(n).fill(0), place = [];
+      heights.forEach(h => { const k = total.indexOf(Math.min(...total)); place.push([k, total[k], h]); total[k] += h + FACT_GAP; });
+      const bottom = Math.min(room, Math.max(...total) - FACT_GAP);
+      const hole = total.reduce((a, t) => a + Math.max(0, bottom - (t - FACT_GAP)) * width, 0);
+      if (!best || hole < best.hole) best = {n, place, total, hole};
+    }
+    wrap.style.gridTemplateColumns = `repeat(${best.n}, minmax(0, 1fr))`;
+    wrap.dataset.cols = String(best.n);
+    cards.forEach((c, i) => {
+      const [k, top, h] = best.place[i];
+      c.style.gridColumn = String(k + 1);
+      c.style.gridRow = `${top + 1} / span ${h}`;   // its own height only (align-items: start in desk-v2.css)
+    });
+    ctx.width = ctx.host.clientWidth; ctx.hostH = ctx.host.clientHeight;
+    ctx.heights = cards.map(c => c.getBoundingClientRect().height);
+    if (typeof ResizeObserver === 'function') {
+      if (!factsRO) factsRO = new ResizeObserver(() => {
+        const f = factCtx;
+        if (!f || !f.host.isConnected || !f.heights) return;
+        if (f.host.clientWidth !== f.width || f.host.clientHeight !== f.hostH || f.order.some((c, i) => Math.abs(c.getBoundingClientRect().height - f.heights[i]) > 0.5)) layoutFacts();
+      });
+      factsRO.disconnect(); factsRO.observe(ctx.host); cards.forEach(c => factsRO.observe(c));
+    }
+  }
+  function flashCard(id) {
+    const card = factCtx && factCtx.cards.get(id);
+    if (!card) return false;
+    const sc = card.closest('.dv-casebody');
+    if (sc) {   // into view inside the facts pane only (the ticket never moves): no scrollIntoView
+      const r = card.getBoundingClientRect(), b = sc.getBoundingClientRect();
+      if (r.top < b.top) sc.scrollTop -= b.top - r.top + 8;
+      else if (r.bottom > b.bottom) sc.scrollTop += Math.min(r.bottom - b.bottom + 8, r.top - b.top - 8);
+    }
+    factCtx.host.querySelectorAll('.dv-factcard.is-flash').forEach(x => x.classList.remove('is-flash'));
+    void card.offsetWidth; card.classList.add('is-flash');
+    return true;
+  }
+  function clearFlash() {
+    const on = factCtx ? [...factCtx.host.querySelectorAll('.dv-factcard.is-flash')] : [];
+    on.forEach(x => x.classList.remove('is-flash'));
+    return on.length > 0;
   }
   // ── T-611.2: the seven steps as boxes ──────────────────────────────────────────────────────────────────────────────
   // A box (.dv-box) = number, title, status chip, 2-4 headline facts (label | value, never prose) and, on the alert and
@@ -1238,7 +1494,7 @@
       hb.addEventListener('click', () => toggleBox(st.id));
       box.appendChild(hb);
       if (st.headline.length) {
-        const dl = el('dl', 'dv-facts');
+        const dl = el('dl', 'dv-bfacts');
         for (const h of st.headline) { const dd = el('dd', 'num', h.v); dd.dataset.tone = h.tone || ''; dl.append(el('dt', null, h.k), dd); }
         dl.addEventListener('click', () => toggleBox(st.id));
         box.appendChild(dl);
@@ -1313,6 +1569,8 @@
   }
   function toggleBox(id) { if (boxCtx) openBox(boxCtx.openId === id ? null : id); }
   function openBox(id) {
+    // T-886: in the facts grid a step's own node opens inside its card only when its action needs an input
+    if (factCtx && caseCol.contains(factCtx.host)) { const s = id ? factCtx.stores.get(id) : null; if (s) s.hidden = false; return; }
     if (!boxCtx) return;
     boxCtx.setOpen(id);
     if (id && boxCtx.openId) boxOpen[boxCtx.row.kind] = id; else delete boxOpen[boxCtx.row.kind];
@@ -1352,7 +1610,7 @@
         if (s.disabled) return;
         s.click();
         const inp = acts.querySelector('input');   // the override reason box opens in step 5: open box 5 and focus it
-        if (inp) { openBox('decision'); inp.scrollIntoView({block: 'nearest'}); inp.focus(); }
+        if (inp) { openBox('decision'); inp.focus(); }   // T-886: focus brings it into view inside the facts pane
       }, s.title);
       b.disabled = s.disabled; b.dataset.mirror = 'decision';
       bar.appendChild(b);
@@ -1502,7 +1760,7 @@
     return n;
   }
   function actionButton(act, row, box, state) {
-    if (act.id === 'ack') return btn(act.label, 'dv-btn-small', () => doAck(row.alerts.find(g => g.id === act.group), row, state));
+    if (act.id === 'ack') return btn(act.label, 'dv-btn-small', () => ackCritical(row.alerts.find(g => g.id === act.group), row, state));   // T-888: a CRITICAL clears its merged URGENT too
     if (act.id === 'snooze') return btn(act.label, 'dv-btn-small', () => doSnooze(row.alerts.find(g => g.id === act.group), act.minutes, row, state));
     if (act.id === 'approve') return btn('Approve', 'dv-btn-pri', () => decide(act.item, 'approve', '', state), act.title);
     if (act.id === 'reject') return btn('Reject', 'dv-btn-neg', () => decide(act.item, 'reject', '', state));
@@ -1555,15 +1813,18 @@
     // keeps its block hidden until Insight answers, so the line below stays until the block is VISIBLE, and says
     // "unavailable: reason" when no answer came within CONTEXT_WAIT_MS of the card being on screen.
     const panel = window.MIA_CONTEXT?.evidence;
-    const msg = el('p', 'dv-empty', F.contextText(!symbol ? 'nosymbol' : !panel ? 'nopanel' : 'loading', symbol)); msg.dataset.testid = 'ctx-msg';
+    // T-886 spec 3: one short line ("Context: loading…" / "Context: UNAVAILABLE"); the full sentence is its tooltip
+    const say = state => { const t = F.contextText(state, symbol); setText(msg, state === 'loading' ? 'Context: loading…' : 'Context: UNAVAILABLE'); msg.title = t; msg.dataset.state = state === 'loading' ? 'loading' : 'unavailable'; };
+    const msg = el('p', 'dv-empty'); msg.dataset.testid = 'ctx-msg';
+    say(!symbol ? 'nosymbol' : !panel ? 'nopanel' : 'loading');
     card.appendChild(msg);
     const block = symbol && panel ? panel({symbol, side: c?.option_type, strike: Number(c?.strike), action: 'BUY'}) : null;
-    if (!block) { if (symbol && panel) setText(msg, F.contextText('none', symbol)); return card; }
+    if (!block) { if (symbol && panel) say('none'); return card; }
     card.appendChild(block);
     const shown = () => { const v = block.querySelector('.ctx-block'); return Boolean(v && !v.hidden); };
     const sync = () => { msg.hidden = shown(); };
     new MutationObserver(sync).observe(block, {subtree: true, attributes: true, attributeFilter: ['hidden']});
-    const giveUp = () => setTimeout(() => { if (!shown()) setText(msg, F.contextText('none', symbol)); sync(); }, CONTEXT_WAIT_MS);
+    const giveUp = () => setTimeout(() => { if (!shown()) say('none'); sync(); }, CONTEXT_WAIT_MS);
     if (typeof IntersectionObserver === 'function') {
       const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); giveUp(); } });
       io.observe(card);
@@ -1587,6 +1848,15 @@
       if (state) setText(state, 'Acknowledged (the row stays; its glyph turns hollow).');
     } catch (e) { localAcks.delete(g.id); if (state) setText(state, `Acknowledge failed: ${e.message}`); }
     schedule();
+  }
+  // T-888: a CRITICAL line is one line per event: its Acknowledge also acknowledges the alerts-fx line merged into it (the
+  // same server key is not posted twice; a different key of the same event is)
+  async function ackCritical(g, row, state) {
+    if (!g || readOnly()) return;
+    const merged = mergedFx(g), own = new Set([String(g.id), ...(g.ids || []).map(String)]);
+    await doAck(g, row, state);
+    if (!localAcks.has(g.id)) return;   // the desk acknowledge failed: the URGENT side stays as it was
+    merged.forEach(f => { try { window.MIA_ALERT_FX.ack(f.id, {server: !own.has(String(f.id))}); } catch { /* the desk line is acknowledged */ } });
   }
   async function doSnooze(g, minutes, row, state) {
     if (!g || g.tier === 'critical' || readOnly()) return;   // CRITICAL is never snoozed (the server refuses it too)
@@ -1799,7 +2069,7 @@
         closeCardModal();
         s.click();
         const inp = caseCol.querySelector('.dv-step[data-step="decision"] .dv-stacts input');   // the override reason box opens in step 5 (T-611: box 5 opens)
-        if (inp) { openBox('decision'); inp.scrollIntoView({block: 'nearest'}); inp.focus(); }
+        if (inp) { openBox('decision'); inp.focus(); }
       }, s0.title);
       b.disabled = s0.disabled; b.dataset.mirror = 'decision';
       bar.appendChild(b);
@@ -1886,6 +2156,7 @@
     if (k === 'Escape') {
       if (!overlay.hidden) { closeChart(); ev.preventDefault(); return; }
       if (!pop.hidden) { togglePop(false); return; }
+      if (clearFlash()) { ev.preventDefault(); return; }   // T-886: Esc clears the flashed card first
       if (boxCtx && boxCtx.openId && caseCol.contains(boxCtx.grid)) { const id = boxCtx.openId; openBox(null); boxCtx.faces.get(id)?.head?.focus({preventScroll: true}); ev.preventDefault(); return; }   // T-611: Esc closes the open step first
       if (document.body.classList.contains('dv-case-open')) { document.body.classList.remove('dv-case-open'); return; }
       if (caseCol.contains(document.activeElement)) { list.focus(); return; }
@@ -1901,6 +2172,10 @@
       ev.preventDefault(); return;
     }
     ui.gPending = false;
+    if (/^[1-7]$/.test(k) && factCtx && caseCol.contains(factCtx.host)) {   // T-886: keys 1-7 bring that step's card into view and flash it
+      if (flashCard(STEP_IDS[Number(k) - 1])) ev.preventDefault();
+      return;
+    }
     if (/^[1-7]$/.test(k) && boxCtx && caseCol.contains(boxCtx.grid)) {   // T-611.2: keys 1-7 open / close that step of the case file
       const st = boxCtx.faces.has(['alert', 'idea', 'evidence', 'risk', 'decision', 'trade', 'outcome'][Number(k) - 1]) ? ['alert', 'idea', 'evidence', 'risk', 'decision', 'trade', 'outcome'][Number(k) - 1] : null;
       if (st) { toggleBox(st); ev.preventDefault(); }
@@ -1910,8 +2185,8 @@
     const handled = () => ev.preventDefault();
     if (k === 'j' || k === 'ArrowDown') { if (document.activeElement === list || !caseCol.contains(document.activeElement)) { select(M.neighbour(deskModel, ui.selected, 1, navOrder()), {scroll: true}); handled(); } }
     else if (k === 'k' || k === 'ArrowUp') { if (document.activeElement === list || !caseCol.contains(document.activeElement)) { select(M.neighbour(deskModel, ui.selected, -1, navOrder()), {scroll: true}); handled(); } }
-    else if (k === 'Enter' && (document.activeElement === list || document.activeElement === document.body)) { caseCol.querySelector('.dv-boxhead, .dv-boxchip')?.focus(); handled(); }
-    else if (k === 'a' && row) { const g = row.alerts.find(x => !isAcked(x) && (x.tier === 'critical' || x.tier === 'action')); if (g) doAck(g, row); handled(); }
+    else if (k === 'Enter' && (document.activeElement === list || document.activeElement === document.body)) { caseCol.querySelector('.dv-ticket .dv-hdec button:not([disabled]), .dv-ticket .dv-acts button, .dv-boxhead, .dv-boxchip')?.focus(); handled(); }   // T-886: the ticket's first action
+    else if (k === 'a' && row) { const g = row.alerts.find(x => !isAcked(x) && (x.tier === 'critical' || x.tier === 'action')); if (g) ackCritical(g, row); handled(); }
     else if (k === 'A') { deskModel.rows.forEach(r => r.alerts.filter(g => g.tier === 'action' && !isAcked(g)).forEach(g => doAck(g, r))); handled(); }   // never CRITICAL
     else if (k === 's' && row) { const g = row.alerts.find(x => !isAcked(x) && x.tier === 'action'); if (g) doSnooze(g, 15, row); handled(); }
     else if (k === 'c' && row?.symbol) { copyText(row.symbol, () => {}); handled(); }
@@ -1919,7 +2194,7 @@
     else if (k === 't') { const i = M.FILTERS.indexOf(ui.filter); ui.filter = M.FILTERS[(i + 1) % M.FILTERS.length]; render(true); handled(); }
     else if (k === '[' || k === ']') {   // T-603: previous / next desk tab (j/k/Enter/a/s/c/f/t/g/? keep their meaning)
       const i = M.TAB_IDS.indexOf(ui.tab), n = M.TAB_IDS.length;
-      switchTab(M.TAB_IDS[(i + (k === ']' ? 1 : n - 1)) % n]); tabBtns[ui.tab].b.focus({preventScroll: true}); handled();
+      switchTab(M.TAB_IDS[(i + (k === ']' ? 1 : n - 1)) % n]); if (threeCol() && ['other', 'all'].includes(ui.tab)) tabMenu.open = true; tabBtns[ui.tab].b.focus({preventScroll: true}); handled();
     }
     else if (k === 'g') { ui.gPending = true; setTimeout(() => { ui.gPending = false; }, 1500); }
     else if (k === '?') { togglePop(); handled(); }

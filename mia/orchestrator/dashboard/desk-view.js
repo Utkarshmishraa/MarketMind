@@ -10,7 +10,8 @@
   const UNKNOWN='UNKNOWN';
   const forbidden=/\b1R\b|1 R =|daily budget|risk percent/i;
   const wordCount=v=>String(v||'').trim().split(/\s+/).filter(Boolean).length;
-  const short=(v,max=12)=>String(v??'').trim().split(/\s+/).slice(0,max).join(' ');
+  // a cut value keeps an ellipsis (the full text is always the tooltip): never a silently shortened figure
+  const short=(v,max=12)=>{const w=String(v??'').trim().split(/\s+/).filter(Boolean);return w.length>max?`${w.slice(0,max-1).join(' ')} …`:w.join(' ')};
   const safeTip=v=>forbidden.test(String(v||''))?'':String(v||'');
   function fmtAge(seconds){
     if(!numeric(seconds)||seconds<0)return UNKNOWN;
@@ -36,9 +37,37 @@
       .replace(/([+−-]?\d+(?:\.\d+)?)\s*%/g,(_,v)=>fmtPct(Number(v.replace('−','-')),v.startsWith('+')));
   }
   const labels={'1 lot':'Loss at stop','Quality checks':'Checks','Volume / OI':'Vol / OI','Capital':'Cash per lot','At current stop':'If stop fills','Entry condition':'Entry','Records':'Record','India VIX':'VIX'};
+  // T-891 (c): a fact line (label + value) is at most 12 words. Known long model lines get a short value below; any other
+  // long value loses its parentheses first, then its trailing ' · ' parts, then what follows a colon, so it ends on a
+  // phrase boundary. Only a value with no boundary at all is cut, and that cut keeps its ellipsis. The model's full
+  // wording is always the tooltip (`tip`), and `more` marks a shortened value.
+  const LINE_WORDS=12;
+  function fit(value,budget){
+    const ok=v=>wordCount(v)<=budget;
+    if(ok(value))return value;
+    let v=value;for(let prev=null;prev!==v;){prev=v;v=v.replace(/\s*\([^()]*\)/g,'');}
+    v=v.replace(/\s+/g,' ').trim();
+    if(ok(v)&&v)return v;
+    const parts=v.split(' · ');let out='';
+    for(const part of parts){const next=out?`${out} · ${part}`:part;if(!ok(next))break;out=next;}
+    if(out)return out;
+    const head=parts[0].split(/:\s/)[0].trim();
+    if(head&&ok(head))return head;
+    return short(v,Math.max(2,budget));
+  }
+  const PRICE_RE=/\d[\d,]*\.\d+/g;
   function factRow(line){
     const raw=String(line.v??'—'),key=String(line.k||'Fact');
     let value=compact(raw),label=labels[key]||key;
+    if(key==='Volume / OI'){
+      const m=/^([\d,—]+) lots \(limit ≥ ([\d,—]+) lots\) · OI ([\d,—]+) lots \(limit ≥ ([\d,—]+) lots\)/.exec(raw);
+      if(m)value=`${m[1]} / ${m[3]} lots (≥ ${m[2]} / ${m[4]})`;
+    }
+    if(key==='At current stop'){const m=/^([+−-]?₹[\d,.]+) if the stop .*\bgross\b/.exec(raw);if(m)value=`${compact(m[1])} gross`;}
+    if(key==='Open risk'){const m=/^Open risk at the stops (₹[\d,.]+)/.exec(raw);if(m)value=`${compact(m[1])} at the stops`;}
+    if(key==='Lots that fit')value=value.replace(/^Lots that fit:\s*/,'');
+    if(key==='Premium now'){const m=/^now ([\d,.]+) \(([+−-]?[\d.]+%)\).*chase limit ([\d.]+%)/.exec(value);if(m)value=`now ${m[1]} (${m[2]}) · chase limit ${m[3]}`;}
+    if(key==='Horizon'&&/^OPTION\b/.test(raw))value='OPTION · may carry';
     if(key==='1 lot'){
       const total=/=\s*(₹[\d,.]+)/.exec(raw);
       if(total)value=`${compact(total[1])} all-in`;
@@ -51,14 +80,40 @@
     }
     if(key==='Worst case')value=value.replace(/ per lot if the premium goes to zero/,' / lot');
     if(key==='Records')value='Manual decision';
+    if(/^loading\b/i.test(raw))value='loading…';
     if(/P&L|profit/i.test(key)&&/₹/.test(raw)){label='Review';value='See Review';}
     if(forbidden.test(label))label='Account facts';
-    return {key,label:short(label),value:short(value),tone:line.tone||'',tip:safeTip(raw)};
+    label=short(label,4);
+    value=fit(value,LINE_WORDS-wordCount(label));
+    const tip=safeTip(raw);
+    return {key,label,value,tone:line.tone||'',tip,more:Boolean(tip)&&value!==tip&&value!==compact(raw)};
   }
-  function factCards(steps){
-    return (steps||[]).filter(s=>!s.na&&((s.lines||[]).length||(s.actions||[]).length)).map(s=>({id:s.id,n:s.n,
-      title:s.id==='risk'?'RISK · 1 LOT (facts)':short(s.title),rows:(s.lines||[]).map(factRow),
-      tip:(s.notes||[]).map(safeTip).filter(Boolean).join('\n'),state:s.state,actionable:Boolean(s.actions?.length)}));
+  // T-891 (b): with the ticket on screen, the Idea card keeps only what the ticket lacks. A level line (SL, T1-T3, or a
+  // 'Levels' summary) whose prices the ticket's levels row already shows large is listed in `inTicket` instead of a row;
+  // the entry condition keeps its mechanics (stop-limit, limit side) without the trigger price. A level that differs from
+  // the ticket (an approved stop that has since trailed) stays a row.
+  function ideaRows(lines,ticket){
+    const shown=new Set([ticket.entry,ticket.stop,...(ticket.targets||[])].map(x=>x&&x.value).filter(v=>/\d/.test(String(v||''))));
+    const prices=v=>String(v||'').match(PRICE_RE)||[];
+    const rows=[],inTicket=[];
+    for(const l of lines){
+      const k=String(l.k||''),p=prices(l.v);
+      if((/^(SL|T\d)$/.test(k)&&p.length&&shown.has(p[0]))||(k==='Levels'&&p.length&&p.every(x=>shown.has(x)))){inTicket.push(k);continue;}
+      const r=factRow(l);
+      if(k==='Entry condition'&&ticket.entry&&shown.has(ticket.entry.value)&&p.includes(ticket.entry.value)){
+        const m=/\((stop-limit)[^)]*?(limit a little (?:above|below))\)/.exec(String(l.v));
+        r.value=m?`${m[1]} · ${m[2]}`:'see the ticket';r.more=true;
+      }
+      rows.push(r);
+    }
+    return {rows,inTicket};
+  }
+  function factCards(steps,ticket){
+    return (steps||[]).filter(s=>!s.na&&((s.lines||[]).length||(s.actions||[]).length)).map(s=>{
+      const split=ticket&&s.id==='idea'?ideaRows(s.lines||[],ticket):{rows:(s.lines||[]).map(factRow),inTicket:[]};
+      return {id:s.id,n:s.n,title:s.id==='risk'?'RISK · 1 LOT (facts)':short(s.title),rows:split.rows,inTicket:split.inTicket,
+        tip:(s.notes||[]).map(safeTip).filter(Boolean).join('\n'),state:s.state,actionable:Boolean(s.actions?.length)};
+    });
   }
   function ticketOf(row,steps,src,now){
     const r=row||{},s=r.src||{},kind=r.kind,idea=kind==='waiting'?s.idea:r.idea;
@@ -73,7 +128,9 @@
       ({entry,stop,targets, c:contract}=lv);unit=contract?'premium':'price';lot=F.lotOf(contract?.lot_size,s.liquidity?.lot_size,s.lot_size);
       const sd=M.ideaSideOf(s,{...(idea||{}),contract});side=sd.side;sideLabel=sd.label;premium=M.premiumFacts(s,now);
     }else if(isPosition){
-      entry=s.avg_price;stop=s.current_stop??s.stop;targets=s.targets||[];unit=s.kind==='OPTION'?'premium':'price';side=s.side||'UNKNOWN';sideLabel=`${side} ${s.quantity??'UNKNOWN'}`;lot=s.lot_size;
+      entry=s.avg_price;stop=s.current_stop??s.stop;targets=s.targets||[];unit=s.kind==='OPTION'?'premium':'price';side=s.side||'UNKNOWN';lot=s.lot_size;
+      const lots=numeric(s.quantity)&&numeric(lot)&&lot>0&&s.quantity%lot===0?` (${s.quantity/lot} lot${s.quantity/lot===1?'':'s'})`:'';
+      sideLabel=`${side} ${s.quantity??'UNKNOWN'}${lots}`;
       plain=F.plainPosition(s,{noPnl:true});
     }else{
       plain=F.plainWatchRow(r);const cards=plain?.cards||[];
@@ -95,10 +152,12 @@
     const why=M.whyLine(r);
     const reason=(s.payload?.detail?.reasons||idea?.reasons||[])[0]||why.text||'Information only';
     const basis=isPosition?(s.link?'From MIA idea':'Your trade'):isIdea?reason:'Information only · UNPROVEN';
-    const horizon=isPosition?r.product||s.product||'PRODUCT UNKNOWN':isIdea?M.horizonOf(s,idea,contract).replace('OPTION (may be carried)','OPTION · may carry'):'';
+    const rawHorizon=isIdea?M.horizonOf(s,idea,contract):'';
+    const horizon=isPosition?r.product||s.product||'PRODUCT UNKNOWN':isIdea?(/^OPTION/.test(rawHorizon)?'OPTION · may carry':/^see the notification/.test(rawHorizon)?'HORIZON UNKNOWN':short(rawHorizon,4)):'';
     const current=isPosition?s.ltp:isIdea?premium?.live:s.ltp??s.price?.value;
     const nowSub=isIdea&&numeric(premium?.vsEntry)?fmtPct(premium.vsEntry,true):isPosition?'Kite quote':plain?.cards?.find(c=>/Distance/.test(c.label))?.value||'';
-    return {instrument:r.name||UNKNOWN,direction:`${/bearish|SELL|PE/.test(sideLabel)?'▼':'▲'} ${sideLabel}`,status:isIdea||isPosition?r.chip?.text||UNKNOWN:'INFORMATION ONLY',
+    const noSide=!isIdea&&!isPosition&&side==='UNKNOWN';
+    return {instrument:r.name||UNKNOWN,direction:noSide?'— no side':`${/bearish|SELL|PE/.test(sideLabel)?'▼':'▲'} ${sideLabel}`,glyph:noSide?'':/bearish|SELL|PE/.test(sideLabel)?'▼':'▲',sideLabel,horizonTip:rawHorizon,status:isIdea||isPosition?r.chip?.text||UNKNOWN:'INFORMATION ONLY',
       horizon,age:short(age),ageState,test:Boolean(r.test),gone:Boolean(r.gone),kind,
       entry:{label:isPosition?'AVG':isIdea?`ENTRY ${side==='SELL'?'≤':'≥'}`:'TRIGGER',value:price(entry),sub:unit},
       stop:{label:isPosition?'CURRENT STOP':'STOP',value:numeric(stop)?price(stop):'none set',sub:isPosition?(s.stop_trailed&&numeric(s.initial_stop)?`initial ${price(s.initial_stop)}`:'current stop'):perLot('SL')},
@@ -106,5 +165,14 @@
       now:{label:'NOW',value:price(current),sub:short(compact(nowSub))},basis:{text:short(safeTip(basis)||'Information only',8),tip:safeTip(reason)},
       ladder:{entry,stop,targets:(targets||[]).filter(numeric).slice(0,3),unit,ltp:current,ltpLabel:'now'}};
   }
-  return Object.freeze({fmtAge,fmtRupees,fmtPct,ticketOf,factCards,wordCount});
+  // T-888: an alert text over `max` words is cut at its last phrase boundary inside the limit (': ', ' · ', '; ', ', ', ' ('),
+  // never mid-phrase ("Stop level reached: your plan" lost "says exit"); with no boundary, the first words and an ellipsis
+  function phraseCut(text,max=12){
+    const t=String(text??'').trim().replace(/\s+/g,' ');
+    if(wordCount(t)<=max)return t;
+    let best='';const re=/: | · |; |, | \(/g;
+    for(let m=re.exec(t);m;m=re.exec(t)){const head=t.slice(0,m.index).trim();if(wordCount(head)<=max)best=head;else break;}
+    return best||short(t,max);
+  }
+  return Object.freeze({fmtAge,fmtRupees,fmtPct,ticketOf,factCards,wordCount,phraseCut});
 });

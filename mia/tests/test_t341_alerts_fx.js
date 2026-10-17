@@ -14,10 +14,9 @@ const effects = (alerts, c = ctx(), more = {}) => fx.plan(fx.classify({now: NOW,
 const one = (alerts, c, more) => effects(alerts, c, more)[0];
 
 test('each event maps to its severity, tone and banner', () => {
-  const table = [['STOP_HIT', 'critical', 'siren', true, 'flash'], ['TRAILING_STOP_HIT', 'critical', 'siren', true, 'flash'], ['LIMIT_LOSS_EXIT', 'critical', 'siren', true, 'flash'],
+  const table = [['STOP_HIT', 'critical', 'siren', true, 'flash'], ['TRAILING_STOP_HIT', 'critical', 'siren', true, 'flash'],
     ['STOP_NEAR', 'warn', 'siren', false, 'flash'], ['EARLY_EXIT_WARNING', 'warn', 'siren', false, 'flash'],
-    ['TARGET_1_HIT', 'good', 'coins', true, 'flash'], ['TARGET_2_HIT', 'good', 'coins', true, 'flash'],
-    ['DAILY_LIMIT_REACHED', 'critical', 'siren', true, 'flash'], ['DAILY_LIMIT_NEAR', 'critical', 'siren', true, 'flash']];
+    ['TARGET_1_HIT', 'good', 'coins', true, 'flash'], ['TARGET_2_HIT', 'good', 'coins', true, 'flash']];   // T-890: no daily limit types
   for (const [type, sev, sound, banner, visual] of table) {
     const e = one([alert(type, type.startsWith('DAILY') ? {position_id: null, category: 'RISK'} : {})]);
     assert.ok(e, type);
@@ -64,7 +63,7 @@ test('opening quiet window silences everything except stop-related events', () =
   const t = one([alert('TARGET_1_HIT')], c);
   assert.deepEqual([t.sound, t.visual], [null, 'static']);
   assert.ok(t.why.some(w => /quiet/.test(w)));
-  for (const type of ['STOP_HIT', 'STOP_NEAR', 'EARLY_EXIT_WARNING', 'DAILY_LIMIT_REACHED']) {
+  for (const type of ['STOP_HIT', 'STOP_NEAR', 'EARLY_EXIT_WARNING']) {   // T-890: DAILY_LIMIT_REACHED retired
     const e = one([alert(type, type.startsWith('DAILY') ? {position_id: null} : {})], c);
     assert.ok(e.sound && e.visual === 'flash', type);
   }
@@ -163,7 +162,6 @@ test('wiring: routes and allowlists carry both new files', () => {
 test('stop-related alert types use plan-framed wording, not an instruction', () => {
   assert.equal(one([alert('STOP_HIT')]).text, 'NIFTY 24500 CE: Stop level reached: your plan says exit');
   assert.match(one([alert('TRAILING_STOP_HIT')]).text, /Trailing stop reached: your plan says exit/);
-  assert.match(one([alert('LIMIT_LOSS_EXIT')]).text, /Daily loss limit reached: your plan says stop for the day/);
 });
 
 test('T-366: events from an earlier IST day or older than the cap never reach the effects layer (X4a Friday stop on Monday)', () => {
@@ -218,14 +216,14 @@ test('T-400.10: the new Tracker event types map to the alerts.yaml tiers (critic
   };
   const critical = tier('critical'), action = tier('action');
   const account = {position_id: 'DAY-2026-10-06', tradingsymbol: 'ACCOUNT', name: undefined};
-  for (const [type, sound] of [['DAILY_BUDGET_USED', 'siren'], ['PLAN_EXIT_REACHED', 'coins']]) {
+  for (const [type, sound] of [['PLAN_EXIT_REACHED', 'coins']]) {   // T-890: DAILY_BUDGET_USED retired
     assert.ok(critical.includes(type), type);
     const e = one([alert(type, type.startsWith('DAILY') ? account : {})]);
     assert.deepEqual([e.severity, e.sound, e.banner, e.visual], ['critical', sound, true, 'flash'], type);
     assert.ok(one([alert(type, type.startsWith('DAILY') ? account : {})], ctx({quiet: true})).sound, `${type} sounds in the quiet window`);
   }
   // user 8 Oct 2026: plan exit near = coins (time to book), watch lost = siren; the daily-budget-low note stays silent
-  for (const [type, sound] of [['DAILY_BUDGET_LOW', null], ['PLAN_EXIT_NEAR', 'coins'], ['WATCH_LOST', 'siren']]) {
+  for (const [type, sound] of [['PLAN_EXIT_NEAR', 'coins'], ['WATCH_LOST', 'siren']]) {   // T-890: DAILY_BUDGET_LOW retired
     assert.ok(action.includes(type), type);
     const e = one([alert(type, type === 'PLAN_EXIT_NEAR' ? {} : account)]);
     assert.ok(e, type);

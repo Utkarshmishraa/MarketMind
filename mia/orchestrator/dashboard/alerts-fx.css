@@ -36,6 +36,10 @@
 .fx-banner-text { font-weight: 700; overflow-wrap: anywhere; }
 .fx-banner-note { font-size: 13px; opacity: .85; }
 .fx-ack, .fx-ack-all { cursor: pointer; }
+/* T-888: "Acknowledge all" and the "+N more" control (desk v2 caps the lines at 3) share the right-hand column */
+.fx-banner-acts { display: flex; flex-direction: column; align-items: stretch; gap: 4px; flex: none; }
+.fx-more { cursor: pointer; }
+.fx-more[hidden] { display: none; }
 
 /* header sound control */
 .fx-ctl { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }

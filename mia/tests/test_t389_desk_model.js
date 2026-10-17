@@ -591,5 +591,9 @@ test('broker exit plan is visible in the personal Desk case while entry R stays 
   assert.match(held.lvl,/T1 12/);
   const trade=M.caseSteps(held,source,{now:NOW}).find(step=>step.id==='trade');
   assert.match(JSON.stringify(trade),/Broker GTT/);
+  // T-758: the broker plan is a visible fact line next to MIA's stop, not only a note (notes live in the info tooltip)
+  const gtt = trade.lines.find(l => l.k === 'Broker GTT');
+  assert.ok(gtt && /8\.00/.test(gtt.v) && /12\.00/.test(gtt.v), JSON.stringify(trade.lines));
+  assert.ok(gtt.v.split(/\s+/).length <= 12, gtt.v);
   assert.match(JSON.stringify(trade),/12/);
 });

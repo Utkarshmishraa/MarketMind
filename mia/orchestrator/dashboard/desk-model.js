@@ -83,10 +83,15 @@
   // Same grouping as the alerts feed: same row + type within the window; CRITICAL is never grouped. Flood mode
   // (alerts.yaml flood_threshold, carried as monitor.alert_stats.flood): ACTION alerts of the same row and type are grouped
   // for the whole day, whatever the window (spec section 9: "flood mode groups Action alerts by type"; nothing is dropped).
+  // T-890 (owner 16 Oct: no personal rules; T-882 / T-887 removed the daily budget and the daily loss limit): alerts of
+  // these types stored before the removal are history, never shown, counted or sounded on the Desk.
+  const RETIRED_ALERT_TYPES = Object.freeze(['DAILY_BUDGET_USED', 'DAILY_BUDGET_LOW', 'DAILY_LIMIT_NEAR', 'DAILY_LIMIT_REACHED',
+    'DAILY_LIMIT_HIT', 'LIMIT_LOSS_EXIT']);
+  const retiredAlert = a => RETIRED_ALERT_TYPES.includes(String(a && a.event_type || '').toUpperCase());
   function groupAlerts(list, windowSeconds, opts) {
     const win = (Number(windowSeconds) || 300) * 1000;
     const floodAction = Boolean(opts && opts.flood);
-    const asc = (list || []).slice().sort((a, b) => tsOf(a.event_at) - tsOf(b.event_at) || String(a.event_id).localeCompare(String(b.event_id)));
+    const asc = (list || []).filter(a => !retiredAlert(a)).slice().sort((a, b) => tsOf(a.event_at) - tsOf(b.event_at) || String(a.event_id).localeCompare(String(b.event_id)));
     const open = new Map(), out = [];
     for (const a of asc) {
       const tier = tierOfAlert(a), key = `${a.position_id || a.tradingsymbol || a.symbol}|${a.event_type}`;
@@ -429,7 +434,9 @@
         sub: `${plan.session || ''} · regime ${words(plan.backdrop?.regime?.canonical || 'unknown').toLowerCase()} · checklist ${(plan.checklist || []).filter(c => c.state === 'BLOCK').length} blocking`,
         metric: num(n.spot) ? price(n.spot) : '—', chip: {text: 'PLAN', tone: 'info'}, tier: 'info'}));
     }
-    for (const item of (src.queueWatch || []).filter(i => queueKind(i) === 'watch').sort((a, b) => tsOf(itemTimeIso(b)) - tsOf(itemTimeIso(a)))) {
+    // T-758: a previous session's index-levels watch item or observed signal is history, not current watch
+    const isToday = iso => Boolean(iso) && istDay(iso) === istDay(new Date(ctx.now).toISOString());
+    for (const item of (src.queueWatch || []).filter(i => queueKind(i) === 'watch' && isToday(itemTimeIso(i))).sort((a, b) => tsOf(itemTimeIso(b)) - tsOf(itemTimeIso(a)))) {
       const pay = item.payload || {};
       out.push(baseRow({key: `watch:${item.event_id}`, lane: 'watching', kind: 'watch', group: 'index', src: item, sortAt: tsOf(itemTimeIso(item)),
         name: `${pay.symbol || item.symbol || 'NIFTY'} levels`, sub: `${num(pay.bullish_above) ? `above ${price(pay.bullish_above)}` : ''}${num(pay.bearish_below) ? ` · below ${price(pay.bearish_below)}` : ''} · watching since ${stamp(itemTimeIso(item))} IST`,
@@ -442,7 +449,7 @@
         sub: `${p.side || ''} ${p.trigger?.kind ? words(p.trigger.kind) : ''} ${num(p.trigger?.level) ? price(p.trigger.level) : ''}${p.triggered_at ? ` · triggered ${stamp(p.triggered_at)} IST` : p.status === 'TRIGGERED' ? ' · trigger time unavailable' : p.as_of ? ` · scanned ${stamp(p.as_of)} IST` : ''}${num(p.distance_pct) ? ` · ${p.distance_pct.toFixed(2)}% away` : ''}`.trim(),
         metric: num(p.ltp) ? price(p.ltp) : '—', chip: {text: p.status === 'TRIGGERED' ? 'TRIGGERED' : 'PICK', tone: 'info'}, tier: 'info'}));
     }
-    for (const s of (src.observed?.signals || [])) {
+    for (const s of (src.observed?.signals || []).filter(x => isToday(x.triggered_at || x.at || x.as_of))) {
       const id = s.signal_id || s.id || `${s.symbol}|${s.triggered_at || s.at}`;
       out.push(baseRow({key: `obs:${id}`, lane: 'watching', kind: 'observed', group: 'observed', src: s, symbol: s.tradingsymbol || s.symbol, exchange: 'NSE',
         sortAt: tsOf(s.triggered_at || s.at || s.as_of), name: `${s.symbol || '—'} · observed ${s.side || s.option_type || ''}`.trim(),
@@ -974,7 +981,10 @@
     const flood = floodOn ? {threshold: m.alert_stats?.flood_threshold ?? m.alerts_policy?.flood_threshold ?? null,
       windowMinutes: m.alert_stats?.window_minutes ?? m.alerts_policy?.window_minutes ?? null, current: m.alert_stats?.current_window ?? null,
       groups: floodGroups(rows, loose, isAcked)} : null;
-    const looseOpen = loose.filter(g => !isAcked(g) && (g.tier === 'critical' || g.tier === 'action'));
+    // T-758 (live 17 Oct 00:40): a previous trading day's ACTION alert on no row is history (Review -> Alert history), not
+    // open on the new day. CRITICAL is unchanged (T-612.3 SAFETY: stays until acknowledged, its banner shows the date).
+    const today = istDay(new Date(now).toISOString());
+    const looseOpen = loose.filter(g => !isAcked(g) && (g.tier === 'critical' || (g.tier === 'action' && istDay(g.latest.event_at || '') === today)));
     // 8 Oct (live): INFO alerts make no sound and no banner; v1 listed them in the feed, v2 had no trace of them. Counted here
     // (on rows or not) so the desk can say how many there are and point to Review -> Alert history.
     const infoGroups = groups.filter(g => g.tier === 'info');
@@ -1498,6 +1508,10 @@
           kv('LTP', `${price(r.ltp)}${row.marketClosed ? ' · market closed (last price at the close)' : stale ? ` · STALE as of ${asOfText}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)} old` : ''}`, stale ? 'stale' : ''),
           kv('Current stop', `${price(stop)}${r.stop_trailed && num(r.initial_stop) ? ` (initial ${price(r.initial_stop)}, trailed)` : ''}`),
           kv('Targets', t.map(price).join(' / ') || '—'),
+          // T-758: the broker's own GTT exit plan as a visible line beside MIA's stop (the full wording stays in the note)
+          ...(r.broker_gtt?.status === 'AVAILABLE' && (r.broker_gtt.triggers || []).length ? [kv('Broker GTT', [...(r.broker_gtt.triggers || []).map(g =>
+            `${/STOP/.test(String(g.label)) ? 'SL' : /TARGET/.test(String(g.label)) ? 'Target' : words(g.label)} ${price(g.trigger)}${g.covers_position ? '' : ' (partial)'}`),
+            `qty ${r.broker_gtt.triggers[0].quantity ?? '—'}`].join(' · '))] : []),
           ...(exits.length ? [kv('Exit rule', `${words(exits[0].latest.event_type)} at ${stamp(exits[0].latest.event_at)} · your decision`, 'act')] : [])],
         notes: [row.marketClosed ? `Market closed · last price ${price(r.ltp)} at the close; alerts resume at the next open.` : '', stale ? `Prices ${num(r.quote_age_seconds) ? Math.round(r.quote_age_seconds) : '?'} s old (limit ${src.monitor?.config?.quote_stale_seconds ?? '?'} s): stop/target alerts paused (the Tracker raises no price alert from a stale quote).` : '',
           r.broker_gtt?.status === 'AVAILABLE' ? `Broker GTT: ${(r.broker_gtt.triggers || []).map(t => `${words(t.label)} ${price(t.trigger)} · limit ${price(t.price)} · qty ${t.quantity}${t.covers_position ? '' : ' (partial)'}`).join(' / ')}. Broker triggers are separate from MIA rules; execution is not guaranteed.` : '',
@@ -2058,7 +2072,7 @@
       detail: none ? 'No NIFTY context recorded yet.' : ''};
   }
 
-  const api = Object.freeze({newestEntryPerIdea, ideaStopText, SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, liquidityFacts,
+  const api = Object.freeze({RETIRED_ALERT_TYPES, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, liquidityFacts,
     DESK_TABS, OTHER_TAB, ALL_TAB, TAB_IDS, DEFAULT_TAB, tabDef, tabOf, tabOfCard, unitOf, instrumentOf, cardInstrument, tabBadges, parseTabPrefs,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,

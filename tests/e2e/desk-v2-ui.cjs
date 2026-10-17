@@ -95,6 +95,7 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       // the frozen clock keeps the CRITICAL flash on forever; the assistant waits during it, so move past the flash first
       await page.clock.setFixedTime(new Date(T0 + 120000));
       await frame.locator('.dv-row[data-key^="wait:"]').first().click();
+      await frame.locator('#desk-ai .dai-top button', {hasText: 'Show'}).click();   // T-886 step 10: the AI panel is one line until opened
       await frame.waitForSelector('#desk-ai .ai-chip', {timeout: 40000}).catch(async e => { throw new Error(`${e.message} · panel: ${await frame.evaluate(() => [document.getElementById('desk-ai')?.textContent, document.querySelector('#fx-banner')?.className, Boolean(document.querySelector('.alarm-active')), Date.now(), JSON.stringify(window.MIA_DESK_AI.core.state), window.MIA_DESK_AI.core.queue.length])}`); });
       const ai = await frame.evaluate(() => ({text: document.getElementById('desk-ai').textContent, chip: document.querySelector('#desk-ai .ai-chip').title,
         inCase: Boolean(document.querySelector('.dv-case #desk-ai')), inSide: Boolean(document.querySelector('.dv-case .dv-side > #desk-ai')), buttons: [...document.querySelectorAll('#desk-ai button')].map(b => b.textContent)}));
@@ -137,7 +138,7 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         // T-846: on the wide desk the watchlist cards are folded under the list; open the fold to use them
         if (vp.width >= 1200) {
           assert.equal(await page.locator('#dv-watchpanel').isVisible(), false, `T-846 ${vp.width}: the watchlist cards start folded under the list`);
-          assert.match(await page.locator('#dv-wcards-toggle').textContent(), /Watchlist cards \(7\)/);
+          assert.match(await page.locator('#dv-wcards-toggle').textContent(), /Watchlist \(7\)/);
           await page.locator('#dv-wcards-toggle').click();
           await page.waitForFunction(() => document.querySelector('#dv-watchpanel').getBoundingClientRect().height > 0);
         }
@@ -250,11 +251,12 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await fetchFixture('/__fixture/watchrows?n=0');
       console.log('[ok] T-546 / T-846 one list + wide case file (supersedes T-520 regions and the T-606 right column)');
     }
-    {   // T-611 (user 9 Oct ~19:30 "space utilisation is high and information visible is low"; Q5/Q6 9 Oct ~20:05): the case file
-      // as seven steps in boxes. At 1366x768, 1536x730 and 1673x908: every step (box or chip) and Approve / Reject are on screen
-      // without scrolling; 2 box columns under 700 px of case width, 3 from 700 px; the centre gets >= 560 px at 1366 (right
-      // column clamp); a box opens its full step in a detail row (click, key 3), Esc closes it, the open step survives a poll
-      // rebuild; one POST per header Approve click (it clicks step 5's own button, T-520); CLS 0.
+    {   // T-611 -> T-886 step 9 (owner 16 Oct: "details visible without reading long text"; spec docs/reviews/2026-10/
+      // desk-ui-reramp-spec-2026-10-16.md 2.1-2.5, 5): the case file is a fixed ticket and a facts grid. At 1366x768, 1536x730 and
+      // 1673x908: the ticket (with Approve / Reject on an idea) is on screen without scrolling; one fact card per step that applies,
+      // every line of it inline; 2 card columns under 1100 px of case width, 3 from 1100 px; keys 2 / 3 bring their card into view
+      // and flash it without moving the ticket, Esc clears it; one POST per ticket Approve click (it clicks step 5's own button,
+      // T-520); CLS 0. Replaces the T-611.2 box / detail-row assertions (the boxes and the detail row no longer exist on the desk).
       for (const vp of [{width: 1366, height: 768}, {width: 1536, height: 730}, {width: 1673, height: 908}]) {
         const tag = `T-611 ${vp.width}x${vp.height}`;
         const ctx = await frozenContext({viewport: vp, timezoneId: 'Asia/Kolkata'});
@@ -265,28 +267,32 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         await page.waitForSelector('#desk-v2 .dv-row[data-key^="pos:"]');
         for (const key of ['q:25100', 'pos:p3', 'wait:w1']) {
           await page.evaluate(k => window.MIA_DESK_V2.select(k), key);
-          await page.waitForFunction(k => window.MIA_DESK_V2.state.selected === k && document.querySelector('.dv-case .dv-boxes'), key);
+          await page.waitForFunction(k => window.MIA_DESK_V2.state.selected === k && document.querySelector('.dv-case .dv-ticket') && document.querySelector('.dv-case .dv-facts'), key);
           await sleep(200);
           const m = await page.evaluate(() => {
             const R = n => { const r = n.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height}; };
-            const kase = R(document.querySelector('.dv-case')), head = R(document.querySelector('.dv-case .dv-casehead'));
-            const faces = [...document.querySelectorAll('.dv-case .dv-box, .dv-case .dv-boxchip, .dv-case .dv-naline')];
-            const steps = new Set();
-            faces.forEach(n => (n.dataset.step ? [n.dataset.step] : (n.dataset.steps || '').split(' ')).forEach(s => s && steps.add(s)));
-            return {kase, head, ih: innerHeight, steps: [...steps].sort(), off: faces.filter(n => { const r = R(n); return r.b > innerHeight + 0.5 || r.r > kase.r + 0.5 || r.l < kase.l - 0.5; }).map(n => n.dataset.step || 'na-line'),
-              cols: getComputedStyle(document.querySelector('.dv-case .dv-boxes')).gridTemplateColumns.split(' ').length, caseW: kase.w,
+            const kase = R(document.querySelector('.dv-case')), head = R(document.querySelector('.dv-case .dv-casehead')), ticket = R(document.querySelector('.dv-case .dv-ticket'));
+            const row = window.MIA_DESK_V2.model().byKey.get(window.MIA_DESK_V2.state.selected);
+            const steps = window.MIA_DESK_MODEL.caseSteps(row, window.MIA_DESK_V2.api.src(), {now: Date.now()});
+            return {kase, head, ticket, ih: innerHeight, cards: [...document.querySelectorAll('.dv-case .dv-factcard')].map(n => n.dataset.step),
+              want: steps.filter(s => !s.na && (s.lines.length || s.actions.length)).map(s => s.id),
+              // T-891 (b): an Idea level the ticket shows large (SL / T1 / T2) is named on the ticket's levels row instead of the card
+              missing: steps.filter(s => !s.na).flatMap(s => s.lines.filter(l => !document.querySelector(`.dv-factcard[data-step="${s.id}"] [data-key="${CSS.escape(l.k)}"]`) && !(s.id === 'idea' && (document.querySelector('.dv-ticket .dv-levels')?.dataset.keys || '').split('|').includes(l.k))).map(l => `${s.id}:${l.k}`)),
+              cols: Number(document.querySelector('.dv-case .dv-fcols')?.dataset.cols), caseW: kase.w,
+              factsTop: R(document.querySelector('.dv-case .dv-facts')).t,
               dec: [...document.querySelectorAll('.dv-case .dv-hdec button')].map(b => ({label: b.textContent, ...R(b)})),
-              factsCut: [...document.querySelectorAll('.dv-case .dv-facts dd, .dv-case .dv-facts dt')].filter(n => n.scrollWidth > n.clientWidth + 1).length,
-              small: [...document.querySelectorAll('.dv-case .dv-box *, .dv-case .dv-boxchip, .dv-case .dv-casehead *')].filter(n => n.offsetParent && n.childNodes.length && [...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim()) && parseFloat(getComputedStyle(n).fontSize) < 12).map(n => `${n.className}:${getComputedStyle(n).fontSize}`)};
+              small: [...document.querySelectorAll('.dv-case .dv-factcard *, .dv-case .dv-ticket *')].filter(n => n.offsetParent && n.childNodes.length && [...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim()) && parseFloat(getComputedStyle(n).fontSize) < 12).map(n => `${n.className}:${getComputedStyle(n).fontSize}`)};
           });
-          assert.deepEqual(m.steps, ['alert', 'decision', 'evidence', 'idea', 'outcome', 'risk', 'trade'], `${tag} ${key}: every step has a box or a chip`);
-          assert.deepEqual(m.off, [], `${tag} ${key}: every box and chip is on screen without scrolling ${JSON.stringify(m)}`);
-          assert.equal(m.cols, m.caseW >= 700 ? 3 : 2, `${tag} ${key}: ${m.cols} box columns at a ${Math.round(m.caseW)} px case column`);
-          assert.equal(m.factsCut, 0, `${tag} ${key}: no headline fact is cut (values wrap)`);
+          assert.deepEqual(m.cards, m.want, `${tag} ${key}: one fact card per step that applies`);
+          assert.deepEqual(m.missing, [], `${tag} ${key}: every line of every step is a label in its card`);
+          assert.ok(m.ticket.t >= m.kase.t - 1 && m.ticket.b <= m.ih && m.ticket.r <= m.kase.r + 0.5, `${tag} ${key}: the ticket is on screen without scrolling ${JSON.stringify(m.ticket)}`);
+          assert.ok(m.factsTop < m.ih - 60, `${tag} ${key}: the facts start on screen (${m.factsTop})`);
+          // T-891 (a): the packer picks 2 or 3 columns (3 allowed from 900 px of case width), whichever leaves less empty space
+          assert.ok(m.cols >= 2 && m.cols <= (m.caseW >= 900 ? 3 : 2), `${tag} ${key}: ${m.cols} card columns at a ${Math.round(m.caseW)} px case column`);
           assert.deepEqual(m.small, [], `${tag} ${key}: T-622 no case-file text below 12 px`);
           if (key === 'q:25100') {
-            assert.deepEqual(m.dec.map(d => d.label), ['Approve', 'Reject'], `${tag}: Approve / Reject in the case header`);
-            assert.ok(m.dec.every(d => d.b <= m.head.b && d.t >= m.kase.t && d.r <= m.kase.r), `${tag}: the decision buttons sit inside the header ${JSON.stringify(m.dec)}`);
+            assert.deepEqual(m.dec.map(d => d.label), ['Approve', 'Reject'], `${tag}: Approve / Reject in the ticket`);
+            assert.ok(m.dec.every(d => d.b <= m.head.b && d.t >= m.kase.t && d.r <= m.kase.r), `${tag}: the decision buttons sit inside the ticket header ${JSON.stringify(m.dec)}`);
             assert.ok(m.head.h <= 92, `${tag}: header ${Math.round(m.head.h)} px (three short lines at most)`);
           } else assert.equal(m.dec.length, 0, `${tag} ${key}: no decision buttons on a ${key} row`);
           if (vp.width === 1366) assert.ok(m.caseW >= 900, `${tag}: T-846 the case file takes the old right column's width (${Math.round(m.caseW)} px)`);
@@ -304,30 +310,30 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         });
         assert.deepEqual({bad: snd.bad, cut: snd.cut}, {bad: [], cut: false}, `${tag}: T-622 sound controls fit (Enable sound shown: ${snd.enable}) ${JSON.stringify(snd)}`);
         measures[`${tag} T-622 text < 12 px`] = snd.small;
-        // a box opens its full step in the detail row under its row of boxes; key 3 opens Evidence; Esc closes; one open at a time
+        // key 2 brings the Idea card into view and flashes it; the ticket never moves; the card carries every line
         await page.evaluate(() => window.MIA_DESK_V2.select('q:25100'));
-        await page.waitForSelector('.dv-case .dv-box[data-step="idea"]');
-        await page.locator('.dv-box[data-step="idea"] .dv-boxhead').click();
-        await page.waitForSelector('.dv-boxdetail:not([hidden]) .dv-step[data-step="idea"]');
-        const d = await page.evaluate(() => { const box = document.querySelector('.dv-box[data-step="idea"]').getBoundingClientRect(), det = document.querySelector('.dv-boxdetail').getBoundingClientRect(), grid = document.querySelector('.dv-boxes').getBoundingClientRect();
-          const sameRow = [...document.querySelectorAll('.dv-box')].filter(n => Math.abs(n.getBoundingClientRect().top - box.top) < 2);
-          return {below: det.top >= Math.max(...sameRow.map(n => n.getBoundingClientRect().bottom)) - 1, full: Math.abs(det.width - grid.width) < 2, open: document.querySelector('.dv-box[data-step="idea"]').dataset.open,
-            text: document.querySelector('.dv-boxdetail').textContent};
-        });
-        assert.ok(d.below && d.full && d.open === '1', `${tag}: the Idea step opens full width under its row ${JSON.stringify(d)}`);
+        await page.waitForSelector('.dv-case .dv-factcard[data-step="idea"]');
+        const t0 = (await page.locator('.dv-ticket').boundingBox()).y;
+        await page.mouse.click(5, vp.height - 5);   // focus out of the case file onto the page
+        await page.keyboard.press('2');
+        await page.waitForSelector('.dv-factcard.is-flash[data-step="idea"]');
+        assert.equal((await page.locator('.dv-ticket').boundingBox()).y, t0, `${tag}: key 2 never moves the ticket`);
+        assert.equal(await page.locator('.dv-boxdetail, .dv-box').count(), 0, `${tag}: no step box and no detail row on the desk`);
         // T-882: no 1R, so the level line is checked up to its rupees per lot (the R wording is a reported code issue)
-        assert.match(d.text, /SL 80\.00 \(−20\.00 = −₹1,300\/lot/, `${tag}: the open step carries every line`);
+        // T-891 (b): the stop and its rupees per lot are the ticket's STOP cell; the Idea card keeps side, entry mechanics, horizon
+        assert.match(await page.locator('.dv-ticket [data-field="stop"]').innerText(), /80\.00\s+−₹1,300\/lot/, `${tag}: the ticket shows the stop with its loss per lot`);
+        assert.match(await page.locator('.dv-factcard[data-step="idea"]').innerText(), /stop-limit · limit a little above[\s\S]*OPTION · may carry/, `${tag}: the Idea card shows what the ticket lacks`);
+        assert.doesNotMatch(await page.locator('.dv-factcard[data-step="idea"]').innerText(), /80\.00|130\.00/, `${tag}: the Idea card does not repeat the ticket's levels`);
         await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'));
         await sleep(400);
         await page.evaluate(() => window.MIA_DESK_V2.render(true));
-        assert.equal(await page.locator('.dv-boxdetail:not([hidden]) .dv-step[data-step="idea"]').count(), 1, `${tag}: the open step survives a poll rebuild`);
-        await page.mouse.click(5, vp.height - 5);   // focus out of the case file onto the page
+        assert.equal(await page.locator('.dv-factcard[data-step="idea"]').count(), 1, `${tag}: the Idea card survives a poll rebuild`);
         await page.keyboard.press('3');
-        await page.waitForSelector('.dv-boxdetail:not([hidden]) .dv-step[data-step="evidence"]');
-        assert.equal(await page.locator('.dv-box[data-open="1"]').count(), 1, `${tag}: one step open at a time`);
+        await page.waitForSelector('.dv-factcard.is-flash[data-step="evidence"]');
+        assert.equal(await page.locator('.dv-factcard.is-flash').count(), 1, `${tag}: one card flashed at a time`);
         await page.keyboard.press('Escape');
-        await page.waitForSelector('.dv-boxdetail', {state: 'hidden'});
-        // the header Approve clicks step 5's own button: one POST per click (T-520 in-flight guard)
+        await page.waitForSelector('.dv-factcard.is-flash', {state: 'detached'});
+        // the ticket Approve clicks step 5's own button: one POST per click (T-520 in-flight guard)
         if (vp.width === 1366) {
           const n0 = posts.filter(p => /\/inbox\/25100\/approve$/.test(p.path)).length;
           await page.locator('.dv-case .dv-hdec button', {hasText: /^Approve$/}).click();
@@ -335,7 +341,7 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
           assert.equal(posts.filter(p => /\/inbox\/25100\/approve$/.test(p.path)).length - n0, 1, `${tag}: one decision POST per header click`);
           assert.match(await page.locator('.dv-case .dv-hdec .dv-state').textContent(), /recorded only, nothing is ordered/, `${tag}: the result shows next to the header buttons`);
         }
-        // CLS 0 with polls while a step is open
+        // CLS 0 with polls while a card is flashed
         await page.evaluate(() => window.MIA_DESK_V2.select('pos:p3'));
         await page.keyboard.press('6');
         await page.mouse.move(vp.width - 5, vp.height - 5);
@@ -343,13 +349,13 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         for (let i = 0; i < 10; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
         await sleep(300);
         const cls3 = await page.evaluate(() => window.__cls3);
-        assert.ok(cls3 < 0.001, `${tag}: CLS ${cls3} across polls with a step open`);
+        assert.ok(cls3 < 0.001, `${tag}: CLS ${cls3} across polls with a card flashed`);
         measures[`${tag} CLS`] = cls3;
         if ([1366, 1673].includes(vp.width)) await page.screenshot({path: path.join(SHOTS, `t611-${vp.width}-pos-open6.png`)});
         await page.keyboard.press('Escape');
         await ctx.close();
       }
-      console.log('[ok] T-611 case file as boxes (1366, 1536, 1673)');
+      console.log('[ok] T-611 / T-886 case file as ticket + facts grid (1366, 1536, 1673)');
     }
     {   // T-603 (user 9 Oct ~18:40 "options buying ideas and equity buying ideas are getting mixed up"; ~18:50 a third tab
       // for option selling): desk tabs from a registry. Option buying (default) lists only option rows, Equity only cash
@@ -377,12 +383,13 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         await sleep(400);
         const tabNow = () => page.evaluate(() => document.querySelector('.dv-dtab[aria-selected="true"]')?.dataset.tab);
         assert.equal(await tabNow(), 'optbuy', `${tag}: Option buying is the default tab`);
-        assert.deepEqual(await page.locator('.dv-dtab').evaluateAll(ns => ns.map(n => n.querySelector('.dv-dlabel').textContent)), ['Option buying', 'Option selling', 'Equity', 'Other', 'All types']);
+        assert.deepEqual(await page.locator('.dv-dtab').evaluateAll(ns => ns.map(n => n.querySelector('.dv-dlabel').textContent)), ['Opt buy', 'Opt sell', 'Equity', 'Other', 'All types']);
         assert.equal(await page.locator('.dv-chip[data-filter="all"] span').nth(1).textContent(), 'All rows', `${tag}: row filter is distinct from instrument tabs`);
         assert.deepEqual(await page.locator('.dv-stagebtn .dv-stagel').evaluateAll(ns => ns.map(n => n.textContent)),
-          ['Watch', 'Trigger', 'To approve', 'Waiting', 'Open', 'Ended'], `${tag}: compact stage names fit the strip`);
+          ['Watch', 'Trig', 'Appr', 'Wait', 'Open', 'End'], `${tag}: compact stage names fit the strip`);
         // 15 Oct live: 1px padding ran labels and counts together ("Watch0Trigger0") and a fixed tab height let two-line
         // labels overlap the "Other / All types" row. Each stage button keeps a readable gap; the rows never overlap.
+        await page.locator('.dv-tabmenu > summary').click();
         const layout = await page.evaluate(() => {
           const btns = [...document.querySelectorAll('.dv-stagebtn')];
           const gaps = btns.map(b => { const l = b.querySelector('.dv-stagel'), n = b.querySelector('.dv-stagen');
@@ -397,6 +404,7 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         // the six names and counts need ~374 px: a 380 px strip (1366x768) keeps 1 px spacing; >= 420 px gets 2/3 px, >= 480 px 4/6 px
         assert.ok(layout.minGap >= (layout.stripW >= 480 ? 4 : layout.stripW >= 420 ? 2 : 1) && layout.minBetween >= (layout.stripW >= 480 ? 12 : layout.stripW >= 420 ? 6 : 2), `${tag}: stage labels and counts are separated (${JSON.stringify(layout)})`);
         assert.ok(layout.fill >= 0.99, `${tag}: the stage buttons share the strip's width, never bunched at the left (${JSON.stringify(layout)})`);
+        await page.locator('.dv-tabmenu > summary').click();
         assert.ok(layout.overlap <= 0, `${tag}: instrument tabs never overlap the Other / All types row (${JSON.stringify(layout)})`);
         assert.match(await page.locator('.dv-dtab[data-tab="all"]').getAttribute('title'), /Every instrument type and every row/, `${tag}: All types tab scope is explicit`);
         assert.equal(await page.locator('#desk-v2 .dv-seg button', {hasText: /^(F&O|Stocks)$/}).count(), 0, `${tag}: the F&O / Stocks chips are replaced by the tabs`);
@@ -504,13 +512,14 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         // T-785 (owner 15 Oct 09:14): the old fixed 62 px block made two-line tab labels overlap the Other / All row; the
         // first row now grows with its labels. Still bounded (one extra label line at most) and never overlapping (T-785
         // checks below); the three columns and the no-page-scroll rule above still hold with the taller block.
-        assert.ok(g.tabs.height >= 62 && g.tabs.height <= 84, `${tag}: the tab block fits its labels, at most one extra line (${g.tabs.height})`);
+        assert.equal(g.tabs.height, 32, `${tag}: T-886 three main tabs and the overflow menu fit one 32px row`);
         const fonts = await page.locator('.dv-dtab .dv-dlabel, .dv-dtab .dv-dbadge').evaluateAll(ns => Math.min(...ns.map(n => parseFloat(getComputedStyle(n).fontSize))));
         assert.ok(fonts >= 12, `${tag}: tab fonts >= 12 px (T-509) (${fonts})`);
         const clip = await page.locator('.dv-dtab .dv-dlabel').evaluateAll(ns => ns.filter(n => n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1).map(n => n.textContent));
         assert.deepEqual(clip, [], `${tag}: no tab label is cut`);
         // CLS 0 across polls on each tab (badges, ages and P&L change every poll)
         for (const t of ['optbuy', 'equity']) {
+          if (['other', 'all'].includes(t) && !(await page.locator('.dv-tabmenu').getAttribute('open'))) await page.locator('.dv-tabmenu > summary').click();
           await page.locator(`.dv-dtab[data-tab="${t}"]`).click();
           await page.mouse.move(vp.width - 5, vp.height - 5);
           await sleep(200);
@@ -580,7 +589,7 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
           const R = n => { if (!n || n.offsetParent === null) return null; const r = n.getBoundingClientRect(); return {t: Math.round(r.top), b: Math.round(r.bottom), l: Math.round(r.left), r: Math.round(r.right), h: Math.round(r.height)}; };
           const lanesIn = s => [...document.querySelectorAll(`${s} .dv-lane`)].map(n => n.dataset.lane);
           const strip = document.querySelector('.dv-stagestrip');
-          return {left: lanesIn('.dv-listcol'), right: lanesIn('.dv-right'), stripFirst: strip && strip.previousElementSibling?.classList.contains('dv-desktabs') && strip.parentNode.classList.contains('dv-listcol'),
+          return {left: lanesIn('.dv-listcol'), right: lanesIn('.dv-right'), stripFirst: strip && strip.closest('.dv-listtools')?.previousElementSibling?.classList.contains('dv-desktabs') && strip.closest('.dv-listcol') !== null,
             stage: R(strip), stageCut: [...[...strip.querySelectorAll('.dv-stagebtn')].filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.dataset.stage), ...(strip.scrollWidth > strip.clientWidth + 1 ? [`strip ${strip.scrollWidth}/${strip.clientWidth}`] : [])],
             stageTops: new Set([...strip.querySelectorAll('.dv-stagebtn')].map(b => Math.round(b.getBoundingClientRect().top))).size,
             counts: Object.fromEntries([...strip.querySelectorAll('.dv-stagebtn')].map(b => [b.dataset.stage, Number(b.querySelector('.dv-stagen').textContent)])),
@@ -592,6 +601,7 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         const rowsOf = lane => page.locator(`.dv-lane[data-lane="${lane}"] .dv-row:not(.is-gone)`).evaluateAll(ns => ns.map(n => n.dataset.key));
         const model = () => page.evaluate(() => Object.fromEntries(window.MIA_DESK_V2.model().lanes.map(l => [l.id, l.total])));
         for (const t of ['optbuy', 'optsell', 'equity', 'other', 'all']) {
+          if (['other', 'all'].includes(t) && !(await page.locator('.dv-tabmenu').getAttribute('open'))) await page.locator('.dv-tabmenu > summary').click();
           await page.locator(`.dv-dtab[data-tab="${t}"]`).click();
           await page.waitForFunction(id => document.querySelector('.dv-dtab[aria-selected="true"]')?.dataset.tab === id, t);
           await sleep(150);
@@ -651,7 +661,7 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), active[0], `${tag}: g then 3 = Active`);
         await page.keyboard.press('g'); await page.keyboard.press('5');
         assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), ended[0].k, `${tag}: g then 5 = Ended today (T-846: Watching is lane 4 of the one list)`);
-        await page.waitForSelector('.dv-case .dv-box[data-step="alert"]');
+        await page.waitForSelector('.dv-case .dv-factcard[data-step="alert"]');   // T-886: a fact card (was the step box)
         assert.match(await page.locator('.dv-case .dv-kind').textContent(), /Ended today · read-only/);
         assert.equal(await page.locator('.dv-case .dv-hdec').count(), 0, `${tag}: an ended idea has no decision buttons`);
         // CLS 0 across polls
@@ -701,7 +711,7 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
           lane: window.MIA_DESK_V2.model().byKey.get('pos:p3')?.lane, personal: window.MIA_DESK_V2.model().byKey.get('pos:p3')?.src.source}));
         assert.equal(s1.lane, 'active'); assert.equal(s1.personal, 'PERSONAL');
         assert.ok(s1.banners.some(t => /CRITICAL.*SIMULATED NIFTY 13th w OCT 25150 CE · stop hit/.test(t)), `safety: the personal position's stop alert raises the CRITICAL banner ${JSON.stringify(s1.banners)}`);
-        assert.ok(s1.banners.some(t => /CRITICAL.*SIMULATED NIFTY 13th w OCT 24900 PE · stop hit.*this position is closed now/.test(t)), `safety: a stop alert on a position that closed still banners ${JSON.stringify(s1.banners)}`);
+        assert.ok(s1.banners.some(t => /CRITICAL.*SIMULATED NIFTY 13th w OCT 24900 PE · stop hit.*· CLOSED/.test(t))   /* T-886 spec 3: the closed-position sentence is the CLOSED chip; the banner itself must still show */, `safety: a stop alert on a position that closed still banners ${JSON.stringify(s1.banners)}`);
         assert.match(s1.title, /^\(2\) Orchestrator desk$/, `safety: the tab title counts both CRITICAL alerts (${s1.title})`);
         await page.locator('#fx-ctl .fx-enable').click();   // the browser's one gesture: the stop siren then plays
         await sleep(1500);
@@ -747,12 +757,12 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       assert.match(await page.locator('.dv-row[data-key="q:25100"] .dv-rsub').textContent(), /^BUY CE · bullish · /, 'T-652: a CE idea reads BUY CE · bullish');
       assert.match(await page.locator('.dv-row[data-key="wait:w1"] .dv-rsub').textContent(), /^BUY CE · bullish · triggered .* · approved /, 'T-652: the approved, waiting option idea names its side and retains both trigger and approval time');
       await row.click();
-      await page.waitForSelector('.dv-case .dv-box[data-step="idea"]');
+      await page.waitForSelector('.dv-case .dv-factcard[data-step="idea"]');
       assert.equal(await page.locator('.dv-casehead .dv-sidetag').textContent(), 'BUY PE · bearish', 'T-652: the case header names the side');
       assert.doesNotMatch(await page.locator('.dv-casehead').textContent(), /SELL/, 'T-652: no SELL in the case header');
-      await page.locator('.dv-box[data-step="idea"] .dv-boxhead').click();
-      await page.waitForSelector('.dv-boxdetail:not([hidden]) .dv-step[data-step="idea"]');
-      const ideaText = (await page.locator('.dv-box[data-step="idea"]').textContent()) + (await page.locator('.dv-boxdetail:not([hidden]) .dv-step[data-step="idea"]').textContent());
+      assert.match(await page.locator('.dv-ticket [data-field="direction"]').textContent(), /▼ BUY PE · bearish/, 'T-886: the ticket direction carries the down glyph');
+      // T-886: the Idea fact card (visible) and the step's full node (its source text) replace the box + detail row
+      const ideaText = (await page.locator('.dv-factcard[data-step="idea"] .dv-fchead, .dv-factcard[data-step="idea"] .dv-frows').allInnerTexts()).join(' ') + (await page.locator('.dv-step[data-step="idea"]').textContent());
       assert.match(ideaText, /BUY PE · bearish/, 'T-652: the idea box chip says BUY PE · bearish');
       assert.match(ideaText, /premium above 100\.00|premium trades above 100\.00/, 'T-652: the entry is premium ABOVE');
       assert.match(ideaText, /\+₹1,950/, 'T-652: Target 1 is a profit per lot ((130 − 100) × 65)');
@@ -769,12 +779,11 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
       await page.waitForSelector('#desk-v2 .dv-row');
       await page.locator('.dv-row[data-key="q:25100"]').click();
-      await page.waitForSelector('.dv-case .dv-box');
-      // T-886: open a step to exercise scrolling facts, rather than scrolling past them into the AI side cards.
-      await page.locator('.dv-box[data-step="idea"] .dv-boxhead').click();
-      await page.locator('.dv-boxdetail:not([hidden])').waitFor();
+      await page.waitForSelector('.dv-case .dv-factcard');
+      // T-886: the facts grid fills the pane; the side cards (AI, events, context) under it make the case body scroll
+      // T-892: cards keep their content height, so the DOM-last card (Decision) need not be the lowest: scroll past the lowest card
       const scroller = await page.evaluate(() => { const b = document.querySelector('.dv-case .dv-casebody'); return b && b.scrollHeight > b.clientHeight + 20 ? '.dv-case .dv-casebody' : '.dv-case'; });
-      const before = await page.evaluate(s => { const b = document.querySelector(s); const last = [...document.querySelectorAll('.dv-case .dv-boxes > :not([hidden]):not(.dv-boxdetail)')].at(-1); b.scrollTop += last.getBoundingClientRect().bottom - b.getBoundingClientRect().bottom; return b.scrollTop; }, scroller);
+      const before = await page.evaluate(s => { const b = document.querySelector(s); const low = Math.max(...[...document.querySelectorAll('.dv-case .dv-facts .dv-factcard')].map(n => n.getBoundingClientRect().bottom)); b.scrollTop += low - b.getBoundingClientRect().bottom + 60; return b.scrollTop; }, scroller);
       assert.ok(before > 50, `T-527: the case file scrolls (${scroller} scrollTop ${before})`);
       for (let i = 0; i < 3; i += 1) {
         await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); });
@@ -782,7 +791,7 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         await page.evaluate(() => window.MIA_DESK_V2.render(true));   // a forced rebuild of the case file, as a poll that changed its inputs
         await sleep(100);
       }
-      const after = await page.evaluate(s => { const b = document.querySelector(s); const steps = [...document.querySelectorAll('.dv-case .dv-boxes > :not([hidden]):not(.dv-boxdetail)')]; const last = steps.at(-1).getBoundingClientRect(), box = b.getBoundingClientRect();
+      const after = await page.evaluate(s => { const b = document.querySelector(s); const steps = [...document.querySelectorAll('.dv-case .dv-facts .dv-factcard')]; const last = steps.at(-1).getBoundingClientRect(), box = b.getBoundingClientRect();
         return {top: b.scrollTop, lastInView: last.bottom > box.top && last.top < Math.min(box.bottom, innerHeight)}; }, scroller);
       assert.ok(Math.abs(after.top - before) <= 2, `T-527: case file scrollTop kept across polls (${before} -> ${after.top})`);
       assert.ok(after.lastInView, 'T-527: the last step stays in view');
@@ -1020,7 +1029,11 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       // of these were requested at load and every 10-60 s although #app is display:none.
       const LEGACY = [/^\/api\/orchestrator\/status$/, /^\/api\/orchestrator\/history\?limit=(20|200)$/, /^\/api\/orchestrator\/signals$/,
         /^\/api\/orchestrator\/market\/nifty$/, /^\/api\/market\/indices$/, /^\/health$/, /^\/api\/orchestrator\/health$/,
-        /^\/api\/orchestrator\/market-context/, /^\/api\/orchestrator\/signal-engine$/];
+        /^\/api\/orchestrator\/signal-engine$/];
+      // T-886 step 7 (lead review): the denser list puts the Desk's own Evidence card on screen at load, and it reads the
+      // selected row's market context once, by design. The legacy index strip reads NIFTY and BANKNIFTY together on a
+      // timer, so it is caught by the BANKNIFTY read and by more than one context read in the window.
+      const LEGACY_CTX = /^\/api\/orchestrator\/market-context/;
       requests.length = 0;
       const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
       const page = await ctx.newPage();
@@ -1030,6 +1043,8 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await sleep(3000);
       const legacy = requests.filter(r => LEGACY.some(re => re.test(r)));
       assert.deepEqual(legacy, [], `T-585: legacy polls under desk v2: ${JSON.stringify(legacy)}`);
+      const ctxReads = requests.filter(r => LEGACY_CTX.test(r));
+      assert.ok(ctxReads.length <= 1 && !ctxReads.some(r => /symbol=BANKNIFTY/.test(r)), `T-585: the legacy index strip polls market context under desk v2: ${JSON.stringify(ctxReads)}`);
       assert.ok(await page.evaluate(() => typeof window.MIA_IST?.tick === 'function' && typeof window.MIA_CONTEXT?.evidence === 'function'),
         'T-585: the helpers desk v2 uses from the old scripts are still exported');
       const nodes = await page.evaluate(() => document.getElementsByTagName('*').length);
@@ -1221,9 +1236,10 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         // seven steps, N/A held in place on a personal trade
         const steps = await page.locator('.dv-case .dv-step').evaluateAll(ns => ns.map(n => `${n.dataset.step}:${n.dataset.state}`));
         assert.deepEqual(steps.map(s => s.split(':')[0]).sort(), ['alert', 'decision', 'evidence', 'idea', 'outcome', 'risk', 'trade'], 'all seven steps are in the case file');
-        // T-611.2: steps with content are boxes in reading order; the ones that do not apply are chips in one row
-        assert.deepEqual(await page.locator('.dv-case .dv-box').evaluateAll(ns => ns.map(n => n.dataset.step)), ['alert', 'risk', 'trade'], 'personal trade: boxes 1, 4, 6');
-        assert.deepEqual(await page.locator('.dv-case .dv-boxchip').evaluateAll(ns => ns.map(n => n.dataset.step)), ['idea', 'evidence', 'decision', 'outcome'], 'personal trade: chips 2, 3, 5, 7');
+        // T-886 (was T-611.2 boxes + chip row): the steps with lines are fact cards in reading order; the ones that do not
+        // apply have no card (their full step nodes stay in the case file, hidden)
+        assert.deepEqual(await page.locator('.dv-case .dv-factcard').evaluateAll(ns => ns.map(n => n.dataset.step)), ['alert', 'risk', 'trade'], 'personal trade: cards 1, 4, 6');
+        assert.equal(await page.locator('.dv-case .dv-boxchip, .dv-case .dv-box').count(), 0, 'personal trade: no step chips or boxes on the desk');
         assert.ok(steps.includes('idea:na') && steps.includes('evidence:na'), steps.join());
         assert.match(await page.locator('.dv-casehead .dv-sym').textContent(), /^NIFTY26O1325150CE$/, 'Kite symbol printed beside Copy');
         assert.equal(await page.locator('.dv-step[data-step="alert"] button', {hasText: /snooze/i}).count(), 0, 'CRITICAL is never snoozable');
@@ -1245,9 +1261,10 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         // 9 Oct 2026 clarity pass: one plain sentence + key figures + price ladder first; the full lines closed under
         // Details, whose open state survives the rebuild on each poll
         const trade = page.locator('.dv-step[data-step="trade"]');
-        // T-611.2: box 6 opens its full step in the detail row (a click on the box head)
-        await page.locator('.dv-box[data-step="trade"] .dv-boxhead').click();
-        await page.waitForSelector('.dv-boxdetail:not([hidden]) .dv-step[data-step="trade"]');
+        // T-886: the facts grid shows every line of step 6 inline (no box to open); the step's full node is its source
+        assert.match(await page.locator('.dv-factcard[data-step="trade"]').innerText(), /Fills[\s\S]*LTP[\s\S]*Current stop[\s\S]*Targets/, 'T-886: the My trade card shows every line');
+        assert.match(await page.locator('.dv-factcard[data-step="risk"]').innerText(), /If stop fills[\s\S]*−₹650/, 'T-886: the risk card leads with the loss at the current stop');
+        assert.doesNotMatch(await page.locator('.dv-case').innerText(), /P&L|open profit|open loss/, 'T-612.7 / T-886: no P&L anywhere visible in the case file');
         // T-612.7 (user Q3): no P&L on the desk: no open-profit words, no P&L card, no rupees on the ladder's Now rung
         assert.match(await trade.locator('.dv-lead').textContent(), /^You bought 1 lot \(65 qty\) at ₹100\.00 \(average\)\. It is now ₹11\d\.00 \(\+[\d.]+ trade R\)\.$/);
         assert.deepEqual(await trade.locator('.dv-cardk dt').allTextContents(), ['Entry ₹', 'Now ₹', 'Stop ₹', 'Target ₹', 'Trade R now']);
@@ -1255,23 +1272,11 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         assert.equal(await trade.locator('.dv-ladder li[data-kind="now"] .num').last().textContent(), '', 'the Now rung shows no rupee P&L');
         // T-882: no 1R: the lead gives the rupee loss at the stop only, no R and no "1 R = your planned risk"
         assert.match(await page.locator('.dv-step[data-step="risk"] .dv-lead').textContent(), /^If the price falls to the stop ₹90\.00, you lose about ₹650 before charges\.$/);
-        assert.equal(await trade.locator('details.dv-details').evaluate(d => d.open), false, 'Details start closed');
-        assert.equal(await trade.locator('.dv-kv').isVisible(), false, 'the full lines sit under Details');
         assert.match(await trade.textContent(), /Fills.*LTP.*Current stop.*Targets/s, 'every line is still in the step');
         assert.doesNotMatch(await trade.textContent(), /P&L|open profit|open loss/, 'T-612.7: no P&L in the My trade step');
-        await trade.scrollIntoViewIfNeeded();
         await page.screenshot({path: path.join(SHOTS, `v2-${tag}-position-steps.png`)});
-        await trade.locator('details.dv-details > summary').click();
-        await page.evaluate(() => window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'));
-        await sleep(300);
-        assert.equal(await page.locator('.dv-step[data-step="trade"] details.dv-details').evaluate(d => d.open), true, 'an opened Details stays open across a poll');
-        await page.screenshot({path: path.join(SHOTS, `v2-${tag}-position-details-open.png`)});
-        await page.locator('.dv-step[data-step="trade"] details.dv-details > summary').click();
-        await page.locator('.dv-box[data-step="risk"] .dv-boxhead').click();   // T-611.2: one step open at a time
-        await page.waitForSelector('.dv-boxdetail:not([hidden]) .dv-step[data-step="risk"]');
-        const leadW = await page.locator('.dv-step[data-step="risk"] .dv-lead').evaluate(n => n.getBoundingClientRect().width);
-        await page.keyboard.press('Escape');
-        assert.ok(leadW <= 760, `${tag}: a plain sentence is at most ~72 characters wide (${leadW}px)`);
+        // T-886: the long plain sentences are not rendered on the desk (spec 3); the step nodes holding them stay hidden
+        assert.equal(await page.locator('.dv-case .dv-lead:visible, .dv-case details.dv-details:visible').count(), 0, 'T-886: no plain sentence or Details on the desk');
         // an unchanged poll writes nothing in the list except age labels (the second line of a row carries the quote age)
         const writes = await page.evaluate(async () => {
           let n = 0; const seen = []; const mo = new MutationObserver(l => { const real = l.filter(m => !(m.target.closest ? m.target.closest(".dv-rsub") : m.target.parentNode?.closest(".dv-rsub"))); n += real.length; real.slice(0, 3).forEach(m => seen.push(m.type + ":" + (m.target.className || m.target.parentNode?.className) + ":" + (m.attributeName || "") + ":" + String(m.target.textContent).slice(0, 30))); }); mo.observe(document.querySelector(".dv-list"), {subtree: true, childList: true, characterData: true, attributes: true});
@@ -1355,14 +1360,17 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         assert.match(await page.locator('.dv-step[data-step="idea"] .dv-lead').textContent(), /^Watch only: if SIMSTK1 rises above ₹101\.00 \(its 20-day high\), the rule would BUY with a stop at ₹95\.00 \(₹6\.00 below, risk per share\) and a first target at ₹110\.00\. Nothing to approve now\.$/);
         assert.deepEqual(await page.locator('.dv-step[data-step="idea"] .dv-cards dt').allTextContents(), ['Trigger ₹', 'Stop ₹', 'Target ₹', 'Distance now', 'Score']);
         assert.equal(await page.locator('.dv-step[data-state="na"]:visible, .dv-box[data-state="na"], .dv-boxchip[data-state="na"]').count(), 0, 'no N/A cards on a pick (T-611: their step bodies stay closed inside the case file)');
-        assert.match(await page.locator('.dv-naline').textContent(), /^Steps 3–6 · Evidence, risk, decision and your trade don't apply to a watch-only pick\.$/);
+        // T-886 spec 3: the N/A sentence is the tooltip of one muted "Observe-only" chip in the ticket's basis row
+        assert.equal(await page.locator('.dv-ticket [data-testid="na-chip"]').textContent(), 'Observe-only');
+        assert.match(await page.locator('.dv-ticket [data-testid="na-chip"]').getAttribute('title'), /^Steps 3–6 · Evidence, risk, decision and your trade don't apply to a watch-only pick\.$/);
+        if (await page.locator('#desk-ai.is-min').count()) await page.locator('#desk-ai .dai-top button', {hasText: 'Show'}).click();   // T-886 step 10: one line until opened
         await page.waitForSelector('#desk-ai [data-testid="ai-own"]', {timeout: 3000});
         assert.equal(await page.locator('#desk-ai.is-empty').count(), 0, 'AI panel not collapsed on a pick');
         assert.match(await page.locator('[data-testid="ai-own"]').textContent(), /computed, not AI.*Watch only: if SIMSTK1.*ask about this pick below/);
         await page.locator('.dv-side [data-testid="ctx-msg"]').scrollIntoViewIfNeeded();   // T-520: the card waits until it is on screen (1366x768 + banners: below the fold)
-        await page.waitForFunction(() => {   // either Insight's block is visible, or the card says "unavailable: reason"
+        await page.waitForFunction(() => {   // either Insight's block is visible, or the card says "unavailable" (T-886: the reason is its tooltip)
           const m = document.querySelector('.dv-side [data-testid="ctx-msg"]');
-          return Boolean(document.querySelector('.dv-side .ctx-block:not([hidden])')) || Boolean(m && !m.hidden && /^Market context unavailable: .+/.test(m.textContent));
+          return Boolean(document.querySelector('.dv-side .ctx-block:not([hidden])')) || Boolean(m && !m.hidden && m.textContent === 'Context: UNAVAILABLE' && /^Market context unavailable: .+/.test(m.title));
         }, null, {timeout: 9000});
         // typing in an input never fires a desk key
         await page.locator('.dv-dtab[data-tab="optbuy"]').click();

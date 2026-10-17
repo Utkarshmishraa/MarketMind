@@ -181,7 +181,7 @@ test('desk-ai.js is loaded by the page and served by the Orchestrator allowlist'
   const html = fs.readFileSync(path.join(dashboard, 'index.html'), 'utf8');
   assert.ok(html.indexOf('/desk-ai.js') > html.indexOf('/desk-v2.js'));
   const api = fs.readFileSync(path.join(__dirname, '../orchestrator/api.py'), 'utf8');
-  assert.match(api, /'desk-tour', 'desk-ai'(, 'desk-watch')?\}/);
+  assert.match(api, /'desk-tour', 'desk-ai'(, '[a-z-]+')*\}/);   // T-886: later desk scripts (desk-watch, desk-view) may follow
   assert.match(api, /desk_ai_router import build_router/);
 });
 

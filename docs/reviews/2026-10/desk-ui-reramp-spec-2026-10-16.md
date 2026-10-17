@@ -67,7 +67,7 @@ contrast tokens pass AA.
 ```
 #desk-v2 grid:  rows  [strip 36px] [alertbar auto, 0 when empty] [main 1fr]
                 cols  [list var(--dv-listw)] [case 1fr]
---dv-listw: clamp(340px, 24vw, 420px)        (1280→340, 1366→340, 1536→369, 1920→420)
+--dv-listw: clamp(380px, 24vw, 420px)        (1280→380, 1366→380, 1536→380, 1920→420)  lead review 16 Oct: 340 clipped the watch cards (T-531)
 case pane rows: [market line 28px] [ticket auto, sticky] [facts 1fr, own scroll]
 facts columns:  case pane <1100px → 2 × 1fr ;  ≥1100px → 3 × 1fr ;  ≥1500px → 3 × 1fr + aside 300px (AI · events · context)
 ```

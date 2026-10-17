@@ -14,10 +14,16 @@ test('money and percent follow the Desk formatting contract',()=>{
 test('idea ticket preserves model levels, direction, horizon and rule basis',()=>{
  const t=V.ticketOf(row,[],src,NOW);
  assert.equal(t.entry.value,'100.00');assert.equal(t.stop.value,'80.00');assert.equal(t.stop.sub,'−₹1,300/lot');assert.deepEqual(t.targets.map(t=>t.value),['130.00','150.00']);assert.equal(t.targets[0].sub,'+₹1,950/lot');assert.equal(t.instrument,row.name);assert.match(t.direction,/▲ BUY CE/);assert.match(t.horizon,/OPTION/);assert.equal(t.status,'DECIDE');assert.match(t.age,/● 17s/);assert.match(t.basis.text,/SIMULATED rule basis/);assert.equal(t.test,true);
+ // T-886 step 8: the model's carry horizon reads as the short ticket chip; the full model text is its tooltip
+ assert.equal(t.horizon,'OPTION · may carry');assert.match(t.horizonTip,/^OPTION/);assert.equal(t.glyph,'▲');
+});
+test('a cut value keeps an ellipsis and stays within the word limit',()=>{
+ const cards=V.factCards([{n:4,id:'risk',title:'Risk',lines:[{k:'Worst case',v:'one two three four five six seven eight nine ten eleven twelve thirteen fourteen'}],notes:[]}]);
+ assert.match(cards[0].rows[0].value,/ …$/);assert.ok(V.wordCount(cards[0].rows[0].value)<=12);assert.match(cards[0].rows[0].tip,/fourteen$/);
 });
 test('position ticket uses current stop, source quote age and no open P&L',()=>{
  const p={kind:'position',name:'SIMULATED position',chip:{text:'STOP REACHED'},product:'NRML',src:{side:'BUY',quantity:65,lot_size:65,avg_price:100,current_stop:90,targets:[130],ltp:89.5,quote_stale:true,quote_age_seconds:2800,pnl:-682.5}};
- const t=V.ticketOf(p,[],src,NOW);assert.equal(t.entry.value,'100.00');assert.equal(t.stop.value,'90.00');assert.equal(t.now.value,'89.50');assert.match(t.direction,/BUY 65/);assert.match(t.age,/⏸ STALE 47m/);assert.equal(t.ageState,'stale');assert.equal(t.basis.text,'Your trade');assert.doesNotMatch(JSON.stringify(t),/pnl|682|profit/i);
+ const t=V.ticketOf(p,[],src,NOW);assert.equal(t.entry.value,'100.00');assert.equal(t.stop.value,'90.00');assert.equal(t.now.value,'89.50');assert.match(t.direction,/BUY 65 \(1 lot\)/);assert.match(t.age,/⏸ STALE 47m/);assert.equal(t.ageState,'stale');assert.equal(t.basis.text,'Your trade');assert.doesNotMatch(JSON.stringify(t),/pnl|682|profit/i);
  assert.match(V.ticketOf(p,[],{...src,session:{mode:'CLOSED'}},NOW).age,/CLOSED/);
 });
 test('waiting and watch tickets preserve their own known levels and unknowns',()=>{
@@ -32,9 +38,43 @@ test('fact cards retain every source label, compact values and full safe tooltip
  const cards=V.factCards([{n:4,id:'risk',title:'Risk and size',lines,notes:['SIMULATED source'],actions:[]}]);
  assert.deepEqual(cards[0].rows.map(r=>r.key),lines.map(l=>l.k));assert.equal(cards[0].rows[0].label,'Loss at stop');assert.equal(cards[0].rows[0].value,'₹1,433 all-in');assert.equal(cards[0].rows[0].tip,lines[0].v);assert.match(cards[0].rows[1].value,/0.5%/);assert.ok(cards[0].rows.every(r=>V.wordCount(r.value)<=12));
 });
+test('a model loading line reads loading… and keeps its sentence as the tooltip',()=>{
+ const cards=V.factCards([{n:3,id:'evidence',title:'Evidence',lines:[{k:'Backtest',v:"loading this card's evidence…"}],notes:[]}]);
+ assert.equal(cards[0].rows[0].value,'loading…');assert.match(cards[0].rows[0].tip,/evidence/);
+});
 test('NA cards omitted; loading/error states do not expose old personal-limit prose',()=>{
  const cards=V.factCards([{n:3,id:'evidence',title:'Evidence',na:true,lines:[]},{n:4,id:'risk',title:'Risk',lines:[{k:'Loading',v:"Loading this card sizing, daily budget and card facts"}],notes:['1R and risk percent']}]);
  assert.equal(cards.length,1);assert.equal(cards[0].rows[0].value,'loading…');assert.doesNotMatch(JSON.stringify(cards),/\b1R\b|daily budget|risk percent/i);
+});
+// T-891 (b): with the ticket, the Idea card keeps only what the ticket lacks; levels it shows large move to its levels row
+test('the Idea card drops the levels the ticket shows and keeps side, entry mechanics and horizon',()=>{
+ const t=V.ticketOf(row,[],src,NOW);
+ const lines=[{k:'Side',v:'BUY CE · bullish'},{k:'Entry condition',v:'only if the premium trades above 100.00 (stop-limit: trigger 100.00, limit a little above)'},{k:'SL',v:'SL 80.00 (−20.00 = −₹1,300/lot)'},{k:'T1',v:'T1 130.00 (+30.00 = +₹1,950/lot)'},{k:'T2',v:'T2 150.00 (+50.00 = +₹3,250/lot)'},{k:'Horizon',v:'OPTION (may be carried; see the overnight risk)'}];
+ const [card]=V.factCards([{n:2,id:'idea',title:'Idea',lines,notes:[]}],t);
+ assert.deepEqual(card.rows.map(r=>r.key),['Side','Entry condition','Horizon']);assert.deepEqual(card.inTicket,['SL','T1','T2']);
+ assert.doesNotMatch(card.rows.map(r=>r.value).join(' '),/100\.00|80\.00|130\.00|150\.00/);
+ assert.equal(card.rows[1].value,'stop-limit · limit a little above');assert.match(card.rows[1].tip,/trades above 100\.00/);
+ assert.equal(card.rows[2].value,'OPTION · may carry');assert.match(card.rows[2].tip,/overnight risk/);
+ // a level the ticket does NOT show (an approved stop that differs from the current one) stays on the card
+ const other=V.factCards([{n:2,id:'idea',title:'Idea',lines:[{k:'SL',v:'SL 75.00 (−25.00)'}],notes:[]}],t)[0];assert.deepEqual(other.rows.map(r=>r.key),['SL']);
+ // without a ticket (phone, unit callers) nothing is dropped
+ assert.equal(V.factCards([{n:2,id:'idea',title:'Idea',lines,notes:[]}])[0].rows.length,lines.length);
+});
+// T-891 (c): a fact line (label + value) is at most 12 words; long model text becomes a short value, never a mid-phrase cut
+test('long model lines become short label + value lines with the full text as the tooltip',()=>{
+ const lines=[{k:'Volume / OI',v:'480 lots (limit ≥ 50 lots) · OI 5,200 lots (limit ≥ 500 lots)'},{k:'At current stop',v:'−₹650 if the stop 90.00 fills (from entry 100.00, gross: charges not included)'},
+  {k:'Open risk',v:'Open risk at the stops ₹1,724.28 (your tracked trades)'},{k:'Time',v:'plan exit 12:30 (60 min) · F&O close 15:40 · DTE 14 (calendar)'},{k:'Lots that fit',v:'Lots that fit: UNAVAILABLE (no server sizing for this row: Kite cash and charges unknown)'},
+  {k:'Premium now',v:'now 101.50 (+1.5%) · 3 s (ask) · chase limit 10%'},{k:'Historical expectancy',v:'one two three four five six seven eight nine ten eleven twelve thirteen'}];
+ const rows=V.factCards([{n:3,id:'evidence',title:'Evidence',lines,notes:[]}])[0].rows;
+ const by=Object.fromEntries(rows.map(r=>[r.key,r]));
+ assert.equal(by['Volume / OI'].value,'480 / 5,200 lots (≥ 50 / 500)');assert.equal(by['At current stop'].value,'−₹650 gross');assert.equal(by['Open risk'].value,'₹1,724 at the stops');
+ assert.equal(by.Time.value,'plan exit 12:30 · F&O close 15:40 · DTE 14');assert.equal(by['Lots that fit'].value,'UNAVAILABLE');assert.equal(by['Premium now'].value,'now 101.50 (+1.5%) · chase limit 10.0%');
+ for(const r of rows){assert.ok(V.wordCount(r.label)+V.wordCount(r.value)<=12,`${r.label} | ${r.value}`);assert.equal(r.tip,lines.find(l=>l.k===r.key).v);}
+ assert.ok(rows.filter(r=>r.value!==r.tip).every(r=>r.more),'a shortened value is flagged so the view marks it (tooltip)');
+});
+test('the tour names the ticket and the fact cards, never boxes or a day budget (T-891 e)',()=>{
+ const T=require('../orchestrator/dashboard/desk-tour.js');const text=T.STEPS.map(s=>s.text).join(' ');
+ assert.doesNotMatch(text,/\bbox(es)?\b|day budget|daily budget/i);assert.match(text,/ticket/);assert.match(text,/fact cards/);
 });
 const fs=require('node:fs'),vm=require('node:vm');
 test('browser dual export uses the existing MIA_FMT global',()=>{
