@@ -17,5 +17,5 @@ export async function expectScreen(page: Page, name: string) {
   await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});
   await page.mouse.move(0, 0);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
-  await expect(page).toHaveScreenshot(`${name}.png`);
+  await expect(page).toHaveScreenshot(`${name}.png`, {mask: [page.getByTestId('marketmind-version')]});
 }
