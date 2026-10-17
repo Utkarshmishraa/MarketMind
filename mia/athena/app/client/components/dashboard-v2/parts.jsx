@@ -209,6 +209,7 @@ export function HeatBand({universe, groups, mode, onMode, choices, more, selecte
     <section className={`${styles.card} ${styles.panel} ${styles.heat}`} aria-label={`${universe.name || 'Index'} companies, price move only`} data-region="heat" data-tour="2">
       <div className={styles.cardHead}>
         <h2>{universe.name || 'Index'} companies</h2>
+        <button type="button" className={styles.why} aria-label="About heatmap" title="Company price moves grouped by sector. Colours show moves, not recommendations; each symbol appears once.">ⓘ</button>
         <span className={styles.from}>price move only, not a recommendation</span>
       </div>
       <div className={styles.cardHead}>
@@ -218,7 +219,7 @@ export function HeatBand({universe, groups, mode, onMode, choices, more, selecte
             {choices.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
             {more.length > 0 && <optgroup label="More indices">{more.map(r => <option key={r.provider_symbol} value={r.provider_symbol}>{r.symbol}</option>)}</optgroup>}
           </select></label>
-        <span className={styles.from} data-stale={greyAll || undefined} data-testid="heat-age" title={fresh.title}>{frozen || fresh.text}</span>
+        <span className={`${styles.from} ${styles.freshChip}`} data-stale={greyAll || undefined} data-testid="heat-age" title={fresh.title}>{frozen || fresh.text}</span>
         <span className={styles.grow} />
         <nav className={styles.seg} aria-label="Heatmap order">
           <button type="button" aria-pressed={mode === 'sector'} onClick={() => onMode('sector')}>By sector</button>
@@ -226,7 +227,7 @@ export function HeatBand({universe, groups, mode, onMode, choices, more, selecte
         </nav>
       </div>
       {universe.error && <p className={styles.notice} role="status">{universe.error}</p>}
-      <div className={`${styles.heatScroll} ${styles.fillBody}`} data-frozen={Boolean(frozen) || undefined} data-testid="heatmap">
+      <div className={`${styles.heatScroll} ${styles.fillBody}`} data-frozen={Boolean(frozen) || undefined} data-testid="heatmap" data-mode={mode}>
         {!universe.items.length && (universe.status === 'LOADING' ? <div className={styles.heatSkeleton} role="status" aria-label="Loading companies">
           <span className={styles.srOnly}>Loading companies…</span>{Array.from({length: 18}, (_, i) => <i key={i} className={styles.heatSkeletonTile} />)}
         </div> : <p className={styles.empty}>{universe.status === 'DEGRADED'
@@ -235,7 +236,7 @@ export function HeatBand({universe, groups, mode, onMode, choices, more, selecte
         {groups.map(g => (
           <div key={g.name || 'all'} className={styles.sector} data-sector={g.name || undefined}>
             {g.name && <div className={styles.sectorHead} title={`${g.name}: ${g.items.length} ${g.items.length === 1 ? 'company' : 'companies'}${isNum(g.avg) ? `, equal-weighted ${signedPct(g.avg)}` : ''}`}>
-              <span>{g.name}</span>{isNum(g.avg) && <em data-dir={dir(g.avg)}>{signedPct(g.avg)}</em>}</div>}
+              <span title={g.name}>{SECTOR_LABELS[g.name] || g.name}</span>{isNum(g.avg) && <em data-dir={dir(g.avg)}>{signedPct(g.avg)}</em>}</div>}
             {g.items.map(item => {
               const has = pricedItem(item);
               const stale = greyAll || item.quoteStatus !== 'VALID';
@@ -252,7 +253,7 @@ export function HeatBand({universe, groups, mode, onMode, choices, more, selecte
           </div>
         ))}
       </div>
-      <LearnNote on={learn}>A colour is a move, not a signal: blue up, orange down, and the sign is printed. Each sector starts with its name and equal-weighted move; the map fills its panel and scrolls inside only when an index has more companies than fit.</LearnNote>
+      <LearnNote on={learn}>A colour is a move, not a signal: blue up, orange down, and the sign is printed. Each sector has its own labelled group and equal-weighted move. The NIFTY 50 groups fit the panel without scrolling.</LearnNote>
     </section>
   );
 }
@@ -362,8 +363,8 @@ export function DeskCard({desk, yourDay, openRisk, learn, why, onWhy}) {
 const SECTOR_LABELS = {
   'Financial Services': 'Financials', 'Information Technology': 'Technology',
   'Oil Gas & Consumable Fuels': 'Oil & gas', 'Fast Moving Consumer Goods': 'FMCG',
-  'Automobile and Auto Components': 'Automobiles', 'Telecommunication': 'Telecom',
-  'Consumer Durables': 'Durables', 'Construction Materials': 'Materials', 'Metals & Mining': 'Metals',
+  'Automobile and Auto Components': 'Autos', 'Telecommunication': 'Telecom',
+  'Healthcare': 'Health', 'Construction': 'Building', 'Consumer Durables': 'Durables', 'Construction Materials': 'Materials', 'Metals & Mining': 'Metals',
 };
 
 export function SectorsCard({sectors, frozen, fresh, universeName, learn, why, onWhy, whyText}) {
@@ -377,7 +378,7 @@ export function SectorsCard({sectors, frozen, fresh, universeName, learn, why, o
         <span className={styles.from} title="Equal-weighted average move of the priced companies in each sector; n = companies priced">avg % · n</span></div>
       {frozen && <p className={styles.from} data-stale>{frozen}</p>}
       {!sectors.length ? <p className={styles.empty}>Needs company quotes.</p> : (
-        <ol className={`${styles.sectorBars} ${styles.fillBody}`} data-stale={Boolean(frozen) || undefined} data-testid="sector-bars"
+        <ol className={`${styles.sectorBars} ${styles.fillBody}`} data-stale={Boolean(frozen) || undefined} data-testid="sector-bars" style={{'--sector-rows': Math.max(1, Math.ceil(sectors.length / 2))}}
           aria-label={`Best ${best.name} ${signedPct(best.avg)}${worst ? `, worst ${worst.name} ${signedPct(worst.avg)}` : ''}`}>
           {sectors.map(s => {
             const w = scale ? Math.min(50, (Math.abs(s.avg) / scale) * 50) : 0;

@@ -415,3 +415,37 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     for (const card of widths) expect(card.ratio, `${card.name} stays within two-thirds of the content width`).toBeLessThanOrEqual(.68);
   });
 }
+
+
+for (const [width, height] of [[1366, 768], [1536, 730], [1536, 864], [1673, 908], [1920, 1080]] as const) {
+  test(`By sector keeps every group and company visible without scrolling at ${width}x${height}`, async ({page}) => {
+    await page.setViewportSize({width, height});
+    await page.clock.setFixedTime(new Date(AT));
+    await mockBackends(page);
+    await page.goto('/dashboard?dash=v2');
+    const heat = page.getByTestId('heatmap');
+    await expect(heat.getByRole('button')).toHaveCount(MEMBERS.length);
+    for (const [sector, symbols] of Object.entries(SECTORS)) {
+      const group = heat.locator('[data-sector]').filter({has: page.locator(`[title^="${sector}:"]`)});
+      await expect(group).toHaveCount(1);
+      const head = group.locator('[class*="sectorHead"]');
+      await expect(head).toBeVisible();
+      await expect(head).toBeInViewport({ratio: 1});
+      expect(await group.getByRole('button').evaluateAll(buttons => buttons.map(el => el.querySelector('span')!.textContent).sort())).toEqual([...symbols].sort());
+    }
+    const clipping = await heat.evaluate(el => {
+      const nodes = [el, ...el.querySelectorAll<HTMLElement>('[class*="sectorHead"], [class*="sectorHead"] > span, button, button > span')];
+      return nodes.filter(node => node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1).map(node => node.textContent);
+    });
+    expect(clipping, 'sector labels, symbols and moves fit; the heatmap has no panel scroll').toEqual([]);
+    for (const testid of ['sector-bars', 'movers-bars']) {
+      const panel = page.getByTestId(testid);
+      const box = await panel.evaluate(el => ({width: el.clientWidth, scrollWidth: el.scrollWidth, height: el.clientHeight, scrollHeight: el.scrollHeight}));
+      expect(box.scrollWidth, `${testid} width ${box.width}`).toBeLessThanOrEqual(box.width + 1);
+      expect(box.scrollHeight, `${testid} height ${box.height}`).toBeLessThanOrEqual(box.height + 1);
+      for (const row of await panel.locator('li').all()) await expect(row).toBeInViewport({ratio: 1});
+    }
+
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1 || document.documentElement.scrollHeight > innerHeight + 1)).toBe(false);
+  });
+}
