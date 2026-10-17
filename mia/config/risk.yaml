@@ -39,6 +39,8 @@ option_quality:
     max_spread_pct: 1.0
   # T-362: ENFORCED by the idea gate `expiry` check (calendar days from the approval date to the contract expiry;
   # an expired contract always fails). 1 = no fresh entry on the expiry day itself.
+  # CONVENTION (T-878): house margin, no primary source and not calibrated; change only through a recorded replay study
+  # (only the expired-contract FAIL is a fact; the 1-day margin is the house's)
   min_days_to_expiry: 1
 
 session_rules:
@@ -69,7 +71,8 @@ idea_gate:
   # Q-012: stock ideas cannot be approved later than this many minutes before the continuous close of the cash
   # market (mia/market_schedule.py, segment CM_CAS: 15:15 since 3 Aug 2026 -> last approval 15:00).
   # T-874: 0 = the sourced boundary itself (continuous trading in F&O stocks ends 15:15 since 3 Aug 2026, NSE/CMTR/74466);
-  # was a 15-minute house margin
+  # was a 15-minute house margin. T-878: no house margin remains; any value above 0 is a CONVENTION (no primary source,
+  # not calibrated) and must be labelled CONVENTION here
   equity_entry_cutoff_minutes_before_close: 0
   checks:                         # which checks apply per idea kind
     OPTION: [fo_ban, market_session, expiry, last_entry_time, bid_ask_spread, option_volume,

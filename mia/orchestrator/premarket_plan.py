@@ -137,8 +137,7 @@ def vix_block(indices: Any) -> dict:
 
 # -- (b) risk budget in words ----------------------------------------------------------------------------------------------
 def risk_block(risk: dict | None, budget: dict | None, guard: dict | None = None) -> dict:
-    """T-400: the risk budget in words. 1R and the daily budget are COMPUTED (Kite start-of-day cash x your settings);
-    there is no rupee ceiling. The trades-per-day and cooldown guardrails (config/guardrails.yaml, default off) are
+    """T-400 / T-882: the account facts in words (Kite start-of-day cash); no 1R or daily budget exists since T-882. The trades-per-day and cooldown guardrails (config/guardrails.yaml, default off) are
     ADVISORY only and shown only when on (D-006). Unknown -> null with a reason, never a number."""
     if guard is None:
         from orchestrator import guardrails

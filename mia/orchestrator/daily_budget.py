@@ -23,7 +23,10 @@ from typing import Any
 
 from orchestrator.numeric import finite_number as _num
 
-LABEL = "Daily loss budget (ADVISORY, D-006): information only; nothing is blocked and no order is placed"
+# T-882 / T-887: no personal daily budget exists, so the served /risk-day label states facts only
+# (guard: test_t887_served_labels.py)
+LABEL = ("Day's realised result and open risk at the current stops (information only, D-006); nothing is blocked and "
+         "no order is placed")
 
 
 # ── modelled charges for a not-yet-executed order (option buying tariff, costs.yaml) ────────────────────────────
