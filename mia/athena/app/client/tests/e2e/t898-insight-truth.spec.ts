@@ -88,7 +88,8 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     }
     await expect(q4.getByText('MEDIUM · UNCALIBRATED')).toBeVisible();
     await expect(q4.locator('[data-testid="mi-facts"]')).toContainText('BULLISH');
-    await expect(q4.locator('[data-testid="mi-facts"]')).toContainText('UNCALIBRATED ≥ 60 / ≤ 40');
+    await expect(q4.locator('[data-testid="mi-facts"]')).toContainText('UNCALIBRATED');
+    await expect(cut).toContainText('Direction ≥ 60 / ≤ 40');
     await page.keyboard.press('Escape');
 
     // the full matrix drawer: patterns, never BUY / SELL; the corridor PCR words carry UNCALIBRATED

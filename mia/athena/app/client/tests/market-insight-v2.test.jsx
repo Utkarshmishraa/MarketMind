@@ -319,7 +319,7 @@ describe('context band and questions', () => {
   it('Q1 (T-895): facts (largest OI per side with distance and WEAK, max pain, range), ΔOI by strike, PCR per window; the strike table in its drawer', () => {
     const html = view({ q: 'q1' });
     const t = text(html);
-    for (const part of ['Where is open interest concentrated?', 'Largest put OI 24900 95.00 L · -110 pts', 'Largest call OI 25200 WEAK 81.00 L · +190 pts',
+    for (const part of ['Where is open interest concentrated?', 'Put OI max 24900 95.00 L · -110 pts', 'Call OI max 25200 WEAK 81.00 L · +190 pts',
       'Max pain 24950 descriptive only', 'Between them 300 pts', 'ΔOI by strike', 'PCR (OI) by window', '±2', '1.13', '±5', '0.94', '±20', '1.12',
       'band: UNCALIBRATED', 'Δ vs previous session (06 Oct)', 'no evidence', 'OI table', 'OI timeline']) expect(t).toContain(part);
     expect(html).toContain('title="Largest call OI 25200: 81.00 L units (1,08,000 lots), runner-up 25100, margin 6.1% (WEAK)"');
@@ -338,7 +338,7 @@ describe('context band and questions', () => {
     const t = text(html);
     // T-898 (audit M6a / M7a): was 'BALANCED OI' (dominant writer) and '52.8% PE : 47.2% CE' (writer pressure); OI shows no writer
     for (const part of ['Who is building positions?', 'calls 2 long buildup (24950, 25000), 1 short buildup (25050)', 'Strike PCR', 'Share of open OI',
-      'calls 47.2 % · puts 52.8 %', 'Strike PCR at ATM 1.11', 'consistent with, not proof of, who traded', '▼ Short buildup', '◇ Short covering',
+      'calls 47.2 % · puts 52.8 %', 'ATM strike PCR 1.11', 'consistent with, not proof of, who traded', '▼ Short buildup', '◇ Short covering',
       '□ Unclassified', '◆ long build-up ▼ short build-up ◇ short covering △ long unwinding □ unclassified', 'Window 09:15 since 09:15 today']) expect(t).toContain(part);
     expect(html.match(/data-cell="(CE|PE)"/g)).toHaveLength(6);
     expect(t).not.toContain('40 / 100');                                        // T-895: the flow index value sits in Reference
@@ -361,8 +361,8 @@ describe('context band and questions', () => {
     const t = text(html);
     expect(text(view({ q: 'q4' }))).toBe(t);                                      // old deep links land on Reference
     // T-898 (audit M25b): was 'Rule match (unvalidated): BUY CE 25000'
-    for (const part of ['What do the rules read? Reference', 'CE long build-up pattern', 'No rule met', 'Rule agreement 25 / 100 not a probability',
-      'Rules met 2 / 3 UNVALIDATED', 'Confluence 62.5 UNCALIBRATED', 'Direction BULLISH UNCALIBRATED ≥ 60 / ≤ 40', 'Radar weights (uncalibrated)',
+    for (const part of ['What do the rules read? Reference', 'CE long build-up pattern', 'No rule met', 'Agreement 25 / 100 not a probability',
+      'Rules met 2 / 3 UNVALIDATED', 'Confluence 62.5 UNCALIBRATED', 'Direction BULLISH UNCALIBRATED', 'Direction ≥ 60 / ≤ 40', 'Radar weights (uncalibrated)',
       'No rule here has a measured edge', 'different number from the flow agreement index', 'MEDIUM · UNCALIBRATED',
       'Cut-offs UNCALIBRATED: rule score ≥ 65 (≤ 35), or ≥ 55 for a short build-up pattern; band HIGH ≥ 85, MEDIUM ≥ 70; direction ≥ 60 / ≤ 40; PCR votes ≥ 1.20 / ≤ 0.80',
       'wall proximity not scored', 'Δ since 09:15 today', 'Flow agreement index 40 / 100: not a probability']) expect(t).toContain(part);
@@ -373,8 +373,9 @@ describe('context band and questions', () => {
   it('Q5: numbers answer; futures, VWAP and previous high/low UNAVAILABLE with reasons', () => {
     const t = T({ q: 'q5' });
     // T-895: facts, the day-range and breadth bars and every index as a row; what the feed lacks sits behind the card's ⓘ
-    for (const part of ['How is the index moving?', 'NIFTY 25,010.5 ▲ +60.25 +0.24%', 'Day range 100 pts 24,940.0 – 25,040.0', 'India VIX 11.20 ▼ -0.88% · context only',
-      'Breadth 31 / 19 up / down · 50 quoted', '24,960.0 / 25,040.0 / 24,940.0', 'UNAVAILABLE / UNAVAILABLE / 24,950.25', 'NIFTY FUT and basis UNAVAILABLE',
+    expect(view({ q: 'q5' })).toContain('title="India VIX: 30-day implied volatility, context only (D-005)"');
+    for (const part of ['How is the index moving?', 'NIFTY 25,010.5 ▲ +60.25 +0.24%', 'Day range 100 pts 24,940.0 – 25,040.0', 'India VIX 11.20 ▼ -0.88% · context',
+      'Breadth 31 / 19 up / down of 50', '24,960.0 / 25,040.0 / 24,940.0', 'UNAVAILABLE / UNAVAILABLE / 24,950.25', 'NIFTY FUT and basis UNAVAILABLE',
       'Index VWAP UNAVAILABLE (an index has no volume, D-002)', 'L 24,940.0', 'H 25,040.0', '▲ 31 up', '19 down ▼', 'NIFTY BANK', '▼ -0.21%', 'Open in Live chart',
       'Largest OI strikes 24900 and 25200']) expect(t).toContain(part);
   });

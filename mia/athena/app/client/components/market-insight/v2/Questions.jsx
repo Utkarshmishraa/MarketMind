@@ -82,8 +82,8 @@ export function Q1View({ ctx }) {
   const side = w => (w ? `${formatOiLakh(w.oi)} L · ${frozen.frozen ? 'n/a (spot frozen)' : pts(w.distance)}` : 'not reported');
   const sideTitle = (w, name) => (w ? `${name} ${fmtStrike(w.strike)}: ${lakhs(w.oi)} units (${lotsText(w.oi, ctx.lotSize)}), runner-up ${fmtStrike(w.runnerUp)}, margin ${w.margin ?? DASH}%${w.weak ? ' (WEAK)' : ''}` : undefined);
   const facts = [
-    { label: 'Largest put OI', value: fmtStrike(walls?.put?.strike), sub: side(walls?.put), title: sideTitle(walls?.put, 'Largest put OI') },
-    { label: 'Largest call OI', value: <>{fmtStrike(walls?.call?.strike)}{walls?.call?.weak ? <span className={s.weak}>WEAK</span> : null}</>, sub: side(walls?.call),
+    { label: 'Put OI max', value: fmtStrike(walls?.put?.strike), sub: side(walls?.put), title: sideTitle(walls?.put, 'Largest put OI') },
+    { label: 'Call OI max', value: <>{fmtStrike(walls?.call?.strike)}{walls?.call?.weak ? <span className={s.weak}>WEAK</span> : null}</>, sub: side(walls?.call),
       title: sideTitle(walls?.call, 'Largest call OI') },
     { label: 'Max pain', value: isNum(oi.max_pain) ? fmtStrike(oi.max_pain) : DASH, sub: 'descriptive only', title: 'The strike where the summed intrinsic value of all open options at expiry is smallest; no evidence it attracts price.' },
     { label: 'Between them', value: isNum(walls?.rangePts) ? `${walls.rangePts} pts` : DASH, sub: 'largest put ↔ call' },
@@ -206,7 +206,7 @@ export function Q2View({ ctx }) {
   const facts = [
     { label: 'Calls', value: counts.strikes ? <span className={s.glyphRow}><GlyphCounts side={counts.ce} /></span> : DASH, sub: 'ATM ±2 build-up', title: `Calls: ${countsWords(counts.ce)}` },
     { label: 'Puts', value: counts.strikes ? <span className={s.glyphRow}><GlyphCounts side={counts.pe} /></span> : DASH, sub: 'ATM ±2 build-up', title: `Puts: ${countsWords(counts.pe)}` },
-    { label: 'Strike PCR at ATM', value: isNum(atmRow?.strike_pcr) ? fixed(atmRow.strike_pcr, 2) : DASH, sub: 'put OI ÷ call OI' },
+    { label: 'ATM strike PCR', value: isNum(atmRow?.strike_pcr) ? fixed(atmRow.strike_pcr, 2) : DASH, sub: 'put OI ÷ call OI' },
     { label: 'Window', value: since || DASH, sub: windowText },
   ];
   const cell = (leg, sideName, r) => (
@@ -492,9 +492,9 @@ export function Q5View({ ctx }) {
     { label: symbol, value: row ? (frozen.frozen ? `FROZEN ${price(row.last)}` : price(row.last)) : DASH, tone: frozen.frozen ? 'act' : up === null ? undefined : up ? 'up' : 'down',
       sub: row ? (frozen.frozen ? `since ${frozen.since || '15:15'}` : `${up ? '▲' : '▼'} ${signed(row.change)} ${signed(row.percent_change, 2, '%')}`) : DASH, title: 'Last · vs previous close' },
     { label: 'Day range', value: row && isNum(row.low) && isNum(row.high) ? `${Math.round(row.high - row.low)} pts` : DASH, sub: row ? `${price(row.low)} – ${price(row.high)}` : DASH },
-    { label: 'India VIX', value: idx.vix ? fixed(idx.vix.current, 2) : DASH, sub: idx.vix ? `${isNum(idx.vix.percent_change) && idx.vix.percent_change < 0 ? '▼' : '▲'} ${signed(idx.vix.percent_change, 2, '%')} · context only` : DASH,
+    { label: 'India VIX', value: idx.vix ? fixed(idx.vix.current, 2) : DASH, sub: idx.vix ? `${isNum(idx.vix.percent_change) && idx.vix.percent_change < 0 ? '▼' : '▲'} ${signed(idx.vix.percent_change, 2, '%')} · context` : DASH,
       title: 'India VIX: 30-day implied volatility, context only (D-005)' },
-    { label: 'Breadth', value: b ? `${b.advances ?? DASH} / ${b.declines ?? DASH}` : DASH, sub: b ? `up / down${isNum(b.constituents_quoted) ? ` · ${b.constituents_quoted} quoted` : ''}` : DASH, title: 'NIFTY 50 advances / declines' },
+    { label: 'Breadth', value: b ? `${b.advances ?? DASH} / ${b.declines ?? DASH}` : DASH, sub: b ? `up / down${isNum(b.constituents_quoted) ? ` of ${b.constituents_quoted}` : ''}` : DASH, title: 'NIFTY 50 advances / declines' },
   ];
   return (
     <View answer={<AnswerCard id="q5" ctx={ctx} facts={facts} drawers={['indexChart']} query={data.indices}
@@ -596,18 +596,18 @@ export function RefView({ ctx }) {
   const decSt = cardState(data.decision, ctx);
   const facts = [
     { label: 'Rules met', value: `${met.length} / ${rows.length}`, sub: 'UNVALIDATED', title: 'ATM ±2 strikes showing a rule pattern; no rule here has a measured edge' },
-    { label: 'Rule agreement', value: isNum(d.agreement_index) ? `${Math.round(d.agreement_index)} / 100` : DASH, sub: 'not a probability', title: d.agreement_note || AGREEMENT_NOTE },
+    { label: 'Agreement', value: isNum(d.agreement_index) ? `${Math.round(d.agreement_index)} / 100` : DASH, sub: 'not a probability', title: `Rule agreement index: ${d.agreement_note || AGREEMENT_NOTE}` },
     { label: 'Confluence', value: isNum(d.confluence_score) ? fixed(d.confluence_score, 1) : DASH, sub: UNCALIBRATED, title: 'Corridor confluence (uncalibrated) / 100' },
-    { label: 'Direction', value: d.direction || DASH, sub: `${UNCALIBRATED} ≥ ${dcut.direction_bullish_at_least ?? 60} / ≤ ${dcut.direction_bearish_at_most ?? 40}`,
+    { label: 'Direction', value: d.direction || DASH, sub: UNCALIBRATED,
       title: `${d.direction || DASH} (${UNCALIBRATED} ≥ ${dcut.direction_bullish_at_least ?? 60} / ≤ ${dcut.direction_bearish_at_most ?? 40}) · ${d.operational_state || DASH} · ${d.regime_title || ''}` },
   ];
   const weights = d.factor_notes?.weights_pct || {};
   return (
     <View answer={<AnswerCard id="ref" ctx={ctx} facts={facts} drawers={['matrix', 'confluence']} query={data.atm} />} side={
-      <MiCard name="cutoffs" testid="mi-rule-cutoffs" className={s.grow1} title={`Cut-offs ${UNCALIBRATED}`} st={cardState(data.atm, ctx)} data={entry || data.atm?.data} staleAfter={ctx.staleAfter}
+      <MiCard name="cutoffs" testid="mi-rule-cutoffs" className={s.grow1} title="Cut-offs" st={cardState(data.atm, ctx)} data={entry || data.atm?.data} staleAfter={ctx.staleAfter}
         info={<>Cut-offs {UNCALIBRATED}: rule score ≥ {cut.rule_score_min ?? 65} (≤ {100 - (cut.rule_score_min ?? 65)}), or ≥ {cut.short_buildup_score_min ?? 55} for a short build-up pattern; band HIGH ≥ {cut.band_high_at_least ?? 85}, MEDIUM ≥ {cut.band_medium_at_least ?? 70}; direction ≥ {dcut.direction_bullish_at_least ?? 60} / ≤ {dcut.direction_bearish_at_most ?? 40}; PCR votes ≥ {fixed(dcut.pcr_bullish_above ?? PCR_BAND.bullishAbove, 2)} / ≤ {fixed(dcut.pcr_bearish_below ?? PCR_BAND.bearishBelow, 2)}. No primary source; nothing fitted to outcomes.</>}>
         <div className={s.cutList} data-viz="cutoffs">
-          <span className={s.side}>Rule score ≥ {cut.rule_score_min ?? 65} (≤ {100 - (cut.rule_score_min ?? 65)}) · short build-up ≥ {cut.short_buildup_score_min ?? 55}</span>
+          <span className={s.side}><span className={s.weak}>{UNCALIBRATED}</span> rule ≥ {cut.rule_score_min ?? 65} · short ≥ {cut.short_buildup_score_min ?? 55}</span>
           <ScaleRows rows={[['score', null, [cut.rule_score_min ?? 65, 100 - (cut.rule_score_min ?? 65), cut.short_buildup_score_min ?? 55]]]} lo={0} hi={100} format={v => v} />
           <span className={s.side}>Band HIGH ≥ {cut.band_high_at_least ?? 85} · MEDIUM ≥ {cut.band_medium_at_least ?? 70}</span>
           <ScaleRows rows={[['band', null, [cut.band_high_at_least ?? 85, cut.band_medium_at_least ?? 70]]]} lo={0} hi={100} format={v => v} />
@@ -628,7 +628,7 @@ export function RefView({ ctx }) {
                 return (
                   <tr key={r.strike} title={`${hit ? `${RULE_MATCH}: ${patternText(r.signal, fmtStrike(r.strike))}` : 'No rule met'} · ${r.signal?.reason || DASH}`}>
                     <td>{fmtStrike(r.strike)}{r.step_tag ? <span className={s.dim}> {r.step_tag}</span> : null}</td>
-                    <td>{hit ? patternName(r.signal.action) : 'No rule met'}{r.signal?.reason ? <span className={s.cellSub}>{r.signal.reason}</span> : null}</td>
+                    <td>{hit ? patternName(r.signal.action) : 'No rule met'}</td>
                     <td className={s.n}>{isNum(r.signal?.tqs_score) ? `${r.signal.tqs_score} /100` : DASH}</td>
                     <td>{r.signal?.score_band ? `${r.signal.score_band}${r.signal.score_band === 'NEUTRAL' ? '' : ` · ${UNCALIBRATED}`}` : DASH}</td>
                   </tr>

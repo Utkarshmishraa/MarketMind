@@ -117,7 +117,24 @@ async function measure(page: Page) {
       for (const line of grid) for (const c of line) if (!c) empty += 1;
       blank = cols * rows ? empty / (cols * rows) : null;
     }
+    // labels and values are never cut: no element with its own text overflows a box that hides it (ellipsis or clip)
+    const clipped: string[] = [];
+    root.querySelectorAll('*').forEach(node => {
+      const el = node as HTMLElement;
+      if (!visible(el) || el.closest('[role="dialog"], [data-drawer]')) return;
+      if (![...el.childNodes].some(c => c.nodeType === 3 && c.textContent!.trim())) return;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 1 || r.height <= 1) return;   // screen-reader-only text
+      const cs = getComputedStyle(el);
+      if (cs.overflowX === 'visible' && cs.textOverflow !== 'ellipsis') return;
+      if (el.scrollWidth > el.clientWidth + 1 && clipped.length < 6) clipped.push(`${el.tagName.toLowerCase()} "${(el.textContent || '').trim().slice(0, 40)}"`);
+    });
+    // no card hides part of its content (cut by the card or behind an inner scroll)
+    const overfull = [...root.querySelectorAll('[data-mi-card], [data-card], [data-testid="mi-ladder"]')]
+      .filter(c => (c as HTMLElement).scrollHeight > (c as HTMLElement).clientHeight + 1)
+      .map(c => `${c.getAttribute('data-mi-card') || c.getAttribute('data-card') || 'ladder'} ${(c as HTMLElement).scrollHeight}>${(c as HTMLElement).clientHeight}`);
     return {
+      clipped, overfull,
       hidden: view ? view.scrollHeight - view.clientHeight : null,
       sideways: document.documentElement.scrollWidth > innerWidth + 1,
       pageTall: document.documentElement.scrollHeight > innerHeight + 1,
@@ -226,6 +243,8 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
       expect(m.sideways, `${q}: sideways scroll`).toBe(false);
       expect(m.pageTall, `${q}: page scroll`).toBe(false);
       expect(m.longest.words, `${q}: longest visible text block "${m.longest.text}"`).toBeLessThanOrEqual(12);
+      expect(m.clipped, `${q}: cut labels or values`).toEqual([]);
+      expect(m.overfull, `${q}: cards hiding content`).toEqual([]);
       expect(m.sizes.filter(s => ![12, 14, 16, 20].includes(s)), `${q}: font sizes ${m.sizes.join(', ')} (${m.offScale.join(' | ')})`).toEqual([]);
       // the owner's sizes (1366x768 laptop, 1673x908 desk) hold the 15 % goal; 1920x1080 is checked with a looser bound
       expect(m.blank, `${q}: blank share of the main content row`).toBeLessThanOrEqual(width === 1920 ? 0.25 : 0.15);
