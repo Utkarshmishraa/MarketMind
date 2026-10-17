@@ -272,31 +272,24 @@ test('T-607 the summary band collapses to one line and remembers it', async ({pa
 });
 
 
-// T-607 scope (user 9 Oct): no group labels, no "More" menu while the pages fit, the logo is the single link to the
-// Dashboard (the version tag is a plain label), and no two header items lead to the same page.
-test('T-607 the header is one flat bar: logo is the only Dashboard link, no duplicates, More only when needed', async ({page}) => {
+// T-983: the top row contains only the fixed page tabs; status, version and secondary links live in the footer.
+test('T-983 the header has only page tabs and the footer keeps secondary links', async ({page}) => {
   await open(page, 1920, 1080);
   await expect(page.locator('[data-chip="mode"]')).toContainText('SHADOW', {timeout: 60_000});
   const header = page.locator('[data-shell="v2"] > header');
   await expect(header.getByText(/^(Trade|Market)$/)).toHaveCount(0);
   const hrefs = await header.locator('a[href]').evaluateAll(as => as.map(a => (a as HTMLAnchorElement).getAttribute('href')));
-  expect(hrefs.filter(h => h === '/dashboard' || h === '/'), 'one link to the Dashboard').toEqual(['/dashboard']);
-  expect(new Set(hrefs).size, `no duplicate header links: ${hrefs.join(' ')}`).toBe(hrefs.length);
-  await expect(page.getByRole('link', {name: 'MarketMind: Dashboard'})).toBeVisible();
-  await expect(page.getByTestId('marketmind-version')).not.toHaveAttribute('href', /./);
-  // The shell keeps the bar flat; when the full page set exceeds the measured width, every page remains in More.
-  const wideMore = page.locator('[data-shell-more]');
-  if (await wideMore.count()) await wideMore.click();
-  for (const name of ['Portfolio', 'Backtest', 'System Check', 'Settings', 'System', 'Batch jobs']) {
-    await expect(header.getByRole('link', {name, exact: true})).toBeVisible();
+  expect(hrefs.filter(h => h === '/dashboard')).toEqual(['/dashboard']);
+  expect(new Set(hrefs).size, `no duplicate page tabs: ${hrefs.join(' ')}`).toBe(hrefs.length);
+  await expect(header.getByRole('navigation', {name: 'Page tabs'}).getByRole('link', {name: 'Insight'})).toBeVisible();
+  await expect(header.getByRole('button', {name: /More/})).toHaveCount(0);
+  await expect(page.getByTestId('marketmind-version')).toBeVisible();
+  for (const name of ['Portfolio', 'System Check', 'Settings', 'Batch jobs']) {
+    await expect(page.getByRole('navigation', {name: 'Other pages'}).getByRole('link', {name, exact: true})).toBeVisible();
   }
-  if (await wideMore.count()) await wideMore.click();
-  // narrower: the bar stays one row and the pages that do not fit are one click away in "More (n)"
   await page.setViewportSize({width: 1280, height: 720});
-  const more = page.locator('[data-shell-more]');
-  await expect(more).toBeVisible();
-  await more.click();
-  await expect(page.locator('#shell-more')).toContainText('Batch jobs');
+  await expect(header.getByRole('navigation', {name: 'Page tabs'})).toBeVisible();
+  await expect(header.getByRole('button', {name: /More/})).toHaveCount(0);
   expect((await facts(page)).header).toBeLessThanOrEqual(64);
 });
 

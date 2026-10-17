@@ -181,6 +181,10 @@ into "More (10)" at 1366 px). Refreshed: `session-research-tools` (2), `t552 das
 one-screen pages (6), `t640 chain` and `confluence` drawers (4, the header is inside the drawer capture). All 122
 comparisons passed on HEAD before the change.
 
+T-983 moves that existing sound control and the status/help controls into the footer, leaving only the nine approved page
+tabs in the top bar. The updated T-909 browser test checks the control in the footer and still verifies the same on/off,
+reload, and Desk-frame behavior; no sound behavior or page data changed.
+
 
 T-817: inspected the old and new images before refreshing these three dashboard baselines. The dashboard's duplicate
 session pill and Learn/Tour buttons are retired; quote freshness stays, and Help opens a bounded Glossary card. VIX

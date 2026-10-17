@@ -3,8 +3,7 @@
 // age, the data source when it is not Kite, the mode (SHADOW · forwarding OFF · no orders), and
 // server's flag, and Learn / Tour / Refresh / density as visibly button-styled controls. Pure props, so it is tested
 // with fixed inputs. Read-only: nothing here changes a mode, an approval, a setting or an order.
-// T-607 (user 9 Oct): from 1280 px the strip shares ONE row with the navigation (ShellV2.module.css): pills show an icon
-// and a short form (the full text stays in the tooltip, for screen readers and in "why?"); the clock and controls sit right.
+// T-983: status and controls live in the shell footer; the top bar contains only page tabs.
 import {useState} from 'react';
 import {istClock, istDateWeekday, refreshedAgo, timestampAge} from '@/lib/ist-format';
 import Icon from '../ui/Icon';
@@ -84,7 +83,7 @@ export function SoundButton() {
   );
 }
 
-export default function Strip({pageName, pageInNav = false, status, now, learn, onLearn, density, onDensity, onRefresh, refreshedAt}) {
+export default function Strip({pageName, pageInNav = false, status, now, learn, onLearn, density, onDensity, onRefresh, refreshedAt, onHelp}) {
   const [why, setWhy] = useState(null);
   const [tour, setTour] = useState(false);
   const v = stripView(status, now);
@@ -136,6 +135,8 @@ export default function Strip({pageName, pageInNav = false, status, now, learn, 
               <Icon name="info" size={14} className={styles.ctlIcon} /><span className={styles.ctlText}>Learn {learn ? 'ON' : 'OFF'}</span></button>
             <button type="button" className={styles.btn} aria-expanded={tour} aria-controls="shell-tour" onClick={() => setTour((x) => !x)} data-control="tour"
               aria-label="Tour" title="Tour of the status strip"><Icon name="play" size={14} className={styles.ctlIcon} /><span className={styles.ctlText}>Tour</span></button>
+            <button type="button" className={styles.btn} onClick={onHelp} data-control="help" aria-label="Help" title="Help with page navigation">
+              <Icon name="info" size={14} className={styles.ctlIcon} /><span className={styles.ctlText}>Help</span></button>
             <button type="button" className={styles.btn} onClick={onRefresh} disabled={status?.busy} data-control="refresh"
               aria-label="Refresh this page's data (read-only)" title={timestampAge(refreshedAt, now).title || `${refreshText}. Re-read the data on this page and the status above. Read-only: nothing is changed.`}>
               <Icon name="refresh" size={14} /> <span className={styles.refreshText}>{refreshText}</span>
