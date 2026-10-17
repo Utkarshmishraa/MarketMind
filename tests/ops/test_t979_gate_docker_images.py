@@ -30,6 +30,11 @@ if [ "$1" = compose ]; then
   case " $* " in
     *" config --images "*) for i in python-api client signal-engine aiad; do echo "marketmind-local/$i:$MARKETMIND_IMAGE_TAG"; done; exit 0 ;;
     *" build "*)
+      # like the real CLI: a credsStore whose helper is not on PATH fails the base-image pull
+      store="$(sed -n 's/.*"credsStore": *"\([^"]*\)".*/\1/p' "${DOCKER_CONFIG:-$HOME/.docker}/config.json" 2>/dev/null)"
+      if [ -n "$store" ] && ! command -v "docker-credential-$store" >/dev/null; then
+        echo "ERROR: error getting credentials - err: exec: \"docker-credential-$store\": executable file not found in \$PATH"; exit 1
+      fi
       echo "ENV tag=$MARKETMIND_IMAGE_TAG ctx=$MARKETMIND_DOCKER_CONTEXT par=$COMPOSE_PARALLEL_LIMIT sha=$MARKETMIND_BUILD_SHA" >>"$FAKE_LOG"
       [ -f "$MARKETMIND_DOCKER_CONTEXT/mia/needed.js" ] || { echo 'ERROR: failed to compute cache key: "/needed.js": not found'; exit 17; }
       exit 0 ;;
@@ -165,3 +170,16 @@ def test_runner_context_action_takes_a_ref_and_ref_is_refused_elsewhere(fixture)
     refused = subprocess.run([BASH, str(runner), "build", "--ref", fixture["good"]], capture_output=True, text=True,
                              env=env, timeout=60)
     assert refused.returncode != 0 and "--ref is only for: context" in refused.stderr
+
+
+def test_an_unreachable_credential_helper_builds_with_a_gate_config_and_never_reads_the_logins(fixture, tmp_path):
+    # 18 Oct: Docker Desktop's WSL config names credsStore "desktop.exe", whose helper the gate's trimmed PATH lacks;
+    # every image build then failed on "error getting credentials" though the code was fine
+    home = tmp_path / "home"
+    (home / ".docker").mkdir(parents=True)
+    (home / ".docker" / "config.json").write_text('{"credsStore": "desktop.exe"}', encoding="utf-8")
+    result, failed, calls, gate_root = run_job(fixture, fixture["good"], "creds", HOME=str(home))
+    assert failed == [], result.stdout
+    assert "[PASS] docker images" in result.stdout
+    assert (gate_root / "docker-config" / "config.json").read_text().strip() == "{}"
+    assert (home / ".docker" / "config.json").read_text() == '{"credsStore": "desktop.exe"}'   # untouched

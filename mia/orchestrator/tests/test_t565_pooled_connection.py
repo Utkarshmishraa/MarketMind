@@ -208,7 +208,8 @@ def test_fd_bound_per_thread(tmp_path):
     for i in range(sqlite_pool.MAX_PER_THREAD + 5):
         with Repository(tmp_path / f"db{i}.sqlite3").connect() as c:
             c.execute("SELECT 1")
-    assert sqlite_pool.open_count() <= sqlite_pool.MAX_PER_THREAD
+    # per-thread bound: other threads (background workers from earlier tests) may hold their own connections
+    assert sqlite_pool.thread_open_count() <= sqlite_pool.MAX_PER_THREAD
 
 
 def test_t793_a_long_held_write_transaction_is_logged_with_its_caller(tmp_path, monkeypatch, caplog):
@@ -232,3 +233,26 @@ def test_t793_a_long_held_write_transaction_is_logged_with_its_caller(tmp_path, 
     fields = held[0].athena_fields
     assert fields["database"] == "t793.sqlite3" and any("test_t565_pooled_connection.py" in c for c in fields["caller"])
     sqlite_pool.close_thread()
+
+
+def test_fd_bound_counts_only_this_thread_while_another_thread_holds_a_connection(tmp_path):
+    held, release = threading.Event(), threading.Event()
+
+    def other():
+        with Repository(tmp_path / "other.sqlite3").connect() as c:
+            c.execute("SELECT 1")
+            held.set()
+            release.wait(5)
+
+    t = threading.Thread(target=other)
+    t.start()
+    try:
+        assert held.wait(5)
+        for i in range(sqlite_pool.MAX_PER_THREAD + 5):
+            with Repository(tmp_path / f"db{i}.sqlite3").connect() as c:
+                c.execute("SELECT 1")
+        assert sqlite_pool.thread_open_count() == sqlite_pool.MAX_PER_THREAD
+        assert sqlite_pool.open_count() > sqlite_pool.MAX_PER_THREAD   # the process-wide count was the wrong measure
+    finally:
+        release.set()
+        t.join(5)

@@ -369,6 +369,15 @@ docker_images() {
     file="$(wslpath -w "$file")"
     export WSLENV="${WSLENV:+$WSLENV:}MARKETMIND_DOCKER_CONTEXT/p:MARKETMIND_DATA_ROOT/p:MARKETMIND_BUILD_SHA:MARKETMIND_IMAGE_TAG:COMPOSE_PARALLEL_LIMIT:MARKETMIND_ROLE:MARKETMIND_KITE_REDIRECT_URL:DOCKER_BUILDKIT"
   fi
+  # Docker Desktop's WSL config names a Windows credential helper (credsStore) that the gate's trimmed PATH cannot see;
+  # the gate pulls only public base images, so it then builds with its own empty config (anonymous pulls, no logins read)
+  if [ "$DK_WIN" = 0 ]; then
+    local store; store="$(sed -n 's/.*"credsStore"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "${DOCKER_CONFIG:-$HOME/.docker}/config.json" 2>/dev/null | head -1)"
+    if [ -n "$store" ] && ! command -v "docker-credential-$store" >/dev/null 2>&1; then
+      mkdir -p "$ROOT/docker-config" && echo '{}' >"$ROOT/docker-config/config.json" && export DOCKER_CONFIG="$ROOT/docker-config"
+      echo "docker: credential helper docker-credential-$store not on PATH; gate config without logins ($DOCKER_CONFIG)" >>"$log"
+    fi
+  fi
   local dc=("${DK[@]}" compose --project-name marketmind-gate --file "$file")
   echo "docker: ${DK[*]}; context $ctx; tag $MARKETMIND_IMAGE_TAG; parallel $GATE_DOCKER_PARALLEL" >>"$log"
   timeout 2400 "${dc[@]}" --progress plain build >>"$log" 2>&1; rc=$?
