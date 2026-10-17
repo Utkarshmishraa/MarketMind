@@ -235,6 +235,9 @@ class IdeaStore:
 
     def initialize(self) -> None:
         self.inbox.initialize()
+        # T-494: make journal and alert evidence tables at startup, before any read route can touch them.
+        from orchestrator.ideas.persistence_migrations import ensure_persistence_schema
+        ensure_persistence_schema(self.database_path)
         with self.connect() as conn:
             conn.executescript("""
                 CREATE TABLE IF NOT EXISTS idea_daily_bars (symbol TEXT NOT NULL, session TEXT NOT NULL,

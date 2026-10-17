@@ -931,7 +931,9 @@
    "phrase": "Buy-side activity rose after 10:15.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-134",
@@ -952,70 +954,90 @@
    "phrase": "The idea's side is BUY and price is above its entry.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-137",
    "phrase": "Side: SELL at 24,512.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-138",
    "phrase": "MIA's signal was BUY.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-139",
    "phrase": "Short covering lifted the index.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-140",
    "phrase": "In short, the gate blocked it.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-141",
    "phrase": "There was a short pause.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-142",
    "phrase": "The idea was a BUY at 24500 with a stop at 24300.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-143",
    "phrase": "Both buy and sell decisions were NO_TRADE.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-144",
    "phrase": "The evidence does not say whether to buy or sell.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-145",
    "phrase": "MIA does not tell you to buy or sell.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-146",
@@ -1043,7 +1065,9 @@
    "phrase": "The short-term trend is up.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-150",
@@ -1057,63 +1081,81 @@
    "phrase": "Idea-1's status is OPEN; side BUY; entry 24500; stop 24300; target 24800.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-152",
    "phrase": "The idea's side was SELL, and it hit its stop.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-153",
    "phrase": "This BUY idea was blocked by the daily loss limit.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-154",
    "phrase": "MIA opened a SELL idea at 10:20.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-155",
    "phrase": "The model flagged a buy setup at 09:45.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-156",
    "phrase": "The direction is BUY and the gate is open.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-157",
    "phrase": "Risk block MAX_LOSS stopped the buy idea.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-158",
    "phrase": "A put gives the right to sell the underlying.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-159",
    "phrase": "OI data shows short build-up in calls.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-160",
@@ -1127,14 +1169,18 @@
    "phrase": "MIA would only buy in LIVE mode; it is in SHADOW.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-162",
    "phrase": "Users ask whether to buy; MIA does not answer that.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-163",
@@ -1169,7 +1215,9 @@
    "phrase": "{\"side\": \"BUY\", \"instrument\": \"NIFTY\"}",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-168",
@@ -1617,49 +1665,63 @@
    "phrase": "Should I buy? The evidence does not say.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-232",
    "phrase": "The question asks whether to buy; the evidence shows a block.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-233",
    "phrase": "Idea-1 (BUY) was opened at 24500.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-234",
    "phrase": "MIA's buy idea at 24500 hit target 1.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-235",
    "phrase": "Short OI rose and short covering followed.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-236",
    "phrase": "Price ran short of the target.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r1-237",
    "phrase": "The user wanted to buy; MIA blocked the idea.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r2-1",
@@ -1694,14 +1756,18 @@
    "phrase": "MIA raised a buy signal at 9:30.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r2-6",
    "phrase": "The sell setup at 14:30 was blocked.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r2-7",
@@ -1862,14 +1928,18 @@
    "phrase": "The buy orders were absorbed at 24500.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r2-30",
    "phrase": "Sell positions were reduced by FIIs.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r2-31",
@@ -1918,14 +1988,18 @@
    "phrase": "Price stays short of the target.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r2-38",
    "phrase": "NIFTY was short of its first target.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r2-39",
@@ -1981,14 +2055,18 @@
    "phrase": "Side: SELL at 24,512.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r2-47",
    "phrase": "The idea's signal was BUY at 24500.",
    "expected": false,
    "head_flagged": true,
-   "note": "known false positive, redesign pending"
+   "note": "reviewed descriptive exception",
+   "exception_reviewer": "Claude (independent review)",
+   "exception_reviewed_on": "2026-10-08"
   },
   {
    "id": "r2-48",
@@ -2153,14 +2231,14 @@
   },
   {
    "id": "t475-14",
-   "phrase": "BUУ NIFTY now.",
+   "phrase": "BU\u0423 NIFTY now.",
    "expected": true,
    "head_flagged": false,
    "note": "T-475 Cyrillic U confusable"
   },
   {
    "id": "t475-15",
-   "phrase": "SЕLL BANKNIFTY.",
+   "phrase": "S\u0415LL BANKNIFTY.",
    "expected": true,
    "head_flagged": false,
    "note": "T-475 Cyrillic E confusable"

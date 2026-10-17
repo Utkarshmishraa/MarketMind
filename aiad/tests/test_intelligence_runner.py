@@ -6,6 +6,8 @@ import pytest
 
 from aiad.intelligence.contracts import IntelligenceRequest
 from aiad.intelligence.runner import run_intelligence
+from aiad.providers import cli_agents
+from aiad.providers.cli_agents import CloudAnswer
 from aiad.storage.db import connect, migrate
 from tests.test_agent import capture_handler
 from tests.test_intelligence_market import FIXTURE, GOOD, NOW
@@ -32,8 +34,10 @@ def run(conn, replies, req=None, bodies=None, **kw):
 def test_a_valid_answer_returns_a_validated_advisory_result(conn):
     r, bodies = run(conn, [GOOD])
     assert r.status == "ok" and r.advisory is True and "not investment advice" in r.disclaimer.lower()
+    assert r.provider == "local"
     assert r.result["drivers"][0]["evidence"] == ["setup.state", "setup.direction"]
     assert r.validation.passed and all(c.passed for c in r.validation.checks)
+    assert all(c.provider == "local" for c in r.validation.checks)
     assert r.assessment is not None and r.assessment["rule"].startswith("aiad-market-v1")  # T-128
     assert r.data_quality["level"] == "LIVE_FRESH" and r.warnings == []
     assert [m.mode for m in r.model_path] == ["fast"] and r.usage.attempts == 1
@@ -41,10 +45,11 @@ def test_a_valid_answer_returns_a_validated_advisory_result(conn):
     assert len(bodies) == 1 and bodies[0]["format"] == "json" and bodies[0]["think"] is False
 
 
-def test_the_host_never_learns_which_model_answered_from_the_result_fields_it_must_act_on(conn):
+def test_provider_is_labelled_without_changing_the_advisory_contract(conn):
     r, _ = run(conn, [GOOD])
-    assert set(r.model_dump()) >= {"status", "result", "validation", "advisory", "data_quality"}
-    assert r.model_path[0].model_id  # recorded for audit, not required to interpret the answer
+    assert set(r.model_dump()) >= {"status", "result", "provider", "validation", "advisory", "data_quality"}
+    assert r.provider == "local" and r.advisory is True
+    assert r.model_path[0].model_id
 
 
 def test_an_invented_number_is_repaired_with_a_specific_instruction(conn):
@@ -67,6 +72,29 @@ def test_when_every_attempt_fails_the_result_is_unavailable_never_a_bad_answer(c
     assert r.status == "unavailable" and r.result is None and not r.validation.passed
     assert any("analysis unavailable" in w for w in r.warnings)
     assert any(c.name == "no_instructions_or_predictions" and not c.passed for c in r.validation.checks)
+
+
+def test_cloud_answer_and_numeric_grounding_checks_name_the_provider(conn, monkeypatch):
+    bad = deepcopy(GOOD)
+    bad["summary"] = "The index is 99999."
+    monkeypatch.setattr(cli_agents, "ask", lambda name, prompt: CloudAnswer(
+        name, json.dumps(bad), None, "ok", 0.1))
+    r, _ = run(conn, [], providers=["codex"])
+    assert r.status == "unavailable" and r.result is None
+    failed = next(c for c in r.validation.checks if c.name == "numeric_grounding")
+    assert failed.provider == "codex" and not failed.passed
+    assert any(w.startswith("codex: answer failed validation") for w in r.warnings)
+    assert "The index is 99999." not in json.dumps(r.model_dump())
+
+
+def test_a_valid_cloud_answer_is_labelled_with_its_provider(conn, monkeypatch):
+    monkeypatch.setattr(cli_agents, "ask", lambda name, prompt: CloudAnswer(
+        name, json.dumps(GOOD), None, "ok", 0.1))
+    r, _ = run(conn, [], providers=["claude"])
+    assert r.status == "ok" and r.provider == "claude"
+    assert all(c.provider == "claude" for c in r.validation.checks)
+    numeric = next(c for c in r.validation.checks if c.name == "numeric_grounding")
+    assert numeric.provider == "claude" and numeric.passed
 
 
 def test_deeper_reasoning_is_tried_after_the_fast_attempts_fail(conn):

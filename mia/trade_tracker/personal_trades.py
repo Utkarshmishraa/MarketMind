@@ -17,6 +17,7 @@ import asyncio
 import json
 import logging
 import os
+import uuid
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
@@ -65,20 +66,6 @@ ALERT_CLASS = {"STOP_HIT": "CRITICAL", "PLAN_EXIT_REACHED": "CRITICAL",
                "POSITION_ADDED": "INFO", "USER_STOP_MOVED": "INFO", "WATCH_LOST": "ACTION"}
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 log = logging.getLogger(__name__)
-
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS personal_positions (
-    id TEXT PRIMARY KEY, position_key TEXT NOT NULL, status TEXT NOT NULL,
-    opened_at TEXT, first_seen TEXT NOT NULL, closed_at TEXT, updated_at TEXT NOT NULL, payload TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_personal_open ON personal_positions(status, position_key);
-CREATE TABLE IF NOT EXISTS personal_events (
-    event_id TEXT PRIMARY KEY, position_id TEXT NOT NULL, type TEXT NOT NULL, at TEXT NOT NULL,
-    payload TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0
-);
-CREATE INDEX IF NOT EXISTS idx_personal_events ON personal_events(position_id, at);
-"""
-
 
 def _provenance() -> dict:
     """T-365: {code_commit, config_id} of this process (the shared, stdlib-only stamp module; never raises)."""
@@ -598,8 +585,8 @@ class PersonalTracker(LivePriceMixin):
     # ── storage (Tracker DB through TradeRepository.connect: WAL + busy_timeout) ──
     def initialize(self) -> None:
         if not self._ready:
-            with self.repo.connect() as conn:
-                conn.executescript(_SCHEMA)
+            from trade_tracker.personal_migrations import ensure_personal_schema
+            ensure_personal_schema(self.repo.database_path)
             self._ready = True
 
     def _open_rows(self, conn) -> dict[str, dict]:
@@ -611,6 +598,20 @@ class PersonalTracker(LivePriceMixin):
                      " closed_at, updated_at, payload) VALUES (?,?,?,?,?,?,?,?)",
                      (pos["id"], pos["position_key"], pos["status"], pos.get("opened_at"), pos["first_seen"],
                       pos.get("closed_at"), _iso(now), json.dumps(pos, sort_keys=True, allow_nan=False)))
+        carry_day = pos.get("carry_day") or {}
+        session = carry_day.get("day")
+        if session:
+            today = self._today(pos, session)
+            facts = {"carry": {k: carry_day.get(k) for k in
+                               ("quantity", "carry_price", "prev_close", "prev_close_source", "closed_quantity",
+                                "reason")},
+                     "carry_in": pos.get("carry_in"), "pnl_today": today["pnl_today"],
+                     "pnl_today_basis": today["pnl_today_basis"], "pnl_today_reason": today["pnl_today_reason"],
+                     "realised_today": today["realised_today"], "unrealised_today": today["unrealised_today"]}
+            conn.execute("INSERT INTO personal_carry_outcomes(position_id, session, facts_json, updated_at) "
+                         "VALUES (?,?,?,?) ON CONFLICT(position_id, session) DO UPDATE SET "
+                         "facts_json=excluded.facts_json, updated_at=excluded.updated_at",
+                         (pos["id"], session, json.dumps(facts, sort_keys=True, allow_nan=False), _iso(now)))
 
     def _emit(self, conn, pos: dict, type_: str, discriminator: str, price: float | None, now: datetime,
               text: str) -> bool:
@@ -662,6 +663,43 @@ class PersonalTracker(LivePriceMixin):
             rows = conn.execute("SELECT payload FROM personal_events WHERE position_id=? ORDER BY at, rowid",
                                 (position_id,)).fetchall()
         return [json.loads(r["payload"]) for r in rows]
+
+    def carry_outcomes_for(self, position_id: str) -> list[dict]:
+        self.initialize()
+        with self.repo.connect() as conn:
+            rows = conn.execute("SELECT session, facts_json, updated_at FROM personal_carry_outcomes "
+                                "WHERE position_id=? ORDER BY session", (position_id,)).fetchall()
+        return [{"session": row["session"], "facts": json.loads(row["facts_json"]),
+                 "updated_at": row["updated_at"]} for row in rows]
+
+    def idea_link_for(self, position_id: str) -> dict | None:
+        self.initialize()
+        with self.repo.connect() as conn:
+            row = conn.execute("SELECT event_id, action, idea_id, recorded_at "
+                               "FROM personal_idea_link_events WHERE position_id=? "
+                               "ORDER BY rowid DESC LIMIT 1", (position_id,)).fetchone()
+        if row is None or row["action"] == "UNLINK":
+            return None
+        return {"event_id": row["event_id"], "idea_id": row["idea_id"], "recorded_at": row["recorded_at"]}
+
+    def record_idea_link(self, position_id: str, body: dict) -> dict | None:
+        """Record the user's explicit personal-trade link to an idea; this is annotation only."""
+        action = str(body.get("action") or "").upper()
+        if action not in ("LINK", "UNLINK"):
+            raise ValueError("action must be LINK or UNLINK")
+        idea_id = str(body.get("idea_id") or "").strip() or None
+        if action == "LINK" and (not idea_id or len(idea_id) > 120):
+            raise ValueError("idea_id is required for a link and must be at most 120 characters")
+        if action == "UNLINK":
+            idea_id = None
+        self.initialize()
+        with self.repo.connect() as conn:
+            if not conn.execute("SELECT 1 FROM personal_positions WHERE id=?", (position_id,)).fetchone():
+                raise LookupError("personal trade not found")
+            conn.execute("INSERT INTO personal_idea_link_events(event_id, position_id, action, idea_id, "
+                         "recorded_at) VALUES (?,?,?,?,?)",
+                         (uuid.uuid4().hex, position_id, action, idea_id, _iso(datetime.now(timezone.utc))))
+        return self.idea_link_for(position_id)
 
     # ── upstream HTTP (local MIA services only) ──
     def _client(self) -> httpx.AsyncClient:
@@ -1930,7 +1968,9 @@ class PersonalTracker(LivePriceMixin):
                             "message": e["message"], "latency_seconds": e.get("latency_seconds"),
                             "retired": e["event_type"] in retired,
                             "retired_label": "retired rule" if e["event_type"] in retired else None}
-                           for retired in (retired_event_types(),) for e in self.events_for(pos["id"])]}
+                           for retired in (retired_event_types(),) for e in self.events_for(pos["id"])],
+                "carry_outcomes": self.carry_outcomes_for(pos["id"]),
+                "idea_link": self.idea_link_for(pos["id"])}
         view["user_plan"] = pos.get("user_plan")
         view["price_source"], view["price_at"] = pos.get("price_source"), pos.get("price_at")   # live tick vs REST
         view["first_seen"] = pos.get("first_seen")
@@ -2259,6 +2299,16 @@ def personal_router(tracker: PersonalTracker) -> APIRouter:
         """Record the user's own stop (+ optional targets) for an OPEN position (for R and outcome only)."""
         try:
             return await asyncio.to_thread(tracker.set_plan, position_id, body.get("stop"), body.get("targets"))
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @router.post("/api/tracker/personal/positions/{position_id}/idea-link")
+    async def personal_idea_link(position_id: str, body: dict = Body(...)) -> dict[str, Any]:
+        """Store or remove the user's annotation linking a personal position to an idea; no trade action occurs."""
+        try:
+            return await asyncio.to_thread(tracker.record_idea_link, position_id, body)
         except LookupError as exc:
             raise HTTPException(404, str(exc)) from exc
         except ValueError as exc:
