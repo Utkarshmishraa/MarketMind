@@ -59,7 +59,6 @@ export function TopBar({phaseText, phaseTone, kiteAge, learn, onLearn, onTour, o
       <button type="button" className={styles.btn} aria-pressed={learn} onClick={onLearn}>Learn {learn ? 'ON' : 'OFF'}</button>
       <button type="button" className={styles.btn} onClick={onGlossary}>Glossary</button>
       <button type="button" className={`${styles.btn} ${styles.desktopOnly}`} onClick={onTour}>Tour</button>
-      <a className={`${styles.btn} ${styles.ghost}`} href="?dash=v1" aria-label="Current dashboard (v1 layout)" title="Return to the current dashboard (remembered in this browser)">v1 layout</a>
     </header>
   );
 }

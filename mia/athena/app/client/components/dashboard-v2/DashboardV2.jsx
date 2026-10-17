@@ -1,5 +1,5 @@
 'use client';
-// T-395 Dashboard v2, "the market at a glance" (behind ?dash=v2). One question per region: what is the market doing
+// T-395 Dashboard v2, "the market at a glance". One question per region: what is the market doing
 // (KPI line, indices), what is moving (heatmap band, movers, sectors), what needs me (a desk summary with a link).
 // Decides nothing: no Approve/Reject, no buy/sell words, no chart until the user asks for one (Live chart page).
 import {useCallback, useEffect, useMemo, useState} from 'react';

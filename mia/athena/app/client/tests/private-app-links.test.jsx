@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { aiadLinkFor, isTrustedAppLocation, onThisPc } from '../lib/app-access';
 import {withSearchParams} from '../lib/page-routing';
 import ResearchWorkspace from '../components/ResearchWorkspace.jsx';
-import MarketResearchPanel from '../components/MarketResearchPanel.jsx';
+import {DrawerBody} from '../components/dashboard-v2/ResearchDrawer.jsx';
 
 const CLIENT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const loc = (href) => new URL(href);
@@ -44,9 +44,9 @@ describe('canonical local page routes', () => {
 });
 
 describe('AIAD links in browser components', () => {
-  it('server-rendered Research lab and research panel contain no loopback AIAD link', () => {
+  it('server-rendered Research lab and current research drawer contain no loopback AIAD link', () => {
     expect(renderToStaticMarkup(<ResearchWorkspace />)).not.toMatch(LOOPBACK_URL);
-    const panel = renderToStaticMarkup(<MarketResearchPanel symbol="NIFTY" selectedItem={null} indexName="NIFTY 50" onClose={() => {}} />);
+    const panel = renderToStaticMarkup(<DrawerBody symbol="NIFTY" item={null} indexName="NIFTY 50" now={Date.parse('2026-10-08T11:41:58+05:30')} research={null} error="" onLocalPc={false} />);
     expect(panel).not.toMatch(LOOPBACK_URL);
   });
 });
