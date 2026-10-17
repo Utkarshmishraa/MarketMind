@@ -110,9 +110,16 @@
   const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\]|::1)$/;
   const isPhone = () => window.matchMedia ? window.matchMedia(`(max-width: ${SETTINGS.PHONE_MAX_WIDTH}px)`).matches : false;
   const readOnly = () => isPhone() || !LOOPBACK.test(location.hostname);
+  const localAcks = new Set(), localSnoozes = new Map(), actionFeedback = new Map(), pendingSafeActions = new Set();
+  const actionFeedbackKey = act => act?.id === 'ack' || act?.id === 'snooze' ? `${act.id}:${act.group}`
+    : act?.link && ['skip', 'took'].includes(act.id) ? `link:${act.id}:${act.link}` : null;
   const isAcked = g => Boolean(window.MIA_ALERT_ACKS?.isAckedGroup?.(g)) || localAcks.has(g.id);
-  const isSnoozed = id => Boolean(window.MIA_ALERT_ACKS?.isSnoozed?.(id));
-  const localAcks = new Set();
+  const isSnoozed = id => {
+    const until = localSnoozes.get(String(id));
+    if (until && until > Date.now()) return true;
+    if (until) localSnoozes.delete(String(id));
+    return Boolean(window.MIA_ALERT_ACKS?.isSnoozed?.(id));
+  };
   const learnOn = () => { try { return Boolean(window.MIA_COACH?.learn?.()); } catch { return false; } };
 
   // ── DOM helpers (textContent only; server text is never parsed as HTML) ───────────────────────────────────────────
@@ -1449,7 +1456,7 @@
             fa.appendChild(b);
           });
           const stt = node.querySelector(':scope > .dv-stacts > .dv-state'), out = el('span', 'dv-state');
-          if (stt) new MutationObserver(() => { out.textContent = stt.textContent; }).observe(stt, {childList: true, characterData: true, subtree: true});
+          if (stt) { out.textContent = stt.textContent; new MutationObserver(() => { out.textContent = stt.textContent; }).observe(stt, {childList: true, characterData: true, subtree: true}); }
           fa.appendChild(out);
           card.appendChild(fa);
         }
@@ -1852,6 +1859,8 @@
     if (st.actions.length) {
       const a = el('div', 'dv-stacts'); const state = el('span', 'dv-state');
       for (const act of st.actions) a.appendChild(actionButton(act, row, a, state));
+      const feedback = [...st.actions].reverse().map(act => actionFeedback.get(actionFeedbackKey(act))).find(Boolean);
+      if (feedback) setText(state, feedback);
       a.appendChild(state); n.appendChild(a);
     }
     return n;
@@ -1937,32 +1946,54 @@
     return d;
   }
   async function doAck(g, row, state) {
-    if (!g || readOnly()) return;
+    if (!g || readOnly()) return false;
+    const pendingKey = `ack:${g.id}`;
+    if (pendingSafeActions.has(pendingKey)) return false;
+    pendingSafeActions.add(pendingKey);
     localAcks.add(g.id);
-    try {
-      if (window.MIA_ALERT_ACKS?.ack) await window.MIA_ALERT_ACKS.ack(g.id, {symbol: row.name, kind: g.latest.event_type, tier: g.tier});
-      else await post(`${API}/alerts/ack`, {key: g.id, symbol: row.name, kind: g.latest.event_type, tier: g.tier, source: 'desk-v2'});
-      if (state) setText(state, 'Acknowledged (the row stays; its glyph turns hollow).');
-    } catch (e) { localAcks.delete(g.id); if (state) setText(state, `Acknowledge failed: ${e.message}`); }
+    const message = 'Acknowledged (the row stays; its glyph turns hollow).';
+    actionFeedback.set(`ack:${g.id}`, message);
+    if (state) setText(state, message);
     schedule();
+    try {
+      await post(`${API}/alerts/ack`, {key: g.id, symbol: row.name, kind: g.latest.event_type, tier: g.tier, source: 'desk-v2'});
+      await window.MIA_ALERT_ACKS?.refresh?.();
+      return true;
+    } catch (e) {
+      localAcks.delete(g.id);
+      const message = `Acknowledge failed: ${e.message}`;
+      actionFeedback.set(`ack:${g.id}`, message);
+      if (state) setText(state, message);
+      return false;
+    } finally { pendingSafeActions.delete(pendingKey); schedule(); }
   }
   // T-888: a CRITICAL line is one line per event: its Acknowledge also acknowledges the alerts-fx line merged into it (the
   // same server key is not posted twice; a different key of the same event is)
   async function ackCritical(g, row, state) {
     if (!g || readOnly()) return;
     const merged = mergedFx(g), own = new Set([String(g.id), ...(g.ids || []).map(String)]);
-    await doAck(g, row, state);
-    if (!localAcks.has(g.id)) return;   // the desk acknowledge failed: the URGENT side stays as it was
+    if (!await doAck(g, row, state)) return;   // the desk acknowledge failed: the URGENT side stays as it was
     merged.forEach(f => { try { window.MIA_ALERT_FX.ack(f.id, {server: !own.has(String(f.id))}); } catch { /* the desk line is acknowledged */ } });
   }
   async function doSnooze(g, minutes, row, state) {
     if (!g || g.tier === 'critical' || readOnly()) return;   // CRITICAL is never snoozed (the server refuses it too)
+    const pendingKey = `snooze:${g.id}`;
+    if (pendingSafeActions.has(pendingKey)) return;
+    pendingSafeActions.add(pendingKey);
+    localSnoozes.set(String(g.id), Date.now() + minutes * 60_000);
+    const message = `Snoozed ${minutes} min.`;
+    actionFeedback.set(`snooze:${g.id}`, message);
+    if (state) setText(state, message);
+    schedule();
     try {
       await post(`${API}/alerts/snooze`, {key: g.id, minutes, symbol: row.name, kind: g.latest.event_type, tier: g.tier, source: 'desk-v2'});
-      if (state) setText(state, `Snoozed ${minutes} min.`);
       await window.MIA_ALERT_ACKS?.refresh?.();
-    } catch (e) { if (state) setText(state, `Snooze failed: ${e.message}`); }
-    schedule();
+    } catch (e) {
+      localSnoozes.delete(String(g.id));
+      const message = `Snooze failed: ${e.message}`;
+      actionFeedback.set(`snooze:${g.id}`, message);
+      if (state) setText(state, message);
+    } finally { pendingSafeActions.delete(pendingKey); schedule(); }
   }
   // 9 Oct (demo review): one decision request per item at a time. A double click used to send a second POST whose
   // 409 "Already APPROVED" overwrote the ✓ with a ✗, so a recorded approval looked failed.
@@ -1985,9 +2016,10 @@
   }
   async function postLink(linkId, action, body, state) {
     if (readOnly()) return;
-    setText(state, '…');
-    try { const d = await post(`${API}/links/${encodeURIComponent(linkId)}/${action}?mode=live`, body); setText(state, `✓ ${words(d.state || action)} · bookkeeping only, nothing ordered`); setTimeout(() => POLL.refreshNow(URLS.monitor), 800); }
-    catch (e) { setText(state, `✗ ${e.message}`); }
+    const key = `link:${action}:${linkId}`, optimistic = `✓ ${words(action)} · bookkeeping only, nothing ordered`;
+    actionFeedback.set(key, optimistic); setText(state, optimistic);
+    try { const d = await post(`${API}/links/${encodeURIComponent(linkId)}/${action}?mode=live`, body); const message = `✓ ${words(d.state || action)} · bookkeeping only, nothing ordered`; actionFeedback.set(key, message); setText(state, message); setTimeout(() => POLL.refreshNow(URLS.monitor), 800); }
+    catch (e) { const message = `${words(action)} failed: ${e.message}`; actionFeedback.set(key, message); setText(state, message); }
   }
 
   // ── chart overlay: reference only, created on the first open, ONE instance, setData on selection ─────────────────

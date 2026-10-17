@@ -1893,15 +1893,18 @@ C('T-590', async () => {
   const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
   const page = await ctx.newPage();
   page.on('pageerror', e => errors.push(`T-590: ${e}`));
-  let releaseAck, releaseFailedAck, releaseSnooze, releaseApprove;
+  let releaseAck, releaseFailedAck, releaseSnooze, releaseDismiss, releaseApprove;
   const ackSeen = new Promise(resolve => { releaseAck = resolve; });
   const failedAckSeen = new Promise(resolve => { releaseFailedAck = resolve; });
   const snoozeSeen = new Promise(resolve => { releaseSnooze = resolve; });
+  const dismissSeen = new Promise(resolve => { releaseDismiss = resolve; });
   const approveSeen = new Promise(resolve => { releaseApprove = resolve; });
   let ackRequest, failedAckRequest, snoozeRequest, approveRequest;
   const ackArrived = new Promise(resolve => { ackRequest = resolve; });
   const failedAckArrived = new Promise(resolve => { failedAckRequest = resolve; });
   const snoozeArrived = new Promise(resolve => { snoozeRequest = resolve; });
+  let dismissRequest;
+  const dismissArrived = new Promise(resolve => { dismissRequest = resolve; });
   const approveArrived = new Promise(resolve => { approveRequest = resolve; });
   await page.route('**/api/orchestrator/alerts/ack', async route => {
     const body = route.request().postDataJSON();
@@ -1912,6 +1915,10 @@ C('T-590', async () => {
   await page.route('**/api/orchestrator/alerts/snooze', async route => {
     snoozeRequest(); await snoozeSeen;
     return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({ok: true})});
+  });
+  await page.route('**/api/orchestrator/links/L1/skip**', async route => {
+    dismissRequest(); await dismissSeen;
+    return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({state: 'SKIPPED'})});
   });
   await page.route('**/api/orchestrator/inbox/25100/approve**', async route => {
     approveRequest(); await approveSeen;
@@ -1931,30 +1938,38 @@ C('T-590', async () => {
     await page.locator('.dv-factcard[data-step="alert"] .dv-faceacts button', {hasText: /^Acknowledge$/}).click();
     await ackArrived;
     await page.evaluate(() => new Promise(requestAnimationFrame));
-    assert.match(await alertState.textContent(), /Acknowledged/, 'T-590 acknowledgement is visible by the next frame before the server answers');
+    assert.match(await page.locator('.dv-factcard[data-step="alert"]').textContent(), /ACKNOWLEDGED/, 'T-590 acknowledgement is visible by the next frame before the server answers');
     releaseAck();
-    await page.waitForFunction(() => window.MIA_ALERT_ACKS?.isAcked('al-act'));
 
     await page.locator('.dv-row[data-key="pos:p3"]').click();
-    const failedState = page.locator('.dv-step[data-step="alert"] .dv-state');
+    const failedCard = page.locator('.dv-factcard[data-step="alert"]');
     await page.locator('.dv-factcard[data-step="alert"] .dv-faceacts button', {hasText: /^Acknowledge$/}).click();
     await failedAckArrived;
     await page.evaluate(() => new Promise(requestAnimationFrame));
-    assert.match(await failedState.textContent(), /Acknowledged/, 'T-590 failed acknowledgement is shown optimistically before rollback');
+    assert.match(await failedCard.textContent(), /ACKNOWLEDGED/, 'T-590 failed acknowledgement is shown optimistically before rollback');
     releaseFailedAck();
     await page.waitForFunction(() => /Acknowledge failed: SIMULATED unavailable/.test(document.querySelector('.dv-factcard[data-step="alert"] .dv-faceacts .dv-state')?.textContent || ''));
+    assert.doesNotMatch(await failedCard.textContent(), /ACKNOWLEDGED/, 'T-590 the server error rolls the alert state back');
     assert.equal(await page.evaluate(() => window.MIA_ALERT_ACKS?.isAcked('al-crit')), false, 'T-590 a server error restores the unacknowledged state');
 
+    await page.locator('.dv-row[data-key="wait:w1"]').click();
+    page.once('dialog', dialog => dialog.accept());
+    await page.locator('.dv-factcard[data-step="trade"] .dv-faceacts button', {hasText: /^Skip$/}).click();
+    await dismissArrived;
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    assert.match(await page.locator('.dv-factcard[data-step="trade"] .dv-faceacts .dv-state').textContent(), /skip · bookkeeping only/, 'T-590 dismissal is visible by the next frame before the server answers');
+    releaseDismiss();
+
     await page.locator('.dv-row[data-key="q:25100"]').click();
-    const decisionState = page.locator('.dv-step[data-step="decision"] .dv-state');
-    await page.locator('.dv-step[data-step="decision"] .dv-stacts button', {hasText: /^Approve$/}).click();
+    const decisionState = page.locator('.dv-hdec .dv-state');
+    await page.locator('.dv-hdec button', {hasText: /^Approve$/}).click();
     await approveArrived;
     await page.evaluate(() => new Promise(requestAnimationFrame));
     assert.doesNotMatch(await decisionState.textContent(), /✓|APPROVED/, 'T-590 approval is not shown before the server answers');
     releaseApprove();
     await page.waitForFunction(() => /✓ APPROVED/.test(document.querySelector('.dv-step[data-step="decision"] .dv-state')?.textContent || ''));
   } finally {
-    releaseAck(); releaseFailedAck(); releaseSnooze(); releaseApprove();
+    releaseAck(); releaseFailedAck(); releaseSnooze(); releaseDismiss(); releaseApprove();
     await ctx.close();
   }
   console.log('[ok] T-590 safe actions respond immediately and decisions wait for the server');
