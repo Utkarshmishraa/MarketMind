@@ -195,6 +195,8 @@ tooltip control; the risk sentence, labelled key figures and price ladder remain
 below are refreshed because this selected-trade summary geometry changed; fixture data, tolerances and retries are unchanged.
 The three broker-risk component images are refreshed for the same reason: they capture this summary section, whose
 height shrinks when the paragraph moves into the tooltip. Their broker conversion facts and price-ladder content are unchanged.
+The 390px broker-risk capture also pins the already-masked build-version badge to 70px before capture; its text width
+varied between dev and production builds even though the version is outside this test's scope.
 
 - `t607-personal-trades-fit.spec.ts/personal-trades-v2-1366x768-linux.png` — compact summary control replaces the paragraph.
 - `t607-personal-trades-fit.spec.ts/personal-trades-v2-1673x908-linux.png` — same selected-trade summary change at the wider size.
