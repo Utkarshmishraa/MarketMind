@@ -54,7 +54,7 @@ for (const [groupIndex, routes] of ROUTE_GROUPS.entries()) test(`footer is prese
   for (const [index, route] of routes.entries()) {
     const response = await page.goto(route, {waitUntil: 'domcontentloaded'});
     expect(response?.status(), `${route} document response`).toBeLessThan(400);
-    const footer = page.getByRole('contentinfo');
+    const footer = page.locator('[data-shell="v2"] > footer');
     await expect(footer, route).toBeVisible();
     const status = footer.getByRole('region', {name: 'Status'});
     await expect(status, `${route}: status is in the footer`).toBeVisible();
@@ -71,7 +71,7 @@ for (const [groupIndex, routes] of ROUTE_GROUPS.entries()) test(`footer is prese
     await expect(footer.getByRole('navigation', {name: 'Other pages'}), `${route}: secondary links are in the footer`).toBeVisible();
   }
   if (groupIndex !== 0) return;
-  const sound = page.getByRole('contentinfo').locator('[data-control="sound"]');
+  const sound = page.locator('[data-shell="v2"] > footer [data-control="sound"]');
   await expect(sound).toHaveAttribute('data-live', 'true');
   await sound.click();
   await expect(sound).toHaveAttribute('data-sound', 'on');
@@ -85,10 +85,10 @@ test('phone uses a compact page menu and keeps the footer visible', async ({page
   await page.setViewportSize({width: 390, height: 844});
   await page.goto('/dashboard', {waitUntil: 'domcontentloaded'});
   await expect(page).toHaveTitle('Dashboard · MarketMind');
-  await expect(page.getByRole('contentinfo')).toBeVisible();
+  await expect(page.locator('[data-shell="v2"] > footer')).toBeVisible();
   const menu = page.getByRole('button', {name: 'Open page menu'});
   await expect(menu).toBeVisible();
-  await expect(page.getByRole('contentinfo').locator('[data-control="sound"]')).toHaveAttribute('data-live', 'true');
+  await expect(page.locator('[data-shell="v2"] > footer [data-control="sound"]')).toHaveAttribute('data-live', 'true');
   await menu.click();
   const dialog = page.getByRole('dialog', {name: 'Pages'});
   await expect(dialog.getByRole('link', {name: 'Trades', exact: true})).toBeVisible();

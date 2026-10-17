@@ -43,7 +43,7 @@
 .moreLink { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 8px; border-radius: 6px; color: var(--sh-tx); text-decoration: none; font-size: 14.5px; }
 .moreLink:hover { background: var(--sh-s2); }
 .pageMenuButton { display: none; }
-.root > :global(.app-content) { flex: 1 1 auto; height: auto; min-height: 0; overflow: hidden; }
+.root > :global(.app-content) { position: relative; flex: 1 1 auto; height: auto; min-height: 0; overflow: hidden; }
 .footer { position: relative; z-index: 60; display: flex; align-items: center; min-width: 0; flex: 0 0 auto;
   border-top: 1px solid var(--sh-line2); background: var(--sh-s1); color: var(--sh-tx); }
 .footerMeta { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; padding: 4px 12px 4px 0; }
@@ -175,6 +175,8 @@
   .pillReserve { display: inline-flex; }
   .whyReserve { display: none; }
   .strip .grow { display: none; }
+  /* Keep floating why controls from creating an implicit phone grid row; full pill labels remain in each pill tooltip. */
+  .stripLine > .why { display: none; }
   .strip .controls { grid-column: 1 / -1; grid-row: 5; display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px; }
   /* Phone targets >= 44 px; !important because globals.css sets min-height 36px on every comfort-density button. */
   .root > :global(.app-content) { flex: 1 1 auto; height: auto; }
