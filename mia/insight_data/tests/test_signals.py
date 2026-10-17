@@ -194,31 +194,16 @@ def test_decision_and_smart_money_contract(tmp_path):
         assert key in d
     assert set(d["factors"]) == {"positioning_score", "price_action_score", "wall_proximity_score", "straddle_decay_score"}
     assert d["operational_state"] == "MARKET_CLOSED" and d["provider"] == "KITE" and d["computed"] is True
-    s = d["seller_strategy"]
-    legs = s["legs"]
-    credit = round(legs["short_put"]["ltp"] + legs["short_call"]["ltp"] - legs["long_put"]["ltp"] - legs["long_call"]["ltp"], 2)
-    width = legs["short_put"]["strike"] - legs["long_put"]["strike"]
-    assert (legs["short_put"]["strike"], legs["short_call"]["strike"]) == (22400.0, 22700.0)          # the OI walls, OTM
-    assert s["net_credit_pts"] == credit > 0 and s["net_credit_inr"] == round(credit * 65, 2)
-    assert s["max_risk_inr"] == round((width - credit) * 65, 2) and 0 < s["probability_of_profit_pct"] < 100
-    assert s["breakevens"] == [22400.0 - credit, 22700.0 + credit]
+    # T-898 (audit M25b): the iron condor and the buyer card (advice verbs, targets, stops, model POP) were removed; the
+    # keys stay empty for the read-only reference frontend. Was: the condor's legs, credit, risk and POP were asserted here.
+    assert d["seller_strategy"] == {} and d["buyer_strategy"] == {}
+    assert d["seller_strategy_status"] == d["buyer_strategy_status"] == api.STRATEGY_REMOVED
     sm = api.smart_money_payload(m, CFG)
     assert {"conviction_score", "net_flow_cr", "pe_flow_cr", "ce_flow_cr", "bias", "label", "timestamp"} <= set(sm)
     assert sm["bias"] in ("BULLISH", "BEARISH", "NEUTRAL") and 0 <= sm["conviction_score"] <= 100
     assert sm["net_flow_cr"] == round(sm["bullish_flow_cr"] - sm["bearish_flow_cr"], 1) or abs(
         sm["net_flow_cr"] - (sm["bullish_flow_cr"] - sm["bearish_flow_cr"])) < 0.02
     assert m["flows"]["classified"] > 0 and sm["status"] == "OK"
-
-
-def test_buyer_card_follows_the_direction_and_uses_rule_percentages(tmp_path):
-    m = model(build_store(tmp_path, 150))
-    m.update({"direction": "BEARISH", "score": 30.0})
-    side = "PE"
-    b, why = api.buyer_strategy(m, CFG)
-    assert why is None and b["name"].startswith(f"Long 22550 {side}") and b["target1"].startswith("Rs ")
-    assert b["risk_reward_ratio"] == f"1 : {50 / 30:.2f}" and -1 < b["delta"] < 0
-    m["direction"] = "NEUTRAL"
-    assert api.buyer_strategy(m, CFG) == (None, "no directional rule match (score inside the neutral band)")
 
 
 # ── edge cases ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -233,7 +218,7 @@ def test_too_few_snapshots_is_insufficient_not_invented(tmp_path):
     assert c["summary"]["ce_positioning"].startswith("INSUFFICIENT_DATA") and c["summary"]["indicator_1"]["state"] == "INSUFFICIENT_DATA"
     assert "strength" not in c["summary"]["indicator_2"]               # the UI would print a missing number as 0.00
     d = api.decision_payload(m, CFG)
-    assert d["seller_strategy_status"].startswith(("OK", "UNAVAILABLE")) and d["status"] in ("PARTIAL", "INSUFFICIENT_DATA")
+    assert d["seller_strategy_status"] == api.STRATEGY_REMOVED and d["status"] in ("PARTIAL", "INSUFFICIENT_DATA")
     unavailable = {c["id"]: c for c in d["components"] if c["status"] == "INSUFFICIENT_DATA"}
     assert {"writer_pressure", "buildup_flow", "underlying_alphatrend", "underlying_trenddir", "option_trend"} <= set(unavailable)
     assert "snapshots" in unavailable["writer_pressure"]["reason"] and all(c["vote"] is None for c in unavailable.values())

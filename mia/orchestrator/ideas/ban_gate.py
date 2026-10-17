@@ -31,8 +31,8 @@ PREVIOUS_DAY_BLOCK_REASON = "today's F&O ban list not loaded yet; yesterday's li
 # Index underlyings (no MWPL, never banned). risk.yaml idea_gate.ban_exempt_underlyings is the configured list; these
 # defaults (the same names, plus the spot labels the engine uses) keep indices exempt when risk.yaml is unreadable, so
 # an unreadable config can never turn an index idea into "ban status unknown".
-DEFAULT_INDEX_UNDERLYINGS = frozenset({"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX",
-                                       "BANKEX", "NIFTY 50", "NIFTY BANK", "NIFTY_50", "NIFTY_BANK"})
+# T-905 / SSOT-02: every alias form from the one index-name home (the old copy missed "NIFTY FIN SERVICE", T-896).
+from market_contracts.kite_names import INDEX_ALIASES as DEFAULT_INDEX_UNDERLYINGS  # noqa: E402
 
 
 def index_underlyings() -> frozenset[str]:

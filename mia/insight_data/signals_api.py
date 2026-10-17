@@ -1,7 +1,7 @@
 """HTTP shapes for the computed Insight analytics (confluence, trade-guide decision, smart money).
 
 The response shapes are the ones the original Insight frontend components read (option_confluence.js, signal_radar.js,
-smart_money.js, api.js in insight-reference/source). Values come from `insight_data.signals.compute`; where the UI would
+smart_money.js, api.js in the original Insight UI, removed by T-901; see git history). Values come from `insight_data.signals.compute`; where the UI would
 fall back to a made-up default for a missing value, the field carries an explicit status string instead, and rows the UI
 cannot print without a number are left out and listed in `excluded_strikes`. HTTP stays 200 for INSUFFICIENT_DATA.
 """
@@ -10,14 +10,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from datetime import date
 
 from fastapi import FastAPI, Query
 
 from insight_data import signals as sg
 from insight_data.chain import market_session
 from insight_data.kite import KiteError
-from insight_data.options import years_to_expiry
 
 log = logging.getLogger(__name__)
 DOC = "docs/OPERATIONS.md#insight-computed-analytics"
@@ -36,6 +34,8 @@ def labels(model: dict, cfg: dict) -> dict:
             "status": model["status"], "reason": model.get("reason"), "note": model.get("note"),
             "snapshot_first": model.get("snapshot_first"), "snapshot_last": model.get("snapshot_last"),
             "window_start": model.get("window_start"), "snapshots_used": model.get("snapshots_used", 0),
+            # T-898 (audit M18): what every OI / price change and build-up class here is measured against (same-day window)
+            "change_basis": model.get("change_basis", sg.CHANGE_BASIS), "change_window": model.get("change_window"),
             "session_date": model.get("session_day"), "used_live_chain": model.get("used_live_chain", False),
             "timestamp": model.get("snapshot_last"), "definitions": DOC, "uncalibrated": True,
             # D-011 / T-372: Kite reports open interest and volume in UNITS (quantity = contracts x lot size), not contracts.
@@ -167,102 +167,16 @@ def confluence_payload(model: dict, cfg: dict, rng: int) -> dict:
         "groups": shown, "components": _components(model)}
     return {"success": True, "symbol": model["symbol"], "spot_price": spot, "atm_strike": atm, "strike_step": step,
             "range": rng, "expiry": model["expiry"], "strikes": strikes, "excluded_strikes": excluded, "summary": summary,
-            "change_basis": "OI and price change since the window start (config change_window), from recorded snapshots",
             **head}
 
 
-# ── strategies for the trade guide ───────────────────────────────────────────────────────────────────────────
-def _leg(rows, k, side):
-    r = (rows.get(k) or {}).get(side) or {}
-    return r if r.get("ltp") else None
-
-
-def seller_strategy(model: dict, cfg: dict):
-    """Defined-risk iron condor at the OI walls: sell the put at support and the call at resistance (nearest OTM when a wall
-    is not OTM), buy wings `wing_steps` further out. All premiums are recorded LTPs; POP is a risk-neutral model value."""
-    last, step, lot = model["_last"], model["step"], model.get("lot_size")
-    if not lot:
-        return None, "lot size unknown for this symbol"
-    spot, rows = last.spot, last.rows
-    gap = cfg["seller"]["short_min_otm_steps"] * step
-    puts, calls = [k for k in rows if k <= spot - gap], [k for k in rows if k >= spot + gap]
-    if not puts or not calls:
-        return None, f"no strike at least {cfg['seller']['short_min_otm_steps']:g} steps out of the money in the recorded window"
-    sup, res = model["walls"]["support_strike"], model["walls"]["resistance_strike"]
-    sp = sup if sup is not None and sup <= spot - gap else max(puts)
-    sc = res if res is not None and res >= spot + gap else min(calls)
-    width = cfg["seller"]["wing_steps"] * step
-    wp, wc = sp - width, sc + width
-    legs = {"short_put": (sp, "PE"), "short_call": (sc, "CE"), "long_put": (wp, "PE"), "long_call": (wc, "CE")}
-    got = {n: _leg(rows, k, s) for n, (k, s) in legs.items()}
-    if any(v is None for v in got.values()):
-        return None, "a leg strike is outside the recorded window or has no price"
-    for n in ("short_put", "short_call"):
-        if not got[n].get("oi") or not got[n].get("volume"):
-            return None, f"{n} has no open interest or no traded volume (illiquid)"
-    ivs = [got[n].get("iv") for n in legs]
-    if any(v is None for v in ivs):
-        return None, "implied volatility unavailable for a leg (no theta / probability without it)"
-    credit = round(got["short_put"]["ltp"] + got["short_call"]["ltp"] - got["long_put"]["ltp"] - got["long_call"]["ltp"], 2)
-    if credit <= 0 or credit >= width:
-        return None, "net credit is not positive or not below the wing width"
-    years = years_to_expiry(date.fromisoformat(model["expiry"]), last.at)
-    be_lo, be_hi = sp - credit, sc + credit
-    pop = sg.pop_between(spot, be_lo, be_hi, (got["short_put"]["iv"] + got["short_call"]["iv"]) / 2, years)
-    theta = [sg.theta_per_day(spot, legs[n][0], years, got[n]["iv"], legs[n][1] == "CE") for n in legs]
-    if pop is None or any(t is None for t in theta):
-        return None, "model inputs incomplete (probability or theta)"
-    daily = (theta[0] + theta[1] - theta[2] - theta[3]) * lot
-    sc_cfg = cfg["seller"]
-    return {
-        "name": f"Iron condor {wp:g}/{sp:g} PE - {sc:g}/{wc:g} CE", "kind": "DEFINED_RISK_IRON_CONDOR",
-        "action": f"Sell {sp:g} PE and {sc:g} CE; buy {wp:g} PE and {wc:g} CE (decision support, not an order)",
-        "net_credit_pts": credit, "net_credit_inr": round(credit * lot, 2), "max_risk_inr": round((width - credit) * lot, 2),
-        "daily_theta_decay_inr": round(daily, 2), "probability_of_profit_pct": round(pop * 100, 1),
-        "safety_cushion": f"Distance to the short strikes (a reference, not protection): {(spot - sp) / spot * 100:.1f}% to {sp:g} PE / {(sc - spot) / spot * 100:.1f}% to {sc:g} CE; "
-                          f"breakevens {be_lo:g} - {be_hi:g}",
-        "breakevens": [round(be_lo, 2), round(be_hi, 2)],
-        "target_rule": f"Exit at {sc_cfg['target_decay_pct']:g}% of the credit decayed",
-        "stop_loss_rule": f"{sc_cfg['stop_credit_multiple']:g}x net credit loss or a close beyond a short strike",
-        "seller_rationale": f"Short strikes: the OI walls (support {sup}, resistance {res}) when at least "
-                            f"{sc_cfg['short_min_otm_steps']:g} steps out of the money, else the nearest such strike. Probability is a "
-                            "risk-neutral lognormal estimate from implied volatility, not a forecast; theta is Black-Scholes.",
-        "lot_size": lot, "legs": {n: {"strike": k, "side": s, "ltp": got[n]["ltp"], "bid": got[n].get("bid"),
-                                      "ask": got[n].get("ask"), "iv": got[n]["iv"]} for n, (k, s) in legs.items()},
-        "pop_basis": "RISK_NEUTRAL_LOGNORMAL", "theta_basis": "BLACK_SCHOLES_1_CALENDAR_DAY"}, None
-
-
-def buyer_strategy(model: dict, cfg: dict):
-    direction = model.get("direction")
-    if direction not in ("BULLISH", "BEARISH"):
-        return None, "no directional rule match (score inside the neutral band)"
-    last, atm = model["_last"], model["atm"]
-    side = "CE" if direction == "BULLISH" else "PE"
-    leg = _leg(last.rows, atm, side)
-    if not leg or not leg.get("oi") or not leg.get("volume") or leg.get("iv") is None:
-        return None, f"ATM {side} has no price, open interest, volume or implied volatility"
-    years = years_to_expiry(date.fromisoformat(model["expiry"]), last.at)
-    delta = sg.delta_of(last.spot, atm, years, leg["iv"], side == "CE")
-    theta = sg.theta_per_day(last.spot, atm, years, leg["iv"], side == "CE")
-    if delta is None or theta is None:
-        return None, "model inputs incomplete (delta/theta)"
-    b, ltp, lot = cfg["buyer"], leg["ltp"], model.get("lot_size")
-    drivers = sorted([c for c in model["components"] if c["vote"] is not None and c["vote"] * (1 if direction == "BULLISH" else -1) > 0],
-                     key=lambda c: -(c["weight_pct"] or 0))[:2]
-    return {
-        "name": f"Long {atm:g} {side} ({'bullish' if side == 'CE' else 'bearish'})",
-        "action": f"Buy {atm:g} {side} near {ltp:.2f} (decision support, not an order)", "ltp": ltp,
-        "delta": round(delta, 3), "entry_zone": f"Rs {ltp:.2f}",
-        "target1": f"Rs {ltp * (1 + b['target1_pct'] / 100):.1f} (+{b['target1_pct']:g}%)",
-        "target2": f"Rs {ltp * (1 + b['target2_pct'] / 100):.1f} (+{b['target2_pct']:g}%)",
-        "stop_loss": f"Rs {ltp * (1 - b['stop_pct'] / 100):.1f} (-{b['stop_pct']:g}%)",
-        "risk_reward_ratio": f"1 : {b['target1_pct'] / b['stop_pct']:.2f}",
-        "catalyst": "; ".join(f"{c['label']} ({c['value']})" for c in drivers) or "score-based",
-        "buyer_rationale": f"Confluence {model['score']} ({direction}); premium at risk Rs {ltp * lot:,.0f} per lot; model decay "
-                           f"Rs {theta * lot:,.0f}/day (the whole premium when expiry is within a day). Targets and stop are fixed percentage rules, not predictions."
-        if lot else f"Confluence {model['score']} ({direction}); targets and stop are fixed percentage rules, not predictions.",
-        "daily_theta_decay_inr": None if not lot else round(-theta * lot, 2), "lot_size": lot,
-        "delta_basis": "BLACK_SCHOLES_FROM_RECORDED_IV"}, None
+# ── no strategy suggestions (T-898) ──────────────────────────────────────────────────────────────────────────
+# T-898 (audit M25b, lead decision 17 Oct 2026): the original radar's seller iron condor ("Sell ... PE and ... CE; buy ...")
+# and buyer card ("Buy ... near ...") with targets, stops and a model POP were strategy suggestions with advice verbs on a
+# decision-support page whose ideas are long options only. They are removed; the payload keys stay empty for the
+# read-only reference frontend, with this status.
+STRATEGY_REMOVED = ("REMOVED (T-898): no strategy suggestion, target, stop or probability on this decision-support page; "
+                    "MarketMind never places, modifies or cancels an order")
 
 
 # ── /api/signals/decision ────────────────────────────────────────────────────────────────────────────────────
@@ -274,21 +188,21 @@ def decision_payload(model: dict, cfg: dict) -> dict:
                 "direction": None, "operational_state": "INSUFFICIENT_DATA", "active_regime": "UNDETERMINED",
                 "agreement_index": None, "market_certainty_pct": None, "regime_title": f"INSUFFICIENT DATA: {why}"[:160], "regime_description": why,
                 "lot_size": model.get("lot_size"), "top_recommendation": {}, "seller_strategy": {}, "buyer_strategy": {},
+                "seller_strategy_status": STRATEGY_REMOVED, "buyer_strategy_status": STRATEGY_REMOVED,
                 "factors": {"positioning_score": None, "price_action_score": None, "wall_proximity_score": None,
                             "straddle_decay_score": None}, "components": [], **head}
     g = model["groups"]
-    seller, seller_why = seller_strategy(model, cfg)
-    buyer, buyer_why = buyer_strategy(model, cfg)
     regime = model["regime"]
     dec = (model["straddle"] or {}).get("decay_pct")
     closed = model.get("source") == "KITE_CLOSED"
     n_ok = sum(1 for c in model["components"] if c["vote"] is not None)
-    title = (f"Rule match (unvalidated): directional {model['direction']}, buyer-side rule" if regime == "BUYER_REGIME"
-             else "Rule match (unvalidated): mixed or low-agreement readings, seller-side rule")
-    desc = (f"Score (uncalibrated) {model['score']}/100 from {n_ok} of {len(model['components'])} components; agreement index "
+    bands = cfg["direction_bands"]
+    # T-898: a reading, not a role or a strategy ("buyer-side rule" / "seller-side rule" named who should trade)
+    title = (f"Rule readings ({sg.UNCALIBRATED}): one-sided, {model['direction']}" if regime == "BUYER_REGIME"
+             else f"Rule readings ({sg.UNCALIBRATED}): mixed or low agreement")
+    desc = (f"Score ({sg.UNCALIBRATED}) {model['score']}/100 from {n_ok} of {len(model['components'])} components; agreement index "
             f"{model['agreement_index']} of 100; ATM straddle decay {'n/a' if dec is None else f'{dec}%'}. Uncalibrated weights; "
             "not a probability.")
-    pick = (buyer if regime == "BUYER_REGIME" else seller) or seller or buyer
     return {"success": True, "symbol": model["symbol"], "spot_price": model["spot"], "atm_strike": model["atm"],
             "confluence_score": model["score"], "direction": model["direction"],
             "operational_state": "MARKET_CLOSED" if closed else "ACTIVE" if model["agreement_index"] >= cfg["regime"]["buyer_min_certainty_pct"] else "WATCH",
@@ -298,15 +212,19 @@ def decision_payload(model: dict, cfg: dict) -> dict:
             "market_certainty_pct": model["agreement_index"], "market_certainty_pct_is": "alias of agreement_index (not a probability)",
             "regime_title": title,
             "regime_description": desc, "lot_size": model.get("lot_size"), "lot_size_source": model.get("lot_size_source"),
-            "top_recommendation": {"mode": "BUYER" if pick is buyer and buyer else "SELLER" if pick else None,
-                                   "name": (pick or {}).get("name"), "reason": desc},
-            "seller_strategy": seller or {}, "seller_strategy_status": "OK" if seller else f"UNAVAILABLE: {seller_why}",
-            "buyer_strategy": buyer or {}, "buyer_strategy_status": "OK" if buyer else f"UNAVAILABLE: {buyer_why}",
+            "top_recommendation": {"mode": None, "name": None, "reason": desc},
+            "seller_strategy": {}, "seller_strategy_status": STRATEGY_REMOVED,
+            "buyer_strategy": {}, "buyer_strategy_status": STRATEGY_REMOVED,
+            # T-898: the unsourced cut-offs the page prints, each flagged (no primary source; nothing fitted to outcomes)
+            "cutoffs": {"direction_bullish_at_least": bands["bullish_at_least"], "direction_bearish_at_most": bands["bearish_at_most"],
+                        "pcr_bullish_above": cfg["votes"]["pcr_bullish_above"], "pcr_bearish_below": cfg["votes"]["pcr_bearish_below"],
+                        "status": sg.UNCALIBRATED},
             "factors": {"positioning_score": g["positioning"], "price_action_score": g["price_action"],
                         "wall_proximity_score": g["wall_proximity"], "straddle_decay_score": model["straddle_score"]},
             "factor_notes": {"scores": "0-100, 50 neutral; above 50 bullish. straddle_decay_score = 50 + 5 x straddle decay %, "
-                                       "capped 0-100 (high = premium decaying: seller-friendly); it is a regime factor, "
-                                       "not part of the directional score.",
+                                       "capped 0-100 (high = premium decaying); it is a regime factor, not part of the "
+                                       "directional score. wall_proximity is not scored (T-898: largest-OI position and max "
+                                       "pain are shown, not voted).",
                              "weights_pct": cfg["confluence_weights"]},
             "components": _components(model), **head}
 

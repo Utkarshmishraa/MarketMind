@@ -5,3 +5,4 @@
 mia-insight-compare.timer
 mia-insight-compare.service
 mia-insight-reference.service
+mia-insight.service   # T-899 (17 Oct 2026): the :4173 Project insight copy is no longer served

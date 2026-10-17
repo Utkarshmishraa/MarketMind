@@ -71,7 +71,7 @@ export function OptionChartView({ symbol, setSymbol, optionType, setOptionType, 
           <Stat label="OTT line" value={DASH} sub="The data service sends no option OTT line value" />
           <Stat label="Distance from OTT" value={isNum(ott?.opt_distance) ? `+${fixed(ott.opt_distance, 2)} pts` : DASH} sub={ott ? trigger : 'Strike outside the ATM ± 2 signals'} />
           <Stat label="Open interest (OI)" value={lakhs(contract?.oi ?? last?.oi)} sub={`change ${lakhs(contract?.oi_chg, { sign: true })} (vs previous session close)`} />
-          <div className={s.stat}><span className={s.statLabel}>Build-up (backend class)</span><BuildupPill value={contract?.buildup} />
+          <div className={s.stat}><span className={s.statLabel}>Build-up (backend class)</span><BuildupPill value={contract?.buildup} side={optionType} />
             {contract?.iv != null ? <span className={s.statSub}>IV {fixed(contract.iv, 1)}</span> : null}</div>
           <Stat label="Option ADX" value={DASH} sub="Not provided for options by the data service" />
         </div>

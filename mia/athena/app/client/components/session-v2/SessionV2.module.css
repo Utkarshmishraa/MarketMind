@@ -110,3 +110,21 @@
   .check { grid-template-columns: 1fr; }
   .acts { justify-content: flex-start; }
 }
+
+/* Research and service-health cards form their own vertical column. */
+@media (min-width: 1100px) { .split.withOperations { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr); } }
+.info { border: 1px solid var(--line2); border-radius: 50%; background: var(--s2); padding: 0 4px; cursor: help; }
+.scanProgress { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.scanProgress progress { min-width: 0; flex: 1; width: 100%; accent-color: var(--ok); }
+.serviceFacts { margin: 0; }
+.serviceFacts > div { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; border-top: 1px solid var(--line); }
+.serviceFacts dt, .serviceFacts dd { margin: 0; }
+.serviceFacts dd { color: var(--mu); }
+.serviceFacts dd[data-service-state='healthy'], .serviceFacts dd[data-service-state='connected'] { color: var(--ok); }
+
+.root .info { min-height: 24px !important; min-width: 24px; }
+.root [data-testid='session-research'] p { margin: 4px 0; }
+
+/* Keep each readiness check readable beside the new operations column. */
+.withOperations .check { grid-template-columns: 112px minmax(0, 1fr); }
+.withOperations .acts { grid-column: 2; justify-content: flex-start; }

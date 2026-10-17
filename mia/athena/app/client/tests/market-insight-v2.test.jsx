@@ -8,7 +8,8 @@ import { MarketInsightV2View, drawerBody, onTabKey } from '../components/market-
 import { bandAgeLabel } from '../components/market-insight/v2/ContextBand.jsx';
 import TickValue, { tickFlash } from '../components/market-insight/v2/TickValue.jsx';
 import { ChartDrawer } from '../components/market-insight/v2/parts.jsx';
-import { LiquidityVisual, OiButterfly } from '../components/market-insight/v2/Questions.jsx';
+import { LiquidityVisual } from '../components/market-insight/v2/Questions.jsx';
+import OiLadder, { ladderRows, spotPosition } from '../components/market-insight/v2/OiLadder.jsx';
 import {
   CHART_ENDPOINTS, DRAWERS, QUESTIONS, QUESTION_IDS, expiryInfo, liquidity, liquidityChecks, parseDeepLink, pickerContracts, previousTradingDay, requestPlan,
   toLots, tradingSessions, wallsSummary, buildupCounts, countsShort, fmtAge, ageText,
@@ -128,17 +129,17 @@ describe('charts only on demand: no chart instance or chart request until a draw
 
   it('draws OI concentration and opens the full strike table by default', () => {
     const q1 = view({ q: 'q1' });
-    expect(q1).toContain('Open interest butterfly chart: calls left, puts right, strike in the middle');
-    expect(q1).toMatch(/<details[^>]* open/);
-    expect(text(q1)).toContain('Table · open interest by strike');
-    expect(renderToStaticMarkup(<OiButterfly ctx={{...V2_DATA, symbol: 'NIFTY', data: V2_DATA, baselineText: 'vs previous session'}} />))
+    expect(q1).toContain('OI ladder: 21 strikes, calls left, puts right');   // T-895: was the ATM ±4 butterfly
+    expect(q1).toContain('data-drawer-launcher="oiTable"');                      // T-895: the strike table is a drawer
+    expect(text(view({ q: 'q1', drawer: 'oiTable' }))).toContain('Open interest by strike (table)');
+    expect(renderToStaticMarkup(<OiLadder ctx={{ symbol: 'NIFTY', data: V2_DATA, frozen: { frozen: false }, lotSize: 75, baselineText: 'vs previous session', session: F.OPEN, now: F.NOW, staleAfter: 180 }} />))
       .toContain('data-atm="true"');
     const q5 = view({ q: 'q5' });
     expect(q5).not.toMatch(/<svg[^>]*role="img"|aria-label="[^"]*candles"/i);
     expect(text(q5)).toContain('Open in Live chart');
     expect(view({ q: 'q1', drawer: 'oi' })).toMatch(/aria-label="NIFTY intraday OI timeline"/);
     const css = readFileSync(path.resolve(HERE, '../components/market-insight/v2/MarketInsightV2.module.css'), 'utf8');
-    expect(css).toMatch(/\.butterflyRow\s*\{\s*flex:\s*1 1 0;\s*min-height:\s*24px;/);
+    expect(css).toMatch(/\.ladderBody\s*\{\s*flex:\s*1 1 0;\s*\}/);   // the 21 rows share the column height
   });
 
   it('uses a full-height two-column screen with compact question tabs', () => {
@@ -147,7 +148,7 @@ describe('charts only on demand: no chart instance or chart request until a draw
     expect(html).toContain('class="');
     expect(html).toContain('aria-label="Questions"');
     expect(html).toContain('data-q="q1"');
-    expect(html).toContain('OI concentration · NIFTY');
+    expect(html).toContain('OI ladder · ±10');
   });
 
   it('a closed drawer never calls its render function', () => {
@@ -194,11 +195,14 @@ describe('one shared stale limit, read from config (never hard-coded)', () => {
   it('the band and every panel use the provided limit; without it nothing is called LIVE', () => {
     const at = Date.parse(F.OI.timestamp);
     const band = over => T({ now: at + 90000, ...over });
-    expect(band({ staleAfter: 180 })).toMatch(/LIVE · 90 s/);
-    expect(band({ staleAfter: 60 })).toMatch(/Stale \(2 min old\)/);
+    // T-895: each card's freshness chip is a glyph + word + age; the state's own wording stays in the chip's title
+    expect(band({ staleAfter: 180 })).toMatch(/● LIVE 90 s/);
+    expect(band({ staleAfter: 60 })).toMatch(/⏸ STALE 90 s/);
+    expect(view({ now: at + 90000, staleAfter: 60 })).toContain('title="Stale (2 min old)');
     const unknown = band({ staleAfter: null });
-    expect(unknown).toContain('stale limit not loaded');
-    expect(unknown).not.toMatch(/LIVE · 90 s/);
+    expect(unknown).toMatch(/\? UNCHECKED 90 s/);
+    expect(view({ now: at + 90000, staleAfter: null })).toContain('stale limit not loaded');
+    expect(unknown).not.toMatch(/LIVE 90 s/);
     const bar = st => text(renderToStaticMarkup(<StaleAfterContext.Provider value={st}><DataStateBar data={F.OI} loading={false} session={F.OPEN} now={at + 90000} /></StaleAfterContext.Provider>));
     expect(bar(180)).toContain('Live');
     expect(bar(60)).toContain('Stale');
@@ -237,10 +241,12 @@ describe('expiry with the holiday shift, from the exchange calendar', () => {
     const data = { oi: F.q({ ...F.OI, expiry: '2026-10-19' }), session: F.q({ ...F.OPEN, current_date_ist: '2026-10-14' }) };
     const t = T({ data });
     expect(t).toContain('Mon 19 Oct');
-    expect(t).toContain('holiday shift: Tue 20 Oct is an exchange holiday');
-    expect(t).toContain('4 trading sessions incl. today');
-    expect(T({ data, ui: { bandWhy: 'expiry' } })).toContain('because Tue 20 Oct is an exchange holiday (mia/config/market_calendar.json)');
-    expect(T({ q: 'q3', data })).toContain('Mon 19 Oct · 4 trading sessions incl. today');
+    expect(t).toContain('4 sessions');                                     // T-895: the card shows the count, its ⓘ the sentence
+    expect(view({ data })).toContain('title="holiday shift: Tue 20 Oct is an exchange holiday"');
+    const why = T({ data, ui: { bandWhy: 'expiry' } });
+    expect(why).toContain('holiday shift: Tue 20 Oct is an exchange holiday');
+    expect(why).toContain('4 trading sessions incl. today');
+    expect(why).toContain('because Tue 20 Oct is an exchange holiday (mia/config/market_calendar.json)');
   });
 
   it('expiry day: settles on the index close, IV and theta unstable, no automatic series switch', () => {
@@ -250,8 +256,13 @@ describe('expiry with the holiday shift, from the exchange calendar', () => {
     expect(t).toContain('under 1 day to the 15:30 instant');
   });
 
-  it('the ΔOI baseline names the previous session from the same calendar', () => {
-    expect(T({ q: 'q2' })).toContain('Build-up near the money · ATM ±2 · vs previous session (06 Oct)');
+  it('the chain ΔOI baseline names the previous session; the ATM build-up names its same-day window (T-898)', () => {
+    expect(T({ q: 'q1' })).toContain('vs previous session (06 Oct)');          // live chain ΔOI: previous session's close
+    const all = T({ q: 'q2' });
+    const q2 = all.slice(all.indexOf('Who is building positions?'));       // the question view (the ladder's ΔOI tooltips are chain ΔOI)
+    // T-898 (audit M18): was 'Build-up near the money · ATM ±2 · vs previous session (06 Oct)'; the classes are since 09:15 today
+    expect(q2).toContain('Build-up near the money · ATM ±2 · since 09:15 today');
+    expect(q2).not.toContain('vs previous session');
   });
 });
 
@@ -263,21 +274,40 @@ describe('spot frozen from 15:15', () => {
     expect(t).toContain('Index spot is frozen from 15:15 to 15:35 (closing auction). Spot-based values read UNAVAILABLE. The expiring series settles on the 15:30 index close; options trade to 15:40.');
     expect(t).toContain('NIFTY FUT as a live proxy: UNAVAILABLE (not in the Insight feed)');
     expect(t).toContain('FROZEN 25,010.5');
-    expect(t).toContain('distance UNAVAILABLE');
+    expect(t).toContain('PE n/a · CE n/a');                                // T-895: largest-OI distances in the band
+    expect(t).toContain('distance n/a');                                   // max pain distance
+    expect(T({ data: frozen, ui: { bandWhy: 'walls' } })).toContain('Distance UNAVAILABLE (spot frozen)');
     expect(T({ q: 'q3', data: frozen })).toContain('UNAVAILABLE after the index freeze');
-    expect(T({ q: 'q1', data: frozen })).toContain('UNAVAILABLE (spot frozen)');
+    expect(T({ q: 'q1', data: frozen })).toContain('n/a (spot frozen)');   // T-895: Q1 facts, distance from spot
     expect(wallsSummary(F.OI, { spot: 25010.5, frozen: true }).call.distance).toBeNull();
   });
 });
 
 describe('context band and questions', () => {
-  it('six band cards with named PCR windows, counts per side and the flow index under its own name', () => {
-    const t = T({});
-    for (const part of ['Spot · ATM', 'Expiry', 'PCR by window', 'Largest OI', 'Build-up ATM ±2', 'Flow agreement · data',
-      '1.13 · 1.12', 'ATM ±2 strikes corridor · recorded ATM ±20 window', '24900 / 25200', 'call +189.5 pts (WEAK, margin 6.1%)',
-      'C LB 2 · SB 1 | P LB 1 · SC 1 · UN 1', '40 / 100', 'flow index, not a probability', 'stale limit 180 s', 'Kite-derived']) expect(t).toContain(part);
-    expect(t).not.toMatch(/\bsupport\b.*\bresistance\b.*band|lean bullish|all quoted/i);
+  it('six band cards: spot, expiry, PCR per named window, largest OI, max pain, build-up glyphs; each with a freshness chip (T-895)', () => {
+    const html = view({});
+    const t = text(html);
+    // T-895: the flow agreement card moved to Reference (UNSOURCED flow index); max pain took its place
+    for (const part of ['Spot', 'Expiry', 'PCR (OI)', 'Largest OI', 'Max pain', 'Build-up ±2',
+      '1.13 ±2', '1.12 ±20', '24900 / 25200', 'PE -110 · CE +190', 'WEAK', '24950', '-60.5 pts', 'descriptive',
+      'CE ◆2 ▼1 PE ◆1 ◇1 □1', 'since 09:15 today', 'Kite-derived']) expect(t).toContain(part);
+    expect((html.match(/data-fresh="true"/g) || []).length).toBeGreaterThanOrEqual(6);
+    const bandText = text(html.slice(html.indexOf('data-tour="band"'), html.indexOf('data-testid="mi-content-row"')));
+    expect((bandText.match(/● LIVE 30 s/g) || []).length).toBe(5);                  // the index payload carries no stamp:
+    expect(t).toContain('● LIVE time n/a');                                    // its age is never invented
+    expect(html).toContain('title="WEAK: the service&#x27;s flag, margin over the runner-up 6.1% (CE); UNCALIBRATED"');
+    expect(html).toContain('title="Short build-up: 1 (25050)"');
+    expect(t).not.toContain('Flow agreement · data');
+    expect(bandText).not.toMatch(/\bsupport\b|\bresistance\b|lean bullish|all quoted/i);
     expect(countsShort(buildupCounts(F.ATM.data[0]).ce)).toBe('LB 2 · SB 1');
+    // the PCR card's ⓘ names both windows
+    expect(T({ ui: { bandWhy: 'pcr' } })).toContain('1.13 puts per call over the ATM ±2 strikes corridor; 1.12 over the recorded ATM ±20 window');
+  });
+
+  it('closed: the chip names the payload stamp, never a constant close time (T-895, audit P3)', () => {
+    const t = T({ data: { session: F.q({ ...F.CLOSED, current_date_ist: '2026-10-07' }) }, now: Date.parse('2026-10-07T18:05:00+05:30') });
+    expect(t).toContain('◷ CLOSED · as of 10:04');
+    expect(t).not.toContain('closed · 15:30');
   });
 
   it('one "why?" overlay at a time', () => {
@@ -286,50 +316,81 @@ describe('context band and questions', () => {
     expect(text(html)).toContain('Two windows, two numbers; neither is a signal');
   });
 
-  it('Q1: OI by strike in L units and lots, concentrations with runner-up and WEAK, the walls caveat', () => {
-    const t = T({ q: 'q1' });
-    for (const part of ['Where is open interest concentrated?', 'CE OI (L · lots)', '1,05,333 lots', '95.00 L', 'margin 6.1% over 25100: WEAK, it can flip',
-      'runner-up 24800 · margin 22.5%', 'no evidence', 'Max pain 24950 (descriptive)', 'Movement through the day UNAVAILABLE', 'Lots = units ÷ 75']) expect(t).toContain(part);
+  it('Q1 (T-895): facts (largest OI per side with distance and WEAK, max pain, range), ΔOI by strike, PCR per window; the strike table in its drawer', () => {
+    const html = view({ q: 'q1' });
+    const t = text(html);
+    for (const part of ['Where is open interest concentrated?', 'Put OI max 24900 95.00 L · -110 pts', 'Call OI max 25200 WEAK 81.00 L · +190 pts',
+      'Max pain 24950 descriptive only', 'Between them 300 pts', 'ΔOI by strike', 'PCR (OI) by window', '±2', '1.13', '±5', '0.94', '±20', '1.12',
+      'band: UNCALIBRATED', 'Δ vs previous session (06 Oct)', 'no evidence', 'OI table', 'OI timeline']) expect(t).toContain(part);
+    expect(html).toContain('title="Largest call OI 25200: 81.00 L units (1,08,000 lots), runner-up 25100, margin 6.1% (WEAK)"');
+    expect(html).toContain('title="25100 · ΔOI CE +4.10 L · PE -0.60 L"');      // ΔOI per strike on hover
+    expect(html.match(/data-viz="doi-bars"/g)).toHaveLength(1);
+    expect(t).not.toMatch(/straddle|Movement through the day/i);                 // M30: removed from the main tab
+    const table = T({ q: 'q1', drawer: 'oiTable' });
+    for (const part of ['CE OI (L · lots)', '1,05,333 lots', '95.00', 'Lots = units ÷ 75', 'max pain']) expect(table).toContain(part);
     expect(toLots(7900000, 75)).toBe(105333);
     expect(toLots(7900000, null)).toBeNull();
     expect([fmtAge(42), fmtAge(600), fmtAge(30734)]).toEqual(['42 s', '10 min', '8 h 32 min']);
   });
 
-  it('Q2: build-up table both sides, counts, flow and writer pressure', () => {
-    const t = T({ q: 'q2' });
-    for (const part of ['Who is building positions?', 'calls 2 long buildup (24950, 25000), 1 short buildup (25050)', 'Strike PCR', 'BALANCED OI',
-      '52.8% PE : 47.2% CE', 'Flow agreement index', 'Consistent with, not proof of, who traded']) expect(t).toContain(part);
+  it('Q2 (T-895): build-up grid with a glyph and a word per cell, counts as glyphs, share of open OI as a bar', () => {
+    const html = view({ q: 'q2' });
+    const t = text(html);
+    // T-898 (audit M6a / M7a): was 'BALANCED OI' (dominant writer) and '52.8% PE : 47.2% CE' (writer pressure); OI shows no writer
+    for (const part of ['Who is building positions?', 'calls 2 long buildup (24950, 25000), 1 short buildup (25050)', 'Strike PCR', 'Share of open OI',
+      'calls 47.2 % · puts 52.8 %', 'ATM strike PCR 1.11', 'consistent with, not proof of, who traded', '▼ Short buildup', '◇ Short covering',
+      '□ Unclassified', '◆ long build-up ▼ short build-up ◇ short covering △ long unwinding □ unclassified', 'Window 09:15 since 09:15 today']) expect(t).toContain(part);
+    expect(html.match(/data-cell="(CE|PE)"/g)).toHaveLength(6);
+    expect(t).not.toContain('40 / 100');                                        // T-895: the flow index value sits in Reference
+    expect(t).not.toMatch(/[Ww]riter pressure|[Dd]ominant writer|[Dd]ominant side/);
   });
 
   it('Q3: bid/ask from depth, spread in ₹, ₹/lot and % against the config limit, lots, cost of 1 lot', () => {
     const t = T({ q: 'q3' });
-    for (const part of ['Is this option liquid, and what does it cost?', 'bid 120.4', 'ask 120.6', '₹0.20 · 0.17% of mid · ₹15.00/lot', 'limit ≤ 2%',
-      '42,667 lots · 32.00 L units', 'limit ≥ 100 lots', 'limit ≥ 500 lots', '₹9,037.5 (premium × lot 75)', 'percentile n/a until 20 sessions (T-320)',
-      'call 25200 (WEAK) · 200 pts above the strike', 'risk.yaml option_quality (UNVALIDATED)', 'Delta / theta per lot (model) UNAVAILABLE']) expect(t).toContain(part);
+    for (const part of ['Is it liquid, and what does it cost?', 'Liquidity and cost · 25000 CE', '25000 CE · ATM', '25100 PE', 'Quotes · ATM ±2', 'bid 120.4', 'ask 120.6', '₹0.20 · 0.17% of mid · ₹15.00/lot', 'limit ≤ 2%',
+      '42,667 lots · 32.00 L units', 'limit ≥ 100 lots', 'limit ≥ 500 lots', '₹9,037.5 (premium × lot 75)', 'model IV (spot, no dividend) ⓘ', '◆ MODEL',
+      'risk.yaml option_quality (UNVALIDATED)', 'Contract 25000 CE', 'Premium 120.5', 'Spread 0.17% ₹0.20 · ₹15.00/lot', '1 lot ₹9,038 premium × 75',
+      '11.8% at ATM 25000', 'Full chain', 'Price vs OI', 'Option chart']) expect(t).toContain(part);
+    // T-895 (audit M37, M15, B.5): no IV percentile promise, no "largest OI beyond the strike" line, no UNAVAILABLE delta/theta row
+    expect(t).not.toMatch(/percentile|in the way|above the strike|Delta \/ theta/);
     expect(liquidity({ lastPrice: 10 }, { lotSize: 75, maxSpreadPct: 2 }).spread).toBeNull();
   });
 
-  it('Q4: rule readings unvalidated, rule agreement index under its own name, scores uncalibrated', () => {
-    const t = T({ q: 'q4' });
-    for (const part of ['What do the rules read?', 'Rule match (unvalidated): BUY CE 25000', 'No rule met', 'Rule agreement index', '25 / 100 · not a probability',
-      'Radar weights (uncalibrated)', 'No rule here has a measured edge', 'different number from the flow agreement index']) expect(t).toContain(part);
+  it('Rules · Reference (T-895, was Q4): rule readings unvalidated, rule agreement index under its own name, scores and cut-offs uncalibrated', () => {
+    const html = view({ q: 'ref' });
+    const t = text(html);
+    expect(text(view({ q: 'q4' }))).toBe(t);                                      // old deep links land on Reference
+    // T-898 (audit M25b): was 'Rule match (unvalidated): BUY CE 25000'
+    for (const part of ['What do the rules read? Reference', 'CE long build-up pattern', 'No rule met', 'Agreement 25 / 100 not a probability',
+      'Rules met 2 / 3 UNVALIDATED', 'Confluence 62.5 UNCALIBRATED', 'score leans bullish · not measured', 'Direction ≥ 60 / ≤ 40', 'Window 09:15', 'Radar weights (uncalibrated)',
+      'No rule here has a measured edge', 'different number from the flow agreement index', 'MEDIUM · UNCALIBRATED',
+      'Cut-offs UNCALIBRATED: rule score ≥ 65 (≤ 35), or ≥ 55 for a short build-up pattern; band HIGH ≥ 85, MEDIUM ≥ 70; direction ≥ 60 / ≤ 40; PCR votes ≥ 1.20 / ≤ 0.80',
+      'wall proximity not scored', 'Δ since 09:15 today', 'Flow agreement index 40 / 100: not a probability']) expect(t).toContain(part);
+    expect(html).toContain('title="Rule match (unvalidated): pattern: call-side confluence 72 (UNCALIBRATED) · 25000 CE long build-up · Strike score 72; Consistent with call buying; option above its OTT"');
+    expect(t).not.toMatch(/\b(BUY|SELL)\b (CE|PE)/);
   });
 
   it('Q5: numbers answer; futures, VWAP and previous high/low UNAVAILABLE with reasons', () => {
     const t = T({ q: 'q5' });
-    for (const part of ['NIFTY is +60.25 (+0.24%) vs the previous close, between the largest OI strikes 24900 and 25200', '24,960.0 / 25,040.0 / 24,940.0',
-      'UNAVAILABLE / UNAVAILABLE / 24,950.25', 'India VIX 11.20', 'context only (D-005)', '31 up / 19 down · 50 quoted', 'NIFTY FUT and basis UNAVAILABLE',
-      'Index VWAP UNAVAILABLE (an index has no volume, D-002)']) expect(t).toContain(part);
+    // T-895: facts, the day-range and breadth bars and every index as a row; what the feed lacks sits behind the card's ⓘ
+    expect(view({ q: 'q5' })).toContain('title="India VIX: 30-day implied volatility, context only (D-005)"');
+    for (const part of ['How is the index moving?', 'NIFTY 25,010.5 ▲ +60.25 +0.24%', 'Day range 100 pts 24,940.0 – 25,040.0', 'India VIX 11.20 ▼ -0.88% · context',
+      'Breadth 31 / 19 up / down of 50', '24,960.0 / 25,040.0 / 24,940.0', 'UNAVAILABLE / UNAVAILABLE / 24,950.25', 'NIFTY FUT and basis UNAVAILABLE',
+      'Index VWAP UNAVAILABLE (an index has no volume, D-002)', 'L 24,940.0', 'H 25,040.0', '▲ 31 up', '19 down ▼', 'NIFTY BANK', '▼ -0.21%', 'Open in Live chart',
+      'Largest OI strikes 24900 and 25200']) expect(t).toContain(part);
   });
 
-  it('Reference: seller view collapsed, model POP labelled, paper bot not applicable', () => {
+  it('Reference: radar breakdown collapsed, no strategy card (T-898), paper bot not applicable', () => {
     const html = view({ q: 'ref' });
-    expect(html).toMatch(/<details[^>]*>\s*<summary[^>]*>Seller view \(reference, not MarketMind/);
-    expect(html).not.toMatch(/<details[^>]*open/);
+    // T-898 (audit M25b): was the "Seller view" with the iron condor, targets, stops and a model POP
+    expect(html).toMatch(/<details[^>]*>\s*<summary[^>]*>Radar score breakdown \(reference, UNCALIBRATED\)/);
+    expect(html).toMatch(/<details[^>]*>\s*<summary[^>]*>OI-change premium flow \(UNCALIBRATED\)/);   // T-895: the flow moved here
+    expect(html).not.toMatch(/<details[^>]* open/);
     const t = text(html);
-    expect(t).toContain('not a measured hit rate');
+    expect(t).toContain('Its strategy cards are removed (T-898)');
+    expect(t).not.toMatch(/[Ii]ron condor|Model POP|\b(Sell|Buy) \d/);
     expect(t).toContain("MarketMind's ideas are long options only");
-    expect(t).toContain('NOT APPLICABLE');
+    expect(t).not.toMatch(/Smart trade bot|paper trading/i);   // T-895: the paper-bot fold is removed (R-107)
   });
 
   it('withholds demo / simulated sources during all sessions', () => {
@@ -406,7 +467,7 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
     }
     expect(html).toMatch(/id="mi-question-view" role="tabpanel" aria-labelledby="mi-tab-q3"/);
     expect(html).toContain('data-testid="mi-content-row"');
-    expect(html).toContain('data-testid="mi-oi-visual"');
+    expect(html).toContain('data-testid="mi-ladder"');
     expect(html).not.toContain('aria-current="true"');
   });
 
@@ -418,7 +479,7 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
       return { picked: select.mock.calls[0]?.[0] ?? null, prevented: preventDefault.mock.calls.length === 1 };
     };
     expect(press('ArrowRight', 0)).toEqual({ picked: 'q2', prevented: true });
-    expect(press('ArrowDown', 5)).toEqual({ picked: 'q1', prevented: true });
+    expect(press('ArrowDown', 4)).toEqual({ picked: 'q1', prevented: true });
     expect(press('ArrowLeft', 0)).toEqual({ picked: 'ref', prevented: true });
     expect(press('Home', 3)).toEqual({ picked: 'q1', prevented: true });
     expect(press('End', 1)).toEqual({ picked: 'ref', prevented: true });
@@ -426,31 +487,50 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
     expect(tabs[1].focus).toHaveBeenCalled();
   });
 
-  it('OI butterfly: strike labels, both sides tagged, values in the hover title (units and lots)', () => {
+  it('OI ladder (T-895): ±10 strikes high to low, markers on the strike axis, spot between its strikes, values in units and lots', () => {
     const html = view();
-    expect(html).toMatch(/data-strike="25000"/);
-    expect(html).toMatch(/data-side="CE" title="24900 CE OI [\d.]+ L units \([\d,]+ lots\) · Kite-derived"/);
-    expect(html).toMatch(/data-side="PE" title="24900 PE OI [\d.]+ L units \([\d,]+ lots\) · Kite-derived"/);
-    expect(text(html)).toContain('hover a bar for its value');
+    const rows = ladderRows(F.OI);
+    expect(rows.map(r => r.strike)).toHaveLength(21);
+    expect(rows[0].strike).toBe(25500);
+    expect(rows.at(-1).strike).toBe(24500);
+    expect(rows.filter(r => r.atm).map(r => r.strike)).toEqual([25000]);
+    expect(rows.filter(r => r.maxPain).map(r => r.strike)).toEqual([24950]);
+    expect(rows.filter(r => r.largest.PE).map(r => r.strike)).toEqual([24900]);
+    expect(rows.filter(r => r.largest.CE).map(r => r.strike)).toEqual([25200]);
+    expect(rows.filter(r => r.runnerUp.PE).map(r => r.strike)).toEqual([24800]);
+    expect(spotPosition(rows, 25010.5)).toBeCloseTo((9 + 0.5 + 39.5 / 50) / 21, 6);   // between 25050 (row 9) and 25000
+    expect(spotPosition(rows, 30000)).toBeNull();
+    expect(html).toContain('title="24900 · CE 60.00 L (80,000 lots) · PE 95.00 L (1,26,667 lots) · ΔOI CE +1.50 L · PE -0.75 L"');
+    expect(html).toMatch(/data-spot-line="true" style="top:[\d.]+%"/);
+    expect(text(html)).toContain('spot 25,010.5');
+    expect(text(html)).toContain('Largest OI ≠ support or resistance');
+    // no OI: one line, never a blank panel
+    const gone = view({ data: { oi: { data: null, error: 'HTTP 503', loading: false } } });
+    expect(gone).toContain('data-collapsed="true"');
+    expect(gone).toContain('data-ladder="collapsed"');
+    expect(text(gone)).toContain('OI UNAVAILABLE · HTTP 503');
   });
 
   it('Q1 and Q2 tables fit: lots and ΔOI merged into fewer columns, units still named', () => {
     const head = html => (html.match(/<thead>[\s\S]*?<\/thead>/)[0].match(/<th[ >]/g) || []).length;
-    const q1 = view({ q: 'q1' });
-    expect(head(q1)).toBe(5);
-    expect(text(q1)).toContain('CE ΔOI (L) CE OI (L · lots) Strike PE OI (L · lots) PE ΔOI (L)');
+    const q1 = view({ q: 'q1', drawer: 'oiTable' });   // T-895: the strike table opens as a drawer
+    const drawerHtml = q1.slice(q1.indexOf('data-drawer="oiTable"'));
+    expect(head(drawerHtml)).toBe(5);
+    expect(text(drawerHtml)).toContain('CE ΔOI (L) CE OI (L · lots) Strike PE OI (L · lots) PE ΔOI (L)');
     const q2 = view({ q: 'q2' });
-    expect(head(q2)).toBe(7);
-    expect(text(q2)).toContain('CE OI · ΔOI · lots CE LTP · class Strike PE LTP · class PE OI · ΔOI · lots Strike PCR Dominant writer');
+    expect(head(q2)).toBe(4);   // T-895: CE class, strike, PE class, strike PCR (OI, ΔOI, LTP in each cell's tooltip)
+    expect(text(q2)).toContain('CE Strike PE Strike PCR');
+    expect(q2).toMatch(/title="25050 PE: OI 79.00 L \(1,05,333 lots\), ΔOI \+1.50 L, LTP ₹120.5/);
   });
 
   it('the wide full chain and confluence tables open as drawers (no wide table inside the question panel)', () => {
     expect(DRAWERS.chain.q).toBe('q3');
-    expect(DRAWERS.confluence.q).toBe('q4');
+    expect(DRAWERS.confluence.q).toBe('ref');
     expect(view({ q: 'q3' })).toContain('data-drawer-launcher="chain"');
-    expect(view({ q: 'q4' })).toContain('data-drawer-launcher="confluence"');
-    expect(requestPlan({ q: 'q4' }).has('confluence')).toBe(false);
-    expect(requestPlan({ q: 'q4', drawer: 'confluence' }).has('confluence')).toBe(true);
+    expect(view({ q: 'ref' })).toContain('data-drawer-launcher="confluence"');
+    expect(requestPlan({ q: 'ref' }).has('confluence')).toBe(false);
+    expect(requestPlan({ q: 'ref', drawer: 'confluence' }).has('confluence')).toBe(true);
+    expect(requestPlan({ q: 'q4' })).toEqual(requestPlan({ q: 'ref' }));
     expect(text(view({ q: 'q3', drawer: 'chain' }))).toContain('Full option chain');
   });
 
@@ -485,6 +565,7 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
     const leg = F.CHAIN.strikes[4].CE;
     const html = renderToStaticMarkup(<LiquidityVisual checks={liquidityChecks(leg, { lotSize: 75, limits })} chainSt={st} oiChange={150000} baselineText="vs previous session" />);
     expect(html).toContain('data-viz="bid-ask"');
+    expect(html).toContain('title="Δ +1.50 L vs previous session"');   // T-895: the ΔOI window in the tooltip
     expect(html).toMatch(/aria-label="Bid 120.4, ask 120.6, last 120.5"/);
     expect(html).toMatch(/<b style="left:50(\.\d+)?%" title="last 120.5"/);
     for (const name of ['Spread', 'Volume today', 'Open interest']) expect(html).toMatch(new RegExp(`data-check="${name}" data-status="PASS"`));
@@ -494,7 +575,7 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
     expect(html).toMatch(/data-seg="ask" style="width:0\.\d+%"/);
     const t = text(html);
     for (const part of ['On this snapshot OK', 'chain LIVE 30 s · Kite-derived', '₹0.20 · 0.17% of mid · ₹15.00/lot', 'limit ≤ 2% · LIVE 30 s',
-      '1,05,333 lots · 79.00 L units · Δ +1.50 L vs previous session', '₹9,037.5 (premium × lot 75) · ₹9,045.0 at the ask (+₹7.5)',
+      '1,05,333 lots · 79.00 L units · Δ +1.50 L', '₹9,037.5 (premium × lot 75) · ₹9,045.0 at the ask (+₹7.5)',
       'charges and slippage: UNAVAILABLE (not in the chain payload)']) expect(t).toContain(part);
 
     const stale = { kind: 'STALE', label: 'STALE', age: 600 };

@@ -23,7 +23,8 @@ from typing import Any
 
 from orchestrator.numeric import finite_number as _num
 
-INDEX_UNDERLYINGS = frozenset({"NIFTY", "NIFTY 50", "BANKNIFTY", "NIFTY BANK", "FINNIFTY", "MIDCPNIFTY", "SENSEX"})
+# T-905 / SSOT-02: every alias form from the one index-name home (the old copy missed "NIFTY FIN SERVICE")
+from market_contracts.kite_names import INDEX_ALIASES as INDEX_UNDERLYINGS  # noqa: E402
 CONVENTION = "convention (1 x ATR), not fitted; tune through T-187"
 
 

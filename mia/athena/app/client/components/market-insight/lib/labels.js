@@ -23,17 +23,76 @@ export const PAIRS = {
 export const pairOf = symbol => (symbol === 'FINNIFTY' || symbol === 'MIDCPNIFTY' ? 'FINNIFTY_MIDCPNIFTY' : 'NIFTY_BANKNIFTY');
 
 const BUILDUP = {
-  LONG_BUILDUP: { short: 'LB', name: 'Long buildup', tone: 'bull' },
-  SHORT_BUILDUP: { short: 'SB', name: 'Short buildup', tone: 'bear' },
+  LONG_BUILDUP: { short: 'LB', name: 'Long buildup' },
+  SHORT_BUILDUP: { short: 'SB', name: 'Short buildup' },
   SHORT_COVERING: { short: 'SC', name: 'Short covering', tone: 'cover' },
   LONG_UNWINDING: { short: 'LU', name: 'Long unwinding', tone: 'unwind' },
 };
+// T-898 (audit M20): ONE meaning per colour. A fresh build-up's colour is the service's reading for the INDEX on that leg
+// (insight_data/signals.py READING): CE long build-up and PE short build-up (consistent with put writing) are bullish, CE
+// short build-up and PE long build-up bearish; closing positions (covering / unwinding) are non-directional. Before, "Short
+// buildup" was red on the PE leg while the service read it as bullish. Without a leg the colour is neutral, never guessed.
+export const BUILDUP_READING = {
+  CE: { LONG_BUILDUP: 'bull', SHORT_BUILDUP: 'bear', SHORT_COVERING: 'cover', LONG_UNWINDING: 'unwind' },
+  PE: { LONG_BUILDUP: 'bear', SHORT_BUILDUP: 'bull', SHORT_COVERING: 'cover', LONG_UNWINDING: 'unwind' },
+};
 
-/** Build-up as the backend classed it. null/unknown -> Unclassified (zero change or below the materiality threshold). */
-export function buildupLabel(value) {
-  return BUILDUP[value] || { short: '—', name: 'Unclassified', tone: 'neutral' };
+/** Build-up as the backend classed it, coloured by the service's reading on that leg (`side` CE / PE). null/unknown ->
+ * Unclassified (zero change or below the materiality threshold). */
+export function buildupLabel(value, side) {
+  const b = BUILDUP[value];
+  if (!b) return { short: '—', name: 'Unclassified', tone: 'neutral' };
+  const leg = String(side || '').toUpperCase();
+  return { ...b, tone: BUILDUP_READING[leg]?.[value] || b.tone || 'neutral' };
 }
 export const BUILDUP_KEYS = Object.keys(BUILDUP);
+
+// T-898 (audit M4): the ONE PCR band of the page, the same numbers as the service's votes (insight_data/signals.py PCR_BAND,
+// config/insight_signals.yaml votes; pinned by tests/t898-insight-truth.test.jsx and insight_data/tests/test_t898_*).
+// No primary source publishes PCR cut-offs: UNCALIBRATED, and the word is shown wherever the band is.
+export const PCR_BAND = { bullishAbove: 1.2, bearishBelow: 0.8, status: 'UNCALIBRATED' };
+export const UNCALIBRATED = 'UNCALIBRATED';
+/** PCR words from the one band: put / call OI heavier or balanced, with the cut-offs and UNCALIBRATED. */
+export function pcrBand(pcr) {
+  if (typeof pcr !== 'number' || !Number.isFinite(pcr)) return { tone: undefined, text: 'PCR not reported' };
+  const cut = `${UNCALIBRATED} ≥ ${PCR_BAND.bullishAbove.toFixed(2)} / ≤ ${PCR_BAND.bearishBelow.toFixed(2)}`;
+  if (pcr >= PCR_BAND.bullishAbove) return { tone: undefined, text: `Put OI heavier (${cut})` };
+  if (pcr <= PCR_BAND.bearishBelow) return { tone: undefined, text: `Call OI heavier (${cut})` };
+  return { tone: undefined, text: `Balanced range (${cut})` };
+}
+
+// T-898 (audit M18): ATM build-up classes and their ΔOI are measured since the FIRST recorded snapshot of the same day,
+// never vs the previous session (only the live chain's ΔOI is). The service names the window (`change_window`, e.g.
+// "since 09:15 today"); without it the first-snapshot time is formatted here.
+export function changeWindowText(entry) {
+  if (entry?.change_window) return String(entry.change_window);
+  const first = entry?.window_start || entry?.snapshot_first;
+  const t = Date.parse(first || '');
+  if (Number.isNaN(t)) return 'since the first snapshot of the session (time not reported)';
+  const ist = new Date(t + 5.5 * 3600 * 1000).toISOString();
+  return `since ${ist.slice(11, 16)} (first snapshot of ${ist.slice(0, 10)})`;
+}
+
+// T-898 (audit M31): the page's IV is a model value, solved from the option price on spot with no dividend yield.
+export const MODEL_IV_LABEL = 'model IV (spot, no dividend)';
+export function modelIvNote(basis) {
+  const r = typeof basis?.risk_free_rate === 'number' ? `${(basis.risk_free_rate * 100).toFixed(2)} %` : 'the dated rate';
+  return `Black-Scholes on spot, no dividend yield, r = ${r} (${basis?.rate_source || 'config/market_rates.yaml, RBI 91-day T-bill'}). `
+    + "NSE's option-chain IV uses a different rate and will differ.";
+}
+
+// T-898 (audit M25b): a rule outcome is a pattern reading, never "BUY CE 25000" / "SELL PE 24900".
+const PATTERN = { BUY_CE: ['call', 'CE', 'long build-up'], BUY_PE: ['put', 'PE', 'long build-up'],
+  SELL_PE: ['put', 'PE', 'short build-up'], SELL_CE: ['call', 'CE', 'short build-up'] };
+export function patternText(sig, strike) {
+  const p = PATTERN[sig?.action];
+  if (!p) return 'No rule met';
+  if (sig.pattern_label) return sig.pattern_label;
+  const score = typeof sig.tqs_score === 'number' ? ` ${sig.tqs_score}` : '';
+  return `pattern: ${p[0]}-side confluence${score} (${UNCALIBRATED})${strike != null ? ` · ${strike} ${p[1]} ${p[2]}` : ''}`;
+}
+/** Short pattern name for a pill (no score, no verb). */
+export const patternName = action => (PATTERN[action] ? `${PATTERN[action][1]} ${PATTERN[action][2]} pattern` : 'No rule match');
 
 /** Header provider/session label, same rules as the original header (T-161 providerSessionLabel). */
 export function providerSessionLabel(status, {error = ''} = {}) {

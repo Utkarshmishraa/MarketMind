@@ -398,7 +398,7 @@ def net_per_lot(entry: float, legs: list[tuple[float, float]], lot: int, costs_c
 
 # ── underlying label (T-596, D-19: judge the signal on the underlying first) ────────────────────────────────
 
-INDEX_UNDERLYINGS = {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX"}
+from market_contracts.kite_names import INDEX_ALIASES as INDEX_UNDERLYINGS  # noqa: E402  T-905: the one index-name home
 INDEX_FROM = "2024-11-20"            # SEBI/HO/MRD/TPD-1/P/CIR/2024/132 (1 Oct 2024): one weekly index expiry per exchange
 
 

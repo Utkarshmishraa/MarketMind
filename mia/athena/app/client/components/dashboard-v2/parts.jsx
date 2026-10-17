@@ -15,7 +15,7 @@ import {GLOSSARY, TOUR} from './teaching';
 export function Why({id, label, text, open, onToggle}) {
   return (
     <span className={styles.whyWrap}>
-      <button type="button" className={styles.why} aria-expanded={open} aria-controls={`why-${id}`} aria-label={`Why: ${label}`}
+      <button type="button" className={styles.why} title={text} aria-expanded={open} aria-controls={`why-${id}`} aria-label={`Why: ${label}`}
         onClick={() => onToggle(open ? '' : id)}>why?</button>
       {open && <span id={`why-${id}`} role="note" className={styles.whyText}>{text}</span>}
     </span>
@@ -54,12 +54,14 @@ export function TopBar({phaseText, phaseTone, kiteAge, learn, onLearn, onTour, o
       <span className={styles.pill} data-tone={phaseTone} data-testid="phase-pill">{phaseText}</span>
       <span className={styles.pill} data-tone={kiteAge.stale ? 'action' : kiteAge.closed ? 'info' : 'ok'} data-testid="kite-age" title={kiteAge.title}>
         Kite indices · {kiteAge.text}</span>
-      {readiness ? <ReadinessLine line={readiness} /> : <span className={`${styles.pill} ${styles.readinessReserve}`} aria-hidden="true" />}
+      {/* T-663: while the checks load, the reserve holds an invisible copy of a typical answer, so it wraps (or not) at
+          every width the way the answer will, and the answer replacing it moves nothing below the top bar */}
+      {readiness ? <ReadinessLine line={readiness} /> : <span className={`${styles.pill} ${styles.readinessReserve}`} aria-hidden="true">
+        <span className={styles.reserveText}>Checks 0/0 · all pass → Session and checks</span></span>}
       <span className={styles.grow} />
       <button type="button" className={styles.btn} aria-pressed={learn} onClick={onLearn}>Learn {learn ? 'ON' : 'OFF'}</button>
       <button type="button" className={styles.btn} onClick={onGlossary}>Glossary</button>
       <button type="button" className={`${styles.btn} ${styles.desktopOnly}`} onClick={onTour}>Tour</button>
-      <a className={`${styles.btn} ${styles.ghost}`} href="?dash=v1" aria-label="Current dashboard (v1 layout)" title="Return to the current dashboard (remembered in this browser)">v1 layout</a>
     </header>
   );
 }
@@ -130,7 +132,7 @@ export function IndexTile({row, phase, selected, can, onSelect, stale, rowAge}) 
       <RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} open={row.open} />
       <span className={`${styles.idxRange} ${styles.num}`} title="Today's low and high"><span>L {rangeAvailable ? price(row.low) : '—'}</span><span>H {rangeAvailable ? price(row.high) : '—'}</span></span>
       {fo && <span className={`${styles.idxOpen} ${styles.num}`} data-dir={dir(fo.pts)} title="Last vs today's open">from open {signedPts(fo.pts)} ({signedPct(fo.pct)})</span>}
-      <small className={styles.phoneAge}>{rowAge(row)}</small>
+      <small className={`${styles.phoneAge} ${styles.freshChip}`} title="Age of this Kite index price; low and high are today's range.">{rowAge(row)} <span aria-label="About this index">ⓘ</span></small>
     </>
   );
   const common = {className: styles.idxTile, 'data-dir': dir(row.percent_change), 'data-stale': stale || undefined,
@@ -181,9 +183,10 @@ export function MarketLine({rows, loading, kpis, breadth, phase, fresh, frozen, 
   return (
     <div className={styles.marketLine} role="group" aria-label="The market in one line">
       <div className={styles.idxGroup} data-region="idx" title={fresh.title} aria-label={`Indices · ${frozen || fresh.text}`}>
-        {!rows.length && loading ? <div className={`${styles.idxTileSkeletonGroup} ${styles.idxEmpty}`} role="status" aria-label="Loading indices">
+        {/* T-663: keyed, so React mounts the empty tile fresh instead of re-classing the skeleton's nodes (a moved node) */}
+        {!rows.length && loading ? <div key="idx-loading" className={`${styles.idxTileSkeletonGroup} ${styles.idxEmpty}`} role="status" aria-label="Loading indices">
           <span className={styles.srOnly}>Loading indices…</span>{Array.from({length: 4}, (_, i) => <i key={i} className={styles.idxTileSkeleton} />)}
-        </div> : !rows.length ? <div className={`${styles.kpi} ${styles.idxEmpty}`} data-kpi="nifty"><span className={styles.kpiHead}>Indices
+        </div> : !rows.length ? <div key="idx-empty" className={`${styles.kpi} ${styles.idxEmpty}`} data-kpi="nifty"><span className={styles.kpiHead}>Indices
           <Why id="nifty" label="NIFTY 50" text={k.nifty?.why} open={why === 'nifty'} onToggle={onWhy} /></span>
           <b data-unavailable>{UNAVAILABLE}</b><small>{fresh.error || 'Loading index levels…'}</small></div>
           : rows.map(row => {
@@ -209,6 +212,7 @@ export function HeatBand({universe, groups, mode, onMode, choices, more, selecte
     <section className={`${styles.card} ${styles.panel} ${styles.heat}`} aria-label={`${universe.name || 'Index'} companies, price move only`} data-region="heat" data-tour="2">
       <div className={styles.cardHead}>
         <h2>{universe.name || 'Index'} companies</h2>
+        <button type="button" className={styles.why} aria-label="About heatmap" title="Company price moves grouped by sector. Colours show moves, not recommendations; each symbol appears once.">ⓘ</button>
         <span className={styles.from}>price move only, not a recommendation</span>
       </div>
       <div className={styles.cardHead}>
@@ -218,7 +222,7 @@ export function HeatBand({universe, groups, mode, onMode, choices, more, selecte
             {choices.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
             {more.length > 0 && <optgroup label="More indices">{more.map(r => <option key={r.provider_symbol} value={r.provider_symbol}>{r.symbol}</option>)}</optgroup>}
           </select></label>
-        <span className={styles.from} data-stale={greyAll || undefined} data-testid="heat-age" title={fresh.title}>{frozen || fresh.text}</span>
+        <span className={`${styles.from} ${styles.freshChip}`} data-stale={greyAll || undefined} data-testid="heat-age" title={fresh.title}>{frozen || fresh.text}</span>
         <span className={styles.grow} />
         <nav className={styles.seg} aria-label="Heatmap order">
           <button type="button" aria-pressed={mode === 'sector'} onClick={() => onMode('sector')}>By sector</button>
@@ -226,7 +230,7 @@ export function HeatBand({universe, groups, mode, onMode, choices, more, selecte
         </nav>
       </div>
       {universe.error && <p className={styles.notice} role="status">{universe.error}</p>}
-      <div className={`${styles.heatScroll} ${styles.fillBody}`} data-frozen={Boolean(frozen) || undefined} data-testid="heatmap">
+      <div className={`${styles.heatScroll} ${styles.fillBody}`} data-frozen={Boolean(frozen) || undefined} data-testid="heatmap" data-mode={mode}>
         {!universe.items.length && (universe.status === 'LOADING' ? <div className={styles.heatSkeleton} role="status" aria-label="Loading companies">
           <span className={styles.srOnly}>Loading companies…</span>{Array.from({length: 18}, (_, i) => <i key={i} className={styles.heatSkeletonTile} />)}
         </div> : <p className={styles.empty}>{universe.status === 'DEGRADED'
@@ -235,7 +239,7 @@ export function HeatBand({universe, groups, mode, onMode, choices, more, selecte
         {groups.map(g => (
           <div key={g.name || 'all'} className={styles.sector} data-sector={g.name || undefined}>
             {g.name && <div className={styles.sectorHead} title={`${g.name}: ${g.items.length} ${g.items.length === 1 ? 'company' : 'companies'}${isNum(g.avg) ? `, equal-weighted ${signedPct(g.avg)}` : ''}`}>
-              <span>{g.name}</span>{isNum(g.avg) && <em data-dir={dir(g.avg)}>{signedPct(g.avg)}</em>}</div>}
+              <span title={g.name}>{SECTOR_LABELS[g.name] || g.name}</span>{isNum(g.avg) && <em data-dir={dir(g.avg)}>{signedPct(g.avg)}</em>}</div>}
             {g.items.map(item => {
               const has = pricedItem(item);
               const stale = greyAll || item.quoteStatus !== 'VALID';
@@ -252,7 +256,7 @@ export function HeatBand({universe, groups, mode, onMode, choices, more, selecte
           </div>
         ))}
       </div>
-      <LearnNote on={learn}>A colour is a move, not a signal: blue up, orange down, and the sign is printed. Each sector starts with its name and equal-weighted move; the map fills its panel and scrolls inside only when an index has more companies than fit.</LearnNote>
+      <LearnNote on={learn}>A colour is a move, not a signal: blue up, orange down, and the sign is printed. Each sector has its own labelled group and equal-weighted move. The NIFTY 50 groups fit the panel without scrolling.</LearnNote>
     </section>
   );
 }
@@ -273,11 +277,15 @@ function MoverRows({rows, side, scale, onOpen}) {
   );
 }
 
-export function MoversCard({lists, basis, onBasis, onOpen, frozen, universeName, learn}) {
+export function MoversCard({lists, basis, onBasis, onOpen, frozen, fresh, universeName, learn}) {
   const scale = Math.max(0, ...[...lists.rising, ...lists.falling].map(r => Math.abs(r.move)));
   return (
     <section className={`${styles.card} ${styles.panel}`} aria-label="Movers" data-region="mov" data-tour="3">
-      <div className={styles.cardHead}><h2>Movers · {universeName || '—'}</h2><span className={styles.grow} />
+      <div className={styles.cardHead}><h2>Movers · {universeName || '—'}</h2>
+        <button type="button" className={styles.why} aria-label="About this card" title="Ranks priced companies by their move, not a signal. Bars share one scale; the complete symbol is always shown.">ⓘ</button>
+        <span className={styles.freshChip} data-testid="card-freshness" title={fresh?.title}>{frozen || fresh?.text || 'age unknown'}</span>
+      </div>
+      <div className={styles.cardHead}>
         <nav className={styles.seg} aria-label="Movers basis">
           <button type="button" aria-pressed={basis === 'prev'} onClick={() => onBasis('prev')}>vs prev close</button>
           <button type="button" aria-pressed={basis === 'open'} onClick={() => onBasis('open')}>vs open</button>
@@ -355,23 +363,31 @@ export function DeskCard({desk, yourDay, openRisk, learn, why, onWhy}) {
 }
 
 // ── sectors: a diverging bar per sector (equal-weighted average move of its priced companies) ────────────────────
-export function SectorsCard({sectors, frozen, universeName, learn, why, onWhy, whyText}) {
+const SECTOR_LABELS = {
+  'Financial Services': 'Financials', 'Information Technology': 'Technology',
+  'Oil Gas & Consumable Fuels': 'Oil & gas', 'Fast Moving Consumer Goods': 'FMCG',
+  'Automobile and Auto Components': 'Autos', 'Telecommunication': 'Telecom',
+  'Healthcare': 'Health', 'Construction': 'Building', 'Consumer Durables': 'Durables', 'Construction Materials': 'Materials', 'Metals & Mining': 'Metals',
+};
+
+export function SectorsCard({sectors, frozen, fresh, universeName, learn, why, onWhy, whyText}) {
   const scale = Math.max(0, ...sectors.map(s => Math.abs(s.avg)));
   const best = sectors[0], worst = sectors.length > 1 ? sectors[sectors.length - 1] : null;
   return (
     <section className={`${styles.card} ${styles.panel}`} aria-label="Sectors" data-region="sec">
       <div className={styles.cardHead}><h2>Sectors · {universeName || 'Index'}</h2>
         <Why id="sectors" label="Sectors" text={whyText} open={why === 'sectors'} onToggle={onWhy} />
+        <span className={styles.freshChip} data-testid="card-freshness" title={fresh?.title}>{frozen || fresh?.text || 'age unknown'}</span>
         <span className={styles.from} title="Equal-weighted average move of the priced companies in each sector; n = companies priced">avg % · n</span></div>
       {frozen && <p className={styles.from} data-stale>{frozen}</p>}
       {!sectors.length ? <p className={styles.empty}>Needs company quotes.</p> : (
-        <ol className={`${styles.sectorBars} ${styles.fillBody}`} data-stale={Boolean(frozen) || undefined} data-testid="sector-bars"
+        <ol className={`${styles.sectorBars} ${styles.fillBody}`} data-stale={Boolean(frozen) || undefined} data-testid="sector-bars" style={{'--sector-rows': Math.max(1, Math.ceil(sectors.length / 2))}}
           aria-label={`Best ${best.name} ${signedPct(best.avg)}${worst ? `, worst ${worst.name} ${signedPct(worst.avg)}` : ''}`}>
           {sectors.map(s => {
             const w = scale ? Math.min(50, (Math.abs(s.avg) / scale) * 50) : 0;
             return (
               <li key={s.name} title={`${s.name}: ${signedPct(s.avg)} across ${s.count} priced ${s.count === 1 ? 'company' : 'companies'}`}>
-                <span className={styles.secName}>{s.name}</span>
+                <span className={styles.secName} title={s.name}>{SECTOR_LABELS[s.name] || s.name}</span>
                 <span className={styles.divTrack} data-viz><i data-dir={dir(s.avg)} style={s.avg >= 0 ? {left: '50%', width: `${w}%`} : {right: '50%', width: `${w}%`}} /></span>
                 <span className={styles.num} data-dir={dir(s.avg)}>{signedPct(s.avg)}</span>
                 <small className={styles.num}>{s.count}</small>

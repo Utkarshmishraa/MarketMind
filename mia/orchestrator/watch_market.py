@@ -7,6 +7,7 @@ import os
 import time
 from datetime import date
 
+from market_contracts.kite_names import INDEX_SPOT_NAMES
 from market_contracts.session_date import ist_today
 
 
@@ -116,11 +117,8 @@ class WatchMarket:
 
 def related_instruments(selected, rows):
     """Explicit broker roots. Stocks show their own underlying and NIFTY benchmark."""
-    names = {'NIFTY': 'NIFTY 50', 'BANKNIFTY': 'NIFTY BANK',
-        'FINNIFTY': 'NIFTY FIN SERVICE', 'MIDCPNIFTY': 'NIFTY MID SELECT',
-        'NIFTYNXT50': 'NIFTY NEXT 50'}
     root = selected['underlying']
-    wanted = names.get(root, root)
+    wanted = INDEX_SPOT_NAMES.get(root, root)   # T-905: the one index-name home (market_contracts.kite_names)
     matches = [r for r in rows if r['exchange'] == 'NSE' and r['symbol'] == wanted]
     if selected['exchange'] == 'NSE':
         matches = [selected]

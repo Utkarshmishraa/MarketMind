@@ -6,7 +6,8 @@
   (shared by every Windows account on this PC, T-382; falls back to %LOCALAPPDATA%\MarketMind).
   Changes NOTHING: no restart, no setting, no Kite, no .env. Secrets are redacted. Every step is try/catch.
   Runs WITHOUT administrator: admin-only commands (powercfg /requests) are skipped with a one-line note.
-  -Date YYYY-MM-DD (default today): the session whose market hours (09:15-15:30) the restart sections classify.
+  -Date YYYY-MM-DD (default today): the session whose market hours the restart sections classify. T-906: the window is the
+  F&O session of that day from mia/config/session_schedule.yaml, read inside WSL (crash_report_wsl.sh "window" line).
 #>
 [CmdletBinding()]
 param([string]$Distro = 'Ubuntu-22.04', [int]$Hours = 24, [string]$Date = '', [switch]$LoadOnly)
@@ -61,9 +62,16 @@ function Get-WslOomLines([string]$Text) {
 function Format-Hm($t) { if ($t -is [datetime]) { return $t.ToString('HH:mm') } else { return "$t" } }
 
 # ---- T-382: market-hours classification (so an in-session "crash" can be told apart from an evening update) --------
-function Get-MarketHoursWindow([string]$Day) {
+# T-906 (SSOT-07): the window is the one crash_report_wsl.sh read from the session schedule (its "window A .. B" line);
+# no clock literal here. Without it (WSL silent, schedule unreadable) the window is UNKNOWN and the whole day is checked.
+function Get-MarketHoursWindow([string]$Day, [string]$WslText = '') {
   $d = [datetime]::ParseExact($Day, 'yyyy-MM-dd', $null)
-  return @{ Start = $d.AddHours(9).AddMinutes(15); End = $d.AddHours(15).AddMinutes(30); Day = $Day }
+  $sect = Get-WslSection $WslText 'restarts_market_hours'
+  if ($sect -match 'window (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \.\. (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})(?! \(session schedule unreadable)') {
+    $s = [datetime]::ParseExact($Matches[1], 'yyyy-MM-dd HH:mm:ss', $null); $e = [datetime]::ParseExact($Matches[2], 'yyyy-MM-dd HH:mm:ss', $null)
+    return @{ Start = $s; End = $e; Day = $Day; Known = $true; Text = "$($s.ToString('HH:mm'))-$($e.ToString('HH:mm'))" }
+  }
+  return @{ Start = $d; End = $d.AddDays(1).AddSeconds(-1); Day = $Day; Known = $false; Text = 'whole day, session window UNKNOWN' }
 }
 
 # "RESTART <unit> <ISO time> <text>" lines (crash_report_wsl.sh, section restarts_market_hours) -> objects, oldest first.
@@ -78,17 +86,18 @@ function ConvertFrom-WslRestarts([string]$Text) {
 }
 
 # Windows crash-type events whose time lies inside the market hours of $Day.
-function Get-MarketHoursEvents($Events, [string]$Day) {
-  $w = Get-MarketHoursWindow $Day
+function Get-MarketHoursEvents($Events, [string]$Day, [string]$WslText = '') {
+  $w = Get-MarketHoursWindow $Day $WslText
   @(Select-CrashEvents $Events | Where-Object { $_.Time -is [datetime] -and $_.Time -ge $w.Start -and $_.Time -le $w.End })
 }
 
 # Plain-words block for the summary: service restarts per unit inside market hours, WSL restarts, Windows crashes, each with
 # an explicit "none" when nothing happened. $Info: WslBootEpoch (from the wsl_boot section), WindowsBootTime (datetime).
 function Get-MarketHoursReport($Events, [string]$WslText, $Info, [string]$Day) {
-  $w = Get-MarketHoursWindow $Day
+  $w = Get-MarketHoursWindow $Day $WslText
   $lines = New-Object System.Collections.ArrayList
-  [void]$lines.Add("MARKET HOURS $Day 09:15-15:30 (so an in-session crash is not confused with an evening restart)")
+  if ($w.Known) { [void]$lines.Add("MARKET HOURS $Day $($w.Text) (F&O session from the session schedule, so an in-session crash is not confused with an evening restart)") }
+  else { [void]$lines.Add("MARKET HOURS ${Day}: session window UNKNOWN (WSL did not read the session schedule), Windows events are checked over the whole day") }
   # 1. service restarts per unit
   $sect = Get-WslSection $WslText 'restarts_market_hours'
   $rs = @(ConvertFrom-WslRestarts $sect)
@@ -116,8 +125,8 @@ function Get-MarketHoursReport($Events, [string]$WslText, $Info, [string]$Day) {
     else { [void]$lines.Add("- WSL restarts: none since Windows started (WSL booted $wb, Windows $ww).") }
   }
   # 3. Windows crashes in the window
-  $mh = @(Get-MarketHoursEvents $Events $Day)
-  if (-not $mh.Count) { [void]$lines.Add("- No Windows crash in market hours ($Day 09:15-15:30): no reboot, BugCheck, GPU reset, WHEA, update restart or sleep event in the window.") }
+  $mh = @(Get-MarketHoursEvents $Events $Day $WslText)
+  if (-not $mh.Count) { [void]$lines.Add("- No Windows crash in market hours ($Day $($w.Text)): no reboot, BugCheck, GPU reset, WHEA, update restart or sleep event in the window.") }
   else { foreach ($e in $mh) { [void]$lines.Add("- Windows event in market hours: $($e.Time.ToString('HH:mm')) id=$($e.Id) $($e.Provider)") } }
   return @($lines)
 }

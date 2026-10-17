@@ -508,12 +508,11 @@ INSUFFICIENT_DATA is HTTP 200 with null values; nothing is zero-filled. Weights 
 - Trend: AlphaTrend (Kivanc Ozbilgic's published TradingView indicator, RSI "no volume" mode, ATR 14 x 1.0 on 5-minute bars built from the
   per-minute snapshots, warmed up from the previous recorded session) and TrendDir = tanh((close - EMA21) / ATR14), for the underlying and the
   ATM options. Confluence score = weighted mean of group scores (positioning 35, price action 30, wall proximity 15; straddle decay 20 is a
-  regime factor, not directional); a missing component drops out and the rest re-weight.
-- Trade guide cards are rule templates for decision support, not orders: seller = defined-risk iron condor at the OI walls (premiums are recorded LTPs,
-  probability of profit is a risk-neutral lognormal model value, theta is Black-Scholes); buyer = ATM option in the signalled direction with fixed
-  percentage target/stop rules. Cards are omitted (with `*_strategy_status`) when a leg is illiquid or IV is missing.
+  regime factor, not directional); a missing component drops out and the rest re-weight. T-898: max-pain pull and wall position no longer vote (vote 0, shown as facts only); every cut-off is UNCALIBRATED.
+- T-898 (17 Oct 2026): there are no trade guide cards any more. The seller (iron condor) and buyer strategy cards, with their targets, stops and
+  probability of profit, were removed: MarketMind shows evidence, never a strategy to place. The payload says `STRATEGY_REMOVED`.
 - Also computed (same module family, `atm_api.py`, `history_api.py`): `/api/signals/atm-signals` (OTT = Anil Ozeksi's published Optimized Trend Tracker,
-  length 2 / 1.4 %, ADX = Wilder 14; BUY/SELL rows follow the rule written in `insight_signals.yaml`, TQS = the strike score aligned with the trade
+  length 2 / 1.4 %, ADX = Wilder 14; rows show a neutral pattern label (no BUY / SELL verb, T-898) from the rule written in `insight_signals.yaml`, TQS = the strike score aligned with the trade
   direction), `/api/smart-oi/*`, `/api/buildup-lab/*`, `/api/price-vs-oi/*` (aggregates of recorded snapshot rows, changes since the session's first
   snapshot; candle volume = option contracts traded). `/api/tracker/*` answers NOT_APPLICABLE: Insight has no paper-trading bot and its toggle /
   square-off POSTs answer 409; the Trade Tracker (:8002) is the lifecycle record.

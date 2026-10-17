@@ -11,6 +11,7 @@ import DaySummary from './DaySummary';
 import styles from './ManualTradeJournal.module.css';
 import WarningTooltip from './ui/WarningTooltip';
 import {istClock} from '@/lib/ist-format';
+import {inTradingWindow, tradingWindow} from '@/lib/trading-window';
 
 // T-166 manual trade journal. Records what the user traded by hand, as evidence for the post-market review.
 // It never places, sizes, approves or rejects anything; MIA stays in SHADOW. Records carry source "MANUAL".
@@ -130,14 +131,25 @@ function KiteToday({ onView }) {
 
 const EMPTY = { ideaId: '', contract: '', lots: '1', lotSize: '', entryTime: '', entryPrice: '', exitTime: '', exitPrice: '', reason: '', note: '' };
 
-function validTime(hhmm) {
-  return /^\d{2}:\d{2}$/.test(hhmm) && hhmm >= '09:15' && hhmm <= '15:30';
+// T-906 (SSOT-06): the valid fill window is the session schedule's (the span the Trade Tracker checks with
+// market_schedule.trading_window: F&O trades to its own close after the closing auction), never a 15:30 literal. Without
+// the schedule only the format is checked here and the Trade Tracker, which reads the same schedule, decides.
+function validTime(hhmm, window) {
+  if (!/^\d{2}:\d{2}$/.test(hhmm)) return false;
+  return window ? inTradingWindow(hhmm, window) : true;
+}
+
+export function timeProblem(label, window) {
+  return window ? `${label} time must be within ${window.openText}-${window.closeText} IST`
+    : `${label} time must be HH:MM IST (market hours UNAVAILABLE here: the session schedule did not load; the Trade Tracker checks them)`;
 }
 
 // T-385: `kite={false}` when mounted on Personal trades, which already lists the Kite positions and closed trades: the
 // journal then shows only the hand-recorded trades (no second copy of the Kite rows). `title` names the panel.
-export default function ManualTradeJournal({ session: sessionProp, kite: showKite = true, title }) {
+// `schedule` (T-906): the parsed config/session_schedule.yaml from the page's server config, for the fill window.
+export default function ManualTradeJournal({ session: sessionProp, kite: showKite = true, title, schedule = null }) {
   const session = sessionProp || todayIst();
+  const fill = tradingWindow(schedule, session);
   const ideas = useOrchestratorIdeas();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -172,11 +184,11 @@ export default function ManualTradeJournal({ session: sessionProp, kite: showKit
   }
 
   function clientProblem() {
-    if (!validTime(form.entryTime)) return 'Entry time must be within 09:15-15:30 IST';
+    if (!validTime(form.entryTime, fill)) return timeProblem('Entry', fill);
     if (!(Number(form.entryPrice) > 0)) return 'Entry price must be above 0';
     if (!(Number(form.lotSize) > 0)) return 'Lot size is needed for rupee P&L (from the contract)';
     if (Boolean(form.exitTime) !== Boolean(form.exitPrice)) return 'Exit needs both time and price (or leave both empty)';
-    if (form.exitTime && !validTime(form.exitTime)) return 'Exit time must be within 09:15-15:30 IST';
+    if (form.exitTime && !validTime(form.exitTime, fill)) return timeProblem('Exit', fill);
     if (form.exitTime && form.exitTime <= form.entryTime) return 'Exit must be after entry';
     if (form.exitPrice && !(Number(form.exitPrice) > 0)) return 'Exit price must be above 0';
     return '';
@@ -207,7 +219,8 @@ export default function ManualTradeJournal({ session: sessionProp, kite: showKit
 
   async function saveExit(event, trade) {
     event.preventDefault();
-    if (!validTime(exitForm.time)) { setMessage('Exit time must be within 09:15-15:30 IST'); return; }
+    const exitWindow = tradingWindow(schedule, trade.session);
+    if (!validTime(exitForm.time, exitWindow)) { setMessage(timeProblem('Exit', exitWindow)); return; }
     if (!(Number(exitForm.price) > 0)) { setMessage('Exit price must be above 0'); return; }
     try {
       await tracker(`/api/tracker/manual-trades/${encodeURIComponent(trade.id)}`, { method: 'PATCH',
@@ -248,7 +261,7 @@ export default function ManualTradeJournal({ session: sessionProp, kite: showKit
                 <td colSpan={7}>
                   <form className={styles.exitForm} onSubmit={e => saveExit(e, t)} aria-label={`Exit for ${t.contract}`}>
                     <span>{t.exit_price != null ? 'Correct exit (the earlier value is kept)' : `Exit for ${t.contract}`}</span>
-                    <input type="time" min="09:15" max="15:30" required value={exitForm.time} aria-label="Exit time IST" onChange={e => setExitForm(v => ({ ...v, time: e.target.value }))} autoFocus />
+                    <input type="time" min={tradingWindow(schedule, t.session)?.openText} max={tradingWindow(schedule, t.session)?.closeText} required value={exitForm.time} aria-label="Exit time IST" onChange={e => setExitForm(v => ({ ...v, time: e.target.value }))} autoFocus />
                     <input type="number" min={0.05} step={0.05} required value={exitForm.price} aria-label="Exit price in rupees" placeholder="₹ price" onChange={e => setExitForm(v => ({ ...v, price: e.target.value }))} />
                     <button type="submit" className={styles.small}>Save exit</button>
                     <button type="button" className={styles.ghost} onClick={() => setExitFor(null)}>Cancel</button>
@@ -289,9 +302,9 @@ export default function ManualTradeJournal({ session: sessionProp, kite: showKit
       <label>Side<input value="BUY" readOnly aria-readonly="true" className={styles.fixed} title="Long positions only (buy CE / buy PE)" /></label>
       <label>Lots<input type="number" min={1} max={50} step={1} required value={form.lots} onChange={set('lots')} /></label>
       <label>Lot size<input type="number" min={1} step={1} required value={form.lotSize} onChange={set('lotSize')} placeholder="qty/lot" /></label>
-      <label>Entry IST<input type="time" min="09:15" max="15:30" required value={form.entryTime} onChange={set('entryTime')} /></label>
+      <label>Entry IST<input type="time" min={fill?.openText} max={fill?.closeText} required value={form.entryTime} onChange={set('entryTime')} /></label>
       <label>Entry ₹<input type="number" min={0.05} step={0.05} required value={form.entryPrice} onChange={set('entryPrice')} /></label>
-      <label title="Leave exit empty if still open; add it later from the list">Exit IST<input type="time" min="09:15" max="15:30" value={form.exitTime} onChange={set('exitTime')} /></label>
+      <label title="Leave exit empty if still open; add it later from the list">Exit IST<input type="time" min={fill?.openText} max={fill?.closeText} value={form.exitTime} onChange={set('exitTime')} /></label>
       <label>Exit ₹<input type="number" min={0.05} step={0.05} value={form.exitPrice} onChange={set('exitPrice')} /></label>
       <label className={styles.span2}>Reason<input required maxLength={500} value={form.reason} onChange={set('reason')} placeholder="Why you took it" /></label>
       <label className={styles.span2}>Note<input maxLength={1000} placeholder="optional" value={form.note} onChange={set('note')} /></label>

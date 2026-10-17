@@ -19,7 +19,6 @@ while :; do
   row mia-orchestrator 8001 http://127.0.0.1:8001/health
   row mia-tracker 8002 http://127.0.0.1:8002/api/tracker/status
   row mia-client 3000 http://127.0.0.1:3000/dashboard
-  systemctl list-unit-files mia-insight.service >/dev/null 2>&1 && row mia-insight 4173 ''
   echo
   health="$(curl -s -m 5 http://127.0.0.1:8001/health 2>/dev/null)"
   if [ -n "$health" ]; then

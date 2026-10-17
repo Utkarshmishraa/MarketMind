@@ -31,7 +31,10 @@
 .grow { flex: 1 1 auto; }
 .pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; font-size: 13px; color: var(--mu); background: var(--s2); text-decoration: none; white-space: normal; }
 .readiness { min-height: 24px; }
-.readinessReserve { width: 350px; height: 24px; flex: none; }
+/* T-663: while the checks load, the reserve is a pill holding an invisible copy of a typical answer, so it has the
+   answer's size at every width (one line on a PC, two on a phone) and the answer replacing it moves nothing. */
+.readinessReserve { min-height: 24px; max-width: 100%; font: inherit; }   /* the link inherits its font (.root a) */
+.reserveText { visibility: hidden; }
 @media (min-width: 1100px) {
   .root .top { flex-wrap: nowrap; min-width: 0; }
   .top > .pill { flex: 0 1 auto; min-width: 0; }
@@ -91,7 +94,10 @@ button.idxTile:hover { background: var(--s2); }
 @media (max-height: 860px) { .idxOpen { display: none; } }   /* short screens: the open marker on the bar carries it */
 .idxEmpty { grid-column: 1 / -1; }
 .idxTileSkeletonGroup { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; min-width: 0; }
-.idxTileSkeleton { min-height: 115px; border: 1px solid var(--line); border-top: 3px solid var(--line); border-radius: 8px; background: linear-gradient(100deg, var(--s1) 30%, var(--s2) 45%, var(--s1) 60%); background-size: 220% 100%; animation: dash-shimmer 1.2s ease-in-out infinite; }
+/* T-663: the index row keeps one height whether it is loading (skeleton), loaded (tiles, 115 px) or empty (the
+   UNAVAILABLE tile), so the board below does not jump when the first index answer arrives. */
+.idxTileSkeleton, .idxGroup > .kpi.idxEmpty { min-height: 115px; }
+.idxTileSkeleton { border: 1px solid var(--line); border-top: 3px solid var(--line); border-radius: 8px; background: linear-gradient(100deg, var(--s1) 30%, var(--s2) 45%, var(--s1) 60%); background-size: 220% 100%; animation: dash-shimmer 1.2s ease-in-out infinite; }
 .kpi { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px 6px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .kpi b { display: block; font-size: 20px; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
 .kpi[data-kpi='needs'] b { font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 16px; }
@@ -134,9 +140,10 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 .contractDetails { font-size: 12px; }
 .contractDetails > summary { cursor: pointer; color: var(--mu); }
 .table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.table th, .table td { padding: 4px 6px; border-top: 1px solid var(--line); text-align: left; vertical-align: middle; height: 28px; }
+.table th, .table td { padding: 4px 3px; border-top: 1px solid var(--line); text-align: left; vertical-align: middle; height: 28px; }
 .table th[scope='row'] { white-space: nowrap; }
 .table th.wrapCell, .table td.wrapCell { white-space: normal; overflow-wrap: anywhere; }
+.table th.wrapCell { overflow-wrap: normal; }
 .table thead th { font-size: 12px; color: var(--dim); font-weight: 600; letter-spacing: .04em; border-top: 0; background: var(--s2); }
 .table td.n, .table th.n { text-align: right; white-space: nowrap; }
 .caption { caption-side: top; text-align: left; font-size: 12px; color: var(--dim); padding: 6px 0 4px; }
@@ -149,19 +156,23 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 .seg button[aria-pressed='true'] { background: var(--s3); color: var(--tx); font-weight: 600; }
 .select { background: var(--s2); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; font-size: 13px; color: var(--tx); min-height: 26px; }
 
-/* heatmap: one flat tile grid that fills the panel; in sector order each sector run starts with a label cell */
+/* Sector cards flow vertically in three columns at every desktop width. */
 .heat { display: flex; flex-direction: column; min-height: 0; }
-.heatScroll { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); grid-auto-rows: minmax(30px, 1fr); gap: 3px; align-content: stretch; }
+.heatScroll { display: block; columns: 3; column-gap: 6px; column-fill: balance; }
+.heatScroll[data-mode='move'] { display: grid; columns: auto; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); grid-auto-rows: minmax(30px, 1fr); gap: 3px; }
 .heatScroll[data-frozen] { filter: grayscale(.85); }
-.heatScroll > .empty { grid-column: 1 / -1; }
-.heatSkeleton { display: contents; }
+.heatScroll > .empty { column-span: all; }
+.heatSkeleton { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
 .heatSkeletonTile { min-height: 30px; border: 1px solid var(--line); border-radius: 4px; background: linear-gradient(100deg, var(--s1) 30%, var(--s2) 45%, var(--s1) 60%); background-size: 220% 100%; animation: dash-shimmer 1.2s ease-in-out infinite; }
 @keyframes dash-shimmer { to { background-position-x: -220%; } }
-.sector { display: contents; }
-.sectorHead { display: flex; flex-direction: column; justify-content: center; gap: 0; font-size: 12px; line-height: 1.2; color: var(--mu); min-width: 0;
-  border-left: 3px solid var(--line2); padding: 1px 4px 1px 6px; overflow: hidden; }
-.sectorHead > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.sector { break-inside: avoid; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; margin-bottom: 2px; padding: 0; border: 1px solid var(--line); border-radius: 5px; }
+.sector:not([data-sector]) { display: contents; }
+.sectorHead { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 4px; font-size: 12px; line-height: 1.2; color: var(--mu); min-width: 0; }
+.sectorHead > span { white-space: nowrap; }
 .sectorHead em { font-style: normal; font-family: 'IBM Plex Mono', monospace; }
+.sector[data-sector] .tile { height: clamp(30px, calc((100cqh - 200px) / 10), 76px); padding: 0; }
+.sector[data-sector] .tileSym { line-height: 14px; }
+.sector[data-sector] .tilePct { line-height: 12px; }
 .tile { min-height: 30px; border: 1px solid var(--line); border-radius: 4px; background: var(--s2); cursor: pointer; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 0 5px; text-align: left; color: var(--tx); min-width: 0; line-height: 1.05; overflow: hidden; }
 .tile[data-stale] { color: var(--mu); border-style: dashed; }
 .tile[data-missing] { color: var(--dim); border-style: dotted; }
@@ -171,12 +182,12 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 /* bars: sectors (diverging around 0) and movers (one scale for both sides) */
 .sectorBars, .barList { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-rows: minmax(24px, 1fr); align-content: stretch; }
 .sectorBars { grid-auto-rows: minmax(32px, auto); align-content: start; }
-.sectorBars li { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(30px, 1fr) 66px 18px; line-height: 1.15; align-items: center; gap: 6px; font-size: 13px; min-width: 0; border-top: 1px solid var(--line); }
+.sectorBars li { display: grid; grid-template-columns: max-content minmax(0, 1fr) 60px 2ch; line-height: 1.15; align-items: center; gap: 6px; font-size: 13px; min-width: 0; border-top: 1px solid var(--line); }
 .sectorBars li:first-child { border-top: 0; }
 .sectorBars small { font-size: 12px; color: var(--dim); text-align: right; }
 .sectorBars li > .num { text-align: right; white-space: nowrap; }
 .sectorBars[data-stale] { opacity: .7; }
-.secName { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; min-width: 0; font-size: 13px; }
+.secName { white-space: nowrap; min-width: 0; font-size: 13px; }
 .divTrack { position: relative; height: 10px; background: var(--s2); border-radius: 3px; }
 .divTrack::after { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--line2); }
 .divTrack i, .barTrack i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
@@ -186,7 +197,7 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 .movers > div { display: flex; flex-direction: column; flex: 1 1 auto; }
 .movers[data-stale] { opacity: .7; }
 .barList { flex: 1; }
-.barList li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(20px, 2fr) minmax(48px, max-content); align-items: center; gap: 6px; font-size: 13.5px; border-top: 1px solid var(--line); min-width: 0; }
+.barList li { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 6px; font-size: 13.5px; border-top: 1px solid var(--line); min-width: 0; }
 .barList li:first-child { border-top: 0; }
 .barList li > button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .barList li > .num { text-align: right; white-space: nowrap; }
@@ -228,16 +239,13 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
   :global(.viewport-layout) :global(.content-wrap) > .root.screen { padding-bottom: 0; }   /* T-533 help gap: the footer row takes it */
   .screen { height: 100%; min-height: 0; overflow: hidden; padding: 4px 4px 2px; gap: 8px; }
   .board { flex: 1 1 0; min-height: 0; display: grid; gap: 8px; align-items: stretch;
-    grid-template-columns: minmax(0, 2.3fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: minmax(0, 1fr); }
+    grid-template-columns: minmax(0, 2.6fr) minmax(0, 1.35fr) minmax(0, .9fr); grid-template-rows: minmax(0, 1fr); }
   .panel { display: flex; flex-direction: column; min-height: 0; height: 100%; overflow: hidden; }
   .cell { display: flex; min-height: 0; min-width: 0; }
   .cell > .panel { flex: 1; }
   .fillBody { flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
   .heat { container: heat / size; }
 }
-/* a short heatmap panel (1366x768 under the shell header) drops the in-grid sector labels so all 50 tiles fit; the
-   tiles stay in sector order, each tile's tooltip names its sector and the Sectors panel beside it has the averages */
-@container heat (max-height: 479px) { .sectorHead { display: none; } }
 /* very short screens: keep panels usable and let the page scroll instead of squeezing them */
 @media (min-width: 1181px) and (max-height: 620px) {
   .screen { height: auto; overflow: visible; }
@@ -276,3 +284,39 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 }
 
 @media (prefers-reduced-motion: reduce) { .root * { transition: none !important; animation: none !important; } }
+
+/* Card freshness is sourced from the same company quotes as the content. */
+.freshChip { border: 1px solid var(--line); border-radius: 999px; padding: 1px 6px; font-size: 12px; color: var(--mu); }
+
+@media (min-width: 1181px) { .heatScroll.fillBody { overflow: hidden; } }
+
+
+
+.sectorBars li, .barList li { column-gap: 4px; }
+
+/* Sectors and movers stack in a vertical column, preserving the desk card's readable width. */
+.marketPanels { display: grid; grid-template-rows: minmax(0, .85fr) minmax(0, 1.15fr); gap: 8px; min-width: 0; min-height: 0; }
+@media (min-width: 1181px) {
+  .marketPanels .movers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  .marketPanels .barList li { column-gap: 0; }
+  .marketPanels .barList li > button { font-size: 13px; }
+  .marketPanels .sectorBars { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(var(--sector-rows), minmax(16px, 1fr)); grid-auto-flow: column; column-gap: 8px; }
+  .marketPanels .sectorBars li { grid-template-columns: max-content minmax(0, 1fr) max-content 2ch; column-gap: 1px; }
+  .marketPanels .barList { grid-auto-rows: minmax(20px, 1fr); min-height: 0; }
+  .marketPanels .movers > div { min-height: 0; }
+  .marketPanels .barList .num { font-size: 12px; }
+}
+@media (min-width: 1181px) and (max-width: 1350px) { .marketPanels .movers { display: flex; } }
+@media (max-width: 1180px) { .marketPanels { display: contents; } }
+
+/* On phones, quoted index cards precede summaries and range figures use separate lines. */
+@media (max-width: 779px) {
+  .idxGroup { order: 0; }
+  .idxRange { flex-direction: column; align-items: flex-start; gap: 0; }
+  .phoneAge { white-space: normal; margin-top: 4px; }
+}
+
+@media (max-width: 779px) {
+  .idxName, .idxChg { white-space: normal; overflow: visible; text-overflow: clip; }
+  .idxWhy { display: none; }
+}

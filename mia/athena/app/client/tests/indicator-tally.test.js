@@ -27,3 +27,36 @@ describe('indicator tally (D-008)', () => {
     expect(computeIndicatorTally({ summary: {}, strategies: [] }, null).rating).toContain('no indicators available');
   });
 });
+
+
+describe('signal calendar dates in India', () => {
+  const now = Date.parse('2026-10-15T01:00:00+05:30');
+  const factor = (date, at = now) => computeIndicatorTally({strategies: [
+    {name: 'SIMULATED EMA cross', signals: [{signal: 'BUY', date}]},
+  ]}, null, at).factors[0];
+
+  it('calls a date-only signal today before UTC midnight without a clock-skew title', () => {
+    expect(factor('2026-10-15').note).toContain('last signal today');
+    expect(factor('2026-10-15').ageTitle).toBeUndefined();
+  });
+  it.each([['2026-10-14', 1], ['2026-10-13', 2], ['2026-09-30', 15]])(
+    'counts %s in India calendar days', (date, days) => {
+      expect(factor(date).note).toContain(`last signal ${days}d ago`);
+      expect(factor(date).ageTitle).toBeUndefined();
+    },
+  );
+  it('changes the date at India midnight, including month/year and leap-day boundaries', () => {
+    expect(factor('2026-12-31', Date.parse('2027-01-01T00:01:00+05:30')).note).toContain('last signal 1d ago');
+    expect(factor('2024-02-28', Date.parse('2024-03-01T00:01:00+05:30')).note).toContain('last signal 2d ago');
+  });
+  it('keeps full timestamp age and source clock-skew behaviour', () => {
+    expect(factor('2026-10-14T01:00:00+05:30').note).toContain('last signal 1d ago');
+    expect(factor('2026-10-15T01:00:06+05:30')).toMatchObject({
+      note: 'last signal 0 s ago · no backtest win rate', ageTitle: 'source clock ahead of this PC by 6 s',
+    });
+  });
+  it.each(['2026-02-30', '2026-10-16', '', null])('does not invent an age for %s', date => {
+    expect(factor(date).note).toContain('last signal date unknown');
+    expect(factor(date).ageTitle).toBeUndefined();
+  });
+});

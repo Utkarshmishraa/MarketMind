@@ -8,8 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 UNITS = ROOT / "mia/deploy/systemd"
 
-LONG_RUNNING = ("mia-orchestrator", "mia-tracker", "mia-athena", "mia-client", "mia-collector", "mia-insight-data",
-                "mia-insight")
+LONG_RUNNING = ("mia-orchestrator", "mia-tracker", "mia-athena", "mia-client", "mia-collector", "mia-insight-data")
+# T-899 (17 Oct 2026): mia-insight (:4173 Project insight copy) retired, its unit template removed
 RETIRED = ("mia-insight-reference", "mia-insight-compare")   # T-594 (D-34)
 
 

@@ -271,7 +271,7 @@ export default function TradeFile({row, ctx}) {
   const levelsLead = lv.available ? `MIA's rule stop is ₹${fmtPrice(lvStop?.value)}${lvT1 ? ` and its first target ₹${fmtPrice(lvT1.value)}` : ''}, measured from your entry (decision support, not advice).`
     : `MIA rule levels are ${UNAVAILABLE} for this trade (the reason is under Details).`;
   const entryStop = entryStopOf(open ? p : {...p, exit_at: p.exit_at ?? null});
-  const riskLead = entryStop.stop != null ? `Your stop at entry was ₹${fmtPrice(entryStop.stop)} (${stopSourceWord(entryStop.source)}): a loss to there is 1 trade R, the risk you planned.`
+  const riskLead = entryStop.stop != null ? `Your stop at entry was ₹${fmtPrice(entryStop.stop)} (${stopSourceWord(entryStop.source)}). A loss down to the stop is 1 trade R: the risk you planned.`
     : `No stop was recorded at entry, so trade R is ${UNKNOWN}.`;
   const qtyAbs = isNum(p.quantity) ? Math.abs(Number(p.quantity)) : null;
   // T-796: this leg's figures are MIA's (lots still open, FIFO); Kite's own position figures follow when read.

@@ -34,6 +34,7 @@ export async function loadPtConfig(dir = configDir()) {
   };
   return {
     calendar: base.calendar,
+    schedule: base.schedule,   // T-906: the manual journal's fill window (trading_window of the trade's own session)
     staleSeconds: base.staleSeconds,
     loadedAt: base.loadedAt,
     facts: {

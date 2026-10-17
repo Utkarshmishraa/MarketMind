@@ -57,7 +57,6 @@ def test_current_operator_docs_describe_only_the_kite_insight_service():
         "mia/SKILL.md",
         "mia/SERVICE_RESPONSIBILITIES.md",
         "mia/.claude/agents/mia-architecture.md",
-        "mia/insight-reference/README.md",
     )
     for path in paths:
         source = read(path)
@@ -82,3 +81,8 @@ def test_installer_retirement_is_idempotent_and_logged():
         assert 'info "Retired Insight comparison units removed (D-34):' in block, installer
         assert "already absent" in block and '>>"$LOG"' in block, installer
         assert source.index("# T-594 (D-34)") < source.rindex("systemctl daemon-reload"), installer
+
+
+def test_t901_the_insight_reference_folder_is_deleted():
+    """T-901 / R-107 (17 Oct 2026): the friend's Insight copy is deleted, not just documented as retired."""
+    assert not (ROOT / "mia" / "insight-reference").exists()

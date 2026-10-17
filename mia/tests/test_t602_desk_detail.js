@@ -19,10 +19,13 @@ const card = (over = {}) => ({event_id: 'e1', status: 'PENDING_APPROVAL', catego
   risk_gate: {verdict: 'PASS', checks: []}, liquidity: {verdict: 'OK', bid: 101, ask: 101.5, as_of: iso(0.1), lot_size: 65}, ...over});
 const SIZING = {fit: 'FITS', lots_that_fit: 1, lots_that_fit_by_risk: 4, text: 'Lots that fit: 1 (by risk 4).', loss_per_lot_at_stop: 1300, unavailable: {}, notes: []};
 const BACKTEST = {primary: 'MODELLED', layers: {MODELLED: {symbol: {development: {n: 42, expectancy_rupees: -120}}}}};
-const src = item => ({session: {mode: 'LIVE', calendar_verified: true, schedule}, limits: {}, budget: {one_r: 6000},
+// T-900: a loaded GET /family-evidence answer (T-870): without it the Measured line rightly says "loading…"
+const FAMILY_EVIDENCE = {families: {STAGED_BREAKOUT: {label: 'Staged breakout', basis: 'SIM previous-day high breakout', source: 'SIM fixture',
+  status: 'UNCALIBRATED', edge: {verdict: 'NOT_MEASURED', verdict_reason: 'no study in the SIM fixture'}}}};
+const src = (item, extra = {}) => ({session: {mode: 'LIVE', calendar_verified: true, schedule}, limits: {}, budget: {one_r: 6000}, ...extra,
   monitor: {version: 'v1', view: 'desk', config: {}, alerts_policy: {enabled: false}, active: [], waiting: [], queue: {items: [item], blocked: [], held: [], watch: []}, alerts: []}});
-const steps = item => {
-  const s = src(item);
+const steps = (item, extra) => {
+  const s = src(item, extra);
   const d = M.buildDesk(s, {now: NOW});
   const row = d.byKey.get('q:e1');
   assert.ok(row, 'the card is on the desk');
@@ -48,9 +51,14 @@ test('failed read: UNAVAILABLE with the reason, on the backtest line and in the 
 });
 
 test('evidence merged: the server sizing and the backtest show; no loading or failure text', () => {
-  const all = steps(card({_detail: 'ok', sizing: SIZING, backtest: BACKTEST}));
+  const merged = card({_detail: 'ok', sizing: SIZING, backtest: BACKTEST});
+  merged.payload = {...merged.payload, family: 'STAGED_BREAKOUT'};
+  const all = steps(merged, {familyEvidence: FAMILY_EVIDENCE});
   const ev = text(step(all, 'evidence')), risk = text(step(all, 'risk'));
   assert.match(ev, /n 42/);
+  // T-900: the separate family-evidence source is loaded too, so its line states the result, not "loading"
+  assert.match(ev, /"k":"Rule basis","v":"SIM previous-day high breakout"/);
+  assert.match(ev, /"k":"Measured","v":"not measured"/);
   assert.match(risk, /Lots that fit: 1/);
   assert.doesNotMatch(ev + risk, /loading|evidence read failed/i);
 });

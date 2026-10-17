@@ -9,11 +9,9 @@ import {
   breadthView, fromOpen, indexName, eventsView, ageText,
 } from '../components/dashboard-v2/model.js';
 import { sectionValue } from '../components/dashboard-v2/server-config.js';
-import { pickDashMode, queryChoice } from '../components/dashboard-v2/switch.js';
 import { readLearn, writeLearn } from '../components/dashboard-v2/teaching.js';
 import { POLL_PATHS } from '../components/dashboard-v2/useDashV2.js';
 import { buildView, DashboardView } from '../components/dashboard-v2/DashboardV2.jsx';
-import DashSwitch from '../components/dashboard-v2/DashSwitch.jsx';
 import { DrawerBody, liveChartHref } from '../components/dashboard-v2/ResearchDrawer.jsx';
 import LiveValue, {nextTick} from '../components/dashboard-v2/LiveValue.jsx';
 import {dashboardPollIntervals, startPolling} from '../components/dashboard/useDashboardData.js';
@@ -319,6 +317,12 @@ describe('UNAVAILABLE paths', () => {
     expect(yourDayView(monitor)).toMatchObject({ main: '−₹331.96', sub: 'realised net · open +₹356.75 gross' });
     expect(yourDayView({ closed_today: { day: { trades: 1, closed_net: -1 } } }).main).toBe('UNAVAILABLE: no Tracker contract rows');
     expect(readinessLine(null, 'HTTP 502').text).toBe('Checks UNAVAILABLE · HTTP 502');
+    // T-663: while /session/today loads, the top bar keeps the one-line readiness reserve, never a loading-time UNAVAILABLE
+    const loading = page(ist(D, '11:00:00'), { today: { data: null, error: '' } });
+    expect(loading.view.readiness).toBeNull();
+    expect(loading.html).toContain('readinessReserve');
+    expect(loading.html).not.toContain('session checks unreadable');
+    expect(page(ist(D, '11:00:00'), { today: { data: null, error: 'HTTP 502' } }).view.readiness.text).toBe('Checks UNAVAILABLE · HTTP 502');
     expect(breadthView({ data: {} }).main).toBe('UNAVAILABLE');
     expect(eventsView(null, 'timed out').text).toBe('UNAVAILABLE · timed out');
     expect(eventsView({ calendar: { events_today: [] } }).text).toContain('does not mean "safe"');
@@ -378,37 +382,15 @@ describe('no chart request before opening; research drawer on demand', () => {
   });
 });
 
-describe('the switch (?dash=v1 or v2, remembered; v2 is the default since D-30, 9 Oct)', () => {
-  const store = (initial = {}) => { const m = new Map(Object.entries(initial)); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), m }; };
-  it('query wins and is remembered; no query uses the remembered choice; default and storage failure are v2', () => {
-    const s = store();
-    expect(pickDashMode('v2', s)).toBe('v2');
-    expect(s.m.get('mia.dash')).toBe('v2');
-    expect(pickDashMode(null, s)).toBe('v2');
-    expect(pickDashMode('v1', s)).toBe('v1');
-    expect(s.m.get('mia.dash')).toBe('v1');
-    expect(pickDashMode(null, s)).toBe('v1');
-    expect(pickDashMode(null, store())).toBe('v2');
-    expect(pickDashMode(null, { getItem: () => { throw new Error('blocked'); } })).toBe('v2');
-    expect(pickDashMode('v2', { setItem: () => { throw new Error('blocked'); } })).toBe('v2');
-    expect(queryChoice(['v2'])).toBe('v2');
-    expect(queryChoice('v3')).toBeNull();
+describe('one canonical dashboard', () => {
+  it('mounts the dashboard directly, regardless of retired query and storage choices', () => {
+    const source = readFileSync(path.resolve(here, '../app/dashboard/page.jsx'), 'utf8');
+    expect(source).toContain('<DashboardV2 config={config} />');
+    expect(source).not.toMatch(/DashSwitch|pickDashMode/);
   });
-  it('renders nothing until the remembered choice is known, and v2 for ?dash=v2', () => {
-    expect(renderToStaticMarkup(<DashSwitch query={null} config={config} />)).toBe('');
-    const v2 = renderToStaticMarkup(<DashSwitch query="v2" config={config} />);
-    expect(v2).toContain('The market in one line');
-    expect(v2).toContain('Current dashboard');
-  });
-  it('the page mounts the switch and keeps the current dashboard as the default', () => {
-    const src = readFileSync(path.resolve(here, '../app/dashboard/page.jsx'), 'utf8');
-    expect(src).toContain('DashSwitch');
-    const sw = readFileSync(path.resolve(here, '../components/dashboard-v2/DashSwitch.jsx'), 'utf8');
-    expect(sw).toContain('<SignalHeatmapDashboard />');
-  });
-  it('the "Try the new dashboard layout" link uses the readable accent colour, not the default dark blue (rehearsal 9 Oct)', () => {
-    const sw = readFileSync(path.resolve(here, '../components/dashboard-v2/DashSwitch.jsx'), 'utf8');
-    expect(sw).toMatch(/href="\?dash=v2" style=\{\{color: 'var\(--accent/);
+  it('does not offer a link to the retired layout', () => {
+    const {html} = page(ist(D, '11:00:00'));
+    expect(html).not.toContain('?dash=v1');
   });
 });
 

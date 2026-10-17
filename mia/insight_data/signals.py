@@ -35,7 +35,10 @@ Definitions
 - ADX          = Wilder's ADX(14) on the 5-minute bars; velocity = WEAK / MODERATE / STRONG from ADX bands 20 and 25.
 - Confluence    = weighted mean of group scores; a group score = 50 + 50 x mean over INDEPENDENT SOURCES of the weighted mean
                   of that source's component votes (+1/0/-1): each source (price trend, OI level, OI change, build-up) counts
-                  once. The score is an agreement index, not a probability.
+                  once. The score is an agreement index, not a probability. The spot's place between the largest-OI strikes
+                  and max pain are shown, never voted (T-898: no evidence either moves price, so they carry no direction).
+- Change window = since the first recorded snapshot of the same session day (`change_window` label in every payload),
+                  never "vs the previous session" (T-898); only the live chain's OI change is vs the previous close.
 """
 from __future__ import annotations
 
@@ -47,12 +50,20 @@ from pathlib import Path
 
 import yaml
 
-from insight_data.options import (DEFAULT_WALL_WEAK_MARGIN_PCT, IST, MAX_PAIN_CAVEAT, MAX_PAIN_DEFINITION, _norm_cdf, bs_price,
-                                  buildup, wall_summary, years_to_expiry)
+from insight_data.options import (DEFAULT_WALL_WEAK_MARGIN_PCT, IST, MAX_PAIN_CAVEAT, MAX_PAIN_DEFINITION, RISK_FREE_RATE, _norm_cdf,
+                                  bs_price, buildup, wall_summary, years_to_expiry)
 
 CONFIG_PATH = Path(os.getenv("INSIGHT_SIGNALS_CONFIG") or Path(__file__).resolve().parent.parent / "config" / "insight_signals.yaml")
 
-# Fallbacks only if the YAML is missing or a key is deleted; the YAML is the documented source.
+# T-898 (audit M4, 17 Oct 2026): the ONE PCR band of Market Insight (service votes and the page's PCR words). No primary
+# source publishes PCR cut-offs (NSE / Zerodha Varsity give the ratio, not levels), so the band is UNCALIBRATED; the client
+# copy is lib/labels.js PCR_BAND and tests/test_t898_insight_truth.py pins the two (and config/insight_signals.yaml) together.
+PCR_BAND = {"bullish_above": 1.2, "bearish_below": 0.8, "calibrated": False}
+# T-898: every unsourced cut-off the page prints, named once so the payloads can carry them with the UNCALIBRATED flag.
+UNCALIBRATED = "UNCALIBRATED"
+
+# Fallbacks only if the YAML is missing or a key is deleted; the YAML is the documented source. Every cut-off below is
+# UNCALIBRATED (no primary source; nothing fitted to outcomes): bias 65/55/45/35, direction 60/40, rule scores 65/55.
 DEFAULTS: dict = {
     "analysis_steps": 5, "change_window": "session", "warmup_days": 2, "bar_minutes": 5, "min_snapshots": 2,
     "stale_after_seconds": 120,
@@ -61,7 +72,7 @@ DEFAULTS: dict = {
     "confluence_weights": {"positioning": 35, "price_action": 30, "wall_proximity": 15, "straddle_decay": 20},
     "component_weights": {"pcr_oi": 1, "pcr_volume": 1, "writer_pressure": 1, "buildup_flow": 1, "underlying_alphatrend": 1,
                           "underlying_trenddir": 1, "option_trend": 1, "wall_position": 1, "max_pain_gravity": 0.5},
-    "votes": {"pcr_bullish_above": 1.2, "pcr_bearish_below": 0.8, "balance_threshold": 0.2, "wall_near": 0.25,
+    "votes": {"pcr_bullish_above": PCR_BAND["bullish_above"], "pcr_bearish_below": PCR_BAND["bearish_below"], "balance_threshold": 0.2, "wall_near": 0.25,
               "max_pain_min_steps": 1},
     "strike_component_weights": {"ce_buildup": 1, "pe_buildup": 1, "oi_change_balance": 1, "underlying_alphatrend": 1,
                                  "underlying_trenddir": 1, "option_trend": 1},
@@ -471,8 +482,11 @@ def bias_label(score, bands: dict) -> tuple[str, str]:
     return "NEUTRAL", "badge-neutral"
 
 
-def pop_between(spot, low, high, iv_pct, years, rate=0.065):
-    """Risk-neutral (zero-edge) lognormal probability that the underlying finishes between two prices."""
+def pop_between(spot, low, high, iv_pct, years, rate=None):
+    """Risk-neutral (zero-edge) lognormal probability that the underlying finishes between two prices.
+    T-898 (audit M33): the rate is the one dated rate IV is solved at (market_rates.risk_free_rate(), via options); it was
+    a hard-coded 0.065 while IV used 0.052, so one card mixed two rates."""
+    rate = RISK_FREE_RATE if rate is None else rate
     if not all(isinstance(v, (int, float)) and v > 0 for v in (spot, low, high, iv_pct, years)) or low >= high:
         return None
     sig = iv_pct / 100.0 * math.sqrt(years)
@@ -482,7 +496,9 @@ def pop_between(spot, low, high, iv_pct, years, rate=0.065):
     return max(0.0, min(1.0, above(low) - above(high)))
 
 
-def delta_of(spot, strike, years, iv_pct, call: bool, rate=0.065):
+def delta_of(spot, strike, years, iv_pct, call: bool, rate=None):
+    """Black-Scholes delta on spot, no dividend yield, at the same dated rate as IV (T-898, audit M33)."""
+    rate = RISK_FREE_RATE if rate is None else rate
     if not all(isinstance(v, (int, float)) and v > 0 for v in (spot, strike, years, iv_pct)):
         return None
     sig = iv_pct / 100.0
@@ -540,6 +556,21 @@ def _step(strikes) -> float | None:
     return max(set(gaps), key=gaps.count) if gaps else None
 
 
+CHANGE_BASIS = "OI and price change since the first recorded snapshot of the same session day (same expiry); not vs the previous session"
+
+
+def change_window_label(first_at: datetime | None, window, now: datetime | None = None) -> str:
+    """T-898 (audit M18): the words for what OI / price changes and build-up classes are measured against. The window is
+    the first recorded snapshot of the SAME day (config change_window: session), or the last N minutes; never the previous
+    session. "today" only when that day is the reader's IST date, else the date is named."""
+    if first_at is None:
+        return "no same-day baseline yet (needs >= 2 recorded snapshots of the session)"
+    at = first_at.astimezone(IST)
+    day = "today" if now is not None and at.date() == now.astimezone(IST).date() else f"on {at:%d %b}"
+    since = f"since {at:%H:%M} {day}"
+    return since if window == "session" else f"over the last {window} min ({since})"
+
+
 def _insufficient(symbol, reason, **meta) -> dict:
     return {"symbol": symbol, "status": "INSUFFICIENT_DATA", "reason": reason, "snapshots_used": 0, **meta}
 
@@ -593,7 +624,8 @@ def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: dat
     atm = last.atm if last.atm is not None else (min(last.rows, key=lambda k: abs(k - last.spot)) if last.rows else None)
     meta = {"symbol": symbol, "snapshot_last": last.at.isoformat(), "snapshot_first": first.at.isoformat() if first else None,
             "session_day": session_day, "expiry": last.expiry, "spot": last.spot, "atm": atm, "step": step,
-            "used_live_chain": used_live}
+            "used_live_chain": used_live, "change_basis": CHANGE_BASIS,
+            "change_window": change_window_label(first.at if first else None, window, now)}
     if not last.rows or step is None or atm is None:
         return _insufficient(symbol, "latest snapshot has no option rows or only one strike", **meta)
 
@@ -708,7 +740,8 @@ def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: dat
     why_hist = f"needs >= {cfg['min_snapshots']} snapshots of the session with the same expiry (have {n_used})"
     comps = [
         _comp("pcr_oi", "positioning", f"PCR (OI) ATM+-{n}", pcr_oi, vote_band(pcr_oi, v["pcr_bullish_above"], v["pcr_bearish_below"]),
-              f"PE OI {fmt_qty(pe_oi)} / CE OI {fmt_qty(ce_oi)}; >= {v['pcr_bullish_above']} bullish, <= {v['pcr_bearish_below']} bearish",
+              f"PE OI {fmt_qty(pe_oi)} / CE OI {fmt_qty(ce_oi)}; >= {v['pcr_bullish_above']} bullish, <= {v['pcr_bearish_below']} bearish "
+              f"({UNCALIBRATED} cut-offs: no primary source)",
               reason="no OI on the call side" if pcr_oi is None else None),
         _comp("pcr_volume", "positioning", f"PCR (volume) ATM+-{n}", pcr_vol,
               vote_band(pcr_vol, v["pcr_bullish_above"], v["pcr_bearish_below"]),
@@ -741,16 +774,20 @@ def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: dat
                        None if opt_mean is None else round(opt_mean, 2), None if opt_mean is None else
                        (1 if opt_mean >= 0.5 else -1 if opt_mean <= -0.5 else 0),
                        f"CE {atm_ce.get('state')}, PE {atm_pe.get('state')}", reason=None if opt_votes else "ATM option bars too few"))
-    comps.append(_comp("wall_position", "wall_proximity", "Spot inside the OI-wall corridor", None if wall_pos is None else round(wall_pos, 3),
-                       None if wall_pos is None else (0 if wall_pos < 0 or wall_pos > 1 else 1 if wall_pos <= v["wall_near"]
-                                                      else -1 if wall_pos >= 1 - v["wall_near"] else 0),
-                       f"support {sup} / resistance {res}; near support = bullish, near resistance = bearish, outside = 0",
-                       reason=None if wall_pos is not None else "support and resistance walls not both defined"))
+    # T-898 (audit M11 / M16, lead decision 17 Oct): the spot's place between the largest PE OI and CE OI strikes and max pain
+    # are DISPLAYED FACTS, never votes. Both carried a direction ("near the put wall = bullish", "max-pain pull") next to the
+    # page's own caveats that there is no evidence for either effect. Vote 0 and directional=False: no weight, no score.
+    comps.append(_comp("wall_position", "wall_proximity", "Spot between the largest PE OI and CE OI strikes (shown, not voted)",
+                       None if wall_pos is None else round(wall_pos, 3), None if wall_pos is None else 0,
+                       f"largest PE OI {sup} / largest CE OI {res}; position 0 = at the PE strike, 1 = at the CE strike. "
+                       "Not in the score: largest OI by strike is not shown to act as support or resistance",
+                       reason=None if wall_pos is not None else "largest PE OI and CE OI strikes not both defined", directional=False))
     mp_steps = None if mp is None else (mp - last.spot) / step
-    comps.append(_comp("max_pain_gravity", "wall_proximity", "Max-pain pull", None if mp is None else mp,
-                       None if mp_steps is None else (1 if mp_steps >= v["max_pain_min_steps"] else -1 if mp_steps <= -v["max_pain_min_steps"] else 0),
-                       f"max pain {mp} vs spot {last.spot:g} ({'n/a' if mp_steps is None else f'{mp_steps:+.1f}'} strikes); {MAX_PAIN_CAVEAT}",
-                       reason=None if mp is not None else "no strike with OI on both sides"))
+    comps.append(_comp("max_pain_gravity", "wall_proximity", "Max pain vs spot (shown, not voted)", None if mp is None else mp,
+                       None if mp_steps is None else 0,
+                       f"max pain {mp} vs spot {last.spot:g} ({'n/a' if mp_steps is None else f'{mp_steps:+.1f}'} strikes); not in the score. "
+                       f"{MAX_PAIN_CAVEAT}",
+                       reason=None if mp is not None else "no strike with OI on both sides", directional=False))
     combined = combine(comps, cfg)
     score = combined["score"]
     gband = cfg["direction_bands"]

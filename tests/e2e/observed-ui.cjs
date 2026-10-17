@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const DASH = path.resolve(__dirname, '../../mia/orchestrator/dashboard');
-const LIB = path.resolve(__dirname, '../../mia/Project insight/lightweight-charts.js');
+const LIB = path.resolve(__dirname, '../../mia/orchestrator/dashboard/vendor/lightweight-charts.js');
 const PW = process.env.PLAYWRIGHT_MODULE || '/opt/marketmind/mia/athena/app/client/node_modules/@playwright/test';
 const SHOTS = process.env.SHOTS || path.resolve(__dirname, '../../evidence/private/ui-review/observed');
 const sleep = ms => new Promise(r => setTimeout(r, ms));

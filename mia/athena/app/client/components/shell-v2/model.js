@@ -208,7 +208,8 @@ export function modeView(overview) {
   const safe = mode === 'SHADOW' && forwarding === 'off';
   // T-607: the one-row header shows the short form; forwarding is named whenever it is not the safe OFF
   const short = safe ? mode : `${mode || 'mode ?'} · fwd ${fwdText}`;
-  return {text: `${mode || 'mode ?'} · forwarding ${fwdText} · no orders`, short, tone: safe ? 'info' : 'action', mode, forwarding};
+  return {text: `${mode || 'mode ?'} · forwarding ${fwdText} · no orders`, short,
+    phone: `${mode || 'mode ?'} · fwd ${fwdText}`, tone: safe ? 'info' : 'action', mode, forwarding};
 }
 
 /** T-607: the phase pill's short form for the one-row header (the head of the label, e.g. "IN SESSION", "UNVERIFIED"). */

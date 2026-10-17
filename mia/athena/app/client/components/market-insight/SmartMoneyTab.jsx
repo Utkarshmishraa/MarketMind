@@ -5,7 +5,7 @@ import { AGREEMENT_LABEL, AGREEMENT_NOTE } from './lib/labels';
 
 // Original smart_money.js (SMART MONEY & WALLS), per symbol: header with spot, the "institutional conviction" dial
 // with bias and label, net capital flow (PE writing flow, CE writing flow, bias) and defense walls & straddle (range,
-// put support floor, call resistance, ATM straddle with decay). T-372: the dial is the service's agreement index of
+// largest put OI, largest call OI, ATM straddle with decay; T-898: OI shows neither a floor nor a resistance). T-372: the dial is the service's agreement index of
 // the classed OI-change premium (conviction_score is an alias of it), "writing flow" is the SHORT_BUILDUP class
 // premium, consistent with writing, and nothing here is a statement about institutions. Walls come from OI analytics.
 
@@ -39,10 +39,10 @@ export function SmartMoneyBlock({ symbol, sm, oiData, error, loading, session, n
         {d.by_class_cr ? <div className={`${s.tiny} ${s.muted}`}>By class: {Object.entries(d.by_class_cr).map(([k, v]) => `${enumLabel(k)} ${crore(v)}`).join(' · ')}</div> : null}
         {d.flow_definition ? <p className={s.caveat}>{d.flow_definition}</p> : null}
       </Panel>
-      <Panel title="OI walls & straddle" actions={<Pill tone="watch">RANGE: {isNum(walls.wall_range_pts) ? `${walls.wall_range_pts} PTS` : DASH}</Pill>}>
+      <Panel title="Largest OI & straddle" actions={<Pill tone="watch">RANGE: {isNum(walls.wall_range_pts) ? `${walls.wall_range_pts} PTS` : DASH}</Pill>}>
         <div className={s.stats}>
-          <Stat label="Put support floor (largest put OI)" tone="bull" value={walls.support_strike != null ? `${fmtStrike(walls.support_strike)} PE` : DASH} sub={enumLabel(walls.support_strength)} />
-          <Stat label="Call resistance (largest call OI)" tone="bear" value={walls.resistance_strike != null ? `${fmtStrike(walls.resistance_strike)} CE` : DASH} sub={enumLabel(walls.resistance_strength)} />
+          <Stat label="Largest put OI" value={walls.support_strike != null ? `${fmtStrike(walls.support_strike)} PE` : DASH} sub={enumLabel(walls.support_strength)} />
+          <Stat label="Largest call OI" value={walls.resistance_strike != null ? `${fmtStrike(walls.resistance_strike)} CE` : DASH} sub={enumLabel(walls.resistance_strength)} />
           <Stat label="ATM straddle" tone="watch" value={straddle ? `${rupees(straddle.combined_premium)} (${isNum(straddle.decay_pct) ? `${straddle.decay_pct}%` : DASH})` : DASH}
             sub={straddle ? `${enumLabel(straddle.status)}${isNum(straddle.atm_strike) ? ` · ATM ${fmtStrike(straddle.atm_strike)}` : ''}` : undefined} />
         </div>

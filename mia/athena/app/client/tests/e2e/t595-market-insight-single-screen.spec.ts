@@ -70,13 +70,14 @@ test('T-584 Market insight uses fixed-size value, basis and age skeletons while 
   await expect(spot.locator('[class*="bandValue"]')).toContainText('25,010.5');
 });
 
-test('T-584 closed Market insight shows the 15:30 age label in a neutral state', async ({page}) => {
+test('T-584 closed Market insight shows a neutral CLOSED chip (T-895: the payload stamp, never a constant 15:30)', async ({page}) => {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date('2026-10-07T18:05:00+05:30'));
   await mockInsight(page, {session: F.CLOSED});
   await page.goto('/market-insight?mi=v2');
   const spot = page.locator('[data-card="spot"]');
-  await expect(spot.locator('[class*="bandAge"]')).toContainText('closed · 15:30', {timeout: 30_000});
+  await expect(spot.locator('[data-fresh]')).toHaveText('◷ CLOSED · time n/a', {timeout: 30_000});
+  await expect(page.locator('[data-card="pcr"] [data-fresh]')).toHaveText('◷ CLOSED · as of 10:04');
   await expect(spot).toHaveAttribute('data-stale', 'false');
 });
 
@@ -124,10 +125,10 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await page.goto('/market-insight?mi=v2');
     const root = page.getByTestId('market-insight-screen');
     await expect(root).toBeVisible({timeout: 30_000});
-    await expect(page.getByRole('img', {name: /Open interest butterfly chart/})).toBeVisible();
+    await expect(page.getByRole('img', {name: /OI ladder/})).toBeVisible();   // T-895: the ladder replaced the butterfly
     // T-608: the questions are tabs (short label + the full question in the accessible name)
     await expect(page.getByRole('tab', {name: /Where is open interest concentrated\?/})).toBeVisible();
-    await expect(page.getByText('Table · open interest by strike', {exact: false})).toBeVisible();
+    await expect(page.locator('[data-drawer-launcher="oiTable"]')).toBeVisible();   // T-895: the strike table opens as a drawer
     const shot = await page.screenshot();
     await info.attach(`market-insight-v2-${width}`, {body: shot, contentType: 'image/png'});
     const facts = await page.evaluate(() => {
@@ -135,7 +136,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
       const pageScroll = document.documentElement.scrollHeight > innerHeight + 1 || document.documentElement.scrollWidth > innerWidth + 1;
       const content = root.getBoundingClientRect();
       return {pageScroll, rootTop: content.top, rootBottom: content.bottom, viewport: innerHeight,
-        visual: root.querySelector('[aria-label^="Open interest butterfly chart"]')?.getBoundingClientRect().toJSON(),
+        visual: root.querySelector('[data-testid="mi-ladder"]')?.getBoundingClientRect().toJSON(),
         question: root.querySelector('[aria-label="Questions"]')?.getBoundingClientRect().toJSON()};
     });
     expect(facts.pageScroll, 'the page itself must remain on one screen').toBe(false);

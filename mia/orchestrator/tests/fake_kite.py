@@ -89,14 +89,18 @@ class FakeKite:
             if day.weekday() < 5 and (self.sessions is None or day in self.sessions or day == SESSION):
                 clock = at_ist(day, "09:15")
                 close = at_ist(day, "15:30")
-                index = 0
                 while clock < close:
                     if clock >= start and clock + timedelta(minutes=step) <= end:
                         minutes = (clock - at_ist(day, "09:15")).total_seconds() / 60
                         price = self.price_at(token, minutes, day == SESSION)
-                        out.append(Bar(clock, price, price + 0.03, price - 0.03, price, 1000 + index))
+                        # T-900: one volume model for every interval: minute m of the session trades 1000 + m, and
+                        # a longer bar carries the sum of its minutes (was 1000 + bar index for every interval, so a
+                        # 5-minute bucket of 1-minute bars was ~5x the same slot's 5-minute bar of earlier sessions
+                        # and the T-876 time-of-day relative volume saw a permanent 5x surge)
+                        first = int(minutes)
+                        volume = sum(1000 + first + j for j in range(step))
+                        out.append(Bar(clock, price, price + 0.03, price - 0.03, price, volume))
                     clock += timedelta(minutes=step)
-                    index += 1
             day += timedelta(days=1)
         return out
 

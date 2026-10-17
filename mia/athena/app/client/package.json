@@ -5,12 +5,12 @@
 	"dependencies": {
 		"@tanstack/react-query": "^5.101.4",
 		"lightweight-charts": "^5.2.0",
-		"next": "14.2.5",
+		"next": "14.2.35",
 		"react": "18.3.1",
 		"react-dom": "18.3.1",
 		"react-is": "^19.2.7",
 		"recharts": "^3.9.1",
-		"xlsx": "^0.18.5"
+		"xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
 	},
 	"devDependencies": {
 		"@axe-core/playwright": "^4.13.0",
@@ -28,5 +28,8 @@
 		"start": "next start",
 		"test": "vitest run",
 		"test:e2e": "playwright test"
+	},
+	"overrides": {
+		"tinypool": "2.1.2"
 	}
 }

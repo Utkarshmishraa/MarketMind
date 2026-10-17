@@ -59,7 +59,8 @@ def offending_lines(text: str, units: list[str]) -> list[str]:
     bad = []
     for raw in text.splitlines():
         line = strip_comment(raw)
-        if not any(n in line for n in names):
+        # T-899: a whole unit name, not a prefix of a live one (mia-insight must not match mia-insight-data)
+        if not any(re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", line) for n in names):
             continue
         if is_removal_loop(line, units):
             continue
@@ -75,6 +76,7 @@ def scanned_files():
         for p in sorted(base.rglob("*")):
             rel = p.relative_to(ROOT).as_posix()
             if (not p.is_file() or p.suffix not in SCANNED_SUFFIXES or "__pycache__" in rel or "/tests/" in f"/{rel}"
+                    or "/.docker-context/" in f"/{rel}"   # git-ignored build cache (T-901); the gate never has it
                     or rel in ALLOWED_TO_NAME):
                 continue
             yield rel, p
@@ -119,7 +121,8 @@ def test_detector_fails_on_the_pre_t594_installer_lines():
     ])
     assert len(offending_lines(old, retired_units())) == 6
     # A removal loop that sneaks in a live unit is not a removal loop.
-    assert offending_lines("for unit in mia-insight-reference.service mia-insight.service; do", retired_units())
+    # T-899: mia-insight is retired now, so the live example is mia-insight-data
+    assert offending_lines("for unit in mia-insight-reference.service mia-insight-data.service; do", retired_units())
     # Comments and the pure removal loop are allowed.
     ok = "# mia-insight-reference was retired\nfor unit in mia-insight-compare.timer mia-insight-reference.service; do"
     assert offending_lines(ok, retired_units()) == []

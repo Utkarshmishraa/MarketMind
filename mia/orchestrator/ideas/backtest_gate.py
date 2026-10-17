@@ -38,7 +38,7 @@ SCHEMA = 1
 ELIGIBLE, HOLD, NOT_APPLICABLE = "ELIGIBLE", "HOLD", "N/A"
 MODES = ("off", "shadow", "enforce")
 DIRECTION = {"CE": 1, "BUY": 1, "PE": -1, "SELL": -1}
-INDEX_DAILY = {"NIFTY": "NIFTY_50", "NIFTY 50": "NIFTY_50"}   # IdeaStore daily-bar key of the index underlying
+from market_contracts.kite_names import index_daily_key   # T-905: IdeaStore daily-bar key of an index (one home)
 REQUIRED = ("min_trades", "min_sessions", "min_t_stat", "min_t1_rate", "min_expectancy_rupees", "min_expectancy_ci_low_rupees",
             "min_stressed_expectancy_rupees", "max_drawdown_r", "min_walk_forward_positive_share",
             "max_stats_age_sessions", "layers")
@@ -98,7 +98,7 @@ def subject(idea: dict) -> dict:
     symbol = str((contract.get("underlying") if option else None) or idea.get("symbol") or "")
     side = str(contract.get("option_type") if option else idea.get("side") or "")
     return {"symbol": symbol, "side": side, "family": idea.get("family"), "kind": idea.get("kind"),
-            "daily_symbol": INDEX_DAILY.get(symbol, INDEX_DAILY.get(str(idea.get("symbol")), str(idea.get("symbol"))))}
+            "daily_symbol": index_daily_key(symbol) or index_daily_key(str(idea.get("symbol"))) or str(idea.get("symbol"))}
 
 
 def shrunk(n_own: int, own: float | None, n_peer_k: float, peer: float) -> float:

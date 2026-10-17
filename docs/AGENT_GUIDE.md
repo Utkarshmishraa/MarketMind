@@ -54,7 +54,7 @@ wsl.exe -d Ubuntu-22.04 -- bash -c "cd <repo> && /opt/marketmind/mia/.venv/bin/p
 # Everything, on an exact commit (what the pre-push hook runs; ~10-20 min)
 wsl -d Ubuntu-22.04 -- bash <repo>/scripts/release-gate.sh HEAD
 # Board summary after board edits
-py -3 scripts/board_summary.py
+py -3 scripts/tasks.py
 ```
 - **Client Vitest** runs from the client directory with its installed Node dependencies.
 - **WSL one-liners:** use script files in the session scratchpad or `scripts/.tmp_*.sh`, and delete them afterwards.

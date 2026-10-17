@@ -135,6 +135,18 @@ async function fields(page,reduced=false){
   await expect(p.locator('.dv-ticket [data-field="measured"]')).toHaveText('Measured: unavailable');
   assert.equal(await p.locator('.dv-ticket').filter({hasText:/\bproven\b/i}).count(),0);
  }finally{await fixture(p,'/__fixture/familyevidence?mode=ok')}}));
+ // T-900 (T-758 acceptance): a position with a broker GTT plan shows it as a VISIBLE "Broker GTT" fact line on My trade,
+ // beside MIA's stop: on the laptop facts card (inside the viewport) and on the phone's box face (390 px, where the facts
+ // grid is not used and the line was only inside the collapsed step). Text only in a note or tooltip does not count.
+ // SIMULATED GTT on the fixture's p3 (no fixture-file change).
+ for(const [w,h] of [[1366,768],[1920,1080],[390,844]])await check('R20',`${w} broker GTT line visible on My trade`,()=>withPage(w,h,'pos:p3',async p=>{
+  await p.route('**/api/orchestrator/monitor?**',async route=>{const response=await route.fetch(),body=await response.json();const r=body.active.find(x=>x.position_id==='p3');r.broker_gtt={status:'AVAILABLE',as_of:body.as_of,triggers:[{label:'STOP_TRIGGER',trigger:88,price:87.5,quantity:65,covers_position:true},{label:'TARGET_TRIGGER',trigger:130,price:129.5,quantity:65,covers_position:true}]};await route.fulfill({json:body})});
+  await poll(p);await select(p,'pos:p3');
+  const gtt=p.locator('.dv-case :is(.dv-factcard[data-step="trade"] .dv-frow[data-key="Broker GTT"], .dv-box[data-step="trade"] .dv-bfacts dd[data-key="Broker GTT"])');
+  await expect(gtt).toHaveCount(1);await expect(gtt).toBeVisible();
+  await expect(gtt).toContainText('SL 88.00');await expect(gtt).toContainText('Target 130.00');await expect(gtt).toContainText('qty 65');
+  if(w>=1366)await expect(gtt).toBeInViewport({ratio:1});
+ }));
  // spec 8.3 evidence (fixture only): the after set, same names as docs/designs/screens/2026-10-16-desk-reramp/before-*
  const SHOTS=process.env.SHOTS||path.join(require('node:os').tmpdir(),'desk-reramp-shots');fs.mkdirSync(SHOTS,{recursive:true});
  for(const [w,h] of SIZES){const name=w===1536&&h===730?'1536x730':String(w);

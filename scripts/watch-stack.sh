@@ -5,7 +5,7 @@
 # Servers run under systemd 24x7; this only watches (closing VS Code never stops a server).
 set -u
 case "${1:-mia}" in
-  mia)  title="MIA servers"; units=(mia-athena:8000:/health mia-orchestrator:8001:/health mia-tracker:8002:/api/tracker/status mia-client:3000:/dashboard mia-insight:4173:) ; extra=(marketmind-watchdog) ;;
+  mia)  title="MIA servers"; units=(mia-athena:8000:/health mia-orchestrator:8001:/health mia-tracker:8002:/api/tracker/status mia-client:3000:/dashboard) ; extra=(marketmind-watchdog) ;;
   aiad) title="AIAD servers"; units=(aiad-api:8766: aiad-web:3100:/) ; extra=() ;;
   *) echo "usage: watch-stack.sh mia|aiad"; exit 2 ;;
 esac
@@ -46,6 +46,6 @@ args=(); for spec in "${units[@]}"; do args+=(-u "${spec%%:*}"); done; for u in 
 # Colour each line by its server so the combined stream stays readable.
 journalctl -f -n 40 -o short-iso --no-hostname "${args[@]}" | awk '
   /mia-athena/{c="\033[36m"} /mia-orchestrator/{c="\033[33m"} /mia-tracker/{c="\033[35m"} /mia-client/{c="\033[34m"}
-  /mia-insight/{c="\033[37m"} /marketmind-watchdog|marketmind-ai/{c="\033[1;32m"} /aiad-api/{c="\033[36m"} /aiad-web/{c="\033[34m"}
+  /mia-insight-data/{c="\033[37m"} /marketmind-watchdog|marketmind-ai/{c="\033[1;32m"} /aiad-api/{c="\033[36m"} /aiad-web/{c="\033[34m"}
   /INCIDENT|HEALED|ERROR|Traceback|Exception|FAIL/{c="\033[1;31m"}
   {print c $0 "\033[0m"; fflush()}'

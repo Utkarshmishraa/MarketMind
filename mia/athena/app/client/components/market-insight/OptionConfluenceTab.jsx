@@ -5,7 +5,7 @@ import { insightApi } from './lib/api';
 import { usePoll } from './usePoll';
 import { BtnGroup, BuildupPill, DataStateBar, Empty, Panel, Pill } from './ui';
 import { DASH, enumLabel, fixed, isNum, price, strike as fmtStrike } from './lib/format';
-import { SCORE_NOTE, SYMBOLS } from './lib/labels';
+import { SCORE_NOTE, SYMBOLS, modelIvNote } from './lib/labels';
 
 // Original option_confluence.js (OPTION CONFLUENCE ANALYSIS ATM ± 2): index, corridor (± 2 / 3 / 5), signal filter
 // (all / bullish / bearish / high score), the summary panel and the 23-column table (sticky strike; CE 6 columns;
@@ -33,9 +33,9 @@ export function ConfluenceSummary({ data }) {
       <div className={s.stat}><span className={s.statLabel}>Overall corridor confluence</span>
         <span className={s.statValue}><Pill tone={biasTone(sm.overall_bias)}>{enumLabel(sm.overall_bias)}</Pill> {fixed(sm.confluence_score, 1)} <span className={s.muted}>/100</span></span>
         <span className={s.statSub}>Corridor PCR (ATM ± {data?.range ?? DASH} strikes): <strong>{fixed(sm.corridor_pcr, 2)}</strong> | Net ΔOI: <strong>{sm.corridor_oi_chg_diff_formatted || DASH}</strong></span></div>
-      <div className={s.stat}><span className={s.statLabel}>Key anchors (largest OI, labelled)</span>
-        <span className={s.statSub}>🟢 Strong support (largest put OI): <strong>₹{fmtStrike(sm.strong_support)}</strong></span>
-        <span className={s.statSub}>🔴 Strong resistance (largest call OI): <strong>₹{fmtStrike(sm.strong_resistance)}</strong></span></div>
+      <div className={s.stat}><span className={s.statLabel}>Largest OI per side</span>
+        <span className={s.statSub}>Largest put OI: <strong>{fmtStrike(sm.strong_support)}</strong></span>
+        <span className={s.statSub}>Largest call OI: <strong>{fmtStrike(sm.strong_resistance)}</strong></span></div>
       <div className={s.stat}><span className={s.statLabel}>CE &amp; PE positioning flow</span>
         <span className={s.statSub}>CE: {sm.ce_positioning || DASH}</span>
         <span className={s.statSub}>PE: {sm.pe_positioning || DASH}</span></div>
@@ -47,7 +47,7 @@ export function ConfluenceSummary({ data }) {
   );
 }
 
-function LegCells({ leg }) {
+function LegCells({ leg, side }) {
   return (
     <>
       <td>{leg?.oi_formatted || DASH}</td>
@@ -55,7 +55,7 @@ function LegCells({ leg }) {
       <td>₹{fixed(leg?.ltp, 1)} <span className={isNum(leg?.pchange) && leg.pchange < 0 ? s.bear : s.bull}>({isNum(leg?.pchange) ? `${leg.pchange >= 0 ? '+' : ''}${leg.pchange.toFixed(1)}%` : DASH})</span></td>
       <td>{leg?.volume_formatted || DASH}</td>
       <td>{fixed(leg?.iv, 1)}</td>
-      <td className="wrap"><BuildupPill value={leg?.buildup} /> <span className={s.tiny}>{leg?.interpretation || DASH}</span>
+      <td className="wrap"><BuildupPill value={leg?.buildup} side={side} /> <span className={s.tiny}>{leg?.interpretation || DASH}</span>
         {leg?.trend?.alphatrend ? <div className={`${s.tiny} ${s.muted}`}>Option AlphaTrend {enumLabel(leg.trend.alphatrend)} {leg.trend.position || ''}</div> : null}</td>
     </>
   );
@@ -106,9 +106,9 @@ export function ConfluenceTable({ data, filter, onOpenChart, compact = false }) 
             <th colSpan={6} className="center">Put (PE) contract &amp; positioning</th><th colSpan={4} className="center">Price confirmation</th>
             <th colSpan={3} className="center">Final confluence &amp; verdict</th><th>Chart</th></tr>
           <tr><th className={s.sticky}>Price / tag</th>
-            <th title="Call open interest">OI</th><th title="Change in call OI over the window">ΔOI</th><th>LTP</th><th>Vol</th><th>IV</th><th className="left">Flow / view</th>
+            <th title="Call open interest">OI</th><th title="Change in call OI over the window">ΔOI</th><th>LTP</th><th>Vol</th><th title={modelIvNote()}>Model IV</th><th className="left">Flow / view</th>
             <th title="PE OI - CE OI">ΔDiff</th><th title="Strike PCR (PE OI / CE OI)">PCR</th>
-            <th>OI</th><th>ΔOI</th><th>LTP</th><th>Vol</th><th>IV</th><th className="left">Flow / view</th>
+            <th>OI</th><th>ΔOI</th><th>LTP</th><th>Vol</th><th title={modelIvNote()}>Model IV</th><th className="left">Flow / view</th>
             <th title="AlphaTrend of the underlying">AlphaTrend</th><th title="tanh((close - EMA) / ATR) of the underlying">TrendDir</th>
             <th title="Strike vs max pain (MaxPainGravity)">Shonya</th><th title="Strike position between the OI walls (CorridorPosition)">Proximity</th>
             <th title={SCORE_NOTE}>Score</th><th>Bias</th><th className="left">Signal &amp; interpretation</th><th>5m chart</th></tr>
@@ -120,10 +120,10 @@ export function ConfluenceTable({ data, filter, onOpenChart, compact = false }) 
               <tr key={r.strike} className={r.step_tag === 'ATM' ? s.atmRow : undefined}>
                 <td className={s.sticky}><strong>{fmtStrike(r.strike)}</strong> <Pill>{r.step_tag}</Pill>
                   <div className={s.tiny}>{isNum(r.distance_pts) ? `${r.distance_pts > 0 ? '+' : ''}${r.distance_pts}` : DASH} pts | CE:{r.moneyness_ce} PE:{r.moneyness_pe}</div></td>
-                <LegCells leg={r.ce} />
+                <LegCells leg={r.ce} side="CE" />
                 <td>{r.oi_diff_formatted || DASH}</td>
                 <td>{fixed(r.pcr, 2)}</td>
-                <LegCells leg={r.pe} />
+                <LegCells leg={r.pe} side="PE" />
                 <td title={ind.ind1?.state}>{ind.ind1?.detail || enumLabel(ind.ind1?.state)}</td>
                 <td title={ind.ind2?.desc}>{ind.ind2?.detail || (isNum(ind.ind2?.strength) ? ind.ind2.strength.toFixed(2) : enumLabel(ind.ind2?.state))}</td>
                 <td>{ind.ind3?.detail || enumLabel(ind.ind3?.state)}</td>
@@ -139,7 +139,7 @@ export function ConfluenceTable({ data, filter, onOpenChart, compact = false }) 
         </tbody>
       </table>
       {data?.excluded_strikes?.length ? <p className={s.caveat}>Left out: {data.excluded_strikes.map(x => `${fmtStrike(x.strike)} (${x.reason})`).join('; ')}</p> : null}
-      {data?.change_basis ? <p className={s.caveat}>{data.change_basis}. {data.oi_unit ? `OI ${data.oi_unit}.` : ''}</p> : null}
+      {data?.change_basis ? <p className={s.caveat}>ΔOI and price change {data.change_window || 'since the first snapshot of the session'}: {data.change_basis}. {data.oi_unit ? `OI ${data.oi_unit}.` : ''}</p> : null}
     </div>
   );
 }
@@ -155,7 +155,7 @@ export function ConfluenceView({ symbol, setSymbol, range, setRange, filter, set
           <span className={s.tiny}>CORRIDOR:</span>
           <BtnGroup label="Confluence corridor" value={range} onChange={setRange} options={[[2, 'ATM ± 2 (5)'], [3, '± 3 (7)'], [5, '± 5 (11)']]} />
           <BtnGroup label="Confluence filter" value={filter} onChange={setFilter}
-            options={[['ALL', 'All'], ['BULLISH', 'Bullish'], ['BEARISH', 'Bearish'], ['HIGH_SCORE', 'High score (≥65 or ≤35)']]} />
+            options={[['ALL', 'All'], ['BULLISH', 'Bullish'], ['BEARISH', 'Bearish'], ['HIGH_SCORE', 'High score (≥65 or ≤35, UNCALIBRATED)']]} />
         </div>
         <DataStateBar data={data} error={error} loading={loading} session={session} now={now} />
       </Panel>

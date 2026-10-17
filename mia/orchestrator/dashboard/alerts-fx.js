@@ -36,7 +36,8 @@
       //            | (STOP_NEAR / derived), EARLY_EXIT_WARNING, WATCH_LOST (T-890: no personal | trade: look now
       //            | daily limit / budget alerts any more)                                    |
       //   coins    | TARGET_HIT (TARGET_n_HIT, TARGET_REACHED), TRAIL_PROFIT (TRAIL_MOVED,       | time to book / exit as
-      //            | STOP_TRAILED), PLAN_EXIT_NEAR, PLAN_EXIT_REACHED                           | planned
+      //            | STOP_TRAILED, STOP_TO_COST), PLAN_EXIT_NEAR, PLAN_EXIT_REACHED, an idea's   | planned
+      //            | TIME_EXIT / EXPIRY_EXIT (T-905)                                          |
       //   chime    | a NEW idea / ACTIVATED entry waiting for approval (stock and F&O); an       | a decision is waiting /
       //            | APPROACHING notice (staged row nearing its level, user 9 Oct 2026)         | check this row now
       //   (others) | TARGET_APPROACHING rise, QUOTE_STALE consider; INFO events stay silent     |
@@ -53,6 +54,11 @@
       // INFO = no flash, no sound, no banner. The exit is the user's own plan, never an instruction; nothing is blocked.
       PLAN_EXIT_REACHED:  {severity: 'critical', sound: 'coins',    banner: true,  hold: true,  stopRelated: true, label: 'Plan exit time reached, position still open: your plan says exit'},   // T-888: at most 12 words
       PLAN_EXIT_NEAR:     {severity: 'warn',     sound: 'coins',     banner: false, hold: false, stopRelated: true, label: 'Plan exit time near'},
+      // T-905 / SSOT-03 (D-24 "exits always sound"; alerts.yaml critical tier, T-502): an MIA idea you hold (ENTERED idea
+      // <-> position link) closed at its time limit or before expiry. Same CRITICAL treatment as PLAN_EXIT_REACHED (coins:
+      // exit as planned; banner until acknowledged; sounds in the quiet window). They had no mapping: no sound, no banner.
+      TIME_EXIT:          {severity: 'critical', sound: 'coins',    banner: true,  hold: true,  stopRelated: true, label: 'Idea time exit reached, position still open: the idea says exit'},
+      EXPIRY_EXIT:        {severity: 'critical', sound: 'coins',    banner: true,  hold: true,  stopRelated: true, label: 'Idea expiry exit reached, position still open: the idea says exit'},
       WATCH_LOST:         {severity: 'warn',     sound: 'siren',     banner: true,  hold: true,  stopRelated: true, label: 'NOT WATCHED: your open positions could not be read'},
       TRAIL_PROFIT:       {severity: 'good',     sound: 'coins',    banner: false, hold: false, label: 'Trailing stop moved: profit protected (your plan)'},
       POSITION_ADDED:     {severity: 'info',     sound: null,       banner: false, hold: false, label: 'Position added (more quantity)'},
@@ -69,11 +75,14 @@
       // T-890: no DAILY_LIMIT_* / DAILY_BUDGET_* / LIMIT_LOSS_EXIT mapping: personal limits were removed (T-882 / T-887);
       // stored events of those types are history and make no sound, banner or flash
       PLAN_EXIT_REACHED: 'PLAN_EXIT_REACHED', PLAN_EXIT_NEAR: 'PLAN_EXIT_NEAR',
+      // T-905: every alerts.yaml critical / action type has an effect (tests/test_t905_alert_types.js)
+      TIME_EXIT: 'TIME_EXIT', EXPIRY_EXIT: 'EXPIRY_EXIT', STOP_TO_COST: 'TRAIL_PROFIT',
       WATCH_LOST: 'WATCH_LOST', TRAIL_MOVED: 'TRAIL_PROFIT', STOP_TRAILED: 'TRAIL_PROFIT', POSITION_ADDED: 'POSITION_ADDED', USER_STOP_MOVED: 'USER_STOP_MOVED',
     },
   };
   // Per-alert-type wording for stop-related events that share the STOP_HIT effect. The exit is the user's own plan, never an instruction.
-  const TYPE_LABELS = {TRAILING_STOP_HIT: 'Trailing stop reached: your plan says exit'};
+  const TYPE_LABELS = {TRAILING_STOP_HIT: 'Trailing stop reached: your plan says exit',
+    STOP_TO_COST: 'Stop moved to cost: risk removed (your plan)'};
   const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
   const merge = (a, b) => { const o = {...a}; for (const k of Object.keys(b || {})) o[k] = isObj(b[k]) && isObj(a[k]) ? merge(a[k], b[k]) : b[k]; return o; };
   const CONFIG = merge(DEFAULT_CONFIG, root.MIA_FX_CONFIG || {});

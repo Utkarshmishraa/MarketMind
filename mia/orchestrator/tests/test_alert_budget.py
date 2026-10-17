@@ -67,6 +67,9 @@ def test_defaults_match_the_documented_policy():
     (lambda c: c["load"].update(count_tiers=["bogus"]), "subset"),
     (lambda c: c["opening_quiet"].update(minutes="soon"), "quiet minutes"),
     (lambda c: c.pop("load"), "incomplete"),
+    # T-905 / SSOT-04: a retired type may not also be a live tier (LIMIT_STOP_ADVISED was both); the list is required
+    (lambda c: c["retired"]["events"].append("STOP_TO_COST"), "retired event types in a live tier"),
+    (lambda c: c.pop("retired"), "retired.events must be a list"),
 ])
 def test_config_validation_rejects(tmp_path, edit, message):
     raw = yaml.safe_load((CONFIG / "alerts.yaml").read_text(encoding="utf-8"))
@@ -88,11 +91,12 @@ def test_missing_risk_minutes_is_an_error_and_zero_disables_the_window(tmp_path)
 
 CRITICAL_TYPES = ["STOP_HIT", "TRAILING_STOP_HIT"]   # T-890: LIMIT_LOSS_EXIT / DAILY_LIMIT_REACHED retired (see INFO_TYPES)
 ACTION_TYPES = ["TARGET_1_HIT", "TARGET_2_HIT", "TARGET_3_HIT", "TARGET_HIT", "TARGET_REACHED", "TRAIL_MOVED",
-                "STOP_TRAILED", "STOP_TO_COST", "STOP_NEAR", "LIMIT_STOP_ADVISED"]
+                "STOP_TRAILED", "STOP_TO_COST", "STOP_NEAR"]   # T-905: LIMIT_STOP_ADVISED is retired (see INFO_TYPES)
 INFO_TYPES = ["PERSONAL_OPENED", "PERSONAL_CLOSED", "IDEA", "NEW_IDEA", "ACTIVATED", "WATCHLIST", "APPROACHING",
               "IDEA_EXPIRED", "INVALIDATED", "SOMETHING_NEW", "", None,
               # T-890 (owner 16 Oct: no personal rules): stored personal-limit events are history -> INFO
-              "LIMIT_LOSS_EXIT", "DAILY_LIMIT_REACHED", "DAILY_BUDGET_USED", "DAILY_BUDGET_LOW"]
+              "LIMIT_LOSS_EXIT", "DAILY_LIMIT_REACHED", "DAILY_BUDGET_USED", "DAILY_BUDGET_LOW",
+              "LIMIT_STOP_ADVISED"]   # T-905: retired (R-083), in alerts.yaml retired.events, no longer an action tier
 
 
 @pytest.mark.parametrize("event_type", CRITICAL_TYPES)
@@ -120,14 +124,19 @@ def test_lifecycle_of_an_idea_you_did_not_approve_is_info(event_type):
 def test_every_event_type_the_trade_tracker_emits_is_classified():
     """The Tracker personal event types (trade_tracker/personal_trades.py) each land in a deliberate tier."""
     source = (CONFIG.parent / "trade_tracker" / "personal_trades.py").read_text(encoding="utf-8")
-    types = ["STOP_HIT", "STOP_NEAR", "TARGET_1_HIT", "TRAIL_MOVED", "PERSONAL_OPENED", "PERSONAL_CLOSED",
-             "DAILY_LIMIT_REACHED", "LIMIT_STOP_ADVISED", "LIMIT_LOSS_EXIT"]
-    assert all(t in source for t in types)
+    emitted = ["STOP_HIT", "STOP_NEAR", "TARGET_1_HIT", "TRAIL_MOVED", "PERSONAL_OPENED", "PERSONAL_CLOSED"]
+    assert all(t in source for t in emitted)
+    # T-905: the retired types (stored rows only) come from the one list, config/alerts.yaml retired.events
+    from market_contracts.alert_types import retired_alert_types
+    retired = retired_alert_types()
+    assert {"DAILY_LIMIT_REACHED", "LIMIT_STOP_ADVISED", "LIMIT_LOSS_EXIT"} <= retired
+    types = emitted + sorted(retired)
     tiers = {t: ab.tier_of(alert(t), CFG) for t in types}
+    assert all(tiers[t] == ab.INFO for t in retired), tiers
     assert tiers["STOP_HIT"] == ab.CRITICAL
     assert tiers["DAILY_LIMIT_REACHED"] == tiers["LIMIT_LOSS_EXIT"] == ab.INFO   # T-890: retired personal limits
     assert tiers["PERSONAL_OPENED"] == tiers["PERSONAL_CLOSED"] == ab.INFO
-    assert tiers["TARGET_1_HIT"] == tiers["TRAIL_MOVED"] == tiers["STOP_NEAR"] == tiers["LIMIT_STOP_ADVISED"] == ab.ACTION
+    assert tiers["TARGET_1_HIT"] == tiers["TRAIL_MOVED"] == tiers["STOP_NEAR"] == ab.ACTION
 
 
 def test_is_alert_row():

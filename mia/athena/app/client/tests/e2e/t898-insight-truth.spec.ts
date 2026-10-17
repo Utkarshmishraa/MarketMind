@@ -1,0 +1,126 @@
+import {test, expect, type Page} from './support/test';
+import {BASE_URL} from './support/env';
+import * as F from '../market-insight-fixtures.js';
+
+// T-898 Market Insight correctness (audit docs/reviews/2026-10/insight-audit-and-redesign-2026-10-17.md Part A), in a real
+// browser on SIMULATED payloads (tests/market-insight-fixtures.js) with the clock fixed to 10:05 IST on a trading day.
+// Every backend request is mocked here; anything unmocked fails closed (support/test.ts), so no live data is read.
+// Fails on the old page: band / Q2 said "vs previous session" for same-day build-up counts (M18), Q4 read "BUY CE 25000"
+// (M25b), Reference showed the iron condor with POP, target and stop (M25b), no cut-off said UNCALIBRATED (M4 / M25a),
+// and the PE short build-up pill was painted bearish while the service reads it bullish (M20).
+//   PLAYWRIGHT_BASE_URL=http://127.0.0.1:<port> npx playwright test t898-insight-truth
+test.use({channel: process.platform === 'win32' ? 'msedge' : undefined});
+
+const ADVICE = /\b(BUY|SELL)\b (CE|PE)/;
+// one PE short build-up at ATM+1 (the fixture has a PE short covering there), to see its colour on screen
+const ATM_PE_SB = {...F.ATM, data: [{...F.ATM.data[0], strikes_matrix: F.ATM.data[0].strikes_matrix.map((r: any) => r.strike === 25050
+  ? {...r, put: {...r.put, buildup: 'SHORT_BUILDUP', reading: 'Consistent with put writing'}} : r)}, F.ATM.data[1]]};
+
+async function mockInsight(page: Page) {
+  const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    const base = new URL(BASE_URL);
+    if (url.origin === base.origin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
+    if (route.request().method() !== 'GET') return route.abort();
+    return route.fulfill(json({detail: 'T-898 fixture: endpoint not mocked'}, 503));
+  });
+  await page.route('**/api/market-insight/context*', route => route.fulfill(json(F.CONTEXT_CONFIG)));
+  await page.route('**/api/market-insight/market/session*', route => route.fulfill(json(F.OPEN)));
+  await page.route('**/api/market-insight/market/indices*', route => route.fulfill(json(F.INDICES)));
+  await page.route('**/api/market-insight/fyers/status*', route => route.fulfill(json(F.PROVIDER)));
+  await page.route('**/api/market-insight/oi/analytics/NIFTY*', route => route.fulfill(json(F.OI)));
+  await page.route('**/api/market-insight/signals/atm-signals*', route => route.fulfill(json(ATM_PE_SB)));
+  await page.route('**/api/market-insight/signals/smart-money/NIFTY*', route => route.fulfill(json(F.SMART_MONEY)));
+  await page.route('**/api/market-insight/signals/decision/NIFTY*', route => route.fulfill(json(F.DECISION)));
+  await page.route('**/api/market-insight/market/option-chain/NIFTY*', route => route.fulfill(json(F.CHAIN)));
+  await page.route('**/api/market-insight/confluence/NIFTY*', route => route.fulfill(json(F.CONFLUENCE)));
+}
+
+const screenText = (page: Page) => page.getByTestId('market-insight-screen').innerText();
+const ask = async (page: Page, q: string) => {
+  await page.locator(`[aria-label="Questions"] [data-q="${q}"]`).click();
+  await expect(page.locator('#mi-question-view')).toHaveAttribute('data-question', q);
+};
+
+for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
+  test(`T-898 Market Insight says what it compares and gives no advice at ${width}x${height}`, async ({page}) => {
+    await page.setViewportSize({width, height});
+    await page.clock.setFixedTime(new Date(F.NOW));
+    await mockInsight(page);
+    await page.goto('/market-insight');
+    await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
+
+    // M18: the band's build-up card names the same-day window, never "previous session"
+    const band = page.locator('[data-card="buildup"]');
+    await expect(band).toContainText('since 09:15 today');
+    await expect(band).not.toContainText('previous session');
+
+    // M18: Q2 card title, facts and window line read the same-day window (T-895: facts replace the answer sentence)
+    await ask(page, 'q2');
+    const q2 = page.locator('#mi-question-view');
+    await expect(q2.getByText('Build-up near the money · ATM ±2 · since 09:15 today')).toBeVisible();
+    await expect(q2.locator('[data-testid="mi-facts"]')).toContainText('since 09:15 today');
+    await expect(q2).toContainText('Δ since 09:15 today');
+    expect(await q2.innerText()).not.toContain('vs previous session');
+    // M6a / M7a: OI shows no writer
+    expect(await q2.innerText()).not.toMatch(/[Ww]riter pressure|[Dd]ominant writer|[Dd]ominant side/);
+    await expect(q2).toContainText('Share of open OI');
+    await expect(q2).toContainText('calls 47.2 % · puts 52.8 %');
+    // M20: on the PE leg a short build-up has the service's reading (bullish), on the CE leg bearish
+    const sbPills = q2.locator('[title="Short buildup (backend class)"]');
+    await expect(sbPills).toHaveCount(2);
+    expect((await sbPills.evaluateAll(els => els.map(e => e.getAttribute('data-tone')))).sort()).toEqual(['bear', 'bull']);
+    await expect(q2.locator('[data-cell="PE"][data-strike="25050"] [data-tone]')).toHaveAttribute('data-tone', 'bull');   // PE class
+    await expect(q2.locator('[data-cell="CE"][data-strike="25050"] [data-tone]')).toHaveAttribute('data-tone', 'bear');   // CE class
+
+    // M25b + M25a / M27 / M4: the rule readings (T-895: in Reference) read patterns, and the cut-offs sit beside UNCALIBRATED
+    await ask(page, 'ref');
+    const q4 = page.locator('#mi-question-view');
+    await expect(q4.locator('[data-viz="rules"] tr', {hasText: 'CE long build-up pattern'})).toHaveAttribute('title', /pattern: call-side confluence 72 \(UNCALIBRATED\) · 25000 CE long build-up/);
+    const cut = q4.getByTestId('mi-rule-cutoffs');
+    await expect(cut).toBeVisible();
+    await cut.locator('summary').click();   // the cut-offs open from their chip (T-895)
+    for (const part of ['Cut-offs UNCALIBRATED', 'rule score ≥ 65', '≥ 55', 'HIGH ≥ 85', 'MEDIUM ≥ 70', 'direction ≥ 60 / ≤ 40', 'PCR votes ≥ 1.20 / ≤ 0.80']) {
+      await expect(cut).toContainText(part);
+    }
+    await expect(q4.getByText('MEDIUM · UNCALIBRATED')).toBeVisible();
+    await expect(q4.locator('[data-direction]')).toHaveText('score leans bullish · not measured');   // T-895: a small chip, never a large verdict
+    await expect(cut).toContainText('Direction ≥ 60 / ≤ 40');
+    await page.keyboard.press('Escape');
+
+    // the full matrix drawer: patterns, never BUY / SELL; the corridor PCR words carry UNCALIBRATED
+    await page.locator('[data-drawer-launcher="matrix"] button').click();
+    const matrix = page.locator('[data-drawer="matrix"]');
+    await expect(matrix).toBeVisible();
+    await expect(matrix.getByText('CE long build-up pattern').first()).toBeVisible();
+    await expect(matrix).toContainText('Balanced range (UNCALIBRATED ≥ 1.20 / ≤ 0.80)');
+    expect(await matrix.innerText()).not.toMatch(ADVICE);
+    expect(await matrix.innerText()).not.toMatch(/T1:|SL:|Credit:|Tgt:/);
+    await page.keyboard.press('Escape');
+    await expect(matrix).toBeHidden();
+
+    // Reference: open every fold; no iron condor, no POP / target / stop, no advice verbs
+    await ask(page, 'ref');
+    for (const summary of await page.locator('#mi-question-view details:not([data-info]) > summary').all()) await summary.click();   // the folds, not the ⓘ
+    const ref = page.locator('#mi-question-view');
+    await expect(ref.getByText('Its strategy cards are removed (T-898)', {exact: false})).toBeVisible();
+    await expect(ref).toContainText('Flow agreement index 40 / 100: not a probability');   // T-895: the flow index moved here from the band
+    expect(await ref.innerText()).not.toMatch(/iron condor|Model POP|Target 1|Stop loss|\b(Sell|Buy) \d/i);
+
+    // M31: Q3 IV is a labelled model value with the rate note in its tooltip
+    await ask(page, 'q3');
+    const iv = page.locator('#mi-question-view [data-mi-card="iv"] h3 span', {hasText: 'model IV (spot, no dividend)'});
+    await expect(iv).toBeVisible();
+    await expect(iv).toHaveAttribute('title', /NSE's option-chain IV uses a different rate and will differ/);
+    await expect(page.locator('[data-mi-card="iv"] [data-fresh]')).toHaveText('◆ MODEL');
+
+    // the whole visible page, every question: no BUY / SELL CE / PE rule text, no iron condor
+    for (const q of ['q1', 'q2', 'q3', 'q5', 'ref']) {
+      await ask(page, q);
+      const t = await screenText(page);
+      expect(t, q).not.toMatch(ADVICE);
+      expect(t, q).not.toMatch(/iron condor/i);
+    }
+  });
+}

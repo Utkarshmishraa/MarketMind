@@ -1,0 +1,652 @@
+"""T-908: the task database is the single source of truth for the work record; docs/BOARD.md is generated from it.
+
+Owner, 17 Oct 2026: "db should be the single source of truth" (R-109).
+
+Where the truth lives
+- The task database: SQLite at `.collaboration/tasks.sqlite3` (git-ignored, WAL + busy_timeout through
+  `market_observability.sqlite_pool`). Every write goes through this CLI, inside one IMMEDIATE transaction.
+- Its committed form: `docs/board.json`, a lossless, canonical dump of the database (one board element per line, so
+  a git diff shows one ticket per line). It is written by the same transaction as the database and is how the record
+  travels between machines and into the release gate's git archive. On any machine the database is rebuilt from it
+  whenever the file's hash differs from the one the database last wrote (after a git pull, checkout or merge).
+- `docs/BOARD.md` is a read-only rendering of the database (the Development page still reads it). The release gate
+  (tests/ops/test_t908_board_from_db.py) fails when BOARD.md is not exactly the rendering of docs/board.json.
+Nobody edits docs/BOARD.md or docs/board.json by hand.
+
+Usage (from the repository root, any Python 3.10+):
+    python scripts/tasks.py list [--open] [--owner Claude] [--state "IN REVIEW"] [--kind T|R|D]
+    python scripts/tasks.py show T-908
+    python scripts/tasks.py add --title "..." [--kind T] [--owner Claude] [--status TODO] [--details "..."]
+                                [--test "cmd"] [--reviewer X] [--after T-123]
+    python scripts/tasks.py update T-908 [--status "IN REVIEW; built 17 Oct"] [--sha abc1234] [--owner Codex]
+                                [--reviewer X] [--title "..."] [--details "..."] [--note "appended sentence"]
+    python scripts/tasks.py export [--check]        regenerate docs/board.json + docs/BOARD.md (--check: exit 1 if stale)
+    python scripts/tasks.py import [--force]        one-time lossless import of docs/BOARD.md (the T-908 switch)
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "mia"))
+from market_observability.sqlite_pool import pooled_connection  # noqa: E402  (WAL + busy_timeout, CLAUDE.md)
+
+SCHEMA_VERSION = 1
+DB_REL = Path(".collaboration") / "tasks.sqlite3"
+JSON_REL = Path("docs") / "board.json"
+MD_REL = Path("docs") / "BOARD.md"
+ARCHIVE_GLOB = "docs/board-archive/*.md"
+START, END = "<!-- status:start -->", "<!-- status:end -->"
+ORDER = ["IN PROGRESS", "IN REVIEW", "BLOCKED", "TODO", "DONE"]
+WIP_LIMITS = {"IN PROGRESS": 2, "IN REVIEW": 5}   # T-481 (UD-8, PMO 3.3): a warning, never a failure
+GENERATOR = "python scripts/tasks.py"
+ID_RE = re.compile(r"^(T|R|D|C|RV|F)-(\d+)$")
+FIELDS = ("title", "owner", "reviewer", "status", "details")
+# Board column header -> database field. Every table on the board uses these names today.
+COLUMN_FIELD = {"ID": "id", "Task": "title", "Decision": "title", "Requirement": "title", "Owner": "owner",
+                "Reviewer": "reviewer", "Status": "status", "Scope / acceptance": "details",
+                "Needed before": "details", "Tasks": "details"}
+
+SCHEMA = f"""
+CREATE TABLE IF NOT EXISTS board_meta(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS board_items(
+    id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT, owner TEXT, reviewer TEXT, status TEXT, details TEXT,
+    extra TEXT,          -- JSON list: cells beyond the table's columns (irregular rows, kept verbatim)
+    cell_count INTEGER,  -- cells the row had when fewer than the table's columns
+    id_cell TEXT,        -- the ID cell when it carries more than the id
+    raw TEXT             -- the row's exact line when the regular rendering would differ; dropped on the next edit
+);
+CREATE TABLE IF NOT EXISTS board_lines(
+    seq INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('line', 'heading', 'status', 'item')),
+    text TEXT, item_id TEXT REFERENCES board_items(id)
+);
+"""
+
+
+# --------------------------------------------------------------------------------------------- Markdown <-> model
+
+def split_cells(line: str) -> list[str]:
+    """Cells of one table row, verbatim (escapes kept). `|` splits unless escaped or inside a code span, the same
+    rule as the Development page's parser (development_workspace.split_row)."""
+    text = line.strip()
+    text = text[1:] if text.startswith("|") else text
+    if text.endswith("|") and not text.endswith("\\|"):
+        text = text[:-1]
+    cells, cur, code, i = [], [], False, 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\" and i + 1 < len(text) and text[i + 1] == "|":
+            cur.append("\\|"); i += 2; continue
+        if ch == "`":
+            code = not code
+        if ch == "|" and not code:
+            cells.append("".join(cur).strip()); cur = []
+        else:
+            cur.append(ch)
+        i += 1
+    cells.append("".join(cur).strip())
+    return cells
+
+
+def _layout(header_line: str) -> list[str] | None:
+    cells = split_cells(header_line)
+    if not cells or cells[0] != "ID":
+        return None
+    return [COLUMN_FIELD.get(c, f"col:{c}") for c in cells]
+
+
+def _item_cells(item: dict, layout: list[str]) -> list[str]:
+    cells = [item.get("id_cell") or item["id"]] + [item.get(f) or "" for f in layout[1:]]
+    if item.get("cell_count"):
+        cells = cells[:item["cell_count"]]
+    return cells + list(item.get("extra") or [])
+
+
+def render_row(item: dict, layout: list[str]) -> str:
+    if item.get("raw") is not None:
+        return item["raw"]
+    return "| " + " | ".join(_item_cells(item, layout)) + " |"
+
+
+def parse_row(line: str, layout: list[str]) -> dict | None:
+    cells = split_cells(line)
+    m = re.match(r"^((?:T|R|D|C|RV|F)-\d+)(?:\b|\s)", cells[0]) if cells else None
+    if not m:
+        return None
+    item = {"id": m.group(1), "kind": m.group(1).split("-")[0]}
+    for field, value in zip(layout[1:], cells[1:]):
+        if field.startswith("col:"):
+            raise ValueError(f"unknown board column {field[4:]!r}: add it to COLUMN_FIELD")
+        item[field] = value
+    if cells[0] != item["id"]:
+        item["id_cell"] = cells[0]
+    if len(cells) > len(layout):
+        item["extra"] = cells[len(layout):]
+    elif len(cells) < len(layout):
+        item["cell_count"] = len(cells)
+    if render_row(item, layout) != line:
+        item["raw"] = line
+    return item
+
+
+def parse_markdown(text: str) -> list[dict]:
+    """BOARD.md -> ordered elements: {"line"}, {"heading"}, {"status"}, {"item"}. Lossless by construction:
+    every line that is not a recognised ticket row is kept verbatim, and a row whose regular rendering differs keeps
+    its exact line."""
+    elements, lines, i, layout, seen = [], text.split("\n"), 0, None, set()
+    while i < len(lines):
+        line = lines[i]
+        if line == START and END in lines[i:]:
+            j = lines.index(END, i)
+            elements.append({"status": parse_status("\n".join(lines[i:j + 1]))})
+            i = j + 1
+            continue
+        if line.startswith("#"):
+            layout = None
+            elements.append({"heading": line})
+        elif line.startswith("|") and _layout(line):
+            layout = _layout(line)
+            elements.append({"line": line})
+        elif line.startswith("|") and layout and (item := parse_row(line, layout)) and item["id"] not in seen:
+            seen.add(item["id"])
+            elements.append({"item": item})
+        else:
+            elements.append({"line": line})
+        i += 1
+    return elements
+
+
+def parse_status(block_text: str) -> dict:
+    m = re.search(r"generated (.*?)(?: \(after `([^`]*)`\))? by `([^`]*)`; do not edit by hand\.", block_text)
+    if m:
+        stamp = {"generated": m.group(1), "after": m.group(2) or "", "by": m.group(3)}
+        return {**stamp, "verbatim": block_text}   # verbatim dropped by attach_status when it is reproducible
+    return {"verbatim": block_text}
+
+
+def _body_without_status(elements: list[dict]) -> str:
+    return render_markdown([e for e in elements if "status" not in e])
+
+
+def render_markdown(elements: list[dict], status_block=None) -> str:
+    out, layout = [], None
+    for e in elements:
+        if "heading" in e:
+            layout = None
+            out.append(e["heading"])
+        elif "line" in e:
+            layout = _layout(e["line"]) if e["line"].startswith("|") and _layout(e["line"]) else layout
+            out.append(e["line"])
+        elif "status" in e:
+            st = e["status"]
+            out.append(st["verbatim"] if "verbatim" in st else (status_block or (lambda s: s))(st))
+        else:
+            out.append(render_row(e["item"], layout))
+    return "\n".join(out)
+
+
+# --------------------------------------------------------------------------------------------- status block
+
+def _page_module():
+    """The Development page's own state rule (mia/athena/app/ai/src/services/development_workspace.py), so this block
+    and the page always show the same numbers (user, 5 Oct)."""
+    path = REPO / "mia" / "athena" / "app" / "ai" / "src" / "services" / "development_workspace.py"
+    spec = importlib.util.spec_from_file_location("development_workspace", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_PAGE = _page_module()
+
+
+def state(raw: str) -> str:
+    text = (raw or '').strip()
+    # RECURRING is a tag in front of the real status ("RECURRING; IN REVIEW; ..."); DEFERRED parks a ticket
+    if text.upper().startswith('RECURRING;'):
+        return state(text.split(';', 1)[1])
+    if text.upper().startswith('DEFERRED'):
+        return 'DEFERRED'
+    value = _PAGE.task_state(raw)
+    return {"READY TO DEPLOY": "IN REVIEW", "SUPERSEDED": "DONE", "UNKNOWN": "TODO", "RULE": "DONE"}.get(value, value)
+
+
+def counted_tickets(text: str) -> list[dict]:
+    """The rows the Development page counts (its parser: declared table rows, one per ticket id)."""
+    return [{"id": r["id"], "owner": r["owner"], "status": state(r["reported_status"])}
+            for r in _PAGE.parse_tracker(text) if r["category"] in ("TASK", "REVIEW")]
+
+
+def status_block(rows: list[dict], stamp: dict) -> str:
+    counts = defaultdict(Counter)
+    for r in rows:
+        counts[r["owner"]][r["status"]] += 1
+    after = f" (after `{stamp['after']}`)" if stamp.get("after") else ""
+    lines = [START, f"**Status at a glance** — generated {stamp['generated']}{after} by `{stamp['by']}`; "
+             "do not edit by hand.", "", "| Owner | " + " | ".join(ORDER) + " |", "|---|" + "---|" * len(ORDER)]
+    for o in sorted(counts):
+        lines.append(f"| {o} | " + " | ".join(str(counts[o][s] or "") for s in ORDER) + " |")
+    total = Counter(r["status"] for r in rows)
+    lines.append(f"| **All ({len(rows)})** | " + " | ".join(f"**{total[s]}**" for s in ORDER) + " |")
+    for s in ("IN PROGRESS", "IN REVIEW", "BLOCKED"):
+        items = [f"{r['id']} ({r['owner']})" for r in rows if r["status"] == s]
+        lines.append(f"\n**{s.title()}:** " + (", ".join(items) if items else "none"))
+    lines.append(END)
+    return "\n".join(lines)
+
+
+def wip_warnings(rows: list[dict]) -> list[str]:
+    total = Counter(r["status"] for r in rows)
+    return [f"WARN  {s}: {total[s]} tickets (limit {limit}); finish or review before starting more"
+            for s, limit in WIP_LIMITS.items() if total[s] > limit]
+
+
+def attach_status(elements: list[dict]) -> None:
+    """Keep the status block as a stamp only (counts derived from the rows) whenever that reproduces it exactly."""
+    rows = counted_tickets(_body_without_status(elements))
+    for e in elements:
+        st = e.get("status")
+        if st and "generated" in st and status_block(rows, st) == st["verbatim"]:
+            del st["verbatim"]
+        elif st and "verbatim" in st:
+            e["status"] = {"verbatim": st["verbatim"]}
+
+
+def render_board(elements: list[dict]) -> str:
+    rows = counted_tickets(_body_without_status(elements))
+    return render_markdown(elements, lambda st: status_block(rows, st))
+
+
+def fresh_stamp(root: Path, now: datetime | None = None) -> dict:
+    ist = (now or datetime.now(timezone(timedelta(hours=5, minutes=30)))).strftime("%d %b %Y %H:%M IST")
+    try:
+        head = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"], capture_output=True,
+                              text=True, check=False).stdout.strip()
+    except OSError:
+        head = ""
+    return {"generated": ist, "after": head, "by": GENERATOR}
+
+
+# --------------------------------------------------------------------------------------------- JSON snapshot
+
+_ITEM_KEYS = ("id", "kind", "id_cell", *FIELDS, "extra", "cell_count", "raw")
+
+
+def _canon(e: dict) -> dict:
+    if "item" in e:
+        return {"item": {k: e["item"][k] for k in _ITEM_KEYS if e["item"].get(k) is not None}}
+    if "status" in e:
+        st = e["status"]
+        return {"status": {"verbatim": st["verbatim"]} if "verbatim" in st else
+                {k: st[k] for k in ("generated", "after", "by")}}
+    return e
+
+
+def dump_json(elements: list[dict]) -> str:
+    body = ",\n".join(json.dumps(_canon(e), ensure_ascii=False, separators=(", ", ": ")) for e in elements)
+    return '{"schema": %d, "elements": [\n%s\n]}\n' % (SCHEMA_VERSION, body)
+
+
+def load_json(text: str) -> list[dict]:
+    data = json.loads(text)
+    if data.get("schema") != SCHEMA_VERSION:
+        raise SystemExit(f"docs/board.json schema {data.get('schema')} is not {SCHEMA_VERSION}: upgrade scripts/tasks.py")
+    return data["elements"]
+
+
+# --------------------------------------------------------------------------------------------- database
+
+class Board:
+    def __init__(self, root: Path = REPO):
+        self.root = Path(root)
+        self.db, self.json, self.md = self.root / DB_REL, self.root / JSON_REL, self.root / MD_REL
+
+    # -- sqlite <-> elements
+    @staticmethod
+    def _write_db(conn, elements: list[dict], json_sha: str) -> None:
+        conn.execute("DELETE FROM board_lines"); conn.execute("DELETE FROM board_items")
+        conn.execute("DELETE FROM board_meta")
+        meta = {"schema_version": str(SCHEMA_VERSION), "json_sha256": json_sha}
+        for seq, e in enumerate(elements):
+            if "item" in e:
+                it = e["item"]
+                conn.execute("INSERT INTO board_items VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
+                    it["id"], it["kind"], it.get("title"), it.get("owner"), it.get("reviewer"), it.get("status"),
+                    it.get("details"), json.dumps(it["extra"], ensure_ascii=False) if it.get("extra") else None,
+                    it.get("cell_count"), it.get("id_cell"), it.get("raw")))
+                conn.execute("INSERT INTO board_lines VALUES (?,?,?,?)", (seq, "item", None, it["id"]))
+            elif "status" in e:
+                conn.execute("INSERT INTO board_lines VALUES (?,?,?,?)", (seq, "status", None, None))
+                meta.update({f"status_{k}": v for k, v in e["status"].items()})
+            else:
+                kind = "heading" if "heading" in e else "line"
+                conn.execute("INSERT INTO board_lines VALUES (?,?,?,?)", (seq, kind, e[kind], None))
+        conn.executemany("INSERT INTO board_meta VALUES (?,?)", sorted(meta.items()))
+
+    @staticmethod
+    def _read_db(conn) -> list[dict]:
+        meta = dict(conn.execute("SELECT key, value FROM board_meta").fetchall())
+        items = {r[0]: r for r in conn.execute("SELECT * FROM board_items")}
+        out = []
+        for seq, kind, text, item_id in conn.execute("SELECT seq, kind, text, item_id FROM board_lines ORDER BY seq"):
+            if kind == "item":
+                r = items[item_id]
+                it = {"id": r[0], "kind": r[1], "title": r[2], "owner": r[3], "reviewer": r[4], "status": r[5],
+                      "details": r[6], "extra": json.loads(r[7]) if r[7] else None, "cell_count": r[8],
+                      "id_cell": r[9], "raw": r[10]}
+                out.append({"item": {k: v for k, v in it.items() if v is not None}})
+            elif kind == "status":
+                out.append({"status": {k[7:]: v for k, v in meta.items() if k.startswith("status_")}})
+            else:
+                out.append({kind: text})
+        return out
+
+    def _connect(self):
+        return pooled_connection(self.db)
+
+    def _sync(self, conn) -> list[dict]:
+        """Inside the caller's transaction: the database, rebuilt from docs/board.json if the file changed since the
+        database last wrote it (git pull / merge / another machine)."""
+        _ensure_schema(conn)
+        if not self.json.exists():
+            raise SystemExit(f"{JSON_REL} does not exist: run  python scripts/tasks.py import  (the T-908 switch)")
+        text = self.json.read_text(encoding="utf-8")
+        sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        row = conn.execute("SELECT value FROM board_meta WHERE key='json_sha256'").fetchone()
+        version = conn.execute("SELECT value FROM board_meta WHERE key='schema_version'").fetchone()
+        if not row or row[0] != sha or not version or version[0] != str(SCHEMA_VERSION):
+            self._write_db(conn, load_json(text), sha)
+        return self._read_db(conn)
+
+    def read(self) -> list[dict]:
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            return self._sync(conn)
+
+    def _publish(self, conn, elements: list[dict]) -> str:
+        """Write the database, then its committed dump and its rendering, inside the same transaction: a crash before
+        commit leaves docs/board.json newer than the database, which the next run rebuilds from."""
+        text = dump_json(elements)
+        self._write_db(conn, elements, hashlib.sha256(text.encode("utf-8")).hexdigest())
+        if self._read_db(conn) != [_canon(e) for e in elements]:
+            raise SystemExit("internal error: database round trip changed the board; nothing written")
+        md = render_board(elements)
+        _atomic_write(self.json, text)
+        _atomic_write(self.md, md)
+        return md
+
+    def mutate(self, change, *, allow_hand_edits: bool = False, now: datetime | None = None) -> list[dict]:
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            elements = self._sync(conn)
+            if not allow_hand_edits and self.md.exists() and \
+                    self.md.read_text(encoding="utf-8") != render_board(elements):
+                raise SystemExit(f"{MD_REL} was edited by hand (it differs from the database). Nothing written. "
+                                 "Make the change with scripts/tasks.py instead; to adopt the hand edit run  "
+                                 "python scripts/tasks.py import --force")
+            result = change(elements)
+            for e in elements:
+                if "status" in e:
+                    e["status"] = fresh_stamp(self.root, now)
+            self._publish(conn, elements)
+            return result
+
+    def import_markdown(self, force: bool = False) -> list[dict]:
+        if self.json.exists() and not force:
+            raise SystemExit(f"{JSON_REL} already exists: the board is already in the database. "
+                             "Use --force only to adopt a hand edit of docs/BOARD.md.")
+        md = self.md.read_text(encoding="utf-8")
+        elements = parse_markdown(md)
+        attach_status(elements)
+        if render_board(elements) != md:
+            raise SystemExit("import would not reproduce docs/BOARD.md byte for byte; nothing written")
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            _ensure_schema(conn)
+            self._publish(conn, elements)
+        return elements
+
+    def export(self, check: bool = False, discard_hand_edits: bool = False, now: datetime | None = None) -> int:
+        if check:
+            problems = consistency_problems(self.root)
+            for p in problems:
+                print(p)
+            return 1 if problems else 0
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            elements = self._sync(conn)
+            if self.md.exists() and self.md.read_text(encoding="utf-8") != render_board(elements) \
+                    and not discard_hand_edits:
+                raise SystemExit(f"{MD_REL} differs from the database (a hand edit or a merge). Nothing written. "
+                                 "Adopt it with  import --force, or regenerate over it with  export --discard-hand-edits")
+            if any("verbatim" in e.get("status", {}) for e in elements):
+                for e in elements:      # a status block kept verbatim at import is replaced by the generated one
+                    if "status" in e:
+                        e["status"] = fresh_stamp(self.root, now)
+            self._publish(conn, elements)
+            return 0
+
+
+def consistency_problems(root: Path = REPO) -> list[str]:
+    """What the release gate checks, from the committed files alone (the database is not in the gate's archive):
+    docs/board.json is the canonical dump of the task database, and docs/BOARD.md is exactly its rendering."""
+    root = Path(root)
+    js, md = root / JSON_REL, root / MD_REL
+    if not js.exists():
+        return [f"{JSON_REL} is missing: the task database has no committed dump (python scripts/tasks.py import)"]
+    text = js.read_text(encoding="utf-8")
+    try:
+        elements = load_json(text)
+    except (ValueError, KeyError, SystemExit) as exc:
+        return [f"{JSON_REL} is not a valid task-database dump: {exc}"]
+    problems = []
+    if dump_json(elements) != text:
+        problems.append(f"{JSON_REL} is not in canonical form (edited by hand?): change the board only with "
+                        "scripts/tasks.py")
+    if not md.exists() or md.read_text(encoding="utf-8") != render_board(elements):
+        problems.append(f"{MD_REL} is not the rendering of {JSON_REL} (edited by hand?): make the change with "
+                        "scripts/tasks.py, or regenerate with  python scripts/tasks.py export")
+    if any("verbatim" in e.get("status", {}) for e in elements):
+        problems.append(f"the status block in {JSON_REL} is a verbatim copy, not generated from the rows: "
+                        "run  python scripts/tasks.py export")
+    if not problems and _canon_all(parse_markdown(render_board(elements)), elements) is False:
+        problems.append(f"{MD_REL} does not import back to {JSON_REL}: the rendering is ambiguous")
+    return problems
+
+
+def _canon_all(reparsed: list[dict], elements: list[dict]) -> bool:
+    attach_status(reparsed)
+    for e in reparsed:      # the stamp parse keeps the generator's stamp; compare structure, not the stamp origin
+        if "status" in e and "verbatim" not in e:
+            e["status"] = {k: e["status"][k] for k in ("generated", "after", "by")}
+    return [_canon(e) for e in reparsed] == [_canon(e) for e in elements]
+
+
+def _ensure_schema(conn) -> None:
+    for statement in re.sub(r"--[^\n]*", "", SCHEMA).split(";"):
+        if statement.strip():
+            conn.execute(statement)
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8", newline="") as fh:
+        fh.write(text)
+    os.replace(tmp, path)
+
+
+# --------------------------------------------------------------------------------------------- operations
+
+def _items(elements):
+    return [e["item"] for e in elements if "item" in e]
+
+
+def find(elements, item_id: str) -> dict:
+    for it in _items(elements):
+        if it["id"] == item_id:
+            return it
+    raise SystemExit(f"{item_id} is not on the board")
+
+
+def cell_text(value: str, what: str) -> str:
+    if "\n" in value or "\r" in value:
+        raise SystemExit(f"{what}: one line only (the board is a Markdown table)")
+    return re.sub(r"(?<!\\)\|", r"\\|", value.strip())
+
+
+def next_id(root: Path, elements, kind: str) -> str:
+    """One more than the highest id of this kind ever written: board rows, any mention on the board, the archive."""
+    texts = [dump_json(elements)] + [p.read_text(encoding="utf-8") for p in sorted(Path(root).glob(ARCHIVE_GLOB))]
+    nums = [int(n) for t in texts for n in re.findall(rf"\b{kind}-(\d+)\b", t)]
+    width = 2 if kind == "D" else 3
+    return f"{kind}-{(max(nums) if nums else 0) + 1:0{width}d}"
+
+
+def _sort_key(item_id: str):
+    m = ID_RE.match(item_id)
+    return (m.group(1), int(m.group(2))) if m else (item_id, 0)
+
+
+def add_item(root: Path, elements, *, kind="T", title, owner="Claude", status="TODO", details="", reviewer=None,
+             test=None, after=None) -> str:
+    same = [it for it in _items(elements) if it["kind"] == kind]
+    if after:
+        anchor = find(elements, after)
+    elif same:
+        anchor = max(same, key=lambda it: _sort_key(it["id"]))
+    else:
+        raise SystemExit(f"no {kind}- row on the board to place the new one after: pass --after ID")
+    new_id = next_id(root, elements, kind)
+    pos = next(i for i, e in enumerate(elements) if e.get("item") is anchor)
+    layout = _layout_at(elements, pos)
+    if reviewer and "reviewer" not in layout:
+        raise SystemExit(f"the table holding {anchor['id']} has no Reviewer column")
+    text = cell_text(details, "--details")
+    if test:
+        text = (text + " " if text else "") + f"Test: `{cell_text(test, '--test')}`."
+    item = {"id": new_id, "kind": kind, "title": cell_text(title, "--title"), "owner": cell_text(owner, "--owner"),
+            "status": cell_text(status, "--status"), "details": text}
+    if "reviewer" in layout:
+        item["reviewer"] = cell_text(reviewer or "—", "--reviewer")
+    elements.insert(pos + 1, {"item": item})
+    return new_id
+
+
+def _layout_at(elements, pos: int) -> list[str]:
+    for e in reversed(elements[:pos]):
+        if "heading" in e:
+            break
+        if "line" in e and e["line"].startswith("|") and _layout(e["line"]):
+            return _layout(e["line"])
+    raise SystemExit("row is not under a table header")
+
+
+def update_item(elements, item_id: str, *, status=None, sha=None, owner=None, reviewer=None, title=None,
+                details=None, note=None) -> dict:
+    it = find(elements, item_id)
+    pos = next(i for i, e in enumerate(elements) if e.get("item") is it)
+    layout = _layout_at(elements, pos)
+    for field, value in (("status", status), ("owner", owner), ("reviewer", reviewer), ("title", title),
+                         ("details", details)):
+        if value is not None:
+            if field not in layout:
+                raise SystemExit(f"{item_id}'s table has no {field} column")
+            it[field] = cell_text(value, f"--{field}")
+    if sha:
+        if not re.fullmatch(r"[0-9a-f]{7,40}", sha):
+            raise SystemExit("--sha: a git commit id (7-40 hex characters)")
+        it["status"] = f"{it.get('status', '').rstrip()}; {sha}".lstrip("; ")
+    if note:
+        it["details"] = (it.get("details", "").rstrip() + " " + cell_text(note, "--note")).strip()
+    it.pop("raw", None)          # an edited row is rendered regularly from its fields
+    return it
+
+
+def is_open(it: dict) -> bool:
+    return it["kind"] in ("T", "C", "RV") and state(it.get("status", "")) not in ("DONE", "DEFERRED")
+
+
+# --------------------------------------------------------------------------------------------- CLI
+
+def _short(it: dict, width: int = 70) -> str:
+    title = it.get("title", "")
+    return f"{it['id']:7} {it.get('owner', ''):8} {state(it.get('status', '')):11} " \
+           f"{title[:width] + ('…' if len(title) > width else '')}"
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="tasks.py", description="The task database (T-908); BOARD.md is generated.")
+    ap.add_argument("--root", default=str(REPO), help=argparse.SUPPRESS)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("list", help="list tickets (default: open tickets)")
+    p.add_argument("--all", action="store_true"); p.add_argument("--open", action="store_true")
+    p.add_argument("--owner"); p.add_argument("--state"); p.add_argument("--kind")
+    p = sub.add_parser("show"); p.add_argument("id")
+    p = sub.add_parser("add")
+    p.add_argument("--kind", default="T", choices=["T", "R", "D"]); p.add_argument("--title", required=True)
+    p.add_argument("--owner", default="Claude"); p.add_argument("--status", default="TODO")
+    p.add_argument("--details", default=""); p.add_argument("--test"); p.add_argument("--reviewer")
+    p.add_argument("--after")
+    p = sub.add_parser("update"); p.add_argument("id")
+    for flag in ("status", "sha", "owner", "reviewer", "title", "details", "note"):
+        p.add_argument(f"--{flag}")
+    p = sub.add_parser("export"); p.add_argument("--check", action="store_true")
+    p.add_argument("--discard-hand-edits", action="store_true")
+    p = sub.add_parser("import"); p.add_argument("--force", action="store_true")
+    a = ap.parse_args(argv)
+    board = Board(Path(a.root))
+
+    if a.cmd == "import":
+        elements = board.import_markdown(force=a.force)
+        print(f"imported {len(_items(elements))} rows from {MD_REL} into {DB_REL}; wrote {JSON_REL}; "
+              f"{MD_REL} unchanged byte for byte")
+        return 0
+    if a.cmd == "export":
+        return board.export(check=a.check, discard_hand_edits=a.discard_hand_edits)
+    if a.cmd in ("list", "show"):
+        elements = board.read()
+        if a.cmd == "show":
+            it = find(elements, a.id)
+            for k in _ITEM_KEYS:
+                if it.get(k) not in (None, ""):
+                    print(f"{k:10} {it[k]}")
+            return 0
+        rows = _items(elements)
+        if a.kind:
+            rows = [r for r in rows if r["kind"] == a.kind]
+        elif not a.all:
+            rows = [r for r in rows if is_open(r)]
+        if a.owner:
+            rows = [r for r in rows if r.get("owner", "").lower() == a.owner.lower()]
+        if a.state:
+            rows = [r for r in rows if state(r.get("status", "")) == a.state.upper()]
+        for r in rows:
+            print(_short(r))
+        print(f"{len(rows)} rows")
+        return 0
+    if a.cmd == "add":
+        new_id = board.mutate(lambda els: add_item(board.root, els, kind=a.kind, title=a.title, owner=a.owner,
+                                                   status=a.status, details=a.details, reviewer=a.reviewer,
+                                                   test=a.test, after=a.after))
+        print(f"added {new_id}; {MD_REL} regenerated")
+    else:
+        board.mutate(lambda els: update_item(els, a.id, status=a.status, sha=a.sha, owner=a.owner,
+                                             reviewer=a.reviewer, title=a.title, details=a.details, note=a.note))
+        print(f"updated {a.id}; {MD_REL} regenerated")
+    for line in wip_warnings(counted_tickets(board.md.read_text(encoding="utf-8"))):
+        print(line)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

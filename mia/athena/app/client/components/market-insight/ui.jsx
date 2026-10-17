@@ -40,9 +40,10 @@ export function Empty({ children }) {
   return <div className={s.empty} role="status">{children}</div>;
 }
 
-/** The build-up class exactly as the backend gave it (null -> Unclassified). */
-export function BuildupPill({ value, full = true }) {
-  const b = buildupLabel(value);
+/** The build-up class exactly as the backend gave it (null -> Unclassified), coloured by the service's reading on that
+ * leg (T-898: `side` CE / PE; PE short build-up reads bullish like the service, labels.js BUILDUP_READING). */
+export function BuildupPill({ value, side, full = true }) {
+  const b = buildupLabel(value, side);
   return <Pill tone={b.tone} title={value ? `${b.name} (backend class)` : 'No class: zero change or below the materiality threshold'}>{full ? b.name : b.short}</Pill>;
 }
 

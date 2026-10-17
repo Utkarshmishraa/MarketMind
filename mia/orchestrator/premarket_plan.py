@@ -15,6 +15,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+from market_contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
 from orchestrator.regime_vocab import to_canonical
 from orchestrator.session import IST
 
@@ -23,9 +24,10 @@ SCHEMA = "premarket_plan/1"
 LABEL = "Decision support - not orders"
 INDICES = ("NIFTY", "BANKNIFTY")
 # T-772: the signal engine names indices by their Kite tradingsymbol; the plan looked up "NIFTY" and never matched.
-SCANNER_INDEX_NAMES = {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK"}
+# T-905 / SSOT-02: both maps are projections of the one index-name home (market_contracts.kite_names).
+SCANNER_INDEX_NAMES = {s: INDEX_SPOT_NAMES[s] for s in INDICES}
 # T-772 RECURRING: the closed daily candles the ideas store keeps (idea_daily_bars, Kite daily) per index
-DAILY_SYMBOLS = {"NIFTY": "NIFTY_50", "BANKNIFTY": "BANKNIFTY"}
+DAILY_SYMBOLS = {s: INDEX_DAILY_KEYS[s] for s in INDICES}
 
 
 def previous_session_levels(bars: Any, today: Any) -> dict | None:

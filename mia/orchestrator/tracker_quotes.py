@@ -44,9 +44,8 @@ def router(manager, catalogue):
                 raise ValueError('Tracked contract identity differs from current catalogue')
             related = related_instruments(contract,await catalogue.catalogue())
             # First related instrument must be the actual underlying, not just benchmark.
-            names={'NIFTY':'NIFTY 50','BANKNIFTY':'NIFTY BANK','FINNIFTY':'NIFTY FIN SERVICE',
-                'MIDCPNIFTY':'NIFTY MID SELECT','NIFTYNXT50':'NIFTY NEXT 50'}
-            wanted=names.get(contract['underlying'],contract['underlying'])
+            from market_contracts.kite_names import INDEX_SPOT_NAMES   # T-905: the one index-name home
+            wanted=INDEX_SPOT_NAMES.get(contract['underlying'],contract['underlying'])
             underlying=next((row for row in related if row['symbol']==wanted and row['exchange']=='NSE'),None)
             if not underlying:
                 raise ValueError('Exact underlying mapping unavailable')

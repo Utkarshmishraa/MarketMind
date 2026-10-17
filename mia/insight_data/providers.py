@@ -2,7 +2,7 @@
 
 One provider interface; derived data (option chain analytics, OI analytics, active strikes, option history) is
 built from the provider chosen per data type. Kite is the implemented provider; the remote Insight server
-(Fyers-backed, the one `compare.py` reads) is a second provider for what its HTTP API offers.
+(Fyers-backed; the old compare.py was removed by T-901) is a second provider for what its HTTP API offers.
 
 Rules:
 - Every payload carries `provider` (and keeps its feed `source`), plus `source_selection` naming the data type

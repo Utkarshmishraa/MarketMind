@@ -7,7 +7,14 @@ const dashboard = path.join(__dirname, '../orchestrator/dashboard');
 const M = require(path.join(dashboard, 'desk-model.js'));
 const fx = require(path.join(dashboard, 'alerts-fx.js'));
 const NOW = Date.parse('2026-10-16T10:30:00+05:30');
-const RETIRED = ['DAILY_BUDGET_USED', 'DAILY_BUDGET_LOW', 'DAILY_LIMIT_NEAR', 'DAILY_LIMIT_REACHED', 'DAILY_LIMIT_HIT', 'LIMIT_LOSS_EXIT'];
+// T-905 / SSOT-04: the list comes from its one home, config/alerts.yaml retired.events (was a pinned literal)
+const RETIRED = (() => {
+  const yaml = require('node:fs').readFileSync(path.join(__dirname, '../config/alerts.yaml'), 'utf8');
+  const block = yaml.slice(yaml.search(/^retired:/m));
+  const list = block.slice(block.indexOf('events: [') + 9, block.indexOf(']'));
+  return list.replace(/#[^\n]*/g, '').split(/[\s,]+/).filter(Boolean);
+})();
+assert.ok(RETIRED.length >= 7, `retired list read from alerts.yaml: ${RETIRED}`);
 const ev = (type, i) => ({event_id: `r${i}`, event_type: type, event_at: new Date(NOW - 60000).toISOString(), tier: 'critical', position_id: `DAY-${i}`, category: 'PERSONAL_TRADE'});
 
 test('the desk model drops retired personal-limit alerts before grouping (no row, no loose line, no count)', () => {

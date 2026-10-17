@@ -71,9 +71,9 @@ export function useInsightIndices(ms = 60_000) {
 }
 
 export function useServiceHealth() {
-  const [state, setState] = useState({data: null, error: false});
+  const [state, setState] = useState({data: null, error: false, at: null});
   const load = useCallback(async () => {
-    try { setState({data: await getJson(`${ORCHESTRATOR_URL}/health`, 5000), error: false}); }
+    try { setState({data: await getJson(`${ORCHESTRATOR_URL}/health`, 5000), error: false, at: Date.now()}); }
     catch { setState(previous => ({...previous, error: true})); }
   }, []);
   usePolling(load, 60_000);
@@ -90,9 +90,9 @@ export function scanStatusError(error) {
 }
 
 export function useScanStatus(getStatus) {
-  const [state, setState] = useState({data: null, error: ''});
+  const [state, setState] = useState({data: null, error: '', at: null});
   const load = useCallback(async () => {
-    try { setState({data: await getStatus(), error: ''}); }
+    try { setState({data: await getStatus(), error: '', at: Date.now()}); }
     catch (error) { setState(previous => ({...previous, error: scanStatusError(error)})); }
   }, [getStatus]);
   usePolling(load, 10_000);

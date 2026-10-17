@@ -135,6 +135,12 @@ for module in "${ROOT_TIMER_MODULES[@]}"; do
 done
 install -o root -g root -m 0644 "$SUITE_DIR/deploy/ops.conf" "$ROOT_TIMER_DIR/deploy/ops.conf"
 install -o root -g root -m 0644 "$SUITE_DIR/mia/config/logging.yaml" "$ROOT_TIMER_DIR/mia/config/logging.yaml"
+# T-906 (SSOT-07): the watchdog's market-session hold reads the F&O session from the schedule (mm_policy fo-window), so
+# the snapshot carries the schedule reader, the schedule and the holiday calendar it checks against.
+install -o root -g root -m 0644 "$SUITE_DIR/mia/market_schedule.py" "$ROOT_TIMER_DIR/mia/market_schedule.py"
+for cfg in session_schedule.yaml market_calendar.json; do
+  install -o root -g root -m 0644 "$SUITE_DIR/mia/config/$cfg" "$ROOT_TIMER_DIR/mia/config/$cfg"
+done
 render_root_timer() {
   sed -e "s#@SUITE_DIR@#$ROOT_TIMER_DIR#g" "$1"
 }
@@ -150,7 +156,8 @@ printf '[Unit]\nPartOf=marketmind.target\n' > /etc/systemd/system/mia.target.d/m
 # T-594 (D-34): retire the old remote-backed Insight comparison service and timer on upgrades. Idempotent: units that
 # are not installed are skipped; each removal is logged.
 RETIRED_REMOVED=""
-for unit in mia-insight-compare.timer mia-insight-compare.service mia-insight-reference.service; do
+# T-899: mia-insight (:4173 Project insight copy) retired too
+for unit in mia-insight-compare.timer mia-insight-compare.service mia-insight-reference.service mia-insight.service; do
   if [ -e "/etc/systemd/system/$unit" ] || [ -d "/etc/systemd/system/$unit.d" ] || systemctl cat "$unit" >/dev/null 2>&1; then
     systemctl disable --now "$unit" >>"$LOG" 2>&1 || true
     rm -f "/etc/systemd/system/$unit"

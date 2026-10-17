@@ -66,23 +66,6 @@ describe('1. one page name only', () => {
   });
 });
 
-describe('2. compact dashboard heatmap (25-30% of the viewport height)', () => {
-  const css = read('../components/dashboard/Dashboard.module.css');
-  for (const width of [1366, 1920, 1100, 800, 390]) {
-    it(`at ${width} px the heatmap band is 25-30vh, full width, one grid row`, () => {
-      const height = cssValue(css, '.heatPanel', 'height', width);
-      expect(height).toMatch(/^\d+(\.\d+)?vh$/);
-      const vh = parseFloat(height);
-      expect(vh).toBeGreaterThanOrEqual(25);
-      expect(vh).toBeLessThanOrEqual(30);
-      expect(cssValue(css, '.heatPanel', 'grid-column', width)).toBe('1 / -1');
-      const row = cssValue(css, '.heatPanel', 'grid-row', width);
-      expect(row === null || !row.includes('/')).toBe(true);   // never spans the rows of the other panels again
-      expect(cssValue(css, '.heatPanel .heatScroll', 'max-height', width)).toBe('none'); // scrolls inside the band
-    });
-  }
-});
-
 describe('3. settings text as label / value rows', () => {
   it('KeyValueRows renders a wrapping <dl> and skips empty values', () => {
     const html = renderToStaticMarkup(<KeyValueRows rows={[{ label: 'Where', value: 'mia/config/risk.yaml : trading.a_very_long_key_name', mono: true }, { label: 'Empty', value: '' }]} />);

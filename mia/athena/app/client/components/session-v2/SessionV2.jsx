@@ -18,6 +18,7 @@ import {
 } from './model';
 import {GLOSSARY, LEARN, readLearn, TOUR, writeLearn} from './teaching';
 import styles from './SessionV2.module.css';
+import ResearchOperations from './ResearchOperations';
 
 /** Every read path this page uses (all existing GET routes; tests assert the list). */
 export const READ_PATHS = Object.freeze({
@@ -37,6 +38,9 @@ export const READ_PATHS = Object.freeze({
   testMode: '/api/orchestrator/test-mode',
   engine: '/api/orchestrator/signal-engine',
   alertCap: ALERT_CAP_PATH,
+  scan: '/api/tickers/scan/status (Athena)',
+  ideas: '/api/orchestrator/ideas/top?n=10',
+  serviceHealth: '/health (Orchestrator)',
 });
 
 const orch = path => getJson(`${orchestratorBaseUrl()}${path}`);
@@ -158,7 +162,7 @@ export default function SessionV2({config}) {
     risk={riskRows(risk.data, riskDay.data, {riskError: risk.error, dayError: riskDay.error, routine, now})} controls={controls}
     notes={(notes.data?.items || []).slice().reverse().slice(0, 20).map(noteView)} notesError={notes.error && !notes.data ? notes.error : ''}
     screenshots={today.data?.screenshots} learn={learn} onLearn={() => { setLearn(v => { writeLearn(!v); return !v; }); }}
-    message={message} handlers={handlers} />;
+    message={message} handlers={handlers} operations={<ResearchOperations now={now} />} />;
 }
 
 const TONE = {PASS: 'ok', WARN: 'action', FAIL: 'critical', UNAVAILABLE: 'critical', UNKNOWN: 'mute', 'N/A': 'action'};
@@ -235,7 +239,7 @@ function Notes({notes, error, handlers, screenshots}) {
 }
 
 /** Pure view (tests render it statically). */
-export function SessionView({routine, machine, checks, ready, readMark: readAt, risk, controls, notes, notesError, screenshots, learn, onLearn = () => {}, message, handlers = {}}) {
+export function SessionView({routine, machine, checks, ready, readMark: readAt, risk, controls, notes, notesError, screenshots, learn, onLearn = () => {}, message, handlers = {}, operations}) {
   const [tour, setTour] = useState(-1);
   const [glossary, setGlossary] = useState(false);
   const live = useMemo(() => ['LIVE', 'UNVERIFIED', 'UNAVAILABLE'].includes(routine.id), [routine.id]);
@@ -265,7 +269,7 @@ export function SessionView({routine, machine, checks, ready, readMark: readAt, 
     </section> : null}
     {message ? <p role="status" className={styles.ok}>{message}</p> : null}
 
-    <div className={styles.split}>
+    <div className={`${styles.split} ${operations ? styles.withOperations : ''}`}>
       <section className={styles.card} aria-label="Before you trade" id="readiness" data-readiness={ready.state}>
         <h2 className={styles.h}>Before you trade · {routine.date || 'date UNAVAILABLE'} · readiness {ready.state}
           <span className={styles.grow} />
@@ -277,6 +281,7 @@ export function SessionView({routine, machine, checks, ready, readMark: readAt, 
         </ol>
         <p className={styles.note}>This page owns readiness: the dashboard and the shell link here instead of repeating the checks. A FAIL shows one quiet line on other pages (no sound, no pop-up) until it clears.</p>
       </section>
+      {operations ? <div className={styles.stack}>{operations}</div> : null}
       <div className={styles.stack}>
         <section className={styles.card} aria-label="Account facts today" data-block="risk">
           <h2 className={styles.h}>Account facts today <span className={styles.from}>read-only · from Kite and your open positions</span></h2>

@@ -169,7 +169,7 @@ function parseCSV(text) {
 }
 
 // ── XLSX parsing — handles Zerodha, Groww, Upstox, Paytm, Smallcase ─────────
-async function parseXLSX(arrayBuffer) {
+export async function parseXLSX(arrayBuffer) {
   const XLSX = (await import('xlsx')).default || (await import('xlsx'));
 
   // raw:true → numeric cells stay as JS numbers (not formatted strings)

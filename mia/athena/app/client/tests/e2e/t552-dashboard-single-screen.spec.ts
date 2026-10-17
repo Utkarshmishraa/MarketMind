@@ -75,7 +75,7 @@ export async function mockBackends(page: Page, monitor = MONITOR) {
 }
 
 // T-621: exercise dense, realistic money values and long sector labels against the same mocked sources at each audited width.
-for (const [width, height] of [[1280, 720], [1366, 768], [1536, 730], [1673, 908]] as const) {
+for (const [width, height] of [[1280, 720], [1366, 768], [1536, 730], [1536, 864], [1673, 908]] as const) {
   test(`T-621 dashboard money and sector labels fit at ${width}x${height}`, async ({page}) => {
     await page.setViewportSize({width, height});
     await page.clock.setFixedTime(new Date(AT));
@@ -102,6 +102,29 @@ for (const [width, height] of [[1280, 720], [1366, 768], [1536, 730], [1673, 908
     expect(facts.clippedMoney, 'all Dashboard money values are visible in full').toEqual([]);
     expect(facts.overlappingSectorNames, 'sector labels remain inside their own rows').toEqual([]);
     expect(facts.overflowingMovers, 'mover values fit without sideways scrolling').toBe(0);
+    const readability = await page.evaluate(() => {
+      const brokenWords: string[] = [], clipped: string[] = [];
+      document.querySelectorAll<HTMLElement>('[data-testid="sector-bars"] li').forEach(row => {
+        const name = row.querySelector<HTMLElement>('span:first-child')!;
+        const text = name.firstChild!;
+        for (const match of name.textContent!.matchAll(/\S+/g)) {
+          const range = document.createRange();
+          range.setStart(text, match.index!); range.setEnd(text, match.index! + match[0].length);
+          if (range.getClientRects().length !== 1) brokenWords.push(match[0]);
+        }
+        if (name.scrollHeight > name.clientHeight + 1 || name.scrollWidth > name.clientWidth + 1) clipped.push(name.textContent!);
+        const count = row.querySelector('small')!;
+        const list = row.parentElement!;
+        if (count.getBoundingClientRect().right > list.getBoundingClientRect().left + list.clientWidth + 1) clipped.push('sector count');
+      });
+      document.querySelectorAll<HTMLElement>('[data-testid="movers-bars"] li > button').forEach(button => {
+        if (button.scrollWidth > button.clientWidth + 1) clipped.push(button.textContent!);
+      });
+      return {brokenWords, clipped};
+    });
+    expect(readability.brokenWords, 'sector words never break mid-letter').toEqual([]);
+    expect(readability.clipped, 'names, counts and complete mover symbols stay readable').toEqual([]);
+
   });
 }
 
@@ -195,6 +218,8 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
 
+  // Every index response waits for the release, not only the first request: the shell strip asks the same endpoint, and
+  // since the dashboard renders after mount (no clock-derived server HTML) the shell's request is no longer second.
   let releaseIndices!: () => void;
   const firstIndexResponse = new Promise<void>(resolve => { releaseIndices = resolve; });
   let indexRequests = 0, changed = false;
@@ -202,7 +227,7 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   const json = (body: unknown) => ({contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/mia-backend/orchestrator/api/market/indices*', async route => {
     indexRequests += 1;
-    if (indexRequests === 1) await firstIndexResponse;
+    await firstIndexResponse;
     await route.fulfill(json(changed ? nextIndices : INDICES));
   });
 
@@ -368,3 +393,61 @@ test('T-835 movers vs open ranks by the day open', async ({page}) => {
   await expect(bars).toContainText('TCS');
   await expect(bars).toContainText('INFY');
 });
+
+
+for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
+  test(`dashboard content uses self-contained cards at ${width}`, async ({page}) => {
+    await page.setViewportSize({width, height});
+    await page.clock.setFixedTime(new Date(AT));
+    await mockBackends(page);
+    await page.goto('/dashboard?dash=v2');
+    await expect(page.getByTestId('sector-bars').locator('li')).toHaveCount(Object.keys(SECTORS).length);
+    for (const region of ['sec', 'mov']) {
+      const card = page.locator(`[data-region="${region}"]`);
+      await expect(card.getByTestId('card-freshness')).toContainText('0 s');
+      await expect(card.getByRole('button', {name: region === 'sec' ? 'Why: Sectors' : 'About this card', exact: true})).toHaveAttribute('title', /.+/);
+    }
+    const widths = await page.evaluate(() => {
+      const main = document.querySelector('main[data-layout="one-screen"]')!;
+      return [...main.querySelectorAll('section[data-region]')].map(el => ({
+        name: el.getAttribute('data-region'), ratio: el.getBoundingClientRect().width / main.clientWidth,
+      }));
+    });
+    expect(widths.length).toBeGreaterThanOrEqual(4);
+    for (const card of widths) expect(card.ratio, `${card.name} stays within two-thirds of the content width`).toBeLessThanOrEqual(.68);
+  });
+}
+
+
+for (const [width, height] of [[1366, 768], [1536, 730], [1536, 864], [1673, 908], [1920, 1080]] as const) {
+  test(`By sector keeps every group and company visible without scrolling at ${width}x${height}`, async ({page}) => {
+    await page.setViewportSize({width, height});
+    await page.clock.setFixedTime(new Date(AT));
+    await mockBackends(page);
+    await page.goto('/dashboard?dash=v2');
+    const heat = page.getByTestId('heatmap');
+    await expect(heat.getByRole('button')).toHaveCount(MEMBERS.length);
+    for (const [sector, symbols] of Object.entries(SECTORS)) {
+      const group = heat.locator('[data-sector]').filter({has: page.locator(`[title^="${sector}:"]`)});
+      await expect(group).toHaveCount(1);
+      const head = group.locator('[class*="sectorHead"]');
+      await expect(head).toBeVisible();
+      await expect(head).toBeInViewport({ratio: 1});
+      expect(await group.getByRole('button').evaluateAll(buttons => buttons.map(el => el.querySelector('span')!.textContent).sort())).toEqual([...symbols].sort());
+    }
+    const clipping = await heat.evaluate(el => {
+      const nodes = [el, ...el.querySelectorAll<HTMLElement>('[class*="sectorHead"], [class*="sectorHead"] > span, button, button > span')];
+      return nodes.filter(node => node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1).map(node => node.textContent);
+    });
+    expect(clipping, 'sector labels, symbols and moves fit; the heatmap has no panel scroll').toEqual([]);
+    for (const testid of ['sector-bars', 'movers-bars']) {
+      const panel = page.getByTestId(testid);
+      const box = await panel.evaluate(el => ({width: el.clientWidth, scrollWidth: el.scrollWidth, height: el.clientHeight, scrollHeight: el.scrollHeight}));
+      expect(box.scrollWidth, `${testid} width ${box.width}`).toBeLessThanOrEqual(box.width + 1);
+      expect(box.scrollHeight, `${testid} height ${box.height}`).toBeLessThanOrEqual(box.height + 1);
+      for (const row of await panel.locator('li').all()) await expect(row).toBeInViewport({ratio: 1});
+    }
+
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1 || document.documentElement.scrollHeight > innerHeight + 1)).toBe(false);
+  });
+}

@@ -13,8 +13,8 @@ data:
   idea_database: replay.sqlite3
   # Universe catalogue with each member's `industry` (sector for relative strength).
   catalogue: catalogue/nifty_total_market.json
-  # Idea symbol -> cache symbol (index roots are stored under their index name).
-  symbol_aliases: {NIFTY: "NIFTY 50", BANKNIFTY: "NIFTY BANK"}
+  # Idea symbol -> cache symbol: index roots are stored under their spot name. T-905: no longer configured here (it knew
+  # only NIFTY / BANKNIFTY); the one home is mia/market_contracts/kite_names.py INDEX_SPOT_NAMES.
   benchmark: "NIFTY 50"
   # India VIX daily history in the cache (Kite instrument token 264969, "NSE:INDIA VIX"). The pipeline never
   # downloads it; fetch with replay_lab.tools.fetch_history before 09:00 IST if it is missing.

@@ -9,6 +9,7 @@ calendar), so the window is configured in one place.
   python3 scripts/mm_policy.py check-freeze --action update [--force-reason-b64 B64]
         exit 0 allowed, 3 refused (frozen), 4 forced but no usable reason
   python3 scripts/mm_policy.py role                        # live | dev
+  python3 scripts/mm_policy.py fo-window [--date D]        # "0915 1540" from the session schedule, else UNKNOWN (exit 2)
 """
 from __future__ import annotations
 
@@ -81,13 +82,21 @@ def market_schedule(root: Path = ROOT):
     return mod
 
 
-def fo_close(day: date, root: Path = ROOT) -> time | None:
-    """F&O close of ``day`` from mia/config/session_schedule.yaml (15:40 since 3 Aug 2026, 15:30 before); None when
-    the schedule cannot say."""
+def fo_window(day: date, root: Path = ROOT) -> tuple[time, time] | None:
+    """T-906 (SSOT-07): [open, close) of F&O continuous trading on ``day`` from mia/config/session_schedule.yaml
+    (09:15-15:40 since 3 Aug 2026, 09:15-15:30 before): the longest market session, the one the ops tools protect and
+    report on. None when the schedule cannot say."""
     mod = market_schedule(root)
     if mod is None:
         return None
-    return mod.load(root / "mia" / "config" / "session_schedule.yaml").close_time(day, "FO")
+    return mod.load(root / "mia" / "config" / "session_schedule.yaml").window(day, "FO")
+
+
+def fo_close(day: date, root: Path = ROOT) -> time | None:
+    """F&O close of ``day`` from mia/config/session_schedule.yaml (15:40 since 3 Aug 2026, 15:30 before); None when
+    the schedule cannot say."""
+    w = fo_window(day, root)
+    return w[1] if w else None
 
 
 def is_trading_day(day: date, conf: dict[str, str], root: Path = ROOT) -> bool:
@@ -202,7 +211,17 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--action", default="update")
     c.add_argument("--force-reason-b64", default=os.environ.get("MARKETMIND_FORCE_REASON_B64"))
     c.add_argument("--now")
+    f = sub.add_parser("fo-window", help="T-906: 'HHMM HHMM' F&O continuous session of --date (IST) from the schedule")
+    f.add_argument("--date")
     a = p.parse_args(argv)
+    if a.cmd == "fo-window":
+        day = date.fromisoformat(a.date) if a.date else datetime.now(ZoneInfo("Asia/Kolkata")).date()
+        w = fo_window(day)
+        if w is None:
+            print("UNKNOWN")
+            return 2
+        print(f"{w[0].strftime('%H%M')} {w[1].strftime('%H%M')}")
+        return 0
     now = datetime.fromisoformat(a.now) if getattr(a, "now", None) else datetime.now().astimezone()
     if now.tzinfo is None:
         now = now.astimezone()

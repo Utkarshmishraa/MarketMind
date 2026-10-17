@@ -288,7 +288,7 @@ export function PersonalTradesView(props) {
       <TradeFile key={selected?.id || 'none'} row={selected} ctx={ctx} />
     </div> : null}
     {view === 'performance' ? <PerformanceV2 {...performance} ctx={ctx} /> : null}
-    {view === 'journal' ? <JournalView onImported={onImported} /> : null}
+    {view === 'journal' ? <JournalView onImported={onImported} schedule={ctx?.config?.schedule} /> : null}
     {view === 'trades' ? null : foot}
     {learn && selected ? <p className={styles.dim}>Why this chip: {WHY[rowView(selected, ctx).chip.why] || ''}</p> : null}
   </main>;

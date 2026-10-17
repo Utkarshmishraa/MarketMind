@@ -16,7 +16,7 @@ export function ReconcileBlock() {
   </section>;
 }
 
-export default function JournalView({onImported}) {
+export default function JournalView({onImported, schedule = null}) {
   return <div className={styles.stack}>
     <ReconcileBlock />
     <section className={styles.panel} aria-labelledby="pt2-import">
@@ -25,6 +25,6 @@ export default function JournalView({onImported}) {
       <p className={styles.dim}>Kite&apos;s API gives only today&apos;s orders and fills; older history comes from the Console tradebook import. The Console export range is UNVERIFIED (cite Zerodha with a date before relying on it).</p>
     </section>
     {/* T-385: Kite rows are not repeated here (kite={false}); records are MANUAL, evidence only, never risk inputs. */}
-    <ManualTradeJournal kite={false} title="Manual trade journal (MANUAL, outside this Kite account)" />
+    <ManualTradeJournal kite={false} title="Manual trade journal (MANUAL, outside this Kite account)" schedule={schedule} />
   </div>;
 }

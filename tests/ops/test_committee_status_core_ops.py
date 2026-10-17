@@ -19,7 +19,8 @@ def test_restart_sets_the_maintenance_flag_and_clears_it():       # F-01-06
 
 def test_status_and_health_cover_the_insight_services():          # F-01-10
     text = _read("scripts/marketmind.sh")
-    assert '"${UNITS[@]}" mia-insight ' in text and "127.0.0.1:8004/health" in text and "127.0.0.1:4173/" in text
+    # T-899 (17 Oct 2026): the :4173 Project insight copy is retired; Insight data (:8004) stays covered
+    assert "127.0.0.1:8004/health" in text and '"${UNITS[@]}" mia-insight ' not in text and "127.0.0.1:4173/" not in text
     # T-594 (D-34): the second Insight copy (:4174) and its compare timer are retired.
     assert "mia-insight-reference" not in text and "mia-insight-compare" not in text and "4174" not in text
 

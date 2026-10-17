@@ -42,8 +42,8 @@ FORWARD_RESULTS_SOURCE = "nse_event_calendar"   # T-848: the only RESULTS source
 RBI_SOURCE = "rbi_mpc"
 CALENDAR_KINDS = ("RBI_POLICY", "BUDGET", "RESULTS", "OTHER")
 # Index underlyings: results are a single-company event, so they do not apply to the index itself.
-INDEX_UNDERLYINGS = frozenset({"NIFTY", "NIFTY 50", "NIFTY_50", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX",
-                               "BANKEX", "NIFTYNXT50"})
+# T-905 / SSOT-02: every alias form from the one index-name home (the old copy missed "NIFTY FIN SERVICE", "NIFTY BANK")
+from market_contracts.kite_names import INDEX_ALIASES as INDEX_UNDERLYINGS  # noqa: E402
 CHECKLIST_LABEL = "Results / RBI policy / Budget in the window"
 
 

@@ -319,6 +319,7 @@ describe('Kite, quote age, data source and mode (review must-fix 2)', () => {
   it('the mode pill reads the settings overview and always says no orders', () => {
     const overview = { settings: [{ id: 'rules.trading_mode', display: 'SHADOW' }, { id: 'alerts.forwarding', value: 'false', display: 'false' }] };
     expect(modeView(overview)).toMatchObject({ text: 'SHADOW · forwarding OFF · no orders', tone: 'info' });
+    expect(modeView(overview).phone).toBe('SHADOW · fwd OFF');
     expect(modeView(null).text).toBe('mode not reported · no orders');
   });
 });
@@ -338,6 +339,14 @@ describe('owner status strip', () => {
   it('before the first read the phase says checking, not open and not UNVERIFIED', () => {
     expect(stripView({ session: undefined }, ist('2026-10-08', '11:00')).loading).toBe(true);
     expect(stripView({ session: null, context: config }, ist('2026-10-08', '11:00')).phase.id).toBe('UNVERIFIED');
+  });
+
+  it('T-663: before the phase is known the strip keeps the phase "why?" slot (the one-row header CSS reserves it)', () => {
+    const loading = renderToStaticMarkup(<Strip pageName="Dashboard" status={{}} now={null} density="comfort" onDensity={() => {}} />);
+    expect(loading).toMatch(/data-why="phase"/);
+    const known = renderToStaticMarkup(<Strip pageName="Dashboard" status={{ session: null, context: config }} now={ist('2026-10-08', '11:00')} density="comfort" onDensity={() => {}} />);
+    expect(known).not.toMatch(/data-why="phase"/);
+    expect(known).toContain('aria-label="Why: session phase"');
   });
 });
 

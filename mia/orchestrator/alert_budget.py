@@ -121,6 +121,14 @@ def load_config(alerts_path: Path | None = None, risk: dict | None = None) -> di
         raise AlertConfigError(f"alerts config incomplete or invalid: {exc!r}") from exc
     if critical & action:
         raise AlertConfigError(f"event types in both critical and action: {sorted(critical & action)}")
+    # T-905 / SSOT-04: the one retired list (retired.events) may not also be a live tier (LIMIT_STOP_ADVISED was both)
+    block = raw.get("retired")
+    listed = block.get("events") if isinstance(block, dict) else None
+    if not isinstance(listed, list):
+        raise AlertConfigError("retired.events must be a list (the one retired alert-type list, T-905)")
+    cfg["retired_events"] = {str(e).upper() for e in listed}
+    if cfg["retired_events"] & (critical | action | idea_action):
+        raise AlertConfigError(f"retired event types in a live tier: {sorted(cfg['retired_events'] & (critical | action | idea_action))}")
     if not critical:
         raise AlertConfigError("tiers.critical.events must not be empty (stop hit / exit must stay CRITICAL)")
     if not idea_action or not idea_categories:

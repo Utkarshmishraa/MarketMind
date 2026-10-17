@@ -2087,24 +2087,6 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-- id: data.context_pcr
-  group: data
-  source:
-    kind: yaml
-    file: mia/config/market_context.yaml
-    path: pcr
-  default:
-    bullish_above: 1.2
-    bearish_below: 0.7
-  label: 'Market context: put/call bands'
-  meaning: Put/call ratio bands for the bullish or bearish reading (information only).
-  unit: block
-  range: ratios
-  risk_class: DISPLAY
-  status: UNCALIBRATED
-  enforcement: ADVISORY
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.context_freshness
   group: data
   source:
@@ -2247,7 +2229,7 @@ settings:
     wall_near: 0.25
     max_pain_min_steps: 1
   label: 'Insight signals: votes'
-  meaning: Bands that turn each component into a bullish, bearish or neutral vote.
+  meaning: Bands that turn each component into a bullish, bearish or neutral vote. The PCR band is also the Desk market-context band (T-906, one band).
   unit: block
   range: bands
   risk_class: DISPLAY
@@ -3712,7 +3694,6 @@ settings:
       - STOP_TRAILED
       - STOP_TO_COST
       - STOP_NEAR
-      - LIMIT_STOP_ADVISED
       - EARLY_EXIT_WARNING
       - PLAN_EXIT_NEAR
       - WATCH_LOST
@@ -3736,6 +3717,31 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: Presentation only; never hides an alert that protects your money.
+- id: alerts.retired
+  group: alerts
+  source:
+    kind: yaml
+    file: mia/config/alerts.yaml
+    path: retired
+  default:
+    events:
+    - LIMIT_STOP_ADVISED
+    - LIMIT_LOSS_EXIT
+    - DAILY_BUDGET_USED
+    - DAILY_BUDGET_LOW
+    - DAILY_LIMIT_NEAR
+    - DAILY_LIMIT_REACHED
+    - DAILY_LIMIT_HIT
+  label: Retired alert types
+  meaning: Alert types that are no longer produced (the removed personal limits and the retired rupee-stop rule). Stored rows stay as history; the Desk never shows, counts or sounds them, and the Tracker labels them "retired rule". One list for the Desk, the Tracker and the alert load control (T-905).
+  unit: block
+  range: event names
+  risk_class: DISPLAY
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: A retired type may not also be in a tier (alert_budget refuses the file).
 - id: alerts.grouping
   group: alerts
   source:

@@ -12,17 +12,23 @@ param(
     [ValidateSet('client', 'athena', 'orchestrator', 'tracker', 'insight-data', 'signal-engine', 'scheduler', 'aiad')]
     [string[]]$Service = @(),
     # T-814: -Action snapshot without rebuilding the Orchestrator image (the nightly task snapshots with the running image)
-    [switch]$NoBuild
+    [switch]$NoBuild,
+    # R-106 (owner 17 Oct): build and deploy exactly this commit (the one the full release gate passed), not whatever
+    # HEAD is now. Default: HEAD.
+    [string]$Ref = ''
 )
 
 $ErrorActionPreference = 'Stop'
 # T-897: a deploy and the nightly snapshot never run in parallel in the one compose project (RunDockerLock.ps1)
 . (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
 if ($Action -in @('up', 'build', 'down', 'snapshot')) {
-    $runDockerLock = Enter-RunDockerLock -Action $Action -WaitMinutes $(if ($Action -eq 'snapshot') { 20 } else { 30 })
+    $lockMinutes = 30
+    if ('snapshot' -eq $Action) { $lockMinutes = 20 }   # a deploy waits out a whole snapshot; a snapshot waits less
+    $runDockerLock = Enter-RunDockerLock -Action $Action -WaitMinutes $lockMinutes
 }
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$sha = (& git -C $repoRoot rev-parse --verify HEAD).Trim()
+$refSpec = if ($Ref) { "$Ref^{commit}" } else { 'HEAD' }
+$sha = (& git -C $repoRoot rev-parse --verify $refSpec).Trim()
 if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[0-9a-f]{40}$') {
     throw 'Could not identify the committed source revision. Commit the Docker setup before building.'
 }
@@ -82,6 +88,11 @@ if (-not (Test-Path -LiteralPath (Join-Path $contextRoot '.source-sha'))) {
 }
 $contextSha = (Get-Content -LiteralPath (Join-Path $contextRoot '.source-sha') -Raw).Trim()
 if ($contextSha -ne $sha) { throw 'Docker context source SHA does not match HEAD' }
+# T-901 / R-107: build contexts are a git-derived cache; keep this one and the newest older one, delete the rest so
+# they never pile up on disk again (17 Oct 2026: 76 copies had accumulated).
+Get-ChildItem -LiteralPath $contextBase -Directory | Where-Object { $_.Name -ne $sha } |
+    Sort-Object LastWriteTime -Descending | Select-Object -Skip 1 |
+    ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
 
 $env:MARKETMIND_DOCKER_CONTEXT = "./.docker-context/$sha"
 $env:MARKETMIND_BUILD_SHA = $sha.Substring(0, 8)

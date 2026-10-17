@@ -45,11 +45,20 @@ def _signal_engine_symbol(symbol: str) -> str:
 # stop). They are no longer produced; stored events keep their type and the UI labels them "retired rule".
 EVENT_TYPES = ("PERSONAL_OPENED", "STOP_NEAR", "STOP_HIT", "TARGET_n_HIT", "TRAIL_MOVED", "PERSONAL_CLOSED",
                "POSITION_ADDED", "PLAN_EXIT_NEAR", "PLAN_EXIT_REACHED", "USER_STOP_MOVED", "WATCH_LOST")
-# Stored events keep their type and the UI still labels them; none of these is produced any more:
-# DAILY_LIMIT_REACHED (T-400: the guardrail rupee test value) and DAILY_BUDGET_LOW / DAILY_BUDGET_USED (T-887: the
-# personal daily budget and 1R are removed, owner 16 Oct 2026: no personal rules).
-LEGACY_EVENT_TYPES = ("DAILY_LIMIT_REACHED", "DAILY_BUDGET_LOW", "DAILY_BUDGET_USED")
-RETIRED_EVENT_TYPES = ("LIMIT_STOP_ADVISED", "LIMIT_LOSS_EXIT")
+# T-905 / SSOT-04: retired types (LIMIT_STOP_ADVISED, LIMIT_LOSS_EXIT, and the DAILY_LIMIT_* / DAILY_BUDGET_* types of
+# the removed personal limits, T-400 / T-887) have ONE home, config/alerts.yaml `retired.events`, read through
+# market_contracts.alert_types (was LEGACY_EVENT_TYPES + RETIRED_EVENT_TYPES here and a different copy on the Desk).
+
+
+def retired_event_types() -> frozenset[str]:
+    """The retired alert types (stored events keep their type; the UI labels them "retired rule"). Display only: an
+    unreadable alerts.yaml labels nothing retired and is logged, it never hides an event."""
+    from market_contracts.alert_types import AlertTypesError, retired_alert_types
+    try:
+        return retired_alert_types()
+    except AlertTypesError as exc:
+        log.warning("retired alert types unavailable (events shown without the retired label): %s", exc)
+        return frozenset()
 # T-400 alert classes (design 7): only STOP_HIT and PLAN_EXIT_REACHED interrupt (CRITICAL).
 ALERT_CLASS = {"STOP_HIT": "CRITICAL", "PLAN_EXIT_REACHED": "CRITICAL",
                "STOP_NEAR": "ACTION", "PLAN_EXIT_NEAR": "ACTION",
@@ -1898,9 +1907,9 @@ class PersonalTracker(LivePriceMixin):
                 "risk": {"rupees_to_stop": risk.get("rupees_to_stop"), "reward_risk_t1": risk.get("reward_risk_t1")},
                 "events": [{"type": e["event_type"], "at": e["event_timestamp"], "price": e["price"],
                             "message": e["message"], "latency_seconds": e.get("latency_seconds"),
-                            "retired": e["event_type"] in RETIRED_EVENT_TYPES,
-                            "retired_label": "retired rule" if e["event_type"] in RETIRED_EVENT_TYPES else None}
-                           for e in self.events_for(pos["id"])]}
+                            "retired": e["event_type"] in retired,
+                            "retired_label": "retired rule" if e["event_type"] in retired else None}
+                           for retired in (retired_event_types(),) for e in self.events_for(pos["id"])]}
         view["user_plan"] = pos.get("user_plan")
         view["price_source"], view["price_at"] = pos.get("price_source"), pos.get("price_at")   # live tick vs REST
         view["first_seen"] = pos.get("first_seen")

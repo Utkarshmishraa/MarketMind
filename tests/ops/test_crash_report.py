@@ -54,9 +54,12 @@ def test_script_prints_expected_sections_and_redacts():
                 "top_rss", "ollama", "orchestrator_health"):
         assert f"sec {sec}" in body
     assert "redact" in body
-    # T-382: the market-hours window comes from REPORT_DATE and is 09:15-15:30; units are read from systemd's own journal lines
+    # T-382: the market-hours window comes from REPORT_DATE; units are read from systemd's own journal lines.
+    # T-906 (SSOT-07): the window is the F&O session of that day from the session schedule (mm_policy fo-window, 15:40
+    # since the closing auction), never a 09:15-15:30 literal.
     assert 'REPORT_DATE="${REPORT_DATE:-$(date +%F)}"' in body
-    assert '09:15:00' in body and '15:30:00' in body
+    assert 'mm_policy.py" fo-window --date "$REPORT_DATE"' in body
+    assert not re.search(r"0?9:15|15:30|15:40", body)
     assert 'journalctl --no-pager -o short-iso -u "$u" --since "$MH_START" --until "$MH_END"' in body
 
 

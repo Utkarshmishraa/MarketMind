@@ -18,3 +18,18 @@ def test_the_lock_is_bounded_and_refuses_with_a_reason():
     lock = (DOCKER / "RunDockerLock.ps1").read_text(encoding="utf-8-sig")
     assert "Global\MarketMind-RunDocker" in lock and "AbandonedMutexException" in lock
     assert "WaitOne([TimeSpan]::FromMinutes($WaitMinutes))" in lock and "throw \"T-897:" in lock
+
+
+def test_t901_run_docker_prunes_old_build_contexts():
+    """R-107: the git-derived build contexts are pruned on every run (current + newest older one kept)."""
+    text = (DOCKER / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
+    assert "Where-Object { $_.Name -ne $sha }" in text and "Select-Object -Skip 1" in text
+    assert text.index("Select-Object -Skip 1") > text.index("Docker context source SHA does not match HEAD")
+
+
+def test_r106_run_docker_can_build_exactly_the_gated_commit():
+    """R-106: -Ref <sha> builds that commit's archive (the one the release gate passed), whatever HEAD is now."""
+    text = (DOCKER / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
+    assert "[string]$Ref = ''" in text
+    assert "$refSpec = if ($Ref) { \"$Ref^{commit}\" } else { 'HEAD' }" in text
+    assert "rev-parse --verify $refSpec" in text and "rev-parse --verify HEAD" not in text

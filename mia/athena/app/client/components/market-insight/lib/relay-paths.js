@@ -1,5 +1,5 @@
 // T-387: the read paths of MIA's Insight data service (:8004) that the native Market Insight page may use, i.e. the
-// GETs the original Insight UI made (mia/insight-reference/source/api.js) plus nothing else. Write paths
+// GETs the original Insight UI made (the original Insight UI, removed 17 Oct 2026 by T-901; see git history) plus nothing else. Write paths
 // (/api/sources POST, /api/tracker/toggle, /api/tracker/squareoff) are deliberately absent.
 
 const SYMBOL = '[A-Za-z]{2,20}';
@@ -20,7 +20,6 @@ const ALLOWED = [
   new RegExp(`^price-vs-oi/(data|dates)/${SYMBOL}$`),
   /^fyers\/status$/,
   /^provider\/status$/,
-  /^tracker\/(dashboard|history)$/,
 ];
 
 // Query strings are rebuilt from known keys with simple values only (no free text reaches the service).

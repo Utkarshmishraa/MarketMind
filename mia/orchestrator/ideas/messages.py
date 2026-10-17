@@ -24,7 +24,8 @@ def money(value: float) -> str:
     return f"₹{value:,.0f}" if float(value).is_integer() else f"₹{value:,.2f}"
 
 
-INDEX_UNDERLYINGS = {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "BANKEX"}
+# T-905 / SSOT-02: every alias form from the one index-name home (market_contracts.kite_names)
+from market_contracts.kite_names import INDEX_ALIASES as INDEX_UNDERLYINGS  # noqa: E402
 
 
 def level(symbol: str, value: float) -> str:

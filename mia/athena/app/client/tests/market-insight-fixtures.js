@@ -33,8 +33,14 @@ export const OI = {
     { time: '09:16', timestamp: '2026-10-07T09:16:00+05:30', spot: 24980, ce_oi: 61000000, pe_oi: 64000000, ce_oi_chg: 900000, pe_oi_chg: 400000, pcr: 1.05 },
     { time: '10:04', timestamp: '2026-10-07T10:04:00+05:30', spot: 25010.5, ce_oi: 62000000, pe_oi: 69440000, ce_oi_chg: 1900000, pe_oi_chg: 5800000, pcr: 1.12 },
   ],
-  strike_comparison: [comp(24900, 6000000, 9500000), comp(24950, 7000000, 8000000, { is_max_pain: true }), comp(25000, 7900000, 8800000, { is_atm: true }),
-    comp(25050, 7800000, 5000000), comp(25200, 8100000, 3000000)],
+  // T-895: ATM ±10 (21 strikes) so the OI ladder has the window it draws; the largest put OI stays 24900 (runner-up 24800)
+  // and the largest call OI 25200 (runner-up 25100), as `walls` says
+  strike_comparison: [comp(24500, 900000, 4100000, { ce_oi_chg: 20000, pe_oi_chg: 90000 }), comp(24550, 1000000, 3600000, { ce_oi_chg: -15000, pe_oi_chg: 60000 }), comp(24600, 1200000, 5200000, { ce_oi_chg: 30000, pe_oi_chg: 210000 }), comp(24650, 1300000, 3900000, { ce_oi_chg: 10000, pe_oi_chg: 120000 }),
+    comp(24700, 1700000, 6400000, { ce_oi_chg: 45000, pe_oi_chg: 380000 }), comp(24750, 2100000, 5600000, { ce_oi_chg: -30000, pe_oi_chg: 260000 }), comp(24800, 3200000, 9000000, { ce_oi_chg: 60000, pe_oi_chg: 520000 }), comp(24850, 4100000, 7100000, { ce_oi_chg: 90000, pe_oi_chg: 310000 }),
+    comp(24900, 6000000, 9500000), comp(24950, 7000000, 8000000, { is_max_pain: true }), comp(25000, 7900000, 8800000, { is_atm: true }),
+    comp(25050, 7800000, 5000000), comp(25100, 8000000, 4200000, { ce_oi_chg: 410000, pe_oi_chg: -60000 }), comp(25150, 6900000, 3300000, { ce_oi_chg: 220000, pe_oi_chg: -20000 }), comp(25200, 8100000, 3000000),
+    comp(25250, 5600000, 2200000, { ce_oi_chg: 300000, pe_oi_chg: 15000 }), comp(25300, 6200000, 1900000, { ce_oi_chg: 360000, pe_oi_chg: -40000 }), comp(25350, 4300000, 1300000, { ce_oi_chg: 180000, pe_oi_chg: 10000 }), comp(25400, 5100000, 1100000, { ce_oi_chg: 240000, pe_oi_chg: -25000 }),
+    comp(25450, 3000000, 800000, { ce_oi_chg: 90000, pe_oi_chg: 5000 }), comp(25500, 3900000, 700000, { ce_oi_chg: 130000, pe_oi_chg: -10000 })],
   source: 'KITE_LIVE', provider: 'KITE', timestamp: AT, oi_change_status: 'READY',
 };
 
@@ -45,6 +51,10 @@ export const ATM = {
   success: true, provider: 'KITE', computed: true, source: 'KITE_LIVE', status: 'OK', timestamp: AT,
   data: [{
     symbol: 'NIFTY', spot_price: 25010.5, atm_strike: 25000, lot_size: 75, provider: 'KITE', source: 'KITE_LIVE', status: 'OK', snapshot_last: AT, timestamp: AT,
+    // T-898: the window of every ΔOI / build-up class here (insight_data/signals.py change_window_label)
+    snapshot_first: '2026-10-07T09:15:30+05:30', window_start: '2026-10-07T09:15:30+05:30', change_window: 'since 09:15 today',
+    change_basis: 'OI and price change since the first recorded snapshot of the same session day (same expiry); not vs the previous session',
+    cutoffs: { rule_score_min: 65, short_buildup_score_min: 55, band_high_at_least: 85, band_medium_at_least: 70, status: 'UNCALIBRATED' },
     technical_indicators: { ott_state: 'BULLISH', ott_value: 24970.4, adx: 23.4, velocity: 'MODERATE', adx_status: 'OK', ott_status: 'OK' },
     atm_corridor_summary: { total_corridor_oi_formatted: '8.10 Cr', total_call_oi_chg_formatted: '+4.00 L', total_put_oi_chg_formatted: '+9.00 L',
       corridor_oi_diff_formatted: '+50.00 L', corridor_oi_chg_diff_formatted: '+5.00 L', corridor_pcr: 1.13, corridor_pcr_window: 'ATM+-2 strikes' },
@@ -53,18 +63,20 @@ export const ATM = {
       { strike: 25000, step_tag: 'ATM', dist_from_spot: -10.5, call: side(), put: side({ buildup: null, reading: null, opt_above_ott: false, opt_distance: null }),
         oi_diff_formatted: '+9.00 L', oi_chg_diff_formatted: '-2.25 L', strike_pcr: 1.11, dominant_writer: 'BALANCED OI', dominant_writer_note: 'Strike PCR only',
         signal: { action: 'BUY_CE', tqs_score: 72, strike_score: 72, score_band: 'MEDIUM', conviction: 'MEDIUM', label: 'Rule match (unvalidated)', role: 'BUYER',
-          action_label: 'BUY CE 25000', reason: 'Strike score 72; Consistent with call buying; option above its OTT', target_price: 150.6, stop_loss_price: 90.4 } },
+          action_label: 'pattern: call-side confluence 72 (UNCALIBRATED) · 25000 CE long build-up', pattern_label: 'pattern: call-side confluence 72 (UNCALIBRATED) · 25000 CE long build-up',
+          reason: 'Strike score 72; Consistent with call buying; option above its OTT' } },
       { strike: 25050, step_tag: 'ATM+1', dist_from_spot: 39.5, call: side({ buildup: 'SHORT_BUILDUP' }), put: side({ buildup: 'SHORT_COVERING' }),
         oi_diff_formatted: '-28.00 L', oi_chg_diff_formatted: '+1.00 L', strike_pcr: 0.64, dominant_writer: 'CALL OI SHARE HIGHER',
-        signal: { action: 'SELL_CE', tqs_score: 66, score_band: 'LOW', label: 'Rule match (unvalidated)', role: 'SELLER', action_label: 'SELL CE 25050',
-          reason: 'Strike score 34; call writing', net_credit: 98.2, target_price: 29.5 } },
+        signal: { action: 'SELL_CE', tqs_score: 66, score_band: 'LOW', label: 'Rule match (unvalidated)', role: 'SELLER',
+          action_label: 'pattern: call-side confluence 66 (UNCALIBRATED) · 25050 CE short build-up', pattern_label: 'pattern: call-side confluence 66 (UNCALIBRATED) · 25050 CE short build-up',
+          reason: 'Strike score 34; call writing' } },
       { strike: 24950, step_tag: 'ATM-1', dist_from_spot: -60.5, call: side(), put: side(), oi_diff_formatted: '+1.00 L', oi_chg_diff_formatted: '0',
         strike_pcr: 1.14, dominant_writer: 'BALANCED OI', signal: { action: 'NEUTRAL', tqs_score: 55, score_band: 'NEUTRAL', label: 'No rule match', reason: 'No rule met (strike score 55)' } },
     ],
     best_buyer_trade: { strike: 25000, strike_label: '25000 CE', option_type: 'CE', oi_formatted: '79.00 L', oi_chg_formatted: '+1.50 L', option_ott_confirmed: true,
-      rule_match: 'Option price above its OTT line (rule match, unvalidated; not a confirmation)', ltp: 120.5, target1_price: 150.6, stop_loss_price: 90.4, tqs_score: 72 },
+      rule_match: 'Option price above its OTT line (rule match, unvalidated; not a confirmation)', ltp: 120.5, pattern_label: 'pattern: call-side confluence 72 (UNCALIBRATED) · 25000 CE long build-up', tqs_score: 72 },
     best_seller_trade: { strike: 25050, strike_label: '25050 CE', option_type: 'CE', oi_formatted: '80.00 L', oi_chg_formatted: '+1.50 L', option_ott_confirmed: false,
-      rule_match: 'rule match', ltp: 98.2, net_credit_inr: 7365, daily_theta_inr: 410.5, tqs_score: 66 },
+      rule_match: 'rule match', ltp: 98.2, pattern_label: 'pattern: call-side confluence 66 (UNCALIBRATED) · 25050 CE short build-up', tqs_score: 66 },
     top_recommendation: { role: 'BUYER', strike: '25000 CE', label: 'Highest-scoring rule match (unvalidated; the score is uncalibrated, not a probability)' },
     bot_status: 'NOT_APPLICABLE: signals only, no trading bot in this build', excluded_strikes: [{ strike: 24900, reason: 'needs LTP' }],
   }, { symbol: 'BANKNIFTY', status: 'INSUFFICIENT_DATA', reason: 'needs >= 2 snapshots', strikes_matrix: [], technical_indicators: { ott_state: 'INSUFFICIENT_DATA' },
@@ -75,20 +87,14 @@ export const DECISION = {
   success: true, symbol: 'NIFTY', spot_price: 25010.5, atm_strike: 25000, confluence_score: 62.5, direction: 'BULLISH', operational_state: 'WATCH',
   active_regime: 'SELLER_REGIME', agreement_index: 25, agreement_note: 'Agreement index 0-100 ... NOT a probability, certainty or confidence.',
   market_certainty_pct: 25, market_certainty_pct_is: 'alias of agreement_index (not a probability)',
-  regime_title: 'Rule match (unvalidated): mixed or low-agreement readings, seller-side rule', regime_description: 'Score (uncalibrated) 62.5/100 from 9 of 12 components.',
-  lot_size: 75, lot_size_source: 'Kite instrument list', top_recommendation: { mode: 'SELLER', name: 'Iron condor' },
-  seller_strategy: { name: 'Iron condor 24700/24900 PE - 25200/25400 CE', action: 'Sell 24900 PE and 25200 CE; buy 24700 PE and 25400 CE (decision support, not an order)',
-    net_credit_pts: 42.5, net_credit_inr: 3187.5, max_risk_inr: 11812.5, daily_theta_decay_inr: 640.2, probability_of_profit_pct: 61.4,
-    safety_cushion: 'Distance to the short strikes (a reference, not protection): 0.4% to 24900 PE / 0.8% to 25200 CE; breakevens 24857.5 - 25242.5',
-    breakevens: [24857.5, 25242.5], target_rule: 'Exit at 50% of the credit decayed', stop_loss_rule: '2x net credit loss or a close beyond a short strike',
-    seller_rationale: 'Short strikes: the OI walls.', pop_basis: 'RISK_NEUTRAL_LOGNORMAL', theta_basis: 'BLACK_SCHOLES_1_CALENDAR_DAY',
-    legs: { short_put: { strike: 24900, side: 'PE', ltp: 60, bid: 59.5, ask: 60.5, iv: 11 } } },
-  seller_strategy_status: 'OK',
-  buyer_strategy: { name: 'Long 25000 CE (bullish)', action: 'Buy 25000 CE near 120.50 (decision support, not an order)', ltp: 120.5, delta: 0.52,
-    entry_zone: 'Rs 120.50', target1: 'Rs 150.6 (+25%)', target2: 'Rs 180.8 (+50%)', stop_loss: 'Rs 90.4 (-25%)', risk_reward_ratio: '1 : 1.00',
-    catalyst: 'PCR OI (1.12)', buyer_rationale: 'Targets and stop are fixed percentage rules, not predictions.', daily_theta_decay_inr: 820, delta_basis: 'BLACK_SCHOLES_FROM_RECORDED_IV' },
-  buyer_strategy_status: 'OK',
-  factors: { positioning_score: 58, price_action_score: 66, wall_proximity_score: 50, straddle_decay_score: 66 },
+  regime_title: 'Rule readings (UNCALIBRATED): mixed or low agreement', regime_description: 'Score (UNCALIBRATED) 62.5/100 from 9 of 12 components.',
+  lot_size: 75, lot_size_source: 'Kite instrument list', top_recommendation: { mode: null, name: null, reason: 'Score (UNCALIBRATED) 62.5/100' },
+  // T-898 (audit M25b): the iron condor and the buyer card were removed in the service; the keys stay empty
+  seller_strategy: {}, seller_strategy_status: 'REMOVED (T-898): no strategy suggestion, target, stop or probability on this decision-support page; MarketMind never places, modifies or cancels an order',
+  buyer_strategy: {}, buyer_strategy_status: 'REMOVED (T-898): no strategy suggestion, target, stop or probability on this decision-support page; MarketMind never places, modifies or cancels an order',
+  cutoffs: { direction_bullish_at_least: 60, direction_bearish_at_most: 40, pcr_bullish_above: 1.2, pcr_bearish_below: 0.8, status: 'UNCALIBRATED' },
+  change_window: 'since 09:15 today',
+  factors: { positioning_score: 58, price_action_score: 66, wall_proximity_score: null, straddle_decay_score: 66 },
   factor_notes: { scores: '0-100, 50 neutral', weights_pct: { positioning: 35, price_action: 30, wall_proximity: 15, straddle_decay: 20 } },
   provider: 'KITE', source: 'KITE_LIVE', status: 'OK', snapshot_last: AT, timestamp: AT,
 };
@@ -168,9 +174,6 @@ export const CANDLES = { success: true, data: { symbol: 'NIFTY', strike: 25000, 
     { time: '09:20', timestamp: '2026-10-07T09:20:00+05:30', open: 116, high: 121, low: 115, close: 120.5, volume: 42000, oi: 7900000 }],
   indicators: {}, signals: [], current_state: {}, source: 'KITE_LIVE', provider: 'KITE' } };
 
-export const TRACKER = { success: true, provider: 'KITE', computed: false, status: 'NOT_APPLICABLE',
-  reason: 'No paper-trading bot in MIA\'s Insight: Insight never trades.', data: { is_active: false, summary: {}, active_positions: [], learning: {}, risk_status: {}, concurrency: { active_count: 0, max_concurrent: 0 } } };
-export const TRACKER_HISTORY = { success: true, provider: 'KITE', computed: false, status: 'NOT_APPLICABLE', reason: 'No paper-trading bot.', data: [] };
 
 // T-392: the read-only config route's answer (app/api/market-insight/context), in its shape. The real values are read
 // from mia/config by tests/market-insight-v2.test.jsx; these are SIMULATED test values.

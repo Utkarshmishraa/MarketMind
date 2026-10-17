@@ -43,7 +43,7 @@ export function DayBudget({ day }) {
 
 // The user's own Kite positions and closed trades (labelled "Personal trade"). Read-only towards the broker:
 // the Trade Tracker reads Kite through Athena; this page never places, modifies or cancels an order.
-export default function PersonalTrades() {
+export default function PersonalTrades({schedule = null} = {}) {
   const [positions, setPositions] = useState(null);
   const [posError, setPosError] = useState('');
   const [syncing, setSyncing] = useState(false);
@@ -178,7 +178,7 @@ export default function PersonalTrades() {
 
     {/* T-385 (user 7 Oct): the manual trade journal (T-166) gets its page here. Kite rows are not repeated (kite={false});
         records are labelled MANUAL, evidence only, and never feed risk limits or approvals. */}
-    <ManualTradeJournal kite={false} title="Manual trade journal" />
+    <ManualTradeJournal kite={false} title="Manual trade journal" schedule={schedule} />
 
     <Performance data={analytics} error={anaError} period={period} onPeriod={setPeriod} />
   </main>;

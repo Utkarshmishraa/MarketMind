@@ -295,8 +295,11 @@ class IdeasService:
 
     def _volume_profile(self, token: int, today: date, params: dict):
         """T-876: the time-of-day volume profile of an underlying from the 5-minute bars the slow pass already cached
-        (7 calendar days back; no new request here). None = not available: no immediate staged entry this pass."""
-        five_start = datetime.combine(today - timedelta(days=7), datetime.strptime("09:15", "%H:%M").time(), IST)
+        (7 calendar days back; no new request here). None = not available: no immediate staged entry this pass.
+        T-900: the window starts at that day's CM_CAS open from config/session_schedule.yaml (T-492), not a literal;
+        the cache filters ts >= start, so these are the bars the slow pass stored from its own 7-day start."""
+        import market_schedule
+        five_start = market_schedule.fetch_start(today - timedelta(days=7))
         return profile_for(self.cache.bars(token, "5m", five_start), today, params.get("staged") or params)
 
     def _symbol_for(self, token: int) -> str:

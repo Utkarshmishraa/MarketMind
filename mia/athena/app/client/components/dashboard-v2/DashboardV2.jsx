@@ -1,5 +1,5 @@
 'use client';
-// T-395 Dashboard v2, "the market at a glance" (behind ?dash=v2). One question per region: what is the market doing
+// T-395 Dashboard v2, "the market at a glance". One question per region: what is the market doing
 // (KPI line, indices), what is moving (heatmap band, movers, sectors), what needs me (a desk summary with a link).
 // Decides nothing: no Approve/Reject, no buy/sell words, no chart until the user asks for one (Live chart page).
 import {useCallback, useEffect, useMemo, useState} from 'react';
@@ -72,7 +72,10 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
   const openRisk = monitorLoading || isLoading(riskDay)
     ? {...openRiskView(null, {riskDay: {}}), value: null, main: LOADING, loading: true, reason: 'waiting for /api/orchestrator/risk-day'}
     : openRiskView(monitor?.data, {monitorError: monitor?.error, riskDay: riskDay?.data, riskDayError: riskDay?.error});
-  const readiness = readinessLine(today?.data, today?.error);
+  // T-663: until /session/today first answers, the top bar keeps the readiness reserve (one line, fixed width). Reading
+  // "Checks UNAVAILABLE · session checks unreadable" while it loads was wrong and wrapped the top bar to two lines, so
+  // the market line and the board jumped up when the answer came.
+  const readiness = isLoading(today) ? null : readinessLine(today?.data, today?.error);
   const closeLabel = closeWording(phase);
 
   const kpis = [
@@ -99,7 +102,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
     vix, kpis, groups, choices, more, selectable, heatFresh, frozen, sectors, breadth, desk, yourDay, openRisk, readiness,
     gaps, prevRanges, events, showPre: PRE_PHASES.has(phase.id),
     moverLists: movers(items, ui.moversBasis, 6, phase),
-    rowAge: row => { const s = ageSeconds(row.timestamp, now); return <span title={timestampAge(row.timestamp, now).title}>{s === null ? ' · age unknown' : ` · ${ageText(s)}`}</span>; },
+    rowAge: row => { const s = ageSeconds(row.timestamp, now); return <span title={timestampAge(row.timestamp, now).title}>{s === null ? 'price age unknown' : `price ${ageText(s)} old`}</span>; },
   };
 }
 
@@ -125,10 +128,12 @@ export function DashboardView({view, ui, set, universe, now}) {
       <div className={styles.board} data-testid="dash-board">
         <HeatBand universe={universe} groups={view.groups} mode={ui.heatMode} onMode={set.heatMode} choices={view.choices} more={view.more}
           selected={ui.selected} onSelect={set.selected} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} learn={ui.learn} />
-        <SectorsCard sectors={view.sectors} frozen={view.frozen} universeName={universe.name} learn={ui.learn} why={ui.why} onWhy={set.why} whyText={WHY.sectors} />
+        <div className={styles.marketPanels}>
+        <SectorsCard sectors={view.sectors} frozen={view.frozen} fresh={view.heatFresh} universeName={universe.name} learn={ui.learn} why={ui.why} onWhy={set.why} whyText={WHY.sectors} />
         <div className={`${styles.cell} ${ui.tour === 3 ? styles.tourFocus : ''}`}>
           <MoversCard lists={view.moverLists} basis={ui.moversBasis} onBasis={set.moversBasis}
-            onOpen={set.research} frozen={view.frozen} universeName={universe.name} learn={ui.learn} />
+            onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} universeName={universe.name} learn={ui.learn} />
+        </div>
         </div>
         <div className={`${styles.cell} ${ui.tour === 4 ? styles.tourFocus : ''}`}>
           <DeskCard desk={view.desk} yourDay={view.yourDay} openRisk={view.openRisk} learn={ui.learn} why={ui.why} onWhy={set.why} />
@@ -141,7 +146,26 @@ export function DashboardView({view, ui, set, universe, now}) {
   );
 }
 
+/**
+ * Every region of the dashboard is derived from the browser clock (session phase, "price 3s old", freshness chips),
+ * and the server renders at another instant, often in another time zone. The retired DashSwitch hid this by rendering
+ * nothing until mount; since the page mounts the dashboard directly, the server and the first client render show the
+ * same stable placeholder and the clock-derived board renders only after mount (same rule as HeaderStatus's clock).
+ */
 export default function DashboardV2({config}) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+  if (!mounted) {
+    return (
+      <main className={`${styles.root} ${styles.screen}`} data-layout="one-screen" data-testid="dash-placeholder" aria-busy="true">
+        <p className={styles.empty} role="status">Loading the market at a glance…</p>
+      </main>
+    );
+  }
+  return <DashboardLive config={config} />;
+}
+
+function DashboardLive({config}) {
   const now = useNow(1000);
   const [selected, setSelected] = useState('NSE:NIFTY 50');
   const [heatMode, setHeatMode] = useState('sector');

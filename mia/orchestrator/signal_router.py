@@ -34,6 +34,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 import market_schedule
+from market_contracts.kite_names import INDEX_ROOT_ALIASES, INDEX_SPOT_NAMES, index_root
 
 from orchestrator.ideas import ban_gate
 from orchestrator.ideas.lifecycle import open_idea, stable_id
@@ -50,9 +51,10 @@ DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config" / "signal_engine
 ENGINE_URL_ENV = "SIGNAL_ENGINE_URL"
 RATE_ENV = "SIGNAL_POST_RATE_PER_MIN"
 LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
-INDEX_ROOTS = {"NIFTY": "NIFTY", "NIFTY 50": "NIFTY", "NIFTY_50": "NIFTY",
-               "BANKNIFTY": "BANKNIFTY", "NIFTY BANK": "BANKNIFTY", "NIFTY_BANK": "BANKNIFTY"}
-INDEX_LABELS = {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK"}
+# T-905 / SSOT-02: derived from the one index-name home (the engine sends "NIFTY FIN SERVICE" since T-896; the old
+# two-index copy routed FINNIFTY signals to the wrong root and missed the catalogue)
+INDEX_ROOTS = INDEX_ROOT_ALIASES
+INDEX_LABELS = INDEX_SPOT_NAMES
 _HHMM = re.compile(r"^\d\d:\d\d$")
 _SYMBOL = re.compile(r"[A-Z0-9&-]{1,40}")
 
@@ -167,10 +169,12 @@ class RateLimiter:
 
 
 def root_for(symbol: str, label: str | None) -> str:
-    """The F&O underlying root used by the instrument catalogue (indices: NIFTY / BANKNIFTY)."""
+    """The F&O underlying root used by the instrument catalogue (indices in any alias form: NIFTY, "NIFTY BANK",
+    "NIFTY FIN SERVICE" -> FINNIFTY ...; market_contracts.kite_names)."""
     for candidate in (label, symbol):
-        if candidate and candidate.strip().upper() in INDEX_ROOTS:
-            return INDEX_ROOTS[candidate.strip().upper()]
+        root = index_root(candidate) if candidate else None
+        if root:
+            return root
     return symbol.strip().upper()
 
 

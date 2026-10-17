@@ -609,7 +609,7 @@ def create_app(
 
     @app.get("/chart-library.js", include_in_schema=False)
     async def chart_library():
-        return FileResponse(_PROJECT_ROOT / "Project insight" / "lightweight-charts.js", media_type="text/javascript")
+        return FileResponse(_DASHBOARD_DIR / "vendor" / "lightweight-charts.js", media_type="text/javascript")   # T-901: vendored here
 
     @app.get("/option-alerts.js", include_in_schema=False)
     async def option_alert_script():
