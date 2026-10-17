@@ -202,6 +202,32 @@ def round_trip_costs(buy: float, sell: float, qty: float, costs: dict, exchange:
     return brokerage + stt + exchange + ipft + sebi + stamp + gst
 
 
+def _break_even_premium(buy: float, qty: float, costs: dict, symbol: str | None = None) -> float | None:
+    """Solve for the sale premium whose modeled proceeds after charges equal the buy premium."""
+    if not _real(buy) or not _real(qty) or buy <= 0 or qty <= 0:
+        return None
+    low, high = buy, buy + 1.0
+    for _ in range(24):
+        charge = round_trip_costs(buy, high, qty, costs, symbol=symbol)
+        if charge is None:
+            return None
+        if high - buy >= charge / qty:
+            break
+        high = buy + (high - buy) * 2
+    else:
+        return None
+    for _ in range(40):
+        mid = (low + high) / 2
+        charge = round_trip_costs(buy, mid, qty, costs, symbol=symbol)
+        if charge is None:
+            return None
+        if mid - buy >= charge / qty:
+            high = mid
+        else:
+            low = mid
+    return high
+
+
 def budget(day: dict | None) -> dict:
     """T-400: the per-trade budget is 1R AVAILABLE = min(1R, daily remaining) from the daily budget block
     (orchestrator/daily_budget.compute, design 5.6 / review M1). There is no ceiling and no fallback: without the
@@ -328,7 +354,8 @@ def _modelled(strike: float, side: str, leg: dict, spot: float, entry: float, st
     """Greeks and the rupee figures for ONE long contract at the technical stop. None when IV/quote is unusable."""
     empty = {"delta": None, "theta_day": None, "risk_per_lot_at_stop": None, "risk_delta_only": None,
              "risk_reprice": None, "exit_slippage_lot": None, "costs_lot": None, "theta_to_exit_rupees": None,
-             "theta_to_exit_pct_of_premium": None, "modelled_exit_premium": None}
+             "theta_to_exit_pct_of_premium": None, "modelled_exit_premium": None,
+             "round_trip_cost_points_at_stop": None, "break_even_premium": None}
     years, years_exit = years_between(now, expiry), years_between(exit_at, expiry)
     if not leg["iv_ok"] or not leg["two_sided"] or years <= 0 or lot <= 0:
         return empty
@@ -358,6 +385,7 @@ def _modelled(strike: float, side: str, leg: dict, spot: float, entry: float, st
     slip_floor = _num((cfg["costs"].get("slippage") or {}).get("min_rupees_per_unit_per_side"))
     slippage = None if slip_floor is None else max((leg["ask"] - leg["bid"]) / 2.0, slip_floor) * lot
     costs = round_trip_costs(ask, max(at_stop, 0.0), lot, cfg["costs"], symbol=symbol)   # SENSEX/BANKEX: BSE rate
+    break_even = _break_even_premium(ask, lot, cfg["costs"], symbol=symbol)
     base = max(risk_delta, risk_reprice)
     # T-400 (review M3): unknown costs or slippage leave the risk per lot unknown (no row can claim FITS)
     total = None if costs is None or slippage is None else base + costs + slippage
@@ -365,6 +393,8 @@ def _modelled(strike: float, side: str, leg: dict, spot: float, entry: float, st
             "exit_slippage_lot": slippage, "costs_lot": costs, "risk_per_lot_at_stop": total,
             "theta_to_exit_rupees": theta_cost, "theta_to_exit_rupees_calendar": theta_cal,
             "theta_to_exit_rupees_trading": theta_trd, "modelled_exit_premium": at_stop,
+            "round_trip_cost_points_at_stop": (costs / lot) if costs is not None else None,
+            "break_even_premium": break_even,
             "theta_to_exit_pct_of_premium": (100.0 * theta_cost / (mid * lot)) if mid else None}
 
 
@@ -478,6 +508,8 @@ def build_guide(chain: dict, *, symbol: str, direction: str, entry: float | None
                 "theta_to_exit_label": "MODELLED estimate on the trading-time clock (variance used only in trading "
                                        "minutes); the calendar clock understates intraday decay on multi-day options",
                 "theta_to_exit_pct_of_premium": _round(m["theta_to_exit_pct_of_premium"], 1),
+                "round_trip_cost_points_at_stop": _round(m["round_trip_cost_points_at_stop"], 2),
+                "break_even_premium": _round(m["break_even_premium"], 2),
                 "flags": flags}
 
     out_rows = [row_for(atm + k * step, lab) for k, lab in ((-1, "ATM-1"), (0, "ATM"), (1, "ATM+1"))]

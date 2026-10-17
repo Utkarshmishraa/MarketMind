@@ -106,9 +106,9 @@ def test_guide_row_carries_the_modelled_delta_and_theta():
 def test_option_row_shows_round_trip_cost_and_break_even_in_premium_points():
     atm = row(guide(), "ATM")
     costs = cfg()["costs"]
-    equal_price_cost = og.round_trip_costs(atm["ask"], atm["ask"], LOT, costs, symbol="NIFTY")
     assert atm["round_trip_cost_points_at_stop"] == pytest.approx(atm["risk_parts"]["costs"] / LOT, abs=0.02)
-    assert atm["break_even_premium"] == pytest.approx(atm["ask"] + equal_price_cost / LOT, abs=0.01)
+    breakeven_cost = og.round_trip_costs(atm["ask"], atm["break_even_premium"], LOT, costs, symbol="NIFTY")
+    assert atm["break_even_premium"] - atm["ask"] == pytest.approx(breakeven_cost / LOT, abs=0.01)
 
 
 def test_put_side_for_a_sell_direction():
@@ -402,6 +402,8 @@ def test_endpoint_serves_the_guide_from_the_loopback_chain_with_the_requested_ex
                                 params={"symbol": "nifty", "side": "BUY", "entry": 22550, "stop": 22450, "expiry": "2026-10-13"}).json()
     assert seen == ["http://insight.test/api/market/option-chain/NIFTY?expiry=2026-10-13"]
     assert body["available"] and body["information_only"] and body["option_side"] == "CE" and len(body["rows"]) == 3
+    atm = next(r for r in body["rows"] if r["position"] == "ATM")
+    assert atm["break_even_premium"] is not None and atm["round_trip_cost_points_at_stop"] is not None
 
 
 def test_endpoint_answers_unavailable_when_insight_is_down_and_validates_input():
