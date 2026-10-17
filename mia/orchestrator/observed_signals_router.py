@@ -45,4 +45,6 @@ def build_router(live, *, settings_path: Path | None = None, engine_url: str | N
                 service.bars_fetch = kite_bars_fetch(ideas)
         return await service.view(date)
 
+    router.observed_service = service   # T-953: the lifespan's outcome worker stores what this read only shows
+    router.observed_bars = lambda ideas: kite_bars_fetch(ideas)   # ... with the same 1m bar source as this read
     return router

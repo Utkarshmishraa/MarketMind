@@ -1,0 +1,140 @@
+"""Option charges: the ONE formula for index/stock option broker + statutory charges (T-955, audit T-912 row 2).
+
+Every MIA caller that turns option premium into rupees of charges calls THIS module: the risk budget and the
+option guide (planning), the daily budget (one order), the paper ledger, session outcomes and the replay
+labeller (``replay_lab.outcomes.costs_for``), the signal-engine validation model and the Trade Tracker's
+fills-based legs (``trade_tracker.fills_basis.charges``). No other module may compute option charges (guard:
+``orchestrator/tests/test_t955_option_charges.py``).
+
+Standalone on purpose (like market_schedule.py): standard library only, no imports from orchestrator,
+replay_lab, signal_engine, trade_tracker or athena. It works on the already-loaded config/costs.yaml dict;
+the rates and their primary sources (NSE circulars FA73061 / FATAX73524, BSE notice 20240927-37, NSE stamp page,
+SEBI Schedule III, zerodha.com/charges) are cited in costs.yaml itself.
+
+Rules (one answer everywhere):
+  * Exchange: exchange BFO/BSE, or no exchange and a SENSEX/BANKEX symbol (tradingsymbol or underlying), takes the
+    costs.yaml ``bse_fo`` rate (SENSEX/BANKEX options 0.0325 %, SENSEX 50 and stock options 0.005 %); NFO/NSE or no
+    exchange with any other symbol takes the NSE rate; any other exchange is UNAVAILABLE.
+  * Missing config: any rate the formula needs that is absent or not a number gives ``None`` (UNAVAILABLE), never 0
+    and never the NSE rate in place of the BSE one.
+  * Rounding: contract-note style, each part rounded to paise (``rounding.decimals``, default 2) and the total is the
+    sum of the rounded parts, so a breakdown always adds up to its total.
+  * Charges only: no slippage here (a modelled slippage is the caller's labelled addition; real fills already
+    contain the spread).
+"""
+from __future__ import annotations
+
+import math
+from typing import Any
+
+BSE_PREFIXES = ("SENSEX", "BANKEX")   # BSE-only index derivatives (SENSEX 50 included): exchange BFO
+UNAVAILABLE = None
+PARTS = ("brokerage", "stt", "exchange", "ipft", "sebi", "stamp_duty", "gst")
+
+
+def _rate(cfg: dict, block: str, key: str) -> float | None:
+    raw = (cfg.get(block) or {}).get(key) if isinstance(cfg.get(block), dict) else None
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(raw):
+        return None
+    return float(raw)
+
+
+def _real(value: Any) -> bool:
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+
+
+def venue(exchange: str | None = None, symbol: str | None = None) -> str | None:
+    """'BSE', 'NSE' or None (unknown exchange) for an option or future order."""
+    ex, sym = str(exchange or "").strip().upper(), str(symbol or "").strip().upper()
+    if ex in ("BFO", "BSE") or (not ex and sym.startswith(BSE_PREFIXES)):
+        return "BSE"
+    if ex in ("", "NFO", "NSE"):
+        return "NSE"
+    return None
+
+
+def txn_pct(costs: dict | None, exchange: str | None = None, symbol: str | None = None,
+            kind: str = "OPTION") -> float | None:
+    """Exchange transaction charge in percent of turnover (premium for options) for one OPTION or FUTURE order.
+
+    BSE: costs.yaml ``bse_fo`` (options: SENSEX/BANKEX vs SENSEX 50 and stock options; futures: futures_txn_pct).
+    NSE options: ``exchange.nse_txn_pct_of_premium``; NSE futures: ``futures.nse_txn_pct``. None when unknown."""
+    if not isinstance(costs, dict) or not costs:
+        return None
+    where = venue(exchange, symbol)
+    sym = str(symbol or "").strip().upper()
+    if where == "BSE":
+        if kind == "FUTURE":
+            return _rate(costs, "bse_fo", "futures_txn_pct")
+        if (sym.startswith("SENSEX") and not sym.startswith("SENSEX50")) or sym.startswith("BANKEX"):
+            return _rate(costs, "bse_fo", "sensex_bankex_options_txn_pct_of_premium")
+        return _rate(costs, "bse_fo", "other_options_txn_pct_of_premium")
+    if where == "NSE":
+        return _rate(costs, "futures", "nse_txn_pct") if kind == "FUTURE" else \
+            _rate(costs, "exchange", "nse_txn_pct_of_premium")
+    return None
+
+
+def decimals(costs: dict | None) -> int:
+    raw = ((costs or {}).get("rounding") or {}).get("decimals") if isinstance((costs or {}).get("rounding"), dict) else None
+    return int(raw) if _real(raw) else 2
+
+
+def charges(buy_value: float, sell_value: float, costs: dict | None, orders: int,
+            exchange: str | None = None, symbol: str | None = None) -> dict | None:
+    """Broker + statutory charges of option orders with total BUY turnover ``buy_value`` and SELL turnover
+    ``sell_value`` (premium x quantity, rupees) over ``orders`` executed orders.
+
+    Brokerage per executed order; STT on the sell side; exchange charge (venue rate), IPFT and SEBI fee on both
+    sides; stamp duty on the buy side; GST on ``gst.applies_to`` (default brokerage, exchange, SEBI, IPFT).
+    Returns {part: rupees (rounded), "total": sum of rounded parts, "venue": "NSE"|"BSE", "txn_pct": rate} or None
+    (UNAVAILABLE) when a rate is missing, the exchange is unknown or an input is not a number."""
+    if not isinstance(costs, dict) or not costs:
+        return None
+    if not (_real(buy_value) and _real(sell_value) and _real(orders)) or buy_value < 0 or sell_value < 0 or orders < 0:
+        return None
+    txn = txn_pct(costs, exchange, symbol, "OPTION")
+    per_order = _rate(costs, "brokerage", "per_executed_order_rupees")
+    stt_pct = _rate(costs, "stt", "sell_side_pct_of_premium")
+    ipft_cr = _rate(costs, "exchange", "ipft_rupees_per_crore")
+    sebi_cr = _rate(costs, "sebi", "turnover_fee_rupees_per_crore")
+    stamp_pct = _rate(costs, "stamp_duty", "buy_side_pct")
+    gst_pct = _rate(costs, "gst", "pct")
+    if None in (txn, per_order, ipft_cr, sebi_cr, gst_pct):
+        return None
+    if (stt_pct is None and sell_value > 0) or (stamp_pct is None and buy_value > 0):
+        return None                      # a side's own statutory rate is needed only when that side trades
+    stt_pct, stamp_pct = stt_pct or 0.0, stamp_pct or 0.0
+    turnover = buy_value + sell_value
+    raw = {"brokerage": per_order * orders, "stt": sell_value * stt_pct / 100.0,
+           "exchange": turnover * txn / 100.0, "ipft": turnover * ipft_cr / 1e7, "sebi": turnover * sebi_cr / 1e7,
+           "stamp_duty": buy_value * stamp_pct / 100.0}
+    applies = (costs.get("gst") or {}).get("applies_to") or ["brokerage", "exchange", "sebi", "ipft"]
+    try:
+        raw["gst"] = sum(raw[k] for k in applies) * gst_pct / 100.0
+    except KeyError:
+        return None
+    d = decimals(costs)
+    parts = {k: round(raw[k], d) for k in PARTS}
+    return {**parts, "total": round(sum(parts.values()), d), "venue": venue(exchange, symbol), "txn_pct": txn}
+
+
+def round_trip(entry: float, exit_price: float, quantity: float, costs: dict | None, exchange: str | None = None,
+               symbol: str | None = None) -> float | None:
+    """Total charges in rupees of buying ``quantity`` at ``entry`` and selling at ``exit_price`` (premium per unit),
+    over ``brokerage.orders_per_round_trip`` orders. A leg sold first uses the same arithmetic. None: UNAVAILABLE."""
+    orders = _rate(costs or {}, "brokerage", "orders_per_round_trip")
+    if orders is None or not (_real(entry) and _real(exit_price) and _real(quantity)) or quantity < 0:
+        return None
+    out = charges(max(entry, 0.0) * quantity, max(exit_price, 0.0) * quantity, costs, int(orders), exchange, symbol)
+    return None if out is None else out["total"]
+
+
+def one_order(price: float, quantity: float, costs: dict | None, side: str, exchange: str | None = None,
+              symbol: str | None = None) -> float | None:
+    """Total charges of ONE executed order of ``quantity`` at ``price`` on ``side`` (BUY: stamp; SELL: STT)."""
+    if not (_real(price) and _real(quantity)) or price < 0 or quantity <= 0 or side not in ("BUY", "SELL"):
+        return None
+    value = price * quantity
+    out = charges(value if side == "BUY" else 0.0, value if side == "SELL" else 0.0, costs, 1, exchange, symbol)
+    return None if out is None else out["total"]

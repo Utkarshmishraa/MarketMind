@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef } from 'react';
 import s from './MarketInsight.module.css';
-import { istTickFormatter } from '@/lib/chartIndicators';
+import { istTickFormatter } from '@/lib/ist-format';
 
 // Candlestick chart for the index and option chart tabs (the original used TradingView Lightweight Charts too). The
 // library is loaded in the browser only. One chart per contract key; the data is replaced on each poll and the first

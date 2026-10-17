@@ -15,6 +15,7 @@ from typing import Any
 
 import numpy as np
 
+from src.services import wilder_indicators as _wi
 from src.services.market_config import get_sector_benchmarks
 from src.services.market_data import quiet_info, yahoo_symbol_candidates
 
@@ -283,34 +284,12 @@ def _atr(high: np.ndarray, low: np.ndarray, close: np.ndarray, period=14) -> np.
 def _supertrend(
     high: np.ndarray, low: np.ndarray, close: np.ndarray, period=10, multiplier=3.0
 ):
-    atr = _atr(high, low, close, period)
-    n = len(close)
-    upper_band = np.full(n, np.nan)
-    lower_band = np.full(n, np.nan)
-    trend = np.full(n, np.nan)  # 1 = bullish, -1 = bearish
-
-    for i in range(period - 1, n):
-        hl2 = (high[i] + low[i]) / 2
-        upper_band[i] = hl2 + multiplier * atr[i]
-        lower_band[i] = hl2 - multiplier * atr[i]
-
-    for i in range(period, n):
-        # Adjust bands
-        if not np.isnan(lower_band[i - 1]):
-            if lower_band[i] < lower_band[i - 1]:
-                lower_band[i] = lower_band[i - 1]
-        if not np.isnan(upper_band[i - 1]):
-            if upper_band[i] > upper_band[i - 1]:
-                upper_band[i] = upper_band[i - 1]
-
-        if np.isnan(trend[i - 1]):
-            trend[i] = 1.0 if close[i] > upper_band[i] else -1.0
-        elif trend[i - 1] == -1.0:
-            trend[i] = 1.0 if close[i] > upper_band[i] else -1.0
-        else:
-            trend[i] = -1.0 if close[i] < lower_band[i] else 1.0
-
-    return trend, lower_band, upper_band
+    """(trend, line): the one Supertrend formula (T-954, wilder_indicators.supertrend = the Orchestrator's T-875 rule).
+    The holdings page keeps its documented (10, 3). The old copy here never reset a band after the close crossed it
+    (the lower band could only rise, the upper only fall, for the whole history), so after a flip the line stayed
+    pinned to a stale extreme and later flips came late or never."""
+    line, trend = _wi.supertrend(high, low, close, period, multiplier)
+    return trend, line
 
 
 # ---------------------------------------------------------------------------
@@ -573,7 +552,7 @@ def get_holding_analysis(
     bb_upper, bb_mid, bb_lower = _bollinger(closes)
     atr14  = _atr(highs, lows, closes, 14)
     vol_ma20 = _sma(volumes, 20)
-    st_trend, st_lower, st_upper = _supertrend(highs, lows, closes)
+    st_trend, st_line = _supertrend(highs, lows, closes)
 
     # ─ Strategies ─────────────────────────────────────────────────────────
     strat_ema_cross        = _sig_ema_cross(dates, closes, ema9, ema21)
@@ -670,7 +649,7 @@ def get_holding_analysis(
             "volMa20":  _f(vol_ma20[i]),
             "atr":      _f(atr14[i]),
             "stTrend":  _f(st_trend[i]),
-            "stLine":   _f(st_lower[i]) if (not math.isnan(st_trend[i]) if not (st_trend[i] is None) else True) and st_trend[i] == 1 else _f(st_upper[i]),
+            "stLine":   _f(st_line[i]),
         })
 
     # ─ SR levels ──────────────────────────────────────────────────────────

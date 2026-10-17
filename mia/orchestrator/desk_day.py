@@ -31,6 +31,8 @@ from typing import Any, Callable
 import yaml
 from fastapi import APIRouter
 
+import market_schedule
+
 from orchestrator.ideas.series import IST
 
 log = logging.getLogger(__name__)
@@ -97,6 +99,7 @@ def load_calendar(path: Path | None = None) -> dict:
         years = sorted({int(d[:4]) for d in holidays} | ({int(raw["year"])} if raw.get("year") else set()))
         return {"available": True, "reason": None, "holidays": holidays, "years": years,
                 "verified_on": raw.get("verified_on"), "sources": list(raw.get("sources") or []),
+                "special_sessions_pending_times": sorted(str(d) for d in raw.get("special_sessions_pending_times") or []),
                 "exchange": raw.get("exchange"), "segment": raw.get("segment"),
                 "source": "config/market_calendar.json"}
     except (OSError, ValueError, TypeError, KeyError) as exc:
@@ -105,7 +108,8 @@ def load_calendar(path: Path | None = None) -> dict:
 
 
 def is_trading_day(day: date, holidays: set[str]) -> bool:
-    return day.weekday() < 5 and day.isoformat() not in holidays
+    """May ``day`` be a session (T-956: market_schedule's counting rule on the calendar's holidays)."""
+    return market_schedule.may_be_session(day, holidays)
 
 
 def previous_trading_day(day: date, holidays: set[str]) -> date:
@@ -167,7 +171,8 @@ def session_facts(now: datetime, engine_factory: Callable[[], Any] | None = None
             engine_factory = MarketSessionEngine
         engine = engine_factory()
         today = now.astimezone(IST).date()
-        return {"trading_day": bool(engine.is_market_open_today(today)), "session": str(engine.current_session(now)),
+        # T-956: market_schedule's answer; None = UNKNOWN (shown as unknown, never as open or closed)
+        return {"trading_day": engine.trading_day(today), "session": str(engine.current_session(now)),
                 "calendar_verified": bool(engine.calendar_verified(today)), "reason": None,
                 "source": "orchestrator/session.py (config/session_schedule.yaml + market_calendar.json)"}
     except Exception as exc:  # noqa: BLE001 - unknown stays unknown
@@ -181,7 +186,8 @@ def build_policy(store, now: datetime | None = None, *, alerts_path: Path | None
     now = now or datetime.now(timezone.utc)
     today = now.astimezone(IST).date()
     cal = load_calendar(calendar_path)
-    holidays = set(cal["holidays"])
+    # T-956: holidays plus pending special sessions (not trading days until their timings are verified)
+    holidays = set(cal["holidays"]) | set(cal.get("special_sessions_pending_times") or [])
     try:
         top_n = ((_yaml(ideas_path or IDEAS_PATH).get("ranking") or {}).get("top_n"))
     except (OSError, ValueError, yaml.YAMLError) as exc:

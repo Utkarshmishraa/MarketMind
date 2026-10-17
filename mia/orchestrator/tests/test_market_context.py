@@ -277,6 +277,7 @@ def test_answers_are_cached_for_the_configured_seconds_and_age_keeps_moving():
     assert second["age_seconds"] >= first["age_seconds"]
     cfg = copy.deepcopy(CFG)
     cfg["cache_seconds"] = 0
+    cfg["serve_while_refreshing_seconds"] = 0   # the blocking refetch path (T-966 serve-while-refreshing tested below)
     svc2 = service(insight(requests=seen), cfg)
     client(svc2).get("/api/orchestrator/market-context?symbol=NIFTY")
     before = len(seen)
@@ -295,6 +296,7 @@ def test_slow_insight_falls_back_to_last_good_value_with_its_age():
 
     cfg = copy.deepcopy(CFG)
     cfg["cache_seconds"] = 0
+    cfg["serve_while_refreshing_seconds"] = 0   # the blocking refetch path (T-966 serve-while-refreshing tested below)
     svc = service(handler, cfg)
     good = client(svc).get("/api/orchestrator/market-context?symbol=NIFTY").json()
     assert good["available"] is True
@@ -348,6 +350,7 @@ def test_t836_stale_says_why_and_names_the_failed_refresh():
 
     cfg = copy.deepcopy(CFG)
     cfg["cache_seconds"] = 0
+    cfg["serve_while_refreshing_seconds"] = 0   # the blocking refetch path (T-966 serve-while-refreshing tested below)
     svc = service(handler, cfg)
     good = client(svc).get("/api/orchestrator/market-context?symbol=NIFTY").json()
     assert good["available"] is True and (good["stale_reason"] is None) == (good["stale"] is False)
@@ -359,3 +362,53 @@ def test_t836_stale_says_why_and_names_the_failed_refresh():
     assert "last refresh failed: " in old["stale_reason"] and old["refresh_failed"]
     assert mc.stale_reason(False, "KITE_CLOSED", 5, CFG) == "source KITE_CLOSED is not live"
     assert mc.stale_reason(True, "KITE_LIVE", None, CFG) == "no timestamp"
+
+
+def test_t966_one_shared_instance_and_serve_while_refreshing():
+    """T-966 (17 Oct live: a cold Insight read of NIFTY + BANKNIFTY took 5.85 s; the plan, the NIFTY card, the watch panel
+    and /market-context each held their own MarketContext, so a Desk open made four cold NIFTY reads and each waited).
+    One shared instance: concurrent reads of a symbol make ONE fetch. Past cache_seconds a good answer younger than
+    serve_while_refreshing_seconds is returned at once (age from its own as_of, marked refreshing) while ONE background
+    read refreshes it; older than that the read waits again."""
+    import asyncio
+    import inspect
+    from orchestrator import desk_watch_router, nifty_context_router, premarket_plan_router
+    assert mc.shared() is mc.shared()
+    for module in (desk_watch_router, nifty_context_router, premarket_plan_router):
+        assert "shared()" in inspect.getsource(module) and "MarketContext()" not in inspect.getsource(module), module.__name__
+    assert "service or shared()" in inspect.getsource(mc.router)
+
+    seen: list[str] = []
+    plain = insight(requests=seen)
+    delay = {"s": 0.0}
+
+    async def handler(request):
+        if delay["s"]:
+            await asyncio.sleep(delay["s"])
+        return plain(request)
+
+    analytics = lambda: sum("/api/oi/analytics/" in u for u in seen)   # noqa: E731
+    cfg = copy.deepcopy(CFG)
+    cfg.update(cache_seconds=0.3, serve_while_refreshing_seconds=1.0)
+
+    async def scenario():
+        svc = service(handler, cfg)
+        delay["s"] = 0.2
+        first = await asyncio.gather(svc.get("NIFTY"), svc.get("NIFTY"), svc.get("NIFTY"))
+        assert analytics() == 1 and all(f["available"] for f in first), "concurrent reads share one fetch"
+        await asyncio.sleep(0.35)                      # past cache_seconds, inside the window
+        loop = asyncio.get_running_loop()
+        t = loop.time()
+        quick = await asyncio.gather(svc.get("NIFTY"), svc.get("NIFTY"))
+        assert loop.time() - t < 0.1, "an expired good answer is returned at once"
+        assert all(q["refreshing"] is True and q["pcr"] == first[0]["pcr"] and isinstance(q["age_seconds"], int) for q in quick)
+        await asyncio.sleep(0.5)                       # the refresh (0.2 s Insight + 0.2 s engine) lands
+        assert analytics() == 2, "ONE background refresh for both reads"
+        fresh = await svc.get("NIFTY")
+        assert "refreshing" not in fresh
+        await asyncio.sleep(1.1)                       # past the window: the read waits for the fetch
+        t = loop.time()
+        late = await svc.get("NIFTY")
+        assert loop.time() - t >= 0.18 and "refreshing" not in late and analytics() == 3
+
+    asyncio.run(scenario())

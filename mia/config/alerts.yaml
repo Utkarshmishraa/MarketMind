@@ -17,7 +17,8 @@ tiers:
     # T-400: interrupts for your own trades: STOP_HIT (also on the underlying invalidation) and PLAN_EXIT_REACHED (D-001).
     # T-890 (owner 16 Oct: no personal rules): DAILY_BUDGET_USED / DAILY_BUDGET_LOW / DAILY_LIMIT_REACHED / LIMIT_LOSS_EXIT
     # are retired with the personal daily budget and loss limit (T-882 / T-887); stored rows fall to INFO.
-    # T-502 (desk 7 Oct #5, D-24 "exits always sound"): an MIA idea's TIME_EXIT / EXPIRY_EXIT is CRITICAL when you hold
+    # T-502 (desk 7 Oct #5, D-24 "exits always sound": recommended by the UI/UX review 04-ui-ux.md 6.1-6.3 and the market
+    # expert panel 8 Oct Q4; accepted by the owner 9 Oct 2026 ~08:00; T-879): an MIA idea's TIME_EXIT / EXPIRY_EXIT is CRITICAL when you hold
     # it (an ENTERED idea <-> position link at the event time); the Tracker emits no time / expiry exit of its own.
     events: [STOP_HIT, TRAILING_STOP_HIT, PLAN_EXIT_REACHED, TIME_EXIT, EXPIRY_EXIT]
   action:                           # visible, no sound, grouped by symbol + type with a count, quiet dot only
@@ -86,7 +87,9 @@ user_cap:
   choices: [5, 10, 20, 30, 50]      # offered in the header menu (plus "No cap")
 
 # User decisions 8 Oct 2026 (market expert panel docs/reviews/2026-10/market-expert-panel-2026-10-08.md Q4; DECISION-LEDGER
-# NOTE 8 Oct): F&O count limits stay off; the safeguards chosen are a sound preference and a daily summary. Presentation
+# NOTE 8 Oct): F&O count limits stay off; the safeguards the owner chose from the panel's recommendations are a sound
+# preference (U-Q4a/b) and a daily summary (panel lead-decides item 4, 15:45). "Every index idea is top-ranked" and the
+# top-N cut are the lead's implementation (06862fd2); no owner statement on them is recorded (T-879). Presentation
 # only: no alert is dropped (a silent new idea is still listed, with "no sound: ..."), and exit / stop sounds always play.
 # Served by GET /api/orchestrator/desk/day-policy (orchestrator/desk_day.py); an invalid value makes that policy
 # UNAVAILABLE and the desk keeps sounding every new idea (a config error never silences anything).

@@ -50,12 +50,12 @@ def _hhmm(value: Any, name: str) -> time:
         raise MonitoringConfigError(f"monitoring {name} must be HH:MM, got {value!r}") from exc
 
 
-def _schedule_time(value: Any, name: str, day: date) -> time:
+def _schedule_time(value: Any, name: str, day: date, schedule=None) -> time:
     """T-873: a config time that is either 'HH:MM' (a labelled policy literal) or a session-schedule anchor such as
     'FO.close' (config/session_schedule.yaml, sourced NSE circulars), resolved for ``day``'s era."""
     import market_schedule
     try:
-        resolved = market_schedule.resolve_time(value, day)
+        resolved = market_schedule.resolve_time(value, day, schedule)
     except Exception as exc:  # noqa: BLE001 - a bad value is a config error, never a silent default
         raise MonitoringConfigError(f"monitoring {name} must be HH:MM or a schedule anchor, got {value!r}") from exc
     if resolved is None:
@@ -68,8 +68,8 @@ def close_on(cfg: dict, day: date) -> time:
     spec = cfg.get("session_close_spec")
     if spec is None:
         return cfg["session_close"]
-    try:
-        return _schedule_time(spec, "approval_lapse.session_close", day)
+    try:   # T-927: the schedule load_monitoring read (once per config), not a file read per queue row
+        return _schedule_time(spec, "approval_lapse.session_close", day, cfg.get("schedule"))
     except MonitoringConfigError:
         return cfg["session_close"]
 
@@ -82,13 +82,16 @@ def load_monitoring(params: dict | None = None) -> dict:
     block = params.get("monitoring")
     if not isinstance(block, dict):
         raise MonitoringConfigError("config/ideas.yaml has no monitoring: block")
+    import market_schedule
+    schedule = market_schedule.load()
     try:
         lapse, link = dict(block["approval_lapse"]), dict(block["link"])
         cfg = {
             "lapse": lapse, "link": link,
             "session_close": _schedule_time(lapse["session_close"], "approval_lapse.session_close",
-                                            datetime.now(IST).date()),
+                                            datetime.now(IST).date(), schedule),
             "session_close_spec": lapse["session_close"],   # T-873: resolved per day by close_on
+            "schedule": schedule,   # T-927: the session schedule close_on resolves with (one read per config load)
             "idea_expiry": _hhmm((params.get("staged") or {})["idea_expiry"], "staged.idea_expiry"),
             "after_activation": timedelta(minutes=float(lapse["after_activation_minutes"])),
             "stock_sessions": int(lapse["stock_idea_sessions"]),

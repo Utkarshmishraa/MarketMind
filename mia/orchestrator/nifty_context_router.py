@@ -17,8 +17,8 @@ from orchestrator import nifty_context
 def build_router(repo, idea_store, settings, market_context_service=None) -> APIRouter:
     api = APIRouter()
     if market_context_service is None:
-        from orchestrator.market_context import MarketContext
-        market_context_service = MarketContext()
+        from orchestrator.market_context import shared   # T-966: the one process-wide cache (plan, watch, card)
+        market_context_service = shared()
 
     @api.get("/api/orchestrator/nifty-context")
     async def nifty_context_card() -> dict[str, Any]:

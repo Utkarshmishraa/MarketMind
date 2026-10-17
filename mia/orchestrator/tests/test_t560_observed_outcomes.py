@@ -82,12 +82,36 @@ def test_after_the_close_an_observed_signal_without_samples_gets_a_bar_outcome_a
     assert rate["all_sessions"]["n"] == 2 and "too few to judge (n=2" in rate["all_sessions"]["note"]
     assert "UNPROVEN" in rate["basis"] and "no costs" in rate["basis"]
     assert all(s["approvable"] is False for s in v["signals"]) and v["approvable"] is False
-    # stored once: a later read does not fetch again and keeps the same row
+    # computed once: a later read does not fetch again and keeps the same row
     calls = len(bars.calls)
     again = asyncio.run(service.view())
     assert len(bars.calls) == calls and one(again, "r1000001")["outcome"] == r1["outcome"]
+    # T-953: the read stored nothing (old code wrote both rows here); the worker pass stores them, once
+    ob.initialize(live)
+    with live.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM observed_signal_outcomes").fetchone()[0] == 0
+    assert asyncio.run(service.record_outcomes()) == 2 and len(bars.calls) == calls
     with live.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM observed_signal_outcomes WHERE session=?", (DAY,)).fetchone()[0] == 2
+    assert asyncio.run(service.record_outcomes()) == 0
+    assert one(asyncio.run(service.view()), "r1000001")["outcome"] == r1["outcome"]
+
+
+def test_the_worker_pass_records_a_closed_session_without_any_read(live):
+    """T-953: the outcome worker finds the session with unrecorded observed signals and stores them; no GET needed."""
+    add(live, "wk000001")
+    ob.initialize(live)
+    bars = Bars({256265: flat()})
+    service, _ = svc(live, AFTER, bars)
+    assert asyncio.run(service.record_outcomes()) == 1
+    with live.connect() as conn:
+        row = conn.execute("SELECT session, status, first_event FROM observed_signal_outcomes").fetchone()
+    assert tuple(row) == (DAY, "COMPLETE", "TIME")
+    before = ObservedSignals(live, clock=lambda: EXIT_AT - timedelta(minutes=10), bars_fetch=bars.fetch,
+                             window_end=lambda: EXIT_AT.timetz().replace(tzinfo=None))
+    add(live, "wk000002")
+    calls = len(bars.calls)
+    assert asyncio.run(before.record_outcomes()) == 0 and len(bars.calls) == calls   # before the exit: no fetch, no row
 
 
 def test_no_outcome_before_the_time_exit_and_no_bar_fetch(live):

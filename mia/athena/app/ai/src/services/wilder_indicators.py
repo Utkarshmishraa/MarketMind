@@ -81,6 +81,37 @@ def atr(high, low, close, period: int = 14):
     return _wrap(close, out)
 
 
+def supertrend(high, low, close, period: int = 7, multiplier: float = 3.0):
+    """Supertrend (T-954), the same formula as the Orchestrator's orchestrator/indicators.py supertrend_series (T-875;
+    Athena cannot import the Orchestrator, so this is a port held to the shared fixture
+    mia/tests/fixtures/supertrend_parity.json): Wilder ATR (above); bands hl2 +/- multiplier x ATR seeded at bar
+    period-1; the upper band only narrows while the previous close stays at or under it and the lower band only rises
+    while the previous close stays at or above it (otherwise each RESETS to its basic band); the direction flips when
+    the close crosses the CURRENT final band. Returns (line, direction) numpy arrays, NaN before bar 2 x period;
+    direction 1 = line under price (bullish), -1 = line over price."""
+    h, l, c = _arr(high), _arr(low), _arr(close)
+    n = len(c)
+    line, direction = np.full(n, np.nan), np.full(n, np.nan)
+    first, valid = period - 1, period * 2
+    if n <= valid:
+        return line, direction
+    a = atr(h, l, c, period)
+    hl2 = (h + l) / 2.0
+    fu, fl = hl2[first] + multiplier * a[first], hl2[first] - multiplier * a[first]
+    d = 1 if c[first] >= fl else -1
+    for i in range(first + 1, n):
+        bu, bl = hl2[i] + multiplier * a[i], hl2[i] - multiplier * a[i]
+        prev_close = c[i - 1]
+        fu, fl = (min(bu, fu) if prev_close <= fu else bu), (max(bl, fl) if prev_close >= fl else bl)
+        if d == -1 and c[i] > fu:
+            d = 1
+        elif d == 1 and c[i] < fl:
+            d = -1
+        if i >= valid:
+            line[i], direction[i] = (fl if d == 1 else fu), d
+    return line, direction
+
+
 def adx(high, low, close, period: int = 14):
     """Returns the ADX series (NaN until 2*period bars exist)."""
     h, l, c = _arr(high), _arr(low), _arr(close)

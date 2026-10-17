@@ -17,6 +17,7 @@ import math
 import os
 import re
 import time
+import weakref
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -39,7 +40,7 @@ BUILDUP_BIAS = {("CE", "LONG_BUILDUP"): "BULLISH", ("CE", "SHORT_COVERING"): "BU
                 ("PE", "LONG_BUILDUP"): "BEARISH", ("PE", "SHORT_COVERING"): "BEARISH"}
 DEFAULTS: dict[str, Any] = {
     "insight_url": None, "engine_url": None, "timeout_seconds": 10.0, "engine_timeout_seconds": 1.5, "cache_seconds": 15,
-    "stale_after_seconds": 180, "live_sources": ["KITE_LIVE", "NSE_LIVE", "FYERS_LIVE"],
+    "serve_while_refreshing_seconds": 0, "stale_after_seconds": 180, "live_sources": ["KITE_LIVE", "NSE_LIVE", "FYERS_LIVE"],
     "writer_pressure": {"dominance_pct": 55},
     "walls": {"near_wall_pct": 0.3, "atr_timeframe": "15m"}, "buildup": {"atm_strikes_each_side": 2},
     "hint": {"aligned_min_score": 2, "conflicting_max_score": -1, "wall_veto": True,
@@ -179,7 +180,10 @@ def atm_buildup(chain: Any, atm: Any, cfg: dict) -> dict | None:
     if not rows or not _real(atm):
         return None
     n = int(cfg["buildup"]["atm_strikes_each_side"])
-    centre = min(range(len(rows)), key=lambda i: abs(rows[i]["strikePrice"] - atm))
+    from insight_data.options import atm_from_strikes   # T-964: the one ATM tie rule (equidistant -> higher strike)
+
+    centre_strike = atm_from_strikes(atm, [r["strikePrice"] for r in rows])
+    centre = next(i for i, r in enumerate(rows) if float(r["strikePrice"]) == centre_strike)
     window = rows[max(0, centre - n): centre + n + 1]
     out: dict[str, Any] = {"strikes": [r["strikePrice"] for r in window]}
     for side in ("CE", "PE"):
@@ -370,7 +374,9 @@ class MarketContext:
         self._factory = client_factory
         self._cache: dict[str, tuple[float, dict]] = {}
         self._last_good: dict[str, tuple[float, dict]] = {}
-        self._locks: dict[str, asyncio.Lock] = {}
+        # per event loop (one shared instance serves every router of the app; a test client runs its own loop)
+        self._locks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+        self._refreshing: dict[str, asyncio.Task] = {}   # T-966: the one background refresh per symbol
 
     def _base(self, key: str, env: str, default: str) -> str:
         url = str(self.cfg.get(key) or os.environ.get(env) or default).rstrip("/")
@@ -422,32 +428,60 @@ class MarketContext:
         except Exception:   # noqa: BLE001
             return {"symbol": symbol, "available": False, "reason": "INSIGHT_UNREACHABLE"}
 
-    async def get(self, symbol: str) -> dict:
-        """The base context (no hint) for ``symbol``, cached for cache_seconds."""
-        if not _SYMBOL.match(symbol or ""):
-            return {"symbol": symbol, "available": False, "reason": "INVALID_SYMBOL"}
-        lock = self._locks.setdefault(symbol, asyncio.Lock())
-        async with lock:
+    def _lock(self, symbol: str) -> asyncio.Lock:
+        return self._locks.setdefault(asyncio.get_running_loop(), {}).setdefault(symbol, asyncio.Lock())
+
+    async def _load(self, symbol: str) -> dict:
+        """The cached answer while younger than cache_seconds, else one fetch (concurrent callers share it)."""
+        async with self._lock(symbol):
             hit = self._cache.get(symbol)
             if hit and time.monotonic() - hit[0] < float(self.cfg["cache_seconds"]):
-                data = hit[1]
-            else:
-                data = await self._fetch(symbol)
-                fetched_at = time.monotonic()
-                if data.get("available") is True:
-                    self._cache[symbol] = (fetched_at, data)
-                    self._last_good[symbol] = (fetched_at, data)
-                else:
-                    last_good = self._last_good.get(symbol)
-                    if last_good is not None:
-                        failed = data.get("reason")
-                        fetched_at, cached_data = last_good
-                        data = dict(cached_data)
-                        data["cached"] = True
-                        data["refresh_failed"] = failed or "UNKNOWN"
-                        data["cache_age_seconds"] = max(0, int(time.monotonic() - fetched_at))
-                    else:
-                        self._cache[symbol] = (fetched_at, data)
+                return hit[1]
+            data = await self._fetch(symbol)
+            fetched_at = time.monotonic()
+            if data.get("available") is True:
+                self._cache[symbol] = (fetched_at, data)
+                self._last_good[symbol] = (fetched_at, data)
+                return data
+            last_good = self._last_good.get(symbol)
+            if last_good is None:
+                self._cache[symbol] = (fetched_at, data)
+                return data
+            fetched_at, cached_data = last_good
+            data, failed = dict(cached_data), data.get("reason")
+            data["cached"] = True
+            data["refresh_failed"] = failed or "UNKNOWN"
+            data["cache_age_seconds"] = max(0, int(time.monotonic() - fetched_at))
+            return data
+
+    def _refresh_in_background(self, symbol: str) -> None:
+        task = self._refreshing.get(symbol)
+        loop = asyncio.get_running_loop()
+        if task is not None and not task.done() and task.get_loop() is loop:
+            return
+        task = loop.create_task(self._load(symbol))
+        self._refreshing[symbol] = task
+        task.add_done_callback(lambda t: t.cancelled() or t.exception())   # never an unretrieved-exception warning
+
+    async def get(self, symbol: str) -> dict:
+        """The base context (no hint) for ``symbol``, cached for cache_seconds.
+
+        T-966 (17 Oct live: a cold Insight read took 5.9 s, and the Desk's plan, NIFTY context and watch panel each waited
+        for their own): once the cached good answer is older than cache_seconds but younger than
+        serve_while_refreshing_seconds, it is returned at once (its age and stale flag are computed from its own as_of
+        below, so it is never shown as fresher than it is) and ONE background refresh replaces it. Older than that, or
+        nothing good cached, the read waits for the fetch as before."""
+        if not _SYMBOL.match(symbol or ""):
+            return {"symbol": symbol, "available": False, "reason": "INVALID_SYMBOL"}
+        hit = self._cache.get(symbol)
+        age = time.monotonic() - hit[0] if hit else None
+        keep = float(self.cfg.get("serve_while_refreshing_seconds") or 0)
+        if hit and hit[1].get("available") is True and float(self.cfg["cache_seconds"]) <= age < keep:
+            self._refresh_in_background(symbol)
+            data = dict(hit[1])
+            data["refreshing"] = True
+        else:
+            data = await self._load(symbol)
         data = dict(data)
         stamp = _parse_time(data.get("as_of"))
         if stamp:   # the age keeps moving while the answer is cached
@@ -458,8 +492,21 @@ class MarketContext:
         return data
 
 
+_SHARED: MarketContext | None = None
+
+
+def shared() -> MarketContext:
+    """T-966: the ONE MarketContext of the process. The plan, the NIFTY context card, the desk watch panel and
+    /market-context read the same symbols; one cache and one in-flight fetch per symbol serve them all (four separate
+    instances made four cold Insight reads of NIFTY at every Desk open)."""
+    global _SHARED
+    if _SHARED is None:
+        _SHARED = MarketContext()
+    return _SHARED
+
+
 def router(service: MarketContext | None = None) -> APIRouter:
-    svc = service or MarketContext()
+    svc = service or shared()
     api = APIRouter()
 
     @api.get("/api/orchestrator/market-context")

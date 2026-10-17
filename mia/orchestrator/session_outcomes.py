@@ -161,7 +161,7 @@ def _fail_reason(label: str, exit_event: dict | None, events: list[dict], outcom
     return exit_event["type"], "; ".join(parts) or exit_event["type"].replace("_", " ").lower()
 
 
-def _rupees(kind, entry, exit_price, side, lot_size, costs_cfg) -> dict:
+def _rupees(kind, entry, exit_price, side, lot_size, costs_cfg, symbol=None) -> dict:
     entry, exit_price, lot = _num(entry), _num(exit_price), _num(lot_size)
     if kind != "OPTION" or costs_cfg is None or entry is None or exit_price is None or not lot or lot <= 0:
         return dict(_NO_MONEY)
@@ -169,9 +169,11 @@ def _rupees(kind, entry, exit_price, side, lot_size, costs_cfg) -> dict:
         return dict(_NO_MONEY)
     try:
         from replay_lab.outcomes import costs_for
-        cost = costs_for(entry, exit_price, int(lot), 1, costs_cfg)["total"]
+        cost = costs_for(entry, exit_price, int(lot), 1, costs_cfg, symbol=symbol)["total"]   # T-955: BSE for SENSEX
     except Exception as exc:   # a missing / broken cost file must not fake a rupee figure
         _log.warning("session_outcomes_costs_unavailable error=%s", type(exc).__name__)
+        return dict(_NO_MONEY)
+    if cost is None:   # T-955: a missing rate is UNAVAILABLE, never 0
         return dict(_NO_MONEY)
     gross = (exit_price - entry) * int(lot)
     return {"gross_rupees_1_lot": round(gross, 2), "costs_rupees_1_lot": round(cost, 2),
@@ -423,9 +425,10 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
     cf_r = r_at(cf_price) if settled else None
     contract = idea.get("contract") or {}
     lot_size = contract.get("lot_size") or _first_detail(events, "lot_size")
-    money = (_rupees(idea.get("kind"), entry, exit_price, side, lot_size, costs_cfg)
+    charge_symbol = contract.get("tradingsymbol") or idea.get("symbol")   # T-955: venue of the charges
+    money = (_rupees(idea.get("kind"), entry, exit_price, side, lot_size, costs_cfg, charge_symbol)
              if settled and issue is None else dict(_NO_MONEY))
-    cf_money = (_rupees(idea.get("kind"), entry, cf_price, side, lot_size, costs_cfg)
+    cf_money = (_rupees(idea.get("kind"), entry, cf_price, side, lot_size, costs_cfg, charge_symbol)
                 if settled and issue is None and cf_r is not None else dict(_NO_MONEY))
     exit_ev = first_ev
     # T-494 costs in R (05 §14.9): the 1-lot cost over the 1-lot risk
@@ -434,7 +437,7 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
     carry = _carry(carry_state(events, entry_ev, close_ev, plan_exit, now or datetime.now(IST)),
                    (journal or {}).get("marks") or {}, plan_exit, entry_ev, r_at, r_multiple, settled,
                    entered and issue is None, stop, side,
-                   lambda price: _rupees(idea.get("kind"), entry, price, side, lot_size, costs_cfg))
+                   lambda price: _rupees(idea.get("kind"), entry, price, side, lot_size, costs_cfg, charge_symbol))
     merged = {**(computed or {}), **{k: v for k, v in stored.items() if v is not None}}
     code, why = _fail_reason(label, exit_ev, events, merged)
     gates = _json(stored.get("gates_json")) or {}

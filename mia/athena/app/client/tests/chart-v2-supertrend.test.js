@@ -1,7 +1,14 @@
 // T-398 (user 8 Oct): Supertrend (7,3) on the v2 chart, same definition as the Orchestrator (C-003). The fixture's
 // expected values were produced by mia/orchestrator/indicators.py supertrend_series on the same candles.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { supertrend, computeIndicators, SUPERTREND } from '@/components/chart-v2/indicators';
+
+// T-954: the shared parity fixture (server values on SIMULATED candles) every Supertrend copy is held to
+const PARITY = JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)),
+  '../../../../tests/fixtures/supertrend_parity.json'), 'utf8')).cases;
 import { V2_INDICATORS, V2_INDICATORS_DEFAULT } from '@/components/chart-v2/catalogue';
 import { INDICATORS } from '@/lib/chart-history';
 import { whyTexts } from '@/components/chart-v2/teaching';
@@ -16,6 +23,18 @@ describe('chart v2 Supertrend', () => {
       expect(value[i]).toBeCloseTo(e[0], 5);
       expect(dir[i]).toBe(e[1]);
     });
+  });
+
+  it('T-954: reproduces the server on every case of the shared parity fixture (7,3 and 10,3)', () => {
+    expect(PARITY.length).toBeGreaterThanOrEqual(4);
+    for (const c of PARITY) {
+      const { value, dir } = supertrend(c.high, c.low, c.close, c.period, c.multiplier);
+      c.expected.forEach((e, i) => {
+        if (e === null) { expect(value[i], `${c.name} ${i}`).toBeNull(); expect(dir[i]).toBeNull(); return; }
+        expect(Math.abs(value[i] - e[0]), `${c.name} ${i}`).toBeLessThan(1e-6);
+        expect(dir[i], `${c.name} ${i}`).toBe(e[1]);
+      });
+    }
   });
 
   it('T-875: flips on the CURRENT final band (Seban / TradingView), as the server does', () => {

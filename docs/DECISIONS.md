@@ -16,7 +16,7 @@ Requirements are recorded as R-xxx in `docs/BOARD.md`. This file collects the de
 ## Product and trading-logic decisions
 | ID | Decision |
 |---|---|
-| D-001 | Carry allowed (user, 8 Oct 2026 17:45; replaces "intraday only"). Option cards show gap and weekend risk and a 15:15 notice; Equity Flash and Short Term ideas are POSITIONAL. Flash ideas that hit the stop close at the stop (`convert_on_flash_stop: false`, 9 Oct); the positional follow-up switch defaults to false |
+| D-001 | Carry allowed (owner, 8 Oct 2026 17:45, against the market expert panel's intraday-only recommendation; replaces "intraday only"). Option cards show gap and weekend risk and a 15:15 notice (recommended by the panel, docs/reviews/2026-10/market-expert-panel-2026-10-08.md Q1-Q2). Equity Flash and Short Term ideas are POSITIONAL. Flash ideas that hit the stop close at the stop (`convert_on_flash_stop: false`): recommended by the panel (same doc, Q3 / U-Q3, 8 Oct 2026); accepted by the owner 8 Oct ~22:00 (DECISION-LEDGER NOTE); built 9 Oct. The positional follow-up switch defaults to false (lead, 9 Oct) |
 | D-002 | Remove volume from index calculations (index VWAP is shown as unavailable); NIFTY futures volume/VWAP later, only if needed (user, 8 Oct) |
 | D-003 | Follow the real exchange schedule, including future changes: one effective-dated schedule (`config/session_schedule.yaml`) |
 | D-005 | Regime layer has no decision value; keep only volatility context (OPEN for final removal) |
@@ -25,10 +25,23 @@ Requirements are recorded as R-xxx in `docs/BOARD.md`. This file collects the de
 | D-008 | No hard-coded win rates, half-Kelly sizing, or STRONG BUY/certainty wording |
 | D-009 | No conviction score. Show checkable facts and, later, measured hit rates with n and intervals |
 | D-010 | Personal analytics page from read-only Kite data |
-| R-100 (6 Oct) | Risk 2% per trade (display; user re-confirmed 2% on 8 Oct after a second expert opinion); capital cap 15% per trade (user, 8 Oct; was 4%); reference capital Rs 3 lakh; NIFTY options first, stocks on paper; no stop-the-day rule; weekly/monthly brakes display-only; event days annotated, not blocked; sound/flash only for taken trades; renew Kite after 4 Nov and keep the data layer provider-neutral |
+| R-100 (6 Oct) | Risk 2% per trade (display; the owner's own choice, re-confirmed 8 Oct against both expert reviews' 1 %); capital cap 15% per trade (recommended range 12-15 % by the risk second opinion, docs/reviews/2026-10/risk-second-opinion-2026-10-08.md D2a; the owner chose 15 % on 8 Oct ~23:15; was 4%); advisory trade-count chip at 10 (recommended by the same review, D3a; accepted by the owner 8 Oct ~23:15). Risk %, capital cap and the chip were removed 16 Oct (owner, T-882). Reference capital Rs 3 lakh; NIFTY options first, stocks on paper; no stop-the-day rule; weekly/monthly brakes display-only; event days annotated, not blocked; sound/flash only for taken trades; renew Kite after 4 Nov and keep the data layer provider-neutral |
 | 2 Oct | Every notification goes to the Orchestrator first and needs approval; dashboards show the top buy/sell, not the universe |
-| 5 Oct | Accuracy = T1 before stop, always with net rupees after costs; the most recent 25% of sessions is the holdout; an ambiguous bar counts as stop |
+| 5 Oct | Accuracy = T1 before stop, always with net rupees after costs; the most recent 25% of sessions is the holdout (T-052); an ambiguous bar counts as stop (T-053). All three recommended by the lead (docs/LIQUIDE_PLAN.md, commit fccc746d; research docs/research/T-053-ambiguous-bars.md); accepted by the owner 5 Oct 2026 |
 | 7 Oct | Alerts-per-day cap never hides alerts about the user's own trades; buy-above cards say stop-limit |
+
+### Who recommended, who accepted (T-879, 17 Oct 2026)
+Board decisions whose values came from our reviews, not from the owner's knowledge. Evidence and old wording:
+`docs/reviews/2026-10/t879-attribution-2026-10-17.md`.
+
+| Decision | Recommended by | Accepted by the owner |
+|---|---|---|
+| D-16 certification (>= 200 trades, >= 40 sessions, t >= 3, trial ledger, embargo) | trading-domain review `docs/reviews/2026-10/05-trading-domain.md` change 8 (5 Oct) and the T-225 gate design | 8 Oct ~22:05 (DECISION-LEDGER) |
+| D-19 judge signals on the underlying first | expert panel `docs/reviews/2026-10/postsession-2026-10-09/expert-D19-D22.md` (9 Oct) | 9 Oct ~18:00 |
+| D-22 index floor 3 trading sessions to expiry; stock options no new idea inside E-4 | same panel (9 Oct) | 9 Oct ~18:00 |
+| D-24 alert budget (<= 6 interrupting alerts an hour, dedupe 300 s, exits always sound) | UI/UX review `docs/reviews/2026-10/04-ui-ux.md` 6.2-6.3 (5 Oct; EEMUA 191 / ISA-18.2) | 9 Oct ~08:00 |
+| D-35 ban list: stock F&O ideas block until today's NSE list loads | the options and the fail-closed fix: trading re-review `docs/reviews/2026-10/rereview-2026-10-09/trading-claude.md` C-02 (9 Oct) | the owner chose this option 9 Oct ~09:20 |
+| FT-53 no stock trigger after 15:00 (now CM_CAS.close, T-873) | "no new idea on the last bar": `docs/reviews/2026-10/18-market-expert-guidance.md`; the 15:00 value: origin not recorded | recorded as "decided by the user 9 Oct ~08:00" (board, a18dafaf) |
 
 ## Platform and operations decisions
 | Decision | Why |

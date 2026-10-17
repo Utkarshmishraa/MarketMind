@@ -36,9 +36,9 @@ def test_example_1_one_r_and_lots_that_fit():
     assert b["one_r"] is None and b["max_capital_per_trade_rupees"] is None
     s = size(b)
     assert s["loss_per_lot_at_stop"] == 1560.00
-    assert s["costs_per_lot"] == 62.70 and s["slippage_per_lot"] == 70.20
+    assert s["costs_per_lot"] == 62.69 and s["slippage_per_lot"] == 70.20   # T-955: contract-note rounding (was 62.70)
     # T-882: the all-in loss stays a rupee fact; no R multiple
-    assert s["loss_per_lot_all_in"] == 1692.90 and "loss_per_lot_all_in_r" not in s
+    assert s["loss_per_lot_all_in"] == 1692.89 and "loss_per_lot_all_in_r" not in s
     assert "lots_that_fit_by_risk" not in s                  # T-882: no 1R constraint
     assert s["cash_per_lot"] == 7827.11                        # 7,800 + buy charges 27.11
     assert s["lots_that_fit_by_cash"] == 36                    # floor(286000 / 7827.11) = floor(36.54)
@@ -52,10 +52,10 @@ def test_example_1_one_r_and_lots_that_fit():
 def test_example_2_break_even_after_costs_and_kelly_after_costs():
     s = size(budget(), hit_rate_lb=0.52)
     assert s["win_net_per_lot"] == 1792.81                     # 1,950 - 69.44 - 87.75
-    assert s["break_even_hit_rate_after_costs"] == 0.4857      # 1692.90 / 3485.71
+    assert s["break_even_hit_rate_after_costs"] == 0.4857      # 1692.89 / 3485.71
     assert s["break_even_hit_rate_before_costs"] == 0.4444     # 1 / (1 + 30/24)
     assert s["break_even_target"].startswith("T1")             # rr_basis t2 falls back to the only target (T-349)
-    assert s["kelly_full"] == pytest.approx(0.06675, abs=1e-4)  # b = 1792.81 / 1692.90 (should-fix 11: after costs)
+    assert s["kelly_full"] == pytest.approx(0.06675, abs=1e-4)  # b = 1792.81 / 1692.89 (should-fix 11: after costs)
     assert s["kelly_basis"].startswith("b = win net / loss all-in")
 
 
@@ -126,4 +126,4 @@ def test_r_on_its_own_is_always_one_r():
     s = size(budget())
     # T-882: no 1R, so no R figures: the loss and worst case are shown in rupees only
     assert ("one_r" not in s and "loss_per_lot_all_in_r" not in s and "worst_case_r" not in s
-            and s["loss_per_lot_all_in"] == 1692.90 and s["worst_case_per_lot"] == 7827.11)
+            and s["loss_per_lot_all_in"] == 1692.89 and s["worst_case_per_lot"] == 7827.11)

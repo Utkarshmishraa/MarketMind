@@ -329,6 +329,56 @@ _lap = stage_timing.lap
 _STAGES = stage_timing._STAGES
 
 
+# T-927: the event fields the desk's idea list readers use (desk-model.js, desk-v2.js, desk-review.js, desk-format.js,
+# ideas-view.js: type, time, price, id; the opening event's detail stop, targets, reasons; an APPROACHING event's
+# level / spot / distance_atr). Everything else of an event (later events' detail, notification texts, provenance
+# stamps) stays available with events=full on the same list.
+DESK_EVENT_KEYS = ("event_id", "type", "at", "price", "void_reason")
+DESK_APPROACH_DETAIL = ("level", "spot", "distance_atr")
+DESK_OPENING_DETAIL = ("stop", "targets", "reasons")
+
+
+def desk_events(items: list[dict]) -> None:
+    """Trim each idea's events to DESK_EVENT_KEYS (the first event keeps DESK_OPENING_DETAIL; APPROACHING events keep
+    DESK_APPROACH_DETAIL). Used for GET /ideas?notified_only=true (the desk lists), in place."""
+    for item in items:
+        events = item.get("events")
+        if not isinstance(events, list):
+            continue
+        out = []
+        for index, event in enumerate(events):
+            slim = {k: event[k] for k in DESK_EVENT_KEYS if k in event}
+            detail = event.get("detail") if isinstance(event.get("detail"), dict) else {}
+            if index == 0:
+                slim["detail"] = {k: detail[k] for k in DESK_OPENING_DETAIL if k in detail}
+                if str(event.get("type") or "").upper() == "APPROACHING":
+                    slim["detail"].update({k: detail[k] for k in DESK_APPROACH_DETAIL if k in detail})
+            elif str(event.get("type") or "").upper() == "APPROACHING":
+                slim["detail"] = {k: detail[k] for k in DESK_APPROACH_DETAIL if k in detail}
+            out.append(slim)
+        item["events"] = out
+
+
+def per_call_inputs() -> dict:
+    """T-927: what every row of one annotate_gate call reads the same, read once per call (worker thread): the session
+    schedule (market_schedule.load re-read the file two or three times per row), the backtest lookup's shared inputs
+    (a stat of each data root per row) and costs.yaml (one YAML parse per entry card's sizing, on the event loop).
+    A None value makes each row read that input itself, exactly as before."""
+    from orchestrator import risk_budget
+    from orchestrator.ideas import event_check, risk_gate
+    try:
+        from replay_lab.backtest import lookup as backtest_lookup
+        backtest = backtest_lookup.shared_inputs()
+    except Exception:  # noqa: BLE001 - each row then resolves (and reports) it itself, as before
+        backtest = None
+    schedule = risk_gate._schedule()
+    try:   # the card facts' event files (event store config + downloads, calendar, NFO universe): once, not per card
+        events = event_check.shared_inputs(schedule=schedule)
+    except Exception:  # noqa: BLE001 - each card then reads (and reports) them itself, as before
+        events = None
+    return {"schedule": schedule, "backtest": backtest, "costs": risk_budget.load_costs(), "events": events}
+
+
 def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     # T-262: /monitor single-flight state. A write request through this router (approve, reject, link enter / skip /
     # unlink, events, levels, scans) starts a new generation before and after it runs, so a /monitor read that follows
@@ -513,23 +563,24 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         store = store_for(mode)
         if segment is not None and segment.upper() not in SEGMENTS:
             raise HTTPException(422, "segment must be STOCK or FNO")
-        filtered = notified_only or segment is not None
+        # T-927: notified_only is applied in the query (store.ideas), before LIMIT / OFFSET; only a segment filter
+        # (computed from the contract) still reads the newest 5000 and filters here.
+        filtered = segment is not None
         items = store.ideas(status=status, limit=5000 if filtered else limit,
-                            session=session.isoformat() if session else None,
-                            events="compact" if filtered and events == "none" else events,
-                            offset=0 if filtered else offset, include_quarantined=include_quarantined)
+                            session=session.isoformat() if session else None, events=events,
+                            offset=0 if filtered else offset, include_quarantined=include_quarantined,
+                            notified_only=notified_only)
         from orchestrator.ideas.level_check import annotate_levels   # T-335: read-time only, nothing is rewritten
         for item in items:
             item["segment"] = idea_segment(item)
             annotate_levels(item)
-        if notified_only:
-            items = [i for i in items if i.get("notify", True)
-                     and any(e["event_id"] not in set(i.get("silent_events") or []) for e in i["events"])]
         if segment is not None:
             items = [i for i in items if i["segment"] == segment.upper()]
         items = items[offset:offset + limit] if filtered else items[:limit]
         if mode == "live":
             annotate_ideas(items)
+        if notified_only and events == "compact":
+            desk_events(items)   # T-927: the desk list's event shape (events=full keeps every event field)
         return {"mode": mode.upper(), "items": items, "test": mode == "replay", "offset": offset, "events": events,
                 "label": test_mode.status()["label"] if mode == "replay" else None, "disclaimer": DISCLAIMER}
 
@@ -877,7 +928,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     sizing_cache = _TTLCache(FACTS_CACHE_SECONDS, max_entries=4)
 
     def _light_annotate(items: list[dict], risk: dict, version: str | None, gate: dict, mode: str,
-                        use_cache: bool) -> None:
+                        use_cache: bool, schedule=None) -> None:
         """T-566: the light shape of rows the desk cannot act on (lapsed, decided, alert-only, lifecycle notices), in
         ONE worker-thread call for all of them. No backtest lookup, no ban read, no quote. The risk gate's rule limits
         (opening window, last entry time, chase limit) stay stamped on `risk_gate.checks` because the desk's closed-
@@ -893,7 +944,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 try:
                     subject = risk_gate.subject_from_item(item, None)
                     verdict = risk_gate.evaluate(subject, {"idea": None, "config_version": version, "backtest": None,
-                                                           "ban": None, "now": None}, risk)
+                                                           "ban": None, "now": None, "schedule": schedule}, risk)
                     checks = [{k: c[k] for k in ("name", "status", "limit") if k in c}
                               for c in verdict.get("checks") or [] if c.get("name") in LIGHT_RULE_CHECKS]
                     _attach_rr(fields, subject, risk)
@@ -915,7 +966,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         T-566: `full(item)` says which rows get the full annotation (default: PENDING_APPROVAL and HELD rows); the
         others get the light shape (_light_annotate). Full rows are annotated concurrently (at most
         ANNOTATE_CONCURRENCY at a time), each with the same calls in the same order as before; per call the ban list
-        is read once per day, the sizing block and the guardrails config once. The T-526 single batched quote read
+        is read once per day, the sizing block and the guardrails config once (T-927: the session schedule, costs.yaml
+        and the backtest lookup's inputs too, per_call_inputs). The T-526 single batched quote read
         per call is unchanged and no per-row network call is added. `use_cache=False` (approve, detail) reads every
         input fresh."""
         import logging
@@ -934,9 +986,10 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                         live_version = gate_config_version()
                     except Exception as exc:
                         logging.getLogger(__name__).warning("approval_gate_version_failed error=%s", type(exc).__name__)
-                return loaded, risk_gate.approval_quote_config(), live_version
+                return loaded, risk_gate.approval_quote_config(), live_version, per_call_inputs()
             t = time.monotonic()
-            (risk, version), quote_cfg, live_gate_version = await asyncio.to_thread(annotation_config)
+            (risk, version), quote_cfg, live_gate_version, per_call = await asyncio.to_thread(annotation_config)
+            schedule, backtest_shared = per_call["schedule"], per_call["backtest"]
             _lap("annotate.config", t)
             gate = risk.get("idea_gate") if isinstance(risk.get("idea_gate"), dict) else {}
             # I-004: time checks at the approval / read instant, on the same clock as the lapse check (monitor.clock)
@@ -1027,7 +1080,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     ideas_today = day_ideas.get(day) if day else None
                     idea = next((i for i in ideas_today or [] if i["idea_id"] == payload["idea_id"]), None)
                     t = time.monotonic()
-                    item["backtest"] = await asyncio.to_thread(idea_backtest, item, idea)   # its own 60 s stats cache
+                    item["backtest"] = await asyncio.to_thread(idea_backtest, item, idea, backtest_shared)   # its own 60 s stats cache
                     _lap("annotate.row.backtest", t)
                     pending = item.get("status") == "PENDING_APPROVAL"
                     subject = risk_gate.subject_from_item(item, idea)
@@ -1035,7 +1088,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                     ban_day = when.date() if when else day
                     context = {"idea": idea, "config_version": version, "backtest": item["backtest"],
                                "ban": await once(("ban", ban_day), lambda: asyncio.to_thread(ban_status, ban_day)),
-                               "now": when, "approval_quote": quote_cfg}
+                               "now": when, "approval_quote": quote_cfg, "schedule": schedule}
                     if mode == "live" and pending and _option_entry(item, gate):
                         # T-278/T-318 (R-092) + T-362 (Q-002): the live quote is fetched at approval AND compared with
                         # the card (quote_vs_levels, premium_chase, spread/volume/OI checks in the gate).
@@ -1070,10 +1123,12 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                             item["sizing"] = _rb.item_sizing(sizing_budget[1], sizing_budget[0], subject,
                                                              item.get("backtest"), daily=sizing_budget[2],
                                                              rr_basis=str((risk.get("entry") or {}).get("rr_basis")
-                                                                          or "t1").lower(), spread=spread)
+                                                                          or "t1").lower(), spread=spread,
+                                                             costs=per_call["costs"])
                             item["risk_day"] = sizing_budget[2]
                             t = time.monotonic()
-                            await _attach_card_facts(item, subject, idea, sizing_budget, now, use_cache)
+                            await _attach_card_facts(item, subject, idea, sizing_budget, now, use_cache,
+                                                     {"schedule": schedule, "events": per_call["events"]})
                             _lap("annotate.row.card_facts", t)
                         guard_cfg = await once("guardrails", lambda: asyncio.to_thread(guardrails.load))
                         if guard_cfg.get("enabled") is True:   # D-006: ADVISORY only, never part of the verdict
@@ -1099,7 +1154,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
 
             jobs = [bounded(item) for item in heavy]
             if light:
-                jobs.append(asyncio.to_thread(_light_annotate, light, risk, version, gate, mode, use_cache))
+                jobs.append(asyncio.to_thread(_light_annotate, light, risk, version, gate, mode, use_cache, schedule))
             if jobs:
                 t = time.monotonic()
                 results = await asyncio.gather(*jobs, return_exceptions=True)
@@ -1120,7 +1175,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     og_cache: dict[str, Any] = {"cfg": None}
 
     async def _attach_card_facts(item: dict, subject: dict, idea: dict | None, sizing_budget: tuple, now,
-                                 use_cache: bool = False) -> None:
+                                 use_cache: bool = False, shared: dict | None = None) -> None:
         """T-400.6-8: stop against volatility, option time facts and related positions (information only).
         T-566: one card's facts are reused for FACTS_CACHE_SECONDS while its sizing and your open legs are unchanged
         (the signal-engine read waits up to 3 s per card)."""
@@ -1144,7 +1199,8 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             facts = await card_risk.card_facts(service, subject=subject, idea=idea, budget=sizing_budget[1],
                                                cfg=sizing_budget[0], og_cfg=og_cache["cfg"], day=sizing_budget[2],
                                                positions=open_items, positions_reason=why,
-                                               sizing=item.get("sizing"), now=now or datetime.now(IST))
+                                               sizing=item.get("sizing"), now=now or datetime.now(IST),
+                                               shared=shared)
             if key is not None:
                 facts_cache.put(key, facts)
             item.update(facts)
@@ -1162,16 +1218,17 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             item["blocked_by"] = [*(item.get("blocked_by") or []), "INVALID_LEVELS"]
             item["levels_issue"] = issue
 
-    def idea_backtest(item: dict, idea: dict | None) -> dict:
+    def idea_backtest(item: dict, idea: dict | None, shared: dict | None = None) -> dict:
         """T-190: precomputed historical backtest for this idea's (symbol, family, option side); read-only and fast
-        (a cached JSON read). Evidence for a human: it never approves, blocks or routes. Failure -> UNAVAILABLE."""
+        (a cached JSON read). Evidence for a human: it never approves, blocks or routes. Failure -> UNAVAILABLE.
+        T-927: ``shared`` (lookup.shared_inputs, once per annotate call) saves the per-row path and fingerprint work."""
         try:
             from replay_lab.backtest.lookup import backtest_for
             pay = item.get("payload") or {}
             idea = idea or {}
             contract = pay.get("contract") or idea.get("contract") or {}
             return backtest_for(idea.get("symbol") or pay.get("symbol"), idea.get("family"),
-                                contract.get("option_type"), pay.get("kind") or idea.get("kind"))
+                                contract.get("option_type"), pay.get("kind") or idea.get("kind"), shared=shared)
         except Exception as exc:  # the inbox must always load
             return {"status": "UNAVAILABLE", "layers": {}, "primary": None,
                     "reason": f"backtest lookup failed ({type(exc).__name__})"}

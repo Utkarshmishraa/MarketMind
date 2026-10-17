@@ -172,18 +172,17 @@ def session_bounds(cfg: PersonalConfig, day: date) -> tuple[time, time] | None:
 
 
 def market_open(now: datetime, cfg: PersonalConfig) -> tuple[bool, str]:
-    """NSE session from config/market_calendar.json (same file as Orchestrator's MarketSessionEngine).
-    An unverified calendar year counts as closed (fail-safe)."""
+    """NSE session: market_schedule's one trading-day answer (T-956) on config/market_calendar.json (the same reader
+    as the Orchestrator). An UNKNOWN day (no verified calendar year) counts as closed (fail-safe)."""
     try:
         calendar = json.loads(cfg.calendar_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False, "CALENDAR_UNAVAILABLE"
     local = now.astimezone(IST)
-    day = local.date().isoformat()
-    if calendar.get("year") != local.year or not calendar.get("sources"):
+    state = market_schedule.load().with_calendar(calendar).day_state(local.date())
+    if state == market_schedule.UNKNOWN:
         return False, "CALENDAR_UNVERIFIED"
-    if local.weekday() >= 5 or day in calendar.get("holidays", []) or \
-            day in calendar.get("special_sessions_pending_times", []):
+    if state != market_schedule.OPEN:
         return False, "MARKET_CLOSED_TODAY"
     bounds = session_bounds(cfg, local.date())
     if bounds is None:

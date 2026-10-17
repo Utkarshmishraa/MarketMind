@@ -196,7 +196,8 @@ def paper_row(row: dict, session: str, costs_cfg: dict | None, tape, alert_quote
                 from replay_lab.outcomes import costs_for
                 spread = {"entry": 0.0 if fill_basis in ("ALERT_QUOTE", "TAPE") else None,
                           "exit": 0.0 if exit_basis == "TAPE" else None}
-                costs = round(float(costs_for(fill, exit_fill, int(lot), 1, costs_cfg, spread)["total"]), 2)
+                costs = round(float(costs_for(fill, exit_fill, int(lot), 1, costs_cfg, spread,   # T-955: BSE fee for SENSEX
+                                             symbol=row.get("tradingsymbol") or row.get("symbol"))["total"]), 2)
                 gross = round((exit_fill - fill) * int(lot), 2)
                 net = round(gross - costs, 2)
                 net_r = round(net / (risk * int(lot)), 4)

@@ -19,7 +19,7 @@
         if(result.status==='rejected'){item.frameStatus[index].textContent=`${item.frames[index]} unavailable: ${result.reason.message}`;return;}
         try{
           item.series[index].setData(result.value.candles);
-          window.MIA_OVERLAYS.update(item.overlays[index],result.value.candles);
+          window.MIA_OVERLAYS.update(item.overlays[index],result.value.candles,result.value);   // T-954: the served Supertrend
           window.fitMarketChart(item.charts[index],item.canvases[index]);
           item.frameStatus[index].textContent=result.value.candles.length?'Closed candles':'No closed candles for this timeframe';
         }catch(error){item.frameStatus[index].textContent=`${item.frames[index]} unavailable: ${error.message}`;}

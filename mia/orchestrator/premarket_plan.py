@@ -397,13 +397,21 @@ Source = Callable[[], Awaitable[Any]]
 
 
 class PremarketPlanService:
-    """Gathers the inputs from injected async sources (each may raise: that source becomes unavailable) and caches the plan."""
+    """Gathers the inputs from injected async sources (each may raise: that source becomes unavailable) and caches the plan.
 
-    def __init__(self, sources: dict[str, Source], cache_seconds: float = 15.0, clock: Callable[[], datetime] | None = None) -> None:
+    T-966 (17 Oct live: GET /premarket-plan took 5.9 s and held the Desk's "Today's plan" row): a plan older than
+    cache_seconds but younger than ``serve_while_rebuilding_seconds`` is returned at once, with ``rebuilding: true`` and
+    its own ``as_of`` (never re-stamped), while ONE background build replaces it. Older than that, or no plan yet, the
+    read waits for the build as before (0 = always wait)."""
+
+    def __init__(self, sources: dict[str, Source], cache_seconds: float = 15.0, clock: Callable[[], datetime] | None = None,
+                 serve_while_rebuilding_seconds: float = 0.0) -> None:
         self.sources, self.cache_seconds = sources, cache_seconds
+        self.serve_while_rebuilding_seconds = serve_while_rebuilding_seconds
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self._cached: tuple[float, dict] | None = None
         self._lock = asyncio.Lock()
+        self._rebuild: asyncio.Task | None = None
 
     async def _one(self, name: str) -> Any:
         try:
@@ -413,6 +421,17 @@ class PremarketPlanService:
             return None
 
     async def plan(self) -> dict:
+        hit = self._cached
+        age = _time.monotonic() - hit[0] if hit else None
+        if hit and self.cache_seconds <= age < self.serve_while_rebuilding_seconds:
+            loop = asyncio.get_running_loop()
+            if self._rebuild is None or self._rebuild.done() or self._rebuild.get_loop() is not loop:
+                self._rebuild = loop.create_task(self._build())
+                self._rebuild.add_done_callback(lambda t: t.cancelled() or t.exception())
+            return {**hit[1], "rebuilding": True}
+        return await self._build()
+
+    async def _build(self) -> dict:
         async with self._lock:
             if self._cached and _time.monotonic() - self._cached[0] < self.cache_seconds:
                 return self._cached[1]

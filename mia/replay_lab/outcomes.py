@@ -42,38 +42,37 @@ def _slippage_per_unit(price: float, spread: float | None, cfg: dict) -> float:
     return max(price * float(slip.get("fallback_pct_of_premium_per_side", 0.0)) / 100.0, floor)
 
 
-def costs_for(entry: float, exit: float, lot_size: int, lots: int, costs_cfg: dict, spread=None) -> dict:
+def costs_for(entry: float, exit: float, lot_size: int, lots: int, costs_cfg: dict, spread=None,
+              exchange: str | None = None, symbol: str | None = None) -> dict:
     """Round-trip cost breakdown (rupees) for buying ``lots`` lots at ``entry`` and selling at ``exit``.
 
+    Charges come from the one formula ``option_charges.charges`` (T-955): exchange-aware (``exchange`` BFO, or a
+    SENSEX/BANKEX ``symbol``, takes the BSE rate), contract-note rounding, and a missing rate gives
+    ``statutory_and_broker`` and ``total`` None (UNAVAILABLE, never 0). Slippage is added on top here.
     ``spread`` is the quoted bid-ask spread in premium points: a number (same at both sides), a dict
     ``{"entry": x, "exit": y}``, or ``None`` (fallback % of premium from costs.yaml).
     """
+    import option_charges
+
     qty = int(lot_size) * int(lots)
     buy_value, sell_value = entry * qty, exit * qty
-    turnover = buy_value + sell_value
-    brk = costs_cfg.get("brokerage") or {}
-    brokerage = float(brk.get("per_executed_order_rupees", 0.0)) * int(brk.get("orders_per_round_trip", 2))
-    stt = sell_value * float((costs_cfg.get("stt") or {}).get("sell_side_pct_of_premium", 0.0)) / 100.0
-    exch = costs_cfg.get("exchange") or {}
-    exchange = turnover * float(exch.get("nse_txn_pct_of_premium", 0.0)) / 100.0
-    ipft = turnover * float(exch.get("ipft_rupees_per_crore", 0.0)) / 1e7
-    sebi = turnover * float((costs_cfg.get("sebi") or {}).get("turnover_fee_rupees_per_crore", 0.0)) / 1e7
-    stamp = buy_value * float((costs_cfg.get("stamp_duty") or {}).get("buy_side_pct", 0.0)) / 100.0
-    gst_cfg = costs_cfg.get("gst") or {}
-    parts = {"brokerage": brokerage, "exchange": exchange, "sebi": sebi, "ipft": ipft}
-    gst = sum(parts[k] for k in gst_cfg.get("applies_to", list(parts))) * float(gst_cfg.get("pct", 0.0)) / 100.0
+    orders = ((costs_cfg or {}).get("brokerage") or {}).get("orders_per_round_trip")
+    parts = (option_charges.charges(buy_value, sell_value, costs_cfg, int(orders), exchange, symbol)
+             if isinstance(orders, (int, float)) and not isinstance(orders, bool) else None)
     if isinstance(spread, dict):
         s_entry, s_exit = spread.get("entry"), spread.get("exit")
     else:
         s_entry = s_exit = spread
-    slippage = (_slippage_per_unit(entry, s_entry, costs_cfg) + _slippage_per_unit(exit, s_exit, costs_cfg)) * qty
-    decimals = int((costs_cfg.get("rounding") or {}).get("decimals", 2))
-    out = {"quantity": qty, "buy_value": buy_value, "sell_value": sell_value, "brokerage": brokerage, "stt": stt,
-           "exchange": exchange, "ipft": ipft, "sebi": sebi, "stamp_duty": stamp, "gst": gst, "slippage": slippage,
-           "slippage_basis": "half_spread" if spread is not None else "fallback_pct"}
-    out["statutory_and_broker"] = brokerage + stt + exchange + ipft + sebi + stamp + gst
-    out["total"] = out["statutory_and_broker"] + slippage
-    return {k: round(v, decimals) if isinstance(v, float) else v for k, v in out.items()}
+    decimals = option_charges.decimals(costs_cfg)
+    slippage = round((_slippage_per_unit(entry, s_entry, costs_cfg) + _slippage_per_unit(exit, s_exit, costs_cfg))
+                     * qty, decimals)
+    out = {"quantity": qty, "buy_value": round(buy_value, decimals), "sell_value": round(sell_value, decimals),
+           **{k: (parts or {}).get(k) for k in option_charges.PARTS}, "slippage": slippage,
+           "slippage_basis": "half_spread" if spread is not None else "fallback_pct",
+           "venue": (parts or {}).get("venue")}
+    out["statutory_and_broker"] = parts["total"] if parts else None
+    out["total"] = round(parts["total"] + slippage, decimals) if parts else None
+    return out
 
 
 # ── labeller ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -121,6 +120,7 @@ def label_option_trade(entry: float, stop: float, targets: list[float], lot_size
     ``rules`` keys (all optional): ``ambiguous_bar_rule`` (stop_first | target_first | ohlc_path),
     ``fine_bars`` (1-minute bars used to resolve ambiguous coarser bars), ``until`` (datetime horizon end),
     ``spread`` (see :func:`costs_for`), ``bar_interval_minutes`` (bar length; inferred from spacing if absent).
+    ``exchange`` / ``symbol`` (T-955: a SENSEX/BANKEX or BFO trade is charged the BSE rate, see :func:`costs_for`).
     """
     rule = (rules or {}).get("ambiguous_bar_rule", "stop_first")
     if rule not in AMBIGUOUS_RULES:
@@ -174,8 +174,9 @@ def label_option_trade(entry: float, stop: float, targets: list[float], lot_size
         mfe = min(mfe, t1 - entry)
     qty = int(lot_size) * int(lots)
     gross = (exit_price - entry) * qty
-    cost = costs_for(entry, exit_price, lot_size, lots, costs, (rules or {}).get("spread"))
-    net = gross - cost["total"]
+    cost = costs_for(entry, exit_price, lot_size, lots, costs, (rules or {}).get("spread"),
+                     (rules or {}).get("exchange"), (rules or {}).get("symbol"))
+    net = gross - cost["total"] if cost["total"] is not None else None   # T-955: unknown charges stay unknown
     minutes = round((at - entry_at).total_seconds() / 60.0, 1) if first == "t1" else None
     return {"outcome": outcome, "first_touch_at": at.isoformat() if at else None, "ambiguous": ambiguous,
             "ambiguous_rule": rule if ambiguous else None, "entry": entry, "stop": stop, "t1": t1,
@@ -184,6 +185,7 @@ def label_option_trade(entry: float, stop: float, targets: list[float], lot_size
             "mfe_r": round(mfe / risk, 3), "mae_r": round(mae / risk, 3),
             "time_to_t1_minutes": max(minutes, 0.0) if minutes is not None else None,
             "gross_rupees": round(gross, 2), "cost_rupees": cost["total"], "costs": cost,
-            "net_rupees": round(net, 2), "r_multiple": round((exit_price - entry) / risk, 3),
-            "net_r_multiple": round(net / (risk * qty), 3) if qty else None, "lots": lots, "lot_size": lot_size,
+            "net_rupees": round(net, 2) if net is not None else None,
+            "r_multiple": round((exit_price - entry) / risk, 3),
+            "net_r_multiple": round(net / (risk * qty), 3) if qty and net is not None else None, "lots": lots, "lot_size": lot_size,
             "bars_used": len(used), "bar_interval_minutes": round(interval.total_seconds() / 60.0, 1)}

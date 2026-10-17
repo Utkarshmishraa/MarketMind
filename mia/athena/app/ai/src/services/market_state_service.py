@@ -15,7 +15,6 @@ cannot verify is reported closed with session "unverified" (fail closed; was wee
 from __future__ import annotations
 
 import importlib.util
-import json
 import os
 import sys
 from datetime import date, datetime, time as dtime, timedelta, timezone
@@ -54,32 +53,17 @@ def fo_close_minutes(day: date) -> int | None:
     return w[1] if w else None
 
 
-def _calendar_path() -> Path:
-    # The shared, versioned NSE calendar (mia/config/market_calendar.json) read as DATA: no Orchestrator import.
-    env = os.environ.get("MARKET_CALENDAR_FILE")
-    return Path(env) if env else Path(__file__).resolve().parents[5] / "config" / "market_calendar.json"
-
-
-def is_trading_day(day: date) -> bool:
-    """Weekday and not an NSE holiday / pending special session in the shared calendar.
-    No readable calendar for that year -> weekday only (this gate only reduces polling, never approves anything)."""
-    if day.weekday() >= 5:
-        return False
-    try:
-        cal = json.loads(_calendar_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return True
-    if cal.get("year") != day.year or not cal.get("sources"):
-        return True
-    iso = day.isoformat()
-    return iso not in (cal.get("holidays") or []) and iso not in (cal.get("special_sessions_pending_times") or [])
+def is_trading_day(day: date) -> bool | None:
+    """market_schedule's one trading-day answer (T-956, the same function every MIA service uses): True on an open
+    day, False on a weekend / holiday / pending special session, None when UNKNOWN (no verified calendar year)."""
+    return _schedule().is_trading_day(day)
 
 
 def scan_phase(now: datetime | None = None) -> str:
     """'session' (trading day, F&O session of the schedule), 'post_close' (trading day after it) or 'idle'."""
     ist_now = (now or datetime.now(timezone.utc)).astimezone(_IST)
     window = _fo_window(ist_now.date())
-    if not is_trading_day(ist_now.date()) or window is None:
+    if is_trading_day(ist_now.date()) is not True or window is None:   # UNKNOWN: idle (fail closed)
         return "idle"
     minutes = ist_now.hour * 60 + ist_now.minute
     if minutes < window[0]:
@@ -90,18 +74,20 @@ def scan_phase(now: datetime | None = None) -> str:
 def get_market_state(now: datetime | None = None) -> dict[str, Any]:
     """Return {"isOpen": bool, "session": str, "istTime": iso, "reason": str}."""
     ist_now = (now or datetime.now(timezone.utc)).astimezone(_IST)
-    weekday = ist_now.weekday()  # 0=Mon .. 6=Sun
     minutes_now = ist_now.hour * 60 + ist_now.minute
-
-    if weekday >= 5:
-        return {"isOpen": False, "session": "closed_weekend", "istTime": ist_now.isoformat(), "reason": "weekend"}
+    sched = _schedule()
+    state = sched.day_state(ist_now.date())          # T-956: market_schedule's one answer, never a weekday rule here
     window = _fo_window(ist_now.date())
-    status = _schedule().status(ist_now.date())
-    if window is None or status.state == "UNVERIFIED":
-        return {"isOpen": False, "session": "unverified", "istTime": ist_now.isoformat(),
-                "reason": "; ".join(status.reasons) or "session schedule unavailable"}
-    if status.state == "HOLIDAY":
+    if state == "WEEKEND":
+        return {"isOpen": False, "session": "closed_weekend", "istTime": ist_now.isoformat(), "reason": "weekend"}
+    if state == "HOLIDAY":
         return {"isOpen": False, "session": "closed_holiday", "istTime": ist_now.isoformat(), "reason": "holiday"}
+    if state == "SPECIAL_PENDING":
+        return {"isOpen": False, "session": "closed_special_pending", "istTime": ist_now.isoformat(),
+                "reason": "special session timings not verified yet: not a trading day until they are"}
+    if window is None or state != "OPEN":
+        return {"isOpen": False, "session": "unverified", "istTime": ist_now.isoformat(),
+                "reason": "; ".join(sched.status(ist_now.date()).reasons) or "session schedule unavailable"}
     open_min, close_min = window
     if minutes_now < open_min:
         return {"isOpen": False, "session": "pre_market", "istTime": ist_now.isoformat(), "reason": "before_open"}

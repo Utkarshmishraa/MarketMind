@@ -389,9 +389,9 @@ def net_per_lot(entry: float, legs: list[tuple[float, float]], lot: int, costs_c
     if len(legs) == 1:
         cost = costs_for(entry, legs[0][1], lot, 1, costs_cfg)["total"]
     else:
-        per_order = float((costs_cfg.get("brokerage") or {}).get("per_executed_order_rupees", 0.0))
-        gst = float((costs_cfg.get("gst") or {}).get("pct", 0.0)) / 100
-        cost = (sum(costs_for(entry, p, lot, 1, costs_cfg)["total"] for _, p in legs) - per_order * (1 + gst)) / 2
+        import option_charges
+        one_buy_order = option_charges.charges(0.0, 0.0, costs_cfg, 1)["total"]   # brokerage + its GST (T-955)
+        cost = (sum(costs_for(entry, p, lot, 1, costs_cfg)["total"] for _, p in legs) - one_buy_order) / 2
     gross = sum(f * (p - entry) for f, p in legs) * lot
     return round(gross, 2), round(cost, 2), round(gross - cost, 2)
 

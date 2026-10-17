@@ -157,3 +157,40 @@ def test_t772_daily_candle_wins_over_the_scanner_and_absence_is_explained():
     assert (nifty["pdh"], nifty["pdl"]) == (22721.95, 22610.4)
     empty = pp.build_plan({"scanner": None, "daily": None}, NOW)["backdrop"]["indices"]["NIFTY"]
     assert empty["pdh"] is None and "daily candle" in empty["reasons"]["pdh"]
+
+
+def test_t966_an_expired_plan_is_served_at_once_while_one_background_build_replaces_it():
+    """T-966 (17 Oct live: GET /premarket-plan took 5.9 s, a cold Insight read, and held the Desk's plan row): past
+    cache_seconds a plan younger than serve_while_rebuilding_seconds comes back at once, marked rebuilding with its own
+    as_of; ONE background build replaces it. Without the window (old behaviour) every expired read waits for the build."""
+    async def scenario(window):
+        builds = {"n": 0, "slow": False}
+
+        async def contexts():
+            builds["n"] += 1
+            if builds["slow"]:
+                await asyncio.sleep(0.4)
+            return {}
+
+        async def ok():
+            return {"mode": "PRE_OPEN", "label": "Pre-open"}
+
+        svc = pp.PremarketPlanService({"contexts": contexts, "mode": ok}, cache_seconds=0.05, clock=lambda: NOW,
+                                      serve_while_rebuilding_seconds=window)
+        first = await svc.plan()
+        await asyncio.sleep(0.06)            # the plan is now past cache_seconds
+        builds["slow"] = True
+        loop = asyncio.get_running_loop()
+        t = loop.time()
+        again = await asyncio.gather(svc.plan(), svc.plan(), svc.plan())
+        took = loop.time() - t
+        await asyncio.sleep(0.5)             # the background build lands
+        return first, again, took, builds["n"], svc._cached[1]
+
+    first, again, took, n, latest = asyncio.run(scenario(120.0))
+    assert took < 0.2, f"an expired plan must not wait for the 0.4 s rebuild ({took:.2f} s)"
+    assert all(a["rebuilding"] is True and a["as_of"] == first["as_of"] for a in again)
+    assert n == 2, "three reads during one rebuild start ONE background build"
+    assert "rebuilding" not in latest and "rebuilding" not in first
+    _, _, took_old, n_old, _ = asyncio.run(scenario(0.0))
+    assert took_old >= 0.35 and n_old == 2   # window 0: the read waits (the reads share one build under the lock)

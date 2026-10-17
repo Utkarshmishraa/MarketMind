@@ -14,13 +14,14 @@ between entry and the current price is counted:
 
 Clipping each open leg at 0 means a profit locked by a trailed stop is not spent as budget (conservative, symmetric).
 Actual charges come from the fills (contract-note rounding per part, `fills_basis.charges`); the exit at the stop is
-not executed yet, so it is MODELLED from costs.yaml (unrounded parts, total rounded to paise) plus the labelled
+not executed yet, so it is MODELLED from costs.yaml (option_charges, same rounding as the fills) plus the labelled
 slippage fallback. Any unknown input (charges, a stop, a quantity) makes the figure UNAVAILABLE, never 0.
 """
 from __future__ import annotations
 
 from typing import Any
 
+import option_charges
 from orchestrator.numeric import finite_number as _num
 
 # T-882 / T-887: no personal daily budget exists, so the served /risk-day label states facts only
@@ -30,54 +31,22 @@ LABEL = ("Day's realised result and open risk at the current stops (information 
 
 
 # ── modelled charges for a not-yet-executed order (option buying tariff, costs.yaml) ────────────────────────────
-BSE_PREFIXES = ("SENSEX", "BANKEX")   # BSE-only index derivatives (SENSEX 50 included): exchange BFO
+BSE_PREFIXES = option_charges.BSE_PREFIXES   # BSE-only index derivatives (SENSEX 50 included): exchange BFO
 
 
 def option_txn_pct(costs: dict | None, exchange: str | None = None, symbol: str | None = None) -> float | None:
-    """Exchange transaction charge (percent of premium) for an option order, chosen by exchange (T-295 follow-up).
-
-    BFO/BSE, or no exchange given and a SENSEX/BANKEX symbol (tradingsymbol or underlying): the costs.yaml bse_fo rate,
-    picked by the same helper as trade_tracker fills_basis. NFO/NSE, or no exchange and any other symbol: the NSE rate.
-    Any other exchange, a missing bse_fo block or a missing NSE rate: None (UNAVAILABLE, never the NSE rate)."""
-    if not costs:
-        return None
-    ex, sym = str(exchange or "").strip().upper(), str(symbol or "").strip().upper()
-    try:
-        if ex in ("BFO", "BSE") or (not ex and sym.startswith(BSE_PREFIXES)):
-            try:
-                from trade_tracker.fills_basis import bse_txn_pct
-            except ImportError:
-                return None
-            return bse_txn_pct("OPTION", sym, costs)
-        if ex in ("", "NFO", "NSE"):
-            return float(costs["exchange"]["nse_txn_pct_of_premium"])
-    except (KeyError, TypeError, ValueError):
-        return None
-    return None
+    """Exchange transaction charge (percent of premium) for an option order: ``option_charges.txn_pct`` (T-955)."""
+    return option_charges.txn_pct(costs, exchange, symbol, "OPTION")
 
 
 def side_charges(price: float, quantity: float, costs: dict | None, side: str, exchange: str | None = None,
                  symbol: str | None = None) -> float | None:
-    """Charges of ONE option order of ``quantity`` at ``price`` on ``side`` (BUY: stamp; SELL: STT), rupees rounded to
-    paise. The exchange charge follows ``option_txn_pct`` (BSE rate for BFO/SENSEX). None when costs.yaml is
-    unreadable, a rate is missing or the exchange is unknown (never 0, never the NSE rate by default)."""
-    if not costs or _num(price) is None or _num(quantity) is None or price < 0 or quantity <= 0:
+    """Charges of ONE option order of ``quantity`` at ``price`` on ``side`` (BUY: stamp; SELL: STT), rupees, from the
+    one charges formula ``option_charges.one_order`` (T-955: exchange-aware, contract-note rounding, None when a rate
+    is missing or the exchange is unknown; never 0, never the NSE rate by default)."""
+    if not costs or _num(price) is None or _num(quantity) is None:
         return None
-    txn = option_txn_pct(costs, exchange, symbol)
-    if txn is None:
-        return None
-    try:
-        value = price * quantity
-        brokerage = float(costs["brokerage"]["per_executed_order_rupees"])
-        exch = value * txn / 100
-        ipft = value * float(costs["exchange"]["ipft_rupees_per_crore"]) / 1e7
-        sebi = value * float(costs["sebi"]["turnover_fee_rupees_per_crore"]) / 1e7
-        stt = value * float(costs["stt"]["sell_side_pct_of_premium"]) / 100 if side == "SELL" else 0.0
-        stamp = value * float(costs["stamp_duty"]["buy_side_pct"]) / 100 if side == "BUY" else 0.0
-        gst = (brokerage + exch + sebi + ipft) * float(costs["gst"]["pct"]) / 100
-    except (KeyError, TypeError, ValueError):
-        return None
-    return round(brokerage + exch + ipft + sebi + stt + stamp + gst, 2)
+    return option_charges.one_order(price, quantity, costs, side, exchange, symbol)
 
 
 def fallback_slippage(price: float, quantity: float, costs: dict | None, spread: float | None = None) -> float | None:

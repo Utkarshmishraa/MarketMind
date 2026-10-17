@@ -187,24 +187,24 @@ def realised_vol(closes: Sequence[float], model: dict) -> Optional[float]:
     return min(max(vol, float(model.get("iv_floor", 0.1))), float(model.get("iv_cap", 1.2)))
 
 
-def option_costs(entry: float, exit_price: float, cfg: dict) -> float:
+_PER_UNIT_SCALE = 100_000   # notional units: per-unit charges from the one formula without paise rounding mattering
+
+
+def option_costs(entry: float, exit_price: float, cfg: dict, symbol: str | None = None) -> float | None:
     """Per-unit round-trip cost of buying at ``entry`` and selling at ``exit_price`` (costs.yaml option block, fallback
-    slippage, WITHOUT the flat per-lot brokerage). Mirror of the outcomes labeller's costs_for for one unit (parity tested)."""
-    buy, sell = entry, exit_price
-    turnover = buy + sell
-    exch = cfg.get("exchange") or {}
-    exchange = turnover * float(exch.get("nse_txn_pct_of_premium", 0.0)) / 100.0
-    ipft = turnover * float(exch.get("ipft_rupees_per_crore", 0.0)) / 1e7
-    sebi = turnover * float((cfg.get("sebi") or {}).get("turnover_fee_rupees_per_crore", 0.0)) / 1e7
-    stt = sell * float((cfg.get("stt") or {}).get("sell_side_pct_of_premium", 0.0)) / 100.0
-    stamp = buy * float((cfg.get("stamp_duty") or {}).get("buy_side_pct", 0.0)) / 100.0
-    gst_cfg = cfg.get("gst") or {}
-    parts = {"brokerage": 0.0, "exchange": exchange, "sebi": sebi, "ipft": ipft}
-    gst = sum(parts[k] for k in gst_cfg.get("applies_to", list(parts))) * float(gst_cfg.get("pct", 0.0)) / 100.0
+    slippage, WITHOUT the flat per-lot brokerage). Charges come from the one formula ``option_charges.charges``
+    (T-955: SENSEX/BANKEX take the BSE rate; a missing rate gives None, never 0), evaluated on a notional
+    ``_PER_UNIT_SCALE`` units so the contract-note paise rounding does not distort a per-unit figure."""
+    import option_charges
+
+    out = option_charges.charges(entry * _PER_UNIT_SCALE, exit_price * _PER_UNIT_SCALE, cfg, 0, None, symbol)
+    if out is None:
+        return None
     slip = cfg.get("slippage") or {}
     floor = float(slip.get("min_rupees_per_unit_per_side", 0.0))
-    slippage = sum(max(px * float(slip.get("fallback_pct_of_premium_per_side", 0.0)) / 100.0, floor) for px in (buy, sell))
-    return exchange + ipft + sebi + stt + stamp + gst + slippage
+    slippage = sum(max(px * float(slip.get("fallback_pct_of_premium_per_side", 0.0)) / 100.0, floor)
+                   for px in (entry, exit_price))
+    return out["total"] / _PER_UNIT_SCALE + slippage
 
 
 class OptionModel:
@@ -238,7 +238,9 @@ class OptionModel:
         p1 = bs_price(exit_price, strike, t1, vol, self.rate, opt)
         if p0 <= 0.05:                                              # below one tick: no sensible fill
             return None
-        cost = option_costs(p0, max(p1, 0.0), self.costs)
+        cost = option_costs(p0, max(p1, 0.0), self.costs, self.underlying_name(symbol))   # T-955: BSE fee for SENSEX
+        if cost is None:                                            # charges unknown: no fabricated net
+            return None
         return {"p0": p0, "p1": p1, "net_pct": 100.0 * (p1 - p0 - cost) / p0, "gross_pct": 100.0 * (p1 - p0) / p0}
 
 

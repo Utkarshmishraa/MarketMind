@@ -379,10 +379,11 @@ def error_verdict(idea: dict, event: dict, exc: BaseException | str, mode: str |
 # ── regime inputs (as of the previous close; same functions as the backtest) ──────────────────────────────────
 
 def trading_day(day: date, calendar=None) -> bool:
-    """NSE session day: the verified holiday calendar when it covers the year, else a weekday (fail-safe count)."""
-    if calendar is not None and calendar.calendar_verified(day):
-        return calendar.is_market_open_today(day)
-    return day.weekday() < 5
+    """Is or may ``day`` be an NSE session, for the previous-session and age COUNTS (T-956: market_schedule's counting
+    rule on the session engine's schedule; an UNKNOWN weekday counts, so staleness is never under-stated)."""
+    import market_schedule
+    sched = getattr(calendar, "schedule", None)
+    return sched.may_be_session(day) if sched is not None else market_schedule.may_be_session(day)
 
 
 def previous_session(day: date, calendar=None) -> date:

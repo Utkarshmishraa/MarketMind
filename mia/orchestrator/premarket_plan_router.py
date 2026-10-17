@@ -31,7 +31,7 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
     from orchestrator.session import MarketSessionEngine
     from orchestrator.session_outcomes_router import _costs
 
-    mctx = market_context or mc_mod.MarketContext()
+    mctx = market_context or mc_mod.shared()   # T-966: the one process-wide cache the NIFTY card and watch panel read too
     from orchestrator.loopback_url import require_loopback
     engine_base = lambda: require_loopback(os.environ.get("SIGNAL_ENGINE_URL"), "http://127.0.0.1:8005", "SIGNAL_ENGINE_URL")  # noqa: E731
 
@@ -105,7 +105,8 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
 
     service = pp.PremarketPlanService({"contexts": contexts, "daily": daily, "scanner": scanner, "picks": picks, "indices": indices, "budget": budget,
                                       "mode": mode, "kite_state": kite_state, "go_no_go": go_no_go, "regime": regime, "ban": ban,
-                                      "outcomes": outcomes, "static": static})
+                                      "outcomes": outcomes, "static": static},
+                                     serve_while_rebuilding_seconds=120.0)   # T-966: the Desk polls this every 60 s
     router = APIRouter()
 
     @router.get("/api/orchestrator/premarket-plan")

@@ -73,14 +73,14 @@ def add_trading_days(start: date, n: int, holidays: set[str]) -> date:
     return day
 
 
-def fresh_since(now: datetime, holidays: set[str]) -> datetime:
+def fresh_since(now: datetime, holidays: set[str], schedule=None) -> datetime:
     """The close of the trading session before today (IST): a download at or after it is fresh."""
     day = now.astimezone(_ist()).date() - timedelta(days=1)
     while not _is_trading_day(day, holidays):
         day -= timedelta(days=1)
     # T-492: the cash-market close of that day from config/session_schedule.yaml (CM_NONCAS continuous close: 15:30
     # in both eras, NSE/CMTR/74466); 23:59 when no era covers the day (never fresher than the real close).
-    close = market_schedule.load().close_time(day, "CM_NONCAS") or time(23, 59)
+    close = (schedule or market_schedule.load()).close_time(day, "CM_NONCAS") or time(23, 59)
     return datetime.combine(day, close, _ist())
 
 
@@ -141,11 +141,11 @@ def _source_usable(name: str, payload: dict | None, *, since: datetime) -> str |
 # ── pure evaluation ──────────────────────────────────────────────────────────
 def evaluate(symbol: str | None, start: date, end: date, *, now: datetime, sources: dict[str, dict | None],
              calendar: tuple[list[dict] | None, str | None], universe: set[str] | None,
-             holidays: set[str], basis: str = "") -> dict:
-    """The card's event annotation. Pure: every input is passed in."""
+             holidays: set[str], basis: str = "", schedule=None) -> dict:
+    """The card's event annotation. Pure: every input is passed in (``schedule``: the session schedule, else loaded)."""
     sym = (symbol or "").upper().strip()
     index = sym in INDEX_UNDERLYINGS
-    since = fresh_since(now, holidays)
+    since = fresh_since(now, holidays, schedule)
     cal_events, cal_reason = calendar
     hits: dict[tuple, dict] = {}
     coverage: list[dict] = []
@@ -267,30 +267,46 @@ def _read_json(path: Path) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+def shared_inputs(*, events_dir: Path | None = None, calendar_path: Path | None = None,
+                  catalogue_path: Path | None = None, horizon_sessions: dict[str, int] | None = None,
+                  holidays: set[str] | None = None, schedule=None) -> dict:
+    """The local files every card's event check reads (event store config and downloads, the event calendar, the Kite
+    NFO universe, holidays, horizon sessions, the session schedule). T-927: a list annotation reads them once and
+    passes the dict to every for_card(shared=...); for_card without it reads them itself. Raises on a read failure
+    (the caller then lets each card read and report it, as before)."""
+    from market_events import store as me_store
+    from market_events.sources import load_universe
+    from orchestrator import option_guide
+    config = me_store.load_config()
+    directory = Path(events_dir) if events_dir else me_store.data_dir(config)
+    sources = {name: _read_json(directory / f"{name}.json") for name in (*RESULTS_SOURCES, RBI_SOURCE)}
+    catalogue = catalogue_path or me_store.resolve(config.get("kite_catalogue_file") or "")
+    holiday_set = option_guide.holidays() if holidays is None else holidays
+    if horizon_sessions is None:
+        from orchestrator.ideas.params import load_params
+        params = load_params()
+        horizon_sessions = {"FLASH": int((params.get("flash") or {}).get("max_sessions") or 0),
+                            "SHORT_TERM": int((params.get("short_term") or {}).get("max_sessions") or 0)}
+    return {"sources": sources, "holidays": holiday_set, "horizon_sessions": horizon_sessions,
+            "calendar": read_calendar(calendar_path or option_guide.CONFIG_DIR / "event_calendar.yaml"),
+            "universe": load_universe(catalogue), "schedule": schedule}
+
+
 def for_card(*, underlying: str | None, kind: str | None, expiry: date | None, horizon: str | None, now: datetime,
              events_dir: Path | None = None, calendar_path: Path | None = None,
              catalogue_path: Path | None = None, horizon_sessions: dict[str, int] | None = None,
-             holidays: set[str] | None = None) -> dict:
-    """Reads the local event files and evaluates the card. Never raises: a failure is reported as UNAVAILABLE."""
+             holidays: set[str] | None = None, shared: dict | None = None) -> dict:
+    """Reads the local event files and evaluates the card. Never raises: a failure is reported as UNAVAILABLE.
+    ``shared`` (shared_inputs()): the files already read once for the whole list."""
     try:
-        from market_events import store as me_store
-        from market_events.sources import load_universe
-        from orchestrator import option_guide
-        config = me_store.load_config()
-        directory = Path(events_dir) if events_dir else me_store.data_dir(config)
-        sources = {name: _read_json(directory / f"{name}.json") for name in (*RESULTS_SOURCES, RBI_SOURCE)}
-        catalogue = catalogue_path or me_store.resolve(config.get("kite_catalogue_file") or "")
-        holiday_set = option_guide.holidays() if holidays is None else holidays
-        if horizon_sessions is None:
-            from orchestrator.ideas.params import load_params
-            params = load_params()
-            horizon_sessions = {"FLASH": int((params.get("flash") or {}).get("max_sessions") or 0),
-                                "SHORT_TERM": int((params.get("short_term") or {}).get("max_sessions") or 0)}
+        got = shared if shared is not None else shared_inputs(
+            events_dir=events_dir, calendar_path=calendar_path, catalogue_path=catalogue_path,
+            horizon_sessions=horizon_sessions, holidays=holidays)
+        holiday_set = got["holidays"]
         start, end, basis = window_for(now=now, horizon=horizon, kind=kind, expiry=expiry,
-                                       horizon_sessions=horizon_sessions, holidays=holiday_set)
-        return evaluate(underlying, start, end, now=now, sources=sources,
-                        calendar=read_calendar(calendar_path or option_guide.CONFIG_DIR / "event_calendar.yaml"),
-                        universe=load_universe(catalogue), holidays=holiday_set, basis=basis)
+                                       horizon_sessions=got["horizon_sessions"], holidays=holiday_set)
+        return evaluate(underlying, start, end, now=now, sources=got["sources"], calendar=got["calendar"],
+                        universe=got["universe"], holidays=holiday_set, basis=basis, schedule=got["schedule"])
     except Exception as exc:  # noqa: BLE001 - reported as unavailable, never as "no event"
         log.warning("event_check_failed error=%s", type(exc).__name__)
         detail = f"event data unavailable: not computed ({type(exc).__name__})"

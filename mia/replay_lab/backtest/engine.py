@@ -224,7 +224,8 @@ def _trade(layer: str, interval: str, symbol: str, family: str, side: str, sessi
            costs: dict, labelling: dict, lots: int, extra: dict) -> dict:
     label = label_option_trade(entry, stop, targets, contract.lot_size, bars, entry_at, costs,
                                {"ambiguous_bar_rule": labelling.get("ambiguous_bar_rule", "stop_first"),
-                                "bar_interval_minutes": minutes}, lots=lots)
+                                "bar_interval_minutes": minutes,
+                                "symbol": contract.tradingsymbol}, lots=lots)   # T-955: SENSEX/BANKEX -> BSE fee
     qty = int(contract.lot_size) * int(lots)
     t1 = targets[0] if targets else None
     sizing = {"quantity": qty, "lot_size_basis": "CONTRACT" if layer == REAL_OPTION else "CURRENT_CATALOGUE",

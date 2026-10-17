@@ -193,6 +193,10 @@ class ExchangeCalendar:
     def is_trading_day(self, day: date) -> bool:
         return self.engine.is_market_open_today(day)
 
+    def answer(self, day: date) -> bool | None:
+        """market_schedule's one trading-day answer (T-956): None when UNKNOWN."""
+        return self.engine.trading_day(day)
+
     def verified(self, day: date) -> bool:
         return self.engine.calendar_verified(day)
 
