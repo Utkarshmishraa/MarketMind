@@ -1,6 +1,7 @@
 // T-938: the old dashboard's index tooltips and the related-charts latest-quote line printed raw ISO times
 // ("as of 2026-10-08T15:29:59+05:30"). They now use the desk's one IST formatter (desk-format.js stamp: "HH:MM" today,
-// "08 Oct 15:29" on another day) with an IST label. SIMULATED fixtures; never market evidence.
+// "8 Oct 15:29" on another day) with an IST label. 17 Oct (T-960 gate fix): the day lost its leading zero ("08 Oct" -> "8 Oct")
+// so the Desk prints the same date as the client's one IST format (lib/ist-format.js istDate "5 Oct"). SIMULATED fixtures; never market evidence.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -24,13 +25,13 @@ function dashboardFn(name) {
   return {fn: ctx.fn, nodes};
 }
 
-test('BANK NIFTY and NIFTY tooltips: "as of 08 Oct 15:29 IST", never the raw timestamp', () => {
+test('BANK NIFTY and NIFTY tooltips: "as of 8 Oct 15:29 IST", never the raw timestamp', () => {
   const bank = dashboardFn('renderBankNifty');
   bank.fn({indices: [{symbol: 'BANKNIFTY', last: 54515.05, change: 12.5, percent_change: 0.02, timestamp: AT}]});
-  assert.equal(bank.nodes['bn-quote'].title, 'BANK NIFTY · Kite via MIA Insight data · as of 08 Oct 15:29 IST');
+  assert.equal(bank.nodes['bn-quote'].title, 'BANK NIFTY · Kite via MIA Insight data · as of 8 Oct 15:29 IST');
   const nifty = dashboardFn('renderNiftyFromIndices');
   nifty.fn({indices: [{symbol: 'NIFTY', last: 24812.35, change: -41.2, timestamp: AT}]});
-  assert.match(nifty.nodes['nifty-price'].title, / · as of 08 Oct 15:29 IST$/);
+  assert.match(nifty.nodes['nifty-price'].title, / · as of 8 Oct 15:29 IST$/);
   assert.doesNotMatch(bank.nodes['bn-quote'].title + nifty.nodes['nifty-price'].title, RAW);
 });
 
@@ -67,7 +68,7 @@ test('related charts: the latest-quote line shows the IST stamp of observed_at (
     await events.get('watch-contract')({detail: {instrument_token: 1}});
     await flush();
     const line = made.map(n => n.textContent).find(t => t.startsWith('Latest quote'));
-    assert.equal(line, 'Latest quote: 24812.35 · 08 Oct 15:29 IST · 5s polling', label);
+    assert.equal(line, 'Latest quote: 24812.35 · 8 Oct 15:29 IST · 5s polling', label);
   }
 });
 

@@ -9,10 +9,12 @@
   const NF_MONEY = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 2});
   const NF_PRICE = new Intl.NumberFormat('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   const NF_WHOLE = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 0});
-  const DT_IST = new Intl.DateTimeFormat('en-IN', {timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
+  const DT_IST = new Intl.DateTimeFormat('en-IN', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
   const DT_HHMM = new Intl.DateTimeFormat('en-IN', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
   const DT_DAY = new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'});
-  const DT_DDMON = new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short'});
+  // T-960 (gate fix, 17 Oct): the day has no leading zero ("8 Oct"), the same as the client's one IST format
+  // (lib/ist-format.js istDate: "5 Oct"), so the Desk and the app print one date and ageLabel matches the client after 24 h.
+  const DT_DDMON = new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short'});
   const num = v => typeof v === 'number' && Number.isFinite(v);
   const dateOf = value => {
     if (value === null || value === undefined || value === '') return null;
@@ -25,7 +27,7 @@
   const ist = iso => { const date = dateOf(iso); return date ? DT_IST.format(date) : '—'; };
   const hhmm = iso => { const date = dateOf(iso); return date ? DT_HHMM.format(date) : '—'; };
   const words = s => String(s || '').replaceAll('_', ' ');
-  // T-254: one date/time vocabulary (IST). HH:MM today, "05 Oct 11:35" on another day; never a bare time that could
+  // T-254: one date/time vocabulary (IST). HH:MM today, "5 Oct 11:35" on another day; never a bare time that could
   // belong to two sessions (FT-18).
   const istDay = iso => { const date = dateOf(iso); return date ? DT_DAY.format(date) : ''; };
   const todayIst = nowMs => DT_DAY.format(dateOf(num(nowMs) ? nowMs : Date.now()));

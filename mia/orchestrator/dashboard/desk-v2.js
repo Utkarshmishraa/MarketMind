@@ -746,7 +746,7 @@
     const kiteTone = data.monitorError ? 'bad' : sf.anyStale ? 'warn' : sf.openCount && !sf.marketClosed ? 'ok' : '';
     pKite.dataset.tone = kiteTone;
     // T-589: after the close an old position quote is the closing price, not STALE (neutral 'market closed')
-    // T-886 spec 3 / 4: "Kite STALE 47m" (a word + the pause cue, not colour only), "Kite 3s" when fresh; never raw seconds above 90
+    // T-886 spec 3 / 4: "Kite STALE 47 min" (a word + the pause cue, not colour only), "Kite 3 s" when fresh (T-959 age format); never raw seconds above 90
     const kAge = num(sf.kiteAge) ? (V ? V.fmtAge(sf.kiteAge) : `${Math.round(sf.kiteAge)}s`) : 'age ?';
     setText(pKite.lastChild, data.monitorError ? 'Orchestrator DOWN' : !sf.openCount ? 'Kite: no open position' : sf.marketClosed ? 'Kite closed'
       : sf.anyStale ? `Kite STALE ${kAge}` : `Kite ${kAge}`);
@@ -905,7 +905,7 @@
     const qf = data.monitor?.quote_feed;
     if (!data.monitorError && qf && qf.state === 'UNAVAILABLE') want.push(bannerLine('quotes', 'is-bad', n => setText(n, `Option quotes unavailable: ${qf.detail}. Option ideas cannot pass the liquidity checks (shown NO QUOTE) until Kite answers again; nothing is approved or ordered.`)));
     const sf = M.stripFacts(srcBundle(), now);
-    // T-886 spec 3: "⏸ Prices STALE 47m (limit 2m) · stop/target alerts paused"; the full sentence is the title
+    // T-886 spec 3: "⏸ Prices STALE 47 min (limit 2 min) · stop/target alerts paused"; the full sentence is the title
     const ageTxt = s => (num(s) ? (V ? V.fmtAge(s) : `${Math.round(s)}s`) : '?');
     if (sf.anyStale && ['live', 'last', 'opening'].includes(deskModel.phase.id)) want.push(bannerLine('stale', 'is-warn', n => { setText(n, `⏸ Prices STALE ${ageTxt(sf.kiteAge)} (limit ${ageTxt(sf.staleLimit)}) · stop/target alerts paused`); n.title = `Prices ${Math.round(sf.kiteAge)} s old (limit ${sf.staleLimit ?? '?'} s): stops and targets are not watched; stop/target alerts are paused until quotes are fresh.`; }));
     if (deskModel.phase.id === 'opening') want.push(bannerLine('quiet', 'is-info', n => setText(n, `${deskModel.phase.label}: new ideas are collected silently; CRITICAL on your trades still interrupts.`)));

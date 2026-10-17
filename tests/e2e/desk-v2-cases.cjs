@@ -1890,6 +1890,9 @@ C('T-833', async () => {
   console.log('[ok] T-833 Session outcomes links to the paper ledger');
 });
 C('T-590', async () => {
+  // Starts from the fixture's default acks: the viewport cases ('1366x768', run before this one in part A) acknowledge
+  // al-crit in the fixture's ack store, and with it acknowledged p3's alert box has no Acknowledge button (gate timeout).
+  resetAcks(); posts.length = 0;
   const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
   const page = await ctx.newPage();
   page.on('pageerror', e => errors.push(`T-590: ${e}`));
