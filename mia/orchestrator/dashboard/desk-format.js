@@ -9,26 +9,31 @@
   const NF_MONEY = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 2});
   const NF_PRICE = new Intl.NumberFormat('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   const NF_WHOLE = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 0});
-  const DT_IST = new Intl.DateTimeFormat('en-IN', {timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false});
-  const DT_HHMM = new Intl.DateTimeFormat('en-IN', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false});
+  const DT_IST = new Intl.DateTimeFormat('en-IN', {timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
+  const DT_HHMM = new Intl.DateTimeFormat('en-IN', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
   const DT_DAY = new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'});
   const DT_DDMON = new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short'});
   const num = v => typeof v === 'number' && Number.isFinite(v);
+  const dateOf = value => {
+    if (value === null || value === undefined || value === '') return null;
+    const date = value instanceof Date ? value : new Date(value);
+    return Number.isFinite(date.getTime()) ? date : null;
+  };
   const money = v => num(v) ? `₹${NF_MONEY.format(v)}` : '—';
   const price = v => num(v) ? NF_PRICE.format(v) : '—';
   const signedMoney = v => num(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}₹${NF_WHOLE.format(Math.abs(v))}` : '—';
-  const ist = iso => DT_IST.format(new Date(iso));
-  const hhmm = iso => (iso && !Number.isNaN(Date.parse(iso))) ? DT_HHMM.format(new Date(iso)) : '—';
+  const ist = iso => { const date = dateOf(iso); return date ? DT_IST.format(date) : '—'; };
+  const hhmm = iso => { const date = dateOf(iso); return date ? DT_HHMM.format(date) : '—'; };
   const words = s => String(s || '').replaceAll('_', ' ');
   // T-254: one date/time vocabulary (IST). HH:MM today, "05 Oct 11:35" on another day; never a bare time that could
   // belong to two sessions (FT-18).
-  const istDay = iso => (iso && !Number.isNaN(Date.parse(iso))) ? DT_DAY.format(new Date(iso)) : '';
-  const todayIst = nowMs => DT_DAY.format(new Date(num(nowMs) ? nowMs : Date.now()));
+  const istDay = iso => { const date = dateOf(iso); return date ? DT_DAY.format(date) : ''; };
+  const todayIst = nowMs => DT_DAY.format(dateOf(num(nowMs) ? nowMs : Date.now()));
   // T-802: "today" comes from the caller's clock when it has one (the desk model's opts.now), else the wall clock.
   const stampAt = (iso, nowMs) => {
-    if (!iso || Number.isNaN(Date.parse(iso))) return '—';
+    if (!dateOf(iso)) return '—';
     return istDay(iso) === todayIst(nowMs) ? hhmm(iso)
-      : `${DT_DDMON.format(new Date(iso))} ${hhmm(iso)}`;
+      : `${DT_DDMON.format(dateOf(iso))} ${hhmm(iso)}`;
   };
   const stamp = iso => stampAt(iso);
   const tsOf = iso => Date.parse(iso) || 0;

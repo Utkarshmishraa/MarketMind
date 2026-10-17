@@ -4,8 +4,7 @@ export const ORCH_HEALTH_PATH = '/mia-backend/orchestrator/health';
 export const PROBE_MS = 30000;
 
 export function istClock(date) {
-  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false })
-    .format(date);
+  return formatIstClock(date);
 }
 
 export function unreachableText(since) {
@@ -21,3 +20,4 @@ export async function probeOrchestrator(fetchImpl = globalThis.fetch, timeoutMs 
     return false;
   }
 }
+import {istClock as formatIstClock} from '@/lib/ist-format';

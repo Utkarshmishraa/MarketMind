@@ -1,4 +1,4 @@
-import {clampAge, istStamp, timestampAge} from '@/lib/ist-format';
+import {clampAge, istClock, istDate, istDateKey, istStamp, timestampAge} from '@/lib/ist-format';
 // T-391 Personal trades v2: pure view-model. Every figure comes from the Trade Tracker personal payloads
 // (/api/tracker/personal/positions?status=all, /api/tracker/personal/trades), GET /api/orchestrator/risk-day (T-400) and
 // MIA's config files (server-config.js). Nothing here computes risk from assumptions: risk, trade R, charges and slip
@@ -36,24 +36,17 @@ export const ticket = id => BACKEND_TICKETS.find(t => t.id === id);
 export const unavailableText = (reason, id) => `${UNAVAILABLE}: ${reason}${id ? ` (backend ticket ${id})` : ''}`;
 
 // ── Time ─────────────────────────────────────────────────────────────────────────────────────────────────────
-const IST_MS = 5.5 * 3600 * 1000;
 export function istDay(v) {
-  const t = typeof v === 'number' ? v : Date.parse(v);
-  return Number.isFinite(t) ? new Date(t + IST_MS).toISOString().slice(0, 10) : null;
+  return istDateKey(v);
 }
-const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export function shortIstDay(v) {
-  const day = istDay(v);
-  if (!day) return null;
-  return `${Number(day.slice(8, 10))} ${SHORT_MONTHS[Number(day.slice(5, 7)) - 1]}`;
+  return istDate(v) || null;
 }
 export function istHM(v) {
-  const t = typeof v === 'number' ? v : Date.parse(v);
-  return Number.isFinite(t) ? new Date(t + IST_MS).toISOString().slice(11, 16) : null;
+  return istClock(v) || null;
 }
 export function istHMS(v) {
-  const t = typeof v === 'number' ? v : Date.parse(v);
-  return Number.isFinite(t) ? new Date(t + IST_MS).toISOString().slice(11, 19) : null;
+  return istClock(v, true) || null;
 }
 /** Epoch ms of HH:MM IST on the IST day of `ref`. */
 export function atIst(hm, ref) {

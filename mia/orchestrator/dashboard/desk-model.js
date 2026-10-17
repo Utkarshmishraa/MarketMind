@@ -344,7 +344,7 @@
     return baseRow({key: `pos:${r.key}`, lane: 'active', kind: 'position', src: r, positionId: String(r.position_id || r.key), symbol: r.tradingsymbol,
       exchange: r.exchange || 'NFO', token: r.instrument_token, ideaId: r.link?.idea_id || null, segment: r.exchange === 'NSE' ? 'STOCK' : 'FNO',
       sortAt: tsOf(r.opened_at || r.first_seen), carried, group: carried ? 'carried' : null, name: r.name || r.tradingsymbol || '—',
-      sub: `${r.link ? `MIA idea · ${ideaTimeLabel(linkedIdea, 'ACTIVE')}` : 'personal'} · ${num(r.lots) ? `${r.lots} lot` : num(r.quantity) ? `${r.quantity} qty` : ''}${r.opened_at ? ` · opened ${hhmm(r.opened_at)}` : ' · carried'} · LTP ${price(r.ltp)}${closed ? ' · market closed' : stale ? ` · STALE as of ${asOf ? new Date(asOf).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false}) : '?'}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)}` : ''}${r.price_delayed ? ' · delayed (Kite snapshot)' : r.price_live ? ' · live' : ''}`,
+    sub: `${r.link ? `MIA idea · ${ideaTimeLabel(linkedIdea, 'ACTIVE')}` : 'personal'} · ${num(r.lots) ? `${r.lots} lot` : num(r.quantity) ? `${r.quantity} qty` : ''}${r.opened_at ? ` · opened ${hhmm(r.opened_at)}` : ' · carried'} · LTP ${price(r.ltp)}${closed ? ' · market closed' : stale ? ` · STALE as of ${asOf ? hhmm(asOf) : '?'}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)}` : ''}${r.price_delayed ? ' · delayed (Kite snapshot)' : r.price_live ? ' · live' : ''}`,
       lvl: levelsLine([`avg ${price(r.avg_price)}`, num(stopNow) ? `SL ${price(stopNow)}` : (num(r.idea_stop?.stop) ? `NO STOP · idea SL ${price(r.idea_stop.stop)} (not yours)` : 'NO STOP'), `T1 ${num(positionTargets(r)[0]) ? price(positionTargets(r)[0]) : '—'}`]),
       // T-612 (Q3): no P&L figure on the desk; the row shows the Tracker's trade R now (how far towards target or stop)
       metric: num(rNow) ? rText(rNow) : 'R —', metricTone: stale ? 'stale' : num(rNow) ? (rNow > 0 ? 'up' : rNow < 0 ? 'down' : '') : '',
@@ -1576,7 +1576,7 @@
     if (kind === 'position') {
       const r = row.src, t = positionTargets(r), stop = r.current_stop ?? r.stop;
       const stale = row.stale;
-      const asOfText = row.asOf ? new Date(row.asOf).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false}) : '?';
+      const asOfText = row.asOf ? hhmm(row.asOf) : '?';
       const exits = row.alerts.filter(g => /TIME_EXIT|EXPIRY_EXIT/.test(String(g.latest.event_type)));
       steps.push({n: 6, id: 'trade', title: 'My trade', state: stale ? 'warn' : row.chip.tone === 'crit' ? 'now' : 'done', chip: {text: row.chip.text, tone: row.chip.tone},
         lines: [kv('Fills', `${r.side || ''} ${r.quantity ?? '—'}${num(r.lots) ? ` (${r.lots} lot × ${lotOf(r.lot_size) ?? '?'})` : ''} @ ${price(r.avg_price)}${r.opened_at ? ` · ${stamp(r.opened_at)}` : ' · carried'}`),
@@ -1950,7 +1950,7 @@
   // outside the app. Counting basis stated: a trade = a COMPLETED leg (FIFO from fills); an entry = a leg opened today.
   const PAPER_LABEL = 'paper, UNPROVEN rules, gross; not your trades';
   const OUTCOME_KEY = {T1_BEFORE_STOP: 't1', STOP_FIRST: 'stop', OPEN: 'open', EXPIRED: 'timeExit', NOT_ENTERED: 'notEntered'};
-  const istHm = ms => { try { return new Date(ms).toLocaleTimeString('en-GB', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false}); } catch { return ''; } };
+  const istHm = ms => { try { return hhmm(ms); } catch { return ''; } };
   function summaryGate(policy, now) {
     const from = policy?.new_idea_sound?.summary_from_ist || null;
     if (!policy) return {available: false, from, text: "Today's summary UNAVAILABLE: the day policy (GET /desk/day-policy) is not loaded"};

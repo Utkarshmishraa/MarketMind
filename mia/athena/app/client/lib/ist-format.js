@@ -16,7 +16,17 @@ export function istClock(value, seconds = false) {
 export function istDate(value) {
   if (value === null || value === undefined || value === '') return '';
   const date = toDate(value);
-  return valid(date) ? fmt(date, {day: 'numeric', month: 'short'}) : '';
+  return valid(date) ? fmt(date, {day: 'numeric', month: 'short'}).replace(/\bSept\b/, 'Sep') : '';
+}
+
+// Stable ISO key for comparisons and date arithmetic in the IST calendar.
+export function istDateKey(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const date = toDate(value);
+  if (!valid(date)) return null;
+  const parts = new Intl.DateTimeFormat('en-CA', {timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit'}).formatToParts(date);
+  const part = type => parts.find(item => item.type === type)?.value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
 // "Wed 9 Sep" (IST calendar date with an explicit weekday for date ranges).
@@ -86,10 +96,11 @@ export function sourceClockSkewTitle(seconds) {
 // Moved here from the dead lib/chartIndicators.js (T-954). tickType: 0 year, 1 month, 2 day, else time of day.
 export function istTickFormatter(time, tickType) {
   const d = new Date(Number(time) * 1000);
-  if (tickType === 0) return d.toLocaleString('en-IN', {timeZone: TZ, year: 'numeric'});
-  if (tickType === 1) return d.toLocaleString('en-IN', {timeZone: TZ, month: 'short'});
-  if (tickType === 2) return d.toLocaleString('en-IN', {timeZone: TZ, day: 'numeric', month: 'short'});
-  return d.toLocaleString('en-IN', {timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false});
+  if (!valid(d)) return '';
+  if (tickType === 0) return fmt(d, {year: 'numeric'});
+  if (tickType === 1) return fmt(d, {month: 'short'});
+  if (tickType === 2) return istDate(d);
+  return istClock(d);
 }
 
 /** The one display-age clamp. Missing/invalid ages stay unknown, never zero. */

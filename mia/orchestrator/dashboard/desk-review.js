@@ -7,6 +7,7 @@
 // Charts open only on demand. Decision support only: nothing here approves, orders or hides anything. Server text is
 // written with textContent only. Loaded after desk-v2.js; it does nothing unless desk v2 calls show().
 (function (root) {
+  const F = (typeof module !== 'undefined' && module.exports) ? require('./desk-format.js') : root.MIA_FMT;
   function paperLedgerHref(referrer, location) {
     try {
       const app = new URL(String(referrer));
@@ -91,8 +92,8 @@
   const sRupees = v => (isNum(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}₹${fix(Math.abs(v))}` : '—');
   const sNum = (v, d = 2) => (isNum(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${fix(Math.abs(v), d)}` : '—');
   const tsOf = v => { const t = Date.parse(v || ''); return Number.isNaN(t) ? null : t; };
-  const istHm = ms => (isNum(ms) ? new Date(ms).toLocaleTimeString('en-GB', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false}) : '—');
-  const istDayHm = ms => (isNum(ms) ? `${new Date(ms).toLocaleDateString('en-GB', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short'})} ${istHm(ms)}` : '—');
+  const istHm = ms => (isNum(ms) ? F.hhmm(ms) : '—');
+  const istDayHm = ms => (isNum(ms) ? F.stampAt(ms) : '—');
   const hm = iso => istHm(tsOf(iso));
   // "NIFTY 13 OCT 22550 PE (weekly)": NSE / Kite naming. Weekly vs monthly from the Kite tradingsymbol (weekly
   // NIFTY26O13..., monthly NIFTY26OCT...); Kite web's "13th w" shorthand also means weekly.
@@ -619,7 +620,7 @@
       }
       built.forEach(b => { if (b.it.rec) loadCandles(b.it.rec); });
     }
-    const hmOf = iso => { const t = Date.parse(iso || ''); return Number.isNaN(t) ? '—' : new Date(t).toLocaleTimeString('en-GB', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false}); };
+    const hmOf = iso => { const t = Date.parse(iso || ''); return Number.isNaN(t) ? '—' : F.hhmm(t); };
     const stopClosed = a.POLL.subscribe(`${a.API}/personal/closed`, 30000, d => { closed = d; closedErr = null; paint(); },
       e => { closedErr = /404/.test(String(e?.message)) ? 'this Orchestrator build has no /personal/closed route yet' : `the Orchestrator did not answer /personal/closed (${e?.message || 'network'})`; paint(); });
     paint();

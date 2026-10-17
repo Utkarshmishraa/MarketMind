@@ -84,14 +84,13 @@
   }
 
   // ── rendering ────────────────────────────────────────────────────────────────────────────────────────────────────
-  const IST = {timeZone: 'Asia/Kolkata'};
-  const istDay = d => d.toLocaleDateString('en-CA', IST);
   function whenText(iso) {
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return 'time unknown';
-    const hhmm = d.toLocaleTimeString('en-GB', {...IST, hour: '2-digit', minute: '2-digit', hour12: false});
-    const days = Math.round((new Date(`${istDay(new Date())}T00:00:00Z`) - new Date(`${istDay(d)}T00:00:00Z`)) / 86400000);
-    return days <= 0 ? `${hhmm} today` : days === 1 ? `${hhmm} yesterday` : `${hhmm} ${d.toLocaleDateString('en-GB', {...IST, day: '2-digit', month: 'short'})}`;
+    const dateKey = window.MIA_FMT.istDay(d), todayKey = window.MIA_FMT.todayIst();
+    const days = Math.round((Date.parse(`${todayKey}T00:00:00Z`) - Date.parse(`${dateKey}T00:00:00Z`)) / 86400000);
+    const time = window.MIA_FMT.hhmm(d);
+    return days <= 0 ? `${time} today` : days === 1 ? `${time} yesterday` : window.MIA_FMT.stampAt(d);
   }
   const ageText = s => !real(s) ? '' : s < 90 ? `${s}s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : '';
 

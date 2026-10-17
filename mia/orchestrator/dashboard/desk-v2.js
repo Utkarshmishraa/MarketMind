@@ -130,7 +130,7 @@
   const setAttr = (n, k, v) => { v = v == null ? '' : String(v); if (n.getAttribute(k) !== v) { n.setAttribute(k, v); stats.writes += 1; } };
   const btn = (text, cls, onClick, title) => { const b = el('button', `dv-btn ${cls || ''}`.trim(), text); b.type = 'button'; if (title) b.title = title; if (onClick) b.addEventListener('click', onClick); return b; };
   const tag = (text, tone) => el('span', `dv-tag t-${tone || 'mute'}`, text);
-  const istTime = iso => (iso && !Number.isNaN(Date.parse(iso))) ? new Date(iso).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false}) : '—';
+  const istTime = iso => F.hhmm(iso);
   // T-386 follow-up: one copy helper for both desks (desk-format.js copyPlainText: navigator.clipboard on a secure page,
   // off-screen textarea + execCommand('copy') on the plain-HTTP LAN page) and the exact symbol (kiteSymbolText: no
   // "NFO:" prefix, no hidden, formatting or non-breaking characters). When both paths fail the code is selected.
@@ -733,7 +733,7 @@
     pRO.title = 'This screen is read-only (phone or LAN): no acknowledge, snooze, approve or reject here; the server also refuses remote writes. It does not sound.';
     setText(phaseEl.firstChild, (ph.short || ph.label) + (ph.verified ? '' : ' · calendar NOT verified'));
     setAttr(phaseEl, 'title', `${ph.label}${ph.verified ? '' : ' · calendar NOT verified'} (session phase from /session/mode)`);   // T-589: full label
-    const clock = new Date(now).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false});
+    const clock = F.hhmm(now);
     setText(clockEl, innerWidth >= 1200 && innerWidth < 1600 ? clock.slice(0, 5) : `${clock} IST`);
     clockEl.title = `${clock} IST`;
     mirror(qNifty); mirror(qBank);
@@ -787,7 +787,7 @@
     { const g = F.testGate(data.testMode); bTest.disabled = !g.available; bTest.title = g.available ? F.TEST_TITLE : g.reason; }
     setAttr(bLive, 'aria-pressed', String(!ui.test)); setAttr(bTest, 'aria-pressed', String(ui.test));
     setAttr(bDesk, 'aria-pressed', String(ui.view === 'desk')); setAttr(bReview, 'aria-pressed', String(ui.view === 'review'));
-    setText(refreshed, refreshedAt ? `↻ ${new Date(refreshedAt).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false})}` : 'not refreshed yet');
+    setText(refreshed, refreshedAt ? `↻ ${F.hhmm(refreshedAt)}` : 'not refreshed yet');
     refreshBtn.title = `Refresh now · last refreshed ${refreshed.textContent.replace('↻ ', '')}`;
     adoptFx();
     cls(fxBanners, 'is-ro', readOnly());   // phone / LAN: the moved banners show, their acknowledge buttons do not (read-only)
@@ -1756,7 +1756,7 @@
       const kind = row.kind, r = row.src || {};
       if (kind === 'position' && (st.id === 'trade' || st.id === 'risk')) {
         const leg = ((data.riskDay || {}).legs || []).find(l => l && (l.name === r.name || l.name === r.tradingsymbol)) || null;
-        const asOf = row.asOf ? new Date(row.asOf).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false}) : '';
+        const asOf = row.asOf ? F.hhmm(row.asOf) : '';
         const p = F.plainPosition(r, {leg, stale: row.stale, asOf, marketClosed: row.marketClosed, noPnl: true});   // T-612.7 (Q3): no P&L on the desk
         if (st.id === 'risk') return {sentence: p.risk.text, warn: p.risk.unknown};
         return {sentence: p.sentence, cards: p.cards, ladder: p.ladder, terms: ['tradeR', 'R']};
@@ -2090,7 +2090,7 @@
         ch.chart = window.MIA_CHART.create(ch.area, {autoSize: true, layout: {background: {color: '#13131e'}, textColor: '#dce6f2'},
           grid: {vertLines: {color: '#263044'}, horzLines: {color: '#263044'}},
           timeScale: {timeVisible: true, secondsVisible: false, tickMarkFormatter: window.MIA_IST?.tick},
-          localization: {locale: 'en-IN', timeFormatter: t => new Date(Number(t) * 1000).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false})}});
+          localization: {locale: 'en-IN', timeFormatter: t => F.ist(new Date(Number(t) * 1000))}});
         ch.series = ch.chart.addCandlestickSeries();
         stats.chartInstances += 1;
       }

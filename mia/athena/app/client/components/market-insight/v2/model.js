@@ -1,4 +1,4 @@
-import {clampAge} from '@/lib/ist-format';
+import {clampAge, istClock as formatIstClock, istDateKey} from '@/lib/ist-format';
 // T-392 Market insight v2 ("context first, then questions"): pure functions behind the band, the five questions and
 // the request plan. No React, no fetch. Every number is Kite-derived (Insight data :8004) and never counts as
 // independent confirmation of Kite. Nothing here approves, sizes or places anything.
@@ -90,9 +90,7 @@ export const isTradingDay = (iso, holidays) => isIso(iso) && !weekend(iso) && !(
 
 /** IST calendar date of an ISO stamp. */
 export function istDate(stamp) {
-  const t = Date.parse(stamp || '');
-  if (Number.isNaN(t)) return null;
-  return new Date(t + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  return istDateKey(stamp);
 }
 
 export function previousTradingDay(iso, holidays) {
@@ -172,9 +170,7 @@ export function fmtAge(sec) {
 
 /** HH:MM IST of an ISO stamp (null when the stamp is missing or unreadable). */
 export function istClock(stamp) {
-  const t = Date.parse(stamp || '');
-  if (Number.isNaN(t)) return null;
-  return new Date(t + 5.5 * 3600 * 1000).toISOString().slice(11, 16);
+  return formatIstClock(stamp) || null;
 }
 
 /**

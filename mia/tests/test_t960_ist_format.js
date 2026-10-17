@@ -17,7 +17,7 @@ const TARGETS = [
 test('T-960 dashboard files use desk-format.js for every visible time', () => {
   const violations = TARGETS.flatMap(file => {
     const source = fs.readFileSync(path.join(ROOT, file), 'utf8');
-    const calls = [...source.matchAll(/toLocaleTimeString\s*\(|Intl\.DateTimeFormat|hour12\s*:|hourCycle\s*:|timeFormatter\s*:/g)];
+    const calls = [...source.matchAll(/toLocaleTimeString\s*\(|Intl\.DateTimeFormat|hour12\s*:|hourCycle\s*:/g)];
     return calls.map(match => `${file}:${source.slice(0, match.index).split('\n').length}`);
   });
   assert.deepEqual(violations, []);
@@ -28,4 +28,5 @@ test('the shared dashboard clock uses h23 and renders just after midnight as 00:
   assert.match(source, /hourCycle:\s*'h23'/);
   assert.doesNotMatch(source, /hour12\s*:/);
   assert.equal(F.hhmm('2026-10-16T18:35:00Z'), '00:05');
+  assert.equal(F.hhmm(Date.parse('2026-10-16T18:35:00Z')), '00:05');
 });

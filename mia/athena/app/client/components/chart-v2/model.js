@@ -1,4 +1,4 @@
-import {ageReading, istDateTimeLong} from '@/lib/ist-format';
+import {ageReading, istClock, istDateKey, istDateTimeLong} from '@/lib/ist-format';
 // T-398 Live chart v2: pure view model (no DOM, no network) so every rule is unit-tested.
 // Sources: candles  GET {athena}/zerodha/candles/history (Kite, cached by Athena)
 //          trades   GET {tracker}/api/tracker/personal/positions?status=all (legs on the FILLS_FIFO_V1 basis)
@@ -9,7 +9,6 @@ import {ageReading, istDateTimeLong} from '@/lib/ist-format';
 import { RANGE_TIMEFRAMES, TIMEFRAMES, RANGES, ideaLevelsFor } from '@/lib/chart-history';
 import { eraFor, sessionTimes, hmText, dayLabel } from '@/components/dashboard-v2/schedule';
 
-const IST_OFFSET = 5.5 * 3600;
 export const INDEX_SYMBOLS = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'];
 // The rail's indices (Fin NIFTY kept from today's page, review should-fix).
 export const INDICES = [
@@ -25,11 +24,9 @@ export const isIndexSymbol = s => INDEX_SYMBOLS.includes(String(s || '').trim().
 const num = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 export const fmtPrice = v => (num(v) === null ? '—' : Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 export const fmtQty = v => (num(v) === null ? '—' : Math.abs(Number(v)).toLocaleString('en-IN'));
-const istParts = sec => { const d = new Date((sec + IST_OFFSET) * 1000); return { date: d.toISOString().slice(0, 10), hh: d.getUTCHours(), mm: d.getUTCMinutes(), ss: d.getUTCSeconds() }; };
-const pad = n => String(n).padStart(2, '0');
-export const istHM = sec => { const p = istParts(sec); return `${pad(p.hh)}:${pad(p.mm)}`; };
-export const istHMS = sec => { const p = istParts(sec); return `${pad(p.hh)}:${pad(p.mm)}:${pad(p.ss)}`; };
-export const istDate = sec => istParts(sec).date;
+export const istHM = sec => { const d = Number.isFinite(Number(sec)) ? new Date(Number(sec) * 1000) : null; return d ? (istClock(d) || null) : null; };
+export const istHMS = sec => { const d = Number.isFinite(Number(sec)) ? new Date(Number(sec) * 1000) : null; return d ? (istClock(d, true) || null) : null; };
+export const istDate = sec => { const d = Number.isFinite(Number(sec)) ? new Date(Number(sec) * 1000) : null; return d ? istDateKey(d) : null; };
 const toSec = v => { const t = typeof v === 'number' ? v : Date.parse(v); return Number.isFinite(t) ? Math.floor(t / (typeof v === 'number' && v < 1e11 ? 1 : 1000)) : null; };
 const midnightIst = iso => Math.floor(Date.parse(`${iso}T00:00:00+05:30`) / 1000);
 const ideaTimeText = (label, sec) => `${label} ${sec === null ? 'time unavailable' : `${istDateTimeLong(sec * 1000)} IST`}`;

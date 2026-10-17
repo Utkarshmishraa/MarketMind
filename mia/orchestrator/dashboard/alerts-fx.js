@@ -11,6 +11,7 @@
 // a static highlight, prefers-reduced-motion = static outline + the banner, no Notification API. Server text is written with
 // textContent only (no HTML string building anywhere in this file).
 (function (root) {
+  const F = (typeof module === 'object' && module.exports) ? require('./desk-format.js') : root.MIA_FMT;
   // UNCALIBRATED defaults: every number below is a first guess, not tuned to any data. Edit here (or override with
   // window.MIA_FX_CONFIG before this file loads). Nothing here is a trading value or a stop / target rule.
   const DEFAULT_CONFIG = {
@@ -324,7 +325,7 @@
   // Top-ranked = the idea's underlying + direction (CE / long = BUY, PE / short = SELL) is in the day's ranked shortlist
   // (the daily scan ranked by score, cut to ideas.yaml ranking.top_n). Policy not loaded or invalid: the earlier behaviour
   // (every new idea may chime), so a config or network error never silences anything. Pure.
-  const istHHMM = ms => { try { return new Date(ms).toLocaleTimeString('en-GB', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false}); } catch { return ''; } };
+  const istHHMM = ms => { try { return F.hhmm(ms); } catch { return ''; } };
   function ideaSubject(item) {
     const p = (item && item.payload) || {}, c = p.contract || item?.contract || {};
     const ts = str(c.tradingsymbol || item?.tradingsymbol).toUpperCase();
