@@ -46,6 +46,10 @@ describe('broker API MVC boundary', () => {
       .toEqual({ detail: 'Account unavailable' });
     expect(kiteStatusDto({ connected: true, hasApiKey: true, apiKeyHint: 'safe…', apiKey: 'fixture-secret' }))
       .toMatchObject({ connected: true, hasApiKey: true, apiKeyHint: 'safe…' });
+    // T-839: the connected-since time survives the DTO (the live chip read null); a non-date is dropped
+    expect(kiteStatusDto({ connected: true, connectedSince: '2026-10-17T11:02:00+05:30' }).connectedSince)
+      .toBe('2026-10-17T11:02:00+05:30');
+    expect(kiteStatusDto({ connected: true, connectedSince: 'soon' }).connectedSince).toBeNull();
     expect(brokerResponseDto({ accessToken: 'hidden', connected: true, user_id: 'fixture', result: { request_token: 'hidden', ok: true } }))
       .toEqual({ connected: true, user_id: 'fixture' });
   });
