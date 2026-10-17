@@ -146,3 +146,20 @@ def test_store_uses_the_shared_wal_connection(tmp_path, monkeypatch):
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     finally:
         conn.close()
+
+
+def test_empty_database_applies_numbered_manual_holdings_migration(tmp_path, monkeypatch):
+    database = tmp_path / "empty.db"
+    monkeypatch.setenv("DB_PATH", str(database))
+
+    result = store.read_rows()
+
+    assert result["rows"] == []
+    conn = store.wealth_db.connect_db(str(database))
+    try:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")} >= {
+            "manual_holdings", "manual_holdings_meta", "backtest_runs", "strategy_performance",
+        }
+    finally:
+        conn.close()

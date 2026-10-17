@@ -548,7 +548,13 @@ def _infer_market_cap_bucket(region: str, tickers: list[str], body: str) -> str:
 
 def _infer_tickers(body: str) -> list[str]:
     n = _normalize(body)
-    out = [ticker for needle, ticker in KEYWORD_TICKER_MAP if needle in n]
+    # Company aliases such as "LT" and asset names such as "gold" must be whole
+    # tokens or phrases. Substring matching tagged "LT" in "results" and "built",
+    # and tagged gold in "golden".
+    out = [
+        ticker for needle, ticker in KEYWORD_TICKER_MAP
+        if re.search(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", n)
+    ]
     dedup = list(dict.fromkeys(out))
     return dedup[:8]
 

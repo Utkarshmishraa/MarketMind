@@ -118,6 +118,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         _repo.initialize()
+        _personal.initialize()   # T-494: run numbered personal-evidence migrations before the read routes start.
         supervisor.spawn("deliver_events", deliver_events, max_silence=_LOOP_SILENCE["deliver_events"])
         supervisor.spawn("monitor_quotes", monitor_quotes, max_silence=_LOOP_SILENCE["monitor_quotes"])
         supervisor.spawn("personal_sync", _personal.worker, max_silence=personal_silence)

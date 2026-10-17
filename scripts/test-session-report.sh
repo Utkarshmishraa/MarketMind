@@ -102,8 +102,9 @@ op("o6", f"{D}T03:01:00+00:00", "ATHENA", "http_request", "INFO")
 op("o7", "2026-10-04T10:00:00+00:00", "ATHENA", "old_error", "ERROR")                # previous day: excluded
 c.commit(); c.close()
 
+from trade_tracker.personal_migrations import ensure_personal_schema   # T-494: the Tracker's numbered migrations
+ensure_personal_schema(S / "db" / "tracker.sqlite3")                     # make the real tables (no service imports)
 t = sqlite3.connect(S / "db" / "tracker.sqlite3")
-t.executescript(schema(MIA / "trade_tracker" / "personal_trades.py", "CREATE TABLE IF NOT EXISTS personal_positions"))
 pos = {"tradingsymbol": "PRIVSYM26OCT999CE", "quantity": 750, "avg_price": 123.45, "pnl": -4321.5, "ltp": 118.2}
 for pid, status, opened, closed in (("q1", "CLOSED", f"{D}T04:00:00+00:00", f"{D}T06:00:00+00:00"),
                                     ("q2", "OPEN", f"{D}T05:00:00+00:00", None),
