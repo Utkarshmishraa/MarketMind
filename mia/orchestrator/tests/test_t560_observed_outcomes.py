@@ -111,6 +111,7 @@ def test_bars_unavailable_is_said_and_retried_never_guessed(live):
 
 def test_incomplete_bars_are_not_stored(live):
     add(live, "in000001")
+    ob.initialize(live)   # T-948: Orchestrator startup makes the table; a read no longer creates it
     bars = Bars({256265: flat(30)})                               # bars stop at 10:55, long before the 14:30 exit
     service, _ = svc(live, AFTER, bars)
     s = one(asyncio.run(service.view()), "in000001")

@@ -83,6 +83,17 @@ def _approve(c, event_id: str, reason: str = REASON):
     return c.post(f"/api/orchestrator/inbox/{event_id}/approve", json={"override_reason": reason})
 
 
+def _monitor(c, store):
+    """One desk poll as it runs live (T-442): the server-side worker pass does the bookkeeping (lapse sweep, link
+    lapses, auto-link, link closing) every early_exit.worker_interval_seconds; the GET itself only reads."""
+    import asyncio
+
+    async def no_annotation(items):
+        return None
+    asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), no_annotation, bookkeeping=True))
+    return c.get("/api/orchestrator/monitor")
+
+
 def _alerts_for(body: dict, symbol: str) -> list[str]:
     return [a["event_type"] for a in body["alerts"] if a.get("tradingsymbol") == symbol]
 
@@ -93,7 +104,7 @@ def test_pending_to_approved_to_tracked_to_closed(demo):
     event_id = _entry_event(store.save_ideas([idea]))
 
     # 1. the desk queue shows it as an entry to decide
-    body = c.get("/api/orchestrator/monitor").json()
+    body = _monitor(c, store).json()
     queued = body["queue"]["items"] + body["queue"]["blocked"]
     assert [i["event_id"] for i in queued] == [event_id]
     assert queued[0]["status"] == "PENDING_APPROVAL" and queued[0]["risk_gate"]["verdict"] in ("PASS", "BLOCK", "UNAVAILABLE")
@@ -126,7 +137,7 @@ def test_pending_to_approved_to_tracked_to_closed(demo):
     assert c.post(f"/api/orchestrator/inbox/{event_id}/reject", json={}).status_code == 409
     assert store.inbox.get(event_id)["status"] == "APPROVED" and len(store.links()) == 1
 
-    body = c.get("/api/orchestrator/monitor").json()
+    body = _monitor(c, store).json()
     assert [w["link_id"] for w in body["waiting"]] == [link["link_id"]]
     assert all(i["event_id"] != event_id for i in body["queue"]["items"] + body["queue"]["blocked"])
 
@@ -136,7 +147,7 @@ def test_pending_to_approved_to_tracked_to_closed(demo):
     created = store.save_ideas([idea])
     activated_id = _entry_event(created, "ACTIVATED")
     tracker.items = [position("kite-1", SYMBOL, "10:11", ltp=10.4)]
-    body = c.get("/api/orchestrator/monitor").json()
+    body = _monitor(c, store).json()
     mine = body["active"][0]
     assert mine["source"] == "MIA_IDEA" and mine["link"]["basis"] == "AUTO_SYMBOL" and mine["idea"]["idea_id"] == "demo"
     assert body["waiting"] == [] and store.link(link["link_id"])["state"] == "ENTERED"
@@ -161,7 +172,7 @@ def test_pending_to_approved_to_tracked_to_closed(demo):
     created = store.save_ideas([idea])
     assert {i["payload"]["event_type"] for i in created} == {"TARGET_1_HIT", "STOP_TRAILED"}
     tracker.items = [position("kite-1", SYMBOL, "10:11", ltp=11.2)]
-    body = c.get("/api/orchestrator/monitor").json()
+    body = _monitor(c, store).json()
     assert _alerts_for(body, SYMBOL)[:2] == ["STOP_TRAILED", "TARGET_1_HIT"]
     assert body["active"][0]["link"]["link_id"] == link["link_id"]   # still linked after the idea's updates
 
@@ -170,7 +181,7 @@ def test_pending_to_approved_to_tracked_to_closed(demo):
     idea.status = "CLOSED"
     store.save_ideas([idea])
     tracker.items = [position("kite-1", SYMBOL, "10:11", ltp=10.4)]
-    body = c.get("/api/orchestrator/monitor").json()
+    body = _monitor(c, store).json()
     assert _alerts_for(body, SYMBOL)[0] == "TRAILING_STOP_HIT"
     # the idea closing does not unlink or close the user's own open leg (only the Tracker closing it does)
     assert body["active"][0]["link"]["link_id"] == link["link_id"] and store.link(link["link_id"])["state"] == "ENTERED"
@@ -179,7 +190,7 @@ def test_pending_to_approved_to_tracked_to_closed(demo):
     # 6. the user exits in Kite: the leg leaves the live list and the link closes
     clock.set("11:00")
     tracker.items = [position("kite-1", SYMBOL, "10:11", status="CLOSED")]
-    body = c.get("/api/orchestrator/monitor").json()
+    body = _monitor(c, store).json()
     assert body["active"] == [] and store.link(link["link_id"])["state"] == "CLOSED"
     assert [h["to"] for h in store.link(link["link_id"])["history"]] == ["WAITING_ENTRY", "ENTERED", "CLOSED"]
 
@@ -200,7 +211,7 @@ def test_user_skip_is_never_overwritten_by_auto_link(demo):
     assert skipped.status_code == 200 and skipped.json()["state"] == "SKIPPED"
     clock.set("10:20")
     tracker.items = [position("kite-2", SYMBOL, "10:15")]       # the user buys the contract anyway
-    body = c.get("/api/orchestrator/monitor").json()
+    body = _monitor(c, store).json()
     assert body["active"][0]["link"] is None and store.link(link["link_id"])["state"] == "SKIPPED"
     assert c.post(f"/api/orchestrator/links/{link['link_id']}/enter", json={"position_id": "kite-2"}).status_code == 409
 
@@ -260,7 +271,7 @@ def test_idea_closing_before_the_monitor_read_still_links_the_users_earlier_buy(
     monitor.lapse_waiting(store, clock(), monitor.load_monitoring())   # the background sweep runs first
     assert store.link(link["link_id"])["state"] == "LAPSED"
     tracker.items = [position("kite-3", SYMBOL, "10:07", ltp=7.9)]     # bought at 10:07, before the stop
-    body = c.get("/api/orchestrator/monitor").json()
+    body = _monitor(c, store).json()
     row = body["active"][0]
     assert row["link"] is not None and row["link"]["link_id"] == link["link_id"], row
     assert row["source"] == "MIA_IDEA" and row["hint"] is None
@@ -279,7 +290,7 @@ def test_a_buy_after_the_link_lapsed_is_personal_and_says_the_idea_was_approved(
     monitor.lapse_waiting(store, clock(), monitor.load_monitoring())
     tracker.items = [position("kite-4", SYMBOL, "10:20")]              # bought AFTER the idea had stopped out
     clock.set("10:21")
-    row = c.get("/api/orchestrator/monitor").json()["active"][0]
+    row = _monitor(c, store).json()["active"][0]
     assert row["link"] is None and store.link(link["link_id"])["state"] == "LAPSED"
     assert "not approved" not in json.dumps(row["hint"])
     assert row["hint"]["idea_ids"] == ["gone"] and "approved" in row["hint"]["note"]

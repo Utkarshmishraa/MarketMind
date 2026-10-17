@@ -35,7 +35,8 @@ def test_body_parser_keeps_only_the_three_numbers_and_refuses_other_sources():
 
 
 def test_first_read_sets_the_base_and_a_later_read_keeps_it():
-    first = cs.capital(CFG, margins(), None, datetime(2026, 10, 8, 9, 2, tzinfo=IST))
+    # T-948: the capital-snapshot worker stores the first read (persist=True); later reads only read it
+    first = cs.capital(CFG, margins(), None, datetime(2026, 10, 8, 9, 2, tzinfo=IST), persist=True)
     b = rb.build_budget(CFG, first)
     # T-882: no personal risk percent, so no 1R even with a base and a risk_pct key in the config
     assert b["one_r"] is None and b["unavailable"]["one_r"].startswith("removed (T-882)")
@@ -103,7 +104,7 @@ def test_m8_no_collateral_is_plain_kite_margins():
 
 
 def test_the_day_row_survives_a_restart(store):
-    cs.capital(CFG, margins(), None, datetime(2026, 10, 8, 9, 5, tzinfo=IST))
+    cs.capital(CFG, margins(), None, datetime(2026, 10, 8, 9, 5, tzinfo=IST), persist=True)
     cs.bind(Repository(store.database_path))          # a new process binding the same database
     cap = cs.capital(CFG, None, "Athena down", datetime(2026, 10, 8, 12, 0, tzinfo=IST))
     assert cap["base"] == 300000.0 and cap["live_cash"] is None and cap["unavailable"]["live_cash"] == "Athena down"
@@ -115,8 +116,24 @@ def test_t793_later_reads_of_a_stored_day_take_no_write_lock(monkeypatch):
     writes = []
     real = cs._put_first
     monkeypatch.setattr(cs, "_put_first", lambda day, payload: writes.append(day) or real(day, payload))
-    cs.capital(CFG, margins(), None, datetime(2026, 10, 8, 9, 2, tzinfo=IST))
+    cs.capital(CFG, margins(), None, datetime(2026, 10, 8, 9, 2, tzinfo=IST), persist=True)
     later = cs.capital(CFG, margins(opening=350000.0, at="2026-10-08T11:00:00+05:30"), None,
-                       datetime(2026, 10, 8, 11, 0, tzinfo=IST))
+                       datetime(2026, 10, 8, 11, 0, tzinfo=IST), persist=True)
     assert writes == ["2026-10-08"]
     assert later["base"] == 300000.0          # still the first read's base (T-882: the base, not a 1R)
+
+
+def test_t948_a_read_shows_the_first_read_it_would_store_but_stores_nothing(store):
+    """T-948: GET /risk-budget saved the day's first capital reading. A read now projects it (same rule) and writes
+    nothing, not even the table; the worker (persist=True / record) is the writer."""
+    import sqlite3
+    cap = cs.capital(CFG, margins(), None, datetime(2026, 10, 8, 9, 5, tzinfo=IST))
+    assert cap["base"] == 300000.0 and cap["as_of"].startswith("2026-10-08T09:05")
+    with sqlite3.connect(store.database_path) as conn:
+        assert conn.execute("SELECT name FROM sqlite_master WHERE name='capital_snapshots'").fetchone() is None
+    early = cs.capital(CFG, margins(), None, datetime(2026, 10, 8, 8, 30, tzinfo=IST))
+    assert early["base"] is None   # before the pre-open nothing is projected either
+    cs.initialize(store)
+    cs.record(margins(), datetime(2026, 10, 8, 9, 6, tzinfo=IST))
+    later = cs.capital(CFG, margins(opening=350000.0), None, datetime(2026, 10, 8, 11, 0, tzinfo=IST))
+    assert later["base"] == 300000.0 and later["as_of"].startswith("2026-10-08T09:06")   # the stored first read

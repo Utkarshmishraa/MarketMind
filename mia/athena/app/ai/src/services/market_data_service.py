@@ -936,11 +936,13 @@ def analyze_ticker(symbol: str, exchange: str = "NSE") -> dict:
         return cached
 
     try:
-        from src.services.data_fetcher import fetch_candles
+        from src.services.data_fetcher import fetch_candles, is_known_missing
 
         df = _dataframe_from_candles(fetch_candles(symbol))
 
-        if (df is None or len(df) < 20) and _yf_available:
+        # T-933: fetch_candles already probed Yahoo (.NS, .BO, bare) and every other source before writing its no-data
+        # marker; re-probing yfinance here cost ~1 s per call on every unknown-symbol lookup.
+        if (df is None or len(df) < 20) and _yf_available and not is_known_missing(symbol):
             suffix = ".BO" if str(exchange).upper() == "BSE" else ".NS"
             yf_sym = symbol if ("." in symbol) else f"{symbol}{suffix}"
             df = _yf_fetch_with_retry(yf_sym)

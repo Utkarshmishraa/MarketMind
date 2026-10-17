@@ -38,14 +38,14 @@ def test_example_1_one_r_and_lots_that_fit():
     assert s["loss_per_lot_at_stop"] == 1560.00
     assert s["costs_per_lot"] == 62.70 and s["slippage_per_lot"] == 70.20
     # T-882: the all-in loss stays a rupee fact; no R multiple
-    assert s["loss_per_lot_all_in"] == 1692.90 and s["loss_per_lot_all_in_r"] is None
-    assert s["lots_that_fit_by_risk"] is None                  # T-882: no 1R constraint
+    assert s["loss_per_lot_all_in"] == 1692.90 and "loss_per_lot_all_in_r" not in s
+    assert "lots_that_fit_by_risk" not in s                  # T-882: no 1R constraint
     assert s["cash_per_lot"] == 7827.11                        # 7,800 + buy charges 27.11
     assert s["lots_that_fit_by_cash"] == 36                    # floor(286000 / 7827.11) = floor(36.54)
-    assert s["lots_that_fit_by_capital"] is None               # T-882: no capital cap constraint
+    assert "lots_that_fit_by_capital" not in s               # T-882: no capital cap constraint
     # T-882: the Kite cash alone binds
     assert s["lots_that_fit"] == 36 and s["fit"] == "FITS" and s["binding"] == ["cash"]
-    assert s["worst_case_per_lot"] == 7827.11 and s["worst_case_r"] is None
+    assert s["worst_case_per_lot"] == 7827.11 and "worst_case_r" not in s
     assert s["text"] == "Lots that fit: 36 (by cash 36). Binding: cash."
 
 
@@ -101,7 +101,7 @@ def test_m3_futures_and_short_options_need_margin_so_lots_are_unavailable():
 def test_m3_daily_budget_unknown_gives_at_most_by_risk_only():
     # T-882: there is no daily budget any more, so an unread day neither limits the lots nor gives an "at most"
     s = size(budget(), daily=None)
-    assert (s["one_r_available"] is None and s["at_most"] is None and s["fit"] == "FITS"
+    assert ("one_r_available" not in s and s["at_most"] is None and s["fit"] == "FITS"
             and s["lots_that_fit"] == 36 and "one_r_available" not in s["unavailable"])
 
 
@@ -110,7 +110,7 @@ def test_one_r_available_is_capped_by_the_daily_remaining():
     day = {"one_r_available": 1000.0, "unavailable": {}}
     s = size(budget(), daily=day)
     # T-882: the 1R-available constraint is gone: a daily remaining no longer caps the lots
-    assert (s["one_r_available"] is None and s["lots_that_fit_by_risk"] is None and s["fit"] == "FITS"
+    assert ("one_r_available" not in s and "lots_that_fit_by_risk" not in s and s["fit"] == "FITS"
             and s["lots_that_fit"] == 36)
 
 
@@ -118,12 +118,12 @@ def test_modelled_invalidation_loss_sizes_when_it_is_larger():
     """Design 6.1 / should-fix 3: sized on max(premium-stop loss, modelled invalidation loss)."""
     s = size(budget(), modelled_risk_per_lot=3100.0)
     # T-882: the larger planned risk is still shown; it no longer sizes a 1R count
-    assert s["planned_risk_per_lot"] == 3100.0 and s["lots_that_fit_by_risk"] is None and "IV held" in s["sized_on"]
+    assert s["planned_risk_per_lot"] == 3100.0 and "lots_that_fit_by_risk" not in s and "IV held" in s["sized_on"]
 
 
 def test_r_on_its_own_is_always_one_r():
     """Should-fix 1: every R figure divides by 1R (3,000), never by the trade's own risk (1,560)."""
     s = size(budget())
     # T-882: no 1R, so no R figures: the loss and worst case are shown in rupees only
-    assert (s["one_r"] is None and s["loss_per_lot_all_in_r"] is None and s["worst_case_r"] is None
+    assert ("one_r" not in s and "loss_per_lot_all_in_r" not in s and "worst_case_r" not in s
             and s["loss_per_lot_all_in"] == 1692.90 and s["worst_case_per_lot"] == 7827.11)

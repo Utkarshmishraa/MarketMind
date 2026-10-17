@@ -45,7 +45,7 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
         return reply.json() if reply.status_code == 200 else None
 
     async def picks():
-        return await picks_service.evaluate()
+        return await picks_service.view()   # T-948: the read never saves the picks board
 
     async def indices():
         return await manager.fetch_kite_indices()   # Insight data service (:8004) over loopback, not Kite

@@ -185,8 +185,8 @@ const server = http.createServer((req, res) => {
   if (p === '/chart-library.js') { res.writeHead(200, {'content-type': 'text/javascript'}); return res.end(fs.readFileSync(LIB)); }
   const m = /^\/([a-z0-9-]+\.(js|css|json))$/.exec(p);
   if (m && fs.existsSync(path.join(DASH, m[1]))) { res.writeHead(200, {'content-type': m[2] === 'js' ? 'text/javascript' : m[2] === 'css' ? 'text/css' : 'application/json'}); return res.end(fs.readFileSync(path.join(DASH, m[1]))); }
-  // a stand-in for the Athena page (localhost:3000/orchestrator framing 127.0.0.1:8001): a cross-site parent with a fixed-size frame
-  if (p === '/__frame') { res.writeHead(200, {'content-type': 'text/html'}); return res.end(`<!doctype html><html><body style="margin:0;background:#222"><h1 style="color:#ccc;font:16px sans-serif;margin:8px">Athena (SIMULATED parent)</h1><iframe id="f" src="${u.searchParams.get('src')}" style="width:1200px;height:640px;border:0" loading="lazy" allow="autoplay"></iframe></body></html>`); }
+  // a stand-in for the Athena page (localhost:3000/orchestrator framing 127.0.0.1:8001): a cross-site parent with a fixed-size frame (T-937: w / h set its size, default 1200 x 640)
+  if (p === '/__frame') { res.writeHead(200, {'content-type': 'text/html'}); return res.end(`<!doctype html><html><body style="margin:0;background:#222"><h1 style="color:#ccc;font:16px sans-serif;margin:8px">Athena (SIMULATED parent)</h1><iframe id="f" src="${u.searchParams.get('src')}" style="width:${Number(u.searchParams.get('w')) || 1200}px;height:${Number(u.searchParams.get('h')) || 640}px;border:0" loading="lazy" allow="autoplay"></iframe></body></html>`); }
   if (p === '/__fixture/slowmon') { slowMonitor = u.searchParams.get('on') === '1'; return json(res, {slowMonitor}); }
   if (p === '/__fixture/t603') { t603 = u.searchParams.get('on') === '1'; t603More = u.searchParams.get('more') === '1'; return json(res, {t603, t603More}); }
   if (p === '/__fixture/t612') { t612 = u.searchParams.get('on') === '1'; return json(res, {t612}); }

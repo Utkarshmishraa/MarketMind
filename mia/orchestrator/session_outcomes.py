@@ -21,9 +21,13 @@ the COUNTERFACTUAL carry (next open, next plan exit, gap through the stop). Reco
 """
 from __future__ import annotations
 
+import functools
 import json
 import logging
-from datetime import date, datetime, time
+import os
+import re
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
 
 from orchestrator import regime_vocab, rule_version
 from orchestrator.ideas import journal as idea_journal
@@ -51,6 +55,17 @@ CARRY_LABEL = ("COUNTERFACTUAL carry: the idea's own price at the next open / ne
 PLAN_EXIT_SOURCE = "config/early_exit.yaml time_stop.last_exit_ist"
 _END_TYPES = {"IDEA_EXPIRED", "IDEA_CANCELLED", "IDEA_WITHDRAWN"}
 _UNSET = object()
+# T-859: stop slippage. TAPE only when a recorded quote of the contract lies within this many seconds of the stop bar
+# (the STOP_HIT event time, the bar's close); else CANDLE (the candle model's fill: the stop, or the bar open on a gap).
+STOP_TAPE_WINDOW_S = 60
+STOP_SLIPPAGE_LABEL = ("RESEARCH: R and rupees (1 lot) the stop exit filled beyond the planned stop. TAPE = the recorded "
+                       "bid (ask for a short) nearest the stop bar within 60 s; CANDLE = the candle model's fill. Report "
+                       "only: no stop rule is changed by it")
+TAPE_DIR_VARS = ("ORCH_QUOTE_TAPE_DIR", "INSIGHT_QUOTE_TAPE_DIR")
+# T-860: staged ideas (WATCHLIST -> IDEA -> ACTIVATED); the level cross is the hold start the staged engine writes in
+# its reason ("above previous-day high 846.05 since 13:25 IST", orchestrator/ideas/staged.find_watch)
+STAGED_FAMILIES = ("STAGED_BREAKOUT", "STAGED_BREAKDOWN")
+_SINCE = re.compile(r"(?:above|below) [^\d]*([\d,]+(?:\.\d+)?) since (\d{1,2}):(\d{2}) IST")
 
 
 def today_ist() -> date:
@@ -260,8 +275,119 @@ def regime_label(regime: dict | None) -> str:
     return "UNAVAILABLE"
 
 
+def _tape_quote(tape, symbol: str | None, at: datetime | None, side: str) -> tuple[dict | None, str | None]:
+    """(quote, None) for the recorded quote of ``symbol`` nearest ``at`` within STOP_TAPE_WINDOW_S that has the exit
+    side's price (bid to sell a long, ask to cover a short), else (None, why). ``tape`` is a quote_tape.TapeReplay."""
+    if tape is None:
+        return None, "no quote tape recorded for this session"
+    if not symbol or at is None:
+        return None, "no contract or stop time to look up on the tape"
+    window = timedelta(seconds=STOP_TAPE_WINDOW_S)
+    found = []
+    for probe in (at, at + window):   # the latest quote at or before the bar close, and the latest within 60 s after it
+        quote = tape.quote_at(symbol, probe, relabel=False)
+        recorded = _at(((quote or {}).get("replay") or {}).get("recorded_at"))
+        if recorded is not None and abs((recorded - at).total_seconds()) <= STOP_TAPE_WINDOW_S:
+            found.append((abs((recorded - at).total_seconds()), recorded, quote))
+    if not found:
+        return None, f"no recorded quote within {STOP_TAPE_WINDOW_S} s of the stop bar"
+    key = "bidprice" if side == "BUY" else "askPrice"
+    for gap, recorded, quote in sorted(found, key=lambda f: f[0]):
+        price = _num((quote.get("leg") or {}).get(key))
+        if price is not None and price > 0:
+            return {"price": price, "recorded_at": recorded.isoformat(), "gap_s": round(gap, 1),
+                    "price_field": key, "source": quote.get("source")}, None
+    return None, f"the recorded quote within {STOP_TAPE_WINDOW_S} s has no {'bid' if side == 'BUY' else 'ask'}"
+
+
+def stop_slippage(close_ev: dict | None, stop, entry, risk, side: str, lot_size, symbol: str | None, tape,
+                  mae_r=None) -> dict | None:
+    """T-859: how far beyond the planned stop a stop exit filled, for an idea closed by its initial stop (STOP_HIT,
+    not a trailed stop and not an underlying-invalidation exit, which leaves at the bar close by design). None for
+    every other idea. ``r_beyond_stop`` > 0 = filled worse than the stop. The stop bar's worst point (MAE - 1 R) is
+    context: the candle model fills at the stop unless the bar opens through it, so it never shows a gap inside a bar."""
+    if close_ev is None or close_ev.get("type") != "STOP_HIT" or not risk or stop is None or entry is None:
+        return None
+    if (close_ev.get("detail") or {}).get("reason") == "UNDERLYING_INVALIDATION":
+        return None
+    sign = 1 if side == "BUY" else -1
+    candle = _num(close_ev.get("price"))
+    at = _at(close_ev.get("at"))
+    quote, why = _tape_quote(tape, symbol, at, side)
+    fill, basis = (quote["price"], "TAPE") if quote else (candle, "CANDLE")
+    if fill is None:
+        return None
+    beyond = round(sign * (stop - fill) / risk, 3) + 0.0   # + 0.0: never a "-0.0" in the report
+    lot = _num(lot_size)
+    detected = _at(close_ev.get("detected_at"))
+    mae = _num(mae_r)
+    return {"basis": basis, "basis_reason": None if quote else why, "stop": stop, "fill": fill, "candle_fill": candle,
+            "r_at_fill": round(sign * (fill - entry) / risk, 3), "r_beyond_stop": beyond,
+            "rupees_beyond_stop_1_lot": round(sign * (stop - fill) * lot, 2) if lot else None,
+            "quote": quote, "stop_bar_at": close_ev.get("at"),
+            "stop_bar_worst_r_beyond_stop": round(mae - 1, 3) if mae is not None and mae > 1 else None,
+            "alert_detected_after_s": round((detected - at).total_seconds(), 1) if detected and at else None,
+            "label": STOP_SLIPPAGE_LABEL}
+
+
+def _minutes(a: datetime | None, b: datetime | None) -> float | None:
+    return round((b - a).total_seconds() / 60, 1) if a is not None and b is not None else None
+
+
+def trigger_timing(idea: dict, events: list[dict], plan_exit: time | None, plan_reason: str | None = None
+                   ) -> tuple[dict | None, dict | None]:
+    """T-860: (trigger_lag, minutes_to_plan_exit) of a staged idea; (None, None) for any other family.
+
+    trigger_lag: underlying level cross -> IDEA -> ACTIVATED in minutes. The cross is the hold start the staged engine
+    wrote in the WATCHLIST / IDEA reason ("... since 13:25 IST", the start of the 1-minute bar that began the hold
+    beyond the level). minutes_to_plan_exit: from ACTIVATED to the session's plan exit (resolved by plan_exit_time
+    through market_schedule, never a literal). A missing event makes the field UNAVAILABLE with the reason."""
+    if idea.get("family") not in STAGED_FAMILIES:
+        return None, None
+    idea_ev = next((e for e in events if e["type"] == "IDEA"), None)
+    act_ev = next((e for e in events if e["type"] == "ACTIVATED"), None)
+    idea_at = _at(idea_ev["at"]) if idea_ev else None
+    act_at = _at(act_ev["at"]) if act_ev else None
+    level = cross_at = None
+    for event in (e for e in events if e["type"] in ("WATCHLIST", "IDEA")):
+        for reason in (event.get("detail") or {}).get("reasons") or []:
+            match = _SINCE.search(str(reason))
+            if match and _at(event["at"]) is not None:
+                day = _at(event["at"]).astimezone(IST).date()
+                level = _num(match.group(1).replace(",", ""))
+                cross_at = datetime.combine(day, time(int(match.group(2)), int(match.group(3))), IST)
+                break
+        if cross_at is not None:
+            break
+    missing = []
+    if cross_at is None:
+        missing.append("no level-cross time recorded (an immediate 5-minute breakout entry has no WATCHLIST hold)"
+                       if idea_ev is not None else "no WATCHLIST / IDEA event with the level-cross time")
+    if idea_ev is None:
+        missing.append("no IDEA event")
+    if act_ev is None:
+        missing.append("not ACTIVATED")
+    lag = {"status": "OK" if not missing else "UNAVAILABLE", "reason": "; ".join(missing) or None,
+           "level": level, "level_cross_at": cross_at.isoformat() if cross_at else None,
+           "idea_at": idea_ev["at"] if idea_ev else None, "activated_at": act_ev["at"] if act_ev else None,
+           "cross_to_idea_min": _minutes(cross_at, idea_at), "idea_to_activated_min": _minutes(idea_at, act_at),
+           "cross_to_activated_min": _minutes(cross_at, act_at),
+           "cross_basis": "staged engine reason: start of the 1-minute bar that began the hold beyond the level"}
+    left = {"status": "UNAVAILABLE", "value": None, "plan_exit_ist": plan_exit.strftime("%H:%M") if plan_exit else None,
+            "activated_at": act_ev["at"] if act_ev else None, "source": PLAN_EXIT_SOURCE, "reason": None}
+    if act_at is None:
+        left["reason"] = "not ACTIVATED"
+    elif plan_exit is None:
+        left["reason"] = plan_reason or "plan exit time not resolved"
+    else:
+        exit_at = datetime.combine(act_at.astimezone(IST).date(), plan_exit, IST)
+        left.update(status="OK", value=_minutes(act_at, exit_at))
+    return lag, left
+
+
 def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: dict | None,
-              journal: dict | None = None, plan_exit: time | None = None, now: datetime | None = None) -> dict:
+              journal: dict | None = None, plan_exit: time | None = None, now: datetime | None = None,
+              tape=None, plan_reason: str | None = None) -> dict:
     events = [e for e in idea.get("events") or [] if not e.get("void_reason")]
     entry_ev = entry_event(events)
     computed = compute_outcome(idea, events, ()) if entry_ev else None
@@ -316,6 +442,9 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
     risk_gate = gates.get("risk_gate_at_entry")
     regime = _json(stored.get("regime_json"))
     regime = regime if isinstance(regime, dict) else None
+    slippage = (stop_slippage(close_ev, stop, entry, risk, side, lot_size, contract.get("tradingsymbol"), tape,
+                              stored.get("mae_r")) if settled else None)
+    lag, left = trigger_timing(idea, events, plan_exit, plan_reason)
     return {
         "idea_id": idea.get("idea_id"), "symbol": idea.get("symbol"), "tradingsymbol": contract.get("tradingsymbol"),
         "kind": idea.get("kind"), "side": side, "family": idea.get("family"), "horizon": idea.get("horizon"),
@@ -342,6 +471,8 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
         "gates": {"backtest": backtest, "risk": risk_gate if isinstance(risk_gate, dict) else None},
         "failure_code": code, "failure_reason": why,
         "carry": carry, "journal": _record(journal, entry_ev),
+        "stop_slippage": slippage,                                   # T-859 (None unless closed by its initial stop)
+        "trigger_lag": lag, "minutes_to_plan_exit": left,            # T-860 (None unless a staged idea)
     }
 
 
@@ -525,6 +656,29 @@ def exit_efficiency_summary(live: list[dict]) -> dict:
     return {"median": round(median, 3), "n": n, "label": EXIT_EFFICIENCY_LABEL, "state": "OK"}
 
 
+def stop_slippage_summary(live: list[dict]) -> dict:
+    """T-859: per family, the stop exits' R and rupees beyond the planned stop, with n and the basis (TAPE, CANDLE or
+    MIXED, with the count of each). Report only."""
+    families: dict[str, dict] = {}
+    for row in live:
+        s = row.get("stop_slippage")
+        if not s:
+            continue
+        b = families.setdefault(row.get("family") or "UNKNOWN", {"n": 0, "n_tape": 0, "n_candle": 0, "_r": [], "_rs": []})
+        b["n"] += 1
+        b["n_tape" if s["basis"] == "TAPE" else "n_candle"] += 1
+        b["_r"].append(s["r_beyond_stop"])
+        if s["rupees_beyond_stop_1_lot"] is not None:
+            b["_rs"].append(s["rupees_beyond_stop_1_lot"])
+    for b in families.values():
+        r, rs = b.pop("_r"), b.pop("_rs")
+        b["basis"] = "TAPE" if b["n_tape"] == b["n"] else "CANDLE" if b["n_candle"] == b["n"] else "MIXED"
+        b["r_beyond_stop"] = {"sum": round(sum(r), 3), "mean": round(sum(r) / len(r), 3), "max": max(r)}
+        b["rupees_beyond_stop_1_lot"] = {"sum": round(sum(rs), 2) if rs else None, "n": len(rs)}
+    return {"by_family": dict(sorted(families.items())), "tape_window_s": STOP_TAPE_WINDOW_S,
+            "label": STOP_SLIPPAGE_LABEL}
+
+
 def _total(rows: list[dict], key: str) -> dict:
     values = [r[key] for r in rows if _num(r.get(key)) is not None]
     return {"sum": round(sum(values), 3) if values else None, "n": len(values)}
@@ -582,7 +736,7 @@ def summarise(rows: list[dict]) -> dict:
             "excluded_from_live": excluded, "levels_invalid": invalid_levels,
             "comparisons": comparisons(live),
             "costs_r": _total(live, "costs_r_1_lot"), "carry": carry_summary(live), "journal": journal_summary(live),
-            "exit_efficiency": exit_efficiency_summary(live)}
+            "exit_efficiency": exit_efficiency_summary(live), "stop_slippage": stop_slippage_summary(live)}
 
 
 def plan_exit_time(session: date | None = None) -> tuple[time | None, str | None]:
@@ -599,9 +753,45 @@ def plan_exit_time(session: date | None = None) -> tuple[time | None, str | None
         return None, f"{PLAN_EXIT_SOURCE} not readable ({type(exc).__name__})"
 
 
+@functools.lru_cache(maxsize=2)
+def _load_tape(files: tuple):
+    from quote_tape import TapeReplay
+    return TapeReplay([Path(f[0]) for f in files])
+
+
+def session_tape(session: date, roots=_UNSET) -> tuple[object | None, dict]:
+    """T-859: the recorded quote tape of ``session`` (quote_tape files under ORCH_QUOTE_TAPE_DIR / INSIGHT_QUOTE_TAPE_DIR,
+    ``<root>/<YYYY-MM-DD>/``), read only, or (None, why). Cached per file size and mtime (a live tape grows)."""
+    if roots is _UNSET:
+        roots = [os.getenv(var, "").strip() for var in TAPE_DIR_VARS]
+    from quote_tape import TAPE_FILES
+    files, seen = [], set()
+    for root in [r for r in roots or [] if r]:
+        for name in TAPE_FILES:
+            path = Path(root) / session.isoformat() / name
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            if path.resolve() not in seen and stat.st_size > 0:
+                seen.add(path.resolve())
+                files.append((str(path), stat.st_size, stat.st_mtime_ns))
+    if not files:
+        return None, {"status": "UNAVAILABLE", "reason": "no quote tape for this session (ORCH_QUOTE_TAPE_DIR / "
+                                                         "INSIGHT_QUOTE_TAPE_DIR)", "files": 0}
+    try:
+        tape = _load_tape(tuple(sorted(files)))
+    except (OSError, ValueError) as exc:
+        _log.warning("session_outcomes_tape_unavailable error=%s", type(exc).__name__)
+        return None, {"status": "UNAVAILABLE", "reason": f"quote tape not readable ({type(exc).__name__})",
+                      "files": len(files)}
+    return tape, {"status": "OK", "reason": None, "files": len(files), "contracts": len(tape.symbols),
+                  "bad_lines": tape.bad_lines}
+
+
 def build(store, session: date | None = None, costs_cfg: dict | None = None, limit: int = 500,
           plan_exit=_UNSET, now: datetime | None = None, positions: list[dict] | None = None,
-          positions_reason: str | None = None) -> dict:
+          positions_reason: str | None = None, tape_roots=_UNSET) -> dict:
     session = session or today_ist()
     iso = session.isoformat()
     ideas = store.ideas(session=iso, limit=max(1, min(int(limit), 2000)), events="full")
@@ -609,13 +799,18 @@ def build(store, session: date | None = None, costs_cfg: dict | None = None, lim
     plan_reason = None
     if plan_exit is _UNSET:
         plan_exit, plan_reason = plan_exit_time(session)
+    # T-859: the tape is read only when an idea closed at its stop (most sessions' reads never touch it)
+    if any(e.get("type") == "STOP_HIT" for i in ideas for e in i.get("events") or []):
+        tape, tape_basis = session_tape(session, tape_roots)
+    else:
+        tape, tape_basis = None, {"status": "NOT_NEEDED", "reason": "no idea closed at its stop", "files": 0}
     # T-494: the journal lives in the idea database; a source without one (a fixture) says so and invents nothing
     has_journal = hasattr(store, "connect") and hasattr(store, "database_path")
     journals = (idea_journal.load(store, [i.get("idea_id") for i in ideas],
                                   [e.get("event_id") for i in ideas for e in i.get("events") or []])
                 if has_journal else {})
     rows = [build_row(idea, outcome_rows.get(idea.get("idea_id")), store.mode, costs_cfg,
-                      journals.get(idea.get("idea_id")), plan_exit, now) for idea in ideas]
+                      journals.get(idea.get("idea_id")), plan_exit, now, tape, plan_reason) for idea in ideas]
     # T-861: no card approved -> no recorded link; derive the take from the Tracker's personal positions (read model).
     # The Tracker lists today's positions only: another session would read every idea as "not taken", so no match.
     if positions is not None and session != (now.astimezone(IST).date() if now else today_ist()):
@@ -634,5 +829,6 @@ def build(store, session: date | None = None, costs_cfg: dict | None = None, lim
                                      {"status": "UNAVAILABLE", "reason": positions_reason or "Trade Tracker positions not read"}),
             "carry_basis": {"plan_exit_ist": plan_exit.strftime("%H:%M") if plan_exit else None,
                             "source": PLAN_EXIT_SOURCE, "reason": plan_reason},
+            "stop_slippage_basis": tape_basis,
             "costs_basis": "config/costs.yaml, fallback slippage" if costs_cfg is not None
             else "costs unavailable: no rupee figures"}

@@ -12,8 +12,9 @@ def test_client_disconnect_is_one_line_and_499(tmp_path, monkeypatch):
     lines = []
     monkeypatch.setattr(operations._log, "info", lambda msg, *a, **kw: lines.append((msg, kw)))
     app = create_app(make_settings(tmp_path / "o.sqlite3", insight=False))
-    route = next(r for r in app.routes if getattr(r, "path", "") == "/api/operations/events"
-                 and "POST" in getattr(r, "methods", set()))
+    from fastapi.routing import iter_route_contexts   # T-823: FastAPI >= 0.137 keeps included routers as a tree
+    route = next(r for r in iter_route_contexts(app.routes) if r.path == "/api/operations/events"
+                 and "POST" in (r.methods or set()))
 
     class Gone:
         client = type("C", (), {"host": "127.0.0.1"})()

@@ -117,12 +117,15 @@ def test_risk_budget_capital_snapshot_write_never_freezes_the_loop(tmp_path, mon
     monkeypatch.setattr(rbr, "fetch_margins", margins)
     now = datetime(2026, 10, 9, 6, 15, tzinfo=timezone.utc)   # 11:45 IST, the first stall
     try:
-        gap, (cfg, budget) = asyncio.run(_max_loop_gap(lambda: rbr.current_budget(now), repo.database_path))
+        # T-948: the snapshot is written by the capital-snapshot worker's pass (snapshot_once), not by the read
+        gap, stored = asyncio.run(_max_loop_gap(lambda: rbr.snapshot_once(now), repo.database_path))
+        cfg, budget = asyncio.run(rbr.current_budget(now))
     finally:
         capital_snapshot.bind(None)
         capital_snapshot.reset_memory()
     assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s while the capital snapshot waited for the lock"
     # T-882: the snapshot still stores the Kite base; there is no 1R any more
+    assert stored is True
     assert budget["equity"] == 100000.0 and budget["one_r"] is None and budget["equity_source"] == "KITE_MARGINS"
 
 

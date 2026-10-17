@@ -164,7 +164,10 @@ class DecisionEngine:
         self,
         refresh_results: list[dict[str, Any]] | None = None,
         analysis: dict[str, Any] | None = None,
+        persist: bool = True,
     ) -> dict[str, Any]:
+        """``persist=False`` (T-442, GET /decision on an empty database) builds the same decision and writes nothing:
+        no provenance row, no saved decision and no AIAD validation request."""
         self._log_mode_check()
         created_at = datetime.now(timezone.utc)
         all_snapshots: list[CanonicalMarketSnapshot] = []
@@ -303,9 +306,15 @@ class DecisionEngine:
                     "Independent live prices are within the configured tolerance."
                 )
 
-        risk_block = (
-            analysis.get("risk", {}).get("blocks") if analysis_ok else None
-        ) or reasons[:2]
+        # T-951: risk.reasons holds block CODES only (empty when nothing blocks). It used to fall back to the first two
+        # reason sentences ("CE bias: score 59 ...") on a cycle without blocks, and T-928's study counted those as hard
+        # blocks (47 ALLOWED cycles read as "0 passed"). The sentences are kept under risk.explanations.
+        risk_block = list((analysis.get("risk") or {}).get("blocks") or []) if analysis_ok else []
+        explanations = [r for r in reasons if r not in risk_block]
+        option_ev = (analysis or {}).get("insight_option_evidence") if analysis_ok else None
+        # T-951: why the option evidence was (un)available is stored with the decision (T-949 had to infer it).
+        option_evidence = ({k: option_ev.get(k) for k in ("status", "reason", "block") if option_ev.get(k) is not None}
+                           if isinstance(option_ev, dict) else None)
 
         decision = {
             "decision_id": str(uuid4()),
@@ -353,6 +362,8 @@ class DecisionEngine:
                 ),
                 "evaluation": analysis["risk"].get("decision") if analysis_ok else None,
                 "reasons": risk_block,
+                "explanations": explanations,
+                "option_evidence": option_evidence,
             },
             "regime": regime if analysis_ok else None,
             "direction": (
@@ -372,12 +383,15 @@ class DecisionEngine:
         # T-365 (P-001 / P-002): the code commit and the full effective-config id behind this decision; the config
         # files + env values behind the id are kept in this database (config_registry) for reconstruction.
         from orchestrator import provenance
-        provenance.record(self.repository.connect, self.settings.config_dir)
+        if persist:
+            provenance.record(self.repository.connect, self.settings.config_dir)
         decision.update({k: v for k, v in provenance.stamp(None, self.settings.config_dir).items() if k != 'data_source'})
         decision["forecast_id"] = (analysis.get("forecast") or {}).get("forecast_id") if analysis else None
         # T-409 / U1 + U5 guard: the release ALERT gate and the Tracker hand-off (tracked_setup) are no longer reachable
         # from this engine; a CONTEXT/NO_TRADE token can never become an entry. test_t409_nifty_context.py asserts it.
         assert decision["decision"] in {CONTEXT_DECISION, "NO_TRADE"}, decision["decision"]
+        if not persist:
+            return decision
         self.repository.save_decision(decision, evidence={
             "schema_version": "decision-evidence-v1",
             "configuration_version": decision["configuration_version"],

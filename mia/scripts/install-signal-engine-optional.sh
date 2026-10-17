@@ -19,7 +19,11 @@ OPT="$APP_DIR/requirements/signal-engine.optional.txt"
 LOCK="$APP_DIR/requirements/runtime.lock.txt"
 PIP="${SE_PIP:-$APP_DIR/.venv/bin/pip}"
 PY="${SE_PYTHON:-$APP_DIR/.venv/bin/python}"
-STAMP="$APP_DIR/.venv/.optional-hash"
+# The stamp lives in the venv being installed into (default $APP_DIR/.venv), so SE_PIP can provision another venv,
+# e.g. the release gate's (T-867, from the repo checkout):
+#   SE_NO_RUNUSER=1 SE_PIP=/opt/marketmind/mia/.venv/bin/pip SE_PYTHON=/opt/marketmind/mia/.venv/bin/python \
+#     bash mia/scripts/install-signal-engine-optional.sh "$PWD/mia"
+STAMP="$(dirname "$(dirname "$PIP")")/.optional-hash"
 
 say() { printf '       %s\n' "$*"; printf '%s\n' "$*" >>"$LOG" 2>/dev/null || true; }
 warn() { printf '\033[33m[WARN]\033[0m %s\n' "$*"; printf '[WARN] %s\n' "$*" >>"$LOG" 2>/dev/null || true; }

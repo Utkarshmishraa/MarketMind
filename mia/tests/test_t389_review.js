@@ -41,9 +41,9 @@ test('T-737 paper review labels firing, pending level, and watch state with thei
 test('T-400 step 4: design 9.1 lines from item.sizing, risk_day, stop_check, time_facts and exposure', () => {
   const m = monitor();
   // T-882: the server block has no lots by risk or capital and no R figures; the Kite cash binds
-  m.queue.items[0].sizing = {fit: 'FITS', lots_that_fit: 43, lots_that_fit_by_risk: null, lots_that_fit_by_cash: 43, lots_that_fit_by_capital: null, binding: ['cash'],
+  m.queue.items[0].sizing = {fit: 'FITS', lots_that_fit: 43, lots_that_fit_by_cash: 43, binding: ['cash'],
     text: 'Lots that fit: 43 (by cash 43). Binding: cash.', loss_per_lot_at_stop: 1300, costs_per_lot: 62.7, slippage_per_lot: 70.2,
-    loss_per_lot_all_in: 1432.9, loss_per_lot_all_in_r: null, worst_case_per_lot: 6512.4, worst_case_r: null, break_even_hit_rate_after_costs: 0.4861,
+    loss_per_lot_all_in: 1432.9, worst_case_per_lot: 6512.4, break_even_hit_rate_after_costs: 0.4861,
     break_even_hit_rate_before_costs: 0.4, break_even_target: 't1', one_lot_notional: 6500, unavailable: {}, notes: []};
   m.queue.items[0].risk_day = riskDay;
   m.queue.items[0].stop_check = {label: 'OK', text: 'Stop 60 pts = 1.58 ATR(15m) = 0.26 daily ATR: OK.'};

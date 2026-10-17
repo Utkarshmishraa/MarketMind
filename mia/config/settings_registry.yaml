@@ -132,9 +132,27 @@ settings:
   risk_class: SAFETY_LIMIT
   status: UNVALIDATED
   enforcement: NOT_ENFORCED
-  enforcement_evidence: 'T-874 (owner 16 Oct 2026: no personal rules): the value is null and nothing gates on it. The idea-gate opening_window check is in orchestrator/ideas/risk_gate.py REMOVED_CHECKS (skipped even if listed) and in no risk.yaml idea_gate.checks list; alerts.yaml opening_quiet.minutes is 0, so the alert quiet window does not read it either. orchestrator/risk.py only words its OPENING_SESSION_NO_TRADE message with it: that legacy NIFTY RiskEngine block follows the fixed 15-minute OPENING phase of orchestrator/session.py (_OPENING_MINUTES), not this setting.'
+  enforcement_evidence: 'T-874 (owner 16 Oct 2026: no personal rules): the value is null and nothing gates on it. The idea-gate opening_window check is in orchestrator/ideas/risk_gate.py REMOVED_CHECKS (skipped even if listed) and in no risk.yaml idea_gate.checks list; alerts.yaml opening_quiet.minutes is 0, so the alert quiet window does not read it either. orchestrator/risk.py does not read it: its OPENING_SESSION_NO_TRADE block follows the OPENING phase of orchestrator/session.py, whose length is the separate row limits.opening_phase (risk.yaml session_rules.opening_phase_minutes, ENFORCED, T-928).'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: limits.opening_phase
+  group: limits
+  source:
+    kind: yaml
+    file: mia/config/risk.yaml
+    path: session_rules.opening_phase_minutes
+  default: 15
+  label: Opening phase (no NIFTY entries)
+  meaning: 'House CONVENTION (T-928), no primary source: the first N minutes after the 09:15 continuous open are the OPENING phase, and the NIFTY decision engine blocks new entries in it. NSE price discovery is the 09:00-09:15 pre-open auction, which ends before 09:15; no NSE or SEBI rule restricts 09:15-09:30. Stock and option ideas are not blocked by it (their own rules start later). Kept at 15 until the owner decides from the replay study docs/reviews/2026-10/t928-opening-block.md.'
+  unit: minutes
+  range: 0-60 (0 = no opening phase; missing or invalid = market session UNKNOWN, no new entries)
+  risk_class: SAFETY_LIMIT
+  status: UNVALIDATED
+  enforcement: ENFORCED
+  enforcement_evidence: 'T-928: orchestrator/session.py opening_phase_minutes reads it into MarketSessionEngine; session_boundaries ends MarketSession.OPENING that many minutes after the INDEX open (invalid -> UNKNOWN, fail closed); orchestrator/pipeline.py passes is_opening_period to orchestrator/risk.py RiskEngine.evaluate, which adds the hard block OPENING_SESSION_NO_TRADE (not in _SOFT_CODES). Not an idea-gate check (opening_window is in REMOVED_CHECKS of orchestrator/ideas/risk_gate.py).'
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-874 / D-006: personal timing rules are not gates; this convention is kept only until the owner decides from the replay evidence. Was the literal session._OPENING_MINUTES.'
 - id: limits.last_entry_time
   group: limits
   source:
@@ -296,11 +314,11 @@ settings:
     path: option_quality.min_days_to_expiry
   default: 1
   label: Days to expiry (risk check)
-  meaning: Calendar days from the approval date to the contract expiry; fewer, or an expired contract, and the card cannot be approved (T-362 expiry check, not overridable).
+  meaning: 'Calendar days from the approval date to the contract expiry; fewer, or an expired contract, and the card cannot be approved (T-362 expiry check, not overridable). Only the expired-contract fail is a fact; the 1-day margin is a house CONVENTION (T-878): no primary source and not calibrated, changed only through a recorded replay study.'
   unit: days
   range: 0-5
   risk_class: TRADING_RULE
-  status: VALIDATED
+  status: UNCALIBRATED
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -547,7 +565,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Fitted to 15 external reference events: a hypothesis, not validated.'
+  note: 'Fitted to 15 external reference events: a hypothesis, not validated. min_days_to_expiry (6) is a house CONVENTION (T-878): no primary source and not calibrated; changed only through a recorded replay study.'
 - id: rules.option_idea_levels
   group: rules
   source:
@@ -575,6 +593,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'min_days_to_expiry (7) is a house CONVENTION (T-878): no primary source and not calibrated; changed only through a recorded replay study.'
 - id: rules.stock_idea_levels
   group: rules
   source:
@@ -2352,12 +2371,14 @@ settings:
     path: sources.nse_fo_ban.enabled
   default: true
   label: F&O ban list download
-  meaning: 'F&O ban list: stocks at 95 percent of the exchange position limit; only closing trades are allowed there. If the list cannot be loaded, stock F&O ideas are blocked.'
+  meaning: 'F&O ban list: stocks whose delta-adjusted (future equivalent) open interest is above 95 percent of the exchange position limit; until it is back at 80 percent or below, trades may only reduce an existing position, so no new stock F&O ideas are made there. Index derivatives have no such limit. If the list cannot be loaded, stock F&O ideas are blocked.'
+  note: 'Primary sources re-read 17 Oct 2026 (T-877): SEBI circular SEBI/HO/MRD/TPD-1/P/CIR/2025/79, 29 May 2025, effective 1 Oct 2025 (MWPL = lower of 15% of free float and 65x average daily delivery value, floor 10% of free float; 95% test on FutEq OI; ban-period trades must reduce FutEq OI end of day), https://www.sebi.gov.in/legal/circulars/may-2025/measures-for-enhancing-trading-convenience-and-strengthening-risk-monitoring-in-equity-derivatives_94293.html; NSE circular NSE/SURV/71090, 31 Oct 2025 (intraday MWPL snapshots from 3 Nov 2025), https://nsearchives.nseindia.com/content/circulars/SURV71090.pdf; 80% exit and no index MWPL unchanged in the SEBI Master Circular of 30 Dec 2024, Chapter 5, 3.3.2.1.2.3 and 1.3.2.1 / 2.3.2.1. MarketMind reads the NSE list (fo_secban.csv); it never computes MWPL.'
   unit: yes/no
   range: true | false
   risk_class: SAFETY_LIMIT
   status: VALIDATED
   enforcement: ENFORCED
+  enforcement_evidence: 'orchestrator/ideas/ban_gate.py (new stock F&O setups), orchestrator/ideas/risk_gate.py fo_ban (approval, not overridable), orchestrator/signal_router.py (gateway); a list not loaded for the day fails closed.'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.events_calendar
@@ -2844,6 +2865,21 @@ settings:
     catch_up: latest
     timeout_seconds: 1800
     max_retries: 1
+    require_output: true
+  - name: paper_ledger
+    config_error_exit_codes:
+    - 2
+    module: orchestrator.paper_ledger
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 75
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300
+    max_retries: 0
+    kite_heavy: false
     require_output: true
   - name: backtest_fetch
     config_error_exit_codes:

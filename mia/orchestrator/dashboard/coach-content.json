@@ -56,9 +56,9 @@
     },
     "stop_risk": {
       "label": "Stop risk (one lot)",
-      "why": "It is the rupee loss if the stop is hit, for one lot, with charges and slippage. Compare it with your 1R (Kite start-of-day cash x your risk percent). The system shows it; it does not enforce anything.",
-      "good": "Within your 1R, with room to spare.",
-      "bad": "Above your 1R. One lot already risks more than you planned.",
+      "why": "It is the rupee loss if the stop is hit, for one lot, with charges and slippage. Know this number before you take the trade. The system shows it; it does not enforce anything.",
+      "good": "Shown in rupees, with charges and slippage included, and a loss you can afford.",
+      "bad": "UNAVAILABLE, or a loss on one lot that you could not afford.",
       "if_bad": "Skip it. Never tighten the stop only to make the numbers fit: a stop that is too tight gets hit by normal noise."
     },
     "stop_distance": {
@@ -200,7 +200,7 @@
     "footer": "Information only. It never blocks or approves anything. The risk gate and your decision are separate.",
     "items": [
       {"id": "reward_risk", "field": "reward_risk", "label": "Reward : risk clears the minimum"},
-      {"id": "stop_risk", "field": "stop_risk", "label": "One lot's all-in stop risk is within your 1R"},
+      {"id": "stop_risk", "field": "stop_risk", "label": "One lot's all-in loss at the stop is known"},
       {"id": "quote", "field": "quote", "label": "Quote is OK"},
       {"id": "backtest", "field": "backtest", "label": "Backtest result is not negative after costs (n at least the minimum)"},
       {"id": "last_entry", "field": "time_of_day", "label": "Before the last entry time"},
@@ -281,7 +281,7 @@
       },
       {
         "mistake": "Oversizing",
-        "remedy": "One lot until the setup is validated. Risk 1 percent of your equity or less per trade while learning. Your 1R is computed from your Kite start-of-day cash and your risk percent; it is information only and the system does not enforce it."
+        "remedy": "One lot until the setup is validated. Check the rupee loss on one lot at the stop (charges and slippage included) before you take it; the system shows it as a fact and does not enforce anything."
       },
       {
         "mistake": "Ignoring liquidity",

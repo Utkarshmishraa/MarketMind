@@ -42,13 +42,13 @@ test('closed trade without a side or charges: never guesses "bought"; UNKNOWN st
   assert.equal(p.ladder, null, 'fewer than three prices: no ladder');
 });
 
-test('open position: sentence, the loss at the stop in ₹ and R (1R named), the ladder highest first', () => {
+test('open position: sentence, the loss at the stop in ₹ (no personal 1R, T-924), the ladder highest first', () => {
   const pos = {side: 'BUY', quantity: 65, lots: 1, lot_size: 65, avg_price: 100, ltp: 112, pnl: 780, stop: 90, current_stop: 90, targets: [130, 150], r_multiple_now: 1.2};
-  const p = F.plainPosition(pos, {oneR: 6000});
+  const p = F.plainPosition(pos, {oneR: 6000});   // an old caller's oneR is ignored (T-882 / T-924)
   assert.equal(p.sentence, 'You bought 1 lot (65 qty) at ₹100.00 (average). It is now ₹112.00 — open profit ₹780 before charges (+1.20 trade R).');
-  assert.equal(p.risk.text, 'If the price falls to the stop ₹90.00, you lose about ₹650 before charges = 0.11 R (1 R = your planned risk per trade, ₹6,000).');
+  assert.equal(p.risk.text, 'If the price falls to the stop ₹90.00, you lose about ₹650 before charges.');
   const withLeg = F.plainPosition(pos, {oneR: 6000, leg: {pnl_at_stop: -724.5}});
-  assert.match(withLeg.risk.text, /you lose about ₹724\.5 including charges = 0\.12 R/);
+  assert.match(withLeg.risk.text, /you lose about ₹724\.5 including charges\.$/);
   assert.deepEqual(p.ladder.map(r => [r.label, r.value, r.rupees]), [['Target 2', '150.00', '+₹3,250'], ['Target 1', '130.00', '+₹1,950'], ['Now', '112.00', '+₹780'], ['Entry', '100.00', ''], ['Stop', '90.00', '−₹650']]);
   const sold = F.plainPosition({...pos, side: 'SELL', stop: 110, current_stop: 110, ltp: 95, pnl: 325}, {oneR: 6000});
   assert.match(sold.sentence, /^You sold 1 lot/);
@@ -72,7 +72,7 @@ test('idea: the entry condition in words, per-lot rupees, advisory risk; no appr
   assert.equal(p.sentence, 'The idea: enter only if the premium trades above ₹100.00. Stop ₹80.00, first target ₹130.00. If the stop is hit, 1 lot loses about ₹1,300 before charges.');
   assert.equal(p.cards.find(c => c.label === 'Stop ₹').sub, '−₹1,300 per lot');
   const r = F.plainIdeaRisk({loss_per_lot_all_in: 1432.9, loss_per_lot_all_in_r: 0.24, lots_that_fit: 1, worst_case_per_lot: 6512.4}, 6000);
-  assert.equal(r.sentence, 'With 1 lot, if the stop is hit you lose about ₹1,432.9 including charges and slippage = 0.24 R (1 R = your planned risk per trade, ₹6,000).');
+  assert.equal(r.sentence, 'With 1 lot, if the stop is hit you lose about ₹1,432.9 including charges and slippage.');
   assert.equal(r.cards.find(c => c.label === 'Lots that fit').sub, 'advisory only');
   // T-882: no '1 R' key card (no personal risk budget); the facts card is the cash one lot costs
   assert.equal(F.plainIdeaRisk({}, null).cards.find(c => c.label === 'Cash per lot').value, 'UNKNOWN');

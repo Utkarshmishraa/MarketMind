@@ -10,6 +10,8 @@ from orchestrator.ideas import router as ideas_router
 from orchestrator.tests.test_t262_monitor_load import MONITOR, client  # noqa: F401 - the shared fixture
 
 
+# T-442 (17 Oct): a GET /monitor no longer runs the lapse sweep (only the worker pass writes), so the
+# build.prepare.sweep stage is not part of a read any more.
 def test_t866_slow_build_logs_every_stage(client, monkeypatch, caplog):  # noqa: F811
     c, _store, _tracker = client
     monkeypatch.setattr(ideas_router, "MONITOR_SLOW_SECONDS", 0.0)   # every build counts as slow
@@ -19,7 +21,7 @@ def test_t866_slow_build_logs_every_stage(client, monkeypatch, caplog):  # noqa:
     assert len(lines) == 1, lines                                    # old code: no timing line at all
     line = lines[0]
     assert re.search(r"total_s=\d+\.\d{3}", line)
-    for stage in ("build=", "build.prepare=", "build.prepare.sweep=", "build.read=", "build.finish=", "build.tracker=",
+    for stage in ("build=", "build.prepare=", "build.read=", "build.finish=", "build.tracker=",
                   "quote_feed=", "render="):   # step 2: the build itself is split (live 16 Oct: build was 0.5 s of 0.52)
         assert stage in line, line
 

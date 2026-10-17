@@ -81,7 +81,7 @@ class KiteProvider:
         return await self.data.indices()
 
     async def option_chain(self, symbol: str, expiry: str | None = None) -> dict:
-        return await self.data.option_chain(symbol, expiry)
+        return await self.data.option_chain_served(symbol, expiry)   # T-951: never waits behind a Kite rebuild
 
     async def option_candles(self, symbol, strike, option_type, interval) -> dict:
         return await self.data.option_candles(symbol, strike, option_type, interval)

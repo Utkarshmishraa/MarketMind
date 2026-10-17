@@ -179,6 +179,23 @@ jobs:
     require_output: true                      # T-252: 0 labelled of N entered ideas is FAILED
 
 
+  - name: paper_ledger
+    # T-829: PAPER / SIMULATED ledger of every entered idea of the session (1 lot at the card's entry / stop / targets,
+    # recorded quote else candle fills, basis labelled) into <db stem>-paper-ledger.sqlite3 next to the trading
+    # database. Local data only, no Kite call, never an order. Idempotent per session; also re-settles earlier
+    # sessions whose rows were still OPEN. Scored by GET /api/orchestrator/paper-ledger (T-830).
+    module: orchestrator.paper_ledger
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 75}      # 16:45 IST, after scoreboard
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300                      # local reads, seconds in practice; fits the unit's TimeoutStartSec
+    max_retries: 0                            # a transient failure is retried by later passes (T-930 back-off)
+    kite_heavy: false
+    config_error_exit_codes: [2]              # T-930: idea database not found: not retried
+    require_output: true                      # expected = entered ideas; a session with none is not a failure
+
+
   - name: backtest_fetch
     # T-190: incremental Kite history for the per-trade backtest (underlying day / 5-minute / 1-minute bars of
     # the F&O universe + live option contracts). Resumable; stops itself inside the 08:45-15:45 IST blackout

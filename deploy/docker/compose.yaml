@@ -150,6 +150,8 @@ services:
       SIGNAL_ENGINE_URL: http://signal-engine:8005
       # T-914: after a Kite login Athena asks the Tracker for an immediate positions read.
       TRADE_TRACKER_URL: http://tracker:8002
+      # T-490: Athena refuses the Kite login / token exchange unless this is 'live' (resolved on the host, T-917).
+      MARKETMIND_ROLE: ${MARKETMIND_ROLE:-}
     volumes:
       # T-795: the AIAD client token (read-only), for Athena's AI features.
       - type: bind

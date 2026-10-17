@@ -191,11 +191,13 @@ def test_body_is_unchanged_for_the_same_state(client):
     tracker.items = [position("p1", "Y26OCT100CE", "10:02"), position("p2", "Z26OCT100CE", "09:30"),
                      position("p3", "W26OCT100CE", "09:20", status="CLOSED"),
                      position("p4", "V26OCT100CE", None, first_seen="09:15")]
-    first = c.get(MONITOR)
-    assert first.status_code == 200 and first.headers["content-type"] == "application/json"
 
     async def no_gate(items):
         return None
+    # T-442: auto-link is the server-side worker pass (a GET never writes); run it once, then read
+    asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), no_gate, bookkeeping=True))
+    first = c.get(MONITOR)
+    assert first.status_code == 200 and first.headers["content-type"] == "application/json"
     direct = asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), no_gate))
     assert direct["queue"]["items"] == [] and direct["queue"]["blocked"] == []   # nothing for the gate to annotate
     direct = {**direct, "quote_feed": QUOTE_FEED}
@@ -204,6 +206,6 @@ def test_body_is_unchanged_for_the_same_state(client):
                                        separators=(",", ":")).encode("utf-8")
     body = first.json()
     assert body["counts"]["active"] == 3 and body["waiting"][0]["idea_id"] == "a"
-    assert body["active"][0]["link"]["idea_id"] == "b"         # auto-linked on the read, as before
+    assert body["active"][0]["link"]["idea_id"] == "b"         # auto-linked by the worker pass (T-442: not the read)
     again = c.get(MONITOR)
     assert again.content == first.content

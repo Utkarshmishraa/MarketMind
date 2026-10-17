@@ -3,7 +3,7 @@ from __future__ import annotations
 import httpx
 from datetime import date
 from datetime import date as _date, timedelta as _td
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 
 from src.dto.broker_dto import BrokerAccountCreateDTO
@@ -72,6 +72,20 @@ def _is_stale_request_token_message(message: str) -> bool:
     return ("token is invalid or has expired" in msg) or ("request token is invalid or has expired" in msg)
 
 
+def _live_machine_only() -> None:
+    """T-490: save key/secret, open Kite login and the token exchange run only on the live machine (CLAUDE.md "No
+    Kite on the dev machine": Kite allows one session per API key, so a dev login logs the live machine out).
+    Unknown role fails closed. Disconnect and status stay available everywhere."""
+    from src.services.machine_role import kite_login_refusal
+
+    reason = kite_login_refusal()
+    if reason:
+        raise HTTPException(status_code=403, detail=reason)
+
+
+_LIVE_ONLY = [Depends(_live_machine_only)]
+
+
 @router.get("/broker/accounts")
 def broker_list() -> list[dict]:
     return _facade().broker_config_service.list_accounts()
@@ -130,7 +144,7 @@ def kite_status() -> dict:
     return _facade().kite_auth_service.get_status()
 
 
-@router.post("/broker/kite/credentials")
+@router.post("/broker/kite/credentials", dependencies=_LIVE_ONLY)
 def kite_save_credentials(payload: dict) -> dict:
     """T-083: store the Kite app key + secret server-side before the OAuth redirect (never echoed)."""
     try:
@@ -141,7 +155,7 @@ def kite_save_credentials(payload: dict) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.get("/broker/kite/login")
+@router.get("/broker/kite/login", dependencies=_LIVE_ONLY)
 def kite_login() -> RedirectResponse:
     """T-147: redirect the user-navigated browser to Kite login; the key never appears in a JSON body."""
     url = _facade().kite_auth_service.saved_login_url()
@@ -150,7 +164,7 @@ def kite_login() -> RedirectResponse:
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
 
-@router.post("/broker/kite/connect")
+@router.post("/broker/kite/connect", dependencies=_LIVE_ONLY)
 def kite_connect(payload: dict) -> dict:
     facade = _facade()
     api_key = str(payload.get("api_key", "")).strip()
@@ -174,7 +188,7 @@ def kite_connect(payload: dict) -> dict:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@router.post("/broker/kite/complete")
+@router.post("/broker/kite/complete", dependencies=_LIVE_ONLY)
 def kite_complete(payload: dict) -> dict:
     facade = _facade()
     request_token = str(payload.get("request_token", "")).strip()

@@ -315,6 +315,37 @@ def _sweep(store, now: datetime, today: date, catalogue_rows, cfg: dict, before:
     return lapsed
 
 
+def project_lapses(store, items: list[dict], now: datetime | None = None, catalogue_rows=None,
+                   cfg: dict | None = None) -> list[tuple[str, str]]:
+    """T-442: the lapse sweep's verdict at read time, written nowhere. Every PENDING queue item in ``items`` whose window
+    has passed is changed IN PLACE to exactly what the sweep would store (status LAPSED, decided_at, decision_note
+    'lapsed: <reason>', forward_status NOT_FORWARDED, one history entry), so a GET never shows an expired item as
+    approvable while the database keeps it until the background sweep (monitoring.sweep_seconds) records the lapse.
+    Same rule as ``sweep`` (lapse_reason); live store only. Returns [(event_id, reason)] of the projected rows."""
+    if getattr(store, "mode", "LIVE") != "LIVE":
+        return []
+    candidates = [i for i in items if i.get("status") == PENDING]
+    if not candidates:
+        return []
+    cfg = cfg or load_monitoring()
+    now = now or clock()
+    today = now.astimezone(IST).date()
+    ideas = store.ideas_by_id((i.get("payload") or {}).get("idea_id") for i in candidates)
+    out: list[tuple[str, str]] = []
+    at = _iso(now)
+    for item in candidates:
+        reason = lapse_reason(item, ideas.get((item.get("payload") or {}).get("idea_id")), now, cfg,
+                              _item_contract(item, catalogue_rows, today))
+        if not reason:
+            continue
+        note = (reason if reason.startswith("lapsed: ") else f"lapsed: {reason}")[:500]   # Inbox.lapse's note
+        item["history"] = [*(item.get("history") or []),
+                           {"at": at, "from": PENDING, "to": LAPSED, "note": note, "by": "lapse sweep (due, not yet stored)"}]
+        item.update(status=LAPSED, decided_at=at, decision_note=note, forward_status="NOT_FORWARDED")
+        out.append((item["event_id"], reason))
+    return out
+
+
 def migrate_backlog(store, now: datetime | None = None) -> int:
     """T-229 migration 2 (D4, one-off and idempotent): the pre-today pending backlog lapses by the same rule as the
     sweep (a status change with reason; history kept; Inbox.restore undoes it). A stock idea still inside its N-session
@@ -391,19 +422,7 @@ def _lapse_waiting(store, now: datetime, cfg: dict, catalogue_rows) -> list[str]
     ideas = store.ideas_by_id(link["idea_id"] for link in waiting)
     today = now.astimezone(IST).date()
     for link in waiting:
-        idea = ideas.get(link["idea_id"])
-        reason = None
-        if idea is not None and idea.get("status") not in cfg["actionable"]:
-            last = next((e["type"] for e in reversed(idea.get("events") or [])), None)
-            reason = "idea expired" if idea.get("status") == "EXPIRED" else f"idea invalidated ({last or idea.get('status')})"
-        if reason is None and idea is not None and idea.get("contract"):
-            check = contract_check(idea["contract"], catalogue_rows if link["session"] == today.isoformat() else None,
-                                   today)
-            if check and check["state"] in NOT_LIVE:
-                reason = f"contract {check['state']} ({check['reason']})"
-        lapse_at = _parse(link.get("lapse_at"))
-        if reason is None and lapse_at is not None and now >= lapse_at:
-            reason = "end of session"
+        reason = _waiting_lapse_reason(link, ideas.get(link["idea_id"]), now, today, cfg, catalogue_rows)
         if reason:
             try:
                 store.transition_link(link["link_id"], "LAPSED", only_from=("WAITING_ENTRY",), reason=f"lapsed: {reason}",
@@ -413,6 +432,44 @@ def _lapse_waiting(store, now: datetime, cfg: dict, catalogue_rows) -> list[str]
                 continue
     if out:
         _log.info("links_lapsed count=%d", len(out))
+    return out
+
+
+def _waiting_lapse_reason(link: dict, idea: dict | None, now: datetime, today: date, cfg: dict,
+                          catalogue_rows) -> str | None:
+    """Why a WAITING_ENTRY link has lapsed at ``now`` (one rule for the sweep and the T-442 read-time projection)."""
+    if idea is not None and idea.get("status") not in cfg["actionable"]:
+        last = next((e["type"] for e in reversed(idea.get("events") or [])), None)
+        return "idea expired" if idea.get("status") == "EXPIRED" else f"idea invalidated ({last or idea.get('status')})"
+    if idea is not None and idea.get("contract"):
+        check = contract_check(idea["contract"], catalogue_rows if link["session"] == today.isoformat() else None, today)
+        if check and check["state"] in NOT_LIVE:
+            return f"contract {check['state']} ({check['reason']})"
+    lapse_at = _parse(link.get("lapse_at"))
+    if lapse_at is not None and now >= lapse_at:
+        return "end of session"
+    return None
+
+
+def project_link_lapses(store, links: list[dict], now: datetime, cfg: dict, catalogue_rows=None) -> set[str]:
+    """T-442: the WAITING_ENTRY links ``lapse_waiting`` would lapse now, shown LAPSED in place (state, state_reason,
+    closed_at, updated_at, one history entry) and written nowhere. Returns their link ids."""
+    waiting = [link for link in links if link.get("state") == "WAITING_ENTRY"]
+    if not waiting:
+        return set()
+    ideas = store.ideas_by_id(link["idea_id"] for link in waiting)
+    today = now.astimezone(IST).date()
+    at, out = _iso(now), set()
+    for link in waiting:
+        reason = _waiting_lapse_reason(link, ideas.get(link["idea_id"]), now, today, cfg, catalogue_rows)
+        if not reason:
+            continue
+        note = f"lapsed: {reason}"[:300]
+        link["history"] = [*(link.get("history") or []),
+                           {"at": at, "from": "WAITING_ENTRY", "to": "LAPSED", "basis": None, "note": note,
+                            "by": "lapse sweep (due, not yet stored)", "position_id": link.get("position_id")}]
+        link.update(state="LAPSED", state_reason=note, closed_at=at, updated_at=at)
+        out.add(link["link_id"])
     return out
 
 
@@ -753,14 +810,20 @@ def _silenced(store, today) -> dict | None:
 
 async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotate: Callable[[list], Awaitable[None]],
                         segment: str | None = None, now: datetime | None = None,
-                        persist_early_exit: bool = False) -> dict:
-    """GET /api/orchestrator/monitor body (§3). Runs the lapse sweep, link lapses, auto-link and link closing first.
-    ``persist_early_exit`` is True only for the server-side early-exit worker; the browser GET never writes warnings.
+                        persist_early_exit: bool = False, bookkeeping: bool | None = None) -> dict:
+    """GET /api/orchestrator/monitor body (§3).
+    ``persist_early_exit`` is True only for the server-side early-exit worker (early_exit.run_once, every
+    worker_interval_seconds): that pass alone writes, running the lapse sweep, link lapses, auto-link and link closing
+    first and filing early-exit warnings. T-442: the browser GET (False) never writes anything; it shows due lapses of
+    queue items and waiting links as the sweep would store them (project_lapses / project_link_lapses) and leaves
+    auto-link and link closing to that worker pass. ``bookkeeping`` (default: ``persist_early_exit``) runs those
+    bookkeeping writes without filing early-exit warnings (tests of the link mechanics).
 
     T-262: every synchronous part (config read, SQLite reads and writes, early-exit evaluation, the version hash) runs
     in a worker thread, in the same order as before; only the Tracker read and ``annotate`` (both async) run on the
     event loop. The loop is never held for the whole read, so /health and other requests answer while it runs."""
     rows, loaded_at = catalogue if catalogue else (None, None)
+    writes = persist_early_exit if bookkeeping is None else bookkeeping
     # T-262: the Tracker read (0.2-0.4 s live) runs while the lapse sweep runs in its thread; the sweep never uses the
     # positions, so the order of the bookkeeping is unchanged. The timeout comes from the same config, read first.
     # T-866: each step is timed (stage_timing; a no-op unless the caller started a build's stage dict)
@@ -773,34 +836,40 @@ async def build_monitor(store,tracker_url: str | None, catalogue: tuple, annotat
         finally:
             stage_timing.lap("build.tracker", t)
     (cfg, now), (body, tracker_reason) = await asyncio.gather(
-        asyncio.to_thread(stage_timing.timed, "build.prepare", _monitor_prepare, store, now, rows, cfg), tracker())
+        asyncio.to_thread(stage_timing.timed, "build.prepare", _monitor_prepare, store, now, rows, cfg,
+                          writes), tracker())
     state = await asyncio.to_thread(stage_timing.timed, "build.read", _monitor_read, store, cfg, now, rows, body,
-                                    persist_early_exit)
+                                    persist_early_exit, writes)
     await annotate(state["pending"])
     return await asyncio.to_thread(stage_timing.timed, "build.finish", _monitor_finish, store, cfg, now, rows, loaded_at,
                                    segment, tracker_reason, state)
 
 
-def _monitor_prepare(store, now: datetime | None, rows, cfg: dict | None = None) -> tuple[dict, datetime]:
-    """Config, clock, then the lapse sweep and link lapses (the bookkeeping this read has always run first)."""
+def _monitor_prepare(store, now: datetime | None, rows, cfg: dict | None = None,
+                     writes: bool = False) -> tuple[dict, datetime]:
+    """Config, clock, then (the worker pass only, T-442) the lapse sweep and link lapses."""
     cfg = cfg or load_monitoring()
     now = now or clock()
-    stage_timing.timed("build.prepare.sweep", sweep, store, now, rows, cfg)
-    stage_timing.timed("build.prepare.lapse_waiting", lapse_waiting, store, now, cfg, rows)
+    if writes:
+        stage_timing.timed("build.prepare.sweep", sweep, store, now, rows, cfg)
+        stage_timing.timed("build.prepare.lapse_waiting", lapse_waiting, store, now, cfg, rows)
     return cfg, now
 
 
-def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, persist_early_exit: bool) -> dict:
+def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, persist_early_exit: bool,
+                  writes: bool | None = None) -> dict:
     """Auto-link, link closing and the active / closed / waiting rows, then the pending queue rows to annotate."""
+    writes = persist_early_exit if writes is None else writes
     today = now.astimezone(IST).date()
     positions = list(body["items"]) if body else []
     by_id = {p["id"]: p for p in positions if p.get("id")}
     ambiguous: dict[str, list[str]] = {}
-    if body is not None:
+    if body is not None and writes:   # T-442: link writes belong to the worker pass, never to a GET
         ambiguous = auto_link(store, positions, now, cfg)
         close_links(store, by_id, now)
 
     links = store.links()
+    lapsed_links = set() if writes else project_link_lapses(store, links, now, cfg, rows)
     entered = {link["position_id"]: link for link in links if link["state"] == "ENTERED" and link.get("position_id")}
     waiting_links = [link for link in links if link["state"] == "WAITING_ENTRY"]
     # T-262: compact events (every event and its type kept; only message texts and heavy detail keys left out). This
@@ -940,7 +1009,11 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                         "ambiguous": len(same) > 1})
 
     pending = store.inbox.select(statuses=[PENDING], categories=cfg["queue_categories"], limit=100000)
-    return {"active": active, "closed_today": closed_today, "waiting": waiting, "pending": pending}
+    if not writes:   # T-442: a due lapse leaves the queue at once, as after the sweep; nothing is written
+        due = {event_id for event_id, _ in project_lapses(store, pending, now, rows, cfg)}
+        pending = [i for i in pending if i["event_id"] not in due]
+    return {"active": active, "closed_today": closed_today, "waiting": waiting, "pending": pending,
+            "lapsed_links": lapsed_links}
 
 
 def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: str | None, tracker_reason: str | None,
@@ -963,7 +1036,8 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     # 9 Oct 2026 (demo review): a staged idea sends IDEA ("buy above X") and later ACTIVATED; both are entry rows. Once
     # the user approved one, the other is the SAME idea: it is marked (display only; its status is unchanged and it
     # lapses by the usual rule) so the desk never offers it as a second trade to approve.
-    open_links = {link["idea_id"]: link for link in store.links(states=("WAITING_ENTRY", "ENTERED"))}
+    open_links = {link["idea_id"]: link for link in store.links(states=("WAITING_ENTRY", "ENTERED"))
+                  if link["link_id"] not in state.get("lapsed_links", ())}
     for item in pending:
         link = open_links.get((item.get("payload") or {}).get("idea_id"))
         if link is not None and link["inbox_event_id"] != item["event_id"]:

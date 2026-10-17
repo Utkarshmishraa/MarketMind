@@ -20,7 +20,9 @@ export async function middleware(request) {
     secFetchSite: request.headers.get('sec-fetch-site'),
     host: request.headers.get('host'),
   }, allowedOrigins());
-  if (pathname.startsWith('/api/') && crossSite) return refuse(403, `Refused: ${crossSite}`);
+  // T-367: the proxied backend paths too, BEFORE the Origin rewrite below; otherwise a foreign Origin would be
+  // replaced by the loopback one and the backend's own Origin check could no longer see it.
+  if ((pathname.startsWith('/api/') || PROXIED_PATHS.test(pathname)) && crossSite) return refuse(403, `Refused: ${crossSite}`);
 
   // Backends only accept loopback origins. The browser request has already passed the same-origin check;
   // rewrite the origin on same-origin service proxies while retaining the backend's existing protections.

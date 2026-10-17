@@ -23,6 +23,7 @@ def no_background_idea_scans(monkeypatch):
     monkeypatch.setenv("APPROVAL_INBOX_URL", "")
     monkeypatch.delenv("NOTIFICATION_FORWARDING_ENABLED", raising=False)
     monkeypatch.setenv("DECISION_SCHEDULER_ENABLED", "false")   # T-250: the server-side cycle must not run in unit tests
+    monkeypatch.setenv("CAPITAL_SNAPSHOT_WORKER_ENABLED", "false")   # T-948: no Kite margins read in unit tests
     monkeypatch.setenv("OPERATIONS_SUMMARY_CACHE_SECONDS", "0")
 
 

@@ -58,6 +58,10 @@ _INCREMENTAL_REFRESH_DAYS: int = int(os.environ.get("CANDLE_INCREMENTAL_REFRESH_
 # shortened it), allow one backfill fetch to reach further back — but only if
 # the gap is worth a request (avoids re-requesting for a few missing days).
 _BACKFILL_GAP_TOLERANCE_DAYS: int = 10
+# T-933: EQ tradingsymbol -> instrument_token per exchange, built from one instrument-dump download and reused for
+# this long (Kite publishes the dump once a day). A failed download is not cached.
+_INSTRUMENT_TOKEN_TTL_SECONDS: int = int(os.environ.get("CANDLE_INSTRUMENT_TOKEN_TTL_SECONDS", "3600"))
+_INSTRUMENT_TOKENS: dict[str, tuple[float, dict[str, int]]] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -647,19 +651,35 @@ def _resolve_kite_instrument_token(symbol: str, api_key: str, access_token: str)
         except Exception:
             pass
 
-    # 2. Kite instruments dump (NSE then BSE)
+    # 2. Kite instruments dump (NSE then BSE), downloaded once per TTL instead of per symbol (T-933)
     for exchange in ("NSE", "BSE"):
         try:
-            for row in insight_data_client.instruments(exchange):
-                if (
-                    row.get("tradingsymbol", "").upper() == symbol
-                    and row.get("instrument_type", "") == "EQ"
-                ):
-                    return int(row["instrument_token"])
+            token = _equity_tokens(exchange, insight_data_client).get(symbol)
+            if token:
+                return token
         except Exception as exc:
             log.debug("data_fetcher: Insight instruments/%s lookup error: %s", exchange, exc)
 
     return None
+
+
+def _equity_tokens(exchange: str, insight_data_client) -> dict[str, int]:
+    import time
+
+    cached = _INSTRUMENT_TOKENS.get(exchange)
+    if cached and time.monotonic() - cached[0] < _INSTRUMENT_TOKEN_TTL_SECONDS:
+        return cached[1]
+    tokens: dict[str, int] = {}
+    for row in insight_data_client.instruments(exchange):
+        if row.get("instrument_type", "") == "EQ" and row.get("instrument_token"):
+            tokens.setdefault(str(row.get("tradingsymbol", "")).upper(), int(row["instrument_token"]))
+    _INSTRUMENT_TOKENS[exchange] = (time.monotonic(), tokens)
+    return tokens
+
+
+def is_known_missing(symbol: str) -> bool:
+    """True while the no-data marker says every candle source recently had nothing for *symbol* (T-933)."""
+    return _is_nodata_cached(str(symbol or "").upper().strip())
 
 
 def _fetch_kite(

@@ -521,4 +521,5 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
         """The dashboard's Engine strip (served here so the shared /{name}.js allow-list stays untouched)."""
         return FileResponse(Path(__file__).resolve().parent / "dashboard" / "engine-strip.js", media_type="text/javascript")
 
+    router.ensure_schema = ensure   # T-948: api.py's startup creates engine_signals, so a first GET finds it made
     return router

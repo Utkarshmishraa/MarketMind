@@ -107,7 +107,10 @@ def simulated_eligible_evidence(monkeypatch):
 
 
 def build(store, now: str):
-    return asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), _no_gate, now=at(now)))
+    # T-442: the bookkeeping (sweep, link lapses, auto-link, link closing) is the server-side worker pass; a GET never
+    # writes. These tests drive that pass (bookkeeping=True) and read the body it builds.
+    return asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), _no_gate, now=at(now),
+                                             bookkeeping=True))
 
 
 def approve(store, idea: Idea, when: str) -> dict:

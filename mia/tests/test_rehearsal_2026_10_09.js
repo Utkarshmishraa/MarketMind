@@ -38,7 +38,7 @@ const src = fs.readFileSync(path.join(__dirname, '../orchestrator/dashboard/dash
   const end = src.indexOf('\n}\n', start) + 3;
   const nodes = {};
   const document = {getElementById: id => (nodes[id] = nodes[id] || {textContent: '—', title: '', className: ''})};
-  const ctx = {document};
+  const ctx = {document, window: {MIA_FMT: F}};   // T-938: the tooltip time is the desk's IST stamp
   vm.runInNewContext(`${src.slice(start, end)}; this.fn = renderNiftyFromIndices;`, ctx);
   return {fn: ctx.fn, nodes};
 }
@@ -48,7 +48,7 @@ test('NIFTY header: the Kite index quote (as BANKNIFTY) when there is no pipelin
   fn({indices: [{symbol: 'NIFTY', last: 24812.35, change: -41.2, timestamp: '2026-10-08T15:29:59+05:30'}, {symbol: 'BANKNIFTY', last: 54515.05}]});
   assert.equal(nodes['nifty-price'].textContent, (24812.35).toLocaleString('en-IN', {maximumFractionDigits: 2}));
   assert.equal(nodes['nifty-change'].textContent, '−41.20');
-  assert.match(nodes['nifty-price'].title, /Kite via MIA Insight data .* as of 2026-10-08T15:29:59/);
+  assert.match(nodes['nifty-price'].title, /Kite via MIA Insight data .* as of 08 Oct 15:29 IST$/);   // T-938: never raw ISO
   fn({indices: [{symbol: 'BANKNIFTY', last: 54515.05}], orchestrator: {note: 'Kite not logged in'}});
   assert.equal(nodes['nifty-price'].textContent, '—');
   assert.equal(nodes['nifty-price'].title, 'NIFTY unavailable: no pipeline candle yet and no Kite index quote (Kite not logged in)');

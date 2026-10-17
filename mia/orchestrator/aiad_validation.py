@@ -136,6 +136,9 @@ def _ensure_schema(repository) -> None:
     _schema_ready.add(key)
 
 
+ensure_schema = _ensure_schema   # T-948: api.py's startup creates ai_validations, so GET /ai-validations finds it made
+
+
 def _write(repository, row: dict[str, Any]) -> None:
     _ensure_schema(repository)
     cols = ", ".join(row)

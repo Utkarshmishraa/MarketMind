@@ -223,12 +223,17 @@ class RiskEngine:
         if ctx.direction_strength == "WEAK":
             issues.append("WEAK_DIRECTION_SIGNAL")
             human.append("Directional signal strength is WEAK — no edge identified")
-        # T-905 / D-19: no '15' fallback (the yaml value is null since T-874; the old message printed "first None minutes")
-        opening_minutes = session.get("opening_session_no_trade_minutes")
+        # T-905 / D-19: no '15' fallback. T-928: the block follows the OPENING phase of orchestrator/session.py, whose length
+        # is risk.yaml session_rules.opening_phase_minutes, a house CONVENTION (no primary source; kept unchanged until the
+        # owner decides from docs/reviews/2026-10/t928-opening-block.md). opening_session_no_trade_minutes (null since
+        # T-874) is a different, removed setting and is not read here.
+        opening_minutes = session.get("opening_phase_minutes")
         if ctx.is_opening_period:
             issues.append("OPENING_SESSION_NO_TRADE")
-            window = f"the first {opening_minutes} minutes" if opening_minutes is not None else "the opening no-trade window"
-            human.append(f"Within {window} of the session — no entries allowed")
+            window = (f"the opening phase ({opening_minutes} minutes after the open; house CONVENTION, "
+                      f"risk.yaml session_rules.opening_phase_minutes)" if opening_minutes is not None
+                      else "the opening phase")
+            human.append(f"Within {window} — no entries allowed")
 
         if minutes_to_close is not None:
             if minutes_to_close < 15:

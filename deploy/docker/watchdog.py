@@ -23,6 +23,7 @@ Exit 0 ok, 1 warn (restart done, disk warn, handover), 2 fail (disk fail).
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import shutil
@@ -40,6 +41,26 @@ DIAG_SERVICES = {"orchestrator"}          # services that get a stack dump + log
 MAINTENANCE_MAX_S = 7200
 HOUR = 3600.0
 GIB = 1024 ** 3
+REDACT_MODULE = ROOT / "mia" / "market_observability" / "redact.py"
+WITHHELD = "[log capture withheld: the shared redaction (mia/market_observability/redact.py) could not be loaded]\n"
+
+
+def _load_redactor(path: Path = REDACT_MODULE):
+    """T-490: the ONE redaction engine (market_observability), loaded by file so this host script stays free of the
+    mia package; None when it cannot load (the caller then withholds the text instead of writing it raw)."""
+    try:
+        spec = importlib.util.spec_from_file_location("mm_redact", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.redact_text
+    except Exception:   # noqa: BLE001 - any failure means "cannot redact": fail closed below
+        return None
+
+
+def redact(text: str, redactor=None) -> str:
+    """Credential redaction for anything this watchdog writes to disk (incident rows, diagnostics logs)."""
+    redactor = redactor or _load_redactor()
+    return WITHHELD if redactor is None else redactor(text)
 
 
 def ops_conf(path: Path = ROOT / "deploy" / "ops.conf") -> dict[str, str]:
@@ -176,7 +197,7 @@ def diagnose(name: str, diag_dir: Path, stamp: str) -> Path:
     logs = _docker("logs", "--since", "10m", name, timeout=60)
     diag_dir.mkdir(parents=True, exist_ok=True)
     path = diag_dir / f"{stamp}-{name}.log"
-    path.write_text(logs.stdout + logs.stderr, encoding="utf-8")
+    path.write_text(redact(logs.stdout + logs.stderr), encoding="utf-8")   # T-490: never raw
     return path
 
 
@@ -206,7 +227,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT) -> dict:
         if a.get("diagnose"):
             a["diagnostics"] = str(diagnose(a["name"], state_dir / "diagnostics", stamp))
         result = _docker("restart", a["name"], timeout=120)
-        a["result"] = "restarted" if result.returncode == 0 else f"restart failed: {result.stderr.strip()[:200]}"
+        a["result"] = "restarted" if result.returncode == 0 else f"restart failed: {redact(result.stderr.strip()[:200])}"
         done.append(a)
     # T-810: one size sample per IST day, then the measured 7-day budget against the free space
     sizes_file = state_dir / "sizes.jsonl"

@@ -53,14 +53,43 @@ async def fetch_margins(cfg: dict) -> tuple[dict | None, str | None]:
 
 
 async def current_budget(now: datetime | None = None) -> tuple[dict, dict]:
-    """(risk_budget config, budget body) from today's frozen Kite base and this read's live cash."""
+    """(risk_budget config, budget body) from today's frozen Kite base and this read's live cash. Read only (T-948): the
+    day's first read is stored by snapshot_worker; before it has, the base shown is the read the worker will store."""
     cfg = rb.load_config()
     now = now or datetime.now(timezone.utc)
     margins, reason = await fetch_margins(cfg)
-    # T-530 (9 Oct stalls): capital() writes the day's snapshot row; on the event loop that write waited the 30 s
-    # busy_timeout whenever another writer held the lock and froze every route. It runs in a worker thread now.
+    # T-530 (9 Oct stalls): the snapshot SQLite read runs in a worker thread, never on the event loop.
     cap = await asyncio.to_thread(capital_snapshot.capital, cfg, margins, reason, now)
     return cfg, rb.build_budget(cfg, cap, reason)
+
+
+SNAPSHOT_RETRY_S = 60.0    # until today's first read is stored
+SNAPSHOT_IDLE_S = 300.0    # once it is (the next IST day needs a new one)
+
+
+async def snapshot_once(now: datetime | None = None) -> bool:
+    """T-948: the WRITER of the day's capital snapshot (the first usable Kite margins read at or after the pre-open),
+    moved off GET /risk-budget. Returns True when today's row is stored. A stored day costs no margins read."""
+    now = now or datetime.now(timezone.utc)
+    if capital_snapshot.stored_today(now):
+        return True
+    margins, _reason = await fetch_margins(rb.load_config())
+    if margins is None:
+        return False
+    await asyncio.to_thread(capital_snapshot.record, margins, now)
+    return capital_snapshot.stored_today(now)
+
+
+async def snapshot_worker(sleep=None) -> None:
+    """Supervised loop (api.py lifespan): snapshot_once every minute until stored, then every five minutes."""
+    sleep = sleep or asyncio.sleep
+    while True:
+        try:
+            done = await snapshot_once()
+        except Exception:  # noqa: BLE001 - one failed pass never stops the loop; unknown stays unknown
+            log.warning("capital_snapshot_pass_failed", exc_info=True)
+            done = False
+        await sleep(SNAPSHOT_IDLE_S if done else SNAPSHOT_RETRY_S)
 
 
 def legs_from_tracker(body: Any) -> tuple[list[dict] | None, str | None]:

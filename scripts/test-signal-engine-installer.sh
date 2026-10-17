@@ -38,6 +38,10 @@ check "success exits 0 and writes the stamp" '[ "$rc" -eq 0 ] && [ -s "$A/.venv/
 run "$A" >"$TMP/out3" 2>&1
 check "second run skips pip" '[ "$(wc -l < "$A/pip-calls")" -eq 1 ]'
 
+A="$(mkapp srcapp 0 0)"; V="$(mkapp othervenv 0 0)/.venv"
+SE_PIP="$V/bin/pip" SE_PYTHON="$V/bin/python" SE_NO_RUNUSER=1 bash "$HELPER" "$A" mia "$A/log" >"$TMP/out8" 2>&1; rc=$?
+check "SE_PIP provisions another venv (T-867: the gate venv) and stamps that venv" '[ "$rc" -eq 0 ] && [ -s "$V/.optional-hash" ] && [ ! -f "$A/.venv/.optional-hash" ]'
+
 A="$(mkapp badimport 0 1)"; run "$A" >"$TMP/out4" 2>&1; rc=$?
 check "installed-but-unimportable exits 0 without a stamp" '[ "$rc" -eq 0 ] && [ ! -f "$A/.venv/.optional-hash" ] && grep -q "do not import" "$TMP/out4"'
 

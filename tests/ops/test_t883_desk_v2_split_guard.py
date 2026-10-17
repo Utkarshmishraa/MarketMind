@@ -22,6 +22,9 @@ PRE_SPLIT = ["switch", "framed", "T-546", "T-611", "T-603", "T-612", "T-652", "T
              "T-826", "T-856", "T-863", "1366x768", "1920x1080", "390x844", "strip 15:25 LIVE", "strip 16:30 CLOSED",
              "T-586", "throwaway Orchestrator"]
 PRE_SPLIT_ASSERTS = 417   # assert.<method>( calls in desk-v2-ui.cjs at ae2295c7
+# The cases registered since the split, in run order, each added deliberately (a new case is listed here when it is
+# registered, so a case that silently disappears fails too): T-883 the late-stylesheet boot, T-937 the phone boot CLS.
+ADDED_SINCE_SPLIT = ["T-883", "T-937"]
 PARTS = sorted(E2E.glob("desk-v2-*-ui.cjs"))
 
 
@@ -49,6 +52,7 @@ def test_every_registered_case_runs_in_exactly_one_part_and_no_pre_split_case_is
     registered = _registered()
     assert len(registered) == len(set(registered)), "a case name is registered twice"
     assert [n for n in registered if n in PRE_SPLIT] == PRE_SPLIT, "a pre-split case is missing or out of its old order"
+    assert [n for n in registered if n not in PRE_SPLIT] == ADDED_SINCE_SPLIT, "a case added since the split is missing, new or out of order"
     in_parts = [n for p in PARTS for n in _part_cases(p)]
     assert sorted(in_parts) == sorted(registered), {"not in any part": sorted(set(registered) - set(in_parts)),
                                                     "unknown or repeated": sorted(n for n in in_parts if in_parts.count(n) > 1 or n not in registered)}

@@ -41,7 +41,7 @@ function renderBankNifty(body) {
   const verdict = body?.orchestrator || {};
   const box = document.getElementById('bn-quote');
   // An unavailable provider answers 200 with status UNAVAILABLE and no rows: the dashes above stand, the reason goes in the tooltip.
-  if (box) box.title = `BANK NIFTY · ${verdict.label || 'Kite via MIA Insight data'}${verdict.note ? ' · ' + verdict.note : ''}${row?.timestamp ? ' · as of ' + row.timestamp : ''}`;
+  if (box) box.title = `BANK NIFTY · ${verdict.label || 'Kite via MIA Insight data'}${verdict.note ? ' · ' + verdict.note : ''}${row?.timestamp ? ` · as of ${window.MIA_FMT.stamp(row.timestamp)} IST` : ''}`;
 }
 // Rehearsal 9 Oct 2026: NIFTY showed "—" while BANKNIFTY showed a price. NIFTY came only from the pipeline candle or a
 // verified live observation (none at night / before the first run); BANKNIFTY from the Kite index quote. With neither,
@@ -65,7 +65,7 @@ function renderNiftyFromIndices(body) {
     change.textContent = `${row.change >= 0 ? '+' : '−'}${Math.abs(row.change).toFixed(2)}`;
     change.className = `price-change ${row.change >= 0 ? 'up' : 'down'}`;
   } else { change.textContent = ''; change.className = 'price-change'; }
-  price.title = `NIFTY · last price from Kite via MIA Insight data (no pipeline candle yet)${row.timestamp ? ' · as of ' + row.timestamp : ''}`;
+  price.title = `NIFTY · last price from Kite via MIA Insight data (no pipeline candle yet)${row.timestamp ? ` · as of ${window.MIA_FMT.stamp(row.timestamp)} IST` : ''}`;
 }
 // T-585: with desk v2 on, the old layout (#app) is hidden: its clock, countdown and status reads do not run (desk v2 has
 // its own feeds). The helpers this file exports (MIA_IST, MIA_OVERLAYS, ...) stay; the health bar is read only while
@@ -651,11 +651,9 @@ window.MIA_POLISH = (function () {
     set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* preference only */ } },
   };
   const money = n => '₹' + Math.round(n).toLocaleString('en-IN');
-  // compact rupees for the header meter (full figures in its tooltip): ₹9,500 · ₹12.3k · ₹1.25L
-  const kmoney = n => { const a = Math.abs(n), s = n < 0 ? '−' : ''; return a < 10000 ? s + money(a) : a < 99950 ? `${s}₹${(a / 1000).toFixed(1).replace(/\.0$/, '')}k` : `${s}₹${(a / 100000).toFixed(2).replace(/\.?0+$/, '')}L`; };
   const level = pct => (pct == null ? 'na' : pct >= 90 ? 'red' : pct >= 60 ? 'amber' : 'ok');
 
-  // 1) top-bar meter: realised loss today against the daily limit, trades taken against the daily cap (amber 60%, red 90%)
+  // 1) top-bar meter: today's realised result and open risk as facts (T-882 / T-924: no daily budget), and the MIA card count
   let meter = null;
   function mountMeter() {
     if (meter) return meter;
@@ -664,9 +662,9 @@ window.MIA_POLISH = (function () {
     meter = el('div', 'risk-meter');
     meter.id = 'risk-meter';
     meter.setAttribute('role', 'group');
-    meter.setAttribute('aria-label', "Today's risk used");
+    meter.setAttribute('aria-label', "Today's facts");
     // Compact labels so header row 2 fits at 1366 px; the full wording is in each item's tooltip (title + aria-label).
-    for (const [id, label] of [['loss', 'Budget'], ['trades', 'Trades']]) {
+    for (const [id, label] of [['loss', 'Today'], ['trades', 'Trades']]) {
       const item = el('span', 'rm-item'); item.id = 'rm-' + id; item.dataset.level = 'na';
       const bar = el('i', 'rm-bar'); bar.appendChild(el('b'));
       item.append(el('span', 'rm-label', label), el('span', 'rm-value', '—'), bar);
@@ -677,8 +675,8 @@ window.MIA_POLISH = (function () {
     (providers && providers.parentNode ? providers.parentNode : host).insertBefore(meter, providers && providers.parentNode ? providers : null);
     return meter;
   }
-  // T-400.10: the loss item shows the computed daily budget from GET /api/orchestrator/risk-day (realised net + open risk to
-  // the stops of your tracked trades, all charges). Read at most every 30 s; risk_today.daily_budget_rupees is only the fallback.
+  // T-400.10 / T-924: the loss item shows today's facts from GET /api/orchestrator/risk-day (realised net after charges and
+  // the open risk at the stops of your tracked trades). Read at most every 30 s; risk_today.daily_loss_rupees is only the fallback.
   let day = null, dayAt = 0, dayLoading = false, lastR = null;
   const fin = v => typeof v === 'number' && Number.isFinite(v);
   function readDay() {
@@ -703,30 +701,22 @@ window.MIA_POLISH = (function () {
     };
     const have = r && r.available;
     const tradePct = have && r.trades_taken != null && r.max_trades_per_day ? r.trades_taken / r.max_trades_per_day * 100 : null;
-    if (day && fin(day.used) && fin(day.daily_budget) && day.daily_budget > 0) {
-      const pct = fin(day.used_pct) ? day.used_pct : day.used / day.daily_budget * 100;
-      const signed = v => (fin(v) ? `${v < 0 ? '−' : ''}${money(Math.abs(v))}` : 'UNAVAILABLE');
-      set('loss', `${kmoney(day.used)}/${kmoney(day.daily_budget)}`, pct,
-        `Daily loss budget used: ${Math.round(pct)}% (${money(day.used)} of ${money(day.daily_budget)}). Realised net ${signed(day.realised_net)} and open risk ${fin(day.open_risk) ? money(day.open_risk) : 'UNAVAILABLE'} to the stops of your tracked trades (all charges), `
-        + `of ${money(day.daily_budget)}${fin(day.daily_limit_r) && fin(day.one_r) ? ` (${day.daily_limit_r} R x 1R ${money(day.one_r)})` : ''}; left ${fin(day.remaining) ? signed(day.remaining) : 'UNAVAILABLE'}. `
-        + 'Advisory only (D-006): nothing is blocked. Amber from 60%, red from 90%.');
-    } else if (day && fin(day.realised_net)) {
-      // T-882 (owner 16 Oct: no personal rules): no daily budget; the day is shown as facts
-      const signed = v => (fin(v) ? `${v < 0 ? '−' : v > 0 ? '+' : ''}${money(Math.abs(v))}` : 'UNAVAILABLE');
-      set('loss', signed(day.realised_net), null, `Today realised ${signed(day.realised_net)} after charges · open risk at the stops ${fin(day.open_risk) ? money(day.open_risk) : 'UNAVAILABLE'}. No personal daily budget (T-882).`);
+    // T-882 / T-924 (owner 16 Oct: no personal rules): no daily budget and no "budget used"; the day is shown as facts
+    const signed = v => (fin(v) ? `${v < 0 ? '−' : v > 0 ? '+' : ''}${money(Math.abs(v))}` : 'UNAVAILABLE');
+    if (day && fin(day.realised_net)) {
+      set('loss', signed(day.realised_net), null, `Today realised ${signed(day.realised_net)} after charges · open risk at the stops ${fin(day.open_risk) ? money(day.open_risk) : 'UNAVAILABLE'}. Facts only: nothing is blocked.`);
     } else if (day) {
       set('loss', 'UNAVAILABLE', null, `Today UNAVAILABLE: ${day.unavailable?.used || 'your tracked trades could not be read'}. Unknown is never shown as zero.`);
-    } else if (have && fin(r.daily_loss_rupees) && fin(r.daily_budget_rupees) && r.daily_budget_rupees > 0) {
-      const pct = r.daily_loss_rupees / r.daily_budget_rupees * 100;
-      set('loss', `${kmoney(r.daily_loss_rupees)}/${kmoney(r.daily_budget_rupees)}`, pct,
-        `Daily loss budget used: ${Math.round(pct)}% (${money(r.daily_loss_rupees)} of ${money(r.daily_budget_rupees)}). ` + 'Realised loss today of MIA-tracked cards against the computed daily budget (the risk-day read failed, so your own trades are not counted here). Advisory only (D-006). Amber from 60%, red from 90%.');
+    } else if (have && fin(r.daily_loss_rupees)) {
+      set('loss', signed(-Math.abs(r.daily_loss_rupees)), null,
+        `Realised loss today of MIA-tracked cards ${money(Math.abs(r.daily_loss_rupees))} (the risk-day read failed, so your own trades are not counted here). Facts only: nothing is blocked.`);
     } else {
-      set('loss', 'UNAVAILABLE', null, "Daily loss budget UNAVAILABLE: the risk-day read failed and the Trade Tracker's day state is unknown. Unknown is never shown as zero.");
+      set('loss', 'UNAVAILABLE', null, "Today's realised result UNAVAILABLE: the risk-day read failed and the Trade Tracker's day state is unknown. Unknown is never shown as zero.");
     }
     set('trades', tradePct == null ? (have && fin(r.trades_taken) ? `${r.trades_taken}` : 'UNAVAILABLE') : `${r.trades_taken}/${r.max_trades_per_day}`, tradePct,
       tradePct == null ? (have && fin(r.trades_taken) ? 'MIA idea cards counted today; no advisory trade count is set (config/guardrails.yaml is off).'
         : "Today's trade count is UNAVAILABLE: the Trade Tracker's day state has not been read.")
-        : 'MIA idea cards counted today against your personal trade count. Advisory only (D-006): nothing is blocked and this is not the number of trades you took. Amber from 60%, red from 90%.');
+        : 'MIA idea cards counted today against the trade count in config/guardrails.yaml. Advisory only (D-006): nothing is blocked and this is not the number of trades you took. Amber from 60%, red from 90%.');
   }
 
   // 2) Learn menu + Trading discipline sheet + first-run tour (all text from coach-content.json)

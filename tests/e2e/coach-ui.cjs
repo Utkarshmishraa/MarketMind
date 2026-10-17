@@ -182,7 +182,7 @@ function picks() {
       assert.equal(rows.length, 7);   // T-874: the opening quiet-window item is removed (no opening no-trade window)
       const st = Object.fromEntries(rows.map(([c, l]) => [l, c]));
       assert.equal(st['Reward : risk clears the minimum'], 'is-pass');
-      assert.equal(st["One lot's all-in stop risk is within your 1R"], 'is-pass');
+      assert.equal(st["One lot's all-in loss at the stop is known"], 'is-pass');   // T-924: a fact, no personal 1R
       assert.equal(st['Quote is OK'], 'is-pass');
       assert.equal(st['At least one lot fits'], 'is-pass');
       assert.equal(st['Backtest result is not negative after costs (n at least the minimum)'], 'is-unknown', 'no backtest block on the card means unknown, not pass');

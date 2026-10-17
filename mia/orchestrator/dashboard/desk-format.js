@@ -150,7 +150,19 @@
   // T-190 backtest wording helpers (REAL_OPTION and MODELLED numbers are never mixed).
   const BT_LAYER = {'REAL_OPTION|minute': 'Real option 1m', 'MODELLED|5minute': 'Modelled 5m', 'MODELLED|minute': 'Modelled 1m'};
   const btMonth = d => d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', {month: 'short', year: '2-digit'}) : '?';
-  const btStats = s => s && s.n ? `n ${s.n} · T1 ${Math.round(s.t1_rate * 100)}% · ${money(s.expectancy_rupees)}/lot` : 'n 0';
+  // T-935 (FT-42): a T1 rate is shown only from enough trades. The floor is the stats block's own replay_lab baseline
+  // (baseline.min_n / baseline.sufficient = config/validation.yaml reporting.min_n, "every T1 rate shown to a user");
+  // a block without that baseline (the list summary leaves it out) uses the desk's existing FT-42 floor, the one the
+  // backtest-gate line in ideas-view.js applies. Below it: "too few trades to judge (n=N)", the count kept visible.
+  const BT_FT42_MIN_N = 20;
+  const btTooFew = s => {
+    const base = s && s.baseline && typeof s.baseline === 'object' ? s.baseline : null;
+    if (base && typeof base.sufficient === 'boolean') return !base.sufficient;
+    return s.n < (base && num(base.min_n) ? base.min_n : BT_FT42_MIN_N);
+  };
+  const btStats = s => !(s && s.n) ? 'n 0'
+    : btTooFew(s) ? `too few trades to judge (n=${s.n}) · ${money(s.expectancy_rupees)}/lot`
+    : `n ${s.n} · T1 ${Math.round(s.t1_rate * 100)}% · ${money(s.expectancy_rupees)}/lot`;
   // T-278 / T-318 / T-335: server blockers (blocked_by LIQUIDITY_THIN / LIQUIDITY_NO_QUOTE / INVALID_LEVELS); no override.
   function approveBlockReason(item) {
     const codes = Array.isArray(item.blocked_by) ? item.blocked_by.filter(Boolean) : [];
@@ -189,8 +201,8 @@
   // ── 9 Oct 2026 clarity pass (user: "numbers floating everywhere; the user is an inexperienced trader"). Pure helpers
   // that turn figures the case file already shows into ONE plain sentence, a few labelled key figures and a price
   // ladder. Nothing new is computed beyond simple differences of shown prices; unknown stays UNKNOWN, never zero.
-  // Wording: facts only, never "approve", "size" or "order" advice; R is 1R (your planned risk per trade), the trade's
-  // own multiple is always written "trade R".
+  // Wording: facts only, never "approve", "size" or "order" advice. T-882 / T-924: no personal budget unit exists, so R is
+  // only ever the trade's own multiple, written "trade R".
   const UNK = 'UNKNOWN';
   const rs = v => (num(v) ? `₹${price(v)}` : `a price ${UNK}`);
   const signR = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}`;
@@ -219,7 +231,7 @@
   /** An open position of yours (the desk row's /monitor record). leg = the risk-day leg (charges included) when present. */
   // T-612.7 (user Q3, 9 Oct): noPnl = the desk's version: no open P&L figure (sentence, card, the ladder's Now rung); Personal
   // trades keeps them. Risk at the stop stays (an input to the decision).
-  function plainPosition(r, {oneR, leg, stale, asOf, marketClosed, noPnl} = {}) {
+  function plainPosition(r, {leg, stale, asOf, marketClosed, noPnl} = {}) {   // T-924: no oneR (no personal 1R, T-882)
     const o = r || {};
     const sell = String(o.side || '').toUpperCase() === 'SELL';
     const stop = num(o.current_stop) ? o.current_stop : num(o.stop) ? o.stop : null;
@@ -243,10 +255,9 @@
       const withCharges = leg && num(leg.pnl_at_stop);
       const gross = num(o.avg_price) && num(o.quantity) ? sign * (stop - o.avg_price) * Math.abs(o.quantity) : null;
       const v = withCharges ? leg.pnl_at_stop : gross;
-      const inR = num(v) && num(oneR) && oneR > 0 ? ` = ${(Math.abs(v) / oneR).toFixed(2)} R (1 R = your planned risk per trade, ${money(oneR)})` : '';
       risk = !num(v) ? {text: `If the price ${move} to the stop ${rs(stop)}, the loss is ${UNK}.`, unknown: true}
         : v >= 0 ? {text: `If the price ${move} to the stop ${rs(stop)}, you keep about ${money(v)} ${withCharges ? 'after charges' : 'before charges'}: the stop is past your entry.`, unknown: false}
-          : {text: `If the price ${move} to the stop ${rs(stop)}, you lose about ${money(Math.abs(v))} ${withCharges ? 'including charges' : 'before charges'}${inR}.`, unknown: false};
+          : {text: `If the price ${move} to the stop ${rs(stop)}, you lose about ${money(Math.abs(v))} ${withCharges ? 'including charges' : 'before charges'}.`, unknown: false};
     }
     const cards = [
       keyCard('Entry ₹', num(o.avg_price) ? price(o.avg_price) : UNK, 'your average price'),
@@ -307,12 +318,11 @@
     return {sentence, cards, ladder: priceLadder(pts, {entry, qty: lot, side: sell ? 'SELL' : 'BUY'}), ladderUnit: 'per lot'};
   }
   /** An idea's risk for ONE lot from the server's sizing block (T-400), in words; advisory, never a size to take. */
-  function plainIdeaRisk(s, oneR) {
+  function plainIdeaRisk(s) {   // T-924: facts only; no personal 1R (T-882), so no "= x R" against a budget unit
     const z = s && typeof s === 'object' ? s : {};
-    const or = num(oneR) ? oneR : num(z.one_r_available) ? z.one_r_available : null;
     const allIn = num(z.loss_per_lot_all_in) ? z.loss_per_lot_all_in : null;
     const sentence = num(allIn)
-      ? `With 1 lot, if the stop is hit you lose about ${money(allIn)} including charges and slippage${num(z.loss_per_lot_all_in_r) ? ` = ${z.loss_per_lot_all_in_r.toFixed(2)} R` : ''}${num(or) ? ` (1 R = your planned risk per trade, ${money(or)})` : ''}.`
+      ? `With 1 lot, if the stop is hit you lose about ${money(allIn)} including charges and slippage.`
       : num(z.loss_per_lot_at_stop) ? `With 1 lot, the loss to the stop is ${money(z.loss_per_lot_at_stop)} before charges; the all-in loss is ${UNK}.`
         : `The loss for 1 lot is ${UNK} (details below).`;
     const cards = [

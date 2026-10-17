@@ -18,7 +18,7 @@ import httpx
 
 KITE_BASE = os.getenv("ZERODHA_API_BASE_URL", "https://api.kite.trade").rstrip("/")
 QUOTE_BATCH = 400          # Kite allows up to 500 instruments per /quote call
-MIN_INTERVAL = 0.35        # seconds between Kite calls (~3/s, inside Kite's per-endpoint limits)
+MIN_INTERVAL = 0.35        # seconds between this process's Kite calls of ONE endpoint family (T-951: per family)
 IST = timezone(timedelta(hours=5, minutes=30))
 INSTRUMENTS_READY = dtime(8, 35)  # Kite's daily instrument dump is available by ~08:30 IST
 
@@ -54,8 +54,12 @@ class KiteClient:
     def __init__(self, cache_dir: Path, client: httpx.AsyncClient | None = None):
         self.cache_dir = cache_dir
         self.client = client or httpx.AsyncClient(timeout=15.0)
-        self._lock = asyncio.Lock()
-        self._last_call = 0.0
+        # T-951: one queue per Kite endpoint family, not one for the whole process. With a single lock, a quote call
+        # waiting ~1.25 s for its shared-limiter slot held every historical call behind it (15-16 Oct: historical
+        # requests queued p50 2.6 s / p90 4.9 s while the historical budget was 35 % used; the orchestrator's 5 s
+        # candle reads timed out). Kite's limits are per family; the shared limiter (kite_limiter) still spaces each.
+        self._locks: dict[str, asyncio.Lock] = {}
+        self._last_call: dict[str, float] = {}
         self._instruments: dict[str, tuple[str, list[dict], bool]] = {}
         self._master = None                 # DF-1 versioned instrument master (created on first complete list)
         self.master_error: str | None = None
@@ -79,14 +83,14 @@ class KiteClient:
         api_key, token = credentials()
         if not api_key or not token:
             raise KiteError("Kite is not logged in (log in from MIA Settings)", "UNCONFIGURED")
-        async with self._lock:
-            wait = self._last_call + MIN_INTERVAL - time.monotonic()
+        import kite_limiter     # T-374: shared per-key budget by endpoint family (quote 1/s, historical 3/s)
+        family = kite_limiter.family_for_path(path)
+        async with self._locks.setdefault(family, asyncio.Lock()):
+            wait = self._last_call.get(family, 0.0) + MIN_INTERVAL - time.monotonic()
             if wait > 0:
                 await asyncio.sleep(wait)
-            import kite_limiter     # T-374: shared per-key budget by endpoint family (quote 1/s, historical 3/s)
-            family = kite_limiter.family_for_path(path)
             await kite_limiter.acquire(family)
-            self._last_call = time.monotonic()
+            self._last_call[family] = time.monotonic()
             started = time.perf_counter()
             try:
                 r = await self.client.get(f"{KITE_BASE}{path}", params=params,

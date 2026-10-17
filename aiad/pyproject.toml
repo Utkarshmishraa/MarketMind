@@ -7,7 +7,7 @@ name = "aiad"
 version = "0.1.0"
 description = "Local-first AI orchestration and intelligence platform"
 requires-python = ">=3.11"
-dependencies = ["fastapi>=0.111", "httpx>=0.27", "pydantic>=2.7", "psutil>=5.9", "typer>=0.12", "uvicorn>=0.30"]
+dependencies = ["fastapi>=0.137.2", "starlette>=1.3.1", "httpx>=0.27", "pydantic>=2.9","psutil>=5.9", "typer>=0.12", "uvicorn>=0.30"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.5"]

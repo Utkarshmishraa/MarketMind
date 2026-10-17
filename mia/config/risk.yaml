@@ -45,9 +45,21 @@ option_quality:
 
 session_rules:
   # T-874: REMOVED (was the owner's "no entries in the first 15 minutes"; no exchange rule; idea_gate check opening_window
-  # is retired in risk_gate.REMOVED_CHECKS). null = no opening no-trade window.
+  # is retired in risk_gate.REMOVED_CHECKS). null = no opening no-trade window in the idea gate (T-928: the legacy NIFTY
+  # RiskEngine still blocks the OPENING phase, see opening_phase_minutes below).
   opening_session_no_trade_minutes: null
   # UNVALIDATED — some strategies avoid the opening 30 min
+  # T-928: CONVENTION (house rule, no primary source; not calibrated). Length of the OPENING phase of orchestrator/session.py,
+  # counted from the INDEX continuous open of config/session_schedule.yaml (09:15). The legacy NIFTY RiskEngine
+  # (orchestrator/risk.py) hard-blocks new entries in that phase (OPENING_SESSION_NO_TRADE). Was the literal
+  # session._OPENING_MINUTES = 15. NSE's opening price discovery is the pre-open call auction, which ends before the
+  # 09:15 continuous open (verified rows of config/session_schedule.yaml, NSE circulars; the 09:00-09:08 order entry /
+  # 09:08-09:12 matching / 09:12-09:15 buffer split is search-confirmed only, NSE CMTR37202 and the NSE F&O pre-open FAQ
+  # of 2 Dec 2025, 17 Oct 2026). No NSE / SEBI rule restricts or flags 09:15-09:30 (none found, 17 Oct 2026).
+  # T-874 / D-006: personal timing rules are not gates. Kept at 15 (no behaviour change) until the owner decides from
+  # docs/reviews/2026-10/t928-opening-block.md; change only through a recorded replay study. Whole minutes 0..60;
+  # missing or invalid -> every session is UNKNOWN (fail closed). 0 = no OPENING phase (no block).
+  opening_phase_minutes: 15
 
 # T-181 idea risk gate, T-362 (audit 6 Oct 2026, D-006): every stock / option idea card in the approval inbox is
 # checked for ALERT QUALITY only (fresh live quote, liquidity/spread, live price vs the card, ban list, market session,

@@ -172,6 +172,25 @@ def _ist_day(value) -> str | None:
     return moment.astimezone(IST).date().isoformat()
 
 
+def with_display_name(idea: dict) -> dict:
+    """T-936 (FT-47): a stored option idea written before ``contract_payload`` carried ``display_name`` (old replay
+    rows: raw tradingsymbol plus an older-style label) reads with the name a new row gets: the same ``Contract.label``
+    (Kite naming) built from the stored contract fields. Read-time only; the stored row is never rewritten."""
+    contract = idea.get("contract")
+    if not isinstance(contract, dict) or contract.get("display_name") or not contract.get("tradingsymbol"):
+        return idea
+    try:
+        from orchestrator.ideas.options import Contract
+        name = Contract(str(contract["tradingsymbol"]), int(contract.get("instrument_token") or 0),
+                        str(contract["underlying"]), date.fromisoformat(str(contract["expiry"])[:10]),
+                        float(contract["strike"]), str(contract["option_type"]),
+                        int(contract.get("lot_size") or 0)).label
+    except (KeyError, TypeError, ValueError):
+        return idea   # not enough stored fields to name it: the Desk keeps its label / tradingsymbol fallback
+    idea["contract"] = {**contract, "display_name": name}
+    return idea
+
+
 def idea_payload(idea: Idea) -> dict:
     data = asdict(idea)
     data.pop("events")
@@ -1116,7 +1135,7 @@ class IdeaStore:
             query ="SELECT payload_json FROM ideas" + (" WHERE " + " AND ".join(where) if where else "") + \
                 " ORDER BY entry_at DESC, idea_id LIMIT ? OFFSET ?"
             rows = conn.execute(query, (*params, limit, max(0, offset))).fetchall()
-            ideas = [json.loads(r["payload_json"]) for r in rows]
+            ideas = [with_display_name(json.loads(r["payload_json"])) for r in rows]
             if quarantine and include_quarantined and ideas:
                 marked = self.quarantined_ids(conn)
                 from orchestrator.provenance import REPLAYED_INTO_LIVE
@@ -1221,7 +1240,7 @@ class IdeaStore:
                 chunk = ids[start:start + 500]
                 for row in conn.execute(f"SELECT payload_json FROM ideas WHERE idea_id IN ({','.join('?' * len(chunk))})",
                                         chunk):
-                    idea = json.loads(row["payload_json"])
+                    idea = with_display_name(json.loads(row["payload_json"]))
                     found[idea["idea_id"]] = idea
                 for idea_id in chunk:
                     if idea_id in found:

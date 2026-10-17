@@ -32,6 +32,7 @@ def client(monkeypatch, tmp_path):
                  "KITE_API_KEY", "KITE_API_SECRET", "KITE_ACCESS_TOKEN"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(kas, "verify_token", lambda: True)
+    monkeypatch.setenv("MARKETMIND_ROLE", "live")   # T-490: Kite login routes run only on the live machine
     monkeypatch.setattr(broker_controller, "_facade", lambda: SimpleNamespace(kite_auth_service=kas))
     app = FastAPI()
     app.include_router(broker_controller.router)

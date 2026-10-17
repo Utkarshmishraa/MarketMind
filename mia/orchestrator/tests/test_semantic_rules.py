@@ -113,7 +113,7 @@ def test_b02_lots_that_fit_are_floored_not_rounded():
     out = rb.idea_sizing(budget, cfg, entry=100.0, stop=90.0, lot_size=60, kind="OPTION",
                          daily={"one_r_available": None, "unavailable": {}}, costs=rb.load_costs())
     assert 6000 < out["cash_per_lot"] < 6667 and round(10_000.0 / out["cash_per_lot"]) == 2
-    assert out["lots_that_fit_by_cash"] == 1 and out["lots_that_fit"] == 1 and out["lots_that_fit_by_risk"] is None
+    assert out["lots_that_fit_by_cash"] == 1 and out["lots_that_fit"] == 1 and "lots_that_fit_by_risk" not in out
 
 
 # ── OG03, OG08, OG12: option guide ──────────────────────────────────────────────────────────────────────────────

@@ -728,6 +728,15 @@ class PicksStore:
 
     def load(self, session: str) -> dict:
         state = new_state(session)
+        import sqlite3
+        try:
+            return self._load(state, session)
+        except sqlite3.OperationalError as exc:   # T-948: tables are made at startup; none yet = nothing stored
+            if "no such table" not in str(exc):
+                raise
+            return state
+
+    def _load(self, state: dict, session: str) -> dict:
         with self.live.connect() as conn:
             meta = conn.execute("SELECT formed_at, done_slots_json FROM picks_sessions WHERE session=?", (session,)).fetchone()
             if meta:
@@ -795,8 +804,15 @@ class PicksService:
         self.state: dict | None = None
         self.cached: dict | None = None
         self.cached_at: float = 0.0
+        self.projected: dict | None = None   # T-948: a read's evaluation (saved nowhere), cached like the worker's
+        self.projected_at: float = 0.0
         self.ready = False
         self.backtest_lookup = None   # tests inject; default = replay_lab.backtest.lookup.backtest_for
+
+    def initialize(self) -> None:
+        """T-948: create the picks tables at Orchestrator startup (api.py lifespan), never on a GET."""
+        self.store.initialize()
+        self.ready = True
 
     # -- engine access (loopback GET, same endpoints as signal_router's scanner / indicators proxies)
     def _base(self) -> str:
@@ -886,28 +902,52 @@ class PicksService:
         self._link_ideas(state)
         self.store.save(state, now)
 
+    def _disabled(self, exc: Exception) -> dict:
+        return {"as_of": _iso(self.clock()), "session_open": False, "mode": "LIVE", "rules": {}, "counts": {},
+                "engine": "UNREACHABLE", "picks": [], "more": [], "events": [],
+                "notes": [f"picks.yaml / risk.yaml / ideas.yaml unreadable: {exc}. The board is disabled (fail closed)."]}
+
+    async def view(self) -> dict:
+        """T-948: the GET path (/picks, /premarket-plan). Never writes: the worker's latest board while fresh, else the
+        same evaluation run on a copy of the board state and saved nowhere (the worker stores the board)."""
+        loop = asyncio.get_running_loop()
+        try:
+            cfg = load_config(*self.paths)
+        except PicksConfigError as exc:
+            return self._disabled(exc)
+        for body, at in ((self.cached, self.cached_at), (self.projected, self.projected_at)):
+            if body and loop.time() - at < cfg["evaluate_seconds"]:
+                return body
+        return await self.evaluate(force=True, persist=False)
+
     # -- one evaluation
-    async def evaluate(self, force: bool = False) -> dict:
+    async def evaluate(self, force: bool = False, persist: bool = True) -> dict:
+        """One board evaluation. ``persist`` (the worker and direct callers) saves the board; ``persist=False`` (view(),
+        T-948) evaluates a copy of the state and writes nothing."""
+        import copy
         loop = asyncio.get_running_loop()
         async with self.lock:
             try:
                 cfg = load_config(*self.paths)
             except PicksConfigError as exc:
-                return {"as_of": _iso(self.clock()), "session_open": False, "mode": "LIVE", "rules": {}, "counts": {},
-                        "engine": "UNREACHABLE", "picks": [], "more": [], "events": [],
-                        "notes": [f"picks.yaml / risk.yaml / ideas.yaml unreadable: {exc}. The board is disabled (fail closed)."]}
+                return self._disabled(exc)
             if not force and self.cached and loop.time() - self.cached_at < cfg["evaluate_seconds"]:
                 return self.cached
             self._timeout = cfg["engine_timeout"]
             now = self.clock()
             local = now.astimezone(IST)
             session = local.date().isoformat()
-            if not self.ready:
-                await asyncio.to_thread(self.store.initialize)
-                self.ready = True
-            if self.state is None or self.state["session"] != session:
-                self.state = await asyncio.to_thread(self.store.load, session)
-            state = self.state
+            if persist:
+                if not self.ready:
+                    await asyncio.to_thread(self.store.initialize)
+                    self.ready = True
+                if self.state is None or self.state["session"] != session:
+                    self.state = await asyncio.to_thread(self.store.load, session)
+                state = self.state
+            elif self.state is not None and self.state["session"] == session:
+                state = copy.deepcopy(self.state)   # a read never changes the worker's state
+            else:
+                state = await asyncio.to_thread(self.store.load, session)
             weekday = local.weekday() < 5
             if weekday:
                 try:   # a weekday exchange holiday is not a session (committee 6 Oct: picks.py used the weekday only)
@@ -966,9 +1006,15 @@ class PicksService:
             gone = [f"{s} ({r})" for (s, _), r in excluded.items()]
             if gone:
                 notes.append("Left out: " + ", ".join(gone[:10]))
-            await asyncio.to_thread(self._persist, state, now)
+            if persist:
+                await asyncio.to_thread(self._persist, state, now)
+            else:
+                await asyncio.to_thread(self._link_ideas, state)   # read-only links; saved by the worker's pass
             view = build_view(state, cfg, now=now, session_open=session_open, engine=engine, notes=notes)
-            self.cached, self.cached_at = view, loop.time()
+            if persist:
+                self.cached, self.cached_at = view, loop.time()
+            else:
+                self.projected, self.projected_at = view, loop.time()
             return view
 
     async def _lookups(self, cfg: dict, state: dict, sources: dict, symbols: set, live: dict) -> None:

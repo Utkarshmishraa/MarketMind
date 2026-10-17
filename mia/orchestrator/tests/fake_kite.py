@@ -41,6 +41,8 @@ class FakeKite:
         self.clock = None                       # T-267: virtual wall clock (callable -> aware datetime) or None
         self.publish_delay_s = 0.0              # T-267: a bar is served only this long after it closed
         self.stamp_clock = _time.monotonic      # T-267: the virtual-clock test stamps requests in loop time
+        self.option_book: dict[str, dict] = {}  # T-939: tradingsymbol -> live option quote served to the stop watch
+        self.option_quote_requests = 0
 
     @property
     def count(self) -> int:
@@ -113,6 +115,19 @@ class FakeKite:
             name = symbol.split(":", 1)[-1]
             rows.append({"symbol": name, "last_price": self.prices.get(name, 100.0), "status": "VALID"})
         return rows
+
+    async def option_quotes(self, contracts: list[dict]) -> dict:
+        """T-939: the stop watch's one option-quote read (liquidity.prefetch_contract_quotes shape: tradingsymbol ->
+        (quote, reason)). A contract not in ``option_book`` gets no answer, as when Insight has none; never a network
+        call (the real path would try the engine WebSocket and Insight on loopback)."""
+        self.option_quote_requests += 1
+        await asyncio.sleep(self.latency)
+        out = {}
+        for contract in contracts:
+            ts = str(contract.get("tradingsymbol") or "").upper()
+            if ts in self.option_book:
+                out[ts] = (self.option_book[ts], None)
+        return out
 
     async def fetch(self, *, client=None, api_base=None, api_key=None, access_token=None, instrument_token: int,
                     interval: str, from_dt: datetime, to_dt: datetime, strict: bool = False):
@@ -196,6 +211,7 @@ def build_service(tmp_path, *, symbols: int = 60, watch: int = 12, scale: float 
     manager = SimpleNamespace(zerodha_credentials=lambda: ("key", "token"), client=None)
     service = service_module.IdeasService(settings, manager, FakeWatchMarket(names), store, FakeSessions())
     service.limiter = service_module.RateLimiter(2.0 * scale)
+    service._option_quotes = kite.option_quotes     # T-939: the stop watch never leaves the harness
     if monkeypatch is not None:
         monkeypatch.setattr(service_module, "fetch_zerodha_candles", kite.fetch)
         monkeypatch.setattr(service_module, "fetch_zerodha_batch_quotes", kite.quotes)

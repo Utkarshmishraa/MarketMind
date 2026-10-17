@@ -150,10 +150,10 @@ test('review 3 / T-400 / T-882: lots that fit come from the server block (Kite c
   assert.equal(sz.text, 'Lots that fit: UNAVAILABLE (no server sizing for this row: Kite cash and charges unknown)');
   // server block (risk_budget.idea_sizing field names): its numbers and its binding are shown as they are
   // T-882: the server sends no lots by risk or capital; the Kite cash binds
-  const server = {fit: 'FITS', lots_that_fit: 43, lots_that_fit_by_risk: null, lots_that_fit_by_cash: 43, lots_that_fit_by_capital: null, binding: ['cash'],
+  const server = {fit: 'FITS', lots_that_fit: 43, lots_that_fit_by_cash: 43, binding: ['cash'],
     text: 'Lots that fit: 43 (by cash 43). Binding: cash.', loss_per_lot_at_stop: 650, costs_per_lot: 62.7, slippage_per_lot: 70.2,
-    loss_per_lot_all_in: 782.9, loss_per_lot_all_in_r: null, worst_case_per_lot: 6512.4, worst_case_r: null, break_even_hit_rate_after_costs: 0.4861, break_even_hit_rate_before_costs: 0.4444,
-    break_even_target: 't1', one_lot_notional: 6500, one_r_available: null, unavailable: {}, notes: []};
+    loss_per_lot_all_in: 782.9, worst_case_per_lot: 6512.4, break_even_hit_rate_after_costs: 0.4861, break_even_hit_rate_before_costs: 0.4444,
+    break_even_target: 't1', one_lot_notional: 6500, unavailable: {}, notes: []};
   const s2 = M.sizingFacts({entry: 100, stop: 90, lotSize: 65, budget, server});
   assert.equal(s2.fits, 43); assert.equal(s2.byCash, 43); assert.equal(s2.binding, 'cash'); assert.equal(s2.text, server.text);
   assert.equal(s2.byRisk, null); assert.equal(s2.byCap, null); assert.equal(s2.oneRText, null);
@@ -256,7 +256,8 @@ test('8 Oct: the F&O line says alerted / failed a gate / duplicates (no count li
   const queue = {blocked: [{segment: 'FNO'}], held: [{segment: 'FNO'}, {segment: 'STOCK'}]};
   const [line] = M.silencedLine(silenced, 'FNO', queue);
   assert.equal(line.text, 'F&O today: 4 alerted, 2 failed a gate (kept for review), 3 duplicates');
-  assert.match(line.why, /no count limit/); assert.match(line.why, /only you can change it, in Settings/);
+  assert.match(line.why, /no count limit/); assert.match(line.why, /notifications\.fno_count_limits in config\/ideas\.yaml/);
+  assert.doesNotMatch(line.why, /your setting/i);   // T-924: no personal-setting wording
   // the old limits switched back on: the line names the rule and when the cap was first reached (IST)
   const limited = {by_segment: {FNO: {shown: 4, silenced: 140, by_reason: {session_budget: 120, window: 15, sector: 5}, budget_cap: 4, budget_full_at: '2026-10-13T10:15:00+05:30'}}};
   const [old] = M.silencedLine(limited, 'ALL', {});
@@ -306,7 +307,8 @@ test('8 Oct: desk v2 shows the sound button and the URGENT / entry-alarm banners
   // T-606: top to bottom: context + banners, alert rail, My trades / Today's plan, watchlist, Done today (the rail and both
   // lane boxes are empty below 1200 px, so the stacked order is still context + banners, then the watchlist)
   assert.match(v2, /rightCol\.append\(topBox, rail, rightLanes, watchPanel, rightEnd\)/);
-  assert.match(v2, /root\.append\(strip, rightCol, desk, reviewHost\)/);
+  // T-937 (17 Oct): the phone boot mask is the last child (hidden once the first data is in; 'off' on wider screens)
+  assert.match(v2, /root\.append\(strip, rightCol, desk, reviewHost, bootMask\)/);
   assert.doesNotMatch(v2, /if \(fx\) settings\.appendChild\(fx\)/);   // the ? menu no longer swallows the sound controls
 });
 test('8 Oct (live, PETRONET CONVERTED): a lifecycle update says what changed, in kind-correct words, with the notification text', () => {
@@ -484,7 +486,7 @@ test('8 Oct summary: alerts / gate failures / duplicates, paper outcomes per ran
   assert.equal(s.rules.late.n, 1); assert.equal(s.rules.overLimit.n, 27);
   assert.equal(s.rules.above1R.n, null); assert.doesNotMatch(s.rules.above1R.text, /\b1R\b/);   // T-887: no personal 1R
   assert.match(s.rules.overLimit.text, /27 entries over the advisory limit of 5 per day \(32 entries\)/);
-  assert.match(s.rules.note, /ADVISORY/);
+  assert.match(s.rules.note, /Facts only .*nothing was blocked/); assert.doesNotMatch(s.rules.note, /personal rules/i);   // T-924
 });
 
 test('8 Oct summary: rank unavailable puts every paper idea in one tier and says why', () => {
