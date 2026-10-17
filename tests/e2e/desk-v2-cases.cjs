@@ -1199,6 +1199,13 @@ C('T-934', async () => {
   await bearish.click();
   await page.waitForSelector('.dv-factcard[data-step="idea"]');
   assert.equal(await page.locator('.dv-casehead .dv-sidetag').textContent(), 'BUY PE · bearish', 'T-934: selected option direction remains readable');
+  await page.locator('.dv-dtab[data-tab="equity"]').click();
+  const watching = page.locator('.dv-lane[data-lane="watching"]');
+  if (await watching.getAttribute('data-folded') === '1') await watching.locator('.dv-lanefold').click();
+  await page.locator('.dv-row[data-key="pick:1"]').click();
+  await page.waitForFunction(() => document.querySelector('.dv-casehead')?.textContent.includes('SIMSTK1'));
+  const pickFacts = await page.locator('.dv-factcard[data-step="idea"] .dv-frows').textContent();
+  assert.match(pickFacts, /Score\s+not scored yet/, `T-934: absent scan score is plain words (${pickFacts})`);
   await ctx.close();
   await fetchFixture('/__fixture/t652?on=0');
 
