@@ -101,7 +101,6 @@ CHECKS=(
   "mia-client|http://127.0.0.1:3000/dashboard|"
   "aiad-api|http://127.0.0.1:8766/v1/health|@${header_file}"
   "aiad-web|http://127.0.0.1:3100/|"
-  "mia-insight|http://127.0.0.1:4173/|"
   "mia-insight-data|http://127.0.0.1:8004/health|"
   "mia-collector|http://127.0.0.1:8005/health|"     # OPTIONAL signal collector: healed/reported only if installed and enabled
 )

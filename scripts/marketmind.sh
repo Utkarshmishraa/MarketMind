@@ -24,7 +24,7 @@ health() {
   for line in "MIA Athena|http://127.0.0.1:8000/health|" "MIA Orchestrator|http://127.0.0.1:8001/health|" \
       "MIA Tracker|http://127.0.0.1:8002/api/tracker/status|" "MIA Dashboard|http://127.0.0.1:3000/dashboard|" \
       "AIAD API (via web)|http://127.0.0.1:3100/api/aiad/health|" "AIAD Web|http://127.0.0.1:3100/|" \
-      "Insight data (Kite-built)|http://127.0.0.1:8004/health|" "Project Insight|http://127.0.0.1:4173/|"; do
+      "Insight data (Kite-built)|http://127.0.0.1:8004/health|"; do   # T-899: :4173 Project Insight retired
     IFS='|' read -r name url hdr <<<"$line"; c="$(code "$url" "$hdr")"
     if [ "$c" = 200 ]; then printf '\033[32m[PASS]\033[0m %s\n' "$name"
     # AIAD / local AI are advisory (R-069): a failure is shown but never fails the platform health (T-255).
@@ -64,7 +64,7 @@ health() {
 
 cmd="${1:-status}"; shift || true
 case "$cmd" in
-  status)   systemctl --no-pager --lines=0 status "${UNITS[@]}" mia-insight marketmind-watchdog.timer 2>/dev/null | grep -E '●|Active:'
+  status)   systemctl --no-pager --lines=0 status "${UNITS[@]}" marketmind-watchdog.timer 2>/dev/null | grep -E '●|Active:'
             echo 'Deployment marker:'; read_deployed_marker
             # ADR-12: which kind of machine this is, and whether a change would be refused right now.
             echo "Machine role: $(python3 "$SUITE_DIR/scripts/mm_policy.py" role 2>/dev/null || echo unknown)  ·  $(python3 "$SUITE_DIR/scripts/mm_policy.py" state 2>/dev/null || echo 'freeze state unknown')" ;;

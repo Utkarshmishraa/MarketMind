@@ -81,7 +81,7 @@ foreach ($origin in 'http://localhost:3000', 'http://127.0.0.1:3000') {
     } catch { Write-Host "  [FAIL] news $api from page $origin : $($_.Exception.Message)" -ForegroundColor Red; $bad++ }
   }
 }
-foreach ($page in 'http://127.0.0.1:3000/news', 'http://127.0.0.1:4173/', 'http://127.0.0.1:3100/') {
+foreach ($page in 'http://127.0.0.1:3000/news', 'http://127.0.0.1:3100/') {   # T-899: :4173 retired
   try { $null = Invoke-WebRequest -UseBasicParsing $page -TimeoutSec 60; Write-Host "  [PASS] $page" -ForegroundColor Green }
   catch { Write-Host "  [FAIL] $page : $($_.Exception.Message)" -ForegroundColor Red; $bad++ }
 }
