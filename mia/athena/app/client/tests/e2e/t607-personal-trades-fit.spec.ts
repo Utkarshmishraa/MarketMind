@@ -120,6 +120,43 @@ async function facts(page: Page) {
   });
 }
 
+async function largestEmptyAreaRatio(page: Page) {
+  return page.evaluate(() => {
+    const root = document.querySelector('[data-testid="pt-v2"]') as HTMLElement;
+    const r = root.getBoundingClientRect(), step = 8;
+    const cols = Math.ceil(r.width / step), rows = Math.ceil(r.height / step);
+    const grid = Array.from({length: rows}, () => new Uint8Array(cols));
+    const mark = (box: DOMRect) => {
+      if (box.width < 1 || box.height < 1) return;
+      const x0 = Math.max(0, Math.floor((box.left - r.left) / step)), x1 = Math.min(cols - 1, Math.floor((box.right - r.left) / step));
+      const y0 = Math.max(0, Math.floor((box.top - r.top) / step)), y1 = Math.min(rows - 1, Math.floor((box.bottom - r.top) / step));
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) grid[y][x] = 1;
+    };
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent?.trim()) continue;
+      const range = document.createRange(); range.selectNodeContents(node);
+      for (const box of range.getClientRects()) mark(box);
+    }
+    root.querySelectorAll('button, select, input, svg, canvas, [role="img"], [data-viz], [data-testid="trade-row"], [data-testid="trade-file"], [data-testid="price-ladder"], [aria-label="Key figures"]')
+      .forEach(el => mark(el.getBoundingClientRect()));
+    const heights = new Array(cols).fill(0); let best = 0;
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) heights[x] = grid[y][x] ? 0 : heights[x] + 1;
+      const stack: number[] = [];
+      for (let x = 0; x <= cols; x++) {
+        const cur = x === cols ? 0 : heights[x];
+        while (stack.length && heights[stack[stack.length - 1]] >= cur) {
+          const top = stack.pop() as number, left = stack.length ? stack[stack.length - 1] + 1 : 0;
+          best = Math.max(best, heights[top] * (x - left));
+        }
+        stack.push(x);
+      }
+    }
+    return best * step * step / (innerWidth * innerHeight);
+  });
+}
+
 const SIZES = [[1536, 730], [1366, 768], [1673, 908], [1280, 720]] as const;
 
 for (const [width, height] of SIZES) {
@@ -148,6 +185,7 @@ for (const [width, height] of SIZES) {
     expect(f.header, 'shell header is one row from 1280 px').toBeLessThanOrEqual(64);
     expect(f.list / f.vh, `trade list ${Math.round(f.list)} px of ${f.vh}`).toBeGreaterThanOrEqual(0.6);
     expect(f.body / f.vh, `trade file ${Math.round(f.body)} px of ${f.vh}`).toBeGreaterThanOrEqual(0.6);
+    expect(await largestEmptyAreaRatio(page), `largest empty region stays below 10% of the viewport at ${width}x${height}`).toBeLessThanOrEqual(0.10);
     // honest status stays visible in the one-row header: phase, Kite, mode (SHADOW), the clock
     for (const chip of ['phase', 'kite', 'mode', 'clock']) await expect(page.locator(`[data-chip="${chip}"]`)).toBeInViewport({ratio: 1});
     // nothing in the header or the toolbar is clipped at the right edge
@@ -157,6 +195,21 @@ for (const [width, height] of SIZES) {
     await expect(page.getByTestId('range')).toBeInViewport({ratio: 1});
     // T-550: the price freshness label is still shown in the trade file
     await expect(page.getByTestId('trade-file')).toContainText('stream live');
+  });
+}
+
+for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
+  test(`T-587 long trade summary moves to an info tooltip at ${width}x${height}`, async ({page}) => {
+    await open(page, width, height);
+    const trade = page.getByTestId('trade-file');
+    await expect(trade).toBeVisible({timeout: 60_000});
+    await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('71500 PE');
+    await expect(trade.getByTestId('trade-sentence')).toHaveCount(0);
+    const summary = trade.getByRole('button', {name: 'Trade summary'});
+    await expect(summary).toBeVisible();
+    await expect(summary).toHaveAttribute('title', /You currently hold 2 lots/);
+    await expect(trade.locator('[aria-label="Key figures"]')).toBeVisible();
+    await expect(trade.getByTestId('price-ladder')).toBeVisible();
   });
 }
 
