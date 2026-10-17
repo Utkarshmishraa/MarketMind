@@ -28,5 +28,5 @@ export function brokerHoldingsState(kite, result) {
   }
   return { tone: 'warn', state: 'unknown', connected: null,
     title: 'Kite connection could not be checked',
-    detail: reason || 'The Athena API did not answer the connection check.' };
+    detail: reason || 'The MarketMind server did not answer the connection check.' };
 }

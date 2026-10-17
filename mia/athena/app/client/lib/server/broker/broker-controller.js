@@ -69,7 +69,7 @@ export const brokerController = {
       if (!result.ok) return response({ detail: 'Kite credentials could not be saved. Check both values and try again.' }, result.status);
       return response(kiteCredentialsDto(result.data), result.status, { 'Cache-Control': 'no-store' });
     } catch {
-      return response({ detail: 'Kite credentials could not be saved because Athena is unavailable.' }, 503);
+      return response({ detail: 'Kite credentials could not be saved because the MarketMind server is unavailable.' }, 503);
     }
   },
   async kiteLogin(request) {

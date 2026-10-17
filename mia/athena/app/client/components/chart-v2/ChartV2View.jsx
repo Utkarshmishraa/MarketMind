@@ -307,7 +307,7 @@ export function ChartV2View(p) {
             <div><button type="button" className={styles.btn} aria-expanded={p.showTable} onClick={p.onToggleTable}>Levels and last 20 candles</button></div>
             {p.showTable && <CandleTable closed={d.closed} lines={shownLines} timeframe={p.timeframe} indexSeries={d.indexSeries} />}
             <p className={styles.disclaimer} data-testid="chart-v2-disclaimer">
-              Research and monitoring only; not a buy or sell signal. Candles come from Zerodha Kite through Athena; the live
+              Research and monitoring only; not a buy or sell signal. Candles come from Zerodha Kite through the MarketMind server; the live
               forming candle uses Kite WebSocket ticks, while indicators and levels use closed candles only. Levels, idea lines and your trade lines are read-only
               display aids. Personal trades from the Trade Tracker (fills, FILLS_FIFO_V1); P&amp;L is gross, before charges.
             </p>

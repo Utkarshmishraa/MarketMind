@@ -81,7 +81,7 @@ export function createHoldingsService({
     } catch (error) {
       const malformed = (error instanceof TypeError && error.message === 'Invalid holdings response')
         || error?.name === 'MalformedHoldingsResponseError';
-      const fallback = malformed ? 'Athena API returned invalid holdings data' : 'Athena API unreachable from the web app';
+      const fallback = malformed ? 'MarketMind server returned invalid holdings data' : 'MarketMind server unreachable from the web app';
       logger.warn('[athena-proxy] GET /api/zerodha/holdings -> failed', `${now() - startedAt}ms`, requestId, malformed ? 'Invalid holdings response' : 'Upstream unavailable');
       return staleOrFailure(key, malformed ? 502 : 503, fallback, fallback);
     } finally {

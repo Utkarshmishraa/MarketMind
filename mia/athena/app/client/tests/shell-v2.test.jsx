@@ -62,7 +62,7 @@ describe('shell v2 switch (?shell=v1/v2, remembered as mia.shell; v2 is the defa
   it('with ?shell=v1 (initialShell v1) AppShell renders the old shell (no v2 markup)', () => {
     const html = renderToStaticMarkup(<AppShell initialShell="v1">content</AppShell>);
     expect(html).toContain('<header class="topbar"');
-    expect(html).toContain('>Athena<');
+    expect(html).toContain('>MarketMind<');
     expect(html).not.toContain('data-shell="v2"');
     expect(html).not.toContain('Skip to content');
   });

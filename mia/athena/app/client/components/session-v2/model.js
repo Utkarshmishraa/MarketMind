@@ -78,13 +78,13 @@ export function kiteCheck({status, error = '', readAt = null, machine = null, ro
       detail: `Development PC (${machine.source}): never log in here. Kite allows one session per API key, so a login here would log the live machine out.`});
   }
   if (!status) {
-    return check('kite', 'Zerodha Kite login', {...base, state: 'UNAVAILABLE', detail: `Kite status unreadable (${error || 'Athena did not answer'}) · Kite cash and lots UNAVAILABLE`});
+    return check('kite', 'Zerodha Kite login', {...base, state: 'UNAVAILABLE', detail: `Kite status unreadable (${error || 'the MarketMind server did not answer'}) · Kite cash and lots UNAVAILABLE`});
   }
   const expiry = routine?.date ? `expires ${KITE_TOKEN.expiresAt} ${dayLabel(addDays(routine.date, 1))}` : `expires ${KITE_TOKEN.expiresAt} tomorrow`;
   const userLine = 'user ID: UNAVAILABLE (the status endpoint does not return a masked user ID)';
   if (status.tokenValid === true) {
     return check('kite', 'Zerodha Kite login', {...base, state: 'PASS', consequence: '', action: null,
-      detail: `verified by a Kite profile call (Athena, cached up to 5 min) · read ${time(readAt)} · ${expiry}`, lines: [userLine]});
+      detail: `verified by a Kite profile call (MarketMind server, cached up to 5 min) · read ${time(readAt)} · ${expiry}`, lines: [userLine]});
   }
   if (status.tokenUnverified) {
     return check('kite', 'Zerodha Kite login', {...base, state: 'UNKNOWN',
@@ -399,7 +399,7 @@ export function sessionChecks({today, error = '', readAt = null}) {
   const unread = !today;
   const services = check('services', 'Services healthy', {readAt: at,
     state: unread ? 'UNAVAILABLE' : svc ? asState(svc.status) : 'UNKNOWN',
-    detail: unread ? `session checks unreadable (${error || 'Athena did not answer'})` : svc?.detail || 'not reported',
+    detail: unread ? `session checks unreadable (${error || 'the MarketMind server did not answer'})` : svc?.detail || 'not reported',
     why: 'Read from each service\'s health. A FAIL names the service. Services up does not mean the data is fresh: see Data health.',
     consequence: svc?.status === 'FAIL' ? 'data from a down service is never shown as live' : '', fix: svc?.status === 'FAIL' ? 'docs/OPERATIONS.md: marketmind status, then marketmind restart outside market hours' : '',
     action: {kind: 'retry', label: 'Re-check'}});

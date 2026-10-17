@@ -295,7 +295,7 @@ export async function getKiteHoldingsResult(portfolioId = 'utkarsh') {
     if (!response.ok) return { ok: false, status: response.status, detail: typeof body?.detail === 'string' ? body.detail : '', rows: [] };
     return { ok: true, status: response.status, detail: '', rows: Array.isArray(body) ? body : [],
       source: response.headers.get('X-Holdings-Source') || '', syncedAt: response.headers.get('X-Holdings-Synced-At') || '' };
-  } catch { return { ok: false, status: 0, detail: 'The Athena API did not answer', rows: [] }; }
+  } catch { return { ok: false, status: 0, detail: 'The MarketMind server did not answer', rows: [] }; }
 }
 
 export async function getZerodhaPortfolioAnalysis(portfolioId = 'utkarsh') {

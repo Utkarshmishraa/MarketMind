@@ -23,12 +23,12 @@ import {getJson} from '@/lib/get-json';
 
 /** Every read path this page uses (all existing GET routes). */
 export const READ_PATHS = Object.freeze({
-  kite: '/broker/kite/status (Athena)',
-  diagnostics: '/broker/kite/diagnostics (Athena, on click)',
+  kite: '/broker/kite/status (MarketMind server)',
+  diagnostics: '/broker/kite/diagnostics (MarketMind server, on click)',
   riskBudget: '/api/orchestrator/risk-budget',
   settings: '/api/orchestrator/settings-overview',
   sources: '/api/data-sources (Data section only)',
-  accounts: '/broker/accounts (Athena, System section only)',
+  accounts: '/broker/accounts (MarketMind server, System section only)',
 });
 
 export const SECTIONS = [
@@ -60,7 +60,7 @@ export default function SettingsV2({config}) {
     } catch { /* optional */ }
     const loginError = new URLSearchParams(window.location.search).get('kite_error');
     if (loginError === 'no_saved_key') setNotice('Saved API key not found: save the key and secret (step 1), then open Kite login.');
-    else if (loginError) setNotice('Could not open Kite login. Check that Athena is running, then try again.');
+    else if (loginError) setNotice('Could not open Kite login. Check that the MarketMind server is running, then try again.');
     if (token) {
       completeKiteWithSavedSecret(token)
         .then(() => setNotice('Kite connected. The request token was used once and discarded.'))

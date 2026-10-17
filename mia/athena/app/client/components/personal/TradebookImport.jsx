@@ -34,7 +34,7 @@ export default function TradebookImport({ fetcher, onImported }) {
     {error ? <p className={styles.error} role="alert">{error}</p> : null}
     {result ? <div className={styles.result} role="status">
       Imported {fmtInt(result.imported ?? DASH)} · duplicates {fmtInt(result.duplicates ?? DASH)} · rejected {fmtInt(result.rejected ?? DASH)}
-      <span className={styles.source}> · source: Athena tradebook import</span>
+      <span className={styles.source}> · source: MarketMind server tradebook import</span>
       {errors.length ? <ul>{errors.slice(0, 20).map((e, i) => <li key={i}>{typeof e === 'string' ? e : (e?.message || JSON.stringify(e))}</li>)}</ul> : null}
     </div> : null}
   </form>;

@@ -675,11 +675,11 @@ class PersonalTracker(LivePriceMixin):
                 detail = response.json().get("detail")
             except ValueError:
                 detail = None
-            raise RuntimeError(f"Athena positions HTTP {response.status_code}: {detail or 'unavailable'}")
+            raise RuntimeError(f"MarketMind server positions HTTP {response.status_code}: {detail or 'unavailable'}")
         body = response.json()
         if body.get("status") != "AVAILABLE" or not isinstance(body.get("open"), list) \
                 or not isinstance(body.get("net"), list):
-            raise RuntimeError("Athena positions body incomplete")
+            raise RuntimeError("MarketMind server positions body incomplete")
         return body
 
     async def _underlying(self, client: httpx.AsyncClient, symbol: str | None, now: datetime) -> dict:
@@ -1609,7 +1609,7 @@ class PersonalTracker(LivePriceMixin):
         with self.repo.connect() as conn:
             self._emit(conn, pseudo, "WATCH_LOST", _iso(now) or "", None, now,
                        f"Your {held} open position{'s are' if held != 1 else ' is'} NOT being watched: {reason} "
-                       f"(Athena positions read failed). Stops, targets and the daily budget cannot be checked until it "
+                       f"(MarketMind server positions read failed). Stops, targets and the daily budget cannot be checked until it "
                        f"recovers. Information only; nothing is closed and no order is placed.")
 
     def _position_added(self, pos: dict, old_qty: float, old_avg: float | None, now: datetime) -> None:

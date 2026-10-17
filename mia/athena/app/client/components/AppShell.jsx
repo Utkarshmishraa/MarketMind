@@ -132,8 +132,8 @@ export default function AppShell({ children, initialShell = null }) {
     <div className={`app-shell viewport-layout ${pathname === '/orchestrator' ? 'orchestrator-layout' : ''}`}>
       <header className="topbar" ref={headerRef}>
         <div className="topbar-row">
-          <Link className="topbar-brand" href="/dashboard" aria-label="Athena Market Intelligence: dashboard">
-            <span className="topbar-brand-name">Athena</span>
+          <Link className="topbar-brand" href="/dashboard" aria-label="MarketMind: dashboard">
+            <span className="topbar-brand-name">MarketMind</span>
           </Link>
 
           <nav className="topbar-nav" aria-label="Primary">

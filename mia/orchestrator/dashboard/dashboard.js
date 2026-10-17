@@ -109,7 +109,7 @@ async function safeFetch(url, options = {}, timeoutMs = 6000) {
 // must not probe disabled runtimes or mistake cross-origin restrictions for outages.
 const SERVICES = [
   { name: 'Orchestrator', key: 'orchestrator' },
-  { name: 'Athena', key: 'athena' },
+  { name: 'MarketMind server', key: 'athena' },
   { name: 'Insight', key: 'insight' },
   { name: 'Tracker', key: 'tracker' },
   { name: 'Telegram', key: 'notifier' },

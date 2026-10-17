@@ -16,7 +16,7 @@ describe('portfolio broker state (FT-14)', () => {
     expect(brokerHoldingsState({ connected: false }, fail503)).toMatchObject({ state: 'not-connected', connected: false, title: 'Kite is not connected on this machine' });
   });
   it('an unreadable status is "could not be checked", never "not connected"', () => {
-    expect(brokerHoldingsState(null, { ok: false, status: 0, detail: 'The Athena API did not answer', rows: [] }))
+    expect(brokerHoldingsState(null, { ok: false, status: 0, detail: 'The MarketMind server did not answer', rows: [] }))
       .toMatchObject({ state: 'unknown', connected: null });
   });
   it('success with rows or none', () => {

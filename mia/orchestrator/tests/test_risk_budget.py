@@ -27,10 +27,10 @@ def day(budget):
 
 
 def test_unknown_capital_is_null_never_guessed():
-    b = rb.build_budget(CFG, None, "Kite margins unavailable: Athena unreachable (ConnectError)")
+    b = rb.build_budget(CFG, None, "Kite margins unavailable: MarketMind server unreachable (ConnectError)")
     assert b["one_r"] is None and b["daily_budget_rupees"] is None and b["equity"] is None
     # T-882: the base is unknown with the Athena reason; 1R is removed, not merely unknown
-    assert "Athena unreachable" in b["unavailable"]["base"] and b["unavailable"]["one_r"].startswith(REMOVED)
+    assert "MarketMind server unreachable" in b["unavailable"]["base"] and b["unavailable"]["one_r"].startswith(REMOVED)
     assert b["confirmed"] is False and b["enforced"] is False
     assert "ceilings" not in b and "effective_per_trade" not in b and "effective_daily" not in b
 

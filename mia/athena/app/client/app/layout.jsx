@@ -3,7 +3,7 @@ import AppShell from '@/components/AppShell';
 import QueryProvider from '@/components/QueryProvider';
 
 export const metadata = {
-  title: 'Athena Market Intelligence',
+  title: 'MarketMind',
   description: 'Interview-grade market dashboard with clear explainability.',
 };
 
