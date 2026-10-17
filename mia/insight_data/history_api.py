@@ -1,6 +1,6 @@
 """History views computed from the recorded Kite snapshots: Smart OI trend, Strike Buildup Lab, Price vs OI, tracker stub.
 
-Shapes follow smart_oi_view.js, strike_lab.js and price_vs_oi.js (insight-reference/source/components). Everything is an
+Shapes follow smart_oi_view.js, strike_lab.js and price_vs_oi.js (the original Insight UI, removed by T-901; see git history). Everything is an
 aggregate of recorded snapshot rows (insight_data.snapshots): nothing is interpolated or invented. Where a day, a strike
 or enough history is missing the payload says INSUFFICIENT_DATA with a reason (HTTP 200) and empty series.
 

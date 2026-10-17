@@ -226,7 +226,7 @@ def test_no_new_hard_coded_session_close_in_python():
     offenders = []
     for path in MIA.rglob("*.py"):
         rel = path.relative_to(MIA).as_posix()
-        if "/tests/" in f"/{rel}" or rel.startswith(("athena/app/client", "Project insight", "insight-reference")) \
+        if "/tests/" in f"/{rel}" or rel.startswith(("athena/app/client",)) \
                 or ".venv" in rel or rel in _ALLOWED or rel == "market_schedule.py":
             continue
         try:

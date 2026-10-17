@@ -17,7 +17,7 @@ import * as F from './market-insight-fixtures.js';
 import { MarketInsightV2View } from '../components/market-insight/v2/MarketInsightV2.jsx';
 import { FIXTURE_RENDERERS, V2_DATA } from './market-insight-v2-fixtures.jsx';
 
-// T-387 field checklist. Every field the ORIGINAL Insight UI shows (mia/insight-reference/source: index.html, header.js,
+// T-387 field checklist. Every field the ORIGINAL Insight UI shows (the original Insight UI, removed 17 Oct 2026 by T-901, see git history: index.html, header.js,
 // ticker_bar.js and components/*.js), mapped to the label the native page shows it under. [original, native].
 // Where the native wording differs it is a T-372 honesty change (agreement index, rule match, consistent-with,
 // PCR window) or the service does not provide the value and the page says so ("not available", "n/a").

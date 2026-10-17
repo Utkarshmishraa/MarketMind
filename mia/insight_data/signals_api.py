@@ -1,7 +1,7 @@
 """HTTP shapes for the computed Insight analytics (confluence, trade-guide decision, smart money).
 
 The response shapes are the ones the original Insight frontend components read (option_confluence.js, signal_radar.js,
-smart_money.js, api.js in insight-reference/source). Values come from `insight_data.signals.compute`; where the UI would
+smart_money.js, api.js in the original Insight UI, removed by T-901; see git history). Values come from `insight_data.signals.compute`; where the UI would
 fall back to a made-up default for a missing value, the field carries an explicit status string instead, and rows the UI
 cannot print without a number are left out and listed in `excluded_strikes`. HTTP stays 200 for INSUFFICIENT_DATA.
 """

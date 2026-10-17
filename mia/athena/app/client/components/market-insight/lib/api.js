@@ -1,7 +1,7 @@
 // T-387: browser fetchers for the native Market Insight page. Every call goes to this app's own read-only relay
 // (app/api/market-insight/[...path]/route.js), which forwards to MIA's existing Insight data service (:8004). The
 // browser never addresses :8004 or a broker, sends no credentials, and makes no write call.
-// Endpoint list and query parameters mirror the original Insight UI (mia/insight-reference/source/api.js).
+// Endpoint list and query parameters mirror the original Insight UI (the original Insight UI, removed 17 Oct 2026 by T-901; see git history).
 
 export const RELAY = '/api/market-insight';
 

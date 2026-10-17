@@ -3,7 +3,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const DASH = path.resolve(__dirname, '../../mia/orchestrator/dashboard');
-const LIB = path.resolve(__dirname, '../../mia/Project insight/lightweight-charts.js');
+const LIB = path.resolve(__dirname, '../../mia/orchestrator/dashboard/vendor/lightweight-charts.js');
 // 8 Oct 2026: the page clock is FROZEN (Playwright clock.setFixedTime) so the result never depends on the time of day the
 // run happens (the strip once wrapped only after 15:15 IST). T0 = today 11:30 IST, in session; the post-close and the
 // closing-auction cases below freeze the clock at their own times. Fixture times are relative to T0.
