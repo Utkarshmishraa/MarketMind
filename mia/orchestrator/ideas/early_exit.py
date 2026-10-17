@@ -26,7 +26,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from orchestrator.ideas.series import IST, Bar, ema
+from orchestrator.ideas.series import IST, Bar, ema, session_vwap
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
 CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "early_exit.yaml"
@@ -158,16 +158,6 @@ def closed_session_bars(bars: list[Bar] | None, day: date, now: datetime, minute
     return [unique[ts] for ts in sorted(unique)]
 
 
-def vwap_series(bars: list[Bar]) -> list[float | None]:
-    """Cumulative session VWAP at each closed bar (typical price x volume); None while no volume has traded."""
-    out, pv, vol = [], 0.0, 0.0
-    for bar in bars:
-        pv += (bar.high + bar.low + bar.close) / 3 * bar.volume
-        vol += bar.volume
-        out.append(pv / vol if vol > 0 else None)
-    return out
-
-
 # ── the trade under watch ───────────────────────────────────────────────────────────────────────────────────────────
 
 def trade_from(subject: dict, raw: dict | None = None) -> dict | None:
@@ -250,7 +240,8 @@ def _cause_vwap_ema(trade, bars, ctx):
     after = {i for i, b in enumerate(sess) if b.ts + ctx["step"] > trade["entry_at"]}
     if last not in after:
         return "no bar has closed since entry"
-    levels = (("VWAP", vwap_series(sess)), (f"EMA{cfg['ema_period']}", ema([b.close for b in sess], cfg["ema_period"])))
+    levels = (("VWAP", session_vwap(sess)),   # T-962: the one session VWAP (resets each IST session)
+              (f"EMA{cfg['ema_period']}", ema([b.close for b in sess], cfg["ema_period"])))
     hit = []
     for name, series in levels:
         adverse = lambda i: series[i] is not None and sign * (sess[i].close - series[i]) < 0   # noqa: E731
@@ -310,7 +301,7 @@ def _cause_index(trade, bars, ctx):
     n = cfg["confirm_bars"]
     if len(sess) < n + 1:
         return "no closed index bars"
-    vw = vwap_series(sess)
+    vw = session_vwap(sess)   # T-962: the one session VWAP
     side = lambda i: None if vw[i] is None else usign * (sess[i].close - vw[i])   # noqa: E731
     at_entry = [i for i, b in enumerate(sess) if b.ts + step <= trade["entry_at"]]
     if not at_entry or side(at_entry[-1]) is None:
