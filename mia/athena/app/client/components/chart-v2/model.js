@@ -1,4 +1,4 @@
-import {ageReading} from '@/lib/ist-format';
+import {ageReading, istDateTimeLong} from '@/lib/ist-format';
 // T-398 Live chart v2: pure view model (no DOM, no network) so every rule is unit-tested.
 // Sources: candles  GET {athena}/zerodha/candles/history (Kite, cached by Athena)
 //          trades   GET {tracker}/api/tracker/personal/positions?status=all (legs on the FILLS_FIFO_V1 basis)
@@ -32,9 +32,7 @@ export const istHMS = sec => { const p = istParts(sec); return `${pad(p.hh)}:${p
 export const istDate = sec => istParts(sec).date;
 const toSec = v => { const t = typeof v === 'number' ? v : Date.parse(v); return Number.isFinite(t) ? Math.floor(t / (typeof v === 'number' && v < 1e11 ? 1 : 1000)) : null; };
 const midnightIst = iso => Math.floor(Date.parse(`${iso}T00:00:00+05:30`) / 1000);
-const ideaTimeText = (label, sec) => sec === null && label === 'Updated' ? 'time unavailable' : `${label} ${sec === null ? 'time unavailable' : new Intl.DateTimeFormat('en-IN', {
-  timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
-}).format(new Date(sec * 1000)) + ' IST'}`;
+const ideaTimeText = (label, sec) => `${label} ${sec === null ? 'time unavailable' : `${istDateTimeLong(sec * 1000)} IST`}`;
 
 function ideaWhen(idea, status) {
   const events = (Array.isArray(idea?.events) ? idea.events : []).filter(e => e && !e.void_reason);

@@ -1,5 +1,6 @@
 // T-387: number formatting for the Market Insight page. A missing value is always a dash, never 0 (the original UI
 // printed made-up defaults such as PCR 1.0 or conviction 50 when a field was missing; this page does not).
+import {istClock} from '@/lib/ist-format';
 
 export const DASH = '—';
 
@@ -52,7 +53,5 @@ export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 /** IST clock time of an ISO stamp, e.g. 14:05:09; dash when absent. */
 export function istTime(iso) {
   if (!iso) return DASH;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return String(iso);
-  return d.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false });
+  return istClock(iso, true) || DASH;
 }

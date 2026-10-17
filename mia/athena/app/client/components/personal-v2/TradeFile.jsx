@@ -19,6 +19,7 @@ import {
 import {closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor} from './plain';
 import {LEARN, WHY} from './teaching';
 import {positionPriceStatus} from './live-prices';
+import {istEventTime} from '@/lib/ist-format';
 import styles from './PersonalTradesV2.module.css';
 
 const IN = v => Number(v).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -323,7 +324,7 @@ export default function TradeFile({row, ctx}) {
         </Step>}
         <section className={styles.step} data-testid="trade-events">
           <h3>Events of this trade</h3>
-          {events ? <ul className={styles.tl}>{events.map(e => <li key={`${e.type}-${e.at}`}><span className={styles.num}>{istHM(e.at) || DASH}</span><span title={e.message}>{eventLabel(e)}{isNum(e.price) ? ` · ${fmtPrice(e.price)}` : ''}</span></li>)}</ul>
+          {events ? <ul className={styles.tl}>{events.map(e => <li key={`${e.type}-${e.at}`}><span className={styles.num}>{istEventTime(e.at, ctx.now) || DASH}</span><span title={e.message}>{eventLabel(e)}{isNum(e.price) ? ` · ${fmtPrice(e.price)}` : ''}</span></li>)}</ul>
             : Array.isArray(p.events) && p.events.length ? <><ul className={styles.tl}>{p.events.map((e, i) => <li key={`${e}-${i}`}><span className={styles.num}>{DASH}</span><span>{eventLabel({type: e, retired: Array.isArray(p.retired_events) && p.retired_events.includes(e)})}</span></li>)}</ul><p className={styles.dim}>Event times are kept for today&apos;s legs only.</p></>
               : <p className={styles.dim}>No events recorded.</p>}
         </section>

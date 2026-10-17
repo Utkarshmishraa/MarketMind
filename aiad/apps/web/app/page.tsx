@@ -13,6 +13,7 @@ import Storage from "@/components/Storage";
 import Admission from "@/components/Admission";
 import type { Status, TrustRow } from "@/lib/types";
 import { Badge, getJSON, gb } from "@/lib/ui";
+import { istClock } from "@/lib/time";
 
 type Tab = "overview" | "chat" | "history" | "knowledge" | "market" | "registry" | "repo" | "requests" | "storage" | "admission";
 const TABS: { id: Tab; label: string }[] = [
@@ -168,7 +169,7 @@ export default function Workspace() {
       <footer>
         This page only displays what the backend decides. Routing, hardware admission, privacy and credentials live in the
         backend; the browser holds no tokens.
-        {updated && <span> Status updated {updated.toLocaleTimeString()}.</span>}
+        {updated && <span> Status updated {istClock(updated)} IST.</span>}
       </footer>
     </main>
   );

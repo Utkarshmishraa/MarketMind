@@ -12,6 +12,7 @@ import { pickPtMode, PT_KEY, queryChoice } from '../components/personal-v2/switc
 import { LEARN_KEY, readLearn, writeLearn } from '../components/personal-v2/teaching.js';
 import TradeFile from '../components/personal-v2/TradeFile.jsx';
 import { positionPriceStatus } from '../components/personal-v2/live-prices.js';
+import { istEventTime } from '../lib/ist-format.js';
 import { closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor, underlyingLine } from '../components/personal-v2/plain.js';
 import PerformanceV2 from '../components/personal-v2/PerformanceV2.jsx';
 import PersonalTradesSwitch from '../components/personal-v2/PersonalTradesSwitch.jsx';
@@ -192,6 +193,21 @@ describe('the loss if every stop fills (risk-day, T-400; no daily budget since T
 });
 
 describe('stops, time and the closed-trade review', () => {
+  it('shows a carried trade event date in IST and keeps today time-only', () => {
+    const now = ist('10:00:00');
+    const p = {...C1, events: [
+      {type: 'POSITION_OPENED', at: at('06:20:00', '2026-10-07')},
+      {type: 'STOP_HIT', at: at('06:25:00', D)},
+    ]};
+    const html = text(renderToStaticMarkup(<TradeFile row={{id: 'C1', kind: 'closed', p}} ctx={ctxFor({now})} />));
+    expect(istEventTime(p.events[0].at, now)).toBe('7 Oct 06:20');
+    expect(istEventTime(p.events[1].at, now)).toBe('06:25');
+    expect(html).toContain('Events of this trade');
+    expect(html).toContain('7 Oct 06:20 Position opened');
+    expect(html).toContain('06:25 Stop hit');
+    expect(html).not.toContain('8 Oct 06:25');
+  });
+
   it('stop reached: points, ₹, trade R, since, qty to exit and the limit-order note', () => {
     const p = { ...T2, ltp: 102.4, quantity: 30, risk_now: { ...T2.risk_now, stop: 104, r_multiple_now: -1.07 },
       events: [{ type: 'STOP_HIT', at: at('11:41:00'), price: 103.9 }] };

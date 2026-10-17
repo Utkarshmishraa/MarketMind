@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Badge, getJSON } from "@/lib/ui";
+import { istStamp } from "@/lib/time";
 
 interface Use { capability: string; status: string; count: number }
 interface ClientRow {
@@ -17,7 +18,7 @@ interface ClientRow {
 }
 
 function when(iso: string | null): string {
-  return iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "never";
+  return istStamp(iso) || "never";
 }
 
 /** T-117/T-128: registered applications, their tags and allowed capabilities, and what they asked for in 7 days. */

@@ -163,7 +163,10 @@ async function inspect(page: Page, name: string, pathname: string, width: number
       }
     }
     return {width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight,
-      viewportWidth: innerWidth, viewportHeight: innerHeight, below, escapingHidden};
+      viewportWidth: innerWidth, viewportHeight: innerHeight, below, escapingHidden,
+      rawIsoTimestamps: `${document.body.innerText} ${[...document.querySelectorAll<HTMLElement>('[title]')]
+        .filter(el => el.getClientRects().length > 0).map(el => el.title).join(' ')}`
+        .match(/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})\b/g) || []};
   });
   const dir = path.join(process.env.T617_SCREENSHOT_DIR || 'test-results/t617', `${name.replace(/[^a-z0-9]+/gi, '-')}-${width}x${height}`);
   await mkdir(path.dirname(dir), {recursive: true});
@@ -176,6 +179,7 @@ async function inspect(page: Page, name: string, pathname: string, width: number
     expect(metrics.height, `${name}: no page-level phantom scroll (${metrics.height}px > ${height + 1}px)`).toBeLessThanOrEqual(height + 1);
   }
   expect(metrics.escapingHidden, `${name}: hidden absolute elements escape their scroll box: ${JSON.stringify(metrics.escapingHidden)}`).toEqual([]);
+  expect(metrics.rawIsoTimestamps, `${name}: visible raw ISO timestamps`).toEqual([]);
   expect(metrics.below, `${name}: visible text below 12px`).toEqual([]);
   if (width === 1366) {
     const accessibility = await new AxeBuilder({page}).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
@@ -221,4 +225,25 @@ test('Market insight keeps the OI ladder legend at the 12 px floor on a phone', 
   const atm = page.locator('[data-strike="22000"] b');
   await expect(atm).toHaveText('▸22000◂');
   await expect.poll(() => atm.evaluate(el => Number.parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(12);
+});
+
+test('T-931 data-source history shows a readable IST timestamp', async ({page}) => {
+  await mockBackends(page, ATHENA_BASE);
+  await page.route('**/api/data-sources', route => route.fulfill(json({
+    providers: [
+      {name: 'KITE', supports: ['indices'], configured: true, healthy: true},
+      {name: 'INSIGHT_REMOTE', supports: ['indices'], configured: true, healthy: true},
+    ],
+    selection: {indices: 'KITE'},
+    data_types: {indices: 'Index quotes'},
+    default: {indices: 'KITE'},
+    history: [{at: '2026-10-07T05:10:00+00:00', data_type: 'indices', from: 'KITE', to: 'INSIGHT_REMOTE'}],
+  })));
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date('2026-10-08T10:00:00+05:30'));
+  await page.goto('/settings?settings=v1', {waitUntil: 'domcontentloaded'});
+  await page.getByRole('button', {name: 'Market data sources'}).click();
+  await page.getByText('Recent changes (1)', {exact: true}).click();
+  await expect(page.getByText('7 Oct 2026, 10:40 IST · indices: Kite → Remote Insight', {exact: true})).toBeVisible();
+  await expect(page.getByText('2026-10-07T05:10:00+00:00', {exact: true})).toHaveCount(0);
 });

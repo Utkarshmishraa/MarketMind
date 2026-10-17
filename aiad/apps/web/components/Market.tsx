@@ -5,6 +5,7 @@ import type { Analytics, DataQuality, Explanation, MarketStatus, TradeStats } fr
 import { errorMessage, readEvents } from "@/lib/stream";
 import { AiChip } from "@/lib/ai";
 import { Badge, getJSON } from "@/lib/ui";
+import { istStamp } from "@/lib/time";
 
 const QUALITY_TONE = {
   LIVE_FRESH: "ok", DEGRADED: "warn", STALE: "warn", CONFLICT: "bad", NON_LIVE: "bad", UNKNOWN: "muted",
@@ -155,7 +156,7 @@ export default function Market() {
               <Badge tone="info">{d.instrument}</Badge>
               {d.mode && <Badge tone="muted">{d.mode}</Badge>}
               <QualityBadge q={d.data_quality} />
-              <span className="muted small">{d.created_at ?? ""}</span>
+              <time className="muted small" dateTime={d.created_at ?? undefined}>{istStamp(d.created_at) || "time unavailable"}</time>
             </div>
             <dl>
               <dt>Setup</dt>
