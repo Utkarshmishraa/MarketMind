@@ -23,7 +23,7 @@ const open = (id, extra = {}) => {
   time_facts: { plan_exit_at: '2026-10-08T09:45:00Z', minutes_to_plan_exit: 70, mis_square_off_at: '15:26', minutes_to_mis_square_off: 81,
     mis_applies: false, mis_note: 'NRML: not auto squared off by Zerodha; an open position carries overnight (D-001)' },
   events: [{ at: '2026-10-05T09:49:00Z', type: 'STOP_NEAR', price: 98.55, message: 'near the stop' },
-    { at: '2026-10-05T09:31:00Z', type: 'LIMIT_STOP_ADVISED', price: 111.7, message: 'old rule' }],
+    { at: '2026-10-05T09:31:00Z', type: 'LIMIT_STOP_ADVISED', price: 111.7, message: 'old rule', retired: true, retired_label: 'retired rule' }],   // Tracker shape (T-905)
   ...extra,
   };
   return {...row, status: 'OPEN', gross_since_entry: row.gross_since_entry ?? row.pnl, gross_since_entry_basis: 'Kite mark × quantity'};

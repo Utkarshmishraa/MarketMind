@@ -81,7 +81,7 @@ options:                      # D-001: carry is allowed; cards show overnight/we
   min_bar_volume_ratio: 3.0   # T-876: trigger 5m bar volume / the same 5-minute slot's average over earlier sessions
                               # (relative_volume below; was / the mean of earlier bars in the session). Unknown = no
                               # signal. UNCALIBRATED under the new definition (T-869 replay)
-  min_days_to_expiry: 7
+  min_days_to_expiry: 7       # CONVENTION (T-878): house margin, no primary source and not calibrated; change only through a recorded replay study
   min_risk_pct: 17.5          # premium stop is at least this far below entry (noise floor)
   targets_r: [1.0, 1.5, 2.33]
   risk_free_rate: 0.052       # = config/market_rates.yaml (RBI 91-day T-bill cut-off 5.2089 %, 9 Sep 2026)
@@ -124,6 +124,7 @@ staged:
   # has not run. first_otm = the nearest 100-point strike on the out-of-the-money side.
   index_strike_rule: first_itm
   strike_atr: 0.6
+  # CONVENTION (T-878): house margin, no primary source and not calibrated; change only through a recorded replay study
   min_days_to_expiry: 6         # retained for saved runs; stock chooser now enforces the session floor below
   stock_min_sessions_to_expiry: 5 # stock options: no new idea inside E-4; count NSE sessions (T-598)
   # T-597 (decision D-22, user 9 Oct 2026): index options need at least this many NSE TRADING SESSIONS to expiry

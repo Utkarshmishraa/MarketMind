@@ -30,6 +30,8 @@ import pytest
 os.environ["ENABLE_TICKER_SCANNER"] = "0"
 os.environ["ENABLE_NEWS_INGESTION"] = "0"
 os.environ["ENABLE_NEWS_INGESTION_SCHEDULER"] = "0"
+# T-914: a test login must never nudge a Tracker that happens to run on this machine (tests that check it opt in).
+os.environ["ENABLE_TRACKER_LOGIN_SYNC"] = "0"
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 AI_APP_ROOT = Path(__file__).resolve().parents[1]

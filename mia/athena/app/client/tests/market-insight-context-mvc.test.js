@@ -22,6 +22,7 @@ describe('Market Insight context MVC boundary', () => {
     const reads = [];
     const service = createMarketInsightContextService({
       directory: () => '/safe/config',
+      session: async () => ({schedule: null}),
       read: vi.fn(async (file) => {
         reads.push(file);
         const name = file.split(/[\\/]/).pop();
@@ -31,7 +32,7 @@ describe('Market Insight context MVC boundary', () => {
     });
     const body = await service.get();
 
-    expect(reads).toHaveLength(4);
+    expect(reads).toHaveLength(3);
     expect(reads.every(file => file.startsWith(join('/safe/config', '')))).toBe(true);
     expect(body).toMatchObject({
       stale_after_seconds: 90,
@@ -41,7 +42,7 @@ describe('Market Insight context MVC boundary', () => {
       holidays_year: 2026,
       schedule: { source: 'mia/config/session_schedule.yaml', index_frozen: null },
     });
-    expect(body.problems).toContain('session_schedule.yaml not found');
+    expect(body.problems).toContain('index frozen window not readable in session_schedule.yaml');
   });
 
   it('returns the same read-only no-store HTTP response contract', async () => {

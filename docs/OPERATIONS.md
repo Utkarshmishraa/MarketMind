@@ -114,6 +114,29 @@ Restoring throws away everything written after the backup, so do it only outside
 4. `wsl -u root -- systemctl start mia-orchestrator`, then `wsl -- marketmind health`.
 5. Delete `$D/replaced/` only once the restored service has run a full session without problems.
 
+### Nightly snapshot and keeping one backup (T-814, T-907)
+
+The Windows task `MarketMind nightly snapshot` (22:00) does two things, one after the other:
+
+1. `deploy\docker\Nightly-Snapshot.ps1` takes a consistent copy of the Docker data root into
+   `local-data\snapshots\<yyyyMMdd-HHmmss>\` and proves it with a restore drill. `COMPLETE` in the folder means the copy
+   finished; `DRILL_OK` means the restore drill passed. Result line: `local-data\snapshots\nightly.jsonl`. This step
+   only copies, it never deletes.
+2. `deploy\docker\Snapshot-Retention.ps1` keeps one backup (owner, 17 Oct). It deletes older snapshot folders **only
+   when the newest one has both `COMPLETE` and `DRILL_OK`**; if the newest run failed, every older copy stays. It never
+   deletes the newest verified copy, only touches `yyyyMMdd-HHmmss` folders directly inside `local-data\snapshots`
+   (never `restore-drill-*`, `nightly.jsonl` or anything outside), refuses symlinks and junctions, and waits for the
+   Run-Docker lock so it never runs during a snapshot or a deploy. Every deletion and a summary line go to
+   `local-data\snapshots\retention.jsonl` (`event` = delete / would_delete / refuse / summary; `ok`, `kept`,
+   `freed_bytes`).
+
+Check what it would delete, without deleting anything:
+`powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Snapshot-Retention.ps1 -DryRun`.
+Keep more copies with `-Keep 2` (or register the task with `Install-NightlySnapshot.ps1 -RetentionKeep 2`).
+Register or re-register the task (current user, no administrator):
+`powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-NightlySnapshot.ps1`.
+Test: `powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-SnapshotRetention.ps1` (temp folders only).
+
 ## 5. Safety rules (never change these yourself)
 
 - Mode stays **SHADOW** (`/api/orchestrator/status`); Telegram forwarding stays **OFF** (`/api/orchestrator/inbox`).

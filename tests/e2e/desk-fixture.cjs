@@ -21,6 +21,11 @@ const DESK_DETAIL_KEYS = ['sizing', 'risk_day', 'time_facts', 'stop_check', 'exp
 let detailMode = 'ok';
 let approachDup = false;   // T-863: /__fixture/approachdup?on=1 adds the pending APPROACHING notice of idea i-approach
 let dupIdea = false;   // T-856: /__fixture/dupidea?on=1 adds a newer ACTIVATED event for the idea of q:25100 (i-25100)
+// T-586: /api/orchestrator/events (SIMULATED SSE). /__fixture/sse?mode=on serves the stream (mode=down: 503 and every open
+// stream ends; default off: 404 as before, so the other cases see no events). /__fixture/newidea?on=1 adds the pending
+// idea q:25350 to /monitor; &push=1 also sends a 'change' new_idea frame to every open stream. The reply counts connects.
+let sseMode = 'off', sseSeq = 0, sseConnects = 0, newIdea = false;
+const sseClients = new Set();
 let quoteFeed = null;   // T-826: /__fixture/quotefeed?state=UNAVAILABLE puts the shared quote-feed state on /monitor
 const detailCalls = [];
 const deskView = body => {
@@ -149,6 +154,7 @@ function monitor() {
       ...(t603 ? [stockIdea('S1', 6, 'BUY'), stockIdea('S2', 8, 'SELL')] : []), ...(t603 && t603More ? [stockIdea('S3', 0.5, 'BUY')] : []),
       ...(approachDup ? [qItem('apdup', 3, {category: 'STOCK_IDEA', segment: 'STOCK', title: 'SIMULATED APPROACHING SBILIFE', risk_gate: {verdict: 'N/A', checks: []},
         payload: {symbol: 'SBILIFE', event_type: 'APPROACHING', price: 1850.5, idea_id: 'i-approach', contract: null, detail: {level: 1840, spot: 1850.5, distance_atr: 0.2}}})] : []),   // T-863
+      ...(newIdea ? [qItem('25350', 0.5)] : []),   // T-586
       ...(dupIdea ? [qItem('25100b', 2, {payload: {...qItem('25100', 2).payload, idea_id: 'i-25100', event_type: 'ACTIVATED'}})] : []),   // T-856
       ...(t652 ? [qItem('PE652', 3, {payload: {...qItem('PE652', 3).payload, side: 'SELL', contract: contract('NIFTY26OCT25000PE', 'PE', {strike: 25000, display_name: 'NIFTY OCT 25000 PE'})}})] : [])],
       blocked: [qItem('25200', 10, {blocked_by: ['LIQUIDITY_THIN'], liquidity: {verdict: 'THIN', bid: 99, ask: 104, reasons: ['spread 5% above the 2.5% limit'], lot_size: 65}})],
@@ -186,6 +192,30 @@ const server = http.createServer((req, res) => {
   if (p === '/__fixture/t612') { t612 = u.searchParams.get('on') === '1'; return json(res, {t612}); }
   if (p === '/__fixture/t652') { t652 = u.searchParams.get('on') === '1'; return json(res, {t652}); }
   if (p === '/__fixture/approachdup') { approachDup = u.searchParams.get('on') === '1'; return json(res, {approachDup}); }
+  if (p === '/__fixture/sse') {
+    sseMode = u.searchParams.get('mode') || 'off';
+    if (sseMode !== 'on') { for (const c of sseClients) c.end(); sseClients.clear(); }
+    return json(res, {sseMode, connects: sseConnects, open: sseClients.size});
+  }
+  if (p === '/__fixture/newidea') {
+    newIdea = u.searchParams.get('on') === '1';
+    let sent = 0;
+    if (newIdea && u.searchParams.get('push') === '1') {
+      sseSeq += 1;
+      const frame = [`id: f586-${sseSeq}`, 'event: change',
+        `data: ${JSON.stringify({type: 'new_idea', ids: ['i-25350'], seq: sseSeq, epoch: 'f586', at: iso(0), schema: 1, status: 'ACTIVE'})}`, '', ''].join('\n');
+      for (const c of sseClients) { c.write(frame); sent += 1; }
+    }
+    return json(res, {newIdea, sent});
+  }
+  if (p === '/api/orchestrator/events' && sseMode !== 'off') {
+    sseConnects += 1;
+    if (sseMode === 'down') return json(res, {detail: 'SIMULATED stream down'}, 503);
+    res.writeHead(200, {'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive'});
+    res.write(': connected\n\n');
+    sseClients.add(res); req.on('close', () => sseClients.delete(res));
+    return;
+  }
   if (p === '/__fixture/dupidea') { dupIdea = u.searchParams.get('on') === '1'; return json(res, {dupIdea}); }
   if (p === '/__fixture/acks') { acks.clear(); return json(res, {acks: 0}); }
   if (p === '/__fixture/familyevidence') { familyEvidenceMode = u.searchParams.get('mode') || 'ok'; return json(res, {familyEvidenceMode}); }

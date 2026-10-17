@@ -463,10 +463,12 @@ export function dayLine(day) {
   return parts.join(' · ');
 }
 
-// Events stored before R-083 keep their type; they are shown as "retired rule", never as live advice.
+// Events stored before R-083 keep their type; they are shown as "retired rule", never as live advice. T-913: which
+// types are retired is the Tracker's `retired` flag (config/alerts.yaml retired.events, the one list; closed rows send
+// `retired_events`), never a list of this file's own (it had two of the seven types).
 export function eventLabel(e = {}) {
   const name = eventName(e.type);
-  return e.retired || e.type === 'LIMIT_STOP_ADVISED' || e.type === 'LIMIT_LOSS_EXIT' ? `${name} (retired rule)` : name;
+  return e.retired === true ? `${name} (retired rule)` : name;
 }
 
 // FT-40: event types are enum names; show words ("Personal opened"), never the raw constant.

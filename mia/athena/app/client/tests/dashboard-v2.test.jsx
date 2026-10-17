@@ -9,7 +9,7 @@ import {
   breadthView, fromOpen, indexName, eventsView, ageText,
 } from '../components/dashboard-v2/model.js';
 import { sectionValue } from '../components/dashboard-v2/server-config.js';
-import { readLearn, writeLearn } from '../components/dashboard-v2/teaching.js';
+import { WHY, GLOSSARY } from '../components/dashboard-v2/teaching.js';
 import { POLL_PATHS } from '../components/dashboard-v2/useDashV2.js';
 import { buildView, DashboardView } from '../components/dashboard-v2/DashboardV2.jsx';
 import { DrawerBody, liveChartHref } from '../components/dashboard-v2/ResearchDrawer.jsx';
@@ -168,9 +168,9 @@ const monitor = {
   active: [{ display_name: 'NIFTY 25200 CE', stop: 80, current_stop: 85, closing: false }],
   closed_today: { day: { trades: 2, closed_net: -331.96, unrealised: 356.75, open_legs: 1 }, items: [{net_today: -331.96, net_today_basis: 'gross − charges'}] },
 };
-const ui = { selected: 'NSE:NIFTY 50', heatMode: 'sector', moversBasis: 'prev', moversSide: 'up', learn: false, why: '', tour: 0, glossary: false, phoneTab: 'idx', research: '' };
+const ui = { selected: 'NSE:NIFTY 50', heatMode: 'sector', moversBasis: 'prev', moversSide: 'up', why: '', glossary: false, phoneTab: 'idx', research: '' };
 const noop = () => {};
-const set = { selected: noop, heatMode: noop, moversBasis: noop, moversSide: noop, toggleLearn: noop, why: noop, tour: noop, glossary: noop, phoneTab: noop, research: noop };
+const set = { selected: noop, heatMode: noop, moversBasis: noop, moversSide: noop, why: noop, glossary: noop, phoneTab: noop, research: noop };
 const inputs = (now, extra = {}) => ({ config, now, insight: insightAt(`${D}T11:42:07+05:30`), universe, catalogue: { rows: [] },
   monitor: { data: monitor, error: '' }, acks: { data: { acks: [{ key: 'a2', acked: true }] }, error: '' }, risk: { data: null, error: 'HTTP 503' },
   plan: { data: null, error: '' }, today: { data: { checks: [{ name: 'Zerodha session', status: 'PASS' }, { name: 'Services', status: 'FAIL' }] } }, ui, ...extra });
@@ -209,7 +209,7 @@ describe('pre-open honesty (must-fix 1)', () => {
   });
   it('India VIX before the open is the previous close, never a fresh value or a change', () => {
     const v = vixView({ current: 13.12, change: -0.28, percent_change: -2.09 }, at('08:55:00'));
-    expect(v.sub).toBe('previous close 13.12 · updates from 09:15 · context only (D-005)');
+    expect(v.sub).toBe('previous close 13.12 · updates from 09:15 · context only');
     expect(v.sub).not.toContain('%');
     expect(vixView({ current: 12.84, percent_change: -2.13 }, at('11:00:00')).sub).toContain('▼ −2.13%');
   });
@@ -233,7 +233,8 @@ describe('09:16 on a gap day (must-fix 3)', () => {
     expect(fromOpen(indexRow('NIFTY'), at('09:05:00'))).toBeNull();
     const { html } = page(ist(D, '09:20:00'));
     expect(html).toContain('data-testid="open-marker"');
-    expect(text(html)).toContain('IN SESSION · entries to 15:15');   // T-874: no opening no-trade window
+    expect(at('09:20:00').id).toBe('SESSION');
+    expect(html).not.toContain('data-testid="phase-pill"'); // phase is shown by the shell
   });
   it('T-835 movers "vs open" ranks by the day open once trading opens; UNAVAILABLE without an open or before the open', () => {
     const session = {id: 'SESSION'};
@@ -256,7 +257,8 @@ describe('closing auction freeze (must-fix 4)', () => {
     expect(view.frozen).toBe('auction 15:15–15:35 · official close after 15:35 · these prices are frozen, not live');
     expect(view.indexFrozen).toBe('index frozen 15:15–15:35 · official close after 15:35');
     const t = text(html);
-    expect(t).toContain('CLOSING AUCTION 15:15–15:35 · options trade to 15:40 · spot frozen');
+    expect(view.phase.id).toBe('AUCTION');
+    expect(t).toContain('index frozen 15:15–15:35 · official close after 15:35');
     expect(html).toMatch(/data-testid="heat-age"[^>]*>auction 15:15–15:35/);
     expect(html).toContain('data-frozen="true"');
     expect(html).toContain('frozen in the closing auction. Open research.');
@@ -281,7 +283,7 @@ describe('data age (must-fix 6)', () => {
   it('after the close values are the session close, not "stale"', () => {
     const f = freshness(`${D}T15:35:00+05:30`, ist(D, '18:00:00'), 120, at('18:00:00'));
     expect(f.stale).toBe(false);
-    expect(f.text).toBe('closed · index close 15:35 · F&O 15:40 · as of 15:35:00');
+    expect(f.text).toBe('as of 15:35:00');
   });
 });
 
@@ -395,21 +397,14 @@ describe('one canonical dashboard', () => {
 });
 
 describe('teaching and phone', () => {
-  it('Learn is OFF by default, remembered, and storage failures fall back to OFF', () => {
-    const m = new Map(); const s = { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) };
-    expect(readLearn(s)).toBe(false);
-    writeLearn(true, s);
-    expect(readLearn(s)).toBe(true);
-    expect(readLearn({ getItem: () => { throw new Error('x'); } })).toBe(false);
-  });
-  it('every KPI has a why?; Learn ON adds the page\'s own notes; glossary covers this page\'s terms', () => {
+  it("every KPI has a why? and Help explains the page terms", () => {
     const { html } = page(ist(D, '11:00:00'));
     expect((html.match(/aria-label="Why: /g) || []).length).toBeGreaterThanOrEqual(6);
     expect(html).not.toContain('<b>Learn</b>');
-    const learn = renderToStaticMarkup(<DashboardView view={buildView(inputs(ist(D, '11:00:00')))} ui={{ ...ui, learn: true, glossary: true }} set={set} universe={universe} now={ist(D, '11:00:00')} />);
-    expect(learn).toContain('A colour is a move, not a signal');
-    for (const term of ['India VIX', 'Breadth', 'Previous close', 'Gap', 'Day range', 'Frozen / auction']) expect(text(learn)).toContain(term);
-    expect(learn).not.toMatch(/max pain|PCR|OI build/i);
+    const glossary = renderToStaticMarkup(<DashboardView view={buildView(inputs(ist(D, '11:00:00')))} ui={{ ...ui, glossary: true }} set={set} universe={universe} now={ist(D, '11:00:00')} />);
+    expect(glossary).not.toContain('<b>Learn</b>');
+    for (const term of ['India VIX', 'Breadth', 'Previous close', 'Gap', 'Day range', 'Frozen / auction']) expect(text(glossary)).toContain(term);
+    expect(glossary).not.toMatch(/max pain|PCR|OI build/i);
   });
   it('phone: tabs Indices / Movers / Desk, Needs you in the top four, heatmap and sectors hidden', () => {
     const { html } = page(ist(D, '11:00:00'));
@@ -426,3 +421,18 @@ describe('teaching and phone', () => {
   });
 });
 
+
+
+describe('plain dashboard toolbar and session wording', () => {
+  it('shows close details once, keeps quote age and offers one Help entry', () => {
+    const {html} = page(ist(D, '20:00:00'));
+    expect((text(html).match(/index close 15:35/g) || [])).toHaveLength(1);
+    expect(html).not.toContain('data-testid="phase-pill"');
+    expect(html).toContain('data-testid="kite-age"');
+    expect(text(html)).toContain('Help');
+    expect(text(html)).not.toMatch(/Learn OFF|Tour|\b[DT]-\d{3}\b/);
+  });
+  it('explains every why and glossary entry without internal IDs', () => {
+    for (const value of [...Object.values(WHY), ...GLOSSARY.flat()]) expect(value).not.toMatch(/\b[DT]-\d{3}\b/);
+  });
+});

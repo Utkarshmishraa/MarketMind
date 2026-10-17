@@ -23,6 +23,23 @@ async function mockInsight(page: Page, marketOpen: boolean) {
   await page.route('**/api/market-insight/market/option-chain/NIFTY*', route => route.fulfill(json(F.CHAIN)));
 }
 
+test('Insight keeps its fixed-clock session label with the shared context loader', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockInsight(page, true);
+  // Only this local, read-only config endpoint uses the real Next.js adapter; every market endpoint stays mocked.
+  await page.route('**/api/market-insight/context*', route => route.continue());
+  const contextResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/market-insight/context');
+  await page.goto('/market-insight');
+  const response = await contextResponse;
+  expect(response.status()).toBe(200);
+  const config = await response.json();
+  expect(Object.keys(config).sort()).toEqual(Object.keys(F.CONTEXT_CONFIG).sort());
+  expect(Object.keys(config.schedule).sort()).toEqual(Object.keys(F.CONTEXT_CONFIG.schedule).sort());
+  expect(config.schedule).toEqual(F.CONTEXT_CONFIG.schedule);
+  await expect(page.getByTestId('market-insight-kite-status')).toContainText('KITE ACTIVE · LIVE DATA');
+});
+
 for (const state of [
   {name: 'open', marketOpen: true, source: 'KITE ACTIVE · LIVE DATA'},
   {name: 'closed', marketOpen: false, source: 'KITE ACTIVE · RECORDED DATA'},
@@ -41,7 +58,9 @@ for (const state of [
       await page.locator('[data-drawer-launcher="chain"] button').click();
       const closed = page.locator('[data-drawer="chain"] [data-kind="CLOSED"]').first();
       await expect(closed).toBeVisible();
-      await expect(closed.getByText('closed · last 15:30', {exact: true})).toBeVisible();
+      // T-913: the chain payload's own stamp, never the old constant "last 15:30" (F&O closes 15:40 since 3 Aug 2026)
+      await expect(closed.getByText('closed · as of 10:04', {exact: true})).toBeVisible();
+      await expect(page.getByText(/last 15:30/)).toHaveCount(0);
       await expect(closed.locator('[data-tone="neutral"]')).toBeVisible();
       await expect(closed.locator('[data-tone="watch"], [data-tone="action"]')).toHaveCount(0);
     }

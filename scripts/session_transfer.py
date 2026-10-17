@@ -43,7 +43,10 @@ IST = timezone(timedelta(hours=5, minutes=30))
 FORMAT = "marketmind-session/1"
 # Path keys the services read for their data locations. Only these lines are taken from the env files.
 PATH_KEYS = ("ORCHESTRATOR_DB_PATH", "TRACKER_DB_PATH", "NOTIFICATION_DB_PATH", "INSIGHT_DATA_CACHE",
-             "MIA_ARCHIVE_DIR", "BATCH_SCHEDULER_STATE", "ATHENA_DATA_DIR", "MIA_SIGNAL_DATA_DIR")
+             "MIA_ARCHIVE_DIR", "BATCH_SCHEDULER_STATE", "ATHENA_DATA_DIR", "MIA_SIGNAL_DATA_DIR",
+             "MIA_REPORTS_DIR", "MIA_BACKTEST_DATA_DIR")
+# The two keys replay_lab/paths.py reports_dir() resolves the nightly reports home from (T-919).
+REPORTS_KEYS = ("MIA_REPORTS_DIR", "MIA_BACKTEST_DATA_DIR")
 # Alert study evidence (R-090 / T-331 / alert history): the day's rows of these Orchestrator tables are also written as
 # CSV next to the databases so the alerts can be studied later without SQL. The first alert-history table that exists
 # is used (the name is owned by orchestrator/alert_history.py; the candidates cover its likely spellings).
@@ -141,7 +144,11 @@ def discover(day: str) -> dict:
     # T-567: telemetry and decision evidence moved to their own files; bundled when present (older installs: absent).
     side = {f"orchestrator-{k}.sqlite3": side_db(orch_db, k) for k in ("observability", "evidence")}
     return {
-        "app_dir": app, "owner": os.getenv("SESSION_OWNER") or conf.get("MIA_USER") or "mia",
+        "app_dir": app,
+        # T-919: the services' values of the reports-home keys (relative ones resolved against APP_DIR, like every
+        # other path key); session_bundle.py hands them to replay_lab.paths.reports_dir().
+        "reports_env": {k: str(rel(env.get(k), Path())) for k in REPORTS_KEYS if env.get(k)},
+        "owner": os.getenv("SESSION_OWNER") or conf.get("MIA_USER") or "mia",
         "databases": {
             "orchestrator.sqlite3": orch_db,
             "tracker.sqlite3": rel(env.get("TRACKER_DB_PATH"), app / "trade_tracker" / "data" / "tracker.sqlite3"),

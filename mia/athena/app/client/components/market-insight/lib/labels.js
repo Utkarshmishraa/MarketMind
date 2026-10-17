@@ -1,4 +1,4 @@
-import {clampAge, timestampAge} from '@/lib/ist-format';
+import {clampAge, istClock, timestampAge} from '@/lib/ist-format';
 // T-387 / T-372: honest labels for the native Market Insight page.
 // - No certainty or conviction percentage: the service's `market_certainty_pct` / `conviction_score` are aliases of an
 //   uncalibrated AGREEMENT INDEX (signals_api.py) and are shown only under that name.
@@ -143,7 +143,12 @@ export function dataState({ data, error, loading, session, now = Date.now(), sta
   const age = ageSeconds(stamp, now);
   const reading = timestampAge(stamp, now);
   const skew = reading.title ? {title: reading.title} : {};
-  if (!open) return { kind: 'CLOSED', tone: 'neutral', label: 'closed · last 15:30', detail: stamp ? `Last recorded ${stamp}` : 'Last recorded values', age, ...skew };
+  // T-913: the payload's own stamp ("closed · as of 10:04"), as the v2 chip (T-895); never a constant close time (it
+  // said "last 15:30" although F&O trades to 15:40 and the closing auction runs to 15:35 since 3 Aug 2026)
+  if (!open) {
+    const clock = istClock(stamp);
+    return { kind: 'CLOSED', tone: 'neutral', label: clock ? `closed · as of ${clock}` : 'closed · time n/a', detail: stamp ? `Last recorded ${stamp}` : 'Last recorded values', age, ...skew };
+  }
   if (error) return { kind: 'STALE', tone: 'watch', label: 'Stale (refresh failed)', detail: `Showing the last values. ${error}`, age, ...skew };
   if (data.source === 'KITE_CLOSED') return { kind: 'STALE', tone: 'watch', label: 'Not live', detail: `Market is open but this panel is built from recorded snapshots${stamp ? ` (last ${stamp})` : ''}`, age, ...skew };
   // T-392: staleAfter null = the shared limit could not be read from config: never call the data LIVE without it.

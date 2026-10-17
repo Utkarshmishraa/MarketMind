@@ -584,6 +584,9 @@ class PersonalTracker(LivePriceMixin):
         self._lock = asyncio.Lock()
         self._ready = False
         self._last_manual: float | None = None
+        # T-914: a pending "read now" request (Athena after a Kite login) and when the last one was accepted.
+        self._sync_requested = False
+        self._last_request: float | None = None
         self._quote_at: datetime | None = None
         # T-408: warm-up, outage and missing-position state of THIS process (lost on restart by design: a restarted
         # Tracker starts in warm-up and counts reads afresh).
@@ -1683,6 +1686,24 @@ class PersonalTracker(LivePriceMixin):
                 sent += 1 if accepted else 0
         return sent
 
+    def request_sync(self) -> dict:
+        """T-914 (owner 17 Oct 2026: the Trades page said "Kite has not completed a successful positions read" for six
+        minutes after an 11:02 login, until the off-hours timer's next read at 11:08): ask the worker for one positions
+        read on its next pass (at most `poll_seconds`, 3 s, away) instead of waiting up to `offhours_seconds`.
+
+        Design: Athena pushes a body-less "read now" after a new Kite token is saved, and the read itself stays in this
+        worker, so the Tracker remains the only positions reader (R-110) and every Kite call still goes through Athena
+        and its shared kite_limiter. Chosen over the Tracker polling Athena's /broker/kite/status for connectedSince,
+        which would add a status read every 3 s (and a live Kite profile check whenever its 5 min cache expires).
+        Debounced by PERSONAL_SYNC_MIN_SECONDS: repeated logins inside that window add no read."""
+        import time as _time
+        now = _time.monotonic()
+        if self._last_request is not None and now - self._last_request < self.cfg.sync_min_seconds:
+            return {"status": "DEBOUNCED", "retry_after_seconds": round(self.cfg.sync_min_seconds - (now - self._last_request), 1)}
+        self._last_request, self._sync_requested = now, True
+        log.info("personal_sync_requested")
+        return {"status": "QUEUED"}
+
     async def worker(self) -> None:
         while True:
             self.beat()
@@ -1690,11 +1711,12 @@ class PersonalTracker(LivePriceMixin):
                 now = datetime.now(timezone.utc)
                 is_open, reason = market_open(now, self.cfg)
                 self.state["market"] = reason
+                requested, self._sync_requested = self._sync_requested, False   # T-914: a "read now" request
                 if self.cfg.enabled and is_open:
                     await self.sync_once(now, price_alerts=True)
                 elif self.cfg.enabled:
                     last = _parse(self.state.get("last_sync_at"))
-                    if last is None or (now - last).total_seconds() >= self.cfg.offhours_seconds:
+                    if requested or last is None or (now - last).total_seconds() >= self.cfg.offhours_seconds:
                         await self.sync_once(now, price_alerts=False)
                     else:
                         await self.deliver_pending()
@@ -2182,6 +2204,9 @@ class PersonalTracker(LivePriceMixin):
                 "outcome": outcome, "no_stop_reason": no_stop_reason, "stop": stop, "stop_source": stop_source,
                 "user_plan": user_plan or None,
                 "levels_at_entry": at_entry or None, "events": types,
+                # T-913: which of `events` are retired types (config/alerts.yaml retired.events, the one list), so the
+                # UI labels them "retired rule" without a copy of the list of its own
+                "retired_events": sorted(set(types) & retired_event_types()),
                 "opened_at_utc": pos.get("opened_at"), "lots": (quantity // int(lot)) if lot and quantity and not quantity % int(lot) else None,
                 "option_type": pos.get("option_type"), "expiry": pos.get("expiry"), "strike": pos.get("strike"),
                 "exchange": pos.get("exchange"), "max_quantity": pos.get("max_quantity"),
@@ -2241,5 +2266,11 @@ def personal_router(tracker: PersonalTracker) -> APIRouter:
             raise HTTPException(429, "Sync requested too soon; try again shortly")
         tracker._last_manual = now
         return await tracker.sync_once()
+
+    @router.post("/api/tracker/personal/sync-request", status_code=202)
+    async def personal_sync_request() -> dict[str, Any]:
+        """T-914: Athena calls this right after a new Kite token is saved. Returns at once; the worker reads on its next
+        pass (cross-site guard applies; debounced by PERSONAL_SYNC_MIN_SECONDS; no body, no credentials)."""
+        return tracker.request_sync()
 
     return router

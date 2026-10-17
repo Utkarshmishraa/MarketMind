@@ -113,7 +113,7 @@ export function StrikeLabView(p) {
             <Panel key={symbols[i]} title={`${symbols[i]} strike quadrant`} actions={<span className={s.small}>ATM: {fmtStrike(head?.atm_strike)} · Spot: {price(head?.spot_price, 1)}{head?.time ? ` · ${head.time}` : ''}</span>}>
               <DataStateBar data={q?.data} error={q?.error} loading={q?.loading} session={session} now={now} />
               <QuadrantChart strikes={list} symbol={symbols[i]} onPick={setPicked}
-                emptyText={mode === 'HISTORICAL' ? `No recorded strike snapshots for ${date || 'this date'}` : (q?.data?.reason || 'Waiting for live strike data (updates during NSE hours 09:15 - 15:30 IST)')} />
+                emptyText={mode === 'HISTORICAL' ? `No recorded strike snapshots for ${date || 'this date'}` : (q?.data?.reason || 'Waiting for live strike data (updates while the NSE F&O session is open)')} />
               {head?.skipped_contracts ? <p className={s.caveat}>{head.skipped_contracts} contracts left out (missing price, OI or start OI).</p> : null}
             </Panel>
           );
@@ -124,10 +124,11 @@ export function StrikeLabView(p) {
         <div className={s.headerGroup}>
           <button type="button" className={s.btn} disabled={!tl.length} onClick={() => { if (mode === 'LIVE') setMode('HISTORICAL'); setPlaying(!playing); }}>{playing ? '⏸ Pause' : '▶ Play'}</button>
           <button type="button" className={s.btn} aria-pressed={mode === 'LIVE'} onClick={() => { setPlaying(false); setMode('LIVE'); }}>● LIVE</button>
-          <span className={s.tiny}>{tl[0]?.time || '09:16'}</span>
+          {/* T-913: the slider ends are the recorded snapshot times; with no snapshots there is no time to show */}
+          <span className={s.tiny}>{tl[0]?.time || DASH}</span>
           <input type="range" className={s.slider} style={{ maxWidth: 420 }} min={0} max={Math.max(0, tl.length - 1)} value={Math.min(idx, Math.max(0, tl.length - 1))}
             aria-label="Snapshot time" onChange={e => { setPlaying(false); if (mode === 'LIVE') setMode('HISTORICAL'); setIdx(Number(e.target.value)); }} disabled={!tl.length} />
-          <span className={s.tiny}>{tl[tl.length - 1]?.time || '15:30'}</span>
+          <span className={s.tiny}>{tl[tl.length - 1]?.time || DASH}</span>
           <Pill>🕒 {scrubText}</Pill>
         </div>
       </Panel>

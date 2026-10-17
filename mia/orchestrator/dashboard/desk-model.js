@@ -2146,12 +2146,24 @@
       detail: none ? 'No NIFTY context recorded yet.' : ''};
   }
 
+  // T-586 (docs/ORCHESTRATOR_EVENTS.md): which desk sources an Orchestrator 'change' event makes stale. The hint only says
+  // WHAT changed; the desk re-reads those sources through its polls and never renders from the hint. Unknown types: none.
+  // 'acks' is the alert-acks.js source; decision_recorded is trade-alarm.js's own 'decision' frame (nothing on the desk).
+  const CHANGE_SOURCES = Object.freeze({new_idea: ['monitor', 'ideas'], idea_state_changed: ['monitor', 'ideas'], inbox_changed: ['monitor', 'history'],
+    alert_raised: ['monitor', 'alertHistory'], alert_acked: ['acks'], position_changed: ['monitor'], decision_recorded: []});
+  function changeSources(raw) {
+    let c = raw;
+    if (typeof raw === 'string') { try { c = JSON.parse(raw); } catch { return []; } }
+    const type = c && typeof c === 'object' ? c.type : null;
+    return Object.prototype.hasOwnProperty.call(CHANGE_SOURCES, type) ? [...CHANGE_SOURCES[type]] : [];
+  }
+
   const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, liquidityFacts,
     DESK_TABS, OTHER_TAB, ALL_TAB, TAB_IDS, DEFAULT_TAB, tabDef, tabOf, tabOfCard, unitOf, instrumentOf, cardInstrument, tabBadges, parseTabPrefs,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,
     carryFacts, tradingDaysBetween, nextTradingDay, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
-    niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, ageText, familyEvidence, VERDICT_WORDS});
+    niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, ageText, familyEvidence, VERDICT_WORDS, CHANGE_SOURCES, changeSources});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.MIA_DESK_MODEL = api;
 })(typeof window !== 'undefined' ? window : null);

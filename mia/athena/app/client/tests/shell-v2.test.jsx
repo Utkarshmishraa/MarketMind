@@ -276,10 +276,15 @@ describe('Kite, quote age, data source and mode (review must-fix 2)', () => {
     expect(v.text).not.toContain('STALE');
   });
 
-  it('after close shows a muted fixed close marker, never an amber stale age', () => {
-    const v = kiteView({ kite, machine: 'live', phase: { id: 'CLOSED', afterClose: true }, stamps: [old], staleSeconds: 120, now });
-    expect(v).toMatchObject({ text: 'Kite logged in · closed · last 15:30', short: 'closed · 15:30', tone: 'info', kind: 'closed' });
+  it('after close shows a muted close marker from the schedule, never an amber stale age', () => {
+    // T-913: the F&O close of the era (session_schedule.yaml NSE-CAS-2026-08: 15:40), was the constant "last 15:30"
+    const phase = shellPhase({ server: server('CLOSED', 'POST_MARKET'), config, now: ist('2026-10-08', '16:05') });
+    const v = kiteView({ kite, machine: 'live', phase, stamps: [old], staleSeconds: 120, now });
+    expect(v).toMatchObject({ text: 'Kite logged in · closed · last 15:40', short: 'closed · 15:40', tone: 'info', kind: 'closed' });
     expect(v.text).not.toContain('STALE');
+    // no schedule: no close time is invented
+    const bare = kiteView({ kite, machine: 'live', phase: { id: 'CLOSED', afterClose: true }, stamps: [old], staleSeconds: 120, now });
+    expect(bare).toMatchObject({ text: 'Kite logged in · closed · close time UNAVAILABLE (session schedule)', short: 'closed', kind: 'closed' });
   });
 
   it('in session the OLDEST quote decides, and over the limit is STALE', () => {

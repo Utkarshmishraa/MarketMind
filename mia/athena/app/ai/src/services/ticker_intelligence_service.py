@@ -84,7 +84,7 @@ _HOLDINGS_SNAPSHOT_PATH = Path(__file__).resolve().parents[4] / "data" / "zerodh
 _NSE_EQUITY_URL = "https://archives.nseindia.com/content/equities/EQUITY_L.csv"
 _NIFTY50_EQUITY_URL = "https://archives.nseindia.com/content/indices/ind_nifty50list.csv"
 _MIN_ACTIONABLE_ADTV_CR = 20.0
-# NSE SME is in the same CSV as regular equity â€” series SM/ST
+# NSE SME is in the same CSV as regular equity — series SM/ST
 _NSE_SME_SERIES = {"SM", "ST"}
 # BSE active equity list (JSON API)
 _BSE_EQUITY_URL = "https://api.bseindia.com/BseIndiaAPI/api/ListofScripData/w?Group=&Scripcode=&industry=&segment=Equity&status=Active"
@@ -100,7 +100,7 @@ _SCAN_SYMBOL_BUDGET = int(os.environ.get("TICKER_SCAN_SYMBOL_BUDGET", "0"))
 _SCAN_WRITE_COMMIT_BATCH = int(os.environ.get("TICKER_SCAN_WRITE_COMMIT_BATCH", "25"))
 _SCAN_FUTURE_STALL_TIMEOUT_SECONDS = int(os.environ.get("TICKER_SCAN_FUTURE_STALL_TIMEOUT_SECONDS", "12"))
 _MAX_ALERT_STOCKS_PER_SCAN = int(os.environ.get("TICKER_TOP_ALERT_STOCKS_PER_SCAN", "30"))
-# Feed cap raised from 30 â†’ 200: at 30, "latest alert per symbol" ranked
+# Feed cap raised from 30 → 200: at 30, "latest alert per symbol" ranked
 # critical-first could get entirely monopolized by critical-severity symbols,
 # hiding every high/medium alert from the UI even though they existed in the
 # DB (users only ever saw "Critical: N, High: 0, Medium: 0").
@@ -479,7 +479,7 @@ def _fetch_nse_equities() -> list[dict]:
     return rows
 
 def _fetch_bse_equities() -> list[dict]:
-    """Fetch BSE active equity list. BSE API requires a browser session cookie â€” seed it first."""
+    """Fetch BSE active equity list. BSE API requires a browser session cookie — seed it first."""
     import json as _json
     import http.cookiejar
 
@@ -494,7 +494,7 @@ def _fetch_bse_equities() -> list[dict]:
     }
     cj = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
-    # Visit BSE home to seed session cookies â€” the data API rejects cookieless requests
+    # Visit BSE home to seed session cookies — the data API rejects cookieless requests
     try:
         opener.open(urllib.request.Request("https://www.bseindia.com/", headers=bse_headers), timeout=10)
     except Exception:
@@ -711,7 +711,7 @@ def sync_ticker_universe(force_refresh: bool = False) -> dict:
     }
 
 
-# Only truly actionable signals generate alerts â€” informational/watch variants do not
+# Only truly actionable signals generate alerts — informational/watch variants do not
 _ALERT_SIGNALS = {"BUY", "SELL", "BREAKOUT", "BREAKDOWN", "HIGH RISK"}
 _ACTIONABLE_CONFIDENCE_FLOOR = 0.80   # raised: requires strong multi-factor confluence
 _INFORMATIONAL_CONFIDENCE_FLOOR = 0.72
@@ -2108,7 +2108,7 @@ def run_ticker_scan(
                             alerts_created += 1
                             emitted_alert_symbols.add(symbol)
 
-                # â”€â”€ Strategy crossover alerts â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+                # ── Strategy crossover alerts ─────────────────────────────────
                 for co in (tech_results.get(symbol, {}).get("freshCrossovers") or []):
                     co_signal = co.get("signal", "")
                     if co_signal not in ("BUY", "SELL"):
@@ -2135,7 +2135,7 @@ def run_ticker_scan(
                     if not confirmed or co_conf < 0.70:
                         continue
                     # Graduated by same_dir (how many strategies confirm this direction
-                    # today) now that `confirmed` is unconditionally True here â€” the
+                    # today) now that `confirmed` is unconditionally True here — the
                     # `continue` above already filtered out anything unconfirmed, so
                     # branching on `confirmed` again was dead code that made every
                     # alert either "critical" or "high" and made "medium" unreachable.
@@ -2308,7 +2308,7 @@ def run_ticker_scan(
 
 def _run_manual_scan_job(force_universe_refresh: bool = False, max_symbols: int | None = None) -> None:
     try:
-        # Manual/API-triggered scans always restart from scratch â€” don't resume old interrupted runs.
+        # Manual/API-triggered scans always restart from scratch — don't resume old interrupted runs.
         result = run_ticker_scan(
             force_universe_refresh=force_universe_refresh,
             max_symbols=max_symbols,
@@ -2388,7 +2388,7 @@ def trigger_ticker_scan(force_universe_refresh: bool = False, max_symbols: int |
 
 
 def scan_single_ticker(symbol: str, exchange_hint: str = "", force: bool = False) -> dict:
-    """On-demand deep analysis for one symbol â€” updates DB and returns technical result.
+    """On-demand deep analysis for one symbol — updates DB and returns technical result.
 
     If a snapshot was persisted within the last 5 minutes and *force* is False,
     the stored snapshot is returned unchanged.  This guarantees that every UI
@@ -2421,7 +2421,7 @@ def scan_single_ticker(symbol: str, exchange_hint: str = "", force: bool = False
                         except (json.JSONDecodeError, TypeError):
                             pass
         except Exception:
-            pass  # snapshot read failed â€” fall through to fresh computation
+            pass  # snapshot read failed — fall through to fresh computation
 
     # Resolve preferred exchange from hint and universe metadata.
     preferred_exchange = str(exchange_hint or "").strip().upper()

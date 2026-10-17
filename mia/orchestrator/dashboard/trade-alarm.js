@@ -37,7 +37,8 @@
     pending.set(event.decision_id,event);render();
   }
   window.addEventListener('orchestrator-entry',event=>accept(event.detail));
-  const stream=new EventSource('/api/orchestrator/events');
+  // T-586: the desk page's one shared stream (desk-poll.js); a page without it opens its own
+  const stream=window.MIA_DESK_POLL?.events?.facade?.()??new EventSource('/api/orchestrator/events');
   stream.addEventListener('decision',event=>{
     try{const decision=JSON.parse(event.data);accept(decision);window.dispatchEvent(new CustomEvent('orchestrator-entry',{detail:decision}));}catch{}
   });

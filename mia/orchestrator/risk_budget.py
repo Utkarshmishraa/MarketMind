@@ -24,7 +24,8 @@ import yaml
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "risk_budget.yaml"
 COSTS_PATH = Path(__file__).resolve().parents[1] / "config" / "costs.yaml"
-LABEL = "PROPOSED SIZING - computed from your Kite capital and your settings; information only, not an approved limit"
+# T-882 / T-887: no personal settings exist, so the served label states facts only (guard: test_t887_served_labels.py)
+LABEL = "SIZING FACTS - account facts from your Kite margins and the contract; information only, not an approved limit"
 DECIDES = "nothing: personal limits are advisory (D-006); this block is information only"
 
 

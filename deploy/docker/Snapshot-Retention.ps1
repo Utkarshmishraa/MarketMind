@@ -1,0 +1,152 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+  T-907 (owner 17 Oct 2026: keep ONE backup copy; it later moves to the owner's hard disk): snapshot retention, a
+  separate step that runs after Nightly-Snapshot.ps1 (second action of the 'MarketMind nightly snapshot' task,
+  Install-NightlySnapshot.ps1). The snapshot step itself stays copy-only (tests/ops t764/t814).
+
+  Rules:
+  * Only direct sub-folders of the snapshot root named like a snapshot stamp (yyyyMMdd-HHmmss) are considered;
+    restore-drill-* copies, nightly.jsonl and anything else are never touched.
+  * Nothing is deleted unless the NEWEST snapshot is verified: it has COMPLETE (snapshot finished) and DRILL_OK
+    (Run-Docker.ps1 writes it only after the restore drill passed).
+  * The newest -Keep verified snapshots (default 1) are kept; only folders older than the oldest kept one are deleted.
+  * A symlink or junction (the root, a snapshot folder, or anything inside one) is refused, never followed; a path
+    that does not resolve to a direct child of the root is refused.
+  * Holds the machine-wide Run-Docker lock (RunDockerLock.ps1), so it never races a snapshot or a deploy.
+  * Every deletion (or would-be deletion with -DryRun) and a summary line go to <root>\retention.jsonl.
+  Never touches Kite, orders, secrets or the data root.
+.EXAMPLE
+  powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Snapshot-Retention.ps1 -DryRun
+#>
+[CmdletBinding()]
+param(
+    [string]$SnapshotRoot = '',
+    [ValidateRange(1, 365)] [int]$Keep = 1,
+    [switch]$DryRun,
+    [double]$LockWaitMinutes = 20,
+    [string]$LockName = 'Global\MarketMind-RunDocker'
+)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
+$StampPattern = '^\d{8}-\d{6}$'
+
+function Test-IsLink([System.IO.FileSystemInfo]$Item) {
+    return [bool]($Item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)
+}
+
+function Test-InsideRoot([string]$Root, [string]$Path) {
+    # true only when $Path resolves to a DIRECT child of $Root (no '..' escapes, not the root itself)
+    $r = [System.IO.Path]::GetFullPath($Root).TrimEnd('\') + '\'
+    $p = [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
+    if (-not $p.StartsWith($r, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
+    $parent = [System.IO.Path]::GetDirectoryName($p)
+    return ($parent.TrimEnd('\') + '\') -ieq $r
+}
+
+function Test-VerifiedSnapshot([System.IO.DirectoryInfo]$Dir) {
+    if (Test-IsLink $Dir) { return $false }
+    return (Test-Path -LiteralPath (Join-Path $Dir.FullName 'COMPLETE') -PathType Leaf) -and
+           (Test-Path -LiteralPath (Join-Path $Dir.FullName 'DRILL_OK') -PathType Leaf)
+}
+
+function Get-TreeFacts([string]$Path) {
+    # walks the tree without following links; returns the first link found (if any) and the byte total
+    $bytes = [int64]0
+    $stack = New-Object System.Collections.Stack
+    $stack.Push((New-Object System.IO.DirectoryInfo $Path))
+    while ($stack.Count -gt 0) {
+        $dir = $stack.Pop()
+        foreach ($entry in $dir.GetFileSystemInfos()) {
+            if (Test-IsLink $entry) { return @{ Link = $entry.FullName; Bytes = $bytes } }
+            if ($entry -is [System.IO.DirectoryInfo]) { $stack.Push($entry) } else { $bytes += $entry.Length }
+        }
+    }
+    return @{ Link = $null; Bytes = $bytes }
+}
+
+# dot-sourced (tests): functions only
+if ($MyInvocation.InvocationName -eq '.') { return }
+
+if (-not $SnapshotRoot) { $SnapshotRoot = Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path 'local-data\snapshots' }
+$started = Get-Date
+$log = $null
+$deleted = @(); $refused = @(); $kept = @(); $freed = [int64]0
+$newest = $null; $detail = ''; $failed = $false
+
+function Write-RetentionLog([System.Collections.IDictionary]$Entry) {
+    if ($log) { Add-Content -LiteralPath $log -Value ($Entry | ConvertTo-Json -Compress) -Encoding utf8 }
+}
+
+try {
+    $rootItem = Get-Item -LiteralPath $SnapshotRoot -Force
+    if (-not $rootItem.PSIsContainer) { throw "T-907: the snapshot root $SnapshotRoot is not a folder" }
+    if (Test-IsLink $rootItem) { throw "T-907: the snapshot root $SnapshotRoot is a symlink or junction; retention refuses to work through it" }
+    $rootPath = $rootItem.FullName
+    $log = Join-Path $rootPath 'retention.jsonl'
+    $lock = Enter-RunDockerLock -Action 'snapshot-retention' -WaitMinutes $LockWaitMinutes -Name $LockName
+    try {
+        # listed only after the lock is held: no snapshot can be half-written now
+        $snaps = @((New-Object System.IO.DirectoryInfo $rootPath).GetDirectories() |
+                   Where-Object { $_.Name -match $StampPattern } | Sort-Object Name -Descending)
+        if ($snaps.Count -eq 0) {
+            $detail = 'no snapshot folders; nothing deleted'
+        } elseif (-not (Test-VerifiedSnapshot $snaps[0])) {
+            $newest = $snaps[0].Name
+            $kept = @($snaps | ForEach-Object Name)
+            $detail = "newest snapshot $newest has no COMPLETE + DRILL_OK (not verified); nothing deleted"
+        } else {
+            $newest = $snaps[0].Name
+            $keepSet = @($snaps | Where-Object { Test-VerifiedSnapshot $_ } | Select-Object -First $Keep)
+            $cutoff = $keepSet[-1].Name
+            $kept = @($snaps | Where-Object { $_.Name -ge $cutoff } | ForEach-Object Name)
+            foreach ($old in @($snaps | Where-Object { $_.Name -lt $cutoff })) {
+                $entry = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); event = ''; snapshot = $old.Name
+                                     path = $old.FullName; bytes = $null; dry_run = [bool]$DryRun; reason = '' }
+                try {
+                    $item = Get-Item -LiteralPath $old.FullName -Force
+                    if (Test-IsLink $item) { throw 'is a symlink or junction; not followed' }
+                    if (-not (Test-InsideRoot $rootPath $item.FullName)) { throw "does not resolve inside $rootPath" }
+                    $facts = Get-TreeFacts $item.FullName
+                    if ($facts.Link) { throw "contains a symlink or junction ($($facts.Link)); not followed" }
+                    $entry.bytes = $facts.Bytes
+                    $entry.reason = "older than the kept verified snapshot $cutoff (keep $Keep)"
+                    if ($DryRun) {
+                        $entry.event = 'would_delete'
+                        Write-Host "T-907 dry run: would delete $($item.FullName) ($($facts.Bytes) bytes)"
+                    } else {
+                        Remove-Item -LiteralPath $item.FullName -Recurse -Force
+                        $entry.event = 'delete'
+                        $freed += $facts.Bytes
+                        Write-Host "T-907: deleted $($item.FullName) ($($facts.Bytes) bytes)"
+                    }
+                    $deleted += $old.Name
+                } catch {
+                    $entry.event = 'refuse'; $entry.reason = $_.Exception.Message
+                    $refused += $old.Name
+                    Write-Host "T-907: refused $($old.FullName): $($_.Exception.Message)" -ForegroundColor Yellow
+                }
+                Write-RetentionLog $entry
+            }
+            foreach ($name in $kept) {
+                if (-not (Test-Path -LiteralPath (Join-Path $rootPath $name))) { throw "kept snapshot $name is missing after retention" }
+            }
+            $detail = "kept $($kept -join ', ')"
+        }
+    } finally {
+        $lock.ReleaseMutex(); $lock.Dispose()
+    }
+} catch {
+    $failed = $true
+    $detail = $_.Exception.Message
+    Write-Host "T-907: retention failed: $detail" -ForegroundColor Red
+}
+$summary = [ordered]@{
+    at = $started.ToUniversalTime().ToString('o'); event = 'summary'; seconds = [int]((Get-Date) - $started).TotalSeconds
+    ok = (-not $failed) -and ($refused.Count -eq 0); dry_run = [bool]$DryRun; keep = $Keep; newest = $newest
+    kept = @($kept); deleted = @($deleted); refused = @($refused); freed_bytes = $freed; detail = $detail
+}
+Write-RetentionLog $summary
+Write-Host "T-907 retention: $detail"
+if (-not $summary.ok) { exit 1 }
+exit 0
