@@ -1,0 +1,318 @@
+"""T-829 paper ledger: a nightly PAPER row for every entered idea of a session (decision support, never an order).
+
+What a row says: had one lot been bought at the idea card's entry, with the card's stop and targets and the idea's own
+exit management, this is what it would have made. Nothing is placed, modified or cancelled anywhere; the ledger is
+recorded evidence for the scorer (orchestrator/paper_scores.py, T-830) and the paper-ledger page (T-832).
+
+Source: the session outcomes read model (orchestrator/session_outcomes.build; idea events + idea_outcomes), read only.
+One row per ENTERED idea (outcome != NOT_ENTERED). LIVE rows and non-LIVE rows (REPLAY / SIMULATED / DEMO) are kept
+apart by ``provenance``; the scorer counts LIVE rows only.
+
+Fills (every price says where it came from):
+* entry_fill_basis ALERT_QUOTE: the live ask (bid for a short) the inbox recorded when the entry card was first shown
+  (T-494 journal, idea_alert_snapshots);
+* TAPE: the recorded option-quote tape (T-827 / quote_tape) within TAPE_WINDOW_S of the entry event;
+* FALLBACK: the card's entry (candle trigger) with config/costs.yaml fallback slippage in the costs.
+* exit_fill_basis TAPE for a stop exit the T-859 stop-slippage measure found on the tape (the recorded bid), else
+  CANDLE: the idea's own closing event price (candle model).
+Costs: config/costs.yaml through replay_lab.outcomes.costs_for (long premium; option BUY ideas only, else null with
+cost_basis NOT_MODELLED). A quoted side already paid the spread, so only the per-unit floor is added there.
+
+Idempotent per session: a run replaces that session's rows in one transaction, so a rerun gives the same rows.
+Resumable: a run for session S also rebuilds earlier sessions whose rows were still OPEN (carried ideas settle later).
+Own SQLite file next to the trading database (``<db stem>-paper-ledger.sqlite3``, the orchestrator data volume),
+connections through market_observability.sqlite_pool (WAL + busy_timeout), as Repository.connect().
+
+Batch job (config/batches.yaml ``paper_ledger``):  python -m orchestrator.paper_ledger --session YYYY-MM-DD
+Exit 2 = configuration / missing input (idea database not found): not retried (T-930).
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import logging
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+from market_observability.sqlite_pool import pooled_connection
+
+_log = logging.getLogger(__name__)   # routed to the central Operations collector by market_observability
+
+SCHEMA_VERSION = "paper_ledger/1"
+LABEL = "PAPER / SIMULATED"
+NOTE = ("PAPER / SIMULATED: what 1 lot at the card's entry, stop and targets would have made under the idea's own exit "
+        "rules. Decision support only: no order was or will be placed, modified or cancelled.")
+LIVE = "LIVE"
+TAPE_WINDOW_S = 60
+REFRESH_OPEN_SESSIONS = 20      # how far back a run re-settles rows that were OPEN (batches.yaml recovery_sessions)
+DECIDED = ("T1_BEFORE_STOP", "STOP_FIRST", "EXPIRED")
+EXIT_CONFIG_ERROR = 2
+
+TABLE = """
+CREATE TABLE IF NOT EXISTS paper_ledger (
+  idea_id TEXT PRIMARY KEY, session TEXT NOT NULL, provenance TEXT NOT NULL, basis TEXT NOT NULL DEFAULT 'PAPER',
+  family TEXT, rule_version TEXT NOT NULL, gate_verdict TEXT NOT NULL, gate_code TEXT,
+  kind TEXT, side TEXT, symbol TEXT, tradingsymbol TEXT, horizon TEXT, lot_size REAL, regime_label TEXT,
+  entry_at TEXT, card_entry REAL, stop REAL, target_1 REAL, targets_json TEXT NOT NULL, risk_points REAL,
+  levels_valid INTEGER NOT NULL,
+  entry_fill REAL, entry_fill_basis TEXT, entry_quote_at TEXT,
+  outcome TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('OPEN','CLOSED')),
+  exit_type TEXT, exit_at TEXT, exit_fill REAL, exit_fill_basis TEXT,
+  gross_r REAL, gross_rupees_1_lot REAL, costs_rupees_1_lot REAL, net_rupees_1_lot REAL, net_r REAL, cost_basis TEXT);
+CREATE INDEX IF NOT EXISTS paper_ledger_session ON paper_ledger(session);
+CREATE INDEX IF NOT EXISTS paper_ledger_cell ON paper_ledger(family, rule_version, gate_verdict);
+CREATE TABLE IF NOT EXISTS paper_ledger_runs (
+  session TEXT PRIMARY KEY, built_at TEXT NOT NULL, rows INTEGER NOT NULL, live_rows INTEGER NOT NULL,
+  open_rows INTEGER NOT NULL, fingerprint TEXT NOT NULL, costs_version TEXT, tape_status TEXT);
+"""
+COLUMNS = ("idea_id", "session", "provenance", "basis", "family", "rule_version", "gate_verdict", "gate_code", "kind",
+           "side", "symbol", "tradingsymbol", "horizon", "lot_size", "regime_label", "entry_at", "card_entry", "stop",
+           "target_1", "targets_json", "risk_points", "levels_valid", "entry_fill", "entry_fill_basis",
+           "entry_quote_at", "outcome", "status", "exit_type", "exit_at", "exit_fill", "exit_fill_basis", "gross_r",
+           "gross_rupees_1_lot", "costs_rupees_1_lot", "net_rupees_1_lot", "net_r", "cost_basis")
+
+
+def ledger_path(trading_db: "str | Path") -> Path:
+    """``<folder>/<stem>-paper-ledger.sqlite3`` next to the trading database (orchestrator.side_stores naming rule)."""
+    from orchestrator.side_stores import side_path
+    return side_path(trading_db, "paper-ledger")
+
+
+class PaperLedger:
+    """The ledger database. ``connect`` creates the schema (writers); ``read`` never creates anything (GET paths)."""
+
+    def __init__(self, database_path: "str | Path") -> None:
+        self.database_path = Path(database_path)
+
+    @contextmanager
+    def connect(self, busy_ms: int = 30000) -> Iterator:
+        with pooled_connection(self.database_path, busy_ms=busy_ms, foreign_keys=False) as conn:
+            conn.executescript(TABLE)
+            yield conn
+
+    def exists(self) -> bool:
+        return self.database_path.is_file()
+
+    @contextmanager
+    def read(self, busy_ms: int = 500) -> Iterator:
+        """SELECT-only use. The caller checks ``exists()`` first: a GET never creates the file or its schema."""
+        with pooled_connection(self.database_path, busy_ms=busy_ms, foreign_keys=False) as conn:
+            conn.execute("PRAGMA query_only = ON")
+            try:
+                yield conn
+            finally:
+                conn.execute("PRAGMA query_only = OFF")   # the pooled connection is reused by this thread
+
+
+def _num(value) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number == number and abs(number) != float("inf") else None
+
+
+def _at(value) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return moment if moment.tzinfo is not None else None
+
+
+def _entry_card(row: dict) -> dict | None:
+    """The journal's entry card (session_outcomes._record keeps the entry card's fields at the top level)."""
+    jr = row.get("journal") or {}
+    return jr.get("at_alert") if isinstance(jr.get("at_alert"), dict) else None
+
+
+def tape_entry_quote(tape, symbol: str | None, at: datetime | None, side: str) -> dict | None:
+    """The recorded ask (bid for a short) of ``symbol`` nearest ``at`` within TAPE_WINDOW_S, or None."""
+    if tape is None or not symbol or at is None:
+        return None
+    window = timedelta(seconds=TAPE_WINDOW_S)
+    key = "askPrice" if side == "BUY" else "bidprice"
+    found = []
+    for probe in (at, at + window):
+        quote = tape.quote_at(symbol, probe, relabel=False)
+        recorded = _at(((quote or {}).get("replay") or {}).get("recorded_at"))
+        if recorded is None or abs((recorded - at).total_seconds()) > TAPE_WINDOW_S:
+            continue
+        price = _num((quote.get("leg") or {}).get(key))
+        if price is not None and price > 0:
+            found.append((abs((recorded - at).total_seconds()), price, recorded))
+    if not found:
+        return None
+    _, price, recorded = min(found, key=lambda f: f[0])
+    return {"price": price, "at": recorded.isoformat()}
+
+
+def entry_fill(row: dict, tape) -> tuple[float | None, str | None, str | None]:
+    """(price, basis, quote time) of the paper entry: ALERT_QUOTE, else TAPE, else FALLBACK (the card's entry)."""
+    side = row.get("side") or "BUY"
+    card = _entry_card(row) or {}
+    price = _num(card.get("ask") if side == "BUY" else card.get("bid"))
+    if price is not None and price > 0:
+        return price, "ALERT_QUOTE", card.get("quote_as_of")
+    quote = tape_entry_quote(tape, row.get("tradingsymbol"), _at(row.get("entry_at")), side)
+    if quote is not None:
+        return quote["price"], "TAPE", quote["at"]
+    entry = _num(row.get("entry"))
+    return entry, ("FALLBACK" if entry is not None else None), None
+
+
+def paper_row(row: dict, session: str, costs_cfg: dict | None, tape) -> dict:
+    """One ledger row from one session_outcomes item (an entered idea)."""
+    side = str(row.get("side") or "BUY").upper()
+    sign = 1 if side == "BUY" else -1
+    card_entry, stop = _num(row.get("entry")), _num(row.get("stop"))
+    targets = [t for t in (row.get("targets") or []) if _num(t) is not None]
+    valid = bool(row.get("levels_valid")) and card_entry is not None and stop is not None
+    risk = abs(card_entry - stop) if valid and card_entry != stop else None
+    fill, fill_basis, quote_at = entry_fill(row, tape)
+    status = "CLOSED" if row.get("exit_type") and row.get("outcome") != "OPEN" else "OPEN"
+    exit_fill = exit_basis = None
+    if status == "CLOSED":
+        slip = row.get("stop_slippage") or {}
+        if slip.get("basis") == "TAPE" and _num(slip.get("fill")) is not None:
+            exit_fill, exit_basis = _num(slip["fill"]), "TAPE"
+        elif _num(row.get("exit_price")) is not None:
+            exit_fill, exit_basis = _num(row["exit_price"]), "CANDLE"
+    gross_r = gross = costs = net = net_r = None
+    cost_basis = "NOT_MODELLED"
+    lot = _num(row.get("lot_size"))
+    if status == "CLOSED" and risk and fill is not None and exit_fill is not None:
+        gross_r = round(sign * (exit_fill - fill) / risk, 4)
+        if row.get("kind") == "OPTION" and side == "BUY" and lot and lot > 0 and costs_cfg is not None:
+            try:
+                from replay_lab.outcomes import costs_for
+                spread = {"entry": 0.0 if fill_basis in ("ALERT_QUOTE", "TAPE") else None,
+                          "exit": 0.0 if exit_basis == "TAPE" else None}
+                costs = round(float(costs_for(fill, exit_fill, int(lot), 1, costs_cfg, spread)["total"]), 2)
+                gross = round((exit_fill - fill) * int(lot), 2)
+                net = round(gross - costs, 2)
+                net_r = round(net / (risk * int(lot)), 4)
+                cost_basis = "costs.yaml " + ("quoted entry" if spread["entry"] == 0.0 else "fallback slippage")
+            except Exception as exc:   # a broken cost file never fakes a rupee figure
+                _log.warning("paper_ledger_costs_unavailable error=%s", type(exc).__name__)
+                costs = gross = net = net_r = None
+                cost_basis = "COSTS_UNAVAILABLE"
+    backtest = (row.get("gates") or {}).get("backtest") or {}
+    return {"idea_id": row["idea_id"], "session": session, "provenance": row.get("provenance") or "UNKNOWN",
+            "basis": "PAPER", "family": row.get("family") or "UNKNOWN",
+            "rule_version": row.get("rule_version") or "pre-T-828",
+            "gate_verdict": backtest.get("verdict") or "NONE", "gate_code": backtest.get("code"),
+            "kind": row.get("kind"), "side": side, "symbol": row.get("symbol"), "tradingsymbol": row.get("tradingsymbol"),
+            "horizon": row.get("horizon"), "lot_size": lot, "regime_label": row.get("regime_label"),
+            "entry_at": row.get("entry_at"), "card_entry": card_entry, "stop": stop,
+            "target_1": _num(targets[0]) if targets else None, "targets_json": json.dumps(targets),
+            "risk_points": round(risk, 4) if risk else None, "levels_valid": 1 if valid else 0,
+            "entry_fill": fill, "entry_fill_basis": fill_basis, "entry_quote_at": quote_at,
+            "outcome": row.get("outcome"), "status": status, "exit_type": row.get("exit_type"),
+            "exit_at": row.get("exit_at"), "exit_fill": exit_fill, "exit_fill_basis": exit_basis,
+            "gross_r": gross_r, "gross_rupees_1_lot": gross, "costs_rupees_1_lot": costs,
+            "net_rupees_1_lot": net, "net_r": net_r, "cost_basis": cost_basis}
+
+
+def build_rows(store, session: date, costs_cfg: dict | None, tape_roots=None) -> tuple[list[dict], dict]:
+    """(ledger rows, tape basis) for one session, from the session outcomes read model (read only)."""
+    from orchestrator import session_outcomes
+    report = session_outcomes.build(store, session, costs_cfg, limit=2000,
+                                    **({} if tape_roots is None else {"tape_roots": tape_roots}))
+    entered = [r for r in report["items"] if r.get("outcome") != "NOT_ENTERED"]
+    if entered:
+        tape, tape_basis = (session_outcomes.session_tape(session) if tape_roots is None
+                            else session_outcomes.session_tape(session, tape_roots))
+    else:
+        tape, tape_basis = None, {"status": "NOT_NEEDED", "reason": "no entered idea", "files": 0}
+    rows = [paper_row(r, session.isoformat(), costs_cfg, tape) for r in entered]
+    rows.sort(key=lambda r: (str(r["entry_at"] or ""), r["idea_id"]))
+    return rows, tape_basis
+
+
+def _fingerprint(rows: list[dict]) -> str:
+    return hashlib.sha256(json.dumps(rows, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def write_session(ledger: PaperLedger, session: str, rows: list[dict], costs_version: str | None,
+                  tape_status: str | None) -> dict:
+    """Replace one session's rows in one transaction (idempotent: a rerun on the same evidence writes the same rows)."""
+    with ledger.connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("DELETE FROM paper_ledger WHERE session=?", (session,))
+        conn.executemany(f"INSERT OR REPLACE INTO paper_ledger ({', '.join(COLUMNS)}) VALUES "
+                         f"({', '.join('?' * len(COLUMNS))})", [tuple(r[c] for c in COLUMNS) for r in rows])
+        summary = {"session": session, "rows": len(rows), "live_rows": sum(r["provenance"] == LIVE for r in rows),
+                   "open_rows": sum(r["status"] == "OPEN" for r in rows), "fingerprint": _fingerprint(rows)}
+        conn.execute("INSERT OR REPLACE INTO paper_ledger_runs (session, built_at, rows, live_rows, open_rows, fingerprint,"
+                     " costs_version, tape_status) VALUES (?,?,?,?,?,?,?,?)",
+                     (session, datetime.now(timezone.utc).isoformat(), summary["rows"], summary["live_rows"],
+                      summary["open_rows"], summary["fingerprint"], costs_version, tape_status))
+    return summary
+
+
+def sessions_to_refresh(ledger: PaperLedger, session: date) -> list[str]:
+    """Earlier sessions still holding OPEN rows (newest REFRESH_OPEN_SESSIONS), oldest first."""
+    if not ledger.exists():
+        return []
+    with ledger.connect() as conn:
+        found = [r[0] for r in conn.execute("SELECT DISTINCT session FROM paper_ledger WHERE status='OPEN' AND session<?"
+                                            " ORDER BY session DESC LIMIT ?", (session.isoformat(), REFRESH_OPEN_SESSIONS))]
+    return sorted(found)
+
+
+def run(store, ledger: PaperLedger, session: date, costs_cfg: dict | None, tape_roots=None,
+        refresh_open: bool = True) -> list[dict]:
+    """Build and store ``session`` (and re-settle earlier OPEN sessions). Returns one summary per session written."""
+    todo = (sessions_to_refresh(ledger, session) if refresh_open else []) + [session.isoformat()]
+    out = []
+    for iso in todo:
+        rows, tape_basis = build_rows(store, date.fromisoformat(iso), costs_cfg, tape_roots)
+        out.append(write_session(ledger, iso, rows, (costs_cfg or {}).get("config_version"), tape_basis.get("status")))
+        _log.info("paper_ledger_session_written session=%s rows=%d live=%d open=%d", iso, out[-1]["rows"],
+                  out[-1]["live_rows"], out[-1]["open_rows"])
+    return out
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="T-829 nightly paper ledger (PAPER / SIMULATED; never an order).")
+    parser.add_argument("--session", required=True, help="IST session date YYYY-MM-DD")
+    parser.add_argument("--db", default=None, help="trading database (default: ORCHESTRATOR_DB_PATH or "
+                                                   "orchestrator/data/orchestrator.sqlite3)")
+    parser.add_argument("--ledger", default=None, help="default: <db stem>-paper-ledger.sqlite3 next to --db")
+    parser.add_argument("--tapes", nargs="*", default=None,
+                        help="quote tape roots (<root>/<session>/...); default ORCH_QUOTE_TAPE_DIR / INSIGHT_QUOTE_TAPE_DIR")
+    parser.add_argument("--no-refresh-open", action="store_true", help="do not re-settle earlier OPEN sessions")
+    args = parser.parse_args(argv)
+    import os
+    session = date.fromisoformat(args.session)
+    db = Path(args.db or os.getenv("ORCHESTRATOR_DB_PATH", "").strip()
+              or Path(__file__).resolve().parent / "data" / "orchestrator.sqlite3")
+    if not db.is_file():
+        print(f"CONFIG: idea database not found: {db}", file=sys.stderr, flush=True)
+        return EXIT_CONFIG_ERROR
+    from orchestrator.ideas.store import IdeaStore
+    from replay_lab.outcomes import load_costs
+    try:
+        costs_cfg = load_costs()
+    except Exception as exc:   # rows are still written; rupee and net-R fields stay null with COSTS_UNAVAILABLE
+        _log.warning("paper_ledger_cost_config_unavailable error=%s", type(exc).__name__)
+        costs_cfg = None
+    store = IdeaStore(db, "LIVE")   # read use only (never initialised here)
+    ledger = PaperLedger(Path(args.ledger) if args.ledger else ledger_path(db))
+    written = run(store, ledger, session, costs_cfg, args.tapes, refresh_open=not args.no_refresh_open)
+    mine = written[-1]
+    detail = (f"paper ledger {mine['session']}: {mine['rows']} entered ideas ({mine['live_rows']} LIVE, "
+              f"{mine['open_rows']} open)" + (f"; re-settled {len(written) - 1} earlier session(s)" if len(written) > 1 else ""))
+    from batch_scheduler.result import report as job_report
+    job_report(mine["rows"], mine["rows"], mine["rows"], detail=detail)
+    print(detail)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

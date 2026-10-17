@@ -2845,6 +2845,21 @@ settings:
     timeout_seconds: 1800
     max_retries: 1
     require_output: true
+  - name: paper_ledger
+    config_error_exit_codes:
+    - 2
+    module: orchestrator.paper_ledger
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 75
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300
+    max_retries: 0
+    kite_heavy: false
+    require_output: true
   - name: backtest_fetch
     config_error_exit_codes:
     - 2
