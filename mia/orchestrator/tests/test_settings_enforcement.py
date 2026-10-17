@@ -32,3 +32,19 @@ def test_settings_nothing_reads_are_not_enforced():
     for rid in ("rules.max_entry_distance_pct", "rules.max_trigger_latency_s", "rules.indicator_min_candles"):
         if rid in registry:
             assert registry[rid]["enforcement"] == "NOT_ENFORCED", rid
+
+
+def test_the_last_entry_time_label_follows_the_code_that_blocks_it():
+    # Owner 17 Oct: Settings said ADVISORY while T-905 made risk.py block PAST_ENTRY_CUTOFF (fails closed). The label must
+    # follow the code: blocking in the RiskEngine (not a soft code) and a blocking idea-gate check -> ENFORCED.
+    import yaml
+    from orchestrator import risk
+    registry = {e["id"]: e for e in so.load_registry()["settings"]}
+    gate = yaml.safe_load((so.MIA_DIR / "config" / "risk.yaml").read_text(encoding="utf-8"))["idea_gate"]
+    source = (so.MIA_DIR / "orchestrator" / "risk.py").read_text(encoding="utf-8")
+    assert '"PAST_ENTRY_CUTOFF"' in source and '"ENTRY_CUTOFF_UNAVAILABLE"' in source
+    assert not {"PAST_ENTRY_CUTOFF", "ENTRY_CUTOFF_UNAVAILABLE"} & set(risk._SOFT_CODES)
+    assert "last_entry_time" not in gate["non_blocking_checks"]
+    row = registry["limits.last_entry_time"]
+    assert row["enforcement"] == "ENFORCED"
+    assert "ADVISORY" not in row["meaning"] and "never blocked" not in row["meaning"]

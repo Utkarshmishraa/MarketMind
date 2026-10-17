@@ -29,8 +29,8 @@ export function DataSection({health, error = '', learn}) {
         ) : null}
         <p className={styles.note}>
           {health?.switchHidden !== false
-            ? 'With one provider there is nothing to switch; the selector returns when a second source exists (R-067).'
-            : 'More than one provider is reported: switching stays on the current Settings page (?settings=v1) until T-397.4 adds it here.'}
+            ? 'With one provider there is nothing to switch; the selector returns when a second source exists.'
+            : 'More than one provider is reported: switching stays on the current Settings page (?settings=v1) for now.'}
         </p>
       </section>
       <section className={styles.card} aria-labelledby="imp-h">

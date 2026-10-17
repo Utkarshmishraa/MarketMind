@@ -6,7 +6,7 @@ import { loadPtConfig } from '../components/personal-v2/server-config.js';
 import {
   BACKEND_TICKETS, BAND_OPEN_KEY, bandLine, buildLanes, CLOSED_OPEN_KEY, readBandOpen, writeBandOpen, closedSummary, defaultRow, openRowLevels, readClosedOpen, writeClosedOpen, closedReview, entryStopOf, exitSourceOf, fillsTable, fmtTradeR, levelMeasure, partialExit, READ_PATHS,
   positionSyncNotice, readPlan, rBuckets, ruleAdherence, rowChip, ruleLevels, shortIstDay, squareOffFact, stopReached, stopReachedText, stopRisk, stripFigures, timeState, tradingMonth,
-  cashLine,
+  cashLine, marketSession,
 } from '../components/personal-v2/model.js';
 import { pickPtMode, PT_KEY, queryChoice } from '../components/personal-v2/switch.js';
 import { LEARN_KEY, readLearn, writeLearn } from '../components/personal-v2/teaching.js';
@@ -370,13 +370,40 @@ describe('the page: owner controls, strip, lanes', () => {
     expect(tickFlash('10', '11', 0, 1000, false)).toBeNull();
   });
   it('initial positions use fixed-size skeletons and post-close sync says closed, not stale', () => {
+    // F&O trades to 15:40 since 3 Aug 2026 (session_schedule.yaml), so the old "closed · last 15:30" named the wrong close
     const closed = Date.parse('2026-10-08T15:45:00+05:30');
-    const strip = stripFigures({day: DAY, positions: [], sync: {last_sync_at: at('15:39:56')}, phone: false, now: closed, staleSeconds: 30});
+    const market = marketSession(config, closed);
+    expect(market).toMatchObject({ state: 'closed', closed: true, phase: 'CLOSED' });
+    expect(market.title).toMatch(/^F&O closed at 15:40 today; next session Fri, 9 Oct/);
+    const strip = stripFigures({day: DAY, positions: [], sync: {last_sync_at: at('15:39:56')}, phone: false, now: closed, staleSeconds: 30, market});
+    expect(strip.stale).toBe(false);
     const html = renderToStaticMarkup(<PersonalTradesView {...base} strip={strip} loading now={closed} phone={false} ctx={ctxFor({strip, now: closed})} />);
     expect(html).toMatch(/data-testid="personal-kpi-skeleton"/);
     expect(html).toMatch(/data-testid="personal-list-skeleton"/);
-    expect(text(html)).toMatch(/closed · last 15:30 · fills synced 15:39:56/);
-    expect(text(html)).not.toMatch(/STALE · fills synced/);
+    expect(text(html)).toMatch(/market closed · fills synced 15:39/);
+    expect(text(html)).not.toMatch(/STALE|last 15:30/);
+  });
+  it('owner 17 Oct: a Saturday is outside the session, so old fills read "market closed", never STALE', () => {
+    const saturday = Date.parse('2026-10-17T11:12:00+05:30');
+    const market = marketSession(config, saturday);
+    expect(market).toMatchObject({ state: 'closed', closed: true, phase: 'WEEKEND' });
+    expect(market.title).toMatch(/^Weekend: no NSE session today; next session Mon, 19 Oct/);
+    const sync = { last_ok_sync_at: new Date(Date.parse('2026-10-17T11:08:00+05:30')).toISOString() };
+    const strip = stripFigures({ day: DAY, positions: [T2], sync, now: saturday, staleSeconds: 30, market });
+    expect(strip).toMatchObject({ stale: false, marketClosed: true });
+    // the old page judged the session by the clock alone (11:12 < 15:30 = "in session") and printed STALE
+    expect(stripFigures({ day: DAY, positions: [T2], sync, now: saturday, staleSeconds: 30 }).stale).toBe(true);
+    const lanes = buildLanes({ positions: { items: [T2] }, trades: { items: [] }, now: saturday });
+    const t = text(renderToStaticMarkup(<PersonalTradesView {...base} lanes={lanes} strip={strip} now={saturday} ctx={ctxFor({ strip, now: saturday })} />));
+    expect(t).toContain('market closed · fills synced 11:08');
+    expect(t).not.toMatch(/STALE/);
+    expect(bandLine(strip).parts.find(p => p.key === 'open').value).not.toMatch(/STALE/);
+    // in session the same age is STALE; an unreadable schedule never claims closed (safe side)
+    const thursday = Date.parse('2026-10-08T11:12:00+05:30');
+    expect(marketSession(config, thursday)).toMatchObject({ state: 'open', closed: false });
+    expect(marketSession(null, saturday)).toMatchObject({ state: 'unknown', closed: false });
+    const holiday = (config.calendar?.holidays || []).find(d => d >= '2026-10-01' && new Date(`${d}T12:00:00+05:30`).getUTCDay() % 6 !== 0);
+    if (holiday) expect(marketSession(config, Date.parse(`${holiday}T11:00:00+05:30`))).toMatchObject({ phase: 'HOLIDAY', closed: true });
   });
   it('a degraded Kite read is never presented as a confirmed empty open-trades list', () => {
     const lanes = buildLanes({positions: {items: []}, trades: {items: []}, now: NOW});

@@ -17,7 +17,7 @@ import {
   UNAVAILABLE, baseLine, frozenAt, healthRows, initialSection, keyRows, kiteState, phaseFor,
 } from './model';
 import {Glossary, Tag} from './parts';
-import {GLOSSARY, TOUR, readLearn, writeLearn} from './teaching';
+import {TOUR, glossaryItems, readLearn, writeLearn} from './teaching';
 import styles from './SettingsV2.module.css';
 import {getJson} from '@/lib/get-json';
 
@@ -151,10 +151,11 @@ export function SettingsV2View({config, now = Date.now(), learn = false, onLearn
           ) : null}
           {current === 'data' ? <DataSection health={health} error={sources.error} learn={learn} /> : null}
           {current === 'system' ? <SystemSection config={config} overview={overview.data} accounts={accounts.data} accountsError={accounts.error} learn={learn} /> : null}
-          <Glossary items={GLOSSARY} />
+          <Glossary items={glossaryItems(overview.data?.settings)} />
         </main>
       </div>
-      <footer className={styles.foot}>Secrets never leave this machine and are never displayed. Settings are changed through the validated route in the 15:45-20:00 window, not here.</footer>
+      {/* the release rule itself lives once, in the glossary (releaseRule); the footer only points at it */}
+      <footer className={styles.foot} data-testid="settings-foot">Secrets never leave this machine and are never displayed. Settings are changed through the validated route outside the change freeze, not here.</footer>
     </div>
   );
 }

@@ -13,8 +13,10 @@ import SettingsV2, { SettingsV2View } from '../components/settings-v2/SettingsV2
 import { KiteConnection, RedirectUrl } from '../components/settings-v2/KiteSection.jsx';
 import { AccountFactsPanel, RulesRegistry } from '../components/settings-v2/RulesSection.jsx';
 import {
-  baseLine, enforcementChip, gateBlock, keyHintText, keyRows, kiteState, liveCashLine, probeCause, sessionValidUntil,
+  anchoredTime, baseLine, enforcementChip, gateBlock, keyHintText, keyRows, kiteState, liveCashLine, plainWords, probeCause, sessionValidUntil,
 } from '../components/settings-v2/model.js';
+import { GLOSSARY, glossaryItems, releaseRule } from '../components/settings-v2/teaching.js';
+import { FACTS_TEXT, registryValue } from '../components/settings-v2/RulesSection.jsx';
 import { SETTINGS_KEY, pickSettingsMode, queryChoice, settingsQuery } from '../components/settings-v2/switch.js';
 import { kiteRedirect, runtimeKiteRedirect, validRedirect } from '../components/settings-v2/server-config.js';
 
@@ -163,7 +165,8 @@ describe('T-397 must-fix 6: chips say whether an override is possible', () => {
     expect(by['rules.min_option_volume'].value).toBe('100 contracts');
     expect(by['rules.min_option_oi'].value).toBe('500 contracts');
     expect(by['rules.risk_gate_mode'].value).toBe('enforce');
-    expect(by.equity_cutoff.value).toMatch(/^15:00 \(15 min before the 15:15 cash close\)/);
+    // 15:15 is the end of CONTINUOUS cash trading (CM_CAS), not the cash close: the closing auction follows (owner 17 Oct)
+    expect(by.equity_cutoff.value).toBe('15:00 (15 min before continuous cash trading ends at 15:15)');
     expect(by.equity_cutoff.chip.code).toBe('OVERRIDE');
     expect(by['alerts.early_exit.time_stop'].value).toBe('15:15');
     expect(by.mis_fo).toMatchObject({ value: '15:26' });
@@ -322,5 +325,74 @@ describe('T-397: ?settings=v2 or the remembered toggle; v2 is the default since 
   it('the settings page wires the switch and the server-read configuration', () => {
     expect(read('app/settings/page.jsx')).toMatch(/<SettingsSwitch config=\{config\} Legacy=\{LegacySettingsPage\} \/>/);
     expect(read('app/settings/layout.jsx')).toMatch(/loadSettingsConfig\(\{headers: headers\(\)\}\)/);
+  });
+});
+
+// ── 6. owner review 17 Oct (Saturday): anchors, the cash-close label, the release rule, plain words ────────────────
+describe('owner 17 Oct: Settings shows times and plain words', () => {
+  // the shape settings_overview.resolve_anchors returns on Sat 17 Oct (next session Mon 19 Oct, CAS era)
+  const RES = (fields) => ({ session_date: '2026-10-19', session_is_today: false, era: 'NSE-CAS-2026-08', fields });
+  const ANCHORED = [
+    row('limits.last_entry_time', 'INDEX.close', 'ENFORCED', { resolved: RES({ '': { anchor: 'INDEX.close', time: '15:15' } }) }),
+    row('alerts.early_exit.time_stop', { enabled: true, last_exit_ist: 'INDEX.close', minutes_before: 20 }, 'ADVISORY',
+      { resolved: RES({ last_exit_ist: { anchor: 'INDEX.close', time: '15:15' } }) }),
+    row('rules.risk_gate_details', { ...GATE, equity_entry_cutoff_minutes_before_close: 0 }, 'ENFORCED'),
+    row('ops.freeze_start', '08:15', 'ENFORCED'), row('ops.freeze_end', '15:45', 'ENFORCED'),
+  ];
+  const CAS = { ...TIMES, auction: [915, 935] };
+  it('an anchor value shows its resolved time; the anchor name is only in the tooltip', () => {
+    const by = Object.fromEntries(keyRows(ANCHORED, { times: CAS }).map(r => [r.key, r]));
+    expect(by['limits.last_entry_time']).toMatchObject({ value: '15:15', rec: 'next session, Mon, 19 Oct' });
+    expect(by['limits.last_entry_time'].title).toMatch(/session-schedule anchor INDEX\.close/);
+    expect(by['alerts.early_exit.time_stop']).toMatchObject({ value: '15:15', rec: 'next session, Mon, 19 Oct' });
+    expect(by['limits.last_entry_time'].chip.code).toBe('OVERRIDE');   // ENFORCED in the registry since T-905
+    const html = renderToStaticMarkup(<RulesRegistry overview={{ settings: ANCHORED }} rows={keyRows(ANCHORED, { times: CAS })} learn={false} />);
+    const visible = html.replace(/<[^>]+>/g, ' ');
+    expect(visible).not.toMatch(/INDEX\.close|policy/);
+    expect(html).toMatch(/title="[^"]*INDEX\.close/);
+    // an anchor the server did not resolve is UNAVAILABLE, never the raw anchor
+    expect(anchoredTime(row('limits.last_entry_time', 'INDEX.close', 'ENFORCED')).text).toMatch(/^UNAVAILABLE/);
+    expect(anchoredTime(row('limits.last_entry_time', '14:45', 'ENFORCED')).text).toBe('14:45');
+    expect(registryValue(ANCHORED[0])).toBe('15:15');
+    expect(registryValue(ANCHORED[1])).toBe('enabled: true, last_exit_ist: 15:15, minutes_before: 20');
+  });
+  it('the equity cut-off names the end of continuous cash trading and the closing auction, never "cash close"', () => {
+    const by = Object.fromEntries(keyRows(ANCHORED, { times: CAS }).map(r => [r.key, r]));
+    expect(by.equity_cutoff.value).toBe('15:15 (continuous cash trading ends at 15:15; closing auction 15:15-15:35)');
+    expect(by.equity_cutoff.value).not.toMatch(/cash close|0 min/);
+  });
+  it('the release rule is one text, built from deploy/ops.conf through the registry', () => {
+    expect(releaseRule(ANCHORED).plain).toBe('No changes 08:15-15:45 IST on trading days; releases any other time, after a passed full release gate.');
+    expect(releaseRule([]).plain).toMatch(/UNAVAILABLE/);
+    const items = glossaryItems(ANCHORED);
+    expect(items.filter(([t]) => t === 'Release window')).toHaveLength(1);
+    const all = JSON.stringify([GLOSSARY, items]);
+    expect(all).not.toMatch(/15:45-20:00|08:30/);
+    const html = renderToStaticMarkup(<SettingsV2View config={CONFIG} now={ist('10:00')} section="rules"
+      kite={{ data: STATUS_OK, error: '' }} budget={{ data: BUDGET, error: '' }} overview={{ data: { settings: ANCHORED }, error: '' }} />);
+    expect(html).not.toMatch(/15:45-20:00|08:30/);
+    expect(html.match(/No changes 08:15-15:45 IST on trading days/g)).toHaveLength(1);   // one place: the glossary
+    expect(html).toContain('Settings are changed through the validated route outside the change freeze, not here.');
+  });
+  it('plainWords drops ticket and decision ids from visible text and keeps them as refs', () => {
+    expect(plainWords('Removed (T-882): no personal limit.')).toEqual({ text: 'Removed: no personal limit.', refs: ['T-882'] });
+    expect(plainWords('blocks without a reason (T-362, B-004).').text).toBe('blocks without a reason.');
+    expect(plainWords('Retired settings are removed (T-400 section 10).').text).toBe('Retired settings are removed.');
+    expect(plainWords('disabled until live evidence, T-345.').text).toBe('disabled until live evidence.');
+    expect(plainWords('T-362 / D-006: the limits were removed').text).toBe('the limits were removed');
+    expect(plainWords('Kite margins (read-only); T-882').text).toBe('Kite margins (read-only)');
+    expect(plainWords('no new ideas inside E-4 (T-598)').text).toBe('no new ideas inside E-4');
+    expect(plainWords('no ids here')).toEqual({ text: 'no ids here', refs: [] });
+  });
+  it('no ticket or decision id is visible anywhere on the Rules section, the glossary or the footer', () => {
+    const ID = /(?:T|R|D|Q|S|L|B)-\d{3}/;
+    const rows = [...SETTINGS, ...ANCHORED, row('limits.max_entries', null, 'NOT_ENFORCED',
+      { label: 'Personal entry-count limit: removed (T-882)', meaning: 'Removed (T-882): no personal limit (D-006).' })];
+    const html = renderToStaticMarkup(<SettingsV2View config={CONFIG} now={ist('10:00')} section="rules"
+      kite={{ data: STATUS_OK, error: '' }} budget={{ data: BUDGET, error: '' }} overview={{ data: { settings: rows }, error: '' }} />);
+    const visible = html.replace(/<[^>]+>/g, ' ');
+    expect(visible).not.toMatch(ID);
+    expect(Object.values(FACTS_TEXT).join(' ')).not.toMatch(ID);
+    expect(html).toMatch(/title="References: T-882"/);   // kept for developers
   });
 });

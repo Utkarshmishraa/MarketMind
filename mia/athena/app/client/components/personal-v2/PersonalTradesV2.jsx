@@ -15,7 +15,7 @@ import {useNow, usePoll} from '../dashboard-v2/useDashV2';
 import CopyKiteSymbol from '../personal/CopyKiteSymbol';
 import {
   ageText, allRows, bandLine, buildLanes, closedSummary, defaultRow, FILTERS, readBandOpen, readClosedOpen, writeBandOpen, writeClosedOpen, istDay, istHMS, matchesFilter, readPlan, rowView, stripFigures,
-  positionSyncNotice, unavailableText, UNAVAILABLE, kiteReconcile, kiteBreakdown,
+  positionSyncNotice, unavailableText, UNAVAILABLE, kiteReconcile, kiteBreakdown, istHM, marketSession,
 } from './model';
 import {GLOSSARY, readLearn, TOUR, WHY, writeLearn} from './teaching';
 import TradeFile, {Tag} from './TradeFile';
@@ -93,8 +93,9 @@ function BandToggle({open, onToggle}) {
     <span aria-hidden="true">{open ? '▾' : '▸'}</span></button>;
 }
 
-function Strip({strip, syncMsg, now, open = true, onToggle}) {
-  const afterClose = istHMS(now) >= '15:30:00';
+function Strip({strip, syncMsg, open = true, onToggle}) {
+  // owner 17 Oct: the session schedule decides (stripFigures market), not the clock alone: a Saturday is closed
+  const afterClose = Boolean(strip.marketClosed);
   const k = (label, value, sub, t, testid, extra = {}) => <div className={styles.k} data-testid={testid} {...extra}><span>{label}</span><LiveNumber className={styles.num} tone={t} value={value} /><small title={label === 'Open P&L' ? strip.ageTitle || sub : sub}>{sub}</small></div>;
   const r = strip.risk;
   const g = strip.discipline?.giveBack, e = strip.discipline?.entries;
@@ -115,7 +116,7 @@ function Strip({strip, syncMsg, now, open = true, onToggle}) {
       {k(strip.realised.label, fmtRupees(strip.realised.value), strip.realised.sub, tone(strip.realised.value), 'strip-realised')}
       {k('Gross today', fmtRupees(strip.gross.value), strip.gross.sub, tone(strip.gross.value))}
       {k('Charges today', fmtRupees(strip.charges.value, {signed: false}), strip.charges.sub)}
-      {k('Open P&L', fmtRupees(strip.open.value), `${isNum(strip.open.count) ? `${fmtInt(strip.open.count)} open · ` : ''}${strip.open.sub} · Kite ${strip.lastSync ? afterClose ? 'closed · 15:30' : ageText(strip.age) : UNAVAILABLE}`, strip.stale && !afterClose ? undefined : tone(strip.open.value), 'strip-open')}
+      {k('Open P&L', fmtRupees(strip.open.value), `${isNum(strip.open.count) ? `${fmtInt(strip.open.count)} open · ` : ''}${strip.open.sub} · Kite ${strip.lastSync ? afterClose ? 'market closed' : ageText(strip.age) : UNAVAILABLE}`, strip.stale && !afterClose ? undefined : tone(strip.open.value), 'strip-open')}
       <div className={styles.k} data-testid="strip-risk" data-state={r.state}><span>Loss if every stop fills</span>
         <LiveNumber className={styles.num} tone={r.state === 'unavailable' ? 'act' : undefined} value={r.state === 'ok' ? r.text : UNAVAILABLE} />
         <small title={riskSub}>{riskSub}</small></div>
@@ -144,11 +145,14 @@ function StatusPills({strip, demo, positionsError, now, reconcile, breakdown}) {
     document.addEventListener('keydown', close);
     return () => document.removeEventListener('keydown', close);
   }, [expanded]);
-  const afterClose = istHMS(now) >= '15:30:00';
-  const syncLabel = strip.lastSync ? `${afterClose ? 'closed · last 15:30 · ' : strip.stale ? 'STALE · ' : ''}fills synced ${istHMS(strip.lastSync)}${afterClose ? '' : ` (${ageText(strip.age)})`}` : `Kite fills: ${positionsError ? UNAVAILABLE : 'not synced yet'}`;
+  const afterClose = Boolean(strip.marketClosed);
+  const syncLabel = strip.lastSync
+    ? (afterClose ? `market closed · fills synced ${istHM(strip.lastSync)}` : `${strip.stale ? 'STALE · ' : ''}fills synced ${istHMS(strip.lastSync)} (${ageText(strip.age)})`)
+    : `Kite fills: ${positionsError ? UNAVAILABLE : 'not synced yet'}`;
+  const syncTitle = [afterClose ? strip.marketTitle : '', strip.ageTitle || (afterClose ? `Last successful Kite read ${istHMS(strip.lastSync)} IST.` : syncLabel)].filter(Boolean).join(' ');
   return <div className={styles.reconcileContainer}><div className={styles.statusActs} role="group" aria-label="Status" data-testid="pt-status">
-    <span className={styles.pill} data-tone={strip.stale && !afterClose ? 'act' : undefined} title={strip.ageTitle || syncLabel}>{syncLabel}</span>
-    {strip.livePrices ? <span className={styles.pill} data-testid="live-prices" data-tone={afterClose ? undefined : strip.livePrices.delayed || strip.livePrices.stale ? 'act' : undefined} title={afterClose ? 'closed · last 15:30' : strip.livePrices.title || strip.livePrices.text}>{afterClose ? 'closed · last 15:30' : strip.livePrices.text}</span> : null}
+    <span className={styles.pill} data-testid="fills-sync" data-market={afterClose ? 'closed' : undefined} data-tone={strip.stale && !afterClose ? 'act' : undefined} title={syncTitle}>{syncLabel}</span>
+    {strip.livePrices ? <span className={styles.pill} data-testid="live-prices" data-tone={afterClose ? undefined : strip.livePrices.delayed || strip.livePrices.stale ? 'act' : undefined} title={afterClose ? strip.marketTitle || 'market closed' : strip.livePrices.title || strip.livePrices.text}>{afterClose ? 'Prices: market closed' : strip.livePrices.text}</span> : null}
     <button type="button" ref={button} aria-expanded={expanded} aria-controls={panelId} onClick={() => setExpanded(value => !value)} className={`${styles.pill} ${styles.reconcileButton}`} data-testid="reconcile-state" data-state={reconcile?.state || 'unavailable'} data-tone={reconcile?.state === 'mismatch' ? 'act' : undefined}
       title={reconcile?.title || 'Kite positions not read yet.'}>{reconcile?.text || `Reconcile: ${UNAVAILABLE}`}</button>
     {demo ? <span className={styles.demo}>DEMO DATA</span> : null}
@@ -232,7 +236,7 @@ export function PersonalTradesView(props) {
     {selected ? <span>Kite symbol <CopyKiteSymbol symbol={selected.p.tradingsymbol} exchange={selected.p.exchange} compact /></span> : null}
   </footer>;
   return <main className={styles.root} data-view={view} data-testid="pt-v2">
-    {loading ? <LoadingStrip /> : <Strip strip={strip} syncMsg={syncMsg} now={now} open={bandOpen} onToggle={toggleBand} />}
+    {loading ? <LoadingStrip /> : <Strip strip={strip} syncMsg={syncMsg} open={bandOpen} onToggle={toggleBand} />}
     {tourStep != null ? <div className={styles.tour} role="dialog" aria-label="Page tour"><b>Tour {tourStep + 1} of {TOUR.length}: {TOUR[tourStep][0]}</b><span className={styles.grow}>{TOUR[tourStep][1]}</span>
       <button type="button" className={styles.btn} onClick={onTourNext}>{tourStep + 1 < TOUR.length ? 'Next' : 'Done'}</button><button type="button" className={styles.btn} onClick={onTourSkip}>Skip</button></div> : null}
     {/* T-607: one toolbar row: the views, then (Trades view) the filter chips and the range, then the page buttons */}
@@ -364,7 +368,7 @@ export default function PersonalTradesV2({config}) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const lanes = useMemo(() => buildLanes({positions: posData, trades, now}), [posData, trades, today]);
   const strip = stripFigures({day: posData?.day, positions: posData?.items, riskDay: riskDay.data, riskDayError: riskDay.error, sync: posData?.sync,
-    asOf: posData?.as_of, now, staleSeconds: config?.staleSeconds});
+    asOf: posData?.as_of, now, staleSeconds: config?.staleSeconds, market: marketSession(config, now)});
   strip.livePrices = demoView.show ? livePriceLine(live.data, now) : null;   // 8 Oct: live vs delayed, age counting up
   const kite = demoView.show && kitePositions.data ? kiteReconcile(kitePositions.data, posData, {at: kitePositions.at, error: kitePositions.error, now}) : null;
   const ctx = {kiteBreakdown: kiteBreakdown(kite, posData), config, now, day: posData?.day, priceQuote: posData?.quote, learn, strip, kite, onStopSaved: () => positions.reload()};

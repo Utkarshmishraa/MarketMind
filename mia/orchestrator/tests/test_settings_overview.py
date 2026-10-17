@@ -189,3 +189,23 @@ def test_the_real_registry_builds_against_the_real_files():
     assert not {"one_r", "daily_budget", "max_trades", "no_trade_window"} & set(tags)
     assert [g["tag"] for g in data["glance"]][:2] == ["capital_base", "last_entry"]
     assert tags["backtest_gate"]["value"] == risk["backtest_gate"]["mode"]
+
+
+def test_schedule_anchors_resolve_to_the_next_session_time_on_a_weekend():
+    # Owner 17 Oct (Saturday): Settings showed 'INDEX.close' as the last-entry value. The overview now carries the time it
+    # means for the next session (Monday 19 Oct, CAS era: index continuous close 15:15), resolved by market_schedule.
+    saturday = datetime(2026, 10, 17, 11, 12, tzinfo=IST)
+    data = so.build_overview(environ={}, now=saturday)
+    rows = {r["id"]: r for r in data["settings"]}
+    last = rows["limits.last_entry_time"]
+    assert last["value"] == "INDEX.close" and last["display"] == "INDEX.close"   # the value itself is unchanged
+    assert last["resolved"]["session_date"] == "2026-10-19" and last["resolved"]["session_is_today"] is False
+    assert last["resolved"]["fields"][""] == {"anchor": "INDEX.close", "time": "15:15"}
+    stop = rows["alerts.early_exit.time_stop"]["resolved"]
+    assert stop["fields"]["last_exit_ist"] == {"anchor": "INDEX.close", "time": "15:15"}
+    # a trading day resolves for itself; the pre-CAS era resolves INDEX.close to 15:30
+    friday = {r["id"]: r for r in so.build_overview(environ={}, now=datetime(2026, 10, 16, 10, 0, tzinfo=IST))["settings"]}
+    assert friday["limits.last_entry_time"]["resolved"]["session_date"] == "2026-10-16"
+    old = {r["id"]: r for r in so.build_overview(environ={}, now=datetime(2026, 7, 1, 10, 0, tzinfo=IST))["settings"]}
+    assert old["limits.last_entry_time"]["resolved"]["fields"][""]["time"] == "15:30"
+    assert old["limits.last_entry_time"]["resolved"]["session_is_today"] is True
