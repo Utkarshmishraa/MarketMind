@@ -72,7 +72,10 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
   const openRisk = monitorLoading || isLoading(riskDay)
     ? {...openRiskView(null, {riskDay: {}}), value: null, main: LOADING, loading: true, reason: 'waiting for /api/orchestrator/risk-day'}
     : openRiskView(monitor?.data, {monitorError: monitor?.error, riskDay: riskDay?.data, riskDayError: riskDay?.error});
-  const readiness = readinessLine(today?.data, today?.error);
+  // T-663: until /session/today first answers, the top bar keeps the readiness reserve (one line, fixed width). Reading
+  // "Checks UNAVAILABLE · session checks unreadable" while it loads was wrong and wrapped the top bar to two lines, so
+  // the market line and the board jumped up when the answer came.
+  const readiness = isLoading(today) ? null : readinessLine(today?.data, today?.error);
   const closeLabel = closeWording(phase);
 
   const kpis = [

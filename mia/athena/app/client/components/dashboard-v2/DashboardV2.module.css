@@ -31,7 +31,10 @@
 .grow { flex: 1 1 auto; }
 .pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; font-size: 13px; color: var(--mu); background: var(--s2); text-decoration: none; white-space: normal; }
 .readiness { min-height: 24px; }
-.readinessReserve { width: 350px; height: 24px; flex: none; }
+/* T-663: while the checks load, the reserve is a pill holding an invisible copy of a typical answer, so it has the
+   answer's size at every width (one line on a PC, two on a phone) and the answer replacing it moves nothing. */
+.readinessReserve { min-height: 24px; max-width: 100%; font: inherit; }   /* the link inherits its font (.root a) */
+.reserveText { visibility: hidden; }
 @media (min-width: 1100px) {
   .root .top { flex-wrap: nowrap; min-width: 0; }
   .top > .pill { flex: 0 1 auto; min-width: 0; }
@@ -91,7 +94,10 @@ button.idxTile:hover { background: var(--s2); }
 @media (max-height: 860px) { .idxOpen { display: none; } }   /* short screens: the open marker on the bar carries it */
 .idxEmpty { grid-column: 1 / -1; }
 .idxTileSkeletonGroup { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; min-width: 0; }
-.idxTileSkeleton { min-height: 115px; border: 1px solid var(--line); border-top: 3px solid var(--line); border-radius: 8px; background: linear-gradient(100deg, var(--s1) 30%, var(--s2) 45%, var(--s1) 60%); background-size: 220% 100%; animation: dash-shimmer 1.2s ease-in-out infinite; }
+/* T-663: the index row keeps one height whether it is loading (skeleton), loaded (tiles, 115 px) or empty (the
+   UNAVAILABLE tile), so the board below does not jump when the first index answer arrives. */
+.idxTileSkeleton, .idxGroup > .kpi.idxEmpty { min-height: 115px; }
+.idxTileSkeleton { border: 1px solid var(--line); border-top: 3px solid var(--line); border-radius: 8px; background: linear-gradient(100deg, var(--s1) 30%, var(--s2) 45%, var(--s1) 60%); background-size: 220% 100%; animation: dash-shimmer 1.2s ease-in-out infinite; }
 .kpi { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px 6px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .kpi b { display: block; font-size: 20px; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
 .kpi[data-kpi='needs'] b { font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 16px; }

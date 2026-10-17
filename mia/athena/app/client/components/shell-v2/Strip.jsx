@@ -89,7 +89,7 @@ export default function Strip({pageName, pageInNav = false, status, now, learn, 
             short={phaseFull === 'Session …' ? phaseFull : phaseShort(v.phase)} full={phaseFull}>
             {v.loading ? 'Session …' : v.phase.label}{v.countdown ? <span className={styles.dim}> · {v.countdown.text}</span> : null}
           </Pill>
-          {v.phase ? <Why id="phase" open={why} onToggle={setWhy} label="session phase" /> : <span className={styles.whyReserve} aria-hidden="true" />}
+          {v.phase ? <Why id="phase" open={why} onToggle={setWhy} label="session phase" /> : <span className={styles.whyReserve} data-why="phase" aria-hidden="true" />}
           {frozen ? <Why id="auction" open={why} onToggle={setWhy} label="auction freeze" /> : null}
           <time className={styles.clock} data-chip="clock" dateTime={Number.isFinite(now) ? new Date(now).toISOString() : undefined}
             title={clock.time ? `${clock.time} IST · ${clock.day}` : undefined}>

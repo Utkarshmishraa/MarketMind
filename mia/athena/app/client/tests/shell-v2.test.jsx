@@ -340,6 +340,14 @@ describe('owner status strip', () => {
     expect(stripView({ session: undefined }, ist('2026-10-08', '11:00')).loading).toBe(true);
     expect(stripView({ session: null, context: config }, ist('2026-10-08', '11:00')).phase.id).toBe('UNVERIFIED');
   });
+
+  it('T-663: before the phase is known the strip keeps the phase "why?" slot (the one-row header CSS reserves it)', () => {
+    const loading = renderToStaticMarkup(<Strip pageName="Dashboard" status={{}} now={null} density="comfort" onDensity={() => {}} />);
+    expect(loading).toMatch(/data-why="phase"/);
+    const known = renderToStaticMarkup(<Strip pageName="Dashboard" status={{ session: null, context: config }} now={ist('2026-10-08', '11:00')} density="comfort" onDensity={() => {}} />);
+    expect(known).not.toMatch(/data-why="phase"/);
+    expect(known).toContain('aria-label="Why: session phase"');
+  });
 });
 
 describe('one shared poll every 15 s, paused while hidden', () => {

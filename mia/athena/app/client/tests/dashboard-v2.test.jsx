@@ -317,6 +317,12 @@ describe('UNAVAILABLE paths', () => {
     expect(yourDayView(monitor)).toMatchObject({ main: '−₹331.96', sub: 'realised net · open +₹356.75 gross' });
     expect(yourDayView({ closed_today: { day: { trades: 1, closed_net: -1 } } }).main).toBe('UNAVAILABLE: no Tracker contract rows');
     expect(readinessLine(null, 'HTTP 502').text).toBe('Checks UNAVAILABLE · HTTP 502');
+    // T-663: while /session/today loads, the top bar keeps the one-line readiness reserve, never a loading-time UNAVAILABLE
+    const loading = page(ist(D, '11:00:00'), { today: { data: null, error: '' } });
+    expect(loading.view.readiness).toBeNull();
+    expect(loading.html).toContain('readinessReserve');
+    expect(loading.html).not.toContain('session checks unreadable');
+    expect(page(ist(D, '11:00:00'), { today: { data: null, error: 'HTTP 502' } }).view.readiness.text).toBe('Checks UNAVAILABLE · HTTP 502');
     expect(breadthView({ data: {} }).main).toBe('UNAVAILABLE');
     expect(eventsView(null, 'timed out').text).toBe('UNAVAILABLE · timed out');
     expect(eventsView({ calendar: { events_today: [] } }).text).toContain('does not mean "safe"');

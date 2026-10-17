@@ -54,7 +54,10 @@ export function TopBar({phaseText, phaseTone, kiteAge, learn, onLearn, onTour, o
       <span className={styles.pill} data-tone={phaseTone} data-testid="phase-pill">{phaseText}</span>
       <span className={styles.pill} data-tone={kiteAge.stale ? 'action' : kiteAge.closed ? 'info' : 'ok'} data-testid="kite-age" title={kiteAge.title}>
         Kite indices · {kiteAge.text}</span>
-      {readiness ? <ReadinessLine line={readiness} /> : <span className={`${styles.pill} ${styles.readinessReserve}`} aria-hidden="true" />}
+      {/* T-663: while the checks load, the reserve holds an invisible copy of a typical answer, so it wraps (or not) at
+          every width the way the answer will, and the answer replacing it moves nothing below the top bar */}
+      {readiness ? <ReadinessLine line={readiness} /> : <span className={`${styles.pill} ${styles.readinessReserve}`} aria-hidden="true">
+        <span className={styles.reserveText}>Checks 0/0 · all pass → Session and checks</span></span>}
       <span className={styles.grow} />
       <button type="button" className={styles.btn} aria-pressed={learn} onClick={onLearn}>Learn {learn ? 'ON' : 'OFF'}</button>
       <button type="button" className={styles.btn} onClick={onGlossary}>Glossary</button>
@@ -180,9 +183,10 @@ export function MarketLine({rows, loading, kpis, breadth, phase, fresh, frozen, 
   return (
     <div className={styles.marketLine} role="group" aria-label="The market in one line">
       <div className={styles.idxGroup} data-region="idx" title={fresh.title} aria-label={`Indices · ${frozen || fresh.text}`}>
-        {!rows.length && loading ? <div className={`${styles.idxTileSkeletonGroup} ${styles.idxEmpty}`} role="status" aria-label="Loading indices">
+        {/* T-663: keyed, so React mounts the empty tile fresh instead of re-classing the skeleton's nodes (a moved node) */}
+        {!rows.length && loading ? <div key="idx-loading" className={`${styles.idxTileSkeletonGroup} ${styles.idxEmpty}`} role="status" aria-label="Loading indices">
           <span className={styles.srOnly}>Loading indices…</span>{Array.from({length: 4}, (_, i) => <i key={i} className={styles.idxTileSkeleton} />)}
-        </div> : !rows.length ? <div className={`${styles.kpi} ${styles.idxEmpty}`} data-kpi="nifty"><span className={styles.kpiHead}>Indices
+        </div> : !rows.length ? <div key="idx-empty" className={`${styles.kpi} ${styles.idxEmpty}`} data-kpi="nifty"><span className={styles.kpiHead}>Indices
           <Why id="nifty" label="NIFTY 50" text={k.nifty?.why} open={why === 'nifty'} onToggle={onWhy} /></span>
           <b data-unavailable>{UNAVAILABLE}</b><small>{fresh.error || 'Loading index levels…'}</small></div>
           : rows.map(row => {

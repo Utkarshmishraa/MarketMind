@@ -102,6 +102,11 @@
      A viewport-wide reservation squeezed labels while leaving invisible slots empty. */
   .bar > .strip { min-width: 0; }
   .pillReserve, .whyReserve { display: none; }
+  /* T-663: the strip is right-aligned, so anything that appears after mount moves its left edge (a layout shift). The
+     phase "why?" (shown once the phase is known) and the IST clock (empty until mount, "HH:MM:SS IST" after) keep their
+     exact width from the first paint. */
+  .whyReserve[data-why='phase'] { display: inline-block; flex: none; padding: 0; min-width: 24px; }
+  .clock { min-width: calc(12ch + 4px); }
   .stripLine { min-width: 0; }
   .stripLine { flex-wrap: nowrap; gap: 4px; }
   .lineBreak, .strip .grow { display: none; }
