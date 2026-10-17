@@ -68,3 +68,14 @@ test('paper results keep live and replay separate and let the user inspect a ses
   await expect(page.getByTestId('paper-ledger-session')).toContainText('NIFTY26OCT25000CE');
   await expect(page.getByTestId('paper-ledger-session')).toContainText('t1 before stop');
 });
+
+test('Market Insight Reference links to the separate paper ledger page', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date('2026-10-17T04:15:00.000Z'));
+  await page.route('**/api/market-insight/**', route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({status: 'UNAVAILABLE'})}));
+  await mockLedger(page);
+  await page.goto(`${BASE_URL}/market-insight?mi=v2&q=ref`);
+  await expect(page.getByTestId('market-insight-screen')).toBeVisible();
+  await page.getByRole('link', {name: 'Open paper ledger'}).click();
+  await expect(page.getByRole('heading', {name: 'Paper ledger'})).toBeVisible();
+});

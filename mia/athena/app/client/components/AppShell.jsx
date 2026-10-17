@@ -36,7 +36,6 @@ const PRIMARY_GROUPS = [
 ];
 
 const MORE_ITEMS = [
-  { href: '/paper-ledger', label: 'Paper ledger' },
   { href: '/system', label: 'System' },
   { href: '/batches', label: 'Batch jobs' },
   { href: '/development', label: 'Development board', localOnly: true },
@@ -49,7 +48,7 @@ const MORE_ITEMS = [
 // Pages reached outside the bar (links, redirects); the status strip names the page once, so pages carry no visible title.
 const OTHER_PAGES = {
   '/': 'Dashboard', '/audit': 'Audit', '/ledger-maintenance': 'Ledger maintenance',
-  '/chat': 'Chat',
+  '/chat': 'Chat', '/paper-ledger': 'Paper ledger',
 };
 
 /** The one page name shown in the header (layer 2). */

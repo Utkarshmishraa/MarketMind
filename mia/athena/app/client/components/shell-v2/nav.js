@@ -19,7 +19,6 @@ export const NAV = [
   {href: '/news', label: 'News', key: 'n'},
   {href: '/portfolio', label: 'Portfolio'},
   {href: '/backtesting', label: 'Backtest'},
-  {href: '/paper-ledger', label: 'Paper ledger'},
   {href: '/session', label: 'System Check'},
   {href: '/settings', label: 'Settings'},
   {href: '/system', label: 'System'},
@@ -33,7 +32,7 @@ export const NAV = [
 // Pages reached outside the bar (links, redirects). Names only, so the strip can name them; routes are untouched.
 export const OTHER_PAGES = {
   '/': 'Dashboard', '/audit': 'Audit', '/ledger-maintenance': 'Ledger maintenance',
-  '/chat': 'Chat', '/kite-callback': 'Kite login',
+  '/chat': 'Chat', '/kite-callback': 'Kite login', '/paper-ledger': 'Paper ledger',
 };
 
 // Phone bottom bar (T-394.7): Desk (the Orchestrator page) · Trades · Insight · More (a sheet with every other page).
