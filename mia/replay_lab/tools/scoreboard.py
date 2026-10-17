@@ -28,6 +28,7 @@ import yaml
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
 from replay_lab import baseline
 from replay_lab.outcomes import label_option_trade, load_costs
+from replay_lab.paths import reports_dir
 
 MIA = Path(__file__).resolve().parents[2]
 LAB = MIA / "replay_lab"
@@ -499,7 +500,7 @@ def main() -> None:
     parser.add_argument("--ideas-db", default=None,
                         help="default: <data-dir>/replay.sqlite3 (replay) or orchestrator/data/orchestrator.sqlite3 (live)")
     parser.add_argument("--reference", default=str(LAB / "reference_alerts.json"))
-    parser.add_argument("--out", default=str(LAB / "reports"))
+    parser.add_argument("--out", default=str(reports_dir()), help="default: replay_lab.paths.reports_dir()")
     args = parser.parse_args()
     sessions = sorted(date.fromisoformat(s).isoformat() for s in args.sessions)
     data = Path(args.data_dir)

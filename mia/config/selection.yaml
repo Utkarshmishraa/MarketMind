@@ -19,7 +19,7 @@ data:
   # India VIX daily history in the cache (Kite instrument token 264969, "NSE:INDIA VIX"). The pipeline never
   # downloads it; fetch with replay_lab.tools.fetch_history before 09:00 IST if it is missing.
   vix_files: [history/INDIA_VIX_day.json, universe/day/INDIA VIX.json]
-  output_dir: replay_lab/reports/selection
+  output_dir: selection        # relative paths resolve under the reports home (replay_lab.paths.reports_dir)
 
 dataset:
   # Idea families turned into rows. Option families only: the outcome labeller prices option premiums.

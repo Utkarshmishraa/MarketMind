@@ -53,6 +53,15 @@ def _root(config: dict) -> Path:
     return root
 
 
+def not_evaluated_line(summary: dict) -> str:
+    """One line for the run log and the job result: how many symbol-sessions were NOT_EVALUATED and why."""
+    if not summary.get("symbol_sessions"):
+        return "not evaluated: 0 symbol-sessions"
+    reasons = ", ".join(f"{code} {n}" for code, n in sorted(summary["by_reason"].items()))
+    return (f"not evaluated (no point-in-time catalogue/universe, never a pass): {summary['symbol_sessions']} "
+            f"symbol-sessions across {summary['symbols']} symbols ({reasons})")
+
+
 def _fmt(s: dict | None) -> str:
     if not s or not s.get("n"):
         return "n=0"
@@ -214,9 +223,10 @@ def main(argv: list[str] | None = None) -> int:
         started = clock.monotonic()
         regime_rows: list[dict] = []
         rejected_candidates: list[dict] = []
+        not_evaluated: list[dict] = []
         trades = engine.run(config, root, args.symbols, args.intervals, args.layers,
                             progress=lambda line: print(line, flush=True), regime_rows=regime_rows,
-                            rejected_candidates=rejected_candidates)
+                            rejected_candidates=rejected_candidates, not_evaluated=not_evaluated)
         data = config.get("data") or {}
         engine.write_trades(trades, root / data.get("trades_file", "backtest/trades.jsonl"))
         engine.write_rejected_candidates(
@@ -226,12 +236,18 @@ def main(argv: list[str] | None = None) -> int:
                 "horizon_sessions": (validation.get("labelling") or {}).get("horizon_sessions"),
                 "ambiguous_bar_rule": (validation.get("labelling") or {}).get("ambiguous_bar_rule"),
                 "lots": (config.get("engine") or {}).get("lots", 1), "symbols": args.symbols or "ALL",
-                "elapsed_seconds": round(clock.monotonic() - started, 1)}
+                "elapsed_seconds": round(clock.monotonic() - started, 1),
+                # coverage gaps the replay refused to fill with a later catalogue / universe (never a pass)
+                "not_evaluated": engine.not_evaluated_summary(not_evaluated)}
         result = stats.build(trades, config, meta)
         stats.write(result, root / data.get("stats_file", "backtest/stats.json"))
         print(report(result))
+        gaps = meta["not_evaluated"]
+        gap_line = not_evaluated_line(gaps)
+        print(gap_line, flush=True)
         from batch_scheduler.result import report as job_report
-        job_report(len(trades), len(trades), None, detail=f"{len(trades)} trades replayed, statistics written")
+        job_report(len(trades), len(trades), None,
+                   detail=f"{len(trades)} trades replayed, statistics written; {gap_line}")
         if not trades:   # T-252: an empty replay is a failed night, not a success with empty statistics
             print("FAILED: the replay produced no trades (history missing for the configured universe?)",
                   file=sys.stderr, flush=True)
