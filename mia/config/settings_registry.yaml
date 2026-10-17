@@ -2352,12 +2352,14 @@ settings:
     path: sources.nse_fo_ban.enabled
   default: true
   label: F&O ban list download
-  meaning: 'F&O ban list: stocks at 95 percent of the exchange position limit; only closing trades are allowed there. If the list cannot be loaded, stock F&O ideas are blocked.'
+  meaning: 'F&O ban list: stocks whose delta-adjusted (future equivalent) open interest is above 95 percent of the exchange position limit; until it is back at 80 percent or below, trades may only reduce an existing position, so no new stock F&O ideas are made there. Index derivatives have no such limit. If the list cannot be loaded, stock F&O ideas are blocked.'
+  note: 'Primary sources re-read 17 Oct 2026 (T-877): SEBI circular SEBI/HO/MRD/TPD-1/P/CIR/2025/79, 29 May 2025, effective 1 Oct 2025 (MWPL = lower of 15% of free float and 65x average daily delivery value, floor 10% of free float; 95% test on FutEq OI; ban-period trades must reduce FutEq OI end of day), https://www.sebi.gov.in/legal/circulars/may-2025/measures-for-enhancing-trading-convenience-and-strengthening-risk-monitoring-in-equity-derivatives_94293.html; NSE circular NSE/SURV/71090, 31 Oct 2025 (intraday MWPL snapshots from 3 Nov 2025), https://nsearchives.nseindia.com/content/circulars/SURV71090.pdf; 80% exit and no index MWPL unchanged in the SEBI Master Circular of 30 Dec 2024, Chapter 5, 3.3.2.1.2.3 and 1.3.2.1 / 2.3.2.1. MarketMind reads the NSE list (fo_secban.csv); it never computes MWPL.'
   unit: yes/no
   range: true | false
   risk_class: SAFETY_LIMIT
   status: VALIDATED
   enforcement: ENFORCED
+  enforcement_evidence: 'orchestrator/ideas/ban_gate.py (new stock F&O setups), orchestrator/ideas/risk_gate.py fo_ban (approval, not overridable), orchestrator/signal_router.py (gateway); a list not loaded for the day fails closed.'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.events_calendar

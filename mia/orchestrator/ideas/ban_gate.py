@@ -2,15 +2,31 @@
 engine slow / staged passes, today's picks board). Same semantics and wording as the approval path
 (`ideas/router.py` ban_status + `risk_gate._fo_ban`): a list not loaded for the day is UNKNOWN, never "not banned".
 
-Market rule (primary source, checked 8 Oct 2026): SEBI Master Circular for Stock Exchanges and Clearing Corporations,
-Chapter 5 "Exchange Traded Derivatives",
-https://www.sebi.gov.in/sebi_data/commondocs/dec-2024/RE_Chapter%205%20-%20Exchange%20Traded%20Derivatives%20FINAL_1_p.pdf
-- 3.3.2.1: the market wide position limit (MWPL) applies to single stock futures and stock options; when market wide
-  open interest in a scrip exceeds 95% of its MWPL, from the next day members/clients "trade only to decrease their
-  positions through offsetting positions", until open interest is back at 80% or below.
-- 1.3.2.1 / 2.3.2.1: "There are no market wide position limits specified for index futures / index option contracts".
+Market rule (primary sources, re-read 17 Oct 2026, T-877; review: docs/reviews/2026-10/t877-citations-2026-10-17.md):
+- SEBI circular SEBI/HO/MRD/TPD-1/P/CIR/2025/79, 29 May 2025, "Measures for Enhancing Trading Convenience and
+  Strengthening Risk Monitoring in Equity Derivatives",
+  https://www.sebi.gov.in/legal/circulars/may-2025/measures-for-enhancing-trading-convenience-and-strengthening-risk-monitoring-in-equity-derivatives_94293.html
+  (PDF https://www.sebi.gov.in/sebi_data/attachdocs/may-2025/1748521484014.pdf), effective 1 Oct 2025 (para 6):
+  5.2.3 MWPL for a single stock = lower of 15% of free float and 65x Average Daily Delivery Value, floor 10% of free
+  float (recalculated every three months, 5.2.4; it replaces the old 20% of free float). 5.2.6: the end-of-day test is
+  whether market wide Future Equivalent (delta-adjusted, FutEq) OI exceeds 95% of that MWPL. 5.3.2: during the ban
+  period any trading must REDUCE the entity's FutEq OI on an end-of-day basis (a sign flip is not a reduction; a
+  passive increase from price movement is not a breach). 5.4 (from 3 Nov 2025): exchanges also monitor MWPL
+  utilisation at four random intraday snapshots (surveillance actions; the ban itself stays an end-of-day test).
+- NSE circular NSE/SURV/71090 (Circular Ref. 849/2025), 31 Oct 2025, intraday MWPL monitoring SOP from 3 Nov 2025,
+  https://nsearchives.nseindia.com/content/circulars/SURV71090.pdf (4 random snapshots a day, FutEq OI at security
+  level, a terminal broadcast above 60% of MWPL).
+- Unchanged by the 2025 circular, SEBI Master Circular for Stock Exchanges and Clearing Corporations, 30 Dec 2024,
+  Chapter 5 "Exchange Traded Derivatives",
+  https://www.sebi.gov.in/sebi_data/commondocs/dec-2024/RE_Chapter%205%20-%20Exchange%20Traded%20Derivatives%20FINAL_1_p.pdf
+  3.3.2.1.2.3: "normal trading in the scrip shall be resumed after the open outstanding position comes down to 80% or
+  below of the market wide position limit"; 1.3.2.1 / 2.3.2.1: "There are no market wide position limits specified
+  for index futures / index option contracts".
+MarketMind never computes MWPL or OI: it reads NSE's published list (fo_secban.csv) for the trade date, so the 2025
+method change needs no code change here. Blocking every NEW stock-derivative setup on a listed name matches 5.3.2
+for a flat trader (any new position adds FutEq OI); offsetting trades on a position already held are not modelled.
 So the ban (and an unknown ban status) concerns stock derivatives only; callers exempt index underlyings.
-Market rules come from primary sources, not from this comment (D-004): re-check the circular when it is revised.
+Market rules come from primary sources, not from this comment (D-004): re-check the circulars when they are revised.
 """
 from __future__ import annotations
 
