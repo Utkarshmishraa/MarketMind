@@ -2645,8 +2645,10 @@ settings:
     retry_backoff_minutes:
     - 15
     - 60
+    night_blackout_ist: config/backtest.yaml
+    night_hold_before_open_minutes: 30
   label: Heavy Kite batch jobs wait for the close
-  meaning: Batch jobs marked kite_heavy (minute history, session options, replay universe, backtest fetch) are deferred while the market is open on a trading day, so a late restart never competes with the live session for the Kite rate limit; they run after the close.
+  meaning: Batch jobs marked kite_heavy (minute history, session options, replay universe, backtest fetch) are deferred while the market is open on a trading day, so a late restart never competes with the live session for the Kite rate limit; they run after the close. T-978 night jobs (backtest fetch, run, certify) never start inside the 08:45-15:45 weekday Kite blackout (taken from config/backtest.yaml) or in the 30 minutes before the open, are stopped when that hold begins, and a missed night is caught up only before the next hold, otherwise in the next night window.
   unit: IST time window
   range: market hours
   risk_class: OPERATIONS
@@ -2891,7 +2893,8 @@ settings:
     - --budget-minutes
     - '75'
     schedule:
-      after_close_minutes: 80
+      at_ist: '01:30'
+      for: previous_session
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 5400
@@ -2907,7 +2910,8 @@ settings:
     - run
     - --gate
     schedule:
-      after_close_minutes: 95
+      at_ist: '02:00'
+      for: previous_session
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 7200
@@ -2920,13 +2924,14 @@ settings:
     module: replay_lab.backtest.certify
     args: []
     schedule:
-      after_close_minutes: 225
+      at_ist: '02:00'
+      for: previous_session
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 3600
     max_retries: 1
-  label: After-close batch jobs
-  meaning: The jobs that run after the close, in order, with their schedule and time limits.
+  label: After-close and night batch jobs
+  meaning: 'The jobs that run after the close, in order, with their schedule and time limits. T-978 (owner 17 Oct): the backtest fetch (01:30 IST), run and certification (02:00 IST) run in the night after each session, for that session; the small labelling jobs stay right after the close.'
   unit: list
   range: job names
   risk_class: OPERATIONS

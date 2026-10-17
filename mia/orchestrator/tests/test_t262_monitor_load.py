@@ -198,7 +198,9 @@ def test_body_is_unchanged_for_the_same_state(client):
     asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), no_gate, bookkeeping=True))
     first = c.get(MONITOR)
     assert first.status_code == 200 and first.headers["content-type"] == "application/json"
-    direct = asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), no_gate))
+    from orchestrator.ideas import liquidity   # T-976: the read values open option legs through the same quote path
+    direct = asyncio.run(monitor.build_monitor(store, "http://tracker.test", (None, None), no_gate,
+                                               quotes=liquidity.prefetch_contract_quotes))
     assert direct["queue"]["items"] == [] and direct["queue"]["blocked"] == []   # nothing for the gate to annotate
     direct = {**direct, "quote_feed": QUOTE_FEED}
     assert first.json() == jsonable_encoder(direct)

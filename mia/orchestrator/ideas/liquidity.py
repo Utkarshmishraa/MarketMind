@@ -19,6 +19,11 @@ quote block therefore carries volume_lots / oi_lots = units / lot size, and the 
 
 Verdict: OK | THIN (a limit fails) | NO_QUOTE (no usable quote: fail closed). THIN and NO_QUOTE block APPROVE in the
 router with a stated reason; the card still shows everything. Thresholds are the existing, still UNVALIDATED ones.
+
+T-976 (from T-973, IEX 107 PE on 16 Oct): every quote block also carries its exit facts (best bid, best ask, spread %
+of premium, day volume, OI, minutes since the last trade), each with its as-of or UNAVAILABLE with a reason; a THIN
+entry is a watch-only card (watch_only: no chime, not in To approve) with a plain 'hard to exit' line; an open option
+position's exit is valued at the fresh best bid (exit_value), the last traded price only as a labelled fallback.
 """
 from __future__ import annotations
 
@@ -274,11 +279,60 @@ def _row_for(chain: dict, contract: dict) -> dict | None:
     return None
 
 
+def _stamp(value) -> datetime | None:
+    """An exchange stamp with its offset, else None (a naive or unreadable stamp is never guessed into a zone)."""
+    try:
+        at = datetime.fromisoformat(str(value).replace("Z", "+00:00")) if value else None
+    except (TypeError, ValueError):
+        return None
+    return at if at is not None and at.tzinfo is not None else None
+
+
+# T-976: the exit facts every option card shows, in order (key, label, unit). Values and as-of come from the quote block.
+FACTS = (("bid", "Best bid", "rupees"), ("ask", "Best ask", "rupees"), ("spread_pct", "Spread", "percent of premium"),
+         ("volume_lots", "Day volume", "lots"), ("oi_lots", "Open interest", "lots"),
+         ("minutes_since_last_trade", "Since the last trade", "minutes"))
+
+
+def quote_facts(out: dict) -> list[dict]:
+    """T-976 (pure): each exit fact of a quote block with its value and as-of, or UNAVAILABLE with the reason. A fact the
+    verdict could not read (stale, not live, no lot size...) is UNAVAILABLE with that reason, never a stale number."""
+    usable = out.get("verdict") in (OK, THIN) or out.get("bid") is not None or out.get("ask") is not None
+    why = "; ".join(out.get("reasons") or []) or "no live quote"
+    special = {"bid": "no best bid in the live quote", "ask": "no best ask in the live quote",
+               "spread_pct": "no two-sided bid/ask in the live quote",
+               "volume_lots": "volume missing from the live quote or the lot size is unknown",
+               "oi_lots": "open interest missing from the live quote or the lot size is unknown",
+               "minutes_since_last_trade": out.get("last_trade_reason") or "the quote carries no last-trade time"}
+    facts = []
+    for key, _label, _unit in FACTS:
+        value = out.get(key)
+        # compact (60 cards ride every /monitor poll): label and unit are FACTS' (the desk words its own), a reason only
+        # when the fact is UNAVAILABLE
+        fact = {"key": key, "value": value, "as_of": out.get("as_of"), "state": "OK" if value is not None else "UNAVAILABLE"}
+        if key == "minutes_since_last_trade":
+            fact["last_trade_at"] = out.get("last_trade_at")
+        if value is None:
+            fact["reason"] = special[key] if usable else why
+        facts.append(fact)
+    return facts
+
+
 def build_quote(chain: dict | None, contract: dict | None, limits: dict, now: datetime | None = None) -> dict:
-    """Pure: the quote block + verdict for one contract. ``limits`` is risk.yaml ``option_quality``."""
+    """Pure: the quote block + verdict for one contract. ``limits`` is risk.yaml ``option_quality``.
+    T-976: plus the exit facts (``facts``, each with its as-of or UNAVAILABLE with a reason) and the minutes since the
+    contract's last trade, measured at the quote's own time (an input shown on the card; no rule gates on it until
+    T-496 calibrates one by replay)."""
+    out = _judge(chain, contract, limits, now)
+    out["facts"] = quote_facts(out)
+    return out
+
+
+def _judge(chain: dict | None, contract: dict | None, limits: dict, now: datetime | None = None) -> dict:
     contract = contract or {}
     out = {"verdict": NO_QUOTE, "reasons": [], "source": None, "as_of": None, "spread_pct": None, "bid": None,
            "ask": None, "ltp": None, "volume_units": None, "oi_units": None, "volume_lots": None, "oi_lots": None,
+           "last_trade_at": None, "minutes_since_last_trade": None, "last_trade_reason": None,
            "lot_size": None, "limits": {"max_spread_pct": _num(limits.get("max_bid_ask_spread_percent")),
                                         "min_volume_lots": _num(limits.get("min_option_volume")),
                                         "min_oi_lots": _num(limits.get("min_option_oi"))}}
@@ -307,6 +361,13 @@ def build_quote(chain: dict | None, contract: dict | None, limits: dict, now: da
     units_v, units_oi = _num(leg.get("totalTradedVolume")), _num(leg.get("openInterest"))
     lot = _num(contract.get("lot_size")) or _num(chain.get("lot_size"))
     out.update(bid=bid, ask=ask, ltp=ltp, volume_units=units_v, oi_units=units_oi, lot_size=int(lot) if lot else None)
+    traded, quoted = _stamp(leg.get("lastTradeTime")), _stamp(chain.get("timestamp"))
+    if traded is not None and quoted is not None:   # T-976: measured at the quote's own time (its as-of)
+        out["last_trade_at"] = traded.isoformat()
+        out["minutes_since_last_trade"] = round(max(0.0, (quoted - traded).total_seconds()) / 60, 1)
+    else:
+        out["last_trade_reason"] = (f"the quote (source {chain.get('source')}) carries no last-trade time"
+                                    if leg.get("lastTradeTime") in (None, "") else "the last-trade time is not readable")
     if not lot or lot <= 0:
         return no("lot size unknown, so volume and open interest cannot be converted to lots")
     out["volume_lots"] = None if units_v is None else round(units_v / lot, 2)
@@ -400,3 +461,59 @@ def block_reason(quote: dict | None) -> str | None:
     if not quote or quote.get("verdict") == OK:
         return None
     return f"Liquidity {quote.get('verdict')}: " + "; ".join(quote.get("reasons") or ["no live quote"])
+
+
+def watch_only(quote: dict | None) -> dict | None:
+    """T-976 (lead decision 17 Oct, from T-973: IEX 107 PE, 13 lots traded all day): an option entry whose live quote is
+    THIN by the existing option_quality limits is a WATCH-ONLY card, not an entry alert (no chime, not in To approve).
+    The line says why in plain words. NO_QUOTE is not watch-only: it stays not approvable (block_reason) and the desk
+    defers its chime until a quote judges it (alerts-fx newIdeaIds), because a new contract's first read is often still
+    being fetched. No new number: the limits are risk.yaml option_quality (UNVALIDATED, calibration T-496)."""
+    if not isinstance(quote, dict) or quote.get("verdict") != THIN:
+        return None
+    reasons = [r for r in quote.get("reasons") or [] if r]
+    return {"code": "LIQUIDITY_THIN", "verdict": THIN, "reasons": reasons, "as_of": quote.get("as_of"),
+            "line": "hard to exit: " + ("; ".join(reasons) or "the live quote is thin")}
+
+
+def exit_value(position: dict, answer, now: datetime, max_age_s: float | None = None) -> dict | None:
+    """T-976 (pure): what an open OPTION position would get on exit now. A long leg sells into the best bid, a short leg
+    buys at the best ask (exchange price-time priority: a limit fills at once only at or through the other side of the
+    book). That side is used only when the live quote is fresh (a live feed, at most IDEAS_QUOTE_MAX_AGE_SECONDS old);
+    otherwise the value falls back to the last traded price with the reason, labelled LTP. ``answer`` is the
+    (quote, reason) pair of prefetch_contract_quotes, or None. Display only: nothing is decided, sized or ordered."""
+    symbol = str(position.get("tradingsymbol") or "").upper()
+    if not (symbol.endswith("CE") or symbol.endswith("PE")) or position.get("closing"):
+        return None
+    qty = _num(position.get("quantity"))
+    short = str(position.get("side") or "").upper() == "SELL" or (qty is not None and qty < 0)
+    side_key, basis = ("askPrice", "BEST_ASK") if short else ("bidprice", "BEST_BID")
+    ltp = _num(position.get("ltp"))
+    out = {"basis": "LTP", "price": ltp, "ltp": ltp, "side": "ask" if short else "bid", "as_of": None, "age_s": None,
+           "source": None, "quote_ltp": None, "reason": None, "value": None, "vs_ltp": None}
+    quote, why = answer if isinstance(answer, tuple) and len(answer) == 2 else (None, "no live quote was read for it")
+    limit = _env_float("IDEAS_QUOTE_MAX_AGE_SECONDS", 60.0) if max_age_s is None else max_age_s
+    leg = quote.get("leg") if isinstance(quote, dict) and isinstance(quote.get("leg"), dict) else None
+    best = _num(leg.get(side_key)) if leg else None
+    stamp = _stamp(quote.get("timestamp")) if isinstance(quote, dict) else None
+    if leg is None:
+        out["reason"] = f"best {out['side']} unavailable: {why or 'no live quote'}"
+    elif quote.get("source") not in _LIVE:
+        out["reason"] = f"best {out['side']} unavailable: not a live feed (source {quote.get('source')})"
+    elif stamp is None:
+        out["reason"] = f"best {out['side']} unavailable: the quote has no valid timestamp"
+    elif (now - stamp).total_seconds() > limit:
+        out["reason"] = f"best {out['side']} unavailable: the quote is {(now - stamp).total_seconds():.0f}s old (limit {limit:.0f}s)"
+    elif best is None or best <= 0:
+        out["reason"] = f"no best {out['side']} in the live quote (nobody is {'selling' if short else 'buying'} now)"
+    else:
+        out.update(basis=basis, price=best, quote_ltp=_num(leg.get("lastPrice")))
+    if stamp is not None:
+        out.update(as_of=stamp.isoformat(), age_s=round((now - stamp).total_seconds(), 1), source=quote.get("source"))
+    if out["price"] is not None and qty is not None:
+        out["value"] = round(out["price"] * abs(qty), 2)
+    if out["price"] is not None and ltp:
+        out["vs_ltp"] = round(out["price"] - ltp, 2)
+    if out["price"] is None and out["reason"] is None:
+        out["reason"] = "no price for this position"
+    return out

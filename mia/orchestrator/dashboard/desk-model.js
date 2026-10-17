@@ -231,6 +231,40 @@
       pctOfRisk: num(perLot) && num(lotRisk) && lotRisk > 0 ? perLot / lotRisk * 100 : null, spreadPct: num(q.spread_pct) ? q.spread_pct : null,
       volumeLots: num(q.volume_lots) ? q.volume_lots : null, oiLots: num(q.oi_lots) ? q.oi_lots : null, limits: lim, asOf: q.as_of || null, reasons: q.reasons || []};
   }
+  // T-976: the server's watch-only line ("hard to exit: <reasons>", liquidity.watch_only); a THIN quote without it says so too
+  function watchOnlyLine(item) {
+    const w = item && item.watch_only;
+    if (w && w.line) return String(w.line);
+    const why = (item?.liquidity?.reasons || []).filter(Boolean).join('; ');
+    return `hard to exit: ${why || 'the live quote is thin'}`;
+  }
+  // T-976: the quote's exit facts (best bid, best ask, spread % of premium, day volume, OI, minutes since the last trade),
+  // each with its as-of, or UNAVAILABLE with the server's reason. [{label, text, tone}] in the server's order.
+  // Short labels: a desk fact line is at most 12 words (desk-view.js fit); the server's full label stays in `full`.
+  const EXIT_LABELS = {bid: 'Exit bid', ask: 'Exit ask', spread_pct: 'Exit spread', volume_lots: 'Exit volume', oi_lots: 'Exit OI', minutes_since_last_trade: 'Last trade'};
+  function exitFactLines(facts) {
+    const list = Array.isArray(facts) ? facts : [];
+    return list.map(f => {
+      const label = EXIT_LABELS[f.key] || f.label || f.key, full = f.label || f.key;
+      const at = f.as_of ? ` · as of ${hhmm(f.as_of)}` : '';
+      if (f.state !== 'OK' || !num(f.value)) return {label, full, text: `UNAVAILABLE: ${f.reason || 'no value'}`, tone: 'act'};
+      const v = Number(f.value);
+      const text = f.key === 'bid' || f.key === 'ask' ? price(v)
+        : f.key === 'spread_pct' ? `${v.toFixed(2)}% of premium`
+        : f.key === 'minutes_since_last_trade' ? `${v < 1 ? 'under 1' : v.toFixed(v < 10 ? 1 : 0)} min ago${f.last_trade_at ? ` at ${hhmm(f.last_trade_at)}` : ''}`
+        : `${v.toLocaleString('en-IN', {maximumFractionDigits: 1})} lots`;
+      return {label, full, text: `${text}${at}`, tone: ''};
+    });
+  }
+  // T-976: an open option leg's exit value: the fresh best bid (a short leg: best ask), else the LTP labelled with why.
+  function exitValueText(ev) {
+    if (!ev || typeof ev !== 'object') return '';
+    const side = ev.side === 'ask' ? 'best ask' : 'best bid';
+    if (ev.basis === 'BEST_BID' || ev.basis === 'BEST_ASK') {
+      return `${side} ${price(ev.price)}${num(ev.ltp) ? ` · LTP ${price(ev.ltp)}` : ''}${ev.as_of ? ` · as of ${hhmm(ev.as_of)}` : ''}`;
+    }
+    return `LTP ${num(ev.price) ? price(ev.price) : '—'} · ${side} ${ev.reason ? `UNAVAILABLE: ${String(ev.reason).replace(/^best (bid|ask) unavailable: /, '')}` : 'UNAVAILABLE'}`;
+  }
 
   // T-863: what an APPROACHING idea is approaching (the PDH for a CE, the PDL for a PE: staged.py), never an entry.
   function approachText(trigger, spot, atr) {
@@ -344,7 +378,7 @@
     return baseRow({key: `pos:${r.key}`, lane: 'active', kind: 'position', src: r, positionId: String(r.position_id || r.key), symbol: r.tradingsymbol,
       exchange: r.exchange || 'NFO', token: r.instrument_token, ideaId: r.link?.idea_id || null, segment: r.exchange === 'NSE' ? 'STOCK' : 'FNO',
       sortAt: tsOf(r.opened_at || r.first_seen), carried, group: carried ? 'carried' : null, name: r.name || r.tradingsymbol || '—',
-    sub: `${r.link ? `MIA idea · ${ideaTimeLabel(linkedIdea, 'ACTIVE')}` : 'personal'} · ${num(r.lots) ? `${r.lots} lot` : num(r.quantity) ? `${r.quantity} qty` : ''}${r.opened_at ? ` · opened ${hhmm(r.opened_at)}` : ' · carried'} · LTP ${price(r.ltp)}${closed ? ' · market closed' : stale ? ` · STALE as of ${asOf ? hhmm(asOf) : '?'}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)}` : ''}${r.price_delayed ? ' · delayed (Kite snapshot)' : r.price_live ? ' · live' : ''}`,
+    sub: `${r.link ? `MIA idea · ${ideaTimeLabel(linkedIdea, 'ACTIVE')}` : 'personal'} · ${num(r.lots) ? `${r.lots} lot` : num(r.quantity) ? `${r.quantity} qty` : ''}${r.opened_at ? ` · opened ${hhmm(r.opened_at)}` : ' · carried'} · LTP ${price(r.ltp)}${r.exit_value && /^BEST_/.test(r.exit_value.basis) ? ` · exit ${r.exit_value.side} ${price(r.exit_value.price)}` : ''}${closed ? ' · market closed' : stale ? ` · STALE as of ${asOf ? hhmm(asOf) : '?'}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)}` : ''}${r.price_delayed ? ' · delayed (Kite snapshot)' : r.price_live ? ' · live' : ''}`,
       lvl: levelsLine([`avg ${price(r.avg_price)}`, num(stopNow) ? `SL ${price(stopNow)}` : (num(r.idea_stop?.stop) ? `NO STOP · idea SL ${price(r.idea_stop.stop)} (not yours)` : 'NO STOP'), `T1 ${num(positionTargets(r)[0]) ? price(positionTargets(r)[0]) : '—'}`]),
       // T-612 (Q3): no P&L figure on the desk; the row shows the Tracker's trade R now (how far towards target or stop)
       metric: num(rNow) ? rText(rNow) : 'R —', metricTone: stale ? 'stale' : num(rNow) ? (rNow > 0 ? 'up' : rNow < 0 ? 'down' : '') : '',
@@ -392,6 +426,12 @@
       chip = {text: 'NO QUOTE · KITE SESSION', tone: 'act'};
       approval = {mode: 'none', reason: `Not approvable: no live option quote, because ${ctx.quoteFeed.detail}. Nothing is wrong with this idea itself; its liquidity is checked again once Kite answers.`, short: 'no quote: Kite session'};
     }
+    else if (kind === 'watch_only' || item.watch_only) {
+      // T-976 (lead decision 17 Oct, from T-973 IEX 107 PE): a THIN contract is watch-only, not an entry alert (no chime,
+      // not in To approve); the line says in plain words why an exit may not fill (risk.yaml option_quality, UNVALIDATED)
+      chip = {text: 'WATCH ONLY', tone: 'act'};
+      approval = {mode: 'none', reason: `Watch only, not an entry: ${watchOnlyLine(item)}. Exits may not fill at the last price; a sell fills at once only at or below the best bid. Limits are risk.yaml option_quality (not yet calibrated).`, short: watchOnlyLine(item)};
+    }
     else if (blockWhy || hardFail.length) { chip = {text: 'BLOCKED', tone: 'crit'}; approval = {mode: 'none', reason: `Cannot be approved: ${blockWhy || hardFail.map(words).join(', ').toLowerCase()}. No override.`, short: `${blockWhy || hardFail.map(words).join(', ').toLowerCase()} · no override`}; }
     else if (kind === 'held') {   // trader review 8: a backtest-HELD idea is NEVER offered "Approve anyway"
       const hold = item.payload?.backtest_hold || {};
@@ -416,7 +456,9 @@
     // T-520 (user 9 Oct, live): a notice (APPROACHING) is never approvable, so it leaves "To approve" for "Watching"
     // (group 'approaching'): still listed, never hidden (alert-flow audit), and its alerts still attach to it.
     const notice = !test && approval.mode === 'none' && /^(APPROACHING|NOTICE)$/.test(chip.text);
-    return baseRow({soundNote, key: `q:${item.event_id}`, lane: notice ? 'watching' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null,
+    const thin = !test && chip.text === 'WATCH ONLY';   // T-976: listed under Watching, never hidden
+    if (thin) flags.push('HARD TO EXIT');
+    return baseRow({soundNote, key: `q:${item.event_id}`, lane: notice || thin ? 'watching' : 'approve', group: notice ? 'approaching' : thin ? 'watch_only' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, watchOnly: thin ? watchOnlyLine(item) : '', ...(thin ? {kindLabel: 'Watch only · hard to exit (not an entry)'} : {}),
       exchange: lv.c?.exchange || (lv.c ? 'NFO' : 'NSE'), ideaId: item.payload?.idea_id || null, token: lv.c?.instrument_token, segment: item.segment || (item.category === 'STOCK_IDEA' ? 'STOCK' : 'FNO'),
       sortAt: tsOf(itemTimeIso(item)), name: displayName(lv.c, item.payload?.symbol || item.symbol || item.title),
       sub: `${ideaSideOf(item, idea).label} · ${idea ? ideaTimeLabel(idea, String(item.payload?.event_type || idea.status).toUpperCase()) : ideaTimeText(/^APPROACHING$/i.test(String(item.payload?.event_type || '')) ? 'approaching at' : ENTRY_EVENT.test(String(item.payload?.event_type || '')) ? 'triggered' : 'updated', itemTimeIso(item))}${lv.c ? ` · ${prem.text}` : ''}${soundNote ? ` · ${soundNote}` : ''}`, lvl: lvl || 'levels —', metric: num(lv.rr) ? `R:R ${lv.rr.toFixed(2)}` : '—',
@@ -658,7 +700,7 @@
     // D-05 / T-592: ended ideas in the time order they first fired, oldest first, stable across polls (immutable key last)
     if (id === 'ended') return rows.slice().sort((a, b) => (a.sortAt - b.sortAt) || String(a.key).localeCompare(String(b.key)));
     if (id === 'watching') {
-      const G = ['plan', 'index', 'picks', 'observed', 'approaching'];
+      const G = ['plan', 'index', 'picks', 'observed', 'approaching', 'watch_only'];
       return rows.slice().sort((a, b) => G.indexOf(a.group) - G.indexOf(b.group) || byNewest(a, b));
     }
     return rows.slice().sort(byNewest);
@@ -942,8 +984,9 @@
     const q = o.test ? src.testQueue : m.queue;
     const tctx = {...ctx, test: Boolean(o.test)};
     const seen = new Set();
-    const newest = newestEntryPerIdea([[q?.items], [q?.blocked], [q?.held]].flatMap(([l]) => l || []));
-    for (const [list, kind] of [[q?.items, 'pending'], [q?.blocked, 'blocked'], [q?.held, 'held']]) {
+    // T-976: queue.watch_only = THIN option entries (watch-only cards under Watching, never To approve)
+    const newest = newestEntryPerIdea([[q?.items], [q?.blocked], [q?.held], [q?.watch_only]].flatMap(([l]) => l || []));
+    for (const [list, kind] of [[q?.items, 'pending'], [q?.blocked, 'blocked'], [q?.held, 'held'], [q?.watch_only, 'watch_only']]) {
       for (const item of list || []) {
         if (queueKind(item) !== 'entry' || seen.has(item.event_id)) continue;
         const ideaId = item.payload?.idea_id;
@@ -1465,6 +1508,9 @@
         if (hl.length < 4) hl.push(liq.verdict !== 'OK' ? kv('Quote', liq.verdict, 'act')
           : kv('Spread', num(liq.pctOfRisk) ? `${liq.pctOfRisk.toFixed(1)} % of 1-lot risk · OK` : num(liq.spread) ? `${price(liq.spread)} · OK` : 'no two-sided quote', num(liq.spread) ? '' : 'act'));
         lines.push(kv('Volume / OI', `${num(liq.volumeLots) ? liq.volumeLots.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—'} lots (limit ≥ ${liq.limits.min_volume_lots ?? '—'} lots) · OI ${num(liq.oiLots) ? liq.oiLots.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—'} lots (limit ≥ ${liq.limits.min_oi_lots ?? '—'} lots)`));
+        // T-976: every exit fact with its own as-of (UNAVAILABLE with the reason); the THIN line first
+        if (row.watchOnly) { lines.unshift(kv('Hard to exit', row.watchOnly.replace(/^hard to exit: /, ''), 'act')); hl.unshift(kv('Watch only', row.watchOnly, 'act')); }
+        for (const f of exitFactLines(item.liquidity.facts)) lines.push(kv(f.label, f.text, f.tone));
       }
       // T-495: results / RBI / Budget in the card's window and the India VIX backdrop (annotation only, never a gate)
       const ev = item.event_check;
@@ -1488,7 +1534,7 @@
         lines.push(kv('Measured', fev.text.replace(/^Measured: /, ''), fev.tone === 'act' ? 'act' : ''));
         if (hl.length < 4) hl.push(kv('Measured', fev.text.replace(/^Measured: /, ''), fev.tone === 'act' ? 'act' : ''));
       }
-      steps.push({n: 3, id: 'evidence', title: 'Evidence', state: row.chip.text === 'BLOCKED' ? 'now' : ['HELD', 'UNAVAILABLE', 'GATE BLOCK', 'NO QUOTE · KITE SESSION'].includes(row.chip.text) ? 'warn' : 'done',
+      steps.push({n: 3, id: 'evidence', title: 'Evidence', state: row.chip.text === 'BLOCKED' ? 'now' : ['HELD', 'UNAVAILABLE', 'GATE BLOCK', 'NO QUOTE · KITE SESSION', 'WATCH ONLY'].includes(row.chip.text) ? 'warn' : 'done',
         chip: {text: row.chip.text === 'DECIDE' ? 'RULE-MATCH UNPROVEN' : row.chip.text, tone: row.chip.tone === 'dec' ? 'info' : row.chip.tone}, lines, notes: [], actions: [], headline: hl.slice(0, 4)});
     } else if (kind === 'position' && row.src.idea) steps.push({n: 3, id: 'evidence', title: 'Evidence', state: 'done', chip: {text: 'AS AT APPROVAL', tone: 'info'}, lines: [], notes: ['The checks ran when you approved the idea; see the idea in Review → Session outcomes.'], actions: [],
       headline: [], chipText: 'Evidence · as at approval'});
@@ -1543,12 +1589,17 @@
         : num(gross) ? `${signedMoney(gross)} if the stop ${price(stop)} fills (from entry ${price(r.avg_price)}, gross: charges not included${leg?.reason ? `: ${leg.reason}` : ''})` : 'UNKNOWN: no stop set';
       const tradeRNow = num(r.r_multiple_now) ? r.r_multiple_now : null;   // the Tracker's risk_now.r_multiple_now: one trade R everywhere (9 Oct)
       steps.push({n: 4, id: 'risk', title: 'Risk and size', state: num(stop) ? 'done' : 'warn', chip: {text: num(stop) ? 'AT CURRENT STOP' : 'UNKNOWN', tone: num(stop) ? 'info' : 'act'},
-        lines: [kv('At current stop', atStop, num(stop) ? '' : 'act'), kv('Trade R now', num(tradeRNow) ? `${rText(tradeRNow).replace(' R', '')} (LTP ${price(r.ltp)})` : 'R unknown (no stop at entry)')],
+        lines: [kv('At current stop', atStop, num(stop) ? '' : 'act'), kv('Trade R now', num(tradeRNow) ? `${rText(tradeRNow).replace(' R', '')} (LTP ${price(r.ltp)})` : 'R unknown (no stop at entry)'),
+          // T-976: what an exit gets now: the fresh best bid (short: best ask), the LTP only as a labelled fallback
+          ...(r.exit_value ? [kv('Exit value', exitValueText(r.exit_value), /^BEST_/.test(r.exit_value.basis) ? '' : 'act'),
+            ...(num(r.exit_value.value) ? [kv('Exit total', `${money(r.exit_value.value)} for ${Math.abs(r.quantity)} qty at the ${r.exit_value.basis === 'LTP' ? 'LTP' : r.exit_value.side}`)] : [])] : []),
+          ...(r.exit_liquidity ? exitFactLines(r.exit_liquidity.facts).map(f => kv(f.label, f.text, f.tone)) : [])],
         notes: [heldSizing(r) || 'Entry sizing: not in this record (the stop is unknown).', ...disciplineFacts(row, src, now)], actions: [],
         headline: [
           kv('At current stop', leg && num(leg.pnl_at_stop) ? `${signedMoney(leg.pnl_at_stop)} (with charges)` : num(gross) ? `${signedMoney(gross)} (gross)` : 'UNKNOWN: no stop set', num(stop) ? '' : 'act'),
           kv('Trade R now', num(tradeRNow) ? rText(tradeRNow) : 'UNKNOWN (no stop at entry)', num(tradeRNow) ? (tradeRNow > 0 ? 'up' : tradeRNow < 0 ? 'down' : '') : 'act'),
-          kv('Stop', num(stop) ? `${price(stop)}${r.stop_trailed ? ' (trailed)' : ''}` : ideaStopText(r), num(stop) ? 'crit' : 'act')]});
+          kv('Stop', num(stop) ? `${price(stop)}${r.stop_trailed ? ' (trailed)' : ''}` : ideaStopText(r), num(stop) ? 'crit' : 'act'),
+          ...(r.exit_value ? [kv('Exit value', exitValueText(r.exit_value), /^BEST_/.test(r.exit_value.basis) ? '' : 'act')] : [])]});
     } else steps.push(NA(4, 'risk', 'Risk and size', 'Not applicable to this row.'));
     // 5 Decision
     if (kind === 'idea') {
@@ -2159,7 +2210,7 @@
     return Object.prototype.hasOwnProperty.call(CHANGE_SOURCES, type) ? [...CHANGE_SOURCES[type]] : [];
   }
 
-  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, liquidityFacts,
+  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, liquidityFacts, watchOnlyLine, exitFactLines, exitValueText,
     DESK_TABS, OTHER_TAB, ALL_TAB, TAB_IDS, DEFAULT_TAB, tabDef, tabOf, tabOfCard, unitOf, instrumentOf, cardInstrument, tabBadges, parseTabPrefs,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,

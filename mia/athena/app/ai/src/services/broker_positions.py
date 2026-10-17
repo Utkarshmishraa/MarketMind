@@ -1,6 +1,7 @@
 """Personal trades (source PERSONAL): the user's own Kite positions and fill history, read-only.
 
-Kite calls here are GET only (/portfolio/positions, /instruments/{exchange}, /user/profile). Raw broker bodies
+Kite calls here are GET only (/portfolio/positions, /instruments/{exchange}, /user/profile, /gtt/triggers, and T-977's
+/orders and /orders/{order_id}). Raw broker bodies
 are never logged or stored: positions are normalised to the fields below and fills are stored through
 ``trade_journal``'s ``broker_fills`` table (the same store the daily fill capture uses).
 
@@ -463,6 +464,91 @@ def gtts(client: httpx.Client | None = None) -> dict:
         return {"status": "AVAILABLE", "as_of": datetime.now(timezone.utc).isoformat(), "items": items}
     except ValueError as exc:
         raise KiteUnavailable("Invalid GTT JSON") from exc
+    finally:
+        if owned:
+            client.close()
+
+
+# ── T-977: the day's order book and one order's history, read-only ──────────────────────────────────────────────
+# Contract: https://kite.trade/docs/connect/v3/orders/ (read 17 Oct 2026): GET /orders = every order of the day with its
+# current state; GET /orders/:order_id = that order's history, one row per state change (OPEN PENDING, OPEN, MODIFY
+# VALIDATION PENDING, ..., COMPLETE / CANCELLED / REJECTED), each with the full order fields. Only the fields below are
+# kept: no placed_by, guid, account_id, terminal_id, tag or meta (account data), and nothing is logged. These are the
+# read endpoints of the Kite MCP read-only allowlist (get_orders / get_order_history); nothing here places, modifies or
+# cancels an order.
+ORDER_FIELDS = ("order_id", "exchange_order_id", "parent_order_id", "status", "exchange", "tradingsymbol",
+                "instrument_token", "transaction_type", "order_type", "product", "variety", "validity",
+                "quantity", "filled_quantity", "pending_quantity", "cancelled_quantity", "price", "trigger_price",
+                "average_price", "order_timestamp", "exchange_timestamp", "exchange_update_timestamp", "modified")
+_NUMERIC = {"quantity", "filled_quantity", "pending_quantity", "cancelled_quantity", "price", "trigger_price",
+            "average_price"}
+_ORDER_ID = re.compile(r"^[0-9]{1,32}$")
+
+
+def _ist_iso(value) -> str | None:
+    """Kite order times are IST wall-clock strings ("2026-10-16 12:06:58"); returned as ISO with the IST offset."""
+    if not value or not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value.replace(" ", "T")).replace(tzinfo=IST).isoformat()
+    except ValueError:
+        return None
+
+
+def normalise_order(row: dict) -> dict:
+    out = {}
+    for key in ORDER_FIELDS:
+        value = row.get(key)
+        if key in _NUMERIC:
+            value = _known(value)
+        elif key.endswith("timestamp"):
+            value = _ist_iso(value)
+        elif key == "modified":
+            value = bool(value) if value is not None else None
+        elif value is not None:
+            value = str(value) if key != "instrument_token" else _int_or_none(value)
+        out[key] = value
+    return out
+
+
+def _order_rows(body) -> list[dict]:
+    if not isinstance(body, dict) or body.get("status") != "success" or not isinstance(body.get("data"), list) \
+            or not all(isinstance(r, dict) for r in body["data"]):
+        raise KiteUnavailable("Kite order body has an unexpected shape")
+    return [normalise_order(r) for r in body["data"]]
+
+
+def orders(client: httpx.Client | None = None) -> dict:
+    """Normalised order book of the day (GET /orders only)."""
+    headers = _headers()
+    owned = client is None
+    client = client or httpx.Client(timeout=_timeout())
+    try:
+        try:
+            body = _get(client, "/orders", headers).json()
+        except ValueError as exc:
+            raise KiteUnavailable("Kite returned a non-JSON body") from exc
+        return {"status": "AVAILABLE", "source": "KITE_ORDERS", "personal": True,
+                "as_of": datetime.now(timezone.utc).isoformat(), "items": _order_rows(body)}
+    finally:
+        if owned:
+            client.close()
+
+
+def order_history(order_id: str, client: httpx.Client | None = None) -> dict:
+    """Normalised history of one order (GET /orders/:order_id only). A malformed id is refused before any call."""
+    if not isinstance(order_id, str) or not _ORDER_ID.match(order_id):
+        raise ValueError("invalid order id")
+    headers = _headers()
+    owned = client is None
+    client = client or httpx.Client(timeout=_timeout())
+    try:
+        try:
+            body = _get(client, f"/orders/{order_id}", headers).json()
+        except ValueError as exc:
+            raise KiteUnavailable("Kite returned a non-JSON body") from exc
+        return {"status": "AVAILABLE", "source": "KITE_ORDER_HISTORY", "personal": True,
+                "as_of": datetime.now(timezone.utc).isoformat(), "items": _order_rows(body)}
     finally:
         if owned:
             client.close()

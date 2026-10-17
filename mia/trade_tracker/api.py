@@ -112,6 +112,8 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     supervisor = Supervisor(record=lambda event, data: telemetry.emit(event, level='ERROR', **data))
     _personal.beat = lambda: supervisor.beat("personal_sync")
     personal_silence = max(_PERSONAL_SILENCE_MIN, 3 * max(_personal.cfg.poll_seconds, 5))
+    from trade_tracker.order_history import OrderRecorder
+    _orders = OrderRecorder(_repo, _personal.cfg)   # T-977: shares the personal sync's Athena / Orchestrator settings
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -123,6 +125,11 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         # readiness (without it the REST snapshot stays the price, labelled delayed).
         _personal.tick_beat = lambda: supervisor.beat("personal_ticks")
         supervisor.spawn("personal_ticks", _personal.tick_worker, required=False, max_silence=_PERSONAL_SILENCE_MIN)
+        # T-977: the owner's own orders (book + history), read-only through Athena, in session only; not required for
+        # readiness (without it the execution facts say UNAVAILABLE).
+        _orders.beat = lambda: supervisor.beat("order_history")
+        supervisor.spawn("order_history", _orders.worker, required=False,
+                         max_silence=max(_PERSONAL_SILENCE_MIN, 3 * _orders.poll_seconds))
         try:
             yield
         finally:

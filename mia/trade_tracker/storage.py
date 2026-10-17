@@ -37,6 +37,11 @@ class TradeRepository:
             yield conn
 
     def initialize(self) -> None:
+        # T-977 (ADR-16): numbered migrations first (backup before the first pending one; a brand-new file has nothing
+        # to back up, so this runs before the legacy CREATE TABLE IF NOT EXISTS block below).
+        from market_observability.sqlite_migrations import migrate
+        from trade_tracker.migrations import MIGRATIONS
+        migrate(self.database_path, MIGRATIONS, foreign_keys=False)
         with self.connect() as conn:
             conn.executescript(
                 """

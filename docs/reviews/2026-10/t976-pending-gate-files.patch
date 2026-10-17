@@ -1,0 +1,21 @@
+T-976 pending edit to a backtest gate implementation file (replay_lab/backtest/gate_store.py IMPLEMENTATION_FILES).
+Not applied on 17 Oct because a backtest-result rebuild was running; apply at the next deliberate rebuild:
+  git apply docs/reviews/2026-10/t976-pending-gate-files.patch
+What it does: the engine's WebSocket watch tick also keeps the contract's own last-trade time (Kite full-mode
+last_trade_time) as last_trade_ts. orchestrator/ideas/ws_quotes.py (already changed) passes it on as the leg's
+lastTradeTime, so 'minutes since the last trade' is filled for WebSocket quotes too. Until then that fact reads
+UNAVAILABLE ('the quote (source KITE_WS_LIVE) carries no last-trade time') for WebSocket-served contracts; Insight
+REST quotes already carry it. Test to add with it: signal_engine/tests/test_watch_ticks.py (last_trade_ts kept).
+
+--- a/mia/signal_engine/collector.py	2026-10-17 22:50:16.751990200 +0530
++++ b/mia/signal_engine/collector.py	2026-10-17 22:50:27.605295100 +0530
+@@ -641,7 +641,9 @@
+         if not isinstance(ltp, (int, float)) or isinstance(ltp, bool) or ltp <= 0 or ltp != ltp:
+             return True
+         ts = _utc(d.get("exchange_timestamp")) or _utc(d.get("last_trade_time"))
++        traded = _utc(d.get("last_trade_time"))   # T-976: the contract's own last trade (full mode), for the card
+         self.latest[int(tok)] = {"ltp": float(ltp), "exchange_ts": ts.isoformat() if ts else None,
++                                 "last_trade_ts": traded.isoformat() if traded else None,
+                                  "recv_ts": datetime.fromtimestamp(epoch, UTC).isoformat(), "recv_epoch": epoch,
+                                  **_book(d)}
+         return True

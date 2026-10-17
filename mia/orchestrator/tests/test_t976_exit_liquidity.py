@@ -1,0 +1,173 @@
+"""T-976 (from T-973, IEX 107 PE on 16 Oct 2026: 13 lots traded all day; liquidity.py rated it THIN but that only
+blocked APPROVE and the IDEA alert went out with no liquidity facts; the open position showed the last traded price).
+
+Lead decision 17 Oct: (1) option cards carry best bid, best ask, spread % of premium, day volume, OI and the minutes since
+the last trade, each with its as-of, UNAVAILABLE with a reason when missing; (2) a THIN contract (the existing
+risk.yaml option_quality limits, UNVALIDATED, calibration T-496: no new number here) is a watch-only card with a plain
+'hard to exit: <reason>' line, not an entry alert; (3) an open option position's exit is valued at the fresh best bid,
+the LTP only as a labelled fallback; (4) the minutes since the last trade are shown, never gated on.
+
+Every quote, card and position here is SIMULATED; no Kite, no network, no orders."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+import pytest
+
+from orchestrator.ideas import liquidity, monitor, ws_quotes
+from orchestrator.tests.test_monitor_links import at, position
+from orchestrator.tests.test_t566_monitor_desk_diet import seed_desk
+from orchestrator.tests.test_t602_monitor_diet import realistic  # noqa: F401  (pytest fixture)
+
+MONITOR = "/api/orchestrator/monitor"
+LIMITS = {"max_bid_ask_spread_percent": 2.0, "min_option_volume": 100, "min_option_oi": 500}   # risk.yaml option_quality
+
+
+def _chain(tradingsymbol: str, quoted: datetime, lot: int, **leg) -> dict:
+    side = tradingsymbol[-2:]
+    base = {"tradingsymbol": tradingsymbol, "bidprice": 2.25, "askPrice": 2.33, "lastPrice": 2.31,
+            "totalTradedVolume": 2 * lot, "openInterest": 48 * lot,
+            "lastTradeTime": (quoted - timedelta(minutes=10, seconds=29)).isoformat()}
+    return {"source": "KITE_LIVE", "timestamp": quoted.isoformat(), "lot_size": lot,
+            "strikes": [{"strikePrice": 107.0, side: {**base, **leg}}]}
+
+
+IEX = {"tradingsymbol": "IEX26OCT107PE", "strike": 107.0, "option_type": "PE", "lot_size": 4350}
+
+
+def test_iex_like_quote_is_thin_with_every_exit_fact_and_its_as_of():
+    """Old code: no `facts`, no minutes since the last trade, no watch-only line."""
+    quoted = at("10:54:41")
+    q = liquidity.build_quote(_chain("IEX26OCT107PE", quoted, 4350), IEX, LIMITS, now=at("10:55"))
+    assert q["verdict"] == liquidity.THIN
+    facts = {f["key"]: f for f in q["facts"]}
+    assert list(facts) == ["bid", "ask", "spread_pct", "volume_lots", "oi_lots", "minutes_since_last_trade"]
+    assert all(f["state"] == "OK" and f["as_of"] == quoted.isoformat() for f in facts.values()), facts
+    assert (facts["bid"]["value"], facts["ask"]["value"], facts["volume_lots"]["value"], facts["oi_lots"]["value"]) == \
+        (2.25, 2.33, 2.0, 48.0)
+    assert facts["spread_pct"]["value"] == pytest.approx(3.49, abs=0.01)
+    assert facts["minutes_since_last_trade"]["value"] == 10.5
+    assert facts["minutes_since_last_trade"]["last_trade_at"] == (quoted - timedelta(minutes=10, seconds=29)).isoformat()
+    w = liquidity.watch_only(q)
+    assert w["code"] == "LIQUIDITY_THIN" and w["line"].startswith("hard to exit: ")
+    for words in ("spread", "volume 2 lots below minimum 100", "open interest 48 lots below minimum 500"):
+        assert words in w["line"], w["line"]
+    assert liquidity.watch_only(liquidity.build_quote(
+        _chain("IEX26OCT107PE", quoted, 4350, bidprice=2.30, askPrice=2.31, totalTradedVolume=500 * 4350,
+               openInterest=900 * 4350), IEX, LIMITS, now=at("10:55"))) is None   # an OK quote is an entry
+
+
+def test_missing_facts_are_unavailable_with_the_reason_never_a_stale_number():
+    stale = liquidity.build_quote(_chain("IEX26OCT107PE", at("10:50"), 4350), IEX, LIMITS, now=at("10:55"))
+    assert stale["verdict"] == liquidity.NO_QUOTE
+    assert all(f["state"] == "UNAVAILABLE" and f["value"] is None and "stale" in f["reason"] for f in stale["facts"])
+    assert liquidity.watch_only(stale) is None   # NO_QUOTE stays not approvable (block_reason), not watch-only
+    nolt = liquidity.build_quote(_chain("IEX26OCT107PE", at("10:54:41"), 4350, lastTradeTime=None), IEX, LIMITS,
+                                 now=at("10:55"))
+    fact = {f["key"]: f for f in nolt["facts"]}["minutes_since_last_trade"]
+    assert fact["state"] == "UNAVAILABLE" and "carries no last-trade time" in fact["reason"]
+    none = liquidity.build_quote(None, IEX, LIMITS)
+    assert all(f["state"] == "UNAVAILABLE" and "Insight chain not reachable" in f["reason"] for f in none["facts"])
+
+
+def test_websocket_and_insight_quotes_carry_the_last_trade_time():
+    tick = {"ltp": 2.05, "bid": 1.99, "ask": 2.05, "volume": 21750, "oi": 208800, "age_s": 1.0,
+            "exchange_ts": "2026-10-16T06:36:30+00:00", "last_trade_ts": "2026-10-16T06:26:12+00:00"}
+    q = ws_quotes.to_quote("IEX26OCT107PE", IEX, tick, 10)
+    assert q["leg"]["lastTradeTime"] == "2026-10-16T06:26:12+00:00"
+    assert ws_quotes.to_quote("IEX26OCT107PE", IEX, {**tick, "last_trade_ts": None}, 10)["leg"].get("lastTradeTime") is None
+    from datetime import date
+    from insight_data.options import option_side
+    leg = option_side({"last_price": 2.05, "last_trade_time": "2026-10-16 11:56:12", "timestamp": "2026-10-16 12:06:30"},
+                      strike=107, expiry=date(2026, 10, 27), spot=None, now=None, call=False)
+    assert leg["lastTradeTime"] == "2026-10-16T11:56:12+05:30"
+    assert option_side({}, strike=107, expiry=date(2026, 10, 27), spot=None, now=None, call=False)["lastTradeTime"] is None
+
+
+def _answer(bid=1.99, ask=2.05, ltp=2.05, at_=None, source="KITE_WS_LIVE"):
+    return ({"tradingsymbol": "IEX26OCT107PE", "source": source, "timestamp": (at_ or at("10:04:50")).isoformat(),
+             "lot_size": 4350, "strike": 107.0, "option_type": "PE",
+             "leg": {"tradingsymbol": "IEX26OCT107PE", "bidprice": bid, "askPrice": ask, "lastPrice": ltp,
+                     "totalTradedVolume": 21750, "openInterest": 208800,
+                     "lastTradeTime": at("09:56:12").isoformat()}}, None)
+
+
+def test_exit_value_is_the_fresh_best_bid_and_the_ltp_only_as_a_labelled_fallback():
+    pos = {"tradingsymbol": "IEX26OCT107PE", "side": "BUY", "quantity": 4350, "ltp": 2.05}
+    now = at("10:05")
+    ev = liquidity.exit_value(pos, _answer(), now)
+    assert (ev["basis"], ev["price"], ev["side"], ev["vs_ltp"], ev["value"]) == ("BEST_BID", 1.99, "bid", -0.06, 8656.5)
+    assert ev["as_of"] == at("10:04:50").isoformat() and ev["reason"] is None
+    short = liquidity.exit_value({**pos, "side": "SELL", "quantity": -4350}, _answer(), now)
+    assert (short["basis"], short["price"], short["side"]) == ("BEST_ASK", 2.05, "ask")
+    stale = liquidity.exit_value(pos, _answer(at_=at("10:02")), now)
+    assert stale["basis"] == "LTP" and stale["price"] == 2.05 and "old (limit 60s)" in stale["reason"]
+    nobid = liquidity.exit_value(pos, _answer(bid=0), now)
+    assert nobid["basis"] == "LTP" and "nobody is buying now" in nobid["reason"]
+    missing = liquidity.exit_value(pos, (None, "Kite returned no quote for this contract"), now)
+    assert missing["basis"] == "LTP" and "Kite returned no quote" in missing["reason"]
+    assert liquidity.exit_value({**pos, "tradingsymbol": "IEX"}, _answer(), now) is None   # not an option leg
+
+
+def _thin_for(thin_symbol: str):
+    async def quote(symbol, contract_, limits, client_factory=None):
+        ts = contract_["tradingsymbol"]
+        thin = ts == thin_symbol
+        chain = _chain(ts, at("10:04:41"), 100, **({} if thin else {"bidprice": 10.2, "askPrice": 10.3,
+                                                                   "totalTradedVolume": 900 * 100,
+                                                                   "openInterest": 9000 * 100}))
+        chain["strikes"] = [{"strikePrice": 100.0, "CE": chain["strikes"][0][ts[-2:]]}]
+        return liquidity.build_quote(chain, contract_, limits, now=at("10:05"))
+    return quote
+
+
+def test_thin_contract_is_a_watch_only_card_and_never_an_entry_alert(realistic, monkeypatch):  # noqa: F811
+    """Old code: the THIN card stayed in queue.items (it chimed on the desk and in the app; 'to decide' counted it) and
+    carried no watch-only line or facts."""
+    c, store = realistic
+    entry_ids, _ = seed_desk(store, entry=2, watch=0)
+    monkeypatch.setattr(liquidity, "option_quote", _thin_for("X26OCT100CE"))
+    for view in ("desk", None):
+        body = c.get(MONITOR, params={"view": view} if view else {}).json()
+        queue = body["queue"]
+        entries = queue["items"] + queue["blocked"] + queue["held"]   # the OK card (its gate verdict aside)
+        assert [i["event_id"] for i in entries] == [entry_ids[1]]
+        assert [i["event_id"] for i in queue["watch_only"]] == [entry_ids[0]]
+        card = queue["watch_only"][0]
+        assert card["watch_only"]["line"].startswith("hard to exit: ") and "volume 2 lots below minimum" in card["watch_only"]["line"]
+        assert card["status"] == "PENDING_APPROVAL" and card["blocked_by"] == ["LIQUIDITY_THIN"]   # never approvable
+        facts = {f["key"]: f for f in card["liquidity"]["facts"]}
+        assert facts["minutes_since_last_trade"]["value"] == 10.5 and facts["bid"]["as_of"] == at("10:04:41").isoformat()
+        ok = entries[0]
+        assert "watch_only" not in ok and {f["key"] for f in ok["liquidity"]["facts"]} >= {"bid", "ask", "oi_lots"}
+        assert queue["counts"]["watch_only"] == 1 and body["counts"]["queue"] == len(queue["items"])
+
+
+def test_open_option_position_exit_is_valued_at_the_best_bid_with_its_basis(realistic, monkeypatch):  # noqa: F811
+    """Old code: an open option leg carried only the LTP (KITE_WS_TICK), never what a sell would get now."""
+    c, _store = realistic
+    leg = {**position("pI", "IEX26OCT107PE", "09:30", ltp=2.05), "lot_size": 4350, "quantity": 4350}
+
+    async def tracker(url, timeout):
+        return {"items": [dict(leg)], "day": {"trades": 0}, "sync": {"last_sync_at": at("10:04:55").isoformat()}}, None
+    asked = []
+
+    async def prefetch(contracts, client_factory=None, ws_factory=None):
+        asked.append([x["tradingsymbol"] for x in contracts])
+        return {"IEX26OCT107PE": _answer()}
+    monkeypatch.setattr(monitor, "tracker_positions", tracker)
+    monkeypatch.setattr(liquidity, "prefetch_contract_quotes", prefetch)
+    row = c.get(MONITOR, params={"view": "desk"}).json()["active"][0]
+    assert row["exit_value"]["basis"] == "BEST_BID" and row["exit_value"]["price"] == 1.99
+    assert row["exit_value"]["ltp"] == 2.05 and row["exit_value"]["as_of"] == at("10:04:50").isoformat()
+    facts = {f["key"]: f for f in row["exit_liquidity"]["facts"]}
+    assert facts["bid"]["value"] == 1.99 and facts["minutes_since_last_trade"]["value"] == pytest.approx(8.6, abs=0.05)
+    assert asked and asked[0][0] == "IEX26OCT107PE"   # one batched read for the open legs (and the cards)
+
+    async def nothing(contracts, client_factory=None, ws_factory=None):
+        return {}
+    monkeypatch.setattr(liquidity, "prefetch_contract_quotes", nothing)
+    row = c.get(MONITOR).json()["active"][0]
+    assert row["exit_value"]["basis"] == "LTP" and row["exit_value"]["price"] == 2.05
+    assert "no live quote came back" in row["exit_value"]["reason"]
+    assert all(f["state"] == "UNAVAILABLE" for f in row["exit_liquidity"]["facts"])

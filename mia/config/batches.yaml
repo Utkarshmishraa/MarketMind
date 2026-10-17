@@ -30,12 +30,22 @@ settings:
   # T-360 (RV R-28): the window ends at the F&O close of the day's schedule era (15:40 since 3 Aug 2026, 15:30 before).
   live_window_start_ist: "09:15"
   live_window_end_ist: "FO.close"
+  # T-978 (owner 17 Oct: heavy jobs at night, the laptop is used for office work 17:00-21:00; no wake task). NIGHT jobs
+  # (schedule {at_ist, for: previous_session}) never START inside the night hold and are stopped at its start
+  # (DEFERRED, not final). Hold = the Kite history blackout below (default: config/backtest.yaml fetch.blackout_ist on
+  # fetch.blackout_weekdays, the window the fetch itself obeys: 08:45-15:45 Mon-Fri) plus these minutes before the
+  # live window opens on a trading day. A laptop that slept through the night catches up on waking only inside the
+  # same night window (before the hold); otherwise the job waits for the next night window.
+  night_blackout_ist: "config/backtest.yaml"
+  night_hold_before_open_minutes: 30
 
 # Job fields:
 #   name               unique id (state key)
 #   module             python -m entry point (missing module => SKIPPED with a reason, retried next run)
 #   args               argument list; "{session}" is replaced with the session date (YYYY-MM-DD)
-#   schedule           {after_close_minutes: N} or {at_ist: "HH:MM"}
+#   schedule           {after_close_minutes: N} or {at_ist: "HH:MM"}; {at_ist: "HH:MM", for: previous_session} = a
+#                      NIGHT job: due at the first HH:MM after the session's close (01:30 = the next morning) for that
+#                      session; a weekend / holiday night has no new session, so nothing runs twice (T-978)
 #   trading_days_only  true => sessions come from the NSE holiday calendar; false => every calendar day
 #   catch_up           "each"   => run once per missed session (job takes {session})
 #                      "latest" => only the newest due session (job catches up on its own / is "as of now")
@@ -201,8 +211,10 @@ jobs:
     # the F&O universe + live option contracts). Resumable; stops itself inside the 08:45-15:45 IST blackout
     # (config/backtest.yaml fetch.blackout_ist) and stays below Kite's 3 requests/second.
     module: replay_lab.backtest.cli
+    # T-978: at night for the previous session (01:30-~02:50 IST at the 75-minute budget). The night's Kite token is
+    # valid until about 06:00 IST; an expired token (a morning catch-up) exits 77, one clear reason, retried later.
     args: ["fetch", "--budget-minutes", "75"]   # T-252: a per-night budget below the job timeout; resumable over several nights
-    schedule: {after_close_minutes: 80}      # 16:50 IST, AFTER the labelling jobs: the T-225 backfill can never starve them
+    schedule: {at_ist: "01:30", for: previous_session}   # T-978: was 16:50 IST (close + 80 min)
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 5400   # 90 min: 75 min of requests + the final writes and the progress line
@@ -218,7 +230,9 @@ jobs:
     # T-225 Batch 2: --gate also rebuilds the regime-matched gate cache (gate.sqlite3) the shadow verdict reads.
     module: replay_lab.backtest.cli
     args: ["run", "--gate"]
-    schedule: {after_close_minutes: 95}      # 17:05 IST, after backtest_fetch
+    # T-978: due 02:00; it runs after backtest_fetch in the same chain (a pass re-plans when a job ends), so it starts
+    # when the fetch has finished (~02:50 at the budget). Ends by ~05:00 at the worst, before the 08:45 hold.
+    schedule: {at_ist: "02:00", for: previous_session}   # T-978: was 17:05 IST (close + 95 min)
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 7200   # T-225: the gate cache over 10 years can exceed an hour
@@ -234,7 +248,8 @@ jobs:
     # cells, as-of track record). Skips itself when the latest gate run is for another config version. No Kite calls.
     module: replay_lab.backtest.certify
     args: []
-    schedule: {after_close_minutes: 225}     # 19:15 IST, after backtest_run's 2 h limit (17:05 + 7200 s)
+    # T-978: same due time as backtest_run and listed after it, so it runs right after the run in the same chain.
+    schedule: {at_ist: "02:00", for: previous_session}   # T-978: was 19:15 IST (close + 225 min)
     trading_days_only: true
     catch_up: latest
     timeout_seconds: 3600

@@ -214,15 +214,17 @@ def desk_view(result: dict) -> dict:
     (DESK_DETAIL_KEYS); T-566: those and the watch rows also leave out DESK_LIST_TRIM. Positions, waiting links, alerts
     and counts are the default body's, so a field the desk reads elsewhere is kept."""
     queue = dict(result.get("queue") or {})
-    for lane in ("items", "blocked", "held"):
-        queue[lane] = [desk_row(i) for i in queue.get(lane) or []]
+    for lane in ("items", "blocked", "held", "watch_only"):   # T-976: watch-only (THIN) entry cards
+        if lane in queue or lane != "watch_only":
+            queue[lane] = [desk_row(i) for i in queue.get(lane) or []]
     if isinstance(queue.get("watch"), list):
         queue["watch"] = [desk_trim(i) for i in queue["watch"]]
     return {**result, "queue": queue, "view": "desk",
             "detail": {"path": "/api/orchestrator/inbox/{event_id}", "omitted": list(DESK_DETAIL_KEYS),
-                       "lanes": ["queue.items", "queue.blocked", "queue.held"],
+                       "lanes": ["queue.items", "queue.blocked", "queue.held", "queue.watch_only"],
                        "trimmed": [f"{where}.{k}" for where, keys in DESK_LIST_TRIM.items() for k in keys],
-                       "trimmed_lanes": ["queue.items", "queue.blocked", "queue.held", "queue.watch"]}}
+                       "trimmed_lanes": ["queue.items", "queue.blocked", "queue.held", "queue.watch_only",
+                                         "queue.watch"]}}
 
 
 def _monitor_idle(result: dict) -> bool:
@@ -1100,6 +1102,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                         _lap("annotate.row.option_quote", t)
                         if liquidity.block_reason(item["liquidity"]):
                             item["blocked_by"] = ["LIQUIDITY_" + item["liquidity"]["verdict"]]
+                        # T-976: a THIN contract is a watch-only card ("hard to exit: ..."), not an entry alert
+                        if (thin := liquidity.watch_only(item["liquidity"])) is not None:
+                            item["watch_only"] = thin
                         q = item["liquidity"]
                         context["quote_required"] = True
                         context["quote"] = ({"bid": q.get("bid"), "ask": q.get("ask"), "ltp": q.get("ltp"),
@@ -1636,8 +1641,9 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                 list_row(item, actionable=entry(item))
             _lap("annotate", t)
         try:
+            from orchestrator.ideas import liquidity as _liq   # T-976: open option legs valued at the fresh best bid
             result = await monitor.build_monitor(live, getattr(config, "trade_tracker_url", None), catalogue_snapshot(),
-                                                 annotate, seg)
+                                                 annotate, seg, quotes=_liq.prefetch_contract_quotes)
         except monitor.MonitoringConfigError as exc:
             raise HTTPException(503, f"Monitoring config invalid: {exc}") from exc
         # T-826: one shared cause for every option idea without a quote (the desk shows a banner, not N BLOCKED rows)
