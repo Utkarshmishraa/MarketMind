@@ -2620,6 +2620,9 @@ settings:
     state_retention_days: 120
     live_window_start_ist: '09:15'
     live_window_end_ist: FO.close
+    retry_backoff_minutes:
+    - 15
+    - 60
   label: Heavy Kite batch jobs wait for the close
   meaning: Batch jobs marked kite_heavy (minute history, session options, replay universe, backtest fetch) are deferred while the market is open on a trading day, so a late restart never competes with the live session for the Kite rate limit; they run after the close.
   unit: IST time window
@@ -2843,6 +2846,8 @@ settings:
     max_retries: 1
     require_output: true
   - name: backtest_fetch
+    config_error_exit_codes:
+    - 2
     module: replay_lab.backtest.cli
     args:
     - fetch
@@ -2857,6 +2862,8 @@ settings:
     kite_heavy: true
     require_output: true
   - name: backtest_run
+    config_error_exit_codes:
+    - 2
     kite_heavy: true
     module: replay_lab.backtest.cli
     args:
@@ -2870,6 +2877,8 @@ settings:
     max_retries: 1
     require_output: true
   - name: backtest_certify
+    config_error_exit_codes:
+    - 2
     kite_heavy: true
     module: replay_lab.backtest.certify
     args: []
