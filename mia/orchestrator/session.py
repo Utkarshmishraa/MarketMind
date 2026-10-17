@@ -22,7 +22,7 @@ class MarketSession(StrEnum):
     # Boundaries come from config/session_schedule.yaml for the day's era (T-360). "close" below is the
     # continuous close of the published index (NIFTY decisions): 15:30 before 3 Aug 2026, 15:15 from then on.
     PRE_MARKET = "PRE_MARKET"      # pre-open start .. open
-    OPENING = "OPENING"            # open .. open+15 min
+    OPENING = "OPENING"            # open .. open + risk.yaml session_rules.opening_phase_minutes (CONVENTION, T-928)
     ACTIVE = "ACTIVE"              # open+15 .. close-30
     LATE_SESSION = "LATE_SESSION"  # close-30 .. close-10
     CLOSING = "CLOSING"            # close-10 .. close
@@ -36,7 +36,14 @@ class MarketSession(StrEnum):
 
 # Offsets (policy, not exchange facts) applied to the scheduled times of the day's era. Before 3 Aug 2026 they give
 # exactly the old fixed table 09:00 / 09:15 / 09:30 / 15:00 / 15:20 / 15:30.
-_OPENING_MINUTES = 15
+# T-928: the OPENING phase length is no longer a literal here. It is risk.yaml session_rules.opening_phase_minutes, a
+# house CONVENTION with no primary source (NSE's opening price discovery is the 09:00-09:15 pre-open call auction, which
+# ends before the continuous open; no NSE/SEBI rule restricts 09:15-09:30). The legacy NIFTY RiskEngine blocks new
+# entries in this phase (OPENING_SESSION_NO_TRADE in orchestrator/risk.py). Missing or invalid -> no boundaries ->
+# UNKNOWN (fail closed), exactly as a day with no schedule era.
+_RISK_CONFIG = Path(__file__).resolve().parents[1] / "config" / "risk.yaml"
+OPENING_PHASE_KEY = "opening_phase_minutes"
+_OPENING_PHASE_RANGE = (0, 60)
 _LATE_BEFORE_CLOSE = 30
 _CLOSING_BEFORE_CLOSE = 10
 _DECISION_SEGMENT = "INDEX"
@@ -46,16 +53,33 @@ def _shift(day: date, t: time, minutes: int) -> time:
     return (datetime.combine(day, t) + timedelta(minutes=minutes)).time()
 
 
-def session_boundaries(schedule: "market_schedule.Schedule", day: date) -> tuple[tuple[time, MarketSession], ...] | None:
-    """Phase boundaries for ``day`` from the schedule; None when no era covers the day (fail closed: UNKNOWN)."""
+def opening_phase_minutes(path: Path | None = None) -> int | None:
+    """risk.yaml session_rules.opening_phase_minutes (CONVENTION, T-928) as a whole number in 0..60; None when the file,
+    the key or the value is missing or invalid (the caller fails closed)."""
+    try:
+        import yaml
+        cfg = yaml.safe_load(Path(path or _RISK_CONFIG).read_text(encoding="utf-8")) or {}
+        value = (cfg.get("session_rules") or {}).get(OPENING_PHASE_KEY)
+    except Exception:  # noqa: BLE001 - OSError, yaml.YAMLError, a non-mapping file: "unknown", never a default
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    low, high = _OPENING_PHASE_RANGE
+    return value if low <= value <= high else None
+
+
+def session_boundaries(schedule: "market_schedule.Schedule", day: date,
+                       opening_minutes: int | None) -> tuple[tuple[time, MarketSession], ...] | None:
+    """Phase boundaries for ``day`` from the schedule; None when no era covers the day or the opening phase length is
+    unknown (fail closed: UNKNOWN)."""
     window = schedule.window(day, _DECISION_SEGMENT)
     fo_close = schedule.close_time(day, "FO")
-    if window is None or fo_close is None:
+    if window is None or fo_close is None or opening_minutes is None:
         return None
     open_, close = window
     pre = schedule.window(day, "CM_CAS", "preopen")
     out = [(pre[0] if pre else open_, MarketSession.PRE_MARKET), (open_, MarketSession.OPENING),
-           (_shift(day, open_, _OPENING_MINUTES), MarketSession.ACTIVE),
+           (_shift(day, open_, opening_minutes), MarketSession.ACTIVE),
            (_shift(day, close, -_LATE_BEFORE_CLOSE), MarketSession.LATE_SESSION),
            (_shift(day, close, -_CLOSING_BEFORE_CLOSE), MarketSession.CLOSING)]
     if fo_close > close:
@@ -68,7 +92,8 @@ _EXPIRY_CAUTION_END = time(11, 0)
 
 
 class MarketSessionEngine:
-    def __init__(self, calendar_path: Path | None = None, schedule_path: Path | None = None):
+    def __init__(self, calendar_path: Path | None = None, schedule_path: Path | None = None,
+                 risk_config_path: Path | None = None):
         path = calendar_path or Path(__file__).resolve().parents[1] / 'config' / 'market_calendar.json'
         try:
             self.calendar = json.loads(path.read_text(encoding='utf-8'))
@@ -76,6 +101,8 @@ class MarketSessionEngine:
             self.calendar = {}
         # T-360: session timings from the shared effective-dated schedule (the same file every service reads).
         self.schedule = market_schedule.load(schedule_path, calendar_path=path)
+        # T-928: the OPENING phase length (CONVENTION) from risk.yaml; None makes every session UNKNOWN (fail closed).
+        self.opening_minutes = opening_phase_minutes(risk_config_path)
 
     def calendar_verified(self, day: date) -> bool:
         """Holiday year verified AND a verified schedule era covers the day (otherwise UNVERIFIED: no new alerts)."""
@@ -108,7 +135,7 @@ class MarketSessionEngine:
             return MarketSession.CLOSED
 
         t = dt_ist.time()
-        boundaries = session_boundaries(self.schedule, dt_ist.date())
+        boundaries = session_boundaries(self.schedule, dt_ist.date(), self.opening_minutes)
         if boundaries is None:
             return MarketSession.UNKNOWN
 
