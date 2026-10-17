@@ -3,6 +3,7 @@ import Link from 'next/link';
 import styles from './Dashboard.module.css';
 import {HoverRows} from './HoverCard';
 import {isNum, istShort, pct, shortSector} from './format';
+import {researchAll} from '@/lib/market-display';
 
 const SERVICES = {athena: 'Research API', orchestrator: 'Orchestrator', tracker: 'Trade tracker', insight: 'Insight feed', zerodha: 'Kite session', notifier: 'Telegram'};
 const OK = new Set(['healthy', 'connected', 'deferred', 'disabled', 'unconfigured']);
@@ -19,7 +20,8 @@ function Kpi({label, children, hover, detail, href, tone}) {
 export default function KpiStrip({stats, universe, ideas, health, hover, insight, stale = false}) {
   const ranked = stats.sectors.filter(s => s.avg !== null);
   const best = ranked[0], worst = ranked.length > 1 ? ranked[ranked.length - 1] : null;
-  const buys = (ideas.data?.buy || []).length, sells = (ideas.data?.sell || []).length;
+  const bullish = researchAll(ideas.data, 'buy', 'stocks').length + researchAll(ideas.data, 'buy', 'fno').length;
+  const bearish = researchAll(ideas.data, 'sell', 'fno').length;
   const vix = insight.data?.vix, breadth = insight.data?.breadth;
   const unhealthy = health.data ? Object.keys(SERVICES).filter(key => health.data[key] && !OK.has(health.data[key]) && health.data[key] !== 'unverified') : [];
   const mark = stale ? <sup title="Last received value, not live">•</sup> : null;
@@ -34,8 +36,8 @@ export default function KpiStrip({stats, universe, ideas, health, hover, insight
         detail={ranked.length ? <><strong>Sectors by average move</strong><HoverRows rows={ranked.map(s => [`${shortSector(s.name)} (${s.count})`, pct(s.avg)])} /><small>Equal-weighted, priced companies in {universe.name}.</small></> : <small>Needs company quotes.</small>}>
         {best ? <>{shortSector(best.name)} <em data-dir={dir(best.avg)}>{pct(best.avg, 1)}</em>{worst && <> · {shortSector(worst.name)} <em data-dir={dir(worst.avg)}>{pct(worst.avg, 1)}</em></>}</> : '—'}</Kpi>
       <Kpi label="Research" href="/orchestrator" hover={hover} tone={ideas.error ? 'warn' : undefined}
-        detail={<><strong>Research setups</strong><HoverRows rows={[['Buy (stocks + options)', buys], ['Sell (stocks + options)', sells], ['As of', ideas.data?.as_of ? (/^\d{4}-\d{2}-\d{2}$/.test(ideas.data.as_of) ? `${istShort(`${ideas.data.as_of}T15:30:00+05:30`).replace(/ \d\d:\d\d$/, '')} close` : `${istShort(ideas.data.as_of)} IST`) : '—']]} /><small>{ideas.error || 'Rule-based research. Live alerts need Orchestrator approval.'}</small></>}>
-        {ideas.error && !ideas.data ? 'Offline' : ideas.data ? <>{buys} buy · {sells} sell</> : '…'}</Kpi>
+        detail={<><strong>Research setups</strong><HoverRows rows={[['Bullish: stocks + bought calls', bullish], ['Bearish: bought puts', bearish], ['As of', ideas.data?.as_of ? (/^\d{4}-\d{2}-\d{2}$/.test(ideas.data.as_of) ? `${istShort(`${ideas.data.as_of}T15:30:00+05:30`).replace(/ \d\d:\d\d$/, '')} close` : `${istShort(ideas.data.as_of)} IST`) : '—']]} /><small>{ideas.error || 'Rule-based research. Live alerts need Orchestrator approval.'}</small></>}>
+        {ideas.error && !ideas.data ? 'Offline' : ideas.data ? <>{bullish} bullish · {bearish} bearish</> : '…'}</Kpi>
       <Kpi label="System" href="/orchestrator" hover={hover} tone={health.error ? 'warn' : unhealthy.length ? 'bad' : undefined}
         detail={<><strong>Services</strong><HoverRows rows={Object.entries(SERVICES).map(([key, name]) => [name, health.error ? 'unreachable from this browser' : health.data?.[key] || 'unknown'])} /></>}>
         <span className={styles.dots}>{Object.entries(SERVICES).map(([key, name]) => {

@@ -36,7 +36,7 @@ describe('KPI strip', () => {
     expect(html).toContain('Session summary');
     expect(html).not.toMatch(/News|My trades/);
     expect(html).toContain('Financials');
-    expect(html).toContain('1 buy · 0 sell');
+    expect(html).toContain('1 bullish · 0 bearish');
   });
 });
 

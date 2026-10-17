@@ -15,7 +15,7 @@ function Row({item, side, asOf, hover}) {
   return (
     <li className={styles.setup} data-side={side} tabIndex={0} aria-description={timing.label}
       {...hover.bind(<>
-        <strong>{item.symbol} · {isOptionRow(item) ? 'Option' : 'Equity'} · {side === 'buy' ? 'Bullish' : 'Bearish'}</strong>
+        <strong>{item.symbol} · {isOptionRow(item) ? (side === 'buy' ? 'Bought call · bullish' : 'Bought put · bearish') : 'Equity · bullish'}</strong>
         <HoverRows rows={[
           [watching ? 'Watch trigger' : 'Recorded entry', price(watching ? item.trigger : item.entry)],
           ['Stop', price(levels?.stop ?? item.stop)], ['Target', targets],
@@ -38,6 +38,9 @@ export default function ResearchRail({ideas, hover, onScan, scanning}) {
   const [segment, setSegment] = useState('stocks');
   const data = ideas.data;
   const buy = researchRows(data, 'buy', segment), sell = researchRows(data, 'sell', segment);
+  const columns = segment === 'fno'
+    ? [['buy', 'Bullish: bought calls', buy], ['sell', 'Bearish: bought puts', sell]]
+    : [['buy', 'Buy research', buy]];
   const empty = data?.state?.state === 'RUNNING' ? `Scanning ${data.state.done}/${data.state.total || '…'}…` : ideas.error || 'No setups meet the rules right now.';
   return (
     <section className={`${styles.panel} ${styles.researchPanel}`} aria-label="Research setups">
@@ -53,10 +56,10 @@ export default function ResearchRail({ideas, hover, onScan, scanning}) {
         </div>
       </div>
       {ideas.error && data && <p className={styles.panelNotice} role="status">{ideas.error}</p>}
-      <div className={styles.setups}>
-        {[['buy', segment === 'fno' ? 'Calls · bullish' : 'Buy research', buy], ['sell', segment === 'fno' ? 'Puts · bearish' : 'Sell research', sell]].map(([side, title, rows]) => (
+      <div className={styles.setups} style={segment === 'stocks' ? {gridTemplateColumns: 'minmax(0, 1fr)'} : undefined}>
+        {columns.map(([side, title, rows]) => (
           <div key={side}>
-            <h3 data-side={side}>{title} <small className={styles.setupCount} title="Shown of all rows in this segment (the strip above counts stocks and options together)">{researchCountText(data, side, segment)}</small></h3>
+            <h3 data-side={side}>{title} <small className={styles.setupCount} title="Shown of all rows in this segment; the strip groups bullish stocks/calls and bearish bought puts">{researchCountText(data, side, segment)}</small></h3>
             {rows.length ? <ol>{rows.map(item => <Row key={`${item.symbol}-${item.status}`} item={item} side={side} asOf={data?.as_of} hover={hover} />)}</ol>
               : <EmptyState kind={ideas.error && !data ? 'disconnected' : 'nodata'} title={ideas.error && !data ? 'Research is offline' : data?.state?.state === 'RUNNING' ? 'Scanning' : 'No setups right now'}>{empty}</EmptyState>}
           </div>
