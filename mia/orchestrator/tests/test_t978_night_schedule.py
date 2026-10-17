@@ -98,8 +98,8 @@ def test_the_hold_comes_from_the_fetch_blackout_in_backtest_yaml(tmp_path):
     (FRI, at(SUN, "22:00"), True),
     (FRI, at(MON, "07:30"), True),        # Monday morning before the hold
     (FRI, at(MON, "16:00"), False),
-    (MON, at(TUE, "10:00"), False),       # weekday holiday: the Kite blackout still applies (weekday rule)
-    (MON, at(TUE, "16:00"), False),
+    (MON, at(TUE, "10:00"), True),        # weekday holiday: no session, so no market-hours blackout (one trading-day
+    (MON, at(TUE, "16:00"), True),        # rule from market_schedule, T-956; an UNKNOWN day still counts as open)
 ])
 def test_catch_up_decision_at_clock_times(tmp_path, session, now, runs):
     s = night_settings(tmp_path)

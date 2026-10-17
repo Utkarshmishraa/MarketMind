@@ -117,10 +117,12 @@ def night_hold_reason(settings: Settings, now: datetime, is_trading_day) -> str 
     """T-978: why a night job may not start at ``now``, or None. Pure (``is_trading_day(date) -> bool``)."""
     local = now.astimezone(IST)
     clock, day = local.time().replace(tzinfo=None), local.date()
-    if (day.weekday() in settings.night_blackout_weekdays
+    # The blackout applies on any day the market may be open (market_schedule: a trading day, or UNKNOWN = fail safe);
+    # one trading-day rule (T-956), no weekday arithmetic here.
+    if (is_trading_day(day) is not False
             and settings.night_blackout_start <= clock < settings.night_blackout_end):
         return (f"inside the {settings.night_blackout_start:%H:%M}-{settings.night_blackout_end:%H:%M} IST "
-                "weekday Kite blackout")
+                "market-hours Kite blackout")
     opens = datetime.combine(day, settings.live_window_start, IST)
     guard = opens - timedelta(minutes=settings.night_hold_before_open_minutes)
     if guard <= local < opens and is_trading_day(day):
@@ -134,9 +136,10 @@ def night_hold_starts(settings: Settings, start: datetime, end: datetime, is_tra
     found = []
     while day <= last:
         moments = []
-        if day.weekday() in settings.night_blackout_weekdays:
+        open_day = is_trading_day(day)
+        if open_day is not False:
             moments.append(datetime.combine(day, settings.night_blackout_start, IST))
-        if is_trading_day(day):
+        if open_day:
             moments.append(datetime.combine(day, settings.live_window_start, IST)
                            - timedelta(minutes=settings.night_hold_before_open_minutes))
         found += [m for m in moments if start < m <= end]
