@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from trade_tracker import fills_basis
-from trade_tracker.console_compare import compare_tradebook
+from trade_tracker.console_compare import compare_tradebook, main, render_table
 
 DAY = "2026-10-06"
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -77,11 +77,14 @@ def test_exact_match_reports_fill_count_modelled_charges_and_realised_net(tmp_pa
 
     assert len(rows) == 1
     row = rows[0]
-    assert row["status"] == "MATCH"
+    assert row["status"] == "MATCH", row["reasons"]
     assert row["console_fills"] == row["tracker_fills"] == 2
     assert row["console_realised"] == row["tracker_realised"] == 750.0
     assert row["console_charges"] == row["tracker_charges"]
     assert row["console_net"] == row["tracker_net"] == round(750 - row["tracker_charges"], 2)
+    assert "MATCH" in render_table(rows, DAY) and "charges¹" in render_table(rows, DAY)
+    with sqlite3.connect(tracker_db) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM personal_positions").fetchone()[0] == 1
 
 
 def test_missing_fill_is_reported_by_contract_and_day(tmp_path, tracker_db):
@@ -94,6 +97,7 @@ def test_missing_fill_is_reported_by_contract_and_day(tmp_path, tracker_db):
 
     assert row["status"] == "MISMATCH"
     assert any("fill" in reason.lower() for reason in row["reasons"])
+    assert "missing from Console" in render_table([row], DAY)
 
 
 def test_partial_fill_quantity_is_not_aggregated_away(tmp_path, tracker_db):
@@ -118,7 +122,7 @@ def test_mis_to_nrml_conversion_does_not_split_the_contract_day_comparison(tmp_p
 
     row = compare_tradebook(path, DAY)[0]
 
-    assert row["status"] == "MATCH"
+    assert row["status"] == "MATCH", row
     assert row["contract"] == f"{EXCHANGE}|{SYMBOL}"
 
 
@@ -135,3 +139,22 @@ def test_charge_model_difference_is_reported_even_when_fills_match(tmp_path, tra
     assert row["console_fills"] == row["tracker_fills"]
     assert row["console_charges"] != row["tracker_charges"]
     assert any("charge" in reason.lower() for reason in row["reasons"])
+
+
+def test_empty_day_renders_without_a_data_row():
+    text = render_table([], DAY)
+    assert f"No Console or Tracker fills for {DAY}." in text
+    assert "Charges are estimated" in text
+
+
+def test_module_command_prints_the_plain_contract_table(tmp_path, tracker_db, capsys):
+    fills = [fill("t-buy", "o-buy", "BUY", 75, 100, 0), fill("t-sell", "o-sell", "SELL", 75, 110, 1)]
+    store_positions(tracker_db, [position_for(fills)])
+    path = tmp_path / "console.csv"
+    write_csv(path, fills)
+
+    assert main([str(path), "--day", DAY]) == 0
+    output = capsys.readouterr().out
+    assert "Console / Tracker fills" in output
+    assert f"{EXCHANGE}|{SYMBOL}" in output
+    assert "MATCH" in output
