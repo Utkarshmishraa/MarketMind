@@ -139,9 +139,9 @@ def test_og08_open_risk_reduces_the_remaining_daily_budget():
     open_leg = {"status": "OPEN", "name": "B", "side": "BUY", "kind": "OPTION", "realised_gross": 0.0,
                 "entry_charges": 27.11, "partial_exit_charges": 0.0, "avg_entry": 120.0, "open_quantity": 65,
                 "current_stop": 96.0}
-    day = daily_budget.compute(3000.0, 1, [open_leg], og_cfg()["costs"])      # budget 3,000; open risk 1,653.89
+    day = daily_budget.compute(3000.0, 1, [open_leg], og_cfg()["costs"])      # budget 3,000; open risk 1,653.90 (T-955 parts to paise)
     b = og.budget(day)
-    assert b["remaining"] == 1346.11 and b["effective"] == 1346.11
+    assert b["remaining"] == 1346.10 and b["effective"] == 1346.10
 
 
 def test_og12_exit_slippage_is_half_the_ask_minus_bid():

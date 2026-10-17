@@ -1096,10 +1096,26 @@ class IdeaStore:
             logging.getLogger(__name__).warning("backtest_gate_skipped", exc_info=True)
             return {}
 
+    @staticmethod
+    def _notified_sql(conn: sqlite3.Connection, include_void: bool) -> str:
+        """T-927: the /ideas?notified_only filter in SQL, so LIMIT / OFFSET count notified ideas (it was applied in
+        Python to the newest 5000 ideas). Same rule as before: ``notify`` missing or truthy, and at least one of the
+        returned (non-voided) events is not in ``silent_events``."""
+        columns = {c["name"] for c in conn.execute("PRAGMA table_info(idea_events)")}
+        void = "" if include_void or "void_reason" not in columns else " AND e.void_reason IS NULL"
+        kind = "json_type(ideas.payload_json, '$.notify')"
+        value = "json_extract(ideas.payload_json, '$.notify')"
+        return (f"({kind} IS NULL OR {kind} = 'true' OR ({kind} IN ('integer', 'real') AND {value} != 0)"
+                f" OR ({kind} = 'text' AND {value} != '') OR ({kind} = 'array' AND json_array_length({value}) > 0)"
+                f" OR ({kind} = 'object' AND {value} != '{{}}'))"
+                f" AND EXISTS (SELECT 1 FROM idea_events e WHERE e.idea_id = ideas.idea_id{void}"
+                " AND e.event_id NOT IN (SELECT value FROM json_each(CASE WHEN json_type(ideas.payload_json,"
+                " '$.silent_events') = 'array' THEN json_extract(ideas.payload_json, '$.silent_events') ELSE '[]' END)))")
+
     def ideas(self, status: str | None = None, limit: int = 200, session: str | None = None,
               include_void: bool = False, offset: int = 0, events: str = "full",
               idea_id: str | None = None, idea_ids: list[str] | None = None,
-              include_quarantined: bool = False) -> list[dict]:
+              include_quarantined: bool = False, notified_only: bool = False) -> list[dict]:
         """Newest first; `session` (IST trading date, YYYY-MM-DD) selects ideas opened on that day. Voided events
         (T-229) are skipped unless ``include_void`` (audit), which marks them with their void_reason.
 
@@ -1132,6 +1148,8 @@ class IdeaStore:
                                       ).fetchone() is not None
             if quarantine and not include_quarantined:
                 where.append("idea_id NOT IN (SELECT idea_id FROM idea_quarantine)")
+            if notified_only:
+                where.append(self._notified_sql(conn, include_void))
             query ="SELECT payload_json FROM ideas" + (" WHERE " + " AND ".join(where) if where else "") + \
                 " ORDER BY entry_at DESC, idea_id LIMIT ? OFFSET ?"
             rows = conn.execute(query, (*params, limit, max(0, offset))).fetchall()

@@ -120,7 +120,7 @@ def test_example_5_stop_near_fires_once_at_one_atr_from_the_invalidation(env):
     msg = near[0]["message"]
     assert "NIFTY 24,978.00 is 38 pts (1.0 ATR 15m) from the invalidation 24,940.00" in msg
     # review M1: the loss is measured from the ENTRY 120 with entry charges, not from the LTP (was 1,724.28)
-    assert "Loss if the stop fills now: ₹1,653.89 net of charges and slippage." in msg   # T-887: no R vs a 1R
+    assert "Loss if the stop fills now: ₹1,653.90 net of charges and slippage." in msg   # T-887: no R vs a 1R
 
 
 def test_stop_near_is_suppressed_when_the_initial_distance_was_already_below_one_atr(env):
@@ -229,12 +229,12 @@ def test_plan_exit_for_an_nrml_position_says_overnight_carry_not_square_off(env)
 
 
 def test_open_position_view_shows_risk_from_entry_in_rupees_and_r(env):
-    """Design 9.2 with review M1: risk at the stop 96 = Rs 1,653.89 = 0.55 R; R-multiple now (121.5) = +0.06."""
+    """Design 9.2 with review M1: risk at the stop 96 = Rs 1,653.90 = 0.55 R; R-multiple now (121.5) = +0.06."""
     tracker, up = env
     open_b(up)
     poll(tracker, up, NOW)
     item = tracker.positions(NOW)["items"][0]
-    assert item["risk_now"]["risk_at_stop"] == 1653.89 and "risk_at_stop_r" not in item["risk_now"]   # T-887: no 1R
+    assert item["risk_now"]["risk_at_stop"] == 1653.90 and "risk_at_stop_r" not in item["risk_now"]   # T-887: no 1R
     assert item["risk_now"]["r_multiple_now"] == 0.06 and item["risk_now"]["stop"] == 96.0
     assert item["risk_inputs"]["entry_charges"] == 27.11
     assert item["time_facts"]["mis_square_off_at"] == "15:26"

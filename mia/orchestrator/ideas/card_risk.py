@@ -76,8 +76,11 @@ def aligned_closes(series: dict[str, list[tuple[date, float]]]) -> dict[str, lis
 
 async def card_facts(service, *, subject: dict, idea: dict | None, budget: dict, cfg: dict, og_cfg: dict | None,
                      day: dict | None, positions: list[dict] | None, positions_reason: str | None,
-                     sizing: dict | None, now: datetime) -> dict:
-    """{stop_check, time_facts, exposure, event_check} for one pending entry card. Never raises."""
+                     sizing: dict | None, now: datetime, shared: dict | None = None) -> dict:
+    """{stop_check, time_facts, exposure, event_check} for one pending entry card. Never raises.
+    T-927: ``shared`` ({"schedule", "events"}, read once per list annotation) replaces each card's own reads of the
+    session schedule and the event files; a missing or None entry makes the card read it itself."""
+    shared = shared or {}
     contract = subject.get("contract") if isinstance(subject.get("contract"), dict) else {}
     idea = idea or {}
     underlying = str(contract.get("underlying") or contract.get("name") or idea.get("symbol") or "").upper() or None
@@ -111,7 +114,7 @@ async def card_facts(service, *, subject: dict, idea: dict | None, budget: dict,
                 expiry=expiry, now=now, cfg=og_cfg, product=None, strike=_num(contract.get("strike")),
                 side=str(contract.get("option_type") or "").upper() or None, spot=(ind or {}).get("ltp"),
                 iv_pct=_num(contract.get("iv_pct")), premium=_num(subject.get("entry")),
-                lot=_num(contract.get("lot_size")), one_r=budget.get("one_r"))
+                lot=_num(contract.get("lot_size")), one_r=budget.get("one_r"), schedule=shared.get("schedule"))
             out["time_facts"]["product_note"] = "product not known before the trade: the MIS square-off applies to MIS only"
         sessions = int(((cfg.get("exposure") or {}).get("correlation_sessions")) or 0)
         series = {}
@@ -143,7 +146,7 @@ async def card_facts(service, *, subject: dict, idea: dict | None, budget: dict,
         expiry = None
     out["event_check"] = await asyncio.to_thread(
         event_check.for_card, underlying=underlying, kind=subject.get("kind"), expiry=expiry,
-        horizon=idea.get("horizon"), now=now)
+        horizon=idea.get("horizon"), now=now, shared=shared.get("events"))
     # T-495: India VIX level / 1-year percentile / 1-day change (context only, never a gate); own reader as above
     try:
         from orchestrator.ideas import vix_context as vc

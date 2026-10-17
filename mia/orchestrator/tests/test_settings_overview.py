@@ -25,7 +25,7 @@ def mini(tmp_path: Path):
     (root / "mia" / "config").mkdir(parents=True)
     (root / "deploy").mkdir()
     (root / "mia" / "config" / "risk.yaml").write_text("trading:\n  daily_limit_r: 3\n  max_trades_per_day: 2\n", encoding="utf-8")
-    (root / "mia" / "config" / "market_calendar.json").write_text(json.dumps({"holidays": ["2026-10-20"]}), encoding="utf-8")
+    (root / "mia" / "config" / "market_calendar.json").write_text(json.dumps({"year": 2026, "sources": ["https://nsearchives.nseindia.com/content/circulars/FAOP71777.pdf"], "holidays": ["2026-10-20"]}), encoding="utf-8")
     (root / "deploy" / "ops.conf").write_text('FREEZE_START=08:30\nADVISORY_BATCH_JOBS="market_events"\n', encoding="utf-8")
     registry = {"schema_version": 1, "groups": {"limits": {"title": "Your limits", "blurb": "b"}, "safety": {"title": "Safety", "blurb": "b"}},
                 "settings": [

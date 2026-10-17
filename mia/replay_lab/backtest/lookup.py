@@ -72,17 +72,36 @@ def reset_cache() -> None:
         _cache.update(path=None, mtime=None, read_at=0.0, stats=None, config=None)
 
 
+def shared_inputs(config: dict | None = None) -> dict:
+    """T-927: what every backtest_for call of one list read shares, resolved once per read instead of once per row:
+    the config, the stats file path (a stat per configured data root) and, on first use, the evidence fingerprint
+    (three YAML reads). Pass the dict as ``shared=``; the answers are the same as without it."""
+    config = config or _config()
+    return {"config": config, "stats_path": _stats_path(config)}
+
+
+def _fingerprint(shared: dict | None) -> str:
+    from replay_lab.backtest import stats as stats_module
+    if shared is None:
+        return stats_module.current_fingerprint()
+    if "fingerprint" not in shared:
+        shared["fingerprint"] = stats_module.current_fingerprint()
+    return shared["fingerprint"]
+
+
 def backtest_for(symbol: str | None, family: str | None, side: str | None, kind: str | None = "OPTION", *,
-                 config: dict | None = None, stats_path: Path | None = None) -> dict:
-    """Both layers' statistics for (symbol, family, side); UNAVAILABLE with a reason when there are none."""
+                 config: dict | None = None, stats_path: Path | None = None, shared: dict | None = None) -> dict:
+    """Both layers' statistics for (symbol, family, side); UNAVAILABLE with a reason when there are none.
+    ``shared`` (shared_inputs()): the per-read config, stats path and fingerprint, so a list read resolves them once."""
     try:
         if (kind or "").upper() != "OPTION":
             return _unavailable("only option idea families are backtested (T-190)")
         if not symbol or not family or side not in {"CE", "PE"}:
             return _unavailable("idea has no symbol, family or option side")
-        config = config or _config()
+        config = config or (shared["config"] if shared is not None else _config())
         ttl = float((config.get("lookup") or {}).get("cache_seconds", 60))
-        stats = _load(stats_path or _stats_path(config), ttl)
+        path = stats_path or (shared["stats_path"] if shared is not None else _stats_path(config))
+        stats = _load(path, ttl)
         if not stats:
             return _unavailable("no backtest statistics yet (python -m replay_lab.backtest.cli run)")
         group = f"{family}|{side}"
@@ -119,8 +138,7 @@ def backtest_for(symbol: str | None, family: str | None, side: str | None, kind:
         # T-368: config_version covers backtest.yaml, but not costs.yaml or the validation/split rules.
         # The writer stores the fingerprint over all of those inputs. Missing fingerprints identify legacy
         # statistics that cannot be verified against today's evidence contract.
-        from replay_lab.backtest import stats as stats_module
-        expected_fingerprint = stats_module.current_fingerprint()
+        expected_fingerprint = _fingerprint(shared)
         recorded_fingerprint = stats.get("evidence_fingerprint")
         fingerprint_mismatch = (not isinstance(recorded_fingerprint, str)
                                 or recorded_fingerprint != expected_fingerprint)

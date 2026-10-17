@@ -202,8 +202,13 @@ def _eval_time(subject: dict, context: dict, name: str) -> tuple[datetime, str] 
     return (at, "event") if at is not None else _check(name, "UNAVAILABLE", reason="event time missing")
 
 
-def _schedule():
-    """The one exchange session schedule (mia/market_schedule.py, T-360/D-003); None when it cannot be imported."""
+def _schedule(context: dict | None = None):
+    """The one exchange session schedule (mia/market_schedule.py, T-360/D-003); None when it cannot be imported.
+    T-927: a list annotation loads it once per build and passes it as ``context["schedule"]`` (market_schedule.load
+    re-reads the file on every call), so its rows share one read; without it every check loads it as before."""
+    given = (context or {}).get("schedule")
+    if given is not None:
+        return given
     try:
         import market_schedule
         return market_schedule.load()
@@ -229,7 +234,7 @@ def _last_entry_time(subject, context, config, gate):
         minutes = _num(gate.get("equity_entry_cutoff_minutes_before_close"))
         if minutes is None or minutes < 0:
             return _missing("last_entry_time", "idea_gate.equity_entry_cutoff_minutes_before_close")
-        schedule = _schedule()
+        schedule = _schedule(context)
         cutoff = schedule.minutes_before_close(at.date(), "CM_CAS", int(minutes)) if schedule else None
         if cutoff is None:
             return _check("last_entry_time", "UNAVAILABLE", reason="session schedule has no cash-market close for this day")
@@ -238,7 +243,7 @@ def _last_entry_time(subject, context, config, gate):
         spec = (config.get("entry") or {}).get("last_new_entry_time_ist")
         import market_schedule
         try:
-            cutoff = market_schedule.resolve_time(spec, at.date()) if spec else None
+            cutoff = market_schedule.resolve_time(spec, at.date(), context.get("schedule")) if spec else None
         except Exception:  # noqa: BLE001 - unreadable value: the check cannot run (UNAVAILABLE, never PASS)
             cutoff = None
         if cutoff is None:
@@ -261,7 +266,8 @@ def _opening_window(subject, context, config, gate):
     # T-873: the open is a session-schedule anchor ('CM_CAS.open', NSE circulars) resolved for the day (or 'HH:MM')
     import market_schedule
     try:
-        start = market_schedule.resolve_time(gate.get("market_open_ist"), at.date()) if gate.get("market_open_ist") else None
+        start = (market_schedule.resolve_time(gate.get("market_open_ist"), at.date(), context.get("schedule"))
+                 if gate.get("market_open_ist") else None)
     except Exception:  # noqa: BLE001 - an unreadable value: the check cannot run (UNAVAILABLE, never PASS)
         start = None
     if start is None:
@@ -280,7 +286,7 @@ def _market_session(subject, context, config, gate):
     if isinstance(when, dict):
         return when
     at, word = when
-    schedule = _schedule()
+    schedule = _schedule(context)
     if schedule is None:
         return _check("market_session", "UNAVAILABLE", reason="session schedule (market_schedule.py) unavailable")
     status = schedule.status(at.date())

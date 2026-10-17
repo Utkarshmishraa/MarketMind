@@ -34,10 +34,24 @@ def test_phases():
     assert ms.scan_phase(ist(2026, 10, 20, 17)) == "idle"
 
 
-def test_unreadable_calendar_falls_back_to_weekdays(monkeypatch):
+def test_unreadable_calendar_is_unknown_never_open(monkeypatch):
+    """T-956: market_schedule's answer. Before, an unreadable calendar made every weekday (even the 20 Oct holiday) a
+    trading day here while the Orchestrator said UNKNOWN."""
     monkeypatch.setenv("MARKET_CALENDAR_FILE", "/nonexistent/cal.json")
-    assert ms.is_trading_day(date(2026, 10, 20)) is True
-    assert ms.is_trading_day(date(2026, 10, 10)) is False
+    assert ms.is_trading_day(date(2026, 10, 20)) is None
+    assert ms.is_trading_day(date(2026, 10, 6)) is None
+    assert ms.scan_phase(ist(2026, 10, 6, 10)) == "idle"
+    state = ms.get_market_state(ist(2026, 10, 6, 10))
+    assert state["isOpen"] is False and state["session"] == "unverified"
+
+
+def test_pending_special_session_is_not_a_trading_day(tmp_path, monkeypatch):
+    f = tmp_path / "cal2.json"
+    f.write_text('{"year": 2026, "sources": ["x"], "holidays": [], "special_sessions_pending_times": ["2026-10-06"]}')
+    monkeypatch.setenv("MARKET_CALENDAR_FILE", str(f))
+    assert ms.is_trading_day(date(2026, 10, 6)) is False
+    state = ms.get_market_state(ist(2026, 10, 6, 10))
+    assert state["isOpen"] is False and state["session"] == "closed_special_pending"
 
 
 def test_gate_startup_session_and_one_post_close_run():

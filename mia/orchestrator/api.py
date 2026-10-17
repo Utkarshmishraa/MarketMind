@@ -327,6 +327,11 @@ def create_app(
             from orchestrator.ideas import early_exit as early_exit_module   # M-002: early-exit warnings are evaluated here, not by a browser GET
             sv.spawn("early_exit_worker", lambda: early_exit_module.worker(idea_store, getattr(config, "trade_tracker_url", None),
                      sleep=lambda s: sv.nap("early_exit_worker", s)), required=False, max_silence=600)
+            # T-953: observed-signal bar outcomes are stored here after the time exit, not by GET /observed-signals.
+            sv.spawn("observed_outcomes", lambda: app.state.observed_signals.worker(
+                sleep=lambda s: sv.nap("observed_outcomes", s),
+                bars_source=lambda: app.state.observed_bars(app.state.ideas_service)
+                if getattr(app.state, "ideas_service", None) else None), required=False, max_silence=900)
         # T-189: Kite contract facts (lot, strike step, expiries) load now and refresh daily / after 08:35 IST.
         if os.getenv("CONTRACT_FACTS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
             sv.spawn("contract_facts", lambda: contract_facts_worker(insight_contract_fetch(manager)), required=False)
@@ -506,7 +511,7 @@ def create_app(
     from orchestrator.personal_summary_router import build_router as build_personal_summary_router; app.include_router(build_personal_summary_router(getattr(config, "trade_tracker_url", None)))   # review S6 (8 Oct): compact read-only personal-trades summary for AIAD's trade desk
     from orchestrator.personal_prices_router import build_router as build_personal_prices_router; app.include_router(build_personal_prices_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: live position prices (Kite stream) for the desk, read-only
     from orchestrator.desk_ai_router import build_router as build_desk_ai_router; app.include_router(build_desk_ai_router(repo, idea_store, getattr(config, "trade_tracker_url", None)))   # 9 Oct demo: desk AI assistant (AIAD explain / ask / debrief), advisory, read-only
-    from orchestrator.observed_signals_router import build_router as build_observed_router; app.include_router(build_observed_router(idea_store))   # T-333 (R-098) observed-signals live board, read-only
+    from orchestrator.observed_signals_router import build_router as build_observed_router; app.include_router(observed_router := build_observed_router(idea_store)); app.state.observed_signals, app.state.observed_bars = observed_router.observed_service, observed_router.observed_bars   # T-333 (R-098) observed-signals live board, read-only; T-953 its outcomes are stored by a worker
     from orchestrator.family_evidence import build_router as build_family_evidence_router; app.include_router(build_family_evidence_router())   # T-870 / T-872: each idea family's rule basis + latest measured edge, read-only, never a gate
     from orchestrator.ideas.picks import PicksService; from orchestrator.picks_router import build_router as build_picks_router; app.state.picks_service = PicksService(idea_store, ideas_service); app.include_router(build_picks_router(app.state.picks_service))   # R-093 picks board
     from orchestrator.premarket_plan_router import build_router as build_premarket_plan_router; app.include_router(build_premarket_plan_router(repo, idea_store, app.state.picks_service, ban_list_store, manager, config))   # T-337 game plan, read-only

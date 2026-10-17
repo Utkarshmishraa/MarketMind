@@ -13,6 +13,10 @@ Behaviour:
     before 3 Aug 2026 keeps the pre-CAS timings and later sessions use the CAS timings.
   * Fail closed: a missing/unparsable file, a date with no era, a year with no verified holiday list or a pending
     special session gives state UNVERIFIED (callers stop NEW alerts and show it in health/status).
+  * One trading-day answer (T-956): ``Schedule.day_state`` / ``is_trading_day`` is the only weekday / holiday rule
+    in MIA and Athena. A year the calendar does not cover is UNKNOWN (None: never open, shown as unknown); a special
+    session with pending timings is SPECIAL_PENDING, NOT a trading day (False) until its times are verified. Session
+    COUNTS over a span use ``may_be_session`` (an UNKNOWN weekday counts, so staleness / DTE are never under-stated).
   * ``check_observed`` compares observed last-bar times with the schedule and returns contradictions
     (data-contradicts-schedule alert), which is how an unannounced or missed change is caught within a day.
 """
@@ -32,6 +36,11 @@ SCHEDULE_ENV = "MIA_SESSION_SCHEDULE_FILE"
 DEFAULT_PATH = Path(__file__).resolve().parent / "config" / "session_schedule.yaml"
 
 OPEN, HOLIDAY, WEEKEND, UNVERIFIED = "OPEN", "HOLIDAY", "WEEKEND", "UNVERIFIED"
+# T-956: the one trading-day answer (``Schedule.day_state`` / ``is_trading_day``) adds two states to OPEN / HOLIDAY /
+# WEEKEND: SPECIAL_PENDING (a special session whose timings are not yet verified: NOT a trading day until they are)
+# and UNKNOWN (no verified holiday list or schedule era covers the day: never "open", never "closed").
+SPECIAL_PENDING, UNKNOWN = "SPECIAL_PENDING", "UNKNOWN"
+_PENDING_REASON = "special session {} has timings pending"
 
 
 class ScheduleError(ValueError):
@@ -378,7 +387,7 @@ class Schedule:
         if day.year not in self.holidays:
             reasons.append(f"holiday calendar not verified for {day.year}")
         if day.isoformat() in self.pending_special:
-            reasons.append(f"special session {day.isoformat()} has timings pending")
+            reasons.append(_PENDING_REASON.format(day.isoformat()))
         era_id = era.id if era else None
         sources = (era.sources if era else ()) + self.holiday_sources
         if reasons:
@@ -389,10 +398,47 @@ class Schedule:
             return DayStatus(day, HOLIDAY, (), era_id, sources)
         return DayStatus(day, OPEN, (), era_id, sources)
 
-    def is_trading_day(self, day: date) -> bool | None:
-        """True/False on a verified day, None when UNVERIFIED (callers fail closed for new alerts)."""
+    def day_state(self, day: date) -> str:
+        """T-956: THE trading-day answer every MIA service and Athena use (no other module decides weekday/holiday).
+
+        OPEN, WEEKEND, HOLIDAY on a verified day; SPECIAL_PENDING when the only gap is a special session whose timings
+        are pending (decision: NOT a trading day until the times are verified from the exchange circular, D-004);
+        UNKNOWN for a day no verified holiday list / schedule era covers (decision: fail closed, shown as unknown,
+        never "open"; the T-766 coverage warning asks for next year's NSE list 30 days ahead)."""
         st = self.status(day)
-        return None if st.state == UNVERIFIED else st.state == OPEN
+        if st.state != UNVERIFIED:
+            return st.state
+        if st.reasons == (_PENDING_REASON.format(day.isoformat()),):
+            return SPECIAL_PENDING
+        return UNKNOWN
+
+    def is_trading_day(self, day: date) -> bool | None:
+        """True on an OPEN day, False on a WEEKEND / HOLIDAY / SPECIAL_PENDING day, None when UNKNOWN (callers fail
+        closed: no new alerts, the day is shown as unknown)."""
+        state = self.day_state(day)
+        return None if state == UNKNOWN else state == OPEN
+
+    def may_be_session(self, day: date) -> bool:
+        """For COUNTS of sessions over a span (days to expiry, staleness, the previous session, audit snapshots), where
+        under-counting is the risk: a trading day, or an UNKNOWN day that is a weekday not in a known holiday list
+        (documented approximation, T-597 / D-22). Never used to say the market is open."""
+        answer = self.is_trading_day(day)
+        return answer if answer is not None else may_be_session(day, self.closed_days())
+
+    def closed_days(self) -> set[str]:
+        """ISO dates known not to be sessions: every verified holiday plus pending special sessions (T-956)."""
+        out = set(self.pending_special)
+        for days in self.holidays.values():
+            out |= set(days)
+        return out
+
+    def with_calendar(self, calendar: dict | None) -> "Schedule":
+        """This schedule with the holiday calendar replaced by an already-loaded market_calendar.json dict (data
+        injected by a service or a test); the rule stays this module's."""
+        years, pending, sources, errors = parse_calendar(calendar if isinstance(calendar, dict) else {})
+        kept = tuple(e for e in self.errors if not e.startswith("holiday"))
+        return Schedule(eras=self.eras, holidays=years, pending_special=pending,
+                        holiday_sources=sources or self.holiday_sources, errors=kept + tuple(errors), path=self.path)
 
     def health(self, now: datetime | None = None) -> dict:
         now_ist = (now or datetime.now(timezone.utc)).astimezone(IST)
@@ -519,17 +565,33 @@ def trading_sessions_to_expiry(day: date, expiry: date, schedule: Schedule | Non
     count, cursor = 0, day
     while cursor < expiry:
         cursor += timedelta(days=1)
-        if cursor.weekday() < 5 and cursor.isoformat() not in (holidays.get(cursor.year) or ()):
+        if may_be_session(cursor, holidays):
             count += 1
     return count
 
 
+def may_be_session(day: date, closed=None, schedule: Schedule | None = None) -> bool:
+    """The session-COUNT rule (T-956) for spans: a weekday that is not a known closed day. ``closed``: a set of ISO
+    dates or a mapping year -> ISO dates (injected data); default: ``Schedule.closed_days()`` of ``load()``. Answers
+    whether the day is or may be a session; the trading-day answer itself is ``Schedule.is_trading_day``."""
+    if closed is None:
+        return (schedule or load()).may_be_session(day)
+    if isinstance(closed, dict):
+        closed = closed.get(day.year) or ()
+    return day.weekday() < 5 and day.isoformat() not in closed
+
+
 def _read_calendar(path: Path) -> tuple[dict, frozenset, tuple[str, ...], list[str]]:
-    errors: list[str] = []
     try:
         cal = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         return {}, frozenset(), (), [f"holiday calendar unreadable: {type(exc).__name__}"]
+    return parse_calendar(cal if isinstance(cal, dict) else {})
+
+
+def parse_calendar(cal: dict) -> tuple[dict, frozenset, tuple[str, ...], list[str]]:
+    """(verified years -> holiday ISO dates, pending special sessions, sources, errors) of a market_calendar.json dict."""
+    errors: list[str] = []
     years: dict = {}
     if cal.get("sources") and isinstance(cal.get("year"), int):
         years[cal["year"]] = set(cal.get("holidays") or [])
@@ -558,13 +620,21 @@ def parse_schedule(text: str, calendar_path: Path | None = None, path: str = "")
             if a.valid_to + timedelta(days=1) != b.valid_from:
                 raise ScheduleError(f"gap between eras {a.id} and {b.id}")
     except (ScheduleError, ValueError, KeyError, TypeError, AttributeError) as exc:
-        return Schedule(errors=(f"session schedule invalid: {exc}",), path=path)
+        return _calendar_only(f"session schedule invalid: {exc}", calendar_path, path)
     cal_name = raw.get("holiday_calendar") or "market_calendar.json"
     cal_path = calendar_path or (Path(path).parent / cal_name if path else DEFAULT_PATH.parent / cal_name)
     years, pending, cal_sources, errors = _read_calendar(cal_path)
     return Schedule(eras=eras, holidays=years, pending_special=pending,
                     holiday_sources=tuple(raw.get("holiday_sources") or ()) or cal_sources,
                     errors=tuple(errors), path=path)
+
+
+def _calendar_only(error: str, calendar_path: Path | None, path: str) -> Schedule:
+    """An unusable schedule file still carries the holiday calendar (T-956: known holidays stay known for session
+    counts); every day is UNVERIFIED / UNKNOWN through ``error``."""
+    cal_path = calendar_path or ((Path(path).parent if path else DEFAULT_PATH.parent) / "market_calendar.json")
+    years, pending, sources, errors = _read_calendar(cal_path)
+    return Schedule(holidays=years, pending_special=pending, holiday_sources=sources, errors=(error, *errors), path=path)
 
 
 def default_path() -> Path:
@@ -582,7 +652,8 @@ def load(path: Path | str | None = None, calendar_path: Path | str | None = None
         text = p.read_text(encoding="utf-8")
         mtime = p.stat().st_mtime_ns
     except OSError as exc:
-        return Schedule(errors=(f"session schedule unreadable: {type(exc).__name__}",), path=str(p))
+        return _calendar_only(f"session schedule unreadable: {type(exc).__name__}",
+                              Path(calendar_path) if calendar_path else None, str(p))
     cal = Path(calendar_path) if calendar_path else None
     try:
         cal_m = (cal or p.parent / "market_calendar.json").stat().st_mtime_ns

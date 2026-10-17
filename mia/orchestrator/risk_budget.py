@@ -21,6 +21,8 @@ from typing import Any
 
 import yaml
 
+import option_charges
+
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "risk_budget.yaml"
 COSTS_PATH = Path(__file__).resolve().parents[1] / "config" / "costs.yaml"
 # T-882 / T-887: no personal settings exist, so the served label states facts only (guard: test_t887_served_labels.py)
@@ -96,24 +98,9 @@ def build_budget(cfg: dict, capital: dict | None, capital_reason: str | None = N
 
 def round_trip_costs(entry: float, exit_price: float, quantity: int, costs: dict, exchange: str | None = None,
                      symbol: str | None = None) -> float | None:
-    """Option-buying round-trip charges in rupees (brokerage, STT on sell, exchange, SEBI, stamp on buy, GST).
-    The exchange charge follows daily_budget.option_txn_pct (BSE rate for BFO/SENSEX; unknown exchange -> None)."""
-    from orchestrator.daily_budget import option_txn_pct
-    txn = option_txn_pct(costs, exchange, symbol)
-    if txn is None:
-        return None
-    try:
-        buy, sell = entry * quantity, exit_price * quantity
-        brokerage = costs["brokerage"]["per_executed_order_rupees"] * costs["brokerage"]["orders_per_round_trip"]
-        exch = (buy + sell) * txn / 100
-        ipft = (buy + sell) * costs["exchange"]["ipft_rupees_per_crore"] / 1e7
-        sebi = (buy + sell) * costs["sebi"]["turnover_fee_rupees_per_crore"] / 1e7
-        stt = sell * costs["stt"]["sell_side_pct_of_premium"] / 100
-        stamp = buy * costs["stamp_duty"]["buy_side_pct"] / 100
-        gst = (brokerage + exch + sebi + ipft) * costs["gst"]["pct"] / 100
-        return round(brokerage + exch + ipft + sebi + stt + stamp + gst, 2)
-    except (KeyError, TypeError):
-        return None
+    """Option-buying round-trip charges in rupees: the one formula ``option_charges.round_trip`` (T-955; BSE rate for
+    BFO/SENSEX, None when a rate is missing or the exchange is unknown)."""
+    return option_charges.round_trip(entry, exit_price, quantity, costs, exchange, symbol)
 
 
 def buy_charges(entry: float, quantity: int, costs: dict, exchange: str | None = None,
@@ -401,9 +388,10 @@ def _backtest_rate(backtest: Any) -> tuple[float | None, int | None]:
 
 
 def item_sizing(budget: dict, cfg: dict, subject: dict, backtest: Any = None, daily: dict | None = None,
-                rr_basis: str = "t1", spread: float | None = None) -> dict:
+                rr_basis: str = "t1", spread: float | None = None, costs: dict | None = None) -> dict:
     """Additive, information-only `sizing` block for a pending entry card. Never raises: unknown inputs give
-    UNAVAILABLE plus a reason. Option cards size in lots of the contract; equity cards in shares (lot size 1)."""
+    UNAVAILABLE plus a reason. Option cards size in lots of the contract; equity cards in shares (lot size 1).
+    T-927: ``costs`` (load_costs(), read once by a list annotation) saves the per-card costs.yaml parse."""
     kind = "OPTION" if str(subject.get("kind") or "").upper() == "OPTION" else "EQUITY"
     contract = subject.get("contract") if isinstance(subject.get("contract"), dict) else {}
     lot = _num(contract.get("lot_size")) if kind == "OPTION" else 1.0
@@ -413,7 +401,7 @@ def item_sizing(budget: dict, cfg: dict, subject: dict, backtest: Any = None, da
         out = idea_sizing(budget, cfg, entry=_num(subject.get("entry")), stop=_num(subject.get("stop")),
                           lot_size=int(lot) if lot else None, kind=kind,
                           side=str(subject.get("side") or "BUY").upper(), t1_rate=t_rate, n=n,
-                          targets=targets, daily=daily, rr_basis=rr_basis, spread=spread,
+                          targets=targets, daily=daily, rr_basis=rr_basis, spread=spread, costs=costs,
                           exchange=contract.get("exchange") if kind == "OPTION" else None,
                           symbol=(contract.get("tradingsymbol") or contract.get("underlying")) if kind == "OPTION"
                           else None,

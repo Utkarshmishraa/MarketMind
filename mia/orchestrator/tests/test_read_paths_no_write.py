@@ -10,6 +10,9 @@ T-948 (17 Oct): no exclusions or warm-up left. /picks and /premarket-plan no lon
 does), the six routes that made their own empty tables on first use find them made at startup, GET /risk-budget no
 longer stores the day's first capital reading (the capital-snapshot worker does) and /inbox?status=LAPSED lists the
 due-but-unswept items (monitor.project_lapses).
+
+T-953 (17 Oct): GET /observed-signals after a session's time exit shows the bar outcomes but no longer stores them (the
+observed-outcome worker does); the fixture seeds a closed session's observed signal so the old write would show.
 """
 from __future__ import annotations
 
@@ -18,7 +21,7 @@ import hashlib
 import json
 import re
 import sqlite3
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -103,6 +106,30 @@ def seed(store: IdeaStore) -> None:
                           ist(lapse_at).astimezone(timezone.utc).isoformat(), SESSION.isoformat())
 
 
+OBSERVED_DAY = "2026-10-14"
+
+
+def seed_observed(store: IdeaStore, ideas_service, monkeypatch) -> None:
+    """T-953: one observed engine signal of a closed session, and SIMULATED flat 1m bars of its underlying served by
+    the app's ideas service (the Kite history read the board's bar walk uses)."""
+    from orchestrator.ideas.series import Bar
+    day = date.fromisoformat(OBSERVED_DAY)
+    bar_open = datetime.combine(day, time(10, 20), IST)
+    payload = {"trigger_close": 100.0, "invalidation": 99.0, "token": 256265, "underlying_label": "NIFTY 50",
+               "trigger_bar": {"tf": "5m", "ts_open": bar_open.isoformat()}, "conditions": []}
+    with store.connect() as conn:
+        conn.execute("INSERT INTO engine_signals (signal_id, session, symbol, side, bar_open, received_at, status, reason,"
+                     " idea_id, would_be_json, payload_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                     ("obs00001", OBSERVED_DAY, "NIFTY", "CE", bar_open.isoformat(), bar_open.isoformat(), "observed",
+                      "SIMULATED fixture", None, None, json.dumps(payload)))
+    open_at = datetime.combine(day, time(9, 15), IST)
+    flat = [Bar(open_at + timedelta(minutes=m), 100.0, 100.1, 99.9, 100.0, 0) for m in range(375)]
+
+    async def history(token, interval, start, end, urgent=True, deadline=None):
+        return [b for b in flat if b.ts < end] if (token, interval) == (256265, "1m") else []
+    monkeypatch.setattr(ideas_service, "_history", history)
+
+
 def test_every_get_route_leaves_the_database_unchanged_and_projects_expiry(tmp_path, monkeypatch):
     monkeypatch.setattr(monitor, "clock", lambda: ist("12:00").astimezone(timezone.utc))
     catalogue = [{"instrument_token": c["instrument_token"], "symbol": c["tradingsymbol"],
@@ -135,7 +162,13 @@ def test_every_get_route_leaves_the_database_unchanged_and_projects_expiry(tmp_p
 
         store = IdeaStore(db, "LIVE")
         seed(store)
+        seed_observed(store, app.state.ideas_service, monkeypatch)
         start = database_state(tmp_path)
+
+        # T-953: a read after the session's time exit shows the bar outcome (old code stored it right here).
+        observed = client.get(f"/api/orchestrator/observed-signals?date={OBSERVED_DAY}").json()
+        assert observed["signals"][0]["outcome"]["first_event"] == "TIME"
+        assert database_state(tmp_path) == start, "GET /observed-signals stored a bar outcome"
 
         # Reads that show the projected lapse, before anything else could have stored it.
         queue = client.get("/api/orchestrator/inbox?view=all").json()
@@ -183,6 +216,10 @@ def test_every_get_route_leaves_the_database_unchanged_and_projects_expiry(tmp_p
         assert asyncio.run(risk_budget_router.snapshot_once()) is True
         with sqlite3.connect(db) as conn:
             assert conn.execute("SELECT COUNT(*) FROM capital_snapshots").fetchone()[0] == 1
+        # T-953: the observed-outcome worker pass is the writer of the bar outcome the read showed.
+        assert asyncio.run(app.state.observed_signals.record_outcomes()) == 1
+        with sqlite3.connect(db) as conn:
+            assert conn.execute("SELECT status, first_event FROM observed_signal_outcomes").fetchall() == [("COMPLETE", "TIME")]
     # T-948: the picks board worker's pass (evaluate) is the writer of the board; the reads above saved nothing.
     with sqlite3.connect(db) as conn:
         assert conn.execute("SELECT COUNT(*) FROM picks_sessions").fetchone()[0] == 0

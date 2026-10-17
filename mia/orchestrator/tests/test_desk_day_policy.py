@@ -35,6 +35,9 @@ class Engine:
     def is_market_open_today(self, day):
         return True
 
+    def trading_day(self, day):
+        return True
+
     def current_session(self, now):
         return "ACTIVE"
 

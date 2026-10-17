@@ -21,6 +21,8 @@ recommendations play out live (user, 6 Oct 2026).
   in the Orchestrator's own ``observed_signal_outcomes`` table (final rows never change). The board then shows the bar
   outcome instead of an empty EXPIRED, and ``observed_hit_rate`` counts 1R-before-stop over every recorded outcome with
   its n. Still UNPROVEN and observe-only: underlying R, no option premium, no costs; nothing here is approvable.
+* T-953 (17 Oct): the GET only computes and shows the bar outcomes; the supervised ``worker`` (``record_outcomes``)
+  stores them, so a read never writes.
 """
 from __future__ import annotations
 
@@ -51,7 +53,9 @@ MEMO_SECONDS = 2.0
 GAP_MAX_MINUTES = 3              # T-366 (X2a): a sampling gap longer than this before a target touch makes the touch UNCERTAIN
 FROZEN_AFTER_MINUTES = 5.0       # T-366 (X2b): a price that has not changed for this long during the session is flagged stale
 OUTCOME_SETTLE = timedelta(minutes=1)   # T-560: the bar ending at the time exit has closed one minute after it
-FINAL_OUTCOME = ("COMPLETE", "INVALID_RISK")   # never rewritten; NO_DATA / OPEN are retried on the next read
+FINAL_OUTCOME = ("COMPLETE", "INVALID_RISK")   # never rewritten; NO_DATA / OPEN are retried on the next pass
+OUTCOME_WORKER_S = 300           # T-953: the outcome worker's pass interval (the read never stores an outcome)
+OUTCOME_SESSIONS = 5             # T-953: how many of the latest sessions with an unrecorded signal one pass looks at
 MIN_JUDGE_N = 20                 # below this many outcomes the hit rate carries "too few to judge" (as T-471)
 OUTCOME_STATUS = {"R1": "R1_HIT", "STOP": "STOP", "TIME": "TIME_EXIT"}
 HIT_RATE_BASIS = ("1R before the stop on the underlying's 1-minute bars (T-300 rules, ties count the stop); "
@@ -339,6 +343,7 @@ class ObservedSignals:
         self.cache = SampleCache()
         self._lock = asyncio.Lock()
         self._memo: dict[str, tuple[float, dict]] = {}
+        self._computed: dict[str, dict] = {}       # T-953: final bar outcomes a read computed, until the worker stores them
 
     def _base(self) -> str:
         from orchestrator.loopback_url import require_loopback
@@ -397,22 +402,38 @@ class ObservedSignals:
                     + " WHERE observed_signal_outcomes.status NOT IN ('COMPLETE','INVALID_RISK')",
                     tuple(row.get(c) for c in _OUTCOME_COLUMNS))
 
-    async def _record_bar_outcomes(self, session: str, recs: list[dict], exit_at: datetime, now: datetime,
-                                   stored: dict[str, dict]) -> dict[str, str]:
-        """Walk the 1m bars of each signal's underlying after the time exit and store final outcomes. Returns
-        {signal_id: reason} for signals still without one (never a guessed outcome)."""
+    def _pending_sessions(self) -> list[str]:
+        """T-953: the latest sessions that still have an observed signal without a final stored outcome."""
+        import sqlite3
+        try:
+            with self.live.connect() as conn:
+                rows = conn.execute(
+                    "SELECT DISTINCT session FROM engine_signals WHERE status='observed' AND signal_id NOT IN "
+                    "(SELECT signal_id FROM observed_signal_outcomes WHERE status IN ('COMPLETE','INVALID_RISK')) "
+                    "ORDER BY session DESC LIMIT ?", (OUTCOME_SESSIONS,)).fetchall()
+        except sqlite3.OperationalError:       # a table not made yet: nothing to record
+            return []
+        return [r[0] for r in rows]
+
+    async def _bar_outcomes(self, session: str, recs: list[dict], exit_at: datetime, now: datetime,
+                            stored: dict[str, dict]) -> tuple[list[dict], dict[str, str]]:
+        """Walk the 1m bars of each signal's underlying after the time exit. Computes only (T-953: the read never
+        stores; the worker's record_outcomes does). Returns (final rows not yet stored, {signal_id: reason} for
+        signals still without one, never a guessed outcome). Final rows are kept in memory until stored, so a read
+        after the close fetches the bars once, not on every poll."""
         missing: dict[str, str] = {}
         todo = [r for r in recs if (stored.get(r["row"]["signal_id"]) or {}).get("status") not in FINAL_OUTCOME]
         if not todo:
-            return missing
+            return [], missing
         if now < exit_at + OUTCOME_SETTLE:
-            return {r["row"]["signal_id"]: "SESSION_NOT_OVER" for r in todo}
-        if self.bars_fetch is None:
-            return {r["row"]["signal_id"]: "NO_BAR_SOURCE" for r in todo}
+            return [], {r["row"]["signal_id"]: "SESSION_NOT_OVER" for r in todo}
+        rows = [self._computed[r["row"]["signal_id"]] for r in todo if r["row"]["signal_id"] in self._computed]
+        todo = [r for r in todo if r["row"]["signal_id"] not in self._computed]
+        if todo and self.bars_fetch is None:
+            return rows, {r["row"]["signal_id"]: "NO_BAR_SOURCE" for r in todo}
         start = market_schedule.fetch_start(date.fromisoformat(session))     # T-492: open from the schedule
         bars_by_token: dict[int, Sequence[Bar] | None] = {}
         stamp = now.astimezone(IST).replace(microsecond=0).isoformat()
-        rows = []
         for r in todo:
             sid, token = r["row"]["signal_id"], r["payload"].get("token")
             if not isinstance(token, int) or isinstance(token, bool):
@@ -435,11 +456,42 @@ class ObservedSignals:
             row = {"signal_id": sid, "session": session, "symbol": r["row"]["symbol"], "side": r["side"],
                    "source": "KITE_1M_BARS", "computed_at": stamp, **res}
             rows.append(row)
-            stored[sid] = row
-        await asyncio.to_thread(self._save_outcomes, rows)
-        if rows:
-            _log.info("observed_outcomes_recorded session=%s count=%s", session, len(rows))
-        return missing
+            self._computed[sid] = row
+        return rows, missing
+
+    async def record_outcomes(self, session: str | None = None) -> int:
+        """T-953 worker pass: store the final bar outcomes of each session whose time exit has passed (the latest
+        sessions with an unrecorded observed signal, or the one given). Returns how many rows it stored."""
+        now = self.clock()
+        sessions = [session] if session else await asyncio.to_thread(self._pending_sessions)
+        saved = 0
+        for day in sessions:
+            recs = self._recs(await asyncio.to_thread(self._rows, day))
+            if not recs:
+                continue
+            stored = {o["signal_id"]: o for o in await asyncio.to_thread(self._outcomes, day)}
+            rows, _ = await self._bar_outcomes(day, recs, _hhmm_on(date.fromisoformat(day), self.window_end()), now,
+                                               stored)
+            await asyncio.to_thread(self._save_outcomes, rows)
+            for row in rows:
+                self._computed.pop(row["signal_id"], None)
+            if rows:
+                _log.info("observed_outcomes_recorded session=%s count=%s", day, len(rows))
+            saved += len(rows)
+        return saved
+
+    async def worker(self, sleep=None, bars_source: Callable[[], BarsFetch | None] | None = None) -> None:
+        """Supervised loop (api.py lifespan): record_outcomes every OUTCOME_WORKER_S. ``bars_source`` supplies the
+        app's 1m bar fetch when the service was built without one."""
+        sleep = sleep or asyncio.sleep
+        while True:
+            if self.bars_fetch is None and bars_source is not None:
+                self.bars_fetch = bars_source()
+            try:
+                await self.record_outcomes()
+            except Exception:  # noqa: BLE001 - one failed pass never stops the loop; retried on the next pass
+                _log.warning("observed_outcomes_pass_failed", exc_info=True)
+            await sleep(OUTCOME_WORKER_S)
 
     async def view(self, session: str | None = None) -> dict:
         now = self.clock()
@@ -463,17 +515,22 @@ class ObservedSignals:
         res = evaluate(rec["side"], rec["entry"], rec["stop"], rec["entry_at"], bars, rec["entry_at"] + timedelta(days=1))
         return res["stop_minutes"] is not None
 
-    async def _build(self, session: str, today: str, now: datetime) -> dict:
-        rows = await asyncio.to_thread(self._rows, session)
-        day = date.fromisoformat(session)
-        exit_at = _hhmm_on(day, self.window_end())
-        live_day = session == today and now < exit_at
+    @staticmethod
+    def _recs(rows: list[dict]) -> list[dict]:
         recs = []
         for row in rows:
             payload = json.loads(row["payload_json"])
             opened = to_ist(datetime.fromisoformat(payload["trigger_bar"]["ts_open"]))
             recs.append({"row": row, "payload": payload, "side": row["side"], "entry": float(payload["trigger_close"]),
                          "stop": float(payload["invalidation"]), "entry_at": opened + timedelta(minutes=5)})
+        return recs
+
+    async def _build(self, session: str, today: str, now: datetime) -> dict:
+        rows = await asyncio.to_thread(self._rows, session)
+        day = date.fromisoformat(session)
+        exit_at = _hhmm_on(day, self.window_end())
+        live_day = session == today and now < exit_at
+        recs = self._recs(rows)
         # one engine call per distinct symbol that still needs a price (open session, signal bar closed, not yet stopped)
         reasons: dict[str, str] = {}
         engine_state = "NOT_NEEDED"
@@ -498,7 +555,8 @@ class ObservedSignals:
             else:
                 engine_state = "OK"
         stored = {o["signal_id"]: o for o in await asyncio.to_thread(self._outcomes, session)}
-        bar_missing = await self._record_bar_outcomes(session, recs, exit_at, now, stored) if recs else {}
+        computed, bar_missing = await self._bar_outcomes(session, recs, exit_at, now, stored) if recs else ([], {})
+        stored.update({row["signal_id"]: row for row in computed})   # shown now, stored by the worker (T-953)
         out_rows = []
         for r in recs:
             row, sid = r["row"], r["row"]["signal_id"]
@@ -545,7 +603,8 @@ class ObservedSignals:
         out_rows.sort(key=lambda x: (x["signal_at"], x["id"]), reverse=True)           # newest first, stable on ties
         counts = {"total": len(out_rows), "running": sum(1 for x in out_rows if not x["closed"]),
                   "closed": sum(1 for x in out_rows if x["closed"])}
-        everything = await asyncio.to_thread(self._outcomes, None)
+        everything = {o["signal_id"]: o for o in await asyncio.to_thread(self._outcomes, None)}
+        everything = list({**everything, **{row["signal_id"]: row for row in computed}}.values())
         rates = {"basis": HIT_RATE_BASIS, "label": LABEL, "min_judge_n": MIN_JUDGE_N,
                  "all_sessions": hit_rate(everything), "session": hit_rate(list(stored.values()))}
         return {"session": session, "as_of": now.astimezone(IST).replace(microsecond=0).isoformat(),

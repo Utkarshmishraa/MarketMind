@@ -12,7 +12,6 @@ service over loopback; nothing here calls Kite. Pure functions: no I/O except th
 """
 from __future__ import annotations
 
-import json
 import math
 import os
 import sqlite3
@@ -25,6 +24,7 @@ import yaml
 
 import market_rates
 import market_schedule
+import option_charges
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 IST = ZoneInfo("Asia/Kolkata")
@@ -66,10 +66,8 @@ def load_config() -> dict:
 
 
 def holidays() -> set[str]:
-    try:
-        return set(json.loads((CONFIG_DIR / "market_calendar.json").read_text(encoding="utf-8")).get("holidays", []))
-    except (OSError, ValueError):
-        return set()
+    """Days known not to be sessions (T-956: market_schedule.closed_days: verified holidays + pending special sessions)."""
+    return market_schedule.load().closed_days()
 
 
 def load_events(path: Path | None = None) -> list[dict]:
@@ -95,7 +93,8 @@ def load_events(path: Path | None = None) -> list[dict]:
 
 # ── trading calendar (T-319 code part) ───────────────────────────────────────
 def is_trading_day(day: date, holiday_set: set[str]) -> bool:
-    return day.weekday() < 5 and day.isoformat() not in holiday_set
+    """May ``day`` be a session, for session counts (T-956: market_schedule's counting rule on ``holiday_set``)."""
+    return market_schedule.may_be_session(day, holiday_set)
 
 
 def trading_days_between(start: date, end: date, holiday_set: set[str]) -> int:
@@ -169,37 +168,17 @@ def _round(value: float | None, digits: int = 2) -> float | None:
     return None if value is None else round(value, digits)
 
 
-def years_between(now: datetime, expiry: date) -> float:
-    close = market_schedule.option_expiry_at(expiry)      # T-360: schedule-driven (15:30, XD-007)
+def years_between(now: datetime, expiry: date, schedule=None) -> float:
+    close = market_schedule.option_expiry_at(expiry, schedule)      # T-360: schedule-driven (15:30, XD-007)
     return max(0.0, (close - now.astimezone(IST)).total_seconds() / 86400.0 / DAYS_PER_YEAR)
 
 
 def round_trip_costs(buy: float, sell: float, qty: float, costs: dict, exchange: str | None = None,
                      symbol: str | None = None) -> float | None:
-    """Zerodha index/stock option charges for buying at ``buy`` and selling at ``sell`` (premium per unit), in rupees.
-
-    Rates come from config/costs.yaml (brokerage per order, STT on the sell side, exchange, SEBI, IPFT, stamp on the
-    buy side, GST on brokerage + exchange + SEBI + IPFT). A leg that is sold first uses the same arithmetic.
-    T-400 (review M3): an unreadable or incomplete costs table gives None, never 0. The exchange charge follows
-    daily_budget.option_txn_pct: the BSE (BFO) rate for SENSEX/BANKEX, None for an unknown exchange."""
-    from orchestrator.daily_budget import option_txn_pct
-    txn = option_txn_pct(costs, exchange, symbol)
-    if not costs or txn is None:
-        return None
-    try:
-        buy_t, sell_t = max(buy, 0.0) * qty, max(sell, 0.0) * qty
-        total_t = buy_t + sell_t
-        brokerage = float(costs["brokerage"]["per_executed_order_rupees"]) * \
-            float(costs["brokerage"]["orders_per_round_trip"])
-        stt = float(costs["stt"]["sell_side_pct_of_premium"]) / 100.0 * sell_t
-        exchange = txn / 100.0 * total_t
-        ipft = float(costs["exchange"]["ipft_rupees_per_crore"]) / 1e7 * total_t
-        sebi = float(costs["sebi"]["turnover_fee_rupees_per_crore"]) / 1e7 * total_t
-        stamp = float(costs["stamp_duty"]["buy_side_pct"]) / 100.0 * buy_t
-        gst = float(costs["gst"]["pct"]) / 100.0 * (brokerage + exchange + sebi + ipft)
-    except (KeyError, TypeError, ValueError):
-        return None
-    return brokerage + stt + exchange + ipft + sebi + stamp + gst
+    """Zerodha option charges for buying at ``buy`` and selling at ``sell`` (premium per unit), in rupees: the one
+    formula ``option_charges.round_trip`` (T-955). A leg that is sold first uses the same arithmetic. An unreadable or
+    incomplete costs table gives None, never 0 (T-400 M3); SENSEX/BANKEX take the BSE (BFO) rate."""
+    return option_charges.round_trip(buy, sell, qty, costs, exchange, symbol)
 
 
 def budget(day: dict | None) -> dict:
@@ -243,14 +222,16 @@ def trading_minutes(start: datetime, end: datetime, holiday_set: set[str], sched
     return total
 
 
-def trading_clock_years_at(now: datetime, later: datetime, expiry: date, holiday_set: set[str]) -> float | None:
+def trading_clock_years_at(now: datetime, later: datetime, expiry: date, holiday_set: set[str],
+                           schedule=None) -> float | None:
     """Remaining calendar-convention years at ``later`` if variance is consumed only in trading minutes: the total
     variance time of the chain IV convention (R-17, calendar, UNVERIFIED) is kept and the passage of time from ``now``
     uses up the trading-minute share of it. None when the schedule cannot measure the span. MODELLED estimate."""
-    years_now = years_between(now, expiry)
+    years_now = years_between(now, expiry, schedule)
     try:
-        end = market_schedule.option_expiry_at(expiry)
-        left_now, left_later = trading_minutes(now, end, holiday_set), trading_minutes(later, end, holiday_set)
+        end = market_schedule.option_expiry_at(expiry, schedule)
+        left_now = trading_minutes(now, end, holiday_set, schedule)
+        left_later = trading_minutes(later, end, holiday_set, schedule)
     except Exception:  # noqa: BLE001 - no schedule row: the trading clock is unknown, never guessed
         return None
     if left_now is None or left_later is None or left_now <= 0:
@@ -560,11 +541,12 @@ def _minutes_until(now: datetime, day: date, at: time | None) -> int | None:
 def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | None = None,
                strike: float | None = None, side: str | None = None, spot: float | None = None,
                iv_pct: float | None = None, premium: float | None = None, lot: float | None = None,
-               one_r: float | None = None, plan_exit: datetime | None = None) -> dict:
+               one_r: float | None = None, plan_exit: datetime | None = None, schedule=None) -> dict:
     """Facts for one option contract: days to expiry, expiry today, minutes to the plan exit / Zerodha MIS square-off /
     F&O close, and theta to the plan exit (MODELLED, trading-time clock; the calendar-clock figure beside it). Every
     time comes from config (early_exit.yaml time_stop, broker_rules.yaml, session_schedule.yaml). A missing IV or
-    leg gives UNAVAILABLE for the Greeks; the times still show."""
+    leg gives UNAVAILABLE for the Greeks; the times still show. T-927: ``schedule`` (market_schedule.load(), read once
+    by a list annotation) replaces the up to eight schedule file reads of one call."""
     local = now.astimezone(IST)
     today = local.date()
     holiday_set = cfg.get("holidays") or set()
@@ -593,7 +575,7 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
     # plan exit (policy, early_exit.yaml time_stop.last_exit_ist) unless the caller gives one
     if plan_exit is None:
         try:
-            last = market_schedule.resolve_time((cfg.get("time_stop") or {}).get("last_exit_ist"), today)
+            last = market_schedule.resolve_time((cfg.get("time_stop") or {}).get("last_exit_ist"), today, schedule)
         except Exception:  # noqa: BLE001
             last = None
         plan_exit = datetime.combine(today, last, IST) if last else None
@@ -604,7 +586,7 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
         out["unavailable"]["plan_exit"] = "early_exit.yaml time_stop.last_exit_ist not readable"
     rules = (cfg.get("broker_rules") or {}).get("zerodha") or {}
     try:
-        mis = market_schedule.resolve_time(((rules.get("mis_square_off_ist") or {}).get("fo")), today)
+        mis = market_schedule.resolve_time(((rules.get("mis_square_off_ist") or {}).get("fo")), today, schedule)
     except Exception:  # noqa: BLE001
         mis = None
     prod = str(product or "").upper() or None
@@ -620,7 +602,7 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
     else:
         out["unavailable"]["mis_square_off"] = "broker_rules.yaml zerodha.mis_square_off_ist.fo not readable"
     try:
-        fo_close = market_schedule.load().close_time(today, "FO")
+        fo_close = (schedule or market_schedule.load()).close_time(today, "FO")
     except Exception:  # noqa: BLE001
         fo_close = None
     if fo_close is not None:
@@ -634,7 +616,7 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
             and _num(lot) and lot > 0):
         out["unavailable"]["theta"] = "IV, spot, strike or lot unavailable: Greeks not computed"
         return out
-    years = years_between(now, expiry)
+    years = years_between(now, expiry, schedule)
     if years <= 0:
         out["unavailable"]["theta"] = "contract already past its expiry instant"
         return out
@@ -651,8 +633,8 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
             return bs_price(spot, strike, y, vol, rate, side)
         return max(0.0, spot - strike) if side == "CE" else max(0.0, strike - spot)
 
-    cal = value(years_between(plan_exit, expiry))
-    trd = value(trading_clock_years_at(now, plan_exit, expiry, holiday_set))
+    cal = value(years_between(plan_exit, expiry, schedule))
+    trd = value(trading_clock_years_at(now, plan_exit, expiry, holiday_set, schedule))
     out["theta_to_plan_exit_rupees_per_lot_calendar"] = round((now_price - cal) * lot, 2)
     shown = trd if trd is not None else cal
     if trd is None:

@@ -296,14 +296,12 @@ def read_snapshots(data_dir: Path) -> tuple[dict | None, dict | None]:
 
 
 def is_trading_day(day: datetime, files: Files) -> bool:
-    if day.weekday() >= 5:
-        return False
-    try:
-        path = files.config_dir / "market_calendar.json" if files.config_dir else files.root / "mia" / "config" / "market_calendar.json"
-        holidays = (json.loads(path.read_text(encoding="utf-8")) or {}).get("holidays", [])
-    except (OSError, ValueError):
-        holidays = []
-    return day.date().isoformat() not in holidays
+    """Is or may ``day`` be a session (T-956: market_schedule's counting rule; an audit snapshot errs to being written
+    on an UNKNOWN weekday, never on a known weekend, holiday or pending special session)."""
+    import market_schedule
+    sched = market_schedule.load(files.resolve("mia/config/session_schedule.yaml"),
+                                 calendar_path=files.resolve("mia/config/market_calendar.json"))
+    return sched.may_be_session(day.date())
 
 
 def write_daily_snapshot(data_dir: Path, rows: list[dict], versions: dict, files: Files, now: datetime | None = None) -> Path | None:

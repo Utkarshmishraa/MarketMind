@@ -67,7 +67,7 @@ def test_option_guide_round_trip_uses_the_bse_rate_for_sensex():
     nse = option_guide.round_trip_costs(200.0, 100.0, 20, COSTS, symbol="NIFTY")
     bse = option_guide.round_trip_costs(200.0, 100.0, 20, COSTS, symbol="SENSEX")
     gst = 1 + COSTS["gst"]["pct"] / 100
-    assert abs((nse - bse) - 6000 * (NSE - BSE) / 100 * gst) < 1e-6
+    assert abs((nse - bse) - 6000 * (NSE - BSE) / 100 * gst) < 0.011   # T-955: parts rounded to paise
     assert option_guide.round_trip_costs(200.0, 100.0, 20, COSTS, exchange="MCX") is None
     assert option_guide.round_trip_costs(200.0, 100.0, 20, COSTS) == nse   # default (no symbol) unchanged
 

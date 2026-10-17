@@ -95,19 +95,24 @@ class MarketSessionEngine:
     def __init__(self, calendar_path: Path | None = None, schedule_path: Path | None = None,
                  risk_config_path: Path | None = None):
         path = calendar_path or Path(__file__).resolve().parents[1] / 'config' / 'market_calendar.json'
-        try:
+        try:   # raw calendar facts for display / legacy readers only; no rule is applied to them here (T-956)
             self.calendar = json.loads(path.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             self.calendar = {}
         # T-360: session timings from the shared effective-dated schedule (the same file every service reads).
+        # T-956: the trading-day / holiday answer is market_schedule's too (no calendar rule of this engine's own).
         self.schedule = market_schedule.load(schedule_path, calendar_path=path)
         # T-928: the OPENING phase length (CONVENTION) from risk.yaml; None makes every session UNKNOWN (fail closed).
         self.opening_minutes = opening_phase_minutes(risk_config_path)
 
     def calendar_verified(self, day: date) -> bool:
-        """Holiday year verified AND a verified schedule era covers the day (otherwise UNVERIFIED: no new alerts)."""
-        return (self.calendar.get('year') == day.year and bool(self.calendar.get('sources'))
-                and self.schedule.status(day).verified)
+        """Holiday year verified AND a verified schedule era covers the day AND no special session is pending
+        (market_schedule status; otherwise UNVERIFIED: no new alerts)."""
+        return self.schedule.status(day).verified
+
+    def trading_day(self, day: date) -> bool | None:
+        """market_schedule's one answer (T-956): True / False, None when UNKNOWN (fail closed)."""
+        return self.schedule.is_trading_day(day)
 
     def schedule_status(self, now: datetime | None = None) -> dict:
         """Health/status block: today's schedule state, era, sources and whether new alerts may be created."""
@@ -126,9 +131,10 @@ class MarketSessionEngine:
     def current_session(self, now: datetime | None = None) -> MarketSession:
         dt_ist = self._now_ist(now)
 
-        if not self.calendar_verified(dt_ist.date()) or dt_ist.date().isoformat() in self.calendar.get('special_sessions_pending_times', []):
+        state = self.schedule.day_state(dt_ist.date())     # T-956: market_schedule's one answer
+        if state == market_schedule.UNKNOWN:
             return MarketSession.UNKNOWN
-        if dt_ist.date().isoformat() in self.calendar.get('holidays', []):
+        if state == market_schedule.HOLIDAY:
             return MarketSession.HOLIDAY
 
         if not self.is_market_open_today(dt_ist.date()):
@@ -162,9 +168,7 @@ class MarketSessionEngine:
 
     def is_market_open_today(self, date: date | None = None) -> bool:
         d = date if date is not None else self._now_ist().date()
-        return (self.calendar_verified(d) and d.weekday() < 5
-            and d.isoformat() not in self.calendar.get('holidays', [])
-            and d.isoformat() not in self.calendar.get('special_sessions_pending_times', []))
+        return self.schedule.is_trading_day(d) is True     # T-956: UNKNOWN and SPECIAL_PENDING are not open
 
     def _scheduled(self, d: date, t: time | None) -> datetime:
         if t is None:

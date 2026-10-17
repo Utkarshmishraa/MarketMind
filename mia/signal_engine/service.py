@@ -56,13 +56,11 @@ def load_calendar(path: Path = CALENDAR_PATH) -> dict:
 
 
 def is_trading_day(day: date, calendar: dict) -> bool:
-    """Same rule as the Orchestrator's session engine: weekday, verified calendar for the year, not a holiday and not
-    a special session with pending times. An unverified calendar means NOT a trading day (fail closed)."""
+    """market_schedule's one trading-day answer (T-956) on this engine's loaded calendar data: True only on an OPEN
+    day; a weekend, holiday, pending special session or UNKNOWN day (no verified calendar / schedule) is NOT a trading
+    day for the engine (fail closed: no session, no signals)."""
     from .bars import current_schedule
-    verified = calendar.get("year") == day.year and bool(calendar.get("sources"))
-    return (verified and day.weekday() < 5 and day.isoformat() not in calendar.get("holidays", [])
-            and day.isoformat() not in calendar.get("special_sessions_pending_times", [])
-            and current_schedule().status(day).verified)       # T-360: UNVERIFIED schedule -> no session, no signals
+    return current_schedule().with_calendar(calendar).is_trading_day(day) is True
 
 
 def session_open(now: datetime, calendar: dict) -> bool:
