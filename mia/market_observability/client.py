@@ -134,10 +134,37 @@ class CentralHandler(logging.Handler):
         if event == 'application_log' and not fields and \
                 record.levelno < _level(get_setting('logging', 'operations_plain_min_level'), logging.WARNING):
             return
+        fields = record_fields(record)   # T-1002: `extra=` fields (error_class, ids) reach the Operations row too
         data = dict(level=record.levelname, logger=record.name, fields=fields,
                     error_type=record.exc_info[0].__name__ if record.exc_info else None,
                     message=_message(record), traceback=_traceback(record))
         self.client.emit(event, **{k: v for k, v in data.items() if v is not None})
+
+
+# Attributes every LogRecord carries; anything else on a record came from `extra=` (T-1002).
+_STANDARD_RECORD_ATTRS = frozenset(logging.LogRecord('', 0, '', 0, '', (), None).__dict__) | {
+    'message', 'asctime', 'taskName', 'athena_event', 'athena_fields'}
+
+
+def _redact_values(value):
+    """sanitize() output with every string also passed through redact_text (credential patterns in free text)."""
+    if isinstance(value, dict):
+        return {k: _redact_values(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact_values(v) for v in value]
+    return redact_text(value) if isinstance(value, str) else value
+
+
+def record_fields(record):
+    """T-1002: the structured fields of a record: `athena_fields` plus every `extra=` attribute (for example
+    error_class, error, request ids), sanitised (credential-named keys dropped to [REDACTED], sizes capped) and
+    redacted. Before this only `athena_fields` were rendered, so `log.warning('x_failed', extra={'error_class': ...})`
+    lost the reason in journald / container logs."""
+    fields = dict(getattr(record, 'athena_fields', None) or {})
+    for key, value in record.__dict__.items():
+        if key not in _STANDARD_RECORD_ATTRS and not key.startswith('_') and key not in fields:
+            fields[key] = value
+    return _redact_values(sanitize(fields)) if fields else {}
 
 
 def _level(name, default):
@@ -175,8 +202,9 @@ class JsonLineHandler(logging.StreamHandler):
                 'message': redact_text(_message(record), int(get_setting('logging', 'message_max_chars')))}
         if getattr(record, 'athena_event', None):
             line['event'] = record.athena_event
-        if getattr(record, 'athena_fields', None):
-            line['fields'] = sanitize(record.athena_fields)
+        fields = record_fields(record)   # T-1002: athena_fields and `extra=` fields
+        if fields:
+            line['fields'] = fields
         rid = request_id.get()
         if rid:
             line['request_id'] = rid

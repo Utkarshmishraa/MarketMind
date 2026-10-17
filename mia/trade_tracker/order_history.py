@@ -134,6 +134,8 @@ class OrderRecorder:
         self.poll_seconds = max(30.0, _env_float("ORDER_HISTORY_POLL_SECONDS", 120))
         self.state: dict[str, Any] = {"last_poll_at": None, "last_status": None, "last_error": None}
         self.beat: Any = lambda: None
+        # T-1002: the supervisor's pass report (error or None); only a raised error counts, not a DEGRADED read.
+        self.report: Any = lambda error=None: None
 
     def _client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(timeout=self.pcfg.http_timeout, transport=self.transport)
@@ -279,9 +281,12 @@ class OrderRecorder:
             if self.enabled and getattr(self.pcfg, "enabled", True):
                 try:
                     await self.poll_once()
+                    self.report(None)
                 except Exception as exc:   # noqa: BLE001 - reported (class only), the loop goes on
                     self.state.update(last_status="DEGRADED", last_error=type(exc).__name__)
-                    log.warning("order_history_poll_failed error=%s", type(exc).__name__)
+                    log.warning("order_history_poll_failed error=%s", type(exc).__name__,
+                                extra={"error_class": type(exc).__name__})
+                    self.report(exc)
             await asyncio.sleep(self.poll_seconds)
 
 

@@ -132,16 +132,51 @@ def _ban_route(events_config: dict) -> str | None:
     return urlparse(push_url).path or None
 
 
+# T-1002: the supervisor's failure-streak events (orchestrator/supervisor.py), newest first from the collector.
+WORKER_INCIDENT_EVENTS = ("worker_failing", "worker_recovered", "supervisor_started")
+
+
+def worker_alerts(events: list[dict] | None) -> list[dict]:
+    """One INCIDENT per supervised loop whose newest streak event is `worker_failing`. A later `worker_recovered`
+    clears it; so does a later `supervisor_started` of the same service (that process restarted, so its streak
+    state is gone; a loop that still fails raises a fresh incident after N passes). `events` are newest first."""
+    restarted: set[str] = set()
+    decided: set[tuple[str, str]] = set()
+    alerts: list[dict] = []
+    for event in events or []:
+        service, name = str(event.get("service") or "?"), event.get("event")
+        data = event.get("data") if isinstance(event.get("data"), dict) else {}
+        if name == "supervisor_started":
+            restarted.add(service)
+            continue
+        worker = str(data.get("worker") or "?")
+        key = (service, worker)
+        if service in restarted or key in decided:
+            continue
+        decided.add(key)
+        if name != "worker_failing":
+            continue
+        count, since = data.get("consecutive_failures"), data.get("failing_since")
+        error = data.get("error") or data.get("error_class") or "no error text"
+        alerts.append({"severity": INCIDENT, "kind": "WORKER_FAILING", "job": f"{service.lower()} {worker}",
+                       "service": service, "worker": worker, "at": event.get("timestamp"), "attempts": count,
+                       "reason": data.get("error_class"), "failing_since": since,
+                       "message": f"{worker} ({service}) has failed {count} passes in a row since "
+                                  f"{since or 'an unknown time'}: {error}. It keeps retrying; this clears when a pass "
+                                  f"succeeds."})
+    return alerts
+
+
 def build_snapshot(*, settings, state: dict, events_config: dict, source_status: list[dict],
                    ban_loaded: Callable[[date], bool], is_trading_day: Callable[[date], bool],
                    today: date, observed_at: datetime, incidents: list[dict] | None = None,
                    ban_fallback: Callable[[date], dict | None] | None = None,
-                   backtest_results: dict | None = None) -> dict:
+                   backtest_results: dict | None = None, worker_events: list[dict] | None = None) -> dict:
     from batch_scheduler.runner import advisory_jobs
     jobs = _jobs(settings, state)
     sources = _sources(events_config, source_status)
     unavailable = [s for s in sources if s.get("status") != "OK"]
-    alerts: list[dict] = []
+    alerts: list[dict] = worker_alerts(worker_events)
     for row in jobs:
         if row["status"] not in FAILED_STATES:
             continue
@@ -242,10 +277,11 @@ def snapshot(ban_store, operations=None, *, now: datetime | None = None) -> dict
     events_config = load_config()
     calendar = ExchangeCalendar(settings.calendar_file)
     session_today = now.astimezone(IST).date()
-    incidents = []
+    incidents, worker_events = [], []
     if operations is not None:
         from orchestrator.operations import BATCH_ALERT_EVENTS
         incidents = operations.events(BATCH_ALERT_EVENTS, limit=20)
+        worker_events = operations.events(WORKER_INCIDENT_EVENTS, limit=100)   # T-1002
     previous_sessions = calendar.recent_days(session_today - timedelta(days=1), 1, trading_only=True)
     history = minute_history_coverage(previous_sessions[-1]) if previous_sessions else {
         "session": None, "state": "UNAVAILABLE", "files_with_session": 0, "files_total": 0,
@@ -262,7 +298,8 @@ def snapshot(ban_store, operations=None, *, now: datetime | None = None) -> dict
                           events_config=events_config, source_status=EventStore(data_dir(events_config)).status(),
                           ban_loaded=lambda d: ban_list_loaded(ban_store, d), is_trading_day=calendar.is_trading_day,
                           today=session_today, observed_at=now, incidents=incidents,
-                          ban_fallback=lambda d: ban_fallback(ban_store, d), backtest_results=backtest_results)
+                          ban_fallback=lambda d: ban_fallback(ban_store, d), backtest_results=backtest_results,
+                          worker_events=worker_events)
     result["minute_history_data"] = history
     return result
 

@@ -91,8 +91,10 @@ class DecisionScheduler:
                  sessions: MarketSessionEngine | None = None, clock: Callable[[], datetime] | None = None,
                  sleep: Callable[[float], Awaitable[None]] | None = None,
                  record_fault: Callable[[dict[str, Any]], None] | None = None,
-                 monotonic: Callable[[], float] | None = None):
+                 monotonic: Callable[[], float] | None = None,
+                 report: Callable[[BaseException | None], None] | None = None):
         self.runner, self.beat = runner, beat or (lambda: None)
+        self.report = report or (lambda error=None: None)   # T-1002: the supervisor's cycle-outcome report
         self.record_fault = record_fault
         self.sessions = sessions or MarketSessionEngine()
         self.clock = clock or (lambda: datetime.now(timezone.utc))
@@ -179,10 +181,13 @@ class DecisionScheduler:
             started = time.monotonic()
             try:
                 await self.runner.run("scheduler")
+                self.report(None)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:          # a failed cycle is recorded and retried next tick, never fatal
-                _log.warning("decision_cycle_failed error=%s", type(exc).__name__, exc_info=True)
+                _log.warning("decision_cycle_failed error=%s", type(exc).__name__, exc_info=True,
+                             extra={"error_class": type(exc).__name__})
+                self.report(exc)
             wait = max(1.0, interval - (time.monotonic() - started))
             self.next_run_at = datetime.fromtimestamp(time.time() + wait, timezone.utc).isoformat()
             await self.sleep(wait)

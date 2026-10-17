@@ -157,23 +157,40 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
     except Exception:  # noqa: BLE001 - bad config: the batch run itself reports it; slots still run
         state_file = None
     _emit("scheduler_started", start_delay_minutes=BATCH_START_DELAY_MINUTES, orchestrator=ORCHESTRATOR_URL)
+    # T-1002: the shared supervisor's failure streak (orchestrator/supervisor.py) turns ticks that fail again and again
+    # (for example a Popen that cannot start, an unwritable heartbeat) into ONE Operations incident, cleared by the
+    # next good tick. A failed tick is logged with its error class and the loop goes on.
+    import logging
+    from orchestrator.supervisor import Supervisor
+    supervisor = Supervisor(record=lambda event, data: _emit(event, **{"level": "ERROR", **data}))
+    supervisor.announce()
     while True:
-        for name, proc in list(running.items()):
-            code = proc.poll()
-            if code is not None:
-                _emit("scheduler_action_finished", action=name, exit=code)
-                del running[name]
-                if name == "recorder":
-                    state.recorder_running = False   # restarted next tick while inside its window
-        retry_at = earliest_retry(state_file) if state_file else None
-        for name in due_actions(datetime.now(IST), state, retry_at):
-            if name in running:                  # a long batch is still going: the next tick catches up
-                _emit("scheduler_action_skipped", action=name, reason="still_running")
-                continue
-            _emit("scheduler_action_started", action=name)
-            running[name] = subprocess.Popen(commands[name])
-        HEARTBEAT.write_text(datetime.now(IST).isoformat(timespec="seconds"))
+        try:
+            tick(state, running, commands, state_file, _emit)
+            supervisor.report("scheduler_loop")
+        except Exception as error:  # noqa: BLE001 - logged + counted; one bad tick never ends the schedule
+            logging.getLogger(__name__).warning("scheduler_tick_failed", exc_info=True,
+                                                extra={"error_class": type(error).__name__})
+            supervisor.report("scheduler_loop", error)
         time_mod.sleep(30)
+
+
+def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> None:  # pragma: no cover
+    for name, proc in list(running.items()):
+        code = proc.poll()
+        if code is not None:
+            _emit("scheduler_action_finished", action=name, exit=code)
+            del running[name]
+            if name == "recorder":
+                state.recorder_running = False   # restarted next tick while inside its window
+    retry_at = earliest_retry(state_file) if state_file else None
+    for name in due_actions(datetime.now(IST), state, retry_at):
+        if name in running:                  # a long batch is still going: the next tick catches up
+            _emit("scheduler_action_skipped", action=name, reason="still_running")
+            continue
+        _emit("scheduler_action_started", action=name)
+        running[name] = subprocess.Popen(commands[name])
+    HEARTBEAT.write_text(datetime.now(IST).isoformat(timespec="seconds"))
 
 
 if __name__ == "__main__":  # pragma: no cover

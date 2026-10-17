@@ -581,6 +581,7 @@ class PersonalTracker(LivePriceMixin):
         self._outage: dict[str, Any] | None = None
         self._missing: dict[str, int] = {}
         self.beat: Any = lambda: None   # T-261: the Tracker's supervisor heartbeat, called once per worker pass
+        self.report: Any = lambda error=None: None   # T-1002: the supervisor's pass report (raised errors only)
 
     # ── storage (Tracker DB through TradeRepository.connect: WAL + busy_timeout) ──
     def initialize(self) -> None:
@@ -1757,8 +1758,11 @@ class PersonalTracker(LivePriceMixin):
                         await self.sync_once(now, price_alerts=False)
                     else:
                         await self.deliver_pending()
+                self.report(None)
             except Exception as exc:
-                log.warning("personal_trades_worker_failed error=%s", type(exc).__name__)
+                log.warning("personal_trades_worker_failed error=%s", type(exc).__name__,
+                            extra={"error_class": type(exc).__name__})
+                self.report(exc)
             await asyncio.sleep(max(self.cfg.poll_seconds, POLL_FLOOR_SECONDS))
 
     # ── read models ──

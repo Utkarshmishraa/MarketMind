@@ -1,0 +1,204 @@
+"""T-1002 (b): a supervised loop that keeps failing raises ONE Operations incident, the first good pass clears it,
+and a single failed pass raises nothing. Fixed clock; no real sleeps."""
+from __future__ import annotations
+
+import asyncio
+from datetime import date, datetime, timezone
+from types import SimpleNamespace
+
+from orchestrator import batch_health
+from orchestrator.supervisor import Supervisor, SupervisorConfig
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+def _sv(clock=None, **kw):
+    events = []
+    cfg = SupervisorConfig(backoff_initial=0.0, backoff_max=0.0, failed_after=3, healthy_after=60,
+                           incident_after=kw.pop("incident_after", 10),
+                           incident_after_seconds=kw.pop("incident_after_seconds", 300.0))
+    return Supervisor(record=lambda e, d: events.append((e, d)), config=cfg, clock=clock or Clock()), events
+
+
+def _names(events):
+    return [e for e, _ in events]
+
+
+def test_ten_failures_in_a_row_raise_one_incident_and_recovery_clears_it():
+    sv, events = _sv()
+    for _ in range(25):
+        sv.report("monitor_quotes.equity", ConnectionError("orchestrator unreachable"))
+    failing = [d for e, d in events if e == "worker_failing"]
+    assert len(failing) == 1                                   # one incident, not one per pass
+    incident = failing[0]
+    assert incident["worker"] == "monitor_quotes.equity" and incident["consecutive_failures"] == 10
+    assert incident["error_class"] == "ConnectionError" and incident["severity"] == "INCIDENT"
+    assert incident["level"] == "ERROR" and "orchestrator unreachable" in incident["error"]
+    assert sv.failing()[0]["worker"] == "monitor_quotes.equity"
+    sv.report("monitor_quotes.equity")                         # one good pass
+    recovered = [d for e, d in events if e == "worker_recovered"]
+    assert len(recovered) == 1 and recovered[0]["failures"] == 25 and recovered[0]["level"] == "INFO"
+    assert sv.failing() == []
+    sv.report("monitor_quotes.equity")                         # further good passes record nothing more
+    assert _names(events).count("worker_recovered") == 1
+
+
+def test_a_single_blip_or_a_short_run_of_failures_raises_nothing():
+    sv, events = _sv()
+    sv.report("deliver_events", RuntimeError("blip"))
+    sv.report("deliver_events")
+    for _ in range(9):
+        sv.report("deliver_events", RuntimeError("x"))
+    sv.report("deliver_events")
+    assert events == []                                        # no incident, and no "recovered" for nothing
+
+
+def test_five_minutes_of_failing_raise_the_incident_before_ten_passes():
+    clock = Clock()
+    sv, events = _sv(clock)
+    sv.report("order_history", TimeoutError("slow"))
+    clock.t += 299
+    sv.report("order_history", TimeoutError("slow"))
+    assert "worker_failing" not in _names(events)
+    clock.t += 2                                               # 301 s since the first failure, 3 failures
+    sv.report("order_history", TimeoutError("slow"))
+    failing = [d for e, d in events if e == "worker_failing"]
+    assert len(failing) == 1 and failing[0]["consecutive_failures"] == 3
+    assert failing[0]["failing_for_seconds"] == 301.0
+
+
+def test_one_failure_after_a_long_quiet_time_is_still_a_blip():
+    clock = Clock()
+    sv, events = _sv(clock)
+    clock.t += 10_000
+    sv.report("personal_sync", OSError("x"))
+    assert events == []
+
+
+def test_streaks_are_per_loop_and_a_new_streak_raises_a_new_incident():
+    sv, events = _sv(incident_after=3)
+    for _ in range(3):
+        sv.report("a", ValueError("1"))
+        sv.report("b", ValueError("2"))
+    assert sorted(d["worker"] for e, d in events if e == "worker_failing") == ["a", "b"]
+    sv.report("a")
+    for _ in range(3):
+        sv.report("a", ValueError("again"))
+    assert _names(events).count("worker_failing") == 3
+    assert [d["worker"] for e, d in events if e == "worker_recovered"] == ["a"]
+
+
+def test_report_never_raises_even_when_the_incident_sink_fails():
+    def bad_sink(*_):
+        raise OSError("sink down")
+    sv = Supervisor(record=bad_sink, config=SupervisorConfig(incident_after=2), clock=Clock())
+    for _ in range(3):
+        sv.report("w", RuntimeError("x"))
+    sv.report("w")
+
+
+def test_a_worker_that_crashes_again_and_again_raises_one_incident():
+    async def run():
+        sv, events = _sv(incident_after=3)
+        sv.config = SupervisorConfig(backoff_initial=0.0, backoff_max=0.0, failed_after=2, healthy_after=60,
+                                     incident_after=3)
+        runs = []
+
+        async def worker():
+            runs.append(1)
+            if len(runs) <= 6:
+                raise RuntimeError("disk I/O error")
+            await asyncio.sleep(30)
+
+        sv.spawn("deliver_outbox", worker)
+        for _ in range(200):
+            await asyncio.sleep(0)
+            if len(runs) > 6:
+                break
+        await sv.stop()
+        assert _names(events)[0] == "supervisor_started"
+        assert _names(events).count("worker_failed") == 6          # the per-crash record is unchanged
+        failing = [d for e, d in events if e == "worker_failing"]
+        assert len(failing) == 1 and failing[0]["source"] == "crash" and failing[0]["worker"] == "deliver_outbox"
+    asyncio.run(run())
+
+
+def test_the_reporter_hands_a_component_a_bound_report():
+    sv, events = _sv(incident_after=2)
+    report = sv.reporter("decision_scheduler")
+    report(RuntimeError("cycle"))
+    report(RuntimeError("cycle"))
+    report(None)
+    assert _names(events) == ["worker_failing", "worker_recovered"]
+    assert all(d["worker"] == "decision_scheduler" for _, d in events)
+
+
+def test_decision_scheduler_reports_each_cycle_outcome():
+    from orchestrator.decision_scheduler import DecisionScheduler
+    from orchestrator.session import MarketSession
+
+    outcomes = []
+
+    class Runner:
+        calls = 0
+
+        async def run(self, trigger):
+            Runner.calls += 1
+            if Runner.calls <= 2:
+                raise RuntimeError("provider down")
+            raise asyncio.CancelledError   # ends the loop after the third cycle
+
+    class Sessions:
+        def current_session(self, _now):
+            return MarketSession.ACTIVE
+
+    async def no_sleep(_):
+        return None
+
+    scheduler = DecisionScheduler(Runner(), sessions=Sessions(), sleep=no_sleep,
+                                  report=lambda error=None: outcomes.append(type(error).__name__ if error else None))
+    scheduler.enabled = True
+    try:
+        asyncio.run(scheduler.loop())
+    except asyncio.CancelledError:
+        pass
+    assert outcomes == ["RuntimeError", "RuntimeError"]
+
+
+# ---- the Batch / Operations page -------------------------------------------------------------------------------
+def _event(name, service, at, **data):
+    return {"event": name, "service": service, "timestamp": at, "data": data}
+
+
+def test_batch_health_shows_an_open_incident_and_drops_it_on_recovery():
+    failing = _event("worker_failing", "TRACKER", "2026-10-18T05:00:00+00:00", worker="monitor_quotes.equity",
+                     consecutive_failures=10, failing_since="2026-10-18T04:59:40+00:00",
+                     error_class="ConnectTimeout", error="ConnectTimeout: timed out")
+    alerts = batch_health.worker_alerts([failing])
+    assert len(alerts) == 1
+    alert = alerts[0]
+    assert alert["severity"] == "INCIDENT" and alert["kind"] == "WORKER_FAILING"
+    assert alert["job"] == "tracker monitor_quotes.equity" and "ConnectTimeout" in alert["message"]
+    recovered = _event("worker_recovered", "TRACKER", "2026-10-18T05:10:00+00:00", worker="monitor_quotes.equity")
+    assert batch_health.worker_alerts([recovered, failing]) == []          # newest first
+    restarted = _event("supervisor_started", "TRACKER", "2026-10-18T06:00:00+00:00")
+    assert batch_health.worker_alerts([restarted, failing]) == []          # an earlier process's streak
+    other = _event("supervisor_started", "ORCHESTRATOR", "2026-10-18T06:00:00+00:00")
+    assert len(batch_health.worker_alerts([other, failing])) == 1          # another service restarting changes nothing
+
+
+def test_build_snapshot_counts_the_worker_incident():
+    settings = SimpleNamespace(jobs=[])
+    failing = _event("worker_failing", "ORCHESTRATOR", "2026-10-18T05:00:00+00:00", worker="decision_scheduler",
+                     consecutive_failures=10, error_class="RuntimeError")
+    snap = batch_health.build_snapshot(settings=settings, state={}, events_config={}, source_status=[],
+                                       ban_loaded=lambda d: True, is_trading_day=lambda d: False,
+                                       today=date(2026, 10, 18), observed_at=datetime(2026, 10, 18, tzinfo=timezone.utc),
+                                       worker_events=[failing])
+    assert snap["incident_count"] == 1 and snap["alerts"][0]["kind"] == "WORKER_FAILING"
