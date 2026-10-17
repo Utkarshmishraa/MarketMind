@@ -95,7 +95,7 @@ def test_desk_view_is_under_the_target_and_the_detail_read_has_the_evidence(real
     by_id = {r["event_id"]: r for r in _rows(full.json())}
     for row in rows:
         assert not set(ideas_router.DESK_DETAIL_KEYS) & set(row)
-        old = by_id[row["event_id"]]
+        old = ideas_router.desk_trim(by_id[row["event_id"]])   # T-566: less the fields no desk reader uses
         # what the lists, chips, CHASE flag, rule limits and sounds read is unchanged
         for k in ("status", "payload", "risk_gate", "approval", "liquidity", "category", "segment", "event_at",
                   "title", "contract_state", "reward_risk", "rr_used"):

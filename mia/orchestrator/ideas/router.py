@@ -164,20 +164,65 @@ def list_row(item: dict, actionable: bool = True, keep_message: bool = True) -> 
     return item
 
 
+# T-566 (review 17 Oct: view=desk still 0.43 MB with 61 entry + 39 watch rows, live copy of 16 Oct): fields of a queue row
+# that no reader of view=desk uses (desk-model / desk-view / desk-format / desk-v2 / alerts-fx / desk-live-prices; pinned
+# by test_t566_monitor_desk_diet). They are copies or inputs of what the desk does show: the level-calculation inputs and
+# the evidence copy of entry / stop / targets / lot (the card shows payload.price and detail.stop / targets), the
+# approval texts `override` / `why` (the desk words its own approval line and reads only `state` and `never`), the
+# gate's config stamp and its lists of failed / unavailable check names (the desk reads every check itself) and each
+# check's `passed` flag (its `status` says the same), and the event check's coverage table, its unavailable / notes
+# lists and checklist copy (the case file shows its `flag` / `state` / `detail` line). Everything stays on GET /api/orchestrator/inbox/{event_id} and on
+# the default /monitor body.
+DESK_LIST_TRIM = {"payload.detail": ("level_inputs", "evidence", "short_rule"),
+                  "approval": ("override", "why"),
+                  "risk_gate": ("config_source", "hard_failures", "unavailable"),
+                  "risk_gate.checks": ("passed",),
+                  "event_check": ("coverage", "unavailable", "notes", "checklist_item")}
+
+
+def _without(block, keys) -> Any:
+    return {k: v for k, v in block.items() if k not in keys} if isinstance(block, dict) else block
+
+
+def desk_trim(item: dict) -> dict:
+    """T-566: a queue row without DESK_LIST_TRIM (a copy; the computed body is shared with the default view)."""
+    out = dict(item)
+    pay = out.get("payload")
+    if isinstance(pay, dict) and isinstance(pay.get("detail"), dict):
+        out["payload"] = {**pay, "detail": _without(pay["detail"], DESK_LIST_TRIM["payload.detail"])}
+    if isinstance(out.get("approval"), dict):
+        out["approval"] = _without(out["approval"], DESK_LIST_TRIM["approval"])
+    gate = out.get("risk_gate")
+    if isinstance(gate, dict):
+        gate = _without(gate, DESK_LIST_TRIM["risk_gate"])
+        if isinstance(gate.get("checks"), list):
+            gate["checks"] = [_without(c, DESK_LIST_TRIM["risk_gate.checks"]) for c in gate["checks"]]
+        out["risk_gate"] = gate
+    if isinstance(out.get("event_check"), dict):
+        out["event_check"] = _without(out["event_check"], DESK_LIST_TRIM["event_check"])
+    return out
+
+
 def desk_row(item: dict) -> dict:
-    """T-602: the /monitor?view=desk form of an entry card: DESK_DETAIL_KEYS left out (on the detail read)."""
-    return {k: v for k, v in item.items() if k not in DESK_DETAIL_KEYS}
+    """T-602: the /monitor?view=desk form of an entry card: DESK_DETAIL_KEYS left out (on the detail read).
+    T-566: and DESK_LIST_TRIM, which no desk reader uses."""
+    return desk_trim({k: v for k, v in item.items() if k not in DESK_DETAIL_KEYS})
 
 
 def desk_view(result: dict) -> dict:
-    """T-602: the /monitor body for view=desk. Only the entry-card lists (items, blocked, held) change; watch rows,
-    positions, waiting links, alerts and counts are the default body's, so a field the desk reads elsewhere is kept."""
+    """T-602: the /monitor body for view=desk. The entry-card lists (items, blocked, held) leave out their evidence
+    (DESK_DETAIL_KEYS); T-566: those and the watch rows also leave out DESK_LIST_TRIM. Positions, waiting links, alerts
+    and counts are the default body's, so a field the desk reads elsewhere is kept."""
     queue = dict(result.get("queue") or {})
     for lane in ("items", "blocked", "held"):
         queue[lane] = [desk_row(i) for i in queue.get(lane) or []]
+    if isinstance(queue.get("watch"), list):
+        queue["watch"] = [desk_trim(i) for i in queue["watch"]]
     return {**result, "queue": queue, "view": "desk",
             "detail": {"path": "/api/orchestrator/inbox/{event_id}", "omitted": list(DESK_DETAIL_KEYS),
-                       "lanes": ["queue.items", "queue.blocked", "queue.held"]}}
+                       "lanes": ["queue.items", "queue.blocked", "queue.held"],
+                       "trimmed": [f"{where}.{k}" for where, keys in DESK_LIST_TRIM.items() for k in keys],
+                       "trimmed_lanes": ["queue.items", "queue.blocked", "queue.held", "queue.watch"]}}
 
 
 def _monitor_idle(result: dict) -> bool:
