@@ -302,6 +302,11 @@ async def run_analysis(
     if provider_manager is not None:
         try:
             oi_payload = await provider_manager.fetch_insight_options(symbol=option_symbol)
+            # T-949: judge the chain's freshness when it arrived, not at the cycle's start. The chain comes after the
+            # candle and breadth fetches (5-20 s into the cycle on 15-16 Oct), and option_metrics allows a stamp at most
+            # 5 s ahead of `now`, so a fresh chain was rejected as "stale or invalid" (and a chain up to 60 s + that
+            # delay old was accepted). Same wrong anchor as the 15 Oct integrity defect below; the limits are unchanged.
+            chain_received_at = datetime.now(timezone.utc)
             option_expiry = _iso_date(oi_payload.get('expiry')) if isinstance(oi_payload, dict) else None
             # R-068 / T-189: strike step, lot and expiry come from today's Kite contract facts (loaded at start-up
             # and refreshed daily by contract_facts_worker). No config or literal fallback: missing, stale or
@@ -318,7 +323,7 @@ async def run_analysis(
             if dir_ev.bias.value not in {'CE_BIAS', 'PE_BIAS'}:
                 raise ValueError('No directional option side selected')
             bias_side = 'CE' if dir_ev.bias.value == 'CE_BIAS' else 'PE'
-            metrics = option_metrics(oi_payload, atm_strike, bias_side, symbol=option_symbol, now=now,
+            metrics = option_metrics(oi_payload, atm_strike, bias_side, symbol=option_symbol, now=chain_received_at,
                                      freshness_seconds=settings.freshness_seconds, contract_facts=facts,
                                      atm_window=_payload_atm_window(oi_payload, atm_strike))
             # T-345: Insight reports UNITS (contracts x lot); risk.yaml limits are in LOTS. A missing lot size makes
