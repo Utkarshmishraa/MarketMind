@@ -36,6 +36,7 @@ const PRIMARY_GROUPS = [
 ];
 
 const MORE_ITEMS = [
+  { href: '/paper-ledger', label: 'Paper ledger' },
   { href: '/system', label: 'System' },
   { href: '/batches', label: 'Batch jobs' },
   { href: '/development', label: 'Development board', localOnly: true },

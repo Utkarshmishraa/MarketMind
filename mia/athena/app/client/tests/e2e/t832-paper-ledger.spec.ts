@@ -30,11 +30,14 @@ const SESSION = {
     horizon: 'INTRADAY', entry_at: '2026-10-16T04:20:00Z', card_entry: 120, stop: 108, target_1: 144, outcome: 'T1_BEFORE_STOP',
     status: 'CLOSED', exit_type: 'TARGET_1', net_r: 1.8, entry_fill_basis: 'TAPE', exit_fill_basis: 'CANDLE'}],
 };
+const REPLAY_SESSION = {...SESSION, label: 'REPLAY / SIMULATED', basis: 'REPLAY', kind: 'REPLAY',
+  items: SESSION.items.map(item => ({...item, provenance: 'REPLAY', basis: 'REPLAY', rule_version: 'v4 candidate', rule_version_id: 'candidate-v4'}))};
 
 async function mockLedger(page: Page) {
   await page.route('**/api/orchestrator/paper-ledger**', route => {
     const url = new URL(route.request().url());
-    const body = url.pathname.includes('/sessions/') ? SESSION : url.searchParams.get('kind') === 'REPLAY' ? REPLAY : LIVE;
+    const replay = url.searchParams.get('kind') === 'REPLAY';
+    const body = url.pathname.includes('/sessions/') ? (replay ? REPLAY_SESSION : SESSION) : replay ? REPLAY : LIVE;
     return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
   });
 }
@@ -56,11 +59,12 @@ test('paper results keep live and replay separate and let the user inspect a ses
 
   await page.getByRole('button', {name: 'Replay scores'}).click();
   await expect(page.getByTestId('paper-ledger-banner')).toContainText('REPLAY / SIMULATED');
-  await expect(page.getByTestId('ledger-cell-opening-range-candidate')).toBeVisible();
+  await expect(page.getByTestId('ledger-cell-opening-range-candidate-v4')).toBeVisible();
   await expect(page.getByTestId('ledger-cell-opening-range-v3')).toHaveCount(0);
 
   await page.getByLabel('Session date').selectOption('2026-10-16');
   await page.getByRole('button', {name: 'Show session'}).click();
+  await expect(page.getByTestId('paper-ledger-banner')).toContainText('REPLAY / SIMULATED');
   await expect(page.getByTestId('paper-ledger-session')).toContainText('NIFTY26OCT25000CE');
   await expect(page.getByTestId('paper-ledger-session')).toContainText('T1_BEFORE_STOP');
 });

@@ -103,11 +103,11 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
 
   it('names the Orchestrator tab Desk (user 8 Oct), puts every page on one flat bar (T-607), hides this-PC-only items off this PC', () => {
     const html = renderToStaticMarkup(<ShellV2 pathname="/news" local={false}>x</ShellV2>);
-    for (const label of ['Desk', 'Trades', 'O/I Data', 'Charts', 'News', 'Portfolio',
+    for (const label of ['Desk', 'Trades', 'O/I Data', 'Charts', 'News', 'Portfolio', 'Paper ledger',
       'Backtest', 'System Check', 'Settings', 'System', 'Batch jobs']) {
       expect(html).toContain(`>${label}</a>`);
     }
-    expect(NAV.map(i => i.label)).toEqual(['Desk', 'Trades', 'O/I Data', 'Charts', 'News', 'Portfolio', 'Backtest',
+    expect(NAV.map(i => i.label)).toEqual(['Desk', 'Trades', 'O/I Data', 'Charts', 'News', 'Portfolio', 'Backtest', 'Paper ledger',
       'System Check', 'Settings', 'System', 'Batch jobs', 'Development board', 'UX designs', 'AI & Data (AIAD) ↗']);
     const offPc = navItems(false).map(i => i.label);
     expect(offPc).not.toContain('Development board');
@@ -144,13 +144,14 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
     expect(pageNameV2('/orchestrator')).toBe('Desk');
     expect(pageNameV2('/dashboard')).toBe('Dashboard');
     expect(pageNameV2('/backtesting')).toBe('Backtest');
+    expect(pageNameV2('/paper-ledger')).toBe('Paper ledger');
     for (const gone of ['/fno', '/signals', '/analysis']) expect(pageNameV2(gone)).not.toMatch(/F&O|Signals|Analysis/);
     expect(pageNameV2('/')).toBe('Dashboard');
   });
 
   it('keeps descriptive document titles while navigation uses compact labels', () => {
-    expect(['/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/session'].map(documentTitleV2))
-      .toEqual(['Personal trades', 'Market insight', 'Live chart', 'Market news', 'Research lab', 'Session and checks']);
+    expect(['/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/paper-ledger', '/session'].map(documentTitleV2))
+      .toEqual(['Personal trades', 'Market insight', 'Live chart', 'Market news', 'Research lab', 'Paper ledger', 'Session and checks']);
     expect(pageNameV2('/personal-trades')).toBe('Trades');
     expect(pageNameV2('/market-insight')).toBe('O/I Data');
   });

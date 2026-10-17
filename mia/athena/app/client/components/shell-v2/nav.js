@@ -19,6 +19,7 @@ export const NAV = [
   {href: '/news', label: 'News', key: 'n'},
   {href: '/portfolio', label: 'Portfolio'},
   {href: '/backtesting', label: 'Backtest'},
+  {href: '/paper-ledger', label: 'Paper ledger'},
   {href: '/session', label: 'System Check'},
   {href: '/settings', label: 'Settings'},
   {href: '/system', label: 'System'},
@@ -66,6 +67,7 @@ export function pageNameV2(pathname) {
 // Keep document/browser titles descriptive even when the navigation uses compact labels.
 const DOCUMENT_TITLES = {
   '/personal-trades': 'Personal trades', '/market-insight': 'Market insight', '/chart': 'Live chart',
+  '/paper-ledger': 'Paper ledger',
   '/news': 'Market news', '/backtesting': 'Research lab', '/session': 'Session and checks',
   '/insight': 'Market insight',
 };
