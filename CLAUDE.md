@@ -33,9 +33,10 @@ New session? Read in this order: this file → `docs/CURRENT_STATE.md` → `docs
 - **Lanes (user, 9 Oct 2026):** Codex owns all Next.js UI (`mia/athena/app/client`) and the AIAD web app plus their UI tests and
   visual baselines (precheck + Claude review before release). Claude owns the services, security, data correctness, the release
   gate and deploys, and desk v2 (:8001) until its rebuild and desk login are done.
-- **One board:** `docs/BOARD.md`, owners Claude, Codex and the user.
-  - Only the lead edits it. Every commit that changes a ticket updates its row (status + commit) and runs
-    `python scripts/board_summary.py` in the same commit.
+- **One board:** the task database is the single source of truth (owner, 17 Oct); `docs/board.json` is its committed
+  copy and `docs/BOARD.md` is generated from it, never edited by hand. Owners Claude, Codex and the user.
+  - Change a ticket only with `python scripts/tasks.py add|update ...` (it writes the database and regenerates the
+    board) and commit docs/board.json + docs/BOARD.md with the change.
   - Codex runs on its smallest model, so give it small tickets: named files, acceptance and a test command.
 
 ## Non-negotiable rules (details and reasons: `docs/DECISIONS.md`)
