@@ -143,7 +143,26 @@ export function DashboardView({view, ui, set, universe, now}) {
   );
 }
 
+/**
+ * Every region of the dashboard is derived from the browser clock (session phase, "price 3s old", freshness chips),
+ * and the server renders at another instant, often in another time zone. The retired DashSwitch hid this by rendering
+ * nothing until mount; since the page mounts the dashboard directly, the server and the first client render show the
+ * same stable placeholder and the clock-derived board renders only after mount (same rule as HeaderStatus's clock).
+ */
 export default function DashboardV2({config}) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+  if (!mounted) {
+    return (
+      <main className={`${styles.root} ${styles.screen}`} data-layout="one-screen" data-testid="dash-placeholder" aria-busy="true">
+        <p className={styles.empty} role="status">Loading the market at a glance…</p>
+      </main>
+    );
+  }
+  return <DashboardLive config={config} />;
+}
+
+function DashboardLive({config}) {
   const now = useNow(1000);
   const [selected, setSelected] = useState('NSE:NIFTY 50');
   const [heatMode, setHeatMode] = useState('sector');

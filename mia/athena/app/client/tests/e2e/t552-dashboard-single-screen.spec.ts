@@ -218,6 +218,8 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);
 
+  // Every index response waits for the release, not only the first request: the shell strip asks the same endpoint, and
+  // since the dashboard renders after mount (no clock-derived server HTML) the shell's request is no longer second.
   let releaseIndices!: () => void;
   const firstIndexResponse = new Promise<void>(resolve => { releaseIndices = resolve; });
   let indexRequests = 0, changed = false;
@@ -225,7 +227,7 @@ test('T-584 Dashboard changes only the ticking index cell and reserves final-siz
   const json = (body: unknown) => ({contentType: 'application/json', body: JSON.stringify(body)});
   await page.route('**/mia-backend/orchestrator/api/market/indices*', async route => {
     indexRequests += 1;
-    if (indexRequests === 1) await firstIndexResponse;
+    await firstIndexResponse;
     await route.fulfill(json(changed ? nextIndices : INDICES));
   });
 
