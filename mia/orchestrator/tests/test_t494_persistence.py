@@ -102,4 +102,3 @@ def test_t494_acknowledgement_time_and_override_reason_read_after_restart(tmp_pa
     assert item["override_reason"] == "OVERRIDE: SIMULATED fixture reason"
     assert ack["acked_at"] == now.isoformat()
     assert ack_state[0]["acked_at"] == now.isoformat()
-
