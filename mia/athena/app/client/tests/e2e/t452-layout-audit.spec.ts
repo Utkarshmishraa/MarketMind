@@ -8,8 +8,12 @@ for (const route of audit.routes()) for (const viewport of audit.VIEWPORTS) {
     const result = await audit.audit(page, BASE_URL, route, viewport);
     await info.attach('layout-metrics', {body: JSON.stringify(result, null, 2), contentType: 'application/json'});
     console.log('[T-452] ' + JSON.stringify(result));
-    if (route !== '/orchestrator') expect(result.browserErrors, 'client page does not crash').toEqual([]);
+    if (route !== '/orchestrator') {
+      expect(result.browserErrors, 'client page does not crash').toEqual([]);
+      expect(result.writes, 'audit navigation is read-only').toEqual([]);
+    }
     expect(result.metrics.cls, JSON.stringify(result.metrics.largestShifts)).toBeLessThan(.1);
+    expect(result.metrics.total, 'original accumulated startup-shift budget').toBeLessThan(.1);
     expect(result.metrics.documentWidth, 'no horizontal page overflow').toBeLessThanOrEqual(viewport.width + 1);
     expect(result.metrics.small, 'visible text is at least 12px').toEqual([]);
   });

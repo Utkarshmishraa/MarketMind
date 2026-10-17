@@ -80,7 +80,10 @@ async function measure(frame) {
   });
 }
 async function audit(page, base, route, viewport) {
-  const browserErrors = [];
+  const browserErrors = [], writes = [];
+  page.on('request', request => {
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) writes.push(request.method() + ' ' + new URL(request.url()).pathname);
+  });
   page.on('pageerror', error => browserErrors.push(error.message));
   await page.setViewportSize(viewport);
   await page.context().clock.setFixedTime(new Date(NOW));
@@ -97,7 +100,7 @@ async function audit(page, base, route, viewport) {
     await frame.waitForSelector('#desk-v2');
     desk = await measure(frame);
   }
-  return {route, ...viewport, metrics, desk, browserErrors};
+  return {route, ...viewport, metrics, desk, browserErrors, writes};
 }
 module.exports = {routes, VIEWPORTS, NOW, audit, measure, mock, probe};
 async function main() {
@@ -116,7 +119,7 @@ async function main() {
     }
   } finally { await browser.close(); }
   if (process.env.T452_RESULTS) fs.writeFileSync(process.env.T452_RESULTS, JSON.stringify(results, null, 2));
-  const failed = results.filter(r => r.metrics.cls >= .1 || r.metrics.documentWidth > r.metrics.width + 1 || r.metrics.small.length || (r.route !== '/orchestrator' && r.browserErrors.length));
+  const failed = results.filter(r => r.metrics.cls >= .1 || r.metrics.total >= .1 || r.metrics.documentWidth > r.metrics.width + 1 || r.metrics.small.length || (r.route !== '/orchestrator' && (r.browserErrors.length || r.writes.length)));
   if (failed.length) throw new Error(failed.length + ' client audit cases failed; see metrics above. Desk findings are reported separately.');
   console.log('T-452 passed: all current client routes, widths and font floors.');
 }
