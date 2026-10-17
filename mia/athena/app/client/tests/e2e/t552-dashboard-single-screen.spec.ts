@@ -451,3 +451,46 @@ for (const [width, height] of [[1366, 768], [1536, 730], [1536, 864], [1673, 908
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1 || document.documentElement.scrollHeight > innerHeight + 1)).toBe(false);
   });
 }
+
+
+for (const state of [
+  {name: 'in session', at: AT, close: null},
+  {name: 'after close', at: '2026-10-08T20:00:00+05:30', close: /index close 15:35/},
+  {name: 'holiday', at: '2026-10-20T11:00:00+05:30', close: /last session close/},
+]) {
+  for (const width of [1366, 1673]) test(`plain dashboard Help and one session phrase: ${state.name} at ${width}`, async ({page}) => {
+    await page.setViewportSize({width, height: width === 1366 ? 768 : 908});
+    await page.clock.setFixedTime(new Date(state.at));
+    await mockBackends(page);
+    await page.route('**/api/shell/context', route => route.continue());
+    await page.goto('/dashboard');
+    const main = page.locator('main[data-layout="one-screen"]');
+    await expect(main.getByTestId('kite-age')).toContainText('Kite indices');
+    await expect(main.getByTestId('phase-pill')).toHaveCount(0);
+    await expect(main).not.toContainText(/\b[DT]-\d{3}\b/);
+    if (state.close) await expect(main.getByText(state.close)).toHaveCount(1);
+    await expect(main.getByRole('button', {name: /^Learn|^Tour$/})).toHaveCount(0);
+    await main.getByRole('button', {name: 'Help', exact: true}).click();
+    await main.getByRole('button', {name: 'Glossary', exact: true}).click();
+    const glossary = main.getByRole('region', {name: 'Glossary', exact: true});
+    await expect(glossary).toBeVisible();
+    const bounds = await glossary.boundingBox();
+    const content = await main.boundingBox();
+    expect(bounds!.width).toBeLessThanOrEqual(content!.width * 2 / 3 + 1);
+    await expect(glossary).not.toContainText(/\b[DT]-\d{3}\b/);
+    await glossary.getByRole('button', {name: 'Close glossary'}).click();
+    const strip = page.getByTestId('shell-strip');
+    await strip.getByRole('button', {name: 'Learn OFF', exact: true}).click();
+    await expect(page.getByRole('list', {name: 'Learn: what the strip says'})).toBeVisible();
+    await strip.getByRole('button', {name: 'Learn ON', exact: true}).click();
+    await expect(page.getByRole('list', {name: 'Learn: what the strip says'})).toHaveCount(0);
+    await strip.getByRole('button', {name: 'Tour', exact: true}).click();
+    await expect(page.getByRole('list', {name: 'Tour of the status strip'})).toBeVisible();
+    await strip.getByRole('button', {name: 'Tour', exact: true}).click();
+    await expect(page.getByRole('list', {name: 'Tour of the status strip'})).toHaveCount(0);
+    await expect(main.locator('footer')).toContainText('Decision support only. MarketMind never places, modifies or cancels an order.');
+    await expect(main.getByText('On a phone the heatmap, sectors and research are hidden; open on the PC.', {exact: true})).not.toBeVisible();
+    await page.setViewportSize({width: 375, height: 812});
+    await expect(main.getByText('On a phone the heatmap, sectors and research are hidden; open on the PC.', {exact: true})).toBeVisible();
+  });
+}

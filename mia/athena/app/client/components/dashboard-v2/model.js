@@ -85,7 +85,7 @@ export function freshness(stamp, now, staleSeconds, phase) {
   }
   const closeLabel = closeWording(phase);
   if (closeLabel && (isAfterClose(phase?.id) || isBeforeOpen(phase?.id))) {
-    return {stale: false, closed: true, text: `closed · ${closeLabel} · as of ${clock}`, age: s, ...skew};
+    return {stale: false, closed: true, text: `as of ${clock}`, age: s, ...skew};
   }
   const limitKnown = isNum(staleSeconds) && n(staleSeconds) > 0;
   const stale = !limitKnown || s > n(staleSeconds);
@@ -171,10 +171,10 @@ export function vixView(vix, phase) {
   const foOpen = phase?.times?.foCont?.[0];
   if (isBeforeOpen(phase?.id)) {
     return {value: n(vix.current), main: n(vix.current).toFixed(2), preopen: true,
-      sub: `previous close ${n(vix.current).toFixed(2)} · updates from ${hmText(foOpen) || 'the F&O open'} · context only (D-005)`};
+      sub: `previous close ${n(vix.current).toFixed(2)} · updates from ${hmText(foOpen) || 'the F&O open'} · context only`};
   }
   return {value: n(vix.current), main: n(vix.current).toFixed(2), preopen: false, change: vix.percent_change,
-    sub: `${signedPct(vix.percent_change)} · volatility context only (D-005)`};
+    sub: `${signedPct(vix.percent_change)} · volatility context only`};
 }
 
 // ── companies: breadth, sectors, movers ─────────────────────────────────────────────────────────────────────────

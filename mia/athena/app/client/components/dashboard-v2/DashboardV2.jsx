@@ -11,11 +11,11 @@ import {
   vixView, yourDayView, ageSeconds, ageText, isLoading, LOADING,
 } from './model';
 import {timestampAge} from '@/lib/ist-format';
-import {hmText, phaseAt, phaseLabel, phaseTone} from './schedule';
-import {readLearn, TOUR, WHY, writeLearn} from './teaching';
+import {hmText, phaseAt} from './schedule';
+import {WHY} from './teaching';
 import {useAcks, useMonitor, useNow, usePremarketPlan, useRiskDay, useSessionToday} from './useDashV2';
 import {
-  DeskCard, GlossaryPanel, HeatBand, MarketLine, MoversCard, PreOpenCard, SectorsCard, TopBar, TourBar,
+  DeskCard, GlossaryPanel, HeatBand, MarketLine, MoversCard, PreOpenCard, SectorsCard, TopBar,
 } from './parts';
 import ResearchDrawer from './ResearchDrawer';
 
@@ -76,7 +76,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
   // "Checks UNAVAILABLE · session checks unreadable" while it loads was wrong and wrapped the top bar to two lines, so
   // the market line and the board jumped up when the answer came.
   const readiness = isLoading(today) ? null : readinessLine(today?.data, today?.error);
-  const closeLabel = closeWording(phase);
+  const closeLabel = indexFresh.preopen ? '' : closeWording(phase);
 
   const kpis = [
     {id: 'nifty', label: 'NIFTY 50', main: nifty ? price(nifty.last) : UNAVAILABLE, tone: nifty ? (Number(nifty.change) > 0 ? 'up' : Number(nifty.change) < 0 ? 'down' : 'flat') : undefined,
@@ -87,7 +87,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
     {id: 'vix', label: 'India VIX', main: vix.main, sub: vix.sub, tone: vix.preopen ? undefined : (Number(vix.change) > 0 ? 'up' : Number(vix.change) < 0 ? 'down' : 'flat'),
       stale: indexFresh.stale, why: WHY.vix},
     {id: 'day', label: 'Your day', main: yourDay.main, sub: yourDay.sub, tone: yourDay.tone, why: WHY.day},
-    {id: 'breadth', label: 'Breadth', main: breadth.main, sub: `${breadth.sub}${frozen ? ' · frozen (auction)' : indexFresh.preopen ? ` · ${indexFresh.text}` : closeLabel ? ` · ${closeLabel}` : ''}`, stale: Boolean(frozen) || indexFresh.stale, why: WHY.breadth},
+    {id: 'breadth', label: 'Breadth', main: breadth.main, sub: `${breadth.sub}${frozen ? ' · frozen (auction)' : indexFresh.preopen ? ` · ${indexFresh.text}` : ''}`, stale: Boolean(frozen) || indexFresh.stale, why: WHY.breadth},
     {id: 'sectors', label: 'Best / worst sector', main: best ? `${best.name}${worst ? ` / ${worst.name}` : ''}` : '—',
       sub: best ? `${signedPct(best.avg)}${worst ? ` / ${signedPct(worst.avg)}` : ''}${frozen ? ' · frozen (auction)' : ''}` : 'needs company quotes', stale: Boolean(frozen) || heatFresh.stale, why: WHY.sectors},
   ];
@@ -97,7 +97,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
   const events = eventsView(plan?.data, plan?.error);
 
   return {
-    phase, phaseText: phaseLabel(phase), phaseTone: phaseTone(phase.id), kiteAge: indexFresh, indexRows, indexFresh,
+    phase, kiteAge: {...indexFresh, text: indexFrozen || closeLabel ? `${indexFrozen || closeLabel} · ${indexFresh.text}` : indexFresh.text}, indexRows, indexFresh,
     indexLoading: !insight?.data && !insight?.error, indexFrozen,
     vix, kpis, groups, choices, more, selectable, heatFresh, frozen, sectors, breadth, desk, yourDay, openRisk, readiness,
     gaps, prevRanges, events, showPre: PRE_PHASES.has(phase.id),
@@ -112,36 +112,34 @@ export function DashboardView({view, ui, set, universe, now}) {
   // that takes the rest of the height, every panel stretches to its cell and scrolls inside only when it overflows.
   return (
     <main className={`${styles.root} ${styles.screen}`} data-phase={phase.id} data-tab={ui.phoneTab} data-layout="one-screen">
-      <TopBar phaseText={view.phaseText} phaseTone={view.phaseTone} kiteAge={view.kiteAge} learn={ui.learn}
-        onLearn={set.toggleLearn} onTour={() => set.tour(1)} onGlossary={() => set.glossary(!ui.glossary)} readiness={view.readiness} />
-      <TourBar step={ui.tour} onNext={() => set.tour(ui.tour >= TOUR.length ? 0 : ui.tour + 1)} onSkip={() => set.tour(0)} />
+      <TopBar kiteAge={view.kiteAge} onGlossary={() => set.glossary(!ui.glossary)} readiness={view.readiness} />
       {ui.glossary && <GlossaryPanel onClose={() => set.glossary(false)} />}
-      <div data-tour="1" className={ui.tour === 1 || ui.tour === 2 ? styles.tourFocus : undefined}>
+      <div>
         <MarketLine rows={view.indexRows} loading={view.indexLoading} kpis={view.kpis} breadth={view.breadth} phase={phase} fresh={view.indexFresh} frozen={view.indexFrozen}
           selected={ui.selected} selectable={view.selectable} onSelect={set.selected} rowAge={view.rowAge} why={ui.why} onWhy={set.why} />
       </div>
-      {view.showPre && <PreOpenCard phaseId={phase.id} gaps={view.gaps} vix={view.vix} events={view.events} prevRanges={view.prevRanges} learn={ui.learn} />}
+      {view.showPre && <PreOpenCard phaseId={phase.id} gaps={view.gaps} vix={view.vix} events={view.events} prevRanges={view.prevRanges} />}
       <nav className={styles.phoneTabs} aria-label="Dashboard sections">
         {[['idx', 'Indices'], ['mov', 'Movers'], ['desk', 'Desk']].map(([id, label]) => (
           <button key={id} type="button" aria-pressed={ui.phoneTab === id} onClick={() => set.phoneTab(id)}>{label}</button>))}
       </nav>
       <div className={styles.board} data-testid="dash-board">
         <HeatBand universe={universe} groups={view.groups} mode={ui.heatMode} onMode={set.heatMode} choices={view.choices} more={view.more}
-          selected={ui.selected} onSelect={set.selected} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} learn={ui.learn} />
+          selected={ui.selected} onSelect={set.selected} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} />
         <div className={styles.marketPanels}>
-        <SectorsCard sectors={view.sectors} frozen={view.frozen} fresh={view.heatFresh} universeName={universe.name} learn={ui.learn} why={ui.why} onWhy={set.why} whyText={WHY.sectors} />
-        <div className={`${styles.cell} ${ui.tour === 3 ? styles.tourFocus : ''}`}>
+        <SectorsCard sectors={view.sectors} frozen={view.frozen} fresh={view.heatFresh} universeName={universe.name} why={ui.why} onWhy={set.why} whyText={WHY.sectors} />
+        <div className={styles.cell}>
           <MoversCard lists={view.moverLists} basis={ui.moversBasis} onBasis={set.moversBasis}
-            onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} universeName={universe.name} learn={ui.learn} />
+            onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} universeName={universe.name} />
         </div>
         </div>
-        <div className={`${styles.cell} ${ui.tour === 4 ? styles.tourFocus : ''}`}>
-          <DeskCard desk={view.desk} yourDay={view.yourDay} openRisk={view.openRisk} learn={ui.learn} why={ui.why} onWhy={set.why} />
+        <div className={styles.cell}>
+          <DeskCard desk={view.desk} yourDay={view.yourDay} openRisk={view.openRisk} why={ui.why} onWhy={set.why} />
         </div>
       </div>
       {ui.research && <ResearchDrawer symbol={ui.research} item={universe.items.find(i => i.symbol === ui.research)} indexName={universe.name}
         now={now} onClose={() => set.research('')} />}
-      <footer className={styles.footer}>Decision support only. MarketMind never places, modifies or cancels an order. Heatmap and research stay on the PC.</footer>
+      <footer className={styles.footer}>Decision support only. MarketMind never places, modifies or cancels an order.<span className={styles.phoneFooter}>On a phone the heatmap, sectors and research are hidden; open on the PC.</span></footer>
     </main>
   );
 }
@@ -171,16 +169,13 @@ function DashboardLive({config}) {
   const [heatMode, setHeatMode] = useState('sector');
   const [moversBasis, setMoversBasis] = useState('prev');
   const [moversSide, setMoversSide] = useState('up');
-  const [learn, setLearn] = useState(false);
   const [why, setWhy] = useState('');
-  const [tour, setTour] = useState(0);
   const [glossary, setGlossary] = useState(false);
   const [phoneTab, setPhoneTab] = useState('idx');
   const [research, setResearch] = useState('');
   const [phone, setPhone] = useState(false);
 
   useEffect(() => {
-    setLearn(readLearn());
     setSelected(readPref(INDEX_KEY, 'NSE:NIFTY 50'));
     const mq = window.matchMedia?.('(max-width: 779px)');
     const sync = () => setPhone(Boolean(mq?.matches));
@@ -200,11 +195,11 @@ function DashboardLive({config}) {
   const criticalKeys = useMemo(() => (monitor.data?.alerts || []).filter(a => String(a.tier || '').toLowerCase() === 'critical').map(a => a.event_id), [monitor.data]);
   const acks = useAcks(criticalKeys);
 
-  const ui = {selected, heatMode, moversBasis, moversSide, learn, why, tour, glossary, phoneTab, research};
+  const ui = {selected, heatMode, moversBasis, moversSide, why, glossary, phoneTab, research};
   const openResearch = useCallback(symbol => { if (!phone) setResearch(symbol); }, [phone]);
   const set = {
     selected: v => { setSelected(v); writePref(INDEX_KEY, v); }, heatMode: setHeatMode, moversBasis: setMoversBasis, moversSide: setMoversSide,
-    toggleLearn: () => setLearn(on => { writeLearn(!on); return !on; }), why: setWhy, tour: setTour, glossary: setGlossary, phoneTab: setPhoneTab,
+    why: setWhy, glossary: setGlossary, phoneTab: setPhoneTab,
     research: v => (v ? openResearch(v) : setResearch('')),
   };
   const view = buildView({config, now, insight, universe, catalogue, monitor, acks, riskDay, plan, today, ui});
