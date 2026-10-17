@@ -5,9 +5,11 @@ import sqlite3
 from datetime import datetime, timezone
 
 from market_observability.sqlite_migrations import user_version
+from orchestrator.alert_acks import AlertAcks
 from orchestrator.ideas import journal
 from orchestrator.ideas.persistence_migrations import ensure_persistence_schema
 from orchestrator.ideas.store import IdeaStore
+from orchestrator.storage import Repository
 
 
 def _tables(path):
@@ -78,4 +80,26 @@ def test_t494_journal_and_first_shown_fact_read_after_store_restart(tmp_path):
 
     assert result["cards"][0]["first_shown_at"] == shown.isoformat()
     assert result["process"][0]["note"] == "SIMULATED process note"
+
+
+def test_t494_acknowledgement_time_and_override_reason_read_after_restart(tmp_path):
+    path = tmp_path / "alert-restart.sqlite3"
+    now = datetime(2026, 10, 17, 4, 5, tzinfo=timezone.utc)
+    store = IdeaStore(path, "REPLAY")
+    store.initialize()
+    store.inbox.accept(event_id="event-override", source="REPLAY", category="OPTION_IDEA", title="SIMULATED idea",
+                       message="SIMULATED fixture", event_at="2026-10-17T04:00:00+00:00",
+                       payload={"idea_id": "idea-override", "event_type": "ACTIVATED"})
+    store.inbox.decide("event-override", True, "OVERRIDE: SIMULATED fixture reason")
+    ack = AlertAcks(Repository(path), clock=lambda: now).ack("event-override", kind="STOP_NEAR")
+
+    restarted = IdeaStore(path, "REPLAY")
+    restarted.initialize()
+    item = journal.load(restarted, ["idea-override"], ["event-override"])["idea-override"]["cards"][0]
+    ack_state = AlertAcks(Repository(path), clock=lambda: now).current(keys=["event-override"])["acks"]
+
+    assert item["override"] is True
+    assert item["override_reason"] == "OVERRIDE: SIMULATED fixture reason"
+    assert ack["acked_at"] == now.isoformat()
+    assert ack_state[0]["acked_at"] == now.isoformat()
 

@@ -157,8 +157,7 @@ def test_carry_outcome_and_user_idea_link_survive_tracker_restart(setup):
                               "reason": None}
     with repo.connect() as conn:
         tracker._save(conn, position, NOW)
-    tracker.record_idea_link(position["id"], {"action": "LINK", "idea_id": "idea-fixture",
-                                               "reason": "SIMULATED user annotation"})
+    tracker.record_idea_link(position["id"], {"action": "LINK", "idea_id": "idea-fixture"})
 
     restarted = PersonalTracker(repo, tracker.cfg)
     item = restarted.positions(NOW, "all")["items"][0]
@@ -166,7 +165,6 @@ def test_carry_outcome_and_user_idea_link_survive_tracker_restart(setup):
     assert item["carry_outcomes"][0]["session"] == NOW.date().isoformat()
     assert item["carry_outcomes"][0]["facts"]["carry"]["prev_close"] == 50.0
     assert item["idea_link"]["idea_id"] == "idea-fixture"
-    assert item["idea_link"]["reason"] == "SIMULATED user annotation"
 
 
 def test_option_payload_explains_unknown_underlying_quote(setup):

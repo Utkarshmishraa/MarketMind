@@ -675,13 +675,12 @@ class PersonalTracker(LivePriceMixin):
     def idea_link_for(self, position_id: str) -> dict | None:
         self.initialize()
         with self.repo.connect() as conn:
-            row = conn.execute("SELECT event_id, action, idea_id, reason, recorded_at "
+            row = conn.execute("SELECT event_id, action, idea_id, recorded_at "
                                "FROM personal_idea_link_events WHERE position_id=? "
-                               "ORDER BY recorded_at DESC, event_id DESC LIMIT 1", (position_id,)).fetchone()
+                               "ORDER BY rowid DESC LIMIT 1", (position_id,)).fetchone()
         if row is None or row["action"] == "UNLINK":
             return None
-        return {"event_id": row["event_id"], "idea_id": row["idea_id"], "reason": row["reason"],
-                "recorded_at": row["recorded_at"]}
+        return {"event_id": row["event_id"], "idea_id": row["idea_id"], "recorded_at": row["recorded_at"]}
 
     def record_idea_link(self, position_id: str, body: dict) -> dict | None:
         """Record the user's explicit personal-trade link to an idea; this is annotation only."""
@@ -689,20 +688,17 @@ class PersonalTracker(LivePriceMixin):
         if action not in ("LINK", "UNLINK"):
             raise ValueError("action must be LINK or UNLINK")
         idea_id = str(body.get("idea_id") or "").strip() or None
-        reason = str(body.get("reason") or "").strip() or None
         if action == "LINK" and (not idea_id or len(idea_id) > 120):
             raise ValueError("idea_id is required for a link and must be at most 120 characters")
         if action == "UNLINK":
             idea_id = None
-        if reason and len(reason) > 500:
-            raise ValueError("reason must be at most 500 characters")
         self.initialize()
         with self.repo.connect() as conn:
             if not conn.execute("SELECT 1 FROM personal_positions WHERE id=?", (position_id,)).fetchone():
                 raise LookupError("personal trade not found")
-            conn.execute("INSERT INTO personal_idea_link_events(event_id, position_id, action, idea_id, reason, "
-                         "recorded_at) VALUES (?,?,?,?,?,?)",
-                         (uuid.uuid4().hex, position_id, action, idea_id, reason, _iso(datetime.now(timezone.utc))))
+            conn.execute("INSERT INTO personal_idea_link_events(event_id, position_id, action, idea_id, "
+                         "recorded_at) VALUES (?,?,?,?,?)",
+                         (uuid.uuid4().hex, position_id, action, idea_id, _iso(datetime.now(timezone.utc))))
         return self.idea_link_for(position_id)
 
     # ── upstream HTTP (local MIA services only) ──

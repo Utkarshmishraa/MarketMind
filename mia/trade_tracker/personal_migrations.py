@@ -20,8 +20,8 @@ _MIGRATIONS = [Migration(1, "personal trades, carry outcomes and idea links", sq
       PRIMARY KEY (position_id, session))""",
     """CREATE TABLE IF NOT EXISTS personal_idea_link_events (
       event_id TEXT PRIMARY KEY, position_id TEXT NOT NULL, action TEXT NOT NULL CHECK (action IN ('LINK','UNLINK')),
-      idea_id TEXT, reason TEXT, recorded_at TEXT NOT NULL)""",
-    "CREATE INDEX IF NOT EXISTS idx_personal_idea_link_latest ON personal_idea_link_events(position_id, recorded_at, event_id)",
+      idea_id TEXT, recorded_at TEXT NOT NULL)""",
+    "CREATE INDEX IF NOT EXISTS idx_personal_idea_link_latest ON personal_idea_link_events(position_id, recorded_at)",
 ))]
 
 
