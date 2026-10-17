@@ -188,7 +188,7 @@ body.desk-v2-on #app, body.desk-v2-on .lm-tour, body.desk-v2-on .coach-toggle.is
   width: min(420px, calc(100vw - 24px)); max-height: calc(100vh - 70px); overflow: auto; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
 .dv-pop[hidden] { display: none; }
 .dv-pop h3 { margin: 4px 0 0; font-size: 14px; letter-spacing: .06em; color: var(--dv-dim); text-transform: uppercase; }
-.dv-pop .topbar-tools, .dv-pop #fx-ctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.dv-pop .topbar-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .dv-keys { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 14px; }
 
 /* phone (read-only cards, full-screen case file) */
@@ -287,22 +287,19 @@ body.desk-v2-phone .dv-rnavbtn { width: auto; }
 body.desk-v2-phone .dv-rcols { grid-template-columns: minmax(0, 1fr); }
 body.desk-v2-phone .dv-strip .dv-refreshed { display: none; }
 
-/* 8 Oct (live): sound controls + URGENT / entry-alarm banners moved out of the hidden #app; silenced / info notice line */
+/* 8 Oct (live): the sound button (T-909: stand-alone only) + URGENT / entry-alarm banners moved out of the hidden #app; silenced / info notice line */
 .dv-soundbar { display: flex; justify-content: flex-end; align-items: center; gap: 6px; min-height: 26px; height: 26px; margin: 2px 8px 0; font-size: 14px; overflow: hidden; }
 .dv-soundlabel { color: var(--dv-mu); font-size: 12px; }
 .dv-fxslot { display: inline-flex; align-items: center; gap: 4px; }
 .dv-fxslot .fx-ctl { display: inline-flex; align-items: center; gap: 4px; }
 .dv-fxbanners:empty { display: none; }
 .dv-fxbanners.is-ro .fx-ack, .dv-fxbanners.is-ro .fx-ack-all, .dv-fxbanners.is-ro .trade-alarm button { display: none; }
-.dv-fxslot .fx-volume { width: 70px; }
 .dv-soundbar[hidden] { display: none; }
 .dv-fxbanners { margin: 4px 8px 0; display: flex; flex-direction: column; gap: 4px; }
 .dv-noticeline { margin: 4px 8px 0; padding: 4px 8px; border: 1px solid var(--dv-line2); border-radius: 6px; font-size: 14px; color: var(--dv-tx); display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
 .dv-noticeline[hidden] { display: none; }
 .dv-notice-why { flex-basis: 100%; margin: 2px 0; color: var(--dv-mu); }
 pre.dv-note { white-space: pre-wrap; overflow-wrap: anywhere; }   /* 8 Oct: the notification text wraps, never clipped off-screen */
-/* 8 Oct: the Alert sound row has room, so volume and Sound test stay inline (alerts-fx.css folds them into a hover popover under 1500 px) */
-@media (min-width: 701px) { .dv-soundbar .fx-ctl .fx-volume, .dv-soundbar .fx-ctl .fx-test { display: inline-block; position: static; width: auto; padding: 2px 8px; } .dv-soundbar .fx-ctl .fx-volume { width: 70px; padding: 0; } }
 
 /* 8 Oct 2026: carried option idea (overnight carry allowed): gap / weekend / trading days to expiry, highlighted at <= 2 days */
 .dv-carry { flex-basis: 100%; margin: 4px 0 0; padding: 4px 8px; border-left: 3px solid var(--dv-act); font-size: 14px; line-height: 1.4; }
@@ -546,7 +543,7 @@ body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-r
 @container dvright (max-width: 460px) {
   #desk-v2.dv-3col > .dv-right .dv-hdrrow { grid-template-columns: minmax(0, 1fr); grid-template-rows: 42px 26px 60px; height: 136px; min-height: 136px; }
   #desk-v2.dv-3col > .dv-right .dv-hdrrow .dw-slot { grid-column: 1; grid-row: 2; max-width: 100%; }
-  /* the sound controls get two fixed lines (Enable sound + mute, then volume + Sound test): every label readable, none cut */
+  /* the sound group gets fixed lines: every label readable, none cut */
   #desk-v2.dv-3col > .dv-right .dv-hdrrow .dv-soundbar { grid-column: 1; grid-row: 3; justify-content: flex-start; justify-self: stretch; max-width: 100%; height: 60px; min-height: 60px; align-items: flex-start; }
   #desk-v2.dv-3col > .dv-right .dv-hdrrow .dv-soundbar { flex-wrap: wrap; row-gap: 4px; column-gap: 6px; align-content: flex-start; overflow: hidden; }
   #desk-v2.dv-3col > .dv-right .dv-hdrrow .dv-fxslot, #desk-v2.dv-3col > .dv-right .dv-hdrrow .dv-fxslot .fx-ctl { display: contents; }
@@ -666,16 +663,13 @@ body.desk-v2-phone .dv-stagestrip { margin: 0 0 6px; }
 #desk-v2.dv-3col > .dv-right > .dv-rail > .dv-alertline, #desk-v2.dv-3col > .dv-right > .dv-rail > .dv-noticeline {
   flex: 1 1 0; min-width: 0; height: 34px; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; align-items: center; }
 #desk-v2.dv-3col > .dv-right > .dv-rail > .dv-noticeline > * { flex: none; }
-/* the sound controls in the top strip: one compact group (the "Alert sound" label is its aria-label and tooltip) */
+/* the sound button in the top strip (stand-alone desk only, T-909; the "Alert sound" label is its group's aria-label) */
 .dv-strip > .dv-soundbar { margin: 0; height: 28px; min-height: 28px; flex: none; overflow: visible; }
 .dv-strip > .dv-soundbar .dv-soundlabel { display: none; }
 .dv-strip > .dv-soundbar { gap: 4px; }
-.dv-strip > .dv-soundbar .fx-ctl .fx-volume { width: 56px; }
-.dv-strip > .dv-soundbar .fx-ctl .fx-test, .dv-strip > .dv-soundbar .fx-ctl .fx-mute, .dv-strip > .dv-soundbar .fx-ctl .fx-enable { padding: 1px 6px; font-size: 12px; }
+.dv-strip > .dv-soundbar .fx-ctl .fx-sound { padding: 1px 6px; font-size: 12px; }
 /* T-854: the strip holds the sound group too; tighter gaps keep it one row at 1920 */
 .dv-strip { column-gap: 6px; }
-.dv-strip > .dv-soundbar .fx-ctl .fx-volume { width: 48px; }
-.dv-strip > .dv-soundbar .sound-btn { height: 24px; min-height: 24px; width: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 /* T-854 / T-531 D7 (neither the NIFTY context nor the bias chip is ever cut): below ~1560 px the case column is too
    narrow for both on one line (~1,010 px needed at 1366), so they take two short rows; wider screens keep one row */
 @media (max-width: 1559px) {
@@ -757,39 +751,24 @@ body.desk-v2-phone .dv-stagestrip { margin: 0 0 6px; }
   .dv-strip > .dv-budget { flex: 0 1 auto; min-width: 80px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; display: inline-block; line-height: 22px; }
   .dv-strip > .dv-grow { flex: 1 1 0; min-width: 0; }
   .dv-strip > .dv-soundbar .fx-ctl { gap: 4px; }
-  .dv-strip > .dv-soundbar .fx-ctl .fx-enable, .dv-strip > .dv-soundbar .fx-ctl .fx-mute, .dv-strip > .dv-soundbar .fx-ctl .fx-test { font-size: 12px; padding: 1px 4px; }
+  .dv-strip > .dv-soundbar .fx-ctl .fx-sound { font-size: 12px; padding: 1px 4px; }
 }
 
 @media (min-width: 1200px) and (max-width: 1599px) {
-  #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-enable, #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-mute, #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-test { font-size: 12px; }
   #desk-v2 .dv-strip .dv-seg button { font-size: 12px; }
   #desk-v2 .dv-strip > .dv-insight { max-width: 80px; }
   #desk-v2 .dv-strip > .dv-insight > :last-child { overflow: hidden; text-overflow: ellipsis; }
 }
 
 @media (min-width: 1200px) and (max-width: 1599px) {
-  #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-enable, #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-mute { font-size: 0; min-width: 28px; padding: 1px 4px; }
-  #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-enable::before, #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-mute::before { content: '♪'; font-size: 14px; }
-  #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-enable::after { font-size: 12px; }
-}
-
-@media (min-width: 1200px) and (max-width: 1599px) {
   #desk-v2 .dv-strip > .dv-insight { max-width: 60px; }
   #desk-v2 .dv-strip > .dv-modepill { max-width: 100px; overflow: hidden; text-overflow: ellipsis; display: inline-block; line-height: 22px; }
-  #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-volume { width: 32px; }
   #desk-v2 .dv-strip .dv-phase { letter-spacing: 0; }
 }
 @media (min-width: 1600px) and (max-width: 1799px) {
   #desk-v2 .dv-strip > .dv-insight { max-width: 80px; }
   #desk-v2 .dv-strip > .dv-insight > :last-child { overflow: hidden; text-overflow: ellipsis; }
   #desk-v2 .dv-strip > .dv-load > :last-child { display: none; }
-}
-
-@media (min-width: 1200px) and (max-width: 1599px) {
-  #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-enable, #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-mute { position: relative; display: inline-block; font-size: 12px; width: 28px; max-width: 28px; white-space: nowrap; overflow: hidden; text-indent: -999px; }
-  #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-enable[hidden] { display: none; }
-  #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-enable::before, #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-mute::before { position: absolute; inset: 0; display: grid; place-items: center; text-indent: 0; }
-  #desk-v2 .dv-strip > .dv-soundbar .fx-ctl .fx-enable::after { position: absolute; right: 2px; top: 0; text-indent: 0; }
 }
 
 /* Embedded Athena already displays the trading mode in its shell. */

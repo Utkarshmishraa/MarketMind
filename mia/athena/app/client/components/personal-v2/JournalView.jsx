@@ -1,19 +1,23 @@
 'use client';
 // T-391 Journal, import and reconcile view. The ManualTradeJournal (T-166/T-385, MANUAL records, evidence only) and the
-// Console tradebook import stay reachable here. The nightly reconcile has no backend endpoint yet: it is
-// UNAVAILABLE with its backend ticket, never a made-up "matched".
+// Console tradebook import stay reachable here. The nightly reconcile has no backend endpoint yet: owner 17 Oct, a
+// feature that does not exist takes one short line (detail in its tooltip, no ticket id), never a paragraph or a
+// made-up "matched".
 import {backendFetch} from '@/lib/api-client';
 import ManualTradeJournal from '../ManualTradeJournal';
 import TradebookImport from '../personal/TradebookImport';
-import {unavailableText} from './model';
+import {ticket} from './model';
 import styles from './PersonalTradesV2.module.css';
 
+export const RECONCILE_DETAIL = 'Not built yet: there is no reconcile service. When it exists it will match your Kite fills against the Console '
+  + 'tradebook by trade id, quantity and price, and compare the modelled charges (costs.yaml) with the contract-note total. '
+  + 'It never corrects anything: the Console tradebook and the contract note are the record of truth.';
+
 export function ReconcileBlock() {
-  return <section className={styles.panel} aria-labelledby="pt2-rec" data-testid="reconcile">
-    <h2 id="pt2-rec">Reconcile the day</h2>
-    <p className={styles.warn}>{unavailableText('no reconcile endpoint exists yet', 'T-391.BE2')}</p>
-    <p className={styles.note}>When it exists it will match your Kite fills against the Console tradebook by trade id, quantity and price (matched / unmatched), compare the modelled charges with the contract-note total and show any difference. It never corrects anything (T-376): the Console tradebook and the contract note are the record of truth; charges here are modelled from costs.yaml.</p>
-  </section>;
+  const t = ticket('T-391.BE2');
+  return <p className={styles.dim} data-testid="reconcile" data-state="not-built" data-ticket={t?.id} title={RECONCILE_DETAIL}>
+    {t?.owner || 'Reconcile with the contract note: not available yet'}
+  </p>;
 }
 
 export default function JournalView({onImported, schedule = null}) {

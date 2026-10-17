@@ -444,6 +444,55 @@ def build_rows(registry: dict, files: Files, environ: dict[str, str], environ_sc
     return rows
 
 
+def _anchor_fields(value: Any, is_anchor) -> dict[str, str]:
+    """{'': anchor} for a value that is an anchor, {key: anchor} for a block's top-level anchor values, else {}."""
+    if is_anchor(value):
+        return {"": str(value).strip()}
+    if isinstance(value, dict):
+        return {str(k): str(v).strip() for k, v in value.items() if is_anchor(v)}
+    return {}
+
+
+def resolve_anchors(rows: list[dict], files: Files, now: datetime | None = None) -> None:
+    """Owner 17 Oct (Settings showed 'INDEX.close' as a value): a value that is a session-schedule anchor
+    ('INDEX.close', 'CM_CAS.open', 'FO.close-20m') gets ``resolved`` = the clock time it means for today's session, or
+    for the next trading day when today has none, by market_schedule.resolve_time (the resolver the RiskEngine and the
+    idea gate use). Display only: ``value`` / ``display`` keep the anchor, so snapshots and diffs are unchanged.
+    {session_date, session_is_today, era, fields: {'' | key: {anchor, time ('HH:MM' or None)}}, error?}."""
+    try:
+        if str(MIA_DIR) not in sys.path:
+            sys.path.append(str(MIA_DIR))
+        import market_schedule
+    except Exception:  # noqa: BLE001 - display only: the page shows the time as UNAVAILABLE
+        return
+    todo = [(row, _anchor_fields(row.get("value"), market_schedule.is_anchor)) for row in rows if not row.get("secret")]
+    todo = [(row, fields) for row, fields in todo if fields]
+    if not todo:
+        return
+    sched = market_schedule.load(files.resolve("mia/config/session_schedule.yaml"))
+    today = (now or datetime.now(IST)).astimezone(IST).date()
+    day = today
+    for _ in range(15):   # today if it is a trading day, else the next one (an UNVERIFIED day stops the search there)
+        if sched.is_trading_day(day) is not False:
+            break
+        day += timedelta(days=1)
+    else:
+        day = today
+    era = sched.era_for(day)
+    for row, fields in todo:
+        out = {}
+        for key, anchor in fields.items():
+            try:
+                at = market_schedule.resolve_time(anchor, day, sched)
+            except Exception:  # noqa: BLE001 - an unreadable anchor resolves to nothing (shown as UNAVAILABLE)
+                at = None
+            out[key] = {"anchor": anchor, "time": at.strftime("%H:%M") if at else None}
+        row["resolved"] = {"session_date": day.isoformat(), "session_is_today": day == today,
+                           "era": era.id if era else None, "fields": out}
+        if sched.errors:
+            row["resolved"]["error"] = "; ".join(sched.errors)
+
+
 def mark_changes(rows: list[dict], prev: dict | None, current: dict | None) -> None:
     """changed_since_last_release: now vs the previous different snapshot. changed_since_start: now vs this start."""
     now = values_map(rows)
@@ -479,6 +528,7 @@ def build_overview(registry: dict | None = None, files: Files | None = None, env
     files = files or Files()
     environ = os.environ if environ is None else environ
     rows = build_rows(registry, files, environ, environ_scope)
+    resolve_anchors(rows, files, now)
     config_dir = files.config_dir or (files.root / "mia" / "config")
     versions = config_versions(config_dir)
     current = prev = None

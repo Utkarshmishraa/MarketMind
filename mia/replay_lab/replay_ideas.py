@@ -3,7 +3,7 @@
     python -m replay_lab.replay_ideas --sessions 2026-09-29 2026-09-30 2026-10-01
 
 Writes ideas, events and TEST-labelled approval-inbox items to the replay database configured in
-replay_lab/settings.yaml, plus a validation report under replay_lab/reports/.
+replay_lab/settings.yaml, plus a validation report under the reports home (replay_lab.paths.reports_dir).
 """
 from __future__ import annotations
 
@@ -24,13 +24,14 @@ from orchestrator.ideas.series import IST, Bar, bars_from_kite
 from orchestrator.ideas.simulate import Note, by_session, prior_context, simulate_equity, simulate_options
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.test_mode import status as test_mode_status
+from replay_lab.paths import reports_dir
 from replay_lab.tools.catalogue import _snapshot_as_of, load_contracts, option_underlyings
 from insight_data.gateway_client import historical
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
 UNIVERSE = DATA / "universe"
-REPORTS = ROOT / "reports"
+REPORTS = reports_dir()   # writable data location, never the read-only code tree (replay_lab.paths)
 TERMINAL = {"TARGET_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT"}
 
 

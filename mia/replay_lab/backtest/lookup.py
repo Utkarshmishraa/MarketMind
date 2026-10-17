@@ -86,6 +86,9 @@ def backtest_for(symbol: str | None, family: str | None, side: str | None, kind:
         if not stats:
             return _unavailable("no backtest statistics yet (python -m replay_lab.backtest.cli run)")
         group = f"{family}|{side}"
+        # sessions of this symbol the replay could not evaluate point in time (shown, never counted as a pass)
+        gaps = [r for r in ((stats.get("not_evaluated") or {}).get("rows") or [])
+                if r.get("symbol") == symbol and r.get("layer") in {REAL_OPTION, MODELLED}]
         own = ((stats.get("symbols") or {}).get(symbol) or {}).get(group) or {}
         uni = (stats.get("universe") or {}).get(group) or {}
         layers = {}
@@ -100,7 +103,7 @@ def backtest_for(symbol: str | None, family: str | None, side: str | None, kind:
                                         "holdout": _trim(fam.get("holdout"))}}
         if not layers:
             return _unavailable(f"no backtested trades for {family} {side} in any layer",
-                                generated_at=stats.get("generated_at"))
+                                generated_at=stats.get("generated_at"), not_evaluated=gaps)
         primary = next((k for k in LAYER_ORDER if k in layers and
                         ((layers[k]["symbol"]["development"] or {}).get("n") or 0) > 0), None)
         generated = stats.get("generated_at")
@@ -132,6 +135,6 @@ def backtest_for(symbol: str | None, family: str | None, side: str | None, kind:
                 "symbol": symbol, "family": family, "side": side, "primary": primary, "layers": layers,
                 "generated_at": generated, "config_version": stats.get("config_version"),
                 "costs_version": stats.get("costs_version"), "horizon_sessions": stats.get("horizon_sessions"),
-                "lots": stats.get("lots")}
+                "lots": stats.get("lots"), "not_evaluated": gaps}
     except Exception as exc:  # never break the caller (the inbox)
         return _unavailable(f"backtest lookup failed ({type(exc).__name__})")

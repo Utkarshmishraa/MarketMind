@@ -15,7 +15,8 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
-
+
+
 from orchestrator import stage_timing
 from orchestrator import test_mode
 from orchestrator.candles import Candle
@@ -28,7 +29,9 @@ from orchestrator.inbox import ALERT_ONLY, HELD_BACKTEST, INFO_ONLY, SEGMENTS, f
 from orchestrator.option_charts import chart_projection
 
 REPLAY_DATA = Path(__file__).resolve().parents[2] / "replay_lab" / "data" / "universe"
-REPLAY_REPORTS = Path(__file__).resolve().parents[2] / "replay_lab" / "reports"
+# T-915: reports live in the one configured home (writable data volume in Docker), the same one the writers use
+from replay_lab.paths import reports_dir as _reports_dir
+REPLAY_REPORTS = _reports_dir()
 # T-262: concurrent GET /monitor calls share one computation, and a finished body is reused for this long. A technical
 # cache window (no trading value): the dashboard polls every monitoring.poll_seconds (15 s), so 2 s only coalesces
 # bursts (several tabs and views polling together). Any write through this router ends the window at once.

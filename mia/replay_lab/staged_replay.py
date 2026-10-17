@@ -25,6 +25,7 @@ from orchestrator.ideas.rvol import profile_for
 from orchestrator.ideas.staged import index_levels, simulate_staged, staged_defaults
 from orchestrator.ideas.store import IdeaStore
 from orchestrator.test_mode import status as test_mode_status
+from replay_lab.paths import reports_dir
 from replay_lab.tools.catalogue import load_contracts, option_underlyings
 
 ROOT = Path(__file__).resolve().parent
@@ -32,7 +33,7 @@ DATA = ROOT / "data"
 HISTORY = DATA / "history"
 UNIVERSE = DATA / "universe"
 OPTION_MINUTES = UNIVERSE / "options_minute"
-REPORTS = ROOT / "reports"
+REPORTS = reports_dir()   # writable data location, never the read-only code tree (replay_lab.paths)
 REFERENCE_SYMBOLS = ["NIFTY 50", "TMPV", "APLAPOLLO", "INDHOTEL", "UNOMINDA", "TVSMOTOR", "AXISBANK", "SHRIRAMFIN"]
 
 

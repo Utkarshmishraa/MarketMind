@@ -204,7 +204,8 @@ test('T-584 Personal trades reserves its Today strip while the first positions r
   await expect(loaded.locator('[class*="kpiRow"] > [class*="k"]')).toHaveCount(7);
 });
 
-test('T-636 Personal trades post-close freshness is muted and names the 15:30 close', async ({page}) => {
+// Owner 17 Oct: the session schedule decides closed (F&O closes 15:40 since 3 Aug 2026), so the old '15:30' is gone.
+test('T-636 Personal trades post-close freshness is muted and says the market is closed', async ({page}) => {
   const closedAt = new Date('2026-10-08T15:45:00+05:30');
   const closedPositions = {...POSITIONS, as_of: new Date('2026-10-08T15:39:56+05:30').toISOString(),
     sync: {...POSITIONS.sync, last_ok_sync_at: new Date('2026-10-08T15:39:56+05:30').toISOString(), market: 'CLOSED'}};
@@ -212,7 +213,8 @@ test('T-636 Personal trades post-close freshness is muted and names the 15:30 cl
   await page.clock.setFixedTime(closedAt);
   await mockBackends(page, closedPositions, TRADES, undefined, closedAt);
   await page.goto('/personal-trades?pt=v2');
-  await expect(page.getByText('closed · last 15:30 · fills synced 15:39:56', {exact: true})).toBeVisible({timeout: 30_000});
+  await expect(page.getByText('market closed · fills synced 15:39', {exact: true})).toBeVisible({timeout: 30_000});
+  await expect(page.getByTestId('pt-v2')).not.toContainText('STALE');
 });
 
 test('T-637 a closed trade appears without reload after the in-session 30 s poll', async ({page}) => {

@@ -108,6 +108,5 @@ test('wiring: every desk sound path asks soundOwner(); the frame says hello to i
   assert.match(src, /mm: 'desk-hello'/);
   assert.match(src, /d\.mm !== 'sound-owner'/);
   assert.match(src, /ev\.source !== root\.parent/);
-  assert.match(src, /SOUND_TEST\.forEach\(\(n, i\) => setTimeout\(\(\) => play\(n, 1, at\[i\]\.times\)/);
   assert.match(src, /DESK_POLL\.subscribe\(MONITOR_URL, MONITOR_MS,[\s\S]*whileHidden: true/);
 });

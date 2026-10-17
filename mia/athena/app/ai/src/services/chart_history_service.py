@@ -74,7 +74,6 @@ RANGE_INTERVALS: dict[str, list[str]] = {
     "5Y": ["day"],
     "MAX": ["day"],
 }
-INDEX_TOKENS: dict[str, int] = {"NIFTY": 256265, "BANKNIFTY": 260105, "FINNIFTY": 257801}
 MAX_CACHED_ROWS = 80_000          # per symbol+interval file (minute candles: ~ 200 sessions)
 _limiter = RateLimiter(calls_per_second=2.5)
 # T-794: when the cache's tail was last refetched from Kite, per (cache dir, symbol, interval). The chart's 52-week /
@@ -111,14 +110,57 @@ class KiteHistoryError(RuntimeError):
 
 # ----------------------------------------------------------------------------- symbols and credentials
 
+# T-916 (owner 17 Oct: "No Kite instrument token for 'MIDCPNIFTY'"): index names come from the ONE map,
+# market_contracts/kite_names.py (T-905). The chart's own three-entry token map missed MIDCPNIFTY and SENSEX and sent
+# them to the equity lookup under their F&O root, which Kite's NSE/BSE dump does not list (it lists the spot as
+# "NIFTY MID SELECT", segment INDICES). /opt/mia (the mia root) is on PYTHONPATH in the Docker image and in tests; a
+# checkout without it loads the same file by path (never a copy).
+try:
+    from market_contracts import kite_names as _kite_names
+except ImportError:  # pragma: no cover - mia root not on sys.path
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("market_contracts_kite_names",
+                                         Path(__file__).resolve().parents[5] / "market_contracts" / "kite_names.py")
+    _kite_names = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_kite_names)
+
+
 def is_index(symbol: str) -> bool:
-    return symbol.strip().upper() in INDEX_TOKENS
+    """An index in any alias form (NIFTY, "NIFTY 50", MIDCPNIFTY, "NSE:NIFTY BANK", SENSEX ...)."""
+    return _kite_names.is_index(symbol)
+
+
+def index_instrument(symbol: str) -> tuple[str, str] | None:
+    """(spot tradingsymbol, exchange) of an index as Kite's instrument dump lists it: MIDCPNIFTY -> ("NIFTY MID
+    SELECT", "NSE"), SENSEX -> ("SENSEX", "BSE"); None for anything else."""
+    root = _kite_names.index_root(symbol)
+    if root is None:
+        return None
+    return _kite_names.index_spot_name(root), _kite_names.INDEX_EXCHANGE.get(root, "NSE")
+
+
+def resolve_index_token(symbol: str, api_key: str, access_token: str, *,
+                        loader: Callable[[str, str, str], dict[int, dict]] | None = None) -> tuple[int | None, str]:
+    """(token, exchange) of an index from TODAY's Kite NSE/BSE dump by its spot tradingsymbol; (None, reason)
+    otherwise. Raises KiteHistoryError 503 when the Kite session is not valid."""
+    spot, exchange = index_instrument(symbol) or (symbol.strip().upper(), "NSE")
+    loader = loader or _load_instruments
+    try:
+        rows = loader(exchange, api_key, access_token)
+    except Exception as exc:
+        if type(exc).__name__ == "KiteSessionInvalid":
+            raise KiteHistoryError("Zerodha session expired. Reconnect Kite in Settings.", 503) from exc
+        rows = {}
+    if not rows:
+        return None, f"the Kite {exchange} instrument list could not be read"
+    token = _symbol_index(exchange, rows).get(spot)
+    if token:
+        return int(token), exchange
+    return None, f"index '{spot}' is not in today's Kite {exchange} instrument list"
 
 
 def resolve_token(symbol: str, exchange_hint: str = "") -> int | None:
     s = symbol.strip().upper()
-    if s in INDEX_TOKENS:
-        return INDEX_TOKENS[s]
     try:
         from src.services.candle_sync import _instrument_token_for
         return _instrument_token_for(s, exchange_hint=exchange_hint)
@@ -448,7 +490,9 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
     tok: int | None = None
     if windows:
         tok, why = token, ""
-        if tok is None and symbol not in INDEX_TOKENS and (exchange in DERIVATIVE_EXCHANGES or looks_like_derivative(symbol)):
+        if tok is None and is_index(symbol):   # T-916: every index through the one name map, by its spot name
+            tok, why = await asyncio.to_thread(resolve_index_token, symbol, "", "", loader=instruments_loader)
+        elif tok is None and (exchange in DERIVATIVE_EXCHANGES or looks_like_derivative(symbol)):
             tok, why = await asyncio.to_thread(resolve_derivative_token, symbol, exchange, "", "",
                                                loader=instruments_loader)
         elif tok is None:

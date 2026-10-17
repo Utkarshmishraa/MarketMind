@@ -5,8 +5,8 @@ import Link from 'next/link';
 import styles from './CriticalBanner.module.css';
 import {bannerLine, canAcknowledge} from './model';
 
-export default function CriticalBanner({items = [], readOnly, onAck = () => {}, showDeskLink = true, soundBlocked = false,
-  onEnableSound = () => {}, announce = ''}) {
+// T-909: no sound button here (the one sound on / off button is in the top bar); a blocked sound is a note pointing at it.
+export default function CriticalBanner({items = [], readOnly, onAck = () => {}, showDeskLink = true, soundBlocked = false, announce = ''}) {
   const top = items[0] || null;
   return (
     <>
@@ -18,8 +18,8 @@ export default function CriticalBanner({items = [], readOnly, onAck = () => {}, 
           <span className={styles.text} data-testid="global-alert-visible-text" aria-hidden="true" title={top.ageTitle || top.text}>{bannerLine(top)}</span>
           {items.length > 1 ? <span className={styles.more}>+{items.length - 1} more</span> : null}
           {soundBlocked ? (
-            <button type="button" className={styles.btn} onClick={onEnableSound} title="Browsers need one click before a page may play sound">
-              Enable sound</button>
+            <span className={styles.note} data-testid="global-alert-sound-note" title="Browsers need one click before a page may play sound">
+              Sound blocked: click Enable sound in the top bar</span>
           ) : null}
           {showDeskLink ? <Link className={styles.btn} href="/orchestrator">Show on the desk</Link> : null}
           {canAcknowledge(readOnly) ? (

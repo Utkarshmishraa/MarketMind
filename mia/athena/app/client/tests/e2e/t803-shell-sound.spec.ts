@@ -55,7 +55,7 @@ for (const gesture of ['pointerdown', 'keydown', 'before-frame-load']) {
   test(`T-803 shell forwards ${gesture} once to its same-origin Desk`, async ({page}) => {
     const release = await setup(page, gesture === 'before-frame-load');
     if (gesture !== 'before-frame-load') {
-      await expect(page.frameLocator('iframe').locator('#fx-ctl')).toBeVisible();
+      await expect(page.frameLocator('iframe').locator('#fx-banner')).toBeAttached();   // T-909: the framed Desk has no sound control
       await page.evaluate(() => {
         const target = document.querySelector('iframe')!.contentWindow!;
         const send = target.postMessage.bind(target);
@@ -70,7 +70,7 @@ for (const gesture of ['pointerdown', 'keydown', 'before-frame-load']) {
     else await page.locator('[data-chip="clock"]').click(); // shell clock, never the iframe
     release();
     const frame = page.frameLocator('iframe[title="Market Orchestrator dashboard"]');
-    await expect(frame.locator('#fx-ctl')).toBeVisible();
+    await expect(frame.locator('#fx-banner')).toBeAttached();
     const desk = page.frames().find(f => f.url().endsWith('/orchestrator-ui'))!;
     await expect.poll(() => desk.evaluate(() => (window as any).__shellMessages)).toEqual([
       {data: {mm:'shell-gesture', v:1}, origin:new URL(page.url()).origin, parent:true}
@@ -88,33 +88,40 @@ for (const gesture of ['pointerdown', 'keydown', 'before-frame-load']) {
   });
 }
 
-test('T-803 a shell click unlocks the real Desk Sound test without Enable sound', async ({page}) => {
+// T-909: the Desk's own Enable sound / Sound test are gone; the shell's ONE top-bar button shows the state instead.
+const shellSound = (page: Page) => page.getByTestId('shell-strip').locator('[data-control="sound"]');
+
+test('T-803 a shell click unlocks the real Desk sounds without Enable sound', async ({page}) => {
   await setup(page);
   const frame = page.frameLocator('iframe[title="Market Orchestrator dashboard"]');
-  await expect(frame.getByRole('button', {name:'Enable sound', exact:true})).toBeVisible();
+  await expect(frame.locator('#fx-banner')).toBeAttached();
+  await expect(shellSound(page)).toHaveAttribute('data-sound', 'blocked');
   await page.locator('[data-chip="clock"]').click();
-  await expect(frame.getByRole('button', {name:'Enable sound', exact:true})).toBeHidden();
+  await expect(shellSound(page)).toHaveAttribute('data-sound', 'on');
+  await expect(frame.getByRole('button', {name:'Enable sound', exact:true})).toHaveCount(0);
   const desk = page.frames().find(f => f.url().endsWith('/orchestrator-ui'))!;
-  // Calling click() in the DOM introduces no trusted pointer/key gesture inside the frame.
-  await desk.evaluate(() => (document.querySelector('.fx-test') as HTMLButtonElement).click());
+  await expect.poll(() => desk.evaluate(() => (window as any).MIA_ALERT_FX.soundOn())).toBe(true);
+  // A script call introduces no trusted pointer/key gesture inside the frame (the removed Sound test's sounds, in order).
+  await desk.evaluate(() => { const fx = (window as any).MIA_ALERT_FX; fx.play('siren', 2); fx.play('coins'); fx.play('chime'); });
   await page.clock.runFor(10000);
   // T-803 RECURRING: the frame's own audio cannot unlock from a shell click (modelled autoplay rule), so the Desk's
   // sounds play through the shell's unlocked audio: the oscillators run in the shell window, none in the frame.
   await expect.poll(() => page.evaluate(() => (window as any).__osc)).toBe(19); // siren twice + coins + chime
   expect(await desk.evaluate(() => (window as any).__osc)).toBe(0);
   expect(await desk.evaluate(() => (window as any).__frameGestures)).toBe(0);
-  expect(await desk.evaluate(() => (window as any).MIA_ALERT_FX.prefs())).toMatchObject({muted:false, volume:0.4});
+  expect(await desk.evaluate(() => (window as any).MIA_ALERT_FX.prefs())).toEqual({muted:false});   // T-909: the old saved volume is ignored
 });
 
 
 test('T-803 unlocking from the shell preserves an existing saved mute', async ({page}) => {
   await setup(page, false, true);
   const frame = page.frameLocator('iframe[title="Market Orchestrator dashboard"]');
-  await expect(frame.getByRole('button', {name:'Enable sound', exact:true})).toBeVisible();
+  await expect(frame.locator('#fx-banner')).toBeAttached();
+  await expect(shellSound(page)).toHaveAttribute('data-sound', 'off');
   await page.locator('[data-chip="clock"]').click();
-  await expect(frame.getByRole('button', {name:'Enable sound', exact:true})).toBeHidden();
+  await expect(shellSound(page)).toHaveAttribute('data-sound', 'off');   // a page click unlocks audio, never turns sound on
   const desk = page.frames().find(f => f.url().endsWith('/orchestrator-ui'))!;
-  expect(await desk.evaluate(() => (window as any).MIA_ALERT_FX.prefs())).toMatchObject({muted:true, volume:0.4});
+  expect(await desk.evaluate(() => (window as any).MIA_ALERT_FX.prefs())).toEqual({muted:true});
   expect(await desk.evaluate(() => (window as any).__osc)).toBe(0);
 });
 
@@ -127,8 +134,9 @@ test('T-803 opening the Desk from another page needs no Enable sound', async ({p
   await expect(page.locator('[data-chip="clock"]')).toBeVisible();
   await page.getByRole('link', {name: 'Desk', exact: true}).first().click();   // the only gesture: a shell nav click
   const frame = page.frameLocator('iframe[title="Market Orchestrator dashboard"]');
-  await expect(frame.locator('#fx-ctl')).toBeVisible();
-  await expect(frame.getByRole('button', {name: 'Enable sound', exact: true})).toBeHidden();
+  await expect(frame.locator('#fx-banner')).toBeAttached();
+  await expect(frame.getByRole('button', {name: 'Enable sound', exact: true})).toHaveCount(0);
+  await expect(shellSound(page)).toHaveAttribute('data-sound', 'on');   // T-909: the top-bar button needs no second click
   const desk = page.frames().find(f => f.url().endsWith('/orchestrator-ui'))!;
   expect(await desk.evaluate(() => (window as any).__frameGestures)).toBe(0);
 });

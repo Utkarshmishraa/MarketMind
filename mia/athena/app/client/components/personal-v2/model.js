@@ -9,6 +9,7 @@ import {
   DASH, aggregatePnlContract, displayNameOf, fmtInt, fmtPrice, fmtRMultiple, fmtRupees, isNum, kiteSymbol,
 } from '@/lib/personal-trades';
 import {positionPriceStatus} from './live-prices';
+import {hmText, nearestSession, phaseAt} from '../dashboard-v2/schedule';
 
 const num = v => (isNum(v) ? Number(v) : null);
 const openPnlOf = p => num(p?.gross_since_entry);
@@ -25,7 +26,7 @@ export const UNKNOWN = 'UNKNOWN';
 export const BACKEND_TICKETS = Object.freeze([
   {id: 'T-391.3', field: 'alert / Orchestrator idea link on a personal leg (idea id, alert time, idea entry, approval time)', where: 'steps 1, 2, 3, 5; chase check; chased-fill cost'},
   {id: 'T-391.BE1', field: 'per-fill list on each leg (time, side, qty, price, trade id)', where: 'step 6 fills table; partial-exit orders'},
-  {id: 'T-391.BE2', field: 'nightly reconcile endpoint (Kite fills vs Console tradebook by trade id, qty, price; modelled charges vs contract note)', where: 'Reconcile block and strip state'},
+  {id: 'T-391.BE2', field: 'nightly reconcile endpoint (Kite fills vs Console tradebook by trade id, qty, price; modelled charges vs contract note)', where: 'Reconcile block and strip state', owner: 'Reconcile with the contract note: not available yet'},
   {id: 'T-391.BE3', field: 'exit source on a closed leg (your order / broker MIS square-off) and the RMS charge in the net', where: 'fact "exit by broker square-off"'},
   {id: 'T-391.BE4', field: 'MAE / MFE and price after the exit on a closed leg', where: 'step 7'},
   {id: 'T-391.BE5', field: 'levels_at_entry on every leg (open view and closed history)', where: 'stop recorded at entry on open legs'},
@@ -221,17 +222,51 @@ export function physicalSettlementNote(p = {}, config = {}) {
   return 'Stock option: physically settled if held in the money at expiry (R-16)';
 }
 
+// ── market session (owner 17 Oct: "STALE · fills synced 11:08" on a Saturday) ────────────────────────────────────
+// Whether the exchange session is running, from the session schedule and the NSE holiday calendar the page already loads
+// (server-config.js -> config.schedule / config.calendar), by the Dashboard's phaseAt. The old check was the clock alone
+// (istHMS(now) >= '15:30:00'), so a weekend or holiday morning counted as "in session" and fills older than
+// quote_stale_seconds read STALE; it also named a 15:30 close although F&O trades to 15:40 since 3 Aug 2026.
+const IN_SESSION = new Set(['OPENING', 'SESSION', 'AUCTION', 'POSTAUCTION']);
+const OUT_OF_SESSION = new Set(['EARLY', 'PREOPEN', 'CLOSED', 'WEEKEND', 'HOLIDAY']);
+const sessionDay = iso => (/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))
+  ? new Date(`${iso}T12:00:00+05:30`).toLocaleDateString('en-IN', {weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata'}) : null);
+/**
+ * {state: 'open' | 'closed' | 'unknown', closed, phase, title}. 'unknown' (schedule unreadable, day UNVERIFIED) never
+ * claims "closed": the page then keeps its STALE warning, the safe side.
+ */
+export function marketSession(config, now = Date.now()) {
+  if (!config?.schedule) return {state: 'unknown', closed: false, phase: null, title: 'Market session unknown: session schedule unreadable.'};
+  let phase = null;
+  try { phase = phaseAt({schedule: config.schedule, calendar: config.calendar, rules: {}}, now); } catch { phase = null; }
+  const id = phase?.id || null;
+  if (IN_SESSION.has(id)) return {state: 'open', closed: false, phase: id, title: ''};
+  if (!OUT_OF_SESSION.has(id)) return {state: 'unknown', closed: false, phase: id, title: `Market session unknown${phase?.reason ? `: ${phase.reason}` : ''}.`};
+  const t = phase.times || {};
+  const next = id === 'WEEKEND' || id === 'HOLIDAY' || id === 'CLOSED' ? sessionDay(phase.next || nearestSession(config.schedule, config.calendar, phase.date, 1)) : null;
+  const why = id === 'WEEKEND' ? 'Weekend: no NSE session today'
+    : id === 'HOLIDAY' ? 'NSE holiday: no session today'
+      : id === 'CLOSED' ? `F&O closed at ${t.foCont ? hmText(t.foCont[1]) : 'the close (time UNAVAILABLE)'} today`
+        : `Before the open${t.open != null ? ` at ${hmText(t.open)}` : ''}`;
+  return {state: 'closed', closed: true, phase: id,
+    title: `${why}${next ? `; next session ${next}` : ''}. Nothing trades, so fills and prices are as of the last read, not stale (config/session_schedule.yaml, market_calendar.json).`};
+}
+
 // ── Strip ──────────────────────────────────────────────────────────────────────────────────────────────────────
-/** The day's figures. Risk and realised net come from the Orchestrator risk-day response (T-400). */
-export function stripFigures({day, positions, riskDay, riskDayError, sync, asOf, now = Date.now(), staleSeconds} = {}) {
+/**
+ * The day's figures. Risk and realised net come from the Orchestrator risk-day response (T-400). `market` =
+ * marketSession(config, now): outside a session the fills are as of the last read and never STALE.
+ */
+export function stripFigures({day, positions, riskDay, riskDayError, sync, asOf, now = Date.now(), staleSeconds, market = null} = {}) {
   // the last SUCCESSFUL Kite read (a failed read also stamps last_sync_at, which would hide the real age)
   // last_sync_at is only a fallback for an older Tracker that does not send last_ok_sync_at at all; when the key is
   // present but null (no successful read since a restart) there is no age to show.
   const lastSync = (sync && 'last_ok_sync_at' in sync) ? (sync.last_ok_sync_at || null) : (sync?.last_sync_at || null);
   const reading = timestampAge(lastSync, now);
   const age = reading.seconds;
-  const stale = isNum(age) && isNum(staleSeconds) && age > Number(staleSeconds);
-  const out = {lastSync, age, stale, asOf, ...(reading.title ? {ageTitle: reading.title} : {})};
+  const marketClosed = Boolean(market?.closed);
+  const stale = !marketClosed && isNum(age) && isNum(staleSeconds) && age > Number(staleSeconds);
+  const out = {lastSync, age, stale, marketClosed, marketTitle: market?.title || '', asOf, ...(reading.title ? {ageTitle: reading.title} : {})};
   const dayKey = new Date(Number(now) + 330 * 60_000).toISOString().slice(0, 10);
   const closedToday = (Array.isArray(positions) ? positions : []).filter(p => {
     if (p?.status !== 'CLOSED') return false;
@@ -391,7 +426,7 @@ export function writeBandOpen(v, storage) {
 export function bandLine(strip, {afterClose = false} = {}) {
   if (!strip) return {parts: [], warn: false, title: ''};
   const r = strip.risk || {};
-  const stale = Boolean(strip.stale) && !afterClose;
+  const stale = Boolean(strip.stale) && !afterClose && !strip.marketClosed;
   const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
   const parts = [
     {key: 'realised', label: strip.realised?.label || 'Realised today', value: fmtRupees(strip.realised?.value), tone: tone(strip.realised?.value)},

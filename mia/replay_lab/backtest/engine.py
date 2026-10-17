@@ -325,6 +325,50 @@ def _record_rejection(rows: list[dict] | None, layer: str, interval: str, symbol
                  "reason_code": reason_code, "reason": reason, "inputs": inputs})
 
 
+NO_POINT_IN_TIME_CATALOGUE = "NO_POINT_IN_TIME_CATALOGUE"
+NOT_LISTED_AT_SESSION = "NOT_LISTED_AT_SESSION"
+NO_POINT_IN_TIME_UNIVERSE = "NO_POINT_IN_TIME_UNIVERSE"
+NOT_EVALUATED_REASONS = {
+    NO_POINT_IN_TIME_CATALOGUE: "no NFO catalogue snapshot existed by the session open (snapshots start later); "
+                                "a later catalogue is never used, so the session is not evaluated",
+    NOT_LISTED_AT_SESSION: "the underlying is not in the NFO catalogue snapshot in force at the session open",
+    NO_POINT_IN_TIME_UNIVERSE: "no NIFTY Total Market snapshot existed by the session open; a later universe is "
+                               "never used, so the session is not evaluated",
+}
+
+
+def _record_not_evaluated(sink: dict | None, layer: str, symbol: str, session: date, reason_code: str) -> None:
+    """Coverage gap: a (layer, symbol, session) the replay could not evaluate without look-ahead (17 Oct 2026: one
+    such session aborted the whole nightly run). Aggregated per (layer, symbol, reason); never counted as a pass.
+    A caller without a sink cannot record the gap, so it is refused (raised) rather than skipped silently."""
+    if sink is None:
+        raise ValueError(f"{layer} {symbol} {session.isoformat()}: {NOT_EVALUATED_REASONS[reason_code]}; "
+                         "refusing a backtest that would use a later catalogue (pass a not_evaluated sink to record "
+                         "and skip it)")
+    key = (layer, symbol, reason_code)
+    row = sink.get(key)
+    day = session.isoformat()
+    if row is None:
+        sink[key] = {"layer": layer, "symbol": symbol, "status": "NOT_EVALUATED", "reason_code": reason_code,
+                     "reason": NOT_EVALUATED_REASONS[reason_code], "sessions": 1, "from": day, "to": day}
+        return
+    row["sessions"] += 1
+    row["from"], row["to"] = min(row["from"], day), max(row["to"], day)
+
+
+def not_evaluated_summary(rows: list[dict]) -> dict:
+    """Run-summary block: totals by reason and layer plus the per-symbol rows (stats.json ``not_evaluated``)."""
+    by_reason: dict[str, int] = {}
+    by_layer: dict[str, int] = {}
+    for r in rows:
+        by_reason[r["reason_code"]] = by_reason.get(r["reason_code"], 0) + r["sessions"]
+        by_layer[r["layer"]] = by_layer.get(r["layer"], 0) + r["sessions"]
+    return {"status": "NOT_EVALUATED", "symbol_sessions": sum(r["sessions"] for r in rows),
+            "symbols": len({(r["layer"], r["symbol"]) for r in rows}), "by_reason": by_reason, "by_layer": by_layer,
+            "reasons": {code: NOT_EVALUATED_REASONS[code] for code in sorted(by_reason)},
+            "rows": sorted(rows, key=lambda r: (r["layer"], r["symbol"], r["reason_code"]))}
+
+
 def _contract_inputs(contract: Contract) -> dict:
     return {"tradingsymbol": contract.tradingsymbol, "instrument_token": contract.instrument_token,
             "underlying": contract.underlying, "expiry": contract.expiry.isoformat(), "strike": contract.strike,
@@ -451,8 +495,12 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
 
 
 def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], str | None],
-                       rejected_candidates: list[dict] | None = None) -> list[dict]:
-    """REAL_OPTION layer: the engines on real 1-minute premiums of live (catalogued) contracts."""
+                       rejected_candidates: list[dict] | None = None,
+                       not_evaluated: dict | None = None) -> list[dict]:
+    """REAL_OPTION layer: the engines on real 1-minute premiums of live (catalogued) contracts.
+
+    Point in time: a session is replayed only on the catalogue snapshot in force at its open. A session with none
+    is NOT_EVALUATED (recorded in ``not_evaluated`` with its reason) and skipped; a later catalogue is never used."""
     cache = ctx.cache
     symbol = nse_symbol(underlying, ctx.config)
     minutes_bars = cache.bars("minute", symbol)
@@ -475,10 +523,12 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
     first_option = None
     for session in sessions:
         cutoff = datetime.combine(session, SESSION_OPEN, IST)
-        catalogue = cache.contracts(as_of=cutoff).get(underlying, [])
+        snapshot = cache.contracts(as_of=cutoff)
+        catalogue = snapshot.get(underlying, [])
         if not catalogue:
-            raise ValueError(f"No NFO catalogue snapshot for {underlying} was available by {cutoff.isoformat()}; "
-                             "refusing a backtest that would use a later catalogue")
+            _record_not_evaluated(not_evaluated, REAL_OPTION, underlying, session,
+                                  NOT_LISTED_AT_SESSION if snapshot else NO_POINT_IN_TIME_CATALOGUE)
+            continue
         contracts_by_session[session] = catalogue
         for contract in catalogue:  # only contracts listed at that session's open can enter the replay
             bars = option_bars(contract) if contract.tradingsymbol in loaded or _has_file(cache, contract.tradingsymbol) else []
@@ -489,9 +539,9 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
     trades: list[dict] = []
     busy_until: datetime | None = None
     for session in sessions:
-        if session < first_option:
+        contracts = contracts_by_session.get(session)
+        if session < first_option or contracts is None:   # None: NOT_EVALUATED above (no point-in-time catalogue)
             continue
-        contracts = contracts_by_session[session]
         prior = [s for s in daily_sessions if s < session]
         if not prior:
             continue
@@ -650,7 +700,7 @@ def equity_universe(ctx: "Context", symbols: list[str] | None = None) -> list[st
 
 
 def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | None],
-                  rejected_candidates: list[dict] | None = None) -> list[dict]:
+                  rejected_candidates: list[dict] | None = None, not_evaluated: dict | None = None) -> list[dict]:
     """EQUITY layer for one stock: the live equity engine on resampled bars, labelled with cash costs."""
     eq, cache = ctx.equity, ctx.cache
     source = str(eq.get("source_interval", "5minute"))
@@ -673,9 +723,9 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
         for session in sessions:
             cutoff = datetime.combine(session, SESSION_OPEN, IST)
             members = total_market_symbols(cache.root, ctx.config, as_of=cutoff)
-            if not members:
-                raise ValueError(f"No NIFTY Total Market catalogue snapshot was available by {cutoff.isoformat()}; "
-                                 "refusing a backtest that would use a later universe")
+            if not members:   # never a later universe: the session is NOT_EVALUATED, recorded, not eligible
+                _record_not_evaluated(not_evaluated, EQUITY, symbol, session, NO_POINT_IN_TIME_UNIVERSE)
+                continue
             if symbol in members:
                 eligible_sessions.add(session)
     horizon = int(eq.get("horizon_sessions") or ctx.horizon)
@@ -872,9 +922,10 @@ def regime_labeller(ctx: Context) -> Callable[[date], str | None]:
 def run(config: dict | None = None, root: Path | None = None, symbols: list[str] | None = None,
         intervals: list[str] | None = None, layers: list[str] | None = None,
         progress: Callable[[str], None] | None = None, regime_rows: list | None = None,
-        rejected_candidates: list[dict] | None = None) -> list[dict]:
+        rejected_candidates: list[dict] | None = None, not_evaluated: list[dict] | None = None) -> list[dict]:
     """Replay every layer; each trade is annotated with its regime cell. When ``regime_rows`` is a list it receives
-    one regime record per traded session (for the gate cache's regime_daily table)."""
+    one regime record per traded session (for the gate cache's regime_daily table). When ``not_evaluated`` is a list
+    it receives one row per (layer, symbol, reason) the replay could not evaluate point in time."""
     config = config or load_config()
     root = Path(root or data_root(config) or "")
     cache = Cache(root, config)
@@ -886,6 +937,7 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
                         + ([EQUITY] if ctx.equity.get("enabled") else []))
     universe = symbols or cache.underlyings()
     trades: list[dict] = []
+    gaps: dict = {}
     if MODELLED in layers or REAL_OPTION in layers:
         for i, underlying in enumerate(universe, 1):
             found: list[dict] = []
@@ -893,14 +945,14 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
                 for interval in intervals:
                     found += modelled_trades(ctx, underlying, interval, regime, rejected_candidates)
             if REAL_OPTION in layers:
-                found += real_option_trades(ctx, underlying, regime, rejected_candidates)
+                found += real_option_trades(ctx, underlying, regime, rejected_candidates, gaps)
             trades += found
             if progress:
                 progress(f"{i}/{len(universe)} {underlying}: {len(found)} trades")
     if EQUITY in layers and ctx.families & set(EQUITY_FAMILIES):
         stocks = equity_universe(ctx, symbols)
         for i, symbol in enumerate(stocks, 1):
-            found = equity_trades(ctx, symbol, regime, rejected_candidates)
+            found = equity_trades(ctx, symbol, regime, rejected_candidates, gaps)
             trades += found
             if progress and (found or i % 50 == 0 or i == len(stocks)):
                 progress(f"equity {i}/{len(stocks)} {symbol}: {len(found)} trades")
@@ -910,6 +962,8 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
             regimes.annotate(t)
         if regime_rows is not None:
             regime_rows.extend(regimes.daily_rows(sorted({date.fromisoformat(t["session"]) for t in trades})))
+    if not_evaluated is not None:
+        not_evaluated.extend(gaps.values())
     return trades
 
 

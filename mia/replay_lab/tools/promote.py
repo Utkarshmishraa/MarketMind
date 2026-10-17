@@ -11,7 +11,7 @@ costs (replay_lab/outcomes.py, config/costs.yaml):
 4. minimum samples from ``config/validation.yaml``.
 
 Verdict: PROMOTE_CANDIDATE (every check passes), REJECT (a check fails), INSUFFICIENT_SAMPLE (too few sessions
-or trades to judge). Writes ``reports/promotion_<name>.json`` and ``.md``.
+or trades to judge). Writes ``promotion_<name>.json`` and ``.md`` under the reports home (replay_lab.paths.reports_dir).
 
 Two ways to supply results:
 
@@ -36,6 +36,7 @@ from typing import Any
 
 import yaml
 
+from replay_lab.paths import reports_dir
 from replay_lab.splits import calibration_sessions, embargo_sessions, embargoed_split, load_validation, walk_forward
 from replay_lab.tools.scoreboard import (IST, LAB, PremiumBars, equity_stats, label_trades, load_configs,
                                          mia_trades)
@@ -208,7 +209,7 @@ def main() -> None:
     parser.add_argument("--sessions", nargs="*", help="sessions to judge (default: all sessions in the ledgers)")
     parser.add_argument("--population", choices=["notified", "all"], default="notified")
     parser.add_argument("--data-dir", default=str(LAB / "data"))
-    parser.add_argument("--out", default=str(LAB / "reports"))
+    parser.add_argument("--out", default=str(reports_dir()), help="default: replay_lab.paths.reports_dir()")
     args = parser.parse_args()
     cfg = load_configs()
     validation = load_validation()

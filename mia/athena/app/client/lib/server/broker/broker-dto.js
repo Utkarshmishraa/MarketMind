@@ -39,6 +39,10 @@ export function kiteStatusDto(value) {
     tokenUnverified: source.tokenUnverified === true,
     tokenValid: source.tokenValid === true,
     apiKeyHint: typeof source.apiKeyHint === 'string' ? source.apiKeyHint : '',
+    // T-839: the login time behind the top bar's "Kite since HH:MM" chip (Athena sends it only while the token is
+    // valid). Dropping it here left the chip blank live while the tests, which mocked this route, passed.
+    connectedSince: typeof source.connectedSince === 'string' && Number.isFinite(Date.parse(source.connectedSince))
+      ? source.connectedSince : null,
   };
 }
 

@@ -5,6 +5,67 @@ import {hm, hmText, istNow, phaseAt} from '../dashboard-v2/schedule';
 
 export const UNAVAILABLE = 'UNAVAILABLE';
 
+// ── plain words (owner R-105, 17 Oct: no internal ticket or decision ids on the owner's screen) ─────────────────────
+// Registry and teaching text cite their tickets ("(T-882)", "T-874: ...", "D-006"). plainWords drops those ids from the
+// visible text and returns them as `refs`, so a page can keep them in a tooltip / data attribute for developers.
+// Domain terms such as E-5 (sessions to expiry) are not ids and stay.
+const REF = /\b(?:T|R|D|Q|S|L|B|C|F|I|RV|SSOT|XD)-\d{1,4}(?:\.[A-Za-z0-9]+)*(?:\s+section\s+\d+(?:\.\d+)*)?(?![\w-])/g;
+const MARK = '\u0000';
+export function plainWords(text) {
+  const raw = text === null || text === undefined ? '' : String(text);
+  const refs = raw.match(REF) || [];
+  if (!refs.length) return {text: raw, refs: []};
+  const t = raw.replace(REF, MARK)
+    .replace(/\u0000(?:\s*(?:[,/;]|and|or)\s*\u0000)+/g, MARK)   // "T-362 / D-006", "T-362, B-004"
+    .replace(/\(\s*\u0000\s*\)/g, '')                            // "(T-882)"
+    .replace(/\(\s*\u0000\s*[,;:]?\s*/g, '(')                     // "(T-362 expiry check" -> "(expiry check"
+    .replace(/\s*[,;]?\s*\u0000\s*\)/g, ')')                      // "(removed, T-882)" -> "(removed)"
+    .replace(/(^|[.;!?]\s+)\u0000\s*:\s*/g, '$1')                  // "T-874: a personal limit" at a sentence start
+    .replace(/\s*[,;]?\s*\u0000\s*([.;:])/g, '$1')                 // ", T-345." -> "."
+    .replace(/\s*\u0000\s*/g, ' ')
+    .replace(/\(\s*\)/g, '')
+    .replace(/\s+([.,;:)])/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s*[,;:/]\s*$/, '')
+    .trim();
+  return {text: t, refs};
+}
+/** The ids plainWords removed, for a tooltip ('' when none). */
+export const refsTitle = (refs) => (refs && refs.length ? `References: ${[...new Set(refs)].join(', ')}` : '');
+
+// ── session-schedule anchors (owner 17 Oct: show the time, the anchor only in the tooltip) ──────────────────────────
+// The Orchestrator resolves an anchor value ('INDEX.close') for today's session, or the next trading day, with
+// market_schedule.resolve_time (settings_overview.resolve_anchors): row.resolved.fields[''|key] = {anchor, time}.
+const ANCHOR_RE = /^(CM_CAS|CM_NONCAS|FO|INDEX)\.(open|close|official_close)(?:\s*[+-]\s*\d{1,3}m)?$/;
+export const isAnchor = v => typeof v === 'string' && ANCHOR_RE.test(v.trim());
+const ANCHOR_WORDS = {
+  'INDEX.close': 'when the index spot freezes for the closing auction',
+  'CM_CAS.close': 'when continuous cash trading in F&O stocks ends',
+  'CM_CAS.open': 'the cash market open',
+  'FO.close': 'the F&O close',
+};
+const dayWords = iso => {
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(String(iso || '')) ? new Date(`${iso}T12:00:00+05:30`) : null;
+  return d ? d.toLocaleDateString('en-IN', {weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata'}) : null;
+};
+/**
+ * {text, title, when}: the clock time a registry value means. `field` = '' for a value that is itself an anchor, or the
+ * key inside a block (time_stop.last_exit_ist). A literal 'HH:MM' is shown as it is. An anchor the server did not
+ * resolve is UNAVAILABLE (never the raw anchor).
+ */
+export function anchoredTime(row, field = '') {
+  const raw = field ? row?.value?.[field] : row?.value;
+  if (!isAnchor(raw)) return {text: raw === null || raw === undefined ? null : String(raw), title: '', when: ''};
+  const anchor = String(raw).trim();
+  const res = row?.resolved;
+  const hit = res?.fields?.[field];
+  const day = dayWords(res?.session_date);
+  const meaning = ANCHOR_WORDS[anchor] ? `${ANCHOR_WORDS[anchor]}; ` : '';
+  const title = `${meaning}session-schedule anchor ${anchor}${res?.era ? ` (era ${res.era})` : ''}${day ? `, resolved for ${day}` : ''} (config/session_schedule.yaml)`;
+  if (!hit?.time) return {text: `${UNAVAILABLE} (time not resolved${res?.error ? `: ${res.error}` : ''})`, title, when: ''};
+  return {text: hit.time, title, when: res.session_is_today ? 'today' : day ? `next session, ${day}` : 'next session'};
+}
+
 // ── Kite session (trader review must-fix 3) ──────────────────────────────────────────────────────────────────────────
 // Primary source: Kite Connect v3 "User" docs say the access token expires at 6 AM on the next day.
 export const KITE_DOC = Object.freeze({
@@ -123,7 +184,7 @@ export const CHIP_HELP = {
   NEVER: 'A gate that blocks with no override: no written reason can approve (risk.yaml idea_gate.non_overridable_checks).',
   OVERRIDE: 'A gate that blocks approval unless you write a reason; the reason is logged and reviewed (risk.yaml idea_gate.min_override_chars).',
   ENFORCED: 'Code reads this value and acts on it (blocks, limits, schedules or delivers).',
-  ADVISORY: 'Shown, never blocks (D-006).',
+  ADVISORY: 'Shown, never blocks (personal limits are never gates).',
   ADVISORY_OFF: 'An advisory feature that is switched off: nothing is shown or blocked by it.',
   NOT_BLOCKING: 'Shown on the card; listed in risk.yaml idea_gate.non_blocking_checks, so it never blocks.',
   NOT_ENFORCED: 'No code reads this value, or no blocking path does: it is not a protection.',
@@ -198,6 +259,7 @@ export function keyRows(rows, {times = null, eraId = null} = {}) {
       key: spec.key || spec.id, label: spec.label, group: spec.group,
       value: value ?? `${UNAVAILABLE} (not in the registry answer)`,
       rec: spec.rec ? spec.rec(row) : '', meaning: spec.meaning, source: spec.source,
+      ...(spec.title && row ? {title: spec.title(row)} : {}), ...(spec.refs ? {refs: spec.refs} : {}),
       chip: missing && !spec.chipRow ? enforcementChip(null, gate) : enforcementChip(chipRow || {}, gate, spec.check ?? CHECK_FOR[spec.id]),
     });
   };
@@ -205,7 +267,7 @@ export function keyRows(rows, {times = null, eraId = null} = {}) {
 
   // Sizing (T-882 / T-885, owner 16 Oct: "a market standard application"): facts only, no personal rule rows
   add({key: 'sizing_facts', label: 'Sizing', group: 'Risk and sizing', chipRow: () => ({enforcement: 'ADVISORY'}),
-    value: () => 'facts only', rec: () => 'owner decision 16 Oct (T-882)',
+    value: () => 'facts only', rec: () => 'owner decision 16 Oct', refs: ['T-882'],
     meaning: 'Cards show the risk per lot at the stop (all-in), the premium per lot and the lots the Kite cash allows, with the cash read time. MarketMind sets no personal sizing rule.',
     source: 'Kite margins (read-only); contract lot size'});
 
@@ -231,13 +293,19 @@ export function keyRows(rows, {times = null, eraId = null} = {}) {
   add({id: 'rules.max_premium_chase_pct', label: 'Max premium chase', group: 'Idea gate',
     value: r => (num(r.value) !== null ? `${r.value} %` : shown(r)), rec: r => String(r?.status || '').toLowerCase(),
     meaning: 'An ask above the card entry by more than this blocks approval.', source: 'risk.yaml entry.max_premium_chase_percent'});
-  add({id: 'limits.last_entry_time', label: 'Last new entry', group: 'Idea gate', rec: () => 'policy',
-    meaning: 'No new option entries after the spot freezes (index / closing-auction stocks continuous close, NSE/CMTR/73362).', source: 'risk.yaml entry.last_new_entry_time_ist'});
+  add({id: 'limits.last_entry_time', label: 'Last new entry', group: 'Idea gate',
+    value: r => anchoredTime(r).text, rec: r => anchoredTime(r).when, title: r => anchoredTime(r).title,
+    meaning: 'No new option entries once the index spot freezes for the closing auction (NSE/CMTR/73362).', source: 'risk.yaml entry.last_new_entry_time_ist'});
   add({id: 'rules.risk_gate_details', key: 'equity_cutoff', label: 'Equity entry cut-off', group: 'Idea gate', check: 'last_entry_time',
     value: () => gateValue(g => {
       const n = num(g.equity_entry_cutoff_minutes_before_close);
       if (n === null) return `${UNAVAILABLE} (equity_entry_cutoff_minutes_before_close missing)`;
-      return times?.cmClose != null ? `${hmText(times.cmClose - n)} (${n} min before the ${hmText(times.cmClose)} cash close)` : `${n} min before the cash close (close time UNAVAILABLE)`;
+      // times.cmClose is the END OF CONTINUOUS TRADING of CM_CAS (session_schedule.yaml), the boundary risk_gate.py uses
+      // (minutes_before_close(CM_CAS)); in the CAS era the cash market then runs its closing auction, so it is not "the close".
+      if (times?.cmClose == null) return `${n} min before continuous cash trading ends (time UNAVAILABLE: session schedule unreadable)`;
+      const end = hmText(times.cmClose);
+      const auction = times.auction ? `; closing auction ${hmText(times.auction[0])}-${hmText(times.auction[1])}` : '';
+      return `${hmText(times.cmClose - n)} (${n ? `${n} min before continuous cash trading ends at ${end}` : `continuous cash trading ends at ${end}`}${auction})`;
     }),
     meaning: 'No stock idea is approvable after this time.', source: 'risk.yaml idea_gate.equity_entry_cutoff_minutes_before_close'});
   add({id: 'rules.max_spread_pct', label: 'Bid-ask spread', group: 'Idea gate',
@@ -252,7 +320,7 @@ export function keyRows(rows, {times = null, eraId = null} = {}) {
   add({id: 'rules.min_risk_reward', label: 'Reward : risk', group: 'Idea gate',
     value: r => `${shown(r) ?? UNAVAILABLE} to ${String(byId['rules.rr_basis']?.value || '?').toUpperCase()}`,
     meaning: 'Shown on every card; not blocking.', source: 'risk.yaml entry.min_risk_reward, entry.rr_basis'});
-  add({id: 'rules.backtest_gate_mode', label: 'Backtest gate', group: 'Idea gate', rec: () => 'switching needs T-187 evidence and you',
+  add({id: 'rules.backtest_gate_mode', label: 'Backtest gate', group: 'Idea gate', rec: () => 'switching needs backtest evidence and your approval', refs: ['T-187'],
     meaning: 'Verdict shown; holds nothing in shadow mode.', source: 'risk.yaml backtest_gate.mode'});
 
   // Alerts
@@ -263,8 +331,9 @@ export function keyRows(rows, {times = null, eraId = null} = {}) {
 
   // Session
   add({id: 'alerts.early_exit.time_stop', label: 'Plan exit (time stop)', group: 'Session',
-    value: r => (r.value?.last_exit_ist ? `${r.value.last_exit_ist}${r.value.enabled === false ? ' (reminder off)' : ''}` : shown(r)),
-    rec: () => 'policy (D-001)', meaning: 'Intraday options plan to be flat by then; a reminder, never an order (R-083).',
+    value: r => (r.value?.last_exit_ist ? `${anchoredTime(r, 'last_exit_ist').text}${r.value.enabled === false ? ' (reminder off)' : ''}` : shown(r)),
+    rec: r => anchoredTime(r, 'last_exit_ist').when, title: r => anchoredTime(r, 'last_exit_ist').title, refs: ['D-001', 'R-083'],
+    meaning: 'Intraday options plan to be flat by then; a reminder, never an order.',
     source: 'early_exit.yaml time_stop'});
   add({key: 'fo_session', label: 'F&O session', group: 'Session', chipRow: () => ({source_kind: 'schedule'}),
     value: () => (times?.foCont

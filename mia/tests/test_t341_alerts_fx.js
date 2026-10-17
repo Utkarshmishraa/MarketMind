@@ -187,10 +187,11 @@ test('T-366: an idea lifecycle stop sounds only when its idea is linked to an ac
   assert.equal(effects.length, 1);
   assert.deepEqual([effects[0].positionId, effects[0].sound, effects[0].banner], ['P77', 'siren', true]);
 });
-test('T-366: volume 0 is silence and the control says Muted (X4c)', () => {
+test('T-909 (replaces T-366 X4c): no volume any more; the one button says Sound off when muted, never Sound on', () => {
   const src = fs.readFileSync(path.join(dashboard, 'alerts-fx.js'), 'utf8');
-  assert.match(src, /silent = prefs\.muted \|\| prefs\.volume <= 0/);
-  assert.match(src, /silent \? 'Muted' : 'Sound on'/);
+  assert.doesNotMatch(src, /prefs\.volume|type = 'range'|fx-volume/);
+  assert.equal(fx.soundButton({muted: true, ready: true}).text, 'Sound off');
+  assert.equal(fx.soundButton({muted: true, ready: false}).text, 'Sound off');
 });
 test('2026-10-07 desk review item 3: STALE PRICE banner is red danger, never a green NOTE, and only while the market is open', () => {
   const row = {position_id: 'P9', key: 'P9', name: 'X CE', tradingsymbol: 'X', side: 'BUY', avg_price: 100, ltp: 91.5, stop: 90, targets: [112], quote_stale: true, quote_age_seconds: 900};
@@ -276,10 +277,11 @@ test('8 Oct: mute is respected (no siren / coins effect sound, no chime); quiet 
   assert.equal(fx.chimeAllowed(ctx({flood: true})), false);
   assert.equal(fx.chimeAllowed(ctx()), true);
 });
-test('8 Oct: Sound test cycles all three sounds', () => {
-  assert.deepEqual(fx.SOUND_TEST, ['siren', 'coins', 'chime']);
+test('8 Oct: three sound families (T-909: the Sound test button is gone with the other extra sound controls)', () => {
+  assert.deepEqual(Object.keys(fx.TONES).filter(n => ['siren', 'coins', 'chime'].includes(n)), ['siren', 'coins', 'chime']);
+  assert.equal(fx.SOUND_TEST, undefined); assert.equal(fx.soundTestPlan, undefined);
   const src = fs.readFileSync(path.join(dashboard, 'alerts-fx.js'), 'utf8');
-  assert.match(src, /SOUND_TEST\.forEach\(\(n, i\) => setTimeout\(\(\) => play\(n, 1, at\[i\]\.times\)/);
+  assert.doesNotMatch(src, /fx-test|Sound test'/);
   assert.match(src, /siren[\s\S]*\|[\s\S]*coins[\s\S]*\|[\s\S]*chime/);   // the mapping table in the code comment
 });
 

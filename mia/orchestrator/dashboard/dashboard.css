@@ -509,7 +509,7 @@ body,button,input,select { font-family:'Segoe UI',system-ui,sans-serif; }
   .topbar-tabs { order:6; flex-basis:100%; overflow-x:auto; }
 }
 .topbar-quote .price-sub { display:inline; white-space:nowrap; }
-.sound-btn svg, .icon-btn svg { width:16px; height:16px; }
+.icon-btn svg { width:16px; height:16px; }
 .topbar-quote > :not(.price-sub) { flex-shrink:0; }
 .topbar-quote .price-sub { display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 @media (max-width: 1250px) { .compact-topbar { flex-wrap:wrap; row-gap:6px; } .topbar-quote { order:5; flex-basis:100%; margin-left:0; } }

@@ -14,7 +14,8 @@ import json
 from datetime import date
 from pathlib import Path
 
-from replay_lab.selection import load_config, resolve
+from replay_lab.paths import reports_dir
+from replay_lab.selection import load_config
 from replay_lab.selection.dataset import build_dataset, read_dataset, save_dataset
 from replay_lab.selection.walkforward import run
 
@@ -23,7 +24,10 @@ REPORT = "selection_report.json"
 
 
 def _out(config: dict, override: str | None) -> Path:
-    return Path(override) if override else resolve(config["data"]["output_dir"])
+    if override:
+        return Path(override)
+    configured = Path(config["data"]["output_dir"])   # relative: under the reports home, never the code tree
+    return configured if configured.is_absolute() else reports_dir() / configured
 
 
 def summary(report: dict) -> dict:

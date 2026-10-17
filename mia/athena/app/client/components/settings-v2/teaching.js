@@ -15,13 +15,36 @@ export const LEARN = {
 export const GLOSSARY = [
   ['ENFORCED · never overridable', 'A gate that blocks with no override.', 'fo_ban, quote_vs_levels, expiry and market_session (risk.yaml idea_gate.non_overridable_checks).', 'risk.yaml'],
   ['ENFORCED · override with written reason', 'A gate that blocks unless you write a reason.', 'The reason has a minimum length (risk.yaml idea_gate.min_override_chars) and is logged and reviewed; e.g. the chase limit or the spread.', 'risk.yaml'],
-  ['Advisory', 'Shown, never blocks.', 'Information only (D-006): it gates nothing.', 'DECISIONS.md D-006'],
+  ['Advisory', 'Shown, never blocks.', 'Information only: it gates nothing.', 'DECISIONS.md D-006'],
   ['Not enforced', 'Shown, and not a protection.', 'No code reads it, or no blocking path does; changing it changes nothing.', 'settings_registry.yaml enforcement'],
   ['Base', 'The Kite start-of-day cash.', 'The Kite opening balance at the first margins read of the day (less collateral while that relation is UNVERIFIED); never a default figure.', 'Kite margins; T-400 review M8'],
   ['Kite cash and lots', 'The Kite live cash, with its read time.', 'Lots the cash allows = Kite cash ÷ the cash one lot needs. A fact, not a size instruction.', 'Kite margins (read-only); T-882'],
   ['Kite session expiry', 'The Kite access token expires at 06:00 the next day.', 'From 06:00 log in again on the live PC (step 2); log in before the pre-open so the start-of-day cash can be read.', 'kite.trade/docs/connect/v3/user/ (read 8 Oct 2026)'],
-  ['Release window', 'When changes ship: 15:45-20:00 IST on trading days.', 'No change during the 08:30-15:45 freeze; the user clicks Update MarketMind on the live machine afterwards.', 'docs/PROCESS.md'],
 ];
+
+/**
+ * The release rule, ONE text (the glossary; the footer only points at the freeze) (owner 17 Oct: the old "15:45-20:00 ... 08:30-15:45 freeze"
+ * copy was out of date). The freeze times are read from deploy/ops.conf FREEZE_START / FREEZE_END through the settings
+ * registry rows ops.freeze_start / ops.freeze_end (the values the deploy tools refuse on), never typed here.
+ */
+export function releaseRule(rows) {
+  const byId = Object.fromEntries((rows || []).filter(r => r && r.id).map(r => [r.id, r]));
+  const hhmm = v => (/^\d{2}:\d{2}$/.test(String(v ?? '').trim()) ? String(v).trim() : null);
+  const start = hhmm(byId['ops.freeze_start']?.value), end = hhmm(byId['ops.freeze_end']?.value);
+  const freeze = start && end ? `No changes ${start}-${end} IST on trading days` : 'No changes during the trading-day freeze (freeze times UNAVAILABLE: settings registry unreadable)';
+  return {
+    term: 'Release window',
+    plain: `${freeze}; releases any other time, after a passed full release gate.`,
+    product: 'The deploy tools refuse inside the freeze; after a release the owner clicks Update MarketMind on the live machine.',
+    source: 'deploy/ops.conf FREEZE_START / FREEZE_END; docs/PROCESS.md',
+  };
+}
+
+/** The glossary for this page: the fixed terms plus the release rule built from the registry rows. */
+export function glossaryItems(rows) {
+  const r = releaseRule(rows);
+  return [...GLOSSARY, [r.term, r.plain, r.product, r.source]];
+}
 
 export const TOUR = [
   ['Machine', 'Live machine or development PC, set by the environment, never by a browser setting.'],

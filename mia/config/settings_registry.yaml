@@ -143,13 +143,13 @@ settings:
     path: entry.last_new_entry_time_ist
   default: INDEX.close
   label: Last entry time
-  meaning: 'Your personal last-entry time (IST, HH:MM). T-874: a personal limit, so ADVISORY under D-006: a card after it shows a warning and is never blocked; the exchange session (market_session) is the hard limit.'
+  meaning: 'The last time a new option entry is allowed (IST): when the index spot freezes for the closing auction (session-schedule anchor INDEX.close, resolved per day). At or after it the Orchestrator blocks new entries and the idea gate blocks approval unless you write a reason; a value that cannot be resolved blocks too (fails closed).'
   unit: IST HH:MM
   range: 09:30-15:15
   risk_class: SAFETY_LIMIT
   status: UNVALIDATED
-  enforcement: ADVISORY
-  enforcement_evidence: risk.yaml idea_gate.non_blocking_checks includes last_entry_time (T-874).
+  enforcement: ENFORCED
+  enforcement_evidence: 'T-905: orchestrator/risk.py RiskEngine.evaluate adds PAST_ENTRY_CUTOFF at or after the resolved time and ENTRY_CUTOFF_UNAVAILABLE when it cannot be resolved (both hard blocks, not _SOFT_CODES); orchestrator/ideas/risk_gate.py _last_entry_time FAILs / is UNAVAILABLE for options, and last_entry_time is not in idea_gate.non_blocking_checks, so approval needs a written reason (it is not in non_overridable_checks). Was ADVISORY under T-874.'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   glance: last_entry

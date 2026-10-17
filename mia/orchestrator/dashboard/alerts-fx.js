@@ -21,11 +21,12 @@
     max_event_age_seconds: 43200, // T-366 (X4a): an event older than this, or from an earlier IST day, never produces a banner or a sound
     transient_hold_seconds: 1800, // non-critical server alerts keep their static highlight this long (CRITICAL / target hit: until acknowledged)
     flash: {period_ms: 800, flood_period_ms: 1600, max_seconds: 5, min_period_ms: 334},   // 334 ms = 2.99 flashes/s ceiling
-    sound: {default_volume: 0.7, noncritical_min_gap_s: 8, noncritical_per_5min: 6, same_key_s: 300, coalesce_ms: 5000},
-    // 9 Oct 2026 (user: "a bit louder so a person in the next room can hear it"): default volume 100 %, louder voices into
-    // a master gain -> limiter (DynamicsCompressor) -> speakers, so overlapping voices never clip. The CRITICAL siren plays
-    // twice back to back. UNCALIBRATED levels (no measurement of a room); the volume slider and mute stay.
-    loud: {default_volume: 1.0, master_gain: 1.0, levels: {siren: 0.85, coins: 0.7, chime: 0.75, other: 0.5},
+    sound: {noncritical_min_gap_s: 8, noncritical_per_5min: 6, same_key_s: 300, coalesce_ms: 5000},
+    // 9 Oct 2026 (user: "a bit louder so a person in the next room can hear it"): louder voices into a master gain ->
+    // limiter (DynamicsCompressor) -> speakers, so overlapping voices never clip. The CRITICAL siren plays twice back to back.
+    // UNCALIBRATED levels (no measurement of a room). T-909 (owner 17 Oct): no volume control; every sound plays at full
+    // level and the system volume decides loudness; the one on / off button stays.
+    loud: {master_gain: 1.0, levels: {siren: 0.85, coins: 0.7, chime: 0.75, other: 0.5},
       limiter: {threshold_db: -6, knee_db: 0, ratio: 20, attack_s: 0.003, release_s: 0.25}, critical_siren_times: 2, repeat_gap_s: 0.25},
     poll_seconds: {monitor: 15},
     events: {
@@ -107,19 +108,42 @@
   }
   // T-803: the Desk runs in a frame of the app shell and a click in the shell is not a gesture for this frame (browser
   // autoplay rule), so the shell posts {mm: 'shell-gesture', v: 1} after its own first gesture. Believed only from the
-  // same-origin parent window; it only resumes audio (the saved mute and volume stay as they are). Pure.
+  // same-origin parent window; it only resumes audio (the saved on / off stays as it is). Pure.
   function isShellGesture(ev, win) {
     return Boolean(ev && win && win.parent && win.parent !== win && ev.source === win.parent
       && ev.origin === (win.location && win.location.origin) && ev.data && ev.data.mm === 'shell-gesture' && ev.data.v === 1);
   }
   // T-803 RECURRING (16 Oct): the frame's own AudioContext needs a gesture INSIDE the frame on every visit (the Desk page is
   // a new document each time). The app shell's AudioContext lives for the whole app session and is unlocked by any
-  // click in the app, so when framed the Desk plays through it: the shell answers {mm: 'shell-audio', v: 1, running}
-  // and plays {mm: 'shell-play', v: 1, name, volume, times}. Believed only from the same-origin parent. Pure.
+  // click in the app, so when framed the Desk plays through it: the shell answers {mm: 'shell-audio', v: 1, running, muted}
+  // and plays {mm: 'shell-play', v: 1, name, times}. T-909: `muted` is the shell's one sound on / off button (null when an
+  // older shell leaves it out). Believed only from the same-origin parent. Pure.
   function shellAudioState(ev, win) {
     if (!(ev && win && win.parent && win.parent !== win && ev.source === win.parent
       && ev.origin === (win.location && win.location.origin) && ev.data && ev.data.mm === 'shell-audio' && ev.data.v === 1)) return null;
-    return ev.data.running === true;
+    return {running: ev.data.running === true, muted: typeof ev.data.muted === 'boolean' ? ev.data.muted : null};
+  }
+  // T-909 (owner 17 Oct: "just the button so sound volume control is not needed"): ONE sound on / off button, in the app's
+  // top bar (a stand-alone desk shows the same one). Saved as {muted, v: 3} under mia-fx-prefs; an old saved volume is
+  // ignored, an old mute is honoured. A click turns sound on (and is the browser's audio gesture); with sound on but the
+  // browser still blocking audio it only unlocks; otherwise it turns sound off. CRITICAL banners and flashes never depend
+  // on it. Pure.
+  const PREFS_KEY = 'mia-fx-prefs';
+  function readSoundPrefs(raw) {
+    let p = raw;
+    if (typeof raw === 'string') { try { p = JSON.parse(raw); } catch { p = null; } }
+    return {muted: Boolean(p && typeof p === 'object' && p.muted === true)};
+  }
+  const soundPrefsValue = muted => JSON.stringify({muted: muted === true, v: 3});
+  const soundAction = ({muted, ready}) => (muted ? 'on' : ready ? 'off' : 'unlock');
+  const SOUND_BUTTON = {
+    on: {text: 'Sound on', title: 'Alert sounds are on: click to turn them off. Loudness = your system volume. CRITICAL banners and flashes always show.'},
+    off: {text: 'Sound off', title: 'Alert sounds are off: click to turn them on. CRITICAL banners and flashes still show.'},
+    blocked: {text: 'Enable sound', title: 'Sound is on, but the browser blocks audio until one click: click here once.'},
+  };
+  function soundButton({muted, ready}) {
+    const state = muted ? 'off' : ready ? 'on' : 'blocked';
+    return {state, pressed: !muted, ...SOUND_BUTTON[state]};
   }
   // Candidate events from the monitor payload. Pure: no clock except input.now, no DOM.
   function classify(input, cfg = CONFIG) {
@@ -257,7 +281,6 @@
   // Coalescing (see the table above). Pure: state is passed in.
   const SOUND_PRIORITY = {siren: 3, coins: 2, chime: 1};
   const COALESCE_MS = 5000;   // default of CONFIG.sound.coalesce_ms
-  const SOUND_TEST = ['siren', 'coins', 'chime'];
   // The bounded repeats of one CRITICAL event (repeat.times) are not coalesced: they are that event's own sound.
   function coalesce(state, now, sound, windowMs = COALESCE_MS) {
     const prio = SOUND_PRIORITY[sound] || 0;
@@ -292,7 +315,7 @@
     state.primed = true;
     return fresh;
   }
-  // Whether the new-idea chime may play: muted / volume 0, the opening quiet window and flood mode keep it silent. Pure.
+  // Whether the new-idea chime may play: sound off, the opening quiet window and flood mode keep it silent. Pure.
   const chimeAllowed = c => !(c.muted || c.quiet || c.flood);
   // ── New-idea sound policy (user decisions 8 Oct 2026, market expert panel Q4; DECISION-LEDGER NOTE 8 Oct) ─────────────
   // Only top-ranked new ideas chime, and none from new_idea_sound_until (14:45 IST) on. The values come from
@@ -526,16 +549,6 @@
     }
     return true;
   }
-  // Sound test (9 Oct): the louder versions in order, spaced so they never overlap: the CRITICAL siren (twice), coins, chime.
-  function soundTestPlan(cfg = CONFIG) {
-    let at = 0;
-    return SOUND_TEST.map(n => {
-      const times = n === 'siren' ? Math.max(1, Number((cfg.loud || {}).critical_siren_times) || 1) : 1;
-      const row = {name: n, times, at_ms: Math.round(at * 1000)};
-      at += times * (toneLength(n) + 0.25) + 0.5;
-      return row;
-    });
-  }
   // Alert-flow audit 9 Oct 2026: a CRITICAL event whose first siren did not play (coalesced into another critical's siren
   // inside the 5 s window, or blocked for any other reason) still gets its own bounded repeats. Before, its plays stayed 0,
   // so its repeats never started and a second stop inside 5 s of the first was never heard on its own. Pure.
@@ -544,8 +557,8 @@
     if (eff.repeat && (played || eff.severity === 'critical')) { rec.plays = 1; rec.nextRepeat = now + eff.repeat.every_s * 1000; }
     return rec;
   }
-  const api = {isShellGesture, shellAudioState, approachingIds, armRepeats, outputBus, toneLength, soundTimes, soundTestPlan, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
-    SOUND_PRIORITY, COALESCE_MS, SOUND_TEST, coalesce, newIdeaIds, chimeAllowed, istHHMM, ideaSubject, rankOf, newIdeaSound, ideaSoundNote, chimeSuppressionReason,
+  const api = {isShellGesture, shellAudioState, PREFS_KEY, readSoundPrefs, soundPrefsValue, soundAction, soundButton, approachingIds, armRepeats, outputBus, toneLength, soundTimes, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
+    SOUND_PRIORITY, COALESCE_MS, coalesce, newIdeaIds, chimeAllowed, istHHMM, ideaSubject, rankOf, newIdeaSound, ideaSoundNote, chimeSuppressionReason,
     OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, OWNER_GRACE_MS, DESK_STALE_MS, electSoundOwner, deskMayPlay, createSoundOwner, synth,
     MERGE_WINDOW_MS, sameEvent, mergeAlertLines, capLines};
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
@@ -556,14 +569,9 @@
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const load = (kind, key) => { try { return JSON.parse(root[kind].getItem(key) || 'null'); } catch { return null; } };
   const save = (kind, key, value) => { try { root[kind].setItem(key, JSON.stringify(value)); } catch { /* UI preference only */ } };
-  // 9 Oct 2026: default volume 100 % (loud.default_volume). A saved volume equal to the OLD default (0.7, never moved by the
-  // user) is raised once to the new default; any volume the user chose is kept, mute is kept.
-  const LOUD_DEFAULT = Number((CONFIG.loud || {}).default_volume) || 1;
-  const savedPrefs = load('localStorage', 'mia-fx-prefs') || {};
-  const prefs = {muted: false, volume: LOUD_DEFAULT, ...savedPrefs};
-  if (savedPrefs.v !== 2 && Number(savedPrefs.volume) === Number(CONFIG.sound.default_volume)) prefs.volume = LOUD_DEFAULT;
-  prefs.muted = prefs.muted === true;
-  prefs.volume = Number.isFinite(Number(prefs.volume)) ? Math.min(1, Math.max(0, Number(prefs.volume))) : LOUD_DEFAULT;
+  // T-909: sound on / off only (readSoundPrefs: an old saved volume is ignored, an old mute is honoured)
+  const prefs = readSoundPrefs(load('localStorage', PREFS_KEY));
+  const savePrefs = () => { try { root.localStorage.setItem(PREFS_KEY, soundPrefsValue(prefs.muted)); } catch { /* UI preference only */ } };
   const fired = new Set(load('sessionStorage', 'mia-fx-fired') || []);
   const localAcks = new Set(load('sessionStorage', 'mia-fx-acked') || []);
   const persistFired = () => save('sessionStorage', 'mia-fx-fired', [...fired].slice(-500));
@@ -588,18 +596,19 @@
     if (audio.state !== 'running' && audio.resume) { try { const p = audio.resume(); if (p && p.catch) p.catch(() => {}); } catch { /* needs a gesture */ } }
     return audio;
   }
-  function play(name, gain = 1, times = 1) {
-    if (localReady()) return synth(audio, name, prefs.volume * gain, times);
+  // T-909: full level (the system volume decides loudness); the callers check the on / off button first
+  function play(name, times = 1) {
+    if (localReady()) return synth(audio, name, 1, times);
     if (!shellRunning || !TONES[name]) return false;
     try {   // T-803: the shell plays it (its audio survives page changes)
-      root.parent.postMessage({mm: 'shell-play', v: 1, name, volume: Math.max(0, Math.min(1, prefs.volume * gain)), times}, root.location.origin);
+      root.parent.postMessage({mm: 'shell-play', v: 1, name, times}, root.location.origin);
       return true;
     } catch { return false; }
   }
 
   // T-394.3 sound ownership (browser). Framed by Athena: the parent shell sends {mm: 'sound-owner'} verdicts and this desk
-  // adopts the parent tab's id for the own-origin election; it says hello (and its mute / volume, so the shell obeys the
-  // same setting) every few seconds. Not framed, or no verdict within OWNER_GRACE_MS: the own-origin election alone.
+  // adopts the parent tab's id for the own-origin election; it says hello every few seconds (T-909: sound on / off belongs
+  // to the shell's top-bar button, which tells this frame; the desk never sends its own). Not framed, or no verdict within OWNER_GRACE_MS: the own-origin election alone.
   const embedded = (() => { try { return Boolean(root.parent && root.parent !== root); } catch { return true; } })();
   const ownerStore = (() => { try { return root.localStorage || null; } catch { return null; } })();
   let parentVerdict = null, parentWin = null, parentOrigin = '*';
@@ -611,8 +620,7 @@
   function hello(focused) {
     if (!embedded) return;
     // fired: the shell must not re-sound what this desk already handled when sound moves to another tab
-    try { root.parent.postMessage({mm: 'desk-hello', v: 1, focused: Boolean(focused), prefs: {muted: prefs.muted, volume: prefs.volume},
-      fired: [...fired].slice(-50)}, parentOrigin); } catch { /* parent gone */ }
+    try { root.parent.postMessage({mm: 'desk-hello', v: 1, focused: Boolean(focused), fired: [...fired].slice(-50)}, parentOrigin); } catch { /* parent gone */ }
   }
   root.addEventListener('message', ev => {
     const d = ev && ev.data;
@@ -660,11 +668,11 @@
   }
   const coalesceMs = () => (Number.isFinite(Number(CONFIG.sound.coalesce_ms)) ? Number(CONFIG.sound.coalesce_ms) : COALESCE_MS);
   function maybePlay(eff, repeat = false) {
-    if (prefs.muted || prefs.volume <= 0 || !eff.sound || !soundReady()) return false;
+    if (prefs.muted || !eff.sound || !soundReady()) return false;
     if (soundOwner() !== true) return false;   // T-394.3: exactly one tab or frame sounds
     if (!soundBudget(budget, Date.now(), eff.severity, eff.dedupe)) return false;
     if (!repeat && !coalesce(coalesceState, Date.now(), eff.sound, coalesceMs())) return false;
-    const ok = play(eff.sound, 1, soundTimes(eff));   // 9 Oct: the CRITICAL siren plays twice back to back
+    const ok = play(eff.sound, soundTimes(eff));   // 9 Oct: the CRITICAL siren plays twice back to back
     if (ok && eff.severity === 'critical') { const g = root.MIA_SOUND_GATE = root.MIA_SOUND_GATE || {last: 0, gap: null}; g.last = Date.now(); }
     return ok;
   }
@@ -677,7 +685,7 @@
   const flooding = () => Boolean(policy() && monitor.alert_stats && monitor.alert_stats.flood);
   const serverAcks = () => root.MIA_ALERT_ACKS;
   const isAcked = id => localAcks.has(id) || Boolean(serverAcks() && serverAcks().isAcked && serverAcks().isAcked(id));
-  const context = () => ({fired, acked: isAcked, quiet: inQuiet(), flood: flooding(), reduced: reduced(), muted: prefs.muted || prefs.volume <= 0, soundReady: soundReady()});
+  const context = () => ({fired, acked: isAcked, quiet: inQuiet(), flood: flooding(), reduced: reduced(), muted: prefs.muted, soundReady: soundReady()});
 
   function ingest() {
     if (!monitor) return;
@@ -708,7 +716,7 @@
     paint();
   }
   // 9 Oct 2026 (user): APPROACHING notices flash their row (desk v2 'appr:<idea_id>' rows, desk-watch rows and old-desk queue
-  // rows) and play ONE chime per batch: mute / volume 0, the opening quiet window, flood mode, the new-idea sound policy
+  // rows) and play ONE chime per batch: sound off, the opening quiet window, flood mode, the new-idea sound policy
   // (14:45 IST rule, top-ranked / off), the non-critical rate cap and the coalescing window all apply. Never the siren.
   function approachFx() {
     // every queue list: an APPROACHING notice is never approvable, so the risk gate may list it under blocked / watch
@@ -875,53 +883,53 @@
   }
   document.addEventListener('visibilitychange', title);
 
-  // header control: mute / volume / test + the "Enable sound" chip
-  const ctl = el('span', 'fx-ctl'); ctl.id = 'fx-ctl';
-  const chip = el('button', 'fx-enable', 'Enable sound'); chip.type = 'button'; chip.setAttribute('aria-label', 'Enable sound'); chip.title = 'Browsers need one click before a page may play sound';
-  const mute = el('button', 'fx-mute'); mute.type = 'button';
-  const vol = el('input', 'fx-volume'); vol.type = 'range'; vol.min = '0'; vol.max = '100'; vol.step = '5'; vol.setAttribute('aria-label', 'Alert volume');
-  const test = el('button', 'fx-test', 'Sound test'); test.type = 'button'; test.title = 'Plays the loud versions at the current volume: the CRITICAL siren (twice, stop), coins (target / book profit) and the chime (new idea / approaching)';
-  ctl.append(chip, mute, vol, test);
+  // T-909 (owner 17 Oct): ONE sound on / off button, no volume, no Sound test. Framed by the app, the shell's top bar has it
+  // and tells this frame on / off and its audio state (below), so the desk shows none (one purpose, one control, R-110).
+  // Stand-alone (:8001: its own origin, so its own saved preference) the desk shows the same single button, so a saved
+  // mute there can always be undone. The page-wide unlock below never counts the button's own click, so the button acts
+  // on the state the trader saw (Enable sound only unlocks; it never turns sound off by surprise).
+  const ctl = embedded ? null : el('span', 'fx-ctl'), soundBtn = ctl ? el('button', 'fx-sound') : null;
+  if (ctl) { ctl.id = 'fx-ctl'; soundBtn.type = 'button'; soundBtn.setAttribute('data-sound-toggle', ''); ctl.append(soundBtn); }
   function syncCtl() {
-    chip.hidden = soundReady();
-    const silent = prefs.muted || prefs.volume <= 0;   // volume 0 is silence: never say 'Sound on' while every siren is dropped
-    mute.textContent = silent ? 'Muted' : 'Sound on'; mute.setAttribute('aria-pressed', String(silent));
-    mute.title = silent ? (prefs.muted ? 'Alert sounds are muted (visual effects stay)' : 'Volume is 0: alert sounds are silent (visual effects stay)') : 'Mute alert sounds (visual effects stay)';
-    if (document.activeElement !== vol) vol.value = String(Math.round(prefs.volume * 100));
-    ctl.dataset.muted = String(prefs.muted);
+    if (!ctl) return;
+    const b = soundButton({muted: prefs.muted, ready: soundReady()});
+    if (soundBtn.textContent !== b.text) soundBtn.textContent = b.text;
+    soundBtn.title = b.title; soundBtn.setAttribute('aria-pressed', String(b.pressed)); ctl.dataset.sound = b.state;
   }
-  const savePrefs = () => save('localStorage', 'mia-fx-prefs', {muted: prefs.muted, volume: prefs.volume, v: 2});
-  mute.addEventListener('click', () => { prefs.muted = !prefs.muted; savePrefs(); syncCtl(); });
-  vol.addEventListener('input', () => { prefs.volume = Number(vol.value) / 100; savePrefs(); });
   async function enable() {
     ensureAudio();
     if (audio && audio.resume) { try { await audio.resume(); } catch { /* retried on the next gesture */ } }
     syncCtl(); ingest(); tick();
   }
-  chip.addEventListener('click', enable);
-  test.addEventListener('click', async () => {
+  if (soundBtn) soundBtn.addEventListener('click', async () => {
+    const act = soundAction({muted: prefs.muted, ready: soundReady()});
+    if (act === 'off') { prefs.muted = true; savePrefs(); syncCtl(); paint(); return; }
+    if (act === 'on') { prefs.muted = false; savePrefs(); }
     await enable();
-    const at = soundTestPlan();   // 9 Oct: the louder versions, never overlapping (not coalesced)
-    SOUND_TEST.forEach((n, i) => setTimeout(() => play(n, 1, at[i].times), at[i].at_ms));
   });
-  // the first gesture anywhere on the page unlocks audio (browser autoplay policy)
-  const unlock = () => {
+  // the first gesture anywhere on the page unlocks audio (browser autoplay policy); the sound button decides itself (above)
+  const onToggle = ev => Boolean(ev && ev.target && ev.target.closest && ev.target.closest('[data-sound-toggle]'));
+  const unlock = ev => {
+    if (onToggle(ev)) return;
     ensureAudio();
     setTimeout(() => { syncCtl(); if (soundReady()) ['pointerdown', 'keydown'].forEach(t => document.removeEventListener(t, unlock, true)); }, 60);
   };
   ['pointerdown', 'keydown'].forEach(t => document.addEventListener(t, unlock, true));
   root.addEventListener('message', ev => { if (isShellGesture(ev, root)) enable(); });   // T-803: a gesture in the app shell
-  root.addEventListener('message', ev => {   // T-803 RECURRING: the shell's audio state
-    const running = shellAudioState(ev, root);
-    if (running === null) return;
-    const was = soundReady();
-    shellRunning = running;
+  root.addEventListener('message', ev => {   // T-803 RECURRING: the shell's audio state; T-909: and its sound on / off
+    const st = shellAudioState(ev, root);
+    if (!st) return;
+    const was = soundReady() && !prefs.muted;
+    shellRunning = st.running;
+    if (st.muted !== null) prefs.muted = st.muted;   // the shell saved it (same origin): not written again here
     syncCtl();
-    if (!was && soundReady()) { ingest(); tick(); }
+    if (!was && soundReady() && !prefs.muted) { ingest(); tick(); }
   });
+  // T-909: the button in another tab of this origin (or the app shell around this frame) turned sound on / off
+  root.addEventListener('storage', ev => { if (ev && ev.key === PREFS_KEY) { prefs.muted = readSoundPrefs(ev.newValue).muted; syncCtl(); } });
   // ask once at load; the shell also tells this frame the moment its audio unlocks
   if (embedded) { try { root.parent.postMessage({mm: 'shell-audio?', v: 1}, root.location.origin); } catch { /* parent gone */ } }
-  (document.querySelector('.topbar-right') || document.querySelector('.topbar') || document.body).prepend(ctl);
+  if (ctl) (document.querySelector('.topbar-right') || document.querySelector('.topbar') || document.body).prepend(ctl);
   syncCtl();
 
   // polling (read-only GETs of the endpoints ideas-view.js already uses). T-389.1: through the shared desk poller, so a
@@ -966,7 +974,8 @@
     paint(); syncCtl();
   }
   root.MIA_ALERT_FX = {
-    prefs: () => ({...prefs}), active: () => [...live.values()].map(r => ({id: r.eff.id, event: r.eff.event, severity: r.eff.severity, plays: r.plays})),
+    // T-909: prefs = {muted} only; soundOn = the button is on and the browser lets this page play (trade-alarm.js reads it)
+    prefs: () => ({...prefs}), soundOn: () => !prefs.muted && soundReady(), active: () => [...live.values()].map(r => ({id: r.eff.id, event: r.eff.event, severity: r.eff.severity, plays: r.plays})),
     poll, ingest, ack, ackAll, enable, play, config: CONFIG,
     // 8 Oct 2026: the day policy (new-idea sound, ranked shortlist, calendar) and the note a listed idea carries
     dayPolicy: () => dayPolicy, ideaSoundNote: item => ideaSoundNote(item, dayPolicy, Date.now()), newIdeaSound, rankOf,

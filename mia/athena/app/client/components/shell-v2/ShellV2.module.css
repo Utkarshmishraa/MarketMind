@@ -83,6 +83,17 @@
 .btn:disabled { opacity: .7; cursor: progress; }
 .btn[aria-pressed='true'] { background: var(--sh-learnBg); border-color: var(--sh-learnL); color: var(--sh-learn); }
 .seg { display: inline-flex; border: 1px solid var(--sh-line2); border-radius: 6px; overflow: hidden; }
+/* T-909: the one sound on / off button. Its labels share one grid cell (the widest reserves the width in every state);
+   it always shows its word, since the state is the point: green = on, grey = off, amber = one click needed. */
+.soundText { display: inline-grid; }
+.soundText > span { grid-area: 1 / 1; white-space: nowrap; }
+.soundText > span:not([data-now]) { visibility: hidden; }
+.soundIcon { flex: none; }
+.soundText.soundShort { display: none; }
+.btn.sound[data-sound='on'] { color: var(--sh-ok); background: var(--sh-okBg); border-color: var(--sh-line2); }
+.btn.sound[data-sound='off'] { color: var(--sh-mu); background: var(--sh-s2); }
+.btn.sound[data-sound='off'] .soundIcon { opacity: .5; }
+.btn.sound[data-sound='blocked'] { color: var(--sh-act); background: var(--sh-actBg); border-color: var(--sh-actL); }   /* no bolder weight: it would widen the button */
 .seg button { min-height: 28px; padding: 3px 10px; border: 0; background: var(--sh-s2); color: var(--sh-mu); font: inherit; font-size: 13.5px; cursor: pointer; }
 .seg button[aria-pressed='true'] { background: var(--sh-s3); color: var(--sh-tx); font-weight: 600; }
 .whyText { margin: 2px 0 0; padding: 7px 10px; font-size: 13.5px; color: var(--sh-tx); background: var(--sh-decBg); border: 1px solid var(--sh-decL); border-radius: 6px; max-width: 1100px; }
@@ -114,6 +125,9 @@
   .controls { order: 3; flex: none; flex-wrap: nowrap; gap: 4px; }
   .controls .btn, .seg button { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; padding: 3px 7px; }
   .refreshText, .ctlText, .whyWord { display: none; }
+  /* T-909: the sound button keeps a word (its state), the short one */
+  .sound > .soundText { display: none; }
+  .sound > .soundText.soundShort { display: inline-grid; }
   .ctlIcon, .pillIcon { display: block; }
   .pill { flex: none; min-width: 24px; padding: 2px 8px; }
   .pillReserve[data-chip='data'] { width: 106px; }

@@ -8,6 +8,8 @@
 import {useState} from 'react';
 import {refreshedAgo, timestampAge} from '@/lib/ist-format';
 import Icon from '../ui/Icon';
+import fx from '../alerts-global/fx';
+import {useSoundToggle} from '../alerts-global/sound-toggle';
 import styles from './ShellV2.module.css';
 import {countdown, dataSourcePill, kiteView, modeView, phaseShort, shellPhase} from './model';
 import {auctionWhy, phaseWhy, quoteWhy, TOUR, WHY} from './teaching';
@@ -61,6 +63,31 @@ function Pill({chip, tone, icon, short, phone, full, children, ...rest}) {
   );
 }
 
+// T-909 (owner 17 Oct): the app's ONE sound control, on every page: on / off only (the system volume decides loudness).
+// "Enable sound" when the browser still blocks audio after a reload: that click is the browser's audio gesture. The three
+// labels share one grid cell, so the button keeps one width in every state (no layout shift). In the one-row header
+// (>= 1280 px) it shows the short words next to the speaker icon, so it does not push pages into More; the full words
+// stay its accessible name and tooltip. Hidden on the phone with the other controls (the phone never sounds, T-394
+// section 7). CRITICAL banners and flashes never depend on it.
+const SHORT = {on: 'On', off: 'Off', blocked: 'Enable'};
+const SOUND_STATES = [['on', {muted: false, ready: true}], ['off', {muted: true, ready: true}], ['blocked', {muted: false, ready: false}]]
+  .map(([k, st]) => [k, fx.soundButton(st).text, SHORT[k]]);
+export function SoundButton() {
+  const b = useSoundToggle();
+  return (
+    <button type="button" className={`${styles.btn} ${styles.sound}`} data-control="sound" data-sound={b.state} data-sound-toggle=""
+      data-live={b.attached ? 'true' : 'false'} aria-pressed={b.pressed} aria-label={b.text} title={b.title} onClick={b.onClick}>
+      <Icon name="sound" size={14} className={styles.soundIcon} />
+      <span className={styles.soundText} aria-hidden="true">
+        {SOUND_STATES.map(([k, text]) => <span key={k} data-now={k === b.state ? '' : undefined}>{text}</span>)}
+      </span>
+      <span className={`${styles.soundText} ${styles.soundShort}`} aria-hidden="true">
+        {SOUND_STATES.map(([k, , short]) => <span key={k} data-now={k === b.state ? '' : undefined}>{short}</span>)}
+      </span>
+    </button>
+  );
+}
+
 export default function Strip({pageName, pageInNav = false, status, now, learn, onLearn, density, onDensity, onRefresh, refreshedAt}) {
   const [why, setWhy] = useState(null);
   const [tour, setTour] = useState(false);
@@ -106,6 +133,7 @@ export default function Strip({pageName, pageInNav = false, status, now, learn, 
           <Why id="mode" open={why} onToggle={setWhy} label="SHADOW mode" />
           <span className={styles.grow} />
           <div className={styles.controls}>
+            <SoundButton />
             {/* T-607: between 1280 and 1439 px these controls show an icon (the name stays the label and the tooltip) */}
             <button type="button" className={styles.btn} aria-pressed={learn} onClick={onLearn} data-control="learn" aria-label={`Learn ${learn ? 'ON' : 'OFF'}`}
               title={`Learn ${learn ? 'ON' : 'OFF'}: plain-words notes on what the strip says`}>
