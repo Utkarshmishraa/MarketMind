@@ -13,6 +13,7 @@ Never raises on upstream trouble: the answer is {"available": false, "reason": .
 from __future__ import annotations
 
 import asyncio
+import logging
 import math
 import os
 import re
@@ -40,7 +41,7 @@ BUILDUP_BIAS = {("CE", "LONG_BUILDUP"): "BULLISH", ("CE", "SHORT_COVERING"): "BU
                 ("PE", "LONG_BUILDUP"): "BEARISH", ("PE", "SHORT_COVERING"): "BEARISH"}
 DEFAULTS: dict[str, Any] = {
     "insight_url": None, "engine_url": None, "timeout_seconds": 10.0, "engine_timeout_seconds": 1.5, "cache_seconds": 15,
-    "serve_while_refreshing_seconds": 0, "stale_after_seconds": 180, "live_sources": ["KITE_LIVE", "NSE_LIVE", "FYERS_LIVE"],
+    "serve_while_refreshing_seconds": 0, "warm_interval_seconds": 60, "stale_after_seconds": 180, "live_sources": ["KITE_LIVE", "NSE_LIVE", "FYERS_LIVE"],
     "writer_pressure": {"dominance_pct": 55},
     "walls": {"near_wall_pct": 0.3, "atr_timeframe": "15m"}, "buildup": {"atm_strikes_each_side": 2},
     "hint": {"aligned_min_score": 2, "conflicting_max_score": -1, "wall_veto": True,
@@ -503,6 +504,66 @@ def shared() -> MarketContext:
     if _SHARED is None:
         _SHARED = MarketContext()
     return _SHARED
+
+
+# ── T-968: session-hours warm-up ─────────────────────────────────────────────────────────────────────────────────────
+
+_log = logging.getLogger(__name__)
+WARM_ENV = "MARKET_CONTEXT_WARM_ENABLED"   # default on (Docker / systemd); orchestrator/tests/conftest.py turns it off
+
+
+def warm_enabled() -> bool:
+    return os.getenv(WARM_ENV, "true").strip().lower() in {"1", "true", "yes"}
+
+
+def warm_symbols() -> tuple[str, ...]:
+    """The symbols the Desk opens with: the pre-market plan's indices (NIFTY, BANKNIFTY; the NIFTY card and the watch
+    panel read NIFTY, which is one of them). One list, premarket_plan.INDICES, not a copy here."""
+    from orchestrator import premarket_plan
+    return tuple(premarket_plan.INDICES)
+
+
+def in_session(now: datetime | None = None, schedule=None) -> bool:
+    """True only on a verified trading day (market_schedule.is_trading_day is True: UNKNOWN / SPECIAL_PENDING fail
+    closed) inside the day's trading window over all segments (CAS era 09:15-15:40 IST). Read-only use of the schedule."""
+    import market_schedule
+    sched = schedule or market_schedule.load()
+    now_ist = (now or datetime.now(timezone.utc)).astimezone(IST)
+    day = now_ist.date()
+    if sched.is_trading_day(day) is not True:
+        return False
+    window = sched.trading_window(day)
+    return bool(window) and window[0] <= now_ist.time().replace(tzinfo=None) < window[1]
+
+
+async def warm_once(service: MarketContext | None = None, symbols=None, now: datetime | None = None, schedule=None) -> list[str]:
+    """One warm-up pass: outside the session nothing is read (no Insight call, so no Kite call). Inside it each symbol
+    is loaded through the shared cache one after another (never a burst on Insight's Kite budget): an answer still
+    younger than cache_seconds (a Desk read just refreshed it) is kept, and a refresh a reader already started is
+    joined through the per-symbol lock, not repeated. Returns the symbols loaded."""
+    if not in_session(now, schedule):
+        return []
+    svc = service or shared()
+    done = []
+    for symbol in symbols or warm_symbols():
+        await svc._load(symbol)       # never raises: upstream trouble keeps the last good answer (T-836)
+        done.append(symbol)
+    return done
+
+
+async def warm_worker(service: MarketContext | None = None, symbols=None, sleep=None, clock=None, schedule=None) -> None:
+    """T-968 (17 Oct: after > 120 s idle the first Desk open waited ~6 s on a cold Insight for NIFTY + BANKNIFTY).
+    Supervised loop (api.py lifespan, switch MARKET_CONTEXT_WARM_ENABLED): every warm_interval_seconds, during the
+    session only, the shared cache is refreshed, so a Desk read finds an answer younger than
+    serve_while_refreshing_seconds and is served at once with its real age. Cancellation ends it at the next await."""
+    svc = service or shared()
+    sleep = sleep or asyncio.sleep
+    while True:
+        try:
+            await warm_once(svc, symbols, clock() if clock else None, schedule)
+        except Exception:  # noqa: BLE001 - one failed pass is logged and never stops the loop
+            _log.warning("market_context_warm_pass_failed", exc_info=True)
+        await sleep(float(svc.cfg.get("warm_interval_seconds") or 60))
 
 
 def router(service: MarketContext | None = None) -> APIRouter:

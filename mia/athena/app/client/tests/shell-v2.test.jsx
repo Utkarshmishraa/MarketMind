@@ -62,7 +62,7 @@ describe('shell v2 switch (?shell=v1/v2, remembered as mia.shell; v2 is the defa
   it('with ?shell=v1 (initialShell v1) AppShell renders the old shell (no v2 markup)', () => {
     const html = renderToStaticMarkup(<AppShell initialShell="v1">content</AppShell>);
     expect(html).toContain('<header class="topbar"');
-    expect(html).toContain('>Athena<');
+    expect(html).toContain('>MarketMind<');
     expect(html).not.toContain('data-shell="v2"');
     expect(html).not.toContain('Skip to content');
   });
@@ -144,13 +144,14 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
     expect(pageNameV2('/orchestrator')).toBe('Desk');
     expect(pageNameV2('/dashboard')).toBe('Dashboard');
     expect(pageNameV2('/backtesting')).toBe('Backtest');
+    expect(pageNameV2('/paper-ledger')).toBe('Paper ledger');
     for (const gone of ['/fno', '/signals', '/analysis']) expect(pageNameV2(gone)).not.toMatch(/F&O|Signals|Analysis/);
     expect(pageNameV2('/')).toBe('Dashboard');
   });
 
   it('keeps descriptive document titles while navigation uses compact labels', () => {
-    expect(['/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/session'].map(documentTitleV2))
-      .toEqual(['Personal trades', 'Market insight', 'Live chart', 'Market news', 'Research lab', 'Session and checks']);
+    expect(['/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/paper-ledger', '/session'].map(documentTitleV2))
+      .toEqual(['Personal trades', 'Market insight', 'Live chart', 'Market news', 'Research lab', 'Paper ledger', 'Session and checks']);
     expect(pageNameV2('/personal-trades')).toBe('Trades');
     expect(pageNameV2('/market-insight')).toBe('O/I Data');
   });

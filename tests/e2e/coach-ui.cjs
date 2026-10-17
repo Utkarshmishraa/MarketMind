@@ -148,7 +148,24 @@ function picks() {
       // (phone) lost those races under the gate's load ("tooltip opens" false, T-929 run 1; reproduced 3 in 68 loaded
       // runs), so the test waits for the tooltip itself, never a fixed delay
       const tip = page.locator('#coach-tip');
-      if (mobile) await rr.tap(); else await rr.hover();
+      if (mobile) {
+        // T-969: a press focuses the field before the release, and opening the tooltip on that focus changed the page under
+        // the finger: with the field mid-screen the 400+ px tooltip has room neither below nor above, slides over its own
+        // field, the release lands on the tooltip, the click goes to <body> and the tooltip closes ("tooltip opens" timed out
+        // in gate 65d64f93 when async content left the card at y 412 instead of 377; reproduced 5 in 108 loaded runs).
+        // Deterministic: nothing may open while the press is held, the release opens it, and the tap below is made with
+        // the field at the screen's middle, the geometry that lost the click.
+        const rb = await rr.boundingBox();
+        await page.mouse.move(rb.x + rb.width / 2, rb.y + rb.height / 2);
+        await page.mouse.down();
+        assert.equal(await tip.isVisible(), false, 'a held press opens nothing under the finger');
+        await page.mouse.up();
+        assert.equal(await tip.isVisible(), true, 'the release (click) opens the tooltip');
+        await page.mouse.click(5, 5);
+        assert.equal(await tip.isVisible(), false, 'a tap elsewhere closes it');
+        await rr.evaluate(n => { const r = n.getBoundingClientRect(); window.scrollBy(0, r.top - (window.innerHeight - r.height) / 2); });
+        await rr.tap();
+      } else await rr.hover();
       await tip.waitFor({state: 'visible', timeout: 10000}).catch(e => { throw new Error(`tooltip opens: ${e.message.split('\n')[0]}`); });
       assert.equal(await tip.isVisible(), true, 'tooltip opens');
       assert.equal(await tip.getAttribute('role'), 'tooltip');

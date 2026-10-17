@@ -332,6 +332,12 @@ def create_app(
                 sleep=lambda s: sv.nap("observed_outcomes", s),
                 bars_source=lambda: app.state.observed_bars(app.state.ideas_service)
                 if getattr(app.state, "ideas_service", None) else None), required=False, max_silence=900)
+        # T-968: the shared market-context cache (NIFTY, BANKNIFTY) is refreshed every ~60 s in session hours only, so
+        # the first Desk open after a quiet spell does not wait ~6 s on a cold Insight. No Insight read when closed.
+        from orchestrator import market_context as _mctx
+        if _mctx.warm_enabled():
+            sv.spawn("market_context_warm", lambda: _mctx.warm_worker(sleep=lambda s: sv.nap("market_context_warm", s)),
+                     required=False, max_silence=300)
         # T-189: Kite contract facts (lot, strike step, expiries) load now and refresh daily / after 08:35 IST.
         if os.getenv("CONTRACT_FACTS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
             sv.spawn("contract_facts", lambda: contract_facts_worker(insight_contract_fetch(manager)), required=False)

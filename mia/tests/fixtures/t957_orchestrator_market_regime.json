@@ -1,0 +1,11 @@
+{
+  "_note": "T-957 contract: SIMULATED example of GET /api/orchestrator/market/regime, reduced to the fields Athena reads (src/services/market_regime.py). orchestrator/tests/test_t957_regime_contract.py checks the live endpoint still returns them; athena tests/test_t957_regime_from_orchestrator.py parses this file.",
+  "instrument": "NIFTY",
+  "regime": "TRENDING_BULLISH",
+  "confidence": "STRONG",
+  "volatility_category": "HIGH",
+  "session": "POST_MARKET",
+  "as_of": "2026-10-06T09:55:00+00:00",
+  "status": "CLOSED",
+  "status_reason": "market POST_MARKET: values are the last captured, not live"
+}

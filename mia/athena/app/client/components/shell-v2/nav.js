@@ -32,7 +32,7 @@ export const NAV = [
 // Pages reached outside the bar (links, redirects). Names only, so the strip can name them; routes are untouched.
 export const OTHER_PAGES = {
   '/': 'Dashboard', '/audit': 'Audit', '/ledger-maintenance': 'Ledger maintenance',
-  '/chat': 'Chat', '/kite-callback': 'Kite login',
+  '/chat': 'Chat', '/kite-callback': 'Kite login', '/paper-ledger': 'Paper ledger',
 };
 
 // Phone bottom bar (T-394.7): Desk (the Orchestrator page) · Trades · Insight · More (a sheet with every other page).
@@ -66,6 +66,7 @@ export function pageNameV2(pathname) {
 // Keep document/browser titles descriptive even when the navigation uses compact labels.
 const DOCUMENT_TITLES = {
   '/personal-trades': 'Personal trades', '/market-insight': 'Market insight', '/chart': 'Live chart',
+  '/paper-ledger': 'Paper ledger',
   '/news': 'Market news', '/backtesting': 'Research lab', '/session': 'Session and checks',
   '/insight': 'Market insight',
 };

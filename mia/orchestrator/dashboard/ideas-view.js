@@ -1788,7 +1788,7 @@
     // 8 Oct 2026 (item C): the counting basis is stated (completed legs incl. carried ones vs entries opened today)
     const cb = countBasis(closed);
     setText(closedSummary, `Closed today · ${cb ? cb.text : `${closed.count} completed legs`}${num(closed.gross_pnl) ? ` · gross ${signedMoney(closed.gross_pnl)}` : ''}`, [closed.basis || '', cb ? cb.winsBasis : ''].filter(Boolean).join('. '));
-    if (!Array.isArray(items)) { closedList.replaceChildren(el('p', 'idea-empty', 'Closed positions are listed in Athena · Personal trades.')); return; }
+    if (!Array.isArray(items)) { closedList.replaceChildren(el('p', 'idea-empty', 'Closed positions are listed in the web app · Personal trades.')); return; }
     closedList.replaceChildren(...items.map(c => {
       const row = el('div', 'closed-row');
       row.append(el('span', 'alert-time', stamp(c.closed_at)), el('strong', 'closed-name', c.name || c.tradingsymbol || '—'),

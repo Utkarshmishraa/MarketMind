@@ -218,7 +218,7 @@ def create_app() -> FastAPI:
     ensure_runtime_directories(settings)
 
     app = FastAPI(
-        title="Athena AI Service",
+        title="MarketMind server",
         lifespan=lifespan,
     )
 

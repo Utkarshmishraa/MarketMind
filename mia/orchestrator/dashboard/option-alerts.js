@@ -78,7 +78,7 @@
       saveWatches();
     }
     if (!contract) { label(details,'This alert has no immutable selected-contract evidence. Option charts are blocked.'); return; }
-    if (alert.personal) label(details,`Personal trade · ${contract.display_name} · avg ${contract.entry_trigger_level ?? '—'} · ${contract.underlying || ''} invalidation ${contract.underlying_invalidation ?? '—'} · levels and verdict on Athena → Personal trades`);
+    if (alert.personal) label(details,`Personal trade · ${contract.display_name} · avg ${contract.entry_trigger_level ?? '—'} · ${contract.underlying || ''} invalidation ${contract.underlying_invalidation ?? '—'} · levels and verdict in the web app → Personal trades`);
     else label(details,contract.option_type ? `${contract.underlying} trigger: ${contract.entry_trigger_level ?? alert.setup?.entry_trigger ?? 'unavailable'} | Underlying invalidation: ${contract.underlying_invalidation ?? 'unavailable'} | ${contract.option_type} · strike ${contract.strike} · expiry ${contract.expiry}` : `${contract.display_name || contract.provider_symbol} · underlying chart · no option selected. Index volume and VWAP may be unavailable.`);
     const grid=document.createElement('div'); grid.className='contract-chart-grid'; details.appendChild(grid);
     for (const frame of frames) {

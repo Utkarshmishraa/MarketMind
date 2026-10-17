@@ -331,7 +331,20 @@
       clearTimeout(hoverTimer); hoverTimer = setTimeout(() => showTip(f, false), 250);
     });
     doc.addEventListener('mouseout', ev => { if (fieldOf(ev.target) && !tipPinned) hideTip(false); });
-    doc.addEventListener('focusin', ev => { const f = fieldOf(ev.target); if (f && !tipPinned) showTip(f, false); });
+    // T-969: a press (mouse, or the mousedown a phone synthesises for a tap) focuses the field BEFORE the release. Opening
+    // the tooltip on that focus changed the page under the finger mid-press: when the tooltip had no room above or below it
+    // slid over its own field, the release landed on the tooltip, the click went to <body> and the tooltip closed again
+    // ("tooltip opens" timed out when async content left the card at that height). A press opens it on the click instead;
+    // keyboard and programmatic focus still open it at once.
+    let pressed = null;
+    doc.addEventListener('mousedown', ev => { pressed = fieldOf(ev.target); }, true);
+    doc.addEventListener('mouseup', () => { pressed = null; }, true);
+    doc.addEventListener('keydown', () => { pressed = null; }, true);
+    doc.addEventListener('focusin', ev => {
+      const f = fieldOf(ev.target);
+      if (f && f === pressed) { pressed = null; return; }
+      if (f && !tipPinned) showTip(f, false);
+    });
     doc.addEventListener('focusout', ev => { if (fieldOf(ev.target) && !tipPinned) hideTip(false); });
     doc.addEventListener('click', ev => {
       const f = fieldOf(ev.target);

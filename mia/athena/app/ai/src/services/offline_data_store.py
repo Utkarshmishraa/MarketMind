@@ -16,7 +16,7 @@ import json
 import logging
 import re
 import threading
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 _log = logging.getLogger(__name__)
@@ -25,7 +25,9 @@ _DATA_DIR   = Path(__file__).resolve().parents[4] / "data" / "tickers"
 _ISIN_MAP   = _DATA_DIR / "isin_to_symbol.json"
 _INST_NSE   = _DATA_DIR / "instruments_nse.json"
 _INST_BSE   = _DATA_DIR / "instruments_bse.json"
-_INST_TTL   = 7   # refresh instrument cache every N days
+# T-963: the offline copy follows the one instrument-list policy (broker_positions.instrument_catalogue): it is
+# "fresh" only when saved on today's IST day, every file carries savedAt / asOf, and an older copy is labelled
+# with its date (instrument_cache_label) and never presented as today's list.
 # Bump this when the download_instruments schema changes so old cached files
 # are automatically treated as stale and re-downloaded on the next run.
 _INST_SCHEMA_VERSION = 2  # v2: added segment-based exchange tagging + ETF/SME filtering
@@ -225,21 +227,33 @@ def _inst_path(exchange: str) -> Path:
     return _INST_NSE if exchange.upper() == "NSE" else _INST_BSE
 
 
-def _inst_fresh(exchange: str) -> bool:
+def _ist_today() -> str:
+    from src.services.broker_positions import _ist_day
+    return _ist_day()
+
+
+def instrument_cache_label(exchange: str = "NSE") -> dict:
+    """Date label of the offline copy: {exchange, savedAt (IST day), asOf, count, isToday, label}."""
     p = _inst_path(exchange)
+    out = {"exchange": exchange.upper(), "savedAt": None, "asOf": None, "count": 0, "isToday": False,
+           "label": "no offline instrument copy"}
     if not p.exists():
-        return False
+        return out
     try:
         d = json.loads(p.read_text(encoding="utf-8"))
-        if d.get("schemaVersion", 1) < _INST_SCHEMA_VERSION:
-            return False
-        count = int(d.get("count", 0) or 0)
-        if count <= 0:
-            return False
-        saved = date.fromisoformat(d.get("savedAt", "2000-01-01")[:10])
-        return (date.today() - saved).days < _INST_TTL
     except Exception:
-        return False
+        return {**out, "label": "offline instrument copy unreadable"}
+    saved = str(d.get("savedAt") or "")[:10] or None
+    is_today = bool(saved) and saved == _ist_today() and d.get("schemaVersion", 1) >= _INST_SCHEMA_VERSION
+    out.update({"savedAt": saved, "asOf": d.get("asOf"), "count": int(d.get("count", 0) or 0), "isToday": is_today,
+                "label": "today's Kite list" if is_today else f"offline copy from {saved or 'an unknown date'}, "
+                                                                "not today's list"})
+    return out
+
+
+def _inst_fresh(exchange: str) -> bool:
+    label = instrument_cache_label(exchange)
+    return label["isToday"] and label["count"] > 0
 
 
 def download_instruments(exchange: str = "NSE") -> bool:
@@ -248,8 +262,9 @@ def download_instruments(exchange: str = "NSE") -> bool:
     Returns True on success.
     """
     try:
-        from src.services import insight_data_client
-        reader = insight_data_client.instruments(exchange)
+        from src.services import broker_positions
+        listing = broker_positions.instrument_catalogue(exchange)   # T-963: the one per-IST-day list
+        reader = listing["rows"]
         instruments: list[dict] = []
         for row in reader:
             if row.get("instrument_type") != "EQ":
@@ -332,7 +347,9 @@ def download_instruments(exchange: str = "NSE") -> bool:
         _inst_path(exchange).write_text(
             json.dumps({
                 "exchange":      exchange,
-                "savedAt":       date.today().isoformat(),
+                "savedAt":       listing["ist_day"],
+                "asOf":          listing["as_of"],
+                "source":        listing["source"],
                 "schemaVersion": _INST_SCHEMA_VERSION,
                 "count":         len(instruments),
                 "data":          instruments,
@@ -347,7 +364,8 @@ def download_instruments(exchange: str = "NSE") -> bool:
 
 
 def get_instrument_token(symbol: str, exchange: str = "NSE") -> int | None:
-    """Look up instrument_token from the local instrument cache."""
+    """Look up instrument_token from the local (dated) instrument copy. Callers prefer today's list
+    (broker_positions.symbol_index) and use this only as a labelled fallback (T-963)."""
     p = _inst_path(exchange)
     if not p.exists():
         return None
@@ -386,21 +404,9 @@ def load_instruments(exchange: str = "NSE") -> list[dict]:
         return []
 
 
-def instruments_are_fresh(exchange: str = "NSE", max_age_days: int = 7) -> bool:
-    """True if the cached instrument list for *exchange* exists, isn't stale, and
-    was built with the current schema version (forces re-download when schema changes).
-    """
-    p = _inst_path(exchange)
-    if not p.exists():
-        return False
-    try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-        if data.get("schemaVersion", 1) < _INST_SCHEMA_VERSION:
-            return False
-        saved = date.fromisoformat(data.get("savedAt", "1970-01-01"))
-        return (date.today() - saved).days <= max_age_days
-    except Exception:
-        return False
+def instruments_are_fresh(exchange: str = "NSE") -> bool:
+    """True only when the offline copy for *exchange* was saved on today's IST day with the current schema (T-963)."""
+    return _inst_fresh(exchange)
 
 
 # ---------------------------------------------------------------------------
@@ -504,6 +510,9 @@ def offline_status() -> dict:
             "BSE": bse_count,
             "NSEfresh": nse_fresh,
             "BSEfresh": bse_fresh,
+            # T-963: each copy's date; a copy that is not today's says so.
+            "NSElabel": instrument_cache_label("NSE"),
+            "BSElabel": instrument_cache_label("BSE"),
         },
         "offline": False,
         "symbols":       symbols,

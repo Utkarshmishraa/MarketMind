@@ -60,8 +60,7 @@ _INCREMENTAL_REFRESH_DAYS: int = int(os.environ.get("CANDLE_INCREMENTAL_REFRESH_
 _BACKFILL_GAP_TOLERANCE_DAYS: int = 10
 # T-933: EQ tradingsymbol -> instrument_token per exchange, built from one instrument-dump download and reused for
 # this long (Kite publishes the dump once a day). A failed download is not cached.
-_INSTRUMENT_TOKEN_TTL_SECONDS: int = int(os.environ.get("CANDLE_INSTRUMENT_TOKEN_TTL_SECONDS", "3600"))
-_INSTRUMENT_TOKENS: dict[str, tuple[float, dict[str, int]]] = {}
+# T-963: equity tokens come from broker_positions.symbol_index (the one per-IST-day instrument list).
 
 
 # ---------------------------------------------------------------------------
@@ -633,10 +632,8 @@ def _fetch_nse(
 def _resolve_kite_instrument_token(symbol: str, api_key: str, access_token: str) -> int | None:
     """
     Resolve NSE/BSE instrument_token for *symbol*.
-    Priority: holdings snapshot → Kite instruments/NSE CSV → Kite instruments/BSE CSV.
+    Priority: holdings snapshot → today's Kite NSE list → today's Kite BSE list (broker_positions, T-963).
     """
-    from src.services import insight_data_client
-
     # 1. Holdings snapshot (fastest — no network call)
     snapshot_path = _CANDLE_DIR / "holdings_snapshot.json"
     if snapshot_path.exists():
@@ -654,7 +651,7 @@ def _resolve_kite_instrument_token(symbol: str, api_key: str, access_token: str)
     # 2. Kite instruments dump (NSE then BSE), downloaded once per TTL instead of per symbol (T-933)
     for exchange in ("NSE", "BSE"):
         try:
-            token = _equity_tokens(exchange, insight_data_client).get(symbol)
+            token = _equity_tokens(exchange).get(symbol)
             if token:
                 return token
         except Exception as exc:
@@ -663,18 +660,11 @@ def _resolve_kite_instrument_token(symbol: str, api_key: str, access_token: str)
     return None
 
 
-def _equity_tokens(exchange: str, insight_data_client) -> dict[str, int]:
-    import time
+def _equity_tokens(exchange: str) -> dict[str, int]:
+    """EQ tradingsymbol -> token from today's instrument list (one fetch per exchange and IST day, T-963)."""
+    from src.services import broker_positions
 
-    cached = _INSTRUMENT_TOKENS.get(exchange)
-    if cached and time.monotonic() - cached[0] < _INSTRUMENT_TOKEN_TTL_SECONDS:
-        return cached[1]
-    tokens: dict[str, int] = {}
-    for row in insight_data_client.instruments(exchange):
-        if row.get("instrument_type", "") == "EQ" and row.get("instrument_token"):
-            tokens.setdefault(str(row.get("tradingsymbol", "")).upper(), int(row["instrument_token"]))
-    _INSTRUMENT_TOKENS[exchange] = (time.monotonic(), tokens)
-    return tokens
+    return broker_positions.symbol_index(exchange, "EQ")
 
 
 def is_known_missing(symbol: str) -> bool:

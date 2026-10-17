@@ -97,9 +97,9 @@ describe('Zerodha holdings MVC boundary', () => {
   it('returns explicit unavailable responses for malformed JSON and network failures', async () => {
     const malformed = createHoldingsService({ request: vi.fn().mockResolvedValue({ ...response([]), json: async () => { throw new SyntaxError('bad payload'); } }), logger });
     expect(await malformed.get(holdingsRequestDto(new Request('http://localhost/api/zerodha/holdings'))))
-      .toMatchObject({ status: 502, body: { detail: 'Athena API returned invalid holdings data' }, source: 'unavailable' });
+      .toMatchObject({ status: 502, body: { detail: 'MarketMind server returned invalid holdings data' }, source: 'unavailable' });
     const offline = createHoldingsService({ request: vi.fn().mockRejectedValue(new Error('private transport detail')), logger });
     expect(await offline.get(holdingsRequestDto(new Request('http://localhost/api/zerodha/holdings'))))
-      .toMatchObject({ status: 503, body: { detail: 'Athena API unreachable from the web app' }, source: 'unavailable' });
+      .toMatchObject({ status: 503, body: { detail: 'MarketMind server unreachable from the web app' }, source: 'unavailable' });
   });
 });

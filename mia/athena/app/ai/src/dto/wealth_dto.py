@@ -195,12 +195,21 @@ class SentimentSummaryDTO(BaseModel):
 # ─── Phase 5 – Market Regime ─────────────────────────────────────────────────
 
 class RegimeDTO(BaseModel):
-    regime:      str
-    adx:         float | None = None
-    atrPct:      float
-    niftyClose:  float
-    capturedAt:  str
-    decayRate:   float
+    """T-957: the Orchestrator's regime verdict as Athena relays it (Athena computes none)."""
+    regime:             str                 # Orchestrator MarketRegime label, or UNAVAILABLE
+    status:             str = "UNAVAILABLE"  # LIVE | CLOSED | STALE | UNAVAILABLE
+    reason:             str | None = None
+    volatilityCategory: str | None = None
+    confidence:         str | None = None
+    asOf:               str | None = None
+    capturedAt:         str | None = None
+    source:             str = "ORCHESTRATOR"
+    sourceDetail:       str | None = None
+    fetchedAt:          str | None = None
+    adx:                float | None = None
+    atrPct:             float | None = None
+    niftyClose:         float | None = None
+    decayRate:          float = 0.01
 
 
 # ─── Phase 6 – Fact-Check ────────────────────────────────────────────────────

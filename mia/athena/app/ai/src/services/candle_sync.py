@@ -223,9 +223,11 @@ def _instrument_token_for(symbol: str, exchange_hint: str = "") -> int | None:
     Tries (in order):
       1. Utkarsh's primary holdings snapshot (cheap, no disk scan) — only
          covers symbols in his live-synced Kite portfolio.
-      2. The local NSE/BSE instrument cache (covers every listed equity,
-         regardless of which portfolio/account the symbol belongs to — needed
-         for CSV/XLSX-imported portfolios like a spouse's separate account).
+      2. Today's Kite NSE/BSE list (broker_positions.symbol_index: one fetch per
+         exchange and IST day, T-963) — covers every listed equity, regardless of
+         which portfolio/account the symbol belongs to (CSV/XLSX imports too).
+      3. Only when today's list cannot be read: the local offline copy, which is
+         dated (offline_data_store.instrument_cache_label) and logged as such.
     """
     if _HOLDINGS_SNAPSHOT.exists():
         try:
@@ -239,12 +241,24 @@ def _instrument_token_for(symbol: str, exchange_hint: str = "") -> int | None:
         except Exception:
             pass
 
-    from src.services.offline_data_store import get_instrument_token
+    from src.services import broker_positions
+    from src.services.offline_data_store import get_instrument_token, instrument_cache_label
     exchanges = [exchange_hint.upper()] if exchange_hint else []
     exchanges += [e for e in ("NSE", "BSE") if e not in exchanges]
+    unreadable: list[str] = []
     for exch in exchanges:
+        try:
+            token = broker_positions.symbol_index(exch, "EQ").get(symbol.upper())
+        except broker_positions.InstrumentsUnavailable:
+            unreadable.append(exch)
+            continue
+        if token:
+            return token
+    for exch in unreadable:
         token = get_instrument_token(symbol, exch)
         if token:
+            _log.info("candle_sync: %s token from the %s (today's list unreadable)", symbol,
+                      instrument_cache_label(exch)["label"])
             return token
     return None
 

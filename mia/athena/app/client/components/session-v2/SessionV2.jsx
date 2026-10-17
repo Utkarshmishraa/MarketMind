@@ -22,7 +22,7 @@ import ResearchOperations from './ResearchOperations';
 
 /** Every read path this page uses (all existing GET routes; tests assert the list). */
 export const READ_PATHS = Object.freeze({
-  kite: '/broker/kite/status (Athena)',
+  kite: '/broker/kite/status (MarketMind server)',
   batchHealth: '/api/orchestrator/batch-health',
   banList: '/api/orchestrator/ban-list',
   banState: '/api/orchestrator/ban-list/state',
@@ -32,13 +32,13 @@ export const READ_PATHS = Object.freeze({
   chainSnapshots: '/api/market-insight/snapshots/status?date=<IST session date>',
   riskBudget: '/api/orchestrator/risk-budget',
   riskDay: '/api/orchestrator/risk-day',
-  sessionToday: '/session/today (Athena)',
-  notes: '/session/notes (Athena)',
+  sessionToday: '/session/today (MarketMind server)',
+  notes: '/session/notes (MarketMind server)',
   settings: '/api/orchestrator/settings-overview',
   testMode: '/api/orchestrator/test-mode',
   engine: '/api/orchestrator/signal-engine',
   alertCap: ALERT_CAP_PATH,
-  scan: '/api/tickers/scan/status (Athena)',
+  scan: '/api/tickers/scan/status (MarketMind server)',
   ideas: '/api/orchestrator/ideas/top?n=10',
   serviceHealth: '/health (Orchestrator)',
 });

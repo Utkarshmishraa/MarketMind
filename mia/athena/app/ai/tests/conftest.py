@@ -39,7 +39,7 @@ for candidate in (REPO_ROOT, AI_APP_ROOT):
     if str(candidate) not in sys.path:
         sys.path.insert(0, str(candidate))
 
-from src.services import market_feed  # noqa: E402
+from src.services import broker_positions, market_feed  # noqa: E402
 
 _BASELINE_STATE = copy.deepcopy(market_feed._state)
 _BASELINE_SCHEDULER_STATE = copy.deepcopy(market_feed._ingestion_scheduler_state)
@@ -64,6 +64,9 @@ def _isolate_athena_background_state(monkeypatch):
     _restore_in_place(scheduler_state, _BASELINE_SCHEDULER_STATE)
     market_feed._ingestion_event_publisher = None
     market_feed._ensure_db_done = False  # each test may point DB_PATH at its own tmp database
+    # T-963: the one per-IST-day instrument list is process state; each test starts with none cached.
+    broker_positions._instrument_cache.clear()
+    broker_positions._instrument_failures.clear()
 
     yield
 

@@ -272,29 +272,12 @@ def get_sentiment(limit: int = Query(default=20, ge=1, le=100)):
 
 # ─── Phase 5 – Market Regime ─────────────────────────────────────────────────
 
-@router.post("/regime/classify", response_model=RegimeDTO,
-             summary="Run a fresh Nifty-based market regime classification")
-def classify_regime():
-    from src.services.market_regime import classify_regime as _classify
-    result = _classify()
-    if result.get("error"):
-        raise HTTPException(status_code=503, detail=result["error"])
-    return RegimeDTO(
-        regime     = result["regime"],
-        adx        = result["adx"],
-        atrPct     = result["atr_pct"],
-        niftyClose = result["nifty_close"],
-        capturedAt = result["classifiedAt"],
-        decayRate  = 0.01,
-    )
-
-
 @router.get("/regime/current", response_model=RegimeDTO,
-            summary="Latest market regime from DB (or fresh classify if none)")
+            summary="Current market regime, read from the Orchestrator (its one owner); UNAVAILABLE with a reason")
 def current_regime():
+    # T-957: Athena never computes a regime (the old yfinance /regime/classify path is removed).
     from src.services.market_regime import get_current_regime
-    data = get_current_regime()
-    return RegimeDTO(**data)
+    return RegimeDTO(**get_current_regime())
 
 
 # ─── Phase 6 – AI Fact-Check ─────────────────────────────────────────────────

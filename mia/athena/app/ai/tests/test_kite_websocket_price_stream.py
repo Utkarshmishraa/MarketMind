@@ -15,7 +15,7 @@ for candidate in (REPO_ROOT, AI_APP_ROOT):
 
 from src.app_factory import create_app  # noqa: E402
 from src.controllers import news_controller, prices_controller  # noqa: E402
-from src.services import insight_data_client  # noqa: E402
+from src.services import broker_positions  # noqa: E402  (T-963: the one instrument-list reader)
 
 
 def test_prices_stream_maps_ticker_sse_and_never_calls_rest_quotes(monkeypatch):
@@ -52,7 +52,7 @@ def test_prices_stream_maps_ticker_sse_and_never_calls_rest_quotes(monkeypatch):
 
     rest_calls = []
     monkeypatch.setenv("SIGNAL_ENGINE_URL", "http://signal-engine:8005")
-    monkeypatch.setattr(insight_data_client, "instruments", lambda exchange: [
+    monkeypatch.setattr(broker_positions, "_fetch_catalogue", lambda exchange, client=None: [
         {"tradingsymbol": "NIFTY 50", "instrument_token": 256265},
         {"tradingsymbol": "RELIANCE", "instrument_token": 738561},
     ])
@@ -75,7 +75,7 @@ def test_prices_stream_maps_ticker_sse_and_never_calls_rest_quotes(monkeypatch):
 
 def test_prices_stream_rejects_unbounded_symbol_list(monkeypatch):
     touched = []
-    monkeypatch.setattr(insight_data_client, "instruments", lambda *_: touched.append(True) or [])
+    monkeypatch.setattr(broker_positions, "_fetch_catalogue", lambda *_: touched.append(True) or [])
     response = TestClient(create_app()).get("/zerodha/prices/stream?symbols=" + ",".join(f"S{i}" for i in range(51)))
     assert response.status_code == 400
     assert touched == []
@@ -111,7 +111,7 @@ def test_prices_stream_resolves_nfo_option_and_nse_index_alias(monkeypatch):
             assert params == {"tokens": "111,222", "tier": "C"}
             return StreamResponse()
 
-    monkeypatch.setattr(insight_data_client, "instruments", lambda exchange: [
+    monkeypatch.setattr(broker_positions, "_fetch_catalogue", lambda exchange, client=None: [
         # Kite's CSV catalogue exposes instrument tokens as strings.
         {"tradingsymbol": "SBILIFE26OCT1660PE", "instrument_token": "111"},
     ] if exchange == "NFO" else [

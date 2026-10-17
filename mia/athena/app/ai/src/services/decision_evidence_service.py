@@ -76,18 +76,25 @@ def get_market_evidence() -> dict | None:
     if time.monotonic() - cached_at < _MARKET_CACHE_TTL_SECONDS:
         return cached
     regime = get_current_regime()
-    if regime.get("error") or not regime.get("regime"):
+    if regime.get("status") == "UNAVAILABLE" or not regime.get("regime") or regime.get("regime") == "UNAVAILABLE":
         _market_cache = (time.monotonic(), None)
         return None
-    # D-005: a plain volatility context only. No trend/range score; it never enters a health score.
-    label = str(regime["regime"]).replace("VOLATILITY_", "Volatility ").title()
-    atr_pct = float(regime.get("atrPct") or regime.get("atr_pct") or 0) * 100
+    # D-005 / T-957: the Orchestrator's regime, information only; it never enters a health score.
+    label = str(regime["regime"]).replace("_", " ").title()
+    volatility = regime.get("volatilityCategory")
+    note = "Orchestrator NIFTY regime (information only, not a signal)"
+    if volatility:
+        note += f"; volatility {str(volatility).lower()}"
+    if regime.get("status") and regime.get("status") != "LIVE":
+        note += f"; {regime['status']}: {regime.get('reason') or 'not live'}"
     result = {
         "score": None,
         "label": label,
-        "note": f"Nifty volatility context (information only, not a signal): ATR {atr_pct:.2f}% of close",
+        "note": note,
         "completion": 100,
-        "capturedAt": regime.get("capturedAt") or regime.get("classifiedAt"),
+        "capturedAt": regime.get("asOf") or regime.get("capturedAt"),
+        "source": regime.get("source"),
+        "status": regime.get("status"),
     }
     _market_cache = (time.monotonic(), result)
     return result

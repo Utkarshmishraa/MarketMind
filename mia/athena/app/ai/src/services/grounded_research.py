@@ -37,7 +37,7 @@ def ask(query, symbol=None, source_type=None, as_of=None, client=None):
             return envelope
         metrics = get_metrics()
         envelope['facts'] = [{'label':'Indexed documents','value':metrics.get('documents',{}).get('count'),
-            'source':'Athena knowledge metrics','timestamp':metrics.get('documents',{}).get('latestIndexedAt')}]
+            'source':'MarketMind server knowledge metrics','timestamp':metrics.get('documents',{}).get('latestIndexedAt')}]
         envelope['answer'] = 'These are stored evidence counts, not market coverage or trading readiness. Last index activity does not establish source freshness.'
         envelope['status'] = 'DEGRADED' if metrics.get('offline') else 'AVAILABLE'
         return envelope

@@ -48,7 +48,7 @@ const MORE_ITEMS = [
 // Pages reached outside the bar (links, redirects); the status strip names the page once, so pages carry no visible title.
 const OTHER_PAGES = {
   '/': 'Dashboard', '/audit': 'Audit', '/ledger-maintenance': 'Ledger maintenance',
-  '/chat': 'Chat',
+  '/chat': 'Chat', '/paper-ledger': 'Paper ledger',
 };
 
 /** The one page name shown in the header (layer 2). */
@@ -132,8 +132,8 @@ export default function AppShell({ children, initialShell = null }) {
     <div className={`app-shell viewport-layout ${pathname === '/orchestrator' ? 'orchestrator-layout' : ''}`}>
       <header className="topbar" ref={headerRef}>
         <div className="topbar-row">
-          <Link className="topbar-brand" href="/dashboard" aria-label="Athena Market Intelligence: dashboard">
-            <span className="topbar-brand-name">Athena</span>
+          <Link className="topbar-brand" href="/dashboard" aria-label="MarketMind: dashboard">
+            <span className="topbar-brand-name">MarketMind</span>
           </Link>
 
           <nav className="topbar-nav" aria-label="Primary">

@@ -45,11 +45,11 @@ async def fetch_margins(cfg: dict) -> tuple[dict | None, str | None]:
                 code = str(response.json().get("detail") or "")
             except ValueError:
                 code = ""
-            return None, f"Kite margins unavailable: {_ATHENA_REASONS.get(code, f'Athena HTTP {response.status_code}')}"
+            return None, f"Kite margins unavailable: {_ATHENA_REASONS.get(code, f'MarketMind server HTTP {response.status_code}')}"
         return capital_snapshot.margins_from_body(response.json())
     except Exception as exc:  # noqa: BLE001 - unknown capital is a valid answer, never a number
         log.warning("risk_budget_margins_unavailable error=%s", type(exc).__name__)
-        return None, f"Kite margins unavailable: Athena unreachable ({type(exc).__name__})"
+        return None, f"Kite margins unavailable: MarketMind server unreachable ({type(exc).__name__})"
 
 
 async def current_budget(now: datetime | None = None) -> tuple[dict, dict]:

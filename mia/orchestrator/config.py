@@ -24,7 +24,7 @@ def _kite_credentials(env_file: Path) -> tuple[str | None, str | None]:
     if bool(api_key) != bool(access_token):
         raise ValueError(
             "Set both ZERODHA_API_KEY and ZERODHA_ACCESS_TOKEN in the "
-            "environment or Athena env file"
+            "environment or the MarketMind server env file"
         )
     return api_key or None, access_token or None
 

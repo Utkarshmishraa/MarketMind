@@ -17,9 +17,9 @@ export async function GET(request) {
       cache: 'no-store',
       signal: AbortSignal.timeout(30000),
     });
-    if (!res.ok) return unavailable(`HTTP ${res.status} from Athena`);
+    if (!res.ok) return unavailable(`HTTP ${res.status} from the MarketMind server`);
     return NextResponse.json(await res.json(), { status: 200 });
   } catch {
-    return unavailable('Athena unreachable');
+    return unavailable('MarketMind server unreachable');
   }
 }

@@ -109,7 +109,7 @@ async function safeFetch(url, options = {}, timeoutMs = 6000) {
 // must not probe disabled runtimes or mistake cross-origin restrictions for outages.
 const SERVICES = [
   { name: 'Orchestrator', key: 'orchestrator' },
-  { name: 'Athena', key: 'athena' },
+  { name: 'MarketMind server', key: 'athena' },
   { name: 'Insight', key: 'insight' },
   { name: 'Tracker', key: 'tracker' },
   { name: 'Telegram', key: 'notifier' },
@@ -327,8 +327,11 @@ function renderTechnical(tech, price, niftyQuote) {
   const stEl = document.getElementById('tech-st');
   if (tech?.supertrend_value != null) {
     const dir = tech.supertrend_direction;
-    stEl.textContent = `${FMT2(tech.supertrend_value)} ${dir || ''}`;
-    stEl.className = `tech-val ${dir === 'UP' || dir === 'BULLISH' ? 'bull' : dir === 'DOWN' || dir === 'BEARISH' ? 'bear' : ''}`;
+    const up = dir === 1 || dir === 'UP' || dir === 'BULLISH';
+    const down = dir === -1 || dir === 'DOWN' || dir === 'BEARISH';
+    const label = up ? 'Up' : down ? 'Down' : 'direction unavailable';
+    stEl.textContent = `${FMT2(tech.supertrend_value)} · ${label}`;
+    stEl.className = `tech-val ${up ? 'bull' : down ? 'bear' : ''}`;
   } else {
     stEl.textContent = '—';
   }
