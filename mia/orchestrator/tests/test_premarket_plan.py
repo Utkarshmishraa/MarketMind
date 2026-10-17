@@ -130,3 +130,30 @@ def test_t772_index_levels_come_from_the_scanner_rows_named_as_kite_names_them()
     assert (nifty["pdh"], nifty["pdl"], nifty["pdc"]) == (22721.95, 22610.4, 22700.0)
     assert (bank["pdh"], bank["pdl"]) == (55420.0, 55010.0)
     assert "pdh" not in nifty["reasons"] and "pdl" not in bank["reasons"]
+
+
+def test_t772_recurring_index_levels_come_from_the_closed_daily_candle_without_the_scanner():
+    """T-772 RECURRING (live 16-17 Oct): the scanner fills its index context only after the 08:45 warm-up on a trading
+    day, so before that (and on weekends / after a restart) PDH / PDL were null. Yesterday's high and low are fixed after
+    the close: they come from the stored closed daily candle (Kite daily, idea_daily_bars), as the chart does. Today's
+    (unfinished) bar is never used."""
+    from orchestrator.ideas.series import IST, Bar
+    day = lambda d, o, h, l, c: Bar(datetime(2026, 10, d, tzinfo=IST), o, h, l, c, 0)
+    daily = {"NIFTY": [day(2, 22500, 22650, 22480, 22600), day(3, 22600, 22721.95, 22610.4, 22700), day(6, 22700, 22800, 22690, 22790)],
+             "BANKNIFTY": [day(3, 55100, 55420, 55010, 55300)]}
+    plan = pp.build_plan({"scanner": {"mode": "LIVE", "stale": False, "context": []}, "daily": daily}, NOW)   # NOW = Tue 6 Oct
+    nifty, bank = plan["backdrop"]["indices"]["NIFTY"], plan["backdrop"]["indices"]["BANKNIFTY"]
+    assert (nifty["pdh"], nifty["pdl"], nifty["pdc"]) == (22721.95, 22610.4, 22700)
+    assert (bank["pdh"], bank["pdl"], bank["pdc"]) == (55420, 55010, 55300)
+    assert nifty["levels_session"] == "2026-10-03" and "daily candle" in nifty["levels_source"]
+    assert "pdh" not in nifty["reasons"] and "pdl" not in bank["reasons"]
+
+
+def test_t772_daily_candle_wins_over_the_scanner_and_absence_is_explained():
+    from orchestrator.ideas.series import IST, Bar
+    daily = {"NIFTY": [Bar(datetime(2026, 10, 5, tzinfo=IST), 1, 22721.95, 22610.4, 22700, 0)]}
+    scanner = {"mode": "LIVE", "stale": False, "context": [{"symbol": "NIFTY 50", "pdh": 22720.0, "pdl": 22611.0, "pdc": 22699.0}]}
+    nifty = pp.build_plan({"scanner": scanner, "daily": daily}, NOW)["backdrop"]["indices"]["NIFTY"]
+    assert (nifty["pdh"], nifty["pdl"]) == (22721.95, 22610.4)
+    empty = pp.build_plan({"scanner": None, "daily": None}, NOW)["backdrop"]["indices"]["NIFTY"]
+    assert empty["pdh"] is None and "daily candle" in empty["reasons"]["pdh"]

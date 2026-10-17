@@ -24,6 +24,19 @@ LABEL = "Decision support - not orders"
 INDICES = ("NIFTY", "BANKNIFTY")
 # T-772: the signal engine names indices by their Kite tradingsymbol; the plan looked up "NIFTY" and never matched.
 SCANNER_INDEX_NAMES = {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK"}
+# T-772 RECURRING: the closed daily candles the ideas store keeps (idea_daily_bars, Kite daily) per index
+DAILY_SYMBOLS = {"NIFTY": "NIFTY_50", "BANKNIFTY": "BANKNIFTY"}
+
+
+def previous_session_levels(bars: Any, today: Any) -> dict | None:
+    """T-772 RECURRING (live 16-17 Oct): yesterday's high / low / close from the last CLOSED daily candle before
+    ``today`` (Kite daily, the same source the chart draws PDH / PDL from). The scanner only holds them after its
+    08:45 warm-up on a trading day, so it cannot be the only source of a fact fixed at the previous close."""
+    closed = [b for b in (bars or []) if getattr(b, "ts", None) is not None and b.ts.date() < today]
+    if not closed:
+        return None
+    b = closed[-1]
+    return {"pdh": _num(b.high), "pdl": _num(b.low), "pdc": _num(b.close), "session": b.ts.date().isoformat()}
 VERIFY_DIR_ENV = "MARKETMIND_VERIFY_DIR"
 VERIFY_DIR_DEFAULT = "/var/log/marketmind/verify"
 _GO_FILE = re.compile(r"^go-no-go-(\d{8})-(\d{6})\.md$")
@@ -59,12 +72,20 @@ def _reasoned(values: dict, defaults: dict[str, str]) -> dict:
 
 
 # -- (a) backdrop ----------------------------------------------------------------------------------------------------------
-def backdrop_index(symbol: str, ctx: Any, scan_ctx: dict | None) -> dict:
+def backdrop_index(symbol: str, ctx: Any, scan_ctx: dict | None, prev: dict | None = None) -> dict:
     ctx = ctx if isinstance(ctx, dict) and ctx.get("available") else None
     sc = scan_ctx or {}
+    prev = prev or {}
     pdc = _num(ctx.get("previous_close")) if ctx else None
     if pdc is None:
+        pdc = _num(prev.get("pdc"))
+    if pdc is None:
         pdc = _num(sc.get("pdc"))
+    # T-772: the closed daily candle first (fixed at the previous close), the scanner's previous session only as fallback
+    pdh = _num(prev.get("pdh")) if prev.get("pdh") is not None else _num(sc.get("pdh"))
+    pdl = _num(prev.get("pdl")) if prev.get("pdl") is not None else _num(sc.get("pdl"))
+    levels_source = (f"Kite daily candle of {prev['session']} (stored)" if prev.get("pdh") is not None
+                     else "signal-engine scanner (previous session)" if _num(sc.get("pdh")) is not None else None)
     spot = _num(ctx.get("spot")) if ctx else None
     if spot is None:
         spot = _num(sc.get("ltp"))
@@ -72,7 +93,8 @@ def backdrop_index(symbol: str, ctx: Any, scan_ctx: dict | None) -> dict:
     walls = (ctx or {}).get("walls") if isinstance((ctx or {}).get("walls"), dict) else {}
     mp = (ctx or {}).get("max_pain") if isinstance((ctx or {}).get("max_pain"), dict) else None
     out = {
-        "symbol": symbol, "spot": spot, "pdc": pdc, "pdh": _num(sc.get("pdh")), "pdl": _num(sc.get("pdl")),
+        "symbol": symbol, "spot": spot, "pdc": pdc, "pdh": pdh, "pdl": pdl,
+        "levels_source": levels_source, "levels_session": prev.get("session") if prev.get("pdh") is not None else None,
         "spot_vs_pdc_pct": round((spot - pdc) / pdc * 100, 2) if spot is not None and pdc else None,
         "gap_pct": _num(sc.get("gap_pct")),
         "pcr": _num(pcr.get("value")) if pcr else None, "pcr_band": pcr.get("band") if pcr else None,
@@ -85,9 +107,10 @@ def backdrop_index(symbol: str, ctx: Any, scan_ctx: dict | None) -> dict:
     why = str((ctx or {}).get("reason") or "INSIGHT_UNREACHABLE")
     no_ctx = "market-context unavailable: " + CONTEXT_REASONS.get(why, why)
     return _reasoned(out, {
-        "spot": "no live index price held right now", "pdc": "previous close not held (no market-context and no scanner row)",
-        "pdh": "previous-day high not held (no scanner context row for the index yet)",
-        "pdl": "previous-day low not held (no scanner context row for the index yet)",
+        "spot": "no live index price held right now",
+        "pdc": "previous close not held (no market-context, no stored daily candle and no scanner row)",
+        "pdh": "previous-day high not held (no stored closed daily candle and no scanner context row for the index)",
+        "pdl": "previous-day low not held (no stored closed daily candle and no scanner context row for the index)",
         "spot_vs_pdc_pct": "needs both a live price and the previous close",
         "gap_pct": "gap needs today's open; the scanner reports it only after the open prints",
         "pcr": no_ctx, "pcr_band": no_ctx, "resistance_wall": no_ctx, "support_wall": no_ctx, "max_pain": no_ctx})
@@ -337,7 +360,9 @@ def build_plan(inp: dict, now: datetime | None = None) -> dict:
     today = now.date()
     scanner = inp.get("scanner") if isinstance(inp.get("scanner"), dict) else None
     scan_ctx = {r.get("symbol"): r for r in (scanner or {}).get("context") or [] if isinstance(r, dict)}
-    backdrop = {s: backdrop_index(s, (inp.get("contexts") or {}).get(s), scan_ctx.get(SCANNER_INDEX_NAMES.get(s, s)) or scan_ctx.get(s))
+    daily = inp.get("daily") if isinstance(inp.get("daily"), dict) else {}
+    backdrop = {s: backdrop_index(s, (inp.get("contexts") or {}).get(s), scan_ctx.get(SCANNER_INDEX_NAMES.get(s, s)) or scan_ctx.get(s),
+                                  previous_session_levels(daily.get(s), today))
                 for s in INDICES}
     risk, banned = inp.get("risk"), inp.get("banned")
     plan = {
@@ -385,7 +410,7 @@ class PremarketPlanService:
             inp: dict[str, Any] = dict((await self._one("static")) or {}) if "static" in self.sources else {}
             inp.update(contexts=values.get("contexts"), scanner=values.get("scanner"), picks=values.get("picks"),
                        indices=values.get("indices"), budget=values.get("budget"), mode=values.get("mode"),
-                       kite_state=values.get("kite_state"), go_no_go=values.get("go_no_go"))
+                       kite_state=values.get("kite_state"), go_no_go=values.get("go_no_go"), daily=values.get("daily"))
             try:   # T-766: verified holiday calendar coverage (the single effective-dated schedule, D-003)
                 import market_schedule
                 inp["calendar"] = market_schedule.load().coverage(self.clock().astimezone(IST).date())
