@@ -34,12 +34,12 @@ test('pick: key cards Trigger · Stop · Target · Distance now (₹ and % from 
   assert.equal(p.ladder.find(r => r.label === 'Stop').rupees, '−₹4.00', 'per share, paise kept');
 });
 
-test('pick without a live price: % from the last close, ₹ UNKNOWN; no score = UNKNOWN, never zero; BUY wording', () => {
+test('pick without a live price: % from the last close, ₹ UNKNOWN; no score = not scored yet, never zero; BUY wording', () => {
   const p = F.plainPick({...PICK, side: 'BUY', trigger: {kind: 'PDH', level: 100}, levels: {entry: 100, stop: 96, targets: [106]}, ltp: null, distance_pct: 0.4, score: null});
   assert.match(p.sentence, /^Watch only: if INOXWIND rises above ₹100\.00 \(its previous day's high\), the rule would BUY with a stop at ₹96\.00 \(₹4\.00 below, risk per share\)/);
   assert.equal(p.cards[3].value, '0.40%');
   assert.match(p.cards[3].sub, /last close .*₹ UNKNOWN/);
-  assert.equal(p.cards[4].value, 'UNKNOWN');
+  assert.equal(p.cards[4].value, 'not scored yet');   // T-934 (17 Oct): plain words for a missing score; never zero
   const t = F.plainPick({...PICK, status: 'TRIGGERED', triggered_price: 62.4});
   assert.match(t.sentence, /^Triggered at ₹62\.40: INOXWIND fell below ₹62\.50 \(its 20-day low\); .*Tracked on paper; nothing to approve\.$/);
 });
