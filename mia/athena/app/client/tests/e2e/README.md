@@ -188,3 +188,12 @@ The dashboard unit expectations for the retired phase pill and local Learn notes
 frozen-price warning and Glossary instead. The shell owns Learn/Tour; the browser regressions toggle both on and off
 at fixed session, closed and holiday clocks. The new close-phrase and ID guards failed against the old implementation,
 as did all three initial Playwright clock cases on a production build of develop cfeab911.
+
+
+T-452 (17 Oct): added `t452-layout-audit.spec.ts/chart-phone-status-linux.png` after inspecting the generated 390x844
+image. This is a new baseline, not a refresh: the Chart phone status reserves the schedule-label row during hydration,
+and READ-ONLY stays beside the title when the stream status changes. Initial epoch-derived session text no longer
+expands the page. The existing desktop chart baselines are unchanged. The screenshot uses empty SIMULATED API fixtures,
+a fixed clock and masks only the volatile release-SHA badge (as the existing phone dashboard test does). CLS <0.1,
+font floor, overflow checks, retries, timeouts and pixel tolerances remain unchanged. Audit details and the red run on
+develop are in `docs/reviews/2026-10/t452-cls-audit-2026-10-17.md`.
