@@ -960,6 +960,53 @@ C('T-883', async () => {
   await fetchFixture('/__fixture/watchrows?n=0');
   console.log('[ok] T-883 the desk is shown only when its late stylesheets have applied (CLS 0 when they land)');
 });
+C('T-937', async () => {
+  // T-937 (T-452 audit: the framed Desk on a phone shifted 0.109 while it loaded; 0.25 framed / 0.45 stand-alone with these
+  // fixture rows): from navigation until every first answer has landed (the rows, the desk-watch panel, the alert banners,
+  // the strip pills), nothing drawn moves. The phone draws the desk hidden under its loading mask and shows it in one frame
+  // once each load-time source answered (data-boot hold -> ready, never the 8 s timeout). Framed as the Athena page frames it
+  // at a 390 px phone (366 px after the host's padding) and stand-alone at 390 x 844.
+  const parent = BASE.replace('127.0.0.1', 'localhost');
+  for (const [tag, framed] of [['T-937 framed 366x780 in 390x844', true], ['T-937 stand-alone 390x844', false]]) {
+    const ctx = await frozenContext({viewport: {width: 390, height: 844}, timezoneId: 'Asia/Kolkata'});
+    await ctx.addInitScript(() => {   // every frame: the layout shifts from the first paint on (buffered)
+      window.__cls937 = 0; window.__cls937e = [];
+      try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) { window.__cls937 += e.value; window.__cls937e.push([+e.value.toFixed(4), Math.round(e.startTime), e.sources.map(s => s.node ? `${s.node.nodeName}#${s.node.id || ''}.${String(s.node.className || '').split(' ')[0]}` : '?')]); } }).observe({type: 'layout-shift', buffered: true}); } catch { /* no API */ }
+    });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => errors.push(`${tag}: ${e}`));
+    let fr = page;
+    if (framed) {
+      await page.goto(`${parent}__frame?src=${encodeURIComponent(BASE)}&w=366&h=780`, {waitUntil: 'domcontentloaded'});
+      fr = await (await page.waitForSelector('#f')).contentFrame();
+    } else await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+    // settled: the rows and the watchlist answer are in and the desk is no longer held, then two painted frames
+    await fr.waitForFunction(() => document.getElementById('desk-v2')?.dataset.boot !== 'hold' && document.querySelector('#desk-v2 .dv-row') && window.MIA_DESK_WATCH?.payload?.() && !document.getElementById('dv-watchpanel').hidden, null, {timeout: 20000});
+    await fr.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const v = await fr.evaluate(() => ({cls: window.__cls937, shifts: window.__cls937e, boot: document.getElementById('desk-v2').dataset.boot,
+      phone: document.body.classList.contains('desk-v2-phone'), mask: document.querySelectorAll('.dv-bootmask').length,
+      shown: ['.dv-strip', '.dv-hdrrow', '#dv-watchpanel', '.dv-banners', '.dv-list'].map(q => [q, getComputedStyle(document.querySelector(q)).visibility]),
+      rows: document.querySelectorAll('#desk-v2 .dv-row').length, sw: document.documentElement.scrollWidth, iw: innerWidth}));
+    measures[`${tag} boot CLS`] = v.cls;
+    assert.ok(v.cls < 0.001, `${tag}: boot CLS ${v.cls} ${JSON.stringify(v.shifts)}`);
+    assert.equal(v.boot, 'ready', `${tag}: shown once every first answer landed, not on the timeout`);
+    assert.ok(v.phone && v.mask === 0 && v.rows > 10 && v.sw <= v.iw, `${tag}: phone desk shown, mask gone, no page scroll ${JSON.stringify(v)}`);
+    assert.deepEqual(v.shown.filter(([, s]) => s !== 'visible'), [], `${tag}: every region visible after the boot`);
+    await page.screenshot({path: path.join(SHOTS, `v2-${framed ? 'framed-' : ''}390-boot.png`)});
+    await ctx.close();
+  }
+  // wider screens never hold (their rows are fixed-height and their late regions have reserved boxes)
+  {
+    const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+    const page = await ctx.newPage();
+    page.on('pageerror', e => errors.push(`T-937 1366: ${e}`));
+    await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+    await page.waitForSelector('#desk-v2 .dv-row');
+    assert.deepEqual(await page.evaluate(() => [document.getElementById('desk-v2').dataset.boot, document.querySelectorAll('.dv-bootmask').length]), ['off', 0], 'T-937: no boot hold at 1366');
+    await ctx.close();
+  }
+  console.log('[ok] T-937 the phone desk (framed and stand-alone, 390 px) is shown at its settled geometry: boot CLS 0');
+});
 C('T-525', async () => {
     {   // T-525 (user 9 Oct 10:30 / 11:00), T-546: a card opens its case file in the centre; its Charts button opens the modal with both charts; stable order; Current / Stop / T1; Track
       await fetchFixture('/__fixture/watchrows?n=7');

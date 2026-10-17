@@ -181,6 +181,33 @@
   const root = el('div'); root.id = 'desk-v2'; root.setAttribute('role', 'application'); root.setAttribute('aria-label', 'Orchestrator desk');
   holdForCss(css);
   holdForCss(document.getElementById('alerts-fx-css'));
+  // T-937 (T-452 audit, framed phone boot CLS 0.109; 0.25-0.47 with the fixture's rows): on the phone everything stacks in
+  // one column, so each first answer that lands moved what was already drawn: the strip pills re-wrapped as their texts
+  // arrived (Kite, mode, risk, the TEST button), the banners and the NIFTY bias chip / watchlist panel appeared above the
+  // lists, lanes grew as picks / plan / observed rows came in. On the phone the desk is therefore drawn hidden under a
+  // fixed loading mask (.dv-bootmask: "Loading desk…" and skeleton rows, out of flow) until every source the desk
+  // subscribed at load and the ones its neighbours draw from (acks, alert cap, desk/watch) answered once (data or error),
+  // then shown in one frame at its settled geometry: data-boot hold -> ready. BOOT_HOLD_MAX_MS bounds a source that never
+  // answers (data-boot="timeout": shown as it is). Wider screens never hold (data-boot="off"): their rows are fixed-height
+  // and their late regions have reserved boxes (T-546 / T-612.5 / T-886).
+  const BOOT_HOLD_MAX_MS = 8000;
+  root.dataset.boot = 'hold';
+  const bootWait = new Set(), bootSeen = new Set(), bootUnsub = [];
+  let bootRaf = 0;
+  const bootTimer = setTimeout(() => bootDone('timeout'), BOOT_HOLD_MAX_MS);
+  function bootMark(name) { if (root.dataset.boot === 'hold' && !bootSeen.has(name)) { bootSeen.add(name); schedule(); } }
+  function bootDone(state) {
+    if (root.dataset.boot !== 'hold') return;
+    clearTimeout(bootTimer); cancelAnimationFrame(bootRaf);
+    root.dataset.boot = state;
+    bootMask.remove();
+    bootUnsub.splice(0).forEach(u => u());
+  }
+  function bootCheck(phone) {   // end of render(): settled -> shown on the next frame (after the neighbours' paints of the same answers)
+    if (root.dataset.boot !== 'hold') return;
+    if (!phone) { bootDone('off'); return; }
+    if (!bootRaf && [...bootWait].every(n => bootSeen.has(n))) bootRaf = requestAnimationFrame(() => { bootRaf = 0; if ([...bootWait].every(n => bootSeen.has(n))) bootDone('ready'); });
+  }
   // A strip
   const strip = el('header', 'dv-strip'); strip.setAttribute('aria-label', 'Session status');
   const phaseEl = el('span', 'dv-phase'), clockEl = el('small', 'num');
@@ -434,7 +461,10 @@
   // T-612.5: context, banners, alert lines, Watching (plan, picks, observed), then the watchlist cards LAST: the card list
   // changes size as cards appear, so nothing sits under it (CLS 0); desk-v2.css keeps the same order
   rightCol.append(topBox, rail, rightLanes, watchPanel, rightEnd);
-  root.append(strip, rightCol, desk, reviewHost);
+  const bootMask = el('div', 'dv-bootmask'); bootMask.setAttribute('role', 'status'); bootMask.setAttribute('aria-label', 'Loading desk');   // T-937
+  bootMask.appendChild(el('p', 'dv-bootmask-text', 'Loading desk…'));
+  for (let i = 0; i < 6; i += 1) bootMask.appendChild(el('div', 'dv-skeleton-row'));
+  root.append(strip, rightCol, desk, reviewHost, bootMask);
   root.insertBefore(alertBar, rightCol);
   document.body.append(root, overlay, pop, criticalDialog);
   adoptFx(); setTimeout(adoptFx, 1500); window.addEventListener('load', adoptFx);
@@ -527,7 +557,9 @@
   const unsub = {};
   function sub(name, onData) {
     if (unsub[name]) return;
-    unsub[name] = POLL.subscribe(URLS[name], CADENCE[name], d => { onData(d); schedule(); }, err => {
+    if (root.dataset.boot === 'hold') bootWait.add(name);   // T-937: a source subscribed at load is waited for once
+    unsub[name] = POLL.subscribe(URLS[name], CADENCE[name], d => { onData(d); bootMark(name); schedule(); }, err => {
+      bootMark(name);
       if (name === 'monitor') { data.monitorError = err?.message || 'unavailable'; schedule(); }
       if (name === 'riskDay') { data.riskDay = null; schedule(); }   // unknown is never the last good figure
       if (name === 'niftyCtx') { data.niftyCtxError = err || new Error('unavailable'); schedule(); }   // "context unavailable", never blank
@@ -558,6 +590,16 @@
   window.addEventListener('mia-alert-acks', () => schedule());
   window.addEventListener('mia-live-prices', () => schedule());   // 8 Oct: live position prices (desk-live-prices.js)
   window.addEventListener('mia-desk-watch', () => schedule());   // T-612.2: the stage strip counts the watchlist cards
+  // T-937: on the phone the boot hold also waits for the first answer of the sources the desk's neighbours draw into it
+  // (alert-acks.js: acks and the alert cap, which decide the banner lines; desk-watch.js: the NIFTY bias chip and the
+  // watchlist panel). Same source keys, so the shared poller makes no extra request; the hour-long period never shortens
+  // theirs (a source runs at its subscribers' shortest period) and these observers leave when the hold ends.
+  if (isPhone()) {
+    for (const [name, url] of [['acks', `${API}/alerts/acks`], ['alertCap', `${API}/ui-prefs/alert-cap`], ['watch', `${API}/desk/watch`]]) {
+      bootWait.add(name);
+      bootUnsub.push(POLL.subscribe(url, 3600000, () => bootMark(name), () => bootMark(name)));
+    }
+  }
   // T-586: push instead of waiting for the next poll. The page's ONE Orchestrator event stream (desk-poll.js events, shared
   // with trade-alarm.js) says WHAT changed; the affected sources re-read at once through the same polls (refreshNow: no
   // second fetch engine, no overlapping request), a burst coalesced into one re-read per source. 'resync' re-reads every
@@ -634,6 +676,7 @@
     const ms = performance.now() - t0;
     stats.renders += 1; stats.lastRenderMs = ms; stats.maxRenderMs = Math.max(stats.maxRenderMs, ms);
     ui.firstRender = false;
+    bootCheck(phone);   // T-937
   }
   const lastRows = new Map();   // key -> last row model (a selected row that left keeps its case file, greyed)
   // T-525 (user 9 Oct): case files built from a watchlist card that has no desk row (desk-watch.js caseRow, key 'dw:...')
@@ -1190,6 +1233,12 @@
   }
   function renderCase(now, force) {
     const row = withDetail(rowOf(ui.selected));
+    // T-952: what the shown case file still waits for, on the case column itself: data-case = the row drawn, data-pending =
+    // 'detail' while its GET /inbox/{event_id} evidence is loading (the fact cards then hold "loading…" lines only),
+    // 'measured' while the family evidence is loading; '' once the case is drawn from every answer. The model's rows never
+    // carry _detail (withDetail adds it here only), so a caller that must measure the drawn case waits on this attribute.
+    setAttr(caseCol, 'data-case', row ? row.key : '');
+    setAttr(caseCol, 'data-pending', [row?.src?._detail === 'loading' ? 'detail' : '', row?.familyEvidence?.state === 'loading' ? 'measured' : ''].filter(Boolean).join(' '));
     const gone = row && !deskModel.byKey.has(row.key) && !extraRows.has(row.key);
     const typing = caseCol.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     if (!row) {
