@@ -25,7 +25,6 @@ SERVICES = [  # unit, health URL
     ("mia-tracker", "http://127.0.0.1:8002/api/tracker/status"),
     ("mia-client", "http://127.0.0.1:3000/dashboard"),
     ("mia-insight-data", "http://127.0.0.1:8004/health"),
-    ("mia-insight", "http://127.0.0.1:4173/"),
     ("aiad-api", "http://127.0.0.1:3100/api/aiad/health"),
     ("aiad-web", "http://127.0.0.1:3100/"),
 ]

@@ -265,7 +265,8 @@ done
 # T-594 (D-34): retire the old remote-backed Insight comparison service and timer on upgrades. Idempotent: units that
 # are not installed are skipped; each removal is logged.
 RETIRED_REMOVED=""
-for unit in mia-insight-compare.timer mia-insight-compare.service mia-insight-reference.service mia-insight.service; do   # T-899: + mia-insight
+# T-899: mia-insight (:4173 Project insight copy) retired too
+for unit in mia-insight-compare.timer mia-insight-compare.service mia-insight-reference.service mia-insight.service; do
   if [ -e "/etc/systemd/system/$unit" ] || [ -d "/etc/systemd/system/$unit.d" ] || systemctl cat "$unit" >/dev/null 2>&1; then
     systemctl disable --now "$unit" >>"$LOG" 2>&1 || true
     rm -f "/etc/systemd/system/$unit"
