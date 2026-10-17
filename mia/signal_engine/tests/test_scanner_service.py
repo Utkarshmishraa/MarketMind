@@ -217,12 +217,17 @@ def test_indicators_validation_and_unknown_symbol(tmp_path):
     async def body(eng):
         app = service.create_app(eng)
         return {u: await get(app, u) for u in ("/indicators/NOPE", "/indicators/bad%20sym", "/indicators/A%2FB", "/indicators/NIFTY%2050",
-                                               "/indicators/" + "A" * 41, "/indicators/M&M")}
+                                               "/indicators/" + "A" * 41, "/indicators/M&M", "/indicators/A%20%20B",
+                                               "/indicators/" + "AB%20" * 13 + "AB")}
 
     r = run_engine(tmp_path, body, minutes=3)
     assert r["/indicators/NOPE"].status_code == 404 and r["/indicators/NOPE"].json()["error"] == "UNKNOWN_SYMBOL"
-    for u in ("/indicators/bad%20sym", "/indicators/NIFTY%2050", "/indicators/" + "A" * 41):
+    for u in ("/indicators/A%20%20B", "/indicators/" + "A" * 41, "/indicators/" + "AB%20" * 13 + "AB"):
         assert r[u].status_code == 422 and r[u].json()["error"] == "INVALID_SYMBOL"
+    # T-850: index runtimes are keyed "NIFTY 50"; the old [A-Z0-9&-] rule refused every index (the Trades spot gap)
+    nifty = r["/indicators/NIFTY%2050"]
+    assert nifty.status_code == 200 and nifty.json()["symbol"] == "NIFTY 50" and nifty.json()["price"]["ltp"] is not None
+    assert r["/indicators/bad%20sym"].status_code == 404                                        # valid shape, unknown here
     assert r["/indicators/A%2FB"].status_code in (404, 422)
     assert r["/indicators/M&M"].status_code == 404                                              # valid characters, unknown here
 

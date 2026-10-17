@@ -171,6 +171,82 @@ def test_index_underlying_alias_uses_signal_engine_canonical_name(setup, alias, 
     assert unquote(upstream.calls[-1][1]) == f"/indicators/{canonical}"
 
 
+class IndexEngine(Upstream):
+    """T-850: a Signal Engine that, like the real one, keys index runtimes by their Kite spot name and answers an
+    unknown name with 404 UNKNOWN_SYMBOL."""
+
+    def __init__(self, known: dict[str, float]):
+        super().__init__()
+        self.known = known
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        if not request.url.path.startswith("/indicators/"):
+            return super().handler(request)
+        self.calls.append((request.method, request.url.path, None))
+        symbol = unquote(request.url.path[len("/indicators/"):])
+        if symbol not in self.known:
+            return httpx.Response(404, json={"error": "UNKNOWN_SYMBOL", "symbol": symbol})
+        as_of = (self.clock or datetime.now(timezone.utc)).astimezone(IST).isoformat()
+        return httpx.Response(200, json={"symbol": symbol, "as_of": as_of, "price": {"ltp": self.known[symbol]},
+                                         "tf": {"5m": {"atr14": 12.0}}})
+
+
+def index_leg(underlying: str, tradingsymbol: str, strike: float, lot: int = 75) -> dict:
+    return {"tradingsymbol": tradingsymbol, "exchange": "BFO" if underlying == "SENSEX" else "NFO", "instrument_token": 9,
+            "product": "NRML", "quantity": lot, "overnight_quantity": 0, "average_price": 120.0, "last_price": 125.0,
+            "pnl": 375.0, "kind": "OPTION", "underlying": underlying, "expiry": "2026-10-20", "strike": strike,
+            "option_type": "CE", "lot_size": lot, "lots": 1, "buy_price": 120.0, "sell_price": None, "realised": None}
+
+
+@pytest.fixture
+def index_setup(tmp_path):
+    repo = TradeRepository(tmp_path / "tracker.sqlite3")
+    repo.initialize()
+    upstream = IndexEngine({"NIFTY 50": 22987.4, "NIFTY BANK": 51234.5, "APLAPOLLO": 2144.25})
+    cfg = PersonalConfig()
+    cfg.inbox_path, cfg.sync_min_seconds = "/api/orchestrator/inbox/personal-events", 0
+    return PersonalTracker(repo, cfg, transport=httpx.MockTransport(upstream.handler)), upstream
+
+
+def _legs_view(tracker, upstream, legs):
+    upstream.positions_body = {"open": legs, "net": legs, "day": []}
+    run(sync(upstream, tracker, NOW))
+    return {v["underlying"]: v for v in tracker.positions(NOW)["items"]}
+
+
+@pytest.mark.parametrize("underlying,symbol,strike,spot", [
+    ("NIFTY", "NIFTY26O2022950CE", 22950.0, 22987.4),          # the 16 Oct leg: NIFTY -> "NIFTY 50"
+    ("BANKNIFTY", "BANKNIFTY26OCT51200CE", 51200.0, 51234.5),   # BANKNIFTY -> "NIFTY BANK"
+])
+def test_index_option_leg_gets_its_index_spot(index_setup, underlying, symbol, strike, spot):
+    tracker, upstream = index_setup
+    views = _legs_view(tracker, upstream, [index_leg(underlying, symbol, strike), upstream.position()])
+    leg = views[underlying]
+    assert leg["underlying_ltp"] == spot and leg["underlying_source"] == "SIGNAL_ENGINE"
+    assert leg["underlying_reason"] is None and leg["underlying_as_of"] == NOW.isoformat()
+    stock = views["APLAPOLLO"]                                  # a stock leg is unchanged: its own symbol
+    assert stock["underlying_ltp"] == 2144.25 and stock["underlying_source"] == "SIGNAL_ENGINE"
+    asked = {unquote(p) for _, p, _ in upstream.calls if p.startswith("/indicators/")}
+    assert {"/indicators/APLAPOLLO", "/indicators/" + {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK"}[underlying]} <= asked
+    assert "/indicators/NIFTY" not in asked and "/indicators/BANKNIFTY" not in asked
+
+
+@pytest.mark.parametrize("alias,spot_name", [("FINNIFTY", "NIFTY FIN SERVICE"), ("MIDCPNIFTY", "NIFTY MID SELECT"),
+                                             ("SENSEX", "SENSEX"), (" nifty ", "NIFTY 50"), ("NSE:NIFTY", "NIFTY 50"),
+                                             ("RELIANCE", "RELIANCE")])
+def test_underlying_spot_name_is_the_shared_kite_index_map(alias, spot_name):
+    from market_contracts.kite_names import index_spot_name
+    from trade_tracker.personal_trades import _signal_engine_symbol
+    assert index_spot_name(alias) == spot_name and _signal_engine_symbol(alias) == spot_name
+
+
+def test_index_leg_the_engine_does_not_track_stays_unavailable_with_the_reason(index_setup):
+    tracker, upstream = index_setup
+    leg = _legs_view(tracker, upstream, [index_leg("SENSEX", "SENSEX26O2081500CE", 81500.0, lot=20)])["SENSEX"]
+    assert leg["underlying_ltp"] is None and leg["underlying_as_of"] is None and leg["underlying_source"] is None
+    assert leg["underlying_reason"] == "Signal Engine returned HTTP 404: SENSEX is not in its universe"
+
+
 def test_stop_near_then_stop_hit_once_each(setup):
     """T-400 (review M2): STOP_NEAR is one ATR(5m) of the UNDERLYING from the invalidation (2178, a long PE), in
     underlying points; the old 25 %-of-risk premium threshold is gone."""

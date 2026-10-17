@@ -39,7 +39,8 @@ TICK_LOOP_S = 1.0
 SKEW_SAMPLES = 500
 SESSIONS_MARGIN = 2
 log = logging.getLogger("signal_engine.service")
-_SYMBOL_RE = re.compile(r"[A-Z0-9&-]{1,40}")
+# T-850: index runtimes are keyed by their Kite spot name ("NIFTY 50", "NIFTY BANK"): single inner spaces are valid
+_SYMBOL_RE = re.compile(r"(?=.{1,40}$)[A-Z0-9&-]+(?: [A-Z0-9&-]+)*")
 
 
 def emit(event: str, **fields) -> None:
@@ -1055,7 +1056,7 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         from fastapi.responses import JSONResponse
         sym = symbol.strip().upper()
         if not _SYMBOL_RE.fullmatch(sym):
-            return JSONResponse(status_code=422, content={"error": "INVALID_SYMBOL", "detail": "symbol must match [A-Z0-9&-]{1,40}"})
+            return JSONResponse(status_code=422, content={"error": "INVALID_SYMBOL", "detail": "symbol must be 1-40 of [A-Z0-9&-] with single inner spaces"})
         # on the event-loop thread on purpose: it reads the live bar deques/lists the loop mutates (O(375) + two rule evaluations)
         view = engine.indicators_view(sym) if engine is not None else None
         if view is None:
