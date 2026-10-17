@@ -15,7 +15,7 @@ import {
   toLots, tradingSessions, wallsSummary, buildupCounts, countsShort, fmtAge, ageText,
 } from '../components/market-insight/v2/model.js';
 import { GLOSSARY, TEACH, TOUR } from '../components/market-insight/v2/teach.js';
-import { buildContextConfig, parseMarketContext, parseOptionQuality, parseSchedule } from '../components/market-insight/lib/context-config.js';
+import { buildContextConfig, parseMarketContext, parseOptionQuality } from '../components/market-insight/lib/context-config.js';
 import { GET as configGET } from '../app/api/market-insight/context/route.js';
 import { configDir } from '../components/market-insight/lib/context-dir.js';
 import { DataStateBar, StaleAfterContext } from '../components/market-insight/ui.jsx';
@@ -441,11 +441,9 @@ describe('config parsers', () => {
     expect(parseOptionQuality(risk)).toEqual({ max_bid_ask_spread_percent: val('max_bid_ask_spread_percent'), min_option_volume: val('min_option_volume'), min_option_oi: val('min_option_oi') });
     const crlf = x => x.replace(/\r?\n/g, '\r\n');
     expect(parseOptionQuality(crlf(risk))).toEqual(parseOptionQuality(risk));
-    expect(parseSchedule(crlf(sched))).toEqual(parseSchedule(sched));
     expect(parseMarketContext(crlf('stale_after_seconds: 99\n')).stale_after_seconds).toBe(99);
-    const sch = parseSchedule(sched);
-    expect(sch.era).toBe('NSE-CAS-2026-08');
-    expect(parseSchedule('eras:\n  - id: "X"\n    valid_to: "2020-01-01"\n').era).toBeNull();
+    // Schedule parsing is covered by the shared-reader contract test.
+    expect(sched).toContain('NSE-CAS-2026-08');
   });
 });
 

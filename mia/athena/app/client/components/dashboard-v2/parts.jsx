@@ -9,7 +9,7 @@ import LiveValue from './LiveValue';
 import {
   LOADING, UNAVAILABLE, dir, fromOpen, indexName, indexPercentText, isNum, price, rupees, signedPct, signedPts,
 } from './model';
-import {GLOSSARY, TOUR} from './teaching';
+import {GLOSSARY, WHY} from './teaching';
 
 // ── teaching ────────────────────────────────────────────────────────────────────────────────────────────────────
 export function Why({id, label, text, open, onToggle}) {
@@ -22,36 +22,20 @@ export function Why({id, label, text, open, onToggle}) {
   );
 }
 
-export function LearnNote({on, children}) {
-  return on ? <p className={styles.learn} role="note"><b>Learn</b> {children}</p> : null;
-}
-
 export function GlossaryPanel({onClose}) {
   return (
     <section className={styles.glossary} aria-label="Glossary">
-      <div className={styles.cardHead}><h2>Glossary · this page</h2><button type="button" className={styles.btn} onClick={onClose}>Close</button></div>
+      <div className={styles.cardHead}><h2>Glossary · this page</h2><button type="button" className={styles.btn} onClick={onClose} aria-label="Close glossary">Close</button></div>
       <dl>{GLOSSARY.map(([term, text]) => <div key={term}><dt>{term}</dt><dd>{text}</dd></div>)}</dl>
     </section>
   );
 }
 
-export function TourBar({step, onNext, onSkip}) {
-  if (!step) return null;
-  return (
-    <div className={styles.tour} role="status" aria-live="polite">
-      <b>Tour {step} of {TOUR.length}</b><span>{TOUR[step - 1]}</span>
-      <button type="button" className={styles.btn} onClick={onNext}>{step >= TOUR.length ? 'Done' : 'Next'}</button>
-      <button type="button" className={`${styles.btn} ${styles.ghost}`} onClick={onSkip}>Skip</button>
-    </div>
-  );
-}
-
-// ── top bar: phase, data age, teaching controls, readiness ─────────────────────────────────────────────────────
-export function TopBar({phaseText, phaseTone, kiteAge, learn, onLearn, onTour, onGlossary, readiness}) {
+// ── top bar: quote age, readiness and Help ─────────────────────────────────────────────────────
+export function TopBar({kiteAge, onGlossary, readiness}) {
   return (
     <header className={styles.top}>
       <h1 className={styles.srOnly}>Dashboard</h1>
-      <span className={styles.pill} data-tone={phaseTone} data-testid="phase-pill">{phaseText}</span>
       <span className={styles.pill} data-tone={kiteAge.stale ? 'action' : kiteAge.closed ? 'info' : 'ok'} data-testid="kite-age" title={kiteAge.title}>
         Kite indices · {kiteAge.text}</span>
       {/* T-663: while the checks load, the reserve holds an invisible copy of a typical answer, so it wraps (or not) at
@@ -59,9 +43,15 @@ export function TopBar({phaseText, phaseTone, kiteAge, learn, onLearn, onTour, o
       {readiness ? <ReadinessLine line={readiness} /> : <span className={`${styles.pill} ${styles.readinessReserve}`} aria-hidden="true">
         <span className={styles.reserveText}>Checks 0/0 · all pass → Session and checks</span></span>}
       <span className={styles.grow} />
-      <button type="button" className={styles.btn} aria-pressed={learn} onClick={onLearn}>Learn {learn ? 'ON' : 'OFF'}</button>
-      <button type="button" className={styles.btn} onClick={onGlossary}>Glossary</button>
-      <button type="button" className={`${styles.btn} ${styles.desktopOnly}`} onClick={onTour}>Tour</button>
+      <details className={styles.help}>
+        <summary role="button" className={styles.btn}>Help</summary>
+        <div className={styles.helpMenu}>
+          <button type="button" className={styles.btn} onClick={event => {
+            event.currentTarget.closest('details').removeAttribute('open');
+            onGlossary();
+          }}>Glossary</button>
+        </div>
+      </details>
     </header>
   );
 }
@@ -76,7 +66,7 @@ export function ReadinessLine({line}) {
 
 
 // ── pre-open card: market facts only (gap, VIX, events); readiness is one line owned by Session control ─────────
-export function PreOpenCard({phaseId, gaps, vix, events, prevRanges, learn}) {
+export function PreOpenCard({phaseId, gaps, vix, events, prevRanges}) {
   return (
     <section className={styles.card} aria-label="Before you trade" data-region="pre">
       <div className={styles.cardHead}><h2>{phaseId === 'OPENING' ? 'The open' : 'Pre-open · before you trade'}</h2>
@@ -90,7 +80,6 @@ export function PreOpenCard({phaseId, gaps, vix, events, prevRanges, learn}) {
         <div><dt>GIFT Nifty</dt><dd data-unavailable>not available from Kite</dd></div>
         <div className={styles.wide}><dt>Events today</dt><dd data-unavailable={events.text.startsWith(UNAVAILABLE) || undefined}>{events.text}</dd></div>
       </dl>
-      <LearnNote on={learn}>A gap only exists once pre-open prices are discovered. Until then it reads UNAVAILABLE: a number shown earlier would be invented.</LearnNote>
     </section>
   );
 }
@@ -206,10 +195,10 @@ export function MarketLine({rows, loading, kpis, breadth, phase, fresh, frozen, 
 // ── heatmap: sector blocks that share the panel like a treemap and fill it ───────────────────────────────────────
 const pricedItem = i => isNum(i.dayChangePct) && i.quoteStatus !== 'MISSING';
 
-export function HeatBand({universe, groups, mode, onMode, choices, more, selected, onSelect, onOpen, frozen, fresh, learn}) {
+export function HeatBand({universe, groups, mode, onMode, choices, more, selected, onSelect, onOpen, frozen, fresh}) {
   const greyAll = Boolean(frozen) || fresh.stale;
   return (
-    <section className={`${styles.card} ${styles.panel} ${styles.heat}`} aria-label={`${universe.name || 'Index'} companies, price move only`} data-region="heat" data-tour="2">
+    <section className={`${styles.card} ${styles.panel} ${styles.heat}`} aria-label={`${universe.name || 'Index'} companies, price move only`} data-region="heat">
       <div className={styles.cardHead}>
         <h2>{universe.name || 'Index'} companies</h2>
         <button type="button" className={styles.why} aria-label="About heatmap" title="Company price moves grouped by sector. Colours show moves, not recommendations; each symbol appears once.">ⓘ</button>
@@ -256,7 +245,6 @@ export function HeatBand({universe, groups, mode, onMode, choices, more, selecte
           </div>
         ))}
       </div>
-      <LearnNote on={learn}>A colour is a move, not a signal: blue up, orange down, and the sign is printed. Each sector has its own labelled group and equal-weighted move. The NIFTY 50 groups fit the panel without scrolling.</LearnNote>
     </section>
   );
 }
@@ -277,10 +265,10 @@ function MoverRows({rows, side, scale, onOpen}) {
   );
 }
 
-export function MoversCard({lists, basis, onBasis, onOpen, frozen, fresh, universeName, learn}) {
+export function MoversCard({lists, basis, onBasis, onOpen, frozen, fresh, universeName}) {
   const scale = Math.max(0, ...[...lists.rising, ...lists.falling].map(r => Math.abs(r.move)));
   return (
-    <section className={`${styles.card} ${styles.panel}`} aria-label="Movers" data-region="mov" data-tour="3">
+    <section className={`${styles.card} ${styles.panel}`} aria-label="Movers" data-region="mov">
       <div className={styles.cardHead}><h2>Movers · {universeName || '—'}</h2>
         <button type="button" className={styles.why} aria-label="About this card" title="Ranks priced companies by their move, not a signal. Bars share one scale; the complete symbol is always shown.">ⓘ</button>
         <span className={styles.freshChip} data-testid="card-freshness" title={fresh?.title}>{frozen || fresh?.text || 'age unknown'}</span>
@@ -298,16 +286,15 @@ export function MoversCard({lists, basis, onBasis, onOpen, frozen, fresh, univer
           <div><h3 className={styles.h3}>Falling</h3><MoverRows rows={lists.falling} side="down" scale={scale} onOpen={onOpen} /></div>
         </div>
       )}
-      <LearnNote on={learn}>A ranking of moves, not a signal. Bars share one scale (the biggest move shown). &quot;vs open&quot; shows the move since the open, which matters on a gap day.</LearnNote>
     </section>
   );
 }
 
 // ── from the desk: your day as KPI tiles, needs you as count chips ───────────────────────────────────────────────
-export function DeskCard({desk, yourDay, openRisk, learn, why, onWhy}) {
+export function DeskCard({desk, yourDay, openRisk, why, onWhy}) {
   const unavailable = v => String(v).startsWith(UNAVAILABLE) || undefined;
   return (
-    <section className={`${styles.card} ${styles.panel}`} aria-label="From the desk" data-region="desk" data-tour="4">
+    <section className={`${styles.card} ${styles.panel}`} aria-label="From the desk" data-region="desk">
       <div className={styles.cardHead}><h2>From the desk</h2><span className={styles.from}>summary; decisions happen on the desk</span></div>
       <div className={styles.fillBody}>
         <h3 className={styles.h3}>Your day <Why id="day2" label="Your day" text="From your Trade Tracker (Kite fills). Realised net is after charges; open is gross." open={why === 'day2'} onToggle={onWhy} />
@@ -324,7 +311,7 @@ export function DeskCard({desk, yourDay, openRisk, learn, why, onWhy}) {
           {yourDay.contractItems.map((item, index) => <PnlContractFigures key={item.id || index} items={item} testid="pnl-contract" />)}
         </details> : null}
         <div className={styles.budget}>
-          <span className={styles.kpiHead}>Open risk at the stops <Why id="budget" label="Open risk at the stops" text="The loss if every open stop fills, measured from entry, charges and slippage included (T-400). A fact: nothing is blocked. UNAVAILABLE while any open position has no stop." open={why === 'budget'} onToggle={onWhy} /></span>
+          <span className={styles.kpiHead}>Open risk at the stops <Why id="budget" label="Open risk at the stops" text={WHY.budget} open={why === 'budget'} onToggle={onWhy} /></span>
           <p className={styles.budgetText} data-unavailable={openRisk.main === UNAVAILABLE || undefined} data-loading={openRisk.loading || undefined} data-testid="open-risk">
             {openRisk.main === UNAVAILABLE || openRisk.loading ? `${openRisk.main} · ${openRisk.reason}` : openRisk.main}
             <small> · {openRisk.sub ? `${openRisk.sub} · ` : ''}{openRisk.note}</small></p>
@@ -357,7 +344,6 @@ export function DeskCard({desk, yourDay, openRisk, learn, why, onWhy}) {
         )}
       </div>
       <a className={`${styles.btn} ${styles.primary}`} href="/orchestrator">Open the desk</a>
-      <LearnNote on={learn}>Approve and Reject live only on the desk. CHASE means the live premium is further above the entry than risk.yaml allows.</LearnNote>
     </section>
   );
 }
@@ -370,7 +356,7 @@ const SECTOR_LABELS = {
   'Healthcare': 'Health', 'Construction': 'Building', 'Consumer Durables': 'Durables', 'Construction Materials': 'Materials', 'Metals & Mining': 'Metals',
 };
 
-export function SectorsCard({sectors, frozen, fresh, universeName, learn, why, onWhy, whyText}) {
+export function SectorsCard({sectors, frozen, fresh, universeName, why, onWhy, whyText}) {
   const scale = Math.max(0, ...sectors.map(s => Math.abs(s.avg)));
   const best = sectors[0], worst = sectors.length > 1 ? sectors[sectors.length - 1] : null;
   return (
@@ -396,7 +382,6 @@ export function SectorsCard({sectors, frozen, fresh, universeName, learn, why, o
           })}
         </ol>
       )}
-      <LearnNote on={learn}>One breadth figure for the whole app, always with how many companies were quoted. &quot;By index points contributed&quot; needs free-float weights, which no source provides today.</LearnNote>
     </section>
   );
 }

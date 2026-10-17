@@ -172,3 +172,19 @@ into "More (10)" at 1366 px). Refreshed: `session-research-tools` (2), `t552 das
 `t607 personal-trades-v2` (2), `t608 market-insight-v2` (2), `t610 live-chart` and `live-chart-option-pair` (4), `t629`
 one-screen pages (6), `t640 chain` and `confluence` drawers (4, the header is inside the drawer capture). All 122
 comparisons passed on HEAD before the change.
+
+
+T-817: inspected the old and new images before refreshing these three dashboard baselines. The dashboard's duplicate
+session pill and Learn/Tour buttons are retired; quote freshness stays, and Help opens a bounded Glossary card. VIX
+and risk explanations use plain words without internal IDs. The desktop footer keeps the safety sentence verbatim;
+the phone-only guidance is now accurate. The shorter toolbar moves the content upward (two desktop pixels; one phone
+row). Fixtures, screenshot tolerances, retries and timeouts are unchanged.
+
+- `t552-dashboard-single-screen.spec.ts/dashboard-v2-1366x768-linux.png`: simpler toolbar, plain VIX text, desktop safety footer.
+- `t552-dashboard-single-screen.spec.ts/dashboard-v2-1673x908-linux.png`: same intentional changes at the wide size.
+- `phone-data-first.spec.ts/dashboard-phone-data-first-linux.png`: removes the duplicate session phrase and local Learn/Glossary buttons, replacing them with Help; index cards move up. SHADOW and forwarding OFF remain visible.
+
+The dashboard unit expectations for the retired phase pill and local Learn notes now check the retained schedule phase,
+frozen-price warning and Glossary instead. The shell owns Learn/Tour; the browser regressions toggle both on and off
+at fixed session, closed and holiday clocks. The new close-phrase and ID guards failed against the old implementation,
+as did all three initial Playwright clock cases on a production build of develop cfeab911.
