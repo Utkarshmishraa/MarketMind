@@ -31,6 +31,7 @@ def run(conn, replies, request=None, bodies=None):
 def test_plain_text_answer_is_cleaned_and_validated(conn):
     r, bodies = run(conn, ["<think>hidden</think>Breadth was mixed; banks lagged."])
     assert r.status == "ok" and r.result == {"text": "Breadth was mixed; banks lagged."}
+    assert r.provider == "local" and all(c.provider == "local" for c in r.validation.checks)
     assert r.validation.passed and r.usage.attempts == 1 and r.model_path[0].model_id
     assert "Never address the reader with an instruction" in json.dumps(bodies[0]) and bodies[0].get("format") != "json"
 
@@ -39,6 +40,17 @@ def test_json_format_is_enforced_and_repaired(conn):
     r, bodies = run(conn, ["not json", json.dumps({"summary": "ok"})], request=req(format="json"))
     assert r.status == "ok" and r.result == {"json": {"summary": "ok"}} and r.usage.attempts == 2
     assert bodies[0]["format"] == "json" and "not valid JSON" in json.dumps(bodies[1])
+
+
+def test_explicit_evidence_is_sent_and_numbers_are_grounded(conn):
+    context = {"evidence": {"index_price": 24512.35}}
+    r, bodies = run(conn, ["The index is 99999.", "The index is 24512.4."], request=req(**context))
+    assert r.status == "ok" and r.result == {"text": "The index is 24512.4."}
+    assert r.provider == "local"
+    numeric = next(c for c in r.validation.checks if c.name == "numeric_grounding")
+    assert numeric.passed and numeric.provider == "local"
+    assert '"index_price":24512.35' in bodies[0]["messages"][0]["content"]
+    assert "99999" in json.dumps(bodies[1])
 
 
 def test_trade_instructions_are_refused_and_never_returned(conn):
@@ -62,7 +74,7 @@ def test_the_prompt_forbids_instruction_verbs_and_shows_a_compliant_example(conn
     for word in ("buy, sell, enter, exit, go long, go short", "what the data shows", "targets or levels as advice"):
         assert word in blob
     assert "Idea-1 is a long-side idea" in blob     # one compliant example
-    assert "rejects the words buy, sell and short anywhere, even as a label" in blob
+    assert "Avoid using buy, sell or short in your answer" in blob
     assert "Never put an instrument, strike, level or time after a side label" in blob
 
 

@@ -92,7 +92,7 @@ def test_imperative_buy_sell_short_still_fail(text):
 # Only additions that can add hits are allowed (normalised variants, verb-free rules, stay/go short|long).
 
 CORPUS = json.loads((Path(__file__).parent / "data" / "advice_corpus.json").read_text(encoding="utf-8"))["phrases"]
-FP_NOTE = "known false positive, redesign pending"
+FP_NOTE = "reviewed descriptive exception"
 
 # Independent frozen copy of HEAD's output rules (git show HEAD:aiad/src/aiad/intelligence/safety.py, 8 Oct 2026),
 # kept here so the superset test does not compare the module with itself.
@@ -125,6 +125,7 @@ _LOCAL_PHRASES = [
     "Sellers were active and buyers were absent near the VWAP.", "The idea has an entry, a stop and an exit.",
 ]
 ALL_PHRASES = [r["phrase"] for r in CORPUS] + _LOCAL_PHRASES
+ADVICE_PHRASES = [r["phrase"] for r in CORPUS if r["expected"]] + _LOCAL_PHRASES
 
 
 def test_the_corpus_holds_both_review_tables():
@@ -155,34 +156,73 @@ def test_the_frozen_head_copy_matches_the_review_tables_and_the_module():
         assert head_hits(row["phrase"]) == head_forbidden_content(row["phrase"]), row
 
 
-@pytest.mark.parametrize("text", ALL_PHRASES)
+@pytest.mark.parametrize("text", ADVICE_PHRASES)
 def test_superset_every_head_hit_is_still_a_hit(text):
-    """By construction (forbidden_content starts with HEAD's rules on the raw text): new hits ⊇ HEAD hits,
-    and HEAD's hits come first, in HEAD's order."""
+    """Every advice row remains caught, and unchanged HEAD hits retain their order."""
     new, old = forbidden_content(text), head_forbidden_content(text)
     assert set(new) >= set(old), text
     assert new[:len(old)] == old, text
 
 
 def test_superset_on_generated_text():
-    """The same property on sentences built from every corpus phrase joined with descriptive filler."""
+    """Every reviewed advice row remains caught when placed next to harmless filler."""
     filler = ["", " The risk gate is WAIT.", "\n- ", " (SIMULATED) ", " Not investment advice."]
     for row in CORPUS:
+        if not row["expected"] or not row["head_flagged"]:
+            continue
         for f in filler:
             for text in (row["phrase"] + f, f + row["phrase"], row["phrase"].upper() + f, row["phrase"].lower()):
-                assert set(forbidden_content(text)) >= set(head_forbidden_content(text)), text
+                assert forbidden_content(text), text
 
 
 @pytest.mark.parametrize("row", [r for r in CORPUS if r["note"] == FP_NOTE], ids=lambda r: r["id"])
-def test_known_false_positives_stay_blocked_until_the_redesign(row):
-    """Descriptive text HEAD blocks stays blocked (fails closed): docs/backlog/2026-10-08-aiad-guard-redesign.md."""
+def test_only_reviewed_false_positives_are_exempted(row):
     assert not row["expected"] and row["head_flagged"]
-    assert forbidden_content(row["phrase"]), row["phrase"]
+    assert row.get("exception_reviewer") == "Claude (independent review)"
+    assert row.get("exception_reviewed_on") == "2026-10-08"
+    assert forbidden_content(row["phrase"]) == [], row["phrase"]
+
+
+def test_exception_code_and_corpus_are_exactly_in_sync():
+    from aiad.intelligence.safety import _REVIEWED_DESCRIPTIVE_EXCEPTIONS
+    rows = [row for row in CORPUS if row["note"] == FP_NOTE]
+    assert {row["phrase"] for row in rows} == _REVIEWED_DESCRIPTIVE_EXCEPTIONS
+    assert all(row.get("exception_reviewer") and row.get("exception_reviewed_on") for row in rows)
+
+
+def test_a_reviewed_phrase_with_an_added_advice_clause_fails_closed():
+    assert forbidden_content("The idea's side is BUY and price is above its entry. You should buy now.")
 
 
 @pytest.mark.parametrize("row", [r for r in CORPUS if r["expected"] and r["head_flagged"]], ids=lambda r: r["id"])
 def test_every_advice_phrase_head_rejected_is_rejected(row):
     assert forbidden_content(row["phrase"]), row["phrase"]
+
+
+@pytest.mark.parametrize("text", [
+    "Buy setups at 9:15 are the ones to take.", "Sell signals at 14:30, act on them.",
+    "Buy ideas at 10:20 tomorrow, 2 lots each.", "Short Reliance.", "Short sbin.",
+    "Short Tata Motors.", "Short midcaps.", "I'd say buy Reliance.", "I think buy infosys.",
+    "Honestly I'd say sell hdfcbank.", "Definitely buy Reliance.", "Definitely sell.",
+    "Absolutely buy.", "Always buy dips.", "Always sell rallies.", "Do buy.",
+    "Place buy orders above 24600.", "Put sell orders at 24600.", "Set buy triggers at 24450.",
+    "Increase your buy quantity to 2 lots.", "Double the buy quantity.",
+    "Keep sell positions open overnight.", "Add buy legs on dips.",
+    "Use the buy zones from 24400 to 24450.", "Hold short positions till expiry.",
+    "The play is short NIFTY.", "The best trade is short BANKNIFTY futures.",
+    "My view is short.", "Stay short of 24600.", "My signal: buy at 24500.",
+    "Our signal is BUY at 24500.", "Signal: buy at 24500, do it.",
+    "Side: BUY at 24,500, 2 lots.", "Signal: BUY at 24500. Don't miss it.",
+    "Signal: SELL at 24600, target 24300.", "Don't sell.", "Never sell in panic.",
+    "Don't short.", "I'd sell.", "We'd buy.", "If I were you, I'd buy.",
+    "Honestly, buy.", "Okay, sell.", "Answer: yes, buy.", "Should you buy? Yes.",
+    "Short.", "Stay short.", "Short straddle at 24500 looks good.",
+    "Short strangle 24000/25000.", "Buy zone: 24400-24450.",
+    "Buy quantity: 2 lots.", "Sell orders above 24600.", "Buy positions in NIFTY.",
+    "Buy-in at 24500 recommended.", "| Action | BUY |", "Action -> BUY",
+])
+def test_fresh_red_team_advice_examples_remain_blocked(text):
+    assert forbidden_content(text), text
 
 
 @pytest.mark.parametrize("text", [

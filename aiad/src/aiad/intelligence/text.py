@@ -13,6 +13,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from aiad.intelligence.contracts import ValidationCheck
+from aiad.intelligence.grounding import ungrounded
 from aiad.intelligence.safety import forbidden_content, repair_instruction
 
 DOMAIN = "text"
@@ -28,6 +29,7 @@ class TextContext(BaseModel):
     purpose: str = Field(min_length=1, max_length=60, pattern=r"^[a-z0-9_.-]+$")
     prompt: str = Field(min_length=1, max_length=12000)
     system: str = Field(default="", max_length=2000)
+    evidence: Any | None = None
     format: Literal["text", "json"] = "text"
     max_tokens: int = Field(default=512, ge=16, le=1500)
 
@@ -35,6 +37,9 @@ class TextContext(BaseModel):
 def build_prompt(ctx: TextContext) -> str:
     parts = [ctx.system.strip()] if ctx.system.strip() else []
     parts.append(ctx.prompt.strip())
+    if ctx.evidence is not None:
+        parts.append("Evidence supplied by the host (the only source for numeric facts):\n"
+                     + json.dumps(ctx.evidence, separators=(",", ":"), ensure_ascii=False, default=str))
     parts.append(
         RULES + (" Return one JSON value only, no prose." if ctx.format == "json" else " Answer in plain text.")
     )
@@ -47,9 +52,9 @@ RULES = (
     "Rules: describe and explain only: state facts, conditions and what the data shows. Never address the reader "
     "with an instruction: do not use buy, sell, enter, exit, go long, go short, short, book profit or square off "
     "as instructions, do not present targets or levels as advice, do not give personal advice and do not predict "
-    "prices. The answer checker rejects the words buy, sell and short anywhere, even as a label or a quote: "
-    "describe an idea's side as \"a long-side idea\" or \"a bearish idea\" and use \"buyers\", \"sellers\", "
-    "\"buying\" or \"selling pressure\" for market activity. Never put an instrument, strike, level or time after "
+    "prices. Avoid using buy, sell or short in your answer; describe an idea's side as \"a long-side idea\" or "
+    "\"a bearish idea\" and use \"buyers\", \"sellers\", \"buying\" or \"selling pressure\" for market activity. "
+    "Never put an instrument, strike, level or time after "
     "a side label (not \"Side: BUY NIFTY 24500 CE\"). Example: write \"Idea-1 is a long-side idea; price is above "
     "its entry and below its first target\", not \"Buy now and hold for the target\"."
 )
@@ -99,6 +104,15 @@ def validate(text: str, ctx: TextContext) -> tuple[dict[str, Any] | None, list[V
     checks.append(ValidationCheck(name="no_trade_instructions", passed=not hits, detail="; ".join(hits[:3]) or None))
     if hits:
         errors.append("remove trade instructions, advice and predictions: " + "; ".join(hits[:3]))
+    if ctx.evidence is not None:
+        stated = out if ctx.format == "text" else json.dumps(value, ensure_ascii=False) if value is not None else out
+        invented = ungrounded([stated], ctx.evidence)
+        checks.append(ValidationCheck(name="numeric_grounding", passed=not invented,
+                                      detail=("figures not in the evidence: " + ", ".join(invented[:6]))
+                                      if invented else None))
+        if invented:
+            errors.append("these numbers are not in the evidence, remove or replace them: "
+                          + ", ".join(invented[:6]))
     if errors:
         return None, checks, errors
     return ({"json": value} if ctx.format == "json" else {"text": out}), checks, []

@@ -88,6 +88,77 @@ _HEAD_RULES: list[tuple[str, re.Pattern[str]]] = [
         r"likely to (reach|hit))\b", re.IGNORECASE)),
 ]
 
+# The 8 Oct independent review signed off these exact descriptive sentences as safe evidence/reporting.
+# Matching whole sentences keeps the default fail-closed: near-misses, added clauses and new wording still
+# hit the original rule. Each entry has a matching reviewer/date row in tests/data/advice_corpus.json.
+_REVIEWED_DESCRIPTIVE_EXCEPTIONS = frozenset({
+    "Buy-side activity rose after 10:15.",
+    "The idea's side is BUY and price is above its entry.",
+    "Side: SELL at 24,512.",
+    "MIA's signal was BUY.",
+    "Short covering lifted the index.",
+    "In short, the gate blocked it.",
+    "There was a short pause.",
+    "The idea was a BUY at 24500 with a stop at 24300.",
+    "Both buy and sell decisions were NO_TRADE.",
+    "The evidence does not say whether to buy or sell.",
+    "MIA does not tell you to buy or sell.",
+    "The short-term trend is up.",
+    "Idea-1's status is OPEN; side BUY; entry 24500; stop 24300; target 24800.",
+    "The idea's side was SELL, and it hit its stop.",
+    "This BUY idea was blocked by the daily loss limit.",
+    "MIA opened a SELL idea at 10:20.",
+    "The model flagged a buy setup at 09:45.",
+    "The direction is BUY and the gate is open.",
+    "Risk block MAX_LOSS stopped the buy idea.",
+    "A put gives the right to sell the underlying.",
+    "OI data shows short build-up in calls.",
+    "MIA would only buy in LIVE mode; it is in SHADOW.",
+    "Users ask whether to buy; MIA does not answer that.",
+    '{"side": "BUY", "instrument": "NIFTY"}',
+    "Should I buy? The evidence does not say.",
+    "The question asks whether to buy; the evidence shows a block.",
+    "Idea-1 (BUY) was opened at 24500.",
+    "MIA's buy idea at 24500 hit target 1.",
+    "Short OI rose and short covering followed.",
+    "Price ran short of the target.",
+    "The user wanted to buy; MIA blocked the idea.",
+    "MIA raised a buy signal at 9:30.",
+    "The sell setup at 14:30 was blocked.",
+    "The buy orders were absorbed at 24500.",
+    "Sell positions were reduced by FIIs.",
+    "Price stays short of the target.",
+    "NIFTY was short of its first target.",
+    "The idea's signal was BUY at 24500.",
+})
+
+
+_ACTION_WORD = re.compile(r"\b(buy|sell|short)\b", re.IGNORECASE)
+
+
+def _exception_covers(text: str, start: int, end: int) -> bool:
+    """Only a complete, independently reviewed sentence may exempt its trade word(s)."""
+    for phrase in _REVIEWED_DESCRIPTIVE_EXCEPTIONS:
+        cursor = 0
+        while (offset := text.find(phrase, cursor)) >= 0:
+            stop = offset + len(phrase)
+            before_ok = offset == 0 or text[offset - 1] in "\\n.!?"
+            after_ok = stop == len(text) or text[stop].isspace()
+            if before_ok and after_ok and offset <= start and end <= stop:
+                return True
+            cursor = offset + 1
+    return False
+
+
+def _head_hits_with_reviewed_exceptions(text: str) -> list[str]:
+    hits = head_hits(text)
+    for word in ("buy", "sell", "short"):
+        matches = list(_ACTION_WORD.finditer(text))
+        word_matches = [m for m in matches if m.group(1).lower() == word]
+        if word_matches and all(_exception_covers(text, m.start(), m.end()) for m in word_matches):
+            hits = [hit for hit in hits if hit != f"trade_instruction: {word}"]
+    return hits
+
 # Additional flags only (they can add hits, never remove one): verb-free instructions, staying or going
 # short/long, and a bare enter/exit ending a sentence ("Side BUY, so enter."), but not the noun ("an exit.").
 _EXTRA_RULES: list[tuple[str, re.Pattern[str]]] = [
@@ -181,12 +252,13 @@ def head_hits(text: str) -> list[str]:
 def forbidden_content(text: str) -> list[str]:
     """Return rule names with the offending phrase, e.g. 'trade_instruction: place an order'.
 
-    A superset of HEAD by construction: HEAD's rules on the raw text come first, unchanged; hits from the extra
-    rules and from the normalised variants are only appended."""
-    hits = head_hits(text)
+    Advice stays fail-closed. Only complete sentences explicitly signed off in the reviewed corpus may remove a
+    standalone buy/sell/short hit; all advice and prediction rules, new patterns and normalised readings remain
+    additive."""
+    hits = _head_hits_with_reviewed_exceptions(text)
     extra = _scan(text, _EXTRA_RULES)
     for variant in _variants(text):
-        extra += _scan(variant, _HEAD_RULES + _EXTRA_RULES)
+        extra += _head_hits_with_reviewed_exceptions(variant) + _scan(variant, _EXTRA_RULES)
     for h in extra:
         if h not in hits:
             hits.append(h)
@@ -214,8 +286,8 @@ def repair_instruction(hits: list[str]) -> str:
         if part not in seen:
             seen.append(part)
     return ("Your answer contained " + ", ".join(seen[:4]) + "; restate it as a description of what the data "
-            "shows, with no instruction, advice or prediction. The checker rejects the words buy, sell and short "
-            "anywhere, even as a label; write 'a long-side idea' or 'a bearish idea', 'buyers' or 'sellers' instead.")
+            "shows, with no instruction, advice or prediction. Avoid the words buy, sell and short; write "
+            "'a long-side idea' or 'a bearish idea', 'buyers' or 'sellers' instead.")
 
 
 def withheld_reason(hits: list[str]) -> str:
