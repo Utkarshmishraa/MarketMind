@@ -106,12 +106,19 @@ def _jobs(settings, state: dict) -> list[dict]:
         sessions = state.get("jobs", {}).get(job.name, {})
         session, record = _latest(sessions)
         ok = sorted(d for d, r in sessions.items() if (r or {}).get("status") == "SUCCESS")
+        reason = record.get("reason")
+        if record.get("retry_status") and record.get("status") in FAILED_STATES:
+            # T-930: what the scheduler does next, in the text both the Batch page and the Operations strip show.
+            reason = f"{reason or 'no reason recorded'}; {record['retry_status']}"
         rows.append({"job": job.name, "module": job.module, "session": session,
                      "status": record.get("status") or "NEVER_RUN", "attempts": record.get("attempts"),
-                     "exit_code": record.get("exit_code"), "reason": record.get("reason"),
+                     "exit_code": record.get("exit_code"), "reason": reason,
                      "started_at": record.get("started_at"), "finished_at": record.get("finished_at"),
                      "last_success_session": ok[-1] if ok else None,
-                     "max_retries": job.max_retries, "timeout_seconds": job.timeout_seconds})
+                     "max_retries": job.max_retries, "timeout_seconds": job.timeout_seconds,
+                     # T-930: capped retry round (batch_scheduler.retry_policy)
+                     "failure_class": record.get("failure_class"), "next_attempt_at": record.get("next_attempt_at"),
+                     "retry_stopped": bool(record.get("stopped")), "retry_status": record.get("retry_status")})
     return rows
 
 
@@ -138,10 +145,16 @@ def build_snapshot(*, settings, state: dict, events_config: dict, source_status:
         if row["status"] not in FAILED_STATES:
             continue
         advisory = row["job"] in advisory_jobs()
+        # T-930: the runner's reason already says "stopped after N attempt(s): ...; will try again at <time> / next
+        # session"; a record from before T-930 keeps the old wording.
+        capped = row["retry_status"] is not None
+        retry = "" if capped else " It is retried on the next run."
         alert = {"severity": WARNING if advisory else INCIDENT, "kind": "BATCH_JOB_FAILED", "advisory": advisory, "job": row["job"], "session": row["session"],
                  "at": row["finished_at"], "attempts": row["attempts"], "reason": row["reason"],
+                 "failure_class": row["failure_class"], "next_attempt_at": row["next_attempt_at"],
+                 "retry_stopped": row["retry_stopped"],
                  "message": f"{row['job']} for {row['session']} ended {row['status']} after {row['attempts']} "
-                            f"attempt(s): {row['reason'] or 'no reason recorded'}. It is retried on the next run."}
+                            f"attempt(s): {row['reason'] or 'no reason recorded'}.{retry}"}
         if row["module"] == EVENTS_JOB and unavailable:
             alert["sources_unavailable"] = [s["source"] for s in unavailable]
         alerts.append(alert)

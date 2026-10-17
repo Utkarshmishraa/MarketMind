@@ -5,7 +5,7 @@
 #
 #   wsl -d Ubuntu-22.04 -- bash /mnt/c/DONOTDELETE/MarketMind/scripts/release-gate-parallel.sh [commit]   (default HEAD)
 #
-# env: GATE_JOBS (worker capacity, default 4; a next build, the client e2e and the mutation floor take 2 each),
+# env: GATE_JOBS (worker capacity, default 6, 4 on a trading weekday 08:15-15:45 IST; a next build, the client e2e and the mutation floor take 2 each),
 #      GATE_KEEP=1 (keep the temp tree and per-suite logs), plus everything the serial gate reads (MIA_PY, AIAD_PY,
 #      CLIENT_NM, AIAD_WEB_NM, PLAYWRIGHT_MODULE, PLAYWRIGHT_BROWSERS_PATH, MUTATION_FLOOR_SKIP, GATE_ALLOW_NO_BROWSER).
 #
@@ -27,7 +27,21 @@ COMMIT="${1:-HEAD}"
 MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
 # The deployed AIAD venv has no pytest; the dev venv does (pip install -e "aiad[dev]").
 AIAD_PY="${AIAD_PY:-$( [ -x /var/tmp/aiad-test/bin/python ] && echo /var/tmp/aiad-test/bin/python || echo /opt/marketmind/aiad/.venv/bin/python)}"
-GATE_JOBS="${GATE_JOBS:-4}"
+# T-929: worker slots scale with the VM's CPUs (owner 17 Oct: WSL raised to 16): 3/4 of them outside market hours
+# (6 on 8 CPUs, 12 on 16), half on a trading weekday 08:15-15:45 IST so the live Docker stack keeps CPU headroom (the
+# hotfix lane is the only gate that runs inside the freeze).
+_cpus="$(nproc 2>/dev/null || echo 8)"
+if [ -z "${GATE_JOBS:-}" ]; then
+  _now="$(TZ=Asia/Kolkata date +%u%H%M)"
+  if [ "${_now:0:1}" -le 5 ] && [ "${_now:1}" -ge 0815 ] && [ "${_now:1}" -lt 1545 ]; then GATE_JOBS=$(( _cpus / 2 ))
+  else GATE_JOBS=$(( _cpus * 3 / 4 )); fi
+  [ "$GATE_JOBS" -lt 4 ] && GATE_JOBS=4
+fi
+# T-929: the orchestrator suite (about 3,250 tests, 5.5 min in one process) runs as GATE_ORCH_SHARDS pytest processes,
+# whole files per process (scripts/gate_shards.py; GATE_ORCH_SHARDS=1 runs it as one process as before).
+GATE_ORCH_SHARDS="${GATE_ORCH_SHARDS:-$( [ "$_cpus" -ge 12 ] && echo 6 || echo 4 )}"   # 6 shards from 12 CPUs
+GATE_SHARDS_PY="$REPO/scripts/gate_shards.py"; GATE_SHARD_SEED="$REPO/scripts/gate-shard-weights.json"
+GATE_CACHE="${GATE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/marketmind-gate}"
 ROOT="$(mktemp -d /tmp/release-gate.XXXXXX)"
 WORK="$ROOT/src"; WEB="$ROOT/web"; LOGS="$ROOT/logs"; RES="$ROOT/res"; TMPS="$ROOT/tmp"
 mkdir -p "$WORK" "$WEB" "$LOGS" "$RES" "$TMPS"
@@ -121,11 +135,52 @@ split_verdict() {   # name: combine p1 (parallel, timing files ignored) and p2 (
     echo "[PASS] $name — $s"
   fi
 }
+# T-929 shards: the suite is collected ONCE with its exact command (target, args, --ignore of its TIMING files) plus
+# --collect-only; gate_shards.py deals the collected files into n lists (whole files, collection order kept, balanced
+# by earlier runs' per-file seconds in $GATE_CACHE). The aggregate FAILS when the shards' tests do not add up to the
+# collection's count, so a shard can never drop a test silently.
+shard_plan() {   # id name dir n nprefix prefix... pytest-args...
+  local id="$1" name="$2" dir="$3" n="$4" np="$5"; shift 5
+  local prefix=("${@:1:$np}"); shift "$np"
+  local log c; log="$(logname "$name").collect"
+  (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "${prefix[@]}" -m pytest "$@" --collect-only) >"$log" 2>&1; c=$?
+  if [ "$c" = 0 ]; then
+    "$MIA_PY" "$GATE_SHARDS_PY" plan --collect-log "$log" --shards "$n" --out-prefix "$RES/$id.shard" \
+      --weights "$GATE_SHARD_SEED" --weights "$GATE_CACHE/durations-$id.json" >>"$log" 2>&1 || c=3
+  fi
+  echo "$c" >"$RES/$id.collect.code"
+}
+shard_run() {    # id name k dir nprefix prefix... suite-args...
+  local id="$1" name="$2" k="$3" dir="$4" np="$5"; shift 5
+  local prefix=("${@:1:$np}"); shift "$np"
+  local log files=() f; log="$(logname "$name").s$k"
+  : >"$log"
+  if [ "$(cat "$RES/$id.collect.code" 2>/dev/null)" != 0 ]; then echo 5 >"$log.code"; return 0; fi
+  while IFS= read -r f; do [ -n "$f" ] && files+=("$f"); done <"$RES/$id.shard.$k"
+  if [ "${#files[@]}" = 0 ]; then echo 5 >"$log.code"; return 0; fi
+  (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "${prefix[@]}" -m pytest "${files[@]}" "$@" --junitxml="$RES/$id.s$k.xml") >"$log" 2>&1
+  echo $? >"$log.code"
+}
+shard_agg() {    # id name n split(0|1): the suite's one result, as run (split=0) or run_part p1 (split=1) leaves it
+  local id="$1" name="$2" n="$3" split="$4" log out c k codes="" logs=()
+  log="$(logname "$name")"; out="$log"; [ "$split" = 1 ] && out="$log.p1"
+  c="$(cat "$RES/$id.collect.code" 2>/dev/null || echo 3)"
+  if [ "$c" != 0 ]; then cp "$log.collect" "$out"
+  else
+    for k in $(seq 1 "$n"); do codes="$codes${codes:+,}$(cat "$log.s$k.code" 2>/dev/null || echo 3)"; logs+=("$log.s$k"); done
+    "$MIA_PY" "$GATE_SHARDS_PY" summarize --expected "$RES/$id.shard.expected" --codes "$codes" --out "$out" "${logs[@]}"; c=$?
+    # balancing data for the next run only (never changes which tests run)
+    "$MIA_PY" "$GATE_SHARDS_PY" durations --cache "$GATE_CACHE/durations-$id.json" --files-prefix "$RES/$id.shard" \
+      --shards "$n" "$RES/$id".s*.xml >>"$log.collect" 2>&1
+  fi
+  if [ "$split" = 1 ]; then echo "$c" >"$out.code"; else verdict "$name" "$c" "$out"; fi
+}
 
 # ---------------------------------------------------------------- job table
 # job id weight "deps" label command...   Jobs start in table order (no overtaking) when their deps are done and the
 # weight fits in GATE_JOBS. A job's stdout (its verdict lines) is printed when it finishes.
-ORDER=(); declare -A JW=() JD=() JC=() JL=() JS=() JT0=() JT1=() PIDJ=() SPLIT=() SPLITCMD=()
+ORDER=(); declare -A JW=() JD=() JC=() JL=() JS=() JT0=() JT1=() PIDJ=() SPLIT=() SPLITCMD=() SHARDED=() JNICE=()
+declare -A PYSHARDS=([orch]="$GATE_ORCH_SHARDS")
 job() {
   local id="$1"; ORDER+=("$id"); JW[$id]="$2"; JD[$id]="$3"; JL[$id]="$4"; shift 4
   JC[$id]="$(printf '%q ' "$@")"; JS[$id]=pending
@@ -135,6 +190,23 @@ pysuite() {   # id label dir target nprefix prefix... args...   (a pytest suite,
   local prefix=("${@:1:$np}"); shift "$np"
   local args=("$@") tf=() ign=() f
   while IFS= read -r f; do [ -n "$f" ] && tf+=("$f") && ign+=("--ignore=$f"); done < <(timing_files "$dir" "$target")
+  local ns="${PYSHARDS[$id]:-1}" k deps=""
+  if [ "$ns" -gt 1 ]; then
+    # T-929: collect once with the suite's own command, run the files in ns processes, one aggregate result.
+    JNICE[$id-plan]=10
+    job "$id-plan" 1 "" "$label: collect + plan $ns shards" shard_plan "$id" "$label" "$dir" "$ns" "$np" "${prefix[@]}" "$target" "${args[@]}" "${ign[@]}"
+    for k in $(seq 1 "$ns"); do
+      JNICE[$id-s$k]=10
+      job "$id-s$k" 1 "$id-plan" "$label: shard $k/$ns" shard_run "$id" "$label" "$k" "$dir" "$np" "${prefix[@]}" "${args[@]}"
+      deps="$deps $id-s$k"
+    done
+    job "$id" 0 "$deps" "$label" shard_agg "$id" "$label" "$ns" "$( [ "${#tf[@]}" = 0 ] && echo 0 || echo 1)"
+    SHARDED[$id]="$ns"
+    [ "${#tf[@]}" = 0 ] && return 0
+    SPLIT[$id]=1; SPLITCMD[$id]="$(printf '%q ' run_timing "$label" "$dir" "$np" "${prefix[@]}" "${#tf[@]}" "${tf[@]}" "${args[@]}")"
+    return 0
+  fi
+  JNICE[$id]=10
   if [ "${#tf[@]}" = 0 ]; then
     job "$id" 1 "" "$label" run "$label" "$dir" "${prefix[@]}" -m pytest "$target" "${args[@]}"
   else
@@ -278,12 +350,34 @@ else job aiadtsc 0 "" "aiad-web typecheck" echo "[SKIP] aiad-web typecheck — n
 FAIL_ORDER=(orch adr8 insight mia1 mia2 mia3 mia4 athena aiad vitest aiadbuild clientbuild cliente2e aiadtsc djs nodetest ops
             watchdog smoke uiagg test-session-export test-session-report test-runtime-perms test-signal-engine-installer)
 
+# T-929: longest chains first (measured 17 Oct under gate load: orchestrator ~460 s of tests in 4 shards, desk-v2-ui ~210 s,
+# both next builds then the client e2e ~200 s, mutation floor ~95 s x 2 slots, aiad ~90 s, desk-reramp / alerts-fx ~45-70 s);
+# everything else keeps its table order behind them. Same jobs, only the start order changes.
+FIRST=(orch-plan ui-desk-v2-ui clientbuild aiadbuild cliente2e $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") orch mutation aiad
+       ui-desk-reramp-ui ui-alerts-fx-ui)
+# desk-v2-ui asserts render time and layout shift (CLS) on a real Chromium: under a CPU-starved VM it failed both attempts
+# (17 Oct trial, load average 13). Two slots keep a core free for it; the assertions are unchanged.
+[ -n "${JS[ui-desk-v2-ui]:-}" ] && JW[ui-desk-v2-ui]=2
+# CPU priority (T-929): the browser suites assert render time, layout shift (CLS) and timeouts on a real Chromium and
+# failed under the extra parallel load (17 Oct trials: desk-v2-ui "render median 5 ms > 4", "CLS 0.18 across polls").
+# The throughput-only jobs (the parallel-phase pytest runs and the informational mutation floor) therefore run at nice 10:
+# they use every idle core but yield to the browser suites and to the live Docker stack. Commands and verdicts are
+# unchanged; the TIMING files still run afterwards at normal priority with nothing else running.
+JNICE[mutation]=10
+declare -A _seen=(); _order=()
+for id in "${FIRST[@]}" "${ORDER[@]}"; do
+  [ -n "${JS[$id]:-}" ] && [ -z "${_seen[$id]:-}" ] && { _order+=("$id"); _seen[$id]=1; }
+done
+ORDER=("${_order[@]}")
+
 # ---------------------------------------------------------------- scheduler
 used=0; running=0
 start_job() {
   local id="$1"
   mkdir -p "$TMPS/$id"; : >"$RES/$id.failed"
-  ( export TMPDIR="$TMPS/$id"; FAILED_FILE="$RES/$id.failed"; trap - EXIT INT TERM; eval "${JC[$id]}" ) >"$RES/$id.out" 2>&1 &
+  ( export TMPDIR="$TMPS/$id"; FAILED_FILE="$RES/$id.failed"; trap - EXIT INT TERM
+    [ -n "${JNICE[$id]:-}" ] && renice -n "${JNICE[$id]}" -p "$BASHPID" >/dev/null 2>&1
+    eval "${JC[$id]}" ) >"$RES/$id.out" 2>&1 &
   PIDJ[$!]="$id"; JS[$id]=running; JT0[$id]=$(date +%s); used=$((used + ${JW[$id]})); running=$((running + 1))
 }
 deps_done() { local d; for d in ${JD[$1]}; do [ "${JS[$d]:-done}" = done ] || return 1; done; return 0; }
@@ -319,12 +413,31 @@ done
 T_END=$(date +%s)
 
 # ---------------------------------------------------------------- wall times, verdict
-echo "Wall time per suite (s):"
+# T-929: duration, start and end (seconds from the gate's start) of every job, longest first, then the critical path.
+echo "Wall time per suite (s):   secs  start    end  suite"
 for id in "${ORDER[@]}"; do
+  if [ -n "${SHARDED[$id]:-}" ]; then   # a sharded suite: its span from collection to the last shard
+    printf '%6d %6d %6d  %s%s\n' $(( ${JT1[$id]} - ${JT0[$id-plan]} + ${TT[$id]:-0} )) $(( ${JT0[$id-plan]} - T_START )) $(( ${JT1[$id]} - T_START )) \
+      "${JL[$id]} (all ${SHARDED[$id]} shards)" "${TT[$id]:+ (incl. ${TT[$id]} s timing-sensitive phase)}"
+    continue
+  fi
   [ "${JW[$id]}" = 0 ] && continue
-  printf '%6d  %s%s\n' $(( ${JT1[$id]} - ${JT0[$id]} + ${TT[$id]:-0} )) "${JL[$id]}" "${TT[$id]:+ (incl. ${TT[$id]} s timing-sensitive phase)}"
+  printf '%6d %6d %6d  %s%s\n' $(( ${JT1[$id]} - ${JT0[$id]} + ${TT[$id]:-0} )) $(( ${JT0[$id]} - T_START )) $(( ${JT1[$id]} - T_START )) \
+    "${JL[$id]}" "${TT[$id]:+ (incl. ${TT[$id]} s timing-sensitive phase)}"
 done | sort -rn
-echo "Total wall time: $(( (T_END - T_START) / 60 ))m $(( (T_END - T_START) % 60 ))s (parallel phase $((T_PAR - T_START)) s, timing-sensitive phase $((T_END - T_PAR)) s, GATE_JOBS=$GATE_JOBS)"
+crit=""; last=""; lt=-1
+for id in "${ORDER[@]}"; do [ "${JT1[$id]:-0}" -ge "$lt" ] && { lt="${JT1[$id]:-0}"; last="$id"; }; done
+id="$last"
+while [ -n "$id" ]; do   # walk back through the dependency that finished last
+  crit="${JL[$id]} $(( ${JT0[$id]} - T_START ))-$(( ${JT1[$id]} - T_START )) s${crit:+ -> $crit}"
+  best=""; bt=-1
+  for d in ${JD[$id]}; do [ "${JT1[$d]:-0}" -gt "$bt" ] && { bt="${JT1[$d]}"; best="$d"; }; done
+  [ -z "$best" ] && bt="$T_START"
+  [ $(( ${JT0[$id]} - bt )) -gt 2 ] && crit="[waited $(( ${JT0[$id]} - bt )) s for a free slot] $crit"
+  id="$best"
+done
+echo "Critical path: $crit -> timing-sensitive phase $((T_PAR - T_START))-$((T_END - T_START)) s"
+echo "Total wall time: $(( (T_END - T_START) / 60 ))m $(( (T_END - T_START) % 60 ))s (parallel phase $((T_PAR - T_START)) s, timing-sensitive phase $((T_END - T_PAR)) s, GATE_JOBS=$GATE_JOBS, orchestrator shards $GATE_ORCH_SHARDS)"
 
 failed=()
 for id in "${FAIL_ORDER[@]}" "${ORDER[@]}"; do

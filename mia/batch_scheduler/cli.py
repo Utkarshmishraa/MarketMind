@@ -9,7 +9,8 @@
 missed sessions, so the two are the same command.
 
 Exit codes: 0 all due jobs succeeded or were SKIPPED (missing module) / nothing was due;
-1 at least one job FAILED or TIMED OUT (it will be retried by the next run); 2 configuration error;
+1 at least one job FAILED or TIMED OUT (retried by a later run within the T-930 cap: a transient failure after a
+growing back-off, a permanent one not before the next session); 2 configuration error;
 75 another run holds the lock (EX_TEMPFAIL).
 """
 from __future__ import annotations

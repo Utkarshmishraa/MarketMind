@@ -194,3 +194,10 @@
   .context { grid-template-columns: minmax(0, 1fr); }
 }
 @media (pointer: coarse) { .overlayMenu button { min-height: 44px; } }
+
+/* Reserve the session label's phone row before the browser clock is ready. */
+@media (max-width: 760px) {
+  .strip > strong { order: -2; }
+  .strip > .readOnly { order: -1; }
+  .strip > .session { flex: 0 0 100%; min-height: 44px; }
+}

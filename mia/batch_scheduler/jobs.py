@@ -47,6 +47,8 @@ class Job:
     max_retries: int = 0
     require_output: bool = False   # T-252: exit 0 with nothing produced is FAILED (see batch_scheduler.result)
     kite_heavy: bool = False       # R-095: Kite REST history job; DEFERRED while the live session is open
+    # T-930: exit codes this job uses for "configuration / missing input" (a retry cannot fix them): stop at once.
+    config_error_exit_codes: tuple[int, ...] = ()
 
     def due_at(self, session: date, market_close: time) -> datetime:
         if self.at_ist is not None:
@@ -79,6 +81,9 @@ class Settings:
     # exchange timing change moves the batch times with it; None = the fixed time above (tests, legacy HH:MM config).
     market_close_spec: str | None = None
     live_window_end_spec: str | None = None
+    # T-930: a TRANSIENT failure is tried again by at most len() later passes, one attempt each, not before these
+    # minutes after the previous failure; then the round stops until the next session (batch_scheduler.retry_policy).
+    retry_backoff_minutes: tuple[float, ...] = (15.0, 60.0)
 
     def close_on(self, day: date) -> time:
         if self.market_close_spec is None and self.market_close is not None:
@@ -132,7 +137,8 @@ def parse_config(raw: dict) -> Settings:
                         timeout_seconds=int(entry.get("timeout_seconds", 1800)),
                         max_retries=max(0, int(entry.get("max_retries", 0))),
                         require_output=bool(entry.get("require_output", False)),
-                        kite_heavy=bool(entry.get("kite_heavy", False))))
+                        kite_heavy=bool(entry.get("kite_heavy", False)),
+                        config_error_exit_codes=_exit_codes(entry.get("config_error_exit_codes"), name)))
     state = os.getenv("BATCH_SCHEDULER_STATE") or settings.get("state_file") or "orchestrator/data/batch_scheduler/state.json"
     market_close, market_close_spec = _time_or_anchor(settings.get("market_close_ist", DEFAULT_CLOSE_SPEC),
                                                       "market_close_ist")
@@ -145,7 +151,28 @@ def parse_config(raw: dict) -> Settings:
                     retry_delay_seconds=float(settings.get("retry_delay_seconds", 60)),
                     state_retention_days=int(settings.get("state_retention_days", 120)),
                     live_window_start=_hhmm(settings.get("live_window_start_ist", "09:15"), "live_window_start_ist"),
+                    retry_backoff_minutes=_backoff(settings.get("retry_backoff_minutes", [15, 60])),
                     jobs=tuple(jobs))
+
+
+def _exit_codes(value, name: str) -> tuple[int, ...]:
+    try:
+        codes = tuple(int(v) for v in (value or []))
+    except (TypeError, ValueError) as exc:
+        raise ConfigError(f"{name}: config_error_exit_codes must be a list of integers") from exc
+    if any(c == 0 for c in codes):
+        raise ConfigError(f"{name}: config_error_exit_codes cannot contain 0")
+    return codes
+
+
+def _backoff(value) -> tuple[float, ...]:
+    try:
+        minutes = tuple(float(v) for v in (value or []))
+    except (TypeError, ValueError) as exc:
+        raise ConfigError("retry_backoff_minutes must be a list of minutes") from exc
+    if any(m <= 0 for m in minutes) or len(minutes) > 10:
+        raise ConfigError("retry_backoff_minutes: 0-10 positive values")
+    return minutes
 
 
 def load_settings(path: Path | str | None = None) -> Settings:
