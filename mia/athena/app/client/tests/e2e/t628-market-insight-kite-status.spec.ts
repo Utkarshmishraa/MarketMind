@@ -23,6 +23,23 @@ async function mockInsight(page: Page, marketOpen: boolean) {
   await page.route('**/api/market-insight/market/option-chain/NIFTY*', route => route.fulfill(json(F.CHAIN)));
 }
 
+test('Insight keeps its fixed-clock session label with the shared context loader', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockInsight(page, true);
+  // Only this local, read-only config endpoint uses the real Next.js adapter; every market endpoint stays mocked.
+  await page.route('**/api/market-insight/context*', route => route.continue());
+  const contextResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/market-insight/context');
+  await page.goto('/market-insight');
+  const response = await contextResponse;
+  expect(response.status()).toBe(200);
+  const config = await response.json();
+  expect(Object.keys(config).sort()).toEqual(Object.keys(F.CONTEXT_CONFIG).sort());
+  expect(Object.keys(config.schedule).sort()).toEqual(Object.keys(F.CONTEXT_CONFIG.schedule).sort());
+  expect(config.schedule).toEqual(F.CONTEXT_CONFIG.schedule);
+  await expect(page.getByTestId('market-insight-kite-status')).toContainText('KITE ACTIVE · LIVE DATA');
+});
+
 for (const state of [
   {name: 'open', marketOpen: true, source: 'KITE ACTIVE · LIVE DATA'},
   {name: 'closed', marketOpen: false, source: 'KITE ACTIVE · RECORDED DATA'},

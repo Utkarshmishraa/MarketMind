@@ -1,3 +1,5 @@
+import {eraFor, istNow} from '../../dashboard-v2/schedule';
+
 // T-392: the configuration the Market insight v2 layout needs, parsed from the SAME files the Python services read.
 // Pure functions (no file access): app/api/market-insight/context/route.js reads the files and calls these.
 //   stale limit     mia/config/market_context.yaml  stale_after_seconds   (the Orchestrator context card's limit: one
@@ -5,14 +7,13 @@
 //   wall / corridor mia/config/market_context.yaml  walls.near_wall_pct, buildup.atm_strikes_each_side
 //   option floors   mia/config/risk.yaml            option_quality.*      (UNVALIDATED gate floors, shown as context)
 //   holidays        mia/config/market_calendar.json holidays              (expiry holiday shift, trading days left)
-//   session times   mia/config/session_schedule.yaml current era          (index frozen window, F&O close, expiry instant)
+//   session times   shared shell context loader, date-selected era          (index frozen window, F&O close, expiry instant)
 // A value that cannot be read is null and listed in `problems`; nothing falls back to a number written here.
 
 export const CONFIG_FILES = {
   marketContext: 'market_context.yaml',
   risk: 'risk.yaml',
   calendar: 'market_calendar.json',
-  schedule: 'session_schedule.yaml',
 };
 
 /** CRLF checkouts (Windows) read the same as LF ones. */
@@ -69,34 +70,18 @@ export function parseCalendar(text) {
   }
 }
 
-const pair = (block, seg, key) => {
-  const segBlock = new RegExp(`^(\\s+)${seg}:\\s*\\n((?:\\1\\s+.*\\n?)+)`, 'm').exec(block);
-  if (!segBlock) return null;
-  const m = new RegExp(`^\\s+${key}:\\s*\\["(\\d\\d:\\d\\d)",\\s*"(\\d\\d:\\d\\d)"\\]`, 'm').exec(segBlock[2]);
-  return m ? [m[1], m[2]] : null;
-};
-
-/** Times of the era in force (the one with valid_to: null): index frozen window, F&O continuous, expiry instant. */
-export function parseSchedule(text) {
-  const t = lf(text);
-  const at = t.search(/^\s+valid_to:\s*null/m);
-  if (at < 0) return { era: null, index_frozen: null, fo_continuous: null, expiry_instant: null };
-  const head = t.slice(0, at);
-  const ids = [...head.matchAll(/^\s+- id:\s*"([^"]+)"/gm)];
-  const era = ids.length ? ids[ids.length - 1][1] : null;
-  const rest = t.slice(at);
-  const next = rest.slice(1).search(/^\s+- id:/m);
-  const block = next < 0 ? rest : rest.slice(0, next + 1);
-  const instant = /index_option_expiry_instant:\s*"(\d\d:\d\d)"/.exec(block);
-  return { era, index_frozen: pair(block, 'INDEX', 'frozen'), fo_continuous: pair(block, 'FO', 'continuous'), expiry_instant: instant ? instant[1] : null };
-}
-
 /** The route's answer: every value with the file it came from; missing values null and named in `problems`. */
-export function buildContextConfig(files) {
+export function buildContextConfig(files, schedule) {
   const mc = parseMarketContext(files.marketContext);
   const oq = parseOptionQuality(files.risk);
   const cal = parseCalendar(files.calendar ?? '');
-  const sch = parseSchedule(files.schedule);
+  const era = eraFor(schedule, istNow(Date.now())?.date);
+  const sch = {
+    era: era?.id ?? null,
+    index_frozen: era?.segments?.INDEX?.frozen ?? null,
+    fo_continuous: era?.segments?.FO?.continuous ?? null,
+    expiry_instant: era?.index_option_expiry_instant ?? null,
+  };
   const problems = [];
   if (mc.stale_after_seconds === null) problems.push('stale_after_seconds not readable in market_context.yaml');
   if (!cal.holidays) problems.push('holidays not readable in market_calendar.json');
