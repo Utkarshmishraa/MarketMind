@@ -12,6 +12,9 @@ This loop keeps the same schedule, on any host (the Windows laptop and the Linux
   (Mon-Fri) a start before the first slot does NOT catch up at once, because a long catch-up (backtests take hours)
   would compete with the live session for CPU and Kite limits; the 16:00 slot runs it. Evening and weekend starts
   catch up after the delay as before;
+- T-930 retries: a job that failed transiently records when it may run again (``next_attempt_at``, 15 min then
+  60 min after the failure); the loop starts one batch pass when that time has passed, so the "will try again at"
+  time on the Operations page is real. Not on a trading day between 08:15 IST and the first slot (16:00 runs it);
 - ban list: ``market_events.cli download --source nse_fo_ban --scheduled-retry`` at the mia-ban-list.timer times
   (Mon-Fri IST); a slot missed while the container was down runs once on start (Persistent=true);
 - recorder: ``replay_lab.tools.live_session_recorder --stop 15:35`` from 08:50 IST on Mon-Fri, restarted after a
@@ -22,6 +25,7 @@ tests). The loop writes a heartbeat file for the container health check. It neve
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -40,6 +44,7 @@ BAN_SLOTS = tuple(time(h, m) for h, m in ((7, 30), (7, 50), (8, 5), (8, 20), (8,
                                           (21, 30)))
 RECORDER_START = time(8, 50)       # deploy/systemd/mia-recorder.timer
 RECORDER_STOP = time(15, 35)       # mia-recorder.service --stop 15:35
+RETRY_HOLD_START = time(8, 15)      # T-930: no retry pass from the change-freeze start until the first slot
 RECORDER_MAX_STARTS = 5            # mia-recorder.service StartLimitBurst=5: a crashing recorder is not restarted all day
 HEARTBEAT = Path(os.getenv("SCHEDULER_HEARTBEAT", "/tmp/scheduler-heartbeat"))
 ORCHESTRATOR_URL = os.getenv("SCHEDULER_ORCHESTRATOR_URL", "http://orchestrator:8001")
@@ -59,14 +64,30 @@ class LoopState:
     ban_slots_done: set[tuple[date, time]] = field(default_factory=set)
     recorder_starts: dict[date, int] = field(default_factory=dict)
     recorder_running: bool = False
+    retries_done: set[str] = field(default_factory=set)     # T-930: next_attempt_at values a pass was started for
 
 
 def _weekday(day: date) -> bool:
     return day.weekday() < 5
 
 
-def due_actions(now: datetime, state: LoopState) -> list[str]:
-    """Names of the actions to start at ``now`` (IST-aware), and record them in ``state``."""
+def earliest_retry(state_file: Path) -> datetime | None:
+    """T-930: the earliest ``next_attempt_at`` of a failed (job, session) round that is not stopped, read-only.
+    Unreadable state = None (the timer slots still run)."""
+    try:
+        data = json.loads(Path(state_file).read_text(encoding="utf-8"))
+        times = [datetime.fromisoformat(rec["next_attempt_at"])
+                 for sessions in (data.get("jobs") or {}).values() for rec in (sessions or {}).values()
+                 if isinstance(rec, dict) and rec.get("status") in ("FAILED", "TIMEOUT") and not rec.get("stopped")
+                 and rec.get("next_attempt_at")]
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+        return None
+    return min(times) if times else None
+
+
+def due_actions(now: datetime, state: LoopState, retry_at: datetime | None = None) -> list[str]:
+    """Names of the actions to start at ``now`` (IST-aware), and record them in ``state``. ``retry_at`` is the
+    earliest back-off retry recorded by the runner (T-930)."""
     now = now.astimezone(IST)
     today, clock = now.date(), now.time()
     actions: list[str] = []
@@ -80,7 +101,12 @@ def due_actions(now: datetime, state: LoopState) -> list[str]:
     waits_for_slot = _weekday(started.date()) and started.time() < BATCH_SLOTS[0]
     on_start = (not state.batch_on_start_done and not waits_for_slot
                 and (now - state.started_at).total_seconds() >= BATCH_START_DELAY_MINUTES * 60)
-    if batch_slots or on_start:
+    held = _weekday(today) and RETRY_HOLD_START <= clock < BATCH_SLOTS[0]
+    retry = (retry_at is not None and retry_at <= now and not held
+             and retry_at.isoformat() not in state.retries_done)
+    if retry:
+        state.retries_done.add(retry_at.isoformat())
+    if batch_slots or on_start or retry:
         actions.append("batch")
         state.batch_on_start_done = True
         state.batch_slots_done.update((today, slot) for slot in batch_slots)
@@ -103,6 +129,11 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
     state = LoopState()
     commands = dict((BATCH, BAN, RECORDER))
     running: dict[str, subprocess.Popen] = {}
+    try:
+        from batch_scheduler.jobs import load_settings
+        state_file = load_settings().state_file
+    except Exception:  # noqa: BLE001 - bad config: the batch run itself reports it; slots still run
+        state_file = None
     _emit("scheduler_started", start_delay_minutes=BATCH_START_DELAY_MINUTES, orchestrator=ORCHESTRATOR_URL)
     while True:
         for name, proc in list(running.items()):
@@ -112,7 +143,8 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
                 del running[name]
                 if name == "recorder":
                     state.recorder_running = False   # restarted next tick while inside its window
-        for name in due_actions(datetime.now(IST), state):
+        retry_at = earliest_retry(state_file) if state_file else None
+        for name in due_actions(datetime.now(IST), state, retry_at):
             if name in running:                  # a long batch is still going: the next tick catches up
                 _emit("scheduler_action_skipped", action=name, reason="still_running")
                 continue

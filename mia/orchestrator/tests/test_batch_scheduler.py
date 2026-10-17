@@ -154,7 +154,8 @@ def test_real_subprocess_executor(tmp_path):
     assert module_available("json.tool") == (True, None)
     assert module_available("replay_lab.tools.does_not_exist")[0] is False
     ok = Job(name="x", module="json.tool", args=("--help",), after_close_minutes=0, timeout_seconds=30)
-    assert subprocess_executor(ok, ["--help"], 30) == (0, None)
+    code, reason, stderr_tail = subprocess_executor(ok, ["--help"], 30)   # T-930: + the stderr tail
+    assert (code, reason, stderr_tail) == (0, None, "")
 
 
 def test_config_validation_and_shipped_config():

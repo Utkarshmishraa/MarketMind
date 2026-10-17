@@ -18,6 +18,11 @@ settings:
   recovery_sessions: 20
   # Seconds between retries of a failed job inside one run.
   retry_delay_seconds: 60
+  # T-930: later scheduler passes for a job that FAILED for a session. A transient failure (timeout, Kite/network) is
+  # tried again once per entry, not before that many minutes after the previous failure; then it stops until the
+  # next session. A permanent failure (read-only folder, missing module, config error, a declared
+  # config_error_exit_codes exit) stops at once. Total per session: max_retries + 1 + len(this list).
+  retry_backoff_minutes: [15, 60]
   # State entries older than this many days are pruned.
   state_retention_days: 120
   # R-095: jobs marked `kite_heavy` are DEFERRED (not run) while the live session is open on a trading day, so an
@@ -39,6 +44,7 @@ settings:
 #   kite_heavy         true => DEFERRED inside the live-session window (settings.live_window_*_ist); retried after the close
 #   require_output     true => the job must report what it produced (batch_scheduler.result); exit 0 with
 #                      nothing present is FAILED. A job that reports `deferred` (Kite blackout) is DEFERRED.
+#   config_error_exit_codes  exit codes that mean "configuration / missing input": not retried (T-930)
 # Jobs run in the order listed (oldest session first). Evidence first: archives, labels, THEN the long
 # backtest jobs. The unit's TimeoutStartSec must cover the worst case (tests/test_batch_scheduler).
 jobs:
@@ -185,6 +191,7 @@ jobs:
     timeout_seconds: 5400   # 90 min: 75 min of requests + the final writes and the progress line
     max_retries: 0         # resumable: tonight's budget is spent, the next night continues
     kite_heavy: true
+    config_error_exit_codes: [2]   # T-930: "no replay data root found" (replay_lab.backtest): not retried
     require_output: true
 
 
@@ -200,6 +207,7 @@ jobs:
     timeout_seconds: 7200   # T-225: the gate cache over 10 years can exceed an hour
     max_retries: 1
     kite_heavy: true        # T-374 (M-007): hours of CPU beside the live stack; also under the live-window guard
+    config_error_exit_codes: [2]   # T-930: "no replay data root found" (replay_lab.backtest): not retried
     require_output: true
 
 
@@ -215,3 +223,4 @@ jobs:
     timeout_seconds: 3600
     max_retries: 1
     kite_heavy: true        # T-374 (M-007): CPU-heavy; never inside the live window
+    config_error_exit_codes: [2]   # T-930: "no replay data root found" (replay_lab.backtest): not retried

@@ -8,6 +8,10 @@ Rules:
 - A missing module is SKIPPED with a reason (not a failure) and re-checked on the next run.
 - T-252: a `require_output` job must report what it produced (batch_scheduler.result); exit 0 with nothing present
   is FAILED, and a job that cannot run yet (Kite blackout) is DEFERRED: not final, not an incident, retried next run.
+- T-930: a FAILED job is not re-run on every pass. Per job and session: the first pass keeps its in-run retries,
+  a transient failure gets at most len(retry_backoff_minutes) later passes (one attempt each, after a growing
+  back-off), a permanent one (read-only folder, missing module, config error) stops at once; a stopped round starts
+  again only when a newer session is due (batch_scheduler.retry_policy). The failure stays FAILED / INCIDENT.
 - State is written after every job, atomically, under an exclusive lock so the timer and the on-boot
   recovery run cannot overlap.
 """
@@ -20,7 +24,9 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time as _time
+from collections import deque
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -28,6 +34,7 @@ from pathlib import Path
 from typing import Callable, Iterator
 
 from batch_scheduler import result as job_result
+from batch_scheduler import retry_policy
 from batch_scheduler.jobs import IST, MIA_ROOT, ExchangeCalendar, Job, Settings
 from replay_lab.kite_session import EXIT_KITE_SESSION, MESSAGE as KITE_SESSION_MESSAGE
 
@@ -56,6 +63,14 @@ class Outcome:
     started_at: str
     finished_at: str
     result: str | None = None      # what the job said it produced (T-252), e.g. "backfill 37% ... 4 night(s) left"
+    # T-930: retry round of this (job, session): passes run in it, failure class, when the next pass may run (None =
+    # not before the next session when stopped), and the newest due session when the round started.
+    passes: int = 0
+    failure_class: str | None = None
+    next_attempt_at: str | None = None
+    stopped: bool = False
+    round_session: str | None = None
+    retry_status: str | None = None   # plain words: "stopped after N attempt(s): ...; will try again ..."
 
 
 def module_available(module: str) -> tuple[bool, str | None]:
@@ -66,13 +81,35 @@ def module_available(module: str) -> tuple[bool, str | None]:
     return (True, None) if found else (False, f"module {module} not installed yet")
 
 
-def subprocess_executor(job: Job, argv: list[str], timeout: float) -> tuple[int | None, str | None]:
+STDERR_TAIL_LINES = 60
+
+
+def _tee(stream, sink, tail: deque) -> None:
+    """Copy the child's stderr to ours line by line (the journal / docker logs still get all of it) and keep the
+    last lines for the failure classification (T-930)."""
+    try:
+        for raw in iter(stream.readline, b""):
+            try:
+                sink.write(raw)
+                sink.flush()
+            except (OSError, ValueError):
+                pass
+            tail.append(raw.decode("utf-8", "replace"))
+    finally:
+        stream.close()
+
+
+def subprocess_executor(job: Job, argv: list[str], timeout: float) -> tuple[int | None, str | None, str | None]:
     """Run `python -m module argv` from the mia/ folder; output goes to the journal. Kills the whole
-    process group on timeout."""
+    process group on timeout. Returns (exit code or None, reason, last lines of stderr)."""
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [str(MIA_ROOT), os.getenv("PYTHONPATH")]))}
     posix = os.name == "posix"
     process = subprocess.Popen([sys.executable, "-m", job.module, *argv], cwd=MIA_ROOT, env=env,
-                               start_new_session=posix)
+                               start_new_session=posix, stderr=subprocess.PIPE)
+    tail: deque = deque(maxlen=STDERR_TAIL_LINES)
+    sink = getattr(sys.stderr, "buffer", None) or open(os.devnull, "wb")
+    reader = threading.Thread(target=_tee, args=(process.stderr, sink, tail), daemon=True)
+    reader.start()
     try:
         code = process.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -84,8 +121,10 @@ def subprocess_executor(job: Job, argv: list[str], timeout: float) -> tuple[int 
         else:
             process.kill()
         process.wait()
-        return None, f"timed out after {int(timeout)}s"
-    return code, None if code == 0 else f"exit code {code}"
+        reader.join(timeout=5)
+        return None, f"timed out after {int(timeout)}s", "".join(tail)
+    reader.join(timeout=5)   # a grandchild still holding stderr open must not hang the chain
+    return code, None if code == 0 else f"exit code {code}", "".join(tail)
 
 
 class StateStore:
@@ -191,22 +230,47 @@ class Runner:
 
     # ------------------------------------------------------------------ planning
     def plan(self, now: datetime, state: dict, only: set[str] | None = None) -> list[tuple[Job, date]]:
-        today = now.astimezone(IST).date()
         work: list[tuple[Job, date]] = []
         for job in self.settings.jobs:
             if only and job.name not in only:
                 continue
-            days = self.calendar.recent_days(today, self.settings.recovery_sessions, job.trading_days_only)
-            due = [d for d in days if job.due_at(d, self.settings.close_on(d)) <= now]   # T-360: per-session close
+            due = self.due_sessions(job, now)
             done = state["jobs"].get(job.name, {})
-            succeeded = lambda d: (done.get(d.isoformat()) or {}).get("status") == SUCCESS  # noqa: E731
+            latest = due[-1] if due else None
+            runnable = lambda d: self.runnable(done.get(d.isoformat()), now, latest)  # noqa: E731
             if job.catch_up == "latest":
-                work += [(job, due[-1])] if due and not succeeded(due[-1]) else []
+                work += [(job, latest)] if latest and runnable(latest) else []
             else:
-                work += [(job, d) for d in due if not succeeded(d)]
+                work += [(job, d) for d in due if runnable(d)]
         # Oldest session first, then config order, so dependent jobs of one session run in sequence.
         order = {job.name: i for i, job in enumerate(self.settings.jobs)}
         return sorted(work, key=lambda item: (item[1], order[item[0].name]))
+
+    def due_sessions(self, job: Job, now: datetime) -> list[date]:
+        today = now.astimezone(IST).date()
+        days = self.calendar.recent_days(today, self.settings.recovery_sessions, job.trading_days_only)
+        return [d for d in days if job.due_at(d, self.settings.close_on(d)) <= now]   # T-360: per-session close
+
+    @staticmethod
+    def runnable(record: dict | None, now: datetime, latest_due: date | None) -> bool:
+        """T-930: may this pass run the job for this session? SUCCESS never; a stopped failed round only once a newer
+        session is due; a failed round waiting for its back-off not before next_attempt_at; everything else yes."""
+        record = record or {}
+        status = record.get("status")
+        if status == SUCCESS:
+            return False
+        if status not in (FAILED, TIMEOUT):
+            return True
+        if record.get("stopped"):
+            started = record.get("round_session")
+            return bool(started and latest_due and latest_due.isoformat() > started)
+        retry_at = record.get("next_attempt_at")
+        if retry_at:
+            try:
+                return now >= datetime.fromisoformat(retry_at)
+            except ValueError:
+                return True
+        return True   # a failure recorded before T-930: one more pass, which starts a capped round
 
     # ------------------------------------------------------------------ execution
     def in_live_window(self, now: datetime) -> bool:
@@ -229,9 +293,22 @@ class Runner:
                 return (opens - now).total_seconds()
         return None
 
-    def _run_one(self, job: Job, session: date, previous: dict | None, *, guard_live: bool = True) -> Outcome:
+    def _run_one(self, job: Job, session: date, previous: dict | None, *, guard_live: bool = True,
+                 latest_due: date | None = None, forced: bool = False) -> Outcome:
         started = self.clock()
-        prior_attempts = int((previous or {}).get("attempts") or 0)
+        prev = previous or {}
+        # T-930: continue the current retry round, or start a new one (first run, after a SUCCESS, a stopped round
+        # whose next session is now due, a pre-T-930 record, or a deliberate --force-session).
+        carry = (not forced and int(prev.get("passes") or 0) > 0 and not prev.get("stopped")
+                 and prev.get("status") in (FAILED, TIMEOUT, DEFERRED, SKIPPED))
+        if carry:
+            prior_attempts, passes_before = int(prev.get("attempts") or 0), int(prev["passes"])
+            round_session = prev.get("round_session") or session.isoformat()
+        else:
+            prior_attempts = int(prev.get("attempts") or 0) if prev.get("status") in (DEFERRED, SKIPPED) else 0
+            passes_before, round_session = 0, (latest_due or session).isoformat()
+        keep = {"passes": passes_before, "round_session": round_session,
+                "failure_class": prev.get("failure_class") if carry else None}
         if guard_live and job.kite_heavy and self.in_live_window(started):
             # On-boot / Persistent catch-up during the live session must not compete with warm-up and the ideas
             # worker for Kite REST limits. DEFERRED is not final: the next run after the close picks it up.
@@ -239,14 +316,16 @@ class Runner:
                    f"{self.settings.live_end_on(started.astimezone(IST).date()):%H:%M} "
                    "IST): Kite history job deferred until after the close")
             return Outcome(job.name, session.isoformat(), DEFERRED, prior_attempts, None, why,
-                           started.isoformat(), self.clock().isoformat())
+                           started.isoformat(), self.clock().isoformat(), **keep)
         ok, reason = self.module_check(job.module)
         if not ok:
             return Outcome(job.name, session.isoformat(), SKIPPED, prior_attempts, None, reason,
-                           started.isoformat(), self.clock().isoformat())
+                           started.isoformat(), self.clock().isoformat(), **keep)
         status, code, attempts, detail = FAILED, None, 0, None
+        failure_class, permanent_why, stderr_tail = retry_policy.TRANSIENT, None, None
         result_file = self.state.path.parent / "results" / f"{job.name}_{session.isoformat()}.json"
-        for attempt in range(job.max_retries + 1):
+        # The first pass of a round keeps the in-run retries; a later (back-off) pass is a single attempt.
+        for attempt in range(job.max_retries + 1 if passes_before == 0 else 1):
             if attempt:
                 self.sleep(self.settings.retry_delay_seconds)
             attempts += 1
@@ -264,8 +343,11 @@ class Runner:
                         status, reason = DEFERRED, "live session about to open: Kite-heavy job deferred until after the close"
                         break
                     timeout, capped = to_open, True
+            stderr_tail = None
             try:
-                code, reason = self.executor(job, job.argv(session), timeout)
+                ran = self.executor(job, job.argv(session), timeout)
+                code, reason = ran[0], ran[1]
+                stderr_tail = ran[2] if len(ran) > 2 else None
             except OSError as exc:
                 code, reason = None, f"could not start: {type(exc).__name__}"
             finally:
@@ -292,8 +374,28 @@ class Runner:
                 status, reason = FAILED, KITE_SESSION_MESSAGE
                 break
             status = TIMEOUT if code is None and reason and reason.startswith("timed out") else FAILED
-        return Outcome(job.name, session.isoformat(), status, prior_attempts + attempts, code, reason,
-                       started.isoformat(), self.clock().isoformat(), detail if status == SUCCESS else None)
+            failure_class, permanent_why = retry_policy.classify(code, stderr_tail, job.config_error_exit_codes)
+            if failure_class == retry_policy.PERMANENT:
+                break                          # T-930: a retry cannot fix it; not even the in-run retries
+        total = prior_attempts + attempts
+        finished = self.clock()
+        passes = passes_before + (1 if attempts else 0)
+        retry = {"passes": passes, "round_session": round_session}
+        if status in (FAILED, TIMEOUT):
+            retry_at = (None if failure_class == retry_policy.PERMANENT
+                        else retry_policy.next_attempt(finished, passes, self.settings.retry_backoff_minutes))
+            error_line = retry_policy.last_error_line(stderr_tail) if code not in (None, 0) else None
+            base = reason or status.lower()
+            if error_line and error_line not in base:
+                base = f"{base}: {error_line}"
+            reason = base
+            retry.update(retry_status=retry_policy.stop_text(total, failure_class, permanent_why, retry_at),
+                         failure_class=failure_class, next_attempt_at=retry_at.isoformat() if retry_at else None,
+                         stopped=retry_at is None)
+        elif status == DEFERRED:
+            retry.update(passes=passes_before, failure_class=keep["failure_class"])
+        return Outcome(job.name, session.isoformat(), status, total, code, reason,
+                       started.isoformat(), finished.isoformat(), detail if status == SUCCESS else None, **retry)
 
     def _prune(self, state: dict, today: date) -> None:
         cutoff = (today - timedelta(days=self.settings.state_retention_days)).isoformat()
@@ -322,15 +424,19 @@ class Runner:
                 advisory = advisory_jobs()
                 for job, session in planned:
                     sessions = state["jobs"].setdefault(job.name, {})
+                    due = self.due_sessions(job, now) if force_session is None else []
                     outcome = self._run_one(job, session, sessions.get(session.isoformat()),
-                                            guard_live=force_session is None)
+                                            guard_live=force_session is None, latest_due=due[-1] if due else session,
+                                            forced=force_session is not None)
                     sessions[session.isoformat()] = {k: v for k, v in asdict(outcome).items()
                                                      if k not in ("job", "session")}
                     self._prune(state, today)
                     self.state.save(state)
                     outcomes.append(outcome)
                     self.emit("batch_job_result", job=job.name, session=outcome.session, status=outcome.status,
-                              attempts=outcome.attempts, exit_code=outcome.exit_code, reason=outcome.reason)
+                              attempts=outcome.attempts, exit_code=outcome.exit_code, reason=outcome.reason,
+                              failure_class=outcome.failure_class, next_attempt_at=outcome.next_attempt_at,
+                              stopped=outcome.stopped, retry_status=outcome.retry_status)
                     if outcome.status in (FAILED, TIMEOUT):
                         # T-216: a failed nightly job is an incident in the Operations collector, not just a
                         # journal line; the Batch page reads the same state (orchestrator/batch_health.py).
@@ -338,7 +444,9 @@ class Runner:
                         self.emit("batch_job_failed", severity="WARNING" if soft else "INCIDENT", advisory=soft,
                                   job=job.name, session=outcome.session,
                                   status=outcome.status, attempts=outcome.attempts, exit_code=outcome.exit_code,
-                                  reason=outcome.reason, finished_at=outcome.finished_at)
+                                  reason=outcome.reason, finished_at=outcome.finished_at,
+                                  failure_class=outcome.failure_class, next_attempt_at=outcome.next_attempt_at,
+                                  stopped=outcome.stopped, retry_status=outcome.retry_status)
         except LockBusy as exc:
             self.emit("batch_runner_busy", reason=str(exc))
             return EXIT_BUSY, [], []
