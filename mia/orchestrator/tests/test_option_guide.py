@@ -103,6 +103,14 @@ def test_guide_row_carries_the_modelled_delta_and_theta():
     assert [r["strike"] for r in g["rows"]] == [22500, 22550, 22600]
 
 
+def test_option_row_shows_round_trip_cost_and_break_even_in_premium_points():
+    atm = row(guide(), "ATM")
+    costs = cfg()["costs"]
+    equal_price_cost = og.round_trip_costs(atm["ask"], atm["ask"], LOT, costs, symbol="NIFTY")
+    assert atm["round_trip_cost_points_at_stop"] == pytest.approx(atm["risk_parts"]["costs"] / LOT, abs=0.02)
+    assert atm["break_even_premium"] == pytest.approx(atm["ask"] + equal_price_cost / LOT, abs=0.01)
+
+
 def test_put_side_for_a_sell_direction():
     g = guide("SELL", stop=22650.0)
     assert g["option_side"] == "PE"
