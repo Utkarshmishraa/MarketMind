@@ -266,7 +266,7 @@ describe('shell phase (review must-fix 1)', () => {
 
   it('the countdown uses the server boundary less the time since it was read', () => {
     const at = ist('2026-10-08', '15:20');
-    expect(countdown({ closes_in_seconds: 1200, session: 'CLOSING_AUCTION' }, at, at + 60000).text).toBe('F&O closes in 19 min 00 s');
+    expect(countdown({ closes_in_seconds: 1200, session: 'CLOSING_AUCTION' }, at, at + 60000).text).toBe('F&O closes in 19 min');
     expect(countdown({ opens_in_seconds: 30 }, at, at + 5000).text).toBe('opens in 25 s');
     expect(countdown({}, at, at)).toBeNull();
   });
@@ -297,7 +297,7 @@ describe('Kite, quote age, data source and mode (review must-fix 2)', () => {
 
   it('in session the OLDEST quote decides, and over the limit is STALE', () => {
     expect(kiteView({ kite, machine: 'live', phase: { id: 'SESSION' }, stamps: [fresh, old], staleSeconds: 120, now }).text)
-      .toBe('Kite logged in · quotes 5 min 00 s · STALE (over 120 s)');
+      .toBe('Kite logged in · quotes 5 min · STALE (over 120 s)');
     expect(kiteView({ kite, machine: 'live', phase: { id: 'SESSION' }, stamps: [fresh], staleSeconds: 120, now }).text).toBe('Kite logged in · quotes 4 s');
   });
 

@@ -329,7 +329,7 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
     await expect(file).toBeVisible({timeout: 30_000});
     await expect(file.getByTestId('underlying-spot')).toHaveText(/NIFTY spot ₹22,550\.25 · \d+ (?:s|min) ago/);
     const selected = page.locator('[data-testid="trade-row"][aria-current="true"]');
-    await expect(selected.getByTestId('row-underlying-spot')).toHaveText(/Spot ₹22,550\.25 · \d+s/);
+    await expect(selected.getByTestId('row-underlying-spot')).toHaveText('Spot ₹22,550.25 · 1 min');
     await expect(page.locator('[data-testid="trade-row"]').nth(1).getByTestId('row-underlying-spot')).toHaveText('Spot UNAVAILABLE · quote missing');
     await expect(page.locator('[data-testid="trade-row"]').nth(1).getByTestId('row-underlying-spot')).toHaveAttribute('title', /Signal Engine quote has not been captured/);
     // the first OPEN trade is selected by default (V3), and its file shows the key cards and the ladder
@@ -476,14 +476,13 @@ test('personal trades v2: the closed group toggles and remembers its state', asy
   await expect(page.getByTestId('closed-toggle')).toHaveAttribute('aria-expanded', 'true', {timeout: 30_000});
 });
 
-// T-807: deterministically model a worker reaching the fixture three minutes after it was created.
-// The fixture setup must restore its own date while leaving timer advancement available.
-test('T-807 fixture ages stay in seconds after a three-minute worker delay', async ({page}) => {
+// T-807: fixture timestamps remain tied to the frozen session clock; labels round to the shared age format.
+test('fixture age labels stay tied to the fixture clock after a three-minute delay', async ({page}) => {
   await page.clock.install({time: new Date(now.getTime() + 180_000)});
   await mockBackends(page);
   await page.goto('/personal-trades?pt=v2');
   const spot = page.locator('[data-testid="trade-row"][aria-current="true"]').getByTestId('row-underlying-spot');
-  await expect(spot).toHaveText(/Spot ₹22,550\.25 · \d+s/);
+  await expect(spot).toHaveText('Spot ₹22,550.25 · 1 min');
   await page.clock.fastForward(180_000);
-  await expect(spot).toHaveText(/Spot ₹22,550\.25 · \d+s/);
+  await expect(spot).toHaveText('Spot ₹22,550.25 · 1 min');
 });

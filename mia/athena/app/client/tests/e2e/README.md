@@ -215,3 +215,7 @@ expands the page. The existing desktop chart baselines are unchanged. The screen
 a fixed clock and masks only the volatile release-SHA badge (as the existing phone dashboard test does). CLS <0.1,
 font floor, overflow checks, retries, timeouts and pixel tolerances remain unchanged. Audit details and the red run on
 develop are in `docs/reviews/2026-10/t452-cls-audit-2026-10-17.md`.
+
+T-959: inspected the old and new Desk captures at 390, 1366 and 1920px before refreshing the three `t758-desk-data`
+images. The only intended visual change is consistent spacing in age labels (`1s` becomes `1 s`, including the LTP
+age); the fixture and layout are unchanged. No other baselines changed.

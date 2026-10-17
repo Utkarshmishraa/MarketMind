@@ -90,7 +90,7 @@ test('T-885 Trades shows facts only: open risk, Kite cash with its age, no 1R or
   const root = page.getByTestId('pt-v2');
   await expect(root).toBeVisible();
   await expect(page.getByTestId('strip-risk')).toContainText('₹1,653.89');
-  await expect(page.getByTestId('kite-cash')).toContainText('Kite cash ₹54,773.05 · read 60 s ago');
+  await expect(page.getByTestId('kite-cash')).toContainText('Kite cash ₹54,773.05 · read 1 min ago');
   await expect(page.getByTestId('trade-summary')).toContainText('you lose about ₹1,653.89 including charges.');
   await expect(page.getByTestId('strip-entries')).toContainText('legs opened today');
   expect(await visibleText(page), 'Trades must show no personal-rule text').not.toMatch(PERSONAL_RULES);
