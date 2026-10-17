@@ -132,3 +132,36 @@ def test_kite_redirect_rejects_urls_kite_or_settings_would_not_accept(tmp_path, 
     result = run("kite-redirect", url, env={"MARKETMIND_HOME": str(tmp_path)})
     assert result.returncode != 0 and "Kite redirect" in result.stderr
     assert not (tmp_path / "deploy" / "kite-redirect-url").exists()
+
+
+def _machine_role(tmp_path, role="", hostname="cloud-vm", listed="# c\nLAPTOP-LIVE\n"):
+    """Run run-docker.sh's machine_role() alone (no docker): a fake hostname and repo root under tmp_path."""
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir(exist_ok=True)
+    (fake_bin / "hostname").write_text(f"#!/bin/sh\necho {hostname}\n")
+    (fake_bin / "hostname").chmod(0o755)
+    (tmp_path / "repo" / "deploy").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "repo" / "deploy" / "live-machines.txt").write_bytes(listed.encode())
+    script = (f"eval \"$(sed -n '/^machine_role() {{/,/^}}/p' {RUNNER})\"; "
+              f"DEPLOY_STATE={tmp_path / 'state'}; REPO_ROOT={tmp_path / 'repo'}; ROLE='{role}'; machine_role")
+    result = subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=30,
+                            env={**os.environ, "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}"})
+    assert result.returncode == 0, result.stderr
+    return result.stdout.strip()
+
+
+@needs_bash
+def test_t912_machine_role_is_saved_reused_and_falls_back_to_the_live_machine_list(tmp_path):
+    """T-917 (owner 17 Oct: "Machine role not set" on the live PC): a container's hostname is its id, so the runner
+    resolves the role on the host (--role, saved > saved role > hostname in deploy/live-machines.txt) for Compose."""
+    assert _machine_role(tmp_path) == ""                                   # nothing set: not set (never guessed)
+    assert _machine_role(tmp_path, hostname="laptop-live") == "live"       # listed (case-insensitive)
+    assert _machine_role(tmp_path, hostname="laptop-live", listed="LAPTOP-LIVE\r\n") == "live"   # CRLF checkout
+    assert _machine_role(tmp_path, role="dev", hostname="laptop-live") == "dev"   # --role wins and is saved
+    assert (tmp_path / "state" / "machine-role").read_text() == "dev"
+    assert _machine_role(tmp_path, hostname="laptop-live") == "dev"        # a later deploy without --role keeps it
+    (tmp_path / "state" / "machine-role").write_text("bogus")
+    assert _machine_role(tmp_path, hostname="laptop-live") == "live"       # a damaged file is ignored
+    runner = RUNNER.read_text(encoding="utf-8")
+    assert 'export MARKETMIND_ROLE="$(machine_role)"' in runner and 'export MARKETMIND_ROLE="${ROLE:-}"' not in runner
+

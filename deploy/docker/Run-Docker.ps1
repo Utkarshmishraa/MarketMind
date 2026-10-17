@@ -96,10 +96,27 @@ Get-ChildItem -LiteralPath $contextBase -Directory | Where-Object { $_.Name -ne 
 
 $env:MARKETMIND_DOCKER_CONTEXT = "./.docker-context/$sha"
 $env:MARKETMIND_BUILD_SHA = $sha.Substring(0, 8)
-$env:MARKETMIND_ROLE = $MachineRole
 $dataRoot = Join-Path $repoRoot 'local-data\docker'
 New-Item -ItemType Directory -Path $dataRoot -Force | Out-Null
 $dataRoot = (Resolve-Path -LiteralPath $dataRoot).Path
+# T-917 (owner 17 Oct: Settings showed "Machine role not set" on the live PC): a container's hostname is its id, so the
+# client cannot match deploy/live-machines.txt itself, and a deploy without -MachineRole passed an empty role. The role
+# is resolved HERE, on the host, and handed to Compose: -MachineRole (saved under local-data like the Kite redirect URL,
+# outside Git) > the saved role > this computer's name listed in deploy/live-machines.txt (live) > not set.
+$roleFile = Join-Path $dataRoot 'machine-role'
+if ($MachineRole) { Set-Content -LiteralPath $roleFile -Value $MachineRole -NoNewline }
+$resolvedRole = $MachineRole
+if (-not $resolvedRole -and (Test-Path -LiteralPath $roleFile)) {
+    $savedRole = (Get-Content -LiteralPath $roleFile -Raw).Trim().ToLowerInvariant()
+    if ($savedRole -in @('live', 'dev')) { $resolvedRole = $savedRole }
+}
+$liveMachinesFile = Join-Path $repoRoot 'deploy\live-machines.txt'
+if (-not $resolvedRole -and (Test-Path -LiteralPath $liveMachinesFile)) {
+    $listed = @(Get-Content -LiteralPath $liveMachinesFile | ForEach-Object { $_.Trim().ToUpperInvariant() } |
+        Where-Object { $_ -and -not $_.StartsWith('#') })
+    if ($listed -contains $env:COMPUTERNAME.ToUpperInvariant()) { $resolvedRole = 'live' }
+}
+$env:MARKETMIND_ROLE = $resolvedRole
 $requiredDataDirs = @(
     'client-cache', 'athena-state', 'athena-candles', 'insight-session',
     'orchestrator-state', 'tracker-state', 'insight-data-state', 'replay-data', 'kite-limiter', 'aiad-state', 'aiad-client'

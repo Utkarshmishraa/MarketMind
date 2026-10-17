@@ -4,6 +4,7 @@
 #   run-docker.sh plan                 print the data directories with the owner and mode each must have
 #   sudo run-docker.sh prepare         create the data directories with that owner and mode (once per host)
 #   run-docker.sh up [--role live|dev] build images for HEAD, tag them by commit, start the stack
+#                                      (--role is saved and reused; unset: hostname in deploy/live-machines.txt = live)
 #   run-docker.sh rollback             start the previous deployed commit's images again (no rebuild)
 #   run-docker.sh kite-redirect [URL]  show or set this host's Kite redirect URL (registered in the Kite developer app)
 #   run-docker.sh down|ps|logs|build|status
@@ -128,13 +129,28 @@ build_context() {  # unpack mia/ plus the UI's runtime docs at $sha into $CONTEX
     [[ "$(cat "$root/.source-sha")" == "$sha" ]] || die "Docker context source SHA does not match $sha"
 }
 
+machine_role() {  # T-917: same order as Run-Docker.ps1: --role (saved) > saved role > hostname in live-machines.txt
+    local file="$DEPLOY_STATE/machine-role" saved host
+    if [[ -n "${ROLE:-}" ]]; then
+        mkdir -p "$DEPLOY_STATE" && printf '%s' "$ROLE" > "$file"
+        echo "$ROLE"; return 0
+    fi
+    saved="$(tr -d '[:space:]' < "$file" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)"
+    if [[ "$saved" == live || "$saved" == dev ]]; then echo "$saved"; return 0; fi
+    host="$(hostname | tr '[:lower:]' '[:upper:]')"
+    if tr -d '\r' < "$REPO_ROOT/deploy/live-machines.txt" 2>/dev/null | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+        | grep -v '^#' | tr '[:lower:]' '[:upper:]' | grep -qxF "$host"; then
+        echo live
+    fi
+}
+
 export_env() {  # compose variables for one commit
     local sha="$1"
     export MARKETMIND_DOCKER_CONTEXT="$CONTEXT_BASE/$sha"
     export MARKETMIND_BUILD_SHA="${sha:0:8}"
     export MARKETMIND_IMAGE_TAG="${sha:0:12}"
     export MARKETMIND_DATA_ROOT="$DATA_ROOT"
-    export MARKETMIND_ROLE="${ROLE:-}"
+    export MARKETMIND_ROLE="$(machine_role)"   # resolved on the host: a container's hostname is its id
     export MARKETMIND_KITE_REDIRECT_URL="$(cat "$DEPLOY_STATE/kite-redirect-url" 2>/dev/null || true)"
 }
 
