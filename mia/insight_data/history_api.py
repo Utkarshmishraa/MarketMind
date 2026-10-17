@@ -18,7 +18,6 @@ import asyncio
 from datetime import datetime
 
 from fastapi import FastAPI, Query
-from fastapi.responses import JSONResponse
 
 from insight_data import signals as sg
 from insight_data.chain import market_session
@@ -259,9 +258,7 @@ def dates(store, symbol: str) -> dict:
                     None if days else _no_day(symbol, None, days)), "dates": days}
 
 
-# ── no paper-trading bot in this build ───────────────────────────────────────────────────────────────────────
-TRACKER_REASON = ("No paper-trading bot in MIA's Insight: the Trade Tracker service (:8002) records the lifecycle of orchestrator-approved "
-                  "setups and Insight never trades. Nothing is computed or simulated here.")
+# T-895 / R-107 (17 Oct 2026): the placeholder paper-bot tracker routes were removed with the client fold.
 
 
 def install(app: FastAPI, store, cfg: dict) -> None:
@@ -301,18 +298,3 @@ def install(app: FastAPI, store, cfg: dict) -> None:
     async def pvo_dates(symbol: str):
         return await asyncio.to_thread(dates, store, sym(symbol))
 
-    @app.get("/api/tracker/dashboard")
-    async def tracker_dashboard():
-        return {"success": True, "provider": "KITE", "computed": False, "status": "NOT_APPLICABLE", "reason": TRACKER_REASON,
-                "data": {"is_active": False, "summary": {}, "active_positions": [], "learning": {}, "risk_status": {},
-                         "concurrency": {"active_count": 0, "max_concurrent": 0}}}
-
-    @app.post("/api/tracker/toggle")
-    @app.post("/api/tracker/squareoff/{trade_id}")
-    async def tracker_control(trade_id: str | None = None):
-        return JSONResponse(status_code=409, content={"success": False, "status": "NOT_APPLICABLE", "reason": TRACKER_REASON,
-                                                      "detail": TRACKER_REASON})
-
-    @app.get("/api/tracker/history")
-    async def tracker_history(limit: int = Query(30, ge=1, le=200)):
-        return {"success": True, "provider": "KITE", "computed": False, "status": "NOT_APPLICABLE", "reason": TRACKER_REASON, "data": []}
