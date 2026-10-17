@@ -150,7 +150,19 @@
   // T-190 backtest wording helpers (REAL_OPTION and MODELLED numbers are never mixed).
   const BT_LAYER = {'REAL_OPTION|minute': 'Real option 1m', 'MODELLED|5minute': 'Modelled 5m', 'MODELLED|minute': 'Modelled 1m'};
   const btMonth = d => d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', {month: 'short', year: '2-digit'}) : '?';
-  const btStats = s => s && s.n ? `n ${s.n} · T1 ${Math.round(s.t1_rate * 100)}% · ${money(s.expectancy_rupees)}/lot` : 'n 0';
+  // T-935 (FT-42): a T1 rate is shown only from enough trades. The floor is the stats block's own replay_lab baseline
+  // (baseline.min_n / baseline.sufficient = config/validation.yaml reporting.min_n, "every T1 rate shown to a user");
+  // a block without that baseline (the list summary leaves it out) uses the desk's existing FT-42 floor, the one the
+  // backtest-gate line in ideas-view.js applies. Below it: "too few trades to judge (n=N)", the count kept visible.
+  const BT_FT42_MIN_N = 20;
+  const btTooFew = s => {
+    const base = s && s.baseline && typeof s.baseline === 'object' ? s.baseline : null;
+    if (base && typeof base.sufficient === 'boolean') return !base.sufficient;
+    return s.n < (base && num(base.min_n) ? base.min_n : BT_FT42_MIN_N);
+  };
+  const btStats = s => !(s && s.n) ? 'n 0'
+    : btTooFew(s) ? `too few trades to judge (n=${s.n}) · ${money(s.expectancy_rupees)}/lot`
+    : `n ${s.n} · T1 ${Math.round(s.t1_rate * 100)}% · ${money(s.expectancy_rupees)}/lot`;
   // T-278 / T-318 / T-335: server blockers (blocked_by LIQUIDITY_THIN / LIQUIDITY_NO_QUOTE / INVALID_LEVELS); no override.
   function approveBlockReason(item) {
     const codes = Array.isArray(item.blocked_by) ? item.blocked_by.filter(Boolean) : [];

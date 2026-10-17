@@ -41,7 +41,7 @@ function renderBankNifty(body) {
   const verdict = body?.orchestrator || {};
   const box = document.getElementById('bn-quote');
   // An unavailable provider answers 200 with status UNAVAILABLE and no rows: the dashes above stand, the reason goes in the tooltip.
-  if (box) box.title = `BANK NIFTY · ${verdict.label || 'Kite via MIA Insight data'}${verdict.note ? ' · ' + verdict.note : ''}${row?.timestamp ? ' · as of ' + row.timestamp : ''}`;
+  if (box) box.title = `BANK NIFTY · ${verdict.label || 'Kite via MIA Insight data'}${verdict.note ? ' · ' + verdict.note : ''}${row?.timestamp ? ` · as of ${window.MIA_FMT.stamp(row.timestamp)} IST` : ''}`;
 }
 // Rehearsal 9 Oct 2026: NIFTY showed "—" while BANKNIFTY showed a price. NIFTY came only from the pipeline candle or a
 // verified live observation (none at night / before the first run); BANKNIFTY from the Kite index quote. With neither,
@@ -65,7 +65,7 @@ function renderNiftyFromIndices(body) {
     change.textContent = `${row.change >= 0 ? '+' : '−'}${Math.abs(row.change).toFixed(2)}`;
     change.className = `price-change ${row.change >= 0 ? 'up' : 'down'}`;
   } else { change.textContent = ''; change.className = 'price-change'; }
-  price.title = `NIFTY · last price from Kite via MIA Insight data (no pipeline candle yet)${row.timestamp ? ' · as of ' + row.timestamp : ''}`;
+  price.title = `NIFTY · last price from Kite via MIA Insight data (no pipeline candle yet)${row.timestamp ? ` · as of ${window.MIA_FMT.stamp(row.timestamp)} IST` : ''}`;
 }
 // T-585: with desk v2 on, the old layout (#app) is hidden: its clock, countdown and status reads do not run (desk v2 has
 // its own feeds). The helpers this file exports (MIA_IST, MIA_OVERLAYS, ...) stay; the health bar is read only while

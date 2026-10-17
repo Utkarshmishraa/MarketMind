@@ -37,7 +37,7 @@
       if(!response.ok)throw new Error(data.detail || 'Quotes unavailable');
       current.forEach(item=>{
         const quote=data.quotes.find(row=>row.instrument===item.contract.provider_symbol);
-        item.quote.textContent=quote?.status==='VALID'?`Latest quote: ${quote.last_price} · ${quote.observed_at || data.as_of} · 5s polling`:`Quote ${quote?.status || 'MISSING'} · do not assume freshness`;
+        item.quote.textContent=quote?.status==='VALID'?`Latest quote: ${quote.last_price} · ${window.MIA_FMT.stamp(quote.observed_at || data.as_of)} IST · 5s polling`:`Quote ${quote?.status || 'MISSING'} · do not assume freshness`;
         if(quote?.status==='VALID')item.series.forEach(series=>{
           if(!item.priceLines)item.priceLines=[];
           const index=item.series.indexOf(series);
