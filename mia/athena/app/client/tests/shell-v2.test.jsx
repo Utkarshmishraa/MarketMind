@@ -7,10 +7,10 @@ vi.mock('next/navigation', () => ({ usePathname: () => '/dashboard', useRouter: 
 vi.mock('../components/CardGuide', () => ({ default: () => null }));
 
 import AppShell from '../components/AppShell.jsx';
-import ShellV2, { fitCount } from '../components/shell-v2/ShellV2.jsx';
+import ShellV2 from '../components/shell-v2/ShellV2.jsx';
 import Strip, { istStripClock, stripView } from '../components/shell-v2/Strip.jsx';
 import { SHELL_KEY, pickShellMode, shellQuery } from '../components/shell-v2/switch.js';
-import { allLinks, documentTitleV2, HOME, isTypingTarget, namedInNav, NAV, navItems, pageNameV2, PHONE_BAR, SHORTCUTS } from '../components/shell-v2/nav.js';
+import { allLinks, documentTitleV2, footerItems, HOME, isTypingTarget, namedInNav, NAV, navItems, pageMenuItems, pageNameV2, pageTabItems, SHORTCUTS } from '../components/shell-v2/nav.js';
 import { countdown, dataSourcePill, kiteView, modeView, phaseShort, shellPhase } from '../components/shell-v2/model.js';
 import { createStatusPoller, kiteBooleans, SHELL_POLL_MS } from '../lib/use-shell-status.js';
 import { parseYamlSubset } from '../components/dashboard-v2/schedule.js';
@@ -70,7 +70,6 @@ describe('shell v2 switch (?shell=v1/v2, remembered as mia.shell; v2 is the defa
   it('with the switch on AppShell renders the v2 shell: MarketMind, one flat bar, strip, skip link first', () => {
     const html = renderToStaticMarkup(<AppShell initialShell="v2">content</AppShell>);
     expect(html).toContain('data-shell="v2"');
-    expect(html).toContain('>MarketMind<');
     expect(html).toContain('data-testid="marketmind-version"');
     expect(html).toContain(`aria-label="Version ${MARKETMIND_VERSION}"`);
     expect(html).not.toContain('class="topbar"');
@@ -82,11 +81,11 @@ describe('shell v2 switch (?shell=v1/v2, remembered as mia.shell; v2 is the defa
     // "Skip to content" is the first focusable element
     const firstFocusable = html.search(/<(a|button)\b/);
     expect(html.slice(firstFocusable, firstFocusable + 120)).toContain('Skip to content');
-    // T-607: every page is on the bar (the overflow "More (n)" appears only when the measured bar is too narrow, and it is
-    // a disclosure, not a menu); the server render has no overflow
+    // T-983: only the selected page tabs sit in the top bar; all other links stay in the footer.
     expect(html).not.toContain('data-shell-more');
     expect(html).not.toContain('role="menu"');
-    expect(html).not.toContain('aria-haspopup');
+    expect(html).toContain('aria-label="Page tabs"');
+    expect(html).toContain('aria-label="Other pages"');
   });
 });
 
@@ -95,49 +94,48 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
   const todayRoutes = [...source.matchAll(/href: '([^']+)'/g)].map(m => m[1]);
 
   it('links every route the current shell links, plus AIAD', () => {
-    expect(todayRoutes.length).toBeGreaterThanOrEqual(14);
+    expect(todayRoutes.length).toBeGreaterThanOrEqual(13);
     const hrefs = allLinks(true).map(i => i.href);
     for (const route of todayRoutes) expect(hrefs).toContain(route);
     expect(hrefs).toContain(AIAD_URL);
   });
 
-  it('names the Orchestrator tab Desk (user 8 Oct), puts every page on one flat bar (T-607), hides this-PC-only items off this PC', () => {
+  it('uses the nine approved page tabs and keeps secondary pages in the footer, hiding this-PC-only items off this PC', () => {
     const html = renderToStaticMarkup(<ShellV2 pathname="/news" local={false}>x</ShellV2>);
-    for (const label of ['Desk', 'Trades', 'O/I Data', 'Charts', 'News', 'Portfolio',
-      'Backtest', 'System Check', 'Settings', 'System', 'Batch jobs']) {
+    expect(pageTabItems(true).map(i => i.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Market insight', 'Charts', 'News', 'Backtest', 'System', 'Development board']);
+    expect(pageTabItems(false).map(i => i.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Market insight', 'Charts', 'News', 'Backtest', 'System']);
+    expect(footerItems(false).map(i => i.label)).toEqual(['Portfolio', 'System Check', 'Settings', 'Batch jobs']);
+    for (const label of ['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'News', 'Backtest', 'System']) {
       expect(html).toContain(`>${label}</a>`);
     }
-    expect(NAV.map(i => i.label)).toEqual(['Desk', 'Trades', 'O/I Data', 'Charts', 'News', 'Portfolio', 'Backtest',
-      'System Check', 'Settings', 'System', 'Batch jobs', 'Development board', 'UX designs', 'AI & Data (AIAD) ↗']);
+    expect(NAV.map(i => i.label)).toEqual(['Desk', 'Trades', 'Market insight', 'Charts', 'News', 'Portfolio', 'Backtest',
+      'System Check', 'Settings', 'System', 'Batch jobs', 'Development board', 'AI & Data (AIAD) ↗']);
     const offPc = navItems(false).map(i => i.label);
     expect(offPc).not.toContain('Development board');
-    expect(offPc).not.toContain('UX designs');
     expect(offPc).not.toContain('AI & Data (AIAD) ↗');
-    expect(offPc).not.toContain('Market insights');
     expect(navItems(null).some(i => i.localOnly)).toBe(false);
     expect(NAV.find(i => i.external).href).toBe(AIAD_URL);
   });
 
-  it('T-607: the logo is the single link to the Dashboard, the version tag is a plain label, no two header links share a page', () => {
+  it('T-983: Dashboard is a page tab; version sits in the footer and header links are unique', () => {
     const html = renderToStaticMarkup(<ShellV2 pathname="/dashboard" local>x</ShellV2>);
     const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
     const hrefs = [...header.matchAll(/<a [^>]*href="([^"]+)"/g)].map(m => m[1]);
-    expect(hrefs.filter(h => h === '/dashboard' || h === '/')).toEqual(['/dashboard']);
     expect(new Set(hrefs).size).toBe(hrefs.length);
-    expect(header).toMatch(/<a [^>]*aria-label="MarketMind: Dashboard"[^>]*aria-current="page"|<a [^>]*aria-current="page"[^>]*aria-label="MarketMind: Dashboard"/);
-    expect(header).toMatch(/<span [^>]*data-testid="marketmind-version"/);
+    expect(hrefs).toContain('/dashboard');
+    expect(header).not.toContain('data-testid="marketmind-version"');
+    expect(html.slice(html.indexOf('<footer'), html.indexOf('</footer>'))).toMatch(/data-testid="marketmind-version"/);
     expect(HOME.href).toBe('/dashboard');
     expect(NAV.some(i => i.href === '/dashboard' || i.href === '/')).toBe(false);
-    // the strip still names the Dashboard (no bar item names it), and names a bar page only below 1280 px
-    expect(namedInNav('/dashboard')).toBe(false);
-    expect(namedInNav('/portfolio')).toBe(true);
+    expect(namedInNav('/dashboard')).toBe(true);
+    expect(namedInNav('/portfolio')).toBe(false);
   });
 
-  it('T-607: the bar keeps as many pages as fit and moves the rest into "More (n)"', () => {
-    expect(fitCount([50, 60, 70], 200, 2, 40)).toBe(3);          // 184 px fits: no overflow
-    expect(fitCount([50, 60, 70], 150, 2, 40)).toBe(1);          // the overflow button is reserved first
-    expect(fitCount([50, 60, 70], 0, 2, 40)).toBe(3);            // not measured yet (server render): everything
-    expect(fitCount([100, 100], 60, 0, 50)).toBe(0);
+  it('T-983: every page tab is fixed and secondary pages remain in the footer and phone menu', () => {
+    expect(pageTabItems(true).map(i => i.href)).toEqual(['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/system', '/development']);
+    expect(pageMenuItems(false).map(i => i.href)).toContain('/portfolio');
+    expect(pageMenuItems(true).map(i => i.href)).toContain('/settings');
+    expect(pageMenuItems(true).map(i => i.href)).toContain(AIAD_URL);
   });
 
   it('names pages once, including pages outside the bar; /fno /signals /analysis are gone (redirected)', () => {
@@ -153,20 +151,18 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
     expect(['/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/paper-ledger', '/session'].map(documentTitleV2))
       .toEqual(['Personal trades', 'Market insight', 'Live chart', 'Market news', 'Research lab', 'Paper ledger', 'Session and checks']);
     expect(pageNameV2('/personal-trades')).toBe('Trades');
-    expect(pageNameV2('/market-insight')).toBe('O/I Data');
+    expect(pageNameV2('/market-insight')).toBe('Market insight');
   });
 
-  it('phone bottom bar uses the page names; shortcuts g d/t/i/h/c/n; ignored while typing', () => {
-    expect(PHONE_BAR.map(i => i.label)).toEqual(['Desk', 'Trades', 'O/I Data']);
-    expect(PHONE_BAR[0].href).toBe('/orchestrator');
+  it('phone menu uses the page names; shortcuts g d/t/i/h/c/n; ignored while typing', () => {
     expect(SHORTCUTS).toEqual({ d: '/orchestrator', t: '/personal-trades', i: '/market-insight', h: '/dashboard', c: '/chart', n: '/news' });
     expect(isTypingTarget({ tagName: 'INPUT' })).toBe(true);
     expect(isTypingTarget({ tagName: 'textarea' })).toBe(true);
     expect(isTypingTarget({ tagName: 'DIV', isContentEditable: true })).toBe(true);
     expect(isTypingTarget({ tagName: 'BODY' })).toBe(false);
     const html = renderToStaticMarkup(<ShellV2 pathname="/dashboard" local>x</ShellV2>);
-    expect(html).toContain('aria-label="Phone navigation"');
-    expect(html).toContain('data-shell-sheet');
+    expect(html).toContain('aria-label="Open page menu"');
+    expect(html).toContain('aria-controls="shell-pages"');
     expect(SHORTCUTS.h).toBe('/dashboard');
   });
 

@@ -69,15 +69,14 @@ data-source meaning into one status control. The chart, question rail, and conte
 
 T-629 refreshes the Session fixture screenshot because the page now uses the available shell height for its readiness
 summary and primary panels; the read-only Controls table is collapsed until requested. Settings keeps its section rail
-and key Kite status visible while selected content scrolls in its own panel. UX designs collapses its instructions and
-contains the card list in one viewport. System arranges all 21 mocked health links in a compact two-by-two group grid.
+and key Kite status visible while selected content scrolls in its own panel. System arranges all 21 mocked health links in
+a compact two-by-two group grid.
 Development shows two ticket previews per stage, with the rest available in a collapsed list. News uses its existing
 bounded feed region so filters and the newest story stay in the viewport. The mocked, fixed-time test checks Session at
 1366×768, 1536×730, and 1673×908; the other five routes at 1366×768.
 
 - `session-v2-one-screen-1366x768-linux.png` — Session readiness and both primary panels fit within one shell viewport.
 - `settings-v2-one-screen-1366x768-linux.png` — the section rail, Kite status, and active connection details fit within one shell viewport.
-- `ux-designs-one-screen-1366x768-linux.png` — the page header, review instructions summary, and fixture design cards fit within one shell viewport.
 - `system-links-one-screen-1366x768-linux.png` — all four health groups and 21 fixture services fit within one shell viewport.
 - `development-board-one-screen-1366x768-linux.png` — stage counts and two preview tickets per column fit on screen; additional tickets remain accessible by expanding each stage.
 - `market-news-one-screen-1366x768-linux.png` — search filters, feed freshness, and the first fixture story remain visible in the shell viewport.
@@ -130,7 +129,6 @@ T-678's owner-requested labels were later shortened to Trades, O/I Data, Charts,
 - `t629-one-screen-pages.spec.ts/session-v2-one-screen-1366x768-linux.png` — T-678 canonical Session and checks label.
 - `t629-one-screen-pages.spec.ts/settings-v2-one-screen-1366x768-linux.png` — T-678 canonical Settings active-page title placement.
 - `t629-one-screen-pages.spec.ts/system-links-one-screen-1366x768-linux.png` — T-678 canonical System tab label and overflow count.
-- `t629-one-screen-pages.spec.ts/ux-designs-one-screen-1366x768-linux.png` — T-678 canonical UX designs tab label and overflow count.
 - `t640-market-insight-drawers.spec.ts/chain-1280-linux.png` — T-678 canonical shell labels around the mocked option-chain drawer at 1280px.
 - `t640-market-insight-drawers.spec.ts/chain-1673-linux.png` — T-678 canonical shell labels around the mocked option-chain drawer at 1673px.
 - `t640-market-insight-drawers.spec.ts/confluence-1280-linux.png` — T-678 canonical shell labels around the mocked confluence drawer at 1280px.
@@ -171,6 +169,10 @@ T-931 replaces raw timestamps in Market Insight status details with the shared f
 - `t640-market-insight-drawers.spec.ts/confluence-1280-linux.png` and `confluence-1673-linux.png` — same shared status stamp.
 - `t610-live-chart-layout.spec.ts/live-chart-option-pair-1366x768-linux.png` — the idea rail time now includes the year.
 
+T-960's shared IST formatter also changes the selected idea's 1673x908 trigger label from `08 Oct, 11:35 IST` to
+`8 Oct 2026, 11:35 IST`. I inspected the old and new captures and the diff: only that fixture timestamp changed, so this
+single paired-chart baseline now records the shared formatter's current output; chart panes and layout are unchanged.
+
 T-909 (owner 17 Oct: one sound on / off button on every page) adds the button to the shared top bar, so every baseline
 that captures the header changed there and nowhere else (each old/new pair reviewed: page content and fixture values are
 identical; on the one-row header the button takes about 83 px, so one page link moves into the overflow list, e.g. News
@@ -178,6 +180,15 @@ into "More (10)" at 1366 px). Refreshed: `session-research-tools` (2), `t552 das
 `t607 personal-trades-v2` (2), `t608 market-insight-v2` (2), `t610 live-chart` and `live-chart-option-pair` (4), `t629`
 one-screen pages (6), `t640 chain` and `confluence` drawers (4, the header is inside the drawer capture). All 122
 comparisons passed on HEAD before the change.
+
+T-983 moves that existing sound control and the status/help controls into the footer, leaving only the nine approved page
+tabs in the top bar. The updated T-909 browser test checks the control in the footer and still verifies the same on/off,
+reload, and Desk-frame behavior; no sound behavior or page data changed. I inspected the old and new Personal Trades images
+at 1366x768 and 1673x908 before refreshing these two baselines: the status and secondary links now share the compact
+single-line footer, and the top bar contains only page tabs. The fixture and trade content are unchanged.
+
+- `t607-personal-trades-fit.spec.ts/personal-trades-v2-1366x768-linux.png` — records the new top-tabs and footer placement.
+- `t607-personal-trades-fit.spec.ts/personal-trades-v2-1673x908-linux.png` — same shell placement at the wider size.
 
 
 T-817: inspected the old and new images before refreshing these three dashboard baselines. The dashboard's duplicate

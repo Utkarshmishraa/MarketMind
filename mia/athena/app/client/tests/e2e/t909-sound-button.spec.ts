@@ -39,7 +39,7 @@ async function setup(page: Page, alerts: () => unknown[]) {
     body: '<!doctype html><html><body><div id="app"><div class="topbar"></div></div><script src="/t909-alerts-fx.js"></script></body></html>'}));
   await page.route('**/t909-alerts-fx.js', route => route.fulfill({status: 200, contentType: 'text/javascript', body: fs.readFileSync(FX, 'utf8')}));
 }
-const soundButton = (page: Page) => page.getByTestId('shell-strip').locator('[data-control="sound"]');
+const soundButton = (page: Page) => page.getByRole('contentinfo').locator('[data-control="sound"]');
 async function open(page: Page, route: string) {
   await page.goto(route, {waitUntil: 'domcontentloaded'});
   await expect(soundButton(page)).toHaveAttribute('data-live', 'true');   // hydrated: the click reaches the app's audio
@@ -52,7 +52,7 @@ async function deskFrame(page: Page) {
   return desk;
 }
 
-test('T-909 one sound button in the top bar of every page, no other sound control, on / off persists across reload', async ({page}) => {
+test('T-909 one sound button in the footer of every page, no other sound control, on / off persists across reload', async ({page}) => {
   await setup(page, () => []);
   for (const route of ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight']) {
     await open(page, route);
@@ -60,7 +60,7 @@ test('T-909 one sound button in the top bar of every page, no other sound contro
     await expect(page.locator('[data-sound-toggle]'), `${route}: exactly one sound control`).toHaveCount(1);
     await expect(page.locator(REMOVED), `${route}: no volume or extra sound buttons`).toHaveCount(0);
   }
-  // the Desk frame (/orchestrator was opened above): no sound control of its own; the top-bar button is the one
+  // the Desk frame (/orchestrator was opened above): no sound control of its own; the footer button is the one
   await page.goto('/orchestrator', {waitUntil: 'domcontentloaded'});
   const desk = await deskFrame(page);
   expect(await desk.evaluate(sel => document.querySelectorAll(`${sel}, #fx-ctl, .fx-sound, [data-sound-toggle]`).length, REMOVED)).toBe(0);
@@ -104,7 +104,7 @@ test('T-909 an old saved mute is honoured and an old saved volume ignored', asyn
   await expect(soundButton(page)).toHaveAttribute('data-sound', 'blocked');   // volume 0 no longer means silent: sound is on
 });
 
-test('T-909 the top-bar button mutes the Desk and turns it back on; CRITICAL banners still show while muted', async ({page}) => {
+test('T-909 the footer button mutes the Desk and turns it back on; CRITICAL banners still show while muted', async ({page}) => {
   let alerts: unknown[] = [];
   await setup(page, () => alerts);
   await open(page, '/orchestrator');

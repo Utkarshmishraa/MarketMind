@@ -8,7 +8,7 @@ const AIAD_BASE = process.env.AIAD_WEB_BASE_URL || 'http://127.0.0.1:3101';
 const VIEWPORTS = [[1280, 720], [1366, 768], [1536, 730], [1673, 908]] as const;
 const ATHENA_ROUTES = [
   '/', '/dashboard', '/personal-trades', '/market-insight', '/chart', '/news', '/portfolio', '/session',
-  '/settings', '/system', '/batches', '/development', '/ux-designs', '/insight', '/chat', '/audit',
+  '/settings', '/system', '/batches', '/development', '/insight', '/chat', '/audit',
   '/backtesting', '/ledger-maintenance', '/kite-callback', '/orchestrator',
 ] as const;
 const AIAD_VIEWS = [
@@ -106,7 +106,7 @@ test('legacy dashboard and Insight URLs resolve to their single canonical pages'
 
   await page.goto('/?dash=v2&shell=v2', {waitUntil: 'domcontentloaded'});
   await expect(page).toHaveURL(/\/dashboard\?dash=v2&shell=v2$/);
-  await expect(page.getByRole('link', {name: 'MarketMind: Dashboard'})).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('navigation', {name: 'Page tabs'}).getByRole('link', {name: 'Dashboard', exact: true})).toHaveAttribute('aria-current', 'page');
 
   await page.goto('/insight?mi=v2&index=NIFTY&q=q3&strike=25200CE', {waitUntil: 'domcontentloaded'});
   const target = new URL(page.url());
