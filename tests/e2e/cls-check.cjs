@@ -51,6 +51,13 @@ async function mock(page, base) {
     if (pathname.endsWith('/settings-overview')) body = {settings: [{id: 'rules.trading_mode', value: 'SHADOW', display: 'SHADOW'}, {id: 'alerts.forwarding', value: 'false', display: 'false'}]};
     if (pathname.endsWith('/session/today')) body = {checks: [{name: 'Session recorder', status: 'PASS', detail: 'SIMULATED recorder current'}], open_positions: [], closed_positions: []};
     if (pathname.endsWith('/monitor')) body = {as_of: NOW, counts: {queue: 0, active: 0, waiting: 0}, queue: {items: []}, active: [], alerts: [], closed_today: {day: {trades: 0}, items: []}};
+    if (pathname.endsWith('/batch-health')) {
+      // The original failure was an incident arriving after the first paint, not an empty response.
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      body = {as_of: NOW, alerts: [{severity: 'INCIDENT', job: 'ban-list', kind: 'BAN_LIST_MISSING', at: NOW,
+        reason: 'SIMULATED nightly import failed', message: 'SIMULATED incident'}],
+        ban_list: {trading_day: true, session: '2026-10-08', loaded: false}};
+    }
     if (pathname.endsWith('/market/session')) body = {session_state: 'OPEN', is_market_open: true, provider: 'SIMULATED'};
     return route.fulfill({json: body});
   });
