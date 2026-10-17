@@ -109,11 +109,12 @@
 
 /* T-983: nine short page tabs fit in the top bar; current status and tools stay together in the footer. */
 @media (min-width: 1280px) {
-  .root { --shell-header-height: 34px; --shell-footer-height: 27px; }
-  .row { min-height: 30px; }
-  .nav .link { min-height: 30px; padding-block: 3px; }
+  .root { --shell-header-height: 32px; --shell-footer-height: 27px; }
+  .row { min-height: 28px; }
+  .nav .link { min-height: 28px; padding-block: 2px; }
   .nav { flex-wrap: nowrap; }
   .footer { flex-wrap: nowrap; }
+  .footer:has(.panels) { flex-wrap: wrap; }
   .footer .strip { flex: 1 1 0; border-top: 0; padding: 1px 8px 1px 12px; }
   .footerMeta, .footerLinks { flex-wrap: nowrap; }
   .footerMeta { white-space: nowrap; padding-block: 0; }
