@@ -12,7 +12,10 @@ param(
     [ValidateSet('client', 'athena', 'orchestrator', 'tracker', 'insight-data', 'signal-engine', 'scheduler', 'aiad')]
     [string[]]$Service = @(),
     # T-814: -Action snapshot without rebuilding the Orchestrator image (the nightly task snapshots with the running image)
-    [switch]$NoBuild
+    [switch]$NoBuild,
+    # R-106 (owner 17 Oct): build and deploy exactly this commit (the one the full release gate passed), not whatever
+    # HEAD is now. Default: HEAD.
+    [string]$Ref = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,7 +27,8 @@ if ($Action -in @('up', 'build', 'down', 'snapshot')) {
     $runDockerLock = Enter-RunDockerLock -Action $Action -WaitMinutes $lockMinutes
 }
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$sha = (& git -C $repoRoot rev-parse --verify HEAD).Trim()
+$refSpec = if ($Ref) { "$Ref^{commit}" } else { 'HEAD' }
+$sha = (& git -C $repoRoot rev-parse --verify $refSpec).Trim()
 if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[0-9a-f]{40}$') {
     throw 'Could not identify the committed source revision. Commit the Docker setup before building.'
 }
