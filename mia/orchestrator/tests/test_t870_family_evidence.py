@@ -120,7 +120,8 @@ def test_route_serves_the_read_model_get_only(root):
     client = TestClient(app)
     body = client.get("/api/orchestrator/family-evidence").json()
     assert body["families"]["STAGED_BREAKOUT"]["edge"]["verdict"] == fe.BELOW
-    methods = {m for r in app.routes if getattr(r, "path", "") == "/api/orchestrator/family-evidence" for m in r.methods}
+    from fastapi.routing import iter_route_contexts   # T-823: FastAPI >= 0.137 keeps included routers as a tree
+    methods = {m for r in iter_route_contexts(app.routes) if r.path == "/api/orchestrator/family-evidence" for m in r.methods}
     assert methods == {"GET"}
     (root / "basis.yaml").write_text("families: {}\n", encoding="utf-8")
     assert client.get("/api/orchestrator/family-evidence").status_code == 503   # the Desk then says "Measured: unavailable"

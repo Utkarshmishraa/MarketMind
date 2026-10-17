@@ -282,8 +282,9 @@ def test_endpoint_is_read_only_and_no_route_can_approve_an_observed_signal(live)
     for method in ("POST", "PUT", "PATCH", "DELETE"):
         assert run_app(app, method, "/api/orchestrator/observed-signals", json={}).status_code == 405
         assert run_app(app, method, "/api/orchestrator/observed-signals/ep000001/approve", json={}).status_code == 404
-    methods = {m for route in app.routes if "observed" in getattr(route, "path", "") for m in getattr(route, "methods", ())}
-    assert methods <= {"GET", "HEAD"}
+    from fastapi.routing import iter_route_contexts   # T-823: FastAPI >= 0.137 keeps included routers as a tree
+    methods = {m for route in iter_route_contexts(app.routes) if "observed" in (route.path or "") for m in (route.methods or ())}
+    assert "GET" in methods and methods <= {"GET", "HEAD"}   # non-empty: an empty route walk must not pass
     # the gateway's only POST routes accept NEW engine signals; none takes an id of an existing one for approval
     from orchestrator.signal_router import build_router as build_signal_router
     gw = build_signal_router(None, None, live)

@@ -359,7 +359,8 @@ def test_tracker_app_registers_personal_routes(tmp_path):
     from trade_tracker.api import create_app
     repo = TradeRepository(tmp_path / "t.sqlite3")
     repo.initialize()
-    paths = {r.path for r in create_app(repo).routes}
+    from fastapi.routing import iter_route_contexts   # T-823: FastAPI >= 0.137 keeps included routers as a tree
+    paths = {r.path for r in iter_route_contexts(create_app(repo).routes)}
     assert {"/api/tracker/personal/positions", "/api/tracker/personal/trades", "/api/tracker/personal/sync"} <= paths
 
 

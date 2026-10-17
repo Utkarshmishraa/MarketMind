@@ -83,4 +83,5 @@ def test_t914_tracker_app_registers_the_sync_request_route(tmp_path):
     from trade_tracker.api import create_app
     repo = TradeRepository(tmp_path / "t.sqlite3")
     repo.initialize()
-    assert "/api/tracker/personal/sync-request" in {r.path for r in create_app(repo).routes}
+    from fastapi.routing import iter_route_contexts   # T-823: FastAPI >= 0.137 keeps included routers as a tree
+    assert "/api/tracker/personal/sync-request" in {r.path for r in iter_route_contexts(create_app(repo).routes)}
