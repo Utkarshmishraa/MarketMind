@@ -82,6 +82,16 @@ export function sourceClockSkewTitle(seconds) {
 }
 
 
+// lightweight-charts time-axis labels in IST (the axis shows UTC unless told otherwise; the crosshair was already IST).
+// Moved here from the dead lib/chartIndicators.js (T-954). tickType: 0 year, 1 month, 2 day, else time of day.
+export function istTickFormatter(time, tickType) {
+  const d = new Date(Number(time) * 1000);
+  if (tickType === 0) return d.toLocaleString('en-IN', {timeZone: TZ, year: 'numeric'});
+  if (tickType === 1) return d.toLocaleString('en-IN', {timeZone: TZ, month: 'short'});
+  if (tickType === 2) return d.toLocaleString('en-IN', {timeZone: TZ, day: 'numeric', month: 'short'});
+  return d.toLocaleString('en-IN', {timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false});
+}
+
 /** The one display-age clamp. Missing/invalid ages stay unknown, never zero. */
 export function clampAge(seconds) {
   return Number.isFinite(seconds) ? Math.max(0, seconds) : null;

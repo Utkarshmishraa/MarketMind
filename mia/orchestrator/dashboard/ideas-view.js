@@ -388,7 +388,7 @@
         }
         handle.series.setData(data.candles);
         handle.vwap.setData(data.vwap);
-        window.MIA_OVERLAYS.update(handle.overlays, data.candles);
+        window.MIA_OVERLAYS.update(handle.overlays, data.candles, data);   // T-954: the served Supertrend
         handle.lines.forEach(line => { try { handle.series.removePriceLine(line); } catch {} });
         handle.lines = [];
         const levels = data.premium_levels || data.price_levels || {};
@@ -700,7 +700,7 @@
       dock.candles = candles;
       dock.series.setData(candles);
       dock.vwap.setData(dock.tf === '1D' ? [] : (data.vwap || []));
-      window.MIA_OVERLAYS.update(dock.overlays, candles);
+      window.MIA_OVERLAYS.update(dock.overlays, candles, data);   // T-954: the served Supertrend
       dock.series.setMarkers(window.MIA_OVERLAYS.markers(data.markers));
       drawLevels(desc.levels || {}, candles);
       if (first) { dock.chart.timeScale().fitContent(); dock.loadedKey = requested; }

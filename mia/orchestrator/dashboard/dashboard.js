@@ -549,7 +549,7 @@ else {
 
 
 // ── Chart overlays for every Orchestrator chart (T-179): EMA 7/9/20/50/100 + Supertrend (7,3), the same
-//    definitions as MIA's Live chart (athena client lib/chartIndicators.js). A clickable legend toggles each
+//    definitions as the server's option charts (orchestrator/option_charts.py). A clickable legend toggles each
 //    line; the choice is shared by all charts on this page (display preference only).
 window.MIA_OVERLAYS = (function () {
   const LIST = [
@@ -571,18 +571,43 @@ window.MIA_OVERLAYS = (function () {
     for (let i = n; i < c.length; i += 1) { v = c[i].close * k + v * (1 - k); out.push({ time: c[i].time, value: v }); }
     return out;
   }
+  // T-954: ONE Supertrend formula, the server's (orchestrator/indicators.py supertrend_series, T-875). A chart whose
+  // endpoint already serves it (ideas/{id}/chart, watch/chart: option_charts.chart_projection) draws the served line;
+  // only the Replay chart, which aggregates its own bars in the browser, computes it here with this exact port
+  // (parity-tested against mia/tests/fixtures/supertrend_parity.json): Wilder ATR seeded with the SMA of TR[0..n-1];
+  // bands hl2 +/- m x ATR seeded at bar n-1; the upper band only narrows while the previous close stays at or under it,
+  // the lower band only rises while the previous close stays at or above it; the direction flips when the close crosses
+  // the CURRENT final band; points from bar 2n. Returns [{time, value, dir}] (dir 1 = line under price).
+  const ST_UP = '#22c55e', ST_DOWN = '#ef4444';
   function supertrend(c, n, m) {
-    if (c.length <= n) return [];
+    const len = c.length, first = n - 1, valid = n * 2, out = [];
+    if (len <= valid) return out;
     const tr = c.map((x, i) => i === 0 ? x.high - x.low : Math.max(x.high - x.low, Math.abs(x.high - c[i - 1].close), Math.abs(x.low - c[i - 1].close)));
-    let atr = tr.slice(1, n + 1).reduce((s, v) => s + v, 0) / n, up = 0, lo = 0, trendUp = true; const out = [];
-    for (let i = n; i < c.length; i += 1) {
-      if (i > n) atr = (atr * (n - 1) + tr[i]) / n;
-      const mid = (c[i].high + c[i].low) / 2, bu = mid + m * atr, bl = mid - m * atr, pc = c[i - 1].close;
-      up = i === n || bu < up || pc > up ? bu : up; lo = i === n || bl > lo || pc < lo ? bl : lo;
-      if (trendUp && c[i].close < lo) trendUp = false; else if (!trendUp && c[i].close > up) trendUp = true;
-      out.push({ time: c[i].time, value: trendUp ? lo : up, color: trendUp ? '#22c55e' : '#ef4444' });
+    const hl2 = i => (c[i].high + c[i].low) / 2;
+    let atr = tr.slice(0, n).reduce((s, v) => s + v, 0) / n;
+    let fu = hl2(first) + m * atr, fl = hl2(first) - m * atr, dir = c[first].close >= fl ? 1 : -1;
+    for (let i = n; i < len; i += 1) {
+      atr = (atr * (n - 1) + tr[i]) / n;
+      const bu = hl2(i) + m * atr, bl = hl2(i) - m * atr, pc = c[i - 1].close;
+      const nu = pc <= fu ? Math.min(bu, fu) : bu, nl = pc >= fl ? Math.max(bl, fl) : bl;
+      fu = nu; fl = nl;
+      if (dir === -1 && c[i].close > fu) dir = 1;
+      else if (dir === 1 && c[i].close < fl) dir = -1;
+      if (i >= valid) out.push({ time: c[i].time, value: dir === 1 ? fl : fu, dir });
     }
     return out;
+  }
+  // The served line (chart_projection: supertrend [{time, value}] + signals [{time, supertrend_direction}]), or null
+  // when the payload carries none (Replay bars, an older server).
+  function served(data) {
+    if (!data || !Array.isArray(data.supertrend) || !Array.isArray(data.signals)) return null;
+    const dirs = new Map(data.signals.map(s => [s.time, s.supertrend_direction]));
+    return data.supertrend.filter(p => Number.isFinite(p.value) && (dirs.get(p.time) === 1 || dirs.get(p.time) === -1))
+      .map(p => ({ time: p.time, value: p.value, dir: dirs.get(p.time) }));
+  }
+  function stLine(candles, o, data) {
+    return (served(data) || supertrend(candles, o.period, o.mult))
+      .map(p => ({ time: p.time, value: p.value, color: p.dir === 1 ? ST_UP : ST_DOWN }));
   }
   function add(chart, candles, legendHost) {
     const clean = (candles || []).filter(x => [x.open, x.high, x.low, x.close].every(Number.isFinite));
@@ -590,7 +615,7 @@ window.MIA_OVERLAYS = (function () {
     LIST.forEach(o => {
       const s = chart.addLineSeries({ color: o.color, lineWidth: o.mult ? 2 : 1, priceLineVisible: false,
         lastValueVisible: false, crosshairMarkerVisible: false, visible: isOn(o.id) });
-      s.setData(o.mult ? supertrend(clean, o.period, o.mult) : ema(clean, o.period));
+      s.setData(o.mult ? stLine(clean, o) : ema(clean, o.period));
       series[o.id] = s;
     });
     const entry = { series, legend: null };
@@ -633,11 +658,12 @@ window.MIA_OVERLAYS = (function () {
         text: entryLike ? 'ENTRY' : t.replace('_HIT', '').replaceAll('_', ' ') };
     }).sort((a, b) => a.time - b.time);
   }
-  function update(entry, candles) {
+  // `data`: the chart endpoint's payload, when it serves the Supertrend (T-954); omitted for browser-built bars.
+  function update(entry, candles, data) {
     const clean = (candles || []).filter(x => [x.open, x.high, x.low, x.close].every(Number.isFinite));
-    LIST.forEach(o => entry.series[o.id]?.setData(o.mult ? supertrend(clean, o.period, o.mult) : ema(clean, o.period)));
+    LIST.forEach(o => entry.series[o.id]?.setData(o.mult ? stLine(clean, o, data) : ema(clean, o.period)));
   }
-  return { add, update, markers };
+  return { add, update, markers, supertrend };
 })();
 
 // ── Orchestrator polish (6 Oct): day-risk meter, Learn menu, Trading discipline, first-run tour, panel help, changed-row

@@ -5,8 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { athenaBaseUrl, orchestratorBaseUrl, trackerBaseUrl } from '@/lib/backend-transport';
 import { subscribeLivePricesStream } from '@/lib/api-client';
-import { istTickFormatter } from '@/lib/chartIndicators';
-import { istDateTimeLong, clampAge, sourceClockSkewTitle } from '@/lib/ist-format';
+import { istDateTimeLong, clampAge, sourceClockSkewTitle, istTickFormatter } from '@/lib/ist-format';
 import { chartInteractionOptions, wireChartInteraction, wireTouchPan, stepCrosshairIndex } from '@/lib/chart-interaction';
 import {createLineSeriesAdder} from '@/lib/chart-line-series';
 import {loadMergedPreference} from '@/lib/load-merged-preference';
