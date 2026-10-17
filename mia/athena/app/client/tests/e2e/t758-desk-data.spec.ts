@@ -4,7 +4,9 @@ import path from 'node:path';
 
 const DASH = process.env.DESK_DATA_ASSET_ROOT || path.resolve(process.cwd(), '../../../orchestrator/dashboard');
 const AT = '2026-10-14T04:35:00Z';
-const assets = ['desk-format.js', 'desk-model.js', 'desk-poll.js', 'desk-v2.js', 'desk-v2.css', 'dashboard.css'];
+// T-900: desk-view.js is loaded as index.html loads it (between desk-model.js and desk-v2.js); without it desk-v2.js fell back
+// to the pre-T-886 step boxes at every width, so this fixture did not test the Desk that ships on a laptop.
+const assets = ['desk-format.js', 'desk-model.js', 'desk-view.js', 'desk-poll.js', 'desk-v2.js', 'desk-v2.css', 'dashboard.css'];
 
 for (const [width, height] of [[1920,1080],[1366,768],[390,844]]) {
   test(`current Desk watch and broker plan at ${width}`, async ({page}) => {
@@ -44,6 +46,15 @@ for (const [width, height] of [[1920,1080],[1366,768],[390,844]]) {
     await expect(page.locator('.dv-case')).toContainText('Broker GTT:');
     await expect(page.locator('.dv-case')).toContainText('limit 7.9');
     await expect(page.locator('.dv-case')).toContainText('execution is not guaranteed');
+    // T-900 (T-758 acceptance): the broker plan is a VISIBLE fact line on the My trade card (laptop facts card, phone box
+    // face), beside MIA's stop; text present only in a collapsed note or tooltip does not count
+    const gtt = page.locator('.dv-case :is(.dv-factcard[data-step="trade"] .dv-frow[data-key="Broker GTT"], .dv-box[data-step="trade"] .dv-bfacts dd[data-key="Broker GTT"])');
+    await expect(gtt).toHaveCount(1);
+    await expect(gtt).toBeVisible();
+    await expect(gtt).toContainText('SL 8.00');
+    await expect(gtt).toContainText('Target 12.00');
+    await expect(gtt).toContainText('qty 2');
+    if (width >= 1366) await expect(gtt).toBeInViewport({ratio: 1});
     expect(errors).toEqual([]);
     await expect(page.locator('.dv-case')).toHaveScreenshot(`broker-desk-${width}-linux.png`);
   });

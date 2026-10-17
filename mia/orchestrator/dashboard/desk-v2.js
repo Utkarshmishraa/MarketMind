@@ -1461,6 +1461,7 @@
   const saveBoxOpen = () => { try { localStorage.setItem(BOX_PREF, JSON.stringify(boxOpen)); } catch { /* preference only */ } };
   let boxCtx = null;   // the case file on screen: {grid, row, faces, openId, setOpen}
   const CHIP_NUM = ['①', '②', '③', '④', '⑤', '⑥', '⑦'];
+  const BOX_FACE_LINES = new Set(['Broker GTT']);   // T-900: My trade lines always shown on the box face (beside Stop)
   function boxGrid(steps, row) {
     const grid = el('div', 'dv-boxes'); grid.setAttribute('role', 'group'); grid.setAttribute('aria-label', 'Case file: seven steps');
     const watchOnly = ['pick', 'observed', 'plan', 'watch', 'approaching'].includes(row.kind);
@@ -1499,9 +1500,19 @@
       hb.append(el('span', 'dv-stn', String(st.n)), el('h3', null, st.title), el('span', 'dv-boxcaret', '▸'), tag(st.chip.text, st.chip.tone));   // the caret stays with the title when a long chip wraps
       hb.addEventListener('click', () => toggleBox(st.id));
       box.appendChild(hb);
-      if (st.headline.length) {
+      // T-900 (T-758 root cause on the phone layout): the box face showed only the model's 2-4 `headline` facts (capped at
+      // HEADLINE_MAX), so the "Broker GTT" line, which lives in the step's `lines`, was only inside the collapsed step. On the
+      // My trade box it is placed on the face right after MIA's Stop. Only that line: other trade lines (a closed leg's P&L)
+      // stay off the face (T-612.7 Q3: no P&L on the desk).
+      const face = st.headline.slice();
+      if (st.id === 'trade') {
+        const extra = (st.lines || []).filter(l => BOX_FACE_LINES.has(l.k) && !face.some(h => h.k === l.k));
+        const at = face.findIndex(h => h.k === 'Stop');
+        face.splice(at < 0 ? face.length : at + 1, 0, ...extra);
+      }
+      if (face.length) {
         const dl = el('dl', 'dv-bfacts');
-        for (const h of st.headline) { const dd = el('dd', 'num', h.v); dd.dataset.tone = h.tone || ''; dl.append(el('dt', null, h.k), dd); }
+        for (const h of face) { const dd = el('dd', 'num', h.v); dd.dataset.tone = h.tone || ''; dd.dataset.key = h.k; dl.append(el('dt', null, h.k), dd); }
         dl.addEventListener('click', () => toggleBox(st.id));
         box.appendChild(dl);
       }
