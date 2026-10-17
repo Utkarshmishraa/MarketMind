@@ -27,15 +27,19 @@ COMMIT="${1:-HEAD}"
 MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
 # The deployed AIAD venv has no pytest; the dev venv does (pip install -e "aiad[dev]").
 AIAD_PY="${AIAD_PY:-$( [ -x /var/tmp/aiad-test/bin/python ] && echo /var/tmp/aiad-test/bin/python || echo /opt/marketmind/aiad/.venv/bin/python)}"
-# T-929: 6 worker slots outside market hours (8 CPUs, 11 GB), 4 on a trading weekday 08:15-15:45 IST so the live Docker
-# stack keeps CPU headroom (the hotfix lane is the only gate that runs inside the freeze).
+# T-929: worker slots scale with the VM's CPUs (owner 17 Oct: WSL raised to 16): 3/4 of them outside market hours
+# (6 on 8 CPUs, 12 on 16), half on a trading weekday 08:15-15:45 IST so the live Docker stack keeps CPU headroom (the
+# hotfix lane is the only gate that runs inside the freeze).
+_cpus="$(nproc 2>/dev/null || echo 8)"
 if [ -z "${GATE_JOBS:-}" ]; then
   _now="$(TZ=Asia/Kolkata date +%u%H%M)"
-  if [ "${_now:0:1}" -le 5 ] && [ "${_now:1}" -ge 0815 ] && [ "${_now:1}" -lt 1545 ]; then GATE_JOBS=4; else GATE_JOBS=6; fi
+  if [ "${_now:0:1}" -le 5 ] && [ "${_now:1}" -ge 0815 ] && [ "${_now:1}" -lt 1545 ]; then GATE_JOBS=$(( _cpus / 2 ))
+  else GATE_JOBS=$(( _cpus * 3 / 4 )); fi
+  [ "$GATE_JOBS" -lt 4 ] && GATE_JOBS=4
 fi
 # T-929: the orchestrator suite (about 3,250 tests, 5.5 min in one process) runs as GATE_ORCH_SHARDS pytest processes,
 # whole files per process (scripts/gate_shards.py; GATE_ORCH_SHARDS=1 runs it as one process as before).
-GATE_ORCH_SHARDS="${GATE_ORCH_SHARDS:-4}"
+GATE_ORCH_SHARDS="${GATE_ORCH_SHARDS:-$( [ "$_cpus" -ge 12 ] && echo 6 || echo 4 )}"   # 6 shards from 12 CPUs
 GATE_SHARDS_PY="$REPO/scripts/gate_shards.py"; GATE_SHARD_SEED="$REPO/scripts/gate-shard-weights.json"
 GATE_CACHE="${GATE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/marketmind-gate}"
 ROOT="$(mktemp -d /tmp/release-gate.XXXXXX)"
