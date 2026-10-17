@@ -12,5 +12,7 @@
 # (open question 4 of docs/designs/T-400-risk-and-sizing.md).
 enabled: false                     # T-882 (owner 16 Oct 2026: no personal rules): OFF and the personal values removed;
                                    # no exchange / SEBI / broker rule limits trades per day or sets a cooldown
-trades_per_day: null               # T-882: removed (was the owner's 10)
+trades_per_day: null               # T-882: removed (was 10: recommended by the risk second opinion D3a,
+                                   # docs/reviews/2026-10/risk-second-opinion-2026-10-08.md; accepted by the owner
+                                   # 8 Oct 2026 ~23:15, DECISION-LEDGER; T-879)
 cooldown_after_loss_minutes: null  # T-882: removed (was the owner's 30)

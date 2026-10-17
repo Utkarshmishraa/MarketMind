@@ -337,9 +337,9 @@ settings:
   risk_class: SAFETY_LIMIT
   status: VALIDATED
   enforcement: ENFORCED
-  decided_by: USER
+  decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: User decision 5 Oct 2026 (T-198).
+  note: 'Gate design (route only PASS ideas, written reason to approve a BLOCK) recommended by the lead (T-198, T-181 phase 2); built on the owner''s go-ahead of 5 Oct 2026 ("wrap up T-198", commit de282757). T-879.'
   glance: risk_gate
 - id: rules.min_override_chars
   group: rules
@@ -355,8 +355,9 @@ settings:
   risk_class: SAFETY_LIMIT
   status: VALIDATED
   enforcement: ENFORCED
-  decided_by: USER
+  decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Value 10 chosen by the lead when building T-198 (commit de282757, 5 Oct 2026); no owner statement on the number is recorded. T-879.'
 - id: rules.backtest_gate_mode
   group: rules
   source:
@@ -446,9 +447,9 @@ settings:
   risk_class: TRADING_RULE
   status: UNVALIDATED
   enforcement: ENFORCED
-  decided_by: USER
+  decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: On from 5 Oct 2026 at your request; re-check in the 20-session replay (T-186).
+  note: 'The owner asked on 5 Oct 2026 to be notified of trailing stop and target values when a trade goes our way (the request: what to show). The mechanics (mode apply, step 0.5 R, lock 0.75 R, 3 notices, 0.05 tick) were chosen by the lead from a 2-session replay (replay_lab/tools/exit_experiments.py, commit 4e299fcf, 5 Oct 2026); no owner acceptance of these values is recorded. Re-check in the 20-session replay (T-186). T-879.'
 - id: rules.stop_to_cost
   group: rules
   source:
@@ -516,9 +517,9 @@ settings:
   risk_class: TRADING_RULE
   status: VALIDATED
   enforcement: ENFORCED
-  decided_by: USER
+  decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: User decision T-053, 5 Oct 2026.
+  note: 'Recommended by the lead (docs/LIQUIDE_PLAN.md T-053, commit fccc746d, 5 Oct 2026; research docs/research/T-053-ambiguous-bars.md: AmiBroker loss-first default, LEAN worst-case fills); accepted by the owner 5 Oct 2026. T-879.'
 - id: rules.staged_levels
   group: rules
   source:
@@ -3273,9 +3274,9 @@ settings:
   risk_class: TRADING_RULE
   status: VALIDATED
   enforcement: ENFORCED
-  decided_by: USER
+  decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: User decision T-052, 5 Oct 2026.
+  note: 'Holdout of the most recent 25 % of sessions recommended by the lead (docs/LIQUIDE_PLAN.md T-052, commit fccc746d, 5 Oct 2026); accepted by the owner 5 Oct 2026. T-879.'
 - id: ops.validation_minimum
   group: ops
   source:
@@ -3353,9 +3354,9 @@ settings:
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   enforcement: ENFORCED
-  decided_by: USER
+  decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: Ambiguous-bar rule is your decision T-053; horizon is uncalibrated.
+  note: 'Ambiguous-bar rule and the accuracy definition (T1 before the stop, with net rupees) recommended by the lead (docs/LIQUIDE_PLAN.md, commit fccc746d, 5 Oct 2026); accepted by the owner 5 Oct 2026. Horizon is uncalibrated. T-879.'
 - id: ops.validation_backtest_gate
   group: ops
   source:
@@ -3957,8 +3958,11 @@ settings:
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: User decision 8 Oct 2026 (market expert panel Q4, DECISION-LEDGER NOTE 8 Oct). Presentation only; no alert is dropped.
-    The rank itself is UNPROVEN (panel Q4 risk). Index ideas always count as top-ranked (user decision 8 Oct 2026).
+  note: 'Owner''s notification preference, 8 Oct 2026 17:45 (DECISION-LEDGER NOTE): new-idea sound for top-ranked ideas only,
+    as recommended by the market expert panel (docs/reviews/2026-10/market-expert-panel-2026-10-08.md U-Q4a, which proposed
+    top 3 per session). Presentation only; no alert is dropped. The rank itself is UNPROVEN (panel Q4 risk). That every
+    index idea counts as top-ranked, and the top-N scan cut, were implementation choices of the lead (commit 06862fd2,
+    8 Oct 2026); no owner statement on them is recorded. T-879.'
 - id: alerts.new_idea_sound_until
   group: alerts
   source:
@@ -3976,7 +3980,7 @@ settings:
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: User decision 8 Oct 2026 (market expert panel Q4); equals risk.yaml entry.last_new_entry_time_ist today (14:45).
+  note: 'Owner''s notification preference, 8 Oct 2026 (no new-idea sound after the last entry time), as recommended by the market expert panel (U-Q4b). The time followed the last-entry time: 14:45 (the owner''s rule, per the 16 Oct audit) until T-874, now the schedule anchor INDEX.close (NSE/CMTR/73362). T-879.'
 - id: alerts.daily_summary_from
   group: alerts
   source:
@@ -3994,7 +3998,7 @@ settings:
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: User decision 8 Oct 2026 (market expert panel Q4).
+  note: 'The 15:45 daily summary was recommended by the market expert panel (docs/reviews/2026-10/market-expert-panel-2026-10-08.md Q4, lead-decides item 4, which also set the time); the owner chose it as one of the safeguards on 8 Oct 2026 17:45 (DECISION-LEDGER NOTE). T-879.'
 - id: rules.strategy_families
   group: rules
   source:
@@ -5017,7 +5021,7 @@ settings:
     min_price_change_pct: 0.0
     min_oi_change_pct: 0.0
   label: Build-up materiality (Insight)
-  meaning: 'User decision 9 Oct 2026 (T-538): mode fixed with 0 floors = the plain published sign rule (Zerodha Varsity open-interest table). A window change in price or OI smaller than the threshold gets no build-up class. No primary source publishes a threshold, so mode median_abs_change uses the median absolute session change of the last lookback_sessions recorded sessions (data-driven, labelled in every payload); min_*_change_pct is a floor under it (0 = none).'
+  meaning: 'Recommended by the lead (docs/reviews/2026-10/t538-fno-diagnosis.md D-B option 1, commit e61dad55, 9 Oct 2026); accepted by the owner 9 Oct 2026 (T-538): mode fixed with 0 floors = the plain published sign rule (Zerodha Varsity open-interest table). A window change in price or OI smaller than the threshold gets no build-up class. No primary source publishes a threshold, so mode median_abs_change uses the median absolute session change of the last lookback_sessions recorded sessions (data-driven, labelled in every payload); min_*_change_pct is a floor under it (0 = none).'
   unit: percent
   range: '>= 0'
   risk_class: DISPLAY
