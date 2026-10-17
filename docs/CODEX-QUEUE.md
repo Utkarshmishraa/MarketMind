@@ -17,7 +17,7 @@ in the same commit, then take the next item here.
   - T-526 rebuild: `mia/insight_data/*`, `mia/orchestrator/ideas/liquidity.py`, `mia/orchestrator/ideas/router.py`,
     `mia/orchestrator/tests/conftest.py`, `mia/orchestrator/tests/test_liquidity_quote.py`
   - Desk v2 (T-525/T-529, Claude): `mia/orchestrator/dashboard/desk-*.js|css`, `mia/orchestrator/desk_watch*.py`,
-    `tests/e2e/desk-v2-ui.cjs`
+    `tests/e2e/desk-v2-*-ui.cjs` (cases in `desk-v2-cases.cjs`)
 
 ## WEEKEND RELAXATION (user 10 Oct ~00:00, until Sunday 11 Oct's deep check): do NOT run the full precheck.sh before each push.
 Run only the targeted tests for what you changed (e.g. `npx vitest run tests/<your file>` and the one Playwright spec you touched)

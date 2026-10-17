@@ -1,4 +1,4 @@
-import {timestampAge} from '@/lib/ist-format';
+import {istClock as formatIstClock, timestampAge} from '@/lib/ist-format';
 // T-394.2 status strip model (pure; unit-tested). Everything the strip prints comes from:
 //   - the Orchestrator's session mode (GET /api/orchestrator/session/mode, the exchange calendar) -- preferred;
 //   - mia/config read by this server (GET /api/shell/context: session_schedule.yaml, market_calendar.json, risk.yaml,
@@ -146,8 +146,7 @@ export function oldestStamp(stamps) {
  */
 /** HH:MM in IST for an ISO time, or null (T-839). */
 export function istClock(iso) {
-  const t = typeof iso === 'string' ? Date.parse(iso) : NaN;
-  return Number.isFinite(t) ? new Date(t + 5.5 * 3600_000).toISOString().slice(11, 16) : null;
+  return formatIstClock(iso) || null;
 }
 
 export function kiteView({kite, machine, phase, stamps, staleSeconds, now}) {

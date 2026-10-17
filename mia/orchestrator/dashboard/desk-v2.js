@@ -155,14 +155,32 @@
 
   // ── page skeleton ────────────────────────────────────────────────────────────────────────────────────────────────
   document.body.classList.add('desk-v2-on');
-  let cssLoaded = false;
+  // The desk is shown only once every stylesheet it is drawn with has loaded (or failed: then it shows, marked
+  // data-css-load="failed"). T-883: that was desk-v2.css alone; the alert bar's alerts-fx.css (trade-alarm.js) and the
+  // watch cards' desk-watch.css (desk-watch.js, via holdForCss) arrive separately, and when one landed after the desk was
+  // shown it restyled the visible desk and moved it (release gate under load: CLS 0.18 at 1366 with desk-watch.css late,
+  // 0.013-0.027 at 1920 with alerts-fx.css late). A sheet already done (data-css-done, or its sheet object) is not waited for.
+  const cssPending = new Set();
+  function holdForCss(link) {
+    if (!link || link.dataset.cssDone || link.sheet || cssPending.has(link)) return;
+    cssPending.add(link);
+    root.style.visibility = 'hidden';
+    const done = ok => {
+      link.dataset.cssDone = ok ? 'ok' : 'failed';
+      if (!ok) root.dataset.cssLoad = 'failed';
+      cssPending.delete(link);
+      if (!cssPending.size) root.style.removeProperty('visibility');
+    };
+    link.addEventListener('load', () => done(true), {once: true});
+    link.addEventListener('error', () => done(false), {once: true});
+  }
   const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/desk-v2.css';
-  css.addEventListener('load', () => { cssLoaded = true; root.style.removeProperty('visibility'); }, {once: true});
-  css.addEventListener('error', () => { cssLoaded = true; root.style.removeProperty('visibility'); root.dataset.cssLoad = 'failed'; }, {once: true});
   document.head.appendChild(css);
   const oldHost = document.getElementById('triggered-ideas');
   if (oldHost) oldHost.hidden = true;   // the old desk skips its polls while its host is hidden
-  const root = el('div'); root.id = 'desk-v2'; root.style.visibility = cssLoaded ? '' : 'hidden'; root.setAttribute('role', 'application'); root.setAttribute('aria-label', 'Orchestrator desk');
+  const root = el('div'); root.id = 'desk-v2'; root.setAttribute('role', 'application'); root.setAttribute('aria-label', 'Orchestrator desk');
+  holdForCss(css);
+  holdForCss(document.getElementById('alerts-fx-css'));
   // A strip
   const strip = el('header', 'dv-strip'); strip.setAttribute('aria-label', 'Session status');
   const phaseEl = el('span', 'dv-phase'), clockEl = el('small', 'num');
@@ -2238,6 +2256,6 @@
     data: () => data, src: () => srcBundle(), model: () => deskModel, alertCap, closedRows: () => (deskModel ? deskModel.closedRows || [] : []),   // T-612: closed legs are Review-only
     tourSlot, strip, helpBtn, viewSeg, listCol, caseCol, switchTab};
   const putRow = row => { if (!row || !/^dw:/.test(String(row.key))) return; const had = extraRows.get(row.key); extraRows.set(row.key, row); if (had && ui.selected === row.key && JSON.stringify(had.src) !== JSON.stringify(row.src)) schedule(); };
-  window.MIA_DESK_V2 = {stats, state: ui, select, switchTab, putRow, openCardModal, updateCardModal, closeCardModal, openChart, closeChart, render: (force = true) => render(force), model: () => deskModel, poller: () => POLL.stats(), push: () => ({...pushStats, stream: POLL.events ? POLL.events.stats() : null}), api: deskApi, showView};
+  window.MIA_DESK_V2 = {stats, state: ui, select, switchTab, putRow, openCardModal, updateCardModal, closeCardModal, openChart, closeChart, render: (force = true) => render(force), model: () => deskModel, poller: () => POLL.stats(), push: () => ({...pushStats, stream: POLL.events ? POLL.events.stats() : null}), api: deskApi, showView, holdForCss};
   render(true);
 })();

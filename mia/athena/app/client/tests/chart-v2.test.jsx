@@ -124,9 +124,9 @@ describe('the rail: indices first, with ideas and trades collapsible below', () 
       ['active', 2], ['approaching', 1], ['watch', 1], ['other', 1],
     ]);
     expect(secs.groups[0].items.map(i => i.id)).toEqual(['active-new', 'active-old']);
-    expect(secs.groups[0].items[0].timeText).toContain('Triggered 08 Oct, 11:14 IST');
-    expect(secs.groups[1].items[0].timeText).toContain('Approaching since 08 Oct, 11:30 IST');
-    expect(secs.groups[2].items[0].timeText).toContain('Watching since 08 Oct, 11:20 IST');
+    expect(secs.groups[0].items[0].timeText).toContain('Triggered 8 Oct 2026, 11:14 IST');
+    expect(secs.groups[1].items[0].timeText).toContain('Approaching since 8 Oct 2026, 11:30 IST');
+    expect(secs.groups[2].items[0].timeText).toContain('Watching since 8 Oct 2026, 11:20 IST');
     expect(secs.groups[3].items[0].timeText).toBe('Trigger set time unavailable');
   });
   it('keeps the original firing time on ended ideas and does not call a watch event a trigger', () => {
@@ -140,8 +140,8 @@ describe('the rail: indices first, with ideas and trades collapsible below', () 
     ]}).find(s => s.id === 'ideas');
     const active = secs.groups.flatMap(g => g.items).find(i => i.id === 'active-with-exit-event');
     const watching = secs.groups.flatMap(g => g.items).find(i => i.id === 'watch-with-trigger-level');
-    expect(active.timeText).toContain('Triggered 08 Oct, 10:04 IST');
-    expect(watching.timeText).toContain('Watching since 08 Oct, 09:20 IST');
+    expect(active.timeText).toContain('Triggered 8 Oct 2026, 10:04 IST');
+    expect(watching.timeText).toContain('Watching since 8 Oct 2026, 09:20 IST');
   });
 });
 

@@ -8,6 +8,7 @@ import {
   SWITCH_WARNING, buildRows, fetchDataSources, providerLabel, selectDataSource,
 } from '@/lib/data-sources';
 import styles from './DataSourceSelector.module.css';
+import {istStamp} from '@/lib/ist-format';
 
 function ProviderBadge({name}) {
   const meta = providerLabel(name);
@@ -154,7 +155,7 @@ export default function DataSourceSelector({compact = false}) {
           <ul className={styles.history}>
             {[...state.data.history].reverse().map(item => (
               <li key={`${item.at}-${item.data_type}`}>
-                {item.at} · {item.data_type}: {providerLabel(item.from).short} → {providerLabel(item.to).short}
+                {istStamp(item.at) || 'time unavailable'} · {item.data_type}: {providerLabel(item.from).short} → {providerLabel(item.to).short}
               </li>
             ))}
           </ul>

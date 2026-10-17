@@ -1,4 +1,4 @@
-import {clampAge, istClock, timestampAge} from '@/lib/ist-format';
+import {clampAge, istClock, istStamp, timestampAge} from '@/lib/ist-format';
 // T-387 / T-372: honest labels for the native Market Insight page.
 // - No certainty or conviction percentage: the service's `market_certainty_pct` / `conviction_score` are aliases of an
 //   uncalibrated AGREEMENT INDEX (signals_api.py) and are shown only under that name.
@@ -147,12 +147,12 @@ export function dataState({ data, error, loading, session, now = Date.now(), sta
   // said "last 15:30" although F&O trades to 15:40 and the closing auction runs to 15:35 since 3 Aug 2026)
   if (!open) {
     const clock = istClock(stamp);
-    return { kind: 'CLOSED', tone: 'neutral', label: clock ? `closed · as of ${clock}` : 'closed · time n/a', detail: stamp ? `Last recorded ${stamp}` : 'Last recorded values', age, ...skew };
+    return { kind: 'CLOSED', tone: 'neutral', label: clock ? `closed · as of ${clock}` : 'closed · time n/a', detail: stamp ? `Last recorded ${istStamp(stamp)}` : 'Last recorded values', age, ...skew };
   }
   if (error) return { kind: 'STALE', tone: 'watch', label: 'Stale (refresh failed)', detail: `Showing the last values. ${error}`, age, ...skew };
-  if (data.source === 'KITE_CLOSED') return { kind: 'STALE', tone: 'watch', label: 'Not live', detail: `Market is open but this panel is built from recorded snapshots${stamp ? ` (last ${stamp})` : ''}`, age, ...skew };
+  if (data.source === 'KITE_CLOSED') return { kind: 'STALE', tone: 'watch', label: 'Not live', detail: `Market is open but this panel is built from recorded snapshots${stamp ? ` (last ${istStamp(stamp)})` : ''}`, age, ...skew };
   // T-392: staleAfter null = the shared limit could not be read from config: never call the data LIVE without it.
-  if (staleAfter === null) return { kind: 'UNCHECKED', tone: 'watch', label: age === null ? 'Freshness unknown' : `Age ${age} s (stale limit not loaded)`, detail: stamp ? `Data stamp ${stamp}` : '', age, ...skew };
-  if (age !== null && age > staleAfter) return { kind: 'STALE', tone: 'watch', label: `Stale (${Math.round(age / 60)} min old)`, detail: `Data stamp ${stamp}`, age, ...skew };
-  return { kind: 'LIVE', tone: 'live', label: 'Live', detail: stamp ? `Data stamp ${stamp}` : '', age, ...skew };
+  if (staleAfter === null) return { kind: 'UNCHECKED', tone: 'watch', label: age === null ? 'Freshness unknown' : `Age ${age} s (stale limit not loaded)`, detail: stamp ? `Data stamp ${istStamp(stamp)}` : '', age, ...skew };
+  if (age !== null && age > staleAfter) return { kind: 'STALE', tone: 'watch', label: `Stale (${Math.round(age / 60)} min old)`, detail: `Data stamp ${istStamp(stamp)}`, age, ...skew };
+  return { kind: 'LIVE', tone: 'live', label: 'Live', detail: stamp ? `Data stamp ${istStamp(stamp)}` : '', age, ...skew };
 }

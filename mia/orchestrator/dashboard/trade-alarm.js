@@ -55,6 +55,8 @@
   }
   poll();
   // T-341: the urgent-event effects layer (own file, own stylesheet) is loaded from here so the page shell needs no new tags.
-  if(!document.getElementById('alerts-fx-css')){const l=document.createElement('link');l.id='alerts-fx-css';l.rel='stylesheet';l.href='/alerts-fx.css';document.head.appendChild(l);}
+  // T-883: the link records when it has loaded or failed (data-css-done), so the desk (desk-v2.js) can wait for it without
+  // missing an event that fired before the desk script ran.
+  if(!document.getElementById('alerts-fx-css')){const l=document.createElement('link');l.id='alerts-fx-css';l.rel='stylesheet';l.href='/alerts-fx.css';l.addEventListener('load',()=>{l.dataset.cssDone='ok';},{once:true});l.addEventListener('error',()=>{l.dataset.cssDone='failed';},{once:true});document.head.appendChild(l);}
   if(!window.MIA_ALERT_FX&&!document.getElementById('alerts-fx-js')){const sc=document.createElement('script');sc.id='alerts-fx-js';sc.src='/alerts-fx.js';document.body.appendChild(sc);}
 })();

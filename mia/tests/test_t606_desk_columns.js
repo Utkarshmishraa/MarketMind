@@ -1,6 +1,6 @@
 // T-606 (user 9 Oct ~18:35), superseded in part by T-612 (user 9 Oct ~20:05, Q1-Q8): "closed trades and today's plan should also move to right, and the list place remains
 // dedicated to Approval and Pending ideas". SIMULATED fixtures only: never market, account or approval evidence.
-// Pure model tests (no DOM) plus source checks of desk-v2.js / desk-v2.css; the browser layout is in tests/e2e/desk-v2-ui.cjs.
+// Pure model tests (no DOM) plus source checks of desk-v2.js / desk-v2.css; the browser layout is in tests/e2e/desk-v2-cases.cjs (run by the desk-v2-*-ui.cjs parts).
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

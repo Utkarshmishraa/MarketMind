@@ -142,6 +142,23 @@ test('T-738 open partial-exit details distinguish the current holding from the o
     .not.toContainText('You bought');
 });
 
+test('T-932 carried trade events include their IST date while today stays time-only', async ({page}) => {
+  const fixtureNow = new Date('2026-10-08T10:00:00+05:30');
+  await page.setViewportSize({width: 1366, height: 768});
+  const carried = {...OPEN_LEVELS, events: [
+    {type: 'POSITION_OPENED', at: '2026-10-07T06:20:00+05:30'},
+    {type: 'STOP_HIT', at: '2026-10-08T06:25:00+05:30'},
+  ]};
+  await mockBackends(page, {...POSITIONS, as_of: fixtureNow.toISOString(), items: [carried]},
+    {items: [], totals: null}, undefined, fixtureNow);
+  await page.goto('/personal-trades?pt=v2');
+  const events = page.getByTestId('trade-events');
+  await expect(events).toBeVisible({timeout: 30_000});
+  await expect(events).toContainText('7 Oct 06:20');
+  await expect(events).toContainText('06:25');
+  await expect(events).not.toContainText('8 Oct 06:25');
+});
+
 test('T-584 Personal trades flashes the changed open value without changing its day-direction tone', async ({page}) => {
   const sessionNow = now;
   await page.setViewportSize({width: 1366, height: 768});

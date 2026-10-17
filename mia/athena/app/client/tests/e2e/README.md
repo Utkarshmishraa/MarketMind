@@ -165,6 +165,12 @@ T-737 makes the chart's idea rail show the original firing time on the idea card
 - `t610-live-chart-layout.spec.ts/live-chart-option-pair-1366x768-linux.png` — laptop pair captures the selected idea's trigger timestamp beside its status.
 - `t610-live-chart-layout.spec.ts/live-chart-option-pair-1673x908-linux.png` — wide pair captures the same trigger timestamp beside its status.
 
+T-931 replaces raw timestamps in Market Insight status details with the shared full IST stamp and adds the year to chart idea times. The reviewed images changed only in those timestamp labels; layout, fixtures and chart data are unchanged. Refreshed the two option-chain and two confluence drawer captures at 1280/1673 px, plus the paired-chart capture at 1366x768. The 1673x908 paired-chart capture still passes and needed no refresh.
+
+- `t640-market-insight-drawers.spec.ts/chain-1280-linux.png` and `chain-1673-linux.png` — status stamp now reads `7 Oct 2026, 10:04 IST`.
+- `t640-market-insight-drawers.spec.ts/confluence-1280-linux.png` and `confluence-1673-linux.png` — same shared status stamp.
+- `t610-live-chart-layout.spec.ts/live-chart-option-pair-1366x768-linux.png` — the idea rail time now includes the year.
+
 T-909 (owner 17 Oct: one sound on / off button on every page) adds the button to the shared top bar, so every baseline
 that captures the header changed there and nowhere else (each old/new pair reviewed: page content and fixture values are
 identical; on the one-row header the button takes about 83 px, so one page link moves into the overflow list, e.g. News
