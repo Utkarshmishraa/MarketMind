@@ -23,7 +23,8 @@ $line = Select-String -LiteralPath $conf -Pattern '^WIN_WATCHDOG_INTERVAL_MINUTE
 if ($line) { $minutes = [int]$line.Matches[0].Groups[1].Value }
 $action = New-ScheduledTaskAction -Execute $python -Argument "`"$root\deploy\docker\watchdog.py`"" -WorkingDirectory $root
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes $minutes)
-$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -StartWhenAvailable
+$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -StartWhenAvailable `
+    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries   # T-490 / F-02: a live laptop on battery keeps its watchdog
 if ($PSCmdlet.ShouldProcess($name, "Register (every $minutes min)")) {
     Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
     Write-Host "Registered '$name' every $minutes min. Incidents: local-data\docker\watchdog\incidents.jsonl" -ForegroundColor Green

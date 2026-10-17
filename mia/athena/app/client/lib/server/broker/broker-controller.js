@@ -64,6 +64,8 @@ export const brokerController = {
     try {
       const body = brokerRequestDto(await asJson(request), ['api_key', 'api_secret']);
       const result = await brokerService.saveKiteCredentials(body);
+      // T-490: Athena's plain refusal on a non-live machine is shown as is (it carries no credential).
+      if (result.status === 403 && typeof result.data?.detail === 'string') return response({ detail: result.data.detail }, 403);
       if (!result.ok) return response({ detail: 'Kite credentials could not be saved. Check both values and try again.' }, result.status);
       return response(kiteCredentialsDto(result.data), result.status, { 'Cache-Control': 'no-store' });
     } catch {
@@ -80,7 +82,7 @@ export const brokerController = {
         redirected.headers.set('Referrer-Policy', 'no-referrer');
         return redirected;
       }
-      return backToSettings(result.status === 409 ? 'no_saved_key' : 'unavailable');
+      return backToSettings(result.status === 409 ? 'no_saved_key' : result.status === 403 ? 'not_live_machine' : 'unavailable');
     } catch {
       return backToSettings('unavailable');
     }
