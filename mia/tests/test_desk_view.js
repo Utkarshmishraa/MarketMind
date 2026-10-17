@@ -21,6 +21,11 @@ test('a cut value keeps an ellipsis and stays within the word limit',()=>{
  const cards=V.factCards([{n:4,id:'risk',title:'Risk',lines:[{k:'Worst case',v:'one two three four five six seven eight nine ten eleven twelve thirteen fourteen'}],notes:[]}]);
  assert.match(cards[0].rows[0].value,/ …$/);assert.ok(V.wordCount(cards[0].rows[0].value)<=12);assert.match(cards[0].rows[0].tip,/fourteen$/);
 });
+test('T-902: a broker-GTT position ticket ladder uses the same target as the card',()=>{
+ const p={kind:'position',name:'SIMULATED gtt',chip:{text:'HOLD'},src:{side:'BUY',quantity:65,lot_size:65,avg_price:10,current_stop:7.9,targets:[],ltp:11,
+  broker_gtt:{status:'AVAILABLE',triggers:[{label:'STOP_TRIGGER',trigger:8,price:7.9,quantity:65,covers_position:true},{label:'TARGET_TRIGGER',trigger:12,price:11.9,quantity:65,covers_position:true}]}}};
+ const t=V.ticketOf(p,[],src,NOW);assert.deepEqual(t.ladder.targets,[12]);assert.equal(t.targets[0].value,'12.00');
+});
 test('position ticket uses current stop, source quote age and no open P&L',()=>{
  const p={kind:'position',name:'SIMULATED position',chip:{text:'STOP REACHED'},product:'NRML',src:{side:'BUY',quantity:65,lot_size:65,avg_price:100,current_stop:90,targets:[130],ltp:89.5,quote_stale:true,quote_age_seconds:2800,pnl:-682.5}};
  const t=V.ticketOf(p,[],src,NOW);assert.equal(t.entry.value,'100.00');assert.equal(t.stop.value,'90.00');assert.equal(t.now.value,'89.50');assert.match(t.direction,/BUY 65 \(1 lot\)/);assert.match(t.age,/⏸ STALE 47m/);assert.equal(t.ageState,'stale');assert.equal(t.basis.text,'Your trade');assert.doesNotMatch(JSON.stringify(t),/pnl|682|profit/i);

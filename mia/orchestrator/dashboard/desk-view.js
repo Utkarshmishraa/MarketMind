@@ -128,7 +128,7 @@
       ({entry,stop,targets, c:contract}=lv);unit=contract?'premium':'price';lot=F.lotOf(contract?.lot_size,s.liquidity?.lot_size,s.lot_size);
       const sd=M.ideaSideOf(s,{...(idea||{}),contract});side=sd.side;sideLabel=sd.label;premium=M.premiumFacts(s,now);
     }else if(isPosition){
-      entry=s.avg_price;stop=s.current_stop??s.stop;targets=s.targets||[];unit=s.kind==='OPTION'?'premium':'price';side=s.side||'UNKNOWN';lot=s.lot_size;
+      entry=s.avg_price;stop=s.current_stop??s.stop;targets=(M.positionTargets?M.positionTargets(s):s.targets)||[];/* T-902: the same targets as the card (broker GTT target first) */unit=s.kind==='OPTION'?'premium':'price';side=s.side||'UNKNOWN';lot=s.lot_size;
       const lots=numeric(s.quantity)&&numeric(lot)&&lot>0&&s.quantity%lot===0?` (${s.quantity/lot} lot${s.quantity/lot===1?'':'s'})`:'';
       sideLabel=`${side} ${s.quantity??'UNKNOWN'}${lots}`;
       plain=F.plainPosition(s,{noPnl:true});
