@@ -25,6 +25,9 @@ set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMMIT="${1:-HEAD}"
 MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
+# T-867: the signal-engine tests fail (not skip) when MIA_PY lacks pyarrow/polars/duckdb/numba
+# (mia/signal_engine/tests/conftest.py); provision with mia/scripts/install-signal-engine-optional.sh.
+export SIGNAL_ENGINE_REQUIRE_STACK=1
 # The deployed AIAD venv has no pytest; the dev venv does (pip install -e "aiad[dev]").
 AIAD_PY="${AIAD_PY:-$( [ -x /var/tmp/aiad-test/bin/python ] && echo /var/tmp/aiad-test/bin/python || echo /opt/marketmind/aiad/.venv/bin/python)}"
 # T-929: worker slots scale with the VM's CPUs (owner 17 Oct: WSL raised to 16): 3/4 of them outside market hours
