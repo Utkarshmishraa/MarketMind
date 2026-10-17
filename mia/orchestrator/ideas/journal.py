@@ -37,20 +37,6 @@ MARK_KINDS = ("PLAN_EXIT", "NEXT_OPEN", "NEXT_PLAN_EXIT")
 TAKEN_LINK_STATES = ("ENTERED", "CLOSED")
 NOT_TAKEN_LINK_STATES = ("SKIPPED", "LAPSED")
 NOTE_MAX, TAG_MAX = 500, 32
-_TABLES = """
-CREATE TABLE IF NOT EXISTS idea_alert_snapshots (
-  event_id TEXT PRIMARY KEY, idea_id TEXT NOT NULL, mode TEXT NOT NULL, session TEXT, event_type TEXT,
-  received_at TEXT, first_shown_at TEXT NOT NULL, idea_price REAL, bid REAL, ask REAL, ltp REAL, spread_pct REAL,
-  quote_as_of TEXT, quote_source TEXT, quote_verdict TEXT, quote_missing_reason TEXT);
-CREATE INDEX IF NOT EXISTS idea_alert_snapshots_idea ON idea_alert_snapshots(idea_id);
-CREATE TABLE IF NOT EXISTS idea_marks (
-  idea_id TEXT NOT NULL, kind TEXT NOT NULL, mode TEXT NOT NULL, session TEXT NOT NULL, at TEXT NOT NULL,
-  price REAL NOT NULL, bar_minutes INTEGER NOT NULL, recorded_at TEXT NOT NULL, PRIMARY KEY (idea_id, kind));
-CREATE TABLE IF NOT EXISTS idea_process_journal (
-  entry_id INTEGER PRIMARY KEY AUTOINCREMENT, idea_id TEXT NOT NULL, mode TEXT NOT NULL, recorded_at TEXT NOT NULL,
-  followed_plan INTEGER, rule_broken TEXT, failure_code TEXT, note TEXT, mood TEXT);
-CREATE INDEX IF NOT EXISTS idea_process_journal_idea ON idea_process_journal(idea_id, entry_id);
-"""
 _ready: set[str] = set()
 _shown: set[tuple[str, str]] = set()   # (database, event_id) already snapshotted by this process: no repeat writes
 _lock = threading.Lock()
@@ -94,8 +80,8 @@ def ensure_schema(store) -> None:
     with _lock:
         if key in _ready:
             return
-        with store.connect() as conn:
-            conn.executescript(_TABLES)
+        from orchestrator.ideas.persistence_migrations import ensure_persistence_schema
+        ensure_persistence_schema(store.database_path)
         _ready.add(key)
 
 

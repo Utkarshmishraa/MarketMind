@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import datetime, timezone
 
 from market_observability.sqlite_migrations import user_version
-from orchestrator.persistence_migrations import ensure_persistence_schema
+from orchestrator.ideas import journal
+from orchestrator.ideas.persistence_migrations import ensure_persistence_schema
+from orchestrator.ideas.store import IdeaStore
 
 
 def _tables(path):
@@ -51,4 +54,28 @@ def test_t494_orchestrator_migration_preserves_copy_shaped_legacy_rows(tmp_path)
         assert conn.execute("SELECT alert_key, acked_at FROM alert_acks").fetchone() == (
             "event-1", "2026-10-17T04:01:00+00:00")
         assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+
+
+def test_t494_journal_and_first_shown_fact_read_after_store_restart(tmp_path):
+    path = tmp_path / "journal-restart.sqlite3"
+    first = IdeaStore(path, "REPLAY")
+    first.initialize()
+    first.inbox.accept(event_id="event-1", source="REPLAY", category="OPTION_IDEA", title="SIMULATED idea",
+                       message="SIMULATED fixture", event_at="2026-10-17T04:00:00+00:00",
+                       payload={"idea_id": "idea-1", "event_type": "ACTIVATED"})
+    shown = datetime(2026, 10, 17, 4, 0, 5, tzinfo=timezone.utc)
+    assert journal.record_first_shown(first, {"event_id": "event-1", "payload": {"idea_id": "idea-1"}}, shown)
+    with first.connect() as conn:
+        conn.execute("INSERT INTO ideas (idea_id, mode, kind, symbol, side, family, horizon, status, opened_session, "
+                     "entry_at, updated_at, payload_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                     ("idea-1", "REPLAY", "OPTION", "NIFTY", "BUY", "SIMULATED", "OPTION", "ACTIVE",
+                      "2026-10-17", shown.isoformat(), shown.isoformat(), '{"idea_id":"idea-1"}'))
+    journal.add_process_entry(first, "idea-1", followed_plan=True, note="SIMULATED process note")
+
+    restarted = IdeaStore(path, "REPLAY")
+    restarted.initialize()
+    result = journal.load(restarted, ["idea-1"], ["event-1"])["idea-1"]
+
+    assert result["cards"][0]["first_shown_at"] == shown.isoformat()
+    assert result["process"][0]["note"] == "SIMULATED process note"
 
