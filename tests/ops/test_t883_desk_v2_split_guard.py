@@ -24,7 +24,7 @@ PRE_SPLIT = ["switch", "framed", "T-546", "T-611", "T-603", "T-612", "T-652", "T
 PRE_SPLIT_ASSERTS = 417   # assert.<method>( calls in desk-v2-ui.cjs at ae2295c7
 # The cases registered since the split, in run order, each added deliberately (a new case is listed here when it is
 # registered, so a case that silently disappears fails too): T-883 the late-stylesheet boot, T-937 the phone boot CLS.
-ADDED_SINCE_SPLIT = ["T-883", "T-937", "T-833"]
+ADDED_SINCE_SPLIT = ["T-883", "T-937", "T-833", "T-934"]
 PARTS = sorted(E2E.glob("desk-v2-*-ui.cjs"))
 
 

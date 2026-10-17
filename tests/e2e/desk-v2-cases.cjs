@@ -1186,6 +1186,44 @@ C('T-826', async () => {
       console.log('[ok] T-826 quote-feed banner');
     }
 });
+C('T-934', async () => {
+  // T-934: use populated SIMULATED rows and a fixed browser clock to recheck the four old Desk readability findings.
+  await fetchFixture('/__fixture/t652?on=1');
+  const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+  const page = await ctx.newPage();
+  page.on('pageerror', e => errors.push(`T-934: ${e}`));
+  await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+  const bearish = page.locator('.dv-row[data-key="q:PE652"]');
+  await bearish.waitFor();
+  assert.match(await bearish.locator('.dv-rsub').textContent(), /^BUY PE · bearish · /, 'T-934: bearish side and instrument stay separated');
+  await bearish.click();
+  await page.waitForSelector('.dv-factcard[data-step="idea"]');
+  assert.equal(await page.locator('.dv-casehead .dv-sidetag').textContent(), 'BUY PE · bearish', 'T-934: selected option direction remains readable');
+  await ctx.close();
+  await fetchFixture('/__fixture/t652?on=0');
+
+  const legacy = await (await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'})).newPage();
+  legacy.on('pageerror', e => errors.push(`T-934 legacy: ${e}`));
+  await legacy.route('**/api/orchestrator/status*', route => route.fulfill({json: {mode: 'SHADOW', providers: [], technical: {close: 22500, supertrend_value: 22491.35, supertrend_direction: 1}}}));
+  await legacy.route('**/api/orchestrator/history*', route => route.fulfill({json: {items: []}}));
+  await legacy.route('**/api/orchestrator/signals*', route => route.fulfill({json: {technical: {close: 22500, supertrend_value: 22491.35, supertrend_direction: 1}, breadth: null}}));
+  await legacy.route('**/api/orchestrator/market/nifty*', route => route.fulfill({json: {observations: []}}));
+  await legacy.route('**/api/market/indices*', route => route.fulfill({json: {items: []}}));
+  const validIndices = ['NIFTY 50', 'NIFTY BANK', 'NIFTY FIN SERVICE', 'NIFTY MID SELECT', 'NIFTY NEXT 50', 'SENSEX', 'BANKEX'];
+  const fixtureIndices = [...validIndices, 'G-SEC 2033', 'HANGSENG BEES-NAV', ...Array.from({length: 90}, (_, i) => `SIMULATED INDEX ${i + 1}`)];
+  await legacy.route('**/api/orchestrator/watch/catalogue*', route => route.fulfill({json: {indices: fixtureIndices.map((symbol, i) => ({symbol, instrument_token: i + 1})), stocks: [], option_underlyings: [], membership: {quality: 'SIMULATED'}}}));
+  await legacy.goto(BASE + '?desk=v1', {waitUntil: 'domcontentloaded'});
+  await legacy.waitForFunction(() => document.getElementById('tech-st')?.textContent.includes('22491.35'));
+  const supertrend = await legacy.locator('#tech-st').textContent();
+  await legacy.locator('.workspace-tabs button', {hasText: /^Markets$/}).click();
+  await legacy.waitForFunction(() => document.querySelectorAll('#market-picker optgroup[label="Indices"] option').length > 0);
+  const indexCount = await legacy.locator('#market-picker optgroup[label="Indices"] option').count();
+  assert.deepEqual({hasWord: /Up/.test(supertrend), hasNumericCode: /\s[1-9]$/.test(supertrend), indexCount},
+    {hasWord: true, hasNumericCode: false, indexCount: validIndices.length},
+    `T-934: direction is plain words and the picker lists supported indices only (${JSON.stringify({supertrend, indexCount})})`);
+  await legacy.context().close();
+  console.log('[ok] T-934 populated Desk wording, score and index picker');
+});
 C('T-856', async () => {
     {   // T-856 (owner 16 Oct: CGPOWER OCT 850 CE twice in "To approve · one row per idea"): two pending events of ONE idea
       // (IDEA, then ACTIVATED) show as one row, on the newest event, which says how many earlier events it replaces.
