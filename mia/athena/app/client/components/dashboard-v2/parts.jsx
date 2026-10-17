@@ -15,7 +15,7 @@ import {GLOSSARY, TOUR} from './teaching';
 export function Why({id, label, text, open, onToggle}) {
   return (
     <span className={styles.whyWrap}>
-      <button type="button" className={styles.why} aria-expanded={open} aria-controls={`why-${id}`} aria-label={`Why: ${label}`}
+      <button type="button" className={styles.why} title={text} aria-expanded={open} aria-controls={`why-${id}`} aria-label={`Why: ${label}`}
         onClick={() => onToggle(open ? '' : id)}>why?</button>
       {open && <span id={`why-${id}`} role="note" className={styles.whyText}>{text}</span>}
     </span>
@@ -273,11 +273,15 @@ function MoverRows({rows, side, scale, onOpen}) {
   );
 }
 
-export function MoversCard({lists, basis, onBasis, onOpen, frozen, universeName, learn}) {
+export function MoversCard({lists, basis, onBasis, onOpen, frozen, fresh, universeName, learn}) {
   const scale = Math.max(0, ...[...lists.rising, ...lists.falling].map(r => Math.abs(r.move)));
   return (
     <section className={`${styles.card} ${styles.panel}`} aria-label="Movers" data-region="mov" data-tour="3">
-      <div className={styles.cardHead}><h2>Movers · {universeName || '—'}</h2><span className={styles.grow} />
+      <div className={styles.cardHead}><h2>Movers · {universeName || '—'}</h2>
+        <button type="button" className={styles.why} aria-label="About this card" title="Ranks priced companies by their move, not a signal. Bars share one scale; the complete symbol is always shown.">ⓘ</button>
+        <span className={styles.freshChip} data-testid="card-freshness" title={fresh?.title}>{frozen || fresh?.text || 'age unknown'}</span>
+      </div>
+      <div className={styles.cardHead}>
         <nav className={styles.seg} aria-label="Movers basis">
           <button type="button" aria-pressed={basis === 'prev'} onClick={() => onBasis('prev')}>vs prev close</button>
           <button type="button" aria-pressed={basis === 'open'} onClick={() => onBasis('open')}>vs open</button>
@@ -355,13 +359,21 @@ export function DeskCard({desk, yourDay, openRisk, learn, why, onWhy}) {
 }
 
 // ── sectors: a diverging bar per sector (equal-weighted average move of its priced companies) ────────────────────
-export function SectorsCard({sectors, frozen, universeName, learn, why, onWhy, whyText}) {
+const SECTOR_LABELS = {
+  'Financial Services': 'Financials', 'Information Technology': 'Technology',
+  'Oil Gas & Consumable Fuels': 'Oil & gas', 'Fast Moving Consumer Goods': 'FMCG',
+  'Automobile and Auto Components': 'Automobiles', 'Telecommunication': 'Telecom',
+  'Consumer Durables': 'Durables', 'Construction Materials': 'Materials', 'Metals & Mining': 'Metals',
+};
+
+export function SectorsCard({sectors, frozen, fresh, universeName, learn, why, onWhy, whyText}) {
   const scale = Math.max(0, ...sectors.map(s => Math.abs(s.avg)));
   const best = sectors[0], worst = sectors.length > 1 ? sectors[sectors.length - 1] : null;
   return (
     <section className={`${styles.card} ${styles.panel}`} aria-label="Sectors" data-region="sec">
       <div className={styles.cardHead}><h2>Sectors · {universeName || 'Index'}</h2>
         <Why id="sectors" label="Sectors" text={whyText} open={why === 'sectors'} onToggle={onWhy} />
+        <span className={styles.freshChip} data-testid="card-freshness" title={fresh?.title}>{frozen || fresh?.text || 'age unknown'}</span>
         <span className={styles.from} title="Equal-weighted average move of the priced companies in each sector; n = companies priced">avg % · n</span></div>
       {frozen && <p className={styles.from} data-stale>{frozen}</p>}
       {!sectors.length ? <p className={styles.empty}>Needs company quotes.</p> : (
@@ -371,7 +383,7 @@ export function SectorsCard({sectors, frozen, universeName, learn, why, onWhy, w
             const w = scale ? Math.min(50, (Math.abs(s.avg) / scale) * 50) : 0;
             return (
               <li key={s.name} title={`${s.name}: ${signedPct(s.avg)} across ${s.count} priced ${s.count === 1 ? 'company' : 'companies'}`}>
-                <span className={styles.secName}>{s.name}</span>
+                <span className={styles.secName} title={s.name}>{SECTOR_LABELS[s.name] || s.name}</span>
                 <span className={styles.divTrack} data-viz><i data-dir={dir(s.avg)} style={s.avg >= 0 ? {left: '50%', width: `${w}%`} : {right: '50%', width: `${w}%`}} /></span>
                 <span className={styles.num} data-dir={dir(s.avg)}>{signedPct(s.avg)}</span>
                 <small className={styles.num}>{s.count}</small>

@@ -125,10 +125,10 @@ export function DashboardView({view, ui, set, universe, now}) {
       <div className={styles.board} data-testid="dash-board">
         <HeatBand universe={universe} groups={view.groups} mode={ui.heatMode} onMode={set.heatMode} choices={view.choices} more={view.more}
           selected={ui.selected} onSelect={set.selected} onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} learn={ui.learn} />
-        <SectorsCard sectors={view.sectors} frozen={view.frozen} universeName={universe.name} learn={ui.learn} why={ui.why} onWhy={set.why} whyText={WHY.sectors} />
+        <SectorsCard sectors={view.sectors} frozen={view.frozen} fresh={view.heatFresh} universeName={universe.name} learn={ui.learn} why={ui.why} onWhy={set.why} whyText={WHY.sectors} />
         <div className={`${styles.cell} ${ui.tour === 3 ? styles.tourFocus : ''}`}>
           <MoversCard lists={view.moverLists} basis={ui.moversBasis} onBasis={set.moversBasis}
-            onOpen={set.research} frozen={view.frozen} universeName={universe.name} learn={ui.learn} />
+            onOpen={set.research} frozen={view.frozen} fresh={view.heatFresh} universeName={universe.name} learn={ui.learn} />
         </div>
         <div className={`${styles.cell} ${ui.tour === 4 ? styles.tourFocus : ''}`}>
           <DeskCard desk={view.desk} yourDay={view.yourDay} openRisk={view.openRisk} learn={ui.learn} why={ui.why} onWhy={set.why} />

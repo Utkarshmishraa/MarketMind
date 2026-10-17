@@ -75,7 +75,7 @@ export async function mockBackends(page: Page, monitor = MONITOR) {
 }
 
 // T-621: exercise dense, realistic money values and long sector labels against the same mocked sources at each audited width.
-for (const [width, height] of [[1280, 720], [1366, 768], [1536, 730], [1673, 908]] as const) {
+for (const [width, height] of [[1280, 720], [1366, 768], [1536, 730], [1536, 864], [1673, 908]] as const) {
   test(`T-621 dashboard money and sector labels fit at ${width}x${height}`, async ({page}) => {
     await page.setViewportSize({width, height});
     await page.clock.setFixedTime(new Date(AT));
@@ -102,6 +102,29 @@ for (const [width, height] of [[1280, 720], [1366, 768], [1536, 730], [1673, 908
     expect(facts.clippedMoney, 'all Dashboard money values are visible in full').toEqual([]);
     expect(facts.overlappingSectorNames, 'sector labels remain inside their own rows').toEqual([]);
     expect(facts.overflowingMovers, 'mover values fit without sideways scrolling').toBe(0);
+    const readability = await page.evaluate(() => {
+      const brokenWords: string[] = [], clipped: string[] = [];
+      document.querySelectorAll<HTMLElement>('[data-testid="sector-bars"] li').forEach(row => {
+        const name = row.querySelector<HTMLElement>('span:first-child')!;
+        const text = name.firstChild!;
+        for (const match of name.textContent!.matchAll(/\S+/g)) {
+          const range = document.createRange();
+          range.setStart(text, match.index!); range.setEnd(text, match.index! + match[0].length);
+          if (range.getClientRects().length !== 1) brokenWords.push(match[0]);
+        }
+        if (name.scrollHeight > name.clientHeight + 1 || name.scrollWidth > name.clientWidth + 1) clipped.push(name.textContent!);
+        const count = row.querySelector('small')!;
+        const list = row.parentElement!;
+        if (count.getBoundingClientRect().right > list.getBoundingClientRect().left + list.clientWidth + 1) clipped.push('sector count');
+      });
+      document.querySelectorAll<HTMLElement>('[data-testid="movers-bars"] li > button').forEach(button => {
+        if (button.scrollWidth > button.clientWidth + 1) clipped.push(button.textContent!);
+      });
+      return {brokenWords, clipped};
+    });
+    expect(readability.brokenWords, 'sector words never break mid-letter').toEqual([]);
+    expect(readability.clipped, 'names, counts and complete mover symbols stay readable').toEqual([]);
+
   });
 }
 
@@ -368,3 +391,27 @@ test('T-835 movers vs open ranks by the day open', async ({page}) => {
   await expect(bars).toContainText('TCS');
   await expect(bars).toContainText('INFY');
 });
+
+
+for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
+  test(`dashboard content uses self-contained cards at ${width}`, async ({page}) => {
+    await page.setViewportSize({width, height});
+    await page.clock.setFixedTime(new Date(AT));
+    await mockBackends(page);
+    await page.goto('/dashboard?dash=v2');
+    await expect(page.getByTestId('sector-bars').locator('li')).toHaveCount(Object.keys(SECTORS).length);
+    for (const region of ['sec', 'mov']) {
+      const card = page.locator(`[data-region="${region}"]`);
+      await expect(card.getByTestId('card-freshness')).toContainText('0 s');
+      await expect(card.getByRole('button', {name: region === 'sec' ? 'Why: Sectors' : 'About this card', exact: true})).toHaveAttribute('title', /.+/);
+    }
+    const widths = await page.evaluate(() => {
+      const main = document.querySelector('main[data-layout="one-screen"]')!;
+      return [...main.querySelectorAll('section[data-region]')].map(el => ({
+        name: el.getAttribute('data-region'), ratio: el.getBoundingClientRect().width / main.clientWidth,
+      }));
+    });
+    expect(widths.length).toBeGreaterThanOrEqual(4);
+    for (const card of widths) expect(card.ratio, `${card.name} stays within two-thirds of the content width`).toBeLessThanOrEqual(.68);
+  });
+}
