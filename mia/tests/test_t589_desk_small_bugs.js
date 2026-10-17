@@ -1,5 +1,5 @@
 // T-589 (T-551 C: DK3 strip wraps at 1673, 1b post-close data shown as amber STALE): the pure model parts. The layout part
-// (one strip row at 1673 in every phase, header row with no overlap) is in tests/e2e/desk-v2-ui.cjs (T-589 block).
+// (one strip row at 1673 in every phase, header row with no overlap) is in tests/e2e/desk-v2-cases.cjs (T-589 block; run by the desk-v2-*-ui.cjs parts).
 // SIMULATED fixtures only: never market, account or approval evidence.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

@@ -113,6 +113,7 @@ function picks() {
       const ctx = await browser.newContext({viewport: {width: vp.width, height: vp.height}, isMobile: mobile, hasTouch: mobile});
       const page = await ctx.newPage();
       page.on('pageerror', e => errors.push(`${tag}: ${e}`));
+      page.on('crash', () => errors.push(`${tag}: the page crashed (renderer)`));
       page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(`${tag}: ${m.text()}`); });
       page.on('request', r => { if (new URL(r.url()).origin !== new URL(URL0).origin) external.push(r.url()); });
       await page.goto(URL0 + '?desk=v1', {waitUntil: 'domcontentloaded'});
@@ -142,8 +143,13 @@ function picks() {
       await rr.scrollIntoViewIfNeeded();
       const cardBox0 = await box(page, '.queue-row[data-key="q-ok"] .approval');
       // hover (desktop) / tap (phone)
-      if (mobile) await rr.tap(); else { await rr.hover(); await sleep(450); }
+      // T-883: the desktop tooltip opens on coach.js's 250 ms hover timer and the phone's on the click the browser
+      // synthesises after the tap, which can land after tap() returns; a fixed 450 ms sleep (desktop) and no wait at all
+      // (phone) lost those races under the gate's load ("tooltip opens" false, T-929 run 1; reproduced 3 in 68 loaded
+      // runs), so the test waits for the tooltip itself, never a fixed delay
       const tip = page.locator('#coach-tip');
+      if (mobile) await rr.tap(); else await rr.hover();
+      await tip.waitFor({state: 'visible', timeout: 10000}).catch(e => { throw new Error(`tooltip opens: ${e.message.split('\n')[0]}`); });
       assert.equal(await tip.isVisible(), true, 'tooltip opens');
       assert.equal(await tip.getAttribute('role'), 'tooltip');
       assert.equal(await rr.getAttribute('aria-describedby'), 'coach-tip');
@@ -204,7 +210,8 @@ function picks() {
       assert.ok(Math.abs(h1.h - h0.h) <= (mobile ? 64 : 56), `${tag}: Learn toggle (only the next-step line may change) changed the card height ${h0.h} -> ${h1.h}`);
       assert.equal(await page.evaluate(() => localStorage.getItem('mia.coach.learn')), '0');
       await page.reload({waitUntil: 'domcontentloaded'});
-      await page.waitForSelector('tr.mon-row');
+      // T-883: the gate's attempt 1 of 129c6c56 timed out here once (not reproduced in 68 loaded runs): name the page state
+      await page.waitForSelector('tr.mon-row').catch(async e => { throw new Error(`${tag} after the reload: ${e.message.split('\n')[0]} · errors ${JSON.stringify(errors)} · ${await page.evaluate(() => JSON.stringify({rows: document.querySelectorAll('tr.mon-row').length, ready: document.readyState, hidden: document.hidden, host: document.getElementById('triggered-ideas')?.hidden, note: document.querySelector('#triggered-ideas [data-tone]')?.textContent?.slice(0, 160), v2: Boolean(document.getElementById('desk-v2')), url: location.search, globals: Object.keys(window).filter(k => k.startsWith('MIA_'))}))}`); });
       assert.equal(await page.evaluate(() => window.MIA_COACH.ready().then(() => document.body.classList.contains('coach-learn'))), false, 'preference remembered');
       await page.locator('.topbar-right .coach-toggle').click();   // back ON for the remaining checks
       // position: stage follows the early-exit warning; tracking guide

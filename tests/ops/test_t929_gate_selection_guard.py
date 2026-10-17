@@ -34,7 +34,9 @@ REGISTRATIONS = [
     'pysuite aiad "aiad" "$WORK/aiad" tests 3 env PYTHONPATH="$WORK/aiad/src" "$AIAD_PY" -q -p no:cacheprovider',
     'pysuite adr8 "import boundaries (ADR-8)" "$WORK/mia" orchestrator/tests/test_t290_t289_hardening.py 1 "$MIA_PY" '
     '-q -p no:cacheprovider -k "imports"',
-    'for f in "$WORK"/tests/e2e/desk-v2-ui.cjs "$WORK"/tests/e2e/*-ui.cjs; do',
+    # T-883: desk-v2-ui.cjs became the parts desk-v2-a/b/c-ui.cjs (same cases, test_t883_desk_v2_split_guard.py); the
+    # loop still registers every tests/e2e/*-ui.cjs once, the desk parts first
+    'for f in "$WORK"/tests/e2e/desk-v2-*-ui.cjs "$WORK"/tests/e2e/*-ui.cjs; do',
     'ui_n=$((ui_n+1)); job "ui-$n" 1 "" "e2e $n" ui_one "$n" "$f"; ui_deps="$ui_deps ui-$n"',
     '(cd "$WORK" && SHOTS="$LOGS/e2e-shots/$n" PLAYWRIGHT_MODULE="$PW_MOD" timeout "$UI_TIMEOUT_S" node "$f") >"$ulog" '
     '2>&1 && { ok=1; break; }',

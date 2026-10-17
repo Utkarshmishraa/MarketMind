@@ -4,7 +4,7 @@
 // across 20 polls, hover freeze, no Approve on watch / pick / observed / TEST / BLOCKED / HELD rows, keys (j/k/a/f/t/Esc,
 // none while typing), the chart overlay (no instance and no candle request until opened, then ONE instance), the
 // critical banner + Show, the phone read-only layout, and the section-12 budgets that are measurable here.
-// Run (WSL): node tests/e2e/desk-v2-ui.cjs     env: PLAYWRIGHT_MODULE, SHOTS (screenshot folder). Exit 0 = all passed.
+// Run (WSL): node tests/e2e/desk-v2-a-ui.cjs (b, c: the other parts; T-883)   env: PLAYWRIGHT_MODULE, SHOTS. Exit 0 = all passed.
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -32,17 +32,17 @@ async function stripFits(page) {
   });
 }
 const {createServer, T0, istAt, iso} = require('./desk-fixture.cjs');
-const {server, posts, requests, detailCalls, resetAcks} = createServer();
+// T-883: the cases of the old single script (~210 s alone, ~310 s under the release gate's load: its critical path),
+// verbatim and in their old order, each registered under a name. The parts desk-v2-a-ui.cjs / -b / -c (the gate's
+// tests/e2e/*-ui.cjs glob runs them in parallel, each with its own fixture server on its own listen(0) port and its own
+// browser) each run a disjoint list of names; tests/ops/test_t883_desk_v2_split_guard.py pins that the union of the parts'
+// lists is exactly the pre-split case list, every name once. Each case starts from the fixture's defaults and leaves them.
+let server, posts, requests, detailCalls, resetAcks, BASE, fetchFixture;
+const errors = [], external = [], measures = {};
+const CASES = [];
+const C = (name, fn) => CASES.push({name, fn});
 
-(async () => {
-  const {chromium} = require(PW);
-  fs.mkdirSync(SHOTS, {recursive: true});
-  await new Promise(r => server.listen(0, '127.0.0.1', r));
-  const BASE = `http://127.0.0.1:${server.address().port}/`;
-  const fetchFixture = p => new Promise(r => http.get(BASE + p.replace(/^\//, ''), res => { res.resume(); res.on('end', r); }));
-  browser = await chromium.launch({headless: true});
-  const errors = [], external = [], measures = {};
-  try {
+C('switch', async () => {
     // 1) the switch (9 Oct 2026): desk v2 is the DEFAULT; ?desk=v1 still opens the old layout, for that page load only
     {
       const page = await (await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'})).newPage();
@@ -65,6 +65,8 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await page.context().close();
       console.log('[ok] switch');
     }
+});
+C('framed', async () => {
     // framed (the Athena page): ?desk=v2 inside a cross-site frame renders the desk (not blank) and fits the frame; before
     // the first /monitor answer the lanes say "Loading…", never "No open trades"
     {
@@ -120,6 +122,8 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await page.context().close();
       console.log('[ok] framed');
     }
+});
+C('T-546', async () => {
     {   // T-546 (BLOCKER, user 9 Oct ~13:10: "the entire section of idea details are getting hidden below half the screen ...
       // watchlist and myTrades and To approve section should be kept on left and right and clicking on any of those should
       // load the data in the center"). Supersedes the T-520 regions (watchlist + alert rail ABOVE the case file, which put the
@@ -255,6 +259,8 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await fetchFixture('/__fixture/watchrows?n=0');
       console.log('[ok] T-546 / T-846 one list + wide case file (supersedes T-520 regions and the T-606 right column)');
     }
+});
+C('T-611', async () => {
     {   // T-611 -> T-886 step 9 (owner 16 Oct: "details visible without reading long text"; spec docs/reviews/2026-10/
       // desk-ui-reramp-spec-2026-10-16.md 2.1-2.5, 5): the case file is a fixed ticket and a facts grid. At 1366x768, 1536x730 and
       // 1673x908: the ticket (with Approve / Reject on an idea) is on screen without scrolling; one fact card per step that applies,
@@ -361,6 +367,8 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       }
       console.log('[ok] T-611 / T-886 case file as ticket + facts grid (1366, 1536, 1673)');
     }
+});
+C('T-603', async () => {
     {   // T-603 (user 9 Oct ~18:40 "options buying ideas and equity buying ideas are getting mixed up"; ~18:50 a third tab
       // for option selling): desk tabs from a registry. Option buying (default) lists only option rows, Equity only cash
       // rows, Option selling only short options; every tab badge counts that tab; switching keeps each tab's selection
@@ -562,6 +570,8 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await fetchFixture('/__fixture/flood?on=0');
       console.log('[ok] T-603 desk tabs (Option buying / Option selling / Equity / Other / All types)');
     }
+});
+C('T-612', async () => {
     {   // T-612 (user 9 Oct ~20:05, Q1-Q8; supersedes the T-606 columns): the desk = ideas and alerts at every stage. On every
       // desk tab at 1366x768, 1536x730 and 1673x908: the LEFT column = the stage strip, then To approve, Approved · waiting,
       // Active (open positions: the idea-linked one and the personal ones, tracked with their alerts) and Ended today (a fold,
@@ -745,6 +755,8 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await fetchFixture('/__fixture/flood?on=0');
       console.log('[ok] T-612 desk = ideas and alerts at every stage (stage strip, Active, Ended today, no closed trades, no P&L) + the CRITICAL safety test');
     }
+});
+C('T-652', async () => {
     {   // T-652 (user 10 Oct ~00:40, "buy sell options are coming together"): a bearish option idea posted with payload side SELL
       // is a long put. Its lane row, case header and idea box say "BUY PE · bearish", never SELL; the entry is "premium above"
       // and Target 1 is a profit per lot, as for a CE (old code: "premium below", SL +₹1,300, T1 −₹1,950). 1366x768, SIMULATED.
@@ -776,6 +788,8 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await fetchFixture('/__fixture/t652?on=0');
       console.log('[ok] T-652 a bearish option idea reads BUY PE · bearish (row, case header, idea box), entry above, targets a profit');
     }
+});
+C('T-527', async () => {
     {   // T-527 (user 9 Oct 11:25): the case file keeps its scroll position across polls and forced re-renders (1366x768)
       const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
       const page = await ctx.newPage();
@@ -804,6 +818,8 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await ctx.close();
       console.log('[ok] T-527 case file scroll kept');
     }
+});
+C('T-531', async () => {
     {   // T-531 (user 9 Oct: "cards should be aligned and must look good with all the required details on one side and targets on
       // the other"; audit docs/reviews/2026-10/t529-live-ui-audit.md D2-D8, D10). 1366x768 and 1920x1080, 7 SIMULATED cards,
       // NO saved panel preference (D4: expanded by default at 1366).
@@ -815,8 +831,9 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         page.on('pageerror', e => errors.push(`${tag}: ${e}`));
         await page.addInitScript(() => {
           try { localStorage.removeItem('mia-dw-collapsed'); localStorage.setItem('mia-desk-wcards-open', '1'); } catch { /* preference only */ }   // T-846: the cards fold open
-          window.__cls3 = 0;
-          try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls3 += e.value; }).observe({type: 'layout-shift'}); } catch { /* no API */ }
+          window.__cls3 = 0; window.__cls3e = [];
+          const desc = n => n ? `${n.nodeName}${n.id ? '#' + n.id : ''}.${String(n.className || '').split(' ').slice(0, 2).join('.')}` : '?';
+          try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) { window.__cls3 += e.value; window.__cls3e.push({v: +e.value.toFixed(4), at: Math.round(e.startTime), src: e.sources.map(s => [desc(s.node), [s.previousRect.x, s.previousRect.y, s.previousRect.width, s.previousRect.height].map(Math.round), [s.currentRect.x, s.currentRect.y, s.currentRect.width, s.currentRect.height].map(Math.round)])}); } }).observe({type: 'layout-shift'}); } catch { /* no API */ }
         });
         await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
         await page.waitForSelector('#desk-v2 .dv-row');
@@ -871,11 +888,11 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
         await page.locator('#dv-watchpanel .dw-row').first().screenshot({path: path.join(SHOTS, `t531-card-${vp.width}.png`)});
         // CLS 0 across polls (distances, ages and the server order change on every poll)
         await page.mouse.move(vp.width - 5, vp.height - 5);
-        await page.evaluate(() => { window.__cls3 = 0; });
+        await page.evaluate(() => { window.__cls3 = 0; window.__cls3t = Math.round(document.timeline.currentTime); window.__cls3e = []; });
         for (let i = 0; i < 10; i += 1) { await page.evaluate(() => { window.MIA_DESK_POLL.refreshNow('/api/orchestrator/monitor?mode=live&view=desk'); window.MIA_DESK_POLL.refreshNow('/api/orchestrator/desk/watch'); }); await sleep(60); }
         await sleep(300);
         const cls3 = await page.evaluate(() => window.__cls3);
-        assert.ok(cls3 < 0.001, `${tag}: CLS ${cls3} across polls`);
+        assert.ok(cls3 < 0.001, `${tag}: CLS ${cls3} across polls (reset at ${await page.evaluate(() => window.__cls3t)} ms: ${await page.evaluate(() => JSON.stringify(window.__cls3e))})`);
         measures[`${tag} CLS`] = cls3;
         if (vp.width === 1366) {   // T-541 superseded by T-612 (Q4): the fixture's closed trade is not on the desk, folded or not
           assert.equal(await page.locator('#desk-v2 .dv-closedgrp, #desk-v2 .dv-row[data-key^="closed:"]').count(), 0, 'T-612: no closed fold and no closed row');
@@ -901,6 +918,49 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await fetchFixture('/__fixture/watchrows?n=0');
       console.log('[ok] T-531 two-column watch cards, D3-D8, D10');
     }
+});
+// T-883 (root cause of the release gate's "T-531 1366x768: CLS 0.18 across polls" and "T-531 1920x1080: CLS 0.027 across
+// polls", seen only under load): desk-v2.js showed the desk once desk-v2.css had loaded, but the watch cards' desk-watch.css
+// and the alert bar's alerts-fx.css are loaded by their own scripts; when one landed late it restyled the visible desk and
+// moved it. Each sheet is HELD by the test (released by the test, no timer): while it is held the desk stays hidden, and
+// once it is released and applied nothing visible has moved. Fails on the old desk-v2.js (desk visible, CLS > 0).
+C('T-883', async () => {
+  await fetchFixture('/__fixture/watchrows?n=7');
+  await fetchFixture('/__fixture/flood?on=1');
+  for (const [sheet, vp] of [['desk-watch.css', {width: 1366, height: 768}], ['alerts-fx.css', {width: 1920, height: 1080}]]) {
+    const tag = `T-883 ${sheet} ${vp.width}x${vp.height}`;
+    const ctx = await frozenContext({viewport: vp, timezoneId: 'Asia/Kolkata'});
+    const page = await ctx.newPage();
+    page.on('pageerror', e => errors.push(`${tag}: ${e}`));
+    await page.addInitScript(() => {
+      try { localStorage.removeItem('mia-dw-collapsed'); localStorage.setItem('mia-desk-wcards-open', '1'); } catch { /* preference only */ }
+      window.__cls883 = 0; window.__cls883e = [];
+      try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) { window.__cls883 += e.value; window.__cls883e.push([+e.value.toFixed(4), e.sources.map(s => s.node ? `${s.node.nodeName}.${String(s.node.className || '').split(' ')[0]}` : '?')]); } }).observe({type: 'layout-shift'}); } catch { /* no API */ }
+    });
+    let release, requested;
+    const held = new Promise(r => { release = r; }), asked = new Promise(r => { requested = r; });
+    await page.route(`**/${sheet}`, async route => { requested(); await held; await route.continue(); });
+    await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+    await asked;
+    await page.waitForSelector('#desk-v2 .dv-row', {state: 'attached'});
+    await page.waitForFunction(() => document.querySelectorAll('#dv-watchpanel .dw-row').length === 7 && document.querySelector('.dv-alertbar'), null, {timeout: 20000});
+    const hidden = await page.evaluate(() => getComputedStyle(document.getElementById('desk-v2')).visibility);
+    assert.equal(hidden, 'hidden', `${tag}: the desk stays hidden while ${sheet} is loading`);
+    await page.evaluate(() => { window.__cls883 = 0; window.__cls883e = []; });
+    release();
+    await page.waitForSelector('#desk-v2 .dv-row');   // visible: every desk stylesheet has applied
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const cls = await page.evaluate(() => [window.__cls883, window.__cls883e]);
+    measures[`${tag} CLS when the sheet lands`] = cls[0];
+    assert.ok(cls[0] < 0.001, `${tag}: CLS ${cls[0]} when ${sheet} landed ${JSON.stringify(cls[1])}`);
+    assert.equal(await page.evaluate(() => document.getElementById('desk-v2').dataset.cssLoad || ''), '', `${tag}: no stylesheet failed`);
+    await ctx.close();
+  }
+  await fetchFixture('/__fixture/flood?on=0');
+  await fetchFixture('/__fixture/watchrows?n=0');
+  console.log('[ok] T-883 the desk is shown only when its late stylesheets have applied (CLS 0 when they land)');
+});
+C('T-525', async () => {
     {   // T-525 (user 9 Oct 10:30 / 11:00), T-546: a card opens its case file in the centre; its Charts button opens the modal with both charts; stable order; Current / Stop / T1; Track
       await fetchFixture('/__fixture/watchrows?n=7');
       const vp = {width: 1673, height: 908};
@@ -992,6 +1052,8 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await fetchFixture('/__fixture/watchrows?n=0');
       console.log('[ok] T-525 watchlist cards');
     }
+});
+C('T-602', async () => {
     {   // T-602: the desk polls /monitor?view=desk (each entry card's evidence left out) with ONE url shared by desk-v2,
       // alerts-fx and the live-price strip, and reads an idea's evidence from GET /inbox/{event_id} only when its case
       // file opens. While that read is in flight the case file says "loading", never "not in this payload"; a failed
@@ -1028,6 +1090,8 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await ctx.close();
       console.log('[ok] T-602 evidence on card open');
     }
+});
+C('T-585', async () => {
     {   // T-585: with desk v2 on, the hidden old layout starts no poll of its own (status / history / signals / NIFTY and
       // index reads, the health bar, the engine and index-context strips, the option-alert charts). Old behaviour: all
       // of these were requested at load and every 10-60 s although #app is display:none.
@@ -1056,6 +1120,8 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await ctx.close();
       console.log('[ok] T-585 no legacy polls under desk v2');
     }
+});
+C('T-826', async () => {
     {   // T-826: when Insight cannot quote options (Kite session expired, e.g. a login inside the morning token flush)
       // the desk shows ONE banner with the cause; without it every option idea just read BLOCKED (16 Oct).
       await fetchFixture('/__fixture/quotefeed?state=UNAVAILABLE');
@@ -1072,6 +1138,8 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await ctx.close();
       console.log('[ok] T-826 quote-feed banner');
     }
+});
+C('T-856', async () => {
     {   // T-856 (owner 16 Oct: CGPOWER OCT 850 CE twice in "To approve · one row per idea"): two pending events of ONE idea
       // (IDEA, then ACTIVATED) show as one row, on the newest event, which says how many earlier events it replaces.
       await fetchFixture('/__fixture/dupidea?on=1');
@@ -1087,6 +1155,8 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await ctx.close();
       console.log('[ok] T-856 one row per idea');
     }
+});
+C('T-863', async () => {
     {   // T-863 (live 16 Oct: ADANIENT OCT 2650 PE twice under Watching, 'E 0.00 · SL 0.00'): an APPROACHING idea shows
       // ONE Watching row (its live notice while pending, else the idea row) with the level it approaches, never 0.00.
       await fetchFixture('/__fixture/t612?on=1');   // the /ideas list (with the APPROACHING idea i-approach)
@@ -1113,7 +1183,8 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await ctx.close();
       console.log('[ok] T-863 one Watching row per idea');
     }
-    for (const vp of [{width: 1366, height: 768}, {width: 1920, height: 1080}, {width: 390, height: 844}]) {
+});
+    for (const vp of [{width: 1366, height: 768}, {width: 1920, height: 1080}, {width: 390, height: 844}]) C(`${vp.width}x${vp.height}`, async () => {
       const tag = `${vp.width}x${vp.height}`, phone = vp.width <= 700;
       resetAcks(); posts.length = 0;
       const ctx = await frozenContext({viewport: vp, timezoneId: 'Asia/Kolkata'});
@@ -1289,7 +1360,22 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
           window.MIA_DESK_V2.render(false); await new Promise(r => setTimeout(r, 50)); mo.disconnect(); return {n, seen: seen.slice(0, 8)};
         });
         assert.equal(writes.n, 0, `${tag}: an unchanged render wrote ${writes.n} DOM mutations in the list: ${JSON.stringify(writes.seen)}`);
-        // budgets: render time, DOM size
+        // T-883: the deterministic half of the render budget. 15 unchanged renders in one page task force no layout
+        // (Chromium's own LayoutCount): a render that reads geometry after a write (layout thrash), the usual way a desk
+        // render gets slow, fails here on any machine and under any load. (Each render does recalculate style once, on a
+        // clean tree; that count is kept in the measures.)
+        const cdp = await ctx.newCDPSession(page);
+        await cdp.send('Performance.enable');
+        const counts = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.filter(x => ['LayoutCount', 'RecalcStyleCount'].includes(x.name)).map(x => [x.name, x.value]));
+        const c0 = await counts();
+        await page.evaluate(() => new Promise(r => setTimeout(() => { for (let i = 0; i < 15; i += 1) window.MIA_DESK_V2.render(false); r(); }, 0)));
+        const c1 = await counts();
+        await cdp.detach();
+        measures[`${tag} style recalcs in 15 unchanged renders`] = c1.RecalcStyleCount - c0.RecalcStyleCount;
+        assert.equal(c1.LayoutCount - c0.LayoutCount, 0, `${tag}: 15 unchanged renders forced ${c1.LayoutCount - c0.LayoutCount} layouts`);
+        // budgets: render time, DOM size. The 4 ms is a CPU-speed budget: under the gate's parallel load the VM's clocks
+        // (wall and thread CPU alike: a WSL2 guest counts hypervisor steal as running) stretch a 2.6 ms render to 5-7 ms;
+        // T-883 measured it and left it unchanged (isolation proposed on the board ticket).
         const st = await page.evaluate(() => { const s = window.MIA_DESK_V2.stats; const rows = window.MIA_DESK_V2.model().rows.length; const t = []; for (let i = 0; i < 15; i += 1) { const a = performance.now(); window.MIA_DESK_V2.render(false); t.push(performance.now() - a); } t.sort((x, y) => x - y); return {median: t[7], rows, nodes: document.getElementsByTagName('*').length, max: s.maxRenderMs}; });
         measures[`${tag} render median ms (${st.rows} rows)`] = Number(st.median.toFixed(2));
         measures[`${tag} DOM nodes`] = st.nodes;
@@ -1560,10 +1646,10 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       }
       console.log(`[ok] ${tag}`);
       await ctx.close();
-    }
+    });
     // 8 Oct 2026: the status strip stays one row at 1920 in every phase, not only in session: closing auction (index frozen,
     // 15:25 IST) and after the close (16:30 IST, session CLOSED). Fixed clocks, so this can never pass by the time of day.
-    for (const [hm, mode] of [['15:25', 'LIVE'], ['16:30', 'CLOSED']]) {
+    for (const [hm, mode] of [['15:25', 'LIVE'], ['16:30', 'CLOSED']]) C(`strip ${hm} ${mode}`, async () => {
       await fetchFixture(`/__fixture/session?mode=${mode}`);
       const ctx = await frozenContext({viewport: {width: 1920, height: 1080}, timezoneId: 'Asia/Kolkata'}, istAt(hm));
       const page = await ctx.newPage();
@@ -1593,8 +1679,9 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await page.screenshot({path: path.join(SHOTS, `v2-1920-strip-${hm.replace(':', '')}.png`)});
       await ctx.close();
       console.log(`[ok] strip one row at ${hm} ${mode}`);
-    }
     await fetchFixture('/__fixture/session?mode=LIVE');
+    });
+C('T-586', async () => {
     // T-586: push instead of poll. (a) a 'change' new_idea frame on /api/orchestrator/events puts the new idea on the desk
     // within 2 s (the /monitor poll is 15 s away: before T-586 the desk ignored the stream and showed it only at the next
     // poll); the page holds ONE stream (trade-alarm.js and the desk share it, R-110). (b) with the stream down (503) the
@@ -1642,6 +1729,8 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       }
       console.log('[ok] T-586 change event refreshes within 2 s; poll fallback with the stream down');
     }
+});
+C('throwaway Orchestrator', async () => {
     // Optional: the same page against a THROWAWAY Orchestrator (temp DB, no Kite; see tests/e2e/run-smoke.sh for how one is
     // started). Every script is served through the real allow-list and every Review section opens on the real endpoints.
     if (process.env.ORCH_URL) {
@@ -1669,9 +1758,34 @@ const {server, posts, requests, detailCalls, resetAcks} = createServer();
       await page.context().close();
       console.log('[ok] throwaway Orchestrator');
     }
+});
+
+// Runs the named cases in their registered (pre-split) order, then the page-error / external-request checks of the run.
+async function run(part, names) {
+  const known = CASES.map(c => c.name);
+  const unknown = names.filter(n => !known.includes(n)), dup = names.filter((n, i) => names.indexOf(n) !== i);
+  assert.deepEqual([unknown, dup], [[], []], `${part}: unknown or repeated case names`);
+  ({server, posts, requests, detailCalls, resetAcks} = createServer());
+  const {chromium} = require(PW);
+  fs.mkdirSync(SHOTS, {recursive: true});
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  BASE = `http://127.0.0.1:${server.address().port}/`;
+  fetchFixture = p => new Promise(r => http.get(BASE + p.replace(/^\//, ''), res => { res.resume(); res.on('end', r); }));
+  browser = await chromium.launch({headless: true});
+  try {
+    for (const c of CASES.filter(c => names.includes(c.name))) {
+      const t = Date.now();
+      await c.fn();
+      console.log(`[case] ${c.name} ${((Date.now() - t) / 1000).toFixed(1)} s`);
+    }
     assert.deepEqual(errors, [], 'page errors: ' + errors.join('\n'));
     assert.deepEqual(external, [], 'no external requests');
     console.log('measures:', JSON.stringify(measures));
-    console.log(`desk-v2-ui: all assertions passed; screenshots in ${SHOTS}`);
+    console.log(`${part}: all assertions passed (${names.length} cases); screenshots in ${SHOTS}`);
   } finally { await browser.close(); server.close(); }
-})().catch(e => { console.error(e); process.exit(1); });
+}
+module.exports = {caseNames: () => CASES.map(c => c.name), run};
+if (require.main === module) {   // node tests/e2e/desk-v2-cases.cjs --list: the registered names (the T-883 guard reads them)
+  if (process.argv.includes('--list')) console.log(JSON.stringify(CASES.map(c => c.name)));
+  else { console.error('run a part: node tests/e2e/desk-v2-a-ui.cjs (b, c)'); process.exit(2); }
+}

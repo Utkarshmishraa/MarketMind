@@ -303,8 +303,10 @@ ui_aggregate() {   # script count
 ui_deps=""
 if [ -d "$PW_MOD" ] && ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium* >/dev/null 2>&1; then
   ui_n=0
-  # desk-v2-ui takes ~2 min: start it first
-  for f in "$WORK"/tests/e2e/desk-v2-ui.cjs "$WORK"/tests/e2e/*-ui.cjs; do
+  # the desk v2 parts are the longest scripts: register them first. T-883: the one desk-v2-ui.cjs (~210 s alone, ~310 s
+  # under load: the gate's critical path) is now desk-v2-a/b/c-ui.cjs (~70 s each alone), every pre-split case in exactly
+  # one part (tests/ops/test_t883_desk_v2_split_guard.py)
+  for f in "$WORK"/tests/e2e/desk-v2-*-ui.cjs "$WORK"/tests/e2e/*-ui.cjs; do
     n="$(basename "$f" .cjs)"; [ -f "$f" ] || continue; [ -n "${JS[ui-$n]:-}" ] && continue
     ui_n=$((ui_n+1)); job "ui-$n" 1 "" "e2e $n" ui_one "$n" "$f"; ui_deps="$ui_deps ui-$n"
   done
@@ -350,14 +352,18 @@ else job aiadtsc 0 "" "aiad-web typecheck" echo "[SKIP] aiad-web typecheck — n
 FAIL_ORDER=(orch adr8 insight mia1 mia2 mia3 mia4 athena aiad vitest aiadbuild clientbuild cliente2e aiadtsc djs nodetest ops
             watchdog smoke uiagg test-session-export test-session-report test-runtime-perms test-signal-engine-installer)
 
-# T-929: longest chains first (measured 17 Oct under gate load: orchestrator ~460 s of tests in 4 shards, desk-v2-ui ~210 s,
+# T-929: longest chains first (measured 17 Oct under gate load: orchestrator ~460 s of tests in 4 shards, desk-v2-ui ~210 s
+# (T-883: now three parts of ~75-110 s),
 # both next builds then the client e2e ~200 s, mutation floor ~95 s x 2 slots, aiad ~90 s, desk-reramp / alerts-fx ~45-70 s);
 # everything else keeps its table order behind them. Same jobs, only the start order changes.
-FIRST=(orch-plan ui-desk-v2-ui clientbuild aiadbuild cliente2e $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") orch mutation aiad
-       ui-desk-reramp-ui ui-alerts-fx-ui)
-# desk-v2-ui asserts render time and layout shift (CLS) on a real Chromium: under a CPU-starved VM it failed both attempts
-# (17 Oct trial, load average 13). Two slots keep a core free for it; the assertions are unchanged.
-[ -n "${JS[ui-desk-v2-ui]:-}" ] && JW[ui-desk-v2-ui]=2
+FIRST=(orch-plan ui-desk-v2-a-ui ui-desk-v2-b-ui ui-desk-v2-c-ui clientbuild aiadbuild cliente2e
+       $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") orch mutation aiad ui-desk-reramp-ui ui-alerts-fx-ui)
+# The desk parts A and B hold the 1366 / 1920 cases, whose 4 ms render budget is a CPU-speed budget (T-883: the VM's
+# clocks, wall and thread CPU alike, stretch a 2.6 ms render to 5-7 ms under the gate's load; it failed both attempts of
+# a 17 Oct trial at load average 13). Two slots each keep a core free for them; the assertions are unchanged. Part C's
+# layout-shift (CLS) checks no longer depend on load (T-883: the desk is shown only once its stylesheets have applied),
+# so it takes one slot like the other browser scripts.
+for _p in a b; do [ -n "${JS[ui-desk-v2-$_p-ui]:-}" ] && JW[ui-desk-v2-$_p-ui]=2; done
 # CPU priority (T-929): the browser suites assert render time, layout shift (CLS) and timeouts on a real Chromium and
 # failed under the extra parallel load (17 Oct trials: desk-v2-ui "render median 5 ms > 4", "CLS 0.18 across polls").
 # The throughput-only jobs (the parallel-phase pytest runs and the informational mutation floor) therefore run at nice 10:

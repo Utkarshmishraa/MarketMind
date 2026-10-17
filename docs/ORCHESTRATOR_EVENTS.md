@@ -4,7 +4,7 @@ Server side shipped 9 Oct 2026 (T-586). Desk client 17 Oct 2026: `desk-poll.js` 
 (`MIA_DESK_POLL.events`; `new EventSource('/api/orchestrator/events')` from trade-alarm.js gets a facade on it) and a
 250 ms coalescer; desk-v2.js maps each `change` type to its sources (`desk-model.js` `CHANGE_SOURCES`) and re-reads them
 with `refreshNow`, `resync` with `refreshAll`. The poll cadence is unchanged (no slow-down while the stream is healthy yet).
-Tests: `mia/tests/test_t586_desk_push.js`, `tests/e2e/desk-v2-ui.cjs` (T-586 case). Polling stays
+Tests: `mia/tests/test_t586_desk_push.js`, `tests/e2e/desk-v2-a-ui.cjs` (T-586 case; Desk cases in `tests/e2e/desk-v2-cases.cjs`). Polling stays
 the fallback and the source of the data: an event only says *what changed*, never *what it now is*.
 
 Code: `mia/orchestrator/events.py` (bus, store hooks), `mia/orchestrator/api.py` (`/api/orchestrator/events`),
