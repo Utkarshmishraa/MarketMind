@@ -36,6 +36,7 @@ from typing import Any, Callable, Iterable
 
 import market_rates
 import market_schedule
+from insight_data.options import atm_strike
 from orchestrator.ideas.equity import DailyContext, daily_contexts
 from orchestrator.ideas.options import (Contract, bs_price, choose_contract, find_intraday_signal, premium_levels)
 from orchestrator.ideas.params import load_params
@@ -166,8 +167,15 @@ def nice_step(value: float) -> float:
     return 10 * exponent
 
 
+def modelled_token(name: str, session: date) -> int:
+    """T-971: a stable synthetic instrument token for a modelled contract. It was ``hash((name, session))``, which
+    Python salts per process, so the rejected-candidate file differed between runs and between worker processes."""
+    digest = hashlib.sha256(f"{name}|{session.isoformat()}".encode("utf-8")).hexdigest()
+    return int(digest[:15], 16) % (10 ** 9) or 1
+
+
 def modelled_contracts(underlying: str, session: date, spot: float, step: float, lot: int, model: dict) -> list[Contract]:
-    centre = round(spot / step) * step
+    centre = atm_strike(spot, step)   # T-967: the one ATM rule (an exact midpoint goes to the higher strike)
     k = int(model.get("strikes_each_side", 15))
     out = []
     for expiry in modelled_expiries(underlying, session, model):
@@ -179,7 +187,7 @@ def modelled_contracts(underlying: str, session: date, spot: float, step: float,
                 # Include the expiry day: month-only symbols collapse weekly
                 # contracts together, sending later-week pricing to the front week.
                 name = f"{underlying}{expiry:%y%b%d}{strike:g}{side}".upper()
-                out.append(Contract(f"{name}~MODEL", -abs(hash((name, session))) % (10 ** 9) or 1, underlying,
+                out.append(Contract(f"{name}~MODEL", modelled_token(name, session), underlying,
                                     expiry, strike, side, lot))
     return out
 
@@ -243,7 +251,9 @@ def _trade(layer: str, interval: str, symbol: str, family: str, side: str, sessi
 
 
 def horizon_sessions(sessions: list[date], session: date, count: int) -> list[date]:
-    i = sessions.index(session)
+    i = bisect_left(sessions, session)   # sessions are sorted and unique (T-971: was list.index, O(n) per session)
+    if i == len(sessions) or sessions[i] != session:
+        raise ValueError(f"{session} is not a replay session")
     return sessions[i:i + max(1, count)]
 
 
@@ -266,6 +276,7 @@ class Context:
         self.equity = engine.get("equity") or {}
         self.families = set(engine.get("families") or list(STAGED.values()) + list(INTRADAY.values()))
         self.rate = float(self.model.get("risk_free_rate", market_rates.risk_free_rate()))   # T-377: dated config value
+        self.members_memo: dict = {}   # T-971: point-in-time universe per session cutoff (shared by every stock)
 
 
 def _staged_ideas(ctx: Context, underlying: str, prev: DailyContext, bars: list[Bar], contracts: list[Contract],
@@ -278,7 +289,8 @@ def _volume_profile(sessions_bars: dict, sessions: list[date], session: date, pa
     """T-876: the time-of-day volume profile from the last ``relative_volume.sessions`` sessions before ``session`` of
     the same underlying series (None = unknown: no intraday option signal / no immediate staged entry)."""
     n = int((params.get("relative_volume") or {}).get("sessions") or 0)
-    earlier = [s for s in sessions if s < session][-n:] if n > 0 else []
+    k = bisect_left(sessions, session)   # sorted, unique: == [s for s in sessions if s < session][-n:]
+    earlier = sessions[max(0, k - n):k] if n > 0 else []
     return profile_for([b for s in earlier for b in sessions_bars[s]], session, params)
 
 
@@ -346,6 +358,9 @@ def _record_not_evaluated(sink: dict | None, layer: str, symbol: str, session: d
         raise ValueError(f"{layer} {symbol} {session.isoformat()}: {NOT_EVALUATED_REASONS[reason_code]}; "
                          "refusing a backtest that would use a later catalogue (pass a not_evaluated sink to record "
                          "and skip it)")
+    if isinstance(sink, list):   # T-971: per-session events (a worker / the incremental store), aggregated later
+        sink.append((layer, symbol, session.isoformat(), reason_code))
+        return
     key = (layer, symbol, reason_code)
     row = sink.get(key)
     day = session.isoformat()
@@ -355,6 +370,14 @@ def _record_not_evaluated(sink: dict | None, layer: str, symbol: str, session: d
         return
     row["sessions"] += 1
     row["from"], row["to"] = min(row["from"], day), max(row["to"], day)
+
+
+def aggregate_not_evaluated(events: Iterable[tuple[str, str, str, str]], sink: dict) -> dict:
+    """Fold per-session events (layer, symbol, session ISO, reason) into the per-(layer, symbol, reason) rows, in
+    order: the same dict a serial run builds with ``_record_not_evaluated``."""
+    for layer, symbol, day, reason in events:
+        _record_not_evaluated(sink, layer, symbol, date.fromisoformat(day), reason)
+    return sink
 
 
 def not_evaluated_summary(rows: list[dict]) -> dict:
@@ -376,9 +399,28 @@ def _contract_inputs(contract: Contract) -> dict:
             "option_type": contract.option_type, "lot_size": contract.lot_size}
 
 
+Resume = Callable[[dict], "date | None"]
+
+
+def _non_decreasing(values: list) -> bool:
+    return all(a <= b for a, b in zip(values, values[1:]))
+
+
+def _mark(marks: list | None, day: date, trades: list, rejected: list | None) -> None:
+    """T-971: output offsets per producing day, so the incremental store can keep exactly the outputs of the days
+    before its resume point (the row fields themselves are never relied on for that)."""
+    if marks is not None:
+        marks.append((day.isoformat(), len(trades), len(rejected) if rejected is not None else 0))
+
+
 def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callable[[date], str | None],
-                    rejected_candidates: list[dict] | None = None) -> list[dict]:
-    """MODELLED layer for one underlying at one interval (5minute or minute)."""
+                    rejected_candidates: list[dict] | None = None, *, resume: Resume | None = None,
+                    marks: list | None = None) -> list[dict]:
+    """MODELLED layer for one underlying at one interval (5minute or minute).
+
+    T-971 incremental use: ``resume(inputs)`` is called once the inputs are loaded and returns the first session to
+    compute (None = all); earlier sessions are skipped entirely (the caller keeps their stored outputs; it only
+    resumes where no earlier trade's horizon or busy window reaches, see ``replay_lab.backtest.incremental``)."""
     cache, model = ctx.cache, ctx.model
     symbol = nse_symbol(underlying, ctx.config)
     minutes = 5 if interval == "5minute" else 1
@@ -395,14 +437,27 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
     sessions_bars = by_session(raw)
     sessions = sorted(sessions_bars)
     daily_sessions = [c.session for c in contexts]
+    daily_days = [b.session for b in daily]
+    ordered = _non_decreasing(daily_sessions) and _non_decreasing(daily_days)
+    since = resume({"series": raw, "daily": daily, "sessions": sessions}) if resume is not None else None
     trades: list[dict] = []
     busy_until: datetime | None = None
     for session in sessions:
-        prior = [s for s in daily_sessions if s < session]
-        if not prior:
+        if since is not None and session < since:
             continue
-        prev = ctx_by_session[prior[-1]]
-        daily_before = [b for b in daily if b.session < session]
+        _mark(marks, session, trades, rejected_candidates)
+        if ordered:   # T-971: bisect == the list filters below on sorted inputs (was O(n) per session)
+            k = bisect_left(daily_sessions, session)
+            if k == 0:
+                continue
+            prev = ctx_by_session[daily_sessions[k - 1]]
+            daily_before = daily[:bisect_left(daily_days, session)]
+        else:
+            prior = [s for s in daily_sessions if s < session]
+            if not prior:
+                continue
+            prev = ctx_by_session[prior[-1]]
+            daily_before = [b for b in daily if b.session < session]
         # MODELLED is a synthetic premium estimate from the underlying bars. It does not
         # claim that these exact contracts were listed at the historical date, so it must
         # not require a point-in-time NFO catalogue. Use today's lot only for the explicitly
@@ -522,6 +577,13 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
 
     contracts_by_session: dict[date, list[Contract]] = {}
     first_option = None
+    files: dict[str, bool] = {}   # T-971: one existence check per contract, not one per contract per session
+
+    def has_file(tradingsymbol: str) -> bool:
+        if tradingsymbol not in files:
+            files[tradingsymbol] = _has_file(cache, tradingsymbol)
+        return files[tradingsymbol]
+
     for session in sessions:
         cutoff = datetime.combine(session, SESSION_OPEN, IST)
         snapshot = cache.contracts(as_of=cutoff)
@@ -532,7 +594,7 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
             continue
         contracts_by_session[session] = catalogue
         for contract in catalogue:  # only contracts listed at that session's open can enter the replay
-            bars = option_bars(contract) if contract.tradingsymbol in loaded or _has_file(cache, contract.tradingsymbol) else []
+            bars = option_bars(contract) if contract.tradingsymbol in loaded or has_file(contract.tradingsymbol) else []
             if bars:
                 first_option = min(first_option or bars[0].session, bars[0].session)
     if first_option is None:
@@ -700,9 +762,34 @@ def equity_universe(ctx: "Context", symbols: list[str] | None = None) -> list[st
     return [u for u in ctx.cache.underlyings() if nse_symbol(u, ctx.config) == u]  # stocks only
 
 
+def idea_span(idea) -> tuple[str, str | None]:
+    """(entry day, close day or None while still open) of a simulated idea, IST dates (T-971 resume points)."""
+    entry_day = idea.entry_at.astimezone(IST).date().isoformat()
+    if getattr(idea, "status", "ACTIVE") == "ACTIVE":
+        return entry_day, None
+    events = list(getattr(idea, "events", None) or [])
+    closed_at = max((e.at for e in events), default=idea.entry_at)
+    return entry_day, closed_at.astimezone(IST).date().isoformat()
+
+
+def _universe_members(ctx, cutoff: datetime) -> list[str]:
+    """Point-in-time universe at ``cutoff``; memoised per cutoff on a real Context (T-971: it was re-read for every
+    session of every stock, ~2,500 lookups per stock)."""
+    memo = getattr(ctx, "members_memo", None)
+    if memo is None:
+        return total_market_symbols(ctx.cache.root, ctx.config, as_of=cutoff)
+    if cutoff not in memo:
+        memo[cutoff] = frozenset(total_market_symbols(ctx.cache.root, ctx.config, as_of=cutoff))
+    return memo[cutoff]
+
+
 def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | None],
-                  rejected_candidates: list[dict] | None = None, not_evaluated: dict | None = None) -> list[dict]:
-    """EQUITY layer for one stock: the live equity engine on resampled bars, labelled with cash costs."""
+                  rejected_candidates: list[dict] | None = None, not_evaluated: dict | list | None = None, *,
+                  resume: Resume | None = None, marks: list | None = None, spans: list | None = None) -> list[dict]:
+    """EQUITY layer for one stock: the live equity engine on resampled bars, labelled with cash costs.
+
+    T-971: ``resume`` as in ``modelled_trades`` (the simulator then starts at that session, which the caller only
+    allows where no earlier idea is still open); ``spans`` receives every simulated idea's (entry day, close day)."""
     eq, cache = ctx.equity, ctx.cache
     source = str(eq.get("source_interval", "5minute"))
     source_minutes = INTERVAL_MINUTES[source]
@@ -718,12 +805,14 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
     bars = resample(raw, minutes)
     grouped = by_session(bars)
     sessions = sorted(grouped)
+    since = resume({"series": bars, "daily": daily, "sessions": sessions}) if resume is not None else None
+    run_sessions = sessions if since is None else [s for s in sessions if s >= since]
     eligible_sessions = None
     if eq.get("universe", "total_market") == "total_market":
         eligible_sessions = set()
-        for session in sessions:
+        for session in run_sessions:
             cutoff = datetime.combine(session, SESSION_OPEN, IST)
-            members = total_market_symbols(cache.root, ctx.config, as_of=cutoff)
+            members = _universe_members(ctx, cutoff)
             if not members:   # never a later universe: the session is NOT_EVALUATED, recorded, not eligible
                 _record_not_evaluated(not_evaluated, EQUITY, symbol, session, NO_POINT_IN_TIME_UNIVERSE)
                 continue
@@ -733,8 +822,15 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
     notional = float(eq["notional_rupees"])
     trades: list[dict] = []
     # T-871: the backtest keeps measuring bearish (SELL) setups as RESEARCH; the live Equity section is BUY only
-    for idea in simulate_equity(symbol, daily, bars, minutes, sessions, ctx.params,
-                                eligible_sessions=eligible_sessions, allow_sell=True):
+    ideas = simulate_equity(symbol, daily, bars, minutes, run_sessions, ctx.params,
+                            eligible_sessions=eligible_sessions, allow_sell=True)
+    for idea in ideas:
+        if marks is not None or spans is not None:
+            span = idea_span(idea)
+            if spans is not None:
+                spans.append(span)
+            if marks is not None:
+                marks.append((span[0], len(trades), len(rejected_candidates) if rejected_candidates is not None else 0))
         if idea.family not in ctx.families:
             _record_rejection(rejected_candidates, EQUITY, f"{minutes}minute", symbol, idea,
                               "FAMILY_NOT_SELECTED", "idea family is excluded by backtest.engine.families")
@@ -923,49 +1019,92 @@ def regime_labeller(ctx: Context) -> Callable[[date], str | None]:
 def run(config: dict | None = None, root: Path | None = None, symbols: list[str] | None = None,
         intervals: list[str] | None = None, layers: list[str] | None = None,
         progress: Callable[[str], None] | None = None, regime_rows: list | None = None,
-        rejected_candidates: list[dict] | None = None, not_evaluated: list[dict] | None = None) -> list[dict]:
+        rejected_candidates: list[dict] | None = None, not_evaluated: list[dict] | None = None, *,
+        workers: int | None = None, incremental: bool | None = None, full: bool = False,
+        summary: dict | None = None) -> list[dict]:
     """Replay every layer; each trade is annotated with its regime cell. When ``regime_rows`` is a list it receives
     one regime record per traded session (for the gate cache's regime_daily table). When ``not_evaluated`` is a list
-    it receives one row per (layer, symbol, reason) the replay could not evaluate point in time."""
+    it receives one row per (layer, symbol, reason) the replay could not evaluate point in time.
+
+    T-971: the per-symbol work runs in ``workers`` processes (default ``incremental.worker_count``) and is merged in
+    the serial order, so the result is the serial result. With ``incremental`` (default backtest.yaml
+    ``parallel.incremental``, true) MODELLED / EQUITY sub-units resume from the store under the data dir; ``full``
+    ignores the store (and rewrites it). ``rejected_candidates`` may be a list (rows) or an object with
+    ``extend_serialized(lines)`` (the CLI streams them to disk instead of holding them). ``summary`` receives the
+    run's counts and wall time."""
+    from replay_lab.backtest import incremental as inc
+    started = clock_monotonic()
     config = config or load_config()
     root = Path(root or data_root(config) or "")
     cache = Cache(root, config)
     ctx = Context(config, cache)
-    regime = regime_labeller(ctx)
     engine = config.get("engine") or {}
+    par = config.get("parallel") or {}
     intervals = intervals or list(engine.get("underlying_intervals") or ["5minute", "minute"])
     layers = layers or (([REAL_OPTION] if engine.get("real_option", True) else []) + [MODELLED]
                         + ([EQUITY] if ctx.equity.get("enabled") else []))
     universe = symbols or cache.underlyings()
-    trades: list[dict] = []
-    gaps: dict = {}
+    tasks: list[tuple] = []
     if MODELLED in layers or REAL_OPTION in layers:
-        for i, underlying in enumerate(universe, 1):
-            found: list[dict] = []
-            if MODELLED in layers:
-                for interval in intervals:
-                    found += modelled_trades(ctx, underlying, interval, regime, rejected_candidates)
-            if REAL_OPTION in layers:
-                found += real_option_trades(ctx, underlying, regime, rejected_candidates, gaps)
-            trades += found
-            if progress:
-                progress(f"{i}/{len(universe)} {underlying}: {len(found)} trades")
+        tasks += [("FO", u, tuple(intervals), tuple(layers)) for u in universe]
+    stocks: list[str] = []
     if EQUITY in layers and ctx.families & set(EQUITY_FAMILIES):
         stocks = equity_universe(ctx, symbols)
-        for i, symbol in enumerate(stocks, 1):
-            found = equity_trades(ctx, symbol, regime, rejected_candidates, gaps)
-            trades += found
-            if progress and (found or i % 50 == 0 or i == len(stocks)):
-                progress(f"equity {i}/{len(stocks)} {symbol}: {len(found)} trades")
-    if trades:
-        regimes = RegimeContext(ctx)
-        for t in trades:
-            regimes.annotate(t)
-        if regime_rows is not None:
-            regime_rows.extend(regimes.daily_rows(sorted({date.fromisoformat(t["session"]) for t in trades})))
+        tasks += [("EQ", s) for s in stocks]
+    use_store = par.get("incremental", True) if incremental is None else incremental
+    store = {"dir": str(inc.store_dir(root, config)), "key": inc.store_key(config)} if use_store else None
+    workers = workers or inc.worker_count(config)
+    trades: list[dict] = []
+    gaps: dict = {}
+    counts = {"units": len(tasks), "workers": workers, "incremental": bool(store), "full_requested": bool(full),
+              "subunits": {}, "sessions": 0, "computed_sessions": 0}
+    n_fo = sum(1 for t in tasks if t[0] == "FO")
+
+    def merge(i: int, result: dict) -> None:
+        found = result["trades"]
+        trades.extend(found)
+        if rejected_candidates is not None:
+            if hasattr(rejected_candidates, "extend_serialized"):
+                rejected_candidates.extend_serialized(result["rejected"])
+            else:
+                rejected_candidates.extend(json.loads(line) for line in result["rejected"])
+        aggregate_not_evaluated(result["gaps"], gaps)
+        for part in result["parts"]:
+            key = f"{part['mode']}:{part['reason']}"
+            counts["subunits"][key] = counts["subunits"].get(key, 0) + 1
+            counts["sessions"] += part.get("sessions") or 0
+            counts["computed_sessions"] += part.get("computed_sessions") or 0
+        task = result["task"]
+        if progress and task[0] == "FO":
+            progress(f"{i + 1}/{n_fo} {task[1]}: {len(found)} trades")
+        elif progress:
+            j = i + 1 - n_fo
+            if found or j % 50 == 0 or j == len(stocks):
+                progress(f"equity {j}/{len(stocks)} {task[1]}: {len(found)} trades")
+
+    inc.compute_units(config, root, tasks, workers, store, full, merge)
+    import market_schedule
+    market_schedule.pin()
+    try:
+        if trades:
+            regimes = RegimeContext(ctx)
+            for t in trades:
+                regimes.annotate(t)
+            if regime_rows is not None:
+                regime_rows.extend(regimes.daily_rows(sorted({date.fromisoformat(t["session"]) for t in trades})))
+    finally:
+        market_schedule.unpin()
     if not_evaluated is not None:
         not_evaluated.extend(gaps.values())
+    if summary is not None:
+        summary.update(counts, seconds=round(clock_monotonic() - started, 1),
+                       gate_config_version=(store or {}).get("key", {}).get("gate_config_version"))
     return trades
+
+
+def clock_monotonic() -> float:
+    import time as _time
+    return _time.monotonic()
 
 
 def write_trades(trades: list[dict], path: Path) -> None:

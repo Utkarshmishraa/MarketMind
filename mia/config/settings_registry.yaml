@@ -274,6 +274,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'PROVISIONAL (T-496, 17 Oct 2026): value kept after the one-session liquidity study (docs/reviews/2026-10/t496-liquidity-calibration.md); re-scored after 10 more taped sessions.'
 - id: rules.min_option_volume
   group: rules
   source:
@@ -290,6 +291,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'PROVISIONAL (T-496, 17 Oct 2026): value kept after the one-session liquidity study (docs/reviews/2026-10/t496-liquidity-calibration.md); re-scored after 10 more taped sessions.'
 - id: rules.min_option_oi
   group: rules
   source:
@@ -306,6 +308,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'PROVISIONAL (T-496, 17 Oct 2026): value kept after the one-session liquidity study (docs/reviews/2026-10/t496-liquidity-calibration.md); re-scored after 10 more taped sessions.'
 - id: rules.min_days_to_expiry_option
   group: rules
   source:
@@ -5193,6 +5196,9 @@ ignored:
 - file: mia/config/backtest.yaml
   pattern: stats.*
   reason: Regime benchmark symbol for backtest statistics.
+- file: mia/config/backtest.yaml
+  pattern: parallel.*
+  reason: 'How the backtest computes (worker processes, incremental store on/off, T-971); never changes a trade or a statistic.'
 - file: mia/config/backtest.yaml
   pattern: lookup.*
   reason: Backtest lookup cache age; read-only evidence, never decides.

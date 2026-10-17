@@ -163,6 +163,15 @@ def modelled_expiries(underlying: str, session: date, model: dict, months: int =
     return sorted(e for e in {_previous_trading_day(d, holidays) for d in out} if e >= session)
 
 
+def atm_strike(spot: float, step: float) -> float:
+    """T-967: mirror of insight_data.options.atm_strike (the one ATM rule: an exact midpoint goes to the higher strike;
+    Python round() is half-to-even). The engine imports no other service, so the rule is mirrored and parity-tested."""
+    from decimal import ROUND_HALF_UP, Decimal
+
+    units = (Decimal(repr(float(spot))) / Decimal(repr(float(step)))).quantize(Decimal(1), rounding=ROUND_HALF_UP)
+    return float(units * Decimal(repr(float(step))))
+
+
 def nice_step(value: float) -> float:
     if value <= 0:
         return 1.0
@@ -229,7 +238,7 @@ class OptionModel:
         if not expiries:
             return None
         step = nice_step(entry * self.step_pct / 100.0)
-        strike = round(entry / step) * step
+        strike = atm_strike(entry, step)   # T-967: the one ATM rule (an exact midpoint goes to the higher strike)
         opt = "CE" if side == "CE" else "PE"
         close = market_schedule.option_expiry_at(expiries[0])     # T-360: schedule (15:30, XD-007)
         t0 = max((close - entry_ts).total_seconds() / (365 * 86400), 1e-6)

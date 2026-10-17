@@ -3,6 +3,7 @@
     python -m replay_lab.backtest.cli fetch [--symbols RELIANCE NIFTY] [--only day 5minute minute options] [--plan]
     python -m replay_lab.backtest.cli run [--symbols ...] [--intervals 5minute minute]
                                           [--layers REAL_OPTION MODELLED EQUITY] [--gate [--as-of YYYY-MM-DD]]
+                                          [--workers N] [--full] [--no-store]   (T-971: parallel, incremental)
     python -m replay_lab.backtest.cli report [--symbol RELIANCE]
     python -m replay_lab.backtest.cli lookup RELIANCE STAGED_BREAKOUT CE
 
@@ -142,6 +143,47 @@ def gate_report(result: dict, regime_rows: list[dict], version: str, library: di
     return "\n".join(lines)
 
 
+class RejectedWriter:
+    """Streams rejected-candidate lines (already serialized by the workers, in the serial order) to a temporary file
+    and replaces the artifact atomically on a clean exit; on an error the previous artifact stays."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = Path(path)
+        self.tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+        self.count = 0
+
+    def __enter__(self) -> "RejectedWriter":
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.handle = open(self.tmp, "w", encoding="utf-8")
+        return self
+
+    def extend_serialized(self, lines) -> None:
+        for line in lines:
+            self.handle.write(line + "\n")
+            self.count += 1
+
+    def extend(self, rows) -> None:
+        self.extend_serialized(json.dumps(r, separators=(",", ":"), default=str) for r in rows)
+
+    def __exit__(self, kind, value, tb) -> None:
+        self.handle.close()
+        if kind is None:
+            self.tmp.replace(self.path)
+        else:
+            self.tmp.unlink(missing_ok=True)
+
+
+def compute_line(summary: dict) -> str:
+    """One line for the run log and the job result: wall time, workers, and how much was recomputed (T-971)."""
+    if not summary:
+        return "compute: no summary"
+    parts = ", ".join(f"{k} {v}" for k, v in sorted((summary.get("subunits") or {}).items()))
+    return (f"compute {summary.get('seconds')} s with {summary.get('workers')} worker(s), {summary.get('units')} "
+            f"units; {summary.get('computed_sessions')} of {summary.get('sessions')} sub-unit sessions computed "
+            f"({'incremental store' if summary.get('incremental') else 'no store'}"
+            f"{', full requested' if summary.get('full_requested') else ''}): {parts or '-'}")
+
+
 def _report_fetch(summary: dict, config: dict, args) -> int:
     """Exit code and batch result for one fetch run: SESSION_EXPIRED is the single clear exit-77 reason; a run that
     stopped at its budget is a normal resumable night (exit 0); a run inside the blackout deferred itself."""
@@ -184,6 +226,12 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--layers", nargs="*", choices=["REAL_OPTION", "MODELLED", "EQUITY"])
     r.add_argument("--gate", action="store_true", help="also write the T-225 gate cell cache (gate.sqlite3)")
     r.add_argument("--as-of", help="decision date for the gate cells (default: every completed horizon)")
+    r.add_argument("--workers", type=int, default=None,
+                   help="worker processes (default MIA_BACKTEST_WORKERS, else parallel.workers, else min(4, CPUs-1);"
+                        " at most half the CPUs inside market hours)")
+    r.add_argument("--full", action="store_true",
+                   help="recompute every session (ignore the incremental store, then rewrite it)")
+    r.add_argument("--no-store", action="store_true", help="neither read nor write the incremental store")
     p = sub.add_parser("report", help="print the stored statistics")
     p.add_argument("--symbol")
     q = sub.add_parser("lookup", help="what the approval card shows for one idea")
@@ -222,15 +270,17 @@ def main(argv: list[str] | None = None) -> int:
         root = _root(config)
         started = clock.monotonic()
         regime_rows: list[dict] = []
-        rejected_candidates: list[dict] = []
         not_evaluated: list[dict] = []
-        trades = engine.run(config, root, args.symbols, args.intervals, args.layers,
-                            progress=lambda line: print(line, flush=True), regime_rows=regime_rows,
-                            rejected_candidates=rejected_candidates, not_evaluated=not_evaluated)
         data = config.get("data") or {}
+        summary: dict = {}
+        # T-971: rejected candidates stream to disk in the serial order (they were held in memory for the whole run)
+        with RejectedWriter(root / data.get("rejected_candidates_file", "backtest/rejected_candidates.jsonl")) as rows:
+            trades = engine.run(config, root, args.symbols, args.intervals, args.layers,
+                                progress=lambda line: print(line, flush=True), regime_rows=regime_rows,
+                                rejected_candidates=rows, not_evaluated=not_evaluated, workers=args.workers,
+                                incremental=False if args.no_store else None, full=args.full, summary=summary)
+        print(compute_line(summary), flush=True)
         engine.write_trades(trades, root / data.get("trades_file", "backtest/trades.jsonl"))
-        engine.write_rejected_candidates(
-            rejected_candidates, root / data.get("rejected_candidates_file", "backtest/rejected_candidates.jsonl"))
         validation = load_validation()
         meta = {"costs_version": load_costs()["config_version"], "ideas_version": load_params()["config_version"],
                 "horizon_sessions": (validation.get("labelling") or {}).get("horizon_sessions"),
@@ -247,7 +297,7 @@ def main(argv: list[str] | None = None) -> int:
         print(gap_line, flush=True)
         from batch_scheduler.result import report as job_report
         job_report(len(trades), len(trades), None,
-                   detail=f"{len(trades)} trades replayed, statistics written; {gap_line}")
+                   detail=f"{len(trades)} trades replayed, statistics written; {gap_line}; {compute_line(summary)}")
         if not trades:   # T-252: an empty replay is a failed night, not a success with empty statistics
             print("FAILED: the replay produced no trades (history missing for the configured universe?)",
                   file=sys.stderr, flush=True)
