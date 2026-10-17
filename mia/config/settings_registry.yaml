@@ -5389,6 +5389,9 @@ ignored:
 - file: mia/config/market_context.yaml
   pattern: serve_while_refreshing_seconds
   reason: 'Market-context plumbing (T-966): how long a recent answer is shown with its real age while one background read refreshes it.'
+- file: mia/config/market_context.yaml
+  pattern: warm_interval_seconds
+  reason: 'Market-context plumbing (T-968): how often the session-hours warm-up refreshes the shared cache.'
 - file: mia/config/insight_signals.yaml
   pattern: change_window
   reason: Insight analytics change window (information only).

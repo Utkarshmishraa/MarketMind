@@ -14,6 +14,8 @@ engine_timeout_seconds: 1.5   # the ATR lookup is optional and must not slow the
 cache_seconds: 15             # server-side cache per symbol (several browsers, one fetch)
 serve_while_refreshing_seconds: 120   # T-966: a good answer older than cache_seconds but younger than this is returned at
                               # once (with its real age) while ONE background read refreshes it; older = the read waits
+warm_interval_seconds: 60     # T-968: in session hours only, the Orchestrator refreshes NIFTY + BANKNIFTY this often so a
+                              # Desk open after a quiet spell is served from the cache (switch MARKET_CONTEXT_WARM_ENABLED)
 
 # Freshness. A number is "live" only when the source says so and it is younger than stale_after_seconds; anything
 # else is shown with its source label and marked stale.

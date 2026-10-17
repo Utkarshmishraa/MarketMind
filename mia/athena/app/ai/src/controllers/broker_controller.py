@@ -12,6 +12,10 @@ router = APIRouter()
 
 @router.get('/broker/kite/dashboard/indices')
 def dashboard_indices():
+    """T-965: the index CATALOGUE (which NSE indices exist and which have a verified member list), returned as
+    dashboard_market.catalogue builds it from Insight's instrument master. Not index levels: those come only from
+    Insight's index-levels route, read through the Orchestrator's relay of it (verdict + age). Athena serves
+    no index-level route (guard: tests/test_t965_index_data_owner.py)."""
     from src.services.market_data.dashboard_market import catalogue
     try: return catalogue()
     except Exception as error: raise HTTPException(503, 'Index catalogue unavailable; check broker connection') from error
