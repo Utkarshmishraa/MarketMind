@@ -59,6 +59,8 @@ services:
         COPY config/ /opt/mia/config/
         COPY docs/ /opt/mia/docs/
         COPY orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js
+        # T-960: alerts-fx.js requires desk-format.js (one IST formatter); every module it requires is copied (tests/ops guard)
+        COPY orchestrator/dashboard/desk-format.js /opt/mia/orchestrator/dashboard/desk-format.js
         ARG MARKETMIND_BUILD_SHA
         ARG ATHENA_INTERNAL_URL=http://athena:8000
         ARG ORCHESTRATOR_INTERNAL_URL=http://orchestrator:8001
@@ -76,6 +78,7 @@ services:
         COPY --from=build --chown=node:node /opt/mia/config /opt/mia/config
         COPY --from=build --chown=node:node /opt/mia/docs /opt/mia/docs
         COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/alerts-fx.js /opt/mia/orchestrator/dashboard/alerts-fx.js
+        COPY --from=build --chown=node:node /opt/mia/orchestrator/dashboard/desk-format.js /opt/mia/orchestrator/dashboard/desk-format.js
         RUN mkdir -p /opt/mia/athena/app/client/.next/cache && chown -R node:node /opt/mia/athena/app/client/.next
         USER node
         CMD ["npm", "start", "--", "--hostname", "0.0.0.0", "--port", "3000"]
