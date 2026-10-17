@@ -14,7 +14,7 @@ export const QUESTIONS = [
   { id: 'q3', title: 'Is it liquid, and what does it cost?', short: 'Liquidity & cost', sub: 'bid/ask, spread per lot, lots' },
   { id: 'q5', title: 'How is the index moving?', short: 'Index move', sub: 'numbers first; chart on request' },
   // T-895: "What do the rules read?" (q4) merged into Reference: unvalidated rule readings are reference, not a main answer
-  { id: 'ref', title: 'What do the rules read? Reference', short: 'Rules · Reference', sub: 'rule readings (unvalidated), radar, flow, paper bot' },
+  { id: 'ref', title: 'What do the rules read? Reference', short: 'Rules · Reference', sub: 'rule readings (unvalidated), radar, flow' },
 ];
 export const QUESTION_IDS = QUESTIONS.map(q => q.id);
 const QUESTION_ALIAS = { q4: 'ref' };   // old deep links to the rules question land on Reference
@@ -43,7 +43,7 @@ export const CHART_ENDPOINTS = ['smart-oi/trend', 'smart-oi/dates', 'option-char
   'buildup-lab/strikes', 'buildup-lab/timeline', 'buildup-lab/dates', 'price-vs-oi/data', 'price-vs-oi/dates'];
 
 const BAND = ['market/session', 'market/indices', 'fyers/status', 'oi/analytics', 'signals/atm-signals', 'signals/smart-money', 'context-config'];
-const BY_QUESTION = { q1: [], q2: [], q3: ['market/option-chain'], q5: [], ref: ['signals/decision', 'tracker/dashboard', 'tracker/history'] };
+const BY_QUESTION = { q1: [], q2: [], q3: ['market/option-chain'], q5: [], ref: ['signals/decision'] };
 const BY_DRAWER = {
   oi: [], oiTable: [], matrix: [],
   lab: ['buildup-lab/dates', 'buildup-lab/strikes', 'buildup-lab/timeline'],

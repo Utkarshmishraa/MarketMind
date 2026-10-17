@@ -22,8 +22,6 @@ async function mockInsight(page: Page) {
   await page.route('**/api/market-insight/signals/decision/NIFTY*', route => route.fulfill(json(F.DECISION)));
   await page.route('**/api/market-insight/market/option-chain/NIFTY*', route => route.fulfill(json(F.CHAIN)));
   await page.route('**/api/market-insight/confluence/NIFTY*', route => route.fulfill(json(F.CONFLUENCE)));
-  await page.route('**/api/market-insight/tracker/dashboard*', route => route.fulfill(json(F.TRACKER)));
-  await page.route('**/api/market-insight/tracker/history*', route => route.fulfill(json(F.TRACKER_HISTORY)));
 }
 
 async function sideways(page: Page, root: string) {
@@ -77,7 +75,7 @@ for (const width of [1280, 1673]) {
     await page.keyboard.press('Escape');
 
     await page.locator('[aria-label="Questions"] [data-q="ref"]').click();
-    for (const name of ['Radar score breakdown (reference', 'OI-change premium flow (UNCALIBRATED)', 'Smart trade bot (paper trading) · not applicable']) {   // T-898: was 'Seller view'
+    for (const name of ['Radar score breakdown (reference', 'OI-change premium flow (UNCALIBRATED)']) {   // T-898: was 'Seller view'
       const section = page.locator('details').filter({has: page.locator('summary').getByText(name, {exact: false})});
       await section.locator('summary').click();
       expect(await sideways(page, 'details[open]'), `${name} fits without sideways scroll`).toEqual([]);

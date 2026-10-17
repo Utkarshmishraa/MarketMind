@@ -7,7 +7,6 @@ import { ConfluenceView } from '../components/market-insight/OptionConfluenceTab
 import { IndexChartView } from '../components/market-insight/IndexChartTab.jsx';
 import { OptionChartView } from '../components/market-insight/OptionChartTab.jsx';
 import { SignalBlock } from '../components/market-insight/SignalRadarTab.jsx';
-import { TrackerView } from '../components/market-insight/TradeTrackerTab.jsx';
 import { OiSymbolBlock } from '../components/market-insight/OiAnalyticsTab.jsx';
 import { StrikeLabView } from '../components/market-insight/StrikeLabTab.jsx';
 import { PriceVsOiView } from '../components/market-insight/PriceVsOiTab.jsx';
@@ -39,7 +38,6 @@ const SCREENS = {
   optionChart: () => R(<OptionChartView symbol="NIFTY" setSymbol={noop} optionType="CE" setOptionType={noop} strike={25000} setStrike={noop}
     active={F.q(F.ACTIVE)} candles={F.q(F.CANDLES)} atm={atm} {...base} />),
   radar: () => R(<SignalBlock symbol="NIFTY" sig={F.DECISION} spot={25010.5} loading={false} {...base} />),
-  tracker: () => R(<TrackerView dash={F.q(F.TRACKER)} history={F.q(F.TRACKER_HISTORY)} atm={atm} {...base} />),
   oi: () => R(<OiSymbolBlock symbol="NIFTY" data={F.OI} loading={false} {...base} />),
   lab: () => R(<StrikeLabView symbols={['NIFTY', 'BANKNIFTY']} mode="LIVE" setMode={noop} range={5} setRange={noop} filter="ALL" setFilter={noop}
     dates={['2026-10-07']} date="2026-10-07" setDate={noop} cols={labCols} idx={0} setIdx={noop} playing={false} setPlaying={noop} isOpen {...base} />),
@@ -55,7 +53,8 @@ export const CHECKLIST = {
   shell: [
     ['Tab: LIVE ATM ± 2 SIGNALS & MATRIX', 'Live ATM ± 2 signals & matrix'], ['Tab: OPTION CONFLUENCE (ATM ± 2)', 'Option confluence (ATM ± 2)'],
     ['Tab: INDEX PINESCRIPT CHART', 'Index chart'], ['Tab: OPTION PINESCRIPT CHART', 'Option chart'], ['Tab: SIGNAL RADAR & TRADE GUIDE', 'Signal radar & trade guide'],
-    ['Tab: SMART TRADE BOT', 'Smart trade bot'], ['Tab: CALL vs PUT OI ANALYTICS', 'Call vs put OI analytics'], ['Tab: STRIKE BUILDUP LAB', 'Strike buildup lab'],
+    // T-895: the original paper bot (SMART TRADE BOT tab) is removed: MarketMind never trades (lead review, R-107)
+    ['Tab: CALL vs PUT OI ANALYTICS', 'Call vs put OI analytics'], ['Tab: STRIKE BUILDUP LAB', 'Strike buildup lab'],
     ['Tab: PRICE vs OI MATRIX', 'Price vs OI matrix'], ['Tab: SMART OI TRENDS', 'Smart OI trends'], ['Tab: OPTION CHAIN MATRIX', 'Option chain matrix'],
     ['Tab: SMART MONEY & WALLS', 'Smart money & walls'],
   ],
@@ -103,13 +102,6 @@ export const CHECKLIST = {
     ['NET CREDIT (MAX PROFIT)', 'No strategy suggestion, target, stop or probability is shown here (T-898).'], ['SAFETY CUSHION', 'No strategy suggestion, target, stop or probability is shown here (T-898).'], ['DAILY THETA DECAY', 'No strategy suggestion, target, stop or probability is shown here (T-898).'], ['MAX RISK (DEFINED)', 'No strategy suggestion, target, stop or probability is shown here (T-898).'],
     ['Target Exit', 'No strategy suggestion, target, stop or probability is shown here (T-898).'], ['Stop Loss', 'No strategy suggestion, target, stop or probability is shown here (T-898).'], ['Seller rationale', 'No strategy suggestion, target, stop or probability is shown here (T-898).'], ['MARKET REGIME', 'Rule readings (UNCALIBRATED)'],
     ['CONFIDENCE / CERTAINTY', 'Agreement index: 25 / 100'], ['EXECUTION TIP', 'Decision support only']],
-  tracker: [['INSTITUTIONAL SMART TRADE BOT', 'Smart trade bot (paper trading)'], ['RUNNING / PAUSED / CIRCUIT BREAKER', 'Not applicable'], ['DAY P&L / Limit', 'Day P&L / limit'],
-    ['CONCURRENCY', 'Concurrency'], ['NET COMBINED P&L (AFTER BROKERAGE)', 'Net combined P&L (after brokerage)'], ['OVERALL WIN RATE & EXPECTANCY', 'Win rate & expectancy'],
-    ['BUYER REGIME PROFIT', 'Buyer rule P&L'], ['SELLER REGIME PROFIT', 'Seller rule P&L'], ['CATEGORY-WISE P&L BY INDEX', 'Category-wise P&L by index'],
-    ['TIME-OF-DAY SESSION PERFORMANCE', 'Time-of-day session performance (net P&L)'], ['MORNING (09:15 - 11:30)', 'Morning (09:15 - 11:30)'],
-    ['MIDDAY (11:30 - 13:30)', 'Midday (11:30 - 13:30)'], ['AFTERNOON (13:30 - 15:35)', 'Afternoon (13:30 - 15:35)'], ['ACTIVE LIVE POSITIONS', 'Active live positions'],
-    ['ADAPTIVE LEARNING & QUALITY GATES', 'Adaptive learning & quality gates'], ['COMPLETED TRADES JOURNAL', 'Completed trades journal'], ['Journal: Symbol … Exit Reason', 'Exit reason'],
-    ['Journal: Peak (MFE) / Max DD (MAE)', 'Max DD (MAE)'], ['ATM ± 2 table in the bot tab', 'Live ATM ± 2 signals & strike matrix']],
   oi: [['Symbol + source badge', 'KITE · KITE_LIVE'], ['SPOT', 'SPOT: 25,010.5'], ['PUT / CALL RATIO (PCR)', 'Put / call ratio (PCR) · recorded ATM ±20 window'],
     ['PCR bias text', 'Balanced range (UNCALIBRATED ≥ 1.20 / ≤ 0.80)'], ['WRITER PRESSURE', 'OI share (calls : puts)'], ['x% PE : y% CE', 'calls 47.2 % : puts 52.8 %'],
     ['PUT SUPPORT WALL', 'Largest put OI'], ['Strength: x Contracts', 'OI 95.00 L units'], ['CALL RESISTANCE WALL', 'Largest call OI'],
@@ -178,7 +170,6 @@ export const LOCATIONS = {
   indexChart: { q: 'q5', drawer: 'indexChart', where: 'Q5 How is the index moving? · Index chart drawer' },
   optionChart: { q: 'q3', drawer: 'optionChart', where: 'Q3 Is this option liquid? · 5-minute option chart drawer' },
   radar: { q: 'ref', where: 'Reference · Radar score breakdown (collapsed)' },
-  tracker: { q: 'ref', where: 'Reference · Smart trade bot (collapsed)' },
   oi: { q: 'q1', drawer: 'oi', where: 'Q1 Where is open interest concentrated? · OI timeline and strike OI drawer' },
   lab: { q: 'q2', drawer: 'lab', where: 'Q2 Who is building positions? · Strike build-up lab drawer' },
   pvo: { q: 'q3', drawer: 'pvo', where: 'Q3 Is this option liquid? · Price vs OI drawer' },
@@ -203,7 +194,7 @@ describe('field checklist, v2 layout: every field is reachable at its new locati
   it('every checklist screen has a location (none dropped) and the count is unchanged', () => {
     expect(Object.keys(LOCATIONS).sort()).toEqual(Object.keys(CHECKLIST).sort());
     const total = Object.values(CHECKLIST).reduce((n, rows) => n + rows.length, 0);
-    expect(total).toBeGreaterThanOrEqual(290);
+    expect(total).toBeGreaterThanOrEqual(270);   // T-895: 20 paper-bot fields removed with the bot
   });
 
   for (const [screen, rows] of Object.entries(CHECKLIST)) {

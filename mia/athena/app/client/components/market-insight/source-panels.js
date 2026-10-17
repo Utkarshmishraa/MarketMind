@@ -5,7 +5,6 @@ export const SOURCE_PANELS = [
   ['index-chart', 'Index chart'],
   ['option-chart', 'Option chart'],
   ['signals', 'Signal radar & trade guide'],
-  ['trade-tracker', 'Smart trade bot'],
   ['oi-analytics', 'Call vs put OI analytics'],
   ['strike-lab', 'Strike buildup lab'],
   ['price-vs-oi', 'Price vs OI matrix'],

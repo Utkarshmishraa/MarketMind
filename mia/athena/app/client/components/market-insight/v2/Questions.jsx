@@ -49,15 +49,15 @@ export function MiCard({ name, title, info, infoLabel, st, data, staleAfter, tag
 }
 
 /** The answer card: the question, its facts (stacked), the drawers it opens and the Learn line when Learn is on. */
-function AnswerCard({ id, ctx, facts, drawers = [], extra = null, query }) {
+function AnswerCard({ id, ctx, facts, chips = null, drawers = [], extra = null, query, noDelta = false }) {
   const st = cardState(query, ctx);
   const teach = TEACH[id] || TEACH.ref;
-  const delta = id === 'q5' ? null : SAME_DAY.has(id) ? (ctx.windowText || 'since the first snapshot of the session') : ctx.baselineText;
+  const delta = id === 'q5' || noDelta ? null : SAME_DAY.has(id) ? (ctx.windowText || 'since the first snapshot of the session') : ctx.baselineText;
   return (
     <MiCard name="answer" title={qTitle(id)} st={st} data={query?.data} staleAfter={ctx.staleAfter} className={s.answerCard}
       info={<>{id === 'ref' ? `${TEACH.q4.why} ` : ''}{teach.why} {teach.learn} <span className={s.terms}>Terms: {teach.terms.map(t => <Term key={t} id={t} onOpen={ctx.actions.openTerm} />)}</span> Readings are context, never a recommendation.</>}>
       <Facts items={facts} tour={ctx.tourTarget === 'answer'} />
-      {delta ? <p className={s.delta}>Δ {delta}</p> : null}
+      {delta || chips ? <p className={s.delta}>{chips}{chips && delta ? ' ' : ''}{delta ? `Δ ${delta}` : ''}</p> : null}
       {ctx.learn ? <p className={s.learnLine}><strong>Learn:</strong> {teach.learn}</p> : null}
       <div className={`${s.tools} ${ctx.tourTarget === 'drawers' ? s.tourTarget : ''}`} data-tour="drawers">
         {drawers.map(d => <DrawerLauncher key={d} id={d} onOpen={ctx.actions.openDrawer} />)}
@@ -598,12 +598,16 @@ export function RefView({ ctx }) {
     { label: 'Rules met', value: `${met.length} / ${rows.length}`, sub: 'UNVALIDATED', title: 'ATM ±2 strikes showing a rule pattern; no rule here has a measured edge' },
     { label: 'Agreement', value: isNum(d.agreement_index) ? `${Math.round(d.agreement_index)} / 100` : DASH, sub: 'not a probability', title: `Rule agreement index: ${d.agreement_note || AGREEMENT_NOTE}` },
     { label: 'Confluence', value: isNum(d.confluence_score) ? fixed(d.confluence_score, 1) : DASH, sub: UNCALIBRATED, title: 'Corridor confluence (uncalibrated) / 100' },
-    { label: 'Direction', value: d.direction || DASH, sub: UNCALIBRATED,
-      title: `${d.direction || DASH} (${UNCALIBRATED} ≥ ${dcut.direction_bullish_at_least ?? 60} / ≤ ${dcut.direction_bearish_at_most ?? 40}) · ${d.operational_state || DASH} · ${d.regime_title || ''}` },
+    { label: 'Window', value: /\d\d:\d\d/.exec(ctx.windowText || '')?.[0] || DASH, sub: `Δ ${ctx.windowText}` },
   ];
+  // T-895 (lead review): a direction from an unmeasured, UNCALIBRATED score is never shown as a large value: a 12 px chip
+  const lean = d.direction && d.direction !== 'NEUTRAL' ? `score leans ${String(d.direction).toLowerCase()} · not measured` : 'score neutral · not measured';
+  const leanChip = (
+    <span className={s.weak} data-direction title={`Direction ${d.direction || DASH} (${UNCALIBRATED} ≥ ${dcut.direction_bullish_at_least ?? 60} / ≤ ${dcut.direction_bearish_at_most ?? 40}) · ${d.operational_state || DASH} · ${d.regime_title || ''}. No measured edge.`}>{lean}</span>
+  );
   const weights = d.factor_notes?.weights_pct || {};
   return (
-    <View answer={<AnswerCard id="ref" ctx={ctx} facts={facts} drawers={['matrix', 'confluence']} query={data.atm} />} side={
+    <View answer={<AnswerCard id="ref" ctx={ctx} facts={facts} chips={leanChip} noDelta drawers={['matrix', 'confluence']} query={data.atm} />} side={
       <MiCard name="cutoffs" testid="mi-rule-cutoffs" className={s.grow1} title="Cut-offs" st={cardState(data.atm, ctx)} data={entry || data.atm?.data} staleAfter={ctx.staleAfter}
         info={<>Cut-offs {UNCALIBRATED}: rule score ≥ {cut.rule_score_min ?? 65} (≤ {100 - (cut.rule_score_min ?? 65)}), or ≥ {cut.short_buildup_score_min ?? 55} for a short build-up pattern; band HIGH ≥ {cut.band_high_at_least ?? 85}, MEDIUM ≥ {cut.band_medium_at_least ?? 70}; direction ≥ {dcut.direction_bullish_at_least ?? 60} / ≤ {dcut.direction_bearish_at_most ?? 40}; PCR votes ≥ {fixed(dcut.pcr_bullish_above ?? PCR_BAND.bullishAbove, 2)} / ≤ {fixed(dcut.pcr_bearish_below ?? PCR_BAND.bearishBelow, 2)}. No primary source; nothing fitted to outcomes.</>}>
         <div className={s.cutList} data-viz="cutoffs">
@@ -639,7 +643,7 @@ export function RefView({ ctx }) {
         </div>
       </MiCard>
       <MiCard name="more" title="Reference folds" st={decSt} data={d} staleAfter={ctx.staleAfter}
-        info={`Kept for comparison, not used in session. Radar weights (uncalibrated): ${Object.keys(weights).length ? Object.entries(weights).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(' · ') : DASH}. Factor scores: ${d.factors ? Object.entries(d.factors).map(([k, v]) => `${k.replace(/_score$/, '').replace(/_/g, ' ')} ${isNum(v) ? v : 'not scored'}`).join(' · ') : DASH}. The rule agreement index is a different number from the flow agreement index.`}>
+        info={`Kept for comparison, not used in session (T-895: the original paper bot is removed; MarketMind never trades). Radar weights (uncalibrated): ${Object.keys(weights).length ? Object.entries(weights).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(' · ') : DASH}. Factor scores: ${d.factors ? Object.entries(d.factors).map(([k, v]) => `${k.replace(/_score$/, '').replace(/_/g, ' ')} ${isNum(v) ? v : 'not scored'}`).join(' · ') : DASH}. The rule agreement index is a different number from the flow agreement index.`}>
         <details className={s.details} data-fold title={`from ${OLD_TAB.signals}`}>
           <summary>Radar score breakdown (reference, {UNCALIBRATED})</summary>
           <p className={s.caveat}>Its strategy cards are removed (T-898): no strategy suggestion here. MarketMind&apos;s ideas are long options only.</p>
@@ -650,11 +654,6 @@ export function RefView({ ctx }) {
           <summary>OI-change premium flow ({UNCALIBRATED})</summary>
           <p className={s.caveat}>Flow agreement index {isNum(data.smartMoney?.data?.agreement_index) ? `${Math.round(data.smartMoney.data.agreement_index)} / 100` : DASH}: not a probability.</p>
           <SmartMoneyBlock symbol={ctx.symbol} sm={data.smartMoney?.data} error={data.smartMoney?.error} loading={data.smartMoney?.loading} oiData={data.oi?.data} session={ctx.session} now={ctx.now} />
-        </details>
-        <details className={s.details} data-fold title={`from ${OLD_TAB['trade-tracker']}`}>
-          <summary>Smart trade bot (paper trading) · not applicable</summary>
-          <p className={s.caveat}>The original paper bot, read-only. MarketMind never trades.</p>
-          {ctx.renderers.tracker({ atm: data.atm, session: ctx.session, now: ctx.now, onOpenChart: ctx.actions.openChart, compact: true })}
         </details>
       </MiCard>
     </View>

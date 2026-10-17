@@ -35,8 +35,6 @@ async function mockInsight(page: Page) {
   await page.route('**/api/market-insight/signals/decision/NIFTY*', route => route.fulfill(json(F.DECISION)));
   await page.route('**/api/market-insight/market/option-chain/NIFTY*', route => route.fulfill(json(F.CHAIN)));
   await page.route('**/api/market-insight/confluence/NIFTY*', route => route.fulfill(json(F.CONFLUENCE)));
-  await page.route('**/api/market-insight/tracker/dashboard*', route => route.fulfill(json(F.TRACKER)));
-  await page.route('**/api/market-insight/tracker/history*', route => route.fulfill(json(F.TRACKER_HISTORY)));
 }
 
 const screenText = (page: Page) => page.getByTestId('market-insight-screen').innerText();
@@ -87,8 +85,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
       await expect(cut).toContainText(part);
     }
     await expect(q4.getByText('MEDIUM · UNCALIBRATED')).toBeVisible();
-    await expect(q4.locator('[data-testid="mi-facts"]')).toContainText('BULLISH');
-    await expect(q4.locator('[data-testid="mi-facts"]')).toContainText('UNCALIBRATED');
+    await expect(q4.locator('[data-direction]')).toHaveText('score leans bullish · not measured');   // T-895: a small chip, never a large verdict
     await expect(cut).toContainText('Direction ≥ 60 / ≤ 40');
     await page.keyboard.press('Escape');
 

@@ -362,7 +362,7 @@ describe('context band and questions', () => {
     expect(text(view({ q: 'q4' }))).toBe(t);                                      // old deep links land on Reference
     // T-898 (audit M25b): was 'Rule match (unvalidated): BUY CE 25000'
     for (const part of ['What do the rules read? Reference', 'CE long build-up pattern', 'No rule met', 'Agreement 25 / 100 not a probability',
-      'Rules met 2 / 3 UNVALIDATED', 'Confluence 62.5 UNCALIBRATED', 'Direction BULLISH UNCALIBRATED', 'Direction ≥ 60 / ≤ 40', 'Radar weights (uncalibrated)',
+      'Rules met 2 / 3 UNVALIDATED', 'Confluence 62.5 UNCALIBRATED', 'score leans bullish · not measured', 'Direction ≥ 60 / ≤ 40', 'Window 09:15', 'Radar weights (uncalibrated)',
       'No rule here has a measured edge', 'different number from the flow agreement index', 'MEDIUM · UNCALIBRATED',
       'Cut-offs UNCALIBRATED: rule score ≥ 65 (≤ 35), or ≥ 55 for a short build-up pattern; band HIGH ≥ 85, MEDIUM ≥ 70; direction ≥ 60 / ≤ 40; PCR votes ≥ 1.20 / ≤ 0.80',
       'wall proximity not scored', 'Δ since 09:15 today', 'Flow agreement index 40 / 100: not a probability']) expect(t).toContain(part);
@@ -390,7 +390,7 @@ describe('context band and questions', () => {
     expect(t).toContain('Its strategy cards are removed (T-898)');
     expect(t).not.toMatch(/[Ii]ron condor|Model POP|\b(Sell|Buy) \d/);
     expect(t).toContain("MarketMind's ideas are long options only");
-    expect(t).toContain('NOT APPLICABLE');
+    expect(t).not.toMatch(/Smart trade bot|paper trading/i);   // T-895: the paper-bot fold is removed (R-107)
   });
 
   it('withholds demo / simulated sources during all sessions', () => {

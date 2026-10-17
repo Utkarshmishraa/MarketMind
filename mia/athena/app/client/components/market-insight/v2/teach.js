@@ -52,7 +52,7 @@ export const TEACH = {
     learn: 'A rule match is a condition, not a forecast. Read the reason column, not the score.', terms: ['rule', 'atm'] },
   q5: { why: 'Kite index values from the Insight data service; the index has no volume, so its VWAP is unavailable (D-002).',
     learn: 'Numbers answer the question; the chart is reference, on request.', terms: ['vol', 'wall', 'frozen'] },
-  ref: { why: 'Material kept for comparison, not used in session.', learn: 'MarketMind ideas are long options only; the original paper bot is not applicable.', terms: ['kite'] },
+  ref: { why: 'Material kept for comparison, not used in session.', learn: 'MarketMind ideas are long options only.', terms: ['kite'] },
 };
 
 /** Band card "why?" text, keyed by card id. */

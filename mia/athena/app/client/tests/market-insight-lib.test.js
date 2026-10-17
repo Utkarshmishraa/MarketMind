@@ -15,7 +15,7 @@ describe('relay allow-list', () => {
     expect(insightRelayPath(['signals', 'atm-signals'])).toBe('/api/signals/atm-signals');
     expect(insightRelayPath(['confluence', 'BANKNIFTY'], '?range=3')).toBe('/api/confluence/BANKNIFTY?range=3');
     expect(insightRelayPath(['buildup-lab', 'timeline', 'NIFTY'], '?range=5&trade_date=2026-10-06')).toBe('/api/buildup-lab/timeline/NIFTY?range=5&trade_date=2026-10-06');
-    expect(insightRelayPath(['tracker', 'dashboard'])).toBe('/api/tracker/dashboard');
+    expect(insightRelayPath(['tracker', 'dashboard'])).toBeNull();   // T-895: the paper-bot relay is removed with the bot
   });
 
   it('refuses write paths, unknown paths and traversal', () => {

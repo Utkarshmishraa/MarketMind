@@ -4,7 +4,6 @@ import { PriceVsOiView } from '../components/market-insight/PriceVsOiTab.jsx';
 import { OptionChartView } from '../components/market-insight/OptionChartTab.jsx';
 import { IndexChartView } from '../components/market-insight/IndexChartTab.jsx';
 import { ConfluenceView } from '../components/market-insight/OptionConfluenceTab.jsx';
-import { TrackerView } from '../components/market-insight/TradeTrackerTab.jsx';
 import * as F from './market-insight-fixtures.js';
 
 // T-392: SIMULATED data and fixture-bound renderers for the Market insight v2 page (shared by the field checklist and
@@ -25,7 +24,6 @@ export const FIXTURE_RENDERERS = {
     active={F.q(F.ACTIVE)} candles={F.q(F.CANDLES)} atm={atm} {...base} />,
   indexChart: () => <IndexChartView symbol="NIFTY" setSymbol={noop} interval={5} setInterval={noop} data={F.SMART_OI} loading={false} {...base} />,
   confluence: () => <ConfluenceView symbol="NIFTY" range={2} filter="ALL" data={F.CONFLUENCE} loading={false} setSymbol={noop} setRange={noop} setFilter={noop} {...base} />,
-  tracker: () => <TrackerView dash={F.q(F.TRACKER)} history={F.q(F.TRACKER_HISTORY)} atm={atm} {...base} />,
 };
 
 export const V2_DATA = {

@@ -20,7 +20,6 @@ const ALLOWED = [
   new RegExp(`^price-vs-oi/(data|dates)/${SYMBOL}$`),
   /^fyers\/status$/,
   /^provider\/status$/,
-  /^tracker\/(dashboard|history)$/,
 ];
 
 // Query strings are rebuilt from known keys with simple values only (no free text reaches the service).

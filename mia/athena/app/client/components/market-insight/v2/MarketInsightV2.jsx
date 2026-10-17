@@ -21,7 +21,6 @@ import PriceVsOiTab from '../PriceVsOiTab';
 import OptionChartTab from '../OptionChartTab';
 import IndexChartTab from '../IndexChartTab';
 import OptionConfluenceTab from '../OptionConfluenceTab';
-import TradeTrackerTab from '../TradeTrackerTab';
 import { ChainView } from '../OptionChainTab';
 import { insightApi, insightGet } from '../lib/api';
 import { usePoll } from '../usePoll';
@@ -52,7 +51,6 @@ export const DEFAULT_RENDERERS = {
   optionChart: ({ request, atm, session, now, onOpenChart }) => <OptionChartTab request={request} atm={atm} session={session} now={now} onOpenChart={onOpenChart} />,
   indexChart: ({ symbol, session, now }) => <IndexChartTab initialSymbol={symbol} session={session} now={now} />,
   confluence: ({ symbol, session, now, onOpenChart, compact = false }) => <OptionConfluenceTab key={symbol} initialSymbol={symbol} session={session} now={now} onOpenChart={onOpenChart} compact={compact} />,
-  tracker: ({ atm, session, now, onOpenChart, compact = false }) => <TradeTrackerTab atm={atm} session={session} now={now} onOpenChart={onOpenChart} compact={compact} />,
 };
 
 const LEARN_KEY = 'marketmind.mi.v2.learn';

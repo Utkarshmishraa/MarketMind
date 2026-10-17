@@ -174,9 +174,6 @@ export const CANDLES = { success: true, data: { symbol: 'NIFTY', strike: 25000, 
     { time: '09:20', timestamp: '2026-10-07T09:20:00+05:30', open: 116, high: 121, low: 115, close: 120.5, volume: 42000, oi: 7900000 }],
   indicators: {}, signals: [], current_state: {}, source: 'KITE_LIVE', provider: 'KITE' } };
 
-export const TRACKER = { success: true, provider: 'KITE', computed: false, status: 'NOT_APPLICABLE',
-  reason: 'No paper-trading bot in MIA\'s Insight: Insight never trades.', data: { is_active: false, summary: {}, active_positions: [], learning: {}, risk_status: {}, concurrency: { active_count: 0, max_concurrent: 0 } } };
-export const TRACKER_HISTORY = { success: true, provider: 'KITE', computed: false, status: 'NOT_APPLICABLE', reason: 'No paper-trading bot.', data: [] };
 
 // T-392: the read-only config route's answer (app/api/market-insight/context), in its shape. The real values are read
 // from mia/config by tests/market-insight-v2.test.jsx; these are SIMULATED test values.

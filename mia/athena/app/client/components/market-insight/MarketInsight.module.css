@@ -74,8 +74,6 @@
 .compactTable th, .compactTable td { white-space: normal; overflow-wrap: anywhere; padding: 4px 5px; text-align: left; min-width: 0; }
 .compactTable th:first-child, .compactTable td:first-child { width: 104px; }
 .compactConfluence { min-width: 0; }
-.trackerCards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 8px; min-width: 0; }
-.trackerTrade { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-soft); font-size: 12px; overflow-wrap: anywhere; }
 .atmRow td { background: rgba(198, 242, 119, 0.06); }
 .itmCall { background: rgba(240, 189, 103, 0.05); }
 .itmPut { background: rgba(135, 184, 232, 0.05); }

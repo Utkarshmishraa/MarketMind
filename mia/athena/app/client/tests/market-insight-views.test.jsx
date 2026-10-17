@@ -14,7 +14,6 @@ import { PriceVsOiView, pointReading } from '../components/market-insight/PriceV
 import { SmartOiView } from '../components/market-insight/SmartOiTab.jsx';
 import { IndexChartView, indexCandles } from '../components/market-insight/IndexChartTab.jsx';
 import { OptionChartView, ottFor, optionCandles } from '../components/market-insight/OptionChartTab.jsx';
-import { TrackerView } from '../components/market-insight/TradeTrackerTab.jsx';
 import * as F from './market-insight-fixtures.js';
 
 // T-387 native Market Insight views, rendered from SIMULATED payloads in the service's shapes.
@@ -26,7 +25,7 @@ const base = { session: F.OPEN, now: F.NOW };
 
 describe('source panel catalog', () => {
   it('keeps provenance labels for all twelve panels represented in the consolidated screen', () => {
-    expect(SOURCE_PANELS.map(x => x[0])).toEqual(['atm-signals', 'option-confluence', 'index-chart', 'option-chart', 'signals', 'trade-tracker',
+    expect(SOURCE_PANELS.map(x => x[0])).toEqual(['atm-signals', 'option-confluence', 'index-chart', 'option-chart', 'signals',
       'oi-analytics', 'strike-lab', 'price-vs-oi', 'smart-oi', 'chain', 'smart-money']);
   });
 
@@ -201,13 +200,3 @@ describe('index and option charts', () => {
   });
 });
 
-describe('trade tracker', () => {
-  it('shows NOT APPLICABLE with the reason, no bot controls and no invented P&L', () => {
-    const html = renderToStaticMarkup(<TrackerView dash={F.q(F.TRACKER)} history={F.q(F.TRACKER_HISTORY)} atm={F.q(F.ATM)} {...base} />);
-    const t = text(html);
-    expect(t).toContain('NOT APPLICABLE');
-    expect(t).toContain('Insight never trades');
-    expect(t).not.toMatch(/Pause Bot|Enable Bot|Square Off|₹0/);
-    expect(t).toContain('Peak (MFE)');
-  });
-});

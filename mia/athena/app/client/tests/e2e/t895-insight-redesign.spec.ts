@@ -33,8 +33,6 @@ async function mockInsight(page: Page, over: Over = {}) {
   await page.route('**/api/market-insight/signals/decision/NIFTY*', route => route.fulfill(json(F.DECISION)));
   await page.route('**/api/market-insight/market/option-chain/NIFTY*', route => route.fulfill(json(F.CHAIN)));
   await page.route('**/api/market-insight/confluence/NIFTY*', route => route.fulfill(json(F.CONFLUENCE)));
-  await page.route('**/api/market-insight/tracker/dashboard*', route => route.fulfill(json(F.TRACKER)));
-  await page.route('**/api/market-insight/tracker/history*', route => route.fulfill(json(F.TRACKER_HISTORY)));
 }
 
 async function open(page: Page, width: number, height: number, over: Over = {}) {
@@ -320,6 +318,24 @@ test('T-895 every question card shows its freshness; IV is labelled MODEL where 
   await ask(page, 'q3');
   await expect(page.locator('[data-viz="iv-smile"]')).toBeVisible();
   await expect(page.locator('[data-mi-card="iv"] [data-fresh]')).toHaveText('◆ MODEL');
+});
+
+test('T-895 no directional word (BULLISH / BEARISH) renders above 14 px, and the paper bot is gone', async ({page}) => {
+  for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
+    await open(page, width, height);
+    for (const q of TABS) {
+      await ask(page, q);
+      const big = await page.evaluate(() => [...document.querySelectorAll('[data-testid="market-insight-screen"] *')].filter(node => {
+        const el = node as HTMLElement;
+        const own = [...el.childNodes].filter(c => c.nodeType === 3).map(c => c.textContent || '').join(' ');
+        return /\b(BULLISH|BEARISH)\b/i.test(own) && el.checkVisibility() && parseFloat(getComputedStyle(el).fontSize) > 14;
+      }).map(el => `${parseFloat(getComputedStyle(el).fontSize)}px "${(el.textContent || '').trim().slice(0, 40)}"`));
+      expect(big, `${width} ${q}: large directional text`).toEqual([]);
+    }
+  }
+  await ask(page, 'ref');
+  await expect(page.locator('[data-direction]')).toHaveText('score leans bullish · not measured');
+  await expect(page.getByTestId('market-insight-screen')).not.toContainText(/Smart trade bot|paper trading/i);
 });
 
 test('T-895 no layout shift across polls', async ({page}) => {

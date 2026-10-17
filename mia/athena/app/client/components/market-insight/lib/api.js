@@ -52,6 +52,4 @@ export const insightApi = {
   buildupDates: (s, o) => insightGet(`buildup-lab/dates/${sym(s)}`, null, o),
   priceVsOi: (s, strike = null, date = null, interval = 1, o) => insightGet(`price-vs-oi/data/${sym(s)}`, { interval, mode: 'AUTO', strike, trade_date: date }, o),
   priceVsOiDates: (s, o) => insightGet(`price-vs-oi/dates/${sym(s)}`, null, o),
-  trackerDashboard: o => insightGet('tracker/dashboard', null, o),
-  trackerHistory: o => insightGet('tracker/history', { limit: 30 }, o),
 };
