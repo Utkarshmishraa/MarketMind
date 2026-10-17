@@ -307,7 +307,8 @@ test('8 Oct: desk v2 shows the sound button and the URGENT / entry-alarm banners
   // T-606: top to bottom: context + banners, alert rail, My trades / Today's plan, watchlist, Done today (the rail and both
   // lane boxes are empty below 1200 px, so the stacked order is still context + banners, then the watchlist)
   assert.match(v2, /rightCol\.append\(topBox, rail, rightLanes, watchPanel, rightEnd\)/);
-  assert.match(v2, /root\.append\(strip, rightCol, desk, reviewHost\)/);
+  // T-937 (17 Oct): the phone boot mask is the last child (hidden once the first data is in; 'off' on wider screens)
+  assert.match(v2, /root\.append\(strip, rightCol, desk, reviewHost, bootMask\)/);
   assert.doesNotMatch(v2, /if \(fx\) settings\.appendChild\(fx\)/);   // the ? menu no longer swallows the sound controls
 });
 test('8 Oct (live, PETRONET CONVERTED): a lifecycle update says what changed, in kind-correct words, with the notification text', () => {
