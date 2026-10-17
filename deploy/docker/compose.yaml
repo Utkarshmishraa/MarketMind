@@ -458,9 +458,11 @@ services:
     depends_on:
       orchestrator: {condition: service_healthy}
       insight-data: {condition: service_healthy}
-    # Batch jobs (backtests) are CPU heavy: keep them from starving the live services.
-    mem_limit: 3g
-    cpus: 1.5
+    # Batch jobs (backtests) are CPU heavy: keep them from starving the live services. 17 Oct: the backtest-result
+    # rebuild hit 3 GB and thrashed (equity phase, 50 of 755 symbols in ~45 min); heavy jobs run after the close, when the
+    # live services are idle (16 CPUs / 12 GB in WSL), so 6 GB and 4 CPUs; still bounded so a runaway job cannot starve them.
+    mem_limit: 6g
+    cpus: 4
     healthcheck:
       test: [CMD, python, -c, "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/scheduler-heartbeat') < 180 else 1)"]
       interval: 30s
