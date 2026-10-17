@@ -224,7 +224,8 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .note, .warn, .crit, .learnLine, .learnBox, .lead, .whyText, .facts { max-width: 72ch; }
 .lead { margin: 8px 0 0; font-size: 14px; line-height: 20px; color: var(--tx); }
 .summary { background: var(--s2); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
-.sentence { margin: 0; font-size: 17px; line-height: 22px; font-weight: 600; max-width: none; }
+.summaryInfo { align-self: flex-start; min-height: 26px; padding: 2px 9px; border: 1px solid var(--line2); border-radius: 999px; background: var(--s1); color: var(--mu) !important; font-size: 12px; line-height: 18px; cursor: help; }
+.summaryInfo:hover { color: var(--tx) !important; background: var(--s3); }
 .riskLine { margin: 0; font-size: 14px; line-height: 20px; color: var(--mu); max-width: none; }
 .riskLine[data-unknown='true'] { color: var(--act); }
 .sumGrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }

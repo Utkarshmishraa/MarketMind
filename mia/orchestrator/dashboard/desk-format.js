@@ -9,26 +9,31 @@
   const NF_MONEY = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 2});
   const NF_PRICE = new Intl.NumberFormat('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   const NF_WHOLE = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 0});
-  const DT_IST = new Intl.DateTimeFormat('en-IN', {timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false});
-  const DT_HHMM = new Intl.DateTimeFormat('en-IN', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false});
+  const DT_IST = new Intl.DateTimeFormat('en-IN', {timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
+  const DT_HHMM = new Intl.DateTimeFormat('en-IN', {timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
   const DT_DAY = new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'});
   const DT_DDMON = new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short'});
   const num = v => typeof v === 'number' && Number.isFinite(v);
+  const dateOf = value => {
+    if (value === null || value === undefined || value === '') return null;
+    const date = value instanceof Date ? value : new Date(value);
+    return Number.isFinite(date.getTime()) ? date : null;
+  };
   const money = v => num(v) ? `₹${NF_MONEY.format(v)}` : '—';
   const price = v => num(v) ? NF_PRICE.format(v) : '—';
   const signedMoney = v => num(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}₹${NF_WHOLE.format(Math.abs(v))}` : '—';
-  const ist = iso => DT_IST.format(new Date(iso));
-  const hhmm = iso => (iso && !Number.isNaN(Date.parse(iso))) ? DT_HHMM.format(new Date(iso)) : '—';
+  const ist = iso => { const date = dateOf(iso); return date ? DT_IST.format(date) : '—'; };
+  const hhmm = iso => { const date = dateOf(iso); return date ? DT_HHMM.format(date) : '—'; };
   const words = s => String(s || '').replaceAll('_', ' ');
   // T-254: one date/time vocabulary (IST). HH:MM today, "05 Oct 11:35" on another day; never a bare time that could
   // belong to two sessions (FT-18).
-  const istDay = iso => (iso && !Number.isNaN(Date.parse(iso))) ? DT_DAY.format(new Date(iso)) : '';
-  const todayIst = nowMs => DT_DAY.format(new Date(num(nowMs) ? nowMs : Date.now()));
+  const istDay = iso => { const date = dateOf(iso); return date ? DT_DAY.format(date) : ''; };
+  const todayIst = nowMs => DT_DAY.format(dateOf(num(nowMs) ? nowMs : Date.now()));
   // T-802: "today" comes from the caller's clock when it has one (the desk model's opts.now), else the wall clock.
   const stampAt = (iso, nowMs) => {
-    if (!iso || Number.isNaN(Date.parse(iso))) return '—';
+    if (!dateOf(iso)) return '—';
     return istDay(iso) === todayIst(nowMs) ? hhmm(iso)
-      : `${DT_DDMON.format(new Date(iso))} ${hhmm(iso)}`;
+      : `${DT_DDMON.format(dateOf(iso))} ${hhmm(iso)}`;
   };
   const stamp = iso => stampAt(iso);
   const tsOf = iso => Date.parse(iso) || 0;
@@ -178,7 +183,18 @@
   }
   const pctText = v => (num(v) ? `${v.toFixed(2)}%` : '—');
   const lotsText = v => (num(v) ? v.toLocaleString('en-IN', {maximumFractionDigits: 1}) : '—');
-  const ageText = s => num(s) ? (s < 90 ? `${Math.round(s)}s` : `${Math.round(s / 60)}m`) : '';
+  // Age labels: "45 s", "2 min", "1 h 57 min"; after 24 h, the source's IST date.
+  const ageLabel = (seconds, now = Date.now()) => {
+    if (!num(seconds) || !num(now)) return '';
+    const s = Math.max(0, Math.round(seconds));
+    if (s < 60) return `${s} s`;
+    if (s < 3600) return `${Math.round(s / 60)} min`;
+    if (s >= 86400) return DT_DDMON.format(new Date(now - s * 1000));
+    let hours = Math.floor(s / 3600), minutes = Math.round((s % 3600) / 60);
+    if (minutes === 60) { hours += 1; minutes = 0; }
+    return minutes ? `${hours} h ${minutes} min` : `${hours} h`;
+  };
+  const ageText = ageLabel;
   const leftText = iso => {
     const t = Date.parse(iso);
     if (Number.isNaN(t)) return 'no lapse time';
@@ -497,7 +513,7 @@
 
   const MIA_FMT = Object.freeze({tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, contextText, plainPosition, plainIdea, plainIdeaRisk, plainClosed, priceLadder, PLAIN_TERMS, testGate, TEST_TITLE, num, money, price, signedMoney, ist, hhmm, words, istDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
-    approveBlockReason, pctText, lotsText, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows});
+    approveBlockReason, pctText, lotsText, ageLabel, ageText, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows});
   if (typeof module !== 'undefined' && module.exports) module.exports = MIA_FMT;
   if (root) root.MIA_FMT = MIA_FMT;
 })(typeof window !== 'undefined' ? window : null);

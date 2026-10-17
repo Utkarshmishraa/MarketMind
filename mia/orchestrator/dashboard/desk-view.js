@@ -14,10 +14,7 @@
   const short=(v,max=12)=>{const w=String(v??'').trim().split(/\s+/).filter(Boolean);return w.length>max?`${w.slice(0,max-1).join(' ')} …`:w.join(' ')};
   const safeTip=v=>forbidden.test(String(v||''))?'':String(v||'');
   function fmtAge(seconds){
-    if(!numeric(seconds)||seconds<0)return UNKNOWN;
-    if(seconds<90)return `${Math.round(seconds)}s`;
-    if(seconds<5400)return `${Math.round(seconds/60)}m`;
-    return `${Math.floor(seconds/3600)}h ${Math.round(seconds%3600/60)}m`;
+    return numeric(seconds) ? F.ageLabel(seconds) : UNKNOWN;
   }
   function fmtRupees(value,signed=false){
     if(!numeric(value))return UNKNOWN;

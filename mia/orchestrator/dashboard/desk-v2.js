@@ -110,9 +110,16 @@
   const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\]|::1)$/;
   const isPhone = () => window.matchMedia ? window.matchMedia(`(max-width: ${SETTINGS.PHONE_MAX_WIDTH}px)`).matches : false;
   const readOnly = () => isPhone() || !LOOPBACK.test(location.hostname);
+  const localAcks = new Set(), localSnoozes = new Map(), actionFeedback = new Map(), pendingSafeActions = new Set();
+  const actionFeedbackKey = act => act?.id === 'ack' || act?.id === 'snooze' ? `${act.id}:${act.group}`
+    : act?.link && ['skip', 'took'].includes(act.id) ? `link:${act.id}:${act.link}` : null;
   const isAcked = g => Boolean(window.MIA_ALERT_ACKS?.isAckedGroup?.(g)) || localAcks.has(g.id);
-  const isSnoozed = id => Boolean(window.MIA_ALERT_ACKS?.isSnoozed?.(id));
-  const localAcks = new Set();
+  const isSnoozed = id => {
+    const until = localSnoozes.get(String(id));
+    if (until && until > Date.now()) return true;
+    if (until) localSnoozes.delete(String(id));
+    return Boolean(window.MIA_ALERT_ACKS?.isSnoozed?.(id));
+  };
   const learnOn = () => { try { return Boolean(window.MIA_COACH?.learn?.()); } catch { return false; } };
 
   // ── DOM helpers (textContent only; server text is never parsed as HTML) ───────────────────────────────────────────
@@ -123,7 +130,7 @@
   const setAttr = (n, k, v) => { v = v == null ? '' : String(v); if (n.getAttribute(k) !== v) { n.setAttribute(k, v); stats.writes += 1; } };
   const btn = (text, cls, onClick, title) => { const b = el('button', `dv-btn ${cls || ''}`.trim(), text); b.type = 'button'; if (title) b.title = title; if (onClick) b.addEventListener('click', onClick); return b; };
   const tag = (text, tone) => el('span', `dv-tag t-${tone || 'mute'}`, text);
-  const istTime = iso => (iso && !Number.isNaN(Date.parse(iso))) ? new Date(iso).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false}) : '—';
+  const istTime = iso => F.hhmm(iso);
   // T-386 follow-up: one copy helper for both desks (desk-format.js copyPlainText: navigator.clipboard on a secure page,
   // off-screen textarea + execCommand('copy') on the plain-HTTP LAN page) and the exact symbol (kiteSymbolText: no
   // "NFO:" prefix, no hidden, formatting or non-breaking characters). When both paths fail the code is selected.
@@ -726,7 +733,7 @@
     pRO.title = 'This screen is read-only (phone or LAN): no acknowledge, snooze, approve or reject here; the server also refuses remote writes. It does not sound.';
     setText(phaseEl.firstChild, (ph.short || ph.label) + (ph.verified ? '' : ' · calendar NOT verified'));
     setAttr(phaseEl, 'title', `${ph.label}${ph.verified ? '' : ' · calendar NOT verified'} (session phase from /session/mode)`);   // T-589: full label
-    const clock = new Date(now).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false});
+    const clock = F.hhmm(now);
     setText(clockEl, innerWidth >= 1200 && innerWidth < 1600 ? clock.slice(0, 5) : `${clock} IST`);
     clockEl.title = `${clock} IST`;
     mirror(qNifty); mirror(qBank);
@@ -780,7 +787,7 @@
     { const g = F.testGate(data.testMode); bTest.disabled = !g.available; bTest.title = g.available ? F.TEST_TITLE : g.reason; }
     setAttr(bLive, 'aria-pressed', String(!ui.test)); setAttr(bTest, 'aria-pressed', String(ui.test));
     setAttr(bDesk, 'aria-pressed', String(ui.view === 'desk')); setAttr(bReview, 'aria-pressed', String(ui.view === 'review'));
-    setText(refreshed, refreshedAt ? `↻ ${new Date(refreshedAt).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false})}` : 'not refreshed yet');
+    setText(refreshed, refreshedAt ? `↻ ${F.hhmm(refreshedAt)}` : 'not refreshed yet');
     refreshBtn.title = `Refresh now · last refreshed ${refreshed.textContent.replace('↻ ', '')}`;
     adoptFx();
     cls(fxBanners, 'is-ro', readOnly());   // phone / LAN: the moved banners show, their acknowledge buttons do not (read-only)
@@ -1449,7 +1456,7 @@
             fa.appendChild(b);
           });
           const stt = node.querySelector(':scope > .dv-stacts > .dv-state'), out = el('span', 'dv-state');
-          if (stt) new MutationObserver(() => { out.textContent = stt.textContent; }).observe(stt, {childList: true, characterData: true, subtree: true});
+          if (stt) { out.textContent = stt.textContent; new MutationObserver(() => { out.textContent = stt.textContent; }).observe(stt, {childList: true, characterData: true, subtree: true}); }
           fa.appendChild(out);
           card.appendChild(fa);
         }
@@ -1749,7 +1756,7 @@
       const kind = row.kind, r = row.src || {};
       if (kind === 'position' && (st.id === 'trade' || st.id === 'risk')) {
         const leg = ((data.riskDay || {}).legs || []).find(l => l && (l.name === r.name || l.name === r.tradingsymbol)) || null;
-        const asOf = row.asOf ? new Date(row.asOf).toLocaleTimeString('en-IN', {timeZone: 'Asia/Kolkata', hour12: false}) : '';
+        const asOf = row.asOf ? F.hhmm(row.asOf) : '';
         const p = F.plainPosition(r, {leg, stale: row.stale, asOf, marketClosed: row.marketClosed, noPnl: true});   // T-612.7 (Q3): no P&L on the desk
         if (st.id === 'risk') return {sentence: p.risk.text, warn: p.risk.unknown};
         return {sentence: p.sentence, cards: p.cards, ladder: p.ladder, terms: ['tradeR', 'R']};
@@ -1852,6 +1859,8 @@
     if (st.actions.length) {
       const a = el('div', 'dv-stacts'); const state = el('span', 'dv-state');
       for (const act of st.actions) a.appendChild(actionButton(act, row, a, state));
+      const feedback = [...st.actions].reverse().map(act => actionFeedback.get(actionFeedbackKey(act))).find(Boolean);
+      if (feedback) setText(state, feedback);
       a.appendChild(state); n.appendChild(a);
     }
     return n;
@@ -1937,32 +1946,54 @@
     return d;
   }
   async function doAck(g, row, state) {
-    if (!g || readOnly()) return;
+    if (!g || readOnly()) return false;
+    const pendingKey = `ack:${g.id}`;
+    if (pendingSafeActions.has(pendingKey)) return false;
+    pendingSafeActions.add(pendingKey);
     localAcks.add(g.id);
-    try {
-      if (window.MIA_ALERT_ACKS?.ack) await window.MIA_ALERT_ACKS.ack(g.id, {symbol: row.name, kind: g.latest.event_type, tier: g.tier});
-      else await post(`${API}/alerts/ack`, {key: g.id, symbol: row.name, kind: g.latest.event_type, tier: g.tier, source: 'desk-v2'});
-      if (state) setText(state, 'Acknowledged (the row stays; its glyph turns hollow).');
-    } catch (e) { localAcks.delete(g.id); if (state) setText(state, `Acknowledge failed: ${e.message}`); }
+    const message = 'Acknowledged (the row stays; its glyph turns hollow).';
+    actionFeedback.set(`ack:${g.id}`, message);
+    if (state) setText(state, message);
     schedule();
+    try {
+      await post(`${API}/alerts/ack`, {key: g.id, symbol: row.name, kind: g.latest.event_type, tier: g.tier, source: 'desk-v2'});
+      await window.MIA_ALERT_ACKS?.refresh?.();
+      return true;
+    } catch (e) {
+      localAcks.delete(g.id);
+      const message = `Acknowledge failed: ${e.message}`;
+      actionFeedback.set(`ack:${g.id}`, message);
+      if (state) setText(state, message);
+      return false;
+    } finally { pendingSafeActions.delete(pendingKey); schedule(); }
   }
   // T-888: a CRITICAL line is one line per event: its Acknowledge also acknowledges the alerts-fx line merged into it (the
   // same server key is not posted twice; a different key of the same event is)
   async function ackCritical(g, row, state) {
     if (!g || readOnly()) return;
     const merged = mergedFx(g), own = new Set([String(g.id), ...(g.ids || []).map(String)]);
-    await doAck(g, row, state);
-    if (!localAcks.has(g.id)) return;   // the desk acknowledge failed: the URGENT side stays as it was
+    if (!await doAck(g, row, state)) return;   // the desk acknowledge failed: the URGENT side stays as it was
     merged.forEach(f => { try { window.MIA_ALERT_FX.ack(f.id, {server: !own.has(String(f.id))}); } catch { /* the desk line is acknowledged */ } });
   }
   async function doSnooze(g, minutes, row, state) {
     if (!g || g.tier === 'critical' || readOnly()) return;   // CRITICAL is never snoozed (the server refuses it too)
+    const pendingKey = `snooze:${g.id}`;
+    if (pendingSafeActions.has(pendingKey)) return;
+    pendingSafeActions.add(pendingKey);
+    localSnoozes.set(String(g.id), Date.now() + minutes * 60_000);
+    const message = `Snoozed ${minutes} min.`;
+    actionFeedback.set(`snooze:${g.id}`, message);
+    if (state) setText(state, message);
+    schedule();
     try {
       await post(`${API}/alerts/snooze`, {key: g.id, minutes, symbol: row.name, kind: g.latest.event_type, tier: g.tier, source: 'desk-v2'});
-      if (state) setText(state, `Snoozed ${minutes} min.`);
       await window.MIA_ALERT_ACKS?.refresh?.();
-    } catch (e) { if (state) setText(state, `Snooze failed: ${e.message}`); }
-    schedule();
+    } catch (e) {
+      localSnoozes.delete(String(g.id));
+      const message = `Snooze failed: ${e.message}`;
+      actionFeedback.set(`snooze:${g.id}`, message);
+      if (state) setText(state, message);
+    } finally { pendingSafeActions.delete(pendingKey); schedule(); }
   }
   // 9 Oct (demo review): one decision request per item at a time. A double click used to send a second POST whose
   // 409 "Already APPROVED" overwrote the ✓ with a ✗, so a recorded approval looked failed.
@@ -1985,9 +2016,10 @@
   }
   async function postLink(linkId, action, body, state) {
     if (readOnly()) return;
-    setText(state, '…');
-    try { const d = await post(`${API}/links/${encodeURIComponent(linkId)}/${action}?mode=live`, body); setText(state, `✓ ${words(d.state || action)} · bookkeeping only, nothing ordered`); setTimeout(() => POLL.refreshNow(URLS.monitor), 800); }
-    catch (e) { setText(state, `✗ ${e.message}`); }
+    const key = `link:${action}:${linkId}`, optimistic = `✓ ${words(action)} · bookkeeping only, nothing ordered`;
+    actionFeedback.set(key, optimistic); setText(state, optimistic);
+    try { const d = await post(`${API}/links/${encodeURIComponent(linkId)}/${action}?mode=live`, body); const message = `✓ ${words(d.state || action)} · bookkeeping only, nothing ordered`; actionFeedback.set(key, message); setText(state, message); setTimeout(() => POLL.refreshNow(URLS.monitor), 800); }
+    catch (e) { const message = `${words(action)} failed: ${e.message}`; actionFeedback.set(key, message); setText(state, message); }
   }
 
   // ── chart overlay: reference only, created on the first open, ONE instance, setData on selection ─────────────────
@@ -2058,7 +2090,7 @@
         ch.chart = window.MIA_CHART.create(ch.area, {autoSize: true, layout: {background: {color: '#13131e'}, textColor: '#dce6f2'},
           grid: {vertLines: {color: '#263044'}, horzLines: {color: '#263044'}},
           timeScale: {timeVisible: true, secondsVisible: false, tickMarkFormatter: window.MIA_IST?.tick},
-          localization: {locale: 'en-IN', timeFormatter: t => new Date(Number(t) * 1000).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false})}});
+          localization: {locale: 'en-IN', timeFormatter: t => F.ist(new Date(Number(t) * 1000))}});
         ch.series = ch.chart.addCandlestickSeries();
         stats.chartInstances += 1;
       }

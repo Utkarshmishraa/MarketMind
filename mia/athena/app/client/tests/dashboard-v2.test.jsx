@@ -275,10 +275,10 @@ describe('data age (must-fix 6)', () => {
     const stamp = `${D}T11:42:07+05:30`;
     const p = at('11:42:45');
     expect(freshness(stamp, ist(D, '11:42:45'), 120, p).text).toBe('as of 11:42:07 · 38 s');
-    expect(freshness(stamp, ist(D, '11:44:30'), 120, p)).toMatchObject({ stale: true, text: 'as of 11:42:07 · 2 min 23 s · STALE (over 120 s)' });
+    expect(freshness(stamp, ist(D, '11:44:30'), 120, p)).toMatchObject({ stale: true, text: 'as of 11:42:07 · 2 min · STALE (over 120 s)' });
     expect(freshness(stamp, ist(D, '11:42:45'), null, p)).toMatchObject({ stale: true });
     expect(freshness(null, ist(D, '11:42:45'), 120, p).text).toBe('as of UNAVAILABLE (no quote timestamp)');
-    expect(ageText(3725)).toBe('1 h 02 min');
+    expect(ageText(3725)).toBe('1 h 2 min');
   });
   it('after the close values are the session close, not "stale"', () => {
     const f = freshness(`${D}T15:35:00+05:30`, ist(D, '18:00:00'), 120, at('18:00:00'));

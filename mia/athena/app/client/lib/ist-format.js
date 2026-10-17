@@ -16,7 +16,17 @@ export function istClock(value, seconds = false) {
 export function istDate(value) {
   if (value === null || value === undefined || value === '') return '';
   const date = toDate(value);
-  return valid(date) ? fmt(date, {day: 'numeric', month: 'short'}) : '';
+  return valid(date) ? fmt(date, {day: 'numeric', month: 'short'}).replace(/\bSept\b/, 'Sep') : '';
+}
+
+// Stable ISO key for comparisons and date arithmetic in the IST calendar.
+export function istDateKey(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const date = toDate(value);
+  if (!valid(date)) return null;
+  const parts = new Intl.DateTimeFormat('en-CA', {timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit'}).formatToParts(date);
+  const part = type => parts.find(item => item.type === type)?.value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
 // "Wed 9 Sep" (IST calendar date with an explicit weekday for date ranges).
@@ -48,17 +58,26 @@ export function istHeaderClock(value = Date.now()) {
   return `${istClock(date)} · ${fmt(date, {day: 'numeric', month: 'short', year: 'numeric'})}`;
 }
 
-// "refreshed 15 s ago" / "refreshed 3 min ago" / "refreshed 2 h ago"; '' for a missing stamp.
+/** Age labels: "45 s", "2 min", "1 h 57 min"; after 24 h, the source's IST date. */
+export function ageLabel(seconds, now = Date.now()) {
+  if (!Number.isFinite(seconds) || !Number.isFinite(now)) return '';
+  const s = clampAge(Math.round(seconds));
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.round(s / 60)} min`;
+  if (s >= 86400) return istDate(now - s * 1000);
+  let hours = Math.floor(s / 3600), minutes = Math.round((s % 3600) / 60);
+  if (minutes === 60) { hours += 1; minutes = 0; }
+  return minutes ? `${hours} h ${minutes} min` : `${hours} h`;
+}
+
+// "refreshed 15 s ago" / "refreshed 3 min ago"; after 24 h the source's IST date is shown.
 export function refreshedAgo(stamp, now = Date.now()) {
   const at = stamp instanceof Date ? stamp.getTime() : Number(stamp);
   if (!Number.isFinite(at) || at <= 0) return '';
   const signed = (now - at) / 1000;
   const s = clampAge(Math.round(signed));
   if (signed < 0) return 'refreshed 0 s ago';
-  if (s < 5) return 'refreshed just now';
-  if (s < 60) return `refreshed ${s} s ago`;
-  if (s < 3600) return `refreshed ${Math.floor(s / 60)} min ago`;
-  return `refreshed ${Math.floor(s / 3600)} h ago`;
+  return `refreshed ${ageLabel(s, now)}${s < 86400 ? ' ago' : ''}`;
 }
 
 // FT-32: the one stamp used on cards and headers: "5 Oct 2026, 17:50 IST". Empty for a missing or invalid value.
@@ -86,10 +105,11 @@ export function sourceClockSkewTitle(seconds) {
 // Moved here from the dead lib/chartIndicators.js (T-954). tickType: 0 year, 1 month, 2 day, else time of day.
 export function istTickFormatter(time, tickType) {
   const d = new Date(Number(time) * 1000);
-  if (tickType === 0) return d.toLocaleString('en-IN', {timeZone: TZ, year: 'numeric'});
-  if (tickType === 1) return d.toLocaleString('en-IN', {timeZone: TZ, month: 'short'});
-  if (tickType === 2) return d.toLocaleString('en-IN', {timeZone: TZ, day: 'numeric', month: 'short'});
-  return d.toLocaleString('en-IN', {timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false});
+  if (!valid(d)) return '';
+  if (tickType === 0) return fmt(d, {year: 'numeric'});
+  if (tickType === 1) return fmt(d, {month: 'short'});
+  if (tickType === 2) return istDate(d);
+  return istClock(d);
 }
 
 /** The one display-age clamp. Missing/invalid ages stay unknown, never zero. */
