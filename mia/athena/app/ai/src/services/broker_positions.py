@@ -120,8 +120,34 @@ def _get_json(client: httpx.Client, path: str, headers: dict) -> dict:
 
 # ── instruments (lot size, expiry, strike) ───────────────────────────────────────────────────────────────────
 
+# T-963 (T-912 #10): this is Athena's ONE reader of the shared Insight instrument dump
+# (``GET {INSIGHT_DATA_BASE_URL}/api/market/instruments/{exchange}``) and its ONE cache policy:
+#   * one fetch per exchange and IST day, reused by every caller (positions, chart history, live-price stream,
+#     candle token lookup, the index catalogue and the offline equity copy);
+#   * ``refresh=True`` (``refresh_instruments``) refetches explicitly;
+#   * every answer carries ``as_of`` (fetch time) and ``ist_day``; an earlier day's list is never served as today's;
+#   * a failed fetch is not cached as a list; repeat failures are short-circuited for a few seconds only.
+# No other Athena module may call that endpoint (tests/test_t963_instrument_list_policy.py guards it).
+
+INSTRUMENT_SOURCE = "KITE_INSTRUMENTS via Insight data"
+_INSTRUMENT_FAILURE_BACKOFF_SECONDS = 30.0
 _instrument_lock = threading.Lock()
-_instrument_cache: dict[tuple[str, str], dict[int, dict]] = {}
+_instrument_fetch_locks: dict[str, threading.Lock] = {}
+# exchange -> {"exchange", "ist_day", "as_of", "source", "rows", "by_token", "indexes"}; a day mismatch is a miss.
+_instrument_cache: dict[str, dict] = {}
+_instrument_failures: dict[str, tuple[float, str]] = {}
+
+
+class InstrumentsUnavailable(ValueError):
+    """Today's instrument list for an exchange could not be read."""
+
+
+def _insight_base() -> str:
+    return os.getenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004").rstrip("/")
+
+
+def _ist_day() -> str:
+    return datetime.now(IST).date().isoformat()
 
 
 def parse_instruments(text: str) -> dict[int, dict]:
@@ -138,35 +164,121 @@ def parse_instruments(text: str) -> dict[int, dict]:
     return out
 
 
-def instruments_for(client: httpx.Client, exchange: str, headers: dict) -> dict[int, dict]:
-    """Shared Insight instrument dump for one exchange, cached per IST day. Failure -> {} (fields stay null)."""
-    key = (exchange, datetime.now(IST).date().isoformat())
-    with _instrument_lock:
-        if key in _instrument_cache:
-            return _instrument_cache[key]
+def _fetch_catalogue(exchange: str, client: httpx.Client | None = None) -> list[dict]:
+    """The single HTTP read of the Insight instrument dump. Raises InstrumentsUnavailable on any failure."""
+    url = f"{_insight_base()}/api/market/instruments/{exchange}"
+    timeout = max(_timeout(), 15.0)
     try:
-        response = client.get(f"{os.getenv('INSIGHT_DATA_BASE_URL', 'http://127.0.0.1:8004').rstrip('/')}/api/market/instruments/{exchange}",
-                              timeout=_timeout())
+        if client is not None:
+            response = client.get(url, timeout=timeout)
+        else:
+            with httpx.Client(timeout=timeout) as own:
+                response = own.get(url)
         response.raise_for_status()
         payload = response.json()
-        if payload.get("provider") != "KITE" or payload.get("exchange") != exchange:
-            raise KiteUnavailable("Insight data returned an invalid instrument catalogue")
-        rows = {token: {"tradingsymbol": row.get("tradingsymbol"), "name": row.get("name") or None,
-                        "expiry": row.get("expiry") or None, "strike": _known(row.get("strike")),
-                        "lot_size": _int_or_none(row.get("lot_size")),
-                        "instrument_type": row.get("instrument_type") or None, "segment": row.get("segment") or None}
-                for row in payload.get("instruments", [])
-                if (token := _int_or_none(row.get("instrument_token"))) is not None}
-    except KiteSessionInvalid:
-        raise
-    except (KiteUnavailable, httpx.HTTPError, ValueError, TypeError, AttributeError) as exc:
+    except (httpx.HTTPError, ValueError) as exc:
+        raise InstrumentsUnavailable(f"Insight data instrument list unreadable ({type(exc).__name__})") from exc
+    rows = payload.get("instruments") if isinstance(payload, dict) else None
+    if (not isinstance(payload, dict) or payload.get("provider") != "KITE" or payload.get("exchange") != exchange
+            or not isinstance(rows, list)):
+        raise InstrumentsUnavailable("Insight data returned an invalid instrument catalogue")
+    return rows
+
+
+def _by_token(rows: list[dict]) -> dict[int, dict]:
+    return {token: {"tradingsymbol": row.get("tradingsymbol"), "name": row.get("name") or None,
+                    "expiry": row.get("expiry") or None, "strike": _known(row.get("strike")),
+                    "lot_size": _int_or_none(row.get("lot_size")),
+                    "instrument_type": row.get("instrument_type") or None, "segment": row.get("segment") or None}
+            for row in rows
+            if isinstance(row, dict) and (token := _int_or_none(row.get("instrument_token"))) is not None}
+
+
+def instrument_catalogue(exchange: str, *, client: httpx.Client | None = None, refresh: bool = False) -> dict:
+    """Today's (IST) Kite instrument list for ``exchange``: {exchange, ist_day, as_of, source, rows, by_token}.
+    Cached per exchange and IST day; ``refresh`` refetches. Raises InstrumentsUnavailable (never an older list)."""
+    exchange = str(exchange or "").strip().upper()
+    today = _ist_day()
+    with _instrument_lock:
+        entry = _instrument_cache.get(exchange)
+        if entry is not None and entry["ist_day"] == today and not refresh:
+            return entry
+        failed = _instrument_failures.get(exchange)
+        if failed and not refresh and time.monotonic() - failed[0] < _INSTRUMENT_FAILURE_BACKOFF_SECONDS:
+            raise InstrumentsUnavailable(failed[1])
+        fetch_lock = _instrument_fetch_locks.setdefault(exchange, threading.Lock())
+    with fetch_lock:
+        if not refresh:
+            with _instrument_lock:   # another thread may have fetched while this one waited
+                entry = _instrument_cache.get(exchange)
+                if entry is not None and entry["ist_day"] == today:
+                    return entry
+        try:
+            rows = _fetch_catalogue(exchange, client)
+        except InstrumentsUnavailable as exc:
+            with _instrument_lock:
+                _instrument_failures[exchange] = (time.monotonic(), str(exc))
+                stale = _instrument_cache.get(exchange)
+                if stale is not None and stale["ist_day"] != today:
+                    _instrument_cache.pop(exchange, None)   # an earlier day's list is never served as today's
+            raise
+        entry = {"exchange": exchange, "ist_day": today, "as_of": datetime.now(timezone.utc).isoformat(),
+                 "source": INSTRUMENT_SOURCE, "rows": rows, "by_token": _by_token(rows), "indexes": {}}
+        with _instrument_lock:
+            _instrument_cache[exchange] = entry
+            _instrument_failures.pop(exchange, None)
+        return entry
+
+
+def instrument_rows(exchange: str, *, client: httpx.Client | None = None, refresh: bool = False) -> list[dict]:
+    """Raw Insight rows of today's list (see instrument_catalogue). Raises InstrumentsUnavailable."""
+    return instrument_catalogue(exchange, client=client, refresh=refresh)["rows"]
+
+
+def symbol_index(exchange: str, instrument_type: str | None = None, *,
+                 client: httpx.Client | None = None) -> dict[str, int]:
+    """UPPER tradingsymbol -> token for today's list (optionally one instrument_type), built once per list."""
+    entry = instrument_catalogue(exchange, client=client)
+    key = instrument_type or "*"
+    with _instrument_lock:
+        hit = entry["indexes"].get(key)
+    if hit is not None:
+        return hit
+    index: dict[str, int] = {}
+    for token, row in entry["by_token"].items():
+        if instrument_type and row.get("instrument_type") != instrument_type:
+            continue
+        symbol = str(row.get("tradingsymbol") or "").strip().upper()
+        if symbol:
+            index.setdefault(symbol, token)
+    with _instrument_lock:
+        entry["indexes"][key] = index
+    return index
+
+
+def refresh_instruments(exchange: str) -> dict:
+    """Explicit refresh of today's list; returns its label (exchange, ist_day, as_of, source, count)."""
+    entry = instrument_catalogue(exchange, refresh=True)
+    return {"exchange": entry["exchange"], "ist_day": entry["ist_day"], "as_of": entry["as_of"],
+            "source": entry["source"], "count": len(entry["rows"])}
+
+
+def instrument_cache_status() -> list[dict]:
+    """Label of each cached list: exchange, ist_day, as_of, source, count and whether it is today's."""
+    today = _ist_day()
+    with _instrument_lock:
+        return [{"exchange": e["exchange"], "ist_day": e["ist_day"], "as_of": e["as_of"], "source": e["source"],
+                 "count": len(e["rows"]), "is_today": e["ist_day"] == today} for e in _instrument_cache.values()]
+
+
+def instruments_for(client: httpx.Client, exchange: str, headers: dict, *, refresh: bool = False) -> dict[int, dict]:
+    """Token -> fields of today's list for one exchange (the same object all day, so callers can key derived
+    indexes on it). Failure -> {} (fields stay null)."""
+    try:
+        return instrument_catalogue(exchange, client=client, refresh=refresh)["by_token"]
+    except InstrumentsUnavailable as exc:
         log.warning("personal_positions_instruments_unavailable exchange=%s reason=%s", exchange, exc)
         return {}
-    with _instrument_lock:
-        if len(_instrument_cache) > 16:
-            _instrument_cache.clear()
-        _instrument_cache[key] = rows
-    return rows
 
 
 _OPTION_RE = re.compile(r"^(?P<root>[A-Z0-9&\-]+?)\d{2}(?:[A-Z]{3}|[1-9OND]\d{2})(?P<strike>\d+(?:\.\d+)?)(?P<type>CE|PE)$")

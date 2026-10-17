@@ -29,7 +29,7 @@ for candidate in (REPO_ROOT, AI_APP_ROOT):
 
 import yfinance  # noqa: E402
 
-from src.services import data_fetcher, insight_data_client, market_data_service  # noqa: E402
+from src.services import broker_positions, data_fetcher, insight_data_client, market_data_service  # noqa: E402
 import src.services.ticker_intelligence_service as tis  # noqa: E402
 
 
@@ -58,7 +58,6 @@ def isolated_providers(monkeypatch, tmp_path):
 
     monkeypatch.setattr(data_fetcher, "_CANDLE_DIR", tmp_path)
     monkeypatch.setattr(data_fetcher, "_has_kite_credentials", lambda: True)
-    monkeypatch.setattr(data_fetcher, "_INSTRUMENT_TOKENS", {}, raising=False)
 
     def _instruments(exchange, client=None):
         calls[f"instruments:{exchange}"] += 1
@@ -73,7 +72,7 @@ def isolated_providers(monkeypatch, tmp_path):
         calls[f"http:{url.split('/')[2]}"] += 1
         raise urllib.error.URLError("isolated test: no network")
 
-    monkeypatch.setattr(insight_data_client, "instruments", _instruments)
+    monkeypatch.setattr(broker_positions, "_fetch_catalogue", _instruments)   # T-963: the one per-day reader
     monkeypatch.setattr(insight_data_client, "historical", _historical)
     monkeypatch.setattr(urllib.request, "urlopen", _urlopen)
     monkeypatch.setattr(yfinance, "Ticker", lambda symbol, *a, **k: _EmptyTicker(calls, symbol))

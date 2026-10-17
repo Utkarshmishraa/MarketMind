@@ -37,25 +37,21 @@ def membership_file(symbol):
 
 
 def catalogue(client=None):
+    """NSE index catalogue from today's Kite instrument list (T-963: the one per-IST-day list in broker_positions;
+    as_of is that list's fetch time, not this call's)."""
+    from src.services import broker_positions
+    listing=broker_positions.instrument_catalogue('NSE',client=client)
     with _lock:
         cached=_cache.get('catalogue')
-        if cached and time.monotonic()-cached[0]<3600:return cached[1]
-    owned=client is None; client=client or httpx.Client(timeout=10)
-    try:
-        response=client.get(f'{_marketdata_base_url()}/api/market/instruments/NSE');response.raise_for_status()
-        payload=response.json()
-        if payload.get('provider')!='KITE' or payload.get('exchange')!='NSE' or not isinstance(payload.get('instruments'),list):
-            raise ValueError('Market data service returned an invalid NSE instrument catalogue')
-        rows=[{'instrument_token':int(row['instrument_token']),'provider_symbol':f"NSE:{row['tradingsymbol']}",
-            'symbol':row['tradingsymbol'],'display_name':row.get('name') or row['tradingsymbol'],
-            'has_members':membership_file(row['tradingsymbol']) is not None}
-            for row in payload['instruments'] if row.get('segment')=='INDICES']
-        if not rows: raise ValueError('No provider index catalogue')
-        result={'indices':rows,'as_of':datetime.now(timezone.utc).isoformat(),'source':'KITE_INSTRUMENTS','mode':'MONITOR_ONLY'}
-        with _lock:_cache['catalogue']=(time.monotonic(),result)
-        return result
-    finally:
-        if owned:client.close()
+        if cached and cached[0] is listing:return cached[1]
+    rows=[{'instrument_token':int(row['instrument_token']),'provider_symbol':f"NSE:{row['tradingsymbol']}",
+        'symbol':row['tradingsymbol'],'display_name':row.get('name') or row['tradingsymbol'],
+        'has_members':membership_file(row['tradingsymbol']) is not None}
+        for row in listing['rows'] if row.get('segment')=='INDICES']
+    if not rows: raise ValueError('No provider index catalogue')
+    result={'indices':rows,'as_of':listing['as_of'],'ist_day':listing['ist_day'],'source':'KITE_INSTRUMENTS','mode':'MONITOR_ONLY'}
+    with _lock:_cache['catalogue']=(listing,result)
+    return result
 
 
 def members(symbol,client=None):

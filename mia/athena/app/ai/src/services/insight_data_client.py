@@ -12,17 +12,8 @@ def base_url() -> str:
     return os.getenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004").rstrip("/")
 
 
-def instruments(exchange: str, client: Any = None) -> list[dict]:
-    """Return the shared cached instrument dump, or raise when its contract is invalid."""
-    response = (client or httpx).get(f"{base_url()}/api/market/instruments/{exchange.upper()}", timeout=15)
-    response.raise_for_status()
-    payload = response.json()
-    if not isinstance(payload, dict):
-        raise ValueError("Insight data returned an invalid instrument catalogue")
-    rows = payload.get("instruments")
-    if payload.get("provider") != "KITE" or payload.get("exchange") != exchange.upper() or not isinstance(rows, list):
-        raise ValueError("Insight data returned an invalid instrument catalogue")
-    return rows
+# T-963: the instrument dump has one reader and one cache policy, broker_positions.instrument_catalogue
+# (per IST day, explicit refresh, as_of shown). Do not add an instrument fetch here.
 
 
 def historical(instrument_token: int, interval: str, start: datetime, end: datetime,
