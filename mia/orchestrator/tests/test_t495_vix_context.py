@@ -41,3 +41,50 @@ def test_the_daily_scan_stores_india_vix_with_the_index_series():
     from orchestrator.ideas import service
     src = inspect.getsource(service.IdeasService.scan)
     assert "vix_context.DAILY_KEY" in src and "vix_context.KITE_TOKEN" in src and vc.KITE_TOKEN == 264969
+
+
+def test_t848_the_daily_scan_stores_india_vix_bars_that_the_card_reads(tmp_path, monkeypatch):
+    """T-848: behavioural (the source check above only reads the code). The daily scan asks Kite for token 264969
+    (NSE:INDIA VIX, INDICES) and stores its bars under INDIA_VIX in the idea store; the card's VIX reader then has
+    history. Live check 17 Oct 2026: 306 INDIA_VIX sessions 2025-07-23..2026-10-16 stored by the 16 Oct scan."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from orchestrator.ideas import card_risk
+    from orchestrator.tests.fake_kite import build_service
+    service, _, _ = build_service(tmp_path, symbols=1, watch=1, monkeypatch=monkeypatch)
+    target = service.last_completed_session()
+    vix = series([12.0 + (i % 9) for i in range(300)], last=target)
+    asked = []
+
+    async def history(token, interval, start, end):
+        asked.append((token, interval))
+        return [b for b in vix if start.date() <= b.session <= end.date()] if token == vc.KITE_TOKEN else []
+
+    async def members():
+        return {"S000": {"symbol": "S000"}}
+
+    def stop(*_a, **_k):
+        raise RuntimeError("stop after the daily refresh")
+    monkeypatch.setattr(service, "_history", history)
+    monkeypatch.setattr(service, "members", members)
+    monkeypatch.setattr(service, "_scan_contexts", stop)
+    try:
+        asyncio.run(service.scan())
+    except RuntimeError as exc:
+        assert "stop after the daily refresh" in str(exc)
+    assert (vc.KITE_TOKEN, "day") in asked
+    stored = service.store.daily_bars(vc.DAILY_KEY)
+    assert stored and stored[-1].session == target and stored[-1].close == vix[-1].close
+    now = datetime.combine(target + timedelta(days=1), datetime.min.time(), IST).replace(hour=10)
+
+    async def no_engine(symbol, timeout=3.0):
+        return None
+    monkeypatch.setattr(card_risk, "indicators", no_engine)
+    monkeypatch.setenv("MARKET_EVENTS_DIR", str(tmp_path))
+    facts = asyncio.run(card_risk.card_facts(
+        SimpleNamespace(store=service.store), subject={"kind": "OPTION", "contract": {"underlying": "NIFTY"},
+                                                       "entry": 100.0, "stop": 80.0},
+        idea={"horizon": "OPTION"}, budget={"one_r": 1000}, cfg={}, og_cfg=None, day=None, positions=[],
+        positions_reason=None, sizing=None, now=now))
+    assert facts["vix"]["state"] == "OK" and facts["vix"]["session"] == target.isoformat()

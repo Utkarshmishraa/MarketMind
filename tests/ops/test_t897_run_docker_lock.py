@@ -1,0 +1,20 @@
+"""T-897: Run-Docker.ps1 takes the machine-wide lock (RunDockerLock.ps1) for every action that changes the compose
+project, so a deploy can no longer cut off the nightly snapshot's restore drill (17 Oct 2026). The behaviour itself is
+tested on Windows by deploy/docker/tests/Test-RunDockerLock.ps1; this checks the wiring on any platform."""
+from pathlib import Path
+
+DOCKER = Path(__file__).resolve().parents[2] / "deploy" / "docker"
+
+
+def test_run_docker_takes_the_lock_for_every_mutating_action_before_any_work():
+    text = (DOCKER / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
+    lock_at = text.index("Enter-RunDockerLock")
+    assert ". (Join-Path $PSScriptRoot 'RunDockerLock.ps1')" in text
+    assert "$Action -in @('up', 'build', 'down', 'snapshot')" in text
+    assert lock_at < text.index("Push-Location $PSScriptRoot")   # before any compose call
+
+
+def test_the_lock_is_bounded_and_refuses_with_a_reason():
+    lock = (DOCKER / "RunDockerLock.ps1").read_text(encoding="utf-8-sig")
+    assert "Global\MarketMind-RunDocker" in lock and "AbandonedMutexException" in lock
+    assert "WaitOne([TimeSpan]::FromMinutes($WaitMinutes))" in lock and "throw \"T-897:" in lock

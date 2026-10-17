@@ -24,6 +24,23 @@ _MONTHLY_TAIL = re.compile(r"^(?P<yy>\d{2})(?P<mon>[A-Z]{3})(?P<strike>\d+(?:\.\
 _FUTURE_TAIL = re.compile(r"^(?P<yy>\d{2})(?P<mon>[A-Z]{3})FUT$")
 _ROOT = r"(?P<root>[A-Z0-9&\-]+?)"
 
+# T-850: an index option's underlying (the instrument dump's ``name`` column: NIFTY, BANKNIFTY ...) is not the spot
+# index's tradingsymbol. Kite's instruments dump (https://api.kite.trade/instruments, segment INDICES) names the spot
+# indices "NIFTY 50" (token 256265), "NIFTY BANK" (260105), "NIFTY FIN SERVICE", "NIFTY MID SELECT", "NIFTY NEXT 50"
+# (NSE) and "SENSEX", "BANKEX" (BSE); the same NSE map is config/backtest.yaml index_symbols (not re-read from the dump
+# for this change: verify against the cached instruments CSV when adding a name).
+INDEX_SPOT_NAMES = {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK", "FINNIFTY": "NIFTY FIN SERVICE",
+                    "MIDCPNIFTY": "NIFTY MID SELECT", "NIFTYNXT50": "NIFTY NEXT 50", "SENSEX": "SENSEX",
+                    "BANKEX": "BANKEX"}
+
+
+def index_spot_name(underlying: str | None) -> str | None:
+    """The spot tradingsymbol for an F&O underlying: index aliases map ("NIFTY" -> "NIFTY 50"), stocks are unchanged."""
+    if underlying is None:
+        return None
+    cleaned = str(underlying).strip().upper().split(":")[-1]
+    return INDEX_SPOT_NAMES.get(cleaned, cleaned)
+
 
 def ordinal(day: int) -> str:
     """1st 2nd 3rd 4th ... 11th 12th 13th ... 21st 22nd 23rd ... 31st."""

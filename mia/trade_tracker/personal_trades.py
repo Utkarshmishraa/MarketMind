@@ -28,6 +28,7 @@ import httpx
 from fastapi import APIRouter, Body, HTTPException, Query
 
 import market_schedule
+from market_contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIFTY 50" for the underlying spot
 from trade_tracker import fills_basis
 from trade_tracker.live_ticks import LivePriceMixin   # 8 Oct 2026: live position prices from the Kite stream
 
@@ -35,13 +36,9 @@ IST = timezone(timedelta(hours=5, minutes=30))
 SOURCE = "PERSONAL"
 CATEGORY = "PERSONAL_TRADE"
 PREFIX = "Your position (personal trade) — MIA rule levels, decision support only, no orders placed"
-_SIGNAL_ENGINE_INDEX_NAMES = {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK"}
-
-
 def _signal_engine_symbol(symbol: str) -> str:
-    """Translate Kite's option-underlying aliases to the Signal Engine's configured index names."""
-    cleaned = symbol.strip()
-    return _SIGNAL_ENGINE_INDEX_NAMES.get(cleaned.upper(), cleaned)
+    """Translate Kite's option-underlying aliases to the Signal Engine's index names (T-850: one shared map)."""
+    return index_spot_name(symbol) or symbol.strip()
 
 
 # R-083 / T-253: LIMIT_STOP_ADVISED and LIMIT_LOSS_EXIT are retired (the rupee budget is sizing information, never a
@@ -692,7 +689,13 @@ class PersonalTracker(LivePriceMixin):
         except (httpx.HTTPError, ValueError) as exc:
             return unavailable(f"Signal Engine request failed ({type(exc).__name__})")
         if response.status_code != 200:
-            return unavailable(f"Signal Engine returned HTTP {response.status_code}")
+            try:
+                error = (response.json() or {}).get("error")
+            except (ValueError, AttributeError):
+                error = None
+            why = {"UNKNOWN_SYMBOL": f": {signal_symbol} is not in its universe",
+                   "INVALID_SYMBOL": f": it refused the name {signal_symbol}"}.get(error, "")
+            return unavailable(f"Signal Engine returned HTTP {response.status_code}{why}")
         try:
             body = response.json()
         except ValueError:

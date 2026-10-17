@@ -153,10 +153,13 @@ def test_enforce_mode_unreadable_after_shadow_is_false(fresh_mode, monkeypatch):
 
 
 def test_unreadable_config_records_no_verdict_and_the_store_screen_does_not_crash(fresh_mode, tmp_path, monkeypatch):
-    """The service's enforce branch calls store.backtest_screen: with risk.yaml unreadable it records nothing (no
-    verdict invented) and holds nothing new, and nothing raises or approves."""
+    """The service's enforce branch calls store.backtest_screen: with risk.yaml unreadable nothing raises or approves.
+    T-889 (fails closed, was: held nothing): no mode was ever read, so new entry events are held, each with a HOLD
+    verdict (never ELIGIBLE), and the index plan is info only."""
     monkeypatch.setattr(backtest_gate, "load_settings", _unreadable)
     store = live_store(tmp_path / "live.sqlite3")
-    screen = store.backtest_screen([idea()])
-    assert screen.verdicts == {} and screen.holds == {} and screen.held_ideas == set()
-    assert backtest_gate.index_plan_policy() is None
+    item = idea()
+    screen = store.backtest_screen([item])
+    assert screen.enforce is True and screen.held_ideas == {item.idea_id}
+    assert screen.verdicts and all(v.get("verdict") != "ELIGIBLE" for v in screen.verdicts.values())
+    assert backtest_gate.index_plan_policy() == "info_only"

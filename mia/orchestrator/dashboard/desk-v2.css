@@ -868,6 +868,8 @@ body.embedded-workspace #desk-v2 .dv-strip > .dv-modepill { display: none; }
 .dv-tbasis > .dv-mladder { flex: 1 1 220px; max-width: 420px; margin: 0; }
 .dv-basis { font-size: 14px; line-height: 20px; color: var(--dv-tx); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .dv-basisk { font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--dv-dim); }
+/* T-870 / T-872: the family's measured edge chip (study result, never a gate); its tooltip holds the basis and the detail */
+.dv-tbasis .dv-tag[data-field="measured"] { letter-spacing: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; cursor: help; }
 
 /* T-886 step 9 (spec 2.1 principles 2-3): the facts grid under the ticket. Every step line inline as label | value; the
    grid scrolls inside the case body only when it needs to; the ticket above never moves. T-891 (a): cards size to their

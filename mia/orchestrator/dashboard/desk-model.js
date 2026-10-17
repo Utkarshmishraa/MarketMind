@@ -860,6 +860,54 @@
     return {tab: TAB_IDS.includes(o.tab) ? o.tab : DEFAULT_TAB, per, mineAll: o.mineAll === true};
   }
 
+  // ── T-870 / T-872: what an idea family's rule is based on and what it has measured ────────────────────────────────
+  // fe = GET /api/orchestrator/family-evidence (orchestrator/family_evidence.py; undefined before its first answer,
+  // {error} when it failed). Display only: never a gate, never hides or blocks a row (D-006). The chip is never blank
+  // and never says "proven": loading / unavailable / family not stated / not measured / below chance / no edge shown /
+  // above chance (the server's symmetric 95 % interval rule, family_evidence.py VERDICT_RULE).
+  const INDEX_UNDERLYING = /^(NIFTY|BANKNIFTY|FINNIFTY|MIDCPNIFTY|SENSEX)$/;
+  const VERDICT_WORDS = Object.freeze({BELOW_CHANCE: 'below chance', AT_CHANCE: 'no edge shown', ABOVE_CHANCE: 'above chance', NOT_MEASURED: 'not measured'});
+  const pct1 = v => `${(v * 100).toFixed(1)}%`;
+  const splitWord = s => (s === 'held_out' ? 'held-out' : s === 'development' ? 'development' : 'unknown split');
+  function edgeLine(e) {
+    if (!e || !num(e.measure) || !num(e.no_skill_rate)) return null;
+    return `${pct1(e.measure)} vs ${pct1(e.no_skill_rate)}${e.ci ? ` [${pct1(e.ci[0])}-${pct1(e.ci[1])}]` : ''} · ${splitWord(e.split)}${num(e.sessions) ? `, ${e.sessions} sessions` : ''}${num(e.n) ? `, n ${e.n}` : ', n not in the source'} · ${e.layer || 'layer unknown'} · as of ${e.as_of || 'unknown'}`;
+  }
+  function familyEvidence(family, fe, underlying) {
+    const fam = family ? String(family) : '';
+    const out = {family: fam || null, state: 'loading', basis: null, basisSource: null, status: null, verdict: null, edge: null, tone: 'mute'};
+    const rule = 'Information only: never a gate; the card is shown either way.';
+    if (fe === undefined || fe === null) return {...out, text: 'Measured: loading…', tip: `Loading the family's study result. ${rule}`};
+    if (fe.error || typeof fe.families !== 'object' || !fe.families) {
+      return {...out, state: 'unavailable', text: 'Measured: unavailable', tip: `GET /family-evidence failed (${fe.error || 'no families'}): nothing is inferred, never read as proven. ${rule}`};
+    }
+    if (!fam) return {...out, state: 'unknown', text: 'Measured: family not stated', tip: `This record names no rule family, so its basis and measured edge are unknown. ${rule}`};
+    const f = fe.families[fam];
+    if (!f) return {...out, state: 'unknown', basis: `basis not recorded (${fam})`, text: 'Measured: not measured', tip: `Family ${fam} is not in family_basis.yaml: no basis and no study recorded. ${rule}`};
+    const key = INDEX_UNDERLYING.test(String(underlying || '')) ? String(underlying) : 'stock';
+    const groups = f.groups || {};
+    const edge = groups[key] || (key !== 'stock' && Object.keys(groups).length ? {verdict: 'NOT_MEASURED', verdict_reason: `no study of ${key} ideas of this family`, group: key} : f.edge) || null;
+    const v = edge && VERDICT_WORDS[edge.verdict] ? edge.verdict : 'NOT_MEASURED';
+    const line = v !== 'NOT_MEASURED' ? edgeLine(edge) : null;
+    const text = line ? `Measured: ${VERDICT_WORDS[v]} (${pct1(edge.measure)} vs ${pct1(edge.no_skill_rate)}, ${num(edge.sessions) ? `${edge.sessions} ` : ''}${splitWord(edge.split)} sessions, ${edge.layer})` : 'Measured: not measured';
+    const dev = edge && edge.development ? edgeLine(edge.development) : null;
+    const tip = [`${f.label || fam}: ${f.basis} (source: ${f.source}).`,
+      line ? `${edge.group_label || edge.group}: ${edge.measure_name || 'T1 before stop'} ${line}; no-skill = ${edge.no_skill_basis || 'driftless walk'}.${edge.verdict_reason ? ` Verdict: ${VERDICT_WORDS[v]}, ${edge.verdict_reason}.` : ''}` : `Not measured: ${edge?.verdict_reason || 'no study in the repo'}.`,
+      dev ? `Development: ${dev} (${VERDICT_WORDS[edge.development.verdict] || 'not judged'}).` : null,
+      edge && edge.source ? `Study: ${edge.study || ''} · ${edge.source}.` : null,
+      fe.verdict_rule ? `Rule: ${fe.verdict_rule}` : null, rule].filter(Boolean).join('\n');
+    return {...out, state: line ? 'measured' : 'not_measured', basis: f.basis, basisSource: f.source, status: f.status, verdict: v, edge,
+      text, tip, tone: v === 'BELOW_CHANCE' || v === 'AT_CHANCE' ? 'act' : v === 'ABOVE_CHANCE' ? 'info' : 'mute'};
+  }
+  // the family and underlying of a desk row (GET /ideas idea first, then the inbox payload / its backtest-gate verdict)
+  function rowFamily(row, ideasById) {
+    const s = row.src || {};
+    const idea = row.kind === 'waiting' ? (ideasById.get(row.ideaId) || s.idea || {}) : row.kind === 'approaching' ? s : (row.idea || ideasById.get(row.ideaId) || {});
+    const family = idea.family || s.payload?.family || s.payload?.backtest_gate?.family || s.family || null;
+    const c = idea.contract || s.payload?.contract || {};
+    return {family, underlying: c.underlying || idea.symbol || s.payload?.symbol || null};
+  }
+
   // src = {monitor, testQueue, picks, observed, plan, ideas, history, budget, session, limits}; opts = {now, filter, segment,
   // test, isAcked(group), isSnoozed(groupId)}
   function buildDesk(src, opts) {
@@ -900,6 +948,13 @@
     const skipIdeas = new Set(rows.filter(r => r.group === 'approaching' && r.ideaId).map(r => r.ideaId));   // T-863
     rows.push(...watchRows({plan: src.plan, queueWatch: q?.watch, picks: src.picks, observed: src.observed, ideas: src.ideas, skipIdeas}, tctx));
     rows.push(...endedRows({monitor: m, history: src.history, ideas: src.ideas, rows}, now));
+    // T-870 / T-872: every idea row carries its family's basis and measured edge (new optional field; display only).
+    // Waiting / paper / ended rows carry it when their family is known.
+    for (const row of rows) {
+      if (!['idea', 'waiting', 'approaching', 'ended'].includes(row.kind)) continue;
+      const {family, underlying} = rowFamily(row, ideasById);
+      if (row.kind === 'idea' || family) row.familyEvidence = familyEvidence(family, src.familyEvidence, underlying);
+    }
     markConflicts(rows);
     // Review › Your closed trades still reads the closed legs (desk-v2 closedRows); they are never desk rows (T-612 Q4)
     const closedLegs = closedRows(m);
@@ -1412,6 +1467,13 @@
       if (p && instrumentOf(row).kind !== 'EQUITY') {
         lines.push(kv('Premium now', `${p.text}${p.basis ? ` (${p.basis})` : ''}${num(p.limit) ? ` · chase limit ${p.limit}%` : ' · chase limit not in this payload'}`, p.chase ? 'act' : ''));
         if (hl.length < 4) hl.push(kv('Premium', num(p.vsEntry) ? `${p.vsEntry > 0 ? '+' : p.vsEntry < 0 ? '−' : ''}${Math.abs(p.vsEntry).toFixed(1)} % vs entry${num(p.limit) ? ` (chase ${p.limit} %)` : ''}${p.chase ? ' · CHASE' : ''}` : p.text, p.chase ? 'act' : ''));
+      }
+      // T-872 / T-870: the rule's basis and its family's measured edge (study result, never a gate)
+      const fev = row.familyEvidence;
+      if (fev) {
+        lines.push(kv('Rule basis', fev.basis || 'not recorded for this family', fev.basis ? '' : 'act'));
+        lines.push(kv('Measured', fev.text.replace(/^Measured: /, ''), fev.tone === 'act' ? 'act' : ''));
+        if (hl.length < 4) hl.push(kv('Measured', fev.text.replace(/^Measured: /, ''), fev.tone === 'act' ? 'act' : ''));
       }
       steps.push({n: 3, id: 'evidence', title: 'Evidence', state: row.chip.text === 'BLOCKED' ? 'now' : ['HELD', 'UNAVAILABLE', 'GATE BLOCK', 'NO QUOTE · KITE SESSION'].includes(row.chip.text) ? 'warn' : 'done',
         chip: {text: row.chip.text === 'DECIDE' ? 'RULE-MATCH UNPROVEN' : row.chip.text, tone: row.chip.tone === 'dec' ? 'info' : row.chip.tone}, lines, notes: [], actions: [], headline: hl.slice(0, 4)});
@@ -2077,7 +2139,7 @@
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,
     carryFacts, tradingDaysBetween, nextTradingDay, dailySummary, summaryGate, countingBasis, GAP_TEXT, PAPER_LABEL,
-    niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, ageText});
+    niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT, ageText, familyEvidence, VERDICT_WORDS});
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.MIA_DESK_MODEL = api;
 })(typeof window !== 'undefined' ? window : null);

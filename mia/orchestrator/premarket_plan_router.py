@@ -100,7 +100,10 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
         risk, _ = risk_gate.load_config()
         return {"risk": risk, "alerts": _yaml(ALERTS_CONFIG), "events": option_guide.load_events(), "holidays": option_guide.holidays()}
 
-    service = pp.PremarketPlanService({"contexts": contexts, "scanner": scanner, "picks": picks, "indices": indices, "budget": budget,
+    async def daily():   # T-772: the stored closed daily candles of the indices (no network, no Kite call)
+        return {s: await asyncio.to_thread(idea_store.daily_bars, name) for s, name in pp.DAILY_SYMBOLS.items()}
+
+    service = pp.PremarketPlanService({"contexts": contexts, "daily": daily, "scanner": scanner, "picks": picks, "indices": indices, "budget": budget,
                                       "mode": mode, "kite_state": kite_state, "go_no_go": go_no_go, "regime": regime, "ban": ban,
                                       "outcomes": outcomes, "static": static})
     router = APIRouter()

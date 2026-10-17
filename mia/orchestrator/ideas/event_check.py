@@ -38,6 +38,7 @@ log = logging.getLogger(__name__)
 STATE_EVENT, STATE_UNAVAILABLE, STATE_NONE = "EVENT_IN_WINDOW", "UNAVAILABLE", "NO_EVENT_FOUND"
 FLAG = "EVENT_IN_WINDOW"
 RESULTS_SOURCES = ("nse_board_meetings", "nse_event_calendar")
+FORWARD_RESULTS_SOURCE = "nse_event_calendar"   # T-848: the only RESULTS source that covers the whole window
 RBI_SOURCE = "rbi_mpc"
 CALENDAR_KINDS = ("RBI_POLICY", "BUDGET", "RESULTS", "OTHER")
 # Index underlyings: results are a single-company event, so they do not apply to the index itself.
@@ -192,7 +193,12 @@ def evaluate(symbol: str | None, start: date, end: date, *, now: datetime, sourc
                         and start <= day <= end:
                     hit("RESULTS", day, str(event.get("title") or "Financial results"), name,
                         str(event.get("source_url") or ""), sym)
-        coverage.append({"kind": "RESULTS", "state": "OK" if usable else STATE_UNAVAILABLE,
+        # T-848: only the forward event calendar can say "no results in the window". The board-meetings API lists the
+        # latest intimations only (20 rows on 17 Oct 2026, vs 410 forward rows in the event calendar), so a failed
+        # calendar with fresh board meetings is UNAVAILABLE, never NO_EVENT_FOUND (a board-meetings hit still flags).
+        if FORWARD_RESULTS_SOURCE not in usable and usable:
+            problems.append(f"{', '.join(usable)} lists recent intimations only, not the forward calendar")
+        coverage.append({"kind": "RESULTS", "state": "OK" if FORWARD_RESULTS_SOURCE in usable else STATE_UNAVAILABLE,
                          "sources": usable, "reason": "; ".join(problems) or None})
 
     # RBI policy decision day (market-wide): rbi_mpc store plus calendar RBI_POLICY entries

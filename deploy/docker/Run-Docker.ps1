@@ -16,6 +16,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# T-897: a deploy and the nightly snapshot never run in parallel in the one compose project (RunDockerLock.ps1)
+. (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
+if ($Action -in @('up', 'build', 'down', 'snapshot')) {
+    $runDockerLock = Enter-RunDockerLock -Action $Action -WaitMinutes $(if ($Action -eq 'snapshot') { 20 } else { 30 })
+}
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $sha = (& git -C $repoRoot rev-parse --verify HEAD).Trim()
 if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[0-9a-f]{40}$') {

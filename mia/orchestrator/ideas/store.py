@@ -1012,7 +1012,9 @@ class IdeaStore:
         try:
             settings = backtest_gate.load_settings()
         except Exception:
-            settings = None
+            # T-889: an unreadable risk.yaml fails CLOSED (enforce_mode's last known mode, or enforce if never read):
+            # new entry events without an ELIGIBLE verdict are held, never released by a config read error
+            settings = backtest_gate.fallback_settings() if backtest_gate.enforce_mode() else None
         if settings is None or not backtest_gate.enforce_mode(settings):
             return backtest_gate.Screen(False, verdicts)
         known, stored = self._stored_gate(ideas)

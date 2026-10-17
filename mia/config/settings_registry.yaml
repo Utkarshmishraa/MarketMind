@@ -1528,6 +1528,7 @@ settings:
     indices:
     - NIFTY 50
     - NIFTY BANK
+    - NIFTY FIN SERVICE
     stocks: fno_all
     max_symbols: 300
     subscribe_options: false
@@ -3697,10 +3698,7 @@ settings:
       events:
       - STOP_HIT
       - TRAILING_STOP_HIT
-      - LIMIT_LOSS_EXIT
-      - DAILY_BUDGET_USED
       - PLAN_EXIT_REACHED
-      - DAILY_LIMIT_REACHED
       - TIME_EXIT
       - EXPIRY_EXIT
     action:
@@ -3716,7 +3714,6 @@ settings:
       - STOP_NEAR
       - LIMIT_STOP_ADVISED
       - EARLY_EXIT_WARNING
-      - DAILY_BUDGET_LOW
       - PLAN_EXIT_NEAR
       - WATCH_LOST
     idea_action:
@@ -5115,6 +5112,9 @@ ignored:
 - file: mia/config/signal_variants.yaml
   pattern: '*'
   reason: Offline research harness (exit and selection variants for the replay study); nothing here is read by the live system or any gate, so it is not a setting a person changes during trading.
+- file: mia/config/family_basis.yaml
+  pattern: '*'
+  reason: 'Display data, not a setting (T-870 / T-872): each idea family''s rule basis line with its source file and the D-19 study results transcribed from the review tables. Read only by orchestrator/family_evidence.py for the Desk''s basis / measured chips; never by a gate, rule, ranking or approval. Changed only when a study or the basis of a family changes.'
 - file: '*'
   pattern: schema_version
   reason: File format version, not a setting.

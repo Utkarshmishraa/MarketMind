@@ -1,0 +1,107 @@
+# T-870 / T-872 (industry-standard audit 16 Oct 2026, docs/reviews/2026-10/industry-standard-audit-2026-10-16.md):
+# what each idea family's rule is BASED ON and what it has actually MEASURED, shown on every Desk idea card.
+# DISPLAY ONLY: read by orchestrator/family_evidence.py (GET /api/orchestrator/family-evidence). Nothing here is read
+# by a gate, a rule, the ranking or an approval; a family's verdict never hides, blocks or sizes a card (D-006).
+#
+# families.<F>:
+#   basis   - one factual line (<= 12 words): where the rule's numbers come from, as far as the repo can show it.
+#             Never "validated by" an external app: an external app's alerts are a fitting sample, not evidence.
+#   source  - the file(s) that say so.
+#   status  - UNPROVEN (no T1-versus-chance study of this family in the repo) or MEASURED_<verdict> of the latest
+#             study (tests/test_t870 checks it equals the verdict the read model computes from the numbers below).
+#             MEASURED_AT_CHANCE = no edge shown: the 95 % interval includes the no-skill rate (symmetric rule).
+#   study_groups - which study groups measure the family: stock = the stock ideas' group, index = index underlyings
+#             (target_exit_study.family(): STOCK_CE / STOCK_PE, or the index name with both sides together).
+#
+# Measure (D-19, docs/reviews/2026-10/postsession-2026-10-09/expert-D19-D22.md): the B0 (live rules) entries judged on
+# the UNDERLYING: how often it reached T1 before the stop, against the TIMED no-skill rate (a driftless random walk
+# with each idea's own distances that must also resolve before the 15:15 exit). Verdict rule: see family_evidence.py
+# VERDICT_RULE.
+schema_version: 1
+
+# evaluate --json reports of mia/replay_lab/tools/target_exit_study.py (repo-relative globs). A report found here is
+# read as well as the records below; per group the newest study wins (as_of), then the one with more held-out sessions.
+study_results:
+  - mia/replay_lab/reports/target_exit*.json
+  - docs/reviews/2026-10/*target-exit*.json
+
+families:
+  STAGED_BREAKOUT:
+    label: Staged option breakout (CE)
+    basis: "rules fitted to 15 alerts of an external app"
+    source: "mia/config/ideas.yaml staged (calibrated on 15 external reference events, 'a hypothesis'); mia/config/strategies.yaml families.STAGED_BREAKOUT (UNPROVEN, mapping none)"
+    status: MEASURED_AT_CHANCE
+    study_groups: {stock: STOCK_CE, index: [NIFTY, BANKNIFTY]}
+  STAGED_BREAKDOWN:
+    label: Staged option breakdown (PE)
+    basis: "rules fitted to 15 alerts of an external app"
+    source: "mia/config/ideas.yaml staged (calibrated on 15 external reference events, 'a hypothesis'); mia/config/strategies.yaml families.STAGED_BREAKDOWN (UNPROVEN, mapping none)"
+    status: MEASURED_AT_CHANCE
+    study_groups: {stock: STOCK_PE, index: [NIFTY, BANKNIFTY]}
+  INTRADAY_BREAKOUT:
+    label: Intraday option breakout (CE)
+    basis: "rules fitted to 3 alerts of an external app"
+    source: "mia/config/ideas.yaml header and options block (fitted to three externally published alerts, 'a hypothesis'); the S5_ORB 'variant' mapping in strategies.yaml is under review (T-877)"
+    status: UNPROVEN
+  INTRADAY_BREAKDOWN:
+    label: Intraday option breakdown (PE)
+    basis: "rules fitted to 3 alerts of an external app"
+    source: "mia/config/ideas.yaml header and options block (fitted to three externally published alerts, 'a hypothesis'); the S5_ORB 'variant' mapping in strategies.yaml is under review (T-877)"
+    status: UNPROVEN
+  BREAKOUT:
+    label: Stock breakout (cash)
+    basis: "20-session high break; values fitted to 3 external alerts"
+    source: "mia/config/ideas.yaml header and equity block (fitted to three externally published alerts); mia/orchestrator/ideas/picks.py trigger_kind; strategies.yaml S3 'variant' under review (T-877)"
+    status: UNPROVEN
+  PULLBACK:
+    label: Stock pullback (cash)
+    basis: "EMA20 touch in an EMA trend; values fitted to 3 external alerts"
+    source: "mia/config/strategies.yaml families.PULLBACK (closest class only, mapping approximate); mia/config/ideas.yaml header (fitted to three externally published alerts)"
+    status: UNPROVEN
+  POSITIONAL_FOLLOWUP:
+    label: Positional follow-up (cash)
+    basis: "expert-panel follow-up after a flash stop; off, untested"
+    source: "mia/config/ideas.yaml equity.positional_followup_on_flash_stop (market expert panel Q3, off) and equity.short_term"
+    status: UNPROVEN
+  INDEX_LEVELS:
+    label: Index levels plan
+    basis: "NIFTY 09:30 levels plan; no published rule set, untested"
+    source: "mia/config/strategies.yaml families.INDEX_LEVELS (UNPROVEN, mapping none, informational until backtested)"
+    status: UNPROVEN
+  INTRADAY_44EMA_PULLBACK:
+    label: Signal engine 44-EMA pullback
+    basis: "signal-engine 44-EMA pullback; thresholds uncalibrated, observe-only"
+    source: "mia/config/signal_engine.yaml header (every threshold UNCALIBRATED, T-246); mia/orchestrator/observed_signals.py LABEL"
+    status: UNPROVEN
+
+# Study results the repo records only as review tables (no evaluate --json report is committed). Transcribed as
+# written; the 95 % intervals there are rounded to whole percent (ci_rounding 0.005), n is null where the table does
+# not give it, and sessions is the split's session count stated in the review. as_of = the day the study was run.
+# B0 = the live rules; measure = underlying T1 before stop; no_skill = timed / untimed driftless walk.
+study_records:
+  - study: "T-869 step 1 (MODELLED layer, 33 cached sessions)"
+    source: "docs/reviews/2026-10/t858-target-exit-2026-10-16.md (Addendum 16 Oct ~18:00, family table)"
+    layer: MODELLED
+    as_of: "2026-10-16"
+    ci_rounding: 0.005
+    rows:
+      - {group: ALL, split: development, n: null, sessions: 25, rate: 0.586, ci: [0.57, 0.60], no_skill: 0.601, no_skill_untimed: 0.744}
+      - {group: ALL, split: held_out, n: null, sessions: 8, rate: 0.600, ci: [0.57, 0.63], no_skill: 0.604, no_skill_untimed: 0.740}
+      - {group: STOCK_CE, split: development, n: null, sessions: 25, rate: 0.538, ci: [0.50, 0.57], no_skill: 0.593, no_skill_untimed: 0.725}
+      - {group: STOCK_CE, split: held_out, n: null, sessions: 8, rate: 0.559, ci: [0.52, 0.60], no_skill: 0.603, no_skill_untimed: 0.729}
+      - {group: STOCK_PE, split: development, n: null, sessions: 25, rate: 0.615, ci: [0.59, 0.64], no_skill: 0.606, no_skill_untimed: 0.755}
+      - {group: STOCK_PE, split: held_out, n: null, sessions: 8, rate: 0.650, ci: [0.60, 0.70], no_skill: 0.604, no_skill_untimed: 0.754}
+  - study: "T-557 / T-596 (MODELLED layer, 499 sessions)"
+    source: "docs/reviews/2026-10/postsession-2026-10-09/T-557-exit-study.md (D-19 tables, B0 underlying rows)"
+    layer: MODELLED
+    as_of: "2026-10-09"
+    ci_rounding: 0.005
+    rows:
+      - {group: STOCK_CE, split: development, n: 19049, sessions: 378, rate: 0.553, ci: [0.55, 0.56], no_skill: 0.578, no_skill_untimed: 0.730}
+      - {group: STOCK_CE, split: held_out, n: 6200, sessions: 121, rate: 0.528, ci: [0.52, 0.54], no_skill: 0.566, no_skill_untimed: 0.721}
+      - {group: STOCK_PE, split: development, n: 20182, sessions: 378, rate: 0.592, ci: [0.58, 0.60], no_skill: 0.598, no_skill_untimed: 0.749}
+      - {group: STOCK_PE, split: held_out, n: 6037, sessions: 121, rate: 0.541, ci: [0.53, 0.55], no_skill: 0.563, no_skill_untimed: 0.743}
+      - {group: NIFTY, split: development, n: 209, sessions: null, rate: 0.574, ci: [0.51, 0.64], no_skill: 0.609, no_skill_untimed: 0.749}
+      - {group: NIFTY, split: held_out, n: 69, sessions: 121, rate: 0.464, ci: [0.35, 0.58], no_skill: 0.519, no_skill_untimed: 0.723}
+      - {group: BANKNIFTY, split: development, n: 192, sessions: null, rate: 0.615, ci: [0.54, 0.68], no_skill: 0.615, no_skill_untimed: 0.759}
+      - {group: BANKNIFTY, split: held_out, n: 61, sessions: 121, rate: 0.459, ci: [0.34, 0.58], no_skill: 0.546, no_skill_untimed: 0.752}

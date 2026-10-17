@@ -54,10 +54,12 @@
     dayPolicy: `${API}/desk/day-policy`,
     // T-409 / U1: the NIFTY market-context card (read-only)
     niftyCtx: `${API}/nifty-context`,
+    // T-870 / T-872: each idea family's rule basis and latest measured edge (read-only; changes nightly at most)
+    familyEvidence: `${API}/family-evidence`,
   };
   const CADENCE = {monitor: 15000, picks: 10000, observed: 10000, plan: 60000, session: 30000, budget: 60000, ideas: 60000, config: 300000,
     history: 60000, testMode: 60000, testQueue: 15000, forwarding: 60000, outcomes: 60000, alertHistory: 60000, riskDay: 30000, dayPolicy: 300000,
-    niftyCtx: 30000};
+    niftyCtx: 30000, familyEvidence: 600000};
   const LOADERS = {alertHistory: async () => {
     const r = await fetch(`${API}/alerts/history?date=${encodeURIComponent(F.todayIst())}`, {cache: 'no-store', headers: {Accept: 'application/json'}});
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -512,6 +514,7 @@
       if (name === 'monitor') { data.monitorError = err?.message || 'unavailable'; schedule(); }
       if (name === 'riskDay') { data.riskDay = null; schedule(); }   // unknown is never the last good figure
       if (name === 'niftyCtx') { data.niftyCtxError = err || new Error('unavailable'); schedule(); }   // "context unavailable", never blank
+      if (name === 'familyEvidence') { data.familyEvidence = {error: err?.message || 'unavailable'}; schedule(); }   // "Measured: unavailable", never the last good verdict
       if (name === 'testQueue' && !data.testQueue) { data.testQueueError = err?.message || 'unavailable'; schedule(); }   // not "loading" forever
     },LOADERS[name] ? {load: LOADERS[name]} : undefined);
   }
@@ -520,6 +523,7 @@
   sub('riskDay', d => { data.riskDay = d; });
   sub('niftyCtx', d => { data.niftyCtx = d && typeof d === 'object' ? d : {}; data.niftyCtxError = null; data.niftyCtxAt = Date.now(); });
   sub('alertHistory', d => { data.alertHistory = Array.isArray(d?.items) ? d.items : []; });
+  sub('familyEvidence', d => { data.familyEvidence = d && typeof d === 'object' ? d : {error: 'empty answer'}; });   // T-870 (10 min poll)
   sub('dayPolicy', d => { data.dayPolicy = d && typeof d === 'object' ? d : data.dayPolicy; });
   window.addEventListener('mia-day-policy', () => schedule());
   window.addEventListener('mia-alert-cap', () => schedule());
@@ -554,7 +558,7 @@
   function srcBundle() {
     return {monitor: data.monitor, testQueue: data.testQueue, picks: data.picks, observed: data.observed, plan: data.plan, ideas: data.ideas,
       history: data.history, budget: data.budget, session: data.session, limits: data.limits || {}, outcomes: data.outcomes,
-      riskDay: data.riskDay, seen, alertHistory: data.alertHistory, dayPolicy: data.dayPolicy,
+      riskDay: data.riskDay, seen, alertHistory: data.alertHistory, dayPolicy: data.dayPolicy, familyEvidence: data.familyEvidence,
       // 8 Oct 2026 (user decision): why a new idea did or did not chime (alerts-fx.js; '' before it loads)
       soundNote: item => { try { return window.MIA_ALERT_FX?.ideaSoundNote?.(item) || ''; } catch { return ''; } }};
   }
@@ -1171,7 +1175,7 @@
     const steps = M.caseSteps(row, srcBundle(), {now, isAcked, isSnoozed, readOnly: readOnly()});
     // T-886 step 8: the ticket (spec 2.5) on the desk; the phone keeps its layout (spec 2.2)
     const T = V && !isPhone() ? V.ticketOf(row, steps, srcBundle(), now) : null;
-    const sig = JSON.stringify([row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), data.forwarding, Boolean(data.dayPolicy?.calendar), F.istDay(new Date(now).toISOString()), T]);
+    const sig = JSON.stringify([row.key, gone, steps, row.alerts.map(g => [g.id, g.count, isAcked(g)]), row.name, row.flags, readOnly(), data.forwarding, Boolean(data.dayPolicy?.calendar), F.istDay(new Date(now).toISOString()), T, row.familyEvidence?.text || null]);   // T-870: the measured chip
     if (!force && sig === ui.caseSig) return;
     if (typing && ui.caseSig && JSON.parse(ui.caseSig)[0] === row.key) return;   // never rebuild under a half-typed reason
     ui.caseSig = sig;
@@ -1306,6 +1310,8 @@
     b.append(el('span', 'dv-basisk', ['idea', 'waiting', 'ended', 'decided'].includes(row.kind) ? 'Rule' : 'Basis'), document.createTextNode(` ${T.basis.text}`));
     basis.appendChild(b);
     if (row.kind === 'idea') basis.appendChild(tag('RULE-MATCH UNPROVEN', 'act'));
+    // T-870 / T-872: the family's measured edge, one short chip (the basis line and the study detail are its tooltip)
+    if (row.familyEvidence) { const fe = row.familyEvidence, mc = tag(fe.text, fe.tone || 'mute'); mc.dataset.field = 'measured'; mc.dataset.verdict = fe.verdict || fe.state; mc.title = fe.tip; mc.setAttribute('aria-label', `${fe.text}. ${fe.basis ? `Rule basis: ${fe.basis}.` : ''}`); basis.appendChild(mc); }
     if (T.test) basis.appendChild(tag('TEST', 'test'));
     t.append(head, lv, basis);
     return t;

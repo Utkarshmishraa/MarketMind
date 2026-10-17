@@ -260,22 +260,12 @@ for unit in "${UNITS[@]}"; do
   fi
   render "$APP_DIR/deploy/systemd/$unit.service.in" > "$dest.tmp" && mv "$dest.tmp" "$dest"
 done
-# Project Insight (T-143). The :4173 repository copy reads market data from Kite through mia-insight-data (:8004).
-if [ -d "$APP_DIR/Project insight" ]; then
-  for pair in "mia-insight|mia-insight.service.in"; do
-    unit="${pair%%|*}"; dest="/etc/systemd/system/$unit.service"
-    [ -f "$APP_DIR/deploy/systemd/${pair#*|}" ] || continue
-    render "$APP_DIR/deploy/systemd/${pair#*|}" > "$dest.tmp"
-    if [ -f "$dest" ] && ! cmp -s "$dest" "$dest.tmp"; then cp "$dest" "$dest.bak-$(date +%Y%m%d%H%M%S)"; fi
-    mv "$dest.tmp" "$dest"
-    UNITS+=("$unit")
-  done
-  pass "Insight :4173 (Kite data)"
-fi
+# T-899 (17 Oct 2026): the :4173 "Project insight" copy of a friend's site is no longer served (its wording and
+# verdicts were never verified, T-894); Market Insight lives in the client (/market-insight). The unit is retired below.
 # T-594 (D-34): retire the old remote-backed Insight comparison service and timer on upgrades. Idempotent: units that
 # are not installed are skipped; each removal is logged.
 RETIRED_REMOVED=""
-for unit in mia-insight-compare.timer mia-insight-compare.service mia-insight-reference.service; do
+for unit in mia-insight-compare.timer mia-insight-compare.service mia-insight-reference.service mia-insight.service; do   # T-899: + mia-insight
   if [ -e "/etc/systemd/system/$unit" ] || [ -d "/etc/systemd/system/$unit.d" ] || systemctl cat "$unit" >/dev/null 2>&1; then
     systemctl disable --now "$unit" >>"$LOG" 2>&1 || true
     rm -f "/etc/systemd/system/$unit"

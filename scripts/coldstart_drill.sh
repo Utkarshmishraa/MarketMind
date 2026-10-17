@@ -76,7 +76,7 @@ if [ "$RESTART" = 1 ]; then
   fi
   echo "cold start $(date -Is)" > "$MAINT"; trap 'rm -f "$MAINT"' EXIT   # a deliberate restart is not a failure for the watchdog
   t0=$(date +%s)
-  systemctl stop marketmind.target mia.target mia-athena mia-orchestrator mia-tracker mia-client mia-insight-data mia-insight \
+  systemctl stop marketmind.target mia.target mia-athena mia-orchestrator mia-tracker mia-client mia-insight-data \
     mia-collector aiad-api aiad-web marketmind-watchdog.timer 2>/dev/null
   down=$(systemctl is-active mia-orchestrator mia-athena 2>/dev/null | grep -c '^active')
   [ "$down" = 0 ] && pass "stack stopped" "orchestrator and athena are down (cold)" || warn "stack stopped" "$down core unit(s) still active after stop"
@@ -111,7 +111,7 @@ svc() { # unit required(yes|opt)
     [ "$en" = enabled ] && pass "$u" "active, enabled (starts with the target)" || warn "$u" "active but is-enabled=$en: it will NOT start at the next boot"
   else fail "$u" "state=$st enabled=$en"; fi
 }
-for u in mia-athena mia-orchestrator mia-tracker mia-client mia-insight-data mia-insight aiad-api aiad-web; do svc "$u" yes; done
+for u in mia-athena mia-orchestrator mia-tracker mia-client mia-insight-data aiad-api aiad-web; do svc "$u" yes; done
 svc mia-collector opt
 for u in mia.target marketmind.target; do
   [ "$(systemctl is-active "$u" 2>/dev/null)" = active ] && pass "$u" "active" || fail "$u" "not active: the units are not held by the target"
@@ -195,7 +195,6 @@ http_ok "Tracker status" http://127.0.0.1:8002/api/tracker/status
 http_ok "Dashboard (Next.js)" http://127.0.0.1:3000/dashboard
 http_ok "AIAD web" http://127.0.0.1:3100/
 http_ok "AIAD API via web proxy" http://127.0.0.1:3100/api/aiad/health
-http_ok "Project Insight (:4173)" http://127.0.0.1:4173/
 http_ok "Ollama (local AI)" http://127.0.0.1:11434/api/version advisory
 ID="$(getj http://127.0.0.1:8004/health)"
 s="$(printf '%s' "$ID" | jq -r '.status // "?"' 2>/dev/null)"

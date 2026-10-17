@@ -560,8 +560,25 @@ def load_settings() -> dict:
     Nothing is derived from the owner's capital or a personal daily budget, and no capital snapshot / SQLite is read."""
     from orchestrator.ideas.risk_gate import load_config as risk_config
     risk, _ = risk_config()
+    global _last_entry_events
+    entry_events = (risk.get("idea_gate") or {}).get("entry_events") or []
+    if entry_events:
+        _last_entry_events = tuple(str(e) for e in entry_events)
     return {"gate": dict(risk["backtest_gate"]) if isinstance(risk.get("backtest_gate"), dict) else {},
-            "entry_events": (risk.get("idea_gate") or {}).get("entry_events") or []}
+            "entry_events": entry_events}
+
+
+# T-889: the entry events last read from risk.yaml idea_gate.entry_events (default = its value on 17 Oct 2026), so a
+# fail-closed screen still knows which new events to hold when risk.yaml cannot be read.
+_last_entry_events: tuple[str, ...] = ("NEW_IDEA", "IDEA", "ACTIVATED", "WATCHLIST")
+
+
+def fallback_settings() -> dict:
+    """T-889: the settings a fail-closed caller uses when risk.yaml is unreadable and enforce_mode() says enforce:
+    every listed type is held unless it has an ELIGIBLE verdict (holds_for gives HOLD EVALUATION_ERROR to new entry
+    events without a verdict). Never used to release anything."""
+    return {"gate": {"mode": "enforce", "applies_to": ["OPTION", "EQUITY", "INDEX_PLAN"]},
+            "entry_events": list(_last_entry_events)}
 
 
 def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = None, calendar=None) -> dict[str, dict]:
@@ -751,8 +768,8 @@ def index_plan_policy(settings: dict | None = None) -> str | None:
     re-accept every five minutes (design D4)."""
     try:
         settings = settings if settings is not None else load_settings()
-    except Exception:
-        return None
+    except Exception:   # T-889: fail closed, as enforce_mode() does for an unreadable risk.yaml
+        return "info_only" if enforce_mode() else None
     if not enforce_mode(settings) or "INDEX_PLAN" not in (settings["gate"].get("applies_to") or []):
         return None
     return "info_only"

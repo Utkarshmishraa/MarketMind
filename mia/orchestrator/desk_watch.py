@@ -16,7 +16,10 @@ What this is and is not
   nearest 100-strike on the in-the-money side, ``index_min_sessions_to_expiry``) on the Kite instrument list the
   Orchestrator already holds (WatchMarket.snapshot, no Kite call), with the same hysteresis: the strike changes only
   when the bias changes or the chooser names another strike on ``rule_contract.confirm_bars`` consecutive buckets.
-  Levels / risk: ``staged_levels`` (the engine's own pricing). Rule-based (UNPROVEN), not advice.
+  Levels / risk: ``staged_levels`` (the engine's own pricing). Rule-based (UNPROVEN), not advice. T-872: the staged
+  rule's basis is stated as a fact, never as a justification: its values were fitted to an external app's alerts
+  (config/ideas.yaml staged) and the replay shows no edge over chance for its entries (T-557 / T-869;
+  config/family_basis.yaml, GET /api/orchestrator/family-evidence).
 * Market Insight cross-check: PCR, writer pressure, OI build-up on the side, max pain, the wall ahead, confluence from
   orchestrator/market_context.py (Insight :8004). Kite-derived, NOT an independent source (D-002 / U2). Per item
   AGREES / DISAGREES / NEUTRAL / UNAVAILABLE with the value; a stale or non-live Insight answer is UNAVAILABLE.
@@ -49,8 +52,8 @@ SIDE_DIRECTION = {CALLS: "BULLISH", PUTS: "BEARISH"}
 AGREES, DISAGREES, NEUTRAL, UNAVAILABLE = "AGREES", "DISAGREES", "NEUTRAL", "UNAVAILABLE"
 PASS, FAIL = "PASS", "FAIL"
 INSIGHT_LABEL = "Kite-derived (not independent): Market Insight computes these from the same Kite data"
-RULE_LABEL = ("Rule-based (UNPROVEN), not advice: the staged ideas engine still decides alerts; check the setup before "
-              "acting")
+RULE_LABEL = ("Rule-based (UNPROVEN: fitted to an external app's alerts; the replay shows no edge), not advice: the "
+              "staged ideas engine still decides alerts; check the setup before acting")
 BIAS_WHY = ("Context, not a signal: the staged ideas are the alert source. The side is the NIFTY context direction "
             "(T-409) and changes only on a confirmed move")
 HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")

@@ -43,6 +43,20 @@ let t652 = false;
 // stale by the server, every position quote stale (2,800 s). /__fixture/session?closes=<s>&label=<text> sets the session
 // countdown and the server label (the last 30 min, the closing auction). SIMULATED.
 let t589 = false, sessionCloses = null, sessionLabel = null;
+// T-870 / T-872: q:25100 is a staged breakout idea (its shadow backtest-gate verdict names the family, as backtest_gate.py
+// evaluate does); GET /api/orchestrator/family-evidence answers in the family_evidence.py shape with SIMULATED study
+// numbers. /__fixture/familyevidence?mode=fail makes it 503 (the Desk then says "Measured: unavailable").
+let familyEvidenceMode = 'ok';
+const stagedIdea = item => ({...item, payload: {...item.payload, backtest_gate: {verdict: 'N/A', code: 'SIMULATED', mode: 'shadow', family: 'STAGED_BREAKOUT'}}});
+const feEdge = (group, label, measure, ns, ci, n, sessions, dev) => ({group, group_label: label, measure_name: 'underlying T1 before stop (live rules, B0)', no_skill_basis: 'timed driftless walk with the same distances (SIMULATED)',
+  verdict: ci[1] + 0.005 < ns ? 'BELOW_CHANCE' : ci[0] - 0.005 > ns ? 'ABOVE_CHANCE' : 'AT_CHANCE', verdict_reason: 'SIMULATED (symmetric 95 % interval rule)', measure, no_skill_rate: ns, ci, ci_rounding: 0.005, n, sessions, split: 'held_out', layer: 'MODELLED', as_of: '2026-10-16',
+  source: 'SIMULATED fixture study', study: 'SIMULATED', variant: 'B0', development: dev, history: []});
+const familyEvidence = () => ({never_a_gate: true, min_n: 30, basis_file: 'mia/config/family_basis.yaml', note: 'SIMULATED fixture',
+  verdict_rule: 'SIMULATED: below only when the 95 % interval is under the no-skill rate, above only when it is over it; else no edge shown.',
+  families: {STAGED_BREAKOUT: {family: 'STAGED_BREAKOUT', label: 'Staged option breakout (CE)', basis: 'rules fitted to 15 alerts of an external app', source: 'mia/config/ideas.yaml staged (SIMULATED)',
+    status: 'MEASURED_BELOW_CHANCE', primary_group: 'stock',
+    edge: feEdge('STOCK_CE', 'stock CE entries', 0.559, 0.603, [0.53, 0.59], null, 8, {verdict: 'BELOW_CHANCE', measure: 0.538, no_skill_rate: 0.593, ci: [0.50, 0.57], n: null, sessions: 25, split: 'development', layer: 'MODELLED', as_of: '2026-10-16'}),
+    groups: {stock: feEdge('STOCK_CE', 'stock CE entries', 0.559, 0.603, [0.53, 0.59], null, 8, null), NIFTY: feEdge('NIFTY', 'NIFTY staged entries (CE and PE together)', 0.464, 0.519, [0.43, 0.50], 690, 121, null)}}}});
 const paperIdea = () => ({idea_id: 'i-paper', status: 'CLOSED', symbol: 'NIFTY', kind: 'OPTION', segment: 'FNO', entry: 100, stop: 80, targets: [130], contract: contract('NIFTY26OCTPAPERCE', 'CE', {display_name: 'NIFTY OCT 25050 CE'}),
   events: [{type: 'NEW_IDEA', at: iso(45)}, {type: 'TARGET_1_HIT', at: iso(5)}], approval: {inbox_status: 'LAPSED', approved: false, link_state: null}});
 const stockIdea = (id, minAgo, side) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'STOCK_IDEA', segment: 'STOCK', title: `SIMULATED ${id}`, event_at: iso(minAgo), message: `SIMULATED stock idea ${id}`,
@@ -131,7 +145,7 @@ function monitor() {
     pos(31, 40, {key: 'pSHORT', position_id: 'pSHORT', name: 'SIMULATED NIFTY 13th w OCT 25600 CE (short)', tradingsymbol: 'NIFTY26O1325600CE', quantity: -65, side: 'SELL', avg_price: 40, ltp: 36, pnl: 260, stop: 60, current_stop: 60, targets: [20]}));
   return {version: `v${tick}`, as_of: iso(0), config: {poll_seconds: 15, quote_stale_seconds: 120, closed_linger_seconds: 0},
     active, waiting: [{key: 'w1', link_id: 'L1', idea_id: 'i-w1', tradingsymbol: 'NIFTY26OCT25300CE', approved_at: iso(20), lapse_at: iso(-30), idea: {name: 'SIMULATED NIFTY OCT 25300 CE', entry: 90, stop: 70, targets: [110], events: [{type: 'ACTIVATED', at: iso(40)}]}}],
-    queue: {items: [qItem('25100', 5), qItem('25150', 15, {liquidity: {verdict: 'OK', bid: 111, ask: 112, as_of: iso(0.05), lot_size: 65}}),
+    queue: {items: [stagedIdea(qItem('25100', 5)), qItem('25150', 15, {liquidity: {verdict: 'OK', bid: 111, ask: 112, as_of: iso(0.05), lot_size: 65}}),
       ...(t603 ? [stockIdea('S1', 6, 'BUY'), stockIdea('S2', 8, 'SELL')] : []), ...(t603 && t603More ? [stockIdea('S3', 0.5, 'BUY')] : []),
       ...(approachDup ? [qItem('apdup', 3, {category: 'STOCK_IDEA', segment: 'STOCK', title: 'SIMULATED APPROACHING SBILIFE', risk_gate: {verdict: 'N/A', checks: []},
         payload: {symbol: 'SBILIFE', event_type: 'APPROACHING', price: 1850.5, idea_id: 'i-approach', contract: null, detail: {level: 1840, spot: 1850.5, distance_atr: 0.2}}})] : []),   // T-863
@@ -174,6 +188,8 @@ const server = http.createServer((req, res) => {
   if (p === '/__fixture/approachdup') { approachDup = u.searchParams.get('on') === '1'; return json(res, {approachDup}); }
   if (p === '/__fixture/dupidea') { dupIdea = u.searchParams.get('on') === '1'; return json(res, {dupIdea}); }
   if (p === '/__fixture/acks') { acks.clear(); return json(res, {acks: 0}); }
+  if (p === '/__fixture/familyevidence') { familyEvidenceMode = u.searchParams.get('mode') || 'ok'; return json(res, {familyEvidenceMode}); }
+  if (p === '/api/orchestrator/family-evidence') return familyEvidenceMode === 'fail' ? json(res, {detail: 'Family evidence unavailable (SIMULATED)'}, 503) : json(res, familyEvidence());
   if (p === '/__fixture/extra') { extra = u.searchParams.get('on') === '1'; return json(res, {extra}); }
   if (p === '/api/orchestrator/monitor') {
     tick += 1;
