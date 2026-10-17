@@ -253,10 +253,11 @@ export function ChartV2View(p) {
     <div className={styles.root} data-testid="chart-v2">
       <div className={styles.strip} data-testid="chart-v2-status">
         <strong>Live chart</strong>
-        <span className={styles.pill} data-tone={phaseTone(d.phase.id)}>{phaseLabel(d.phase)}</span>
+        <span className={`${styles.pill} ${styles.session}`} data-tone={p.sessionReady === false ? undefined : phaseTone(d.phase.id)} aria-busy={p.sessionReady === false}>
+          {p.sessionReady === false ? 'Reading session…' : phaseLabel(d.phase)}</span>
         <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone} data-testid="chart-v2-last-price" title={d.age.title}>Last {d.lastPrice === null ? '—' : fmtPrice(d.lastPrice)} · {d.age.text}</span>
         <span className={styles.pill} data-tone={p.liveStatus === 'LIVE' ? 'live' : 'stale'} data-testid="chart-v2-stream-status">Kite stream · {p.liveStatus || 'CONNECTING'}</span>
-        <span className={styles.pill} data-tone="decide">READ-ONLY</span>
+        <span className={`${styles.pill} ${styles.readOnly}`} data-tone="decide">READ-ONLY</span>
         <span className={styles.grow} />
       </div>
       <Toolbar view={view} basis={p.basis} onBasis={p.onBasis} range={p.range} onRange={p.onRange} timeframe={p.timeframe}

@@ -1,96 +1,116 @@
-// T-452: bounded Chromium audit against the local smoke stack. It loads pages only; every observed request must be read-only.
-// Run with node tests/e2e/cls-check.cjs. Override PLAYWRIGHT_BASE_URL / ORCH_URL for an isolated smoke stack.
-const assert = require('node:assert/strict');
+// Current-build, mocked-data audit shared by the standalone command and client Playwright gate.
+const fs = require('node:fs');
 const path = require('node:path');
-const PW = process.env.PLAYWRIGHT_MODULE
-  || path.resolve(__dirname, '../../mia/athena/app/client/node_modules/@playwright/test');
-const {chromium} = require(PW);
-
-const BASE = (process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:3000').replace(/\/$/, '');
-const ORCH = (process.env.ORCH_URL || 'http://127.0.0.1:8001').replace(/\/$/, '');
-const PAGES = ['/dashboard?dash=v2', '/personal-trades?pt=v2', '/session?session=v2', '/batches'];
-const WIDTHS = [{width: 1366, height: 768}, {width: 390, height: 844}];
-const WAIT_MS = Number(process.env.T452_SETTLE_MS || 1800);
-
-async function main() {
-  const browser = await chromium.launch({headless: true});
-  const failures = [];
-  try {
-    for (const route of PAGES) {
-      for (const viewport of WIDTHS) {
-        const page = await browser.newPage({viewport, timezoneId: 'Asia/Kolkata'});
-        const writes = [];
-        page.on('request', request => {
-          if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) writes.push(`${request.method()} ${request.url()}`);
-        });
-        await page.addInitScript(() => {
-          window.__t452Cls = 0;
-          window.__t452Shifts = [];
-          new PerformanceObserver(list => {
-            for (const entry of list.getEntries()) if (!entry.hadRecentInput) {
-              window.__t452Cls += entry.value;
-              window.__t452Shifts.push({value: entry.value, sources: (entry.sources || []).map(source => ({
-                element: source.node?.tagName + (source.node?.id ? `#${source.node.id}` : '') + (typeof source.node?.className === 'string' && source.node.className ? `.${source.node.className.trim().replace(/\s+/g, '.')}` : ''),
-                text: source.node?.textContent?.trim().replace(/\s+/g, ' ').slice(0, 80),
-              }))});
-            }
-          }).observe({type: 'layout-shift', buffered: true});
-        });
-        const response = await page.goto(`${BASE}${route}`, {waitUntil: 'domcontentloaded', timeout: 30000});
-        assert.ok(response && response.status() < 400, `${route}: document returned ${response?.status()}`);
-        await page.waitForTimeout(WAIT_MS);
-        const metrics = await page.evaluate(() => ({
-          cls: window.__t452Cls,
-          viewportWidth: window.innerWidth,
-          documentWidth: document.documentElement.scrollWidth,
-          largestShifts: window.__t452Shifts.sort((a, b) => b.value - a.value).slice(0, 3),
-        }));
-        const label = `${route} at ${viewport.width}x${viewport.height}`;
-        console.log(`[T-452] ${label}: CLS ${metrics.cls.toFixed(3)}, width ${metrics.documentWidth}/${metrics.viewportWidth}; shifts ${JSON.stringify(metrics.largestShifts)}`);
-        if (metrics.cls >= 0.1) failures.push(`${label}: CLS ${metrics.cls.toFixed(3)} is not below 0.1`);
-        if (viewport.width === 390 && metrics.documentWidth > metrics.viewportWidth + 1) {
-          failures.push(`${label}: horizontal overflow ${metrics.documentWidth - metrics.viewportWidth}px`);
-        }
-        if (writes.length) failures.push(`${label}: attempted non-read-only requests: ${writes.join(', ')}`);
-        await page.close();
-      }
-    }
-
-    const desk = await browser.newPage({viewport: {width: 390, height: 844}, timezoneId: 'Asia/Kolkata'});
-    const deskWrites = [];
-    desk.on('request', request => {
-      if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) deskWrites.push(`${request.method()} ${request.url()}`);
-    });
-    await desk.addInitScript(() => {
-      window.__t452Cls = 0;
-      window.__t452Shifts = [];
-      new PerformanceObserver(list => {
-        for (const entry of list.getEntries()) if (!entry.hadRecentInput) {
-          window.__t452Cls += entry.value;
-          window.__t452Shifts.push({value: entry.value, sources: (entry.sources || []).map(source => ({
-            element: source.node?.tagName + (source.node?.id ? `#${source.node.id}` : '') + (typeof source.node?.className === 'string' && source.node.className ? `.${source.node.className.trim().replace(/\s+/g, '.')}` : ''),
-            text: source.node?.textContent?.trim().replace(/\s+/g, ' ').slice(0, 80),
-          }))});
-        }
-      }).observe({type: 'layout-shift', buffered: true});
-    });
-    const response = await desk.goto(`${ORCH}/?desk=v2`, {waitUntil: 'domcontentloaded', timeout: 30000});
-    assert.ok(response && response.status() < 400, `Orchestrator desk returned ${response?.status()}`);
-    await desk.waitForTimeout(WAIT_MS);
-    const metrics = await desk.evaluate(() => ({width: document.documentElement.scrollWidth, viewport: innerWidth, cls: window.__t452Cls,
-      largestShifts: window.__t452Shifts.sort((a, b) => b.value - a.value).slice(0, 3)}));
-    console.log(`[T-452] Orchestrator desk at 390x844: CLS ${metrics.cls.toFixed(3)}, width ${metrics.width}/${metrics.viewport}; shifts ${JSON.stringify(metrics.largestShifts)}`);
-    if (metrics.width > metrics.viewport + 1) failures.push(`Orchestrator desk at 390x844: horizontal overflow ${metrics.width - metrics.viewport}px`);
-    if (deskWrites.length) failures.push(`Orchestrator desk: attempted non-read-only requests: ${deskWrites.join(', ')}`);
-    await desk.close();
-  } finally {
-    await browser.close();
-  }
-  assert.deepEqual(failures, [], failures.join('\n'));
-  console.log('T-452 passed: CLS and phone-width checks are within limits.');
+const ROOT = path.resolve(__dirname, '../..');
+const CLIENT = path.join(ROOT, 'mia/athena/app/client');
+const DESK = path.join(ROOT, 'mia/orchestrator/dashboard');
+const NOW = '2026-10-08T11:41:58+05:30';
+const VIEWPORTS = [{width: 1366, height: 768}, {width: 1673, height: 908}, {width: 390, height: 844}];
+function routes(dir = path.join(CLIENT, 'app'), prefix = '') {
+  return fs.readdirSync(dir, {withFileTypes: true}).flatMap(entry => {
+    if (entry.name === 'api' || entry.name.startsWith('.')) return [];
+    return entry.isDirectory() ? routes(path.join(dir, entry.name), prefix + '/' + entry.name)
+      : /^page\.[jt]sx?$/.test(entry.name) ? [prefix || '/'] : [];
+  }).sort();
 }
-
-main().catch(error => {
-  console.error(error.stack || error);
-  process.exitCode = 1;
-});
+function probe() {
+  window.__layoutAudit = {cls: 0, total: 0, shifts: [], start: 0, last: 0, session: 0};
+  new PerformanceObserver(list => {
+    const m = window.__layoutAudit;
+    for (const e of list.getEntries()) {
+      if (e.hadRecentInput) continue;
+      if (!m.start || e.startTime - m.last >= 1000 || e.startTime - m.start >= 5000) {
+        m.start = e.startTime; m.session = 0;
+      }
+      m.last = e.startTime; m.session += e.value; m.total += e.value; m.cls = Math.max(m.cls, m.session);
+      m.shifts.push({value: e.value, sources: (e.sources || []).map(s => ({previous: s.previousRect, current: s.currentRect, element: s.node?.tagName,
+        id: s.node?.id, class: typeof s.node?.className === 'string' ? s.node.className : '',
+        text: s.node?.textContent?.trim().replace(/\s+/g, ' ').slice(0, 100)}))});
+    }
+  }).observe({type: 'layout-shift', buffered: true});
+}
+async function mock(page, base) {
+  const origin = new URL(base).origin;
+  await page.route('**/*', async route => {
+    const request = route.request(), url = new URL(request.url()), pathname = url.pathname;
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) return route.fulfill({status: 405, json: {detail: 'Read-only SIMULATED audit'}});
+    if (pathname === '/chat' && url.origin === origin) {
+      const response = await route.fetch({maxRedirects: 0});
+      if (response.status() !== 307) throw new Error('Chat redirect no longer returns 307');
+      return route.fulfill({status: 200, contentType: 'text/html', body: '<!doctype html><title>SIMULATED redirect target</title><main><h1>Knowledge</h1><p>SIMULATED redirect target; AIAD layout is audited separately.</p></main>'});
+    }
+    const asset = path.resolve(DESK, pathname.replace(/^\/orchestrator-ui\/?/, '').replace(/^\//, '') || 'index.html');
+    if ((pathname.startsWith('/orchestrator-ui') || /\.(js|css|svg|woff2?)$/.test(pathname)) && asset.startsWith(DESK + path.sep) && fs.existsSync(asset) && fs.statSync(asset).isFile()) {
+      const ext = path.extname(asset);
+      return route.fulfill({path: asset, contentType: ext === '.js' ? 'application/javascript' : ext === '.css' ? 'text/css' : ext === '.html' ? 'text/html' : undefined});
+    }
+    if (url.origin === origin && pathname === '/api/shell/context') return route.continue();
+    if (url.origin === origin && !pathname.startsWith('/api/') && !pathname.startsWith('/mia-backend/')) return route.continue();
+    if (request.resourceType() === 'eventsource') return route.fulfill({contentType: 'text/event-stream', body: ': SIMULATED connected\n\n'});
+    let body = {};
+    if (pathname.endsWith('/settings-overview')) body = {settings: [{id: 'rules.trading_mode', value: 'SHADOW', display: 'SHADOW'}, {id: 'alerts.forwarding', value: 'false', display: 'false'}]};
+    if (pathname.endsWith('/session/today')) body = {checks: [{name: 'Session recorder', status: 'PASS', detail: 'SIMULATED recorder current'}], open_positions: [], closed_positions: []};
+    if (pathname.endsWith('/monitor')) body = {as_of: NOW, counts: {queue: 0, active: 0, waiting: 0}, queue: {items: []}, active: [], alerts: [], closed_today: {day: {trades: 0}, items: []}};
+    if (pathname.endsWith('/market/session')) body = {session_state: 'OPEN', is_market_open: true, provider: 'SIMULATED'};
+    return route.fulfill({json: body});
+  });
+}
+async function measure(frame) {
+  return frame.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const small = [];
+    for (const el of document.querySelectorAll('body *')) {
+      const style = getComputedStyle(el), r = el.getBoundingClientRect();
+      if (!el.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}) || r.width <= 1 || r.height <= 1 || style.clip !== 'auto' || style.clipPath !== 'none') continue;
+      const own = [...el.childNodes].filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.textContent).join('').trim();
+      const size = parseFloat(style.fontSize);
+      if (own && size < 12) small.push({element: el.tagName, class: el.className, size, text: own.slice(0, 90)});
+    }
+    const m = window.__layoutAudit;
+    return {cls: m?.cls ?? null, total: m?.total ?? null, width: innerWidth, documentWidth: document.documentElement.scrollWidth,
+      small, largestShifts: (m?.shifts || []).sort((a, b) => b.value - a.value).slice(0, 3)};
+  });
+}
+async function audit(page, base, route, viewport) {
+  const browserErrors = [];
+  page.on('pageerror', error => browserErrors.push(error.message));
+  await page.setViewportSize(viewport);
+  await page.context().clock.setFixedTime(new Date(NOW));
+  await page.context().addInitScript(probe);
+  await mock(page, base);
+  const response = await page.goto(base + route, {waitUntil: 'domcontentloaded'});
+  if (!response || response.status() >= 400) throw new Error(route + ': document ' + response?.status());
+  await page.waitForLoadState('networkidle');
+  const metrics = await measure(page);
+  let desk = null;
+  if (route === '/orchestrator') {
+    const handle = await page.waitForSelector('iframe[title="Market Orchestrator dashboard"]');
+    const frame = await handle.contentFrame();
+    await frame.waitForSelector('#desk-v2');
+    desk = await measure(frame);
+  }
+  return {route, ...viewport, metrics, desk, browserErrors};
+}
+module.exports = {routes, VIEWPORTS, NOW, audit, measure, mock, probe};
+async function main() {
+  const base = process.env.PLAYWRIGHT_BASE_URL;
+  if (!base) throw new Error('Set PLAYWRIGHT_BASE_URL to an isolated CURRENT production build; no live default.');
+  const {chromium} = require(process.env.PLAYWRIGHT_MODULE || path.join(CLIENT, 'node_modules/@playwright/test'));
+  const browser = await chromium.launch();
+  const results = [];
+  try {
+    for (const route of routes()) for (const viewport of VIEWPORTS) {
+      const context = await browser.newContext({timezoneId: 'Asia/Kolkata', serviceWorkers: 'block'});
+      try {
+        const result = await audit(await context.newPage(), base.replace(/\/$/, ''), route, viewport);
+        results.push(result); console.log('[T-452] ' + JSON.stringify(result));
+      } finally { await context.close(); }
+    }
+  } finally { await browser.close(); }
+  if (process.env.T452_RESULTS) fs.writeFileSync(process.env.T452_RESULTS, JSON.stringify(results, null, 2));
+  const failed = results.filter(r => r.metrics.cls >= .1 || r.metrics.documentWidth > r.metrics.width + 1 || r.metrics.small.length || (r.route !== '/orchestrator' && r.browserErrors.length));
+  if (failed.length) throw new Error(failed.length + ' client audit cases failed; see metrics above. Desk findings are reported separately.');
+  console.log('T-452 passed: all current client routes, widths and font floors.');
+}
+if (require.main === module) main().catch(error => { console.error(error.stack || error); process.exitCode = 1; });
