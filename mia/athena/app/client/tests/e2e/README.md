@@ -183,7 +183,12 @@ comparisons passed on HEAD before the change.
 
 T-983 moves that existing sound control and the status/help controls into the footer, leaving only the nine approved page
 tabs in the top bar. The updated T-909 browser test checks the control in the footer and still verifies the same on/off,
-reload, and Desk-frame behavior; no sound behavior or page data changed.
+reload, and Desk-frame behavior; no sound behavior or page data changed. I inspected the old and new Personal Trades images
+at 1366x768 and 1673x908 before refreshing these two baselines: the status and secondary links now share the compact
+single-line footer, and the top bar contains only page tabs. The fixture and trade content are unchanged.
+
+- `t607-personal-trades-fit.spec.ts/personal-trades-v2-1366x768-linux.png` — records the new top-tabs and footer placement.
+- `t607-personal-trades-fit.spec.ts/personal-trades-v2-1673x908-linux.png` — same shell placement at the wider size.
 
 
 T-817: inspected the old and new images before refreshing these three dashboard baselines. The dashboard's duplicate

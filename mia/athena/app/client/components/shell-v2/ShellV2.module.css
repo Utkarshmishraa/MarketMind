@@ -2,6 +2,7 @@
    prefixed --sh- so they never leak into the pages. Targets: strip buttons >= 24 px, phone targets >= 44 px. */
 .root {
   display: flex; flex-direction: column; height: 100dvh; min-height: 0; overflow: hidden;
+  --shell-header-height: 39px; --shell-footer-height: 30px;
   --sh-bg: #0e1116; --sh-s1: #151a21; --sh-s2: #1b212a; --sh-s3: #232a35; --sh-line: #2b3340; --sh-line2: #6e7887;
   --sh-tx: #e7eaef; --sh-mu: #a9b2bf; --sh-dim: #8f99a8; --sh-focus: #f6f0a0; --sh-pri: #1f4f7a; --sh-priL: #2f6da3;
   --sh-crit: #ff8a80; --sh-critBg: #3b1c1e; --sh-critL: #7a3236; --sh-act: #f2b544; --sh-actBg: #33290f; --sh-actL: #5f4a1e;
@@ -23,8 +24,8 @@
   color: #fff; font-weight: 600; text-decoration: none; }
 .skip:focus { top: 8px; }
 
-.bar { position: relative; z-index: 60; flex-shrink: 0; background: var(--sh-s1); border-bottom: 1px solid var(--sh-line); color: var(--sh-tx); }
-.row { display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 4px 12px; }
+.bar { position: relative; z-index: 60; flex: 0 0 var(--shell-header-height); min-height: var(--shell-header-height); background: var(--sh-s1); border-bottom: 1px solid var(--sh-line); color: var(--sh-tx); }
+.row { display: flex; align-items: center; justify-content: center; min-height: 34px; padding: 2px 12px; }
 /* Retained shell tokens for shared page controls. */
 .brand { display: inline-flex; align-items: center; flex-shrink: 0; min-height: 34px; padding: 0 6px; border: 1px solid transparent; border-radius: 6px;
   font-size: 17px; font-weight: 700; letter-spacing: .2px; color: var(--sh-tx); text-decoration: none; }
@@ -43,14 +44,15 @@
 .moreLink { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 8px; border-radius: 6px; color: var(--sh-tx); text-decoration: none; font-size: 14.5px; }
 .moreLink:hover { background: var(--sh-s2); }
 .pageMenuButton { display: none; }
-.root > :global(.app-content) { position: relative; flex: 1 1 auto; height: auto; min-height: 0; overflow: hidden; }
-.footer { position: relative; z-index: 60; display: flex; flex-wrap: wrap; align-items: center; min-width: 0; flex: 0 0 auto;
+.root > :global(.app-content) { position: relative; flex: 1 1 0; height: calc(100dvh - var(--shell-header-height) - var(--shell-footer-height)); min-height: 0; overflow: hidden; }
+.footer { position: relative; z-index: 60; display: flex; flex-wrap: wrap; align-items: center; min-width: 0; min-height: var(--shell-footer-height); flex: 0 0 auto;
   border-top: 1px solid var(--sh-line2); background: var(--sh-s1); color: var(--sh-tx); }
 .footerMeta { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; padding: 4px 12px 4px 0; }
 .footerLinks { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .footerLink { min-height: 30px; padding: 4px 6px; border-radius: 5px; color: var(--sh-mu); font-size: 12.5px; text-decoration: none; white-space: nowrap; }
 .footerLink:hover { background: var(--sh-s2); color: var(--sh-tx); }
 .pageMenu { display: none; }
+.root > :global(.app-content) > .content { padding-block: 0; }
 
 /* Status strip */
 .strip { padding: 6px 16px 7px; border-top: 1px solid var(--sh-line); background: var(--sh-s1); min-width: 0; }
@@ -107,11 +109,14 @@
 
 /* T-983: nine short page tabs fit in the top bar; current status and tools stay together in the footer. */
 @media (min-width: 1280px) {
+  .root { --shell-header-height: 34px; --shell-footer-height: 27px; }
+  .row { min-height: 30px; }
+  .nav .link { min-height: 30px; padding-block: 3px; }
   .nav { flex-wrap: nowrap; }
   .footer { flex-wrap: nowrap; }
-  .footer .strip { flex: 1 1 0; border-top: 0; padding: 4px 8px 4px 12px; }
+  .footer .strip { flex: 1 1 0; border-top: 0; padding: 1px 8px 1px 12px; }
   .footerMeta, .footerLinks { flex-wrap: nowrap; }
-  .footerMeta { white-space: nowrap; }
+  .footerMeta { white-space: nowrap; padding-block: 0; }
   .pillReserve, .whyReserve { display: none; }
   /* T-663: the strip is right-aligned, so anything that appears after mount moves its left edge (a layout shift). The
      phase "why?" (shown once the phase is known) and the IST clock (empty until mount, "HH:MM:SS IST" after) keep their
@@ -139,7 +144,7 @@
   .footerMeta .version { flex: none; }
   .clockDay { display: none; }
   .link { padding: 5px 7px; }
-  .footerLink { padding: 3px 5px; }
+  .footerLink { min-height: 24px; padding: 0 5px; }
 }
 
 /* T-607: the content area contains its absolutely placed children (visually hidden labels, copy fields), so they can never
@@ -160,6 +165,7 @@
 
 /* Phone: tabs move into a compact page menu; status, sound and help remain in the footer. */
 @media (max-width: 779px) {
+  .root { --shell-header-height: 49px; --shell-footer-height: 190px; }
   .nav { display: none; }
   .row { justify-content: flex-end; min-height: 44px; padding: 2px 12px; }
   .pageMenuButton { display: inline-flex; align-items: center; min-height: 40px; padding: 4px 12px; border: 1px solid var(--sh-line2);
@@ -183,7 +189,7 @@
   .stripLine > .why { display: none; }
   .strip .controls { grid-column: 1 / -1; grid-row: 5; display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px; }
   /* Phone targets >= 44 px; !important because globals.css sets min-height 36px on every comfort-density button. */
-  .root > :global(.app-content) { flex: 1 1 auto; height: auto; }
+  .root > :global(.app-content) { flex: 1 1 0; height: calc(100dvh - var(--shell-header-height) - var(--shell-footer-height)); }
   .root .btn, .root .seg button, .root .sheetClose, .root .sheetLink { min-height: 40px !important; min-width: 40px; }
   .footerMeta { justify-content: space-between; gap: 4px; padding: 3px 8px; border-top: 1px solid var(--sh-line); }
   .footerLinks { flex-wrap: wrap; }
