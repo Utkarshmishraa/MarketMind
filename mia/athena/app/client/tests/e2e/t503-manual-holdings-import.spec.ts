@@ -18,7 +18,7 @@ test('manual holdings move to the server before their old browser copy is cleare
   const confirmed = new Promise<void>(resolve => { releaseImport = resolve; });
   let importCalls = 0;
 
-  await page.route('**/zerodha/holdings/manual', async route => {
+  await page.route('**/zerodha/holdings/manual**', async route => {
     if (route.request().method() === 'GET') {
       return route.fulfill(json({rows: [], count: 0, source: 'manual-store', updatedAt: null, migratedAt: null, rupees: true}));
     }
@@ -36,7 +36,7 @@ test('manual holdings move to the server before their old browser copy is cleare
 
   const importRequest = page.waitForRequest(request => {
     const url = new URL(request.url());
-    return url.pathname.endsWith('/zerodha/holdings/manual') && request.method() === 'POST';
+    return url.pathname.endsWith('/zerodha/holdings/manual/import') && request.method() === 'POST';
   }, {timeout: 10_000});
   await page.goto('/portfolio');
   await importRequest;

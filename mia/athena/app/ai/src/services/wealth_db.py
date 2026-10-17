@@ -14,12 +14,13 @@ import sqlite3
 import threading
 from pathlib import Path
 
+from market_observability.sqlite_migrations import Migration, migrate
 from src.services.platform_service import get_db_path as _platform_db_path
 
 _AI_ROOT = Path(__file__).resolve().parents[2]    # athena/app/ai/
 _MIGRATION_SQL = _AI_ROOT / "data" / "migrations" / "001_add_wealth_features.sql"
+_MANUAL_HOLDINGS_SQL = _AI_ROOT / "data" / "migrations" / "002_manual_holdings.sql"
 _APP_ROOT = Path(__file__).resolve().parents[4]   # project root: athena-clean/
-_migrated = False
 
 # Global write lock — shared by all services that write to the same SQLite DB.
 # Prevents "database is locked" when multiple threads write simultaneously.
@@ -99,27 +100,27 @@ def connect_db(path: str | None = None, timeout: float = 30) -> sqlite3.Connecti
 
 
 def ensure_wealth_schema() -> None:
-    global _migrated
-    if _migrated:
-        return
-    with DB_WRITE_LOCK:
-        if _migrated:
-            return
-        path = db_path()
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        sql = _MIGRATION_SQL.read_text(encoding="utf-8") if _MIGRATION_SQL.exists() else ""
-        with connect_db(path) as conn:
-            if sql:
-                for stmt in sql.split(";"):
-                    stmt = stmt.strip()
-                    if stmt:
-                        try:
-                            conn.execute(stmt)
-                        except sqlite3.OperationalError:
-                            pass
-            _rename_strategy_key(conn)
-            conn.commit()
-        _migrated = True
+    path = db_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    migrate(path, _WEALTH_MIGRATIONS)
+
+
+def _apply_sql_file(conn: sqlite3.Connection, path: Path) -> None:
+    if not path.exists():
+        raise FileNotFoundError(path)
+    for statement in path.read_text(encoding="utf-8").split(";"):
+        statement = statement.strip()
+        if statement:
+            conn.execute(statement)
+
+
+def _apply_wealth_features(conn: sqlite3.Connection) -> None:
+    _apply_sql_file(conn, _MIGRATION_SQL)
+    _rename_strategy_key(conn)
+
+
+def _apply_manual_holdings(conn: sqlite3.Connection) -> None:
+    _apply_sql_file(conn, _MANUAL_HOLDINGS_SQL)
 
 
 def _rename_strategy_key(conn: sqlite3.Connection) -> None:
@@ -129,3 +130,9 @@ def _rename_strategy_key(conn: sqlite3.Connection) -> None:
     columns = {row[1] for row in conn.execute("PRAGMA table_info(strategy_performance)")}
     if "signal_type" in columns and "strategy_name" not in columns:
         conn.execute("ALTER TABLE strategy_performance RENAME COLUMN signal_type TO strategy_name")
+
+
+_WEALTH_MIGRATIONS = (
+    Migration(1, "wealth features", apply=_apply_wealth_features),
+    Migration(2, "manual holdings", apply=_apply_manual_holdings),
+)

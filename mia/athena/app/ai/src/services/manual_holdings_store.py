@@ -39,22 +39,6 @@ RUPEE_FIELDS = ("avgCost", "ltp", "invested", "curVal", "pnl")
 _INSTRUMENT = re.compile(r"^[A-Z0-9&\-_.: ]{1,40}$")
 _ROW_ID = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")
 
-_SCHEMA = (
-    """CREATE TABLE IF NOT EXISTS manual_holdings (
-        portfolio_id TEXT NOT NULL,
-        id TEXT NOT NULL,
-        position INTEGER NOT NULL,
-        instrument TEXT NOT NULL,
-        name TEXT, isin TEXT,
-        qty REAL, avg_cost REAL, ltp REAL, invested REAL, cur_val REAL, pnl REAL, net_chg REAL, day_chg REAL,
-        PRIMARY KEY (portfolio_id, id)
-    )""",
-    """CREATE TABLE IF NOT EXISTS manual_holdings_meta (
-        portfolio_id TEXT PRIMARY KEY,
-        updated_at TEXT,
-        migrated_at TEXT
-    )""",
-)
 _COLUMNS = ["id", "instrument", "name", "isin", *NUMERIC_FIELDS.values()]
 
 
@@ -68,12 +52,11 @@ def _now() -> str:
 
 @contextmanager
 def _connect():
-    """One transaction on the shared DB (WAL + busy_timeout); committed on success, rolled back on error, closed."""
+    """One transaction on the shared DB (WAL + busy_timeout); schema is versioned by wealth_db before use."""
+    wealth_db.ensure_wealth_schema()
     conn = wealth_db.connect_db()
     try:
         with conn:
-            for statement in _SCHEMA:
-                conn.execute(statement)
             yield conn
     finally:
         conn.close()
