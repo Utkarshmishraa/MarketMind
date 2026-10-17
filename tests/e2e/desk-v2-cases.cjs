@@ -1777,6 +1777,21 @@ C('T-586', async () => {
       console.log('[ok] T-586 change event refreshes within 2 s; poll fallback with the stream down');
     }
 });
+C('T-833', async () => {
+  const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+  const page = await ctx.newPage();
+  page.on('pageerror', e => errors.push(`T-833: ${e}`));
+  await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+  await page.waitForSelector('#desk-v2 .dv-row');
+  await page.locator('.dv-viewseg button', {hasText: 'Review'}).click();
+  await page.locator('.dv-rnav button[data-section="outcomes"]').click();
+  const ledgerLink = page.locator('.dv-rtools a[href$="/paper-ledger"]');
+  await ledgerLink.waitFor({state: 'visible'});
+  assert.equal(await ledgerLink.textContent(), 'Paper ledger ↗');
+  assert.equal(await ledgerLink.getAttribute('target'), '_top', 'the app page opens outside the Orchestrator frame');
+  await ctx.close();
+  console.log('[ok] T-833 Session outcomes links to the paper ledger');
+});
 C('throwaway Orchestrator', async () => {
     // Optional: the same page against a THROWAWAY Orchestrator (temp DB, no Kite; see tests/e2e/run-smoke.sh for how one is
     // started). Every script is served through the real allow-list and every Review section opens on the real endpoints.

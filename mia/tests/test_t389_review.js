@@ -195,6 +195,12 @@ test('Review view: every old-layout part has a place; sections exist; registered
   assert.match(rv, /alerts\/history\.csv/);
 });
 
+test('T-833 Session outcomes links to the paper ledger page', () => {
+  assert.equal(typeof R.paperLedgerHref, 'function');
+  assert.equal(R.paperLedgerHref('http://localhost:3000/orchestrator'), 'http://localhost:3000/paper-ledger');
+  assert.equal(R.paperLedgerHref('https://marketmind.example/orchestrator'), 'https://marketmind.example/paper-ledger');
+});
+
 test('tour: 4-6 non-modal steps; offered once per version, never by itself during the session; storage guarded', () => {
   assert.ok(T.STEPS.length >= 4 && T.STEPS.length <= 6);
   assert.equal(T.decide({seenVersion: null, phaseId: 'closed'}), 'start');
