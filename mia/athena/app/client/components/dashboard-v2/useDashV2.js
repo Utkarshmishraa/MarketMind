@@ -14,7 +14,7 @@ export const POLL_PATHS = Object.freeze({
   riskBudget: '/api/orchestrator/risk-budget',
   riskDay: '/api/orchestrator/risk-day',
   premarketPlan: '/api/orchestrator/premarket-plan',
-  sessionToday: '/session/today (Athena)',
+  sessionToday: '/session/today (MarketMind server)',
   indices: '/api/market/indices',
   companyQuotes: '/api/broker/kite/dashboard/quotes',
   members: '/api/broker/kite/dashboard/members',

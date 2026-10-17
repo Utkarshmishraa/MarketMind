@@ -53,7 +53,7 @@ settings:
     timeout_seconds: 3
     collateral_in_opening_balance: UNVERIFIED
   label: 'Capital base (Kite start-of-day cash)'
-  meaning: 'The Kite fact shown with the sizing facts: Kite opening_balance at the first successful read of the day at or after the pre-open, frozen for the day, read through Athena''s read-only margins route (loopback; refused from the LAN and phones). Until the live machine shows whether opening_balance includes pledged collateral, base = opening_balance - collateral (review M8). No personal cap applies (removed, T-882).'
+  meaning: 'The Kite fact shown with the sizing facts: Kite opening_balance at the first successful read of the day at or after the pre-open, frozen for the day, read through the MarketMind server''s read-only margins route (loopback; refused from the LAN and phones). Until the live machine shows whether opening_balance includes pledged collateral, base = opening_balance - collateral (review M8). No personal cap applies (removed, T-882).'
   unit: block
   range: 'source_url loopback only; cap > 0 or absent; collateral_in_opening_balance UNVERIFIED | INCLUDED | EXCLUDED'
   risk_class: DISPLAY
@@ -2051,7 +2051,7 @@ settings:
     service: orchestrator
     secret: true
   label: Kite API key
-  meaning: Secret. Only whether it is set in this service's environment is shown (the Kite session itself lives in Athena's session file).
+  meaning: Secret. Only whether it is set in this service's environment is shown (the Kite session itself lives in the MarketMind server's session file).
   unit: secret
   range: set / not set
   risk_class: SAFETY_LIMIT

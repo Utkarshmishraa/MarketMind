@@ -114,7 +114,7 @@ def test_desk_vocabulary_guard_catches_the_old_wording(tmp_path):
 
 
 def test_unavailable_paths_and_premarket_block_have_no_removed_vocabulary():
-    none = rb.build_budget(CFG, None, "Kite margins unavailable: Athena unreachable")
+    none = rb.build_budget(CFG, None, "Kite margins unavailable: MarketMind server unreachable")
     sizing = rb.idea_sizing(none, CFG, entry=None, stop=95, lot_size=100)
     day = daily_budget.compute(None, None, None, {}, "Trade Tracker unreachable")
     known = rb.build_budget(CFG, cap(100000.0))

@@ -18,7 +18,7 @@ export const LEARN = {
 export const GLOSSARY = [
   ['Ban period / MWPL', 'A stock enters the F&O ban when its open interest crosses 95% of the market-wide position limit; no fresh F&O positions until it falls below 80%.', 'Banned stocks fail the fo_ban check (never overridable); indices are exempt; the morning list is "as of the file".', 'SEBI framework (R-61, search-level); risk.yaml; market_events.yaml'],
   ['Kite token expiry', 'The Kite access token expires at 06:00 the next day.', 'From 06:00 the Kite check FAILs until you log in on the live PC.', 'kite.trade/docs/connect/v3/user/'],
-  ['Profile call', 'A real API call to Kite that proves the token works.', 'The Kite check uses the call made by Athena\'s status route, not the stored token state.', 'T-396'],
+  ['Profile call', 'A real API call to Kite that proves the token works.', 'The Kite check uses the call made by the MarketMind server\'s status route, not the stored token state.', 'T-396'],
   ['Start-of-day cash', 'The Kite opening balance read at or after the pre-open.', 'The capital base = it, less collateral while the relation is UNVERIFIED; a fact from Kite, frozen for the day.', 'T-400 section 4.1'],
   ['Data freshness', 'Whether today\'s instruments, calendar and candles are loaded.', 'Services can be up with yesterday\'s data; Data health checks the data itself.', 'T-396'],
   ['Read-only on purpose', 'A setting that changes only on the machine, never from a browser.', 'Safe defaults: SHADOW mode, forwarding OFF, observe-only engine.', 'CLAUDE.md'],

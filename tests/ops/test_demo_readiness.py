@@ -153,7 +153,7 @@ def test_ai_unavailable_with_reason_is_warn_and_401_is_fail(tmp_path):
     rc, out, _ = run(tmp_path, f)
     assert rc == 1
     assert "WARN  desk AI explain unavailable: AIAD offline" in out
-    assert "FAIL  Athena /ai/status HTTP 401 (auth)" in out
+    assert "FAIL  MarketMind server /ai/status HTTP 401 (auth)" in out
     assert "FAIL  Ollama q only 60% GPU" in out
 
 

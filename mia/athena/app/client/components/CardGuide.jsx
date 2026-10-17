@@ -6,12 +6,12 @@ import {orchestratorDashboardUrl} from '../lib/backend-transport';
 
 const PAGE = {
   '/development':['This local board shows recorded requirements, task ownership and review status. A passing test is not financial validation.','The project board kept on this machine (read-only view).'],
-  '/batches':['Job records show what ran and where evidence is missing. Worker availability alone does not mean a job succeeded.','Athena job records and the Orchestrator daily reports (read-only).'],
-  '/news':['Reported news gives context for market moves. Check publication time and the original source; reported explanations are not proven causes or buy/sell instructions.','News ingested by Athena from the configured feeds.'],
-  '/portfolio':['Your holdings and exposure are account information. A research signal is not an executed trade. Price freshness affects displayed unrealised results.','Your holdings plus broker and market prices from Athena.'],
-  '/backtesting':['Historical tests describe how a strategy behaved under its stated assumptions. Fees, fills, period and sample size affect the result.','Deterministic backtest calculations run by Athena.'],
-  '/settings':['Settings control connections and service behaviour. Connected credentials do not guarantee fresh market data.','Athena broker connection and service configuration.'],
-  '/dashboard':['Research conditions help you decide what to investigate. They are separate from approved trades and your actual broker fills.','Athena quotes and scanner plus Orchestrator read-only data.'],
+  '/batches':['Job records show what ran and where evidence is missing. Worker availability alone does not mean a job succeeded.','MarketMind server job records and the Orchestrator daily reports (read-only).'],
+  '/news':['Reported news gives context for market moves. Check publication time and the original source; reported explanations are not proven causes or buy/sell instructions.','News collected by the MarketMind server from the configured feeds.'],
+  '/portfolio':['Your holdings and exposure are account information. A research signal is not an executed trade. Price freshness affects displayed unrealised results.','Your holdings plus broker and market prices from the MarketMind server.'],
+  '/backtesting':['Historical tests describe how a strategy behaved under its stated assumptions. Fees, fills, period and sample size affect the result.','Deterministic backtest calculations run by the MarketMind server.'],
+  '/settings':['Settings control connections and service behaviour. Connected credentials do not guarantee fresh market data.','MarketMind server broker connection and service configuration.'],
+  '/dashboard':['Research conditions help you decide what to investigate. They are separate from approved trades and your actual broker fills.','MarketMind server quotes and scanner plus Orchestrator read-only data.'],
   '/orchestrator':['Where trade ideas are checked by the rules and you decide. Look at Active trades first, then the approval queue. Nothing is placed for you.','The read-only Orchestrator dashboard embedded from this PC.'],
 };
 

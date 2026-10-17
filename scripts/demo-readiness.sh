@@ -105,9 +105,9 @@ else fail ":3000/orchestrator-ui HTTP $CODE or not the desk page"; fi
 # ── 3. AI assistant ──────────────────────────────────────────────────────────────────────────────────────────────────
 section "3. AI assistant"
 get "$ATH/ai/status" 8
-if [ "$CODE" = 401 ] || [ "$CODE" = 403 ]; then fail "Athena /ai/status HTTP $CODE (auth)"
-elif [ "$CODE" = 200 ] && [ "$(jqb '.available')" = true ]; then pass "Athena /ai/status available ($(jqb '.provider // "?"'))"
-else fail "Athena /ai/status HTTP $CODE available=$(jqb '.available') reason=$(jqb '.reason // .detail // "-"')"; fi
+if [ "$CODE" = 401 ] || [ "$CODE" = 403 ]; then fail "MarketMind server /ai/status HTTP $CODE (auth)"
+elif [ "$CODE" = 200 ] && [ "$(jqb '.available')" = true ]; then pass "MarketMind server /ai/status available ($(jqb '.provider // "?"'))"
+else fail "MarketMind server /ai/status HTTP $CODE available=$(jqb '.available') reason=$(jqb '.reason // .detail // "-"')"; fi
 if [ "$NO_AI" = 1 ]; then info "desk AI explain skipped (--no-ai)"
 else
   get "$ORCH/api/orchestrator/ideas?mode=live&limit=1&events=none" 10; IDEA="$(jqb '.items[0].idea_id // empty')"

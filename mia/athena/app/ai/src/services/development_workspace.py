@@ -136,7 +136,7 @@ def batch_snapshot() -> dict:
     now = datetime.now(timezone.utc).isoformat()
     news = market_feed.news_ingestion_scheduler_state()
     jobs = [{
-        'id': 'news-ingestion', 'name': 'Market news collection', 'owner': 'Athena / News',
+        'id': 'news-ingestion', 'name': 'Market news collection', 'owner': 'MarketMind server / News',
         'status': 'RUNNING' if news.get('running') else str(news.get('lastStatus', 'UNKNOWN')).upper(),
         'enabled': news.get('enabled'), 'last_run_at': news.get('lastRunAt'),
         'next_run_at': news.get('nextRunAt'), 'interval_seconds': news.get('intervalSeconds'),
@@ -153,7 +153,7 @@ def batch_snapshot() -> dict:
     # Jobs that run in AIAD (evidence intake, daily reference comparison), shown here so one page covers all.
     for job in aiad_jobs():
         jobs.append({**job, 'href': AIAD_WEB, 'source': 'AIAD /v1/operations/jobs'})
-    jobs.append({'id': 'broker-fill-capture', 'name': 'Broker fill capture', 'owner': 'Athena / Portfolio',
+    jobs.append({'id': 'broker-fill-capture', 'name': 'Broker fill capture', 'owner': 'MarketMind server / Portfolio',
         'status': 'WORKER_RUNNING' if trade_journal._worker and trade_journal._worker.is_alive() else 'WORKER_STOPPED',
         'interval_seconds': 60, 'history': [], 'result': {},
         'coverage': 'Worker liveness only; successful account capture is verified in Portfolio. No account data is returned here.',

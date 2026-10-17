@@ -8,14 +8,14 @@ Baseline: 12 October 2026, source tree used for the Docker MVC work cycle. The r
 
 | Surface | Pages / route modules | HTTP handlers | Domain owner |
 | --- | ---: | ---: | --- |
-| Athena Next.js pages | 20 | — | Athena client views |
+| Athena Next.js pages | 21 | — | Athena client views |
 | Athena Next.js API | 0 pages | 66 across 57 route modules | Same-origin controllers; Athena, Orchestrator, Tracker, or Insight Data owns the use case |
 | AIAD Next.js web | 1 page | 2 handlers across 1 route module | AIAD |
 | Athena FastAPI | — | 131 declarations | Athena |
 | Orchestrator FastAPI | — | 131 declarations | Orchestrator |
 | Trade Tracker FastAPI | — | 25 declarations | Tracker |
 | Insight Data FastAPI | — | 35 declarations | Insight Data |
-| **Total** | **21 pages** | **390 HTTP handlers** | **Five independently owned services** |
+| **Total** | **22 pages** | **390 HTTP handlers** | **Five independently owned services** |
 
 The Python count is the current explicit `@app.<method>` / `@router.<method>` route declaration inventory. A route can expose more than one HTTP method. The counts are guardrails for scope, not a target number of classes or folders.
 
@@ -43,4 +43,4 @@ The Python count is the current explicit `@app.<method>` / `@router.<method>` ro
 
 ## Completion tracking
 
-The migration remains incomplete: waves 3–6 are still open, including the other 20 Athena pages, the remaining Next.js API modules, AIAD, and all four Python service route inventories. The migration is complete only when all 21 pages and all 390 declared HTTP handlers are accounted for in their target layers, the ownership and contract tests pass, no page/controller owns business persistence or cross-service internals, and the exact consolidated source builds and serves in Windows Docker. This ledger must be updated as each feature batch passes its exact-commit validation; a design document or a single Kite flow does not count as application-wide completion.
+The migration remains incomplete: waves 3–6 are still open, including the other 21 Athena pages, the remaining Next.js API modules, AIAD, and all four Python service route inventories. The migration is complete only when all 22 pages and all 390 declared HTTP handlers are accounted for in their target layers, the ownership and contract tests pass, no page/controller owns business persistence or cross-service internals, and the exact consolidated source builds and serves in Windows Docker. This ledger must be updated as each feature batch passes its exact-commit validation; a design document or a single Kite flow does not count as application-wide completion.

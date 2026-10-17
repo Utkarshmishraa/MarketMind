@@ -305,7 +305,7 @@ def test_aiad_401_and_gpu_split_are_named_warnings_never_no_go(capsys):
 
 def test_aiad_link_and_full_gpu_pass(capsys):
     code, out = verdict(FakeEnv(), capsys)
-    assert "Athena reaches AIAD" in out and "loaded fully in GPU memory" in out
+    assert "MarketMind server reaches AIAD" in out and "loaded fully in GPU memory" in out
 
 
 def test_unknown_clock_offset_says_unavailable(capsys, monkeypatch):

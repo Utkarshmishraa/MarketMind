@@ -517,7 +517,7 @@ Once authenticated, click{' '} <strong>Sync Holdings</strong> above.
 1. Install & start{' '} <code style={codeStyle}>groww-mcp-server</code> <br />
 2. Log in via the MCP client <br />
 3. Click <strong>Sync Holdings</strong> above —
-Athena will pull your Groww portfolio.
+the MarketMind server will pull your Groww portfolio.
 </>
 )} </div> </details> </div>
 );
@@ -732,7 +732,7 @@ try {
   if (loginError === 'no_saved_key') {
     setKiteError('Saved API key not found. Enter the API key and secret below, then open Kite login.');
   } else if (loginError) {
-    setKiteError('Could not open Kite login. Check that Athena is running, then try again.');
+    setKiteError('Could not open Kite login. Check that the MarketMind server is running, then try again.');
   }
 
 const handleStorage = (event) => {
@@ -789,7 +789,7 @@ try {
 const handleRemove = async (id) => {
 if (
 !window.confirm(
-'Remove this broker account from Athena? This only removes the configuration — your actual broker account is unaffected.'
+'Remove this broker account from MarketMind? This only removes the configuration — your actual broker account is unaffected.'
 )
 ) {
 return;
@@ -1009,7 +1009,7 @@ try {
 } catch (error) {
   setKiteError(
     error?.message ||
-      'Could not save the Kite credentials in Athena.'
+      'Could not save the Kite credentials on the MarketMind server.'
   );
 
   return;
@@ -1503,7 +1503,7 @@ const handleKiteDisconnect =
 async () => {
 if (
 !window.confirm(
-'Remove saved Kite API credentials from Athena?'
+'Remove saved Kite API credentials from the MarketMind server?'
 )
 ) {
 return;
@@ -2375,7 +2375,7 @@ Broker Connections </div>
           <li>
             After login, Kite
             redirects back to
-            Athena and the
+            MarketMind and the
             connection is
             completed
             automatically.
@@ -2496,7 +2496,7 @@ Broker Connections </div>
         >
           ↑ This tab opens Kite
           login. After login, Kite
-          redirects back and Athena
+          redirects back and MarketMind
           completes the connection.
         </div>
 
@@ -2892,7 +2892,7 @@ Broker Connections </div>
         <div className="panel-sub">
           MCP not running? Paste
           your holdings JSON
-          directly to use Athena
+          directly to use MarketMind
           right now.
         </div>
       </div>
@@ -3234,7 +3234,7 @@ required
     </div>
 
     <div className="panel-sub">
-      Athena automatically
+      MarketMind automatically
       includes mutual fund
       holdings in portfolio
       analysis. Place a file

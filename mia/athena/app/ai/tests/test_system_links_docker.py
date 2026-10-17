@@ -33,7 +33,7 @@ def test_docker_probes_use_service_names_and_links_use_this_site(monkeypatch):
     assert "http://orchestrator:8001/health" in seen and "http://host.docker.internal:11434/api/version" in seen
     by = {i["name"]: i for i in items}
     assert by["Dashboard"]["url"] == "/dashboard" and by["Orchestrator"]["url"] == "/orchestrator-ui/"
-    assert by["Athena API"]["url"] == "/mia-backend/athena/docs"
+    assert by["MarketMind server API"]["url"] == "/mia-backend/athena/docs"
     assert by["Project Insight"]["status"] == "NOT_DEPLOYED"
     assert sum(i["status"] == "UP" for i in items) == len(items) - 1
 

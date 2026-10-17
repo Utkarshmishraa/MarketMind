@@ -112,7 +112,7 @@ export function kiteState({status, statusError = '', phase = null, machineRole =
   }
   if (status.connected) {
     return {...base, code: 'CONNECTED', tag: 'CONNECTED', tone: 'ok', attention: false, login: 'Log in again',
-      line: `Connected (checked ${noticed} by a live call) · valid until ${sessionValidUntil(now)} (${docs}) · login time not reported by Athena`,
+      line: `Connected (checked ${noticed} by a live call) · valid until ${sessionValidUntil(now)} (${docs}) · login time not reported by the MarketMind server`,
       banner: null};
   }
   if (status.tokenUnverified) {

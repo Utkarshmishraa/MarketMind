@@ -178,7 +178,7 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
     if problems:
         add("Services healthy and ready", FAIL, "; ".join(problems), "double-click Status MarketMind; do not deploy, roll back if a release caused it")
     else:
-        add("Services healthy and ready", PASS if not notes else WARN, "; ".join(notes) or "Athena, Orchestrator, Tracker, client, Insight data")
+        add("Services healthy and ready", PASS if not notes else WARN, "; ".join(notes) or "MarketMind server, Orchestrator, Tracker, web app, Insight data")
 
     # 3. Kite session (status endpoint only; never logs in)
     code, kite = env.http(f"{ATHENA}/broker/kite/status", 10)
@@ -297,9 +297,9 @@ def run_checks(env: Env, conf: dict[str, str], root: Path = mm_policy.ROOT) -> l
         add("MIA -> AIAD link (advisory)", WARN, "AIAD rejects MIA's client token (AIAD HTTP 401): the desk AI panel is unavailable",
             "after the close: marketmind update $(git -C /opt/mia rev-parse HEAD) re-registers the MIA client")
     elif code == 200 and _get(ai, "available", default=False):
-        add("MIA -> AIAD link (advisory)", PASS, "Athena reaches AIAD")
+        add("MIA -> AIAD link (advisory)", PASS, "MarketMind server reaches AIAD")
     else:
-        add("MIA -> AIAD link (advisory)", WARN, f"Athena /ai/status HTTP {code or 'no answer'}" + (f": {detail.strip()[:80]}" if detail.strip() else ""), "")
+        add("MIA -> AIAD link (advisory)", WARN, f"MarketMind server /ai/status HTTP {code or 'no answer'}" + (f": {detail.strip()[:80]}" if detail.strip() else ""), "")
 
     # 10c. T-444 (AI resource panel): a model only partly in GPU memory runs several times slower on the CPU.
     code, ps = env.http("http://127.0.0.1:11434/api/ps", 8)
