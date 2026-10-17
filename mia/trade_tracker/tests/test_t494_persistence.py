@@ -12,9 +12,9 @@ def test_t494_tracker_migration_creates_schema_on_empty_database(tmp_path):
 
     result = ensure_personal_schema(path)
 
-    assert result.applied == [1]
+    assert result.applied == [1, 2]                  # the Tracker's one chain: broker orders (T-977), personal (T-494)
     with sqlite3.connect(path) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"personal_positions", "personal_events", "personal_carry_outcomes", "personal_idea_link_events"} <= tables
 
@@ -37,10 +37,27 @@ def test_t494_tracker_migration_preserves_copy_shaped_legacy_rows(tmp_path):
 
     result = ensure_personal_schema(path)
 
-    assert result.applied == [1]
+    assert result.applied == [1, 2]
     assert result.backup_path
     with sqlite3.connect(path) as conn:
         assert conn.execute("SELECT id, payload FROM personal_positions").fetchone() == (
             "position-1", '{"status":"CLOSED"}')
         assert conn.execute("SELECT event_id, delivered FROM personal_events").fetchone() == ("event-1", 1)
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+
+
+def test_t494_personal_tables_exist_after_the_trade_repository_migrated_first(tmp_path):
+    """Regression (650a87d9 gate): TradeRepository.initialize() took the file to user_version 1 (T-977 broker orders)
+    and a separate personal chain, also numbered 1, then saw "up to date" and never made personal_positions."""
+    from trade_tracker.personal_trades import PersonalConfig, PersonalTracker
+    from trade_tracker.storage import TradeRepository
+
+    path = tmp_path / "tracker.sqlite3"
+    repo = TradeRepository(path)
+    repo.initialize()                                   # the Tracker service order: repository first
+    PersonalTracker(repo, PersonalConfig()).initialize()
+    with sqlite3.connect(path) as conn:
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert user_version(conn) == 2
+    assert {"broker_orders", "broker_order_events", "personal_positions", "personal_events",
+            "personal_carry_outcomes", "personal_idea_link_events"} <= tables
