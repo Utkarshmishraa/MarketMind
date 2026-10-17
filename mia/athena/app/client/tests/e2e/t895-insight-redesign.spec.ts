@@ -84,6 +84,44 @@ test('T-895 closed market: the chip names the payload stamp, not a constant clos
 });
 
 
+test('T-895 the OI ladder: ±10 strikes, ATM, the spot line between its strikes, max pain and the largest OI per side', async ({page}) => {
+  await open(page, 1366, 768);
+  const ladder = page.getByTestId('mi-ladder');
+  await expect(ladder.locator('[data-strike]')).toHaveCount(21);
+  await expect(ladder.locator('[data-atm]')).toHaveAttribute('data-strike', '25000');
+  await expect(ladder.locator('[data-maxpain]')).toHaveAttribute('data-strike', '24950');
+  await expect(ladder.locator('[data-largest="PE"]')).toHaveAttribute('data-strike', '24900');
+  await expect(ladder.locator('[data-largest="CE"]')).toHaveAttribute('data-strike', '25200');
+  await expect(ladder.locator('[data-runner-up="PE"]')).toHaveAttribute('data-strike', '24800');
+  const pos = await ladder.evaluate(el => {
+    const mid = (k: string) => { const b = el.querySelector(`[data-strike="${k}"]`)!.getBoundingClientRect(); return b.top + b.height / 2; };
+    const line = el.querySelector('[data-spot-line]')!.getBoundingClientRect();
+    return {line: line.top + line.height / 2, a: mid('25000'), b: mid('25050')};
+  });
+  // strikes run high to low: 25050 above 25000; spot 25010.5 sits 21 % of the way from 25000 towards 25050
+  expect(pos.line).toBeLessThan(pos.a);
+  expect(pos.line).toBeGreaterThan(pos.b);
+  expect((pos.a - pos.line) / (pos.a - pos.b)).toBeCloseTo(0.21, 1);
+  await expect(ladder.locator('[data-spot-line]')).toContainText('25,010.5');
+  // values on hover / focus, in units and lots
+  await expect(ladder.locator('[data-strike="24900"]')).toHaveAttribute('title', /24900 · CE 60.00 L \(80,000 lots\) · PE 95.00 L \(1,26,667 lots\)/);
+  await expect(ladder.locator('[data-fresh]')).toHaveText('● LIVE 30 s');
+  // the 21 rows use the column: every strike label readable, rows at least 16 px
+  const heights = await ladder.locator('[data-strike]').evaluateAll(rows => rows.map(r => r.getBoundingClientRect().height));
+  expect(Math.min(...heights)).toBeGreaterThanOrEqual(16);
+});
+
+test('T-895 OI unavailable: the ladder collapses to one line and the panel takes the width', async ({page}) => {
+  await open(page, 1366, 768, {oi: {status: 503, body: {detail: 'T-895 fixture: OI unavailable'}}});
+  const ladder = await page.getByTestId('mi-ladder').boundingBox();
+  const row = await page.getByTestId('mi-content-row').boundingBox();
+  const panel = await page.getByTestId('mi-panel').boundingBox();
+  expect(ladder!.height, 'collapsed ladder').toBeLessThanOrEqual(48);
+  expect(panel!.width / row!.width, 'panel spans the row').toBeGreaterThanOrEqual(0.95);
+  await expect(page.getByTestId('mi-ladder')).toContainText('OI UNAVAILABLE');
+  await expect(page.locator('[data-testid="mi-ladder"] [data-fresh]')).toContainText('UNAVAILABLE');
+});
+
 test('T-895 no layout shift across polls', async ({page}) => {
   await open(page, 1366, 768);
   await page.evaluate(() => {

@@ -49,27 +49,6 @@ function Launchers({ ctx, ids, extra }) {
 }
 
 // ── Q1 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
-export function OiButterfly({ctx}) {
-  const oi = ctx.data.oi?.data || {};
-  const rows = visibleStrikes(oi.strike_comparison, oi.atm_strike, 4);
-  const max = Math.max(1, ...rows.flatMap(r => [r.ce_oi, r.pe_oi]).filter(isNum));
-  const width = value => isNum(value) ? `${Math.max(1, Number(value) / max * 100)}%` : '0%';
-  // T-608: at ~30% of the row the values no longer fit beside the bars, so each bar carries them on hover (title).
-  const tip = (side, value) => `${fmtStrike(value.strike)} ${side} OI ${formatOiLakh(value.oi)} L units (${lotsText(value.oi, ctx.lotSize)}) · Kite-derived`;
-  return (
-    <div className={s.butterfly} role="img" aria-label="Open interest butterfly chart: calls left, puts right, strike in the middle">
-      <div className={s.butterflyHead}><span>CALL OI</span><span>STRIKE</span><span>PUT OI</span></div>
-      {rows.map(row => <div className={s.butterflyRow} key={row.strike} data-atm={row.is_atm || undefined} data-strike={row.strike}>
-        <span className={s.butterflyCe} data-side="CE" title={tip('CE', { strike: row.strike, oi: row.ce_oi })}><i style={{width: width(row.ce_oi)}} /></span>
-        <b>{fmtStrike(row.strike)}{row.is_atm ? <small> ATM</small> : ''}</b>
-        <span className={s.butterflyPe} data-side="PE" title={tip('PE', { strike: row.strike, oi: row.pe_oi })}><i style={{width: width(row.pe_oi)}} /></span>
-      </div>)}
-      {!rows.length && <p className={s.caveat}>Open interest by strike is UNAVAILABLE in the current payload.</p>}
-      <small className={s.butterflyLegend}>CE ← OI units → PE · recorded ATM ±4 · hover a bar for its value · {oi.change_basis || ctx.baselineText}</small>
-    </div>
-  );
-}
-
 export function Q1View({ ctx }) {
   const [range, setRange] = useState(4);
   const oi = ctx.data.oi?.data || {};

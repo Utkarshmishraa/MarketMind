@@ -125,7 +125,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await page.goto('/market-insight?mi=v2');
     const root = page.getByTestId('market-insight-screen');
     await expect(root).toBeVisible({timeout: 30_000});
-    await expect(page.getByRole('img', {name: /Open interest butterfly chart/})).toBeVisible();
+    await expect(page.getByRole('img', {name: /OI ladder/})).toBeVisible();   // T-895: the ladder replaced the butterfly
     // T-608: the questions are tabs (short label + the full question in the accessible name)
     await expect(page.getByRole('tab', {name: /Where is open interest concentrated\?/})).toBeVisible();
     await expect(page.getByText('Table · open interest by strike', {exact: false})).toBeVisible();
@@ -136,7 +136,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
       const pageScroll = document.documentElement.scrollHeight > innerHeight + 1 || document.documentElement.scrollWidth > innerWidth + 1;
       const content = root.getBoundingClientRect();
       return {pageScroll, rootTop: content.top, rootBottom: content.bottom, viewport: innerHeight,
-        visual: root.querySelector('[aria-label^="Open interest butterfly chart"]')?.getBoundingClientRect().toJSON(),
+        visual: root.querySelector('[data-testid="mi-ladder"]')?.getBoundingClientRect().toJSON(),
         question: root.querySelector('[aria-label="Questions"]')?.getBoundingClientRect().toJSON()};
     });
     expect(facts.pageScroll, 'the page itself must remain on one screen').toBe(false);

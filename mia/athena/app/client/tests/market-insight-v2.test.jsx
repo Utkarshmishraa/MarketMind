@@ -8,7 +8,8 @@ import { MarketInsightV2View, drawerBody, onTabKey } from '../components/market-
 import { bandAgeLabel } from '../components/market-insight/v2/ContextBand.jsx';
 import TickValue, { tickFlash } from '../components/market-insight/v2/TickValue.jsx';
 import { ChartDrawer } from '../components/market-insight/v2/parts.jsx';
-import { LiquidityVisual, OiButterfly } from '../components/market-insight/v2/Questions.jsx';
+import { LiquidityVisual } from '../components/market-insight/v2/Questions.jsx';
+import OiLadder, { ladderRows, spotPosition } from '../components/market-insight/v2/OiLadder.jsx';
 import {
   CHART_ENDPOINTS, DRAWERS, QUESTIONS, QUESTION_IDS, expiryInfo, liquidity, liquidityChecks, parseDeepLink, pickerContracts, previousTradingDay, requestPlan,
   toLots, tradingSessions, wallsSummary, buildupCounts, countsShort, fmtAge, ageText,
@@ -128,17 +129,17 @@ describe('charts only on demand: no chart instance or chart request until a draw
 
   it('draws OI concentration and opens the full strike table by default', () => {
     const q1 = view({ q: 'q1' });
-    expect(q1).toContain('Open interest butterfly chart: calls left, puts right, strike in the middle');
+    expect(q1).toContain('OI ladder: 21 strikes, calls left, puts right');   // T-895: was the ATM ±4 butterfly
     expect(q1).toMatch(/<details[^>]* open/);
     expect(text(q1)).toContain('Table · open interest by strike');
-    expect(renderToStaticMarkup(<OiButterfly ctx={{...V2_DATA, symbol: 'NIFTY', data: V2_DATA, baselineText: 'vs previous session'}} />))
+    expect(renderToStaticMarkup(<OiLadder ctx={{ symbol: 'NIFTY', data: V2_DATA, frozen: { frozen: false }, lotSize: 75, baselineText: 'vs previous session', session: F.OPEN, now: F.NOW, staleAfter: 180 }} />))
       .toContain('data-atm="true"');
     const q5 = view({ q: 'q5' });
     expect(q5).not.toMatch(/<svg[^>]*role="img"|aria-label="[^"]*candles"/i);
     expect(text(q5)).toContain('Open in Live chart');
     expect(view({ q: 'q1', drawer: 'oi' })).toMatch(/aria-label="NIFTY intraday OI timeline"/);
     const css = readFileSync(path.resolve(HERE, '../components/market-insight/v2/MarketInsightV2.module.css'), 'utf8');
-    expect(css).toMatch(/\.butterflyRow\s*\{\s*flex:\s*1 1 0;\s*min-height:\s*24px;/);
+    expect(css).toMatch(/\.ladderBody\s*\{\s*flex:\s*1 1 0;\s*\}/);   // the 21 rows share the column height
   });
 
   it('uses a full-height two-column screen with compact question tabs', () => {
@@ -147,7 +148,7 @@ describe('charts only on demand: no chart instance or chart request until a draw
     expect(html).toContain('class="');
     expect(html).toContain('aria-label="Questions"');
     expect(html).toContain('data-q="q1"');
-    expect(html).toContain('OI concentration · NIFTY');
+    expect(html).toContain('OI ladder · ±10');
   });
 
   it('a closed drawer never calls its render function', () => {
@@ -292,7 +293,8 @@ describe('context band and questions', () => {
       '1.13 ±2', '1.12 ±20', '24900 / 25200', 'PE -110 · CE +190', 'WEAK', '24950', '-60.5 pts', 'descriptive',
       'CE ◆2 ▼1 PE ◆1 ◇1 □1', 'since 09:15 today', 'Kite-derived']) expect(t).toContain(part);
     expect((html.match(/data-fresh="true"/g) || []).length).toBeGreaterThanOrEqual(6);
-    expect((t.match(/● LIVE 30 s/g) || []).length).toBe(5);                  // the index payload carries no stamp:
+    const bandText = text(html.slice(html.indexOf('data-tour="band"'), html.indexOf('data-testid="mi-content-row"')));
+    expect((bandText.match(/● LIVE 30 s/g) || []).length).toBe(5);                  // the index payload carries no stamp:
     expect(t).toContain('● LIVE time n/a');                                    // its age is never invented
     expect(html).toContain('title="WEAK: the service&#x27;s flag, margin over the runner-up 6.1% (CE); UNCALIBRATED"');
     expect(html).toContain('title="Short build-up: 1 (25050)"');
@@ -446,7 +448,7 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
     }
     expect(html).toMatch(/id="mi-question-view" role="tabpanel" aria-labelledby="mi-tab-q3"/);
     expect(html).toContain('data-testid="mi-content-row"');
-    expect(html).toContain('data-testid="mi-oi-visual"');
+    expect(html).toContain('data-testid="mi-ladder"');
     expect(html).not.toContain('aria-current="true"');
   });
 
@@ -466,12 +468,28 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
     expect(tabs[1].focus).toHaveBeenCalled();
   });
 
-  it('OI butterfly: strike labels, both sides tagged, values in the hover title (units and lots)', () => {
+  it('OI ladder (T-895): ±10 strikes high to low, markers on the strike axis, spot between its strikes, values in units and lots', () => {
     const html = view();
-    expect(html).toMatch(/data-strike="25000"/);
-    expect(html).toMatch(/data-side="CE" title="24900 CE OI [\d.]+ L units \([\d,]+ lots\) · Kite-derived"/);
-    expect(html).toMatch(/data-side="PE" title="24900 PE OI [\d.]+ L units \([\d,]+ lots\) · Kite-derived"/);
-    expect(text(html)).toContain('hover a bar for its value');
+    const rows = ladderRows(F.OI);
+    expect(rows.map(r => r.strike)).toHaveLength(21);
+    expect(rows[0].strike).toBe(25500);
+    expect(rows.at(-1).strike).toBe(24500);
+    expect(rows.filter(r => r.atm).map(r => r.strike)).toEqual([25000]);
+    expect(rows.filter(r => r.maxPain).map(r => r.strike)).toEqual([24950]);
+    expect(rows.filter(r => r.largest.PE).map(r => r.strike)).toEqual([24900]);
+    expect(rows.filter(r => r.largest.CE).map(r => r.strike)).toEqual([25200]);
+    expect(rows.filter(r => r.runnerUp.PE).map(r => r.strike)).toEqual([24800]);
+    expect(spotPosition(rows, 25010.5)).toBeCloseTo((9 + 0.5 + 39.5 / 50) / 21, 6);   // between 25050 (row 9) and 25000
+    expect(spotPosition(rows, 30000)).toBeNull();
+    expect(html).toContain('title="24900 · CE 60.00 L (80,000 lots) · PE 95.00 L (1,26,667 lots) · ΔOI CE +1.50 L · PE -0.75 L"');
+    expect(html).toMatch(/data-spot-line="true" style="top:[\d.]+%"/);
+    expect(text(html)).toContain('spot 25,010.5');
+    expect(text(html)).toContain('Largest OI ≠ support or resistance');
+    // no OI: one line, never a blank panel
+    const gone = view({ data: { oi: { data: null, error: 'HTTP 503', loading: false } } });
+    expect(gone).toContain('data-collapsed="true"');
+    expect(gone).toContain('data-ladder="collapsed"');
+    expect(text(gone)).toContain('OI UNAVAILABLE · HTTP 503');
   });
 
   it('Q1 and Q2 tables fit: lots and ΔOI merged into fewer columns, units still named', () => {

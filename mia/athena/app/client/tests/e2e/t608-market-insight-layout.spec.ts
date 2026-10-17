@@ -61,8 +61,8 @@ for (const [width, height] of SIZES) {
     await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
     await expect(page.getByText('Back to old page', {exact: false})).toHaveCount(0);
     await expect(page.getByText('Use the new layout (v2)', {exact: false})).toHaveCount(0);
-    await expect(page.getByRole('img', {name: /Open interest butterfly chart/})).toBeVisible();
-    await expect(page.locator('[aria-label^="Open interest butterfly chart"] [data-strike]').first()).toBeVisible();
+    await expect(page.getByRole('img', {name: /OI ladder/})).toBeVisible();   // T-895: the ladder replaced the butterfly
+    await expect(page.locator('[data-testid="mi-ladder"] [data-strike]').first()).toBeVisible();
 
     const shots = process.env.MI_V2_SHOTS;
     if (shots && ((width === 1536 && height === 730) || (width === 1673 && height === 908))) {
@@ -89,12 +89,12 @@ for (const [width, height] of SIZES) {
       expect(t.textClipped, `${t.q} label not truncated`).toBe(false);
     }
 
-    // 2. The OI chart is 28-32% of the content row.
+    // 2. The OI ladder is 28-32% of the content row and its strikes fill the column.
     const ratio = await page.evaluate(() => {
       const row = document.querySelector('[data-testid="mi-content-row"]')!.getBoundingClientRect();
-      const oi = document.querySelector('[data-testid="mi-oi-visual"]')!.getBoundingClientRect();
-      const fly = document.querySelector('[aria-label^="Open interest butterfly chart"]')!.getBoundingClientRect();
-      const strikes = [...document.querySelectorAll('[aria-label^="Open interest butterfly chart"] [data-strike]')] as HTMLElement[];
+      const oi = document.querySelector('[data-testid="mi-ladder"]')!.getBoundingClientRect();
+      const fly = document.querySelector('[data-testid="mi-ladder"] [data-viz="oi-ladder"]')!.getBoundingClientRect();
+      const strikes = [...document.querySelectorAll('[data-testid="mi-ladder"] [data-strike]')] as HTMLElement[];
       const first = strikes[0].getBoundingClientRect(), last = strikes[strikes.length - 1].getBoundingClientRect();
       return {width: oi.width / row.width, visualHeight: fly.height / oi.height, rowSpan: (last.bottom - first.top) / oi.height};
     });
@@ -104,14 +104,14 @@ for (const [width, height] of SIZES) {
     expect(ratio.rowSpan).toBeGreaterThanOrEqual(0.55);
     await expect(page.locator('[data-question="q1"] details[open]')).toHaveCount(1);
 
-    // 3. The butterfly stays readable at 30%: strike labels not clipped, both bars drawn, values on hover.
+    // 3. The ladder stays readable at 30%: strike labels not clipped, both tracks drawn, values on hover (units and lots).
     const fly = await page.evaluate(() => {
-      const rows = [...document.querySelectorAll('[aria-label^="Open interest butterfly chart"] [data-strike]')] as HTMLElement[];
+      const rows = [...document.querySelectorAll('[data-testid="mi-ladder"] [data-strike]')] as HTMLElement[];
       return rows.map(r => {
         const label = r.querySelector('b') as HTMLElement;
         const bars = [...r.querySelectorAll('[data-side]')] as HTMLElement[];
         return {clipped: label.scrollWidth > label.clientWidth + 1, bars: bars.filter(b => b.getBoundingClientRect().width >= 40).length,
-          titles: bars.every(b => /OI .* L units/.test(b.title))};
+          titles: /CE [\d.]+ L \([\d,]+ lots\) · PE [\d.]+ L \([\d,]+ lots\)/.test(r.title)};
       });
     });
     expect(fly.length).toBeGreaterThan(0);
@@ -163,7 +163,7 @@ for (const [width, height] of VISUAL_SIZES) {
     await mockInsight(page);
     await page.goto('/market-insight?mi=v2');
     await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
-    await expect(page.locator('[aria-label^="Open interest butterfly chart"] [data-strike]').first()).toBeVisible();
+    await expect(page.locator('[data-testid="mi-ladder"] [data-strike]').first()).toBeVisible();
     await expectScreen(page, `market-insight-v2-${width}x${height}`);
   });
 }

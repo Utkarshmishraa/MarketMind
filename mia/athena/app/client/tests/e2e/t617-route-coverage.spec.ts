@@ -210,15 +210,15 @@ for (const [name, tab, selectedTab, heading] of AIAD_VIEWS) {
   }
 }
 
-test('Market insight keeps the OI butterfly legend at the 12 px floor on a phone', async ({page}) => {
+test('Market insight keeps the OI ladder legend at the 12 px floor on a phone', async ({page}) => {
   await mockBackends(page, ATHENA_BASE);
   await page.setViewportSize({width: 390, height: 844});
   const response = await page.goto('/market-insight', {waitUntil: 'domcontentloaded'});
   expect(response?.status(), 'Market insight document response').toBeLessThan(400);
-  const legend = page.locator('small[class*="butterflyLegend"]');
+  const legend = page.locator('[data-testid="mi-ladder"] [class*="ladderLegend"]');   // T-895: the ladder replaced the butterfly
   await expect(legend).toBeVisible();
   await expect.poll(() => legend.evaluate(el => Number.parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(12);
-  const atm = page.locator('[data-strike="22000"] small');
-  await expect(atm).toHaveText('ATM');
+  const atm = page.locator('[data-strike="22000"] b');
+  await expect(atm).toHaveText('▸22000◂');
   await expect.poll(() => atm.evaluate(el => Number.parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(12);
 });

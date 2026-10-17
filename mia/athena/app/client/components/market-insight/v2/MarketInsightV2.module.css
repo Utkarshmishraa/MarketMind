@@ -25,9 +25,32 @@
 .root * { box-sizing: border-box; }
 .root button, .root a, .root select { font: inherit; color: inherit; }
 .root button:focus-visible, .root a:focus-visible, .root [tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.butterflyLegend { text-align: center; font-size: 12px; color: var(--dim); }
-.butterflyRow > b { text-align: center; font: 600 12px/1.1 var(--mono); background: var(--s2); border-radius: 3px; padding: 3px 4px; white-space: nowrap; }
-.butterflyRow > b small { font-size: 12px; font-weight: 600; }
+/* T-895 OI ladder: ATM ±10, calls left / puts right, markers on the strike axis, the spot line at its true place */
+.ladder { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ladderHead { display: flex; align-items: center; gap: 2px; min-height: 24px; }
+.ladderCols, .ladderRow { display: grid; grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr); align-items: center; gap: 4px; }
+.ladderCols { font: 600 var(--fs-meta)/16px var(--sans); color: var(--dim); letter-spacing: 0.05em; text-transform: uppercase; }
+.ladderCols span:first-child { text-align: right; } .ladderCols span:nth-child(2) { text-align: center; }
+.ladderBody { position: relative; display: grid; min-height: 0; }
+.ladderRow { min-height: 16px; cursor: help; }
+.ladderRow > b { text-align: center; font: 600 var(--fs-meta)/16px var(--mono); color: var(--mu); white-space: nowrap; border-radius: 3px; }
+.ladderRow[data-atm] > b { color: var(--focus); outline: 1px solid var(--line2); background: var(--s2); }
+.ladderRow[data-maxpain] > b { color: var(--dec); }
+.ladderRow:hover > b, .ladderRow:focus-within > b { color: var(--tx); }
+.ladderTrack { position: relative; display: flex; height: 12px; min-width: 0; }
+.ladderTrack[data-side='CE'] { justify-content: flex-end; }
+.ladderTrack > i { display: block; height: 100%; border-radius: 2px; opacity: 0.6; }
+.ladderTrack[data-side='CE'] > i { background: var(--down); }
+.ladderTrack[data-side='PE'] > i { background: var(--up); }
+.ladderTrack > i[data-largest] { opacity: 1; box-shadow: 0 0 0 1px var(--tx); }
+.ladderTrack > i[data-runner] { opacity: 1; background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgba(0, 0, 0, 0.45) 3px 5px); }
+.ladderTrack > em { position: absolute; top: -2px; font: 400 var(--fs-meta)/16px var(--mono); font-style: normal; color: var(--dim); }
+.ladderTrack[data-side='CE'] > em { left: 0; } .ladderTrack[data-side='PE'] > em { right: 0; }
+.ladder[data-stale] .ladderTrack > i { opacity: 0.35; }
+.spotLine { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--tx); pointer-events: none; }
+.spotLine > span { position: absolute; left: 0; top: -8px; font: 600 var(--fs-meta)/16px var(--mono); color: var(--tx); background: var(--s1); padding: 0 4px; border-radius: 3px; }
+.ladderLegend { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 12px; font: 400 var(--fs-meta)/16px var(--sans); color: var(--dim); }
+.ladderGone { margin: 0; font: 600 var(--fs-meta)/16px var(--sans); color: var(--crit); }
 .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .up { color: var(--up); } .down { color: var(--down); } .mu { color: var(--mu); } .dim { color: var(--dim); }
 .act { color: var(--act); } .crit { color: var(--crit); } .ok { color: var(--ok); }
@@ -229,17 +252,10 @@
   .visualPanel, .questionPanel { min-width: 0; min-height: 0; overflow: hidden; background: var(--s1); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 8px 10px; }
   .visualPanel { display: flex; flex-direction: column; gap: 6px; }
   .visualTitle { margin: 0; font-size: 12px; letter-spacing: .07em; color: var(--dim); text-transform: uppercase; }
-  .butterfly { display: flex; flex-direction: column; justify-content: center; gap: 4px; flex: 1 1 auto; min-height: 0; }
-  .butterflyHead, .butterflyRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(64px, max-content) minmax(0, 1fr); align-items: center; gap: 6px; }
-  .butterflyHead { color: var(--dim); font-size: 12px; letter-spacing: .05em; text-align: center; }
-  /* Spread every strike through the available panel height; fixed-height rows left most of this column blank. */
-  .butterflyRow { flex: 1 1 0; min-height: 24px; }
-  .butterflyCe, .butterflyPe { cursor: help; }
-  .butterflyRow[data-atm] > b { color: var(--focus); outline: 1px solid var(--line2); }
-  .butterflyCe, .butterflyPe { display: flex; height: 18px; background: var(--s2); border-radius: 3px; overflow: hidden; }
-  .butterflyCe { justify-content: flex-end; }
-  .butterflyCe i { background: var(--down); border-radius: 3px 0 0 3px; }
-  .butterflyPe i { background: var(--up); border-radius: 0 3px 3px 0; }
+  /* T-895: the ladder's 21 rows share the column height; collapsed (no OI) it is one line above a full-width panel */
+  .ladderBody { flex: 1 1 0; }
+  .main[data-ladder='collapsed'] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .main[data-ladder='collapsed'] > .ladder { flex-direction: row; align-items: center; gap: 8px; max-height: 48px; }
   .questionPanel { display: flex; flex-direction: column; gap: 6px; container-type: inline-size; }
   /* T-608: every question is a visible button: 3 x 2 grid, one row of 6 when the panel is wide enough; never a sideways rail */
   .rail { position: static; flex: 0 0 auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; overflow: visible; background: transparent; border: 0; border-radius: 0; }
