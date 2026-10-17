@@ -67,6 +67,14 @@ export function istStamp(value, seconds = false) {
   return text ? `${text} IST` : '';
 }
 
+// Trade events: keep today's entries compact, but include the IST date when an event is carried over.
+export function istEventTime(value, now = Date.now()) {
+  const time = istClock(value);
+  if (!time) return '';
+  const day = istDate(value);
+  return day && day !== istDate(now) ? `${day} ${time}` : time;
+}
+
 // Signed source age stays available for explaining clock skew even when the displayed age is clamped.
 export function sourceClockSkewTitle(seconds) {
   return Number.isFinite(seconds) && seconds < 0
