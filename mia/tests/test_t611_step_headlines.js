@@ -107,7 +107,8 @@ test('open positions: the stop alert, risk at the current stop, fills / LTP age 
   assert.match(fact(by(p, 'risk'), 'At current stop'), /^−₹650(\.00)? \(gross\)$/);   // T-887: no R against a personal 1R
   assert.equal(fact(by(p, 'risk'), 'Trade R now'), '+1.00 R');
   assert.equal(fact(by(p, 'trade'), 'Fills'), 'BUY 65 (1 lot) @ 100.00');
-  assert.match(fact(by(p, 'trade'), 'LTP'), /^110\.00 · 3s old$/);
+  // T-959: the one age format (desk-format ageLabel, same as the client's) is "3 s", not the old "3s"
+  assert.match(fact(by(p, 'trade'), 'LTP'), /^110\.00 · 3 s old$/);
   for (const st of p) for (const h of st.headline) assert.doesNotMatch(`${h.k} ${h.v}`, /P&L|\+₹650/, `${st.id}: no P&L in a headline`);
   assert.equal(by(p, 'idea').chipText, 'Idea · personal trade, no MIA idea');
   assert.equal(by(p, 'evidence').chipText, 'Evidence · no gate (your own trade)');

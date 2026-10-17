@@ -329,7 +329,7 @@ describe('4. Data health', () => {
     expect(fresh.lines.join(' | ')).toContain('chain snapshot 5 s old (captured 10:00:00; stale after 120 s)');
     const stale = dataCheck({...base, routine: R('10:03:00'), now: ist(D, '10:03:00'),
       chainSnapshots: {date: D, symbols: {NIFTY: {snapshots: 2, last: stamp('10:00:00')}}}});
-    expect(stale.lines.join(' | ')).toContain('chain snapshot 3 min 00 s old');
+    expect(stale.lines.join(' | ')).toContain('chain snapshot 3 min old');
     expect(stale.state).toBe('FAIL');
     expect(dataCheck({...base, routine: R('10:00:05'), now, chainSnapshots: {date: D, symbols: {}}}).state).toBe('FAIL');
     expect(dataCheck({...base, routine: R('10:00:05'), now, chainSnapshots: {date: '2026-10-07', symbols: {NIFTY: {last: stamp('10:00:00')}}}}).state).toBe('FAIL');
@@ -339,7 +339,7 @@ describe('4. Data health', () => {
     const closed = dataCheck({...base, routine: R('18:00:00'), now,
       indices: {indices: [{symbol: 'NIFTY', timestamp: stamp('17:35:05')}]},
       chainSnapshots: {date: D, symbols: {NIFTY: {snapshots: 375, last: stamp('15:29:00')}}}});
-    expect(closed.lines.join(' | ')).toContain('Kite quote closed · last 17:35:05 · 24 min 55 s old');
+    expect(closed.lines.join(' | ')).toContain('Kite quote closed · last 17:35:05 · 25 min old');
     expect(closed.lines.join(' | ')).toContain('Insight chain closed · last 15:29:00 · 2 h 31 min old');
     expect(closed.state).toBe('UNKNOWN');
     expect(closed.detail).toBe('market closed; latest readings are reference only');
@@ -378,7 +378,7 @@ describe('account facts (T-885: facts only, no 1R / daily budget / capital cap r
     const rows = riskRows(RISK, { open_risk: 1653.89, used: 1653.89 }, { routine: R('09:30:00'), now: Date.parse(stamp('09:30:00')) });
     expect(rows.map(r => r.k)).toEqual(['Capital base (Kite)', 'Kite cash now', 'Open risk at the stops']);
     expect(rows[0].v).toMatch(/₹3,42,500.00 = Kite opening balance ₹3,42,500.00 − collateral ₹0.00 \(collateral relation UNVERIFIED\) · read 09:02/);
-    expect(rows[1].v).toMatch(/₹54,773.05 · read 09:29 \(1 min 00 s ago\)/);
+    expect(rows[1].v).toMatch(/₹54,773.05 · read 09:29 \(1 min ago\)/);
     expect(rows[2].v).toMatch(/₹1,653.89 · from entry to each current stop, charges and slippage included/);
     const all = rows.map(r => `${r.k} ${r.v}`).join(' ');
     expect(all).not.toMatch(/1R|Daily budget|Capital cap|your cap|risk percent|recommended|binding|\d R\b/i);

@@ -145,6 +145,6 @@ MI = {
 if __name__ == '__main__':
     which = sys.argv[1:] or ['pt', 'mi']
     if 'pt' in which:
-        write('pt-design', PT)
+        write('personal-trades', PT)
     if 'mi' in which:
-        write('mi-design', MI)
+        write('market-insight', MI)

@@ -498,19 +498,18 @@ describe('Kite fills table and exit source from the Tracker (T-391.BE1, T-391.BE
   });
 });
 
-// 9 Oct 2026 clarity pass (user: "numbers floating everywhere; an inexperienced trader should understand by looking"):
-// one plain sentence, labelled key figures and a price ladder on top; every step leads with one sentence and keeps its
-// bases, formulas, sources and UNAVAILABLE reasons closed under "Details" (still in the page, never dropped).
-describe('trade file reads in one look (plain sentence, key figures, Details closed)', () => {
-  const sumOf = html => text((/data-testid="trade-summary"[^>]*>([\s\S]*?)<\/section>/.exec(html) || [])[1] || '');
+// T-587 keeps key figures and the price ladder visible, with the full sentence available as an info tooltip.
+describe('trade file reads in one look (key figures, summary tooltip, Details closed)', () => {
   it('formats dates in the short day-month form without a leading zero', () => {
     expect(shortIstDay('2026-09-09T10:02:00+05:30')).toBe('9 Sep');
     expect(shortIstDay(null)).toBeNull();
   });
-  it('closed trade: one sentence with net after charges and trade R; six labelled key figures; the ladder', () => {
+  it('closed trade: summary tooltip keeps the full sentence; six labelled key figures; the ladder', () => {
     expect(closedSentence(C2)).toBe('You bought 1 lot (65 qty) of NIFTY 13th w OCT 25150 CE at ₹92.60 and sold at ₹71.80 — loss ₹1,410.87 after charges (₹58.87 charges (broker charges incl. square-off); −1.36 trade R).');
     const html = renderToStaticMarkup(<TradeFile row={{ id: 'C2', kind: 'closed', p: C2 }} ctx={ctxFor()} />);
-    expect(sumOf(html)).toMatch(/^ You bought 1 lot \(65 qty\)/);
+    expect(html).toContain('data-testid="trade-summary-info"');
+    expect(html).toContain('title="You bought 1 lot (65 qty) of NIFTY 13th w OCT 25150 CE');
+    expect(html).not.toContain('data-testid="trade-sentence"');
     expect(keyCards(C2, { open: false }).map((c) => c.label)).toEqual(['Entry premium ₹', 'Exit premium ₹', 'Stop at entry ₹', 'Target ₹', 'P&L', 'Trade R']);
     expect(keyCards(C2, { open: false }).find((c) => c.key === 'pnl')).toMatchObject({ value: '−₹1,410.87', sub: 'net after ₹58.87 charges', tone: 'down' });
     expect(priceLadder(C2, { open: false }).map((r) => r.label)).toEqual(['Target 3', 'Target 2', 'Target 1', 'Entry', 'Stop at entry', 'Exit', 'Invalidation']);
@@ -603,7 +602,7 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     const spotE1 = {...E1, underlying_ltp: 56712.4, underlying_as_of: at('11:44:05'), underlying_source: 'SIGNAL_ENGINE'};
     expect(underlyingLine(spotE1, NOW)).toMatchObject({
       text: 'BANKNIFTY spot ₹56,712.40 · 55 s ago',
-      listText: 'Spot ₹56,712.40 · 55s',
+      listText: 'Spot ₹56,712.40 · 55 s',
       title: expect.stringContaining('SIGNAL_ENGINE'),
     });
     expect(underlyingLine({...spotE1, underlying_as_of: null, underlying_reason: 'timestamp unavailable'}, NOW).text).toBe('BANKNIFTY spot ₹56,712.40 · age UNAVAILABLE');

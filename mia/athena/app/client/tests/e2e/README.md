@@ -190,6 +190,18 @@ row). Fixtures, screenshot tolerances, retries and timeouts are unchanged.
 - `t552-dashboard-single-screen.spec.ts/dashboard-v2-1673x908-linux.png`: same intentional changes at the wide size.
 - `phone-data-first.spec.ts/dashboard-phone-data-first-linux.png`: removes the duplicate session phrase and local Learn/Glossary buttons, replacing them with Help; index cards move up. SHADOW and forwarding OFF remain visible.
 
+T-587: inspected the old and new Trades images at both ticket widths. The long trade-summary paragraph is now a compact
+tooltip control; the risk sentence, labelled key figures and price ladder remain visible. Only the two Trades images
+below are refreshed because this selected-trade summary geometry changed; fixture data, tolerances and retries are unchanged.
+The three broker-risk component images are refreshed for the same reason: they capture this summary section, whose
+height shrinks when the paragraph moves into the tooltip. Their broker conversion facts and price-ladder content are unchanged.
+The 390px broker-risk capture also pins the already-masked build-version badge to 70px before capture; its text width
+varied between dev and production builds even though the version is outside this test's scope.
+
+- `t607-personal-trades-fit.spec.ts/personal-trades-v2-1366x768-linux.png` — compact summary control replaces the paragraph.
+- `t607-personal-trades-fit.spec.ts/personal-trades-v2-1673x908-linux.png` — same selected-trade summary change at the wider size.
+- `t757-broker-risk.spec.ts/broker-risk-1366-linux-linux.png`, `broker-risk-390-linux-linux.png`, and `broker-risk-1920-linux-linux.png` — the component card uses the same compact summary control.
+
 The dashboard unit expectations for the retired phase pill and local Learn notes now check the retained schedule phase,
 frozen-price warning and Glossary instead. The shell owns Learn/Tour; the browser regressions toggle both on and off
 at fixed session, closed and holiday clocks. The new close-phrase and ID guards failed against the old implementation,
@@ -203,3 +215,7 @@ expands the page. The existing desktop chart baselines are unchanged. The screen
 a fixed clock and masks only the volatile release-SHA badge (as the existing phone dashboard test does). CLS <0.1,
 font floor, overflow checks, retries, timeouts and pixel tolerances remain unchanged. Audit details and the red run on
 develop are in `docs/reviews/2026-10/t452-cls-audit-2026-10-17.md`.
+
+T-959: inspected the old and new Desk captures at 390, 1366 and 1920px before refreshing the three `t758-desk-data`
+images. The only intended visual change is consistent spacing in age labels (`1s` becomes `1 s`, including the LTP
+age); the fixture and layout are unchanged. No other baselines changed.

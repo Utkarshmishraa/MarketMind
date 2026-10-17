@@ -1,4 +1,4 @@
-import {clampAge, istStamp, timestampAge} from '@/lib/ist-format';
+import {ageLabel, istClock, istDate, istDateKey, istStamp, timestampAge} from '@/lib/ist-format';
 // T-391 Personal trades v2: pure view-model. Every figure comes from the Trade Tracker personal payloads
 // (/api/tracker/personal/positions?status=all, /api/tracker/personal/trades), GET /api/orchestrator/risk-day (T-400) and
 // MIA's config files (server-config.js). Nothing here computes risk from assumptions: risk, trade R, charges and slip
@@ -36,24 +36,17 @@ export const ticket = id => BACKEND_TICKETS.find(t => t.id === id);
 export const unavailableText = (reason, id) => `${UNAVAILABLE}: ${reason}${id ? ` (backend ticket ${id})` : ''}`;
 
 // ── Time ─────────────────────────────────────────────────────────────────────────────────────────────────────
-const IST_MS = 5.5 * 3600 * 1000;
 export function istDay(v) {
-  const t = typeof v === 'number' ? v : Date.parse(v);
-  return Number.isFinite(t) ? new Date(t + IST_MS).toISOString().slice(0, 10) : null;
+  return istDateKey(v);
 }
-const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export function shortIstDay(v) {
-  const day = istDay(v);
-  if (!day) return null;
-  return `${Number(day.slice(8, 10))} ${SHORT_MONTHS[Number(day.slice(5, 7)) - 1]}`;
+  return istDate(v) || null;
 }
 export function istHM(v) {
-  const t = typeof v === 'number' ? v : Date.parse(v);
-  return Number.isFinite(t) ? new Date(t + IST_MS).toISOString().slice(11, 16) : null;
+  return istClock(v) || null;
 }
 export function istHMS(v) {
-  const t = typeof v === 'number' ? v : Date.parse(v);
-  return Number.isFinite(t) ? new Date(t + IST_MS).toISOString().slice(11, 19) : null;
+  return istClock(v, true) || null;
 }
 /** Epoch ms of HH:MM IST on the IST day of `ref`. */
 export function atIst(hm, ref) {
@@ -65,11 +58,7 @@ const minutesBetween = (a, b) => {
   const x = typeof a === 'number' ? a : Date.parse(a), y = typeof b === 'number' ? b : Date.parse(b);
   return Number.isFinite(x) && Number.isFinite(y) ? Math.round((y - x) / 60000) : null;
 };
-export function ageText(seconds) {
-  if (!isNum(seconds)) return DASH;
-  const s = clampAge(Math.round(Number(seconds)));
-  return s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`;
-}
+export const ageText = (seconds, now = Date.now()) => isNum(seconds) ? ageLabel(Number(seconds), Number(now)) : DASH;
 
 // ── R label: only "trade R", a trade's OWN risk at its entry stop; no account unit (T-882 / T-885), a bare R never appears ──
 /** A multiple of the trade's own risk (from the stop recorded at entry). */
@@ -275,7 +264,7 @@ export function cashLine(riskDay, riskDayError, now = Date.now()) {
   const age = a.live_cash_as_of ? timestampAge(a.live_cash_as_of, now).seconds : null;
   const start = isNum(a.opening_balance) ? ` · day start ${fmtRupees(a.opening_balance, {signed: false})}` : '';
   return {value: Number(a.live_cash),
-    text: `Kite cash ${fmtRupees(a.live_cash, {signed: false})} · read ${age === null ? 'time unknown' : `${ageText(age)} ago`}${start}`};
+    text: `Kite cash ${fmtRupees(a.live_cash, {signed: false})} · read ${age === null ? 'time unknown' : `${ageText(age, now)}${age < 86400 ? ' ago' : ''}`}${start}`};
 }
 
 /**
@@ -459,8 +448,8 @@ export function underlyingLine(p = {}, now = Date.now()) {
   const stamp = p.underlying_as_of ? Date.parse(p.underlying_as_of) : NaN;
   const reading = timestampAge(p.underlying_as_of, Number(now));
   const seconds = reading.seconds;
-  const age = seconds == null ? 'age UNAVAILABLE' : `${ageText(seconds)} ago`;
-  const shortAge = reading.title ? '0 s' : seconds == null ? 'age —' : `${Math.round(seconds) < 90 ? `${Math.round(seconds)}s` : Math.round(seconds) < 5400 ? `${Math.round(seconds / 60)}m` : `${Math.round(seconds / 3600)}h`}`;
+  const age = seconds == null ? 'age UNAVAILABLE' : `${ageText(seconds, Number(now))}${seconds < 86400 ? ' ago' : ''}`;
+  const shortAge = reading.title ? '0 s' : seconds == null ? 'age —' : ageText(seconds, Number(now));
   const source = p.underlying_source || 'source UNAVAILABLE';
   const timestamp = Number.isFinite(stamp) ? istStamp(stamp, true) : 'timestamp unavailable';
   const ageReason = seconds == null ? ` · ${p.underlying_reason || 'Tracker supplied no underlying_as_of timestamp'}` : '';

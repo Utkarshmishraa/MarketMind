@@ -1,4 +1,4 @@
-import {clampAge, timestampAge} from '@/lib/ist-format';
+import {ageLabel as sharedAgeLabel, clampAge, timestampAge} from '@/lib/ist-format';
 // T-395 Dashboard v2: pure read models. Every figure comes from an existing endpoint; a missing input reads
 // UNAVAILABLE with its reason, never 0 and never an assumed number. No risk is computed here (T-400 is server-side).
 import {istClock} from '@/lib/ist-format';
@@ -47,14 +47,7 @@ export function ageSeconds(stamp, now) {
   if (!Number.isFinite(t)) return null;
   return clampAge(Math.floor((now - t) / 1000));
 }
-export function ageText(s) {
-  if (!isNum(s)) return 'age unknown';
-  s = clampAge(Number(s));
-  if (s < 60) return `${s} s`;
-  if (s < 3600) return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')} min`;
-  return `${Math.floor(s / 86400)} d`;
-}
+export const ageText = (seconds, now = Date.now()) => isNum(seconds) ? sharedAgeLabel(Number(seconds), Number(now)) : 'age unknown';
 /** The newest of several timestamps (ISO strings), or null. */
 export function newestStamp(stamps) {
   let best = null, bestT = -Infinity;
@@ -81,7 +74,7 @@ export function freshness(stamp, now, staleSeconds, phase) {
     const limitKnown = isNum(staleSeconds) && n(staleSeconds) > 0;
     const stale = !limitKnown || s > n(staleSeconds);
     return {stale, closed: false, preopen: true,
-      text: `pre-open · as of ${clock} · ${ageText(s)}${stale ? (limitKnown ? ` · STALE (over ${staleSeconds} s)` : ' · stale limit UNAVAILABLE') : ''}`, age: s, ...skew};
+      text: `pre-open · as of ${clock} · ${ageText(s, now)}${stale ? (limitKnown ? ` · STALE (over ${staleSeconds} s)` : ' · stale limit UNAVAILABLE') : ''}`, age: s, ...skew};
   }
   const closeLabel = closeWording(phase);
   if (closeLabel && (isAfterClose(phase?.id) || isBeforeOpen(phase?.id))) {
@@ -89,7 +82,7 @@ export function freshness(stamp, now, staleSeconds, phase) {
   }
   const limitKnown = isNum(staleSeconds) && n(staleSeconds) > 0;
   const stale = !limitKnown || s > n(staleSeconds);
-  return {stale, text: `as of ${clock} · ${ageText(s)}${stale ? (limitKnown ? ` · STALE (over ${staleSeconds} s)` : ' · stale limit UNAVAILABLE') : ''}`, age: s, ...skew};
+  return {stale, text: `as of ${clock} · ${ageText(s, now)}${stale ? (limitKnown ? ` · STALE (over ${staleSeconds} s)` : ' · stale limit UNAVAILABLE') : ''}`, age: s, ...skew};
 }
 
 /** "last session close · Wed 07 Oct" style wording for a closed market, '' while trading. */

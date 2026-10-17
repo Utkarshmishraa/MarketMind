@@ -1,4 +1,4 @@
-import {clampAge, timestampAge} from '@/lib/ist-format';
+import {ageLabel as sharedAgeLabel, clampAge, timestampAge} from '@/lib/ist-format';
 // T-394.3 global critical banner: pure model (unit-tested in tests/global-alerts.test.jsx). Everything here is derived from
 // the Orchestrator /monitor payload (the same JSON and the same rules as the desk's alerts-fx.js) and stores nothing secret.
 import fx from './fx';
@@ -76,13 +76,7 @@ export function bannerItems(effects, monitor, now) {
 }
 
 const price = (v) => (Number.isFinite(v) ? v.toFixed(2) : null);
-export function ageLabel(s) {
-  if (!Number.isFinite(s)) return null;
-  s = clampAge(s);
-  if (s < 60) return `${s} s`;
-  const m = Math.round(s / 60);
-  return m < 120 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
-}
+export const ageLabel = (seconds, now = Date.now()) => Number.isFinite(seconds) ? sharedAgeLabel(seconds, now) : null;
 
 /** "contract · rule stop 184.00 reached · LTP 182.40 · 3 s · your decision" (design §5). */
 export function bannerLine(item) {

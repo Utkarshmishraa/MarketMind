@@ -129,7 +129,7 @@ test('teaching text: what the card is and is not', () => {
   assert.match(M.NIFTY_CONTEXT_WHY, /not a signal/);
   assert.match(M.NIFTY_CONTEXT_WHY, /staged NIFTY ideas are the alert source/);
   assert.match(M.NIFTY_CONTEXT_WHY, /context label only/);
-  assert.equal(M.ageText(5), '5 s'); assert.equal(M.ageText(3700), '1 h 1 min'); assert.equal(M.ageText(90000), '1 d'); assert.equal(M.ageText(null), 'age unknown');
+ assert.equal(M.ageText(5), '5 s'); assert.equal(M.ageText(3700), '1 h 2 min'); assert.equal(M.ageText(90000, Date.parse('2026-10-17T12:00:00Z')), '16 Oct'); assert.equal(M.ageText(null), 'age unknown');
 });
 
 test('v1 dashboard: the CONTEXT decision reads "Context only", never as a trade state', () => {

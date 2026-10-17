@@ -9,10 +9,11 @@
 // APPROACHING flash + chime belongs to alerts-fx.js). Unverified data is shown greyed with "not verified: reason" and
 // never as live. Server text is written with textContent only.
 (function (root) {
+  const F = (typeof module !== 'undefined' && module.exports) ? require('./desk-format.js') : root.MIA_FMT;
   const str = v => (v === null || v === undefined ? '' : String(v));
   const fin = v => typeof v === 'number' && Number.isFinite(v);
   const money = v => (fin(v) ? `₹${v.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : '—');
-  const ageText = s => (!fin(s) ? 'age unknown' : s < 90 ? `${Math.max(0, Math.round(s))} s` : `${Math.round(s / 60)} min`);
+  const ageText = s => (!fin(s) ? 'age unknown' : F.ageLabel(s));
   const SIDE_TONE = {CALLS: 'up', PUTS: 'down', NONE: 'mute'};
   const STATUS_TONE = {AGREES: 'up', DISAGREES: 'down', NEUTRAL: 'mute', UNAVAILABLE: 'mute', PASS: 'up', FAIL: 'down'};
 
@@ -58,7 +59,7 @@
   function rowView(r) {
     const d = r.distance || {}, p = r.price || {};
     const dist = fin(d.pct) ? (d.reached ? `beyond by ${Math.abs(d.pct).toFixed(2)}% (${money(Math.abs(d.rupees))})` : `${d.pct.toFixed(2)}% (${money(d.rupees)}) to go`) : 'distance —';
-    const price = fin(p.value) ? `${money(p.value)} · ${ageText(p.age_seconds)} old · ${str(p.basis)}` : `price UNAVAILABLE${p.reason ? ` (${p.reason})` : ''}`;
+    const price = fin(p.value) ? `${money(p.value)} · ${ageText(p.age_seconds)}${p.age_seconds < 86400 ? ' old' : ''} · ${str(p.basis)}` : `price UNAVAILABLE${p.reason ? ` (${p.reason})` : ''}`;
     const w = r.window || {};
     const win = w.state === 'BEFORE' ? `window opens ${w.earliest}` : w.state === 'OPEN' ? `window open until ${w.closes}` : `window closed ${w.closes}`;
     const near = fin(d.pct) && !d.reached && d.pct <= 0.5 && w.state !== 'CLOSED';
