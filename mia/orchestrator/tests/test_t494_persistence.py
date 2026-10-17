@@ -1,0 +1,54 @@
+"""T-494: journal and alert evidence uses numbered SQLite migrations and survives restart."""
+from __future__ import annotations
+
+import sqlite3
+
+from market_observability.sqlite_migrations import user_version
+from orchestrator.persistence_migrations import ensure_persistence_schema
+
+
+def _tables(path):
+    with sqlite3.connect(path) as conn:
+        return {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
+
+def test_t494_orchestrator_migration_creates_t494_schema_on_empty_database(tmp_path):
+    path = tmp_path / "orchestrator.sqlite3"
+
+    result = ensure_persistence_schema(path)
+
+    assert result.applied == [1]
+    assert user_version(sqlite3.connect(path)) == 1
+    assert {"idea_alert_snapshots", "idea_marks", "idea_process_journal", "alert_acks",
+            "alert_history", "alert_history_marks", "ui_prefs"} <= _tables(path)
+
+
+def test_t494_orchestrator_migration_preserves_copy_shaped_legacy_rows(tmp_path):
+    path = tmp_path / "copy-shaped-orchestrator.sqlite3"
+    with sqlite3.connect(path) as conn:
+        conn.executescript("""
+            CREATE TABLE idea_alert_snapshots (
+              event_id TEXT PRIMARY KEY, idea_id TEXT NOT NULL, mode TEXT NOT NULL, session TEXT, event_type TEXT,
+              received_at TEXT, first_shown_at TEXT NOT NULL, idea_price REAL, bid REAL, ask REAL, ltp REAL,
+              spread_pct REAL, quote_as_of TEXT, quote_source TEXT, quote_verdict TEXT, quote_missing_reason TEXT);
+            INSERT INTO idea_alert_snapshots(event_id, idea_id, mode, first_shown_at)
+              VALUES ('event-1', 'idea-1', 'LIVE', '2026-10-17T04:00:00+00:00');
+            CREATE TABLE alert_acks (
+              id INTEGER PRIMARY KEY AUTOINCREMENT, alert_key TEXT NOT NULL, symbol TEXT NOT NULL DEFAULT '',
+              kind TEXT NOT NULL DEFAULT '', action TEXT NOT NULL CHECK (action IN ('ACK','SNOOZE')),
+              acked_at TEXT NOT NULL, snooze_until TEXT, by TEXT NOT NULL DEFAULT 'operator',
+              source TEXT NOT NULL DEFAULT 'dashboard');
+            INSERT INTO alert_acks(alert_key, action, acked_at) VALUES ('event-1', 'ACK', '2026-10-17T04:01:00+00:00');
+        """)
+
+    result = ensure_persistence_schema(path)
+
+    assert result.applied == [1]
+    assert result.backup_path
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("SELECT idea_id, first_shown_at FROM idea_alert_snapshots").fetchone() == (
+            "idea-1", "2026-10-17T04:00:00+00:00")
+        assert conn.execute("SELECT alert_key, acked_at FROM alert_acks").fetchone() == (
+            "event-1", "2026-10-17T04:01:00+00:00")
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+
