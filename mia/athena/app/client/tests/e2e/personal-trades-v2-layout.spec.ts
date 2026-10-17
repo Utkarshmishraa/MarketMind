@@ -135,11 +135,10 @@ test('T-738 open partial-exit details distinguish the current holding from the o
   await expect(row).toBeVisible({timeout: 30_000});
   await row.click();
   const file = page.getByTestId('trade-file').filter({hasText: '22550 PE'}).first();
-  await expect(file.getByTestId('trade-sentence').filter({hasText: 'NIFTY 13th w OCT 22550 PE'}).first())
-    .toContainText('You currently hold 1 lot (65 qty)');
+  const summary = file.getByTestId('trade-summary-info');
+  await expect(summary).toHaveAttribute('title', /You currently hold 1 lot \(65 qty\).*NIFTY 13th w OCT 22550 PE/);
   await expect(file).toContainText('held 1 of 12 lots');
-  await expect(file.getByTestId('trade-sentence').filter({hasText: 'NIFTY 13th w OCT 22550 PE'}).first())
-    .not.toContainText('You bought');
+  await expect(summary).not.toHaveAttribute('title', /You bought/);
 });
 
 test('T-932 carried trade events include their IST date while today stays time-only', async ({page}) => {
@@ -358,17 +357,16 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
       const desktopFlow = await page.locator('[data-testid="trade-file-body"]').evaluate(body => {
         const summary = body.children[0] as HTMLElement;
         const flow = body.querySelector(':scope > [data-testid="trade-flow"]') as HTMLElement;   // T-855: the N/A chip row sits before it
-        const sentence = summary.querySelector('[data-testid="trade-sentence"]') as HTMLElement;
+        const summaryInfo = summary.querySelector('[data-testid="trade-summary-info"]') as HTMLElement;
         return {
           summaryWidth: summary.clientWidth,
           availableWidth: body.clientWidth - 32,
-          sentenceWidth: sentence.clientWidth,
-          contentWidth: summary.clientWidth - 30,
+          summaryInfoWidth: summaryInfo.getBoundingClientRect().width,
           stepColumns: getComputedStyle(flow).gridTemplateColumns.split(' ').length,
         };
       });
       expect(desktopFlow.summaryWidth, 'the trade summary fills the full file width').toBeGreaterThanOrEqual(desktopFlow.availableWidth - 2);
-      expect(desktopFlow.sentenceWidth, 'the plain-language sentence spans the summary card').toBeGreaterThanOrEqual(desktopFlow.contentWidth - 2);
+      expect(desktopFlow.summaryInfoWidth, 'the summary sentence stays available in a compact tooltip').toBeLessThanOrEqual(160);
       expect(desktopFlow.stepColumns, 'the numbered steps use at least two columns on a wide screen (T-855: three when the file is wide)').toBeGreaterThanOrEqual(2);
     }
     // no horizontal page scroll and no clipped key text in the strip, list rows, key cards or ladder
