@@ -20,7 +20,7 @@ from uuid import uuid4
 import httpx
 
 from orchestrator.candles import KiteHistoryError, fetch_zerodha_batch_quotes, fetch_zerodha_candles
-from orchestrator.ideas import backtest_gate, ban_gate, cash_short
+from orchestrator.ideas import backtest_gate, ban_gate, cash_short, liquidity
 from orchestrator.ideas.barcache import BarCache
 from orchestrator.ideas.equity import daily_contexts, find_setups
 from orchestrator.ideas.evidence import compute_outcome, entry_event
@@ -148,6 +148,8 @@ class PassTuning:
     hot_atr: float = 0.25             # a symbol this near (or beyond) the previous-day level gets 1-minute bars each pass
     cold_refresh_s: float = 900.0     # a cold symbol is still re-checked at least this often (safety net)
     quote_screen: bool = True         # one batch quote per fast pass decides which symbols are hot
+    stop_watch: bool = True           # T-939: one batch quote of the ACTIVE staged contracts per fast pass puts an
+                                      # underlying whose fresh quote is at / through its stop first in the armed lane
 
     @classmethod
     def from_env(cls, environ=None) -> "PassTuning":
@@ -168,7 +170,58 @@ class PassTuning:
                    latency_target_s=number("IDEAS_LATENCY_TARGET_SECONDS", cls.latency_target_s, 10),
                    hot_atr=number("IDEAS_HOT_ATR", cls.hot_atr, 0.1),
                    cold_refresh_s=number("IDEAS_COLD_REFRESH_SECONDS", cls.cold_refresh_s, 60),
-                   quote_screen=str(env.get("IDEAS_QUOTE_SCREEN", "true")).lower() in {"1", "true", "yes"})
+                   quote_screen=str(env.get("IDEAS_QUOTE_SCREEN", "true")).lower() in {"1", "true", "yes"},
+                   stop_watch=str(env.get("IDEAS_STOP_WATCH", "true")).lower() in {"1", "true", "yes"})
+
+
+# T-939: what one live option quote says about an ACTIVE staged idea's stop (work order only, never an exit by itself)
+STOP_CROSSED, STOP_CLEAR, STOP_STALE, STOP_UNAVAILABLE = "CROSSED", "CLEAR", "STALE", "UNAVAILABLE"
+_LIVE_QUOTE_SOURCES = liquidity._LIVE   # the option gate's own live-feed list (one source)
+
+
+def quote_max_age_s() -> float:
+    """The live-quote freshness limit the option gate already uses (IDEAS_QUOTE_MAX_AGE_SECONDS, default 60 s)."""
+    return liquidity._env_float("IDEAS_QUOTE_MAX_AGE_SECONDS", 60.0)
+
+
+def stop_quote_state(stop: float | None, answer, now: datetime, max_age_s: float) -> dict:
+    """T-939 (pure): the stop-watch verdict of one ACTIVE long-premium idea from its live quote ``answer`` (the
+    (quote, reason) pair of liquidity.prefetch_contract_quotes, or None when no answer came back).
+
+    CROSSED = a fresh live quote's last traded price is at or below the stop; CLEAR = fresh and above it;
+    STALE = a quote older than ``max_age_s``, without a valid timestamp or not from a live feed; UNAVAILABLE = no
+    quote or no last price. Fail closed: only CROSSED moves the underlying to the head of the armed lane, and even
+    then the exit itself is still decided by the unchanged 1-minute bar rule (lifecycle.step_option: bar low <= stop,
+    closed bars only), so a quote never closes an idea, changes a stop or invents a fill."""
+    quote, reason = (answer if isinstance(answer, tuple) and len(answer) == 2 else (None, None))
+    out = {"state": STOP_UNAVAILABLE, "ltp": None, "quote_at": None, "age_s": None, "source": None,
+           "reason": reason or "no live quote was returned for this contract"}
+    if not isinstance(quote, dict):
+        return out
+    out.update(source=quote.get("source"), reason=None)
+    leg = quote.get("leg") if isinstance(quote.get("leg"), dict) else {}
+    try:
+        quoted = datetime.fromisoformat(str(quote.get("timestamp")).replace("Z", "+00:00"))
+        if quoted.tzinfo is None:
+            raise ValueError
+    except (TypeError, ValueError):
+        return {**out, "state": STOP_STALE, "reason": "the quote has no valid timestamp"}
+    age = (now - quoted).total_seconds()
+    out.update(quote_at=quoted.isoformat(), age_s=round(age, 1))
+    if quote.get("source") not in _LIVE_QUOTE_SOURCES:
+        return {**out, "state": STOP_STALE, "reason": f"not a live feed (source {quote.get('source')})"}
+    if age > max_age_s:
+        return {**out, "state": STOP_STALE, "reason": f"the quote is {age:.0f}s old (limit {max_age_s:.0f}s)"}
+    try:
+        ltp = float(leg.get("lastPrice"))
+    except (TypeError, ValueError):
+        ltp = None
+    if ltp is None or ltp != ltp or ltp <= 0:
+        return {**out, "state": STOP_UNAVAILABLE, "reason": "the quote has no last traded price"}
+    out["ltp"] = ltp
+    if stop is None or stop <= 0:
+        return {**out, "state": STOP_UNAVAILABLE, "reason": "the idea has no stop"}
+    return {**out, "state": STOP_CROSSED if ltp <= stop else STOP_CLEAR}
 
 
 def bar_minutes(family: str | None, kind: str | None) -> int:
@@ -237,6 +290,7 @@ class IdeasService:
         self._slow_seen: dict[str, float] = {}
         self._equity_triggers: dict[str, list[tuple[str, float, float]]] = {}   # symbol -> (side, trigger, ATR), today
         self._staged_seen: dict[str, float] = {}
+        self._stop_crossed: dict[str, str] = {}   # T-939: ACTIVE idea id -> time of the fresh quote that crossed its stop
         self._started_at = time.monotonic()
         self.clock = lambda: datetime.now(timezone.utc)   # injectable for tests
         self._latencies: list[dict] = []         # entry-event latencies of the current session
@@ -940,13 +994,72 @@ class IdeasService:
             distances[symbol] = max(0.0, min(to_high, to_low))
         return distances
 
+    async def _option_quotes(self, contracts: list[dict]) -> dict:
+        """The live option quotes of ``contracts``: ONE read through the option gate's own path (engine WebSocket
+        first, then one Insight option-quotes request; shared TTL cache, single flight, backoff; never Kite here)."""
+        return await liquidity.prefetch_contract_quotes(contracts)
+
+    async def _stop_watch(self, ideas_today: list[dict], now: datetime) -> frozenset[str]:
+        """T-939: the underlyings (idea symbols) whose ACTIVE staged idea has a fresh live quote at or through its
+        current stop, now or on an earlier pass while it stayed ACTIVE (sticky: a quote seen mid-bar may bounce back
+        before the bar closes, but that bar's low is then still through the stop). Work order only; never raises.
+
+        Why (16 Oct live copy): STOP_HIT is decided only when the fast pass re-simulates an underlying's closed
+        1-minute bars, one underlying at a time at 2 history requests/s, and an ACTIVE-only underlying came after every
+        entry-pending one (~30-36 that day) in a budget-bound, stall-prone armed lane; it waited for its turn and
+        option stops were saved a median 861 s after the stop bar closed (entries 425 s). Every verdict (CROSSED,
+        CLEAR, STALE, UNAVAILABLE with its reason) is shown in ``state.timeliness.stop_watch``: a missing quote is
+        reported, never a silent miss, and a STALE or UNAVAILABLE quote never moves anything (fail closed)."""
+        active = [i for i in ideas_today if i.get("status") == "ACTIVE" and i.get("family") in STAGED_FAMILIES]
+        live_ids = {i["idea_id"] for i in active}
+        self._stop_crossed = {k: v for k, v in self._stop_crossed.items() if k in live_ids}
+        view = {"as_of": now.isoformat(), "enabled": self.tuning.stop_watch, "max_age_s": None, "active": len(active),
+                "counts": {s: 0 for s in (STOP_CROSSED, STOP_CLEAR, STOP_STALE, STOP_UNAVAILABLE)}, "ideas": []}
+        self.state.setdefault("timeliness", {})["stop_watch"] = view
+        if not active or not self.tuning.stop_watch:
+            return frozenset()
+        max_age = quote_max_age_s()
+        view["max_age_s"] = max_age
+        contracts = [i["contract"] for i in active if isinstance(i.get("contract"), dict)
+                     and i["contract"].get("tradingsymbol")]
+        try:
+            answers = await self._option_quotes(contracts) if contracts else {}
+        except Exception as exc:  # noqa: BLE001 - every idea is then UNAVAILABLE, with this reason
+            _log.warning("idea_stop_watch_quotes_failed error=%s", type(exc).__name__)
+            answers, failed = {}, f"option quote read failed ({type(exc).__name__})"
+        else:
+            failed = None
+        for item in active:
+            ts = str((item.get("contract") or {}).get("tradingsymbol") or "").upper()
+            answer = answers.get(ts) if ts else None
+            if answer is None:
+                answer = (None, failed or ("the idea has no contract" if not ts else
+                                           "no live quote came back for this contract in this pass"))
+            verdict = stop_quote_state(item.get("stop"), answer, now, max_age)
+            if verdict["state"] == STOP_CROSSED:
+                self._stop_crossed.setdefault(item["idea_id"], verdict["quote_at"])
+            view["counts"][verdict["state"]] += 1
+            view["ideas"].append({"idea_id": item["idea_id"], "symbol": item.get("symbol"), "tradingsymbol": ts or None,
+                                  "stop": item.get("stop"), **verdict,
+                                  "crossed_at": self._stop_crossed.get(item["idea_id"])})
+        degraded = (view["counts"][STOP_STALE], view["counts"][STOP_UNAVAILABLE])
+        if any(degraded) and degraded != getattr(self, "_stop_watch_degraded", None):   # once per change, not per pass
+            _log.warning("idea_stop_watch_degraded active=%d stale=%d unavailable=%d", len(active),
+                         view["counts"][STOP_STALE], view["counts"][STOP_UNAVAILABLE])
+        self._stop_watch_degraded = degraded
+        return frozenset(i.get("symbol") for i in active if i["idea_id"] in self._stop_crossed)
+
     def _fast_lanes(self, targets: list[tuple[str, int, str]], ideas_today: list[dict],
                     distance: dict[str, float | None], screened: bool,
-                    watch_open: bool = True, index_symbols: frozenset[str] = frozenset({"NIFTY 50"})) -> tuple[list, list]:
+                    watch_open: bool = True, index_symbols: frozenset[str] = frozenset({"NIFTY 50"}),
+                    stop_first: frozenset[str] = frozenset()) -> tuple[list, list]:
         """(armed lane, screen lane) of (symbol, token, root), each in processing order. T-267: the old single order
         (rank, distance, symbol) skipped the same alphabetical tail of armed symbols every time a pass ran out of
         budget (8 Oct: P..S underlyings 300-484 s late); now the least recently checked symbol goes first.
-        ``index_symbols`` (T-591): the staged index targets, always in the armed lane like NIFTY 50."""
+        ``index_symbols`` (T-591): the staged index targets, always in the armed lane like NIFTY 50.
+        ``stop_first`` (T-939): underlyings (idea symbol / root) whose ACTIVE idea a fresh live quote showed at or
+        through its stop (``_stop_watch``); they go before everything else, so the pass after the stop bar closes
+        re-simulates them first (16 Oct: ACTIVE-only underlyings came after ~30-36 entry-pending ones)."""
         entry_pending = ENTRY_PENDING_STATUSES if watch_open else ENTRY_PENDING_STATUSES - {"WATCH_ONLY"}
         armed: dict[str, int] = {}
         for item in ideas_today:
@@ -961,6 +1074,9 @@ class IdeasService:
             symbol = target[0]
             near = distance.get(symbol)
             seen = self._staged_seen.get(symbol, 0.0)
+            if symbol in stop_first or target[2] in stop_first:
+                lane_armed.append(((-1, seen, symbol), target))
+                continue
             if symbol in index_symbols or symbol in armed:
                 lane_armed.append(((0 if symbol in index_symbols else armed[symbol], seen, symbol), target))
                 continue
@@ -1009,27 +1125,36 @@ class IdeasService:
         targets = [(t.symbol, t.token, t.root) for t in index_list] + [
             (s, tokens[s], s) for s in sorted(contracts)
             if s in tokens and s in members and s not in index_syms and (s not in ban_blocked or s in monitored)]
-        distance = await self._hot_symbols(today, targets, {t.symbol: t.quote for t in index_list})
+        # T-939: the stop watch's one option-quote read overlaps the underlying quote screen (different services)
+        distance, stop_first = await asyncio.gather(
+            self._hot_symbols(today, targets, {t.symbol: t.quote for t in index_list}),
+            self._stop_watch(ideas_today, clock()))
         screened = any(d is not None for d in distance.values())
         try:   # a WATCH_ONLY idea can post its IDEA only until staged.idea_expiry (config, read here, never changed)
             cutoff = datetime.combine(today, datetime.strptime(params["staged"]["idea_expiry"], "%H:%M").time(), IST)
         except (KeyError, TypeError, ValueError):
             cutoff = None
         lane_armed, lane_screen = self._fast_lanes(targets, ideas_today, distance, screened,
-                                                   watch_open=cutoff is None or now < cutoff, index_symbols=index_syms)
+                                                   watch_open=cutoff is None or now < cutoff, index_symbols=index_syms,
+                                                   stop_first=stop_first)
+        head = sum(1 for symbol, _, root in lane_armed if symbol in stop_first or root in stop_first)
         began = time.monotonic()
         deadline = began + self.tuning.fast_budget_s
         counts = {"processed": 0, "skipped": 0}
         chunk = max(2, self.tuning.concurrency * 3)
 
-        async def run_lane(lane: list, urgent: bool, lane_deadline: float, save_each_chunk: bool) -> list[Idea]:
+        async def run_lane(lane: list, urgent: bool, lane_deadline: float, save_each_chunk: bool,
+                           head: int = 0) -> list[Idea]:
+            """``head`` (T-939): the first ``head`` entries (stop-watch underlyings) are a chunk of their own, so their
+            exits are simulated and saved before the first ordinary chunk's requests are even sent."""
             lane_ideas: list[Idea] = []
-            for start in range(0, len(lane), chunk):
+            starts = ([0] if head else []) + list(range(head, len(lane), chunk))
+            for position, start in enumerate(starts):
                 if time.monotonic() > lane_deadline:
                     counts["skipped"] += len(lane) - start
                     break
                 at = clock()       # T-267: this chunk decides on the bars closed by this time (live: the real clock)
-                batch = lane[start:start + chunk]
+                batch = lane[start:starts[position + 1] if position + 1 < len(starts) else len(lane)]
                 ready = await self._prefetch([(token, "1m", session_start) for _, token, _ in batch], at, urgent,
                                              lane_deadline)
                 plans = []
@@ -1079,7 +1204,7 @@ class IdeasService:
             return lane_ideas
 
         with self.limiter.hold():
-            armed_ideas = await run_lane(lane_armed, True, deadline, True)
+            armed_ideas = await run_lane(lane_armed, True, deadline, True, head)
         armed_seconds = time.monotonic() - began
         screen_deadline = deadline
         if live:   # the screen lane yields to the next minute's armed lane
