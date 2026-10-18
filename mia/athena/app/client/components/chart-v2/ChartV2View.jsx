@@ -293,7 +293,7 @@ export function ChartV2View(p) {
           </div>
           <div className={styles.below} data-testid="chart-v2-below">
             <div className={styles.readoutRow}>
-              <p className={styles.readout} aria-live="polite" data-testid="chart-v2-readout" title={KEYS_HINT}>{p.readout || 'Focus the chart (click or Tab) and use ← → to step one candle, Home/End for the first/last.'}</p>
+              <p className={styles.readout} aria-live="polite" data-testid="chart-v2-readout" title={KEYS_HINT}>{p.readout || 'Click the chart, then ← → steps one candle.'}</p>
               <button type="button" className={`${styles.btn} ${styles.inlineBtn}`} aria-expanded={p.showTable} onClick={p.onToggleTable}>Levels and last 20 candles</button>
             </div>
             {d.underlyingNote && <div className={styles.banner} data-kind="frozen" role="status">{d.underlyingNote} <Why label="frozen zone" text={why.frozen} /></div>}
@@ -311,13 +311,17 @@ export function ChartV2View(p) {
                 {' '}<Why label="frozen zone" text={why.frozen} />
               </p>
             )}
-            <TimeframeWhy range={p.range} />
-
+            {/* T-1051 (owner 18 Oct: notes under the chart cut off in a tiny scroll strip): the long reference text folds into
+                one line, so everything under the chart shows in full and the chart keeps its height */}
+            <details className={styles.about} data-testid="chart-v2-about">
+              <summary>About this chart: research only, not a buy or sell signal</summary>
+              <TimeframeWhy range={p.range} />
+              <p className={styles.disclaimer} data-testid="chart-v2-disclaimer">
+                Research and monitoring only; not a buy or sell signal. Kite candles via the MarketMind server (forming candle from
+                WebSocket ticks); indicators and levels use closed candles; all lines are read-only. Your trades: Trade Tracker fills (FILLS_FIFO_V1), P&amp;L gross before charges.
+              </p>
+            </details>
             {p.showTable && <CandleTable closed={d.closed} lines={shownLines} timeframe={p.timeframe} indexSeries={d.indexSeries} />}
-            <p className={styles.disclaimer} data-testid="chart-v2-disclaimer">
-              Research and monitoring only; not a buy or sell signal. Kite candles via the MarketMind server (forming candle from
-              WebSocket ticks); indicators and levels use closed candles; all lines are read-only. Your trades: Trade Tracker fills (FILLS_FIFO_V1), P&amp;L gross before charges.
-            </p>
           </div>
         </section>
         <aside className={`${styles.context} ${styles.side}`} aria-label="Context" data-side="context">

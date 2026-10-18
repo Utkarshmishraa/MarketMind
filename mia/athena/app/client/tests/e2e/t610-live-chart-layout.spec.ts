@@ -269,7 +269,7 @@ async function layout(page: Page) {
     const frame = root.querySelector('[data-panes]') as HTMLElement;
     const grid = (root.querySelector('nav[aria-label="Symbols"]') as HTMLElement).parentElement as HTMLElement;
     const texts: Record<string, number> = {};
-    for (const id of ['chart-v2-legend', 'chart-v2-readout', 'chart-v2-tf-why']) {
+    for (const id of ['chart-v2-legend', 'chart-v2-readout', 'chart-v2-tf-why', 'chart-v2-about']) {
       const el = root.querySelector(`[data-testid="${id}"]`); if (el) texts[id] = box(el).top;
     }
     const tfReason = root.querySelector('[data-tf-reason]'); if (tfReason) texts['tf-reason'] = box(tfReason).top;
@@ -341,7 +341,9 @@ for (const [width, height] of [[1536, 730], [1673, 908], [1280, 720], [1920, 108
     expect(f.mainScroll, 'the chart column does not scroll').toBe('');
     if (width >= 1366) expect(f.toolbar.height, 'chart controls fit one row from 1366 px (the owner screen sizes)').toBeLessThanOrEqual(40);
     // every explanatory text block sits below the chart
-    for (const id of ['chart-v2-legend', 'chart-v2-readout', 'tf-reason', 'disclaimer']) {
+    // T-1051 (owner 18 Oct: notes cut off in a tiny scroll strip): the timeframe reasons and the disclaimer fold into the
+    // one-line 'About this chart' (t1051-chart-fixes opens it), so that line is what sits below the chart here
+    for (const id of ['chart-v2-legend', 'chart-v2-readout', 'chart-v2-about']) {
       expect(f.texts[id], `${id} rendered`).toBeDefined();
       expect(f.texts[id], `${id} below the chart`).toBeGreaterThanOrEqual(f.frame.bottom - 1);
     }

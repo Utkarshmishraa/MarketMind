@@ -268,7 +268,7 @@
 .indexRows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; }
 .indexRows > li { flex: 1 1 0; display: flex; max-height: 72px; }
 .indexRows > li > button { height: 100%; }
-.indexRow { display: grid; grid-template-columns: minmax(0, 1.3fr) 0.9fr 0.7fr 0.9fr minmax(80px, 1.4fr); align-items: center; gap: 8px; width: 100%; text-align: left; background: var(--s2); border: 1px solid var(--line); border-radius: var(--r-md); padding: 4px 8px; font-size: var(--fs-meta); cursor: pointer; }
+.indexRow { display: grid; grid-template-columns: minmax(0, 1.4fr) 1fr 0.8fr 1fr; align-items: center; gap: 8px; width: 100%; text-align: left; background: var(--s2); border: 1px solid var(--line); border-radius: var(--r-md); padding: 4px 8px; font-size: var(--fs-meta); cursor: pointer; }
 .indexRow[aria-pressed='true'] { border-color: var(--decL); box-shadow: inset 3px 0 0 var(--dec); }
 .indexName { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -410,6 +410,7 @@
   .doi { min-height: 200px; }
 }
 @media (prefers-reduced-motion: reduce) { .root * { transition: none !important; animation: none !important; } }
-/* T-1053: each index row's own day line (IndexSpark), filling the last column */
-.indexSpark { display: block; width: 100%; height: 32px; min-width: 0; }
+/* T-1053: each index row's own day line (IndexSpark) on its own line under the numbers, full row width */
+.indexRow > .indexSpark, .indexRow > .microTrack { grid-column: 1 / -1; }
+.indexSpark { display: block; width: 100%; height: 28px; min-width: 0; }
 span.indexSpark { height: 0; }

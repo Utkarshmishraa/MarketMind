@@ -213,7 +213,7 @@
   .segWrap { flex: none; gap: 4px; }
   .seg button { min-height: 26px; padding: 2px 6px; font-size: 12px; }
   .main { display: flex; flex-direction: column; overflow: hidden; }
-  .stage { flex: 1 1 auto; height: auto; min-height: 240px; }
+  .stage { flex: 1 1 auto; height: auto; min-height: 300px; }
   /* T-1051 (owner 18 Oct: 'details at the bottom not visible, scroll at a very small area'): the notes show in full and the
      chart gives up the height instead (stage min-height 240px); no inner scroll strip */
   .below { flex: none; overflow: visible; }
@@ -237,3 +237,7 @@
   .toolbar { gap: 4px; }
 }
 @media (min-width: 1181px) and (max-width: 1365px) { .toolbar { flex-wrap: wrap; } }   /* below 1366 px a second toolbar row beats a sideways page scroll */
+/* T-1051: the reference text under the chart folds into one line */
+.about { font-size: 12px; color: var(--mu); }
+.about > summary { cursor: pointer; }
+.about[open] { max-height: 40vh; overflow: auto; }

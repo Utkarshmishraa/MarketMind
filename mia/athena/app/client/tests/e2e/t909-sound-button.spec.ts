@@ -171,12 +171,13 @@ test('T-1052 Enable and On play one confirmation chime; Off plays nothing', asyn
 test('T-1052 a click inside the Desk turns the footer button from Enable to On', async ({page}) => {
   await setup(page, () => []);
   await open(page, '/orchestrator');
-  await deskFrame(page);
+  const desk = await deskFrame(page);
   const btn = soundButton(page);
   await expect(btn).toHaveAttribute('data-sound', 'blocked');
   // the browser grants the page's audio for a gesture in its own frame; the stub counts gestures per document, so the
   // shell's count is raised here the way a real frame click activates the top page too
   await page.evaluate(() => { (window as any).__gestures++; });
-  await page.frameLocator('iframe[title="Market Orchestrator dashboard"]').locator('body').click();
+  // the fixture frame's body has no height, so the gesture is dispatched in the frame (the listener is capture-phase)
+  await desk.evaluate(() => document.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})));
   await expect(btn).toHaveAttribute('data-sound', 'on');
 });

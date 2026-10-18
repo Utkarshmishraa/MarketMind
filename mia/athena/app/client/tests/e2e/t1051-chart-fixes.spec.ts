@@ -78,6 +78,9 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     const box = await below.evaluate(el => ({scroll: el.scrollHeight, client: el.clientHeight, overflow: getComputedStyle(el).overflowY}));
     expect(box.overflow, 'no inner scroll strip under the chart').not.toBe('auto');
     expect(box.scroll, 'the notes are not cut off').toBeLessThanOrEqual(box.client + 1);
+    const about = page.getByTestId('chart-v2-about');
+    await about.locator('summary').click();
+    await expect(page.getByTestId('chart-v2-disclaimer')).toBeVisible();   // the folded reference text is one click away
     const pageOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(pageOverflow).toBeLessThanOrEqual(0);
   });
