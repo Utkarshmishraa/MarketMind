@@ -328,7 +328,11 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 /* T-1017: while another index loads, the current companies stay, dimmed (no skeleton, no redraw) */
 .heat[data-switching] .tile { opacity: .55; transition: opacity .15s; }
 /* T-1017: the day's spot line inside each index tile; fixed height so nothing shifts when it arrives */
-.idxSpark { display: block; width: 100%; height: 26px; color: var(--muted); font-size: 12px; line-height: 26px; }
+.idxTile { position: relative; }
+/* overlaid on the empty right half beside the price: zero layout height, so tiles, skeletons and the map keep their size */
+.idxSpark { position: absolute; top: 24px; right: 8px; width: 44%; height: 26px; pointer-events: none; }
+span.idxSpark { display: none; }
 .idxSparkUp { stroke: var(--up); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
 .idxSparkDown { stroke: var(--down); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
 .idxSparkRef { stroke: var(--line2); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+@media (max-width: 760px) { svg.idxSpark { display: none; } }   /* phone tiles are too narrow for the overlay */

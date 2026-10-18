@@ -1,8 +1,8 @@
 'use client';
 // T-1017 (owner 18 Oct): each index tile shows its spot line through the day (5-minute closes from the same candle
 // history the Charts page reads; one source), with the previous close as a dashed reference. The tile part is pure
-// (props in, markup out, like parts.jsx); useIndexSparks does the reading at the page level. Fixed height, so the tile
-// never shifts when the line arrives; no data is said in words, never drawn as a flat line.
+// (props in, markup out, like parts.jsx); useIndexSparks does the reading at the page level. Overlaid beside the price (no
+// layout height), so the tile never shifts when the line arrives; no data draws nothing, never a flat line.
 import { useEffect, useState } from 'react';
 import { athenaBaseUrl } from '@/lib/backend-transport';
 import styles from './DashboardV2.module.css';
@@ -39,7 +39,7 @@ export function useIndexSparks(symbols, live) {
 
 export default function IndexSpark({symbol, closes, previous}) {
   if (closes == null) return <span className={styles.idxSpark} aria-hidden="true" data-testid="idx-spark" data-state="loading" />;
-  if (closes.length < 2) return <span className={styles.idxSpark} data-testid="idx-spark" data-state="none" title="No intraday candles for this index yet">no day line</span>;
+  if (closes.length < 2) return <span className={styles.idxSpark} data-testid="idx-spark" data-state="none" title="No intraday candles for this index yet" />;
   const ref = Number.isFinite(Number(previous)) && previous !== null ? Number(previous) : null;
   const lo = Math.min(...closes, ref ?? Infinity), hi = Math.max(...closes, ref ?? -Infinity);
   const y = v => (hi === lo ? H / 2 : H - 1 - ((v - lo) / (hi - lo)) * (H - 2));

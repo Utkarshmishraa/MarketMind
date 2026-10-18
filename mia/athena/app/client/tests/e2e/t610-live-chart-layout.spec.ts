@@ -323,15 +323,12 @@ for (const [width, height] of [[1536, 730], [1673, 908], [1280, 720], [1920, 108
 
     // the chart starts directly under its compact toolbar
     expect(f.frame.top - f.toolbar.bottom, 'toolbar bottom -> chart top (brief: ~60 px; the old layout had 52-96 px of text here)').toBeLessThanOrEqual(30);
-    // side panels wider than before, each 22-26% of the content width; the chart keeps a legible size
-    expect(f.rail.width).toBeGreaterThan(BEFORE.rail + 20);
-    expect(f.context.width).toBeGreaterThanOrEqual(BEFORE.context);
-    if (width >= 1536) {
-      for (const side of [f.rail, f.context]) {
-        expect(side.width / f.grid.width).toBeGreaterThanOrEqual(0.22);
-        expect(side.width / f.grid.width).toBeLessThanOrEqual(0.26);
-      }
-    }
+    // T-1020 (owner 18 Oct, replaces the 9 Oct 'wider side panels' rule): the side panels took too much space; they stay
+    // usable (rail >= 180 px, context >= 210 px) but at most 20% each, and the chart gets at least 60% of the width
+    expect(f.rail.width).toBeGreaterThanOrEqual(180);
+    expect(f.context.width).toBeGreaterThanOrEqual(210);
+    for (const side of [f.rail, f.context]) expect(side.width / f.grid.width).toBeLessThanOrEqual(0.2);
+    expect(f.frame.width / f.grid.width, 'the chart gets most of the width').toBeGreaterThanOrEqual(0.6);
     expect(f.frame.width, 'chart width').toBeGreaterThanOrEqual(600);
     expect(f.frame.height, 'chart height').toBeGreaterThanOrEqual(height >= 900 ? 480 : 280);
     if (width === 1536 && height === 730) {

@@ -302,13 +302,14 @@ def test_local_data_directory_is_git_ignored_and_documented_for_windows_storage(
 
 
 def test_windows_runner_packages_only_board_and_ux_review_documents():
-    runner = DOCKER_RUNNER.read_text(encoding="utf-8")
+    # T-1025: the runtime-doc rules live in the one context list both runners read
+    runner = (DOCKER_RUNNER.parent / "context-paths.txt").read_text(encoding="utf-8")
     dockerfile = load_compose()["services"]["client"]["build"]["dockerfile_inline"]
 
-    assert "docs/BOARD.md" in runner
-    assert "docs/designs/ux-register.json" in runner
+    assert "^docs/BOARD\\.md$" in runner
+    assert "^docs/designs/ux-register\\.json$" in runner
     assert "^docs/designs/[^/]+\\.md$" in runner
-    assert "design-system/tokens.json" in runner
+    assert "design-system/tokens\\.json" in runner
     assert "'^docs/designs/screens" not in runner
     assert "COPY docs/ /opt/mia/docs/" in dockerfile
     assert "COPY --from=build --chown=node:node /opt/mia/docs /opt/mia/docs" in dockerfile

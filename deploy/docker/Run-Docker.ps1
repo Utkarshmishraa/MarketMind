@@ -51,16 +51,20 @@ if (-not (Test-Path -LiteralPath $miaContext)) {
         # The UI's development and UX review pages need the shared board and
         # reviewed UX register/specs. Keep all other root docs, screenshots,
         # design canvases and machine-local data out of the Docker build context.
-        $runtimeDocs = @(& git -C $repoRoot ls-tree -r --name-only $sha -- docs/BOARD.md docs/designs)
+        # T-1025: the one path list (deploy/docker/context-paths.txt), read from the commit being built; a commit from
+        # before that file falls back to the list it would have used.
+        $spec = @()
+        try { $spec = @(& git -C $repoRoot show "${sha}:deploy/docker/context-paths.txt" 2>$null); if ($LASTEXITCODE -ne 0) { $spec = @() } } catch { $spec = @() }
+        if (-not $spec) {
+            $spec = @('mia', 'aiad/src', 'aiad/pyproject.toml', 'aiad/apps/web', 're:^docs/BOARD\.md$', 're:^docs/designs/ux-register\.json$',
+                're:^docs/designs/[^/]+\.md$', 're:^docs/designs/design-system/tokens\.json$')
+        }
+        $spec = @($spec | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') })
+        $patterns = @($spec | Where-Object { $_.StartsWith('re:') } | ForEach-Object { $_.Substring(3) })
+        $committedDocs = @(& git -C $repoRoot ls-tree -r --name-only $sha -- docs)
         if ($LASTEXITCODE -ne 0) { throw 'Could not inspect approved runtime documentation paths' }
-        $runtimeDocs = @($runtimeDocs | Where-Object {
-            $_ -eq 'docs/BOARD.md' -or
-            $_ -eq 'docs/designs/ux-register.json' -or
-            $_ -match '^docs/designs/[^/]+\.md$' -or
-            $_ -eq 'docs/designs/design-system/tokens.json'
-        })
-        # T-795: AIAD's Python package (source and build metadata only) for the private aiad service.
-        $archivePaths = @('mia', 'aiad/src', 'aiad/pyproject.toml', 'aiad/apps/web') + $runtimeDocs   # T-1015: + the AI app's web page
+        $runtimeDocs = @($committedDocs | Where-Object { $doc = $_; @($patterns | Where-Object { $doc -match $_ }).Count -gt 0 })
+        $archivePaths = @($spec | Where-Object { -not $_.StartsWith('re:') }) + $runtimeDocs
         & git -C $repoRoot archive --format=tar "--output=$archivePath" $sha -- $archivePaths
         if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
         & tar.exe -xf $archivePath -C $contextRoot
