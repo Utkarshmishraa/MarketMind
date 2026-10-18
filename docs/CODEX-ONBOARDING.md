@@ -81,4 +81,4 @@ wsl.exe -d Ubuntu-22.04 -- bash -c "cd /mnt/c/DONOTDELETE/MarketMind/aiad && PYT
 4. Run the row's test command until green. If something outside the named files seems needed, a market fact is
    unclear, or a test fails elsewhere: **stop** and report it; do not widen the change.
 5. Hand back to Claude: ticket id, files changed, the test command and its last lines of output, open questions.
-   Do not commit. Claude reviews, commits, updates the board and pushes. DONE needs the user on the live machine.
+   Do not commit. Claude reviews, commits, updates the board and pushes. DONE needs Claude's recorded live check on the live machine (owner 18 Oct).
