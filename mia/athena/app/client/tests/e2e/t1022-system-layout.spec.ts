@@ -9,7 +9,7 @@ const SERVICES = ['Market feed', 'AI service API', 'Orchestrator', 'Trade Tracke
 const JOBS = ['backtest_run', 'fetch_history', 'certify', 'ban_list', 'market_events', 'snapshot', 'reports', 'retention']
   .map(job => ({job, module: `batch.${job}`, session: '2026-10-17', status: 'SUCCESS', started_at: '2026-10-19T01:30:00Z', finished_at: '2026-10-19T01:40:00Z'}));   // the server's own field names
 
-async function mockSystem(page: import('@playwright/test').Page) {
+async function mockSystem(page: import('@playwright/test').Page, batchDelayMs = 0) {
   const appOrigin = new URL(BASE_URL).origin;
   await page.route('**/*', async route => {
     const request = route.request();
@@ -17,7 +17,7 @@ async function mockSystem(page: import('@playwright/test').Page) {
     if (request.method() !== 'GET' && request.method() !== 'HEAD' && request.method() !== 'OPTIONS') return route.abort();
     if (url.origin === appOrigin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
     if (url.pathname.endsWith('/system/links')) return route.fulfill({json: {items: SERVICES, observed_at: '2026-10-19T05:29:00Z'}});
-    if (url.pathname.endsWith('/api/orchestrator/batch-health')) return route.fulfill({json: {observed_at: '2026-10-19T05:29:00Z', alerts: [], jobs: JOBS}});
+    if (url.pathname.endsWith('/api/orchestrator/batch-health')) { if (batchDelayMs) await new Promise(r => setTimeout(r, batchDelayMs)); return route.fulfill({json: {observed_at: '2026-10-19T05:29:00Z', alerts: [], jobs: JOBS}}); }
     if (url.pathname.endsWith('/api/orchestrator/settings-overview')) {
       return route.fulfill({json: {settings: Array.from({length: 60}, (_, i) => ({key: `SETTING_${i}`, value: String(i), group: `Group ${i % 6}`}))}});
     }
@@ -55,3 +55,15 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     expect(m.servicesInnerScroll, 'the services card has no scroll bar of its own').toBe(false);
   });
 }
+
+test('T-1022 a slow nightly-jobs read never holds back the services and settings', async ({page}) => {
+  // live 18 Oct: /batch-health took 19 s and the page showed nothing until it finished
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(FIXED_NOW);
+  await mockSystem(page, 15_000);
+  await page.goto('/system');
+  const services = page.locator('[data-system-section="services"]');
+  await expect(services.getByText('Watchdog')).toBeVisible({timeout: 5_000});
+  await expect(page.locator('[data-system-section="settings"]').getByText('SETTING 0', {exact: false}).first()).toBeVisible({timeout: 5_000});
+  await expect(services.getByText('Checking nightly jobs…')).toBeVisible();
+});

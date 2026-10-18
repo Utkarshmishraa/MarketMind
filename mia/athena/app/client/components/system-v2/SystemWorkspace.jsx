@@ -54,23 +54,19 @@ export default function SystemWorkspace({config}) {
   const [settings, setSettings] = useState(null);
   const [errors, setErrors] = useState({});
   const [query, setQuery] = useState('');
-  const [loaded, setLoaded] = useState(false);   // T-1022: 'none returned' only after the reads settle
+  // T-1022: each section renders as soon as its own read settles (the nightly-jobs read took 19 s live and held the
+  // services and settings back); 'none returned' is said only after that section's read settled
+  const [done, setDone] = useState({links: false, batch: false, settings: false});
 
   useEffect(() => {
     let active = true;
-    Promise.allSettled([getSystemLinks(), getBatchHealth(), loadSettingsOverview()]).then(results => {
-      if (!active) return;
-      setLoaded(true);
-      const [linkResult, batchResult, settingsResult] = results;
-      setLinks(linkResult.status === 'fulfilled' ? linkResult.value : null);
-      setBatch(batchResult.status === 'fulfilled' ? batchResult.value : null);
-      setSettings(settingsResult.status === 'fulfilled' ? settingsResult.value : null);
-      setErrors({
-        links: linkResult.status === 'rejected' ? 'Service status is unavailable.' : '',
-        batch: batchResult.status === 'rejected' ? 'Nightly job status is unavailable.' : '',
-        settings: settingsResult.status === 'rejected' ? 'Settings overview is unavailable.' : '',
-      });
-    });
+    const read = (key, promise, setValue, failText) => promise.then(
+      value => { if (active) { setValue(value); setErrors(e => ({...e, [key]: ''})); } },
+      () => { if (active) { setValue(null); setErrors(e => ({...e, [key]: failText})); } },
+    ).finally(() => { if (active) setDone(d => ({...d, [key]: true})); });
+    read('links', getSystemLinks(), setLinks, 'Service status is unavailable.');
+    read('batch', getBatchHealth(), setBatch, 'Nightly job status is unavailable.');
+    read('settings', loadSettingsOverview(), setSettings, 'Settings overview is unavailable.');
     return () => { active = false; };
   }, []);
 
@@ -114,11 +110,12 @@ export default function SystemWorkspace({config}) {
             {item.ms != null ? <small>{item.ms} ms</small> : null}
           </li>)}
         </ul>
-        {!errors.links && !serviceItems.length ? <p role="status">{loaded ? 'No service checks were returned.' : 'Checking services…'}</p> : null}
+        {!errors.links && !serviceItems.length ? <p role="status">{done.links ? 'No service checks were returned.' : 'Checking services…'}</p> : null}
         {errors.batch ? <p role="alert">{errors.batch}</p> : null}
         {staleBacktest ? <p className={styles.warning} role="status" title={staleBacktest.message || undefined}>
           {staleBacktest.summary || 'Backtest results are stale.'}
         </p> : <p className={styles.quiet}>No stale backtest-results warning is active.</p>}
+        {!done.batch ? <p role="status" className={styles.quiet}>Checking nightly jobs…</p> : null}
         <ul className={styles.jobList}>{(batch?.jobs || []).map(job => { const name = job.job || job.name || job.id; const ran = job.finished_at || job.last_run_at || job.started_at; return <li key={`${name}-${job.session || ''}`}>
           <b>{displayWords(String(name || 'Job').replace(/_/g, ' '))}</b><span>{displayWords(job.status || 'Status unavailable')}</span>
           <small>{ran ? `Last run ${istStamp(ran)}` : 'Last run not recorded'}</small>
@@ -130,7 +127,7 @@ export default function SystemWorkspace({config}) {
         {errors.settings ? <p role="alert">{errors.settings}</p> : null}
         <label className={styles.searchLabel} htmlFor="system-settings-search">Search settings</label>
         <input id="system-settings-search" type="search" aria-label="Search settings" value={query} onChange={event => setQuery(event.target.value)} placeholder="Name, group, or value" />
-        {!loaded && !settingsRows.length ? <p role="status">Loading settings…</p> : visibleSettings.length ? visibleSettings.map(([group, rows]) => <section className={styles.settingsGroup} key={group} aria-label={displayWords(group)}>
+        {!done.settings && !settingsRows.length ? <p role="status">Loading settings…</p> : visibleSettings.length ? visibleSettings.map(([group, rows]) => <section className={styles.settingsGroup} key={group} aria-label={displayWords(group)}>
           <h3>{displayWords(group)}</h3><dl>{rows.map((row, index) => <div key={row.id || row.key || `${group}-${index}`}>
             <dt>{settingLabel(row)}</dt><dd title={settingValue(row).title || undefined}>{safeSettingValue(row)}</dd>
           </div>)}</dl>
