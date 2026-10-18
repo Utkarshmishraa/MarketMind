@@ -294,3 +294,10 @@ readiness detail text; the 1366x768 production capture also records unavailable 
 runs with backend ports disabled. `t629-one-screen-pages/system-page-one-screen` at 1366x768 is the first capture of the
 unified System card layout. `t757-broker-risk` at 1366x768 was also refreshed because its shell footer lost those three
 retired links. Fixtures, clocks, tolerances, retries and assertions are unchanged for these captures.
+
+T-1011 / T-1022 (18 Oct, Claude): refreshed after looking at the new images. Page names: the Dashboard readiness chip
+now reads "System 5/6 · Alerts WARN → System" (was "Checks … → Session and checks"), and the Charts strip label reads
+"Charts" (was "Live chart"); no data or layout change on those pages (`t552` dashboard 1366/1673 and phone,
+`t610` live chart and option pair 1366/1673, `t452` phone chart). System page layout: the three cards fill the
+content width (the 1500 px cap is gone), all three sections start open, each column fills the screen height, service
+and job rows are one line each (`t629` system 1366, `session-research-tools` 1366/1673). Fixture data unchanged.
