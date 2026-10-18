@@ -343,3 +343,11 @@ use a browser fixture that bundles the actual LegacySettingsPage and global CSS 
 (Vite configuration/env-file loading disabled), selects Broker Connections, and mocks every
 backend request. No production route is added. Solid accent buttons use a subdued 20% tint
 over --surface so --text retains readable contrast (axe caught the initial pale-blue fill).
+Accepted after inspecting all six T-1057 images individually: portfolio-1366x768 and
+portfolio-1673x908 preserve the SIMULATED +75 / -20 holdings, show gain blue and loss
+orange, with readable tinted action buttons. stock-analysis-1366x768 and -1673x908
+show the loaded decision panel, orange -1.5% day change, blue +75 holding P&L,
+slate metric surfaces and amber caution text. legacy-settings-1366x768 and -1673x908
+show the actual Broker Connections component on shared slate surfaces, muted text and
+blue account action; UTF-8 punctuation and icon render correctly. These are new baseline
+coverage for the four older components, not a refresh to hide any existing layout diff.
