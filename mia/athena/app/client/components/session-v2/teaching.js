@@ -21,7 +21,7 @@ export const GLOSSARY = [
   ['Profile call', 'A real API call to Kite that proves the token works.', 'The Kite check uses the call made by the MarketMind server\'s status route, not the stored token state.', 'T-396'],
   ['Start-of-day cash', 'The Kite opening balance read at or after the pre-open.', 'The capital base = it, less collateral while the relation is UNVERIFIED; a fact from Kite, frozen for the day.', 'T-400 section 4.1'],
   ['Data freshness', 'Whether today\'s instruments, calendar and candles are loaded.', 'Services can be up with yesterday\'s data; Data health checks the data itself.', 'T-396'],
-  ['Read-only on purpose', 'A setting that changes only on the machine, never from a browser.', 'Safe defaults: SHADOW mode, forwarding OFF, observe-only engine.', 'CLAUDE.md'],
+  ['Read-only on purpose', 'A setting that changes only on the machine, never from a browser.', 'Safe defaults: SHADOW mode, forwarding OFF, watch-only engine.', 'CLAUDE.md'],
   ['Expiry holiday shift', 'An expiry that falls on a holiday moves to the previous trading day.', 'The calendar check names the holiday and the next session after it.', 'NSE/FAOP/68747; market_calendar.json'],
   ['Trading days to expiry', 'Counted from the exchange calendar, including today and the expiry day.', 'risk.yaml min_days_to_expiry counts calendar days, so the two numbers can differ.', 'T-396 review'],
 ];

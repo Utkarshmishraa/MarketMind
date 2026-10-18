@@ -41,7 +41,7 @@ const laneKeys = desk => Object.fromEntries(desk.lanes.map(l => [l.id, l.rows.ma
 
 test('lane membership: one row per subject in five fixed lanes', () => {
   const desk = M.buildDesk(src(), {now: NOW});
-  assert.deepEqual(desk.lanes.map(l => l.id), ['active', 'waiting', 'approve', 'watching', 'ended']);   // T-612
+  assert.deepEqual(desk.lanes.map(l => l.id), ['active', 'approve', 'waiting', 'watching', 'ended']);   // T-612; owner 18 Oct: decide before waiting
   const k = laneKeys(desk);
   assert.deepEqual(k.active, ['pos:25200', 'pos:25100']);   // newest entry first; T-612 (Q4): no closed fold, no closed row on the desk
   assert.deepEqual(k.waiting, ['wait:w1']);
@@ -122,7 +122,7 @@ test('N/A steps keep their place: always seven steps in the same order', () => {
   assert.ok(!personal[3].lines.some(l => /Lots that fit/.test(l.k)), 'no entry sizing on an open trade');
   const pick = M.caseSteps(desk.byKey.get('pick:1'), s, {now: NOW});
   assert.equal(pick[2].na, true); assert.equal(pick[3].na, true); assert.equal(pick[4].na, true); assert.equal(pick[5].na, true);
-  assert.match(pick[4].notes[0], /information only, observe-only/);
+  assert.match(pick[4].notes[0], /information only, watch only/);
   const idea = M.caseSteps(desk.byKey.get('q:A'), s, {now: NOW});
   assert.equal(idea[5].na, true); assert.equal(idea[1].na, undefined);
 });

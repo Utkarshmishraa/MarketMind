@@ -41,9 +41,9 @@ IST = timezone(timedelta(hours=5, minutes=30), "IST")
 _log = logging.getLogger(__name__)
 ENGINE_URL_ENV = "SIGNAL_ENGINE_URL"
 FAMILY = "INTRADAY_44EMA_PULLBACK"
-LABEL = "UNPROVEN · observe-only · not approvable"
-RESEARCH_LABEL = "RESEARCH · SHADOW · observe-only · not approvable"   # strategy_lab S01-S03
-NOTICE = ("UNPROVEN · observe-only · not approvable. Shown so you can watch what the engine would have recommended; "
+LABEL = "UNPROVEN · watch only · not trackable"   # owner 18 Oct: no "observe mode" wording on screen
+RESEARCH_LABEL = "RESEARCH · SHADOW · watch only · not trackable"   # strategy_lab S01-S03
+NOTICE = ("UNPROVEN · watch only · not trackable. Shown so you can watch what the engine would have recommended; "
           "nothing here is an alert, an approval or an order.")
 TARGETS_R = (1.0, 1.5)
 DEFAULT_EXIT = dtime(14, 30)
@@ -59,7 +59,7 @@ OUTCOME_SESSIONS = 5             # T-953: how many of the latest sessions with a
 MIN_JUDGE_N = 20                 # below this many outcomes the hit rate carries "too few to judge" (as T-471)
 OUTCOME_STATUS = {"R1": "R1_HIT", "STOP": "STOP", "TIME": "TIME_EXIT"}
 HIT_RATE_BASIS = ("1R before the stop on the underlying's 1-minute bars (T-300 rules, ties count the stop); "
-                  "no option premium, no costs. UNPROVEN · observe-only.")
+                  "no option premium, no costs. UNPROVEN · watch only.")
 _OUTCOME_SCHEMA = """
 CREATE TABLE IF NOT EXISTS observed_signal_outcomes (
   signal_id TEXT PRIMARY KEY, session TEXT NOT NULL, symbol TEXT, side TEXT, status TEXT NOT NULL, first_event TEXT,

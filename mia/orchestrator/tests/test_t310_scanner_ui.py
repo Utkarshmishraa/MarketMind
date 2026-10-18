@@ -31,7 +31,7 @@ def test_panel_is_display_only_and_same_origin():
     urls = set(re.findall(r"fetch\(`([^`]+)`", js))
     assert urls == {"${API}/scanner", "${API}/indicators/${encodeURIComponent(symbol)}"}, urls
     assert "const API = '/api/orchestrator';" in js
-    assert "UNPROVEN · observe-only · not alerts" in js
+    assert "UNPROVEN · watch only · not alerts" in js
     # the only browser storage is the open/closed preference of the section
     assert set(re.findall(r"(?:pref|setPref)\('([^']+)'", js)) == {"scanner-open"}
     assert "sessionStorage" not in js and "indexedDB" not in js

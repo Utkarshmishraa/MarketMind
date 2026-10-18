@@ -561,7 +561,7 @@
     // through the same drawLevels path the positions use. Same symbol again with new levels: lines are redrawn, no reload.
     const lv = spec.levels && typeof spec.levels === 'object' ? spec.levels : null;
     extDesc = {key: `ext:${symbol}`, kind: 'ext', title: spec.label || symbol, tradingsymbol: symbol, exchange: 'NSE',
-      sub: spec.sub || 'Scanner · observe-only · not an alert', token: spec.instrument_token, ideaId: null, instrument: 'underlying', optionLike: false,
+      sub: spec.sub || 'Scanner · watch only · not an alert', token: spec.instrument_token, ideaId: null, instrument: 'underlying', optionLike: false,
       levels: lv ? {entry: lv.entry, stop: lv.stop, trail: null, targets: Array.isArray(lv.targets) ? lv.targets : []} : {},
       headline: spec.headline || 'Scanner selection: for observation, nothing to approve', tone: 'na',
       figures: Array.isArray(spec.figures) ? spec.figures : [], lines: Array.isArray(spec.lines) ? spec.lines : []};
@@ -1331,9 +1331,9 @@
     const actions = el('span', 'q-actions');
     if (!entry.done && item.status === 'PENDING_APPROVAL') {
       const blocked = item.risk_gate?.verdict === 'BLOCK';
-      const approve = el('button', `btn btn-primary${blocked ? ' gate-override' : ''}`, blocked && enforce() ? 'Approve anyway…' : blocked ? 'Approve anyway' : 'Approve');
+      const approve = el('button', `btn btn-primary${blocked ? ' gate-override' : ''}`, blocked && enforce() ? 'Track anyway…' : blocked ? 'Track anyway' : 'Track this trade');
       if (blocked) approve.title = `Risk gate BLOCK:\n${(item.risk_gate.reasons || []).join('\n')}`;
-      if (blockWhy) { approve.disabled = true; approve.title = `Cannot approve: ${blockWhy}`; approve.classList.remove('gate-override'); approve.textContent = 'Approve'; }
+      if (blockWhy) { approve.disabled = true; approve.title = `Cannot approve: ${blockWhy}`; approve.classList.remove('gate-override'); approve.textContent = 'Track this trade'; }
       const reject = el('button', 'btn', 'Reject');
       approve.type = reject.type = 'button';
       approve.addEventListener('click', event => {
@@ -1343,7 +1343,7 @@
       reject.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); decide(item, 'reject', entry); });
       actions.append(approve, reject);
     } else if (!entry.done && kind === 'held' && backtestGateConfig?.allow_override === true) {
-      const approve = el('button', 'btn btn-primary gate-override', 'Approve anyway…');
+      const approve = el('button', 'btn btn-primary gate-override', 'Track anyway…');
       approve.type = 'button';
       approve.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); overrideBox(entry, item, 'backtest gate'); });
       actions.appendChild(approve);

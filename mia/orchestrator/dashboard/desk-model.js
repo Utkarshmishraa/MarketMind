@@ -32,9 +32,10 @@
   // trades). Ended today = the ideas that fired today and ended (lapsed, rejected, skipped, expired, stopped, target,
   // paper results), in the time order they first fired (D-05 / T-592). Stacked / phone order mirrors the old one.
   const LANES = Object.freeze([
-    {id: 'active', title: 'Active · your open positions', empty: 'No open positions.'},
-    {id: 'waiting', title: 'Approved · waiting for entry', empty: 'No approved idea is waiting for your entry.'},
-    {id: 'approve', title: 'To approve · one row per idea', empty: 'Nothing to approve.'},
+    // owner 18 Oct (approve-to-track U-3): My trades first, then what to decide, then tracked ideas waiting for your buy
+    {id: 'active', title: 'My trades', empty: 'No open trades.'},
+    {id: 'approve', title: 'To decide · one row per idea', empty: 'Nothing to decide.'},
+    {id: 'waiting', title: 'Tracked · waiting for your buy', empty: 'No tracked idea is waiting for your buy.'},
     {id: 'watching', title: 'Watching · plan, picks, observed', empty: 'Nothing on watch.'},
     {id: 'ended', title: 'Ended today', empty: 'No idea has ended today.'},
   ]);
@@ -44,27 +45,28 @@
   // observed) under the alerts and above the watchlist cards; Done today (not named by the user, up to 200 rows) sits
   // UNDER the watchlist cards (rightEnd), so it never pushes the cards down. Below 1200 px and on the phone the lanes stay
   // in LANES order.
-  // T-612: LEFT = the idea lifecycle in order (To approve, Approved · waiting, Active, Ended today); RIGHT = the watch
+  // T-612: LEFT = the idea lifecycle in order (To decide, Approved · waiting, Active, Ended today); RIGHT = the watch
   // stage (Today's plan, picks, observed) under the alerts and the watchlist cards (Q7). Ended today folds (collapsed by
   // default); Watching folds as before.
   // T-846 (owner 16 Oct ~12:25: "details on left and right are same... only show details on one side (left)"; supersedes
-  // T-606 / T-612 Q7): the same idea showed up to three times (a To approve row, a Watching row and a watchlist card in the
+  // T-606 / T-612 Q7): the same idea showed up to three times (a To decide row, a Watching row and a watchlist card in the
   // right column). ONE list on the left holds every lane in lifecycle order; the right column is gone and the case file
   // takes its width.
-  const COLUMNS = Object.freeze({left: Object.freeze(['approve', 'waiting', 'active', 'watching', 'ended']), right: Object.freeze([]), rightEnd: Object.freeze([])});
+  // owner 18 Oct (approve-to-track U-3): My trades on top
+  const COLUMNS = Object.freeze({left: Object.freeze(['active', 'approve', 'waiting', 'watching', 'ended']), right: Object.freeze([]), rightEnd: Object.freeze([])});
   const FOLDABLE_LANES = Object.freeze(['watching', 'ended']);
   const FOLDED_BY_DEFAULT = Object.freeze(['ended']);
   // The display order of the lanes, which is also the j / k order and the "g then 1-5" numbering: on the three-column desk
-  // the left lanes first (To approve, then Approved · waiting), then the right column top to bottom (My trades, Watching,
+  // the left lanes first (To decide, then Approved · waiting), then the right column top to bottom (My trades, Watching,
   // Done today; the watchlist cards between them are cards, not rows); otherwise LANES order (stacked column and phone).
   const laneOrder = threeCol => (threeCol ? [...COLUMNS.left, ...COLUMNS.right, ...COLUMNS.rightEnd] : LANES.map(l => l.id));
   // T-612.1 / T-612.2: the eight desk stages (expert table 2.1) folded into the six the desk shows; column = where it lives
   const STAGES = Object.freeze([
     Object.freeze({id: 'watch', label: 'Watch', destination: 'Watching lane in the list', order: 1, column: 'left'}),
     Object.freeze({id: 'trigger', label: 'Trigger', destination: 'watchlist cards under the list', order: 2, column: 'left'}),
-    Object.freeze({id: 'approve', label: 'To approve', destination: 'left-hand To approve lane', order: 3, column: 'left', lane: 'approve'}),
-    Object.freeze({id: 'waiting', label: 'Waiting', destination: 'left-hand Approved · waiting lane', order: 4, column: 'left', lane: 'waiting'}),
-    Object.freeze({id: 'active', label: 'Open', destination: 'left-hand Active lane', order: 5, column: 'left', lane: 'active'}),
+    Object.freeze({id: 'approve', label: 'To decide', destination: 'left-hand To decide lane', order: 3, column: 'left', lane: 'approve'}),
+    Object.freeze({id: 'waiting', label: 'Waiting', destination: 'left-hand Tracked · waiting lane', order: 4, column: 'left', lane: 'waiting'}),
+    Object.freeze({id: 'active', label: 'Open', destination: 'left-hand My trades lane', order: 5, column: 'left', lane: 'active'}),
     Object.freeze({id: 'ended', label: 'Ended', destination: 'left-hand Ended today lane', order: 6, column: 'left', lane: 'ended'}),
   ]);
   const TIER_RANK = {critical: 4, action: 3, decide: 2, info: 1};
@@ -434,7 +436,7 @@
     }
     else if (kind === 'watch_only' || item.watch_only) {
       // T-976 (lead decision 17 Oct, from T-973 IEX 107 PE): a THIN contract is watch-only, not an entry alert (no chime,
-      // not in To approve); the line says in plain words why an exit may not fill (risk.yaml option_quality, UNVALIDATED)
+      // not in To decide); the line says in plain words why an exit may not fill (risk.yaml option_quality, UNVALIDATED)
       chip = {text: 'WATCH ONLY', tone: 'act'};
       approval = {mode: 'none', reason: `Watch only, not an entry: ${watchOnlyLine(item)}. Exits may not fill at the last price; a sell fills at once only at or below the best bid. Limits are risk.yaml option_quality (not yet calibrated).`, short: watchOnlyLine(item)};
     }
@@ -459,7 +461,7 @@
     // 8 Oct 2026 (user decision): why a new idea did or did not chime ("no sound: not top-ranked", "no sound after 14:45").
     // ctx.soundNote = alerts-fx.js ideaSoundNote with the day policy (desk-v2 passes it); the idea is listed either way.
     const soundNote = !test && kind === 'pending' && typeof ctx.soundNote === 'function' ? String(ctx.soundNote(item) || '') : '';
-    // T-520 (user 9 Oct, live): a notice (APPROACHING) is never approvable, so it leaves "To approve" for "Watching"
+    // T-520 (user 9 Oct, live): a notice (APPROACHING) is never approvable, so it leaves "To decide" for "Watching"
     // (group 'approaching'): still listed, never hidden (alert-flow audit), and its alerts still attach to it.
     const notice = !test && approval.mode === 'none' && /^(APPROACHING|NOTICE)$/.test(chip.text);
     const thin = !test && chip.text === 'WATCH ONLY';   // T-976: listed under Watching, never hidden
@@ -503,7 +505,7 @@
       const id = s.signal_id || s.id || `${s.symbol}|${s.triggered_at || s.at}`;
       out.push(baseRow({key: `obs:${id}`, lane: 'watching', kind: 'observed', group: 'observed', src: s, symbol: s.tradingsymbol || s.symbol, exchange: 'NSE',
         sortAt: tsOf(s.triggered_at || s.at || s.as_of), name: `${s.symbol || '—'} · observed ${s.side || s.option_type || ''}`.trim(),
-        sub: `${words(s.state || s.status || '')} · ${s.triggered_at ? `triggered ${stamp(s.triggered_at)} IST · ` : /TRIGGER/.test(String(s.state || s.status || '').toUpperCase()) ? `trigger time unavailable${s.as_of ? ` · as of ${stamp(s.as_of)} IST` : ''} · ` : s.as_of ? `as of ${stamp(s.as_of)} IST · ` : ''}${src.observed?.family_status || 'UNPROVEN'} · observe-only`, metric: num(s.entry) ? price(s.entry) : '—',
+        sub: `${words(s.state || s.status || '')} · ${s.triggered_at ? `triggered ${stamp(s.triggered_at)} IST · ` : /TRIGGER/.test(String(s.state || s.status || '').toUpperCase()) ? `trigger time unavailable${s.as_of ? ` · as of ${stamp(s.as_of)} IST` : ''} · ` : s.as_of ? `as of ${stamp(s.as_of)} IST · ` : ''}${src.observed?.family_status || 'UNPROVEN'} · watch only · not proven yet`, metric: num(s.entry) ? price(s.entry) : '—',
         chip: {text: 'OBSERVED', tone: 'info'}, tier: 'info'}));
     }
     const today = istDay(new Date(ctx.now).toISOString());
@@ -887,7 +889,7 @@
   // T-603: the unit of a row's figures, named on its levels line (title): premium for options, price for stocks
   const UNIT_WORDS = {OPTION: 'option premium ₹', EQUITY: 'stock price ₹', INDEX: 'index points', FUTURE: 'futures price ₹'};
   const unitOf = row => UNIT_WORDS[instrumentOf(row).kind] || 'unit unknown';
-  // Badge: the rows of a tab that need you: every row in its To approve lane (pending, blocked or held) plus every row
+  // Badge: the rows of a tab that need you: every row in its To decide lane (pending, blocked or held) plus every row
   // with an unacknowledged CRITICAL / ACTION alert. keys feed the one-time pulse of a hidden tab (desk-v2.js).
   function tabBadges(rows, isAcked) {
     const ack = typeof isAcked === 'function' ? isAcked : () => false;
@@ -990,13 +992,13 @@
     const q = o.test ? src.testQueue : m.queue;
     const tctx = {...ctx, test: Boolean(o.test)};
     const seen = new Set();
-    // T-976: queue.watch_only = THIN option entries (watch-only cards under Watching, never To approve)
+    // T-976: queue.watch_only = THIN option entries (watch-only cards under Watching, never To decide)
     const newest = newestEntryPerIdea([[q?.items], [q?.blocked], [q?.held], [q?.watch_only]].flatMap(([l]) => l || []));
     for (const [list, kind] of [[q?.items, 'pending'], [q?.blocked, 'blocked'], [q?.held, 'held'], [q?.watch_only, 'watch_only']]) {
       for (const item of list || []) {
         if (queueKind(item) !== 'entry' || seen.has(item.event_id)) continue;
         const ideaId = item.payload?.idea_id;
-        // T-856 (owner 16 Oct: CGPOWER OCT 850 CE twice in "To approve · one row per idea"): the server keeps every
+        // T-856 (owner 16 Oct: CGPOWER OCT 850 CE twice in "To decide · one row per idea"): the server keeps every
         // pending event of an idea (IDEA 13:50 and ACTIVATED 14:00 both PENDING); the desk shows the idea once, on its
         // newest event (the one an approval acts on); the older one is counted on that row
         if (ideaId && newest.has(ideaId) && newest.get(ideaId).item.event_id !== item.event_id) continue;
@@ -1110,7 +1112,7 @@
       tab: tab || 'all', tabs: tabBadges(rows, isAcked)};
   }
   // R-101 (user 6 Oct) per-user daily cap, GET /api/orchestrator/ui-prefs/alert-cap: the first `cap` new ideas of today
-  // (earliest first) stay rows; later ones fold into "+N more today (cap reached)" at the bottom of To approve. TEST rows
+  // (earliest first) stay rows; later ones fold into "+N more today (cap reached)" at the bottom of To decide. TEST rows
   // never count. Own-trade alerts are never capped: they live on Active rows, never in this lane. No cap = no fold.
   function capFold(rows, cap, now) {
     const n = Number(cap);
@@ -1610,11 +1612,11 @@
     // 5 Decision
     if (kind === 'idea') {
       const acts = [];
-      if (!readOnly && row.approval.mode === 'approve') acts.push({id: 'approve', label: 'Approve', title: 'Approve (recorded only; nothing is ordered)', item: row.src});
-      if (!readOnly && row.approval.mode === 'override') acts.push({id: 'override', label: 'Approve anyway (write a reason)', title: 'Recorded only; nothing is ordered. The server checks the reason.', item: row.src, minChars: src.limits?.idea_gate?.min_override_chars ?? 1});
+      if (!readOnly && row.approval.mode === 'approve') acts.push({id: 'approve', label: 'Track this trade', title: 'Track this trade: MarketMind follows it from your buy to its exit (recorded only; nothing is ordered)', item: row.src});
+      if (!readOnly && row.approval.mode === 'override') acts.push({id: 'override', label: 'Track anyway (write a reason)', title: 'Recorded only; nothing is ordered. The server checks the reason.', item: row.src, minChars: src.limits?.idea_gate?.min_override_chars ?? 1});
       if (!readOnly && row.approval.mode !== 'none') acts.push({id: 'reject', label: 'Reject', item: row.src});
       steps.push({n: 5, id: 'decision', title: 'Decision', state: row.approval.mode !== 'none' ? 'dec' : 'done', chip: {text: row.approval.mode !== 'none' ? 'YOUR DECISION' : 'NOT APPROVABLE', tone: row.approval.mode !== 'none' ? 'dec' : 'mute'},
-        lines: [], notes: [row.approval.reason, readOnly && row.approval.mode !== 'none' ? 'Read-only here: approve or reject on the desk PC (remote writes are refused).' : '', 'Approve records your decision only; nothing is ordered.'].filter(Boolean), actions: acts,
+        lines: [], notes: [row.approval.reason, readOnly && row.approval.mode !== 'none' ? 'Read-only here: approve or reject on the desk PC (remote writes are refused).' : '', 'Track this trade records your decision only; nothing is ordered. MarketMind then follows the trade from your buy to its exit.'].filter(Boolean), actions: acts,
         headline: row.approval.mode !== 'none'
           ? [kv('Status', readOnly ? 'YOUR DECISION · on the desk PC' : 'YOUR DECISION', 'dec'),
             ...(row.approval.mode === 'override' ? [kv('Needs', `a written reason (≥ ${src.limits?.idea_gate?.min_override_chars ?? '?'} characters)`, 'act')] : []),
@@ -1627,7 +1629,7 @@
     } else if (kind === 'decided' || kind === 'ended') steps.push({n: 5, id: 'decision', title: 'Decision', state: 'done', chip: {text: words(row.src.status), tone: 'mute'}, lines: [], notes: [decisionNote(row.src)], actions: [],
       headline: [kv('Status', `${words(row.src.status)}${row.src.decided_at ? ` ${hhmm(row.src.decided_at)}` : ''}`), ...(row.src.decision_note ? [kv('Reason', decisionNote(row.src).replace(/^[a-z ]+:\s*/, ''))] : []),
         ...(kind === 'ended' && row.stage?.approved != null ? [kv('Approved', row.stage.approved ? 'yes' : 'no (paper)')] : [])]});
-    else if (watchKind) steps.push(NA(5, 'decision', 'Decision', 'No Approve / Reject: information only, observe-only.', 'information only'));
+    else if (watchKind) steps.push(NA(5, 'decision', 'Decision', 'No Track / Reject: information only, watch only.', 'information only'));
     else steps.push(NA(5, 'decision', 'Decision', 'Nothing to approve.', 'nothing to approve'));
     // 6 My trade
     if (kind === 'position') {
@@ -1796,7 +1798,7 @@
   const GLOSSARY = Object.freeze([
     ['Trade R', 'Trade R = result divided by this trade\'s own planned risk (entry to the stop recorded at entry).', 'Sizing and open risk on this desk are in rupees (no personal risk unit, T-882). Outcomes use trade R and need a stop at entry; never guessed.', 'T-353; T-887'],
     ['Stop and trail', 'The stop is where the plan says the trade is wrong. A trail moves the stop towards profit after a target.', 'Only the rule stop and its trail. Never tightened to fit the cash; the cash changes the lot count.', 'R-083; ideas.yaml exits.trailing'],
-    ['Approval vs acknowledge', 'Approve = your recorded decision on an idea. Acknowledge = "I have seen this alert".', 'Neither places an order. Acknowledging stops the highlight and the banner; the state stays.', 'T-283; alerts.yaml'],
+    ['Approval vs acknowledge', 'Track this trade = your recorded decision to act on an idea; MarketMind then follows it end to end. Acknowledge = "I have seen this alert".', 'Neither places an order. Acknowledging stops the highlight and the banner; the state stays.', 'T-283; alerts.yaml'],
     ['SHADOW mode', 'Signals are recorded and analysed; nothing is sent to Telegram, nothing is traded.', 'The default; it cannot be changed from a page.', 'CLAUDE.md safe defaults; risk.yaml'],
     ['UNAVAILABLE / fail-closed', 'A check that could not run. Fail-closed means it counts as not passed.', 'Alert-quality gates never show PASS with an UNAVAILABLE check; approving needs a written reason, or is impossible if BLOCKED.', 'D-006; risk_gate.py'],
     ['Lots that fit', 'How many lots your Kite cash covers at one lot\'s cash cost (premium + buy charges).', 'Facts only: no personal limit applies (T-882). Information only.', 'risk_budget.py idea_sizing; T-882'],
@@ -1828,14 +1830,14 @@
     idea: 'Points and ₹ per lot are read from the idea\'s own levels; the entry is a stop-limit trigger.',
     evidence: 'Gates check alert quality (ban list, time, spread, volume). A check that cannot run is UNAVAILABLE and never counts as PASS. Look at the backtest n and the after-cost result first.',
     risk: 'Lots that fit = what your Kite cash covers (T-882: no personal risk budget). The stop is never tightened to fit.',
-    decision: 'Approve records your decision only. There is no key for it, on purpose.',
+    decision: 'Track this trade records your decision only. There is no plain key for it, on purpose.',
     trade: 'Fills, the live price with its age, the current stop and the targets. A stale price pauses stop and target alerts. Profit and loss is on Personal trades (T-612).',
     outcome: 'Written from your own rules and fills after the close; it is not advice.',
   };
   function whyLine(row) {
     if (row.src && row.src.watch_card && row.src.view) {   // T-525: a watchlist card's own case file
       const v = row.src.view;
-      return {text: `On today's staged watchlist (${v.stage}): ${v.trigger}. ${v.instruction} Information only: an idea becomes approvable only when the engine posts it to To approve.`.replace(/\.\./g, '.'),
+      return {text: `On today's staged watchlist (${v.stage}): ${v.trigger}. ${v.instruction} Information only: an idea becomes approvable only when the engine posts it to To decide.`.replace(/\.\./g, '.'),
         source: 'ideas.yaml staged · GET /api/orchestrator/desk/watch', term: 'Rule match (unproven)'};
     }
     const c = row.chip && WHY_BY_CHIP[row.chip.text];
@@ -1849,7 +1851,7 @@
     if (row.kind === 'idea') return {text: (s.payload?.detail?.reasons || row.idea?.reasons || [])[0] || `${words(s.payload?.event_type || 'idea')} rule matched (UNPROVEN).`, term: 'Rule match (unproven)', source: 'idea reasons'};
     if (row.kind === 'waiting') return {text: s.entry_condition || 'You approved this idea; it waits for your entry in Kite.', term: 'Stop-limit entry', source: 'ideas.yaml monitoring.approval_lapse'};
     if (row.kind === 'pick') return {text: (s.why || [])[0] || 'Daily-scan pick.', term: 'Rule match (unproven)', source: 'picks rules'};
-    if (row.kind === 'observed') return {text: 'Observed by the signal engine; observe-only, never approvable.', term: 'Rule match (unproven)', source: 'signal engine (observe mode)'};
+    if (row.kind === 'observed') return {text: 'Seen by the signal engine; watch only, not proven yet, not trackable.', term: 'Rule match (unproven)', source: 'signal engine'};
     if (row.kind === 'plan') return {text: (s.notes || [])[0] || "Today's plan from the pre-market data.", term: 'Lots that fit', source: 'premarket plan'};
     // T-525 (user 9 Oct: "clicking a card should load Why am I seeing this"): index watch and paper-idea rows say why too
     if (row.kind === 'watch') { const p = s.payload || {}; return {text: `${p.symbol || s.symbol || 'NIFTY'} index levels from today's staged plan${num(p.bullish_above) ? `: above ${price(p.bullish_above)} the call (CE) levels apply` : ''}${num(p.bearish_below) ? `; below ${price(p.bearish_below)} the put (PE) levels apply` : ''}. Information only; nothing to approve.`, term: null, source: 'ideas.yaml staged (index plan)'}; }
@@ -1865,7 +1867,7 @@
   }
   // GET /monitor `silenced` (read-only): today's entry ideas that reached the inbox vs were held back, by rule. User
   // decision 8 Oct 2026: F&O has no count limit (ideas.yaml notifications.fno_count_limits: false); every gate still
-  // decides, so the F&O line says how many were alerted, how many failed a gate (still listed for review: To approve ->
+  // decides, so the F&O line says how many were alerted, how many failed a gate (still listed for review: To decide ->
   // Blocked / Held, from monitor.queue) and how many were duplicates of an earlier alert. Nothing here changes a setting.
   const REASON_TEXT = {session_budget: 'over the session count limit', window: 'one per 15-min window', sector: 'one per sector', duplicate_option: 'duplicate of an earlier alert',
     follows_silenced_idea: 'follows a held-back idea', min_score: 'score below the minimum', levels_invalid: 'levels did not check out',
@@ -1894,7 +1896,7 @@
       const limitsOn = Boolean(reasons.session_budget || reasons.window || reasons.sector);
       const why = seg === 'FNO'
         ? (limitsOn ? 'F&O count limits are ON (session cap, one per 15-minute window, one per sector), so some ideas were held back. ' : 'F&O has no count limit (your decision, 8 Oct): every idea whose gates all pass is alerted. ')
-          + 'An idea that fails a gate (risk, ban list, backtest, data quality) is never dropped: it stays listed for review under To approve with its reason. '
+          + 'An idea that fails a gate (risk, ban list, backtest, data quality) is never dropped: it stays listed for review under To decide with its reason. '
           + 'A duplicate is the same underlying and option type already alerted this session. Held-back ideas are still tracked (Review -> Paper ideas). '
           + 'The count-limit switch is notifications.fno_count_limits in config/ideas.yaml (off since 8 Oct). Counts start from when this record was added.'
         : 'Stock ideas need the minimum score in config/ideas.yaml (notifications.min_equity_score); the per-session count cap is off unless notifications.equity_count_limits is on. Held-back ideas are still tracked (Review -> Paper ideas).';

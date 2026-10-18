@@ -351,7 +351,7 @@ export function keyRows(rows, {times = null, eraId = null} = {}) {
     meaning: 'SHADOW calculates everything and sends nothing; the system never places an order.', source: 'ORCHESTRATOR_TRADING_MODE'});
   add({id: 'alerts.forwarding', label: 'Telegram forwarding', group: 'Safety', rec: () => 'stays OFF',
     meaning: 'Whether alerts are forwarded; off by the safe defaults.', source: 'alerts.yaml forwarding'});
-  add({id: 'engine.mode', label: 'Signal engine mode', group: 'Safety', rec: () => 'observe-only',
+  add({id: 'engine.mode', label: 'Signal engine mode', group: 'Safety', rec: () => 'watch only',
     meaning: 'observe records signals and sends nothing.', source: 'signal engine mode'});
   return out;
 }

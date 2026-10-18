@@ -27,7 +27,7 @@ const desk = () => M.buildDesk({session: {mode: 'LIVE', calendar_verified: true,
   observed: {signals: [{signal_id: 'o1', symbol: 'NIFTY', side: 'CE', state: 'RUNNING', triggered_at: iso(40)}]}}, {now: NOW});
 
 test("T-846 columns (owner 16 Oct, supersede T-606 / T-612): ONE list = To approve, Approved · waiting, Active, Watching, Ended today; no right lanes", () => {
-  assert.deepEqual([...M.COLUMNS.left], ['approve', 'waiting', 'active', 'watching', 'ended']);
+  assert.deepEqual([...M.COLUMNS.left], ['active', 'approve', 'waiting', 'watching', 'ended']);
   assert.deepEqual([...M.COLUMNS.right], []);
   assert.deepEqual([...M.COLUMNS.rightEnd], []);
   assert.deepEqual([...M.FOLDABLE_LANES], ['watching', 'ended'], 'Watching and Ended today fold');
@@ -37,7 +37,7 @@ test("T-846 columns (owner 16 Oct, supersede T-606 / T-612): ONE list = To appro
 });
 
 test('laneOrder: wide desk -> the one list in lifecycle order (T-846); stacked / phone -> LANES order', () => {
-  assert.deepEqual(M.laneOrder(true), ['approve', 'waiting', 'active', 'watching', 'ended']);
+  assert.deepEqual(M.laneOrder(true), ['active', 'approve', 'waiting', 'watching', 'ended']);
   assert.deepEqual(M.laneOrder(false), M.LANES.map(l => l.id));
 });
 
@@ -50,7 +50,8 @@ test('j / k follow the display order: the left lifecycle lanes, then the right c
   const d = desk();
   const order = M.laneOrder(true);
   const flat = M.lanesInOrder(d, order).flatMap(l => l.rows).map(r => r.key);
-  assert.ok(flat.indexOf('q:25000') < flat.indexOf('wait:w1') && flat.indexOf('wait:w1') < flat.indexOf('pos:25100'), `approve, then waiting, then Active ${flat}`);
+  // owner 18 Oct (approve-to-track U-3): My trades first, then to decide, then waiting for your buy
+  assert.ok(flat.indexOf('pos:25100') < flat.indexOf('q:25000') && flat.indexOf('q:25000') < flat.indexOf('wait:w1'), `My trades, then to decide, then waiting ${flat}`);
   assert.ok(flat.indexOf('pos:25150') < flat.indexOf('plan:today'), `Active before Today's plan ${flat}`);
   assert.ok(!flat.some(k => /^closed:|^grp:/.test(k)), 'no closed row, no fold row');
   const walk = [flat[0]];

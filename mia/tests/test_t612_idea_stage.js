@@ -21,10 +21,10 @@ test('STAGES registry: six desk stages in lifecycle order, each with its column 
 });
 
 test('T-736 stage names and totals explain the lane without changing paper/watch semantics', () => {
-  assert.deepEqual(M.STAGES.map(s => s.label), ['Watch', 'Trigger', 'To approve', 'Waiting', 'Open', 'Ended']);
+  assert.deepEqual(M.STAGES.map(s => s.label), ['Watch', 'Trigger', 'To decide', 'Waiting', 'Open', 'Ended']);
   assert.deepEqual(M.STAGES.map(s => s.destination), [
-    'Watching lane in the list', 'watchlist cards under the list', 'left-hand To approve lane',
-    'left-hand Approved · waiting lane', 'left-hand Active lane', 'left-hand Ended today lane',
+    'Watching lane in the list', 'watchlist cards under the list', 'left-hand To decide lane',
+    'left-hand Tracked · waiting lane', 'left-hand My trades lane', 'left-hand Ended today lane',
   ]);
   const desk = {lanes: [
     {id: 'watching', total: 2, rows: [{ideaId: 'paper-1'}, {ideaId: 'paper-2'}]},

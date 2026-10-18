@@ -356,7 +356,7 @@
     filterChips[id] = c; listHead.appendChild(c);
   }
   // T-603: the F&O / Stocks / All chips are replaced by the desk tabs (registry in desk-model.js DESK_TABS); one fixed-height
-  // row at the top of the list column. Each tab: label + badge (To approve rows + open CRITICAL / ACTION alerts in it).
+  // row at the top of the list column. Each tab: label + badge (To decide rows + open CRITICAL / ACTION alerts in it).
   const deskTabs = el('div', 'dv-desktabs'); deskTabs.setAttribute('role', 'tablist'); deskTabs.setAttribute('aria-label', 'Desk tabs');
   deskTabs.title = 'Desk tabs: [ and ] switch tabs. Alerts and CRITICAL banners show on every tab.';
   const tabBtns = {};
@@ -419,7 +419,7 @@
     }
     const rows = el('div', 'dv-lanerows'); const empty = el('p', 'dv-lane-empty', def.empty); const more = el('button', 'dv-more'); more.type = 'button'; more.hidden = true;
     more.addEventListener('click', () => { ui.showAll = !ui.showAll; render(true); });
-    // R-101 daily cap line (To approve only): "+N more today (cap reached)"; a click shows the capped rows, nothing else moves
+    // R-101 daily cap line (To decide only): "+N more today (cap reached)"; a click shows the capped rows, nothing else moves
     const capLine = el('button', 'dv-capline'); capLine.type = 'button'; capLine.hidden = true;
     capLine.addEventListener('click', () => { ui.capOpen = !ui.capOpen; render(true); });
     rows.id = `dv-lanerows-${def.id}`; if (fold) fold.setAttribute('aria-controls', rows.id);
@@ -456,7 +456,7 @@
   const reviewHost = el('section', 'dv-review'); reviewHost.hidden = true; reviewHost.setAttribute('aria-label', 'Review');
   // T-546 (supersedes the T-520 regions): three columns at 1200 px and wider. LEFT = the lanes from just under the strip to
   // the bottom; CENTRE = the selected item's case file; RIGHT = header row, banners, alert lines (rail) and watchlist cards.
-  // T-606 (user 9 Oct ~18:35): LEFT keeps only To approve + Approved · waiting; My trades (with the closed fold), Watching
+  // T-606 (user 9 Oct ~18:35): LEFT keeps only To decide + Approved · waiting; My trades (with the closed fold), Watching
   // (Today's plan, picks, observed) move to the RIGHT column, under the alert lines, above the watchlist; Done today under it.
   // CSS grid on #desk-v2.dv-3col (desk-v2.css); .dv-right, .dv-top and .dv-rail are display:contents otherwise, so narrower
   // screens and the phone keep the single-column order. Only the two alert lines move (same nodes, listeners intact).
@@ -505,7 +505,7 @@
     else if (!three && alertLine.parentNode !== listCol) { listCol.insertBefore(alertLine, newPill); listCol.insertBefore(noticeLine, newPill); }
     placeLanes(three);
   }
-  // T-606: three columns: the left list holds COLUMNS.left (To approve first), the right lanes box COLUMNS.right and the
+  // T-606: three columns: the left list holds COLUMNS.left (To decide first), the right lanes box COLUMNS.right and the
   // box under the watchlist COLUMNS.rightEnd; otherwise every lane is back in the list in LANES order. Nodes move only when
   // their place changes (no work on a steady render).
   function placeLanes(three) {
@@ -540,7 +540,7 @@
     const keys = el('div', 'dv-keys');
     [['j / ↓, k / ↑', 'next / previous row'], ['Enter', 'into the case file'], ['1 … 7', "bring that step's card into view (flash)"], ['Esc', 'clear the flash · back to the list · clear the filter · close the chart'],
       ['a', 'acknowledge the selected row\'s alert'], ['Shift+A', 'acknowledge all ACTION alerts (never CRITICAL)'], ['s', 'snooze the selected ACTION alert 15 min (never CRITICAL)'],
-      ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['t', 'cycle the tier filter'], ['[ / ]', 'previous / next desk tab'], ['g then 1-5', 'jump to a lane: 1 To approve, 2 Approved · waiting, 3 Active, 4 Ended today, 5 Watching'], ['?', 'this sheet']]
+      ['c', 'copy the Kite symbol'], ['f', 'open the chart (reference only)'], ['t', 'cycle the tier filter'], ['[ / ]', 'previous / next desk tab'], ['g then 1-5', 'jump to a lane: 1 To decide, 2 Approved · waiting, 3 Active, 4 Ended today, 5 Watching'], ['?', 'this sheet']]
       .forEach(([k, v]) => keys.append(el('kbd', null, k), el('span', null, v)));
     const settings = el('div');
     const tools = document.querySelector('.topbar-tools');
@@ -1023,7 +1023,7 @@
     renderNoticeLine();
   }
   const STAGE_WHY = {watch: 'Watching: watch-only ideas and the Watching lane (plan, picks, observed)', trigger: 'Entry set: watchlist cards whose entry level is set and not yet triggered',
-    approve: 'To approve: ideas awaiting your decision', waiting: 'Waiting entry: approved ideas that are not yet open positions', active: 'Open trades: your open MIA-linked and personal positions', ended: 'Ended today: lapsed, rejected, skipped, expired, stopped, target, and paper results'};
+    approve: 'To decide: ideas awaiting your decision', waiting: 'Waiting for your buy: tracked ideas that are not yet open positions', active: 'Open trades: your open MIA-linked and personal positions', ended: 'Ended today: lapsed, rejected, skipped, expired, stopped, target, and paper results'};
   function renderStages() {
     const cards = window.MIA_DESK_WATCH?.payload?.()?.watchlist?.rows || [];
     for (const st of M.stageCounts(deskModel, cards, ui.tab)) {
@@ -1064,7 +1064,7 @@
       if (b.tabIndex !== (on ? 0 : -1)) b.tabIndex = on ? 0 : -1;
       setText(badge, String(bd.count));
       setAttr(badge, 'data-zero', bd.count ? '0' : '1');
-      setAttr(b, 'title', `${M.tabDef(id).title}. ${bd.approve} in To approve · ${bd.alerts} with an open alert · ${bd.total} rows in all`);
+      setAttr(b, 'title', `${M.tabDef(id).title}. ${bd.approve} in To decide · ${bd.alerts} with an open alert · ${bd.total} rows in all`);
       setAttr(b, 'aria-label', `${M.tabDef(id).label}: ${bd.count} need you (${bd.approve} to approve, ${bd.alerts} open alerts)`);
       if (!ui.badgeSeen) continue;
       const seenSet = ui.badgeSeen[id];
@@ -1381,7 +1381,7 @@
     // T-891 (b): the Idea lines the ticket shows large (SL / T1 / T2) are named on its levels row, not repeated on the card
     if (T && factCtx?.inTicket.length) ticket.querySelector('.dv-levels').dataset.keys = factCtx.inTicket.join('|');
     if (grid !== flow) flow.appendChild(grid);
-    if (T) { const na = steps.filter(s => s.na); if (na.length && ['pick', 'observed', 'plan', 'watch', 'approaching'].includes(row.kind)) { const o = tag('Observe-only', 'mute'); o.dataset.testid = 'na-chip'; o.title = F.naLine(na, row.kind); ticket.querySelector('.dv-tbasis').appendChild(o); } }
+    if (T) { const na = steps.filter(s => s.na); if (na.length && ['pick', 'observed', 'plan', 'watch', 'approaching'].includes(row.kind)) { const o = tag('Watch only', 'mute'); o.dataset.testid = 'na-chip'; o.title = F.naLine(na, row.kind); ticket.querySelector('.dv-tbasis').appendChild(o); } }
     const dec = headerDecision(grid);
     if (dec) l2.appendChild(dec);
     if (whyText) head.appendChild(whyText);
@@ -1462,7 +1462,7 @@
         c.rows.forEach(r => { const d = el('div', 'dv-frow'); d.dataset.key = r.key; const dd = el('dd', 'num', r.value); dd.dataset.tone = r.tone || ''; if (r.tip && r.tip !== r.value) dd.title = r.tip; if (r.more) dd.dataset.more = '1'; d.append(el('dt', null, r.label), dd); dl.appendChild(d); });
         card.appendChild(dl);
       }
-      if (c.id === 'decision' && (st.actions || []).length) card.appendChild(el('p', 'dv-fnote', 'Approve / Reject in the ticket · recorded only'));
+      if (c.id === 'decision' && (st.actions || []).length) card.appendChild(el('p', 'dv-fnote', 'Track this trade / Reject in the ticket · recorded only'));
       const store = el('div', 'dv-boxstore'); store.hidden = true; store.appendChild(node);
       if (c.id !== 'decision' && (st.actions || []).length) {   // the card's action mirrors (acknowledge / snooze, I took this / Skip)
         const srcs = [...node.querySelectorAll(':scope > .dv-stacts > button')];
@@ -1891,7 +1891,7 @@
   function actionButton(act, row, box, state) {
     if (act.id === 'ack') return btn(act.label, 'dv-btn-small', () => ackCritical(row.alerts.find(g => g.id === act.group), row, state));   // T-888: a CRITICAL clears its merged URGENT too
     if (act.id === 'snooze') return btn(act.label, 'dv-btn-small', () => doSnooze(row.alerts.find(g => g.id === act.group), act.minutes, row, state));
-    if (act.id === 'approve') return btn('Approve', 'dv-btn-pri', () => decide(act.item, 'approve', '', state), act.title);
+    if (act.id === 'approve') return btn(act.label || 'Track this trade', 'dv-btn-pri', () => decide(act.item, 'approve', '', state), act.title);
     if (act.id === 'reject') return btn('Reject', 'dv-btn-neg', () => decide(act.item, 'reject', '', state));
     if (act.id === 'override') {
       const b = btn(act.label, 'dv-btn-pri', () => {

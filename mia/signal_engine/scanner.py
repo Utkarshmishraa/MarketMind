@@ -31,7 +31,7 @@ SESSION_MINUTES = 375                       # CAPACITY, intentionally fixed (T-3
 UP_TAGS = ("BREAKOUT_PDH", "ORB_UP")
 DOWN_TAGS = ("BREAKDOWN_PDL", "ORB_DOWN")
 PRIMARY_ORDER = ("BREAKOUT_PDH", "BREAKDOWN_PDL", "ORB_UP", "ORB_DOWN", "INSIDE")
-LABEL = "UNPROVEN · observe-only · not alerts"
+LABEL = "UNPROVEN · watch only · not alerts"
 
 
 # --- pure helpers -----------------------------------------------------------------------------------------------------

@@ -55,12 +55,12 @@
 
   // ── skeleton ─────────────────────────────────────────────────────────────────────────────────────────────────────
   root.className = 'mon-section ob-panel';
-  root.setAttribute('aria-label', 'Observed signals (observe-only)');
+  root.setAttribute('aria-label', 'Observed signals (watch only)');
   root.open = pref('observed-open', false);        // collapsed by default (also on desktop)
   root.hidden = false;
   const summary = el('summary', 'ob-summary');
-  const title = el('span', 'ob-title', 'Observed signals (observe-only)');
-  const unproven = el('span', 'ob-unproven', 'UNPROVEN · observe-only · not approvable');
+  const title = el('span', 'ob-title', 'Observed signals (watch only)');
+  const unproven = el('span', 'ob-unproven', 'UNPROVEN · watch only · not trackable');
   unproven.title = 'Engine signals recorded for observation. They are not alerts, approvals or orders; the rules are UNCALIBRATED and not validated on this system.';
   const engineBadge = el('span', 'ob-badge ob-badge-na', 'LOADING');
   const countBadge = el('span', 'ob-count', '');
@@ -278,8 +278,8 @@
     const t = s.tracking || {};
     const st = (STATUS[str(s.status).toUpperCase()] || [str(s.status)])[0];
     return {symbol: s.symbol, instrument_token: s.token || undefined, label: `${s.symbol} · observed ${s.side}`,
-      sub: `Observed signal · ${s.side} · ${st} · UNPROVEN · observe-only · not approvable`,
-      headline: 'Observe-only signal: levels for watching, nothing to approve or place here.',
+      sub: `Observed signal · ${s.side} · ${st} · UNPROVEN · watch only · not trackable`,
+      headline: 'Watch-only signal: levels for watching, nothing to track or place here.',
       levels: {entry: s.entry, stop: s.stop, targets: [s.target_1r, s.target_1_5r].filter(num)},
       figures: [['R so far', t && num(t.r_so_far) ? rfmt(t.r_so_far) : '—'], ['Signal', clockHM(s.signal_at)]],
       lines: [str(s.why)].filter(Boolean)};

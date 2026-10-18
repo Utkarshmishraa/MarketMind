@@ -9,7 +9,7 @@ export const LEARN = {
   rules: 'Read the chip first: "never overridable" means no reason can approve; "override with written reason" means you may approve with a logged reason; "advisory" never blocks; "not enforced" is not a protection.',
   risk: 'The base and the Kite cash are read from Kite with their time. Cards show the lots that cash allows and the risk per lot at the stop: facts, never an instruction.',
   data: 'Up is not the same as fresh: a source can answer while its data is old. With one provider there is nothing to switch.',
-  system: 'These rows describe the machine. The safe defaults (SHADOW, forwarding off, observe-only engine) never change from a browser or a phone.',
+  system: 'These rows describe the machine. The safe defaults (SHADOW, forwarding off, watch-only engine) never change from a browser or a phone.',
 };
 
 export const GLOSSARY = [
