@@ -4,6 +4,7 @@
 // Decides nothing: no Approve/Reject, no buy/sell words, no chart until the user asks for one (Live chart page).
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightIndices} from '../dashboard/useDashboardData';
+import {LIVE_PHASES, useIndexSparks} from './IndexSpark';
 import styles from './DashboardV2.module.css';
 import {
   breadthView, closeWording, openRiskView, deskSummary, eventsView, freezeNote, freshness, gapFor, indexName,
@@ -106,7 +107,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
   };
 }
 
-export function DashboardView({view, ui, set, universe, now}) {
+export function DashboardView({view, ui, set, universe, now, sparks = {}}) {
   const {phase} = view;
   // T-552: one screen. The root is a full-height column (strip, market line, board, footer); the board is a CSS grid
   // that takes the rest of the height, every panel stretches to its cell and scrolls inside only when it overflows.
@@ -116,7 +117,7 @@ export function DashboardView({view, ui, set, universe, now}) {
       {ui.glossary && <GlossaryPanel onClose={() => set.glossary(false)} />}
       <div>
         <MarketLine rows={view.indexRows} loading={view.indexLoading} kpis={view.kpis} breadth={view.breadth} phase={phase} fresh={view.indexFresh} frozen={view.indexFrozen}
-          selected={ui.selected} selectable={view.selectable} onSelect={set.selected} rowAge={view.rowAge} why={ui.why} onWhy={set.why} />
+          selected={ui.selected} selectable={view.selectable} onSelect={set.selected} rowAge={view.rowAge} why={ui.why} onWhy={set.why} sparks={sparks} />
       </div>
       {view.showPre && <PreOpenCard phaseId={phase.id} gaps={view.gaps} vix={view.vix} events={view.events} prevRanges={view.prevRanges} />}
       <nav className={styles.phoneTabs} aria-label="Dashboard sections">
@@ -203,6 +204,7 @@ function DashboardLive({config}) {
     research: v => (v ? openResearch(v) : setResearch('')),
   };
   const view = buildView({config, now, insight, universe, catalogue, monitor, acks, riskDay, plan, today, ui});
-  return <DashboardView view={view} ui={ui} set={set} universe={universe} now={now} />;
+  const sparks = useIndexSparks((view.indexRows || []).map(r => r.symbol), LIVE_PHASES.includes(view.phase?.id));
+  return <DashboardView view={view} ui={ui} set={set} universe={universe} now={now} sparks={sparks} />;
 }
 

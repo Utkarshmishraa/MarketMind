@@ -1,10 +1,10 @@
 import {test, expect} from './support/test';
 
 const PAGE_NAMES = [
-  ['/personal-trades', 'Personal trades', 'Trades'], ['/market-insight', 'Market insight', 'Market insight'], ['/chart', 'Live chart', 'Charts'],
-  ['/news', 'Market news', 'News'], ['/portfolio', 'Portfolio', 'Portfolio'], ['/backtesting', 'Research lab', 'Backtest'],
+  ['/personal-trades', 'Trades', 'Trades'], ['/market-insight', 'Insight', 'Insight'], ['/chart', 'Charts', 'Charts'],
+  ['/news', 'News', 'News'], ['/portfolio', 'Portfolio', 'Portfolio'], ['/backtesting', 'Backtest', 'Backtest'],
   ['/system', 'System', 'System'],
-  ['/development', 'Development board', 'Development board'], ['/insight', 'Market insight', 'Market insight'],
+  ['/development', 'Development board', 'Development board'], ['/insight', 'Insight', 'Insight'],
   ['/orchestrator', 'Desk', 'Desk'],
 ] as const;
 
@@ -28,6 +28,8 @@ for (const [route, title, label] of PAGE_NAMES) {
     const footer = page.getByRole('navigation', {name: 'Other pages'});
     const tab = tabs.getByRole('link', {name: label, exact: true});
     const secondary = footer.getByRole('link', {name: label, exact: true});
+    // count() does not wait: decide tab vs footer only after the tab bar has rendered (gate 13063884 raced on /development)
+    await expect(tabs.getByRole('link').first()).toBeVisible();
     if (await tab.count()) await expect(tab).toBeVisible();
     else await expect(secondary).toBeVisible();
     if (route === '/market-insight' || route === '/insight') await expect(tab).toHaveText('Insight');
@@ -63,5 +65,5 @@ test('phone navigation uses a compact menu with the full Insight name', async ({
   await page.getByRole('button', {name: 'Open page menu'}).click();
   const menu = page.getByRole('dialog', {name: 'Pages'});
   await expect(menu.getByRole('link', {name: 'Trades', exact: true})).toHaveText('Trades');
-  await expect(menu.getByRole('link', {name: 'Market insight', exact: true})).toHaveText('Market insight');
+  await expect(menu.getByRole('link', {name: 'Insight', exact: true})).toHaveText('Insight');
 });

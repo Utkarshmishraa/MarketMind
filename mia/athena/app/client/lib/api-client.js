@@ -138,6 +138,17 @@ export async function getBatchHealth() {
   } finally {clearTimeout(timer);}
 }
 
+// T-1021: the nightly backtest's per-family results (read-only, from the same gate cache the ideas gate reads).
+export async function getBacktestFamilies() {
+  const base=orchestratorBaseUrl();
+  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),20000);
+  try {
+    const response=await tracedFetch(`${base}/api/orchestrator/backtest/families`,{signal:controller.signal});
+    if(!response.ok)throw new Error(`Backtest results unavailable (HTTP ${response.status})`);
+    return response.json();
+  } finally {clearTimeout(timer);}
+}
+
 // T-216: manual F&O ban-list load through the same-origin Orchestrator proxy (the route's cross-site guard applies).
 // Body: {symbols, as_of, source: 'MANUAL'}; resolves to the server's {set, as_of, source}, rejects with its message.
 export async function loadFnoBanList(payload) {

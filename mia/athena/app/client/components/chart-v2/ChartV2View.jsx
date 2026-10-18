@@ -1,3 +1,4 @@
+import PageHeader from '@/components/ui/PageHeader';
 // T-398 Live chart v2: the presentational layer (no effects, no network), so the server renderer and the tests can
 // render every state. The chart canvas itself is passed in as `chartSlot` by ChartV2.
 import { useState } from 'react';
@@ -12,6 +13,9 @@ import {
 import { whyTexts } from './teaching';
 import { SHOW_DEFAULT, SHOW_GROUPS } from './display';
 
+// T-1020: the keyboard / mouse hint is the readout's tooltip (it took a full line under the chart)
+const KEYS_HINT = "Wheel scrolls the page · Ctrl + wheel zooms · click to focus, Esc releases · drag right for older candles · touch: two fingers pan, long-press shows the crosshair";
+
 const LINE_STYLE_CSS = ['solid', 'dotted', 'dashed', 'dashed', 'dotted'];
 const PANE_IDS = ['rsi14', 'atr14', 'adx14'];
 const AGE_TONE = { LIVE: 'ok', STALE: 'action', FROZEN: 'action', CLOSED: 'info', UNAVAILABLE: 'critical' };
@@ -20,7 +24,7 @@ export function Why({ text, label }) {
   const [open, setOpen] = useState(false);
   return (
     <span className={styles.whyWrap}>
-      <button type="button" className={styles.why} aria-expanded={open} aria-label={`why? ${label}`} onClick={() => setOpen(o => !o)}>why?</button>
+      <button type="button" className={styles.why} aria-expanded={open} aria-label={`why? ${label}`} title={`Why: ${label}`} onClick={() => setOpen(o => !o)}>ⓘ</button>
       {open && <span className={styles.whyText} role="note">{text}</span>}
     </span>
   );
@@ -73,7 +77,7 @@ function Toolbar({ view, basis, onBasis, range, onRange, timeframe, onTimeframe,
   const tfs = timeframeButtons(range);
   return (
     <div className={styles.toolbar} data-testid="chart-v2-toolbar">
-      <h1 className={styles.symbol}>{view.title}</h1>
+      <h2 className={styles.symbol}>{view.title}</h2>
       {view.option && (
         <Seg label="Price">
           <button type="button" aria-pressed={basis === 'premium'} onClick={() => onBasis('premium')}>Premium</button>
@@ -147,7 +151,7 @@ function IndicatorsCard({ indOn, onToggle, onAllOff, rules, why }) {
   );
 }
 
-function LevelsCard({ groupsOn, show, onToggle, onFocusLevel, lines, mineNotes, hasTrade, why }) {
+function LevelsCard({ groupsOn, show, onToggle, onFocusLevel, lines, mineNotes, hasTrade, why, trendReason = '' }) {
   const groups = LEVEL_GROUPS.filter(g => g.id !== 'idea');
   return (
     <section className={styles.card} aria-labelledby="chart-v2-lv">
@@ -171,6 +175,7 @@ function LevelsCard({ groupsOn, show, onToggle, onFocusLevel, lines, mineNotes, 
       </ul>
       {hasTrade && show?.mine && mineNotes.map(n => <p key={n} className={styles.reason} data-mine-note>{n}</p>)}
       {hasTrade && <p className={styles.dim}>My trade lines are drawn {styleWord(MINE_STYLES.avg)} white and red/green, never amber like PDH/PDL. <Why label="open average and first entry" text={why.average} /></p>}
+      {groupsOn.trend !== false && trendReason && <p className={styles.reason} data-testid="chart-v2-trend-reason">{trendReason}</p>}
     </section>
   );
 }
@@ -251,8 +256,9 @@ export function ChartV2View(p) {
   const panes = show.indicators ? PANE_IDS.filter(id => p.indOn[id] && d.rules.other.ok).length : 0;
   return (
     <div className={styles.root} data-testid="chart-v2">
+      <PageHeader title="Charts" />
       <div className={styles.strip} data-testid="chart-v2-status">
-        <strong>Live chart</strong>
+        <strong>Charts</strong>
         <span className={`${styles.pill} ${styles.session}`} data-tone={p.sessionReady === false ? undefined : phaseTone(d.phase.id)} aria-busy={p.sessionReady === false}>
           {p.sessionReady === false ? 'Reading session…' : phaseLabel(d.phase)}</span>
         <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone} data-testid="chart-v2-last-price" title={d.age.title}>Last {d.lastPrice === null ? '—' : fmtPrice(d.lastPrice)} · {d.age.text}</span>
@@ -286,7 +292,10 @@ export function ChartV2View(p) {
             {p.comparisonIdea && !p.comparisonPair && <div className={styles.banner} role="status">The option contract is missing from this idea, so its chart cannot be selected safely.</div>}
           </div>
           <div className={styles.below} data-testid="chart-v2-below">
-            <p className={styles.readout} aria-live="polite" data-testid="chart-v2-readout">{p.readout || 'Focus the chart (click or Tab) and use ← → to step one candle, Home/End for the first/last.'}</p>
+            <div className={styles.readoutRow}>
+              <p className={styles.readout} aria-live="polite" data-testid="chart-v2-readout" title={KEYS_HINT}>{p.readout || 'Focus the chart (click or Tab) and use ← → to step one candle, Home/End for the first/last.'}</p>
+              <button type="button" className={`${styles.btn} ${styles.inlineBtn}`} aria-expanded={p.showTable} onClick={p.onToggleTable}>Levels and last 20 candles</button>
+            </div>
             {d.underlyingNote && <div className={styles.banner} data-kind="frozen" role="status">{d.underlyingNote} <Why label="frozen zone" text={why.frozen} /></div>}
             {p.note && <div className={styles.banner} data-kind="info" role="status">{p.note}</div>}
             {d.closedNote && <div className={styles.banner} data-kind="info" role="status">{d.closedNote}</div>}
@@ -303,19 +312,17 @@ export function ChartV2View(p) {
               </p>
             )}
             <TimeframeWhy range={p.range} />
-            <p className={styles.keys}>Wheel scrolls the page · Ctrl + wheel zooms · click to focus, Esc releases · drag right for older candles · touch: two fingers pan, long-press shows the crosshair</p>
-            <div><button type="button" className={styles.btn} aria-expanded={p.showTable} onClick={p.onToggleTable}>Levels and last 20 candles</button></div>
+
             {p.showTable && <CandleTable closed={d.closed} lines={shownLines} timeframe={p.timeframe} indexSeries={d.indexSeries} />}
             <p className={styles.disclaimer} data-testid="chart-v2-disclaimer">
-              Research and monitoring only; not a buy or sell signal. Candles come from Zerodha Kite through the MarketMind server; the live
-              forming candle uses Kite WebSocket ticks, while indicators and levels use closed candles only. Levels, idea lines and your trade lines are read-only
-              display aids. Personal trades from the Trade Tracker (fills, FILLS_FIFO_V1); P&amp;L is gross, before charges.
+              Research and monitoring only; not a buy or sell signal. Kite candles via the MarketMind server (forming candle from
+              WebSocket ticks); indicators and levels use closed candles; all lines are read-only. Your trades: Trade Tracker fills (FILLS_FIFO_V1), P&amp;L gross before charges.
             </p>
           </div>
         </section>
         <aside className={`${styles.context} ${styles.side}`} aria-label="Context" data-side="context">
           <IndicatorsCard indOn={p.indOn} onToggle={p.onToggleInd} onAllOff={p.onAllOff} rules={d.rules} why={why} />
-          <LevelsCard groupsOn={p.groupsOn} show={show} onToggle={p.onToggleGroup} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
+          <LevelsCard trendReason={d.trend?.reason || ''} groupsOn={p.groupsOn} show={show} onToggle={p.onToggleGroup} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
           <OnSymbolCard view={view} fills={d.fills} fillsAsOfText={d.fillsAsOf} symbolIdeas={p.symbolIdeas || []}
             lastPrice={d.lastPrice} />
         </aside>

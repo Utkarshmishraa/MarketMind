@@ -187,7 +187,7 @@ test('news feed is unfiltered and supports pagination', async ({ page }) => {
   await mockAthenaApi(page);
   await page.goto('/news');
 
-  await expect(page.getByRole('heading', { name: 'Market news' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'News', level: 1, exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Markets open higher on broad buying' })).toBeVisible();
   await page.getByRole('button', { name: 'Load more stories' }).click();
   await expect(page.getByRole('heading', { name: 'Banking stocks lead the afternoon session' })).toBeVisible();
@@ -205,7 +205,7 @@ test('backtesting flow can run a strategy and show results', async ({ page }) =>
   await mockAthenaApi(page);
   await page.goto('/backtesting');
 
-  await expect(page.getByRole('heading', { name: 'Research lab' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Backtest', level: 1, exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Backtesting' })).toBeVisible();
   await page.getByLabel('Backtest symbol').fill('RELIANCE');
   await page.getByLabel('Start date').fill('2026-01-01');

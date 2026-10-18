@@ -54,7 +54,7 @@
   root.open = pref('scanner-open', false);   // T-338: low-priority panel, collapsed by default; the summary line carries the counts
   const summary = el('summary', 'scan-summary');
   const title = el('span', 'scan-title', 'Scanner');
-  const unproven = el('span', 'scan-unproven', 'UNPROVEN · observe-only · not alerts');
+  const unproven = el('span', 'scan-unproven', 'UNPROVEN · watch only · not alerts');
   unproven.title = 'Rising / falling and breakout tags are display filters on live prices. The rules are UNCALIBRATED and not validated on this system. Nothing here creates an alert, an approval or an order.';
   const engineBadge = el('span', 'scan-badge scan-badge-na', 'LOADING');
   summary.append(title, unproven, engineBadge);

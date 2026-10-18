@@ -54,6 +54,15 @@ def _ensure_db() -> None:
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_market_events_symbol_date ON market_events(symbol, capture_date DESC)"
         )
+        # newest-N feeds (ORDER BY captured_at), the latest event per symbol (MAX(captured_at) GROUP BY symbol)
+        # and the per-symbol evidence read (WHERE UPPER(symbol) = ? AND capture_date >= ...) each scanned the table.
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_market_events_captured ON market_events(captured_at)")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_market_events_symbol_captured ON market_events(symbol, captured_at)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_market_events_upper_symbol_date ON market_events(UPPER(symbol), capture_date)"
+        )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_stock_objects_updated_at ON stock_objects(updated_at DESC)"
         )

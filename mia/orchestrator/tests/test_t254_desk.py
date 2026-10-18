@@ -105,7 +105,7 @@ def test_page_always_opens_live_and_orders_newest_first():
     assert "hovering(" in js and "GHOST_MS" in js                      # hover-freeze and grey-in-place
     # the watch card has no approve / reject controls
     watch = js[js.index("function renderWatch"):js.index("// ── polling")]
-    assert "Approve" not in watch and "Reject" not in watch
+    assert "Approve" not in watch and "Track this trade" not in watch and "Reject" not in watch   # owner 18 Oct wording
 
 
 def test_replay_tab_loads_from_kite_only_on_first_visit():

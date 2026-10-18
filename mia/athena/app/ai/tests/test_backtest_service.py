@@ -55,7 +55,6 @@ def test_fetch_ohlcv_uses_cached_candles(monkeypatch):
 
 def test_run_backtest_reports_calibration_metrics(monkeypatch, tmp_path):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "news.db"))
-    wealth_db._migrated = False
 
     monkeypatch.setattr(backtest_service, "_fetch_ohlcv", lambda *_args, **_kwargs: _sample_df(days=90))
 

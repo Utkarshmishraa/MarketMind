@@ -9,9 +9,9 @@
   const STORE = 'mia.desk.tour';
   const STEPS = Object.freeze([
     {target: '.dv-strip', title: 'Status strip', text: 'Session phase and clock, NIFTY / BANKNIFTY / VIX, the Kite quote age and Insight, SHADOW (nothing is ordered), and the open risk at your stops. Your P&L is on Personal trades.'},
-    {target: '.dv-listcol', title: 'Every idea at its stage', text: 'The stage strip counts Watch › Trigger › Decide › Waiting › Active › Ended. Left: To approve, Approved · waiting, Active (your open positions) and Ended today, in that order; the watch stage is on the right. Nothing moves by itself. The shape is the tier: square critical, triangle action, diamond needs your decision, circle info.'},
+    {target: '.dv-listcol', title: 'Every idea at its stage', text: 'The stage strip counts Watch › Trigger › Decide › Waiting › Active › Ended. Left: To decide, Approved · waiting, Active (your open positions) and Ended today, in that order; the watch stage is on the right. Nothing moves by itself. The shape is the tier: square critical, triangle action, diamond needs your decision, circle info.'},
     {target: '.dv-case', title: 'One case file', text: 'Selecting a row opens its ticket at the top: entry, stop, targets, the price now and its age, and Approve / Reject. Under it the fact cards show every step that applies as label and value; the ⓘ on a card holds its notes and sources. Press 1-7 to flash a card, Esc to clear it. Press "why?" for the rule behind a state.'},
-    {target: '.dv-case', title: 'Your decision, your order', text: 'Approve and Reject are click-only and only record your decision. "Open Kite" opens Kite, where you place the order. Charts are reference only: press F.'},
+    {target: '.dv-case', title: 'Your decision, your order', text: 'Track this trade and Reject are click-only and only record your decision. "Open Kite" opens Kite, where you place the order. Charts are reference only: press F.'},
     {target: '.dv-viewseg', title: 'Review', text: 'Session outcomes, your closed trades (what happened, what to learn), the alert history with CSV, day replay, TEST runs, diagnostics and operations.'},
     {target: '.dv-help', title: 'The ? menu', text: 'Keys, the glossary, Learn mode, sound and the alert cap, and this tour again. Done.'},
   ]);

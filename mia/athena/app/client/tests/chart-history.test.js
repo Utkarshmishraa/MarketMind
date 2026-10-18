@@ -59,7 +59,7 @@ describe('level lines', () => {
     expect(labels.some(t => /^S[LH] /.test(t))).toBe(false);
     expect(new Set(lines.map(l => l.group))).toEqual(new Set(['prev', 'orb', 'long', 'swing']));
     expect(new Set(lines.map(l => `${l.color}|${l.lineStyle}`)).size).toBeGreaterThanOrEqual(6);
-    expect(LEVEL_GROUPS.map(g => g.id)).toEqual(['prev', 'orb', 'swing', 'long', 'range', 'idea']);
+    expect(LEVEL_GROUPS.map(g => g.id)).toEqual(['prev', 'orb', 'swing', 'trend', 'long', 'range', 'idea']);   // T-1029: trend lines (drawn as their own series)
   });
   it('recomputes swings and range high/low for the visible range', () => {
     const candles = [{ time: 10, high: 112, low: 100 }, { time: 11, high: 108, low: 95 }, { time: 500, high: 130, low: 99 }];

@@ -67,7 +67,7 @@ test('FT-32 and FT-50 Batches uses IST and a working manual ban-list form', asyn
     return route.fulfill({json: {set: 2, as_of: '2026-10-08'}});
   });
   await page.goto('/system');
-  await page.locator('[data-system-section="services"] > summary').click();
+  await expect(page.locator('[data-system-section="services"]'), 'T-1022: open without a click').toHaveAttribute('open', '');
   await expect(page.locator('[data-system-section="services"] > summary')).toContainText('Read 5 Oct 2026, 17:50 IST');
   const panel = page.locator('details[aria-label="Load F&O ban list"]');
   await expect(panel).toHaveAttribute('open', '');
@@ -84,7 +84,7 @@ test('FT-33 System settings can display the human-readable database value', asyn
   await page.route('**/api/orchestrator/settings-overview*', route => route.fulfill({json: {settings: [{key: 'Database Size', group: 'System', value: '225.4 MB'}]}}));
   await page.goto('/system');
   const settings = page.locator('[data-system-section="settings"]');
-  await settings.locator(':scope > summary').click();
+  await expect(settings, 'T-1022: open without a click').toHaveAttribute('open', '');
   await settings.getByRole('searchbox', {name: 'Search settings'}).fill('Database Size');
   await expect(settings).toContainText('225.4 MB');
   await expect(page.locator('main')).not.toContainText('236318720');
@@ -102,9 +102,13 @@ test('FT-38 System renders an Insight healthy service result', async ({page}) =>
   await page.route('**/system/links*', route => route.fulfill({json: {items: [{name: 'Insight', group: 'Market data', status: 'UP',
     description: 'SIMULATED local runtime probe healthy', url: 'http://127.0.0.1:8004/api/runtime'}]}}));
   await page.goto('/system');
-  await page.locator('[data-system-section="services"] > summary').click();
+  await expect(page.locator('[data-system-section="services"]'), 'T-1022: open without a click').toHaveAttribute('open', '');
   await expect(page.locator('main')).toContainText('Insight');
   await expect(page.getByRole('listitem', {name: 'SIMULATED local runtime probe healthy'})).toBeVisible();
+  // T-1022: the sections load independently; end only after every read settled (a late request otherwise ran its mocked
+  // route callback after the test ended: 'Test ended while running route callback')
+  await expect(page.getByText('Checking nightly jobs…')).toHaveCount(0);
+  await expect(page.getByText('Loading settings…')).toHaveCount(0);
 });
 
 test('FT-40 carried-event label and date observation', async ({page}, info) => {

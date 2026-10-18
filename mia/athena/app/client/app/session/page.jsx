@@ -1,7 +1,7 @@
 import SessionSwitch from '@/components/session-v2/SessionSwitch';
 import {loadSessionConfig} from '@/components/session-v2/server-config';
 
-export const metadata = { title: 'Session control · MIA' };
+export const metadata = { title: 'System · MarketMind' };
 
 // T-396: the current Session control stays the default; ?session=v2 (or the remembered choice) mounts Session and
 // checks v2. The session schedule, holiday calendar and the labelled limits are read from MIA's config files on each

@@ -52,10 +52,10 @@ for (const [width, height] of [[390, 844], [720, 1024], [1366, 768], [1673, 908]
     await expect(settings.getByRole('heading', {name: 'Settings'})).toBeVisible();
     await expect(system.getByText(/Athena/i)).toHaveCount(0);
 
-    await services.locator(':scope > summary').click();
+    await expect(services, 'T-1022: sections start open').toHaveAttribute('open', '');
     await expect(services.getByText('AI service API', {exact: true})).toBeVisible();
     await expect(services.getByText('Backtest results are from 7 Oct 2026')).toBeVisible();
-    await settings.locator(':scope > summary').click();
+    await expect(settings, 'T-1022: sections start open').toHaveAttribute('open', '');
     await expect(settings.getByRole('searchbox', {name: 'Search settings'})).toBeVisible();
     await settings.getByRole('searchbox', {name: 'Search settings'}).fill('SIMULATED');
     await expect(settings.getByText('SIMULATED', {exact: true})).toBeVisible();

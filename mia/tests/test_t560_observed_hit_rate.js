@@ -8,7 +8,7 @@ const R = require(path.join(__dirname, '../orchestrator/dashboard/desk-review.js
 const rate = (n, hit, stops, time, mean, note = null) => ({n, hit_1r: hit, stops, time_exits: time, rate: n ? hit / n : null, mean_r_at_1r: mean, note});
 
 test('hit rate is shown with n, its split and the too-few note; the basis says UNPROVEN and no costs', () => {
-  const view = {session: '2026-10-09', observed_hit_rate: {basis: '1R before the stop on 1-minute bars; no option premium, no costs. UNPROVEN · observe-only.',
+  const view = {session: '2026-10-09', observed_hit_rate: {basis: '1R before the stop on 1-minute bars; no option premium, no costs. UNPROVEN · watch only.',
     all_sessions: rate(20, 5, 14, 1, -0.42), session: rate(4, 1, 3, 0, -0.5, 'too few to judge (n=4, needs 20)')},
   signals: [{id: 'a', outcome: {first_event: 'R1'}}, {id: 'b', outcome: null, outcome_reason: 'BARS_UNAVAILABLE'}]};
   const lines = R.observedHitRateLines(view);

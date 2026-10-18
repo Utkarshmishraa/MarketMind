@@ -90,5 +90,5 @@ test('TEST lane: "Loading test data…" while the queue loads, the replay date i
   assert.match(shown.title, /TEST of Thu 8 Oct \(latest replay; none today\)$/);
   const none = lane(M.buildDesk({...base, testQueue: F.testQueueRows({items: []}, '2026-10-09')}, {now: NOW, test: true}));
   assert.match(none.empty, /no replay has been run yet/);
-  assert.equal(lane(M.buildDesk(base, {now: NOW})).title, 'To approve · one row per idea', 'live title unchanged');
+  assert.equal(lane(M.buildDesk(base, {now: NOW})).title, 'To decide · one row per idea', 'live title unchanged');
 });

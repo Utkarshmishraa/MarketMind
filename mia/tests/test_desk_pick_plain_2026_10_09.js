@@ -52,7 +52,7 @@ test('the not-applicable steps of a pick collapse into ONE muted line', () => {
   const na = steps.filter(s => s.na);
   assert.deepEqual(na.map(s => s.id), ['evidence', 'risk', 'decision', 'trade']);
   assert.equal(F.naLine(na, 'pick'), "Steps 3–6 · Evidence, risk, decision and your trade don't apply to a watch-only pick.");
-  assert.equal(F.naLine([na[0]], 'observed'), "Step 3 · Evidence doesn't apply to an observe-only signal.");
+  assert.equal(F.naLine([na[0]], 'observed'), "Step 3 · Evidence doesn't apply to a watch-only signal.");
   assert.equal(F.plainWatchRow(row).sentence, F.plainPick(PICK).sentence, 'the Idea step of a pick row leads with the plain sentence');
 });
 

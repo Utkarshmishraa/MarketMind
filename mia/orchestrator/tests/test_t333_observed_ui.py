@@ -36,7 +36,7 @@ def test_panel_is_display_only_observe_only_and_same_origin():
         assert banned not in js, banned
     assert "const API = '/api/orchestrator/observed-signals';" in js
     assert re.findall(r"fetch\(([^,)]+)", js) == ["API"]
-    assert "UNPROVEN · observe-only · not approvable" in js
+    assert "UNPROVEN · watch only · not trackable" in js
     # the only buttons are the three filter chips and the "N updates" pill: no approve / reject / act control exists
     assert js.count("el('button'") == 2
     assert not re.search(r"['\"`](Approve|Reject|Act|Take|Execute|Buy|Sell)\b", js)

@@ -37,6 +37,20 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/
 # Full release gate on HEAD (about 5 min; evidence in local-data/gate-logs/<sha>)
 wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh
 ```
+- **Screenshots changed on purpose?** Put this in a script file and run it with `wsl.exe -d Ubuntu-22.04 -u root -- bash <script>`:
+  `cd /mnt/d/MarketMind && UPDATE_SNAPSHOTS=1 TMPDIR=/dev/shm PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin bash scripts/precheck.sh client`.
+  It copies the new images into the checkout; look at each one and write the reason in
+  `mia/athena/app/client/tests/e2e/README.md` before committing. Precheck tests the **committed** code, so commit first.
+- **Read the precheck's detailed log in the same script.** The `/tmp/precheck-logs.*` folder it prints is gone by the next
+  `wsl.exe` command, so grep `client-e2e-logs/*.log` for `Error:` at the end of that same script.
+- **One client unit-test file (Vitest), without the 20-minute precheck:** in a script file, copy the client to
+  `/dev/shm` without its Windows `node_modules` (`tar -C /mnt/d/MarketMind/mia/athena/app/client --exclude=./node_modules
+  --exclude=./.next -cf - . | tar -C /dev/shm/vt -xf -`), link `/opt/marketmind/mia/athena/app/client/node_modules`
+  into it, then `./node_modules/.bin/vitest run tests/<file>.test.js` and delete the copy.
+- **One Desk browser suite:** `PLAYWRIGHT_MODULE=/opt/marketmind/mia/athena/app/client/node_modules/@playwright/test
+  timeout 420 node tests/e2e/desk-v2-c-ui.cjs` (from `/mnt/d/MarketMind`, PATH with `/opt/node/bin`).
+- **Cleanup check (part of done, owner 18 Oct):** `bash scripts/cleanup-check.sh` (Git Bash or WSL) fails on untracked files,
+  leftover `scripts/.tmp_*`, stale worktree records and merged local branches; `scripts/precheck.sh ops|all` runs it.
 - The gate's verdict line is `RELEASE GATE PASSED for <sha>` or `RELEASE GATE FAILED ... — do not push`.
 - The checkout has CRLF line endings: `test_t229` (LF endings) fails when run from `/mnt/d`, but passes inside the gate.
 

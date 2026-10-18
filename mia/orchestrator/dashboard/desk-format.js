@@ -468,7 +468,7 @@
   }
   // Steps that do not apply to a watch-only row collapse into ONE muted line instead of several N/A cards.
   const STEP_WORDS = Object.freeze({alert: 'alert', idea: 'idea', evidence: 'evidence', risk: 'risk', decision: 'decision', trade: 'your trade', outcome: 'outcome'});
-  const KIND_WORDS = Object.freeze({pick: 'a watch-only pick', observed: 'an observe-only signal', approaching: 'a paper idea that has not triggered', plan: "today's plan", watch: 'an index watch'});
+  const KIND_WORDS = Object.freeze({pick: 'a watch-only pick', observed: 'a watch-only signal', approaching: 'a paper idea that has not triggered', plan: "today's plan", watch: 'an index watch'});
   function naLine(steps, kind) {
     const list = (steps || []).filter(Boolean);
     if (!list.length) return '';

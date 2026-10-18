@@ -2,6 +2,7 @@
 // T-395 Dashboard v2 presentational parts. Props in, markup out: no fetching, no clock (tested with static rendering).
 // T-552: one screen, visuals over text (index tiles with a day-range bar, breadth bar, treemap-like heatmap, sector and
 // mover bars, KPI tiles and count chips). Every visual is drawn from data already on the page; none is invented.
+import IndexSpark from './IndexSpark';
 import Link from 'next/link';
 import styles from './DashboardV2.module.css';
 import PnlContractFigures from '../personal/PnlContractFigures';
@@ -41,7 +42,7 @@ export function TopBar({kiteAge, onGlossary, readiness}) {
       {/* T-663: while the checks load, the reserve holds an invisible copy of a typical answer, so it wraps (or not) at
           every width the way the answer will, and the answer replacing it moves nothing below the top bar */}
       {readiness ? <ReadinessLine line={readiness} /> : <span className={`${styles.pill} ${styles.readinessReserve}`} aria-hidden="true">
-        <span className={styles.reserveText}>Checks 0/0 · all pass → Session and checks</span></span>}
+        <span className={styles.reserveText}>System 0/0 · all pass → System</span></span>}
       <span className={styles.grow} />
       <details className={styles.help}>
         <summary role="button" className={styles.btn}>Help</summary>
@@ -59,7 +60,7 @@ export function TopBar({kiteAge, onGlossary, readiness}) {
 export function ReadinessLine({line}) {
   return (
     <Link href="/system" className={`${styles.pill} ${styles.readiness}`} data-tone={line.tone} data-testid="readiness" title={line.text} aria-label={line.text}>
-      {line.text} → Session and checks
+      {line.text} → System
     </Link>
   );
 }
@@ -108,7 +109,7 @@ export function moveTint(move, stale = false, base = 'var(--s2)') {
   return `color-mix(in srgb, ${Number(move) >= 0 ? 'var(--up)' : 'var(--down)'} ${strength}%, ${base})`;
 }
 
-export function IndexTile({row, phase, selected, can, onSelect, stale, rowAge}) {
+export function IndexTile({row, phase, selected, can, onSelect, stale, rowAge, spark}) {
   const fo = fromOpen(row, phase);
   const name = indexName(row);
   const rangeAvailable = isNum(row.low) && isNum(row.high)
@@ -118,6 +119,7 @@ export function IndexTile({row, phase, selected, can, onSelect, stale, rowAge}) 
       <span className={styles.idxName} title={name}>{name}</span>
       <LiveValue className={`${styles.idxLast} ${styles.num}`} value={row.last}>{price(row.last)}</LiveValue>
       <LiveValue className={`${styles.idxChg} ${styles.num}`} value={row.change} direction={dir(row.change)}>{signedPts(row.change)} · {indexPercentText(row)}</LiveValue>
+      <IndexSpark symbol={row.symbol} closes={spark} previous={row.previous_close} />
       <RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} open={row.open} />
       <span className={`${styles.idxRange} ${styles.num}`} title="Today's low and high"><span>L {rangeAvailable ? price(row.low) : '—'}</span><span>H {rangeAvailable ? price(row.high) : '—'}</span></span>
       {fo && <span className={`${styles.idxOpen} ${styles.num}`} data-dir={dir(fo.pts)} title="Last vs today's open">from open {signedPts(fo.pts)} ({signedPct(fo.pct)})</span>}
@@ -153,7 +155,7 @@ export function BreadthBar({breadth}) {
  * The market in one line: a tile per index (click loads its companies), India VIX and breadth. On the phone the
  * "Needs you" and "Your day" tiles join the line (in the top four); on the PC they sit in the desk panel.
  */
-export function MarketLine({rows, loading, kpis, breadth, phase, fresh, frozen, selected, selectable, onSelect, rowAge, why, onWhy}) {
+export function MarketLine({rows, loading, kpis, breadth, phase, fresh, frozen, selected, selectable, onSelect, rowAge, why, onWhy, sparks = {}}) {
   const k = Object.fromEntries(kpis.map(x => [x.id, x]));
   const stale = fresh.stale || Boolean(frozen);
   const kpiTile = (id, extra = null) => {
@@ -180,7 +182,7 @@ export function MarketLine({rows, loading, kpis, breadth, phase, fresh, frozen, 
           <b data-unavailable>{UNAVAILABLE}</b><small>{fresh.error || 'Loading index levels…'}</small></div>
           : rows.map(row => {
             const can = Boolean(row.provider) && selectable.has(row.provider);
-            return <IndexTile key={row.symbol} row={row} phase={phase} can={can} selected={can && row.provider === selected} onSelect={onSelect} stale={stale} rowAge={rowAge} />;
+            return <IndexTile key={row.symbol} row={row} phase={phase} can={can} selected={can && row.provider === selected} onSelect={onSelect} stale={stale} rowAge={rowAge} spark={sparks[row.symbol]} />;
           })}
         {rows.length > 0 && <span className={styles.idxWhy}><Why id="nifty" label="NIFTY 50" text={k.nifty?.why} open={why === 'nifty'} onToggle={onWhy} /></span>}
       </div>
@@ -198,7 +200,7 @@ const pricedItem = i => isNum(i.dayChangePct) && i.quoteStatus !== 'MISSING';
 export function HeatBand({universe, groups, mode, onMode, choices, more, selected, onSelect, onOpen, frozen, fresh}) {
   const greyAll = Boolean(frozen) || fresh.stale;
   return (
-    <section className={`${styles.card} ${styles.panel} ${styles.heat}`} aria-label={`${universe.name || 'Index'} companies, price move only`} data-region="heat">
+    <section className={`${styles.card} ${styles.panel} ${styles.heat}`} aria-label={`${universe.name || 'Index'} companies, price move only`} data-region="heat" data-switching={universe.status === 'SWITCHING' || undefined} aria-busy={universe.status === 'SWITCHING' || undefined}>
       <div className={styles.cardHead}>
         <h2>{universe.name || 'Index'} companies</h2>
         <button type="button" className={styles.why} aria-label="About heatmap" title="Company price moves grouped by sector. Colours show moves, not recommendations; each symbol appears once.">ⓘ</button>
@@ -219,6 +221,7 @@ export function HeatBand({universe, groups, mode, onMode, choices, more, selecte
         </nav>
       </div>
       {universe.error && <p className={styles.notice} role="status">{universe.error}</p>}
+      {universe.status === 'SWITCHING' && <p className={styles.notice} role="status" data-testid="heat-switching">Loading {universe.switchingTo} companies…</p>}
       <div className={`${styles.heatScroll} ${styles.fillBody}`} data-frozen={Boolean(frozen) || undefined} data-testid="heatmap" data-mode={mode}>
         {!universe.items.length && (universe.status === 'LOADING' ? <div className={styles.heatSkeleton} role="status" aria-label="Loading companies">
           <span className={styles.srOnly}>Loading companies…</span>{Array.from({length: 18}, (_, i) => <i key={i} className={styles.heatSkeletonTile} />)}

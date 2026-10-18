@@ -102,13 +102,13 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
 
   it('uses the nine approved page tabs and keeps secondary pages in the footer, hiding this-PC-only items off this PC', () => {
     const html = renderToStaticMarkup(<ShellV2 pathname="/news" local={false}>x</ShellV2>);
-    expect(pageTabItems(true).map(i => i.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Market insight', 'Charts', 'News', 'Backtest', 'System', 'Development board']);
-    expect(pageTabItems(false).map(i => i.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Market insight', 'Charts', 'News', 'Backtest', 'System']);
+    expect(pageTabItems(true).map(i => i.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'News', 'Backtest', 'System', 'Development board']);
+    expect(pageTabItems(false).map(i => i.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'News', 'Backtest', 'System']);
       expect(footerItems(false).map(i => i.label)).toEqual(['Portfolio']);
     for (const label of ['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'News', 'Backtest', 'System']) {
       expect(html).toContain(`>${label}</a>`);
     }
-      expect(NAV.map(i => i.label)).toEqual(['Desk', 'Trades', 'Market insight', 'Charts', 'News', 'Portfolio', 'Backtest',
+      expect(NAV.map(i => i.label)).toEqual(['Desk', 'Trades', 'Insight', 'Charts', 'News', 'Portfolio', 'Backtest',
         'System', 'Development board', 'AI & Data (AIAD) ↗']);
       expect(navItems(true).map(i => i.href)).not.toEqual(expect.arrayContaining(['/session', '/settings', '/batches']));
     const offPc = navItems(false).map(i => i.label);
@@ -149,11 +149,11 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
     expect(pageNameV2('/')).toBe('Dashboard');
   });
 
-  it('keeps descriptive document titles while navigation uses compact labels', () => {
+  it('uses the same names for document titles and navigation', () => {
     expect(['/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/paper-ledger', '/system'].map(documentTitleV2))
-      .toEqual(['Personal trades', 'Market insight', 'Live chart', 'Market news', 'Research lab', 'Paper ledger', 'System']);
+      .toEqual(['Trades', 'Insight', 'Charts', 'News', 'Backtest', 'Paper ledger', 'System']);
     expect(pageNameV2('/personal-trades')).toBe('Trades');
-    expect(pageNameV2('/market-insight')).toBe('Market insight');
+    expect(pageNameV2('/market-insight')).toBe('Insight');
   });
 
   it('phone menu uses the page names; shortcuts g d/t/i/h/c/n; ignored while typing', () => {

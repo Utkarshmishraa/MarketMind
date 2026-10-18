@@ -207,11 +207,11 @@ C('T-546', async () => {
             if (c.why) assert.ok(c.why.b <= c.ih && c.why.t >= c.kase.t, `${tag}: ${what}: "Why am I seeing this" visible ${JSON.stringify(c.why)}`);
             assert.ok(c.flow.t < c.ih - 60, `${tag}: ${what}: steps start on screen (${c.flow.t})`);
             if (approve) {
-              const ap = page.locator('.dv-case .dv-hdec button', {hasText: /^Approve$/}), rj = page.locator('.dv-case .dv-hdec button', {hasText: /^Reject/});
+              const ap = page.locator('.dv-case .dv-hdec button', {hasText: /^Track this trade$/}), rj = page.locator('.dv-case .dv-hdec button', {hasText: /^Reject/});
               assert.equal(await ap.count(), 1, `${tag}: ${what}: one Approve in the case header (T-611.4)`);
               const [a, r] = [await ap.boundingBox(), await rj.first().boundingBox()];
               assert.ok(a && r && [a, r].every(b => b.y >= c.kase.t && b.y + b.height <= c.ih && b.x >= c.kase.l && b.x + b.width <= c.kase.r), `${tag}: ${what}: Approve / Reject inside the viewport ${JSON.stringify({a, r})}`);
-              assert.equal(await page.locator('.dv-step[data-step="decision"] button', {hasText: /^Approve$/}).count(), 1, `${tag}: step 5 keeps its Approve`);
+              assert.equal(await page.locator('.dv-step[data-step="decision"] button', {hasText: /^Track this trade$/}).count(), 1, `${tag}: step 5 keeps its Track this trade`);
             }
             if (c.decbar) assert.ok(c.decbar.b <= c.ih, `${tag}: ${what}: the decision bar is inside the viewport`);
             assert.ok(c.docH <= c.ih + 2, `${tag}: ${what}: still no page scroll (${c.docH})`);
@@ -233,7 +233,7 @@ C('T-546', async () => {
           const after = await geo();
           assert.ok(after.head.t >= before.t && after.head.b <= after.ih && after.docH <= after.ih + 2, `${tag}: three URGENT banners remain visible above an on-screen case header without page scroll (${before.t} -> ${after.head.t}, doc ${after.docH})`);
           assert.ok(!(await page.locator('#dv-watchpanel').evaluate(n => n.hidden || n.classList.contains('is-collapsed'))), `${tag}: T-524 the watchlist is open`);
-          const ap524 = await page.locator('.dv-case .dv-hdec button', {hasText: /^Approve$/}).boundingBox(), rj524 = await page.locator('.dv-case .dv-hdec button', {hasText: /^Reject/}).first().boundingBox();
+          const ap524 = await page.locator('.dv-case .dv-hdec button', {hasText: /^Track this trade$/}).boundingBox(), rj524 = await page.locator('.dv-case .dv-hdec button', {hasText: /^Reject/}).first().boundingBox();
           assert.ok(ap524 && rj524 && [ap524, rj524].every(b => b.y >= after.kase.t && b.y + b.height <= after.ih), `${tag}: T-524 Approve / Reject visible with three banners ${JSON.stringify({ap524, rj524})}`);
           await page.evaluate(() => document.querySelectorAll('.t546-urgent').forEach(n => n.remove()));
           // CLS 0 across polls (ages, P&L, alert lines and the card order change on every poll)
@@ -301,7 +301,7 @@ C('T-611', async () => {
           assert.ok(m.cols >= 2 && m.cols <= (m.caseW >= 900 ? 3 : 2), `${tag} ${key}: ${m.cols} card columns at a ${Math.round(m.caseW)} px case column`);
           assert.deepEqual(m.small, [], `${tag} ${key}: T-622 no case-file text below 12 px`);
           if (key === 'q:25100') {
-            assert.deepEqual(m.dec.map(d => d.label), ['Approve', 'Reject'], `${tag}: Approve / Reject in the ticket`);
+            assert.deepEqual(m.dec.map(d => d.label), ['Track this trade', 'Reject'], `${tag}: Approve / Reject in the ticket`);
             assert.ok(m.dec.every(d => d.b <= m.head.b && d.t >= m.kase.t && d.r <= m.kase.r), `${tag}: the decision buttons sit inside the ticket header ${JSON.stringify(m.dec)}`);
             assert.ok(m.head.h <= 92, `${tag}: header ${Math.round(m.head.h)} px (three short lines at most)`);
           } else assert.equal(m.dec.length, 0, `${tag} ${key}: no decision buttons on a ${key} row`);
@@ -346,7 +346,7 @@ C('T-611', async () => {
         // the ticket Approve clicks step 5's own button: one POST per click (T-520 in-flight guard)
         if (vp.width === 1366) {
           const n0 = posts.filter(p => /\/inbox\/25100\/approve$/.test(p.path)).length;
-          await page.locator('.dv-case .dv-hdec button', {hasText: /^Approve$/}).click();
+          await page.locator('.dv-case .dv-hdec button', {hasText: /^Track this trade$/}).click();
           await sleep(400);
           assert.equal(posts.filter(p => /\/inbox\/25100\/approve$/.test(p.path)).length - n0, 1, `${tag}: one decision POST per header click`);
           assert.match(await page.locator('.dv-case .dv-hdec .dv-state').textContent(), /recorded only, nothing is ordered/, `${tag}: the result shows next to the header buttons`);
@@ -437,13 +437,13 @@ C('T-603', async () => {
         assert.equal(Number(got.all), Number(got.optbuy) + Number(got.optsell) + Number(got.equity) + Number(got.other), `${tag}: All = the sum`);
         // Stage counts are jumps to the matching lane; they do not reclassify watched paper ideas as trades.
         const activeStage = page.locator('.dv-stagebtn[data-stage="active"]');
-        assert.match(await activeStage.getAttribute('aria-label'), /Jump to the left-hand Active lane/);
+        assert.match(await activeStage.getAttribute('aria-label'), /Jump to the left-hand My trades lane/);
         await activeStage.click();
         const activeVisible = await page.locator('.dv-list').evaluate(list => {
           const box = list.getBoundingClientRect(), lane = document.querySelector('.dv-lane[data-lane="active"]').getBoundingClientRect();
           return lane.top >= box.top - 1 && lane.top < box.bottom;
         });
-        assert.equal(activeVisible, true, `${tag}: Open trades count jumps into the left-hand Active lane`);
+        assert.equal(activeVisible, true, `${tag}: Open trades count jumps into the left-hand My trades lane`);
         // alerts on this tab
         assert.equal(await page.locator('.dv-banner.is-crit').count() > 0 && await page.locator('.dv-alertline:not([hidden])').count(), 1, `${tag}: CRITICAL banner + alert line on Option buying`);
         // selection + scroll of Option buying (T-612: the Active positions are in the left list again, so the list scroll is
@@ -621,7 +621,7 @@ C('T-612', async () => {
           await sleep(150);
           const w = await where(), lanes = await model();
           // T-846 (owner 16 Oct, supersedes the T-606 / T-612 right column): ONE list holds every lane in lifecycle order
-          assert.deepEqual(w.left, ['approve', 'waiting', 'active', 'watching', 'ended'], `${tag} ${t}: the one list = To approve, Approved · waiting, Active, Watching, Ended today`);
+          assert.deepEqual(w.left, ['active', 'approve', 'waiting', 'watching', 'ended'], `${tag} ${t}: the one list = To approve, Approved · waiting, Active, Watching, Ended today`);
           assert.deepEqual(w.right, [], `${tag} ${t}: no lane outside the list`);
           assert.ok(w.stripFirst, `${tag} ${t}: the stage strip sits at the top of the left column, under the tabs`);
           assert.ok(w.stage.h <= 28 && w.stageTops === 1 && !w.stageCut.length, `${tag} ${t}: stage strip one line, <= 28 px, no count cut ${JSON.stringify([w.stage, w.stageCut])}`);
@@ -667,12 +667,13 @@ C('T-612', async () => {
         await sleep(200);
         assert.ok(await page.evaluate(() => { const l = document.querySelector('.dv-lane[data-lane="active"]').getBoundingClientRect(), c = document.querySelector('.dv-list').getBoundingClientRect(); return l.top >= c.top - 1 && l.top < c.bottom; }), `${tag}: Active scrolled into view`);
         // j / k: the lanes of the one list in stage order
-        const leftKeys = [...await rowsOf('approve'), ...await rowsOf('waiting')];
-        await page.locator(`.dv-row[data-key="${leftKeys[leftKeys.length - 1]}"]`).click();
+        // owner 18 Oct (approve-to-track U-3): My trades first, then To decide, then Tracked · waiting
+        const decideKeys = await rowsOf('approve');
+        await page.locator(`.dv-row[data-key="${active[active.length - 1]}"]`).click();
         await page.keyboard.press('j');
-        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), active[0], `${tag}: j steps from Approved · waiting into Active`);
-        await page.keyboard.press('g'); await page.keyboard.press('3');
-        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), active[0], `${tag}: g then 3 = Active`);
+        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), decideKeys[0], `${tag}: j steps from My trades into To decide`);
+        await page.keyboard.press('g'); await page.keyboard.press('1');
+        assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), active[0], `${tag}: g then 1 = My trades`);
         await page.keyboard.press('g'); await page.keyboard.press('5');
         assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.selected), ended[0].k, `${tag}: g then 5 = Ended today (T-846: Watching is lane 4 of the one list)`);
         await page.waitForSelector('.dv-case .dv-factcard[data-step="alert"]');   // T-886: a fact card (was the step box)
@@ -745,7 +746,7 @@ C('T-612', async () => {
         page.on('pageerror', e => errors.push(`T-612 1180: ${e}`));
         await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
         await page.waitForSelector('#desk-v2 .dv-row[data-key="q:25100"]');
-        assert.deepEqual(await page.locator('.dv-list .dv-lane').evaluateAll(ns => ns.map(n => n.dataset.lane)), ['active', 'waiting', 'approve', 'watching', 'ended'], 'T-612 1180: stacked order');
+        assert.deepEqual(await page.locator('.dv-list .dv-lane').evaluateAll(ns => ns.map(n => n.dataset.lane)), ['active', 'approve', 'waiting', 'watching', 'ended'], 'T-612 1180: stacked order');
         assert.equal(await page.locator('.dv-lanefold:visible').count(), 0, 'T-612 1180: no fold buttons in the stacked layout');
         await ctx.close();
       }
@@ -1108,7 +1109,7 @@ C('T-525', async () => {
         if (!contract) assert.match(st[1][1], /No contract on this card/, 'T-525: plan card says no contract');
         assert.match(await modal.locator('.dw-mvals').textContent(), /\((index|stock)\).*Stop \((premium|index)\).*Target 1 \((premium|index)\)/, `T-525: ${key} modal header labels each value`);
         if (deskKey === 'q:25100') {
-          assert.equal(await modal.locator('.dw-mdecbar button', {hasText: /^Approve$/}).count(), 1, 'T-525: approvable card: the modal shows the decision bar');
+          assert.equal(await modal.locator('.dw-mdecbar button', {hasText: /^Track this trade$/}).count(), 1, 'T-525: approvable card: the modal shows the decision bar');
           await page.screenshot({path: path.join(SHOTS, 'desk-cards-modal-idea.png')});
         } else assert.equal(await modal.locator('.dw-mdecbar').count(), 0, `T-525: ${key} not approvable: no decision bar`);
         if (key === 'wl:i-s1') await page.screenshot({path: path.join(SHOTS, 'desk-cards-modal-approaching.png')});
@@ -1346,9 +1347,9 @@ C('T-863', async () => {
       // T-606: on the wide desk the left list holds To approve + waiting, the right column My trades, Watching, Done today
       // (document order: the right column comes first in the DOM); the phone keeps the five lanes in the list
       // T-612: the wide desk's left list = the idea lifecycle; the right column holds Watching
-      if (phone) assert.deepEqual(lanes, ['active', 'waiting', 'approve', 'watching', 'ended']);
+      if (phone) assert.deepEqual(lanes, ['active', 'approve', 'waiting', 'watching', 'ended']);
       else {
-        assert.deepEqual(await page.locator('.dv-list .dv-lane').evaluateAll(ns => ns.map(n => n.dataset.lane)), ['approve', 'waiting', 'active', 'watching', 'ended'], `${tag}: T-846 one list holds every lane`);
+        assert.deepEqual(await page.locator('.dv-list .dv-lane').evaluateAll(ns => ns.map(n => n.dataset.lane)), ['active', 'approve', 'waiting', 'watching', 'ended'], `${tag}: T-846 one list holds every lane`);
         assert.deepEqual(await page.locator('.dv-right .dv-lane').evaluateAll(ns => ns.map(n => n.dataset.lane)), [], `${tag}: T-846 no lane outside the list`);
       }
       const keys = await page.locator('.dv-row').evaluateAll(ns => ns.map(n => n.dataset.key));
@@ -1548,7 +1549,7 @@ C('T-863', async () => {
         assert.equal(await page.evaluate(() => window.MIA_DESK_V2.state.filter), 'all');
         // ideas: Approve only on a DECIDE row, never on BLOCKED / HELD / watch / pick / observed
         await page.locator('.dv-row[data-key="q:25100"]').click();
-        const approveCount = () => page.locator('.dv-step[data-step="decision"] button', {hasText: /^Approve/}).count();
+        const approveCount = () => page.locator('.dv-step[data-step="decision"] button', {hasText: /^Track this trade/}).count();
         assert.equal(await approveCount(), 1);
         // T-852: a PASS card whose only UNAVAILABLE check is informational (no backtest statistics) reads DECIDE
         assert.match(await page.locator('.dv-row[data-key="q:25100"]').getAttribute('aria-label'), /DECIDE/, 'T-852: an informational UNAVAILABLE check never relabels a PASS card');
@@ -1594,7 +1595,7 @@ C('T-863', async () => {
         assert.deepEqual(await page.locator('.dv-step[data-step="idea"] .dv-cards dt').allTextContents(), ['Trigger ₹', 'Stop ₹', 'Target ₹', 'Distance now', 'Score']);
         assert.equal(await page.locator('.dv-step[data-state="na"]:visible, .dv-box[data-state="na"], .dv-boxchip[data-state="na"]').count(), 0, 'no N/A cards on a pick (T-611: their step bodies stay closed inside the case file)');
         // T-886 spec 3: the N/A sentence is the tooltip of one muted "Observe-only" chip in the ticket's basis row
-        assert.equal(await page.locator('.dv-ticket [data-testid="na-chip"]').textContent(), 'Observe-only');
+        assert.equal(await page.locator('.dv-ticket [data-testid="na-chip"]').textContent(), 'Watch only');
         assert.match(await page.locator('.dv-ticket [data-testid="na-chip"]').getAttribute('title'), /^Steps 3–6 · Evidence, risk, decision and your trade don't apply to a watch-only pick\.$/);
         if (await page.locator('#desk-ai.is-min').count()) await page.locator('#desk-ai .dai-top button', {hasText: 'Show'}).click();   // T-886 step 10: one line until opened
         await page.waitForSelector('#desk-ai [data-testid="ai-own"]', {timeout: 3000});
@@ -1965,7 +1966,7 @@ C('T-590', async () => {
 
     await page.locator('.dv-row[data-key="q:25100"]').click();
     const decisionState = page.locator('.dv-hdec .dv-state');
-    await page.locator('.dv-hdec button', {hasText: /^Approve$/}).click();
+    await page.locator('.dv-hdec button', {hasText: /^Track this trade$/}).click();
     await approveArrived;
     await page.evaluate(() => new Promise(requestAnimationFrame));
     assert.doesNotMatch(await decisionState.textContent(), /✓|APPROVED/, 'T-590 approval is not shown before the server answers');
@@ -2020,7 +2021,7 @@ C('T-976', async () => {
     for (const re of [/Exit bid 2\.25 · as of \d\d:/, /Exit ask 2\.33 · as of \d\d:/, /Exit spread 3\.5% of premium · as of/, /Exit volume 2 lots · as of/, /Exit OI 48 lots · as of/, /Last trade 11 min ago at \d\d:\d\d · as of \d\d:/]) {
       assert.match(ev, re, `T-976 exit fact ${re}: ${ev}`);
     }
-    assert.equal(await page.locator('.dv-hdec button', {hasText: /^Approve/}).count(), 0, 'T-976: no Approve on a watch-only card');
+    assert.equal(await page.locator('.dv-hdec button', {hasText: /^Track this trade/}).count(), 0, 'T-976: no Approve on a watch-only card');
     assert.match((await page.locator('.dv-step[data-step="decision"]').innerText()).replace(/\s+/g, ' '), /Watch only, not an entry: hard to exit/);
     await page.screenshot({path: path.join(SHOTS, 't976-watch-only-card.png')});
     const p2 = page.locator('.dv-row[data-key="pos:p2"]');
@@ -2136,6 +2137,30 @@ async function run(part, names) {
     console.log(`${part}: all assertions passed (${names.length} cases); screenshots in ${SHOTS}`);
   } finally { await browser.close(); server.close(); }
 }
+C('T-1026', async () => {
+  // T-1026 (owner 18 Oct): desk v2 switched off the old dashboard poll, so the strip copied never-filled header fields and
+  // NIFTY / BANKNIFTY read '—' all day. They now come from today's plan (fixture: market closed, last session's values).
+  const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+  const page = await ctx.newPage();
+  page.on('pageerror', e => errors.push(`T-1026: ${e}`));
+  await page.route('**/api/orchestrator/premarket-plan*', async route => {
+    const body = await (await route.fetch()).json().catch(() => ({}));
+    body.backdrop = {...(body.backdrop || {}), indices: {
+      NIFTY: {symbol: 'NIFTY', spot: 23146.15, pdc: 22997.35, source: 'KITE_CLOSED', as_of: '2026-10-16T15:30:00+05:30', stale: true},
+      BANKNIFTY: {symbol: 'BANKNIFTY', spot: 55844, pdc: 55810.5, source: 'KITE_CLOSED', as_of: '2026-10-16T15:30:00+05:30', stale: true}}};
+    return route.fulfill({json: body});
+  });
+  try {
+    await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+    await page.waitForFunction(() => /23,146\.15/.test(document.querySelector('#desk-v2 .dv-strip')?.textContent || ''), null, {timeout: 20000});
+    const strip = await page.evaluate(() => [...document.querySelectorAll('#desk-v2 .dv-strip .dv-q')].slice(0, 2)
+      .map(q => ({text: q.textContent, closed: q.dataset.closed, title: q.title})));
+    assert.match(strip[0].text, /NIFTY23,146\.15\+148\.80 closed/, `T-1026 NIFTY shows the last close: ${JSON.stringify(strip[0])}`);
+    assert.match(strip[1].text, /BANKNIFTY55,844(\.00)?\+33\.50 closed/, `T-1026 BANKNIFTY shows the last close: ${JSON.stringify(strip[1])}`);
+    assert.ok(strip.every(q => q.closed === '1' && /market closed/.test(q.title) && /KITE_CLOSED/.test(q.title)), `T-1026 closed values are labelled: ${JSON.stringify(strip)}`);
+  } finally { await ctx.close(); }
+});
+
 module.exports = {caseNames: () => CASES.map(c => c.name), run};
 if (require.main === module) {   // node tests/e2e/desk-v2-cases.cjs --list: the registered names (the T-883 guard reads them)
   if (process.argv.includes('--list')) console.log(JSON.stringify(CASES.map(c => c.name)));

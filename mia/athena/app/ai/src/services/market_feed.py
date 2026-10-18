@@ -311,6 +311,11 @@ def _ensure_db() -> None:
                         conn.execute(f"ALTER TABLE news_history ADD COLUMN {col} {typedef}")
                     except Exception:
                         pass  # column already exists
+                # the 72 h hydrate / newest-N reads and the retention DELETE all filter and sort on
+                # (captured_at, id); without this index they scanned and sorted every row of the 88k-row table.
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_news_history_captured ON news_history(captured_at, id)"
+                )
                 conn.execute(
                     """
                     CREATE TABLE IF NOT EXISTS ingestion_runs (

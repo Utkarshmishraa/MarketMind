@@ -65,6 +65,14 @@ export async function mockBackends(page: Page, monitor = MONITOR) {
     })}));
   });
   await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill(json(INDICES)));
+  // T-1017: the day line of each index tile (fixture 5-minute closes, deterministic)
+  await page.route('**/mia-backend/athena/zerodha/candles/history*', route => {
+    const sym = new URL(route.request().url()).searchParams.get('symbol') || '';
+    const row = INDICES.indices.find(r => r.symbol === sym);
+    const base = row ? row.previous_close : 100, end = row ? row.last : 100;
+    return route.fulfill(json({candles: Array.from({length: 30}, (_, i) => ({time: 1759896000 + i * 300,
+      close: Number((base + (end - base) * (i / 29) + Math.sin(i / 3) * (Math.abs(end - base) * 0.2)).toFixed(2))}))}));
+  });
   await page.route('**/mia-backend/orchestrator/api/orchestrator/monitor*', route => route.fulfill(json(monitor)));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/alerts/acks*', route => route.fulfill(json({acks: []})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-budget*', route => route.fulfill(json({daily_budget_rupees: null, one_r: null, confirmed: false, equity: 300000, live_cash: 152340.5})));   // T-882 facts-only shape
@@ -494,3 +502,30 @@ for (const state of [
     await expect(main.getByText('On a phone the heatmap, sectors and research are hidden; open on the PC.', {exact: true})).toBeVisible();
   });
 }
+
+// T-1017 (owner 18 Oct): the index tiles carry the day's spot line, and picking another index keeps the companies map on
+// screen (dimmed, 'Loading … companies') until the new list replaces it: the old page emptied it to a skeleton (flicker).
+test('T-1017 index tiles show the day line and switching index never blanks the companies map', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+  let release: () => void = () => {};
+  const held = new Promise<void>(r => { release = r; });
+  await page.route('**/mia-backend/athena/broker/kite/dashboard/members*', async route => {
+    if (new URL(route.request().url()).searchParams.get('symbol') === 'NIFTY BANK') await held;   // the new list is slow
+    return route.fallback();
+  });
+  await page.goto('/dashboard?dash=v2');
+  const sparks = page.locator('[data-testid="idx-spark"][data-state="line"]');
+  await expect(sparks).toHaveCount(4, {timeout: 30_000});
+  expect(Number(await sparks.first().getAttribute('data-points'))).toBe(30);
+  const heat = page.locator('[data-region="heat"]');
+  await expect(heat.locator('button').filter({hasText: 'RELIANCE'}).first()).toBeVisible();
+  await page.locator('[data-region="idx"] button').filter({hasText: /BANK/}).first().click();
+  await expect(page.getByTestId('heat-switching')).toContainText('Loading NIFTY BANK companies');
+  await expect(heat.locator('button').filter({hasText: 'RELIANCE'}).first(), 'the current map stays while the next loads').toBeVisible();
+  await expect(heat.getByRole('status', {name: 'Loading companies'})).toHaveCount(0);   // no skeleton
+  release();
+  await expect(heat.getByRole('heading', {name: 'NIFTY BANK companies'})).toBeVisible();
+  await expect(page.getByTestId('heat-switching')).toHaveCount(0);
+});

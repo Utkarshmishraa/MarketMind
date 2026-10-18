@@ -290,6 +290,50 @@ async def gather(service, req: dict, now: datetime | None = None) -> tuple[Daily
     return ctx, spot, source, notes
 
 
+def approved_plan(store, position_id) -> dict | None:
+    """AT-1 (T-1036, approve-to-track): the plan of the idea a position is ENTERED-linked to (the trader approved it and
+    bought it). A tracked trade is watched on that plan's stop and targets; without it the Tracker recomputed generic
+    rule levels from the fill, so one trade was alerted on two different stops (T-1005 / R-109). None when the position
+    is not linked or the idea has no usable levels."""
+    if not position_id or store is None:
+        return None
+    for link in store.links(states=("ENTERED",)):
+        if str(link.get("position_id") or "") != str(position_id):
+            continue
+        idea = store.idea(link["idea_id"], events="none") or {}
+        stop = _num(idea.get("stop"))
+        targets = [t for t in (_num(x) for x in (idea.get("targets") or [])) if t is not None]
+        if stop is None or stop <= 0 or not targets:
+            return None
+        return {"stop": stop, "targets": targets, "idea_id": link["idea_id"], "link_id": link["link_id"],
+                "underlying_invalidation": _num(idea.get("underlying_invalidation"))}
+    return None
+
+
+def apply_plan(out: dict, plan: dict, req: dict, *, params: dict | None = None,
+               risk: tuple[dict, str | None] | None = None, now: datetime | None = None) -> dict:
+    """AT-1: replace the rule levels with the approved plan's (risk and the option trailing step recomputed on them)."""
+    norm, _ = validate(req)
+    params = params or load_params()
+    risk_cfg, risk_version = risk or risk_gate.load_config()
+    entry = norm["entry"]
+    out.update(stop=plan["stop"], targets=list(plan["targets"]), basis="APPROVED_PLAN", idea_id=plan["idea_id"],
+               link_id=plan["link_id"], method=f"approved plan of idea {plan['idea_id']} (the levels you approved; "
+               "your own stop on the position still wins in the Tracker)")
+    if plan.get("underlying_invalidation") is not None:
+        out["underlying_invalidation"] = plan["underlying_invalidation"]
+    if norm["kind"] == "OPTION" and entry:
+        out["trailing"] = trailing_step(entry, plan["stop"], list(plan["targets"]), params["staged"], norm["trail_state"],
+                                        now or datetime.now(timezone.utc))
+    if entry:
+        out["risk"] = risk_block(entry, plan["stop"], list(plan["targets"]), norm["quantity"], norm["lot_size"], risk_cfg,
+                                 risk_version, None, None)
+        out["risk_config_version"] = risk_version
+        out["status"] = "AVAILABLE"
+        out["reasons"] = []
+    return out
+
+
 async def levels_for(service, req: dict) -> dict:
     now = datetime.now(timezone.utc)
     try:
@@ -306,4 +350,13 @@ async def levels_for(service, req: dict) -> dict:
         log.warning("personal_levels_timeframe_unavailable error=%s", type(exc).__name__)
     out = compute(req, ctx=ctx, spot=spot, spot_source=source, now=now, setup_timeframe=timeframe)
     out["notes"] = notes
+    out.setdefault("basis", "RULE_LEVELS")
+    try:   # AT-1: a trade the trader approved and entered is tracked on that approved plan
+        import asyncio
+        plan = await asyncio.to_thread(approved_plan, getattr(service, "store", None), req.get("position_id"))
+    except Exception as exc:  # noqa: BLE001 - a lookup failure keeps the rule levels, stated
+        log.warning("personal_levels_plan_lookup_failed error=%s", type(exc).__name__)
+        plan = None
+    if plan:
+        apply_plan(out, plan, req, now=now)
     return out

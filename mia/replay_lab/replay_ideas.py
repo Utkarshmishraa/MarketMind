@@ -164,8 +164,12 @@ def _kite_blackout(now: datetime | None = None) -> bool:
 
 
 async def run(sessions: list[date], fetch_missing: bool = True, persist: bool = True,
-              warmup_sessions: int = 5) -> dict:
-    """Simulate warm-up sessions first so ideas already open when the window starts are carried in."""
+              warmup_sessions: int = 5, database: Path | None = None, report_dir: Path | None = None) -> dict:
+    """Simulate warm-up sessions first so ideas already open when the window starts are carried in.
+
+    ``database`` (T-1027): persist into this SQLite file instead of the configured replay database (the alert check
+    passes a fresh temporary file so a check never touches a shared store); ``report_dir``: where the replay report
+    goes (default the reports home). Both default to the previous behaviour."""
     gate = test_mode_status()
     if persist and not gate["active"]:
         raise SystemExit(f"Test mode is not active ({gate['reason']}); see {gate['settings_file']}")
@@ -279,14 +283,15 @@ async def run(sessions: list[date], fetch_missing: bool = True, persist: bool = 
             "sell": [f"{r['rank']}. {r['symbol']} ({r['family']}, score {r['score']})" for r in ranked["sell"]],
             "candidates": ranked["all_candidates"]}
     if persist:
-        store = IdeaStore(Path(gate["database"]), "REPLAY")
+        store = IdeaStore(Path(database) if database is not None else Path(gate["database"]), "REPLAY")
         store.initialize()
         store.clear_replay({"BREAKOUT", "PULLBACK", "POSITIONAL_FOLLOWUP", "INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN"})
         created = store.save_ideas(ideas, label=gate["label"])
         report["inbox_items_created"] = len(created)
-    REPORTS.mkdir(parents=True, exist_ok=True)
+    target = Path(report_dir) if report_dir is not None else REPORTS
+    target.mkdir(parents=True, exist_ok=True)
     name = f"replay_{min(sessions)}_{max(sessions)}"
-    (REPORTS / f"{name}.json").write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
+    (target / f"{name}.json").write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
     return report
 
 

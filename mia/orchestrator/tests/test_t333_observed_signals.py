@@ -82,7 +82,7 @@ def test_ce_status_transitions_and_levels(live):
     s = one(v, "ce000001")
     assert s["status"] == "WATCHING" and s["tracking"] is None and s["tracking_reason"] == "SIGNAL_BAR_NOT_CLOSED"
     assert (s["entry"], s["stop"], s["target_1r"], s["target_1_5r"]) == (100.0, 99.0, 101.0, 101.5)
-    assert s["approvable"] is False and s["label_text"] == "UNPROVEN · observe-only · not approvable"
+    assert s["approvable"] is False and s["label_text"] == "UNPROVEN · watch only · not trackable"
     assert s["time_exit_at"].startswith("2026-10-06T14:30") and s["signal_at"].startswith("2026-10-06T10:25")
     assert s["why"] == "5m close above 15m EMA200" and s["family"] == "INTRADAY_44EMA_PULLBACK" and s["side"] == "CE"
     s = one(step(svc, feed, OPEN_AT + timedelta(minutes=1), 100.3), "ce000001")
@@ -195,7 +195,7 @@ def test_lists_only_observed_newest_first_and_empty_table(live):
     add(live, "b0000004", bar_open="2026-10-06T10:15:00+05:30", status="blocked")
     v = asyncio.run(svc.view())
     assert [s["id"] for s in v["signals"]] == ["o0000002", "o0000001"]
-    assert v["approvable"] is False and v["mode"] == "observe" and "not approvable" in v["notice"]
+    assert v["approvable"] is False and v["mode"] == "observe" and "not trackable" in v["notice"]
 
 
 def test_missing_table_is_an_empty_board(tmp_path):

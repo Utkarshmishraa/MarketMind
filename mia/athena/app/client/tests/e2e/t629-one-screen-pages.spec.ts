@@ -61,7 +61,7 @@ test('T-985 System combines readiness, services, nightly jobs, and settings on o
   await expect(root.getByRole('heading', {name: 'Settings'})).toBeVisible();
   await expect(root.getByText('Today\'s checks')).toBeVisible();
   const services = root.locator('[data-system-section="services"]');
-  await services.locator(':scope > summary').click();
+  await expect(services, 'T-1022: services start open, no click needed').toHaveAttribute('open', '');
   await expect(services.getByText('Service 21', {exact: true})).toBeVisible();
   await expect(services).toContainText('Backtest results are from 7 Oct 2026');
   expect(pageErrors, 'System renders without browser errors').toEqual([]);
@@ -112,13 +112,13 @@ test('T-629 News keeps filters and the newest fixture story on one screen at 136
   await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
   await mockReadOnlyBackends(page);
   await page.goto('/news');
-  const root = page.getByRole('heading', {name: 'Market news'}).locator('xpath=ancestor::main[1]');
+  const root = page.getByRole('heading', {name: 'News'}).locator('xpath=ancestor::main[1]');
   await expect(root).toBeVisible();
   await expect(root.getByLabel('Publication window')).toBeVisible();
   await expect(root.getByRole('region', {name: 'News feed'})).toBeVisible();
   await expect(root.getByRole('link', {name: 'Market update 1: NIFTY and rate context', exact: true})).toBeVisible();
   const bounds = await page.evaluate(() => {
-    const heading = Array.from(document.querySelectorAll('h1')).find(item => item.textContent?.includes('Market news'));
+    const heading = Array.from(document.querySelectorAll('h1')).find(item => item.textContent?.trim() === 'News');   // T-1011: one name per page
     const root = heading?.closest('main') as HTMLElement;
     return {documentHeight: document.documentElement.scrollHeight, bottom: root.getBoundingClientRect().bottom,
       scrollHeight: root.scrollHeight, clientHeight: root.clientHeight};

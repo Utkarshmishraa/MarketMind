@@ -292,6 +292,7 @@ async function layout(page: Page) {
       if (fs < 12) small.push(`${el.tagName} ${fs}px ${n.textContent.trim().slice(0, 30)}`);
     }
     return {rail: box(root.querySelector('nav[aria-label="Symbols"]')), context: box(root.querySelector('aside[aria-label="Context"]')),
+      mainScroll: main.scrollHeight > main.clientHeight + 1 ? `${main.scrollHeight}>${main.clientHeight}` : '',   // T-1020
       grid: box(grid), toolbar: box(toolbar), status: status ? box(status) : null, frame: box(frame), root: box(root), texts, scrollers, wide, minFont, small,
       docWide: document.documentElement.scrollWidth > innerWidth + 1, vw: innerWidth};
   });
@@ -304,7 +305,7 @@ for (const [width, height] of [[1536, 730], [1673, 908], [1280, 720], [1920, 108
     await mockBackends(page);
     await page.goto('/chart?chart=v2');
     await expect(page.getByTestId('chart-v2')).toBeVisible({timeout: 60_000});
-    await expect(page.getByRole('heading', {level: 1, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 30_000});
+    await expect(page.getByTestId('chart-v2-toolbar').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 30_000});
     await expect(page.getByTestId('chart-v2-legend')).toContainText('closed', {timeout: 30_000});
     await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});   // dev-only error overlay
     await page.mouse.move(0, 0);
@@ -322,15 +323,12 @@ for (const [width, height] of [[1536, 730], [1673, 908], [1280, 720], [1920, 108
 
     // the chart starts directly under its compact toolbar
     expect(f.frame.top - f.toolbar.bottom, 'toolbar bottom -> chart top (brief: ~60 px; the old layout had 52-96 px of text here)').toBeLessThanOrEqual(30);
-    // side panels wider than before, each 22-26% of the content width; the chart keeps a legible size
-    expect(f.rail.width).toBeGreaterThan(BEFORE.rail + 20);
-    expect(f.context.width).toBeGreaterThanOrEqual(BEFORE.context);
-    if (width >= 1536) {
-      for (const side of [f.rail, f.context]) {
-        expect(side.width / f.grid.width).toBeGreaterThanOrEqual(0.22);
-        expect(side.width / f.grid.width).toBeLessThanOrEqual(0.26);
-      }
-    }
+    // T-1020 (owner 18 Oct, replaces the 9 Oct 'wider side panels' rule): the side panels took too much space; they stay
+    // usable (rail >= 180 px, context >= 210 px) but at most 20% each, and the chart gets at least 60% of the width
+    expect(f.rail.width).toBeGreaterThanOrEqual(180);
+    expect(f.context.width).toBeGreaterThanOrEqual(210);
+    for (const side of [f.rail, f.context]) expect(side.width / f.grid.width).toBeLessThanOrEqual(0.2);
+    expect(f.frame.width / f.grid.width, 'the chart gets most of the width').toBeGreaterThanOrEqual(0.6);
     expect(f.frame.width, 'chart width').toBeGreaterThanOrEqual(600);
     expect(f.frame.height, 'chart height').toBeGreaterThanOrEqual(height >= 900 ? 480 : 280);
     if (width === 1536 && height === 730) {
@@ -339,6 +337,9 @@ for (const [width, height] of [[1536, 730], [1673, 908], [1280, 720], [1920, 108
       expect(f.frame.height, 'laptop chart canvas is at least 470 px high').toBeGreaterThanOrEqual(470);
     }
     expect(f.frame.bottom, 'chart fits the screen').toBeLessThanOrEqual(height + 1);
+    // T-1020 (owner 18 Oct): the chart column never shows its own scroll bar, and the controls fit one compact row
+    expect(f.mainScroll, 'the chart column does not scroll').toBe('');
+    if (width >= 1366) expect(f.toolbar.height, 'chart controls fit one row from 1366 px (the owner screen sizes)').toBeLessThanOrEqual(40);
     // every explanatory text block sits below the chart
     for (const id of ['chart-v2-legend', 'chart-v2-readout', 'tf-reason', 'disclaimer']) {
       expect(f.texts[id], `${id} rendered`).toBeDefined();
@@ -388,7 +389,7 @@ for (const [width, height] of VISUAL_SIZES) {
     await page.clock.setFixedTime(new Date(AT));
     await mockBackends(page);
     await page.goto('/chart?chart=v2');
-    await expect(page.getByRole('heading', {level: 1, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 60_000});
+    await expect(page.getByTestId('chart-v2-toolbar').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 60_000});
     await expect(page.getByTestId('chart-v2-legend')).toContainText('closed', {timeout: 30_000});
     await expectScreen(page, `live-chart-${width}x${height}`);
   });

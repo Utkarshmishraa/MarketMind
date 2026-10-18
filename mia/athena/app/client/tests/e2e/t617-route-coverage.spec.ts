@@ -236,7 +236,7 @@ test('T-985 settings are searchable on the unified System page', async ({page}) 
   await page.clock.setFixedTime(new Date('2026-10-08T10:00:00+05:30'));
   await page.goto('/system', {waitUntil: 'domcontentloaded'});
   const settings = page.locator('[data-system-section="settings"]');
-  await settings.locator('summary').click();
+  await expect(settings, 'T-1022: sections start open').toHaveAttribute('open', '');
   await settings.getByRole('searchbox', {name: 'Search settings'}).fill('SIMULATED');
   await expect(settings.getByText('SIMULATED', {exact: true})).toBeVisible();
   await expect(settings.getByText('MARKET_DATA_MODE', {exact: true})).toHaveCount(0);

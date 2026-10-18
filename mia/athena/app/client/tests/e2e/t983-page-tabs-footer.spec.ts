@@ -28,7 +28,7 @@ async function useFixtures(page: import('@playwright/test').Page) {
 test('desktop navigation has nine page tabs and the clock, with no More dropdown at 1366 or 1673', async ({page}) => {
   await useFixtures(page);
   const expectedTabs = [
-    ['Dashboard', 'Dashboard'], ['Desk', 'Desk'], ['Trades', 'Trades'], ['Market insight', 'Insight'],
+    ['Dashboard', 'Dashboard'], ['Desk', 'Desk'], ['Trades', 'Trades'], ['Insight', 'Insight'],
     ['Charts', 'Charts'], ['News', 'News'], ['Backtest', 'Backtest'], ['System', 'System'], ['Development board', 'Development board'],
   ];
   for (const width of [1280, 1366, 1673]) {
@@ -316,7 +316,7 @@ test('phone uses a compact page menu and keeps the footer visible', async ({page
   await menu.click();
   const dialog = page.getByRole('dialog', {name: 'Pages'});
   await expect(dialog.getByRole('link', {name: 'Trades', exact: true})).toBeVisible();
-  await expect(dialog.getByRole('link', {name: 'Market insight', exact: true})).toBeVisible();
+  await expect(dialog.getByRole('link', {name: 'Insight', exact: true})).toBeVisible();
   for (const label of ['Portfolio', 'System']) {
     await expect(dialog.getByRole('link', {name: label, exact: true})).toBeVisible();
   }

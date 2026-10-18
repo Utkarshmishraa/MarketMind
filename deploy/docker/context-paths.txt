@@ -1,0 +1,12 @@
+# T-1025: the ONE list of committed paths that go into the Docker build context. Run-Docker.ps1 (Windows deploy) and
+# run-docker.sh (Linux deploy and the release gate) both read this file from the commit being built, so a path is added
+# or removed here once. Plain lines are paths for `git archive`; `re:` lines are regular expressions matched against the
+# committed files under docs/ (the runtime docs the UI reads). Nothing else from the repository enters an image.
+mia
+aiad/src
+aiad/pyproject.toml
+aiad/apps/web
+re:^docs/BOARD\.md$
+re:^docs/designs/ux-register\.json$
+re:^docs/designs/[^/]+\.md$
+re:^docs/designs/design-system/tokens\.json$

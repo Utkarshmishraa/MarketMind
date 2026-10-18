@@ -122,11 +122,17 @@ build_context() {  # unpack mia/ plus the UI's runtime docs at $sha into $CONTEX
         [[ ! -e "$root" ]] || die "Docker context is incomplete at $root; preserve it for inspection"
         refuse_unsafe_paths "$sha"
         mkdir -p "$root"
-        local docs
-        docs="$(git -C "$REPO_ROOT" ls-tree -r --name-only "$sha" -- docs/BOARD.md docs/designs \
-            | grep -E '^docs/BOARD\.md$|^docs/designs/ux-register\.json$|^docs/designs/[^/]+\.md$|^docs/designs/design-system/tokens\.json$' || true)"
-        # shellcheck disable=SC2086 # docs is a newline-separated list of committed paths without spaces
-        git -C "$REPO_ROOT" archive --format=tar "$sha" -- mia aiad/src aiad/pyproject.toml aiad/apps/web $docs | tar -x -C "$root"   # T-795: + AIAD
+        local spec paths docs pattern
+        # T-1025: the one path list (deploy/docker/context-paths.txt) read from the commit being built; a commit from
+        # before that file falls back to the list it would have used
+        spec="$(git -C "$REPO_ROOT" show "$sha:deploy/docker/context-paths.txt" 2>/dev/null \
+            || printf '%s\n' mia aiad/src aiad/pyproject.toml aiad/apps/web 're:^docs/BOARD\.md$' 're:^docs/designs/ux-register\.json$' \
+                're:^docs/designs/[^/]+\.md$' 're:^docs/designs/design-system/tokens\.json$')"
+        paths="$(printf '%s\n' "$spec" | grep -vE '^[[:space:]]*(#|$)' | grep -v '^re:' || true)"
+        pattern="$(printf '%s\n' "$spec" | sed -n 's/^re://p' | paste -sd'|' -)"
+        docs="$(git -C "$REPO_ROOT" ls-tree -r --name-only "$sha" -- docs | grep -E "${pattern:-^$}" || true)"
+        # shellcheck disable=SC2086 # paths and docs are newline-separated committed paths without spaces
+        git -C "$REPO_ROOT" archive --format=tar "$sha" -- $paths $docs | tar -x -C "$root"
         mkdir -p "$root/mia/docs"
         [[ ! -f "$root/docs/BOARD.md" ]] || cp "$root/docs/BOARD.md" "$root/mia/docs/"
         [[ ! -d "$root/docs/designs" ]] || cp -R "$root/docs/designs" "$root/mia/docs/"

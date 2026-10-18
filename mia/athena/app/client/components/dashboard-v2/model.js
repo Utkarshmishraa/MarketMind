@@ -317,10 +317,10 @@ export function deskSummary(monitor, acks, now, {monitorError = '', acksError = 
 /** Readiness as one line owned by Session control (review must-fix 2); never duplicated here. */
 export function readinessLine(today, error = '') {
   const checks = Array.isArray(today?.checks) ? today.checks : null;
-  if (!checks) return {text: `Checks ${UNAVAILABLE} · ${error || 'session checks unreadable'}`, tone: 'critical'};
+  if (!checks) return {text: `System ${UNAVAILABLE} · ${error || 'session checks unreadable'}`, tone: 'critical'};
   const pass = checks.filter(c => c.status === 'PASS').length;
   const bad = checks.find(c => c.status === 'FAIL') || checks.find(c => c.status !== 'PASS');
-  return {text: `Checks ${pass}/${checks.length}${bad ? ` · ${bad.name} ${bad.status}` : ' · all pass'}`,
+  return {text: `System ${pass}/${checks.length}${bad ? ` · ${bad.name} ${bad.status}` : ' · all pass'}`,
     tone: checks.some(c => c.status === 'FAIL') ? 'critical' : bad ? 'action' : 'ok'};
 }
 

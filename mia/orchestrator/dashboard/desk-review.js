@@ -24,7 +24,7 @@
     {id: 'replay', title: 'Day replay', blurb: 'NIFTY day replay from Kite candles against the recorded decisions. The chart opens when you load a session.'},
     {id: 'test', title: 'TEST runs', blurb: 'Historical replay of recorded sessions: TEST data, never forwarded, never approvable.'},
     {id: 'paper', title: 'Paper ideas', blurb: 'MIA\'s recorded rule ideas (paper), the watchlist and the daily scan. Not your trades.'},
-    {id: 'scanner', title: 'Scanner', blurb: 'Rising / falling stocks and price-action tags; per-stock indicators. UNPROVEN, observe-only, not alerts.'},
+    {id: 'scanner', title: 'Scanner', blurb: 'Rising / falling stocks and price-action tags; per-stock indicators. UNPROVEN, watch only, not alerts.'},
     {id: 'markets', title: 'Markets (watch)', blurb: 'Manual watch charts for an index, a stock or a listed contract. Watching is never approval.'},
     {id: 'diagnostics', title: 'Diagnostics', blurb: 'Signal engine, the decision engine\'s evidence cards and the decision audit trail.'},
     {id: 'operations', title: 'Operations', blurb: 'Release readiness, service health, after-close batches and service performance.'},
@@ -48,7 +48,7 @@
     ['Active trades table (name, side, qty, LTP, P&L, stop, T1, verdict, last alert)', 'desk', 'lane Active (open positions; no P&L on the desk, T-612) + case file box 6'],
     ['Closed today', 'desk', 'Review › Your closed trades (closed trades left the desk, T-612)'],
     ['Approved, waiting (I took this / Skip)', 'desk', 'lane Approved · waiting; step 6'],
-    ['Approval queue rows, chips, Blocked, Held, show more', 'desk', 'lane To approve (chips; "+N more (older)")'],
+    ['Approval queue rows, chips, Blocked, Held, show more', 'desk', 'lane To decide (chips; "+N more (older)")'],
     ['Approval card (quote, sizing, gate, backtest, Insight, reasons, invalidation, notification text, override)', 'desk', 'case header and steps 2-5; side card market context'],
     ['TEST backlog in the queue', 'desk', 'TEST data mode (hatched rows, never approvable)'],
     ['Queue history (decided today)', 'desk', 'lane Ended today (time order, label, time and reason; T-612.4)'],
@@ -56,7 +56,7 @@
     ['Alerts feed rows, info summary, Ack, snooze menu', 'desk', 'row marks, "this row\'s events", Info filter; Acknowledge / Snooze in step 1; a, s keys'],
     ['Acknowledge all', 'desk', 'Shift+A (ACTION only; CRITICAL one by one)'],
     ['Flood-mode note and grouping', 'desk', 'flood line above the lanes (ACTION grouped by type)'],
-    ['"N more alerts today (cap reached)" line', 'desk', 'To approve: "+N more today (cap reached)"'],
+    ['"N more alerts today (cap reached)" line', 'desk', 'To decide: "+N more today (cap reached)"'],
     ['Alert load meter', 'desk', 'strip Load pill'],
     ['Chart dock', 'desk', 'chart overlay on demand (F / Open chart)'],
     ['Game plan (pre-market plan)', 'desk', 'Watching: Today\'s plan'],
@@ -302,7 +302,7 @@
     const why = [...new Set(pending)];
     return [{k: 'Observed hit rate, all sessions', v: fmt(h.all_sessions)},
       {k: `Observed hit rate, ${view.session || 'session'}`, v: `${fmt(h.session)}${why.length ? ` · ${pending.length} without an outcome yet (${why.join(', ').toLowerCase().replace(/_/g, ' ')})` : ''}`},
-      {k: 'Basis', v: `${h.basis || ''}`.trim() || 'UNPROVEN · observe-only', tone: 'act'}];
+      {k: 'Basis', v: `${h.basis || ''}`.trim() || 'UNPROVEN · watch only', tone: 'act'}];
   };
   const paperIdeaTime = (idea, F) => {
     const events = Array.isArray(idea?.events) ? idea.events : [];
@@ -809,7 +809,7 @@
     const status = el('p', 'dv-note'); status.setAttribute('role', 'status');
     const chips = el('div', 'dv-rtools'), lists = el('div', 'dv-rcols'), ind = el('div'), note = el('p', 'dv-note');
     FILTERS.forEach(([id, label]) => { const b = el('button', 'dv-chip', label); b.type = 'button'; b.dataset.id = id; b.addEventListener('click', () => { filter = id; paint(); }); chips.appendChild(b); });
-    box.append(el('p', 'dv-note', 'UNPROVEN · observe-only · not alerts. Rising / falling = change from the previous close; thresholds are UNCALIBRATED configuration values.'), status, chips, lists, note, ind);
+    box.append(el('p', 'dv-note', 'UNPROVEN · watch only · not alerts. Rising / falling = change from the previous close; thresholds are UNCALIBRATED configuration values.'), status, chips, lists, note, ind);
     function paint() {
       [...chips.children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === filter)));
       if (!data) return;
@@ -877,7 +877,7 @@
       });
       eng.replaceChildren(kvList([{k: 'Status', v: `${h.status || 'DISABLED'}${h.reason ? ` · ${h.reason}` : ''}`, tone: h.status === 'READY' ? '' : 'act'},
         {k: 'Last tick · symbols', v: `${num(h.last_tick_age_s) ? `${h.last_tick_age_s.toFixed(1)} s` : '—'} · ${h.symbols?.ticking ?? 0}/${h.symbols?.subscribed ?? 0}`},
-        {k: 'Signals today', v: `${s.observed ?? 0} observed · ${s.submitted ?? 0} submitted · mode ${observe ? 'OBSERVE' : 'SUBMIT'} · ${observe ? 'UNPROVEN · observe-only' : 'UNPROVEN · UNCALIBRATED'}`}]),
+        {k: 'Signals today', v: `${s.observed ?? 0} observed · ${s.submitted ?? 0} submitted · mode ${observe ? 'OBSERVE' : 'SUBMIT'} · ${observe ? 'UNPROVEN · watch only' : 'UNPROVEN · UNCALIBRATED'}`}]),
       ...(rows.length ? rows : [el('p', 'dv-empty', 'No signals yet today. No alert is better than a false alarm.')]));
     };
     const stopEng = a.POLL.subscribe('/api/orchestrator/signal-engine', 30000, paintEngine, () => paintEngine({health: {status: 'DISABLED', reason: 'ORCHESTRATOR_UNREACHABLE'}}));

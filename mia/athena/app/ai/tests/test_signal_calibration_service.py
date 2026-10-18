@@ -19,7 +19,6 @@ from src.services import wealth_db  # noqa: E402
 
 def _reset_state(monkeypatch, tmp_path):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "news.db"))
-    wealth_db._migrated = False
     scs._PARAM_CACHE = None
     scs._tables_initialized = False
 
