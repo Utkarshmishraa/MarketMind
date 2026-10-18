@@ -7,7 +7,7 @@ const FIXED_NOW = new Date('2026-10-19T11:00:00+05:30');
 const SERVICES = ['Market feed', 'AI service API', 'Orchestrator', 'Trade Tracker', 'Insight data', 'Signal engine',
   'Scheduler', 'AI app', 'Nightly jobs', 'Watchdog'].map((name, i) => ({name, group: 'Services', status: i === 8 ? 'DEGRADED' : 'UP', ms: 10 + i}));
 const JOBS = ['backtest_run', 'fetch_history', 'certify', 'ban_list', 'market_events', 'snapshot', 'reports', 'retention']
-  .map(id => ({id, name: id.replace('_', ' '), status: 'OK', last_run_at: '2026-10-19T01:40:00Z'}));
+  .map(job => ({job, module: `batch.${job}`, session: '2026-10-17', status: 'SUCCESS', started_at: '2026-10-19T01:30:00Z', finished_at: '2026-10-19T01:40:00Z'}));   // the server's own field names
 
 async function mockSystem(page: import('@playwright/test').Page) {
   const appOrigin = new URL(BASE_URL).origin;
@@ -32,6 +32,9 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await mockSystem(page);
     await page.goto('/system');
     await expect(page.locator('[data-system-section="services"]').getByText('Watchdog')).toBeVisible();
+    // the nightly jobs show their names and run times (the page used to read fields the server never sends: blank rows)
+    await expect(page.locator('[data-system-section="services"]').getByText('backtest run', {exact: true})).toBeVisible();
+    await expect(page.locator('[data-system-section="services"]').getByText(/^Last run /).first()).toBeVisible();
 
     const m = await page.evaluate(() => {
       const page = document.querySelector('[data-system-page]') as HTMLElement;

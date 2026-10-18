@@ -1,10 +1,10 @@
-.page { box-sizing: border-box; display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: auto; padding: 10px 14px; color: var(--text); }
+.page { box-sizing: border-box; display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; padding: 10px 14px; color: var(--text); }
 .header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 10px; }   /* T-1022: full width (the 1500 px cap left ~75% of a wide screen) */
 .header h1 { margin: 0; font-size: 20px; }
 .header p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
 .readOnly { flex: none; padding: 4px 9px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 12px; }
-.sections { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 10px; }
-.card { display: flex; flex-direction: column; min-width: 0; min-height: 0; max-width: 100%; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.sections { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; gap: 10px; }   /* T-1022: each column fills the screen height */
+.card { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; max-width: 100%; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .card summary { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 8px 10px; cursor: pointer; list-style: none; }
 .card summary::-webkit-details-marker { display: none; }
 .card summary::before { content: '›'; color: var(--muted); font-size: 20px; transform: rotate(0); }
@@ -12,9 +12,7 @@
 .summaryTitle { min-width: 0; margin: 0; font-size: 14px; font-weight: 650; }
 .freshness { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .info { flex: none; color: var(--muted); cursor: help; }
-.body { flex: 1; min-height: 0; overflow: visible; padding: 0 10px 10px; border-top: 1px solid var(--border); }
-.card[data-system-section='settings'] { max-height: calc(100dvh - 150px); }
-.card[data-system-section='settings'] .body { overflow: auto; }   /* only the long settings list scrolls, inside its column */
+.body { flex: 1; min-height: 0; overflow: auto;   /* scrolls only when its own content overflows, never a fixed short box */ padding: 0 10px 10px; border-top: 1px solid var(--border); }
 .serviceList { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .serviceList, .jobList { display: grid; gap: 5px; margin: 8px 0 0; padding: 0; list-style: none; }
 .serviceList li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 3px 8px; padding: 7px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-raised, var(--background)); }
@@ -36,6 +34,11 @@
 .settingsGroup dl > div { display: flex; justify-content: space-between; gap: 8px; padding: 5px 7px; border-radius: 5px; background: var(--surface-raised, var(--background)); font-size: 12px; }
 .settingsGroup dt { color: var(--muted); }
 .settingsGroup dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+
+/* T-1022: one line per job (name, status, last run) and per service, so the services column fits a 1366x768 screen */
+.jobList li { grid-template-columns: minmax(0, 1fr) auto auto; padding: 4px 8px; }
+.jobList li small { grid-column: auto; white-space: nowrap; }
+.serviceList li { padding: 4px 8px; }
 
 @media (max-width: 900px) {
   .sections { grid-template-columns: repeat(2, minmax(0, 1fr)); }
