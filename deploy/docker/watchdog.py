@@ -178,8 +178,10 @@ def maintenance_active(flag: Path, now: float) -> bool:
 
 # ── side effects ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def _docker(*args: str, timeout: float = 60) -> subprocess.CompletedProcess:
+    # T-1031: on Windows a console child (docker.exe) opens its own window unless told not to
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     return subprocess.run(["docker", *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                          timeout=timeout, check=False)
+                          timeout=timeout, check=False, creationflags=flags)
 
 
 def inspect_project() -> list[dict]:
