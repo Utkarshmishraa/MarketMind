@@ -1,6 +1,38 @@
 import {test, expect, type Page} from './support/test';
 import {BASE_URL} from './support/env';
 import {VISUAL, expectScreen, linuxOnly} from './support/visual';
+import path from 'node:path';
+
+// /settings redirects to /system. Bundle the actual legacy component in memory so
+// its browser capture exercises its CSS and interactions without a production route.
+let legacyHtml: Promise<string> | undefined;
+function legacySettingsFixture() {
+  return legacyHtml ??= (async () => {
+    const {build} = await import('vite');
+    const root = process.cwd();
+    const result = await build({
+      configFile: false, envFile: false, root, logLevel: 'error',
+      esbuild: {jsx: 'automatic'},
+      resolve: {alias: {'@': root}},
+      define: {'process.env': {NODE_ENV: 'production'}},
+      plugins: [{name: 't1057-settings-fixture',
+        resolveId(id) { if (id === 't1057-settings') return '\0t1057-settings'; },
+        load(id) {
+          if (id !== '\0t1057-settings') return;
+          return `import React from 'react'; import {createRoot} from 'react-dom/client';
+            import {LegacySettingsPage} from ${JSON.stringify(path.join(root, 'components/settings/LegacySettingsPage.jsx'))};
+            import ${JSON.stringify(path.join(root, 'app/globals.css'))};
+            createRoot(document.getElementById('fixture')).render(React.createElement(LegacySettingsPage));`;
+        },
+      }],
+      build: {write: false, minify: false, rollupOptions: {input: 't1057-settings', output: {format: 'iife', inlineDynamicImports: true}}},
+    });
+    const output = (Array.isArray(result) ? result[0] : result).output;
+    const js = output.filter(item => item.type === 'chunk').map(item => item.code).join('\n');
+    const css = output.filter(item => item.type === 'asset' && item.fileName.endsWith('.css')).map(item => item.source).join('\n');
+    return `<html><head><style>${css}</style></head><body><p>SIMULATED legacy Settings component fixture</p><div id="fixture"></div><script>${js}</script></body></html>`;
+  })();
+}
 
 async function fixtures(page: Page) {
   await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
@@ -45,8 +77,12 @@ for (const [width, height] of [[1366, 768], [1673, 908]]) {
     linuxOnly();
     await page.setViewportSize({width, height});
     await fixtures(page);
-    await page.goto('/settings?settings=v1');
-    await expect(page.getByText('Try the new Settings layout', {exact: true})).toBeVisible();
+    const html = await legacySettingsFixture();
+    await page.route('**/__t1057-settings', route => route.fulfill({contentType: 'text/html', body: html}));
+    await page.goto('/__t1057-settings');
+    await expect(page.getByRole('heading', {name: 'Settings', exact: true})).toHaveText('Settings');
+    await page.getByRole('button', {name: 'Broker Connections', exact: true}).click();
+    await expect(page.getByText('Broker Connections', {exact: true}).last()).toBeVisible();
     await expectScreen(page, `legacy-settings-${width}x${height}`);
   });
 }

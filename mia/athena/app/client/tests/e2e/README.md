@@ -338,3 +338,8 @@ fully mocked captures cover Portfolio with imported gain/loss rows, the loaded s
 its decision panel, and legacy Settings at 1366x768 and 1673x908. Existing Portfolio captures
 may change where the allocation chart or older actions used literal colours. Inspect regenerated
 images before acceptance; layout and all fixture amounts must remain unchanged.
+Legacy Settings is retired behind the /settings -> /system redirect. Its T-1057 captures
+use a browser fixture that bundles the actual LegacySettingsPage and global CSS in memory
+(Vite configuration/env-file loading disabled), selects Broker Connections, and mocks every
+backend request. No production route is added. Solid accent buttons use a subdued 20% tint
+over --surface so --text retains readable contrast (axe caught the initial pale-blue fill).
