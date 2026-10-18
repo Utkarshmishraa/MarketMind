@@ -64,7 +64,7 @@ def fixture(tmp_path):
     repo = tmp_path / "repo"
     for rel, text in {"mia/needed.js": "module.exports = 1;\n", "mia/app.py": "print('x')\n",
                       "aiad/src/aiad/__init__.py": "", "aiad/pyproject.toml": "[project]\nname='aiad'\n",
-                      "aiad/apps/web/never.txt": "not in the context\n",
+                      "aiad/apps/web/package.json": "{}\n", "aiad/apps/other/never.txt": "not in the context\n",
                       "docs/designs/ux-register.json": "{}\n", "docs/notes.md": "not in the context\n",
                       "deploy/docker/compose.yaml": "services: {}\n"}.items():
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -126,7 +126,9 @@ def test_images_build_from_the_deploy_context_under_a_throwaway_tag_and_touch_no
     assert (ctx / ".source-sha").read_text() == sha
     assert (ctx / "mia" / "needed.js").is_file() and (ctx / "mia" / "docs" / "designs" / "ux-register.json").is_file()
     assert (ctx / "aiad" / "pyproject.toml").is_file()
-    assert not (ctx / "aiad" / "apps").exists() and not (ctx / "docs" / "notes.md").exists()
+    # T-1015: the AI app's web page builds from aiad/apps/web; no other AIAD app enters the context
+    assert (ctx / "aiad" / "apps" / "web" / "package.json").is_file()
+    assert not (ctx / "aiad" / "apps" / "other").exists() and not (ctx / "docs" / "notes.md").exists()
     # afterwards only this run's throwaway tags are removed; never a deploy tag, a container, a volume or the cache
     removed = sorted(ln.split()[-1] for ln in calls.splitlines() if ln.startswith("ARGV image rm"))
     assert removed == sorted(f"marketmind-local/{i}:gate-{sha[:12]}" for i in ("python-api", "client", "signal-engine", "aiad"))
@@ -183,3 +185,18 @@ def test_an_unreachable_credential_helper_builds_with_a_gate_config_and_never_re
     assert "[PASS] docker images" in result.stdout
     assert (gate_root / "docker-config" / "config.json").read_text().strip() == "{}"
     assert (home / ".docker" / "config.json").read_text() == '{"credsStore": "desktop.exe"}'   # untouched
+
+
+def test_the_ai_web_page_is_a_loopback_only_client_of_the_aiad_service():
+    # T-1015 (18 Oct): http://127.0.0.1:3100 refused after the move to Docker; the stack had no AI web service
+    compose = (ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8")
+    block = compose.split("\n  aiad-web:\n", 1)[1].split("\nnetworks:\n", 1)[0]
+    assert '- "127.0.0.1:3100:3100"' in block                       # loopback only
+    assert "AIAD_API_URL: http://aiad:8766" in block
+    assert "target: /run/aiad-session" in block and "read_only: true" in block
+    assert "kite-egress" not in block and "ollama-egress" not in block
+    # owner 18 Oct: the AI service accepts its internal name on the session routes only in Docker (token still required)
+    aiad = compose.split("\n  aiad:\n", 1)[1].split("\n  aiad-web:\n", 1)[0]
+    assert "AIAD_SESSION_SERVICE_HOST: aiad" in aiad
+    for script in ("run-docker.sh", "Run-Docker.ps1"):
+        assert "aiad/apps/web" in (ROOT / "deploy" / "docker" / script).read_text(encoding="utf-8"), script

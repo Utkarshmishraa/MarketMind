@@ -9,7 +9,7 @@ param(
     [string]$KiteRedirectUrl = '',
     # T-791: rebuild and recreate only these Compose services (e.g. -Service orchestrator). The others keep running,
     # so a market-hours fix does not restart the signal engine (minutes of warm-up without stock prices).
-    [ValidateSet('client', 'athena', 'orchestrator', 'tracker', 'insight-data', 'signal-engine', 'scheduler', 'aiad')]
+    [ValidateSet('client', 'athena', 'orchestrator', 'tracker', 'insight-data', 'signal-engine', 'scheduler', 'aiad', 'aiad-web')]
     [string[]]$Service = @(),
     # T-814: -Action snapshot without rebuilding the Orchestrator image (the nightly task snapshots with the running image)
     [switch]$NoBuild,
@@ -60,7 +60,7 @@ if (-not (Test-Path -LiteralPath $miaContext)) {
             $_ -eq 'docs/designs/design-system/tokens.json'
         })
         # T-795: AIAD's Python package (source and build metadata only) for the private aiad service.
-        $archivePaths = @('mia', 'aiad/src', 'aiad/pyproject.toml') + $runtimeDocs
+        $archivePaths = @('mia', 'aiad/src', 'aiad/pyproject.toml', 'aiad/apps/web') + $runtimeDocs   # T-1015: + the AI app's web page
         & git -C $repoRoot archive --format=tar "--output=$archivePath" $sha -- $archivePaths
         if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
         & tar.exe -xf $archivePath -C $contextRoot
