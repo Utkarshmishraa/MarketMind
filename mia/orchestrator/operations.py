@@ -7,6 +7,7 @@ import ipaddress
 import json
 import logging
 import math
+import sqlite3
 import os
 import threading
 import time
@@ -283,10 +284,21 @@ class Operations:
         names = [str(n) for n in (names or [])][:20]
         where = f" WHERE event IN ({','.join('?' * len(names))})" if names else ''
         self.writer.flush()   # T-567: accepted rows are readable at once (writes the observability file only)
+        args = (*names, max(1, min(int(limit), 100)))
+        # T-1026: rare names, newest first. SQLite preferred the timestamp index and walked every log row backwards
+        # (~18 s live, 18 Oct); INDEXED BY uses (event, timestamp) and sorts only the matches. A database without that
+        # index (it is created with the schema) falls back to the plain query, never an error.
+        indexed = ' INDEXED BY operational_event_time' if names else ''
         with self.store.connect() as conn:
-            return [json.loads(row['payload']) for row in conn.execute(
-                f'SELECT payload FROM operational_events{where} ORDER BY timestamp DESC LIMIT ?',
-                (*names, max(1, min(int(limit), 100))))]
+            try:
+                rows = conn.execute(f'SELECT payload FROM operational_events{indexed}{where} '
+                                    'ORDER BY timestamp DESC LIMIT ?', args).fetchall()
+            except sqlite3.OperationalError as exc:
+                if 'no such index' not in str(exc):
+                    raise
+                rows = conn.execute(f'SELECT payload FROM operational_events{where} ORDER BY timestamp DESC LIMIT ?',
+                                    args).fetchall()
+            return [json.loads(row['payload']) for row in rows]
 
     def summary(self):
         # T-250 V7: no payload is decoded in Python; SQL filters and extracts only service/duration/status, and the

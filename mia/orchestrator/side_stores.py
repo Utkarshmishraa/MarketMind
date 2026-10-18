@@ -50,6 +50,9 @@ CREATE TABLE IF NOT EXISTS operational_events (
     event_id TEXT PRIMARY KEY, timestamp TEXT NOT NULL,
     service TEXT NOT NULL, event TEXT NOT NULL, payload TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS operational_timestamp ON operational_events(timestamp);
+-- T-1026: the batch-health / incident reads ask for a few rare event names, newest first; with only the timestamp
+-- index SQLite walked every log row backwards (~18 s live, 18 Oct). (event, timestamp) answers them from the index.
+CREATE INDEX IF NOT EXISTS operational_event_time ON operational_events(event, timestamp);
 CREATE TABLE IF NOT EXISTS operational_reports (
     captured_at TEXT PRIMARY KEY, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS side_store_migrations (
