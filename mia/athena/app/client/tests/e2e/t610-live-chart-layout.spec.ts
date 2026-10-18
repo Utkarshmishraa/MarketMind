@@ -292,6 +292,7 @@ async function layout(page: Page) {
       if (fs < 12) small.push(`${el.tagName} ${fs}px ${n.textContent.trim().slice(0, 30)}`);
     }
     return {rail: box(root.querySelector('nav[aria-label="Symbols"]')), context: box(root.querySelector('aside[aria-label="Context"]')),
+      mainScroll: main.scrollHeight > main.clientHeight + 1 ? `${main.scrollHeight}>${main.clientHeight}` : '',   // T-1020
       grid: box(grid), toolbar: box(toolbar), status: status ? box(status) : null, frame: box(frame), root: box(root), texts, scrollers, wide, minFont, small,
       docWide: document.documentElement.scrollWidth > innerWidth + 1, vw: innerWidth};
   });
@@ -339,6 +340,9 @@ for (const [width, height] of [[1536, 730], [1673, 908], [1280, 720], [1920, 108
       expect(f.frame.height, 'laptop chart canvas is at least 470 px high').toBeGreaterThanOrEqual(470);
     }
     expect(f.frame.bottom, 'chart fits the screen').toBeLessThanOrEqual(height + 1);
+    // T-1020 (owner 18 Oct): the chart column never shows its own scroll bar, and the controls fit one compact row
+    expect(f.mainScroll, 'the chart column does not scroll').toBe('');
+    expect(f.toolbar.height, 'chart controls fit one row').toBeLessThanOrEqual(40);
     // every explanatory text block sits below the chart
     for (const id of ['chart-v2-legend', 'chart-v2-readout', 'tf-reason', 'disclaimer']) {
       expect(f.texts[id], `${id} rendered`).toBeDefined();

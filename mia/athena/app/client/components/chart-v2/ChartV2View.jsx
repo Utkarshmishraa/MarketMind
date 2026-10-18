@@ -21,7 +21,7 @@ export function Why({ text, label }) {
   const [open, setOpen] = useState(false);
   return (
     <span className={styles.whyWrap}>
-      <button type="button" className={styles.why} aria-expanded={open} aria-label={`why? ${label}`} onClick={() => setOpen(o => !o)}>why?</button>
+      <button type="button" className={styles.why} aria-expanded={open} aria-label={`why? ${label}`} title={`Why: ${label}`} onClick={() => setOpen(o => !o)}>ⓘ</button>
       {open && <span className={styles.whyText} role="note">{text}</span>}
     </span>
   );

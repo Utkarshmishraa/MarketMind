@@ -201,3 +201,25 @@
   .strip > .readOnly { order: -1; }
   .strip > .session { flex: 0 0 100%; min-height: 44px; }
 }
+
+/* T-1020 (owner 18 Oct): "too old-fashioned, controls and indicators take too much space, the chart shows a scroll bar".
+   Root cause of the scroll bar: the stage was 100% of the chart column AND the notes sat below it, so the column always
+   overflowed. Now the chart takes the height left after the notes (no column scroll); one compact toolbar row from
+   1181 px; narrower side panels; compact indicator chips; the 'why?' buttons are a small (i) with the same name. */
+@media (min-width: 1181px) {
+  .grid { grid-template-columns: minmax(190px, 15%) minmax(0, 1fr) minmax(220px, 18%); }
+  .toolbar { flex-wrap: nowrap; }
+  .symbol { flex: 0 1 220px; min-width: 100px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }
+  .segWrap { flex: none; gap: 4px; }
+  .seg button { min-height: 26px; padding: 2px 6px; font-size: 12px; }
+  .main { display: flex; flex-direction: column; overflow: hidden; }
+  .stage { flex: 1 1 auto; height: auto; min-height: 300px; }
+  .below { flex: none; max-height: 34%; overflow-y: auto; scrollbar-width: thin; }
+  .below > * { margin-top: 2px; margin-bottom: 2px; }
+  .chip { padding: 2px 8px; font-size: 12px; min-height: 24px; gap: 4px; }
+  .toggles { gap: 4px; }
+  .card { padding: 8px 10px; }
+}
+.why { min-width: 22px; padding: 0 3px; font-size: 13px; line-height: 1; border-style: solid; border-color: transparent; }
+.why:hover, .why:focus-visible, .why[aria-expanded='true'] { border-color: var(--line2); color: var(--tx); }
+
