@@ -77,6 +77,12 @@ async function mockBackends(page: Page, status: Status = 'calm') {
   await page.route('**/mia-backend/tracker/api/tracker/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'LIVE', label: 'live (simulated)'}})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, one_r: null, daily_budget: null, realised_net: 2930.5, open_risk: 1000, used: null, used_pct: null, legs: [],
     account: {live_cash: 152340.5, live_cash_as_of: new Date(NOW.getTime() - 60_000).toISOString(), opening_balance: 150000, unavailable: null}})));   // T-837
+  await page.route('**/api/tracker/analytics?*', route => route.fulfill(json({
+    period: {from: today, to: today}, coverage: {trades: 1, sessions: 1},
+    overview: {net_pnl: {value: 2930.5, n: 1}, win_rate: {value: 1, n: 1}, charges: {value: 69.5, n: 1}},
+    equity: [{date: today, net: 2930.5, cumulative: 2930.5, drawdown: 0}], calendar: [], fixes: [], behaviour: [],
+    limitations: ['SIMULATED test fixture; small sample.'],
+  })));
   // shell status: a calm session, or every warning at once (unverified calendar, Kite expired, a remote data source)
   await page.route('**/mia-backend/orchestrator/api/orchestrator/session/mode*', route => route.fulfill(warn
     ? json({detail: 'down'}, 503)
@@ -107,6 +113,7 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
     const stripBefore = await realised.boundingBox();
     await page.getByRole('button', {name: 'Performance', exact: true}).click();
     await expect(root).toHaveAttribute('data-view', 'performance');
+    await expect(page.getByTestId('coverage')).toContainText('1 closed');
     await expect(realised).toBeVisible();
     expect(await realised.evaluate((node, old) => node === old, original)).toBe(true);
     const after = await root.boundingBox();
@@ -127,7 +134,7 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
     await open(page, width, height);
     await expect(page.getByTestId('strip-realised')).toBeVisible();
     await page.getByRole('button', {name: 'Performance', exact: true}).click();
-    await expect(page.getByTestId('performance')).toBeVisible();
+    await expect(page.getByTestId('coverage')).toContainText('1 closed');
     await expectScreen(page, `performance-tab-${width}x${height}`);
   });
 }
