@@ -88,7 +88,9 @@ from stale); both must pass. Mission detail:
 `docs/missions/2026-10-ui-quality-mission.md`.
 1. Read the board and `git status`, then claim the ticket in `docs/BOARD.md`.
 2. Change code with tests that fail on the old behaviour, and run the affected suites. Commands are in `docs/COMMANDS.md` (the only command list; edit it when a command changes).
-3. Commit by explicit path. A push to `develop` runs `scripts/dev-gate.sh`: by default it runs syntax checks only;
+3. Clean up before you report done (owner, 18 Oct 2026): delete scratch files, remove your worktree and merged branches,
+   delete tests and code your change made dead; `bash scripts/cleanup-check.sh` must pass (precheck runs it).
+   Commit by explicit path. A push to `develop` runs `scripts/dev-gate.sh`: by default it runs syntax checks only;
    `DEV_GATE_TESTS=1` opts into the changed-area suites. A push to `main` runs the full release gate. Pushing to
    `develop` never substitutes for that release gate. `git push origin product-review-2026-10:develop` used to run it
    (`.githooks/pre-push` → `scripts/release-gate.sh`); never use `--no-verify`. Once per clone, run

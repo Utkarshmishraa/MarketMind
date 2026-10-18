@@ -24,7 +24,6 @@ def test_finite_or_accepts_only_finite_numbers():
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "news.db"))
     from src.services import domain_views, wealth_db
-    monkeypatch.setattr(wealth_db, "_migrated", False)
     state = {"items": [STORY], "fetched_at": None}
     monkeypatch.setattr(domain_views, "refresh_cache", lambda *_a, **_k: state)
     monkeypatch.setattr(domain_views, "list_news", lambda **_k: {"items": [STORY], "total": 1})

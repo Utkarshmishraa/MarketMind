@@ -25,7 +25,6 @@ STORY = {"id": "sim-1", "title": "SIMULATED story", "signal": "INFORMATION", "co
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "news.db"))
     from src.services import domain_views, wealth_db
-    monkeypatch.setattr(wealth_db, "_migrated", False)
     state = {"items": [STORY], "fetched_at": None, "source_stats": []}
     monkeypatch.setattr(domain_views, "refresh_cache", lambda *_a, **_k: state)
     from src.app_factory import create_app

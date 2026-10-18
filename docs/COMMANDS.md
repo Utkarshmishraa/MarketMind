@@ -49,6 +49,8 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh
   into it, then `./node_modules/.bin/vitest run tests/<file>.test.js` and delete the copy.
 - **One Desk browser suite:** `PLAYWRIGHT_MODULE=/opt/marketmind/mia/athena/app/client/node_modules/@playwright/test
   timeout 420 node tests/e2e/desk-v2-c-ui.cjs` (from `/mnt/d/MarketMind`, PATH with `/opt/node/bin`).
+- **Cleanup check (part of done, owner 18 Oct):** `bash scripts/cleanup-check.sh` (Git Bash or WSL) fails on untracked files,
+  leftover `scripts/.tmp_*`, stale worktree records and merged local branches; `scripts/precheck.sh ops|all` runs it.
 - The gate's verdict line is `RELEASE GATE PASSED for <sha>` or `RELEASE GATE FAILED ... — do not push`.
 - The checkout has CRLF line endings: `test_t229` (LF endings) fails when run from `/mnt/d`, but passes inside the gate.
 

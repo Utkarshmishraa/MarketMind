@@ -26,7 +26,6 @@ EXPECTED = ["newest-low-rank", "middle", "old-high-rank", "undated"]
 def _fresh_db(monkeypatch, tmp_path):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "news.db"))
     monkeypatch.setattr(market_feed, "_ensure_db_done", False)
-    wealth_db._migrated = False
 
 
 def test_sort_key_newest_first_undated_last():

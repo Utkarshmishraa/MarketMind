@@ -43,6 +43,7 @@ if [ "$WHAT" = python ] || [ "$WHAT" = all ]; then
   (cd "$W/mia/athena/app/ai" && timeout 600 "$PY" -m pytest -q -p no:cacheprovider tests -k "not native_windows" | tail -1) || { echo "PRECHECK FAIL: athena"; fail=1; }
 fi
 if [ "$WHAT" = ops ] || [ "$WHAT" = all ]; then
+  bash "$REPO/scripts/cleanup-check.sh" || { echo "PRECHECK FAIL: cleanup (scripts/cleanup-check.sh)"; fail=1; }   # owner 18 Oct: cleanup is part of done
   (cd "$W" && timeout 600 /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops | tail -1) || { echo "PRECHECK FAIL: tests/ops"; fail=1; }
 fi
 [ "$fail" = 0 ] && echo "PRECHECK PASSED ($WHAT) for $(git -C "$REPO" rev-parse --short HEAD)" || echo "PRECHECK FAILED ($WHAT)"
