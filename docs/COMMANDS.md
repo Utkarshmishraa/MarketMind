@@ -1,0 +1,90 @@
+# Commands: the one list (Claude, Codex, owner)
+
+This is the only place commands live. Other docs link here instead of copying them (R-109, one source). Every command
+below was run successfully on the live PC (`utkarsh-1`, checkout `D:\MarketMind`). **Last verified: 18 Oct 2026.**
+When a command stops working or a better one replaces it, edit or delete it here in the same commit, and bump the date.
+`tests/ops/test_commands_doc.py` fails when a script named here no longer exists or another doc grows its own copy.
+
+## Which shell runs what
+
+| Shell | Use it for | Do not use it for |
+|---|---|---|
+| **PowerShell** (Windows) | `git push`, Docker deploys, `wsl.exe ...` one-liners, Windows `python` | bash syntax (`&&`, `$VAR`, heredocs) |
+| **Git Bash** (Windows) | `git` (not push of big batches), `grep`/`sed`, `python scripts/tasks.py` | `/mnt/...` paths, anything that runs in WSL |
+| **WSL Ubuntu-22.04** (as root) | tests, precheck, the release gate | `git push` (hangs on HTTPS credentials) |
+
+Rules that keep tripping agents:
+- **Windows `python` needs Windows paths:** `D:/MarketMind/...` or relative paths. Git Bash's `/d/...` or `/c/...` and
+  WSL's `/mnt/d/...` fail. WSL's Python needs `/mnt/d/...`.
+- **Nested quotes break in `wsl.exe ... bash -c "..."` from PowerShell** (`|`, `$`, `^` get eaten). Anything with a pipe or
+  a variable goes into a script file (session scratchpad, or `scripts/.tmp_*.sh`, deleted afterwards) and runs as
+  `wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/c/.../script.sh`.
+- **WSL tests need `TMPDIR=/dev/shm`** (the WSL disk's fsync is slow; the orchestrator suite otherwise takes 25+ min).
+- **Nothing heavy 08:15-15:45 IST on trading days** (gate, builds, load tests share the WSL VM with the live stack).
+- **One gate at a time, and no load tests during it:** timing tests fail under extra load.
+
+## Tests (WSL, from PowerShell)
+
+```powershell
+# One Python test file or folder (MIA services); add -k NAME to pick tests
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider orchestrator/tests/test_t911_alert_service.py'
+# Ops / Docker / policy tests (repository root)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops'
+# Desk / dashboard JS unit tests
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/mia && /opt/node/bin/node tests/test_t911_alert_ids.js'
+# Precheck before any push (client | python | ops | all); push only on PRECHECK PASSED
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm bash scripts/precheck.sh all'
+# Full release gate on HEAD (about 5 min; evidence in local-data/gate-logs/<sha>)
+wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh
+```
+- The gate's verdict line is `RELEASE GATE PASSED for <sha>` or `RELEASE GATE FAILED ... — do not push`.
+- The checkout has CRLF line endings: `test_t229` (LF endings) fails when run from `/mnt/d`, but passes inside the gate.
+
+## Board (Git Bash or PowerShell, repository root)
+
+```bash
+python scripts/tasks.py add --owner Claude --title "..." --details "what, files, acceptance, test"
+python scripts/tasks.py update T-123 --status "IN REVIEW; <sha> ..."
+python -X utf8 scripts/tasks.py show T-123
+python -X utf8 scripts/tasks.py list --owner Codex
+python scripts/tasks.py export --check
+```
+- Commit `docs/board.json` and `docs/BOARD.md` with every change; never edit them by hand.
+- Add a ticket before mentioning its ID in another row (a mention bumps the next ID).
+
+## Deploy (PowerShell; only a SHA that passed the full gate)
+
+```powershell
+# All services from new images, at the exact gated commit
+powershell -ExecutionPolicy Bypass -Command "& 'D:\MarketMind\deploy\docker\Run-Docker.ps1' -Action up -Ref <sha>"
+# Only some services (e.g. keep the scheduler running a backtest)
+powershell -ExecutionPolicy Bypass -Command "& 'D:\MarketMind\deploy\docker\Run-Docker.ps1' -Action up -Ref <sha> -Service client,orchestrator"
+# State of the stack
+docker ps --format "{{.Names}} {{.Status}}"
+```
+- App: http://127.0.0.1:3300 · AI app: http://127.0.0.1:3100 · old 3000 / 8001 addresses are retired.
+- Roll back = deploy the previous gated SHA with `-Ref`; never patch a live container.
+
+## Release (owner merges)
+
+1. Commit by explicit path. `git push origin develop` from **PowerShell** (runs the syntax-only dev gate).
+2. Full gate passed on that SHA -> deploy it (above) -> live check.
+3. The owner opens and merges the develop -> main pull request on GitHub (`gh` is not signed in on this PC).
+4. After the merge: `git fetch origin; git merge --ff-only origin/main; git push origin develop` keeps develop level with main.
+
+## Backtest (scheduler container; never during market hours)
+
+```powershell
+docker exec marketmind-local-scheduler-1 sh -c "cd /opt/mia && python -m batch_scheduler.cli run --job backtest_run --force-session <YYYY-MM-DD>"
+```
+- About 20 minutes with 3 workers. Editing the ideas / strategies / costs / validation / risk / backtest config or
+  `mia/replay_lab/backtest/gate_store.py` makes the results stale until this rebuild.
+
+## Cleanup
+
+```powershell
+# Docker build cache down to 6 GB (keeps recent layers, so the next deploy stays quick)
+docker builder prune -f --keep-storage 6gb
+# Leftover gate folders in WSL
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'rm -rf /tmp/release-gate.* /dev/shm/gate-*.log'
+```

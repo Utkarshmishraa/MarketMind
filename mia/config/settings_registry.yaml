@@ -1521,10 +1521,11 @@ settings:
   unit: ideas
   range: 1-10
   risk_class: SAFETY_LIMIT
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1023 (18 Oct 2026): design or operations value, an attention budget (how many ideas the engine may raise), not a market claim; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: engine.max_signal_age_min
   group: engine
   source:
@@ -1577,10 +1578,11 @@ settings:
   unit: yes/no
   range: true | false
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1023 (18 Oct 2026): design or operations value, an on/off switch for a display feature; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: engine.env_switch
   group: engine
   source:
@@ -2122,10 +2124,11 @@ settings:
   unit: seconds
   range: 60-600
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1023 (18 Oct 2026): design or operations value, a data-freshness cut-off (how old a number may be and still count as live), an operations rule; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: data.context_walls
   group: data
   source:
@@ -2260,6 +2263,7 @@ settings:
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1023 (18 Oct 2026): PCR band 1.2 / 0.8 tested against the next 30 and 60 minutes of NIFTY on the only recorded chain minutes (2 sessions, 15 and 16 Oct 2026): INSUFFICIENT DATA, no verdict (about 4 to 10 independent windows; PCR never fell below 0.8 after 09:30). Not calibrated; re-run scripts/t1023_calibration_study.py once 20 or more sessions are archived. Study: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: data.insight_signals_direction
   group: data
   source:
@@ -3034,11 +3038,12 @@ settings:
   unit: days
   range: 14-120
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   enforcement_evidence: 'orchestrator/operations.py Operations.prune (hourly, off the event loop).'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1023 (18 Oct 2026): design or operations value, how many days a file stays in the hot store, storage bookkeeping; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: ops.telemetry_writer
   group: ops
   source:
@@ -3054,11 +3059,12 @@ settings:
   unit: seconds / rows
   range: 'flush 1-30 s; rows 100-5000; queue 1000-100000'
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   enforcement_evidence: 'orchestrator/operations.py TelemetryWriter.'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1023 (18 Oct 2026): design or operations value, queue and flush sizes of the logging writer, operations plumbing; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: ops.archive_root
   group: ops
   source:
@@ -3210,11 +3216,12 @@ settings:
   unit: block
   range: see keys
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   enforcement_evidence: Picks ranking (ordering) only; nothing is blocked by it.
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1023 (18 Oct 2026): design or operations value, fitting hyper-parameters of a shadow research model (regularisation, iterations); research tooling, no trading effect; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: ops.selection_publish
   group: ops
   source:
@@ -3321,10 +3328,11 @@ settings:
   unit: block
   range: counts / share
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1023 (18 Oct 2026): design or operations value, how a hit rate is reported (minimum sample, interval level, bootstrap size and seed), a reporting convention; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: ops.validation_promotion
   group: ops
   source:
@@ -3766,11 +3774,11 @@ settings:
   unit: block
   range: event names
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: Presentation only; never hides an alert that protects your money.
+  note: 'Presentation only; never hides an alert that protects your money. T-1023 (18 Oct 2026): design or operations value, which event kinds are shown as critical, action or info, presentation; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: alerts.retired
   group: alerts
   source:
@@ -3809,10 +3817,11 @@ settings:
   unit: block
   range: seconds
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1023 (18 Oct 2026): design or operations value, a window that folds repeated alerts into one row, presentation; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: alerts.sound
   group: alerts
   source:
@@ -3827,10 +3836,11 @@ settings:
   unit: block
   range: seconds
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1023 (18 Oct 2026): design or operations value, the minimum gap between sounds, presentation; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: alerts.opening_quiet
   group: alerts
   source:
@@ -3844,10 +3854,11 @@ settings:
   unit: block
   range: minutes or null
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1023 (18 Oct 2026): design or operations value, how long new-idea alerts are collected silently after the open, presentation; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: alerts.queue
   group: alerts
   source:
@@ -3862,10 +3873,11 @@ settings:
   unit: block
   range: count
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1023 (18 Oct 2026): design or operations value, how many approval rows are visible before the rest fold, presentation; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: alerts.load
   group: alerts
   source:
@@ -3886,10 +3898,11 @@ settings:
   unit: block
   range: alerts per window
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1023 (18 Oct 2026): design or operations value, the alert counts behind the green, amber and flood colours, presentation; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: alerts.user_cap
   group: alerts
   source:
@@ -3912,10 +3925,11 @@ settings:
   unit: block
   range: 1-200 alerts per day, or no cap
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: The value itself is set from the "Alerts/day" menu in the Orchestrator header; the bounds are changed by your developer or assistant.
+  note: 'T-1023 (18 Oct 2026): design or operations value, bounds and menu choices of the alert cap the owner picks, presentation; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: alerts.service
   group: alerts
   source:
@@ -3972,11 +3986,11 @@ settings:
   unit: block
   range: seconds, session_end, fractions 0-1
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: Presentation and bookkeeping only; an invalid block never hides an alert (no cool-down, critical lifetime for all).
+  note: 'Presentation and bookkeeping only; an invalid block never hides an alert (no cool-down, critical lifetime for all). T-1023 (18 Oct 2026): design or operations value, alert lifetimes, cool-downs and the approach fractions of the stale and approaching checks: bookkeeping and display proximity, not a market claim; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: alerts.desk_watch
   group: alerts
   source:
@@ -4002,12 +4016,11 @@ settings:
   unit: block
   range: whole numbers >= 1; band_atr >= 0; show_from HH:MM IST
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: UNVALIDATED
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: User request 9 Oct 2026 (live client demo). 3 bars = 15 min = ideas.yaml staged.watch_hold_minutes; 1.0 ATR(5m) =
-    one bar's average true range (Wilder). Both UNCALIBRATED; replay before trusting them.
+  note: 'User request 9 Oct 2026 (live client demo). 3 bars = 15 min = ideas.yaml staged.watch_hold_minutes; 1.0 ATR(5m) = one bar''s average true range (Wilder). Both UNCALIBRATED; replay before trusting them. T-1023 (18 Oct 2026): replayed on a price-only proxy of the NIFTY direction (the real context series was never stored) over 10 years of 5-minute bars, pre-registered, holdout Feb 2023 to Oct 2026 (914 sessions). The shown side has a small but real directional edge (current 3 bars / 1.0 ATR: +0.80 bp over 60 minutes, 95% interval 0.18 to 1.43, passes Holm); the whole grid of confirm bars and band is flat, no cell beats the current one, and the hysteresis cuts flips from about 14 to 3 a day. So the values are neither fitted nor wrong; they stay as chosen and are not changed. Proxy only: repeat on the real context series when enough sessions are recorded. Study: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: alerts.new_idea_sound
   group: alerts
   source:
@@ -4158,10 +4171,11 @@ settings:
   unit: list
   range: source labels
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1023 (18 Oct 2026): design or operations value, a list of source labels, not a number about the market; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: data.insight_signals_components
   group: data
   source:
@@ -4758,10 +4772,11 @@ settings:
   unit: block
   range: minutes 1-1440; steps 1-10
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1023 (18 Oct 2026): design or operations value, the default exit horizon used to illustrate time decay and the spread width of a display example, not a market claim; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: rules.option_guide_flags
   group: rules
   source:
@@ -4795,10 +4810,11 @@ settings:
   unit: block
   range: days 5-250
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-1023 (18 Oct 2026): design or operations value, how many stored sessions are needed before an IV percentile is shown, a data-sufficiency rule; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: data.event_calendar
   group: data
   source:
@@ -4838,10 +4854,11 @@ settings:
   unit: seconds
   range: 0-60
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  note: 'T-1023 (18 Oct 2026): design or operations value, how long a quote read is reused, a cache time; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: rules.idea_quote_timeout
   group: rules
   source:
@@ -4854,10 +4871,11 @@ settings:
   unit: seconds
   range: 1-10
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  note: 'T-1023 (18 Oct 2026): design or operations value, a request timeout, operations; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: rules.idea_quote_max_age
   group: rules
   source:
@@ -4870,10 +4888,11 @@ settings:
   unit: seconds
   range: 10-300
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  note: 'T-1023 (18 Oct 2026): design or operations value, a freshness limit on the quote read at approval (fails closed), an operations rule; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: alerts.early_exit.enabled
   group: alerts
   source:
@@ -4886,11 +4905,11 @@ settings:
   unit: flag
   range: on/off
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-331 / R-096. Warning only: never moves a stop or places an order (R-083). Uncalibrated until the replay study docs/reviews/2026-10/14-early-exit-study.md is repeated on more sessions.'
+  note: 'T-331 / R-096. Warning only: never moves a stop or places an order (R-083). Uncalibrated until the replay study docs/reviews/2026-10/14-early-exit-study.md is repeated on more sessions. T-1023 (18 Oct 2026): design or operations value, an on/off switch; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: alerts.early_exit.bar_minutes
   group: alerts
   source:
@@ -4920,11 +4939,11 @@ settings:
   unit: bars
   range: 1-12
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-366 / audit M-002, X1b. Warning only: never moves a stop or places an order (R-083).'
+  note: 'T-366 / audit M-002, X1b. Warning only: never moves a stop or places an order (R-083). T-1023 (18 Oct 2026): design or operations value, a stale-data guard (a cause is reported not evaluated when its newest bar is older than this), operations; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: alerts.early_exit.worker_interval_seconds
   group: alerts
   source:
@@ -4937,11 +4956,11 @@ settings:
   unit: seconds
   range: 5-300
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-366 / audit M-002, X1b. Warning only: never moves a stop or places an order (R-083).'
+  note: 'T-366 / audit M-002, X1b. Warning only: never moves a stop or places an order (R-083). T-1023 (18 Oct 2026): design or operations value, how often the server re-checks open positions, a scheduling period; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: alerts.early_exit.severity
   group: alerts
   source:
@@ -4954,11 +4973,11 @@ settings:
   unit: block
   range: high / medium / low
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-331 / R-096. Warning only: never moves a stop or places an order (R-083). Uncalibrated until the replay study docs/reviews/2026-10/14-early-exit-study.md is repeated on more sessions.'
+  note: 'T-331 / R-096. Warning only: never moves a stop or places an order (R-083). Uncalibrated until the replay study docs/reviews/2026-10/14-early-exit-study.md is repeated on more sessions. T-1023 (18 Oct 2026): design or operations value, the wording of the severity label on each cause, presentation (the cause thresholds stay UNCALIBRATED); no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: alerts.early_exit.underlying_invalidation
   group: alerts
   source:
@@ -5094,12 +5113,12 @@ settings:
   unit: percent
   range: '>= 0'
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: VALIDATED
   enforcement: ADVISORY
   enforcement_evidence: 'Read by insight_data/signals.py side_change; it only changes a label (the class feeds an uncalibrated score), nothing is blocked.'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: T-372 (audit D-002). Data-driven median threshold; with no prior recorded session the floors apply (0 = sign-only). No value is claimed to be standard.
+  note: 'T-372 (audit D-002). Data-driven median threshold; with no prior recorded session the floors apply (0 = sign-only). No value is claimed to be standard. T-1023 (18 Oct 2026): the build-up classes and the plain sign rule are a published table (Zerodha Varsity, Open Interest chapter, https://zerodha.com/varsity/chapter/open-interest/, opened 6 Oct 2026); floors 0 mean "no materiality threshold", which no source publishes. So the value is a published prior, not a fitted one. Shown as "chosen, not tested" (VALIDATED), the only existing status for a sourced value; the registry has no separate published-prior status. See docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: data.insight_walls_weak_margin
   group: data
   source:

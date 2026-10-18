@@ -1,6 +1,6 @@
 # MarketMind collaboration instructions
 
-Read `CLAUDE.md` for product invariants and `docs/COLLABORATION.md` for the current development workflow.
+Read `CLAUDE.md` for product invariants, `docs/COMMANDS.md` for every command (the one verified list: which shell, which path; edit it when a command changes) and `docs/COLLABORATION.md` for the current development workflow.
 
 The owner approved two equal developers: Claude Code and Codex. Use native task
 worktrees and the SQLite coordinator; do not edit another session's checkout.

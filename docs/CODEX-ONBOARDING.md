@@ -56,20 +56,7 @@ rule/threshold edits (`risk.yaml`, `ideas.yaml`, `costs.yaml`, …): those need 
 - Board `docs/BOARD.md` (read your row only). Designs `docs/designs/` (`T-393-design-system.md`, `ux-register.json`). Reviews `docs/reviews/2026-10/`. Decisions `docs/audit/2026-10/DECISION-LEDGER.md`. Rules matrix `docs/audit/2026-10/RULES-VERIFICATION.md`.
 
 ## 4. Tests (run from PowerShell; Git Bash mangles `/mnt` paths)
-```powershell
-# Orchestrator / Tracker / Insight / signal engine (one file: replace the folder with the file path)
-wsl.exe -d Ubuntu-22.04 -- bash -c "cd /mnt/c/DONOTDELETE/MarketMind/mia && /opt/mia/.venv/bin/python -m pytest -q -p no:cacheprovider orchestrator/tests trade_tracker/tests insight_data/tests signal_engine/tests"
-# Athena
-wsl.exe -d Ubuntu-22.04 -- bash -c "cd /mnt/c/DONOTDELETE/MarketMind/mia/athena/app/ai && /opt/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests -k 'not native_windows'"
-# Client vitest (WSL copy of vitest; Windows node_modules lacks next). One file or omit for all.
-wsl.exe -d Ubuntu-22.04 -- bash -c "cd /mnt/c/DONOTDELETE/MarketMind/mia/athena/app/client && /opt/mia/athena/app/client/node_modules/.bin/vitest run tests/personal-analytics.test.jsx"
-# Desk JS (node --test)
-node --test mia/tests/test_t389_desk_model.js
-# Ops / policy
-wsl.exe -d Ubuntu-22.04 -- bash -c "cd /mnt/c/DONOTDELETE/MarketMind && /opt/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops"
-# AIAD
-wsl.exe -d Ubuntu-22.04 -- bash -c "cd /mnt/c/DONOTDELETE/MarketMind/aiad && PYTHONPATH=src /var/tmp/aiad-test/bin/python -m pytest -q -p no:cacheprovider tests"
-```
+Commands live in one place: [`docs/COMMANDS.md`](COMMANDS.md) (verified on the live PC, kept current; do not copy commands here).
 `/opt/mia` is a link to `/opt/marketmind/mia` (the gate's venv). The full gate (~10–20 min, lead runs it on push):
 `wsl -d Ubuntu-22.04 -- bash /mnt/c/DONOTDELETE/MarketMind/scripts/release-gate.sh HEAD`.
 
