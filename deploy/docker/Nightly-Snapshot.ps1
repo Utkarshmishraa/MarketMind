@@ -14,12 +14,18 @@
   listed holiday. A calendar that is missing, unreadable or for another year counts every weekday as a trading day
   (fail safe, as market_schedule's UNKNOWN). -Now, -SnapshotRoot, -CalendarFile and -RunDockerScript exist for the
   fixed-clock test (deploy\docker\tests\Test-NightlySnapshotHold.ps1).
+
+  T-1066 (owner 19 Oct): after the snapshot, Mirror-Archive.ps1 copies the finished Kite-data archive days (the 16:45
+  kite_archive batch job's outbox) to the external drive, verifies their checksums and clears them from the outbox, and
+  one "mirror" line is appended to nightly.jsonl. A missing drive or a failed copy never fails the snapshot (the days
+  wait in the outbox for the next night). Runs only for the real snapshot root, or with -MirrorScript (tests).
 #>
 param(
     [string]$Now = '',
     [string]$SnapshotRoot = '',
     [string]$CalendarFile = '',
-    [string]$RunDockerScript = ''
+    [string]$RunDockerScript = '',
+    [string]$MirrorScript = ''
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -72,4 +78,18 @@ $entry = [ordered]@{
     files = $files; databases = $databases; detail = $detail
 }
 Add-Content -LiteralPath $log -Value ($entry | ConvertTo-Json -Compress) -Encoding utf8
+
+# ── T-1066: copy the Kite-data archive to the external drive (never fails the snapshot) ──
+if (-not $MirrorScript -and -not $SnapshotRoot) { $MirrorScript = Join-Path $PSScriptRoot 'Mirror-Archive.ps1' }
+if ($MirrorScript) {
+    $mirror = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); event = 'mirror'; exit = $null; detail = '' }
+    try {
+        $mout = & powershell -NoProfile -ExecutionPolicy Bypass -File $MirrorScript 2>&1 | ForEach-Object { "$_" }
+        $mirror.exit = $LASTEXITCODE
+        $mirror.detail = (@($mout) | Select-Object -Last 1) -join ''
+    } catch {
+        $mirror.detail = $_.Exception.Message
+    }
+    Add-Content -LiteralPath $log -Value ($mirror | ConvertTo-Json -Compress) -Encoding utf8
+}
 if (-not $entry.ok) { exit 1 }

@@ -46,10 +46,12 @@ CREATE INDEX IF NOT EXISTS chain_snapshots_day ON chain_snapshots(symbol, captur
 
 
 def keep_days() -> int:
+    """T-1066 (owner 19 Oct: "keep only one copy of data all the time", archived nightly to the external drive):
+    0 = keep every day (the default; snapshots used to be deleted after 30 days); N > 0 = keep N days."""
     try:
-        return max(1, int(os.getenv("INSIGHT_SNAPSHOT_DAYS", "30")))
+        return max(0, int(os.getenv("INSIGHT_SNAPSHOT_DAYS", "0")))
     except ValueError:
-        return 30
+        return 0
 
 
 class SnapshotStore:
@@ -175,6 +177,8 @@ class SnapshotStore:
         snapshots as the database; every other old day is kept and reported."""
         from insight_data import archive   # lazy: archive imports this module
 
+        if keep_days() == 0:   # T-1066: nothing is deleted by default
+            return 0
         cutoff = (now - timedelta(days=keep_days())).isoformat()
         required = archive.archive_required()
         deleted, pruned, kept = 0, [], {}

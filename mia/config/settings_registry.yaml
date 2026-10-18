@@ -2891,6 +2891,18 @@ settings:
     max_retries: 0
     kite_heavy: false
     require_output: true
+  - name: kite_archive
+    module: replay_lab.tools.kite_archive
+    args:
+    - --date
+    - '{session}'
+    schedule:
+      after_close_minutes: 75
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 600
+    max_retries: 1
+    require_output: true
   - name: backtest_fetch
     config_error_exit_codes:
     - 2

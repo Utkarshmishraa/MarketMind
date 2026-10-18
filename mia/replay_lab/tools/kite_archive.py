@@ -1,0 +1,287 @@
+"""T-1066 (owner 19 Oct: "every Kite fetch stored ... copied to my personal hard disk"): the day's Kite market data as
+an archive, one Parquet file per dataset, with a manifest of row counts and SHA-256 checksums.
+
+    python -m replay_lab.tools.kite_archive --date 2026-10-16      one day (default: the latest trading day)
+    python -m replay_lab.tools.kite_archive --since 2026-10-15     every trading day from then to today
+
+It only READS the live data (the recorders' files and databases) and writes to the archive outbox
+(``MIA_ARCHIVE_OUTBOX``, default /var/lib/mia/archive-outbox):
+
+    <outbox>/date=YYYY-MM-DD/<dataset>.parquet | <dataset>.csv.gz    + manifest.json
+
+The Windows side (deploy/docker/Mirror-Archive.ps1) copies each finished day to the external drive
+(E:\\MarketMind-archive), checks every checksum there, and only then clears that day from the outbox. Kite market data
+and the trader's own account data only: no news, logs or app settings (owner 19 Oct). A trading day whose core market
+data is empty is a FAILURE (exit 1), never a quiet success (the session_options lesson: a month of "SUCCESS" with
+nothing saved). Read-only on every source; no Kite call, no order.
+"""
+from __future__ import annotations
+
+import argparse
+import glob
+import gzip
+import hashlib
+import json
+import os
+import shutil
+import sqlite3
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+DATA = Path(os.getenv("MIA_BACKTEST_DATA_DIR") or "/opt/mia/replay_lab/data")
+INSIGHT = Path(os.getenv("MIA_INSIGHT_STATE_DIR") or "/var/lib/mia/insight-data")
+TRACKER_DB = Path(os.getenv("MIA_TRACKER_DB_ARCHIVE") or "/var/lib/mia/tracker-ro/tracker.sqlite3")
+OUTBOX = Path(os.getenv("MIA_ARCHIVE_OUTBOX") or "/var/lib/mia/archive-outbox")
+SCHEMA = "kite_archive/1"
+CORE = ("bars_1m", "ticks")   # a trading day with neither is a failed day
+
+
+def _ro(path: Path) -> sqlite3.Connection:
+    return sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=30)
+
+
+def _candles_of_day(folder: Path, day: str) -> list[dict]:
+    """Rows of one day from Kite candle JSON files ({"symbol", "candles": [[ts, o, h, l, c, v, (oi)]]})."""
+    rows = []
+    for path in sorted(folder.glob("*.json")):
+        try:
+            body = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        symbol = body.get("symbol") or path.stem
+        for c in body.get("candles") or []:
+            ts = str(c[0])
+            if not ts.startswith(day):
+                continue
+            rows.append({"symbol": symbol, "ts": ts, "open": c[1], "high": c[2], "low": c[3], "close": c[4],
+                         "volume": c[5] if len(c) > 5 else None, "oi": c[6] if len(c) > 6 else None})
+    return rows
+
+
+def _partitions(root: Path, day: str):
+    import pandas as pd
+    frames = []
+    for path in sorted(glob.glob(str(root / "symbol=*" / f"date={day}" / "*.parquet"))):
+        frame = pd.read_parquet(path)
+        frame.insert(0, "symbol", Path(path).parent.parent.name.split("=", 1)[1])
+        frames.append(frame)
+    return pd.concat(frames, ignore_index=True) if frames else None
+
+
+def _sql(db: Path, query: str, args: tuple):
+    import pandas as pd
+    if not db.is_file():
+        return None
+    with _ro(db) as conn:
+        return pd.read_sql_query(query, conn, params=args)
+
+
+def _ndjson(paths: list[Path]):
+    import pandas as pd
+    rows = []
+    for path in paths:
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                rows.append({"file": path.stem, **json.loads(line)})
+            except ValueError:
+                continue
+    return pd.DataFrame(rows) if rows else None
+
+
+def collect(day: str) -> dict:
+    """{dataset: DataFrame | Path (a raw file copied as is) | None}; every source read-only."""
+    import pandas as pd
+    frame = lambda rows: pd.DataFrame(rows) if rows else None   # noqa: E731
+    bars = lambda folder, intraday=True: sanitize(frame(_candles_of_day(folder, day)), intraday)   # noqa: E731
+    out: dict = {
+        "bars_1m": bars(DATA / "minute_history" / "minute"),
+        "bars_5m": bars(DATA / "universe" / "5minute"),
+        "bars_15m": bars(DATA / "universe" / "15minute"),
+        "bars_day": bars(DATA / "universe" / "day", False),
+        "options_1m": bars(DATA / "universe" / "options_minute"),
+        "ticks": _partitions(DATA / "market_minds" / "ticks", day),
+        "bars_1m_live": _partitions(DATA / "market_minds" / "bars_1m", day),
+        "quotes_tape": _ndjson(sorted((DATA / "live_sessions" / day).glob("*_quotes.ndjson"))),
+    }
+    snapshots = INSIGHT / "snapshots.db"
+    out["oi_chain"] = _sql(snapshots, "SELECT * FROM chain_snapshots WHERE substr(captured_at, 1, 10) = ?", (day,))
+    out["oi_chain_rows"] = _sql(snapshots, "SELECT r.* FROM chain_rows r JOIN chain_snapshots s ON s.id = r.snapshot_id "
+                                           "WHERE substr(s.captured_at, 1, 10) = ?", (day,))
+    out["index_snapshots"] = _sql(snapshots, "SELECT * FROM index_snapshots WHERE substr(captured_at, 1, 10) = ?", (day,))
+    for path in sorted(INSIGHT.glob(f"instruments-*-{day}.csv.gz")):
+        out[f"instruments_{path.name.split('-')[1]}"] = path
+    out["account_positions"] = _sql(TRACKER_DB, "SELECT * FROM personal_positions WHERE substr(COALESCE(opened_at, ''), 1, 10) = ? "
+                                                "OR substr(COALESCE(closed_at, ''), 1, 10) = ?", (day, day))
+    out["account_orders"] = _sql(TRACKER_DB, "SELECT * FROM broker_orders WHERE session = ?", (day,))
+    out["account_order_events"] = _sql(TRACKER_DB, "SELECT e.* FROM broker_order_events e JOIN broker_orders o "
+                                                   "ON o.order_id = e.order_id WHERE o.session = ?", (day,))
+    out["account_position_events"] = _sql(TRACKER_DB, "SELECT * FROM personal_events WHERE substr(at, 1, 10) = ?", (day,))
+    return out
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def write_day(day: str, outbox: Path = OUTBOX, data: dict | None = None) -> dict:
+    """Write one day's datasets and its manifest; returns the manifest. A day written before is rewritten whole."""
+    target = outbox / f"date={day}"
+    tmp = outbox / f".tmp-{day}"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    data = collect(day) if data is None else data
+    files = []
+    for name, value in sorted(data.items()):
+        if value is None or (hasattr(value, "empty") and value.empty):
+            files.append({"dataset": name, "rows": 0, "missing": True})
+            continue
+        if isinstance(value, Path):
+            path = tmp / f"{name}.csv.gz"
+            shutil.copyfile(value, path)
+            with gzip.open(path, "rt", encoding="utf-8", errors="replace") as handle:
+                rows = max(sum(1 for _ in handle) - 1, 0)
+        else:
+            path = tmp / f"{name}.parquet"
+            value.to_parquet(path, compression="zstd", index=False)
+            rows = int(len(value))
+        files.append({"dataset": name, "file": path.name, "rows": rows, "bytes": path.stat().st_size,
+                      "sha256": _sha256(path)})
+    manifest = {"schema": SCHEMA, "date": day, "generated_at": datetime.now(timezone.utc).isoformat(),
+                "files": files, "core_ok": any(f["dataset"] in CORE and f.get("rows") for f in files),
+                "basis": "Kite market data and the trader's account data of one IST session; read-only copies of the "
+                         "recorders' files and databases; Parquet (zstd) unless noted"}
+    (tmp / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+    shutil.rmtree(target, ignore_errors=True)
+    tmp.rename(target)
+    return manifest
+
+
+def sanitize(frame, intraday: bool = True):
+    """Owner 19 Oct ("sanitize the market data we have as per our need"): one layout for every bar file. Prices are
+    never changed: duplicates (same symbol and time) are dropped, rows are sorted, bars outside 09:15-15:30 IST are
+    dropped, and a flat bar with zero volume is FLAGGED (suspect=True), not removed."""
+    import pandas as pd
+    if frame is None or frame.empty:
+        return frame
+    out = frame.drop_duplicates(subset=["symbol", "ts"], keep="last").copy()
+    stamp = pd.to_datetime(out["ts"], utc=True, errors="coerce")
+    local = stamp.dt.tz_convert("Asia/Kolkata")
+    minutes = local.dt.hour * 60 + local.dt.minute
+    keep = stamp.notna() & ((minutes >= 555) & (minutes <= 930) if intraday else True)
+    out = out[keep]
+    out["suspect"] = (out["open"] == out["high"]) & (out["high"] == out["low"]) & (out["low"] == out["close"])         & (out["volume"].fillna(0) == 0)
+    return out.sort_values(["symbol", "ts"]).reset_index(drop=True)
+
+
+def _write(frame, path: Path) -> dict:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    frame.to_parquet(path, compression="zstd", index=False)
+    return {"file": str(path.relative_to(path.parents[1])), "rows": int(len(frame)), "bytes": path.stat().st_size,
+            "suspect_rows": int(frame["suspect"].sum()) if "suspect" in frame else 0, "sha256": _sha256(path)}
+
+
+def write_base(outbox: Path = OUTBOX) -> dict:
+    """The history we already hold, once, sanitized: 5-minute bars by year (the backtest's 10-year Kite download),
+    daily bars, and 1-minute bars by month. Written to <outbox>/base/ with its own manifest."""
+    import gzip as gz
+    import pandas as pd
+    base = outbox / "base"
+    tmp = outbox / ".tmp-base"
+    shutil.rmtree(tmp, ignore_errors=True)
+    files = []
+    years = sorted({p.stem.split(".")[0] for p in (DATA / "backtest" / "5minute").glob("*/*.json.gz")})
+    for year in years:
+        rows = []
+        for path in sorted((DATA / "backtest" / "5minute").glob(f"*/{year}.json.gz")):
+            try:
+                body = json.loads(gz.open(path, "rt", encoding="utf-8").read())
+            except (OSError, ValueError):
+                continue
+            symbol = path.parent.name
+            rows += [{"symbol": symbol, "ts": str(c[0]), "open": c[1], "high": c[2], "low": c[3], "close": c[4],
+                      "volume": c[5] if len(c) > 5 else None, "oi": c[6] if len(c) > 6 else None}
+                     for c in body.get("candles") or []]
+        if rows:
+            files.append({"dataset": "bars_5m", "year": year, **_write(sanitize(pd.DataFrame(rows)), tmp / "bars_5m" / f"year={year}.parquet")})
+    day_rows = []
+    for folder in (DATA / "universe" / "day",):
+        for path in sorted(folder.glob("*.json")):
+            body = json.loads(path.read_text(encoding="utf-8"))
+            day_rows += [{"symbol": body.get("symbol") or path.stem, "ts": str(c[0]), "open": c[1], "high": c[2], "low": c[3],
+                          "close": c[4], "volume": c[5] if len(c) > 5 else None, "oi": c[6] if len(c) > 6 else None}
+                         for c in body.get("candles") or []]
+    if day_rows:
+        files.append({"dataset": "bars_day", **_write(sanitize(pd.DataFrame(day_rows), intraday=False), tmp / "bars_day" / "all.parquet")})
+    by_month: dict[str, list] = {}
+    for path in sorted((DATA / "minute_history" / "minute").glob("*.json")):
+        try:
+            body = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        symbol = body.get("symbol") or path.stem
+        for c in body.get("candles") or []:
+            by_month.setdefault(str(c[0])[:7], []).append({"symbol": symbol, "ts": str(c[0]), "open": c[1], "high": c[2],
+                                                           "low": c[3], "close": c[4], "volume": c[5] if len(c) > 5 else None,
+                                                           "oi": c[6] if len(c) > 6 else None})
+    for month, rows in sorted(by_month.items()):
+        files.append({"dataset": "bars_1m", "month": month, **_write(sanitize(pd.DataFrame(rows)), tmp / "bars_1m" / f"month={month}.parquet")})
+    manifest = {"schema": SCHEMA, "base": True, "generated_at": datetime.now(timezone.utc).isoformat(), "files": files,
+                "basis": "History already downloaded from Kite (backtest 5-minute bars by year, daily bars, 1-minute bars by "
+                         "month); sanitized: duplicates dropped, sorted, outside 09:15-15:30 dropped, flat zero-volume bars "
+                         "flagged suspect; prices unchanged"}
+    tmp.mkdir(parents=True, exist_ok=True)
+    (tmp / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+    shutil.rmtree(base, ignore_errors=True)
+    tmp.rename(base)
+    return manifest
+
+
+def trading_days(since: date, until: date) -> list[str]:
+    from orchestrator.ideas.ban_gate import trading_day
+    out, d = [], since
+    while d <= until:
+        answer, _ = trading_day(d)
+        if answer is not False:
+            out.append(d.isoformat())
+        d += timedelta(days=1)
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--date", help="one IST session YYYY-MM-DD (default: the latest trading day up to today)")
+    parser.add_argument("--since", help="every trading day from this date to today")
+    parser.add_argument("--outbox", type=Path, default=OUTBOX)
+    parser.add_argument("--base", action="store_true", help="the history already held, once (sanitized)")
+    args = parser.parse_args(argv)
+    if args.base:
+        manifest = write_base(args.outbox)
+        print(f"base: {len(manifest['files'])} files, {sum(f['rows'] for f in manifest['files']):,} rows")
+        return 0
+    today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+    if args.since:
+        days = trading_days(date.fromisoformat(args.since), today)
+    elif args.date:
+        days = [date.fromisoformat(args.date).isoformat()]
+    else:
+        days = trading_days(today - timedelta(days=10), today)[-1:]
+    failed = []
+    for day in days:
+        manifest = write_day(day, args.outbox)
+        kept = [f"{f['dataset']} {f['rows']}" for f in manifest["files"] if f.get("rows")]
+        print(f"{day}: {len(kept)} datasets ({', '.join(kept)}); core {'OK' if manifest['core_ok'] else 'EMPTY'}")
+        if not manifest["core_ok"]:
+            failed.append(day)
+    if failed:
+        print(f"FAILED: no core market data recorded for {', '.join(failed)} (bars_1m and ticks both empty)")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

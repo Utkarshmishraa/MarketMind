@@ -24,6 +24,21 @@ DATA = Path(__file__).resolve().parents[1] / "data"
 UNIVERSE_DIR = DATA / "universe"
 
 
+def merge_candles(path: Path, fresh: list) -> list:
+    """T-1066 (owner 19 Oct: "we are losing stored data"): the nightly fetch used to REPLACE the file with Kite's window
+    (15-minute 21 days, 5-minute 8 days), so older bars vanished. Stored bars are kept; a bar Kite serves again for the
+    same timestamp replaces the stored one (Kite's latest word); the result is sorted by time."""
+    stored = []
+    if path.is_file():
+        try:
+            stored = json.loads(path.read_text(encoding="utf-8")).get("candles") or []
+        except (OSError, ValueError):
+            stored = []
+    by_ts = {str(c[0]): c for c in stored}
+    by_ts.update({str(c[0]): c for c in fresh or []})
+    return [by_ts[k] for k in sorted(by_ts)]
+
+
 def is_current(path: Path, end_date: str) -> bool:
     """A stored file counts as done only when its last candle reaches ``end_date`` (YYYY-MM-DD). The old
     ``path.exists()`` check never refreshed a file after its first download, so the nightly job wrote nothing
@@ -98,6 +113,7 @@ async def main(intraday_from: str, end_date: str, daily_days: int, minute_from: 
                 print(f"{symbol} {interval}: {type(exc).__name__}")
                 continue
             path.parent.mkdir(parents=True, exist_ok=True)
+            candles = merge_candles(path, candles)
             tmp = path.with_suffix(".json.tmp")
             tmp.write_text(json.dumps({"symbol": symbol, "interval": interval, "instrument_token": tokens[symbol],
                                        "source": "KITE_HISTORICAL", "candles": candles}), encoding="utf-8")

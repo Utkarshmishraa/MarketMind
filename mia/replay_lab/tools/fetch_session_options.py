@@ -27,6 +27,44 @@ MIA = Path(__file__).resolve().parents[2]
 OUT = Path(__file__).resolve().parents[1] / "data" / "universe" / "options_minute"
 LIVE_DB = MIA / "orchestrator" / "data" / "orchestrator.sqlite3"
 MAX_FAILED_SHARE = 0.5
+INSIGHT_STATE = Path(__import__("os").getenv("MIA_INSIGHT_STATE_DIR") or "/var/lib/mia/insight-data")
+CHAIN_WIDTH = 10   # T-1066: strikes each side of the closing ATM, calls and puts, nearest expiry, every index
+
+
+def index_chain_contracts(session: date, state: Path = INSIGHT_STATE, width: int = CHAIN_WIDTH) -> dict[str, dict]:
+    """T-1066 (owner 19 Oct: data lost for a month; expired option bars cannot be fetched again): every session also
+    records the index option chains, not only the contracts of that day's ideas. Per index: the nearest expiry and the
+    closing ATM from that day's chain snapshots (insight snapshots.db), and the listed strikes within ``width`` steps
+    of it from that day's Kite instrument list; calls and puts. Read-only; {} when either source is missing."""
+    import csv
+    import gzip
+    import sqlite3
+    db, listing = Path(state) / "snapshots.db", Path(state) / f"instruments-NFO-{session.isoformat()}.csv.gz"
+    if not db.is_file() or not listing.is_file():
+        return {}
+    with sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=30) as conn:
+        rows = conn.execute("SELECT symbol, expiry, atm, captured_at FROM chain_snapshots WHERE captured_at LIKE ? "
+                            "ORDER BY captured_at", (f"{session.isoformat()}%",)).fetchall()
+    last: dict[str, tuple] = {}
+    for symbol, expiry, atm, _ in rows:
+        if atm and expiry and expiry >= session.isoformat():
+            cur = last.get(symbol)
+            if cur is None or expiry <= cur[0]:
+                last[symbol] = (expiry, float(atm))
+    by_key: dict[tuple, list[dict]] = {}
+    with gzip.open(listing, "rt", encoding="utf-8") as handle:
+        for row in csv.DictReader(handle):
+            if row.get("instrument_type") in ("CE", "PE") and row.get("name") in last and row.get("expiry") == last[row["name"]][0]:
+                by_key.setdefault((row["name"], row["instrument_type"]), []).append(row)
+    found: dict[str, dict] = {}
+    for (name, _kind), listed in by_key.items():
+        atm = last[name][1]
+        listed.sort(key=lambda r: abs(float(r["strike"]) - atm))
+        for row in listed[: 2 * width + 1]:
+            found[row["tradingsymbol"]] = {"tradingsymbol": row["tradingsymbol"], "instrument_token": int(row["instrument_token"]),
+                                           "strike": float(row["strike"]), "option_type": row["instrument_type"],
+                                           "expiry": row["expiry"], "underlying": name, "source": "INDEX_CHAIN"}
+    return found
 
 
 def session_contracts(db: Path, session: date) -> dict[str, dict]:
@@ -57,7 +95,10 @@ async def main(session: date, db: Path = LIVE_DB, *, settings=None, client_facto
     """Returns {"contracts", "written", "already", "empty", "failed"}. Raises KiteSessionInvalid on the first 401/403."""
     out = Path(out) if out else OUT
     contracts = session_contracts(db, session)
-    summary = {"contracts": len(contracts), "written": 0, "already": 0, "empty": 0, "failed": 0}
+    chain = index_chain_contracts(session)
+    for name, contract in chain.items():
+        contracts.setdefault(name, contract)
+    summary = {"contracts": len(contracts), "index_chain": len(chain), "written": 0, "already": 0, "empty": 0, "failed": 0}
     if not contracts:
         return summary
     start = datetime.combine(session, datetime.min.time(), IST)
@@ -103,13 +144,18 @@ async def main(session: date, db: Path = LIVE_DB, *, settings=None, client_facto
 
 def verdict(summary: dict) -> tuple[int, str]:
     present = summary["written"] + summary["already"]
-    line = (f"{present} of {summary['contracts']} idea contracts archived ({summary['written']} written, "
-            f"{summary['already']} already there, {summary['empty']} empty, {summary['failed']} failed)")
+    line = (f"{present} of {summary['contracts']} contracts archived ({summary.get('index_chain', 0)} from the index "
+            f"chains; {summary['written']} written, {summary['already']} already there, {summary['empty']} empty, "
+            f"{summary['failed']} failed)")
+    # T-1066: no contract at all on a trading day means the index chains could not be read: a FAILURE, never the
+    # quiet "SUCCESS" that hid a month of missing option bars (17 Sep - 14 Oct)
+    if not summary["contracts"]:
+        return 1, "FAILED: no contracts to record (no idea contracts and no index option chain for this session)"
     if summary["contracts"] and not present:
         return 1, f"FAILED: nothing archived; {line}"
     if summary["contracts"] and summary["failed"] / summary["contracts"] > MAX_FAILED_SHARE:
         return 1, f"FAILED: too many downloads failed; {line}"
-    return 0, line if summary["contracts"] else "no idea contracts for this session"
+    return 0, line
 
 
 if __name__ == "__main__":

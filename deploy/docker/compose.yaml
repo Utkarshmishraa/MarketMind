@@ -457,6 +457,19 @@ services:
         target: /opt/mia/replay_lab/data
         bind:
           create_host_path: true
+      # T-1066: the nightly Kite archive copies the trader's positions and orders: READ-ONLY (it can never change them)
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/tracker-state
+        target: /var/lib/mia/tracker-ro
+        read_only: true
+        bind:
+          create_host_path: true
+      # T-1066: finished archive days wait here until Mirror-Archive.ps1 has copied and verified them on the external drive
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/archive-outbox
+        target: /var/lib/mia/archive-outbox
+        bind:
+          create_host_path: true
     networks: [backend, kite-egress]
     depends_on:
       orchestrator: {condition: service_healthy}
