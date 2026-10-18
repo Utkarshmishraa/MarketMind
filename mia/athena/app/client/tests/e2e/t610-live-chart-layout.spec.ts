@@ -304,7 +304,7 @@ for (const [width, height] of [[1536, 730], [1673, 908], [1280, 720], [1920, 108
     await mockBackends(page);
     await page.goto('/chart?chart=v2');
     await expect(page.getByTestId('chart-v2')).toBeVisible({timeout: 60_000});
-    await expect(page.getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE$/})).toBeVisible({timeout: 30_000});
+    await expect(page.getByTestId('chart-v2-toolbar').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 30_000});
     await expect(page.getByTestId('chart-v2-legend')).toContainText('closed', {timeout: 30_000});
     await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});   // dev-only error overlay
     await page.mouse.move(0, 0);
@@ -388,7 +388,7 @@ for (const [width, height] of VISUAL_SIZES) {
     await page.clock.setFixedTime(new Date(AT));
     await mockBackends(page);
     await page.goto('/chart?chart=v2');
-    await expect(page.getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 60_000});
+    await expect(page.getByTestId('chart-v2-toolbar').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 60_000});
     await expect(page.getByTestId('chart-v2-legend')).toContainText('closed', {timeout: 30_000});
     await expectScreen(page, `live-chart-${width}x${height}`);
   });

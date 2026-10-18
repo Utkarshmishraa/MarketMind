@@ -7,6 +7,7 @@ import { useOnThisPc } from '@/lib/app-access';
 import styles from './ResearchWorkspace.module.css';
 import PageHeader from './ui/PageHeader';
 import { istStamp } from '@/lib/ist-format';
+import BacktestFamilies from './BacktestFamilies';
 
 const message = (error, fallback) => error instanceof Error ? error.message : fallback;
 const list = value => Array.isArray(value) ? value : [];
@@ -129,6 +130,7 @@ export default function ResearchWorkspace() {
     <PageHeader title="Backtest" purpose="Test a strategy on past prices before trusting it. Check the result summary first; the detail tables are secondary." meta="Backtests here; evidence search and AI in AIAD"
       actions={aiadHere ? <a className={styles.primary} href={aiadKnowledgeUrl(symbol)} target="_blank" rel="noopener noreferrer">Evidence in AIAD ↗</a> : null} />
     <div className={styles.panes}>
+      <div className={styles.resultsPane}><BacktestFamilies /></div>
       <section id="backtesting-pane" className={styles.pane} data-active aria-label="Backtesting">
         <header className={styles.paneHeading}><h2>Backtesting</h2><span>Historical simulation</span></header>
         <div className={styles.scroll}>
