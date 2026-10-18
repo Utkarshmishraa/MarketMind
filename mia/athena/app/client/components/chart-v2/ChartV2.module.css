@@ -225,8 +225,11 @@
 .why { min-width: 22px; padding: 0 3px; font-size: 13px; line-height: 1; border-style: solid; border-color: transparent; }
 .why:hover, .why:focus-visible, .why[aria-expanded='true'] { border-color: var(--line2); color: var(--tx); }
 .inlineBtn { margin-left: 8px; min-height: 22px; padding: 1px 8px; font-size: 12px; }
-.readoutRow { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.readoutRow { display: flex; align-items: center; gap: 4px 10px; min-width: 0; flex-wrap: wrap; }   /* T-1051: readout, legend, table and About share one row */
 .readoutRow > p { flex: 1 1 auto; min-width: 0; margin: 0; }
+.readoutRow > .legend { flex: 0 1 auto; }
+.readoutRow > .about { flex: none; }
+.readoutRow > .about[open] { flex: 1 1 100%; }
 .readoutRow .inlineBtn { margin-left: 0; flex: none; }
 @media (min-width: 1181px) { .side { overflow-x: hidden; } }   /* vertical scroll only: a side panel never scrolls sideways */
 /* T-1020: 1181-1535 px is too narrow for the labelled one-row toolbar (it pushed the page sideways at 1280); the group
