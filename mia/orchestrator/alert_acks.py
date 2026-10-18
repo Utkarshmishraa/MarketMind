@@ -10,6 +10,9 @@ acknowledgement hides nothing from the feed, approves nothing, sends nothing and
   (the old 36-hour window let a Friday acknowledgement lapse so the alert re-escalated on Monday). ``ALERT_ACK_LOOKBACK_HOURS``
   now bounds only the optional ``events`` listing and snoozes.
 * A snooze expires on its own (``snooze_until``); the allowed lengths come from ALERT_SNOOZE_MINUTES (default 5,15).
+* T-911: every ack / snooze row is written by the one alert service (orchestrator/alerts/service.record_ack), keyed by
+  the alert's ``alert_key`` when the key names an alert (its id, ``id#n``, or an old per-event key); an ACK covers the
+  alert's current firing only (a re-fire after its cooldown needs a new acknowledgement).
 """
 from __future__ import annotations
 
@@ -103,15 +106,16 @@ class AlertAcks:
         return str(tier or "").lower() == "critical" or str(kind or "").upper() in events
 
     def _insert(self, key, symbol, kind, action, until, by, source) -> dict:
+        """T-911: written by the one alert service (orchestrator/alerts/service.record_ack): the row is keyed by the alert
+        id when the key names an alert (its id, its ``id#n`` key or an old per-event key), so the desk, alerts-fx and the
+        app shell acknowledge the same alert."""
+        from orchestrator.alerts import service as alert_service
         self.ensure()
         now = self._clock().astimezone(timezone.utc)
-        row = {"alert_key": key, "symbol": symbol, "kind": kind, "action": action, "acked_at": now.isoformat(),
-               "snooze_until": until.isoformat() if until else None, "by": by, "source": source}
         with self.repo.connect() as c:
-            c.execute("INSERT INTO alert_acks (alert_key, symbol, kind, action, acked_at, snooze_until, by, source) "
-                      "VALUES (:alert_key, :symbol, :kind, :action, :acked_at, :snooze_until, :by, :source)", row)
-        if self.change_bus is not None:
-            self.change_bus.change("alert_acked", [key], action=action)
+            row = alert_service.record_ack(c, key, action, symbol=symbol, kind=kind, by=by, source=source,
+                                           until=until, now=now)
+        alert_service.announce(self.change_bus, "alert_acked", [row["alert_key"], key], action=action)
         return row
 
     def ack(self, key, symbol="", kind="", by="", source="", tier=None) -> dict:
@@ -120,7 +124,7 @@ class AlertAcks:
 
     def snooze(self, key, minutes, symbol="", kind="", by="", source="", tier=None) -> dict:
         key, kind = _clean(key, "key", True), _clean(kind, "kind")
-        if self.is_critical(kind, tier):
+        if self.is_critical(kind, tier) or self._critical_alert(key):
             raise CriticalSnoozeRefused("a CRITICAL alert can be acknowledged but never snoozed")
         try:
             minutes = int(minutes)
@@ -132,25 +136,49 @@ class AlertAcks:
         return self._insert(key, _clean(symbol, "symbol"), kind, "SNOOZE", until, _clean(by, "by", default="operator"),
                             _clean(source, "source", default="dashboard"))
 
+    def _critical_alert(self, key: str) -> bool:
+        """T-911: the alert the key names is CRITICAL in the alert service (whatever kind the client sent)."""
+        from orchestrator.alerts import service as alert_service
+        with self.repo.connect() as c:
+            return alert_service.is_critical_alert(c, key)
+
     def current(self, events: bool = False, limit: int = 500, keys: list[str] | None = None) -> dict:
+        from orchestrator.alerts import service as alert_service
         self.ensure()
         now = self._clock().astimezone(timezone.utc)
         since = (now - timedelta(hours=lookback_hours())).isoformat()
         wanted = sorted({str(k) for k in keys or [] if str(k)})[:500]
         with self.repo.connect() as c:
-            if wanted:   # by event id: every row of those keys, however old
-                marks = ",".join("?" * len(wanted))
-                rows = [dict(r) for r in c.execute(f"SELECT * FROM alert_acks WHERE alert_key IN ({marks}) ORDER BY id", wanted)]
+            if wanted:   # by key: every row of those keys and of the alerts they name, however old (T-911)
+                rows = alert_service.ack_rows_for(c, wanted)
+                names = alert_service.key_names(c, wanted)
+                listed = [{**r, "alert_key": k} for k in wanted for r in rows if r["alert_key"] in names[k]]
             else:        # acknowledgements never expire; only snoozes are bounded by the lookback
                 rows = [dict(r) for r in c.execute("SELECT * FROM alert_acks WHERE action='ACK' OR acked_at >= ? ORDER BY id", (since,))]
+                # T-911: an acknowledgement stored under another key of the same alert (an old per-event key, or the
+                # first firing's id) is also listed under the alert's current key, the one the desk and alerts-fx use
+                mapped = alert_service.resolve_keys(c, {r["alert_key"] for r in rows}) if rows else {}
+                current = alert_service.current_keys(c, set(mapped.values()))
+                aliases = {k: current[a] for k, a in mapped.items() if current.get(a, k) != k}
+                listed = rows + [{**r, "alert_key": aliases[r["alert_key"]]} for r in rows if r["alert_key"] in aliases]
+            listed.sort(key=lambda r: r["id"])
+            # T-911: for a key that names an alert, the service decides (an ACK before a later re-fire does not count)
+            truth = alert_service.ack_state(c, sorted({r["alert_key"] for r in listed} | set(wanted)), rows)
         state: dict[str, dict] = {}
-        for r in rows:
+        for r in listed:
+            if wanted and r["alert_key"] not in wanted:
+                continue
             s = state.setdefault(r["alert_key"], {"key": r["alert_key"], "symbol": r["symbol"], "kind": r["kind"], "acked": False,
                                                    "acked_at": None, "snoozed": False, "snooze_until": None, "by": r["by"], "source": r["source"]})
             if r["action"] == "ACK":
                 s.update(acked=True, acked_at=r["acked_at"], by=r["by"], source=r["source"])
             elif r["snooze_until"]:
                 s.update(snooze_until=r["snooze_until"], by=r["by"], source=r["source"])
+        for key, t in truth.items():
+            if key in state:
+                state[key].update(alert_id=t["alert_id"], acked=t["acked"], acked_at=t["acked_at"])
+                if t["severity"] == "critical":
+                    state[key]["snooze_until"] = None   # never snoozed (the server refuses it; T-911 by the alert's tier)
         for s in state.values():
             s["snoozed"] = bool(s["snooze_until"] and s["snooze_until"] > now.isoformat() and not self.is_critical(s["kind"], None))
             if not s["snoozed"]:

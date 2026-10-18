@@ -18,6 +18,9 @@ data:
   trades_file: backtest/trades.jsonl     # one labelled trade per line (evidence behind the statistics)
   rejected_candidates_file: backtest/rejected_candidates.jsonl  # concrete simulator outputs rejected by replay filters
   progress_file: backtest/fetch_progress.json
+  # T-971: per-symbol stored trades + resume point for the incremental nightly compute (replay_lab/backtest/
+  # incremental.py). Safe to delete: a missing or corrupt store is a full recompute, never an error.
+  incremental_dir: backtest/incremental
   # T-225: storage of the backtest's own candle cache. json = one <interval>/<SYMBOL>.json file (legacy, still read);
   # gzip_yearly = <interval>/<SYMBOL>/<YYYY>.json.gz partitions + meta.json (coverage), written after every request
   # chunk so a 10-year load resumes mid-symbol. Existing files of either format are always read, never deleted.
@@ -167,6 +170,15 @@ gate_cache:
     bucket_edges: [0.3333, 0.6667]       # VOL1 below the first edge, VOL3 at or above the second
   # Turnover terciles (design 3.4) are not built yet: the bucket peer is volatility-only in Batch 1.
 
+# T-971: how `run` computes (never what): changing these never changes a trade, so they are not in the gate cache
+# version. Workers: env MIA_BACKTEST_WORKERS or `run --workers N` win; 0 = min(max_workers, CPUs - 1); inside
+# market hours (fetch.blackout_ist weekdays) at most half the CPUs. CPUs = the container's quota, not the host's.
+parallel:
+  workers: 0
+  max_workers: 4
+  max_tasks_per_worker: 200             # a worker process is replaced after this many symbols (bounds memory growth)
+  incremental: true                     # compute only sessions after each symbol's stored resume point; `run --full` ignores it
+
 lookup:
-  cache_seconds: 60                      # the Orchestrator re-reads stats.json at most this often
+  cache_seconds: 60                     # the Orchestrator re-reads stats.json at most this often
   max_age_days: 7                        # older statistics are still shown, marked STALE

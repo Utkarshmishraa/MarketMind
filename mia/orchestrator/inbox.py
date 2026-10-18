@@ -49,7 +49,7 @@ def _json(value: Any) -> str:
     return json.dumps(value, separators=(",", ":"), sort_keys=True, allow_nan=False, default=str)
 
 
-ALERT_CATEGORIES = ("TRADE", "PERSONAL_TRADE")   # T-586: a new row here (or any ALERT_ONLY row) is an alert_raised
+ALERT_CATEGORIES = ("TRADE", "PERSONAL_TRADE")   # T-586 (T-911: the alert service now decides what is an alert)
 
 
 class Inbox:
@@ -82,8 +82,8 @@ class Inbox:
             return
         from orchestrator import events as change_events
         change_events.note(conn, self.change_bus, "inbox_changed", [event_id], status=status)
-        if new and (status == ALERT_ONLY or category in ALERT_CATEGORIES):
-            change_events.note(conn, self.change_bus, "alert_raised", [event_id], category=category)
+        # T-911: alert_raised is published by the one alert service (orchestrator/alerts/service.report_in) with the
+        # alert id, only when it decides an alert fired; the inbox no longer announces alerts itself.
         if new and source == "TRACKER" and category in ALERT_CATEGORIES:
             body = payload or {}
             ref = body.get("position_id") or body.get("trade_id") or body.get("id") or event_id
@@ -120,6 +120,10 @@ class Inbox:
                         for event_id in personal)
             if moved:
                 self.mark_migration(conn, "t229_personal_alert_only", moved)
+        # T-911: the alert service tables (numbered migrations, orchestrator/ideas/persistence_migrations.py) exist
+        # before the first row is accepted, also for a store that only uses its inbox.
+        from orchestrator.ideas.persistence_migrations import ensure_persistence_schema
+        ensure_persistence_schema(self.database_path)
 
     @staticmethod
     def mark_migration(conn: sqlite3.Connection, name: str, rows: int) -> None:
@@ -194,7 +198,11 @@ class Inbox:
                      (event_id, _now(), event_at, source, category, symbol, int(self.test), title, message, body,
                       status, segment_of(category, payload), note, forward))
         self._note(conn, event_id, status, category=category, source=source, payload=payload, new=True)
-        return self._row(conn.execute("SELECT * FROM notification_inbox WHERE event_id=?", (event_id,)).fetchone())
+        row = self._row(conn.execute("SELECT * FROM notification_inbox WHERE event_id=?", (event_id,)).fetchone())
+        # T-911: the row is the producer's fact; the one alert service decides (same transaction) whether it is an alert
+        from orchestrator.alerts import service as alert_service
+        alert_service.report_inbox_row(conn, row, bus=self.change_bus)
+        return row
 
     def conflict_record(self, event_id: str, payload: dict) -> dict:
         """T-446 (01 F10, D10): an outbox event whose event_id already exists with different content is recorded as

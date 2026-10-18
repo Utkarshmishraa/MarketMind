@@ -170,11 +170,30 @@
       const level = levelOf(type);
       const late = Number.isFinite(at) && ageS > cfg.late_seconds;
       const positionId = str(a.position_id || (row && (row.position_id || row.key)));
-      out.push({id: str(a.event_id), event: ev, source: 'alert', symbol: str((row && row.name) || a.name || a.tradingsymbol || a.symbol || a.title),
+      // T-911: the effect id is the alert's id from the one alert service (alert_key, "#n" after a re-fire): the desk
+      // groups, the server acknowledgement and the app shell use the same id. A row stored before T-911 keeps its event id.
+      out.push({id: str(a.alert_key || a.event_id), event: ev, source: 'alert', symbol: str((row && row.name) || a.name || a.tradingsymbol || a.symbol || a.title),
         positionId, tradingsymbol: str(a.tradingsymbol || (row && row.tradingsymbol)), ageS, level,
         type, at: Number.isFinite(at) ? at : null, ideaId: str(a.idea_id || (row && row.link && row.link.idea_id)),   // T-888: event identity for the one-line merge
         dedupe: `${positionId || a.tradingsymbol || a.symbol}|${ev}`, detail: ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '', label: TYPE_LABELS[type] || '',
         late, lateText: late ? `LATE: the event is ${minutesText(ageS)} old` : ''});
+    }
+    // T-911: the Desk checks are evaluated by the one alert service on the server (monitor alerts_derived: one id per
+    // check and position, acknowledged on every device, cooldown and history). Only a payload without that list (an
+    // older server, or the service unreadable) falls back to the browser rules below.
+    if (Array.isArray(input.derived)) {
+      for (const d of input.derived) {
+        const ev = str(d && (d.kind || d.event_type)).toUpperCase(), k = str(d && d.position_id);
+        if (!d || !d.alert_key || !k || !['QUOTE_STALE', 'STOP_APPROACHING', 'TARGET_APPROACHING'].includes(ev)) continue;
+        if (ev === 'QUOTE_STALE' && input.marketOpen === false) continue;
+        const r = byPos.get(k), det = d.detail || {}, age = num(det.quote_age_seconds), level = num(det.level);
+        const symbol = str((r && (r.name || r.tradingsymbol)) || d.title || d.tradingsymbol);
+        const detail = ev === 'QUOTE_STALE' ? `STALE PRICE${Number.isFinite(age) ? ` (${minutesText(age)} old)` : ' (age unknown)'}: stop and target NOT being watched`
+          : ev === 'TARGET_APPROACHING' ? `Target ${Number.isFinite(level) ? level : ''} approaching`.replace('  ', ' ') : '';
+        out.push({id: str(d.alert_key), event: ev, source: 'derived', symbol, positionId: k, tradingsymbol: str(d.tradingsymbol || (r && r.tradingsymbol)),
+          ageS: 0, ...(ev === 'TARGET_APPROACHING' && Number.isFinite(level) ? {level} : {}), dedupe: `${k}|${ev}`, detail});
+      }
+      return out;
     }
     const ap = cfg.approach;
     for (const r of active) {
@@ -700,7 +719,7 @@
   function ingest() {
     if (!monitor) return;
     const closed = (monitor.closed_today && Array.isArray(monitor.closed_today.items) ? monitor.closed_today.items : []).map(c => c.key || c.position_id);
-    const effects = plan(classify({now: Date.now(), alerts: monitor.alerts || [], active: monitor.active || [], closed, day: istDay(), marketOpen: marketOpenFor(root.MIA_SESSION_MODE)}), context());
+    const effects = plan(classify({now: Date.now(), alerts: monitor.alerts || [], active: monitor.active || [], closed, day: istDay(), marketOpen: marketOpenFor(root.MIA_SESSION_MODE), derived: monitor.alerts_derived}), context());
     const seen = new Set();
     for (const eff of effects) {
       seen.add(eff.id);

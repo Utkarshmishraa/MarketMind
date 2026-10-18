@@ -52,6 +52,32 @@ def test_watched_option_ticks_update_latest_only_on_the_same_connection(tmp_path
     assert c.stats()["watch"]["subscribed"] == 1
 
 
+def test_watched_tick_keeps_the_contracts_own_last_trade_time(tmp_path):
+    """T-976 (applied with the T-971 rebuild): the watch tick keeps Kite's full-mode last_trade_time as last_trade_ts,
+    separately from the exchange timestamp, so the card's 'minutes since the last trade' is filled for WS quotes."""
+    port = WatchTicker()
+    c, _, _ = make(tmp_path, port=port)
+
+    async def drive():
+        assert await until(lambda: port.running)
+        c.want([11415554])
+        assert await until(lambda: port.subs == [[11415554]])
+        seq = c.watch_seq
+        waiter = asyncio.create_task(c.wait_watch(seq, timeout=2))
+        tick = kite_tick(11415554, ist(2026, 10, 8, 10, 0, 1), 167.15)
+        tick["last_trade_time"] = ist(2026, 10, 8, 9, 57, 30)            # last traded 2.5 minutes before the tick
+        port.push([tick])
+        await asyncio.wait_for(waiter, 2)
+        row = c.watch_view([11415554])["ticks"]["11415554"]
+        assert row["exchange_ts"].startswith("2026-10-08T04:30:01")
+        assert row["last_trade_ts"].startswith("2026-10-08T04:27:30")
+        port.push([kite_tick(11415554, ist(2026, 10, 8, 10, 0, 2), 167.2)])   # no last_trade_time: None, not a guess
+        assert await until(lambda: c.watch_view([11415554])["ticks"]["11415554"]["ltp"] == 167.2)
+        assert c.watch_view([11415554])["ticks"]["11415554"]["last_trade_ts"] is None
+
+    asyncio.run(run_with(c, lambda _: None, drive))
+
+
 def test_lease_expiry_unsubscribes_and_the_cap_refuses(tmp_path, monkeypatch):
     monkeypatch.setenv(col.WATCH_MAX_ENV, "2")
     clock = [1000.0]

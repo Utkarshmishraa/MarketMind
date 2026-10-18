@@ -6,15 +6,12 @@ import {AIAD_URL} from '../../lib/aiad';
 
 export const BRAND = 'MarketMind';
 
-// T-607 (user 9 Oct): ONE flat bar, no group labels and no "More" menu: every page is a top-level item, in priority order
-// (the bar keeps the first ones visible when space runs out; the rest move into an overflow list, ShellV2). `short` is
-// the label shown below 1600 px (the full name stays the link's name and tooltip). The logo is the single link to the
-// Dashboard (HOME), so no two header items lead to the same page.
+// T-983: the top bar contains the nine primary page tabs; remaining pages stay linked in the footer.
 export const HOME = {href: '/dashboard', label: 'Dashboard', key: 'h'};
 export const NAV = [
   {href: '/orchestrator', label: 'Desk', key: 'd'},
   {href: '/personal-trades', label: 'Trades', key: 't'},
-  {href: '/market-insight', label: 'O/I Data', key: 'i'},
+  {href: '/market-insight', label: 'Market insight', short: 'Insight', key: 'i'},
   {href: '/chart', label: 'Charts', key: 'c'},
   {href: '/news', label: 'News', key: 'n'},
   {href: '/portfolio', label: 'Portfolio'},
@@ -24,7 +21,6 @@ export const NAV = [
   {href: '/system', label: 'System'},
   {href: '/batches', label: 'Batch jobs'},
   {href: '/development', label: 'Development board', localOnly: true},
-  {href: '/ux-designs', label: 'UX designs', localOnly: true},
   // AIAD uses a separate local service port that is not exposed by the app's Tailscale Serve entry point.
   {href: AIAD_URL, label: 'AI & Data (AIAD) ↗', short: 'AIAD ↗', external: true, localOnly: true},
 ];
@@ -35,18 +31,20 @@ export const OTHER_PAGES = {
   '/chat': 'Chat', '/kite-callback': 'Kite login', '/paper-ledger': 'Paper ledger',
 };
 
-// Phone bottom bar (T-394.7): Desk (the Orchestrator page) · Trades · Insight · More (a sheet with every other page).
-export const PHONE_BAR = [
-  {href: '/orchestrator', label: 'Desk', title: 'Desk'},
-  {href: '/personal-trades', label: 'Trades', title: 'Trades'},
-  {href: '/market-insight', label: 'O/I Data', title: 'O/I Data'},
-];
+// T-983: only these nine high-use pages appear in the top bar; remaining pages stay reachable as footer links.
+export const TAB_HREFS = new Set([
+  HOME.href, '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/system', '/development',
+]);
 
 /** Hide this-PC-only items unless the page is open on this PC (`local` true; null = not known yet = hidden). */
 export const visibleItems = (items, local) => items.filter((item) => !item.localOnly || local === true);
 
 /** The bar's items for this viewer (this-PC-only items hidden off this PC). */
 export const navItems = (local) => visibleItems(NAV, local);
+
+export const pageTabItems = (local = true) => [HOME, ...navItems(local).filter((item) => TAB_HREFS.has(item.href))];
+export const footerItems = (local = true) => navItems(local).filter((item) => !TAB_HREFS.has(item.href));
+export const pageMenuItems = (local = true) => [HOME, ...navItems(local)];
 
 /** Every link the v2 shell offers (the logo's Dashboard + the bar), for this PC when `local` is true. */
 export function allLinks(local = true) {
@@ -78,7 +76,7 @@ export function documentTitleV2(pathname) {
 }
 
 /** True when a bar item names the page (highlighted), so the strip need not repeat the name on wide screens. */
-export const namedInNav = (pathname, local = true) => navItems(local).some((item) => !item.external && isActive(pathname, item.href));
+export const namedInNav = (pathname, local = true) => pageTabItems(local).some((item) => !item.external && isActive(pathname, item.href));
 
 export const isActive = (pathname, href) => pathname === href || Boolean(pathname && pathname.startsWith(`${href}/`));
 

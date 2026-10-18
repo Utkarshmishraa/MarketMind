@@ -6,7 +6,7 @@ import PageFrame from '@/components/sections/PageFrame';
 import Icon from '@/components/ui/Icon';
 import { randomId } from '@/lib/uuid';
 import styles from '@/app/portfolio/portfolio.module.css';
-import { backendFetch, getPortfolioInsights, getLivePrices, getKiteConnection, getKiteHoldingsResult, subscribeLivePricesStream } from '@/lib/api-client';
+import { backendFetch, getPortfolioInsights, getLivePrices, getKiteConnection, getKiteHoldingsResult, getManualHoldings, importManualHoldings, replaceManualHoldings, subscribeLivePricesStream } from '@/lib/api-client';
 import {defaultRange, getPersonalTrades} from '@/lib/personal-trades';
 import PnlContractFigures from '@/components/personal/PnlContractFigures';
 import { brokerHoldingsState } from '@/lib/portfolio-broker';
@@ -798,6 +798,8 @@ function AddRowForm({ onAdd }) {
 // ── main page ────────────────────────────────────────────────────────────────
 export default function PortfolioPage() {
   const [rows, setRows]       = useState([]);
+  const [manualStoreReady, setManualStoreReady] = useState(false);
+  const [manualStoreMsg, setManualStoreMsg] = useState('');
   const [sortBy, setSortBy]   = useState('pnl');
   const [sortDir, setSortDir] = useState('desc');
   const [filter, setFilter]   = useState('');
@@ -822,6 +824,10 @@ export default function PortfolioPage() {
   const cur = rupeeFormatter(showRupees);
   const fileRef = useRef(null);
   const rowsRef = useRef([]);
+  const savedRowsRef = useRef([]);
+  const manualLoadPromiseRef = useRef(null);
+  const manualSaveQueueRef = useRef(Promise.resolve());
+  const manualSaveSequenceRef = useRef(0);
   // T-913: the session schedule + holiday calendar (undefined while loading, null when unreadable)
   const [sessionConfig, setSessionConfig] = useState(undefined);
   const sessionConfigRef = useRef(null);
@@ -847,29 +853,45 @@ export default function PortfolioPage() {
     return () => { active = false; };
   }, []);
 
-  // Persist to localStorage
+  // Migrate the old browser copy only after the server confirms that it has it.
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        // Guard against stale data saved as {rows, skippedMF} object instead of array
-        const data = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.rows) ? parsed.rows : [];
-        // Migrate stale rows: if a row has a full company name stored in `name`,
-        // re-extract the symbol — fixes rows saved before the extractBestSymbol fix.
-        const migrated = data.map(r => {
-          if (r.name) {
-            const better = extractBestSymbol(r.name);
-            // Only upgrade if the newly extracted symbol is cleaner (no spaces, ≤ 20 chars)
-            if (better && !/\s/.test(better) && better !== r.instrument) {
-              return { ...r, instrument: better };
-            }
-          }
-          return r;
-        });
-        setRows(migrated);
-      }
-    } catch { /* ignore */ }
+    let active = true;
+    if (!manualLoadPromiseRef.current) {
+      manualLoadPromiseRef.current = (async () => {
+        let saved = null;
+        try { saved = localStorage.getItem(STORE_KEY); } catch { /* browser storage may be unavailable */ }
+        let legacyRows = [];
+        if (saved !== null) {
+          try {
+            const parsed = JSON.parse(saved);
+            const data = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.rows) ? parsed.rows : [];
+            legacyRows = data.map(row => {
+              if (!row?.name) return row;
+              const better = extractBestSymbol(row.name);
+              return better && !/\s/.test(better) && better !== row.instrument ? { ...row, instrument: better } : row;
+            });
+          } catch { legacyRows = []; }
+        }
+        try {
+          const server = await getManualHoldings();
+          const result = saved === null ? server : await importManualHoldings(legacyRows);
+          if (saved !== null) localStorage.removeItem(STORE_KEY);
+          return { rows: result.rows, error: '' };
+        } catch {
+          return { rows: legacyRows, error: 'Manual holdings could not be loaded. Your saved browser copy is still available.' };
+        }
+      })();
+    }
+    manualLoadPromiseRef.current.then(result => {
+      if (!active) return;
+      const loadedRows = Array.isArray(result.rows) ? result.rows : [];
+      rowsRef.current = loadedRows;
+      savedRowsRef.current = loadedRows;
+      setRows(loadedRows);
+      setManualStoreMsg(result.error);
+      setManualStoreReady(!result.error);
+    });
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -888,10 +910,32 @@ export default function PortfolioPage() {
   }, [rows]);
 
   const persist = useCallback((updated) => {
+    if (!manualStoreReady) {
+      setManualStoreMsg('Holdings are still loading. Please try again shortly.');
+      return;
+    }
+    const sequence = ++manualSaveSequenceRef.current;
+    rowsRef.current = updated;
     setRows(updated);
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(updated)); } catch { /* ignore */ }
     setLastUpdated(new Date());
-  }, []);
+    setManualStoreMsg('Saving holdings…');
+    manualSaveQueueRef.current = manualSaveQueueRef.current.catch(() => {}).then(async () => {
+      const saved = await replaceManualHoldings(updated);
+      const confirmedRows = Array.isArray(saved.rows) ? saved.rows : updated;
+      savedRowsRef.current = confirmedRows;
+      if (sequence === manualSaveSequenceRef.current) {
+        rowsRef.current = confirmedRows;
+        setRows(confirmedRows);
+        setManualStoreMsg('');
+      }
+    }).catch(() => {
+      if (sequence === manualSaveSequenceRef.current) {
+        rowsRef.current = savedRowsRef.current;
+        setRows(savedRowsRef.current);
+        setManualStoreMsg('Holdings could not be saved. Your previous saved list is shown.');
+      }
+    });
+  }, [manualStoreReady]);
 
   // File upload (CSV or XLSX)
   const handleFileChange = useCallback((e) => {
@@ -1268,6 +1312,15 @@ export default function PortfolioPage() {
       <div className={styles.portfolioContent}>
       <KiteHoldingsVisual rows={kiteRows} broker={broker} showRupees={showRupees} />
       <div className={styles.importedPanel}>
+
+      {manualStoreMsg && (
+        <div role="status" aria-live="polite" style={{
+          marginBottom: 14, padding: '9px 12px', borderRadius: 8, fontSize: 12,
+          background: 'rgba(180,140,0,0.08)', color: '#e8ca6a', border: '1px solid rgba(180,140,0,0.25)',
+        }}>
+          {manualStoreMsg}
+        </div>
+      )}
 
       {csvErr && (
         <div style={{

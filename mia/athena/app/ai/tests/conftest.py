@@ -35,7 +35,8 @@ os.environ["ENABLE_TRACKER_LOGIN_SYNC"] = "0"
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 AI_APP_ROOT = Path(__file__).resolve().parents[1]
-for candidate in (REPO_ROOT, AI_APP_ROOT):
+MIA_ROOT = Path(__file__).resolve().parents[4]
+for candidate in (MIA_ROOT, REPO_ROOT, AI_APP_ROOT):
     if str(candidate) not in sys.path:
         sys.path.insert(0, str(candidate))
 

@@ -195,7 +195,7 @@ def test_backtest_run_reports_not_evaluated_in_the_summary_and_the_job_result(tm
     trade = {"session": "2026-10-15", "symbol": "NIFTY"}
 
     def fake_run(config, root, symbols, intervals, layers, progress, regime_rows, rejected_candidates,
-                 not_evaluated):
+                 not_evaluated, **compute):   # T-971: workers / incremental / full / summary
         not_evaluated.append(dict(gap))
         return [trade]
 

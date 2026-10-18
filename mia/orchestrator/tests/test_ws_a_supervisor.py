@@ -43,8 +43,10 @@ def test_exception_is_logged_recorded_and_the_worker_restarts():
                 break
         state = sv.states()["w"]
         assert len(attempts) == 3 and state["state"] == "running" and state["restarts"] == 2
-        assert [e for e, _ in incidents] == ["worker_failed", "worker_failed"]
-        assert "RuntimeError" in incidents[0][1]["traceback"] and incidents[0][1]["worker"] == "w"
+        # T-1002: the first spawn announces the supervisor (clears incidents of an earlier process); two crashes
+        # stay below the failure-streak threshold, so no worker_failing incident.
+        assert [e for e, _ in incidents] == ["supervisor_started", "worker_failed", "worker_failed"]
+        assert "RuntimeError" in incidents[1][1]["traceback"] and incidents[1][1]["worker"] == "w"
         assert "disk I/O" in state["last_error"]
         await sv.stop()
         assert sv.states()["w"]["state"] == "stopped"

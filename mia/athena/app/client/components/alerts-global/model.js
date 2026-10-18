@@ -54,14 +54,15 @@ export function fxContext({monitor, now, fired, acked, prefs, soundReady}) {
 export function evaluate({monitor, now, fired = new Set(), acked = () => false, prefs = {muted: false}, soundReady = true}) {
   if (!monitor) return {effects: [], ctx: null};
   const ctx = fxContext({monitor, now, fired, acked, prefs, soundReady});
-  const effects = fx.plan(fx.classify({now, alerts: monitor.alerts || [], active: monitor.active || [], day: fx.istDayOf(now)}), ctx);
+  // T-911: the Desk checks come from the one alert service (monitor.alerts_derived), with the ids the desk uses
+  const effects = fx.plan(fx.classify({now, alerts: monitor.alerts || [], active: monitor.active || [], day: fx.istDayOf(now), derived: monitor.alerts_derived}), ctx);
   return {effects, ctx};
 }
 
 /** Banner items (most severe first) with the contract, the stop and the LTP of the held position when the payload has them. */
 export function bannerItems(effects, monitor, now) {
   const rows = new Map((monitor?.active || []).map((r) => [str(r.position_id || r.key), r]));
-  const at = new Map((monitor?.alerts || []).map((a) => [str(a.event_id), Date.parse(a.event_at)]));
+  const at = new Map((monitor?.alerts || []).map((a) => [str(a.alert_key || a.event_id), Date.parse(a.event_at)]));   // T-911: effect ids are alert keys
   return (effects || []).filter(isBannerEffect).map((e) => {
     const row = rows.get(str(e.positionId)) || null;
     const t = at.get(e.id);

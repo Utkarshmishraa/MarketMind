@@ -7,7 +7,9 @@
 #
 # env: GATE_JOBS (worker capacity, default 6, 4 on a trading weekday 08:15-15:45 IST; a next build, the client e2e and the mutation floor take 2 each),
 #      GATE_KEEP=1 (keep the temp tree and per-suite logs), plus everything the serial gate reads (MIA_PY, AIAD_PY,
-#      CLIENT_NM, AIAD_WEB_NM, PLAYWRIGHT_MODULE, PLAYWRIGHT_BROWSERS_PATH, MUTATION_FLOOR_SKIP, GATE_ALLOW_NO_BROWSER).
+#      CLIENT_NM, AIAD_WEB_NM, PLAYWRIGHT_MODULE, PLAYWRIGHT_BROWSERS_PATH, MUTATION_FLOOR_SKIP, GATE_ALLOW_NO_BROWSER),
+#      GATE_ALLOW_NO_DOCKER=1 (T-979: an unreachable Docker is a SKIP, not a failure), GATE_DOCKER_PARALLEL (images
+#      built at once), GATE_DOCKER_KEEP_IMAGES=1 (keep the throwaway gate-tagged images).
 #
 # How it differs from the serial gate (and why the verdicts stay the same):
 #  * Two exports of the commit: src/ for the Python, node, ops, smoke and desk suites, web/ for vitest, both next builds,
@@ -34,9 +36,11 @@ AIAD_PY="${AIAD_PY:-$( [ -x /var/tmp/aiad-test/bin/python ] && echo /var/tmp/aia
 # (6 on 8 CPUs, 12 on 16), half on a trading weekday 08:15-15:45 IST so the live Docker stack keeps CPU headroom (the
 # hotfix lane is the only gate that runs inside the freeze).
 _cpus="$(nproc 2>/dev/null || echo 8)"
+_now="$(TZ=Asia/Kolkata date +%u%H%M)"
+GATE_MARKET_HOURS=0   # T-979: one market-hours test for every job that sizes itself (GATE_JOBS, the Docker builds)
+[ "${_now:0:1}" -le 5 ] && [ "${_now:1}" -ge 0815 ] && [ "${_now:1}" -lt 1545 ] && GATE_MARKET_HOURS=1
 if [ -z "${GATE_JOBS:-}" ]; then
-  _now="$(TZ=Asia/Kolkata date +%u%H%M)"
-  if [ "${_now:0:1}" -le 5 ] && [ "${_now:1}" -ge 0815 ] && [ "${_now:1}" -lt 1545 ]; then GATE_JOBS=$(( _cpus / 2 ))
+  if [ "$GATE_MARKET_HOURS" = 1 ]; then GATE_JOBS=$(( _cpus / 2 ))
   else GATE_JOBS=$(( _cpus * 3 / 4 )); fi
   [ "$GATE_JOBS" -lt 4 ] && GATE_JOBS=4
 fi
@@ -316,6 +320,80 @@ if [ -d "$PW_MOD" ] && ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwrigh
   UI_ON=1
 else UI_ON=0; fi
 
+# --- T-979 docker images: begin
+# Every image in deploy/docker/compose.yaml is built from the commit's own Docker build context, the one a deploy
+# builds from (17 Oct: gate 23ec67ad passed, then the client image failed to build: desk-format.js was not COPYed; the
+# gate's next builds ran on the full tree). The context comes from the commit's deploy/docker/run-docker.sh `context`
+# (one source of truth with the deploy), the images get a throwaway tag gate-<sha> under the compose project
+# marketmind-gate and are untagged afterwards: no container is created, started or stopped, the deploy tags (dev,
+# <sha12>) are never written, and BuildKit's layer cache (shared with deploys) keeps a warm build short.
+# Docker: the distro's own (DOCKER_HOST / default socket), else Docker Desktop's proxy socket that every WSL distro
+# sees under /mnt/wsl, else the Windows docker.exe through WSL interop. None reachable: SKIPPED, counted as a failure
+# unless GATE_ALLOW_NO_DOCKER=1. In market hours one image at a time (half the CPUs, like GATE_JOBS), else all at once.
+GATE_DOCKER_SOCKETS="${GATE_DOCKER_SOCKETS-/mnt/wsl/docker-desktop/shared-sockets/guest-services/docker.proxy.sock}"
+GATE_DOCKER_EXE="${GATE_DOCKER_EXE-$(command -v docker.exe 2>/dev/null || echo /mnt/c/Program\ Files/Docker/Docker/resources/bin/docker.exe)}"
+GATE_DOCKER_PARALLEL="${GATE_DOCKER_PARALLEL:-$( [ "$GATE_MARKET_HOURS" = 1 ] && echo 1 || echo 4)}"
+DK=(); DK_WIN=0
+docker_find() {   # sets DK (the docker command) and DK_WIN (1 = Windows docker.exe: paths in Windows form); 1 = none
+  local s
+  if command -v docker >/dev/null 2>&1 && timeout 20 docker version >/dev/null 2>&1; then DK=(docker); return 0; fi
+  for s in $GATE_DOCKER_SOCKETS; do
+    [ -S "$s" ] && command -v docker >/dev/null 2>&1 && timeout 20 docker -H "unix://$s" version >/dev/null 2>&1 \
+      && { DK=(env DOCKER_HOST="unix://$s" docker); return 0; }
+  done
+  if [ -n "$GATE_DOCKER_EXE" ] && [ -x "$GATE_DOCKER_EXE" ] && timeout 20 "$GATE_DOCKER_EXE" version >/dev/null 2>&1; then
+    DK=("$GATE_DOCKER_EXE"); DK_WIN=1; return 0
+  fi
+  return 1
+}
+docker_images() {
+  local log="$LOGS/docker-images.log" full ctx file data rc img n
+  if ! docker_find; then
+    if [ "${GATE_ALLOW_NO_DOCKER:-0}" = 1 ]; then echo "[SKIP] docker images — Docker unreachable (GATE_ALLOW_NO_DOCKER=1)"
+    else echo "[FAIL] docker images — SKIPPED: Docker unreachable (no docker in this distro, no Docker Desktop socket, no docker.exe); counted as a failure, GATE_ALLOW_NO_DOCKER=1 allows it"; fail "docker-images"; fi
+    return 0
+  fi
+  full="$(git -c safe.directory='*' -C "$REPO" rev-parse --verify "$COMMIT^{commit}")" || { echo "[FAIL] docker images — unknown commit"; fail "docker-images"; return 0; }
+  if [ ! -f "$WORK/deploy/docker/run-docker.sh" ] || [ ! -f "$WORK/deploy/docker/compose.yaml" ]; then
+    echo "[FAIL] docker images — deploy/docker/run-docker.sh or compose.yaml missing from this commit"; fail "docker-images"; return 0
+  fi
+  # the commit's own runner builds the context, from the real repository (git safe.directory: the gate runs as root)
+  ctx="$(MARKETMIND_REPO_ROOT="$REPO" MARKETMIND_CONTEXT_BASE="$ROOT/docker-context" GIT_CONFIG_COUNT=1 \
+         GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*' bash "$WORK/deploy/docker/run-docker.sh" context --ref "$full" 2>"$log")" \
+    || { echo "[FAIL] docker images — build context"; tail -5 "$log"; fail "docker-images"; return 0; }
+  data="$ROOT/docker-data"; file="$WORK/deploy/docker/compose.yaml"; mkdir -p "$data"   # bind sources only, never mounted
+  export MARKETMIND_DOCKER_CONTEXT="$ctx" MARKETMIND_DATA_ROOT="$data" MARKETMIND_BUILD_SHA="${full:0:8}" \
+         MARKETMIND_IMAGE_TAG="gate-${full:0:12}" COMPOSE_PARALLEL_LIMIT="$GATE_DOCKER_PARALLEL" MARKETMIND_ROLE="" \
+         MARKETMIND_KITE_REDIRECT_URL="" DOCKER_BUILDKIT=1
+  if [ "$DK_WIN" = 1 ]; then   # docker.exe reads Windows paths and only the variables WSLENV forwards
+    file="$(wslpath -w "$file")"
+    export WSLENV="${WSLENV:+$WSLENV:}MARKETMIND_DOCKER_CONTEXT/p:MARKETMIND_DATA_ROOT/p:MARKETMIND_BUILD_SHA:MARKETMIND_IMAGE_TAG:COMPOSE_PARALLEL_LIMIT:MARKETMIND_ROLE:MARKETMIND_KITE_REDIRECT_URL:DOCKER_BUILDKIT"
+  fi
+  # Docker Desktop's WSL config names a Windows credential helper (credsStore) that the gate's trimmed PATH cannot see;
+  # the gate pulls only public base images, so it then builds with its own empty config (anonymous pulls, no logins read)
+  if [ "$DK_WIN" = 0 ]; then
+    local store; store="$(sed -n 's/.*"credsStore"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "${DOCKER_CONFIG:-$HOME/.docker}/config.json" 2>/dev/null | head -1)"
+    if [ -n "$store" ] && ! command -v "docker-credential-$store" >/dev/null 2>&1; then
+      mkdir -p "$ROOT/docker-config" && echo '{}' >"$ROOT/docker-config/config.json" && export DOCKER_CONFIG="$ROOT/docker-config"
+      echo "docker: credential helper docker-credential-$store not on PATH; gate config without logins ($DOCKER_CONFIG)" >>"$log"
+    fi
+  fi
+  local dc=("${DK[@]}" compose --project-name marketmind-gate --file "$file")
+  echo "docker: ${DK[*]}; context $ctx; tag $MARKETMIND_IMAGE_TAG; parallel $GATE_DOCKER_PARALLEL" >>"$log"
+  timeout 2400 "${dc[@]}" --progress plain build >>"$log" 2>&1; rc=$?
+  n="$("${dc[@]}" config --images 2>/dev/null | sort -u | grep -c ":gate-${full:0:12}$")"
+  if [ "$rc" = 0 ]; then echo "[PASS] docker images — $n images built from the deploy context (tag gate-${full:0:12})"
+  else echo "[FAIL] docker images — docker compose build exited $rc"; grep -E 'ERROR|failed to|not found' "$log" | tail -8; tail -15 "$log"; fail "docker-images"; fi
+  if [ "${GATE_DOCKER_KEEP_IMAGES:-0}" != 1 ]; then   # untag only this run's throwaway tag (never dev / <sha12>)
+    for img in $("${dc[@]}" config --images 2>/dev/null | sort -u); do
+      case "$img" in *":gate-${full:0:12}") "${DK[@]}" image rm "$img" >/dev/null 2>&1 ;; esac
+    done
+  fi
+  return 0
+}
+job dockerimg 2 "" "docker images (compose build from the deploy context)" docker_images
+# --- T-979 docker images: end
+
 # --- T-255: dashboard JS syntax, dashboard behaviour (node --test), ops policy + go/no-go, watchdog helpers
 dashboard_js() {
   local js_bad=0 f
@@ -359,7 +437,7 @@ FAIL_ORDER=(orch adr8 insight mia1 mia2 mia3 mia4 athena aiad vitest aiadbuild c
 # (T-883: now three parts of ~75-110 s),
 # both next builds then the client e2e ~200 s, mutation floor ~95 s x 2 slots, aiad ~90 s, desk-reramp / alerts-fx ~45-70 s);
 # everything else keeps its table order behind them. Same jobs, only the start order changes.
-FIRST=(orch-plan ui-desk-v2-a-ui ui-desk-v2-b-ui ui-desk-v2-c-ui clientbuild aiadbuild cliente2e
+FIRST=(orch-plan ui-desk-v2-a-ui ui-desk-v2-b-ui ui-desk-v2-c-ui dockerimg clientbuild aiadbuild cliente2e
        $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") orch mutation aiad ui-desk-reramp-ui ui-alerts-fx-ui)
 # The desk parts A and B hold the 1366 / 1920 cases, whose 4 ms render budget is a CPU-speed budget (T-883: the VM's
 # clocks, wall and thread CPU alike, stretch a 2.6 ms render to 5-7 ms under the gate's load; it failed both attempts of

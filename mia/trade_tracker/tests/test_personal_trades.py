@@ -145,6 +145,28 @@ def test_open_levels_once_events_deduped_and_delivered(setup):
     assert day["trades_taken"] == 0 and day["daily_loss_rupees"] == 0
 
 
+def test_carry_outcome_and_user_idea_link_survive_tracker_restart(setup):
+    tracker, upstream, repo = setup
+    run(sync(upstream, tracker, NOW))
+    with repo.connect() as conn:
+        stored = conn.execute("SELECT payload FROM personal_positions WHERE status='OPEN'").fetchone()
+        position = json.loads(stored["payload"])
+    position["carried"] = True
+    position["carry_day"] = {"day": NOW.date().isoformat(), "quantity": 350, "carry_price": 51.0,
+                              "prev_close": 50.0, "prev_close_source": "SIMULATED", "closed_quantity": 0,
+                              "reason": None}
+    with repo.connect() as conn:
+        tracker._save(conn, position, NOW)
+    tracker.record_idea_link(position["id"], {"action": "LINK", "idea_id": "idea-fixture"})
+
+    restarted = PersonalTracker(repo, tracker.cfg)
+    item = restarted.positions(NOW, "all")["items"][0]
+
+    assert item["carry_outcomes"][0]["session"] == NOW.date().isoformat()
+    assert item["carry_outcomes"][0]["facts"]["carry"]["prev_close"] == 50.0
+    assert item["idea_link"]["idea_id"] == "idea-fixture"
+
+
 def test_option_payload_explains_unknown_underlying_quote(setup):
     tracker, upstream, _ = setup
     run(sync(upstream, tracker, NOW))  # the mocked Signal Engine returns 404

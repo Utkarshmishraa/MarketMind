@@ -24,4 +24,21 @@ MIGRATIONS = (
         "status TEXT NOT NULL, event TEXT NOT NULL, at TEXT, price REAL, trigger_price REAL, quantity REAL, "
         "filled_quantity REAL, average_price REAL, PRIMARY KEY (order_id, seq))",
     )),
+    # T-494: the personal-trade tables (made by PersonalTracker's CREATE TABLE IF NOT EXISTS before migrations, so a
+    # live file already has the first two and keeps its rows) plus the carry outcomes and the user's idea links. One
+    # Tracker file has ONE user_version, so this is migration 2 of this list, never a second chain counting from 1.
+    Migration(2, "personal trades, carry outcomes and idea links (T-494)", sql=(
+        "CREATE TABLE IF NOT EXISTS personal_positions (id TEXT PRIMARY KEY, position_key TEXT NOT NULL, "
+        "status TEXT NOT NULL, opened_at TEXT, first_seen TEXT NOT NULL, closed_at TEXT, updated_at TEXT NOT NULL, "
+        "payload TEXT NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS idx_personal_open ON personal_positions(status, position_key)",
+        "CREATE TABLE IF NOT EXISTS personal_events (event_id TEXT PRIMARY KEY, position_id TEXT NOT NULL, "
+        "type TEXT NOT NULL, at TEXT NOT NULL, payload TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0)",
+        "CREATE INDEX IF NOT EXISTS idx_personal_events ON personal_events(position_id, at)",
+        "CREATE TABLE IF NOT EXISTS personal_carry_outcomes (position_id TEXT NOT NULL, session TEXT NOT NULL, "
+        "facts_json TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (position_id, session))",
+        "CREATE TABLE IF NOT EXISTS personal_idea_link_events (event_id TEXT PRIMARY KEY, position_id TEXT NOT NULL, "
+        "action TEXT NOT NULL CHECK (action IN ('LINK','UNLINK')), idea_id TEXT, recorded_at TEXT NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS idx_personal_idea_link_latest ON personal_idea_link_events(position_id, recorded_at)",
+    )),
 )

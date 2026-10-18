@@ -705,6 +705,32 @@ export async function getKiteConnection() {
   } catch { return null; }
 }
 
+async function manualHoldingsRequest(path, method, rows) {
+  const response = await tracedFetch(`/api/zerodha/holdings/manual${path}`, {
+    method,
+    cache: 'no-store',
+    ...(rows === undefined ? {} : {
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ rows }),
+    }),
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok || !Array.isArray(body?.rows)) throw new Error('Manual holdings could not be saved. Please try again.');
+  return body;
+}
+
+export function getManualHoldings() {
+  return manualHoldingsRequest('', 'GET');
+}
+
+export function importManualHoldings(rows) {
+  return manualHoldingsRequest('/import', 'POST', rows);
+}
+
+export function replaceManualHoldings(rows) {
+  return manualHoldingsRequest('', 'PUT', rows);
+}
+
 export async function getKiteDiagnostics() {
   const res = await tracedFetch('/api/broker/kite/diagnostics', { cache: 'no-store' });
   if (!res.ok) return { connected: false, checks: [], message: 'Diagnostics unavailable' };

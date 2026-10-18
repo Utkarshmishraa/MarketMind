@@ -76,10 +76,12 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
                     try:
                         # T-222 (F-05-5): a rejected event is retried, then FAILED; it never blocks later events.
                         await deliver_pending(_repo, client, url)
+                        supervisor.report("deliver_events")   # T-1002: a good pass ends a failure streak
                     except Exception as error:
                         import logging
                         logging.getLogger(__name__).warning('tracker_outbox_failed',
                                                             extra={'error_class': type(error).__name__})
+                        supervisor.report("deliver_events", error)
                 await asyncio.sleep(2)
 
     async def monitor_quotes():
@@ -89,16 +91,21 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         async with httpx.AsyncClient(timeout=4) as client:
             while True:
                 supervisor.beat("monitor_quotes")   # T-261 heartbeat
+                # T-1002: each half reports its pass, so days of failures raise one incident instead of only warnings.
                 try:
                     await poll_once(_repo,client,base,cache=cache)
+                    supervisor.report("monitor_quotes")
                 except Exception as error:
                     import logging
                     logging.getLogger(__name__).warning('tracker_monitor_failed',extra={'error_class':type(error).__name__})
+                    supervisor.report("monitor_quotes", error)
                 try:
                     await poll_equity_once(_repo,client,base,cache=cache)
+                    supervisor.report("monitor_quotes.equity")
                 except Exception as error:
                     import logging
                     logging.getLogger(__name__).warning('equity_monitor_failed',extra={'error_class':type(error).__name__})
+                    supervisor.report("monitor_quotes.equity", error)
                 await asyncio.sleep(2)
 
     from trade_tracker.personal_trades import PersonalTracker, personal_router
@@ -109,8 +116,10 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     from market_observability.client import configure
     from orchestrator.supervisor import Supervisor
     telemetry = configure('TRACKER')
-    supervisor = Supervisor(record=lambda event, data: telemetry.emit(event, level='ERROR', **data))
+    # T-1002: an event that names its own level (worker_recovered / supervisor_started are INFO) keeps it.
+    supervisor = Supervisor(record=lambda event, data: telemetry.emit(event, **{'level': 'ERROR', **data}))
     _personal.beat = lambda: supervisor.beat("personal_sync")
+    _personal.report = supervisor.reporter("personal_sync")   # T-1002: pass outcomes -> one incident per streak
     personal_silence = max(_PERSONAL_SILENCE_MIN, 3 * max(_personal.cfg.poll_seconds, 5))
     from trade_tracker.order_history import OrderRecorder
     _orders = OrderRecorder(_repo, _personal.cfg)   # T-977: shares the personal sync's Athena / Orchestrator settings
@@ -118,6 +127,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         _repo.initialize()
+        _personal.initialize()   # T-494: run numbered personal-evidence migrations before the read routes start.
         supervisor.spawn("deliver_events", deliver_events, max_silence=_LOOP_SILENCE["deliver_events"])
         supervisor.spawn("monitor_quotes", monitor_quotes, max_silence=_LOOP_SILENCE["monitor_quotes"])
         supervisor.spawn("personal_sync", _personal.worker, max_silence=personal_silence)
@@ -128,6 +138,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         # T-977: the owner's own orders (book + history), read-only through Athena, in session only; not required for
         # readiness (without it the execution facts say UNAVAILABLE).
         _orders.beat = lambda: supervisor.beat("order_history")
+        _orders.report = supervisor.reporter("order_history")   # T-1002
         supervisor.spawn("order_history", _orders.worker, required=False,
                          max_silence=max(_PERSONAL_SILENCE_MIN, 3 * _orders.poll_seconds))
         try:

@@ -1,0 +1,548 @@
+"""T-911: the ONE alert service: the only creator of alerts (R-109 one source, R-110 one component per job).
+
+Producers report facts (``report_in``); this module alone decides whether an alert exists, writes the ``alerts`` /
+``alert_events`` / ``alert_refs`` rows (numbered migrations 2-3 in orchestrator/ideas/persistence_migrations.py), keeps
+the acknowledgements per alert id, expires alerts after their TTL and publishes ``alert_raised`` / ``alert_acked``.
+orchestrator/tests/test_t911_alert_service.py fails when any other module writes those tables or emits those events.
+
+* id: ``alert_id(kind, subject, IST session)``; a repeat refreshes the alert (``reports`` + 1, ``last_seen_at``).
+* freshness: ``data_as_of`` / ``data_age_s`` (age of the data when the alert fired) / ``data_source``; ``expires_at``
+  from the kind's TTL (config/alerts.yaml service); an expired alert is history, never open.
+* cooldown per kind: after an alert ended, the same alert is SUPPRESSED (recorded, never shown) until the cooldown
+  passed; a rise in severity (ESCALATED) and any CRITICAL fact fire regardless.
+* acks per alert id (append-only ``alert_acks`` rows keyed by the alert id; an old event-id key is mapped to its alert).
+* T-976: a THIN watch-only entry card never produces an entry alert.
+
+Presentation and bookkeeping only: nothing here approves, sizes, sends or places an order. Every SQLite connection is
+the caller's (``Repository.connect()`` / ``Inbox.connect()`` / the migration pool: WAL + busy_timeout).
+"""
+from __future__ import annotations
+
+import json
+import logging
+import sqlite3
+from datetime import datetime, timezone
+from typing import Iterable
+
+from orchestrator.alerts import config as service_config
+from orchestrator.alerts.model import (DUPLICATE, ESCALATE, FIRE, NOOP, NOT_ALERT, NOTIFYING, OPEN_STATES, REFIRE,
+                                       REFRESH, RESOLVE, SUPPRESS, WATCH_ONLY, Fact, alert_key, data_age, decide,
+                                       effective_state, expires_at, parse_time, split_key)
+
+_log = logging.getLogger(__name__)
+COLUMNS = ("alert_id", "kind", "subject", "session", "severity", "state", "fire_no", "first_fired_at", "fired_at",
+           "last_seen_at", "data_as_of", "data_age_s", "data_source", "expires_at", "cooldown_s", "acked_at",
+           "acked_by", "resolved_at", "resolve_reason", "producer", "producer_ref", "reports", "entry", "symbol",
+           "title", "category", "position_id", "idea_id", "tradingsymbol", "detail_json", "test")
+_cfg_cache: dict = {}
+_tiers_cache: dict = {}
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _iso(at: datetime | None) -> str | None:
+    return at.astimezone(timezone.utc).isoformat() if at else None
+
+
+def _json(value) -> str:
+    return json.dumps(value or {}, sort_keys=True, separators=(",", ":"), allow_nan=False, default=str)
+
+
+def _dicts(cursor) -> list[dict]:
+    names = [c[0] for c in cursor.description]
+    return [dict(zip(names, tuple(row))) for row in cursor.fetchall()]
+
+
+def load_config() -> dict:
+    """config/alerts.yaml service block (re-read at most every 30 s); an invalid block is logged once per reason."""
+    stamp = _now().timestamp()
+    if _cfg_cache.get("at", 0) + 30 > stamp:
+        return _cfg_cache["cfg"]
+    cfg = service_config.load()
+    if cfg["error"] and cfg["error"] != (_cfg_cache.get("cfg") or {}).get("error"):
+        _log.warning("alert_service_config_invalid error=%s (no cooldown, critical TTL for all)", cfg["error"])
+    _cfg_cache.update(at=stamp, cfg=cfg)
+    return cfg
+
+
+def _session_close(day):
+    """The IST session close of ``day`` from the session schedule (orchestrator/ideas/monitor.close_on); None if unknown."""
+    try:
+        from orchestrator.ideas.monitor import IST, close_on, load_monitoring
+        return datetime.combine(day, close_on(load_monitoring(), day), tzinfo=IST)
+    except Exception:  # noqa: BLE001 - unknown close: model.expires_at uses its own bound
+        return None
+
+
+def has_tables(conn: sqlite3.Connection) -> bool:
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='alerts'").fetchone() is not None
+
+
+def get(conn: sqlite3.Connection, alert_id: str) -> dict | None:
+    rows = _dicts(conn.execute(f"SELECT {','.join(COLUMNS)} FROM alerts WHERE alert_id=?", (alert_id,)))
+    return rows[0] if rows else None
+
+
+def _event(conn, alert_id, at, action, fact: Fact | None = None, reason=None, severity=None, data_age_s=None) -> None:
+    conn.execute("INSERT INTO alert_events (alert_id, at, action, producer, producer_ref, reason, severity, data_age_s)"
+                 " VALUES (?,?,?,?,?,?,?,?)",
+                 (alert_id, _iso(at), action, fact.producer if fact else None,
+                  (fact.producer_ref or None) if fact else None, (reason or "")[:300] or None, severity, data_age_s))
+
+
+def _ref(conn, fact: Fact, decision: str, at: datetime) -> None:
+    if fact.producer_ref:
+        conn.execute("INSERT OR IGNORE INTO alert_refs (producer_ref, alert_id, decision, at) VALUES (?,?,?,?)",
+                     (fact.producer_ref, fact.alert_id, decision, _iso(at)))
+
+
+def announce(bus, type_: str, ids: list[str], **extra) -> None:
+    """Publish an alert change hint after the caller's write committed (a connection without the T-586 flush, e.g.
+    ``Repository.connect()``). A lost hint is covered by polling."""
+    if bus is None:
+        return
+    try:
+        bus.change(type_, [i for i in ids if i], **extra)
+    except Exception:  # noqa: BLE001 - the write has committed
+        _log.warning("alert_change_hint_failed type=%s", type_, exc_info=True)
+
+
+def _notify(conn, bus, type_: str, ids: list[str], **extra) -> None:
+    if bus is None:
+        return
+    from orchestrator import events as change_events
+    change_events.note(conn, bus, type_, ids, **extra)
+
+
+def report_in(conn: sqlite3.Connection, fact: Fact, now: datetime | None = None, bus=None,
+              cfg: dict | None = None) -> dict:
+    """Record one producer fact inside the caller's transaction and return ``{alert_id, alert_key, decision, reason,
+    state}``. Idempotent per ``producer_ref``: the same report again returns DUPLICATE with the same alert."""
+    now = now or _now()
+    cfg = cfg or load_config()
+    aid = fact.alert_id
+    if fact.producer_ref:
+        seen = conn.execute("SELECT alert_id, decision FROM alert_refs WHERE producer_ref=?",
+                            (fact.producer_ref,)).fetchone()
+        if seen is not None:
+            row = get(conn, seen[0])
+            return {"alert_id": seen[0], "alert_key": alert_key(seen[0], row["fire_no"]) if row else seen[0],
+                    "decision": DUPLICATE, "reason": f"already {seen[1]}",
+                    "state": effective_state(row, now) if row else None}
+    existing = get(conn, aid)
+    decision, reason = decide(existing, fact, now, cfg)
+    fired = now
+    if decision in NOTIFYING:
+        as_of = fact.data_as_of
+        common = dict(severity=fact.severity, fired_at=_iso(fired), last_seen_at=_iso(fired), data_as_of=_iso(as_of),
+                      data_age_s=data_age(fired, as_of), data_source=fact.data_source,
+                      expires_at=_iso(expires_at(fact.kind, fact.severity, fired, cfg, _session_close)),
+                      cooldown_s=service_config.cooldown_for(fact.kind, cfg), producer=fact.producer,
+                      producer_ref=fact.producer_ref or None, entry=int(fact.entry), symbol=fact.symbol,
+                      title=fact.title, category=fact.category, position_id=fact.position_id, idea_id=fact.idea_id,
+                      tradingsymbol=fact.tradingsymbol, detail_json=_json(fact.detail), test=int(fact.test))
+        if existing is None:
+            conn.execute(f"INSERT INTO alerts ({','.join(COLUMNS)}) VALUES ({','.join('?' * len(COLUMNS))})",
+                         tuple({**common, "alert_id": aid, "kind": fact.kind, "subject": fact.subject,
+                                "session": fact.session, "state": "FIRING", "fire_no": 1,
+                                "first_fired_at": _iso(fired), "acked_at": None, "acked_by": None,
+                                "resolved_at": None, "resolve_reason": None, "reports": 1}[c] for c in COLUMNS))
+        else:
+            sets = {**common, "state": "FIRING", "fire_no": int(existing["fire_no"]) + 1, "acked_at": None,
+                    "acked_by": None, "resolved_at": None, "resolve_reason": None,
+                    "reports": int(existing["reports"]) + 1}
+            conn.execute(f"UPDATE alerts SET {','.join(f'{k}=?' for k in sets)} WHERE alert_id=?",
+                         (*sets.values(), aid))
+        _event(conn, aid, now, decision, fact, reason, fact.severity, common["data_age_s"])
+        for lower in cfg["supersedes"].get(fact.kind, ()):
+            from orchestrator.alerts.model import alert_id as make_id
+            other = get(conn, make_id(lower, fact.subject, fact.session))
+            if other and effective_state(other, now) in OPEN_STATES:
+                _resolve(conn, other["alert_id"], now, "SUPERSEDED", f"by {fact.kind}")
+        _notify(conn, bus, "alert_raised", [aid], kind=fact.kind)
+    elif decision == REFRESH:
+        stretch = expires_at(fact.kind, existing["severity"], now, cfg, _session_close)
+        keep = max(parse_time(existing["expires_at"]) or now, stretch) if existing["state"] in OPEN_STATES else stretch
+        conn.execute("UPDATE alerts SET last_seen_at=?, reports=reports+1, producer=?, producer_ref=COALESCE(?, producer_ref),"
+                     " expires_at=? WHERE alert_id=?",
+                     (_iso(now), fact.producer, fact.producer_ref or None, _iso(keep), aid))
+        if fact.producer_ref:   # a repeat with its own evidence is in the audit trail; a bare re-check is not
+            _event(conn, aid, now, REFRESH, fact, reason, fact.severity)
+    elif decision == RESOLVE:
+        _resolve(conn, aid, now, reason, fact.producer)
+    elif decision in (SUPPRESS, WATCH_ONLY):
+        if existing is not None:
+            _event(conn, aid, now, decision, fact, reason, fact.severity, data_age(now, fact.data_as_of))
+    _ref(conn, fact, decision, now)
+    row = get(conn, aid)
+    return {"alert_id": aid, "alert_key": alert_key(aid, row["fire_no"]) if row else aid, "decision": decision,
+            "reason": reason, "state": effective_state(row, now) if row else None}
+
+
+def not_alert_in(conn: sqlite3.Connection, producer_ref: str, now: datetime | None = None) -> None:
+    """Record that a reported row is not an alert (an index plan, a watchlist note, a held item, a retired type)."""
+    conn.execute("INSERT OR IGNORE INTO alert_refs (producer_ref, alert_id, decision, at) VALUES (?,?,?,?)",
+                 (producer_ref, None, NOT_ALERT, _iso(now or _now())))
+
+
+def _resolve(conn, aid: str, now: datetime, reason: str, by: str | None) -> None:
+    conn.execute("UPDATE alerts SET state='RESOLVED', resolved_at=?, resolve_reason=? WHERE alert_id=? AND"
+                 " state IN ('FIRING','ACKED')", (_iso(now), reason, aid))
+    _event(conn, aid, now, RESOLVE, None, f"{reason}{f' ({by})' if by else ''}")
+
+
+def expire_due(conn: sqlite3.Connection, now: datetime | None = None) -> int:
+    """Open alerts past their TTL become EXPIRED (history). Idempotent; returns how many expired."""
+    now = now or _now()
+    due = [r[0] for r in conn.execute("SELECT alert_id FROM alerts WHERE state IN ('FIRING','ACKED') AND expires_at <= ?",
+                                      (_iso(now),)).fetchall()]
+    for aid in due:
+        conn.execute("UPDATE alerts SET state='EXPIRED' WHERE alert_id=? AND state IN ('FIRING','ACKED')", (aid,))
+        _event(conn, aid, now, "EXPIRED", None, "ttl")
+    return len(due)
+
+
+BACKFILL_HOURS = 72   # the critical TTL: older inbox rows are history only (they would be EXPIRED at once)
+
+
+def backfill_in(conn: sqlite3.Connection, now: datetime | None = None, hours: float = BACKFILL_HOURS) -> int:
+    """Migration 3: report the last ``hours`` of inbox rows (in arrival order, the arrival time as the clock), carry
+    over acknowledgements given under the old per-event keys, then expire what is past its TTL. A database without an
+    inbox (a journal-only store) has nothing to backfill. Returns the rows reported."""
+    from datetime import timedelta
+
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='notification_inbox'").fetchone() is None:
+        return 0
+    now = now or _now()
+    acfg = inbox_tiers()
+    cursor = conn.execute("SELECT * FROM notification_inbox WHERE received_at >= ? ORDER BY received_at, rowid",
+                          (_iso(now - timedelta(hours=hours)),))
+    reported = 0
+    for item in _dicts(cursor):
+        try:
+            item["payload"] = json.loads(item.pop("payload_json", None) or "{}")
+        except ValueError:
+            continue
+        item["test"] = bool(item.get("test"))
+        at = parse_time(item.get("received_at")) or now
+        report_inbox_row(conn, item, at, None, acfg)
+        reported += 1
+    acks = conn.execute("SELECT r.alert_id, MAX(a.acked_at) FROM alert_acks a JOIN alert_refs r ON r.producer_ref ="
+                        " a.alert_key WHERE a.action='ACK' AND r.alert_id IS NOT NULL GROUP BY r.alert_id").fetchall()
+    for aid, acked_at in acks:
+        conn.execute("UPDATE alerts SET state=CASE WHEN state='FIRING' THEN 'ACKED' ELSE state END, acked_at=?,"
+                     " acked_by='T-911 migration' WHERE alert_id=? AND fire_no=1", (acked_at, aid))
+    expire_due(conn, now)
+    return reported
+
+
+def inbox_tiers() -> dict | None:
+    """orchestrator.alert_budget's validated tiers (None when alerts.yaml is invalid: every fact is then critical),
+    re-read at most every 30 s."""
+    stamp = _now().timestamp()
+    if _tiers_cache.get("at", 0) + 30 > stamp:
+        return _tiers_cache["cfg"]
+    try:
+        from orchestrator import alert_budget
+        cfg = alert_budget.load_config()
+    except Exception as exc:  # noqa: BLE001 - invalid tiers never hide an alert
+        _log.warning("alert_service_tiers_invalid error=%s (every alert is critical)", type(exc).__name__)
+        cfg = None
+    _tiers_cache.update(at=stamp, cfg=cfg)
+    return cfg
+
+
+def report_inbox_row(conn: sqlite3.Connection, item: dict, now: datetime | None = None, bus=None,
+                     acfg: dict | None | bool = False) -> dict | None:
+    """The inbox hands every new row here (orchestrator/inbox.Inbox.accept_in): the row is a producer's fact; the
+    service decides whether it is an alert. Returns the report result (None when it is not an alert)."""
+    from orchestrator.alerts import facts
+    if not has_tables(conn):
+        return None
+    fact = facts.from_inbox(item, inbox_tiers() if acfg is False else acfg, now or _now())
+    if fact is None:
+        not_alert_in(conn, item["event_id"], now)
+        return None
+    return report_in(conn, fact, now, bus)
+
+
+def withdraw_watch_only(store, item: dict, now: datetime | None = None) -> bool:
+    """T-976: an entry card whose live quote is THIN is a watch-only card, never an entry alert. The quote is judged when
+    the card is read, after the entry was reported, so the read reports the watch-only fact here; the service resolves
+    the open entry alert (WATCH_ONLY_THIN). Reads first and writes only when such an alert is still open."""
+    from dataclasses import replace
+
+    from orchestrator.alerts import facts
+    now = now or _now()
+    ref = str(item.get("event_id") or "")
+    with store.connect() as conn:
+        if not ref or not has_tables(conn):
+            return False
+        seen = by_refs(conn, [ref], now).get(ref)
+        if not seen or not seen["alert"] or not seen["alert"]["open"]:
+            return False
+        fact = facts.from_inbox(item, inbox_tiers(), now)
+        if fact is None or fact.alert_id != seen["alert"]["alert_id"]:
+            return False
+        report_in(conn, replace(fact, watch_only=True, producer_ref=""), now, getattr(store, "change_bus", None))
+    return True
+
+
+# ── keys and acknowledgements ───────────────────────────────────────────────────────────────────────────────────────
+
+def resolve_keys(conn: sqlite3.Connection, keys: Iterable[str]) -> dict[str, str]:
+    """key -> alert_id for keys that name an alert: its id, its ``alert_key`` (``id#n``) or a producer ref (the old
+    per-event key the desk / shell sent before T-911). Unknown keys are left out."""
+    wanted = {str(k): split_key(str(k)) for k in keys if str(k or "").strip()}
+    out: dict[str, str] = {}
+    if not wanted or not has_tables(conn):   # a bookkeeping-only database (no alert service tables): no alert
+        return out
+    ids = sorted(set(wanted.values()))
+    for start in range(0, len(ids), 400):
+        chunk = ids[start:start + 400]
+        marks = ",".join("?" * len(chunk))
+        direct = {r[0] for r in conn.execute(f"SELECT alert_id FROM alerts WHERE alert_id IN ({marks})", chunk)}
+        refs = dict(conn.execute(f"SELECT producer_ref, alert_id FROM alert_refs WHERE alert_id IS NOT NULL AND"
+                                 f" producer_ref IN ({marks})", chunk).fetchall())
+        for key, base in wanted.items():
+            if base in direct:
+                out[key] = base
+            elif base in refs:
+                out[key] = refs[base]
+    return out
+
+
+def record_ack(conn: sqlite3.Connection, key: str, action: str, *, symbol: str = "", kind: str = "", by: str = "operator",
+               source: str = "dashboard", until: datetime | None = None, now: datetime | None = None,
+               bus=None) -> dict:
+    """The one writer of acknowledgements and snoozes (append-only ``alert_acks`` row, plus the alert's state and an
+    ``alert_events`` row when the key names an alert). The row is keyed by the alert id when there is one."""
+    now = now or _now()
+    aid = resolve_keys(conn, [key]).get(key) if has_tables(conn) else None
+    current = current_keys(conn, [aid]).get(aid) if aid else None
+    row = {"alert_key": current or key, "symbol": symbol, "kind": kind, "action": action, "acked_at": _iso(now),
+           "snooze_until": _iso(until), "by": by, "source": source if not current or current == key else f"{source} (key {key[:60]})"}
+    conn.execute("INSERT INTO alert_acks (alert_key, symbol, kind, action, acked_at, snooze_until, by, source) "
+                 "VALUES (:alert_key, :symbol, :kind, :action, :acked_at, :snooze_until, :by, :source)", row)
+    if aid:
+        if action == "ACK":
+            conn.execute("UPDATE alerts SET state=CASE WHEN state='FIRING' THEN 'ACKED' ELSE state END, acked_at=?,"
+                         " acked_by=? WHERE alert_id=?", (_iso(now), by, aid))
+        _event(conn, aid, now, "ACKED" if action == "ACK" else "SNOOZED", None, f"{by} via {source}")
+    _notify(conn, bus, "alert_acked", [current or key] + ([key] if current and current != key else []), action=action)
+    return {**row, "alert_id": aid, "key": key}
+
+
+def current_keys(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, str]:
+    """alert id -> its current ``alert_key`` (``id`` for the first firing, ``id#n`` after a re-fire)."""
+    rows, _ = _rows_and_refs(conn, {i for i in ids if i}) if has_tables(conn) else ({}, {})
+    return {aid: alert_key(aid, row["fire_no"]) for aid, row in rows.items()}
+
+
+def is_critical_alert(conn: sqlite3.Connection, key: str) -> bool:
+    aid = resolve_keys(conn, [key]).get(key) if has_tables(conn) else None
+    row = get(conn, aid) if aid else None
+    return bool(row and row["severity"] == "critical")
+
+
+def key_names(conn: sqlite3.Connection, keys: Iterable[str]) -> dict[str, set[str]]:
+    """key -> every ack key that means the same alert (the key, the alert id, its ``id#n`` keys and producer refs)."""
+    keys = [str(k) for k in keys]
+    mapping = resolve_keys(conn, keys) if has_tables(conn) else {}
+    rows, refs = _rows_and_refs(conn, set(mapping.values()))
+    out: dict[str, set[str]] = {}
+    for key in keys:
+        aid = mapping.get(key)
+        names = {key}
+        if aid:
+            fire_no = int((rows.get(aid) or {}).get("fire_no") or 1)
+            names |= {aid, *(alert_key(aid, n) for n in range(2, fire_no + 1)), *refs.get(aid, ())}
+        out[key] = names
+    return out
+
+
+def _rows_and_refs(conn: sqlite3.Connection, ids) -> tuple[dict[str, dict], dict[str, set[str]]]:
+    """Alert rows and producer refs of these alert ids, in batched reads."""
+    ids = sorted(ids)
+    rows: dict[str, dict] = {}
+    refs: dict[str, set[str]] = {}
+    for start in range(0, len(ids), 400):
+        chunk = ids[start:start + 400]
+        marks = ",".join("?" * len(chunk))
+        rows.update({r["alert_id"]: r for r in _dicts(conn.execute(
+            f"SELECT {','.join(COLUMNS)} FROM alerts WHERE alert_id IN ({marks})", chunk))})
+        for ref, aid in conn.execute(f"SELECT producer_ref, alert_id FROM alert_refs WHERE alert_id IN ({marks})", chunk):
+            refs.setdefault(aid, set()).add(ref)
+    return rows, refs
+
+
+def ack_state(conn: sqlite3.Connection, keys: list[str], ack_rows: list[dict]) -> dict[str, dict]:
+    """Per requested key: the alert it names and whether the CURRENT firing is acknowledged (an ACK before a later
+    re-fire does not count) from every ack row of the alert (its id, its keys and its old event-id keys)."""
+    if not has_tables(conn):
+        return {}
+    mapping = resolve_keys(conn, keys)
+    all_names = key_names(conn, list(mapping))
+    alert_rows, _ = _rows_and_refs(conn, set(mapping.values()))
+    out = {}
+    for key, aid in mapping.items():
+        row = alert_rows.get(aid)
+        names = all_names[key]
+        # an ACK before a re-fire does not cover the new firing (the first firing: any ACK of the alert counts)
+        fired = row["fired_at"] if row and int(row["fire_no"] or 1) > 1 else ""
+        acks = [r for r in ack_rows if r["alert_key"] in names]
+        acked = [r for r in acks if r["action"] == "ACK" and (r["acked_at"] or "") >= (fired or "")]
+        snoozes = [r for r in acks if r["action"] == "SNOOZE" and r.get("snooze_until")]
+        out[key] = {"alert_id": aid, "acked": bool(acked), "acked_at": acked[-1]["acked_at"] if acked else None,
+                    "snooze_until": snoozes[-1]["snooze_until"] if snoozes else None,
+                    "severity": row["severity"] if row else None}
+    return out
+
+
+def ack_rows_for(conn: sqlite3.Connection, keys: Iterable[str]) -> list[dict]:
+    """Every alert_acks row of these keys and of the alerts they name (old event-id keys included), oldest first."""
+    keys = [str(k) for k in keys if str(k or "")]
+    names = sorted(set().union(*key_names(conn, keys).values())) if keys else []
+    rows: list[dict] = []
+    for start in range(0, len(names), 400):
+        chunk = names[start:start + 400]
+        rows += _dicts(conn.execute(f"SELECT * FROM alert_acks WHERE alert_key IN ({','.join('?' * len(chunk))})", chunk))
+    return sorted(rows, key=lambda r: r["id"])
+
+
+# ── the one read API ────────────────────────────────────────────────────────────────────────────────────────────────
+
+def view(row: dict, now: datetime) -> dict:
+    """One alert as every reader sees it (Desk, the web app's global alerts, AIAD). ``event_id`` = the latest
+    producer's evidence row (the field older readers key on)."""
+    state = effective_state(row, now)
+    fired = parse_time(row["fired_at"])
+    out = {k: row[k] for k in COLUMNS if k not in ("detail_json", "entry", "test")}
+    out.update(state=state, alert_key=alert_key(row["alert_id"], row["fire_no"]), event_id=row["producer_ref"],
+               event_type=row["kind"], tier=row["severity"], entry=bool(row["entry"]), test=bool(row["test"]),
+               acked=bool(row["acked_at"]),   # cleared on every re-fire
+               open=state in OPEN_STATES, detail=json.loads(row["detail_json"] or "{}"),
+               age_s=round((now - fired).total_seconds(), 1) if fired else None,
+               data_time_known=row["data_as_of"] is not None)
+    return out
+
+
+def read(conn: sqlite3.Connection, *, open_only: bool = True, day: str | None = None, ids: Iterable[str] | None = None,
+         refs: Iterable[str] | None = None, now: datetime | None = None, limit: int = 500) -> list[dict]:
+    """Alerts, newest firing first. ``open_only`` = FIRING / ACKED and not past expiry (every unacknowledged CRITICAL
+    within its TTL, with no feed-size cap); ``day`` = one IST session (history: every state); ``ids`` / ``refs`` = by
+    alert id / alert key or by producer ref."""
+    now = now or _now()
+    if not has_tables(conn):
+        return []
+    clauses, values = [], []
+    if ids is not None or refs is not None:
+        mapping = resolve_keys(conn, list(ids or []) + list(refs or []))
+        wanted = sorted(set(mapping.values()))
+        if not wanted:
+            return []
+        clauses.append(f"alert_id IN ({','.join('?' * len(wanted))})")
+        values += wanted
+    if open_only:
+        clauses.append("state IN ('FIRING','ACKED') AND expires_at > ?")
+        values.append(_iso(now))
+    if day:
+        clauses.append("session=?")
+        values.append(day)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    rows = _dicts(conn.execute(f"SELECT {','.join(COLUMNS)} FROM alerts {where} ORDER BY fired_at DESC, alert_id"
+                               f" LIMIT ?", (*values, max(1, min(int(limit), 5000)))))
+    return [view(r, now) for r in rows]
+
+
+def by_refs(conn: sqlite3.Connection, refs: Iterable[str], now: datetime | None = None) -> dict[str, dict | None]:
+    """producer ref -> the decision for it: ``{"decision", "alert": view | None}`` (refs never reported are left out)."""
+    refs = sorted({str(r) for r in refs if r})
+    if not refs or not has_tables(conn):
+        return {}
+    now = now or _now()
+    found: dict[str, dict | None] = {}
+    for start in range(0, len(refs), 400):
+        chunk = refs[start:start + 400]
+        pairs = conn.execute(f"SELECT producer_ref, alert_id, decision FROM alert_refs WHERE producer_ref IN"
+                             f" ({','.join('?' * len(chunk))})", chunk).fetchall()
+        ids = sorted({p[1] for p in pairs if p[1]})
+        rows = {}
+        if ids:
+            rows = {r["alert_id"]: view(r, now) for r in _dicts(conn.execute(
+                f"SELECT {','.join(COLUMNS)} FROM alerts WHERE alert_id IN ({','.join('?' * len(ids))})", ids))}
+        for ref, aid, decision in pairs:
+            found[ref] = {"decision": decision, "alert": rows.get(aid) if aid else None}
+    return found
+
+
+def preview(conn: sqlite3.Connection, fact: Fact, now: datetime | None = None, cfg: dict | None = None) -> dict | None:
+    """What reporting ``fact`` now would show, without writing (the GET path; the worker pass writes). None = no
+    alert would be shown (suppressed by cooldown, watch-only, cleared)."""
+    now = now or _now()
+    cfg = cfg or load_config()
+    existing = get(conn, fact.alert_id) if has_tables(conn) else None
+    decision, reason = decide(existing, fact, now, cfg)
+    if decision == REFRESH:
+        return view(existing, now)
+    if decision not in NOTIFYING:
+        return None
+    fire_no = int(existing["fire_no"]) + 1 if existing else 1
+    synthetic = {c: None for c in COLUMNS}
+    synthetic.update(alert_id=fact.alert_id, kind=fact.kind, subject=fact.subject, session=fact.session,
+                     severity=fact.severity, state="FIRING", fire_no=fire_no, first_fired_at=_iso(now),
+                     fired_at=_iso(now), last_seen_at=_iso(now), data_as_of=_iso(fact.data_as_of),
+                     data_age_s=data_age(now, fact.data_as_of), data_source=fact.data_source,
+                     expires_at=_iso(expires_at(fact.kind, fact.severity, now, cfg, _session_close)),
+                     cooldown_s=service_config.cooldown_for(fact.kind, cfg), producer=fact.producer, reports=1,
+                     entry=int(fact.entry), symbol=fact.symbol, title=fact.title, category=fact.category,
+                     position_id=fact.position_id, idea_id=fact.idea_id, tradingsymbol=fact.tradingsymbol,
+                     detail_json=_json(fact.detail), test=int(fact.test))
+    return {**view(synthetic, now), "pending_write": True, "reason": reason}
+
+
+# ── the Desk checks (server side) ───────────────────────────────────────────────────────────────────────────────────
+
+def report_derived_in(conn: sqlite3.Connection, active: list[dict] | None, now: datetime | None = None, bus=None) -> dict:
+    """Worker pass: report every Desk check that holds now, and clear each open Desk-check alert whose condition no
+    longer holds (or whose position is gone). Returns decision counts."""
+    from orchestrator.alerts.facts import DESK_CHECK, derived
+    now = now or _now()
+    cfg = load_config()
+    counts: dict[str, int] = {}
+    current = derived(active, now, cfg)
+    live = set()
+    for fact in current:
+        bucket = int(now.timestamp() // 60)   # one evidence ref per minute per alert (bounded audit rows)
+        fact = Fact(**{**fact.__dict__, "producer_ref": f"desk:{fact.alert_id}:{bucket}"})
+        live.add(fact.alert_id)
+        out = report_in(conn, fact, now, bus, cfg)
+        counts[out["decision"]] = counts.get(out["decision"], 0) + 1
+    for row in _dicts(conn.execute(f"SELECT {','.join(COLUMNS)} FROM alerts WHERE producer=? AND state IN"
+                                   f" ('FIRING','ACKED')", (DESK_CHECK,))):
+        if row["alert_id"] not in live:
+            _resolve(conn, row["alert_id"], now, "CONDITION_CLEARED", DESK_CHECK)
+            counts[RESOLVE] = counts.get(RESOLVE, 0) + 1
+    return counts
+
+
+def derived_view(conn: sqlite3.Connection, active: list[dict] | None, now: datetime | None = None) -> list[dict]:
+    """GET path: the Desk-check alerts that hold now, with the ids, acknowledgement and cooldown the service gives
+    them (nothing written)."""
+    from orchestrator.alerts.facts import derived
+    now = now or _now()
+    cfg = load_config()
+    out = []
+    for fact in derived(active, now, cfg):
+        shown = preview(conn, fact, now, cfg)
+        if shown is not None:
+            shown["detail"] = {**(shown.get("detail") or {}), **fact.detail}
+            out.append(shown)
+    return out
+
+
+__all__ = ["report_in", "not_alert_in", "expire_due", "record_ack", "ack_state", "ack_rows_for", "read", "by_refs",
+           "preview", "report_derived_in", "derived_view", "resolve_keys", "is_critical_alert", "view", "get",
+           "DUPLICATE", "FIRE", "REFIRE", "ESCALATE", "REFRESH", "SUPPRESS", "RESOLVE", "WATCH_ONLY", "NOOP"]

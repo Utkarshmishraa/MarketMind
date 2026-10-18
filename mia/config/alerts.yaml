@@ -86,6 +86,47 @@ user_cap:
   max: 200
   choices: [5, 10, 20, 30, 50]      # offered in the header menu (plus "No cap")
 
+service:
+  # T-911 (owner 17 Oct: "freshness of each alert and a cool-down period, with a unique id each"; R-109 / R-110): the ONE
+  # alert service (orchestrator/alerts/) is the only creator of alerts. Producers (idea engine, Trade Tracker, early exit,
+  # decision outbox, the Desk's stale / approaching checks) report a fact; the service decides whether an alert exists.
+  # Alert id = sha256(kind | subject | IST session)[:24]: a repeat of the same fact updates that alert, never a second one.
+  # Each alert stores the data age at fire time and expires after its TTL (then it is history, never open forever).
+  # PRESENTATION AND BOOKKEEPING ONLY: nothing here approves, sizes, orders or changes a trading value. An invalid block
+  # never hides an alert: the service then uses no cooldown (every repeat may fire) and the critical TTL for all.
+  # Every value is UNCALIBRATED (first guesses); the evening "Alert load" report is the evidence to tune them.
+  ttl_seconds:                      # how long an alert stays open after it fired (per tier); then it drops to history
+    critical: 259200                # 72 h (covers a weekend); no alert stays open forever, and an unacknowledged critical moves to history after 72 h
+    action: session_end             # until the IST session close of the day it fired (orchestrator/ideas/monitor.close_on)
+    info: 1800
+  ttl_by_kind:                      # per-kind override of the tier TTL (seconds or session_end)
+    STOP_NEAR: 1800
+    PLAN_EXIT_NEAR: 1800
+    WATCH_LOST: 1800
+    QUOTE_STALE: 600
+    STOP_APPROACHING: 1800
+    TARGET_APPROACHING: 1800
+  cooldown_seconds:                 # after an alert ended (expired / condition cleared), the same kind on the same subject
+    default: 300                    # is suppressed this long (recorded, never shown); CRITICAL and escalation ignore it
+    by_kind:
+      STOP_NEAR: 900
+      QUOTE_STALE: 600
+      WATCH_LOST: 600
+      STOP_APPROACHING: 900
+      TARGET_APPROACHING: 900
+      EARLY_EXIT_WARNING: 3600
+  supersedes:                       # a higher alert on the same subject resolves these open lower ones (SUPERSEDED)
+    STOP_HIT: [STOP_NEAR, STOP_APPROACHING]
+    TRAILING_STOP_HIT: [STOP_NEAR, STOP_APPROACHING]
+    PLAN_EXIT_REACHED: [PLAN_EXIT_NEAR]
+    TARGET_1_HIT: [TARGET_APPROACHING]
+    TARGET_2_HIT: [TARGET_APPROACHING]
+    TARGET_3_HIT: [TARGET_APPROACHING]
+  derived:                          # the Desk's own checks, evaluated server-side on the monitor worker pass
+    # The share of the entry-to-level distance still left (the same values as alerts-fx.js DEFAULT_CONFIG.approach,
+    # checked by orchestrator/tests/test_t911_alert_service.py so the two never differ).
+    approach: {stop_fraction: 0.25, target_fraction: 0.15, min_denominator_pct: 0.03}
+
 # User decisions 8 Oct 2026 (market expert panel docs/reviews/2026-10/market-expert-panel-2026-10-08.md Q4; DECISION-LEDGER
 # NOTE 8 Oct): F&O count limits stay off; the safeguards the owner chose from the panel's recommendations are a sound
 # preference (U-Q4a/b) and a daily summary (panel lead-decides item 4, 15:45). "Every index idea is top-ranked" and the

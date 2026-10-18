@@ -1,7 +1,7 @@
 """Domain-neutral request and result contracts (AI-060 / AI-062).
 
-A host application (MIA, Athena, ...) sends normalized evidence and a task name. It never learns or
-chooses which model answered. Results are always advisory and always say how they were validated.
+A host application sends normalized evidence and a task name. It never chooses the model. Results identify the
+provider that returned a validated answer, remain advisory, and say how they were validated.
 """
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ class ValidationCheck(BaseModel):
     name: str
     passed: bool
     detail: str | None = None
+    provider: str | None = None
 
 
 class ModelExecution(BaseModel):
@@ -57,6 +58,7 @@ class IntelligenceResult(BaseModel):
     task: str
     status: Literal["ok", "unavailable", "rejected"]
     result: dict[str, Any] | None = None
+    provider: str | None = None
     evidence_refs: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     uncertainty: str | None = None

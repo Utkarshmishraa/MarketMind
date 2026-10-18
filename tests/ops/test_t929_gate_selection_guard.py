@@ -54,6 +54,8 @@ REGISTRATIONS = [
     'job vitest 1 "" "mia-client vitest" run "mia-client vitest" "$WEB_C" timeout 600 ./node_modules/.bin/vitest run',
     'job aiadtsc 1 "$( [ "$WEB_ON" = 1 ] && echo aiadbuild)" "aiad-web typecheck" run "aiad-web typecheck" "$WEB_A" '
     'timeout 600 ./node_modules/.bin/tsc --noEmit',
+    # T-979: every compose image built from the deploy's build context (tests/ops/test_t979_gate_docker_images.py)
+    'job dockerimg 2 "" "docker images (compose build from the deploy context)" docker_images',
     # the one-process pytest commands (every unsharded suite, and GATE_ORCH_SHARDS=1)
     'job "$id" 1 "" "$label" run "$label" "$dir" "${prefix[@]}" -m pytest "$target" "${args[@]}"',
     'job "$id" 1 "" "$label" run_part "$label" p1 "$dir" "${prefix[@]}" -m pytest "$target" "${args[@]}" "${ign[@]}"',

@@ -16,6 +16,15 @@ Environment (all optional, documented defaults):
   WORKER_BACKOFF_INITIAL_SECONDS (1), WORKER_BACKOFF_MAX_SECONDS (60),
   WORKER_FAILED_AFTER (5 consecutive failures flip the state to `failed`; restarts continue at the max back-off),
   WORKER_HEALTHY_AFTER_SECONDS (120 s of uninterrupted running resets the failure count).
+
+T-1002: a loop that keeps failing raises ONE Operations incident. Most loops catch their own errors so one bad pass
+never ends them; they tell the supervisor how each pass went with `report(name, error_or_None)` (or a
+`reporter(name)` callable handed to the component, like `beat`). A crash of the worker itself counts the same way.
+When a loop has failed WORKER_INCIDENT_AFTER (10) passes in a row, or has been failing for
+WORKER_INCIDENT_AFTER_SECONDS (300) with at least two failures, `worker_failing` is recorded once for that streak;
+the first good pass afterwards records `worker_recovered` (the Batch / Operations page then drops the incident).
+A single failed pass raises nothing. `supervisor_started` is recorded at the first spawn so the page can drop an
+incident left open by an earlier process (its streak state did not survive the restart).
 """
 from __future__ import annotations
 
@@ -47,13 +56,28 @@ class SupervisorConfig:
     backoff_max: float = 60.0
     failed_after: int = 5
     healthy_after: float = 120.0
+    incident_after: int = 10              # T-1002: consecutive failed passes that raise one incident
+    incident_after_seconds: float = 300.0  # ... or this long failing (with at least two failures)
 
     @classmethod
     def from_env(cls) -> "SupervisorConfig":
         return cls(backoff_initial=_env_float("WORKER_BACKOFF_INITIAL_SECONDS", 1.0),
                    backoff_max=_env_float("WORKER_BACKOFF_MAX_SECONDS", 60.0),
                    failed_after=max(1, int(_env_float("WORKER_FAILED_AFTER", 5))),
-                   healthy_after=_env_float("WORKER_HEALTHY_AFTER_SECONDS", 120.0))
+                   healthy_after=_env_float("WORKER_HEALTHY_AFTER_SECONDS", 120.0),
+                   incident_after=max(2, int(_env_float("WORKER_INCIDENT_AFTER", 10))),
+                   incident_after_seconds=_env_float("WORKER_INCIDENT_AFTER_SECONDS", 300.0))
+
+
+@dataclass
+class Streak:
+    """T-1002: consecutive failed passes of one loop (or one part of a loop, e.g. `monitor_quotes.equity`)."""
+    failures: int = 0
+    first_at: float | None = None          # monotonic time of the first failure of this streak
+    first_at_iso: str | None = None
+    error_class: str | None = None
+    error: str | None = None
+    raised: bool = False                   # the one incident of this streak has been recorded
 
 
 @dataclass
@@ -79,11 +103,18 @@ def _iso() -> str:
 
 class Supervisor:
     def __init__(self, record: Callable[[str, dict], None] | None = None, config: SupervisorConfig | None = None,
-                 sleep: Callable[[float], Awaitable[None]] | None = None):
+                 sleep: Callable[[float], Awaitable[None]] | None = None,
+                 clock: Callable[[], float] | None = None):
         self.record, self.config = record, config or SupervisorConfig.from_env()
         self._sleep = sleep or asyncio.sleep
+        self._clock = clock or time.monotonic
         self.workers: dict[str, Worker] = {}
         self._stopping = False
+        self._announced = False
+        # T-1002: failure streaks of loop passes (`report`) and of worker crashes (`_run`), kept apart so a loop that
+        # runs for hours while every pass fails is not "healed" by merely staying alive.
+        self.streaks: dict[str, Streak] = {}
+        self._crash_streaks: dict[str, Streak] = {}
 
     # -- registration -----------------------------------------------------------------------------------------
     def spawn(self, name: str, factory: Callable[[], Awaitable[Any]], *, required: bool = True,
@@ -91,17 +122,84 @@ class Supervisor:
         if name in self.workers and self.workers[name].task and not self.workers[name].task.done():
             raise ValueError(f"worker {name!r} is already running")
         self._stopping = False   # a spawn after stop() starts a new lifecycle (an app served twice, tests)
+        self.announce()
         worker = Worker(name, factory, required, max_silence, restart_on_exit)
         worker.last_beat = time.monotonic()
         self.workers[name] = worker
         worker.task = asyncio.get_running_loop().create_task(self._run(worker), name=f"worker:{name}")
         return worker.task
 
+    def announce(self) -> None:
+        """T-1002: record `supervisor_started` once per supervisor (at the first spawn, or by a loop that only uses
+        `report`): an incident left open by the previous process of this service is no longer current."""
+        if not self._announced:
+            self._announced = True
+            self._record("supervisor_started", {"level": "INFO", "started_at": _iso()})
+
     def beat(self, name: str) -> None:
         """Heartbeat from inside a worker that declared `max_silence`."""
         worker = self.workers.get(name)
         if worker:
             worker.last_beat = time.monotonic()
+            crash = self._crash_streaks.get(name)
+            if crash and crash.failures and worker.state == RUNNING and worker.started_at is not None \
+                    and time.monotonic() - worker.started_at >= self.config.healthy_after:
+                self._ok(name, crash)   # T-1002: a crashing worker that now stays up has recovered
+
+    # -- T-1002: failure streaks -> one incident ---------------------------------------------------------------
+    def report(self, name: str, error: BaseException | None = None) -> None:
+        """How one pass of loop `name` went: `error` None = it worked. Never raises (supervision must not break a
+        loop). `name` may name part of a loop (`monitor_quotes.equity`)."""
+        try:
+            if error is None:
+                streak = self.streaks.get(name)
+                if streak and streak.failures:
+                    self._ok(name, streak)
+            else:
+                self._fail(name, self.streaks.setdefault(name, Streak()), error)
+        except Exception:   # noqa: BLE001 - bookkeeping only; logged, the loop goes on
+            _log.warning("supervisor_report_failed", extra={"worker": name}, exc_info=True)
+
+    def reporter(self, name: str) -> Callable[[BaseException | None], None]:
+        """A `report` bound to `name`, handed to a component the way `beat` is."""
+        return lambda error=None: self.report(name, error)
+
+    def _fail(self, name: str, streak: Streak, error: BaseException, *, source: str = "pass") -> None:
+        now = self._clock()
+        streak.failures += 1
+        if streak.first_at is None:
+            streak.first_at, streak.first_at_iso = now, _iso()
+        streak.error_class, streak.error = type(error).__name__, f"{type(error).__name__}: {error}"[:300]
+        failing_for = now - streak.first_at
+        due = streak.failures >= self.config.incident_after or (
+            streak.failures >= 2 and failing_for >= self.config.incident_after_seconds)
+        if due and not streak.raised:
+            streak.raised = True
+            _log.error("worker_failing", extra={"worker": name, "consecutive_failures": streak.failures,
+                                                "error_class": streak.error_class, "source": source})
+            self._record("worker_failing", {"level": "ERROR", "severity": "INCIDENT", "worker": name,
+                                            "source": source, "consecutive_failures": streak.failures,
+                                            "failing_for_seconds": round(failing_for, 1),
+                                            "failing_since": streak.first_at_iso, "error_class": streak.error_class,
+                                            "error": streak.error})
+
+    def _ok(self, name: str, streak: Streak) -> None:
+        if streak.raised:
+            _log.warning("worker_recovered", extra={"worker": name, "failures": streak.failures})
+            self._record("worker_recovered", {"level": "INFO", "severity": "CLEARED", "worker": name,
+                                              "failures": streak.failures, "failing_since": streak.first_at_iso,
+                                              "failing_for_seconds": round(self._clock() - (streak.first_at or 0), 1),
+                                              "last_error_class": streak.error_class})
+        streak.failures, streak.first_at, streak.first_at_iso, streak.raised = 0, None, None, False
+        streak.error_class = streak.error = None
+
+    def failing(self) -> list[dict[str, Any]]:
+        """Open incidents of this process (for /health readers and tests)."""
+        out = []
+        for source, table in (("pass", self.streaks), ("crash", self._crash_streaks)):
+            out += [{"worker": n, "source": source, "consecutive_failures": s.failures, "failing_since": s.first_at_iso,
+                     "error_class": s.error_class} for n, s in table.items() if s.raised]
+        return out
 
     async def nap(self, name: str, seconds: float, chunk: float = 30.0) -> None:
         """Sleep `seconds` while beating for `name` at least every `chunk` seconds (T-261).
@@ -144,8 +242,11 @@ class Supervisor:
                 worker.state = STOPPED
                 return
             ran_for = time.monotonic() - (worker.started_at or 0)
+            crash = self._crash_streaks.setdefault(worker.name, Streak())
             if ran_for >= self.config.healthy_after:
                 worker.consecutive_failures, backoff = 0, self.config.backoff_initial
+                if crash.failures:
+                    self._ok(worker.name, crash)
             worker.consecutive_failures += 1
             worker.restarts += 1
             summary = f"{type(error).__name__}: {error}"[:300]
@@ -158,6 +259,7 @@ class Supervisor:
             self._record("worker_failed", {"worker": worker.name, "error": summary, "restarts": worker.restarts,
                                            "consecutive_failures": worker.consecutive_failures,
                                            "state": worker.state, "required": worker.required, "traceback": tb})
+            self._fail(worker.name, crash, error, source="crash")   # T-1002: one incident per streak
             try:
                 await self._sleep(backoff)
             except asyncio.CancelledError:

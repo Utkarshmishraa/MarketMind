@@ -58,11 +58,26 @@ def equity_expired(setup, now) -> str | None:
     return "MAX_AGE_REACHED" if now - triggered > timedelta(days=days) else None
 
 
+
+def trusted_orchestrator(base: str) -> bool:
+    """The Orchestrator the Tracker may call: loopback, or exactly the host configured in ORCHESTRATOR_API_BASE_URL /
+    ORCHESTRATOR_URL (Docker's service name 'orchestrator'). 18 Oct 2026: the loopback-only check refused the Docker
+    service name, so both quote monitors failed every 2 s since the move to Docker and never checked stops or targets."""
+    parsed = urlparse(base)
+    if parsed.scheme not in {'http', 'https'} or not parsed.hostname:
+        return False
+    allowed = {'localhost', '127.0.0.1', '::1'}
+    for name in ('ORCHESTRATOR_API_BASE_URL', 'ORCHESTRATOR_URL'):
+        host = urlparse(os.getenv(name, '') or '').hostname
+        if host:
+            allowed.add(host)
+    return parsed.hostname in allowed
+
 async def poll_equity_once(repo, client, base, now=None, cache=None):
     """Check live prices for active equity ideas; emit state-change events."""
     now = now or datetime.now(timezone.utc)
     parsed = urlparse(base)
-    if parsed.hostname not in {'localhost', '127.0.0.1', '::1'} or parsed.scheme not in {'http', 'https'}:
+    if not trusted_orchestrator(base):
         raise ValueError('Tracker uses a configured local Orchestrator only')
     terminal = {'TARGET_HIT', 'STOP_HIT', 'CLOSED', 'EXPIRED'}
     for row in await asyncio.to_thread(repo.tracked_equity_setups):   # T-374 (M-003): SQLite off the loop
@@ -99,7 +114,7 @@ async def poll_equity_once(repo, client, base, now=None, cache=None):
 async def poll_once(repo,client,base,now=None,cache=None):
     now=now or datetime.now(timezone.utc)
     parsed=urlparse(base)
-    if parsed.hostname not in {'localhost','127.0.0.1','::1'} or parsed.scheme not in {'http','https'}:
+    if not trusted_orchestrator(base):
         raise ValueError('Tracker uses a configured local Orchestrator only')
     terminal={'TARGET_2_HIT','STOP_HIT','INVALIDATED','EXPIRED'}
     for row in await asyncio.to_thread(repo.tracked_trades):

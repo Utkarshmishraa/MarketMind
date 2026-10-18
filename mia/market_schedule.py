@@ -643,10 +643,28 @@ def default_path() -> Path:
 
 
 _CACHE: dict = {}
+_PINNED: list = []   # T-971: a batch process may freeze the default schedule for one run (see ``pin``)
+
+
+def pin(schedule: Schedule | None = None) -> Schedule:
+    """T-971: freeze the DEFAULT schedule (``load()`` without arguments) for this process until ``unpin``.
+
+    For batch replays only: a 10-year backtest asks for the schedule millions of times and every ``load()`` re-reads
+    and stats the file. Within one run the schedule must not change anyway (its bytes are part of the gate cache
+    version taken at the start), so the replay pins the schedule it started with. Live services never pin."""
+    frozen = schedule or load()
+    _PINNED[:] = [frozen]
+    return frozen
+
+
+def unpin() -> None:
+    _PINNED.clear()
 
 
 def load(path: Path | str | None = None, calendar_path: Path | str | None = None) -> Schedule:
     """Parse the schedule (cached by file path + mtimes). Never raises: problems yield an UNVERIFIED schedule."""
+    if _PINNED and path is None and calendar_path is None:
+        return _PINNED[0]
     p = Path(path) if path else default_path()
     try:
         text = p.read_text(encoding="utf-8")

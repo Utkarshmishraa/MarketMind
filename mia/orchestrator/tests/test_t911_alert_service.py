@@ -1,0 +1,394 @@
+"""T-911: the one alert service (orchestrator/alerts/). Every test here fails on the code before T-911 (there was no
+alerts table, no alert id, no cooldown, no expiry, acks were per event id and three producers had three id schemes).
+Every position, idea and price is SIMULATED; no Kite, no network, no orders."""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import sqlite3
+import subprocess
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+import yaml
+
+from orchestrator.alert_acks import AlertAcks, CriticalSnoozeRefused
+from orchestrator.alerts import config as service_config
+from orchestrator.alerts import facts, feed, service
+from orchestrator.alerts.model import Fact, alert_id, alert_key
+from orchestrator.ideas.store import IdeaStore
+from orchestrator.storage import Repository
+
+MIA = Path(__file__).resolve().parents[2]
+UTC = timezone.utc
+T0 = datetime(2026, 10, 19, 4, 0, tzinfo=UTC)   # 09:30 IST, Monday 19 Oct 2026
+CFG = service_config.parse({"service": {
+    "ttl_seconds": {"critical": 259200, "action": 600, "info": 300},
+    "ttl_by_kind": {"STOP_NEAR": 600},
+    "cooldown_seconds": {"default": 300, "by_kind": {"STOP_NEAR": 900}},
+    "supersedes": {"STOP_HIT": ["STOP_NEAR"]},
+    "derived": {"approach": {"stop_fraction": 0.25, "target_fraction": 0.15, "min_denominator_pct": 0.03}}}})
+
+
+def _fact(kind="STOP_NEAR", subject="pos:P-SIM-1", severity="action", ref="r1", at=T0, as_of=None, **kw) -> Fact:
+    return Fact(kind=kind, subject=subject, severity=severity, producer="TEST", producer_ref=ref, at=at,
+                data_as_of=as_of, data_source="quote" if as_of else None, **kw)
+
+
+@pytest.fixture
+def store(tmp_path):
+    s = IdeaStore(tmp_path / "orchestrator.sqlite3", "LIVE")
+    s.initialize()
+    return s
+
+
+def _personal(event_id, event_type, position_id="P-SIM-1", quote_at="2026-10-19T03:59:57+00:00"):
+    return {"event_id": event_id, "category": "PERSONAL_TRADE", "source": "PERSONAL", "event_type": event_type,
+            "position_id": position_id, "tradingsymbol": "XSIM26OCT100CE", "event_timestamp": "2026-10-19T04:00:00+00:00",
+            "quote_at": quote_at, "quote_basis": "kite_tick", "message": "SIMULATED"}
+
+
+def _accept_personal(store, event):
+    return store.inbox.accept(event_id=event["event_id"], source="TRACKER", category="PERSONAL_TRADE",
+                              title=f"{event['event_type']} (SIMULATED)", message="SIMULATED", payload=event,
+                              symbol="XSIM", event_at=event["event_timestamp"], status="ALERT_ONLY")
+
+
+def _alerts(store, conn=None) -> list[dict]:
+    if conn is not None:   # inside an open transaction: read through it
+        return [dict(r) for r in conn.execute("SELECT * FROM alerts ORDER BY fired_at")]
+    with store.connect() as own:
+        return [dict(r) for r in own.execute("SELECT * FROM alerts ORDER BY fired_at")]
+
+
+# ── migrations ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_alert_tables_are_numbered_migrations_of_the_orchestrator_list(store):
+    from orchestrator.ideas.persistence_migrations import _MIGRATIONS
+    assert [m.version for m in _MIGRATIONS] == [1, 2, 3]
+    assert "T-911" in _MIGRATIONS[1].name and _MIGRATIONS[2].apply is not None
+    with store.connect() as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+        names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert {"alerts", "alert_events", "alert_refs"} <= names
+        conn.execute("INSERT INTO alert_events (alert_id, at, action) VALUES ('x', 'now', 'FIRED')")
+        with pytest.raises(sqlite3.DatabaseError, match="append-only"):
+            conn.execute("UPDATE alert_events SET action='X'")
+
+
+def test_backfill_reports_recent_inbox_rows_and_keeps_old_acks(tmp_path):
+    """An inbox written before T-911 (version 1, an ACK under the old per-event key): the upgrade gives the row an alert
+    that is already acknowledged, so nothing re-escalates."""
+    from market_observability.sqlite_migrations import migrate
+    from orchestrator.ideas.persistence_migrations import _MIGRATIONS
+    from orchestrator.inbox import Inbox
+    path = tmp_path / "old.sqlite3"
+    inbox = Inbox(path)
+    import orchestrator.ideas.persistence_migrations as pm
+    real = pm.ensure_persistence_schema
+    try:
+        pm.ensure_persistence_schema = lambda p: migrate(p, _MIGRATIONS[:1])   # the pre-T-911 schema
+        inbox.initialize()
+    finally:
+        pm.ensure_persistence_schema = real
+    now = datetime.now(UTC)
+    with sqlite3.connect(path) as conn:
+        payload = _personal("old-1", "STOP_HIT")
+        conn.execute("INSERT INTO notification_inbox (event_id, received_at, event_at, source, category, symbol, test,"
+                     " title, message, payload_json, status) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                     ("old-1", now.isoformat(), now.isoformat(), "TRACKER", "PERSONAL_TRADE", "XSIM", 0, "t", "m",
+                      json.dumps(payload), "ALERT_ONLY"))
+        conn.execute("INSERT INTO alert_acks (alert_key, action, acked_at) VALUES ('old-1', 'ACK', ?)",
+                     ((now + timedelta(seconds=5)).isoformat(),))
+    assert migrate(path, _MIGRATIONS).applied == [2, 3]
+    with sqlite3.connect(path) as conn:
+        conn.row_factory = sqlite3.Row
+        row = dict(conn.execute("SELECT * FROM alerts").fetchone())
+    assert row["kind"] == "STOP_HIT" and row["severity"] == "critical" and row["state"] == "ACKED"
+    assert AlertAcks(Repository(path)).current(keys=[row["alert_id"]])["acks"][0]["acked"] is True
+
+
+# ── (1) the only creator; (2) stable id: two producers, one fact, one alert ────────────────────────────────────────
+
+def test_two_producers_reporting_the_same_fact_create_one_alert(store):
+    """The Tracker's personal STOP_HIT and the Tracker setups pipeline's STOP_HIT on the same position, same session:
+    one alert (reports 2), both evidence rows point at it, and the monitor feed lists it once."""
+    _accept_personal(store, _personal("trk-a-1", "STOP_HIT"))
+    other = {"event_id": "trk-b-1", "event_type": "STOP_HIT", "position_id": "P-SIM-1", "trade_id": "T-SIM",
+             "event_timestamp": "2026-10-19T04:00:02+00:00", "observed_at": "2026-10-19T04:00:01+00:00"}
+    store.inbox.accept(event_id="trk-b-1", source="TRACKER", category="TRADE", title="STOP_HIT (SIMULATED)",
+                       message="SIMULATED", payload=other, symbol="XSIM", event_at=other["event_timestamp"])
+    rows = _alerts(store)
+    assert len(rows) == 1, rows
+    alert = rows[0]
+    assert alert["alert_id"] == alert_id("STOP_HIT", "pos:P-SIM-1", "2026-10-19") and alert["reports"] == 2
+    assert alert["severity"] == "critical" and alert["state"] == "FIRING"
+    with store.connect() as conn:
+        refs = dict(conn.execute("SELECT producer_ref, alert_id FROM alert_refs").fetchall())
+        shown = feed.annotate(conn, [{"event_id": "trk-b-1", "event_at": other["event_timestamp"]},
+                                     {"event_id": "trk-a-1", "event_at": "2026-10-19T04:00:00+00:00"}],
+                              datetime.now(UTC))
+    assert refs == {"trk-a-1": alert["alert_id"], "trk-b-1": alert["alert_id"]}
+    assert [a["alert_id"] for a in shown] == [alert["alert_id"]] and shown[0]["reports"] == 2
+
+
+def test_the_same_report_again_is_a_duplicate_with_the_same_id(store):
+    with store.connect() as conn:
+        first = service.report_in(conn, _fact(ref="dup"), T0, cfg=CFG)
+        again = service.report_in(conn, _fact(ref="dup"), T0 + timedelta(seconds=5), cfg=CFG)
+    assert first["decision"] == "FIRED" and again["decision"] == "DUPLICATE" and again["alert_id"] == first["alert_id"]
+    assert _alerts(store)[0]["reports"] == 1
+
+
+def test_a_repeat_while_open_updates_the_alert_never_a_second_one(store):
+    with store.connect() as conn:
+        service.report_in(conn, _fact(ref="a"), T0, cfg=CFG)
+        out = service.report_in(conn, _fact(ref="b"), T0 + timedelta(seconds=60), cfg=CFG)
+    assert out["decision"] == "REFRESHED"
+    (row,) = _alerts(store)
+    assert row["reports"] == 2 and row["fire_no"] == 1 and row["producer_ref"] == "b"
+
+
+# ── (3) freshness and expiry ───────────────────────────────────────────────────────────────────────────────────────
+
+def test_data_age_at_fire_time_is_stored_and_the_alert_expires_after_its_ttl(store):
+    with store.connect() as conn:
+        service.report_in(conn, _fact(ref="f", as_of=T0 - timedelta(seconds=7)), T0, cfg=CFG)
+        (row,) = _alerts(store, conn)
+        assert row["data_age_s"] == 7.0 and row["data_source"] == "quote"
+        assert row["expires_at"] == (T0 + timedelta(seconds=600)).isoformat()     # STOP_NEAR ttl_by_kind
+        assert [a["alert_id"] for a in service.read(conn, now=T0 + timedelta(seconds=599))] == [row["alert_id"]]
+        assert service.read(conn, now=T0 + timedelta(seconds=600)) == []          # expired: never open forever
+        assert service.expire_due(conn, T0 + timedelta(seconds=601)) == 1
+        history = service.read(conn, open_only=False, day="2026-10-19", now=T0 + timedelta(seconds=601))
+    assert history[0]["state"] == "EXPIRED" and history[0]["data_age_s"] == 7.0
+
+
+def test_unknown_data_time_is_never_shown_as_fresh(store):
+    with store.connect() as conn:
+        service.report_in(conn, _fact(ref="u"), T0, cfg=CFG)
+        (view,) = service.read(conn, now=T0)
+    assert view["data_age_s"] is None and view["data_time_known"] is False
+
+
+def test_every_tier_has_a_finite_ttl_in_the_committed_config():
+    cfg = service_config.load()
+    assert cfg["error"] is None, cfg["error"]
+    assert isinstance(cfg["ttl"]["critical"], float) and cfg["ttl"]["critical"] > 0
+    assert all(v == "session_end" or v > 0 for v in [*cfg["ttl"].values(), *cfg["ttl_by_kind"].values()])
+
+
+# ── (4) cooldown, escalation ───────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_repeat_inside_the_cooldown_is_suppressed_and_fires_again_after_it(store):
+    ended = T0 + timedelta(seconds=600)               # TTL end
+    with store.connect() as conn:
+        service.report_in(conn, _fact(ref="c1"), T0, cfg=CFG)
+        quiet = service.report_in(conn, _fact(ref="c2"), ended + timedelta(seconds=899), cfg=CFG)
+        loud = service.report_in(conn, _fact(ref="c3"), ended + timedelta(seconds=901), cfg=CFG)
+        events = [r[0] for r in conn.execute("SELECT action FROM alert_events ORDER BY id")]
+    assert quiet["decision"] == "SUPPRESSED" and "cooldown" in quiet["reason"]
+    assert loud["decision"] == "REFIRED" and loud["alert_key"] == f"{loud['alert_id']}#2"
+    assert events == ["FIRED", "SUPPRESSED", "REFIRED"]    # the suppressed repeat is recorded, never shown
+
+
+def test_severity_escalation_breaks_the_cooldown_and_an_acknowledgement(store):
+    with store.connect() as conn:
+        service.report_in(conn, _fact(kind="WATCH_LOST", subject="account:personal", ref="w1"), T0, cfg=CFG)
+        service.record_ack(conn, "w1", "ACK", now=T0 + timedelta(seconds=10))
+        assert _alerts(store, conn)[0]["state"] == "ACKED"
+        same = service.report_in(conn, _fact(kind="WATCH_LOST", subject="account:personal", ref="w2"),
+                                 T0 + timedelta(seconds=20), cfg=CFG)
+        up = service.report_in(conn, _fact(kind="WATCH_LOST", subject="account:personal", severity="critical",
+                                           ref="w3"), T0 + timedelta(seconds=30), cfg=CFG)
+    assert same["decision"] == "REFRESHED" and up["decision"] == "ESCALATED"
+    (row,) = _alerts(store)
+    assert row["state"] == "FIRING" and row["severity"] == "critical" and row["acked_at"] is None and row["fire_no"] == 2
+
+
+def test_escalation_inside_the_cooldown_after_expiry_still_fires(store):
+    with store.connect() as conn:
+        service.report_in(conn, _fact(ref="e1"), T0, cfg=CFG)
+        out = service.report_in(conn, _fact(ref="e2", severity="critical"), T0 + timedelta(seconds=700), cfg=CFG)
+    assert out["decision"] == "ESCALATED"
+
+
+def test_a_stop_hit_supersedes_the_open_stop_near_of_the_same_position(store):
+    with store.connect() as conn:
+        near = service.report_in(conn, _fact(ref="n1"), T0, cfg=CFG)
+        service.report_in(conn, _fact(kind="STOP_HIT", severity="critical", ref="h1"), T0 + timedelta(seconds=5), cfg=CFG)
+        row = service.get(conn, near["alert_id"])
+    assert row["state"] == "RESOLVED" and row["resolve_reason"] == "SUPERSEDED"
+
+
+def test_critical_is_never_suppressed(store):
+    with store.connect() as conn:
+        service.report_in(conn, _fact(kind="STOP_HIT", severity="critical", ref="s1"), T0, cfg=CFG)
+        service.record_ack(conn, "s1", "ACK", now=T0)
+        service._resolve(conn, alert_id("STOP_HIT", "pos:P-SIM-1", "2026-10-19"), T0, "POSITION_CLOSED", "test")
+        out = service.report_in(conn, _fact(kind="STOP_HIT", severity="critical", ref="s2"), T0 + timedelta(seconds=1),
+                                cfg=CFG)
+    assert out["decision"] == "REFIRED"
+
+
+def test_an_invalid_service_block_never_suppresses_an_alert():
+    safe = service_config.load(Path("/nonexistent/alerts.yaml"))
+    assert safe["error"] and safe["cooldown"]["default"] == 0.0 and safe["ttl"]["info"] == service_config.SAFE_TTL_SECONDS
+
+
+# ── (5) acks per alert id; (6) one read API, the same ids for every reader ─────────────────────────────────────────
+
+def test_ack_by_alert_id_is_seen_under_every_key_and_a_refire_needs_a_new_ack(store, monkeypatch):
+    _accept_personal(store, _personal("p-1", "TARGET_1_HIT"))
+    (row,) = _alerts(store)
+    acks = AlertAcks(Repository(store.database_path))
+    acks.ack(row["alert_id"], kind="TARGET_1_HIT", source="desk")
+    keyed = {a["key"]: a for a in acks.current(keys=[row["alert_id"], "p-1"])["acks"]}
+    assert keyed[row["alert_id"]]["acked"] and keyed["p-1"]["acked"]        # the old per-event key too
+    listing = {a["key"]: a for a in acks.current()["acks"]}
+    assert listing[row["alert_id"]]["acked"] and listing[row["alert_id"]]["alert_id"] == row["alert_id"]
+    with store.connect() as conn:
+        assert conn.execute("SELECT alert_key FROM alert_acks").fetchall()[0][0] == row["alert_id"]
+        assert service.get(conn, row["alert_id"])["state"] == "ACKED"
+        # the alert ends and fires again later: the old acknowledgement does not cover the new firing
+        service._resolve(conn, row["alert_id"], datetime.now(UTC), "CONDITION_CLEARED", "test")
+        conn.execute("UPDATE alerts SET resolved_at=? WHERE alert_id=?",
+                     ((datetime.now(UTC) - timedelta(hours=2)).isoformat(), row["alert_id"]))
+    _accept_personal(store, _personal("p-2", "TARGET_1_HIT"))
+    key2 = alert_key(row["alert_id"], 2)
+    assert acks.current(keys=[key2])["acks"] == [] or not acks.current(keys=[key2])["acks"][0]["acked"]
+    acks.ack(key2, source="athena-shell")
+    assert acks.current(keys=[key2])["acks"][0]["acked"]
+
+
+def test_an_old_event_key_ack_lands_on_the_alert_and_a_critical_alert_is_never_snoozed(store):
+    _accept_personal(store, _personal("p-crit", "STOP_HIT"))
+    acks = AlertAcks(Repository(store.database_path))
+    out = acks.ack("p-crit", source="athena-shell")
+    (row,) = _alerts(store)
+    assert out["alert_key"] == row["alert_id"] and row["state"] == "ACKED"
+    with pytest.raises(CriticalSnoozeRefused):
+        acks.snooze(row["alert_id"], 5, kind="")         # the client mislabels the kind: the alert's tier decides
+
+
+def test_the_read_api_and_the_monitor_feed_carry_the_same_ids(store):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from orchestrator.alerts.router import build_router
+    _accept_personal(store, _personal("p-api", "STOP_NEAR"))
+    acks = AlertAcks(Repository(store.database_path))
+    app = FastAPI()
+    app.include_router(build_router(store, acks))
+    client = TestClient(app)
+    body = client.get("/api/orchestrator/alerts").json()
+    (item,) = body["items"]
+    assert item["event_id"] == "p-api" and item["alert_key"] == item["alert_id"]
+    assert item["data_as_of"].startswith("2026-10-19T03:59:57") and item["data_source"] == "kite_tick"
+    with store.connect() as conn:
+        shown = feed.annotate(conn, [{"event_id": "p-api", "event_at": "2026-10-19T04:00:00+00:00"}], datetime.now(UTC))
+    assert shown[0]["alert_key"] == item["alert_key"]
+    assert client.post(f"/api/orchestrator/alerts/{item['alert_id']}/ack", json={"source": "aiad"}).status_code == 200
+    assert client.get("/api/orchestrator/alerts").json()["items"][0]["acked"] is True
+
+
+def test_the_desk_and_the_app_shell_key_on_the_same_alert_ids():
+    """desk-model groupAlerts (the desk's groups and acks) and alerts-fx classify (its effects, also used by the app
+    shell's global alerts) give the same id for every server alert and every server-side Desk check."""
+    node = shutil.which("node")
+    assert node, "node is needed (fails closed)"
+    out = subprocess.run([node, str(MIA / "tests" / "test_t911_alert_ids.js")], cwd=MIA, capture_output=True, text=True,
+                         timeout=60)
+    assert out.returncode == 0, out.stdout + out.stderr
+
+
+# ── (7) THIN watch-only cards (T-976) ──────────────────────────────────────────────────────────────────────────────
+
+def test_a_thin_watch_only_card_never_produces_an_entry_alert(store):
+    with store.connect() as conn:
+        out = service.report_in(conn, _fact(kind="NEW_IDEA", subject="idea:I-SIM", ref="i0", entry=True,
+                                            watch_only=True), T0, cfg=CFG)
+    assert out["decision"] == "WATCH_ONLY" and _alerts(store) == []
+    item = store.inbox.accept(event_id="i1", source="IDEAS", category="OPTION_IDEA", title="NEW IDEA (SIMULATED)",
+                              message="SIMULATED", payload={"idea_id": "I-SIM2", "event_type": "NEW_IDEA"},
+                              symbol="XSIM", event_at=datetime.now(UTC).isoformat())
+    (row,) = _alerts(store)
+    assert row["entry"] == 1 and row["state"] == "FIRING"
+    assert service.withdraw_watch_only(store, item) is True           # the read found the quote THIN
+    assert service.withdraw_watch_only(store, item) is False          # read-only once withdrawn
+    with store.connect() as conn:
+        assert service.get(conn, row["alert_id"])["resolve_reason"] == "WATCH_ONLY_THIN"
+
+
+# ── Desk checks server-side ────────────────────────────────────────────────────────────────────────────────────────
+
+def test_desk_checks_are_reported_with_one_id_and_clear_when_the_condition_clears(store):
+    stale = [{"position_id": "P-SIM-9", "quote_stale": True, "quote_age_seconds": 200, "tradingsymbol": "X"}]
+    with store.connect() as conn:
+        preview = service.derived_view(conn, stale, T0)
+        assert [p["kind"] for p in preview] == ["QUOTE_STALE"] and preview[0]["pending_write"]
+        service.report_derived_in(conn, stale, T0)
+        service.report_derived_in(conn, stale, T0 + timedelta(seconds=30))
+        (row,) = [r for r in _alerts(store, conn) if r["kind"] == "QUOTE_STALE"]
+        assert row["alert_id"] == preview[0]["alert_id"] and row["data_age_s"] == 200.0 and row["fire_no"] == 1
+        service.report_derived_in(conn, [], T0 + timedelta(seconds=60))
+        assert service.get(conn, row["alert_id"])["resolve_reason"] == "CONDITION_CLEARED"
+
+
+def test_server_approach_rules_match_the_desk(store):
+    active = [{"position_id": "P1", "ltp": 104.5, "avg_price": 100.0, "current_stop": 90.0, "targets": [105.0, 120.0],
+               "side": "BUY"},
+              {"position_id": "P2", "ltp": 92.0, "avg_price": 100.0, "current_stop": 90.0, "targets": [110.0], "side": "BUY"}]
+    got = sorted((f.kind, f.subject) for f in facts.derived(active, T0, CFG))
+    assert got == [("STOP_APPROACHING", "pos:P2"), ("TARGET_APPROACHING", "pos:P1")]
+
+
+def test_the_approach_fractions_are_one_value_in_yaml_and_the_desk_copy():
+    yaml_values = yaml.safe_load((MIA / "config" / "alerts.yaml").read_text(encoding="utf-8"))["service"]["derived"]["approach"]
+    js = (MIA / "orchestrator" / "dashboard" / "alerts-fx.js").read_text(encoding="utf-8")
+    m = re.search(r"approach: \{stop_fraction: ([\d.]+), target_fraction: ([\d.]+), min_denominator_pct: ([\d.]+)\}", js)
+    assert m and [float(x) for x in m.groups()] == [yaml_values[k] for k in ("stop_fraction", "target_fraction",
+                                                                                "min_denominator_pct")]
+
+
+# ── the guard: no other module creates alerts ──────────────────────────────────────────────────────────────────────
+
+WRITE = re.compile(r"\b(INSERT\s+(OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\s+(alerts|alert_events|alert_refs|alert_acks)\b",
+                   re.I)
+EMIT = re.compile(r"""(\.change|\bnote)\(\s*[^)]*?["'](alert_raised|alert_acked)["']""")
+ALLOWED = {"orchestrator/alerts/service.py"}
+
+
+def _sources():
+    for path in MIA.rglob("*"):
+        rel = path.relative_to(MIA).as_posix()
+        if path.suffix not in (".py", ".js", ".jsx", ".mjs", ".cjs") or not path.is_file():
+            continue
+        if any(part in rel.split("/") for part in ("node_modules", ".next", "tests", "__pycache__", ".venv")):
+            continue
+        if rel.startswith(("athena/app/client/out", "Project insight")):
+            continue
+        yield rel, path
+
+
+def test_no_module_other_than_the_service_writes_alert_rows_or_emits_alert_events():
+    offenders = []
+    for rel, path in _sources():
+        if rel in ALLOWED:
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for m in WRITE.finditer(text):
+            offenders.append(f"{rel}: {m.group(0)}")
+        for m in EMIT.finditer(text):
+            offenders.append(f"{rel}: emits {m.group(2)}")
+    assert offenders == [], offenders
+
+
+def test_the_guard_catches_a_second_writer(tmp_path):
+    assert WRITE.search('conn.execute("INSERT OR IGNORE INTO alerts (alert_id) VALUES (?)")')
+    assert WRITE.search("UPDATE alert_acks SET by='x'")
+    assert EMIT.search('change_events.note(conn, bus, "alert_raised", [event_id])')
+    assert EMIT.search("self.change_bus.change('alert_acked', [key])")
+    assert not WRITE.search("CREATE TABLE IF NOT EXISTS alerts (")

@@ -30,7 +30,6 @@ import market_schedule
 from orchestrator.ideas.options import Contract
 from orchestrator.ideas.series import IST, Bar, bars_from_kite
 from replay_lab.backtest import data_root, file_name, load_config
-from replay_lab.tools.catalogue import _snapshot_as_of
 
 log = logging.getLogger("replay_lab.backtest")
 
@@ -70,6 +69,84 @@ def _read_meta(path: Path) -> dict:
                                                                   "last": (payload.get("candles") or [[None]])[-1][0]}
 
 
+def _group_contracts(rows: list[dict]) -> dict[str, list[Contract]]:
+    grouped: dict[str, list[Contract]] = {}
+    for r in rows:
+        grouped.setdefault(r["name"], []).append(Contract(
+            r["tradingsymbol"], int(r["instrument_token"]), r["name"], date.fromisoformat(r["expiry"]),
+            float(r["strike"]), r["option_type"], int(r["lot_size"])))
+    return grouped
+
+
+def _read_json_or_empty(path: Path) -> dict:
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+# T-971: index of catalogue snapshots, parsed once per file version (path, mtime, size) instead of once per lookup.
+_SNAPSHOT_INDEX: dict[tuple[str, str], tuple[tuple, list[tuple[datetime, str, Path]]]] = {}
+_PAYLOADS: dict[tuple, dict] = {}
+
+
+def _snapshot_candidates(catalogue_dir: Path, name: str) -> tuple[list[Path], tuple]:
+    paths = [*(catalogue_dir / "snapshots").glob(f"{name}_*.json"), catalogue_dir / f"{name}.json"]
+    signature = []
+    for path in paths:
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        signature.append((str(path), st.st_mtime_ns, st.st_size))
+    return paths, tuple(sorted(signature))
+
+
+def snapshot_entries(catalogue_dir: Path, name: str = "nfo_options") -> list[tuple[datetime, str, Path]]:
+    """Every readable catalogue of ``name`` with an aware ``fetched_at``: (fetched_at, file name, path)."""
+    catalogue_dir = Path(catalogue_dir)
+    key = (str(catalogue_dir), name)
+    paths, signature = _snapshot_candidates(catalogue_dir, name)
+    hit = _SNAPSHOT_INDEX.get(key)
+    if hit is None or hit[0] != signature:
+        entries = []
+        for path in paths:
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+                fetched_at = datetime.fromisoformat(str(payload["fetched_at"]).replace("Z", "+00:00"))
+                if fetched_at.tzinfo is not None:
+                    entries.append((fetched_at, path.name, path))
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        hit = (signature, entries)
+        _SNAPSHOT_INDEX[key] = hit
+    return hit[1]
+
+
+def snapshot_path_as_of(as_of: datetime, catalogue_dir: Path, name: str = "nfo_options") -> Path | None:
+    """The file ``replay_lab.tools.catalogue._snapshot_as_of`` would pick: the newest catalogue whose aware
+    ``fetched_at`` is at or before ``as_of`` (ties broken by file name), never a later one. The index is rebuilt
+    whenever a candidate file appears, disappears or changes (path, mtime, size)."""
+    if as_of.tzinfo is None:
+        raise ValueError("NFO catalogue replay cutoff must include a timezone")
+    eligible = [e for e in snapshot_entries(catalogue_dir, name) if e[0] <= as_of]
+    return max(eligible, key=lambda e: (e[0], e[1]))[2] if eligible else None
+
+
+def _snapshot_payload(path: Path) -> dict:
+    """Small catalogues (index members) are kept parsed per file version; the NFO catalogue is grouped by Cache."""
+    try:
+        st = path.stat()
+    except OSError:
+        return {}
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    if key not in _PAYLOADS:
+        if len(_PAYLOADS) > 16:
+            _PAYLOADS.clear()
+        _PAYLOADS[key] = _read_json_or_empty(path)
+    return _PAYLOADS[key]
+
+
 def merge_candles(*sources: list[list]) -> list[list]:
     """Union by candle timestamp (later sources win); sorted by time."""
     merged: dict[str, list] = {}
@@ -88,6 +165,7 @@ class Cache:
         self.own = self.root / data.get("cache_dir", "backtest")
         self.existing = data.get("existing") or {}
         self._contracts: dict[str, dict[str, list[Contract]]] = {}
+        self._by_file: dict[str, dict[str, list[Contract]]] = {}
 
     def _paths(self, kind: str, symbol: str) -> list[Path]:
         own = self.own / kind / f"{file_name(symbol)}.json"
@@ -131,23 +209,25 @@ class Cache:
 
     # Kite NFO catalogue cached by replay_lab.tools.catalogue (read from the data root, not the module folder).
     def contracts(self, as_of: datetime | None = None) -> dict[str, list[Contract]]:
+        """The catalogue in force at ``as_of`` (point in time), or the current one. T-971: the snapshot is chosen
+        from an index parsed once (``snapshot_path_as_of``) and grouped once per snapshot file, not once per
+        session: a 2-year replay asked for ~500 cutoffs and re-parsed every ~6 MB snapshot for each of them."""
         key = as_of.isoformat() if as_of is not None else "CURRENT"
         if key not in self._contracts:
-            grouped: dict[str, list[Contract]] = {}
             if as_of is not None:
-                payload = _snapshot_as_of(as_of, self.root / "catalogue") or {}
-                rows = payload.get("rows") or []
+                path = snapshot_path_as_of(as_of, self.root / "catalogue")
+                file_key = str(path) if path is not None else "NONE"
+                if file_key not in self._by_file:
+                    payload = _read_json_or_empty(path) if path is not None else {}
+                    self._by_file[file_key] = _group_contracts(payload.get("rows") or [])
+                self._contracts[key] = self._by_file[file_key]
             else:
                 path = self.root / "catalogue" / "nfo_options.json"
                 try:
                     rows = json.loads(path.read_text(encoding="utf-8")).get("rows") or []
                 except (OSError, ValueError):
                     rows = []
-            for r in rows:
-                grouped.setdefault(r["name"], []).append(Contract(
-                    r["tradingsymbol"], int(r["instrument_token"]), r["name"], date.fromisoformat(r["expiry"]),
-                    float(r["strike"]), r["option_type"], int(r["lot_size"])))
-            self._contracts[key] = grouped
+                self._contracts[key] = _group_contracts(rows)
         return self._contracts[key]
 
     def underlyings(self) -> list[str]:
@@ -313,9 +393,8 @@ def total_market_symbols(root: Path, config: dict, *, as_of: datetime | None = N
     root = Path(root)
     catalogue_path = root / rel
     if as_of is not None:
-        name = catalogue_path.stem
-        payload = _snapshot_as_of(as_of, catalogue_path.parent, name) or {}
-        rows = payload.get("rows") or []
+        path = snapshot_path_as_of(as_of, catalogue_path.parent, catalogue_path.stem)   # T-971: indexed lookup
+        rows = (_snapshot_payload(path).get("rows") or []) if path is not None else []
         return [str(r["symbol"]).strip() for r in rows if r.get("symbol")]
     if all_snapshots:
         rows = []

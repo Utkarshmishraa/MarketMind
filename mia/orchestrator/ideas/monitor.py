@@ -741,6 +741,19 @@ def _feed_rows(store, cfg: dict, rows: list[dict], today: date) -> list[dict]:
     return keep
 
 
+def _service_feed(store, alerts: list[dict], active: list[dict] | None, now: datetime) -> tuple[list[dict], list[dict] | None]:
+    """T-911: the feed read through the alert service (orchestrator/alerts/feed.py). Unreadable: the feed as before and
+    ``alerts_derived`` None (the Desk then derives its own checks, as before T-911), never an empty alert list."""
+    from orchestrator.alerts import feed as alert_feed
+    try:
+        with store.connect() as conn:
+            return alert_feed.annotate(conn, alerts, now), (alert_feed.derived(conn, active, now)
+                                                            if active is not None else None)
+    except Exception:  # noqa: BLE001 - the alerts feed must always load
+        _log.warning("alert_service_feed_failed", exc_info=True)
+        return alerts, None
+
+
 def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now: datetime) -> tuple[dict, dict | None]:
     """R-090: stamp each feed alert with its tier and return the active load-control policy and today's statistics.
     Presentation only. An invalid config/alerts.yaml turns the control off (alerts stay untiered by the server so the
@@ -903,7 +916,30 @@ def _monitor_prepare(store, now: datetime | None, rows, cfg: dict | None = None,
     if writes:
         stage_timing.timed("build.prepare.sweep", sweep, store, now, rows, cfg)
         stage_timing.timed("build.prepare.lapse_waiting", lapse_waiting, store, now, cfg, rows)
+        stage_timing.timed("build.prepare.alert_expiry", _expire_alerts, store, now)   # T-911
     return cfg, now
+
+
+def _expire_alerts(store, now: datetime) -> int:
+    """T-911: open alerts past their TTL become history (the one alert service; worker pass only, never a GET)."""
+    from orchestrator.alerts import service as alert_service
+    try:
+        with store.connect() as conn:
+            return alert_service.expire_due(conn, now)
+    except Exception:  # noqa: BLE001 - expiry is bookkeeping: the read side already treats a due alert as expired
+        _log.warning("alert_expiry_failed", exc_info=True)
+        return 0
+
+
+def _report_desk_checks(store, active: list[dict] | None, now: datetime) -> None:
+    """T-911: the Desk's stale-price / approaching checks are reported to the one alert service on the worker pass (the
+    GET path only previews them, T-442). Never raises into the monitor build."""
+    from orchestrator.alerts import service as alert_service
+    try:
+        with store.connect() as conn:
+            alert_service.report_derived_in(conn, active, now, getattr(store, "change_bus", None))
+    except Exception:  # noqa: BLE001 - a failed report is retried on the next pass; the GET preview still shows it
+        _log.warning("desk_check_report_failed", exc_info=True)
 
 
 def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, persist_early_exit: bool,
@@ -1015,6 +1051,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
         # T-331 (R-096): additive `early_exit: {active, history}` per row; LIVE only, never raises into this read.
         if getattr(store, "mode", "LIVE") == "LIVE":
             early_exit.annotate_positions(store, active, by_id, now, persist=persist_early_exit)
+            if writes:
+                _report_desk_checks(store, active, now)
         # T-253 (FT-02): the Tracker's single day summary (fills basis); nothing is recomputed from averages here.
         day = body.get("day") or {}
         # an older Tracker without `day`: the count of closed rows, P&L unknown (never recomputed from averages)
@@ -1121,6 +1159,9 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
                            oldest_first=False, limit=cfg["alerts_feed_size"])
     alert_rows += [i for i in lifecycle if i.get("event_at") or i.get("received_at")]
     alerts = [_alert(i) for i in _feed_rows(store, cfg, alert_rows, today)]
+    # T-911: one row per alert of the one alert service (alert_id / alert_key, data age at fire time, expiry); an
+    # expired, resolved or suppressed alert is history. The Desk checks (stale price, approaching) come from it too.
+    alerts, alerts_derived = _service_feed(store, alerts, active, now)
     alerts_policy, alert_stats = _alert_load(store, cfg, alerts, lifecycle, now)
 
     result = {
@@ -1130,7 +1171,7 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
         "queue": {"items": items, "blocked": blocked, "held": held, "watch": watch, "watch_only": watch_only,
                   "counts": {"pending_by_segment": by_segment, "blocked": len(blocked), "held": len(held),
                              "watch_only": len(watch_only)}},
-        "alerts": alerts, "alerts_policy": alerts_policy, "alert_stats": alert_stats, "closed_today": closed_today,
+        "alerts": alerts, "alerts_derived": alerts_derived, "alerts_policy": alerts_policy, "alert_stats": alert_stats, "closed_today": closed_today,
         "silenced": _silenced(store, today),
         "catalogue": {"status": "LOADED" if rows else "UNAVAILABLE", "loaded_at": loaded_at},
         "counts": {"active": None if active is None else sum(1 for a in active if not a["closing"]),

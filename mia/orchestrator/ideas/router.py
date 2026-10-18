@@ -1105,6 +1105,12 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                         # T-976: a THIN contract is a watch-only card ("hard to exit: ..."), not an entry alert
                         if (thin := liquidity.watch_only(item["liquidity"])) is not None:
                             item["watch_only"] = thin
+                            # T-911: the one alert service holds the rule (a watch-only card is never an entry alert)
+                            from orchestrator.alerts import service as alert_service
+                            try:
+                                await asyncio.to_thread(alert_service.withdraw_watch_only, store, item)
+                            except Exception:  # noqa: BLE001 - the card is watch-only anyway; the alert expires by TTL
+                                logging.getLogger(__name__).warning("watch_only_alert_withdraw_failed", exc_info=True)
                         q = item["liquidity"]
                         context["quote_required"] = True
                         context["quote"] = ({"bid": q.get("bid"), "ask": q.get("ask"), "ltp": q.get("ltp"),

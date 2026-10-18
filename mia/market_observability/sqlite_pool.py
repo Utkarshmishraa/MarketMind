@@ -243,4 +243,11 @@ def open_count() -> int:
     return sum(len(h.entries) for h in holders if any(e.pid == os.getpid() for e in h.entries.values()))
 
 
+
+def thread_open_count() -> int:
+    """Pooled connections the calling thread holds open (the MAX_PER_THREAD bound applies to this number)."""
+    holder = _holder()
+    with holder.lock:
+        return sum(1 for e in holder.entries.values() if e.pid == os.getpid())
+
 atexit.register(close_all)

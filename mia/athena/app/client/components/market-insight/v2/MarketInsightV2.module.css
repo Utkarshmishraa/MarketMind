@@ -333,8 +333,8 @@
 .costBar i[data-seg='ask'] { background: var(--act); }
 
 
-.drawerScrim { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); z-index: var(--z-drawer); }
-.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(1100px, 96vw); z-index: calc(var(--z-drawer) + 1); background: var(--bg); border-left: 1px solid var(--line2); box-shadow: var(--shadow3); display: flex; flex-direction: column; }
+.drawerScrim { position: fixed; inset: var(--shell-header-height, 0px) 0 var(--shell-footer-height, 0px); background: rgba(0, 0, 0, 0.45); z-index: var(--z-drawer); }
+.drawer { position: fixed; top: var(--shell-header-height, 0px); right: 0; bottom: var(--shell-footer-height, 0px); width: min(1100px, 96vw); z-index: calc(var(--z-drawer) + 1); background: var(--bg); border-left: 1px solid var(--line2); box-shadow: var(--shadow3); display: flex; flex-direction: column; }
 .drawerHead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--s1); }
 .drawerHead h2 { margin: 0; font-size: 16px; font-weight: 700; flex: 1 1 auto; }
 .drawerBody { overflow: auto; padding: 12px 14px; flex: 1 1 auto; }

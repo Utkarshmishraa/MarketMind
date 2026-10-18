@@ -99,6 +99,18 @@ through the night catches up on waking only before 08:45, otherwise the next nig
 the last session's night run, the Desk status strip and the Operations page say "Backtest results are from <date>;
 last night's run did not finish" (`orchestrator/backtest_freshness.py`).
 
+**Compute (T-971, 17 Oct 2026).** `run` splits the work into one unit per F&O underlying and one per stock and runs
+them in a process pool (`--workers N`, env `MIA_BACKTEST_WORKERS`, else `parallel.workers` in backtest.yaml, else
+min(4, CPUs - 1) of the container's CPU quota; at most half the CPUs inside the weekday blackout). Results are merged
+in the serial order, so trades, rejected candidates, `stats.json` and the gate cache are exactly the serial ones.
+It is also incremental: every MODELLED / EQUITY (layer, interval, symbol) keeps its trades in
+`backtest/incremental/` under the data root with a resume point (the latest session before which every trade's
+horizon has ended and no simulated idea is still open) and a digest of the inputs before it. A night with one new
+session recomputes only from the resume point; changed history before it (a backfill), a new lot, or any change of
+code or settings (`gate_config_version` and the other inputs in `incremental.store_key`) recomputes that symbol, or
+everything, in full. REAL_OPTION is always recomputed. `run --full` ignores the store; deleting the folder is safe.
+The cells and the gate cache are always rebuilt from all merged trades.
+
 ## Reading the approval card
 
 One compact row under the risk-gate box:

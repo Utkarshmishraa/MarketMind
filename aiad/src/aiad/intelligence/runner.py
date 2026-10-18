@@ -127,6 +127,7 @@ def _run_intelligence(
     def finish_market(output: dict, checks) -> IntelligenceResult:
         base.status = "ok"
         base.result = output
+        base.provider = next((c.provider for c in checks if c.provider), None)
         base.evidence_refs = market.evidence_refs(output)
         base.uncertainty = output.get("uncertainty") or None
         base.missing_information = output.get("missing_information", [])
@@ -167,8 +168,9 @@ def _run_intelligence(
 
     def validate(answer: str) -> list[str]:
         outcome = market.validate(answer, evidence, quality)
-        last["outcome"] = outcome
         guard["hits"] = text.violations(outcome.checks)
+        checks = _label_checks(outcome.checks, "local")
+        last["outcome"] = market.Outcome(outcome.output, checks, outcome.errors)
         return outcome.errors
 
     def options(n: int) -> dict[str, Any]:
@@ -264,6 +266,7 @@ def _run_text(
     def finish_text(output: dict, checks) -> IntelligenceResult:
         base.status = "ok"
         base.result = output
+        base.provider = next((c.provider for c in checks if c.provider), None)
         base.validation = Validation(passed=True, checks=checks)
         return base
 
@@ -297,6 +300,7 @@ def _run_text(
 
     def validate(answer: str) -> list[str]:
         output, checks, errors = checked(answer)
+        checks = _label_checks(checks, "local")
         last.update(output=output, checks=checks)
         return errors
 
@@ -387,13 +391,20 @@ def _cloud_chain(base: IntelligenceResult, names: list[str], prompt: str, check)
             base.warnings.append(f"{name}: {answer.failure} ({answer.detail})")
             continue
         output, checks, errors = check(answer.text)
+        checks = _label_checks(checks, name)
         if output is not None:
             base.model_path.append(ModelExecution(model_id=f"{name}-cli", mode="fast", location="cloud", outcome="pass"))
             return output, checks
         base.model_path.append(ModelExecution(model_id=f"{name}-cli", mode="fast", location="cloud",
                                               outcome="fail", failure_type="VALIDATION_FAILURE"))
+        base.validation = Validation(passed=False, checks=checks)
         base.warnings.append(f"{name}: answer failed validation ({'; '.join(errors[:2])})")
     return None
+
+
+def _label_checks(checks: list[ValidationCheck], provider: str) -> list[ValidationCheck]:
+    """Keep each result's validation evidence tied to the provider whose answer was checked."""
+    return [check.model_copy(update={"provider": provider}) for check in checks]
 
 
 def _shadow_local(req: IntelligenceRequest, conn: sqlite3.Connection, cloud: IntelligenceResult,

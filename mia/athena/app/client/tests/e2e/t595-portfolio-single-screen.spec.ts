@@ -19,6 +19,7 @@ async function mockPortfolio(page: Page) {
   });
   // T-618: lib/backend-transport.js sends /api/broker/* and /api/zerodha/* to /mia-backend/athena/*; these match both.
   await page.route('**/broker/kite/status', route => { calls.status++; return route.fulfill(json({connected: true})); });
+  await page.route('**/zerodha/holdings/manual', route => route.fulfill(json({rows: [], count: 0, source: 'manual-store', updatedAt: null, migratedAt: null, rupees: true})));
   await page.route('**/zerodha/holdings?*', route => {
     calls.holdings++;
     return route.fulfill(json([

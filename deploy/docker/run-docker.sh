@@ -8,6 +8,8 @@
 #   run-docker.sh rollback             start the previous deployed commit's images again (no rebuild)
 #   run-docker.sh kite-redirect [URL]  show or set this host's Kite redirect URL (registered in the Kite developer app)
 #   run-docker.sh down|ps|logs|build|status
+#   run-docker.sh context [--ref SHA]  unpack the build context for a commit (default HEAD) and print its folder
+#                                      (T-979: the release gate builds every image from it; no docker call)
 #
 # Images are built only from committed source (git archive of HEAD), never from the working tree, and are tagged
 # with the commit so the previous deployment can be restarted. Persistent state lives in bind-mounted host
@@ -17,7 +19,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+# T-979: the release gate runs the archived commit's copy of this script against the real repository.
+REPO_ROOT="${MARKETMIND_REPO_ROOT:-$(cd "$SCRIPT_DIR/../.." && pwd)}"
 MARKETMIND_HOME="${MARKETMIND_HOME:-/srv/marketmind}"
 DATA_ROOT="${MARKETMIND_DATA_ROOT:-$MARKETMIND_HOME/data}"
 CONTEXT_BASE="${MARKETMIND_CONTEXT_BASE:-$MARKETMIND_HOME/contexts}"
@@ -35,7 +38,7 @@ CLIENT_DIRS=(client-cache)
 die() { echo "run-docker: $*" >&2; exit 1; }
 
 usage() {
-    sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit "${1:-0}"
 }
 
@@ -97,7 +100,11 @@ kite_redirect() {  # show, or validate and store, this host's redirect URL (kept
 
 head_sha() {
     local sha
-    sha="$(git -C "$REPO_ROOT" rev-parse --verify HEAD)" || die "could not identify the committed source revision"
+    if [[ -n "${REF:-}" ]]; then   # T-979: context --ref SHA (the commit the release gate is testing)
+        sha="$(git -C "$REPO_ROOT" rev-parse --verify "$REF^{commit}")" || die "unknown commit '$REF'"
+    else
+        sha="$(git -C "$REPO_ROOT" rev-parse --verify HEAD)" || die "could not identify the committed source revision"
+    fi
     [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || die "unexpected revision '$sha'"
     echo "$sha"
 }
@@ -174,18 +181,26 @@ if [[ "$ACTION" == kite-redirect ]]; then
     exit 0
 fi
 ROLE=""
+REF=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --role) ROLE="${2:-}"; shift 2 ;;
+        --ref) REF="${2:-}"; [[ -n "$REF" ]] || die "--ref needs a commit"; shift 2 ;;
         -h|--help) usage 0 ;;
         *) die "unknown option $1" ;;
     esac
 done
 case "$ROLE" in ""|live|dev) ;; *) die "--role must be live or dev" ;; esac
+[[ -z "$REF" || "$ACTION" == context ]] || die "--ref is only for: context"
 
 case "$ACTION" in
     plan) plan ;;
     prepare) prepare ;;
+    context)   # T-979: the same context `up` builds from, for one commit; prints its folder (stdout's only line)
+        SHA="$(head_sha)"
+        build_context "$SHA"
+        echo "$CONTEXT_BASE/$SHA"
+        ;;
     build|up)
         [[ "$ACTION" == build ]] || check_data_dirs
         SHA="$(head_sha)"

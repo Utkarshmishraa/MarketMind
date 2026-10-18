@@ -2034,6 +2034,54 @@ C('T-976', async () => {
   }
   console.log('[ok] T-976 THIN card is watch-only with exit facts; open leg valued at the best bid');
 });
+C('T-911', async () => {
+  // T-911 (one alert service): every alert on /monitor carries the server's alert_key (sha256(kind|subject|session)); the
+  // Desk's groups, its Acknowledge and alerts-fx's effects (the app shell imports the same file) all key on it, and the
+  // stale-price check comes from the server (alerts_derived), not from the browser. Old desk: the group was keyed on its
+  // first event id (al-act), alerts-fx on each event id, and the stale check was d:<pos>:STALE in the browser only.
+  // SIMULATED rows on the fixture's /monitor, fixed clock.
+  resetAcks(); posts.length = 0;
+  const A = 'a911'.repeat(6), B = 'b911'.repeat(6), S = 'c911'.repeat(6);
+  const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+  const page = await ctx.newPage();
+  page.on('pageerror', e => errors.push(`T-911: ${e}`));
+  await page.route('**/api/orchestrator/monitor*', async route => {
+    const body = await (await route.fetch()).json();
+    body.alerts = body.alerts.map(a => a.event_id === 'al-crit' ? {...a, alert_id: A, alert_key: A, reports: 1}
+      : a.event_id === 'al-act' ? {...a, alert_id: B, alert_key: B, reports: 3} : a);
+    const p2 = body.active.find(r => r.key === 'p2');
+    Object.assign(p2, {quote_stale: true, quote_age_seconds: 200});
+    body.alerts_derived = [{alert_id: S, alert_key: S, kind: 'QUOTE_STALE', event_type: 'QUOTE_STALE', severity: 'action', state: 'FIRING', acked: false,
+      fire_no: 1, position_id: 'p2', tradingsymbol: p2.tradingsymbol, title: p2.name, detail: {quote_age_seconds: 200}}];
+    return route.fulfill({json: body});
+  });
+  try {
+    await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+    await page.waitForSelector('#desk-v2 .dv-row[data-key="pos:p5"]');
+    await page.waitForFunction(ids => { const live = (window.MIA_ALERT_FX?.active?.() || []).map(e => e.id); return ids.every(i => live.includes(i)); }, [A, S], {timeout: 20000});
+    const live = await page.evaluate(() => window.MIA_ALERT_FX.active().map(e => e.id));
+    assert.ok(!live.includes('al-crit') && !live.some(i => /^d:/.test(i)), `T-911 alerts-fx keys on the alert keys only: ${JSON.stringify(live)}`);
+    // the action alert of p5: one group (the service's report count), acknowledged by its alert key
+    await page.locator('.dv-row[data-key="pos:p5"]').click();
+    await page.locator('.dv-factcard[data-step="alert"] .dv-faceacts button', {hasText: /^Acknowledge$/}).click();
+    await page.waitForFunction(() => /ACKNOWLEDGED/.test(document.querySelector('.dv-factcard[data-step="alert"]')?.textContent || ''));
+    const acks = posts.filter(p => p.path.endsWith('/alerts/ack'));
+    assert.deepEqual(acks.map(p => p.key), [B], `T-911 the desk acknowledges the alert key: ${JSON.stringify(acks)}`);
+    await page.evaluate(() => window.MIA_ALERT_ACKS.refresh());
+    assert.equal(await page.evaluate(k => window.MIA_ALERT_ACKS.isAcked(k), B), true, 'T-911 the server state is read back under the same key');
+    // the CRITICAL stop of p3: the desk's Acknowledge posts the alert key once (alerts-fx shares it: no second post)
+    await page.locator('.dv-row[data-key="pos:p3"]').click();
+    await page.locator('.dv-factcard[data-step="alert"] .dv-faceacts button', {hasText: /^Acknowledge$/}).click();
+    await page.waitForFunction(() => /ACKNOWLEDGED/.test(document.querySelector('.dv-factcard[data-step="alert"]')?.textContent || ''));
+    const keys = posts.filter(p => p.path.endsWith('/alerts/ack')).map(p => p.key);
+    assert.deepEqual(keys, [B, A], `T-911 one acknowledgement per alert key: ${JSON.stringify(keys)}`);
+    await page.screenshot({path: path.join(SHOTS, 't911-alert-keys.png')});
+  } finally {
+    await ctx.close();
+    resetAcks();
+  }
+  console.log('[ok] T-911 desk, alerts-fx and acknowledgements share the service alert keys; the stale check is server-side');
+});
 C('throwaway Orchestrator', async () => {
     // Optional: the same page against a THROWAWAY Orchestrator (temp DB, no Kite; see tests/e2e/run-smoke.sh for how one is
     // started). Every script is served through the real allow-list and every Review section opens on the real endpoints.

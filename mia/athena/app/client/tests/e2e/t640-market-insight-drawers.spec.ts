@@ -47,6 +47,14 @@ for (const width of [1280, 1673]) {
     await page.keyboard.press('Enter');
     const chainDialog = page.locator('[data-drawer="chain"]');
     await expect(chainDialog).toBeVisible();
+    const drawerBounds = await chainDialog.evaluate((drawer) => {
+      const shell = drawer.closest('[data-shell="v2"]')!;
+      const content = shell.querySelector(':scope > .app-content')!.getBoundingClientRect();
+      const bounds = drawer.getBoundingClientRect();
+      return {top: bounds.top, bottom: bounds.bottom, contentTop: content.top, contentBottom: content.bottom};
+    });
+    expect(drawerBounds.top, 'drawer starts below the fixed page tabs').toBeCloseTo(drawerBounds.contentTop, 0);
+    expect(drawerBounds.bottom, 'drawer stops above the fixed status footer').toBeCloseTo(drawerBounds.contentBottom, 0);
     const closeChart = chainDialog.getByRole('button', {name: 'Close chart'});
     await expect(closeChart).toBeFocused();
     await expect(closeChart).toHaveCSS('outline-style', 'solid');

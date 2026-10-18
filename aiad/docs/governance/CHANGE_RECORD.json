@@ -39,5 +39,36 @@
     "review_status": "pending",
     "skills": [],
     "notes": "Use a single AIAD IST time formatter across pages and the existing MIA lib/ist-format helpers. Keep endpoint/data contracts unchanged. Guard against raw ISO timestamps in visible text. No live services, orders, credentials, or secrets."
+  },
+  "T-499": {
+    "ticket": "T-499",
+    "kind": "implementation",
+    "owner": "Codex",
+    "phase": 2,
+    "dependencies": [],
+    "allowed_paths": [
+      "src/aiad/intelligence/safety.py",
+      "src/aiad/intelligence/grounding.py",
+      "src/aiad/intelligence/text.py",
+      "src/aiad/intelligence/runner.py",
+      "src/aiad/intelligence/market.py",
+      "src/aiad/intelligence/contracts.py",
+      "tests/data/advice_corpus.json",
+      "tests/test_intelligence_safety.py",
+      "tests/test_intelligence_runner.py",
+      "tests/test_intelligence_text.py",
+      "tests/test_intelligence_market.py",
+      "docs/reviews/t499-live-sample.md",
+      "docs/governance/CHANGE_RECORD.json"
+    ],
+    "validation_commands": [
+      "PYTHONPATH=aiad/src python -m pytest -q aiad/tests/test_intelligence_safety.py aiad/tests/test_intelligence_runner.py aiad/tests/test_intelligence_text.py aiad/tests/test_intelligence_market.py",
+      "python scripts/check_workflow.py --base origin/develop",
+      "git diff --check"
+    ],
+    "reviewer": "Independent red-team review and Claude security review (required before release)",
+    "review_status": "pending",
+    "skills": [],
+    "notes": "Implement the reviewed advice-guard redesign and numeric grounding with provider attribution. Preserve every existing advice rejection; only explicitly allowlisted descriptive phrases may be exempted, and every exemption must have reviewer/date metadata in the corpus. AIAD never approves, sizes or executes. No paid-provider activation, credentials, live services, orders, or answer text in the repository. The requested local-model sample cannot be run under the no-live-services rule; record only pass/fail and reasons if an approved non-live local fixture becomes available. Owner's direct T-499 request is the implementation authorization; independent red-team and Claude security review remain pending before release."
   }
 }
