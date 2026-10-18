@@ -36,7 +36,7 @@ for (const [route, title, label] of PAGE_NAMES) {
   });
 }
 
-for (const retiredRoute of ['/session', '/settings', '/batches'] as const) {
+for (const retiredRoute of ['/session', '/settings', '/batches', '/audit', '/ledger-maintenance'] as const) {
   test(`${retiredRoute} redirects to the one System page`, async ({page}) => {
     await page.setViewportSize({width: 1536, height: 730});
     await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));

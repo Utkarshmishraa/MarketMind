@@ -10,7 +10,7 @@
 .card summary::before { content: '›'; color: var(--muted); font-size: 20px; transform: rotate(0); }
 .card[open] summary::before { transform: rotate(90deg); }
 .summaryTitle { min-width: 0; margin: 0; font-size: 14px; font-weight: 650; }
-.freshness { margin-left: auto; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.freshness { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .info { flex: none; color: var(--muted); cursor: help; }
 .body { max-height: min(64vh, 540px); overflow: auto; padding: 0 10px 10px; border-top: 1px solid var(--border); }
 .serviceList, .jobList { display: grid; gap: 5px; margin: 8px 0 0; padding: 0; list-style: none; }
@@ -18,7 +18,7 @@
 .jobList li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3px 8px; padding: 7px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-raised, var(--background)); }
 .serviceList li b, .jobList li b { min-width: 0; overflow-wrap: anywhere; }
 .serviceList li span:not(.dot), .jobList li span { color: var(--muted); font-size: 12px; }
-.serviceList li small, .jobList li small { grid-column: 1 / -1; color: var(--muted); font-size: 11px; }
+.serviceList li small, .jobList li small { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
 .dot { width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--muted); display: inline-block; }
 .serviceList li[data-status='up'] .dot { background: var(--buy-text, #58c28e); }
 .serviceList li[data-status='degraded'] .dot { background: var(--watch-text, #e3ad51); }

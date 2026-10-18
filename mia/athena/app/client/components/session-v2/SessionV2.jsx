@@ -185,7 +185,12 @@ export function ReadinessSummary({routine, checks, ready, risk = []}) {
     <p>{routine.date || 'Date unavailable'} · {routine.text}</p>
     <ul>{checks.map(item => <li key={item.id} data-check={item.id} data-state={item.state} title={item.skewTitle || undefined}>
       <span className={styles.tag} data-tone={TONE[item.state]}>{item.state}</span>
-      <div className={styles.checkBody}><b>{plainWords(item.title).text}</b><small>{plainWords(item.detail).text}</small></div>
+      <div className={styles.checkBody}>
+        <b>{plainWords(item.title).text}</b><small>{plainWords(item.detail).text}</small>
+        {item.lines?.length ? <details className={styles.readinessDetails}>
+          <summary>Details</summary><ul>{item.lines.map((line, index) => <li key={index}>{plainWords(line).text}</li>)}</ul>
+        </details> : null}
+      </div>
     </li>)}</ul>
     <details className={styles.accountFacts} data-block="risk">
       <summary>Account facts today</summary>

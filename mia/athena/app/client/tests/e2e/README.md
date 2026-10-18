@@ -278,5 +278,18 @@ and screenshot tolerances are unchanged.
 Refreshed the 1673x908 research capture after inspection because its previous image still showed the retired Session status
 label; the new System tab is the single page name. Refreshed the 1366x768 News and Development captures after inspection
 because their footer no longer contains the retired System Check, Settings, and Batch jobs links; those destinations now
-open the combined System page.
+open the combined System page. The 1366 broker-risk capture includes the shell footer below the selected-trade summary;
+its only change is removal of those same retired System links.
 The compact readiness card also defers clock-derived text until hydration, preventing the server wall clock and fixed browser clock from producing different first-render dates. After asserting the page has no browser errors, the screenshot test removes only Next's development portal from the test DOM.
+
+T-985 desktop shell captures refreshed after visual inspection: `t552-dashboard-single-screen` (1366x768, 1673x908),
+`t595-portfolio-single-screen` (1366x768, 1673x908), `t607-personal-trades-fit` (1366x768, 1673x908),
+`t608-market-insight-layout` (1366x768, 1673x908), and `t610-live-chart-layout` (1366x768, 1673x908).
+Each of those page captures changed only because the shared footer no longer lists System Check, Settings, and Batch jobs;
+those routes now redirect to System. The `t610-live-chart-layout` option-pair capture at 1366x768 changed for the same
+footer reason. The 1673x908 option-pair test did not produce a screenshot: its existing pane-stacking assertion failed,
+so that baseline was left untouched. `session-research-tools` at 1366x768 and 1673x908 now show the combined System
+services card and the 12px readiness detail text; `t629-one-screen-pages/system-page-one-screen` at 1366x768 is the
+first capture of the unified System card layout. `t757-broker-risk` at 1366x768 was also refreshed because its shell
+footer lost those three retired links. No fixture data, clocks, tolerances, retries, or assertions changed for these
+captures.
