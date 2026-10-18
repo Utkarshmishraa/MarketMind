@@ -121,3 +121,13 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
     expect(await realised.evaluate((node, old) => node === old, original)).toBe(true);
   });
 }
+for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
+  test(`T-1018 stable summary after switching at ${width}`, VISUAL, async ({page}) => {
+    linuxOnly();
+    await open(page, width, height);
+    await expect(page.getByTestId('strip-realised')).toBeVisible();
+    await page.getByRole('button', {name: 'Performance', exact: true}).click();
+    await expect(page.getByTestId('performance')).toBeVisible();
+    await expectScreen(page, `performance-tab-${width}x${height}`);
+  });
+}
