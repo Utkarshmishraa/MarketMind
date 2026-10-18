@@ -34,8 +34,8 @@ test('T-724 Session reports the latest persisted chain snapshot age from the rea
     return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({mode: 'SIMULATED', items: [], checks: [], symbols: []})});
   });
 
-  await page.goto('/session?session=v2');
-  const root = page.locator('[data-system-page]');
+  await page.goto('/system?view=checks');   // T-1072: the full checks tab
+  const root = page.locator('[data-system-view="checks"]');
   await expect(root).toBeVisible();
   const dataCheck = root.locator('[data-check="data"]');
   await dataCheck.locator('details > summary').click();

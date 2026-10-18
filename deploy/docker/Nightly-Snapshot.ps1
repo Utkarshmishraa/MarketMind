@@ -79,7 +79,7 @@ $entry = [ordered]@{
 }
 Add-Content -LiteralPath $log -Value ($entry | ConvertTo-Json -Compress) -Encoding utf8
 
-# ── T-1066: copy the Kite-data archive to the external drive (never fails the snapshot) ──
+# ── T-1066: copy the market-data archive to the external drive (never fails the snapshot) ──
 if (-not $MirrorScript -and -not $SnapshotRoot) { $MirrorScript = Join-Path $PSScriptRoot 'Mirror-Archive.ps1' }
 if ($MirrorScript) {
     $mirror = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); event = 'mirror'; exit = $null; detail = '' }

@@ -16,7 +16,7 @@ def _code(path: Path) -> str:
 
 def test_the_mirror_runs_after_the_snapshot_line_and_never_fails_it():
     code = _code(NIGHTLY)
-    mirror = code.index("T-1066: copy the Kite-data archive")
+    mirror = code.index("T-1066: copy the market-data archive")
     assert code.index("Add-Content -LiteralPath $log -Value ($entry") < mirror < code.index("if (-not $entry.ok) { exit 1 }")
     block = code[mirror:code.index("if (-not $entry.ok) { exit 1 }")]
     assert "Mirror-Archive.ps1" in block and "event = 'mirror'" in block

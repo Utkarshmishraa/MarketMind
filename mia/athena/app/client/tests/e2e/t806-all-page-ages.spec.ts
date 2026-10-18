@@ -46,7 +46,7 @@ async function mock(page:Page) {
   });
 }
 
-for(const route of ['/dashboard','/market-insight','/chart','/personal-trades?pt=v2','/personal-trades?pt=v1','/session','/news','/portfolio']) {
+for(const route of ['/dashboard','/market-insight','/chart','/personal-trades?pt=v2','/personal-trades?pt=v1','/system?view=checks','/news','/portfolio']) {
   test(`T-806 ${route} clamps future source ages and explains the skew`,async({page})=>{
     await mock(page); await page.goto(route);
     const shell=page.locator('[data-chip="kite"]');
@@ -57,7 +57,7 @@ for(const route of ['/dashboard','/market-insight','/chart','/personal-trades?pt
     if(route==='/chart') {await expect(page.getByTestId('chart-v2-last-price')).toHaveAttribute('title',TITLE);await expect(page.getByTestId('chart-v2-last-price')).toContainText('0 s');}
     if(route.includes('pt=v2')) {await expect(page.getByTestId('pt-status').locator('span').first()).toHaveAttribute('title',TITLE);await expect(page.getByTestId('row-underlying-spot')).toHaveAttribute('title',TITLE);}
     if(route.includes('pt=v1')) {await expect(page.locator('header [title]').filter({hasText:/Kite read/}).first()).toHaveAttribute('title',TITLE);}
-    if(route==='/session') {
+    if(route==='/system?view=checks') {   // T-1072: the full checks tab
       const dataCheck=page.locator('[data-check="data"]');
       await expect(dataCheck).toHaveAttribute('title',TITLE);
       await dataCheck.locator('details > summary').click();

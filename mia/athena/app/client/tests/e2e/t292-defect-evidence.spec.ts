@@ -14,7 +14,7 @@ test('FT-24 recorder scheduled stop is a passing check after close', async ({pag
   await page.route('**/mia-backend/athena/session/today*', route => route.fulfill({json: {checked_at: '2026-10-08T17:00:00+05:30',
     checks: [{name: 'Session recorder', status: 'PASS', detail: 'Stopped as scheduled (SIMULATED)'}]}}));
   const batchHealthResponse = page.waitForResponse(response => response.url().includes('/api/orchestrator/batch-health') && response.status() === 200);
-  await page.goto('/session');
+  await page.goto('/system?view=checks');   // T-1072: the full checks are the Checks and notes tab
   const recorder = page.locator('[data-check="rec"]');
   await expect(recorder).toHaveAttribute('data-state', 'PASS');
   await expect(recorder).toContainText('Stopped as scheduled');
