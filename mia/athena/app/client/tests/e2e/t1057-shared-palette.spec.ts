@@ -30,7 +30,7 @@ function legacySettingsFixture() {
     const output = (Array.isArray(result) ? result[0] : result).output;
     const js = output.filter(item => item.type === 'chunk').map(item => item.code).join('\n');
     const css = output.filter(item => item.type === 'asset' && item.fileName.endsWith('.css')).map(item => item.source).join('\n');
-    return `<html><head><style>${css}</style></head><body><p>SIMULATED legacy Settings component fixture</p><div id="fixture"></div><script>${js}</script></body></html>`;
+    return `<html><head><meta charset="utf-8"><style>${css}</style></head><body><p>SIMULATED legacy Settings component fixture</p><div id="fixture"></div><script>${js}</script></body></html>`;
   })();
 }
 
@@ -41,6 +41,8 @@ async function fixtures(page: Page) {
     if (url.origin === new URL(BASE_URL).origin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
     const json = (body: unknown) => route.fulfill({contentType: 'application/json', body: JSON.stringify(body)});
     if (url.pathname.endsWith('/broker/kite/status')) return json({connected: true});
+    if (url.pathname.endsWith('/zerodha/live-prices')) return route.fulfill({status: 503, contentType: 'application/json',
+      body: JSON.stringify({detail: 'Kite WebSocket is disconnected — holding prices may be stale until it reconnects.'})});
     if (url.pathname.endsWith('/zerodha/holdings/manual')) return json({rows: [
       {id: 'simulated-1', instrument: 'RELIANCE', qty: 3, avgCost: 100, ltp: 125, invested: 300, curVal: 375, pnl: 75, netChg: 25, dayChg: 1.25},
       {id: 'simulated-2', instrument: 'INFY', qty: 1, avgCost: 200, ltp: 180, invested: 200, curVal: 180, pnl: -20, netChg: -10, dayChg: -.5},
@@ -50,7 +52,8 @@ async function fixtures(page: Page) {
       {symbol: 'INFY', quantity: 1, avgPrice: 200, ltp: 180, pnl: -20, dayChangePct: -.5},
     ]);
     if (url.pathname.includes('/analysis')) return json({
-      summary: {lastClose: 125, currentRsi: 55}, candles: [], strategies: [],
+      summary: {lastClose: 125, currentRsi: 55, rsiLabel: 'neutral', high52w: 140, low52w: 90, drawdownFromHighPct: -10.71,
+        supertrend: 'bullish', atr: 2, avgVolume20d: 100000, ema50: 120, ema200: 110}, candles: [], strategies: [],
       decisionPanelAnalysis: {signal: 'WATCH', price: {ltp: 125, pctChange: -1.5}, indicators: {rsi: 55}},
     });
     return route.fulfill({status: 503, contentType: 'application/json', body: JSON.stringify({detail: 'SIMULATED T-1057 unavailable fixture'})});
@@ -65,6 +68,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]]) {
     await page.goto('/portfolio');
     const analyze = page.getByRole('button', {name: 'Analyze RELIANCE', exact: true});
     await expect(analyze).toBeVisible();
+    await expect(page.getByText('Kite WebSocket is disconnected — holding prices may be stale until it reconnects.', {exact: true})).toBeVisible();
     await expectScreen(page, `portfolio-${width}x${height}`);
     await analyze.click();
     await expect(page.getByText('UNIFIED DECISION ANALYSIS', {exact: true})).toBeVisible();
