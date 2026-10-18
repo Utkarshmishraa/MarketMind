@@ -27,3 +27,6 @@
 .bar > span { display: block; height: 100%; background: var(--accent, #58a6ff); transition: width .4s; }
 .summary { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; font-size: 13px; }
 .problem { margin: 0; color: var(--danger, #f85149); font-size: 12px; }
+.sub { margin: 6px 0 0; font-size: 13px; }
+.jump { color: var(--text); white-space: nowrap; font-size: 12px; }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

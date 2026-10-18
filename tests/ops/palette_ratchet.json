@@ -1,0 +1,20 @@
+{
+ "mia/athena/app/client/app/globals.css": 146,
+ "mia/athena/app/client/components/BacktestFamilies.module.css": 7,
+ "mia/athena/app/client/components/DevelopmentBoard.module.css": 1,
+ "mia/athena/app/client/components/MarketDeskLayout.module.css": 7,
+ "mia/athena/app/client/components/ResearchWorkspace.module.css": 1,
+ "mia/athena/app/client/components/WorkspaceOperations.module.css": 1,
+ "mia/athena/app/client/components/alerts-global/CriticalBanner.module.css": 2,
+ "mia/athena/app/client/components/dashboard-v2/DashboardV2.module.css": 1,
+ "mia/athena/app/client/components/market-insight/MarketInsight.module.css": 1,
+ "mia/athena/app/client/components/paper-ledger/PaperLedger.module.css": 33,
+ "mia/athena/app/client/components/personal/PersonalTrades.module.css": 2,
+ "mia/athena/app/client/components/shell-v2/ShellV2.module.css": 1,
+ "mia/athena/app/client/components/system-v2/SystemWorkspace.module.css": 5,
+ "mia/orchestrator/dashboard/alerts-fx.css": 3,
+ "mia/orchestrator/dashboard/coach.css": 24,
+ "mia/orchestrator/dashboard/dashboard.css": 547,
+ "mia/orchestrator/dashboard/desk-v2.css": 3,
+ "mia/orchestrator/dashboard/desk-watch.css": 79
+}

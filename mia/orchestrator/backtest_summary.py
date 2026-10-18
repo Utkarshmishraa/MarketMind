@@ -58,6 +58,18 @@ def summarize(cells: list[dict], certifications: list[dict]) -> list[dict]:
     return rows
 
 
+def attach_samples(families: list[dict], samples: list[dict]) -> None:
+    """T-1056: each family row carries its stored example trades (newest wins and stops, as evidence); a cache written
+    before the examples existed gives none, stated by the page as "examples appear after the next nightly run"."""
+    by: dict[tuple, dict[str, list]] = {}
+    for s in samples:
+        by.setdefault((s.get("family"), s.get("side")), {"win": [], "loss": []}).setdefault(s.get("kind"), []).append(
+            {k: v for k, v in s.items() if k not in ("family", "side", "kind")})
+    for row in families:
+        got = by.get((row["family"], row["side"]), {})
+        row["examples"] = {"wins": got.get("win", []), "losses": got.get("loss", [])}
+
+
 def build_summary(open_store: Callable[[], tuple[Any, str]] | None = None) -> dict:
     """Latest COMPLETE run's family table plus its freshness; any failure is UNAVAILABLE with the reason."""
     from orchestrator import backtest_freshness
@@ -71,6 +83,7 @@ def build_summary(open_store: Callable[[], tuple[Any, str]] | None = None) -> di
             return {"state": "UNAVAILABLE", "reason": version, "families": [], "freshness": freshness}
         run = reader.latest_run("COMPLETE")
         families = summarize(reader.cells(version), reader.certifications())
+        attach_samples(families, reader.samples(version) if hasattr(reader, "samples") else [])
     except Exception as exc:  # noqa: BLE001 - unreadable cache: stated, never zero
         log.warning("backtest_summary_unreadable error=%s", type(exc).__name__)
         return {"state": "UNAVAILABLE", "reason": f"backtest cache unreadable ({type(exc).__name__})",

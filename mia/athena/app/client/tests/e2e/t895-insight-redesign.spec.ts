@@ -349,3 +349,27 @@ test('T-895 no layout shift across polls', async ({page}) => {
   await page.waitForTimeout(11_000);   // two 5 s polls of the band, ladder and question data
   expect(await page.evaluate(() => (window as unknown as {__cls: number}).__cls)).toBe(0);
 });
+
+// T-1053 (owner 18 Oct: "index moves has 4 indices for which chart was preferred instead of just details"): each row of
+// All indices on the Index move question draws that index's own day line (5-minute closes, the Dashboard tiles' reader).
+test('T-1053 Index move: every index row carries its own day chart', async ({page}) => {
+  const asked: string[] = [];
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockInsight(page);   // the catch-all first: the candle route below wins (Playwright tries the newest route first)
+  await page.route('**/mia-backend/athena/zerodha/candles/history*', route => {
+    const symbol = new URL(route.request().url()).searchParams.get('symbol') || '';
+    asked.push(symbol);
+    const closes = Array.from({length: 40}, (_, i) => ({time: 1760000000 + i * 300, close: 100 + Math.sin(i / 5) * 3 + (symbol === 'BANKNIFTY' ? -i * 0.1 : i * 0.1)}));
+    return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({symbol, candles: closes})});
+  });
+  await page.goto('/market-insight');
+  await expect(page.locator('[data-card="spot"]')).toContainText('25,010.5', {timeout: 30_000});
+  await ask(page, 'q5');
+  const rows = page.locator('#mi-question-view [data-symbol]');
+  await expect(rows).toHaveCount(4);
+  for (const symbol of ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY']) {
+    await expect(page.locator(`#mi-question-view [data-symbol="${symbol}"] svg[data-testid="idx-spark"][data-state="line"]`), symbol).toBeVisible();
+  }
+  expect([...new Set(asked)].sort()).toEqual(['BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'NIFTY']);
+});

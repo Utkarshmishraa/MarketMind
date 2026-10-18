@@ -9,6 +9,12 @@ const LAST = {
   label: 'TEST / HISTORICAL REPLAY', sessions: ['2026-10-16'], generated_at: '2026-10-19T11:34:00Z', ideas: 4, queue_rows: 6,
   raised: 2, expected: 2, verdicts: {MATCH: 2, 'NO-ALERT-AS-EXPECTED': 3, 'SUPPRESSED-AS-EXPECTED': 1}, failing: 0, result: 'PASS',
   state_checks: {ok: 2, total: 2}, quiet_rows: 3, elapsed_s: 211.4,
+  outcomes: {target: 1, stopped: 1, open_at_end: 1, other: 0},
+  idea_list: [
+    {idea_id: 'i1', symbol: 'RELIANCE', family: 'BREAKOUT', side: 'BUY', fired_at: '2026-10-16 10:15:00 IST', fired_at_iso: '2026-10-16T04:45:00+00:00', entry: 1410, stop: 1395, targets: [1440], outcome: 'TARGET_HIT', outcome_at: '2026-10-16 12:30:00 IST', alerted: true, held_out: null},
+    {idea_id: 'i2', symbol: 'TCS', family: 'BREAKDOWN', side: 'SELL', fired_at: '2026-10-16 11:00:00 IST', fired_at_iso: '2026-10-16T05:30:00+00:00', entry: 3050, stop: 3080, targets: [3000], outcome: 'STOP_HIT', outcome_at: '2026-10-16 11:40:00 IST', alerted: true, held_out: null},
+    {idea_id: 'i3', symbol: 'APOLLO', family: 'BREAKOUT', side: 'BUY', fired_at: '2026-10-16 14:00:00 IST', fired_at_iso: '2026-10-16T08:30:00+00:00', entry: 433.1, stop: 409.2, targets: [445.05], outcome: 'OPEN_AT_END', outcome_at: null, alerted: false, held_out: 'min_score'},
+  ],
   rows: [
     {time: '2026-10-16 10:15:00 IST', symbol: 'RELIANCE', event: 'ENTRY_READY', verdict: 'MATCH', expected: 'FIRED', expected_tier: 'action', raised: 'FIRED', raised_tier: 'action', rule: 'R7 first report', differences: []},
     {time: '2026-10-16 11:40:00 IST', symbol: 'TCS', event: 'STOP_HIT', verdict: 'MATCH', expected: 'FIRED', expected_tier: 'critical', raised: 'FIRED', raised_tier: 'critical', rule: 'R7 first report', differences: []},
@@ -62,12 +68,24 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await expect(result).toContainText('Every alert matches the rules');
     await expect(result).toContainText('the alert service raised 2 alerts, the rules expected 2');
     await expect(result).toContainText('took 3 min 31 s');
-    const stop = result.locator('tr', {hasText: 'TCS'});
+    const stop = result.locator('table').first().locator('tr', {hasText: 'TCS'});
     await expect(stop).toContainText('11:40');
     await expect(stop).toContainText('Alert · critical');
     await expect(stop).toContainText('Matches the rules');
     await expect(result.locator('tr[data-verdict="SUPPRESSED-AS-EXPECTED"]')).toContainText('Held back, as the rules say');
     await expect(result).toContainText('3 other alert-queue rows correctly raised no alert');
+    // T-1054: every idea of the day with how it ended, stops and still-open included
+    const ideas = result.getByTestId('replay-ideas');
+    await expect(ideas).toContainText('1 reached a target · 1 hit the stop · 1 still open when the day ended');
+    await expect(ideas.locator('tr[data-outcome="STOP_HIT"]')).toContainText('Stop hit 11:40');
+    await expect(ideas.locator('tr[data-outcome="OPEN_AT_END"]')).toContainText('Still open when the day ended');
+    await expect(ideas.locator('tr[data-outcome="OPEN_AT_END"]')).toContainText('no (min score)');
+    // T-1055: one click from a row to the chart at that moment, with the replayed idea's levels
+    const link = await stop.getByRole('link').getAttribute('href');
+    const q = new URL(link!, 'http://x').searchParams;
+    expect(link!.startsWith('/chart?')).toBe(true);
+    expect([q.get('symbol'), q.get('kind'), q.get('at'), q.get('entry'), q.get('stop'), q.get('t1'), q.get('replay')])
+      .toEqual(['TCS', 'stock', '2026-10-16T11:40:00+05:30', '3050', '3080', '3000', 'STOP_HIT']);
     const box = await card.boundingBox();
     expect(box!.width / page.viewportSize()!.width, 'the card is not a full-width band (R-108)').toBeLessThanOrEqual(0.67);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

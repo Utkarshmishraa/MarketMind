@@ -112,7 +112,8 @@ def write_gate_cache(trades: list[dict], regime_rows: list[dict], config: dict, 
         store = gate_store.GateStore(gate_store.store_path(root, config))
         store.initialize()
         run_id = store.begin_run(version, result["as_of"])
-        store.finish_run(run_id, version, result["cells"], regime_rows, result["trials"], result["as_of"])
+        store.finish_run(run_id, version, result["cells"], regime_rows, result["trials"], result["as_of"],
+                         samples=gate_store.pick_samples(trades))   # T-1056: example trades as evidence
         logging.getLogger("replay_lab.backtest").info("backtest_gate_cache_written", extra={
             "athena_event": "backtest_gate_cache_written",
             "athena_fields": {"cells": len(result["cells"]), "trials": result["trials"], "config_version": version,

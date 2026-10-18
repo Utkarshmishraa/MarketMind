@@ -37,9 +37,10 @@ export function useIndexSparks(symbols, live) {
   return sparks;
 }
 
-export default function IndexSpark({symbol, closes, previous}) {
-  if (closes == null) return <span className={styles.idxSpark} aria-hidden="true" data-testid="idx-spark" data-state="loading" />;
-  if (closes.length < 2) return <span className={styles.idxSpark} data-testid="idx-spark" data-state="none" title="No intraday candles for this index yet" />;
+export default function IndexSpark({symbol, closes, previous, className = styles.idxSpark}) {
+  // T-1053: the Insight page's index rows reuse this line (one component) with their own placement class.
+  if (closes == null) return <span className={className} aria-hidden="true" data-testid="idx-spark" data-state="loading" />;
+  if (closes.length < 2) return <span className={className} data-testid="idx-spark" data-state="none" title="No intraday candles for this index yet" />;
   const ref = Number.isFinite(Number(previous)) && previous !== null ? Number(previous) : null;
   const lo = Math.min(...closes, ref ?? Infinity), hi = Math.max(...closes, ref ?? -Infinity);
   const y = v => (hi === lo ? H / 2 : H - 1 - ((v - lo) / (hi - lo)) * (H - 2));
@@ -47,7 +48,7 @@ export default function IndexSpark({symbol, closes, previous}) {
   const points = closes.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
   const up = ref == null ? closes[closes.length - 1] >= closes[0] : closes[closes.length - 1] >= ref;
   return (
-    <svg className={styles.idxSpark} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" data-testid="idx-spark" data-state="line"
+    <svg className={className} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" data-testid="idx-spark" data-state="line"
       data-points={closes.length} role="img" aria-label={`${symbol} spot through the day, ${closes.length} five-minute closes`}>
       {ref != null && <line x1="0" x2={W} y1={y(ref)} y2={y(ref)} className={styles.idxSparkRef} />}
       <polyline points={points} fill="none" className={up ? styles.idxSparkUp : styles.idxSparkDown} />

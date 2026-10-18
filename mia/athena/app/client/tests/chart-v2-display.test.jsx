@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  SHOW_DEFAULT, SHOW_GROUPS, SHOW_KEY, drawnLines, drawnMarkers, effectiveIndicators, loadShow, paintPriceLines, priceLineOptions, saveShow,
+  SHOW_DEFAULT, SHOW_GROUPS, SHOW_KEY, drawnLines, drawnMarkers, effectiveIndicators, labelledLineIds, loadShow, paintPriceLines, priceLineOptions, saveShow,
 } from '../components/chart-v2/display.js';
 import { fillMarkers } from '../components/chart-v2/model.js';
 
@@ -56,9 +56,17 @@ describe('T-521 "Show:" toggles', () => {
     expect(Object.keys(off)).toEqual(Object.keys(indOn));
     expect(indOn.ema9).toBe(true);
   });
-  it('Labels off draws the price line without its text (the axis price box stays)', () => {
-    expect(priceLineOptions(LINES[0], SHOW_DEFAULT)).toMatchObject({ price: 400, title: 'PDH 400', axisLabelVisible: true });
-    expect(priceLineOptions(LINES[0], { ...SHOW_DEFAULT, labels: false })).toMatchObject({ price: 400, title: '', axisLabelVisible: true });
+  it('T-1051: market levels draw no title on the canvas; idea and my-trade lines keep theirs unless Labels is off', () => {
+    expect(priceLineOptions(LINES[0], SHOW_DEFAULT)).toMatchObject({ price: 400, title: '', axisLabelVisible: true });
+    const mine = LINES.find(l => l.group === 'mine');
+    expect(priceLineOptions(mine, SHOW_DEFAULT).title).toBe(mine.title);
+    expect(priceLineOptions(mine, { ...SHOW_DEFAULT, labels: false }).title).toBe('');
+    expect(priceLineOptions(LINES[0], SHOW_DEFAULT, false).axisLabelVisible).toBe(false);
+  });
+  it('T-1051: only the three market levels nearest the last price keep an axis label (personal lines always do)', () => {
+    const levels = [100, 200, 300, 400, 500].map(p => ({ id: `l${p}`, group: 'prev', title: `L ${p}`, price: p }));
+    const ids = labelledLineIds([...levels, { id: 'mine', group: 'mine', title: 'MY T1', price: 900 }], 310);
+    expect([...ids].sort()).toEqual(['l200', 'l300', 'l400', 'mine']);
   });
   it('remembers the choice per browser and survives a broken or blocked storage', () => {
     const store = new Map();
@@ -87,14 +95,14 @@ describe('T-521 price lines do not accumulate or double across repaints', () => 
       expect(s.created).toBe(LINES.length * poll);
       expect(s.removed).toBe(LINES.length * (poll - 1));
     }
-    const titles = s.live.map(h => h.opts.title);
+    const titles = s.live.map(h => h.opts.title).filter(Boolean);
     expect(new Set(titles).size).toBe(titles.length);   // no title drawn twice
   });
   it('toggling a group off and on again removes and restores exactly its lines, without refetching', () => {
     const s = mockSeries();
     let handles = paintPriceLines(s, [], LINES, SHOW_DEFAULT);
     handles = paintPriceLines(s, handles, LINES, { ...SHOW_DEFAULT, levels: false });
-    expect(s.live.map(h => h.opts.title)).toEqual(['IDEA ENTRY 250', 'MY OPEN AVG 250.95', 'MY T1 205.00']);
+    expect(s.live.map(h => h.opts.title)).toEqual(['IDEA ENTRY 250', 'MY OPEN AVG 250.95', 'MY T1 205.00']);   // personal lines keep titles
     handles = paintPriceLines(s, handles, LINES, { ...SHOW_DEFAULT, levels: false, ideas: false, mine: false });
     expect(s.live).toEqual([]);
     handles = paintPriceLines(s, handles, LINES, { ...SHOW_DEFAULT, labels: false });
@@ -111,7 +119,7 @@ describe('T-521 price lines do not accumulate or double across repaints', () => 
   it('the live chart creates its price lines only through paintPriceLines and markers only through drawnMarkers', () => {
     const src = readFileSync(path.join(here, '../components/chart-v2/ChartV2.jsx'), 'utf8');
     expect(src.match(/createPriceLine/g) || []).toHaveLength(0);
-    expect(src).toMatch(/linesRef\.current = paintPriceLines\(s\.candle, linesRef\.current, dd\.lines, show\)/);
+    expect(src).toMatch(/linesRef\.current = paintPriceLines\(s\.candle, linesRef\.current, dd\.lines, show, dd\.closed\.at\(-1\)\?\.close\)/);
     expect(src).toMatch(/setMarkers\(drawnMarkers\(dd\.markers, show\)\)/);
   });
 });

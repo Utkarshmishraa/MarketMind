@@ -60,3 +60,29 @@ def test_a_readable_cache_gives_the_run_and_the_family_rows(monkeypatch):
     out = bs.build_summary(lambda: (Reader(), "v7"))
     assert out["state"] == "OK" and out["run"]["run_id"] == "r1" and out["families"][0]["trades"] == 5
     assert "Replay data" in out["basis"]
+
+
+def test_t1056_family_rows_carry_example_wins_and_losses():
+    rows = [{"family": "staged", "side": "CE"}, {"family": "staged", "side": "PE"}]
+    bs.attach_samples(rows, [
+        {"family": "staged", "side": "CE", "kind": "win", "rank": 0, "symbol": "NIFTY", "outcome": "T1_BEFORE_STOP"},
+        {"family": "staged", "side": "CE", "kind": "loss", "rank": 0, "symbol": "NIFTY", "outcome": "STOP_FIRST"}])
+    assert rows[0]["examples"]["wins"][0]["outcome"] == "T1_BEFORE_STOP"
+    assert rows[0]["examples"]["losses"][0]["outcome"] == "STOP_FIRST"   # losses kept like wins
+    assert rows[1]["examples"] == {"wins": [], "losses": []}
+
+
+def test_t1056_the_nightly_store_keeps_the_newest_wins_and_stops_per_family(tmp_path):
+    from replay_lab.backtest import gate_store
+    trades = [{"family": "staged", "side": "CE", "outcome": o, "entry_at": f"2026-10-{d:02d}T10:00:00+05:30", "symbol": "NIFTY",
+               "entry": 100, "stop": 90, "t1": 120, "net_rupees": 1.0, "secret_extra": "dropped"}
+              for d, o in [(1, "T1_BEFORE_STOP"), (2, "STOP_FIRST"), (3, "T1_BEFORE_STOP"), (4, "NEITHER"), (5, "STOP_FIRST")]]
+    picked = gate_store.pick_samples(trades, per_kind=1)
+    assert [(p["kind"], p["trade"]["entry_at"][:10]) for p in picked] == [("win", "2026-10-03"), ("loss", "2026-10-05")]
+    assert "secret_extra" not in picked[0]["trade"]
+    store = gate_store.GateStore(tmp_path / "gate.sqlite3")
+    store.initialize()
+    run = store.begin_run("v1", None)
+    store.finish_run(run, "v1", [], [], 0, None, samples=picked)
+    got = store.samples("v1")
+    assert [(g["kind"], g["outcome"]) for g in got] == [("loss", "STOP_FIRST"), ("win", "T1_BEFORE_STOP")]

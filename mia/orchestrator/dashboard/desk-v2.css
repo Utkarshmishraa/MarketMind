@@ -941,3 +941,5 @@ body.desk-v2-phone .dv-strip > .dv-tourslot { display: none; }
   #desk-v2 .dv-tabmenu .dv-dtabs-small { top: 32px; }
   #desk-v2 .dv-tabmenu:has(.dv-dtab[aria-selected="true"]) > summary { border-color: var(--dv-dec); color: var(--dv-dec); }
 }
+/* T-1054: Ended lane day picker (an earlier day's ideas and how each ended) */
+body.desk-v2-on .dv-endday { flex: none; margin: 0 6px; padding: 0 4px; min-height: 20px; font: inherit; font-size: 12px; color: var(--dv-tx); background: var(--dv-s2); border: 1px solid var(--dv-line); border-radius: 4px; }

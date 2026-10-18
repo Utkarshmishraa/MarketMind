@@ -108,7 +108,8 @@ export default function ShellV2({children, pathname, local = null, density = 'co
 
   return (
     <ShellV2Context.Provider value={{on: true, pageName}}>
-      <div className={`app-shell viewport-layout shell-v2 ${styles.root}${pathname === '/orchestrator' ? ' orchestrator-layout' : ''}`} data-shell="v2">
+      <div className={`app-shell viewport-layout shell-v2 ${styles.root}${pathname === '/orchestrator' ? ' orchestrator-layout' : ''}`} data-shell="v2"
+        data-local={local === null ? 'unknown' : String(local === true)}>   {/* T-1051 gate 18 Oct: the nav settles once this is known */}
         <a href="#shell-content" className={styles.skip}>Skip to content</a>
         <header className={styles.bar}>
           <div className={styles.row}>

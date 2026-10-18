@@ -304,6 +304,44 @@ def replay_events(database: Path) -> dict:
     return {"ideas": ideas, "events_by_type": dict(events), "entry_events_kept_out_of_inbox": dict(silent)}
 
 
+EXITS = ("TARGET_HIT", "TARGET_1_HIT", "TARGET_2_HIT", "TARGET_3_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT",
+         "EXPIRY_EXIT", "PLAN_EXIT", "CONVERTED", "IDEA_EXPIRED", "IDEA_CANCELLED", "IDEA_WITHDRAWN", "UNDERLYING_INVALIDATION")
+
+
+def idea_summaries(database: Path, sessions: list[date]) -> list[dict]:
+    """T-1054 (owner 18 Oct: "are we hiding the results where stop loss was hit?"): every idea the replay opened on the
+    asked sessions with its levels and how it ended, wins and losses alike. An idea still open when the replayed data
+    ends is OPEN_AT_END (outcome unknown), never dropped; an idea held out of the alert queue says why (e.g. min_score)."""
+    wanted = {s.isoformat() for s in sessions}
+    conn = sqlite3.connect(f"file:{Path(database).as_posix()}?mode=ro", uri=True)
+    try:
+        ideas = conn.execute("SELECT idea_id, kind, symbol, side, family, status, opened_session, entry_at, payload_json "
+                             "FROM ideas ORDER BY entry_at, idea_id").fetchall()
+        events: dict[str, list] = {}
+        for idea_id, kind, at, price in conn.execute("SELECT idea_id, type, at, price FROM idea_events ORDER BY at"):
+            events.setdefault(idea_id, []).append((kind, at, price))
+        held = {r[0]: r[1] for r in conn.execute("SELECT idea_id, reason FROM idea_notify_log WHERE shown=0")}
+        shown = {r[0] for r in conn.execute("SELECT idea_id FROM idea_notify_log WHERE shown=1")}
+    finally:
+        conn.close()
+    out = []
+    for idea_id, kind, symbol, side, family, status, opened, entry_at, payload_json in ideas:
+        if opened not in wanted:
+            continue
+        p = json.loads(payload_json or "{}")
+        evs = events.get(idea_id, [])
+        exit_ev = next((e for e in reversed(evs) if str(e[0]).upper() in EXITS), None)
+        contract = p.get("contract") or {}
+        out.append({"idea_id": idea_id, "symbol": symbol, "kind": kind, "side": side, "family": family,
+                    "horizon": p.get("horizon"), "contract": contract.get("tradingsymbol"), "fired_at": _ist(entry_at),
+                    "fired_at_iso": _iso(_parse(entry_at)), "entry": p.get("entry"), "stop": p.get("stop"),
+                    "targets": p.get("targets") or [], "outcome": str(exit_ev[0]).upper() if exit_ev else "OPEN_AT_END",
+                    "outcome_at": _ist(exit_ev[1]) if exit_ev else None, "outcome_price": exit_ev[2] if exit_ev else None,
+                    "alerted": idea_id in shown, "held_out": held.get(idea_id) if idea_id not in shown else None,
+                    "events": [{"type": t, "at": _ist(a), "price": pr} for t, a, pr in evs]})
+    return out
+
+
 def through_service(rows: list[dict], alert_db: Path, thin_ideas: frozenset = frozenset(),
                     closes: list[datetime] = ()) -> dict:
     """Feed the rows through the production alert service in a fresh database, each at its own replayed time."""
@@ -511,7 +549,7 @@ def run_check(sessions: list[date], *, data_root: Path | None = None, warmup: in
               "replay": {k: replay_report.get(k) for k in ("symbols_with_data", "fno_symbols", "ideas_in_window",
                                                            "ideas_notified", "outcomes", "notes", "option_history_fetch",
                                                            "warmup_sessions", "config_version", "algorithm_version")},
-              "produced": replay_events(ideas_db), "inbox_rows": len(rows),
+              "produced": replay_events(ideas_db), "inbox_rows": len(rows), "ideas": idea_summaries(ideas_db, sessions),
               "warmup_day_rows_not_checked": len(every) - len(rows),
               "thin_check": "not judged: a historical replay has no recorded live quote verdict per entry card",
               "work_dir": str(work), "result": result, "failing": failing}

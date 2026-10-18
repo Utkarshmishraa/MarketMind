@@ -28,7 +28,9 @@ def report(day: str, failing: int = 0) -> dict:
         rows.append({"verdict": "MISSING", "event_time": f"{day} 11:00:00 IST", "symbol": "INFY", "event_type": "STOP_HIT",
                      "expected": {"decision": "FIRED", "tier": "critical", "rule": "R3"},
                      "actual": {"decision": "NOT_ALERT"}, "differences": ["expected FIRED; service did not raise"]})
-    return {"label": "TEST / HISTORICAL REPLAY", "sessions": [day], "generated_at": "2026-10-19T11:34:00Z",
+    ideas = [{"symbol": "RELIANCE", "outcome": "TARGET_HIT"}, {"symbol": "INFY", "outcome": "STOP_HIT"},
+             {"symbol": "TCS", "outcome": "OPEN_AT_END"}]
+    return {"label": "TEST / HISTORICAL REPLAY", "sessions": [day], "generated_at": "2026-10-19T11:34:00Z", "ideas": ideas,
             "produced": {"ideas": 3}, "inbox_rows": len(rows), "failing": failing,
             "result": {"verdicts": {"MATCH": 1}, "rows": rows, "state_checks": [{"ok": True}, {"ok": True}]}}
 
@@ -79,6 +81,8 @@ def test_a_run_shows_raised_vs_expected_and_survives_a_new_runner(tmp_path):
     assert [row["symbol"] for row in last["rows"]] == ["RELIANCE"]   # quiet rows are counted, not listed
     assert last["quiet_rows"] == 1 and last["state_checks"] == {"ok": 2, "total": 2}
     assert last["elapsed_s"] is not None
+    assert last["outcomes"] == {"target": 1, "stopped": 1, "open_at_end": 1, "other": 0}   # T-1054: stops never hidden
+    assert [i["symbol"] for i in last["idea_list"]] == ["RELIANCE", "INFY", "TCS"]
     again = client(runner(tmp_path)).get("/api/orchestrator/replay/alert-check/2026-10-16").json()   # read from disk
     assert again["sessions"] == ["2026-10-16"] and again["result"] == "PASS"
 
