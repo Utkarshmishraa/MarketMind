@@ -13,10 +13,12 @@ test('FT-24 recorder scheduled stop is a passing check after close', async ({pag
   await setup(page, '2026-10-08T17:00:00+05:30');
   await page.route('**/mia-backend/athena/session/today*', route => route.fulfill({json: {checked_at: '2026-10-08T17:00:00+05:30',
     checks: [{name: 'Session recorder', status: 'PASS', detail: 'Stopped as scheduled (SIMULATED)'}]}}));
+  const batchHealthResponse = page.waitForResponse(response => response.url().includes('/api/orchestrator/batch-health') && response.status() === 200);
   await page.goto('/session');
   const recorder = page.locator('[data-check="rec"]');
   await expect(recorder).toHaveAttribute('data-state', 'PASS');
   await expect(recorder).toContainText('Stopped as scheduled');
+  await batchHealthResponse;
 });
 
 test('FT-29 and FT-39 native Insight reads computed routes and labels Kite', async ({page}) => {
