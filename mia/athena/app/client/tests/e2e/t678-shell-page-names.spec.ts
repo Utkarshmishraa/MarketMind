@@ -30,6 +30,9 @@ for (const [route, title, label] of PAGE_NAMES) {
     const secondary = footer.getByRole('link', {name: label, exact: true});
     // count() does not wait: decide tab vs footer only after the tab bar has rendered (gate 13063884 raced on /development)
     await expect(tabs.getByRole('link').first()).toBeVisible();
+    // RECURRING (gate efbebb37, 18 Oct): root cause = the shell renders before it knows it runs on this PC (local null),
+    // so Development board sits in the footer for one render and then moves to the tabs; decide only once that is known
+    await expect(page.locator('[data-shell="v2"]')).not.toHaveAttribute('data-local', 'unknown');
     if (await tab.count()) await expect(tab).toBeVisible();
     else await expect(secondary).toBeVisible();
     if (route === '/market-insight' || route === '/insight') await expect(tab).toHaveText('Insight');
