@@ -38,7 +38,6 @@ test('T-724 Session reports the latest persisted chain snapshot age from the rea
   const root = page.locator('[data-system-view="checks"]');
   await expect(root).toBeVisible();
   const dataCheck = root.locator('[data-check="data"]');
-  await dataCheck.locator('details > summary').click();
   await expect(dataCheck).toContainText('Insight data service healthy · chain snapshot 58 s old');
   await expect(dataCheck).toContainText('captured 11:41:00; stale after 120 s');
   await expect(root.locator('[data-check="data"]')).toHaveAttribute('data-state', 'PASS');

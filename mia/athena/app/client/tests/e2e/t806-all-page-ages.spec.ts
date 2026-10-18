@@ -60,7 +60,6 @@ for(const route of ['/dashboard','/market-insight','/chart','/personal-trades?pt
     if(route==='/system?view=checks') {   // T-1072: the full checks tab
       const dataCheck=page.locator('[data-check="data"]');
       await expect(dataCheck).toHaveAttribute('title',TITLE);
-      await dataCheck.locator('details > summary').click();
       await expect(dataCheck).toContainText('Kite quote age 0 s');
     }
     if(route==='/news') {await expect(page.locator('article time[title]').filter({hasText:/0 s ago/})).toHaveAttribute('title',TITLE);}
