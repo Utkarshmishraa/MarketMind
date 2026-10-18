@@ -197,7 +197,7 @@ top: -9,
 right: 10,
 fontSize: 12,
 fontWeight: 700,
-background: 'var(--buy-text)',
+background: 'color-mix(in srgb, var(--buy-text) 20%, var(--surface))',
 color: 'var(--text)',
 padding: '1px 7px',
 borderRadius: 999,
@@ -275,7 +275,7 @@ ACTIVE </span>
             padding: '3px 9px',
             borderRadius: 5,
             border: 'none',
-            background: 'var(--buy-text)',
+            background: 'color-mix(in srgb, var(--buy-text) 20%, var(--surface))',
             color: 'var(--text)',
             cursor: savingMcp ? 'not-allowed' : 'pointer',
             fontWeight: 700,
@@ -425,7 +425,7 @@ ACTIVE </span>
           borderRadius: 6,
           cursor:
             activating === account.id ? 'not-allowed' : 'pointer',
-          background: 'var(--buy-text)',
+          background: 'color-mix(in srgb, var(--buy-text) 20%, var(--surface))',
           color: 'var(--text)',
           border: 'none',
           fontWeight: 600,
@@ -1863,7 +1863,7 @@ Broker Connections </div>
                 ? 'not-allowed'
                 : 'pointer',
               background:
-                'var(--buy-text)',
+                'color-mix(in srgb, var(--buy-text) 20%, var(--surface))',
               color: 'var(--text)',
               border: 'none',
               fontWeight: 700,
@@ -2475,7 +2475,7 @@ Broker Connections </div>
               whiteSpace:
                 'nowrap',
               background:
-                'var(--buy-text)',
+                'color-mix(in srgb, var(--buy-text) 20%, var(--surface))',
               color: 'var(--text)',
               border: 'none',
               fontWeight: 700,
@@ -2771,7 +2771,7 @@ Broker Connections </div>
                   ? 'not-allowed'
                   : 'pointer',
               background:
-                'var(--buy-text)',
+                'color-mix(in srgb, var(--buy-text) 20%, var(--surface))',
               color: 'var(--text)',
               opacity:
                 kiteConnecting ||
@@ -3152,7 +3152,7 @@ required
                     ? 'not-allowed'
                     : 'pointer',
                 background:
-                  'var(--buy-text)',
+                  'color-mix(in srgb, var(--buy-text) 20%, var(--surface))',
                 color: 'var(--text)',
                 opacity:
                   importing

@@ -793,7 +793,7 @@ function AddRowForm({ onAdd }) {
         {err && <span style={{ fontSize: 12, color: 'var(--danger)' }}>{err}</span>}
         <button type="submit" style={{
           padding: '7px 16px', borderRadius: 7, border: 'none', cursor: 'pointer',
-          background: 'var(--buy-text)', color: 'var(--text)', fontWeight: 700, fontSize: 12,
+          background: 'color-mix(in srgb, var(--buy-text) 20%, var(--surface))', color: 'var(--text)', fontWeight: 700, fontSize: 12,
         }}>+ Add</button>
       </div>
     </form>
@@ -1236,7 +1236,7 @@ export default function PortfolioPage() {
           onClick={() => fileRef.current?.click()}
           style={{
             padding: '8px 16px', borderRadius: 8, border: 'none', cursor: 'pointer',
-            background: 'var(--buy-text)', color: 'var(--text)', fontWeight: 700, fontSize: 12,
+            background: 'color-mix(in srgb, var(--buy-text) 20%, var(--surface))', color: 'var(--text)', fontWeight: 700, fontSize: 12,
           }}
         >
           ↑ Upload CSV / Excel
@@ -1430,7 +1430,7 @@ export default function PortfolioPage() {
               disabled={insightsLoading}
               style={{
                 padding: '7px 16px', borderRadius: 8, border: 'none', cursor: insightsLoading ? 'not-allowed' : 'pointer',
-                background: insightsLoading ? 'color-mix(in srgb, var(--buy-text) 12%, transparent)' : 'var(--buy-text)',
+                background: insightsLoading ? 'color-mix(in srgb, var(--buy-text) 12%, transparent)' : 'color-mix(in srgb, var(--buy-text) 20%, var(--surface))',
                 color: insightsLoading ? 'var(--muted)' : 'var(--text)', fontWeight: 700, fontSize: 12,
               }}
             >
