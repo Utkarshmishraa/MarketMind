@@ -951,3 +951,4 @@ body.desk-v2-on .dv-scorebar > i { display: block; height: 100%; background: var
 body.desk-v2-on .dv-lane[data-lane="ended"] .dv-lanehead { white-space: nowrap; }
 body.desk-v2-on .dv-lane[data-lane="ended"] .dv-lanetitle { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 body.desk-v2-on .dv-lanesum { margin: 2px 8px 6px; font-size: 12px; line-height: 1.4; color: var(--dv-mu); text-transform: none; letter-spacing: 0; }
+body.desk-v2-on .dv-rnever > summary { cursor: pointer; color: var(--dv-mu); font-size: 13px; padding: 6px 4px; }   /* never-entered ideas, folded */

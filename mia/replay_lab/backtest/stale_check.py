@@ -33,6 +33,24 @@ def status() -> dict:
             "reason": "" if built == version else f"latest complete run is for version {built}, this code computes {version}"}
 
 
+def rebuild_running(now: datetime | None = None, max_hours: float = 3.0) -> bool:
+    """A run of the gate cache started within ``max_hours`` and not finished (a deploy during a rebuild must not start
+    a second one; an older unfinished run is a crashed one and does not block)."""
+    from datetime import timezone
+    from replay_lab.backtest import data_root, gate_store, load_config
+    bt = load_config()
+    root = data_root(bt)
+    path = gate_store.store_path(root, bt) if root is not None else None
+    if path is None or not path.is_file():
+        return False
+    run = gate_store.GateStore(path, read_only=True).latest_run(None) or {}
+    if run.get("finished_at") or not run.get("started_at"):
+        return False
+    started = datetime.fromisoformat(str(run["started_at"]).replace("Z", "+00:00"))
+    age = ((now or datetime.now(timezone.utc)) - started).total_seconds() / 3600
+    return age < max_hours
+
+
 def in_live_window(now: datetime | None = None) -> bool:
     from orchestrator.ideas.ban_gate import trading_day
     from orchestrator.ideas.series import IST
@@ -53,6 +71,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if not args.rebuild:
         return 3
+    if rebuild_running():
+        print("a backtest rebuild is already running: not starting a second one")
+        return 0
     if in_live_window():
         print("inside 08:15-15:45 IST on a trading day: not rebuilding now; the nightly backtest_run rebuilds it")
         return 3

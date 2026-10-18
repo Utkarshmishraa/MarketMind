@@ -19,6 +19,11 @@ from orchestrator.ideas.series import IST
 
 log = logging.getLogger(__name__)   # routed through market_observability by the service setup
 
+GATE_WORDS = {   # the backtest gate's codes in plain words (owner 19 Oct: sensible at a glance)
+    "UNPROVEN_FAMILY": "family not proven yet", "REGIME_INELIGIBLE": "not proven in today's market type",
+    "DIRECTION_FILTER_UNAVAILABLE": "direction check unavailable", "NO_CACHE": "no backtest results yet",
+    "INSUFFICIENT_SAMPLE": "too few past trades to judge",
+}
 REASON_WORDS = {
     "min_score": "score below the minimum", "session_budget": "the day's alert budget was full",
     "follows_silenced_idea": "follows a held-back idea", "levels_invalid": "levels did not check out",
@@ -47,15 +52,23 @@ def summarize(ideas: list[dict], notify: list[dict], gates: dict[str, dict]) -> 
         at = idea.get("entry_at")
         if at and (f["last_idea_at"] is None or at > f["last_idea_at"]):
             f["last_idea_at"] = at
-    for row in notify:
-        f = fams.setdefault(row["family"] or "UNKNOWN", {"family": row["family"] or "UNKNOWN", "ideas": 0, "alerted": 0,
-                                                       "held": 0, "held_by": {}, "last_idea_at": None})
+    # live check 19 Oct: one idea can log several entry events (found, then triggered), so counts are per IDEA: alerted
+    # when any of its entry events reached you, else held back by the rule of its latest held event
+    per_idea: dict[tuple, dict] = {}
+    for n, row in enumerate(notify):
+        key = (row["family"] or "UNKNOWN", row.get("idea_id") or f"row{n}")
+        cur = per_idea.setdefault(key, {"shown": False, "reason": None})
         if row["shown"]:
+            cur["shown"] = True
+        else:
+            cur["reason"] = row["reason"] or "unknown"
+    for (family, _), state in per_idea.items():
+        f = fams.setdefault(family, {"family": family, "ideas": 0, "alerted": 0, "held": 0, "held_by": {}, "last_idea_at": None})
+        if state["shown"]:
             f["alerted"] += 1
         else:
-            reason = row["reason"] or "unknown"
             f["held"] += 1
-            f["held_by"][reason] = f["held_by"].get(reason, 0) + 1
+            f["held_by"][state["reason"]] = f["held_by"].get(state["reason"], 0) + 1
     rows = []
     for name, f in sorted(fams.items()):
         gate = gates.get(name)
@@ -69,9 +82,11 @@ def summarize(ideas: list[dict], notify: list[dict], gates: dict[str, dict]) -> 
             verdict = f"Nothing alerted: {f['held']} held back ({held})"
         else:
             verdict = "Ideas found, none at an entry yet"
-        if gate and gate.get("code") and gate.get("verdict") not in (None, "PASS"):
-            verdict += f" · backtest gate {gate.get('code')}" + (" (shadow: not blocking)" if gate.get("mode") == "shadow" else "")
-        rows.append({**f, "gate": gate, "verdict": verdict})
+        gate_text = None
+        if gate:
+            what = "passes" if gate.get("verdict") == "PASS" else GATE_WORDS.get(gate.get("code"), str(gate.get("code") or "not recorded").replace("_", " ").lower())
+            gate_text = what + (" · shown only, not blocking" if gate.get("mode") == "shadow" and gate.get("verdict") != "PASS" else "")
+        rows.append({**f, "gate": gate, "gate_text": gate_text, "verdict": verdict})
     return rows
 
 
@@ -82,7 +97,7 @@ def build(store, session: date) -> dict:
             ideas = [dict(r) for r in conn.execute(
                 "SELECT idea_id, family, entry_at FROM ideas WHERE mode=? AND opened_session=?", (store.mode, day))]
             notify = [dict(r) for r in conn.execute(
-                "SELECT family, shown, reason FROM idea_notify_log WHERE mode=? AND session=?", (store.mode, day))]
+                "SELECT idea_id, family, shown, reason FROM idea_notify_log WHERE mode=? AND session=?", (store.mode, day))]
             gates: dict[str, dict] = {}
             for r in conn.execute(
                     "SELECT i.family AS family, e.detail_json AS detail_json FROM idea_events e JOIN ideas i ON i.idea_id = e.idea_id"

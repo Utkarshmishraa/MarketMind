@@ -502,14 +502,18 @@
         {k: 'Failures by reason', v: why.length ? why.map(([c, n]) => `${F.words(c)}: ${n}`).join(' · ') : 'none'}]));
       const items = Array.isArray(d.items) ? d.items : [];
       if (!items.length) kids.push(el('p', 'dv-empty', 'No ideas triggered on this session.'));
-      const list = el('div', 'dv-rlist');
-      items.forEach(r => {
+      // owner 19 Oct ("sensible at a glance", live check): the ideas that traded lead in time order; ideas that never
+      // reached an entry fold into one line at the end instead of opening the list with dozens of "not entered" rows
+      const entered = items.filter(r => r.outcome !== 'NOT_ENTERED'), never = items.filter(r => r.outcome === 'NOT_ENTERED');
+      const list = el('div', 'dv-rlist'), neverBox = el('details', 'dv-rnever');
+      if (never.length) { neverBox.dataset.testid = 'never-entered'; neverBox.appendChild(el('summary', null, `${never.length} idea${never.length === 1 ? '' : 's'} never reached an entry (no result)`)); }
+      [...entered, ...never].forEach(r => {
         const det = el('details', 'dv-ritem'); const sum = el('summary');
         const out = OUTCOME[r.outcome] || [F.words(r.outcome), 'mute'];
         const triggeredAt = r.triggered_at || r.entry_at;
         sum.append(el('span', 'num', triggeredAt ? `Triggered ${F.stamp(triggeredAt)} IST` : 'Triggered · time unavailable'), el('strong', null, r.tradingsymbol || r.symbol || '—'), el('span', null, F.words(r.family) || '—'),
           el('span', 'num dv-span', r.outcome === 'NOT_ENTERED' ? 'not entered' : spanText(r, F)),
-          el('span', 'num', `${F.price(r.entry)} / ${F.price(r.stop)} / ${F.price((r.targets || [])[0])}`), tag(out[0], out[1]), el('span', 'num', signed(r.r_multiple, 2, ' R')),
+          el('span', 'num', num(r.entry) && r.entry > 0 ? `${F.price(r.entry)} / ${F.price(r.stop)} / ${F.price((r.targets || [])[0])}` : 'levels set at entry'), tag(out[0], out[1]), el('span', 'num', signed(r.r_multiple, 2, ' R')),
           el('span', 'num', num(r.net_rupees_1_lot) ? `₹ ${signed(r.net_rupees_1_lot, 0)}` : '₹ —'));
         if (r.exit_reason && r.outcome === 'T1_BEFORE_STOP') sum.appendChild(tag(r.exit_reason, 'mute'));
         if (num(r.mfe_r)) sum.appendChild(el('span', 'num', `best ${signed(r.mfe_r, 2, ' R')}`));
@@ -526,8 +530,9 @@
           ...outcomeExitLines(r),
           ...(r.failure_code ? [{k: 'Why it failed', v: `${F.words(r.failure_code)}: ${r.failure_reason || ''}`, tone: 'act'}] : []),
           {k: 'Rupees, 1 lot', v: num(r.net_rupees_1_lot) ? `gross ${signed(r.gross_rupees_1_lot, 2)} − costs ${F.price(r.costs_rupees_1_lot)} = ${signed(r.net_rupees_1_lot, 2)}` : 'not computable from the stored evidence'}]));
-        list.appendChild(det);
+        (r.outcome === 'NOT_ENTERED' ? neverBox : list).appendChild(det);
       });
+      if (never.length) list.appendChild(neverBox);
       kids.push(list);
       body.replaceChildren(...kids);
       status.textContent = `Session ${d.session || date.value} · updated ${F.hhmm(d.as_of)} IST · ${d.note || ''} Decision support · outcome record · not orders.`;
@@ -560,7 +565,7 @@
         rows.forEach(r => {
           const tr = el('tr'); tr.dataset.family = r.family;
           tr.append(el('th', null, F.words(r.family)), el('td', 'num', String(r.ideas || 0)), el('td', 'num', String(r.alerted || 0)), el('td', 'num', String(r.held || 0)),
-            el('td', null, gateText(r.gate)), el('td', null, r.verdict || ''));
+            el('td', null, r.gate_text || gateText(r.gate)), el('td', null, r.verdict || ''));
           t.appendChild(tr);
         });
         body.replaceChildren(t);

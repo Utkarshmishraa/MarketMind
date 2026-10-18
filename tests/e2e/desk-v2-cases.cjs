@@ -2209,6 +2209,8 @@ C('T-1059', async () => {
   await page.route(u => u.pathname.endsWith('/api/orchestrator/session-outcomes'), route => route.fulfill({json: {session: '2026-10-16', as_of: '2026-10-16T10:30:00Z', note: 'SIMULATED',
     summary: {counts: {triggered: 2, t1_before_stop: 1, stop_first: 1, entered: 2}, win_rate: 0.5, by_family: {}, by_reason: {}},
     items: [
+      {idea_id: 'r0', symbol: 'FORCEMOT', tradingsymbol: 'FORCEMOT26OCT17750CE', family: 'STAGED_BREAKOUT', entry: 0, stop: 0, targets: [], outcome: 'NOT_ENTERED',
+       triggered_at: '2026-10-16 09:20:00+05:30', provenance: 'LIVE'},
       {idea_id: 'r1', symbol: 'NIFTY', tradingsymbol: 'NIFTY26O2023150CE', strike: 23150, option_type: 'CE', family: 'STAGED_BREAKOUT', entry: 120, stop: 100, targets: [140],
        outcome: 'T1_BEFORE_STOP', entry_at: '2026-10-16T10:15:00+05:30', exit_at: '2026-10-16T10:45:00+05:30', minutes_to_outcome: 30, mfe_r: 1.2, r_multiple: 0, provenance: 'LIVE'},
       {idea_id: 'r2', symbol: 'IRFC', tradingsymbol: null, family: 'PULLBACK', entry: 77.69, stop: 80.4, targets: [75.75], outcome: 'STOP_FIRST',
@@ -2228,6 +2230,12 @@ C('T-1059', async () => {
     assert.match(nifty.href, /^\/market-insight\?view=pvo&index=NIFTY&date=2026-10-16&strike=23150CE&at=10%3A15$/, `T-1062 index option -> Price vs OI: ${nifty.href}`);
     assert.match(irfc.text, /09:30 → 11:00 1 h 30 min/, 'T-1059 a stop row shows its times too');
     assert.match(irfc.href, /^\/chart\?symbol=IRFC&kind=stock&.*entry=77\.69/, `T-1059 a stock idea -> its chart with levels: ${irfc.href}`);
+    // owner 19 Oct: traded ideas lead; never-entered ideas fold into one line at the end
+    const order = await sec.locator('.dv-rlist > details.dv-ritem > summary strong').allTextContents();
+    assert.deepEqual(order.slice(0, 2), ['NIFTY26O2023150CE', 'IRFC'], `traded ideas lead: ${order}`);
+    const fold = sec.locator('[data-testid="never-entered"]');
+    assert.match(await fold.locator(':scope > summary').textContent(), /^1 idea never reached an entry/, 'never-entered ideas fold into one line');
+    assert.match(await fold.textContent(), /levels set at entry/, 'no 0.00 / 0.00 levels for an idea that never entered');
   } finally { await ctx.close(); }
 });
 
@@ -2241,7 +2249,7 @@ C('T-1060', async () => {
     families: [
       {family: 'BREAKOUT', ideas: 20, alerted: 13, held: 7, held_by: {min_score: 7}, gate: null, verdict: '13 alerted; 7 held back (7 score below the minimum)'},
       {family: 'PULLBACK', ideas: 5, alerted: 0, held: 4, held_by: {min_score: 4}, gate: {verdict: 'HOLD', code: 'REGIME_INELIGIBLE', mode: 'shadow'},
-       verdict: 'Nothing alerted: 4 held back (4 score below the minimum) · backtest gate REGIME_INELIGIBLE (shadow: not blocking)'}]}}));
+       gate_text: "not proven in today's market type · shown only, not blocking", verdict: 'Nothing alerted: 4 held back (4 score below the minimum)'}]}}));
   try {
     await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
     await page.locator('.dv-viewseg button', {hasText: 'Review'}).click({timeout: 20000});
@@ -2249,7 +2257,7 @@ C('T-1060', async () => {
     const table = page.locator('.dv-rsec[data-section="quiet"] [data-testid="why-quiet"]');
     await table.waitFor({timeout: 10000});
     const pull = await table.locator('tr[data-family="PULLBACK"]').textContent();
-    assert.match(pull, /Pullback.*5.*0.*4.*HOLD REGIME_INELIGIBLE \(shadow\).*Nothing alerted: 4 held back/si, `T-1060 the quiet family says why: ${pull}`);
+    assert.match(pull, /Pullback.*5.*0.*4.*not proven in today's market type · shown only, not blocking.*Nothing alerted: 4 held back/si, `T-1060 the quiet family says why in plain words: ${pull}`);
     assert.match(await table.locator('tr[data-family="BREAKOUT"]').textContent(), /13 alerted; 7 held back/, 'T-1060 an active family shows alerts and held-back counts');
   } finally { await ctx.close(); }
 });
