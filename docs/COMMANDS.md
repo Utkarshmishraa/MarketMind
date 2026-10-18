@@ -37,6 +37,12 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/
 # Full release gate on HEAD (about 5 min; evidence in local-data/gate-logs/<sha>)
 wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/run-gate.sh
 ```
+- **Screenshots changed on purpose?** Put this in a script file and run it with `wsl.exe -d Ubuntu-22.04 -u root -- bash <script>`:
+  `cd /mnt/d/MarketMind && UPDATE_SNAPSHOTS=1 TMPDIR=/dev/shm PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin bash scripts/precheck.sh client`.
+  It copies the new images into the checkout; look at each one and write the reason in
+  `mia/athena/app/client/tests/e2e/README.md` before committing. Precheck tests the **committed** code, so commit first.
+- **Read the precheck's detailed log in the same script.** The `/tmp/precheck-logs.*` folder it prints is gone by the next
+  `wsl.exe` command, so grep `client-e2e-logs/*.log` for `Error:` at the end of that same script.
 - The gate's verdict line is `RELEASE GATE PASSED for <sha>` or `RELEASE GATE FAILED ... — do not push`.
 - The checkout has CRLF line endings: `test_t229` (LF endings) fails when run from `/mnt/d`, but passes inside the gate.
 

@@ -28,6 +28,8 @@ for (const [route, title, label] of PAGE_NAMES) {
     const footer = page.getByRole('navigation', {name: 'Other pages'});
     const tab = tabs.getByRole('link', {name: label, exact: true});
     const secondary = footer.getByRole('link', {name: label, exact: true});
+    // count() does not wait: decide tab vs footer only after the tab bar has rendered (gate 13063884 raced on /development)
+    await expect(tabs.getByRole('link').first()).toBeVisible();
     if (await tab.count()) await expect(tab).toBeVisible();
     else await expect(secondary).toBeVisible();
     if (route === '/market-insight' || route === '/insight') await expect(tab).toHaveText('Insight');
