@@ -205,3 +205,21 @@ def test_t1054_every_replayed_idea_is_listed_with_its_outcome_stops_and_open_one
     assert got["LOSS"]["outcome"] == "STOP_HIT" and got["LOSS"]["held_out"] == "min_score"
     assert got["LOSS"]["outcome_at"] == "2026-10-16 10:40:00 IST" and got["LOSS"]["stop"] == 95
     assert got["OPEN"]["outcome"] == "OPEN_AT_END" and got["OPEN"]["outcome_at"] is None
+
+
+def test_t1030_replay_reads_the_recorded_minute_option_bars_as_five_minute_bars(tmp_path, monkeypatch):
+    """T-1030: replay read only universe/options/ (its own 5-minute download); the recorder and the backtest write
+    universe/options_minute/ (1-minute), so no option idea could be replayed. Minute bars now load, resampled to 5 min."""
+    import json
+    from types import SimpleNamespace
+    from replay_lab import replay_ideas
+    monkeypatch.setattr(replay_ideas, "UNIVERSE", tmp_path)
+    (tmp_path / "options_minute").mkdir()
+    candles = [[f"2026-10-16T09:{15 + i:02d}:00+0530", 100 + i, 101 + i, 99 + i, 100.5 + i, 10] for i in range(10)]
+    (tmp_path / "options_minute" / "ABB26OCT6600PE.json").write_text(json.dumps({"candles": candles}), encoding="utf-8")
+    path, minute = replay_ideas.option_file("ABB26OCT6600PE")
+    assert path.name == "ABB26OCT6600PE.json" and minute is True
+    assert replay_ideas.option_file("MISSING26OCT1CE") == (None, False)
+    bars = replay_ideas.option_bars({"ABB26OCT6600PE"}, [SimpleNamespace(tradingsymbol="ABB26OCT6600PE", instrument_token=7)])[7]
+    assert len(bars) == 2                                  # 09:15-09:19 and 09:20-09:24
+    assert (bars[0].open, bars[0].high, bars[0].close, bars[0].volume) == (100, 105, 104.5, 50)
