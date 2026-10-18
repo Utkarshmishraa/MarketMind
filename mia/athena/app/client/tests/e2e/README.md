@@ -324,3 +324,8 @@ with each desktop card independently scrollable to preserve all figures without 
 390x844 uses one scrolling column; prevent the Performance section shrinking into the footer.
 The imported captures were inspected; regenerate against current develop to capture the current shell
 and the corrected phone layout, then inspect before accepting. Fixed-clock SIMULATED figures only.
+Accepted after inspecting all six regenerated images: T-1018 performance-tab and T-1019
+performance-columns at 1366x768 and 1673x908 now show all six card headings in three
+columns, using the current develop summary spacing. Their 390x844 captures retain the
+single-column mobile scroller and show no footer overlap; cards are reached by scrolling.
+T-1018 baselines change because its tab-switch test renders the same Performance layout.
