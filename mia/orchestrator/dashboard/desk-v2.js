@@ -220,7 +220,7 @@
   const phaseEl = el('span', 'dv-phase'), clockEl = el('small', 'num');
   phaseEl.append(el('span'), clockEl);
   const quote = (label, priceId, chgId) => { const q = el('span', 'dv-q'); q.append(el('b', null, label), el('span', 'num'), el('span', 'num')); q.dataset.src = `${priceId}|${chgId}`; return q; };
-  const qNifty = quote('NIFTY', 'nifty-price', 'nifty-change'), qBank = quote('BANKNIFTY', 'bn-price', 'bn-change');
+  const qNifty = quote('NIFTY', 'nifty-price', 'nifty-change'), qBank = quote('BANKNIFTY', 'bn-price', 'bn-change');   // ids kept for the data-src hooks only
   const qVix = el('span', 'dv-q dv-wide'); qVix.append(el('b', null, 'VIX'), el('span', 'num', '—'));
   const pill = (cls) => { const p = el('span', `dv-pill ${cls || ''}`.trim()); p.append(el('span', 'dv-dot'), el('span')); return p; };
   const pRO = el('span', 'dv-pill', 'READ-ONLY'), pKite = pill(), pInsight = pill('dv-wide'), pMode = el('span', 'dv-pill'), pRisk = el('span', 'dv-pill'), pDisc = el('span', 'dv-pill'), pLoad = pill('dv-wide dv-load');
@@ -720,14 +720,24 @@
   list.addEventListener('scroll', saveScrollSoon, {passive: true});
   rightCol.addEventListener('scroll', saveScrollSoon, {passive: true});   // T-606
 
-  function mirror(q) {   // NIFTY / BANKNIFTY from the existing header (dashboard.js keeps polling it; no second poll)
-    const [pid, cid] = q.dataset.src.split('|');
-    const p = document.getElementById(pid), c = document.getElementById(cid);
-    setText(q.children[1], p ? p.textContent : '—');
-    setText(q.children[2], c ? c.textContent : '');
+  // T-1026 (owner 18 Oct): desk v2 switched off the old dashboard poll, so copying its header fields left NIFTY / BANKNIFTY
+  // at '—' all day. The values come from today's plan (already loaded each cycle: one source, no second poll): spot vs the
+  // previous close; with the market closed the last session's value, labelled 'closed'; no value at all stays '—'.
+  function mirror(q, symbol) {
+    const row = data.plan?.backdrop?.indices?.[symbol] || null;
+    const spot = num(row?.spot) ? row.spot : null, pdc = num(row?.pdc) ? row.pdc : null;
+    const closed = !!row && (row.stale === true || /CLOSED/i.test(String(row.source || '')) || deskModel.phase?.id === 'closed');
+    setText(q.children[1], spot != null ? price(spot) : '—');
+    const chg = spot != null && pdc != null ? spot - pdc : null;
+    setText(q.children[2], chg != null ? `${chg >= 0 ? '+' : '−'}${Math.abs(chg).toFixed(2)}${closed ? ' closed' : ''}` : (spot != null && closed ? 'closed' : ''));
+    setAttr(q.children[2], 'data-dir', chg == null ? '' : chg >= 0 ? 'up' : 'down');
+    setAttr(q, 'data-closed', closed ? '1' : '0');
     const frozen = deskModel.phase.indexFrozen;
     setAttr(q, 'data-frozen', frozen ? '1' : '0');
-    q.title = frozen ? `Index value frozen: closing auction from ${deskModel.phase.indexClose} (session schedule); F&O trades to ${deskModel.phase.foClose}.` : (p?.title || '');
+    const when = row?.as_of ? stamp(row.as_of) : null;
+    q.title = frozen ? `Index value frozen: closing auction from ${deskModel.phase.indexClose} (session schedule); F&O trades to ${deskModel.phase.foClose}.`
+      : spot == null ? `${symbol} unavailable: ${row ? 'no spot in the plan for today' : 'the plan for today is not loaded yet'}`
+      : `${symbol} ${closed ? 'last session value (market closed)' : 'spot'}${pdc != null ? ` · previous close ${price(pdc)}` : ''}${row?.source ? ` · ${row.source}` : ''}${when ? ` · as of ${when} IST` : ''}`;
   }
   function renderStrip(now) {
     const ph = deskModel.phase;
@@ -738,7 +748,7 @@
     const clock = F.hhmm(now);
     setText(clockEl, innerWidth >= 1200 && innerWidth < 1600 ? clock.slice(0, 5) : `${clock} IST`);
     clockEl.title = `${clock} IST`;
-    mirror(qNifty); mirror(qBank);
+    mirror(qNifty, 'NIFTY'); mirror(qBank, 'BANKNIFTY');
     if (ph.indexFrozen) { setText(qNifty.children[2], 'frozen'); setText(qBank.children[2], 'frozen'); }   // why: in the title
     const vix = data.plan?.backdrop?.india_vix?.value;
     setText(qVix.children[1], num(vix) ? price(vix) : '—');

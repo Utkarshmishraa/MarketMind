@@ -2136,6 +2136,30 @@ async function run(part, names) {
     console.log(`${part}: all assertions passed (${names.length} cases); screenshots in ${SHOTS}`);
   } finally { await browser.close(); server.close(); }
 }
+C('T-1026', async () => {
+  // T-1026 (owner 18 Oct): desk v2 switched off the old dashboard poll, so the strip copied never-filled header fields and
+  // NIFTY / BANKNIFTY read '—' all day. They now come from today's plan (fixture: market closed, last session's values).
+  const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+  const page = await ctx.newPage();
+  page.on('pageerror', e => errors.push(`T-1026: ${e}`));
+  await page.route('**/api/orchestrator/premarket-plan*', async route => {
+    const body = await (await route.fetch()).json().catch(() => ({}));
+    body.backdrop = {...(body.backdrop || {}), indices: {
+      NIFTY: {symbol: 'NIFTY', spot: 23146.15, pdc: 22997.35, source: 'KITE_CLOSED', as_of: '2026-10-16T15:30:00+05:30', stale: true},
+      BANKNIFTY: {symbol: 'BANKNIFTY', spot: 55844, pdc: 55810.5, source: 'KITE_CLOSED', as_of: '2026-10-16T15:30:00+05:30', stale: true}}};
+    return route.fulfill({json: body});
+  });
+  try {
+    await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+    await page.waitForFunction(() => /23,146\.15/.test(document.querySelector('#desk-v2 .dv-strip')?.textContent || ''), null, {timeout: 20000});
+    const strip = await page.evaluate(() => [...document.querySelectorAll('#desk-v2 .dv-strip .dv-q')].slice(0, 2)
+      .map(q => ({text: q.textContent, closed: q.dataset.closed, title: q.title})));
+    assert.match(strip[0].text, /NIFTY23,146\.15\+148\.80 closed/, `T-1026 NIFTY shows the last close: ${JSON.stringify(strip[0])}`);
+    assert.match(strip[1].text, /BANKNIFTY55,844(\.00)?\+33\.50 closed/, `T-1026 BANKNIFTY shows the last close: ${JSON.stringify(strip[1])}`);
+    assert.ok(strip.every(q => q.closed === '1' && /market closed/.test(q.title) && /KITE_CLOSED/.test(q.title)), `T-1026 closed values are labelled: ${JSON.stringify(strip)}`);
+  } finally { await ctx.close(); }
+});
+
 module.exports = {caseNames: () => CASES.map(c => c.name), run};
 if (require.main === module) {   // node tests/e2e/desk-v2-cases.cjs --list: the registered names (the T-883 guard reads them)
   if (process.argv.includes('--list')) console.log(JSON.stringify(CASES.map(c => c.name)));
