@@ -2229,6 +2229,29 @@ C('T-1059', async () => {
   } finally { await ctx.close(); }
 });
 
+C('T-1060', async () => {
+  // T-1060 (owner 19 Oct, from the friend's decision matrix): Review > Why no alert, one row per idea family with ideas,
+  // alerts, what held the rest back and the backtest gate. SIMULATED rows.
+  const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+  const page = await ctx.newPage();
+  page.on('pageerror', e => errors.push(`T-1060: ${e}`));
+  await page.route(u => u.pathname.endsWith('/api/orchestrator/ideas/why-quiet'), route => route.fulfill({json: {session: '2026-10-16', state: 'OK', as_of: '2026-10-16T15:40:00+05:30', basis: 'SIMULATED',
+    families: [
+      {family: 'BREAKOUT', ideas: 20, alerted: 13, held: 7, held_by: {min_score: 7}, gate: null, verdict: '13 alerted; 7 held back (7 score below the minimum)'},
+      {family: 'PULLBACK', ideas: 5, alerted: 0, held: 4, held_by: {min_score: 4}, gate: {verdict: 'HOLD', code: 'REGIME_INELIGIBLE', mode: 'shadow'},
+       verdict: 'Nothing alerted: 4 held back (4 score below the minimum) · backtest gate REGIME_INELIGIBLE (shadow: not blocking)'}]}}));
+  try {
+    await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+    await page.locator('.dv-viewseg button', {hasText: 'Review'}).click({timeout: 20000});
+    await page.locator('.dv-rnav button[data-section="quiet"]', {hasText: 'Why no alert'}).click();
+    const table = page.locator('.dv-rsec[data-section="quiet"] [data-testid="why-quiet"]');
+    await table.waitFor({timeout: 10000});
+    const pull = await table.locator('tr[data-family="PULLBACK"]').textContent();
+    assert.match(pull, /Pullback.*5.*0.*4.*HOLD REGIME_INELIGIBLE \(shadow\).*Nothing alerted: 4 held back/si, `T-1060 the quiet family says why: ${pull}`);
+    assert.match(await table.locator('tr[data-family="BREAKOUT"]').textContent(), /13 alerted; 7 held back/, 'T-1060 an active family shows alerts and held-back counts');
+  } finally { await ctx.close(); }
+});
+
 module.exports = {caseNames: () => CASES.map(c => c.name), run};
 if (require.main === module) {   // node tests/e2e/desk-v2-cases.cjs --list: the registered names (the T-883 guard reads them)
   if (process.argv.includes('--list')) console.log(JSON.stringify(CASES.map(c => c.name)));

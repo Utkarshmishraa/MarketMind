@@ -19,6 +19,7 @@
   const SECTIONS = Object.freeze([
     {id: 'summary', title: "Today's summary", blurb: 'From 15:45 IST: alerts, gate failures and duplicates, paper outcomes by rank tier, your trades and advisory rules broken. Read-only; nothing is sent outside the app.'},
     {id: 'outcomes', title: 'Results by day', blurb: 'Every idea MIA triggered on a day and how it ended: entry to exit time, how long, the best move, why it ended, and a link to the moment (paper, 1 lot, after costs where known).'},
+    {id: 'quiet', title: 'Why no alert', blurb: 'Per idea family: ideas found, alerts that reached you, what held the rest back and the backtest gate. Read-only.'},
     {id: 'closed', title: 'Your closed trades', blurb: 'What happened and what to learn, from your own fills and rules. Not advice.'},
     {id: 'alerts', title: 'Alert history', blurb: 'Every alert today, including grouped, capped and snoozed ones. CSV for study.'},
     {id: 'replay', title: 'Day replay', blurb: 'NIFTY day replay from Kite candles against the recorded decisions. The chart opens when you load a session.'},
@@ -535,6 +536,41 @@
     const sub = () => { if (stop) stop(); url = `${a.API}/session-outcomes?date=${encodeURIComponent(date.value || F.todayIst())}`; stop = a.POLL.subscribe(url, 30000, paint, fail); };
     date.addEventListener('change', sub);
     tools.append(el('label', null, 'Session '), date, btn('Refresh', 'dv-btn-small', () => a.POLL.refreshNow(url)), ledger);
+    box.append(tools, status, body);
+    sub();
+    return () => { if (stop) stop(); };
+  };
+
+  // ── T-1060 (owner 19 Oct, from the friend's decision matrix): why no alert, per idea family (GET /ideas/why-quiet) ──
+  BUILDERS.quiet = (box, a) => {
+    const {F} = a;
+    const tools = el('div', 'dv-rtools'), date = el('input'); date.type = 'date'; date.value = F.todayIst(); date.setAttribute('aria-label', 'Session date');
+    const status = el('p', 'dv-note'); status.setAttribute('role', 'status');
+    const body = el('div');
+    let stop = null, url = null;
+    const gateText = g => (!g ? 'not recorded' : [g.verdict, g.code, g.mode && `(${g.mode})`].filter(Boolean).join(' ') || 'not recorded');
+    const paint = d => {
+      if (d.state === 'UNAVAILABLE') { body.replaceChildren(el('p', 'dv-empty', `Why-no-alert summary unavailable: ${d.reason || 'no reason given'}`)); return; }
+      const rows = Array.isArray(d.families) ? d.families : [];
+      if (!rows.length) { body.replaceChildren(el('p', 'dv-empty', 'No idea family produced anything on this session yet.')); }
+      else {
+        const t = el('table', 'dv-rtable'); t.setAttribute('data-testid', 'why-quiet');
+        const head = el('tr'); ['Idea family', 'Ideas', 'Alerted', 'Held back', 'Backtest gate', 'Why'].forEach(h => head.appendChild(el('th', null, h)));
+        t.appendChild(head);
+        rows.forEach(r => {
+          const tr = el('tr'); tr.dataset.family = r.family;
+          tr.append(el('th', null, F.words(r.family)), el('td', 'num', String(r.ideas || 0)), el('td', 'num', String(r.alerted || 0)), el('td', 'num', String(r.held || 0)),
+            el('td', null, gateText(r.gate)), el('td', null, r.verdict || ''));
+          t.appendChild(tr);
+        });
+        body.replaceChildren(t);
+      }
+      status.textContent = `Session ${d.session || date.value} · updated ${F.hhmm(d.as_of)} IST · ${d.basis || ''}`;
+    };
+    const fail = e => { status.textContent = /404/.test(String(e?.message)) ? 'Why-no-alert summary not available in this build.' : `Could not refresh (${e?.message || 'network'}); the last data stays shown.`; };
+    const sub = () => { if (stop) stop(); url = `${a.API}/ideas/why-quiet?session=${encodeURIComponent(date.value || F.todayIst())}`; stop = a.POLL.subscribe(url, 60000, paint, fail); };
+    date.addEventListener('change', sub);
+    tools.append(el('label', null, 'Session '), date, btn('Refresh', 'dv-btn-small', () => a.POLL.refreshNow(url)));
     box.append(tools, status, body);
     sub();
     return () => { if (stop) stop(); };
