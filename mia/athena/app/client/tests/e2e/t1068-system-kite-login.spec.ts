@@ -77,6 +77,8 @@ test('T-1069 block settings read as field lines and lists by name, never as JSON
   await mockSystem(page, {connected: true, hasApiKey: true, hasAccessToken: true});
   await page.goto('/system');
   const settings = page.locator('[data-system-section="settings"]');
+  await expect(settings.locator('details > summary').filter({hasText: 'rules'}), 'T-1072: groups start folded, with a count').toContainText('3');
+  await settings.getByRole('searchbox', {name: 'Search settings'}).fill('r');   // a search opens the matching groups
   const trailing = settings.locator('dl > div').filter({hasText: 'Trailing stop'});
   await expect(trailing.getByRole('listitem').filter({hasText: 'lock r'})).toContainText('0.75');
   await expect(trailing.getByRole('listitem')).toHaveCount(4);

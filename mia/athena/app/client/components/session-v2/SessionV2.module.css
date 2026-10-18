@@ -110,6 +110,15 @@
 .readinessSummary .checkBody { gap: 1px; }
 .readinessSummary .checkBody b { font-size: 12px; line-height: 1.3; }
 .readinessSummary .checkBody small { color: var(--mu); font-size: 12px; overflow-wrap: anywhere; line-height: 1.3; }
+/* T-1072: one coloured tile per check (two per row on a wide card); colour carries the state, text only where needed */
+.readinessSummary ul.checkTiles { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 5px; }
+.readinessSummary .checkTiles > li { grid-template-columns: minmax(0, 1fr) auto; padding: 6px 7px; border: 1px solid var(--line); border-left: 3px solid var(--line2); border-radius: 6px; background: var(--s2); }
+.readinessSummary .checkTiles > li > .tag { order: 2; }
+.readinessSummary .checkTiles > li[data-tone='ok'] { border-left-color: var(--ok); }
+.readinessSummary .checkTiles > li[data-tone='critical'] { border-left-color: var(--crit); background: var(--critBg); grid-column: 1 / -1; }
+.readinessSummary .checkTiles > li[data-tone='action'] { border-left-color: var(--act); background: var(--actBg); grid-column: 1 / -1; }
+.readinessSummary .checkTiles > li[data-tone='critical'] .checkBody b { color: var(--crit); }
+.readinessSummary .checkTiles > li[data-tone='action'] .checkBody b { color: var(--act); }
 .readinessDetails { margin-top: 3px; font-size: 12px; }
 .readinessDetails summary { width: fit-content; cursor: pointer; color: var(--mu); }
 .readinessDetails ul { margin: 3px 0 0; padding-left: 16px; }

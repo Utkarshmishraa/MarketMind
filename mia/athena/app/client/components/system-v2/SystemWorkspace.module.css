@@ -68,3 +68,16 @@
   .card[data-system-section='settings'] { grid-column: auto; }
   .body { max-height: 50vh; }
 }
+
+/* T-1072 (owner 19 Oct: "too much text"): folded research scans and settings groups, coloured job status */
+.fold { margin: 8px 0 0; border: 1px solid var(--border); border-radius: 7px; }
+.fold > summary { cursor: pointer; padding: 5px 8px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.fold[open] > summary { border-bottom: 1px solid var(--border); }
+details.settingsGroup > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; padding: 5px 7px; border: 1px solid var(--border); border-radius: 6px; list-style: none; }
+details.settingsGroup > summary::-webkit-details-marker { display: none; }
+details.settingsGroup > summary h3 { margin: 0; text-transform: capitalize; }
+details.settingsGroup > summary span { color: var(--muted); font-size: 12px; }
+details.settingsGroup[open] > summary { margin-bottom: 5px; }
+.jobList li span[data-tone='ok'] { color: var(--ok); }
+.jobList li span[data-tone='critical'] { color: var(--crit); font-weight: 600; }
+.jobList li span[data-tone='action'] { color: var(--act); }

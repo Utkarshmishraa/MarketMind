@@ -38,6 +38,7 @@ const settingValue = row => {
   }
   return {text: displayWords(readableValue(raw).text), lines: null, title: ''};
 };
+const jobTone = status => (/^(SUCCESS|OK|PASS)/i.test(String(status || '')) ? 'ok' : /FAIL|ERROR/i.test(String(status || '')) ? 'critical' : 'action');
 const safeSettingValue = row => settingValue(row).text;
 const settingLabel = row => displayWords(String(row?.label || row?.name || row?.key || row?.id || 'Setting').replace(/[._-]+/g, ' '));
 
@@ -120,11 +121,12 @@ export default function SystemWorkspace({config, kiteConfig = null}) {
       </div>
 
       <Section id="services" title="Services and nightly jobs" help="Service status and recorded background job results. No job is started here." freshness={jobsStamp} open>
-        <ResearchOperations now={Date.now()} />
+        {/* T-1072: less text: research scans fold away; a service shows a dot, its name and time (the word only when not UP) */}
+        <details className={styles.fold}><summary>Research scans</summary><ResearchOperations now={Date.now()} /></details>
         {errors.links ? <p role="alert">{errors.links}</p> : null}
         <ul className={styles.serviceList}>
           {serviceItems.map(item => <li key={item.name} data-status={String(item.status || 'UNKNOWN').toLowerCase()} title={item.description ? displayWords(item.description) : undefined}>
-            <span className={styles.dot} aria-hidden="true" /><b>{displayWords(item.name)}</b><span>{displayWords(item.status === 'NOT_DEPLOYED' ? 'Not deployed' : item.status || 'Unknown')}</span>
+            <span className={styles.dot} aria-hidden="true" /><b>{displayWords(item.name)}</b><span>{item.status === 'UP' ? '' : displayWords(item.status === 'NOT_DEPLOYED' ? 'Not deployed' : item.status || 'Unknown')}</span>
             {item.ms != null ? <small>{item.ms} ms</small> : null}
           </li>)}
         </ul>
@@ -132,11 +134,11 @@ export default function SystemWorkspace({config, kiteConfig = null}) {
         {errors.batch ? <p role="alert">{errors.batch}</p> : null}
         {staleBacktest ? <p className={styles.warning} role="status" title={staleBacktest.message || undefined}>
           {staleBacktest.summary || 'Backtest results are stale.'}
-        </p> : <p className={styles.quiet}>No stale backtest-results warning is active.</p>}
+        </p> : null}
         {!done.batch ? <p role="status" className={styles.quiet}>Checking nightly jobs…</p> : null}
         <ul className={styles.jobList}>{(batch?.jobs || []).map(job => { const name = job.job || job.name || job.id; const ran = job.finished_at || job.last_run_at || job.started_at; return <li key={`${name}-${job.session || ''}`}>
-          <b>{displayWords(String(name || 'Job').replace(/_/g, ' '))}</b><span>{displayWords(job.status || 'Status unavailable')}</span>
-          <small>{ran ? `Last run ${istStamp(ran)}` : 'Last run not recorded'}</small>
+          <b>{displayWords(String(name || 'Job').replace(/_/g, ' '))}</b><span data-tone={jobTone(job.status)}>{displayWords(job.status || 'Status unavailable')}</span>
+          <small title={ran ? `Last run ${istStamp(ran)}` : undefined}>{ran ? `Last run ${istStamp(ran)}` : 'Last run not recorded'}</small>
         </li>; })}</ul>
         <BanListPanel missing={missingBanList} onLoaded={() => getBatchHealth().then(setBatch).catch(() => {})} />
       </Section>
@@ -145,11 +147,11 @@ export default function SystemWorkspace({config, kiteConfig = null}) {
         {errors.settings ? <p role="alert">{errors.settings}</p> : null}
         <label className={styles.searchLabel} htmlFor="system-settings-search">Search settings</label>
         <input id="system-settings-search" type="search" aria-label="Search settings" value={query} onChange={event => setQuery(event.target.value)} placeholder="Name, group, or value" />
-        {!done.settings && !settingsRows.length ? <p role="status">Loading settings…</p> : visibleSettings.length ? visibleSettings.map(([group, rows]) => <section className={styles.settingsGroup} key={group} aria-label={displayWords(group)}>
-          <h3>{displayWords(group)}</h3><dl>{rows.map((row, index) => <div key={row.id || row.key || `${group}-${index}`}>
+        {!done.settings && !settingsRows.length ? <p role="status">Loading settings…</p> : visibleSettings.length ? visibleSettings.map(([group, rows]) => <details className={styles.settingsGroup} key={group} aria-label={displayWords(group)} open={Boolean(query.trim())}>
+          <summary><h3>{displayWords(group)}</h3><span>{rows.length}</span></summary><dl>{rows.map((row, index) => <div key={row.id || row.key || `${group}-${index}`}>
             <dt title={row.meaning ? displayWords(row.meaning) : undefined}>{settingLabel(row)}</dt><SettingValue row={row} />
           </div>)}</dl>
-        </section>) : <p role="status">{settingsRows.length ? 'No settings match this search.' : 'No settings were returned.'}</p>}
+        </details>) : <p role="status">{settingsRows.length ? 'No settings match this search.' : 'No settings were returned.'}</p>}
       </Section>
     </div>
   </main>;
