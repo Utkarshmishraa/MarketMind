@@ -318,3 +318,9 @@ on the candles (only idea / your-trade lines are named; the 3 levels nearest the
 notes under the chart are one row (readout, legend cut with an ellipsis, the table button, a folded "About · not a
 signal"), so nothing is cut off and the chart keeps its height. `t610` now checks the folded About line instead of the
 disclaimer text (that moved into it; `t1051` opens it).
+
+T-1019 (19 Oct 2026): Performance uses three vertical card columns at 1366x768 and 1673x908,
+with each desktop card independently scrollable to preserve all figures without page scrolling.
+390x844 uses one scrolling column; prevent the Performance section shrinking into the footer.
+The imported captures were inspected; regenerate against current develop to capture the current shell
+and the corrected phone layout, then inspect before accepting. Fixed-clock SIMULATED figures only.

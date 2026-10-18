@@ -404,4 +404,7 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 @media (max-width: 779px) {
   .performanceColumns { grid-template-columns: minmax(0, 1fr); }
   .performanceCard { overflow: visible; }
+}@media (max-width: 779px) {
+  .root[data-view='performance'] > .performance { flex: 0 0 auto; }
+  .root[data-view='performance'] > .foot { flex: none; }
 }
