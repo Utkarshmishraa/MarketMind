@@ -97,6 +97,8 @@ class Inbox:
                 message TEXT NOT NULL, payload_json TEXT NOT NULL, status TEXT NOT NULL,
                 decided_at TEXT, decision_note TEXT, forwarded_at TEXT, forward_status TEXT)""")
             conn.execute("CREATE INDEX IF NOT EXISTS inbox_status ON notification_inbox(status, received_at)")
+            # the alert-service backfill reads WHERE received_at >= ? ORDER BY received_at without a status
+            conn.execute("CREATE INDEX IF NOT EXISTS inbox_received ON notification_inbox(received_at)")
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(notification_inbox)")}
             if "segment" not in columns:
                 conn.execute("ALTER TABLE notification_inbox ADD COLUMN segment TEXT")

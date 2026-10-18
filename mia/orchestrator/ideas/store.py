@@ -251,6 +251,8 @@ class IdeaStore:
                     mode TEXT NOT NULL, type TEXT NOT NULL, at TEXT NOT NULL, price REAL, detail_json TEXT NOT NULL,
                     message TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS idea_events_at ON idea_events(at);
+                -- every per-idea read (WHERE idea_id [IN] ...) walked the whole append-only event log
+                CREATE INDEX IF NOT EXISTS idea_events_idea ON idea_events(idea_id, at);
                 CREATE TABLE IF NOT EXISTS equity_handoffs (idea_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL,
                     delivered INTEGER NOT NULL DEFAULT 0);
             """)
