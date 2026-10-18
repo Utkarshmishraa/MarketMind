@@ -265,7 +265,25 @@ def report_inbox_row(conn: sqlite3.Connection, item: dict, now: datetime | None 
     if fact is None:
         not_alert_in(conn, item["event_id"], now)
         return None
-    return report_in(conn, fact, now, bus)
+    return report_in(conn, linked_trade(conn, fact), now, bus)
+
+
+def linked_trade(conn: sqlite3.Connection, fact: Fact) -> Fact:
+    """AT-2 (T-1005): an idea the trader approved and bought is one trade with its position. An idea fact is re-keyed to
+    the ENTERED position it is linked to, so the idea's STOP_HIT and the Tracker's STOP_HIT for that trade are one alert
+    (same kind, same subject, same session = same alert_id; the second report refreshes it). Unlinked ideas keep their
+    own subject. The links table lives in the same database (orchestrator/ideas/store.py)."""
+    if not fact.subject.startswith("idea:"):
+        return fact
+    try:
+        row = conn.execute("SELECT position_id FROM idea_position_links WHERE idea_id=? AND state='ENTERED' "
+                           "AND position_id IS NOT NULL ORDER BY entered_at DESC LIMIT 1", (fact.subject[5:],)).fetchone()
+    except sqlite3.Error:   # no links table (a store without the link schema): the idea keeps its own subject
+        return fact
+    if not row or not row[0]:
+        return fact
+    from dataclasses import replace
+    return replace(fact, subject=f"pos:{row[0]}", position_id=fact.position_id or str(row[0]))
 
 
 def withdraw_watch_only(store, item: dict, now: datetime | None = None) -> bool:
