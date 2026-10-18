@@ -665,6 +665,12 @@
       const undecided = ['PENDING_APPROVAL', 'HELD_BACKTEST'].includes(String(idea.approval?.inbox_status || '').toUpperCase());
       let stage = ideaStage(idea, undecided ? {inbox: ''} : {});
       if (stage.stage !== 'ended') stage = {...stage, stage: 'ended', label: 'OPEN AT CLOSE', sub: 'still running when that session ended', at: null};
+      // live check 18 Oct: 93 of 112 rows read "LAPSED" with the result in small print; looking back, how the idea ENDED
+      // leads (STOPPED / TARGET ✓ / TIME EXIT) and the decision becomes the note ("you let it lapse")
+      const exit = exitOf(idea.events);
+      if (exit && ['LAPSED', 'REJECTED', 'SKIPPED'].includes(stage.label)) {
+        stage = {...stage, label: exit.label, at: exit.at, paperText: `paper result · you ${stage.label === 'REJECTED' ? 'rejected it' : stage.label === 'SKIPPED' ? 'skipped it' : 'let it lapse'}`};
+      }
       const reached = Boolean(idea.approval?.inbox_status);
       const item = {event_id: `idea:${idea.idea_id}`, status: stage.label, category: idea.kind === 'EQUITY' ? 'STOCK_IDEA' : 'OPTION_IDEA', segment: idea.segment || (idea.contract ? 'FNO' : 'STOCK'),
         title: idea.symbol, event_at: new Date(fired).toISOString(), decided_at: stage.at, decision_note: stage.reason,

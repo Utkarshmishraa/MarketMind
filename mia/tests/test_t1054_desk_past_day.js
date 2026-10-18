@@ -41,3 +41,11 @@ test('the desk model swaps the Ended lane to the picked day and titles it with t
   const today = M.buildDesk({monitor: {active: [], queue: {items: []}}, ideas: [], history: [], endedDay: '', pastIdeas: IDEAS}, {now});
   assert.equal(today.lanes.find(l => l.id === 'ended').title, 'Ended today');
 });
+
+test('looking back, a lapsed idea shows how it ended (the decision is the note), so stops are counted as stops', () => {
+  const lapsed = idea('lap', 'CLOSED', [['NEW_IDEA', '2026-10-16', '09:30'], ['STOP_HIT', '2026-10-16', '13:45']], {approval: {inbox_status: 'LAPSED'}});
+  const [row] = M.pastDayRows([lapsed], '2026-10-16');
+  assert.equal(row.chip.text, 'STOPPED');
+  assert.match(row.sub, /you let it lapse/);
+  assert.deepEqual(M.endedCounts([row]).by, {stopped: 1});
+});
