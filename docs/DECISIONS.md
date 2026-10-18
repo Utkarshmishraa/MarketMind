@@ -11,7 +11,7 @@ Requirements are recorded as R-xxx in `docs/BOARD.md`. This file collects the de
 | Orchestrator approval first; Telegram forwarding OFF; trading mode SHADOW; signal engine observe-only | no validated edge (audit verdict PREVIEW ONLY) |
 | AI never approves, sizes or executes trades; AI work lives in AIAD | user 4 Oct; audit confirmed no LLM output reaches trading state |
 | D-004: market rules are verified from primary sources with URL and date; the user's statements are not evidence. The user decides products, the lead decides technical correctness | several believed rules were wrong (15:30 close after 3 Aug 2026) |
-| R-086: DONE needs the user's acceptance on the live machine | agents marked work DONE on their own review |
+| R-086 (revised by the owner 18 Oct): DONE needs a recorded live check on the live machine; Claude as PM closes tickets | agents marked work DONE on their own review |
 
 ## Product and trading-logic decisions
 | ID | Decision |

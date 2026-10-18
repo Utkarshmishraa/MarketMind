@@ -15,15 +15,17 @@ describe('top header navigation (shell v1)', () => {
   it('has no side rail and keeps every primary link in the header', () => {
     expect(html).not.toContain('class="sidebar"');
     expect(html).toContain('<header class="topbar"');
-    for (const label of ['System Check', 'Trades', 'Dashboard', 'O/I Data', 'Desk', 'News', 'Portfolio', 'Backtest', 'Charts', 'Settings']) {
+    for (const label of ['System', 'Trades', 'Dashboard', 'O/I Data', 'Desk', 'News', 'Portfolio', 'Backtest', 'Charts']) {
       expect(html).toContain(`>${label}</a>`);
     }
+    expect(html).not.toContain('>System Check</a>');
+    expect(html).not.toContain('>Settings</a>');
     expect(html).toContain('Read-only');
   });
 
-  it('highlights the active page and offers a More menu, a density toggle and a phone menu button', () => {
+  it('highlights the active page and offers density and phone menu controls without a More menu', () => {
     expect(html).toMatch(/aria-current="page"[^>]*class="topbar-link active"|class="topbar-link active"[^>]*aria-current="page"/);
-    expect(html).toContain('data-nav-more');
+    expect(html).not.toContain('data-nav-more');
     expect(html).toContain('aria-label="Display density"');
     expect(html).toContain('data-nav-toggle');
   });

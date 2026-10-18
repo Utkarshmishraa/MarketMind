@@ -10,6 +10,7 @@ import {athenaBaseUrl, orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {istClock} from '@/lib/ist-format';
 import {loadSettingsOverview} from '@/lib/settings-overview';
+import {plainWords} from '../settings-v2/model';
 import {ALERT_CAP_PATH, alertCapBody} from '@/lib/session-controls';
 import {useNow, usePoll} from '../dashboard-v2/useDashV2';
 import {
@@ -86,16 +87,19 @@ export function noteView(n) {
   return {time: istClock(n?.recorded_at) || '', category: rule ? 'rule / mistake' : n?.category || '', text: rule ? text.slice(RULE_PREFIX.length) : text};
 }
 
-export default function SessionV2({config}) {
+export default function SessionV2({config, compact = false, sharedBatchHealth = null, sharedBatchError = ''}) {
   const now = useNow(1000);
   const routine = routineAt(config, now);
+  const [mounted, setMounted] = useState(false);
   const [learn, setLearn] = useState(false);
   useEffect(() => setLearn(readLearn()), []);
+  useEffect(() => setMounted(true), []);
   const [message, setMessage] = useState('');
 
   const kiteRole = config?.machine?.role === 'dev';
   const kite = usePoll(useCallback(() => getJson(`${athenaBaseUrl()}/broker/kite/status`), []), 60_000, !kiteRole);
-  const health = usePoll(useCallback(() => getBatchHealth(), []), 60_000);
+  const healthPoll = usePoll(useCallback(() => getBatchHealth(), []), 60_000, !compact);
+  const health = compact ? {data: sharedBatchHealth, error: sharedBatchError, at: sharedBatchHealth?.observed_at || null} : healthPoll;
   const banList = usePoll(useCallback(() => orch('/api/orchestrator/ban-list'), []), 60_000);
   const banState = usePoll(useCallback(() => orch(READ_PATHS.banState), []), 60_000);
   const facts = usePoll(useCallback(() => orch('/api/orchestrator/contract-facts'), []), 300_000);
@@ -105,11 +109,11 @@ export default function SessionV2({config}) {
   const risk = usePoll(useCallback(() => orch('/api/orchestrator/risk-budget'), []), 60_000);
   const riskDay = usePoll(useCallback(() => orch('/api/orchestrator/risk-day'), []), 60_000);
   const today = usePoll(useCallback(() => getSessionToday(), []), 60_000);
-  const notes = usePoll(useCallback(() => getSessionNotes(), []), 60_000);
-  const settings = usePoll(useCallback(() => loadSettingsOverview(), []), 300_000);
-  const testMode = usePoll(useCallback(() => orch('/api/orchestrator/test-mode'), []), 300_000);
-  const engine = usePoll(useCallback(() => orch('/api/orchestrator/signal-engine'), []), 300_000);
-  const cap = usePoll(useCallback(() => orch(ALERT_CAP_PATH), []), 300_000);
+  const notes = usePoll(useCallback(() => getSessionNotes(), []), 60_000, !compact);
+  const settings = usePoll(useCallback(() => loadSettingsOverview(), []), 300_000, !compact);
+  const testMode = usePoll(useCallback(() => orch('/api/orchestrator/test-mode'), []), 300_000, !compact);
+  const engine = usePoll(useCallback(() => orch('/api/orchestrator/signal-engine'), []), 300_000, !compact);
+  const cap = usePoll(useCallback(() => orch(ALERT_CAP_PATH), []), 300_000, !compact);
 
   const iso = v => (v ? new Date(v).toISOString() : null);
   const checks = buildChecks({
@@ -157,12 +161,43 @@ export default function SessionV2({config}) {
     }, 'Alerts per day saved (display only: nothing approved, sent or ordered)'),
   };
 
+  if (compact) {
+    if (!mounted) return <section className={styles.readinessSummary} aria-label="Today's checks" aria-busy="true">Loading today&apos;s checks…</section>;
+    return <ReadinessSummary routine={routine} checks={checks} ready={ready}
+      risk={riskRows(risk.data, riskDay.data, {riskError: risk.error, dayError: riskDay.error, routine, now})} />;
+  }
+
   return <SessionView
     routine={routine} machine={config?.machine} checks={checks} ready={ready} readMark={readMark(today.data)}
     risk={riskRows(risk.data, riskDay.data, {riskError: risk.error, dayError: riskDay.error, routine, now})} controls={controls}
     notes={(notes.data?.items || []).slice().reverse().slice(0, 20).map(noteView)} notesError={notes.error && !notes.data ? notes.error : ''}
     screenshots={today.data?.screenshots} learn={learn} onLearn={() => { setLearn(v => { writeLearn(!v); return !v; }); }}
     message={message} handlers={handlers} operations={<ResearchOperations now={now} />} />;
+}
+
+/** The System page uses the same readiness model in a read-only, compact card. */
+export function ReadinessSummary({routine, checks, ready, risk = []}) {
+  return <section className={styles.readinessSummary} aria-label="Today's checks" data-readiness={ready.state}>
+    <div className={styles.readinessHeading}>
+      <h3>Today&apos;s checks</h3>
+      <span data-tone={ready.state === 'PASS' ? 'ok' : ready.state === 'FAIL' ? 'critical' : 'action'}>Readiness {ready.state}</span>
+    </div>
+    <p>{routine.date || 'Date unavailable'} · {routine.text}</p>
+    <ul>{checks.map(item => <li key={item.id} data-check={item.id} data-state={item.state} title={item.skewTitle || undefined}>
+      <span className={styles.tag} data-tone={TONE[item.state]}>{item.state}</span>
+      <div className={styles.checkBody}>
+        <b>{plainWords(item.title).text}</b><small>{plainWords(item.detail).text}</small>
+        {item.lines?.length ? <details className={styles.readinessDetails}>
+          <summary>Details</summary><ul>{item.lines.map((line, index) => <li key={index}>{plainWords(line).text}</li>)}</ul>
+        </details> : null}
+      </div>
+    </li>)}</ul>
+    <details className={styles.accountFacts} data-block="risk">
+      <summary>Account facts today</summary>
+      <dl>{risk.map(item => <div key={item.k}><dt>{item.k}</dt><dd>{item.v}</dd></div>)}</dl>
+      <p>Read-only facts from Kite and open positions. Nothing here changes a trade.</p>
+    </details>
+  </section>;
 }
 
 const TONE = {PASS: 'ok', WARN: 'action', FAIL: 'critical', UNAVAILABLE: 'critical', UNKNOWN: 'mute', 'N/A': 'action'};

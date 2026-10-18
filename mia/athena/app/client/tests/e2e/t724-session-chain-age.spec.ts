@@ -9,7 +9,7 @@ test('T-724 Session reports the latest persisted chain snapshot age from the rea
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) return route.abort();
-    if (url.origin === app.origin && (url.pathname === '/session' || url.pathname.startsWith('/_next/'))) return route.continue();
+    if (url.origin === app.origin && (url.pathname === '/session' || url.pathname === '/system' || url.pathname.startsWith('/_next/'))) return route.continue();
     if (url.pathname === '/api/market-insight/snapshots/status') {
       requestedDate = url.searchParams.get('date');
       return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({date: '2026-10-08', symbols: {
@@ -35,10 +35,12 @@ test('T-724 Session reports the latest persisted chain snapshot age from the rea
   });
 
   await page.goto('/session?session=v2');
-  const root = page.locator('[data-session-v2]');
+  const root = page.locator('[data-system-page]');
   await expect(root).toBeVisible();
-  await expect(root.locator('[data-check="data"]')).toContainText('Insight data service healthy · chain snapshot 58 s old');
-  await expect(root.locator('[data-check="data"]')).toContainText('captured 11:41:00; stale after 120 s');
+  const dataCheck = root.locator('[data-check="data"]');
+  await dataCheck.locator('details > summary').click();
+  await expect(dataCheck).toContainText('Insight data service healthy · chain snapshot 58 s old');
+  await expect(dataCheck).toContainText('captured 11:41:00; stale after 120 s');
   await expect(root.locator('[data-check="data"]')).toHaveAttribute('data-state', 'PASS');
   expect(requestedDate).toBe('2026-10-08');
 });

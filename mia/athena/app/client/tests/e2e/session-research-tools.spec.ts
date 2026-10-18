@@ -9,8 +9,15 @@ async function mockTools(page: Page, active = true) {
   await page.clock.pauseAt(new Date(Date.parse(NOW) + 1000));
   await page.route('**/*', route => {
     const p = new URL(route.request().url()).pathname;
+    if (new URL(route.request().url()).origin === 'http://127.0.0.1:8001' && p === '/') return route.fulfill({json: {
+      athena: 'healthy', orchestrator: 'healthy', tracker: 'healthy', insight: 'healthy', zerodha: 'connected', notifier: 'disabled',
+    }});
     if (!p.startsWith('/api/') && !p.startsWith('/mia-backend/')) return route.continue();
     if (p === '/api/shell/context') return route.continue();
+    if (p.endsWith('/system/links')) return route.fulfill({json: {observed_at: NOW, items: [
+      {name: 'Research service', group: 'Market data', status: 'UP', ms: 18},
+      {name: 'Nightly scheduler', group: 'Operations', status: 'UP', ms: 21},
+    ]}});
     if (p.endsWith('/tickers/scan/run')) {state.ticker++; return route.fulfill({json: {started: true}});}
     if (p.endsWith('/ideas/scan')) {state.ideas++; return route.fulfill({json: {started: true}});}
     if (p.endsWith('/tickers/scan/status')) return route.fulfill({json: {
@@ -27,10 +34,11 @@ async function mockTools(page: Page, active = true) {
 }
 
 for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
-  test(`Session keeps research tools in vertical cards at ${width}`, async ({page}) => {
+  test(`System keeps research tools in vertical cards at ${width}`, async ({page}) => {
     await page.setViewportSize({width, height});
     const calls = await mockTools(page);
-    await page.goto('/session?session=v2');
+    await page.goto('/system');
+    await page.locator('[data-system-section="services"] > summary').click();
     const research = page.getByTestId('session-research');
     const broken = await page.locator('[data-readiness] [class*="checkBody"] > b').evaluateAll(labels => labels.flatMap(label => {
       const text = label.firstChild!;
@@ -53,8 +61,8 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
       await expect(card.getByTestId('card-freshness')).toContainText('read 0 s ago');
       await expect(card.getByLabel('About this card')).toHaveAttribute('title', /.+/);
     }
-    const cards = await page.locator('[data-session-v2] section').evaluateAll(nodes => nodes.map(el =>
-      el.getBoundingClientRect().width / el.closest('main')!.clientWidth));
+    const cards = await page.locator('[data-system-section]').evaluateAll(nodes => nodes.map(el =>
+      el.getBoundingClientRect().width / el.closest('[data-system-page]')!.clientWidth));
     for (const ratio of cards) expect(ratio).toBeLessThanOrEqual(.68);
     await research.getByRole('button', {name: 'Run research scan', exact: true}).click();
     await expect(research.getByRole('progressbar', {name: 'Scan progress'})).toHaveAttribute('aria-valuenow', '50');
@@ -71,7 +79,8 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
 
 test('an enabled replay is not labelled active while its active flag is false', async ({page}) => {
   await mockTools(page, false);
-  await page.goto('/session?session=v2');
+  await page.goto('/system');
+  await page.locator('[data-system-section="services"] > summary').click();
   await expect(page.getByTestId('session-research')).toBeVisible();
   await expect(page.getByTestId('replay-mode')).toHaveCount(0);
 });
@@ -93,7 +102,8 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     linuxOnly();
     await page.setViewportSize({width, height});
     await mockTools(page);
-    await page.goto('/session?session=v2');
+    await page.goto('/system');
+    await page.locator('[data-system-section="services"] > summary').click();
     const research = page.getByTestId('session-research');
     await expect(research.getByTestId('replay-mode')).toContainText('SIMULATED replay');
     await expect(page.getByTestId('session-services').getByText('healthy', {exact: true})).toHaveCount(4);

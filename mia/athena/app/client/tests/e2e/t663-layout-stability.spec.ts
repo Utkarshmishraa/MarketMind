@@ -6,8 +6,7 @@ test.use({channel: process.platform === 'win32' ? 'chrome' : undefined});
 const PAGES = [
   {name: 'Dashboard', path: '/dashboard?dash=v2', selector: 'main[data-layout="one-screen"]'},
   {name: 'Personal trades', path: '/personal-trades?pt=v2', selector: 'main[data-testid="pt-v2"]'},
-  {name: 'Session', path: '/session?session=v2', selector: 'main[data-session-v2]'},
-  {name: 'Batches', path: '/batches', selector: 'main'},
+  {name: 'System', path: '/system', selector: 'main[data-system-page]'},
 ] as const;
 const VIEWPORTS = [[1366, 768], [390, 844]] as const;
 

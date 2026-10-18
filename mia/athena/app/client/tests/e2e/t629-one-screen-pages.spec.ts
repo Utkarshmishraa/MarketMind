@@ -5,7 +5,10 @@ async function mockReadOnlyBackends(page: import('@playwright/test').Page) {
   const app = new URL(BASE_URL);
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) return route.abort();
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) {
+      if (url.pathname.endsWith('/api/operations/events')) return route.fulfill({status: 204});
+      return route.abort();
+    }
     if (url.origin === app.origin && (['/session', '/settings', '/system', '/development', '/news'].includes(url.pathname) || url.pathname.startsWith('/_next/') || url.pathname === '/favicon.ico')) {
       return route.continue();
     }
@@ -22,7 +25,7 @@ async function mockReadOnlyBackends(page: import('@playwright/test').Page) {
       const items = Array.from({length: 21}, (_, index) => ({name: `Service ${String(index + 1).padStart(2, '0')}`,
         group: groups[Math.floor(index / 6)], status: index % 4 === 0 ? 'DEGRADED' : 'UP', ms: 18 + index,
         description: `Fixture health detail for service ${index + 1}.`, url: 'http://127.0.0.1:8000/health'}));
-      return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({items})});
+      return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({items, observed_at: '2026-10-08T06:11:00Z'})});
     }
     if (url.pathname.endsWith('/development/board')) {
       const states = ['TODO', 'IN PROGRESS', 'IN REVIEW', 'READY TO DEPLOY', 'BLOCKED', 'DONE', 'UNKNOWN'];
@@ -32,45 +35,39 @@ async function mockReadOnlyBackends(page: import('@playwright/test').Page) {
       return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({items, task_count: items.length,
         done_count: 6, source: 'fixture', updated_at: '2026-10-08T06:11:00Z', completion_basis: 'fixture'})});
     }
+    if (url.pathname.endsWith('/system/links')) return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({
+      observed_at: '2026-10-08T06:11:00Z', items: Array.from({length: 21}, (_, index) => ({name: `Service ${String(index + 1).padStart(2, '0')}`,
+        group: index < 6 ? 'Trading services' : index < 12 ? 'Market data' : index < 18 ? 'AI services' : 'Operations',
+        status: index % 4 === 0 ? 'DEGRADED' : 'UP', ms: 18 + index, description: `Fixture health detail for service ${index + 1}.`}))})});
+    if (url.pathname.endsWith('/api/orchestrator/settings-overview')) return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({
+      generated_at: '2026-10-08T06:11:00Z', settings: [{key: 'MARKET_DATA_MODE', value: 'SIMULATED', group: 'Market data'}]})});
+    if (url.pathname.endsWith('/api/orchestrator/batch-health')) return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({
+      observed_at: '2026-10-08T06:11:00Z', jobs: [], alerts: [{kind: 'BACKTEST_RESULTS_STALE', severity: 'WARNING', summary: 'Backtest results are from 7 Oct 2026'}]})});
     return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({mode: 'SIMULATED', items: [], checks: [], symbols: [], status: 'UNKNOWN'})});
   });
 }
 
-test('T-629 Settings keeps Kite status and section controls on one screen at 1366x768 @visual', async ({page}, info) => {
-  await page.setViewportSize({width: 1366, height: 768});
-  await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
-  await mockReadOnlyBackends(page);
-  await page.goto('/settings?settings=v2');
-  const root = page.locator('[data-viewer]');
-  await expect(root).toBeVisible();
-  await expect(root.getByRole('navigation', {name: 'Settings sections'})).toBeVisible();
-  await expect(root.getByRole('heading', {name: 'Zerodha Kite'})).toBeVisible();
-  const bounds = await page.evaluate(() => {
-    const root = document.querySelector('[data-viewer]') as HTMLElement;
-    const box = root.getBoundingClientRect();
-    return {documentHeight: document.documentElement.scrollHeight, viewportHeight: innerHeight,
-      bottom: box.bottom, scrollHeight: root.scrollHeight, clientHeight: root.clientHeight};
-  });
-  expect(bounds.documentHeight, 'Settings has no page-level scroll').toBeLessThanOrEqual(769);
-  expect(bounds.bottom, 'Settings root fits below the shell').toBeLessThanOrEqual(769);
-  expect(bounds.scrollHeight, 'Settings root does not contain a hidden second page').toBeLessThanOrEqual(bounds.clientHeight + 2);
-  await expect(page).toHaveScreenshot('settings-v2-one-screen-1366x768.png', {fullPage: false, mask: [page.getByTestId('marketmind-version')], maskColor: '#0e1116'});
-  await info.attach('settings-v2-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
-});
-
-test('T-629 System keeps service health visible on one screen at 1366x768 @visual', async ({page}, info) => {
+test('T-985 System combines readiness, services, nightly jobs, and settings on one screen at 1366x768 @visual', async ({page}, info) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
   await mockReadOnlyBackends(page);
   await page.goto('/system');
-  const root = page.getByRole('heading', {name: 'System'}).locator('xpath=ancestor::main[1]');
+  const root = page.locator('[data-system-page]');
   await expect(root).toBeVisible();
-  await expect(root.getByRole('heading', {name: 'System'})).toBeVisible();
-  await expect(root.getByText('15/21 reachable')).toBeVisible();
-  await expect(root.getByRole('link', {name: /Service 21/})).toBeVisible();
+  await expect(root.getByRole('heading', {name: 'Health and readiness'})).toBeVisible();
+  await expect(root.getByRole('heading', {name: 'Services and nightly jobs'})).toBeVisible();
+  await expect(root.getByRole('heading', {name: 'Settings'})).toBeVisible();
+  await expect(root.getByText('Today\'s checks')).toBeVisible();
+  const services = root.locator('[data-system-section="services"]');
+  await services.locator(':scope > summary').click();
+  await expect(services.getByText('Service 21', {exact: true})).toBeVisible();
+  await expect(services).toContainText('Backtest results are from 7 Oct 2026');
+  expect(pageErrors, 'System renders without browser errors').toEqual([]);
+  await page.evaluate(() => document.querySelectorAll('nextjs-portal').forEach(node => node.remove()));
   const bounds = await page.evaluate(() => {
-    const title = Array.from(document.querySelectorAll('h1')).find(item => item.textContent?.trim() === 'System');
-    const root = title?.closest('main') as HTMLElement;
+    const root = document.querySelector('[data-system-page]') as HTMLElement;
     const box = root.getBoundingClientRect();
     return {documentHeight: document.documentElement.scrollHeight, bottom: box.bottom,
       scrollHeight: root.scrollHeight, clientHeight: root.clientHeight};
@@ -78,8 +75,8 @@ test('T-629 System keeps service health visible on one screen at 1366x768 @visua
   expect(bounds.documentHeight, 'System has no page-level scroll').toBeLessThanOrEqual(769);
   expect(bounds.bottom, 'System root fits below the shell').toBeLessThanOrEqual(769);
   expect(bounds.scrollHeight, 'System root does not contain a hidden second page').toBeLessThanOrEqual(bounds.clientHeight + 2);
-  await expect(page).toHaveScreenshot('system-links-one-screen-1366x768.png', {fullPage: false, mask: [page.getByTestId('marketmind-version')]});
-  await info.attach('system-links-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
+  await expect(page).toHaveScreenshot('system-page-one-screen-1366x768.png', {fullPage: false, mask: [page.getByTestId('marketmind-version')]});
+  await info.attach('system-page-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
 });
 
 test('T-629 Development keeps board counts visible and long columns collapsed at 1366x768 @visual', async ({page}, info) => {
@@ -132,30 +129,3 @@ test('T-629 News keeps filters and the newest fixture story on one screen at 136
   await expect(page).toHaveScreenshot('market-news-one-screen-1366x768.png', {fullPage: false, mask: [page.getByTestId('marketmind-version')]});
   await info.attach('market-news-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
 });
-
-for (const [width, height] of [[1366, 768], [1536, 730], [1673, 908]] as const) {
-  test(`T-629 Session keeps readiness visible on one screen at ${width}x${height}${width === 1366 ? ' @visual' : ''}`, async ({page}, info) => {
-    await page.setViewportSize({width, height});
-    await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
-    await mockReadOnlyBackends(page);
-    await page.goto('/session?session=v2');
-    const root = page.locator('[data-session-v2]');
-    await expect(root).toBeVisible();
-    await expect(root.getByRole('heading', {name: 'Session and checks'})).toBeVisible();
-    await expect(root.locator('[data-readiness]')).toBeVisible();
-    const bounds = await page.evaluate(() => {
-      const root = document.querySelector('[data-session-v2]') as HTMLElement;
-      const box = root.getBoundingClientRect();
-      return {documentHeight: document.documentElement.scrollHeight, viewportHeight: innerHeight,
-        top: box.top, bottom: box.bottom, scrollHeight: root.scrollHeight, clientHeight: root.clientHeight};
-    });
-    expect(bounds.documentHeight, 'Session has no page-level scroll').toBeLessThanOrEqual(height + 1);
-    expect(bounds.top).toBeGreaterThanOrEqual(0);
-    expect(bounds.bottom, 'Session root fits below the shell').toBeLessThanOrEqual(height + 1);
-    expect(bounds.scrollHeight, 'Session root does not contain a hidden second page').toBeLessThanOrEqual(bounds.clientHeight + 2);
-    if (width === 1366) {
-      await expect(page).toHaveScreenshot('session-v2-one-screen-1366x768.png', {fullPage: false, mask: [page.getByTestId('marketmind-version')]});
-      await info.attach('session-v2-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
-    }
-  });
-}

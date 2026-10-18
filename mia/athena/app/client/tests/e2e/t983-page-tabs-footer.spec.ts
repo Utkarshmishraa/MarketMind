@@ -124,7 +124,7 @@ test('footer stays within its reservation in comfort density and keeps the help 
 test('non-tab page status does not overlap footer version or links at 1366', async ({page}) => {
   await useFixtures(page);
   await page.setViewportSize({width: 1366, height: 768});
-  for (const route of ['/portfolio', '/settings']) {
+  for (const route of ['/portfolio', '/kite-callback']) {
     await page.goto(route, {waitUntil: 'domcontentloaded'});
     await page.evaluate(() => document.documentElement.setAttribute('data-density', 'comfort'));
     const geometry = await page.locator('[data-shell="v2"] > footer').evaluate((footer) => {
@@ -317,7 +317,7 @@ test('phone uses a compact page menu and keeps the footer visible', async ({page
   const dialog = page.getByRole('dialog', {name: 'Pages'});
   await expect(dialog.getByRole('link', {name: 'Trades', exact: true})).toBeVisible();
   await expect(dialog.getByRole('link', {name: 'Market insight', exact: true})).toBeVisible();
-  for (const label of ['Portfolio', 'Settings', 'Batch jobs']) {
+  for (const label of ['Portfolio', 'System']) {
     await expect(dialog.getByRole('link', {name: label, exact: true})).toBeVisible();
   }
 });

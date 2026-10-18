@@ -62,8 +62,10 @@ New session? Read in this order: this file → `docs/CURRENT_STATE.md` → `docs
   API key, so a login there would log the live machine out.
 - **Change freeze.** No changes 08:15–15:45 IST on trading days; releases are allowed any other time, night included (user, 8 Oct)
   (`docs/PROCESS.md`).
-- **DONE needs the user.** DONE on the board needs the user's acceptance on the live machine. Agent review alone
-  means IN REVIEW (R-086).
+- **DONE needs live evidence.** Owner, 18 Oct 2026: "I am not going through the board, u r pm so close them when u r
+  satisfied with the result." Claude (lead/PM) moves a ticket to DONE only after a recorded live check on the live
+  machine (evidence line in the day's check list or the board row); Codex's own work still needs Claude's check. Code
+  review or passing tests alone means IN REVIEW (R-086, revised).
 
 ## Workflow
 **Ticket first (user, 9 Oct 2026, mandatory):** no agent works directly on a chat request. Every development request

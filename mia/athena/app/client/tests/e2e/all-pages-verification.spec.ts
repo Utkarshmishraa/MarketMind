@@ -18,12 +18,12 @@ test.beforeEach(async ({page}) => {
 
 const pages = [
   ['/', 'Dashboard'], ['/dashboard', 'Dashboard'], ['/news', 'Market news'],
-  ['/portfolio', 'Portfolio'], ['/backtesting', 'Research lab'], ['/session', 'Session and checks'], ['/system', 'System'],
-  ['/settings', 'Settings'], ['/batches', 'Batch jobs'],
+  ['/portfolio', 'Portfolio'], ['/backtesting', 'Research lab'], ['/system', 'System'],
+  ['/session', 'System'], ['/settings', 'System'], ['/batches', 'System'],
   ['/development', 'Development board'], ['/chart', 'Live chart'],
   ['/orchestrator', 'Desk'],
   ['/insight', 'Market insight'], ['/market-insight', 'Market insight'], ['/kite-callback', null],
-  ['/audit', 'Settings'], ['/ledger-maintenance', 'Settings'],
+  ['/audit', 'System'], ['/ledger-maintenance', 'System'],
 ] as const;
 
 for (const [path, heading] of pages) {
@@ -45,11 +45,11 @@ for (const [path, heading] of pages) {
     const started = performance.now();
     const response = await page.goto(path, {waitUntil: 'domcontentloaded'});
     expect(response?.status()).toBeLessThan(400);
-    if (path === '/audit' || path === '/ledger-maintenance')
-      expect(new URL(page.url()).pathname).toBe('/settings');
+    if (['/audit', '/ledger-maintenance', '/settings', '/session', '/batches'].includes(path))
+      expect(new URL(page.url()).pathname).toBe('/system');
     await expect(page.locator('.app-shell')).toBeVisible();
     if (heading) await expect(page.getByRole('heading', {name: heading, exact: true})).toBeVisible();
-    else if (path === '/kite-callback') await expect(page.getByRole('link', {name:'Back to Settings'})).toBeVisible();
+    else if (path === '/kite-callback') await expect(page.getByRole('link', {name:'Back to System'})).toBeVisible();
     else await expect(page.locator('main, .heatmap-header').first()).toBeVisible();
     const shellReadyMs = performance.now() - started;
     // Bounded settle: streaming connections mean networkidle is inappropriate.
@@ -85,7 +85,7 @@ for (const [path, heading] of pages) {
     if (path !== '/orchestrator')
       expect.soft(metrics.documentHeight, 'One viewport; details must scroll internally').toBeLessThanOrEqual(metrics.height + 2);
     // Public-data screenshots only; never capture accounts, settings credentials or chat bodies.
-    if (['/news','/development','/batches','/chart'].includes(path))
+    if (['/news','/development','/system','/chart'].includes(path))
       await info.attach('public-workspace', {body: await page.screenshot(), contentType: 'image/png'});
   });
 }
@@ -108,11 +108,8 @@ test('live workspaces preserve navigation and research pane controls', async ({p
   await page.getByRole('button', {name:'Close task details'}).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.goto('/batches');
-  await expect(page.getByRole('navigation', {name:'Batch jobs'}).getByRole('button')).not.toHaveCount(0);
-  // F7-14: the duplicate NOT_IMPLEMENTED "External reference comparison" card is gone (the Liquide comparison card remains).
-  await expect(page.getByRole('button').filter({hasText:'External reference comparison'})).toHaveCount(0);
-  await page.getByRole('button').filter({hasText:'Daily decision report'}).click();
-  await expect(page.getByRole('region', {name:'Selected job details'})).toContainText('Stored decision summaries');
+  await expect(page).toHaveURL(/\/system\/?$/);
+  await expect(page.locator('[data-system-section="services"]')).toBeVisible();
 });
 
 test('isolated fixture: backtest metrics and grounded chat stay visible with separate context', async ({page}) => {
@@ -136,18 +133,16 @@ test('isolated fixture: backtest metrics and grounded chat stay visible with sep
   await expect(page.locator('#research-pane')).toContainText('Backtest results and previous answers are not sent to chat');
 });
 
-test('live settings and portfolio section tabs expose their content', async ({page}) => {
-  for (const path of ['/settings','/portfolio']) {
-    await page.goto(path);
-    const navigation = page.getByRole('navigation', {name:'Page sections'});
-    await expect(navigation).toBeVisible();
-    const buttons = navigation.getByRole('button');
-    expect(await buttons.count()).toBeGreaterThan(1);
-    for (const button of await buttons.all()) {
-      await button.click();
-      await expect(button).toHaveAttribute('aria-pressed','true');
-      await expect(page.locator('.section-deck-panel > section:visible')).toHaveCount(1);
-    }
+test('Portfolio section tabs expose their content', async ({page}) => {
+  await page.goto('/portfolio');
+  const navigation = page.getByRole('navigation', {name:'Page sections'});
+  await expect(navigation).toBeVisible();
+  const buttons = navigation.getByRole('button');
+  expect(await buttons.count()).toBeGreaterThan(1);
+  for (const button of await buttons.all()) {
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed','true');
+    await expect(page.locator('.section-deck-panel > section:visible')).toHaveCount(1);
   }
 });
 

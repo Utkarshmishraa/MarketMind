@@ -57,7 +57,12 @@ for(const route of ['/dashboard','/market-insight','/chart','/personal-trades?pt
     if(route==='/chart') {await expect(page.getByTestId('chart-v2-last-price')).toHaveAttribute('title',TITLE);await expect(page.getByTestId('chart-v2-last-price')).toContainText('0 s');}
     if(route.includes('pt=v2')) {await expect(page.getByTestId('pt-status').locator('span').first()).toHaveAttribute('title',TITLE);await expect(page.getByTestId('row-underlying-spot')).toHaveAttribute('title',TITLE);}
     if(route.includes('pt=v1')) {await expect(page.locator('header [title]').filter({hasText:/Kite read/}).first()).toHaveAttribute('title',TITLE);}
-    if(route==='/session') {await expect(page.locator('[data-check="data"]')).toHaveAttribute('title',TITLE);await expect(page.locator('[data-check="data"]')).toContainText('0 s');}
+    if(route==='/session') {
+      const dataCheck=page.locator('[data-check="data"]');
+      await expect(dataCheck).toHaveAttribute('title',TITLE);
+      await dataCheck.locator('details > summary').click();
+      await expect(dataCheck).toContainText('Kite quote age 0 s');
+    }
     if(route==='/news') {await expect(page.locator('article time[title]').filter({hasText:/0 s ago/})).toHaveAttribute('title',TITLE);}
     await expect(page.locator('body')).not.toContainText(/(?:^|[·\s])-[0-9]+(?:\.[0-9]+)? s(?: ago| old)?/);
   });
