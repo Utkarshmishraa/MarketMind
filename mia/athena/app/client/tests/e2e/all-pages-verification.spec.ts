@@ -17,12 +17,12 @@ test.beforeEach(async ({page}) => {
 });
 
 const pages = [
-  ['/', 'Dashboard'], ['/dashboard', 'Dashboard'], ['/news', 'Market news'],
-  ['/portfolio', 'Portfolio'], ['/backtesting', 'Research lab'], ['/system', 'System'],
+  ['/', 'Dashboard'], ['/dashboard', 'Dashboard'], ['/news', 'News'],
+  ['/portfolio', 'Portfolio'], ['/backtesting', 'Backtest'], ['/system', 'System'],
   ['/session', 'System'], ['/settings', 'System'], ['/batches', 'System'],
-  ['/development', 'Development board'], ['/chart', 'Live chart'],
+  ['/development', 'Development board'], ['/chart', 'Charts'],
   ['/orchestrator', 'Desk'],
-  ['/insight', 'Market insight'], ['/market-insight', 'Market insight'], ['/kite-callback', null],
+  ['/insight', 'Insight'], ['/market-insight', 'Insight'], ['/kite-callback', null],
   ['/audit', 'System'], ['/ledger-maintenance', 'System'],
 ] as const;
 

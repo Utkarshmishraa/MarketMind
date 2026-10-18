@@ -1,0 +1,63 @@
+import {test, expect, type Page} from './support/test';
+import {BASE_URL} from './support/env';
+
+// Independent expected names: do not import the production map into the regression.
+const PAGES = [
+  ['/dashboard', 'Dashboard'], ['/orchestrator', 'Desk'], ['/personal-trades', 'Trades'],
+  ['/market-insight', 'Insight'], ['/chart', 'Charts'], ['/news', 'News'],
+  ['/backtesting', 'Backtest'], ['/system', 'System'], ['/development', 'Development board'],
+] as const;
+
+async function mockPages(page: Page) {
+  const origin = new URL(BASE_URL).origin;
+  await page.route('**/*', async route => {
+    const request = route.request(), url = new URL(request.url());
+    if (request.method() !== 'GET' && request.method() !== 'HEAD') return route.abort();
+    if (url.pathname.includes('/mia-backend/orchestrator/') && !url.pathname.includes('/api/')) {
+      return route.fulfill({contentType: 'text/html', body: '<main>SIMULATED Desk fixture</main>'});
+    }
+    if (url.origin === origin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
+    const body = {mode: 'SIMULATED', items: [], checks: [], symbols: [], status: 'UNKNOWN', settings: [], jobs: [], alerts: [], runs: [],
+      observed_at: '2026-10-08T06:11:00Z', fetchedAt: '2026-10-08T06:11:00Z'};
+    return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
+  });
+}
+
+for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]] as const) {
+  test(`T-1011 initial and hydrated names match every page tab at ${width}px`, async ({page}, info) => {
+    await page.setViewportSize({width, height});
+    await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
+    await mockPages(page);
+    for (const [path, name] of PAGES) {
+      const response = await page.goto(path);
+      expect(response?.ok(), `${path} document loads`).toBe(true);
+      // This checks the server response itself, so a later useEffect cannot hide a loading-title flash.
+      const html = await response!.text();
+      const titles = [...html.matchAll(/<title>([^<]*)<\/title>/g)].map(match => match[1]);
+      expect(titles, `${path} title before hydration`).toEqual([`${name} · MarketMind`]);
+      await expect(page).toHaveTitle(`${name} · MarketMind`);
+      await expect(page.getByRole('heading', {name, level: 1, exact: true})).toHaveCount(1);
+      if (width === 390) {
+        await page.getByRole('button', {name: 'Open page menu'}).click();
+        const menu = page.getByRole('dialog', {name: 'Pages'});
+        await expect(menu.getByRole('link', {name, exact: true})).toHaveText(name);
+        await page.keyboard.press('Escape');
+        await expect(menu).toHaveCount(0);
+      } else {
+        const link = page.getByRole('navigation', {name: 'Page tabs'}).getByRole('link', {name, exact: true});
+        await expect(link).toBeVisible();
+        await expect(link).toHaveText(name);
+        await expect(link).toHaveAttribute('aria-current', 'page');
+      }
+      await info.attach(`${name}-${width}`, {body: await page.screenshot(), contentType: 'image/png'});
+    }
+  });
+}
+
+test('T-1011 Trades keeps its page name in the alternative trade-file view', async ({page}) => {
+  await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
+  await mockPages(page);
+  await page.goto('/personal-trades?pt=v2');
+  await expect(page).toHaveTitle('Trades · MarketMind');
+  await expect(page.getByRole('heading', {name: 'Trades', level: 1, exact: true})).toHaveCount(1);
+});

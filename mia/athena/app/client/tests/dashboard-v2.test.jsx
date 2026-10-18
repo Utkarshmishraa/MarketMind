@@ -220,7 +220,7 @@ describe('pre-open honesty (must-fix 1)', () => {
     expect(t).toContain('Gap NIFTY 50 (open vs previous close) UNAVAILABLE · pre-open prices from about 09:08');
     expect(t).toContain('previous close 13.12 · updates from 09:15');
     expect(t).toContain('GIFT Nifty not available from Kite');
-    expect(t).toContain('Checks 1/2 · Services FAIL → Session and checks');
+    expect(t).toContain('System 1/2 · Services FAIL → System');
     expect(html).toMatch(/href="\/system"/);
     expect(t).not.toMatch(/ban list|Kite logged in/i);   // readiness is owned by Session control, not duplicated
   });
@@ -318,13 +318,13 @@ describe('UNAVAILABLE paths', () => {
     expect(yourDayView(null, 'timed out')).toEqual({ main: 'UNAVAILABLE', sub: 'timed out' });
     expect(yourDayView(monitor)).toMatchObject({ main: '−₹331.96', sub: 'realised net · open +₹356.75 gross' });
     expect(yourDayView({ closed_today: { day: { trades: 1, closed_net: -1 } } }).main).toBe('UNAVAILABLE: no Tracker contract rows');
-    expect(readinessLine(null, 'HTTP 502').text).toBe('Checks UNAVAILABLE · HTTP 502');
+    expect(readinessLine(null, 'HTTP 502').text).toBe('System UNAVAILABLE · HTTP 502');
     // T-663: while /session/today loads, the top bar keeps the one-line readiness reserve, never a loading-time UNAVAILABLE
     const loading = page(ist(D, '11:00:00'), { today: { data: null, error: '' } });
     expect(loading.view.readiness).toBeNull();
     expect(loading.html).toContain('readinessReserve');
     expect(loading.html).not.toContain('session checks unreadable');
-    expect(page(ist(D, '11:00:00'), { today: { data: null, error: 'HTTP 502' } }).view.readiness.text).toBe('Checks UNAVAILABLE · HTTP 502');
+    expect(page(ist(D, '11:00:00'), { today: { data: null, error: 'HTTP 502' } }).view.readiness.text).toBe('System UNAVAILABLE · HTTP 502');
     expect(breadthView({ data: {} }).main).toBe('UNAVAILABLE');
     expect(eventsView(null, 'timed out').text).toBe('UNAVAILABLE · timed out');
     expect(eventsView({ calendar: { events_today: [] } }).text).toContain('does not mean "safe"');

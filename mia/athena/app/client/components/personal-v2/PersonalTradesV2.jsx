@@ -1,4 +1,5 @@
 'use client';
+import PageHeader from '@/components/ui/PageHeader';
 // T-391 Personal trades v2 (behind ?pt=v2): "one trade, one file, one lesson". A strip with today's figures, a trade list
 // (Open now · Closed today · Earlier) and one seven-step trade file; Performance (tables, charts on request) and Journal,
 // import and reconcile as separate views. Reads the Trade Tracker personal payloads and GET /api/orchestrator/risk-day
@@ -238,6 +239,7 @@ export function PersonalTradesView(props) {
     {selected ? <span>Kite symbol <CopyKiteSymbol symbol={selected.p.tradingsymbol} exchange={selected.p.exchange} compact /></span> : null}
   </footer>;
   return <main className={styles.root} data-view={view} data-testid="pt-v2">
+    <PageHeader title="Trades" />
     {loading ? <LoadingStrip /> : <Strip strip={strip} syncMsg={syncMsg} open={bandOpen} onToggle={toggleBand} />}
     {tourStep != null ? <div className={styles.tour} role="dialog" aria-label="Page tour"><b>Tour {tourStep + 1} of {TOUR.length}: {TOUR[tourStep][0]}</b><span className={styles.grow}>{TOUR[tourStep][1]}</span>
       <button type="button" className={styles.btn} onClick={onTourNext}>{tourStep + 1 < TOUR.length ? 'Next' : 'Done'}</button><button type="button" className={styles.btn} onClick={onTourSkip}>Skip</button></div> : null}

@@ -2,22 +2,23 @@
 // must-fix 4 "no page lost"). Every route the old shell links (components/AppShell.jsx PRIMARY_GROUPS + MORE_ITEMS)
 // is linked here too. User, 8 Oct: the Orchestrator tab is named "Desk"; /fno, /signals and /analysis (no page) are
 // removed and redirect to the Dashboard (next.config.js).
+import {PAGE_NAMES} from '../../lib/page-names';
 import {AIAD_URL} from '../../lib/aiad';
 
 export const BRAND = 'MarketMind';
 
 // T-983: the top bar contains the nine primary page tabs; remaining pages stay linked in the footer.
-export const HOME = {href: '/dashboard', label: 'Dashboard', key: 'h'};
+export const HOME = {href: '/dashboard', label: PAGE_NAMES['/dashboard'], key: 'h'};
 export const NAV = [
-  {href: '/orchestrator', label: 'Desk', key: 'd'},
-  {href: '/personal-trades', label: 'Trades', key: 't'},
-  {href: '/market-insight', label: 'Market insight', short: 'Insight', key: 'i'},
-  {href: '/chart', label: 'Charts', key: 'c'},
-  {href: '/news', label: 'News', key: 'n'},
+  {href: '/orchestrator', label: PAGE_NAMES['/orchestrator'], key: 'd'},
+  {href: '/personal-trades', label: PAGE_NAMES['/personal-trades'], key: 't'},
+  {href: '/market-insight', label: PAGE_NAMES['/market-insight'], key: 'i'},
+  {href: '/chart', label: PAGE_NAMES['/chart'], key: 'c'},
+  {href: '/news', label: PAGE_NAMES['/news'], key: 'n'},
   {href: '/portfolio', label: 'Portfolio'},
-  {href: '/backtesting', label: 'Backtest'},
-  {href: '/system', label: 'System'},
-  {href: '/development', label: 'Development board', localOnly: true},
+  {href: '/backtesting', label: PAGE_NAMES['/backtesting']},
+  {href: '/system', label: PAGE_NAMES['/system']},
+  {href: '/development', label: PAGE_NAMES['/development'], localOnly: true},
   // AIAD uses a separate local service port that is not exposed by the app's Tailscale Serve entry point.
   {href: AIAD_URL, label: 'AI & Data (AIAD) ↗', short: 'AIAD ↗', external: true, localOnly: true},
 ];
@@ -58,18 +59,10 @@ export function pageNameV2(pathname) {
   return prefix ? prefix.label : '';
 }
 
-// Keep document/browser titles descriptive even when the navigation uses compact labels.
-const DOCUMENT_TITLES = {
-  '/personal-trades': 'Personal trades', '/market-insight': 'Market insight', '/chart': 'Live chart',
-  '/paper-ledger': 'Paper ledger',
-  '/news': 'Market news', '/backtesting': 'Research lab', '/system': 'System',
-  '/insight': 'Market insight',
-};
-
+// T-1011: titles use the same page name as navigation and initial server metadata.
 export function documentTitleV2(pathname) {
-  if (DOCUMENT_TITLES[pathname]) return DOCUMENT_TITLES[pathname];
-  const prefix = Object.keys(DOCUMENT_TITLES).find((route) => pathname && pathname.startsWith(`${route}/`));
-  return prefix ? DOCUMENT_TITLES[prefix] : pageNameV2(pathname);
+  if (pathname === '/insight') return PAGE_NAMES['/market-insight'];
+  return pageNameV2(pathname);
 }
 
 /** True when a bar item names the page (highlighted), so the strip need not repeat the name on wide screens. */

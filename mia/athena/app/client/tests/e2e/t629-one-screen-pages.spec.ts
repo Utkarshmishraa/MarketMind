@@ -112,7 +112,7 @@ test('T-629 News keeps filters and the newest fixture story on one screen at 136
   await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
   await mockReadOnlyBackends(page);
   await page.goto('/news');
-  const root = page.getByRole('heading', {name: 'Market news'}).locator('xpath=ancestor::main[1]');
+  const root = page.getByRole('heading', {name: 'News'}).locator('xpath=ancestor::main[1]');
   await expect(root).toBeVisible();
   await expect(root.getByLabel('Publication window')).toBeVisible();
   await expect(root.getByRole('region', {name: 'News feed'})).toBeVisible();
