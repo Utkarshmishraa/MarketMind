@@ -771,7 +771,8 @@ class PersonalTracker(LivePriceMixin):
                    "side": pos.get("side"), "entry_price": pos.get("anchor_entry") or pos.get("avg_price"),
                    "quantity": pos.get("quantity"), "lot_size": pos.get("lot_size"), "opened_at": pos.get("opened_at"), "expiry": pos.get("expiry"),
                    "strike": pos.get("strike"), "option_type": pos.get("option_type"),
-                   "instrument_token": pos.get("instrument_token")}
+                   "instrument_token": pos.get("instrument_token"),
+                   "position_id": pos.get("id")}   # AT-1: the Orchestrator returns the approved plan for a linked trade
         if trail_state:
             request["trail_state"] = trail_state
         try:
