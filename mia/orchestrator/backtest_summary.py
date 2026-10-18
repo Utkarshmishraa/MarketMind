@@ -82,13 +82,23 @@ def build_summary(open_store: Callable[[], tuple[Any, str]] | None = None) -> di
         if reader is None:
             return {"state": "UNAVAILABLE", "reason": version, "families": [], "freshness": freshness}
         run = reader.latest_run("COMPLETE")
+        shown = version
         families = summarize(reader.cells(version), reader.certifications())
-        attach_samples(families, reader.samples(version) if hasattr(reader, "samples") else [])
+        # T-1063: a deploy that changes the version leaves no cells for it until the rebuild; show the latest complete
+        # run's own results, stated as an older version (never an empty page, never passed off as current)
+        built = (run or {}).get("config_version")
+        if not families and built and built != version:
+            shown = built
+            families = summarize(reader.cells(built), reader.certifications())
+        attach_samples(families, reader.samples(shown) if hasattr(reader, "samples") else [])
     except Exception as exc:  # noqa: BLE001 - unreadable cache: stated, never zero
         log.warning("backtest_summary_unreadable error=%s", type(exc).__name__)
         return {"state": "UNAVAILABLE", "reason": f"backtest cache unreadable ({type(exc).__name__})",
                 "families": [], "freshness": freshness}
-    return {"state": "OK" if families else "EMPTY", "config_version": version,
+    older = bool(families) and shown != version
+    return {"state": ("OLDER_VERSION" if older else "OK") if families else "EMPTY", "config_version": version, "shown_version": shown,
+            "older_note": ("These results were built for an older version of the rules or code; the rebuild for the "
+                           "current version runs right after a deploy outside market hours, else after the close.") if older else None,
             "run": {k: (run or {}).get(k) for k in ("run_id", "started_at", "finished_at", "trials", "cells", "status")},
             "families": families, "freshness": freshness,
             "basis": "Modelled trades on the development sessions (the gate's basis), expectancy in net rupees per trade after modelled costs; "

@@ -62,6 +62,7 @@ export default function BacktestFamilies() {
     {!error && !data ? <p role="status" className={styles.note}>Loading backtest results…</p> : null}
     {data && data.state === 'UNAVAILABLE' ? <p role="status" className={styles.note}>Backtest results unavailable: {data.reason}</p> : null}
     {data && data.state === 'EMPTY' ? <p role="status" className={styles.note}>The latest run has no family results.</p> : null}
+    {data && data.state === 'OLDER_VERSION' ? <p role="status" className={styles.problem} data-testid="backtest-older">OLDER VERSION · {data.older_note}</p> : null}
     {rows.length ? <div className={styles.tableWrap}><table className={styles.table}>
       <thead><tr><th scope="col">Idea family</th><th scope="col">Side</th><th scope="col">Trades</th><th scope="col" title="Average net rupees per modelled trade after modelled costs">Net per trade</th><th scope="col" title="Share of trades that reached the first target">Target 1 hit</th><th scope="col">Status</th><th scope="col">Sessions</th><th scope="col">Evidence</th></tr></thead>
       <tbody>{rows.map(r => <Fragment key={`${r.family}-${r.side}`}><tr data-family={r.family}>

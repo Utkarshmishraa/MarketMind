@@ -86,3 +86,23 @@ def test_t1056_the_nightly_store_keeps_the_newest_wins_and_stops_per_family(tmp_
     store.finish_run(run, "v1", [], [], 0, None, samples=picked)
     got = store.samples("v1")
     assert [(g["kind"], g["outcome"]) for g in got] == [("loss", "STOP_FIRST"), ("win", "T1_BEFORE_STOP")]
+
+
+def test_t1063_after_a_version_change_the_last_results_show_labelled_as_an_older_version(monkeypatch):
+    monkeypatch.setattr("orchestrator.backtest_freshness.current_cached", lambda now=None: {"state": "CURRENT", "stale": False})
+
+    class Reader:
+        def latest_run(self, status):
+            return {"run_id": "r1", "finished_at": "2026-10-17T19:31:17Z", "status": "COMPLETE", "config_version": "old"}
+
+        def cells(self, version):
+            return [cell("UNIVERSE", "staged", "CE", 10, 0.1, 0.5)] if version == "old" else []
+
+        def certifications(self):
+            return []
+
+        def samples(self, version):
+            return []
+    out = bs.build_summary(lambda: (Reader(), "new"))
+    assert out["state"] == "OLDER_VERSION" and out["shown_version"] == "old" and len(out["families"]) == 1
+    assert "older version" in out["older_note"]

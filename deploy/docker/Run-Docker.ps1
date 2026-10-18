@@ -215,6 +215,18 @@ try {
     if ($Action -eq 'up') {
         Write-Host 'Docker/main URL: http://localhost:3300 (develop remains on localhost:3000)' -ForegroundColor Green
         Write-Host 'Tailnet URL: run tailscale serve --bg http://127.0.0.1:3300, then tailscale serve status.' -ForegroundColor Cyan
+        # T-1063 (found live 19 Oct): a deploy can change the backtest gate version; the cache is then stale until it is
+        # rebuilt. Check it now and, outside 08:15-15:45 IST on trading days, start the rebuild in the scheduler (detached;
+        # log in the replay data folder). Inside that window the nightly backtest_run rebuilds it.
+        $scheduler = (& docker ps --filter 'label=com.docker.compose.service=scheduler' --format '{{.Names}}' | Select-Object -First 1)
+        if ($scheduler) {
+            $check = (& docker exec $scheduler sh -c 'cd /opt/mia && python -m replay_lab.backtest.stale_check' 2>&1 | Select-Object -Last 1)
+            Write-Host "Backtest: $check" -ForegroundColor Cyan
+            if ($LASTEXITCODE -eq 3) {
+                & docker exec -d $scheduler sh -c 'cd /opt/mia && python -m replay_lab.backtest.stale_check --rebuild >> /opt/mia/replay_lab/data/reports/backtest_rebuild.log 2>&1'
+                Write-Host 'Backtest rebuild started if the market is closed (log: replay-data/reports/backtest_rebuild.log).' -ForegroundColor Cyan
+            }
+        }
         if (-not $env:MARKETMIND_KITE_REDIRECT_URL) {
             Write-Host 'Kite redirect not set: Settings shows NOT CONFIGURED. Rerun with -KiteRedirectUrl https://<tailnet name>/kite-callback.' -ForegroundColor Yellow
         }

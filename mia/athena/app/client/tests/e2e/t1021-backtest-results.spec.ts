@@ -78,3 +78,14 @@ test('T-1056 each family opens example wins and stops, each linked to the chart 
   await card.locator('tr[data-family="INTRADAY_BREAKDOWN"]').getByRole('button', {name: 'Examples'}).click();
   await expect(card).toContainText('No example trades stored yet');
 });
+
+test('T-1063 after a version change the last results show, labelled as an older version (never an empty card)', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(FIXED_NOW);
+  await mock(page, {...FAMILIES, state: 'OLDER_VERSION', shown_version: 'e19781d65813', config_version: 'f8383366eb58',
+    older_note: 'These results were built for an older version of the rules or code; the rebuild for the current version runs right after a deploy outside market hours, else after the close.'});
+  await page.goto('/backtesting');
+  const card = page.getByTestId('backtest-families');
+  await expect(card.getByTestId('backtest-older')).toContainText('OLDER VERSION · These results were built for an older version');
+  await expect(card.locator('tr[data-family="STAGED_BREAKOUT"]')).toContainText('49,514');
+});
