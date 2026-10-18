@@ -378,3 +378,30 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .body { container: tradefile / inline-size; }
 @media (min-width: 1400px) { .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container tradefile (min-width: 960px) { .flow { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* T-1019: six content cards in three vertical columns; only card bodies scroll on desktop. */
+.performance { display: flex; flex-direction: column; min-height: 0; min-width: 0; gap: 6px; background: transparent; border: 0; padding: 0; }
+.performanceColumns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; min-height: 0; }
+.performanceColumn { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; }
+.performanceCard { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 0; min-height: 0; overflow: auto; }
+.performanceCard > .sub { margin: 0 0 6px; flex-wrap: wrap; letter-spacing: .03em; }
+.performanceCard .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.performanceCard .kpi { padding: 5px 7px; }
+.performanceCard .kpi b { font-size: 15px; overflow-wrap: anywhere; }
+.performanceCard .table { font-size: 12px; margin-top: 4px; }
+.performanceCard .cal { width: 100%; table-layout: fixed; }
+.performanceCard .cal td { min-width: 0; height: 24px; padding: 2px; overflow-wrap: anywhere; }
+.performanceCard .calendars { gap: 6px; }
+@media (min-width: 780px) {
+  .root[data-view='performance'] { overflow: hidden; min-height: 0; }
+  .root[data-view='performance'] > .performance { flex: 1 1 0; }
+  .root[data-view='performance'] > .foot { flex: none; }
+  .performance > .panelHead, .performance > p { flex: none; }
+  .performanceColumns { flex: 1 1 0; }
+  .performanceCard { flex: 1 1 0; }
+  .performanceColumn:first-child > .performanceCard:first-child { flex-grow: 2; }
+}
+@media (max-width: 779px) {
+  .performanceColumns { grid-template-columns: minmax(0, 1fr); }
+  .performanceCard { overflow: visible; }
+}

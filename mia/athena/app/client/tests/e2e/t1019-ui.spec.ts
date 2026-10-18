@@ -120,3 +120,12 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }
+for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
+  test(`T-1019 vertical Performance columns at ${width}`, VISUAL, async ({page}) => {
+    linuxOnly();
+    await open(page, width, height);
+    await page.getByRole('button', {name: 'Performance', exact: true}).click();
+    await expect(page.getByTestId('coverage')).toContainText('1 closed');
+    await expectScreen(page, `performance-columns-${width}x${height}`);
+  });
+}

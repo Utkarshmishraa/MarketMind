@@ -97,7 +97,7 @@ export default function PerformanceV2({data, error, period, onPeriod, trades = [
   const buckets = rBuckets(trades);
   const adherence = ruleAdherence(trades, ctx);
   const mdd = ov.max_drawdown;
-  return <section className={styles.panel} aria-labelledby="pt2-perf" data-testid="performance">
+  return <section className={`${styles.panel} ${styles.performance}`} aria-labelledby="pt2-perf" data-testid="performance">
     <div className={styles.panelHead}>
       <h2 id="pt2-perf">Performance</h2>
       <span className={styles.dim}>your own closed trades · descriptive only, no advice</span>
@@ -111,7 +111,11 @@ export default function PerformanceV2({data, error, period, onPeriod, trades = [
     {data ? <>
       <p className={styles.dim} data-testid="coverage">{fmtInt(data.coverage?.trades)} closed · {fmtInt(data.coverage?.sessions)} sessions · {data.period?.from} to {data.period?.to}
         {data.coverage?.pnl_unknown ? ` · ${data.coverage.pnl_unknown} without net` : ''}{data.coverage?.r_unknown ? ` · ${data.coverage.r_unknown} without a stop (trade R unknown)` : ''}</p>
-      <div className={styles.kpis}>
+      <div className={styles.performanceColumns}>
+        <div className={styles.performanceColumn}>
+          <section className={styles.performanceCard} aria-label="Performance figures" data-content-card>
+            <h3 className={styles.sub}>Results</h3>
+            <div className={styles.kpis}>
         <Kpi label="Net P&L" metric={ov.net_pnl} fmt={v => fmtRupees(v)} />
         <Kpi label="Win rate" metric={ov.win_rate} fmt={fmtRate} />
         <Kpi label="Expectancy (₹, net)" metric={ov.expectancy} fmt={v => fmtRupees(v)} />
@@ -123,40 +127,36 @@ export default function PerformanceV2({data, error, period, onPeriod, trades = [
           <small>{isNum(ov.charges?.drag_pct_of_gross) ? `${ov.charges.drag_pct_of_gross}% of gross` : DASH} · n={ov.charges?.n ?? 0}</small></div>
         <div className={styles.kpi}><span>Longest losing streak</span><b className={styles.num}>{isNum(ov.streaks?.longest_loss) ? fmtInt(ov.streaks.longest_loss) : DASH}</b><small>n={ov.streaks?.n ?? 0}</small></div>
       </div>
-
-      <div className={styles.two}>
-        <div>
-          <h3 className={styles.sub}>Equity and drawdown {noCharts ? null : <button type="button" className={styles.btn} aria-expanded={charts.equity} onClick={() => toggle('equity')}>{charts.equity ? 'Close chart' : 'Open chart'}</button>}</h3>
+          </section>
+          <section className={styles.performanceCard} data-content-card><h3 className={styles.sub}>What to fix</h3><FixList fixes={data.fixes} findings={data.behaviour} /></section>
+        </div>
+        <div className={styles.performanceColumn}>
+          <section className={styles.performanceCard} data-content-card><h3 className={styles.sub}>Equity and drawdown {noCharts ? null : <button type="button" className={styles.btn} aria-expanded={charts.equity} onClick={() => toggle('equity')}>{charts.equity ? 'Close chart' : 'Open chart'}</button>}</h3>
           {charts.equity && !noCharts ? <EquityChart points={data.equity} /> : null}
           {days.length ? <table className={styles.table} data-testid="equity-table">
             <thead><tr><th scope="col">Date</th><th scope="col" className={styles.r}>Net</th><th scope="col" className={styles.r}>Cumulative</th><th scope="col" className={styles.r}>Drawdown ₹</th></tr></thead>
             <tbody>{days.map(d => <tr key={d.date}><td>{d.date}</td><td className={styles.r} data-tone={tone(d.net)}>{fmtRupees(d.net)}</td><td className={styles.r} data-tone={tone(d.cumulative)}>{fmtRupees(d.cumulative)}</td>
               <td className={styles.r}>{fmtRupees(d.drawdown)}</td></tr>)}</tbody>
-          </table> : <p className={styles.empty}>No closed trades with a known P&amp;L in this period.</p>}
+          </table> : <p className={styles.empty}>No closed trades with a known P&amp;L in this period.</p>}</section>
+          <section className={styles.performanceCard} data-content-card><h3 className={styles.sub}>Rule adherence</h3>
+      <table className={styles.table} data-testid="adherence">
+        <thead><tr><th scope="col">Rule</th><th scope="col" className={styles.r}>Kept</th><th scope="col">Note</th></tr></thead>
+        <tbody>{adherence.map(a => <tr key={a.id}><td>{a.label}</td><td className={styles.r}>{a.n ? `${a.kept}/${a.n}` : DASH}</td>
+          <td>{a.unavailable ? `${a.unavailable} not measurable (${UNAVAILABLE})` : a.n < 20 ? `needs n ≥ 20 (have ${a.n})` : ''}</td></tr>)}</tbody>
+      </table></section>
         </div>
-        <div>
-          <h3 className={styles.sub}>Trade R buckets (net) {noCharts ? null : <button type="button" className={styles.btn} aria-expanded={charts.buckets} onClick={() => toggle('buckets')}>{charts.buckets ? 'Close chart' : 'Open chart'}</button>}</h3>
+        <div className={styles.performanceColumn}>
+          <section className={styles.performanceCard} data-content-card><h3 className={styles.sub}>Trade R buckets (net) {noCharts ? null : <button type="button" className={styles.btn} aria-expanded={charts.buckets} onClick={() => toggle('buckets')}>{charts.buckets ? 'Close chart' : 'Open chart'}</button>}</h3>
           <Buckets buckets={buckets} open={charts.buckets && !noCharts} />
           <table className={styles.table} data-testid="bucket-table">
             <thead><tr><th scope="col">trade R (net)</th><th scope="col" className={styles.r}>Trades</th></tr></thead>
             <tbody>{buckets.rows.map(r => <tr key={r.key}><td>{r.label}</td><td className={styles.r}>{r.n}</td></tr>)}
               <tr><td>No stop (trade R unknown)</td><td className={styles.r}>{buckets.unknown}</td></tr></tbody>
           </table>
-          <p className={styles.dim}>Beyond −1 trade R = exits past the stop. Closed trades {tradesRange?.from || DASH} to {tradesRange?.to || DASH} (the list range); n={buckets.n}.</p>
+          <p className={styles.dim}>Beyond −1 trade R = exits past the stop. Closed trades {tradesRange?.from || DASH} to {tradesRange?.to || DASH} (the list range); n={buckets.n}.</p></section>
+          <section className={styles.performanceCard} data-content-card><h3 className={styles.sub}>Calendar (net P&amp;L by trading day)</h3>
+          <TradingCalendar months={monthsBetween(data.period?.from, data.period?.to)} holidays={holidays} cells={data.calendar} /></section>
         </div>
-      </div>
-
-      <h3 className={styles.sub}>Rule adherence</h3>
-      <table className={styles.table} data-testid="adherence">
-        <thead><tr><th scope="col">Rule</th><th scope="col" className={styles.r}>Kept</th><th scope="col">Note</th></tr></thead>
-        <tbody>{adherence.map(a => <tr key={a.id}><td>{a.label}</td><td className={styles.r}>{a.n ? `${a.kept}/${a.n}` : DASH}</td>
-          <td>{a.unavailable ? `${a.unavailable} not measurable (${UNAVAILABLE})` : a.n < 20 ? `needs n ≥ 20 (have ${a.n})` : ''}</td></tr>)}</tbody>
-      </table>
-
-      <div className={styles.two}>
-        <div><h3 className={styles.sub}>What to fix</h3><FixList fixes={data.fixes} findings={data.behaviour} /></div>
-        <div><h3 className={styles.sub}>Calendar (net P&amp;L by trading day)</h3>
-          <TradingCalendar months={monthsBetween(data.period?.from, data.period?.to)} holidays={holidays} cells={data.calendar} /></div>
       </div>
       <p className={styles.dim}>{(data.limitations || [])[0]}</p>
     </> : null}
