@@ -83,7 +83,7 @@ async function open(page: Page, path: string) {
 async function openRules(page: Page) {
   await open(page, '/system');
   const settings = page.locator('[data-system-section="settings"]');
-  await settings.locator(':scope > summary').click();
+  await expect(settings, 'T-1022: sections start open').toHaveAttribute('open', '');
   await settings.getByRole('searchbox', {name: 'Search settings'}).fill('Last entry time');
   await expect(settings.getByText('Last entry time', {exact: true})).toBeVisible();
 }

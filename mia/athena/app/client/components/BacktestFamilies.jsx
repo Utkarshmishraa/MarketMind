@@ -27,7 +27,7 @@ export default function BacktestFamilies() {
   const fresh = data?.freshness;
   const stale = fresh?.stale !== false;
   const rows = Array.isArray(data?.families) ? data.families : [];
-  return <section className={styles.card} aria-label="Nightly backtest results" data-testid="backtest-families">
+  return <section className={styles.card} aria-label="Nightly runs by idea family" data-testid="backtest-families">
     <header className={styles.head}>
       <h2>Nightly backtest results</h2>
       <span className={styles.replay}>REPLAY</span>

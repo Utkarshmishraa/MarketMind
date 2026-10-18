@@ -124,7 +124,7 @@ test('T-885 Session shows account facts (Kite base, cash, open risk), no 1R / da
 test('T-885 System settings stay grouped and show only the existing account mode facts', async ({page}) => {
   await open(page, '/system');
   const settings = page.locator('[data-system-section="settings"]');
-  await settings.locator(':scope > summary').click();
+  await expect(settings, 'T-1022: sections start open').toHaveAttribute('open', '');
   await settings.getByRole('searchbox', {name: 'Search settings'}).fill('rules.trading_mode');
   await expect(settings).toContainText('SHADOW');
   await settings.getByRole('searchbox', {name: 'Search settings'}).fill('alerts.forwarding');
