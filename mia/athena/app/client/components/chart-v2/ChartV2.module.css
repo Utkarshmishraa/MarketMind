@@ -227,3 +227,10 @@
 .readoutRow > p { flex: 1 1 auto; min-width: 0; margin: 0; }
 .readoutRow .inlineBtn { margin-left: 0; flex: none; }
 @media (min-width: 1181px) { .side { overflow-x: hidden; } }   /* vertical scroll only: a side panel never scrolls sideways */
+/* T-1020: 1181-1535 px is too narrow for the labelled one-row toolbar (it pushed the page sideways at 1280); the group
+   names stay for screen readers (role=group aria-label), only the visible words go, and the title is shorter */
+@media (min-width: 1181px) and (max-width: 1535px) {
+  .segLabel { display: none; }
+  .symbol { flex: 0 1 150px; }
+  .toolbar { gap: 4px; }
+}
