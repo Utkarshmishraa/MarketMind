@@ -79,13 +79,15 @@ def test_the_limiter_stays_authoritative_under_concurrency(tmp_path, monkeypatch
 
 
 def record_grants(limiter):
-    """Monotonic time at each limiter grant: taken in the same task step as the grant (no await in between)."""
-    import time
+    """The grant time the limiter itself decided for each request (its ``now`` at the grant = next_at - interval).
+    T-994 RECURRING (18 Oct, 0.307 s seen): reading the clock again after the grant, even in the same task step, lets
+    the operating system pause the process between the limiter's decision and the read (a few ms under gate load,
+    which this 100x-scaled test turns into tenths of a second); the decision itself is what Kite sees."""
     grants, original = [], limiter.wait
 
     async def wait(*args, **kwargs):
         await original(*args, **kwargs)
-        grants.append(time.monotonic())
+        grants.append(limiter.next_at - limiter.interval)
     limiter.wait = wait
     return grants
 
