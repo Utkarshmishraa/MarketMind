@@ -308,3 +308,13 @@ sizes, the heatmap and every other region are unchanged. Charts (`t610` live cha
 compact toolbar row, narrower side panels (15% / 18%, were 23%), compact indicator chips with small (i) explanations,
 the chart taking the height left after a short notes strip (no column scroll), and trend-line toggles in Levels.
 Fixture data, clocks and assertions unchanged apart from the owner's 18 Oct side-panel rule in `t610`.
+
+T-1050 / T-1051 (18 Oct, Claude): refreshed after looking at each new image. Colours and font (owner: "each page is using
+different text font color... make it unified"): Portfolio (`t595` 1366/1673), Development board and System (`t629`
+1366) and Session research tools (1366/1673) used the legacy olive / lime palette with Segoe UI; they now show the
+design-system slate palette and IBM Plex (gain blue, loss orange, as on the Dashboard). Layout, sizes and fixture data
+unchanged. Charts (`t610` live chart and option pair 1366/1673): market levels keep their axis price but draw no title
+on the candles (only idea / your-trade lines are named; the 3 levels nearest the price keep an axis label), and the
+notes under the chart are one row (readout, legend cut with an ellipsis, the table button, a folded "About · not a
+signal"), so nothing is cut off and the chart keeps its height. `t610` now checks the folded About line instead of the
+disclaimer text (that moved into it; `t1051` opens it).
