@@ -45,8 +45,12 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]] as const) {
     const login = kite.getByRole('link', {name: 'Open Kite login'});
     await expect(login).toBeVisible();
     await expect(login).toHaveAttribute('href', '/api/broker/kite/login');
-    await expect(kite.getByRole('button', {name: 'Save key and secret'})).toBeVisible();
-    await expect(kite.getByRole('button', {name: 'Run checks'})).toBeVisible();
+    // T-1072: the overview stays short; key, checks and disconnect are one click away on the Kite tab
+    await kite.getByRole('link', {name: /Key, permission checks and disconnect/}).click();
+    await expect(page).toHaveURL(/\/system\?view=settings$/);
+    await expect(page.getByRole('button', {name: 'Save key and secret'})).toBeVisible();
+    await expect(page.getByRole('button', {name: 'Run checks'})).toBeVisible();
+    await page.goto('/system');
 
     const layout = await page.evaluate(() => ({doc: document.documentElement.scrollWidth, view: innerWidth}));
     expect(layout.doc, 'no horizontal overflow').toBeLessThanOrEqual(layout.view + 1);

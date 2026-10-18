@@ -81,3 +81,14 @@ details.settingsGroup[open] > summary { margin-bottom: 5px; }
 .jobList li span[data-tone='ok'] { color: var(--ok); }
 .jobList li span[data-tone='critical'] { color: var(--crit); font-weight: 600; }
 .jobList li span[data-tone='action'] { color: var(--act); }
+/* T-1072: compact Kite login on the overview; services in two short columns; settings group names left-aligned */
+.kiteCompact { display: grid; gap: 6px; padding-top: 8px; font-size: 13px; }
+.kiteCompact p { margin: 0; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.kiteCompact a { color: var(--up); font-size: 12px; }
+.kiteCompact a.kiteLogin { justify-self: start; padding: 7px 14px; border-radius: 7px; background: var(--up); color: var(--page-bg, #0e1116); font-size: 14px; font-weight: 700; text-decoration: none; }
+.kiteCompact .kiteWarn { color: var(--act); }
+.kiteCompact .kiteCash { font-size: 12px; }
+.serviceList { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.serviceList li { font-size: 12.5px; padding: 3px 7px; }
+.serviceList li b { font-weight: 600; }
+details.settingsGroup > summary h3 { flex: 1; text-align: left; font-size: 13px; }
