@@ -13,7 +13,7 @@
 .freshness { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .info { flex: none; color: var(--muted); cursor: help; }
 .body { flex: 1; min-height: 0; overflow: auto;   /* scrolls only when its own content overflows, never a fixed short box */ padding: 0 10px 10px; border-top: 1px solid var(--border); }
-.serviceList { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.serviceList { grid-template-columns: minmax(0, 1fr); }
 .serviceList, .jobList { display: grid; gap: 5px; margin: 8px 0 0; padding: 0; list-style: none; }
 .serviceList li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 3px 8px; padding: 7px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-raised, var(--background)); }
 .jobList li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3px 8px; padding: 7px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-raised, var(--background)); }
@@ -38,7 +38,8 @@
 /* T-1022: one line per job (name, status, last run) and per service, so the services column fits a 1366x768 screen */
 .jobList li { grid-template-columns: minmax(0, 1fr) auto auto; padding: 4px 8px; }
 .jobList li small { grid-column: auto; white-space: nowrap; }
-.serviceList li { padding: 4px 8px; }
+.serviceList li { grid-template-columns: auto minmax(0, 1fr) auto auto; padding: 4px 8px; }
+.serviceList li small { grid-column: auto; white-space: nowrap; }
 
 @media (max-width: 900px) {
   .sections { grid-template-columns: repeat(2, minmax(0, 1fr)); }
