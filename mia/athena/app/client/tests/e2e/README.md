@@ -269,3 +269,14 @@ develop are in `docs/reviews/2026-10/t452-cls-audit-2026-10-17.md`.
 T-959: inspected the old and new Desk captures at 390, 1366 and 1920px before refreshing the three `t758-desk-data`
 images. The only intended visual change is consistent spacing in age labels (`1s` becomes `1 s`, including the LTP
 age); the fixture and layout are unchanged. No other baselines changed.
+
+T-985: refreshed the Session research captures because the research-scan and service-health cards now live inside the
+Services and nightly jobs card on the unified System page, beside the service directory. Added the first System-page
+capture to show the shared readiness checks and the combined services area. Removed the old standalone Session, Settings,
+and System-links captures because those routes now redirect to System. The fixed clock, fixture data, masked version badge,
+and screenshot tolerances are unchanged.
+Refreshed the 1673x908 research capture after inspection because its previous image still showed the retired Session status
+label; the new System tab is the single page name. Refreshed the 1366x768 News and Development captures after inspection
+because their footer no longer contains the retired System Check, Settings, and Batch jobs links; those destinations now
+open the combined System page.
+The compact readiness card also defers clock-derived text until hydration, preventing the server wall clock and fixed browser clock from producing different first-render dates. After asserting the page has no browser errors, the screenshot test removes only Next's development portal from the test DOM.

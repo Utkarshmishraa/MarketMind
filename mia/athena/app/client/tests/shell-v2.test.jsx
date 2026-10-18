@@ -94,7 +94,7 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
   const todayRoutes = [...source.matchAll(/href: '([^']+)'/g)].map(m => m[1]);
 
   it('links every route the current shell links, plus AIAD', () => {
-    expect(todayRoutes.length).toBeGreaterThanOrEqual(13);
+    expect(todayRoutes.length).toBeGreaterThanOrEqual(10);
     const hrefs = allLinks(true).map(i => i.href);
     for (const route of todayRoutes) expect(hrefs).toContain(route);
     expect(hrefs).toContain(AIAD_URL);
@@ -104,12 +104,13 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
     const html = renderToStaticMarkup(<ShellV2 pathname="/news" local={false}>x</ShellV2>);
     expect(pageTabItems(true).map(i => i.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Market insight', 'Charts', 'News', 'Backtest', 'System', 'Development board']);
     expect(pageTabItems(false).map(i => i.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Market insight', 'Charts', 'News', 'Backtest', 'System']);
-    expect(footerItems(false).map(i => i.label)).toEqual(['Portfolio', 'System Check', 'Settings', 'Batch jobs']);
+      expect(footerItems(false).map(i => i.label)).toEqual(['Portfolio']);
     for (const label of ['Dashboard', 'Desk', 'Trades', 'Insight', 'Charts', 'News', 'Backtest', 'System']) {
       expect(html).toContain(`>${label}</a>`);
     }
-    expect(NAV.map(i => i.label)).toEqual(['Desk', 'Trades', 'Market insight', 'Charts', 'News', 'Portfolio', 'Backtest',
-      'System Check', 'Settings', 'System', 'Batch jobs', 'Development board', 'AI & Data (AIAD) ↗']);
+      expect(NAV.map(i => i.label)).toEqual(['Desk', 'Trades', 'Market insight', 'Charts', 'News', 'Portfolio', 'Backtest',
+        'System', 'Development board', 'AI & Data (AIAD) ↗']);
+      expect(navItems(true).map(i => i.href)).not.toEqual(expect.arrayContaining(['/session', '/settings', '/batches']));
     const offPc = navItems(false).map(i => i.label);
     expect(offPc).not.toContain('Development board');
     expect(offPc).not.toContain('AI & Data (AIAD) ↗');
@@ -134,7 +135,8 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
   it('T-983: every page tab is fixed and secondary pages remain in the footer and phone menu', () => {
     expect(pageTabItems(true).map(i => i.href)).toEqual(['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/system', '/development']);
     expect(pageMenuItems(false).map(i => i.href)).toContain('/portfolio');
-    expect(pageMenuItems(true).map(i => i.href)).toContain('/settings');
+      expect(pageMenuItems(true).map(i => i.href)).toContain('/system');
+      expect(pageMenuItems(true).map(i => i.href)).not.toEqual(expect.arrayContaining(['/session', '/settings', '/batches']));
     expect(pageMenuItems(true).map(i => i.href)).toContain(AIAD_URL);
   });
 
@@ -148,8 +150,8 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
   });
 
   it('keeps descriptive document titles while navigation uses compact labels', () => {
-    expect(['/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/paper-ledger', '/session'].map(documentTitleV2))
-      .toEqual(['Personal trades', 'Market insight', 'Live chart', 'Market news', 'Research lab', 'Paper ledger', 'Session and checks']);
+    expect(['/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/paper-ledger', '/system'].map(documentTitleV2))
+      .toEqual(['Personal trades', 'Market insight', 'Live chart', 'Market news', 'Research lab', 'Paper ledger', 'System']);
     expect(pageNameV2('/personal-trades')).toBe('Trades');
     expect(pageNameV2('/market-insight')).toBe('Market insight');
   });

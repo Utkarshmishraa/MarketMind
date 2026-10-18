@@ -227,23 +227,17 @@ test('Market insight keeps the OI ladder legend at the 12 px floor on a phone', 
   await expect.poll(() => atm.evaluate(el => Number.parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(12);
 });
 
-test('T-931 data-source history shows a readable IST timestamp', async ({page}) => {
+test('T-985 settings are searchable on the unified System page', async ({page}) => {
   await mockBackends(page, ATHENA_BASE);
-  await page.route('**/api/data-sources', route => route.fulfill(json({
-    providers: [
-      {name: 'KITE', supports: ['indices'], configured: true, healthy: true},
-      {name: 'INSIGHT_REMOTE', supports: ['indices'], configured: true, healthy: true},
-    ],
-    selection: {indices: 'KITE'},
-    data_types: {indices: 'Index quotes'},
-    default: {indices: 'KITE'},
-    history: [{at: '2026-10-07T05:10:00+00:00', data_type: 'indices', from: 'KITE', to: 'INSIGHT_REMOTE'}],
-  })));
+  await page.route('**/api/orchestrator/settings-overview', route => route.fulfill(json({settings: [
+    {id: 'rules.trading_mode', key: 'MARKET_DATA_MODE', display: 'SIMULATED', group: 'Market data'},
+  ]})));
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date('2026-10-08T10:00:00+05:30'));
-  await page.goto('/settings?settings=v1', {waitUntil: 'domcontentloaded'});
-  await page.getByRole('button', {name: 'Market data sources'}).click();
-  await page.getByText('Recent changes (1)', {exact: true}).click();
-  await expect(page.getByText('7 Oct 2026, 10:40 IST · indices: Kite → Remote Insight', {exact: true})).toBeVisible();
-  await expect(page.getByText('2026-10-07T05:10:00+00:00', {exact: true})).toHaveCount(0);
+  await page.goto('/system', {waitUntil: 'domcontentloaded'});
+  const settings = page.locator('[data-system-section="settings"]');
+  await settings.locator('summary').click();
+  await settings.getByRole('searchbox', {name: 'Search settings'}).fill('SIMULATED');
+  await expect(settings.getByText('SIMULATED', {exact: true})).toBeVisible();
+  await expect(settings.getByText('MARKET_DATA_MODE', {exact: true})).toHaveCount(0);
 });

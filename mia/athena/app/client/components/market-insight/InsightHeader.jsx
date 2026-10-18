@@ -22,7 +22,7 @@ export default function InsightHeader({ pair, onPair, session, provider, provide
           {session?.session_state || 'SESSION UNKNOWN'}{session?.current_time_ist ? ` · ${session.current_time_ist} IST` : ''}
         </Pill>
         {session?.index_frozen ? <Pill tone="watch">INDEX FROZEN</Pill> : null}
-        <Link className={s.linkBtn} href="/settings" title={`${PROVIDER_NOTE} Kite login is managed in Settings; Insight never takes credentials`} data-testid="market-insight-kite-status">
+        <Link className={s.linkBtn} href="/system" title={`${PROVIDER_NOTE} Kite status is shown on System; Insight never takes credentials`} data-testid="market-insight-kite-status">
           <span aria-hidden="true">{connected ? '● ' : '○ '}</span>{brokerLabel} · {sourceLabel}
         </Link>
         <button type="button" className={s.btn} onClick={onRefresh} disabled={refreshing} title="Force refresh">

@@ -58,7 +58,7 @@ export function TopBar({kiteAge, onGlossary, readiness}) {
 
 export function ReadinessLine({line}) {
   return (
-    <Link href="/session" className={`${styles.pill} ${styles.readiness}`} data-tone={line.tone} data-testid="readiness" title={line.text} aria-label={line.text}>
+    <Link href="/system" className={`${styles.pill} ${styles.readiness}`} data-tone={line.tone} data-testid="readiness" title={line.text} aria-label={line.text}>
       {line.text} → Session and checks
     </Link>
   );

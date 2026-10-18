@@ -16,10 +16,7 @@ export const NAV = [
   {href: '/news', label: 'News', key: 'n'},
   {href: '/portfolio', label: 'Portfolio'},
   {href: '/backtesting', label: 'Backtest'},
-  {href: '/session', label: 'System Check'},
-  {href: '/settings', label: 'Settings'},
   {href: '/system', label: 'System'},
-  {href: '/batches', label: 'Batch jobs'},
   {href: '/development', label: 'Development board', localOnly: true},
   // AIAD uses a separate local service port that is not exposed by the app's Tailscale Serve entry point.
   {href: AIAD_URL, label: 'AI & Data (AIAD) ↗', short: 'AIAD ↗', external: true, localOnly: true},
@@ -65,7 +62,7 @@ export function pageNameV2(pathname) {
 const DOCUMENT_TITLES = {
   '/personal-trades': 'Personal trades', '/market-insight': 'Market insight', '/chart': 'Live chart',
   '/paper-ledger': 'Paper ledger',
-  '/news': 'Market news', '/backtesting': 'Research lab', '/session': 'Session and checks',
+  '/news': 'Market news', '/backtesting': 'Research lab', '/system': 'System',
   '/insight': 'Market insight',
 };
 

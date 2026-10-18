@@ -284,7 +284,7 @@ test('T-983 the header has only page tabs and the footer keeps secondary links',
   await expect(header.getByRole('navigation', {name: 'Page tabs'}).getByRole('link', {name: 'Insight'})).toBeVisible();
   await expect(header.getByRole('button', {name: /More/})).toHaveCount(0);
   await expect(page.getByTestId('marketmind-version')).toBeVisible();
-  for (const name of ['Portfolio', 'System Check', 'Settings', 'Batch jobs']) {
+  for (const name of ['Portfolio']) {
     await expect(page.getByRole('navigation', {name: 'Other pages'}).getByRole('link', {name, exact: true})).toBeVisible();
   }
   await page.setViewportSize({width: 1280, height: 720});

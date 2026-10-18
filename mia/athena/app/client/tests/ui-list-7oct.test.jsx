@@ -51,8 +51,8 @@ function cssValue(text, selector, prop, width) {
 describe('1. one page name only', () => {
   it('the status strip marks the name as "in the top bar" for pages that have a top-bar link', () => {
     expect(pageInPrimaryNav('/orchestrator')).toBe(true);
-    expect(pageInPrimaryNav('/settings')).toBe(true);
-    expect(pageInPrimaryNav('/system')).toBe(false);   // under "More": the strip keeps the name
+    expect(pageInPrimaryNav('/settings')).toBe(false); // redirects to System
+    expect(pageInPrimaryNav('/system')).toBe(true);
     expect(pageInPrimaryNav('/')).toBe(false);
     const html = renderToStaticMarkup(<HeaderStatus pageName={pageNameFor('/orchestrator')} inNav />);
     expect(html).toMatch(/class="statusbar-page" data-in-nav="true"[^>]*>Desk</);
