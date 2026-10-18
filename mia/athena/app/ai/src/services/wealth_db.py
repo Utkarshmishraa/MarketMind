@@ -18,8 +18,11 @@ from market_observability.sqlite_migrations import Migration, migrate
 from src.services.platform_service import get_db_path as _platform_db_path
 
 _AI_ROOT = Path(__file__).resolve().parents[2]    # athena/app/ai/
-_MIGRATION_SQL = _AI_ROOT / "data" / "migrations" / "001_add_wealth_features.sql"
-_MANUAL_HOLDINGS_SQL = _AI_ROOT / "data" / "migrations" / "002_manual_holdings.sql"
+# 19 Oct (85 GB of news.db copies): the scripts lived under data/, which Docker mounts the state volume over, so the
+# image's scripts were hidden, migration 1 failed with FileNotFoundError on every call and each call left a 160 MB
+# pre-migration copy. They ship with the code now, outside every data mount.
+_MIGRATION_SQL = _AI_ROOT / "migrations" / "001_add_wealth_features.sql"
+_MANUAL_HOLDINGS_SQL = _AI_ROOT / "migrations" / "002_manual_holdings.sql"
 _APP_ROOT = Path(__file__).resolve().parents[4]   # project root: athena-clean/
 
 # Global write lock — shared by all services that write to the same SQLite DB.
