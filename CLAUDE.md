@@ -13,7 +13,7 @@ secret-handling, no-order and validation invariants.
 MarketMind is two projects in one repository. **MIA** (Market Inteli Assist) handles market data, Orchestrator decisions and risk, trade tracking and the dashboards. **AIAD** is the local AI app. Both run inside WSL Ubuntu-22.04 under systemd on Windows machines.
 MarketMind is decision support only: **the system never places, modifies or cancels a broker order.**
 
-New session? Read in this order: this file → `docs/CURRENT_STATE.md` → `docs/AGENT_GUIDE.md` →
+New session? Read in this order: this file → `docs/COMMANDS.md` (the one verified command list) → `docs/CURRENT_STATE.md` → `docs/AGENT_GUIDE.md` →
 `docs/BOARD.md` (status block + your tickets). Deeper: `docs/PROJECT_CONTEXT.md`, `docs/ARCHITECTURE.md`,
 `docs/DECISIONS.md`, `docs/ROADMAP.md`, `docs/OPERATIONS.md`, `docs/PROCESS.md`,
 `docs/audit/2026-10/FINAL-VERDICT.md`. Moving to a new machine: `docs/MIGRATION_CHECKLIST.md`.
@@ -87,8 +87,7 @@ has two acceptance checks: FUNCTIONAL (works, correct data) and UX (a trader fin
 from stale); both must pass. Mission detail:
 `docs/missions/2026-10-ui-quality-mission.md`.
 1. Read the board and `git status`, then claim the ticket in `docs/BOARD.md`.
-2. Change code with tests that fail on the old behaviour, and run the affected suites. Commands are in
-   `docs/AGENT_GUIDE.md`.
+2. Change code with tests that fail on the old behaviour, and run the affected suites. Commands are in `docs/COMMANDS.md` (the only command list; edit it when a command changes).
 3. Commit by explicit path. A push to `develop` runs `scripts/dev-gate.sh`: by default it runs syntax checks only;
    `DEV_GATE_TESTS=1` opts into the changed-area suites. A push to `main` runs the full release gate. Pushing to
    `develop` never substitutes for that release gate. `git push origin product-review-2026-10:develop` used to run it

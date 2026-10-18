@@ -37,36 +37,8 @@ other agent is unavailable, take it over and note the reassignment on the board.
 - **Status:** passing tests alone do not establish financial accuracy or permission for live alerts. Report
   failures honestly.
 
-## Commands (WSL commands run from PowerShell; Git Bash mangles `/mnt` paths and `$`)
-`<repo>` is `/mnt/c/DONOTDELETE/MarketMind` on the live laptop LAPTOP-33V4IGM1 (the WSL path of your checkout elsewhere);
-the venv is `/opt/mia/.venv` (= `/opt/marketmind/mia/.venv`).
-```powershell
-# Python suites (the gate's venv)
-wsl.exe -d Ubuntu-22.04 -- bash -c "cd <repo>/mia && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider orchestrator/tests trade_tracker/tests insight_data/tests signal_engine/tests"
-# Athena (run from its folder inside WSL)
-wsl.exe -d Ubuntu-22.04 -- bash -c "cd <repo>/mia/athena/app/ai && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests"
-# Dashboard JS
-node --test mia/tests/*.js
-# Client Vitest (one file or omit the path to run all tests)
-cd <repo>/mia/athena/app/client; npm test -- --run tests/<file>.test.js
-# Ops / PowerShell policy
-wsl.exe -d Ubuntu-22.04 -- bash -c "cd <repo> && /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops"
-# Everything, on an exact commit (what the pre-push hook runs; ~10-20 min)
-wsl -d Ubuntu-22.04 -- bash <repo>/scripts/release-gate.sh HEAD
-# Board summary after board edits
-py -3 scripts/tasks.py
-```
-- **Client Vitest** runs from the client directory with its installed Node dependencies.
-- **WSL one-liners:** use script files in the session scratchpad or `scripts/.tmp_*.sh`, and delete them afterwards.
-
-## Release flow
-1. Commit by path.
-2. `git push origin product-review-2026-10:develop`. The gate runs; pass is required.
-3. Push `product-review-2026-10:main` and `product-review-2026-10:product-review-2026-10`.
-4. The user clicks Update MarketMind on the live machine, outside 08:15–15:45 IST.
-
-Optional dev deploy: `git branch -f develop <commit>`, then `wsl -d Ubuntu-22.04 -u root -- marketmind update develop`
-(this deploys the LOCAL develop ref).
+## Commands and release flow
+Commands live in one place: [`docs/COMMANDS.md`](COMMANDS.md) (verified on the live PC, kept current; do not copy commands here).
 
 ## Shared skills (from `mia/SKILL.md`)
 - **peer-code-review:** before IN REVIEW or DONE.

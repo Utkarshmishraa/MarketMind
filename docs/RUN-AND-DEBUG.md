@@ -73,21 +73,9 @@ that has not fired for its period + 5 minutes (advisory, never a restart).
 
 The PowerShell behind them is in `scripts/` (shared helpers in `scripts/MarketMind-Shared.ps1`).
 
-## 3. Everyday commands (PowerShell)
+## 3. Everyday commands
 
-| Goal | Command |
-|---|---|
-| Health of every service | `wsl -- marketmind health` |
-| Full read-only check with a report | `wsl -u root -- marketmind verify` (`/var/log/marketmind/verify/`) |
-| Which units run | `wsl -- marketmind status` |
-| Start / restart / stop all | `wsl -u root -- marketmind start` / `restart` / `stop` (outside the freeze) |
-| Restart one service | `wsl -u root -- systemctl restart mia-orchestrator` (outside the freeze) |
-| Live logs | `wsl -- marketmind watch mia` · `wsl -- marketmind watch aiad` |
-| Last lines of one unit | `wsl -u root -- journalctl -u mia-athena -n 100 --no-pager` |
-| Logs of a past day | `wsl -u root -- marketmind logs show --day 2026-10-08 --service athena` |
-| What logs exist | `wsl -u root -- marketmind logs coverage` |
-| Watchdog incidents | `wsl -- marketmind incidents`, then `wsl -- marketmind incident <file>` |
-| Freeze state now | `python3 scripts/mm_policy.py state` |
+The WSL systemd stack (`marketmind ...`, `systemctl`, `journalctl`) is retired: the app runs in Docker. Commands live in one place: [`docs/COMMANDS.md`](COMMANDS.md) (verified on the live PC, kept current; do not copy commands here).
 
 ## 4. Debugging: where to look
 
