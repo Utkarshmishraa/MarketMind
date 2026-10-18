@@ -339,7 +339,7 @@ for (const [width, height] of [[1536, 730], [1673, 908], [1280, 720], [1920, 108
     expect(f.frame.bottom, 'chart fits the screen').toBeLessThanOrEqual(height + 1);
     // T-1020 (owner 18 Oct): the chart column never shows its own scroll bar, and the controls fit one compact row
     expect(f.mainScroll, 'the chart column does not scroll').toBe('');
-    if (width >= 1366) expect(f.toolbar.height, 'chart controls fit one row from 1366 px (the owner's screens)').toBeLessThanOrEqual(40);
+    if (width >= 1366) expect(f.toolbar.height, 'chart controls fit one row from 1366 px (the owner screen sizes)').toBeLessThanOrEqual(40);
     // every explanatory text block sits below the chart
     for (const id of ['chart-v2-legend', 'chart-v2-readout', 'tf-reason', 'disclaimer']) {
       expect(f.texts[id], `${id} rendered`).toBeDefined();
