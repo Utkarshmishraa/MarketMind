@@ -7,6 +7,7 @@ $script = (Resolve-Path (Join-Path $PSScriptRoot '..\Snapshot-Retention.ps1')).P
 $lockName = "Global\MarketMind-RunDocker-t907-test-$PID"
 $base = Join-Path ([System.IO.Path]::GetTempPath()) ("mm-t907-" + [guid]::NewGuid().ToString('N'))
 $failures = @()
+$clock = '2026-10-18T16:30:00Z'   # T-1003: Sunday 22:00 IST, outside any hold, so the cases below do not depend on the real clock
 function Check([bool]$Condition, [string]$Message) { if (-not $Condition) { $script:failures += $Message } }
 
 function New-Case([string]$Name) {
@@ -24,6 +25,7 @@ function New-Snap([string]$Root, [string]$Stamp, [switch]$Complete, [switch]$Dri
     if ($Drill) { Set-Content -LiteralPath (Join-Path $dir 'DRILL_OK') -Value '{"ok": true}' }
 }
 function Invoke-Retention([string]$Root, [string[]]$Extra = @()) {
+    if ($Extra -notcontains '-Now') { $Extra = @('-Now', $script:clock) + $Extra }
     $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $script -SnapshotRoot $Root -LockName $lockName -LockWaitMinutes 0.02 @Extra 2>&1 | ForEach-Object { "$_" }
     return @{ Exit = $LASTEXITCODE; Out = ($out -join "`n") }
 }
@@ -108,6 +110,17 @@ try {
     try { $res = Invoke-Retention $r } finally { $held.ReleaseMutex(); $held.Dispose() }
     Check (($res.Exit -ne 0) -and ((Get-Stamps $r).Count -eq 2)) "locked: ran in parallel with the lock holder (exit $($res.Exit))"
     Check ((Get-Log $r)[-1].detail -match 'T-897') 'locked: the summary does not name the lock'
+
+    # 8. T-1003: started on a trading day inside 08:45-15:45 IST (late wake) -> skipped, nothing deleted, logged
+    $r = New-Case 'market-hours'
+    New-Snap $r '20261016-220001' -Complete -Drill
+    New-Snap $r '20261017-220002' -Complete -Drill
+    $res = Invoke-Retention $r @('-Now', '2026-10-19T04:30:00Z')   # Monday 10:00 IST (a trading day)
+    Check (($res.Exit -eq 0) -and ((Get-Stamps $r).Count -eq 2)) "market-hours: deleted during the session (exit $($res.Exit))"
+    Check ((Get-Log $r)[-1].event -eq 'skipped') 'market-hours: no skipped line in retention.jsonl'
+    # the same files after the close: the older copy goes
+    $res = Invoke-Retention $r @('-Now', '2026-10-19T10:30:00Z')   # Monday 16:00 IST
+    Check ((Get-Stamps $r).Count -eq 1) "market-hours: after the close the older copy was not deleted (exit $($res.Exit))"
 } finally {
     # remove the test's own junctions first (link only), then its temp folder
     Get-ChildItem -LiteralPath $base -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue |

@@ -25,7 +25,9 @@ param(
     [ValidateRange(1, 365)] [int]$Keep = 1,
     [switch]$DryRun,
     [double]$LockWaitMinutes = 20,
-    [string]$LockName = 'Global\MarketMind-RunDocker'
+    [string]$LockName = 'Global\MarketMind-RunDocker',
+    [string]$Now = '',            # T-1003: fixed clock for tests (ISO 8601); empty = now
+    [string]$CalendarFile = ''
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
@@ -84,6 +86,17 @@ try {
     if (Test-IsLink $rootItem) { throw "T-907: the snapshot root $SnapshotRoot is a symlink or junction; retention refuses to work through it" }
     $rootPath = $rootItem.FullName
     $log = Join-Path $rootPath 'retention.jsonl'
+    # T-1003: the same market-hours hold as the snapshot (one rule, MarketHoursHold.ps1): a late wake never deletes
+    # during the session; the next night's run cleans up
+    . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
+    if (-not $CalendarFile) { $CalendarFile = Join-Path $PSScriptRoot '..\..\mia\config\market_calendar.json' }
+    $hold = Get-MarketHoursHold -Now $Now -CalendarFile $CalendarFile
+    if ($hold.Held) {
+        $reason = "started at $($hold.Clock) IST on trading day $($hold.Day), inside the 08:45-15:45 hold; nothing deleted, the next night's run cleans up"
+        Add-Content -LiteralPath $log -Value ([ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); event = 'skipped'; reason = $reason; clock_ist = $hold.ClockIst; calendar = $hold.Calendar } | ConvertTo-Json -Compress) -Encoding utf8
+        Write-Host "Snapshot retention skipped: $reason"
+        exit 0
+    }
     $lock = Enter-RunDockerLock -Action 'snapshot-retention' -WaitMinutes $LockWaitMinutes -Name $LockName
     try {
         # listed only after the lock is held: no snapshot can be half-written now
