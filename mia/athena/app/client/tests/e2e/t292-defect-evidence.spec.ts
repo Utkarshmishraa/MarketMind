@@ -105,6 +105,10 @@ test('FT-38 System renders an Insight healthy service result', async ({page}) =>
   await expect(page.locator('[data-system-section="services"]'), 'T-1022: open without a click').toHaveAttribute('open', '');
   await expect(page.locator('main')).toContainText('Insight');
   await expect(page.getByRole('listitem', {name: 'SIMULATED local runtime probe healthy'})).toBeVisible();
+  // T-1022: the sections load independently; end only after every read settled (a late request otherwise ran its mocked
+  // route callback after the test ended: 'Test ended while running route callback')
+  await expect(page.getByText('Checking nightly jobs…')).toHaveCount(0);
+  await expect(page.getByText('Loading settings…')).toHaveCount(0);
 });
 
 test('FT-40 carried-event label and date observation', async ({page}, info) => {
