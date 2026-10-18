@@ -7,9 +7,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 DOCKER_RUNNER = ROOT / "deploy" / "docker" / "Run-Docker.ps1"
-EXPECTED_SERVICES = {"client", "athena", "orchestrator", "tracker", "insight-data", "signal-engine", "scheduler", "aiad"}
+EXPECTED_SERVICES = {"client", "athena", "orchestrator", "tracker", "insight-data", "signal-engine", "scheduler", "aiad", "aiad-web"}
 # T-795: AIAD is a separate application (its own logging and runtime); the MIA Python-service rules do not apply to it.
-NOT_MIA_PYTHON = {"client", "aiad"}
+NOT_MIA_PYTHON = {"client", "aiad", "aiad-web"}   # T-1015: aiad-web is AIAD's Next.js page
 
 
 def load_compose():
@@ -21,7 +21,9 @@ def test_docker_publishes_only_the_loopback_app_and_no_wifi_gateway():
     services = load_compose()["services"]
     assert set(services) == EXPECTED_SERVICES
     assert services["client"]["ports"] == ["127.0.0.1:3300:3000"]
-    assert all("ports" not in service for name, service in services.items() if name != "client")
+    # T-1015 (owner 18 Oct): the AI app's own page, loopback only like the app; nothing else is published
+    assert services["aiad-web"]["ports"] == ["127.0.0.1:3100:3100"]
+    assert all("ports" not in service for name, service in services.items() if name not in {"client", "aiad-web"})
     assert not any("MARKETMIND_DOCKER_PORT" in str(service) for service in services.values())
     assert not any("gateway" in name.lower() for name in services)
 
@@ -88,7 +90,8 @@ def test_kite_services_have_outbound_network_without_publishing_api_ports():
     assert set(services["signal-engine"]["networks"]) == {"backend", "kite-egress"}
     assert set(services["orchestrator"]["networks"]) == {"backend", "kite-egress"}
     assert services["tracker"]["networks"] == ["backend"]
-    assert all("ports" not in services[name] for name in EXPECTED_SERVICES - {"client"})
+    assert set(services["aiad-web"]["networks"]) == {"backend", "host-ingress"}   # T-1015: no egress
+    assert all("ports" not in services[name] for name in EXPECTED_SERVICES - {"client", "aiad-web"})
 
 
 def test_services_use_private_network_health_checks_and_bounded_logs():

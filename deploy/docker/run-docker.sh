@@ -126,7 +126,7 @@ build_context() {  # unpack mia/ plus the UI's runtime docs at $sha into $CONTEX
         docs="$(git -C "$REPO_ROOT" ls-tree -r --name-only "$sha" -- docs/BOARD.md docs/designs \
             | grep -E '^docs/BOARD\.md$|^docs/designs/ux-register\.json$|^docs/designs/[^/]+\.md$|^docs/designs/design-system/tokens\.json$' || true)"
         # shellcheck disable=SC2086 # docs is a newline-separated list of committed paths without spaces
-        git -C "$REPO_ROOT" archive --format=tar "$sha" -- mia aiad/src aiad/pyproject.toml $docs | tar -x -C "$root"   # T-795: + AIAD
+        git -C "$REPO_ROOT" archive --format=tar "$sha" -- mia aiad/src aiad/pyproject.toml aiad/apps/web $docs | tar -x -C "$root"   # T-795: + AIAD
         mkdir -p "$root/mia/docs"
         [[ ! -f "$root/docs/BOARD.md" ]] || cp "$root/docs/BOARD.md" "$root/mia/docs/"
         [[ ! -d "$root/docs/designs" ]] || cp -R "$root/docs/designs" "$root/mia/docs/"
