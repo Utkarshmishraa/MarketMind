@@ -42,6 +42,12 @@ IMPLEMENTATION_FILES = (
     "replay_lab/backtest/incremental.py", "insight_data/options.py",
 )
 STATUSES = ("PUBLISHED_PRIOR", "UNPROVEN", "DISABLED")
+# T-1063 (found live 19 Oct: adding the sample_trades table here changed the version, so every stored result read as
+# stale and the Backtest page was empty for a day): of THIS file only the parts that change a cell or a verdict are
+# fingerprinted (how the strategy library is read and which settings feed the version); the store class, the example
+# trades and the run bookkeeping change no result.
+VERSIONED_HERE = ("IMPLEMENTATION_FILES", "STATUSES", "VERSIONED_HERE", "load_strategies", "_verdict_inputs",
+                  "implementation_version", "gate_config_version", "_versioned_source")
 
 CELL_COLUMNS = ("scope", "symbol", "family", "side", "regime_key", "layer", "config_version", "n", "t1_rate",
                 "expectancy", "ci_low", "ci_high", "p_value", "stressed_expectancy", "max_dd", "max_dd_r",
@@ -156,8 +162,29 @@ def implementation_version(source_root: Path | None = None) -> str:
     digest = sha256(b"marketmind-implementation-v1\n")
     for name in IMPLEMENTATION_FILES:
         digest.update(name.encode() + b"\n")
-        digest.update(sha256((root / name).read_bytes()).digest())
+        raw = (root / name).read_bytes()
+        if name == "replay_lab/backtest/gate_store.py":   # T-1063: only the result-changing parts of this file
+            raw = _versioned_source(raw)
+        digest.update(sha256(raw).digest())
     return digest.hexdigest()
+
+
+def _versioned_source(raw: bytes) -> bytes:
+    """The source of the VERSIONED_HERE top-level definitions of gate_store.py, in VERSIONED_HERE order (comments
+    outside them, the store class and the example-trade picker are left out). A definition that disappears is an error."""
+    import ast
+    text = raw.decode("utf-8").replace("\r\n", "\n")   # a Windows checkout and the image hash the same
+    found: dict[str, str] = {}
+    for node in ast.parse(text).body:
+        names = ([node.name] if isinstance(node, (ast.FunctionDef, ast.ClassDef)) else
+                 [t.id for t in getattr(node, "targets", []) if isinstance(t, ast.Name)])
+        for name in names:
+            if name in VERSIONED_HERE:
+                found[name] = ast.get_source_segment(text, node) or ""
+    missing = [n for n in VERSIONED_HERE if n not in found]
+    if missing:
+        raise OSError(f"gate_store.py is missing versioned definitions: {missing}")
+    return "\n".join(found[n] for n in VERSIONED_HERE).encode("utf-8")
 
 
 def gate_config_version(config_dir: Path | None = None, source_root: Path | None = None) -> str:

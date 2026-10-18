@@ -47,7 +47,7 @@ export const fetchContextConfig = o => insightGet('context', null, o);
 export const DEFAULT_RENDERERS = {
   lab: ({ symbols, session, now }) => <StrikeLabTab key={symbols.join('|')} symbols={symbols} session={session} now={now} />,
   smartOi: ({ symbol, session, now }) => <SmartOiTab initialSymbol={symbol} session={session} now={now} />,
-  pvo: ({ symbol, session, now }) => <PriceVsOiTab key={symbol} initialSymbol={symbol} session={session} now={now} />,
+  pvo: ({ symbol, session, now, pvo }) => <PriceVsOiTab key={symbol} initialSymbol={symbol} session={session} now={now} link={pvo && pvo.symbol === symbol ? pvo : null} />,
   optionChart: ({ request, atm, session, now, onOpenChart }) => <OptionChartTab request={request} atm={atm} session={session} now={now} onOpenChart={onOpenChart} />,
   indexChart: ({ symbol, session, now }) => <IndexChartTab initialSymbol={symbol} session={session} now={now} />,
   confluence: ({ symbol, session, now, onOpenChart, compact = false }) => <OptionConfluenceTab key={symbol} initialSymbol={symbol} session={session} now={now} onOpenChart={onOpenChart} compact={compact} />,
@@ -62,7 +62,7 @@ export default function MarketInsightV2({ initial = {}, renderers = DEFAULT_REND
   const [symbol, setSymbol] = useState(initial.index || 'NIFTY');
   const [q, setQ] = useState(initial.q || (initial.strike ? 'q3' : 'q1'));
   const [strike, setStrike] = useState(initial.strike || null);
-  const [drawer, setDrawer] = useState(null);
+  const [drawer, setDrawer] = useState(initial.pvo ? 'pvo' : null);   // T-1062: an alert link opens Price vs OI
   const [chartRequest, setChartRequest] = useState(null);
   const [ui, setUi] = useState({ bandWhy: '', aWhy: false, term: '', tour: 0, learn: false });
   const [now, setNow] = useState(() => Date.now());
@@ -119,14 +119,14 @@ export default function MarketInsightV2({ initial = {}, renderers = DEFAULT_REND
   [chartRequest, symbol, strikeKey]);
   return (
     <StaleAfterContext.Provider value={staleAfter}>
-      <MarketInsightV2View {...{ symbol, symbols, pair, q, strike, drawer, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter, layoutToggle }}
+      <MarketInsightV2View {...{ symbol, symbols, pair, q, strike, drawer, chartRequest: optionRequest, ui, now, actions, renderers, staleAfter, layoutToggle }} pvoLink={initial.pvo ? { ...initial.pvo, symbol: initial.index } : null}
         data={{ config, catalogue, session, indices, provider, oi, atm, smartMoney, chain, decision }} testStatus={testStatus} />
     </StaleAfterContext.Provider>
   );
 }
 
 /** Pure render of the v2 page from the polled queries (the tests render this with fixtures). */
-export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, chartRequest = null, ui, now, actions, renderers = DEFAULT_RENDERERS, data, staleAfter = null, testStatus = null, layoutToggle = null }) {
+export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, chartRequest = null, ui, now, actions, renderers = DEFAULT_RENDERERS, data, staleAfter = null, testStatus = null, layoutToggle = null, pvoLink = null }) {
   const sess = data.session?.data || null;
   const cfg = data.config?.data || null;
   const entry = atmEntry(data.atm?.data, symbol);
@@ -151,7 +151,7 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
   const tourTarget = ui.tour ? TOUR[ui.tour - 1].target : null;
   const optionDated = oiData?.timestamp && today && istDate(oiData.timestamp) !== today ? istDate(oiData.timestamp) : null;
   const mainQuery = id => ({ q1: data.oi, q2: data.atm, q3: data.chain, q4: data.atm, q5: data.indices, ref: data.decision }[id]);
-  const ctx = { symbol, symbols, pair, session: sess, now, staleAfter, config: cfg, data, entry, lotSize, walls,
+  const ctx = { symbol, symbols, pair, session: sess, now, staleAfter, config: cfg, data, entry, lotSize, walls, pvoLink,
     frozen, expiry, baselineText, windowText, strike, learn: ui.learn, aWhy: ui.aWhy, tourTarget, actions, renderers, mainQuery };
   const View = QUESTION_VIEWS[q] || QUESTION_VIEWS.q1;
   const rootRef = useInfoDismiss();
@@ -262,7 +262,7 @@ export function drawerBody(id, ctx, chartRequest) {
   if (id === 'matrix') return <AtmSignalsTable {...(data.atm || {})} session={session} now={now} onOpenChart={actions.openChart} initialSymbol={symbol} />;
   if (id === 'lab') return renderers.lab({ symbols, session, now });
   if (id === 'smartOi') return renderers.smartOi({ symbol, session, now });
-  if (id === 'pvo') return renderers.pvo({ symbol, session, now });
+  if (id === 'pvo') return renderers.pvo({ symbol, session, now, pvo: ctx.pvoLink || null });
   if (id === 'optionChart') {
     return renderers.optionChart({ request, atm: data.atm, session, now, onOpenChart: actions.openChart });
   }

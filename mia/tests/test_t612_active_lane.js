@@ -101,7 +101,8 @@ test('Ended today: one row per idea, in the time order it FIRST fired (stable ac
   assert.deepEqual(ended[2].flags, ['PAPER']);
   assert.ok(ended.every(r => r.tier === 'info' && !r.alerts.length && !/₹/.test(r.metric)), 'silent, no P&L');
   assert.equal(lane(d, 'active').rows.some(r => r.ideaId === 'i-paper'), false, 'Q8: never Active');
-  assert.equal(lane(d, 'ended').title, 'Ended today · 2 lapsed · 1 rejected');
+  assert.equal(lane(d, 'ended').title, 'Ended');
+  assert.equal(lane(d, 'ended').summary, '2 lapsed · 1 rejected');   // owner 19 Oct: counts on the results line
   for (let i = 0; i < 3; i += 1) {   // a poll that returns the history in another order never reorders the lane
     const s = src(); s.history = s.history.slice().reverse();
     assert.deepEqual(lane(M.buildDesk(s, {now: NOW + i * 15000}), 'ended').rows.map(r => r.key), ['end:i-H1', 'end:i-H2', 'end:i-paper']);

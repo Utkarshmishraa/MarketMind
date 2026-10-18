@@ -318,3 +318,36 @@ on the candles (only idea / your-trade lines are named; the 3 levels nearest the
 notes under the chart are one row (readout, legend cut with an ellipsis, the table button, a folded "About · not a
 signal"), so nothing is cut off and the chart keeps its height. `t610` now checks the folded About line instead of the
 disclaimer text (that moved into it; `t1051` opens it).
+
+T-1019 (19 Oct 2026): Performance uses three vertical card columns at 1366x768 and 1673x908,
+with each desktop card independently scrollable to preserve all figures without page scrolling.
+390x844 uses one scrolling column; prevent the Performance section shrinking into the footer.
+The imported captures were inspected; regenerate against current develop to capture the current shell
+and the corrected phone layout, then inspect before accepting. Fixed-clock SIMULATED figures only.
+Accepted after inspecting all six regenerated images: T-1018 performance-tab and T-1019
+performance-columns at 1366x768 and 1673x908 now show all six card headings in three
+columns, using the current develop summary spacing. Their 390x844 captures retain the
+single-column mobile scroller and show no footer overlap; cards are reached by scrolling.
+T-1018 baselines change because its tab-switch test renders the same Performance layout.
+
+T-1057 (19 Oct 2026): replace literal colours in StockAnalysisModal, StockDecisionPanel,
+LegacySettingsPage and PortfolioPage with the Dashboard's shared semantic tokens. Gains use
+--buy-text, losses --sell-text, warnings --watch-text and errors --danger. Translucent accents
+use color-mix so variable colours do not inherit invalid hex opacity suffixes. New fixed-clock,
+fully mocked captures cover Portfolio with imported gain/loss rows, the loaded stock popup and
+its decision panel, and legacy Settings at 1366x768 and 1673x908. Existing Portfolio captures
+may change where the allocation chart or older actions used literal colours. Inspect regenerated
+images before acceptance; layout and all fixture amounts must remain unchanged.
+Legacy Settings is retired behind the /settings -> /system redirect. Its T-1057 captures
+use a browser fixture that bundles the actual LegacySettingsPage and global CSS in memory
+(Vite configuration/env-file loading disabled), selects Broker Connections, and mocks every
+backend request. No production route is added. Solid accent buttons use a subdued 20% tint
+over --surface so --text retains readable contrast (axe caught the initial pale-blue fill).
+Accepted after inspecting all six T-1057 images individually: portfolio-1366x768 and
+portfolio-1673x908 preserve the SIMULATED +75 / -20 holdings, show gain blue and loss
+orange, with readable tinted action buttons. stock-analysis-1366x768 and -1673x908
+show the loaded decision panel, orange -1.5% day change, blue +75 holding P&L,
+slate metric surfaces and amber caution text. legacy-settings-1366x768 and -1673x908
+show the actual Broker Connections component on shared slate surfaces, muted text and
+blue account action; UTF-8 punctuation and icon render correctly. These are new baseline
+coverage for the four older components, not a refresh to hide any existing layout diff.

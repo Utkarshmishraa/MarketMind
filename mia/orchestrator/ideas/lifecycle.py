@@ -73,6 +73,7 @@ class Idea:
     silent_reasons: dict[str, dict] = field(default_factory=dict)
     exit_state: dict = field(default_factory=dict)  # option exit management: initial stop, peak, trailing notices
     follows_idea_id: str | None = None  # a positional follow-up: the closed Flash idea it follows (a link, not a merge)
+    score_parts: dict = field(default_factory=dict)   # T-1061: the setup score's parts (equity ideas); {} when unscored
 
     def emit(self, type_: str, at: datetime, price: float | None, **detail) -> IdeaEvent:
         # T-574: an unknown price (e.g. a WATCHLIST event with no option quote) stays None instead of crashing round()
@@ -209,7 +210,7 @@ def _followup(flash: Idea, entry: float, entry_at: datetime, session: date, prev
                               f"{'low' if buy else 'high'} {trend_level:,.2f}",
                               f"follows Flash idea {flash.idea_id}, {closed_how}"
                               f" ({closed.detail.get('return_pct', 0.0):+.2f}%)"],
-                     opened_session=session, score=flash.score, follows_idea_id=flash.idea_id)
+                     opened_session=session, score=flash.score, follows_idea_id=flash.idea_id, score_parts=dict(flash.score_parts or {}))
     idea.events[0].detail.update(follows_idea_id=flash.idea_id, flash_entry=flash.entry, flash_stop=flash.stop,
                                  flash_loss_pct=closed.detail.get("return_pct"), trend_level=trend_level,
                                  ema50=round(prev_ctx.ema50, 2), flash_exit=closed.type,

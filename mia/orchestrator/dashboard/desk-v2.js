@@ -430,8 +430,11 @@
     const capLine = el('button', 'dv-capline'); capLine.type = 'button'; capLine.hidden = true;
     capLine.addEventListener('click', () => { ui.capOpen = !ui.capOpen; render(true); });
     rows.id = `dv-lanerows-${def.id}`; if (fold) fold.setAttribute('aria-controls', rows.id);
-    lane.append(head, empty, rows, more, capLine); list.appendChild(lane);
-    laneEls.set(def.id, {lane, head, ht, hn, fold, rows, empty, more, capLine, nodes: new Map(), virtual: false, data: []});
+    // owner 19 Oct: Ended's counts are a results line under the head (the head stays one line and never covers a row)
+    const sumLine = def.id === 'ended' ? el('p', 'dv-lanesum') : null;
+    if (sumLine) { sumLine.hidden = true; sumLine.dataset.testid = 'ended-summary'; }
+    lane.append(head, ...(sumLine ? [sumLine] : []), empty, rows, more, capLine); list.appendChild(lane);
+    laneEls.set(def.id, {lane, head, ht, hn, fold, rows, empty, more, capLine, sumLine, nodes: new Map(), virtual: false, data: []});
   }
   // Flood mode (alert_stats.flood) and alerts that belong to no row: one line above the lanes; CRITICAL is never grouped.
   const alertLine = el('div', 'dv-alertline'); alertLine.hidden = true; alertLine.setAttribute('role', 'status');
@@ -1033,6 +1036,7 @@
       setAttr(L.lane, 'data-phone-hidden', phone && phoneLaneTab(lane.id) !== ui.phoneTab ? '1' : '0');
       let rows = lane.rows;
       setText(L.ht, lane.title || '');   // TEST: the replay day shown (rehearsal 9 Oct)
+      if (L.sumLine) { setText(L.sumLine, lane.summary || ''); hide(L.sumLine, !lane.summary); }
       // T-606: a folded right-column section still says how many of its rows carry an open CRITICAL / ACTION alert
       const foldedAlerts = L.lane.dataset.folded === '1' ? lane.rows.filter(r => (r.alerts || []).some(g => !isAcked(g) && (g.tier === 'critical' || g.tier === 'action'))).length : 0;
       setText(L.hn, (lane.hidden ? `${lane.rows.length} of ${lane.total}` : String(lane.total))
@@ -1420,7 +1424,8 @@
     if (dec) l2.appendChild(dec);
     if (whyText) head.appendChild(whyText);
     const side = el('div', T ? 'dv-side dv-aside' : 'dv-side');   // T-886 step 10: the aside (AI line, events, context)
-    side.append(eventsCard(row), contextCard(row));
+    const sc = scoreCard(row);   // T-1061: how the idea's score is made (equity ideas with stored parts)
+    side.append(...(sc ? [sc] : []), eventsCard(row), contextCard(row));
     body.append(flow, side);
     // T-546: in the three-column centre the side cards sit UNDER the steps, so the AI assistant panel (desk-ai.js attaches it
     // to .dv-side on its own tick) is carried into the new side column before the T-527 scroll restore; otherwise the
@@ -1954,6 +1959,25 @@
     open.forEach(a => { const o = el('option', null, `${a.name} · ${a.side} ${a.quantity ?? ''} @ ${price(a.avg_price)}`); o.value = a.position_id; sel.appendChild(o); });
     const go = btn('Link position', 'dv-btn-pri dv-btn-small', () => postLink(row.src.link_id, 'enter', {position_id: sel.value, note: ''}, state));
     box.insertBefore(sel, state); box.insertBefore(go, state);
+  }
+  // T-1061 (owner 19 Oct, from the friend's confluence radar): the idea's setup score and each part as a bar (points of
+  // its maximum), from the parts the engine stored with the idea. Read-only; the weights are UNCALIBRATED and say so.
+  function scoreCard(row) {
+    const s = row.idea && row.idea.score_parts;
+    const parts = s && Array.isArray(s.parts) ? s.parts : [];
+    if (!parts.length) return null;
+    const card = el('section', 'dv-card dv-score'); card.dataset.testid = 'score-card';
+    card.appendChild(el('h3', null, `Score ${num(s.total) ? s.total.toFixed(1) : '—'} / 100 · how it is made`));
+    parts.forEach(p => {
+      const line = el('div', 'dv-scorerow'); line.dataset.part = p.id;
+      const bar = el('span', 'dv-scorebar'), fill = el('i');
+      fill.style.width = `${num(p.max) && p.max > 0 ? Math.max(0, Math.min(100, (p.points / p.max) * 100)) : 0}%`;
+      bar.appendChild(fill);
+      line.append(el('span', 'dv-scorelabel', p.label), bar, el('span', 'num', `${num(p.points) ? p.points.toFixed(1) : '—'} / ${p.max}`));
+      card.appendChild(line);
+    });
+    card.appendChild(el('p', 'dv-note', s.basis || 'UNCALIBRATED weights'));
+    return card;
   }
   function eventsCard(row) {
     const card = el('section', 'dv-card'); card.appendChild(el('h3', null, "This row's events"));

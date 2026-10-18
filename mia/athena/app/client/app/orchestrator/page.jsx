@@ -64,7 +64,8 @@ export default function OrchestratorPage() {
           className="insight-embed-frame"
           src={url}
           title="Market Orchestrator dashboard"
-          loading="lazy"
+          /* T-864: no loading="lazy". The Desk is this page's main content; a lazy frame stayed about:blank (a black
+             content area) whenever the browser treated the tab as not visible, until something scrolled or refocused it. */
           allow="autoplay"
         />
       ) : null}

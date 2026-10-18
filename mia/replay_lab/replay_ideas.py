@@ -50,11 +50,27 @@ def members(*, as_of: datetime | None = None) -> dict[str, dict]:
     return {r["symbol"]: r for r in rows}
 
 
+def option_file(name: str) -> tuple[Path | None, bool]:
+    """T-1030: where a contract's bars are and whether they are 1-minute. The replay's own 5-minute download
+    (universe/options/) first, then the recorded 1-minute bars (universe/options_minute/, the layout the backtest and the
+    recorder write; the alert check found 61 OPTION_HISTORY_MISSING on 15-16 Oct because only options/ was read)."""
+    from replay_lab.backtest import file_name
+    five = UNIVERSE / "options" / f"{name}.json"
+    if five.exists():
+        return five, False
+    minute = UNIVERSE / "options_minute" / f"{file_name(name)}.json"
+    return (minute, True) if minute.exists() else (None, False)
+
+
 def option_bars(tradingsymbols: set[str], contracts) -> dict[int, list[Bar]]:
+    from replay_lab.backtest.engine import resample   # one session-aligned resampler (backtest and replay)
     by_symbol = {c.tradingsymbol: c for c in contracts}
     out = {}
     for name in tradingsymbols:
-        bars = _load(UNIVERSE / "options" / f"{name}.json")
+        path, minute = option_file(name)
+        bars = _load(path) if path else []
+        if bars and minute:
+            bars = resample(bars, 5)
         if bars and name in by_symbol:
             out[by_symbol[name].instrument_token] = bars
     return out
@@ -229,7 +245,7 @@ async def run(sessions: list[date], fetch_missing: bool = True, persist: bool = 
             contracts_by_symbol[symbol] = dated_contracts
             contracts = {c.tradingsymbol: c for rows in dated_contracts.values() for c in rows}.values()
             contracts = list(contracts)
-            cached = {c.tradingsymbol for c in contracts if (UNIVERSE / "options" / f"{c.tradingsymbol}.json").exists()}
+            cached = {c.tradingsymbol for c in contracts if option_file(c.tradingsymbol)[0] is not None}
             found += simulate_options(symbol, daily[symbol], five, simulated, dated_contracts,
                                       option_bars(cached, contracts), params, record, contexts=contexts[symbol])
         return found

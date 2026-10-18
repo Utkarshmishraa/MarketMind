@@ -33,7 +33,7 @@ function Examples({ ex }) {
         <td>{[t.entry, t.stop, t.t1].map(v => (v == null ? '—' : Number(v).toFixed(2))).join(' · ')}{option ? ' (premium)' : ''}</td>
         <td className={t.kind === 'loss' ? styles.loss : styles.gain}>{RESULT[t.outcome] || t.outcome}{t.exit_reason ? ` · ${String(t.exit_reason).toLowerCase().replace(/_/g, ' ')}` : ''}</td>
         <td className={t.net_rupees < 0 ? styles.loss : styles.gain}>{rupees(t.net_rupees)}</td>
-        <td><a className={styles.jump} href={chartLink(option ? { symbol: t.symbol } : { symbol: t.symbol, entry: t.entry, stop: t.stop, targets: [t.t1] }, t.entry_at, 'backtest trade')}>Chart ↗</a></td>
+        <td><a className={styles.jump} href={chartLink(option ? { symbol: t.symbol, contract: t.contract, strike: t.strike, option_type: /(CE|PE)$/.exec(String(t.contract))?.[1] || '' } : { symbol: t.symbol, entry: t.entry, stop: t.stop, targets: [t.t1] }, t.entry_at, 'backtest trade')}>Chart ↗</a></td>
       </tr>;
     })}</tbody>
   </table></div>;
@@ -62,6 +62,7 @@ export default function BacktestFamilies() {
     {!error && !data ? <p role="status" className={styles.note}>Loading backtest results…</p> : null}
     {data && data.state === 'UNAVAILABLE' ? <p role="status" className={styles.note}>Backtest results unavailable: {data.reason}</p> : null}
     {data && data.state === 'EMPTY' ? <p role="status" className={styles.note}>The latest run has no family results.</p> : null}
+    {data && data.state === 'OLDER_VERSION' ? <p role="status" className={styles.problem} data-testid="backtest-older">OLDER VERSION · {data.older_note}</p> : null}
     {rows.length ? <div className={styles.tableWrap}><table className={styles.table}>
       <thead><tr><th scope="col">Idea family</th><th scope="col">Side</th><th scope="col">Trades</th><th scope="col" title="Average net rupees per modelled trade after modelled costs">Net per trade</th><th scope="col" title="Share of trades that reached the first target">Target 1 hit</th><th scope="col">Status</th><th scope="col">Sessions</th><th scope="col">Evidence</th></tr></thead>
       <tbody>{rows.map(r => <Fragment key={`${r.family}-${r.side}`}><tr data-family={r.family}>

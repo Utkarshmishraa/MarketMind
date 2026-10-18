@@ -115,4 +115,4 @@ def get_zerodha_dir() -> Path:
 
 def get_migrations_dir() -> Path:
     """SQL migration files directory (read-only, not auto-created)."""
-    return _PROJECT_ROOT / "data" / "migrations"
+    return _PROJECT_ROOT / "migrations"   # 19 Oct: shipped with the code, never under data/ (Docker mounts state over it)

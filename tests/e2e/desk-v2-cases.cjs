@@ -649,7 +649,7 @@ C('T-612', async () => {
         await sleep(150);
         // Ended today: folded by default; the strip's Ended count opens it; rows in first-fired order with label, time and reason
         assert.equal(await page.locator('.dv-lane[data-lane="ended"]').getAttribute('data-folded'), '1', `${tag}: Ended today is folded by default`);
-        assert.match(await page.locator('.dv-lane[data-lane="ended"] .dv-lanehead').textContent(), /Ended today · \d+ lapsed · \d+ rejected/, `${tag}: the fold head counts by label`);
+        assert.match(await page.locator('.dv-lane[data-lane="ended"] [data-testid="ended-summary"]').textContent(), /\d+ lapsed · \d+ rejected/, `${tag}: the fold head counts by label`);
         await page.locator('.dv-stagebtn[data-stage="ended"]').click();
         await page.waitForFunction(() => document.querySelector('.dv-lane[data-lane="ended"]').dataset.folded === '0');
         const order = async () => page.evaluate(() => window.MIA_DESK_V2.model().lanes.find(l => l.id === 'ended').rows.map(r => r.key).join());
@@ -2191,10 +2191,107 @@ C('T-1054', async () => {
       .catch(async e => { throw new Error(`${e.message} | asked ${asked} | lane: ${(await lane.textContent()).slice(0, 300)}`); });
     const text = await lane.textContent();
     assert.deepEqual(asked, [day], `T-1054 the picked day is read once: ${asked}`);
-    assert.match(text, new RegExp(`Ended ${day} · 1 stopped · 1 target`), `T-1054 the title counts wins and stops: ${text.slice(0, 200)}`);
+    assert.equal(await lane.locator('[data-testid="ended-summary"]').textContent(), '1 target · 1 stopped', 'T-1054 the results line counts wins and stops, results first');
+    const head = await lane.locator('.dv-lanehead').evaluate(h => ({h: h.getBoundingClientRect().height, t: h.querySelector('.dv-lanetitle').textContent}));
+    assert.ok(head.t === 'Ended' && head.h <= 30, `owner 19 Oct: the head stays one short line, never over the rows: ${JSON.stringify(head)}`);
     assert.match(text, /STOPPED/, 'T-1054 the stop is a row');
     assert.match(text, /held out of the alerts/, 'T-1054 an idea held out of the alerts is labelled');
     assert.equal(await lane.getAttribute('data-folded'), '0', 'T-1054 picking a day unfolds the lane');
+  } finally { await ctx.close(); }
+});
+
+C('T-1059', async () => {
+  // T-1059 / T-1062 (owner 19 Oct, from the friend's audit ledger): Review > Results by day rows show entry -> exit time and
+  // how long, the best move, and open the moment (an index option in Price vs OI at the entry minute). SIMULATED rows.
+  const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+  const page = await ctx.newPage();
+  page.on('pageerror', e => errors.push(`T-1059: ${e}`));
+  await page.route(u => u.pathname.endsWith('/api/orchestrator/session-outcomes'), route => route.fulfill({json: {session: '2026-10-16', as_of: '2026-10-16T10:30:00Z', note: 'SIMULATED',
+    summary: {counts: {triggered: 2, t1_before_stop: 1, stop_first: 1, entered: 2}, win_rate: 0.5, by_family: {}, by_reason: {}},
+    items: [
+      {idea_id: 'r0', symbol: 'FORCEMOT', tradingsymbol: 'FORCEMOT26OCT17750CE', family: 'STAGED_BREAKOUT', entry: 0, stop: 0, targets: [], outcome: 'NOT_ENTERED',
+       triggered_at: '2026-10-16 09:20:00+05:30', provenance: 'LIVE'},
+      {idea_id: 'r1', symbol: 'NIFTY', tradingsymbol: 'NIFTY26O2023150CE', strike: 23150, option_type: 'CE', family: 'STAGED_BREAKOUT', entry: 120, stop: 100, targets: [140],
+       outcome: 'T1_BEFORE_STOP', entry_at: '2026-10-16T10:15:00+05:30', exit_at: '2026-10-16T10:45:00+05:30', minutes_to_outcome: 30, mfe_r: 1.2, r_multiple: 0, provenance: 'LIVE'},
+      {idea_id: 'r2', symbol: 'IRFC', tradingsymbol: null, family: 'PULLBACK', entry: 77.69, stop: 80.4, targets: [75.75], outcome: 'STOP_FIRST',
+       entry_at: '2026-10-16T09:30:00+05:30', exit_at: '2026-10-16T11:00:00+05:30', minutes_to_outcome: 90, r_multiple: -1, provenance: 'LIVE'}]}}));
+  try {
+    await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+    await page.locator('.dv-viewseg button', {hasText: 'Review'}).click({timeout: 20000});
+    const nav = page.locator('.dv-rnav button[data-section="outcomes"]');
+    assert.match(await nav.textContent(), /Results by day/, 'T-1059 the section is named Results by day');
+    await nav.click();
+    const sec = page.locator('.dv-rsec[data-section="outcomes"]');
+    await page.waitForFunction(() => /IRFC/.test(document.querySelector('.dv-rsec[data-section="outcomes"]')?.textContent || ''), null, {timeout: 10000});
+    const rows = await sec.locator('details.dv-ritem > summary').evaluateAll(s => s.map(x => ({text: x.textContent, href: x.querySelector('a.dv-link')?.getAttribute('href')})));
+    const nifty = rows.find(r => /NIFTY26O2023150CE/.test(r.text)), irfc = rows.find(r => /IRFC/.test(r.text));
+    assert.match(nifty.text, /10:15 → 10:45 30 min/, `T-1059 entry -> exit and duration: ${nifty.text}`);
+    assert.match(nifty.text, /best \+1\.20 R/, 'T-1059 the best move is on the row');
+    assert.match(nifty.href, /^\/market-insight\?view=pvo&index=NIFTY&date=2026-10-16&strike=23150CE&at=10%3A15$/, `T-1062 index option -> Price vs OI: ${nifty.href}`);
+    assert.match(irfc.text, /09:30 → 11:00 1 h 30 min/, 'T-1059 a stop row shows its times too');
+    assert.match(irfc.href, /^\/chart\?symbol=IRFC&kind=stock&.*entry=77\.69/, `T-1059 a stock idea -> its chart with levels: ${irfc.href}`);
+    // owner 19 Oct: traded ideas lead; never-entered ideas fold into one line at the end
+    const order = await sec.locator('.dv-rlist > details.dv-ritem > summary strong').allTextContents();
+    assert.deepEqual(order.slice(0, 2), ['NIFTY26O2023150CE', 'IRFC'], `traded ideas lead: ${order}`);
+    const fold = sec.locator('[data-testid="never-entered"]');
+    assert.match(await fold.locator(':scope > summary').textContent(), /^1 idea never reached an entry/, 'never-entered ideas fold into one line');
+    assert.match(await fold.textContent(), /levels set at entry/, 'no 0.00 / 0.00 levels for an idea that never entered');
+  } finally { await ctx.close(); }
+});
+
+C('T-1060', async () => {
+  // T-1060 (owner 19 Oct, from the friend's decision matrix): Review > Why no alert, one row per idea family with ideas,
+  // alerts, what held the rest back and the backtest gate. SIMULATED rows.
+  const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+  const page = await ctx.newPage();
+  page.on('pageerror', e => errors.push(`T-1060: ${e}`));
+  await page.route(u => u.pathname.endsWith('/api/orchestrator/ideas/why-quiet'), route => route.fulfill({json: {session: '2026-10-16', state: 'OK', as_of: '2026-10-16T15:40:00+05:30', basis: 'SIMULATED',
+    families: [
+      {family: 'BREAKOUT', ideas: 20, alerted: 13, held: 7, held_by: {min_score: 7}, gate: null, verdict: '13 alerted; 7 held back (7 score below the minimum)'},
+      {family: 'PULLBACK', ideas: 5, alerted: 0, held: 4, held_by: {min_score: 4}, gate: {verdict: 'HOLD', code: 'REGIME_INELIGIBLE', mode: 'shadow'},
+       gate_text: "not proven in today's market type · shown only, not blocking", verdict: 'Nothing alerted: 4 held back (4 score below the minimum)'}]}}));
+  try {
+    await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+    await page.locator('.dv-viewseg button', {hasText: 'Review'}).click({timeout: 20000});
+    await page.locator('.dv-rnav button[data-section="quiet"]', {hasText: 'Why no alert'}).click();
+    const table = page.locator('.dv-rsec[data-section="quiet"] [data-testid="why-quiet"]');
+    await table.waitFor({timeout: 10000});
+    const pull = await table.locator('tr[data-family="PULLBACK"]').textContent();
+    assert.match(pull, /Pullback.*5.*0.*4.*not proven in today's market type · shown only, not blocking.*Nothing alerted: 4 held back/si, `T-1060 the quiet family says why in plain words: ${pull}`);
+    assert.match(await table.locator('tr[data-family="BREAKOUT"]').textContent(), /13 alerted; 7 held back/, 'T-1060 an active family shows alerts and held-back counts');
+  } finally { await ctx.close(); }
+});
+
+C('T-1061', async () => {
+  // T-1061 (owner 19 Oct, from the friend's confluence radar): the case file of an idea with a stored setup score shows
+  // the score and each part as a bar. Fixture ideas get SIMULATED parts.
+  const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+  const page = await ctx.newPage();
+  page.on('pageerror', e => errors.push(`T-1061: ${e}`));
+  const parts = {total: 72.3, basis: 'ideas.yaml equity.setup_score (UNCALIBRATED weights)', parts: [
+    {id: 'volume', label: 'Volume pace', points: 20, max: 30}, {id: 'trend', label: 'EMA20 > 50 > 200 in the trade direction', points: 25, max: 25},
+    {id: 'rsi', label: 'RSI near its centre', points: 11.3, max: 15}, {id: 'proximity', label: 'Close to the trigger', points: 12, max: 20},
+    {id: 'extreme', label: 'Near the long high', points: 4, max: 10}]};
+  await page.route(u => u.pathname.endsWith('/api/orchestrator/ideas') && !u.searchParams.has('session'), async route => {
+    const body = await (await route.fetch()).json().catch(() => ({items: []}));
+    const base = (body.items || []).length ? body.items : ['i-w1', 'i-25100', 'i-25150', 'i-25200', 'i-25250']   // the fixture's queue / waiting ideas
+      .map(id => ({idea_id: id, status: 'ACTIVE', symbol: 'NIFTY', kind: 'OPTION', events: []}));
+    body.items = base.map(i => ({...i, score: 72.3, score_parts: parts}));
+    return route.fulfill({json: body});
+  });
+  try {
+    await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+    await page.waitForSelector('#desk-v2 .dv-row', {timeout: 60000});
+    const keys = await page.$$eval('#desk-v2 .dv-lane[data-lane="approve"] .dv-row, #desk-v2 .dv-lane[data-lane="waiting"] .dv-row', rs => rs.map(r => r.dataset.key || ''));
+    let shown = false;
+    for (const key of keys.slice(0, 8)) {
+      await page.locator(`#desk-v2 .dv-row[data-key="${key}"]`).first().click();
+      if (await page.locator('[data-testid="score-card"]').first().isVisible().catch(() => false)) { shown = true; break; }
+    }
+    assert.ok(shown, `T-1061 an idea's case file shows the score card (rows: ${keys.slice(0, 8)})`);
+    const card = page.locator('[data-testid="score-card"]').first();
+    assert.match(await card.textContent(), /Score 72\.3 \/ 100 · how it is made.*Volume pace.*20\.0 \/ 30.*UNCALIBRATED/s, 'T-1061 the parts and the basis are named');
+    assert.equal(await card.locator('.dv-scorerow').count(), 5, 'T-1061 one bar per part');
   } finally { await ctx.close(); }
 });
 

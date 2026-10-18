@@ -152,6 +152,8 @@ class EquitySetup:
     score: float
     reasons: tuple[str, ...]
     context: DailyContext = field(repr=False)
+    # T-1061 (owner 19 Oct, from the friend's confluence radar): how the score is made, part by part (points, max)
+    score_parts: dict = field(default_factory=dict, compare=False, repr=False)
 
 
 def _rsi_quality(value: float | None, centre: float, width: float) -> float:
@@ -160,6 +162,12 @@ def _rsi_quality(value: float | None, centre: float, width: float) -> float:
 
 def _score(ctx: DailyContext, side: str, distance: float, params: dict) -> float:
     """T-876: every weight and centre comes from ideas.yaml equity.setup_score (UNCALIBRATED: no primary source)."""
+    return score_parts(ctx, side, distance, params)["total"]
+
+
+def score_parts(ctx: DailyContext, side: str, distance: float, params: dict) -> dict:
+    """T-1061: the setup score and its parts in points (each with its maximum), summed in the same order as before so
+    the total is unchanged: volume pace, EMA stack, RSI quality, nearness to the trigger, nearness to the long extreme."""
     approach = params["equity"]["approach_atr"]
     w = params["equity"]["setup_score"]
     volume = min((ctx.volume_ratio or 0) / w["volume_ratio_full"], 1) * w["volume_points"]
@@ -174,8 +182,13 @@ def _score(ctx: DailyContext, side: str, distance: float, params: dict) -> float
         extreme = min(max((ctx.ll50 / ctx.close - floor) / span, 0), 1)
         quality = _rsi_quality(ctx.rsi, w["rsi_centre_sell"], w["rsi_width"])
     proximity = max(0.0, 1 - distance / approach)
-    return round(volume + (w["stacked_points"] if stacked else w["unstacked_points"]) + w["rsi_points"] * quality
-                 + w["proximity_points"] * proximity + w["extreme_points"] * extreme, 1)
+    stack = w["stacked_points"] if stacked else w["unstacked_points"]
+    total = round(volume + stack + w["rsi_points"] * quality + w["proximity_points"] * proximity + w["extreme_points"] * extreme, 1)
+    parts = [("volume", "Volume pace", volume, w["volume_points"]), ("trend", "EMA20 > 50 > 200 in the trade's direction" if stacked else "EMAs not stacked", stack, w["stacked_points"]),
+             ("rsi", "RSI near its centre", w["rsi_points"] * quality, w["rsi_points"]), ("proximity", "Close to the trigger", w["proximity_points"] * proximity, w["proximity_points"]),
+             ("extreme", "Near the long high" if side == "BUY" else "Near the 50-session low", w["extreme_points"] * extreme, w["extreme_points"])]
+    return {"total": total, "parts": [{"id": i, "label": label, "points": round(p, 1), "max": m} for i, label, p, m in parts],
+            "basis": "ideas.yaml equity.setup_score (UNCALIBRATED weights)"}
 
 
 def _breakout_levels(ctx: DailyContext, lookback: int) -> tuple[float, float]:
@@ -214,7 +227,8 @@ def find_setups(ctx: DailyContext, params: dict) -> list[EquitySetup]:
     def add(side: str, family: str, trigger: float, reasons: list[str]) -> None:
         distance = (trigger - ctx.close) / ctx.atr if side == "BUY" else (ctx.close - trigger) / ctx.atr
         if 0 <= distance <= eq["approach_atr"]:
-            score = _score(ctx, side, distance, params)
+            breakdown = score_parts(ctx, side, distance, params)
+            score = breakdown["total"]
             # T-876: the score, its weights and the inbox minimum have no primary source; the card says so, and names
             # the long high by the sessions actually used (a 52-week high only with 252 sessions)
             notes = [f"setup score {score:.1f} (UNCALIBRATED weights"
@@ -224,7 +238,7 @@ def find_setups(ctx: DailyContext, params: dict) -> list[EquitySetup]:
                 notes.append(f"price tick {EQUITY_TICK_FALLBACK} assumed (instrument tick_size not in the loaded "
                              f"catalogue: fallback)")
             setups.append(EquitySetup(ctx.symbol, side, family, ctx.session, round(trigger, 2), round(distance, 2),
-                                      score, tuple(reasons + notes), ctx))
+                                      score, tuple(reasons + notes), ctx, breakdown))
 
     b, p = eq["breakout"], eq["pullback"]
     lookback = int(b["lookback_sessions"])

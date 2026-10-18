@@ -33,3 +33,17 @@ def test_missing_implementation_cannot_validate_old_evidence(tmp_path):
     (source / 'orchestrator/ideas/staged.py').unlink()
     with pytest.raises(OSError):
         gate_store.gate_config_version(source_root=source)
+
+
+def test_t1063_a_store_only_change_keeps_the_version_but_a_verdict_change_does_not(tmp_path):
+    """T-1063: adding the sample_trades table to gate_store.py (19 Oct) made every stored result stale. Store and
+    bookkeeping edits keep the version; an edit to how strategies are read or which settings feed it changes it."""
+    source = source_copy(tmp_path / 'source')
+    before = gate_store.gate_config_version(source_root=source)
+    store = source / 'replay_lab/backtest/gate_store.py'
+    text = store.read_text(encoding='utf-8')
+    store.write_text(text.replace('    def latest_run(self', '    def synthetic_store_helper(self):\n        return None\n\n    def latest_run(self', 1)
+                     + '\n# SYNTHETIC comment after the store\n', encoding='utf-8')
+    assert gate_store.gate_config_version(source_root=source) == before
+    store.write_text(text.replace('def _verdict_inputs(block):', 'def _verdict_inputs(block):\n    # SYNTHETIC verdict input change', 1), encoding='utf-8')
+    assert gate_store.gate_config_version(source_root=source) != before

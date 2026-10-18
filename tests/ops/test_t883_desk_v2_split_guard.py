@@ -26,7 +26,7 @@ PRE_SPLIT_ASSERTS = 417   # assert.<method>( calls in desk-v2-ui.cjs at ae2295c7
 # registered, so a case that silently disappears fails too): T-883 the late-stylesheet boot, T-937 the phone boot CLS,
 # T-966 the Desk time-to-filled with live-like latencies, T-934 the Desk wording facts, T-833 the review link to the ledger,
 # and T-590 immediate feedback for safe actions.
-ADDED_SINCE_SPLIT = ["T-883", "T-937", "T-966", "T-934", "T-833", "T-590", "T-976", "T-911", "T-1026", "T-1054"]
+ADDED_SINCE_SPLIT = ["T-883", "T-937", "T-966", "T-934", "T-833", "T-590", "T-976", "T-911", "T-1026", "T-1054", "T-1059", "T-1060", "T-1061"]
 PARTS = sorted(E2E.glob("desk-v2-*-ui.cjs"))
 
 

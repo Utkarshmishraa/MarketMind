@@ -69,7 +69,24 @@ def _has_schema(conn: sqlite3.Connection) -> bool:
     return conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone() is not None
 
 
+BACKUP_REUSE_HOURS = 24
+
+
+def _recent_backup(backup_dir: Path, db_path: str, version: int, now: datetime) -> str | None:
+    """19 Oct (85 GB of news.db copies): a migration that keeps failing must not write a fresh copy on every call. A
+    copy of the same database at the same version made within BACKUP_REUSE_HOURS is reused (it holds the same data:
+    a failed migration rolled back)."""
+    if not backup_dir.is_dir():
+        return None
+    cutoff = now.timestamp() - BACKUP_REUSE_HOURS * 3600
+    found = [p for p in backup_dir.glob(f"{Path(db_path).name}.v{version}.*.bak") if p.is_file() and p.stat().st_mtime >= cutoff]
+    return str(max(found, key=lambda p: p.stat().st_mtime)) if found else None
+
+
 def _backup(conn: sqlite3.Connection, db_path: str, backup_dir: Path, version: int, now: datetime) -> str:
+    recent = _recent_backup(backup_dir, db_path, version, now)
+    if recent:
+        return recent
     backup_dir.mkdir(parents=True, exist_ok=True)
     stamp = now.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     target = backup_dir / f"{Path(db_path).name}.v{version}.{stamp}.bak"

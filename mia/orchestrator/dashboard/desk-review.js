@@ -18,7 +18,8 @@
   }
   const SECTIONS = Object.freeze([
     {id: 'summary', title: "Today's summary", blurb: 'From 15:45 IST: alerts, gate failures and duplicates, paper outcomes by rank tier, your trades and advisory rules broken. Read-only; nothing is sent outside the app.'},
-    {id: 'outcomes', title: 'Session outcomes', blurb: 'Every idea MIA triggered on a session and how it ended (paper, 1 lot, after costs where known).'},
+    {id: 'outcomes', title: 'Results by day', blurb: 'Every idea MIA triggered on a day and how it ended: entry to exit time, how long, the best move, why it ended, and a link to the moment (paper, 1 lot, after costs where known).'},
+    {id: 'quiet', title: 'Why no alert', blurb: 'Per idea family: ideas found, alerts that reached you, what held the rest back and the backtest gate. Read-only.'},
     {id: 'closed', title: 'Your closed trades', blurb: 'What happened and what to learn, from your own fills and rules. Not advice.'},
     {id: 'alerts', title: 'Alert history', blurb: 'Every alert today, including grouped, capped and snoozed ones. CSV for study.'},
     {id: 'replay', title: 'Day replay', blurb: 'NIFTY day replay from Kite candles against the recorded decisions. The chart opens when you load a session.'},
@@ -322,7 +323,32 @@
     const label = state === 'APPROACHING' ? 'Approaching' : ['WATCH', 'WATCH_ONLY', 'WATCHLIST', 'PLAN'].includes(state) ? 'Watching' : 'Trigger set';
     return at ? `${label} ${F.stamp(at)} IST` : `${label} · time unavailable`;
   };
-  if (typeof module !== 'undefined' && module.exports) { module.exports = {SECTIONS, MAP, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime, paperLedgerHref}; return; }
+  // T-1059 (owner 19 Oct, from the friend's audit ledger) / T-1062: where a row's moment opens. An index option: Insight
+  // Price vs OI on that day and strike, the entry minute pinned; anything else: the Charts page at the entry, with the
+  // idea's levels only when they are prices of that chart (a stock idea, not an option premium). Pure (tested).
+  const INDEX_ROOTS = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']);
+  const finite = v => typeof v === 'number' && Number.isFinite(v);   // num() is defined after the test export below
+  function momentHref(r) {
+    const at = r && (r.entry_at || r.triggered_at);
+    const t = Date.parse(String(at || '').replace(' ', 'T'));
+    if (!r || !r.symbol || !Number.isFinite(t)) return null;
+    const option = Boolean(r.tradingsymbol && r.tradingsymbol !== r.symbol);
+    const ist = new Date(t + 19800000).toISOString();
+    if (option && INDEX_ROOTS.has(r.symbol) && r.strike != null) {
+      return `/market-insight?${new URLSearchParams({view: 'pvo', index: r.symbol, date: ist.slice(0, 10), strike: `${Number(r.strike)}${r.option_type || ''}`, at: ist.slice(11, 16)})}`;
+    }
+    const q = new URLSearchParams({symbol: r.symbol, kind: INDEX_ROOTS.has(r.symbol) ? 'index' : 'stock', at: new Date(t).toISOString(), replay: 'entry'});
+    if (!option) [['entry', r.entry], ['stop', r.stop], ['t1', (r.targets || [])[0]]].forEach(([k, v]) => { if (finite(v)) q.set(k, String(v)); });
+    return `/chart?${q}`;
+  }
+  // "09:30 → 11:00 · 1 h 30 min": the entry and exit times and how long the idea ran (null pieces left out)
+  function spanText(r, F) {
+    const a = r.entry_at || r.triggered_at, b = r.exit_at || r.outcome_at;
+    const mins = finite(r.minutes_to_outcome) ? r.minutes_to_outcome : (a && b ? (Date.parse(String(b).replace(' ', 'T')) - Date.parse(String(a).replace(' ', 'T'))) / 60000 : null);
+    const dur = finite(mins) && mins >= 0 ? (mins >= 60 ? `${Math.floor(mins / 60)} h ${Math.round(mins % 60)} min` : `${Math.round(mins)} min`) : null;
+    return [a ? F.hhmm(a) : null, b ? `→ ${F.hhmm(b)}` : '→ still open', dur].filter(Boolean).join(' ');
+  }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = {SECTIONS, MAP, momentHref, spanText, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime, paperLedgerHref}; return; }
   if (!root) return;
 
   const KEY = 'mia.desk.review';   // last opened section: a per-viewer convenience only
@@ -476,15 +502,23 @@
         {k: 'Failures by reason', v: why.length ? why.map(([c, n]) => `${F.words(c)}: ${n}`).join(' · ') : 'none'}]));
       const items = Array.isArray(d.items) ? d.items : [];
       if (!items.length) kids.push(el('p', 'dv-empty', 'No ideas triggered on this session.'));
-      const list = el('div', 'dv-rlist');
-      items.forEach(r => {
+      // owner 19 Oct ("sensible at a glance", live check): the ideas that traded lead in time order; ideas that never
+      // reached an entry fold into one line at the end instead of opening the list with dozens of "not entered" rows
+      const entered = items.filter(r => r.outcome !== 'NOT_ENTERED'), never = items.filter(r => r.outcome === 'NOT_ENTERED');
+      const list = el('div', 'dv-rlist'), neverBox = el('details', 'dv-rnever');
+      if (never.length) { neverBox.dataset.testid = 'never-entered'; neverBox.appendChild(el('summary', null, `${never.length} idea${never.length === 1 ? '' : 's'} never reached an entry (no result)`)); }
+      [...entered, ...never].forEach(r => {
         const det = el('details', 'dv-ritem'); const sum = el('summary');
         const out = OUTCOME[r.outcome] || [F.words(r.outcome), 'mute'];
         const triggeredAt = r.triggered_at || r.entry_at;
         sum.append(el('span', 'num', triggeredAt ? `Triggered ${F.stamp(triggeredAt)} IST` : 'Triggered · time unavailable'), el('strong', null, r.tradingsymbol || r.symbol || '—'), el('span', null, F.words(r.family) || '—'),
-          el('span', 'num', `${F.price(r.entry)} / ${F.price(r.stop)} / ${F.price((r.targets || [])[0])}`), tag(out[0], out[1]), el('span', 'num', signed(r.r_multiple, 2, ' R')),
+          el('span', 'num dv-span', r.outcome === 'NOT_ENTERED' ? 'not entered' : spanText(r, F)),
+          el('span', 'num', num(r.entry) && r.entry > 0 ? `${F.price(r.entry)} / ${F.price(r.stop)} / ${F.price((r.targets || [])[0])}` : 'levels set at entry'), tag(out[0], out[1]), el('span', 'num', signed(r.r_multiple, 2, ' R')),
           el('span', 'num', num(r.net_rupees_1_lot) ? `₹ ${signed(r.net_rupees_1_lot, 0)}` : '₹ —'));
         if (r.exit_reason && r.outcome === 'T1_BEFORE_STOP') sum.appendChild(tag(r.exit_reason, 'mute'));
+        if (num(r.mfe_r)) sum.appendChild(el('span', 'num', `best ${signed(r.mfe_r, 2, ' R')}`));
+        const href = momentHref(r);
+        if (href) { const go = el('a', 'dv-link', r.tradingsymbol && r.tradingsymbol !== r.symbol && INDEX_ROOTS.has(r.symbol) ? 'Price vs OI at entry ↗' : 'Chart at entry ↗'); go.href = href; go.target = '_top'; go.rel = 'noreferrer'; go.addEventListener('click', e => e.stopPropagation()); sum.appendChild(go); }
         if (r.provenance && r.provenance !== 'LIVE') sum.appendChild(tag(r.provenance, 'test'));
         det.appendChild(sum);
         const g = r.gates || {};
@@ -496,8 +530,9 @@
           ...outcomeExitLines(r),
           ...(r.failure_code ? [{k: 'Why it failed', v: `${F.words(r.failure_code)}: ${r.failure_reason || ''}`, tone: 'act'}] : []),
           {k: 'Rupees, 1 lot', v: num(r.net_rupees_1_lot) ? `gross ${signed(r.gross_rupees_1_lot, 2)} − costs ${F.price(r.costs_rupees_1_lot)} = ${signed(r.net_rupees_1_lot, 2)}` : 'not computable from the stored evidence'}]));
-        list.appendChild(det);
+        (r.outcome === 'NOT_ENTERED' ? neverBox : list).appendChild(det);
       });
+      if (never.length) list.appendChild(neverBox);
       kids.push(list);
       body.replaceChildren(...kids);
       status.textContent = `Session ${d.session || date.value} · updated ${F.hhmm(d.as_of)} IST · ${d.note || ''} Decision support · outcome record · not orders.`;
@@ -506,6 +541,41 @@
     const sub = () => { if (stop) stop(); url = `${a.API}/session-outcomes?date=${encodeURIComponent(date.value || F.todayIst())}`; stop = a.POLL.subscribe(url, 30000, paint, fail); };
     date.addEventListener('change', sub);
     tools.append(el('label', null, 'Session '), date, btn('Refresh', 'dv-btn-small', () => a.POLL.refreshNow(url)), ledger);
+    box.append(tools, status, body);
+    sub();
+    return () => { if (stop) stop(); };
+  };
+
+  // ── T-1060 (owner 19 Oct, from the friend's decision matrix): why no alert, per idea family (GET /ideas/why-quiet) ──
+  BUILDERS.quiet = (box, a) => {
+    const {F} = a;
+    const tools = el('div', 'dv-rtools'), date = el('input'); date.type = 'date'; date.value = F.todayIst(); date.setAttribute('aria-label', 'Session date');
+    const status = el('p', 'dv-note'); status.setAttribute('role', 'status');
+    const body = el('div');
+    let stop = null, url = null;
+    const gateText = g => (!g ? 'not recorded' : [g.verdict, g.code, g.mode && `(${g.mode})`].filter(Boolean).join(' ') || 'not recorded');
+    const paint = d => {
+      if (d.state === 'UNAVAILABLE') { body.replaceChildren(el('p', 'dv-empty', `Why-no-alert summary unavailable: ${d.reason || 'no reason given'}`)); return; }
+      const rows = Array.isArray(d.families) ? d.families : [];
+      if (!rows.length) { body.replaceChildren(el('p', 'dv-empty', 'No idea family produced anything on this session yet.')); }
+      else {
+        const t = el('table', 'dv-rtable'); t.setAttribute('data-testid', 'why-quiet');
+        const head = el('tr'); ['Idea family', 'Ideas', 'Alerted', 'Held back', 'Backtest gate', 'Why'].forEach(h => head.appendChild(el('th', null, h)));
+        t.appendChild(head);
+        rows.forEach(r => {
+          const tr = el('tr'); tr.dataset.family = r.family;
+          tr.append(el('th', null, F.words(r.family)), el('td', 'num', String(r.ideas || 0)), el('td', 'num', String(r.alerted || 0)), el('td', 'num', String(r.held || 0)),
+            el('td', null, r.gate_text || gateText(r.gate)), el('td', null, r.verdict || ''));
+          t.appendChild(tr);
+        });
+        body.replaceChildren(t);
+      }
+      status.textContent = `Session ${d.session || date.value} · updated ${F.hhmm(d.as_of)} IST · ${d.basis || ''}`;
+    };
+    const fail = e => { status.textContent = /404/.test(String(e?.message)) ? 'Why-no-alert summary not available in this build.' : `Could not refresh (${e?.message || 'network'}); the last data stays shown.`; };
+    const sub = () => { if (stop) stop(); url = `${a.API}/ideas/why-quiet?session=${encodeURIComponent(date.value || F.todayIst())}`; stop = a.POLL.subscribe(url, 60000, paint, fail); };
+    date.addEventListener('change', sub);
+    tools.append(el('label', null, 'Session '), date, btn('Refresh', 'dv-btn-small', () => a.POLL.refreshNow(url)));
     box.append(tools, status, body);
     sub();
     return () => { if (stop) stop(); };

@@ -450,6 +450,7 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
     lag, left = trigger_timing(idea, events, plan_exit, plan_reason)
     return {
         "idea_id": idea.get("idea_id"), "symbol": idea.get("symbol"), "tradingsymbol": contract.get("tradingsymbol"),
+        "strike": contract.get("strike"), "option_type": contract.get("option_type") or contract.get("instrument_type"),   # T-1062 links
         "kind": idea.get("kind"), "side": side, "family": idea.get("family"), "horizon": idea.get("horizon"),
         "provenance": provenance(idea, store_mode, stored), "status": idea.get("status"),
         "triggered_at": idea.get("entry_at"), "entry_at": entry_ev["at"] if entry_ev else None,

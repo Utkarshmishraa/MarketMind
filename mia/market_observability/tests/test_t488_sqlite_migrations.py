@@ -154,3 +154,16 @@ def test_invalid_migration_lists_are_rejected_before_touching_the_database(tmp_p
     with pytest.raises(MigrationError, match=message):
         migrate(db, migrations)
     assert not db.exists()
+
+
+def test_a_migration_that_keeps_failing_writes_one_copy_not_one_per_call(tmp_path):
+    """19 Oct live: news.db's migration script was hidden by the Docker data mount, so migration 1 failed on every call
+    and each call wrote a 160 MB pre-migration copy (596 copies, 85 GB). A copy of the same version within 24 h is
+    reused."""
+    db = tmp_path / "x.sqlite3"
+    migrate(db, [V1])
+    broken = Migration(2, "broken", sql=("ALTER TABLE no_such_table ADD COLUMN b TEXT",))
+    for minute in range(5):
+        with pytest.raises(MigrationError):
+            migrate(db, [V1, broken], now=lambda m=minute: datetime(2026, 10, 19, 3, m, tzinfo=timezone.utc))
+    assert len(list((tmp_path / "backups").iterdir())) == 1

@@ -191,20 +191,33 @@ def mark_held_ideas(alerts: Iterable[dict], links: Iterable[dict]) -> None:
     time (entered, and not closed before the event). The idea's own TIME_EXIT / EXPIRY_EXIT / STOP_HIT is then about a
     position the user holds, so it tiers like the Tracker's own alerts. A link that never entered (WAITING_ENTRY,
     SKIPPED, LAPSED without entry) or closed before the event does not count. Presentation only."""
+    links = list(links)
     by_idea: dict[str, list[dict]] = defaultdict(list)
+    tracked: dict[str, list[dict]] = defaultdict(list)
     for link in links:
         if link.get("idea_id") and link.get("entered_at"):
             by_idea[str(link["idea_id"])].append(link)
+        # AT-8 (T-1042): a link you approved (waiting for your buy, or bought) means you are tracking the idea
+        if link.get("idea_id") and (link.get("entered_at") or str(link.get("state") or "").upper() in TRACKED_LINK_STATES):
+            tracked[str(link["idea_id"])].append(link)
     for alert in alerts:
-        candidates = by_idea.get(str(alert.get("idea_id") or ""))
-        if not candidates:
-            continue
         at = parse_time(alert.get("event_at"))
-        for link in candidates:
+        for link in by_idea.get(str(alert.get("idea_id") or ""), []):
             closed = parse_time(link.get("closed_at"))
             if closed is None or at is None or closed >= at:   # unknown event time: held (fails toward visibility)
                 alert["held_link_id"] = link.get("link_id") or True
                 break
+        for link in tracked.get(str(alert.get("idea_id") or ""), []):
+            closed = parse_time(link.get("closed_at"))
+            if closed is None or at is None or closed >= at:
+                alert["tracked_link_id"] = link.get("link_id") or True
+                break
+
+
+# AT-8 (T-1042, owner 18 Oct: "a stop hit on an alert you didn't take stays quiet"): the link states that mean the trader
+# is tracking an idea (approved: waiting for the buy, or bought). Only then is an unheld idea's STOP_HIT an ACTION alert;
+# on an idea nobody took it is INFO, the same tier as that idea's TARGET_HIT (wins and losses treated alike).
+TRACKED_LINK_STATES = frozenset({"WAITING_ENTRY", "ENTERED"})
 
 
 def is_activated_idea_alert(alert: dict, cfg: dict) -> bool:
@@ -220,7 +233,7 @@ def tier_of(alert: dict, cfg: dict) -> str:
     idea's stop / invalidation the user does not hold (T-502); everything else, and every unknown event type, is
     INFO."""
     if not is_held(alert, cfg):
-        return ACTION if is_activated_idea_alert(alert, cfg) else INFO
+        return ACTION if is_activated_idea_alert(alert, cfg) and alert.get("tracked_link_id") else INFO
     event = str(alert.get("event_type") or "").upper()
     if event in cfg["critical_events"]:
         return CRITICAL

@@ -265,7 +265,31 @@ def report_inbox_row(conn: sqlite3.Connection, item: dict, now: datetime | None 
     if fact is None:
         not_alert_in(conn, item["event_id"], now)
         return None
-    return report_in(conn, linked_trade(conn, fact), now, bus)
+    return report_in(conn, tracked_idea(conn, linked_trade(conn, fact)), now, bus)
+
+
+def tracked_idea(conn: sqlite3.Connection, fact: Fact) -> Fact:
+    """AT-8 (T-1042): an unheld idea's STOP_HIT is ACTION only while the trader tracks the idea (a WAITING_ENTRY or
+    ENTERED link: alert_budget.TRACKED_LINK_STATES); facts.from_inbox tiers it INFO without that knowledge, so it is
+    raised here when such a link exists. Same rule as alert_budget.tier_of for the feed and the history."""
+    from dataclasses import replace
+
+    from orchestrator import alert_budget
+    if fact.severity != "info" or not fact.idea_id or fact.entry:
+        return fact
+    try:
+        acfg = inbox_tiers()
+    except Exception:  # noqa: BLE001 - no tier config: nothing to raise
+        return fact
+    if not acfg or fact.kind not in acfg["idea_action_events"] or fact.category not in acfg["idea_categories"]:
+        return fact
+    states = sorted(alert_budget.TRACKED_LINK_STATES)
+    try:
+        row = conn.execute(f"SELECT 1 FROM idea_position_links WHERE idea_id=? AND state IN ({','.join('?' * len(states))}) LIMIT 1",
+                           (fact.idea_id, *states)).fetchone()
+    except sqlite3.Error:   # no links table: nothing is tracked
+        return fact
+    return replace(fact, severity="action") if row else fact
 
 
 def linked_trade(conn: sqlite3.Connection, fact: Fact) -> Fact:

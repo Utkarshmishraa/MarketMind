@@ -28,6 +28,9 @@ tiers:
              PLAN_EXIT_NEAR,                # T-400: plan exit in N minutes
              WATCH_LOST]                       # T-400 (review should-fix 12): positions unreadable while you hold some
   idea_action:                      # T-502: visible ACTION (no sound) although you do NOT hold the idea
+    # AT-8 (T-1042, owner 18 Oct): only while you TRACK the idea (approved: waiting for your buy, or bought; link state
+    # WAITING_ENTRY / ENTERED, orchestrator/alert_budget.TRACKED_LINK_STATES). A stop hit on an idea you did not take
+    # is INFO, the same tier as that idea's target hit.
     # A STOP_HIT on an MIA idea (premium stop, or the underlying invalidation: reason UNDERLYING_INVALIDATION) is emitted
     # only while the idea is ACTIVATED (ideas/lifecycle.py), so an approver who has not linked a fill yet still sees that
     # the setup failed. Held ideas stay CRITICAL above. Only rows of these categories that carry an idea_id qualify.
