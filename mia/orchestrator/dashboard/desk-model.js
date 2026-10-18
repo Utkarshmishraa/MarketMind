@@ -651,13 +651,40 @@
         metric: '', chip: {text: s.label, tone: ENDED_TONE(s.label)}, tier: 'info', dim: true, stage: s, flags: s.paper ? ['PAPER'] : []});
     });
   }
+  // T-1054 (owner 18 Oct: "Desk is not showing any past ideas... are we hiding the results where stop loss was hit?"):
+  // Ended for an EARLIER day picked in the lane header. Every idea that fired that IST day (GET /ideas?session=day, not
+  // only the ones that reached you: an idea held out of the alerts is labelled so), one row each with how it ended:
+  // target, stop, expiry, or OPEN AT CLOSE when it was still running. Wins and losses get the same row; read-only.
+  function pastDayRows(ideas, day) {
+    const out = [];
+    for (const idea of Array.isArray(ideas) ? ideas : []) {
+      if (!idea || !idea.idea_id) continue;
+      const fired = firstFiredAt(idea);
+      if (!fired || istDay(new Date(fired).toISOString()) !== day) continue;
+      // a past day's undecided queue state is history: the idea's own result decides the row (never "to decide")
+      const undecided = ['PENDING_APPROVAL', 'HELD_BACKTEST'].includes(String(idea.approval?.inbox_status || '').toUpperCase());
+      let stage = ideaStage(idea, undecided ? {inbox: ''} : {});
+      if (stage.stage !== 'ended') stage = {...stage, stage: 'ended', label: 'OPEN AT CLOSE', sub: 'still running when that session ended', at: null};
+      const reached = Boolean(idea.approval?.inbox_status);
+      const item = {event_id: `idea:${idea.idea_id}`, status: stage.label, category: idea.kind === 'EQUITY' ? 'STOCK_IDEA' : 'OPTION_IDEA', segment: idea.segment || (idea.contract ? 'FNO' : 'STOCK'),
+        title: idea.symbol, event_at: new Date(fired).toISOString(), decided_at: stage.at, decision_note: stage.reason,
+        payload: {idea_id: idea.idea_id, symbol: idea.symbol, event_type: 'IDEA', price: idea.entry, contract: idea.contract || null, kind: idea.kind, detail: {stop: idea.stop, targets: idea.targets || []}}};
+      const lv = levelsOfItem(item, idea);
+      out.push(baseRow({key: `past:${idea.idea_id}`, lane: 'ended', kind: 'ended', src: item, idea, ideaId: idea.idea_id, symbol: lv.c?.tradingsymbol || null, segment: item.segment,
+        sortAt: fired, name: displayName(lv.c, idea.symbol || idea.idea_id),
+        sub: `${stage.label}${stage.at ? ` ${hhmm(stage.at)}` : ''} · ${ideaTimeLabel(idea)}${reached ? '' : ' · held out of the alerts (not shown to you that day)'}${stage.paperText ? ` · ${stage.paperText}` : ''}`,
+        lvl: [num(lv.entry) && `E ${price(lv.entry)}`, num(lv.stop) && `SL ${price(lv.stop)}`, num(lv.targets[0]) && `T1 ${price(lv.targets[0])}`].filter(Boolean).join(' · ') || 'levels —',
+        metric: '', chip: {text: stage.label, tone: ENDED_TONE(stage.label)}, tier: 'info', dim: true, stage, flags: stage.paper ? ['PAPER'] : []}));
+    }
+    return out;
+  }
   // the fold header of Ended today: counts by label, every row of the lane on this tab
   const COUNT_WORD = l => (l === 'LAPSED' ? 'lapsed' : l === 'REJECTED' ? 'rejected' : l === 'SKIPPED' ? 'skipped' : STOPPED_LABELS.has(l) ? 'stopped' : /✓/.test(l) ? 'target'
-    : ['EXPIRED', 'CANCELLED', 'WITHDRAWN', 'INVALIDATED', 'INVALID', 'NOT LISTED', 'INVALID CONTRACT'].includes(l) ? 'expired' : ['TIME EXIT', 'EXPIRY EXIT', 'PLAN EXIT', 'CLOSED'].includes(l) ? 'closed' : 'other');
+    : ['EXPIRED', 'CANCELLED', 'WITHDRAWN', 'INVALIDATED', 'INVALID', 'NOT LISTED', 'INVALID CONTRACT'].includes(l) ? 'expired' : ['TIME EXIT', 'EXPIRY EXIT', 'PLAN EXIT', 'CLOSED'].includes(l) ? 'closed' : l === 'OPEN AT CLOSE' ? 'open at close' : 'other');
   function endedCounts(rows) {
     const by = {};
     for (const r of rows || []) if (r.lane === 'ended') { const w = COUNT_WORD(r.stage?.label || r.chip?.text || ''); by[w] = (by[w] || 0) + 1; }
-    const order = ['lapsed', 'rejected', 'skipped', 'expired', 'stopped', 'target', 'closed', 'other'];
+    const order = ['lapsed', 'rejected', 'skipped', 'expired', 'stopped', 'target', 'closed', 'open at close', 'other'];
     return {by, text: order.filter(k => by[k]).map(k => `${by[k]} ${k}`).join(' · ')};
   }
   // Review › Your closed trades (desk-review.js) reads today's closed legs; since T-612 (Q4) they are never desk rows
@@ -1011,7 +1038,8 @@
     }
     const skipIdeas = new Set(rows.filter(r => r.group === 'approaching' && r.ideaId).map(r => r.ideaId));   // T-863
     rows.push(...watchRows({plan: src.plan, queueWatch: q?.watch, picks: src.picks, observed: src.observed, ideas: src.ideas, skipIdeas}, tctx));
-    rows.push(...endedRows({monitor: m, history: src.history, ideas: src.ideas, rows}, now));
+    const pastDay = typeof src.endedDay === 'string' && src.endedDay && src.endedDay !== istDay(new Date(now).toISOString()) ? src.endedDay : null;
+    rows.push(...(pastDay ? pastDayRows(src.pastIdeas, pastDay) : endedRows({monitor: m, history: src.history, ideas: src.ideas, rows}, now)));
     // T-870 / T-872: every idea row carries its family's basis and measured edge (new optional field; display only).
     // Waiting / paper / ended rows carry it when their family is known.
     for (const row of rows) {
@@ -1039,7 +1067,8 @@
     }
     rows.forEach(r => { r.tab = tabOf(r); });   // T-603
     const tab = o.tab && o.tab !== 'all' && TAB_IDS.includes(o.tab) ? o.tab : null;
-    const inTab = r => !tab || r.tab === tab || (r.lane === 'active' && o.mineAll === true);
+    // T-1054: an earlier day's Ended rows are history: shown on every tab (a past stock idea is not hidden on the index tab)
+    const inTab = r => !tab || r.tab === tab || (r.lane === 'active' && o.mineAll === true) || (r.lane === 'ended' && String(r.key || '').startsWith('past:'));
     const lanes = LANES.map(def => {
       const segAll = orderLane(def.id, rows.filter(r => r.lane === def.id && inSegment(r, o.segment)));
       const all = segAll.filter(inTab);
@@ -1068,7 +1097,8 @@
       if (def.id === 'approve' && capped.length && !visible.length) empty = 'Every idea today is past your daily cap: see the line below.';
       // before the first /monitor answer nothing is known: "Loading…", never "No open trades" (8 Oct, framed desk)
       if (o.loading && !src.monitor && def.id !== 'watching') empty = 'Loading… (waiting for the first Orchestrator answer; nothing is inferred)';
-      if (def.id === 'ended' && labelCounts && labelCounts.text) title = `${def.title} · ${labelCounts.text}`;
+      if (def.id === 'ended' && pastDay) { title = `Ended ${pastDay}`; empty = src.pastIdeasError ? `Ideas of ${pastDay} unavailable: ${src.pastIdeasError}. Nothing is inferred.` : src.pastIdeas == null ? `Loading the ideas of ${pastDay}…` : `No idea fired on ${pastDay}.`; }
+      if (def.id === 'ended' && labelCounts && labelCounts.text) title = `${title} · ${labelCounts.text}`;
       // rehearsal 9 Oct: TEST data is a 4.5 MB replay queue (15-20 s); the lane says so instead of "Nothing to approve"
       if (def.id === 'approve' && o.test) {
         if (o.testLoading) empty = 'Loading test data… (the recorded replay queue is large; about 15-20 s)';
@@ -2218,7 +2248,7 @@
     return Object.prototype.hasOwnProperty.call(CHANGE_SOURCES, type) ? [...CHANGE_SOURCES[type]] : [];
   }
 
-  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, liquidityFacts, watchOnlyLine, exitFactLines, exitValueText,
+  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, positionTargets, newestEntryPerIdea, ideaStopText, SETTINGS, LANES, COLUMNS, FOLDABLE_LANES, FOLDED_BY_DEFAULT, STAGES, ideaStage, stageCounts, endedCounts, pastDayRows, laneOrder, lanesInOrder, FILTERS, groupAlerts, tierOfAlert, levelFacts, levelText, ideaSideOf, sizingFacts, premiumFacts, liquidityFacts, watchOnlyLine, exitFactLines, exitValueText,
     DESK_TABS, OTHER_TAB, ALL_TAB, TAB_IDS, DEFAULT_TAB, tabDef, tabOf, tabOfCard, unitOf, instrumentOf, cardInstrument, tabBadges, parseTabPrefs,
     levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine, istClock,
     capFold, floodGroups, closedReview, productTag, heldSizing, riskAtStopNow, legEvents, rulesFromItems, riskDayFacts, cardFactLines, GLOSSARY, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle, adoptAlertControls,

@@ -941,6 +941,9 @@
   const unlock = ev => {
     if (onToggle(ev)) return;
     ensureAudio();
+    // T-1052 (owner 18 Oct: "Sound button does not work"): a click in the framed Desk is also the app's audio gesture, so
+    // the footer button turns from Enable to On (only shell -> Desk was wired before). Same origin only.
+    if (embedded) { try { root.parent.postMessage({mm: 'desk-gesture', v: 1}, root.location.origin); } catch { /* parent gone */ } }
     setTimeout(() => { syncCtl(); if (soundReady()) ['pointerdown', 'keydown'].forEach(t => document.removeEventListener(t, unlock, true)); }, 60);
   };
   ['pointerdown', 'keydown'].forEach(t => document.addEventListener(t, unlock, true));

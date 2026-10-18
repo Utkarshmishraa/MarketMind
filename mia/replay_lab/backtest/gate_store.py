@@ -70,10 +70,37 @@ CREATE TABLE IF NOT EXISTS certifications (
 CREATE TABLE IF NOT EXISTS regime_daily (
     session TEXT PRIMARY KEY, nifty_trend TEXT, adx REAL, ema_slope_atr REAL, vix_level REAL, vix_percentile REAL,
     vix_state TEXT, breadth REAL);
+CREATE TABLE IF NOT EXISTS sample_trades (
+    config_version TEXT NOT NULL, family TEXT NOT NULL, side TEXT NOT NULL, kind TEXT NOT NULL, rank INTEGER NOT NULL,
+    trade_json TEXT NOT NULL, run_id TEXT NOT NULL, PRIMARY KEY (config_version, family, side, kind, rank));
 CREATE TABLE IF NOT EXISTS runs (
     run_id TEXT PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT, config_version TEXT NOT NULL, as_of TEXT,
     trials INTEGER, cells INTEGER, status TEXT NOT NULL, detail TEXT);
 """
+
+
+SAMPLE_KEYS = ("layer", "interval", "symbol", "session", "entry_at", "entry", "stop", "t1", "contract", "strike", "expiry",
+               "lot_size", "quantity", "outcome", "exit_reason", "first_touch_at", "time_to_t1_minutes", "net_rupees",
+               "gross_rupees", "cost_rupees", "regime_key")
+
+
+def pick_samples(trades: list[dict], per_kind: int = 5) -> list[dict]:
+    """T-1056 (owner 18 Oct: "back testing has results but no evidence attached"): per family and side, the newest
+    ``per_kind`` wins (T1 before the stop) and the newest ``per_kind`` stops, each with its levels, times and result, so
+    a result can be opened and checked on the chart. Losses are kept exactly like wins. Pure; stored by finish_run."""
+    groups: dict[tuple, dict[str, list]] = {}
+    for t in trades:
+        kind = {"T1_BEFORE_STOP": "win", "STOP_FIRST": "loss"}.get(t.get("outcome"))
+        if not kind or not t.get("family") or not t.get("side") or not t.get("entry_at"):
+            continue
+        groups.setdefault((t["family"], t["side"]), {"win": [], "loss": []})[kind].append(t)
+    out = []
+    for (family, side), kinds in sorted(groups.items()):
+        for kind, rows in kinds.items():
+            for rank, t in enumerate(sorted(rows, key=lambda r: str(r["entry_at"]), reverse=True)[:per_kind]):
+                out.append({"family": family, "side": side, "kind": kind, "rank": rank,
+                            "trade": {k: t.get(k) for k in SAMPLE_KEYS if k in t}})
+    return out
 
 
 # ── config ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -207,7 +234,7 @@ class GateStore:
         return run_id
 
     def finish_run(self, run_id: str, config_version: str, cells: list[dict], regime_rows: list[dict],
-                   trials: int, as_of: str | None = None) -> None:
+                   trials: int, as_of: str | None = None, samples: list[dict] | None = None) -> None:
         """Replace every cell of ``config_version`` and upsert the regime rows in ONE transaction, then mark the run
         COMPLETE; a failure rolls everything back (the previous cells stay) and the run is marked FAILED."""
         now = datetime.now(timezone.utc).isoformat()
@@ -222,6 +249,11 @@ class GateStore:
                     f"INSERT OR REPLACE INTO regime_daily ({', '.join(REGIME_COLUMNS)}) "
                     f"VALUES ({', '.join('?' * len(REGIME_COLUMNS))})",
                     [tuple(r.get(col) for col in REGIME_COLUMNS) for r in regime_rows])
+                if samples is not None:   # T-1056: example trades per family and side (evidence on the Backtest page)
+                    conn.execute("DELETE FROM sample_trades WHERE config_version = ?", (config_version,))
+                    conn.executemany("INSERT INTO sample_trades VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                     [(config_version, s["family"], s["side"], s["kind"], s["rank"],
+                                       json.dumps(s["trade"], default=str), run_id) for s in samples])
                 conn.execute("UPDATE runs SET finished_at = ?, trials = ?, cells = ?, status = 'COMPLETE' "
                              "WHERE run_id = ?", (now, trials, len(cells), run_id))
         except Exception as exc:
@@ -272,6 +304,16 @@ class GateStore:
                                "AND layer = ? AND repeat = 0 ORDER BY evaluated_at LIMIT 1",
                                (family, side, market_regime, layer)).fetchone()
         return dict(row) if row else None
+
+    def samples(self, config_version: str) -> list[dict]:
+        """T-1056: the stored example trades of ``config_version`` ([] for a cache written before they existed)."""
+        try:
+            with self.connect() as conn:
+                rows = conn.execute("SELECT family, side, kind, rank, trade_json FROM sample_trades WHERE config_version = ? "
+                                    "ORDER BY family, side, kind, rank", (config_version,)).fetchall()
+        except sqlite3.OperationalError:   # no such table (older cache, read-only)
+            return []
+        return [{"family": r[0], "side": r[1], "kind": r[2], "rank": r[3], **json.loads(r[4])} for r in rows]
 
     def certifications(self, config_version: str | None = None) -> list[dict]:
         with self.connect() as conn:

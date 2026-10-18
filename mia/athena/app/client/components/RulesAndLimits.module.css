@@ -81,7 +81,7 @@
 .value { font-weight: 650; }
 .meaning { color: var(--muted); font-size: 13px; font-weight: 400; }
 .small { color: var(--muted); font-size: 12px; line-height: 1.4; }
-.where { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.where { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
 
 .chip {
   display: inline-block;

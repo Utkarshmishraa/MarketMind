@@ -170,27 +170,29 @@ export function seriesPoints(candles, values) {
 export const INDICATORS_NEED_SERVER_ALIGNMENT = tf => tf !== 'week';
 
 // T-1029 (owner 18 Oct): trend lines drawn through the server's confirmed swing points (the same swings the Levels
-// panel lists; one source). Support = the last two swing lows when the second is higher; resistance = the last two
-// swing highs when the second is lower; each is extended to the latest closed candle. A drawing aid, never a signal.
+// panel lists; one source). Support = the line through the last two swing lows in view, resistance = the line through the
+// last two swing highs in view, each extended to the latest closed candle and named by its slope. T-1051 (owner 18 Oct:
+// "trendline button does not draw anything"): both are always drawn when two swings exist; the earlier rule drew only a
+// rising support or a falling resistance, so a range or a pullback drew nothing. A drawing aid, never a signal.
 export function trendLines(swings, candles = [], visible = null) {
   const lastTime = candles.length ? Number(candles[candles.length - 1].time) : null;
   const inView = t => !visible || (t >= visible.from && t <= visible.to);
   const pick = kind => (swings || []).filter(s => s && s.kind === kind && Number.isFinite(Number(s.price)) && Number.isFinite(Number(s.time)) && inView(Number(s.time)))
     .sort((a, b) => Number(a.time) - Number(b.time)).slice(-2);
   const lines = [];
-  const build = (kind, id, label, wantRising) => {
+  const build = (kind, id, noun) => {
     const [a, b] = pick(kind);
     if (!a || !b || Number(b.time) <= Number(a.time)) return;
-    const rising = Number(b.price) > Number(a.price);
-    if (rising !== wantRising) return;
+    const diff = Number(b.price) - Number(a.price);
+    const label = `${diff > 0 ? 'Rising' : diff < 0 ? 'Falling' : 'Flat'} ${noun}`;
     const slope = (Number(b.price) - Number(a.price)) / (Number(b.time) - Number(a.time));
     const points = [{time: Number(a.time), value: Number(a.price)}, {time: Number(b.time), value: Number(b.price)}];
     if (lastTime !== null && lastTime > Number(b.time)) points.push({time: lastTime, value: Number((Number(b.price) + slope * (lastTime - Number(b.time))).toFixed(2))});
     lines.push({id, kind, label, points});
   };
-  build('swing_low', 'trend_support', 'Rising support (swing lows)', true);
-  build('swing_high', 'trend_resist', 'Falling resistance (swing highs)', false);
-  const reason = lines.length ? '' : 'No trend line: the last two swing lows are not rising and the last two swing highs are not falling (or fewer than two swings in view).';
+  build('swing_low', 'trend_support', 'support (swing lows)');
+  build('swing_high', 'trend_resist', 'resistance (swing highs)');
+  const reason = lines.length ? '' : 'No trend line: fewer than two confirmed swing lows or highs in view. Zoom out or pick a longer range.';
   return {lines, reason};
 }
 

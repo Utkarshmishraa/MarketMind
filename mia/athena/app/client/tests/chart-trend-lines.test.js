@@ -20,9 +20,12 @@ describe('trendLines', () => {
     expect(lines[0].points.at(-1)).toEqual({ time: 500, value: 44 });
   });
 
-  it('draws nothing and says why when the swings do not trend or are too few', () => {
-    expect(trendLines([sw('swing_low', 100, 12), sw('swing_low', 300, 11)], candles).lines).toEqual([]);   // falling lows
-    expect(trendLines([sw('swing_high', 100, 40), sw('swing_high', 300, 45)], candles).lines).toEqual([]); // rising highs
+  it('T-1051: falling support and rising resistance are drawn too, named by slope (the old rule drew nothing in a range)', () => {
+    const { lines } = trendLines([sw('swing_low', 100, 12), sw('swing_low', 300, 11), sw('swing_high', 100, 40), sw('swing_high', 300, 45)], candles);
+    expect(lines.map(l => [l.id, l.label])).toEqual([['trend_support', 'Falling support (swing lows)'], ['trend_resist', 'Rising resistance (swing highs)']]);
+  });
+
+  it('draws nothing and says why when the swings are too few', () => {
     const none = trendLines([sw('swing_low', 100, 10)], candles);
     expect(none.lines).toEqual([]);
     expect(none.reason).toMatch(/No trend line/);

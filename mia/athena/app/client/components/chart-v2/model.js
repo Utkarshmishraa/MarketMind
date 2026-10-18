@@ -309,8 +309,8 @@ export function closeMarks(closed, zones, timeframe) {
   if (!isIntraday(timeframe)) return [];
   const step = INTERVAL_SECONDS[timeframe];
   const out = [];
-  for (const z of zones || []) {
-    if (!z.officialKnown) continue;
+  // T-1051: only the latest session's close marks (5D drew two lines per day on the price axis)
+  for (const z of (zones || []).filter(x => x.officialKnown).slice(-1)) {
     const day = (closed || []).filter(c => istDate(c.time) === z.date);
     const cont = day.filter(c => c.time + step <= z.start).at(-1);
     const after = day.filter(c => c.time >= z.start).at(-1);

@@ -10,7 +10,9 @@ const FAMILIES = {
   freshness: {state: 'CURRENT', stale: false},
   basis: 'Modelled trades on the development sessions (the gate\'s basis), expectancy in net rupees per trade after modelled costs; certification = first holdout verdict. Replay data, not live results.',
   families: [
-    {family: 'STAGED_BREAKOUT', side: 'CE', trades: 49514, expectancy_rs: -438.7, t1_rate: 0.5622, from_session: '2016-10-21', to_session: '2026-10-01', certification: 'NOT_CERTIFIED'},
+    {family: 'STAGED_BREAKOUT', side: 'CE', trades: 49514, expectancy_rs: -438.7, t1_rate: 0.5622, from_session: '2016-10-21', to_session: '2026-10-01', certification: 'NOT_CERTIFIED',
+      examples: {wins: [{rank: 0, symbol: 'NIFTY', contract: 'NIFTY26OCT25200CE', entry_at: '2026-10-01T10:15:00+05:30', entry: 120, stop: 108, t1: 140, outcome: 'T1_BEFORE_STOP', net_rupees: 1210}],
+        losses: [{rank: 0, symbol: 'RELIANCE', contract: 'RELIANCE', entry_at: '2026-09-30T11:00:00+05:30', entry: 1400, stop: 1388, t1: 1424, outcome: 'STOP_FIRST', exit_reason: 'STOP', net_rupees: -840}]}},
     {family: 'INTRADAY_BREAKDOWN', side: 'PE', trades: 0, expectancy_rs: null, t1_rate: null, from_session: null, to_session: null, certification: 'NOT_CERTIFIED'},
   ],
 };
@@ -55,4 +57,24 @@ test('T-1021 an unreadable backtest cache says so instead of showing an empty ta
   await mock(page, {state: 'UNAVAILABLE', reason: 'no backtest cache at /data', families: [], freshness: {stale: true}});
   await page.goto('/backtesting');
   await expect(page.getByTestId('backtest-families')).toContainText('Backtest results unavailable: no backtest cache at /data');
+});
+
+test('T-1056 each family opens example wins and stops, each linked to the chart at its entry', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(FIXED_NOW);
+  await mock(page, FAMILIES);
+  await page.goto('/backtesting');
+  const card = page.getByTestId('backtest-families');
+  const row = card.locator('tr[data-family="STAGED_BREAKOUT"]');
+  await row.getByRole('button', {name: '1 wins · 1 stops'}).click();
+  const ex = card.getByTestId('backtest-examples');
+  await expect(ex.locator('tr[data-kind="win"]')).toContainText('Target 1 before stop');
+  await expect(ex.locator('tr[data-kind="loss"]')).toContainText('Stop first · stop');
+  await expect(ex.locator('tr[data-kind="loss"]')).toContainText('−₹840');
+  const loss = new URL((await ex.locator('tr[data-kind="loss"] a').getAttribute('href'))!, 'http://x').searchParams;
+  expect([loss.get('symbol'), loss.get('entry'), loss.get('stop'), loss.get('t1')]).toEqual(['RELIANCE', '1400', '1388', '1424']);
+  const win = new URL((await ex.locator('tr[data-kind="win"] a').getAttribute('href'))!, 'http://x').searchParams;
+  expect([win.get('symbol'), win.get('entry')], 'option premiums are not drawn on the index chart').toEqual(['NIFTY', null]);
+  await card.locator('tr[data-family="INTRADAY_BREAKDOWN"]').getByRole('button', {name: 'Examples'}).click();
+  await expect(card).toContainText('No example trades stored yet');
 });

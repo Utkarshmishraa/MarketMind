@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import IndexSpark, { useIndexSparks } from '@/components/dashboard-v2/IndexSpark';
 import Link from 'next/link';
 import s from './MarketInsightV2.module.css';
 import { DrawerLauncher, Facts, Fresh, Info, Pill, Seg, Tag, Term } from './parts';
@@ -488,6 +489,8 @@ export function Q5View({ ctx }) {
   const b = idx.breadth;
   const up = isNum(row?.change) ? row.change >= 0 : null;
   const st = cardState(data.indices, ctx);
+  // T-1053 (owner 18 Oct): each index row carries its own day line (5-minute closes, the Dashboard tiles' one reader)
+  const sparks = useIndexSparks((idx.indices || []).map(r => r?.symbol).filter(Boolean), !frozen.frozen && ctx.session?.is_market_open === true);
   const facts = [
     { label: symbol, value: row ? (frozen.frozen ? `FROZEN ${price(row.last)}` : price(row.last)) : DASH, tone: frozen.frozen ? 'act' : up === null ? undefined : up ? 'up' : 'down',
       sub: row ? (frozen.frozen ? `since ${frozen.since || '15:15'}` : `${up ? '▲' : '▼'} ${signed(row.change)} ${signed(row.percent_change, 2, '%')}`) : DASH, title: 'Last · vs previous close' },
@@ -505,7 +508,7 @@ export function Q5View({ ctx }) {
         <BreadthBar breadth={b} />
       </MiCard>}>
       <MiCard name="indices" title="All indices" st={st} data={idx} staleAfter={ctx.staleAfter}>
-        <IndexRows indices={idx.indices} active={symbol} onSelect={ctx.actions.setSymbol} error={data.indices?.error} />
+        <IndexRows indices={idx.indices} active={symbol} onSelect={ctx.actions.setSymbol} error={data.indices?.error} sparks={sparks} />
       </MiCard>
       <MiCard name="session" title={`${symbol} spot through the day`} st={cardState(data.oi, ctx)} data={data.oi?.data} staleAfter={ctx.staleAfter} className={s.grow1}
         info="Spot at each recorded OI snapshot of today's session, from the OI payload already loaded. The candle chart opens from the Index chart button.">
@@ -561,7 +564,7 @@ export function BreadthBar({ breadth }) {
 }
 
 /** Every index from the feed, one row each (name, last, change, % badge, day range); a row click switches the index. */
-export function IndexRows({ indices, active, onSelect, error }) {
+export function IndexRows({ indices, active, onSelect, error, sparks = null }) {
   const rows = Array.isArray(indices) ? indices : [];
   if (!rows.length) return <p className={s.dim}>{error ? `Index levels unavailable: ${error}` : 'Waiting for index levels…'}</p>;
   return (
@@ -577,7 +580,8 @@ export function IndexRows({ indices, active, onSelect, error }) {
               <span className={s.num}>{price(r.last)}</span>
               <span className={`${s.num} ${up === null ? '' : up ? s.up : s.down}`}>{signed(r.change)}</span>
               <span className={`${s.num} ${up === null ? '' : up ? s.up : s.down}`}>{up === null ? DASH : `${up ? '▲' : '▼'} ${signed(r.percent_change, 2, '%')}`}</span>
-              <span className={s.microTrack} aria-hidden="true">{pos !== null ? <i className={s.microMarker} style={{ left: `${pos}%` }} /> : null}</span>
+              {sparks ? <IndexSpark symbol={r.symbol} closes={sparks[r.symbol]} previous={r.previous_close} className={s.indexSpark} />
+                : <span className={s.microTrack} aria-hidden="true">{pos !== null ? <i className={s.microMarker} style={{ left: `${pos}%` }} /> : null}</span>}
             </button>
           </li>
         );

@@ -2161,6 +2161,43 @@ C('T-1026', async () => {
   } finally { await ctx.close(); }
 });
 
+C('T-1054', async () => {
+  // T-1054 (owner 18 Oct: "Desk is not showing any past ideas... are we hiding the results where stop loss was hit?"): the
+  // Ended lane's day picker shows an earlier day's ideas and how each ended; a stop is a row like a win. Fixture ideas.
+  const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+  const page = await ctx.newPage();
+  page.on('pageerror', e => errors.push(`T-1054: ${e}`));
+  const asked = [];
+  let day = '';   // the previous weekday (the fixture clock is today's date)
+  const ev = (type, hm) => ({type, at: `${day}T${hm}:00+05:30`});
+  await page.route(u => u.pathname.endsWith('/api/orchestrator/ideas') && u.searchParams.has('session'), route => {
+    asked.push(new URL(route.request().url()).searchParams.get('session'));
+    return route.fulfill({json: {items: [
+      {idea_id: 'p-win', symbol: 'JINDALSAW', kind: 'EQUITY', status: 'CLOSED', entry: 210, stop: 204, targets: [222], events: [ev('NEW_IDEA', '09:45'), ev('TARGET_HIT', '11:45')], approval: {inbox_status: 'PENDING_APPROVAL'}},
+      {idea_id: 'p-loss', symbol: 'APOLLO', kind: 'EQUITY', status: 'CLOSED', entry: 433.1, stop: 409.2, targets: [445.05], events: [ev('NEW_IDEA', '09:30'), ev('STOP_HIT', '12:10')], approval: {inbox_status: null}},
+    ]}});
+  });
+  try {
+    await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+    const pick = page.locator('#desk-v2 .dv-lane[data-lane="ended"] .dv-endday');
+    await pick.waitFor({timeout: 20000});
+    const options = await pick.locator('option').evaluateAll(os => os.map(o => o.value));
+    assert.equal(options[0], '', `T-1054 Today first: ${options}`);
+    day = options[1];
+    assert.match(day, /^\d{4}-\d{2}-\d{2}$/, `T-1054 an earlier weekday is offered: ${options}`);
+    await pick.selectOption(day);
+    const lane = page.locator('#desk-v2 .dv-lane[data-lane="ended"]');
+    await page.waitForFunction(() => /APOLLO/.test(document.querySelector('#desk-v2 .dv-lane[data-lane="ended"]')?.textContent || ''), null, {timeout: 10000})
+      .catch(async e => { throw new Error(`${e.message} | asked ${asked} | lane: ${(await lane.textContent()).slice(0, 300)}`); });
+    const text = await lane.textContent();
+    assert.deepEqual(asked, [day], `T-1054 the picked day is read once: ${asked}`);
+    assert.match(text, new RegExp(`Ended ${day} · 1 stopped · 1 target`), `T-1054 the title counts wins and stops: ${text.slice(0, 200)}`);
+    assert.match(text, /STOPPED/, 'T-1054 the stop is a row');
+    assert.match(text, /held out of the alerts/, 'T-1054 an idea held out of the alerts is labelled');
+    assert.equal(await lane.getAttribute('data-folded'), '0', 'T-1054 picking a day unfolds the lane');
+  } finally { await ctx.close(); }
+});
+
 module.exports = {caseNames: () => CASES.map(c => c.name), run};
 if (require.main === module) {   // node tests/e2e/desk-v2-cases.cjs --list: the registered names (the T-883 guard reads them)
   if (process.argv.includes('--list')) console.log(JSON.stringify(CASES.map(c => c.name)));

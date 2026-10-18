@@ -13,6 +13,7 @@ import contextlib
 import json
 import logging
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -82,6 +83,11 @@ def compact(report: dict, run: dict | None = None) -> dict:
                   or (r.get("expected") or {}).get("decision") in RAISE + ("WITHDRAWN_THIN",)
                   or r.get("verdict") in FAILING]
     checks = res.get("state_checks") or []
+    ideas = report.get("ideas") or []
+    outcome = {"target": sum(1 for i in ideas if str(i.get("outcome", "")).startswith("TARGET")),
+               "stopped": sum(1 for i in ideas if i.get("outcome") in ("STOP_HIT", "TRAILING_STOP_HIT")),
+               "open_at_end": sum(1 for i in ideas if i.get("outcome") == "OPEN_AT_END")}
+    outcome["other"] = len(ideas) - sum(outcome.values())
     return {"label": report.get("label"), "sessions": report.get("sessions") or [], "generated_at": report.get("generated_at"),
             "ideas": (report.get("produced") or {}).get("ideas"), "queue_rows": report.get("inbox_rows"),
             "raised": sum(1 for r in rows if (r.get("actual") or {}).get("decision") in RAISE),
@@ -90,6 +96,9 @@ def compact(report: dict, run: dict | None = None) -> dict:
             "result": "PASS" if not report.get("failing") else "FAIL",
             "state_checks": {"ok": sum(1 for s in checks if s.get("ok")), "total": len(checks)},
             "quiet_rows": len(rows) - len(alert_rows), "rows": alert_rows,
+            # T-1054 / T-1055: every replayed idea with its outcome (stop hits and still-open included) and its levels,
+            # so the card can list them and open the chart at the moment each fired
+            "idea_list": ideas, "outcomes": outcome,
             "elapsed_s": (run or {}).get("elapsed_s")}
 
 
@@ -100,7 +109,7 @@ class Runner:
                  clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
         self.folder, self.clock = folder, clock
         self.command = command or (lambda day, out: [sys.executable, "-m", "replay_lab.alert_check", "--sessions", day,
-                                                     "--out-dir", str(out)])
+                                                     "--out-dir", str(out), "--work-dir", str(out / f"work-{day}")])
         self.lock = threading.Lock()
         self.running: dict | None = None
         self.last_error: dict | None = None
@@ -120,6 +129,7 @@ class Runner:
         error = None
         try:
             folder.mkdir(parents=True, exist_ok=True)
+            shutil.rmtree(folder / f"work-{day}", ignore_errors=True)   # a crashed run's leftovers (the check wants fresh files)
             nice = (lambda: os.nice(10)) if hasattr(os, "nice") else None
             env = {**os.environ, "TMPDIR": os.environ.get("TMPDIR") or "/tmp"}
             proc = subprocess.run(self.command(day, folder), cwd=str(MIA), env=env, capture_output=True, text=True,
@@ -132,6 +142,7 @@ class Runner:
         except Exception as exc:  # noqa: BLE001 - the card states it; never a silent empty result
             error = f"the replay could not run ({type(exc).__name__})"
         elapsed = round(_time.monotonic() - started, 1)
+        shutil.rmtree(folder / f"work-{day}", ignore_errors=True)   # temporary replay databases: never kept
         if error is None:
             with contextlib.suppress(OSError):
                 (folder / f"alert_check_{day}_{day}.run.json").write_text(

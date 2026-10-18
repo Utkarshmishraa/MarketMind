@@ -171,3 +171,37 @@ def test_nothing_is_written_to_a_live_store(day, monkeypatch):
         alert_check._fresh_db(replay_db)
     with pytest.raises(SystemExit, match="existing database"):
         alert_check._fresh_db(day["work"] / "alerts_replay.sqlite3")
+
+
+def test_t1054_every_replayed_idea_is_listed_with_its_outcome_stops_and_open_ones_included(tmp_path):
+    """T-1054 (owner 18 Oct: "are we hiding the results where stop loss was hit?"): wins, stops, ideas held out of the
+    queue and ideas still open when the data ends are all listed; an earlier session's idea is not."""
+    import json
+    import sqlite3
+    db = tmp_path / "ideas.sqlite3"
+    conn = sqlite3.connect(db)
+    conn.executescript("""
+        CREATE TABLE ideas (idea_id TEXT, kind TEXT, symbol TEXT, side TEXT, family TEXT, status TEXT, opened_session TEXT,
+                            entry_at TEXT, payload_json TEXT);
+        CREATE TABLE idea_events (idea_id TEXT, type TEXT, at TEXT, price REAL);
+        CREATE TABLE idea_notify_log (idea_id TEXT, shown INTEGER, reason TEXT);""")
+    def idea(i, sym, session, at):
+        conn.execute("INSERT INTO ideas VALUES (?,?,?,?,?,?,?,?,?)", (i, "EQUITY", sym, "BUY", "BREAKOUT", "CLOSED", session, at,
+                     json.dumps({"entry": 100, "stop": 95, "targets": [110], "horizon": "FLASH"})))
+    idea("w", "WIN", "2026-10-16", "2026-10-16T09:30:00+05:30")
+    idea("s", "LOSS", "2026-10-16", "2026-10-16T10:00:00+05:30")
+    idea("o", "OPEN", "2026-10-16", "2026-10-16T14:00:00+05:30")
+    idea("x", "OLD", "2026-10-15", "2026-10-15T10:00:00+05:30")
+    conn.executemany("INSERT INTO idea_events VALUES (?,?,?,?)", [
+        ("w", "NEW_IDEA", "2026-10-16T09:30:00+05:30", 100), ("w", "TARGET_HIT", "2026-10-16T11:00:00+05:30", 110),
+        ("s", "NEW_IDEA", "2026-10-16T10:00:00+05:30", 100), ("s", "STOP_HIT", "2026-10-16T10:40:00+05:30", 95),
+        ("o", "NEW_IDEA", "2026-10-16T14:00:00+05:30", 100)])
+    conn.executemany("INSERT INTO idea_notify_log VALUES (?,?,?)", [("w", 1, None), ("s", 0, "min_score"), ("o", 1, None)])
+    conn.commit()
+    conn.close()
+    got = {i["symbol"]: i for i in alert_check.idea_summaries(db, [date(2026, 10, 16)])}
+    assert set(got) == {"WIN", "LOSS", "OPEN"}
+    assert got["WIN"]["outcome"] == "TARGET_HIT" and got["WIN"]["alerted"] is True
+    assert got["LOSS"]["outcome"] == "STOP_HIT" and got["LOSS"]["held_out"] == "min_score"
+    assert got["LOSS"]["outcome_at"] == "2026-10-16 10:40:00 IST" and got["LOSS"]["stop"] == 95
+    assert got["OPEN"]["outcome"] == "OPEN_AT_END" and got["OPEN"]["outcome_at"] is None

@@ -127,6 +127,7 @@ test('T-909 the footer button mutes the Desk and turns it back on; CRITICAL bann
   await expect.poll(() => desk.evaluate(() => (window as any).MIA_ALERT_FX.prefs())).toEqual({muted: true});
   // the Desk has decided who sounds (the shell's verdict reached it), so a silent result below is the mute, not a wait
   await expect.poll(() => desk.evaluate(() => (window as any).MIA_ALERT_FX.soundOwner())).toBe(true);
+  await page.evaluate(() => { (window as any).__osc = 0; });   // T-1052: the Enable click played its confirmation chime
 
   alerts = [stop('E909-1')];
   await desk.evaluate(() => (window as any).MIA_ALERT_FX.poll());
@@ -138,10 +139,44 @@ test('T-909 the footer button mutes the Desk and turns it back on; CRITICAL bann
   await btn.click();                                     // on again
   await expect(btn).toHaveAttribute('data-sound', 'on');
   await expect.poll(() => desk.evaluate(() => (window as any).MIA_ALERT_FX.prefs())).toEqual({muted: false});
+  await expect.poll(() => page.evaluate(() => (window as any).__osc)).toBeGreaterThan(0);   // T-1052: the On click chimes once
+  await page.evaluate(() => { (window as any).__osc = 0; });
   alerts = [stop('E909-1'), stop('E909-2')];
   await desk.evaluate(() => (window as any).MIA_ALERT_FX.poll());
   await drain();
   // the new stop's CRITICAL siren (six sweeps, played twice) plays through the shell's unlocked audio, at full level
   await expect.poll(osc).toEqual({shell: 12, desk: 0});
   expect(await desk.evaluate(() => (window as any).__gestures), 'no click inside the Desk frame').toBe(0);
+});
+
+// T-1052 (owner 18 Oct: "Sound button does not work"): the click made no sound (nothing confirmed it), and a click inside
+// the Desk frame never unlocked the app's audio, so the footer kept saying Enable on the Desk page.
+test('T-1052 Enable and On play one confirmation chime; Off plays nothing', async ({page}) => {
+  await setup(page, () => []);
+  await open(page, '/dashboard');
+  const btn = soundButton(page);
+  await expect(btn).toHaveAttribute('data-sound', 'blocked');
+  await btn.click();
+  await expect(btn).toHaveAttribute('data-sound', 'on');
+  await expect.poll(() => page.evaluate(() => (window as any).__osc)).toBeGreaterThan(0);
+  await page.evaluate(() => { (window as any).__osc = 0; });
+  await btn.click();
+  await expect(btn).toHaveAttribute('data-sound', 'off');
+  expect(await page.evaluate(() => (window as any).__osc), 'Off is silent').toBe(0);
+  await btn.click();
+  await expect(btn).toHaveAttribute('data-sound', 'on');
+  await expect.poll(() => page.evaluate(() => (window as any).__osc)).toBeGreaterThan(0);
+});
+
+test('T-1052 a click inside the Desk turns the footer button from Enable to On', async ({page}) => {
+  await setup(page, () => []);
+  await open(page, '/orchestrator');
+  await deskFrame(page);
+  const btn = soundButton(page);
+  await expect(btn).toHaveAttribute('data-sound', 'blocked');
+  // the browser grants the page's audio for a gesture in its own frame; the stub counts gestures per document, so the
+  // shell's count is raised here the way a real frame click activates the top page too
+  await page.evaluate(() => { (window as any).__gestures++; });
+  await page.frameLocator('iframe[title="Market Orchestrator dashboard"]').locator('body').click();
+  await expect(btn).toHaveAttribute('data-sound', 'on');
 });

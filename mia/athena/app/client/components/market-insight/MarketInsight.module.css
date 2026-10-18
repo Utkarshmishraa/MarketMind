@@ -1,6 +1,6 @@
 /* T-387 native Market Insight page. Uses the app tokens from app/globals.css; bull/bear use the buy/sell tokens. */
 .page { display: flex; flex-direction: column; gap: 10px; min-width: 0; color: var(--text); }
-.mono { font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace; }
+.mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
 .muted { color: var(--muted); }
 .bull { color: var(--buy-text); }
 .bear { color: var(--sell-text); }
@@ -60,11 +60,11 @@
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
 .stat { border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: var(--surface-soft); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .statLabel { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
-.statValue { font-size: 15px; font-weight: 800; font-family: 'JetBrains Mono', ui-monospace, monospace; overflow-wrap: anywhere; }
+.statValue { font-size: 15px; font-weight: 800; font-family: 'IBM Plex Mono', ui-monospace, monospace; overflow-wrap: anywhere; }
 .statSub { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 
 .tableWrap { overflow: auto; max-width: 100%; border: 1px solid var(--border); border-radius: 8px; }
-.table { border-collapse: collapse; width: 100%; font-size: 13px; font-family: 'JetBrains Mono', ui-monospace, monospace; }
+.table { border-collapse: collapse; width: 100%; font-size: 13px; font-family: 'IBM Plex Mono', ui-monospace, monospace; }
 .table th, .table td { padding: 5px 7px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; vertical-align: top; }
 .table th { position: sticky; top: 0; background: var(--surface-soft); color: var(--muted); font-size: 12px; text-transform: uppercase; z-index: 1; }
 .table td:global(.left), .table th:global(.left) { text-align: left; }
@@ -87,7 +87,7 @@
 .chartBox { position: relative; border: 1px solid var(--border); border-radius: 8px; background: var(--page-bg); min-height: 120px; }
 .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--muted); }
 .legendSwatch { display: inline-block; width: 12px; height: 3px; margin-right: 4px; vertical-align: middle; }
-.hud { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; font-family: 'JetBrains Mono', ui-monospace, monospace;
+.hud { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; font-family: 'IBM Plex Mono', ui-monospace, monospace;
   padding: 4px 8px; border-radius: 6px; background: var(--surface-soft); min-height: 24px; }
 .empty { padding: 18px; text-align: center; color: var(--muted); font-size: 13px; }
 

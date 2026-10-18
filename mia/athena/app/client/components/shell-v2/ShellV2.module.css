@@ -34,7 +34,7 @@
 .version { box-sizing: border-box; width: 8ch; flex: 0 0 8ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center;
   border: 1px solid var(--sh-line2); border-radius: 4px; padding: 1px 5px; color: var(--sh-mu); font-size: 12px; font-weight: 500; letter-spacing: 0; line-height: 18px; cursor: default;
   /* T-834: the fixed monospace box never changes width when the build SHA changes. */
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace; }
+  font-family: 'IBM Plex Mono', ui-monospace, monospace; }
 /* T-983: the nine approved page tabs stay together in one line on desktop. */
 .nav { display: flex; align-items: center; justify-content: center; gap: 2px; min-width: 0; }
 .link { display: inline-flex; align-items: center; gap: 4px; min-height: 34px; padding: 5px 9px; border: 1px solid transparent; border-radius: 6px;

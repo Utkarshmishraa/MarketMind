@@ -162,6 +162,9 @@ export function useGlobalAlerts(pathname) {
     if (act === 'on') writePrefs(storage(), false);
     await enableSound();
     publish(); tellFrames();
+    // T-1052 (owner 18 Oct: "Sound button does not work"): turning sound on gave no sound at all until the next alert, so it
+    // looked broken. One short chime confirms it (only when the browser allows audio and sound is on).
+    if (soundReady() && !readPrefs(storage()).muted) fx.synth(s.audio, 'chime', 1);
   }, [s, enableSound, publish, tellFrames]);
 
   const ack = useCallback((item) => {
@@ -190,6 +193,8 @@ export function useGlobalAlerts(pathname) {
     coord.start();
     if (document.hasFocus && document.hasFocus()) coord.focus();
     const onMessage = (ev) => {
+      // T-1052: a click inside the framed Desk unlocks this audio too (the browser counts the frame's gesture for the page)
+      if (ev && ev.data && ev.data.mm === 'desk-gesture' && ev.data.v === 1 && allowed.has(ev.origin)) { enableSound(); return; }
       // T-803 RECURRING: the framed Desk plays through this AudioContext (it lives for the app session; the frame's
       // own needs a new gesture on every visit). Only from a same-origin / desk-origin frame, only known tones.
       const ask = deskAudioRequest(ev, window, allowed, fx.TONES);

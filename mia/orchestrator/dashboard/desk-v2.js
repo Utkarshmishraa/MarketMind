@@ -413,6 +413,13 @@
       fold.addEventListener('click', () => toggleFold(def.id));
       head.insertBefore(fold, ht);
     }
+    if (def.id === 'ended') {   // T-1054: pick an earlier day (every idea that fired then and how it ended, stops included)
+      const pick = el('select', 'dv-endday'); pick.setAttribute('aria-label', 'Day shown in Ended'); pick.title = 'Show the ideas of an earlier day and how each ended';
+      pastDays().forEach(([v, label]) => { const o = el('option', '', label); o.value = v; pick.appendChild(o); });
+      pick.addEventListener('click', ev => ev.stopPropagation());
+      pick.addEventListener('change', () => loadPastDay(pick.value));
+      head.insertBefore(pick, hn);
+    }
     if (def.id === 'active') {   // T-603: Active shows the tab's instruments; "all" shows every open position on this tab too
       const t = el('button', 'dv-mineall'); t.type = 'button'; t.addEventListener('click', () => { ui.mineAll = !ui.mineAll; saveTabPrefs(); render(true); });
       head.insertBefore(t, hn);
@@ -637,10 +644,37 @@
   let raf = 0;
   function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(false); }); }
   let deskModel = null;
+  // T-1054: Ended for an earlier day. '' = today (the live lane); a date reads GET /ideas?session=<date> once (not polled:
+  // a past day does not change). The last seven weekdays; a holiday simply shows "No idea fired".
+  function pastDays() {
+    const out = [['', 'Today']], base = new Date(`${F.todayIst()}T12:00:00+05:30`);
+    for (let d = 1; out.length < 8 && d < 14; d += 1) {
+      const t = new Date(base.getTime() - d * 86400000), wd = t.getUTCDay();
+      if (wd === 0 || wd === 6) continue;
+      const iso = t.toISOString().slice(0, 10);
+      out.push([iso, t.toLocaleDateString('en-IN', {weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata'})]);
+    }
+    return out;
+  }
+  async function loadPastDay(day) {
+    ui.endedDay = day || '';
+    data.pastIdeas = null; data.pastIdeasError = '';
+    if (ui.folds.ended) toggleFold('ended', true);
+    render(true);
+    if (!day) return;
+    try {
+      const r = await fetch(`${API}/ideas?mode=live&limit=400&session=${encodeURIComponent(day)}`, {cache: 'no-store', headers: {Accept: 'application/json'}});
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const body = await r.json();
+      if (ui.endedDay === day) data.pastIdeas = Array.isArray(body?.items) ? body.items : [];
+    } catch (e) { if (ui.endedDay === day) data.pastIdeasError = e.message || 'unavailable'; }
+    render(true);
+  }
   function srcBundle() {
     return {monitor: data.monitor, testQueue: data.testQueue, picks: data.picks, observed: data.observed, plan: data.plan, ideas: data.ideas,
       history: data.history, budget: data.budget, session: data.session, limits: data.limits || {}, outcomes: data.outcomes,
       riskDay: data.riskDay, seen, alertHistory: data.alertHistory, dayPolicy: data.dayPolicy, familyEvidence: data.familyEvidence,
+      endedDay: ui.endedDay || '', pastIdeas: data.pastIdeas, pastIdeasError: data.pastIdeasError,
       // 8 Oct 2026 (user decision): why a new idea did or did not chime (alerts-fx.js; '' before it loads)
       soundNote: item => { try { return window.MIA_ALERT_FX?.ideaSoundNote?.(item) || ''; } catch { return ''; } }};
   }
