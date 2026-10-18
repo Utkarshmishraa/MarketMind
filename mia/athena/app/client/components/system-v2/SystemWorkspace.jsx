@@ -103,7 +103,7 @@ export default function SystemWorkspace({config}) {
         <SessionV2 config={config} compact sharedBatchHealth={batch} sharedBatchError={errors.batch} />
       </Section>
 
-      <Section id="services" title="Services and nightly jobs" help="Service status and recorded background job results. No job is started here." freshness={jobsStamp}>
+      <Section id="services" title="Services and nightly jobs" help="Service status and recorded background job results. No job is started here." freshness={jobsStamp} open>
         <ResearchOperations now={Date.now()} />
         {errors.links ? <p role="alert">{errors.links}</p> : null}
         <ul className={styles.serviceList}>
@@ -124,7 +124,7 @@ export default function SystemWorkspace({config}) {
         <BanListPanel missing={missingBanList} onLoaded={() => getBatchHealth().then(setBatch).catch(() => {})} />
       </Section>
 
-      <Section id="settings" title="Settings" help="Grouped values from the read-only settings overview. Secret values are never shown." freshness={settingsStamp}>
+      <Section id="settings" title="Settings" help="Grouped values from the read-only settings overview. Secret values are never shown." freshness={settingsStamp} open>
         {errors.settings ? <p role="alert">{errors.settings}</p> : null}
         <label className={styles.searchLabel} htmlFor="system-settings-search">Search settings</label>
         <input id="system-settings-search" type="search" aria-label="Search settings" value={query} onChange={event => setQuery(event.target.value)} placeholder="Name, group, or value" />
