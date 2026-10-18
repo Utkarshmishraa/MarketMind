@@ -16,7 +16,6 @@ import { fetchShellContext } from '@/lib/use-shell-status';
 import {
   holdingDecisionMissingLayers,
   holdingDecisionReadiness,
-  holdingDecisionTone,
 } from '@/lib/holding-decision';
 
 const STORE_KEY = 'athena_portfolio_holdings';
@@ -26,6 +25,12 @@ const StockAnalysisModal = dynamic(() => import('@/components/StockAnalysisModal
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 function n(v) { return isNaN(Number(v)) ? 0 : Number(v); }
+function holdingDecisionTone(recommendation) {
+  const key = String(recommendation || '').toUpperCase();
+  if (['EXIT', 'ROTATE'].includes(key)) return 'var(--sell-text)';
+  if (['ADD_AGGRESSIVE', 'ADD_ON_DIPS'].includes(key)) return 'var(--buy-text)';
+  return 'var(--watch-text)';
+}
 function fmt(v, d = 2) { return n(v).toFixed(d); }
 function fmtCur(v) {
   const abs = Math.abs(n(v));
@@ -39,7 +44,7 @@ const HIDDEN = '—';
 export function rupeeFormatter(showRupees) {
   return showRupees ? fmtCur : () => HIDDEN;
 }
-function pnlColor(v) { return n(v) >= 0 ? 'var(--tone-positive)' : 'var(--tone-negative)'; }
+function pnlColor(v) { return n(v) >= 0 ? 'var(--buy-text)' : 'var(--sell-text)'; }
 // T-913: live prices stream while the exchange session runs, by the one client session check (lib/trading-window
 // marketSession over the schedule + holiday calendar of GET /api/shell/context). It was a weekday clock 09:15-15:30, so
 // it streamed on holidays and stopped before the closing auction ended. An unknown session (schedule unreadable) keeps
@@ -330,7 +335,7 @@ function computeSummary(rows) {
 
 // ── components ───────────────────────────────────────────────────────────────
 function SummaryCard({ label, value, sub, tone }) {
-  const c = tone === 'green' ? 'var(--tone-positive)' : tone === 'red' ? 'var(--tone-negative)' : 'var(--tone-positive)';
+  const c = tone === 'green' ? 'var(--buy-text)' : tone === 'red' ? 'var(--sell-text)' : 'var(--buy-text)';
   return (
     <div style={{
       flex: '1 1 160px', padding: '14px 16px', borderRadius: 12,
@@ -364,12 +369,12 @@ function PortfolioDecisionCard({ decision, onOpen, showRupees = false }) {
     return (
       <div style={{ padding: 12, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface-soft)' }}>
         <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--text)' }}>{decision.symbol}</div>
-        <div style={{ marginTop: 5, fontSize: 12, color: '#ef9f9f' }}>{decision.reason || 'Decision unavailable.'}</div>
+        <div style={{ marginTop: 5, fontSize: 12, color: 'var(--sell-text)' }}>{decision.reason || 'Decision unavailable.'}</div>
       </div>
     );
   }
 
-  const tone = decision.recommendationColor || holdingDecisionTone(decision.recommendation);
+  const tone = holdingDecisionTone(decision.recommendation);
   const readiness = holdingDecisionReadiness(decision);
   const missingLayers = holdingDecisionMissingLayers(decision);
   const health = decision.healthScores?.overall;
@@ -381,8 +386,8 @@ function PortfolioDecisionCard({ decision, onOpen, showRupees = false }) {
       type="button"
       onClick={onOpen}
       style={{
-        padding: 0, borderRadius: 12, border: `1px solid ${tone}55`, borderLeft: `4px solid ${tone}`,
-        background: `${tone}0c`, color: 'inherit', textAlign: 'left', cursor: onOpen ? 'pointer' : 'default',
+        padding: 0, borderRadius: 12, border: `1px solid color-mix(in srgb, ${tone} 33.33%, transparent)`, borderLeft: `4px solid ${tone}`,
+        background: `color-mix(in srgb, ${tone} 4.71%, transparent)`, color: 'inherit', textAlign: 'left', cursor: onOpen ? 'pointer' : 'default',
         overflow: 'hidden',
       }}
     >
@@ -395,14 +400,14 @@ function PortfolioDecisionCard({ decision, onOpen, showRupees = false }) {
             </div>
           </div>
           <span style={{
-            padding: '3px 8px', borderRadius: 999, border: `1px solid ${tone}66`,
-            background: `${tone}1c`, color: tone, fontSize: 12, fontWeight: 800,
+            padding: '3px 8px', borderRadius: 999, border: `1px solid color-mix(in srgb, ${tone} 40.00%, transparent)`,
+            background: `color-mix(in srgb, ${tone} 10.98%, transparent)`, color: tone, fontSize: 12, fontWeight: 800,
             fontFamily: "'IBM Plex Mono',monospace",
           }}>{decision.recommendationLabel || decision.recommendation}</span>
         </div>
 
-        <div style={{ marginTop: 9, fontSize: 12, color: '#c7ded0', lineHeight: 1.45 }}>{decision.suggestedAction}</div>
-        <div style={{ marginTop: 6, fontSize: 12, color: '#8eafa0', lineHeight: 1.45 }}>
+        <div style={{ marginTop: 9, fontSize: 12, color: 'var(--text)', lineHeight: 1.45 }}>{decision.suggestedAction}</div>
+        <div style={{ marginTop: 6, fontSize: 12, color: 'var(--muted)', lineHeight: 1.45 }}>
           {(decision.reasons || []).slice(0, 2).join(' · ')}
         </div>
 
@@ -412,17 +417,17 @@ function PortfolioDecisionCard({ decision, onOpen, showRupees = false }) {
             ['Readiness', `${readiness}%`],
             ['Health', health == null ? '—' : `${fmt(health, 0)}/100`],
           ].map(([label, value]) => (
-            <div key={label} style={{ padding: '6px 7px', borderRadius: 7, background: '#09120f', border: '1px solid rgba(255,255,255,0.05)' }}>
-              <div style={{ fontSize: 12, color: '#658577', fontFamily: "'IBM Plex Mono',monospace" }}>{label}</div>
+            <div key={label} style={{ padding: '6px 7px', borderRadius: 7, background: 'var(--surface-soft)', border: '1px solid var(--surface-soft)' }}>
+              <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{label}</div>
               <div style={{ marginTop: 2, fontSize: 12, color: 'var(--text)', fontWeight: 700 }}>{value}</div>
             </div>
           ))}
         </div>
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 9 }}>
-          {showRupees && decision.actionLevel != null && <span style={{ fontSize: 12, color: '#ef9f9f' }}>Action near {cur(decision.actionLevel)}</span>}
-          {showRupees && addZone && <span style={{ fontSize: 12, color: '#8ce3ba' }}>Add zone {cur(addZone.low)}-{cur(addZone.high)}</span>}
-          {showRupees && decision.exitLevel != null && <span style={{ fontSize: 12, color: '#efc09f' }}>Protect below {cur(decision.exitLevel)}</span>}
+          {showRupees && decision.actionLevel != null && <span style={{ fontSize: 12, color: 'var(--sell-text)' }}>Action near {cur(decision.actionLevel)}</span>}
+          {showRupees && addZone && <span style={{ fontSize: 12, color: 'var(--buy-text)' }}>Add zone {cur(addZone.low)}-{cur(addZone.high)}</span>}
+          {showRupees && decision.exitLevel != null && <span style={{ fontSize: 12, color: 'var(--watch-text)' }}>Protect below {cur(decision.exitLevel)}</span>}
         </div>
 
         {Object.entries(decision.evidenceContexts || {}).some(([, context]) => context) && (
@@ -433,16 +438,16 @@ function PortfolioDecisionCard({ decision, onOpen, showRupees = false }) {
               ['News', decision.evidenceContexts?.news],
               ['History', decision.evidenceContexts?.historical],
             ].filter(([, context]) => context).map(([label, context]) => (
-              <div key={label} title={context.note} style={{ padding: '5px 6px', borderRadius: 6, background: '#09120f', border: '1px solid rgba(255,255,255,0.05)', minWidth: 0 }}>
-                <div style={{ fontSize: 12, color: '#658577', fontFamily: "'IBM Plex Mono',monospace" }}>{label} · {Math.round(n(context.score))}/100</div>
-                <div style={{ marginTop: 2, fontSize: 12, color: '#b6d1c3', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{context.label}</div>
+              <div key={label} title={context.note} style={{ padding: '5px 6px', borderRadius: 6, background: 'var(--surface-soft)', border: '1px solid var(--surface-soft)', minWidth: 0 }}>
+                <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{label} · {Math.round(n(context.score))}/100</div>
+                <div style={{ marginTop: 2, fontSize: 12, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{context.label}</div>
               </div>
             ))}
           </div>
         )}
 
         {missingLayers.length > 0 && (
-          <div style={{ marginTop: 8, fontSize: 12, color: '#647f74' }}>
+          <div style={{ marginTop: 8, fontSize: 12, color: 'var(--muted)' }}>
             Pending evidence: {missingLayers.slice(0, 4).join(', ')}
           </div>
         )}
@@ -494,7 +499,7 @@ export function HoldingsTable({ rows: sorted, showRupees = false, sortBy, sortDi
   const thStyle = (col) => ({
     padding: '9px 10px', textAlign: 'right', fontSize: 12, color: 'var(--muted)',
     fontFamily: "'IBM Plex Mono',monospace", cursor: 'pointer', whiteSpace: 'nowrap',
-    background: sortBy === col ? 'rgba(84,209,138,0.06)' : 'transparent',
+    background: sortBy === col ? 'color-mix(in srgb, var(--buy-text) 6%, transparent)' : 'transparent',
     userSelect: 'none',
   });
   const thLeft   = (col) => ({ ...thStyle(col), textAlign: 'left' });
@@ -523,8 +528,8 @@ export function HoldingsTable({ rows: sorted, showRupees = false, sortBy, sortDi
         <tbody>
           {sorted.map((row, i) => {
             const isLast = i === sorted.length - 1;
-            const rowBorder = isLast ? 'none' : '1px solid rgba(35,59,51,0.6)';
-            const rowBg = i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.015)';
+            const rowBorder = isLast ? 'none' : '1px solid var(--border)';
+            const rowBg = i % 2 === 0 ? 'transparent' : 'var(--surface-soft)';
             const td = {
               padding: '10px 10px', borderBottom: rowBorder, textAlign: 'right',
               background: rowBg, fontFamily: "'IBM Plex Mono',monospace",
@@ -532,7 +537,7 @@ export function HoldingsTable({ rows: sorted, showRupees = false, sortBy, sortDi
             const tdL = { ...td, textAlign: 'left', paddingLeft: 14 };
             return (
               <tr key={row.id} style={{ transition: 'background 0.15s' }}
-                onMouseEnter={e => e.currentTarget.style.background = 'rgba(84,209,138,0.04)'}
+                onMouseEnter={e => e.currentTarget.style.background = 'color-mix(in srgb, var(--buy-text) 4%, transparent)'}
                 onMouseLeave={e => e.currentTarget.style.background = ''}
               >
                 <td style={tdL}>
@@ -548,11 +553,11 @@ export function HoldingsTable({ rows: sorted, showRupees = false, sortBy, sortDi
                 </td>
                 <td style={td}>{fmt(row.qty, 0)}</td>
                 {showRupees && <td style={td}>₹{fmt(row.avgCost)}</td>}
-                {showRupees && <td style={{ ...td, color: row.ltp >= row.avgCost ? 'var(--tone-positive)' : 'var(--tone-negative)', fontWeight: 600 }}>
+                {showRupees && <td style={{ ...td, color: row.ltp >= row.avgCost ? 'var(--buy-text)' : 'var(--sell-text)', fontWeight: 600 }}>
                   ₹{fmt(row.ltp)}
                 </td>}
                 {showRupees && <td style={td}>{fmtCur(row.invested)}</td>}
-                {showRupees && <td style={{ ...td, color: row.curVal >= row.invested ? 'var(--tone-positive)' : 'var(--tone-negative)' }}>
+                {showRupees && <td style={{ ...td, color: row.curVal >= row.invested ? 'var(--buy-text)' : 'var(--sell-text)' }}>
                   {fmtCur(row.curVal)}
                 </td>}
                 {showRupees && <td style={{ ...td, color: pnlColor(row.pnl), fontWeight: 700 }}>
@@ -580,7 +585,7 @@ export function HoldingsTable({ rows: sorted, showRupees = false, sortBy, sortDi
                       <div title={(decision.reasons || []).join(' · ')} style={{ lineHeight: 1.35 }}>
                         <div style={{
                           fontSize: 12, fontWeight: 800,
-                          color: decision.recommendationColor || '#ffd700',
+                          color: holdingDecisionTone(decision.recommendation),
                           fontFamily: "'IBM Plex Mono',monospace", whiteSpace: 'nowrap',
                         }}>
                           {decision.recommendationLabel || decision.recommendation}
@@ -600,8 +605,8 @@ export function HoldingsTable({ rows: sorted, showRupees = false, sortBy, sortDi
                       aria-label={`Analyze ${row.instrument}`}
                       style={{
                         padding: '3px 9px', borderRadius: 5, cursor: 'pointer', fontSize: 12, fontWeight: 700,
-                        background: 'rgba(84,209,138,0.12)', color: 'var(--tone-positive)',
-                        border: '1px solid rgba(84,209,138,0.3)',
+                        background: 'color-mix(in srgb, var(--buy-text) 12%, transparent)', color: 'var(--buy-text)',
+                        border: '1px solid color-mix(in srgb, var(--buy-text) 30%, transparent)',
                       }}
                     >⚡ AI</button>
                     <button
@@ -670,7 +675,7 @@ export function KiteHoldingsTable({rows = [], showRupees = false}) {
   );
 }
 
-const ALLOCATION_COLORS = ['#4da3ff', '#8a74c9', '#39b980', '#f2b544', '#f0883e', '#57c7c2'];
+const ALLOCATION_COLORS = ['var(--buy-text)', 'var(--muted)', 'var(--buy-text)', 'var(--watch-text)', 'var(--sell-text)', 'var(--buy-text)'];
 export function KiteHoldingsVisual({rows = [], broker = null, showRupees = false, className = ''}) {
   const valued = rows.map(row => {
     const qty = holdingQuantity(row), ltp = holdingValue(row.ltp);
@@ -785,10 +790,10 @@ function AddRowForm({ onAdd }) {
         <input id="holding-dayChg" type="number" value={form.dayChg} onChange={handle('dayChg')} placeholder="0.00" style={{ ...inp, width: 90 }} step="0.01" />
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        {err && <span style={{ fontSize: 12, color: 'var(--tone-negative)' }}>{err}</span>}
+        {err && <span style={{ fontSize: 12, color: 'var(--danger)' }}>{err}</span>}
         <button type="submit" style={{
           padding: '7px 16px', borderRadius: 7, border: 'none', cursor: 'pointer',
-          background: '#18894f', color: '#fff', fontWeight: 700, fontSize: 12,
+          background: 'var(--buy-text)', color: 'var(--text)', fontWeight: 700, fontSize: 12,
         }}>+ Add</button>
       </div>
     </form>
@@ -1218,10 +1223,10 @@ export default function PortfolioPage() {
             onClick={() => refreshLivePrices(rows)}
             disabled={liveSyncing}
             style={{
-              padding: '8px 16px', borderRadius: 8, border: '1px solid rgba(84,209,138,0.35)',
+              padding: '8px 16px', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--buy-text) 35%, transparent)',
               cursor: liveSyncing ? 'not-allowed' : 'pointer',
-              background: liveSyncing ? 'rgba(84,209,138,0.08)' : 'rgba(84,209,138,0.16)',
-              color: 'var(--tone-positive)', fontWeight: 700, fontSize: 12,
+              background: liveSyncing ? 'color-mix(in srgb, var(--buy-text) 8%, transparent)' : 'color-mix(in srgb, var(--buy-text) 16%, transparent)',
+              color: 'var(--buy-text)', fontWeight: 700, fontSize: 12,
             }}
           >
             {liveSyncing ? '⟳ Refreshing Live…' : '↻ Refresh Live Prices'}
@@ -1231,7 +1236,7 @@ export default function PortfolioPage() {
           onClick={() => fileRef.current?.click()}
           style={{
             padding: '8px 16px', borderRadius: 8, border: 'none', cursor: 'pointer',
-            background: '#245f9e', color: '#fff', fontWeight: 700, fontSize: 12,
+            background: 'var(--buy-text)', color: 'var(--text)', fontWeight: 700, fontSize: 12,
           }}
         >
           ↑ Upload CSV / Excel
@@ -1242,8 +1247,8 @@ export default function PortfolioPage() {
           onClick={() => setShowAddForm(v => !v)}
           style={{
             padding: '8px 16px', borderRadius: 8, cursor: 'pointer', fontWeight: 700, fontSize: 12,
-            background: showAddForm ? 'rgba(84,209,138,0.2)' : 'rgba(84,209,138,0.12)',
-            color: 'var(--tone-positive)', border: '1px solid rgba(84,209,138,0.35)',
+            background: showAddForm ? 'color-mix(in srgb, var(--buy-text) 20%, transparent)' : 'color-mix(in srgb, var(--buy-text) 12%, transparent)',
+            color: 'var(--buy-text)', border: '1px solid color-mix(in srgb, var(--buy-text) 35%, transparent)',
           }}
         >
           {showAddForm ? '✕ Cancel' : '+ Add Stock'}
@@ -1270,26 +1275,26 @@ export default function PortfolioPage() {
               onClick={() => setViewMode('all')}
               style={{
                 padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border)',
-                background: viewMode === 'all' ? 'rgba(84,209,138,0.18)' : 'rgba(84,209,138,0.08)',
-                color: '#d8f3e2', cursor: 'pointer', fontSize: 12, fontWeight: 700,
+                background: viewMode === 'all' ? 'color-mix(in srgb, var(--buy-text) 18%, transparent)' : 'color-mix(in srgb, var(--buy-text) 8%, transparent)',
+                color: 'var(--text)', cursor: 'pointer', fontSize: 12, fontWeight: 700,
               }}
             >All</button>
             <button
               aria-pressed={viewMode === 'winners'}
               onClick={() => setViewMode('winners')}
               style={{
-                padding: '6px 10px', borderRadius: 8, border: '1px solid rgba(38,166,154,0.45)',
-                background: viewMode === 'winners' ? 'rgba(38,166,154,0.2)' : 'rgba(38,166,154,0.08)',
-                color: '#94f3d5', cursor: 'pointer', fontSize: 12, fontWeight: 700,
+                padding: '6px 10px', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--buy-text) 45%, transparent)',
+                background: viewMode === 'winners' ? 'color-mix(in srgb, var(--buy-text) 20%, transparent)' : 'color-mix(in srgb, var(--buy-text) 8%, transparent)',
+                color: 'var(--buy-text)', cursor: 'pointer', fontSize: 12, fontWeight: 700,
               }}
             >Winners</button>
             <button
               aria-pressed={viewMode === 'losers'}
               onClick={() => setViewMode('losers')}
               style={{
-                padding: '6px 10px', borderRadius: 8, border: '1px solid rgba(239,83,80,0.45)',
-                background: viewMode === 'losers' ? 'rgba(239,83,80,0.2)' : 'rgba(239,83,80,0.08)',
-                color: '#ffb5b3', cursor: 'pointer', fontSize: 12, fontWeight: 700,
+                padding: '6px 10px', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--sell-text) 45%, transparent)',
+                background: viewMode === 'losers' ? 'color-mix(in srgb, var(--sell-text) 20%, transparent)' : 'color-mix(in srgb, var(--sell-text) 8%, transparent)',
+                color: 'var(--sell-text)', cursor: 'pointer', fontSize: 12, fontWeight: 700,
               }}
             >Losers</button>
           </div>
@@ -1300,8 +1305,8 @@ export default function PortfolioPage() {
             onClick={handleClear}
             style={{
               marginLeft: 'auto', padding: '7px 14px', borderRadius: 7, cursor: 'pointer',
-              background: 'rgba(185,59,44,0.12)', color: '#ef9f9f',
-              border: '1px solid rgba(185,59,44,0.25)', fontWeight: 600, fontSize: 12,
+              background: 'color-mix(in srgb, var(--sell-text) 12%, transparent)', color: 'var(--sell-text)',
+              border: '1px solid color-mix(in srgb, var(--sell-text) 25%, transparent)', fontWeight: 600, fontSize: 12,
             }}
           >
             Clear All
@@ -1316,7 +1321,7 @@ export default function PortfolioPage() {
       {manualStoreMsg && (
         <div role="status" aria-live="polite" style={{
           marginBottom: 14, padding: '9px 12px', borderRadius: 8, fontSize: 12,
-          background: 'rgba(180,140,0,0.08)', color: '#e8ca6a', border: '1px solid rgba(180,140,0,0.25)',
+          background: 'color-mix(in srgb, var(--watch-text) 8%, transparent)', color: 'var(--watch-text)', border: '1px solid color-mix(in srgb, var(--watch-text) 25%, transparent)',
         }}>
           {manualStoreMsg}
         </div>
@@ -1325,7 +1330,7 @@ export default function PortfolioPage() {
       {csvErr && (
         <div style={{
           marginBottom: 14, padding: '9px 12px', borderRadius: 8, fontSize: 12,
-          background: 'rgba(185,59,44,0.12)', color: '#ef9f9f', border: '1px solid rgba(185,59,44,0.25)',
+          background: 'color-mix(in srgb, var(--sell-text) 12%, transparent)', color: 'var(--sell-text)', border: '1px solid color-mix(in srgb, var(--sell-text) 25%, transparent)',
         }}>
           ⚠ CSV Error: {csvErr}
         </div>
@@ -1334,11 +1339,11 @@ export default function PortfolioPage() {
       {csvWarn && (
         <div style={{
           marginBottom: 14, padding: '9px 12px', borderRadius: 8, fontSize: 12,
-          background: 'rgba(180,140,0,0.12)', color: '#e8ca6a', border: '1px solid rgba(180,140,0,0.3)',
+          background: 'color-mix(in srgb, var(--watch-text) 12%, transparent)', color: 'var(--watch-text)', border: '1px solid color-mix(in srgb, var(--watch-text) 30%, transparent)',
           display: 'flex', alignItems: 'center', gap: 8,
         }}>
           <span style={{ flex: 1 }}>{csvWarn}</span>
-          <button aria-label="Dismiss import notice" title="Dismiss import notice" onClick={() => setCsvWarn('')} style={{ background: 'none', border: 'none', color: '#e8ca6a', cursor: 'pointer', fontSize: 14, lineHeight: 1 }}>✕</button>
+          <button aria-label="Dismiss import notice" title="Dismiss import notice" onClick={() => setCsvWarn('')} style={{ background: 'none', border: 'none', color: 'var(--watch-text)', cursor: 'pointer', fontSize: 14, lineHeight: 1 }}>✕</button>
         </div>
       )}
 
@@ -1346,10 +1351,10 @@ export default function PortfolioPage() {
         <div style={{
           marginBottom: 14, padding: '9px 12px', borderRadius: 8, fontSize: 12,
           ...(liveSyncMsgType === 'success'
-            ? { background: 'rgba(84,209,138,0.08)', color: '#9ee2b6', border: '1px solid rgba(84,209,138,0.25)' }
+            ? { background: 'color-mix(in srgb, var(--buy-text) 8%, transparent)', color: 'var(--buy-text)', border: '1px solid color-mix(in srgb, var(--buy-text) 25%, transparent)' }
             : liveSyncMsgType === 'warn'
-              ? { background: 'rgba(232,202,106,0.08)', color: '#e8ca6a', border: '1px solid rgba(232,202,106,0.25)' }
-              : { background: 'rgba(100,130,170,0.08)', color: '#8aabcf', border: '1px solid rgba(100,130,170,0.20)' }),
+              ? { background: 'color-mix(in srgb, var(--watch-text) 8%, transparent)', color: 'var(--watch-text)', border: '1px solid color-mix(in srgb, var(--watch-text) 25%, transparent)' }
+              : { background: 'color-mix(in srgb, var(--muted) 8%, transparent)', color: 'var(--muted)', border: '1px solid color-mix(in srgb, var(--muted) 20%, transparent)' }),
         }}>
           {liveSyncMsg}
         </div>
@@ -1370,8 +1375,8 @@ export default function PortfolioPage() {
       {/* ── Add row form ─────────────────────────── */}
       {showAddForm && (
         <div style={{
-          border: '1px solid rgba(84,209,138,0.3)', borderRadius: 12, padding: '16px 18px',
-          background: 'rgba(84,209,138,0.04)', marginBottom: 16,
+          border: '1px solid color-mix(in srgb, var(--buy-text) 30%, transparent)', borderRadius: 12, padding: '16px 18px',
+          background: 'color-mix(in srgb, var(--buy-text) 4%, transparent)', marginBottom: 16,
         }}>
           <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 12 }}>
             Enter ticker + qty + avg cost. LTP defaults to avg cost if left blank.
@@ -1398,7 +1403,7 @@ export default function PortfolioPage() {
 
       {/* ── Footer note ─────────────────────────── */}
       <div className={styles.portfolioFooterNote} style={{ marginTop: 20, fontSize: 12, color: 'var(--muted)', lineHeight: 1.6 }}>
-        Data is stored locally in your browser. Use <strong style={{ color: 'var(--tone-positive)' }}>↻ Refresh Live Prices</strong> to pull live LTP/day-change from Kite for your tracked symbols.
+        Data is stored locally in your browser. Use <strong style={{ color: 'var(--buy-text)' }}>↻ Refresh Live Prices</strong> to pull live LTP/day-change from Kite for your tracked symbols.
         If a symbol has no live feed match, the last saved CSV value is retained.
       </div>
 
@@ -1425,8 +1430,8 @@ export default function PortfolioPage() {
               disabled={insightsLoading}
               style={{
                 padding: '7px 16px', borderRadius: 8, border: 'none', cursor: insightsLoading ? 'not-allowed' : 'pointer',
-                background: insightsLoading ? 'rgba(56,126,209,0.12)' : '#387ed1',
-                color: insightsLoading ? '#6b8f82' : '#fff', fontWeight: 700, fontSize: 12,
+                background: insightsLoading ? 'color-mix(in srgb, var(--buy-text) 12%, transparent)' : 'var(--buy-text)',
+                color: insightsLoading ? 'var(--muted)' : 'var(--text)', fontWeight: 700, fontSize: 12,
               }}
             >
               {insightsLoading ? '⟳ Fetching…' : '⚡ Run Insights'}
@@ -1434,12 +1439,12 @@ export default function PortfolioPage() {
           </div>
 
           {insightsErr && (
-            <div style={{ padding: '10px 16px', fontSize: 12, color: '#ef9f9f' }}>⚠ {insightsErr}</div>
+            <div style={{ padding: '10px 16px', fontSize: 12, color: 'var(--sell-text)' }}>⚠ {insightsErr}</div>
           )}
 
           {!insights && !insightsLoading && !insightsErr && (
             <div style={{ padding: '18px 16px', fontSize: 12, color: 'var(--muted)' }}>
-              Click <strong style={{ color: '#387ed1' }}>⚡ Run Insights</strong> to calculate current per-position actions, evidence readiness, health, fundamentals, and risk flags for all {rows.length} stocks.
+              Click <strong style={{ color: 'var(--buy-text)' }}>⚡ Run Insights</strong> to calculate current per-position actions, evidence readiness, health, fundamentals, and risk flags for all {rows.length} stocks.
             </div>
           )}
 
@@ -1453,28 +1458,28 @@ export default function PortfolioPage() {
                     value: insights.portfolioBeta != null ? insights.portfolioBeta : '—',
                     sub: insights.portfolioBeta != null ? `Your portfolio moves ${insights.portfolioBeta}× with the market` : 'Data unavailable',
                     badge: insights.riskLabel,
-                    badgeColor: insights.riskLabel === 'HIGH RISK' ? 'var(--tone-negative)' : insights.riskLabel === 'MEDIUM RISK' ? 'var(--tone-warning)' : 'var(--tone-positive)',
+                    badgeColor: insights.riskLabel === 'HIGH RISK' ? 'var(--sell-text)' : insights.riskLabel === 'MEDIUM RISK' ? 'var(--watch-text)' : 'var(--buy-text)',
                   },
                   {
                     label: 'PE Ratio',
                     value: insights.portfolioPe != null ? insights.portfolioPe : '—',
                     sub: 'Holdings-weighted consolidated PE',
                     badge: insights.portfolioPe > 50 ? 'HIGH' : insights.portfolioPe > 25 ? 'FAIR' : insights.portfolioPe > 0 ? 'CHEAP' : '',
-                    badgeColor: insights.portfolioPe > 50 ? 'var(--tone-negative)' : insights.portfolioPe > 25 ? 'var(--tone-warning)' : 'var(--tone-positive)',
+                    badgeColor: insights.portfolioPe > 50 ? 'var(--sell-text)' : insights.portfolioPe > 25 ? 'var(--watch-text)' : 'var(--buy-text)',
                   },
                   {
                     label: 'Price Forecast',
                     value: insights.portfolioForecast != null ? `${insights.portfolioForecast > 0 ? '+' : ''}${fmt(insights.portfolioForecast)}%` : '—',
                     sub: 'Analyst consensus upside/downside',
                     badge: insights.portfolioForecast > 10 ? 'BULLISH' : insights.portfolioForecast > 0 ? 'MILD' : insights.portfolioForecast < 0 ? 'BEARISH' : '',
-                    badgeColor: insights.portfolioForecast > 10 ? 'var(--tone-positive)' : insights.portfolioForecast > 0 ? 'var(--tone-positive)' : 'var(--tone-negative)',
+                    badgeColor: insights.portfolioForecast > 10 ? 'var(--buy-text)' : insights.portfolioForecast > 0 ? 'var(--buy-text)' : 'var(--sell-text)',
                   },
                   {
                     label: 'Red flags',
                     value: `${insights.stocksWithFlags} stock${insights.stocksWithFlags !== 1 ? 's' : ''}`,
                     sub: `${insights.totalRedFlagCount} issue${insights.totalRedFlagCount !== 1 ? 's' : ''} detected`,
                     badge: insights.stocksWithFlags > 2 ? 'ALERT' : insights.stocksWithFlags > 0 ? 'WATCH' : 'CLEAN',
-                    badgeColor: insights.stocksWithFlags > 2 ? 'var(--tone-negative)' : insights.stocksWithFlags > 0 ? 'var(--tone-warning)' : 'var(--tone-positive)',
+                    badgeColor: insights.stocksWithFlags > 2 ? 'var(--sell-text)' : insights.stocksWithFlags > 0 ? 'var(--watch-text)' : 'var(--buy-text)',
                   },
                 ].map(item => (
                   <div key={item.label} style={{
@@ -1487,8 +1492,8 @@ export default function PortfolioPage() {
                       {item.badge && (
                         <span style={{
                           fontSize: 12, fontWeight: 700, padding: '2px 6px', borderRadius: 999,
-                          background: `${item.badgeColor}22`, color: item.badgeColor,
-                          border: `1px solid ${item.badgeColor}44`, fontFamily: "'IBM Plex Mono',monospace",
+                          background: `color-mix(in srgb, ${item.badgeColor} 13.33%, transparent)`, color: item.badgeColor,
+                          border: `1px solid color-mix(in srgb, ${item.badgeColor} 26.67%, transparent)`, fontFamily: "'IBM Plex Mono',monospace",
                         }}>{item.badge}</span>
                       )}
                     </div>
@@ -1501,7 +1506,7 @@ export default function PortfolioPage() {
                 <div style={{
                   display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
                   gap: 8, marginBottom: 16, padding: 10, borderRadius: 10,
-                  background: 'rgba(84,209,138,0.04)', border: '1px solid rgba(84,209,138,0.16)',
+                  background: 'color-mix(in srgb, var(--buy-text) 4%, transparent)', border: '1px solid color-mix(in srgb, var(--buy-text) 16%, transparent)',
                 }}>
                   {[
                     ['Positions analyzed', insights.decisionSummary.analyzed],
@@ -1551,7 +1556,7 @@ export default function PortfolioPage() {
                     {insights.redFlags.map(rf => (
                       <div key={rf.symbol} style={{
                         padding: '8px 12px', borderRadius: 8,
-                        background: 'rgba(239,83,80,0.07)', border: '1px solid rgba(239,83,80,0.2)',
+                        background: 'color-mix(in srgb, var(--sell-text) 7%, transparent)', border: '1px solid color-mix(in srgb, var(--sell-text) 20%, transparent)',
                         display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap',
                       }}>
                         <span style={{ fontWeight: 700, color: 'var(--text)', fontSize: 12, minWidth: 80, fontFamily: "'IBM Plex Mono',monospace" }}>{rf.symbol}</span>
@@ -1559,8 +1564,8 @@ export default function PortfolioPage() {
                           {rf.flags.map((f, i) => (
                             <span key={i} style={{
                               fontSize: 12, padding: '2px 8px', borderRadius: 999,
-                              background: 'rgba(239,83,80,0.12)', color: '#ef9f9f',
-                              border: '1px solid rgba(239,83,80,0.25)',
+                              background: 'color-mix(in srgb, var(--sell-text) 12%, transparent)', color: 'var(--sell-text)',
+                              border: '1px solid color-mix(in srgb, var(--sell-text) 25%, transparent)',
                             }}>{f}</span>
                           ))}
                         </div>
@@ -1586,15 +1591,15 @@ export default function PortfolioPage() {
                     </thead>
                     <tbody>
                       {insights.stocks.filter(s => !s.error).map(s => (
-                        <tr key={s.symbol} style={{ borderBottom: '1px solid rgba(35,59,51,0.4)' }}>
+                        <tr key={s.symbol} style={{ borderBottom: '1px solid var(--border)' }}>
                           <td style={{ padding: '7px 10px', fontWeight: 700, color: 'var(--text)', fontFamily: "'IBM Plex Mono',monospace" }}>{s.symbol}</td>
                           <td style={{ padding: '7px 10px', color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{s.beta ?? '—'}</td>
-                          <td style={{ padding: '7px 10px', color: s.pe > 50 ? 'var(--tone-negative)' : '#9ab5a7', fontFamily: "'IBM Plex Mono',monospace" }}>{s.pe ?? '—'}</td>
+                          <td style={{ padding: '7px 10px', color: s.pe > 50 ? 'var(--sell-text)' : 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{s.pe ?? '—'}</td>
                           <td style={{ padding: '7px 10px', color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{s.targetPrice && showRupees ? `₹${s.targetPrice}` : '—'}</td>
-                          <td style={{ padding: '7px 10px', color: s.forecastPct > 0 ? 'var(--tone-positive)' : 'var(--tone-negative)', fontWeight: 600, fontFamily: "'IBM Plex Mono',monospace" }}>
+                          <td style={{ padding: '7px 10px', color: s.forecastPct > 0 ? 'var(--buy-text)' : 'var(--sell-text)', fontWeight: 600, fontFamily: "'IBM Plex Mono',monospace" }}>
                             {s.forecastPct ? `${s.forecastPct > 0 ? '+' : ''}${s.forecastPct}%` : '—'}
                           </td>
-                          <td style={{ padding: '7px 10px', color: s.drawdownPct < -20 ? 'var(--tone-negative)' : '#9ab5a7', fontFamily: "'IBM Plex Mono',monospace" }}>{s.drawdownPct ? `${s.drawdownPct}%` : '—'}</td>
+                          <td style={{ padding: '7px 10px', color: s.drawdownPct < -20 ? 'var(--sell-text)' : 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{s.drawdownPct ? `${s.drawdownPct}%` : '—'}</td>
                           <td style={{ padding: '7px 10px', color: 'var(--muted)' }}>{s.analystRating ?? '—'}</td>
                           <td style={{ padding: '7px 10px', color: 'var(--muted)', fontFamily: "'IBM Plex Mono',monospace" }}>{s.weight}%</td>
                         </tr>
@@ -1623,14 +1628,14 @@ export default function PortfolioPage() {
             const best = [...rows].sort((a, b) => b.netChg - a.netChg)[0];
             return (
               <div style={{
-                padding: '14px 16px', borderRadius: 12, background: 'rgba(34,197,94,0.07)',
-                border: '1px solid rgba(34,197,94,0.2)',
+                padding: '14px 16px', borderRadius: 12, background: 'color-mix(in srgb, var(--buy-text) 7%, transparent)',
+                border: '1px solid color-mix(in srgb, var(--buy-text) 20%, transparent)',
               }}>
-                <div style={{ fontSize: 12, color: 'var(--tone-positive)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 6 }}>
+                <div style={{ fontSize: 12, color: 'var(--buy-text)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 6 }}>
                   BEST PERFORMER
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text)' }}>{best.instrument}</div>
-                <div style={{ fontSize: 12, color: 'var(--tone-positive)', marginTop: 2 }}>
+                <div style={{ fontSize: 12, color: 'var(--buy-text)', marginTop: 2 }}>
                   +{fmt(best.netChg)}% return · P&L {cur(best.pnl)}
                 </div>
               </div>
@@ -1642,14 +1647,14 @@ export default function PortfolioPage() {
             const worst = [...rows].sort((a, b) => a.netChg - b.netChg)[0];
             return (
               <div style={{
-                padding: '14px 16px', borderRadius: 12, background: 'rgba(248,113,113,0.07)',
-                border: '1px solid rgba(248,113,113,0.2)',
+                padding: '14px 16px', borderRadius: 12, background: 'color-mix(in srgb, var(--sell-text) 7%, transparent)',
+                border: '1px solid color-mix(in srgb, var(--sell-text) 20%, transparent)',
               }}>
-                <div style={{ fontSize: 12, color: 'var(--tone-negative)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 6 }}>
+                <div style={{ fontSize: 12, color: 'var(--sell-text)', fontFamily: "'IBM Plex Mono',monospace", marginBottom: 6 }}>
                   ⚠ BIGGEST DRAG
                 </div>
                 <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text)' }}>{worst.instrument}</div>
-                <div style={{ fontSize: 12, color: 'var(--tone-negative)', marginTop: 2 }}>
+                <div style={{ fontSize: 12, color: 'var(--sell-text)', marginTop: 2 }}>
                   {fmt(worst.netChg)}% return · P&L {cur(worst.pnl)}
                 </div>
               </div>
@@ -1662,7 +1667,7 @@ export default function PortfolioPage() {
             const top3 = [...rows].sort((a, b) => b.curVal - a.curVal).slice(0, 3);
             const top3Pct = totalCur > 0 ? (top3.reduce((s, r) => s + r.curVal, 0) / totalCur) * 100 : 0;
             const risk = top3Pct > 60 ? 'HIGH' : top3Pct > 40 ? 'MODERATE' : 'LOW';
-            const riskCol = top3Pct > 60 ? 'var(--tone-negative)' : top3Pct > 40 ? 'var(--tone-warning)' : 'var(--tone-positive)';
+            const riskCol = top3Pct > 60 ? 'var(--sell-text)' : top3Pct > 40 ? 'var(--watch-text)' : 'var(--buy-text)';
             return (
               <div style={{
                 padding: '14px 16px', borderRadius: 12, background: 'var(--surface)',
@@ -1683,7 +1688,7 @@ export default function PortfolioPage() {
           {(() => {
             const winRate = rows.length > 0 ? (summary.winners / rows.length) * 100 : 0;
             const health = winRate >= 60 ? 'HEALTHY' : winRate >= 40 ? 'MIXED' : 'STRESSED';
-            const hc = winRate >= 60 ? 'var(--tone-positive)' : winRate >= 40 ? 'var(--tone-warning)' : 'var(--tone-negative)';
+            const hc = winRate >= 60 ? 'var(--buy-text)' : winRate >= 40 ? 'var(--watch-text)' : 'var(--sell-text)';
             return (
               <div style={{
                 padding: '14px 16px', borderRadius: 12, background: 'var(--surface)',

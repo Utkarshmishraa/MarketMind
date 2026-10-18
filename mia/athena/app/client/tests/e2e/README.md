@@ -329,3 +329,12 @@ performance-columns at 1366x768 and 1673x908 now show all six card headings in t
 columns, using the current develop summary spacing. Their 390x844 captures retain the
 single-column mobile scroller and show no footer overlap; cards are reached by scrolling.
 T-1018 baselines change because its tab-switch test renders the same Performance layout.
+
+T-1057 (19 Oct 2026): replace literal colours in StockAnalysisModal, StockDecisionPanel,
+LegacySettingsPage and PortfolioPage with the Dashboard's shared semantic tokens. Gains use
+--buy-text, losses --sell-text, warnings --watch-text and errors --danger. Translucent accents
+use color-mix so variable colours do not inherit invalid hex opacity suffixes. New fixed-clock,
+fully mocked captures cover Portfolio with imported gain/loss rows, the loaded stock popup and
+its decision panel, and legacy Settings at 1366x768 and 1673x908. Existing Portfolio captures
+may change where the allocation chart or older actions used literal colours. Inspect regenerated
+images before acceptance; layout and all fixture amounts must remain unchanged.

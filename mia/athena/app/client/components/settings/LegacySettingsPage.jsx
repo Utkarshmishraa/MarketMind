@@ -28,15 +28,15 @@ KITE_LOGIN_PATH,
 const BROKER_META = {
 zerodha: {
 label: 'Zerodha',
-color: '#387ed1',
-bg: 'rgba(56,126,209,0.12)',
+color: 'var(--buy-text)',
+bg: 'color-mix(in srgb, var(--buy-text) 12%, transparent)',
 defaultMcp: 'https://mcp.kite.trade/sse',
 hint: 'Remote SSE endpoint (default: https://mcp.kite.trade/sse)',
 },
 groww: {
 label: 'Groww',
-color: '#00d09c',
-bg: 'rgba(0,208,156,0.12)',
+color: 'var(--buy-text)',
+bg: 'color-mix(in srgb, var(--buy-text) 12%, transparent)',
 defaultMcp: 'groww-mcp-server',
 hint: 'Groww MCP server name (default: groww-mcp-server)',
 },
@@ -54,7 +54,7 @@ width: '100%',
 };
 
 const codeStyle = {
-background: 'rgba(255,255,255,0.07)',
+background: 'var(--surface-soft)',
 padding: '1px 5px',
 borderRadius: 4,
 fontSize: 12,
@@ -112,7 +112,7 @@ padding: '2px 8px',
 borderRadius: 999,
 background: meta.bg,
 color: meta.color,
-border: `1px solid ${meta.color}33`,
+border: `1px solid color-mix(in srgb, ${meta.color} 20.00%, transparent)`,
 textTransform: 'uppercase',
 }}
 >
@@ -176,12 +176,12 @@ return (
 <div
 style={{
 border: account.active
-? '1px solid rgba(56,126,209,0.6)'
+? '1px solid color-mix(in srgb, var(--buy-text) 60%, transparent)'
 : '1px solid var(--border)',
 borderRadius: 12,
 padding: '12px 14px',
 background: account.active
-? 'rgba(56,126,209,0.07)'
+? 'color-mix(in srgb, var(--buy-text) 7%, transparent)'
 : 'var(--surface)',
 display: 'flex',
 flexDirection: 'column',
@@ -197,8 +197,8 @@ top: -9,
 right: 10,
 fontSize: 12,
 fontWeight: 700,
-background: '#387ed1',
-color: '#fff',
+background: 'var(--buy-text)',
+color: 'var(--text)',
 padding: '1px 7px',
 borderRadius: 999,
 fontFamily: "'IBM Plex Mono', monospace",
@@ -275,8 +275,8 @@ ACTIVE </span>
             padding: '3px 9px',
             borderRadius: 5,
             border: 'none',
-            background: '#18894f',
-            color: '#fff',
+            background: 'var(--buy-text)',
+            color: 'var(--text)',
             cursor: savingMcp ? 'not-allowed' : 'pointer',
             fontWeight: 700,
             flexShrink: 0,
@@ -369,13 +369,13 @@ ACTIVE </span>
         padding: '5px 8px',
         borderRadius: 6,
         background: syncResult.error
-          ? 'rgba(185,59,44,0.12)'
-          : 'rgba(24,137,79,0.12)',
-        color: syncResult.error ? '#ef9f9f' : '#54d18a',
+          ? 'color-mix(in srgb, var(--sell-text) 12%, transparent)'
+          : 'color-mix(in srgb, var(--buy-text) 12%, transparent)',
+        color: syncResult.error ? 'var(--danger)' : 'var(--buy-text)',
         border: `1px solid ${
           syncResult.error
-            ? 'rgba(185,59,44,0.25)'
-            : 'rgba(24,137,79,0.25)'
+            ? 'color-mix(in srgb, var(--sell-text) 25%, transparent)'
+            : 'color-mix(in srgb, var(--buy-text) 25%, transparent)'
         }`,
       }}
     >
@@ -404,9 +404,9 @@ ACTIVE </span>
         padding: '5px 12px',
         borderRadius: 6,
         cursor: isSyncing ? 'not-allowed' : 'pointer',
-        background: 'rgba(24,137,79,0.15)',
-        color: '#54d18a',
-        border: '1px solid rgba(24,137,79,0.3)',
+        background: 'color-mix(in srgb, var(--buy-text) 15%, transparent)',
+        color: 'var(--buy-text)',
+        border: '1px solid color-mix(in srgb, var(--buy-text) 30%, transparent)',
         fontWeight: 600,
         opacity: isSyncing ? 0.6 : 1,
       }}
@@ -425,8 +425,8 @@ ACTIVE </span>
           borderRadius: 6,
           cursor:
             activating === account.id ? 'not-allowed' : 'pointer',
-          background: '#387ed1',
-          color: '#fff',
+          background: 'var(--buy-text)',
+          color: 'var(--text)',
           border: 'none',
           fontWeight: 600,
           opacity: activating === account.id ? 0.6 : 1,
@@ -448,9 +448,9 @@ ACTIVE </span>
         borderRadius: 6,
         cursor:
           removing === account.id ? 'not-allowed' : 'pointer',
-        background: 'rgba(185,59,44,0.15)',
-        color: '#ef9f9f',
-        border: '1px solid rgba(185,59,44,0.3)',
+        background: 'color-mix(in srgb, var(--sell-text) 15%, transparent)',
+        color: 'var(--sell-text)',
+        border: '1px solid color-mix(in srgb, var(--sell-text) 30%, transparent)',
         fontWeight: 600,
         opacity: removing === account.id ? 0.6 : 1,
       }}
@@ -492,7 +492,7 @@ ACTIVE </span>
             style={{
               margin: '4px 0',
               padding: '6px 8px',
-              background: 'rgba(0,0,0,0.25)',
+              background: 'var(--surface-soft)',
               borderRadius: 6,
               fontSize: 12,
               overflowX: 'auto',
@@ -1651,10 +1651,10 @@ Broker Connections </div>
           borderRadius: 8,
           cursor: 'pointer',
           background:
-            'rgba(24,137,79,0.15)',
-          color: '#54d18a',
+            'color-mix(in srgb, var(--buy-text) 15%, transparent)',
+          color: 'var(--buy-text)',
           border:
-            '1px solid rgba(24,137,79,0.35)',
+            '1px solid color-mix(in srgb, var(--buy-text) 35%, transparent)',
           fontWeight: 600,
           whiteSpace:
             'nowrap',
@@ -1671,11 +1671,11 @@ Broker Connections </div>
         onSubmit={handleAdd}
         style={{
           border:
-            '1px solid rgba(24,137,79,0.3)',
+            '1px solid color-mix(in srgb, var(--buy-text) 30%, transparent)',
           borderRadius: 12,
           padding: 16,
           background:
-            'rgba(24,137,79,0.06)',
+            'color-mix(in srgb, var(--buy-text) 6%, transparent)',
           marginBottom: 16,
           display: 'grid',
           gridTemplateColumns:
@@ -1845,7 +1845,7 @@ Broker Connections </div>
             <span
               style={{
                 fontSize: 12,
-                color: '#ef9f9f',
+                color: 'var(--sell-text)',
               }}
             >
               {formError}
@@ -1863,8 +1863,8 @@ Broker Connections </div>
                 ? 'not-allowed'
                 : 'pointer',
               background:
-                '#18894f',
-              color: '#fff',
+                'var(--buy-text)',
+              color: 'var(--text)',
               border: 'none',
               fontWeight: 700,
               opacity: adding
@@ -2065,11 +2065,11 @@ Broker Connections </div>
                 fontSize: 12,
                 fontWeight: 700,
                 background:
-                  'rgba(24,137,79,0.2)',
+                  'color-mix(in srgb, var(--buy-text) 20%, transparent)',
                 color:
-                  '#54d18a',
+                  'var(--buy-text)',
                 border:
-                  '1px solid rgba(24,137,79,0.35)',
+                  '1px solid color-mix(in srgb, var(--buy-text) 35%, transparent)',
                 padding:
                   '1px 8px',
                 borderRadius:
@@ -2092,11 +2092,11 @@ Broker Connections </div>
                   fontSize: 12,
                   fontWeight: 700,
                   background:
-                    'rgba(220,160,0,0.15)',
+                    'color-mix(in srgb, var(--watch-text) 15%, transparent)',
                   color:
-                    '#f5c842',
+                    'var(--watch-text)',
                   border:
-                    '1px solid rgba(220,160,0,0.35)',
+                    '1px solid color-mix(in srgb, var(--watch-text) 35%, transparent)',
                   padding:
                     '1px 8px',
                   borderRadius:
@@ -2119,11 +2119,11 @@ Broker Connections </div>
                   fontSize: 12,
                   fontWeight: 700,
                   background:
-                    'rgba(185,59,44,0.12)',
+                    'color-mix(in srgb, var(--sell-text) 12%, transparent)',
                   color:
-                    '#ef9f9f',
+                    'var(--sell-text)',
                   border:
-                    '1px solid rgba(185,59,44,0.25)',
+                    '1px solid color-mix(in srgb, var(--sell-text) 25%, transparent)',
                   padding:
                     '1px 8px',
                   borderRadius:
@@ -2167,7 +2167,7 @@ Broker Connections </div>
             className="panel-sub"
             style={{
               marginTop: 4,
-              color: '#f5c842',
+              color: 'var(--watch-text)',
             }}
           >
             ⚠ Your access token
@@ -2202,8 +2202,8 @@ Broker Connections </div>
               cursor:
                 'pointer',
               background:
-                '#d4920a',
-              color: '#fff',
+                'var(--watch-text)',
+              color: 'var(--text)',
               border: 'none',
               fontWeight: 700,
               whiteSpace:
@@ -2234,11 +2234,11 @@ Broker Connections </div>
                   ? 'not-allowed'
                   : 'pointer',
               background:
-                'rgba(185,59,44,0.12)',
+                'color-mix(in srgb, var(--sell-text) 12%, transparent)',
               color:
-                '#ef9f9f',
+                'var(--sell-text)',
               border:
-                '1px solid rgba(185,59,44,0.25)',
+                '1px solid color-mix(in srgb, var(--sell-text) 25%, transparent)',
               fontWeight: 600,
               opacity:
                 kiteDisconnecting
@@ -2258,7 +2258,7 @@ Broker Connections </div>
       style={{
         padding: 16,
         background:
-          'rgba(56,126,209,0.04)',
+          'color-mix(in srgb, var(--buy-text) 4%, transparent)',
       }}
     >
       {kiteSuccess && (
@@ -2270,11 +2270,11 @@ Broker Connections </div>
               '8px 12px',
             borderRadius: 8,
             background:
-              'rgba(24,137,79,0.12)',
+              'color-mix(in srgb, var(--buy-text) 12%, transparent)',
             color:
-              '#54d18a',
+              'var(--buy-text)',
             border:
-              '1px solid rgba(24,137,79,0.25)',
+              '1px solid color-mix(in srgb, var(--buy-text) 25%, transparent)',
           }}
         >
           ✓ {kiteSuccess}
@@ -2290,10 +2290,10 @@ Broker Connections </div>
           padding:
             '10px 12px',
           background:
-            'rgba(255,255,255,0.03)',
+            'var(--surface-soft)',
           borderRadius: 8,
           border:
-            '1px solid rgba(255,255,255,0.07)',
+            '1px solid var(--surface-soft)',
         }}
       >
         <strong
@@ -2338,7 +2338,7 @@ Broker Connections </div>
               rel="noopener noreferrer"
               style={{
                 color:
-                  '#387ed1',
+                  'var(--buy-text)',
               }}
             >
               developers.kite.trade/apps
@@ -2475,8 +2475,8 @@ Broker Connections </div>
               whiteSpace:
                 'nowrap',
               background:
-                '#387ed1',
-              color: '#fff',
+                'var(--buy-text)',
+              color: 'var(--text)',
               border: 'none',
               fontWeight: 700,
               fontSize: 12,
@@ -2565,11 +2565,11 @@ Broker Connections </div>
                 '8px 10px',
               borderRadius: 8,
               background:
-                'rgba(185,59,44,0.12)',
+                'color-mix(in srgb, var(--sell-text) 12%, transparent)',
               color:
-                '#ef9f9f',
+                'var(--sell-text)',
               border:
-                '1px solid rgba(185,59,44,0.25)',
+                '1px solid color-mix(in srgb, var(--sell-text) 25%, transparent)',
             }}
           >
             ⚠ {kiteError}
@@ -2579,12 +2579,12 @@ Broker Connections </div>
         <div
           style={{
             border:
-              '1px solid rgba(255,255,255,0.08)',
+              '1px solid var(--surface-soft)',
             borderRadius: 10,
             padding:
               '10px 12px',
             background:
-              'rgba(0,0,0,0.16)',
+              'var(--surface-soft)',
           }}
         >
           <div
@@ -2629,11 +2629,11 @@ Broker Connections </div>
                     ? 'not-allowed'
                     : 'pointer',
                 background:
-                  'rgba(56,126,209,0.2)',
+                  'color-mix(in srgb, var(--buy-text) 20%, transparent)',
                 color:
-                  '#8fc3ff',
+                  'var(--buy-text)',
                 border:
-                  '1px solid rgba(56,126,209,0.35)',
+                  '1px solid color-mix(in srgb, var(--buy-text) 35%, transparent)',
                 fontWeight: 600,
                 opacity:
                   kiteDiagnosticsLoading
@@ -2711,8 +2711,8 @@ Broker Connections </div>
                         style={{
                           color:
                             check.ok
-                              ? '#54d18a'
-                              : '#ef9f9f',
+                              ? 'var(--buy-text)'
+                              : 'var(--sell-text)',
                           fontWeight: 700,
                         }}
                       >
@@ -2737,7 +2737,7 @@ Broker Connections </div>
                           <span
                             style={{
                               color:
-                                '#efb4b4',
+                                'var(--sell-text)',
                             }}
                           >
                             {
@@ -2771,8 +2771,8 @@ Broker Connections </div>
                   ? 'not-allowed'
                   : 'pointer',
               background:
-                '#18894f',
-              color: '#fff',
+                'var(--buy-text)',
+              color: 'var(--text)',
               opacity:
                 kiteConnecting ||
                 kiteAutoConnecting
@@ -2807,9 +2807,9 @@ Broker Connections </div>
             '10px 12px',
           borderRadius: 8,
           background:
-            'rgba(0,208,156,0.05)',
+            'color-mix(in srgb, var(--buy-text) 5%, transparent)',
           border:
-            '1px solid rgba(0,208,156,0.15)',
+            '1px solid color-mix(in srgb, var(--buy-text) 15%, transparent)',
           fontSize: 12,
           color: 'var(--muted)',
           lineHeight: 1.6,
@@ -2817,7 +2817,7 @@ Broker Connections </div>
       >
         <strong
           style={{
-            color: '#00d09c',
+            color: 'var(--buy-text)',
           }}
         >
           Groww:
@@ -3095,16 +3095,16 @@ required
                 borderRadius: 8,
                 background:
                   importResult.error
-                    ? 'rgba(185,59,44,0.12)'
-                    : 'rgba(24,137,79,0.12)',
+                    ? 'color-mix(in srgb, var(--sell-text) 12%, transparent)'
+                    : 'color-mix(in srgb, var(--buy-text) 12%, transparent)',
                 color:
                   importResult.error
-                    ? '#ef9f9f'
-                    : '#54d18a',
+                    ? 'var(--sell-text)'
+                    : 'var(--buy-text)',
                 border: `1px solid ${
                   importResult.error
-                    ? 'rgba(185,59,44,0.3)'
-                    : 'rgba(24,137,79,0.3)'
+                    ? 'color-mix(in srgb, var(--sell-text) 30%, transparent)'
+                    : 'color-mix(in srgb, var(--buy-text) 30%, transparent)'
                 }`,
               }}
             >
@@ -3152,8 +3152,8 @@ required
                     ? 'not-allowed'
                     : 'pointer',
                 background:
-                  '#18894f',
-                color: '#fff',
+                  'var(--buy-text)',
+                color: 'var(--text)',
                 opacity:
                   importing
                     ? 0.6
@@ -3215,12 +3215,12 @@ required
     style={{
       marginBottom: 0,
       border:
-        '1px solid rgba(84,209,138,0.2)',
+        '1px solid color-mix(in srgb, var(--buy-text) 20%, transparent)',
       borderRadius: 12,
       padding:
         '12px 16px',
       background:
-        'rgba(84,209,138,0.05)',
+        'color-mix(in srgb, var(--buy-text) 5%, transparent)',
     }}
   >
     <div

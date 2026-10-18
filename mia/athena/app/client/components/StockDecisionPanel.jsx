@@ -16,9 +16,9 @@ function fmtPrice(value) {
 
 function Metric({ label, value, color }) {
   return (
-    <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px', background: '#0c1814' }}>
+    <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px', background: 'var(--surface-soft)' }}>
       <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 3 }}>{label}</div>
-      <div style={{ fontSize: 13, fontWeight: 700, color: color || '#d4f5e7' }}>{String(value)}</div>
+      <div style={{ fontSize: 13, fontWeight: 700, color: color || 'var(--text)' }}>{String(value)}</div>
     </div>
   );
 }
@@ -122,9 +122,9 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
     <div style={{ display: 'grid', gap: 12 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-          <div style={{ fontSize: 10, color: '#8ab5a0', fontWeight: 800 }}>UNIFIED DECISION ANALYSIS</div>
+          <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 800 }}>UNIFIED DECISION ANALYSIS</div>
           {analysis?._fromCache && analysis._snapshotAge != null && (
-            <div style={{ fontSize: 9, color: '#6a8c7c', fontFamily: 'IBM Plex Mono, monospace' }}>
+            <div style={{ fontSize: 9, color: 'var(--muted)', fontFamily: 'IBM Plex Mono, monospace' }}>
               ⚡ Snapshot · {analysis._snapshotAge}s ago · same data as alert card
             </div>
           )}
@@ -133,7 +133,7 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
           type="button"
           onClick={() => fetchAnalysis(null, true)}
           disabled={loading}
-          style={{ fontSize: 10, color: '#54d18a', border: '1px solid rgba(84,209,138,0.3)', borderRadius: 6, padding: '4px 9px', background: 'transparent', cursor: loading ? 'wait' : 'pointer' }}
+          style={{ fontSize: 10, color: 'var(--buy-text)', border: '1px solid color-mix(in srgb, var(--buy-text) 30%, transparent)', borderRadius: 6, padding: '4px 9px', background: 'transparent', cursor: loading ? 'wait' : 'pointer' }}
         >
           {loading ? 'Refreshing…' : '↺ Refresh scan'}
         </button>
@@ -142,19 +142,19 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
       {error && <div className="data-state error">{error}</div>}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8 }}>
-        <Metric label="Technical signal" value={analysis.signal || 'WATCH'} color="#9ff2ba" />
-        <Metric label="Position status" value={hasPositionContext ? 'HELD' : 'NOT HELD'} color="#fbbf24" />
-        <Metric label="Investment view" value={investmentView} color="#fbbf24" />
-        <Metric label="Portfolio action" value={portfolioAction.label} color="#7dd3fc" />
-        <Metric label={entryMetric.label} value={entryMetric.value} color="#7dd3fc" />
+        <Metric label="Technical signal" value={analysis.signal || 'WATCH'} color="var(--buy-text)" />
+        <Metric label="Position status" value={hasPositionContext ? 'HELD' : 'NOT HELD'} color="var(--watch-text)" />
+        <Metric label="Investment view" value={investmentView} color="var(--watch-text)" />
+        <Metric label="Portfolio action" value={portfolioAction.label} color="var(--buy-text)" />
+        <Metric label={entryMetric.label} value={entryMetric.value} color="var(--buy-text)" />
         <Metric label="Trigger score (uncalibrated, not a probability)" value={`${triggerConfidence}`} />
-        <Metric label="Decision score (uncalibrated, not a probability)" value={`${decisionConfidence}`} color="#7dd3fc" />
+        <Metric label="Decision score (uncalibrated, not a probability)" value={`${decisionConfidence}`} color="var(--buy-text)" />
         <Metric label="LTP" value={fmtPrice(price.current)} />
         <Metric label="Day H/L" value={`${fmtPrice(price.dayHigh)} / ${fmtPrice(price.dayLow)}`} />
-        <Metric label="1D change" value={`${Number(price.pctChange || 0) >= 0 ? '+' : ''}${price.pctChange ?? 0}%`} color={Number(price.pctChange || 0) >= 0 ? '#54d18a' : '#ff7373'} />
-        <Metric label="RSI 14 (Daily)" value={rsiDaily ?? '—'} color={rsiDaily == null ? '#9ab5a7' : rsiDaily > 70 ? '#ff7373' : rsiDaily < 30 ? '#54d18a' : '#fbbf24'} />
-        <Metric label="RSI 14 (Weekly)" value={rsiWeekly ?? '—'} color={rsiWeekly == null ? '#9ab5a7' : rsiWeekly > 70 ? '#ff7373' : rsiWeekly < 30 ? '#54d18a' : '#fbbf24'} />
-        <Metric label="MACD histogram" value={indicators.macd?.histogram ?? '—'} color={Number(indicators.macd?.histogram || 0) >= 0 ? '#54d18a' : '#ff7373'} />
+        <Metric label="1D change" value={`${Number(price.pctChange || 0) >= 0 ? '+' : ''}${price.pctChange ?? 0}%`} color={Number(price.pctChange || 0) >= 0 ? 'var(--buy-text)' : 'var(--sell-text)'} />
+        <Metric label="RSI 14 (Daily)" value={rsiDaily ?? '—'} color={rsiDaily == null ? 'var(--muted)' : rsiDaily > 70 ? 'var(--sell-text)' : rsiDaily < 30 ? 'var(--buy-text)' : 'var(--watch-text)'} />
+        <Metric label="RSI 14 (Weekly)" value={rsiWeekly ?? '—'} color={rsiWeekly == null ? 'var(--muted)' : rsiWeekly > 70 ? 'var(--sell-text)' : rsiWeekly < 30 ? 'var(--buy-text)' : 'var(--watch-text)'} />
+        <Metric label="MACD histogram" value={indicators.macd?.histogram ?? '—'} color={Number(indicators.macd?.histogram || 0) >= 0 ? 'var(--buy-text)' : 'var(--sell-text)'} />
         <Metric label="Volume" value={indicators.volumeRatio == null ? '—' : `${indicators.volumeRatio}×`} />
         <Metric label="SMA 20" value={fmtPrice(indicators.sma20)} />
         <Metric label="SMA 200" value={fmtPrice(indicators.sma200)} />
@@ -163,17 +163,17 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
       </div>
 
       {(rsiContexts.daily?.asOf || rsiContexts.weekly?.asOf) && (
-        <div style={{ fontSize: 10, color: '#7fa392', marginTop: -4 }}>
+        <div style={{ fontSize: 10, color: 'var(--muted)', marginTop: -4 }}>
           RSI sources: Daily ({rsiContexts.daily?.source || 'scan'}) and Weekly ({rsiContexts.weekly?.source || 'scan'}) as of {rsiContexts.daily?.asOf || rsiContexts.weekly?.asOf}
         </div>
       )}
 
-      <div style={{ border: '1px solid rgba(125,211,252,0.25)', borderRadius: 9, background: 'rgba(125,211,252,0.06)', padding: '9px 12px' }}>
-        <div style={{ fontSize: 10, color: '#7dd3fc', fontWeight: 800, marginBottom: 3 }}>
+      <div style={{ border: '1px solid color-mix(in srgb, var(--buy-text) 25%, transparent)', borderRadius: 9, background: 'color-mix(in srgb, var(--buy-text) 6%, transparent)', padding: '9px 12px' }}>
+        <div style={{ fontSize: 10, color: 'var(--buy-text)', fontWeight: 800, marginBottom: 3 }}>
           {hasPositionContext ? 'SINGULAR ACTION FOR THIS POSITION' : 'SINGULAR ACTION FOR THIS TICKER'}
         </div>
-        <div style={{ fontSize: 11, color: '#c7deee', lineHeight: 1.6 }}>
-          <strong style={{ color: '#7dd3fc' }}>{portfolioAction.label}</strong> · {portfolioAction.note}
+        <div style={{ fontSize: 11, color: 'var(--text)', lineHeight: 1.6 }}>
+          <strong style={{ color: 'var(--buy-text)' }}>{portfolioAction.label}</strong> · {portfolioAction.note}
         </div>
       </div>
 
@@ -183,12 +183,12 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
         const pctChange = Number(price.pctChange || 0);
         if (['BUY', 'BREAKOUT', 'BUY WATCH'].includes(sig) && pctChange <= -2.0) {
           return (
-            <div style={{ border: '1px solid rgba(251,191,36,0.35)', borderRadius: 9, background: 'rgba(251,191,36,0.06)', padding: '9px 12px', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+            <div style={{ border: '1px solid color-mix(in srgb, var(--watch-text) 35%, transparent)', borderRadius: 9, background: 'color-mix(in srgb, var(--watch-text) 6%, transparent)', padding: '9px 12px', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
               <span style={{ fontSize: 14, flexShrink: 0 }}>⚠️</span>
               <div>
-                <div style={{ fontSize: 10, color: '#fbbf24', fontWeight: 800, marginBottom: 3 }}>ADVERSE ENTRY DAY ({pctChange.toFixed(2)}%)</div>
-                <div style={{ fontSize: 10, color: '#d4be8a', lineHeight: 1.55 }}>
-                  The stock is down <strong style={{ color: '#fbbf24' }}>{pctChange.toFixed(2)}%</strong> today while the technical trigger points bullish.
+                <div style={{ fontSize: 10, color: 'var(--watch-text)', fontWeight: 800, marginBottom: 3 }}>ADVERSE ENTRY DAY ({pctChange.toFixed(2)}%)</div>
+                <div style={{ fontSize: 10, color: 'var(--watch-text)', lineHeight: 1.55 }}>
+                  The stock is down <strong style={{ color: 'var(--watch-text)' }}>{pctChange.toFixed(2)}%</strong> today while the technical trigger points bullish.
                   Wait for the day to close near its high or for the next session to confirm direction before entering.
                   A falling day on entry raises slippage risk and can signal institutional distribution. This signal has been automatically downgraded where possible.
                 </div>
@@ -201,9 +201,9 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
 
       {envelope.scope && (
         <>
-          <div style={{ border: '1px solid rgba(56,189,248,0.28)', borderRadius: 10, background: 'rgba(56,189,248,0.06)', padding: 12 }}>
-            <div style={{ fontSize: 10, color: '#7dd3fc', fontWeight: 800, marginBottom: 5 }}>TECHNICAL DECISION ENVELOPE</div>
-            <div style={{ fontSize: 11, color: '#c4ddd2', lineHeight: 1.55 }}>{envelope.summary}</div>
+          <div style={{ border: '1px solid color-mix(in srgb, var(--buy-text) 28%, transparent)', borderRadius: 10, background: 'color-mix(in srgb, var(--buy-text) 6%, transparent)', padding: 12 }}>
+            <div style={{ fontSize: 10, color: 'var(--buy-text)', fontWeight: 800, marginBottom: 5 }}>TECHNICAL DECISION ENVELOPE</div>
+            <div style={{ fontSize: 11, color: 'var(--text)', lineHeight: 1.55 }}>{envelope.summary}</div>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 8 }}>
@@ -217,36 +217,36 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))', gap: 10 }}>
             <div style={{ border: '1px solid var(--border)', borderRadius: 9, padding: 10 }}>
-              <div style={{ fontSize: 10, color: '#8ab5a0', fontWeight: 700, marginBottom: 7 }}>HOW THIS TRIGGER SCORE IS BUILT (UNCALIBRATED)</div>
+              <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700, marginBottom: 7 }}>HOW THIS TRIGGER SCORE IS BUILT (UNCALIBRATED)</div>
               {(envelope.confidence?.evidence || []).map((item) => (
-                <div key={item.factor} style={{ display: 'grid', gridTemplateColumns: '82px 62px 1fr', gap: 7, fontSize: 10, padding: '4px 0', borderBottom: '1px solid rgba(138,181,160,0.08)' }}>
-                  <strong style={{ color: '#c7e6d8' }}>{item.factor}</strong>
-                  <span style={{ color: item.verdict === 'positive' ? '#54d18a' : item.verdict === 'negative' ? '#ff7373' : '#fbbf24', textTransform: 'uppercase', fontSize: 9 }}>{item.verdict}</span>
-                  <span style={{ color: '#88a99a' }}>{item.evidence}</span>
+                <div key={item.factor} style={{ display: 'grid', gridTemplateColumns: '82px 62px 1fr', gap: 7, fontSize: 10, padding: '4px 0', borderBottom: '1px solid var(--surface-soft)' }}>
+                  <strong style={{ color: 'var(--text)' }}>{item.factor}</strong>
+                  <span style={{ color: item.verdict === 'positive' ? 'var(--buy-text)' : item.verdict === 'negative' ? 'var(--sell-text)' : 'var(--watch-text)', textTransform: 'uppercase', fontSize: 9 }}>{item.verdict}</span>
+                  <span style={{ color: 'var(--muted)' }}>{item.evidence}</span>
                 </div>
               ))}
               {(envelope.confidence?.components || []).map((component) => (
                 <div key={component.factor} style={{ display: 'grid', gridTemplateColumns: '1fr 48px', gap: 8, fontSize: 10, padding: '2px 0' }}>
-                  <span style={{ color: '#a9c8ba' }}>{component.factor}</span>
-                  <strong style={{ color: component.points > 0 ? '#54d18a' : component.points < 0 ? '#ff7373' : '#94a3b8', textAlign: 'right' }}>{component.points > 0 ? '+' : ''}{component.points}</strong>
+                  <span style={{ color: 'var(--muted)' }}>{component.factor}</span>
+                  <strong style={{ color: component.points > 0 ? 'var(--buy-text)' : component.points < 0 ? 'var(--sell-text)' : 'var(--muted)', textAlign: 'right' }}>{component.points > 0 ? '+' : ''}{component.points}</strong>
                 </div>
               ))}
             </div>
 
             <div style={{ border: '1px solid var(--border)', borderRadius: 9, padding: 10 }}>
-              <div style={{ fontSize: 10, color: '#8ab5a0', fontWeight: 700, marginBottom: 7 }}>TECHNICAL RISK BREAKDOWN</div>
+              <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700, marginBottom: 7 }}>TECHNICAL RISK BREAKDOWN</div>
               {(risk.factors || []).map((factor) => (
                 <div key={factor.factor} style={{ display: 'grid', gridTemplateColumns: '1fr 54px', gap: 8, fontSize: 10, padding: '3px 0' }}>
-                  <span style={{ color: '#a9c8ba' }}>{factor.factor}</span>
-                  <strong style={{ color: '#fbbf24', textAlign: 'right' }}>+{factor.points}</strong>
+                  <span style={{ color: 'var(--muted)' }}>{factor.factor}</span>
+                  <strong style={{ color: 'var(--watch-text)', textAlign: 'right' }}>+{factor.points}</strong>
                 </div>
               ))}
             </div>
           </div>
 
           {plan.status === 'actionable' && !hasPositionContext && (
-            <div style={{ border: '1px solid rgba(84,209,138,0.25)', borderRadius: 9, padding: 10 }}>
-              <div style={{ fontSize: 10, color: '#8ee5b1', fontWeight: 700, marginBottom: 7 }}>CONDITIONAL TRADE PLAN</div>
+            <div style={{ border: '1px solid color-mix(in srgb, var(--buy-text) 25%, transparent)', borderRadius: 9, padding: 10 }}>
+              <div style={{ fontSize: 10, color: 'var(--buy-text)', fontWeight: 700, marginBottom: 7 }}>CONDITIONAL TRADE PLAN</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 8 }}>
                 <Metric label="Aggressive entry" value={plan.aggressiveEntry ? `${fmtPrice(plan.aggressiveEntry.low)} – ${fmtPrice(plan.aggressiveEntry.high)}` : '—'} />
                 <Metric label="Conservative entry" value={plan.conservativeEntry ? `${fmtPrice(plan.conservativeEntry.low)} – ${fmtPrice(plan.conservativeEntry.high)}` : '—'} />
@@ -256,22 +256,22 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
               </div>
               {(plan.entryRationale || []).length > 0 && (
                 <div style={{ marginTop: 8 }}>
-                  <div style={{ fontSize: 10, color: '#8ee5b1', fontWeight: 700, marginBottom: 4 }}>WHY THESE LEVELS?</div>
+                  <div style={{ fontSize: 10, color: 'var(--buy-text)', fontWeight: 700, marginBottom: 4 }}>WHY THESE LEVELS?</div>
                   {(plan.entryRationale || []).map((reason) => (
-                    <div key={reason} style={{ fontSize: 10, color: '#9bcab7', lineHeight: 1.5, marginBottom: 2 }}>• {reason}</div>
+                    <div key={reason} style={{ fontSize: 10, color: 'var(--muted)', lineHeight: 1.5, marginBottom: 2 }}>• {reason}</div>
                   ))}
                 </div>
               )}
               {plan.riskRewardBreakdown && (
-                <div style={{ marginTop: 8, borderTop: '1px solid rgba(84,209,138,0.2)', paddingTop: 7 }}>
-                  <div style={{ fontSize: 10, color: '#8ee5b1', fontWeight: 700, marginBottom: 4 }}>RISK/REWARD CALCULATION</div>
+                <div style={{ marginTop: 8, borderTop: '1px solid color-mix(in srgb, var(--buy-text) 20%, transparent)', paddingTop: 7 }}>
+                  <div style={{ fontSize: 10, color: 'var(--buy-text)', fontWeight: 700, marginBottom: 4 }}>RISK/REWARD CALCULATION</div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 7 }}>
                     <Metric label="Reference entry" value={fmtPrice(plan.riskRewardBreakdown.referenceEntry)} />
                     <Metric label="Stop" value={fmtPrice(plan.riskRewardBreakdown.effectiveStop)} />
-                    <Metric label="Risk/share" value={fmtPrice(plan.riskRewardBreakdown.riskPerShare)} color="#ffb4b4" />
+                    <Metric label="Risk/share" value={fmtPrice(plan.riskRewardBreakdown.riskPerShare)} color="var(--sell-text)" />
                     <Metric label="Target" value={fmtPrice(plan.riskRewardBreakdown.target)} />
-                    <Metric label="Reward/share" value={fmtPrice(plan.riskRewardBreakdown.rewardPerShare)} color="#9ff2ba" />
-                    <Metric label="R:R" value={`1:${plan.riskRewardBreakdown.ratio}`} color="#7dd3fc" />
+                    <Metric label="Reward/share" value={fmtPrice(plan.riskRewardBreakdown.rewardPerShare)} color="var(--buy-text)" />
+                    <Metric label="R:R" value={`1:${plan.riskRewardBreakdown.ratio}`} color="var(--buy-text)" />
                   </div>
                 </div>
               )}
@@ -279,21 +279,21 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
           )}
 
           {plan.status === 'actionable' && hasPositionContext && (
-            <div style={{ border: '1px solid rgba(125,211,252,0.25)', borderRadius: 9, padding: 10, background: 'rgba(125,211,252,0.06)' }}>
-              <div style={{ fontSize: 10, color: '#7dd3fc', fontWeight: 700, marginBottom: 6 }}>POSITION MANAGEMENT PLAN</div>
-              <div style={{ fontSize: 10, color: '#9bcab7', lineHeight: 1.55 }}>
+            <div style={{ border: '1px solid color-mix(in srgb, var(--buy-text) 25%, transparent)', borderRadius: 9, padding: 10, background: 'color-mix(in srgb, var(--buy-text) 6%, transparent)' }}>
+              <div style={{ fontSize: 10, color: 'var(--buy-text)', fontWeight: 700, marginBottom: 6 }}>POSITION MANAGEMENT PLAN</div>
+              <div style={{ fontSize: 10, color: 'var(--muted)', lineHeight: 1.55 }}>
                 Entry-zone planning is suppressed for held positions. Use Position Intelligence levels (add zone, exit level, and targets) to manage the current holding.
               </div>
             </div>
           )}
 
           {plan.status === 'actionable' && !hasPositionContext && (
-            <div style={{ border: '1px solid rgba(56,189,248,0.28)', borderRadius: 9, padding: 10 }}>
-              <div style={{ fontSize: 10, color: '#7dd3fc', fontWeight: 700, marginBottom: 7 }}>RISK-BASED POSITION SIZE</div>
+            <div style={{ border: '1px solid color-mix(in srgb, var(--buy-text) 28%, transparent)', borderRadius: 9, padding: 10 }}>
+              <div style={{ fontSize: 10, color: 'var(--buy-text)', fontWeight: 700, marginBottom: 7 }}>RISK-BASED POSITION SIZE</div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: 7, alignItems: 'end' }}>
-                <label style={{ fontSize: 9, color: '#719b89' }}>Capital (₹)<input type="number" min="1" value={accountValue} onChange={(event) => setAccountValue(event.target.value)} style={{ width: '100%', marginTop: 3, background: '#0c1814', color: '#dff5ea', border: '1px solid var(--border)', borderRadius: 6, padding: '6px 7px' }} /></label>
-                <label style={{ fontSize: 9, color: '#719b89' }}>Max loss (%)<input type="number" min="0.1" max="10" step="0.1" value={riskPercent} onChange={(event) => setRiskPercent(event.target.value)} style={{ width: '100%', marginTop: 3, background: '#0c1814', color: '#dff5ea', border: '1px solid var(--border)', borderRadius: 6, padding: '6px 7px' }} /></label>
-                <button type="button" onClick={calculateSizing} disabled={sizingBusy} style={{ border: '1px solid rgba(56,189,248,0.38)', borderRadius: 6, background: 'rgba(56,189,248,0.08)', color: '#bae6fd', padding: '6px 9px', cursor: sizingBusy ? 'wait' : 'pointer' }}>{sizingBusy ? 'Calculating…' : 'Calculate'}</button>
+                <label style={{ fontSize: 9, color: 'var(--muted)' }}>Capital (₹)<input type="number" min="1" value={accountValue} onChange={(event) => setAccountValue(event.target.value)} style={{ width: '100%', marginTop: 3, background: 'var(--surface-soft)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 6, padding: '6px 7px' }} /></label>
+                <label style={{ fontSize: 9, color: 'var(--muted)' }}>Max loss (%)<input type="number" min="0.1" max="10" step="0.1" value={riskPercent} onChange={(event) => setRiskPercent(event.target.value)} style={{ width: '100%', marginTop: 3, background: 'var(--surface-soft)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 6, padding: '6px 7px' }} /></label>
+                <button type="button" onClick={calculateSizing} disabled={sizingBusy} style={{ border: '1px solid color-mix(in srgb, var(--buy-text) 38%, transparent)', borderRadius: 6, background: 'color-mix(in srgb, var(--buy-text) 8%, transparent)', color: 'var(--text)', padding: '6px 9px', cursor: sizingBusy ? 'wait' : 'pointer' }}>{sizingBusy ? 'Calculating…' : 'Calculate'}</button>
               </div>
               {sizing.status === 'calculated' ? (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 7, marginTop: 9 }}>
@@ -303,70 +303,70 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
                   <Metric label="Max loss at stop" value={fmtPrice(sizing.maxLossAtStop)} />
                   <Metric label="Capital used" value={`${sizing.capitalUsedPct}%`} />
                 </div>
-              ) : <div style={{ fontSize: 9, color: '#7fa392', marginTop: 7 }}>{sizing.reason}</div>}
-              <div style={{ fontSize: 9, color: '#6f9383', marginTop: 7 }}>Sizing is capped by the selected loss budget and available capital. It is not an order.</div>
+              ) : <div style={{ fontSize: 9, color: 'var(--muted)', marginTop: 7 }}>{sizing.reason}</div>}
+              <div style={{ fontSize: 9, color: 'var(--muted)', marginTop: 7 }}>Sizing is capped by the selected loss budget and available capital. It is not an order.</div>
             </div>
           )}
 
           <div style={{ border: '1px solid var(--border)', borderRadius: 9, padding: 10 }}>
-            <div style={{ fontSize: 10, color: '#8ab5a0', fontWeight: 700, marginBottom: 7 }}>DYNAMIC LEVELS</div>
+            <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700, marginBottom: 7 }}>DYNAMIC LEVELS</div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {[...(envelope.levels?.supports || []), ...(envelope.levels?.resistances || [])].map((level) => (
-                <span key={`${level.label}-${level.value}`} style={{ fontSize: 10, color: '#a7f3c8' }}>{level.label}: {fmtPrice(level.value)}</span>
+                <span key={`${level.label}-${level.value}`} style={{ fontSize: 10, color: 'var(--buy-text)' }}>{level.label}: {fmtPrice(level.value)}</span>
               ))}
-              {envelope.levels?.priceDiscovery && <span style={{ fontSize: 10, color: '#7dd3fc' }}>Price discovery: no confirmed overhead resistance</span>}
+              {envelope.levels?.priceDiscovery && <span style={{ fontSize: 10, color: 'var(--buy-text)' }}>Price discovery: no confirmed overhead resistance</span>}
             </div>
           </div>
 
           {liquidity.liquidity_score != null && (
-            <div style={{ border: '1px solid rgba(154,181,167,0.25)', borderRadius: 9, padding: 10 }}>
-              <div style={{ fontSize: 10, color: '#8ab5a0', fontWeight: 700, marginBottom: 9 }}>LIQUIDITY &amp; TRADABILITY</div>
+            <div style={{ border: '1px solid var(--border)', borderRadius: 9, padding: 10 }}>
+              <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700, marginBottom: 9 }}>LIQUIDITY &amp; TRADABILITY</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8, marginBottom: 10 }}>
-                <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px', background: '#0c1814' }}>
+                <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px', background: 'var(--surface-soft)' }}>
                   <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 4 }}>Liquidity Score</div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                    <div style={{ flex: 1, height: 5, borderRadius: 999, background: 'rgba(148,163,184,0.15)', overflow: 'hidden' }}>
-                      <div style={{ width: `${liquidity.liquidity_score}%`, height: '100%', background: liquidity.liquidity_score >= 55 ? '#54d18a' : liquidity.liquidity_score >= 40 ? '#fbbf24' : '#ff7373', borderRadius: 999 }} />
+                    <div style={{ flex: 1, height: 5, borderRadius: 999, background: 'var(--border)', overflow: 'hidden' }}>
+                      <div style={{ width: `${liquidity.liquidity_score}%`, height: '100%', background: liquidity.liquidity_score >= 55 ? 'var(--buy-text)' : liquidity.liquidity_score >= 40 ? 'var(--watch-text)' : 'var(--sell-text)', borderRadius: 999 }} />
                     </div>
-                    <span style={{ fontSize: 13, fontWeight: 700, color: '#d4f5e7', fontFamily: 'IBM Plex Mono, monospace' }}>{liquidity.liquidity_score}</span>
+                    <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', fontFamily: 'IBM Plex Mono, monospace' }}>{liquidity.liquidity_score}</span>
                   </div>
                 </div>
-                <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px', background: '#0c1814' }}>
+                <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px', background: 'var(--surface-soft)' }}>
                   <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 3 }}>Class</div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: '#d4f5e7' }}>{liquidity.tradability_class || '—'}</div>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>{liquidity.tradability_class || '—'}</div>
                 </div>
-                <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px', background: '#0c1814' }}>
+                <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px', background: 'var(--surface-soft)' }}>
                   <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 3 }}>Rating</div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: '#fbbf24' }}>{'★'.repeat(liquidity.stars || 0)}{'☆'.repeat(5 - (liquidity.stars || 0))}</div>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--watch-text)' }}>{'★'.repeat(liquidity.stars || 0)}{'☆'.repeat(5 - (liquidity.stars || 0))}</div>
                 </div>
-                <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px', background: '#0c1814' }}>
+                <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px', background: 'var(--surface-soft)' }}>
                   <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 3 }}>ADTV</div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: '#d4f5e7' }}>{liquidity.adtv_cr != null ? `₹${Number(liquidity.adtv_cr).toFixed(1)} Cr` : '—'}</div>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>{liquidity.adtv_cr != null ? `₹${Number(liquidity.adtv_cr).toFixed(1)} Cr` : '—'}</div>
                 </div>
-                <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px', background: '#0c1814' }}>
+                <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px', background: 'var(--surface-soft)' }}>
                   <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 3 }}>Exit Risk</div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: (liquidity.exit_risk || 0) >= 60 ? '#ff7373' : (liquidity.exit_risk || 0) >= 35 ? '#fbbf24' : '#54d18a' }}>{liquidity.exit_risk ?? '—'}/100</div>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: (liquidity.exit_risk || 0) >= 60 ? 'var(--sell-text)' : (liquidity.exit_risk || 0) >= 35 ? 'var(--watch-text)' : 'var(--buy-text)' }}>{liquidity.exit_risk ?? '—'}/100</div>
                 </div>
-                <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px', background: '#0c1814' }}>
+                <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px', background: 'var(--surface-soft)' }}>
                   <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 3 }}>Investability</div>
-                  <div style={{ fontSize: 11, fontWeight: 700, color: '#d4f5e7' }}>{liquidity.investability_class || '—'}</div>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text)' }}>{liquidity.investability_class || '—'}</div>
                 </div>
               </div>
               {(liquidity.penny_flags || []).length > 0 && (
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   {liquidity.penny_flags.map((flag) => (
-                    <span key={flag} style={{ fontSize: 9, color: '#fbbf24', border: '1px solid rgba(251,191,36,0.35)', borderRadius: 999, padding: '2px 8px', background: 'rgba(251,191,36,0.07)' }}>⚠ {flag}</span>
+                    <span key={flag} style={{ fontSize: 9, color: 'var(--watch-text)', border: '1px solid color-mix(in srgb, var(--watch-text) 35%, transparent)', borderRadius: 999, padding: '2px 8px', background: 'color-mix(in srgb, var(--watch-text) 7%, transparent)' }}>⚠ {flag}</span>
                   ))}
                 </div>
               )}
               {liquidity.score_components && (
-                <div style={{ marginTop: 9, borderTop: '1px solid rgba(154,181,167,0.18)', paddingTop: 7 }}>
-                  <div style={{ fontSize: 9, color: '#9ab5a7', marginBottom: 4 }}>Why this score</div>
+                <div style={{ marginTop: 9, borderTop: '1px solid var(--border)', paddingTop: 7 }}>
+                  <div style={{ fontSize: 9, color: 'var(--muted)', marginBottom: 4 }}>Why this score</div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: 6 }}>
-                    <div style={{ fontSize: 9, color: '#a9c8ba' }}>ADTV: ₹{Number(liquidity.score_components.adtv?.value || 0).toFixed(2)} Cr/day ({liquidity.score_components.adtv?.points ?? 0}/{liquidity.score_components.adtv?.maxPoints ?? 50})</div>
-                    <div style={{ fontSize: 9, color: '#a9c8ba' }}>Price: ₹{Number(liquidity.score_components.price?.value || 0).toFixed(2)} ({liquidity.score_components.price?.points ?? 0}/{liquidity.score_components.price?.maxPoints ?? 15})</div>
-                    <div style={{ fontSize: 9, color: '#a9c8ba' }}>ATR %: {Number(liquidity.score_components.volatility?.value || 0).toFixed(2)} ({liquidity.score_components.volatility?.points ?? 0}/{liquidity.score_components.volatility?.maxPoints ?? 20})</div>
-                    <div style={{ fontSize: 9, color: '#a9c8ba' }}>History: {liquidity.score_components.history?.value ?? 0} sessions ({liquidity.score_components.history?.points ?? 0}/{liquidity.score_components.history?.maxPoints ?? 15})</div>
+                    <div style={{ fontSize: 9, color: 'var(--muted)' }}>ADTV: ₹{Number(liquidity.score_components.adtv?.value || 0).toFixed(2)} Cr/day ({liquidity.score_components.adtv?.points ?? 0}/{liquidity.score_components.adtv?.maxPoints ?? 50})</div>
+                    <div style={{ fontSize: 9, color: 'var(--muted)' }}>Price: ₹{Number(liquidity.score_components.price?.value || 0).toFixed(2)} ({liquidity.score_components.price?.points ?? 0}/{liquidity.score_components.price?.maxPoints ?? 15})</div>
+                    <div style={{ fontSize: 9, color: 'var(--muted)' }}>ATR %: {Number(liquidity.score_components.volatility?.value || 0).toFixed(2)} ({liquidity.score_components.volatility?.points ?? 0}/{liquidity.score_components.volatility?.maxPoints ?? 20})</div>
+                    <div style={{ fontSize: 9, color: 'var(--muted)' }}>History: {liquidity.score_components.history?.value ?? 0} sessions ({liquidity.score_components.history?.points ?? 0}/{liquidity.score_components.history?.maxPoints ?? 15})</div>
                   </div>
                 </div>
               )}
@@ -375,21 +375,21 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
 
           <div style={{ border: '1px solid var(--border)', borderRadius: 9, padding: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
-              <div style={{ fontSize: 10, color: '#8ab5a0', fontWeight: 700 }}>RECOMMENDATION EVIDENCE</div>
-              <div style={{ fontSize: 10, color: '#7dd3fc', fontWeight: 700 }}>{readiness.value ?? 0}% ready</div>
+              <div style={{ fontSize: 10, color: 'var(--muted)', fontWeight: 700 }}>RECOMMENDATION EVIDENCE</div>
+              <div style={{ fontSize: 10, color: 'var(--buy-text)', fontWeight: 700 }}>{readiness.value ?? 0}% ready</div>
             </div>
             {(envelope.coverage || []).map((layer) => {
               const context = contextForLayer(contexts, layer.layer);
               return (
                 <div key={layer.layer} style={{ marginTop: 7 }}>
                   <div style={{ display: 'grid', gridTemplateColumns: '145px 1fr 82px', gap: 7, alignItems: 'center' }}>
-                    <span style={{ fontSize: 9, color: '#a9c8ba' }}>{layer.layer}</span>
-                    <div style={{ height: 5, borderRadius: 999, background: 'rgba(148,163,184,0.15)', overflow: 'hidden' }}><div style={{ width: `${layer.completion || 0}%`, height: '100%', background: layer.completion ? '#54d18a' : '#566b61' }} /></div>
-                    <span style={{ fontSize: 9, color: layer.completion ? '#9ff2ba' : '#94a3b8', textAlign: 'right' }}>{coverageDisplayStatus(layer)}</span>
+                    <span style={{ fontSize: 9, color: 'var(--muted)' }}>{layer.layer}</span>
+                    <div style={{ height: 5, borderRadius: 999, background: 'var(--border)', overflow: 'hidden' }}><div style={{ width: `${layer.completion || 0}%`, height: '100%', background: layer.completion ? 'var(--buy-text)' : 'var(--muted)' }} /></div>
+                    <span style={{ fontSize: 9, color: layer.completion ? 'var(--buy-text)' : 'var(--muted)', textAlign: 'right' }}>{coverageDisplayStatus(layer)}</span>
                   </div>
                   {context && (
-                    <div style={{ margin: '3px 0 0 145px', fontSize: 9, color: '#78988a', lineHeight: 1.45 }}>
-                      <strong style={{ color: '#a9c8ba' }}>{context.label}</strong>{context.note ? ` — ${context.note}` : ''}
+                    <div style={{ margin: '3px 0 0 145px', fontSize: 9, color: 'var(--muted)', lineHeight: 1.45 }}>
+                      <strong style={{ color: 'var(--muted)' }}>{context.label}</strong>{context.note ? ` — ${context.note}` : ''}
                     </div>
                   )}
                 </div>
@@ -397,9 +397,9 @@ export default function StockDecisionPanel({ symbol, exchange = '', initialAnaly
             })}
           </div>
 
-          <div style={{ border: '1px solid rgba(167,243,200,0.18)', borderRadius: 9, padding: 10, background: 'rgba(84,209,138,0.04)' }}>
-            <div style={{ fontSize: 10, color: '#8ee5b1', fontWeight: 700, marginBottom: 5 }}>EVIDENCE-BASED INTERPRETATION</div>
-            <div style={{ fontSize: 11, color: '#c4ddd2', lineHeight: 1.6 }}>{envelope.explanation || envelope.summary}</div>
+          <div style={{ border: '1px solid color-mix(in srgb, var(--buy-text) 18%, transparent)', borderRadius: 9, padding: 10, background: 'color-mix(in srgb, var(--buy-text) 4%, transparent)' }}>
+            <div style={{ fontSize: 10, color: 'var(--buy-text)', fontWeight: 700, marginBottom: 5 }}>EVIDENCE-BASED INTERPRETATION</div>
+            <div style={{ fontSize: 11, color: 'var(--text)', lineHeight: 1.6 }}>{envelope.explanation || envelope.summary}</div>
           </div>
         </>
       )}

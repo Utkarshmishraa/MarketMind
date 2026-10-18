@@ -1,0 +1,21 @@
+import fs from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import {describe, expect, it} from 'vitest';
+
+const files = [
+  'StockAnalysisModal.jsx',
+  'StockDecisionPanel.jsx',
+  'settings/LegacySettingsPage.jsx',
+  'portfolio/PortfolioPage.jsx',
+];
+
+describe('T-1057 legacy screens use the shared palette', () => {
+  for (const file of files) {
+    it(`${file} has no literal colours or hex opacity suffixes`, () => {
+      const source = fs.readFileSync(fileURLToPath(new URL(`../components/${file}`, import.meta.url)), 'utf8');
+      expect(source.match(/#[\da-f]{3,8}\b|\brgba?\s*\(/gi)).toBeNull();
+      expect(source.match(/\$\{[^}]+\}[\da-f]{2}(?=[` ,])/gi)).toBeNull();
+      expect(source).toContain('var(--');
+    });
+  }
+});
