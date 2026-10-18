@@ -222,7 +222,8 @@ export default function ChartV2({ config }) {
       OVERLAYS.forEach(id => { s[id] = line(INDICATORS.find(i => i.id === id).color, id === 'vwap' || id === 'supertrend' ? 2 : 1); });
       ['bb_upper', 'bb_mid', 'bb_lower'].forEach(k => { s[k] = line('#8f99a8', 1, 0, k === 'bb_mid' ? { lineStyle: 2 } : {}); });
       // T-1029: trend lines (dashed, no last-value label); drawn only through confirmed swings
-      s.trend_support = line('#3fb950', 1, 0, { lineStyle: 2 }); s.trend_resist = line('#f85149', 1, 0, { lineStyle: 2 });
+      // T-1051: 2 px dashed in the palette's up / down colours, so a trend line never reads as one of the dotted levels
+      s.trend_support = line('#79b8ff', 2, 0, { lineStyle: 1 }); s.trend_resist = line('#f0883e', 2, 0, { lineStyle: 1 });
       s.volavg = chart.addSeries(LineSeries, { color: '#f2b544', lineWidth: 1, priceScaleId: 'volume', priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, 0);
       // T-1051: pane values keep their axis number but no title (the names crowded the price axis); the chip names the pane
       PANES.forEach((id, n) => { const ind = INDICATORS.find(i => i.id === id); s[id] = line(ind.color, 1, n + 1, { lastValueVisible: true }); });

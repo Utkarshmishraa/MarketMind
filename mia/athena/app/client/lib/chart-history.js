@@ -170,15 +170,26 @@ export function seriesPoints(candles, values) {
 export const INDICATORS_NEED_SERVER_ALIGNMENT = tf => tf !== 'week';
 
 // T-1029 (owner 18 Oct): trend lines drawn through the server's confirmed swing points (the same swings the Levels
-// panel lists; one source). Support = the line through the last two swing lows in view, resistance = the line through the
-// last two swing highs in view, each extended to the latest closed candle and named by its slope. T-1051 (owner 18 Oct:
+// panel lists; one source). Support = the line through the lowest swing low of each half of the view, resistance = the
+// line through the highest swing high of each half, each extended to the latest closed candle and named by its slope. T-1051 (owner 18 Oct:
 // "trendline button does not draw anything"): both are always drawn when two swings exist; the earlier rule drew only a
 // rising support or a falling resistance, so a range or a pullback drew nothing. A drawing aid, never a signal.
 export function trendLines(swings, candles = [], visible = null) {
   const lastTime = candles.length ? Number(candles[candles.length - 1].time) : null;
   const inView = t => !visible || (t >= visible.from && t <= visible.to);
-  const pick = kind => (swings || []).filter(s => s && s.kind === kind && Number.isFinite(Number(s.price)) && Number.isFinite(Number(s.time)) && inView(Number(s.time)))
-    .sort((a, b) => Number(a.time) - Number(b.time)).slice(-2);
+  // T-1051 (live check 18 Oct): through the LAST two swings the lines were an hour-long stub at the right edge (invisible);
+  // now through the most important swing of each half of the view: the lowest low (support) / highest high (resistance)
+  // of the earlier half and of the later half, so a line spans what you are looking at
+  const pick = kind => {
+    const pts = (swings || []).filter(s => s && s.kind === kind && Number.isFinite(Number(s.price)) && Number.isFinite(Number(s.time)) && inView(Number(s.time)))
+      .sort((a, b) => Number(a.time) - Number(b.time));
+    if (pts.length < 2) return [];
+    const mid = (Number(pts[0].time) + Number(pts[pts.length - 1].time)) / 2;
+    const better = (a, b) => (kind === 'swing_low' ? Number(a.price) <= Number(b.price) : Number(a.price) >= Number(b.price)) ? a : b;
+    const first = pts.filter(s => Number(s.time) <= mid), second = pts.filter(s => Number(s.time) > mid);
+    if (!first.length || !second.length) return pts.slice(-2);
+    return [first.reduce(better), second.reduce(better)];
+  };
   const lines = [];
   const build = (kind, id, noun) => {
     const [a, b] = pick(kind);

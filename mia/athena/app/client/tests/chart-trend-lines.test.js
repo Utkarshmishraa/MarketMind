@@ -6,12 +6,20 @@ const candles = [{ time: 100 }, { time: 200 }, { time: 300 }, { time: 400 }, { t
 const sw = (kind, time, price) => ({ kind, time, price });
 
 describe('trendLines', () => {
-  it('draws rising support through the last two swing lows and extends it to the last candle', () => {
+  it('draws support through the lowest swing low of each half of the view and extends it to the last candle', () => {
     const { lines, reason } = trendLines([sw('swing_low', 100, 10), sw('swing_low', 200, 11), sw('swing_low', 300, 12)], candles);
     expect(reason).toBe('');
     expect(lines).toHaveLength(1);
     expect(lines[0].id).toBe('trend_support');
-    expect(lines[0].points).toEqual([{ time: 200, value: 11 }, { time: 300, value: 12 }, { time: 500, value: 14 }]);
+    expect(lines[0].points).toEqual([{ time: 100, value: 10 }, { time: 300, value: 12 }, { time: 500, value: 14 }]);
+  });
+
+  it('T-1051 live check: the line spans the view, not an hour-long stub through the last two swings', () => {
+    // 16 Oct NIFTY 5m: the last two lows (14:25, 14:55) drew a stub at the right edge; the halves' lowest lows span the day
+    const lows = [[1000, 23110.5], [2200, 23098.65], [3700, 23087.35], [5600, 23072.35], [7400, 23077.5]].map(([t, p]) => sw('swing_low', t, p));
+    const { lines } = trendLines(lows, [{ time: 0 }, { time: 9000 }]);
+    expect(lines[0].points.slice(0, 2)).toEqual([{ time: 3700, value: 23087.35 }, { time: 5600, value: 23072.35 }]);
+    expect(lines[0].label).toBe('Falling support (swing lows)');
   });
 
   it('draws falling resistance through the last two swing highs', () => {
