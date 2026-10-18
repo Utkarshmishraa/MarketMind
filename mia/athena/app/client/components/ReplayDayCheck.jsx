@@ -32,10 +32,19 @@ const OUTCOME = {
 const outcomeTone = o => (/STOP/.test(o) ? 'loss' : /^TARGET/.test(o) ? 'gain' : '');
 const INDEX = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']);
 const istIso = t => { const m = String(t || '').match(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})(?::(\d{2}))?/); return m ? `${m[1]}T${m[2]}:${m[3] || '00'}+05:30` : null; };
-/** T-1055: the Charts page at the moment of an alert, with the replayed idea's levels drawn (REPLAY-labelled there). */
+/** T-1055 / T-1062: where an alert's moment opens. An index option: Insight Price vs OI on that day and strike with the
+ * alert minute pinned. Anything else: the Charts page scrolled to the moment; the idea's levels are drawn only when they
+ * are prices of that chart (a stock idea), never an option's premium on the underlying's chart. */
 export function chartLink(idea, at, what) {
+  const t = Date.parse(at || '');
+  const option = Boolean(idea?.contract || idea?.strike);
+  if (option && INDEX.has(idea?.symbol) && idea?.strike != null && Number.isFinite(t)) {
+    const ist = new Date(t + 19800000).toISOString();
+    const q = new URLSearchParams({ view: 'pvo', index: idea.symbol, date: ist.slice(0, 10), strike: `${Number(idea.strike)}${idea.option_type || ''}`, at: ist.slice(11, 16) });
+    return `/market-insight?${q.toString()}`;
+  }
   const q = new URLSearchParams({ symbol: idea?.symbol || '', kind: INDEX.has(idea?.symbol) ? 'index' : 'stock', at: at || '', replay: what || 'alert' });
-  for (const [k, v] of [['entry', idea?.entry], ['stop', idea?.stop], ['t1', idea?.targets?.[0]], ['t2', idea?.targets?.[1]]]) if (v != null) q.set(k, String(v));
+  if (!option) for (const [k, v] of [['entry', idea?.entry], ['stop', idea?.stop], ['t1', idea?.targets?.[0]], ['t2', idea?.targets?.[1]]]) if (v != null) q.set(k, String(v));
   return `/chart?${q.toString()}`;
 }
 

@@ -373,3 +373,27 @@ test('T-1053 Index move: every index row carries its own day chart', async ({pag
   }
   expect([...new Set(asked)].sort()).toEqual(['BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'NIFTY']);
 });
+
+// T-1062 (owner 19 Oct, from the friend's whole-day replay): an option alert opens Price vs OI on its day and strike with
+// the alert minute pinned on every chart and in the hover card (fixture series).
+test('T-1062 an alert link opens Price vs OI at the alert day, strike and minute', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(F.NOW));
+  await mockInsight(page);
+  const asked: string[] = [];
+  const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
+  await page.route('**/api/market-insight/price-vs-oi/dates/NIFTY*', route => route.fulfill(json({dates: ['2026-10-16', '2026-10-15']})));
+  await page.route('**/api/market-insight/price-vs-oi/data/NIFTY*', route => {
+    const u = new URL(route.request().url());
+    asked.push(`${u.searchParams.get('trade_date')}|${u.searchParams.get('strike')}`);
+    const series = ['09:15', '10:14', '10:15', '10:16', '15:29'].map((time, i) => ({time, ce_price: 100 + i, pe_price: 90 - i, straddle_price: 190, pcr: 1 + i / 10,
+      ce_oi: 1_000_000 + i * 1000, pe_oi: 1_200_000, ce_oi_chg: i * 1000, pe_oi_chg: 500 * i}));
+    return route.fulfill(json({symbol: 'NIFTY', trade_date: '2026-10-16', strike: 23150, atm_strike: 23150, spot_price: 23146, interval: 1, series,
+      latest: series.at(-1), available_strikes: [23100, 23150, 23200], expiry_dates: ['2026-10-20'], status: 'OK'}));
+  });
+  await page.goto('/market-insight?view=pvo&index=NIFTY&date=2026-10-16&strike=23150CE&at=10:15');
+  await expect(page.getByTestId('pvo-pinned')).toContainText('HISTORICAL · alert at 10:15', {timeout: 30_000});
+  await expect(page.getByLabel('Price vs OI date')).toHaveValue('2026-10-16');
+  expect(asked).toContain('2026-10-16|23150');
+  await expect(page.getByText('🕒 10:15')).toBeVisible();   // the hover card sits on the alert minute
+});

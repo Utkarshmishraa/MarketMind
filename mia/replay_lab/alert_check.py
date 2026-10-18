@@ -334,6 +334,7 @@ def idea_summaries(database: Path, sessions: list[date]) -> list[dict]:
         contract = p.get("contract") or {}
         out.append({"idea_id": idea_id, "symbol": symbol, "kind": kind, "side": side, "family": family,
                     "horizon": p.get("horizon"), "contract": contract.get("tradingsymbol"), "fired_at": _ist(entry_at),
+                    "strike": contract.get("strike"), "option_type": contract.get("option_type") or contract.get("instrument_type"),
                     "fired_at_iso": _iso(_parse(entry_at)), "entry": p.get("entry"), "stop": p.get("stop"),
                     "targets": p.get("targets") or [], "outcome": str(exit_ev[0]).upper() if exit_ev else "OPEN_AT_END",
                     "outcome_at": _ist(exit_ev[1]) if exit_ev else None, "outcome_price": exit_ev[2] if exit_ev else None,

@@ -70,10 +70,17 @@ export function parseDeepLink(params) {
   const index = String(get('index')).toUpperCase();
   const q = String(get('q')).toLowerCase();
   const m = /^(\d+(?:\.\d+)?)(CE|PE)$/i.exec(String(get('strike')).trim());
+  const okIndex = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'].includes(index) ? index : null;
+  // T-1062: an alert's moment in Price vs OI (view=pvo&index=&date=YYYY-MM-DD&strike=23150[CE]&at=HH:MM)
+  const date = String(get('date')), at = String(get('at')), k = /^(\d+(?:\.\d+)?)/.exec(String(get('strike')).trim());
+  const pvo = String(get('view')).toLowerCase() === 'pvo' && okIndex
+    ? { date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null, at: /^\d{2}:\d{2}$/.test(at) ? at : null, strike: k ? Number(k[1]) : null }
+    : null;
   return {
-    index: ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'].includes(index) ? index : null,
+    index: okIndex,
     q: QUESTION_IDS.includes(q) ? q : QUESTION_ALIAS[q] || null,
     strike: m ? { strike: Number(m[1]), type: m[2].toUpperCase() } : null,
+    pvo,
   };
 }
 

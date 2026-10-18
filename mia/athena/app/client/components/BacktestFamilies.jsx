@@ -33,7 +33,7 @@ function Examples({ ex }) {
         <td>{[t.entry, t.stop, t.t1].map(v => (v == null ? '—' : Number(v).toFixed(2))).join(' · ')}{option ? ' (premium)' : ''}</td>
         <td className={t.kind === 'loss' ? styles.loss : styles.gain}>{RESULT[t.outcome] || t.outcome}{t.exit_reason ? ` · ${String(t.exit_reason).toLowerCase().replace(/_/g, ' ')}` : ''}</td>
         <td className={t.net_rupees < 0 ? styles.loss : styles.gain}>{rupees(t.net_rupees)}</td>
-        <td><a className={styles.jump} href={chartLink(option ? { symbol: t.symbol } : { symbol: t.symbol, entry: t.entry, stop: t.stop, targets: [t.t1] }, t.entry_at, 'backtest trade')}>Chart ↗</a></td>
+        <td><a className={styles.jump} href={chartLink(option ? { symbol: t.symbol, contract: t.contract, strike: t.strike, option_type: /(CE|PE)$/.exec(String(t.contract))?.[1] || '' } : { symbol: t.symbol, entry: t.entry, stop: t.stop, targets: [t.t1] }, t.entry_at, 'backtest trade')}>Chart ↗</a></td>
       </tr>;
     })}</tbody>
   </table></div>;

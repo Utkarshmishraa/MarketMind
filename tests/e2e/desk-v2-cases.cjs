@@ -2198,6 +2198,37 @@ C('T-1054', async () => {
   } finally { await ctx.close(); }
 });
 
+C('T-1059', async () => {
+  // T-1059 / T-1062 (owner 19 Oct, from the friend's audit ledger): Review > Results by day rows show entry -> exit time and
+  // how long, the best move, and open the moment (an index option in Price vs OI at the entry minute). SIMULATED rows.
+  const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+  const page = await ctx.newPage();
+  page.on('pageerror', e => errors.push(`T-1059: ${e}`));
+  await page.route(u => u.pathname.endsWith('/api/orchestrator/session-outcomes'), route => route.fulfill({json: {session: '2026-10-16', as_of: '2026-10-16T10:30:00Z', note: 'SIMULATED',
+    summary: {counts: {triggered: 2, t1_before_stop: 1, stop_first: 1, entered: 2}, win_rate: 0.5, by_family: {}, by_reason: {}},
+    items: [
+      {idea_id: 'r1', symbol: 'NIFTY', tradingsymbol: 'NIFTY26O2023150CE', strike: 23150, option_type: 'CE', family: 'STAGED_BREAKOUT', entry: 120, stop: 100, targets: [140],
+       outcome: 'T1_BEFORE_STOP', entry_at: '2026-10-16T10:15:00+05:30', exit_at: '2026-10-16T10:45:00+05:30', minutes_to_outcome: 30, mfe_r: 1.2, r_multiple: 0, provenance: 'LIVE'},
+      {idea_id: 'r2', symbol: 'IRFC', tradingsymbol: null, family: 'PULLBACK', entry: 77.69, stop: 80.4, targets: [75.75], outcome: 'STOP_FIRST',
+       entry_at: '2026-10-16T09:30:00+05:30', exit_at: '2026-10-16T11:00:00+05:30', minutes_to_outcome: 90, r_multiple: -1, provenance: 'LIVE'}]}}));
+  try {
+    await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+    await page.locator('.dv-viewseg button', {hasText: 'Review'}).click({timeout: 20000});
+    const nav = page.locator('.dv-rnav button[data-section="outcomes"]');
+    assert.match(await nav.textContent(), /Results by day/, 'T-1059 the section is named Results by day');
+    await nav.click();
+    const sec = page.locator('.dv-rsec[data-section="outcomes"]');
+    await page.waitForFunction(() => /IRFC/.test(document.querySelector('.dv-rsec[data-section="outcomes"]')?.textContent || ''), null, {timeout: 10000});
+    const rows = await sec.locator('details.dv-ritem > summary').evaluateAll(s => s.map(x => ({text: x.textContent, href: x.querySelector('a.dv-link')?.getAttribute('href')})));
+    const nifty = rows.find(r => /NIFTY26O2023150CE/.test(r.text)), irfc = rows.find(r => /IRFC/.test(r.text));
+    assert.match(nifty.text, /10:15 → 10:45 30 min/, `T-1059 entry -> exit and duration: ${nifty.text}`);
+    assert.match(nifty.text, /best \+1\.20 R/, 'T-1059 the best move is on the row');
+    assert.match(nifty.href, /^\/market-insight\?view=pvo&index=NIFTY&date=2026-10-16&strike=23150CE&at=10%3A15$/, `T-1062 index option -> Price vs OI: ${nifty.href}`);
+    assert.match(irfc.text, /09:30 → 11:00 1 h 30 min/, 'T-1059 a stop row shows its times too');
+    assert.match(irfc.href, /^\/chart\?symbol=IRFC&kind=stock&.*entry=77\.69/, `T-1059 a stock idea -> its chart with levels: ${irfc.href}`);
+  } finally { await ctx.close(); }
+});
+
 module.exports = {caseNames: () => CASES.map(c => c.name), run};
 if (require.main === module) {   // node tests/e2e/desk-v2-cases.cjs --list: the registered names (the T-883 guard reads them)
   if (process.argv.includes('--list')) console.log(JSON.stringify(CASES.map(c => c.name)));

@@ -18,7 +18,7 @@
   }
   const SECTIONS = Object.freeze([
     {id: 'summary', title: "Today's summary", blurb: 'From 15:45 IST: alerts, gate failures and duplicates, paper outcomes by rank tier, your trades and advisory rules broken. Read-only; nothing is sent outside the app.'},
-    {id: 'outcomes', title: 'Session outcomes', blurb: 'Every idea MIA triggered on a session and how it ended (paper, 1 lot, after costs where known).'},
+    {id: 'outcomes', title: 'Results by day', blurb: 'Every idea MIA triggered on a day and how it ended: entry to exit time, how long, the best move, why it ended, and a link to the moment (paper, 1 lot, after costs where known).'},
     {id: 'closed', title: 'Your closed trades', blurb: 'What happened and what to learn, from your own fills and rules. Not advice.'},
     {id: 'alerts', title: 'Alert history', blurb: 'Every alert today, including grouped, capped and snoozed ones. CSV for study.'},
     {id: 'replay', title: 'Day replay', blurb: 'NIFTY day replay from Kite candles against the recorded decisions. The chart opens when you load a session.'},
@@ -322,7 +322,32 @@
     const label = state === 'APPROACHING' ? 'Approaching' : ['WATCH', 'WATCH_ONLY', 'WATCHLIST', 'PLAN'].includes(state) ? 'Watching' : 'Trigger set';
     return at ? `${label} ${F.stamp(at)} IST` : `${label} · time unavailable`;
   };
-  if (typeof module !== 'undefined' && module.exports) { module.exports = {SECTIONS, MAP, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime, paperLedgerHref}; return; }
+  // T-1059 (owner 19 Oct, from the friend's audit ledger) / T-1062: where a row's moment opens. An index option: Insight
+  // Price vs OI on that day and strike, the entry minute pinned; anything else: the Charts page at the entry, with the
+  // idea's levels only when they are prices of that chart (a stock idea, not an option premium). Pure (tested).
+  const INDEX_ROOTS = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']);
+  const finite = v => typeof v === 'number' && Number.isFinite(v);   // num() is defined after the test export below
+  function momentHref(r) {
+    const at = r && (r.entry_at || r.triggered_at);
+    const t = Date.parse(String(at || '').replace(' ', 'T'));
+    if (!r || !r.symbol || !Number.isFinite(t)) return null;
+    const option = Boolean(r.tradingsymbol && r.tradingsymbol !== r.symbol);
+    const ist = new Date(t + 19800000).toISOString();
+    if (option && INDEX_ROOTS.has(r.symbol) && r.strike != null) {
+      return `/market-insight?${new URLSearchParams({view: 'pvo', index: r.symbol, date: ist.slice(0, 10), strike: `${Number(r.strike)}${r.option_type || ''}`, at: ist.slice(11, 16)})}`;
+    }
+    const q = new URLSearchParams({symbol: r.symbol, kind: INDEX_ROOTS.has(r.symbol) ? 'index' : 'stock', at: new Date(t).toISOString(), replay: 'entry'});
+    if (!option) [['entry', r.entry], ['stop', r.stop], ['t1', (r.targets || [])[0]]].forEach(([k, v]) => { if (finite(v)) q.set(k, String(v)); });
+    return `/chart?${q}`;
+  }
+  // "09:30 → 11:00 · 1 h 30 min": the entry and exit times and how long the idea ran (null pieces left out)
+  function spanText(r, F) {
+    const a = r.entry_at || r.triggered_at, b = r.exit_at || r.outcome_at;
+    const mins = finite(r.minutes_to_outcome) ? r.minutes_to_outcome : (a && b ? (Date.parse(String(b).replace(' ', 'T')) - Date.parse(String(a).replace(' ', 'T'))) / 60000 : null);
+    const dur = finite(mins) && mins >= 0 ? (mins >= 60 ? `${Math.floor(mins / 60)} h ${Math.round(mins % 60)} min` : `${Math.round(mins)} min`) : null;
+    return [a ? F.hhmm(a) : null, b ? `→ ${F.hhmm(b)}` : '→ still open', dur].filter(Boolean).join(' ');
+  }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = {SECTIONS, MAP, momentHref, spanText, contractName, closedTrackerReview, outcomeExitLines, counterfactualSummary, observedHitRateLines, paperIdeaTime, paperLedgerHref}; return; }
   if (!root) return;
 
   const KEY = 'mia.desk.review';   // last opened section: a per-viewer convenience only
@@ -482,9 +507,13 @@
         const out = OUTCOME[r.outcome] || [F.words(r.outcome), 'mute'];
         const triggeredAt = r.triggered_at || r.entry_at;
         sum.append(el('span', 'num', triggeredAt ? `Triggered ${F.stamp(triggeredAt)} IST` : 'Triggered · time unavailable'), el('strong', null, r.tradingsymbol || r.symbol || '—'), el('span', null, F.words(r.family) || '—'),
+          el('span', 'num dv-span', r.outcome === 'NOT_ENTERED' ? 'not entered' : spanText(r, F)),
           el('span', 'num', `${F.price(r.entry)} / ${F.price(r.stop)} / ${F.price((r.targets || [])[0])}`), tag(out[0], out[1]), el('span', 'num', signed(r.r_multiple, 2, ' R')),
           el('span', 'num', num(r.net_rupees_1_lot) ? `₹ ${signed(r.net_rupees_1_lot, 0)}` : '₹ —'));
         if (r.exit_reason && r.outcome === 'T1_BEFORE_STOP') sum.appendChild(tag(r.exit_reason, 'mute'));
+        if (num(r.mfe_r)) sum.appendChild(el('span', 'num', `best ${signed(r.mfe_r, 2, ' R')}`));
+        const href = momentHref(r);
+        if (href) { const go = el('a', 'dv-link', r.tradingsymbol && r.tradingsymbol !== r.symbol && INDEX_ROOTS.has(r.symbol) ? 'Price vs OI at entry ↗' : 'Chart at entry ↗'); go.href = href; go.target = '_top'; go.rel = 'noreferrer'; go.addEventListener('click', e => e.stopPropagation()); sum.appendChild(go); }
         if (r.provenance && r.provenance !== 'LIVE') sum.appendChild(tag(r.provenance, 'test'));
         det.appendChild(sum);
         const g = r.gates || {};
