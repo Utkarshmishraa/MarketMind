@@ -325,3 +325,10 @@ p.loading { font-size: 13.5px; margin: 0; padding: 6px 10px; border: 1px dashed 
 .helpMenu { position: absolute; z-index: 31; top: 100%; right: 0; padding: 6px; background: var(--s1); border: 1px solid var(--line); border-radius: 6px; }
 .phoneFooter { display: none; }
 @media (max-width: 779px) { .phoneFooter { display: block; } }
+/* T-1017: while another index loads, the current companies stay, dimmed (no skeleton, no redraw) */
+.heat[data-switching] .tile { opacity: .55; transition: opacity .15s; }
+/* T-1017: the day's spot line inside each index tile; fixed height so nothing shifts when it arrives */
+.idxSpark { display: block; width: 100%; height: 26px; color: var(--muted); font-size: 12px; line-height: 26px; }
+.idxSparkUp { stroke: var(--up); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.idxSparkDown { stroke: var(--down); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.idxSparkRef { stroke: var(--line2); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }

@@ -118,7 +118,11 @@ export function useIndexUniverse(providerSymbol, interval = 60_000) {
     if (!providerSymbol) return;
     let active = true, busy = false;
     const name = providerSymbol.replace(/^NSE:/, '');
-    setState({name, items: [], indexQuote: null, status: 'LOADING', source: '', error: ''});
+    // T-1017 (owner 18 Oct): switching the index used to empty the list, so the map became a skeleton and redrew (the
+    // 'flicker'). The current companies stay on screen, under their own name, until the new list replaces them in one step.
+    setState(prev => (prev.items.length && prev.name !== name
+      ? {...prev, status: 'SWITCHING', switchingTo: name, error: ''}
+      : {name, items: [], indexQuote: null, status: 'LOADING', source: '', error: ''}));
     async function load() {
       if (busy) return; busy = true;
       try {
