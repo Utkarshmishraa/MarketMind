@@ -121,16 +121,15 @@ test('T-885 Session shows account facts (Kite base, cash, open risk), no 1R / da
   expect(t, 'Session must show no personal-rule text').not.toMatch(PERSONAL_RULES);
 });
 
-test('T-885 Settings → Rules and limits shows account facts and no risk-percent panel', async ({page}) => {
-  await open(page, '/settings?settings=v2');
-  await page.getByRole('navigation', {name: 'Settings sections'}).getByRole('button', {name: /Rules and limits/}).click();
-  const facts = page.getByTestId('account-facts');
-  await expect(facts).toBeVisible();
-  await expect(facts).toContainText('Base ₹49,408');
-  await expect(page.getByTestId('settings-kite-cash')).toContainText('Kite cash ₹54,773 · read 11:40');
-  await expect(facts).toContainText('lots the Kite cash allows');
-  await expect(page.locator('[data-key="sizing_facts"]')).toContainText('facts only');
+test('T-885 System settings stay grouped and show only the existing account mode facts', async ({page}) => {
+  await open(page, '/system');
+  const settings = page.locator('[data-system-section="settings"]');
+  await settings.locator(':scope > summary').click();
+  await settings.getByRole('searchbox', {name: 'Search settings'}).fill('rules.trading_mode');
+  await expect(settings).toContainText('SHADOW');
+  await settings.getByRole('searchbox', {name: 'Search settings'}).fill('alerts.forwarding');
+  await expect(settings).toContainText('OFF');
   await expect(page.getByRole('textbox', {name: /risk/i})).toHaveCount(0);
   const t = await visibleText(page);
-  expect(t, 'Settings must show no personal-rule text').not.toMatch(PERSONAL_RULES);
+  expect(t, 'System settings must show no personal-rule text').not.toMatch(PERSONAL_RULES);
 });

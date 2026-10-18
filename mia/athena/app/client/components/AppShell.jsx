@@ -18,7 +18,7 @@ import {isTrustedAppLocation} from '@/lib/app-access';
 // Primary links sit in the bar; rarely used ones live under "More". Everything collapses into a menu on narrow screens.
 const PRIMARY_GROUPS = [
   [
-    { href: '/session', label: 'System Check' },
+    { href: '/system', label: 'System' },
     { href: '/personal-trades', label: 'Trades' },
     { href: '/dashboard', label: 'Dashboard' },
     { href: '/market-insight', label: 'O/I Data' },
@@ -30,14 +30,9 @@ const PRIMARY_GROUPS = [
     { href: '/backtesting', label: 'Backtest' },
     { href: '/chart', label: 'Charts' },
   ],
-  [
-    { href: '/settings', label: 'Settings' },
-  ],
 ];
 
 const MORE_ITEMS = [
-  { href: '/system', label: 'System' },
-  { href: '/batches', label: 'Batch jobs' },
   { href: '/development', label: 'Development board', localOnly: true },
   // AI models, local AI runtime and research data are AIAD's responsibility (separate app, :3100).
   // localOnly: AIAD has a separate local service port and is not routed through Tailscale Serve.

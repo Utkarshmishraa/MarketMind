@@ -33,7 +33,7 @@ const nextConfig = {
   async redirects() {
     return [
       ...['/fno', '/fno/:path*', '/signals', '/analysis'].map(source => ({ source, destination: '/dashboard', permanent: false })),
-      ...['/audit', '/ledger-maintenance'].map(source => ({ source, destination: '/settings', permanent: false })),
+      ...['/settings', '/session', '/batches', '/audit', '/ledger-maintenance'].map(source => ({ source, destination: '/system', permanent: false })),
     ];
   },
   async rewrites() {

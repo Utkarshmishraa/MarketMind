@@ -81,45 +81,40 @@ async function open(page: Page, path: string) {
 }
 
 async function openRules(page: Page) {
-  await open(page, '/settings?settings=v2');
-  await page.getByRole('navigation', {name: 'Settings sections'}).getByRole('button', {name: /Rules and limits/}).click();
-  await expect(page.locator('[data-key="limits.last_entry_time"]')).toBeVisible({timeout: 30_000});
+  await open(page, '/system');
+  const settings = page.locator('[data-system-section="settings"]');
+  await settings.locator(':scope > summary').click();
+  await settings.getByRole('searchbox', {name: 'Search settings'}).fill('Last entry time');
+  await expect(settings.getByText('Last entry time', {exact: true})).toBeVisible();
 }
 
-test('Settings shows the resolved session times, the anchor only in the tooltip, and the enforcement the code applies', async ({page}) => {
+test('System settings shows the resolved session time, with the schedule anchor in its tooltip', async ({page}) => {
   await openRules(page);
-  const last = page.locator('[data-key="limits.last_entry_time"]');
-  const value = last.locator('td').nth(1);
-  await expect(value).toHaveText('15:15next session, Mon, 19 Oct');
+  const last = page.locator('[data-system-section="settings"] dl > div').filter({has: page.getByText('Last entry time', {exact: true})});
+  const value = last.locator('dd');
+  await expect(value).toHaveText('15:15 next session, Mon, 19 Oct');
   await expect(value).toHaveAttribute('title', /session-schedule anchor INDEX\.close/);
-  await expect(last).toContainText('ENFORCED · override with written reason');
-  await expect(last).not.toContainText('ADVISORY');
-  const stop = page.locator('[data-key="alerts.early_exit.time_stop"] td').nth(1);
-  await expect(stop).toHaveText('15:15next session, Mon, 19 Oct');
-  // the equity cut-off: 15:15 is the end of continuous cash trading; the cash market then runs its closing auction
-  await expect(page.locator('[data-key="equity_cutoff"] td').nth(1)).toHaveText('15:15 (continuous cash trading ends at 15:15; closing auction 15:15-15:35)');
+  await expect(value).not.toContainText('INDEX.close');
+  await page.locator('[data-system-section="settings"] [aria-label="Search settings"]').fill('time stop');
+  const stop = page.locator('[data-system-section="settings"] dl > div').filter({has: page.getByText('alerts early exit time stop', {exact: true})});
+  await expect(stop.locator('dd')).toContainText('15:15');
+  await expect(stop.locator('dd')).toHaveAttribute('title', /session-schedule anchor INDEX\.close/);
   const main = await page.locator('main').innerText();
   expect(main).not.toMatch(/INDEX\.close|\bpolicy\b|cash close|0 min before/);
 });
 
-test('Settings glossary states the current release rule from deploy/ops.conf, once', async ({page}) => {
+test('System settings stays searchable with plain labels and no release policy IDs', async ({page}) => {
   await openRules(page);
-  await page.getByText('Glossary for this page').click();
-  const term = page.locator('[data-term="Release window"]');
-  await expect(term).toContainText('No changes 08:15-15:45 IST on trading days; releases any other time, after a passed full release gate.');
+  await page.locator('[data-system-section="settings"] [aria-label="Search settings"]').fill('Last entry time');
+  await expect(page.locator('[data-system-section="settings"]')).toContainText('15:15');
   const body = await page.locator('body').innerText();
-  expect(body).not.toMatch(/15:45-20:00|08:30/);
-  expect(body.match(/Release window/g) || []).toHaveLength(1);
+  expect(body).not.toMatch(ID);
 });
 
-test('Settings shows no ticket or decision ids in visible text (they stay in tooltips)', async ({page}) => {
+test('System settings keeps internal registry identifiers out of visible text', async ({page}) => {
   await openRules(page);
-  await page.getByText('Glossary for this page').click();
-  await page.getByRole('button', {name: /Show every registry setting/}).click();
-  await expect(page.getByText('Personal entry-count limit: removed', {exact: true})).toBeVisible();
   const visible = await page.locator('body').innerText();
   expect(visible.match(ID), 'no internal id on the owner screen').toBeNull();
-  await expect(page.locator('[title*="References: T-882"]').first()).toBeAttached();
 });
 
 test('Trades on a Saturday says market closed, never STALE', async ({page}) => {

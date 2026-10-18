@@ -3,7 +3,7 @@ import {test, expect} from './support/test';
 const PAGE_NAMES = [
   ['/personal-trades', 'Personal trades', 'Trades'], ['/market-insight', 'Market insight', 'Market insight'], ['/chart', 'Live chart', 'Charts'],
   ['/news', 'Market news', 'News'], ['/portfolio', 'Portfolio', 'Portfolio'], ['/backtesting', 'Research lab', 'Backtest'],
-  ['/session', 'Session and checks', 'System Check'], ['/settings', 'Settings', 'Settings'], ['/system', 'System', 'System'], ['/batches', 'Batch jobs', 'Batch jobs'],
+  ['/system', 'System', 'System'],
   ['/development', 'Development board', 'Development board'], ['/insight', 'Market insight', 'Market insight'],
   ['/orchestrator', 'Desk', 'Desk'],
 ] as const;
@@ -36,6 +36,18 @@ for (const [route, title, label] of PAGE_NAMES) {
   });
 }
 
+for (const retiredRoute of ['/session', '/settings', '/batches', '/audit', '/ledger-maintenance'] as const) {
+  test(`${retiredRoute} redirects to the one System page`, async ({page}) => {
+    await page.setViewportSize({width: 1536, height: 730});
+    await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
+    await page.route('**/api/**', route => route.fulfill({status: 200, contentType: 'application/json', body: '{}'}));
+    await page.goto(retiredRoute);
+    await expect(page).toHaveURL(/\/system\/?$/);
+    await expect(page).toHaveTitle('System · MarketMind');
+    await expect(page.locator('[data-system-page]')).toBeVisible();
+  });
+}
+
 test('secondary Portfolio link stays in the footer instead of the page tabs', async ({page}) => {
   await page.setViewportSize({width: 1536, height: 730});
   await page.goto('/portfolio', {waitUntil: 'domcontentloaded'});
@@ -47,6 +59,7 @@ test('secondary Portfolio link stays in the footer instead of the page tabs', as
 test('phone navigation uses a compact menu with the full Insight name', async ({page}) => {
   await page.setViewportSize({width: 390, height: 844});
   await page.goto('/personal-trades', {waitUntil: 'domcontentloaded'});
+  await expect(page.locator('time[data-chip="clock"]')).toHaveText(/\d{2}:\d{2}/);
   await page.getByRole('button', {name: 'Open page menu'}).click();
   const menu = page.getByRole('dialog', {name: 'Pages'});
   await expect(menu.getByRole('link', {name: 'Trades', exact: true})).toHaveText('Trades');

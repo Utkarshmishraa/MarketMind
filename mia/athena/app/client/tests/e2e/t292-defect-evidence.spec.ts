@@ -13,10 +13,12 @@ test('FT-24 recorder scheduled stop is a passing check after close', async ({pag
   await setup(page, '2026-10-08T17:00:00+05:30');
   await page.route('**/mia-backend/athena/session/today*', route => route.fulfill({json: {checked_at: '2026-10-08T17:00:00+05:30',
     checks: [{name: 'Session recorder', status: 'PASS', detail: 'Stopped as scheduled (SIMULATED)'}]}}));
+  const batchHealthResponse = page.waitForResponse(response => response.url().includes('/api/orchestrator/batch-health') && response.status() === 200);
   await page.goto('/session');
   const recorder = page.locator('[data-check="rec"]');
   await expect(recorder).toHaveAttribute('data-state', 'PASS');
   await expect(recorder).toContainText('Stopped as scheduled');
+  await batchHealthResponse;
 });
 
 test('FT-29 and FT-39 native Insight reads computed routes and labels Kite', async ({page}) => {
@@ -58,15 +60,15 @@ test('FT-31 Chat keeps its current redirect contract on a phone', async ({page},
 
 test('FT-32 and FT-50 Batches uses IST and a working manual ban-list form', async ({page}) => {
   await setup(page);
-  await page.route('**/mia-backend/athena/operations/batches*', route => route.fulfill({json: {observed_at: '2026-10-05T12:20:35Z', jobs: []}}));
-  await page.route('**/api/orchestrator/batch-health*', route => route.fulfill({json: {alerts: [], ban_list: {trading_day: true, session: '2026-10-08', loaded: false}}}));
+  await page.route('**/api/orchestrator/batch-health*', route => route.fulfill({json: {observed_at: '2026-10-05T12:20:35Z', jobs: [], alerts: [], ban_list: {trading_day: true, session: '2026-10-08', loaded: false}}}));
   const posted = [];
   await page.route('**/api/orchestrator/ban-list', route => {
-    posted.push(route.request().postDataJSON());
+    if (route.request().method() === 'POST') posted.push(route.request().postDataJSON());
     return route.fulfill({json: {set: 2, as_of: '2026-10-08'}});
   });
-  await page.goto('/batches');
-  await expect(page.locator('main')).toContainText('Observed 5 Oct 2026, 17:50:35 IST');
+  await page.goto('/system');
+  await page.locator('[data-system-section="services"] > summary').click();
+  await expect(page.locator('[data-system-section="services"] > summary')).toContainText('Read 5 Oct 2026, 17:50 IST');
   const panel = page.locator('details[aria-label="Load F&O ban list"]');
   await expect(panel).toHaveAttribute('open', '');
   await panel.getByLabel('Ban list text').fill('SAIL, AMBUJACEM');
@@ -77,16 +79,14 @@ test('FT-32 and FT-50 Batches uses IST and a working manual ban-list form', asyn
   await expect(page.locator('main')).not.toContainText('POST /api/orchestrator/ban-list');
 });
 
-test('FT-33 current legacy Settings can display the human-readable database value', async ({page}) => {
+test('FT-33 System settings can display the human-readable database value', async ({page}) => {
   await setup(page);
-  await page.route('**/mia-backend/athena/settings*', route => route.fulfill({json: {settings: [{key: 'Database Size', value: '225.4 MB'}]}}));
-  await page.goto('/settings?settings=v1');
-  const rows = page.locator('dl[aria-label="System status"]');
-  await expect(rows).toContainText('Database Size');
-  await expect(rows).toContainText('225.4 MB');
-  await page.getByRole('button', {name: 'System Status', exact: true}).click();
-  await rows.scrollIntoViewIfNeeded();
-  await expect(rows).toBeVisible();
+  await page.route('**/api/orchestrator/settings-overview*', route => route.fulfill({json: {settings: [{key: 'Database Size', group: 'System', value: '225.4 MB'}]}}));
+  await page.goto('/system');
+  const settings = page.locator('[data-system-section="settings"]');
+  await settings.locator(':scope > summary').click();
+  await settings.getByRole('searchbox', {name: 'Search settings'}).fill('Database Size');
+  await expect(settings).toContainText('225.4 MB');
   await expect(page.locator('main')).not.toContainText('236318720');
 });
 
@@ -99,11 +99,12 @@ test('FT-34 chart displays a rejected parameter response without crashing', asyn
 
 test('FT-38 System renders an Insight healthy service result', async ({page}) => {
   await setup(page);
-  await page.route('**/mia-backend/athena/system/links*', route => route.fulfill({json: {items: [{name: 'Insight', group: 'Market data', status: 'UP',
+  await page.route('**/system/links*', route => route.fulfill({json: {items: [{name: 'Insight', group: 'Market data', status: 'UP',
     description: 'SIMULATED local runtime probe healthy', url: 'http://127.0.0.1:8004/api/runtime'}]}}));
   await page.goto('/system');
+  await page.locator('[data-system-section="services"] > summary').click();
   await expect(page.locator('main')).toContainText('Insight');
-  await expect(page.locator('main')).toContainText('SIMULATED local runtime probe healthy');
+  await expect(page.getByRole('listitem', {name: 'SIMULATED local runtime probe healthy'})).toBeVisible();
 });
 
 test('FT-40 carried-event label and date observation', async ({page}, info) => {

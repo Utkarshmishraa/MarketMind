@@ -33,7 +33,7 @@ describe('source panel catalog', () => {
     const html = renderToStaticMarkup(<InsightHeader pair="NIFTY_BANKNIFTY" onPair={noop} session={F.OPEN} provider={F.PROVIDER} dataSource="KITE_LIVE" onRefresh={noop} />);
     const t = text(html);
     for (const part of ['NIFTY & BANKNIFTY', 'FINNIFTY & MIDCAP', 'OPEN · 10:05:00 IST', 'KITE ACTIVE · LIVE DATA', 'Refresh']) expect(t).toContain(part);
-    expect(html).toContain('href="/settings"');
+    expect(html).toContain('href="/system"');
     expect(html).not.toMatch(/<input|password|api_secret|access_token/i);
   });
 });

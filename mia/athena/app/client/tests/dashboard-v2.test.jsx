@@ -221,7 +221,7 @@ describe('pre-open honesty (must-fix 1)', () => {
     expect(t).toContain('previous close 13.12 · updates from 09:15');
     expect(t).toContain('GIFT Nifty not available from Kite');
     expect(t).toContain('Checks 1/2 · Services FAIL → Session and checks');
-    expect(html).toMatch(/href="\/session"/);
+    expect(html).toMatch(/href="\/system"/);
     expect(t).not.toMatch(/ban list|Kite logged in/i);   // readiness is owned by Session control, not duplicated
   });
 });

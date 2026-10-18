@@ -151,7 +151,7 @@ export default function PersonalTrades({schedule = null} = {}) {
       </div>
       {posError ? <p className={styles.error} role="alert">{posError}</p> : null}
       {positions && !items.length && !posError ? <EmptyState kind="nodata" title="No open positions in the Kite account">
-        Either nothing is open right now, or Kite is not logged in on this machine (<Link href="/settings">Settings</Link>). Closed trades are listed below.
+        Either nothing is open right now, or Kite is not logged in on this machine (<Link href="/system">System</Link>). Closed trades are listed below.
       </EmptyState> : null}
       <OpenPositionsTable items={items} onSync={sync} syncing={syncing} />
     </section>

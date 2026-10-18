@@ -31,7 +31,7 @@ export function CallbackView({ phase, message, redirectCount }) {
           {failed ? (
             <a href={KITE_LOGIN_PATH} style={{ ...btn, background: 'var(--pri, #1f4f7a)', color: '#fff' }}>{CALLBACK_TEXT.retry}</a>
           ) : null}
-          <a href="/settings" style={{ ...btn, border: '1px solid var(--line, #2b3340)', color: 'inherit' }}>Back to Settings</a>
+          <a href="/system" style={{ ...btn, border: '1px solid var(--line, #2b3340)', color: 'inherit' }}>Back to System</a>
         </div>
         {failed ? (
           <p style={{ fontSize: 12, margin: '12px 0 0', color: 'var(--dim, #8f99a8)' }}>

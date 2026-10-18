@@ -3,7 +3,9 @@ import {VISUAL, linuxOnly} from './support/visual';
 import {BASE_URL} from './support/env';
 import audit from '../../../../../../tests/e2e/cls-check.cjs';
 
-for (const route of audit.routes()) for (const viewport of audit.VIEWPORTS) {
+// Legacy Session, Settings, and maintenance routes are redirects; audit their shared destination once.
+const PAGE_ROUTES = audit.routes().filter(route => !['/audit', '/ledger-maintenance', '/session', '/settings', '/batches'].includes(route));
+for (const route of PAGE_ROUTES) for (const viewport of audit.VIEWPORTS) {
   test(`layout audit ${route} at ${viewport.width}x${viewport.height}`, async ({page}, info) => {
     const result = await audit.audit(page, BASE_URL, route, viewport);
     await info.attach('layout-metrics', {body: JSON.stringify(result, null, 2), contentType: 'application/json'});

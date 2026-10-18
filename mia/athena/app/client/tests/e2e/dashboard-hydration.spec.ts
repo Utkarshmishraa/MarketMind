@@ -72,8 +72,7 @@ function pageRoutes(dir = APP_DIR, prefix = ''): string[] {
 
 // Pages whose layout is chosen by a query render that layout on the server, so each choice is swept too (with no query
 // the switch waits for the remembered choice and the server renders nothing of it).
-const LAYOUT_QUERIES = ['/personal-trades?pt=v2', '/personal-trades?pt=v1', '/session?session=v2', '/session?session=v1',
-  '/settings?settings=v2', '/settings?settings=v1'];
+const LAYOUT_QUERIES = ['/personal-trades?pt=v2', '/personal-trades?pt=v1'];
 const ROUTES = [...pageRoutes(), ...LAYOUT_QUERIES];
 
 test('the hydration sweep covers every page route', () => {
@@ -107,7 +106,6 @@ for (const route of ROUTES) {
 // stable placeholder on the server and mount the layout (its clock, ages and dates) in the browser.
 for (const [route, placeholder, mounted] of [
   ['/personal-trades?pt=v2', 'pt-placeholder', 'main[data-testid="pt-v2"]'],
-  ['/session?session=v2', 'session-placeholder', 'main[data-session-v2]'],
 ] as const) {
   test(`${route} server HTML holds only the stable placeholder; the layout mounts in the browser`, async ({page}) => {
     await mockDashboard(page);
