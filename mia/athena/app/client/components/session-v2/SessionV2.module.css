@@ -161,3 +161,7 @@
 /* Keep each readiness check readable beside the new operations column. */
 .withOperations .check { grid-template-columns: 112px minmax(0, 1fr); }
 .withOperations .acts { grid-column: 2; justify-content: flex-start; }
+/* T-1072 / T-1070: the readiness badge carries its meaning colour (no plain white status text) */
+.readinessHeading > span[data-tone='ok'] { color: var(--ok); background: var(--okBg); border-color: var(--ok); }
+.readinessHeading > span[data-tone='critical'] { color: var(--crit); background: var(--critBg); border-color: var(--critL); }
+.readinessHeading > span[data-tone='action'] { color: var(--act); background: var(--actBg); border-color: var(--actL); }

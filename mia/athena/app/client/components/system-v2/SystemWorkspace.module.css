@@ -92,3 +92,6 @@ details.settingsGroup[open] > summary { margin-bottom: 5px; }
 .serviceList li { font-size: 12.5px; padding: 3px 7px; }
 .serviceList li b { font-weight: 600; }
 details.settingsGroup > summary h3 { flex: 1; text-align: left; font-size: 13px; }
+.serviceList li { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+.serviceList li b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.serviceList li span:not(.dot) { font-size: 11px; }
