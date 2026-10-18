@@ -3,6 +3,7 @@
 import { createChart, createSeriesMarkers, CandlestickSeries, LineSeries, HistogramSeries } from 'lightweight-charts';
 import { chartInteractionOptions, wireChartInteraction } from '@/lib/chart-interaction';
 import { useEffect, useRef, useState } from 'react';
+import { candleColors, chartPalette } from '@/lib/chart-palette';
 
 export default function CandleChart({ candles = [], signals = [], srLevels = [], height = 390 }) {
   const priceRef = useRef(null);
@@ -19,35 +20,34 @@ export default function CandleChart({ candles = [], signals = [], srLevels = [],
     const container = priceRef.current;
     if (!container || !candles.length) return;
 
+    const pal = chartPalette();   // T-1070: house colours (up blue, down orange), per theme
     const chart = createChart(container, chartInteractionOptions({
       width: container.clientWidth,
       height,
       layout: {
-        background: { type: 'solid', color: '#0a1310' },
-        textColor: '#9ab5a7',
+        background: { type: 'solid', color: pal.plot },
+        textColor: pal.text,
         fontFamily: "'IBM Plex Mono', monospace",
         fontSize: 11,
       },
       grid: {
-        vertLines: { color: '#182920', style: 2 },
-        horzLines: { color: '#182920', style: 2 },
+        vertLines: { color: pal.grid, style: 2 },
+        horzLines: { color: pal.grid, style: 2 },
       },
       crosshair: {
         mode: 1,
-        vertLine: { color: 'rgba(84,209,138,0.5)', width: 1 },
-        horzLine: { color: 'rgba(84,209,138,0.5)', width: 1 },
+        vertLine: { color: pal.cross, width: 1 },
+        horzLine: { color: pal.cross, width: 1 },
       },
-      rightPriceScale: { borderColor: '#233b33', scaleMargins: { top: 0.08, bottom: 0.22 } },
-      timeScale: { borderColor: '#233b33', timeVisible: true, barSpacing: 8, minBarSpacing: 3 },
+      rightPriceScale: { borderColor: pal.grid, scaleMargins: { top: 0.08, bottom: 0.22 } },
+      timeScale: { borderColor: pal.grid, timeVisible: true, barSpacing: 8, minBarSpacing: 3 },
     }));
     chartRef.current = chart;
     const unwire = wireChartInteraction(chart, container);   // A-13: plain wheel scrolls the page
 
     // ── Candlestick ────────────────────────────────────────────────────
     const candleSeries = chart.addSeries(CandlestickSeries, {
-      upColor: '#26a69a', downColor: '#ef5350',
-      borderUpColor: '#26a69a', borderDownColor: '#ef5350',
-      wickUpColor: '#4dd9cc', wickDownColor: '#ff6b6b',
+      ...candleColors(pal),
       priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
     });
     candleSeries.setData(candles.map(c => ({ time: c.date, open: c.open, high: c.high, low: c.low, close: c.close })));
@@ -60,7 +60,7 @@ export default function CandleChart({ candles = [], signals = [], srLevels = [],
         .map(s => ({
           time: s.date,
           position: s.signal === 'BUY' ? 'belowBar' : 'aboveBar',
-          color: s.signal === 'BUY' ? '#26a69a' : '#ef5350',
+          color: s.signal === 'BUY' ? pal.up : pal.down,
           shape: s.signal === 'BUY' ? 'arrowUp' : 'arrowDown',
           text: s.signal === 'BUY' ? 'B' : 'S',
           size: 1,
@@ -78,7 +78,7 @@ export default function CandleChart({ candles = [], signals = [], srLevels = [],
     volSeries.setData(candles.map(c => ({
       time: c.date,
       value: c.volume,
-      color: c.close >= c.open ? 'rgba(38,166,154,0.35)' : 'rgba(239,83,80,0.28)',
+      color: c.close >= c.open ? pal.upSoft : pal.downSoft,
     })));
 
     // ── Helper: add a line series ─────────────────────────────────────
@@ -94,7 +94,7 @@ export default function CandleChart({ candles = [], signals = [], srLevels = [],
     };
 
     if (showEMA9)   addLine('ema9',   '#ffd700', 1);
-    if (showEMA21)  addLine('ema21',  '#ff9500', 1);
+    if (showEMA21)  addLine('ema21',  '#c9b3ff', 1);
     if (showEMA50)  addLine('ema50',  '#00bcd4', 1.5);
     if (showEMA200) addLine('ema200', '#e040fb', 1.5);
 
@@ -106,7 +106,7 @@ export default function CandleChart({ candles = [], signals = [], srLevels = [],
 
     if (showST) {
       const stSeries = chart.addSeries(LineSeries, {
-        color: '#ff9500', lineWidth: 2,
+        color: pal.text, lineWidth: 2,
         priceLineVisible: false, lastValueVisible: false,
         crosshairMarkerVisible: false, lineStyle: 2,
       });
@@ -115,7 +115,7 @@ export default function CandleChart({ candles = [], signals = [], srLevels = [],
         .map(c => ({
           time: c.date,
           value: c.stLine,
-          color: c.stTrend === 1 ? '#26a69a' : '#ef5350',
+          color: c.stTrend === 1 ? pal.up : pal.down,
         }));
       stSeries.setData(stData);
     }
@@ -124,7 +124,7 @@ export default function CandleChart({ candles = [], signals = [], srLevels = [],
     srLevels.slice(0, 6).forEach(lv => {
       candleSeries.createPriceLine({
         price: lv.price,
-        color: lv.type === 'support' ? 'rgba(38,166,154,0.5)' : 'rgba(239,83,80,0.5)',
+        color: lv.type === 'support' ? pal.upSoft : pal.downSoft,
         lineWidth: 1,
         lineStyle: 2,
         axisLabelVisible: true,
@@ -151,11 +151,11 @@ export default function CandleChart({ candles = [], signals = [], srLevels = [],
 
   const OVERLAYS = [
     { label: 'EMA 9',   state: showEMA9,   set: setShowEMA9,   color: '#ffd700' },
-    { label: 'EMA 21',  state: showEMA21,  set: setShowEMA21,  color: '#ff9500' },
+    { label: 'EMA 21',  state: showEMA21,  set: setShowEMA21,  color: '#c9b3ff' },
     { label: 'EMA 50',  state: showEMA50,  set: setShowEMA50,  color: '#00bcd4' },
     { label: 'EMA 200', state: showEMA200, set: setShowEMA200, color: '#e040fb' },
     { label: 'BB Bands',state: showBB,     set: setShowBB,     color: '#54d18a' },
-    { label: 'Supertrend',state: showST,   set: setShowST,     color: '#ff9500' },
+    { label: 'Supertrend',state: showST,   set: setShowST,     color: 'var(--up)' },
   ];
 
   return (

@@ -22,9 +22,9 @@
   font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
   border: 1px solid var(--chip-border); background: var(--chip-bg); color: var(--muted); white-space: nowrap;
 }
-.pill[data-tone='warn'] { color: var(--watch-text); background: var(--watch-bg); border-color: transparent; }
-.pill[data-tone='bad'] { color: var(--sell-text); background: var(--sell-bg); border-color: transparent; }
-.pill[data-tone='good'] { color: var(--text); background: var(--chip-bg); border-color: var(--chip-border); } /* healthy = neutral: colour only for exceptions */
+.pill[data-tone='warn'] { color: var(--act); background: var(--actBg); border-color: var(--actL); }   /* T-1070: the shell strip's meaning colours */
+.pill[data-tone='bad'] { color: var(--crit); background: var(--critBg); border-color: var(--critL); }
+.pill[data-tone='good'] { color: var(--ok); background: var(--okBg); border-color: transparent; }   /* owner 19 Oct: no plain white status text */
 
 .iconButton.iconButton {
   position: relative;

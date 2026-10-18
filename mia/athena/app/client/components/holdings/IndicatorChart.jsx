@@ -43,8 +43,8 @@ export function RSIPanel({ candles = [], height = 130 }) {
           <XAxis dataKey="date" hide tick={false} />
           <YAxis domain={[0, 100]} tick={{ fill: TEXT, fontSize: 10 }} />
           <Tooltip content={<ChartTooltip suffix="" />} />
-          <ReferenceLine y={70} stroke="#ef5350" strokeDasharray="4 4" strokeWidth={1} />
-          <ReferenceLine y={30} stroke="#26a69a" strokeDasharray="4 4" strokeWidth={1} />
+          <ReferenceLine y={70} stroke="var(--down)" strokeDasharray="4 4" strokeWidth={1} />
+          <ReferenceLine y={30} stroke="var(--up)" strokeDasharray="4 4" strokeWidth={1} />
           <ReferenceLine y={50} stroke="rgba(255,255,255,0.15)" strokeDasharray="2 6" strokeWidth={1} />
           <Area
             type="monotone" dataKey="rsi" name="RSI"

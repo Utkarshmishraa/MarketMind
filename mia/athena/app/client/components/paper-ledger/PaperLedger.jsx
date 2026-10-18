@@ -15,7 +15,7 @@ function ScoreCard({cell, kind}) {
   const confidence = display.interval;
   const midpoint = confidence ? Math.round((confidence.low + confidence.high) * 50) : undefined;
   return (
-    <article className={s.card} data-testid={id}>
+    <article className={s.card} data-testid={id} data-result={resultTone(display.expectancy ? cell.expectancy_r?.mean : null)}>
       <header className={s.cardHeader}>
         <h2>{cell.family || 'Unlabelled family'}</h2>
         <div className={s.chips}>
@@ -41,10 +41,14 @@ function ScoreCard({cell, kind}) {
   );
 }
 
+// T-1070 (owner 19 Oct: the Dashboard's blue / orange card shade): a card is tinted by its result after costs, blue
+// when positive, orange when negative, plain when there is not enough data
+export const resultTone = value => (!Number.isFinite(value) || value === 0 ? undefined : value > 0 ? 'good' : 'bad');
+
 function SessionCards({items = [], kind}) {
   if (!items.length) return <p className={s.state}>No paper rows for this session.</p>;
   return <div className={s.sessionGrid}>
-    {items.map((item, index) => <article className={s.sessionCard} key={`${item.idea_id || item.rule_version_id || item.session}-${index}`}>
+    {items.map((item, index) => <article className={s.sessionCard} data-result={resultTone(item.net_r)} key={`${item.idea_id || item.rule_version_id || item.session}-${index}`}>
       <strong>{item.tradingsymbol || item.symbol || 'Instrument not recorded'}</strong>
       <div className={s.chips}>
         <span className={s.chip}>{item.provenance || kind}</span>

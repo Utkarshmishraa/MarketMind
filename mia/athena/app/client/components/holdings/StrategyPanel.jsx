@@ -3,21 +3,21 @@
 const STRAT_META = {
   ema_cross:      { color: '#ffd700', bg: 'rgba(255,215,0,0.1)' },
   bb_mean_revert: { color: '#00bcd4', bg: 'rgba(0,188,212,0.1)' },
-  rsi_ema:        { color: '#54d18a', bg: 'rgba(84,209,138,0.1)' },
-  macd_cross:     { color: '#ff9500', bg: 'rgba(255,149,0,0.1)' },
+  rsi_ema:        { color: '#9aa9bd', bg: 'rgba(154,169,189,0.1)' },
+  macd_cross:     { color: '#f6f0a0', bg: 'rgba(246,240,160,0.1)' },
   supertrend:     { color: '#e040fb', bg: 'rgba(224,64,251,0.1)' },
-  golden_cross:   { color: '#ef5350', bg: 'rgba(239,83,80,0.1)' },
+  golden_cross:   { color: '#c9b3ff', bg: 'rgba(201,179,255,0.1)' },
 };
 
 function BacktestBar({ label, value, total, color }) {
   const pct = total > 0 ? Math.min(100, (value / total) * 100) : 0;
   return (
     <div style={{ marginBottom: 6 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#9ab5a7', marginBottom: 3 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--muted)', marginBottom: 3 }}>
         <span>{label}</span>
         <span style={{ color }}>{value}</span>
       </div>
-      <div style={{ height: 5, background: '#182920', borderRadius: 4 }}>
+      <div style={{ height: 5, background: 'var(--surface-soft)', borderRadius: 4 }}>
         <div style={{ width: `${pct}%`, height: '100%', background: color, borderRadius: 4 }} />
       </div>
     </div>
@@ -29,7 +29,7 @@ export default function StrategyPanel({ strategies = [], activeSignals = [], onS
     <div className="strategy-panel">
       <div className="strategy-selector">
         {strategies.map(s => {
-          const meta = STRAT_META[s.id] || { color: '#9ab5a7', bg: 'rgba(154,181,167,0.1)' };
+          const meta = STRAT_META[s.id] || { color: 'var(--muted)', bg: 'rgba(154,181,167,0.1)' };
           const isActive = activeSignals === s.signals;
           return (
             <button
@@ -50,7 +50,7 @@ export default function StrategyPanel({ strategies = [], activeSignals = [], onS
       </div>
 
       {strategies.map(s => {
-        const meta = STRAT_META[s.id] || { color: '#9ab5a7', bg: 'rgba(154,181,167,0.1)' };
+        const meta = STRAT_META[s.id] || { color: 'var(--muted)', bg: 'rgba(154,181,167,0.1)' };
         const bt = s.backtest || {};
         const isActive = activeSignals === s.signals;
         if (!isActive) return null;
@@ -66,11 +66,11 @@ export default function StrategyPanel({ strategies = [], activeSignals = [], onS
               </div>
               <div className="strat-metric">
                 <div className="strat-metric-label">Win Rate</div>
-                <div className="strat-metric-value" style={{ color: bt.winRate >= 50 ? '#26a69a' : '#ef5350' }}>{bt.winRate}%</div>
+                <div className="strat-metric-value" style={{ color: bt.winRate >= 50 ? 'var(--up)' : 'var(--down)' }}>{bt.winRate}%</div>
               </div>
               <div className="strat-metric">
                 <div className="strat-metric-label">Total Return</div>
-                <div className="strat-metric-value" style={{ color: bt.totalReturnPct >= 0 ? '#26a69a' : '#ef5350' }}>{bt.totalReturnPct > 0 ? '+' : ''}{bt.totalReturnPct}%</div>
+                <div className="strat-metric-value" style={{ color: bt.totalReturnPct >= 0 ? 'var(--up)' : 'var(--down)' }}>{bt.totalReturnPct > 0 ? '+' : ''}{bt.totalReturnPct}%</div>
               </div>
               <div className="strat-metric">
                 <div className="strat-metric-label">Wins / Losses</div>
@@ -79,7 +79,7 @@ export default function StrategyPanel({ strategies = [], activeSignals = [], onS
               {bt.openTradePnlPct != null && (
                 <div className="strat-metric">
                   <div className="strat-metric-label">Open Trade PnL</div>
-                  <div className="strat-metric-value" style={{ color: bt.openTradePnlPct >= 0 ? '#26a69a' : '#ef5350' }}>{bt.openTradePnlPct > 0 ? '+' : ''}{bt.openTradePnlPct}%</div>
+                  <div className="strat-metric-value" style={{ color: bt.openTradePnlPct >= 0 ? 'var(--up)' : 'var(--down)' }}>{bt.openTradePnlPct > 0 ? '+' : ''}{bt.openTradePnlPct}%</div>
                 </div>
               )}
             </div>
@@ -108,7 +108,7 @@ export default function StrategyPanel({ strategies = [], activeSignals = [], onS
                           <span className={`signal-pill ${sig.signal === 'BUY' ? 'sig-buy' : 'sig-sell'}`}>{sig.signal}</span>
                         </td>
                         <td style={{ fontFamily: 'IBM Plex Mono, monospace', fontSize: 11 }}>₹{sig.price?.toFixed(2)}</td>
-                        <td style={{ color: '#9ab5a7', fontSize: 11 }}>{sig.note}</td>
+                        <td style={{ color: 'var(--muted)', fontSize: 11 }}>{sig.note}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -120,7 +120,7 @@ export default function StrategyPanel({ strategies = [], activeSignals = [], onS
               <div className="open-trade-banner">
                 <span>🟢 Open trade entered {bt.openTrade.entryDate} at ₹{bt.openTrade.entry?.toFixed(2)}</span>
                 {bt.openTradePnlPct != null && (
-                  <strong style={{ color: bt.openTradePnlPct >= 0 ? '#26a69a' : '#ef5350', marginLeft: 10 }}>
+                  <strong style={{ color: bt.openTradePnlPct >= 0 ? 'var(--up)' : 'var(--down)', marginLeft: 10 }}>
                     {bt.openTradePnlPct > 0 ? '+' : ''}{bt.openTradePnlPct}% unrealised
                   </strong>
                 )}

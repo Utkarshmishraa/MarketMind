@@ -18,9 +18,9 @@ describe('holding decision presentation', () => {
   });
 
   it('assigns risk-oriented tones to position actions', () => {
-    expect(holdingDecisionTone('EXIT')).toBe('#ef5350');
-    expect(holdingDecisionTone('ADD_ON_DIPS')).toBe('#54d18a');
-    expect(holdingDecisionTone('HOLD')).toBe('#ffd700');
+    expect(holdingDecisionTone('EXIT')).toBe('var(--down)');   // T-1070: house colours
+    expect(holdingDecisionTone('ADD_ON_DIPS')).toBe('var(--up)');
+    expect(holdingDecisionTone('HOLD')).toBe('var(--info)');
   });
 
   it('lists only incomplete evidence layers', () => {

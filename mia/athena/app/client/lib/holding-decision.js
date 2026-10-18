@@ -9,10 +9,10 @@ export function holdingDecisionReadiness(decision) {
 
 export function holdingDecisionTone(recommendation) {
   const key = String(recommendation || '').toUpperCase();
-  if (['EXIT', 'ROTATE'].includes(key)) return '#ef5350';
-  if (['HOLD_WITH_STOP', 'BOOK_PARTIAL'].includes(key)) return '#f0a020';
-  if (['ADD_AGGRESSIVE', 'ADD_ON_DIPS'].includes(key)) return '#54d18a';
-  return '#ffd700';
+  if (['EXIT', 'ROTATE'].includes(key)) return 'var(--down)';   // T-1070: exit / rotate = bad (orange)
+  if (['HOLD_WITH_STOP', 'BOOK_PARTIAL'].includes(key)) return 'var(--act)';
+  if (['ADD_AGGRESSIVE', 'ADD_ON_DIPS'].includes(key)) return 'var(--up)';   // add = good (blue)
+  return 'var(--info)';
 }
 
 export function holdingDecisionMissingLayers(decision) {
