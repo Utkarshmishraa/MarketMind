@@ -65,6 +65,7 @@ test('T-1022 a slow nightly-jobs read never holds back the services and settings
   await page.goto('/system');
   const services = page.locator('[data-system-section="services"]');
   await expect(services.getByText('Watchdog')).toBeVisible({timeout: 5_000});
-  await expect(page.locator('[data-system-section="settings"]').getByText('SETTING 0', {exact: false}).first()).toBeVisible({timeout: 5_000});
+  // T-1072: settings groups start folded (less text); the group headings with their counts show without the jobs read
+  await expect(page.locator('[data-system-section="settings"] details > summary').filter({hasText: 'Group 0'})).toContainText('10', {timeout: 5_000});
   await expect(services.getByText('Checking nightly jobs…')).toBeVisible();
 });
