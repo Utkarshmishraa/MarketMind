@@ -190,6 +190,45 @@ single-line footer, and the top bar contains only page tabs. The fixture and tra
 - `t607-personal-trades-fit.spec.ts/personal-trades-v2-1366x768-linux.png` — records the new top-tabs and footer placement.
 - `t607-personal-trades-fit.spec.ts/personal-trades-v2-1673x908-linux.png` — same shell placement at the wider size.
 
+After reserving the compact header and footer heights in the shell content calculation, I inspected the new actual images
+and diffs at both sizes. The selected-trade pane moves upward a few pixels because its available height now excludes the
+footer; the footer remains a single line and the trade data and fixture are unchanged. These same two baselines are
+refreshed to capture that corrected viewport allocation; no other image changed.
+
+T-983 (18 Oct): refreshed only after reviewing every actual image and diff. The common visible change is the shell: nine
+page tabs and the fixed IST clock remain in the header, and status/tools/secondary links are in the footer. Desktop bars
+reserve 28 px for the header and 27 px for the footer. At phone widths, the shell uses a compact page menu, keeps the
+clock in the header, shows short status labels and 44 px control targets, and moves secondary links into the page menu;
+the footer reserves 205 px for those rows. The menu and shell bounds are checked at 390 px, 720 px (the OnePlus Open inner
+screen), and intermediate widths from 800 to 1279 px. Page fixture data and page-specific layout are unchanged. Updated
+desktop baselines:
+
+The comfort-mode footer rule had higher specificity than the compact shell rule, leaving footer controls at 36 px and
+causing the status strip to run beyond its reserved area. The shell now overrides that rule inside the footer. I reviewed
+the new actuals and diffs for the dashboard, Portfolio, Trades, Insight, Charts, Session tools, System, Settings, News,
+Development and T-757 trade summary. The 19 page screenshots changed at the footer because the comfort-mode controls now
+fit the reserved 27 px bar; the T-757 selected summary also reflects the recovered content height. I refreshed those
+captures, with the fixed-width build badge covered by a stable dark mask in the Settings screenshot.
+
+- Dashboard: `t552-dashboard-single-screen.spec.ts/dashboard-v2-1366x768-linux.png`, `dashboard-v2-1673x908-linux.png`.
+- Portfolio: `t595-portfolio-single-screen.spec.ts/portfolio-1366x768-linux.png`, `portfolio-1673x908-linux.png`.
+- Insight: `t608-market-insight-layout.spec.ts/market-insight-v2-1366x768-linux.png`, `market-insight-v2-1673x908-linux.png`.
+- Trades: `t607-personal-trades-fit.spec.ts/personal-trades-v2-1366x768-linux.png`, `personal-trades-v2-1673x908-linux.png`.
+- Charts: `t610-live-chart-layout.spec.ts/live-chart-1366x768-linux.png`, `live-chart-1673x908-linux.png`,
+  `live-chart-option-pair-1366x768-linux.png`, `live-chart-option-pair-1673x908-linux.png`.
+- Session tools: `session-research-tools.spec.ts/session-research-tools-1366x768-linux.png`,
+  `session-research-tools-1673x908-linux.png`.
+- System, News and Development: the 1366x768 snapshots in `t629-one-screen-pages.spec.ts` for each page.
+- Phone: `phone-data-first.spec.ts/dashboard-phone-data-first-linux.png` and
+  `t452-layout-audit.spec.ts/chart-phone-status-linux.png`; their old header and navigation were replaced by the compact
+  Pages control, with the fixed clock in the header and status/tools in the reserved footer.
+
+The T-640 drawer screenshots at 1280 and 1673 were also refreshed after reviewing each image: the drawer and scrim now
+start below the 28 px shell header and stop above the 27 px footer, so they no longer cover the clock or footer. The two
+T-757 trade-summary screenshots at 1366 and 390 were refreshed after review because the fixed footer controls and phone
+status rows changed the visible shell around the captured summary. Their trade data and card content remain unchanged.
+No page-specific content was changed to make these images pass.
+
 
 T-817: inspected the old and new images before refreshing these three dashboard baselines. The dashboard's duplicate
 session pill and Learn/Tour buttons are retired; quote freshness stays, and Help opens a bounded Glossary card. VIX

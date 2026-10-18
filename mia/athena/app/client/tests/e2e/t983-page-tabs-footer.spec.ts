@@ -65,6 +65,211 @@ test('desktop navigation has nine page tabs and the clock, with no More dropdown
   }
 });
 
+test('desktop content reserves the rendered footer height', async ({page}) => {
+  await useFixtures(page);
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.goto('/dashboard', {waitUntil: 'domcontentloaded'});
+  const geometry = await page.locator('[data-shell="v2"]').evaluate((shell) => {
+    const style = getComputedStyle(shell);
+    const header = shell.querySelector(':scope > header')!.getBoundingClientRect();
+    const content = shell.querySelector(':scope > .app-content')!.getBoundingClientRect();
+    const footer = shell.querySelector(':scope > footer')!.getBoundingClientRect();
+    return {
+      reservedHeader: parseFloat(style.getPropertyValue('--shell-header-height')),
+      reservedFooter: parseFloat(style.getPropertyValue('--shell-footer-height')),
+      header: header.height,
+      content: content.height,
+      footer: footer.height,
+      gap: footer.top - content.bottom,
+    };
+  });
+  expect(geometry.header, 'header reservation matches the rendered header').toBeCloseTo(geometry.reservedHeader, 0);
+  expect(geometry.footer, 'footer reservation matches the rendered one-line footer').toBeCloseTo(geometry.reservedFooter, 0);
+  expect(geometry.gap, 'the content ends at the footer without overlap').toBeCloseTo(0, 0);
+});
+
+test('footer stays within its reservation in comfort density and keeps the help button clear', async ({page}) => {
+  await useFixtures(page);
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.goto('/dashboard', {waitUntil: 'domcontentloaded'});
+  await page.evaluate(() => document.documentElement.setAttribute('data-density', 'comfort'));
+  const layout = await page.locator('[data-shell="v2"]').evaluate((shell) => {
+    const footer = shell.querySelector(':scope > footer')!;
+    const footerBox = footer.getBoundingClientRect();
+    const helpBox = document.querySelector('.page-learning-help')?.getBoundingClientRect();
+    const version = footer.querySelector('[data-testid="marketmind-version"]')!;
+    const whyHeights = [...footer.querySelectorAll('button[aria-label^="Why:"]')].map((button) => button.getBoundingClientRect().height);
+    const original = version.textContent;
+    const widths = ['dev', '12345678', '0123456789abcdef0123456789abcdef01234567'].map((text) => {
+      version.textContent = text;
+      return version.getBoundingClientRect().width;
+    });
+    version.textContent = original;
+    return {
+      reserved: parseFloat(getComputedStyle(shell).getPropertyValue('--shell-footer-height')),
+      footer: footerBox.height,
+      helpBottom: helpBox?.bottom ?? 0,
+      footerTop: footerBox.top,
+      versionWidths: widths,
+      whyHeights,
+    };
+  });
+  expect(layout.footer, 'comfort-mode controls fit the 27 px footer reservation').toBeLessThanOrEqual(27);
+  expect(Math.max(...layout.whyHeights), 'comfort-mode why controls fit a footer row').toBeLessThanOrEqual(24);
+  expect(layout.reserved, 'desktop footer reserves 27 px').toBe(27);
+  expect(layout.helpBottom, 'the floating help button stays above the footer').toBeLessThanOrEqual(layout.footerTop);
+  expect(new Set(layout.versionWidths).size, `version widths ${layout.versionWidths.join(', ')}`).toBe(1);
+});
+
+test('non-tab page status does not overlap footer version or links at 1366', async ({page}) => {
+  await useFixtures(page);
+  await page.setViewportSize({width: 1366, height: 768});
+  for (const route of ['/portfolio', '/settings']) {
+    await page.goto(route, {waitUntil: 'domcontentloaded'});
+    await page.evaluate(() => document.documentElement.setAttribute('data-density', 'comfort'));
+    const geometry = await page.locator('[data-shell="v2"] > footer').evaluate((footer) => {
+      const strip = footer.querySelector('[data-testid="shell-strip"]')!;
+      const links = footer.querySelector('nav[aria-label="Other pages"]')!;
+      const meta = links.parentElement!;
+      const line = strip.firstElementChild!;
+      const stripBox = strip.getBoundingClientRect();
+      const metaBox = meta.getBoundingClientRect();
+      const linksBox = links.getBoundingClientRect();
+      const versionBox = footer.querySelector('[data-testid="marketmind-version"]')!.getBoundingClientRect();
+      const controlsBox = line.lastElementChild!.getBoundingClientRect();
+      return {
+        statusOverflow: line.scrollWidth > line.clientWidth,
+        stripRight: stripBox.right,
+        metaLeft: metaBox.left,
+        controlsRight: controlsBox.right,
+        versionLeft: versionBox.left,
+        versionRight: versionBox.right,
+        linksLeft: linksBox.left,
+      };
+    });
+    expect(geometry.statusOverflow, `${route}: status fits its own footer area`).toBe(false);
+    expect(geometry.controlsRight, `${route}: status controls end before the version`).toBeLessThanOrEqual(geometry.versionLeft + 1);
+    expect(geometry.versionRight, `${route}: version ends before links`).toBeLessThanOrEqual(geometry.linksLeft + 1);
+  }
+});
+
+test('phone footer controls stay inside the reserved footer row', async ({page}) => {
+  await useFixtures(page);
+  await page.setViewportSize({width: 390, height: 844});
+  await page.goto('/dashboard', {waitUntil: 'domcontentloaded'});
+  const geometry = await page.locator('[data-shell="v2"]').evaluate((shell) => {
+    const footer = shell.querySelector(':scope > footer')!;
+    const footerBox = footer.getBoundingClientRect();
+    const controlsElement = footer.querySelector('[data-control="sound"]')!.parentElement! as HTMLElement;
+    const controls = controlsElement.getBoundingClientRect();
+    const mode = footer.querySelector('[data-chip="mode"]')!.getBoundingClientRect();
+    const linksElement = footer.querySelector('nav[aria-label="Other pages"]')!;
+    const links = linksElement.getBoundingClientRect();
+    const meta = linksElement.parentElement!.getBoundingClientRect();
+    const help = document.querySelector('.page-learning-help')?.getBoundingClientRect();
+    return {
+      reserved: parseFloat(getComputedStyle(shell).getPropertyValue('--shell-footer-height')),
+      footer: footerBox.height,
+      footerTop: footerBox.top,
+      strip: footer.querySelector('[data-testid="shell-strip"]')!.getBoundingClientRect().height,
+      meta: footer.querySelector('nav[aria-label="Other pages"]')!.parentElement!.getBoundingClientRect().height,
+      linkHeight: links.height,
+      helpBottom: help?.bottom ?? 0,
+      controlsBottom: controls.bottom,
+      controlsTop: controls.top,
+      controlsWidth: controlsElement.clientWidth,
+      controlsScrollWidth: controlsElement.scrollWidth,
+      controlTargets: [...controlsElement.querySelectorAll('button')].map(button => {
+        const box = button.getBoundingClientRect();
+        return {width: box.width, height: box.height};
+      }),
+      modeTop: mode.top,
+      modeBottom: mode.bottom,
+      linksTop: links.top,
+      metaTop: meta.top,
+      footerBottom: footerBox.bottom,
+    };
+  });
+  expect(geometry.reserved, 'phone footer reserves its measured content height').toBe(205);
+  expect(geometry.footer, `phone footer fits its ${geometry.reserved}px reservation; measured ${JSON.stringify(geometry)}`).toBeLessThanOrEqual(geometry.reserved);
+  expect(geometry.controlsScrollWidth, 'all footer controls fit without horizontal overlap').toBeLessThanOrEqual(geometry.controlsWidth);
+  expect(Math.min(...geometry.controlTargets.map(target => Math.min(target.width, target.height))),
+    'phone footer controls have 44 px touch targets').toBeGreaterThanOrEqual(44);
+  const phoneControls = page.locator('[data-shell="v2"] > footer [data-testid="shell-strip"] button svg');
+  await expect(phoneControls).toHaveCount(7);
+  for (const icon of await phoneControls.all()) await expect(icon).toBeVisible();
+  await expect(page.locator('[data-shell="v2"] > footer nav[aria-label="Other pages"]')).toBeHidden();
+  expect(geometry.controlsBottom, 'controls fit above the footer metadata').toBeLessThanOrEqual(geometry.metaTop);
+  expect(geometry.modeBottom, 'mode pill is above the controls').toBeLessThanOrEqual(geometry.controlsTop);
+  expect(geometry.helpBottom, 'floating help stays above the footer').toBeLessThanOrEqual(geometry.footerTop);
+  expect(geometry.footerBottom, 'footer remains at the viewport edge').toBe(844);
+});
+
+test('foldable inner screen keeps phone navigation and footer usable', async ({page}) => {
+  await useFixtures(page);
+  // The unfolded OnePlus Open is wider than a cover screen but still uses the compact phone shell.
+  await page.setViewportSize({width: 720, height: 900});
+  await page.goto('/dashboard', {waitUntil: 'domcontentloaded'});
+  await expect(page.getByRole('button', {name: 'Open page menu'})).toBeVisible();
+  const layout = await page.locator('[data-shell="v2"]').evaluate((shell) => {
+    const footer = shell.querySelector(':scope > footer')!;
+    const controlsElement = footer.querySelector('[data-control="sound"]')!.parentElement! as HTMLElement;
+    const controls = controlsElement.getBoundingClientRect();
+    const mode = footer.querySelector('[data-chip="mode"]')!.getBoundingClientRect();
+    const linksElement = footer.querySelector('nav[aria-label="Other pages"]')!;
+    const links = linksElement.getBoundingClientRect();
+    const meta = linksElement.parentElement!.getBoundingClientRect();
+    const footerBox = footer.getBoundingClientRect();
+    return {
+      documentWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+      controlsBottom: controls.bottom,
+      controlsWidth: controlsElement.clientWidth,
+      controlsScrollWidth: controlsElement.scrollWidth,
+      modeBottom: mode.bottom,
+      linksTop: links.top,
+      metaTop: meta.top,
+      footerTop: footerBox.top,
+      footerBottom: footerBox.bottom,
+      footerHeight: footerBox.height,
+    };
+  });
+  expect(layout.documentWidth, 'unfolded layout has no horizontal page overflow').toBeLessThanOrEqual(layout.viewportWidth);
+  expect(layout.modeBottom, 'mode status stays above the footer controls').toBeLessThanOrEqual(layout.controlsBottom);
+  expect(layout.controlsBottom, 'footer controls stay above footer metadata').toBeLessThanOrEqual(layout.metaTop);
+  expect(layout.controlsScrollWidth, 'unfolded footer controls fit across one row').toBeLessThanOrEqual(layout.controlsWidth);
+  expect(layout.footerBottom, 'footer stays at the unfolded viewport edge').toBe(900);
+  expect(layout.footerHeight, `footer remains compact on the inner screen: ${JSON.stringify(layout)}`).toBeLessThanOrEqual(260);
+});
+
+test('intermediate widths switch to a menu without shell overlap', async ({page}) => {
+  await useFixtures(page);
+  for (const width of [800, 1024, 1100, 1279]) {
+    await page.setViewportSize({width, height: 900});
+    await page.goto('/dashboard', {waitUntil: 'domcontentloaded'});
+    await expect(page.getByRole('button', {name: 'Open page menu'}), `${width}px navigation`).toBeVisible();
+    await expect(page.getByRole('navigation', {name: 'Page tabs'})).toBeHidden();
+    const geometry = await page.locator('[data-shell="v2"]').evaluate((shell) => {
+      const header = shell.querySelector(':scope > header')!.getBoundingClientRect();
+      const content = shell.querySelector(':scope > .app-content')!.getBoundingClientRect();
+      const footer = shell.querySelector(':scope > footer')!.getBoundingClientRect();
+      return {
+        width: document.documentElement.scrollWidth,
+        viewport: window.innerWidth,
+        headerBottom: header.bottom,
+        contentTop: content.top,
+        contentBottom: content.bottom,
+        footerTop: footer.top,
+        footerBottom: footer.bottom,
+      };
+    });
+    expect(geometry.width, `${width}px page width`).toBeLessThanOrEqual(geometry.viewport);
+    expect(geometry.contentTop, `${width}px content starts after the header`).toBeCloseTo(geometry.headerBottom, 0);
+    expect(geometry.contentBottom, `${width}px content ends before the footer`).toBeCloseTo(geometry.footerTop, 0);
+    expect(geometry.footerBottom, `${width}px footer stays on screen`).toBe(900);
+  }
+});
+
 for (const [groupIndex, routes] of ROUTE_GROUPS.entries()) test(`footer is present on client pages ${groupIndex + 1}`, async ({page}) => {
   await useFixtures(page);
   await page.setViewportSize({width: 1366, height: 768});
@@ -112,4 +317,7 @@ test('phone uses a compact page menu and keeps the footer visible', async ({page
   const dialog = page.getByRole('dialog', {name: 'Pages'});
   await expect(dialog.getByRole('link', {name: 'Trades', exact: true})).toBeVisible();
   await expect(dialog.getByRole('link', {name: 'Market insight', exact: true})).toBeVisible();
+  for (const label of ['Portfolio', 'Settings', 'Batch jobs']) {
+    await expect(dialog.getByRole('link', {name: label, exact: true})).toBeVisible();
+  }
 });

@@ -54,7 +54,7 @@ test('T-629 Settings keeps Kite status and section controls on one screen at 136
   expect(bounds.documentHeight, 'Settings has no page-level scroll').toBeLessThanOrEqual(769);
   expect(bounds.bottom, 'Settings root fits below the shell').toBeLessThanOrEqual(769);
   expect(bounds.scrollHeight, 'Settings root does not contain a hidden second page').toBeLessThanOrEqual(bounds.clientHeight + 2);
-  await expect(page).toHaveScreenshot('settings-v2-one-screen-1366x768.png', {fullPage: false});
+  await expect(page).toHaveScreenshot('settings-v2-one-screen-1366x768.png', {fullPage: false, mask: [page.getByTestId('marketmind-version')], maskColor: '#0e1116'});
   await info.attach('settings-v2-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
 });
 
@@ -78,7 +78,7 @@ test('T-629 System keeps service health visible on one screen at 1366x768 @visua
   expect(bounds.documentHeight, 'System has no page-level scroll').toBeLessThanOrEqual(769);
   expect(bounds.bottom, 'System root fits below the shell').toBeLessThanOrEqual(769);
   expect(bounds.scrollHeight, 'System root does not contain a hidden second page').toBeLessThanOrEqual(bounds.clientHeight + 2);
-  await expect(page).toHaveScreenshot('system-links-one-screen-1366x768.png', {fullPage: false});
+  await expect(page).toHaveScreenshot('system-links-one-screen-1366x768.png', {fullPage: false, mask: [page.getByTestId('marketmind-version')]});
   await info.attach('system-links-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
 });
 
@@ -106,7 +106,7 @@ test('T-629 Development keeps board counts visible and long columns collapsed at
   expect(bounds.bottom, 'Development root fits below the shell').toBeLessThanOrEqual(769);
   await more.locator('summary').click();
   await todo.evaluate(element => { element.scrollTop = 0; });
-  await expect(page).toHaveScreenshot('development-board-one-screen-1366x768.png', {fullPage: false});
+  await expect(page).toHaveScreenshot('development-board-one-screen-1366x768.png', {fullPage: false, mask: [page.getByTestId('marketmind-version')]});
   await info.attach('development-board-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
 });
 
@@ -129,7 +129,7 @@ test('T-629 News keeps filters and the newest fixture story on one screen at 136
   expect(bounds.documentHeight, 'News has no page-level scroll').toBeLessThanOrEqual(769);
   expect(bounds.bottom, 'News root fits below the shell').toBeLessThanOrEqual(769);
   expect(bounds.scrollHeight, 'News root does not contain a hidden second page').toBeLessThanOrEqual(bounds.clientHeight + 2);
-  await expect(page).toHaveScreenshot('market-news-one-screen-1366x768.png', {fullPage: false});
+  await expect(page).toHaveScreenshot('market-news-one-screen-1366x768.png', {fullPage: false, mask: [page.getByTestId('marketmind-version')]});
   await info.attach('market-news-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
 });
 
@@ -154,7 +154,7 @@ for (const [width, height] of [[1366, 768], [1536, 730], [1673, 908]] as const) 
     expect(bounds.bottom, 'Session root fits below the shell').toBeLessThanOrEqual(height + 1);
     expect(bounds.scrollHeight, 'Session root does not contain a hidden second page').toBeLessThanOrEqual(bounds.clientHeight + 2);
     if (width === 1366) {
-      await expect(page).toHaveScreenshot('session-v2-one-screen-1366x768.png', {fullPage: false});
+      await expect(page).toHaveScreenshot('session-v2-one-screen-1366x768.png', {fullPage: false, mask: [page.getByTestId('marketmind-version')]});
       await info.attach('session-v2-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
     }
   });
