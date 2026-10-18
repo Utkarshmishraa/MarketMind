@@ -294,7 +294,7 @@ export function ChartV2View(p) {
           <div className={styles.below} data-testid="chart-v2-below">
             <div className={styles.readoutRow}>
               <p className={styles.readout} aria-live="polite" data-testid="chart-v2-readout" title={KEYS_HINT}>{p.readout || 'Click the chart, then ← → steps one candle.'}</p>
-              <p className={styles.legend} data-testid="chart-v2-legend">
+              <p className={styles.legend} data-testid="chart-v2-legend" title={`${view.chartSymbol} · ${timeframeLabel(p.timeframe)} · ${d.legend}`}>
                 <span className={styles.num}>{view.chartSymbol} · {timeframeLabel(p.timeframe)} · {d.legend}</span> <Why label="forming candle" text={why.forming} />
                 {d.weekly && <> · <span>indicators on 1D only</span> <Why label="1W built from daily" text={why.weekly} /></>}
               </p>
