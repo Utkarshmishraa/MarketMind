@@ -95,3 +95,5 @@ details.settingsGroup > summary h3 { flex: 1; text-align: left; font-size: 13px;
 .serviceList li { grid-template-columns: auto minmax(0, 1fr) auto auto; }
 .serviceList li b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .serviceList li span:not(.dot) { font-size: 11px; }
+.serviceList li[data-status='degraded'] b { color: var(--act); }   /* T-1072: degraded = amber name (the word is on hover) */
+.serviceList li[data-status='down'] b { color: var(--crit); }

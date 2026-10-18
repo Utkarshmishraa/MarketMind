@@ -125,8 +125,8 @@ export default function SystemWorkspace({config, kiteConfig = null}) {
         <details className={styles.fold}><summary>Research scans</summary><ResearchOperations now={Date.now()} /></details>
         {errors.links ? <p role="alert">{errors.links}</p> : null}
         <ul className={styles.serviceList}>
-          {serviceItems.map(item => <li key={item.name} data-status={String(item.status || 'UNKNOWN').toLowerCase()} title={item.description ? displayWords(item.description) : undefined}>
-            <span className={styles.dot} aria-hidden="true" /><b>{displayWords(item.name)}</b><span>{item.status === 'UP' ? '' : displayWords(item.status === 'NOT_DEPLOYED' ? 'Not deployed' : item.status || 'Unknown')}</span>
+          {serviceItems.map(item => <li key={item.name} data-status={String(item.status || 'UNKNOWN').toLowerCase()} title={[item.status, item.description ? displayWords(item.description) : ''].filter(Boolean).join(': ') || undefined}>
+            <span className={styles.dot} aria-hidden="true" /><b>{displayWords(item.name)}</b><span>{['UP', 'DEGRADED'].includes(item.status) ? '' : displayWords(item.status === 'NOT_DEPLOYED' ? 'Not deployed' : item.status || 'Unknown')}</span>
             {item.ms != null ? <small>{item.ms} ms</small> : null}
           </li>)}
         </ul>
