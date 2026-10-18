@@ -195,5 +195,8 @@ def test_the_ai_web_page_is_a_loopback_only_client_of_the_aiad_service():
     assert "AIAD_API_URL: http://aiad:8766" in block
     assert "target: /run/aiad-session" in block and "read_only: true" in block
     assert "kite-egress" not in block and "ollama-egress" not in block
+    # owner 18 Oct: the AI service accepts its internal name on the session routes only in Docker (token still required)
+    aiad = compose.split("\n  aiad:\n", 1)[1].split("\n  aiad-web:\n", 1)[0]
+    assert "AIAD_SESSION_SERVICE_HOST: aiad" in aiad
     for script in ("run-docker.sh", "Run-Docker.ps1"):
         assert "aiad/apps/web" in (ROOT / "deploy" / "docker" / script).read_text(encoding="utf-8"), script

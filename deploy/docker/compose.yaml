@@ -515,6 +515,8 @@ services:
       AIAD_DATA_DIR: /var/lib/aiad
       AIAD_BIND_HOST: 0.0.0.0
       AIAD_SERVICE_HOST: aiad
+      # T-1015 (owner 18 Oct): the AI page container (aiad-web) calls the session routes by this name; token required
+      AIAD_SESSION_SERVICE_HOST: aiad
       AIAD_OLLAMA_URL: http://host.docker.internal:11434
       AIAD_OLLAMA_DOCKER_HOST: "1"
       AIAD_OLLAMA_HOST: windows_host

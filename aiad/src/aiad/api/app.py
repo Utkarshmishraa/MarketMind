@@ -67,6 +67,15 @@ def service_hosts() -> frozenset[str]:
     return frozenset({name}) if _SERVICE_HOST.match(name) and name not in {"localhost"} else frozenset()
 
 
+def session_service_hosts() -> frozenset[str]:
+    """T-1015 (owner 18 Oct, revises the T-795 rule for one case): in Docker the AI app's own page (the aiad-web
+    container) calls the browser-session routes by the service name. AIAD_SESSION_SERVICE_HOST names that one DNS
+    label; the session token is still required. A browser on the host cannot resolve the name, so the loopback rule's
+    purpose (no DNS-rebinding reach from a web page) holds. Unset or malformed = loopback only (the default)."""
+    name = os.environ.get("AIAD_SESSION_SERVICE_HOST", "").strip().lower()
+    return frozenset({name}) if _SERVICE_HOST.match(name) and name not in {"localhost"} else frozenset()
+
+
 def _hostname(host_header: str) -> str:
     if host_header.startswith("["):  # IPv6 literal, optionally followed by :port
         return host_header.split("]", 1)[0] + "]"
@@ -136,8 +145,10 @@ def create_app(
 
     app = FastAPI(title="AIAD", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
 
+    session_names = session_service_hosts()
+
     def guard(request: Request, x_aiad_token: str | None = Header(default=None)) -> None:
-        if _hostname(request.headers.get("host", "")) not in ALLOWED_HOSTS:
+        if _hostname(request.headers.get("host", "")) not in ALLOWED_HOSTS | session_names:
             raise HTTPException(status_code=403, detail="host not allowed")
         origin = request.headers.get("origin")
         if origin is not None and origin not in allowed_origins:

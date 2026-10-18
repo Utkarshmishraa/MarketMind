@@ -48,6 +48,34 @@ def test_without_a_valid_service_name_only_loopback_is_accepted(db, monkeypatch,
     assert _post(app, "127.0.0.1", token).status_code == 202
 
 
+def _health(app, host, token="ui-session-token"):
+    headers = {"X-AIAD-Token": token} if token else {}
+    return TestClient(app, base_url=f"http://{host}:8766").get("/v1/health", headers=headers).status_code
+
+
+def test_session_routes_accept_the_service_name_only_when_the_page_switch_is_set(db, monkeypatch):
+    # T-1015 (owner 18 Oct): the AI page container calls the session routes as http://aiad:8766
+    path, _ = db
+    monkeypatch.setenv("AIAD_SERVICE_HOST", "aiad")
+    monkeypatch.setenv("AIAD_SESSION_SERVICE_HOST", "aiad")
+    app = create_app("ui-session-token", db_path=path)
+    assert _health(app, "aiad") == 200
+    assert _health(app, "aiad", token=None) == 401                 # the session token is still required
+    assert _health(app, "aiad", token="wrong") == 401
+    assert _health(app, "aiad-evil") == 403 and _health(app, "evil.example") == 403
+    assert _health(app, "127.0.0.1") == 200
+
+
+@pytest.mark.parametrize("value", ["", "Bad Name", "a.b", "localhost", "aiad;rm", "-x"])
+def test_without_a_valid_page_switch_session_routes_stay_loopback_only(db, monkeypatch, value):
+    path, _ = db
+    monkeypatch.setenv("AIAD_SERVICE_HOST", "aiad")                # the MIA service switch alone never opens them
+    monkeypatch.setenv("AIAD_SESSION_SERVICE_HOST", value)
+    app = create_app("ui-session-token", db_path=path)
+    assert _health(app, "aiad") == 403
+    assert _health(app, "127.0.0.1") == 200
+
+
 @pytest.mark.parametrize("bind,service,expected", [
     ("", "", "127.0.0.1"), ("0.0.0.0", "", "127.0.0.1"), ("0.0.0.0", "aiad", "0.0.0.0"),
     ("10.0.0.5", "aiad", "127.0.0.1"), ("127.0.0.1", "aiad", "127.0.0.1")])
