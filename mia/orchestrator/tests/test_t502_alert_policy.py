@@ -66,19 +66,31 @@ def test_json_round_trip_keeps_the_new_sets():
     """scripts/session_report.py gets the config through --dump-config JSON when PyYAML is absent."""
     cfg = ab.config_from_json(ab._jsonable(CFG))
     assert cfg["idea_action_events"] == {"STOP_HIT"} and cfg["idea_categories"] == {"OPTION_IDEA", "STOCK_IDEA"}
-    assert ab.tier_of(idea_alert("STOP_HIT"), cfg) == ab.ACTION
+    assert ab.tier_of(idea_alert("STOP_HIT", tracked_link_id="L1"), cfg) == ab.ACTION
 
 
 # ── activated idea, not held ─────────────────────────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("category", ["OPTION_IDEA", "STOCK_IDEA"])
-def test_activated_idea_stop_hit_is_a_visible_action(category):
-    assert ab.tier_of(idea_alert("STOP_HIT", category=category), CFG) == ab.ACTION
+def test_activated_idea_stop_hit_is_a_visible_action_while_you_track_it(category):
+    """AT-8 (T-1042): ACTION while you track the idea (approved: waiting for your buy, or bought); INFO when you did
+    not take it, the same tier as its target hit."""
+    assert ab.tier_of(idea_alert("STOP_HIT", category=category, tracked_link_id="L1"), CFG) == ab.ACTION
+    assert ab.tier_of(idea_alert("STOP_HIT", category=category), CFG) == ab.INFO
+    assert ab.tier_of(idea_alert("TARGET_1_HIT", category=category), CFG) == ab.INFO
 
 
 def test_underlying_invalidation_is_the_same_action():
     """The invalidation is a STOP_HIT with reason UNDERLYING_INVALIDATION (ideas/lifecycle.py manage_exits)."""
-    assert ab.tier_of(idea_alert("STOP_HIT", detail={"reason": "UNDERLYING_INVALIDATION"}), CFG) == ab.ACTION
+    assert ab.tier_of(idea_alert("STOP_HIT", detail={"reason": "UNDERLYING_INVALIDATION"}, tracked_link_id="L1"), CFG) == ab.ACTION
+
+
+def test_t1042_a_waiting_or_entered_link_marks_the_idea_tracked():
+    alerts = [idea_alert("STOP_HIT", idea_id="w"), idea_alert("STOP_HIT", idea_id="n"), idea_alert("STOP_HIT", idea_id="s")]
+    ab.mark_held_ideas(alerts, [{"idea_id": "w", "link_id": "Lw", "state": "WAITING_ENTRY"},
+                                {"idea_id": "s", "link_id": "Ls", "state": "SKIPPED"}])
+    assert [a.get("tracked_link_id") for a in alerts] == ["Lw", None, None]
+    assert [ab.tier_of(a, CFG) for a in alerts] == [ab.ACTION, ab.INFO, ab.INFO]
 
 
 @pytest.mark.parametrize("event_type", ["TIME_EXIT", "EXPIRY_EXIT", "TARGET_1_HIT", "STOP_TRAILED", "TRAILING_STOP_HIT",
@@ -151,12 +163,13 @@ def test_monitor_tiers_held_idea_exit_critical_and_unheld_stop_action(env):
     store, tracker = env
     _entered(store, tracker)
     inbox_row(store, "held-time", "11:00", "TIME_EXIT", payload={"idea_id": "a"})
-    inbox_row(store, "free-stop", "11:01", "STOP_HIT")                       # an activated idea nobody holds
+    inbox_row(store, "free-stop", "11:01", "STOP_HIT")                       # an activated idea nobody holds or tracks
     inbox_row(store, "free-time", "11:02", "TIME_EXIT")
     body = build(store, "11:05")
     tiers = {a["event_id"]: a["tier"] for a in body["alerts"]}
-    assert tiers["held-time"] == "critical" and tiers["free-stop"] == "action" and tiers["free-time"] == "info"
-    assert body["alert_stats"]["by_tier"]["critical"] >= 1 and body["alert_stats"]["by_tier"]["action"] >= 1
+    # AT-8 (T-1042): an idea nobody took: its stop hit is INFO like its other lifecycle notes
+    assert tiers["held-time"] == "critical" and tiers["free-stop"] == "info" and tiers["free-time"] == "info"
+    assert body["alert_stats"]["by_tier"]["critical"] >= 1
 
 
 def test_a_held_idea_exit_is_not_pushed_off_the_feed_by_unheld_notices(env):
@@ -177,5 +190,5 @@ def test_alert_history_records_the_held_idea_exit_as_critical(env):
     inbox_row(store, "held-time", "11:00", "TIME_EXIT", payload={"idea_id": "a"})
     inbox_row(store, "free-stop", "11:01", "STOP_HIT")
     rows = {a["event_id"]: a["tier"] for a in alert_history.default_source(store)(at("11:00").date().isoformat())}
-    assert rows["held-time"] == "critical" and rows["free-stop"] == "action"
+    assert rows["held-time"] == "critical" and rows["free-stop"] == "info"   # AT-8: not tracked
 

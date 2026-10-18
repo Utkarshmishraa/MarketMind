@@ -60,3 +60,22 @@ def test_an_idea_that_was_not_bought_keeps_its_own_alert(tmp_path):
     _tracker_stop(store, "trk-ev-2", "P-OTHER")
     subjects = sorted(r["subject"] for r in _alerts(store))
     assert subjects == ["idea:I-2", "pos:P-OTHER"]
+
+
+def test_t1042_an_untracked_idea_stop_is_info_and_a_tracked_one_is_action():
+    """AT-8 (T-1042): the alert service raises an unheld idea's STOP_HIT to ACTION only while the trader tracks the idea
+    (a WAITING_ENTRY / ENTERED link); without one it stays INFO, like the idea's target hit."""
+    import sqlite3
+    from orchestrator import alert_budget
+    from orchestrator.alerts import facts, service
+    acfg = alert_budget.load_config()
+    item = {"event_id": "e1", "status": "PENDING_APPROVAL", "category": "OPTION_IDEA", "source": "IDEAS",
+            "event_at": "2026-10-16T11:00:00+05:30", "received_at": "2026-10-16T11:00:01+05:30", "symbol": "X",
+            "payload": {"event_type": "STOP_HIT", "idea_id": "i1"}}
+    fact = facts.from_inbox(item, acfg)
+    assert fact.severity == "info"
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE idea_position_links (idea_id TEXT, state TEXT, position_id TEXT, entered_at TEXT)")
+    assert service.tracked_idea(conn, fact).severity == "info"
+    conn.execute("INSERT INTO idea_position_links VALUES ('i1', 'WAITING_ENTRY', NULL, NULL)")
+    assert service.tracked_idea(conn, fact).severity == "action"

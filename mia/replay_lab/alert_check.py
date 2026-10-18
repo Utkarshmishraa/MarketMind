@@ -125,7 +125,7 @@ def expected_alerts(rows: list[dict], rules: dict, thin_ideas: frozenset = froze
         (PENDING_APPROVAL); entry alerts are ACTION tier (visible, no sound: T-911 / R-090).
     R5  any other row: about a held position (tiers.held.categories, or a position_id) -> critical / action by
         tiers.critical / tiers.action, else info; not held -> ACTION when the type is in tiers.idea_action.events for an
-        idea of tiers.idea_action.categories (T-502), else INFO.
+        idea of tiers.idea_action.categories (T-502) that the trader tracks (AT-8: an approved link), else INFO.
     R6  one alert per (type, subject, IST session); the subject of an idea row is the idea.
     R7  the first report fires; a repeat while the alert is open refreshes it (no new alert; expiry stretches to
         repeat time + TTL) unless its tier is higher (escalates).
@@ -189,8 +189,11 @@ def expected_alerts(rows: list[dict], rules: dict, thin_ideas: frozenset = froze
             tier = "critical" if kind in rules["critical"] else "action" if kind in rules["action"] else "info"
             tier_rule = "R5 held"
         else:
+            # AT-8 (T-1042): ACTION only for an idea the trader tracks (approved: a WAITING_ENTRY / ENTERED link); a
+            # historical replay has no approvals, so an unheld idea's STOP_HIT is INFO, like its TARGET_HIT
+            tracked = bool(payload.get("tracked"))
             idea_action = (kind in rules["idea_action_events"] and category in rules["idea_action_categories"]
-                           and bool(payload.get("idea_id")))
+                           and bool(payload.get("idea_id")) and tracked)
             tier, tier_rule = ("action" if idea_action else "info"), "R5 not held"
         subject = (f"idea:{payload['idea_id']}" if payload.get("idea_id") else
                    f"pos:{payload['position_id']}" if payload.get("position_id") else f"ref:{row['event_id']}")

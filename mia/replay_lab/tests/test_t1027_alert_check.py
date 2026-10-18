@@ -100,7 +100,7 @@ def test_fixture_day_matches_the_written_rules(day):
     assert _by(result, "SIMD", "STOP_NEAR", 2)["actual"]["decision"] == "REFIRED"   # cooldown passed (replayed time)
     assert _by(result, "SIMD", "STOP_HIT")["actual"]["tier"] == "critical"
     stop = _by(result, "SIMA", "STOP_HIT")
-    assert stop["verdict"] == "MATCH" and stop["actual"]["tier"] == "action"         # T-502 idea_action
+    assert stop["verdict"] == "MATCH" and stop["actual"]["tier"] == "info"           # AT-8: an idea nobody tracks
     assert _by(result, "SIMB", "TARGET_1_HIT")["actual"]["tier"] == "info"
     thin = _by(result, "SIMC", "NEW_IDEA")
     assert thin["verdict"] == "MATCH" and thin["expected"]["decision"] == "WITHDRAWN_THIN"
@@ -141,11 +141,11 @@ def test_missing_unexpected_and_mismatch_are_reported(day):
     assert _by(result, "SIMB", "TARGET_1_HIT")["verdict"] == "UNEXPECTED"
 
     tier = copy.deepcopy(rules)
-    tier["idea_action_events"] = set()                         # STOP_HIT would be INFO for an idea the user does not hold
+    tier["action"] = set(tier["action"]) - {"STOP_NEAR"}       # the rules now say a held STOP_NEAR is INFO
     third = day["tmp"] / "work3"
     third.mkdir()
     result = alert_check.check_rows(day["rows"], third, day["thin"], rules=tier)
-    assert _by(result, "SIMA", "STOP_HIT")["verdict"] == "MISMATCH"
+    assert _by(result, "SIMD", "STOP_NEAR", 0)["verdict"] == "MISMATCH"
 
 
 def test_thin_card_left_open_is_unexpected():
