@@ -50,7 +50,8 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
       };
     });
     expect(m.fill, 'the card columns use the full content width').toBeGreaterThan(0.97);
-    expect(m.open, 'health, services and settings are all open').toEqual([true, true, true]);
+    // T-1068: the Kite login card joined the first column (open here: the fixture has no Kite key, so it needs attention)
+    expect(m.open, 'kite, health, services and settings are all open').toEqual([true, true, true, true]);
     expect(m.widest, 'no card is wider than 2/3 of the content (R-108)').toBeLessThanOrEqual(0.67);
     expect(m.servicesInnerScroll, 'the services card has no scroll bar of its own').toBe(false);
   });

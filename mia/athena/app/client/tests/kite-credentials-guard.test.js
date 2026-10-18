@@ -113,19 +113,19 @@ describe('T-147 Kite login route (server-side URL)', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"detail":"x"}', { status: 409 })));
     const res = await kiteLogin(new Request('http://0.0.0.0:3000/api/broker/kite/login'));
     expect(res.status).toBe(303);
-    expect(res.headers.get('location')).toBe('/settings?kite_error=no_saved_key');
+    expect(res.headers.get('location')).toBe('/system?kite_error=no_saved_key');
   });
 
   it('refuses a redirect that is not the Kite login page', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 302, headers: { location: 'https://evil.example/login' } })));
     const res = await kiteLogin(new Request('http://0.0.0.0:3000/api/broker/kite/login'));
-    expect(res.headers.get('location')).toBe('/settings?kite_error=unavailable');
+    expect(res.headers.get('location')).toBe('/system?kite_error=unavailable');
   });
 
   it('handles Athena being down', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')));
     const res = await kiteLogin(new Request('http://0.0.0.0:3000/api/broker/kite/login'));
-    expect(res.headers.get('location')).toBe('/settings?kite_error=unavailable');
+    expect(res.headers.get('location')).toBe('/system?kite_error=unavailable');
   });
 });
 

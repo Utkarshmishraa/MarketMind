@@ -11,7 +11,7 @@ const statusFallback = () => ({ connected: false, hasApiKey: false, hasAccessTok
 const activeFallback = () => ({ id: null, nickname: 'No account connected', broker: 'zerodha', mcpServer: 'kite-mcp-server', active: false });
 
 function backToSettings(code) {
-  return new Response(null, { status: 303, headers: { Location: `/settings?${new URLSearchParams({ kite_error: code })}`, 'Cache-Control': 'no-store' } });
+  return new Response(null, { status: 303, headers: { Location: `/system?${new URLSearchParams({ kite_error: code })}`, 'Cache-Control': 'no-store' } });
 }
 
 export const brokerController = {

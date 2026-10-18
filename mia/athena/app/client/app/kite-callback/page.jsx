@@ -64,7 +64,7 @@ export default function KiteCallbackPage() {
         count -= 1;
         if (count <= 0) {
           clearInterval(interval);
-          window.location.replace('/settings');
+          window.location.replace('/system');
         } else {
           setRedirectCount(count);
         }

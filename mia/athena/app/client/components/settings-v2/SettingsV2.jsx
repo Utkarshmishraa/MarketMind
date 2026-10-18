@@ -119,7 +119,7 @@ export function SettingsV2View({config, now = Date.now(), learn = false, onLearn
         <span className={styles.grow} />
         <button type="button" className={styles.chip} aria-pressed={learn} onClick={onLearn}>Learn {learn ? 'ON' : 'OFF'}</button>
         <button type="button" className={styles.chip} aria-expanded={tour} onClick={() => setTour(v => !v)}>Tour</button>
-        <a className={styles.chip} href="?settings=v1" title="Back to the current Settings page (remembered in this browser)">Current Settings</a>
+        <a className={styles.chip} href="/system?view=accounts" title="Broker accounts, holdings import and the market-data source switch">Accounts and imports</a>
       </header>
       {tour ? (
         <ol className={styles.tour} aria-label="Tour for this page">

@@ -4,6 +4,15 @@
 .header p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
 .readOnly { flex: none; padding: 4px 9px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 12px; }
 .sections { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; gap: 10px; }   /* T-1022: each column fills the screen height */
+/* T-1071: the System views (tabs) bring back the full pages folded in here */
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.tabs a { padding: 5px 11px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 13px; text-decoration: none; }
+.tabs a[aria-current='page'] { border-color: var(--accent, var(--border)); color: var(--text); background: var(--surface-raised, var(--surface)); font-weight: 600; }
+.viewPage { box-sizing: border-box; display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 10px 14px; color: var(--text); }
+.viewBody { flex: 1; min-height: 0; overflow: auto; }
+/* T-1068: the first column stacks the Kite login above the readiness checks */
+.column { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
+.column > .card:last-child { flex: 1; }
 .card { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; max-width: 100%; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .card summary { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 8px 10px; cursor: pointer; list-style: none; }
 .card summary::-webkit-details-marker { display: none; }
@@ -21,10 +30,10 @@
 .serviceList li span:not(.dot), .jobList li span { color: var(--muted); font-size: 12px; }
 .serviceList li small, .jobList li small { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
 .dot { width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--muted); display: inline-block; }
-.serviceList li[data-status='up'] .dot { background: var(--buy-text, #58c28e); }
-.serviceList li[data-status='degraded'] .dot { background: var(--watch-text, #e3ad51); }
-.serviceList li[data-status='down'] .dot { background: var(--sell-text, #e57676); }
-.warning { padding: 8px; border: 1px solid var(--warning-border, #a97722); border-radius: 7px; background: var(--warning-bg, #33290f); }
+.serviceList li[data-status='up'] .dot { background: var(--ok); }   /* T-1070: healthy = ok green (blue is price up) */
+.serviceList li[data-status='degraded'] .dot { background: var(--act); }
+.serviceList li[data-status='down'] .dot { background: var(--crit); }   /* down = critical red (orange is price down) */
+.warning { padding: 8px; border: 1px solid var(--actL); border-radius: 7px; background: var(--actBg); color: var(--act); }
 .quiet, .readiness { color: var(--muted); }
 .searchLabel { display: block; margin: 8px 0 4px; font-size: 12px; color: var(--muted); }
 .body input[type='search'] { box-sizing: border-box; width: 100%; min-height: 36px; padding: 6px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--background); color: var(--text); font: inherit; }
@@ -34,6 +43,13 @@
 .settingsGroup dl > div { display: flex; justify-content: space-between; gap: 8px; padding: 5px 7px; border-radius: 5px; background: var(--surface-raised, var(--background)); font-size: 12px; }
 .settingsGroup dt { color: var(--muted); }
 .settingsGroup dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+/* T-1069: a block setting is one "field: value" line per field, not a JSON string */
+.settingsGroup dl > div:has(.valueLines) { flex-direction: column; gap: 3px; }
+.settingsGroup dl > div:has(.valueLines) dd { text-align: left; }
+.valueLines { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.valueLines li { display: flex; justify-content: space-between; gap: 8px; }
+.valueLines li span { color: var(--muted); }
+.valueLines li b { font-weight: 500; text-align: right; overflow-wrap: anywhere; }
 
 /* T-1022: one line per job (name, status, last run) and per service, so the services column fits a 1366x768 screen */
 .jobList li { grid-template-columns: minmax(0, 1fr) auto auto; padding: 4px 8px; }

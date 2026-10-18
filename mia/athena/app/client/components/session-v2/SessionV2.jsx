@@ -290,7 +290,7 @@ export function SessionView({routine, machine, checks, ready, readMark: readAt, 
       <button type="button" className={styles.btn} aria-pressed={learn} onClick={onLearn}>Learn {learn ? 'ON' : 'OFF'}</button>
       <button type="button" className={styles.btn} onClick={() => setTour(0)}>Tour</button>
       <button type="button" className={styles.btn} aria-expanded={glossary} onClick={() => setGlossary(v => !v)}>Glossary</button>
-      <a className={styles.btn} href="?session=v1" title="Back to the current Session control (remembered in this browser)">Current page</a>
+      <a className={styles.btn} href="/system" title="Back to the System overview">System overview</a>
     </header>
     {tour >= 0 ? <div className={styles.tour} role="region" aria-label="Tour">
       <span><b>{tour + 1}/{TOUR.length} · {TOUR[tour][0]}</b> {TOUR[tour][1]}</span>

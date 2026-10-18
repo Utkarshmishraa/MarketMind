@@ -2834,3 +2834,19 @@ html[data-density='comfort'] .viewport-layout .content-wrap { padding: 10px 20px
   [data-market-insight-layout='v2'] { display: flex; flex-direction: column; height: 100%; min-height: 0; }
   .viewport-layout .content-wrap > [data-market-insight-layout='v2'] { height: 100%; min-height: 0; }
 }
+
+/* T-1070 (owner 19 Oct: one colour code on every page, from the Desk and Dashboard): the Desk / Dashboard status
+   colours on every page, not only inside the v2 page roots (a v2 Tag on System read --ok / --crit and got nothing).
+   Same values as components/dashboard-v2/DashboardV2.module.css; up = blue, down = orange (always with a sign),
+   ok = healthy / PASS, crit = critical / FAIL / DOWN, act = action / warning / stale, dec = decide / new, info. */
+:root {
+  --up: #79b8ff; --down: #f0883e; --crit: #ff8a80; --critBg: #3b1c1e; --critL: #7a3236;
+  --act: #f2b544; --actBg: #33290f; --actL: #5f4a1e; --dec: #c9b3ff; --decBg: #241a3a; --decL: #8a74c9;
+  --info: #9aa9bd; --infoBg: #1e2530; --ok: #7fd8b4; --okBg: #13302a;
+  --warning-bg: var(--actBg); --warning-border: var(--actL);
+}
+:root[data-theme='light'] {
+  --up: #1f5f99; --down: #944308; --crit: #b3261e; --critBg: #fde8e6; --critL: #e6a29c;
+  --act: #8a5a00; --actBg: #fdf1d8; --actL: #e3c27a; --dec: #5b34a3; --decBg: #ece6fa; --decL: #8a74c9;
+  --info: #4c5b70; --infoBg: #eef1f5; --ok: #1d6b4f; --okBg: #e0f3ea;
+}

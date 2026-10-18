@@ -71,8 +71,8 @@ function check(id, title, fields) {
 export function kiteCheck({status, error = '', readAt = null, machine = null, routine}) {
   const why = `Kite allows one session per API key and the live machine owns it. The access token expires at ${KITE_TOKEN.expiresAt} the next day (${KITE_TOKEN.source}). A stored token can be dead; only a call proves it.`;
   const consequence = 'prices, fills and positions stop; Kite cash and the lots it allows read UNAVAILABLE';
-  const fix = 'Settings → Zerodha Kite, step 2 (live PC only)';
-  const base = {why, consequence, fix, readAt, action: {kind: 'link', label: 'Open Settings', href: '/settings', pcOnly: true}};
+  const fix = 'System → Zerodha Kite login, step 2 (live PC only)';
+  const base = {why, consequence, fix, readAt, action: {kind: 'link', label: 'Open Kite login', href: '/system', pcOnly: true}};
   if (machine?.role === 'dev') {
     return check('kite', 'Zerodha Kite login', {...base, state: 'N/A', consequence: '', action: null,
       detail: `Development PC (${machine.source}): never log in here. Kite allows one session per API key, so a login here would log the live machine out.`});
