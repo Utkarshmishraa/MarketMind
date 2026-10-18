@@ -234,3 +234,4 @@
   .symbol { flex: 0 1 150px; }
   .toolbar { gap: 4px; }
 }
+@media (min-width: 1181px) and (max-width: 1365px) { .toolbar { flex-wrap: wrap; } }   /* below 1366 px a second toolbar row beats a sideways page scroll */
