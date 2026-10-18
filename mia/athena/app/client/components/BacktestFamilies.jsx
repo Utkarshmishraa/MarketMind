@@ -34,11 +34,11 @@ export default function BacktestFamilies() {
       {data?.run?.finished_at ? <span className={stale ? styles.stale : styles.fresh} title={fresh?.message || undefined}>
         {stale ? 'Not current · ' : ''}run {istStamp(data.run.finished_at)}</span> : null}
     </header>
-    {error ? <p role="alert" className={styles.note}>{error}</p> : null}
+    {error ? <p role="status" className={styles.note}>{error}</p> : null}
     {!error && !data ? <p role="status" className={styles.note}>Loading backtest results…</p> : null}
     {data && data.state === 'UNAVAILABLE' ? <p role="status" className={styles.note}>Backtest results unavailable: {data.reason}</p> : null}
     {data && data.state === 'EMPTY' ? <p role="status" className={styles.note}>The latest run has no family results.</p> : null}
-    {rows.length ? <table className={styles.table}>
+    {rows.length ? <div className={styles.tableWrap}><table className={styles.table}>
       <thead><tr><th scope="col">Idea family</th><th scope="col">Side</th><th scope="col">Trades</th><th scope="col" title="Average net rupees per modelled trade after modelled costs">Net per trade</th><th scope="col" title="Share of trades that reached the first target">Target 1 hit</th><th scope="col">Status</th><th scope="col">Sessions</th></tr></thead>
       <tbody>{rows.map(r => <tr key={`${r.family}-${r.side}`} data-family={r.family}>
         <th scope="row">{familyName(r.family)}</th><td>{r.side}</td><td>{Number(r.trades || 0).toLocaleString('en-IN')}</td>
@@ -46,7 +46,7 @@ export default function BacktestFamilies() {
         <td>{pct(r.t1_rate)}</td><td><span className={styles.verdict} data-verdict={r.certification}>{VERDICT[r.certification] || r.certification}</span></td>
         <td>{r.from_session && r.to_session ? `${r.from_session.slice(0, 4)}–${r.to_session.slice(0, 4)}` : 'unknown'}</td>
       </tr>)}</tbody>
-    </table> : null}
+    </table></div> : null}
     {data?.basis ? <p className={styles.note}>{data.basis}</p> : null}
   </section>;
 }
