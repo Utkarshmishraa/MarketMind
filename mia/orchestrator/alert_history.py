@@ -86,37 +86,39 @@ def cap_config(path: Path | None = None) -> dict:
 
 
 def default_source(store) -> Callable[[str], list[dict]]:
-    """Inbox rows of an IST day that belong in the alerts feed (same sources as the monitor), tiered like the monitor."""
+    """T-1004 (R-110, one engine per job): the day's alerts come from the ONE alert service (orchestrator/alerts), every
+    firing of every kind (idea and position facts, and the Desk checks it derives), with its own tier. This used to
+    re-select inbox rows and re-tier them here, a second engine that also missed the server-derived Desk alerts.
+    ``event_id`` stays the producer's evidence row (the id the history marks key on); an alert without one (a derived
+    check) is keyed by its alert key, so each firing is one history row."""
     def collect(day: str) -> list[dict]:
+        from orchestrator.alerts import service
+        with store.connect() as conn:
+            rows = service.read(conn, open_only=False, day=day, limit=5000)
+        out = []
+        for a in rows:
+            out.append({"event_id": a.get("event_id") or a.get("alert_key"), "event_at": a.get("fired_at"),
+                        "tier": a.get("tier") or "info", "event_type": a.get("event_type") or a.get("kind"),
+                        "category": a.get("category") or "", "status": a.get("state") or "", "symbol": a.get("symbol") or "",
+                        "tradingsymbol": a.get("tradingsymbol") or "", "name": a.get("title") or "",
+                        "position_id": a.get("position_id") or "", "idea_id": a.get("idea_id") or "",
+                        "summary": a.get("title") or ""})
+        # T-502: an alert on an idea the user entered is a held position's; the live feed raises its tier with the same
+        # shared rule (alert_budget.mark_held_ideas + tier_of) at read time, so history applies that rule too. It never
+        # lowers the tier the service stored.
         from orchestrator import alert_budget
         from orchestrator.ideas import monitor
-        from orchestrator.inbox import ALERT_ONLY, LAPSED
         try:
             acfg = alert_budget.load_config()
         except alert_budget.AlertConfigError:
             acfg = None
-        mcfg = monitor.load_monitoring()
-        statuses = [monitor.PENDING, "APPROVED", "REJECTED", LAPSED]
-        rows = store.inbox.select(statuses=[ALERT_ONLY], oldest_first=False, limit=SCAN_LIMIT)
-        rows += store.inbox.select(statuses=statuses, categories=["TRADE"], oldest_first=False, limit=SCAN_LIMIT)
-        rows += [i for i in store.inbox.select(statuses=statuses, categories=mcfg["queue_categories"],
-                                               oldest_first=False, limit=SCAN_LIMIT)
-                 if monitor.queue_kind(i, mcfg) == "lifecycle"]
-        out, seen = [], set()
-        # T-502: an idea the user entered is a held position (its TIME_EXIT / EXPIRY_EXIT / STOP_HIT tier CRITICAL)
-        links = monitor._idea_links(store, ((r.get("payload") or {}).get("idea_id") for r in rows))
-        for row in rows:
-            at = row.get("event_at") or row.get("received_at")
-            if not at or row["event_id"] in seen or _ist_day(at) != day:
-                continue
-            seen.add(row["event_id"])
-            alert = monitor._alert(row)
-            payload = row.get("payload") or {}
-            alert["idea_id"] = payload.get("idea_id") or (payload.get("idea") or {}).get("idea_id")
-            alert_budget.mark_held_ideas([alert], links)
-            alert["tier"] = alert_budget.tier_of(alert, acfg) if acfg else "info"
-            alert["summary"] = row.get("message") or row.get("title") or ""
-            out.append(alert)
+        if acfg and out:
+            alert_budget.mark_held_ideas(out, monitor._idea_links(store, (a["idea_id"] for a in out if a["idea_id"])))
+            rank = {"info": 0, "action": 1, "critical": 2}
+            for a in out:
+                policy = str(alert_budget.tier_of(a, acfg) or "info").lower()
+                if rank.get(policy, 0) > rank.get(str(a["tier"]).lower(), 0):
+                    a["tier"] = policy
         return out
     return collect
 

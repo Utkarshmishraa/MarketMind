@@ -204,6 +204,8 @@ export default function ChartV2({ config }) {
       const line = createLineSeriesAdder(chart, LineSeries);
       OVERLAYS.forEach(id => { s[id] = line(INDICATORS.find(i => i.id === id).color, id === 'vwap' || id === 'supertrend' ? 2 : 1); });
       ['bb_upper', 'bb_mid', 'bb_lower'].forEach(k => { s[k] = line('#8f99a8', 1, 0, k === 'bb_mid' ? { lineStyle: 2 } : {}); });
+      // T-1029: trend lines (dashed, no last-value label); drawn only through confirmed swings
+      s.trend_support = line('#3fb950', 1, 0, { lineStyle: 2 }); s.trend_resist = line('#f85149', 1, 0, { lineStyle: 2 });
       s.volavg = chart.addSeries(LineSeries, { color: '#f2b544', lineWidth: 1, priceScaleId: 'volume', priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, 0);
       PANES.forEach((id, n) => { const ind = INDICATORS.find(i => i.id === id); s[id] = line(ind.color, 1, n + 1, { title: ind.label, lastValueVisible: true }); });
       seriesRef.current = s;
@@ -396,6 +398,10 @@ export default function ChartV2({ config }) {
       panes[0]?.setStretchFactor(PANES.some(id => on[id] && other) ? 3 : 1);
       PANES.forEach((id, n) => panes[n + 1]?.setStretchFactor(on[id] && other ? 1 : 0.0001));
     } catch { /* panes API absent */ }
+    for (const id of ['trend_support', 'trend_resist']) {
+      const t = show.levels === false ? null : (dd.trend?.lines || []).find(l => l.id === id);
+      s[id]?.setData(t ? t.points : []);
+    }
     linesRef.current = paintPriceLines(s.candle, linesRef.current, dd.lines, show);
     markersRef.current?.setMarkers(drawnMarkers(dd.markers, show));
     if (fitKeyRef.current !== key && dd.closed.length) { chart.timeScale().fitContent(); fitKeyRef.current = key; }

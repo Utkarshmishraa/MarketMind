@@ -214,7 +214,7 @@
   .seg button { min-height: 26px; padding: 2px 6px; font-size: 12px; }
   .main { display: flex; flex-direction: column; overflow: hidden; }
   .stage { flex: 1 1 auto; height: auto; min-height: 300px; }
-  .below { flex: none; max-height: 34%; overflow-y: auto; scrollbar-width: thin; }
+  .below { flex: none; max-height: 112px; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }   /* the notes take at most ~4 lines; the chart keeps its height */
   .below > * { margin-top: 2px; margin-bottom: 2px; }
   .chip { padding: 2px 8px; font-size: 12px; min-height: 24px; gap: 4px; }
   .toggles { gap: 4px; }
@@ -222,4 +222,8 @@
 }
 .why { min-width: 22px; padding: 0 3px; font-size: 13px; line-height: 1; border-style: solid; border-color: transparent; }
 .why:hover, .why:focus-visible, .why[aria-expanded='true'] { border-color: var(--line2); color: var(--tx); }
+.inlineBtn { margin-left: 8px; min-height: 22px; padding: 1px 8px; font-size: 12px; }
+.readoutRow { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.readoutRow > p { flex: 1 1 auto; min-width: 0; margin: 0; }
+.readoutRow .inlineBtn { margin-left: 0; flex: none; }
 

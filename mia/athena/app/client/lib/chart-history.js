@@ -66,6 +66,7 @@ export const LEVEL_GROUPS = [
   { id: 'prev', label: 'Previous day (PDH / PDL / PDC)', defaultOn: true },
   { id: 'orb', label: 'Opening range (first 15 min)', defaultOn: true },
   { id: 'swing', label: 'Swing highs / lows', defaultOn: true },
+  { id: 'trend', label: 'Trend lines (through the last two swings)', defaultOn: true },   // T-1029
   { id: 'long', label: '20-day and 52-week high / low', defaultOn: true },
   { id: 'range', label: 'Visible range high / low', defaultOn: false },
   { id: 'idea', label: 'Idea / pick levels (entry, stop, targets)', defaultOn: true },
@@ -167,3 +168,29 @@ export function seriesPoints(candles, values) {
 // Weekly candles lose the day-aligned indicators: the server computes them on day candles, so for 1W the browser
 // asks for none and shows only the price, volume and levels.
 export const INDICATORS_NEED_SERVER_ALIGNMENT = tf => tf !== 'week';
+
+// T-1029 (owner 18 Oct): trend lines drawn through the server's confirmed swing points (the same swings the Levels
+// panel lists; one source). Support = the last two swing lows when the second is higher; resistance = the last two
+// swing highs when the second is lower; each is extended to the latest closed candle. A drawing aid, never a signal.
+export function trendLines(swings, candles = [], visible = null) {
+  const lastTime = candles.length ? Number(candles[candles.length - 1].time) : null;
+  const inView = t => !visible || (t >= visible.from && t <= visible.to);
+  const pick = kind => (swings || []).filter(s => s && s.kind === kind && Number.isFinite(Number(s.price)) && Number.isFinite(Number(s.time)) && inView(Number(s.time)))
+    .sort((a, b) => Number(a.time) - Number(b.time)).slice(-2);
+  const lines = [];
+  const build = (kind, id, label, wantRising) => {
+    const [a, b] = pick(kind);
+    if (!a || !b || Number(b.time) <= Number(a.time)) return;
+    const rising = Number(b.price) > Number(a.price);
+    if (rising !== wantRising) return;
+    const slope = (Number(b.price) - Number(a.price)) / (Number(b.time) - Number(a.time));
+    const points = [{time: Number(a.time), value: Number(a.price)}, {time: Number(b.time), value: Number(b.price)}];
+    if (lastTime !== null && lastTime > Number(b.time)) points.push({time: lastTime, value: Number((Number(b.price) + slope * (lastTime - Number(b.time))).toFixed(2))});
+    lines.push({id, kind, label, points});
+  };
+  build('swing_low', 'trend_support', 'Rising support (swing lows)', true);
+  build('swing_high', 'trend_resist', 'Falling resistance (swing highs)', false);
+  const reason = lines.length ? '' : 'No trend line: the last two swing lows are not rising and the last two swing highs are not falling (or fewer than two swings in view).';
+  return {lines, reason};
+}
+

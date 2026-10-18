@@ -1,6 +1,6 @@
 // T-398: everything the chart draws, derived in one pure function from the payloads, the clock and the schedule, so
 // the component only paints it and tests can check it without a canvas.
-import { aggregateWeeks, buildLevelLines } from '@/lib/chart-history';
+import { aggregateWeeks, buildLevelLines, trendLines } from '@/lib/chart-history';
 import { phaseAt, sessionTimes, eraFor, hmText } from '@/components/dashboard-v2/schedule';
 import { computeIndicators } from './indicators';
 import {
@@ -37,6 +37,7 @@ export function deriveChart({
   const levelLines = buildLevelLines(payload?.levels, { candles: closed, visible, ideas, symbol: view.ideasSymbol || '' })
     .filter(l => l.group === 'idea' || groupsOn[l.group]);
   const closeLines = groupsOn.prev === false ? [] : closeMarks(closed, zones, timeframe);
+  const trend = groupsOn.trend === false ? {lines: [], reason: ''} : trendLines(payload?.levels?.swings, closed, visible);   // T-1029
   const fills = fillsForTrade(journal?.items, view.trade);
   const journalOk = journal?.status === 'AVAILABLE';
   const mine = tradeLines(view.trade, fills, { basis: view.basis === 'underlying' ? 'underlying' : 'premium', journalOk });
@@ -57,6 +58,7 @@ export function deriveChart({
 
   return {
     phase, times, closed, forming, formingEnd: split.formingEnd, zones, frozenNow, indexSeries, indicators, rules, weekly, intraday,
+    trend,
     lines: [...levelLines, ...closeLines, ...mineLines], mineNotes: mine.notes, fills, markers, fillsAsOf: fillsAsOf(journal),
     underlyingNote, age, lastPrice: lastBar ? lastBar.close : null,
     legend: legendLine({ closed, forming, formingEnd: split.formingEnd, timeframe, weekly }),
