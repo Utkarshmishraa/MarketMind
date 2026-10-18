@@ -676,7 +676,7 @@
         title: idea.symbol, event_at: new Date(fired).toISOString(), decided_at: stage.at, decision_note: stage.reason,
         payload: {idea_id: idea.idea_id, symbol: idea.symbol, event_type: 'IDEA', price: idea.entry, contract: idea.contract || null, kind: idea.kind, detail: {stop: idea.stop, targets: idea.targets || []}}};
       const lv = levelsOfItem(item, idea);
-      out.push(baseRow({key: `past:${idea.idea_id}`, lane: 'ended', kind: 'ended', src: item, idea, ideaId: idea.idea_id, symbol: lv.c?.tradingsymbol || null, segment: item.segment,
+      out.push(baseRow({key: `past:${idea.idea_id}`, lane: 'ended', kind: 'ended', kindLabel: `Ended ${day} · read-only`, src: item, idea, ideaId: idea.idea_id, symbol: lv.c?.tradingsymbol || null, segment: item.segment,
         sortAt: fired, name: displayName(lv.c, idea.symbol || idea.idea_id),
         sub: `${stage.label}${stage.at ? ` ${hhmm(stage.at)}` : ''} · ${ideaTimeLabel(idea)}${reached ? '' : ' · held out of the alerts (not shown to you that day)'}${stage.paperText ? ` · ${stage.paperText}` : ''}`,
         lvl: [num(lv.entry) && `E ${price(lv.entry)}`, num(lv.stop) && `SL ${price(lv.stop)}`, num(lv.targets[0]) && `T1 ${price(lv.targets[0])}`].filter(Boolean).join(' · ') || 'levels —',
@@ -690,7 +690,8 @@
   function endedCounts(rows) {
     const by = {};
     for (const r of rows || []) if (r.lane === 'ended') { const w = COUNT_WORD(r.stage?.label || r.chip?.text || ''); by[w] = (by[w] || 0) + 1; }
-    const order = ['lapsed', 'rejected', 'skipped', 'expired', 'stopped', 'target', 'closed', 'open at close', 'other'];
+    // results first (what happened), then what never became a result (owner 19 Oct: sensible at a glance)
+    const order = ['target', 'stopped', 'closed', 'open at close', 'expired', 'lapsed', 'rejected', 'skipped', 'other'];
     return {by, text: order.filter(k => by[k]).map(k => `${by[k]} ${k}`).join(' · ')};
   }
   // Review › Your closed trades (desk-review.js) reads today's closed legs; since T-612 (Q4) they are never desk rows
@@ -1103,8 +1104,12 @@
       if (def.id === 'approve' && capped.length && !visible.length) empty = 'Every idea today is past your daily cap: see the line below.';
       // before the first /monitor answer nothing is known: "Loading…", never "No open trades" (8 Oct, framed desk)
       if (o.loading && !src.monitor && def.id !== 'watching') empty = 'Loading… (waiting for the first Orchestrator answer; nothing is inferred)';
-      if (def.id === 'ended' && pastDay) { title = `Ended ${pastDay}`; empty = src.pastIdeasError ? `Ideas of ${pastDay} unavailable: ${src.pastIdeasError}. Nothing is inferred.` : src.pastIdeas == null ? `Loading the ideas of ${pastDay}…` : `No idea fired on ${pastDay}.`; }
-      if (def.id === 'ended' && labelCounts && labelCounts.text) title = `${title} · ${labelCounts.text}`;
+      // owner 19 Oct ("the list is getting messed up... make it more sensible at look"): the counts used to ride in the
+      // one-line lane head and wrapped over the first rows. The head says only "Ended" (the day picker beside it names
+      // the day); the counts are the lane's own results line (summary), results first.
+      if (def.id === 'ended') title = 'Ended';
+      if (def.id === 'ended' && pastDay) { empty = src.pastIdeasError ? `Ideas of ${pastDay} unavailable: ${src.pastIdeasError}. Nothing is inferred.` : src.pastIdeas == null ? `Loading the ideas of ${pastDay}…` : `No idea fired on ${pastDay}.`; }
+      const summary = def.id === 'ended' && labelCounts && labelCounts.text ? labelCounts.text : '';
       // rehearsal 9 Oct: TEST data is a 4.5 MB replay queue (15-20 s); the lane says so instead of "Nothing to approve"
       if (def.id === 'approve' && o.test) {
         if (o.testLoading) empty = 'Loading test data… (the recorded replay queue is large; about 15-20 s)';
@@ -1117,7 +1122,7 @@
       // T-459 (alert-flow D11): the Done lane reads the newest 200 inbox rows; say so when that limit is reached
       const histRows = Array.isArray(src.history) ? src.history : (Array.isArray(src.history?.items) ? src.history.items : []);
       const historyCapped = def.id === 'ended' && histRows.length >= 200;
-      return {...def, title, rows: visible, total: openCount ?? all.length, hidden: all.length - shown.length, more, empty, capped: capped.length, closedGroup, labelCounts,
+      return {...def, title, summary, rows: visible, total: openCount ?? all.length, hidden: all.length - shown.length, more, empty, capped: capped.length, closedGroup, labelCounts,
         segHidden, segOther, historyCapped,
         cappedEvents: capped.map(r => r.src?.event_id).filter(Boolean)};
     });

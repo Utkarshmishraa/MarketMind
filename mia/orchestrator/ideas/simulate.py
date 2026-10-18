@@ -119,7 +119,8 @@ def simulate_equity(symbol: str, daily_bars: list[Bar], intraday_bars: list[Bar]
                              symbol=symbol, side=setup.side, family=setup.family,
                              horizon=cash_short.HORIZON if short else "FLASH",
                              entry=result.entry, entry_at=entry_at, stop=stop,
-                             targets=[target], reasons=reasons, opened_session=session, score=setup.score)
+                             targets=[target], reasons=reasons, opened_session=session, score=setup.score,
+                             score_parts=dict(getattr(setup, "score_parts", None) or {}))
             if short:
                 idea.reasons.append(f"intraday cash short: square off by {square_off.strftime('%H:%M')} IST the same "
                                     "session; never carried overnight (SEBI 5 Jan 2024: no naked short selling, "

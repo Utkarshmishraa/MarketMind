@@ -649,7 +649,7 @@ C('T-612', async () => {
         await sleep(150);
         // Ended today: folded by default; the strip's Ended count opens it; rows in first-fired order with label, time and reason
         assert.equal(await page.locator('.dv-lane[data-lane="ended"]').getAttribute('data-folded'), '1', `${tag}: Ended today is folded by default`);
-        assert.match(await page.locator('.dv-lane[data-lane="ended"] .dv-lanehead').textContent(), /Ended today · \d+ lapsed · \d+ rejected/, `${tag}: the fold head counts by label`);
+        assert.match(await page.locator('.dv-lane[data-lane="ended"] [data-testid="ended-summary"]').textContent(), /\d+ lapsed · \d+ rejected/, `${tag}: the fold head counts by label`);
         await page.locator('.dv-stagebtn[data-stage="ended"]').click();
         await page.waitForFunction(() => document.querySelector('.dv-lane[data-lane="ended"]').dataset.folded === '0');
         const order = async () => page.evaluate(() => window.MIA_DESK_V2.model().lanes.find(l => l.id === 'ended').rows.map(r => r.key).join());
@@ -2191,7 +2191,9 @@ C('T-1054', async () => {
       .catch(async e => { throw new Error(`${e.message} | asked ${asked} | lane: ${(await lane.textContent()).slice(0, 300)}`); });
     const text = await lane.textContent();
     assert.deepEqual(asked, [day], `T-1054 the picked day is read once: ${asked}`);
-    assert.match(text, new RegExp(`Ended ${day} · 1 stopped · 1 target`), `T-1054 the title counts wins and stops: ${text.slice(0, 200)}`);
+    assert.equal(await lane.locator('[data-testid="ended-summary"]').textContent(), '1 target · 1 stopped', 'T-1054 the results line counts wins and stops, results first');
+    const head = await lane.locator('.dv-lanehead').evaluate(h => ({h: h.getBoundingClientRect().height, t: h.querySelector('.dv-lanetitle').textContent}));
+    assert.ok(head.t === 'Ended' && head.h <= 30, `owner 19 Oct: the head stays one short line, never over the rows: ${JSON.stringify(head)}`);
     assert.match(text, /STOPPED/, 'T-1054 the stop is a row');
     assert.match(text, /held out of the alerts/, 'T-1054 an idea held out of the alerts is labelled');
     assert.equal(await lane.getAttribute('data-folded'), '0', 'T-1054 picking a day unfolds the lane');
@@ -2249,6 +2251,39 @@ C('T-1060', async () => {
     const pull = await table.locator('tr[data-family="PULLBACK"]').textContent();
     assert.match(pull, /Pullback.*5.*0.*4.*HOLD REGIME_INELIGIBLE \(shadow\).*Nothing alerted: 4 held back/si, `T-1060 the quiet family says why: ${pull}`);
     assert.match(await table.locator('tr[data-family="BREAKOUT"]').textContent(), /13 alerted; 7 held back/, 'T-1060 an active family shows alerts and held-back counts');
+  } finally { await ctx.close(); }
+});
+
+C('T-1061', async () => {
+  // T-1061 (owner 19 Oct, from the friend's confluence radar): the case file of an idea with a stored setup score shows
+  // the score and each part as a bar. Fixture ideas get SIMULATED parts.
+  const ctx = await frozenContext({viewport: {width: 1366, height: 768}, timezoneId: 'Asia/Kolkata'});
+  const page = await ctx.newPage();
+  page.on('pageerror', e => errors.push(`T-1061: ${e}`));
+  const parts = {total: 72.3, basis: 'ideas.yaml equity.setup_score (UNCALIBRATED weights)', parts: [
+    {id: 'volume', label: 'Volume pace', points: 20, max: 30}, {id: 'trend', label: 'EMA20 > 50 > 200 in the trade direction', points: 25, max: 25},
+    {id: 'rsi', label: 'RSI near its centre', points: 11.3, max: 15}, {id: 'proximity', label: 'Close to the trigger', points: 12, max: 20},
+    {id: 'extreme', label: 'Near the long high', points: 4, max: 10}]};
+  await page.route(u => u.pathname.endsWith('/api/orchestrator/ideas') && !u.searchParams.has('session'), async route => {
+    const body = await (await route.fetch()).json().catch(() => ({items: []}));
+    const base = (body.items || []).length ? body.items : ['i-w1', 'i-25100', 'i-25150', 'i-25200', 'i-25250']   // the fixture's queue / waiting ideas
+      .map(id => ({idea_id: id, status: 'ACTIVE', symbol: 'NIFTY', kind: 'OPTION', events: []}));
+    body.items = base.map(i => ({...i, score: 72.3, score_parts: parts}));
+    return route.fulfill({json: body});
+  });
+  try {
+    await page.goto(BASE + '?desk=v2', {waitUntil: 'domcontentloaded'});
+    await page.waitForSelector('#desk-v2 .dv-row', {timeout: 60000});
+    const keys = await page.$$eval('#desk-v2 .dv-lane[data-lane="approve"] .dv-row, #desk-v2 .dv-lane[data-lane="waiting"] .dv-row', rs => rs.map(r => r.dataset.key || ''));
+    let shown = false;
+    for (const key of keys.slice(0, 8)) {
+      await page.locator(`#desk-v2 .dv-row[data-key="${key}"]`).first().click();
+      if (await page.locator('[data-testid="score-card"]').first().isVisible().catch(() => false)) { shown = true; break; }
+    }
+    assert.ok(shown, `T-1061 an idea's case file shows the score card (rows: ${keys.slice(0, 8)})`);
+    const card = page.locator('[data-testid="score-card"]').first();
+    assert.match(await card.textContent(), /Score 72\.3 \/ 100 · how it is made.*Volume pace.*20\.0 \/ 30.*UNCALIBRATED/s, 'T-1061 the parts and the basis are named');
+    assert.equal(await card.locator('.dv-scorerow').count(), 5, 'T-1061 one bar per part');
   } finally { await ctx.close(); }
 });
 

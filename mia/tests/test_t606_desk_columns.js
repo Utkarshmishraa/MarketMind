@@ -70,7 +70,8 @@ test('source: desk-v2.js places the lanes by column, folds with a remembered sta
   assert.match(v2, /M\.lanesInOrder\(deskModel, navOrder\(\)\)\[Number\(k\) - 1\]/);
   assert.match(css, /#desk-v2\.dv-3col > \.dv-right > \.dw-panel \{ order: 3;/);
   assert.match(css, /#desk-v2\.dv-3col > \.dv-right > \.dv-rlanes:not\(\.dv-rend\) \{ order: 2; \}/);
-  assert.match(css, /#desk-v2\.dv-3col \.dv-lane\[data-folded="1"\] > :not\(\.dv-lanehead\) \{ display: none; \}/);
+  // owner 19 Oct: a folded lane hides everything but its head and the Ended results line
+  assert.match(css, /#desk-v2\.dv-3col \.dv-lane\[data-folded="1"\] > :not\(\.dv-lanehead\):not\(\.dv-lanesum\) \{ display: none; \}/);
 });
 
 test('source: the wide desk idea list follows the Personal Trades list width at laptop sizes', () => {

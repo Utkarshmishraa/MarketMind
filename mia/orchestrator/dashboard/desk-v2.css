@@ -533,7 +533,7 @@ body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-r
 #desk-v2.dv-3col .dv-rlanes .dv-lanehead { justify-content: flex-start; }
 #desk-v2.dv-3col .dv-rlanes .dv-lanehead > .num { margin-left: auto; }
 #desk-v2.dv-3col .dv-rlanes .dv-lanehead > .dv-mineall:not([hidden]) + .num { margin-left: 6px; }
-#desk-v2.dv-3col .dv-lane[data-folded="1"] > :not(.dv-lanehead) { display: none; }
+#desk-v2.dv-3col .dv-lane[data-folded="1"] > :not(.dv-lanehead):not(.dv-lanesum) { display: none; }   /* owner 19 Oct: a folded Ended still shows its results line */
 /* T-619 / T-611.3 / T-622: the narrower right column is a size container; up to 460 px its header row is fixed (CLS 0):
    NIFTY context (2 lines), bias chip, sound controls (2 lines) (the "Alert sound" label is the row's aria-label), so nothing overlaps */
 #desk-v2.dv-3col > .dv-right { container-type: inline-size; container-name: dvright; }
@@ -943,3 +943,11 @@ body.desk-v2-phone .dv-strip > .dv-tourslot { display: none; }
 }
 /* T-1054: Ended lane day picker (an earlier day's ideas and how each ended) */
 body.desk-v2-on .dv-endday { flex: none; margin: 0 6px; padding: 0 4px; min-height: 20px; font: inherit; font-size: 12px; color: var(--dv-tx); background: var(--dv-s2); border: 1px solid var(--dv-line); border-radius: 4px; }
+/* T-1061: how an idea's score is made (one bar per part) */
+body.desk-v2-on .dv-scorerow { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(60px, 1fr) auto; align-items: center; gap: 8px; font-size: 13px; margin: 3px 0; }
+body.desk-v2-on .dv-scorebar { display: block; height: 6px; border-radius: 3px; background: var(--dv-s3); overflow: hidden; }
+body.desk-v2-on .dv-scorebar > i { display: block; height: 100%; background: var(--dv-up); }
+/* owner 19 Oct: Ended lane head stays one line; its counts are a results line below it */
+body.desk-v2-on .dv-lane[data-lane="ended"] .dv-lanehead { white-space: nowrap; }
+body.desk-v2-on .dv-lane[data-lane="ended"] .dv-lanetitle { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+body.desk-v2-on .dv-lanesum { margin: 2px 8px 6px; font-size: 12px; line-height: 1.4; color: var(--dv-mu); text-transform: none; letter-spacing: 0; }

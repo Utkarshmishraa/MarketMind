@@ -33,13 +33,13 @@ test('the desk model swaps the Ended lane to the picked day and titles it with t
   const now = Date.parse('2026-10-18T17:00:00+05:30');
   const desk = M.buildDesk({monitor: {active: [], queue: {items: []}}, ideas: [], history: [], endedDay: '2026-10-16', pastIdeas: IDEAS}, {now});
   const ended = desk.lanes.find(l => l.id === 'ended');
-  assert.match(ended.title, /^Ended 2026-10-16 · /);
-  assert.match(ended.title, /1 stopped/);
+  assert.equal(ended.title, 'Ended');   // owner 19 Oct: the head stays one line; counts are the results line
+  assert.equal(ended.summary, '1 target · 1 stopped · 1 open at close');
   assert.equal(ended.total ?? ended.rows.length, 3);
   const loading = M.buildDesk({monitor: {active: [], queue: {items: []}}, ideas: [], history: [], endedDay: '2026-10-16', pastIdeas: null}, {now});
   assert.match(loading.lanes.find(l => l.id === 'ended').empty, /Loading the ideas of 2026-10-16/);
   const today = M.buildDesk({monitor: {active: [], queue: {items: []}}, ideas: [], history: [], endedDay: '', pastIdeas: IDEAS}, {now});
-  assert.equal(today.lanes.find(l => l.id === 'ended').title, 'Ended today');
+  assert.equal(today.lanes.find(l => l.id === 'ended').title, 'Ended');
 });
 
 test('looking back, a lapsed idea shows how it ended (the decision is the note), so stops are counted as stops', () => {
