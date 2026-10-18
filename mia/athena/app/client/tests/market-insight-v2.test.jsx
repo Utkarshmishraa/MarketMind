@@ -82,8 +82,8 @@ describe('single Market insight page', () => {
   });
 
   it('parses the desk deep link and adds a strike outside ATM ±2 to the Q3 picker', () => {
-    expect(parseDeepLink({ index: 'banknifty', q: 'Q3', strike: '25200ce' })).toEqual({ index: 'BANKNIFTY', q: 'q3', strike: { strike: 25200, type: 'CE' } });
-    expect(parseDeepLink(new URLSearchParams('index=FOO&q=x&strike=abc'))).toEqual({ index: null, q: null, strike: null });
+    expect(parseDeepLink({ index: 'banknifty', q: 'Q3', strike: '25200ce' })).toEqual({ index: 'BANKNIFTY', q: 'q3', strike: { strike: 25200, type: 'CE' }, pvo: null });
+    expect(parseDeepLink(new URLSearchParams('index=FOO&q=x&strike=abc'))).toEqual({ index: null, q: null, strike: null, pvo: null });
     const picks = pickerContracts(F.CHAIN, { strike: 24800, type: 'PE' });
     expect(picks.filter(c => !c.linked).map(c => `${c.strike}${c.type}`)).toEqual(['24900CE', '24950CE', '25000CE', '25050CE', '25100CE', '24900PE', '24950PE', '25000PE', '25050PE', '25100PE']);
     expect(picks.at(-1)).toMatchObject({ strike: 24800, type: 'PE', linked: true });
