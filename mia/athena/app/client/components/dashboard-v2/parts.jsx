@@ -41,7 +41,7 @@ export function TopBar({kiteAge, onGlossary, readiness}) {
       {/* T-663: while the checks load, the reserve holds an invisible copy of a typical answer, so it wraps (or not) at
           every width the way the answer will, and the answer replacing it moves nothing below the top bar */}
       {readiness ? <ReadinessLine line={readiness} /> : <span className={`${styles.pill} ${styles.readinessReserve}`} aria-hidden="true">
-        <span className={styles.reserveText}>Checks 0/0 · all pass → Session and checks</span></span>}
+        <span className={styles.reserveText}>System 0/0 · all pass → System</span></span>}
       <span className={styles.grow} />
       <details className={styles.help}>
         <summary role="button" className={styles.btn}>Help</summary>
@@ -59,7 +59,7 @@ export function TopBar({kiteAge, onGlossary, readiness}) {
 export function ReadinessLine({line}) {
   return (
     <Link href="/system" className={`${styles.pill} ${styles.readiness}`} data-tone={line.tone} data-testid="readiness" title={line.text} aria-label={line.text}>
-      {line.text} → Session and checks
+      {line.text} → System
     </Link>
   );
 }

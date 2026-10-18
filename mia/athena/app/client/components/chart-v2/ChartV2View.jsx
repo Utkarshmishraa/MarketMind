@@ -1,3 +1,4 @@
+import PageHeader from '@/components/ui/PageHeader';
 // T-398 Live chart v2: the presentational layer (no effects, no network), so the server renderer and the tests can
 // render every state. The chart canvas itself is passed in as `chartSlot` by ChartV2.
 import { useState } from 'react';
@@ -73,7 +74,7 @@ function Toolbar({ view, basis, onBasis, range, onRange, timeframe, onTimeframe,
   const tfs = timeframeButtons(range);
   return (
     <div className={styles.toolbar} data-testid="chart-v2-toolbar">
-      <h1 className={styles.symbol}>{view.title}</h1>
+      <h2 className={styles.symbol}>{view.title}</h2>
       {view.option && (
         <Seg label="Price">
           <button type="button" aria-pressed={basis === 'premium'} onClick={() => onBasis('premium')}>Premium</button>
@@ -251,8 +252,9 @@ export function ChartV2View(p) {
   const panes = show.indicators ? PANE_IDS.filter(id => p.indOn[id] && d.rules.other.ok).length : 0;
   return (
     <div className={styles.root} data-testid="chart-v2">
+      <PageHeader title="Charts" />
       <div className={styles.strip} data-testid="chart-v2-status">
-        <strong>Live chart</strong>
+        <strong>Charts</strong>
         <span className={`${styles.pill} ${styles.session}`} data-tone={p.sessionReady === false ? undefined : phaseTone(d.phase.id)} aria-busy={p.sessionReady === false}>
           {p.sessionReady === false ? 'Reading session…' : phaseLabel(d.phase)}</span>
         <span className={styles.pill} data-tone={AGE_TONE[d.age.tone]} data-age={d.age.tone} data-testid="chart-v2-last-price" title={d.age.title}>Last {d.lastPrice === null ? '—' : fmtPrice(d.lastPrice)} · {d.age.text}</span>

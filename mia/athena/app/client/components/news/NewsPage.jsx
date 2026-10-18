@@ -104,7 +104,7 @@ export default function NewsPage() {
   return (
     <main className={`container news-page ${styles.news}`}>
       <PageHeader
-        title="Market news"
+        title="News"
         purpose="Headlines that may move the market. Read the newest first; tags show which stocks or sectors a story touches."
         meta="India & global · India effects are context, not trade calls"
         actions={<IconButton icon="refresh" label={refreshing || feedRefreshing ? 'Refreshing feed…' : 'Refresh news'}

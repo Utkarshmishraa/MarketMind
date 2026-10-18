@@ -158,7 +158,7 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
 
   return (
     <main className={`${s.root} ${s.screen}`} data-layout="market-insight-v2" data-testid="market-insight-screen" ref={rootRef}>
-      <PageHeader title="Market insight" />
+      <PageHeader title="Insight" />
       <div className={s.strip} data-tour="strip">
         <InsightHeader pair={pair} onPair={actions.setPair} session={sess} provider={data.provider?.data} providerError={data.provider?.error} dataSource={source}
           onRefresh={actions.refresh} refreshing={data.indices?.loading} />

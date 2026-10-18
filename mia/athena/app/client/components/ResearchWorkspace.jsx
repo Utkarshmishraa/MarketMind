@@ -126,7 +126,7 @@ export default function ResearchWorkspace() {
   }
 
   return <main className={styles.workspace}>
-    <PageHeader title="Research lab" purpose="Test a strategy on past prices before trusting it. Check the result summary first; the detail tables are secondary." meta="Backtests here; evidence search and AI in AIAD"
+    <PageHeader title="Backtest" purpose="Test a strategy on past prices before trusting it. Check the result summary first; the detail tables are secondary." meta="Backtests here; evidence search and AI in AIAD"
       actions={aiadHere ? <a className={styles.primary} href={aiadKnowledgeUrl(symbol)} target="_blank" rel="noopener noreferrer">Evidence in AIAD ↗</a> : null} />
     <div className={styles.panes}>
       <section id="backtesting-pane" className={styles.pane} data-active aria-label="Backtesting">

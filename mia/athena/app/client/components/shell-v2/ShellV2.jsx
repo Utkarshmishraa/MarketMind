@@ -41,8 +41,8 @@ function NavItem({item, pathname, className, onNavigate, short = true}) {
   );
 }
 
-const HELP = [['g d', 'Orchestrator (desk)'], ['g t', 'Personal trades'], ['g i', 'Market insight'], ['g h', 'Dashboard'],
-  ['g c', 'Live chart'], ['g n', 'News'], ['?', 'this help'], ['Esc', 'close']];
+const HELP = [['g d', 'Desk'], ['g t', 'Trades'], ['g i', 'Insight'], ['g h', 'Dashboard'],
+  ['g c', 'Charts'], ['g n', 'News'], ['?', 'this help'], ['Esc', 'close']];
 
 export default function ShellV2({children, pathname, local = null, density = 'comfort', onDensity = () => {}, onLogout = () => {},
   statusFetchers = null, banner = null}) {
