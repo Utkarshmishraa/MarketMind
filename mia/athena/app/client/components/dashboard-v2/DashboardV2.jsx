@@ -31,7 +31,14 @@ const writePref = (key, value) => { try { window.localStorage.setItem(key, value
 export function buildView({config, now, insight, universe, catalogue, monitor, acks, riskDay, plan, today, ui}) {
   const phase = phaseAt(config, now);
   const staleSeconds = config?.staleSeconds ?? null;
-  const indexRows = (insight?.data?.indices || []).map(r => ({...r, provider: PROVIDER[r.symbol] || null}));
+  const indexRows = (insight?.data?.indices || []).map(r => {
+    const previous = r.last_session;
+    const usePrevious = ['EARLY', 'PREOPEN'].includes(phase.id) && previous
+      && Number.isFinite(Number(previous.change)) && Number.isFinite(Number(previous.percent_change));
+    return {...r, ...(usePrevious ? {last: previous.last ?? r.last, change: previous.change,
+      percent_change: previous.percent_change, move_label: `last session · ${previous.date}`} : {}),
+    provider: PROVIDER[r.symbol] || null};
+  });
   const indexStamp = newestStamp(indexRows.map(r => r.timestamp)) || insight?.data?.orchestrator?.observed_at || null;
   const indexFresh = {...freshness(indexStamp, now, staleSeconds, phase), error: insight?.error || ''};
   if (insight?.error) { indexFresh.stale = true; indexFresh.text = `refresh failed (${insight.error}) · ${indexFresh.text}`; }
@@ -81,7 +88,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
 
   const kpis = [
     {id: 'nifty', label: 'NIFTY 50', main: nifty ? price(nifty.last) : UNAVAILABLE, tone: nifty ? (Number(nifty.change) > 0 ? 'up' : Number(nifty.change) < 0 ? 'down' : 'flat') : undefined,
-      sub: nifty ? `${signedPts(nifty.change)} · ${indexPercentText(nifty)} · ${indexFrozen || indexFresh.text}` : (insight?.error || 'index feed loading'),
+      sub: nifty ? `${nifty.move_label ? `${nifty.move_label} · ` : ''}${signedPts(nifty.change)} · ${indexPercentText(nifty)} · ${indexFrozen || indexFresh.text}` : (insight?.error || 'index feed loading'),
       stale: indexFresh.stale || Boolean(indexFrozen), why: WHY.nifty},
     {id: 'needs', label: 'Needs you', href: '/orchestrator', main: desk.available ? `${desk.critical} critical · ${desk.toDecide} to decide` : desk.loading ? LOADING : UNAVAILABLE,
       tone: desk.available && desk.critical ? 'critical' : undefined, sub: desk.available ? 'on the desk' : desk.reason, why: WHY.needs},

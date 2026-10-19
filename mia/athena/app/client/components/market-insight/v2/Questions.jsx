@@ -97,7 +97,7 @@ export function Q1View({ ctx }) {
       </MiCard>}>
       <MiCard name="doi" title="ΔOI by strike" st={st} data={oi} staleAfter={ctx.staleAfter} className={s.grow1}
         info={`OI change per strike, ATM ±10, in lakh units: ${oi.change_basis || ctx.baselineText}. Calls left bar, puts right bar of each strike; up = added, down = closed. ${walls?.caveat || 'No evidence that the largest-OI strike acts as support or resistance.'}`}>
-        <DeltaOiBars rows={ladderRows(oi).reverse()} baselineText={ctx.baselineText} lotSize={ctx.lotSize} />
+        <DeltaOiBars rows={ladderRows(ctx.useLastSessionOi ? oi.last_session : oi).reverse()} baselineText={ctx.baselineText} lotSize={ctx.lotSize} />
       </MiCard>
     </View>
   );

@@ -118,6 +118,7 @@ export function IndexTile({row, phase, selected, can, onSelect, stale, rowAge, s
     <>
       <span className={styles.idxName} title={name}>{name}</span>
       <LiveValue className={`${styles.idxLast} ${styles.num}`} value={row.last}>{price(row.last)}</LiveValue>
+      {row.move_label ? <small className={styles.idxMoveLabel}>{row.move_label}</small> : null}
       <LiveValue className={`${styles.idxChg} ${styles.num}`} value={row.change} direction={dir(row.change)}>{signedPts(row.change)} · {indexPercentText(row)}</LiveValue>
       <IndexSpark symbol={row.symbol} closes={spark} previous={row.previous_close} />
       <RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} open={row.open} />

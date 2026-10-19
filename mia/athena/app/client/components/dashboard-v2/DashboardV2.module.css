@@ -79,6 +79,7 @@ button.idxTile:hover { background: var(--s2); }
 .idxGroup > :nth-last-child(2) .idxName { padding-right: 44px; }   /* room for the why? at the group's top right */
 .idxTile[aria-pressed='true'] .idxName { color: var(--dec); }
 .idxLast { font-size: 20px; font-weight: 600; line-height: 1.15; }
+.idxMoveLabel { color: var(--dim); font-size: 11px; line-height: 1.1; }
 .root [data-tick='up'], .root [data-tick='down'] { border-radius: 2px; animation: dash-tick-up .4s ease-out; }
 .root [data-tick='down'] { animation-name: dash-tick-down; }
 @keyframes dash-tick-up { from { background-color: color-mix(in srgb, var(--up) 24%, transparent); } to { background-color: transparent; } }
