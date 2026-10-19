@@ -31,14 +31,21 @@ describe('batch health (T-216)', () => {
   it('lists job, IST time, attempts and reason for each alert', () => {
     const [incident, warning] = batchAlertLines(HEALTH);
     expect(incident.severity).toBe('INCIDENT');
-    expect(incident.summary).toContain('market_events');
+    expect(incident.summary).toBe('Market-data archive: failed with exit code 2; data source NSE F&O ban list unavailable; reported 5 Oct 2026, 03:11 IST.');
     expect(incident.summary).toContain('IST');
-    expect(incident.summary).toContain('3 attempt(s)');
-    expect(incident.summary).toContain('exit code 2');
-    expect(incident.summary).toContain('unavailable: nse_fo_ban');
+    expect(incident.summary).not.toContain('attempt(s)');
+    expect(incident.summary).not.toContain('nse_fo_ban');
     expect(warning.severity).toBe('WARNING');
-    expect(warning.summary).toContain('time not recorded');
+    expect(warning.summary).toBe('Market-data archive: data source NSE F&O ban list is unavailable.');
     expect(batchAlertLines(null)).toEqual([]);
+  });
+
+  it('turns runner prose into one plain sentence and shows the next retry in IST', () => {
+    const [incident] = batchAlertLines({alerts: [{severity: 'INCIDENT', kind: 'BATCH_JOB_FAILED', job: 'market_events',
+      at: '2026-10-19T00:00:00Z', reason: 'job exited 0 but reported no result (it may have produced nothing); attempt 2 failed',
+      next_attempt_at: '2026-10-19T01:16:00Z'}]});
+    expect(incident.summary).toBe('Market-data archive: finished without a result record; reported 19 Oct 2026, 05:30 IST; next try 06:46.');
+    expect(incident.summary).not.toMatch(/attempt 2|produced nothing|job exited/);
   });
 
   it('points to the Batch-page ban-list panel only when today\'s list is missing', () => {
