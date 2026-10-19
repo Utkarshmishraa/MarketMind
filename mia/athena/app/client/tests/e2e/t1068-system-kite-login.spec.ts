@@ -107,8 +107,9 @@ test('T-1071 the folded pages are System tabs with their controls', async ({page
   await expect(page.getByRole('region', {name: 'Notes for the evening review'})).toBeVisible();
   await expect(page.getByText(/Add screenshot \(Liquide\)/)).toBeVisible();
 
-  await page.getByRole('navigation', {name: 'System views'}).getByRole('link', {name: 'Kite, rules and data'}).click();
-  await expect(page).toHaveURL(/\/system\?view=settings$/);
+  // gate 599933a0 (market hours): a second click while the Checks tab was still loading its data was lost (a test race,
+  // the link itself is checked above); later tabs open by address like accounts and jobs below
+  await page.goto('/system?view=settings');
   await expect(page.getByRole('navigation', {name: 'Settings sections'}).getByRole('button', {name: /Rules and limits/})).toBeVisible();
   await expect(page.getByRole('link', {name: 'Open Kite login'})).toBeVisible();
 
