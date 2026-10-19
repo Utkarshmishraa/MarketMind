@@ -1,6 +1,6 @@
 // T-1029: trend lines through the server's confirmed swings (lib/chart-history.js trendLines).
 import { describe, expect, it } from 'vitest';
-import { LEVEL_GROUPS, swingPoints, trendLines } from '@/lib/chart-history';
+import { LEVEL_GROUPS, MAIN_TREND_K, swingPoints, trendLines } from '@/lib/chart-history';
 
 const candles = [{ time: 100 }, { time: 200 }, { time: 300 }, { time: 400 }, { time: 500 }];
 const sw = (kind, time, price) => ({ kind, time, price });
@@ -93,5 +93,24 @@ describe('trend lines from the candles themselves', () => {
     const more = [...series, ...[[103, 106], [101, 104], [99, 102], [102, 105], [104, 107]].map(([l, h], i) => ({time: (16 + i) * 300, low: l, high: h, open: l + 1, close: l + 1.5}))];
     const sup = trendLines([], more).lines.find(l => l.id === 'trend_support');
     expect(sup.points[1]).toEqual({time: 18 * 300, value: 99});
+  });
+});
+
+// T-1123 (owner 19 Oct: "keep the short-term lines and also draw the session's main trend lines from bigger swings")
+describe('main trend lines', () => {
+  // a falling day: big waves (period 24 bars) on a downward drift, with small 4-bar wiggles on top
+  const day = Array.from({length: 75}, (_, i) => {
+    const c = 23200 - i * 4 + 40 * Math.sin(i * Math.PI / 12) + 6 * Math.sin(i * Math.PI / 2);
+    return {time: (i + 1) * 300, open: c, high: c + 5, low: c - 5, close: c};
+  });
+  it('draws main lines from swings that stand out from 5 candles on each side, next to the short-term lines', () => {
+    const {lines} = trendLines([], day);
+    const ids = lines.map(l => l.id);
+    expect(ids).toEqual(expect.arrayContaining(['trend_support', 'trend_main_support', 'trend_main_resist']));
+    expect(ids).not.toContain('trend_resist');   // every short-term resistance here has closes through it: correctly none
+    expect(swingPoints(day, MAIN_TREND_K).length).toBeLessThan(swingPoints(day).length);
+    const mainRes = lines.find(l => l.id === 'trend_main_resist');
+    expect(mainRes.label).toMatch(/^Main falling resistance/);
+    expect(mainRes.points[1].time - mainRes.points[0].time).toBeGreaterThan(10 * 300);   // spans a session-scale move
   });
 });

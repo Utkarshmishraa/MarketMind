@@ -232,6 +232,8 @@ export default function ChartV2({ config }) {
       // T-1029: trend lines (dashed, no last-value label); drawn only through confirmed swings
       // T-1051: 2 px dashed in the palette's up / down colours, so a trend line never reads as one of the dotted levels
       s.trend_support = line('#79b8ff', 2, 0, { lineStyle: 1 }); s.trend_resist = line('#f0883e', 2, 0, { lineStyle: 1 });
+      // T-1123: the session's main trend from bigger swings, solid and thicker so it reads apart from the short-term lines
+      s.trend_main_support = line('#79b8ff', 3, 0, { lineStyle: 0 }); s.trend_main_resist = line('#f0883e', 3, 0, { lineStyle: 0 });
       s.volavg = chart.addSeries(LineSeries, { color: '#f2b544', lineWidth: 1, priceScaleId: 'volume', priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, 0);
       // T-1051: pane values keep their axis number but no title (the names crowded the price axis); the chip names the pane
       PANES.forEach((id, n) => { const ind = INDICATORS.find(i => i.id === id); s[id] = line(ind.color, 1, n + 1, { lastValueVisible: true }); });
@@ -431,7 +433,7 @@ export default function ChartV2({ config }) {
       panes[0]?.setStretchFactor(PANES.some(id => on[id] && other) ? 3 : 1);
       PANES.forEach((id, n) => panes[n + 1]?.setStretchFactor(on[id] && other ? 1 : 0.0001));
     } catch { /* panes API absent */ }
-    for (const id of ['trend_support', 'trend_resist']) {
+    for (const id of ['trend_support', 'trend_resist', 'trend_main_support', 'trend_main_resist']) {
       const t = show.levels === false ? null : (dd.trend?.lines || []).find(l => l.id === id);
       s[id]?.setData(t ? t.points : []);
     }

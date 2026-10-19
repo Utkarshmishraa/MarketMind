@@ -176,10 +176,14 @@ export const INDICATORS_NEED_SERVER_ALIGNMENT = tf => tf !== 'week';
 // rising support or a falling resistance, so a range or a pullback drew nothing. A drawing aid, never a signal.
 export const TREND_BREAK_TOLERANCE = 0.0005;
 
-function recentTrendLines(swings, candles, lastTime) {
+// T-1123 (owner 19 Oct: "keep the short-term lines and also draw the session's main trend lines from bigger swings"):
+// the main trend uses swings that stand above / below the MAIN_TREND_K candles on each side (25 minutes on 5-minute bars).
+export const MAIN_TREND_K = 5;
+
+function recentTrendLines(swings, candles, lastTime, prefix = 'trend', title = '') {
   const lines = [];
   const istHM = t => new Date((t + 19_800) * 1000).toISOString().slice(11, 16);
-  for (const [kind, id, noun] of [['swing_low', 'trend_support', 'support (swing lows)'], ['swing_high', 'trend_resist', 'resistance (swing highs)']]) {
+  for (const [kind, id, noun] of [['swing_low', `${prefix}_support`, 'support (swing lows)'], ['swing_high', `${prefix}_resist`, 'resistance (swing highs)']]) {
     const pts = swings.filter(s => s.kind === kind).sort((a, b) => a.time - b.time);
     if (pts.length < 2) continue;
     const support = kind === 'swing_low';
@@ -200,7 +204,7 @@ function recentTrendLines(swings, candles, lastTime) {
     const points = [{time: a.time, value: a.price}, {time: b.time, value: b.price}];
     if (end !== null && end > b.time) points.push({time: end, value: Number(at(end).toFixed(2))});
     const diff = b.price - a.price;
-    let label = `${diff > 0 ? 'Rising' : diff < 0 ? 'Falling' : 'Flat'} ${noun}`;
+    let label = `${title}${diff > 0 ? (title ? 'rising' : 'Rising') : diff < 0 ? (title ? 'falling' : 'Falling') : (title ? 'flat' : 'Flat')} ${noun}`;
     if (broke) label += ` · broken ${istHM(Number(broke.time))}`;
     lines.push({id, kind, label, points, broken: broke ? Number(broke.time) : null});
   }
@@ -234,7 +238,12 @@ export function trendLines(swings, candles = [], visible = null) {
   // back to an earlier anchor while a candle between the anchors closed through the line. Without OHLC (old callers),
   // the server swings and the earlier rule are used.
   const ohlc = candles.length > 4 && candles.every(c => Number.isFinite(Number(c.high)) && Number.isFinite(Number(c.low)) && Number.isFinite(Number(c.close)));
-  if (ohlc) return recentTrendLines(swingPoints(candles).filter(s => inView(s.time)), candles, lastTime);
+  if (ohlc) {
+    const short = recentTrendLines(swingPoints(candles).filter(s => inView(s.time)), candles, lastTime);
+    const main = recentTrendLines(swingPoints(candles, MAIN_TREND_K).filter(s => inView(s.time)), candles, lastTime, 'trend_main', 'Main ');
+    const lines = [...short.lines, ...main.lines];
+    return {lines, reason: lines.length ? '' : short.reason};
+  }
   // T-1051 (live check 18 Oct): through the LAST two swings the lines were an hour-long stub at the right edge (invisible);
   // now through the most important swing of each half of the view: the lowest low (support) / highest high (resistance)
   // of the earlier half and of the later half, so a line spans what you are looking at
