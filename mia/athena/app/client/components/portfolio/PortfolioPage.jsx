@@ -698,7 +698,7 @@ export function KiteHoldingsVisual({rows = [], broker = null, showRupees = false
       {broker && <div className={styles.kiteBroker} role="status" data-state={broker.state}><b>{broker.title}</b><span>{broker.detail}</span></div>}
       {valued.length ? <>
         <KiteHoldingsTable rows={valued} showRupees={showRupees} />
-        <div className={styles.allocation}>
+        <div className={styles.allocation} data-testid="kite-allocation">
           {total > 0 ? <div className={styles.donut} role="img" aria-label={`Allocation of ${allocation.length} Kite holdings with reported market values`} style={{background: `conic-gradient(${gradient})`}}><span>{allocation.length}<small>quoted</small></span></div>
             : <div className={styles.donutUnavailable} role="status">Allocation UNAVAILABLE · no quoted market values</div>}
           <div className={styles.allocationLegend}>

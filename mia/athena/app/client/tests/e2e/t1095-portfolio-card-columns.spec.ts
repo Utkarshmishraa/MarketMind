@@ -37,7 +37,7 @@ for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
     await expect(emptyImport).not.toHaveAttribute('open', '');
 
     const tableBox = await page.getByTestId('kite-holding-tiles').boundingBox();
-    const allocationBox = await page.locator('aside[aria-label="Kite holdings overview"] [class*="allocation"]:not([class*="Legend"])').boundingBox();
+    const allocationBox = await page.getByTestId('kite-allocation').boundingBox();
     expect(tableBox?.right).toBeLessThanOrEqual((allocationBox?.x ?? 0) + 1);
     await expect(table.locator('tbody tr').nth(0)).toContainText('3 shares');
     const upRow = table.locator('tbody tr').nth(0), downRow = table.locator('tbody tr').nth(1);
