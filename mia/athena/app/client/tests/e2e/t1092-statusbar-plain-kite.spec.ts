@@ -10,7 +10,7 @@ async function mockShell(page: Page, state: 'connected' | 'expired') {
     if (request.method() !== 'GET' && request.method() !== 'HEAD' && request.method() !== 'OPTIONS') return route.abort();
     if (url.origin === appOrigin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
     if (url.pathname.endsWith('/api/orchestrator/session/mode')) return route.fulfill(json({mode: 'LIVE', session: state === 'connected' ? 'ACTIVE' : 'PRE_MARKET', trading_day: true}));
-    if (url.pathname.endsWith('/api/broker/kite/status')) return route.fulfill(json(state === 'connected'
+    if (url.pathname.endsWith('/broker/kite/status')) return route.fulfill(json(state === 'connected'
       ? {connected: true, hasCredentials: true, tokenExpired: false, tokenUnverified: false, connectedSince: '2026-10-19T01:35:00Z'}
       : {connected: false, hasCredentials: true, tokenExpired: true, tokenUnverified: false}));
     if (url.pathname.endsWith('/api/market/indices')) return route.fulfill(json({status: 'OK', indices: [{timestamp: '2026-10-19T04:29:58Z'}]}));
@@ -38,7 +38,7 @@ for (const state of ['connected', 'expired'] as const) {
       await expect(kite).toHaveAttribute('data-tone', 'ok');
     } else {
       await expect(kite).toContainText('Kite: log in (expired 06:00)');
-      await expect(kite).toHaveAttribute('data-tone', 'action');
+      await expect(kite).toHaveAttribute('data-tone', 'critical');
     }
     const chips = strip.locator('[data-chip]:visible');
     for (const chip of await chips.all()) {
