@@ -47,7 +47,7 @@
 .compact-index-card select { max-width:70%; margin:8px 10px 8px 0; }
 .compact-index-card small,.compact-trade-card small { display:block; color:#a9b2bf; margin-top:4px; font-size:13px; }
 .compact-view-tabs { display:flex; gap:8px; margin:6px 0; }
-.compact-view-tabs button[aria-pressed=true] { border-color:#95d9ed; background:#2b3340; }
+.compact-view-tabs button[aria-pressed=true] { border-color:var(--text); background:var(--surface-soft); }
 .research-segments { display:inline-flex; gap:6px; margin-left:6px; padding-left:12px; border-left:1px solid #6e7887; }
 .metric-help { display:inline-block; position:relative; }
 .metric-help>button { width:24px; height:24px; border:1px solid #6e7887; border-radius:50%; background:#2b3340; color:#e7eaef; padding:0; font-size:14px; cursor:pointer; }
@@ -358,11 +358,11 @@ body {
 }
 
 .fno-oi-bar.call {
-  background: #d9ad4c;
+  background: var(--down);
 }
 
 .fno-oi-bar.put {
-  background: #53d18a;
+  background: var(--up);
 }
 
 .fno-chart-legend {
@@ -381,8 +381,8 @@ body {
   border-radius: 50%;
 }
 
-.call-dot { background: #d9ad4c; }
-.put-dot { background: #53d18a; }
+.call-dot { background: var(--down); }
+.put-dot { background: var(--up); }
 
 .fno-suggestion {
   padding: 10px 0;
@@ -440,7 +440,7 @@ body {
 }
 
 .fno-level.put {
-  color: #98d8ff;
+  color: var(--up);
 }
 
 .fno-level.spot {
@@ -449,7 +449,7 @@ body {
 }
 
 .fno-level.call {
-  color: #ffe38a;
+  color: var(--down);
 }
 
 .fno-observations {
@@ -622,7 +622,7 @@ body {
 
 .sig-buy {
   background: rgba(34, 197, 94, 0.18);
-  color: #9ff2ba;
+  color: var(--up);
 }
 
 .sig-sell {
@@ -707,7 +707,7 @@ body {
 .alerts-filter-pill.active {
   border-color: rgba(84,209,138,0.55);
   background: rgba(84,209,138,0.13);
-  color: #a7f3c8;
+  color: var(--text);
   font-weight: 700;
 }
 
@@ -836,7 +836,7 @@ body {
 }
 
 .range-marker.resistance {
-  background: #ffe38a;
+  background: var(--down);
 }
 
 .range-label {
@@ -911,7 +911,7 @@ body {
 .primary-btn {
   border: 1px solid var(--accent);
   border-radius: 8px;
-  background: linear-gradient(130deg, #18894f, #2aa861);
+  background: var(--pri, #1f4f7a);
   color: #ffffff;
   padding: 8px 12px;
   font-family: 'IBM Plex Mono', monospace;
@@ -1045,7 +1045,7 @@ body {
 .news-card .ai-insight-row { margin-top: auto; padding-top: 8px; }
 .ai-ticker { font-size: 12px; font-family: 'IBM Plex Mono', monospace; font-weight: 700; background: rgba(84, 209, 138, 0.15); color: #ffffff; padding: 2px 6px; border-radius: 999px; }
 .ai-meta { font-size: 12px; color: #a9b2bf; }
-.ai-risk { font-size: 12px; color: #ef9f9f; }
+.ai-risk { font-size: 12px; color: var(--crit); }
 .spark { margin-top: 8px; height: 18px; display: flex; align-items: flex-end; gap: 3px; }
 .spark-bar { width: 6px; border-radius: 4px 4px 0 0; background: linear-gradient(180deg, rgba(20, 122, 90, 0.8) 0%, rgba(185, 59, 44, 0.75) 100%); }
 
@@ -1332,9 +1332,9 @@ body {
   z-index: 2;
 }
 
-.rangebar-dot.support    { background: #26a69a; box-shadow: 0 0 8px rgba(38,166,154,0.7); }
+.rangebar-dot.support    { background: var(--up); box-shadow: 0 0 8px var(--tone-positive-bg); }
 .rangebar-dot.price      { background: #ffffff; box-shadow: 0 0 10px rgba(255,255,255,0.6); width: 16px; height: 16px; }
-.rangebar-dot.resistance { background: #ef5350; box-shadow: 0 0 8px rgba(239,83,80,0.7); }
+.rangebar-dot.resistance { background: var(--down); box-shadow: 0 0 8px var(--tone-negative-bg); }
 
 .rangebar-labels {
   display: flex;
@@ -1371,7 +1371,7 @@ body {
 }
 
 .analysis-tab.active {
-  background: linear-gradient(130deg, #18894f, #2aa861);
+  background: var(--surface-soft);
   border-color: #18894f;
   color: #ffffff;
   font-weight: 600;
@@ -1737,7 +1737,7 @@ body {
   font-size: 16px;
   font-weight: 700;
   font-family: 'IBM Plex Mono', monospace;
-  color: #26a69a;
+  color: var(--up);
 }
 
 .peer-my-meta {
@@ -2487,7 +2487,7 @@ body {
 .heatmap-company,.heatmap-sector {display:block;color:#a9b2bf;font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-top:3px;}
 .heatmap-cell-foot {display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:12px;color:#a9b2bf;}
 .heatmap-cell-foot button {font-size:12px;padding:3px 7px;}
-.research-action {display:block;font-size:12px;color:#eed8a6;margin:7px 0 3px;}
+.research-action {display:block;font-size:12px;color:var(--act);margin:7px 0 3px;}
 .research-date {display:block;font-size:12px;color:#a9b2bf;}
 .opportunity-card details {font-size:13px;margin-top:6px;}
 .opportunity-card details p {margin:6px 0;}
@@ -2787,9 +2787,9 @@ html[data-density='comfort'] .topbar-row { min-height: 40px; }
 .statusbar-chips::-webkit-scrollbar { display: none; }
 .statusbar-chip { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border: 1px solid var(--chip-border); border-radius: 999px;
   background: var(--chip-bg); color: var(--pill-text); font-size: 13px; font-weight: 600; flex-shrink: 0; cursor: default; }
-.statusbar-chip[data-tone='warn'] { color: var(--watch-text); background: var(--watch-bg); border-color: transparent; }
-.statusbar-chip[data-tone='bad'] { color: var(--sell-text); background: var(--sell-bg); border-color: var(--sell-text); }
-.statusbar-chip[data-tone='good'] { color: var(--text); }
+.statusbar-chip[data-tone='warn'] { color: var(--act); background: var(--actBg); border-color: var(--actL); }   /* T-1070: as the shell strip */
+.statusbar-chip[data-tone='bad'] { color: var(--crit); background: var(--critBg); border-color: var(--critL); }
+.statusbar-chip[data-tone='good'] { color: var(--ok); background: var(--okBg); border-color: transparent; }
 .statusbar-side { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin-left: auto; }
 .statusbar-clock { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--text); font-size: 14px; }
 .statusbar-tz { color: var(--muted); font-weight: 500; }
@@ -2833,4 +2833,20 @@ html[data-density='comfort'] .viewport-layout .content-wrap { padding: 10px 20px
 @media (min-width: 1181px) {
   [data-market-insight-layout='v2'] { display: flex; flex-direction: column; height: 100%; min-height: 0; }
   .viewport-layout .content-wrap > [data-market-insight-layout='v2'] { height: 100%; min-height: 0; }
+}
+
+/* T-1070 (owner 19 Oct: one colour code on every page, from the Desk and Dashboard): the Desk / Dashboard status
+   colours on every page, not only inside the v2 page roots (a v2 Tag on System read --ok / --crit and got nothing).
+   Same values as components/dashboard-v2/DashboardV2.module.css; up = blue, down = orange (always with a sign),
+   ok = healthy / PASS, crit = critical / FAIL / DOWN, act = action / warning / stale, dec = decide / new, info. */
+:root {
+  --up: #79b8ff; --down: #f0883e; --crit: #ff8a80; --critBg: #3b1c1e; --critL: #7a3236;
+  --act: #f2b544; --actBg: #33290f; --actL: #5f4a1e; --dec: #c9b3ff; --decBg: #241a3a; --decL: #8a74c9;
+  --info: #9aa9bd; --infoBg: #1e2530; --ok: #7fd8b4; --okBg: #13302a;
+  --warning-bg: var(--actBg); --warning-border: var(--actL);
+}
+:root[data-theme='light'] {
+  --up: #1f5f99; --down: #944308; --crit: #b3261e; --critBg: #fde8e6; --critL: #e6a29c;
+  --act: #8a5a00; --actBg: #fdf1d8; --actL: #e3c27a; --dec: #5b34a3; --decBg: #ece6fa; --decL: #8a74c9;
+  --info: #4c5b70; --infoBg: #eef1f5; --ok: #1d6b4f; --okBg: #e0f3ea;
 }

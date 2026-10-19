@@ -226,7 +226,7 @@ def test_snapshot_status_route(tmp_path):
     from insight_data.snapshots import SnapshotStore
     app = create_app(data=InsightData(FakeKite(), ttl=0), store=SnapshotStore(tmp_path / "s.db"), record=False)
     body = TestClient(app).get("/api/snapshots/status?date=2026-10-05").json()
-    assert body["recording"] is False and body["symbols"] == {} and body["keep_days"] == 30
+    assert body["recording"] is False and body["symbols"] == {} and body["keep_days"] == 0   # T-1066: 0 = keep every day
 
 
 def test_per_strike_timestamp_carries_the_ist_offset():

@@ -44,7 +44,7 @@ export function schedulerJobCards(health) {
         last_success_session: job.last_success_session, module: job.module},
       history: [],
       coverage: 'Latest recorded session of this after-close job (config/batches.yaml). A failed job is retried on the next scheduler run.',
-      source: 'Orchestrator /api/orchestrator/batch-health', href: '/batches',
+      source: 'Orchestrator /api/orchestrator/batch-health', href: '/system?view=jobs',
     };
   });
 }

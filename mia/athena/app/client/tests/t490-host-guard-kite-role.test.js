@@ -87,7 +87,7 @@ describe("Athena's live-machine refusal reaches the user in plain words", () => 
     vi.stubGlobal('fetch', refused());
     const res = await kiteLogin(new Request('http://127.0.0.1:3300/api/broker/kite/login'));
     expect(res.status).toBe(303);
-    expect(res.headers.get('location')).toBe('/settings?kite_error=not_live_machine');
+    expect(res.headers.get('location')).toBe('/system?kite_error=not_live_machine');
   });
 
   it('the token completion passes the reason through', async () => {

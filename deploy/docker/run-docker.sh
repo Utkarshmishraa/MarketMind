@@ -32,7 +32,7 @@ CLIENT_UID=1000
 DATA_MODE=0750
 # Every bind-mount source in compose.yaml (tests/ops/test_docker_linux_runner.py keeps the two lists equal).
 PYTHON_DIRS=(athena-state athena-candles insight-session orchestrator-state tracker-state insight-data-state
-             replay-data kite-limiter aiad-state aiad-client)
+             replay-data kite-limiter aiad-state aiad-client archive-outbox)
 CLIENT_DIRS=(client-cache)
 
 die() { echo "run-docker: $*" >&2; exit 1; }

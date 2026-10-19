@@ -38,6 +38,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await page.setViewportSize({width, height});
     const calls = await mockTools(page);
     await page.goto('/system');
+    await page.locator('[data-system-section="services"] details > summary').filter({hasText: 'Research scans'}).click();   // T-1072: folded (less text)
     await expect(page.locator('[data-system-section="services"]'), 'T-1022: open without a click').toHaveAttribute('open', '');
     const research = page.getByTestId('session-research');
     const broken = await page.locator('[data-readiness] [class*="checkBody"] > b').evaluateAll(labels => labels.flatMap(label => {
@@ -80,6 +81,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
 test('an enabled replay is not labelled active while its active flag is false', async ({page}) => {
   await mockTools(page, false);
   await page.goto('/system');
+  await page.locator('[data-system-section="services"] details > summary').filter({hasText: 'Research scans'}).click();   // T-1072: folded (less text)
   await expect(page.locator('[data-system-section="services"]'), 'T-1022: open without a click').toHaveAttribute('open', '');
   await expect(page.getByTestId('session-research')).toBeVisible();
   await expect(page.getByTestId('replay-mode')).toHaveCount(0);
@@ -103,6 +105,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await page.setViewportSize({width, height});
     await mockTools(page);
     await page.goto('/system');
+    await page.locator('[data-system-section="services"] details > summary').filter({hasText: 'Research scans'}).click();   // T-1072: folded (less text)
     await expect(page.locator('[data-system-section="services"]'), 'T-1022: open without a click').toHaveAttribute('open', '');
     const research = page.getByTestId('session-research');
     await expect(research.getByTestId('replay-mode')).toContainText('SIMULATED replay');

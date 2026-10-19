@@ -1,0 +1,77 @@
+"""T-1066: the nightly bar fetch merges instead of overwriting; the Kite archive writes each day's datasets with
+checksums, flags suspect bars without changing prices, and fails a trading day with no core market data."""
+from __future__ import annotations
+
+import hashlib
+import json
+
+import pandas as pd
+
+from replay_lab.tools import fetch_universe, kite_archive
+
+
+def test_the_nightly_fetch_keeps_older_bars_and_takes_kites_latest_for_the_same_time(tmp_path):
+    path = tmp_path / "SYM.json"
+    path.write_text(json.dumps({"candles": [["2026-09-25T09:15:00+0530", 1, 2, 0.5, 1.5, 10],
+                                            ["2026-10-16T09:15:00+0530", 5, 6, 4, 5.5, 50]]}), encoding="utf-8")
+    merged = fetch_universe.merge_candles(path, [["2026-10-16T09:15:00+0530", 5, 7, 4, 6, 60],
+                                                 ["2026-10-17T09:15:00+0530", 6, 7, 5, 6.5, 70]])
+    assert [c[0][:10] for c in merged] == ["2026-09-25", "2026-10-16", "2026-10-17"]   # the 25 Sep bar survives
+    assert merged[1][4] == 6                                                           # Kite's latest for 16 Oct
+
+
+def test_sanitize_drops_duplicates_and_off_hours_and_flags_flat_zero_volume_bars():
+    frame = pd.DataFrame([
+        {"symbol": "A", "ts": "2026-10-16T09:15:00+0530", "open": 1, "high": 2, "low": 1, "close": 2, "volume": 5, "oi": None},
+        {"symbol": "A", "ts": "2026-10-16T09:15:00+0530", "open": 1, "high": 2, "low": 1, "close": 2, "volume": 5, "oi": None},
+        {"symbol": "A", "ts": "2026-10-16T08:00:00+0530", "open": 1, "high": 1, "low": 1, "close": 1, "volume": 0, "oi": None},
+        {"symbol": "A", "ts": "2026-10-16T09:20:00+0530", "open": 3, "high": 3, "low": 3, "close": 3, "volume": 0, "oi": None}])
+    out = kite_archive.sanitize(frame)
+    assert list(out["ts"]) == ["2026-10-16T09:15:00+0530", "2026-10-16T09:20:00+0530"]
+    assert list(out["suspect"]) == [False, True]
+    assert list(out["close"]) == [2, 3]                                                # prices unchanged
+    day = pd.DataFrame([{"symbol": "A", "ts": "2026-10-16T00:00:00+0530", "open": 1, "high": 2, "low": 1, "close": 2, "volume": 9, "oi": None}])
+    assert len(kite_archive.sanitize(day, intraday=False)) == 1                        # a daily bar is never "off hours"
+
+
+def test_a_day_is_written_with_checksums_and_an_empty_core_day_is_not_ok(tmp_path):
+    bars = pd.DataFrame([{"symbol": "A", "ts": "2026-10-16T09:15:00+0530", "open": 1, "high": 2, "low": 1, "close": 2,
+                          "volume": 5, "oi": None, "suspect": False}])
+    manifest = kite_archive.write_day("2026-10-16", tmp_path, data={"bars_1m": bars, "ticks": None})
+    day = tmp_path / "date=2026-10-16"
+    entry = next(f for f in manifest["files"] if f["dataset"] == "bars_1m")
+    assert entry["rows"] == 1 and hashlib.sha256((day / entry["file"]).read_bytes()).hexdigest() == entry["sha256"]
+    assert manifest["core_ok"] is True and json.loads((day / "manifest.json").read_text())["date"] == "2026-10-16"
+    empty = kite_archive.write_day("2026-10-15", tmp_path, data={"bars_1m": None, "ticks": None})
+    assert empty["core_ok"] is False                                                   # never a quiet success
+
+
+def test_the_index_option_chains_are_recorded_every_session(tmp_path):
+    """T-1066: each session records 10 strikes either side of the closing ATM, calls and puts, nearest expiry, per
+    index, from that day's chain snapshots and instrument list (not only idea contracts)."""
+    import csv
+    import gzip
+    import sqlite3
+    from datetime import date
+    from replay_lab.tools import fetch_session_options as tool
+    db = sqlite3.connect(tmp_path / "snapshots.db")
+    db.execute("CREATE TABLE chain_snapshots (id INTEGER, captured_at TEXT, symbol TEXT, expiry TEXT, atm REAL)")
+    db.executemany("INSERT INTO chain_snapshots VALUES (?,?,?,?,?)", [
+        (1, "2026-10-16T15:30:00+05:30", "NIFTY", "2026-10-27", 23000), (2, "2026-10-16T15:39:00+05:30", "NIFTY", "2026-10-20", 23150),
+        (3, "2026-10-16T15:39:00+05:30", "NIFTY", "2026-10-27", 23150)])
+    db.commit()
+    db.close()
+    with gzip.open(tmp_path / "instruments-NFO-2026-10-16.csv.gz", "wt", encoding="utf-8", newline="") as handle:
+        w = csv.writer(handle)
+        w.writerow(["instrument_token", "tradingsymbol", "name", "expiry", "strike", "instrument_type"])
+        token = 1
+        for strike in range(22000, 24050, 50):
+            for kind in ("CE", "PE"):
+                w.writerow([token, f"NIFTY26O20{strike}{kind}", "NIFTY", "2026-10-20", strike, kind]); token += 1
+        w.writerow([9999, "NIFTY26OCT23150CE", "NIFTY", "2026-10-27", 23150, "CE"])   # a later expiry: not picked
+    found = tool.index_chain_contracts(date(2026, 10, 16), tmp_path, width=10)
+    assert len(found) == 42                                       # 21 strikes x CE / PE
+    strikes = sorted({c["strike"] for c in found.values()})
+    assert strikes[0] == 22650 and strikes[-1] == 23650           # 23150 +- 10 steps of 50
+    assert all(c["expiry"] == "2026-10-20" for c in found.values())
+    assert tool.index_chain_contracts(date(2026, 10, 17), tmp_path) == {}   # no snapshots that day

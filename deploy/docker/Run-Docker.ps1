@@ -123,7 +123,7 @@ if (-not $resolvedRole -and (Test-Path -LiteralPath $liveMachinesFile)) {
 $env:MARKETMIND_ROLE = $resolvedRole
 $requiredDataDirs = @(
     'client-cache', 'athena-state', 'athena-candles', 'insight-session',
-    'orchestrator-state', 'tracker-state', 'insight-data-state', 'replay-data', 'kite-limiter', 'aiad-state', 'aiad-client'
+    'orchestrator-state', 'tracker-state', 'insight-data-state', 'replay-data', 'kite-limiter', 'aiad-state', 'aiad-client', 'archive-outbox'
 )
 foreach ($name in $requiredDataDirs) {
     New-Item -ItemType Directory -Path (Join-Path $dataRoot $name) -Force | Out-Null

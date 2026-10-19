@@ -23,9 +23,9 @@
 .column { min-width:0; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:10px; }
 .column h2 { font-size:13px; display:flex; justify-content:space-between; gap:8px; margin:0 0 12px; }
 .column h2 span { color:var(--muted); font-variant-numeric:tabular-nums; }
-.column[data-stage="BLOCKED"] { border-top:2px solid var(--danger); }
-.column[data-stage="READY TO DEPLOY"] { border-top:2px solid var(--watch-text); }
-.column[data-stage="IN PROGRESS"] { border-top:2px solid var(--accent); }
+.column[data-stage="BLOCKED"] { border-top:2px solid var(--crit); }
+.column[data-stage="READY TO DEPLOY"] { border-top:2px solid var(--ok); }   /* T-1070: ready = good (ok green) */
+.column[data-stage="IN PROGRESS"] { border-top:2px solid var(--up); }
 .ticket { width:100%; display:flex; flex-direction:column; align-items:flex-start; gap:7px; text-align:left; margin-bottom:8px; line-height:1.4; overflow-wrap:anywhere; }
 .ticket:last-child { margin-bottom:0; }
 .ticket strong { font-size:13px; font-weight:600; }

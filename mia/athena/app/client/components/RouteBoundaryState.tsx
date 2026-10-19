@@ -1,21 +1,10 @@
 type RouteBoundaryTone = 'neutral' | 'warning' | 'danger';
 
 const TONE_STYLE: Record<RouteBoundaryTone, { border: string; background: string; accent: string }> = {
-  neutral: {
-    border: 'rgba(154,181,167,0.20)',
-    background: 'rgba(14,26,22,0.92)',
-    accent: '#d2e9da',
-  },
-  warning: {
-    border: 'rgba(250,204,21,0.28)',
-    background: 'rgba(26,20,8,0.96)',
-    accent: '#fbbf24',
-  },
-  danger: {
-    border: 'rgba(248,113,113,0.30)',
-    background: 'rgba(31,12,12,0.96)',
-    accent: '#fca5a5',
-  },
+  // T-1070: the Desk / Dashboard meaning colours (info, action, critical) from app/globals.css, both themes
+  neutral: { border: 'var(--border)', background: 'var(--infoBg)', accent: 'var(--info)' },
+  warning: { border: 'var(--actL)', background: 'var(--actBg)', accent: 'var(--act)' },
+  danger: { border: 'var(--critL)', background: 'var(--critBg)', accent: 'var(--crit)' },
 };
 
 type RouteBoundaryStateProps = {

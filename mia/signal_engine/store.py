@@ -23,7 +23,9 @@ from .types import Bar
 log = logging.getLogger("signal_engine.store")
 UTC = timezone.utc
 PART_NAME = "part.parquet"
-DEFAULT_RETENTION_DAYS = {"ticks": 30, "bars_1m": 400}      # no config key exists (config.py is strict)
+# T-1066 (owner 19 Oct: one full copy of the data on D:, archived nightly to the external drive): ticks and 1-minute
+# bars are kept (None = never deleted; they were deleted after 30 / 400 days). A caller may still pass a limit.
+DEFAULT_RETENTION_DAYS = {"ticks": None, "bars_1m": None}   # no config key exists (config.py is strict)
 _UNSAFE = re.compile(r"[^A-Za-z0-9_.&-]")
 
 
@@ -228,6 +230,8 @@ class ParquetStore:
         removed: List[str] = []
         root = self.root.resolve()
         for kind, keep in self.retention_days.items():
+            if keep is None:
+                continue
             base = self.root / kind
             if not base.is_dir():
                 continue

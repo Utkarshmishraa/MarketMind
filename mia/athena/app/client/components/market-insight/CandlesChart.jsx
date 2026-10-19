@@ -2,6 +2,7 @@
 import { useEffect, useRef } from 'react';
 import s from './MarketInsight.module.css';
 import { istTickFormatter } from '@/lib/ist-format';
+import { candleColors, chartPalette } from '@/lib/chart-palette';
 
 // Candlestick chart for the index and option chart tabs (the original used TradingView Lightweight Charts too). The
 // library is loaded in the browser only. One chart per contract key; the data is replaced on each poll and the first
@@ -24,10 +25,11 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
       if (!el) return;
       const mod = await import('lightweight-charts').catch(() => null);
       if (!mod || disposed) return;
+      const pal = chartPalette();   // T-1070: house colours (up blue, down orange), per theme
       const c = mod.createChart(el, {
         width: el.clientWidth, height,
-        layout: { background: { type: 'solid', color: 'transparent' }, textColor: '#a4ae9d', fontSize: 11 },
-        grid: { vertLines: { color: 'rgba(255,255,255,0.04)' }, horzLines: { color: 'rgba(255,255,255,0.04)' } },
+        layout: { background: { type: 'solid', color: 'transparent' }, textColor: pal.text, fontSize: 11 },
+        grid: { vertLines: { color: pal.grid }, horzLines: { color: pal.grid } },
         timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 5, barSpacing: 8, minBarSpacing: 3, tickMarkFormatter: istTickFormatter },
         localization: { timeFormatter: t => istTickFormatter(t, 3) },
         handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
@@ -35,10 +37,9 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
       });
       chart.current = c;
       libRef.current = mod;
-      series.current.candle = c.addSeries(mod.CandlestickSeries, { upColor: '#c6f277', downColor: '#f18074', borderUpColor: '#c6f277',
-        borderDownColor: '#f18074', wickUpColor: '#c6f277', wickDownColor: '#f18074' });
+      series.current.candle = c.addSeries(mod.CandlestickSeries, candleColors(pal));
       if (volume) {
-        series.current.volume = c.addSeries(mod.HistogramSeries, { priceFormat: { type: 'volume' }, priceScaleId: 'vol', color: 'rgba(164,174,157,0.4)' });
+        series.current.volume = c.addSeries(mod.HistogramSeries, { priceFormat: { type: 'volume' }, priceScaleId: 'vol', color: pal.neutral });
         c.priceScale('vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
       }
       fitted.current = false;

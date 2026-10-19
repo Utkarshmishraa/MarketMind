@@ -8,9 +8,9 @@
   border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); text-decoration: none; min-width: 0; }
 .card:hover, .card:focus-visible { border-color: var(--accent); }
 .dot { width: 9px; height: 9px; border-radius: 50%; }
-.up { background: var(--buy-text); }
-.degraded { background: var(--watch-text); }
-.down { background: var(--sell-text); }
+.up { background: var(--ok); }   /* T-1070: healthy = ok green (blue is price up) */
+.degraded { background: var(--act); }
+.down { background: var(--crit); }
 .notDeployed { background: var(--muted); }
 .name { font-weight: 600; font-size: 14px; }
 .status { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }

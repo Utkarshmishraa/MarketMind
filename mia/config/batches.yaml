@@ -206,6 +206,20 @@ jobs:
     require_output: true                      # expected = entered ideas; a session with none is not a failure
 
 
+  - name: kite_archive
+    # T-1066 (owner 19 Oct): the session's Kite market data and account data as one Parquet file per dataset with a
+    # manifest of row counts and SHA-256 checksums, in the archive outbox; deploy/docker/Mirror-Archive.ps1 copies it to
+    # the external drive and verifies it. Read-only on every source. A trading day with no core market data FAILS.
+    module: replay_lab.tools.kite_archive
+    args: ["--date", "{session}"]
+    schedule: {after_close_minutes: 75}      # 16:45 IST, last of the evening jobs (after minute_history, session_options, replay_universe)
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 600                     # one day takes ~20 s (16 Oct: 16 datasets, 51 MB)
+    max_retries: 1
+    require_output: true
+
+
   - name: backtest_fetch
     # T-190: incremental Kite history for the per-trade backtest (underlying day / 5-minute / 1-minute bars of
     # the F&O universe + live option contracts). Resumable; stops itself inside the 08:45-15:45 IST blackout

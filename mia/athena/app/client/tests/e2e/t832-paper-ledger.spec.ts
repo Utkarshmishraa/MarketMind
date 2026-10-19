@@ -79,3 +79,23 @@ test('Market Insight Reference links to the separate paper ledger page', async (
   await page.getByRole('link', {name: 'Open paper ledger'}).click();
   await expect(page.getByRole('heading', {name: 'Paper ledger'})).toBeVisible();
 });
+
+// T-1070 (owner 19 Oct: the Dashboard's blue / orange card shade on every page, no plain white result text): a family
+// with a positive result after costs is tinted blue with a blue expectancy; one without enough data stays plain.
+test('T-1070 paper cards carry the Dashboard result shade', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await mockLedger(page);
+  await page.goto(`${BASE_URL}/paper-ledger`);
+  const good = page.getByTestId('ledger-cell-opening-range-v3');
+  await expect(good).toHaveAttribute('data-result', 'good');
+  await expect(page.getByTestId('ledger-cell-trend-pullback-v2')).not.toHaveAttribute('data-result', /.+/);
+  const colours = await good.evaluate(el => {
+    const root = getComputedStyle(document.documentElement);
+    const probe = document.createElement('i'); probe.style.color = root.getPropertyValue('--up').trim(); document.body.append(probe);
+    const up = getComputedStyle(probe).color; probe.remove();
+    return {up, strong: getComputedStyle(el.querySelector('strong')!).color, bg: getComputedStyle(el).backgroundColor,
+      plain: getComputedStyle(document.querySelector('[data-testid="ledger-cell-trend-pullback-v2"]')!).backgroundColor};
+  });
+  expect(colours.strong, 'the result is in the up colour, not white').toBe(colours.up);
+  expect(colours.bg, 'the card is tinted, unlike a card without a result').not.toBe(colours.plain);
+});
