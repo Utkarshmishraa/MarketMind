@@ -1,8 +1,10 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import CandlesChart from '@/components/market-insight/CandlesChart';
 import { athenaBaseUrl } from '@/lib/backend-transport';
 import { getJson } from '@/lib/get-json';
+import { subscribeLivePricesStream } from '@/lib/api-client';
+import { nextLiveCandle } from './live-candle';
 import { HISTORY_TIMEOUT_MS, historyQuery } from './model';
 import { buildLevelLines, seriesPoints } from '@/lib/chart-history';
 import { computeIndicators } from './indicators';
@@ -43,6 +45,30 @@ function cleanHistory(body) {
     .sort((a, b) => a.time - b.time).filter((c, i, all) => i === 0 || c.time !== all[i - 1].time);
 }
 
+/** T-1107: the closed history with the forming 5-minute bar from live ticks on top (replaces a same-time bar). Pure. */
+export function withLiveCandle(candles, live) {
+  const list = Array.isArray(candles) ? candles : [];
+  if (!live || !Number.isFinite(Number(live.time))) return list;
+  const last = list.at(-1);
+  if (last && Number(last.time) > Number(live.time)) return list;
+  if (last && Number(last.time) === Number(live.time)) return [...list.slice(0, -1), { ...last, ...live, volume: last.volume }];
+  return [...list, { ...live, volume: 0 }];
+}
+
+/** T-1107: one stream packet -> a tick for this symbol, or null (other symbols, disconnected, stale or bad price). Pure. */
+export function tickFor(packet, symbol, exchange = 'NSE', staleSeconds = 120, nowMs = Date.now()) {
+  if (!packet || packet.error || packet?.ws?.connected === false) return null;
+  const row = (packet.prices || []).find(p => String(p?.symbol || '').toUpperCase() === String(symbol || '').toUpperCase()
+    && String(p?.exchange || '').toUpperCase() === String(exchange || 'NSE').toUpperCase());
+  const ltp = Number(row?.ltp);
+  if (!row || !Number.isFinite(ltp) || ltp <= 0) return null;
+  const age = Number(row.ageSeconds);
+  if (Number.isFinite(age) && age > staleSeconds) return null;
+  const received = Math.floor(nowMs / 1000 - (Number.isFinite(age) ? age : 0));
+  const at = Math.floor(Date.parse(row.priceAt || row.receivedAt || '') / 1000) || received;
+  return { ltp, at, received };
+}
+
 function loadedText(at) {
   if (!Number.isFinite(at)) return 'earlier';
   const s = Math.max(0, Math.round((Date.now() - at) / 1000));
@@ -65,6 +91,26 @@ export default function IdeaComparisonPanel({ idea, identity, role = 'option', i
         : { candles: [], loading: false, error: message, refreshError: '', source: '', asOf: null, loadedAt: null }));
     }
   }, [symbol, exchange]);
+  // T-1107 (owner 19 Oct: "underlying charts are not loading on ws"): history alone refreshed every 60 s, so the pane
+  // lagged the main chart by up to a minute. The forming bar now follows the same Kite WebSocket stream; the 60 s history
+  // read still replaces closed bars (and keeps indicators on closed candles only).
+  const [live, setLive] = useState({ candle: null, at: null });
+  const candlesRef = useRef([]);
+  candlesRef.current = state.candles;
+  useEffect(() => {
+    setLive({ candle: null, at: null });
+    if (!symbol) return undefined;
+    const market = exchange || 'NSE';
+    let active = true;
+    const subscription = subscribeLivePricesStream(packet => {
+      if (!active) return;
+      const tick = tickFor(packet, symbol, market);
+      if (!tick) return;
+      setLive(prev => ({ candle: nextLiveCandle(prev.candle, tick, 300, candlesRef.current), at: tick.received }));
+    }, [`${market}:${symbol}`]);
+    return () => { active = false; subscription.close(); };
+  }, [symbol, exchange]);
+
   useEffect(() => {
     const controller = new AbortController();
     load(controller.signal);
@@ -73,14 +119,16 @@ export default function IdeaComparisonPanel({ idea, identity, role = 'option', i
   }, [load]);
 
   const title = idea?.contract?.display_name || label;
+  const shown = withLiveCandle(state.candles, live.candle);
+  const liveAge = Number.isFinite(live.at) ? Math.max(0, Math.round(Date.now() / 1000 - live.at)) : null;
   const drawn = indOn ? panelOverlays(state.candles, state.levels, { indOn, groupsOn: groupsOn || {}, show: show || SHOW_DEFAULT, index: state.index }) : { overlays: [], lines: [] };
   return (
     <section className={styles.chartPane} aria-label={role === 'underlying' ? 'Underlying chart' : 'Suggested option chart'} data-testid={role === 'underlying' ? 'chart-v2-trade-underlying-pane' : 'chart-v2-option-pane'}
-      data-overlays={drawn.overlays.length} data-levels={drawn.lines.length}>
+      data-overlays={drawn.overlays.length} data-levels={drawn.lines.length} data-live-candle={live.candle?.time || undefined}>
       <h2>{title} · {role === 'underlying' ? 'underlying' : 'suggested option'}</h2>
-      <p className={styles.chartMeta} data-testid="option-pane-meta">{state.loading ? 'Loading 5-minute candles…' : state.error ? `Unavailable · ${state.error}` : `${state.source} · ${state.asOf || 'time not reported'}`}
+      <p className={styles.chartMeta} data-testid="option-pane-meta">{state.loading ? 'Loading 5-minute candles…' : state.error ? `Unavailable · ${state.error}` : liveAge !== null ? `LIVE · Kite WebSocket · ${liveAge} s ago` : `${state.source} · ${state.asOf || 'time not reported'}`}
         {state.refreshError ? <span data-stale="true">{` · refresh failed (${state.refreshError}) · showing candles loaded ${loadedText(state.loadedAt)}`}</span> : null}</p>
-      {state.candles.length ? <CandlesChart candles={state.candles} contractKey={`${symbol}|${exchange || ''}`} height={430} volume label={`${label} 5-minute candles`}
+      {state.candles.length ? <CandlesChart candles={shown} contractKey={`${symbol}|${exchange || ''}`} height={430} volume label={`${label} 5-minute candles`}
         overlays={drawn.overlays} lines={drawn.lines} /> : null}
       {!state.loading && !state.candles.length ? <p role={state.error ? 'alert' : 'status'}>{state.error ? `Chart unavailable: ${state.error}` : 'No candles in this range.'}</p> : null}
     </section>
