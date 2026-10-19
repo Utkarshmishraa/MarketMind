@@ -121,3 +121,21 @@ test('T-1071 the folded pages are System tabs with their controls', async ({page
   await page.goto('/system?view=nonsense');                        // an unknown view is the overview
   await expect(page.locator('[data-system-page]')).toBeVisible();
 });
+
+// T-1075 (owner 19 Oct: "not able to scroll ... data down there"): with many nightly jobs the end of the list was cut
+// off by the card and nothing scrolled to it. The last job can be brought into view and is really on screen.
+for (const [width, height] of [[1920, 911], [1366, 768], [390, 844]] as const) {
+  test(`T-1075 the last nightly job on System can be scrolled into view at ${width}px`, async ({page}) => {
+    await page.setViewportSize({width, height});
+    await page.clock.setFixedTime(FIXED_NOW);
+    await mockSystem(page, {connected: true, hasApiKey: true, hasAccessToken: true});
+    const jobs = Array.from({length: 30}, (_, i) => ({job: `fixture_job_${String(i + 1).padStart(2, '0')}`, status: 'SUCCESS', finished_at: '2026-10-18T11:00:00Z'}));
+    await page.route('**/api/orchestrator/batch-health', route => route.fulfill({json: {observed_at: '2026-10-19T01:59:00Z', alerts: [], jobs}}));
+    await page.goto('/system');
+    const last = page.locator('[data-system-section="services"]').getByText('fixture job 30', {exact: true});
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport({ratio: 1});
+    const onTop = await last.evaluate(el => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return Boolean(hit && (hit === el || el.contains(hit))); });
+    expect(onTop, 'the last job is not clipped by its card').toBe(true);
+  });
+}
