@@ -42,5 +42,5 @@ test('T-1106 1D auto-loads the previous session after the open so EMA 20 is read
   expect(olderQueries[0].get('days')).toBe('7');
   await expect(frame).toHaveAttribute('data-session-divider', '2026-10-16');
   await expect(frame).not.toHaveAttribute('data-ema20-points', '0');
-  await expect(page.getByRole('button', {name: /EMA 20/})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'EMA 20', exact: true})).toBeVisible();
 });
