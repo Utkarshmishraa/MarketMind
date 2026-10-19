@@ -104,6 +104,7 @@ export function SettingsV2View({config, now = Date.now(), learn = false, onLearn
     [overview.data, phase]);
   const current = section || initialSection(state);
   const [tour, setTour] = useState(false);
+  const [machineDetails, setMachineDetails] = useState(false);
   const machine = config?.machine?.role;
   const cashLine = budget.data
     ? (budget.data.equity != null ? `${baseLine(budget.data)}${frozenAt(budget.data) ? ` · read ${frozenAt(budget.data)}` : ''}` : `${UNAVAILABLE}: ${budget.data.unavailable?.base || 'not read yet'}`)
@@ -113,8 +114,14 @@ export function SettingsV2View({config, now = Date.now(), learn = false, onLearn
   return (
     <div className={styles.root} data-viewer="owner">
       <header className={styles.strip}>
-        <b>{machine === 'live' ? 'Live machine' : machine === 'dev' ? 'Development PC: never log in here' : 'Machine role not set'}</b>
-        <span className={styles.pill}>from the environment ({config?.machine?.source || 'unreadable'}), not a browser setting</span>
+        <span className={styles.machineLabel}>
+          <b data-testid="machine-label">{machine === 'live' ? 'Live machine' : machine === 'dev' ? 'Development PC: never log in here' : 'Machine role not set'}</b>
+          <button type="button" className={styles.machineInfoButton} aria-label="Machine details" aria-expanded={machineDetails}
+            aria-controls="settings-machine-details" onClick={() => setMachineDetails(value => !value)}>ⓘ</button>
+          {machineDetails && <span id="settings-machine-details" role="note" className={styles.machineNote}>
+            This machine role comes from the environment, not a browser setting{config?.machine?.source ? ` · source: ${config.machine.source}` : ''}.
+          </span>}
+        </span>
         <span className={styles.pill}>Kite: <Tag tone={state.tone}>{state.tag}</Tag></span>
         <span className={styles.grow} />
         <button type="button" className={styles.chip} aria-pressed={learn} onClick={onLearn}>Learn {learn ? 'ON' : 'OFF'}</button>
