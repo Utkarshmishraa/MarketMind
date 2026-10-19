@@ -496,6 +496,7 @@ export default function ChartV2({ config }) {
     <ChartV2View
       sessionReady={nowSec > 0} d={d} view={view} sections={sections} ideasError={ideasError} selectedKey={selectedKey} range={range} timeframe={timeframe} basis={basis}
       liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time}
+      trendState={(d.trend?.lines || []).map(l => `${l.id}:${l.broken ? 'broken' : 'intact'}`).join(' ') || undefined}
       indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggleShow={id => setShow(prev => ({ ...prev, [id]: !prev[id] }))} loading={loading} note={[replayLink && view?.chartSymbol === replayLink.symbol ? replayNote(replayLink) : '', note].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
       comparisonIdea={comparisonIdea} comparisonPair={comparisonPair} tradePair={tradePair} onFocusLevel={focusLevel}
       stockValue={stock} stockRef={stockRef} onStockChange={e => setStock(e.target.value)}

@@ -98,3 +98,23 @@ test('T-1055 a replayed alert opens the chart at its moment with the REPLAY leve
   await expect(levels).toContainText('REPLAY STOP 22950');
   await expect(levels).toContainText('REPLAY T1 23090');
 });
+
+// T-1118 (owner 19 Oct: "even when trend is changed trend line stays there"): a rising support line was extended to the
+// latest candle after price closed below it. Now it ends at the break and is marked broken (SIMULATED candles).
+test('T-1118 a trend line ends where price closes through it', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(SUNDAY));
+  await mock(page);
+  await page.route('**/mia-backend/athena/zerodha/candles/history*', route => {   // registered last: wins
+    const out = [];
+    for (let t = sec('09:15:00'); t <= sec('15:25:00'); t += 300) {
+      const c = t < sec('13:30:00') ? 23050 : 22900;   // holds above the rising lows, then breaks down
+      out.push({time: t, open: c + 2, high: c + 8, low: c - 8, close: c, volume: 0});
+    }
+    return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({symbol: 'NIFTY', source: 'fixture', is_index: true, candles: out,
+      levels: {swings: [{kind: 'swing_low', time: sec('10:00:00'), price: 22980}, {kind: 'swing_low', time: sec('12:00:00'), price: 23000}]}})});
+  });
+  await page.goto('/chart');
+  await expect(page.getByTestId('chart-v2')).toBeVisible({timeout: 60_000});
+  await expect(page.getByTestId('chart-v2-frame')).toHaveAttribute('data-trend', 'trend_support:broken');
+});

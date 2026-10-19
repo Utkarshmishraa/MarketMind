@@ -174,6 +174,9 @@ export const INDICATORS_NEED_SERVER_ALIGNMENT = tf => tf !== 'week';
 // line through the highest swing high of each half, each extended to the latest closed candle and named by its slope. T-1051 (owner 18 Oct:
 // "trendline button does not draw anything"): both are always drawn when two swings exist; the earlier rule drew only a
 // rising support or a falling resistance, so a range or a pullback drew nothing. A drawing aid, never a signal.
+export const TREND_BREAK_TOLERANCE = 0.0005;   // a close 0.05 % beyond the line counts as a break (ignores tick noise)
+const istClock = t => new Date((t + 19_800) * 1000).toISOString().slice(11, 16);
+
 export function trendLines(swings, candles = [], visible = null) {
   const lastTime = candles.length ? Number(candles[candles.length - 1].time) : null;
   const inView = t => !visible || (t >= visible.from && t <= visible.to);
@@ -191,15 +194,33 @@ export function trendLines(swings, candles = [], visible = null) {
     return [first.reduce(better), second.reduce(better)];
   };
   const lines = [];
+  // T-1118 (owner 19 Oct: "even when trend is changed trend line stays there"): a line was extended to the latest candle
+  // whatever price did. Now the first closed candle that CLOSES through it (beyond TREND_BREAK_TOLERANCE) ends the line
+  // there, labelled 'broken HH:MM'; when two newer swings exist after the break, the line is redrawn through them.
+  const lineFrom = (a, b, noun) => {
+    const slope = (Number(b.price) - Number(a.price)) / (Number(b.time) - Number(a.time));
+    const at = t => Number(b.price) + slope * (t - Number(b.time));
+    const diff = Number(b.price) - Number(a.price);
+    let label = `${diff > 0 ? 'Rising' : diff < 0 ? 'Falling' : 'Flat'} ${noun}`;
+    const points = [{time: Number(a.time), value: Number(a.price)}, {time: Number(b.time), value: Number(b.price)}];
+    const support = noun.startsWith('support');
+    const broke = candles.find(c => Number(c.time) > Number(b.time) && Number.isFinite(Number(c.close))
+      && (support ? Number(c.close) < at(Number(c.time)) * (1 - TREND_BREAK_TOLERANCE) : Number(c.close) > at(Number(c.time)) * (1 + TREND_BREAK_TOLERANCE)));
+    const end = broke ? Number(broke.time) : lastTime;
+    if (end !== null && end > Number(b.time)) points.push({time: end, value: Number(at(end).toFixed(2))});
+    if (broke) label += ` · broken ${istClock(Number(broke.time))}`;
+    return {label, points, broken: broke ? Number(broke.time) : null};
+  };
   const build = (kind, id, noun) => {
     const [a, b] = pick(kind);
     if (!a || !b || Number(b.time) <= Number(a.time)) return;
-    const diff = Number(b.price) - Number(a.price);
-    const label = `${diff > 0 ? 'Rising' : diff < 0 ? 'Falling' : 'Flat'} ${noun}`;
-    const slope = (Number(b.price) - Number(a.price)) / (Number(b.time) - Number(a.time));
-    const points = [{time: Number(a.time), value: Number(a.price)}, {time: Number(b.time), value: Number(b.price)}];
-    if (lastTime !== null && lastTime > Number(b.time)) points.push({time: lastTime, value: Number((Number(b.price) + slope * (lastTime - Number(b.time))).toFixed(2))});
-    lines.push({id, kind, label, points});
+    let line = lineFrom(a, b, noun);
+    if (line.broken !== null) {
+      const after = (swings || []).filter(s => s && s.kind === kind && Number(s.time) >= line.broken && inView(Number(s.time)))
+        .sort((x, y) => Number(x.time) - Number(y.time)).slice(-2);
+      if (after.length === 2 && Number(after[1].time) > Number(after[0].time)) line = lineFrom(after[0], after[1], noun);
+    }
+    lines.push({id, kind, label: line.label, points: line.points, broken: line.broken});
   };
   build('swing_low', 'trend_support', 'support (swing lows)');
   build('swing_high', 'trend_resist', 'resistance (swing highs)');

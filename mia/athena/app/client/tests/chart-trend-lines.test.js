@@ -45,3 +45,30 @@ describe('trendLines', () => {
     expect(LEVEL_GROUPS.some(g => g.id === 'trend' && g.defaultOn)).toBe(true);
   });
 });
+
+// T-1118 (owner 19 Oct: "even when trend is changed trend line stays there")
+describe('trend line breaks', () => {
+  const bars = (closes) => closes.map(([time, close]) => ({ time, close }));
+  it('ends a support line at the first close below it and names the break time', () => {
+    // rising support 100 @10, 300 @12 (slope 0.01/s); at 400 the line is 13, the close 12.5 breaks it
+    const { lines } = trendLines([sw('swing_low', 100, 10), sw('swing_low', 300, 12)], bars([[100, 10.5], [200, 11.5], [300, 12.5], [400, 12.5], [500, 11]]));
+    expect(lines[0].points.at(-1)).toEqual({ time: 400, value: 13 });
+    expect(lines[0].broken).toBe(400);
+    expect(lines[0].label).toMatch(/^Rising support \(swing lows\) · broken \d\d:\d\d$/);
+  });
+  it('redraws through the two newer swings after the break', () => {
+    // line 100 @10 -> 300 @12 breaks at 400 (close 12.5 < 13); the swings after it (450 @12.6, 470 @12.7) carry the new line
+    const swings = [sw('swing_low', 100, 10), sw('swing_low', 300, 12), sw('swing_low', 450, 12.6), sw('swing_low', 470, 12.7)];
+    const { lines } = trendLines(swings, bars([[100, 10.5], [300, 12.5], [400, 12.5], [450, 12.7], [470, 12.8], [480, 12.8]]));
+    expect(lines[0].points.slice(0, 2)).toEqual([{ time: 450, value: 12.6 }, { time: 470, value: 12.7 }]);
+    expect(lines[0].label).toBe('Rising support (swing lows)');
+    expect(lines[0].broken).toBeNull();
+  });
+  it('keeps extending an unbroken line, and a resistance breaks on a close above', () => {
+    const ok = trendLines([sw('swing_low', 100, 10), sw('swing_low', 300, 12)], bars([[300, 12.5], [400, 13.2], [500, 14.1]]));
+    expect(ok.lines[0].broken).toBeNull();
+    expect(ok.lines[0].points.at(-1)).toEqual({ time: 500, value: 14 });
+    const res = trendLines([sw('swing_high', 100, 50), sw('swing_high', 300, 48)], bars([[300, 47.5], [400, 47.9], [500, 48.2]]));
+    expect(res.lines[0].broken).toBe(400);
+  });
+});
