@@ -476,7 +476,14 @@ for (const state of [
     await page.clock.setFixedTime(new Date(state.at));
     const diagnostics: string[] = [];
     page.on('pageerror', error => diagnostics.push(error.stack || error.message));
-    page.on('console', message => { if (message.type() === 'error') diagnostics.push(`console: ${message.text()}`); });
+    page.on('console', async message => {
+      if (message.type() !== 'error') return;
+      const location = message.location();
+      const args = await Promise.all(message.args().map(arg => arg.evaluate(value =>
+        value instanceof Error ? `${value.name}: ${value.message}\n${value.stack || ''}` : typeof value === 'string' ? value : JSON.stringify(value)
+      ).catch(() => '')));
+      diagnostics.push(`console: ${message.text()} @ ${location.url}:${location.lineNumber}:${location.columnNumber}\n${args.join('\n')}`);
+    });
     page.on('response', response => { if (response.status() >= 500) diagnostics.push(`http ${response.status()}: ${response.url()}`); });
     await mockBackends(page);
     await page.route('**/api/shell/context', route => route.continue());
