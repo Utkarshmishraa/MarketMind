@@ -31,7 +31,7 @@ test('T-1091 job results use readable lines and keep source paths in details', a
 
   const detail = page.getByRole('region', {name: 'Selected job details'});
   await expect(detail.getByRole('heading', {name: 'News ingestion'})).toBeVisible();
-  await expect(detail.getByText('status: SUCCESS')).toBeVisible();
+  await expect(detail.getByRole('list').getByText('status: SUCCESS')).toBeVisible();
   await expect(detail.getByText('items: 12')).toBeVisible();
   await expect(detail.getByText('source: /srv/data/news.json')).toHaveCount(0);
   const visibleText = await page.locator('body').evaluate(element => (element as HTMLElement).innerText);
