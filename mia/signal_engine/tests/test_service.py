@@ -13,6 +13,7 @@ pytest.importorskip("duckdb")
 pytest.importorskip("numba")
 
 from signal_engine import capabilities, config as C, service
+from signal_engine.collector import GapEvent
 from signal_engine.tests.fake_ticker import FakeTicker, kite_tick
 from signal_engine.types import Bar, Condition, Signal, Tick
 
@@ -84,6 +85,70 @@ def feed_minutes(port, clock, start_min, count, price=100.0):
         ts = at(10, start_min + i, 30)
         clock[0] = ts + timedelta(seconds=1)
         port.push([kite_tick(11, ts, price + i * 0.1, volume=5000 + i * 100, prev_close=99.5)])
+
+
+def test_one_minute_websocket_gap_skips_full_refill_and_gates_its_five_minute_bar(tmp_path):
+    clock = [at(11, 28)]
+    eng, _port, _gw = make_engine(tmp_path, clock)
+    rt = service.SymbolRuntime("AAA", 11, "STOCK", False)
+    eng.runtimes["AAA"] = rt
+
+    class Collector:
+        def __init__(self):
+            self.gap_open_symbols = {"AAA"}
+
+        def clear_gap(self, symbols):
+            self.gap_open_symbols -= set(symbols)
+
+    eng.collector = Collector()
+    eng.auto_backfill = True
+    minute = at(11, 27)
+    event = GapEvent(minute.astimezone(timezone.utc), at(11, 27, 40).astimezone(timezone.utc), 15.0,
+                     (minute,), ("AAA",))
+
+    eng._on_gap(event)
+
+    assert rt.gap_pending is True and rt.gap_bar5_open == at(11, 25)
+    assert eng.collector.gap_open_symbols == set()  # fresh scanner ticks need not wait for a REST loop over all symbols
+    eng.warmup["state"], rt.warm = "done", True
+    assert eng._emit_allowed(rt, at(11, 25)) is False
+    eng._finish_single_bar_gap(rt, Bar("AAA", "5m", at(11, 25), 100, 101, 99, 100, 1000, "TICKS", 5))
+    assert rt.gap_pending is False and rt.gap_bar5_open is None
+    assert eng._emit_allowed(rt, at(11, 30)) is True
+
+
+def test_multi_minute_gap_backfill_fetches_only_the_affected_range(tmp_path):
+    clock = [at(11, 34)]
+    eng, _port, _gw = make_engine(tmp_path, clock)
+    rt = service.SymbolRuntime("AAA", 11, "STOCK", False)
+    rt.stack = object()
+    eng.runtimes["AAA"] = rt
+    requested = []
+
+    class Limiter:
+        calls = 1
+
+    eng._mods = {
+        "warmup": SimpleNamespace(RateLimiter=lambda *args, **kwargs: Limiter(),
+                                   load_minute_history=lambda *args: []),
+        "bars": SimpleNamespace(reconcile=lambda *args, **kwargs: SimpleNamespace(replace=[], backfill=[])),
+    }
+
+    async def fetch(_token, _symbol, start, end, _limiter):
+        requested.append((start, end))
+        return []
+    eng._fetch = fetch
+    eng._sessions_needed = lambda: 3
+    eng._history_path = lambda _symbol: tmp_path / "unused.json"
+    eng._prev_extra = lambda *_args: []
+    eng._build_series = lambda *_args: object()
+    eng._install = lambda *_args: None
+    eng.warmup.update(state="done", rest_calls=0, failed=0)
+
+    asyncio.run(eng._backfill(["AAA"], DAY, gap_start=at(11, 27), gap_end=at(11, 29)))
+
+    assert eng.warmup["failed"] == 0
+    assert requested == [(at(11, 27), at(11, 29))]
 
 
 def test_disabled_without_packages_keeps_service_up(tmp_path, monkeypatch):
