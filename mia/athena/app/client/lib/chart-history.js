@@ -174,12 +174,67 @@ export const INDICATORS_NEED_SERVER_ALIGNMENT = tf => tf !== 'week';
 // line through the highest swing high of each half, each extended to the latest closed candle and named by its slope. T-1051 (owner 18 Oct:
 // "trendline button does not draw anything"): both are always drawn when two swings exist; the earlier rule drew only a
 // rising support or a falling resistance, so a range or a pullback drew nothing. A drawing aid, never a signal.
-export const TREND_BREAK_TOLERANCE = 0.0005;   // a close 0.05 % beyond the line counts as a break (ignores tick noise)
+export const TREND_BREAK_TOLERANCE = 0.0005;
+
+function recentTrendLines(swings, candles, lastTime) {
+  const lines = [];
+  const istHM = t => new Date((t + 19_800) * 1000).toISOString().slice(11, 16);
+  for (const [kind, id, noun] of [['swing_low', 'trend_support', 'support (swing lows)'], ['swing_high', 'trend_resist', 'resistance (swing highs)']]) {
+    const pts = swings.filter(s => s.kind === kind).sort((a, b) => a.time - b.time);
+    if (pts.length < 2) continue;
+    const support = kind === 'swing_low';
+    const b = pts[pts.length - 1];
+    let a = null;
+    for (let i = pts.length - 2; i >= 0 && !a; i -= 1) {   // nearest earlier anchor with no close through the line between them
+      const cand = pts[i];
+      const slope = (b.price - cand.price) / (b.time - cand.time);
+      const crossed = candles.some(c => c.time > cand.time && c.time < b.time
+        && (support ? Number(c.close) < cand.price + slope * (c.time - cand.time) : Number(c.close) > cand.price + slope * (c.time - cand.time)));
+      if (!crossed) a = cand;
+    }
+    if (!a) continue;
+    const slope = (b.price - a.price) / (b.time - a.time);
+    const at = t => b.price + slope * (t - b.time);
+    const broke = candles.find(c => c.time > b.time && (support ? Number(c.close) < at(c.time) * (1 - TREND_BREAK_TOLERANCE) : Number(c.close) > at(c.time) * (1 + TREND_BREAK_TOLERANCE)));
+    const end = broke ? Number(broke.time) : lastTime;
+    const points = [{time: a.time, value: a.price}, {time: b.time, value: b.price}];
+    if (end !== null && end > b.time) points.push({time: end, value: Number(at(end).toFixed(2))});
+    const diff = b.price - a.price;
+    let label = `${diff > 0 ? 'Rising' : diff < 0 ? 'Falling' : 'Flat'} ${noun}`;
+    if (broke) label += ` · broken ${istHM(Number(broke.time))}`;
+    lines.push({id, kind, label, points, broken: broke ? Number(broke.time) : null});
+  }
+  return {lines, reason: lines.length ? '' : 'No trend line: fewer than two confirmed swing lows or highs in view. Zoom out or pick a longer range.'};
+}   // a close 0.05 % beyond the line counts as a break (ignores tick noise)
 const istClock = t => new Date((t + 19_800) * 1000).toISOString().slice(11, 16);
+
+/** T-1122: fractal swings from the candles (the server rule, chart_history_service.swing_points: a high above the k bars
+ * on both sides, a low below them), so trend lines follow every newly closed candle instead of the history snapshot. */
+export function swingPoints(candles, k = 2) {
+  const out = [];
+  for (let i = k; i < candles.length - k; i += 1) {
+    const h = Number(candles[i].high), l = Number(candles[i].low);
+    let hi = true, lo = true;
+    for (let j = i - k; j <= i + k; j += 1) {
+      if (j === i) continue;
+      if (!(h > Number(candles[j].high))) hi = false;
+      if (!(l < Number(candles[j].low))) lo = false;
+    }
+    if (hi) out.push({kind: 'swing_high', time: Number(candles[i].time), price: h});
+    if (lo) out.push({kind: 'swing_low', time: Number(candles[i].time), price: l});
+  }
+  return out;
+}
 
 export function trendLines(swings, candles = [], visible = null) {
   const lastTime = candles.length ? Number(candles[candles.length - 1].time) : null;
   const inView = t => !visible || (t >= visible.from && t <= visible.to);
+  // T-1122 (owner 19 Oct: "trend line is totally wrong and not dynamic at all"): with OHLC candles the line runs through
+  // the two most recent swings of its kind found in the candles themselves (recomputed on every closed candle), stepping
+  // back to an earlier anchor while a candle between the anchors closed through the line. Without OHLC (old callers),
+  // the server swings and the earlier rule are used.
+  const ohlc = candles.length > 4 && candles.every(c => Number.isFinite(Number(c.high)) && Number.isFinite(Number(c.low)) && Number.isFinite(Number(c.close)));
+  if (ohlc) return recentTrendLines(swingPoints(candles).filter(s => inView(s.time)), candles, lastTime);
   // T-1051 (live check 18 Oct): through the LAST two swings the lines were an hour-long stub at the right edge (invisible);
   // now through the most important swing of each half of the view: the lowest low (support) / highest high (resistance)
   // of the earlier half and of the later half, so a line spans what you are looking at

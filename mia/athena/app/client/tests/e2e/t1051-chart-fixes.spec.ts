@@ -107,9 +107,10 @@ test('T-1118 a trend line ends where price closes through it', async ({page}) =>
   await mock(page);
   await page.route('**/mia-backend/athena/zerodha/candles/history*', route => {   // registered last: wins
     const out = [];
-    for (let t = sec('09:15:00'); t <= sec('15:25:00'); t += 300) {
-      const c = t < sec('13:30:00') ? 23050 : 22900;   // holds above the rising lows, then breaks down
-      out.push({time: t, open: c + 2, high: c + 8, low: c - 8, close: c, volume: 0});
+    for (let t = sec('09:15:00'), i = 0; t <= sec('15:25:00'); t += 300, i += 1) {
+      // T-1122: a rising zig-zag (swing lows from the candles themselves) until 13:30, then a close far below the line
+      const c = t < sec('13:30:00') ? 23000 + i * 1.5 + 12 * Math.sin(i / 1.6) : 22900;
+      out.push({time: t, open: c - 1, high: c + 4, low: c - 4, close: c, volume: 0});
     }
     return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({symbol: 'NIFTY', source: 'fixture', is_index: true, candles: out,
       levels: {swings: [{kind: 'swing_low', time: sec('10:00:00'), price: 22980}, {kind: 'swing_low', time: sec('12:00:00'), price: 23000}]}})});

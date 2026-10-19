@@ -1,6 +1,6 @@
 // T-1029: trend lines through the server's confirmed swings (lib/chart-history.js trendLines).
 import { describe, expect, it } from 'vitest';
-import { LEVEL_GROUPS, trendLines } from '@/lib/chart-history';
+import { LEVEL_GROUPS, swingPoints, trendLines } from '@/lib/chart-history';
 
 const candles = [{ time: 100 }, { time: 200 }, { time: 300 }, { time: 400 }, { time: 500 }];
 const sw = (kind, time, price) => ({ kind, time, price });
@@ -70,5 +70,28 @@ describe('trend line breaks', () => {
     expect(ok.lines[0].points.at(-1)).toEqual({ time: 500, value: 14 });
     const res = trendLines([sw('swing_high', 100, 50), sw('swing_high', 300, 48)], bars([[300, 47.5], [400, 47.9], [500, 48.2]]));
     expect(res.lines[0].broken).toBe(400);
+  });
+});
+
+// T-1122 (owner 19 Oct: "trend line is totally wrong and not dynamic at all")
+describe('trend lines from the candles themselves', () => {
+  // 5m series: swing lows at 900 (100), 2700 (104), 3900 (106); swing highs at 1800 (112), 3300 (111)
+  const lows = [108, 104, 100, 105, 109, 111, 108, 106, 104, 107, 109, 108, 106, 107, 108];
+  const series = lows.map((l, i) => ({time: (i + 1) * 300, low: l, high: [110, 108, 104, 108, 111, 112, 110, 109, 107, 109, 111, 110, 108, 109, 110][i], open: l + 1, close: l + 2}));
+  it('uses the server fractal rule (k = 2) on the candles', () => {
+    expect(swingPoints(series).map(s => [s.kind, s.time])).toEqual([['swing_low', 900], ['swing_high', 1800], ['swing_low', 2700], ['swing_high', 3300], ['swing_low', 3900]]);
+  });
+  it('draws support through the two most recent swing lows and resistance through the two most recent swing highs', () => {
+    const {lines} = trendLines([], series);
+    const sup = lines.find(l => l.id === 'trend_support'), res = lines.find(l => l.id === 'trend_resist');
+    expect(sup.points.slice(0, 2)).toEqual([{time: 2700, value: 104}, {time: 3900, value: 106}]);
+    expect(sup.label).toMatch(/^Rising support/);
+    expect(res.points.slice(0, 2)).toEqual([{time: 1800, value: 112}, {time: 3300, value: 111}]);
+    expect(res.label).toMatch(/^Falling resistance/);
+  });
+  it('a newly confirmed swing moves the line (dynamic)', () => {
+    const more = [...series, ...[[103, 106], [101, 104], [99, 102], [102, 105], [104, 107]].map(([l, h], i) => ({time: (16 + i) * 300, low: l, high: h, open: l + 1, close: l + 1.5}))];
+    const sup = trendLines([], more).lines.find(l => l.id === 'trend_support');
+    expect(sup.points[1]).toEqual({time: 18 * 300, value: 99});
   });
 });
