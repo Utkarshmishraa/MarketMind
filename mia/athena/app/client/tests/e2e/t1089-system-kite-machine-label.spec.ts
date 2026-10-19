@@ -27,7 +27,10 @@ test('T-1089 Kite settings header hides environment source behind info', async (
   const machine = header.getByTestId('machine-label');
   await expect(machine).toHaveText(/^(Live machine|Development PC: never log in here)$/);
   await expect(header).not.toContainText('MARKETMIND_ROLE');
+  await expect(header).not.toContainText('from the environment');
+  await expect(header).not.toContainText('not a browser setting');
   await header.getByRole('button', {name: 'Machine details'}).click();
-  await expect(header.getByRole('note')).toContainText('comes from the environment, not a browser setting');
-  await expect(header.getByRole('note')).toContainText('MARKETMIND_ROLE');
+  const note = header.getByRole('note');
+  await expect(note).toContainText('comes from the environment, not a browser setting');
+  await expect(note).toContainText('source:');
 });
