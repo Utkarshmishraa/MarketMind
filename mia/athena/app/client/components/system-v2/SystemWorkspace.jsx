@@ -1,6 +1,6 @@
 'use client';
 
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {getBatchHealth, getSystemLinks} from '@/lib/api-client';
 import {loadSettingsOverview} from '@/lib/settings-overview';
 import {banListHint} from '@/lib/batch-health';
@@ -68,6 +68,9 @@ export default function SystemWorkspace({config, kiteConfig = null}) {
   const [settings, setSettings] = useState(null);
   const [errors, setErrors] = useState({});
   const [query, setQuery] = useState('');
+  const searchRef = useRef(null);
+  // T-1072: text typed before the page finished loading still filters (and opens) the settings groups
+  useEffect(() => { const typed = searchRef.current?.value; if (typed) setQuery(typed); }, []);
   // T-1022: each section renders as soon as its own read settles (the nightly-jobs read took 19 s live and held the
   // services and settings back); 'none returned' is said only after that section's read settled
   const [done, setDone] = useState({links: false, batch: false, settings: false});
@@ -146,7 +149,7 @@ export default function SystemWorkspace({config, kiteConfig = null}) {
       <Section id="settings" title="Settings" help="Grouped values from the read-only settings overview. Secret values are never shown." freshness={settingsStamp} open>
         {errors.settings ? <p role="alert">{errors.settings}</p> : null}
         <label className={styles.searchLabel} htmlFor="system-settings-search">Search settings</label>
-        <input id="system-settings-search" type="search" aria-label="Search settings" value={query} onChange={event => setQuery(event.target.value)} placeholder="Name, group, or value" />
+        <input ref={searchRef} id="system-settings-search" type="search" aria-label="Search settings" onChange={event => setQuery(event.target.value)} placeholder="Name, group, or value" />
         {!done.settings && !settingsRows.length ? <p role="status">Loading settings…</p> : visibleSettings.length ? visibleSettings.map(([group, rows]) => <details className={styles.settingsGroup} key={group} aria-label={displayWords(group)} open={Boolean(query.trim())}>
           <summary><h3>{displayWords(group)}</h3><span>{rows.length}</span></summary><dl>{rows.map((row, index) => <div key={row.id || row.key || `${group}-${index}`}>
             <dt title={row.meaning ? displayWords(row.meaning) : undefined}>{settingLabel(row)}</dt><SettingValue row={row} />
