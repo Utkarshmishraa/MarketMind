@@ -464,7 +464,7 @@ for (const [width, height] of [[1366, 768], [1536, 730], [1536, 864], [1673, 908
 for (const state of [
   {name: 'in session', at: AT, close: null},
   {name: 'after close', at: '2026-10-08T20:00:00+05:30', close: /index close 15:35/},
-  {name: 'holiday', at: '2026-10-20T11:00:00+05:30', close: /last session close/},
+  {name: 'holiday', at: '2026-10-20T11:00:00+05:30', close: /last close · Fri 16 Oct/},
 ]) {
   for (const width of [1366, 1673]) test(`plain dashboard Help and one session phrase: ${state.name} at ${width}`, async ({page}) => {
     await page.setViewportSize({width, height: width === 1366 ? 768 : 908});
