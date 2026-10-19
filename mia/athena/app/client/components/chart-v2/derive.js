@@ -11,6 +11,17 @@ import {
 const SPOT_CLOSED = new Set(['EARLY', 'PREOPEN', 'POSTAUCTION', 'CLOSED', 'HOLIDAY', 'WEEKEND']);
 const FO_CLOSED = new Set(['EARLY', 'PREOPEN', 'CLOSED', 'HOLIDAY', 'WEEKEND']);
 
+// T-1121 (owner 19 Oct: Charts tab grew to 14.9 GB, "application is lagging"): deriveChart runs on every tick and every
+// second, and recomputed every indicator over the whole history each time (~250 MB churn per 30 s). Indicators depend
+// only on the closed candles, so they are reused until a candle closes or the history changes.
+let indicatorCache = { sig: '', value: null };
+function cachedIndicators(closed, index, intraday) {
+  const last = closed.at(-1);
+  const sig = `${closed.length}|${closed[0]?.time}|${last?.time}|${last?.open}|${last?.high}|${last?.low}|${last?.close}|${last?.volume}|${index}|${intraday}`;
+  if (indicatorCache.sig !== sig) indicatorCache = { sig, value: computeIndicators(closed, { index, intraday }) };
+  return indicatorCache.value;
+}
+
 export function deriveChart({
   payload = null, timeframe = '5minute', nowSec, receivedSec = null, config = {}, view, journal = null, ideas = [],
   groupsOn = {}, visible = null, error = '',
@@ -29,7 +40,7 @@ export function deriveChart({
   const zones = intraday ? freezeZones(forming ? [...closed, forming] : closed, schedule, view.freezeKind, nowSec) : [];
   const frozenNow = zones.some(z => nowSec >= z.start && nowSec < z.fullEnd);
   const indexSeries = Boolean(view.indexSeries || payload?.is_index);
-  const indicators = computeIndicators(closed, { index: indexSeries, intraday });
+  const indicators = cachedIndicators(closed, indexSeries, intraday);
   const rules = indicatorRules({ indexSeries, timeframe });
 
   // Legacy groupsOn.idea represented the old Levels-card checkbox. Ideas now have their own toolbar menu toggle,

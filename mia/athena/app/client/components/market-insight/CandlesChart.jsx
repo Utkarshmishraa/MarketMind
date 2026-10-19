@@ -9,6 +9,16 @@ import { candleColors, chartPalette } from '@/lib/chart-palette';
 // load fits the content, later loads keep the user's scroll / zoom.
 // T-853: optional `overlays` ([{id, color, points: [{time, value}]}], line series on the price pane) and `lines`
 // ([{price, title, color, lineWidth, lineStyle}], price lines), so a second chart can show indicators and levels too.
+/** T-1121: true when `next` equals `prev` except for the last bar (same bar updated, or one new bar appended). Pure. */
+export function liveOnlyChange(prev, next) {
+  if (!Array.isArray(prev) || !Array.isArray(next) || !prev.length || !next.length) return false;
+  if (next.length !== prev.length && next.length !== prev.length + 1) return false;
+  const stable = Math.min(prev.length, next.length) - (next.length === prev.length ? 1 : 0);
+  if (stable < 1) return false;
+  const a = prev[stable - 1], b = next[stable - 1];
+  return a.time === b.time && a.close === b.close && a.high === b.high && a.low === b.low;
+}
+
 export default function CandlesChart({ candles, contractKey, height = 380, volume = false, label, overlays = null, lines = null }) {
   const box = useRef(null);
   const chart = useRef(null);
@@ -56,9 +66,19 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contractKey, height, volume]);
 
+  const appliedRef = useRef(null);
   function apply() {
     const list = Array.isArray(candles) ? candles : [];
     if (!series.current.candle) return;
+    // T-1121: a live tick changes only the last (forming) bar. Then update that bar alone instead of re-setting every series
+    // and re-creating the price lines on each tick (the Charts tab churned ~250 MB per 30 s and grew to 14.9 GB in a day).
+    const prev = appliedRef.current;
+    if (prev && prev.overlays === overlays && prev.lines === lines && list.length && liveOnlyChange(prev.list, list)) {
+      const c = list.at(-1);
+      try { series.current.candle.update({ time: c.time, open: c.open, high: c.high, low: c.low, close: c.close }); appliedRef.current = { list, overlays, lines }; return; }
+      catch { /* out of order: fall through to a full repaint */ }
+    }
+    appliedRef.current = { list, overlays, lines };
     series.current.candle.setData(list.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
     if (series.current.volume) series.current.volume.setData(list.filter(c => typeof c.volume === 'number').map(c => ({ time: c.time, value: c.volume })));
     const mod = libRef.current;
@@ -76,7 +96,7 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
     if (!fitted.current && list.length) { chart.current.timeScale().fitContent(); fitted.current = true; }
   }
 
-  useEffect(() => { apply(); });   // every render with new candles
+  useEffect(() => { apply(); });   // every render with new candles (a tick-only change updates the last bar alone)
 
   return <div ref={box} className={s.chartBox} style={{ height }} role="img" aria-label={label || 'Candlestick chart'} />;
 }

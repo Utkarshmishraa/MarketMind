@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import CandlesChart from '@/components/market-insight/CandlesChart';
 import { athenaBaseUrl } from '@/lib/backend-transport';
 import { getJson } from '@/lib/get-json';
@@ -121,7 +121,9 @@ export default function IdeaComparisonPanel({ idea, identity, role = 'option', i
   const title = idea?.contract?.display_name || label;
   const shown = withLiveCandle(state.candles, live.candle);
   const liveAge = Number.isFinite(live.at) ? Math.max(0, Math.round(Date.now() / 1000 - live.at)) : null;
-  const drawn = indOn ? panelOverlays(state.candles, state.levels, { indOn, groupsOn: groupsOn || {}, show: show || SHOW_DEFAULT, index: state.index }) : { overlays: [], lines: [] };
+  // T-1121: overlays and levels come from the closed history only; worked out once per history read, not per tick
+  const drawn = useMemo(() => (indOn ? panelOverlays(state.candles, state.levels, { indOn, groupsOn: groupsOn || {}, show: show || SHOW_DEFAULT, index: state.index }) : { overlays: [], lines: [] }),
+    [state.candles, state.levels, state.index, indOn, groupsOn, show]);
   return (
     <section className={styles.chartPane} aria-label={role === 'underlying' ? 'Underlying chart' : 'Suggested option chart'} data-testid={role === 'underlying' ? 'chart-v2-trade-underlying-pane' : 'chart-v2-option-pane'}
       data-overlays={drawn.overlays.length} data-levels={drawn.lines.length} data-live-candle={live.candle?.time || undefined}>
