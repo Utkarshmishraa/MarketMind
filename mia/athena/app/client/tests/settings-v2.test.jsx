@@ -189,6 +189,18 @@ describe('T-397 must-fix 6: chips say whether an override is possible', () => {
   });
 });
 
+describe('T-1080: Accounts and imports leaves Kite details to the Kite tab', () => {
+  it('removes the duplicate Kite connection copy and keeps the documented 06:00 expiry on the Kite tab', () => {
+    const accounts = read('components/settings/LegacySettingsPage.jsx');
+    const kiteTab = read('components/settings-v2/KiteSection.jsx') + read('components/settings-v2/teaching.js');
+    expect(accounts).not.toContain('Zerodha Direct API');
+    expect(accounts).not.toContain('midnight IST');
+    expect(kiteTab).toContain('expires at 06:00 the next day');
+    expect(kiteTab).toContain('Session expiry:');
+    expect(kiteTab).not.toContain('midnight IST');
+  });
+});
+
 // ── 3. account facts (T-885: replaces the T-397 risk % change panel; no 1R, daily budget or capital cap) ───────────
 describe('T-885: Rules and limits shows account facts only', () => {
   it('base and Kite cash with their read times; no risk percent input, no 1R / budget / cap figures', () => {
