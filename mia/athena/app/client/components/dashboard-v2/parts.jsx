@@ -1,4 +1,5 @@
 'use client';
+import {useState} from 'react';
 // T-395 Dashboard v2 presentational parts. Props in, markup out: no fetching, no clock (tested with static rendering).
 // T-552: one screen, visuals over text (index tiles with a day-range bar, breadth bar, treemap-like heatmap, sector and
 // mover bars, KPI tiles and count chips). Every visual is drawn from data already on the page; none is invented.
@@ -74,15 +75,26 @@ export function PreOpenCard({phaseId, gaps, vix, events, prevRanges}) {
         <span className={styles.from}>market facts only</span></div>
       <dl className={styles.kv}>
         {gaps.map(g => <div key={g.symbol}><dt>{phaseId === 'PREOPEN' ? `Indicative pre-open ${g.name} vs previous close` : `Gap ${g.name} (open vs previous close)`}</dt>
-          <dd data-unavailable={g.text.startsWith(UNAVAILABLE) || undefined} data-dir={dir(g.value)}>{g.text}</dd></div>)}
+          <dd data-unavailable={g.text.startsWith(UNAVAILABLE) || undefined} data-dir={dir(g.value)}>{g.text}
+            {g.detail && <InfoNote id={`gap-${g.symbol}`} label={`${g.name} pre-open details`} text={g.detail} />}</dd></div>)}
         <div><dt>India VIX</dt><dd>{vix.preopen ? vix.sub : `${vix.main} · ${vix.sub}`}</dd></div>
         {prevRanges.map(r => <div key={r.symbol}><dt>Previous day {r.name}</dt><dd data-unavailable={r.text.startsWith(UNAVAILABLE) || undefined}>{r.text}</dd></div>)}
         <div><dt>NIFTY futures pre-open</dt><dd data-unavailable>{UNAVAILABLE} · no endpoint provides the F&amp;O pre-open price</dd></div>
         <div><dt>GIFT Nifty</dt><dd data-unavailable>not available from Kite</dd></div>
-        <div className={styles.wide}><dt>Events today</dt><dd data-unavailable={events.text.startsWith(UNAVAILABLE) || undefined}>{events.text}</dd></div>
+        <div className={styles.wide}><dt>Events today</dt><dd data-unavailable={events.text.startsWith(UNAVAILABLE) || undefined}>{events.text}
+          {events.detail && <InfoNote id="events-today" label="Events details" text={events.detail} />}</dd></div>
       </dl>
     </section>
   );
+}
+
+function InfoNote({id, label, text}) {
+  const [open, setOpen] = useState(false);
+  return <span className={styles.whyWrap}>
+    <button type="button" className={styles.why} aria-label={label} aria-expanded={open} aria-controls={`pre-info-${id}`}
+      onClick={() => setOpen(value => !value)}>ⓘ</button>
+    {open && <span id={`pre-info-${id}`} role="note" className={styles.whyText}>{text}</span>}
+  </span>;
 }
 
 

@@ -122,7 +122,8 @@ export function gapFor(row, phase) {
   }
   if (!t.foPreopen) return {value: null, text: `${UNAVAILABLE} · this schedule era has no F&O pre-open`};
   const from = t.foPreopen[1];
-  if (phase.minutes < from) return {value: null, text: `${UNAVAILABLE} · pre-open prices from about ${hmText(from)}`};
+  if (phase.minutes < from) return {value: null, text: `Pre-open prices from about ${hmText(from)}`,
+    detail: `Indicative F&O prices usually arrive from about ${hmText(from)}. The gap is shown after a current-day price arrives.`};
   const stamp = todayIst(row.timestamp, phase);
   if (!stamp || stamp.minutes < from) return {value: null, text: `${UNAVAILABLE} · no pre-open price received yet today`};
   const isIndicative = phase?.id === 'PREOPEN';
@@ -335,10 +336,11 @@ export function prevDayRange(plan, symbol) {
 /** Events today from the pre-market plan calendar block (config/event_calendar.yaml). */
 export function eventsView(plan, error = '') {
   const cal = plan?.calendar;
-  if (!cal) return {text: `${UNAVAILABLE} · ${error || 'pre-market plan unreadable'}`, items: []};
+  if (!cal) return {text: 'Events unavailable', detail: error || 'The pre-market calendar could not be read.', items: []};
   const items = Array.isArray(cal.events_today) ? cal.events_today : [];
   if (!items.length) {
-    return {items, text: `${cal.events_reason || 'none listed in config/event_calendar.yaml'} · the file's last-updated date is not provided by the endpoint, so "none" does not mean "safe"`};
+    return {items, text: 'No events today', detail: `${cal.events_reason || 'No events are listed for today.'} The calendar does not include a last-updated date, so this is not a safety signal.`};
   }
-  return {items, text: items.map(e => `${e.label}${(e.symbols || []).length ? ` (${e.symbols.join(', ')})` : ''}`).join(' · ')};
+  return {items, text: items.map(e => `${e.label}${(e.symbols || []).length ? ` (${e.symbols.join(', ')})` : ''}`).join(' · '),
+    detail: 'Events listed in the pre-market calendar. Check each event and its linked symbols before making a decision.'};
 }

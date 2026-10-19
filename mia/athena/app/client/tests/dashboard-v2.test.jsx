@@ -180,10 +180,10 @@ const page = (now, extra = {}) => {
 };
 
 describe('pre-open honesty (must-fix 1)', () => {
-  it('gap is UNAVAILABLE before the F&O pre-open ends and until a pre-open price with today\'s time arrives', () => {
+  it('shows a short start-time label before F&O pre-open prices arrive', () => {
     const row = indexRow('NIFTY', { timestamp: `${D}T09:09:30+05:30` });
-    expect(gapFor(row, at('08:55:00')).text).toBe('UNAVAILABLE · pre-open prices from about 09:08');
-    expect(gapFor(row, at('09:05:00')).text).toBe('UNAVAILABLE · pre-open prices from about 09:08');
+    expect(gapFor(row, at('08:55:00')).text).toBe('Pre-open prices from about 09:08');
+    expect(gapFor(row, at('09:05:00')).text).toBe('Pre-open prices from about 09:08');
     expect(gapFor(indexRow('NIFTY', { timestamp: '2026-10-07T15:30:00+05:30' }), at('09:10:00')).text).toBe('UNAVAILABLE · no pre-open price received yet today');
     const g = gapFor(row, at('09:10:00'));
     expect(g.value).toBeCloseTo((25184.3 / 25079.6 - 1) * 100, 6);
@@ -217,7 +217,7 @@ describe('pre-open honesty (must-fix 1)', () => {
     const { html } = page(ist(D, '08:55:00'), { insight: insightAt('2026-10-07T15:30:00+05:30') });
     const t = text(html);
     expect(t).toContain('Pre-open · before you trade');
-    expect(t).toContain('Gap NIFTY 50 (open vs previous close) UNAVAILABLE · pre-open prices from about 09:08');
+    expect(t).toContain('Gap NIFTY 50 (open vs previous close) Pre-open prices from about 09:08');
     expect(t).toContain('previous close 13.12 · updates from 09:15');
     expect(t).toContain('GIFT Nifty not available from Kite');
     expect(t).toContain('System 1/2 · Services FAIL → System');
