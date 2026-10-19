@@ -117,5 +117,5 @@ test('T-1118 a trend line ends where price closes through it', async ({page}) =>
   });
   await page.goto('/chart');
   await expect(page.getByTestId('chart-v2')).toBeVisible({timeout: 60_000});
-  await expect(page.getByTestId('chart-v2-frame')).toHaveAttribute('data-trend', 'trend_support:broken');
+  await expect(page.getByTestId('chart-v2-frame')).toHaveAttribute('data-trend', /trend_support:broken/);   // the zig-zag also forms a resistance line
 });
