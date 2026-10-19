@@ -1539,9 +1539,19 @@
         hl.push(kv('Backtest', 'UNAVAILABLE: evidence read failed', 'act'));
       } else if (bt) {
         const key = bt.primary || Object.keys(bt.layers || {})[0];
-        const dev = key ? bt.layers?.[key]?.symbol?.development : null;
-        lines.push(kv('Backtest', dev?.n ? `n ${dev.n} · ${money(dev.expectancy_rupees)}/lot after costs · ${key && key.startsWith('REAL_OPTION') ? 'real option prices' : 'modelled option prices'} · UNPROVEN${dev.expectancy_rupees < 0 ? ' · LOSES MONEY in this backtest' : ''}` : (bt.reason || 'unavailable'), dev?.n && dev.expectancy_rupees < 0 ? 'crit' : ''));
-        hl.push(kv('Backtest', dev?.n ? `n ${dev.n} · ${signedMoney(dev.expectancy_rupees)}/lot · UNPROVEN` : `UNAVAILABLE${bt.reason ? `: ${bt.reason}` : ''}`, dev?.n && dev.expectancy_rupees < 0 ? 'crit' : dev?.n ? '' : 'act'));
+        const layer = key ? bt.layers?.[key] : null;
+        const dev = layer?.symbol?.development;
+        const family = layer?.universe?.development;
+        const familyName = [bt.family, bt.side].filter(Boolean).join(' ');
+        const stats = family?.n
+          ? `family${familyName ? ` ${familyName}` : ''} · ${F.btStats(family)}${dev?.n ? ` · symbol ${F.btStats(dev)}` : ' · no symbol trades'}`
+          : dev?.n ? `symbol ${F.btStats(dev)}` : (bt.reason || 'unavailable');
+        const losing = (family?.n && family.expectancy_rupees < 0) || (dev?.n && dev.expectancy_rupees < 0);
+        lines.push(kv('Backtest', `${stats} · UNPROVEN${losing ? ' · LOSES MONEY in this backtest' : ''}`,
+          losing ? 'crit' : ''));
+        hl.push(kv('Backtest', family?.n ? `${familyName || 'family'} · ${F.btStats(family)} · UNPROVEN`
+          : dev?.n ? `symbol · ${F.btStats(dev)} · UNPROVEN` : `UNAVAILABLE${bt.reason ? `: ${bt.reason}` : ''}`,
+          losing ? 'crit' : family?.n || dev?.n ? '' : 'act'));
       } else hl.push(kv('Backtest', 'UNAVAILABLE: not in this payload', 'act'));
       const bg = item.payload?.backtest_gate;
       if (bg && bg.verdict !== 'N/A') lines.push(kv('Backtest gate', `${bg.verdict} · ${bg.reason || bg.code || ''} · mode ${bg.mode || '?'}${row.queueKind === 'held' ? ' · HELD: not approvable' : ''}`, row.queueKind === 'held' ? 'act' : ''));

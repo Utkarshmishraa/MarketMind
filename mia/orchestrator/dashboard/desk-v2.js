@@ -1279,7 +1279,10 @@
     try {
       const r = await fetch(`${API}/inbox/${encodeURIComponent(id)}?mode=live`, {cache: 'no-store', headers: {Accept: 'application/json'}});
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      detail.set(id, {state: 'ok', body: await r.json(), at: Date.now()});
+      const response = await r.json();
+      // The endpoint wraps the row in {item, mode, view, ...}; merge its item, not the envelope, into /monitor.
+      const body = response?.item && typeof response.item === 'object' ? response.item : response;
+      detail.set(id, {state: 'ok', body, at: Date.now()});
     } catch (e) {
       detail.set(id, {state: had?.body ? 'ok' : 'error', body: had?.body, reason: e?.message || 'network', at: Date.now()});
     }
