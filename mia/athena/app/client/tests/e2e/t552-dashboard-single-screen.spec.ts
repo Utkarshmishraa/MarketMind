@@ -469,11 +469,13 @@ for (const state of [
   for (const width of [1366, 1673]) test(`plain dashboard Help and one session phrase: ${state.name} at ${width}`, async ({page}) => {
     await page.setViewportSize({width, height: width === 1366 ? 768 : 908});
     await page.clock.setFixedTime(new Date(state.at));
+    const pageErrors: string[] = [];
+    page.on('pageerror', error => pageErrors.push(error.stack || error.message));
     await mockBackends(page);
     await page.route('**/api/shell/context', route => route.continue());
     await page.goto('/dashboard');
     const main = page.locator('main[data-layout="one-screen"]');
-    if (!(await main.getByTestId('kite-age').count())) throw new Error(`[T-552 ${state.name}] dashboard body: ${await page.locator('body').innerText()}`);
+    if (!(await main.getByTestId('kite-age').count())) throw new Error(`[T-552 ${state.name}] dashboard body: ${await page.locator('body').innerText()}\nPage errors: ${pageErrors.join('\n')}`);
     await expect(main.getByTestId('kite-age')).toContainText('Kite indices');
     await expect(main.getByTestId('phase-pill')).toHaveCount(0);
     await expect(main).not.toContainText(/\b[DT]-\d{3}\b/);
