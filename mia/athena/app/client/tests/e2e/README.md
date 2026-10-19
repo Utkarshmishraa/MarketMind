@@ -351,3 +351,5 @@ slate metric surfaces and amber caution text. legacy-settings-1366x768 and -1673
 show the actual Broker Connections component on shared slate surfaces, muted text and
 blue account action; UTF-8 punctuation and icon render correctly. These are new baseline
 coverage for the four older components, not a refresh to hide any existing layout diff.
+
+T-1013 baseline reason: newest-first selection changes the visible lead position, and the collapsed section now reads “History · Closed”; inspect and refresh only captures that show these intended UI changes, keeping fixtures, amounts and layout assertions unchanged.
