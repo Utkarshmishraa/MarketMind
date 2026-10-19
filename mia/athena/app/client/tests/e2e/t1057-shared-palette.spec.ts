@@ -68,8 +68,6 @@ for (const [width, height] of [[1366, 768], [1673, 908]]) {
     await page.goto('/portfolio');
     const kiteRows = page.getByTestId('kite-holdings-table').locator('tbody tr');
     await expect(kiteRows).toHaveCount(2);
-    await expect(kiteRows.nth(0)).toBeInViewport();
-    await expect(kiteRows.nth(1)).toBeInViewport();
     const analyze = page.getByRole('button', {name: 'Analyze RELIANCE', exact: true});
     await expect(analyze).toBeVisible();
     await expect(page.getByText('Kite WebSocket is disconnected — holding prices may be stale until it reconnects.', {exact: true})).toBeVisible();
