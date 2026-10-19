@@ -284,14 +284,21 @@ function Notes({notes, error, handlers, screenshots}) {
 export function SessionView({routine, machine, checks, ready, readMark: readAt, risk, controls, notes, notesError, screenshots, learn, onLearn = () => {}, message, handlers = {}, operations}) {
   const [tour, setTour] = useState(-1);
   const [glossary, setGlossary] = useState(false);
+  const [machineInfo, setMachineInfo] = useState(false);
   const live = useMemo(() => ['LIVE', 'UNVERIFIED', 'UNAVAILABLE'].includes(routine.id), [routine.id]);
   return <main className={styles.root} data-session-v2>
     <header className={styles.strip}>
       <h1 className={styles.title}>Session and checks</h1>
-      <span className={styles.pill} data-machine={machine?.role || 'unknown'} title={machine?.source || ''}>
-        {machine?.role === 'live' ? 'Live machine' : machine?.role === 'dev' ? 'Development PC · never log in to Kite here' : 'Machine role not set'} · from the environment, not a browser setting
+      <span className={`${styles.pill} ${styles.machinePill}`} data-machine={machine?.role || 'unknown'} data-testid="machine-status">
+        <span>{machine?.role === 'live' ? 'Live machine' : machine?.role === 'dev' ? 'Development PC' : 'Machine role not set'}</span>
+        <button type="button" className={styles.machineInfoButton} aria-label="Machine details" aria-expanded={machineInfo}
+          aria-controls="machine-details" onClick={() => setMachineInfo(value => !value)}>ⓘ</button>
+        {machineInfo && <span id="machine-details" className={styles.machineNote} role="note">
+          This machine role comes from the environment, not a browser setting{machine?.source ? ` · source: ${machine.source}` : ''}.
+          {machine?.role === 'dev' ? ' Do not log in to Kite here.' : ''}
+        </span>}
       </span>
-      <span className={styles.pill} data-tone={live ? 'decide' : 'info'}>{routine.text}</span>
+      <span className={styles.pill} data-tone={live ? 'decide' : 'info'} data-testid="routine-line">{routine.text}</span>
       <a href="#readiness" className={styles.pill} data-tone={ready.state === 'PASS' ? 'ok' : ready.state === 'FAIL' ? 'critical' : 'info'}>{ready.text}</a>
       <span className={styles.grow} />
       <button type="button" className={styles.btn} aria-pressed={learn} onClick={onLearn}>Learn {learn ? 'ON' : 'OFF'}</button>
