@@ -207,7 +207,13 @@ function DashboardLive({config}) {
   const intervals = dashboardPollIntervals(phaseId);
   const insight = useInsightIndices(intervals.indices);
   const catalogue = useIndexCatalogue();
-  const universe = useIndexUniverse(selected, intervals.companies) || {name: '', items: [], indexQuote: null, status: 'LOADING', source: '', error: ''};
+  const marketUniverse = useIndexUniverse(selected, intervals.companies);
+  // Keep the render boundary safe when a partially hydrated response omits the members array.
+  // The pre-open dashboard must remain mounted so its last-close cache can fill the empty quote set.
+  const universe = marketUniverse && Array.isArray(marketUniverse.items)
+    ? marketUniverse
+    : {...(marketUniverse || {}), name: marketUniverse?.name || '', items: [], indexQuote: marketUniverse?.indexQuote || null,
+      status: marketUniverse?.status || 'LOADING', source: marketUniverse?.source || '', error: marketUniverse?.error || ''};
   const [lastCloseCache, setLastCloseCache] = useState(readLastCloseCache);
   const monitor = useMonitor();
   const riskDay = useRiskDay();
