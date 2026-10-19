@@ -164,6 +164,16 @@ test('stop-related alert types use plan-framed wording, not an instruction', () 
   assert.match(one([alert('TRAILING_STOP_HIT')]).text, /Trailing stop reached: your plan says exit/);
 });
 
+test('T-1115: a STOP_HIT after an explicit trail names the trailing stop and carries its history', () => {
+  const stop = alert('STOP_HIT', {event_at: '2026-10-06T10:29:55+05:30'});
+  const active = [{position_id: 'P1', name: 'NIFTY 24500 CE', alerts: [
+    {type: 'STOP_TRAILED', at: '2026-10-06T10:29:00+05:30', detail: {previous_stop: 18.35, new_stop: 47.15}},
+  ]}];
+  const e = one([stop], ctx(), {active});
+  assert.match(e.text, /Trailing stop reached: your plan says exit/);
+  assert.match(e.text, /Trail history: 18\.35 → 47\.15 at 10:29/);
+});
+
 test('T-366: events from an earlier IST day or older than the cap never reach the effects layer (X4a Friday stop on Monday)', () => {
   const monday = Date.parse('2026-10-12T09:20:00+05:30');
   const fri = alert('STOP_HIT', {event_id: 'TRK-STOP-P77', position_id: 'P77', event_at: '2026-10-09T10:00:00+05:30'});

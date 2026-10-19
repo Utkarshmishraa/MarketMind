@@ -101,6 +101,23 @@
   const istDayOf = ms => { try { return new Date(ms).toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'}); } catch { return ''; } };
   const minutesText = s => { const m = Math.max(1, Math.round(s / 60)); return m >= 120 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
   const levelOf = type => { const m = /TARGET_(\d)/.exec(type); return m ? Number(m[1]) : null; };
+  function trailHistory(row, alert) {
+    if (!row || !Array.isArray(row.alerts)) return '';
+    const stoppedAt = Date.parse(alert.event_at || '');
+    const events = row.alerts.map(e => ({event: e, type: str(e && (e.event_type || e.type || e.kind)).toUpperCase(),
+      at: Date.parse(e && (e.event_at || e.at || e.created_at) || '')}))
+      .filter(e => ['STOP_TRAILED', 'TRAIL_MOVED', 'STOP_TO_COST'].includes(e.type)
+        && Number.isFinite(e.at) && (!Number.isFinite(stoppedAt) || e.at <= stoppedAt))
+      .sort((a, b) => b.at - a.at);
+    const hit = events[0];
+    if (!hit) return '';
+    const detail = hit.event.detail || hit.event.payload || hit.event;
+    const from = num(detail.previous_stop ?? detail.old_stop ?? detail.from);
+    const to = num(detail.new_stop ?? detail.current_stop ?? detail.stop ?? detail.to);
+    const movedAt = istHHMM(hit.at);
+    const levels = Number.isFinite(from) && Number.isFinite(to) ? ` ${F.price(from)} → ${F.price(to)}` : '';
+    return `Trail history:${levels}${movedAt ? ` at ${movedAt}` : ''}`;
+  }
   function isLong(row) {
     const side = str(row.side).toUpperCase(), stop = num(row.current_stop ?? row.stop), avg = num(row.avg_price);
     if (side === 'BUY') return true;
@@ -170,12 +187,16 @@
       const level = levelOf(type);
       const late = Number.isFinite(at) && ageS > cfg.late_seconds;
       const positionId = str(a.position_id || (row && (row.position_id || row.key)));
+      const trail = type === 'STOP_HIT' ? trailHistory(row, a) : '';
+      const trailLabel = trail ? TYPE_LABELS.TRAILING_STOP_HIT : '';
       // T-911: the effect id is the alert's id from the one alert service (alert_key, "#n" after a re-fire): the desk
       // groups, the server acknowledgement and the app shell use the same id. A row stored before T-911 keeps its event id.
       out.push({id: str(a.alert_key || a.event_id), event: ev, source: 'alert', symbol: str((row && row.name) || a.name || a.tradingsymbol || a.symbol || a.title),
         positionId, tradingsymbol: str(a.tradingsymbol || (row && row.tradingsymbol)), ageS, level,
         type, at: Number.isFinite(at) ? at : null, ideaId: str(a.idea_id || (row && row.link && row.link.idea_id)),   // T-888: event identity for the one-line merge
-        dedupe: `${positionId || a.tradingsymbol || a.symbol}|${ev}`, detail: ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '', label: TYPE_LABELS[type] || '',
+        dedupe: `${positionId || a.tradingsymbol || a.symbol}|${ev}`,
+        detail: trail ? `${trailLabel} · ${trail}` : ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '',
+        label: trailLabel || TYPE_LABELS[type] || '',
         late, lateText: late ? `LATE: the event is ${minutesText(ageS)} old` : ''});
     }
     // T-911: the Desk checks are evaluated by the one alert service on the server (monitor alerts_derived: one id per
