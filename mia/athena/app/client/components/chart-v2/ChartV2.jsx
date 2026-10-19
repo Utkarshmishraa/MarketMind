@@ -31,8 +31,16 @@ const IDEAS_POLL_MS = 60_000;
 // a minute to show. The Tracker read is a local database read (the Tracker alone reads Kite, through Athena).
 export const POSITIONS_POLL_MS = PERSONAL_POLL_ACTIVE_MS;
 
-async function getJson(url, signal) {
-  const res = await fetch(url, { cache: 'no-store', signal });
+// T-1105 (owner 19 Oct 09:38 "charts are just loading one candle and not showing anything on scroll"): loadOlder passed
+// HISTORY_TIMEOUT_MS (a number) as the signal since 58d060ee (16 Oct), so fetch threw "Failed to convert value to
+// 'AbortSignal'" and older candles never loaded. A number is now a time limit; an AbortSignal is used as given.
+export function fetchSignal(signalOrTimeout) {
+  if (typeof signalOrTimeout === 'number' && Number.isFinite(signalOrTimeout)) return AbortSignal.timeout(signalOrTimeout);
+  return signalOrTimeout && typeof signalOrTimeout === 'object' && 'aborted' in signalOrTimeout ? signalOrTimeout : undefined;
+}
+
+async function getJson(url, signalOrTimeout) {
+  const res = await fetch(url, { cache: 'no-store', signal: fetchSignal(signalOrTimeout) });
   const json = res.headers.get('content-type')?.includes('application/json');
   const body = json ? await res.json() : null;
   if (!res.ok) throw new Error(typeof body?.detail === 'string' ? body.detail : `HTTP ${res.status}`);
@@ -224,6 +232,8 @@ export default function ChartV2({ config }) {
       // T-1029: trend lines (dashed, no last-value label); drawn only through confirmed swings
       // T-1051: 2 px dashed in the palette's up / down colours, so a trend line never reads as one of the dotted levels
       s.trend_support = line('#79b8ff', 2, 0, { lineStyle: 1 }); s.trend_resist = line('#f0883e', 2, 0, { lineStyle: 1 });
+      // T-1123: the session's main trend from bigger swings, solid and thicker so it reads apart from the short-term lines
+      s.trend_main_support = line('#79b8ff', 3, 0, { lineStyle: 0 }); s.trend_main_resist = line('#f0883e', 3, 0, { lineStyle: 0 });
       s.volavg = chart.addSeries(LineSeries, { color: '#f2b544', lineWidth: 1, priceScaleId: 'volume', priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, 0);
       // T-1051: pane values keep their axis number but no title (the names crowded the price axis); the chip names the pane
       PANES.forEach((id, n) => { const ind = INDICATORS.find(i => i.id === id); s[id] = line(ind.color, 1, n + 1, { lastValueVisible: true }); });
@@ -423,7 +433,7 @@ export default function ChartV2({ config }) {
       panes[0]?.setStretchFactor(PANES.some(id => on[id] && other) ? 3 : 1);
       PANES.forEach((id, n) => panes[n + 1]?.setStretchFactor(on[id] && other ? 1 : 0.0001));
     } catch { /* panes API absent */ }
-    for (const id of ['trend_support', 'trend_resist']) {
+    for (const id of ['trend_support', 'trend_resist', 'trend_main_support', 'trend_main_resist']) {
       const t = show.levels === false ? null : (dd.trend?.lines || []).find(l => l.id === id);
       s[id]?.setData(t ? t.points : []);
     }
@@ -488,6 +498,7 @@ export default function ChartV2({ config }) {
     <ChartV2View
       sessionReady={nowSec > 0} d={d} view={view} sections={sections} ideasError={ideasError} selectedKey={selectedKey} range={range} timeframe={timeframe} basis={basis}
       liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time}
+      trendState={(d.trend?.lines || []).map(l => `${l.id}:${l.broken ? 'broken' : 'intact'}`).join(' ') || undefined}
       indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggleShow={id => setShow(prev => ({ ...prev, [id]: !prev[id] }))} loading={loading} note={[replayLink && view?.chartSymbol === replayLink.symbol ? replayNote(replayLink) : '', note].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
       comparisonIdea={comparisonIdea} comparisonPair={comparisonPair} tradePair={tradePair} onFocusLevel={focusLevel}
       stockValue={stock} stockRef={stockRef} onStockChange={e => setStock(e.target.value)}

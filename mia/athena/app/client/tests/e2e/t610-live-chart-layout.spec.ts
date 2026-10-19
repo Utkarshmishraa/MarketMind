@@ -177,8 +177,9 @@ test('chart subscribes to Kite WebSocket ticks and paints the live forming bar',
   await expect(page.getByTestId('chart-v2-last-price')).toContainText('123.45');
   await expect(page.getByTestId('chart-v2-stream-status')).toHaveText('Kite stream · LIVE');
   await expect(page.getByTestId('chart-v2-frame')).toHaveAttribute('data-live-candle', String(sec('11:40:00')));
-  const streamUrl = await page.evaluate(() => (window as any).__miaSseUrls.find((url: string) => url.includes('/api/zerodha/prices/stream')));
-  expect(new URL(streamUrl, BASE_URL).searchParams.get('symbols')).toBe('NFO:NIFTY26O1325200CE');
+  // T-1107: the underlying pane opens its own stream (NSE:NIFTY) too; the main chart's stream is the option's
+  const streams = await page.evaluate(() => (window as any).__miaSseUrls.filter((url: string) => url.includes('/api/zerodha/prices/stream')));
+  expect(streams.map((url: string) => new URL(url, BASE_URL).searchParams.get('symbols'))).toContain('NFO:NIFTY26O1325200CE');
 });
 
 test('indices stay above collapsible ideas and trades; an option idea shows both charts inline', async ({page}) => {
@@ -498,4 +499,25 @@ test('T-853 the underlying chart of a trade shows indicators and levels', async 
   await expect(under).toBeVisible({timeout: 20_000});
   await expect.poll(async () => Number(await under.getAttribute('data-overlays'))).toBeGreaterThan(0);
   await expect.poll(async () => Number(await under.getAttribute('data-levels'))).toBeGreaterThan(0);   // fixture PDH / PDL
+});
+
+// T-1107 (owner 19 Oct: "underlying charts are not loading on ws, taking time to refresh"): the underlying pane only
+// re-read history every 60 s; it now follows the same Kite WebSocket stream as the main chart.
+test('T-1107 the underlying chart of a trade follows live ticks', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+  await page.addInitScript(at => {   // after mockBackends' default: a fresh NIFTY tick on the stream (SIMULATED)
+    (window as any).__miaPriceStreamFixture = {packet: {source: 'KITE_WEBSOCKET', ws: {connected: true},
+      prices: [{symbol: 'NIFTY', exchange: 'NSE', ltp: 25123.45, priceAt: at, ageSeconds: 0}]}};
+  }, new Date(AT).toISOString());
+  await page.goto('/chart?chart=v2');
+  await expect(page.getByTestId('chart-v2')).toBeVisible({timeout: 60_000});
+  const trades = page.locator('[data-rail="trades"]');
+  if (!(await trades.evaluate(el => (el as HTMLDetailsElement).open))) await trades.locator(':scope > summary').click();
+  await trades.locator('button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).first().click();
+  const under = page.getByTestId('chart-v2-trade-underlying-pane');
+  await expect(under).toBeVisible({timeout: 20_000});
+  await expect(under.getByTestId('option-pane-meta')).toContainText('LIVE · Kite WebSocket');
+  await expect(under).toHaveAttribute('data-live-candle', /\d+/);
 });
