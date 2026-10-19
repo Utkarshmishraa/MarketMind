@@ -1747,6 +1747,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
         today_ideas = await asyncio.to_thread(live.ideas, limit=5000, session=current_session)
         matching_ids = {candidate.get("idea_id") for candidate in today_ideas
                         if (candidate.get("contract") or {}).get("tradingsymbol") == position.get("tradingsymbol")
+                        and ((candidate.get("contract") or {}).get("exchange") or "NFO") == (position.get("exchange") or "NFO")
                         and candidate.get("idea_id") in pending_by_id}
         if len(matching_ids) != 1 or body.idea_id not in matching_ids:
             raise HTTPException(409, "No unique pending entry idea matches this personal position")
