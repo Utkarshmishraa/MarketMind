@@ -4,8 +4,8 @@
 .replay { padding: 1px 7px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 12px; letter-spacing: .04em; }
 .fresh, .stale { margin-left: auto; font-size: 12px; color: var(--muted); }
 .stale { color: var(--warning, #d29922); }
-.table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
-.tableWrap { min-width: 0; overflow-x: auto; }   /* never pushes the page sideways */
+.table { width: max-content; min-width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.tableWrap { width: 100%; max-width: 100%; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; }   /* never pushes the page sideways */
 .table th, .table td { padding: 5px 6px; border-bottom: 1px solid var(--border); text-align: right; }
 .table td { white-space: nowrap; }
 .table th:first-child, .table td:first-child, .table thead th:first-child { text-align: left; }

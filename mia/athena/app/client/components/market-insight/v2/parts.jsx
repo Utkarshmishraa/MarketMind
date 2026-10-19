@@ -24,8 +24,24 @@ export function Tag({ kind = 'MODEL', title }) {
  * over the content beside it. Esc and a click outside close it (MarketInsightV2). The text stays in the page for readers.
  */
 export function Info({ label, children, align = 'left' }) {
+  function keepPopupOnScreen(event) {
+    const details = event.currentTarget;
+    if (!details.open) return;
+    const popup = details.querySelector(`.${s.infoPop}`);
+    if (!popup) return;
+    const anchor = details.getBoundingClientRect();
+    const width = Math.min(320, window.innerWidth * 0.8);
+    const roomRight = Math.max(0, window.innerWidth - anchor.left - 12);
+    const roomLeft = Math.max(0, anchor.right - 12);
+    let side = align;
+    if (side === 'left' && roomRight < width && roomLeft > roomRight) side = 'right';
+    if (side === 'right' && roomLeft < width && roomRight > roomLeft) side = 'left';
+    const room = side === 'right' ? roomLeft : roomRight;
+    details.dataset.align = side;
+    popup.style.setProperty('--info-pop-width', `${Math.min(width, room)}px`);
+  }
   return (
-    <details className={s.info} data-info data-align={align}>
+    <details className={s.info} data-info data-align={align} onToggle={keepPopupOnScreen}>
       <summary aria-label={`About: ${label}`} title={typeof children === 'string' ? children : label}>ⓘ</summary>
       <div className={s.infoPop} role="note">{children}</div>
     </details>

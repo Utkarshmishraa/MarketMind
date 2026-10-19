@@ -128,7 +128,7 @@
 .info > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; border-radius: 999px; color: var(--dim); font-size: var(--fs-meta); }
 .info > summary::-webkit-details-marker { display: none; }
 .info > summary:hover, .info[open] > summary { color: var(--learn); background: var(--learnBg); }
-.infoPop { position: absolute; top: 100%; left: 0; z-index: var(--z-popover); width: min(320px, 80vw); background: var(--s2); border: 1px solid var(--learnL); border-radius: var(--r-lg);
+.infoPop { position: absolute; top: 100%; left: 0; z-index: var(--z-popover); width: min(320px, 80vw, var(--info-pop-width, 80vw)); background: var(--s2); border: 1px solid var(--learnL); border-radius: var(--r-lg);
   padding: 8px 12px; box-shadow: var(--shadow2); font: 400 var(--fs-meta)/16px var(--sans); color: var(--tx); white-space: normal; text-align: left; }
 .info[data-align='right'] > .infoPop { left: auto; right: 0; }
 .provenance { display: inline-flex; align-items: center; font-size: var(--fs-meta); white-space: nowrap; }
@@ -397,6 +397,8 @@
   .controlLearn, .controlTour { display: none; }
 }
 @media (max-width: 779px) {
+  .bandCard:nth-child(2n) > .popover { left: auto; right: 0; }
+  .bandCard > .popover { max-width: calc(100vw - 24px); }
   .band { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .main { grid-template-columns: minmax(0, 1fr); }
   .rail { position: static; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; }
