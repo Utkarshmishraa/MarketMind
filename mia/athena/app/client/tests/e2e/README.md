@@ -45,6 +45,8 @@ A failing comparison writes `expected`, `actual` and `diff` PNGs to `test-result
 3. Commit the PNGs with the ticket in the message and one line per baseline saying why it changed (for example
    "T-552 dashboard-v2-1366x768: Your day tiles moved under the breadth bar"). The lead reviews it before release.
 
+T-1095 updates the two Portfolio fixture baselines to show the Kite holdings table beside allocation with imported holdings folded when empty; the changed layout was inspected at both snapshot sizes.
+
 Never refresh a baseline to make a red gate green, never raise the tolerance to hide a diff, and never update
 baselines for a page your change did not touch (CLAUDE.md, UI testing and root-cause closure).
 
@@ -98,6 +100,7 @@ tolerance; each image below records the visible change that justified the refres
 
 T-529 adds two fixture-only row snapshots after the live-data audit found that a long but valid Kite-stream freshness label
 was clipped by the single-line trade metadata rule. The row now wraps that status instead of hiding its end.
+
 
 - `t529-open-row-1366-linux.png` — the full “last exchange update … · stream live” detail wraps beneath the option premium at laptop width.
 - `t529-open-row-1920-linux.png` — the same complete freshness detail remains visible at wide-screen width.
