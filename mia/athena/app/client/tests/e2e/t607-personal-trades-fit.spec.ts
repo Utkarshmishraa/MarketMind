@@ -191,7 +191,7 @@ for (const [width, height] of SIZES) {
     // nothing in the header or the toolbar is clipped at the right edge
     await expect(page.locator('[data-control="refresh"]')).toBeInViewport({ratio: 1});
     await expect(page.getByRole('group', {name: 'Display density'})).toBeInViewport({ratio: 1});
-    await expect(page.getByRole('link', {name: 'Current page'})).toBeInViewport({ratio: 1});
+    await expect(page.getByRole('link', {name: 'Current page'})).toHaveCount(0);
     await expect(page.getByTestId('range')).toBeInViewport({ratio: 1});
     // T-550: the price freshness label is still shown in the trade file
     await expect(page.getByTestId('trade-file')).toContainText('stream live');
