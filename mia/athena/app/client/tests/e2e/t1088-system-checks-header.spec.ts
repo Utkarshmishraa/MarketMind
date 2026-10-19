@@ -35,6 +35,8 @@ for (const [clock, instant, width, height] of FIXED_TIMES) {
     await expect(machine.locator(':scope > span')).toHaveText(/^(Live machine|Development PC|Machine role not set)$/);
     await expect(routine).toHaveCount(1);
     await expect(routine).toBeVisible();
+    const routineText = (await routine.innerText()).trim();
+    await expect(page.getByText(routineText, {exact: true})).toHaveCount(1);
     await machine.getByRole('button', {name: 'Machine details'}).click();
     await expect(machine.getByRole('note')).toContainText('comes from the environment, not a browser setting');
   });

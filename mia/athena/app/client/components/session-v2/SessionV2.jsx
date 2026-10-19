@@ -286,6 +286,7 @@ export function SessionView({routine, machine, checks, ready, readMark: readAt, 
   const [glossary, setGlossary] = useState(false);
   const [machineInfo, setMachineInfo] = useState(false);
   const live = useMemo(() => ['LIVE', 'UNVERIFIED', 'UNAVAILABLE'].includes(routine.id), [routine.id]);
+  const readinessText = ready.state === 'NO CHECKS' ? 'Checks not started' : ready.text;
   return <main className={styles.root} data-session-v2>
     <header className={styles.strip}>
       <h1 className={styles.title}>Session and checks</h1>
@@ -299,7 +300,7 @@ export function SessionView({routine, machine, checks, ready, readMark: readAt, 
         </span>}
       </span>
       <span className={styles.pill} data-tone={live ? 'decide' : 'info'} data-testid="routine-line">{routine.text}</span>
-      <a href="#readiness" className={styles.pill} data-tone={ready.state === 'PASS' ? 'ok' : ready.state === 'FAIL' ? 'critical' : 'info'}>{ready.text}</a>
+      <a href="#readiness" className={styles.pill} data-tone={ready.state === 'PASS' ? 'ok' : ready.state === 'FAIL' ? 'critical' : 'info'}>{readinessText}</a>
       <span className={styles.grow} />
       <button type="button" className={styles.btn} aria-pressed={learn} onClick={onLearn}>Learn {learn ? 'ON' : 'OFF'}</button>
       <button type="button" className={styles.btn} onClick={() => setTour(0)}>Tour</button>
