@@ -452,6 +452,7 @@ export default function ChartV2({ config }) {
     const series = seriesRef.current.candle;
     const lastClosed = d.closed.at(-1);
     if (!series || !candle || (lastClosed && candle.time <= lastClosed.time)) return;
+    if (![candle.open, candle.high, candle.low, candle.close].every(v => Number.isFinite(Number(v)) && v !== null)) return;   // T-1124
     try { series.update({ time: candle.time, open: candle.open, high: candle.high, low: candle.low, close: candle.close }); }
     catch { /* history refresh will restore a consistent series if ticks arrive out of order */ }
   }, [liveCandle, paintSig]);
