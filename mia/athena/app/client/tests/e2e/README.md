@@ -352,4 +352,4 @@ show the actual Broker Connections component on shared slate surfaces, muted tex
 blue account action; UTF-8 punctuation and icon render correctly. These are new baseline
 coverage for the four older components, not a refresh to hide any existing layout diff.
 
-T-1013 baseline reason: newest-first selection changes the visible lead position, and the collapsed section now reads “History · Closed”; inspect and refresh only captures that show these intended UI changes, keeping fixtures, amounts and layout assertions unchanged.
+T-1013 baseline refresh: newest-first ordering selects the newer open leg, and the folded section now reads “History · Closed”; the T-529 freshness capture is one pixel shorter because its older row is no longer selected, while fixtures and layout assertions are unchanged.
