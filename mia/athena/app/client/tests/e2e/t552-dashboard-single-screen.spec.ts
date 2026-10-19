@@ -472,6 +472,7 @@ for (const state of [
     const pageErrors: string[] = [];
     page.on('pageerror', error => pageErrors.push(error.stack || error.message));
     page.on('console', message => { if (message.type() === 'error') pageErrors.push(`console: ${message.text()}`); });
+    page.on('response', response => { if (response.status() >= 400) pageErrors.push(`http ${response.status()}: ${response.url()}`); });
     await mockBackends(page);
     await page.route('**/api/shell/context', route => route.continue());
     await page.goto('/dashboard');
