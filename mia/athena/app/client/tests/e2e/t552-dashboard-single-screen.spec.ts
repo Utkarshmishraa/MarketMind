@@ -471,6 +471,7 @@ for (const state of [
     await page.clock.setFixedTime(new Date(state.at));
     const pageErrors: string[] = [];
     page.on('pageerror', error => pageErrors.push(error.stack || error.message));
+    page.on('console', message => { if (message.type() === 'error') pageErrors.push(`console: ${message.text()}`); });
     await mockBackends(page);
     await page.route('**/api/shell/context', route => route.continue());
     await page.goto('/dashboard');
