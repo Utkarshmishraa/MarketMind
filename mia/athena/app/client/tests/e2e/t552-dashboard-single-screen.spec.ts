@@ -469,6 +469,8 @@ for (const state of [
   for (const width of [1366, 1673]) test(`plain dashboard Help and one session phrase: ${state.name} at ${width}`, async ({page}) => {
     await page.setViewportSize({width, height: width === 1366 ? 768 : 908});
     await page.clock.setFixedTime(new Date(state.at));
+    page.on('pageerror', error => console.log(`[T-552 ${state.name}] page error: ${error.stack || error.message}`));
+    page.on('console', message => { if (message.type() === 'error') console.log(`[T-552 ${state.name}] console error: ${message.text()}`); });
     await mockBackends(page);
     await page.route('**/api/shell/context', route => route.continue());
     await page.goto('/dashboard');
