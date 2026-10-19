@@ -1,7 +1,7 @@
 import {test, expect, type Page} from './support/test';
 import {BASE_URL} from './support/env';
 
-const FIXED_NOW = '2026-10-21T10:00:00+05:30';
+const FIXED_NOW = '2026-10-21T15:30:00+05:30';
 const SESSION = '2026-10-21';
 const STEP = 5 * 60;
 const TICKS = 10 * 60 * 5;
@@ -9,7 +9,7 @@ const MAX_HEAP_GROWTH = 50 * 1024 * 1024;
 
 function candles(symbol: string) {
   const start = Math.floor(Date.parse(`${SESSION}T09:15:00+05:30`) / 1000);
-  return Array.from({length: 80}, (_, i) => {
+  return Array.from({length: 75}, (_, i) => {
     const close = (symbol === 'NIFTY' ? 25100 : 165) + Math.sin(i / 5) * (symbol === 'NIFTY' ? 18 : 2) + i * 0.1;
     return {time: start + i * STEP, open: close - 0.4, high: close + 1.2, low: close - 1.1, close, volume: 1000 + i * 7};
   });
