@@ -425,7 +425,6 @@ for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
     await mockBackends(page, positions, TRADES, prices);
     await page.goto('/personal-trades?pt=v2');
     const row = page.locator('[data-testid="trade-row"]').filter({hasText: 'NIFTY 13th w OCT 22550 PE'});
-    await row.click();
     const freshness = row.locator('[class*="rSub"]');
     await expect(freshness).toContainText('last exchange update');
     await expect(freshness).toContainText('stream live');
