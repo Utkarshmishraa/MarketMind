@@ -315,7 +315,7 @@ export function DeskCard({desk, yourDay, openRisk, why, onWhy}) {
         </details> : null}
         <div className={styles.budget}>
           <span className={styles.kpiHead}>Open risk at the stops <Why id="budget" label="Open risk at the stops" text={WHY.budget} open={why === 'budget'} onToggle={onWhy} /></span>
-          <p className={styles.budgetText} data-unavailable={openRisk.main === UNAVAILABLE || undefined} data-loading={openRisk.loading || undefined} data-testid="open-risk">
+          <p className={styles.budgetText} data-dir={dir(openRisk.value)} data-unavailable={openRisk.main === UNAVAILABLE || undefined} data-loading={openRisk.loading || undefined} data-testid="open-risk">
             {openRisk.main === UNAVAILABLE || openRisk.loading ? `${openRisk.main} · ${openRisk.reason}` : openRisk.main}
             <small> · {openRisk.sub ? `${openRisk.sub} · ` : ''}{openRisk.note}</small></p>
         </div>
