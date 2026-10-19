@@ -17,5 +17,8 @@ export async function expectScreen(page: Page, name: string) {
   await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});
   await page.mouse.move(0, 0);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  // T-1070 (RECURRING flake, root cause): a live number underlines for 400 ms when its value changes (LiveNumber
+  // data-flash); a screenshot taken inside that window differed by one underline. Wait for the settled state.
+  await expect(page.locator('[data-flash]')).toHaveCount(0);
   await expect(page).toHaveScreenshot(`${name}.png`, {mask: [page.getByTestId('marketmind-version')]});
 }
