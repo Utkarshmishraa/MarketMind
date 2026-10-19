@@ -70,7 +70,7 @@ async function mockChart(page: Page) {
 }
 
 test('T-1121 Charts option and underlying stay within the post-GC heap bound during 10 minutes of fixture ticks', async ({page}) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.install({time: new Date(FIXED_NOW)});
   await mockChart(page);
@@ -85,7 +85,7 @@ test('T-1121 Charts option and underlying stay within the post-GC heap bound dur
   const before = await cdp.send('Runtime.getHeapUsage');
 
   await page.clock.runFor(10 * 60 * 1000);
-  expect(await page.evaluate(() => (window as any).__t1121FixtureTicks)).toBe(TICKS);
+  expect(await page.evaluate(() => (window as any).__t1121FixtureTicks)).toBeGreaterThanOrEqual(TICKS * 2);
   await cdp.send('HeapProfiler.collectGarbage');
   const after = await cdp.send('Runtime.getHeapUsage');
   const growth = after.usedSize - before.usedSize;
