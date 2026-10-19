@@ -112,7 +112,8 @@
   const readOnly = () => isPhone() || !LOOPBACK.test(location.hostname);
   const localAcks = new Set(), localSnoozes = new Map(), actionFeedback = new Map(), pendingSafeActions = new Set();
   const actionFeedbackKey = act => act?.id === 'ack' || act?.id === 'snooze' ? `${act.id}:${act.group}`
-    : act?.link && ['skip', 'took'].includes(act.id) ? `link:${act.id}:${act.link}` : null;
+    : act?.link && ['skip', 'took'].includes(act.id) ? `link:${act.id}:${act.link}`
+      : act?.id === 'adopt' ? `adopt:${act.positionId}:${act.ideaId}` : null;
   const isAcked = g => Boolean(window.MIA_ALERT_ACKS?.isAckedGroup?.(g)) || localAcks.has(g.id);
   const isSnoozed = id => {
     const until = localSnoozes.get(String(id));
@@ -1947,6 +1948,8 @@
       const hit = (deskModel?.rows || []).find(r => r.ideaId === act.ideaId && r.key !== row.key);
       if (hit) select(hit.key, {scroll: true}); else { showView('review'); window.MIA_DESK_REVIEW?.open?.('paper'); }
     }, 'Select the original idea (or open Review → Paper ideas)');
+    if (act.id === 'adopt') return btn(act.label, 'dv-btn-pri dv-btn-small', () => adopt(row, act, state),
+      'Track this exact matching idea against your open position; bookkeeping only, nothing is ordered');
     if (act.id === 'took') return btn(act.label, 'dv-btn-pri dv-btn-small', () => chooser(row, box, state), 'Link this approved idea to the position you bought in Kite (bookkeeping; nothing is ordered)');
     if (act.id === 'skip') return btn(act.label, 'dv-btn-small', () => { if (window.confirm(`Skip ${row.name}? It leaves the waiting list (kept in history).`)) postLink(act.link, 'skip', {note: ''}, state); });
     return el('span');
@@ -2101,6 +2104,41 @@
     actionFeedback.set(key, optimistic); setText(state, optimistic);
     try { const d = await post(`${API}/links/${encodeURIComponent(linkId)}/${action}?mode=live`, body); const message = `✓ ${words(d.state || action)} · bookkeeping only, nothing ordered`; actionFeedback.set(key, message); setText(state, message); setTimeout(() => POLL.refreshNow(URLS.monitor), 800); }
     catch (e) { const message = `${words(action)} failed: ${e.message}`; actionFeedback.set(key, message); setText(state, message); }
+  }
+  async function adopt(_row, act, state) {
+    if (readOnly() || !act.ideaId || !act.positionId) return;
+    const key = `adopt:${act.positionId}:${act.ideaId}`;
+    setText(state, 'Checking the match…');
+    const payload = {idea_id: act.ideaId, position_id: act.positionId};
+    try {
+      await post(`${API}/links/adopt?mode=live`, payload);
+      const message = '✓ adopted after entry · bookkeeping only, nothing ordered';
+      actionFeedback.set(key, message); setText(state, message);
+      setTimeout(() => POLL.refreshNow(URLS.monitor), 800);
+    } catch (e) {
+      const override = /Adoption needs an override reason \(at least (\d+) characters\)/i.exec(e.message || '');
+      if (override) {
+        const reason = window.prompt(`Why adopt despite the risk gate? (at least ${override[1]} characters)`);
+        if (reason && reason.trim().length >= Number(override[1])) {
+          try {
+            await post(`${API}/links/adopt?mode=live`, {...payload, override_reason: reason.trim()});
+            const message = '✓ adopted after entry · override recorded · nothing ordered';
+            actionFeedback.set(key, message); setText(state, message);
+            setTimeout(() => POLL.refreshNow(URLS.monitor), 800);
+            return;
+          } catch (retryError) {
+            e = retryError;
+          }
+        } else if (reason !== null) {
+          e = new Error(`Override reason needs at least ${override[1]} characters.`);
+        } else {
+          setText(state, 'Adoption cancelled; nothing changed.');
+          return;
+        }
+      }
+      const message = `Track with this plan failed: ${e.message}`;
+      actionFeedback.set(key, message); setText(state, message);
+    }
   }
 
   // ── chart overlay: reference only, created on the first open, ONE instance, setData on selection ─────────────────

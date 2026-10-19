@@ -277,6 +277,12 @@ class LinkAttribution(BaseModel):
     note: str = Field(default="", max_length=300)
 
 
+class LinkAdopt(BaseModel):
+    idea_id: str = Field(min_length=1, max_length=128)
+    position_id: str = Field(min_length=1, max_length=64)
+    override_reason: str = Field(default="", max_length=500)
+
+
 class ReplayRun(BaseModel):
     sessions: list[date] = Field(min_length=1, max_length=10)
 
@@ -1695,6 +1701,116 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
             raise HTTPException(404, "Link not found") from exc
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
+
+    @router.post("/api/orchestrator/links/adopt")
+    async def link_adopt(body: LinkAdopt, mode: str = "live"):
+        """Approve a matching idea after the user's fill and start its audited lifecycle at ENTERED."""
+        from orchestrator.ideas import monitor, risk_gate
+        from replay_lab.backtest.gate_store import gate_config_version
+        if mode != "live":
+            raise HTTPException(409, "Personal trade adoption is live-only")
+
+        timeout = monitor.load_monitoring()["tracker_timeout_seconds"]
+        positions, reason = await monitor.tracker_positions(getattr(config, "trade_tracker_url", None), timeout)
+        if positions is None:
+            raise HTTPException(503, reason)
+        position = next((p for p in positions.get("items", []) if p.get("id") == body.position_id), None)
+        if position is None or position.get("status") != "OPEN":
+            raise HTTPException(409, "That position is not open in the Trade Tracker")
+
+        ideas = await asyncio.to_thread(live.ideas, limit=5000)
+        idea = next((i for i in ideas if i.get("idea_id") == body.idea_id), None)
+        if idea is None:
+            raise HTTPException(404, "Idea not found")
+        contract = idea.get("contract") or {}
+        if (position.get("source") != "PERSONAL" or not contract.get("tradingsymbol")
+                or position.get("tradingsymbol") != contract.get("tradingsymbol")
+                or (position.get("exchange") or "NFO") != (contract.get("exchange") or "NFO")):
+            raise HTTPException(409, "That open position does not match the idea's exact contract")
+
+        # Adoption is available only for an idea that has not already been approved or linked.
+        existing_links = await asyncio.to_thread(live.links)
+        if any(link.get("position_id") == body.position_id for link in existing_links):
+            raise HTTPException(409, "That position is already linked to an idea")
+        if any(link.get("idea_id") == body.idea_id and link.get("state") in ("WAITING_ENTRY", "ENTERED")
+               for link in existing_links):
+            raise HTTPException(409, "That idea is already being tracked")
+
+        current_session = monitor.clock().astimezone(IST).date().isoformat()
+        try:
+            categories = monitor.load_monitoring()["queue_categories"]
+        except monitor.MonitoringConfigError as exc:
+            raise HTTPException(503, f"Monitoring config invalid: {exc}") from exc
+        pending = await asyncio.to_thread(live.inbox.select, statuses=[monitor.PENDING], categories=categories,
+                                          limit=5000, include_quarantined=False)
+        pending_by_id = {(item.get("payload") or {}).get("idea_id"): item for item in pending}
+        today_ideas = await asyncio.to_thread(live.ideas, limit=5000, session=current_session)
+        matching_ids = {candidate.get("idea_id") for candidate in today_ideas
+                        if (candidate.get("contract") or {}).get("tradingsymbol") == position.get("tradingsymbol")
+                        and candidate.get("idea_id") in pending_by_id}
+        if len(matching_ids) != 1 or body.idea_id not in matching_ids:
+            raise HTTPException(409, "No unique pending entry idea matches this personal position")
+        item = pending_by_id[body.idea_id]
+        risk, risk_version = await asyncio.to_thread(risk_gate.load_config)
+        gate = risk.get("idea_gate") if isinstance(risk.get("idea_gate"), dict) else {}
+        if (item.get("payload") or {}).get("event_type") not in set(gate.get("entry_events") or []):
+            raise HTTPException(409, "This idea is not an actionable entry")
+        if not position.get("id"):
+            raise HTTPException(409, "Trade Tracker did not provide a stable position id")
+
+        try:
+            lapsed = await asyncio.to_thread(monitor.check_before_approval, live, item["event_id"], None,
+                                             catalogue_snapshot()[0])
+        except monitor.MonitoringConfigError as exc:
+            raise HTTPException(409, "Monitoring config invalid; adoption is refused until it is fixed: "
+                                     f"{exc}") from exc
+        if lapsed:
+            raise HTTPException(409, f"Lapsed: {lapsed}. This idea is no longer actionable.")
+
+        annotated = [dict(item)]
+        await annotate_gate(live, annotated, mode, full=lambda _item: True, use_cache=False)
+        try:
+            live_gate_version = await asyncio.to_thread(gate_config_version)
+        except Exception as exc:
+            import logging
+            logging.getLogger(__name__).warning("approval_gate_version_failed error=%s", type(exc).__name__)
+            live_gate_version = None
+        verdict = approval_decision(annotated[0], gate, mode, risk_version is not None,
+                                    risk.get("backtest_gate"), live_gate_version)
+        if verdict["never"]:
+            raise HTTPException(409, "Not approvable: " + "; ".join(verdict["never"]) + ".")
+        if verdict["override"]:
+            minimum = verdict["min_override_chars"]
+            override = body.override_reason.strip()
+            if len(override) < minimum:
+                raise HTTPException(409, "; ".join(verdict["override"]) + f". Adoption needs an override reason "
+                                         f"(at least {minimum} characters).")
+        else:
+            override = ""
+
+        at = monitor.clock().astimezone(timezone.utc).isoformat()
+        session = current_session
+        note = "adopted after entry" + (f" · override: {override}" if override else "")
+        snapshot = decision_snapshot(annotated[0], gate_mode=gate.get("mode"), also_from=None,
+                                     risk_version=risk_version, gate_version=live_gate_version)
+        snapshot["adopted_after_entry"] = True
+        snapshot["approved_alert_quality_eligible"] = False
+        def write_adoption(conn):
+            live.insert_adopted_link(conn, item, idea, at=at, session=session, position_id=body.position_id,
+                                     reason=note)
+
+        try:
+            result = await asyncio.to_thread(live.inbox.decide, item["event_id"], True, note, None, snapshot,
+                                             write_adoption)
+        except KeyError as exc:
+            raise HTTPException(404, "Inbox item not found") from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        link_id = hashlib.sha256(item["event_id"].encode()).hexdigest()[:16]
+        link = await asyncio.to_thread(live.link, link_id)
+        if link is None:
+            raise HTTPException(500, "Adoption was recorded without a readable tracking link")
+        return {**result, "link": link, "adopted_after_entry": True}
 
     def link_transition(link_id: str, to: str, only_from: tuple[str, ...], reason: str, **extra) -> dict:
         import logging
