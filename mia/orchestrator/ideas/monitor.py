@@ -602,6 +602,27 @@ def _position_contract(position: dict, rows, today: date) -> dict | None:
     return None
 
 
+def _position_quote_contract(position: dict, catalogue_rows) -> dict:
+    """Return the held option's quote identity, resolving a missing Tracker token from the cached catalogue.
+
+    Old/manual Tracker rows can retain the tradingsymbol and expiry without its instrument token. The chain may also
+    omit a far strike or same-day contract, so the quote reader needs the exact catalogue token to use the engine's
+    subscribed tick feed for that contract.
+    """
+    symbol = str(position.get("tradingsymbol") or "").upper()
+    match = next((row for row in catalogue_rows or []
+                  if isinstance(row, dict)
+                  and str(row.get("tradingsymbol") or row.get("symbol") or "").upper() == symbol), None)
+    if not match:
+        return {}
+    return {
+        "instrument_token": position.get("instrument_token") or match.get("instrument_token"),
+        "lot_size": position.get("lot_size") or match.get("lot_size"),
+        "strike": position.get("strike") if position.get("strike") is not None else match.get("strike"),
+        "option_type": position.get("option_type") or match.get("instrument_type") or match.get("option_type"),
+    }
+
+
 def inherited_idea_stop(position: dict, link: dict | None, links: list[dict], ideas: dict) -> dict | None:
     """T-501 (T-389): an UNLINKED open fill on the contract of an idea the user approved, with no stop of its own,
     shows that idea's stop labelled "idea stop (not yours)". Information only: it is not the trade's stop, it is never
@@ -839,7 +860,8 @@ async def _exit_values(state: dict, quotes, now: datetime) -> None:
     if not rows:
         return
     contracts = [{"tradingsymbol": str(r["tradingsymbol"]).upper(), "instrument_token": r.get("instrument_token"),
-                  "lot_size": r.get("lot_size")} for r in rows]
+                  "lot_size": r.get("lot_size"), "strike": r.get("strike"),
+                  "option_type": r.get("option_type")} for r in rows]
     for item in state.get("pending") or []:
         contract = (item.get("payload") or {}).get("contract")
         if isinstance(contract, dict) and contract.get("tradingsymbol"):
@@ -1000,7 +1022,8 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                                 f"link {last.get('state_reason') or 'lapsed'} before this buy")
                         note = f"matches an MIA idea you approved ({what}); not linked"
                     hint = {"idea_ids": matches, "note": note}
-            contract = _position_contract(position, rows, today)
+            quote_contract = _position_quote_contract(position, rows) if position.get("kind") == "OPTION" else {}
+            contract = _position_contract({**position, **quote_contract}, rows, today)
             levels = position.get("levels") or {}
             events = position.get("events") or []
             active.append({
@@ -1010,9 +1033,11 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                 if link else "Personal",
                 "name": position.get("display_name") or position.get("tradingsymbol"),
                 "tradingsymbol": position.get("tradingsymbol"), "exchange": position.get("exchange"),
-                "instrument_token": position.get("instrument_token"),
+                "instrument_token": quote_contract.get("instrument_token") or position.get("instrument_token"),
+                "strike": quote_contract.get("strike"), "option_type": quote_contract.get("option_type"),
                 "kind": position.get("kind"), "side": position.get("side"), "underlying": position.get("underlying"),
-                "quantity": position.get("quantity"), "lots": position.get("lots"), "lot_size": position.get("lot_size"),
+                "quantity": position.get("quantity"), "lots": position.get("lots"),
+                "lot_size": quote_contract.get("lot_size") or position.get("lot_size"),
                 "avg_price": position.get("avg_price"), "ltp": position.get("ltp"), "quote_age_seconds": age,
                 # 8 Oct 2026: outside the session an old quote is the last price at the close, not STALE (the Tracker's
                 # quote.state for personal legs when it says so; else the session schedule). Unknown session = as before.
