@@ -160,7 +160,7 @@ export function kiteView({kite, machine, phase, stamps, staleSeconds, now}) {
     const skew = reading.title ? {title: reading.title} : {};
     const pid = phase?.id;
     const since = istClock(kite.connectedSince);
-    const connected = since ? `Kite connected · ${since}` : 'Kite connected';
+    const connected = reading.title ? `Kite · ${ageText(age)}` : since ? `Kite connected · ${since}` : 'Kite connected';
     if (phase?.afterClose || pid === 'CLOSED' || pid === 'POST_MARKET') {
       // T-913: the F&O close of the day's schedule era (15:40 since 3 Aug 2026), never the old constant 15:30
       const close = Array.isArray(phase?.times?.foCont) ? hmText(phase.times.foCont[1]) : '';
