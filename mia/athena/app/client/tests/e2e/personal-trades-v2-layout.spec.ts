@@ -424,7 +424,9 @@ for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
     await page.setViewportSize({width, height});
     await mockBackends(page, positions, TRADES, prices);
     await page.goto('/personal-trades?pt=v2');
-    const freshness = page.locator('[data-testid="trade-row"]').filter({hasText: 'NIFTY 13th w OCT 22550 PE'}).locator('[class*="rSub"]');
+    const row = page.locator('[data-testid="trade-row"]').filter({hasText: 'NIFTY 13th w OCT 22550 PE'});
+    await row.click();
+    const freshness = row.locator('[class*="rSub"]');
     await expect(freshness).toContainText('last exchange update');
     await expect(freshness).toContainText('stream live');
     const geometry = await freshness.evaluate(el => ({
@@ -486,6 +488,7 @@ test('fixture age labels stay tied to the fixture clock after a three-minute del
   await page.clock.install({time: new Date(now.getTime() + 180_000)});
   await mockBackends(page);
   await page.goto('/personal-trades?pt=v2');
+  await page.getByTestId('trade-row').filter({hasText: 'NIFTY 13th w OCT 22550 PE'}).click();
   const spot = page.locator('[data-testid="trade-row"][aria-current="true"]').getByTestId('row-underlying-spot');
   await expect(spot).toHaveText('Spot ₹22,550.25 · 1 min');
   await page.clock.fastForward(180_000);
