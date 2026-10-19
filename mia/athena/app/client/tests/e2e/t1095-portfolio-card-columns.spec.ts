@@ -41,6 +41,7 @@ for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
     expect(tableBox?.right).toBeLessThanOrEqual((allocationBox?.x ?? 0) + 1);
     await expect(table.locator('tbody tr').nth(0)).toContainText('3 shares');
     const upRow = table.locator('tbody tr').nth(0), downRow = table.locator('tbody tr').nth(1);
+    await expect(upRow.getByTestId('kite-market-value')).toHaveText('Market value ₹375.00');
     await expect(upRow.locator('td:nth-child(5)')).toHaveAttribute('data-dir', 'up');
     await expect(upRow.locator('td:nth-child(5)')).toContainText('+1.25%');
     await expect(upRow.locator('td:nth-child(6)')).toHaveAttribute('data-dir', 'up');

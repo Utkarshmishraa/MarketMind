@@ -647,7 +647,12 @@ export function KiteHoldingsTable({rows = [], showRupees = false}) {
             {showRupees && <th scope="col" style={{ textAlign: 'right', padding: 9 }}>P&amp;L</th>}
           </tr></thead>
           <tbody>{rows.map((row, i) => <tr data-testid="kite-holding-tile" key={`${row.symbol || row.tradingsymbol || 'holding'}-${i}`}>
-            <td style={{ textAlign: 'left', padding: 9 }}>{row.symbol || row.tradingsymbol || 'UNKNOWN'}</td>
+            <td style={{ textAlign: 'left', padding: 9 }}>
+              {row.symbol || row.tradingsymbol || 'UNKNOWN'}
+              {showRupees && <small data-testid="kite-market-value" style={{ display: 'block', color: 'var(--muted)' }}>
+                Market value {holdingRupees(row.marketValue)}
+              </small>}
+            </td>
             <td style={{ textAlign: 'right', padding: 9 }}>
               {holdingNumber(holdingQuantity(row))} shares
               {holdingValue(row.t1Quantity) > 0 && <small style={{ display: 'block', color: 'var(--muted)' }}>T1 {holdingNumber(row.t1Quantity)}</small>}
@@ -689,7 +694,7 @@ export function KiteHoldingsVisual({rows = [], broker = null, showRupees = false
   const gradient = slices.map(x => `${x.color} ${x.start}% ${x.end}%`).join(', ');
   return (
     <aside className={`${styles.kiteVisual} ${className}`} aria-label="Kite holdings overview">
-      <div className={styles.kiteVisualHead}><h3>Kite holdings</h3><span>from Kite · read-only</span></div>
+      <div className={styles.kiteVisualHead}><h3>Kite holdings</h3><span>{showRupees ? 'from Kite · read-only' : 'from Kite · read-only · P&L values hidden on this host'}</span></div>
       {broker && <div className={styles.kiteBroker} role="status" data-state={broker.state}><b>{broker.title}</b><span>{broker.detail}</span></div>}
       {valued.length ? <>
         <KiteHoldingsTable rows={valued} showRupees={showRupees} />
