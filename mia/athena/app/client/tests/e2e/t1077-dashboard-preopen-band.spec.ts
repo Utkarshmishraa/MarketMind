@@ -37,5 +37,5 @@ test('T-1077 pre-open band uses short copy with details in info popups', async (
   await preopen.getByRole('button', {name: 'Events details'}).click();
   await expect(preopen.getByRole('note')).toContainText('Calendar has no events configured');
   await preopen.getByRole('button', {name: 'NIFTY 50 pre-open details'}).click();
-  await expect(preopen.locator('[role="note"]')).toContainText('gap is shown after a current-day price arrives');
+  await expect(preopen.locator('#pre-info-gap-NIFTY')).toContainText('gap is shown after a current-day price arrives');
 });

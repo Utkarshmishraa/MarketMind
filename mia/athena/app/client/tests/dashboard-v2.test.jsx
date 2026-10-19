@@ -326,7 +326,7 @@ describe('UNAVAILABLE paths', () => {
     expect(loading.html).not.toContain('session checks unreadable');
     expect(page(ist(D, '11:00:00'), { today: { data: null, error: 'HTTP 502' } }).view.readiness.text).toBe('System UNAVAILABLE · HTTP 502');
     expect(breadthView({ data: {} }).main).toBe('UNAVAILABLE');
-    expect(eventsView(null, 'timed out').text).toBe('UNAVAILABLE · timed out');
+    expect(eventsView(null, 'timed out').text).toBe('Events unavailable');
     expect(eventsView({ calendar: { events_today: [] } }).text).toContain('does not mean "safe"');
   });
   it('the page renders UNAVAILABLE with reasons when the desk and the index feed are down', () => {
