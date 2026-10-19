@@ -234,14 +234,18 @@ export function HeatBand({universe, groups, mode, onMode, choices, more, selecte
               <span title={g.name}>{SECTOR_LABELS[g.name] || g.name}</span>{isNum(g.avg) && <em data-dir={dir(g.avg)}>{signedPct(g.avg)}</em>}</div>}
             {g.items.map(item => {
               const has = pricedItem(item);
-              const stale = greyAll || item.quoteStatus !== 'VALID';
+              const lastClose = item.quoteStatus === 'LAST_CLOSE';
+              const stale = greyAll || (item.quoteStatus !== 'VALID' && !lastClose);
+              const value = !has ? 'no quote' : lastClose ? rupees(item.currentPrice) : signedPct(item.dayChangePct);
+              const ariaValue = !has ? 'no quote' : lastClose ? `last close ${rupees(item.currentPrice)} · ${signedPct(item.dayChangePct)}` : signedPct(item.dayChangePct);
+              const tickValue = !has ? null : lastClose ? item.currentPrice : item.dayChangePct;
               return (
                 <button key={item.symbol} type="button" className={styles.tile} data-stale={(has && stale) || undefined} data-missing={!has || undefined}
                   style={has ? {background: moveTint(item.dayChangePct, stale)} : undefined} onClick={() => onOpen(item.symbol)}
                   title={`${item.symbol} · ${item.sector}`}
-                  aria-label={`${item.symbol} ${has ? signedPct(item.dayChangePct) : 'no quote'}, ${item.sector}${frozen ? ', frozen in the closing auction' : ''}. Open research.`}>
+                  aria-label={`${item.symbol} ${ariaValue}, ${item.sector}${frozen ? ', frozen in the closing auction' : ''}. Open research.`}>
                   <span className={styles.tileSym}>{item.symbol}</span>
-                  <LiveValue className={styles.tilePct} value={has ? item.dayChangePct : null} direction={dir(item.dayChangePct)}>{has ? signedPct(item.dayChangePct) : 'no quote'}</LiveValue>
+                  <LiveValue className={styles.tilePct} value={tickValue} direction={dir(item.dayChangePct)}>{value}</LiveValue>
                 </button>
               );
             })}
