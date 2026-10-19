@@ -207,7 +207,7 @@ function DashboardLive({config}) {
   const intervals = dashboardPollIntervals(phaseId);
   const insight = useInsightIndices(intervals.indices);
   const catalogue = useIndexCatalogue();
-  const universe = useIndexUniverse(selected, intervals.companies);
+  const universe = useIndexUniverse(selected, intervals.companies) || {name: '', items: [], indexQuote: null, status: 'LOADING', source: '', error: ''};
   const [lastCloseCache, setLastCloseCache] = useState(readLastCloseCache);
   const monitor = useMonitor();
   const riskDay = useRiskDay();
