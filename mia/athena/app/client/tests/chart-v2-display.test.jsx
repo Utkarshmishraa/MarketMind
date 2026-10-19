@@ -116,11 +116,11 @@ describe('T-521 price lines do not accumulate or double across repaints', () => 
     expect(() => paintPriceLines(s, stale, LINES, SHOW_DEFAULT)).not.toThrow();
     expect(s.live).toHaveLength(LINES.length);
   });
-  it('the live chart creates its price lines only through paintPriceLines and markers only through drawnMarkers', () => {
+  it('the live chart creates price lines through paintPriceLines and combines trade markers with session dividers', () => {
     const src = readFileSync(path.join(here, '../components/chart-v2/ChartV2.jsx'), 'utf8');
     expect(src.match(/createPriceLine/g) || []).toHaveLength(0);
     expect(src).toMatch(/linesRef\.current = paintPriceLines\(s\.candle, linesRef\.current, dd\.lines, show, dd\.closed\.at\(-1\)\?\.close\)/);
-    expect(src).toMatch(/setMarkers\(drawnMarkers\(dd\.markers, show\)\)/);
+    expect(src).toMatch(/setMarkers\(\[\.\.\.drawnMarkers\(dd\.markers, show\), \.\.\.dividers\]\)/);
   });
 });
 
