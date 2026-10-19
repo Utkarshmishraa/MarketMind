@@ -77,11 +77,6 @@ export async function mockBackends(page: Page, monitor = MONITOR) {
   await page.route('**/mia-backend/orchestrator/api/orchestrator/alerts/acks*', route => route.fulfill(json({acks: []})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-budget*', route => route.fulfill(json({daily_budget_rupees: null, one_r: null, confirmed: false, equity: 300000, live_cash: 152340.5})));   // T-882 facts-only shape
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({daily_budget: null, one_r: null, used: 2210.4, open_risk: 2210.4, used_pct: null})));   // T-882 facts-only shape
-  // The persistent shell starts its own status polls on holiday routes too; keep every request mocked.
-  await page.route('**/mia-backend/orchestrator/api/orchestrator/session/mode*', route => route.fulfill(json({mode: 'SHADOW', session: 'HOLIDAY', trading_day: false, calendar_verified: true, label: 'HOLIDAY', schedule: {verified: true, new_alerts_allowed: false}})));
-  await page.route('**/mia-backend/athena/broker/kite/status*', route => route.fulfill(json({connected: true, hasCredentials: true, tokenExpired: false, tokenUnverified: false})));
-  await page.route('**/api/data-sources*', route => route.fulfill(json({selection: {market_data: 'KITE'}})));
-  await page.route('**/mia-backend/orchestrator/api/orchestrator/settings-overview*', route => route.fulfill(json({settings: []})));
   await page.route('**/mia-backend/athena/session/today*', route => route.fulfill(json({checks: [
     {name: 'Zerodha session', status: 'PASS'}, {name: 'Services', status: 'PASS'}, {name: 'Market data', status: 'PASS'},
     {name: 'Orchestrator', status: 'PASS'}, {name: 'Tracker sync', status: 'PASS'}, {name: 'Alerts', status: 'WARN'}]})));
