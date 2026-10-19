@@ -177,8 +177,9 @@ test('chart subscribes to Kite WebSocket ticks and paints the live forming bar',
   await expect(page.getByTestId('chart-v2-last-price')).toContainText('123.45');
   await expect(page.getByTestId('chart-v2-stream-status')).toHaveText('Kite stream · LIVE');
   await expect(page.getByTestId('chart-v2-frame')).toHaveAttribute('data-live-candle', String(sec('11:40:00')));
-  const streamUrl = await page.evaluate(() => (window as any).__miaSseUrls.find((url: string) => url.includes('/api/zerodha/prices/stream')));
-  expect(new URL(streamUrl, BASE_URL).searchParams.get('symbols')).toBe('NFO:NIFTY26O1325200CE');
+  // T-1107: the underlying pane opens its own stream (NSE:NIFTY) too; the main chart's stream is the option's
+  const streams = await page.evaluate(() => (window as any).__miaSseUrls.filter((url: string) => url.includes('/api/zerodha/prices/stream')));
+  expect(streams.map((url: string) => new URL(url, BASE_URL).searchParams.get('symbols'))).toContain('NFO:NIFTY26O1325200CE');
 });
 
 test('indices stay above collapsible ideas and trades; an option idea shows both charts inline', async ({page}) => {
