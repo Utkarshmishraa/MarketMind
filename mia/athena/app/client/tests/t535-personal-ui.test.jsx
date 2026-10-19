@@ -17,7 +17,7 @@ describe('T-535 Personal trades v1 audit fixes', () => {
     expect(text(html)).toContain('Today');
     expect(text(html)).toContain('This month');
     const css = source('../components/personal/PersonalTrades.module.css');
-    expect(css).toMatch(/\.kpis\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit, minmax\(min\(100%, 150px\), 1fr\)\)/);
+    expect(css).toMatch(/\.kpis\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit, minmax\(min\(100%, 140px\), 1fr\)\)/);
     expect(css).toMatch(/\.kpis\s*>\s*\.kpi\s*\{[^}]*height:\s*100%/);
     expect(css).toMatch(/\.kpi small\s*\{[^}]*-webkit-line-clamp:\s*2/);
     expect(html).toContain('Given back from today');
