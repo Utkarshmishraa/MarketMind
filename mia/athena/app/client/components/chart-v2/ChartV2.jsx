@@ -31,8 +31,16 @@ const IDEAS_POLL_MS = 60_000;
 // a minute to show. The Tracker read is a local database read (the Tracker alone reads Kite, through Athena).
 export const POSITIONS_POLL_MS = PERSONAL_POLL_ACTIVE_MS;
 
-async function getJson(url, signal) {
-  const res = await fetch(url, { cache: 'no-store', signal });
+// T-1105 (owner 19 Oct 09:38 "charts are just loading one candle and not showing anything on scroll"): loadOlder passed
+// HISTORY_TIMEOUT_MS (a number) as the signal since 58d060ee (16 Oct), so fetch threw "Failed to convert value to
+// 'AbortSignal'" and older candles never loaded. A number is now a time limit; an AbortSignal is used as given.
+export function fetchSignal(signalOrTimeout) {
+  if (typeof signalOrTimeout === 'number' && Number.isFinite(signalOrTimeout)) return AbortSignal.timeout(signalOrTimeout);
+  return signalOrTimeout && typeof signalOrTimeout === 'object' && 'aborted' in signalOrTimeout ? signalOrTimeout : undefined;
+}
+
+async function getJson(url, signalOrTimeout) {
+  const res = await fetch(url, { cache: 'no-store', signal: fetchSignal(signalOrTimeout) });
   const json = res.headers.get('content-type')?.includes('application/json');
   const body = json ? await res.json() : null;
   if (!res.ok) throw new Error(typeof body?.detail === 'string' ? body.detail : `HTTP ${res.status}`);
