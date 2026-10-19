@@ -101,7 +101,7 @@ details.settingsGroup > summary h3 { flex: 1; text-align: left; font-size: 13px;
 /* T-1075 (owner 19 Oct: "not able to scroll ... data down there"): a <details> card clipped its body (overflow hidden)
    while the body grew to its full height (a <details> does not give its content a flex height), so the end of the
    nightly-jobs list (~260 px at 1920x911) could not be reached. Cards now grow with their content and the page scrolls. */
-.sections { align-items: start; }
+.sections { flex: none; align-items: start; }   /* height follows the content (it was squeezed to the leftover screen height: phone readiness card 2 px tall) */
 .card { overflow: visible; }
 .card > .body { overflow: visible; max-height: none; }   /* also on phones (the 50vh cap let content spill over the next card) */
 .column > .card:last-child { flex: none; }
