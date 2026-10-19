@@ -68,6 +68,10 @@ for (const [width, height] of [[1366, 768], [1673, 908]]) {
     await page.goto('/portfolio');
     const kiteRows = page.getByTestId('kite-holdings-table').locator('tbody tr');
     await expect(kiteRows).toHaveCount(2);
+    expect(await kiteRows.nth(1).evaluate(row => {
+      const panel = row.closest('[data-testid="kite-holding-tiles"]');
+      return row.getBoundingClientRect().bottom <= panel.getBoundingClientRect().bottom;
+    })).toBe(true);
     const analyze = page.getByRole('button', {name: 'Analyze RELIANCE', exact: true});
     await expect(analyze).toBeVisible();
     await expect(page.getByText('Kite WebSocket is disconnected — holding prices may be stale until it reconnects.', {exact: true})).toBeVisible();

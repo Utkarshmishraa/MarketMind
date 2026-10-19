@@ -85,7 +85,7 @@
 .oneScreenSection .metrics { flex: 0 0 auto; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 0 0 6px; }
 .oneScreenSection .toolbar { flex: 0 0 auto; flex-wrap: nowrap; overflow-x: auto; margin: 0 0 6px; gap: 6px; }
 .oneScreenSection .toolbar > button { white-space: nowrap; }
-.portfolioContent { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(180px, .9fr) minmax(0, 1.1fr); gap: 8px; overflow: hidden; }
+.portfolioContent { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(260px, 1.2fr) minmax(0, .8fr); gap: 8px; overflow: hidden; }
 .portfolioContent:has(.emptyLine) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
 .importedPanel { min-width: 0; min-height: 0; overflow: auto; scrollbar-width: thin; }
 .importedPanel:has(.emptyLine) { display: block; overflow: visible; }
