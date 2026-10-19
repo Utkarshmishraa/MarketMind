@@ -351,3 +351,5 @@ slate metric surfaces and amber caution text. legacy-settings-1366x768 and -1673
 show the actual Broker Connections component on shared slate surfaces, muted text and
 blue account action; UTF-8 punctuation and icon render correctly. These are new baseline
 coverage for the four older components, not a refresh to hide any existing layout diff.
+
+T-1094 (19 Oct 2026): Dashboard screenshots change only where positive “From the desk” values now include the required leading + sign; all layout and fixture values stay unchanged.

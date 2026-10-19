@@ -299,7 +299,7 @@ describe('UNAVAILABLE paths', () => {
     expect(v.reason).toBe('RELIANCE OCT 1420 CE has no stop, so the loss if every stop fills is not known');
     expect(openRiskView(monitor, { riskDay: { open_risk: null, unavailable: { used: 'charges unknown on X' } } }).reason).toBe('charges unknown on X');
     const ok = openRiskView(monitor, { riskDay: rd });
-    expect(ok.main).toBe('₹1,794.00');
+    expect(ok.main).toBe('+₹1,794.00');
     expect(ok.sub).toBe('loss if every open stop fills, from entry, charges and slippage included');
     expect(JSON.stringify([v, ok])).not.toMatch(/UNKNOWN|acct|account R|budget|1R|%/);
   });
@@ -309,7 +309,7 @@ describe('UNAVAILABLE paths', () => {
       legs: [{ name: 'NIFTY 13th w OCT 22200 CE', pnl_at_stop: -8563.48, current_stop: 214.3 }] };
     const live = { ...monitor, active: [{ display_name: 'NIFTY 13th w OCT 22200 CE', stop: 119, current_stop: 214.3, closing: false }] };
     const v = openRiskView(live, { riskDay: rd });
-    expect(v.main).toBe('₹8,563.48');
+    expect(v.main).toBe('+₹8,563.48');
     expect(v.value).toBe(8563.48);
     expect(v.source).toBe('GET /api/orchestrator/risk-day');
     expect(POLL_PATHS.riskDay).toBe('/api/orchestrator/risk-day');   // the page polls the same endpoint as the desk
