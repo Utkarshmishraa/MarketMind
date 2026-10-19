@@ -124,10 +124,12 @@ function TimeframeWhy({ range }) {
   );
 }
 
-function IndicatorsCard({ indOn, onToggle, onAllOff, rules, why }) {
-  const reasonFor = id => (id === 'volume' ? rules.volume : id === 'vwap' ? (rules.vwap.ok ? rules.other : rules.vwap) : rules.other);
+function IndicatorsCard({ indOn, onToggle, onAllOff, rules, why, indexSeries }) {
+  const reasonFor = id => indexSeries && (id === 'volume' || id === 'vwap')
+    ? {ok: false, reason: 'indices have no traded volume'}
+    : (id === 'volume' ? rules.volume : id === 'vwap' ? (rules.vwap.ok ? rules.other : rules.vwap) : rules.other);
   const whyKey = id => (id.startsWith('ema') ? 'ema' : id);
-  const reasons = [...new Set(INDICATORS.map(i => reasonFor(i.id)).filter(r => !r.ok).map(r => r.reason))];
+  const reasons = indexSeries ? [] : [...new Set(INDICATORS.map(i => reasonFor(i.id)).filter(r => !r.ok).map(r => r.reason))];
   return (
     <section className={styles.card} aria-labelledby="chart-v2-ind">
       <h2 id="chart-v2-ind" className={styles.cardHead}>Indicators <span className={styles.dim}>closed candles only</span></h2>
@@ -137,7 +139,9 @@ function IndicatorsCard({ indOn, onToggle, onAllOff, rules, why }) {
           return (
             <li key={i.id}>
               <button type="button" className={styles.chip} aria-pressed={!!indOn[i.id] && r.ok} aria-disabled={r.ok ? undefined : 'true'}
-                data-off={r.ok ? undefined : 'true'} data-ind={i.id} onClick={() => { if (r.ok) onToggle(i.id); }}>
+                data-off={r.ok ? undefined : 'true'} data-ind={i.id}
+                title={indexSeries && (i.id === 'volume' || i.id === 'vwap') ? 'indices have no traded volume' : undefined}
+                onClick={() => { if (r.ok) onToggle(i.id); }}>
                 <i className={styles.swatch} style={{ borderTopColor: i.color }} />{i.label}{r.ok ? '' : ' (unavailable)'}
               </button>
               {(i.id === 'ema9' || !i.id.startsWith('ema')) && <Why label={i.label} text={why[whyKey(i.id)]} />}
@@ -325,7 +329,7 @@ export function ChartV2View(p) {
           </div>
         </section>
         <aside className={`${styles.context} ${styles.side}`} aria-label="Context" data-side="context">
-          <IndicatorsCard indOn={p.indOn} onToggle={p.onToggleInd} onAllOff={p.onAllOff} rules={d.rules} why={why} />
+          <IndicatorsCard indOn={p.indOn} onToggle={p.onToggleInd} onAllOff={p.onAllOff} rules={d.rules} why={why} indexSeries={d.indexSeries} />
           <LevelsCard trendReason={d.trend?.reason || ''} groupsOn={p.groupsOn} show={show} onToggle={p.onToggleGroup} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
           <OnSymbolCard view={view} fills={d.fills} fillsAsOfText={d.fillsAsOf} symbolIdeas={p.symbolIdeas || []}
             lastPrice={d.lastPrice} />
