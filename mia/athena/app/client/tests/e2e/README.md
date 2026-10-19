@@ -351,3 +351,6 @@ slate metric surfaces and amber caution text. legacy-settings-1366x768 and -1673
 show the actual Broker Connections component on shared slate surfaces, muted text and
 blue account action; UTF-8 punctuation and icon render correctly. These are new baseline
 coverage for the four older components, not a refresh to hide any existing layout diff.
+
+T-1093 (20 Oct 2026): refreshed 10 Trades captures after removing the obsolete Current page link and tinting the
+Reconcile chip with its semantic state; inspected the 1366x768 Trades view, with fixture data and layout unchanged.
