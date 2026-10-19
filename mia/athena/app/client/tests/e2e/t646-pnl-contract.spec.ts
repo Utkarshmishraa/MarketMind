@@ -56,6 +56,8 @@ test('T-646 Personal trades v1 consumes the Tracker contract, including square-o
 test('T-646 Personal trades v2 consumes the same Tracker contract', async ({page}) => {
   await mockBackends(page);
   await page.goto('/personal-trades?pt=v2');
+  await page.getByTestId('closed-toggle').click();
+  await page.getByTestId('trade-row').filter({hasText: 'NIFTY OCT 25000 CE'}).click();
   await page.getByText('P&L contract bases').click();
   const contract = page.getByTestId('pnl-contract');
   await expect(contract).toContainText('₹1,500.00');

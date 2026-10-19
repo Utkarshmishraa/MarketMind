@@ -57,6 +57,8 @@ async function open(page: Page, trades: unknown) {
   await page.route('**/mia-backend/tracker/api/tracker/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'MARKET_CLOSED', label: 'market closed (simulated)'}})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, realised_net: -1180, open_risk: 0, used: 0, legs: []})));
   await page.goto('/personal-trades?pt=v2');
+  await page.getByTestId('closed-toggle').click();
+  await page.getByTestId('trade-row').filter({hasText: 'IEX OCT 107 PE'}).click();
 }
 
 test('T-977 the trade review shows the exit lesson, the entry lesson and the orders against the book', async ({page}) => {

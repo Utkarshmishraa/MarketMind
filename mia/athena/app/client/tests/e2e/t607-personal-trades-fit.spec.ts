@@ -93,6 +93,11 @@ async function open(page: Page, width: number, height: number, path = '/personal
   await page.clock.setFixedTime(NOW);
   await mockBackends(page, status);
   await page.goto(path);
+  if (path === '/personal-trades?pt=v2') {
+    const longOpen = page.getByTestId('trade-row').filter({hasText: '71500 PE'});
+    await expect(longOpen).toBeVisible({timeout: 30_000});
+    await longOpen.click();
+  }
   await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});   // dev-only error overlay
 }
 
@@ -165,7 +170,7 @@ for (const [width, height] of SIZES) {
     await expect(page.getByTestId('trade-file')).toBeVisible({timeout: 60_000});
     await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('71500 PE');
     await expect(page.locator('[data-chip="mode"]')).toContainText('SHADOW', {timeout: 30_000});
-    await expect(page.getByTestId('closed-toggle')).toContainText('Closed (10)');
+    await expect(page.getByTestId('closed-toggle')).toContainText('History · Closed (10)');
     await expect(page.getByTestId('closed-toggle')).toContainText('net +₹29,305.00');
     await expect(page.getByTestId('strip-realised')).toContainText('+₹2,930.50');
     await expect(page.getByTestId('trade-file')).toContainText('+₹88.00');
