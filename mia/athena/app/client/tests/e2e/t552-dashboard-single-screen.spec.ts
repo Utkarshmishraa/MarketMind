@@ -475,6 +475,7 @@ for (const state of [
     await page.route('**/api/shell/context', route => route.continue());
     await page.goto('/dashboard');
     const main = page.locator('main[data-layout="one-screen"]');
+    if (!(await main.getByTestId('kite-age').count())) console.log(`[T-552 ${state.name}] rendered body: ${await page.locator('body').innerText()}`);
     await expect(main.getByTestId('kite-age')).toContainText('Kite indices');
     await expect(main.getByTestId('phase-pill')).toHaveCount(0);
     await expect(main).not.toContainText(/\b[DT]-\d{3}\b/);
