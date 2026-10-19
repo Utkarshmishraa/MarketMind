@@ -314,7 +314,7 @@ describe('UNAVAILABLE paths', () => {
     expect(v.source).toBe('GET /api/orchestrator/risk-day');
     expect(POLL_PATHS.riskDay).toBe('/api/orchestrator/risk-day');   // the page polls the same endpoint as the desk
   });
-  it('your day, readiness, breadth and events read UNAVAILABLE when their source is missing', () => {
+  it('your day, readiness and breadth show unavailable; events use plain fallback copy', () => {
     expect(yourDayView(null, 'timed out')).toEqual({ main: 'UNAVAILABLE', sub: 'timed out' });
     expect(yourDayView(monitor)).toMatchObject({ main: '−₹331.96', sub: 'realised net · open +₹356.75 gross' });
     expect(yourDayView({ closed_today: { day: { trades: 1, closed_net: -1 } } }).main).toBe('UNAVAILABLE: no Tracker contract rows');
@@ -327,7 +327,7 @@ describe('UNAVAILABLE paths', () => {
     expect(page(ist(D, '11:00:00'), { today: { data: null, error: 'HTTP 502' } }).view.readiness.text).toBe('System UNAVAILABLE · HTTP 502');
     expect(breadthView({ data: {} }).main).toBe('UNAVAILABLE');
     expect(eventsView(null, 'timed out').text).toBe('Events unavailable');
-    expect(eventsView({ calendar: { events_today: [] } }).text).toContain('does not mean "safe"');
+    expect(eventsView({ calendar: { events_today: [] } }).detail).toContain('does not mean "safe"');
   });
   it('the page renders UNAVAILABLE with reasons when the desk and the index feed are down', () => {
     const { html } = page(ist(D, '11:00:00'), { monitor: { data: null, error: 'HTTP 503' }, insight: { data: null, error: 'Kite session expired' } });
