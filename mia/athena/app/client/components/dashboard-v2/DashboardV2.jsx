@@ -247,8 +247,8 @@ function DashboardLive({config}) {
   const liveToday = universe.items.some(item => item.quoteStatus === 'VALID' && istNow(item.quoteTimestamp)?.date === phase.date);
   const cached = lastCloseCache.indices[universe.name];
   const directCloseRows = closeRowsFor(universe.items, phase.closeOf, true);
-  const closeSnapshot = cached?.date === phase.closeOf && Array.isArray(cached.items) && cached.items.length ? cached
-    : directCloseRows.length ? {date: phase.closeOf, items: directCloseRows} : null;
+  const closeSnapshot = phase.closeOf && cached?.date === phase.closeOf && Array.isArray(cached.items) && cached.items.length ? cached
+    : phase.closeOf && directCloseRows.length ? {date: phase.closeOf, items: directCloseRows} : null;
   const showLastClose = PRE_PHASES.has(phaseId) && !liveToday && closeSnapshot?.date && closeSnapshot.items.length > 0;
   const displayUniverse = showLastClose ? {
     ...universe,
