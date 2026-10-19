@@ -35,7 +35,7 @@ describe('Portfolio currency access', () => {
     expect(html).toContain('>12<');            // quantities
     expect(html).toContain('>40<');
     expect(html).toContain('+10.00%');         // net change %
-    expect(html).toContain('-0.50%');          // day change %
+    expect(html).toContain('−0.50%');          // day change %
     expect(html).toContain('+5.00%');          // total P&L as %
   });
 
