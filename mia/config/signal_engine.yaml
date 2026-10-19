@@ -44,7 +44,7 @@ clock:
   max_skew_s: 15
 gateway:
   mode: observe               # observe = record + show only, NO inbox item | submit = approvable ideas (user decision)
-  url: http://127.0.0.1:8001/api/orchestrator/signals/intraday
+  url: http://orchestrator:8001/api/orchestrator/signals/intraday
   max_ideas_per_session: 3    # UNCALIBRATED
   max_signal_age_min: 5
   retries: 3

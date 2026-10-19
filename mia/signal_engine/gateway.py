@@ -27,6 +27,11 @@ FAMILY = "INTRADAY_44EMA_PULLBACK"
 # submitted, whatever gateway.mode says, until a strategy is APPROVED with an owner approval (none is).
 RESEARCH_FAMILIES = ("S01_ORB", "S02_TREND_PULLBACK", "S03_VOL_COMPRESSION")
 _LOOPBACK = {"127.0.0.1", "localhost", "::1", "[::1]"}
+# Docker Compose DNS names are accepted only for services that belong to this
+# stack. Keep this list explicit: a configurable URL must never become an
+# arbitrary external delivery target.
+_STACK_SERVICE_HOSTS = {"orchestrator"}
+_ALLOWED_GATEWAY_HOSTS = _LOOPBACK | _STACK_SERVICE_HOSTS
 RETRY_BACKOFF_S = 2.0
 log = logging.getLogger(__name__)
 
@@ -69,7 +74,7 @@ class Gateway:
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.sleep = sleep or asyncio.sleep
         host = (urlsplit(cfg.gateway.url).hostname or "").lower()
-        self.url_ok = host in _LOOPBACK
+        self.url_ok = host in _ALLOWED_GATEWAY_HOSTS
         self.stats = {"delivered": 0, "failed": 0, "last_delivery": None, "last_error": None}
 
     async def aclose(self) -> None:
@@ -105,7 +110,7 @@ class Gateway:
         gw = self.cfg.gateway
         if not self.url_ok:
             self.stats["failed"] += 1
-            result = {"delivery": "REFUSED", "response": {"reason": "gateway.url must be a loopback address"}, "attempts": 0}
+            result = {"delivery": "REFUSED", "response": {"reason": "gateway.url host is not an allowed local or stack service"}, "attempts": 0}
             self._remember(sig, result["delivery"], result["response"])
             return result
         payload = signal_to_payload(sig, self.cfg)
