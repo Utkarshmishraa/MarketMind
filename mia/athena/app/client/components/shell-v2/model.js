@@ -152,39 +152,40 @@ export function istClock(iso) {
 export function kiteView({kite, machine, phase, stamps, staleSeconds, now}) {
   if (machine === 'dev') return {text: 'dev PC · never logs in to Kite', short: 'dev PC · no Kite', tone: 'info', kind: 'dev'};
   if (kite === undefined) return {text: 'Kite …', short: 'Kite …', tone: 'info', kind: 'checking'};
-  if (kite === null) return {text: 'Kite ? (status unreadable)', short: 'Kite ?', tone: 'action', kind: 'unknown'};
+  if (kite === null) return {text: 'Kite status unreadable', short: 'Kite status unreadable', tone: 'action', kind: 'unknown'};
   if (kite.connected) {
     const oldest = oldestStamp(stamps);
     const age = oldest ? ageSeconds(oldest, now) : null;
     const reading = timestampAge(oldest, now);
     const skew = reading.title ? {title: reading.title} : {};
     const pid = phase?.id;
+    const since = istClock(kite.connectedSince);
+    const connected = since ? `Kite connected · ${since}` : 'Kite connected';
     if (phase?.afterClose || pid === 'CLOSED' || pid === 'POST_MARKET') {
       // T-913: the F&O close of the day's schedule era (15:40 since 3 Aug 2026), never the old constant 15:30
       const close = Array.isArray(phase?.times?.foCont) ? hmText(phase.times.foCont[1]) : '';
       return close
-        ? {text: `Kite logged in · closed · last ${close}`, short: `closed · ${close}`, tone: 'info', kind: 'closed', age, ...skew}
-        : {text: 'Kite logged in · closed · close time UNAVAILABLE (session schedule)', short: 'closed', tone: 'info', kind: 'closed', age, ...skew};
+        ? {text: `Kite logged in · closed · last ${close}`, short: connected, tone: 'info', kind: 'closed', age, ...skew}
+        : {text: 'Kite logged in · closed · close time UNAVAILABLE (session schedule)', short: connected, tone: 'info', kind: 'closed', age, ...skew};
     }
-    if (age === null) return {text: 'Kite logged in · quote age UNAVAILABLE', short: 'Kite · age UNAVAILABLE', tone: 'info', kind: 'ok'};
-    if (pid === 'AUCTION') return {text: 'Kite logged in · quotes frozen (auction)', short: 'Kite · frozen', tone: 'info', kind: 'frozen', age, ...skew};
+    if (age === null) return {text: 'Kite logged in · quote age unavailable', short: connected, tone: 'info', kind: 'ok'};
+    if (pid === 'AUCTION') return {text: 'Kite logged in · quotes frozen (auction)', short: connected, tone: 'info', kind: 'frozen', age, ...skew};
     if (AFTER.has(pid)) {
       const when = pid === 'EARLY' || pid === 'PREOPEN' ? 'before the open' : 'market closed';
-      return {text: `Kite logged in · last quotes ${ageText(age)} old (${when})`, short: `Kite · ${ageText(age)} old`, tone: 'info', kind: 'closed', age, ...skew};
+      return {text: `Kite logged in · last quotes ${ageText(age)} old (${when})`, short: connected, tone: 'info', kind: 'closed', age, ...skew};
     }
     const limit = Number.isFinite(staleSeconds) && staleSeconds > 0 ? staleSeconds : null;
-    if (limit === null) return {text: `Kite logged in · quotes ${ageText(age)} · stale limit UNAVAILABLE`, short: `Kite · ${ageText(age)} · limit ?`, tone: 'action', kind: 'stale', age, ...skew};
+    if (limit === null) return {text: `Kite logged in · quotes ${ageText(age)} · stale limit unavailable`, short: `Kite · ${ageText(age)} · limit unavailable`, tone: 'action', kind: 'stale', age, ...skew};
     if (age > limit) return {text: `Kite logged in · quotes ${ageText(age)} · STALE (over ${limit} s)`, short: `Kite STALE ${ageText(age)}`, tone: 'action', kind: 'stale', age, ...skew};
     // T-839 (owner 16 Oct): the short chip counted the index-quote age (2-15 s, reset by every poll), which read as a
     // connection timer restarting on each page; with the login time known it shows that instead, steady across pages.
-    const since = istClock(kite.connectedSince);
-    if (since) return {text: `Kite logged in since ${since} IST · quotes ${ageText(age)}`, short: `Kite ✓ since ${since}`, tone: 'ok', kind: 'ok', age, since, ...skew};
-    return {text: `Kite logged in · quotes ${ageText(age)}`, short: `Kite · ${ageText(age)}`, tone: 'ok', kind: 'ok', age, ...skew};
+    if (since) return {text: `Kite connected · ${since} IST · quotes ${ageText(age)}`, short: connected, tone: 'ok', kind: 'ok', age, since, ...skew};
+    return {text: `Kite connected · quotes ${ageText(age)}`, short: connected, tone: 'ok', kind: 'ok', age, ...skew};
   }
   if (kite.tokenUnverified) return {text: 'Kite unverified (Kite unreachable)', short: 'Kite unverified', tone: 'action', kind: 'unverified'};
   if (kite.tokenExpired) {
     const live = phase && !['CLOSED', 'HOLIDAY', 'UNVERIFIED'].includes(phase.id);
-    return {text: `Kite expired (token ends ${KITE_TOKEN.expiresAt}) · log in on the live PC`, short: 'Kite EXPIRED', tone: live ? 'critical' : 'action', kind: 'expired'};
+    return {text: `Kite token expired at ${KITE_TOKEN.expiresAt} next day · log in on the live PC`, short: `Kite: log in (expired ${KITE_TOKEN.expiresAt})`, tone: live ? 'critical' : 'action', kind: 'expired'};
   }
   return {text: 'Kite not logged in · log in on the live PC', short: 'Kite not logged in', tone: 'action', kind: 'none'};
 }
@@ -201,18 +202,19 @@ export function dataSourcePill(selection) {
 
 /** The mode pill from the Orchestrator settings overview (read-only). "no orders" is a fixed fact of the system. */
 export function modeView(overview) {
-  if (!overview) return {text: 'mode not reported · no orders', short: 'mode ?', tone: 'action', mode: null, forwarding: 'unknown'};
+  if (!overview) return {text: 'Mode not reported · forwarding unknown · no orders', short: 'Mode not reported', phone: 'Mode not reported', tone: 'action', mode: null, forwarding: 'unknown'};
   const rows = buildControls({overview});
   const tm = rows.find((r) => r.id === 'trading-mode');
   const fwd = rows.find((r) => r.id === 'forwarding');
   const mode = tm && tm.value && tm.value !== 'not reported' ? String(tm.value).toUpperCase() : null;
   const forwarding = fwd?.state || 'unknown';
-  const fwdText = forwarding === 'off' ? 'OFF' : forwarding === 'on' ? 'ON' : '?';
+  const fwdText = forwarding === 'off' ? 'OFF' : forwarding === 'on' ? 'ON' : 'unknown';
   const safe = mode === 'SHADOW' && forwarding === 'off';
   // T-607: the one-row header shows the short form; forwarding is named whenever it is not the safe OFF
-  const short = safe ? mode : `${mode || 'mode ?'} · fwd ${fwdText}`;
-  return {text: `${mode || 'mode ?'} · forwarding ${fwdText} · no orders`, short,
-    phone: `${mode || 'mode ?'} · fwd ${fwdText}`, tone: safe ? 'info' : 'action', mode, forwarding};
+  const modeText = mode || 'Mode not reported';
+  const short = safe ? mode : `${modeText} · fwd ${fwdText}`;
+  return {text: `${modeText} · forwarding ${fwdText} · no orders`, short,
+    phone: `${modeText} · fwd ${fwdText}`, tone: safe ? 'info' : 'action', mode, forwarding};
 }
 
 /** T-607: the phase pill's short form for the one-row header (the head of the label, e.g. "IN SESSION", "UNVERIFIED"). */
