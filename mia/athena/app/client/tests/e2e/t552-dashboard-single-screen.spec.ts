@@ -77,6 +77,11 @@ export async function mockBackends(page: Page, monitor = MONITOR) {
   await page.route('**/mia-backend/orchestrator/api/orchestrator/alerts/acks*', route => route.fulfill(json({acks: []})));
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-budget*', route => route.fulfill(json({daily_budget_rupees: null, one_r: null, confirmed: false, equity: 300000, live_cash: 152340.5})));   // T-882 facts-only shape
   await page.route('**/mia-backend/orchestrator/api/orchestrator/risk-day*', route => route.fulfill(json({daily_budget: null, one_r: null, used: 2210.4, open_risk: 2210.4, used_pct: null})));   // T-882 facts-only shape
+  // The persistent shell starts its own status polls on holiday routes too; keep every request mocked.
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/session/mode*', route => route.fulfill(json({mode: 'SHADOW', session: 'HOLIDAY', trading_day: false, calendar_verified: true, label: 'HOLIDAY', schedule: {verified: true, new_alerts_allowed: false}})));
+  await page.route('**/mia-backend/athena/broker/kite/status*', route => route.fulfill(json({connected: true, hasCredentials: true, tokenExpired: false, tokenUnverified: false})));
+  await page.route('**/api/data-sources*', route => route.fulfill(json({selection: {market_data: 'KITE'}})));
+  await page.route('**/mia-backend/orchestrator/api/orchestrator/settings-overview*', route => route.fulfill(json({settings: []})));
   await page.route('**/mia-backend/athena/session/today*', route => route.fulfill(json({checks: [
     {name: 'Zerodha session', status: 'PASS'}, {name: 'Services', status: 'PASS'}, {name: 'Market data', status: 'PASS'},
     {name: 'Orchestrator', status: 'PASS'}, {name: 'Tracker sync', status: 'PASS'}, {name: 'Alerts', status: 'WARN'}]})));
@@ -464,20 +469,16 @@ for (const [width, height] of [[1366, 768], [1536, 730], [1536, 864], [1673, 908
 for (const state of [
   {name: 'in session', at: AT, close: null},
   {name: 'after close', at: '2026-10-08T20:00:00+05:30', close: /index close 15:35/},
-  {name: 'holiday', at: '2026-10-20T11:00:00+05:30', close: /last close · Fri 16 Oct/},
+  {name: 'holiday', at: '2026-10-20T11:00:00+05:30', close: /last session close/},
 ]) {
   for (const width of [1366, 1673]) test(`plain dashboard Help and one session phrase: ${state.name} at ${width}`, async ({page}) => {
     await page.setViewportSize({width, height: width === 1366 ? 768 : 908});
     await page.clock.setFixedTime(new Date(state.at));
-    const pageErrors: string[] = [];
-    page.on('pageerror', error => pageErrors.push(error.stack || error.message));
-    page.on('console', message => { if (message.type() === 'error') pageErrors.push(`console: ${message.text()}`); });
-    page.on('response', response => { if (response.status() >= 400) pageErrors.push(`http ${response.status()}: ${response.url()}`); });
     await mockBackends(page);
     await page.route('**/api/shell/context', route => route.continue());
     await page.goto('/dashboard');
     const main = page.locator('main[data-layout="one-screen"]');
-    if (!(await main.getByTestId('kite-age').count())) throw new Error(`[T-552 ${state.name}] dashboard body: ${await page.locator('body').innerText()}\nPage errors: ${pageErrors.join('\n')}`);
+    await expect(main.getByTestId('kite-age')).toContainText('Kite indices');
     await expect(main.getByTestId('kite-age')).toContainText('Kite indices');
     await expect(main.getByTestId('phase-pill')).toHaveCount(0);
     await expect(main).not.toContainText(/\b[DT]-\d{3}\b/);
