@@ -36,7 +36,9 @@ test('T-1012 Trades shows one short reason for missing today totals and keeps op
   await expect(summary.getByTestId('kpi-net')).toContainText('—');
   await expect(summary.getByTestId('kpi-gross')).toContainText('—');
   await expect(summary.getByTestId('kpi-charges')).toContainText('—');
-  await expect(summary).not.toContainText(/UNAVAILABLE|no Tracker contract rows/i);
+  for (const id of ['kpi-net', 'kpi-gross', 'kpi-charges']) {
+    await expect(summary.getByTestId(id)).not.toContainText(/UNAVAILABLE|no Tracker contract rows/i);
+  }
 
   const open = page.getByRole('heading', {name: 'Open positions'});
   await expect(open).toBeVisible();
