@@ -314,13 +314,14 @@ export function stopRisk({riskDay, riskDayError} = {}) {
 }
 
 // ── Lanes, rows, filters ───────────────────────────────────────────────────────────────────────────────────────
-/** One list of trades: open legs (carried first), closed today, earlier. Closed rows keep today's event times. */
+/** Live open legs first; closed and expired legs are kept in History. */
 export function buildLanes({positions, trades, now = Date.now()} = {}) {
   const today = istDay(now);
   const items = Array.isArray(positions?.items) ? positions.items : [];
   const byId = Object.fromEntries(items.map(p => [p.id, p]));
-  const open = items.filter(p => p.status === 'OPEN').map(p => ({id: p.id, kind: 'open', p}));
-  const closedRows = (Array.isArray(trades?.items) ? trades.items : []).map(t => {
+  const openSort = (a, b) => (Date.parse(b.p.opened_at || b.p.entry_at) || 0) - (Date.parse(a.p.opened_at || a.p.entry_at) || 0);
+  const open = items.filter(p => String(p.status || '').toUpperCase() === 'OPEN').map(p => ({id: p.id, kind: 'open', p})).sort(openSort);
+  const closedRows = (Array.isArray(trades?.items) ? trades.items : []).filter(t => String(t?.status || 'CLOSED').toUpperCase() !== 'OPEN').map(t => {
     const live = byId[t.id];
     return {id: t.id, kind: 'closed', p: live ? {...t, events: live.events, time_facts: live.time_facts} : t};
   });
@@ -332,12 +333,13 @@ export function buildLanes({positions, trades, now = Date.now()} = {}) {
       gross_pnl: p.realised, stop, stop_source: source === 'USER' ? 'USER_AT_ENTRY' : source, net_pnl: null,
       net_pnl_reason: 'the closed-trades read has not returned this leg yet'}});
   }
-  const sortExit = (a, b) => (Date.parse(b.p.exit_at) || 0) - (Date.parse(a.p.exit_at) || 0);
+  const exitAt = row => row.p.exit_at || row.p.closed_at || row.p.expired_at;
+  const sortExit = (a, b) => (Date.parse(exitAt(b)) || 0) - (Date.parse(exitAt(a)) || 0);
   return {
     carried: open.filter(r => r.p.carried),
     open: open.filter(r => !r.p.carried),
-    closedToday: closedRows.filter(r => istDay(r.p.exit_at) === today).sort(sortExit),
-    earlier: closedRows.filter(r => istDay(r.p.exit_at) !== today).sort(sortExit),
+    closedToday: closedRows.filter(r => istDay(exitAt(r)) === today).sort(sortExit),
+    earlier: closedRows.filter(r => istDay(exitAt(r)) !== today).sort(sortExit),
   };
 }
 
@@ -351,7 +353,8 @@ export function positionSyncNotice(sync) {
   return 'Kite has not completed a successful positions read. An empty list does not confirm that no trades are open. Reconnect Kite in Settings, then use Sync now.';
 }
 
-export const allRows = lanes => [...lanes.carried, ...lanes.open, ...lanes.closedToday, ...lanes.earlier];
+export const allRows = lanes => [...lanes.open, ...lanes.carried].sort((a, b) => (Date.parse(b.p.opened_at || b.p.entry_at) || 0) - (Date.parse(a.p.opened_at || a.p.entry_at) || 0))
+  .concat(lanes.closedToday, lanes.earlier);
 /**
  * T-541: the folded "Closed (n) · net ₹x" header. Net is the sum of the trades' net after charges; trades without a net
  * are counted and named, never added as zero.
@@ -401,8 +404,8 @@ export function bandLine(strip, {afterClose = false} = {}) {
   const warn = parts.some(p => p.tone === 'act');
   return {parts, warn, title: parts.map(p => `${p.label} ${p.value}`).join(' · ')};
 }
-/** The row selected before the user picks one: the first open trade (carried first, as listed), else the first row. */
-export const defaultRow = lanes => [...lanes.carried, ...lanes.open][0] || allRows(lanes)[0] || null;
+/** Select the newest open trade by default; historical rows require an explicit user choice. */
+export const defaultRow = lanes => allRows(lanes).find(row => row.kind === 'open') || null;
 
 export const noStop = row => (row.kind === 'open' ? !isNum(row.p.risk_now?.stop) : !isNum(row.p.stop));
 export function matchesFilter(row, filter, ctx = {}) {

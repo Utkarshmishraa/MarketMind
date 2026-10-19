@@ -222,10 +222,10 @@ export function PersonalTradesView(props) {
   const selected = rows.find(r => r.id === selectedId) || null;
   const pick = list => list.filter(r => matchesFilter(r, filter, ctx));
   const counts = Object.fromEntries(FILTERS.map(([k]) => [k, rows.filter(r => matchesFilter(r, k, ctx)).length]));
-  // T-541: collapsed by default while any trade is open (expanded when nothing is open); the user's choice is kept
+  // History stays folded until the user opens it; keep that choice in this browser.
   const [closedPref, setClosedPref] = useState(null);
   useEffect(() => setClosedPref(readClosedOpen()), []);
-  const closedOpen = closedPref ?? !(lanes.open.length || lanes.carried.length);
+  const closedOpen = closedPref ?? false;
   const toggleClosed = () => { const next = !closedOpen; setClosedPref(next); writeClosedOpen(next); };
   // T-607: the summary band is open by default; folding it is remembered in this browser
   const [bandOpen, setBandOpen] = useState(true);
@@ -276,13 +276,13 @@ export function PersonalTradesView(props) {
           {errors.trades ? <p className={styles.crit} role="alert">Closed trades: {UNAVAILABLE} ({errors.trades})</p> : null}
         </div>
         <div className={styles.list} data-testid="pt-list">
-          {lanes.carried.length ? <Lane title="Open · carried" rows={pick(lanes.carried)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} /> : null}
           {loading ? <div className={styles.laneSkeleton} aria-label="Loading positions" data-testid="personal-list-skeleton">{Array.from({length: 3}, (_, i) => <i key={i} />)}</div> : <Lane title="Open now" rows={pick(lanes.open)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} />}
+          {lanes.carried.length ? <Lane title="Open · carried" rows={pick(lanes.carried)} ctx={ctx} selectedId={selectedId} onSelect={onSelect} viewed={viewed} /> : null}
           {!loading && !lanes.open.length && !lanes.carried.length && !errors.positions && !positionsNotice ? <p className={styles.empty}>No open positions. Nothing open right now, or Kite is not logged in on the live machine.</p> : null}
-          {/* T-541 (user 9 Oct: "close trades should be collapsable"): closed trades fold under one header */}
-          <button type="button" className={styles.groupHead} aria-expanded={closedOpen} aria-controls="pt-closed-group" onClick={toggleClosed} data-testid="closed-toggle">
+          {/* Closed and expired trades stay in History, folded under one header. */}
+          <button type="button" className={styles.groupHead} aria-label={`History: ${fmtInt(closedSum.count)} closed or expired trades`} aria-expanded={closedOpen} aria-controls="pt-closed-group" onClick={toggleClosed} data-testid="closed-toggle">
             <span aria-hidden="true">{closedOpen ? '▾' : '▸'}</span>
-            <span>Closed ({fmtInt(closedSum.count)})</span>
+            <span>History · Closed ({fmtInt(closedSum.count)})</span>
             <span className={styles.num} data-tone={tone(closedSum.net)} title={closedSum.title}>{closedSum.text}</span>
           </button>
           {closedOpen ? <div id="pt-closed-group" data-testid="closed-group">

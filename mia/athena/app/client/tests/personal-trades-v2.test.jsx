@@ -347,6 +347,14 @@ describe('the page: owner controls, strip, lanes', () => {
     expect(lanes.open.map(r => r.id)).toEqual(['T2', 'T3']);
     expect(lanes.closedToday.map(r => r.id)).toEqual(['C1', 'C2']);
   });
+  it('live rows put the newest open first and retain expired rows in newest-first history', () => {
+    const older = {...T2, id: 'OLDER', opened_at: at('09:10:00')};
+    const newer = {...T2, id: 'NEWER', opened_at: at('10:10:00')};
+    const expired = {...C1, id: 'EXPIRED', status: 'EXPIRED', exit_at: null, expired_at: at('11:00:00')};
+    const sorted = buildLanes({positions: {items: [older, newer]}, trades: {items: [C1, expired]}, now: NOW});
+    expect(sorted.open.map(r => r.id)).toEqual(['NEWER', 'OLDER']);
+    expect([...sorted.closedToday, ...sorted.earlier].map(r => r.id)).toEqual(['EXPIRED', 'C1']);
+  });
   it('open P&L header uses the same open-leg snapshot as the trade file, not the stale day aggregate', () => {
     const onlyOpen = {...T2, pnl: 143, unrealised: 143, gross_since_entry: 143};
     const strip = stripFigures({day: {...DAY, unrealised: 578.5, open_legs: 1}, positions: [onlyOpen], phone: false, now: NOW});
@@ -633,10 +641,10 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     expect(html).toMatch(/aria-label="Page controls"/);
     expect(html).toMatch(/aria-label="Status" data-testid="pt-status"/);
   });
-  it('default selection: the first open trade, else the first row', () => {
+  it('default selection: the newest open trade, never a closed history row', () => {
     const lanes = buildLanes({ positions: { items: [T2] }, trades: { items: [C1, C2] }, now: NOW });
     expect(defaultRow(lanes).id).toBe('T2');
-    expect(defaultRow(buildLanes({ positions: { items: [] }, trades: { items: [C1, C2] }, now: NOW })).id).toBe('C1');
+    expect(defaultRow(buildLanes({ positions: { items: [] }, trades: { items: [C1, C2] }, now: NOW }))).toBe(null);
     expect(defaultRow(buildLanes({}))).toBe(null);
   });
 });
@@ -657,11 +665,12 @@ describe('T-541 closed trades fold into one group', () => {
     expect(html).toMatch(/data-testid="trade-file"/);
     expect(text(html)).toMatch(/NIFTY 13th w OCT 25050 PE/);
   });
-  it('with nothing open: expanded by default', () => {
+  it('with nothing open: history stays folded until the user opens it', () => {
     const html = view([]);
-    expect(html).toMatch(/aria-expanded="true"[^>]*data-testid="closed-toggle"/);
-    expect(html).toMatch(/data-testid="closed-group"/);
-    expect((html.match(/data-testid="trade-row"/g) || []).length).toBe(2);
+    expect(html).toMatch(/aria-expanded="false"[^>]*data-testid="closed-toggle"/);
+    expect(html).toMatch(/History · Closed \(2\)/);
+    expect(html).not.toMatch(/data-testid="closed-group"/);
+    expect((html.match(/data-testid="trade-row"/g) || []).length).toBe(0);
   });
   it('a trade without a net is counted and named, never added as zero', () => {
     const rows = [{ p: C1 }, { p: { ...C2, net_since_entry: null, net_since_entry_reason: 'charges unknown' } }];
