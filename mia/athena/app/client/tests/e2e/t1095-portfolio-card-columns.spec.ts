@@ -36,9 +36,11 @@ for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
     await expect(emptyImport.locator('summary')).toHaveText('No imported holdings yet. Kite holdings stay separate.');
     await expect(emptyImport).not.toHaveAttribute('open', '');
 
-    const tableBox = await page.getByTestId('kite-holding-tiles').boundingBox();
-    const allocationBox = await page.getByTestId('kite-allocation').boundingBox();
-    expect(tableBox?.right).toBeLessThanOrEqual((allocationBox?.x ?? 0) + 1);
+    const tableBox = await table.boundingBox();
+    const allocationBox = await allocation.boundingBox();
+    expect(tableBox, 'the Kite table has measurable geometry').not.toBeNull();
+    expect(allocationBox, 'the allocation chart has measurable geometry').not.toBeNull();
+    expect(tableBox!.right).toBeLessThanOrEqual(allocationBox!.x + 1);
     await expect(table.locator('tbody tr').nth(0)).toContainText('3 shares');
     const upRow = table.locator('tbody tr').nth(0), downRow = table.locator('tbody tr').nth(1);
     await expect(upRow.getByTestId('kite-market-value')).toHaveText('Market value ₹375.00');
