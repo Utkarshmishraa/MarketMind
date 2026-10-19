@@ -327,7 +327,7 @@ describe('UNAVAILABLE paths', () => {
     expect(page(ist(D, '11:00:00'), { today: { data: null, error: 'HTTP 502' } }).view.readiness.text).toBe('System UNAVAILABLE · HTTP 502');
     expect(breadthView({ data: {} }).main).toBe('UNAVAILABLE');
     expect(eventsView(null, 'timed out').text).toBe('Events unavailable');
-    expect(eventsView({ calendar: { events_today: [] } }).detail).toContain('does not mean "safe"');
+    expect(eventsView({ calendar: { events_today: [] } }).detail).toContain('not a safety signal');
   });
   it('the page renders UNAVAILABLE with reasons when the desk and the index feed are down', () => {
     const { html } = page(ist(D, '11:00:00'), { monitor: { data: null, error: 'HTTP 503' }, insight: { data: null, error: 'Kite session expired' } });
