@@ -75,3 +75,18 @@ def test_the_index_option_chains_are_recorded_every_session(tmp_path):
     assert strikes[0] == 22650 and strikes[-1] == 23650           # 23150 +- 10 steps of 50
     assert all(c["expiry"] == "2026-10-20" for c in found.values())
     assert tool.index_chain_contracts(date(2026, 10, 17), tmp_path) == {}   # no snapshots that day
+
+
+def test_the_job_reports_its_result_to_the_batch_runner(tmp_path, monkeypatch):
+    # live 19 Oct 05:46: the runner logged "exited 0 but reported no result" because main() never called report()
+    import json
+    from batch_scheduler import result as batch_result
+    from replay_lab.tools import kite_archive
+    out = tmp_path / "result.json"
+    monkeypatch.setenv(batch_result.ENV, str(out))
+    monkeypatch.setattr(kite_archive, "write_day", lambda day, outbox: {"files": [{"dataset": "bars_1m", "rows": 5}], "core_ok": True})
+    assert kite_archive.main(["--date", "2026-10-16", "--outbox", str(tmp_path / "box")]) == 0
+    assert json.loads(out.read_text())["produced"] == 1
+    monkeypatch.setattr(kite_archive, "write_day", lambda day, outbox: {"files": [], "core_ok": False})
+    assert kite_archive.main(["--date", "2026-10-16", "--outbox", str(tmp_path / "box")]) == 1
+    assert json.loads(out.read_text())["produced"] == 0

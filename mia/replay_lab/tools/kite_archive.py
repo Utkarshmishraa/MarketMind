@@ -277,9 +277,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{day}: {len(kept)} datasets ({', '.join(kept)}); core {'OK' if manifest['core_ok'] else 'EMPTY'}")
         if not manifest["core_ok"]:
             failed.append(day)
+    # T-1066 (live 19 Oct 05:46: the scheduler logged "exited 0 but reported no result"): the batch runner's
+    # require_output needs the job's own result record; one archived day with core data counts as produced
+    from batch_scheduler.result import report
+    produced = len(days) - len(failed)
     if failed:
-        print(f"FAILED: no core market data recorded for {', '.join(failed)} (bars_1m and ticks both empty)")
+        detail = f"FAILED: no core market data recorded for {', '.join(failed)} (bars_1m and ticks both empty)"
+        report(produced, produced, len(days), detail=detail)
+        print(detail)
         return 1
+    report(produced, produced, len(days), detail=f"archived {produced} session(s) to {args.outbox}")
     return 0
 
 

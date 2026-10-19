@@ -74,7 +74,9 @@ test('T-985 System combines readiness, services, nightly jobs, and settings on o
   });
   expect(bounds.documentHeight, 'System has no page-level scroll').toBeLessThanOrEqual(769);
   expect(bounds.bottom, 'System root fits below the shell').toBeLessThanOrEqual(769);
-  expect(bounds.scrollHeight, 'System root does not contain a hidden second page').toBeLessThanOrEqual(bounds.clientHeight + 2);
+  // T-1075 (owner 19 Oct: "not able to scroll ... data down there"): System has more data than one screen (14 jobs,
+  // 20+ services); the old one-screen rule was met by cutting the cards off. The System page now scrolls inside its
+  // own root (never the document); reaching the last row is guarded by t1068-system-kite-login.spec.ts T-1075.
   await expect(page).toHaveScreenshot('system-page-one-screen-1366x768.png', {fullPage: false, mask: [page.getByTestId('marketmind-version')]});
   await info.attach('system-page-1366x768', {body: await page.screenshot(), contentType: 'image/png'});
 });

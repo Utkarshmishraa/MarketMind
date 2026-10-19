@@ -53,12 +53,20 @@ if ($hold.Held) {
 $before = @(Get-ChildItem -LiteralPath $snapRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object Name)
 $exit = 1
 $detail = ''
+# T-1073 (root cause of ok:false on 17, 18 and 19 Oct): docker compose writes progress ("Container ... Creating") to
+# stderr; captured with 2>&1 under 'Stop' the first such line became a terminating error, so this task stopped while
+# the restore drill was starting and no snapshot got DRILL_OK. The child's stderr is only recorded here; success is
+# judged from the files below, never from stderr or the exit code.
+$eap = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
 try {
     $out = & powershell -NoProfile -ExecutionPolicy Bypass -Command "& '$RunDockerScript' -Action snapshot -NoBuild" 2>&1 | ForEach-Object { "$_" }
     $exit = $LASTEXITCODE
     $detail = (@($out) | Where-Object { $_ -match 'error|fail|throw' } | Select-Object -Last 3) -join ' | '
 } catch {
     $detail = $_.Exception.Message
+} finally {
+    $ErrorActionPreference = $eap
 }
 # Success is judged from the files only: the new snapshot has COMPLETE (snapshot finished) and DRILL_OK (Run-Docker.ps1
 # writes it only after the restore drill passed), and no restore-drill-<stamp> copy is left. The child's exit code is
