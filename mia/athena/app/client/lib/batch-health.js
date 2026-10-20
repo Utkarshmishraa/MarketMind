@@ -1,23 +1,52 @@
 // T-216: after-close batch health (Orchestrator /api/orchestrator/batch-health) for the Batch page.
 // Pure helpers so the wording is tested without rendering; the page only lays them out.
 
-import {istDateTimeLong} from './ist-format';
+import {istClock, istDateTimeLong} from './ist-format';
 
 const istTime = value => {
   if (!value) return 'time not recorded';
   const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? String(value) : `${istDateTimeLong(parsed, true)} IST`;
+  return Number.isNaN(parsed.getTime()) ? String(value) : `${istDateTimeLong(parsed)} IST`;
 };
 
-// One line per alert: severity, job, time, reason, attempts (and the manual ban-list route when relevant).
+const JOB_LABELS = {
+  market_events: 'Market-data archive',
+  ban_list: 'F&O ban-list import',
+  scoreboard: 'Replay scoreboard',
+  nse_fo_ban: 'NSE F&O ban list',
+};
+
+function jobLabel(value) {
+  if (!value) return 'Background job';
+  if (JOB_LABELS[value]) return JOB_LABELS[value];
+  return String(value).replace(/[_-]+/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
+}
+
+function incidentReason(alert) {
+  const raw = String(alert.reason || alert.message || '').trim();
+  if (/reported no result/i.test(raw)) return 'finished without a result record';
+  const exitCode = raw.match(/exit code\s+(\d+)/i);
+  if (exitCode) return `failed with exit code ${exitCode[1]}`;
+  if (alert.failure_class === 'PERMANENT') return 'stopped after a permanent error';
+  if (alert.kind === 'SOURCE_UNAVAILABLE') return `data source ${jobLabel(alert.source || alert.job)} is unavailable`;
+  if (alert.kind === 'FO_BAN_LIST_NOT_LOADED') return 'was not loaded';
+  return 'needs attention';
+}
+
+// One plain sentence per incident, with retry timing when the service provides it.
 export function batchAlertLines(health) {
   return (health?.alerts || []).map(alert => {
-    const parts = [alert.job || alert.source || alert.kind, istTime(alert.at)];
-    if (alert.attempts != null) parts.push(`${alert.attempts} attempt(s)`);
-    if (alert.reason) parts.push(alert.reason);
-    if (alert.sources_unavailable?.length) parts.push(`unavailable: ${alert.sources_unavailable.join(', ')}`);
+    const name = jobLabel(alert.job || alert.source || alert.kind);
+    const parts = [`${name}: ${incidentReason(alert)}`];
+    if (alert.sources_unavailable?.length && !/source unavailable/i.test(parts[0])) {
+      parts.push(`data source ${alert.sources_unavailable.map(jobLabel).join(', ')} unavailable`);
+    }
+    const reportedAt = istTime(alert.at);
+    if (reportedAt !== 'time not recorded') parts.push(`reported ${reportedAt}`);
+    if (alert.next_attempt_at && !alert.retry_stopped) parts.push(`next try ${istClock(alert.next_attempt_at)}`);
+    else if (alert.retry_stopped && /will try again next session/i.test(String(alert.retry_status || ''))) parts.push('next try next session');
     return {severity: alert.severity === 'INCIDENT' ? 'INCIDENT' : 'WARNING', kind: alert.kind,
-      summary: parts.join(' · '), message: alert.message || ''};
+      job: alert.job || alert.source || alert.kind, jobLabel: name, summary: `${parts.join('; ')}.`, message: ''};
   });
 }
 
