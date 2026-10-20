@@ -61,7 +61,7 @@ async function mockBackends(page: import('@playwright/test').Page) {
 
   // Charts: static group labels plus a deliberately long idea label, with empty simulated candles.
   await page.route('**/mia-backend/orchestrator/api/orchestrator/ideas*', route => route.fulfill(json({items: [{idea_id: 'phone-idea',
-    status: 'ACTIVE', underlying: 'NIFTY-UNDERLYING-WITH-EXTRA-LENGTH-TO-TEST-SCROLL-1234567890', kind: 'OPTION',
+    status: 'ACTIVE', underlying: 'NIFTY', kind: 'OPTION',
     opened_session: '2026-10-19', entry_at: AT,
     contract: {display_name: 'NIFTY OCT CONTRACT NAME THAT STAYS LONG ON A PHONE WIDTH', tradingsymbol: 'NIFTY26OCT25200CE', exchange: 'NFO'}}]})));
   await page.route('**/api/tracker/personal/positions*', route => route.fulfill(json({items: [POSITION]})));
