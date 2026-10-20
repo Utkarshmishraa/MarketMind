@@ -1,0 +1,78 @@
+<#
+.SYNOPSIS
+  T-1135 (owner, 20 Oct 2026: "perform system cleanup everyday so nothing piles up"): one daily cleanup after the close.
+
+  Removes only rebuildable debris:
+    - Docker build cache above -KeepCacheGB (default 6 GB) and dangling images
+    - deploy\docker\.docker-context\<sha> build folders except the newest -KeepContexts (default 3)
+    - local-data\gate-logs\<sha> and local-data\deploy-smoke\<sha> older than -KeepDays (default 7), always keeping the newest 5
+    - WSL leftovers of gate / test runs in /tmp and /dev/shm older than 12 h
+  Never touches market data, local-data databases, snapshots or the archive outbox. Refuses on a weekday 09:00-15:45 IST
+  (the live stack and data capture share this PC) unless -Force. Appends one JSON line with disk before/after to
+  local-data\cleanup\cleanup.jsonl. -DryRun lists what would go and removes nothing.
+#>
+param(
+    [int]$KeepCacheGB = 6,
+    [int]$KeepContexts = 3,
+    [int]$KeepDays = 7,
+    [switch]$DryRun,
+    [switch]$Force
+)
+$ErrorActionPreference = 'Continue'
+$repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+$ist = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'India Standard Time')
+$weekday = $ist.DayOfWeek -notin @('Saturday', 'Sunday')
+$inSession = $weekday -and $ist.TimeOfDay -ge [TimeSpan]'09:00' -and $ist.TimeOfDay -lt [TimeSpan]'15:45'
+if ($inSession -and -not $Force) { Write-Output "SKIP: market hours ($($ist.ToString('HH:mm')) IST); cleanup runs after the close"; exit 0 }
+
+$removed = New-Object System.Collections.Generic.List[string]
+function Drop([string]$path) {
+    $removed.Add($path)
+    if (-not $DryRun) { Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue }
+}
+function FreeGB([string]$drive) { [math]::Round((Get-PSDrive $drive).Free / 1GB, 1) }
+$before = @{C = FreeGB 'C'; D = FreeGB 'D'}
+
+# 1. Docker build cache and dangling images (images in use and named tags stay)
+if (Get-Command docker -ErrorAction SilentlyContinue) {
+    if ($DryRun) { $removed.Add("docker builder prune --keep-storage ${KeepCacheGB}gb; docker image prune (dangling)") }
+    else {
+        & docker builder prune -f --keep-storage "${KeepCacheGB}gb" 2>&1 | Out-Null
+        & docker image prune -f 2>&1 | Out-Null
+        $removed.Add("docker build cache trimmed to ${KeepCacheGB} GB; dangling images removed")
+    }
+}
+
+# 2. build contexts: keep the newest few
+$ctx = Join-Path $PSScriptRoot '.docker-context'
+if (Test-Path -LiteralPath $ctx) {
+    Get-ChildItem -LiteralPath $ctx -Directory | Sort-Object LastWriteTime -Descending | Select-Object -Skip $KeepContexts | ForEach-Object { Drop $_.FullName }
+}
+
+# 3. gate logs and post-deploy smoke results: older than KeepDays, newest 5 always kept
+$cut = (Get-Date).AddDays(-$KeepDays)
+foreach ($sub in 'gate-logs', 'deploy-smoke') {
+    $dir = Join-Path $repo "local-data\$sub"
+    if (Test-Path -LiteralPath $dir) {
+        Get-ChildItem -LiteralPath $dir -Directory | Sort-Object LastWriteTime -Descending | Select-Object -Skip 5 |
+            Where-Object { $_.LastWriteTime -lt $cut } | ForEach-Object { Drop $_.FullName }
+    }
+}
+
+# 4. WSL leftovers from gate and test runs (never the live stack: it runs in Docker Desktop's own distro)
+$wslCmd = "find /tmp /dev/shm -maxdepth 1 -mindepth 1 -mmin +720 \( -name 'release-gate.*' -o -name 'e2e-*' -o -name 'vt' -o -name 'vt-*' -o -name 'precheck.*' -o -name 'up-*' -o -name 'bt-*' \)"
+if (-not $DryRun) { $wslCmd += ' -print -exec rm -rf {} +' } else { $wslCmd += ' -print' }
+$wslOut = & wsl.exe -d Ubuntu-22.04 -u root -- bash -c $wslCmd 2>$null
+foreach ($line in @($wslOut)) { if ($line) { $removed.Add("wsl:$line") } }
+
+$after = @{C = FreeGB 'C'; D = FreeGB 'D'}
+$record = [ordered]@{at = $ist.ToString('yyyy-MM-ddTHH:mm:ss+05:30'); dry_run = [bool]$DryRun; removed = $removed.Count;
+    free_gb_before = $before; free_gb_after = $after; items = @($removed | Select-Object -First 50)}
+$logDir = Join-Path $repo 'local-data\cleanup'
+if (-not $DryRun) {
+    New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+    Add-Content -LiteralPath (Join-Path $logDir 'cleanup.jsonl') -Value ($record | ConvertTo-Json -Compress -Depth 4) -Encoding utf8
+}
+Write-Output ("CLEANUP {0}: {1} item(s); free C: {2} -> {3} GB, D: {4} -> {5} GB" -f ($(if ($DryRun) { 'DRY RUN' } else { 'DONE' }),
+    $removed.Count, $before.C, $after.C, $before.D, $after.D))
+$removed | ForEach-Object { "  - $_" }

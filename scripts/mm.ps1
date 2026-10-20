@@ -1,0 +1,83 @@
+<#
+.SYNOPSIS
+  The one way to run MarketMind's routine jobs (owner, 20 Oct 2026: "a unified way of doing things, updated as and when we
+  encounter problems"). Works the same from PowerShell and from Git Bash:
+      PowerShell:  .\scripts\mm.ps1 <command> [args]
+      Git Bash:    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/mm.ps1 <command> [args]
+  It picks the right shell for each job (WSL for tests and the gate, Windows for Docker and git push) and carries the
+  fixes for every trap we hit (docs/COMMANDS.md "Known problems"). When a command here fails for an environment reason,
+  fix it HERE and add a line to Known problems, in the same commit.
+
+  Commands
+    gate                      full release gate on HEAD (WSL, ~6 min; not 08:15-15:45 IST on trading days)
+    precheck <area>           scripts/precheck.sh client|python|ops|all (WSL)
+    test-js                   Desk/dashboard node tests: node --test mia/tests/*.js (WSL)
+    deploy <sha> [service]    Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA
+    smoke [sha]               read-only Playwright smoke of the live stack (T-1133)
+    cleanup [-DryRun]         daily cleanup (T-1135); skips market hours
+    hotfix <service> <sha>    market-hours lane (T-1131): targeted checks, that one service only, smoke, auto rollback
+#>
+param([Parameter(Position = 0)][string]$Command = 'help', [Parameter(Position = 1, ValueFromRemainingArguments = $true)][string[]]$Rest)
+$ErrorActionPreference = 'Continue'
+$repo = Split-Path $PSScriptRoot -Parent
+$wslRepo = '/mnt/' + $repo.Substring(0, 1).ToLower() + ($repo.Substring(2) -replace '\\', '/')
+# Known problem 1: launched from Git Bash, PATH starts with Git's /usr/bin, whose tar reads "D:" as a remote host.
+$env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;" + $env:PATH
+
+function Say([string]$m) { Write-Host "[mm] $m" }   # Write-Host: a function's Write-Output becomes its return value
+function InWsl([string]$script, [string[]]$scriptArgs = @()) {
+    # Known problem 2: never pass pipes, $ or quotes through wsl.exe bash -c; always run a script file.
+    Say "wsl: bash $script $($scriptArgs -join ' ')"
+    & wsl.exe -d Ubuntu-22.04 -u root -- bash "$wslRepo/$script" @scriptArgs | Out-Host
+    return $LASTEXITCODE
+}
+function MarketHours {
+    $ist = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'India Standard Time')
+    return ($ist.DayOfWeek -notin @('Saturday', 'Sunday')) -and $ist.TimeOfDay -ge [TimeSpan]'08:15' -and $ist.TimeOfDay -lt [TimeSpan]'15:45'
+}
+$lastGood = Join-Path $repo 'local-data\deploy-smoke\last-good.txt'
+function Smoke([string]$sha) {
+    $code = InWsl 'scripts/post-deploy-smoke.sh' @($sha)
+    if ($code -eq 0 -and $sha) { New-Item -ItemType Directory -Force -Path (Split-Path $lastGood) | Out-Null; Set-Content -LiteralPath $lastGood -Value $sha -Encoding ascii }
+    return $code
+}
+function Deploy([string]$sha, [string]$service) {
+    # Known problem 3: Run-Docker inside this PowerShell turns docker's stderr progress into errors; run it as a child process.
+    $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'deploy\docker\Run-Docker.ps1'), '-Action', 'up', '-Ref', $sha)
+    if ($service) { $a += @('-Service', $service) }
+    Say "deploy $sha $service"
+    & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Healthy|Error|error:|refus|Could not|FAIL' } | ForEach-Object { Write-Host "  $_" }
+    $bad = @(& docker ps --format '{{.Names}} {{.Status}}' | Where-Object { $_ -notmatch '\(healthy\)' -and $_ -notmatch 'health: starting' })
+    if ($bad) { Say "unhealthy after deploy: $($bad -join '; ')" }
+}
+function DeployWithSmoke([string]$sha, [string]$service) {
+    $prev = if (Test-Path -LiteralPath $lastGood) { (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim() } else { '' }
+    Deploy $sha $service
+    for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' marketmind-local-client-1) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }
+    if ((Smoke $sha) -eq 0) { Say "DEPLOYED $sha and smoke PASSED"; return 0 }
+    if ($prev -and $prev -ne $sha) { Say "smoke FAILED on ${sha}: rolling back to last good $prev"; Deploy $prev $service; [void](Smoke $prev); return 1 }
+    Say "smoke FAILED on $sha and no earlier good SHA is recorded: check local-data\deploy-smoke\$sha"; return 1
+}
+
+switch ($Command) {
+    'gate' { if (MarketHours) { Say 'refused: no gate 08:15-15:45 IST on trading days (use hotfix)'; exit 2 }; exit (InWsl 'scripts/run-gate.sh') }
+    'precheck' { exit (InWsl 'scripts/precheck.sh' @($Rest[0])) }
+    'test-js' { exit (InWsl 'scripts/test-js.sh') }
+    'smoke' { exit (Smoke ($Rest | Select-Object -First 1)) }
+    'cleanup' { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') @Rest; exit $LASTEXITCODE }
+    'deploy' {
+        if (-not $Rest) { Say 'usage: deploy <gated sha> [service]'; exit 2 }
+        if (MarketHours) { Say 'refused: full deploys wait until 15:45 IST on trading days; use: hotfix <service> <sha>'; exit 2 }
+        exit (DeployWithSmoke $Rest[0] ($Rest | Select-Object -Skip 1 -First 1))
+    }
+    'hotfix' {
+        if ($Rest.Count -lt 2) { Say 'usage: hotfix <service> <sha>   (client, orchestrator, tracker, athena, insight-data, scheduler)'; exit 2 }
+        $service, $sha = $Rest[0], $Rest[1]
+        # T-1131: the market-data services are never rebuilt by a hotfix: they keep capturing through it
+        if ($service -in @('signal-engine')) { Say "refused: $service captures market data; it is not hotfixed in market hours (T-1130)"; exit 2 }
+        $code = InWsl 'scripts/hotfix-check.sh' @($sha, $service)
+        if ($code -ne 0) { Say "hotfix checks FAILED for $sha ($service): nothing deployed"; exit 1 }
+        exit (DeployWithSmoke $sha $service)
+    }
+    default { Get-Help $PSCommandPath -Detailed | Out-String | Write-Output }
+}
