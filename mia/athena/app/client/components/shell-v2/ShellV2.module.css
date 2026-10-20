@@ -4,7 +4,7 @@
   display: flex; flex-direction: column; height: 100dvh; min-height: 0; overflow: hidden;
   --shell-header-height: 39px; --shell-footer-height: 30px;
   --sh-bg: #0e1116; --sh-s1: #151a21; --sh-s2: #1b212a; --sh-s3: #232a35; --sh-line: #2b3340; --sh-line2: #6e7887;
-  --sh-tx: #e7eaef; --sh-mu: #a9b2bf; --sh-dim: #8f99a8; --sh-focus: #f6f0a0; --sh-pri: #1f4f7a; --sh-priL: #2f6da3;
+  --sh-tx: #cdd5df; --sh-mu: #a9b2bf; --sh-dim: #8f99a8; --sh-focus: #f6f0a0; --sh-pri: #1f4f7a; --sh-priL: #2f6da3;
   --sh-crit: #ff8a80; --sh-critBg: #3b1c1e; --sh-critL: #7a3236; --sh-act: #f2b544; --sh-actBg: #33290f; --sh-actL: #5f4a1e;
   --sh-dec: #c9b3ff; --sh-decBg: #241a3a; --sh-decL: #8a74c9; --sh-info: #9aa9bd; --sh-infoBg: #1e2530;
   --sh-ok: #7fd8b4; --sh-okBg: #13302a; --sh-learn: #bfe9d8; --sh-learnBg: #132620; --sh-learnL: #23463b;
@@ -79,11 +79,11 @@
   font-size: 13px; color: var(--sh-mu); background: var(--sh-s2); white-space: nowrap; max-width: 100%; overflow-wrap: anywhere; }
 .pillReserve, .whyReserve { visibility: hidden; pointer-events: none; }
 .whyReserve { display: inline-block; flex: none; min-height: 24px; min-width: 24px; padding: 0 8px; }
-.pill[data-tone='ok'] { color: var(--sh-ok); background: var(--sh-okBg); }
-.pill[data-tone='action'] { color: var(--sh-act); background: var(--sh-actBg); border-color: var(--sh-actL); }
-.pill[data-tone='critical'] { color: var(--sh-crit); background: var(--sh-critBg); border-color: var(--sh-critL); font-weight: 600; }
-.pill[data-tone='decide'] { color: var(--sh-dec); background: var(--sh-decBg); border-color: var(--sh-decL); }
-.pill[data-tone='info'] { color: var(--sh-info); background: var(--sh-infoBg); }
+.pill[data-tone='ok'] { color: var(--ok); background: var(--okBg); }
+.pill[data-tone='action'] { color: var(--act); background: var(--actBg); border-color: var(--actL); }
+.pill[data-tone='critical'] { color: var(--crit); background: var(--critBg); border-color: var(--critL); font-weight: 600; }
+.pill[data-tone='decide'] { color: var(--dec); background: var(--decBg); border-color: var(--decL); }
+.pill[data-tone='info'] { color: var(--info); background: var(--infoBg); }
 .why { min-height: 24px; min-width: 24px; padding: 0 8px; border: 1px dashed var(--sh-line2); border-radius: 999px; background: transparent;
   color: var(--sh-mu); font: inherit; font-size: 12px; cursor: pointer; }
 .why:hover, .why[aria-expanded='true'] { color: var(--sh-tx); border-style: solid; }

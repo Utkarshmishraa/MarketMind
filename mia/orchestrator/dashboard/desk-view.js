@@ -106,7 +106,8 @@
     return {rows,inTicket};
   }
   function factCards(steps,ticket){
-    return (steps||[]).filter(s=>!s.na&&((s.lines||[]).length||(s.actions||[]).length)).map(s=>{
+    // T-1048: a not-applicable step still gets a card when it carries an action (personal trade: "Track with this plan")
+    return (steps||[]).filter(s=>(s.actions||[]).length||(!s.na&&(s.lines||[]).length)).map(s=>{
       const split=ticket&&s.id==='idea'?ideaRows(s.lines||[],ticket):{rows:(s.lines||[]).map(factRow),inTicket:[]};
       return {id:s.id,n:s.n,title:s.id==='risk'?'RISK · 1 LOT (facts)':short(s.title),rows:split.rows,inTicket:split.inTicket,
         tip:(s.notes||[]).map(safeTip).filter(Boolean).join('\n'),state:s.state,actionable:Boolean(s.actions?.length)};

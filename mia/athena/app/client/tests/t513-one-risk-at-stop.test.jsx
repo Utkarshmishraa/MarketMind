@@ -29,7 +29,7 @@ describe('T-513 one risk at the stop, one open-risk figure', () => {
   });
   it('Dashboard v2 shows the same open risk in rupees as Personal trades (both GET /risk-day), no budget', () => {
     const dash = openRiskView({ active: [monitorRow] }, { riskDay });
-    expect(dash.main).toBe('₹8,563.48');
+    expect(dash.main).toBe('+₹8,563.48');
     expect(stopRisk({ riskDay }).text).toBe('₹8,563.48');
     expect(JSON.stringify([dash, stopRisk({ riskDay })])).not.toMatch(/budget|1R|account R|R \(acct\)/i);
   });

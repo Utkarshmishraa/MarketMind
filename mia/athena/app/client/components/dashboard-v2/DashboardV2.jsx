@@ -12,7 +12,7 @@ import {
   vixView, yourDayView, ageSeconds, ageText, isLoading, LOADING,
 } from './model';
 import {timestampAge} from '@/lib/ist-format';
-import {hmText, phaseAt} from './schedule';
+import {dayLabel, hmText, istNow, phaseAt} from './schedule';
 import {WHY} from './teaching';
 import {useAcks, useMonitor, useNow, usePremarketPlan, useRiskDay, useSessionToday} from './useDashV2';
 import {
@@ -22,7 +22,25 @@ import ResearchDrawer from './ResearchDrawer';
 
 const FAVOURITES = ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'];
 const INDEX_KEY = 'mia.dash.index';
+const LAST_CLOSE_KEY = 'mia.dash.last-close.v1';
 const PRE_PHASES = new Set(['EARLY', 'PREOPEN', 'OPENING']);
+const CLOSE_CACHE_PHASES = new Set(['POSTAUCTION', 'CLOSED']);
+
+function readLastCloseCache() {
+  try {
+    const value = JSON.parse(window.localStorage.getItem(LAST_CLOSE_KEY) || 'null');
+    return value?.version === 1 && value.indices && typeof value.indices === 'object' ? value : {version: 1, indices: {}};
+  } catch { return {version: 1, indices: {}}; }
+}
+
+function closeRowsFor(items, sessionDate, allowStale = false) {
+  return (items || []).filter(item => {
+    const stamp = istNow(item.quoteTimestamp);
+    return stamp?.date === sessionDate && Number.isFinite(Number(item.currentPrice)) && Number(item.currentPrice) > 0
+      && Number.isFinite(Number(item.dayChangePct)) && (item.quoteStatus === 'VALID' || allowStale && item.quoteStatus === 'STALE');
+  }).map(({symbol, companyName, sector, currentPrice, dayChangePct, quoteTimestamp}) =>
+    ({symbol, companyName, sector, currentPrice, dayChangePct, quoteTimestamp}));
+}
 
 const readPref = (key, fallback) => { try { return window.localStorage.getItem(key) || fallback; } catch { return fallback; } };
 const writePref = (key, value) => { try { window.localStorage.setItem(key, value); } catch { /* preference only */ } };
@@ -31,7 +49,14 @@ const writePref = (key, value) => { try { window.localStorage.setItem(key, value
 export function buildView({config, now, insight, universe, catalogue, monitor, acks, riskDay, plan, today, ui}) {
   const phase = phaseAt(config, now);
   const staleSeconds = config?.staleSeconds ?? null;
-  const indexRows = (insight?.data?.indices || []).map(r => ({...r, provider: PROVIDER[r.symbol] || null}));
+  const indexRows = (insight?.data?.indices || []).map(r => {
+    const previous = r.last_session;
+    const usePrevious = ['EARLY', 'PREOPEN'].includes(phase.id) && previous
+      && Number.isFinite(Number(previous.change)) && Number.isFinite(Number(previous.percent_change));
+    return {...r, ...(usePrevious ? {last: previous.last ?? r.last, change: previous.change,
+      percent_change: previous.percent_change, move_label: `last session · ${previous.date}`} : {}),
+    provider: PROVIDER[r.symbol] || null};
+  });
   const indexStamp = newestStamp(indexRows.map(r => r.timestamp)) || insight?.data?.orchestrator?.observed_at || null;
   const indexFresh = {...freshness(indexStamp, now, staleSeconds, phase), error: insight?.error || ''};
   if (insight?.error) { indexFresh.stale = true; indexFresh.text = `refresh failed (${insight.error}) · ${indexFresh.text}`; }
@@ -81,7 +106,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
 
   const kpis = [
     {id: 'nifty', label: 'NIFTY 50', main: nifty ? price(nifty.last) : UNAVAILABLE, tone: nifty ? (Number(nifty.change) > 0 ? 'up' : Number(nifty.change) < 0 ? 'down' : 'flat') : undefined,
-      sub: nifty ? `${signedPts(nifty.change)} · ${indexPercentText(nifty)} · ${indexFrozen || indexFresh.text}` : (insight?.error || 'index feed loading'),
+      sub: nifty ? `${nifty.move_label ? `${nifty.move_label} · ` : ''}${signedPts(nifty.change)} · ${indexPercentText(nifty)} · ${indexFrozen || indexFresh.text}` : (insight?.error || 'index feed loading'),
       stale: indexFresh.stale || Boolean(indexFrozen), why: WHY.nifty},
     {id: 'needs', label: 'Needs you', href: '/orchestrator', main: desk.available ? `${desk.critical} critical · ${desk.toDecide} to decide` : desk.loading ? LOADING : UNAVAILABLE,
       tone: desk.available && desk.critical ? 'critical' : undefined, sub: desk.available ? 'on the desk' : desk.reason, why: WHY.needs},
@@ -184,17 +209,34 @@ function DashboardLive({config}) {
     return () => mq?.removeEventListener?.('change', sync);
   }, []);
 
-  const phaseId = phaseAt(config, now).id;
+  const phase = phaseAt(config, now);
+  const phaseId = phase.id;
   const intervals = dashboardPollIntervals(phaseId);
   const insight = useInsightIndices(intervals.indices);
   const catalogue = useIndexCatalogue();
   const universe = useIndexUniverse(selected, intervals.companies);
+  const [lastCloseCache, setLastCloseCache] = useState(readLastCloseCache);
   const monitor = useMonitor();
   const riskDay = useRiskDay();
   const today = useSessionToday();
   const plan = usePremarketPlan(PRE_PHASES.has(phaseId));
   const criticalKeys = useMemo(() => (monitor.data?.alerts || []).filter(a => String(a.tier || '').toLowerCase() === 'critical').map(a => a.event_id), [monitor.data]);
   const acks = useAcks(criticalKeys);
+
+  const observedCloseRows = useMemo(() => CLOSE_CACHE_PHASES.has(phaseId)
+    ? closeRowsFor(universe.items, phase.date, true) : [], [phaseId, phase.date, universe.items]);
+  useEffect(() => {
+    if (!universe.name || !observedCloseRows.length) return;
+    const existing = lastCloseCache.indices[universe.name];
+    const rows = new Map(existing?.date === phase.date && Array.isArray(existing.items) ? existing.items.map(item => [item.symbol, item]) : []);
+    observedCloseRows.forEach(item => rows.set(item.symbol, item));
+    const next = {...lastCloseCache, version: 1, indices: {...lastCloseCache.indices,
+      [universe.name]: {date: phase.date, items: [...rows.values()]}}};
+    try {
+      if (JSON.stringify(next) !== JSON.stringify(lastCloseCache)) window.localStorage.setItem(LAST_CLOSE_KEY, JSON.stringify(next));
+    } catch { /* last-close cache is a display convenience; live data still renders */ }
+    if (JSON.stringify(next) !== JSON.stringify(lastCloseCache)) setLastCloseCache(next);
+  }, [lastCloseCache, observedCloseRows, phase.date, universe.name]);
 
   const ui = {selected, heatMode, moversBasis, moversSide, why, glossary, phoneTab, research};
   const openResearch = useCallback(symbol => { if (!phone) setResearch(symbol); }, [phone]);
@@ -203,8 +245,22 @@ function DashboardLive({config}) {
     why: setWhy, glossary: setGlossary, phoneTab: setPhoneTab,
     research: v => (v ? openResearch(v) : setResearch('')),
   };
-  const view = buildView({config, now, insight, universe, catalogue, monitor, acks, riskDay, plan, today, ui});
+  const liveToday = universe.items.some(item => item.quoteStatus === 'VALID' && istNow(item.quoteTimestamp)?.date === phase.date);
+  const cached = lastCloseCache.indices[universe.name];
+  const directCloseRows = closeRowsFor(universe.items, phase.closeOf, true);
+  const closeSnapshot = phase.closeOf && cached?.date === phase.closeOf && Array.isArray(cached.items) && cached.items.length ? cached
+    : phase.closeOf && directCloseRows.length ? {date: phase.closeOf, items: directCloseRows} : null;
+  const showLastClose = PRE_PHASES.has(phaseId) && !liveToday && closeSnapshot?.date && closeSnapshot.items.length > 0;
+  const displayUniverse = showLastClose ? {
+    ...universe,
+    error: '',
+    items: closeSnapshot.items.map(item => ({...item, quoteStatus: 'LAST_CLOSE'})),
+    closeDate: closeSnapshot.date,
+  } : universe;
+  const view = buildView({config, now, insight, universe: displayUniverse, catalogue, monitor, acks, riskDay, plan, today, ui});
+  if (showLastClose) view.heatFresh = {...view.heatFresh, stale: false, closed: true,
+    text: `last close · ${dayLabel(closeSnapshot.date)}`, title: `Company values from the last session close · ${dayLabel(closeSnapshot.date)}`};
   const sparks = useIndexSparks((view.indexRows || []).map(r => r.symbol), LIVE_PHASES.includes(view.phase?.id));
-  return <DashboardView view={view} ui={ui} set={set} universe={universe} now={now} sparks={sparks} />;
+  return <DashboardView view={view} ui={ui} set={set} universe={displayUniverse} now={now} sparks={sparks} />;
 }
 

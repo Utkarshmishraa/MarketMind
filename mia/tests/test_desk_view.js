@@ -51,6 +51,11 @@ test('NA cards omitted; loading/error states do not expose old personal-limit pr
  const cards=V.factCards([{n:3,id:'evidence',title:'Evidence',na:true,lines:[]},{n:4,id:'risk',title:'Risk',lines:[{k:'Loading',v:"Loading this card sizing, daily budget and card facts"}],notes:['1R and risk percent']}]);
  assert.equal(cards.length,1);assert.equal(cards[0].rows[0].value,'loading…');assert.doesNotMatch(JSON.stringify(cards),/\b1R\b|daily budget|risk percent/i);
 });
+// T-1048: a personal trade's N/A Idea step that offers "Track with this plan" keeps its card (the button lives there)
+test('an NA step with an action keeps its card; an NA step without one is still omitted',()=>{
+ const cards=V.factCards([{n:2,id:'idea',title:'Idea',na:true,lines:[],notes:['Personal trade; no MIA idea linked'],actions:[{id:'adopt',label:'Track with this plan'}]},{n:3,id:'evidence',title:'Evidence',na:true,lines:[],actions:[]}]);
+ assert.deepEqual(cards.map(c=>c.id),['idea']);assert.equal(cards[0].actionable,true);
+});
 // T-891 (b): with the ticket, the Idea card keeps only what the ticket lacks; levels it shows large move to its levels row
 test('the Idea card drops the levels the ticket shows and keeps side, entry mechanics and horizon',()=>{
  const t=V.ticketOf(row,[],src,NOW);

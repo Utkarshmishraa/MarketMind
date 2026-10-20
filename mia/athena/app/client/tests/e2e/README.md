@@ -36,6 +36,8 @@ A failing comparison writes `expected`, `actual` and `diff` PNGs to `test-result
 
 **Updating a baseline** is allowed only when the layout change is intended (a ticket asked for it):
 
+- T-1080 legacy-settings-1366x768 and legacy-settings-1673x908: removed the duplicate Zerodha API Connection tab from Accounts.
+
 1. Commit the layout change (precheck tests a clean copy of HEAD), then regenerate on Linux Chromium in WSL:
    `wsl.exe -d Ubuntu-22.04 -u root -- env UPDATE_SNAPSHOTS=1 bash /mnt/c/DONOTDELETE/MarketMind/scripts/precheck.sh client`
    It rewrites only the baselines whose comparison failed (`--update-snapshots=changed`), copies them into this
@@ -44,6 +46,8 @@ A failing comparison writes `expected`, `actual` and `diff` PNGs to `test-result
    region changed and that only fixture data is shown. Revert any baseline your change was not meant to touch.
 3. Commit the PNGs with the ticket in the message and one line per baseline saying why it changed (for example
    "T-552 dashboard-v2-1366x768: Your day tiles moved under the breadth bar"). The lead reviews it before release.
+
+T-1095 updates the two Portfolio fixture baselines to show the Kite holdings table beside allocation with imported holdings folded when empty; the changed layout was inspected at both snapshot sizes.
 
 Never refresh a baseline to make a red gate green, never raise the tolerance to hide a diff, and never update
 baselines for a page your change did not touch (CLAUDE.md, UI testing and root-cause closure).
@@ -98,6 +102,7 @@ tolerance; each image below records the visible change that justified the refres
 
 T-529 adds two fixture-only row snapshots after the live-data audit found that a long but valid Kite-stream freshness label
 was clipped by the single-line trade metadata rule. The row now wraps that status instead of hiding its end.
+
 
 - `t529-open-row-1366-linux.png` — the full “last exchange update … · stream live” detail wraps beneath the option premium at laptop width.
 - `t529-open-row-1920-linux.png` — the same complete freshness detail remains visible at wide-screen width.
@@ -351,3 +356,17 @@ slate metric surfaces and amber caution text. legacy-settings-1366x768 and -1673
 show the actual Broker Connections component on shared slate surfaces, muted text and
 blue account action; UTF-8 punctuation and icon render correctly. These are new baseline
 coverage for the four older components, not a refresh to hide any existing layout diff.
+
+T-1094 (19 Oct 2026): Dashboard screenshots change only where positive “From the desk” values now include the required leading + sign; all layout and fixture values stay unchanged.
+T-1057 Portfolio baselines updated after inspection: T-1095 replaces the allocation cards with a two-row Kite table and compact donut/legend; the five summary cards stay on one row. Only the 1366x768 and 1673x908 Portfolio captures changed.
+T-1092 (20 Oct 2026): refreshed the 28 page captures that display the shared status strip after Kite and mode chips
+changed to plain labels; inspected Dashboard and Trades examples, with fixture data and page layouts unchanged.
+T-1093 (20 Oct 2026): refreshed 10 Trades captures after removing the obsolete Current page link and tinting the
+Reconcile chip with its semantic state; inspected the 1366x768 Trades view, with fixture data and layout unchanged.
+T-1013 baseline refresh: newest-first ordering selects the newer open leg, and the folded section now reads “History · Closed”; the T-529 freshness capture is one pixel shorter because its older row is no longer selected, while fixtures and layout assertions are unchanged.
+T-1101 (20 Oct 2026): update the two paired-chart captures because index VWAP/Volume
+unavailability now appears in each chip's title instead of a repeated explanation paragraph;
+the chart data and layout are unchanged.
+T-1109 (20 Oct 2026): update the two T-1018 Performance captures because they share the
+folded cards; secondary rows now remain closed and no content hides behind card scrollbars.
+T-1087 (20 Oct 2026): add fixed-clock Dashboard and Insight captures after softening the shared dark text tokens; card layout and result/health colours are unchanged.

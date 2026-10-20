@@ -10,6 +10,7 @@ the LTP only as a labelled fallback; (4) the minutes since the last trade are sh
 Every quote, card and position here is SIMULATED; no Kite, no network, no orders."""
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta
 
 import pytest
@@ -21,6 +22,7 @@ from orchestrator.tests.test_t602_monitor_diet import realistic  # noqa: F401  (
 
 MONITOR = "/api/orchestrator/monitor"
 LIMITS = {"max_bid_ask_spread_percent": 2.0, "min_option_volume": 100, "min_option_oi": 500}   # risk.yaml option_quality
+PREFETCH_CONTRACT_QUOTES = liquidity.prefetch_contract_quotes
 
 
 def _chain(tradingsymbol: str, quoted: datetime, lot: int, **leg) -> dict:
@@ -82,6 +84,27 @@ def test_websocket_and_insight_quotes_carry_the_last_trade_time():
                       strike=107, expiry=date(2026, 10, 27), spot=None, now=None, call=False)
     assert leg["lastTradeTime"] == "2026-10-16T11:56:12+05:30"
     assert option_side({}, strike=107, expiry=date(2026, 10, 27), spot=None, now=None, call=False)["lastTradeTime"] is None
+
+
+def test_held_off_chain_contract_uses_cached_catalogue_token_for_websocket_quote(monkeypatch):
+    """A held Tracker row may omit its token; exact catalogue resolution lets the tick feed quote off-chain strikes."""
+    held = {"tradingsymbol": "NIFTY26OCT23200PE", "kind": "OPTION"}
+    catalogue = [{"tradingsymbol": held["tradingsymbol"], "instrument_token": 987654,
+                  "lot_size": 75, "strike": 23200.0, "instrument_type": "PE"}]
+    contract = {"tradingsymbol": held["tradingsymbol"], **monitor._position_quote_contract(held, catalogue)}
+    captured = []
+
+    async def fixture_fetch(contracts, client_factory=None, ws_factory=None):
+        captured.append(contracts)
+        return {held["tradingsymbol"]: {"tradingsymbol": held["tradingsymbol"], "source": "KITE_WS_LIVE",
+                                        "timestamp": "2026-10-19T05:00:00+00:00", "leg": {
+                                            "bidprice": 12.1, "askPrice": 12.3, "lastPrice": 12.2}}}
+
+    monkeypatch.setattr(ws_quotes, "fetch", fixture_fetch)
+    result = asyncio.run(PREFETCH_CONTRACT_QUOTES([contract]))
+
+    assert captured == [{held["tradingsymbol"]: contract}]
+    assert result[held["tradingsymbol"]][0]["source"] == "KITE_WS_LIVE"
 
 
 def _answer(bid=1.99, ask=2.05, ltp=2.05, at_=None, source="KITE_WS_LIVE"):

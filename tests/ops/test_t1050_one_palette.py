@@ -31,7 +31,8 @@ def var(css: str, name: str, block: str = ":root {") -> str:
 
 def test_legacy_names_carry_the_one_palette():
     g = (CLIENT / "app" / "globals.css").read_text(encoding="utf-8")
-    want = {"--page-bg": "#0e1116", "--surface": "#151a21", "--text": "#e7eaef", "--muted": "#a9b2bf",
+    # T-1087 (owner 19 Oct: "the white text, it's too bright"): the shared main text is #cdd5df (was #e7eaef)
+    want = {"--page-bg": "#0e1116", "--surface": "#151a21", "--text": "#cdd5df", "--muted": "#a9b2bf",
             "--buy-text": "#79b8ff", "--sell-text": "#f0883e", "--watch-text": "#f2b544", "--danger": "#ff8a80"}
     assert {k: var(g, k) for k in want} == want
     assert re.search(r"body \{[^}]*font-family: var\(--font-sans\)", g)

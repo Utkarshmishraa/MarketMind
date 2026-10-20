@@ -171,6 +171,50 @@ class SnapshotStore:
                 [(minute.isoformat(), i["symbol"], i.get("last"), i.get("change"), i.get("percent_change"),
                   indices.get("source", "KITE")) for i in indices.get("indices", [])])
 
+    def previous_indices(self, before_day: str) -> dict:
+        """Last recorded index values on the latest stored session before ``before_day``."""
+        with self.connect() as conn:
+            day = conn.execute(
+                "SELECT MAX(substr(captured_at, 1, 10)) FROM index_snapshots WHERE captured_at < ? AND source = ?",
+                (f"{before_day}T00:00:00", "KITE")).fetchone()[0]
+            if not day:
+                return {}
+            rows = conn.execute(
+                "SELECT i.symbol, i.last, i.change, i.percent_change, i.captured_at FROM index_snapshots i "
+                "JOIN (SELECT symbol, MAX(captured_at) AS captured_at FROM index_snapshots "
+                "WHERE substr(captured_at, 1, 10) = ? AND source = ? GROUP BY symbol) latest "
+                "ON latest.symbol = i.symbol AND latest.captured_at = i.captured_at ORDER BY i.symbol",
+                (day, "KITE")).fetchall()
+        return {symbol: {"date": day, "last": last, "change": change, "percent_change": percent,
+                         "timestamp": captured_at} for symbol, last, change, percent, captured_at in rows}
+
+    def previous_chain_oi(self, symbol: str, before_day: str, expiry: str | None = None) -> dict | None:
+        """Last recorded chain ΔOI per strike from the latest session before ``before_day``."""
+        where_expiry = " AND expiry = ?" if expiry else ""
+        args: list = [symbol.upper(), f"{before_day}T00:00:00"]
+        if expiry:
+            args.append(expiry)
+        with self.connect() as conn:
+            header = conn.execute(
+                "SELECT id, substr(captured_at, 1, 10), captured_at, atm FROM chain_snapshots "
+                "WHERE symbol = ? AND captured_at < ? AND source = 'KITE'" + where_expiry +
+                " ORDER BY captured_at DESC LIMIT 1", args).fetchone()
+            if not header:
+                return None
+            sid, day, captured_at, atm = header
+            rows = conn.execute(
+                "SELECT strike, side, oi, oi_change FROM chain_rows WHERE snapshot_id = ? ORDER BY strike, side",
+                (sid,)).fetchall()
+        strikes: dict[float, dict] = {}
+        for strike, side, oi, oi_change in rows:
+            row = strikes.setdefault(strike, {"strike": strike})
+            prefix = "ce" if side == "CE" else "pe"
+            row[f"{prefix}_oi"] = oi
+            row[f"{prefix}_oi_chg"] = oi_change
+        return {"date": day, "timestamp": captured_at, "expiry": None if not expiry else expiry,
+                "atm_strike": atm,
+                "strike_comparison": list(strikes.values())}
+
     def prune(self, now: datetime) -> int:
         """Delete sessions older than INSIGHT_SNAPSHOT_DAYS. With INSIGHT_ARCHIVE_REQUIRED on (default), a day is
         deleted only when its archive (T-183, `insight_data.archive`) verifies and holds at least as many

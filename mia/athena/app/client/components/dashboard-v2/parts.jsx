@@ -1,4 +1,5 @@
 'use client';
+import {useState} from 'react';
 // T-395 Dashboard v2 presentational parts. Props in, markup out: no fetching, no clock (tested with static rendering).
 // T-552: one screen, visuals over text (index tiles with a day-range bar, breadth bar, treemap-like heatmap, sector and
 // mover bars, KPI tiles and count chips). Every visual is drawn from data already on the page; none is invented.
@@ -74,15 +75,26 @@ export function PreOpenCard({phaseId, gaps, vix, events, prevRanges}) {
         <span className={styles.from}>market facts only</span></div>
       <dl className={styles.kv}>
         {gaps.map(g => <div key={g.symbol}><dt>{phaseId === 'PREOPEN' ? `Indicative pre-open ${g.name} vs previous close` : `Gap ${g.name} (open vs previous close)`}</dt>
-          <dd data-unavailable={g.text.startsWith(UNAVAILABLE) || undefined} data-dir={dir(g.value)}>{g.text}</dd></div>)}
+          <dd data-unavailable={g.text.startsWith(UNAVAILABLE) || undefined} data-dir={dir(g.value)}>{g.text}
+            {g.detail && <InfoNote id={`gap-${g.symbol}`} label={`${g.name} pre-open details`} text={g.detail} />}</dd></div>)}
         <div><dt>India VIX</dt><dd>{vix.preopen ? vix.sub : `${vix.main} · ${vix.sub}`}</dd></div>
         {prevRanges.map(r => <div key={r.symbol}><dt>Previous day {r.name}</dt><dd data-unavailable={r.text.startsWith(UNAVAILABLE) || undefined}>{r.text}</dd></div>)}
         <div><dt>NIFTY futures pre-open</dt><dd data-unavailable>{UNAVAILABLE} · no endpoint provides the F&amp;O pre-open price</dd></div>
         <div><dt>GIFT Nifty</dt><dd data-unavailable>not available from Kite</dd></div>
-        <div className={styles.wide}><dt>Events today</dt><dd data-unavailable={events.text.startsWith(UNAVAILABLE) || undefined}>{events.text}</dd></div>
+        <div className={styles.wide}><dt>Events today</dt><dd data-unavailable={events.text.startsWith(UNAVAILABLE) || undefined}>{events.text}
+          {events.detail && <InfoNote id="events-today" label="Events details" text={events.detail} />}</dd></div>
       </dl>
     </section>
   );
+}
+
+function InfoNote({id, label, text}) {
+  const [open, setOpen] = useState(false);
+  return <span className={styles.whyWrap}>
+    <button type="button" className={styles.why} aria-label={label} aria-expanded={open} aria-controls={`pre-info-${id}`}
+      onClick={() => setOpen(value => !value)}>ⓘ</button>
+    {open && <span id={`pre-info-${id}`} role="note" className={styles.whyText}>{text}</span>}
+  </span>;
 }
 
 
@@ -118,6 +130,7 @@ export function IndexTile({row, phase, selected, can, onSelect, stale, rowAge, s
     <>
       <span className={styles.idxName} title={name}>{name}</span>
       <LiveValue className={`${styles.idxLast} ${styles.num}`} value={row.last}>{price(row.last)}</LiveValue>
+      {row.move_label ? <small className={styles.idxMoveLabel}>{row.move_label}</small> : null}
       <LiveValue className={`${styles.idxChg} ${styles.num}`} value={row.change} direction={dir(row.change)}>{signedPts(row.change)} · {indexPercentText(row)}</LiveValue>
       <IndexSpark symbol={row.symbol} closes={spark} previous={row.previous_close} />
       <RangeBar low={row.low} high={row.high} last={row.last} previous={row.previous_close} open={row.open} />
@@ -234,14 +247,18 @@ export function HeatBand({universe, groups, mode, onMode, choices, more, selecte
               <span title={g.name}>{SECTOR_LABELS[g.name] || g.name}</span>{isNum(g.avg) && <em data-dir={dir(g.avg)}>{signedPct(g.avg)}</em>}</div>}
             {g.items.map(item => {
               const has = pricedItem(item);
-              const stale = greyAll || item.quoteStatus !== 'VALID';
+              const lastClose = item.quoteStatus === 'LAST_CLOSE';
+              const stale = greyAll || (item.quoteStatus !== 'VALID' && !lastClose);
+              const value = !has ? 'no quote' : lastClose ? rupees(item.currentPrice) : signedPct(item.dayChangePct);
+              const ariaValue = !has ? 'no quote' : lastClose ? `last close ${rupees(item.currentPrice)} · ${signedPct(item.dayChangePct)}` : signedPct(item.dayChangePct);
+              const tickValue = !has ? null : lastClose ? item.currentPrice : item.dayChangePct;
               return (
                 <button key={item.symbol} type="button" className={styles.tile} data-stale={(has && stale) || undefined} data-missing={!has || undefined}
                   style={has ? {background: moveTint(item.dayChangePct, stale)} : undefined} onClick={() => onOpen(item.symbol)}
                   title={`${item.symbol} · ${item.sector}`}
-                  aria-label={`${item.symbol} ${has ? signedPct(item.dayChangePct) : 'no quote'}, ${item.sector}${frozen ? ', frozen in the closing auction' : ''}. Open research.`}>
+                  aria-label={`${item.symbol} ${ariaValue}, ${item.sector}${frozen ? ', frozen in the closing auction' : ''}. Open research.`}>
                   <span className={styles.tileSym}>{item.symbol}</span>
-                  <LiveValue className={styles.tilePct} value={has ? item.dayChangePct : null} direction={dir(item.dayChangePct)}>{has ? signedPct(item.dayChangePct) : 'no quote'}</LiveValue>
+                  <LiveValue className={styles.tilePct} value={tickValue} direction={dir(item.dayChangePct)}>{value}</LiveValue>
                 </button>
               );
             })}
@@ -315,7 +332,7 @@ export function DeskCard({desk, yourDay, openRisk, why, onWhy}) {
         </details> : null}
         <div className={styles.budget}>
           <span className={styles.kpiHead}>Open risk at the stops <Why id="budget" label="Open risk at the stops" text={WHY.budget} open={why === 'budget'} onToggle={onWhy} /></span>
-          <p className={styles.budgetText} data-unavailable={openRisk.main === UNAVAILABLE || undefined} data-loading={openRisk.loading || undefined} data-testid="open-risk">
+          <p className={styles.budgetText} data-dir={dir(openRisk.value)} data-unavailable={openRisk.main === UNAVAILABLE || undefined} data-loading={openRisk.loading || undefined} data-testid="open-risk">
             {openRisk.main === UNAVAILABLE || openRisk.loading ? `${openRisk.main} · ${openRisk.reason}` : openRisk.main}
             <small> · {openRisk.sub ? `${openRisk.sub} · ` : ''}{openRisk.note}</small></p>
         </div>

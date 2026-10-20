@@ -54,9 +54,20 @@ export function useOrchestratorIdeas() {
 // the last values and its reason (e.g. "Kite session expired"); the strip then marks every tile stale.
 export function useInsightIndices(ms = 60_000) {
   const [state, setState] = useState({data: null, error: ''});
+  const busy = useRef(false);
   const load = useCallback(async () => {
+    // An 8 s request can outlive the 5 s session poll. Keep one refresh in flight so a slow quote queue does not
+    // amplify itself; after a failure, the next scheduled poll still retries normally.
+    if (busy.current) return;
+    busy.current = true;
     try {
-      const body = await getJson(`${ORCHESTRATOR_URL}/api/market/indices`);
+      // React StrictMode can remount the hook during development while the first request is still pending.
+      // Share that request across hook instances too; each mounted instance still applies its own result.
+      if (!insightIndicesInFlight) {
+        insightIndicesInFlight = getJson(`${ORCHESTRATOR_URL}/api/market/indices`)
+          .finally(() => { insightIndicesInFlight = null; });
+      }
+      const body = await insightIndicesInFlight;
       // An unavailable provider answers 200 with status UNAVAILABLE: keep the last values and show the reason.
       if (body?.status === 'UNAVAILABLE') { setState(previous => ({...previous, error: body.detail || 'Index feed unavailable'})); return; }
       setState({data: body, error: ''});
@@ -64,11 +75,13 @@ export function useInsightIndices(ms = 60_000) {
     catch (error) {
       const reason = error?.name === 'AbortError' ? 'Index feed timed out' : error?.message || 'Index feed unavailable';
       setState(previous => ({...previous, error: reason}));
-    }
+    } finally { busy.current = false; }
   }, []);
   usePolling(load, ms);
   return state;
 }
+
+let insightIndicesInFlight = null;
 
 export function useServiceHealth() {
   const [state, setState] = useState({data: null, error: false, at: null});

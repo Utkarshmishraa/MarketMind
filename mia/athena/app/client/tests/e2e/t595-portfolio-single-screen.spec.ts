@@ -48,8 +48,8 @@ async function emptyAreaRatio(page: Page) {
       const range = document.createRange(); range.selectNodeContents(node);
       for (const box of range.getClientRects()) mark(box);
     }
-    // Solid Kite tiles and the outlined no-import state are semantic cards, so their visual surfaces count as occupied.
-    root.querySelectorAll('button, select, input, svg, [role="img"], [data-testid="kite-holding-tile"], [data-testid="portfolio-empty-import"]').forEach(el => mark(el.getBoundingClientRect()));
+    // Kite tiles or the replacement scrollable holdings table, the allocation visual, and the folded no-import card are semantic surfaces.
+    root.querySelectorAll('button, select, input, svg, [role="img"], [data-testid="kite-holding-tile"], [data-testid="kite-holding-tiles"], [data-testid="portfolio-empty-import"]').forEach(el => mark(el.getBoundingClientRect()));
     const heights = new Array(cols).fill(0); let best = 0;
     let bestBox: {left: number; top: number; width: number; height: number} | null = null;
     for (let y = 0; y < rows; y++) {

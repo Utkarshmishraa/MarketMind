@@ -245,6 +245,35 @@ def idea_from_stored(data: dict) -> Idea:
                 silent_events=set(data.get("silent_events") or []))
 
 
+def expired_staged_ideas(store: IdeaStore, now: datetime) -> list[Idea]:
+    """Make old untriggered staged ideas terminal at the close of the session that created them.
+
+    The live staged pass intentionally reads today's candidates only, so an entry that remains pending at the close
+    would otherwise never be simulated again and could stay actionable in the store indefinitely.
+    """
+    local = now.astimezone(IST)
+    expired: list[Idea] = []
+    for status in sorted(ENTRY_PENDING_STATUSES):
+        for row in store.ideas(status=status, limit=5000, events="full"):
+            if row.get("family") not in STAGED_FAMILIES:
+                continue
+            try:
+                opened = date.fromisoformat(row["opened_session"])
+                close = session_close_at(opened)
+            except (KeyError, TypeError, ValueError):
+                continue  # an unknown session schedule cannot safely invent an expiry time
+            if local < close or any(e.get("type") == "IDEA_EXPIRED" for e in row.get("events") or []):
+                continue
+            try:
+                idea = idea_from_stored(row)
+            except (KeyError, TypeError, ValueError):
+                continue
+            idea.status = "EXPIRED"
+            idea.emit("IDEA_EXPIRED", close, None, reason="session ended before the staged setup triggered")
+            expired.append(idea)
+    return expired
+
+
 def percentile(values: list[float], fraction: float) -> float | None:
     if not values:
         return None
@@ -1088,6 +1117,16 @@ class IdeasService:
         lane_screen.sort(key=lambda item: item[0])
         return [t for _, t in lane_armed], [t for _, t in lane_screen]
 
+    async def _expire_old_staged(self, now: datetime) -> int:
+        """Persist expiries under the same writer lock as idea commits; terminal rows never re-enter today's pass."""
+        async with self.save_lock:
+            expired = await asyncio.to_thread(expired_staged_ideas, self.store, now)
+            if not expired:
+                return 0
+            today = now.astimezone(IST).date()
+            await asyncio.to_thread(lambda: self.store.save_ideas(expired, detected_at=now, live_session=today))
+            return len(expired)
+
     async def staged_pass(self, now: datetime, tokens: dict[str, int], contracts: dict[str, list[Contract]],
                           scan: dict, commit=None, clock=None) -> list:
         """Liquide-style staged alerts on today's closed 1-minute bars (same engine as replay_lab/staged_replay).
@@ -1099,6 +1138,7 @@ class IdeasService:
         clock = clock or (lambda: now)
         params = self.params()
         today = now.astimezone(IST).date()
+        await self._expire_old_staged(now)
         session_start = datetime.combine(today, datetime.strptime("09:15", "%H:%M").time(), IST)
         members = scan.get("members") or {}
         ban = await asyncio.to_thread(self._ban_today, today)   # T-564: ban_list reads off the loop

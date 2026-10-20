@@ -19,6 +19,7 @@ import httpx
 KITE_BASE = os.getenv("ZERODHA_API_BASE_URL", "https://api.kite.trade").rstrip("/")
 QUOTE_BATCH = 400          # Kite allows up to 500 instruments per /quote call
 MIN_INTERVAL = 0.35        # seconds between this process's Kite calls of ONE endpoint family (T-951: per family)
+QUOTE_CACHE_TTL = 1.5      # collapse Dashboard / Insight overlap at the shared quote budget (T-1104)
 IST = timezone(timedelta(hours=5, minutes=30))
 INSTRUMENTS_READY = dtime(8, 35)  # Kite's daily instrument dump is available by ~08:30 IST
 
@@ -60,6 +61,8 @@ class KiteClient:
         # candle reads timed out). Kite's limits are per family; the shared limiter (kite_limiter) still spaces each.
         self._locks: dict[str, asyncio.Lock] = {}
         self._last_call: dict[str, float] = {}
+        self._quote_lock = asyncio.Lock()
+        self._quote_cache: dict[str, tuple[float, dict]] = {}
         self._instruments: dict[str, tuple[str, list[dict], bool]] = {}
         self._master = None                 # DF-1 versioned instrument master (created on first complete list)
         self.master_error: str | None = None
@@ -115,12 +118,30 @@ class KiteClient:
         return body.get("data")
 
     async def quote(self, instruments: list[str]) -> dict[str, dict]:
-        out: dict[str, dict] = {}
-        for start in range(0, len(instruments), QUOTE_BATCH):
-            batch = instruments[start:start + QUOTE_BATCH]
-            data = await self._get("/quote", params=[("i", i) for i in batch]) or {}
-            out.update(data)
-        return out
+        # Dashboard and Insight can request overlapping symbol sets in the same poll window. Hold only the quote
+        # family lock while resolving misses: identical requests coalesce, and partial overlaps fetch only uncached
+        # symbols. The cache is intentionally short and successful values only; a failure is retried by the next poll.
+        async with self._quote_lock:
+            now = time.monotonic()
+            requested = list(dict.fromkeys(instruments))
+            cached: dict[str, dict] = {}
+            for symbol in requested:
+                entry = self._quote_cache.get(symbol)
+                if entry is not None and now - entry[0] < QUOTE_CACHE_TTL:
+                    cached[symbol] = entry[1]
+            missing = [symbol for symbol in requested if symbol not in cached]
+            fetched: dict[str, dict] = {}
+            for start in range(0, len(missing), QUOTE_BATCH):
+                batch = missing[start:start + QUOTE_BATCH]
+                fetched.update(await self._get("/quote", params=[("i", i) for i in batch]) or {})
+            stored_at = time.monotonic()
+            for symbol, value in fetched.items():
+                self._quote_cache[symbol] = (stored_at, value)
+            # Bound memory if callers ask for a changing universe of symbols.
+            if len(self._quote_cache) > 2_000:
+                self._quote_cache = {symbol: entry for symbol, entry in self._quote_cache.items()
+                                     if stored_at - entry[0] < QUOTE_CACHE_TTL}
+            return {**cached, **fetched}
 
     async def instruments(self, exchange: str = "NFO") -> list[dict]:
         """Kite instrument master (lots, strikes, expiries) — the source of truth for contract facts (R-068).

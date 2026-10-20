@@ -7,10 +7,16 @@ for (const mode of ['backoff', 'Retry button', 'exhausted backoff']) {
     await page.clock.install({time: new Date('2026-10-15T07:00:00Z')});
     await page.clock.pauseAt(new Date('2026-10-15T07:00:00Z'));
     let reads = 0;
+    let olderReads = 0;
     await page.route('**/*', route => {
-      const p = new URL(route.request().url()).pathname;
+      const url = new URL(route.request().url());
+      const p = url.pathname;
       if (!p.includes('/mia-backend/') && !p.startsWith('/api/')) return route.continue();
       if (p.endsWith('/candles/history')) {
+        if (url.searchParams.has('before')) {
+          olderReads++;
+          return route.fulfill({json: {source: 'SIMULATED', symbol: 'NIFTY', candles: []}});
+        }
         reads++;
         return reads <= (mode === 'exhausted backoff' ? 4 : 1) ? route.fulfill({status: 500, json: {detail: 'HTTP 500'}})
           : route.fulfill({json: {source: 'SIMULATED', symbol: 'NIFTY', candles: [
@@ -43,5 +49,6 @@ for (const mode of ['backoff', 'Retry button', 'exhausted backoff']) {
     }
     await expect(banner).toHaveCount(0);
     expect(reads).toBe(mode === 'exhausted backoff' ? 5 : 2);
+    expect(olderReads).toBe(1);
   });
 }

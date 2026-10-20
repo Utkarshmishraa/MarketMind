@@ -105,7 +105,7 @@ def _session_count(history) -> int:
 class SymbolRuntime:
     __slots__ = ("symbol", "token", "kind", "builder", "stack", "ind5", "ind15", "ind60", "state", "pdc", "bars5",
                  "today", "vol_missing", "has_fut", "gap_pending", "last_close", "pending_idx", "fut_vol", "fut_builder",
-                 "vol_hist_ok", "warm", "scan", "pdc_from_tick", "dup_minutes", "hist_sessions", "last_tick")
+                 "vol_hist_ok", "warm", "scan", "pdc_from_tick", "dup_minutes", "hist_sessions", "last_tick", "gap_bar5_open")
 
     def __init__(self, symbol, token, kind, has_fut):
         self.symbol, self.token, self.kind, self.has_fut = symbol, token, kind, has_fut
@@ -114,6 +114,7 @@ class SymbolRuntime:
         self.today: list[Bar] = []
         self.vol_missing: set = set()
         self.gap_pending = False
+        self.gap_bar5_open = None   # a one-minute websocket gap: suppress its containing 5m close, then resume
         self.last_close = None
         self.pending_idx: dict = {}
         self.fut_vol: dict = {}
@@ -583,14 +584,21 @@ class Engine:
         async with httpx.AsyncClient(timeout=15.0) as client:
             return await self._mods["warmup"].fetch_today_minutes(client, base, "", token, symbol, start, end, None)
 
-    async def _backfill(self, symbols: list[str], day: date, full_day: bool = False) -> None:
+    async def _backfill(self, symbols: list[str], day: date, full_day: bool = False,
+                        gap_start: datetime | None = None, gap_end: datetime | None = None) -> None:
         """Merge Kite 1m candles of ``day`` into each symbol's series. A symbol stays gap_open (no signals) until its
-        own fill succeeds. Rate limited by warmup.RateLimiter; never logs in."""
+        own fill succeeds. Gap recovery requests only its affected closed-minute range; startup/rewarm still requests
+        the full session. Rate limited by warmup.RateLimiter; never logs in."""
         now = self.now().astimezone(IST)
         open_at = datetime(day.year, day.month, day.day, 9, 15, tzinfo=IST)
         end = now.replace(second=0, microsecond=0) - timedelta(minutes=1)
         if now < open_at or end < open_at:
             return                                               # before the open there is nothing to fill
+        start = open_at if full_day or gap_start is None else gap_start.astimezone(IST).replace(second=0, microsecond=0)
+        if not full_day and gap_end is not None:
+            end = min(end, gap_end.astimezone(IST).replace(second=0, microsecond=0))
+        if start > end:
+            return                                               # the affected minute is still forming
         m = self._mods
         limiter = m["warmup"].RateLimiter(self.cfg.warmup.rest_calls_per_second, shared_family="historical")
         sessions = self._sessions_needed()
@@ -600,9 +608,9 @@ class Engine:
                 continue
             rt.gap_pending = True
             try:
-                hist = await self._fetch(rt.token, sym, open_at, end, limiter)
+                hist = await self._fetch(rt.token, sym, start, end, limiter)
                 if rt.has_fut:
-                    futs = await self._fetch(self.universe.volume_token[sym], sym, open_at, end, limiter)
+                    futs = await self._fetch(self.universe.volume_token[sym], sym, start, end, limiter)
                     vols = {b.ts_open: b.v for b in futs}
                     hist = [Bar(b.symbol, b.tf, b.ts_open, b.o, b.h, b.l, b.c, vols.get(b.ts_open, 0), b.source, b.n_ticks)
                             for b in hist]
@@ -636,9 +644,28 @@ class Engine:
             rt = self.runtimes.get(sym)
             if rt is not None:
                 rt.gap_pending = True
+                rt.gap_bar5_open = None
+        if len(event.minutes) == 1:
+            # A short outage wholly inside one 1m candle needs no 219-symbol, full-session REST refill. Keep each
+            # affected strategy gated through the containing 5m close, while fresh per-symbol ticks/scanner prices
+            # can resume immediately. The incomplete 5m candle is never evaluated as a signal.
+            minute = event.minutes[0].astimezone(IST)
+            gap_bar5_open = minute.replace(minute=(minute.minute // 5) * 5, second=0, microsecond=0)
+            for sym in event.symbols:
+                rt = self.runtimes.get(sym)
+                if rt is not None:
+                    rt.gap_bar5_open = gap_bar5_open
+            if self.collector is not None:
+                self.collector.clear_gap(list(event.symbols))
+            emit("gap_refill_skipped_single_bar", symbols=len(event.symbols), minute=minute.isoformat(),
+                 resume_after=(gap_bar5_open + timedelta(minutes=5)).isoformat())
+            return
         if self.auto_backfill:
             try:
-                asyncio.get_running_loop().create_task(self._backfill(list(event.symbols), self._today()))
+                gap_start = min(event.minutes) if event.minutes else None
+                gap_end = max(event.minutes) if event.minutes else None
+                asyncio.get_running_loop().create_task(self._backfill(list(event.symbols), self._today(),
+                                                                      gap_start=gap_start, gap_end=gap_end))
             except RuntimeError:
                 pass
 
@@ -733,12 +760,20 @@ class Engine:
     def _emit_allowed(self, rt: SymbolRuntime, close: datetime) -> bool:
         age_min = (self.now() - close).total_seconds() / 60
         skew = statistics.median(self.skews) if len(self.skews) >= 20 else None
+        gap = rt.gap_pending or (self.collector is not None and rt.symbol in self.collector.gap_open_symbols)
         # T-281: while the spool is replayed after a restart an old trigger is NOT dropped here: it goes to the gateway, which refuses to
         # send anything older than gateway.max_signal_age_min and stores it as STALE (evidence of the missed signal, never delivered).
         fresh = age_min <= self.cfg.gateway.max_signal_age_min or self.recovering
         return (not self.disabled and self.warmup["state"] == "done" or self.recovering) and not self.disk["low"] \
-            and not (skew is not None and abs(skew) > self.cfg.clock.max_skew_s) \
+            and not gap and not (skew is not None and abs(skew) > self.cfg.clock.max_skew_s) \
             and fresh and rt.warm
+
+    def _finish_single_bar_gap(self, rt: SymbolRuntime, bar5: Bar) -> None:
+        """After evaluating the incomplete 5m close as gap-open, resume that symbol on its next bar."""
+        if rt.gap_bar5_open is not None and bar5.ts_open == rt.gap_bar5_open:
+            rt.gap_bar5_open = None
+            rt.gap_pending = False
+            emit("gap_suppression_cleared", symbol=rt.symbol, bar=bar5.ts_open.isoformat())
 
     def _prefilter(self, rt: SymbolRuntime, bar5: Bar) -> dict | None:
         """T-312: the price-action pre-filter of this CLOSED 5m bar (change vs PDC, tags from closed bars only)."""
@@ -784,6 +819,7 @@ class Engine:
         if not self.cfg.rules.enabled:
             # T-634: keep live collection and descriptive indicators, but never evaluate the unvalidated EMA44 family.
             rt.state = SymbolState(rt.symbol, session=close.date().isoformat(), reason="UNVALIDATED_STRATEGY_DISABLED")
+            self._finish_single_bar_gap(rt, bar5)
             return
         emit_ok = self._emit_allowed(rt, close)
         new_state, transitions, sig = self._mods["state"].step(rt.state, ctx, self.cfg, emit=emit_ok, token=rt.token)
@@ -796,6 +832,7 @@ class Engine:
             task = asyncio.get_running_loop().create_task(self._deliver(sig))
             self.delivery_tasks.add(task)
             task.add_done_callback(self.delivery_tasks.discard)
+        self._finish_single_bar_gap(rt, bar5)
 
     async def _deliver(self, sig: Signal) -> None:
         result = await self.gateway.deliver(sig)

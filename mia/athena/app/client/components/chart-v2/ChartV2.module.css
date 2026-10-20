@@ -2,7 +2,7 @@
    Up/down are blue/orange; status is a word first. The chart frame has a FIXED height (panes share it): CLS 0. */
 .root {
   --bg: #0e1116; --s1: #151a21; --s2: #1b212a; --s3: #232a35; --plot: #12161c; --line: #2b3340; --line2: #6e7887;
-  --tx: #e7eaef; --mu: #a9b2bf; --dim: #8f99a8; --focus: #f6f0a0; --pri: #1f4f7a; --priL: #2f6da3;
+  --tx: #cdd5df; --mu: #a9b2bf; --dim: #8f99a8; --focus: #f6f0a0; --pri: #1f4f7a; --priL: #2f6da3;
   --up: #79b8ff; --down: #f0883e; --crit: #ff8a80; --critBg: #3b1c1e; --critL: #7a3236;
   --act: #f2b544; --actBg: #33290f; --actL: #5f4a1e; --dec: #c9b3ff; --decBg: #241a3a; --decL: #8a74c9;
   --info: #9aa9bd; --infoBg: #1e2530; --ok: #7fd8b4; --okBg: #13302a; --learn: #bfe9d8; --learnBg: #132620; --learnL: #23463b;
@@ -48,9 +48,9 @@
 .railSection > summary::after { content: '▾'; margin-left: auto; color: var(--dim); }
 .railSection:not([open]) > summary::after { content: '▸'; }
 .railCount { color: var(--dim); font-size: 12px; }
-.ideaGroups { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
-.ideaGroups > details { border-top: 1px solid var(--line); }
-.ideaGroups > details > summary { display: flex; align-items: center; gap: 6px; min-height: 30px; cursor: pointer; list-style: none; font-size: 12px; color: var(--mu); }
+.ideaGroups { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; min-width: 0; max-width: 100%; }
+.ideaGroups > details { border-top: 1px solid var(--line); min-width: 0; max-width: 100%; }
+.ideaGroups > details > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px; min-width: 0; min-height: 30px; overflow-wrap: anywhere; cursor: pointer; list-style: none; font-size: 12px; color: var(--mu); }
 .ideaGroups > details > summary::-webkit-details-marker { display: none; }
 .ideaGroups > details > summary::after { content: '▾'; margin-left: auto; color: var(--dim); }
 .ideaGroups > details:not([open]) > summary::after { content: '▸'; }
@@ -61,6 +61,8 @@
 .railItem:hover { background: var(--s2); }
 .railItem[aria-current='true'] { background: var(--s3); border-color: var(--line2); }
 .railLabel { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.ideaGroups .railItem { min-width: 0; max-width: 100%; }
+.ideaGroups .railItem > small { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .stockForm { display: flex; flex-direction: column; gap: 4px; }
 
 .main { min-width: 0; display: flex; flex-direction: column; gap: 8px; background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
@@ -189,6 +191,7 @@
   .grid { grid-template-columns: minmax(0, 1fr); }
   .rail { flex-direction: row; overflow-x: auto; gap: 12px; }
   .railSection, .stockForm { flex: none; min-width: 200px; }
+  .railSection[data-rail='ideas'][open] { flex: 0 0 220px; width: 220px; min-width: 0; max-width: 100%; }
   .tables { grid-template-columns: minmax(0, 1fr); }
   .seg button, .btn, .railItem, .chip { min-height: 44px; }
   .context { grid-template-columns: minmax(0, 1fr); }

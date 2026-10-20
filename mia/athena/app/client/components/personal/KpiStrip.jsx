@@ -27,6 +27,10 @@ export default function KpiStrip({ day, positions = [], trades = [], now = Date.
   const dayGross = aggregatePnlContract(closed, 'pnl_today');
   const dayCharges = aggregatePnlContract(closed, 'charges_today');
   const dayNet = aggregatePnlContract(closed, 'net_today');
+  const todayReasonRaw = closed.length === 0 && d?.trades === 0 ? null
+    : [dayNet, dayGross, dayCharges].find(metric => metric.value == null)?.reason;
+  const todayReason = todayReasonRaw === 'No trades closed today' ? `${todayReasonRaw}.`
+    : todayReasonRaw ? `Today's figures unavailable: ${todayReasonRaw}.` : null;
   const openGross = aggregatePnlContract(legs.filter(leg => leg?.status === 'OPEN'), 'gross_since_entry');
   const o = analytics?.overview || null;
   const win = o?.win_rate;
@@ -45,23 +49,25 @@ export default function KpiStrip({ day, positions = [], trades = [], now = Date.
     const value = field === 'net_today' ? dayNet : field === 'charges_today' ? dayCharges : dayGross;
     return value.value == null ? value.reason : value.basis || undefined;
   };
+  const todayAmount = value => value == null ? DASH : fmtRupees(value);
   // user 8 Oct 2026 (second risk opinion): give-back from today's peak + entries today; facts only (T-885: no limit)
   const disc = dayDiscipline(d);
   const rangeTitle = periodLabel ? `${periodLabel[0].toUpperCase()}${periodLabel.slice(1)}` : 'This month';
   return <div className={styles.kpiGroups} role="group" aria-label="Key figures">
     <section className={styles.kpiGroup} aria-label="Today">
       <h3 className={styles.kpiGroupTitle}>Today</h3>
+      {todayReason ? <p className={styles.kpiFlag} data-testid="today-summary-reason">{todayReason}</p> : null}
       <div className={styles.kpis}>
-    <Kpi label="Net today" testid="kpi-net" value={fmtRupees(net)} tone={toneOf(net)}
-      note={d ? `${fmtInt(d.trades)} completed legs (incl. carried)` : 'no data'} title={contractTitle('net_today')} />
-    <Kpi label="Gross today" testid="kpi-gross" value={fmtRupees(grossClosed)} tone={toneOf(grossClosed)} note="Tracker pnl_today contract"
-      title={contractTitle('pnl_today')} />
-    <Kpi label="Charges" testid="kpi-charges" value={fmtRupees(charges, { signed: false })} note="Tracker charges_today contract"
-      title={[contractTitle('charges_today'), chargesTitle(chargesBreakdown)].filter(Boolean).join('\n')} />
+    <Kpi label="Net today" testid="kpi-net" value={todayAmount(net)} tone={toneOf(net)}
+      note={d ? `${fmtInt(d.trades)} completed legs (incl. carried)` : 'no data'} title={net == null ? undefined : contractTitle('net_today')} />
+    <Kpi label="Gross today" testid="kpi-gross" value={todayAmount(grossClosed)} tone={toneOf(grossClosed)} note="Before charges"
+      title={grossClosed == null ? undefined : contractTitle('pnl_today')} />
+    <Kpi label="Charges" testid="kpi-charges" value={charges == null ? DASH : fmtRupees(charges, { signed: false })} note="Fees and taxes"
+      title={charges == null ? undefined : [contractTitle('charges_today'), chargesTitle(chargesBreakdown)].filter(Boolean).join('\n')} />
     <Kpi label="Open P&L" value={fmtRupees(openGross.value)} tone={toneOf(openGross.value)} note="open · gross since entry"
       title={openGross.value == null ? openGross.reason : openGross.basis || undefined} />
-    <Kpi label="Day (gross)" value={fmtRupees(dayGross.value)} tone={toneOf(dayGross.value)} note="Tracker pnl_today contract"
-      title={dayGross.value == null ? dayGross.reason : dayGross.basis || undefined} />
+    <Kpi label="Day (gross)" value={todayAmount(dayGross.value)} tone={toneOf(dayGross.value)} note="Closed legs"
+      title={dayGross.value == null ? undefined : dayGross.basis || undefined} />
     <Kpi label="Given back from peak" testid="kpi-giveback" value={disc.giveBack.text} note={disc.giveBack.sub}
       title={`Given back from today's peak: a fact, no threshold, nothing blocked (D-006). Basis: ${disc.giveBack.basis}.`} />
     <Kpi label="Entries today" testid="kpi-entries" value={fmtInt(d?.entries_today)}

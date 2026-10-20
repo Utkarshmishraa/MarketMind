@@ -36,6 +36,7 @@ export function signedRupees(v) {
   if (!isNum(v)) return '—';
   return `${n(v) > 0 ? '+' : ''}${rupees(v)}`;
 }
+const signedDeskRupees = v => isNum(v) && n(v) === 0 ? `+${rupees(v)}` : signedRupees(v);
 export const dir = v => (!isNum(v) ? 'flat' : n(v) > 0 ? 'up' : n(v) < 0 ? 'down' : 'flat');
 
 /** "HH:MM:SS" IST of an instant, '' when unreadable. */
@@ -122,7 +123,8 @@ export function gapFor(row, phase) {
   }
   if (!t.foPreopen) return {value: null, text: `${UNAVAILABLE} · this schedule era has no F&O pre-open`};
   const from = t.foPreopen[1];
-  if (phase.minutes < from) return {value: null, text: `${UNAVAILABLE} · pre-open prices from about ${hmText(from)}`};
+  if (phase.minutes < from) return {value: null, text: `Pre-open prices from about ${hmText(from)}`,
+    detail: `Indicative F&O prices usually arrive from about ${hmText(from)}. The gap is shown after a current-day price arrives.`};
   const stamp = todayIst(row.timestamp, phase);
   if (!stamp || stamp.minutes < from) return {value: null, text: `${UNAVAILABLE} · no pre-open price received yet today`};
   const isIndicative = phase?.id === 'PREOPEN';
@@ -279,7 +281,7 @@ export function openRiskView(monitor, {monitorError = '', riskDay = null, riskDa
   if (!isNum(rd.open_risk)) {
     return {...base, main: UNAVAILABLE, reason: rd.unavailable?.open_risk || rd.unavailable?.used || 'the server could not compute it'};
   }
-  return {...base, value: n(rd.open_risk), main: rupees(rd.open_risk),
+  return {...base, value: n(rd.open_risk), main: signedDeskRupees(rd.open_risk),
     sub: 'loss if every open stop fills, from entry, charges and slippage included', reason: ''};
 }
 
@@ -290,11 +292,11 @@ export function yourDayView(monitor, monitorError = '') {
   if (!monitor) return {main: UNAVAILABLE, sub: monitorError || 'desk monitor unreadable'};
   if (!day) return {main: UNAVAILABLE, sub: monitor.active_reason || 'Trade Tracker day summary not available'};
   const contractNet = aggregatePnlContract(contractItems, 'net_today');
-  const net = contractNet.value != null ? signedRupees(contractNet.value)
-    : day.trades ? `${UNAVAILABLE}: ${contractNet.reason}` : '₹0.00';
-  const open = isNum(day.unrealised) ? `open ${signedRupees(day.unrealised)} gross` : day.open_legs ? `open ${UNAVAILABLE}` : 'no open trades';
+  const net = contractNet.value != null ? signedDeskRupees(contractNet.value)
+    : day.trades ? `${UNAVAILABLE}: ${contractNet.reason}` : signedDeskRupees(0);
+  const open = isNum(day.unrealised) ? `open ${signedDeskRupees(day.unrealised)} gross` : day.open_legs ? `open ${UNAVAILABLE}` : `open ${signedDeskRupees(0)} gross`;
   // T-552: the same figures split for the KPI tiles (nothing recomputed)
-  const openText = isNum(day.unrealised) ? signedRupees(day.unrealised) : day.open_legs ? UNAVAILABLE : 'none open';
+  const openText = isNum(day.unrealised) ? signedDeskRupees(day.unrealised) : day.open_legs ? UNAVAILABLE : signedDeskRupees(0);
   return {main: net, sub: `realised net · ${open}`, tone: dir(contractNet.value),
     open: isNum(day.unrealised) ? n(day.unrealised) : null, openText, trades: isNum(day.trades) ? n(day.trades) : null,
     contractItems, contractBasis: contractNet.basis, contractReason: contractNet.reason};
@@ -335,10 +337,11 @@ export function prevDayRange(plan, symbol) {
 /** Events today from the pre-market plan calendar block (config/event_calendar.yaml). */
 export function eventsView(plan, error = '') {
   const cal = plan?.calendar;
-  if (!cal) return {text: `${UNAVAILABLE} · ${error || 'pre-market plan unreadable'}`, items: []};
+  if (!cal) return {text: 'Events unavailable', detail: error || 'The pre-market calendar could not be read.', items: []};
   const items = Array.isArray(cal.events_today) ? cal.events_today : [];
   if (!items.length) {
-    return {items, text: `${cal.events_reason || 'none listed in config/event_calendar.yaml'} · the file's last-updated date is not provided by the endpoint, so "none" does not mean "safe"`};
+    return {items, text: 'No events today', detail: `${cal.events_reason || 'No events are listed for today.'} The calendar does not include a last-updated date, so this is not a safety signal.`};
   }
-  return {items, text: items.map(e => `${e.label}${(e.symbols || []).length ? ` (${e.symbols.join(', ')})` : ''}`).join(' · ')};
+  return {items, text: items.map(e => `${e.label}${(e.symbols || []).length ? ` (${e.symbols.join(', ')})` : ''}`).join(' · '),
+    detail: 'Events listed in the pre-market calendar. Check each event and its linked symbols before making a decision.'};
 }

@@ -9,6 +9,12 @@ import { candleColors, chartPalette } from '@/lib/chart-palette';
 // load fits the content, later loads keep the user's scroll / zoom.
 // T-853: optional `overlays` ([{id, color, points: [{time, value}]}], line series on the price pane) and `lines`
 // ([{price, title, color, lineWidth, lineStyle}], price lines), so a second chart can show indicators and levels too.
+/** T-1124: only bars with a time and four finite prices (lightweight-charts throws 'Value is null' on a missing one). Pure. */
+export function drawableCandles(candles) {
+  return (Array.isArray(candles) ? candles : []).filter(c => c && c.time !== null && c.time !== undefined
+    && ['open', 'high', 'low', 'close'].every(k => c[k] !== null && c[k] !== undefined && Number.isFinite(Number(c[k]))));
+}
+
 /** T-1121: true when `next` equals `prev` except for the last bar (same bar updated, or one new bar appended). Pure. */
 export function liveOnlyChange(prev, next) {
   if (!Array.isArray(prev) || !Array.isArray(next) || !prev.length || !next.length) return false;
@@ -68,7 +74,9 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
 
   const appliedRef = useRef(null);
   function apply() {
-    const list = Array.isArray(candles) ? candles : [];
+    // T-1124 (owner 19 Oct console: lightweight-charts 'Error: Value is null' in Candlestick): a bar without all four prices
+    // (a forming or empty bar) reached the series and broke the chart; only complete bars are drawn
+    const list = drawableCandles(candles);
     if (!series.current.candle) return;
     // T-1121: a live tick changes only the last (forming) bar. Then update that bar alone instead of re-setting every series
     // and re-creating the price lines on each tick (the Charts tab churned ~250 MB per 30 s and grew to 14.9 GB in a day).

@@ -524,6 +524,43 @@ def test_stale_engine_is_reported_stale(tmp_path):
     assert asyncio.run(service.evaluate(force=True))["engine"] == "STALE"
 
 
+def test_stale_scanner_recovers_candidate_prices_and_keeps_scheduled_rescores(tmp_path):
+    """A websocket gap can stale the whole scanner while a candidate's own tick is already fresh again."""
+    now = [at(11, 30)]
+    replies = {
+        "/scanner": (200, {**SCANNER, "stale": True, "reason": "DEGRADED: DATA_GAP", "rising": [], "falling": []}),
+        "/indicators/AAA": (200, {"instrument_token": 11,
+                                   "price": {"ltp": 99.4, "change_pct": 1.8, "tags": ["GAP_UP"], "tick_age_s": 2.0},
+                                   "tf": {"5m": {"close": 99.2}}}),
+    }
+    service, _ = make_service(tmp_path, engine(replies), when=now[0])
+    service.clock = lambda: now[0]
+
+    async def evaluate_twice():
+        recovered = await service.evaluate(force=True)
+        now[0] = at(12, 0)
+        rescored = await service.evaluate(force=True)
+        return recovered, rescored
+
+    recovered, rescored = asyncio.run(evaluate_twice())
+    pick = next(row for row in recovered["picks"] + recovered["more"] if row["symbol"] == "AAA")
+    assert recovered["engine"] == "STALE"  # global readiness stays honest while the whole scanner recovers
+    assert pick["ltp"] == 99.4 and pick["tick_age_s"] == 2.0
+    assert "STALE_QUOTE" not in pick["blocked_by"]
+    assert any("checked per symbol" in note for note in recovered["notes"])
+    assert sum(event["event"] == "RESCORE" and "12:00" in event["detail"] for event in rescored["events"]) == 1
+
+
+def test_stale_scanner_never_uses_an_aged_candidate_indicator_quote(tmp_path):
+    stale_scan = {**SCANNER, "stale": True, "rising": [], "falling": []}
+    indicator = {"instrument_token": 11, "price": {"ltp": 100.2, "tick_age_s": 180}, "tf": {"5m": {"close": 100.2}}}
+    service, _ = make_service(tmp_path, engine({"/scanner": (200, stale_scan), "/indicators/AAA": (200, indicator)}))
+    view = asyncio.run(service.evaluate(force=True))
+    pick = next(row for row in view["picks"] + view["more"] if row["symbol"] == "AAA")
+    assert pick["ltp"] == 100.2 and "STALE_QUOTE" in pick["blocked_by"]
+    assert pick["status"] != "TRIGGERED" and pick["triggered_price"] is None
+
+
 def test_service_is_cached_for_the_evaluate_interval_and_survives_restart(tmp_path):
     calls = []
 

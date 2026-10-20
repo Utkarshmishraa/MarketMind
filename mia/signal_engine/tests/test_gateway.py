@@ -174,6 +174,26 @@ def test_non_loopback_url_is_refused_without_a_request():
     assert run(gw.deliver(make_signal()))["delivery"] == "REFUSED" and calls == []
 
 
+def test_compose_orchestrator_url_is_allowed():
+    calls = []
+    c = cfg("observe", url="http://orchestrator:8001/api/orchestrator/signals/intraday")
+    gw, _ = gateway_with(lambda r: calls.append(r.url.host) or httpx.Response(200, json={"status": "observed"}), c)
+    result = run(gw.deliver(make_signal()))
+    assert result["delivery"] == "OBSERVED" and calls == ["orchestrator"]
+
+
+def test_default_gateway_url_uses_compose_orchestrator_service():
+    assert C.load_config().gateway.url.startswith("http://orchestrator:8001/")
+
+
+@pytest.mark.parametrize("host", ["orchestrator.example.com", "orchestrator.evil", "not-orchestrator"])
+def test_gateway_host_allowlist_does_not_accept_lookalikes(host):
+    calls = []
+    c = cfg("observe", url=f"http://{host}:8001/api/orchestrator/signals/intraday")
+    gw, _ = gateway_with(lambda r: calls.append(r.url.host) or httpx.Response(200), c)
+    assert run(gw.deliver(make_signal()))["delivery"] == "REFUSED" and calls == []
+
+
 def test_store_failure_does_not_raise():
     class Broken:
         def save_signal(self, *a):

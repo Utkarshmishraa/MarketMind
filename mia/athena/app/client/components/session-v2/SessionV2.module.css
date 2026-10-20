@@ -2,7 +2,7 @@
    same token set as Dashboard v2. State is always written as a word (PASS / FAIL / UNKNOWN), never colour alone. */
 .root {
   --bg: #0e1116; --s1: #151a21; --s2: #1b212a; --s3: #232a35; --line: #2b3340; --line2: #6e7887;
-  --tx: #e7eaef; --mu: #a9b2bf; --dim: #8f99a8; --focus: #f6f0a0; --pri: #1f4f7a; --priL: #2f6da3; --onpri: #fff;
+  --tx: #cdd5df; --mu: #a9b2bf; --dim: #8f99a8; --focus: #f6f0a0; --pri: #1f4f7a; --priL: #2f6da3; --onpri: #fff;
   --crit: #ff8a80; --critBg: #3b1c1e; --critL: #7a3236; --act: #f2b544; --actBg: #33290f; --actL: #5f4a1e;
   --dec: #c9b3ff; --decBg: #241a3a; --decL: #8a74c9; --info: #9aa9bd; --infoBg: #1e2530; --ok: #7fd8b4; --okBg: #13302a;
   --learn: #bfe9d8; --learnBg: #132620; --learnL: #23463b;
@@ -30,6 +30,9 @@
 .pill[data-tone='decide'] { color: var(--dec); border-color: var(--decL); background: var(--decBg); }
 .pill[data-tone='critical'] { color: var(--crit); border-color: var(--critL); background: var(--critBg); }
 .pill[data-tone='info'] { color: var(--info); background: var(--infoBg); }
+.machinePill { position: relative; }
+.machineInfoButton { border: 1px solid var(--line2); border-radius: 50%; padding: 0 4px; background: var(--s2); color: var(--mu); cursor: help; font-size: 11px; line-height: 16px; }
+.machineNote { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; width: min(320px, 80vw); padding: 8px 10px; border: 1px solid var(--line2); border-radius: 6px; background: var(--s3); color: var(--tx); box-shadow: 0 6px 18px rgba(0,0,0,.25); font-size: 12px; white-space: normal; }
 @media (min-width: 1100px) {
   /* Data arrival changes the failure list, not the controls' row. Reserve two
      readable summary lines instead of truncating all status pills to 210px. */

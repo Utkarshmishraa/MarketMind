@@ -170,17 +170,17 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
 
   it('T-607: pills have a short form for the one-row header that keeps every warning word', () => {
     const now = Date.parse('2026-10-08T11:00:00+05:30');
-    expect(kiteView({ kite: { connected: false, hasCredentials: true, tokenExpired: true }, phase: { id: 'SESSION' }, now }).short).toBe('Kite EXPIRED');
-    expect(kiteView({ kite: null, now }).short).toBe('Kite ?');
+    expect(kiteView({ kite: { connected: false, hasCredentials: true, tokenExpired: true }, phase: { id: 'SESSION' }, now }).short).toBe('Kite: log in (expired 06:00)');
+    expect(kiteView({ kite: null, now }).short).toBe('Kite status unreadable');
     expect(kiteView({ kite: { connected: true }, machine: 'live', phase: { id: 'SESSION' }, stamps: ['2026-10-08T05:20:00Z'], staleSeconds: 120, now }).short).toMatch(/^Kite STALE /);
     expect(dataSourcePill({ indices: 'INSIGHT_REMOTE' }).short).toBe('Data: REMOTE');
     expect(phaseShort({ label: 'UNVERIFIED · no new alerts · the exchange calendar could not be read' })).toBe('UNVERIFIED');
-    expect(modeView(null).short).toBe('mode ?');
+    expect(modeView(null).short).toBe('Mode not reported');
     const html = renderToStaticMarkup(<Strip pageName="Market news" pageInNav status={{ session: null, kite: { connected: false, tokenExpired: true, hasCredentials: true }, overview: null, context: config }}
       now={now} density="comfort" onDensity={() => {}} />);
-    expect(html).toContain('title="Kite expired');                      // full text in the tooltip
-    expect(html).toContain('>Kite EXPIRED<');                            // short form
-    expect(html).toContain('Kite expired (token ends');                  // full text kept for screen readers
+    expect(html).toContain('title="Kite token expired');                 // full text in the tooltip
+    expect(html).toContain('>Kite: log in (expired 06:00)<');             // short form
+    expect(html).toContain('Kite token expired at 06:00 next day');       // full text kept for screen readers
     expect(html).toContain('aria-label="Why: Kite and quote age"');
   });
 
@@ -286,34 +286,34 @@ describe('Kite, quote age, data source and mode (review must-fix 2)', () => {
     // T-913: the F&O close of the era (session_schedule.yaml NSE-CAS-2026-08: 15:40), was the constant "last 15:30"
     const phase = shellPhase({ server: server('CLOSED', 'POST_MARKET'), config, now: ist('2026-10-08', '16:05') });
     const v = kiteView({ kite, machine: 'live', phase, stamps: [old], staleSeconds: 120, now });
-    expect(v).toMatchObject({ text: 'Kite logged in · closed · last 15:40', short: 'closed · 15:40', tone: 'info', kind: 'closed' });
+    expect(v).toMatchObject({ text: 'Kite logged in · closed · last 15:40', short: 'Kite connected', tone: 'info', kind: 'closed' });
     expect(v.text).not.toContain('STALE');
     // no schedule: no close time is invented
     const bare = kiteView({ kite, machine: 'live', phase: { id: 'CLOSED', afterClose: true }, stamps: [old], staleSeconds: 120, now });
-    expect(bare).toMatchObject({ text: 'Kite logged in · closed · close time UNAVAILABLE (session schedule)', short: 'closed', kind: 'closed' });
+    expect(bare).toMatchObject({ text: 'Kite logged in · closed · close time UNAVAILABLE (session schedule)', short: 'Kite connected', kind: 'closed' });
   });
 
   it('in session the OLDEST quote decides, and over the limit is STALE', () => {
     expect(kiteView({ kite, machine: 'live', phase: { id: 'SESSION' }, stamps: [fresh, old], staleSeconds: 120, now }).text)
       .toBe('Kite logged in · quotes 5 min · STALE (over 120 s)');
-    expect(kiteView({ kite, machine: 'live', phase: { id: 'SESSION' }, stamps: [fresh], staleSeconds: 120, now }).text).toBe('Kite logged in · quotes 4 s');
+    expect(kiteView({ kite, machine: 'live', phase: { id: 'SESSION' }, stamps: [fresh], staleSeconds: 120, now }).text).toBe('Kite connected · quotes 4 s');
   });
 
   it('T-839: with the login time the chip shows "since HH:MM", the same on every poll and page', () => {
     const since = { ...kite, connectedSince: '2026-10-16T02:09:00+00:00' };   // 07:39 IST
     const a = kiteView({ kite: since, machine: 'live', phase: { id: 'SESSION' }, stamps: [fresh], staleSeconds: 120, now });
     const b = kiteView({ kite: since, machine: 'live', phase: { id: 'SESSION' }, stamps: [new Date(now - 14_000).toISOString()], staleSeconds: 120, now });
-    expect(a.short).toBe('Kite ✓ since 07:39');
+    expect(a.short).toBe('Kite connected · 07:39');
     expect(b.short).toBe(a.short);                       // the quote age moves; the chip does not
-    expect(a.text).toBe('Kite logged in since 07:39 IST · quotes 4 s');
+    expect(a.text).toBe('Kite connected · 07:39 IST · quotes 4 s');
     expect(kiteBooleans({ connected: true, connectedSince: 'nope' }).connectedSince).toBe(null);
   });
 
   it('expired names the 06:00 token end; the dev PC is neutral; unreadable is not "connected"', () => {
-    expect(kiteView({ kite: { connected: false, hasCredentials: true, tokenExpired: true }, phase: { id: 'EARLY' }, now }).text)
-      .toBe('Kite expired (token ends 06:00) · log in on the live PC');
+    expect(kiteView({ kite: { connected: false, hasCredentials: true, tokenExpired: true }, phase: { id: 'EARLY' }, now }))
+      .toMatchObject({text: 'Kite token expired at 06:00 next day · log in on the live PC', short: 'Kite: log in (expired 06:00)', tone: 'critical'});
     expect(kiteView({ kite, machine: 'dev', now })).toMatchObject({ text: 'dev PC · never logs in to Kite', tone: 'info' });
-    expect(kiteView({ kite: null, now }).text).toBe('Kite ? (status unreadable)');
+    expect(kiteView({ kite: null, now }).text).toBe('Kite status unreadable');
   });
 
   it('keeps only the Kite booleans (no key hint)', () => {
@@ -331,7 +331,8 @@ describe('Kite, quote age, data source and mode (review must-fix 2)', () => {
     const overview = { settings: [{ id: 'rules.trading_mode', display: 'SHADOW' }, { id: 'alerts.forwarding', value: 'false', display: 'false' }] };
     expect(modeView(overview)).toMatchObject({ text: 'SHADOW · forwarding OFF · no orders', tone: 'info' });
     expect(modeView(overview).phone).toBe('SHADOW · fwd OFF');
-    expect(modeView(null).text).toBe('mode not reported · no orders');
+    expect(modeView(null).text).toBe('Mode not reported · forwarding unknown · no orders');
+    expect(modeView({settings: [{id: 'rules.trading_mode', value: 'LIVE'}]}).short).not.toContain('?');
   });
 });
 

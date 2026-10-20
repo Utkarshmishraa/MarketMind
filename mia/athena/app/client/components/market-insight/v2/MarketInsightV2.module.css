@@ -3,7 +3,7 @@
    switches to the light token set. Up/down use blue/orange plus a sign (tokens.direction). */
 .root {
   --bg: #0e1116; --s1: #151a21; --s2: #1b212a; --s3: #232a35; --plot: #12161c; --line: #2b3340; --line2: #6e7887;
-  --tx: #e7eaef; --mu: #a9b2bf; --dim: #8f99a8; --focus: #f6f0a0; --pri: #1f4f7a; --priL: #2f6da3; --onpri: #ffffff;
+  --tx: #cdd5df; --mu: #a9b2bf; --dim: #8f99a8; --focus: #f6f0a0; --pri: #1f4f7a; --priL: #2f6da3; --onpri: #ffffff;
   --up: #79b8ff; --down: #f0883e; --crit: #ff8a80; --critBg: #3b1c1e; --critL: #7a3236; --act: #f2b544; --actBg: #33290f;
   --actL: #5f4a1e; --dec: #c9b3ff; --decBg: #241a3a; --decL: #8a74c9; --info: #9aa9bd; --infoBg: #1e2530; --ok: #7fd8b4;
   --okBg: #13302a; --learn: #bfe9d8; --learnBg: #132620; --learnL: #23463b; --demo: #f2d16b; --onDemo: #1a1300;
@@ -128,7 +128,7 @@
 .info > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; border-radius: 999px; color: var(--dim); font-size: var(--fs-meta); }
 .info > summary::-webkit-details-marker { display: none; }
 .info > summary:hover, .info[open] > summary { color: var(--learn); background: var(--learnBg); }
-.infoPop { position: absolute; top: 100%; left: 0; z-index: var(--z-popover); width: min(320px, 80vw); background: var(--s2); border: 1px solid var(--learnL); border-radius: var(--r-lg);
+.infoPop { position: absolute; top: 100%; left: 0; z-index: var(--z-popover); width: min(320px, 80vw, var(--info-pop-width, 80vw)); background: var(--s2); border: 1px solid var(--learnL); border-radius: var(--r-lg);
   padding: 8px 12px; box-shadow: var(--shadow2); font: 400 var(--fs-meta)/16px var(--sans); color: var(--tx); white-space: normal; text-align: left; }
 .info[data-align='right'] > .infoPop { left: auto; right: 0; }
 .provenance { display: inline-flex; align-items: center; font-size: var(--fs-meta); white-space: nowrap; }
@@ -397,6 +397,8 @@
   .controlLearn, .controlTour { display: none; }
 }
 @media (max-width: 779px) {
+  .bandCard:nth-child(2n) > .popover { left: auto; right: 0; }
+  .bandCard > .popover { max-width: calc(100vw - 24px); }
   .band { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .main { grid-template-columns: minmax(0, 1fr); }
   .rail { position: static; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; }

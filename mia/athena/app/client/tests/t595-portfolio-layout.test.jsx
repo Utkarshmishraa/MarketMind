@@ -30,11 +30,13 @@ describe('T-595 Portfolio Kite visuals', () => {
     const html = renderToStaticMarkup(<KiteHoldingsVisual rows={rows} showRupees={false} />);
     expect(html).not.toContain('₹');
     expect(html).toContain('3 shares');
-    expect(html).toContain('Day +1.25%');
+    expect(html).toContain('+1.25%');
+    expect(html).toContain('aria-label="Day change +1.25 percent"');
   });
   it('labels missing market values instead of treating them as zero allocation', () => {
-    const html = renderToStaticMarkup(<KiteHoldingsVisual rows={[rows[2]]} />);
+    const html = renderToStaticMarkup(<KiteHoldingsVisual rows={[rows[2]]} showRupees />);
     expect(html).toContain('Allocation UNAVAILABLE');
-    expect(html).toContain('P&amp;L unavailable');
+    expect(html).toContain('Market value —');
+    expect(html).not.toContain('₹0.00');
   });
 });

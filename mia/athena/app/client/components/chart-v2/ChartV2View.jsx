@@ -124,10 +124,12 @@ function TimeframeWhy({ range }) {
   );
 }
 
-function IndicatorsCard({ indOn, onToggle, onAllOff, rules, why }) {
-  const reasonFor = id => (id === 'volume' ? rules.volume : id === 'vwap' ? (rules.vwap.ok ? rules.other : rules.vwap) : rules.other);
+function IndicatorsCard({ indOn, onToggle, onAllOff, rules, why, indexSeries }) {
+  const reasonFor = id => indexSeries && (id === 'volume' || id === 'vwap')
+    ? {ok: false, reason: 'indices have no traded volume'}
+    : (id === 'volume' ? rules.volume : id === 'vwap' ? (rules.vwap.ok ? rules.other : rules.vwap) : rules.other);
   const whyKey = id => (id.startsWith('ema') ? 'ema' : id);
-  const reasons = [...new Set(INDICATORS.map(i => reasonFor(i.id)).filter(r => !r.ok).map(r => r.reason))];
+  const reasons = indexSeries ? [] : [...new Set(INDICATORS.map(i => reasonFor(i.id)).filter(r => !r.ok).map(r => r.reason))];
   return (
     <section className={styles.card} aria-labelledby="chart-v2-ind">
       <h2 id="chart-v2-ind" className={styles.cardHead}>Indicators <span className={styles.dim}>closed candles only</span></h2>
@@ -137,7 +139,9 @@ function IndicatorsCard({ indOn, onToggle, onAllOff, rules, why }) {
           return (
             <li key={i.id}>
               <button type="button" className={styles.chip} aria-pressed={!!indOn[i.id] && r.ok} aria-disabled={r.ok ? undefined : 'true'}
-                data-off={r.ok ? undefined : 'true'} data-ind={i.id} onClick={() => { if (r.ok) onToggle(i.id); }}>
+                data-off={r.ok ? undefined : 'true'} data-ind={i.id}
+                title={indexSeries && (i.id === 'volume' || i.id === 'vwap') ? 'indices have no traded volume' : undefined}
+                onClick={() => { if (r.ok) onToggle(i.id); }}>
                 <i className={styles.swatch} style={{ borderTopColor: i.color }} />{i.label}{r.ok ? '' : ' (unavailable)'}
               </button>
               {(i.id === 'ema9' || !i.id.startsWith('ema')) && <Why label={i.label} text={why[whyKey(i.id)]} />}
@@ -278,7 +282,8 @@ export function ChartV2View(p) {
             {d.empty && <div className={`${styles.banner} ${styles.slim}`} data-kind={d.empty.kind} data-testid="chart-v2-empty" role={d.empty.kind === 'kite' || d.empty.kind === 'error' ? 'alert' : 'status'}>
               {d.empty.text}{d.empty.retry && <> <button type="button" className={styles.btn} onClick={p.onRefresh} disabled={p.loading}>Retry</button></>}{d.empty.reconnect && <> <a href="/system">Open System</a></>}
             </div>}
-            <div className={`${styles.frame} ${p.comparisonPair || p.tradePair ? styles.pairedFrame : ''}`} data-panes={panes} data-focused-level={p.focusedLevel || undefined} data-live-candle={p.liveCandleTime || undefined} data-trend={p.trendState || undefined} data-testid="chart-v2-frame">
+            <div className={`${styles.frame} ${p.comparisonPair || p.tradePair ? styles.pairedFrame : ''}`} data-panes={panes} data-focused-level={p.focusedLevel || undefined} data-live-candle={p.liveCandleTime || undefined} data-trend={p.trendState || undefined}
+              data-session-divider={p.sessionDividerDate || undefined} data-ema20-points={p.d.indicators.ema20?.filter(value => value !== null).length || 0} data-testid="chart-v2-frame">
               <div className={styles.chartPair} data-testid={p.comparisonPair ? 'chart-v2-pair' : p.tradePair ? 'chart-v2-trade-pair' : undefined} data-paired={p.comparisonPair || p.tradePair ? 'true' : 'false'}>
                 <section className={styles.chartPane} aria-label={p.comparisonPair ? 'Underlying chart' : p.tradePair ? 'Option premium chart' : 'Price chart'} data-testid={p.comparisonPair ? 'chart-v2-underlying-pane' : p.tradePair ? 'chart-v2-trade-premium-pane' : undefined}>
                   {p.comparisonPair && <h2>{p.comparisonPair.underlying.label} · underlying</h2>}
@@ -325,7 +330,7 @@ export function ChartV2View(p) {
           </div>
         </section>
         <aside className={`${styles.context} ${styles.side}`} aria-label="Context" data-side="context">
-          <IndicatorsCard indOn={p.indOn} onToggle={p.onToggleInd} onAllOff={p.onAllOff} rules={d.rules} why={why} />
+          <IndicatorsCard indOn={p.indOn} onToggle={p.onToggleInd} onAllOff={p.onAllOff} rules={d.rules} why={why} indexSeries={d.indexSeries} />
           <LevelsCard trendReason={d.trend?.reason || ''} groupsOn={p.groupsOn} show={show} onToggle={p.onToggleGroup} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why} />
           <OnSymbolCard view={view} fills={d.fills} fillsAsOfText={d.fillsAsOf} symbolIdeas={p.symbolIdeas || []}
             lastPrice={d.lastPrice} />

@@ -180,10 +180,10 @@ const page = (now, extra = {}) => {
 };
 
 describe('pre-open honesty (must-fix 1)', () => {
-  it('gap is UNAVAILABLE before the F&O pre-open ends and until a pre-open price with today\'s time arrives', () => {
+  it('shows a short start-time label before F&O pre-open prices arrive', () => {
     const row = indexRow('NIFTY', { timestamp: `${D}T09:09:30+05:30` });
-    expect(gapFor(row, at('08:55:00')).text).toBe('UNAVAILABLE · pre-open prices from about 09:08');
-    expect(gapFor(row, at('09:05:00')).text).toBe('UNAVAILABLE · pre-open prices from about 09:08');
+    expect(gapFor(row, at('08:55:00')).text).toBe('Pre-open prices from about 09:08');
+    expect(gapFor(row, at('09:05:00')).text).toBe('Pre-open prices from about 09:08');
     expect(gapFor(indexRow('NIFTY', { timestamp: '2026-10-07T15:30:00+05:30' }), at('09:10:00')).text).toBe('UNAVAILABLE · no pre-open price received yet today');
     const g = gapFor(row, at('09:10:00'));
     expect(g.value).toBeCloseTo((25184.3 / 25079.6 - 1) * 100, 6);
@@ -217,7 +217,7 @@ describe('pre-open honesty (must-fix 1)', () => {
     const { html } = page(ist(D, '08:55:00'), { insight: insightAt('2026-10-07T15:30:00+05:30') });
     const t = text(html);
     expect(t).toContain('Pre-open · before you trade');
-    expect(t).toContain('Gap NIFTY 50 (open vs previous close) UNAVAILABLE · pre-open prices from about 09:08');
+    expect(t).toContain('Gap NIFTY 50 (open vs previous close) Pre-open prices from about 09:08');
     expect(t).toContain('previous close 13.12 · updates from 09:15');
     expect(t).toContain('GIFT Nifty not available from Kite');
     expect(t).toContain('System 1/2 · Services FAIL → System');
@@ -299,7 +299,7 @@ describe('UNAVAILABLE paths', () => {
     expect(v.reason).toBe('RELIANCE OCT 1420 CE has no stop, so the loss if every stop fills is not known');
     expect(openRiskView(monitor, { riskDay: { open_risk: null, unavailable: { used: 'charges unknown on X' } } }).reason).toBe('charges unknown on X');
     const ok = openRiskView(monitor, { riskDay: rd });
-    expect(ok.main).toBe('₹1,794.00');
+    expect(ok.main).toBe('+₹1,794.00');
     expect(ok.sub).toBe('loss if every open stop fills, from entry, charges and slippage included');
     expect(JSON.stringify([v, ok])).not.toMatch(/UNKNOWN|acct|account R|budget|1R|%/);
   });
@@ -309,15 +309,15 @@ describe('UNAVAILABLE paths', () => {
       legs: [{ name: 'NIFTY 13th w OCT 22200 CE', pnl_at_stop: -8563.48, current_stop: 214.3 }] };
     const live = { ...monitor, active: [{ display_name: 'NIFTY 13th w OCT 22200 CE', stop: 119, current_stop: 214.3, closing: false }] };
     const v = openRiskView(live, { riskDay: rd });
-    expect(v.main).toBe('₹8,563.48');
+    expect(v.main).toBe('+₹8,563.48');
     expect(v.value).toBe(8563.48);
     expect(v.source).toBe('GET /api/orchestrator/risk-day');
     expect(POLL_PATHS.riskDay).toBe('/api/orchestrator/risk-day');   // the page polls the same endpoint as the desk
   });
-  it('your day, readiness, breadth and events read UNAVAILABLE when their source is missing', () => {
+  it('your day, readiness and breadth show unavailable; events use plain fallback copy', () => {
     expect(yourDayView(null, 'timed out')).toEqual({ main: 'UNAVAILABLE', sub: 'timed out' });
     expect(yourDayView(monitor)).toMatchObject({ main: '−₹331.96', sub: 'realised net · open +₹356.75 gross' });
-    expect(yourDayView({ closed_today: { day: { trades: 1, closed_net: -1 } } }).main).toBe('UNAVAILABLE: no Tracker contract rows');
+    expect(yourDayView({ closed_today: { day: { trades: 1, closed_net: -1 } } }).main).toBe('UNAVAILABLE: No trades closed today');
     expect(readinessLine(null, 'HTTP 502').text).toBe('System UNAVAILABLE · HTTP 502');
     // T-663: while /session/today loads, the top bar keeps the one-line readiness reserve, never a loading-time UNAVAILABLE
     const loading = page(ist(D, '11:00:00'), { today: { data: null, error: '' } });
@@ -326,8 +326,8 @@ describe('UNAVAILABLE paths', () => {
     expect(loading.html).not.toContain('session checks unreadable');
     expect(page(ist(D, '11:00:00'), { today: { data: null, error: 'HTTP 502' } }).view.readiness.text).toBe('System UNAVAILABLE · HTTP 502');
     expect(breadthView({ data: {} }).main).toBe('UNAVAILABLE');
-    expect(eventsView(null, 'timed out').text).toBe('UNAVAILABLE · timed out');
-    expect(eventsView({ calendar: { events_today: [] } }).text).toContain('does not mean "safe"');
+    expect(eventsView(null, 'timed out').text).toBe('Events unavailable');
+    expect(eventsView({ calendar: { events_today: [] } }).detail).toContain('not a safety signal');
   });
   it('the page renders UNAVAILABLE with reasons when the desk and the index feed are down', () => {
     const { html } = page(ist(D, '11:00:00'), { monitor: { data: null, error: 'HTTP 503' }, insight: { data: null, error: 'Kite session expired' } });

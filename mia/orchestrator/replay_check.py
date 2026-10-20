@@ -56,7 +56,9 @@ _SESSIONS: dict[str, Any] = {}
 
 def recorded_days(limit: int = 30) -> list[str]:
     """The newest recorded sessions the replay can use (cached for 10 minutes; the file is large)."""
-    if _SESSIONS.get("at", 0) > _time.monotonic() - 600:
+    # 20 Oct gate (VM up < 10 min): "at" defaulted to 0, which passes the age test while the monotonic clock is under
+    # 600 s, and an empty cache raised KeyError 'days'; only a filled cache is reused
+    if "days" in _SESSIONS and _SESSIONS.get("at", 0) > _time.monotonic() - 600:
         return _SESSIONS["days"]
     from replay_lab.alert_check import available_sessions, default_data_root
     try:

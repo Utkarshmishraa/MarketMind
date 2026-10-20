@@ -202,6 +202,9 @@ def _staged(idea: Idea, event: IdeaEvent) -> list[str] | None:
                 f"{money(d['underlying'])}) before the entry {money(event.price)} traded.",
                 "The idea is no longer a rule match; any pending order for it no longer matches the plan."]
     if event.type == "IDEA_EXPIRED":
+        if event.price is None or event.price <= 0:
+            return [f"⌛ Idea expired untriggered — {c['label']}",
+                    f"The staged watch ended at {event.at.astimezone(IST):%H:%M} without a posted entry level."]
         return [f"⌛ Idea expired untriggered — {c['label']}",
                 f"Entry {money(event.price)} did not trade before {event.at.astimezone(IST):%H:%M}; "
                 "any pending order for it no longer matches the plan."]

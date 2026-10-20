@@ -13,7 +13,7 @@ const PW = process.env.PLAYWRIGHT_MODULE || '/opt/marketmind/mia/athena/app/clie
 const SHOTS = process.env.SHOTS || path.resolve(__dirname, '../../evidence/private/ui-review/observed');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const CTL = {mode: 'ok', tick: 0, extra: 0};
-const LABEL = 'UNPROVEN · watch only · not trackable';
+const LABEL = 'UNPROVEN · watch only · not proven yet';   // T-1048 (AT-14 wording)
 function sig(id, symbol, side, hhmm, entry, risk, status, closed, r, extra = {}) {
   const sign = side === 'CE' ? 1 : -1, stop = entry - sign * risk;
   const jit = status === 'RUNNING' ? Math.sin(CTL.tick * 1.1) * 0.2 : 0, rr = typeof r === 'number' ? +(r + jit).toFixed(2) : null;
@@ -104,7 +104,7 @@ const server = http.createServer((req, res) => {
     const cardsLayout = await page.evaluate(() => getComputedStyle(document.querySelector('#observed-panel .ob-headrow')).display === 'none'); // T-345: narrow columns use the card layout
     assert.ok(first.every(r => r.h <= (cardsLayout ? 100 : 34)), 'rows compact: ' + first.map(r => r.h));
     const txt = await page.locator('#observed-panel').innerText();
-    assert.match(txt, /MAE .* MFE/); assert.match(txt, /5m close above 15m EMA200/); assert.match(txt, /not trackable/); assert.match(txt, /sampled, not tick-by-tick/);
+    assert.match(txt, /MAE .* MFE/); assert.match(txt, /5m close above 15m EMA200/); assert.match(txt, /not proven yet/); assert.match(txt, /sampled, not tick-by-tick/);
     // no approve / reject / act control anywhere in the panel; only the three filter chips + the (hidden) updates pill are buttons
     const buttons = await page.locator('#observed-panel button').allTextContents();
     assert.deepEqual(buttons.filter(Boolean), ['All', 'Running', 'Closed']);
@@ -152,7 +152,7 @@ const server = http.createServer((req, res) => {
     const dock = await page.evaluate(() => ({title: document.querySelector('.dock-title').textContent, sub: document.querySelector('.dock-sub')?.textContent || '', lv: document.querySelector('.dock-levels').textContent,
       canvas: Boolean(document.querySelector('.dock-chart-area canvas')), titles: window.__lines.map(l => l.title).filter(Boolean).join(' | ')}));
     console.log(JSON.stringify(dock));
-    assert.match(dock.title, /observed/i); assert.ok(dock.canvas); assert.match(dock.sub, /not trackable/);
+    assert.match(dock.title, /observed/i); assert.ok(dock.canvas); assert.match(dock.sub, /not proven yet/);
     for (const w of ['Entry', 'SL', 'T1', 'T2']) { assert.match(dock.lv, new RegExp(w)); assert.match(dock.titles, new RegExp(w), 'price line labelled ' + w); }
     assert.equal(await page.locator('#observed-panel .ob-data.is-selected').count(), 1);
     assert.equal(JSON.stringify((await rows()).map(r => r.key)), order, 'selecting never reorders');

@@ -17,3 +17,13 @@ describe('tick-only chart changes', () => {
     expect(liveOnlyChange(hist, [])).toBe(false);
   });
 });
+
+// T-1124 (owner 19 Oct console: 'Value is null' in the Candlestick renderer)
+import {drawableCandles} from '../components/market-insight/CandlesChart.jsx';
+describe('only complete bars reach the chart', () => {
+  it('drops bars with a missing or non-numeric price', () => {
+    const ok = {time: 1, open: 1, high: 2, low: 0.5, close: 1.5};
+    expect(drawableCandles([ok, {time: 2, open: null, high: 2, low: 1, close: 1}, {time: 3, open: 1, high: 1, low: 1}, {time: 4, open: 'x', high: 1, low: 1, close: 1}, null])).toEqual([ok]);
+    expect(drawableCandles(undefined)).toEqual([]);
+  });
+});
