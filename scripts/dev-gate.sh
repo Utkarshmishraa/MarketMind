@@ -40,6 +40,24 @@ run() {   # name, directory, command...
   elif [ "$code" = 5 ]; then echo "[SKIP] $name — no tests collected"
   else echo "[FAIL] $name"; tail -25 "$log"; failed+=("$name"); fi
 }
+run_sharded() {   # name, directory, tests dir, shards: whole test files split over N pytest processes (20 Oct: a
+  # hotfix's orchestrator check took 488 s in one process); the release gate's TIMING files run one at a time after.
+  local name="$1" dir="$2" tdir="$3" n="$4" i code=0 f
+  local -a timing all shard
+  mapfile -t timing < <(sed -n '/^TIMING=(/,/^)/p' "$REPO/scripts/release-gate.sh" | grep -oE "mia/$tdir/[A-Za-z0-9_./-]+\.py" | sed "s#^mia/##")
+  mapfile -t all < <(cd "$dir" && ls "$tdir"/test_*.py | sort)
+  local -a rest=(); for f in "${all[@]}"; do [[ " ${timing[*]} " == *" $f "* ]] || rest+=("$f"); done
+  for ((i = 0; i < n; i++)); do
+    shard=(); for ((f = i; f < ${#rest[@]}; f += n)); do shard+=("${rest[$f]}"); done
+    [ ${#shard[@]} -gt 0 ] && (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 nice -n 10 "$MIA_PY" -m pytest "${shard[@]}" -q -p no:cacheprovider) >"$WORK/$name.s$i.log" 2>&1 &
+  done
+  wait
+  for f in "${timing[@]}"; do [ -f "$dir/$f" ] && { (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "$MIA_PY" -m pytest "$f" -q -p no:cacheprovider) >>"$WORK/$name.t.log" 2>&1 || code=1; }; done
+  local passed; passed="$(cat "$WORK/$name".*.log 2>/dev/null | grep -hoE '[0-9]+ passed' | awk '{s+=$1} END {print s+0}')"
+  if grep -lqE '[0-9]+ (failed|error)' "$WORK/$name".s*.log "$WORK/$name".t.log 2>/dev/null; then code=1; fi
+  if [ "$code" = 0 ]; then echo "[PASS] $name — $passed passed ($n shards + timing files serial)"
+  else echo "[FAIL] $name"; grep -hE 'FAILED|ERROR' "$WORK/$name".*.log | head -25; failed+=("$name"); fi
+}
 link_modules() { mkdir -p "$2"; for entry in "$1"/* "$1"/.bin; do ln -s "$entry" "$2/$(basename "$entry")"; done; }
 ran=0
 
@@ -69,7 +87,7 @@ fi
 
 # Orchestrator: its own code, shared MIA modules, configs (the settings registry reads them) and the replay lab.
 if has '^mia/(orchestrator/|config/|replay_lab/|kite_limiter\.py|market_observability/|[a-z_]+\.py$)'; then
-  run "orchestrator" "$WORK/mia" "$MIA_PY" -m pytest orchestrator/tests -q -p no:cacheprovider; ran=1; fi
+  run_sharded "orchestrator" "$WORK/mia" orchestrator/tests "${DEV_GATE_SHARDS:-4}"; ran=1; fi
 if has '^mia/(trade_tracker/|kite_limiter\.py|config/)'; then
   run "trade_tracker" "$WORK/mia" "$MIA_PY" -m pytest trade_tracker/tests -q -p no:cacheprovider; ran=1; fi
 if has '^mia/(market_observability/|config/logging\.yaml)'; then
