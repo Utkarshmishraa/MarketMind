@@ -7,7 +7,7 @@
    html[data-theme="light"], the same switch the v2 pages use. Colours and fonts only: no size or layout change. */
 body.desk-v2-on {
   --dv-bg: #0e1116; --dv-s1: #151a21; --dv-s2: #1b212a; --dv-s3: #232a35; --dv-plot: #12161c; --dv-line: #2b3340; --dv-line2: #6e7887;
-  --dv-tx: #e7eaef; --dv-mu: #a9b2bf; --dv-dim: #8f99a8; --dv-focus: #f6f0a0; --dv-sel: #e7eaef; --dv-pri: #1f4f7a; --dv-pri-l: #2f6da3; --dv-on-pri: #ffffff;
+  --dv-tx: #cdd5df; --dv-mu: #a9b2bf; --dv-dim: #8f99a8; --dv-focus: #f6f0a0; --dv-sel: #cdd5df; --dv-pri: #1f4f7a; --dv-pri-l: #2f6da3; --dv-on-pri: #ffffff;
   --dv-up: #79b8ff; --dv-down: #f0883e;
   --dv-crit: #ff8a80; --dv-crit-bg: #3b1c1e; --dv-crit-l: #7a3236; --dv-act: #f2b544; --dv-act-bg: #33290f; --dv-act-l: #5f4a1e;
   --dv-dec: #c9b3ff; --dv-dec-bg: #241a3a; --dv-dec-l: #8a74c9; --dv-info: #9aa9bd; --dv-info-bg: #1e2530; --dv-ok: #7fd8b4; --dv-ok-bg: #13302a;

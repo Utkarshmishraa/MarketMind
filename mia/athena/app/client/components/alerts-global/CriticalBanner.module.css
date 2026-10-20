@@ -1,7 +1,7 @@
 /* T-394.3 global critical banner. Colours from the design tokens (T-393; the shell-v2 critical pair), prefixed --ga- so they
    never leak into the pages. One line; wraps on a phone with 44 px targets. No animation (the desk owns the flash). */
 .banner {
-  --ga-crit: #ff8a80; --ga-critBg: #3b1c1e; --ga-critL: #7a3236; --ga-tx: #e7eaef; --ga-mu: #a9b2bf; --ga-focus: #f6f0a0;
+  --ga-crit: #ff8a80; --ga-critBg: #3b1c1e; --ga-critL: #7a3236; --ga-tx: #cdd5df; --ga-mu: #a9b2bf; --ga-focus: #f6f0a0;
   flex-shrink: 0; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 16px;
   background: var(--ga-critBg); border-bottom: 2px solid var(--ga-crit); color: var(--ga-tx); font-size: 14.5px;
 }
