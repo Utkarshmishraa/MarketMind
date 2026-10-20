@@ -38,8 +38,15 @@ test('T-1080 Accounts and imports leaves Kite expiry and setup on the Kite tab',
     await kiteSection.click();
     await expect(kiteSection).toHaveAttribute('aria-current', 'true', {timeout: 1000});
   }).toPass();
-  await expect(page).toHaveURL(/[?&]section=kite/);   // the choice survives the view being replaced (gate 20 Oct)
   const kiteContent = page.locator('[data-viewer="owner"] main');
   await expect(kiteContent).toContainText('Session expiry: 06:00 IST the next day');
   await expect(kiteContent).not.toContainText('midnight IST');
+
+  // T-1080 root cause (gate 20 Oct): the view is replaced when a System navigation finishes; the chosen section must
+  // survive that. Leaving the tab and coming back rebuilds the view on purpose: before the fix it fell back to Rules.
+  await systemTabs.getByRole('link', {name: /Accounts/}).click();
+  await expect(page.locator('main[data-system-view="accounts"]')).toBeVisible();
+  await systemTabs.getByRole('link', {name: 'Kite, rules and data'}).click();
+  await expect(page.locator('[data-viewer="owner"] main')).toContainText('Session expiry: 06:00 IST the next day');
+  await expect(settingsTabs.getByRole('button', {name: /Kite/})).toHaveAttribute('aria-current', 'true');
 });
