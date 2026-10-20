@@ -32,7 +32,12 @@ test('T-1080 Accounts and imports leaves Kite expiry and setup on the Kite tab',
   const systemTabs = page.getByRole('navigation', {name: 'System views'});
   await systemTabs.getByRole('link', {name: 'Kite, rules and data'}).click();
   const settingsTabs = page.getByRole('navigation', {name: 'Settings sections'});
-  await settingsTabs.getByRole('button', {name: /Kite/}).click();
+  // a click that lands before the new view hydrates is dropped (gate under load, 20 Oct): click until the section is selected
+  const kiteSection = settingsTabs.getByRole('button', {name: /Kite/});
+  await expect(async () => {
+    await kiteSection.click();
+    await expect(kiteSection).toHaveAttribute('aria-current', 'true', {timeout: 1000});
+  }).toPass();
   const kiteContent = page.locator('[data-viewer="owner"] main');
   await expect(kiteContent).toContainText('Session expiry: 06:00 IST the next day');
   await expect(kiteContent).not.toContainText('midnight IST');
