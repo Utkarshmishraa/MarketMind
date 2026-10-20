@@ -109,7 +109,9 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   const info = page.locator('[data-info] summary:visible').last();
   await expect(info).toBeVisible();
   await info.click();
-  await expectInViewport(page, '[data-info][open] .infoPop', 'Insight info popup');
+  const infoPopup = page.locator('[data-info][open] [role="note"]');
+  await expect(infoPopup).toBeVisible();
+  await expectInViewport(page, '[data-info][open] [role="note"]', 'Insight info popup');
   const why = page.getByRole('button', {name: /^Why:/}).last();
   await why.click();
   await expectInViewport(page, '[role="dialog"][aria-label^="Why:"]', 'Insight context explanation popup');
