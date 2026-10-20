@@ -977,12 +977,18 @@ class PicksService:
                 for row in (scanner.get("rising") or []) + (scanner.get("falling") or []):
                     if row.get("symbol") in symbols:
                         live[row["symbol"]] = _live_from(row)
-            if engine == "OK":
-                await self._lookups(cfg, state, sources, symbols, live)
-            else:
-                notes.append("Signal engine " + ("scanner is stale" if engine == "STALE" else "is unreachable")
-                             + ": live price, relative volume, tags and tick age are unavailable; picks use the daily-scan "
-                             "fields only and no state changes from live prices.")
+            if engine in ("OK", "STALE") and scanner:
+                # The scanner is a whole-engine readiness view. A websocket gap can make that view stale while
+                # candidate instruments are already ticking again. Refresh those candidates individually so the
+                # board recovers without waiting for every symbol/gap to clear. Per-symbol tick age remains the
+                # gate for using a price (refresh_row fails closed when age is missing or too old).
+                await self._lookups(cfg, state, sources, symbols, live, refresh=engine == "STALE")
+            if engine == "STALE":
+                notes.append("Signal engine scanner is stale; current candidate prices are checked per symbol. "
+                             "Missing or aged quotes remain unavailable and cannot trigger a pick.")
+            elif engine == "UNREACHABLE":
+                notes.append("Signal engine is unreachable: live price, relative volume, tags and tick age are unavailable; "
+                             "picks use the daily-scan fields only and no state changes from live prices.")
                 live = {}
             index = index_context(scanner, cfg) if engine == "OK" else None
             # an unusable live price makes a candidate "extended"/"invalid" before it is ever listed
@@ -1017,7 +1023,7 @@ class PicksService:
                 self.projected, self.projected_at = view, loop.time()
             return view
 
-    async def _lookups(self, cfg: dict, state: dict, sources: dict, symbols: set, live: dict) -> None:
+    async def _lookups(self, cfg: dict, state: dict, sources: dict, symbols: set, live: dict, *, refresh: bool = False) -> None:
         """/indicators for rows missing from the scanner's top lists (ltp, tags) and for closed-bar confirmation."""
         budget = cfg["lookups_max"]
         levels = {}
@@ -1032,17 +1038,21 @@ class PicksService:
             have = live.get(symbol)
             ltp = have.get("ltp") if have else None
             beyond = ltp is not None and entry is not None and side_sign(side) * (ltp - entry) >= 0
-            if have is not None and not (cfg["confirm_on_close"] and pre and beyond):
+            if have is not None and not refresh and not (cfg["confirm_on_close"] and pre and beyond):
                 continue
             reply = await self.fetch(f"/indicators/{quote(symbol, safe='')}")
             budget -= 1
             if not reply or reply[0] != 200 or not isinstance(reply[1], dict):
                 continue
             price = reply[1].get("price") or {}
-            entry_live = live.setdefault(symbol, {"ltp": price.get("ltp"), "change_pct": price.get("change_pct"),
-                                                  "rel_volume": None, "tags": price.get("tags") or [], "tick_age_s": price.get("tick_age_s"),   # None unless the engine sends one: then STALE_QUOTE
-                                                  "instrument_token": reply[1].get("instrument_token")})
-            entry_live["closed5"] = ((reply[1].get("tf") or {}).get("5m") or {}).get("close")
+            fields = {"ltp": price.get("ltp"), "change_pct": price.get("change_pct"), "rel_volume": None,
+                      "tags": price.get("tags") or [], "tick_age_s": price.get("tick_age_s"),
+                      "instrument_token": reply[1].get("instrument_token")}
+            if refresh:
+                live[symbol] = fields
+            else:
+                live.setdefault(symbol, fields)
+            live[symbol]["closed5"] = ((reply[1].get("tf") or {}).get("5m") or {}).get("close")
 
     async def worker(self, sleep=None) -> None:
         """Supervised loop: evaluate on the configured interval, only around the trading day (reads also evaluate).
