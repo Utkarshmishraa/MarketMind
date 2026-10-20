@@ -9,8 +9,10 @@ SCRIPT = (ROOT / "deploy" / "docker" / "Daily-Cleanup.ps1").read_text(encoding="
 def test_images_in_use_are_never_removed_and_only_marketmind_images_are_candidates():
     block = SCRIPT[SCRIPT.index("# 1b."):SCRIPT.index("# 2. build contexts")]
     assert "docker ps -a --format '{{.Image}}'" in block and "if ($inUse -contains $ref" in block   # running or stopped
-    assert "$repo -like 'marketmind-local/*'" in block and "$tag -like 'gate-*'" in block
-    assert "($repo -like 'marketmind/*' -and $old)" in block and "KeepImageDays" in SCRIPT
+    assert "$imgRepo -like 'marketmind-local/*'" in block and "$tag -like 'gate-*'" in block
+    assert "($imgRepo -like 'marketmind/*' -and $old)" in block and "KeepImageDays" in SCRIPT
+    # 20 Oct bug: the image loop overwrote $repo (the checkout folder), so the log landed in .\python\local-data
+    assert "$repo," not in block and "$repo =" not in block
     assert "python" not in block.replace("Base images (python:*)", "")   # base images are never named for removal
 
 

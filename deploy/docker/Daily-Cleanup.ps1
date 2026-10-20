@@ -55,12 +55,12 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
     $inUse = @(& docker ps -a --format '{{.Image}}' 2>$null) + @(& docker ps -a --format '{{.ImageID}}' 2>$null)
     $cut = (Get-Date).AddDays(-$KeepImageDays)
     foreach ($line in @(& docker images --format '{{.Repository}}|{{.Tag}}|{{.ID}}|{{.CreatedAt}}' 2>$null)) {
-        $repo, $tag, $id, $created = $line -split '\|', 4
-        $ref = "${repo}:${tag}"
+        $imgRepo, $tag, $id, $created = $line -split '\|', 4
+        $ref = "${imgRepo}:${tag}"   # never $repo: that is the checkout folder (20 Oct bug)
         if ($inUse -contains $ref -or $inUse -contains $id -or ($inUse | Where-Object { $_ -like "sha256:$id*" })) { continue }
         $old = $false
         try { $old = [DateTime]::Parse(($created -replace ' [A-Z]{3,4}$', '' -replace ' \+\d{4}', '')) -lt $cut } catch { $old = $false }
-        $drop = $repo -like 'marketmind-local/*' -or $tag -like 'gate-*' -or ($repo -like 'marketmind/*' -and $old)
+        $drop = $imgRepo -like 'marketmind-local/*' -or $tag -like 'gate-*' -or ($imgRepo -like 'marketmind/*' -and $old)
         if (-not $drop) { continue }
         $removed.Add("image $ref")
         if (-not $DryRun) { & docker rmi $ref 2>&1 | Out-Null }
