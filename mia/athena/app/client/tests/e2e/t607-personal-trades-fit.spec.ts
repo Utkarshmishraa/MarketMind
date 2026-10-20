@@ -88,11 +88,16 @@ async function mockBackends(page: Page, status: Status = 'calm') {
     {id: 'rules.trading_mode', value: 'SHADOW', display: 'SHADOW'}, {id: 'alerts.forwarding', value: false, display: 'OFF'}]})));
 }
 
-async function open(page: Page, width: number, height: number, path = '/personal-trades?pt=v2', status: Status = 'calm') {
+async function open(page: Page, width: number, height: number, path = '/personal-trades?pt=v2', status: Status = 'calm', selectLong = false) {
   await page.setViewportSize({width, height});
   await page.clock.setFixedTime(NOW);
   await mockBackends(page, status);
   await page.goto(path);
+  if (selectLong && path === '/personal-trades?pt=v2') {
+    const longOpen = page.getByTestId('trade-row').filter({hasText: '71500 PE'});
+    await expect(longOpen).toBeVisible({timeout: 30_000});
+    await longOpen.click();
+  }
   await page.addStyleTag({content: 'nextjs-portal { display: none !important; }'});   // dev-only error overlay
 }
 
@@ -163,12 +168,12 @@ for (const [width, height] of SIZES) {
   test(`T-607 personal trades at ${width}x${height}: list and trade file >= 60% high, no page scroll, one-row header`, async ({page}, info) => {
     await open(page, width, height);
     await expect(page.getByTestId('trade-file')).toBeVisible({timeout: 60_000});
-    await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('71500 PE');
+    await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('BANKNIFTY OCT 56500 CE');
     await expect(page.locator('[data-chip="mode"]')).toContainText('SHADOW', {timeout: 30_000});
-    await expect(page.getByTestId('closed-toggle')).toContainText('Closed (10)');
+    await expect(page.getByTestId('closed-toggle')).toContainText('History · Closed (10)');
     await expect(page.getByTestId('closed-toggle')).toContainText('net +₹29,305.00');
     await expect(page.getByTestId('strip-realised')).toContainText('+₹2,930.50');
-    await expect(page.getByTestId('trade-file')).toContainText('+₹88.00');
+    await expect(page.getByTestId('trade-file')).toContainText('−₹165.00');
     await page.mouse.move(0, 0);
     await page.waitForTimeout(400);
     const shot = await page.screenshot();
@@ -200,7 +205,7 @@ for (const [width, height] of SIZES) {
 
 for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
   test(`T-587 long trade summary moves to an info tooltip at ${width}x${height}`, async ({page}) => {
-    await open(page, width, height);
+    await open(page, width, height, '/personal-trades?pt=v2', 'calm', true);
     const trade = page.getByTestId('trade-file');
     await expect(trade).toBeVisible({timeout: 60_000});
     await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('71500 PE');
@@ -298,7 +303,7 @@ for (const [width, height] of VISUAL_SIZES) {
   test(`visual: personal trades v2 at ${width}x${height}`, VISUAL, async ({page}) => {
     linuxOnly();
     await open(page, width, height);
-    await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('71500 PE', {timeout: 60_000});
+    await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('BANKNIFTY OCT 56500 CE', {timeout: 60_000});
     await expect(page.locator('[data-chip="mode"]')).toContainText('SHADOW', {timeout: 30_000});
     await expect(page.getByTestId('trade-file')).toContainText('stream live');
     // The mocked Tracker figures update just after mount; let the 400 ms value-change cue finish before pixel comparison.

@@ -327,14 +327,18 @@ for (const [width, height] of [[1366, 768], [1673, 908], [1920, 1080]] as const)
     await expect(rangeChip.locator('summary')).toHaveText(`Range ${readableDate(rangeDates[0])} – ${readableDate(rangeDates[1])}`);
     const file = page.getByTestId('trade-file');
     await expect(file).toBeVisible({timeout: 30_000});
+    const rows = page.getByTestId('trade-row');
+    await expect(rows.nth(0)).toContainText('BANKNIFTY OCT 56500 CE');
+    await expect(rows.nth(1)).toContainText('NIFTY 13th w OCT 22550 PE');
+    // This layout fixture is about the NIFTY ladder; select it explicitly now that the newest open leg is default.
+    await rows.nth(1).click();
     await expect(file.getByTestId('underlying-spot')).toHaveText(/NIFTY spot ₹22,550\.25 · \d+ (?:s|min) ago/);
     const selected = page.locator('[data-testid="trade-row"][aria-current="true"]');
     await expect(selected.getByTestId('row-underlying-spot')).toHaveText('Spot ₹22,550.25 · 1 min');
-    await expect(page.locator('[data-testid="trade-row"]').nth(1).getByTestId('row-underlying-spot')).toHaveText('Spot UNAVAILABLE · quote missing');
-    await expect(page.locator('[data-testid="trade-row"]').nth(1).getByTestId('row-underlying-spot')).toHaveAttribute('title', /Signal Engine quote has not been captured/);
-    // the first OPEN trade is selected by default (V3), and its file shows the key cards and the ladder
+    await expect(rows.nth(0).getByTestId('row-underlying-spot')).toHaveText('Spot UNAVAILABLE · quote missing');
+    await expect(rows.nth(0).getByTestId('row-underlying-spot')).toHaveAttribute('title', /Signal Engine quote has not been captured/);
+    // The explicitly selected NIFTY trade shows the key cards and the ladder.
     await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('22550 PE');
-    const rows = page.getByTestId('trade-row');
     await expect(rows.first()).toBeInViewport({ratio: 1});
     await expect(rows.nth(1)).toBeInViewport({ratio: 1});
     // V3: open rows carry the levels column
@@ -420,7 +424,8 @@ for (const [width, height] of [[1366, 768], [1920, 1080]] as const) {
     await page.setViewportSize({width, height});
     await mockBackends(page, positions, TRADES, prices);
     await page.goto('/personal-trades?pt=v2');
-    const freshness = page.locator('[data-testid="trade-row"]').first().locator('[class*="rSub"]');
+    const row = page.locator('[data-testid="trade-row"]').filter({hasText: 'NIFTY 13th w OCT 22550 PE'});
+    const freshness = row.locator('[class*="rSub"]');
     await expect(freshness).toContainText('last exchange update');
     await expect(freshness).toContainText('stream live');
     const geometry = await freshness.evaluate(el => ({
@@ -437,8 +442,9 @@ test('T-532 at 1280: selected trade details and ladder fit side by side', async 
   await page.setViewportSize({width: 1280, height: 720});
   await mockBackends(page);
   await page.goto('/personal-trades?pt=v2');
-  const row = page.getByTestId('trade-row').first();
+  const row = page.getByTestId('trade-row').filter({hasText: 'NIFTY 13th w OCT 22550 PE'});
   await expect(row).toBeVisible({timeout: 30_000});
+  await row.click();
   const levels = row.getByTestId('row-levels');
   for (const label of ['Avg', 'Stop', 'T1', 'R']) await expect(levels).toContainText(label);
   const cards = await page.getByLabel('Key figures').boundingBox();
@@ -459,7 +465,7 @@ test('personal trades v2: the closed group toggles and remembers its state', asy
   await page.goto('/personal-trades?pt=v2');
   const toggle = page.getByTestId('closed-toggle');
   await expect(toggle).toHaveAttribute('aria-expanded', 'false', {timeout: 30_000});
-  await expect(toggle).toContainText('Closed (10)');
+  await expect(toggle).toContainText('History · Closed (10)');
   await expect(toggle).toContainText('net +₹29,305.00');
   await expect(page.getByTestId('trade-row')).toHaveCount(2);
   await toggle.click();
@@ -481,6 +487,7 @@ test('fixture age labels stay tied to the fixture clock after a three-minute del
   await page.clock.install({time: new Date(now.getTime() + 180_000)});
   await mockBackends(page);
   await page.goto('/personal-trades?pt=v2');
+  await page.getByTestId('trade-row').filter({hasText: 'NIFTY 13th w OCT 22550 PE'}).click();
   const spot = page.locator('[data-testid="trade-row"][aria-current="true"]').getByTestId('row-underlying-spot');
   await expect(spot).toHaveText('Spot ₹22,550.25 · 1 min');
   await page.clock.fastForward(180_000);
