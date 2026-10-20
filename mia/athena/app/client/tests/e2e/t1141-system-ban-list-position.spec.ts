@@ -31,6 +31,8 @@ test('the F&O ban list loader sits under the Kite login, above services and nigh
   await expect(services).toBeVisible();
   const top = async (l: typeof ban) => (await l.boundingBox())!.y;
   expect(await top(ban), 'ban list below the Kite login').toBeGreaterThan(await top(kite));
-  expect(await top(ban), 'ban list above services and nightly jobs').toBeLessThan(await top(services));
+  // the overview is a column grid: services may head another column; what matters is the morning-actions column
+  expect(await ban.evaluate(el => el.previousElementSibling?.getAttribute('data-system-section')), 'right under the Kite login').toBe('kite');
+  expect(await top(ban) + 40, 'visible on the first screen, not after scrolling').toBeLessThan(768);
   expect(await services.locator('details[aria-label="Load F&O ban list"]').count(), 'not inside the services card').toBe(0);
 });
