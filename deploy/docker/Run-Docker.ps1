@@ -28,7 +28,9 @@ param(
     [ValidateSet('prod', 'dev')]
     [string]$Stack = 'prod',
     # T-1137: with -Stack dev, read production's live market data read-only (compose.dev-mirror.yaml); default replay
-    [switch]$Mirror
+    [switch]$Mirror,
+    # T-1137: refresh the dev stack's copy of production's recorded sessions (made automatically on its first start)
+    [switch]$ReseedReplay
 )
 $DevServices = @('client', 'athena', 'orchestrator', 'tracker', 'insight-data', 'signal-engine')
 $Project = if ($Stack -eq 'dev') { 'marketmind-dev' } else { 'marketmind-local' }
@@ -169,6 +171,20 @@ $requiredDataDirs = @(
 foreach ($name in $requiredDataDirs) {
     New-Item -ItemType Directory -Path (Join-Path $dataRoot $name) -Force | Out-Null
 }
+# T-1137 (owner decision 20 Oct: replay by default): the dev stack gets a COPY of production's recorded sessions on its
+# first start (or with -ReseedReplay): ~290 MB of recordings, catalogue, universe, minute history and VIX. Production is
+# only read; the 1.8 GB backtest cache and the AI notes are left out (rebuildable / not market data).
+if ($Stack -eq 'dev' -and $Action -eq 'up') {
+    $prodReplay = Join-Path $repoRoot 'local-data\docker\replay-data'
+    $devReplay = Join-Path $dataRoot 'replay-data'
+    if ((Test-Path -LiteralPath $prodReplay) -and ($ReseedReplay -or -not (Test-Path -LiteralPath (Join-Path $devReplay 'live_sessions')))) {
+        foreach ($sub in 'live_sessions', 'catalogue', 'universe', 'minute_history', 'vix', 'reconcile') {
+            $src = Join-Path $prodReplay $sub
+            if (Test-Path -LiteralPath $src) { & robocopy.exe $src (Join-Path $devReplay $sub) /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null }
+        }
+        Write-Host "Dev stack: recorded sessions copied from production into $devReplay (replay data, production untouched)." -ForegroundColor Cyan
+    }
+}
 # Compose bind-mounts these folders directly from the Windows checkout. Runtime data,
 # historical Kite candles and the server-side Kite session never live in container layers.
 $env:MARKETMIND_DATA_ROOT = $dataRoot.Replace('\', '/')
@@ -186,7 +202,7 @@ Push-Location $PSScriptRoot
 try {
     $dockerArgs = @('compose', '--project-name', $Project, '--file', 'compose.yaml')
     if ($Stack -eq 'dev' -and $Mirror) {
-        if (-not (& docker network ls --filter 'name=^marketmind-local_default$' --format '{{.Name}}')) { throw 'T-1137: -Mirror needs the production stack running (network marketmind-local_default)' }
+        if (-not (& docker network ls --filter 'name=^marketmind-local_backend$' --format '{{.Name}}')) { throw 'T-1137: -Mirror needs the production stack running (network marketmind-local_backend)' }
         $dockerArgs += @('--file', 'compose.dev-mirror.yaml')
         Write-Host 'Dev stack market data: MIRRORED read-only from production (no Kite key here).' -ForegroundColor Cyan
     }
@@ -259,7 +275,7 @@ try {
     if ($Action -eq 'up' -and $maintenance) { Remove-Item -LiteralPath $maintenance -ErrorAction SilentlyContinue }
     if ($composeExit -ne 0) { throw "docker compose $Action failed with exit code $composeExit" }
     if ($Action -eq 'up') {
-        if ($Stack -eq 'dev') { Write-Host 'Docker dev stack URL: http://localhost:3400 (replay data; Kite login refused; production untouched)' -ForegroundColor Green }
+        if ($Stack -eq 'dev') { Write-Host "Docker dev stack URL: http://localhost:3400 ($(if ($Mirror) { 'live market data mirrored read-only from production' } else { 'replay data' }); Kite login refused; production untouched)" -ForegroundColor Green }
         else { Write-Host 'Docker/main URL: http://localhost:3300 (develop remains on localhost:3000)' -ForegroundColor Green }
         Write-Host 'Tailnet URL: run tailscale serve --bg http://127.0.0.1:3300, then tailscale serve status.' -ForegroundColor Cyan
         # T-1063 (found live 19 Oct): a deploy can change the backtest gate version; the cache is then stale until it is

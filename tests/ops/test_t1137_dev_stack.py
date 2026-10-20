@@ -28,3 +28,18 @@ def test_production_keeps_the_capture_hold_and_dev_never_finds_production_contai
     assert "MARKETMIND_NAME_PREFIX = 'marketmind-dev'" in RUN and "MARKETMIND_NAME_PREFIX = 'marketmind'" in RUN
     for purpose in ("web", "server", "decisions", "trades", "market-data", "live-signals", "jobs", "ai", "ai-web"):
         assert f"container_name: ${{MARKETMIND_NAME_PREFIX:-marketmind}}-{purpose}" in COMPOSE
+
+
+def test_the_live_mirror_is_an_opt_in_read_only_add_on():
+    mirror = (ROOT / "deploy" / "docker" / "compose.dev-mirror.yaml").read_text(encoding="utf-8")
+    assert "MARKETMIND_MARKET_SOURCE: mirror" in mirror and "name: marketmind-local_backend" in mirror and "external: true" in mirror
+    assert "image:" not in mirror and "volumes:" not in mirror   # adds a network and two settings, nothing else
+    assert "if ($Stack -eq 'dev' -and $Mirror) {" in RUN and "'--file', 'compose.dev-mirror.yaml'" in RUN
+
+
+def test_replay_default_copies_production_recordings_only_reading_production():
+    block = RUN[RUN.index("T-1137 (owner decision 20 Oct: replay by default)"):]
+    block = block[:block.index("Write-Host \"Dev stack: recorded sessions copied")]
+    assert "if ($Stack -eq 'dev' -and $Action -eq 'up')" in block and "robocopy.exe $src" in block
+    assert "/MIR" not in block and "/MOVE" not in block and "Remove-Item" not in block   # production is only read
+    assert "'backtest'" not in block
