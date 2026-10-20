@@ -99,6 +99,7 @@ export default function ChartV2({ config }) {
   const containerRef = useRef(null), chartRef = useRef(null), seriesRef = useRef({}), linesRef = useRef([]), markersRef = useRef(null);
   const stockRef = useRef(null), requestRef = useRef(null), cacheRef = useRef(new Map()), armedRef = useRef(false);
   const olderRef = useRef({ loading: false, exhausted: false }), loadOlderRef = useRef(() => {}), fitKeyRef = useRef('');
+  const autoHistoryKeyRef = useRef('');
   const derivedRef = useRef(null), crossRef = useRef(null), visibleRef = useRef(null);
   // T-1051: panning/zooming re-derives the trend lines for the swings in view (the ref alone never repainted)
   const [visibleTick, setVisibleTick] = useState(0);
@@ -329,9 +330,23 @@ export default function ChartV2({ config }) {
       const body = await getJson(`${ATHENA}/zerodha/candles/history?${historyQuery({ chartSymbol: symbol, exchange }, { interval: serverInterval(timeframe), range })}`, controller.signal, HISTORY_TIMEOUT_MS);
       if (controller.signal.aborted) return;
       const got = Math.floor(Date.now() / 1000);
-      cacheRef.current.set(key, { payload: body, receivedSec: got });
-      setPayload(prev => (prev && prev.__key === key && prev.candles?.length > (body.candles?.length || 0)
-        ? { ...body, __key: key, candles: mergeCandles(prev.candles, body.candles) } : { ...body, __key: key }));   // keep scrolled-back history
+      let complete = body;
+      if (range === '1D' && isIntraday(timeframe) && body.candles?.length > 0 && body.candles.length < 60 && autoHistoryKeyRef.current !== key) {
+        autoHistoryKeyRef.current = key;
+        try {
+          const older = await getJson(`${ATHENA}/zerodha/candles/history?${historyQuery({ chartSymbol: symbol, exchange }, {
+            interval: serverInterval(timeframe), range: 'MAX', before: body.candles[0].time, days: 7,
+          })}`, controller.signal, HISTORY_TIMEOUT_MS);
+          if (controller.signal.aborted) return;
+          if (older.candles?.length) complete = { ...body, candles: mergeCandles(older.candles, body.candles) };
+        } catch {
+          if (controller.signal.aborted) return;
+          /* the current session remains usable if older history is unavailable */
+        }
+      }
+      cacheRef.current.set(key, { payload: complete, receivedSec: got });
+      setPayload(prev => (prev && prev.__key === key && prev.candles?.length > (complete.candles?.length || 0)
+        ? { ...complete, __key: key, candles: mergeCandles(prev.candles, complete.candles) } : { ...complete, __key: key }));   // keep scrolled-back history
       retryRef.current.failures = 0;
       setReceivedSec(got); setError('');
       setNote(body.partial && body.error ? body.error : '');
@@ -354,6 +369,7 @@ export default function ChartV2({ config }) {
     if (!ready || !selection) return undefined;
     const cached = cacheRef.current.get(key);
     setPayload(cached ? { ...cached.payload, __key: key } : null);
+    autoHistoryKeyRef.current = '';
     setReceivedSec(cached ? cached.receivedSec : null);
     setError(''); setNote(''); setReadout(''); crossRef.current = null;
     armedRef.current = false; olderRef.current = { loading: false, exhausted: false };
@@ -438,7 +454,12 @@ export default function ChartV2({ config }) {
       s[id]?.setData(t ? t.points : []);
     }
     linesRef.current = paintPriceLines(s.candle, linesRef.current, dd.lines, show, dd.closed.at(-1)?.close);
-    markersRef.current?.setMarkers(drawnMarkers(dd.markers, show));
+    const dates = [...new Set(dd.closed.map(c => istDate(c.time)))];
+    const dividers = dates.slice(1).map(date => {
+      const candle = dd.closed.find(c => istDate(c.time) === date);
+      return candle ? { time: candle.time, position: 'aboveBar', color: '#79b8ff', shape: 'square', text: `SESSION ${date}` } : null;
+    }).filter(Boolean);
+    markersRef.current?.setMarkers([...drawnMarkers(dd.markers, show), ...dividers]);
     if (fitKeyRef.current !== key && dd.closed.length) { chart.timeScale().fitContent(); fitKeyRef.current = key; }
     if (replayLink && !replayScrolled.current && dd.closed.length && dd.closed[0].time <= replayLink.at && dd.closed.at(-1).time >= replayLink.at) {
       replayScrolled.current = true;
@@ -499,6 +520,7 @@ export default function ChartV2({ config }) {
     <ChartV2View
       sessionReady={nowSec > 0} d={d} view={view} sections={sections} ideasError={ideasError} selectedKey={selectedKey} range={range} timeframe={timeframe} basis={basis}
       liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time}
+      sessionDividerDate={(() => { const dates = [...new Set(d.closed.map(c => istDate(c.time)))]; return dates.length > 1 ? dates[0] : undefined; })()}
       trendState={(d.trend?.lines || []).map(l => `${l.id}:${l.broken ? 'broken' : 'intact'}`).join(' ') || undefined}
       indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggleShow={id => setShow(prev => ({ ...prev, [id]: !prev[id] }))} loading={loading} note={[replayLink && view?.chartSymbol === replayLink.symbol ? replayNote(replayLink) : '', note].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
       comparisonIdea={comparisonIdea} comparisonPair={comparisonPair} tradePair={tradePair} onFocusLevel={focusLevel}
