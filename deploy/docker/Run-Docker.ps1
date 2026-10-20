@@ -293,7 +293,9 @@ try {
         # rebuilt. Check it now and, outside 08:15-15:45 IST on trading days, start the rebuild in the scheduler (detached;
         # log in the replay data folder). Inside that window the nightly backtest_run rebuilds it.
         $scheduler = (& docker ps --filter "label=com.docker.compose.project=$Project" --filter 'label=com.docker.compose.service=scheduler' --format '{{.Names}}' | Select-Object -First 1)
-        if ($scheduler) {
+        # owner 20 Oct (jobs at 400% CPU): only a deploy that can change the backtest version (a full one, or the
+        # decisions / jobs services) checks it; a web-only hotfix never starts a rebuild
+        if ($scheduler -and ($Service.Count -eq 0 -or @($Service | Where-Object { $_ -in @('orchestrator', 'scheduler') }))) {
             $check = (& docker exec $scheduler sh -c 'cd /opt/mia && python -m replay_lab.backtest.stale_check' 2>&1 | Select-Object -Last 1)
             Write-Host "Backtest: $check" -ForegroundColor Cyan
             if ($LASTEXITCODE -eq 3) {

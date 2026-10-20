@@ -212,6 +212,26 @@ def _report_fetch(summary: dict, config: dict, args) -> int:
     return 0
 
 
+def single_run_lock(root):
+    """One backtest replay at a time per data root (owner 20 Oct: every deploy started its own gate rebuild, three ran
+    at once at 400% CPU; the version check missed them because each version has its own store file). An exclusive,
+    non-blocking flock on <root>/.backtest-run.lock, held by the process for the whole run and released by the OS when
+    it ends or crashes. Returns the open handle, or None when another run holds it."""
+    import fcntl
+    from pathlib import Path
+    path = Path(root) / ".backtest-run.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(path, "a", encoding="utf-8")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:   # held by another run
+        handle.close()
+        return None
+    except OSError as exc:    # locking unsupported on this filesystem: never block the nightly run because of it
+        print(f"backtest run lock unavailable ({type(exc).__name__}); running without it")
+    return handle
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -269,6 +289,10 @@ def main(argv: list[str] | None = None) -> int:
         from replay_lab.outcomes import load_costs
         from replay_lab.splits import load_validation
         root = _root(config)
+        run_lock = single_run_lock(root)
+        if run_lock is None:   # owner 20 Oct: three identical rebuilds (one per deploy) ran at once, 400% CPU
+            print("a backtest run is already in progress: not starting a second one (it writes the same cache)")
+            return 0
         started = clock.monotonic()
         regime_rows: list[dict] = []
         not_evaluated: list[dict] = []
