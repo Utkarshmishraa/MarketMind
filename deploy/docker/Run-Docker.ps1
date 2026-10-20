@@ -20,13 +20,21 @@ param(
     # 08:45-15:45 IST a full up/build/down and any rebuild of the capture services are refused; one named service may be
     # hotfixed. -AllowInSession overrides for an emergency the owner asked for. -Now tests the rule at a given time.
     [switch]$AllowInSession,
-    [string]$Now = ''
+    [string]$Now = '',
+    # T-1137 (owner 20 Oct: "localhost for you and production docker build for me to debug"): 'dev' is a second, separate
+    # stack: project marketmind-dev, web on 127.0.0.1:3400, data in local-data\docker-dev, image tag 'devstack' (never
+    # production's images), MARKETMIND_ROLE=dev so the server refuses Kite login/keys/token exchange (T-490), no scheduler
+    # and no AIAD. Its market data is REPLAY by default (owner decision 20 Oct; no second Kite key).
+    [ValidateSet('prod', 'dev')]
+    [string]$Stack = 'prod'
 )
+$DevServices = @('client', 'athena', 'orchestrator', 'tracker', 'insight-data', 'signal-engine')
+$Project = if ($Stack -eq 'dev') { 'marketmind-dev' } else { 'marketmind-local' }
 
 $ErrorActionPreference = 'Stop'
 # ── T-1130: market data capture keeps running through any deploy during the session (one hold rule, MarketHoursHold.ps1) ──
 $CaptureServices = @('signal-engine', 'scheduler')   # live ticks/bars/gap refill; the scheduled Kite archive jobs
-if ($Action -in @('up', 'build', 'down') -and -not $AllowInSession) {
+if ($Action -in @('up', 'build', 'down') -and -not $AllowInSession -and $Stack -eq 'prod') {
     . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
     $hold = Get-MarketHoursHold -Now $Now -CalendarFile (Join-Path $PSScriptRoot '..\..\mia\config\market_calendar.json')
     if ($hold.Held) {
@@ -121,6 +129,7 @@ Get-ChildItem -LiteralPath $contextBase -Directory | Where-Object { $_.Name -ne 
 $env:MARKETMIND_DOCKER_CONTEXT = "./.docker-context/$sha"
 $env:MARKETMIND_BUILD_SHA = $sha.Substring(0, 8)
 $dataRoot = Join-Path $repoRoot 'local-data\docker'
+if ($Stack -eq 'dev') { $dataRoot = Join-Path $repoRoot 'local-data\docker-dev' }   # T-1137: never production's data
 New-Item -ItemType Directory -Path $dataRoot -Force | Out-Null
 $dataRoot = (Resolve-Path -LiteralPath $dataRoot).Path
 # T-917 (owner 17 Oct: Settings showed "Machine role not set" on the live PC): a container's hostname is its id, so the
@@ -141,6 +150,14 @@ if (-not $resolvedRole -and (Test-Path -LiteralPath $liveMachinesFile)) {
     if ($listed -contains $env:COMPUTERNAME.ToUpperInvariant()) { $resolvedRole = 'live' }
 }
 $env:MARKETMIND_ROLE = $resolvedRole
+# T-1137: the stack's identity: separate images, port, role and market-data source for the dev stack
+if ($Stack -eq 'dev') {
+    $env:MARKETMIND_ROLE = 'dev'; $env:MARKETMIND_IMAGE_TAG = 'devstack'; $env:MARKETMIND_WEB_PORT = '3400'; $env:MARKETMIND_MARKET_SOURCE = 'replay'
+    if ($Action -in @('up', 'build') -and $Service.Count -eq 0) { $Service = $DevServices }
+    if (@($Service | Where-Object { $_ -notin $DevServices })) { throw "T-1137: the dev stack runs only $($DevServices -join ', ')" }
+} else {
+    $env:MARKETMIND_IMAGE_TAG = 'dev'; $env:MARKETMIND_WEB_PORT = '3300'; $env:MARKETMIND_MARKET_SOURCE = 'kite'
+}
 $requiredDataDirs = @(
     'client-cache', 'athena-state', 'athena-candles', 'insight-session',
     'orchestrator-state', 'tracker-state', 'insight-data-state', 'replay-data', 'kite-limiter', 'aiad-state', 'aiad-client', 'archive-outbox'
@@ -163,7 +180,7 @@ $env:MARKETMIND_KITE_REDIRECT_URL = ''
 if (Test-Path -LiteralPath $redirectFile) { $env:MARKETMIND_KITE_REDIRECT_URL = (Get-Content -LiteralPath $redirectFile -Raw).Trim() }
 Push-Location $PSScriptRoot
 try {
-    $dockerArgs = @('compose', '--project-name', 'marketmind-local', '--file', 'compose.yaml')
+    $dockerArgs = @('compose', '--project-name', $Project, '--file', 'compose.yaml')
     if ($Action -eq 'snapshot') {
         # T-764 (C-06): an online, consistent snapshot of the data root taken INSIDE the Docker VM (the databases are WAL
         # and their lock files are not shared with Windows), then the restore drill into a scratch folder. Snapshots are
@@ -233,12 +250,13 @@ try {
     if ($Action -eq 'up' -and $maintenance) { Remove-Item -LiteralPath $maintenance -ErrorAction SilentlyContinue }
     if ($composeExit -ne 0) { throw "docker compose $Action failed with exit code $composeExit" }
     if ($Action -eq 'up') {
-        Write-Host 'Docker/main URL: http://localhost:3300 (develop remains on localhost:3000)' -ForegroundColor Green
+        if ($Stack -eq 'dev') { Write-Host 'Docker dev stack URL: http://localhost:3400 (replay data; Kite login refused; production untouched)' -ForegroundColor Green }
+        else { Write-Host 'Docker/main URL: http://localhost:3300 (develop remains on localhost:3000)' -ForegroundColor Green }
         Write-Host 'Tailnet URL: run tailscale serve --bg http://127.0.0.1:3300, then tailscale serve status.' -ForegroundColor Cyan
         # T-1063 (found live 19 Oct): a deploy can change the backtest gate version; the cache is then stale until it is
         # rebuilt. Check it now and, outside 08:15-15:45 IST on trading days, start the rebuild in the scheduler (detached;
         # log in the replay data folder). Inside that window the nightly backtest_run rebuilds it.
-        $scheduler = (& docker ps --filter 'label=com.docker.compose.service=scheduler' --format '{{.Names}}' | Select-Object -First 1)
+        $scheduler = (& docker ps --filter "label=com.docker.compose.project=$Project" --filter 'label=com.docker.compose.service=scheduler' --format '{{.Names}}' | Select-Object -First 1)
         if ($scheduler) {
             $check = (& docker exec $scheduler sh -c 'cd /opt/mia && python -m replay_lab.backtest.stale_check' 2>&1 | Select-Object -Last 1)
             Write-Host "Backtest: $check" -ForegroundColor Cyan
@@ -253,9 +271,9 @@ try {
         # T-1133 (owner 20 Oct: Playwright on every deployment): read-only smoke of the live pages once the web app is
         # healthy. scripts/mm.ps1 runs its own smoke (with rollback) and sets MM_SMOKE_BY_CALLER so it runs once.
         if ($env:MM_SMOKE_BY_CALLER -ne '1') {
-            for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' marketmind-local-client-1 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }
+            for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' "$Project-client-1" 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }
             $wslRepo = '/mnt/' + $repoRoot.Substring(0, 1).ToLower() + ($repoRoot.Substring(2) -replace '\\', '/')
-            & wsl.exe -d Ubuntu-22.04 -u root -- bash "$wslRepo/scripts/wsl-run.sh" "$wslRepo/scripts/post-deploy-smoke.sh" $sha.Substring(0, 8) | Out-Host
+            & wsl.exe -d Ubuntu-22.04 -u root -- bash "$wslRepo/scripts/wsl-run.sh" "$wslRepo/scripts/post-deploy-smoke.sh" $sha.Substring(0, 8) "http://127.0.0.1:$($env:MARKETMIND_WEB_PORT)" | Out-Host
             if ($LASTEXITCODE -ne 0) { $smokeFailed = $true; Write-Host "POST-DEPLOY SMOKE FAILED for $($sha.Substring(0, 8)): see local-data\deploy-smoke; roll back with scripts\mm.ps1 deploy <last good sha>" -ForegroundColor Red }
         }
     }

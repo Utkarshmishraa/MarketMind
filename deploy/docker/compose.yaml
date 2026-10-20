@@ -88,7 +88,7 @@ services:
         ORCHESTRATOR_INTERNAL_URL: http://orchestrator:8001
         TRACKER_INTERNAL_URL: http://tracker:8002
     ports:
-      - "127.0.0.1:3300:3000"
+      - "127.0.0.1:${MARKETMIND_WEB_PORT:-3300}:3000"   # T-1137: 3400 for the dev stack
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m,uid=1000,gid=1000,mode=1770

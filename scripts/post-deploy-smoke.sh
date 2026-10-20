@@ -6,5 +6,6 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 SHA="${1:-}"
 export PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin TMPDIR=/dev/shm
 export NODE_PATH=/opt/marketmind/mia/athena/app/client/node_modules
-exec node "$REPO/scripts/post-deploy-smoke.cjs" --base "${SMOKE_BASE:-http://127.0.0.1:3300}" ${SHA:+--sha "$SHA"} \
+BASE="${2:-${SMOKE_BASE:-http://127.0.0.1:3300}}"   # T-1137: the dev stack passes http://127.0.0.1:3400
+exec node "$REPO/scripts/post-deploy-smoke.cjs" --base "$BASE" ${SHA:+--sha "$SHA"} \
   --out "$REPO/local-data/deploy-smoke/${SHA:-latest}"
