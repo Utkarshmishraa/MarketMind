@@ -16,6 +16,8 @@
     smoke [sha]               read-only Playwright smoke of the live stack (T-1133)
     cleanup [-DryRun]         daily cleanup (T-1135); skips market hours
     hotfix <service> <sha>    market-hours lane (T-1131): targeted checks, that one service only, smoke, auto rollback
+    dev up|down [-Mirror]     the agents' dev stack (T-1137) on http://localhost:3400: own containers/data/images, Kite
+                              login refused; replay data, or -Mirror = production's live market data read-only. Any time.
 #>
 param([Parameter(Position = 0)][string]$Command = 'help', [Parameter(Position = 1, ValueFromRemainingArguments = $true)][string[]]$Rest)
 $ErrorActionPreference = 'Continue'
@@ -81,6 +83,14 @@ switch ($Command) {
         $code = InWsl 'scripts/hotfix-check.sh' @($sha, $service)
         if ($code -ne 0) { Say "hotfix checks FAILED for $sha ($service): nothing deployed"; exit 1 }
         exit (DeployWithSmoke $sha $service)
+    }
+    'dev' {
+        $act = if ($Rest -and $Rest[0] -in @('up', 'down')) { $Rest[0] } else { 'up' }
+        $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'deploy\docker\Run-Docker.ps1'), '-Action', $act, '-Stack', 'dev')
+        if ($Rest -contains '-Mirror') { $a += '-Mirror' }
+        Say "dev stack $act$(if ($Rest -contains '-Mirror') { ' (live mirror)' })"
+        & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Removed|Error|error:|refus|Could not|FAIL|URL|MIRROR|smoke' } | ForEach-Object { Write-Host "  $_" }
+        exit 0
     }
     default { Get-Help $PSCommandPath -Detailed | Out-String | Write-Output }
 }

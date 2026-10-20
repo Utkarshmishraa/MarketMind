@@ -26,7 +26,9 @@ param(
     # production's images), MARKETMIND_ROLE=dev so the server refuses Kite login/keys/token exchange (T-490), no scheduler
     # and no AIAD. Its market data is REPLAY by default (owner decision 20 Oct; no second Kite key).
     [ValidateSet('prod', 'dev')]
-    [string]$Stack = 'prod'
+    [string]$Stack = 'prod',
+    # T-1137: with -Stack dev, read production's live market data read-only (compose.dev-mirror.yaml); default replay
+    [switch]$Mirror
 )
 $DevServices = @('client', 'athena', 'orchestrator', 'tracker', 'insight-data', 'signal-engine')
 $Project = if ($Stack -eq 'dev') { 'marketmind-dev' } else { 'marketmind-local' }
@@ -183,6 +185,11 @@ if (Test-Path -LiteralPath $redirectFile) { $env:MARKETMIND_KITE_REDIRECT_URL = 
 Push-Location $PSScriptRoot
 try {
     $dockerArgs = @('compose', '--project-name', $Project, '--file', 'compose.yaml')
+    if ($Stack -eq 'dev' -and $Mirror) {
+        if (-not (& docker network ls --filter 'name=^marketmind-local_default$' --format '{{.Name}}')) { throw 'T-1137: -Mirror needs the production stack running (network marketmind-local_default)' }
+        $dockerArgs += @('--file', 'compose.dev-mirror.yaml')
+        Write-Host 'Dev stack market data: MIRRORED read-only from production (no Kite key here).' -ForegroundColor Cyan
+    }
     if ($Action -eq 'snapshot') {
         # T-764 (C-06): an online, consistent snapshot of the data root taken INSIDE the Docker VM (the databases are WAL
         # and their lock files are not shared with Windows), then the restore drill into a scratch folder. Snapshots are

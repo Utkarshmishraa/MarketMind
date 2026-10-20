@@ -1,0 +1,18 @@
+# T-1137 (owner decision 20 Oct 2026: "replay by default, plus a read-only live mirror of production's market data
+# during sessions; no second Kite key"). Used only by `Run-Docker.ps1 -Stack dev -Mirror`, on top of compose.yaml.
+# The dev web app also joins production's network and reads market data from production's market-data container
+# through its GET-only relay (lib/server/market-insight/relay-service.server.js), labelled MIRRORED. It holds no Kite key
+# or token, and nothing it does can write to production or log production out.
+services:
+  client:
+    environment:
+      INSIGHT_DATA_INTERNAL_URL: ${MARKETMIND_MIRROR_MARKET_DATA:-http://marketmind-market-data:8004}
+      MARKETMIND_MARKET_SOURCE: mirror
+    networks:
+      - default
+      - production
+
+networks:
+  production:
+    external: true
+    name: marketmind-local_default

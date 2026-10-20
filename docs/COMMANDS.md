@@ -23,6 +23,7 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | `deploy <sha> [service]` | Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA (refused in market hours) |
 | `smoke [sha]` | read-only Playwright smoke of the live stack (`scripts/post-deploy-smoke.sh`, T-1133); records the last good SHA |
 | `cleanup [-DryRun]` | daily cleanup (`deploy/docker/Daily-Cleanup.ps1`, T-1135); skips market hours |
+| `dev up\|down [-Mirror]` | the agents' dev stack on http://localhost:3400 (T-1137): own containers, data and images; Kite login refused; replay data, or `-Mirror` = production's live market data read-only. Never touches production. |
 | `hotfix <service> <sha>` | market-hours lane (T-1131): changed-area checks (`scripts/hotfix-check.sh`), that one service only, smoke, rollback; never the market-data capture service |
 
 ### Known problems (add a line whenever a command fails for an environment reason, and fix `mm.ps1` in the same commit)
