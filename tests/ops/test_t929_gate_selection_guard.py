@@ -24,7 +24,8 @@ REGISTRATIONS = [
     'job aiadbuild 2 "" "aiad-web production build" run "aiad-web production build" "$WEB_A" env '
     'NEXT_TELEMETRY_DISABLED=1 timeout 600 ./node_modules/.bin/next build --webpack',
     'pysuite orch "orchestrator+replay" "$WORK/mia" orchestrator/tests 1 "$MIA_PY" -q -p no:cacheprovider',
-    '[ "$WEB_ON" = 1 ] && job cliente2e 2 "$web_deps" "client e2e + visual regression" client_e2e',
+    # T-1132: same job, deps and command; its slot weight is 3 outside market hours (6 Playwright workers), 2 inside
+    '[ "$WEB_ON" = 1 ] && job cliente2e "$E2E_W" "$web_deps" "client e2e + visual regression" client_e2e',
     'pysuite athena "athena" "$WORK/mia/athena/app/ai" tests 1 "$MIA_PY" -q -p no:cacheprovider -k "not native_windows"',
     'for d in trade_tracker/tests market_observability/tests signal_engine/tests strategy_lab/tests data_quality/tests '
     'data_backup/tests; do',

@@ -13,7 +13,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,   // a flaky spec is a defect to fix at its root cause, never retried away (CLAUDE.md, 9 Oct)
-  workers: process.env.CI ? 4 : undefined,
+  workers: process.env.CI ? Number(process.env.PW_WORKERS || 4) : undefined,   // T-1132: the gate raises it outside market hours
   reporter: 'list',
   // Visual baselines: one PNG per page and viewport, rendered by Linux Chromium (the gate's browser).
   snapshotPathTemplate: '{testDir}/__screenshots__/{testFileName}/{arg}-{platform}{ext}',

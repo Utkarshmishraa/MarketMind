@@ -275,7 +275,10 @@ WEB_ON=0; [ -x "$CLIENT_NM/.bin/vitest" ] && WEB_ON=1
 
 # --- Python suites, in src/ (long ones first)
 pysuite orch "orchestrator+replay" "$WORK/mia" orchestrator/tests 1 "$MIA_PY" -q -p no:cacheprovider
-[ "$WEB_ON" = 1 ] && job cliente2e 2 "$web_deps" "client e2e + visual regression" client_e2e
+# T-1132 (owner 20 Oct: faster gate): the client e2e + visual chain (~210 s at 4 workers) is the gate's critical path;
+# outside market hours it runs 6 Playwright workers on 3 slots (every spec is mocked with a fixed clock).
+if [ "$GATE_MARKET_HOURS" = 1 ]; then E2E_W=2; export PW_WORKERS=4; else E2E_W=3; export PW_WORKERS=6; fi
+[ "$WEB_ON" = 1 ] && job cliente2e "$E2E_W" "$web_deps" "client e2e + visual regression" client_e2e
 pysuite athena "athena" "$WORK/mia/athena/app/ai" tests 1 "$MIA_PY" -q -p no:cacheprovider -k "not native_windows"
 i=0
 # mia/tests contains JavaScript; its node/browser jobs below own that coverage.
