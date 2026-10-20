@@ -408,3 +408,19 @@ describe('owner 17 Oct: Settings shows times and plain words', () => {
     expect(html).toMatch(/title="References: T-882"/);   // kept for developers
   });
 });
+
+// T-1080 (RECURRING) root cause: while the Kite status loaded it read as UNREADABLE (attention), the page opened on
+// Kite and jumped to Rules when the status arrived. Loading is its own state and picks no section.
+describe('T-1080 settings section while the Kite status loads', () => {
+  it('loading is LOADING (no attention), not UNREADABLE; an error is still UNREADABLE', () => {
+    const loading = kiteState({ status: null, loading: true, phase: null, machineRole: 'live', now: ist('10:00') });
+    expect([loading.code, loading.attention]).toEqual(['LOADING', false]);
+    expect(kiteState({ status: null, statusError: 'timeout', loading: true, phase: null, machineRole: 'live', now: ist('10:00') }).code).toBe('UNREADABLE');
+  });
+  it('no section is selected or shown until the status is known; then the default appears', () => {
+    const view = kite => renderToStaticMarkup(<SettingsV2View config={CONFIG} now={ist('10:00')} kite={kite}
+      budget={{ data: BUDGET, error: '' }} overview={{ data: OVERVIEW, error: '' }} />);
+    expect(view({ data: null, error: '', loading: true })).not.toContain('aria-current="true"');
+    expect(view({ data: STATUS_OK, error: '' })).toContain('aria-current="true"');
+  });
+});

@@ -90,7 +90,7 @@ export function sessionValidUntil(now) {
  * {code, tag, tone, line, banner, attention, login, step2}
  *   code: UNREADABLE | DEV_PC | NOT_CONFIGURED | CONNECTED | UNVERIFIED | ENDED_IN_SESSION | BEFORE_OPEN | EXPIRED
  */
-export function kiteState({status, statusError = '', phase = null, machineRole = null, now = Date.now(), frozenAt = null}) {
+export function kiteState({status, statusError = '', phase = null, machineRole = null, now = Date.now(), frozenAt = null, loading = false}) {
   const docs = `Kite Connect docs, read ${KITE_DOC.read}`;
   const preopen = phase?.times?.preopen ? hmText(phase.times.preopen[0]) : null;
   const before = preopen ? `before ${preopen}` : 'before the pre-open (time UNAVAILABLE: session schedule unreadable)';
@@ -101,6 +101,11 @@ export function kiteState({status, statusError = '', phase = null, machineRole =
     return {...base, code: 'DEV_PC', tag: 'DO NOT LOG IN', tone: 'act', attention: false,
       line: 'Development PC: never log in here. Kite allows one session per API key, so a login here logs the live machine out.',
       banner: null};
+  }
+  // T-1080 root cause (RECURRING, 20 Oct): while the status was still loading it read as UNREADABLE (attention), so
+  // the page opened on Kite and jumped to Rules when the status arrived; a click on Kite in between raced that jump.
+  if (!status && loading && !statusError) {
+    return {...base, code: 'LOADING', tag: 'LOADING', tone: 'info', attention: false, line: 'Reading the Kite status...', banner: null};
   }
   if (!status) {
     return {...base, code: 'UNREADABLE', tag: UNAVAILABLE, tone: 'act', attention: true,
