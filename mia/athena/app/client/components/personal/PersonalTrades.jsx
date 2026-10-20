@@ -160,7 +160,7 @@ export default function PersonalTrades({schedule = null} = {}) {
       <summary className={styles.closedSummary}>
         <span className={styles.closedSummaryLine}>
           <span className={styles.panelTitle}>Closed today ({positions?.day ? fmtInt(positions.day.trades) : DASH})</span>
-          <span className={styles.closedNet} data-tone={todayNet.value > 0 ? 'up' : todayNet.value < 0 ? 'down' : undefined} title={todayNet.value == null ? todayNet.reason : todayNet.basis}>net {todayNet.value == null ? `UNAVAILABLE · ${todayNet.reason}` : fmtRupees(todayNet.value)}</span>
+          <span className={styles.closedNet} data-tone={todayNet.value > 0 ? 'up' : todayNet.value < 0 ? 'down' : undefined} title={todayNet.value == null ? todayNet.reason : todayNet.basis}>net {todayNet.value == null ? DASH : fmtRupees(todayNet.value)}</span>
         </span>
         <span className={styles.source}>per-leg P&amp;L · closed table shows the selected range</span>
       </summary>

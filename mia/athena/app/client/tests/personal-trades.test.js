@@ -113,6 +113,12 @@ describe('T-620 P&L contract aggregation', () => {
     expect(aggregatePnlContract(rows, 'charges_since_entry')).toMatchObject({value: null, reason: 'costs config unavailable'});
     expect(aggregatePnlContract(rows, 'net_since_entry')).toMatchObject({value: null, reason: 'charges unknown'});
   });
+
+  it('uses a short reason for an empty day contract and an empty open set', () => {
+    expect(aggregatePnlContract([], 'net_today')).toMatchObject({value: null, reason: 'No trades closed today'});
+    expect(aggregatePnlContract([], 'gross_since_entry')).toMatchObject({value: null, reason: 'No open positions'});
+    expect(aggregatePnlContract([], 'other')).toMatchObject({value: null, reason: 'No Tracker contract rows'});
+  });
 });
 
 describe('fetchers', () => {

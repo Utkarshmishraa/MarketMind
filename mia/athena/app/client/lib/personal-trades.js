@@ -280,7 +280,11 @@ export function computeTotals(items) {
 /** Sum only contract values that Tracker has supplied; an unknown leg makes the aggregate unknown with its reason. */
 export function aggregatePnlContract(items, field) {
   const rows = Array.isArray(items) ? items : [];
-  if (!rows.length) return {value: null, reason: 'no Tracker contract rows', basis: null, count: 0};
+  if (!rows.length) {
+    const reason = ['pnl_today', 'charges_today', 'net_today'].includes(field) ? 'No trades closed today'
+      : field === 'gross_since_entry' ? 'No open positions' : 'No Tracker contract rows';
+    return {value: null, reason, basis: null, count: 0};
+  }
   const known = rows.filter(row => isNum(row?.[field]));
   const missing = rows.find(row => !isNum(row?.[field]));
   return {
