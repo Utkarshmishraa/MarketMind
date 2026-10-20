@@ -131,6 +131,7 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
   const cfg = data.config?.data || null;
   const entry = atmEntry(data.atm?.data, symbol);
   const oiData = data.oi?.data || null;
+  const useLastSessionOi = Boolean(oiData?.last_session && !['OPEN', 'POST-CLOSE'].includes(sess?.session_state));
   const lotSize = lotSizeOf({ entry, chain: data.chain?.data, decision: data.decision?.data, catalogue: data.catalogue?.data, symbol });
   const frozen = frozenInfo(sess, cfg?.schedule);
   const today = sess?.current_date_ist || istDate(oiData?.timestamp) || null;
@@ -138,7 +139,8 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
   const prev = previousTradingDay(istDate(oiData?.timestamp) || today, cfg?.holidays);
   // T-898 (audit M18): `baselineText` is ONLY for the live chain's ΔOI (vs the previous session's close, chain.py prev OI).
   // The ATM ±2 build-up classes and their ΔOI are measured since the first snapshot of the same day: `windowText`.
-  const baselineText = prev ? `vs previous session (${shortDate(prev)})` : 'vs previous session';
+  const baselineText = useLastSessionOi ? `last session · ${shortDate(oiData.last_session.date)}`
+    : prev ? `vs previous session (${shortDate(prev)})` : 'vs previous session';
   const windowText = changeWindowText(entry);
   const expiryDate = oiData?.expiry || data.chain?.data?.expiry || null;
   const expiry = expiryInfo({ expiry: expiryDate, today, holidays: cfg?.holidays, holidaysYear: cfg?.holidays_year,
@@ -152,7 +154,7 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
   const optionDated = oiData?.timestamp && today && istDate(oiData.timestamp) !== today ? istDate(oiData.timestamp) : null;
   const mainQuery = id => ({ q1: data.oi, q2: data.atm, q3: data.chain, q4: data.atm, q5: data.indices, ref: data.decision }[id]);
   const ctx = { symbol, symbols, pair, session: sess, now, staleAfter, config: cfg, data, entry, lotSize, walls, pvoLink,
-    frozen, expiry, baselineText, windowText, strike, learn: ui.learn, aWhy: ui.aWhy, tourTarget, actions, renderers, mainQuery };
+    frozen, expiry, baselineText, useLastSessionOi, windowText, strike, learn: ui.learn, aWhy: ui.aWhy, tourTarget, actions, renderers, mainQuery };
   const View = QUESTION_VIEWS[q] || QUESTION_VIEWS.q1;
   const rootRef = useInfoDismiss();
 

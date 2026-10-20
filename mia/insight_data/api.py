@@ -125,7 +125,13 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
     @app.get("/api/market/indices")
     async def indices():
-        return await sources.indices()
+        result = await sources.indices()
+        if result.get("source") == KITE:
+            previous = await asyncio.to_thread(store.previous_indices, datetime.now(IST).date().isoformat())
+            if previous:
+                result["indices"] = [{**row, **({"last_session": previous[row.get("symbol")]} if row.get("symbol") in previous else {})}
+                                     for row in result.get("indices", [])]
+        return result
 
     @app.get("/api/market/instrument-master")
     async def instrument_master_status():
@@ -212,6 +218,10 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         day = (result.get("timestamp") or datetime.now(IST).isoformat())[:10]
         if result.get("provider") == KITE:   # recorded snapshots are Kite's; never attach them to another source
             result["timeline"] = await asyncio.to_thread(store.timeline, symbol, day)
+            previous = await asyncio.to_thread(store.previous_chain_oi, symbol, datetime.now(IST).date().isoformat(),
+                                                result.get("expiry"))
+            if previous:
+                result["last_session"] = previous
         else:
             result["timeline_status"] = f"UNAVAILABLE: recorded history is from {KITE}, option_chain source is {result.get('provider')}"
         return result

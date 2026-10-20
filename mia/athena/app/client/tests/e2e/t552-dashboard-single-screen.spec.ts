@@ -177,6 +177,29 @@ test('dashboard labels fresh pre-open index data and preserves small point-deriv
   await expect(main).toContainText(/L\s+—\s*H\s+—/);
 });
 
+test('T-1086 Dashboard keeps last-session index moves and result colours before the first tick', async ({page}) => {
+  const friday = '2026-10-16';
+  const previous = {...INDICES, indices: INDICES.indices.map((row, i) => ({...row,
+    change: 0, percent_change: 0, last_session: {date: friday, last: row.last, change: i === 1 ? -5.2 : 148.8,
+      percent_change: i === 1 ? -0.04 : 0.65}}))};
+  await page.setViewportSize({width: 1366, height: 768});
+  await mockBackends(page);
+  await page.route('**/mia-backend/orchestrator/api/market/indices*', route => route.fulfill({status: 200,
+    contentType: 'application/json', body: JSON.stringify(previous)}));
+
+  for (const at of ['2026-10-19T06:30:00+05:30', '2026-10-19T08:00:00+05:30']) {
+    await page.clock.setFixedTime(new Date(at));
+    await page.goto('/dashboard?dash=v2');
+    const main = page.locator('main[data-phase]');
+    await expect(main).toContainText('last session · 2026-10-16');
+    await expect(main).toContainText('+148.80');
+    await expect(main).toContainText('−5.20');
+    await expect(main.locator('[class*="idxTile"]').first()).toContainText('last session · 2026-10-16');
+    await expect(main.locator('[class*="idxTile"][data-dir="up"]').first()).toBeVisible();
+    await expect(main.locator('[class*="idxTile"][data-dir="down"]').first()).toBeVisible();
+  }
+});
+
 test('T-533 dashboard index labels and ranges remain readable at desktop widths', async ({page}) => {
   await page.clock.setFixedTime(new Date(AT));
   await mockBackends(page);

@@ -44,6 +44,23 @@ async function open(page: Page, width: number, height: number, over: Over = {}) 
   await expect(page.locator('[data-card="spot"]')).toContainText('25,010.5', {timeout: 30_000});
 }
 
+test('T-1086 Insight uses the saved last-session ΔOI before the first tick', async ({page}) => {
+  const zeroToday = {...F.OI, strike_comparison: F.OI.strike_comparison.map(row => ({...row, ce_oi_chg: 0, pe_oi_chg: 0}))};
+  const lastSession = {...zeroToday, atm_strike: 25000, strike_comparison: F.OI.strike_comparison.map((row, i) => ({...row,
+    ce_oi_chg: i % 2 ? -15000 : 20000, pe_oi_chg: i % 2 ? 32000 : -9000}))};
+  const oi = {...zeroToday, last_session: {date: '2026-10-16', atm_strike: 25000, strike_comparison: lastSession.strike_comparison}};
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date('2026-10-19T06:30:00+05:30'));
+  await mockInsight(page, {session: {session_state: 'CLOSED', is_market_open: false, current_time_ist: '06:30:00', current_date_ist: '2026-10-19'},
+    oi: {status: 200, body: oi}});
+  await page.goto('/market-insight');
+  await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
+  const chart = page.locator('[data-viz="doi-bars"]');
+  await expect(chart).toContainText('last session · 16 Oct');
+  await expect(chart.locator('[data-bar]')).not.toHaveCount(0);
+  await expect(chart.locator('[data-bar]')).toHaveCount(42);
+});
+
 const TABS = ['q1', 'q2', 'q3', 'q5', 'ref'];
 async function ask(page: Page, q: string) {
   await page.locator(`[aria-label="Questions"] [data-q="${q}"]`).click();
