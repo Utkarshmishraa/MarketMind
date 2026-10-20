@@ -36,6 +36,7 @@ export function signedRupees(v) {
   if (!isNum(v)) return '—';
   return `${n(v) > 0 ? '+' : ''}${rupees(v)}`;
 }
+const signedDeskRupees = v => isNum(v) && n(v) === 0 ? `+${rupees(v)}` : signedRupees(v);
 export const dir = v => (!isNum(v) ? 'flat' : n(v) > 0 ? 'up' : n(v) < 0 ? 'down' : 'flat');
 
 /** "HH:MM:SS" IST of an instant, '' when unreadable. */
@@ -280,7 +281,7 @@ export function openRiskView(monitor, {monitorError = '', riskDay = null, riskDa
   if (!isNum(rd.open_risk)) {
     return {...base, main: UNAVAILABLE, reason: rd.unavailable?.open_risk || rd.unavailable?.used || 'the server could not compute it'};
   }
-  return {...base, value: n(rd.open_risk), main: rupees(rd.open_risk),
+  return {...base, value: n(rd.open_risk), main: signedDeskRupees(rd.open_risk),
     sub: 'loss if every open stop fills, from entry, charges and slippage included', reason: ''};
 }
 
@@ -291,11 +292,11 @@ export function yourDayView(monitor, monitorError = '') {
   if (!monitor) return {main: UNAVAILABLE, sub: monitorError || 'desk monitor unreadable'};
   if (!day) return {main: UNAVAILABLE, sub: monitor.active_reason || 'Trade Tracker day summary not available'};
   const contractNet = aggregatePnlContract(contractItems, 'net_today');
-  const net = contractNet.value != null ? signedRupees(contractNet.value)
-    : day.trades ? `${UNAVAILABLE}: ${contractNet.reason}` : '₹0.00';
-  const open = isNum(day.unrealised) ? `open ${signedRupees(day.unrealised)} gross` : day.open_legs ? `open ${UNAVAILABLE}` : 'no open trades';
+  const net = contractNet.value != null ? signedDeskRupees(contractNet.value)
+    : day.trades ? `${UNAVAILABLE}: ${contractNet.reason}` : signedDeskRupees(0);
+  const open = isNum(day.unrealised) ? `open ${signedDeskRupees(day.unrealised)} gross` : day.open_legs ? `open ${UNAVAILABLE}` : `open ${signedDeskRupees(0)} gross`;
   // T-552: the same figures split for the KPI tiles (nothing recomputed)
-  const openText = isNum(day.unrealised) ? signedRupees(day.unrealised) : day.open_legs ? UNAVAILABLE : 'none open';
+  const openText = isNum(day.unrealised) ? signedDeskRupees(day.unrealised) : day.open_legs ? UNAVAILABLE : signedDeskRupees(0);
   return {main: net, sub: `realised net · ${open}`, tone: dir(contractNet.value),
     open: isNum(day.unrealised) ? n(day.unrealised) : null, openText, trades: isNum(day.trades) ? n(day.trades) : null,
     contractItems, contractBasis: contractNet.basis, contractReason: contractNet.reason};

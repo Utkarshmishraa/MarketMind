@@ -21,6 +21,7 @@
 .num, .n { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 .root [data-dir='up'] { color: var(--up); }
 .root [data-dir='down'] { color: var(--down); }
+.root [data-dir='flat'] { color: var(--dim); }
 .root [data-dir='critical'], .root [data-tone='critical'] { color: var(--crit); }
 .root [data-unavailable] { color: var(--crit); }
 
