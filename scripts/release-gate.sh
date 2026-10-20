@@ -438,7 +438,10 @@ FAIL_ORDER=(orch adr8 insight mia1 mia2 mia3 mia4 athena aiad vitest aiadbuild c
 # both next builds then the client e2e ~200 s, mutation floor ~95 s x 2 slots, aiad ~90 s, desk-reramp / alerts-fx ~45-70 s);
 # everything else keeps its table order behind them. Same jobs, only the start order changes.
 FIRST=(orch-plan ui-desk-v2-a-ui ui-desk-v2-b-ui ui-desk-v2-c-ui dockerimg clientbuild aiadbuild cliente2e
-       $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") orch mutation aiad ui-desk-reramp-ui ui-alerts-fx-ui)
+       $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") ops orch mutation aiad ui-desk-reramp-ui ui-alerts-fx-ui)
+# T-1132 (owner 20 Oct: faster gate): 'ops' (~50 s) was last in the queue and waited ~205 s for a slot, so it sat on the
+# critical path in front of the serial timing-sensitive phase (gate f4404c3e: 5m41s). It now starts right behind the
+# orchestrator shards.
 # The desk parts A and B hold the 1366 / 1920 cases, whose 4 ms render budget is a CPU-speed budget (T-883: the VM's
 # clocks, wall and thread CPU alike, stretch a 2.6 ms render to 5-7 ms under the gate's load; it failed both attempts of
 # a 17 Oct trial at load average 13). Two slots each keep a core free for them; the assertions are unchanged. Part C's

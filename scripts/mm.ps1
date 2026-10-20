@@ -45,6 +45,7 @@ function Deploy([string]$sha, [string]$service) {
     # Known problem 3: Run-Docker inside this PowerShell turns docker's stderr progress into errors; run it as a child process.
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'deploy\docker\Run-Docker.ps1'), '-Action', 'up', '-Ref', $sha)
     if ($service) { $a += @('-Service', $service) }
+    $env:MM_SMOKE_BY_CALLER = '1'   # Run-Docker skips its own smoke; ours below adds the rollback
     Say "deploy $sha $service"
     & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Healthy|Error|error:|refus|Could not|FAIL' } | ForEach-Object { Write-Host "  $_" }
     $bad = @(& docker ps --format '{{.Names}} {{.Status}}' | Where-Object { $_ -notmatch '\(healthy\)' -and $_ -notmatch 'health: starting' })

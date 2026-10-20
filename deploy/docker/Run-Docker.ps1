@@ -38,6 +38,7 @@ if ($Action -in @('up', 'build', 'down') -and -not $AllowInSession) {
         Write-Host "Market hours ($when): hotfix of $($Service -join ', ') only; capture services keep running." -ForegroundColor Yellow
     }
 }
+$smokeFailed = $false   # T-1133: set by the post-deploy smoke
 # T-897: a deploy and the nightly snapshot never run in parallel in the one compose project (RunDockerLock.ps1)
 . (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
 if ($Action -in @('up', 'build', 'down', 'snapshot')) {
@@ -249,7 +250,16 @@ try {
         if (-not $env:MARKETMIND_KITE_REDIRECT_URL) {
             Write-Host 'Kite redirect not set: Settings shows NOT CONFIGURED. Rerun with -KiteRedirectUrl https://<tailnet name>/kite-callback.' -ForegroundColor Yellow
         }
+        # T-1133 (owner 20 Oct: Playwright on every deployment): read-only smoke of the live pages once the web app is
+        # healthy. scripts/mm.ps1 runs its own smoke (with rollback) and sets MM_SMOKE_BY_CALLER so it runs once.
+        if ($env:MM_SMOKE_BY_CALLER -ne '1') {
+            for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' marketmind-local-client-1 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }
+            $wslRepo = '/mnt/' + $repoRoot.Substring(0, 1).ToLower() + ($repoRoot.Substring(2) -replace '\\', '/')
+            & wsl.exe -d Ubuntu-22.04 -u root -- bash "$wslRepo/scripts/post-deploy-smoke.sh" $sha.Substring(0, 8) | Out-Host
+            if ($LASTEXITCODE -ne 0) { $smokeFailed = $true; Write-Host "POST-DEPLOY SMOKE FAILED for $($sha.Substring(0, 8)): see local-data\deploy-smoke; roll back with scripts\mm.ps1 deploy <last good sha>" -ForegroundColor Red }
+        }
     }
 } finally {
     Pop-Location
 }
+if ($smokeFailed) { exit 1 }
