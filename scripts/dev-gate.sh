@@ -45,6 +45,11 @@ ran=0
 
 # User, 8 Oct 2026 ~23:55: "all checks should run when we deploy to main". By default develop only gets instant syntax
 # checks of the changed files; DEV_GATE_TESTS=1 runs the changed-area suites below as before.
+ps_parse() {   # T-1136 (20 Oct: a broken scripts/mm.ps1 was committed): a .ps1 that does not parse fails the push
+  command -v powershell.exe >/dev/null 2>&1 || return 0   # no Windows PowerShell here (Linux CI): skipped
+  local w; w="$(cygpath -w "$1" 2>/dev/null || wslpath -w "$1" 2>/dev/null || echo "$1")"
+  powershell.exe -NoProfile -NonInteractive -Command "\$e = \$null; [void][System.Management.Automation.Language.Parser]::ParseFile('$w', [ref]\$null, [ref]\$e); exit [int](\$e.Count -gt 0)" >/dev/null 2>&1
+}
 if [ "${DEV_GATE_TESTS:-0}" != 1 ]; then
   bad=0
   while IFS= read -r f; do
@@ -53,6 +58,7 @@ if [ "${DEV_GATE_TESTS:-0}" != 1 ]; then
       *.py) "$MIA_PY" -m py_compile "$WORK/$f" 2>/dev/null || { echo "[FAIL] python syntax: $f"; bad=1; } ;;
       *.js|*.cjs|*.mjs) node --check "$WORK/$f" >/dev/null 2>&1 || { echo "[FAIL] js syntax: $f"; bad=1; } ;;
       *.sh) bash -n "$WORK/$f" 2>/dev/null || { echo "[FAIL] shell syntax: $f"; bad=1; } ;;
+      *.ps1) ps_parse "$WORK/$f" || { echo "[FAIL] powershell syntax: $f"; bad=1; } ;;
       *.yaml|*.yml) "$MIA_PY" -c "import sys,yaml; yaml.safe_load(open(sys.argv[1]))" "$WORK/$f" 2>/dev/null || { echo "[FAIL] yaml: $f"; bad=1; } ;;
       *.json) "$MIA_PY" -c "import sys,json; json.load(open(sys.argv[1]))" "$WORK/$f" 2>/dev/null || { echo "[FAIL] json: $f"; bad=1; } ;;
     esac
