@@ -1,7 +1,10 @@
 """T-1138 (owner 20 Oct 2026: "instead of json i want human readable text of what is happening with the system ... output
 text and then save json for urself"): one plain-English console line per log record, for `docker logs`.
 
-    10:35:02 IST | ORCHESTRATOR  | WARN  | Desk list was slow to build: 1.30 s (limit 0.5 s) · orchestrator.ideas.router
+    WARN  Desk list was slow to build: 1.30 s
+
+Docker already shows the time and the container (owner 20 Oct: "extra time, service name, extra details can be trimmed
+and make it more informative like what the system is doing for the user"), so the line is the level and one sentence.
 
 The structured copy is unchanged: every record still goes to the central Operations collector (CentralHandler), and
 MIA_LOG_FORMAT=json restores JSON lines on the console. Redaction happens before this text is built (same dict).
@@ -9,9 +12,6 @@ MIA_LOG_FORMAT=json restores JSON lines on the console. Redaction happens before
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, timezone
-
-IST = timezone(timedelta(hours=5, minutes=30))
 LEVEL = {'DEBUG': 'DEBUG', 'INFO': 'INFO', 'WARNING': 'WARN', 'ERROR': 'ERROR', 'CRITICAL': 'CRIT'}
 
 # The frequent events (live logs, 20 Oct) in plain words; {name} is filled from the message's key=value pairs.
@@ -63,16 +63,12 @@ def sentence(message: str, event: str | None = None) -> str:
 
 def text_line(rec: dict) -> str:
     """One console line from the same dict the JSON handler builds (ts, level, service, logger, message, ...)."""
-    try:
-        when = datetime.fromisoformat(rec['ts']).astimezone(IST).strftime('%H:%M:%S')
-    except (KeyError, ValueError):
-        when = '--:--:--'
     level = LEVEL.get(rec.get('level', ''), rec.get('level', ''))
     words = sentence(rec.get('message', ''), rec.get('event'))
     fields = rec.get('fields') or {}
     if fields:
-        words += ' · ' + ', '.join(f'{k.replace("_", " ")} {v}' for k, v in list(fields.items())[:6])
-    line = f"{when} IST | {rec.get('service', '?'):<13} | {level:<5} | {words} · {rec.get('logger', '')}"
+        words += ' (' + ', '.join(f'{k.replace("_", " ")} {v}' for k, v in list(fields.items())[:3]) + ')'
+    line = f"{level:<5} {words}"   # time, container and code location: shown by Docker / kept in the central collector
     if rec.get('traceback'):
         line += '\n' + '\n'.join('    ' + t for t in str(rec['traceback']).rstrip().splitlines()[-12:])
     return line

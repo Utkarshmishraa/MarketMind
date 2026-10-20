@@ -15,10 +15,10 @@ def test_known_events_read_as_sentences_and_unknown_ones_as_words():
     assert sentence('Connection error: 1006 - closed') == 'Connection error: 1006 - closed'   # plain text stays
 
 
-def test_text_line_has_ist_time_service_level_and_logger():
+def test_text_line_is_the_level_and_one_sentence_docker_shows_time_and_container():
     line = text_line({'ts': '2026-10-20T04:05:02.318+00:00', 'level': 'WARNING', 'service': 'ORCHESTRATOR',
                       'logger': 'orchestrator.ideas.router', 'message': 'monitor_build_slow total_s=0.5'})
-    assert line == '09:35:02 IST | ORCHESTRATOR  | WARN  | Desk list was slow to build: 0.5 s · orchestrator.ideas.router'
+    assert line == 'WARN  Desk list was slow to build: 0.5 s'   # owner 20 Oct: no repeated time/service/logger
 
 
 def _emit(monkeypatch, fmt, message):
@@ -32,5 +32,5 @@ def _emit(monkeypatch, fmt, message):
 
 def test_docker_text_mode_redacts_and_default_stays_json(monkeypatch):
     out = _emit(monkeypatch, 'text', 'login ok access_token=abcdef1234567890abcdef')
-    assert '| TRACKER       | INFO  |' in out and 'abcdef1234567890abcdef' not in out
+    assert out.startswith('INFO  ') and 'abcdef1234567890abcdef' not in out
     assert json.loads(_emit(monkeypatch, 'json', 'personal_sync_requested'))['service'] == 'TRACKER'
