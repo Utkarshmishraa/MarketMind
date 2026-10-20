@@ -1,0 +1,24 @@
+"""T-1130 (owner 20 Oct 2026: "keeping other systems running so we don't lose market data at any cost"): during the
+session Run-Docker never rebuilds or restarts the market-data capture. The behaviour (fixed clocks, edges, holiday,
+weekend, override) is tested on Windows by deploy/docker/tests/Test-RunDockerCaptureHold.ps1; this checks the wiring."""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+RUN = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
+MM = (ROOT / "scripts" / "mm.ps1").read_text(encoding="utf-8-sig")
+
+
+def test_the_capture_hold_runs_before_the_lock_and_any_build():
+    hold = RUN.index("T-1130: market data capture keeps running")
+    assert hold < RUN.index("Enter-RunDockerLock") < RUN.index("git -C $repoRoot archive")
+    block = RUN[hold:RUN.index("# T-897")]
+    assert "Get-MarketHoursHold" in block and "market_calendar.json" in block   # the one hold rule, holiday-aware
+    assert "$CaptureServices = @('signal-engine', 'scheduler')" in block
+    for refusal in ("'down' refused", "a full '$Action' refused", "capture market data and are not rebuilt"):
+        assert refusal in block
+    assert "-not $AllowInSession" in block
+
+
+def test_the_runner_never_hotfixes_capture_and_its_behaviour_test_exists():
+    assert "$service -in @('signal-engine', 'scheduler')" in MM
+    assert (ROOT / "deploy" / "docker" / "tests" / "Test-RunDockerCaptureHold.ps1").is_file()

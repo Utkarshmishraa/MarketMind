@@ -74,7 +74,7 @@ switch ($Command) {
         if ($Rest.Count -lt 2) { Say 'usage: hotfix <service> <sha>   (client, orchestrator, tracker, athena, insight-data, scheduler)'; exit 2 }
         $service, $sha = $Rest[0], $Rest[1]
         # T-1131: the market-data services are never rebuilt by a hotfix: they keep capturing through it
-        if ($service -in @('signal-engine')) { Say "refused: $service captures market data; it is not hotfixed in market hours (T-1130)"; exit 2 }
+        if ($service -in @('signal-engine', 'scheduler')) { Say "refused: $service captures market data; it is not hotfixed in market hours (T-1130)"; exit 2 }
         $code = InWsl 'scripts/hotfix-check.sh' @($sha, $service)
         if ($code -ne 0) { Say "hotfix checks FAILED for $sha ($service): nothing deployed"; exit 1 }
         exit (DeployWithSmoke $sha $service)

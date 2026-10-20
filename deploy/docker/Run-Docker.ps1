@@ -15,10 +15,29 @@ param(
     [switch]$NoBuild,
     # R-106 (owner 17 Oct): build and deploy exactly this commit (the one the full release gate passed), not whatever
     # HEAD is now. Default: HEAD.
-    [string]$Ref = ''
+    [string]$Ref = '',
+    # T-1130 (owner 20 Oct: "keeping other systems running so we don't lose market data at any cost"): on a trading day
+    # 08:45-15:45 IST a full up/build/down and any rebuild of the capture services are refused; one named service may be
+    # hotfixed. -AllowInSession overrides for an emergency the owner asked for. -Now tests the rule at a given time.
+    [switch]$AllowInSession,
+    [string]$Now = ''
 )
 
 $ErrorActionPreference = 'Stop'
+# ── T-1130: market data capture keeps running through any deploy during the session (one hold rule, MarketHoursHold.ps1) ──
+$CaptureServices = @('signal-engine', 'scheduler')   # live ticks/bars/gap refill; the scheduled Kite archive jobs
+if ($Action -in @('up', 'build', 'down') -and -not $AllowInSession) {
+    . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
+    $hold = Get-MarketHoursHold -Now $Now -CalendarFile (Join-Path $PSScriptRoot '..\..\mia\config\market_calendar.json')
+    if ($hold.Held) {
+        $when = "$($hold.Clock) IST on trading day $($hold.Day) ($($hold.Calendar))"
+        if ($Action -eq 'down') { throw "T-1130: 'down' refused at ${when}: it would stop market-data capture. Wait for 15:45 IST." }
+        if ($Service.Count -eq 0) { throw "T-1130: a full '$Action' refused at ${when}: it would rebuild/restart market-data capture. Hotfix one service: -Service <name> (scripts/mm.ps1 hotfix), or wait for 15:45 IST." }
+        $hit = @($Service | Where-Object { $_ -in $CaptureServices })
+        if ($hit) { throw "T-1130: $($hit -join ', ') capture market data and are not rebuilt or restarted at $when. Wait for 15:45 IST." }
+        Write-Host "Market hours ($when): hotfix of $($Service -join ', ') only; capture services keep running." -ForegroundColor Yellow
+    }
+}
 # T-897: a deploy and the nightly snapshot never run in parallel in the one compose project (RunDockerLock.ps1)
 . (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
 if ($Action -in @('up', 'build', 'down', 'snapshot')) {
