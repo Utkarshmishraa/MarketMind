@@ -1,32 +1,41 @@
 // T-1146 (owner 20 Oct: "scrolling or changing time frame on one is not reflecting on both charts"): the charts of a pair
-// (underlying + option, or premium + underlying) share ONE visible time window. Scrolling or zooming either chart moves the
-// other to the same IST times. A window set here comes back as a change event from the chart it was set on; that echo is
-// recognised and ignored, so the two charts never bounce a window back and forth.
-const same = (a, b) => Boolean(a && b) && Number(a.from) === Number(b.from) && Number(a.to) === Number(b.to);
+// (underlying + option, or premium + underlying) share ONE visible time window. The main chart leads: its window (its fit
+// on load, or the trader's scroll / zoom) is applied to the other chart. The other chart moves the pair only while the
+// trader scrolls or zooms it; its own fit on load never does, so what the pair shows never depends on which chart's
+// candles arrived first (gate 20 Oct: two stable captures, 11 243 px apart). A chart that was just given a window ignores
+// the change event that comes back (the library may adjust the window by a bar, so it is not compared by value).
+const QUIET_MS = 250, ACTIVE_MS = 1500;
+const INPUT = ['pointerdown', 'wheel', 'touchstart', 'keydown'];
 
-export function createTimeSync() {
-  const charts = new Map();   // chart -> the window this sync last set on it
-  let shared = null;          // the window the pair shows now (last one any chart reported)
+export function createTimeSync({ now = () => Date.now() } = {}) {
+  const charts = new Map();   // chart -> {leader, quietUntil, activeUntil}
+  let shared = null;          // the window the pair shows now
   return {
-    add(chart) {
+    add(chart, { leader = false, element = null } = {}) {
+      const st = { leader, quietUntil: 0, activeUntil: 0 };
       const ts = chart.timeScale();
+      const mark = () => { st.activeUntil = now() + ACTIVE_MS; };
+      INPUT.forEach(type => element?.addEventListener(type, mark, { passive: true }));
       const onChange = range => {
-        if (!range) return;
-        if (same(charts.get(chart), range)) { charts.set(chart, null); return; }   // our own echo
+        if (!range || now() < st.quietUntil) return;          // the echo of a window this sync just set
+        if (!st.leader && now() > st.activeUntil) return;     // a follower's own fit never moves the pair
         shared = range;
-        for (const other of charts.keys()) {
+        for (const [other, os] of charts) {
           if (other === chart) continue;
-          charts.set(other, range);
+          os.quietUntil = now() + QUIET_MS;
           // a window outside the other chart's candles is refused by the library; that chart keeps its own window
-          try { other.timeScale().setVisibleRange(range); } catch { charts.set(other, null); }
+          try { other.timeScale().setVisibleRange(range); } catch { os.quietUntil = 0; }
         }
       };
       ts.subscribeVisibleTimeRangeChange(onChange);
-      charts.set(chart, null);
-      return () => { charts.delete(chart); ts.unsubscribeVisibleTimeRangeChange(onChange); };
+      charts.set(chart, st);
+      return () => {
+        charts.delete(chart);
+        ts.unsubscribeVisibleTimeRangeChange(onChange);
+        INPUT.forEach(type => element?.removeEventListener(type, mark));
+      };
     },
-    // T-1146: a chart that joins (or reloads) takes the window the pair already shows instead of fitting its own candles,
-    // so the result never depends on which chart's candles arrived first
+    // a chart that joins (or reloads) takes the window the pair already shows instead of fitting its own candles
     current: () => shared,
     size: () => charts.size,
   };

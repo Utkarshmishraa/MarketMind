@@ -59,7 +59,7 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
         c.priceScale('vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
       }
       fitted.current = false;
-      if (timeSync) unsync = timeSync.add(c);   // T-1146: a pair of charts shares one time window
+      if (timeSync) unsync = timeSync.add(c, { element: el });   // T-1146: a pair of charts shares one time window
       ro = new ResizeObserver(() => c.applyOptions({ width: el.clientWidth }));
       ro.observe(el);
       apply();

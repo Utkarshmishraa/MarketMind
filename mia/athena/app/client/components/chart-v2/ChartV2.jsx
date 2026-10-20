@@ -220,7 +220,7 @@ export default function ChartV2({ config }) {
         crosshair: { mode: 1 }, width: el.clientWidth, height: el.clientHeight,
       }));
       chartRef.current = chart;
-      const unsync = timeSync.add(chart);
+      const unsync = timeSync.add(chart, { leader: true, element: el });   // T-1146: the main chart leads the pair
       if (pendingFocusRef.current && focusPriceScale(chart, pendingFocusRef.current)) pendingFocusRef.current = null;
       const unwire = wireChartInteraction(chart, el);
       const unTouch = wireTouchPan(chart, el);
