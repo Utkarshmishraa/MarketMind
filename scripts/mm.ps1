@@ -28,7 +28,8 @@ function Say([string]$m) { Write-Host "[mm] $m" }   # Write-Host: a function's W
 function InWsl([string]$script, [string[]]$scriptArgs = @()) {
     # Known problem 2: never pass pipes, $ or quotes through wsl.exe bash -c; always run a script file.
     Say "wsl: bash $script $($scriptArgs -join ' ')"
-    & wsl.exe -d Ubuntu-22.04 -u root -- bash "$wslRepo/$script" @scriptArgs | Out-Host
+    # Known problem 9: every WSL script goes through wsl-run.sh, which strips Windows line endings first
+    & wsl.exe -d Ubuntu-22.04 -u root -- bash "$wslRepo/scripts/wsl-run.sh" "$wslRepo/$script" @scriptArgs | Out-Host
     return $LASTEXITCODE
 }
 function MarketHours {
