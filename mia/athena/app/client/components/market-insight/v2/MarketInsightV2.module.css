@@ -418,4 +418,4 @@
 /* T-1145 (owner 20 Oct: Index move 'reloads' when an index is clicked): the placeholder keeps the line's 28 px, so the
    rows never grow when the 5-minute line arrives (a 0 px placeholder made 'All indices' jump 204 -> 316 px) */
 span.indexSpark { height: 28px; }
-span.indexSpark[data-state="none"] { border-bottom: 1px dashed var(--line, #2b3340); }
+span.indexSpark[data-state="none"] { border-bottom: 1px dashed var(--line); }

@@ -379,3 +379,6 @@ shown session in numbers. Inspected Dashboard 1366, Charts 1673, Insight 1366, T
 Dashboard: fixture data unchanged, only the shell and the listed page headers moved.
 T-1143 (20 Oct 2026): System overview capture refreshed for the new Kite API use rows (three fixed rows under the
 services, from a fixed SIMULATED reading so the capture never depends on when the read settles); inspected at 1366x768.
+T-1141 gate follow-up (20 Oct 2026): Session research tools, paired chart panes, Insight drawers and broker stop/target
+captures refreshed for the same top-bar move and the Charts toolbar menus; inspected Session tools 1366, paired panes 1366 and
+broker risk 390: fixture data unchanged.
