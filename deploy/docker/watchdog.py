@@ -222,6 +222,31 @@ def windows_kernel(find_top: bool = False) -> tuple[int | None, int | None, dict
     return info.KernelPaged * info.PageSize, info.HandleCount, top
 
 
+# 20 Oct 2026: after `wsl --shutdown` Docker Desktop kept the containers healthy but stopped forwarding their published
+# ports, so the owner's browser got "connection refused" while every health check (inside the container) passed.
+PUBLISHED = {"client": 3300, "aiad-web": 3100}   # compose service -> 127.0.0.1 port on Windows
+
+
+def port_open(port: int, host: str = "127.0.0.1", timeout: float = 3.0) -> bool:
+    import socket
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def port_actions(rows: list[dict], probe=port_open) -> list[dict]:
+    """A running, healthy container whose published port refuses from Windows: restart it (re-registers the port)."""
+    out = []
+    for row in rows:
+        port = PUBLISHED.get(row.get("service", ""))
+        if port and row.get("status") == "running" and row.get("health") == "healthy" and not probe(port):
+            out.append({"name": row["name"], "service": row["service"], "action": "restart", "diagnose": False,
+                        "reason": f"published port {port} refuses connections from Windows while the container is healthy"})
+    return out
+
+
 def maintenance_active(flag: Path, now: float) -> bool:
     try:
         return now - flag.stat().st_mtime < MAINTENANCE_MAX_S
@@ -270,6 +295,9 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT) -> dict:
     rows = containers(inspect_project())
     actions, new_state = decide(rows, state, now, fail_limit=_int(conf, "READY_FAIL_LIMIT", 3),
                                 budget=_int(conf, "RESTART_BUDGET", 3))
+    if os.name == "nt":   # the forwarded ports are only seen from the Windows side
+        already = {a.get("name") for a in actions}
+        actions += [a for a in port_actions(rows) if a["name"] not in already]
     paged, handles, _ = windows_kernel()
     kernel = kernel_state(paged, handles)
     if kernel["level"] == "warn":   # only then look for the holder (it opens every process)
