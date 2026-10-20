@@ -109,3 +109,8 @@ details.settingsGroup > summary h3 { flex: 1; text-align: left; font-size: 13px;
 .card { overflow: visible; }
 .card > .body { overflow: visible; max-height: none; }   /* also on phones (the 50vh cap let content spill over the next card) */
 .column > .card:last-child { flex: none; }
+/* T-1143: Kite API use, three fixed rows */
+.kiteUse { margin: 8px 0 4px; }
+.kiteUse > p { margin: 0; font-size: 13px; }
+.kiteUse > p[data-tone='critical'], .kiteUse [data-tone='critical'] { color: var(--crit, #ff8a80); }
+.kiteUse > p[data-tone='action'], .kiteUse [data-tone='action'] { color: var(--act, #f2b544); }

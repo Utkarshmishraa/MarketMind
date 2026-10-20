@@ -51,42 +51,15 @@ def telemetry_peer_allowed(host: str | None, *, docker_network: bool | None = No
     return address.is_private and not address.is_loopback
 
 
-def _market_data_request_summary(rows, now=None):
-    """Summarize metadata-only Kite gateway calls for Operations; never include symbols or URL paths."""
+def _kite_usage():
+    """T-1143: Kite REST use per endpoint family from the shared limiter, the one place every service's Kite call passes
+    through (the old summary counted only Insight data's ``kite_market_request`` events). Metadata only: no symbol, path
+    or account."""
     import kite_limiter
-
-    now = now or datetime.now(timezone.utc)
-    cutoff = now.timestamp() - 60
-    minute_counts = collections.Counter()
-    family_minutes = collections.defaultdict(collections.Counter)
-    last_minute = collections.Counter()
-    for row in rows:
-        family = row['family']
-        if family not in kite_limiter.LIMITS:
-            continue
-        try:
-            stamp = datetime.fromisoformat(row['timestamp'].replace('Z', '+00:00')).astimezone(timezone.utc)
-        except (AttributeError, TypeError, ValueError):
-            continue
-        minute = stamp.replace(second=0, microsecond=0).isoformat(timespec='minutes')
-        minute_counts[minute] += 1
-        family_minutes[family][minute] += 1
-        if stamp.timestamp() >= cutoff:
-            last_minute[family] += 1
-
-    per_family = {}
-    for family in kite_limiter.LIMITS:
-        per_family[family] = {
-            'requests_last_minute': last_minute[family],
-            'peak_requests_per_minute_last_hour': max(family_minutes[family].values(), default=0),
-            'configured_target_per_minute': round(60 / kite_limiter.interval(family)),
-        }
-    return {
-        'window': 'last 60 seconds and peak UTC minute in the last hour',
-        'requests_last_minute': sum(last_minute.values()),
-        'peak_requests_per_minute_last_hour': max(minute_counts.values(), default=0),
-        'per_family': per_family,
-    }
+    try:
+        return kite_limiter.usage()
+    except Exception as exc:   # the System card shows the reason instead of a number
+        return {'status': 'UNREADABLE', 'reason': type(exc).__name__, 'families': {}}
 
 
 class KiteTransitions:
@@ -317,11 +290,6 @@ class Operations:
                 " WHERE event='http_request' AND timestamp >= strftime('%Y-%m-%dT%H:%M:%S','now','-1 hour')"
                 " AND COALESCE(json_extract(payload,'$.data.streaming'),0)=0 ORDER BY timestamp DESC LIMIT 10000").fetchall()
             latest = conn.execute('SELECT payload FROM operational_reports ORDER BY captured_at DESC LIMIT 1').fetchone()
-            market_rows = conn.execute(
-                "SELECT timestamp, json_extract(payload,'$.data.endpoint_family') AS family "
-                "FROM operational_events WHERE event='kite_market_request' "
-                "AND timestamp >= strftime('%Y-%m-%dT%H:%M:%S','now','-1 hour') ORDER BY timestamp DESC LIMIT 10000"
-            ).fetchall()
         groups = {}
         for row in rows:
             groups.setdefault(row['service'], []).append({'duration_ms': row['duration_ms'], 'status': row['status'] if isinstance(row['status'], (int, float)) else 0})
@@ -332,7 +300,7 @@ class Operations:
             durations = [i['duration_ms'] for i in items if isinstance(i.get('duration_ms'), (int, float))]
             metrics[name] = {'sample_size': len(items), 'errors': sum(i.get('status', 0) >= 500 for i in items),
                 'p50_ms': percentile(durations, .50), 'p95_ms': percentile(durations, .95), 'p99_ms': percentile(durations, .99)}
-        market_data_requests = _market_data_request_summary(market_rows)
+        market_data_requests = _kite_usage()
         result = {'window': 'last hour, at most 10000 events', 'request_metrics': metrics,
                 'market_data_requests': market_data_requests,
                 'latest_batch': json.loads(latest['payload']) if latest else None,

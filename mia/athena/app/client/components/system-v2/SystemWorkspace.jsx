@@ -1,7 +1,8 @@
 'use client';
 
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {getBatchHealth, getSystemLinks} from '@/lib/api-client';
+import {getBatchHealth, getKiteUsage, getSystemLinks} from '@/lib/api-client';
+import {kiteUsageRows, kiteUsageSummary} from './kite-usage';
 import {loadSettingsOverview} from '@/lib/settings-overview';
 import {banListHint} from '@/lib/batch-health';
 import {istStamp} from '@/lib/ist-format';
@@ -66,6 +67,7 @@ export default function SystemWorkspace({config, kiteConfig = null}) {
   const [links, setLinks] = useState(null);
   const [batch, setBatch] = useState(null);
   const [settings, setSettings] = useState(null);
+  const [kiteUse, setKiteUse] = useState(null);
   const [errors, setErrors] = useState({});
   const [query, setQuery] = useState('');
   const searchRef = useRef(null);
@@ -73,7 +75,7 @@ export default function SystemWorkspace({config, kiteConfig = null}) {
   useEffect(() => { const typed = searchRef.current?.value; if (typed) setQuery(typed); }, []);
   // T-1022: each section renders as soon as its own read settles (the nightly-jobs read took 19 s live and held the
   // services and settings back); 'none returned' is said only after that section's read settled
-  const [done, setDone] = useState({links: false, batch: false, settings: false});
+  const [done, setDone] = useState({links: false, batch: false, settings: false, kiteUse: false});
 
   useEffect(() => {
     let active = true;
@@ -84,6 +86,7 @@ export default function SystemWorkspace({config, kiteConfig = null}) {
     read('links', getSystemLinks(), setLinks, 'Service status is unavailable.');
     read('batch', getBatchHealth(), setBatch, 'Nightly job status is unavailable.');
     read('settings', loadSettingsOverview(), setSettings, 'Settings overview is unavailable.');
+    read('kiteUse', getKiteUsage(), setKiteUse, 'Operations summary unavailable');
     return () => { active = false; };
   }, []);
 
@@ -137,6 +140,12 @@ export default function SystemWorkspace({config, kiteConfig = null}) {
           </li>)}
         </ul>
         {!errors.links && !serviceItems.length ? <p role="status">{done.links ? 'No service checks were returned.' : 'Checking services…'}</p> : null}
+        {/* T-1143: three fixed rows from first paint (no shift); the full counts are in each row's tooltip */}
+        {(() => { const sum = kiteUsageSummary(done.kiteUse ? kiteUse : null, errors.kiteUse); return <div className={styles.kiteUse} data-testid="kite-usage" data-status={kiteUse?.status || (errors.kiteUse ? 'UNAVAILABLE' : 'LOADING')}>
+          <p data-tone={sum.tone}><b>Kite API use</b> · {sum.text}</p>
+          <ul className={styles.jobList}>{kiteUsageRows(done.kiteUse ? kiteUse : null).map(r => <li key={r.id} title={r.title || undefined} data-family={r.id}>
+            <b>{r.name}</b><span data-tone={r.tone}>{r.text}</span></li>)}</ul>
+        </div>; })()}
         {errors.batch ? <p role="alert">{errors.batch}</p> : null}
         {staleBacktest ? <p className={styles.warning} role="status" title={staleBacktest.message || undefined}>
           {staleBacktest.summary || 'Backtest results are stale.'}

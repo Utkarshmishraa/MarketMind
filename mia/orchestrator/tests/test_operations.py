@@ -24,20 +24,7 @@ def test_central_records_are_redacted_versioned_and_summarized(tmp_path):
     assert sanitize({'message': 'https://api.telegram.org/bot123:secret/sendMessage'})['message'] == 'https://api.telegram.org/bot[REDACTED]/sendMessage'
 
 
-def test_summary_reports_market_data_gateway_rate_against_configured_family_budget(tmp_path):
-    """T-287: Operations must expose observed gateway request volume without instrument symbols or credentials."""
-    ops = Operations(Repository(tmp_path/'ops.db'), {})
-    now = datetime.now(timezone.utc)
-    for i, family in enumerate(('quote', 'quote', 'historical')):
-        ops.accept({'event_id': f'kite-{i}', 'service': 'INSIGHT_DATA', 'event': 'kite_market_request',
-                    'timestamp': now.isoformat(),
-                    'data': {'endpoint_family': family, 'status': 200, 'duration_ms': 12}})
-    usage = ops.summary()['market_data_requests']
-    assert usage['requests_last_minute'] == 3
-    assert usage['peak_requests_per_minute_last_hour'] == 3
-    assert usage['per_family']['quote']['requests_last_minute'] == 2
-    assert usage['per_family']['quote']['configured_target_per_minute'] == 48
-    assert 'instrument' not in str(usage).lower()
+# T-1143: the Kite request summary now comes from the shared limiter (tests/test_t1143_kite_usage.py).
 
 
 def test_request_middleware_preserves_response_and_does_not_capture_accounts(monkeypatch):

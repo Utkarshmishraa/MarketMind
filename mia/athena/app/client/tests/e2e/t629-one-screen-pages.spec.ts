@@ -53,7 +53,12 @@ test('T-985 System combines readiness, services, nightly jobs, and settings on o
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date('2026-10-08T11:41:58+05:30'));
   await mockReadOnlyBackends(page);
+  // T-1143: a fixed Kite API use reading (SIMULATED), so the capture never depends on when that read settles
+  const fam = (pct: number) => ({status: 'OK', limit_per_second: 1, target_per_second: 0.8, last_minute: {requests: 6, per_second: pct / 100, percent_of_limit: pct, longest_wait_s: 0},
+    busiest_minute_last_hour: {requests: 12, per_second: pct / 50, percent_of_limit: pct * 2}});
+  await page.route('**/api/operations/summary', route => route.fulfill({json: {market_data_requests: {status: 'OK', families: {quote: fam(10), historical: fam(4), other: fam(1)}}}}));
   await page.goto('/system');
+  await expect(page.getByTestId('kite-usage')).toHaveAttribute('data-status', 'OK');
   const root = page.locator('[data-system-page]');
   await expect(root).toBeVisible();
   await expect(root.getByRole('heading', {name: 'Health and readiness'})).toBeVisible();

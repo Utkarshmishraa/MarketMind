@@ -16,6 +16,7 @@ threads and scripts; `family_for_path(path)` maps a Kite URL path to its family.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import tempfile
 import threading
@@ -122,9 +123,44 @@ async def acquire(family: str) -> None:
     await asyncio.to_thread(acquire_sync, family)
 
 
+# T-1143 (owner 20 Oct: "keep check if we are not hitting limit on kite api"): every grant is counted here, the one place
+# every service's Kite call passes through, per family and per minute, with the time the caller waited for its slot. The
+# counts sit beside the family's slot file and are written while that family's lock is held, so no second lock is needed.
+USAGE_MINUTES = 60
+
+
+def _usage_file(family: str, base: Path | None = None) -> Path:
+    return (base or state_dir()) / f"{family}.usage"
+
+
+def _record(path: Path, granted: float, waited: float) -> None:
+    """Add one grant to the per-minute ring in `path` (caller holds the family lock). Never raises: counting must not
+    stop a Kite call."""
+    try:
+        try:
+            rows = json.loads(path.read_text(encoding="utf-8") or "[]")
+        except (OSError, ValueError):
+            rows = []
+        minute = int(granted // 60) * 60
+        keep = [r for r in rows if isinstance(r, list) and len(r) == 4 and r[0] > minute - USAGE_MINUTES * 60]
+        if keep and keep[-1][0] == minute:
+            keep[-1] = [minute, keep[-1][1] + 1, round(keep[-1][2] + waited, 3), round(max(keep[-1][3], waited), 3)]
+        else:
+            keep.append([minute, 1, round(waited, 3), round(waited, 3)])
+        tmp = path.with_suffix(".usage.tmp")
+        tmp.write_text(json.dumps(keep), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+_local_usage: dict[str, list] = {}
+
+
 def _grant_in(path: Path, step: float) -> float:
     import fcntl
     path.parent.mkdir(parents=True, exist_ok=True)
+    asked = time.time()
     with open(path, "a+") as handle:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         try:
@@ -143,6 +179,7 @@ def _grant_in(path: Path, step: float) -> float:
             handle.truncate()
             handle.write(repr(granted + step))
             handle.flush()
+            _record(path.with_suffix(".usage"), granted, max(0.0, granted - asked))
         finally:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
     return granted   # T-994: the instant this grant was decided under the lock (what the spacing is measured from)
@@ -162,6 +199,7 @@ def acquire_sync(family: str) -> float:
             return _grant_in(fallback, step)
     except (ImportError, OSError):
         with _local:
+            asked = time.time()
             next_at = _local_next.get(family, 0.0)
             while True:
                 delay = next_at - time.time()
@@ -170,4 +208,48 @@ def acquire_sync(family: str) -> float:
                 time.sleep(delay)
             granted = time.time()
             _local_next[family] = granted + step
+            minute, waited = int(granted // 60) * 60, max(0.0, granted - asked)
+            ring = [r for r in _local_usage.get(family, []) if r[0] > minute - USAGE_MINUTES * 60]
+            if ring and ring[-1][0] == minute:
+                ring[-1] = [minute, ring[-1][1] + 1, ring[-1][2] + waited, max(ring[-1][3], waited)]
+            else:
+                ring.append([minute, 1, waited, waited])
+            _local_usage[family] = ring
             return granted
+
+
+def _minute_view(row, family: str) -> dict:
+    limit = LIMITS[family][0]
+    per_s = row[1] / 60.0
+    return {"minute_utc": time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(row[0])), "requests": row[1],
+            "per_second": round(per_s, 2), "percent_of_limit": round(100.0 * per_s / limit, 1),
+            "waited_s": round(row[2], 1), "longest_wait_s": round(row[3], 2)}
+
+
+def usage(now: float | None = None, base: Path | None = None) -> dict:
+    """T-1143: Kite request use per family from the shared counts: the last complete minute and the busiest minute of the
+    last hour, each against the documented limit; `status` is OK below 80 % of the limit, NEAR_LIMIT from 80 % (the
+    target this module spaces calls to) and AT_LIMIT from 95 % (a 429 is then one burst away). Waiting for a slot is
+    reported separately: it is the cost of staying under the limit, not an error."""
+    now = time.time() if now is None else now
+    current = int(now // 60) * 60
+    families = {}
+    for family, (limit, target) in LIMITS.items():
+        try:
+            rows = json.loads(_usage_file(family, base).read_text(encoding="utf-8") or "[]")
+        except (OSError, ValueError):
+            rows = list(_local_usage.get(family, []))
+        rows = [r for r in rows if isinstance(r, list) and len(r) == 4 and current - USAGE_MINUTES * 60 <= r[0] < current]
+        last = next((r for r in rows if r[0] == current - 60), [current - 60, 0, 0.0, 0.0])
+        peak = max(rows, key=lambda r: r[1], default=last)
+        worst = max(_minute_view(last, family)["percent_of_limit"], _minute_view(peak, family)["percent_of_limit"])
+        families[family] = {
+            "limit_per_second": limit, "target_per_second": round(1.0 / interval(family), 2),
+            "last_minute": _minute_view(last, family), "busiest_minute_last_hour": _minute_view(peak, family),
+            "requests_last_hour": sum(r[1] for r in rows),
+            "status": "AT_LIMIT" if worst >= 95 else "NEAR_LIMIT" if worst >= 80 else "OK",
+        }
+    return {"source": "kite_limiter (every MIA service's Kite REST call)", "limits_source":
+            "https://kite.trade/docs/connect/v3/exceptions/ (read 20 Oct 2026)", "families": families,
+            "status": "AT_LIMIT" if any(f["status"] == "AT_LIMIT" for f in families.values())
+            else "NEAR_LIMIT" if any(f["status"] == "NEAR_LIMIT" for f in families.values()) else "OK"}

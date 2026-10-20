@@ -138,6 +138,16 @@ export async function getBatchHealth() {
   } finally {clearTimeout(timer);}
 }
 
+// T-1143: Kite REST use per endpoint family from the shared limiter (Orchestrator Operations summary; metadata only).
+export async function getKiteUsage() {
+  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),8000);
+  try {
+    const response=await tracedFetch(`${orchestratorBaseUrl()}/api/operations/summary`,{signal:controller.signal});
+    if(!response.ok)throw new Error('Operations summary unavailable');
+    return (await response.json())?.market_data_requests || null;
+  } finally {clearTimeout(timer);}
+}
+
 // T-1021: the nightly backtest's per-family results (read-only, from the same gate cache the ideas gate reads).
 export async function getBacktestFamilies() {
   const base=orchestratorBaseUrl();

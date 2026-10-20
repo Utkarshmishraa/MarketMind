@@ -377,3 +377,5 @@ footer kept mode, data source, readiness and the controls. Pages no longer repea
 Charts: range and timeframe are dropdowns, indicators / level groups / Show are toolbar menus and the side panel shows the
 shown session in numbers. Inspected Dashboard 1366, Charts 1673, Insight 1366, Trades Performance 390 and the phone
 Dashboard: fixture data unchanged, only the shell and the listed page headers moved.
+T-1143 (20 Oct 2026): System overview capture refreshed for the new Kite API use rows (three fixed rows under the
+services, from a fixed SIMULATED reading so the capture never depends on when the read settles); inspected at 1366x768.
