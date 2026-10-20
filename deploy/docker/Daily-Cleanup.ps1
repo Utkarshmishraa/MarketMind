@@ -4,6 +4,8 @@
 
   Removes only rebuildable debris:
     - Docker build cache above -KeepCacheGB (default 6 GB) and dangling images
+    - MarketMind images no container uses: the old 'marketmind-local/*' name, gate leftovers, and marketmind/* older
+      than -KeepImageDays (default 7)
     - deploy\docker\.docker-context\<sha> build folders except the newest -KeepContexts (default 3)
     - local-data\gate-logs\<sha> and local-data\deploy-smoke\<sha> older than -KeepDays (default 7), always keeping the newest 5
     - WSL leftovers of gate / test runs in /tmp and /dev/shm older than 12 h
@@ -15,6 +17,7 @@ param(
     [int]$KeepCacheGB = 6,
     [int]$KeepContexts = 3,
     [int]$KeepDays = 7,
+    [int]$KeepImageDays = 7,
     [switch]$DryRun,
     [switch]$Force
 )
@@ -42,6 +45,27 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
         & docker image prune -f 2>&1 | Out-Null
         $removed.Add("docker build cache trimmed to ${KeepCacheGB} GB; dangling images removed")
     }
+}
+
+# 1b. owner 20 Oct ("delete old docker images which is taking gb of size"): MarketMind images no container uses.
+#     The old 'marketmind-local/*' name (replaced by marketmind/* on 20 Oct) always goes; marketmind/* images go once
+#     unused and older than -KeepImageDays (a recently built dev-stack image stays); gate leftovers (:gate-*) go.
+#     Base images (python:*) and every image a container (running or stopped) uses are kept.
+if (Get-Command docker -ErrorAction SilentlyContinue) {
+    $inUse = @(& docker ps -a --format '{{.Image}}' 2>$null) + @(& docker ps -a --format '{{.ImageID}}' 2>$null)
+    $cut = (Get-Date).AddDays(-$KeepImageDays)
+    foreach ($line in @(& docker images --format '{{.Repository}}|{{.Tag}}|{{.ID}}|{{.CreatedAt}}' 2>$null)) {
+        $repo, $tag, $id, $created = $line -split '\|', 4
+        $ref = "${repo}:${tag}"
+        if ($inUse -contains $ref -or $inUse -contains $id -or ($inUse | Where-Object { $_ -like "sha256:$id*" })) { continue }
+        $old = $false
+        try { $old = [DateTime]::Parse(($created -replace ' [A-Z]{3,4}$', '' -replace ' \+\d{4}', '')) -lt $cut } catch { $old = $false }
+        $drop = $repo -like 'marketmind-local/*' -or $tag -like 'gate-*' -or ($repo -like 'marketmind/*' -and $old)
+        if (-not $drop) { continue }
+        $removed.Add("image $ref")
+        if (-not $DryRun) { & docker rmi $ref 2>&1 | Out-Null }
+    }
+    if (-not $DryRun) { & docker image prune -f 2>&1 | Out-Null }
 }
 
 # 2. build contexts: keep the newest few
