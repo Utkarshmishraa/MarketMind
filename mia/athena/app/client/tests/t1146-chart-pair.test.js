@@ -39,4 +39,12 @@ describe('T-1146 one time window for a chart pair', () => {
     expect(main.listeners()).toBe(0);
     expect(sync.size()).toBe(1);
   });
+  it('a chart that joins later can take the window the pair already shows (load order never decides it)', () => {
+    const sync = createTimeSync();
+    const main = fakeChart();
+    sync.add(main);
+    expect(sync.current()).toBeNull();
+    main.user({ from: 100, to: 900 });
+    expect(sync.current()).toEqual({ from: 100, to: 900 });
+  });
 });

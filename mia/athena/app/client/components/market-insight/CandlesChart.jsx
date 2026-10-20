@@ -103,7 +103,13 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
     priceLines.current.forEach(h => { try { series.current.candle.removePriceLine(h); } catch { /* already gone */ } });
     priceLines.current = (lines || []).map(l => series.current.candle.createPriceLine({ price: l.price, color: l.color, lineWidth: l.lineWidth || 1,
       lineStyle: l.lineStyle ?? 2, axisLabelVisible: true, title: l.title || '' }));
-    if (!fitted.current && list.length) { chart.current.timeScale().fitContent(); fitted.current = true; }
+    if (!fitted.current && list.length) {
+      const w = timeSync?.current?.();
+      let adopted = false;
+      if (w) { try { chart.current.timeScale().setVisibleRange(w); adopted = true; } catch { /* outside this chart's candles: fit its own */ } }
+      if (!adopted) chart.current.timeScale().fitContent();
+      fitted.current = true;
+    }
   }
 
   useEffect(() => { apply(); });   // every render with new candles (a tick-only change updates the last bar alone)
