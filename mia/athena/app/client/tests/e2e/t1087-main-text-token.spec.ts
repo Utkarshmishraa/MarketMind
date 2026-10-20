@@ -67,7 +67,7 @@ test('T-1087 Dashboard uses the softer shared dark text token', VISUAL, async ({
   await expect(dashboard).toBeVisible({timeout: 30_000});
   await expect.poll(() => dashboard.evaluate(el => getComputedStyle(el).getPropertyValue('--tx').trim())).toBe('#cdd5df');
   await expect.poll(() => page.locator(':root').evaluate(el => getComputedStyle(el).getPropertyValue('--text').trim())).toBe('#cdd5df');
-  await expectScreen(page, 'dashboard-v2-1366x768');
+  await expectScreen(page, 'dashboard-1366x768');
 });
 
 test('T-1087 Insight uses the softer shared dark text token', VISUAL, async ({page}) => {
