@@ -108,11 +108,16 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]]) {
     await page.getByRole('button', {name: 'Performance', exact: true}).click();
     await expect(page.getByTestId('coverage')).toContainText('1 closed');
     await expect(page.getByTestId('performance')).toContainText('+₹2,930.50');
-    const headings = ['Equity and drawdown', 'Trade R buckets (net)', 'Rule adherence', 'What to fix', 'Calendar (net P&L by trading day)'];
-    if (width >= 780) {
-      for (const title of headings) await expect(page.getByRole('heading', {name: title, exact: false})).toBeInViewport({ratio: 1});
-      const scrolls = await page.getByTestId('pt-v2').evaluate(el => ({page: el.scrollHeight > el.clientHeight + 1, document: document.documentElement.scrollHeight > innerHeight + 1}));
-      expect(scrolls).toEqual({page: false, document: false});
+    if (width === 1366) {
+      await expect(page.getByText('Net P&L', {exact: true})).toBeVisible();
+      await expect(page.getByText('Win rate', {exact: true})).toBeVisible();
+      await expect(page.getByText('More results', {exact: true})).toBeVisible();
+      const cards = page.locator('[data-testid="performance"] [data-content-card]');
+      await expect(cards).toHaveCount(6);
+      const cardScroll = await cards.evaluateAll(elements => elements.map(el => getComputedStyle(el).overflowY));
+      expect(cardScroll, 'performance cards never own an inner scroll bar').not.toContain('auto');
+      expect(cardScroll, 'performance cards never own an inner scroll bar').not.toContain('scroll');
+      await expect(page.locator('[data-testid="performance"] [data-content-card] details[open]')).toHaveCount(0);
     } else {
       await page.getByRole('heading', {name: 'Rule adherence', exact: true}).scrollIntoViewIfNeeded();
       await expect(page.getByRole('heading', {name: 'Rule adherence', exact: true})).toBeVisible();

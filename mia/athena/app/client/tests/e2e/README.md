@@ -367,3 +367,5 @@ T-1013 baseline refresh: newest-first ordering selects the newer open leg, and t
 T-1101 (20 Oct 2026): update the two paired-chart captures because index VWAP/Volume
 unavailability now appears in each chip's title instead of a repeated explanation paragraph;
 the chart data and layout are unchanged.
+T-1109 (20 Oct 2026): update the two T-1018 Performance captures because they share the
+folded cards; secondary rows now remain closed and no content hides behind card scrollbars.
