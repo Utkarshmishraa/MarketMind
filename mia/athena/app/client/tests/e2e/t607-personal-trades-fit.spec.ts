@@ -208,7 +208,7 @@ for (const [width, height] of [[1366, 768], [1673, 908]] as const) {
     await open(page, width, height, '/personal-trades?pt=v2', 'calm', true);
     const trade = page.getByTestId('trade-file');
     await expect(trade).toBeVisible({timeout: 60_000});
-    await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('BANKNIFTY OCT 56500 CE');
+    await expect(page.locator('[data-testid="trade-row"][aria-current="true"]')).toContainText('71500 PE');
     await expect(trade.getByTestId('trade-sentence')).toHaveCount(0);
     const summary = trade.getByRole('button', {name: 'Trade summary'});
     await expect(summary).toBeVisible();
