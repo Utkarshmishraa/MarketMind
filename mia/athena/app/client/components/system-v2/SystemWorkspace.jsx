@@ -118,6 +118,9 @@ export default function SystemWorkspace({config, kiteConfig = null}) {
       {/* T-1068: the Kite login (lost when Settings was folded in here) sits above the readiness checks in the first column */}
       <div className={styles.column}>
         <KiteLoginSection config={kiteConfig || config} Section={Section} />
+        {/* owner 20 Oct ("f and ban update is at the bottom, change that"): a morning action like the Kite login, so it
+            sits right under it, not after every service and nightly job */}
+        <BanListPanel missing={missingBanList} onLoaded={() => getBatchHealth().then(setBatch).catch(() => {})} />
         <Section id="health" title="Health and readiness" help="Today's read-only service and readiness checks." freshness={healthStamp} open>
           <SessionV2 config={config} compact sharedBatchHealth={batch} sharedBatchError={errors.batch} />
         </Section>
@@ -143,7 +146,6 @@ export default function SystemWorkspace({config, kiteConfig = null}) {
           <b>{displayWords(String(name || 'Job').replace(/_/g, ' '))}</b><span data-tone={jobTone(job.status)}>{displayWords(job.status || 'Status unavailable')}</span>
           <small title={ran ? `Last run ${istStamp(ran)}` : undefined}>{ran ? `Last run ${istStamp(ran)}` : 'Last run not recorded'}</small>
         </li>; })}</ul>
-        <BanListPanel missing={missingBanList} onLoaded={() => getBatchHealth().then(setBatch).catch(() => {})} />
       </Section>
 
       <Section id="settings" title="Settings" help="Grouped values from the read-only settings overview. Secret values are never shown." freshness={settingsStamp} open>
