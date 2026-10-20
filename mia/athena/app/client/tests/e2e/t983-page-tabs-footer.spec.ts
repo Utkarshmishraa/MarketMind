@@ -29,7 +29,7 @@ test('desktop navigation has nine page tabs and the clock, with no More dropdown
   await useFixtures(page);
   const expectedTabs = [
     ['Dashboard', 'Dashboard'], ['Desk', 'Desk'], ['Trades', 'Trades'], ['Insight', 'Insight'],
-    ['Charts', 'Charts'], ['News', 'News'], ['Backtest', 'Backtest'], ['System', 'System'], ['Development board', 'Development board'],
+    ['Charts', 'Charts'], ['News', 'News'], ['Backtest', 'Backtest'], ['System', 'System'], ['Development board', 'Dev board'],
   ];
   for (const width of [1280, 1366, 1673]) {
     await page.setViewportSize({width, height: 900});
@@ -46,7 +46,8 @@ test('desktop navigation has nine page tabs and the clock, with no More dropdown
       await expect(tab).toHaveText(visibleText);
     }
     await expect(tabs.getByRole('button', {name: /More/})).toHaveCount(0);
-    await expect.poll(() => tabs.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect.poll(() => tabs.evaluate((el) => el.scrollWidth <= el.clientWidth ? 'fits' : JSON.stringify([...document.querySelectorAll('[data-testid="shell-brand"], nav[aria-label="Page tabs"], [data-testid="shell-header-status"] > *, [data-testid="shell-header-status"] > a > *')]
+      .map(e => `${(e as HTMLElement).dataset.chip || e.tagName}:${Math.round(e.getBoundingClientRect().width)}:${(e.textContent || '').slice(0, 24)}`))), {message: `all tabs fit at ${width}`}).toBe('fits');
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const footer = page.locator('[data-shell="v2"] > footer');
     await expect.poll(() => footer.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThanOrEqual(60);
@@ -160,7 +161,7 @@ test('phone footer controls stay inside the reserved footer row', async ({page})
   const geometry = await page.locator('[data-shell="v2"]').evaluate((shell) => {
     const footer = shell.querySelector(':scope > footer')!;
     const footerBox = footer.getBoundingClientRect();
-    const controlsElement = footer.querySelector('[data-control="sound"]')!.parentElement! as HTMLElement;
+    const controlsElement = footer.querySelector('[data-control="learn"]')!.parentElement! as HTMLElement;
     const controls = controlsElement.getBoundingClientRect();
     const mode = footer.querySelector('[data-chip="mode"]')!.getBoundingClientRect();
     const linksElement = footer.querySelector('nav[aria-label="Other pages"]')!;
@@ -190,13 +191,13 @@ test('phone footer controls stay inside the reserved footer row', async ({page})
       footerBottom: footerBox.bottom,
     };
   });
-  expect(geometry.reserved, 'phone footer reserves its measured content height').toBe(205);
+  expect(geometry.reserved, 'phone footer reserves its measured content height (T-1141: session and Kite moved to the top bar)').toBe(175);
   expect(geometry.footer, `phone footer fits its ${geometry.reserved}px reservation; measured ${JSON.stringify(geometry)}`).toBeLessThanOrEqual(geometry.reserved);
   expect(geometry.controlsScrollWidth, 'all footer controls fit without horizontal overlap').toBeLessThanOrEqual(geometry.controlsWidth);
   expect(Math.min(...geometry.controlTargets.map(target => Math.min(target.width, target.height))),
     'phone footer controls have 44 px touch targets').toBeGreaterThanOrEqual(44);
   const phoneControls = page.locator('[data-shell="v2"] > footer [data-testid="shell-strip"] button svg');
-  await expect(phoneControls).toHaveCount(7);
+  await expect(phoneControls).toHaveCount(6);   // T-1141: sound is in the top bar
   for (const icon of await phoneControls.all()) await expect(icon).toBeVisible();
   await expect(page.locator('[data-shell="v2"] > footer nav[aria-label="Other pages"]')).toBeHidden();
   expect(geometry.controlsBottom, 'controls fit above the footer metadata').toBeLessThanOrEqual(geometry.metaTop);
@@ -213,7 +214,7 @@ test('foldable inner screen keeps phone navigation and footer usable', async ({p
   await expect(page.getByRole('button', {name: 'Open page menu'})).toBeVisible();
   const layout = await page.locator('[data-shell="v2"]').evaluate((shell) => {
     const footer = shell.querySelector(':scope > footer')!;
-    const controlsElement = footer.querySelector('[data-control="sound"]')!.parentElement! as HTMLElement;
+    const controlsElement = footer.querySelector('[data-control="learn"]')!.parentElement! as HTMLElement;
     const controls = controlsElement.getBoundingClientRect();
     const mode = footer.querySelector('[data-chip="mode"]')!.getBoundingClientRect();
     const linksElement = footer.querySelector('nav[aria-label="Other pages"]')!;
@@ -280,20 +281,24 @@ for (const [groupIndex, routes] of ROUTE_GROUPS.entries()) test(`footer is prese
     await expect(footer, route).toBeVisible();
     const status = footer.getByRole('region', {name: 'Status'});
     await expect(status, `${route}: status is in the footer`).toBeVisible();
-    for (const chip of ['kite', 'mode']) {
-      await expect(status.locator(`[data-chip="${chip}"]`), `${route}: ${chip} status`).toBeVisible();
+    await expect(status.locator('[data-chip="mode"]'), `${route}: mode status`).toBeVisible();
+    // T-1141 (owner 20 Oct): session, Kite, WS, sound and alerts are in the top bar on every page, never in the footer
+    for (const chip of ['phase', 'kite', 'ws', 'alerts']) {
+      await expect(page.locator(`[data-shell="v2"] > header [data-chip="${chip}"]`), `${route}: ${chip} in the top bar`).toBeVisible();
+      await expect(footer.locator(`[data-chip="${chip}"]`), `${route}: no ${chip} in the footer`).toHaveCount(0);
     }
     if (groupIndex === 0 && index === 0) {
       await expect(status.locator('[data-chip="data"]'), `${route}: mocked data-source status`).toBeVisible();
     }
-    for (const control of ['sound', 'learn', 'tour', 'help']) {
+    await expect(page.locator('[data-shell="v2"] > header [data-control="sound"]'), `${route}: sound in the top bar`).toBeVisible();
+    for (const control of ['learn', 'tour', 'help']) {
       await expect(footer.locator(`[data-control="${control}"]`), `${route}: ${control} control`).toBeVisible();
     }
     await expect(footer.getByTestId('marketmind-version'), `${route}: version is in the footer`).toBeVisible();
     await expect(footer.getByRole('navigation', {name: 'Other pages'}), `${route}: secondary links are in the footer`).toBeVisible();
   }
   if (groupIndex !== 0) return;
-  const sound = page.locator('[data-shell="v2"] > footer [data-control="sound"]');
+  const sound = page.locator('[data-shell="v2"] > header [data-control="sound"]');
   await expect(sound).toHaveAttribute('data-live', 'true');
   await sound.click();
   await expect(sound).toHaveAttribute('data-sound', 'on');
@@ -312,7 +317,7 @@ test('phone uses a compact page menu and keeps the footer visible', async ({page
   await expect(page.locator('[data-shell="v2"] > footer [data-chip="clock"]')).toHaveCount(0);
   const menu = page.getByRole('button', {name: 'Open page menu'});
   await expect(menu).toBeVisible();
-  await expect(page.locator('[data-shell="v2"] > footer [data-control="sound"]')).toHaveAttribute('data-live', 'true');
+  await expect(page.locator('[data-shell="v2"] > header [data-control="sound"]')).toHaveAttribute('data-live', 'true');
   await menu.click();
   const dialog = page.getByRole('dialog', {name: 'Pages'});
   await expect(dialog.getByRole('link', {name: 'Trades', exact: true})).toBeVisible();

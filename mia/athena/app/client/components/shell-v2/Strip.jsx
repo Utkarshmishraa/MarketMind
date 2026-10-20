@@ -5,6 +5,9 @@
 // with fixed inputs. Read-only: nothing here changes a mode, an approval, a setting or an order.
 // T-983: status and controls live in the shell footer; the top bar contains page tabs and the live clock.
 import {useState} from 'react';
+import Link from 'next/link';
+import {readinessLine} from '@/components/dashboard-v2/model';
+import {useAlertCount} from '../alerts-global/alert-count';
 import {istClock, istDateWeekday, refreshedAgo, timestampAge} from '@/lib/ist-format';
 import Icon from '../ui/Icon';
 import fx from '../alerts-global/fx';
@@ -47,11 +50,12 @@ function Why({id, open, onToggle, label}) {
  * tone and its word (EXPIRED, STALE, UNVERIFIED, REMOTE) in the short form, so nothing is dropped.
  */
 function Pill({chip, tone, icon, short, phone, full, children, ...rest}) {
-  const shortened = Boolean(short) && short !== full;
+  // a phone (compact) text of its own also needs the short / phone spans, even when the short form equals the full text
+  const shortened = (Boolean(short) && short !== full) || (Boolean(phone) && phone !== full);
   return (
     <span className={styles.pill} data-tone={tone} data-chip={chip} title={full} aria-label={full} {...rest}>
       <Icon name={icon} size={13} className={styles.pillIcon} />
-      {shortened ? <span className={styles.pillShort} aria-hidden="true">{short}</span> : null}
+      {shortened ? <span className={styles.pillShort} aria-hidden="true">{short || full}</span> : null}
       {shortened ? <span className={styles.pillPhone} aria-hidden="true">{phone || short}</span> : null}
       <span className={shortened ? styles.pillFull : undefined}>{children || full}</span>
     </span>
@@ -83,6 +87,57 @@ export function SoundButton() {
   );
 }
 
+
+/** T-1141: the Kite stream (the signal engine's one WebSocket), from /api/shell/stream. Pure. */
+export function wsView(stream) {
+  if (stream === undefined) return {text: 'WS …', short: 'WS …', tone: 'info', title: 'Reading the Kite stream'};
+  if (!stream || stream.state === 'unreadable') return {text: 'WS ?', short: 'WS ?', tone: 'action', title: `Kite stream unreadable${stream?.reason ? `: ${stream.reason}` : ''}`};
+  if (stream.connected) {
+    const age = Number.isFinite(stream.lastTickAgeS) ? ` · last tick ${stream.lastTickAgeS} s ago` : '';
+    return {text: 'WS', short: 'WS', tone: 'ok', title: `Kite stream connected · ${stream.subscribed ?? '?'} symbols${age}`};
+  }
+  return {text: 'WS down', short: 'WS down', tone: 'critical', title: `Kite stream ${stream.state || 'not connected'}`};
+}
+
+/** T-1141: incoming alerts from any page (the count the alert banner already holds). */
+function AlertsButton() {
+  const n = useAlertCount();
+  return (
+    <Link href="/orchestrator" className={`${styles.pill} ${styles.headLink}`} data-chip="alerts" data-tone={n ? 'critical' : 'info'}
+      aria-label={n ? `${n} alert${n === 1 ? '' : 's'} waiting: open the Desk` : 'No alerts waiting: open the Desk'} title="Incoming alerts (Desk)">
+      <Icon name="bell" size={13} className={styles.pillIcon} /><span className={styles.alertsWord}>Alerts</span>{n ? <b>{n}</b> : null}
+    </Link>
+  );
+}
+
+/** T-1141 (owner 20 Oct): the top bar's right side: market state, time, Kite, WS, sound and alerts, on every page. */
+export function HeaderStatus({status, now}) {
+  const v = stripView(status, now);
+  const ws = wsView(status?.stream);
+  const clock = istStripClock(now);
+  const phaseFull = v.loading ? 'Session …' : `${v.phase.label}${v.countdown ? ` · ${v.countdown.text}` : ''}`;
+  return (
+    <div className={styles.headerStatus} data-testid="shell-header-status">
+      {/* one link (one tab stop) to the System page, where each of the three is explained in full */}
+      <Link href="/system" className={styles.headLink} aria-label={`${phaseFull} · ${v.kite.title || v.kite.text} · ${ws.title}: open System`}>
+        <Pill chip="phase" tone={v.phase?.tone || 'info'} data-phase={v.phase?.id || 'LOADING'} icon="pulse"
+          short={v.loading ? phaseFull : phaseShort(v.phase)} full={phaseFull} />
+        {/* compact form (below 1536 px and on phones): 'Kite' when fine, the warning's words otherwise */}
+        <Pill chip="kite" tone={v.kite.tone} icon="bolt" short={v.kite.short} phone={v.kite.tone === 'ok' ? 'Kite' : /unreadable/i.test(v.kite.short || '') ? 'Kite ?' : String(v.kite.short || '').split(' (')[0]}
+          full={v.kite.title || v.kite.text} />
+        <Pill chip="ws" tone={ws.tone} icon="stream" short={ws.short} phone="WS" full={ws.title}>{ws.text}</Pill>
+      </Link>
+      <SoundButton />
+      <AlertsButton />
+      {/* a fixed-width placeholder until the clock starts, so the bar never shifts on load */}
+      <time className={styles.headerClock} data-chip="clock" dateTime={Number.isFinite(now) ? new Date(now).toISOString() : undefined}
+        title={clock.time ? `${clock.time} IST · ${clock.day}` : undefined}>
+        {clock.time || '--:--:--'}<span className={styles.dim}> IST<span className={styles.clockDay}>{clock.day ? ` · ${clock.day}` : ''}</span></span>
+      </time>
+    </div>
+  );
+}
+
 export default function Strip({pageName, pageInNav = false, status, now, learn, onLearn, density, onDensity, onRefresh, refreshedAt, onHelp}) {
   const [why, setWhy] = useState(null);
   const [tour, setTour] = useState(false);
@@ -106,24 +161,17 @@ export default function Strip({pageName, pageInNav = false, status, now, learn, 
       <div className={styles.strip} role="region" aria-label="Status" data-testid="shell-strip">
         <div className={styles.stripLine}>
           {pageName ? <span className={pageInNav ? `${styles.page} ${styles.pageNav}` : styles.page} data-testid="shell-page-name">{pageName}</span> : null}
-          <Pill chip="phase" tone={v.phase?.tone || 'info'} data-phase={v.phase?.id || 'LOADING'} icon="pulse"
-            short={phaseFull === 'Session …' ? phaseFull : phaseShort(v.phase)} full={phaseFull}>
-            {v.loading ? 'Session …' : v.phase.label}{v.countdown ? <span className={styles.dim}> · {v.countdown.text}</span> : null}
-          </Pill>
-          {v.phase ? <Why id="phase" open={why} onToggle={setWhy} label="session phase" /> : <span className={styles.whyReserve} data-why="phase" aria-hidden="true" />}
-          {frozen ? <Why id="auction" open={why} onToggle={setWhy} label="auction freeze" /> : null}
-          <span className={styles.lineBreak} aria-hidden="true" />
-          <Pill chip="kite" tone={v.kite.tone} icon="bolt" short={v.kite.short} full={v.kite.title || v.kite.text} />
-          <Why id="kite" open={why} onToggle={setWhy} label="Kite and quote age" />
           {v.data ? <><Pill chip="data" tone={v.data.tone} icon="layers" short={v.data.short} full={v.data.text} />
             <Why id="data" open={why} onToggle={setWhy} label="data source" /></>
             : <><span className={`${styles.pill} ${styles.pillReserve}`} data-chip="data" aria-hidden="true">Data source</span>
               <span className={styles.whyReserve} aria-hidden="true" /></>}
           <Pill chip="mode" tone={v.mode.tone} icon="settings" short={v.mode.short} phone={v.mode.phone} full={v.mode.text} />
           <Why id="mode" open={why} onToggle={setWhy} label="SHADOW mode" />
+          {/* T-1141: readiness lives here once (the Dashboard no longer repeats it) */}
+          {status?.today === undefined ? <span className={`${styles.pill} ${styles.pillReserve}`} data-chip="system" aria-hidden="true">System …</span>
+            : (() => { const r = readinessLine(status.today); return <Link href="/system" className={styles.headLink}><Pill chip="system" tone={r.tone === 'critical' ? 'critical' : r.tone === 'action' ? 'action' : 'ok'} icon="info" short={r.text.split(' · ')[0]} full={r.text} /></Link>; })()}
           <span className={styles.grow} />
           <div className={styles.controls}>
-            <SoundButton />
             {/* T-607: between 1280 and 1439 px these controls show an icon (the name stays the label and the tooltip) */}
             <button type="button" className={styles.btn} aria-pressed={learn} onClick={onLearn} data-control="learn" aria-label={`Learn ${learn ? 'ON' : 'OFF'}`}
               title={`Learn ${learn ? 'ON' : 'OFF'}: plain-words notes on what the strip says`}>

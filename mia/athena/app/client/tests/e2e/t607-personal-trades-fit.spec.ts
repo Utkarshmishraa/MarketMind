@@ -247,10 +247,9 @@ test('T-607 every warning stays visible in the one-row header at 1280', async ({
   const f = await facts(page);
   expect(f.header).toBeLessThanOrEqual(64);
   expect(f.scrollWidth).toBe(f.vw);
-  // the full text is one click away ("why?") and in the tooltip
+  // the full text is in the tooltip, and the Kite pill opens System (T-1141: it moved from the footer to the top bar)
   await expect(page.locator('[data-chip="kite"]')).toHaveAttribute('title', /log in on the live PC/);
-  await page.getByRole('button', {name: 'Why: Kite and quote age'}).click();
-  await expect(page.locator('#shell-why')).toContainText('log in on the live PC');
+  await expect(page.getByTestId('shell-header-status').locator('a[href="/system"]')).toHaveCount(1);
 });
 
 for (const path of ['/dashboard?dash=v2', '/portfolio', '/news']) {
@@ -283,7 +282,8 @@ test('T-983 the header has only page tabs and the footer keeps secondary links',
   await expect(page.locator('[data-chip="mode"]')).toContainText('SHADOW', {timeout: 60_000});
   const header = page.locator('[data-shell="v2"] > header');
   await expect(header.getByText(/^(Trade|Market)$/)).toHaveCount(0);
-  const hrefs = await header.locator('a[href]').evaluateAll(as => as.map(a => (a as HTMLAnchorElement).getAttribute('href')));
+  // T-1141: the tabs are unique; outside them the top bar links only System (status) and the Desk (alerts)
+  const hrefs = await header.getByRole('navigation', {name: 'Page tabs'}).locator('a[href]').evaluateAll(as => as.map(a => (a as HTMLAnchorElement).getAttribute('href')));
   expect(hrefs.filter(h => h === '/dashboard')).toEqual(['/dashboard']);
   expect(new Set(hrefs).size, `no duplicate page tabs: ${hrefs.join(' ')}`).toBe(hrefs.length);
   await expect(header.getByRole('navigation', {name: 'Page tabs'}).getByRole('link', {name: 'Insight'})).toBeVisible();

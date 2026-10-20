@@ -261,12 +261,20 @@ describe('timeframes: the code matrix, the disabled reason as visible text', () 
     expect(one.find(t => t.id === 'week').label).toBe('1W (built from daily)');
     expect(timeframeButtons('MAX').filter(t => t.ok).map(t => t.id)).toEqual(['day', 'week']);
   });
-  it('renders aria-disabled buttons with a visible reason (not only a title)', () => {
+  it('T-1142: a timeframe dropdown keeps unoffered timeframes listed, disabled, with a visible reason (not only a title)', () => {
     const view = resolveView({ kind: 'index', symbol: 'NIFTY' }, []);
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00'), { is_index: true }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
     const html = renderToStaticMarkup(<ChartV2View {...viewProps(d, view)} />);
-    expect(html).toMatch(/aria-disabled="true" aria-describedby="tf-why-day"/);
-    expect(html).not.toMatch(/<button[^>]*disabled=""/);
+    expect(html).toMatch(/<select[^>]*aria-label="Timeframe"/);
+    expect(html).toMatch(/<select[^>]*aria-label="Range"/);
+    expect(html).toMatch(/<option value="day" disabled="" title="1D not offered for 1D[^"]*">1D ✕<\/option>/);
+    expect(html).toMatch(/<option value="week"[^>]*title="1W \(built from daily\)"[^>]*>1W<\/option>|<option value="week"[^>]*>1W ✕<\/option>/);   // short text, the full name in its tooltip
+    expect(html).not.toMatch(/role="group" aria-label="(Range|Timeframe)"/);   // no more full-width button rows
+    // indicators and level groups are menus on the toolbar; the side panel shows the session in numbers
+    expect(html).toContain('data-testid="chart-v2-indicators-menu"');
+    expect(html).toContain('data-testid="chart-v2-levels-menu"');
+    expect(html).toContain('data-testid="chart-v2-session-facts"');
+    expect(html).not.toMatch(/data-testid="chart-v2-status"|READ-ONLY|Kite stream ·/);   // T-1141: shown once, in the shell
     expect(text(html)).toMatch(/1D not offered for 1D: a 1D range is a single day candle; offered for 5D, 1M, 3M, 6M, 1Y, 5Y, MAX\./);
     expect(text(html)).toMatch(/3m, 10m and 30m candles exist in Kite but are not offered here/);
   });
@@ -430,16 +438,16 @@ describe('text alternative', () => {
     expect(html).toMatch(/data-testid="chart-v2-level"[^>]*aria-label="Focus chart on PDH 1,412\.5 at 1,412\.50"/);
     expect(chartAriaLabel('RELIANCE', '5minute', d.lines)).toMatch(/Levels: PDH 1,412\.5; PDL 1,390./);
   });
-  it('the toolbar keeps trade and idea overlays in one collapsible menu', () => {
+  it('T-1142: the toolbar keeps every Show group (levels ... ideas) in one collapsible Show menu', () => {
     const view = resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []);
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00'), { levels: { pdh: 1412.5, pdl: 1390 } }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
-    const on = renderToStaticMarkup(<ChartV2View {...viewProps(d, view, { show: { levels: true, ideas: true, mine: true, indicators: true, labels: true }, shownLines: d.lines, onToggleShow: () => {} })} />);
-    expect(on).toMatch(/aria-label="Show"/);
-    for (const id of ['levels', 'indicators', 'labels']) expect(on).toMatch(new RegExp(`data-show="${id}"[^>]*aria-pressed="true"`));
+    const on = renderToStaticMarkup(<ChartV2View {...viewProps(d, view, { show: { levels: true, ideas: true, mine: true, indicators: true, labels: true, sessions: true }, shownLines: d.lines, onToggleShow: () => {} })} />);
+    expect(on).toMatch(/aria-label="Show on the chart"/);
+    for (const id of ['levels', 'indicators', 'labels', 'sessions']) expect(on).toMatch(new RegExp(`data-show="${id}"[^>]*aria-pressed="true"`));
     expect(on).toMatch(/data-testid="chart-v2-overlay-menu"/);
     expect(on).toMatch(/data-show="mine"[^>]*aria-pressed="true"/);
     expect(on).toMatch(/data-show="ideas"[^>]*aria-pressed="true"/);
-    expect(on).toMatch(/<summary>Overlays<\/summary>/);
+    expect(on).toMatch(/<summary>Show<\/summary>/);   // nothing hidden: no count
     expect(text(on)).toMatch(/PDH 1,412\.5/);
     const off = renderToStaticMarkup(<ChartV2View {...viewProps(d, view, { show: { levels: false, ideas: false, mine: false, indicators: false, labels: true }, shownLines: [], onToggleShow: () => {} })} />);
     expect(off).toMatch(/data-show="levels"[^>]*aria-pressed="false"/);
@@ -505,8 +513,7 @@ describe('T-610 layout (user 9 Oct ~19:05): wider side panels, the chart directl
     // nothing but the toolbar sits between the stage start and the chart
     const stage = html.slice(at(html, 'data-testid="chart-v2-stage"'), frame);
     expect(stage).not.toMatch(/chart-v2-legend|chart-v2-freeze|data-tf-reason|role="status"|Research and monitoring/);
-    // aria-describedby on a disabled timeframe still points at its (now lower) reason
-    expect(html).toMatch(/aria-describedby="tf-why-day"/);
+    // the disabled timeframe's reason is still written out (now below the chart, in About)
     expect(html).toMatch(/id="tf-why-day"/);
   });
   it('an honest empty state replaces the chart content, so it is the one line allowed above the chart', () => {

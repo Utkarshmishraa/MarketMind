@@ -67,6 +67,10 @@
   .sections { grid-template-columns: minmax(0, 1fr); }
   .card[data-system-section='settings'] { grid-column: auto; }
   .body { max-height: 50vh; }
+  /* T-1141 root cause (phone CLS 0.13 on /system): 'Freshness unavailable' became 'Read 8 Oct 2026, 11:41 IST' and
+     re-wrapped the card titles, pushing every card below down. On a phone the read time has its own line from the start. */
+  .card summary { flex-wrap: wrap; row-gap: 0; }
+  .card summary > .freshness { order: 3; flex: 0 0 100%; margin-left: 20px; }
 }
 
 /* T-1072 (owner 19 Oct: "too much text"): folded research scans and settings groups, coloured job status */

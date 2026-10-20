@@ -25,7 +25,7 @@ export function liveOnlyChange(prev, next) {
   return a.time === b.time && a.close === b.close && a.high === b.high && a.low === b.low;
 }
 
-export default function CandlesChart({ candles, contractKey, height = 380, volume = false, label, overlays = null, lines = null }) {
+export default function CandlesChart({ candles, contractKey, height = 380, volume = false, label, overlays = null, lines = null, timeSync = null }) {
   const box = useRef(null);
   const chart = useRef(null);
   const series = useRef({});
@@ -35,7 +35,7 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
 
   useEffect(() => {
     let disposed = false;
-    let ro;
+    let ro, unsync = null;
     (async () => {
       const el = box.current;
       if (!el) return;
@@ -59,6 +59,7 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
         c.priceScale('vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
       }
       fitted.current = false;
+      if (timeSync) unsync = timeSync.add(c);   // T-1146: a pair of charts shares one time window
       ro = new ResizeObserver(() => c.applyOptions({ width: el.clientWidth }));
       ro.observe(el);
       apply();
@@ -66,11 +67,12 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
     return () => {
       disposed = true;
       if (ro) ro.disconnect();
+      if (unsync) unsync();
       if (chart.current) { try { chart.current.remove(); } catch { /* already gone */ } }
       chart.current = null; series.current = {}; priceLines.current = [];
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [contractKey, height, volume]);
+  }, [contractKey, height, volume, timeSync]);
 
   const appliedRef = useRef(null);
   function apply() {

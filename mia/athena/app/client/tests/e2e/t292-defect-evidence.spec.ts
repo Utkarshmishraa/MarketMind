@@ -33,7 +33,7 @@ test('FT-29 and FT-39 native Insight reads computed routes and labels Kite', asy
     return route.fulfill({json: body});
   });
   await page.goto('/market-insight');
-  await expect(page.getByTestId('market-insight-kite-status')).toContainText('KITE ACTIVE');
+  await expect(page.getByTestId('market-insight-source')).toBeVisible();
   await expect(page.locator('main')).not.toContainText('FYERS');
   const statuses = await page.evaluate(async () => {
     const urls = ['NIFTY', 'BANKNIFTY'].flatMap(symbol => ['decision', 'smart-money'].map(kind => `/api/market-insight/signals/${kind}/${symbol}`));
@@ -70,6 +70,10 @@ test('FT-32 and FT-50 Batches uses IST and a working manual ban-list form', asyn
   await expect(page.locator('[data-system-section="services"]'), 'T-1022: open without a click').toHaveAttribute('open', '');
   await expect(page.locator('[data-system-section="services"] > summary')).toContainText('Read 5 Oct 2026, 17:50 IST');
   const panel = page.locator('details[aria-label="Load F&O ban list"]');
+  // T-1141: a missing list is flagged in the panel title; the panel no longer opens itself (that shifted the page)
+  await expect(panel).toHaveAttribute('data-missing', 'true');
+  await expect(panel.locator('summary')).toContainText("today's list is missing");
+  await panel.locator('summary').click();
   await expect(panel).toHaveAttribute('open', '');
   await panel.getByLabel('Ban list text').fill('SAIL, AMBUJACEM');
   await panel.getByLabel('Trade date', {exact: true}).fill('2026-10-08');
@@ -133,8 +137,10 @@ test('FT-40 carried-event label and date observation', async ({page}, info) => {
 
 test('FT-53 current chart displays the schedule-based entry close', async ({page}) => {
   await setup(page);
+  await page.route('**/api/orchestrator/session/mode*', route => route.fulfill({json: {mode: 'LIVE', session: 'ACTIVE', trading_day: true, calendar_verified: true}}));
   await page.goto('/chart');
-  await expect(page.getByTestId('chart-v2-status')).toContainText('entries to 15:15');
+  // T-1141: the session (with its entry cut-off) is shown once, in the app's top bar
+  await expect(page.getByTestId('shell-header-status').locator('[data-chip="phase"]')).toContainText('entries to 15:15');
 });
 
 

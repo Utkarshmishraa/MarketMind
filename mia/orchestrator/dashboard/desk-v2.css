@@ -464,7 +464,7 @@ body.desk-v2-phone .dv-ladhead { grid-template-columns: minmax(0, 1fr) 68px 84px
 }
 /* T-531 D5: inside a frame (the Athena page) the shell header already shows the phase + clock, Kite, SHADOW and the
    refresh time; the desk hides its own copies, so its strip is shorter and the desk keeps the height */
-body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-refreshed, .dv-tourslot) { display: none; }
+body.embedded-workspace .dv-strip > :is(.dv-phase, .dv-kite, .dv-modepill, .dv-refreshed, .dv-tourslot, .dv-readonly, .dv-insight) { display: none; }
 /* T-531 D8: at 1600+ the risk/budget pill is capped (a long "UNAVAILABLE: no stop set on <position>" no longer pushes Tour
    and ? to a second row); the whole text is in its title and in the case file's daily-budget line */
 @media (min-width: 1600px) { .dv-strip .dv-budget { max-width: 300px; overflow: hidden; text-overflow: ellipsis; display: inline-block; line-height: 22px; } }

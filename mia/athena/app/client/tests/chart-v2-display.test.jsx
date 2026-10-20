@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  SHOW_DEFAULT, SHOW_GROUPS, SHOW_KEY, drawnLines, drawnMarkers, effectiveIndicators, labelledLineIds, loadShow, paintPriceLines, priceLineOptions, saveShow,
+  SHOW_DEFAULT, SHOW_GROUPS, SHOW_KEY, drawnLines, drawnMarkers, effectiveIndicators, sessionDividers, dividerUnit, labelledLineIds, loadShow, paintPriceLines, priceLineOptions, saveShow,
 } from '../components/chart-v2/display.js';
 import { fillMarkers } from '../components/chart-v2/model.js';
 
@@ -29,10 +29,34 @@ function mockSeries() {
   };
 }
 
+describe('T-1147 Sessions switch (owner 20 Oct: scrolling back fills the chart with SESSION markers)', () => {
+  const day = t => `2026-10-${String(Math.floor(t / 100)).padStart(2, '0')}`;
+  const closed = [1601, 1602, 1701, 1702, 1901].map(time => ({ time }));
+  it('one marker at the first candle of each earlier day, none when Sessions is off, no text when Labels is off', () => {
+    expect(sessionDividers(closed, day, SHOW_DEFAULT).map(m => [m.time, m.text])).toEqual([[1701, 'SESSION 2026-10-17'], [1901, 'SESSION 2026-10-19']]);
+    expect(sessionDividers(closed, day, { ...SHOW_DEFAULT, sessions: false })).toEqual([]);
+    expect(sessionDividers(closed, day, { ...SHOW_DEFAULT, labels: false }).map(m => m.text)).toEqual(['', '']);
+  });
+  it('the unit grows with the loaded span or the timeframe, whichever is bigger', () => {
+    expect(dividerUnit(3, '5minute')).toBe('day');
+    expect(dividerUnit(25, '5minute')).toBe('week');      // scrolled back a month of 5-minute candles
+    expect(dividerUnit(120, '15minute')).toBe('month');
+    expect(dividerUnit(3, 'day')).toBe('month');           // day candles never get a marker per day
+    expect(dividerUnit(900, 'day')).toBe('year');
+    // 25 trading days of IST dates -> one WEEK marker per new Monday-week, never 24 SESSION markers
+    const dates = [];
+    for (let d = 1; dates.length < 25; d += 1) { const w = new Date(Date.UTC(2026, 8, d)).getUTCDay(); if (w && w < 6) dates.push(`2026-09-${String(d).padStart(2, '0')}`); }
+    const bars = dates.flatMap((date, i) => [0, 1].map(k => ({ time: i * 100 + k, date })));
+    const marks = sessionDividers(bars, t => bars.find(b => b.time === t).date, SHOW_DEFAULT, '5minute');
+    expect(marks.every(m => m.text.startsWith('WEEK '))).toBe(true);
+    expect(marks.length).toBeLessThanOrEqual(5);
+  });
+});
+
 describe('T-521 "Show:" toggles', () => {
   it('keeps base levels in Show and exposes trades and idea lines in the overlay menu', () => {
-    expect(SHOW_GROUPS.map(g => g.label)).toEqual(['Levels', 'Indicators', 'Labels']);
-    expect(SHOW_DEFAULT).toEqual({ levels: true, ideas: true, mine: true, indicators: true, labels: true });
+    expect(SHOW_GROUPS.map(g => g.label)).toEqual(['Levels', 'Indicators', 'Labels', 'Sessions']);
+    expect(SHOW_DEFAULT).toEqual({ levels: true, ideas: true, mine: true, indicators: true, labels: true, sessions: true });
   });
   it('trade and idea visibility can be toggled independently of base levels', () => {
     expect(drawnLines(LINES, SHOW_DEFAULT).map(l => l.id)).toEqual(LINES.map(l => l.id));
@@ -73,8 +97,8 @@ describe('T-521 "Show:" toggles', () => {
     const storage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
     expect(loadShow(storage)).toEqual(SHOW_DEFAULT);
     saveShow({ ...SHOW_DEFAULT, levels: false, labels: false }, storage);
-    expect(JSON.parse(store.get(SHOW_KEY))).toEqual({ levels: false, ideas: true, mine: true, indicators: true, labels: false });
-    expect(loadShow(storage)).toEqual({ levels: false, ideas: true, mine: true, indicators: true, labels: false });
+    expect(JSON.parse(store.get(SHOW_KEY))).toEqual({ levels: false, ideas: true, mine: true, indicators: true, labels: false, sessions: true });
+    expect(loadShow(storage)).toEqual({ levels: false, ideas: true, mine: true, indicators: true, labels: false, sessions: true });
     store.set(SHOW_KEY, '{not json');
     expect(loadShow(storage)).toEqual(SHOW_DEFAULT);
     store.set(SHOW_KEY, JSON.stringify({ levels: 'no', mine: false }));
@@ -120,7 +144,7 @@ describe('T-521 price lines do not accumulate or double across repaints', () => 
     const src = readFileSync(path.join(here, '../components/chart-v2/ChartV2.jsx'), 'utf8');
     expect(src.match(/createPriceLine/g) || []).toHaveLength(0);
     expect(src).toMatch(/linesRef\.current = paintPriceLines\(s\.candle, linesRef\.current, dd\.lines, show, dd\.closed\.at\(-1\)\?\.close\)/);
-    expect(src).toMatch(/setMarkers\(\[\.\.\.drawnMarkers\(dd\.markers, show\), \.\.\.dividers\]\)/);
+    expect(src).toMatch(/setMarkers\(\[\.\.\.drawnMarkers\(dd\.markers, show\), \.\.\.sessionDividers\(dd\.closed, istDate, show, timeframe\)\]\)/);
   });
 });
 

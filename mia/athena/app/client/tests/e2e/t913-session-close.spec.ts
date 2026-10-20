@@ -20,10 +20,10 @@ test('T-913 after the close the Kite pill names the schedule\'s F&O close (15:40
   await page.clock.setFixedTime(new Date('2026-10-08T16:05:00+05:30'));   // Thursday, a trading day, after the F&O close
   await mockStrip(page, {mode: 'CLOSED', session: 'POST_MARKET', trading_day: true, calendar_verified: true, label: 'Market closed'});
   await page.goto('/system-links');
-  const kite = page.getByTestId('shell-strip').locator('[data-chip="kite"]');
+  const kite = page.getByTestId('shell-header-status').locator('[data-chip="kite"]');
   await expect(kite).toHaveAttribute('aria-label', 'Kite logged in · closed · last 15:40', {timeout: 30_000});
   await expect(kite).toHaveAttribute('data-tone', 'info');                 // muted, never an amber stale age
-  await expect(page.getByTestId('shell-strip')).not.toContainText('15:30');
+  await expect(page.getByTestId('shell-header-status')).not.toContainText('15:30');
 });
 
 test('T-913 the classic header\'s fallback reads the holiday calendar, not a weekday clock', async ({page}) => {

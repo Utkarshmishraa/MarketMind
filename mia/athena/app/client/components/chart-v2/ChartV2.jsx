@@ -15,10 +15,11 @@ import {
 import { deriveChart } from './derive';
 import { tradeComparisonFor, chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, emptyState, defaultSelection, fmtPrice, historyQuery, ideaComparisonFor, inFreeze, isIntraday, istDate, railModel, readoutText, resolveView } from './model';
 import { createVisibilityPoller } from './poller';
+import { createTimeSync } from './time-sync';
 import { nextLiveCandle, liveIntervalSeconds } from './live-candle';
 import { PERSONAL_POLL_ACTIVE_MS } from '@/lib/personal-trades';
 import { ChartV2View } from './ChartV2View';
-import { SHOW_DEFAULT, drawnLines, drawnMarkers, effectiveIndicators, loadShow, paintPriceLines, parseReplayLink, replayLines, replayNote, saveShow } from './display';
+import { SHOW_DEFAULT, drawnLines, drawnMarkers, effectiveIndicators, sessionDividers, loadShow, paintPriceLines, parseReplayLink, replayLines, replayNote, saveShow } from './display';
 import { V2_INDICATORS as INDICATORS, V2_INDICATORS_DEFAULT as INDICATORS_DEFAULT, SUPERTREND_UP, SUPERTREND_DOWN } from './catalogue';
 
 const PANES = ['rsi14', 'atr14', 'adx14'];
@@ -108,6 +109,7 @@ export default function ChartV2({ config }) {
   const [selection, setSelection] = useState(null);
   const [compareIdeaId, setCompareIdeaId] = useState(null);
   const [focusedLevel, setFocusedLevel] = useState(null);
+  const timeSync = useMemo(() => createTimeSync(), []);   // T-1146: the chart pair shares one time window
   const pendingFocusRef = useRef(null);
   const [basis, setBasis] = useState('premium');
   const [range, setRange] = useState('1D');
@@ -218,6 +220,7 @@ export default function ChartV2({ config }) {
         crosshair: { mode: 1 }, width: el.clientWidth, height: el.clientHeight,
       }));
       chartRef.current = chart;
+      const unsync = timeSync.add(chart);
       if (pendingFocusRef.current && focusPriceScale(chart, pendingFocusRef.current)) pendingFocusRef.current = null;
       const unwire = wireChartInteraction(chart, el);
       const unTouch = wireTouchPan(chart, el);
@@ -269,7 +272,7 @@ export default function ChartV2({ config }) {
       setReady(true);
       cleanup = () => {
         ['mousedown', 'wheel', 'touchstart'].forEach(n => el.removeEventListener(n, arm)); el.removeEventListener('mousemove', armDrag); el.removeEventListener('keydown', onKey);
-        ro.disconnect(); unwire(); unTouch(); chart.remove(); chartRef.current = null; seriesRef.current = {}; linesRef.current = []; markersRef.current = null;
+        ro.disconnect(); unwire(); unTouch(); unsync(); chart.remove(); chartRef.current = null; seriesRef.current = {}; linesRef.current = []; markersRef.current = null;
       };
       if (disposed) cleanup();
     })();
@@ -454,12 +457,7 @@ export default function ChartV2({ config }) {
       s[id]?.setData(t ? t.points : []);
     }
     linesRef.current = paintPriceLines(s.candle, linesRef.current, dd.lines, show, dd.closed.at(-1)?.close);
-    const dates = [...new Set(dd.closed.map(c => istDate(c.time)))];
-    const dividers = dates.slice(1).map(date => {
-      const candle = dd.closed.find(c => istDate(c.time) === date);
-      return candle ? { time: candle.time, position: 'aboveBar', color: '#79b8ff', shape: 'square', text: `SESSION ${date}` } : null;
-    }).filter(Boolean);
-    markersRef.current?.setMarkers([...drawnMarkers(dd.markers, show), ...dividers]);
+    markersRef.current?.setMarkers([...drawnMarkers(dd.markers, show), ...sessionDividers(dd.closed, istDate, show, timeframe)]);
     if (fitKeyRef.current !== key && dd.closed.length) { chart.timeScale().fitContent(); fitKeyRef.current = key; }
     if (replayLink && !replayScrolled.current && dd.closed.length && dd.closed[0].time <= replayLink.at && dd.closed.at(-1).time >= replayLink.at) {
       replayScrolled.current = true;
@@ -477,6 +475,19 @@ export default function ChartV2({ config }) {
     try { series.update({ time: candle.time, open: candle.open, high: candle.high, low: candle.low, close: candle.close }); }
     catch { /* history refresh will restore a consistent series if ticks arrive out of order */ }
   }, [liveCandle, paintSig]);
+
+  // T-1146 root cause (owner 20 Oct: "for nifty it will show levels of 180 so we have to do unlimited scroll"): a level
+  // click turns the price scale's auto-scale OFF and pins it around that price. The pin outlived the selection, so after
+  // focusing an option level (~180) and switching to NIFTY the scale stayed at 180 +/- 1.5 %. Any change of symbol, basis,
+  // range or timeframe now drops the focus and gives the scale back to auto-scale.
+  const focusKeyRef = useRef(key);
+  useEffect(() => {
+    if (focusKeyRef.current === key) return;
+    focusKeyRef.current = key;
+    pendingFocusRef.current = null;
+    setFocusedLevel(null);
+    try { chartRef.current?.priceScale('right').setAutoScale(true); } catch { /* chart not created yet: it starts on auto-scale */ }
+  }, [key]);
 
   // A level click can race the first candle paint or chart import. Reapply after
   // each paint so fitContent() cannot silently undo the selected price range.
@@ -518,12 +529,12 @@ export default function ChartV2({ config }) {
 
   return (
     <ChartV2View
-      sessionReady={nowSec > 0} d={d} view={view} sections={sections} ideasError={ideasError} selectedKey={selectedKey} range={range} timeframe={timeframe} basis={basis}
+      d={d} view={view} sections={sections} ideasError={ideasError} selectedKey={selectedKey} range={range} timeframe={timeframe} basis={basis}
       liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time}
       sessionDividerDate={(() => { const dates = [...new Set(d.closed.map(c => istDate(c.time)))]; return dates.length > 1 ? dates[0] : undefined; })()}
       trendState={(d.trend?.lines || []).map(l => `${l.id}:${l.broken ? 'broken' : 'intact'}`).join(' ') || undefined}
       indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggleShow={id => setShow(prev => ({ ...prev, [id]: !prev[id] }))} loading={loading} note={[replayLink && view?.chartSymbol === replayLink.symbol ? replayNote(replayLink) : '', note].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas}
-      comparisonIdea={comparisonIdea} comparisonPair={comparisonPair} tradePair={tradePair} onFocusLevel={focusLevel}
+      comparisonIdea={comparisonIdea} comparisonPair={comparisonPair} tradePair={tradePair} onFocusLevel={focusLevel} timeSync={timeSync}
       stockValue={stock} stockRef={stockRef} onStockChange={e => setStock(e.target.value)}
       onStockSubmit={e => { e.preventDefault(); const sym = stock.trim().toUpperCase(); if (sym) setSelection({ kind: 'stock', symbol: sym }); }}
       onSelect={onSelect} onBasis={setBasis} onRange={id => { setTimeframe(tf => timeframeForRange(id, tf)); setRange(id); }} onTimeframe={setTimeframe}

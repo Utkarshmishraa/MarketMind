@@ -10,6 +10,7 @@
 //     browser's audio gesture; on / off is saved (mia-fx-prefs) and told to the Desk frame; sounds play at full level.
 // Read-only GETs, plus one POST /alerts/ack when the user presses Acknowledge (= seen; never offered on a read-only session).
 import {useCallback, useEffect, useRef, useState} from 'react';
+import {publishAlertCount} from './alert-count';
 import {orchestratorBaseUrl, orchestratorDashboardUrl} from '@/lib/backend-transport';
 import fx from './fx';
 import {createShellSound} from './coordinator';
@@ -54,6 +55,7 @@ export function useGlobalAlerts(pathname) {
   const show = useCallback((list) => {
     s.items = list;
     setItems(list);
+    publishAlertCount(list.length);   // T-1141: the top bar's Alerts button
     const fresh = list.find((i) => !s.announced.has(i.id));
     list.forEach((i) => s.announced.add(i.id));
     if (fresh) setAnnounce(`Critical: ${bannerLine(fresh)}`);   // announced once per new alert, not on a route change

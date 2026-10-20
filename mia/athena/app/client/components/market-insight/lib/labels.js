@@ -94,19 +94,6 @@ export function patternText(sig, strike) {
 /** Short pattern name for a pill (no score, no verb). */
 export const patternName = action => (PATTERN[action] ? `${PATTERN[action][1]} ${PATTERN[action][2]} pattern` : 'No rule match');
 
-/** Header provider/session label, same rules as the original header (T-161 providerSessionLabel). */
-export function providerSessionLabel(status, {error = ''} = {}) {
-  if (!status) return [error ? 'KITE STATUS UNAVAILABLE' : 'KITE STATUS LOADING', false];
-  const s = status || {};
-  const provider = String(s.provider || 'KITE').toUpperCase();
-  if (s.has_token == null) return ['KITE STATUS UNKNOWN', false];
-  if (!s.has_token) return [s.is_configured === false ? `${provider} NOT CONFIGURED` : `${provider} LOGGED OUT`, false];
-  if (s.token_valid === false) return [`${provider} SESSION EXPIRED`, false];
-  if (s.last_error) return [`${provider} ERROR`, false];
-  if (s.token_valid === true) return [`${provider} ACTIVE`, true];
-  return [`${provider} CONNECTED`, true];
-}
-
 /** Human label for a PCR window key the service uses (pcr_by_window keys, corridor windows). */
 export function pcrWindowLabel(key) {
   if (!key) return 'window not reported';

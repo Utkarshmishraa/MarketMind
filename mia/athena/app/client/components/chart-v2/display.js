@@ -7,8 +7,10 @@ export const SHOW_GROUPS = [
   { id: 'levels', label: 'Levels', title: 'Level lines: previous day, opening range, swing and 20-day / 52-week highs and lows, idea levels' },
   { id: 'indicators', label: 'Indicators', title: 'Indicator overlays and panes (EMA, VWAP, Supertrend, Bollinger, volume average, RSI, ATR, ADX)' },
   { id: 'labels', label: 'Labels', title: 'Text on the price lines and fill markers (the price box on the axis stays)' },
+  // T-1147 (owner 20 Oct: "when we scroll the chart, it fills up with session ... can we have button to turn it off")
+  { id: 'sessions', label: 'Sessions', title: 'A SESSION marker at the first candle of each earlier day (scrolling back adds one per day)' },
 ];
-export const SHOW_DEFAULT = Object.freeze({ levels: true, ideas: true, mine: true, indicators: true, labels: true });
+export const SHOW_DEFAULT = Object.freeze({ levels: true, ideas: true, mine: true, indicators: true, labels: true, sessions: true });
 
 /** Reads the remembered choice; anything missing or unreadable falls back to the default (all on). */
 export function loadShow(storage) {
@@ -31,6 +33,43 @@ export function drawnLines(lines, show = SHOW_DEFAULT) {
 export function drawnMarkers(markers, show = SHOW_DEFAULT) {
   if (!show.mine) return [];
   return show.labels ? (markers || []) : (markers || []).map(m => ({ ...m, text: '' }));
+}
+// T-1147 (owner 20 Oct: "when we scroll the chart, it fills up with session", then "session should be dynamic like
+// whichever time frame is bigger apply that session"): the divider unit is the larger of what the timeframe needs and
+// what the loaded span needs, so scrolling back turns day markers into week, then month, then year markers instead of
+// stacking one per day. "Sessions" off draws none; "Labels" off keeps the marker without its text.
+const UNITS = ['day', 'week', 'month', 'year'];
+const TIMEFRAME_UNIT = { minute: 'day', '3minute': 'day', '5minute': 'day', '10minute': 'day', '15minute': 'day', '30minute': 'day', '60minute': 'day', day: 'month', week: 'year' };
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+/** The unit for a span of `days` IST trading dates at `timeframe`. Pure. */
+export function dividerUnit(days, timeframe) {
+  const bySpan = days <= 10 ? 'day' : days <= 60 ? 'week' : days <= 400 ? 'month' : 'year';
+  const byTf = TIMEFRAME_UNIT[timeframe] || 'day';
+  return UNITS[Math.max(UNITS.indexOf(bySpan), UNITS.indexOf(byTf))];
+}
+function unitKey(date, unit) {   // date: 'YYYY-MM-DD' (IST)
+  const [y, m, d] = date.split('-').map(Number);
+  if (unit === 'year') return { key: String(y), text: String(y) };
+  if (unit === 'month') return { key: `${y}-${m}`, text: `${MONTHS[m - 1]} ${y}` };
+  if (unit === 'week') {
+    const t = Date.UTC(y, m - 1, d), monday = new Date(t - ((new Date(t).getUTCDay() + 6) % 7) * 86400000);
+    return { key: monday.toISOString().slice(0, 10), text: `WEEK ${monday.getUTCDate()} ${MONTHS[monday.getUTCMonth()]}` };
+  }
+  return { key: date, text: `SESSION ${date}` };
+}
+/** One marker at the first candle of each new day / week / month / year in the candles. Pure. */
+export function sessionDividers(closed, dateOf, show = SHOW_DEFAULT, timeframe = '5minute') {
+  if (show.sessions === false || !closed?.length) return [];
+  const dates = closed.map(c => dateOf(c.time));
+  const unit = dividerUnit(new Set(dates).size, timeframe);
+  const out = [];
+  let prev = null;
+  closed.forEach((c, i) => {
+    const k = unitKey(dates[i], unit);
+    if (prev !== null && k.key !== prev) out.push({ time: c.time, position: 'aboveBar', color: '#79b8ff', shape: 'square', text: show.labels === false ? '' : k.text });
+    prev = k.key;
+  });
+  return out;
 }
 /** "Indicators" off switches every indicator off for painting, without touching the per-indicator choices. */
 export function effectiveIndicators(indOn, show = SHOW_DEFAULT) {

@@ -3,7 +3,6 @@
 // becomes visible again. A failed refresh keeps the last values with the reason. No chart endpoint is ever polled here:
 // charts open on demand on the Live chart page.
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {getSessionToday} from '@/lib/api-client';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 
@@ -14,7 +13,6 @@ export const POLL_PATHS = Object.freeze({
   riskBudget: '/api/orchestrator/risk-budget',
   riskDay: '/api/orchestrator/risk-day',
   premarketPlan: '/api/orchestrator/premarket-plan',
-  sessionToday: '/session/today (MarketMind server)',
   indices: '/api/market/indices',
   companyQuotes: '/api/broker/kite/dashboard/quotes',
   members: '/api/broker/kite/dashboard/members',
@@ -103,7 +101,3 @@ export function usePremarketPlan(enabled) {
   return usePoll(load, 300_000, enabled);
 }
 
-export function useSessionToday() {
-  const load = useCallback(() => getSessionToday(), []);
-  return usePoll(load, 300_000);
-}

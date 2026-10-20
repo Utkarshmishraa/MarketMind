@@ -89,7 +89,7 @@ for (const gesture of ['pointerdown', 'keydown', 'before-frame-load']) {
 }
 
 // T-909: the Desk's own Enable sound / Sound test are gone; the shell's ONE top-bar button shows the state instead.
-const shellSound = (page: Page) => page.getByTestId('shell-strip').locator('[data-control="sound"]');
+const shellSound = (page: Page) => page.getByTestId('shell-header-status').locator('[data-control="sound"]');   // T-1141: top bar
 
 test('T-803 a shell click unlocks the real Desk sounds without Enable sound', async ({page}) => {
   await setup(page);

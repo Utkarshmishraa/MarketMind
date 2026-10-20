@@ -213,15 +213,13 @@ describe('pre-open honesty (must-fix 1)', () => {
     expect(v.sub).not.toContain('%');
     expect(vixView({ current: 12.84, percent_change: -2.13 }, at('11:00:00')).sub).toContain('▼ −2.13%');
   });
-  it('the EARLY page shows the pre-open card with market facts and one readiness line to Session control', () => {
+  it('the EARLY page shows the pre-open card with market facts (readiness is in the app shell, T-1141)', () => {
     const { html } = page(ist(D, '08:55:00'), { insight: insightAt('2026-10-07T15:30:00+05:30') });
     const t = text(html);
     expect(t).toContain('Pre-open · before you trade');
     expect(t).toContain('Gap NIFTY 50 (open vs previous close) Pre-open prices from about 09:08');
     expect(t).toContain('previous close 13.12 · updates from 09:15');
     expect(t).toContain('GIFT Nifty not available from Kite');
-    expect(t).toContain('System 1/2 · Services FAIL → System');
-    expect(html).toMatch(/href="\/system"/);
     expect(t).not.toMatch(/ban list|Kite logged in/i);   // readiness is owned by Session control, not duplicated
   });
 });
@@ -319,12 +317,12 @@ describe('UNAVAILABLE paths', () => {
     expect(yourDayView(monitor)).toMatchObject({ main: '−₹331.96', sub: 'realised net · open +₹356.75 gross' });
     expect(yourDayView({ closed_today: { day: { trades: 1, closed_net: -1 } } }).main).toBe('UNAVAILABLE: No trades closed today');
     expect(readinessLine(null, 'HTTP 502').text).toBe('System UNAVAILABLE · HTTP 502');
-    // T-663: while /session/today loads, the top bar keeps the one-line readiness reserve, never a loading-time UNAVAILABLE
-    const loading = page(ist(D, '11:00:00'), { today: { data: null, error: '' } });
-    expect(loading.view.readiness).toBeNull();
-    expect(loading.html).toContain('readinessReserve');
-    expect(loading.html).not.toContain('session checks unreadable');
-    expect(page(ist(D, '11:00:00'), { today: { data: null, error: 'HTTP 502' } }).view.readiness.text).toBe('System UNAVAILABLE · HTTP 502');
+    // T-1141: readiness is shown once, in the app shell footer; the Dashboard no longer repeats it or polls for it
+    const html = page(ist(D, '11:00:00')).html;
+    expect(html).not.toMatch(/data-testid="readiness"|readinessReserve|System \d+\/\d+/);
+    expect(html).toContain('Index prices · ');
+    expect(html).not.toContain('Kite indices');
+    expect(Object.keys(POLL_PATHS)).not.toContain('sessionToday');
     expect(breadthView({ data: {} }).main).toBe('UNAVAILABLE');
     expect(eventsView(null, 'timed out').text).toBe('Events unavailable');
     expect(eventsView({ calendar: { events_today: [] } }).detail).toContain('not a safety signal');

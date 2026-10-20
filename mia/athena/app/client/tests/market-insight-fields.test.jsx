@@ -58,8 +58,10 @@ export const CHECKLIST = {
     ['Tab: PRICE vs OI MATRIX', 'Price vs OI matrix'], ['Tab: SMART OI TRENDS', 'Smart OI trends'], ['Tab: OPTION CHAIN MATRIX', 'Option chain matrix'],
     ['Tab: SMART MONEY & WALLS', 'Smart money & walls'],
   ],
-  header: [['Pair: NIFTY & BANKNIFTY', 'NIFTY & BANKNIFTY'], ['Pair: FINNIFTY & MIDCAP', 'FINNIFTY & MIDCAP'], ['Session state', 'OPEN'],
-    ['Session time IST', '10:05:00 IST'], ['Kite status and data source', 'KITE ACTIVE · LIVE DATA'], ['Manual refresh', 'Refresh']],
+  // T-1141 (owner 20 Oct): the session state, its IST time and the Kite status are shown once, in the app shell's top bar
+  // (tests/shell-v2.test.jsx, e2e t1141-shell-header); the Insight header keeps the pair, its data source and refresh
+  header: [['Pair: NIFTY & BANKNIFTY', 'NIFTY & BANKNIFTY'], ['Pair: FINNIFTY & MIDCAP', 'FINNIFTY & MIDCAP'],
+    ['Data source', 'LIVE DATA'], ['Manual refresh', 'Refresh']],
   ticker: [['Index name', 'NIFTY 50'], ['% change badge', '▲ +0.24%'], ['Last price', '25,010.5'], ['Change', '+60.25'], ['Range bar Low / High', 'L 24940.0 · H 25040.0']],
   atm: [['Title CONTINUOUS LIVE ATM ± 2 SIGNALS & STRIKE MATRIX', 'Live ATM ± 2 signals & strike matrix'], ['LIVE UPDATING (N INDICES)', '2 indices'],
     ['INDEX pills', 'MIDCPNIFTY'], ['STRIKE MATRIX (5)', 'Strike matrix (5)'], ['BUY SIGNALS ONLY', 'Long build-up patterns'], ['SELL SIGNALS ONLY', 'Short build-up patterns'],

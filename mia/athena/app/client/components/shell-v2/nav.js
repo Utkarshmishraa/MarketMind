@@ -18,7 +18,7 @@ export const NAV = [
   {href: '/portfolio', label: 'Portfolio'},
   {href: '/backtesting', label: PAGE_NAMES['/backtesting']},
   {href: '/system', label: PAGE_NAMES['/system']},
-  {href: '/development', label: PAGE_NAMES['/development'], localOnly: true},
+  {href: '/development', label: PAGE_NAMES['/development'], short: 'Dev board', localOnly: true},   // T-1141: room for the top-bar status
   // AIAD uses a separate local service port that is not exposed by the app's Tailscale Serve entry point.
   {href: AIAD_URL, label: 'AI & Data (AIAD) ↗', short: 'AIAD ↗', external: true, localOnly: true},
 ];

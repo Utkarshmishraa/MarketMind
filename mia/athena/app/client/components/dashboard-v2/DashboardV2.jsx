@@ -8,13 +8,13 @@ import {LIVE_PHASES, useIndexSparks} from './IndexSpark';
 import styles from './DashboardV2.module.css';
 import {
   breadthView, closeWording, openRiskView, deskSummary, eventsView, freezeNote, freshness, gapFor, indexName,
-  movers, newestStamp, prevDayRange, price, PROVIDER, readinessLine, sectorStats, signedPct, signedPts, indexPercentText, UNAVAILABLE,
+  movers, newestStamp, prevDayRange, price, PROVIDER, sectorStats, signedPct, signedPts, indexPercentText, UNAVAILABLE,
   vixView, yourDayView, ageSeconds, ageText, isLoading, LOADING,
 } from './model';
 import {timestampAge} from '@/lib/ist-format';
 import {dayLabel, hmText, istNow, phaseAt} from './schedule';
 import {WHY} from './teaching';
-import {useAcks, useMonitor, useNow, usePremarketPlan, useRiskDay, useSessionToday} from './useDashV2';
+import {useAcks, useMonitor, useNow, usePremarketPlan, useRiskDay} from './useDashV2';
 import {
   DeskCard, GlossaryPanel, HeatBand, MarketLine, MoversCard, PreOpenCard, SectorsCard, TopBar,
 } from './parts';
@@ -46,7 +46,7 @@ const readPref = (key, fallback) => { try { return window.localStorage.getItem(k
 const writePref = (key, value) => { try { window.localStorage.setItem(key, value); } catch { /* preference only */ } };
 
 /** Pure: everything the page shows, from the raw endpoint bodies, the config and the clock. */
-export function buildView({config, now, insight, universe, catalogue, monitor, acks, riskDay, plan, today, ui}) {
+export function buildView({config, now, insight, universe, catalogue, monitor, acks, riskDay, plan, ui}) {
   const phase = phaseAt(config, now);
   const staleSeconds = config?.staleSeconds ?? null;
   const indexRows = (insight?.data?.indices || []).map(r => {
@@ -98,10 +98,6 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
   const openRisk = monitorLoading || isLoading(riskDay)
     ? {...openRiskView(null, {riskDay: {}}), value: null, main: LOADING, loading: true, reason: 'waiting for /api/orchestrator/risk-day'}
     : openRiskView(monitor?.data, {monitorError: monitor?.error, riskDay: riskDay?.data, riskDayError: riskDay?.error});
-  // T-663: until /session/today first answers, the top bar keeps the readiness reserve (one line, fixed width). Reading
-  // "Checks UNAVAILABLE · session checks unreadable" while it loads was wrong and wrapped the top bar to two lines, so
-  // the market line and the board jumped up when the answer came.
-  const readiness = isLoading(today) ? null : readinessLine(today?.data, today?.error);
   const closeLabel = indexFresh.preopen ? '' : closeWording(phase);
 
   const kpis = [
@@ -125,7 +121,7 @@ export function buildView({config, now, insight, universe, catalogue, monitor, a
   return {
     phase, kiteAge: {...indexFresh, text: indexFrozen || closeLabel ? `${indexFrozen || closeLabel} · ${indexFresh.text}` : indexFresh.text}, indexRows, indexFresh,
     indexLoading: !insight?.data && !insight?.error, indexFrozen,
-    vix, kpis, groups, choices, more, selectable, heatFresh, frozen, sectors, breadth, desk, yourDay, openRisk, readiness,
+    vix, kpis, groups, choices, more, selectable, heatFresh, frozen, sectors, breadth, desk, yourDay, openRisk,
     gaps, prevRanges, events, showPre: PRE_PHASES.has(phase.id),
     moverLists: movers(items, ui.moversBasis, 6, phase),
     rowAge: row => { const s = ageSeconds(row.timestamp, now); return <span title={timestampAge(row.timestamp, now).title}>{s === null ? 'price age unknown' : `price ${ageText(s)} old`}</span>; },
@@ -138,7 +134,7 @@ export function DashboardView({view, ui, set, universe, now, sparks = {}}) {
   // that takes the rest of the height, every panel stretches to its cell and scrolls inside only when it overflows.
   return (
     <main className={`${styles.root} ${styles.screen}`} data-phase={phase.id} data-tab={ui.phoneTab} data-layout="one-screen">
-      <TopBar kiteAge={view.kiteAge} onGlossary={() => set.glossary(!ui.glossary)} readiness={view.readiness} />
+      <TopBar kiteAge={view.kiteAge} onGlossary={() => set.glossary(!ui.glossary)} />
       {ui.glossary && <GlossaryPanel onClose={() => set.glossary(false)} />}
       <div>
         <MarketLine rows={view.indexRows} loading={view.indexLoading} kpis={view.kpis} breadth={view.breadth} phase={phase} fresh={view.indexFresh} frozen={view.indexFrozen}
@@ -218,7 +214,6 @@ function DashboardLive({config}) {
   const [lastCloseCache, setLastCloseCache] = useState(readLastCloseCache);
   const monitor = useMonitor();
   const riskDay = useRiskDay();
-  const today = useSessionToday();
   const plan = usePremarketPlan(PRE_PHASES.has(phaseId));
   const criticalKeys = useMemo(() => (monitor.data?.alerts || []).filter(a => String(a.tier || '').toLowerCase() === 'critical').map(a => a.event_id), [monitor.data]);
   const acks = useAcks(criticalKeys);
@@ -257,7 +252,7 @@ function DashboardLive({config}) {
     items: closeSnapshot.items.map(item => ({...item, quoteStatus: 'LAST_CLOSE'})),
     closeDate: closeSnapshot.date,
   } : universe;
-  const view = buildView({config, now, insight, universe: displayUniverse, catalogue, monitor, acks, riskDay, plan, today, ui});
+  const view = buildView({config, now, insight, universe: displayUniverse, catalogue, monitor, acks, riskDay, plan, ui});
   if (showLastClose) view.heatFresh = {...view.heatFresh, stale: false, closed: true,
     text: `last close · ${dayLabel(closeSnapshot.date)}`, title: `Company values from the last session close · ${dayLabel(closeSnapshot.date)}`};
   const sparks = useIndexSparks((view.indexRows || []).map(r => r.symbol), LIVE_PHASES.includes(view.phase?.id));

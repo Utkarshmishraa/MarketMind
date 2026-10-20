@@ -33,17 +33,13 @@ export function GlossaryPanel({onClose}) {
   );
 }
 
-// ── top bar: quote age, readiness and Help ─────────────────────────────────────────────────────
-export function TopBar({kiteAge, onGlossary, readiness}) {
+// ── top bar: the index price age and Help (T-1141: session, Kite and System readiness live once, in the app shell) ──
+export function TopBar({kiteAge, onGlossary}) {
   return (
     <header className={styles.top}>
       <h1 className={styles.srOnly}>Dashboard</h1>
       <span className={styles.pill} data-tone={kiteAge.stale ? 'action' : kiteAge.closed ? 'info' : 'ok'} data-testid="kite-age" title={kiteAge.title}>
-        Kite indices · {kiteAge.text}</span>
-      {/* T-663: while the checks load, the reserve holds an invisible copy of a typical answer, so it wraps (or not) at
-          every width the way the answer will, and the answer replacing it moves nothing below the top bar */}
-      {readiness ? <ReadinessLine line={readiness} /> : <span className={`${styles.pill} ${styles.readinessReserve}`} aria-hidden="true">
-        <span className={styles.reserveText}>System 0/0 · all pass → System</span></span>}
+        Index prices · {kiteAge.text}</span>
       <span className={styles.grow} />
       <details className={styles.help}>
         <summary role="button" className={styles.btn}>Help</summary>
@@ -58,16 +54,7 @@ export function TopBar({kiteAge, onGlossary, readiness}) {
   );
 }
 
-export function ReadinessLine({line}) {
-  return (
-    <Link href="/system" className={`${styles.pill} ${styles.readiness}`} data-tone={line.tone} data-testid="readiness" title={line.text} aria-label={line.text}>
-      {line.text} → System
-    </Link>
-  );
-}
-
-
-// ── pre-open card: market facts only (gap, VIX, events); readiness is one line owned by Session control ─────────
+// ── pre-open card: market facts only (gap, VIX, events); readiness is in the app shell footer ─────────
 export function PreOpenCard({phaseId, gaps, vix, events, prevRanges}) {
   return (
     <section className={styles.card} aria-label="Before you trade" data-region="pre">
