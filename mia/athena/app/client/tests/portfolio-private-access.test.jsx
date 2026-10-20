@@ -35,24 +35,24 @@ describe('Portfolio currency access', () => {
     expect(html).toContain('>12<');            // quantities
     expect(html).toContain('>40<');
     expect(html).toContain('+10.00%');         // net change %
-    expect(html).toContain('-0.50%');          // day change %
+    expect(html).toContain('−0.50%');          // day change %
     expect(html).toContain('+5.00%');          // total P&L as %
   });
 
   it('trusted app view shows the full rupee values', () => {
     const html = view(true);
-    expect(html).toContain('₹1500.00');        // avg cost
-    expect(html).toContain('₹1650.00');        // LTP
-    expect(html).toContain('₹18.0K');          // invested
-    expect(html).toContain('₹19.8K');          // current value
-    expect(html).toContain('+₹1.8K');          // P&L
-    expect(html).toContain('₹28.0K');          // summary invested
+    expect(html).toContain('₹1,500.00');       // avg cost
+    expect(html).toContain('₹1,650.00');       // LTP
+    expect(html).toContain('₹18,000.00');      // invested
+    expect(html).toContain('₹19,800.00');      // current value
+    expect(html).toContain('+₹1,800.00');      // P&L
+    expect(html).toContain('₹28,000.00');      // summary invested
     expect(html).toContain('>12<');
   });
 
   it('the formatter masks rupees until the trusted app host is confirmed', () => {
     expect(rupeeFormatter(false)(1234)).toBe('—');
-    expect(rupeeFormatter(true)(1234)).toBe('₹1.2K');
+    expect(rupeeFormatter(true)(1234)).toBe('₹1,234.00');
   });
 
   it('the page reveals rupees only after the trusted host check and gives the modal no untrusted row', () => {
@@ -68,11 +68,11 @@ describe('T-537 Kite holdings', () => {
 
   it('shows a Kite holding row separately from imported rows and labels its source', () => {
     const html = renderToStaticMarkup(<KiteHoldingsTable rows={KITE_ROWS} showRupees />);
-    expect(html).toContain('Kite holdings · from Kite');
+    expect(html).toContain('aria-label="Kite holdings from Kite"');
     expect(html).toContain('RELIANCE');
-    expect(html).toContain('>1<');
-    expect(html).toContain('₹1200.00');
-    expect(html).toContain('₹1250.00');
+    expect(html).toMatch(/>\s*1(?: shares)?\s*</);
+    expect(html).toContain('₹1,200.00');
+    expect(html).toContain('₹1,250.00');
     expect(html).toContain('+₹50.00');
   });
 
@@ -80,6 +80,6 @@ describe('T-537 Kite holdings', () => {
     const html = renderToStaticMarkup(<KiteHoldingsTable rows={KITE_ROWS} showRupees={false} />);
     expect(html).not.toContain('₹');
     expect(html).toContain('RELIANCE');
-    expect(html).toContain('>1<');
+    expect(html).toMatch(/>\s*1(?: shares)?\s*</);
   });
 });
