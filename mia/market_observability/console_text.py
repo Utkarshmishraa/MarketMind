@@ -1,0 +1,78 @@
+"""T-1138 (owner 20 Oct 2026: "instead of json i want human readable text of what is happening with the system ... output
+text and then save json for urself"): one plain-English console line per log record, for `docker logs`.
+
+    10:35:02 IST | ORCHESTRATOR  | WARN  | Desk list was slow to build: 1.30 s (limit 0.5 s) · orchestrator.ideas.router
+
+The structured copy is unchanged: every record still goes to the central Operations collector (CentralHandler), and
+MIA_LOG_FORMAT=json restores JSON lines on the console. Redaction happens before this text is built (same dict).
+"""
+from __future__ import annotations
+
+import re
+from datetime import datetime, timedelta, timezone
+
+IST = timezone(timedelta(hours=5, minutes=30))
+LEVEL = {'DEBUG': 'DEBUG', 'INFO': 'INFO', 'WARNING': 'WARN', 'ERROR': 'ERROR', 'CRITICAL': 'CRIT'}
+
+# The frequent events (live logs, 20 Oct) in plain words; {name} is filled from the message's key=value pairs.
+PHRASES = {
+    'monitor_build_slow': 'Desk list was slow to build: {total_s} s',
+    'premarket_plan_source_unavailable': 'Pre-market plan: a source is unavailable',
+    'side_store_migration': 'Database: side store migrated',
+    'schema_bootstrap_started': 'Database: checking tables',
+    'schema_bootstrap_completed': 'Database: tables ready',
+    'ticker_scanner_starting': 'Scanner: starting', 'ticker_scanner_started': 'Scanner: running',
+    'news_scheduler_starting': 'News: starting', 'news_scheduler_started': 'News: running',
+    'personal_positions_unavailable': 'Your Kite positions could not be read (is Kite logged in?)',
+    'personal_sync_requested': 'Your trades: sync from Kite requested',
+    'kite_session_invalid': 'Kite session is not valid: log in from System > Open Kite login',
+    'engine_started': 'Signal engine started',
+    'gap_detected': 'Market data gap found: {symbols} symbols, {minutes} minutes (refilling)',
+    'ws_reconnected': 'Kite live feed reconnected after {gap_seconds} s',
+}
+_EVENT = re.compile(r'^([a-z][a-z0-9_]+)(?:\s+(.*))?$', re.S)
+_KV = re.compile(r'([A-Za-z_][\w.]*)=("[^"]*"|\S+)')
+
+
+def _words(event: str) -> str:
+    text = event.replace('_', ' ').strip()
+    return text[:1].upper() + text[1:]
+
+
+def sentence(message: str, event: str | None = None) -> str:
+    """'monitor_build_slow total_s=1.2 view=full' -> 'Desk list was slow to build: 1.2 s (view full)'."""
+    message = (message or '').strip()
+    m = _EVENT.match(message)
+    name = event or (m.group(1) if m else None)
+    rest = (m.group(2) or '') if m and (event is None or m.group(1) == event) else ('' if event and message == event else message)
+    pairs = dict((k, v.strip('"')) for k, v in _KV.findall(rest))
+    if name in PHRASES:
+        try:
+            text = PHRASES[name].format(**pairs)
+        except (KeyError, IndexError):
+            text = PHRASES[name].split(':')[0] if '{' in PHRASES[name] else PHRASES[name]
+        used = set(re.findall(r'{(\w+)}', PHRASES[name]))
+        extra = [f'{k.replace("_", " ")} {v}' for k, v in pairs.items() if k not in used][:4]
+        return text + (f' ({", ".join(extra)})' if extra else '')
+    if name and (m or event):
+        extra = [f'{k.replace("_", " ")} {v}' for k, v in pairs.items()][:6]
+        tail = rest if not pairs else ''
+        return _words(name) + (f': {", ".join(extra)}' if extra else '') + (f' {tail}' if tail and not extra else '')
+    return message
+
+
+def text_line(rec: dict) -> str:
+    """One console line from the same dict the JSON handler builds (ts, level, service, logger, message, ...)."""
+    try:
+        when = datetime.fromisoformat(rec['ts']).astimezone(IST).strftime('%H:%M:%S')
+    except (KeyError, ValueError):
+        when = '--:--:--'
+    level = LEVEL.get(rec.get('level', ''), rec.get('level', ''))
+    words = sentence(rec.get('message', ''), rec.get('event'))
+    fields = rec.get('fields') or {}
+    if fields:
+        words += ' · ' + ', '.join(f'{k.replace("_", " ")} {v}' for k, v in list(fields.items())[:6])
+    line = f"{when} IST | {rec.get('service', '?'):<13} | {level:<5} | {words} · {rec.get('logger', '')}"
+    if rec.get('traceback'):
+        line += '\n' + '\n'.join('    ' + t for t in str(rec['traceback']).rstrip().splitlines()[-12:])
+    return line

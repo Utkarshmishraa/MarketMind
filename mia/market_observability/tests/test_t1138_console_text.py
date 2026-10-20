@@ -1,0 +1,36 @@
+"""T-1138: docker logs read as plain sentences (owner 20 Oct); JSON stays the default outside Docker; redaction first."""
+import io
+import json
+import logging
+import sys
+
+from market_observability import client
+from market_observability.console_text import sentence, text_line
+
+
+def test_known_events_read_as_sentences_and_unknown_ones_as_words():
+    assert sentence('monitor_build_slow total_s=1.296 view=full') == 'Desk list was slow to build: 1.296 s (view full)'
+    assert sentence('kite_session_invalid', 'kite_session_invalid').startswith('Kite session is not valid')
+    assert sentence('schema_migrated table=ideas rows=3') == 'Schema migrated: table ideas, rows 3'
+    assert sentence('Connection error: 1006 - closed') == 'Connection error: 1006 - closed'   # plain text stays
+
+
+def test_text_line_has_ist_time_service_level_and_logger():
+    line = text_line({'ts': '2026-10-20T04:05:02.318+00:00', 'level': 'WARNING', 'service': 'ORCHESTRATOR',
+                      'logger': 'orchestrator.ideas.router', 'message': 'monitor_build_slow total_s=0.5'})
+    assert line == '09:35:02 IST | ORCHESTRATOR  | WARN  | Desk list was slow to build: 0.5 s · orchestrator.ideas.router'
+
+
+def _emit(monkeypatch, fmt, message):
+    monkeypatch.setenv('MIA_LOG_FORMAT', fmt)
+    handler = client.JsonLineHandler('TRACKER')
+    buf = io.StringIO()
+    monkeypatch.setattr(sys, 'stderr', buf)
+    handler.emit(logging.LogRecord('trade_tracker.api', logging.INFO, __file__, 1, message, None, None))
+    return buf.getvalue().strip()
+
+
+def test_docker_text_mode_redacts_and_default_stays_json(monkeypatch):
+    out = _emit(monkeypatch, 'text', 'login ok access_token=abcdef1234567890abcdef')
+    assert '| TRACKER       | INFO  |' in out and 'abcdef1234567890abcdef' not in out
+    assert json.loads(_emit(monkeypatch, 'json', 'personal_sync_requested'))['service'] == 'TRACKER'

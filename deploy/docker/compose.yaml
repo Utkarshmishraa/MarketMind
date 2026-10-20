@@ -33,6 +33,7 @@ x-python-defaults: &python-defaults
     PYTHONDONTWRITEBYTECODE: "1"
     PYTHONUNBUFFERED: "1"
     MARKETMIND_DOCKER_NETWORK: "1"
+    MIA_LOG_FORMAT: text   # T-1138: docker logs read as plain sentences; structured events go to the central collector
     MIA_KITE_LIMITER_DIR: /var/lib/mia/kite-limiter
     MARKETMIND_API_TOKEN_REQUIRED: "1"
     # T-770: the Operations collector, not each container's own loopback.
