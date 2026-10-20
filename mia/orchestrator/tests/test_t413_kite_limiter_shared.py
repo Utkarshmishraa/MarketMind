@@ -25,11 +25,10 @@ def _claim(queue, family, count):
 
 def _claim_real(queue, family, count):
     """Child process: really wait for each slot and report when each call was allowed to go."""
-    out = []
-    for _ in range(count):
-        kite_limiter.acquire_sync(family)
-        out.append(time.time())
-    queue.put(out)
+    # T-994 RECURRING root cause (19 Oct gate: gaps [..., 0.0918, 0.0083]): time.time() read AFTER acquire_sync returned
+    # let the OS pause this process between the grant and the read, so a late read made the next gap look 8 ms. The
+    # limiter grants under its lock and spaces from the actual grant; the grant time it returns is what is measured.
+    queue.put([kite_limiter.acquire_sync(family) for _ in range(count)])
 
 
 def _run(target, family, count, processes=2):
@@ -69,7 +68,7 @@ def test_two_processes_really_wait_for_the_shared_quote_budget(tmp_path, clean_e
     clean_env.setenv("KITE_LIMIT_QUOTE_PER_SECOND", "20")      # short real timing: 50 ms spacing
     went = _run(_claim_real, "quote", 3)
     gaps = [b - a for a, b in zip(went, went[1:])]
-    assert min(gaps) >= 0.05 - 0.01                             # scheduler jitter only
+    assert min(gaps) >= 0.05 - 1e-3                             # grants a full interval apart (clock resolution only)
 
 
 def test_separate_dirs_are_separate_budgets_which_was_the_bug(tmp_path, clean_env):

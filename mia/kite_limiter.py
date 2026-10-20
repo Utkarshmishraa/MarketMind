@@ -122,7 +122,7 @@ async def acquire(family: str) -> None:
     await asyncio.to_thread(acquire_sync, family)
 
 
-def _grant_in(path: Path, step: float) -> None:
+def _grant_in(path: Path, step: float) -> float:
     import fcntl
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a+") as handle:
@@ -145,9 +145,12 @@ def _grant_in(path: Path, step: float) -> None:
             handle.flush()
         finally:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    return granted   # T-994: the instant this grant was decided under the lock (what the spacing is measured from)
 
 
-def acquire_sync(family: str) -> None:
+def acquire_sync(family: str) -> float:
+    """Wait for this family's next slot; returns the grant time (T-994: a caller that reads the clock itself after this
+    returns can be paused in between under load, so spacing is measured from the returned grant)."""
     step, path = interval(family), _state_file(family)
     try:
         try:
@@ -165,4 +168,6 @@ def acquire_sync(family: str) -> None:
                 if delay <= 0:
                     break
                 time.sleep(delay)
-            _local_next[family] = time.time() + step
+            granted = time.time()
+            _local_next[family] = granted + step
+            return granted
