@@ -9,7 +9,7 @@ export const CALLBACK_TEXT = {
 };
 
 const box = { minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg, #0e1116)', padding: 16 };
-const card = { maxWidth: 520, width: '100%', borderRadius: 12, border: '1px solid var(--line, #2b3340)', background: 'var(--s1, #151a21)', padding: 24, color: 'var(--tx, #e7eaef)', overflowWrap: 'anywhere' };
+const card = { maxWidth: 520, width: '100%', borderRadius: 12, border: '1px solid var(--line, #2b3340)', background: 'var(--s1, #151a21)', padding: 24, color: 'var(--tx, #cdd5df)', overflowWrap: 'anywhere' };
 const btn = { display: 'inline-flex', alignItems: 'center', minHeight: 36, padding: '6px 14px', borderRadius: 6, textDecoration: 'none', fontWeight: 600, fontSize: 13 };
 
 /** Pure view (unit-tested). It has no token prop: there is nothing it could render. */

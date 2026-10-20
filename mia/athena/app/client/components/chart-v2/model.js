@@ -338,7 +338,7 @@ export function indicatorRules({ indexSeries, timeframe }) {
 // ── my trade lines and fills (must-fix 1) ─────────────────────────────────────────────────────────────────────
 
 const MINE = {
-  avg: { color: '#e7eaef', lineStyle: 0, lineWidth: 2 }, first: { color: '#e7eaef', lineStyle: 1, lineWidth: 1 },
+  avg: { color: '#cdd5df', lineStyle: 0, lineWidth: 2 }, first: { color: '#cdd5df', lineStyle: 1, lineWidth: 1 },
   exit: { color: '#a9b2bf', lineStyle: 2, lineWidth: 1 }, stopEntry: { color: '#ff8a80', lineStyle: 0, lineWidth: 2 },
   stopNow: { color: '#ff8a80', lineStyle: 2, lineWidth: 2 }, ownStop: { color: '#ff8a80', lineStyle: 4, lineWidth: 1 },
   target: { color: '#7fd8b4', lineStyle: 0, lineWidth: 1 }, inv: { color: '#ff8a80', lineStyle: 3, lineWidth: 2 },

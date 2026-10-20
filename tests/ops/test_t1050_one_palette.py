@@ -38,7 +38,7 @@ def test_legacy_names_carry_the_one_palette():
     assert re.search(r"body \{[^}]*font-family: var\(--font-sans\)", g)
     d = (DESK / "dashboard.css").read_text(encoding="utf-8")
     assert {k: var(d, k) for k in ("--bg", "--text", "--muted", "--green", "--red", "--orange")} == {
-        "--bg": "#0e1116", "--text": "#e7eaef", "--muted": "#a9b2bf", "--green": "#79b8ff", "--red": "#ff8a80",
+        "--bg": "#0e1116", "--text": "#cdd5df", "--muted": "#a9b2bf", "--green": "#79b8ff", "--red": "#ff8a80",
         "--orange": "#f0883e"}
     assert TOKENS, "the design-system token file is the source of these values"
 
