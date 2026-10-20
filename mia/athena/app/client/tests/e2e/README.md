@@ -36,6 +36,8 @@ A failing comparison writes `expected`, `actual` and `diff` PNGs to `test-result
 
 **Updating a baseline** is allowed only when the layout change is intended (a ticket asked for it):
 
+- T-1080 legacy-settings-1366x768 and legacy-settings-1673x908: removed the duplicate Zerodha API Connection tab from Accounts.
+
 1. Commit the layout change (precheck tests a clean copy of HEAD), then regenerate on Linux Chromium in WSL:
    `wsl.exe -d Ubuntu-22.04 -u root -- env UPDATE_SNAPSHOTS=1 bash /mnt/c/DONOTDELETE/MarketMind/scripts/precheck.sh client`
    It rewrites only the baselines whose comparison failed (`--update-snapshots=changed`), copies them into this
