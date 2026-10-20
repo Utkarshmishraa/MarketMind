@@ -97,6 +97,8 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   await mockBackends(page);
 
   await page.goto('/personal-trades?pt=v2&trade=phone-fill-overflow');
+  // Trade files fold their detail rows by default; open the disclosure before measuring the table.
+  await page.getByTestId('step-details').first().locator('summary').click();
   await expect(page.getByTestId('fills-table')).toBeVisible();
   await expectInViewport(page, '[data-testid="fills-table"]', 'Trades fills table');
   await expectScrollableBox(page, '[data-testid="fills-table"]', 'Trades fills table');
