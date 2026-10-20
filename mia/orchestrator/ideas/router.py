@@ -332,7 +332,9 @@ def chart_levels(idea: dict, use_contract: bool) -> dict:
 # T-866 (live 16 Oct: a /monitor rebuild took 0.7-4.7 s): per-request stage timings (orchestrator/stage_timing.py).
 # Rows annotated concurrently add up, so "annotate.row.*" is summed over rows; a build over MONITOR_SLOW_SECONDS logs
 # one monitor_build_slow line naming every stage. Nothing else changes.
-MONITOR_SLOW_SECONDS = 0.5
+MONITOR_SLOW_SECONDS = 1.0   # owner 20 Oct: warn only above the Desk target (T-1134: p95 under 1 s), not every refresh
+ANNOT_CONFIG_TTL = 30.0      # seconds one read of the annotation config (risk/quote/gate/schedule/backtest inputs) serves
+_ANNOT_CONFIG: dict = {"at": 0.0, "value": None}
 _lap = stage_timing.lap
 _STAGES = stage_timing._STAGES
 
@@ -996,7 +998,15 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
                         logging.getLogger(__name__).warning("approval_gate_version_failed error=%s", type(exc).__name__)
                 return loaded, risk_gate.approval_quote_config(), live_version, per_call_inputs()
             t = time.monotonic()
-            (risk, version), quote_cfg, live_gate_version, per_call = await asyncio.to_thread(annotation_config)
+            # Owner 20 Oct (the 'Desk list was slow' line every minute): re-reading these files cost ~0.16 s per Desk
+            # refresh; they change only outside the freeze, so one read serves ANNOT_CONFIG_TTL seconds.
+            hit = _ANNOT_CONFIG.get("value")
+            if hit is not None and time.monotonic() - _ANNOT_CONFIG["at"] < ANNOT_CONFIG_TTL:
+                (risk, version), quote_cfg, live_gate_version, per_call = hit
+            else:
+                hit = await asyncio.to_thread(annotation_config)
+                _ANNOT_CONFIG.update(value=hit, at=time.monotonic())
+                (risk, version), quote_cfg, live_gate_version, per_call = hit
             schedule, backtest_shared = per_call["schedule"], per_call["backtest"]
             _lap("annotate.config", t)
             gate = risk.get("idea_gate") if isinstance(risk.get("idea_gate"), dict) else {}

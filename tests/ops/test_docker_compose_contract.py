@@ -20,7 +20,8 @@ def load_compose():
 def test_docker_publishes_only_the_loopback_app_and_no_wifi_gateway():
     services = load_compose()["services"]
     assert set(services) == EXPECTED_SERVICES
-    assert services["client"]["ports"] == ["127.0.0.1:3300:3000"]
+    # T-1137: production publishes 3300 (default); the dev stack sets MARKETMIND_WEB_PORT=3400
+    assert services["client"]["ports"] == ["127.0.0.1:${MARKETMIND_WEB_PORT:-3300}:3000"]
     # T-1015 (owner 18 Oct): the AI app's own page, loopback only like the app; nothing else is published
     assert services["aiad-web"]["ports"] == ["127.0.0.1:3100:3100"]
     assert all("ports" not in service for name, service in services.items() if name not in {"client", "aiad-web"})
@@ -245,7 +246,7 @@ def test_signal_engine_image_installs_its_locked_streaming_stack():
     build = service["build"]
     dockerfile = build["dockerfile_inline"]
 
-    assert service["image"] == "marketmind-local/signal-engine:${MARKETMIND_IMAGE_TAG:-dev}"  # T-759
+    assert service["image"] == "marketmind/signal-engine:${MARKETMIND_IMAGE_TAG:-prod}"  # T-759
     assert build["context"].endswith("/mia")
     assert "COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt" in dockerfile
     assert "COPY requirements/signal-engine.optional.txt /tmp/signal-engine.optional.txt" in dockerfile

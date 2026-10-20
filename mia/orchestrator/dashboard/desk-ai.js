@@ -184,7 +184,7 @@
   }
 
   const CSS = `
-.dai { flex: none; border-bottom: 1px solid var(--dv-line, #2b3340); background: var(--dv-s2, #1b212a); padding: 6px 12px; font-size: 13px; color: var(--dv-tx, #e7eaef); }
+.dai { flex: none; border-bottom: 1px solid var(--dv-line, #2b3340); background: var(--dv-s2, #1b212a); padding: 6px 12px; font-size: 13px; color: var(--dv-tx, #cdd5df); }
 .dai-top { display: flex; align-items: center; gap: 8px; min-height: 24px; }
 .dai-top b { font-size: 12px; font-weight: 600; letter-spacing: .05em; color: var(--dv-dim, #8f99a8); text-transform: uppercase; }
 .dai-top .dai-sp { flex: 1; }
@@ -196,8 +196,8 @@
 .dai-note { color: var(--dv-dim, #8f99a8); font-size: 12px; }
 .dai-unavail { color: var(--dv-act, #f2b544); }
 .dai-ask { display: flex; gap: 6px; margin-top: 6px; }
-.dai-ask input { flex: 1; min-width: 0; background: var(--dv-s1, #151a21); color: var(--dv-tx, #e7eaef); border: 1px solid var(--dv-line, #2b3340); border-radius: 6px; padding: 4px 8px; font: inherit; }
-.dai button { background: var(--dv-s3, #232a35); color: var(--dv-tx, #e7eaef); border: 1px solid var(--dv-line, #2b3340); border-radius: 6px; padding: 2px 10px; font: inherit; font-size: 12.5px; cursor: pointer; min-height: 26px; }
+.dai-ask input { flex: 1; min-width: 0; background: var(--dv-s1, #151a21); color: var(--dv-tx, #cdd5df); border: 1px solid var(--dv-line, #2b3340); border-radius: 6px; padding: 4px 8px; font: inherit; }
+.dai button { background: var(--dv-s3, #232a35); color: var(--dv-tx, #cdd5df); border: 1px solid var(--dv-line, #2b3340); border-radius: 6px; padding: 2px 10px; font: inherit; font-size: 12.5px; cursor: pointer; min-height: 26px; }
 .dai button:disabled { opacity: .55; cursor: default; }
 .dai-block + .dai-block { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--dv-line, #2b3340); }
 .dai-q { color: var(--dv-mu, #a9b2bf); font-style: italic; }

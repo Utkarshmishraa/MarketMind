@@ -43,7 +43,7 @@ const settle = async (fn) => { try { return {data: await fn(), error: ''}; } cat
 export default function SettingsV2({config}) {
   const [learn, setLearn] = useState(false);
   const [section, setSection] = useState(null);
-  const [kite, setKite] = useState({data: null, error: ''});
+  const [kite, setKite] = useState({data: null, error: '', loading: true});   // T-1080: loading until the first answer
   const [budget, setBudget] = useState({data: null, error: ''});
   const [overview, setOverview] = useState({data: null, error: ''});
   const [sources, setSources] = useState({data: null, error: ''});
@@ -86,6 +86,13 @@ export default function SettingsV2({config}) {
     if (section === 'system' && !accounts.data && !accounts.error) settle(() => getBrokerAccounts()).then(setAccounts);
   }, [section, sources, accounts]);
 
+  // T-1080: the starting section is decided ONCE, when the Kite status first answers, and never flips afterwards
+  useEffect(() => {
+    if (kite.loading || section !== null) return;
+    setSection(initialSection(kiteState({status: kite.data, statusError: kite.error, phase: phaseFor(config, Date.now()),
+      machineRole: config?.machine?.role, now: Date.now()})));
+  }, [kite.loading]);   // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <SettingsV2View config={config} now={now} learn={learn}
       onLearn={() => { setLearn(v => { writeLearn(!v); return !v; }); }}
@@ -99,10 +106,10 @@ export function SettingsV2View({config, now = Date.now(), learn = false, onLearn
   kite = {}, budget = {}, overview = {}, sources = {}, accounts = {}, notice = '', onChanged}) {
   const phase = useMemo(() => phaseFor(config, now), [config, now]);
   const state = kiteState({status: kite.data, statusError: kite.error, phase, machineRole: config?.machine?.role, now,
-    frozenAt: frozenAt(budget.data)});
+    frozenAt: frozenAt(budget.data), loading: Boolean(kite.loading)});
   const rows = useMemo(() => keyRows(overview.data?.settings || [], {times: phase?.times || null, eraId: phase?.era || null}),
     [overview.data, phase]);
-  const current = section || initialSection(state);
+  const current = section || (kite.loading ? null : initialSection(state));   // T-1080: no section until the status is known
   const [tour, setTour] = useState(false);
   const [machineDetails, setMachineDetails] = useState(false);
   const machine = config?.machine?.role;

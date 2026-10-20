@@ -128,10 +128,12 @@ def load_minute_history(path: Path, upto: date, max_sessions: Optional[int] = No
     for every session it holds. Any store problem is ignored (fail soft to the file-only behaviour)."""
     path = Path(path)
     symbol = path.stem
+    readjusted = False   # T-820: set from the file header below
     try:
         meta = json.loads(path.read_text(encoding="utf-8"))
         symbol = str(meta.get("symbol") or path.stem)
         candles = meta.get("candles") or []
+        readjusted = bool(meta.get("readjusted"))
     except (OSError, ValueError) as exc:
         _emit("warmup_history_missing", file=path.name, error=type(exc).__name__)
         if store_root is None:
@@ -142,7 +144,12 @@ def load_minute_history(path: Path, upto: date, max_sessions: Optional[int] = No
         if seen:
             observe.update(seen)
     bars = [b for b in _candles_to_bars(symbol, candles, "HIST") if b.ts_open.date() < upto]
-    if store_root is not None:
+    if store_root is not None and readjusted:
+        # T-820: Kite re-adjusted this symbol's history (corporate action; the file was refetched whole). The store's
+        # live-recorded sessions are NEVER adjusted, so mixing them in would put pre-split prices beside adjusted ones
+        # (EMA200 / ATR jump). The adjusted file alone is the series.
+        _emit("warmup_store_skipped_readjusted", symbol=symbol)
+    elif store_root is not None:
         bars = _fill_from_store(bars, Path(store_root), symbol, upto)
     if max_sessions is not None and bars:
         days = sorted({b.ts_open.date() for b in bars})[-max_sessions:]

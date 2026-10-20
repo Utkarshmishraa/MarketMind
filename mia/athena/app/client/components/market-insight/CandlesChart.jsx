@@ -119,6 +119,7 @@ export function istEpoch(day, hhmm) {
 /** Candles sorted by time with duplicate times dropped (the chart library rejects both). */
 export function cleanCandles(list) {
   const seen = new Set();
-  return (list || []).filter(c => c && typeof c.time === 'number' && [c.open, c.high, c.low, c.close].every(v => typeof v === 'number')
+  // T-1124: finite numbers only (NaN / Infinity are 'number' too and the chart rejects them like null)
+  return (list || []).filter(c => c && Number.isFinite(c.time) && [c.open, c.high, c.low, c.close].every(v => Number.isFinite(v))
     && !seen.has(c.time) && seen.add(c.time)).sort((a, b) => a.time - b.time);
 }

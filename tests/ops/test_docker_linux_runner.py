@@ -90,11 +90,11 @@ def test_build_refuses_committed_credential_or_database_paths(tmp_path):
 def test_images_are_tagged_by_commit_so_the_previous_deployment_can_restart():
     services = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]
     images = {service["image"] for service in services.values()}
-    assert images == {"marketmind-local/python-api:${MARKETMIND_IMAGE_TAG:-dev}",
-                      "marketmind-local/client:${MARKETMIND_IMAGE_TAG:-dev}",
-                      "marketmind-local/signal-engine:${MARKETMIND_IMAGE_TAG:-dev}",
-                      "marketmind-local/aiad:${MARKETMIND_IMAGE_TAG:-dev}",   # T-795
-                      "marketmind-local/aiad-web:${MARKETMIND_IMAGE_TAG:-dev}"}   # T-1015
+    assert images == {"marketmind/python-api:${MARKETMIND_IMAGE_TAG:-prod}",
+                      "marketmind/client:${MARKETMIND_IMAGE_TAG:-prod}",
+                      "marketmind/signal-engine:${MARKETMIND_IMAGE_TAG:-prod}",
+                      "marketmind/aiad:${MARKETMIND_IMAGE_TAG:-prod}",   # T-795
+                      "marketmind/aiad-web:${MARKETMIND_IMAGE_TAG:-prod}"}   # T-1015
     runner = RUNNER.read_text(encoding="utf-8")
     assert 'export MARKETMIND_IMAGE_TAG="${sha:0:12}"' in runner
     rollback = runner.split("    rollback)", 1)[1].split(";;", 1)[0]

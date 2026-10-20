@@ -61,6 +61,18 @@ def in_live_window(now: datetime | None = None) -> bool:
     return answer is not False   # unknown calendar counts as a trading day (fail closed: no heavy job)
 
 
+def seconds_until_live_window(now: datetime | None = None) -> float | None:
+    """Seconds until today's 08:15 IST guard starts on a trading day, or None (later today, or not a trading day)."""
+    from orchestrator.ideas.ban_gate import trading_day
+    from orchestrator.ideas.series import IST
+    local = (now or datetime.now(IST)).astimezone(IST)
+    start = local.replace(hour=IST_OPEN_GUARD[0].hour, minute=IST_OPEN_GUARD[0].minute, second=0, microsecond=0)
+    if local >= start:
+        return None
+    answer, _ = trading_day(local.date())
+    return None if answer is False else (start - local).total_seconds()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--rebuild", action="store_true", help="rebuild the gate cache when stale and the market is closed")
@@ -77,6 +89,20 @@ def main(argv: list[str] | None = None) -> int:
     if in_live_window():
         print("inside 08:15-15:45 IST on a trading day: not rebuilding now; the nightly backtest_run rebuilds it")
         return 3
+    stop_at = seconds_until_live_window()
+    if stop_at is not None:   # owner 20 Oct (jobs load): a rebuild started before the open never runs into the session
+        import os
+        import signal
+        import threading
+        try:
+            os.setpgrp()   # its own process group (this rebuild + the workers it starts), never the scheduler's
+        except OSError:
+            pass
+
+        def _stop() -> None:
+            print("the live window opens: rebuild stopped; the nightly backtest_run finishes it", flush=True)
+            os.killpg(os.getpgrp(), signal.SIGTERM)   # this rebuild and its worker processes only
+        threading.Timer(stop_at, _stop).start()
     from replay_lab.backtest import cli
     print("rebuilding the backtest gate cache for the new version (replay_lab.backtest.cli run --gate)")
     return cli.main(["run", "--gate"])

@@ -166,6 +166,7 @@ class Cache:
         self.existing = data.get("existing") or {}
         self._contracts: dict[str, dict[str, list[Contract]]] = {}
         self._by_file: dict[str, dict[str, list[Contract]]] = {}
+        self.readjusted_symbols: dict[tuple[str, str], str] = {}   # T-820: (kind, symbol) -> when Kite re-adjusted it
 
     def _paths(self, kind: str, symbol: str) -> list[Path]:
         own = self.own / kind / f"{file_name(symbol)}.json"
@@ -196,7 +197,24 @@ class Cache:
         return _read_meta(legacy) if legacy.is_file() else {}
 
     def candles(self, kind: str, symbol: str) -> list[list]:
-        return merge_candles(*(_read_candles(p) for p in self._paths(kind, symbol) if p.is_file()))
+        # T-820: when Kite re-adjusted this symbol (corporate action), the refetched archive file carries a 'readjusted'
+        # header and is the one consistent series. The backtest's own older copies hold UNADJUSTED candles and would win
+        # on duplicate timestamps (pre-split prices beside adjusted ones), so they are not merged in. Each file is read once.
+        existing = set(self.existing_paths(kind, symbol))
+        series, adjusted = [], []
+        for p in self._paths(kind, symbol):
+            if not p.is_file():
+                continue
+            try:
+                payload = _read_json(p)
+            except (OSError, ValueError, EOFError):
+                continue
+            rows = payload.get("candles") or []
+            if p in existing and payload.get("readjusted"):
+                adjusted.append(rows)
+                self.readjusted_symbols[(kind, symbol)] = str((payload["readjusted"] or {}).get("detected_at", ""))
+            series.append(rows)
+        return merge_candles(*(adjusted or series))
 
     def bars(self, kind: str, symbol: str) -> list[Bar]:
         return bars_from_kite(self.candles(kind, symbol))

@@ -1,0 +1,25 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+  Register the daily cleanup (T-1135, owner approval 20 Oct 2026: "schedule the daily cleanup at 16:30 every day") as a
+  Windows scheduled task for the current user: every day at -At (default 16:30 local = IST on this PC, after the 15:40
+  F&O close) it runs deploy/docker/Daily-Cleanup.ps1 (result in local-data\cleanup\cleanup.jsonl). A missed run starts
+  when the PC is next available; the script itself skips market hours. -Remove unregisters it. -WhatIf shows it only.
+#>
+[CmdletBinding(SupportsShouldProcess)]
+param([switch]$Remove, [string]$At = '16:30')
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$name = 'MarketMind daily cleanup'
+if ($Remove) {
+    if ($PSCmdlet.ShouldProcess($name, 'Unregister')) { Unregister-ScheduledTask -TaskName $name -Confirm:$false }
+    return
+}
+$script = Join-Path $root 'deploy\docker\Daily-Cleanup.ps1'
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`"" -WorkingDirectory $root
+$trigger = New-ScheduledTaskTrigger -Daily -At $At
+$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 1) -StartWhenAvailable -Hidden
+if ($PSCmdlet.ShouldProcess($name, "Register (daily at $At)")) {
+    Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
+    Write-Host "Registered '$name' daily at $At. Results: local-data\cleanup\cleanup.jsonl" -ForegroundColor Green
+}

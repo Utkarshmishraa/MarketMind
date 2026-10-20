@@ -28,7 +28,7 @@ FAKE_DOCKER = r"""#!/usr/bin/env bash
 [ "$1" = version ] && exit "${FAKE_DOCKER_DOWN:-0}"
 if [ "$1" = compose ]; then
   case " $* " in
-    *" config --images "*) for i in python-api client signal-engine aiad; do echo "marketmind-local/$i:$MARKETMIND_IMAGE_TAG"; done; exit 0 ;;
+    *" config --images "*) for i in python-api client signal-engine aiad; do echo "marketmind/$i:$MARKETMIND_IMAGE_TAG"; done; exit 0 ;;
     *" build "*)
       # like the real CLI: a credsStore whose helper is not on PATH fails the base-image pull
       store="$(sed -n 's/.*"credsStore": *"\([^"]*\)".*/\1/p' "${DOCKER_CONFIG:-$HOME/.docker}/config.json" 2>/dev/null)"
@@ -131,7 +131,7 @@ def test_images_build_from_the_deploy_context_under_a_throwaway_tag_and_touch_no
     assert not (ctx / "aiad" / "apps" / "other").exists() and not (ctx / "docs" / "notes.md").exists()
     # afterwards only this run's throwaway tags are removed; never a deploy tag, a container, a volume or the cache
     removed = sorted(ln.split()[-1] for ln in calls.splitlines() if ln.startswith("ARGV image rm"))
-    assert removed == sorted(f"marketmind-local/{i}:gate-{sha[:12]}" for i in ("python-api", "client", "signal-engine", "aiad"))
+    assert removed == sorted(f"marketmind/{i}:gate-{sha[:12]}" for i in ("python-api", "client", "signal-engine", "aiad"))
     for verb in (" up", " down", " run ", " start", " stop", " restart", " rm -f", "--force", "prune", " push", ":dev"):
         assert verb not in calls, verb
 

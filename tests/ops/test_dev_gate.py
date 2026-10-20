@@ -32,7 +32,7 @@ def test_promotion_rule_after_10_commits_or_a_major_feature():
 
 def test_develop_runs_syntax_checks_only_by_default():
     assert 'DEV_GATE_TESTS:-0' in DEV and "syntax only" in DEV
-    assert DEV.index("syntax only") < DEV.index('run "orchestrator"')
+    assert DEV.index("syntax only") < DEV.index('run_sharded "orchestrator"')   # 20 Oct: sharded orchestrator run
 
 
 def test_workflow_docs_match_default_and_opt_in_dev_gate_modes():

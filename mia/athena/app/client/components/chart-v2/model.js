@@ -238,8 +238,12 @@ export const TIMEFRAME_FOOTNOTE = '3m, 10m and 30m candles exist in Kite but are
  * Splits off the candle Kite is still building. Intraday: forming while now < candle start + interval. Day: today's
  * IST candle until the official close is known (`closeKnownMin`, from the schedule; unknown = still forming).
  */
+// T-1124 root cause: the main chart's full paint (ChartV2 setData of `closed`) took bars straight from here, so one bar
+// with a null/NaN price crashed lightweight-charts ('Value is null'). Only complete bars pass, for every paint.
+export const completeBar = c => Boolean(c) && Number.isFinite(c.time) && [c.open, c.high, c.low, c.close].every(v => v !== null && Number.isFinite(Number(v)));
+
 export function splitForming(candles, timeframe, nowSec, { closeKnownMin = null } = {}) {
-  const list = Array.isArray(candles) ? candles : [];
+  const list = (Array.isArray(candles) ? candles : []).filter(completeBar);
   if (!list.length) return { closed: [], forming: null, formingEnd: null };
   const last = list[list.length - 1];
   let forming = false, formingEnd = null;
@@ -338,7 +342,7 @@ export function indicatorRules({ indexSeries, timeframe }) {
 // ── my trade lines and fills (must-fix 1) ─────────────────────────────────────────────────────────────────────
 
 const MINE = {
-  avg: { color: '#e7eaef', lineStyle: 0, lineWidth: 2 }, first: { color: '#e7eaef', lineStyle: 1, lineWidth: 1 },
+  avg: { color: '#cdd5df', lineStyle: 0, lineWidth: 2 }, first: { color: '#cdd5df', lineStyle: 1, lineWidth: 1 },
   exit: { color: '#a9b2bf', lineStyle: 2, lineWidth: 1 }, stopEntry: { color: '#ff8a80', lineStyle: 0, lineWidth: 2 },
   stopNow: { color: '#ff8a80', lineStyle: 2, lineWidth: 2 }, ownStop: { color: '#ff8a80', lineStyle: 4, lineWidth: 1 },
   target: { color: '#7fd8b4', lineStyle: 0, lineWidth: 1 }, inv: { color: '#ff8a80', lineStyle: 3, lineWidth: 2 },

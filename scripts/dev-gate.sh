@@ -40,11 +40,34 @@ run() {   # name, directory, command...
   elif [ "$code" = 5 ]; then echo "[SKIP] $name — no tests collected"
   else echo "[FAIL] $name"; tail -25 "$log"; failed+=("$name"); fi
 }
+run_sharded() {   # name, directory, tests dir, shards: whole test files split over N pytest processes (20 Oct: a
+  # hotfix's orchestrator check took 488 s in one process); the release gate's TIMING files run one at a time after.
+  local name="$1" dir="$2" tdir="$3" n="$4" i code=0 f
+  local -a timing all shard
+  mapfile -t timing < <(sed -n '/^TIMING=(/,/^)/p' "$REPO/scripts/release-gate.sh" | grep -oE "mia/$tdir/[A-Za-z0-9_./-]+\.py" | sed "s#^mia/##")
+  mapfile -t all < <(cd "$dir" && ls "$tdir"/test_*.py | sort)
+  local -a rest=(); for f in "${all[@]}"; do [[ " ${timing[*]} " == *" $f "* ]] || rest+=("$f"); done
+  for ((i = 0; i < n; i++)); do
+    shard=(); for ((f = i; f < ${#rest[@]}; f += n)); do shard+=("${rest[$f]}"); done
+    [ ${#shard[@]} -gt 0 ] && (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 nice -n 10 "$MIA_PY" -m pytest "${shard[@]}" -q -p no:cacheprovider) >"$WORK/$name.s$i.log" 2>&1 &
+  done
+  wait
+  for f in "${timing[@]}"; do [ -f "$dir/$f" ] && { (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "$MIA_PY" -m pytest "$f" -q -p no:cacheprovider) >>"$WORK/$name.t.log" 2>&1 || code=1; }; done
+  local passed; passed="$(cat "$WORK/$name".*.log 2>/dev/null | grep -hoE '[0-9]+ passed' | awk '{s+=$1} END {print s+0}')"
+  if grep -lqE '[0-9]+ (failed|error)' "$WORK/$name".s*.log "$WORK/$name".t.log 2>/dev/null; then code=1; fi
+  if [ "$code" = 0 ]; then echo "[PASS] $name — $passed passed ($n shards + timing files serial)"
+  else echo "[FAIL] $name"; grep -hE 'FAILED|ERROR' "$WORK/$name".*.log | head -25; failed+=("$name"); fi
+}
 link_modules() { mkdir -p "$2"; for entry in "$1"/* "$1"/.bin; do ln -s "$entry" "$2/$(basename "$entry")"; done; }
 ran=0
 
 # User, 8 Oct 2026 ~23:55: "all checks should run when we deploy to main". By default develop only gets instant syntax
 # checks of the changed files; DEV_GATE_TESTS=1 runs the changed-area suites below as before.
+ps_parse() {   # T-1136 (20 Oct: a broken scripts/mm.ps1 was committed): a .ps1 that does not parse fails the push
+  command -v powershell.exe >/dev/null 2>&1 || return 0   # no Windows PowerShell here (Linux CI): skipped
+  local w; w="$(cygpath -w "$1" 2>/dev/null || wslpath -w "$1" 2>/dev/null || echo "$1")"
+  powershell.exe -NoProfile -NonInteractive -Command "\$e = \$null; [void][System.Management.Automation.Language.Parser]::ParseFile('$w', [ref]\$null, [ref]\$e); exit [int](\$e.Count -gt 0)" >/dev/null 2>&1
+}
 if [ "${DEV_GATE_TESTS:-0}" != 1 ]; then
   bad=0
   while IFS= read -r f; do
@@ -53,6 +76,7 @@ if [ "${DEV_GATE_TESTS:-0}" != 1 ]; then
       *.py) "$MIA_PY" -m py_compile "$WORK/$f" 2>/dev/null || { echo "[FAIL] python syntax: $f"; bad=1; } ;;
       *.js|*.cjs|*.mjs) node --check "$WORK/$f" >/dev/null 2>&1 || { echo "[FAIL] js syntax: $f"; bad=1; } ;;
       *.sh) bash -n "$WORK/$f" 2>/dev/null || { echo "[FAIL] shell syntax: $f"; bad=1; } ;;
+      *.ps1) ps_parse "$WORK/$f" || { echo "[FAIL] powershell syntax: $f"; bad=1; } ;;
       *.yaml|*.yml) "$MIA_PY" -c "import sys,yaml; yaml.safe_load(open(sys.argv[1]))" "$WORK/$f" 2>/dev/null || { echo "[FAIL] yaml: $f"; bad=1; } ;;
       *.json) "$MIA_PY" -c "import sys,json; json.load(open(sys.argv[1]))" "$WORK/$f" 2>/dev/null || { echo "[FAIL] json: $f"; bad=1; } ;;
     esac
@@ -63,7 +87,7 @@ fi
 
 # Orchestrator: its own code, shared MIA modules, configs (the settings registry reads them) and the replay lab.
 if has '^mia/(orchestrator/|config/|replay_lab/|kite_limiter\.py|market_observability/|[a-z_]+\.py$)'; then
-  run "orchestrator" "$WORK/mia" "$MIA_PY" -m pytest orchestrator/tests -q -p no:cacheprovider; ran=1; fi
+  run_sharded "orchestrator" "$WORK/mia" orchestrator/tests "${DEV_GATE_SHARDS:-4}"; ran=1; fi
 if has '^mia/(trade_tracker/|kite_limiter\.py|config/)'; then
   run "trade_tracker" "$WORK/mia" "$MIA_PY" -m pytest trade_tracker/tests -q -p no:cacheprovider; ran=1; fi
 if has '^mia/(market_observability/|config/logging\.yaml)'; then

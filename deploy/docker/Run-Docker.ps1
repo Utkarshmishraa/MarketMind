@@ -15,10 +15,42 @@ param(
     [switch]$NoBuild,
     # R-106 (owner 17 Oct): build and deploy exactly this commit (the one the full release gate passed), not whatever
     # HEAD is now. Default: HEAD.
-    [string]$Ref = ''
+    [string]$Ref = '',
+    # T-1130 (owner 20 Oct: "keeping other systems running so we don't lose market data at any cost"): on a trading day
+    # 08:45-15:45 IST a full up/build/down and any rebuild of the capture services are refused; one named service may be
+    # hotfixed. -AllowInSession overrides for an emergency the owner asked for. -Now tests the rule at a given time.
+    [switch]$AllowInSession,
+    [string]$Now = '',
+    # T-1137 (owner 20 Oct: "localhost for you and production docker build for me to debug"): 'dev' is a second, separate
+    # stack: project marketmind-dev, web on 127.0.0.1:3400, data in local-data\docker-dev, image tag 'dev' (never
+    # production's images), MARKETMIND_ROLE=dev so the server refuses Kite login/keys/token exchange (T-490), no scheduler
+    # and no AIAD. Its market data is REPLAY by default (owner decision 20 Oct; no second Kite key).
+    [ValidateSet('prod', 'dev')]
+    [string]$Stack = 'prod',
+    # T-1137: with -Stack dev, read production's live market data read-only (compose.dev-mirror.yaml); default replay
+    [switch]$Mirror,
+    # T-1137: refresh the dev stack's copy of production's recorded sessions (made automatically on its first start)
+    [switch]$ReseedReplay
 )
+$DevServices = @('client', 'athena', 'orchestrator', 'tracker', 'insight-data', 'signal-engine')
+$Project = if ($Stack -eq 'dev') { 'marketmind-dev' } else { 'marketmind-prod' }   # owner 20 Oct: stacks are prod and dev
 
 $ErrorActionPreference = 'Stop'
+# ── T-1130: market data capture keeps running through any deploy during the session (one hold rule, MarketHoursHold.ps1) ──
+$CaptureServices = @('signal-engine', 'scheduler')   # live ticks/bars/gap refill; the scheduled Kite archive jobs
+if ($Action -in @('up', 'build', 'down') -and -not $AllowInSession -and $Stack -eq 'prod') {
+    . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
+    $hold = Get-MarketHoursHold -Now $Now -CalendarFile (Join-Path $PSScriptRoot '..\..\mia\config\market_calendar.json')
+    if ($hold.Held) {
+        $when = "$($hold.Clock) IST on trading day $($hold.Day) ($($hold.Calendar))"
+        if ($Action -eq 'down') { throw "T-1130: 'down' refused at ${when}: it would stop market-data capture. Wait for 15:45 IST." }
+        if ($Service.Count -eq 0) { throw "T-1130: a full '$Action' refused at ${when}: it would rebuild/restart market-data capture. Hotfix one service: -Service <name> (scripts/mm.ps1 hotfix), or wait for 15:45 IST." }
+        $hit = @($Service | Where-Object { $_ -in $CaptureServices })
+        if ($hit) { throw "T-1130: $($hit -join ', ') capture market data and are not rebuilt or restarted at $when. Wait for 15:45 IST." }
+        Write-Host "Market hours ($when): hotfix of $($Service -join ', ') only; capture services keep running." -ForegroundColor Yellow
+    }
+}
+$smokeFailed = $false   # T-1133: set by the post-deploy smoke
 # T-897: a deploy and the nightly snapshot never run in parallel in the one compose project (RunDockerLock.ps1)
 . (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
 if ($Action -in @('up', 'build', 'down', 'snapshot')) {
@@ -101,6 +133,7 @@ Get-ChildItem -LiteralPath $contextBase -Directory | Where-Object { $_.Name -ne 
 $env:MARKETMIND_DOCKER_CONTEXT = "./.docker-context/$sha"
 $env:MARKETMIND_BUILD_SHA = $sha.Substring(0, 8)
 $dataRoot = Join-Path $repoRoot 'local-data\docker'
+if ($Stack -eq 'dev') { $dataRoot = Join-Path $repoRoot 'local-data\docker-dev' }   # T-1137: never production's data
 New-Item -ItemType Directory -Path $dataRoot -Force | Out-Null
 $dataRoot = (Resolve-Path -LiteralPath $dataRoot).Path
 # T-917 (owner 17 Oct: Settings showed "Machine role not set" on the live PC): a container's hostname is its id, so the
@@ -121,12 +154,36 @@ if (-not $resolvedRole -and (Test-Path -LiteralPath $liveMachinesFile)) {
     if ($listed -contains $env:COMPUTERNAME.ToUpperInvariant()) { $resolvedRole = 'live' }
 }
 $env:MARKETMIND_ROLE = $resolvedRole
+# T-1137: the stack's identity: separate images, port, role and market-data source for the dev stack
+if ($Stack -eq 'dev') {
+    $env:MARKETMIND_NAME_PREFIX = 'marketmind-dev'   # T-972: containers marketmind-dev-web, -decisions, ...
+    $env:MARKETMIND_ROLE = 'dev'; $env:MARKETMIND_IMAGE_TAG = 'dev'; $env:MARKETMIND_WEB_PORT = '3400'; $env:MARKETMIND_MARKET_SOURCE = 'replay'
+    if ($Action -in @('up', 'build') -and $Service.Count -eq 0) { $Service = $DevServices }
+    if (@($Service | Where-Object { $_ -notin $DevServices })) { throw "T-1137: the dev stack runs only $($DevServices -join ', ')" }
+} else {
+    $env:MARKETMIND_NAME_PREFIX = 'marketmind-prod'  # T-972: containers marketmind-prod-web, -server, -decisions, -trades, ...
+    $env:MARKETMIND_IMAGE_TAG = 'prod'; $env:MARKETMIND_WEB_PORT = '3300'; $env:MARKETMIND_MARKET_SOURCE = 'kite'
+}
 $requiredDataDirs = @(
     'client-cache', 'athena-state', 'athena-candles', 'insight-session',
     'orchestrator-state', 'tracker-state', 'insight-data-state', 'replay-data', 'kite-limiter', 'aiad-state', 'aiad-client', 'archive-outbox'
 )
 foreach ($name in $requiredDataDirs) {
     New-Item -ItemType Directory -Path (Join-Path $dataRoot $name) -Force | Out-Null
+}
+# T-1137 (owner decision 20 Oct: replay by default): the dev stack gets a COPY of production's recorded sessions on its
+# first start (or with -ReseedReplay): ~290 MB of recordings, catalogue, universe, minute history and VIX. Production is
+# only read; the 1.8 GB backtest cache and the AI notes are left out (rebuildable / not market data).
+if ($Stack -eq 'dev' -and $Action -eq 'up') {
+    $prodReplay = Join-Path $repoRoot 'local-data\docker\replay-data'
+    $devReplay = Join-Path $dataRoot 'replay-data'
+    if ((Test-Path -LiteralPath $prodReplay) -and ($ReseedReplay -or -not (Test-Path -LiteralPath (Join-Path $devReplay 'live_sessions')))) {
+        foreach ($sub in 'live_sessions', 'catalogue', 'universe', 'minute_history', 'vix', 'reconcile') {
+            $src = Join-Path $prodReplay $sub
+            if (Test-Path -LiteralPath $src) { & robocopy.exe $src (Join-Path $devReplay $sub) /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null }
+        }
+        Write-Host "Dev stack: recorded sessions copied from production into $devReplay (replay data, production untouched)." -ForegroundColor Cyan
+    }
 }
 # Compose bind-mounts these folders directly from the Windows checkout. Runtime data,
 # historical Kite candles and the server-side Kite session never live in container layers.
@@ -143,7 +200,12 @@ $env:MARKETMIND_KITE_REDIRECT_URL = ''
 if (Test-Path -LiteralPath $redirectFile) { $env:MARKETMIND_KITE_REDIRECT_URL = (Get-Content -LiteralPath $redirectFile -Raw).Trim() }
 Push-Location $PSScriptRoot
 try {
-    $dockerArgs = @('compose', '--project-name', 'marketmind-local', '--file', 'compose.yaml')
+    $dockerArgs = @('compose', '--project-name', $Project, '--file', 'compose.yaml')
+    if ($Stack -eq 'dev' -and $Mirror) {
+        if (-not (& docker network ls --filter 'name=^marketmind-prod_backend$' --format '{{.Name}}')) { throw 'T-1137: -Mirror needs the production stack running (network marketmind-prod_backend)' }
+        $dockerArgs += @('--file', 'compose.dev-mirror.yaml')
+        Write-Host 'Dev stack market data: MIRRORED read-only from production (no Kite key here).' -ForegroundColor Cyan
+    }
     if ($Action -eq 'snapshot') {
         # T-764 (C-06): an online, consistent snapshot of the data root taken INSIDE the Docker VM (the databases are WAL
         # and their lock files are not shared with Windows), then the restore drill into a scratch folder. Snapshots are
@@ -196,6 +258,17 @@ try {
             Set-Content -LiteralPath $maintenance -Value "deploy $sha" -Encoding utf8
             & docker @dockerArgs build @Service
             if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+            # Owner 20 Oct ("we should have prod and dev"): the first production deploy under the new name stops the old
+            # 'marketmind-local' project (built first, so the gap is only the restart; data folders are bind mounts and
+            # unchanged, nothing is deleted), then starts 'marketmind-prod'. A one-service hotfix waits for that deploy.
+            if ($Stack -eq 'prod') {
+                $legacy = @(& docker ps -aq --filter 'label=com.docker.compose.project=marketmind-local')
+                if ($legacy) {
+                    if ($Service.Count -gt 0) { throw "The old 'marketmind-local' stack is still running: do one full deploy (no -Service) outside market hours to switch to 'marketmind-prod'." }
+                    Write-Host "Switching from the old 'marketmind-local' project to 'marketmind-prod' (same data folders)." -ForegroundColor Yellow
+                    & docker compose --project-name marketmind-local --file compose.yaml down --remove-orphans 2>&1 | Out-Null
+                }
+            }
             if ($Service.Count -gt 0) {
                 $dockerArgs += @('up', '--detach', '--no-build', '--no-deps') + $Service
                 Write-Host "Recreating only: $($Service -join ', '); the other services keep their running version." -ForegroundColor Yellow
@@ -213,24 +286,37 @@ try {
     if ($Action -eq 'up' -and $maintenance) { Remove-Item -LiteralPath $maintenance -ErrorAction SilentlyContinue }
     if ($composeExit -ne 0) { throw "docker compose $Action failed with exit code $composeExit" }
     if ($Action -eq 'up') {
-        Write-Host 'Docker/main URL: http://localhost:3300 (develop remains on localhost:3000)' -ForegroundColor Green
+        if ($Stack -eq 'dev') { Write-Host "Docker dev stack URL: http://localhost:3400 ($(if ($Mirror) { 'live market data mirrored read-only from production' } else { 'replay data' }); Kite login refused; production untouched)" -ForegroundColor Green }
+        else { Write-Host 'Docker/main URL: http://localhost:3300 (develop remains on localhost:3000)' -ForegroundColor Green }
         Write-Host 'Tailnet URL: run tailscale serve --bg http://127.0.0.1:3300, then tailscale serve status.' -ForegroundColor Cyan
         # T-1063 (found live 19 Oct): a deploy can change the backtest gate version; the cache is then stale until it is
         # rebuilt. Check it now and, outside 08:15-15:45 IST on trading days, start the rebuild in the scheduler (detached;
         # log in the replay data folder). Inside that window the nightly backtest_run rebuilds it.
-        $scheduler = (& docker ps --filter 'label=com.docker.compose.service=scheduler' --format '{{.Names}}' | Select-Object -First 1)
-        if ($scheduler) {
+        $scheduler = (& docker ps --filter "label=com.docker.compose.project=$Project" --filter 'label=com.docker.compose.service=scheduler' --format '{{.Names}}' | Select-Object -First 1)
+        # owner 20 Oct (jobs at 400% CPU): only a deploy that can change the backtest version (a full one, or the
+        # decisions / jobs services) checks it; a web-only hotfix never starts a rebuild
+        if ($scheduler -and ($Service.Count -eq 0 -or @($Service | Where-Object { $_ -in @('orchestrator', 'scheduler') }))) {
             $check = (& docker exec $scheduler sh -c 'cd /opt/mia && python -m replay_lab.backtest.stale_check' 2>&1 | Select-Object -Last 1)
             Write-Host "Backtest: $check" -ForegroundColor Cyan
             if ($LASTEXITCODE -eq 3) {
-                & docker exec -d $scheduler sh -c 'cd /opt/mia && python -m replay_lab.backtest.stale_check --rebuild >> /opt/mia/replay_lab/data/reports/backtest_rebuild.log 2>&1'
+                # owner 20 Oct (jobs ~200% CPU after each deploy): lowest priority and one worker, so the live services always win
+                & docker exec -d $scheduler sh -c 'cd /opt/mia && MIA_BACKTEST_WORKERS=1 nice -n 19 python -m replay_lab.backtest.stale_check --rebuild >> /opt/mia/replay_lab/data/reports/backtest_rebuild.log 2>&1'
                 Write-Host 'Backtest rebuild started if the market is closed (log: replay-data/reports/backtest_rebuild.log).' -ForegroundColor Cyan
             }
         }
         if (-not $env:MARKETMIND_KITE_REDIRECT_URL) {
             Write-Host 'Kite redirect not set: Settings shows NOT CONFIGURED. Rerun with -KiteRedirectUrl https://<tailnet name>/kite-callback.' -ForegroundColor Yellow
         }
+        # T-1133 (owner 20 Oct: Playwright on every deployment): read-only smoke of the live pages once the web app is
+        # healthy. scripts/mm.ps1 runs its own smoke (with rollback) and sets MM_SMOKE_BY_CALLER so it runs once.
+        if ($env:MM_SMOKE_BY_CALLER -ne '1') {
+            for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' "$($env:MARKETMIND_NAME_PREFIX)-web" 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }
+            $wslRepo = '/mnt/' + $repoRoot.Substring(0, 1).ToLower() + ($repoRoot.Substring(2) -replace '\\', '/')
+            & wsl.exe -d Ubuntu-22.04 -u root -- bash "$wslRepo/scripts/wsl-run.sh" "$wslRepo/scripts/post-deploy-smoke.sh" $sha.Substring(0, 8) "http://127.0.0.1:$($env:MARKETMIND_WEB_PORT)" $(if ($Service.Count -eq 0 -or $Service -contains 'client') { $sha.Substring(0, 8) } else { 'none' }) | Out-Host
+            if ($LASTEXITCODE -ne 0) { $smokeFailed = $true; Write-Host "POST-DEPLOY SMOKE FAILED for $($sha.Substring(0, 8)): see local-data\deploy-smoke; roll back with scripts\mm.ps1 deploy <last good sha>" -ForegroundColor Red }
+        }
     }
 } finally {
     Pop-Location
 }
+if ($smokeFailed) { exit 1 }

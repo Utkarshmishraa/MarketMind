@@ -1,0 +1,103 @@
+<#
+.SYNOPSIS
+  T-1135 (owner, 20 Oct 2026: "perform system cleanup everyday so nothing piles up"): one daily cleanup after the close.
+
+  Removes only rebuildable debris:
+    - Docker build cache above -KeepCacheGB (default 6 GB) and dangling images
+    - MarketMind images no container uses: the old 'marketmind-local/*' name, gate leftovers, and marketmind/* older
+      than -KeepImageDays (default 7)
+    - deploy\docker\.docker-context\<sha> build folders except the newest -KeepContexts (default 3)
+    - local-data\gate-logs\<sha> and local-data\deploy-smoke\<sha> older than -KeepDays (default 7), always keeping the newest 5
+    - WSL leftovers of gate / test runs in /tmp and /dev/shm older than 12 h
+  Never touches market data, local-data databases, snapshots or the archive outbox. Refuses on a trading day 08:45-15:45 IST
+  (holiday-aware MarketHoursHold.ps1; the live stack and data capture share this PC) unless -Force. Appends one JSON line with disk before/after to
+  local-data\cleanup\cleanup.jsonl. -DryRun lists what would go and removes nothing.
+#>
+param(
+    [int]$KeepCacheGB = 6,
+    [int]$KeepContexts = 3,
+    [int]$KeepDays = 7,
+    [int]$KeepImageDays = 7,
+    [switch]$DryRun,
+    [switch]$Force
+)
+$ErrorActionPreference = 'Continue'
+$repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+$ist = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'India Standard Time')
+# the one holiday-aware market-hours rule (trading day per mia\config\market_calendar.json, 08:45-15:45 IST)
+. (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
+$inSession = (Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json')).Held
+if ($inSession -and -not $Force) { Write-Output "SKIP: market hours ($($ist.ToString('HH:mm')) IST); cleanup runs after the close"; exit 0 }
+
+$removed = New-Object System.Collections.Generic.List[string]
+function Drop([string]$path) {
+    $removed.Add($path)
+    if (-not $DryRun) { Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue }
+}
+function FreeGB([string]$drive) { [math]::Round((Get-PSDrive $drive).Free / 1GB, 1) }
+$before = @{C = FreeGB 'C'; D = FreeGB 'D'}
+
+# 1. Docker build cache and dangling images (images in use and named tags stay)
+if (Get-Command docker -ErrorAction SilentlyContinue) {
+    if ($DryRun) { $removed.Add("docker builder prune --keep-storage ${KeepCacheGB}gb; docker image prune (dangling)") }
+    else {
+        & docker builder prune -f --keep-storage "${KeepCacheGB}gb" 2>&1 | Out-Null
+        & docker image prune -f 2>&1 | Out-Null
+        $removed.Add("docker build cache trimmed to ${KeepCacheGB} GB; dangling images removed")
+    }
+}
+
+# 1b. owner 20 Oct ("delete old docker images which is taking gb of size"): MarketMind images no container uses.
+#     The old 'marketmind-local/*' name (replaced by marketmind/* on 20 Oct) always goes; marketmind/* images go once
+#     unused and older than -KeepImageDays (a recently built dev-stack image stays); gate leftovers (:gate-*) go.
+#     Base images (python:*) and every image a container (running or stopped) uses are kept.
+if (Get-Command docker -ErrorAction SilentlyContinue) {
+    $inUse = @(& docker ps -a --format '{{.Image}}' 2>$null) + @(& docker ps -a --format '{{.ImageID}}' 2>$null)
+    $cut = (Get-Date).AddDays(-$KeepImageDays)
+    foreach ($line in @(& docker images --format '{{.Repository}}|{{.Tag}}|{{.ID}}|{{.CreatedAt}}' 2>$null)) {
+        $imgRepo, $tag, $id, $created = $line -split '\|', 4
+        $ref = "${imgRepo}:${tag}"   # never $repo: that is the checkout folder (20 Oct bug)
+        if ($inUse -contains $ref -or $inUse -contains $id -or ($inUse | Where-Object { $_ -like "sha256:$id*" })) { continue }
+        $old = $false
+        try { $old = [DateTime]::Parse(($created -replace ' [A-Z]{3,4}$', '' -replace ' \+\d{4}', '')) -lt $cut } catch { $old = $false }
+        $drop = $imgRepo -like 'marketmind-local/*' -or $tag -like 'gate-*' -or ($imgRepo -like 'marketmind/*' -and $old)
+        if (-not $drop) { continue }
+        $removed.Add("image $ref")
+        if (-not $DryRun) { & docker rmi $ref 2>&1 | Out-Null }
+    }
+    if (-not $DryRun) { & docker image prune -f 2>&1 | Out-Null }
+}
+
+# 2. build contexts: keep the newest few
+$ctx = Join-Path $PSScriptRoot '.docker-context'
+if (Test-Path -LiteralPath $ctx) {
+    Get-ChildItem -LiteralPath $ctx -Directory | Sort-Object LastWriteTime -Descending | Select-Object -Skip $KeepContexts | ForEach-Object { Drop $_.FullName }
+}
+
+# 3. gate logs and post-deploy smoke results: older than KeepDays, newest 5 always kept
+$cut = (Get-Date).AddDays(-$KeepDays)
+foreach ($sub in 'gate-logs', 'deploy-smoke') {
+    $dir = Join-Path $repo "local-data\$sub"
+    if (Test-Path -LiteralPath $dir) {
+        Get-ChildItem -LiteralPath $dir -Directory | Sort-Object LastWriteTime -Descending | Select-Object -Skip 5 |
+            Where-Object { $_.LastWriteTime -lt $cut } | ForEach-Object { Drop $_.FullName }
+    }
+}
+
+# 4. WSL leftovers from gate and test runs (never the live stack: it runs in Docker Desktop's own distro)
+$wslCmd = "find /tmp /dev/shm -maxdepth 1 -mindepth 1 -mmin +720 \( -name 'release-gate.*' -o -name 'e2e-*' -o -name 'vt' -o -name 'vt-*' -o -name 'precheck.*' -o -name 'up-*' -o -name 'bt-*' \)"
+if (-not $DryRun) { $wslCmd += ' -print -exec rm -rf {} +' } else { $wslCmd += ' -print' }
+$wslOut = & wsl.exe -d Ubuntu-22.04 -u root -- bash -c $wslCmd 2>$null
+foreach ($line in @($wslOut)) { if ($line) { $removed.Add("wsl:$line") } }
+
+$after = @{C = FreeGB 'C'; D = FreeGB 'D'}
+$record = [ordered]@{at = $ist.ToString('yyyy-MM-ddTHH:mm:ss+05:30'); dry_run = [bool]$DryRun; removed = $removed.Count;
+    free_gb_before = $before; free_gb_after = $after; items = @($removed | Select-Object -First 50)}
+$logDir = Join-Path $repo 'local-data\cleanup'
+if (-not $DryRun) {
+    New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+    Add-Content -LiteralPath (Join-Path $logDir 'cleanup.jsonl') -Value ($record | ConvertTo-Json -Compress -Depth 4) -Encoding utf8
+}
+Write-Output ("CLEANUP {0}: {1} item(s); free C: {2} -> {3} GB, D: {4} -> {5} GB" -f ($(if ($DryRun) { 'DRY RUN' } else { 'DONE' }),
+    $removed.Count, $before.C, $after.C, $before.D, $after.D))
+$removed | ForEach-Object { "  - $_" }

@@ -1,9 +1,44 @@
 # Commands: the one list (Claude, Codex, owner)
 
 This is the only place commands live. Other docs link here instead of copying them (R-109, one source). Every command
-below was run successfully on the live PC (`utkarsh-1`, checkout `D:\MarketMind`). **Last verified: 18 Oct 2026.**
+below was run successfully on the live PC (`utkarsh-1`, checkout `D:\MarketMind`). **Last verified: 20 Oct 2026.**
 When a command stops working or a better one replaces it, edit or delete it here in the same commit, and bump the date.
 `tests/ops/test_commands_doc.py` fails when a script named here no longer exists or another doc grows its own copy.
+
+## Start here: one entry point, `scripts/mm.ps1` (owner, 20 Oct 2026)
+
+Every routine job goes through this runner, from any shell. It picks the right shell for each job and carries the fixes
+for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
+
+| From | Run |
+|---|---|
+| PowerShell | `.\scripts\mm.ps1 <command> [args]` |
+| Git Bash | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/mm.ps1 <command> [args]` |
+
+| Command | Does |
+|---|---|
+| `gate` | full release gate on HEAD (refused 08:15-15:45 IST on trading days) |
+| `precheck <client\|python\|ops\|all>` | `scripts/precheck.sh` in WSL |
+| `test-js` | Desk/dashboard node tests (`scripts/test-js.sh`) |
+| `deploy <sha> [service]` | Docker deploy of a gated SHA, then the post-deploy smoke; a failed smoke redeploys the last good SHA (refused in market hours) |
+| `smoke [sha]` | read-only Playwright smoke of the live stack (`scripts/post-deploy-smoke.sh`, T-1133); records the last good SHA |
+| `cleanup [-DryRun]` | daily cleanup (`deploy/docker/Daily-Cleanup.ps1`, T-1135); skips market hours |
+| `dev up\|down [-Mirror]` | the agents' dev stack on http://localhost:3400 (T-1137): own containers, data and images; Kite login refused; replay data, or `-Mirror` = production's live market data read-only. Never touches production. |
+| `hotfix <service> <sha>` | market-hours lane (T-1131): changed-area checks (`scripts/hotfix-check.sh`), that one service only, smoke, rollback; never the market-data capture service |
+
+### Known problems (add a line whenever a command fails for an environment reason, and fix `mm.ps1` in the same commit)
+
+| # | Symptom | Cause | Fix (in `mm.ps1`) |
+|---|---|---|---|
+| 1 | Deploy: "Could not unpack the committed MIA build context" / `tar: Cannot connect to D: resolve failed` | launched from Git Bash, Git's `tar` comes first on PATH and reads `D:` as a remote host | System32 first on PATH |
+| 2 | Pipes, `$` or quotes vanish in `wsl.exe ... bash -c "..."` | PowerShell re-quotes the string | always run a script file in WSL |
+| 3 | Run-Docker inside a PowerShell session stops at "Image ... Building" (NativeCommandError) | PowerShell 5.1 turns docker's stderr progress into errors | Run-Docker runs as a child `powershell.exe` |
+| 4 | A PowerShell helper prints nothing and returns a wrong exit code | a function's output becomes its return value | progress goes to `Write-Host` / `Out-Host` |
+| 5 | Message `"$sha: ..."` breaks parsing | `$name:` is read as a drive | write `${sha}:` |
+| 6 | `cleanup-check.sh` from WSL lists Codex worktrees as stale | their gitdir paths are `D:/...`, invisible to WSL | run it from Windows Git Bash; never `git worktree prune` from WSL |
+| 9 | bash: `cd: ...MarketMind: No such file`, `trap: EXIT: invalid signal` | a script saved by a Windows tool has CRLF line endings | every WSL script runs through `scripts/wsl-run.sh` (normalises to LF first); `.gitattributes` keeps code LF |
+| 8 | `mm gate` refused on an NSE holiday morning | the runner checked weekdays only | it uses `deploy/docker/MarketHoursHold.ps1` (exchange calendar) |
+| 7 | Test results gone after a long WSL run | WSL shuts down when idle and `/dev/shm` is lost | copy results to a Windows path inside the same run |
 
 ## Which shell runs what
 
@@ -89,7 +124,7 @@ docker ps --format "{{.Names}} {{.Status}}"
 ## Backtest (scheduler container; never during market hours)
 
 ```powershell
-docker exec marketmind-local-scheduler-1 sh -c "cd /opt/mia && python -m batch_scheduler.cli run --job backtest_run --force-session <YYYY-MM-DD>"
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m batch_scheduler.cli run --job backtest_run --force-session <YYYY-MM-DD>"
 ```
 - About 20 minutes with 3 workers. Editing the ideas / strategies / costs / validation / risk / backtest config or
   `mia/replay_lab/backtest/gate_store.py` makes the results stale until this rebuild.

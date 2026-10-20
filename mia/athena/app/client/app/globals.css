@@ -50,7 +50,7 @@
 .compact-view-tabs button[aria-pressed=true] { border-color:var(--text); background:var(--surface-soft); }
 .research-segments { display:inline-flex; gap:6px; margin-left:6px; padding-left:12px; border-left:1px solid #6e7887; }
 .metric-help { display:inline-block; position:relative; }
-.metric-help>button { width:24px; height:24px; border:1px solid #6e7887; border-radius:50%; background:#2b3340; color:#e7eaef; padding:0; font-size:14px; cursor:pointer; }
+.metric-help>button { width:24px; height:24px; border:1px solid #6e7887; border-radius:50%; background:#2b3340; color:#cdd5df; padding:0; font-size:14px; cursor:pointer; }
 .metric-help-popover { position:fixed; z-index:1000; top:12vh; right:24px; width:min(380px,calc(100vw - 32px)); background:#232a35; color:#ffffff; padding:18px; border:1px solid #91bfd7; border-radius:12px; box-shadow:0 15px 50px #0009; display:grid; gap:10px; font-size:14px; line-height:1.5; }
 .metric-help-popover>span { overflow-wrap:anywhere; }
 .card-guide { display:flex; justify-content:flex-end; margin-top:6px; }
@@ -69,7 +69,7 @@
 .section-deck-wrapper { display:flex!important; flex-direction:column; }
 .section-deck-panel>[hidden] { display:none!important; }
 .viewport-layout .page-subtitle { display:none; }
-.compact-index-card select,.compact-view-tabs button,.compact-trade-card>button,.workspace-modal button,.workspace-modal input,.workspace-modal select { background:#2b3340; color:#e7eaef; border:1px solid #6e7887; border-radius:7px; padding:7px 10px; font:inherit; font-size:14px; }
+.compact-index-card select,.compact-view-tabs button,.compact-trade-card>button,.workspace-modal button,.workspace-modal input,.workspace-modal select { background:#2b3340; color:#cdd5df; border:1px solid #6e7887; border-radius:7px; padding:7px 10px; font:inherit; font-size:14px; }
 .compact-index-card select { width:70%; }
 .trade-card-summary { display:flex; gap:12px; align-items:center; margin:8px 0; }
 .trade-donut { width:60px; height:60px; border-radius:50%; display:grid; place-items:center; flex-shrink:0; }
@@ -539,7 +539,7 @@ body {
 .page-sync {
   border: 1px solid var(--border);
   background: #1b212a;
-  color: #e7eaef;
+  color: #cdd5df;
   border-radius: 999px;
   font-size: 12px;
   font-family: 'IBM Plex Mono', monospace;
@@ -608,7 +608,7 @@ body {
 
 .data-table thead th {
   background: #1b212a;
-  color: #e7eaef;
+  color: #cdd5df;
   font-family: 'IBM Plex Mono', monospace;
 }
 
@@ -627,12 +627,12 @@ body {
 
 .sig-sell {
   background: rgba(248, 113, 113, 0.18);
-  color: #e7eaef;
+  color: #cdd5df;
 }
 
 .sig-neutral {
   background: #1b212a;
-  color: #e7eaef;
+  color: #cdd5df;
 }
 
 .data-state {
@@ -641,14 +641,14 @@ body {
   border-radius: 10px;
   border: 1px solid var(--border);
   background: #1b212a;
-  color: #e7eaef;
+  color: #cdd5df;
   font-size: 13px;
 }
 
 .data-state.error {
   border-color: rgba(248, 113, 113, 0.4);
   background: rgba(248, 113, 113, 0.08);
-  color: #e7eaef;
+  color: #cdd5df;
 }
 
 .alerts-filter-header {
@@ -660,7 +660,7 @@ body {
 }
 
 .alerts-section-title {
-  color: #e7eaef;
+  color: #cdd5df;
   font-size: 13px;
   font-weight: 700;
 }
@@ -785,7 +785,7 @@ body {
   padding: 5px 9px;
   font-size: 12px;
   background: #1b212a;
-  color: #e7eaef;
+  color: #cdd5df;
   font-family: 'IBM Plex Mono', monospace;
   white-space: nowrap;
 }
@@ -871,14 +871,14 @@ body {
 
 .holding-analysis-title {
   font-size: 13px;
-  color: #e7eaef;
+  color: #cdd5df;
   font-family: 'IBM Plex Mono', monospace;
   margin-bottom: 6px;
 }
 
 .holding-analysis-block p {
   margin: 0;
-  color: #e7eaef;
+  color: #cdd5df;
   line-height: 1.5;
   font-size: 14px;
 }
@@ -893,7 +893,7 @@ body {
 .holding-facts {
   margin: 0;
   padding-left: 18px;
-  color: #e7eaef;
+  color: #cdd5df;
   font-size: 13px;
   line-height: 1.55;
 }
@@ -906,7 +906,7 @@ body {
 .header { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; margin-bottom: 10px; flex-wrap: wrap; }
 .title { font-size: clamp(26px, 3vw, 40px); font-weight: 700; letter-spacing: .3px; }
 .sub { color: var(--muted); font-size: 14px; margin-top: 2px; }
-.intro { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; background: linear-gradient(160deg, rgba(20, 33, 29, 0.98), rgba(18, 30, 26, 0.96)); color: #e7eaef; font-size: 14px; margin-bottom: 10px; }
+.intro { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; background: linear-gradient(160deg, rgba(20, 33, 29, 0.98), rgba(18, 30, 26, 0.96)); color: #cdd5df; font-size: 14px; margin-bottom: 10px; }
 
 .primary-btn {
   border: 1px solid var(--accent);
@@ -925,7 +925,7 @@ body {
   border-right: 1px solid var(--border);
   background: transparent;
   padding: 8px 12px;
-  color: #e7eaef;
+  color: #cdd5df;
   font-size: 13px;
   font-family: 'IBM Plex Mono', monospace;
   cursor: pointer;
@@ -942,7 +942,7 @@ body {
 .filters label, .filters select { font-family: 'IBM Plex Mono', monospace; font-size: 13px; }
 .filters select { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; background: #151a21; color: var(--text); }
 .chips { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { border: 0.5px solid var(--chip-border); border-radius: 999px; padding: 3px 8px; font-size: 12px; color: #e7eaef; background: var(--chip-bg); }
+.chip { border: 0.5px solid var(--chip-border); border-radius: 999px; padding: 3px 8px; font-size: 12px; color: #cdd5df; background: var(--chip-bg); }
 .legend { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 10px; }
 .legend-item { border: 0.5px solid var(--chip-border); border-radius: 999px; padding: 3px 8px; font-size: 12px; color: var(--muted); background: var(--chip-bg); }
 
@@ -1000,7 +1000,7 @@ body {
 .signal.SELL { background: var(--sell-bg); color: var(--sell-text); }
 .signal.WATCH { background: var(--watch-bg); color: var(--watch-text); }
 .signal.HOLD { background: var(--hold-bg); color: var(--hold-text); }
-.meta-chip { font-size: 12px; padding: 3px 7px; border: 0.5px solid var(--chip-border); border-radius: 999px; background: #1b212a; color: #e7eaef; font-family: 'IBM Plex Mono', monospace; }
+.meta-chip { font-size: 12px; padding: 3px 7px; border: 0.5px solid var(--chip-border); border-radius: 999px; background: #1b212a; color: #cdd5df; font-family: 'IBM Plex Mono', monospace; }
 .headline { margin: 8px 0; font-size: 15px; line-height: 1.4; color: #ffffff; }
 .news-card .headline {
   display: -webkit-box;
@@ -1009,7 +1009,7 @@ body {
   overflow: hidden;
   min-height: 42px;
 }
-.desc { color: #e7eaef; font-size: 14px; line-height: 1.45; }
+.desc { color: #cdd5df; font-size: 14px; line-height: 1.45; }
 .news-card .desc {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -1019,7 +1019,7 @@ body {
 }
 .headline, .desc, .sub, .detail-value { overflow-wrap: anywhere; word-break: break-word; }
 .tags { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
-.tag { font-size: 12px; border: 0.5px solid var(--chip-border); color: #e7eaef; padding: 2px 6px; border-radius: 999px; background: #1b212a; }
+.tag { font-size: 12px; border: 0.5px solid var(--chip-border); color: #cdd5df; padding: 2px 6px; border-radius: 999px; background: #1b212a; }
 .why { margin-top: 8px; border-left: 2px solid rgba(84, 209, 138, 0.72); padding: 7px 8px; background: rgba(84, 209, 138, 0.08); border-radius: 8px; font-size: 13px; }
 .why.sell { border-left-color: rgba(185, 59, 44, 0.78); }
 .tag.muted { opacity: 0.65; }
@@ -1030,14 +1030,14 @@ body {
 .news-card .evidence-wrap { overflow-x: auto; }
 .evidence-table { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: auto; min-width: 560px; }
 .evidence-table th { color: #a9b2bf; font-family: 'IBM Plex Mono', monospace; font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; padding: 2px 4px; text-align: left; }
-.evidence-table td { padding: 3px 4px; color: #e7eaef; vertical-align: middle; }
+.evidence-table td { padding: 3px 4px; color: #cdd5df; vertical-align: middle; }
 .evidence-table tr + tr td { border-top: 1px solid rgba(84, 209, 138, 0.1); }
 .evidence-table th:nth-child(4), .evidence-table th:nth-child(5) { text-align: right; }
 .ev-ticker { font-family: 'IBM Plex Mono', monospace; font-weight: 700; color: #ffffff; }
 .ev-signal { font-weight: 700; font-size: 12px; }
 .ev-conf { font-family: 'IBM Plex Mono', monospace; color: #a9b2bf; text-align: right; }
 .ev-src { font-family: 'IBM Plex Mono', monospace; color: #a9b2bf; text-align: right; }
-.ev-driver { color: #e7eaef; font-style: italic; white-space: normal; overflow-wrap: anywhere; }
+.ev-driver { color: #cdd5df; font-style: italic; white-space: normal; overflow-wrap: anywhere; }
 .evidence-more { font-size: 12px; color: #a9b2bf; margin-top: 3px; }
 
 /* AI insight row at card footer */
@@ -1060,7 +1060,7 @@ body {
 .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 10px; }
 .detail-box { border: 1px solid #2b3340; border-radius: 10px; padding: 10px; background: #1b212a; }
 .detail-label { font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #a9b2bf; margin-bottom: 6px; }
-.detail-value { font-size: 14px; color: #e7eaef; line-height: 1.45; }
+.detail-value { font-size: 14px; color: #cdd5df; line-height: 1.45; }
 
 @media (max-width: 760px) {
   .app-shell {
@@ -1226,7 +1226,7 @@ body {
 
 .symbol-tab-price {
   font-size: 14px;
-  color: #e7eaef;
+  color: #cdd5df;
   font-family: 'IBM Plex Mono', monospace;
   font-weight: 700;
 }
@@ -1258,7 +1258,7 @@ body {
 
 .symbol-tab-v {
   font-size: 12px;
-  color: #e7eaef;
+  color: #cdd5df;
   text-align: right;
   font-family: 'IBM Plex Mono', monospace;
   justify-self: end;
@@ -1367,7 +1367,7 @@ body {
 
 .analysis-tab:hover {
   border-color: rgba(84,209,138,0.4);
-  color: #e7eaef;
+  color: #cdd5df;
 }
 
 .analysis-tab.active {
@@ -1453,7 +1453,7 @@ body {
 /* SR levels */
 .section-sub-title {
   font-size: 13px;
-  color: #e7eaef;
+  color: #cdd5df;
   font-family: 'IBM Plex Mono', monospace;
   margin-bottom: 8px;
   text-transform: uppercase;
@@ -1483,7 +1483,7 @@ body {
 .sr-level-chip.resistance { border-color: rgba(239,83,80,0.45); }
 
 .sr-level-type  { font-weight: 700; }
-.sr-level-price { color: #e7eaef; }
+.sr-level-price { color: #cdd5df; }
 .sr-level-dist  { color: var(--muted); }
 
 /* Strategy tab */
@@ -1516,7 +1516,7 @@ body {
 .strat-summary-name {
   font-size: 14px;
   font-weight: 600;
-  color: #e7eaef;
+  color: #cdd5df;
   margin-bottom: 6px;
 }
 
@@ -1564,7 +1564,7 @@ body {
 
 .strategy-desc {
   margin: 0 0 12px;
-  color: #e7eaef;
+  color: #cdd5df;
   font-size: 14px;
   line-height: 1.5;
 }
@@ -1632,7 +1632,7 @@ body {
   background: rgba(38,166,154,0.1);
   border: 1px solid rgba(38,166,154,0.35);
   font-size: 13px;
-  color: #e7eaef;
+  color: #cdd5df;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -1662,7 +1662,7 @@ body {
 
 .fund-block-title {
   font-size: 12px;
-  color: #e7eaef;
+  color: #cdd5df;
   font-family: 'IBM Plex Mono', monospace;
   text-transform: uppercase;
   letter-spacing: 0.6px;
@@ -1695,11 +1695,11 @@ body {
   font-family: 'IBM Plex Mono', monospace;
 }
 
-.fund-list li strong { color: #e7eaef; }
+.fund-list li strong { color: #cdd5df; }
 
 .ai-commentary {
   margin: 0;
-  color: #e7eaef;
+  color: #cdd5df;
   line-height: 1.55;
   font-size: 14px;
 }
@@ -1707,7 +1707,7 @@ body {
 .risk-flag {
   border: 1px solid rgba(239,83,80,0.4);
   background: rgba(239,83,80,0.08);
-  color: #e7eaef;
+  color: #cdd5df;
   border-radius: 999px;
   padding: 3px 10px;
   font-size: 12px;
@@ -2476,7 +2476,7 @@ body {
 
 /* Market desk: movement, timing and evidence at a glance. */
 .index-favourites {display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;}
-.index-favourites button,.heatmap-cell-foot button {background:#2b3340;color:#e7eaef;border:1px solid #6e7887;border-radius:6px;padding:5px 9px;cursor:pointer;}
+.index-favourites button,.heatmap-cell-foot button {background:#2b3340;color:#cdd5df;border:1px solid #6e7887;border-radius:6px;padding:5px 9px;cursor:pointer;}
 .index-favourites button[aria-pressed=true] {background:#4a5462;border-color:#92d9d2;}
 .index-favourites button:disabled {opacity:.5;cursor:not-allowed;}
 .index-summary {display:flex;justify-content:space-between;gap:14px;align-items:center;margin:8px 0;}
@@ -2498,7 +2498,7 @@ body {
 @media(max-width:700px){.dashboard-personal-row{grid-template-columns:1fr;} .index-summary strong{font-size:21px;} .index-other select{max-width:75%;}}
 
 .compact-view-tabs label {display:flex;align-items:center;gap:6px;font-size:13px;}
-.compact-view-tabs select {background:#2b3340;color:#e7eaef;border:1px solid #6e7887;border-radius:6px;padding:5px 8px;max-width:200px;}
+.compact-view-tabs select {background:#2b3340;color:#cdd5df;border:1px solid #6e7887;border-radius:6px;padding:5px 8px;max-width:200px;}
 .compact-view-tabs {flex-wrap:wrap;align-items:center;}
 .heatmap-company {font-size:13px;}
 .heatmap-cell .heatmap-cell-price {font-size:14px;}
@@ -2580,7 +2580,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid va
 /* T-284: chart click-to-focus (docs/reviews/2026-10/04-ui-ux.md section 5): 2 px accent outline + chip */
 .mia-chart.chart-focused, .mia-chart:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 .mia-chart-chip { position:absolute; top:6px; right:8px; z-index:5; padding:2px 8px; border-radius:10px; font-size:12px;
-  background:var(--surface-2, #1b212a); color:var(--text, #e7eaef); border:1px solid var(--accent); pointer-events:none; }
+  background:var(--surface-2, #1b212a); color:var(--text, #cdd5df); border:1px solid var(--accent); pointer-events:none; }
 
 /* T-339 density pass (docs/reviews/2026-10/17-ui-audit-athena.md): narrower rail, tighter nav, one-row tab bars,
    compact tables with tabular numerals. Overrides only; no logic. */

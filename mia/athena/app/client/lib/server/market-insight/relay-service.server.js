@@ -33,6 +33,10 @@ export function createMarketInsightRelayService({ backendUrl = () => serverBacke
       if (!body || typeof body !== 'object') {
         return { status: 502, body: insightRelayBadBodyDto() };
       }
+      // T-1137: on the dev stack's live mirror every answer says where it came from (honest data)
+      if (String(process.env.MARKETMIND_MARKET_SOURCE || '') === 'mirror') {
+        return { status: 200, body: { ...body, data_source: 'MIRRORED FROM PRODUCTION (read-only)' }, headers: { 'Cache-Control': 'no-store', 'X-MarketMind-Source': 'mirror' } };
+      }
       return { status: 200, body, headers: { 'Cache-Control': 'no-store' } };
     },
   };

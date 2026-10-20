@@ -36,14 +36,15 @@ test('T-1094 desk P&L values always show a sign and use result tones', async ({p
   await expect(realised).toHaveAttribute('data-dir', 'up');
   await expect(open).toHaveText('−₹50.00');
   await expect(open).toHaveAttribute('data-dir', 'down');
-  await expect(risk).toContainText('+₹0.00');
+  await expect(risk).toContainText(/(^|[^+])₹0\.00/);   // T-1129: zero has no sign
+  await expect(risk).not.toContainText('+₹0.00');
   await expect(risk).toHaveAttribute('data-dir', 'flat');
 
   amounts = {realised: -12, open: 0, risk: 42};
   await page.reload();
   await expect(realised).toHaveText('−₹12.00');
   await expect(realised).toHaveAttribute('data-dir', 'down');
-  await expect(open).toHaveText('+₹0.00');
+  await expect(open).toHaveText('₹0.00');   // T-1129: zero has no sign
   await expect(open).toHaveAttribute('data-dir', 'flat');
   await expect(risk).toContainText('+₹42.00');
   await expect(risk).toHaveAttribute('data-dir', 'up');

@@ -39,6 +39,14 @@ _cpus="$(nproc 2>/dev/null || echo 8)"
 _now="$(TZ=Asia/Kolkata date +%u%H%M)"
 GATE_MARKET_HOURS=0   # T-979: one market-hours test for every job that sizes itself (GATE_JOBS, the Docker builds)
 [ "${_now:0:1}" -le 5 ] && [ "${_now:1}" -ge 0815 ] && [ "${_now:1}" -lt 1545 ] && GATE_MARKET_HOURS=1
+# T-1132 (20 Oct, NSE holiday: the gate halved its slots and took 6m44s): a listed exchange holiday is not market hours.
+# Fail safe: an unreadable calendar or one for another year keeps the weekday rule.
+if [ "$GATE_MARKET_HOURS" = 1 ] && python3 - "$REPO/mia/config/market_calendar.json" "$(TZ=Asia/Kolkata date +%F)" <<'PY' 2>/dev/null
+import json, sys
+cal = json.load(open(sys.argv[1]))
+sys.exit(0 if str(cal.get("year")) == sys.argv[2][:4] and sys.argv[2] in cal.get("holidays", []) else 1)
+PY
+then GATE_MARKET_HOURS=0; fi
 if [ -z "${GATE_JOBS:-}" ]; then
   if [ "$GATE_MARKET_HOURS" = 1 ]; then GATE_JOBS=$(( _cpus / 2 ))
   else GATE_JOBS=$(( _cpus * 3 / 4 )); fi
@@ -111,11 +119,23 @@ run_timing() {   # name, directory, nprefix, prefix..., nfiles, files..., args..
   local nf="$1"; shift; local files=("${@:1:$nf}"); shift "$nf"
   local log; log="$(logname "$name").p2"; local f c code=5 tot_p
   : >"$log"
+  # T-1132 (owner 20 Oct: faster gate): up to GATE_TIMING_JOBS files (default 3) at once, still one process per file,
+  # with nothing else running (the phase starts after the parallel one); serial was 87 s of the 5m32s gate. Each file's
+  # exit code is written to its own file, and logs are appended in file order.
+  local par="${GATE_TIMING_JOBS:-3}" i=0 n
+  [ "$GATE_MARKET_HOURS" = 1 ] && par=1   # inside market hours keep the old serial order beside the live stack
   for f in "${files[@]}"; do
-    (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "${prefix[@]}" -m pytest "$f" "$@") >"$log.one" 2>&1; c=$?
-    cat "$log.one" >>"$log"
-    if [ "$c" != 0 ] && [ "$c" != 5 ]; then code="$c"; cp "$log.one" "$log.failed"
+    while [ "$(jobs -rp | wc -l)" -ge "$par" ]; do wait -n 2>/dev/null || true; done
+    ( (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "${prefix[@]}" -m pytest "$f" "$@") >"$log.one.$i" 2>&1; echo $? >"$log.rc.$i" ) &
+    i=$((i+1))
+  done
+  wait
+  for ((n = 0; n < i; n++)); do
+    c="$(cat "$log.rc.$n" 2>/dev/null || echo 1)"
+    cat "$log.one.$n" >>"$log"
+    if [ "$c" != 0 ] && [ "$c" != 5 ]; then code="$c"; cat "$log.one.$n" >>"$log.failed"
     elif [ "$c" = 0 ] && [ "$code" = 5 ]; then code=0; fi
+    cp "$log.one.$n" "$log.one"; rm -f "$log.one.$n" "$log.rc.$n"
   done
   # one summary line for the phase, in pytest's words, so the verdict line reads like a single run
   tot_p="$(grep -hoE '[0-9]+ passed' "$log" | awk '{s+=$1} END {print s+0}')"
@@ -267,7 +287,10 @@ WEB_ON=0; [ -x "$CLIENT_NM/.bin/vitest" ] && WEB_ON=1
 
 # --- Python suites, in src/ (long ones first)
 pysuite orch "orchestrator+replay" "$WORK/mia" orchestrator/tests 1 "$MIA_PY" -q -p no:cacheprovider
-[ "$WEB_ON" = 1 ] && job cliente2e 2 "$web_deps" "client e2e + visual regression" client_e2e
+# T-1132 (owner 20 Oct: faster gate): the client e2e + visual chain (~210 s at 4 workers) is the gate's critical path;
+# outside market hours it runs 6 Playwright workers on 3 slots (every spec is mocked with a fixed clock).
+if [ "$GATE_MARKET_HOURS" = 1 ]; then E2E_W=2; export PW_WORKERS=4; else E2E_W=3; export PW_WORKERS=6; fi
+[ "$WEB_ON" = 1 ] && job cliente2e "$E2E_W" "$web_deps" "client e2e + visual regression" client_e2e
 pysuite athena "athena" "$WORK/mia/athena/app/ai" tests 1 "$MIA_PY" -q -p no:cacheprovider -k "not native_windows"
 i=0
 # mia/tests contains JavaScript; its node/browser jobs below own that coverage.
@@ -438,7 +461,10 @@ FAIL_ORDER=(orch adr8 insight mia1 mia2 mia3 mia4 athena aiad vitest aiadbuild c
 # both next builds then the client e2e ~200 s, mutation floor ~95 s x 2 slots, aiad ~90 s, desk-reramp / alerts-fx ~45-70 s);
 # everything else keeps its table order behind them. Same jobs, only the start order changes.
 FIRST=(orch-plan ui-desk-v2-a-ui ui-desk-v2-b-ui ui-desk-v2-c-ui dockerimg clientbuild aiadbuild cliente2e
-       $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") orch mutation aiad ui-desk-reramp-ui ui-alerts-fx-ui)
+       $(seq -f 'orch-s%g' 1 "$GATE_ORCH_SHARDS") ops orch mutation aiad ui-desk-reramp-ui ui-alerts-fx-ui)
+# T-1132 (owner 20 Oct: faster gate): 'ops' (~50 s) was last in the queue and waited ~205 s for a slot, so it sat on the
+# critical path in front of the serial timing-sensitive phase (gate f4404c3e: 5m41s). It now starts right behind the
+# orchestrator shards.
 # The desk parts A and B hold the 1366 / 1920 cases, whose 4 ms render budget is a CPU-speed budget (T-883: the VM's
 # clocks, wall and thread CPU alike, stretch a 2.6 ms render to 5-7 ms under the gate's load; it failed both attempts of
 # a 17 Oct trial at load average 13). Two slots each keep a core free for them; the assertions are unchanged. Part C's

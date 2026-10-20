@@ -79,7 +79,8 @@ SYSTEM_LINKS = [
 DOCKER_PROBE_HOSTS = {
     "127.0.0.1:3000": "client:3000", "127.0.0.1:8001": "orchestrator:8001", "127.0.0.1:8002": "tracker:8002",
     "127.0.0.1:8004": "insight-data:8004", "127.0.0.1:3100": "host.docker.internal:3100",
-    "127.0.0.1:8766": "host.docker.internal:8766", "127.0.0.1:11434": "host.docker.internal:11434",
+    "127.0.0.1:8766": "aiad:8766",   # T-1128: AIAD runs in the stack (compose service aiad); its port is not published to the host
+    "127.0.0.1:11434": "host.docker.internal:11434",
 }
 DOCKER_LINK_PREFIXES = (
     ("http://127.0.0.1:3000/", "/"), ("http://127.0.0.1:8001/docs", "/mia-backend/orchestrator/docs"),

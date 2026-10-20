@@ -36,7 +36,8 @@ export function signedRupees(v) {
   if (!isNum(v)) return '—';
   return `${n(v) > 0 ? '+' : ''}${rupees(v)}`;
 }
-const signedDeskRupees = v => isNum(v) && n(v) === 0 ? `+${rupees(v)}` : signedRupees(v);
+// T-1129 (seen live 20 Oct): zero is a plain ₹0.00 (no sign; data-dir flat = neutral colour), never '+₹0.00'
+const signedDeskRupees = v => isNum(v) && n(v) === 0 ? rupees(0) : signedRupees(v);
 export const dir = v => (!isNum(v) ? 'flat' : n(v) > 0 ? 'up' : n(v) < 0 ? 'down' : 'flat');
 
 /** "HH:MM:SS" IST of an instant, '' when unreadable. */

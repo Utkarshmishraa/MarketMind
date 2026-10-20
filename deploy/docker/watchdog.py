@@ -34,7 +34,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PROJECT = "marketmind-local"
+PROJECT = "marketmind-prod"   # owner 20 Oct: stacks are prod and dev
 DATA_ROOT = ROOT / "local-data" / "docker"
 STATE_DIR = DATA_ROOT / "watchdog"
 DIAG_SERVICES = {"orchestrator"}          # services that get a stack dump + log capture before a restart
