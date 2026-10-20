@@ -359,3 +359,5 @@ coverage for the four older components, not a refresh to hide any existing layou
 
 T-1094 (19 Oct 2026): Dashboard screenshots change only where positive “From the desk” values now include the required leading + sign; all layout and fixture values stay unchanged.
 T-1057 Portfolio baselines updated after inspection: T-1095 replaces the allocation cards with a two-row Kite table and compact donut/legend; the five summary cards stay on one row. Only the 1366x768 and 1673x908 Portfolio captures changed.
+T-1092 (20 Oct 2026): refreshed the 28 page captures that display the shared status strip after Kite and mode chips
+changed to plain labels; inspected Dashboard and Trades examples, with fixture data and page layouts unchanged.

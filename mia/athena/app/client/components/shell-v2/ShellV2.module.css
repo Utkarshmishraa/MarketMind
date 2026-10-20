@@ -79,11 +79,11 @@
   font-size: 13px; color: var(--sh-mu); background: var(--sh-s2); white-space: nowrap; max-width: 100%; overflow-wrap: anywhere; }
 .pillReserve, .whyReserve { visibility: hidden; pointer-events: none; }
 .whyReserve { display: inline-block; flex: none; min-height: 24px; min-width: 24px; padding: 0 8px; }
-.pill[data-tone='ok'] { color: var(--sh-ok); background: var(--sh-okBg); }
-.pill[data-tone='action'] { color: var(--sh-act); background: var(--sh-actBg); border-color: var(--sh-actL); }
-.pill[data-tone='critical'] { color: var(--sh-crit); background: var(--sh-critBg); border-color: var(--sh-critL); font-weight: 600; }
-.pill[data-tone='decide'] { color: var(--sh-dec); background: var(--sh-decBg); border-color: var(--sh-decL); }
-.pill[data-tone='info'] { color: var(--sh-info); background: var(--sh-infoBg); }
+.pill[data-tone='ok'] { color: var(--ok); background: var(--okBg); }
+.pill[data-tone='action'] { color: var(--act); background: var(--actBg); border-color: var(--actL); }
+.pill[data-tone='critical'] { color: var(--crit); background: var(--critBg); border-color: var(--critL); font-weight: 600; }
+.pill[data-tone='decide'] { color: var(--dec); background: var(--decBg); border-color: var(--decL); }
+.pill[data-tone='info'] { color: var(--info); background: var(--infoBg); }
 .why { min-height: 24px; min-width: 24px; padding: 0 8px; border: 1px dashed var(--sh-line2); border-radius: 999px; background: transparent;
   color: var(--sh-mu); font: inherit; font-size: 12px; cursor: pointer; }
 .why:hover, .why[aria-expanded='true'] { color: var(--sh-tx); border-style: solid; }

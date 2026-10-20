@@ -309,7 +309,7 @@ for (const [width, height] of VISUAL_SIZES) {
 
 // T-839 (owner 16 Oct): the Kite chip counted the index-quote age (2-15 s, reset every poll), which read as a connection
 // timer restarting on every page. With the login time from /broker/kite/status it shows "since HH:MM", unchanged after a
-// page change and a reload.
+// page change and a reload. The shell now uses plain wording while keeping this login-time contract.
 test('T-839 Kite chip shows the login time and keeps it across pages', async ({page}) => {
   await open(page, 1366, 768);
   const since = new Date(NOW.getTime() - 2 * 3600_000).toISOString();
@@ -318,9 +318,9 @@ test('T-839 Kite chip shows the login time and keeps it across pages', async ({p
     body: JSON.stringify({connected: true, hasCredentials: true, connectedSince: since})}));
   await page.reload();
   const chip = page.locator('[data-chip="kite"]');
-  await expect(chip).toContainText(`since ${hhmm}`, {timeout: 30_000});
+  await expect(chip).toContainText(`Kite connected · ${hhmm}`, {timeout: 30_000});
   await page.goto('/news');
-  await expect(page.locator('[data-chip="kite"]')).toContainText(`since ${hhmm}`, {timeout: 30_000});
+  await expect(page.locator('[data-chip="kite"]')).toContainText(`Kite connected · ${hhmm}`, {timeout: 30_000});
 });
 
 // T-837 (owner 16 Oct): the account cash from risk-day is on the Trades page, with its read time.
