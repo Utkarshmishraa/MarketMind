@@ -238,8 +238,12 @@ export const TIMEFRAME_FOOTNOTE = '3m, 10m and 30m candles exist in Kite but are
  * Splits off the candle Kite is still building. Intraday: forming while now < candle start + interval. Day: today's
  * IST candle until the official close is known (`closeKnownMin`, from the schedule; unknown = still forming).
  */
+// T-1124 root cause: the main chart's full paint (ChartV2 setData of `closed`) took bars straight from here, so one bar
+// with a null/NaN price crashed lightweight-charts ('Value is null'). Only complete bars pass, for every paint.
+export const completeBar = c => Boolean(c) && Number.isFinite(c.time) && [c.open, c.high, c.low, c.close].every(v => v !== null && Number.isFinite(Number(v)));
+
 export function splitForming(candles, timeframe, nowSec, { closeKnownMin = null } = {}) {
-  const list = Array.isArray(candles) ? candles : [];
+  const list = (Array.isArray(candles) ? candles : []).filter(completeBar);
   if (!list.length) return { closed: [], forming: null, formingEnd: null };
   const last = list[list.length - 1];
   let forming = false, formingEnd = null;
