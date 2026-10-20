@@ -16,5 +16,5 @@ $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddHours(9).AddMin
 $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 4) -Hidden
 if ($PSCmdlet.ShouldProcess($name, 'Register (every 5 min)')) {
     Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
-    Write-Host "Registered '$name' every 5 min (measures 09:15-15:30 IST on trading days). Results: local-data\latency\<date>.jsonl" -ForegroundColor Green
+    Write-Host "Registered '$name' every 5 min (measures in the trading-day window only). Results: local-data\latency\<date>.jsonl" -ForegroundColor Green
 }
