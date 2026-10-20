@@ -68,6 +68,8 @@ export function bannerItems(effects, monitor, now) {
     const t = at.get(e.id);
     return {
       id: e.id, event: e.event, severity: e.severity, source: e.source, label: e.label, text: e.text,
+      // T-1115: alerts-fx sets a STOP_HIT's detail only after a trail ("Trailing stop reached: … · Trail history: …")
+      ...(e.event === 'STOP_HIT' && e.detail ? {trail: e.detail} : {}),
       contract: str(e.tradingsymbol || row?.tradingsymbol || e.symbol), symbol: e.symbol,
       stop: num(row?.current_stop ?? row?.stop), ltp: num(row?.ltp),
       ...(timestampAge(t, now).title ? {ageTitle: timestampAge(t, now).title} : {}),
@@ -82,7 +84,8 @@ export const ageLabel = (seconds, now = Date.now()) => Number.isFinite(seconds) 
 /** "contract · rule stop 184.00 reached · LTP 182.40 · 3 s · your decision" (design §5). */
 export function bannerLine(item) {
   const stop = price(item.stop);
-  const what = item.event === 'STOP_HIT' && stop ? `rule stop ${stop} reached`
+  const what = item.event === 'STOP_HIT' && item.trail ? item.trail
+    : item.event === 'STOP_HIT' && stop ? `rule stop ${stop} reached`
     : item.event === 'STOP_APPROACHING' && stop ? `stop ${stop} approaching` : item.label;
   return [item.contract, what, price(item.ltp) ? `LTP ${price(item.ltp)}` : null, ageLabel(item.ageS), 'your decision']
     .filter(Boolean).join(' · ');
