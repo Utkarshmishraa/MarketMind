@@ -167,9 +167,13 @@
     if (base && typeof base.sufficient === 'boolean') return !base.sufficient;
     return s.n < (base && num(base.min_n) ? base.min_n : BT_FT42_MIN_N);
   };
+  // 20 Oct gate (T-1119 cards): a stats block without t1_rate printed 'T1 NaN%', and a loss read '₹-128'; the T1 part is
+  // shown only when the rate is a number, and a loss per lot reads −₹128 (a gain stays ₹420)
+  const btT1 = s => (Number.isFinite(Number(s.t1_rate)) && s.t1_rate !== null ? ` · T1 ${Math.round(s.t1_rate * 100)}%` : '');
+  const btMoney = v => (num(v) && v < 0 ? `−₹${NF_MONEY.format(Math.abs(v))}` : money(v));
   const btStats = s => !(s && s.n) ? 'n 0'
-    : btTooFew(s) ? `too few trades to judge (n=${s.n}) · ${money(s.expectancy_rupees)}/lot`
-    : `n ${s.n} · T1 ${Math.round(s.t1_rate * 100)}% · ${money(s.expectancy_rupees)}/lot`;
+    : btTooFew(s) ? `too few trades to judge (n=${s.n}) · ${btMoney(s.expectancy_rupees)}/lot`
+    : `n ${s.n}${btT1(s)} · ${btMoney(s.expectancy_rupees)}/lot`;
   // T-278 / T-318 / T-335: server blockers (blocked_by LIQUIDITY_THIN / LIQUIDITY_NO_QUOTE / INVALID_LEVELS); no override.
   function approveBlockReason(item) {
     const codes = Array.isArray(item.blocked_by) ? item.blocked_by.filter(Boolean) : [];

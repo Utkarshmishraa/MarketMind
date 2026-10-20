@@ -13,7 +13,7 @@ const PW = process.env.PLAYWRIGHT_MODULE || '/opt/marketmind/mia/athena/app/clie
 const SHOTS = process.env.SHOTS || path.resolve(__dirname, '../../evidence/private/ui-review/observed');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const CTL = {mode: 'ok', tick: 0, extra: 0};
-const LABEL = 'UNPROVEN · watch only · not trackable';
+const LABEL = 'UNPROVEN · watch only · not proven yet';   // T-1048 (AT-14 wording)
 function sig(id, symbol, side, hhmm, entry, risk, status, closed, r, extra = {}) {
   const sign = side === 'CE' ? 1 : -1, stop = entry - sign * risk;
   const jit = status === 'RUNNING' ? Math.sin(CTL.tick * 1.1) * 0.2 : 0, rr = typeof r === 'number' ? +(r + jit).toFixed(2) : null;

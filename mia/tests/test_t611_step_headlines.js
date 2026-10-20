@@ -71,7 +71,8 @@ test('every step of every row kind: at most 4 headline facts, each a {k, v} pair
 test('idea to approve: Checks PASS, Backtest n= with UNPROVEN, 1 lot loses ... R all-in; premium unit kept; My trade and Outcome are chips', () => {
   const st = steps('q:25000');
   assert.match(fact(by(st, 'evidence'), 'Checks'), /^PASS 1\/1$/);
-  assert.match(fact(by(st, 'evidence'), 'Backtest'), /^n 101 · −₹128(\.00)?\/lot · UNPROVEN$/);
+  // T-1119: the card names the backtest's scope (symbol or idea family)
+  assert.match(fact(by(st, 'evidence'), 'Backtest'), /^symbol · n 101 · −₹128(\.00)?\/lot · UNPROVEN$/);
   assert.equal(by(st, 'evidence').headline.find(h => h.k === 'Backtest').tone, 'crit', 'a losing backtest is toned crit');
   // T-882: rupees all-in, no R; the Kite cash binds; no day-budget headline, the Kite cash instead
   assert.match(fact(by(st, 'risk'), '1 lot loses'), /^₹1,432\.90? all-in$/);
