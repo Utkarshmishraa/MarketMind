@@ -7,8 +7,8 @@
     - deploy\docker\.docker-context\<sha> build folders except the newest -KeepContexts (default 3)
     - local-data\gate-logs\<sha> and local-data\deploy-smoke\<sha> older than -KeepDays (default 7), always keeping the newest 5
     - WSL leftovers of gate / test runs in /tmp and /dev/shm older than 12 h
-  Never touches market data, local-data databases, snapshots or the archive outbox. Refuses on a weekday 09:00-15:45 IST
-  (the live stack and data capture share this PC) unless -Force. Appends one JSON line with disk before/after to
+  Never touches market data, local-data databases, snapshots or the archive outbox. Refuses on a trading day 08:45-15:45 IST
+  (holiday-aware MarketHoursHold.ps1; the live stack and data capture share this PC) unless -Force. Appends one JSON line with disk before/after to
   local-data\cleanup\cleanup.jsonl. -DryRun lists what would go and removes nothing.
 #>
 param(
@@ -21,8 +21,9 @@ param(
 $ErrorActionPreference = 'Continue'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $ist = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'India Standard Time')
-$weekday = $ist.DayOfWeek -notin @('Saturday', 'Sunday')
-$inSession = $weekday -and $ist.TimeOfDay -ge [TimeSpan]'09:00' -and $ist.TimeOfDay -lt [TimeSpan]'15:45'
+# the one holiday-aware market-hours rule (trading day per mia\config\market_calendar.json, 08:45-15:45 IST)
+. (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
+$inSession = (Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json')).Held
 if ($inSession -and -not $Force) { Write-Output "SKIP: market hours ($($ist.ToString('HH:mm')) IST); cleanup runs after the close"; exit 0 }
 
 $removed = New-Object System.Collections.Generic.List[string]

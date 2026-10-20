@@ -35,6 +35,7 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | 4 | A PowerShell helper prints nothing and returns a wrong exit code | a function's output becomes its return value | progress goes to `Write-Host` / `Out-Host` |
 | 5 | Message `"$sha: ..."` breaks parsing | `$name:` is read as a drive | write `${sha}:` |
 | 6 | `cleanup-check.sh` from WSL lists Codex worktrees as stale | their gitdir paths are `D:/...`, invisible to WSL | run it from Windows Git Bash; never `git worktree prune` from WSL |
+| 8 | `mm gate` refused on an NSE holiday morning | the runner checked weekdays only | it uses `deploy/docker/MarketHoursHold.ps1` (exchange calendar) |
 | 7 | Test results gone after a long WSL run | WSL shuts down when idle and `/dev/shm` is lost | copy results to a Windows path inside the same run |
 
 ## Which shell runs what

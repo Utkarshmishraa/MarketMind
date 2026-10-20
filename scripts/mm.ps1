@@ -32,8 +32,9 @@ function InWsl([string]$script, [string[]]$scriptArgs = @()) {
     return $LASTEXITCODE
 }
 function MarketHours {
-    $ist = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'India Standard Time')
-    return ($ist.DayOfWeek -notin @('Saturday', 'Sunday')) -and $ist.TimeOfDay -ge [TimeSpan]'08:15' -and $ist.TimeOfDay -lt [TimeSpan]'15:45'
+    # Known problem 8: a plain weekday check treated NSE holidays as trading days; use the one holiday-aware rule
+    . (Join-Path $repo 'deploy\docker\MarketHoursHold.ps1')
+    return (Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json')).Held
 }
 $lastGood = Join-Path $repo 'local-data\deploy-smoke\last-good.txt'
 function Smoke([string]$sha) {
