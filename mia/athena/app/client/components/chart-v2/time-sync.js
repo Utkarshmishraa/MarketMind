@@ -4,7 +4,7 @@
 // trader scrolls or zooms it; its own fit on load never does, so what the pair shows never depends on which chart's
 // candles arrived first (gate 20 Oct: two stable captures, 11 243 px apart). A chart that was just given a window ignores
 // the change event that comes back (the library may adjust the window by a bar, so it is not compared by value).
-const QUIET_MS = 250, ACTIVE_MS = 1500;
+const QUIET_MS = 250, ACTIVE_MS = 2000;   // a scroll or zoom counts as the trader's for 2 s
 const INPUT = ['pointerdown', 'wheel', 'touchstart', 'keydown'];
 
 export function createTimeSync({ now = () => Date.now() } = {}) {
