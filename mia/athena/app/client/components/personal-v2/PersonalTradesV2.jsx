@@ -155,7 +155,7 @@ function StatusPills({strip, demo, positionsError, now, reconcile, breakdown}) {
   return <div className={styles.reconcileContainer}><div className={styles.statusActs} role="group" aria-label="Status" data-testid="pt-status">
     <span className={styles.pill} data-testid="fills-sync" data-market={afterClose ? 'closed' : undefined} data-tone={strip.stale && !afterClose ? 'act' : undefined} title={syncTitle}>{syncLabel}</span>
     {strip.livePrices ? <span className={styles.pill} data-testid="live-prices" data-tone={afterClose ? undefined : strip.livePrices.delayed || strip.livePrices.stale ? 'act' : undefined} title={afterClose ? strip.marketTitle || 'market closed' : strip.livePrices.title || strip.livePrices.text}>{afterClose ? 'Prices: market closed' : strip.livePrices.text}</span> : null}
-    <button type="button" ref={button} aria-expanded={expanded} aria-controls={panelId} onClick={() => setExpanded(value => !value)} className={`${styles.pill} ${styles.reconcileButton}`} data-testid="reconcile-state" data-state={reconcile?.state || 'unavailable'} data-tone={reconcile?.state === 'mismatch' ? 'act' : undefined}
+    <button type="button" ref={button} aria-expanded={expanded} aria-controls={panelId} onClick={() => setExpanded(value => !value)} className={`${styles.pill} ${styles.reconcileButton}`} data-testid="reconcile-state" data-state={reconcile?.state || 'unavailable'} data-tone={reconcile?.state === 'match' ? 'ok' : ['unavailable', 'mismatch'].includes(reconcile?.state) || !reconcile ? 'act' : undefined}
       title={reconcile?.title || 'Kite positions not read yet.'}>{reconcile?.text || `Reconcile: ${UNAVAILABLE}`}</button>
     {demo ? <span className={styles.demo}>DEMO DATA</span> : null}
   </div>{expanded ? <section id={panelId} className={styles.reconcilePanel} aria-label="Kite versus MIA by contract" data-testid="reconcile-breakdown">
@@ -263,7 +263,6 @@ export function PersonalTradesView(props) {
       <span className={styles.grow} />
       <PageActs learn={learn} onLearn={onLearn} onTour={onTour} onSync={onSync} syncing={syncing} />
       {learn ? <button type="button" className={styles.btn} onClick={() => setGlossary(g => !g)} aria-expanded={glossary}>Glossary</button> : null}
-      <a className={styles.link} href="?pt=v1" aria-label="Current page" title="Back to the current Personal trades page (remembered in this browser)"></a>
     </nav>
     {view === 'trades' ? null : <StatusPills strip={strip} demo={demo} positionsError={errors.positions} now={now} reconcile={ctx?.kite} breakdown={ctx?.kiteBreakdown} />}
     {learn && glossary ? <Glossary onClose={() => setGlossary(false)} /> : null}
