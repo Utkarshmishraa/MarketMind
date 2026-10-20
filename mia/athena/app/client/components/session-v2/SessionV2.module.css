@@ -30,6 +30,9 @@
 .pill[data-tone='decide'] { color: var(--dec); border-color: var(--decL); background: var(--decBg); }
 .pill[data-tone='critical'] { color: var(--crit); border-color: var(--critL); background: var(--critBg); }
 .pill[data-tone='info'] { color: var(--info); background: var(--infoBg); }
+.machinePill { position: relative; }
+.machineInfoButton { border: 1px solid var(--line2); border-radius: 50%; padding: 0 4px; background: var(--s2); color: var(--mu); cursor: help; font-size: 11px; line-height: 16px; }
+.machineNote { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; width: min(320px, 80vw); padding: 8px 10px; border: 1px solid var(--line2); border-radius: 6px; background: var(--s3); color: var(--tx); box-shadow: 0 6px 18px rgba(0,0,0,.25); font-size: 12px; white-space: normal; }
 @media (min-width: 1100px) {
   /* Data arrival changes the failure list, not the controls' row. Reserve two
      readable summary lines instead of truncating all status pills to 210px. */
