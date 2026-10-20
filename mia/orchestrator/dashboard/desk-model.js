@@ -385,8 +385,9 @@
     const rNow = num(r.r_multiple_now) ? r.r_multiple_now : null;
     return baseRow({key: `pos:${r.key}`, lane: 'active', kind: 'position', src: r, positionId: String(r.position_id || r.key), symbol: r.tradingsymbol,
       exchange: r.exchange || 'NFO', token: r.instrument_token, ideaId: r.link?.idea_id || null, segment: r.exchange === 'NSE' ? 'STOCK' : 'FNO',
+      adoptableIdeaId: !r.link && Array.isArray(r.hint?.idea_ids) && r.hint.idea_ids.length === 1 ? r.hint.idea_ids[0] : null,
       sortAt: tsOf(r.opened_at || r.first_seen), carried, group: carried ? 'carried' : null, name: r.name || r.tradingsymbol || '—',
-    sub: `${r.link ? `MIA idea · ${ideaTimeLabel(linkedIdea, 'ACTIVE')}` : 'personal'} · ${num(r.lots) ? `${r.lots} lot` : num(r.quantity) ? `${r.quantity} qty` : ''}${r.opened_at ? ` · opened ${hhmm(r.opened_at)}` : ' · carried'} · LTP ${price(r.ltp)}${r.exit_value && /^BEST_/.test(r.exit_value.basis) ? ` · exit ${r.exit_value.side} ${price(r.exit_value.price)}` : ''}${closed ? ' · market closed' : stale ? ` · STALE as of ${asOf ? hhmm(asOf) : '?'}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)}` : ''}${r.price_delayed ? ' · delayed (Kite snapshot)' : r.price_live ? ' · live' : ''}`,
+      sub: `${r.link ? `MIA idea · ${r.link.adopted_after_entry ? 'adopted after entry · ' : ''}${ideaTimeLabel(linkedIdea, 'ACTIVE')}` : 'personal'} · ${num(r.lots) ? `${r.lots} lot` : num(r.quantity) ? `${r.quantity} qty` : ''}${r.opened_at ? ` · opened ${hhmm(r.opened_at)}` : ' · carried'} · LTP ${price(r.ltp)}${r.exit_value && /^BEST_/.test(r.exit_value.basis) ? ` · exit ${r.exit_value.side} ${price(r.exit_value.price)}` : ''}${closed ? ' · market closed' : stale ? ` · STALE as of ${asOf ? hhmm(asOf) : '?'}` : num(r.quote_age_seconds) ? ` · ${F.ageText(r.quote_age_seconds)}` : ''}${r.price_delayed ? ' · delayed (Kite snapshot)' : r.price_live ? ' · live' : ''}`,
       lvl: levelsLine([`avg ${price(r.avg_price)}`, num(stopNow) ? `SL ${price(stopNow)}` : (num(r.idea_stop?.stop) ? `NO STOP · idea SL ${price(r.idea_stop.stop)} (not yours)` : 'NO STOP'), `T1 ${num(positionTargets(r)[0]) ? price(positionTargets(r)[0]) : '—'}`]),
       // T-612 (Q3): no P&L figure on the desk; the row shows the Tracker's trade R now (how far towards target or stop)
       metric: num(rNow) ? rText(rNow) : 'R —', metricTone: stale ? 'stale' : num(rNow) ? (rNow > 0 ? 'up' : rNow < 0 ? 'down' : '') : '',
@@ -1511,7 +1512,11 @@
         headline: ideaHeadline({entry, stop, targets, facts, unit: c ? 'premium' : 'price', side, horizon: horizonOf(row.src, idea, c)}),
         ladder: {unit: c ? 'premium' : 'price', entry: num(entry) ? entry : null, stop: num(stop) ? stop : null, targets: (targets || []).filter(num).slice(0, 3),
           ltp: null, ltpLabel: null}});
-    } else if (kind === 'position') steps.push(NA(2, 'idea', 'Idea', `Personal trade; no MIA idea linked${row.src.hint ? ` · ${row.src.hint.note || 'matches an MIA idea'} (not approved)` : ''}.`, 'personal trade, no MIA idea'));
+    } else if (kind === 'position') {
+      const ideaStep = NA(2, 'idea', 'Idea', `Personal trade; no MIA idea linked${row.src.hint ? ` · ${row.src.hint.note || 'matches an MIA idea'} (not approved)` : ''}.`, 'personal trade, no MIA idea');
+      if (!readOnly && row.adoptableIdeaId) ideaStep.actions = [{id: 'adopt', label: 'Track with this plan', ideaId: row.adoptableIdeaId, positionId: row.positionId}];
+      steps.push(ideaStep);
+    }
     else if (watchKind) steps.push({n: 2, id: 'idea', title: 'Idea', state: 'done', chip: {text: 'INFORMATION ONLY', tone: 'info'}, lines: watchLines(row), notes: ['Information only: nothing to approve.'], actions: [],
       headline: watchLines(row).slice(0, 4)});
     else steps.push(NA(2, 'idea', 'Idea', 'No idea for this row.', 'none'));
@@ -1701,7 +1706,7 @@
         notes: [row.marketClosed ? `Market closed · last price ${price(r.ltp)} at the close; alerts resume at the next open.` : '', stale ? `Prices ${num(r.quote_age_seconds) ? Math.round(r.quote_age_seconds) : '?'} s old (limit ${src.monitor?.config?.quote_stale_seconds ?? '?'} s): stop/target alerts paused (the Tracker raises no price alert from a stale quote).` : '',
           r.broker_gtt?.status === 'AVAILABLE' ? `Broker GTT: ${(r.broker_gtt.triggers || []).map(t => `${words(t.label)} ${price(t.trigger)} · limit ${price(t.price)} · qty ${t.quantity}${t.covers_position ? '' : ' (partial)'}`).join(' / ')}. Broker triggers are separate from MIA rules; execution is not guaranteed.` : '',
           Array.isArray(r.early_exit?.active) && r.early_exit.active.length ? `Early-exit warning: ${r.early_exit.active[0].reason}. Review the position; this is not a stop.` : '',
-          r.link ? `Linked to MIA idea ${r.idea?.name || r.link.idea_id}.` : ''].filter(Boolean),
+          r.link ? `${r.link.adopted_after_entry ? 'Adopted after entry · ' : 'Linked to '}MIA idea ${r.idea?.name || r.link.idea_id}.` : ''].filter(Boolean),
         actions: [], bar: {stop, entry: r.avg_price, ltp: r.ltp, t1: t[0]},
         ladder: {unit: instrumentOf(row).kind === 'EQUITY' ? 'price' : 'premium', entry: num(r.avg_price) ? r.avg_price : null, stop: num(stop) ? stop : null, targets: t.filter(num).slice(0, 3),
           ltp: num(r.ltp) ? r.ltp : null, ltpLabel: stale ? 'LTP (STALE)' : 'LTP'},

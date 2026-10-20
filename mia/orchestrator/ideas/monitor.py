@@ -1029,7 +1029,10 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
             active.append({
                 "key": position["id"], "position_id": position["id"],
                 "source": "MIA_IDEA" if link else "PERSONAL",
-                "source_label": f"MIA idea · linked {'auto' if link['link_basis'] == 'AUTO_SYMBOL' else 'manual'}"
+                "source_label": ("MIA idea · adopted after entry" if link and any(
+                    event.get("to") == "ENTERED" and "adopted after entry" in str(event.get("note") or "").lower()
+                    for event in link.get("history") or []) else
+                    f"MIA idea · linked {'auto' if link['link_basis'] == 'AUTO_SYMBOL' else 'manual'}")
                 if link else "Personal",
                 "name": position.get("display_name") or position.get("tradingsymbol"),
                 "tradingsymbol": position.get("tradingsymbol"), "exchange": position.get("exchange"),
@@ -1069,7 +1072,10 @@ def _monitor_read(store, cfg: dict, now: datetime, rows, body: dict | None, pers
                 "opened_at_basis": position.get("opened_at_basis"), "status": position.get("status"),
                 "closing": closing,
                 "link": ({"link_id": link["link_id"], "idea_id": link["idea_id"], "basis": link["link_basis"],
-                          "entered_at": link["entered_at"], "attribution": link["attribution"]} if link else None),
+                          "entered_at": link["entered_at"], "attribution": link["attribution"],
+                          "adopted_after_entry": any(
+                              event.get("to") == "ENTERED" and "adopted after entry" in str(event.get("note") or "").lower()
+                              for event in link.get("history") or [])} if link else None),
                 "idea": _idea_summary(idea), "execution_comparison": execution_comparison(idea, position),
                 "hint": hint, "link_candidates": ambiguous.get(position["id"], []),
                 "idea_stop": inherited_idea_stop(position, link, links, ideas)})
