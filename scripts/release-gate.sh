@@ -39,6 +39,14 @@ _cpus="$(nproc 2>/dev/null || echo 8)"
 _now="$(TZ=Asia/Kolkata date +%u%H%M)"
 GATE_MARKET_HOURS=0   # T-979: one market-hours test for every job that sizes itself (GATE_JOBS, the Docker builds)
 [ "${_now:0:1}" -le 5 ] && [ "${_now:1}" -ge 0815 ] && [ "${_now:1}" -lt 1545 ] && GATE_MARKET_HOURS=1
+# T-1132 (20 Oct, NSE holiday: the gate halved its slots and took 6m44s): a listed exchange holiday is not market hours.
+# Fail safe: an unreadable calendar or one for another year keeps the weekday rule.
+if [ "$GATE_MARKET_HOURS" = 1 ] && python3 - "$REPO/mia/config/market_calendar.json" "$(TZ=Asia/Kolkata date +%F)" <<'PY' 2>/dev/null
+import json, sys
+cal = json.load(open(sys.argv[1]))
+sys.exit(0 if str(cal.get("year")) == sys.argv[2][:4] and sys.argv[2] in cal.get("holidays", []) else 1)
+PY
+then GATE_MARKET_HOURS=0; fi
 if [ -z "${GATE_JOBS:-}" ]; then
   if [ "$GATE_MARKET_HOURS" = 1 ]; then GATE_JOBS=$(( _cpus / 2 ))
   else GATE_JOBS=$(( _cpus * 3 / 4 )); fi
