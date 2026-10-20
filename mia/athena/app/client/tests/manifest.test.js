@@ -7,11 +7,11 @@ import manifest from '../app/manifest.js';
 const root = path.join(__dirname, '..');
 
 describe('web app manifest', () => {
-  it('is MarketMind, standalone, with one SVG icon that exists', () => {
+  it('is MarketMind, standalone, with the SVG icon (T-803: plus the 192 / 512 PNGs Chrome needs to install it)', () => {
     const m = manifest();
     expect(m.name).toBe('MarketMind');
     expect(m.display).toBe('standalone');
-    expect(m.icons).toEqual([{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml' }]);
+    expect(m.icons).toContainEqual({ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml' });
     expect(fs.existsSync(path.join(root, 'app', 'icon.svg'))).toBe(true);
   });
   it('registers no service worker', () => {
