@@ -134,7 +134,7 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   await activeGroup.scrollIntoViewIfNeeded();
   await expectInViewport(page, '[data-idea-group="active"] > summary', 'Chart active idea group');
   await expectScrollableBox(page, '[data-side="rail"]', 'Chart idea groups');
-  await expect(page.locator('[data-idea-group="active"] .railItem')).toBeVisible();
-  await expectInViewport(page, '[data-idea-group="active"] .railItem > small:last-of-type', 'Chart idea contract details');
+  await expect(activeGroup.locator('button')).toBeVisible();
+  await expectInViewport(page, '[data-idea-group="active"] button > small:last-of-type', 'Chart idea contract details');
   await expectNoDocumentOverflow(page, 'Charts');
 });
