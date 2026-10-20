@@ -26,7 +26,7 @@ VS Code (two log terminals) and the browsers. Manual: `wsl -u root -- marketmind
 | Athena API / Orchestrator / Tracker | 8000 / 8001 / 8002 | `mia-athena`, `mia-orchestrator`, `mia-tracker` |
 | MIA dashboard | 3000 | `mia-client` |
 | AIAD API / web | 8766 / 3100 | `aiad-api`, `aiad-web` |
-| Insight (Kite data) / Insight data API | 4173 / 8004 | `mia-insight`, `mia-insight-data` (T-143) |
+| Insight data API (Kite data) | 8004 | `mia-insight-data` (T-143; the :4173 Insight UI was retired 17 Oct, T-899) |
 | Ollama | 11434 | Windows app |
 
 Before 09:15 IST, in this order (each step is a button with its warning on **MIA → Session control**):

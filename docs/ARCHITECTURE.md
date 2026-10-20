@@ -28,7 +28,6 @@ access to that same app. Python services remain on private container networks; t
 | `mia-orchestrator` | 8001 | decision scheduler, NIFTY pipeline, idea engine (`orchestrator/ideas/`), risk + alert-quality gates (`ideas/risk_gate.py`, `risk.py`), approval inbox, alert budget/history/acks, early exit, picks, observed signals, provenance (`provenance.py`), desk dashboard (`orchestrator/dashboard/`) | place orders; read Athena's DB; import Athena packages |
 | `mia-tracker` | 8002 | trade lifecycle, personal trades from fills (`personal_trades.py`, `fills_basis.py`), personal stops (`/api/tracker/personal/positions/{id}/plan`), analytics (`/api/tracker/analytics`), risk-day | trade; approve signals |
 | `mia-insight-data` | 8004 | option chain, OI analytics, PCR per window, walls, max pain, buildup (`insight_data/`), minute snapshots | count as independent confirmation of Kite |
-| `mia-insight` | 4173 | Insight UI (Kite-built data) | treat Kite-built data as independent of Kite |
 | `mia-collector` | 8005 | signal engine (`signal_engine/`), observe-only | forward alerts |
 | `aiad-api` / `aiad-web` | 8766 / 3100 | AI runtime, routing, chat, knowledge; consumes MIA's public HTTP API only | approve or execute trades |
 | Notifier (`telegram_bot`) | 8003 | Telegram delivery | it is deferred, and forwarding is OFF |

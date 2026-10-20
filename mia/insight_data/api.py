@@ -55,8 +55,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     app.state.data, app.state.store, app.state.recorder, app.state.sources = data, store, recorder, sources
 
     from fastapi.middleware.cors import CORSMiddleware
-    app.add_middleware(CORSMiddleware, allow_origins=["http://127.0.0.1:4173", "http://localhost:4173",
-                                                      "http://127.0.0.1:3000", "http://localhost:3000"],
+    app.add_middleware(CORSMiddleware, allow_origins=["http://127.0.0.1:3000", "http://localhost:3000"],   # T-1144: the :4173 Insight UI is retired
                        allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
     from market_observability.client import configure, RequestTelemetry
     telemetry = configure("INSIGHT_DATA")
@@ -272,9 +271,9 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
     @app.websocket("/ws/live")
     async def live(ws: WebSocket):
-        # T-214: the Insight UI (:4173) tunnels this upgrade with its own Origin; any other foreign Origin -> 1008.
+        # T-214: a foreign Origin -> 1008. T-1144: the retired :4173 Insight UI is no longer an extra allowed origin.
         from market_observability.web_guard import refuse_cross_site_websocket
-        if await refuse_cross_site_websocket(ws, ("http://127.0.0.1:4173", "http://localhost:4173")):
+        if await refuse_cross_site_websocket(ws, ()):
             return
         await ws.accept()
         try:

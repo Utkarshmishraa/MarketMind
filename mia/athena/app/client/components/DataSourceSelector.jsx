@@ -144,7 +144,7 @@ export default function DataSourceSelector({compact = false}) {
     <div className={styles.full}>
       <p className={styles.detail}>
         MIA&apos;s Insight data service serves each data family from exactly one provider. Kite (through MIA&apos;s
-        Insight data service on :8004) is the default; the remote Insight server (:4173 reference, Fyers-backed) can serve
+        Insight data service on :8004) is the default; the remote Insight server (Fyers-backed; only when INSIGHT_REMOTE_BASE_URL is set) can serve
         index quotes, the option chain and candles. Every value MIA shows carries its provider.
       </p>
       {status}
