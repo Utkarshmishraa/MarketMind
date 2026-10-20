@@ -16,6 +16,14 @@ const PAGES = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insig
 
 (async () => {
   fs.mkdirSync(OUT, {recursive: true});
+  // 20 Oct (first prod/dev switchover): the container reported healthy before its port answered from WSL, so every page
+  // failed with ERR_CONNECTION_REFUSED and the deploy rolled back. Wait up to 90 s for the app to answer, then test.
+  const ready = Date.now() + 90000;
+  for (;;) {
+    try { const r = await fetch(BASE + '/dashboard', {signal: AbortSignal.timeout(5000)}); if (r.status < 500) break; } catch { /* not up yet */ }
+    if (Date.now() > ready) { console.log(`[FAIL] post-deploy smoke — ${BASE} did not answer within 90 s`); process.exit(1); }
+    await new Promise(r => setTimeout(r, 2000));
+  }
   const browser = await chromium.launch();
   const results = [];
   for (const p of PAGES) {
