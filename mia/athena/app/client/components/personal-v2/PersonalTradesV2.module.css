@@ -3,11 +3,11 @@
    blue/orange plus a sign. Targets: 32 px desktop controls, 44 px on coarse pointers and phones. */
 .root {
   --bg: #0e1116; --s1: #151a21; --s2: #1b212a; --s3: #232a35; --line: #2b3340; --line2: #6e7887;
-  --tx: #e7eaef; --mu: #a9b2bf; --dim: #8f99a8; --focus: #f6f0a0; --pri: #1f4f7a; --priL: #2f6da3;
+  --tx: #cdd5df; --mu: #a9b2bf; --dim: #8f99a8; --focus: #f6f0a0; --pri: #1f4f7a; --priL: #2f6da3;
   --up: #79b8ff; --down: #f0883e;
   --crit: #ff8a80; --critBg: #3b1c1e; --critL: #7a3236; --act: #f2b544; --actBg: #33290f; --actL: #5f4a1e;
   --dec: #c9b3ff; --decBg: #241a3a; --decL: #8a74c9; --info: #9aa9bd; --infoBg: #1e2530; --ok: #7fd8b4; --okBg: #13302a;
-  --learn: #bfe9d8; --learnBg: #132620; --learnL: #23463b; --demo: #f2d16b; --onDemo: #1a1300; --sel: #e7eaef;
+  --learn: #bfe9d8; --learnBg: #132620; --learnL: #23463b; --demo: #f2d16b; --onDemo: #1a1300; --sel: #cdd5df;
   background: var(--bg); color: var(--tx); font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 1.42;
   width: 100%; box-sizing: border-box; max-width: 1880px; margin: 0 auto; padding: 10px 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0;
   height: 100%; overflow: auto; position: relative;   /* T-607: contains absolutely placed children (visually hidden copy fields) */

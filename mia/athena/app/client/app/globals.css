@@ -8,7 +8,7 @@
   --surface-soft: #1b212a;
   --border: #2b3340;
   --border-strong: #6e7887;
-  --text: #e7eaef;
+  --text: #cdd5df;
   --muted: #a9b2bf;
   --accent: #2f6da3;
   --accent-ink: #ffffff;
@@ -16,7 +16,7 @@
   --chip-border: #2b3340;
   --chip-bg: #1b212a;
   --pill-bg: #1b212a;
-  --pill-text: #e7eaef;
+  --pill-text: #cdd5df;
   --buy-bg: rgba(121, 184, 255, 0.14);
   --buy-text: #79b8ff;
   --sell-bg: rgba(240, 136, 62, 0.14);

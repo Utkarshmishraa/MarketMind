@@ -369,3 +369,4 @@ unavailability now appears in each chip's title instead of a repeated explanatio
 the chart data and layout are unchanged.
 T-1109 (20 Oct 2026): update the two T-1018 Performance captures because they share the
 folded cards; secondary rows now remain closed and no content hides behind card scrollbars.
+T-1087 (20 Oct 2026): add fixed-clock Dashboard and Insight captures after softening the shared dark text tokens; card layout and result/health colours are unchanged.

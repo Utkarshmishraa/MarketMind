@@ -4,7 +4,7 @@
   display: flex; flex-direction: column; height: 100dvh; min-height: 0; overflow: hidden;
   --shell-header-height: 39px; --shell-footer-height: 30px;
   --sh-bg: #0e1116; --sh-s1: #151a21; --sh-s2: #1b212a; --sh-s3: #232a35; --sh-line: #2b3340; --sh-line2: #6e7887;
-  --sh-tx: #e7eaef; --sh-mu: #a9b2bf; --sh-dim: #8f99a8; --sh-focus: #f6f0a0; --sh-pri: #1f4f7a; --sh-priL: #2f6da3;
+  --sh-tx: #cdd5df; --sh-mu: #a9b2bf; --sh-dim: #8f99a8; --sh-focus: #f6f0a0; --sh-pri: #1f4f7a; --sh-priL: #2f6da3;
   --sh-crit: #ff8a80; --sh-critBg: #3b1c1e; --sh-critL: #7a3236; --sh-act: #f2b544; --sh-actBg: #33290f; --sh-actL: #5f4a1e;
   --sh-dec: #c9b3ff; --sh-decBg: #241a3a; --sh-decL: #8a74c9; --sh-info: #9aa9bd; --sh-infoBg: #1e2530;
   --sh-ok: #7fd8b4; --sh-okBg: #13302a; --sh-learn: #bfe9d8; --sh-learnBg: #132620; --sh-learnL: #23463b;
