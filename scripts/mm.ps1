@@ -56,7 +56,7 @@ function Deploy([string]$sha, [string]$service) {
 function DeployWithSmoke([string]$sha, [string]$service) {
     $prev = if (Test-Path -LiteralPath $lastGood) { (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim() } else { '' }
     Deploy $sha $service
-    for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' marketmind-local-client-1) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }
+    for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' marketmind-web 2>$null)   # T-972 name -eq 'healthy') { break }; Start-Sleep -Seconds 3 }
     if ((Smoke $sha) -eq 0) { Say "DEPLOYED $sha and smoke PASSED"; return 0 }
     if ($prev -and $prev -ne $sha) { Say "smoke FAILED on ${sha}: rolling back to last good $prev"; Deploy $prev $service; [void](Smoke $prev); return 1 }
     Say "smoke FAILED on $sha and no earlier good SHA is recorded: check local-data\deploy-smoke\$sha"; return 1

@@ -123,7 +123,7 @@ docker ps --format "{{.Names}} {{.Status}}"
 ## Backtest (scheduler container; never during market hours)
 
 ```powershell
-docker exec marketmind-local-scheduler-1 sh -c "cd /opt/mia && python -m batch_scheduler.cli run --job backtest_run --force-session <YYYY-MM-DD>"
+docker exec marketmind-jobs sh -c "cd /opt/mia && python -m batch_scheduler.cli run --job backtest_run --force-session <YYYY-MM-DD>"
 ```
 - About 20 minutes with 3 workers. Editing the ideas / strategies / costs / validation / risk / backtest config or
   `mia/replay_lab/backtest/gate_store.py` makes the results stale until this rebuild.

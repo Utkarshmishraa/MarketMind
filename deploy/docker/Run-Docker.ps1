@@ -152,10 +152,12 @@ if (-not $resolvedRole -and (Test-Path -LiteralPath $liveMachinesFile)) {
 $env:MARKETMIND_ROLE = $resolvedRole
 # T-1137: the stack's identity: separate images, port, role and market-data source for the dev stack
 if ($Stack -eq 'dev') {
+    $env:MARKETMIND_NAME_PREFIX = 'marketmind-dev'   # T-972: containers marketmind-dev-web, -decisions, ...
     $env:MARKETMIND_ROLE = 'dev'; $env:MARKETMIND_IMAGE_TAG = 'devstack'; $env:MARKETMIND_WEB_PORT = '3400'; $env:MARKETMIND_MARKET_SOURCE = 'replay'
     if ($Action -in @('up', 'build') -and $Service.Count -eq 0) { $Service = $DevServices }
     if (@($Service | Where-Object { $_ -notin $DevServices })) { throw "T-1137: the dev stack runs only $($DevServices -join ', ')" }
 } else {
+    $env:MARKETMIND_NAME_PREFIX = 'marketmind'       # T-972: containers marketmind-web, -server, -decisions, -trades, ...
     $env:MARKETMIND_IMAGE_TAG = 'dev'; $env:MARKETMIND_WEB_PORT = '3300'; $env:MARKETMIND_MARKET_SOURCE = 'kite'
 }
 $requiredDataDirs = @(
@@ -271,7 +273,7 @@ try {
         # T-1133 (owner 20 Oct: Playwright on every deployment): read-only smoke of the live pages once the web app is
         # healthy. scripts/mm.ps1 runs its own smoke (with rollback) and sets MM_SMOKE_BY_CALLER so it runs once.
         if ($env:MM_SMOKE_BY_CALLER -ne '1') {
-            for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' "$Project-client-1" 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }
+            for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' "$($env:MARKETMIND_NAME_PREFIX)-web" 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }
             $wslRepo = '/mnt/' + $repoRoot.Substring(0, 1).ToLower() + ($repoRoot.Substring(2) -replace '\\', '/')
             & wsl.exe -d Ubuntu-22.04 -u root -- bash "$wslRepo/scripts/wsl-run.sh" "$wslRepo/scripts/post-deploy-smoke.sh" $sha.Substring(0, 8) "http://127.0.0.1:$($env:MARKETMIND_WEB_PORT)" | Out-Host
             if ($LASTEXITCODE -ne 0) { $smokeFailed = $true; Write-Host "POST-DEPLOY SMOKE FAILED for $($sha.Substring(0, 8)): see local-data\deploy-smoke; roll back with scripts\mm.ps1 deploy <last good sha>" -ForegroundColor Red }
