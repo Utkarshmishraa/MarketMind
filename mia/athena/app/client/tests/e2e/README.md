@@ -382,3 +382,5 @@ services, from a fixed SIMULATED reading so the capture never depends on when th
 T-1141 gate follow-up (20 Oct 2026): Session research tools, paired chart panes, Insight drawers and broker stop/target
 captures refreshed for the same top-bar move and the Charts toolbar menus; inspected Session tools 1366, paired panes 1366 and
 broker risk 390: fixture data unchanged.
+T-1143 follow-up (20 Oct 2026): the System capture is the release gate's own rendering (clean copy of HEAD); my first
+refresh came from a test copy without mia/deploy, so the ban-list check lacked its 'next automatic try 17:30' line.
