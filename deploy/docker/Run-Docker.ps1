@@ -22,7 +22,7 @@ param(
     [switch]$AllowInSession,
     [string]$Now = '',
     # T-1137 (owner 20 Oct: "localhost for you and production docker build for me to debug"): 'dev' is a second, separate
-    # stack: project marketmind-dev, web on 127.0.0.1:3400, data in local-data\docker-dev, image tag 'devstack' (never
+    # stack: project marketmind-dev, web on 127.0.0.1:3400, data in local-data\docker-dev, image tag 'dev' (never
     # production's images), MARKETMIND_ROLE=dev so the server refuses Kite login/keys/token exchange (T-490), no scheduler
     # and no AIAD. Its market data is REPLAY by default (owner decision 20 Oct; no second Kite key).
     [ValidateSet('prod', 'dev')]
@@ -33,7 +33,7 @@ param(
     [switch]$ReseedReplay
 )
 $DevServices = @('client', 'athena', 'orchestrator', 'tracker', 'insight-data', 'signal-engine')
-$Project = if ($Stack -eq 'dev') { 'marketmind-dev' } else { 'marketmind-local' }
+$Project = if ($Stack -eq 'dev') { 'marketmind-dev' } else { 'marketmind-prod' }   # owner 20 Oct: stacks are prod and dev
 
 $ErrorActionPreference = 'Stop'
 # ── T-1130: market data capture keeps running through any deploy during the session (one hold rule, MarketHoursHold.ps1) ──
@@ -157,12 +157,12 @@ $env:MARKETMIND_ROLE = $resolvedRole
 # T-1137: the stack's identity: separate images, port, role and market-data source for the dev stack
 if ($Stack -eq 'dev') {
     $env:MARKETMIND_NAME_PREFIX = 'marketmind-dev'   # T-972: containers marketmind-dev-web, -decisions, ...
-    $env:MARKETMIND_ROLE = 'dev'; $env:MARKETMIND_IMAGE_TAG = 'devstack'; $env:MARKETMIND_WEB_PORT = '3400'; $env:MARKETMIND_MARKET_SOURCE = 'replay'
+    $env:MARKETMIND_ROLE = 'dev'; $env:MARKETMIND_IMAGE_TAG = 'dev'; $env:MARKETMIND_WEB_PORT = '3400'; $env:MARKETMIND_MARKET_SOURCE = 'replay'
     if ($Action -in @('up', 'build') -and $Service.Count -eq 0) { $Service = $DevServices }
     if (@($Service | Where-Object { $_ -notin $DevServices })) { throw "T-1137: the dev stack runs only $($DevServices -join ', ')" }
 } else {
-    $env:MARKETMIND_NAME_PREFIX = 'marketmind'       # T-972: containers marketmind-web, -server, -decisions, -trades, ...
-    $env:MARKETMIND_IMAGE_TAG = 'dev'; $env:MARKETMIND_WEB_PORT = '3300'; $env:MARKETMIND_MARKET_SOURCE = 'kite'
+    $env:MARKETMIND_NAME_PREFIX = 'marketmind-prod'  # T-972: containers marketmind-prod-web, -server, -decisions, -trades, ...
+    $env:MARKETMIND_IMAGE_TAG = 'prod'; $env:MARKETMIND_WEB_PORT = '3300'; $env:MARKETMIND_MARKET_SOURCE = 'kite'
 }
 $requiredDataDirs = @(
     'client-cache', 'athena-state', 'athena-candles', 'insight-session',
@@ -202,7 +202,7 @@ Push-Location $PSScriptRoot
 try {
     $dockerArgs = @('compose', '--project-name', $Project, '--file', 'compose.yaml')
     if ($Stack -eq 'dev' -and $Mirror) {
-        if (-not (& docker network ls --filter 'name=^marketmind-local_backend$' --format '{{.Name}}')) { throw 'T-1137: -Mirror needs the production stack running (network marketmind-local_backend)' }
+        if (-not (& docker network ls --filter 'name=^marketmind-prod_backend$' --format '{{.Name}}')) { throw 'T-1137: -Mirror needs the production stack running (network marketmind-prod_backend)' }
         $dockerArgs += @('--file', 'compose.dev-mirror.yaml')
         Write-Host 'Dev stack market data: MIRRORED read-only from production (no Kite key here).' -ForegroundColor Cyan
     }
@@ -258,6 +258,17 @@ try {
             Set-Content -LiteralPath $maintenance -Value "deploy $sha" -Encoding utf8
             & docker @dockerArgs build @Service
             if ($LASTEXITCODE -ne 0) { throw 'docker compose build failed' }
+            # Owner 20 Oct ("we should have prod and dev"): the first production deploy under the new name stops the old
+            # 'marketmind-local' project (built first, so the gap is only the restart; data folders are bind mounts and
+            # unchanged, nothing is deleted), then starts 'marketmind-prod'. A one-service hotfix waits for that deploy.
+            if ($Stack -eq 'prod') {
+                $legacy = @(& docker ps -aq --filter 'label=com.docker.compose.project=marketmind-local')
+                if ($legacy) {
+                    if ($Service.Count -gt 0) { throw "The old 'marketmind-local' stack is still running: do one full deploy (no -Service) outside market hours to switch to 'marketmind-prod'." }
+                    Write-Host "Switching from the old 'marketmind-local' project to 'marketmind-prod' (same data folders)." -ForegroundColor Yellow
+                    & docker compose --project-name marketmind-local --file compose.yaml down --remove-orphans 2>&1 | Out-Null
+                }
+            }
             if ($Service.Count -gt 0) {
                 $dockerArgs += @('up', '--detach', '--no-build', '--no-deps') + $Service
                 Write-Host "Recreating only: $($Service -join ', '); the other services keep their running version." -ForegroundColor Yellow

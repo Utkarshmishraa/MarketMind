@@ -26,7 +26,7 @@ param(
     [Parameter(ParameterSetName = 'Backup')][switch]$IncludeSecrets,
     # For a second internal disk folder or tests; a backup on the source drive does not survive that drive failing.
     [Parameter(ParameterSetName = 'Backup')][switch]$AllowSameDrive,
-    [Parameter(ParameterSetName = 'Backup')][string]$ProjectName = 'marketmind-local',
+    [Parameter(ParameterSetName = 'Backup')][string]$ProjectName = 'marketmind-prod',
     [Parameter(ParameterSetName = 'Backup')][switch]$Yes,
     [Parameter(ParameterSetName = 'Verify', Mandatory = $true)][string]$Verify
 )

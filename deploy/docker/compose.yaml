@@ -1,7 +1,7 @@
-name: marketmind-local
+name: marketmind-prod   # owner 20 Oct: stacks are prod and dev
 
 x-python-defaults: &python-defaults
-  image: marketmind-local/python-api:${MARKETMIND_IMAGE_TAG:-dev}
+  image: marketmind/python-api:${MARKETMIND_IMAGE_TAG:-prod}
   build:
     context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
     dockerfile_inline: |
@@ -48,8 +48,8 @@ x-python-defaults: &python-defaults
 
 services:
   client:
-    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind}-web   # T-972: says what it does
-    image: marketmind-local/client:${MARKETMIND_IMAGE_TAG:-dev}
+    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-web   # T-972: says what it does
+    image: marketmind/client:${MARKETMIND_IMAGE_TAG:-prod}
     build:
       context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
       dockerfile_inline: |
@@ -131,7 +131,7 @@ services:
     logging: *bounded-logging
 
   athena:
-    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind}-server   # T-972: says what it does
+    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-server   # T-972: says what it does
     <<: *python-defaults
     command: [uvicorn, src.app_factory:create_app, --factory, --host, 0.0.0.0, --port, "8000"]
     environment:
@@ -202,7 +202,7 @@ services:
     logging: *bounded-logging
 
   orchestrator:
-    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind}-decisions   # T-972: says what it does
+    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-decisions   # T-972: says what it does
     <<: *python-defaults
     command: [uvicorn, orchestrator.main:app, --host, 0.0.0.0, --port, "8001", --timeout-graceful-shutdown, "3"]
     environment:
@@ -270,7 +270,7 @@ services:
     logging: *bounded-logging
 
   tracker:
-    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind}-trades   # T-972: says what it does
+    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-trades   # T-972: says what it does
     <<: *python-defaults
     command: [uvicorn, trade_tracker.api:create_app, --factory, --host, 0.0.0.0, --port, "8002"]
     environment:
@@ -298,7 +298,7 @@ services:
     logging: *bounded-logging
 
   insight-data:
-    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind}-market-data   # T-972: says what it does
+    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-market-data   # T-972: says what it does
     <<: *python-defaults
     command: [uvicorn, insight_data.api:create_app, --factory, --host, 0.0.0.0, --port, "8004"]
     environment:
@@ -339,9 +339,9 @@ services:
     logging: *bounded-logging
 
   signal-engine:
-    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind}-live-signals   # T-972: says what it does
+    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-live-signals   # T-972: says what it does
     <<: *python-defaults
-    image: marketmind-local/signal-engine:${MARKETMIND_IMAGE_TAG:-dev}
+    image: marketmind/signal-engine:${MARKETMIND_IMAGE_TAG:-prod}
     build: &signal-engine-build
       context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/mia
       dockerfile_inline: |
@@ -409,10 +409,10 @@ services:
   # T-762 (C-04): the after-close batches, F&O ban list and live-session recorder (the WSL systemd timers) for
   # Docker on any host. batch_scheduler.loop runs each job as a child process on the timers' schedule.
   scheduler:
-    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind}-jobs   # T-972: says what it does
+    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-jobs   # T-972: says what it does
     <<: *python-defaults
     # The signal-engine image (runtime + pyarrow/duckdb): nightly jobs read the engine's Parquet bars (T-780).
-    image: marketmind-local/signal-engine:${MARKETMIND_IMAGE_TAG:-dev}
+    image: marketmind/signal-engine:${MARKETMIND_IMAGE_TAG:-prod}
     build: *signal-engine-build
     command: [python, -m, batch_scheduler.loop]
     environment:
@@ -499,8 +499,8 @@ services:
   # published port; MIA reaches it as http://aiad:8766 with a client token, and only its bearer-token service routes
   # accept the Host name 'aiad' (browser routes stay loopback). The model runs in Ollama on the Windows host GPU.
   aiad:
-    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind}-ai   # T-972: says what it does
-    image: marketmind-local/aiad:${MARKETMIND_IMAGE_TAG:-dev}
+    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-ai   # T-972: says what it does
+    image: marketmind/aiad:${MARKETMIND_IMAGE_TAG:-prod}
     build:
       context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/aiad
       dockerfile_inline: |
@@ -561,8 +561,8 @@ services:
   # It is only a client of the aiad service: its server-side proxy reads AIAD's session token from the aiad data
   # folder (mounted read-only, same uid 10001) and the browser never sees it.
   aiad-web:
-    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind}-ai-web   # T-972: says what it does
-    image: marketmind-local/aiad-web:${MARKETMIND_IMAGE_TAG:-dev}
+    container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-ai-web   # T-972: says what it does
+    image: marketmind/aiad-web:${MARKETMIND_IMAGE_TAG:-prod}
     build:
       context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/aiad/apps/web
       dockerfile_inline: |
