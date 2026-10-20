@@ -47,6 +47,10 @@ test('T-1080 Accounts and imports leaves Kite expiry and setup on the Kite tab',
   await systemTabs.getByRole('link', {name: /Accounts/}).click();
   await expect(page.locator('main[data-system-view="accounts"]')).toBeVisible();
   await systemTabs.getByRole('link', {name: 'Kite, rules and data'}).click();
-  await expect(page.locator('[data-viewer="owner"] main')).toContainText('Session expiry: 06:00 IST the next day');
-  await expect(settingsTabs.getByRole('button', {name: /Kite/})).toHaveAttribute('aria-current', 'true');
+  // the final, settled state must be Kite (selected AND shown); the old code settles on Rules and never passes
+  await expect(async () => {
+    await expect(page).toHaveURL(/view=settings/, {timeout: 1000});
+    await expect(settingsTabs.getByRole('button', {name: /Kite/})).toHaveAttribute('aria-current', 'true', {timeout: 1000});
+    await expect(page.locator('[data-viewer="owner"] main')).toContainText('Session expiry: 06:00 IST the next day', {timeout: 1000});
+  }).toPass({timeout: 15_000});
 });
