@@ -10,7 +10,7 @@ import { ChartDrawer, GlossaryCard, Info, Pill, Seg, Term, TourBanner } from './
 import { TOUR } from './teach';
 import {
   DRAWERS, QUESTIONS, atmEntry, expiryInfo, frozenInfo, isDemoSource, istDate, lotSizeOf, nextListedExpiry,
-  previousTradingDay, requestPlan, shortDate, wallsSummary,
+  keepLastIndices, previousTradingDay, requestPlan, shortDate, wallsSummary,
 } from './model';
 import InsightHeader from '../InsightHeader';
 import AtmSignalsTable from '../AtmSignalsTable';
@@ -77,7 +77,9 @@ export default function MarketInsightV2({ initial = {}, renderers = DEFAULT_REND
   const config = usePoll(o => fetchContextConfig(o), 'context-config', 300000);
   const catalogue = usePoll(() => loadInstrumentCatalogue(), 'instrument-catalogue', 300000);
   const session = usePoll(() => insightApi.session(), 'session', 15000);
-  const indices = usePoll(() => insightApi.indices(), 'indices', 5000);
+  // T-1139: a refresh that misses an index price keeps the last good row (no blank-and-back flicker)
+  const lastIndices = useRef(null);
+  const indices = usePoll(async () => (lastIndices.current = keepLastIndices(lastIndices.current, await insightApi.indices())), 'indices', 5000);
   const provider = usePoll(() => insightApi.providerStatus(), 'provider', 30000);
   const oi = usePoll(() => insightApi.oiAnalytics(symbol), `oi|${symbol}`, 5000);
   const atm = usePoll(() => insightApi.atmSignals(), 'atm', 5000);
