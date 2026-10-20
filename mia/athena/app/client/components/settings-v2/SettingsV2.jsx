@@ -54,10 +54,6 @@ export default function SettingsV2({config}) {
     // The request token never stays in the address bar, on this page either (local or tailnet).
     const {token} = consumeRequestToken(window);
     setLearn(readLearn());
-    // T-1080 root cause (gate 20 Oct): the view is replaced as the System navigation finishes, and a section chosen just
-    // before that was lost (back to Rules). The chosen section lives in the address, so a fresh view restores it.
-    const fromUrl = new URLSearchParams(window.location.search).get('section');
-    if (SECTIONS.some(([, id]) => id === fromUrl)) setSection(fromUrl);
     try {
       const raw = localStorage.getItem('kite_oauth_result');
       if (raw) { localStorage.removeItem('kite_oauth_result'); setNotice(String(JSON.parse(raw)?.message || '')); }
@@ -93,10 +89,7 @@ export default function SettingsV2({config}) {
   return (
     <SettingsV2View config={config} now={now} learn={learn}
       onLearn={() => { setLearn(v => { writeLearn(!v); return !v; }); }}
-      section={section} onSection={id => {
-        setSection(id);
-        try { const url = new URL(window.location.href); url.searchParams.set('section', id); window.history.replaceState(window.history.state, '', url); } catch { /* address bar optional */ }
-      }} kite={kite} budget={budget} overview={overview} sources={sources}
+      section={section} onSection={setSection} kite={kite} budget={budget} overview={overview} sources={sources}
       accounts={accounts} notice={notice} onChanged={load} />
   );
 }
