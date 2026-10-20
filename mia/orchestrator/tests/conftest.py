@@ -98,3 +98,11 @@ def pytest_runtest_teardown(item, nextitem):
     if _RISK_GATE_LOAD_CONFIG and not genuine:
         risk_gate.load_config = _RISK_GATE_LOAD_CONFIG[0]
         raise AssertionError(f"{item.nodeid} replaced risk_gate.load_config without restoring it; use monkeypatch.setattr")
+
+
+@pytest.fixture(autouse=True)
+def _no_annotation_config_cache(monkeypatch):
+    """Owner 20 Oct: the Desk caches its annotation config for 30 s in service; tests change config between reads."""
+    from orchestrator.ideas import router as ideas_router
+    monkeypatch.setattr(ideas_router, "ANNOT_CONFIG_TTL", 0.0)
+    ideas_router._ANNOT_CONFIG.update(value=None, at=0.0)

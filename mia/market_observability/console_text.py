@@ -16,7 +16,7 @@ LEVEL = {'DEBUG': 'DEBUG', 'INFO': 'INFO', 'WARNING': 'WARN', 'ERROR': 'ERROR', 
 
 # The frequent events (live logs, 20 Oct) in plain words; {name} is filled from the message's key=value pairs.
 PHRASES = {
-    'monitor_build_slow': 'Desk list was slow to build: {total_s} s',
+    'monitor_build_slow': 'Desk refresh took {total_s} s (target under 1 s)',
     'premarket_plan_source_unavailable': 'Pre-market plan: a source is unavailable',
     'side_store_migration': 'Database: side store migrated',
     'schema_bootstrap_started': 'Database: checking tables',
@@ -30,6 +30,8 @@ PHRASES = {
     'gap_detected': 'Market data gap found: {symbols} symbols, {minutes} minutes (refilling)',
     'ws_reconnected': 'Kite live feed reconnected after {gap_seconds} s',
 }
+STAGE_WORDS = {'build': 'building the list', 'annotate': 'checking each idea', 'quote_feed': 'reading quotes',
+               'render': 'preparing the page'}
 _EVENT = re.compile(r'^([a-z][a-z0-9_]+)(?:\s+(.*))?$', re.S)
 _KV = re.compile(r'([A-Za-z_][\w.]*)=("[^"]*"|\S+)')
 
@@ -46,6 +48,13 @@ def sentence(message: str, event: str | None = None) -> str:
     name = event or (m.group(1) if m else None)
     rest = (m.group(2) or '') if m and (event is None or m.group(1) == event) else ('' if event and message == event else message)
     pairs = dict((k, v.strip('"')) for k, v in _KV.findall(rest))
+    if name == 'monitor_build_slow' and pairs:   # owner 20 Oct: say which part of the Desk refresh was slow
+        stages = {k: float(v) for k, v in pairs.items() if k not in ('total_s', 'view', 'segment') and '.' not in k
+                  and re.fullmatch(r'[0-9.]+', v)}
+        if stages:
+            worst = max(stages, key=stages.get)
+            return (f"Desk refresh took {pairs.get('total_s', '?')} s (target under 1 s); slowest part: "
+                    f"{STAGE_WORDS.get(worst, worst.replace('_', ' '))} {stages[worst]:.2f} s")
     if name in PHRASES:
         try:
             text = PHRASES[name].format(**pairs)
