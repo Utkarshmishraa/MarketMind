@@ -119,11 +119,23 @@ run_timing() {   # name, directory, nprefix, prefix..., nfiles, files..., args..
   local nf="$1"; shift; local files=("${@:1:$nf}"); shift "$nf"
   local log; log="$(logname "$name").p2"; local f c code=5 tot_p
   : >"$log"
+  # T-1132 (owner 20 Oct: faster gate): up to GATE_TIMING_JOBS files (default 3) at once, still one process per file,
+  # with nothing else running (the phase starts after the parallel one); serial was 87 s of the 5m32s gate. Each file's
+  # exit code is written to its own file, and logs are appended in file order.
+  local par="${GATE_TIMING_JOBS:-3}" i=0 n
+  [ "$GATE_MARKET_HOURS" = 1 ] && par=1   # inside market hours keep the old serial order beside the live stack
   for f in "${files[@]}"; do
-    (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "${prefix[@]}" -m pytest "$f" "$@") >"$log.one" 2>&1; c=$?
-    cat "$log.one" >>"$log"
-    if [ "$c" != 0 ] && [ "$c" != 5 ]; then code="$c"; cp "$log.one" "$log.failed"
+    while [ "$(jobs -rp | wc -l)" -ge "$par" ]; do wait -n 2>/dev/null || true; done
+    ( (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "${prefix[@]}" -m pytest "$f" "$@") >"$log.one.$i" 2>&1; echo $? >"$log.rc.$i" ) &
+    i=$((i+1))
+  done
+  wait
+  for ((n = 0; n < i; n++)); do
+    c="$(cat "$log.rc.$n" 2>/dev/null || echo 1)"
+    cat "$log.one.$n" >>"$log"
+    if [ "$c" != 0 ] && [ "$c" != 5 ]; then code="$c"; cat "$log.one.$n" >>"$log.failed"
     elif [ "$c" = 0 ] && [ "$code" = 5 ]; then code=0; fi
+    cp "$log.one.$n" "$log.one"; rm -f "$log.one.$n" "$log.rc.$n"
   done
   # one summary line for the phase, in pytest's words, so the verdict line reads like a single run
   tot_p="$(grep -hoE '[0-9]+ passed' "$log" | awk '{s+=$1} END {print s+0}')"
