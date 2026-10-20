@@ -5,7 +5,7 @@ import { orchestratorBaseUrl } from '@/lib/backend-transport';
 import s from './MarketInsightV2.module.css';
 import ContextBand from './ContextBand';
 import { OiTable, QUESTION_VIEWS } from './Questions';
-import OiLadder, { ladderRows } from './OiLadder';
+import OiLadder from './OiLadder';
 import { ChartDrawer, GlossaryCard, Info, Pill, Seg, Term, TourBanner } from './parts';
 import { TOUR } from './teach';
 import {
@@ -200,8 +200,10 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
       {!demoView.show ? <div className={s.banner} data-tone="warn" role="status" data-testid="no-live-data"><strong>NO LIVE DATA</strong><span className={s.grow}>{demoView.empty}</span></div> : <>
       <ContextBand ctx={ctx} open={ui.bandWhy} onWhy={actions.setBandWhy} onTerm={actions.openTerm} tour={tourTarget === 'band'} />
 
-      {/* T-895: with no strikes the ladder collapses to one line above the panel and the panel takes the width (audit L5) */}
-      <div className={s.main} data-testid="mi-content-row" data-ladder={ladderRows(oiData).length ? 'open' : 'collapsed'}>
+      {/* T-1145 RECURRING root cause (owner 20 Oct: clicking indices one by one, "the section expands and shrinks again"): with
+          no strikes (loading a new index, or an index without OI) the ladder used to collapse and the panel took the full
+          width, so every card re-flowed (CLS 0.55 live). The two columns are fixed; the ladder says why it is empty inside its column. */}
+      <div className={s.main} data-testid="mi-content-row">
         <OiLadder ctx={ctx} />
         <div className={s.questionPanel} data-testid="mi-panel">
           {/* T-608: every question is a visible tab (a wrapping grid, never a sideways rail); arrow keys, Home and End move between them */}

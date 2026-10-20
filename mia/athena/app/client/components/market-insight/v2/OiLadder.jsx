@@ -1,4 +1,5 @@
 'use client';
+import { useRef } from 'react';
 import s from './MarketInsightV2.module.css';
 import { Fresh, Info } from './parts';
 import { cardState, lotsText } from './model';
@@ -41,8 +42,15 @@ export function spotPosition(rows, spot) {
 
 export default function OiLadder({ ctx }) {
   const { data, lotSize, frozen, baselineText, staleAfter } = ctx;
-  const oi = data.oi?.data || null;
   const st = cardState(data.oi, ctx);
+  // T-1145 RECURRING (owner 20 Oct: "oi ladder disappears for some secs" when another index is picked): while the next
+  // index's OI loads, the last ladder stays drawn, dimmed and labelled, instead of a blank column; only an index that
+  // really has no OI shows the reason
+  const keep = useRef(null);
+  const fresh = data.oi?.data || null;
+  let oi = fresh, switching = '';
+  if (ladderRows(fresh).length) keep.current = { oi: fresh, symbol: ctx.symbol };
+  else if (st.kind === 'LOADING' && keep.current) { oi = keep.current.oi; switching = ctx.symbol || 'the next index'; }
   const rows = ladderRows(oi);
   const head = (
     <div className={s.ladderHead}>
@@ -53,14 +61,17 @@ export default function OiLadder({ ctx }) {
         Largest OI ≠ support or resistance: OI shows where contracts are open, not who holds them. ΔOI on hover: {oi?.change_basis || baselineText}.
       </Info>
       <span className={s.grow} />
-      <Fresh st={st} data={oi} staleAfter={staleAfter} />
+      {switching ? <span className={s.ladderSwitching} role="status">loading {switching}…</span> : <Fresh st={st} data={oi} staleAfter={staleAfter} />}
     </div>
   );
   if (!rows.length) {
     return (
-      <section className={`${s.visualPanel} ${s.ladder}`} data-collapsed="true" aria-label="Open interest ladder" data-testid="mi-ladder">
+      <section className={`${s.visualPanel} ${s.ladder}`} data-empty={st.kind === 'LOADING' ? 'loading' : 'unavailable'} aria-label="Open interest ladder" data-testid="mi-ladder">
         {head}
-        <p className={s.ladderGone}>OI UNAVAILABLE · {st.kind === 'LOADING' ? 'loading' : st.detail || 'no strikes in the OI payload'}</p>
+        <div className={s.ladderEmpty} role="status">
+          {st.kind === 'LOADING' ? <span>Loading open interest…</span>
+            : <p className={s.ladderGone}>OI UNAVAILABLE · {st.detail || 'no strikes in the OI payload'}</p>}
+        </div>
       </section>
     );
   }
@@ -80,7 +91,8 @@ export default function OiLadder({ ctx }) {
     );
   };
   return (
-    <section className={`${s.visualPanel} ${s.ladder}`} aria-label="Open interest ladder" data-testid="mi-ladder" data-stale={['STALE', 'UNAVAILABLE', 'UNCHECKED'].includes(st.kind) || undefined}>
+    <section className={`${s.visualPanel} ${s.ladder}`} aria-label="Open interest ladder" data-testid="mi-ladder" data-switching={switching || undefined}
+      data-stale={switching || ['STALE', 'UNAVAILABLE', 'UNCHECKED'].includes(st.kind) || undefined}>
       {head}
       <div className={s.ladderCols} aria-hidden="true"><span>CE OI (L)</span><span>strike</span><span>PE OI (L)</span></div>
       <div className={s.ladderBody} data-viz="oi-ladder" role="img" aria-label={`OI ladder: ${rows.length} strikes, calls left, puts right`} style={{ gridTemplateRows: `repeat(${rows.length}, minmax(0, 1fr))` }}>

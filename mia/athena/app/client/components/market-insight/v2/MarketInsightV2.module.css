@@ -47,6 +47,7 @@
 .ladderTrack > em { position: absolute; top: -2px; font: 400 var(--fs-meta)/16px var(--mono); font-style: normal; color: var(--dim); }
 .ladderTrack[data-side='CE'] > em { left: 0; } .ladderTrack[data-side='PE'] > em { right: 0; }
 .ladder[data-stale] .ladderTrack > i { opacity: 0.35; }
+.ladderSwitching { flex: none; font-size: var(--fs-meta); color: var(--act); white-space: nowrap; }
 .spotLine { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--tx); pointer-events: none; }
 .spotLine > span { position: absolute; left: 0; top: -8px; font: 600 var(--fs-meta)/16px var(--mono); color: var(--tx); background: var(--s1); padding: 0 4px; border-radius: 3px; }
 .ladderLegend { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 12px; font: 400 var(--fs-meta)/16px var(--sans); color: var(--dim); }
@@ -170,6 +171,10 @@
 /* T-895: labels are never cut: a long card title wraps instead of an ellipsis */
 .mcardTitle { margin: 0; font: 600 var(--fs-meta)/16px var(--sans); letter-spacing: 0.05em; text-transform: uppercase; color: var(--dim); min-width: 0; overflow-wrap: anywhere; }
 .answerCard .mcardTitle { font: 700 var(--fs-body)/20px var(--sans); letter-spacing: 0; text-transform: none; color: var(--tx); white-space: normal; }
+/* T-1145 RECURRING: the answer title wraps to a second line or not depending on the freshness chip's words (24 <-> 40 px);
+   its header reserves both lines, so the card never changes height (the full title stays readable) */
+.answerCard .mcardHead { min-height: 40px; }
+.mcardHead > [data-fresh] { flex: none; white-space: nowrap; }
 .answerCard { gap: 8px; flex: 0 0 auto; }
 .colA > .mcard + .mcard, .detail > .mcard + .mcard { overflow: auto; }
 .mcard { flex-shrink: 0; }
@@ -363,10 +368,9 @@
   .questionPanel { min-width: 0; min-height: 0; overflow: hidden; }
   .visualPanel { display: flex; flex-direction: column; gap: 6px; }
   .visualTitle { margin: 0; font-size: 12px; letter-spacing: .07em; color: var(--dim); text-transform: uppercase; }
-  /* T-895: the ladder's 21 rows share the column height; collapsed (no OI) it is one line above a full-width panel */
+  /* T-895: the ladder's 21 rows share the column height. T-1145: with no strikes the column keeps its size (no re-flow) */
   .ladderBody { flex: 1 1 0; }
-  .main[data-ladder='collapsed'] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .main[data-ladder='collapsed'] > .ladder { flex-direction: row; align-items: center; gap: 8px; max-height: 48px; }
+  .ladderEmpty { flex: 1 1 0; display: grid; place-items: center; text-align: center; color: var(--dim); font-size: var(--fs-meta); padding: 8px; }
   .questionPanel { display: flex; flex-direction: column; gap: 6px; container-type: inline-size; }
   /* T-608: every question is a visible button: 3 x 2 grid, one row of 6 when the panel is wide enough; never a sideways rail */
   .rail { position: static; flex: 0 0 auto; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; overflow: visible; background: transparent; border: 0; border-radius: 0; }

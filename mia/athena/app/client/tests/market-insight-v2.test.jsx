@@ -510,11 +510,14 @@ describe('T-608 question tabs, compact tables and liquidity visuals', () => {
     expect(html).toMatch(/data-spot-line="true" style="top:[\d.]+%"/);
     expect(text(html)).toContain('spot 25,010.5');
     expect(text(html)).toContain('Largest OI ≠ support or resistance');
-    // no OI: one line, never a blank panel
+    // no OI: the reason inside the ladder's own column, never a blank panel and never a re-flowed page (T-1145)
     const gone = view({ data: { oi: { data: null, error: 'HTTP 503', loading: false } } });
-    expect(gone).toContain('data-collapsed="true"');
-    expect(gone).toContain('data-ladder="collapsed"');
+    expect(gone).toContain('data-empty="unavailable"');
+    expect(gone).not.toMatch(/data-ladder=|data-collapsed=/);
     expect(text(gone)).toContain('OI UNAVAILABLE · HTTP 503');
+    const loading = view({ data: { oi: { data: null, error: '', loading: true } } });
+    expect(loading).toContain('data-empty="loading"');
+    expect(text(loading)).toContain('Loading open interest…');
   });
 
   it('Q1 and Q2 tables fit: lots and ΔOI merged into fewer columns, units still named', () => {
