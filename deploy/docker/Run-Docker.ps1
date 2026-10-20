@@ -299,7 +299,8 @@ try {
             $check = (& docker exec $scheduler sh -c 'cd /opt/mia && python -m replay_lab.backtest.stale_check' 2>&1 | Select-Object -Last 1)
             Write-Host "Backtest: $check" -ForegroundColor Cyan
             if ($LASTEXITCODE -eq 3) {
-                & docker exec -d $scheduler sh -c 'cd /opt/mia && python -m replay_lab.backtest.stale_check --rebuild >> /opt/mia/replay_lab/data/reports/backtest_rebuild.log 2>&1'
+                # owner 20 Oct (jobs ~200% CPU after each deploy): lowest priority and one worker, so the live services always win
+                & docker exec -d $scheduler sh -c 'cd /opt/mia && MIA_BACKTEST_WORKERS=1 nice -n 19 python -m replay_lab.backtest.stale_check --rebuild >> /opt/mia/replay_lab/data/reports/backtest_rebuild.log 2>&1'
                 Write-Host 'Backtest rebuild started if the market is closed (log: replay-data/reports/backtest_rebuild.log).' -ForegroundColor Cyan
             }
         }
