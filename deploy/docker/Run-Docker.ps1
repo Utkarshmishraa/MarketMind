@@ -311,7 +311,7 @@ try {
         if ($env:MM_SMOKE_BY_CALLER -ne '1') {
             for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' "$($env:MARKETMIND_NAME_PREFIX)-web" 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }
             $wslRepo = '/mnt/' + $repoRoot.Substring(0, 1).ToLower() + ($repoRoot.Substring(2) -replace '\\', '/')
-            & wsl.exe -d Ubuntu-22.04 -u root -- bash "$wslRepo/scripts/wsl-run.sh" "$wslRepo/scripts/post-deploy-smoke.sh" $sha.Substring(0, 8) "http://127.0.0.1:$($env:MARKETMIND_WEB_PORT)" | Out-Host
+            & wsl.exe -d Ubuntu-22.04 -u root -- bash "$wslRepo/scripts/wsl-run.sh" "$wslRepo/scripts/post-deploy-smoke.sh" $sha.Substring(0, 8) "http://127.0.0.1:$($env:MARKETMIND_WEB_PORT)" $(if ($Service.Count -eq 0 -or $Service -contains 'client') { $sha.Substring(0, 8) } else { 'none' }) | Out-Host
             if ($LASTEXITCODE -ne 0) { $smokeFailed = $true; Write-Host "POST-DEPLOY SMOKE FAILED for $($sha.Substring(0, 8)): see local-data\deploy-smoke; roll back with scripts\mm.ps1 deploy <last good sha>" -ForegroundColor Red }
         }
     }

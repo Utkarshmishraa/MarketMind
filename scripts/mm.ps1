@@ -40,8 +40,9 @@ function MarketHours {
     return (Get-MarketHoursHold -CalendarFile (Join-Path $repo 'mia\config\market_calendar.json')).Held
 }
 $lastGood = Join-Path $repo 'local-data\deploy-smoke\last-good.txt'
-function Smoke([string]$sha) {
-    $code = InWsl 'scripts/post-deploy-smoke.sh' @($sha)
+function Smoke([string]$sha, [string]$stamp = '') {
+    if (-not $stamp) { $stamp = $sha }   # 'none': the web app was not part of this deploy, its stamp is not checked
+    $code = InWsl 'scripts/post-deploy-smoke.sh' @($sha, 'http://127.0.0.1:3300', $stamp)
     if ($code -eq 0 -and $sha) { New-Item -ItemType Directory -Force -Path (Split-Path $lastGood) | Out-Null; Set-Content -LiteralPath $lastGood -Value $sha -Encoding ascii }
     return $code
 }
@@ -59,7 +60,8 @@ function DeployWithSmoke([string]$sha, [string]$service) {
     $prev = if (Test-Path -LiteralPath $lastGood) { (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim() } else { '' }
     Deploy $sha $service
     for ($i = 0; $i -lt 40; $i++) { if ((& docker inspect -f '{{.State.Health.Status}}' marketmind-prod-web 2>$null) -eq 'healthy') { break }; Start-Sleep -Seconds 3 }   # T-972 name
-    if ((Smoke $sha) -eq 0) { Say "DEPLOYED $sha and smoke PASSED"; return 0 }
+    $stamp = if (-not $service -or $service -eq 'client') { $sha } else { 'none' }
+    if ((Smoke $sha $stamp) -eq 0) { Say "DEPLOYED $sha and smoke PASSED"; return 0 }
     if ($prev -and $prev -ne $sha) { Say "smoke FAILED on ${sha}: rolling back to last good $prev"; Deploy $prev $service; [void](Smoke $prev); return 1 }
     Say "smoke FAILED on $sha and no earlier good SHA is recorded: check local-data\deploy-smoke\$sha"; return 1
 }

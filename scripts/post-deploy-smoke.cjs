@@ -11,6 +11,9 @@ const {chromium} = require('playwright');
 const arg = (name, dflt) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : dflt; };
 const BASE = arg('base', 'http://127.0.0.1:3300');
 const SHA = (arg('sha', '') || '').slice(0, 8);
+// 20 Oct: a one-service hotfix (e.g. the Desk service) leaves the web app's build stamp as it was; the caller passes
+// --stamp none so the stamp is checked only when the web app itself was deployed
+const STAMP = (arg('stamp', SHA) || '').slice(0, 8);
 const OUT = arg('out', path.join(__dirname, '..', 'local-data', 'deploy-smoke', SHA || 'latest'));
 const PAGES = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/system', '/portfolio'];
 
@@ -39,7 +42,7 @@ const PAGES = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insig
       await page.waitForLoadState('networkidle', {timeout: 15000}).catch(() => r.warnings.push('network still busy after 15 s'));
       const text = await page.locator('body').innerText();
       if (text.trim().length < 200) r.fails.push(`almost empty page (${text.trim().length} chars)`);
-      if (SHA && p === '/dashboard' && !(await page.content()).includes(SHA.slice(0, 7))) r.fails.push(`build stamp is not ${SHA.slice(0, 7)}`);
+      if (STAMP && STAMP !== 'none' && p === '/dashboard' && !(await page.content()).includes(STAMP.slice(0, 7))) r.fails.push(`build stamp is not ${STAMP.slice(0, 7)}`);
       await page.screenshot({path: path.join(OUT, `${p.slice(1).replace(/\W+/g, '-')}.png`)});
     } catch (e) {
       r.fails.push(`load: ${String(e.message || e).split('\n')[0].slice(0, 200)}`);
