@@ -351,3 +351,6 @@ slate metric surfaces and amber caution text. legacy-settings-1366x768 and -1673
 show the actual Broker Connections component on shared slate surfaces, muted text and
 blue account action; UTF-8 punctuation and icon render correctly. These are new baseline
 coverage for the four older components, not a refresh to hide any existing layout diff.
+
+T-1109 (20 Oct 2026): update the two T-1018 Performance captures because they share the
+folded cards; secondary rows now remain closed and no content hides behind card scrollbars.
