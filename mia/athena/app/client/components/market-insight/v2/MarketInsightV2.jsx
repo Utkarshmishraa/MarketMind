@@ -10,7 +10,7 @@ import { ChartDrawer, GlossaryCard, Info, Pill, Seg, Term, TourBanner } from './
 import { TOUR } from './teach';
 import {
   DRAWERS, QUESTIONS, atmEntry, expiryInfo, frozenInfo, isDemoSource, istDate, lotSizeOf, nextListedExpiry,
-  keepLastIndices, previousTradingDay, requestPlan, shortDate, wallsSummary,
+  keepLastIndices, keepLastList, previousTradingDay, requestPlan, shortDate, wallsSummary,
 } from './model';
 import InsightHeader from '../InsightHeader';
 import AtmSignalsTable from '../AtmSignalsTable';
@@ -81,11 +81,14 @@ export default function MarketInsightV2({ initial = {}, renderers = DEFAULT_REND
   const lastIndices = useRef(null);
   const indices = usePoll(async () => (lastIndices.current = keepLastIndices(lastIndices.current, await insightApi.indices())), 'indices', 5000);
   const provider = usePoll(() => insightApi.providerStatus(), 'provider', 30000);
-  const oi = usePoll(() => insightApi.oiAnalytics(symbol), `oi|${symbol}`, 5000);
-  const atm = usePoll(() => insightApi.atmSignals(), 'atm', 5000);
+  // T-1139: last good payload per poll key, so an empty refresh never collapses a panel (never across symbols)
+  const lastGood = useRef({});
+  const keepList = (key, listKey) => next => (lastGood.current[key] = keepLastList(lastGood.current[key], next, listKey));
+  const oi = usePoll(() => insightApi.oiAnalytics(symbol).then(keepList(`oi|${symbol}`, 'strike_comparison')), `oi|${symbol}`, 5000);
+  const atm = usePoll(() => insightApi.atmSignals().then(keepList('atm', 'data')), 'atm', 5000);
   const smartMoney = usePoll(() => insightApi.smartMoney(symbol), `sm|${symbol}`, 5000);
   const chainOn = on('market/option-chain');
-  const chain = usePoll(() => (chainOn ? insightApi.optionChain(symbol) : off()), `chain|${symbol}|${chainOn}`, chainOn ? 5000 : 0);
+  const chain = usePoll(() => (chainOn ? insightApi.optionChain(symbol).then(keepList(`chain|${symbol}`, 'strikes')) : off()), `chain|${symbol}|${chainOn}`, chainOn ? 5000 : 0);
   const decisionOn = on('signals/decision');
   const decision = usePoll(() => (decisionOn ? insightApi.decision(symbol) : off()), `dec|${symbol}|${decisionOn}`, decisionOn ? 5000 : 0);
 

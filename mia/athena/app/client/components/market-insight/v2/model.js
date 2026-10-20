@@ -422,3 +422,15 @@ export function keepLastIndices(prev, next) {
   if (vix !== next.vix || breadth !== next.breadth) kept += 1;
   return kept ? { ...next, indices: rows, vix, breadth, refresh_gap: `${kept} value(s) kept from the last refresh` } : { ...next, indices: rows };
 }
+
+/**
+ * T-1139 (owner 20 Oct: "insight page has lot of flicker issues"): the same rule for the other panels. A refresh whose
+ * main list (OI strikes, ATM signal rows, option-chain strikes) comes back empty keeps the last good payload of the SAME
+ * key (symbol), marked with refresh_gap, instead of collapsing the panel until the next good refresh.
+ */
+export function keepLastList(prev, next, listKey) {
+  if (!next || typeof next !== 'object' || !prev || typeof prev !== 'object') return next;
+  const had = Array.isArray(prev[listKey]) && prev[listKey].length > 0;
+  const has = Array.isArray(next[listKey]) && next[listKey].length > 0;
+  return had && !has ? { ...prev, refresh_gap: `${listKey} came back empty: last values kept` } : next;
+}

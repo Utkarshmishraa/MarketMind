@@ -24,3 +24,19 @@ describe('T-1139 keepLastIndices', () => {
     expect(keepLastIndices(null, { indices: [] })).toEqual({ indices: [] });
   });
 });
+
+import { keepLastList } from '../components/market-insight/v2/model';
+
+describe('T-1139 keepLastList (OI, ATM signals, option chain)', () => {
+  const prev = { atm_strike: 25000, strike_comparison: [{ strike: 25000, ce_oi: 1 }] };
+  it('an empty main list keeps the last good payload and marks it', () => {
+    const out = keepLastList(prev, { atm_strike: 25000, strike_comparison: [] }, 'strike_comparison');
+    expect(out.strike_comparison).toEqual(prev.strike_comparison);
+    expect(out.refresh_gap).toMatch(/last values kept/);
+  });
+  it('a non-empty refresh and a first load pass through unchanged', () => {
+    const next = { strike_comparison: [{ strike: 25050, ce_oi: 2 }] };
+    expect(keepLastList(prev, next, 'strike_comparison')).toBe(next);
+    expect(keepLastList(undefined, { strike_comparison: [] }, 'strike_comparison')).toEqual({ strike_comparison: [] });
+  });
+});

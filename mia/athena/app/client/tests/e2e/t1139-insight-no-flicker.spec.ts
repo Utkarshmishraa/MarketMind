@@ -7,7 +7,9 @@ import * as F from '../market-insight-fixtures.js';
 // in place: no element of the Index move view may be torn down and rebuilt, and no card may change size, between polls.
 
 let tick = 0;
-let flaky = false;   // second test: every other refresh fails or comes back empty, as when Kite quotes are slow (T-1104)
+let flaky = false;
+let flakyOi = false;   // third test: the OI strike list comes back empty on alternate refreshes
+let oiTick = 0;   // second test: every other refresh fails or comes back empty, as when Kite quotes are slow (T-1104)
 const moved = (base: number) => Math.round((base + tick * 1.25) * 100) / 100;
 
 async function mockInsight(page: Page) {
@@ -32,7 +34,10 @@ async function mockInsight(page: Page) {
     return route.fulfill(json(body));
   });
   await page.route('**/api/market-insight/fyers/status*', route => route.fulfill(json(F.PROVIDER)));
-  await page.route('**/api/market-insight/oi/analytics/NIFTY*', route => route.fulfill(json(F.OI)));
+  await page.route('**/api/market-insight/oi/analytics/NIFTY*', route => {
+    oiTick += 1;
+    return route.fulfill(json(flakyOi && oiTick % 2 === 0 ? {...F.OI, strike_comparison: [], timeline: []} : F.OI));
+  });
   await page.route('**/api/market-insight/signals/atm-signals*', route => route.fulfill(json(F.ATM)));
   await page.route('**/api/market-insight/signals/smart-money/NIFTY*', route => route.fulfill(json(F.SMART_MONEY)));
   await page.route('**/api/market-insight/signals/decision/NIFTY*', route => route.fulfill(json(F.DECISION)));
@@ -40,14 +45,14 @@ async function mockInsight(page: Page) {
   await page.route('**/api/market-insight/confluence/NIFTY*', route => route.fulfill(json(F.CONFLUENCE)));
 }
 
-async function watchIndexMove(page: Page) {
+async function watchIndexMove(page: Page, tab: RegExp = /Index move/, card = 'indices') {
   await page.setViewportSize({width: 1366, height: 768});
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockInsight(page);
   await page.goto('/market-insight');
   await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
-  await page.getByRole('tab', {name: /Index move/}).click();
-  const view = page.locator('[data-mi-card="indices"]');
+  await page.getByRole('tab', {name: tab}).click();
+  const view = page.locator(`[data-mi-card="${card}"]`).first();
   await expect(view).toBeVisible();
   await expect.poll(() => tick, {timeout: 20_000}).toBeGreaterThan(1);   // first data in (polls every 5 s); then watch
 
@@ -87,4 +92,12 @@ test('T-1139 a failed or empty refresh keeps the last good values (no flash to U
   expect(seen.removed, 'elements torn down by a failed / empty refresh').toEqual([]);
   expect(seen.resized, 'cards that changed height on a failed / empty refresh').toEqual([]);
   await expect(page.locator('[data-mi-card="indices"]')).toContainText('NIFTY BANK');
+});
+
+test('T-1139 OI concentration keeps its strikes when an OI refresh comes back empty', async ({page}) => {
+  tick = 0; flaky = false; flakyOi = true; oiTick = 0;
+  const seen = await watchIndexMove(page, /OI concentration/, 'doi');
+  expect(seen.removed, 'elements torn down by an empty OI refresh').toEqual([]);
+  expect(seen.resized, 'cards that changed height on an empty OI refresh').toEqual([]);
+  flakyOi = false;
 });
