@@ -127,6 +127,7 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   await expectNoDocumentOverflow(page, 'Backtest');
 
   await page.goto('/chart');
+  await page.locator('[data-rail="ideas"] > summary').click();
   const activeGroup = page.locator('[data-idea-group="active"]');
   await expect(activeGroup).toBeVisible();
   await expect(activeGroup.locator('summary')).toContainText('Active');
