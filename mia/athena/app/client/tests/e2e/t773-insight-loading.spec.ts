@@ -24,12 +24,9 @@ test(`T-773 ${delayed ? 'option chain loading is honest' : 'OI lots come from ca
   if (!delayed) {releaseProvider(); releaseChain();}
   await page.goto('/market-insight?mi=v2&q=q3');
   if (delayed) {
-  const status = page.getByTestId('market-insight-kite-status');
-  await expect(status).toContainText('KITE STATUS LOADING');
   await expect(page.getByText('Loading option chain…', {exact: true})).toBeVisible();
   await expect(page.getByTestId('market-insight-screen')).not.toContainText('KITE LOGGED OUT');
   releaseProvider();
-  await expect(status).toContainText('KITE ACTIVE');
   await expect(page.getByText('Loading option chain…', {exact: true})).toBeVisible();
   releaseChain();
   }

@@ -149,3 +149,25 @@ def test_t810_one_size_sample_per_day_is_recorded(tmp_path, monkeypatch):
     wd.run(data_root=tmp_path)                                                              # same day: no second sample
     lines = (tmp_path / "watchdog" / "sizes.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(lines) == 1 and json.loads(lines[0])["folders"]["replay-data"] == 1000
+
+
+def test_kernel_guard_names_a_runaway_handle_holder_and_stays_quiet_when_normal():
+    """20 Oct 2026: a background `find /` held 8.88 M handles and 6.2 GB of paged pool for 5.5 h (RAM 82% off market)."""
+    runaway = wd.kernel_state(int(6.23 * 1024 ** 3), 8_881_582, {"name": "find.exe", "pid": 16524, "handles": 8_881_582})
+    assert runaway["level"] == "warn" and runaway["top"]["name"] == "find.exe"
+    assert wd.kernel_state(int(1.35 * 1024 ** 3), 154_676) == {"level": "ok", "paged_pool_gb": 1.35, "handles": 154_676}
+    assert wd.kernel_state(int(1.0 * 1024 ** 3), 2_500_000)["level"] == "warn"      # handles alone
+    assert wd.kernel_state(None, None) == {"level": "unknown"}                        # not Windows / call failed
+    assert wd.exit_code({"disk": {"level": "ok"}, "storage": {}, "kernel": {"level": "warn"}, "actions": []}) == 1
+
+
+def test_a_healthy_container_whose_published_port_refuses_is_restarted_others_are_left_alone():
+    """20 Oct 2026: after `wsl --shutdown` port 3300 refused from Windows while the web container reported healthy."""
+    rows = [{"name": "marketmind-prod-web", "service": "client", "status": "running", "health": "healthy"},
+            {"name": "marketmind-prod-ai-web", "service": "aiad-web", "status": "running", "health": "healthy"},
+            {"name": "marketmind-prod-decisions", "service": "orchestrator", "status": "running", "health": "healthy"}]
+    acts = wd.port_actions(rows, probe=lambda port: port != 3300)
+    assert [(a["name"], a["action"]) for a in acts] == [("marketmind-prod-web", "restart")]
+    assert wd.port_actions(rows, probe=lambda port: True) == []
+    starting = [{**rows[0], "health": "starting"}]
+    assert wd.port_actions(starting, probe=lambda port: False) == []   # not yet healthy: health checks handle it

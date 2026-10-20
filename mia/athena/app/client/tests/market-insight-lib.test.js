@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { insightRelayPath } from '../components/market-insight/lib/relay-paths.js';
 import { insightApi, insightGet, RELAY } from '../components/market-insight/lib/api.js';
 import { DASH, lakhs, oiChangePct, pct, price } from '../components/market-insight/lib/format.js';
-import { buildupLabel, dataState, pcrWindowLabel, providerSessionLabel } from '../components/market-insight/lib/labels.js';
+import { buildupLabel, dataState, pcrWindowLabel } from '../components/market-insight/lib/labels.js';
 import { GET } from '../app/api/market-insight/[...path]/route.js';
 import { CLOSED, NOW, OI, OPEN } from './market-insight-fixtures.js';
 
@@ -107,12 +107,6 @@ describe('formatting and labels', () => {
     expect(pcrWindowLabel('ATM+-2')).toBe('ATM ±2 strikes');
     expect(pcrWindowLabel('ATM+-2 strikes')).toBe('ATM ±2 strikes');
     expect(pcrWindowLabel('ALL_RECORDED')).toBe('recorded ATM ±20 window');   // T-392 must-fix 7: never "all"
-  });
-
-  it('keeps the original provider session wording', () => {
-    expect(providerSessionLabel({ provider: 'KITE', has_token: false, is_configured: true })[0]).toBe('KITE LOGGED OUT');
-    expect(providerSessionLabel({ provider: 'KITE', has_token: true, token_valid: false })[0]).toBe('KITE SESSION EXPIRED');
-    expect(providerSessionLabel({ provider: 'KITE', has_token: true, token_valid: true })).toEqual(['KITE ACTIVE', true]);
   });
 
   it('classifies live, stale, closed, insufficient, not-applicable and unavailable data', () => {

@@ -11,9 +11,13 @@ const W = 120, H = 26;
 export const LIVE_PHASES = ['OPENING', 'SESSION', 'AUCTION', 'POSTAUCTION'];
 
 /** {SYMBOL: closes[] | null(loading)} for the index tiles; refreshed every 5 min in session, read once when closed. */
+// T-1145: the lines are kept for SPARK_TTL_MS across mounts, so re-opening a page or tab draws them at once instead of
+// fetching and redrawing every time (the late redraw was the visible 'reload'). A live refresh still replaces them.
+const SPARK_TTL_MS = 5 * 60_000;
+const sparkCache = new Map();   // key -> {at, sparks}
 export function useIndexSparks(symbols, live) {
   const key = (symbols || []).filter(Boolean).join(',');
-  const [sparks, setSparks] = useState({});
+  const [sparks, setSparks] = useState(() => sparkCache.get(key)?.sparks || {});
   useEffect(() => {
     const list = key ? key.split(',') : [];
     if (!list.length) return undefined;
@@ -28,10 +32,16 @@ export function useIndexSparks(symbols, live) {
         } catch { return [symbol, []]; }
       }));
       if (!active) return;
-      setSparks(Object.fromEntries(got));
+      const next = Object.fromEntries(got);
+      sparkCache.set(key, {at: Date.now(), sparks: next});
+      setSparks(next);
       if (live) timer = setTimeout(load, 300_000);
     };
-    load();
+    const cached = sparkCache.get(key);
+    if (cached && Date.now() - cached.at < SPARK_TTL_MS) {   // fresh enough: draw now, refresh on the live timer
+      setSparks(cached.sparks);
+      if (live) timer = setTimeout(load, Math.max(1000, SPARK_TTL_MS - (Date.now() - cached.at)));
+    } else load();
     return () => { active = false; clearTimeout(timer); };
   }, [key, live]);
   return sparks;

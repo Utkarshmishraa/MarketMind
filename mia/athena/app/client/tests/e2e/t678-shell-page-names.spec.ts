@@ -36,7 +36,7 @@ for (const [route, title, label] of PAGE_NAMES) {
     if (await tab.count()) await expect(tab).toBeVisible();
     else await expect(secondary).toBeVisible();
     if (route === '/market-insight' || route === '/insight') await expect(tab).toHaveText('Insight');
-    else if (await tab.count()) await expect(tab).toHaveText(label);
+    else if (await tab.count()) await expect(tab).toHaveText(label === 'Development board' ? 'Dev board' : label);   // T-1141: short tab text, full name as its label
     else await expect(secondary).toHaveText(label);
   });
 }

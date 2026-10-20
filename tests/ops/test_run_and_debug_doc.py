@@ -56,8 +56,9 @@ def _operations_ports() -> set[str]:
 
 def test_every_operations_port_is_listed():
     ports = _operations_ports()
-    assert {"8000", "8001", "8002", "3000", "8004", "4173", "8766", "3100", "11434"} <= ports
+    assert {"8000", "8001", "8002", "3000", "8004", "8766", "3100", "11434"} <= ports
     assert "4174" not in ports and "4174" not in DOC        # T-594 (D-34): the second Insight copy is retired
+    assert "4173" not in ports                              # T-1144 (owner 20 Oct): the :4173 Insight UI is retired
     missing = [p for p in sorted(ports) if not re.search(rf"\|\s*{p}\s*\|", DOC)]
     assert not missing, f"ports missing from the RUN-AND-DEBUG.md tables: {missing}"
 

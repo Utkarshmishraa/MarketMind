@@ -63,7 +63,7 @@ per service, then it writes an incident and waits for you).
 | "Kite session expired" / prices stale / Insight empty | MIA → Settings → Connect Zerodha again. No restart needed: Insight data reads the new token on its next request (`insight_data/kite.py` `credentials()`) |
 | Desk AI says unavailable; `curl -s localhost:8000/ai/status` shows `"error": "AIAD HTTP 401"` | AIAD rejects MIA's client token (revoked or stale). After 15:45: `marketmind update $(git -C /opt/mia rev-parse HEAD)` re-registers the MIA client; never print the token. The desk keeps working without AI |
 | News page shows "Failed to fetch" | `wsl -u root -- marketmind verify` — the "news from …" lines say whether the API answers and whether the browser is allowed (CORS); the report has Athena's error lines. Quick try: `wsl -u root -- systemctl restart mia-athena`, wait 1 min, reload |
-| Insight (:4173) panels empty during the session | Check Kite (above); `curl.exe -s http://localhost:8004/health` must say `"kite_logged_in": true` |
+| Insight panels (Market insights page) empty during the session | Check Kite (above); `curl.exe -s http://localhost:8004/health` must say `"kite_logged_in": true` |
 | Snapshots not recording after 09:15 | `curl.exe -s http://localhost:8004/api/snapshots/status` → read `last_error`; usually Kite login (log in again; the next snapshot picks the token up by itself) |
 | Every decision says NO_TRADE | Normal. Read the reasons in the Orchestrator. `DAILY_RISK_STATE_UNAVAILABLE` → `wsl -u root -- systemctl restart mia-tracker`; `OPTION_*_UNAVAILABLE` → Kite login / before 09:15 |
 | DAILY_BUDGET_USED "Realised net loss today ₹… has used your daily budget ₹… (3 R)" | Information only (D-006, T-400): nothing is blocked and no order is placed. The daily budget is `daily_limit_r` x 1R, and 1R is your `risk_pct` x Kite start-of-day cash (GET /api/orchestrator/risk-day). You decide whether to trade on |
@@ -154,7 +154,6 @@ Test: `powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\T
 | `mia-tracker` | 8002 | Trade lifecycle and the daily risk state |
 | `mia-client` | 3000 | MIA dashboard (Session control, System links, News, Settings) |
 | `mia-insight-data` | 8004 | Option chain / OI analytics / instruments from Kite; minute snapshots |
-| `mia-insight` | 4173 | Insight dashboard (Kite data) |
 | `aiad-api` / `aiad-web` | 8766 / 3100 | AI app (advisory only) |
 | Ollama (Windows app) | 11434 | Local AI models |
 

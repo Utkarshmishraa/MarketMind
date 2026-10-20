@@ -231,6 +231,9 @@
   // T-531 D5: the Athena frame's shell header already shows the session phase + clock, Kite and SHADOW and the refresh time;
   // inside a frame (body.embedded-workspace) the desk hides its copies of those (desk-v2.css), so its strip is shorter
   pInsight.classList.add('dv-insight'); pKite.classList.add('dv-kite'); pMode.classList.add('dv-modepill');
+  // T-1141 (owner 20 Oct: no status repeated on a page): framed, READ-ONLY (the shell's mode pill says 'no orders') and the
+  // Insight age (the Market context card below carries it) are hidden too
+  pRO.classList.add('dv-readonly');
   // T-531 D8: the risk/budget pill is capped at 1600+ (its full text is in the title), so the strip stays one row at 1920
   pRisk.classList.add('dv-budget');
   const liveSeg = el('span', 'dv-seg'); liveSeg.setAttribute('role', 'group'); liveSeg.setAttribute('aria-label', 'Live or TEST data');

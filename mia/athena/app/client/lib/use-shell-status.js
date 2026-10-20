@@ -10,7 +10,7 @@
 // Read-only: every call is a GET. Nothing secret is kept: the Kite body is reduced to four booleans.
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {backendFetch} from './api-client';
-import {orchestratorBaseUrl} from './backend-transport';
+import {athenaBaseUrl, orchestratorBaseUrl} from './backend-transport';
 import {fetchDataSources} from './data-sources';
 import {loadSettingsOverview} from './settings-overview';
 import {useMiaRefresh} from './mia-refresh';
@@ -62,6 +62,16 @@ export async function fetchOverview() {
   try { return await loadSettingsOverview(); } catch { return null; }
 }
 
+/** T-1141: the Kite stream (WS) as the signal engine reports it, via this server's /api/shell/stream. */
+export async function fetchStream(fetcher) {
+  return getJson('/api/shell/stream', 4000, fetcher);
+}
+
+/** T-1141: today's readiness checks (one 'System n/m' line in the footer; the Dashboard no longer repeats it). */
+export async function fetchToday(fetcher) {
+  return getJson(`${athenaBaseUrl()}/session/today`, 6000, fetcher);
+}
+
 export async function fetchShellContext(fetcher) {
   return getJson('/api/shell/context', 6000, fetcher);
 }
@@ -89,29 +99,33 @@ export function createStatusPoller({load, intervalMs = SHELL_POLL_MS, doc, timer
 }
 
 const EMPTY = {session: undefined, sessionAt: null, kite: undefined, selection: null, stamps: null, overview: undefined,
-  context: undefined, at: null};
+  context: undefined, stream: undefined, today: undefined, at: null};
 
 /** The strip's one status source. `fetchers` is for tests. */
 export function useShellStatus(fetchers = null) {
   const [state, setState] = useState(EMPTY);
   const [busy, setBusy] = useState(false);
   const count = useRef(0);
-  const f = fetchers || {fetchSessionMode, fetchKite, fetchSelection, fetchIndexStamps, fetchOverview, fetchShellContext};
+  const f = {fetchStream, fetchToday, ...(fetchers || {fetchSessionMode, fetchKite, fetchSelection, fetchIndexStamps, fetchOverview, fetchShellContext})};
 
   const load = useCallback(async (why = 'poll') => {
     const n = count.current++;
     const withMode = n % MODE_EVERY === 0 || why === 'refresh';
     const withContext = why !== 'poll';
-    const [session, kite, selection, stamps, overview, context] = await Promise.all([
+    const [session, kite, selection, stamps, overview, context, stream, today] = await Promise.all([
       f.fetchSessionMode(), f.fetchKite(), f.fetchSelection(), f.fetchIndexStamps(),
       withMode ? f.fetchOverview() : Promise.resolve(undefined),
       withContext ? f.fetchShellContext() : Promise.resolve(undefined),
+      f.fetchStream(),
+      withMode ? f.fetchToday() : Promise.resolve(undefined),   // readiness changes slowly: once a minute
     ]);
     const at = Date.now();
     setState((prev) => ({
       session, sessionAt: at, kite, selection, stamps,
       overview: overview === undefined ? prev.overview : overview,
       context: context === undefined ? prev.context : context,
+      stream: stream ?? prev.stream ?? null,
+      today: today === undefined ? prev.today : today,
       at,
     }));
   }, []);

@@ -35,8 +35,8 @@ def test_docker_probes_use_service_names_and_links_use_this_site(monkeypatch):
     by = {i["name"]: i for i in items}
     assert by["Dashboard"]["url"] == "/dashboard" and by["Orchestrator"]["url"] == "/orchestrator-ui/"
     assert by["MarketMind server API"]["url"] == "/mia-backend/athena/docs"
-    assert by["Project Insight"]["status"] == "NOT_DEPLOYED"
-    assert sum(i["status"] == "UP" for i in items) == len(items) - 1
+    assert "Project Insight" not in by   # T-1144: retired, no longer listed
+    assert all(i["status"] == "UP" for i in items)
 
 
 def test_wsl_mode_keeps_loopback_probes(monkeypatch):

@@ -31,15 +31,11 @@
 .srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .grow { flex: 1 1 auto; }
 .pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; font-size: 13px; color: var(--mu); background: var(--s2); text-decoration: none; white-space: normal; }
-.readiness { min-height: 24px; }
 /* T-663: while the checks load, the reserve is a pill holding an invisible copy of a typical answer, so it has the
    answer's size at every width (one line on a PC, two on a phone) and the answer replacing it moves nothing. */
-.readinessReserve { min-height: 24px; max-width: 100%; font: inherit; }   /* the link inherits its font (.root a) */
-.reserveText { visibility: hidden; }
 @media (min-width: 1100px) {
   .root .top { flex-wrap: nowrap; min-width: 0; }
   .top > .pill { flex: 0 1 auto; min-width: 0; }
-  .top > .readiness { flex: 0 1 auto; }
   .top > .grow { flex: 1 1 0; min-width: 0; }
 }
 .pill[data-tone='ok'] { color: var(--ok); border-color: var(--ok); }

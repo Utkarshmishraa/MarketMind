@@ -89,7 +89,7 @@ C('framed', async () => {
       // two rows; the duplicates are gone and the strip never takes three.
       const fstrip = await frame.evaluate(() => { const kids = [...document.querySelector('.dv-strip').children].filter(n => n.offsetParent !== null);
         return {rows: new Set(kids.map(n => Math.round(n.getBoundingClientRect().top + n.getBoundingClientRect().height / 2))).size,
-          dup: ['.dv-phase', '.dv-kite', '.dv-modepill', '.dv-refreshed', '.dv-tourslot'].filter(q => document.querySelector(`.dv-strip > ${q}`)?.offsetParent),
+          dup: ['.dv-phase', '.dv-kite', '.dv-modepill', '.dv-refreshed', '.dv-tourslot', '.dv-readonly', '.dv-insight']   /* T-1141 */.filter(q => document.querySelector(`.dv-strip > ${q}`)?.offsetParent),
           keep: ['.dv-viewseg', '.dv-help'].filter(q => document.querySelector(`.dv-strip ${q}`)?.offsetParent).length}; });
       measures['framed strip'] = fstrip;
       assert.ok(fstrip.rows <= 2 && !fstrip.dup.length && fstrip.keep === 2, `T-531 D5 framed strip: ${JSON.stringify(fstrip)}`);

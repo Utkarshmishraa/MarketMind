@@ -63,9 +63,10 @@ describe('ban list payload', () => {
 });
 
 describe('ban list panel', () => {
-  it('is open with a warning while the list is missing, collapsed otherwise', () => {
+  it('warns in its title while the list is missing and never opens itself (T-1141: opening after load shifted the page)', () => {
     const missing = renderToStaticMarkup(<BanListPanel missing today={() => '2026-10-06'} />);
-    expect(missing).toMatch(/<details[^>]* open/);
+    expect(missing).not.toMatch(/<details[^>]* open/);
+    expect(missing).toContain('data-missing="true"');
     expect(text(missing)).toContain("Load F&O ban list · today's list is missing");
     expect(text(missing)).toContain('No stocks in ban');
     expect(missing).toContain('value="2026-10-06"');

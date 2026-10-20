@@ -22,7 +22,6 @@ Everything runs inside WSL `Ubuntu-22.04` under systemd. The code in this checko
 | `mia-tracker` | 8002 | trade lifecycle, daily risk state | `curl -s localhost:8002/health/ready` |
 | `mia-client` | 3000 | MIA web client | `curl -sI localhost:3000/dashboard` |
 | `mia-insight-data` | 8004 | option chain / OI / minute snapshots from Kite | `curl -s localhost:8004/health` |
-| `mia-insight` | 4173 | Insight dashboard (Kite data) | open `http://localhost:4173/` |
 | `mia-collector` | 8005 | signal engine collector, observe-only (optional) | `curl -s localhost:8005/health` |
 | `aiad-api` | 8766 | AI app API (advisory only) | `marketmind health` |
 | `aiad-web` | 3100 | AI app web | open `http://localhost:3100/` |

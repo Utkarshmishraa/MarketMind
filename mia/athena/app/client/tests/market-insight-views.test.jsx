@@ -29,11 +29,11 @@ describe('source panel catalog', () => {
       'oi-analytics', 'strike-lab', 'price-vs-oi', 'smart-oi', 'chain', 'smart-money']);
   });
 
-  it('header: pair selector, session, source badge, broker state linked to Settings (no credential form)', () => {
-    const html = renderToStaticMarkup(<InsightHeader pair="NIFTY_BANKNIFTY" onPair={noop} session={F.OPEN} provider={F.PROVIDER} dataSource="KITE_LIVE" onRefresh={noop} />);
+  it('header: pair selector, source badge and refresh; session and Kite are in the app top bar (T-1141), no credential form', () => {
+    const html = renderToStaticMarkup(<InsightHeader pair="NIFTY_BANKNIFTY" onPair={noop} session={F.OPEN} dataSource="KITE_LIVE" onRefresh={noop} />);
     const t = text(html);
-    for (const part of ['NIFTY & BANKNIFTY', 'FINNIFTY & MIDCAP', 'OPEN · 10:05:00 IST', 'KITE ACTIVE · LIVE DATA', 'Refresh']) expect(t).toContain(part);
-    expect(html).toContain('href="/system"');
+    for (const part of ['NIFTY & BANKNIFTY', 'FINNIFTY & MIDCAP', 'LIVE DATA', 'Refresh']) expect(t).toContain(part);
+    expect(t).not.toMatch(/OPEN · 10:05:00 IST|KITE ACTIVE/);
     expect(html).not.toMatch(/<input|password|api_secret|access_token/i);
   });
 });

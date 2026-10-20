@@ -39,7 +39,8 @@ async function setup(page: Page, alerts: () => unknown[]) {
     body: '<!doctype html><html><body><div id="app"><div class="topbar"></div></div><script src="/t909-alerts-fx.js"></script></body></html>'}));
   await page.route('**/t909-alerts-fx.js', route => route.fulfill({status: 200, contentType: 'text/javascript', body: fs.readFileSync(FX, 'utf8')}));
 }
-const soundButton = (page: Page) => page.getByRole('contentinfo').locator('[data-control="sound"]');
+// T-1141 (owner 20 Oct): the one sound button moved from the footer to the right of the top bar
+const soundButton = (page: Page) => page.getByTestId('shell-header-status').locator('[data-control="sound"]');
 async function open(page: Page, route: string) {
   await page.goto(route, {waitUntil: 'domcontentloaded'});
   await expect(soundButton(page)).toHaveAttribute('data-live', 'true');   // hydrated: the click reaches the app's audio

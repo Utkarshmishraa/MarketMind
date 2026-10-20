@@ -36,3 +36,31 @@ test('the F&O ban list loader sits under the Kite login, above services and nigh
   expect(await top(ban) + 40, 'visible on the first screen, not after scrolling').toBeLessThan(768);
   expect(await services.locator('details[aria-label="Load F&O ban list"]').count(), 'not inside the services card').toBe(0);
 });
+
+// T-1143 (owner 20 Oct: "keep check if we are not hitting limit on kite api"): System shows each Kite REST family against
+// its documented limit from the shared limiter's counts. SIMULATED near-limit reading; fails before T-1143 (no card).
+test('T-1143 System shows Kite API use per family and flags a family near its limit', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(FIXED_NOW);
+  const appOrigin = new URL(BASE_URL).origin;
+  const fam = (status: string, pct: number, peak: number) => ({status, limit_per_second: 1, target_per_second: 0.8,
+    last_minute: {requests: 51, per_second: pct / 100, percent_of_limit: pct, longest_wait_s: 4},
+    busiest_minute_last_hour: {requests: 54, per_second: peak / 100, percent_of_limit: peak}});
+  await page.route('**/*', async route => {
+    const request = route.request(), url = new URL(request.url());
+    if (request.method() !== 'GET' && request.method() !== 'HEAD' && request.method() !== 'OPTIONS') return route.abort();
+    if (url.origin === appOrigin && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/mia-backend/')) return route.continue();
+    if (url.pathname.endsWith('/api/operations/summary')) return route.fulfill({json: {market_data_requests: {status: 'NEAR_LIMIT',
+      families: {quote: fam('NEAR_LIMIT', 85, 90), historical: fam('OK', 10, 40), other: fam('OK', 2, 5)}}}});
+    return route.fulfill({json: {mode: 'SIMULATED', items: [], checks: [], symbols: [], status: 'UNKNOWN', settings: [], jobs: [], alerts: []}});
+  });
+  await page.goto('/system');
+  const card = page.getByTestId('kite-usage');
+  await expect(card).toHaveAttribute('data-status', 'NEAR_LIMIT');
+  await expect(card).toContainText('Kite API near its limit');
+  const quotes = card.locator('[data-family="quote"]');
+  await expect(quotes).toContainText('85% now · peak 90%');
+  await expect(quotes).toHaveAttribute('title', /waited up to 4 s/);
+  await expect(card.locator('li')).toHaveCount(3);
+});
+

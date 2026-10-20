@@ -496,7 +496,7 @@ for (const state of [
     await page.route('**/api/shell/context', route => route.continue());
     await page.goto('/dashboard');
     const main = page.locator('main[data-layout="one-screen"]');
-    await expect(main.getByTestId('kite-age')).toContainText('Kite indices');
+    await expect(main.getByTestId('kite-age')).toContainText('Index prices');
     await expect(main.getByTestId('phase-pill')).toHaveCount(0);
     await expect(main).not.toContainText(/\b[DT]-\d{3}\b/);
     if (state.close) await expect(main.getByText(state.close)).toHaveCount(1);

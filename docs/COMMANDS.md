@@ -36,7 +36,10 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | 4 | A PowerShell helper prints nothing and returns a wrong exit code | a function's output becomes its return value | progress goes to `Write-Host` / `Out-Host` |
 | 5 | Message `"$sha: ..."` breaks parsing | `$name:` is read as a drive | write `${sha}:` |
 | 6 | `cleanup-check.sh` from WSL lists Codex worktrees as stale | their gitdir paths are `D:/...`, invisible to WSL | run it from Windows Git Bash; never `git worktree prune` from WSL |
-| 9 | bash: `cd: ...MarketMind: No such file`, `trap: EXIT: invalid signal` | a script saved by a Windows tool has CRLF line endings | every WSL script runs through `scripts/wsl-run.sh` (normalises to LF first); `.gitattributes` keeps code LF |
+| 9 | bash: `cd: ...MarketMind
+: No such file`, `trap: EXIT
+: invalid signal` | a script saved by a Windows tool has CRLF line endings | every WSL script runs through `scripts/wsl-run.sh` (normalises to LF first); `.gitattributes` keeps code LF |
+| 10 | After `wsl --shutdown` the app at 127.0.0.1:3300 (and 3100) refuses connections although every container is healthy | Docker Desktop stops forwarding published ports | restart those containers (`docker restart marketmind-prod-web marketmind-prod-ai-web`); the watchdog now does it within a minute |
 | 8 | `mm gate` refused on an NSE holiday morning | the runner checked weekdays only | it uses `deploy/docker/MarketHoursHold.ps1` (exchange calendar) |
 | 7 | Test results gone after a long WSL run | WSL shuts down when idle and `/dev/shm` is lost | copy results to a Windows path inside the same run |
 

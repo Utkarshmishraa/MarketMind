@@ -1,4 +1,6 @@
 const PATHS = {
+  // T-1141: the top bar's Alerts button
+  bell: <><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></>,
   refresh: <><path d="M20 11a8 8 0 0 0-14.6-4.5L4 8" /><path d="M4 3v5h5" /><path d="M4 13a8 8 0 0 0 14.6 4.5L20 16" /><path d="M20 21v-5h-5" /></>,
   scan: <><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.3-4.3" /><path d="M8.5 11h5M11 8.5v5" /></>,
   external: <><path d="M14 4h6v6" /><path d="M20 4 11 13" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></>,
@@ -11,6 +13,7 @@ const PATHS = {
   trades: <><path d="M4 19V5" /><path d="M4 19h16" /><path d="m7 14 4-4 3 3 5-6" /></>,
   news: <><rect x="4" y="5" width="16" height="14" rx="2" /><path d="M8 9h8M8 13h8M8 17h5" /></>,
   pulse: <><path d="M3 12h4l2.5-6 5 12 2.5-6h4" /></>,
+  stream: <><path d="M4.5 9.5a11 11 0 0 1 15 0" /><path d="M7.5 13a6.5 6.5 0 0 1 9 0" /><path d="M12 17h.01" /></>,
   layers: <><path d="m12 4 8 4-8 4-8-4 8-4Z" /><path d="m4 12 8 4 8-4" /><path d="m4 16 8 4 8-4" /></>,
   download: <><path d="M12 4v11" /><path d="m7 10 5 5 5-5" /><path d="M5 20h14" /></>,
   play: <><path d="M8 5v14l11-7-11-7Z" /></>,

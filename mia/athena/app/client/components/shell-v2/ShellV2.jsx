@@ -13,7 +13,7 @@ import {MARKETMIND_VERSION} from '@/lib/version';
 import {useShellStatus} from '@/lib/use-shell-status';
 import CardGuide from '../CardGuide';
 import styles from './ShellV2.module.css';
-import Strip, {istStripClock} from './Strip';
+import Strip, {HeaderStatus} from './Strip';
 import {tabTitle} from './model';
 import {SHORTCUTS, documentTitleV2, isActive, isTypingTarget, footerItems, namedInNav, pageMenuItems, pageNameV2, pageTabItems} from './nav';
 import {readLearn, writeLearn} from './teaching';
@@ -55,8 +55,7 @@ export default function ShellV2({children, pathname, local = null, density = 'co
   const [refreshedAt, setRefreshedAt] = useState(null);
   const pageName = pageNameV2(pathname);
   const documentName = documentTitleV2(pathname);
-  const clock = istStripClock(now);
-  const tabs = pageTabItems(local === true);
+    const tabs = pageTabItems(local === true);
   const links = footerItems(local === true);
   const menuItems = pageMenuItems(local === true);
 
@@ -113,13 +112,12 @@ export default function ShellV2({children, pathname, local = null, density = 'co
         <a href="#shell-content" className={styles.skip}>Skip to content</a>
         <header className={styles.bar}>
           <div className={styles.row}>
+            {/* T-1141 (owner 20 Oct): product name and the page tabs on the left; status on the right (HeaderStatus) */}
+            <b className={styles.brand} data-testid="shell-brand">MarketMind</b>
             <nav className={styles.nav} aria-label="Page tabs">
               {tabs.map((item) => <NavItem key={item.href} item={item} pathname={pathname} className={styles.link} />)}
             </nav>
-            <time className={styles.headerClock} data-chip="clock" dateTime={Number.isFinite(now) ? new Date(now).toISOString() : undefined}
-              title={clock.time ? `${clock.time} IST · ${clock.day}` : undefined}>
-              {clock.time}{clock.time ? <span className={styles.dim}> IST<span className={styles.clockDay}> · {clock.day}</span></span> : null}
-            </time>
+            <HeaderStatus status={status} now={now} />
             <button type="button" className={styles.pageMenuButton} data-page-menu aria-expanded={pageMenuOpen}
               aria-controls="shell-pages" aria-label="Open page menu" onClick={() => setPageMenuOpen((open) => !open)}>Pages</button>
           </div>

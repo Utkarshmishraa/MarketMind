@@ -46,7 +46,7 @@ for (const [width, height] of [[390, 844], [1366, 768], [1673, 908]] as const) {
       } else {
         const link = page.getByRole('navigation', {name: 'Page tabs'}).getByRole('link', {name, exact: true});
         await expect(link).toBeVisible();
-        await expect(link).toHaveText(name);
+        await expect(link).toHaveText(name === 'Development board' ? 'Dev board' : name);   // T-1141: short tab text, full name as its label
         await expect(link).toHaveAttribute('aria-current', 'page');
       }
       await info.attach(`${name}-${width}`, {body: await page.screenshot(), contentType: 'image/png'});

@@ -167,7 +167,7 @@ export function MarketInsightV2View({ symbol, symbols, pair, q, strike, drawer, 
     <main className={`${s.root} ${s.screen}`} data-layout="market-insight-v2" data-testid="market-insight-screen" ref={rootRef}>
       <PageHeader title="Insight" />
       <div className={s.strip} data-tour="strip">
-        <InsightHeader pair={pair} onPair={actions.setPair} session={sess} provider={data.provider?.data} providerError={data.provider?.error} dataSource={source}
+        <InsightHeader pair={pair} onPair={actions.setPair} session={sess} dataSource={source}
           onRefresh={actions.refresh} refreshing={data.indices?.loading} />
         <Seg label="Context index" value={symbol} onChange={actions.setSymbol} options={symbols.map(x => [x, x])} />
         <span className={`${s.provenance} ${tourTarget === 'desk' ? s.tourTarget : ''}`} data-tour="desk">

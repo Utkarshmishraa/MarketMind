@@ -28,9 +28,8 @@ def test_live_refuses_foreign_origin(insight_client, origin):
     assert exc.value.code == 1008
 
 
-@pytest.mark.parametrize("headers", [{"Origin": "http://localhost:4173"}, {"Origin": "http://127.0.0.1:4173"},
-                                     {"Origin": "http://localhost:3000"}, {}])
-def test_live_accepts_insight_ui_mia_ui_and_non_browser(insight_client, headers):
+@pytest.mark.parametrize("headers", [{"Origin": "http://localhost:3000"}, {}])   # T-1144: :4173 UI retired
+def test_live_accepts_mia_ui_and_non_browser(insight_client, headers):
     with insight_client.websocket_connect("/ws/live", headers=headers) as ws:
         assert ws.receive_json()["type"] == "heartbeat"
 

@@ -31,7 +31,7 @@ for (const state of ['connected', 'expired'] as const) {
     await mockShell(page, state);
     await page.goto('/dashboard?dash=v2&shell=v2');
 
-    const strip = page.getByTestId('shell-strip');
+    const strip = page.getByTestId('shell-header-status');   // T-1141: Kite is in the top bar now
     const kite = strip.locator('[data-chip="kite"]');
     if (state === 'connected') {
       await expect(kite).toContainText('Kite connected · 07:05');

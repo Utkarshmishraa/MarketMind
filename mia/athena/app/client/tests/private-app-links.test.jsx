@@ -54,9 +54,9 @@ describe('AIAD links in browser components', () => {
 describe('Orchestrator dashboard context panel (mia/orchestrator/dashboard/context-panel.js)', () => {
   const { insightLink } = createRequire(import.meta.url)(path.resolve(CLIENT, '../../../orchestrator/dashboard/context-panel.js'));
 
-  it('links to Insight :4173 on this PC', () => {
-    expect(insightLink(loc('http://127.0.0.1:8001/')).href).toBe('http://127.0.0.1:4173/');
-    expect(insightLink(loc('http://localhost:3000/orchestrator-ui')).href).toBe('http://localhost:4173/');
+  it('opens the same-origin Market insights page on this PC too (T-1144: the :4173 UI is retired)', () => {
+    expect(insightLink(loc('http://127.0.0.1:8001/')).href).toBe('/market-insight');
+    expect(insightLink(loc('http://localhost:3000/orchestrator-ui')).href).toBe('/market-insight');
   });
 
   it('over Tailscale links to the same-origin Market insights page, never :4173', () => {

@@ -58,7 +58,7 @@ const IDEAS = [{idea_id: 'I1', symbol: 'HDFCBANK', kind: 'EQUITY', status: 'PEND
 {idea_id: 'YESTERDAY', symbol: 'OLDWATCH', kind: 'EQUITY', status: 'WATCH_ONLY', opened_session: '2026-10-07',
   events: [{type: 'WATCHLIST', at: new Date(Date.parse('2026-10-07T11:20:00+05:30')).toISOString()}]}];
 
-async function mockBackends(page: Page, requestedHistory: Array<{symbol: string | null; exchange: string | null}> = []) {
+async function mockBackends(page: Page, requestedHistory: Array<{symbol: string | null; exchange: string | null; interval?: string | null}> = []) {
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
   await page.addInitScript(() => {
     const browser = window as any;
@@ -104,7 +104,7 @@ async function mockBackends(page: Page, requestedHistory: Array<{symbol: string 
   await page.route('**/mia-backend/athena/zerodha/candles/history*', route => {
     const query = new URL(route.request().url()).searchParams;
     const symbol = query.get('symbol') || 'NIFTY';
-    requestedHistory.push({symbol: query.get('symbol'), exchange: query.get('exchange')});
+    requestedHistory.push({symbol: query.get('symbol'), exchange: query.get('exchange'), interval: query.get('interval')});
     const option = /\d(CE|PE)$/.test(symbol);
     return route.fulfill(json({symbol, source: 'fixture', is_index: !option && symbol.includes('NIFTY'),
       candles: option ? candles(112, 1.2) : candles(25080, 9), levels: option ? {} : {pdh: 25201, pdl: 25061}}));
@@ -175,7 +175,7 @@ test('chart subscribes to Kite WebSocket ticks and paints the live forming bar',
   await expect(page.getByTestId('chart-v2')).toBeVisible({timeout: 60_000});
   await expect(page.getByTestId('chart-v2-last-price')).toContainText('Kite WebSocket');
   await expect(page.getByTestId('chart-v2-last-price')).toContainText('123.45');
-  await expect(page.getByTestId('chart-v2-stream-status')).toHaveText('Kite stream · LIVE');
+  await expect(page.getByTestId('chart-v2-stream-status')).toHaveText(' · ticks LIVE');   // T-1142: inside the last-price pill
   await expect(page.getByTestId('chart-v2-frame')).toHaveAttribute('data-live-candle', String(sec('11:40:00')));
   // T-1107: the underlying pane opens its own stream (NSE:NIFTY) too; the main chart's stream is the option's
   const streams = await page.evaluate(() => (window as any).__miaSseUrls.filter((url: string) => url.includes('/api/zerodha/prices/stream')));
@@ -243,6 +243,60 @@ test('indices stay above collapsible ideas and trades; an option idea shows both
   expect(optionBox!.y).toBeGreaterThanOrEqual(underlyingBox!.y + underlyingBox!.height - 1);
   expect(optionBox!.x + optionBox!.width).toBeLessThanOrEqual(391);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+// T-1146 (owner 20 Oct: "changing time frame on one is not reflecting on both charts"): the second chart of a pair was
+// hard-wired to 5-minute candles; it now follows the toolbar. Fails on the old code (only interval=5minute is requested).
+test('T-1146 the second chart of a pair follows the toolbar timeframe', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(AT));
+  const requestedHistory: Array<{symbol: string | null; exchange: string | null; interval?: string | null}> = [];
+  await mockBackends(page, requestedHistory);
+  await page.goto('/chart?chart=v2');
+  await page.locator('[data-rail="ideas"] > summary').click();
+  await page.locator('[data-rail="ideas"] button').filter({hasText: 'NIFTY 13th w OCT 25200 CE'}).click();
+  await expect(page.getByTestId('chart-v2-option-pane')).toBeVisible({timeout: 60_000});
+  const option = (interval: string) => requestedHistory.some(x => x.symbol === 'NIFTY26O1325200CE' && x.interval === interval);
+  await expect.poll(() => option('5minute')).toBe(true);
+  await page.getByTestId('chart-v2-timeframe').selectOption('15minute');
+  await expect.poll(() => option('15minute'), {message: 'the option chart re-reads 15-minute candles'}).toBe(true);
+});
+
+// T-1146 root cause: a focused level pinned the price scale (auto-scale off) and outlived the symbol it belonged to, so a
+// premium level (~180) kept NIFTY's scale at 180 +/- 1.5 %. Fails on the old code: the focus survives the switch.
+test('T-1146 switching symbol drops a focused level and gives the price scale back to auto-scale', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+  await page.goto('/chart?chart=v2');
+  const indices = page.locator('[data-rail="indices"]');
+  await expect(indices).toBeVisible({timeout: 60_000});
+  await indices.getByRole('button', {name: 'NIFTY 50', exact: true}).click();
+  const level = page.getByRole('button', {name: /Focus chart on PDH/});
+  await expect(level).toBeVisible({timeout: 60_000});
+  await level.click();
+  const frame = page.getByTestId('chart-v2-frame');
+  await expect(frame).toHaveAttribute('data-focused-level', /PDH/);
+  await indices.getByRole('button', {name: 'Bank NIFTY', exact: true}).click();
+  await expect(frame).not.toHaveAttribute('data-focused-level', /.+/);
+});
+
+// T-1147 (owner 20 Oct: scrolling back "fills up with session ... button to turn it off"): a Sessions switch in Show.
+test('T-1147 the Show menu has a Sessions switch that is remembered', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 768});
+  await page.clock.setFixedTime(new Date(AT));
+  await mockBackends(page);
+  await page.goto('/chart?chart=v2');
+  const show = page.getByTestId('chart-v2-overlay-menu');
+  await show.locator('summary').click();
+  const sessions = show.getByRole('button', {name: 'Sessions', exact: true});
+  await expect(sessions).toHaveAttribute('aria-pressed', 'true');
+  await sessions.click();
+  await expect(sessions).toHaveAttribute('aria-pressed', 'false');
+  await expect(show.locator('summary')).toContainText('1 off');
+  await page.reload();
+  await page.getByTestId('chart-v2-overlay-menu').locator('summary').click();
+  await expect(page.getByTestId('chart-v2-overlay-menu').getByRole('button', {name: 'Sessions', exact: true})).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('clicking a level focuses the chart price scale on that level', async ({page}) => {
@@ -334,7 +388,7 @@ for (const [width, height] of [[1536, 730], [1673, 908], [1280, 720], [1920, 108
     expect(f.frame.height, 'chart height').toBeGreaterThanOrEqual(height >= 900 ? 480 : 280);
     if (width === 1536 && height === 730) {
       expect(f.toolbar.height, 'all chart controls share one compact row').toBeLessThanOrEqual(40);
-      expect(f.status?.height, 'chart status remains on one row').toBeLessThanOrEqual(40);
+      expect(f.status, 'T-1141: the chart repeats no status row (session, Kite and read-only are in the top bar)').toBeNull();
       expect(f.frame.height, 'laptop chart canvas is at least 470 px high').toBeGreaterThanOrEqual(470);
     }
     expect(f.frame.bottom, 'chart fits the screen').toBeLessThanOrEqual(height + 1);
@@ -406,26 +460,37 @@ for (const [width, height] of [[1720, 800], [1366, 768], [1280, 720]] as const) 
     await page.clock.setFixedTime(new Date(AT));
     await mockBackends(page);
     await page.goto('/chart?chart=v2');
-    const context = page.locator('aside[data-side="context"]');
-    await expect(context).toBeVisible();
-    const buttons = context.getByRole('button', {name: /^why\? /});
-    const count = await buttons.count();
-    expect(count).toBeGreaterThan(2);
-    for (let i = 0; i < count; i += 1) {
-      const button = buttons.nth(i);
-      await button.scrollIntoViewIfNeeded();
-      await button.click();
-      const note = context.getByRole('note');
-      await expect(note).toBeVisible();
-      const fit = await context.evaluate(el => {
-        const box = el.getBoundingClientRect(), n = el.querySelector('[role="note"]')!.getBoundingClientRect();
-        return {sideways: el.scrollWidth - el.clientWidth, scrolledLeft: el.scrollLeft, noteLeft: n.left - box.left, noteRight: box.right - n.right};
-      });
-      expect(fit, `note ${i} of ${count}`).toEqual(expect.objectContaining({sideways: 0, scrolledLeft: 0}));
-      expect(fit.noteLeft).toBeGreaterThanOrEqual(0);
-      expect(fit.noteRight).toBeGreaterThanOrEqual(0);
-      await button.click();   // close it again
+    // T-1142: the indicator and level-group notes moved from the side panel into the toolbar menus; every place that
+    // holds a why? note is checked: the side panel and both menus (a note never pushes its box sideways)
+    await expect(page.locator('aside[data-side="context"]')).toBeVisible();
+    let total = 0;
+    for (const where of ['aside', 'indicators', 'levels']) {
+      if (where !== 'aside') await page.getByTestId(`chart-v2-${where}-menu`).locator('summary').click();
+      const context = where === 'aside' ? page.locator('aside[data-side="context"]') : page.getByTestId(`chart-v2-${where}-menu`).locator(':scope > div');
+      const buttons = context.getByRole('button', {name: /^why\? /});
+      const count = await buttons.count();
+      total += count;
+      for (let i = 0; i < count; i += 1) {
+        const button = buttons.nth(i);
+        await button.scrollIntoViewIfNeeded();
+        await button.click();
+        const note = context.getByRole('note');
+        await expect(note).toBeVisible();
+        const fit = await context.evaluate(el => {
+          const box = el.getBoundingClientRect(), n = el.querySelector('[role="note"]')!.getBoundingClientRect();
+          return {sideways: el.scrollWidth - el.clientWidth, scrolledLeft: el.scrollLeft, noteLeft: n.left - box.left, noteRight: box.right - n.right,
+            inView: n.left >= 0 && n.right <= innerWidth};
+        });
+        expect(fit, `${where} note ${i} of ${count}`).toEqual(expect.objectContaining({sideways: 0, scrolledLeft: 0, inView: true}));
+        expect(fit.noteLeft).toBeGreaterThanOrEqual(0);
+        expect(fit.noteRight).toBeGreaterThanOrEqual(0);
+        // T-1142: the ⓘ is the element under its own centre (the chart's z-index 50 pane separators once covered it)
+        expect(await button.evaluate(b => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }), `${where} why ${i} is clickable`).toBe(true);
+        await button.click();   // close it again
+      }
+      if (where !== 'aside') await page.getByTestId(`chart-v2-${where}-menu`).locator('summary').click();
     }
+    expect(total).toBeGreaterThan(2);
   });
 }
 

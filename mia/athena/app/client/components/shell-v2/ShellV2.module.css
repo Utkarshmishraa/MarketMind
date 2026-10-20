@@ -25,7 +25,13 @@
 .skip:focus { top: 8px; }
 
 .bar { position: relative; z-index: 60; flex: 0 0 var(--shell-header-height); min-height: var(--shell-header-height); background: var(--sh-s1); border-bottom: 1px solid var(--sh-line); color: var(--sh-tx); }
-.row { display: flex; align-items: center; justify-content: center; min-height: 34px; padding: 2px 12px; }
+.row { display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-height: 34px; padding: 2px 12px; }
+/* T-1141 (owner 20 Oct): right side of the top bar. Fixed-height pills and a fixed-width clock, so nothing moves as data arrives. */
+.headerStatus { display: flex; align-items: center; gap: 6px; margin-left: auto; flex: 0 0 auto; min-width: 0; }
+.headLink { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; color: inherit; border-radius: 999px; }
+.headLink:hover .pill, a.pill.headLink:hover { border-color: var(--sh-tx); color: var(--sh-tx); }
+.headerStatus .pill { height: 26px; min-height: 26px; box-sizing: border-box; }
+.headerStatus .pill .pillIcon { display: block; }
 /* Retained shell tokens for shared page controls. */
 .brand { display: inline-flex; align-items: center; flex-shrink: 0; min-height: 34px; padding: 0 6px; border: 1px solid transparent; border-radius: 6px;
   font-size: 17px; font-weight: 700; letter-spacing: .2px; color: var(--sh-tx); text-decoration: none; }
@@ -36,7 +42,7 @@
   /* T-834: the fixed monospace box never changes width when the build SHA changes. */
   font-family: 'IBM Plex Mono', ui-monospace, monospace; }
 /* T-983: the nine approved page tabs stay together in one line on desktop. */
-.nav { display: flex; align-items: center; justify-content: center; gap: 2px; min-width: 0; }
+.nav { display: flex; align-items: center; justify-content: flex-start; gap: 2px; min-width: 0; }
 .link { display: inline-flex; align-items: center; gap: 4px; min-height: 34px; padding: 5px 9px; border: 1px solid transparent; border-radius: 6px;
   background: transparent; color: var(--sh-mu); font: inherit; font-size: 14.5px; text-decoration: none; white-space: nowrap; cursor: pointer; }
 .link:hover { background: var(--sh-s2); color: var(--sh-tx); }
@@ -62,7 +68,6 @@
   .row { justify-content: flex-end; min-height: 44px; padding: 2px 12px; }
   .pageMenuButton { display: inline-flex; align-items: center; min-height: 40px; padding: 4px 12px; border: 1px solid var(--sh-line2);
     border-radius: 7px; background: var(--sh-s2); color: var(--sh-tx); font: inherit; font-size: 14px; }
-  .headerClock { right: auto; left: 12px; text-align: left; }
   .pageMenu { display: grid; gap: 10px; position: fixed; top: 50px; right: 8px; z-index: 95; width: min(320px, calc(100vw - 16px));
     max-height: calc(100dvh - 64px); overflow-y: auto; padding: 12px; background: var(--sh-s1); color: var(--sh-tx);
     border: 1px solid var(--sh-line2); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .4); }
@@ -92,7 +97,7 @@
 .pillIcon { flex: none; }
 
 @media (pointer: coarse) { .why { min-height: 44px; } }
-.headerClock { position: absolute; top: 50%; right: 12px; min-width: calc(12ch + 4px); transform: translateY(-50%); text-align: right;
+.headerClock { display: inline-block; min-width: calc(20ch + 4px); text-align: right; flex: none;
   font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 14px; color: var(--sh-tx); white-space: nowrap; }
 .dim { color: var(--sh-dim); font-weight: 400; }
 .grow { flex: 1 1 auto; }
@@ -160,7 +165,23 @@
   .clockDay { display: none; }
   .link { padding: 5px 7px; }
   .footerLink { min-height: 24px; padding: 0 5px; }
+  .headerStatus .pill, .headerStatus .sound { height: 22px; min-height: 22px !important; padding-block: 0; }
+  .headerClock { min-width: calc(12ch + 4px); }   /* the day is hidden here, so the reserve is the time and IST only */
 }
+/* T-1141: below 1536 px the tabs and the status share the bar: the status takes its compact form (Kite says 'Kite' when
+   fine and its warning words otherwise, sound and alerts are icons with their names as labels, a long session text ends
+   in an ellipsis with the full text in its tooltip); the tabs tighten a little. Measured 20 Oct: 1640 px needed before. */
+@media (min-width: 1280px) and (max-width: 1535px) {
+  .headerStatus .pillShort { display: none; }
+  .headerStatus .pillPhone { display: inline; }
+  .headerStatus .sound > .soundText, .headerStatus .sound > .soundText.soundShort, .headerStatus .alertsWord { display: none; }
+  .headerStatus { gap: 4px; }
+  .brand { font-size: 15px; padding-inline: 2px; }
+  .nav .link { padding-inline: 5px; font-size: 14px; }
+  .headerStatus [data-chip='phase'] { max-width: 120px; }
+}
+.headerStatus [data-chip='phase'] { max-width: 170px; min-width: 0; overflow: hidden; }
+.headerStatus [data-chip='phase'] > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* T-607: the content area contains its absolutely placed children (visually hidden labels, copy fields), so they can never
    push the document past the viewport (the live "cut at the bottom" and horizontal scroll). */
@@ -181,29 +202,50 @@
 
 /* Phone: tabs move into a compact page menu; status, sound and help remain in the footer. */
 @media (max-width: 779px) {
-  .root { --shell-header-height: 49px; --shell-footer-height: 205px; }
+  .root { --shell-header-height: 49px; --shell-footer-height: 175px; }
   .nav { display: none; }
   .row { justify-content: flex-end; min-height: 44px; padding: 2px 12px; }
   .pageMenuButton { display: inline-flex; align-items: center; min-height: 40px; padding: 4px 12px; border: 1px solid var(--sh-line2);
     border-radius: 7px; background: var(--sh-s2); color: var(--sh-tx); font: inherit; font-size: 14px; }
   .footer { display: block; }
   .footer .strip { padding: 5px 8px; }
-  .stripLine { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: repeat(4, 25px) 44px; grid-auto-rows: auto;
+  .stripLine { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: repeat(3, 25px) 44px; grid-auto-rows: auto;
     gap: 5px 8px; min-height: 0; align-items: center; }
   .stripLine > [data-testid='shell-page-name'] { grid-column: 1 / -1; grid-row: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .stripLine > [data-chip='phase'] { grid-column: 1; grid-row: 2; }
-  .headerClock { right: auto; left: 12px; text-align: left; }
-  .stripLine > [data-chip='kite'] { grid-column: 1; grid-row: 3; }
-  .stripLine > [data-chip='data'] { grid-column: 2; grid-row: 3; justify-self: end; }
-  .stripLine > [data-chip='mode'] { grid-column: 1; grid-row: 4; }
-  .stripLine > [data-chip='read-only'] { grid-column: 2; grid-row: 4; justify-self: end; }
+  .stripLine > [data-chip='data'] { grid-column: 1; grid-row: 2; }
+  .stripLine > [data-chip='mode'] { grid-column: 2; grid-row: 2; justify-self: start; }   /* grows rightwards from a fixed start: no shift */
+  .stripLine > a:has([data-chip='system']), .stripLine > [data-chip='system'] { grid-column: 1 / -1; grid-row: 3; min-width: 0; }
+  /* T-1141: the phone header keeps the status icons and short words; the product name gives way to the page menu */
+  .brand { display: none; }
+  .headerStatus { gap: 4px; }
+  .headerStatus .pill { padding-inline: 6px; }
+  .headerClock { min-width: calc(8ch + 2px); font-size: 13px; }
+  .headerClock .dim { display: none; }
+  /* fine states show their icon only (name in the tooltip and for screen readers); a warning keeps its words */
+  .headerStatus .sound > .soundText, .headerStatus .sound > .soundText.soundShort, .headerStatus .alertsWord { display: none; }
+  /* fixed widths, so nothing in the bar moves when the status arrives (T-452 phone CLS); Kite is its icon in its tone
+     colour, WS its two letters; the words stay their labels and tooltips, and the group opens System */
+  .headerStatus [data-chip='kite'] > span { display: none; }
+  .headerStatus [data-chip='kite'] { width: 26px; justify-content: center; }
+  .headerStatus [data-chip='ws'] { width: 50px; flex: none; }
+  /* the session pill takes what is left (up to 92 px); everything else has a fixed width, so its width never changes
+     after load (no shift) and nothing overlaps at 360-390 px */
+  .headerStatus [data-chip='phase'] { flex: 0 1 92px; width: auto; max-width: 92px; min-width: 0; }
+  .headerStatus > * { flex: none; }
+  .headerStatus > .headLink:first-child { flex: 0 1 auto; min-width: 0; }
+  .headerStatus .pill { gap: 3px; padding-inline: 5px; }
+  .headerStatus .headLink { gap: 3px; min-width: 0; flex: 0 1 auto; }
+  .headerStatus { gap: 2px; flex: 1 1 auto; min-width: 0; justify-content: flex-end; }
+  .headerStatus .sound { min-width: 40px !important; padding-inline: 4px; }
+  .row { padding-inline: 6px; gap: 4px; }
+  .pageMenuButton { padding-inline: 8px; }
   .pill { box-sizing: border-box; min-height: 24px; min-width: 0; max-width: 100%; padding-block: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pillReserve { display: inline-flex; }
   .whyReserve { display: none; }
   .strip .grow { display: none; }
   /* Keep floating why controls from creating an implicit phone grid row; full pill labels remain in each pill tooltip. */
   .stripLine > .why { display: none; }
-  .strip .controls { grid-column: 1 / -1; grid-row: 5; display: flex; flex-wrap: nowrap; justify-content: flex-start; gap: 4px; }
+  .strip .controls { grid-column: 1 / -1; grid-row: 4; display: flex; flex-wrap: nowrap; justify-content: flex-start; gap: 4px; }
   .strip .controls .ctlText, .strip .controls .refreshText { display: none; }
   .strip .controls .ctlIcon { display: block; }
   .strip .controls .sound > .soundText { display: none; }

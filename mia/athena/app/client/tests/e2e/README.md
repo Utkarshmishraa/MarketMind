@@ -370,3 +370,17 @@ the chart data and layout are unchanged.
 T-1109 (20 Oct 2026): update the two T-1018 Performance captures because they share the
 folded cards; secondary rows now remain closed and no content hides behind card scrollbars.
 T-1087 (20 Oct 2026): add fixed-clock Dashboard and Insight captures after softening the shared dark text tokens; card layout and result/health colours are unchanged.
+T-1141/T-1142 (20 Oct 2026, owner-approved layout): refreshed 29 captures after the app shell moved MarketMind and the
+page tabs to the left of one top bar with session, Kite, WebSocket, sound, alerts and the clock on its right, and the
+footer kept mode, data source, readiness and the controls. Pages no longer repeat those chips (Dashboard System line and
+"Kite indices" label, Insight session and Kite chips, Charts status row, Desk READ-ONLY and Insight chips when framed).
+Charts: range and timeframe are dropdowns, indicators / level groups / Show are toolbar menus and the side panel shows the
+shown session in numbers. Inspected Dashboard 1366, Charts 1673, Insight 1366, Trades Performance 390 and the phone
+Dashboard: fixture data unchanged, only the shell and the listed page headers moved.
+T-1143 (20 Oct 2026): System overview capture refreshed for the new Kite API use rows (three fixed rows under the
+services, from a fixed SIMULATED reading so the capture never depends on when the read settles); inspected at 1366x768.
+T-1141 gate follow-up (20 Oct 2026): Session research tools, paired chart panes, Insight drawers and broker stop/target
+captures refreshed for the same top-bar move and the Charts toolbar menus; inspected Session tools 1366, paired panes 1366 and
+broker risk 390: fixture data unchanged.
+T-1143 follow-up (20 Oct 2026): the System capture is the release gate's own rendering (clean copy of HEAD); my first
+refresh came from a test copy without mia/deploy, so the ban-list check lacked its 'next automatic try 17:30' line.

@@ -169,6 +169,84 @@ def storage_budget(samples: list[dict], free_bytes: int, *, days: int = 7, safet
             "safety": safety, "budget_gb": round(budget / GIB, 2), "free_gb": round(free_bytes / GIB, 1), "covers_days": covers}
 
 
+def kernel_state(paged_bytes: int | None, handles: int | None, top: dict | None = None, *,
+                 paged_warn_gb: float = 3.0, handles_warn: int = 2_000_000) -> dict:
+    """20 Oct 2026 (owner: RAM 82% off market): a runaway process (a background `find /`) held 8.88 M handles and
+    6.2 GB of Windows paged pool for 5.5 h. Warn above the limits and name the process holding the most handles. Pure."""
+    if paged_bytes is None or handles is None:
+        return {"level": "unknown"}
+    paged_gb = round(paged_bytes / 1024 ** 3, 2)
+    warn = paged_gb > paged_warn_gb or handles > handles_warn
+    out = {"level": "warn" if warn else "ok", "paged_pool_gb": paged_gb, "handles": handles}
+    if warn and top:
+        out["top"] = top
+    return out
+
+
+def windows_kernel(find_top: bool = False) -> tuple[int | None, int | None, dict | None]:
+    """(paged pool bytes, total handles, {name, pid, handles} of the biggest holder when asked); Nones off Windows."""
+    if os.name != "nt":
+        return None, None, None
+    import ctypes
+    from ctypes import wintypes
+
+    class PerfInfo(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("CommitTotal", ctypes.c_size_t), ("CommitLimit", ctypes.c_size_t),
+                    ("CommitPeak", ctypes.c_size_t), ("PhysicalTotal", ctypes.c_size_t), ("PhysicalAvailable", ctypes.c_size_t),
+                    ("SystemCache", ctypes.c_size_t), ("KernelTotal", ctypes.c_size_t), ("KernelPaged", ctypes.c_size_t),
+                    ("KernelNonpaged", ctypes.c_size_t), ("PageSize", ctypes.c_size_t), ("HandleCount", wintypes.DWORD),
+                    ("ProcessCount", wintypes.DWORD), ("ThreadCount", wintypes.DWORD)]
+    info = PerfInfo(); info.cb = ctypes.sizeof(info)
+    if not ctypes.windll.psapi.GetPerformanceInfo(ctypes.byref(info), info.cb):
+        return None, None, None
+    top = None
+    if find_top:
+        k32 = ctypes.windll.kernel32
+        pids = (wintypes.DWORD * 4096)(); got = wintypes.DWORD()
+        if ctypes.windll.psapi.EnumProcesses(ctypes.byref(pids), ctypes.sizeof(pids), ctypes.byref(got)):
+            best = (0, 0, "")
+            for pid in pids[:got.value // ctypes.sizeof(wintypes.DWORD)]:
+                h = k32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+                if not h:
+                    continue
+                try:
+                    n = wintypes.DWORD()
+                    if k32.GetProcessHandleCount(h, ctypes.byref(n)) and n.value > best[0]:
+                        buf = ctypes.create_unicode_buffer(260); size = wintypes.DWORD(260)
+                        name = buf.value if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else "?"
+                        best = (n.value, pid, name)
+                finally:
+                    k32.CloseHandle(h)
+            if best[0]:
+                top = {"name": best[2].split("\\")[-1], "pid": best[1], "handles": best[0], "path": best[2]}
+    return info.KernelPaged * info.PageSize, info.HandleCount, top
+
+
+# 20 Oct 2026: after `wsl --shutdown` Docker Desktop kept the containers healthy but stopped forwarding their published
+# ports, so the owner's browser got "connection refused" while every health check (inside the container) passed.
+PUBLISHED = {"client": 3300, "aiad-web": 3100}   # compose service -> 127.0.0.1 port on Windows
+
+
+def port_open(port: int, host: str = "127.0.0.1", timeout: float = 3.0) -> bool:
+    import socket
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def port_actions(rows: list[dict], probe=port_open) -> list[dict]:
+    """A running, healthy container whose published port refuses from Windows: restart it (re-registers the port)."""
+    out = []
+    for row in rows:
+        port = PUBLISHED.get(row.get("service", ""))
+        if port and row.get("status") == "running" and row.get("health") == "healthy" and not probe(port):
+            out.append({"name": row["name"], "service": row["service"], "action": "restart", "diagnose": False,
+                        "reason": f"published port {port} refuses connections from Windows while the container is healthy"})
+    return out
+
+
 def maintenance_active(flag: Path, now: float) -> bool:
     try:
         return now - flag.stat().st_mtime < MAINTENANCE_MAX_S
@@ -217,6 +295,13 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT) -> dict:
     rows = containers(inspect_project())
     actions, new_state = decide(rows, state, now, fail_limit=_int(conf, "READY_FAIL_LIMIT", 3),
                                 budget=_int(conf, "RESTART_BUDGET", 3))
+    if os.name == "nt":   # the forwarded ports are only seen from the Windows side
+        already = {a.get("name") for a in actions}
+        actions += [a for a in port_actions(rows) if a["name"] not in already]
+    paged, handles, _ = windows_kernel()
+    kernel = kernel_state(paged, handles)
+    if kernel["level"] == "warn":   # only then look for the holder (it opens every process)
+        kernel = kernel_state(paged, handles, windows_kernel(find_top=True)[2])
     usage = shutil.disk_usage(data_root if data_root.exists() else ROOT)
     disk = disk_state(usage.free, warn_gb=float(conf.get("DISK_WARN_GB", 20)), fail_gb=float(conf.get("DISK_FAIL_GB", 10)))
     done = []
@@ -247,12 +332,12 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT) -> dict:
             fh.write(json.dumps(sample) + "\n")
     storage = storage_budget(samples, usage.free)
     report = {"at": stamp, "dry_run": dry_run, "maintenance": paused, "containers": len(rows), "actions": actions,
-              "disk": disk, "storage": storage, "telegram": "OFF"}
+              "disk": disk, "storage": storage, "kernel": kernel, "telegram": "OFF"}
     if not dry_run:
         state_dir.mkdir(parents=True, exist_ok=True)
         if not paused:
             state_file.write_text(json.dumps(new_state), encoding="utf-8")
-        if done or disk["level"] != "ok" or storage.get("state") == "warn" or any(a["action"] in ("handover", "report") for a in actions):
+        if done or disk["level"] != "ok" or storage.get("state") == "warn" or kernel["level"] == "warn" or any(a["action"] in ("handover", "report") for a in actions):
             with (state_dir / "incidents.jsonl").open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(report) + "\n")
     return report
@@ -261,7 +346,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT) -> dict:
 def exit_code(report: dict) -> int:
     if report["disk"]["level"] == "fail":
         return 2
-    if report["disk"]["level"] == "warn" or report.get("storage", {}).get("state") == "warn" or any(a["action"] in ("restart", "handover") for a in report["actions"]):
+    if report["disk"]["level"] == "warn" or report.get("storage", {}).get("state") == "warn"             or report.get("kernel", {}).get("level") == "warn" or any(a["action"] in ("restart", "handover") for a in report["actions"]):
         return 1
     return 0
 

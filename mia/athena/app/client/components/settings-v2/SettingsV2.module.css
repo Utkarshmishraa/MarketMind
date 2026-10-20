@@ -57,7 +57,8 @@
 .kv dt { font-size: 12px; color: var(--dim); }
 .kv dd { margin: 0; font-size: 14px; }
 
-.tag { font-size: 12px; letter-spacing: .05em; font-weight: 700; border-radius: 4px; padding: 1px 6px; display: inline-block; color: var(--dim); background: var(--s2); }
+.tag { font-size: 12px; letter-spacing: .05em; font-weight: 700; border-radius: 4px; padding: 1px 6px; display: inline-block; white-space: nowrap;   /* a status word never wraps (T-1141 phone CLS) */
+  color: var(--dim); background: var(--s2); }
 .t_crit { color: var(--crit); background: var(--critBg); }
 .t_act { color: var(--act); background: var(--actBg); }
 .t_dec { color: var(--dec); background: var(--decBg); }

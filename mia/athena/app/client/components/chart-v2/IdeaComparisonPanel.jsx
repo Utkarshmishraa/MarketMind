@@ -4,7 +4,7 @@ import CandlesChart from '@/components/market-insight/CandlesChart';
 import { athenaBaseUrl } from '@/lib/backend-transport';
 import { getJson } from '@/lib/get-json';
 import { subscribeLivePricesStream } from '@/lib/api-client';
-import { nextLiveCandle } from './live-candle';
+import { liveIntervalSeconds, nextLiveCandle } from './live-candle';
 import { HISTORY_TIMEOUT_MS, historyQuery } from './model';
 import { buildLevelLines, seriesPoints } from '@/lib/chart-history';
 import { computeIndicators } from './indicators';
@@ -75,51 +75,57 @@ function loadedText(at) {
   return s < 60 ? `${s} s ago` : `${Math.round(s / 60)} min ago`;
 }
 
-export default function IdeaComparisonPanel({ idea, identity, role = 'option', indOn = null, groupsOn = null, show = null }) {
+export default function IdeaComparisonPanel({ idea, identity, role = 'option', indOn = null, groupsOn = null, show = null, range = '1D', timeframe = '5minute', timeSync = null }) {
   const [state, setState] = useState({ candles: [], levels: null, loading: true, error: '', source: '', asOf: null });
   const { symbol, exchange, label } = identity;
+  // T-1146 (owner 20 Oct): the second chart was fixed at 5 minutes / 1 day; it now follows the toolbar's range and timeframe
+  const dataKey = `${symbol}|${exchange || ''}|${range}|${timeframe}`;
   const load = useCallback(async signal => {
-    const query = historyQuery({ chartSymbol: symbol, exchange }, { interval: '5minute', range: '1D' });
+    const query = historyQuery({ chartSymbol: symbol, exchange }, { interval: timeframe, range });
     try {
       const body = await getJson(`${athenaBaseUrl()}/zerodha/candles/history?${query}`, signal, HISTORY_TIMEOUT_MS);
-      setState({ candles: cleanHistory(body), levels: body?.levels || null, index: Boolean(body?.is_index), loading: false, error: body?.error || '', refreshError: '', source: body?.source || body?.provider || 'source unavailable', asOf: body?.as_of || body?.timestamp || null, loadedAt: Date.now() });
+      setState({ key: dataKey, candles: cleanHistory(body), levels: body?.levels || null, index: Boolean(body?.is_index), loading: false, error: body?.error || '', refreshError: '', source: body?.source || body?.provider || 'source unavailable', asOf: body?.as_of || body?.timestamp || null, loadedAt: Date.now() });
     } catch (error) {
       if (signal?.aborted) return;
       const message = error?.message || 'Request failed';
-      // T-840: a failed refresh keeps the candles already drawn (with their age); only a first load can be empty
-      setState(prev => (prev.candles.length ? { ...prev, loading: false, refreshError: message }
-        : { candles: [], loading: false, error: message, refreshError: '', source: '', asOf: null, loadedAt: null }));
+      // T-840: a failed refresh keeps the candles already drawn (with their age); only a first load can be empty.
+      // T-1146: only candles of THIS contract, range and timeframe are kept, never the previous selection's
+      setState(prev => (prev.key === dataKey && prev.candles.length ? { ...prev, loading: false, refreshError: message }
+        : { key: dataKey, candles: [], levels: null, loading: false, error: message, refreshError: '', source: '', asOf: null, loadedAt: null }));
     }
-  }, [symbol, exchange]);
+  }, [symbol, exchange, range, timeframe, dataKey]);
   // T-1107 (owner 19 Oct: "underlying charts are not loading on ws"): history alone refreshed every 60 s, so the pane
   // lagged the main chart by up to a minute. The forming bar now follows the same Kite WebSocket stream; the 60 s history
   // read still replaces closed bars (and keeps indicators on closed candles only).
   const [live, setLive] = useState({ candle: null, at: null });
   const candlesRef = useRef([]);
   candlesRef.current = state.candles;
+  const liveSeconds = liveIntervalSeconds(timeframe);   // day and week candles take no live bar
   useEffect(() => {
     setLive({ candle: null, at: null });
-    if (!symbol) return undefined;
+    if (!symbol || !liveSeconds) return undefined;
     const market = exchange || 'NSE';
     let active = true;
     const subscription = subscribeLivePricesStream(packet => {
       if (!active) return;
       const tick = tickFor(packet, symbol, market);
       if (!tick) return;
-      setLive(prev => ({ candle: nextLiveCandle(prev.candle, tick, 300, candlesRef.current), at: tick.received }));
+      setLive(prev => ({ candle: nextLiveCandle(prev.candle, tick, liveSeconds, candlesRef.current), at: tick.received }));
     }, [`${market}:${symbol}`]);
     return () => { active = false; subscription.close(); };
-  }, [symbol, exchange]);
+  }, [symbol, exchange, liveSeconds]);
 
   useEffect(() => {
     const controller = new AbortController();
+    setState(prev => (prev.key === dataKey ? prev : { key: dataKey, candles: [], levels: null, loading: true, error: '', source: '', asOf: null }));
     load(controller.signal);
     const timer = window.setInterval(() => { if (!document.hidden) load(controller.signal); }, 60_000);
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [load]);
 
   const title = idea?.contract?.display_name || label;
-  const shown = withLiveCandle(state.candles, live.candle);
+  const current = state.key === dataKey;
+  const shown = current ? withLiveCandle(state.candles, live.candle) : [];
   const liveAge = Number.isFinite(live.at) ? Math.max(0, Math.round(Date.now() / 1000 - live.at)) : null;
   // T-1121: overlays and levels come from the closed history only; worked out once per history read, not per tick
   const drawn = useMemo(() => (indOn ? panelOverlays(state.candles, state.levels, { indOn, groupsOn: groupsOn || {}, show: show || SHOW_DEFAULT, index: state.index }) : { overlays: [], lines: [] }),
@@ -128,10 +134,10 @@ export default function IdeaComparisonPanel({ idea, identity, role = 'option', i
     <section className={styles.chartPane} aria-label={role === 'underlying' ? 'Underlying chart' : 'Suggested option chart'} data-testid={role === 'underlying' ? 'chart-v2-trade-underlying-pane' : 'chart-v2-option-pane'}
       data-overlays={drawn.overlays.length} data-levels={drawn.lines.length} data-live-candle={live.candle?.time || undefined}>
       <h2>{title} · {role === 'underlying' ? 'underlying' : 'suggested option'}</h2>
-      <p className={styles.chartMeta} data-testid="option-pane-meta">{state.loading ? 'Loading 5-minute candles…' : state.error ? `Unavailable · ${state.error}` : liveAge !== null ? `LIVE · Kite WebSocket · ${liveAge} s ago` : `${state.source} · ${state.asOf || 'time not reported'}`}
+      <p className={styles.chartMeta} data-testid="option-pane-meta">{state.loading || !current ? 'Loading candles…' : state.error ? `Unavailable · ${state.error}` : liveAge !== null ? `LIVE · Kite WebSocket · ${liveAge} s ago` : `${state.source} · ${state.asOf || 'time not reported'}`}
         {state.refreshError ? <span data-stale="true">{` · refresh failed (${state.refreshError}) · showing candles loaded ${loadedText(state.loadedAt)}`}</span> : null}</p>
-      {state.candles.length ? <CandlesChart candles={shown} contractKey={`${symbol}|${exchange || ''}`} height={430} volume label={`${label} 5-minute candles`}
-        overlays={drawn.overlays} lines={drawn.lines} /> : null}
+      {shown.length ? <CandlesChart candles={shown} contractKey={dataKey} height={430} volume label={`${label} candles`}
+        overlays={drawn.overlays} lines={drawn.lines} timeSync={timeSync} /> : null}
       {!state.loading && !state.candles.length ? <p role={state.error ? 'alert' : 'status'}>{state.error ? `Chart unavailable: ${state.error}` : 'No candles in this range.'}</p> : null}
     </section>
   );

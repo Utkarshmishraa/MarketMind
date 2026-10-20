@@ -8,7 +8,7 @@ vi.mock('../components/CardGuide', () => ({ default: () => null }));
 
 import AppShell from '../components/AppShell.jsx';
 import ShellV2 from '../components/shell-v2/ShellV2.jsx';
-import Strip, { istStripClock, stripView } from '../components/shell-v2/Strip.jsx';
+import Strip, { HeaderStatus, istStripClock, stripView } from '../components/shell-v2/Strip.jsx';
 import { SHELL_KEY, pickShellMode, shellQuery } from '../components/shell-v2/switch.js';
 import { allLinks, documentTitleV2, footerItems, HOME, isTypingTarget, namedInNav, NAV, navItems, pageMenuItems, pageNameV2, pageTabItems, SHORTCUTS } from '../components/shell-v2/nav.js';
 import { countdown, dataSourcePill, kiteView, modeView, phaseShort, shellPhase } from '../components/shell-v2/model.js';
@@ -121,8 +121,13 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
   it('T-983: Dashboard is a page tab; version sits in the footer and header links are unique', () => {
     const html = renderToStaticMarkup(<ShellV2 pathname="/dashboard" local>x</ShellV2>);
     const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
-    const hrefs = [...header.matchAll(/<a [^>]*href="([^"]+)"/g)].map(m => m[1]);
+    const nav = header.slice(header.indexOf('<nav'), header.indexOf('</nav>'));
+    const hrefs = [...nav.matchAll(/<a [^>]*href="([^"]+)"/g)].map(m => m[1]);
     expect(new Set(hrefs).size).toBe(hrefs.length);
+    // T-1141: outside the tabs the top bar links only the status group (System) and Alerts (the Desk inbox)
+    const rest = header.slice(header.indexOf('</nav>'));
+    expect([...rest.matchAll(/<a [^>]*href="([^"]+)"/g)].map(m => m[1]).sort()).toEqual(['/orchestrator', '/system']);
+    expect(header).toContain('>MarketMind</b>');
     expect(hrefs).toContain('/dashboard');
     expect(header).not.toContain('data-testid="marketmind-version"');
     expect(html.slice(html.indexOf('<footer'), html.indexOf('</footer>'))).toMatch(/data-testid="marketmind-version"/);
@@ -176,12 +181,14 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
     expect(dataSourcePill({ indices: 'INSIGHT_REMOTE' }).short).toBe('Data: REMOTE');
     expect(phaseShort({ label: 'UNVERIFIED · no new alerts · the exchange calendar could not be read' })).toBe('UNVERIFIED');
     expect(modeView(null).short).toBe('Mode not reported');
-    const html = renderToStaticMarkup(<Strip pageName="Market news" pageInNav status={{ session: null, kite: { connected: false, tokenExpired: true, hasCredentials: true }, overview: null, context: config }}
-      now={now} density="comfort" onDensity={() => {}} />);
+    // T-1141: the Kite pill lives in the top bar (HeaderStatus), once, on every page
+    const st = { session: null, kite: { connected: false, tokenExpired: true, hasCredentials: true }, overview: null, context: config };
+    const html = renderToStaticMarkup(<HeaderStatus status={st} now={now} />);
     expect(html).toContain('title="Kite token expired');                 // full text in the tooltip
     expect(html).toContain('>Kite: log in (expired 06:00)<');             // short form
     expect(html).toContain('Kite token expired at 06:00 next day');       // full text kept for screen readers
-    expect(html).toContain('aria-label="Why: Kite and quote age"');
+    const strip = renderToStaticMarkup(<Strip pageName="Market news" pageInNav status={st} now={now} density="comfort" onDensity={() => {}} />);
+    expect(strip).not.toMatch(/data-chip="(kite|phase|ws|clock)"/);       // the footer never repeats them
   });
 
   it('page name rule only inside v2: in-page titles hidden except on the Kite callback page', () => {
@@ -353,12 +360,17 @@ describe('owner status strip', () => {
     expect(stripView({ session: null, context: config }, ist('2026-10-08', '11:00')).phase.id).toBe('UNVERIFIED');
   });
 
-  it('T-663: before the phase is known the strip keeps the phase "why?" slot (the one-row header CSS reserves it)', () => {
-    const loading = renderToStaticMarkup(<Strip pageName="Dashboard" status={{}} now={null} density="comfort" onDensity={() => {}} />);
-    expect(loading).toMatch(/data-why="phase"/);
-    const known = renderToStaticMarkup(<Strip pageName="Dashboard" status={{ session: null, context: config }} now={ist('2026-10-08', '11:00')} density="comfort" onDensity={() => {}} />);
-    expect(known).not.toMatch(/data-why="phase"/);
-    expect(known).toContain('aria-label="Why: session phase"');
+  it('T-1141: before anything is read the top bar keeps every slot (session, Kite, WS, clock placeholders), so it never shifts', () => {
+    const loading = renderToStaticMarkup(<HeaderStatus status={{}} now={null} />);
+    for (const chip of ['phase', 'kite', 'ws', 'alerts', 'clock']) expect(loading).toContain(`data-chip="${chip}"`);
+    expect(loading).toContain('Session …');
+    expect(loading).toContain('WS …');
+    expect(loading).toContain('--:--:--');
+    expect(loading).toContain('data-control="sound"');
+    const known = renderToStaticMarkup(<HeaderStatus status={{ session: null, context: config, stream: { connected: true, subscribed: 42, lastTickAgeS: 1 } }} now={ist('2026-10-08', '11:00')} />);
+    expect(known).toContain('Kite stream connected · 42 symbols · last tick 1 s ago');
+    expect(known).toContain('href="/orchestrator"');                       // alerts open the Desk from any page
+    expect(renderToStaticMarkup(<HeaderStatus status={{ stream: { state: 'unreadable', reason: 'timeout' } }} now={null} />)).toContain('Kite stream unreadable: timeout');
   });
 });
 
