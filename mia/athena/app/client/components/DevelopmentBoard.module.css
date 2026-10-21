@@ -69,3 +69,10 @@
   .board { grid-template-columns:1fr; }
   .dialog { padding:16px; }
 }
+/* Owner 21 Oct 2026: the target architecture, one line of links above the board */
+.architecture { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; }
+.architecture > b { font-weight: 650; }
+.architecture a { white-space: nowrap; color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.architecture details { display: inline-flex; gap: 4px 10px; flex-wrap: wrap; }
+.architecture details[open] { display: flex; flex-basis: 100%; }
+.architecture summary { cursor: pointer; }

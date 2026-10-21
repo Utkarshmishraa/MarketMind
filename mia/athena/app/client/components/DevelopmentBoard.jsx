@@ -14,6 +14,19 @@ function stageOf(row){return columns.includes(row.state)?row.state:['RULE','SUPE
 // T-467 (T-403 MF6): the repository, branch and freeze window named in the copied handoff (CLAUDE.md, deploy/ops.conf).
 export const HANDOFF_WHERE = 'Work in C:\\DONOTDELETE\\MarketMind on branch product-review-2026-10 (pushed to develop and main).';
 export const HANDOFF_FREEZE = '08:15-15:45';
+// Owner 21 Oct 2026: the target architecture is the reference for every board and review meeting, one link away on this
+// page. One copy of the images (public/architecture); the index and the owner's full specification are in
+// docs/architecture/target-2026-10/ (README.md, MASTER-SPEC.md).
+export const ARCHITECTURE = [
+  ['Overview', '00-overview.webp'], ['1 System', '01-system-architecture.png'], ['2 Cache & data flow', '02-redis-cache-and-data-flow.png'],
+  ['3 Desk vs Trades', '03-desk-vs-personal-trades.png'], ['4 Cloud vs laptop', '04-cloud-vs-laptop-deployment.png'],
+  ['5 Strategy approval', '05-strategy-research-and-approval.png'],
+];
+export const ARCHITECTURE_DETAIL = [
+  ['Platform detail', '10-detail-platform-data-research-aiad.png'], ['MIA detail', '11-detail-mia-trading-intelligence.png'],
+  ['Cache detail', '12-detail-redis-hit-miss-invalidation.png'], ['Desk/Trades detail', '13-detail-desk-vs-trades-workflows.png'],
+  ['Deployment detail', '14-detail-deployment-cloud-laptop.png'], ['Research detail', '15-detail-quant-research-pipeline.png'],
+];
 
 export default function DevelopmentBoard(){
   const [data,setData]=useState(null),[error,setError]=useState(''),[owner,setOwner]=useState('All'),[query,setQuery]=useState(''),[category,setCategory]=useState('Tasks'),[selected,setSelected]=useState(null),[copied,setCopied]=useState(false);
@@ -45,6 +58,9 @@ export default function DevelopmentBoard(){
       actions={<IconButton icon="refresh" label={refreshing?'Refreshing…':'Refresh board'} busy={refreshing} onClick={()=>refresh.current()} />} />
     {error&&<p className={styles.error} role="alert">{error}{data&&' Showing the last fetched snapshot; current stages may have changed.'}</p>}
     <div className={styles.toolbar}><label>Owner <select value={owner} onChange={e=>setOwner(e.target.value)}>{['All','Codex','Claude','User'].map(item=><option key={item}>{item}</option>)}</select></label><label>Show <select value={category} onChange={e=>setCategory(e.target.value)}>{['Tasks','Findings','Requirements','All'].map(item=><option key={item}>{item}</option>)}</select></label><input aria-label="Search tasks" placeholder="Search task, blocker or requirement" value={query} onChange={e=>setQuery(e.target.value)}/></div>
+    <nav className={styles.architecture} aria-label="Target architecture" data-testid="dev-architecture"><b title="Owner 21 Oct 2026: cross-check every ticket and review against these">Target architecture</b>
+      {ARCHITECTURE.map(([label,file])=><a key={file} href={`/architecture/${file}`} target="_blank" rel="noopener noreferrer">{label}</a>)}
+      <details><summary>Detail views</summary>{ARCHITECTURE_DETAIL.map(([label,file])=><a key={file} href={`/architecture/${file}`} target="_blank" rel="noopener noreferrer">{label}</a>)}</details></nav>
     <div className={styles.filterSummary}><span>{data?`${rows.length} matching ${category==='Tasks'?'tasks/reviews':'items'} · stage counts follow filters`:error?'No snapshot available':'Reading tracker…'}</span><span title={data?.completion_basis}>Review or deployment pending is not complete</span></div>
     <nav className={styles.stages} aria-label="Task stages"><button type="button" aria-pressed={stage==='All'} onClick={()=>setStage('All')}>All stages <b>{columns.reduce((total,key)=>total+counts[key],0)}</b></button>{columns.map(state=><button type="button" key={state} aria-pressed={stage===state} onClick={()=>setStage(state)}>{labels[state]} <b>{counts[state]}</b></button>)}</nav>
     <div className={styles.boardScroll} aria-busy={refreshing}>

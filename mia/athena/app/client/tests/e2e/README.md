@@ -384,3 +384,5 @@ captures refreshed for the same top-bar move and the Charts toolbar menus; inspe
 broker risk 390: fixture data unchanged.
 T-1143 follow-up (20 Oct 2026): the System capture is the release gate's own rendering (clean copy of HEAD); my first
 refresh came from a test copy without mia/deploy, so the ban-list check lacked its 'next automatic try 17:30' line.
+Owner 21 Oct 2026: Development board capture refreshed for the new one-line 'Target architecture' links above the board
+(the reference for board and review meetings); inspected at 1366x768, board layout otherwise unchanged.

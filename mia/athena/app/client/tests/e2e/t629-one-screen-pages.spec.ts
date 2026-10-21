@@ -94,6 +94,12 @@ test('T-629 Development keeps board counts visible and long columns collapsed at
   const root = page.getByRole('heading', {name: 'Development board'}).locator('xpath=ancestor::main[1]');
   await expect(root).toBeVisible();
   await expect(root.getByText('42 matching tasks/reviews')).toBeVisible();
+  // owner 21 Oct 2026: the target architecture is one click away above the board, and the app serves the diagrams
+  const arch = root.getByTestId('dev-architecture');
+  await expect(arch.getByRole('link', {name: '1 System'})).toHaveAttribute('href', '/architecture/01-system-architecture.png');
+  const image = await page.request.get('/architecture/01-system-architecture.png');
+  expect(image.status()).toBe(200);
+  expect(image.headers()['content-type']).toContain('image/png');
   const todo = root.getByRole('region', {name: 'TODO'});
   await expect(todo.locator(':scope > button')).toHaveCount(2);
   const more = todo.locator('details');
