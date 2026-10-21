@@ -178,7 +178,7 @@ describe('shell v2 navigation: no page lost (review must-fix 4)', () => {
     expect(kiteView({ kite: { connected: false, hasCredentials: true, tokenExpired: true }, phase: { id: 'SESSION' }, now }).short).toBe('Kite: log in (expired 06:00)');
     expect(kiteView({ kite: null, now }).short).toBe('Kite status unreadable');
     expect(kiteView({ kite: { connected: true }, machine: 'live', phase: { id: 'SESSION' }, stamps: ['2026-10-08T05:20:00Z'], staleSeconds: 120, now }).short).toMatch(/^Kite STALE /);
-    expect(dataSourcePill({ indices: 'INSIGHT_REMOTE' }).short).toBe('Data: REMOTE');
+    expect(dataSourcePill({ indices: 'REPLAY' }).short).toBe('Data: not Kite');
     expect(phaseShort({ label: 'UNVERIFIED · no new alerts · the exchange calendar could not be read' })).toBe('UNVERIFIED');
     expect(modeView(null).short).toBe('Mode not reported');
     // T-1141: the Kite pill lives in the top bar (HeaderStatus), once, on every page
@@ -330,7 +330,8 @@ describe('Kite, quote age, data source and mode (review must-fix 2)', () => {
 
   it('a data-source pill appears only when a source is not Kite', () => {
     expect(dataSourcePill({ indices: 'KITE', option_chain: 'KITE' })).toBeNull();
-    expect(dataSourcePill({ indices: 'INSIGHT_REMOTE' }).text).toContain('REMOTE');
+    expect(dataSourcePill({ indices: 'REPLAY' }).text).toBe('Data: REPLAY');
+    expect(dataSourcePill({ indices: 'REPLAY' }).tone).toBe('action');
     expect(dataSourcePill(null)).toBeNull();
   });
 

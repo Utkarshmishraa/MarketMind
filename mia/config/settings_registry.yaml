@@ -1951,22 +1951,6 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-- id: data.insight_remote
-  group: data
-  source:
-    kind: env
-    name: INSIGHT_REMOTE_BASE_URL
-    service: insight
-  default: ''
-  label: Remote Insight address
-  meaning: Where the optional remote Insight service is (empty means none).
-  unit: URL
-  range: http(s) URL or empty
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
 - id: data.insight_record
   group: data
   source:

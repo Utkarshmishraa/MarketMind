@@ -14,7 +14,7 @@ function ProviderBadge({name}) {
   const meta = providerLabel(name);
   return (
     <span className={`${styles.badge} ${styles[meta.tone] || ''}`} title={meta.long}>
-      {meta.tone === 'remote' ? 'REMOTE · ' : ''}{meta.short}
+      {meta.short}
     </span>
   );
 }
@@ -144,8 +144,7 @@ export default function DataSourceSelector({compact = false}) {
     <div className={styles.full}>
       <p className={styles.detail}>
         MIA&apos;s Insight data service serves each data family from exactly one provider. Kite (through MIA&apos;s
-        Insight data service on :8004) is the default; the remote Insight server (Fyers-backed; only when INSIGHT_REMOTE_BASE_URL is set) can serve
-        index quotes, the option chain and candles. Every value MIA shows carries its provider.
+        Insight data service on :8004) is the one provider. Every value MIA shows carries its provider.
       </p>
       {status}
       {state.loading ? <p className={styles.detail}>Loading data sources…</p> : table}

@@ -57,10 +57,8 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
         return session_mode.mode()
 
     async def kite_state():
-        base = str(getattr(config, "insight_option_base_url", "") or "").rstrip("/")
-        if not base:
-            return None
-        base = require_loopback(base, "http://127.0.0.1:8004", "insight_option_base_url")
+        base = require_loopback(str(getattr(config, "insight_data_url", "") or "") or None, "http://127.0.0.1:8004",
+                                "INSIGHT_DATA_BASE_URL")
         async with httpx.AsyncClient(timeout=3.0) as client:
             reply = await client.get(f"{base}/health")
         if reply.status_code >= 400:

@@ -58,9 +58,7 @@ class Settings:
     request_timeout_seconds: float
     freshness_seconds: float
     max_price_disagreement_pct: float
-    insight_base_url: str | None
     insight_market_path: str
-    insight_fyers_status_path: str
     athena_kite_env_file: Path
     zerodha_api_base_url: str
     zerodha_api_key: str | None
@@ -68,9 +66,9 @@ class Settings:
     zerodha_instrument: str
     # Phase 3+
     insight_option_path: str = "/api/market/option-chain/{symbol}"
-    # T-143: option evidence may come from MIA's Kite-backed Insight data service while index prices
-    # for the independent cross-check still come from insight_base_url. None = use insight_base_url.
-    insight_option_base_url: str | None = None
+    # Owner 20 Oct: ONE setting for MIA's Kite-built Insight data service (INSIGHT_DATA_BASE_URL). It replaced
+    # INSIGHT_API_BASE_URL (the retired remote Fyers-backed server) and INSIGHT_OPTION_BASE_URL. Local services only.
+    insight_data_url: str = "http://127.0.0.1:8004"
     config_dir: Path = Path("config")
     trade_tracker_url: str | None = None
     notification_service_url: str | None = None
@@ -101,11 +99,9 @@ def load_settings() -> Settings:
     kite_env_file = Path(
         os.getenv("ATHENA_KITE_ENV_FILE", str(default_kite_env_file))
     ).expanduser()
-    insight_base_url = (
-        os.getenv("INSIGHT_API_BASE_URL", "")
-        .strip()
-        .rstrip("/")
-    )
+    from orchestrator.loopback_url import require_loopback
+    insight_data_url = require_loopback(os.getenv("INSIGHT_DATA_BASE_URL", "").strip() or None, "http://127.0.0.1:8004",
+                                        "INSIGHT_DATA_BASE_URL")
     zerodha_api_key, zerodha_access_token = _kite_credentials(kite_env_file)
 
     _project_root = Path(__file__).resolve().parent.parent
@@ -127,20 +123,15 @@ def load_settings() -> Settings:
             "ORCHESTRATOR_MAX_PRICE_DISAGREEMENT_PCT",
             0.1,
         ),
-        insight_base_url=insight_base_url or None,
         insight_market_path=os.getenv(
             "INSIGHT_MARKET_PATH",
             "/api/market/indices",
-        ).strip(),
-        insight_fyers_status_path=os.getenv(
-            "INSIGHT_FYERS_STATUS_PATH",
-            "/api/fyers/status",
         ).strip(),
         insight_option_path=os.getenv(
             "INSIGHT_OPTION_PATH",
             "/api/market/option-chain/{symbol}",
         ).strip(),
-        insight_option_base_url=os.getenv("INSIGHT_OPTION_BASE_URL", "").strip().rstrip("/") or None,
+        insight_data_url=insight_data_url,
         athena_kite_env_file=kite_env_file,
         zerodha_api_base_url=os.getenv(
             "ZERODHA_API_BASE_URL",

@@ -3,7 +3,6 @@ from datetime import datetime, timezone
 
 from orchestrator.adapters import (
     AthenaAdapter,
-    FyersAdapter,
     InsightAdapter,
     ZerodhaAdapter,
 )
@@ -63,30 +62,6 @@ class AdapterContractTests(unittest.TestCase):
                 DataMode.SIMULATED,
                 None,
             ),
-            (
-                FyersAdapter(),
-                {
-                    "s": "ok",
-                    "mode": "SIMULATED",
-                    "d": [
-                        {
-                            "n": "NSE:NIFTY50-INDEX",
-                            "v": {
-                                "tt": OBSERVED_AT,
-                                "lp": 25003.0,
-                                "open_price": 24990.0,
-                                "high_price": 25010.0,
-                                "low_price": 24980.0,
-                                "prev_close_price": 24975.0,
-                                "volume": 100,
-                            },
-                        }
-                    ],
-                },
-                Source.FYERS,
-                DataMode.SIMULATED,
-                None,
-            ),
         )
 
         for adapter, payload, source, mode, upstream in cases:
@@ -142,29 +117,6 @@ class AdapterContractTests(unittest.TestCase):
         self.assertEqual(snapshot.price, 22421.95)
         self.assertEqual(snapshot.metadata.upstream_source, "FYERS_LIVE")
         self.assertEqual(snapshot.metadata.mode, DataMode.LIVE)
-
-    def test_fyers_non_ok_response_is_not_normalized(self) -> None:
-        with self.assertRaisesRegex(ValueError, "status is not ok"):
-            FyersAdapter().normalize_market(
-                {"s": "error", "d": []},
-                received_at=RECEIVED_AT,
-            )
-
-    def test_fyers_unix_timestamp_is_normalized_to_utc(self) -> None:
-        epoch = int(datetime.fromisoformat(OBSERVED_AT).timestamp())
-        snapshot = FyersAdapter().normalize_market(
-            {
-                "s": "ok",
-                "mode": "SIMULATED",
-                "d": [
-                    {"n": "NSE:NIFTY50-INDEX", "v": {"tt": str(epoch), "lp": 25000.0}}
-                ],
-            },
-            received_at=RECEIVED_AT,
-        )
-
-        self.assertEqual(snapshot.metadata.observed_at.timestamp(), epoch)
-        self.assertEqual(snapshot.metadata.observed_at.utcoffset().total_seconds(), 0)
 
     def test_naive_timestamp_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "include a timezone"):

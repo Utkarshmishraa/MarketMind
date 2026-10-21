@@ -71,29 +71,24 @@ def app_factory(monkeypatch, tmp_path: Path):
     monkeypatch.setenv("IDEAS_WORKER_ENABLED", "false")
     monkeypatch.setenv("CONTRACT_FACTS_WORKER_ENABLED", "false")
 
-    def build(handler, *, option_base: str | None = "http://insight-data.test"):
-        settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_option_base_url=option_base)
+    def build(handler, *, insight_url: str = "http://127.0.0.1:8004"):
+        settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_data_url=insight_url)
         repo = Repository(settings.database_path)
         manager = ProviderManager(settings, repo, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
         return create_app(settings, repo, manager), repo
     return build
 
 
-def _upstreams(kite_state="EXPIRED", indices=None, indices_status=200, reference_token_valid=False):
+def _upstreams(kite_state="EXPIRED", indices=None, indices_status=200):
     def handler(request: httpx.Request) -> httpx.Response:
-        host, path = request.url.host, request.url.path
-        if host == "insight-data.test" and path == "/health":
+        path = request.url.path   # owner 20 Oct: one Insight data service (INSIGHT_DATA_BASE_URL) answers every path
+        if path == "/health":
             return httpx.Response(200, json={"status": "degraded", "kite_logged_in": kite_state == "VALID",
                                              "kite_token_state": kite_state, "kite_token_detail": f"Kite {kite_state}"})
-        if host == "insight-data.test" and path == "/api/market/indices":
+        if path == "/api/market/indices":
             if indices_status != 200:
                 return httpx.Response(indices_status, json={"detail": "Kite session expired", "status": "TOKEN_EXPIRED"})
             return httpx.Response(200, json=indices or _kite_indices())
-        if host == "insight.test" and path == "/api/fyers/status":
-            return httpx.Response(200, json={"token_valid": reference_token_valid})
-        if host == "insight.test" and path == "/api/market/indices":
-            return httpx.Response(200, json={"source": "NSE_LIVE", "indices": [{"symbol": "NIFTY", "last": 24600.0, "timestamp": ""}],
-                                             "breadth": {"advances": 32, "declines": 18, "ratio": 1.78}})
         return httpx.Response(404, json={"detail": "not simulated"})
     return handler
 
@@ -107,7 +102,7 @@ def test_health_reports_expired_kite_and_probes_the_kite_insight(app_factory):
     assert health["zerodha"] == "expired" and "log in again" in health["zerodha_detail"]
     assert health["platform"] == "degraded"
     assert health["insight"] == "degraded" and health["insight_detail"] == "Kite EXPIRED"
-    assert health["insight_reference"] == "token_expired" and health["reference"] == ["insight_reference"]
+    assert "insight_reference" not in health and "reference" not in health   # the duplicate probe of the same service is gone
     assert "configured" not in (health["zerodha"], health["insight"])
 
 
@@ -126,8 +121,7 @@ def test_health_probes_compose_service_urls(monkeypatch, app_factory, tmp_path):
 
     settings = replace(make_settings(tmp_path / "docker-health.sqlite3"),
                        trade_tracker_url="http://tracker:8002",
-                       insight_option_base_url="http://insight-data:8004",
-                       insight_base_url=None)
+                       insight_data_url="http://insight-data:8004")
     repo = Repository(settings.database_path)
     manager = ProviderManager(settings, repo, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
     app = create_app(settings, repo, manager)
@@ -140,11 +134,11 @@ def test_health_probes_compose_service_urls(monkeypatch, app_factory, tmp_path):
 
 
 def test_health_uses_the_insight_witness_when_the_orchestrator_has_not_called_kite(app_factory):
-    app, _ = app_factory(_upstreams(kite_state="VALID", reference_token_valid=True))
+    app, _ = app_factory(_upstreams(kite_state="VALID"))
     with TestClient(app) as client:
         health = client.get("/health").json()
     assert health["zerodha"] == "connected" and "Insight data service" in health["zerodha_detail"]
-    assert health["insight"] == "healthy" and health["insight_reference"] == "healthy"
+    assert health["insight"] == "healthy"
 
 
 def test_provider_interpretation_calls_an_auth_failure_an_outage(app_factory):
@@ -193,17 +187,22 @@ def test_market_indices_name_an_expired_session(app_factory):
     assert "Kite session expired" in body["detail"] and body["orchestrator"]["status"] == "UNAVAILABLE"
 
 
-def test_market_indices_never_fall_back_to_the_remote_feed(app_factory):
-    app, _ = app_factory(_upstreams(), option_base=None)
+def test_market_indices_never_use_a_non_local_address(app_factory):
+    # owner 20 Oct: a remote address is refused (loopback guard) and the local service answers instead
+    seen = []
+
+    def handler(request):
+        seen.append(str(request.url))
+        return _upstreams()(request)
+    app, _ = app_factory(handler, insight_url="http://137.23.42.11:8000")
     with TestClient(app) as client:
-        response = client.get("/api/market/indices")
-    body = response.json()
-    assert response.status_code == 200 and body["status"] == "UNAVAILABLE" and body["indices"] == []
-    assert "INSIGHT_OPTION_BASE_URL" in body["detail"]
+        assert client.get("/api/market/indices").status_code == 200
+    assert seen and all(u.startswith("http://127.0.0.1:8004/") for u in seen if "/api/market/indices" in u)
 
 
 def test_reference_pass_through_without_timestamp_is_not_verified_live(app_factory):
-    app, _ = app_factory(_upstreams())
+    app, _ = app_factory(_upstreams(indices={"source": "NSE_LIVE", "indices": [{"symbol": "NIFTY", "last": 24600.0, "timestamp": ""}],
+                                             "breadth": {"advances": 32, "declines": 18, "ratio": 1.78}}))
     with TestClient(app) as client:
         body = client.get("/api/providers/fyers/market/indices").json()
     assert body["orchestrator"]["observed_at"] is None and body["orchestrator"]["label_verified"] is False

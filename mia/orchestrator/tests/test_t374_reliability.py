@@ -431,7 +431,7 @@ def test_health_stays_ready_while_a_writer_holds_the_database(tmp_path, monkeypa
     from orchestrator.storage import Repository
     from orchestrator.tests.test_ws_a_supervisor import make_settings
     monkeypatch.setenv("CONTRACT_FACTS_WORKER_ENABLED", "false")
-    settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_option_base_url=None, insight_base_url=None)
+    settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_data_url="http://127.0.0.1:9")
     repo = Repository(settings.database_path)
     manager = ProviderManager(settings, repo, httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(404, json={}))))
     with TestClient(create_app(settings, repo, manager)) as client:

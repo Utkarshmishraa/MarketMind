@@ -421,7 +421,7 @@ def wire(*, supervisor: Any, repo: Any, manager: Any, operations: Any, config: A
         row = next((r for r in repo.provider_health() if r["source"] == "ZERODHA"), None)
         return kite_token_state(row, has_credentials=has_credentials, now=clock(), credentials_saved_at=saved_at)
 
-    insight_base = getattr(config, "insight_option_base_url", None) or INSIGHT_DATA_DEFAULT
+    insight_base = getattr(config, "insight_data_url", None) or INSIGHT_DATA_DEFAULT
 
     async def insight_witness() -> dict | None:
         try:

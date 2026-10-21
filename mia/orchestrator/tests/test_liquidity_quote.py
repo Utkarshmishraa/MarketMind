@@ -89,7 +89,7 @@ class FakeClient:
 @pytest.fixture(autouse=True)
 def clean_cache(monkeypatch):
     liquidity.CACHE.clear()
-    monkeypatch.setenv("INSIGHT_OPTION_BASE_URL", "http://127.0.0.1:8004")
+    monkeypatch.setenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004")
     monkeypatch.setenv("IDEAS_QUOTE_TTL_SECONDS", "10")
     monkeypatch.delenv("SIGNAL_ENGINE_URL", raising=False)
     # T-808: no test reaches a real signal engine; the WebSocket quote tests below pass their own fake client.
@@ -452,7 +452,7 @@ def test_t790_stock_option_card_gets_its_premium_from_the_batched_contract_quote
     monkeypatch.setattr(router_mod, "datetime", Clock)
     liquidity.CACHE.clear()
     liquidity.reset_quote_state()
-    monkeypatch.setenv("INSIGHT_OPTION_BASE_URL", "http://127.0.0.1:8004")
+    monkeypatch.setenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004")
     calls = []
     ts = "HDFCBANK26OCT720CE"
     quotes = {ts: stock_quote(datetime.now(timezone.utc).isoformat(), ltp=12.35, tradingsymbol=ts)}

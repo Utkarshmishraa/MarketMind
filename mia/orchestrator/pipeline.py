@@ -298,7 +298,7 @@ async def run_analysis(
     option_symbol = "NIFTY"
     oi_payload = None
     # T-409: the chain always comes from the loopback Insight data service (providers.insight_data_base); it no
-    # longer depends on, or falls back to, the remote reference feed INSIGHT_API_BASE_URL.
+    # longer depends on, or falls back to, the retired remote reference feed.
     if provider_manager is not None:
         try:
             oi_payload = await provider_manager.fetch_insight_options(symbol=option_symbol)

@@ -225,13 +225,16 @@ test('T-895 the OI ladder: ±10 strikes, ATM, the spot line between its strikes,
   expect(Math.min(...heights)).toBeGreaterThanOrEqual(16);
 });
 
-test('T-895 OI unavailable: the ladder collapses to one line and the panel takes the width', async ({page}) => {
+// T-1145 RECURRING (owner 20 Oct): the collapse re-flowed the whole page each time an index without OI was picked; the ladder
+// now keeps its column and says why it is empty inside it (replaces the T-895 one-line collapse)
+test('T-895/T-1145 OI unavailable: the ladder keeps its column and shows the reason; the panel keeps its width', async ({page}) => {
   await open(page, 1366, 768, {oi: {status: 503, body: {detail: 'T-895 fixture: OI unavailable'}}});
   const ladder = await page.getByTestId('mi-ladder').boundingBox();
   const row = await page.getByTestId('mi-content-row').boundingBox();
   const panel = await page.getByTestId('mi-panel').boundingBox();
-  expect(ladder!.height, 'collapsed ladder').toBeLessThanOrEqual(48);
-  expect(panel!.width / row!.width, 'panel spans the row').toBeGreaterThanOrEqual(0.95);
+  expect(ladder!.height / row!.height, 'the ladder keeps its full column').toBeGreaterThanOrEqual(0.9);
+  expect(panel!.width / row!.width, 'the panel keeps its share (about 70 %)').toBeLessThanOrEqual(0.75);
+  await expect(page.getByTestId('mi-ladder')).toHaveAttribute('data-empty', 'unavailable');
   await expect(page.getByTestId('mi-ladder')).toContainText('OI UNAVAILABLE');
   await expect(page.locator('[data-testid="mi-ladder"] [data-fresh]')).toContainText('UNAVAILABLE');
 });

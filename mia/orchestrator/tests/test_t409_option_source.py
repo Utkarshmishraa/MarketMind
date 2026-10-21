@@ -1,5 +1,6 @@
 """T-409: NIFTY option evidence (premium, bid/ask spread, OI, volume) is read only from MIA's Kite-built Insight data
-service on loopback (:8004), never from the remote reference feed INSIGHT_API_BASE_URL.
+service on loopback (:8004). Owner 20 Oct: INSIGHT_DATA_BASE_URL (Settings.insight_data_url) is the one Insight setting;
+the remote reference feed and its INSIGHT_API_BASE_URL are retired, and a non-local address is refused.
 
 Live evidence (decision evidence 5-7 Oct 2026, every NIFTY cycle): insight_option_evidence = UNAVAILABLE
 'Insight option chain failed: Provider returned HTTP 404' -> OPTION_PREMIUM/SPREAD/OI/VOLUME_UNAVAILABLE, while :8004
@@ -81,8 +82,8 @@ def _run(tmp_path, monkeypatch, settings):
 
 
 def test_option_evidence_comes_from_loopback_data_service_not_the_remote_feed(tmp_path, monkeypatch):
-    # INSIGHT_OPTION_BASE_URL unset, INSIGHT_API_BASE_URL = remote reference feed (the 5-7 Oct shape).
-    settings = replace(make_settings(tmp_path / 'pipe.db'), insight_base_url=REMOTE, insight_option_base_url=None)
+    # a non-local Insight address (the 5-7 Oct remote shape) is refused: the local data service answers
+    settings = replace(make_settings(tmp_path / 'pipe.db'), insight_data_url=REMOTE)
     result, requested = _run(tmp_path, monkeypatch, settings)
     chain_calls = [u for u in requested if '/option-chain/' in u]
     assert chain_calls == [f"{INSIGHT_DATA_DEFAULT}/api/market/option-chain/NIFTY"], chain_calls
@@ -99,16 +100,16 @@ def test_option_evidence_comes_from_loopback_data_service_not_the_remote_feed(tm
 
 def test_explicit_loopback_option_base_is_used_and_non_loopback_is_refused(tmp_path):
     base = make_settings(tmp_path / 'x.db')
-    assert insight_data_base(replace(base, insight_option_base_url="http://127.0.0.1:9104/")) == "http://127.0.0.1:9104"
-    assert insight_data_base(replace(base, insight_option_base_url=REMOTE)) == INSIGHT_DATA_DEFAULT
-    assert insight_data_base(replace(base, insight_option_base_url=None, insight_base_url=REMOTE)) == INSIGHT_DATA_DEFAULT
+    assert insight_data_base(replace(base, insight_data_url="http://127.0.0.1:9104/")) == "http://127.0.0.1:9104"
+    assert insight_data_base(replace(base, insight_data_url=REMOTE)) == INSIGHT_DATA_DEFAULT
+    assert insight_data_base(replace(base, insight_data_url="")) == INSIGHT_DATA_DEFAULT
 
 
 def test_contract_facts_fetch_uses_the_same_loopback_base(tmp_path):
     seen = []
 
     class Manager:
-        settings = replace(make_settings(tmp_path / 'x.db'), insight_base_url=REMOTE, insight_option_base_url=None)
+        settings = replace(make_settings(tmp_path / 'x.db'), insight_data_url=REMOTE)
 
         async def _get_json(self, url):
             seen.append(url)

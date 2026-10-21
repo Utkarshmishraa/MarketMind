@@ -194,10 +194,11 @@ export function kiteView({kite, machine, phase, stamps, staleSeconds, now}) {
 export function dataSourcePill(selection) {
   const names = [...new Set(Object.values(selection && typeof selection === 'object' ? selection : {}).filter(Boolean))];
   if (!names.length || names.every((n) => n === 'KITE')) return null;
-  const remote = names.some((n) => providerLabel(n).tone === 'remote');
-  const label = names.map((n) => `${providerLabel(n).tone === 'remote' ? 'REMOTE ' : ''}${providerLabel(n).short}`).join(' + ');
+  // owner 20 Oct: the remote (Fyers-backed) Insight server is decommissioned; any non-Kite source (replay, a test
+  // source) is named and kept in view
+  const label = names.map((n) => providerLabel(n).short).join(' + ');
   const detail = Object.entries(selection).map(([family, name]) => `${family.replace(/_/g, ' ')}: ${providerLabel(name).long}`).join(' · ');
-  return {text: `Data: ${label}`, short: remote ? 'Data: REMOTE' : 'Data: not Kite', detail, tone: remote ? 'action' : 'info'};
+  return {text: `Data: ${label}`, short: 'Data: not Kite', detail, tone: 'action'};
 }
 
 /** The mode pill from the Orchestrator settings overview (read-only). "no orders" is a fixed fact of the system. */

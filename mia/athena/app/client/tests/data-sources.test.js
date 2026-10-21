@@ -14,8 +14,8 @@ const payload = {
   },
   providers: [
     { name: 'KITE', label: 'Kite', supports: ['history', 'indices', 'instruments', 'option_chain'], configured: true, healthy: true },
-    { name: 'INSIGHT_REMOTE', label: 'Remote', supports: ['history', 'indices', 'option_chain'], configured: false, healthy: false,
-      last_error: 'INSIGHT_REMOTE_BASE_URL is not set' },
+    { name: 'REPLAY', label: 'Replay', supports: ['history', 'indices', 'option_chain'], configured: false, healthy: false,
+      last_error: 'REPLAY_DIR is not set' },
   ],
   selection: { indices: 'KITE', option_chain: 'KITE', history: 'KITE', instruments: 'KITE' },
   default: { indices: 'KITE', option_chain: 'KITE', history: 'KITE', instruments: 'KITE' },
@@ -31,9 +31,9 @@ describe('T-192 data-source rows', () => {
     const chain = rows.find(r => r.key === 'option_chain');
     expect(chain.current).toBe('KITE');
     expect(chain.isDefault).toBe(true);
-    expect(chain.options.find(o => o.name === 'INSIGHT_REMOTE').disabledReason).toMatch(/not set/);
+    expect(chain.options.find(o => o.name === 'REPLAY').disabledReason).toMatch(/not set/);
     const facts = rows.find(r => r.key === 'instruments');
-    expect(facts.options.find(o => o.name === 'INSIGHT_REMOTE').disabledReason).toMatch(/does not provide/);
+    expect(facts.options.find(o => o.name === 'REPLAY').disabledReason).toMatch(/does not provide/);
     expect(facts.options.find(o => o.name === 'KITE').disabledReason).toBe('');
   });
 
@@ -83,24 +83,24 @@ describe('T-192 /api/data-sources route', () => {
   });
 
   it('validates POST bodies and forwards only the two fields', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ selected: 'INSIGHT_REMOTE' }) });
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ selected: 'REPLAY' }) });
     vi.stubGlobal('fetch', fetchMock);
     const bad = await POST(new Request('http://localhost/api/data-sources', { method: 'POST', body: JSON.stringify({ data_type: 1 }) }));
     expect(bad.status).toBe(400);
     expect(fetchMock).not.toHaveBeenCalled();
     const ok = await POST(new Request('http://localhost/api/data-sources', {
-      method: 'POST', body: JSON.stringify({ data_type: 'indices', provider: 'INSIGHT_REMOTE', extra: 'drop-me' }),
+      method: 'POST', body: JSON.stringify({ data_type: 'indices', provider: 'REPLAY', extra: 'drop-me' }),
     }));
     expect(ok.status).toBe(200);
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ data_type: 'indices', provider: 'INSIGHT_REMOTE' });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ data_type: 'indices', provider: 'REPLAY' });
   });
 
   it('passes the service error through and reports an unreachable service as 502', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      ok: false, status: 409, json: async () => ({ detail: 'INSIGHT_REMOTE is not configured', status: 'UNCONFIGURED', provider: 'INSIGHT_REMOTE' }),
+      ok: false, status: 409, json: async () => ({ detail: 'REPLAY is not configured', status: 'UNCONFIGURED', provider: 'REPLAY' }),
     }));
     const refused = await POST(new Request('http://localhost/api/data-sources', {
-      method: 'POST', body: JSON.stringify({ data_type: 'indices', provider: 'INSIGHT_REMOTE' }),
+      method: 'POST', body: JSON.stringify({ data_type: 'indices', provider: 'REPLAY' }),
     }));
     expect(refused.status).toBe(409);
     expect((await refused.json()).detail).toMatch(/not configured/);

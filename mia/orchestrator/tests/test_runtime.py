@@ -30,9 +30,8 @@ def make_settings(database_path: Path, *, insight: bool = True) -> Settings:
         request_timeout_seconds=1,
         freshness_seconds=60,
         max_price_disagreement_pct=0.1,
-        insight_base_url="http://insight.test" if insight else None,
+        insight_data_url="http://127.0.0.1:8004" if insight else "http://127.0.0.1:9",
         insight_market_path="/api/market/indices",
-        insight_fyers_status_path="/api/fyers/status",
         athena_kite_env_file=database_path.parent / ".env.local",
         zerodha_api_base_url="http://zerodha.test",
         zerodha_api_key="test-key",
@@ -47,7 +46,7 @@ class ProviderRuntimeTests(unittest.IsolatedAsyncioTestCase):
         now = datetime.now(timezone.utc)
 
         def handler(request: httpx.Request) -> httpx.Response:
-            if request.url.host == "insight.test":
+            if request.url.path in ("/api/market/indices", "/api/fyers/status"):
                 return httpx.Response(
                     200,
                     json={
@@ -78,7 +77,7 @@ class ProviderRuntimeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_insight_quote_without_timestamp_is_never_live(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
-            if request.url.host == "insight.test":
+            if request.url.path in ("/api/market/indices", "/api/fyers/status"):
                 return httpx.Response(200, json={"source": "NSE_LIVE", "indices": [{"symbol": "NIFTY", "last": 22421.95, "timestamp": ""}]})
             return httpx.Response(401, json={})
 
@@ -116,7 +115,7 @@ class ProviderRuntimeTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             settings = replace(
                 make_settings(Path(directory) / "stale.sqlite3"),
-                insight_base_url="http://insight.test",
+                insight_data_url="http://127.0.0.1:8004",
             )
             repository = Repository(settings.database_path)
             repository.initialize()
@@ -135,7 +134,7 @@ class ProviderRuntimeTests(unittest.IsolatedAsyncioTestCase):
         iso_time = now.isoformat()
 
         def handler(request: httpx.Request) -> httpx.Response:
-            if request.url.host == "insight.test":
+            if request.url.path in ("/api/market/indices", "/api/fyers/status"):
                 payload = {
                     "source": "FYERS_LIVE",
                     "indices": [
@@ -541,7 +540,7 @@ class ApiTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             settings = replace(make_settings(Path(directory) / "options.sqlite3"),
-                               insight_option_base_url="http://127.0.0.1:8004")
+                               insight_data_url="http://127.0.0.1:8004")
             repository = Repository(settings.database_path)
             client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
             providers = ProviderManager(settings, repository, client)

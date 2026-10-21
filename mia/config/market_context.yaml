@@ -3,7 +3,7 @@
 # bands are the common market convention, the wall distance and vote rules are first guesses until compared with
 # recorded outcomes (do not tune them to flatter a result).
 
-# Where to read from. null = environment (INSIGHT_OPTION_BASE_URL, default http://127.0.0.1:8004; the Engine's
+# Where to read from. null = environment (INSIGHT_DATA_BASE_URL, default http://127.0.0.1:8004; the Engine's
 # SIGNAL_ENGINE_URL, default http://127.0.0.1:8005). Loopback only, read-only GETs.
 insight_url: null
 engine_url: null

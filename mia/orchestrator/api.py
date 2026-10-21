@@ -126,8 +126,7 @@ def create_app(
     operations = Operations(repo, {
         'ATHENA': 'http://127.0.0.1:8000/api/runtime',
         'CLIENT': 'http://127.0.0.1:3000/orchestrator',
-        # F7-05: probe the local Kite-built Insight data service (:8004), not the remote INSIGHT_API_BASE_URL (404 on /api/runtime).
-        'INSIGHT': f"{config.insight_option_base_url or 'http://127.0.0.1:8004'}/api/runtime",
+        'INSIGHT': f"{config.insight_data_url}/api/runtime",   # MIA's Kite-built Insight data service (:8004)
         'ORCHESTRATOR': f'http://127.0.0.1:{config.port}/api/runtime',
         'TRACKER': f"{config.trade_tracker_url or 'http://127.0.0.1:8002'}/api/runtime",
         'NOTIFIER': f"{config.notification_service_url or 'http://127.0.0.1:8003'}/api/runtime",
@@ -585,7 +584,7 @@ def create_app(
     app.include_router(build_batch_health_router(ban_list_store, operations))
     from orchestrator.market_context import router as market_context_router   # R-089 / T-314: Insight analytics, information only
     app.include_router(market_context_router())
-    from orchestrator.option_guide_router import build_router as option_guide_router; app.include_router(option_guide_router(config.insight_option_base_url))   # R-092 / T-316: information-only option guide
+    from orchestrator.option_guide_router import build_router as option_guide_router; app.include_router(option_guide_router(config.insight_data_url))   # R-092 / T-316: information-only option guide
     from orchestrator.settings_overview import router as settings_overview_router; app.include_router(settings_overview_router(config))   # R-091: read-only settings catalogue
     from orchestrator.risk_budget_router import build_router as build_risk_budget_router; app.include_router(build_risk_budget_router(repo, getattr(config, "trade_tracker_url", None)))   # T-323 / T-400: computed sizing display, no enforcement
 
@@ -881,8 +880,8 @@ def create_app(
 
         T-212: `zerodha` is the Kite session state from the last Kite call (connected / expired / unverified /
         unconfigured), not merely "a token is stored"; an expired session makes the platform degraded, before the
-        open too. `insight` is MIA's Kite-built Insight data service (INSIGHT_OPTION_BASE_URL, :8004) and is healthy
-        only while its Kite token is valid; the remote reference feed (INSIGHT_API_BASE_URL) is `insight_reference`."""
+        open too. `insight` is MIA's Kite-built Insight data service (INSIGHT_DATA_BASE_URL, :8004) and is healthy
+        only while its Kite token is valid (owner 20 Oct: the remote reference feed and its probe are retired)."""
         import asyncio as _asyncio
         import time as _time
         now = datetime.now(timezone.utc)
@@ -923,25 +922,13 @@ def create_app(
             results["insight"] = "healthy" if state == "VALID" else "degraded"
             details["insight"] = body.get("kite_token_detail") or f"Kite token state: {state}"
 
-        async def _probe_reference(base: str) -> None:
-            try:
-                r = await manager.client.get(f"{base}{config.insight_fyers_status_path or '/api/fyers/status'}", timeout=1.5)
-                body = r.json() if r.status_code < 400 else {}
-            except Exception:
-                results["insight_reference"] = "unreachable"
-                return
-            token_valid = body.get("token_valid") if isinstance(body, dict) else None
-            results["insight_reference"] = ("degraded" if r.status_code >= 400 else "token_expired" if token_valid is False
-                                            else "healthy" if token_valid is True else "reachable")
-
         from orchestrator.loopback_url import require_loopback
         athena_base = require_loopback(
             getattr(config, "athena_api_url", None) or os.getenv("ATHENA_INTERNAL_URL"),
             "http://127.0.0.1:8000", "ATHENA_INTERNAL_URL")
         from orchestrator.providers import INSIGHT_DATA_DEFAULT
         # T-409: the configured data service, else the local one (:8004) - the probe now runs even when the URL is unset
-        insight_data_base = config.insight_option_base_url or INSIGHT_DATA_DEFAULT
-        reference_base = config.insight_base_url
+        insight_data_base = config.insight_data_url or INSIGHT_DATA_DEFAULT
         tracker_base = require_loopback(
             getattr(config, "tracker_url", None) or getattr(config, "trade_tracker_url", None),
             "http://127.0.0.1:8002", "TRADE_TRACKER_URL")
@@ -999,7 +986,6 @@ def create_app(
         # are deliberately off (T-088 / T-070). An expired Kite session also degrades it (T-212).
         required = ["orchestrator", "athena", "tracker"]
         optional = ["insight"] if insight_data_base else []
-        reference = ["insight_reference"] if reference_base else []
         # T-250 ADR-2: real readiness. A required worker that is failed/stale, or a database that cannot take a
         # write, makes this service (and so the platform) degraded. HTTP status and existing keys are unchanged.
         workers_ok, bad_workers = supervisor.ready()
@@ -1024,14 +1010,12 @@ def create_app(
             "platform": overall,
             "required": required,
             "optional": optional,
-            "reference": reference,
             "deferred": ["notifier", "telegram"],
             "version": build_info("orchestrator"),
             "orchestrator": results["orchestrator"],
             "athena": results.get("athena", "unreachable"),
             "insight": results.get("insight", "unreachable" if insight_data_base else "unconfigured"),
-            "insight_detail": details.get("insight") or (None if insight_data_base else "INSIGHT_OPTION_BASE_URL is not set"),
-            "insight_reference": results.get("insight_reference", "unconfigured"),
+            "insight_detail": details.get("insight"),
             "tracker": results.get("tracker", "unreachable"),
             "notifier": "deferred",
             "zerodha": zerodha,

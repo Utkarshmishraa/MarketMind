@@ -20,8 +20,7 @@ from fastapi.responses import JSONResponse
 from insight_data.chain import VIX, InsightData, market_session
 from insight_data.kite import KiteClient, KiteError, credentials
 from insight_data.options import IST
-from insight_data.providers import (KITE, DATA_TYPES, KiteProvider, ProviderError, RemoteInsightProvider,
-                                     SelectionStore, SourceRouter)
+from insight_data.providers import KITE, DATA_TYPES, KiteProvider, ProviderError, SelectionStore, SourceRouter
 from insight_data.snapshots import Recorder, SnapshotStore
 
 _STATUS_HTTP = {"UNCONFIGURED": 503, "TOKEN_EXPIRED": 503, "DISCONNECTED": 503, "MISSING": 404, "INVALID": 400,
@@ -37,8 +36,9 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     data = data or InsightData(KiteClient(cache_dir))
     store = store or SnapshotStore(cache_dir / "snapshots.db")
     recorder = Recorder(data, store)   # T-164 records Kite snapshots whatever source is selected (phase 1)
-    # T-150: one selected provider per data type; selection persisted server-side next to the cache.
-    sources = sources or SourceRouter([KiteProvider(data), RemoteInsightProvider()], SelectionStore(cache_dir / "sources.json"))
+    # T-150: one selected provider per data type; selection persisted server-side next to the cache. Owner 20 Oct: the
+    # remote (Fyers-backed) Insight server is decommissioned; Kite through this service is the one provider.
+    sources = sources or SourceRouter([KiteProvider(data)], SelectionStore(cache_dir / "sources.json"))
     if record is None:
         record = os.getenv("INSIGHT_RECORD", "on").strip().lower() != "off"
 

@@ -163,7 +163,7 @@ def test_status_and_health_expose_the_scheduler_in_the_real_app(tmp_path, monkey
     monkeypatch.setenv("DECISION_SCHEDULER_ENABLED", "true")
     monkeypatch.setenv("DECISION_SCHEDULER_INTERVAL_SECONDS", "1")
     monkeypatch.setenv("CONTRACT_FACTS_WORKER_ENABLED", "false")
-    settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_base_url=None, insight_option_base_url=None)
+    settings = replace(make_settings(tmp_path / "o.sqlite3"), insight_data_url="http://127.0.0.1:9")
     repo = Repository(settings.database_path)
     manager = ProviderManager(settings, repo, httpx.AsyncClient(
         transport=httpx.MockTransport(lambda r: httpx.Response(503, json={"detail": "simulated"}))))

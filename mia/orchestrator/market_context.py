@@ -29,7 +29,7 @@ from fastapi import APIRouter, Query
 
 CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "market_context.yaml"
 CONFIG_ENV = "MARKET_CONTEXT_CONFIG"
-INSIGHT_ENV, ENGINE_ENV = "INSIGHT_OPTION_BASE_URL", "SIGNAL_ENGINE_URL"
+INSIGHT_ENV, ENGINE_ENV = "INSIGHT_DATA_BASE_URL", "SIGNAL_ENGINE_URL"
 IST = timezone(timedelta(hours=5, minutes=30))
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
 BUILDUP_LABEL = {"LONG_BUILDUP": "Long build-up", "SHORT_BUILDUP": "Short build-up",

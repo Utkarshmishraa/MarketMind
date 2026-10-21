@@ -20,9 +20,12 @@ export async function installProbe(page: Page, cardSelector: string) {
     new MutationObserver(ms => {
       for (const m of ms) m.removedNodes.forEach(n => { if (n.nodeType === 1) w.__stab.removed.push(cls(n as Element)); });
     }).observe(document.body, {childList: true, subtree: true});
+    // T-1145 RECURRING: widths too (the 20 Oct re-flow changed the page's columns, not any card's height)
     const sample = () => document.querySelectorAll(sel).forEach((c, i) => {
       const k = c.getAttribute('data-mi-card') || c.getAttribute('data-testid') || String(i);
-      (w.__stab.heights[k] ||= []).push(Math.round(c.getBoundingClientRect().height));
+      const r = c.getBoundingClientRect();
+      (w.__stab.heights[k] ||= []).push(Math.round(r.height));
+      (w.__stab.heights[`${k}:width`] ||= []).push(Math.round(r.width));
     });
     sample();
     document.querySelectorAll(sel).forEach(c => new ResizeObserver(sample).observe(c));

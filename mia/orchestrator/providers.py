@@ -33,12 +33,11 @@ INSIGHT_DATA_DEFAULT = "http://127.0.0.1:8004"
 
 
 def insight_data_base(settings: Settings) -> str:
-    """Base URL for option evidence and contract facts: INSIGHT_OPTION_BASE_URL when it is a loopback URL, else the
-    local data service (:8004). Never INSIGHT_API_BASE_URL: that is the remote reference feed (index cross-check),
-    which serves no Kite contract facts and a differently shaped chain, so falling back to it left every NIFTY
-    decision with OPTION_PREMIUM/SPREAD/OI/VOLUME_UNAVAILABLE (T-409, 5-7 Oct: 'Provider returned HTTP 404')."""
+    """Base URL of MIA's Kite-built Insight data service (INSIGHT_DATA_BASE_URL, a local service; else :8004): option
+    evidence, contract facts and index levels. Owner 20 Oct: the one Insight setting (the remote reference feed and
+    its INSIGHT_API_BASE_URL are retired)."""
     from orchestrator.loopback_url import require_loopback
-    return require_loopback(settings.insight_option_base_url, INSIGHT_DATA_DEFAULT, "INSIGHT_OPTION_BASE_URL")
+    return require_loopback(getattr(settings, "insight_data_url", None), INSIGHT_DATA_DEFAULT, "INSIGHT_DATA_BASE_URL")
 
 
 class ProviderError(RuntimeError):
@@ -174,7 +173,7 @@ class ProviderManager:
             Source.ZERODHA: ZerodhaAdapter(),
         }
         self._configured = {
-            Source.FYERS: settings.insight_base_url is not None,
+            Source.FYERS: True,   # the Insight data service always has an address (INSIGHT_DATA_BASE_URL or :8004)
             Source.ZERODHA: bool(
                 settings.zerodha_api_key and settings.zerodha_access_token
             ),
@@ -245,13 +244,9 @@ class ProviderManager:
         return payload
 
     def _insight_url(self, path: str) -> str:
-        if not self.settings.insight_base_url:
-            raise ProviderError(
-                "Insight API base URL is not configured", DataStatus.UNCONFIGURED
-            )
         if not path.startswith("/") or path.startswith("//"):
             raise ValueError("Insight API paths must be local absolute paths")
-        return f"{self.settings.insight_base_url}{path}"
+        return f"{insight_data_base(self.settings)}{path}"
 
     async def fetch_fyers_indices(self) -> Mapping[str, Any]:
         payload = await self._get_json(
@@ -305,17 +300,12 @@ class ProviderManager:
 
     async def fetch_kite_indices(self) -> dict[str, Any]:
         """T-213: index levels, India VIX and breadth from MIA's Kite-built Insight data service
-        (INSIGHT_OPTION_BASE_URL, :8004) for the dashboard strip. No fallback to the remote reference feed.
+        (INSIGHT_DATA_BASE_URL, :8004) for the dashboard strip.
 
         Unlike the FYERS cross-check (fetch_fyers_indices) a closed-market payload is returned, but labelled:
         `orchestrator.status` is VALID only for a *_LIVE source with a source timestamp inside the freshness
         limit; `observed_at` is the newest source timestamp or null, never the receipt time."""
-        base = self.settings.insight_option_base_url
-        if not base:
-            raise ProviderError(
-                "Kite-built Insight data service is not configured (INSIGHT_OPTION_BASE_URL)",
-                DataStatus.UNCONFIGURED,
-            )
+        base = insight_data_base(self.settings)
         path = self.settings.insight_market_path
         if not path.startswith("/") or path.startswith("//"):
             raise ValueError("Insight API paths must be local absolute paths")
@@ -400,13 +390,7 @@ class ProviderManager:
         return payload
 
     async def fetch_fyers_status(self) -> dict[str, Any]:
-        if not self.settings.insight_fyers_status_path:
-            raise ProviderError(
-                "Insight FYERS status path is not configured", DataStatus.UNCONFIGURED
-            )
-        payload = await self._get_json(
-            self._insight_url(self.settings.insight_fyers_status_path)
-        )
+        payload = await self._get_json(self._insight_url("/api/fyers/status"))   # the service's own route name
         token_valid = payload.get("token_valid")
         return {
             "provider": Source.FYERS.value,
@@ -423,7 +407,7 @@ class ProviderManager:
     async def _fetch_zerodha(self) -> CanonicalMarketSnapshot:
         self.zerodha_credentials()  # preserve provider configuration state for health reporting
         response = await self._get_json(
-            f"{os.getenv('INSIGHT_DATA_BASE_URL', 'http://127.0.0.1:8004').rstrip('/')}/api/market/quotes",
+            f"{insight_data_base(self.settings)}/api/market/quotes",
             params=[("symbols", self.settings.zerodha_instrument)],
         )
         data = response.get("quotes")
@@ -498,7 +482,7 @@ class ProviderManager:
     ) -> list[dict[str, Any]]:
         self.zerodha_credentials()  # preserve provider configuration state for health reporting
         response = await self._get_json(
-            f"{os.getenv('INSIGHT_DATA_BASE_URL', 'http://127.0.0.1:8004').rstrip('/')}/api/market/quotes",
+            f"{insight_data_base(self.settings)}/api/market/quotes",
             params=[("symbols", instrument) for instrument in instruments],
         )
         rows = response.get("quotes")

@@ -70,8 +70,7 @@ def _map_decision(forecast_status: str, direction_bias: str) -> str:
 
 def independence_key(snapshot: CanonicalMarketSnapshot) -> str:
     upstream = (snapshot.metadata.upstream_source or "").strip().upper()
-    if "FYERS" in upstream:
-        return Source.FYERS.value
+    # Owner 20 Oct: the remote Fyers-backed feed is retired; no source here is independent of Kite.
     # Anything derived from Kite (including "INSIGHT / KITE_LIVE" from MIA's Kite-backed Insight data
     # service, T-143) is the same source as Zerodha and must never count as independent confirmation.
     if upstream in {"KITE_API", "MCP"} or "KITE" in upstream or "ZERODHA" in upstream:
